@@ -6,6 +6,7 @@
       "**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,json,jsonc}",
       "!!**/node_modules",
       "!!**/dist",
+      "!!**/dist-local",
       "!!**/build",
       "!!**/.next",
       "!!**/.build",

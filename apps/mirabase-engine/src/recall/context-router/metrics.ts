@@ -67,6 +67,8 @@ export function contextPlannerMetrics(): ContextPlannerMetrics {
  * The line for high-score omissions. Rerank scores are calibrated to 0–1; this value is provisional. Packs without
  * calibrated scores do not count: neither a `partial` pack nor a `fast` pack has a rerank score as `max_score`, and
  * `fast` must be excluded separately because its `partial` is false.
+ * A deployment without a reranker is not `partial` either, and its `max_score` is a fused rank score: those
+ * are a few hundredths at most, far below the line, so its packs never count.
  */
 export const HIGH_SCORE_OMISSION_LINE = 0.7
 

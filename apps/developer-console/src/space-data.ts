@@ -1,0 +1,313 @@
+/**
+ * 一个 Space 的三种看法共用的数据：文件库（目录树）、知识库（解析状态和文件之间的关联）、记忆（提炼出的结论和出处）。
+ *
+ * 这里只有类型和纯函数：读回来的数据怎么拼成脑图、怎么算引导进度。请求在 `api.ts`，脑图的排版在 `graph-layout.ts`，画图在 `graph.tsx`。
+ * 文件和 Entry 是同一个东西的两种到达方式（按路径、按 id），所以三种看法画的是同一批对象。
+ */
+
+export type TreeItem = {
+  readonly path: string
+  readonly name: string
+  readonly kind: "dir" | "file" | "symlink"
+  readonly entry_id?: string
+  readonly size_bytes?: number
+  readonly sha256?: string
+  readonly media_type?: string
+  readonly modified_at?: string
+  readonly updated_at: string
+}
+
+export type KnowledgeState = "readable" | "searchable" | "indexed" | "failed"
+
+/**
+ * 现行版本被解析成了什么（接口的 `knowledge.parsed`）：段数和字数总有，录音和视频另有时长和说话人数，
+ * 表格另有表数、行数和最宽那张表的列数。还没处理完或解析失败的 Entry 没有它。
+ */
+export type Parsed = {
+  readonly passages: number
+  readonly characters: number
+  readonly duration_ms?: number
+  readonly speakers?: number
+  readonly sheets?: number
+  readonly rows?: number
+  readonly columns?: number
+}
+
+export type Entry = {
+  readonly id: string
+  readonly space_id: string
+  readonly title: string
+  readonly source_type?: string
+  readonly url?: string
+  readonly created_at: string
+  readonly updated_at: string
+  /** `modified_at`：现在这一版写入的时间（接口的 `file.modified_at`）。 */
+  readonly file: { readonly path: string; readonly size: number; readonly media_type: string; readonly modified_at?: string } | null
+  /** `error`：处理失败的原因，只在 state 是 failed 时有（接口的 `knowledge.error`）。 */
+  readonly knowledge: { readonly state: KnowledgeState; readonly parsed?: Parsed; readonly error?: { readonly code: string; readonly message: string } }
+}
+
+export type MemoryStatus = "candidate" | "confirmed" | "rejected" | "superseded"
+
+export type Memory = {
+  readonly id: string
+  readonly entry_id?: string
+  readonly space_id?: string
+  readonly kind: string
+  readonly status: MemoryStatus
+  readonly text: string
+  readonly pinned: boolean
+  readonly supersedes?: string
+  /**
+   * 这条记忆从什么时候起成立、到什么时候被新的值取代（接口的 `valid_from`、`valid_to`、`replaced_by`，部署开了证据化提炼才有）。
+   * 被取代的旧值状态仍是 confirmed，看 `valid_to` 才知道它已经不是现在的值。
+   */
+  readonly valid_from?: string
+  readonly valid_to?: string
+  readonly replaced_by?: { readonly id: string; readonly text: string }
+  readonly created_at: string
+  readonly updated_at: string
+  readonly sources?: readonly { readonly memory_id: string; readonly entry_id: string }[]
+  /**
+   * Set where the deployment runs memory consolidation (dreaming): an effective dormant mark. `quote_missing`: the
+   * fact's quote is no longer in its source; `unused`: not served for 90 days. A dormant memory is left out of
+   * `MEMORY.md` and stays searchable (`dreaming/marks.ts`). Live since 2026-11-16 on the hosted service.
+   */
+  readonly dormant?: { readonly reason: "quote_missing" | "unused"; readonly dream_id: string; readonly marked_at?: string }
+  /** Only in `GET /v2/memories?status=forgotten` (whose `status` is then `forgotten`): when it was forgotten. */
+  readonly forgotten_at?: string
+  /**
+   * Where the deployment runs dreaming (feature `memory_dreaming`, 2026-12-04): when an agent was last handed this
+   * distilled memory, to the minute. Absent when it never was.
+   */
+  readonly last_served_at?: string
+  /**
+   * The view's own shape for serving, filled by `withLiveServing` (`layers/memory-life.ts`) from `last_served_at`; the
+   * demo also sends `count`, which the API does not report.
+   */
+  readonly served?: { readonly count?: number; readonly last_served_at?: string }
+}
+
+export type AuditEvent = {
+  readonly id: string
+  readonly action: string
+  readonly outcome: "allowed" | "denied" | "failed"
+  readonly principal_id: string
+  readonly key_id?: string
+  readonly space_id?: string
+  readonly resource_kind: string
+  readonly resource_id?: string
+  readonly created_at: string
+}
+
+/** 看板里能继续往下读的三份列表。 */
+export type ListKind = "tree" | "entries" | "memories"
+
+export type Snapshot = {
+  readonly tree: readonly TreeItem[]
+  readonly entries: readonly Entry[]
+  readonly memories: readonly Memory[]
+  /** 还没读完的列表和接着读的游标。一次读 300 个，这不是 Space 的上限。 */
+  readonly more: Readonly<Partial<Record<ListKind, string>>>
+  /** 任何一份列表还没读完就为真：数出来的只是已加载的，界面不能把它当总数。 */
+  readonly truncated: boolean
+}
+
+export const EMPTY_SNAPSHOT: Snapshot = { tree: [], entries: [], memories: [], more: {}, truncated: false }
+
+/**
+ * 轮询读到的是列表最前面几页：这一段整段换成新的（新写入的在最前面，删掉的不见了），看板里更早加载、这次没读到的
+ * 接在后面不动。`reachedEnd` 时这次已经读到列表末尾，后面不再接。
+ */
+export function mergeEntries<T extends { readonly id: string }>(current: readonly T[], fresh: readonly T[], reachedEnd: boolean): readonly T[] {
+  if (reachedEnd) return fresh
+  const ids = new Set(fresh.map((entry) => entry.id))
+  let last = -1
+  current.forEach((entry, at) => { if (ids.has(entry.id)) last = at })
+  return [...fresh, ...current.slice(last + 1).filter((entry) => !ids.has(entry.id))]
+}
+
+/** 接着读的一批接到已有的后面；按 id 去重（两次读之间有新写入时，同一条可能落在两批里）。 */
+export function appendUnique<T extends { readonly id?: string; readonly path?: string }>(current: readonly T[], batch: readonly T[]): readonly T[] {
+  const key = (item: T): string => item.id ?? item.path ?? ""
+  const seen = new Set(current.map(key))
+  return [...current, ...batch.filter((item) => !seen.has(key(item)))]
+}
+
+/** 同一份数据的三种看法，各用各的画法：文件库是列表，知识库是卡片墙，记忆是关系图。 */
+/** 概览页看板的两种看法。知识有自己的页（`pages/Knowledge.tsx`），不再是看板的一个标签。 */
+export type Lens = "files" | "memory"
+export const LENSES: readonly Lens[] = ["files", "memory"]
+
+export type Stats = {
+  readonly files: number
+  readonly indexed: number
+  readonly processing: number
+  readonly failed: number
+  readonly memories: number
+  readonly candidates: number
+}
+
+/** 还没索引完但也没失败的，都算“处理中”：能读、能按字面搜，还不能按语义搜。 */
+export function isProcessing(state: KnowledgeState): boolean {
+  return state === "readable" || state === "searchable"
+}
+
+/** 被取代和被否决的记忆不算数：它们留着是为了能查来历。 */
+/** 已经被新值取代：有截止时间，而且截止时间已经过了。 */
+export function isReplacedMemory(memory: Pick<Memory, "valid_to">, now = Date.now()): boolean {
+  return memory.valid_to !== undefined && Date.parse(memory.valid_to) <= now
+}
+
+/** “当前”（记忆页第一格）：已确认或候选，而且没有被新值取代。被取代的旧值状态仍是 confirmed，不能只看状态。 */
+export function isLiveMemory(memory: Pick<Memory, "status" | "valid_to">): boolean {
+  return (memory.status === "confirmed" || memory.status === "candidate") && !isReplacedMemory(memory)
+}
+
+export function statsOf(snapshot: Snapshot): Stats {
+  const live = snapshot.memories.filter(isLiveMemory)
+  return {
+    files: snapshot.entries.length,
+    indexed: snapshot.entries.filter((entry) => entry.knowledge.state === "indexed").length,
+    processing: snapshot.entries.filter((entry) => isProcessing(entry.knowledge.state)).length,
+    failed: snapshot.entries.filter((entry) => entry.knowledge.state === "failed").length,
+    memories: live.length,
+    candidates: live.filter((memory) => memory.status === "candidate").length,
+  }
+}
+
+/** 一条记忆引用了哪些 Entry：列表里带了 `sources` 就用它，否则只知道它自己挂在哪个 Entry 上。 */
+export function sourceIds(memory: Memory): readonly string[] {
+  const ids = (memory.sources ?? []).map((source) => source.entry_id)
+  if (memory.entry_id !== undefined && !ids.includes(memory.entry_id)) ids.unshift(memory.entry_id)
+  return ids
+}
+
+/** 内容完全相同的文件（同一个 sha256）分到一组；只有一个文件的组不返回。 */
+export function duplicateGroups(tree: readonly TreeItem[]): readonly (readonly string[])[] {
+  const groups = new Map<string, string[]>()
+  for (const item of tree) {
+    if (item.kind !== "file" || item.sha256 === undefined || item.entry_id === undefined) continue
+    groups.set(item.sha256, [...(groups.get(item.sha256) ?? []), item.entry_id])
+  }
+  return [...groups.values()].filter((group) => group.length > 1)
+}
+
+// ---- 知识库：资料类型和文件之间的关联 ----
+
+export type Modality = "text" | "pdf" | "slides" | "image" | "audio" | "video" | "table" | "database" | "web" | "chat"
+export const MODALITIES: readonly Modality[] = ["text", "pdf", "slides", "image", "audio", "video", "table", "database", "web", "chat"]
+
+/** 一份资料是哪一类：先看它是怎么来的（对话、网页），再看文件类型。认不出的按文本算。 */
+export function modalityOf(entry: Pick<Entry, "source_type" | "url" | "file">): Modality {
+  if (entry.source_type === "agent-conversation") return "chat"
+  if (entry.file === null) return entry.url !== undefined || entry.source_type === "url" ? "web" : "text"
+  const type = entry.file.media_type
+  const name = entry.file.path.toLowerCase()
+  if (type.startsWith("image/")) return "image"
+  if (type.startsWith("audio/")) return "audio"
+  if (type.startsWith("video/")) return "video"
+  if (type === "application/pdf") return "pdf"
+  if (type.includes("presentation") || /\.(pptx?|key)$/u.test(name)) return "slides"
+  if (type.includes("sql") || /\.(sql|sqlite|db)$/u.test(name)) return "database"
+  if (type === "text/csv" || type.includes("spreadsheet") || type.includes("parquet") || /\.(csv|tsv|xlsx?|parquet)$/u.test(name)) return "table"
+  return "text"
+}
+
+/**
+ * 文件之间的关联，从已有的数据里推：内容完全相同，或者同一条生效的记忆同时出自它们。
+ * 返回每个 Entry 连着哪些别的 Entry。
+ */
+export function relatedEntries(snapshot: Snapshot): ReadonlyMap<string, ReadonlySet<string>> {
+  const related = new Map<string, Set<string>>()
+  const tie = (group: readonly string[]): void => {
+    for (const id of group) {
+      const set = related.get(id) ?? new Set<string>()
+      for (const other of group) if (other !== id) set.add(other)
+      related.set(id, set)
+    }
+  }
+  for (const group of duplicateGroups(snapshot.tree)) tie(group)
+  for (const memory of snapshot.memories.filter(isLiveMemory)) tie(sourceIds(memory))
+  return related
+}
+
+function fileName(entry: Entry): string {
+  const path = entry.file?.path
+  return path === undefined ? entry.title : path.slice(path.lastIndexOf("/") + 1)
+}
+
+// ---- 记忆的关系图：按“谁出自谁”画 ----
+
+export type GraphNodeKind = "file" | "memory"
+export type GraphEdgeKind = "provenance" | "supersedes"
+
+export type GraphNode = {
+  readonly id: string
+  readonly kind: GraphNodeKind
+  readonly label: string
+  readonly degree: number
+  readonly entryId?: string
+  readonly memoryId?: string
+  readonly state?: KnowledgeState
+  readonly status?: MemoryStatus
+  /** 记忆的类型（`fact`、`decision`…），资料没有。 */
+  readonly memoryKind?: string
+  /** 它进来的时间：记忆是提炼出来的时间，资料是写入的时间。脑图按这个顺序“扫”出来。 */
+  readonly at: string
+  /** 记忆的第一个出处叫什么；资料没有。 */
+  readonly source?: string
+}
+
+export type GraphEdge = { readonly from: string; readonly to: string; readonly kind: GraphEdgeKind }
+export type Graph = { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[] }
+
+/**
+ * 记忆的关系图：每条记忆连着它的每一个出处，出自同一份资料的记忆因此聚在一起；被取代的旧说法连着新说法。
+ * `shown` 决定画哪些记忆（按状态筛选），文件只画被这些记忆引用到的。
+ */
+export function buildMemoryGraph(snapshot: Snapshot, shown: (memory: Memory) => boolean = (memory) => memory.status !== "rejected"): Graph {
+  type Draft = Omit<GraphNode, "degree">
+  const nodes = new Map<string, Draft>()
+  const edges = new Map<string, GraphEdge>()
+  const link = (from: string, to: string, kind: GraphEdgeKind): void => {
+    if (from === to || !nodes.has(from) || !nodes.has(to)) return
+    const key = from < to ? `${from}|${to}` : `${to}|${from}`
+    if (!edges.has(key)) edges.set(key, { from, to, kind })
+  }
+  const entryById = new Map(snapshot.entries.map((entry) => [entry.id, entry]))
+  const memories = snapshot.memories.filter(shown)
+  for (const memory of memories) {
+    const first = sourceIds(memory).map((id) => entryById.get(id)).find((entry) => entry !== undefined)
+    nodes.set(`memory:${memory.id}`, {
+      id: `memory:${memory.id}`, kind: "memory", label: memory.text, memoryId: memory.id, status: memory.status,
+      memoryKind: memory.kind, at: memory.created_at, ...(first === undefined ? {} : { source: fileName(first) }),
+    })
+    for (const id of sourceIds(memory)) {
+      const entry = entryById.get(id)
+      if (entry === undefined) continue
+      if (!nodes.has(`file:${id}`)) nodes.set(`file:${id}`, { id: `file:${id}`, kind: "file", label: fileName(entry), entryId: id, state: entry.knowledge.state, at: entry.created_at })
+      link(`memory:${memory.id}`, `file:${id}`, "provenance")
+    }
+  }
+  for (const memory of memories) if (memory.supersedes !== undefined) link(`memory:${memory.id}`, `memory:${memory.supersedes}`, "supersedes")
+  // 时间线上的取代（证据化提炼连的）：新值指向旧值，与上面同一种线。
+  for (const memory of memories) if (memory.replaced_by !== undefined) link(`memory:${memory.replaced_by.id}`, `memory:${memory.id}`, "supersedes")
+
+  const degree = new Map<string, number>()
+  for (const edge of edges.values()) {
+    degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1)
+    degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1)
+  }
+  return { nodes: [...nodes.values()].map((node) => ({ ...node, degree: degree.get(node.id) ?? 0 })), edges: [...edges.values()] }
+}
+
+/** 和一个节点直接相连的节点（含它自己）。 */
+export function graphNeighbours(graph: Graph, id: string): ReadonlySet<string> {
+  const lit = new Set<string>([id])
+  for (const edge of graph.edges) {
+    if (edge.from === id) lit.add(edge.to)
+    if (edge.to === id) lit.add(edge.from)
+  }
+  return lit
+}

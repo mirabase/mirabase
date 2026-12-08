@@ -37,7 +37,7 @@ test("a direct connection fails within the configured limit when the peer never 
     options: "",
     applicationName: "connect-timeout-test",
     connectTimeoutMs: 200,
-  })).rejects.toThrow(/timeout/i)
+  })).rejects.toThrow(new RegExp(`at 127\\.0\\.0\\.1:${port}: no answer within 200 ms \\(timeout expired\\).*self-host\\.sh doctor`, "u"))
   expect(Date.now() - started).toBeLessThan(5_000)
 })
 

@@ -39,17 +39,54 @@ die() {
   exit 1
 }
 
+platform() {
+  case "$(uname -s)" in
+    Darwin) echo macos ;;
+    *) if grep -qi microsoft /proc/version 2>/dev/null; then echo wsl; else echo linux; fi ;;
+  esac
+}
+
+# The same four cases as scripts/lib/docker-check.sh (this script runs before the repository is downloaded, so it cannot
+# read that file): Docker not installed, its daemon not running, no permission on its socket, no Compose plugin.
+check_docker() {
+  if ! command -v docker >/dev/null 2>&1; then
+    case "$(platform)" in
+      macos) die "Docker is not installed: install Docker Desktop, OrbStack or Colima ('brew install colima docker docker-compose', then 'colima start') and run this again" ;;
+      wsl) die "Docker is not installed: install Docker Desktop for Windows and turn on its WSL integration for this distribution, or Docker Engine inside WSL (https://docs.docker.com/engine/install/), and run this again" ;;
+      *) die "Docker is not installed: install Docker Engine and its Compose plugin for your distribution (https://docs.docker.com/engine/install/: the docker-ce and docker-compose-plugin packages) and run this again" ;;
+    esac
+  fi
+  if ! error=$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null </dev/null); then
+    case "$(printf '%s' "$error" | tr '[:upper:]' '[:lower:]')" in
+      *"permission denied"*)
+        die "Docker is running, but this user may not use its socket (permission denied). Add the user to the docker group with 'sudo usermod -aG docker \$USER', then log out and back in (or run 'newgrp docker') and run this again. Membership of that group is equivalent to root; rootless Docker avoids that: https://docs.docker.com/engine/security/rootless/"
+        ;;
+      *"cannot connect to the docker daemon"* | *"is the docker daemon running"* | *"connection refused"* | *"no such file or directory"*)
+        case "$(platform)" in
+          macos) die "Docker is installed but its daemon is not running: start Docker Desktop, OrbStack or Colima ('colima start') and run this again" ;;
+          wsl) die "Docker is installed but its daemon is not running: start Docker Desktop on Windows (with WSL integration on for this distribution), or 'sudo service docker start' for Docker Engine inside WSL, and run this again" ;;
+          *) die "Docker is installed but its daemon is not running: start it with 'sudo systemctl start docker' ('sudo systemctl enable --now docker' also starts it at boot; rootless Docker: 'systemctl --user start docker') and run this again" ;;
+        esac
+        ;;
+      *) die "Docker is installed but 'docker info' fails: $(printf '%s' "$error" | head -n 1). 'docker context ls' shows which daemon it talks to" ;;
+    esac
+  fi
+  if ! compose=$(docker compose version --short 2>/dev/null </dev/null) || [ -z "$compose" ]; then
+    case "$(platform)" in
+      macos) die "Docker Compose v2 is not installed: Docker Desktop and OrbStack include it; with Colima, 'brew install docker-compose' and follow its note to add it to ~/.docker/config.json" ;;
+      *) die "Docker Compose v2 is not installed: install the docker-compose-plugin package from Docker's repository (https://docs.docker.com/compose/install/linux/); 'docker-compose', the old command, is not used" ;;
+    esac
+  fi
+}
+
 check_prerequisites() {
   case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*) die "run this inside WSL 2 (with Docker Desktop's WSL integration), not in a Windows shell" ;;
   esac
-  for tool in docker curl tar; do
+  for tool in curl tar; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed (README.md, Quickstart, lists what the starter needs)"
   done
-  docker info >/dev/null 2>&1 </dev/null \
-    || die "Docker is installed but not running, or this user may not use it: start Docker Desktop, OrbStack, Colima or the docker service"
-  compose=$(docker compose version --short 2>/dev/null </dev/null) \
-    || die "Docker Compose v2 is not installed (on Linux: the docker-compose-plugin package)"
+  check_docker
   compose=${compose#v}
   major=${compose%%.*}
   rest=${compose#*.}
@@ -210,13 +247,15 @@ main() {
     use_published_image
   fi
 
-  say "Starting the starter. The first start downloads the embedding model (610 MiB) once, and takes 10 to 15 minutes"
-  say "when it has to build the engine image. Later starts take seconds."
+  say "Starting the starter. The first start downloads the embedding model (610 MiB) once, and takes about 6 to 15"
+  say "minutes, depending on the machine and the network, when it has to build the engine image. Later starts take seconds."
   if ! (cd "$dir" && docker compose -f "$COMPOSE_FILE" up -d --wait ${build:+"$build"} </dev/null); then
     say "" >&2
     say "The starter did not become healthy. See why with:" >&2
     say "  cd $dir && docker compose -f $COMPOSE_FILE logs engine embed-model" >&2
-    say "docs/troubleshooting.md in that directory lists the usual causes." >&2
+    say "docs/troubleshooting.md in that directory lists the usual causes, and" >&2
+    say "  cd $dir && ./scripts/self-host.sh doctor --starter" >&2
+    say "checks Docker and whether the containers can reach each other and the internet." >&2
     exit 1
   fi
 

@@ -58,6 +58,8 @@ say() { printf '\033[1m[models]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[models]\033[0m %s\n' "$*" >&2; exit 1; }
 # shellcheck source=lib/model-presets.sh
 . "$ROOT/scripts/lib/model-presets.sh"
+# shellcheck source=lib/docker-check.sh
+. "$ROOT/scripts/lib/docker-check.sh"
 [ -f "$PRESETS" ] || die "missing $PRESETS (this checkout is incomplete)"
 
 STACK="" PROVIDER="" LLM_MODEL_ARG="" LLM_BASE_ARG="" LLM_PROTOCOL_ARG="" KEY_ENV_ARG="" OCR=auto ASR=auto EMBEDDING="" EMBED_MODEL_ARG=""
@@ -94,6 +96,11 @@ case "$LLM_PROTOCOL_ARG" in
 esac
 [ -z "$LLM_PROTOCOL_ARG" ] || [ "$PROVIDER" = custom ] || die "--llm-protocol goes with --provider custom (a named provider's protocol is in its preset)"
 
+# Before anything asks Compose what runs: when this user cannot reach Docker (not installed, not running, no permission
+# on its socket), `docker compose ps` prints nothing and the stack would look stopped.
+docker_daemon_check || die "$DOCKER_ADVICE"
+docker_compose_check || die "$DOCKER_ADVICE"
+
 if [ -z "$STACK" ]; then
   # A checkout can hold both: the one whose engine runs wins, then the one-machine stack if it was ever initialised.
   if [ -n "$(cd "$ROOT" && docker compose -f compose.quickstart.yml ps -q engine 2>/dev/null)" ]; then STACK=starter
@@ -110,12 +117,20 @@ case "$STACK" in
 esac
 compose() { (cd "$ROOT" && "${COMPOSE[@]}" "$@"); }
 
+engine_running() {
+  # engine_running: 0 when the engine container runs. When Compose itself fails, says why instead of "not running".
+  local out error
+  if out=$(compose ps -q engine 2>/dev/null); then [ -n "$out" ]; return; fi
+  error=$(compose ps -q engine 2>&1 >/dev/null | head -n 1) || true
+  die "'${COMPOSE[*]} ps' failed: ${error:-no message}"
+}
+
 CHECK_LOG=""
 trap '[ -z "$CHECK_LOG" ] || rm -f "$CHECK_LOG"' EXIT
 check() {
   # check [--deep]. The output is kept to point at the likely cause of what failed.
   local deep=${1:-} rc=0
-  [ -n "$(compose ps -q engine 2>/dev/null)" ] || die "the engine is not running; start the stack first"
+  engine_running || die "the engine is not running; start the stack first ($([ "$STACK" = starter ] && echo "docker compose -f compose.quickstart.yml up -d --wait" || echo "./scripts/self-host.sh up"))"
   if [ -n "$deep" ]; then
     say "checking from the engine: one embedding call, a short call to each model, then a summary and a memory \
 extraction of a 6,000-character sample (up to a few minutes)"
@@ -553,7 +568,7 @@ if [ "$RESTART" = no ]; then
   say "not restarted (--no-restart). Apply with: ${COMPOSE[*]} up -d --wait"
   exit 0
 fi
-[ -n "$(compose ps -q engine 2>/dev/null)" ] || say "the stack is not running; starting it"
+engine_running || say "the stack is not running; starting it"
 say "restarting what changed"
 compose up -d --wait
 echo

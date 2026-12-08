@@ -22,7 +22,7 @@ var commands = []command{
 	{name: "cat", about: "write a file of main to standard output"},
 	{name: "pull", about: "download main into a directory", dirs: true},
 	{name: "connect", about: "add the MCP endpoint to an agent host"},
-	{name: "web", about: "start a local dashboard in the browser"},
+	{name: "web", about: "start the console in the browser"},
 	{name: "mount", about: "mount a Space with FUSE", dirs: true},
 	{name: "sync", about: "pull, watch and push a directory, without FUSE", dirs: true},
 	{name: "unmount", about: "unmount a directory mounted with mount", dirs: true},

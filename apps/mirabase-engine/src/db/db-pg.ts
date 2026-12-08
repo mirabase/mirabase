@@ -26,6 +26,7 @@ import type { Db, QueryResult, Queryable } from "@mirabase/database"
 import { assertLexicalIndexUsable, checkLexicalIndexSample } from "./db-lexical-guard.js"
 import { lexicalIndexEnabled } from "../recall/lexical-index-switch.js"
 import { assertRowLevelSecurityActive } from "./db-rls-guard.js"
+import { describeConnectFailure } from "./connect-failure.js"
 import { currentTenantScope, createPooledDatabase, createSessionDatabase } from "@mirabase/database"
 // Imports the runner directly, not migrations/index: that barrel also exports the migration command, which uses the
 // connection wrappers here, so going through it would create an import cycle.
@@ -519,17 +520,19 @@ export async function connectPgNotificationConnection(
  * (until ReadyForQuery), not later long DDL. On failure the half-open connection is closed before throwing.
  */
 export async function connectPgClient(config: PgConnectionConfig): Promise<Client> {
+  const timeoutMs = config.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS
   const client = new Client({
     connectionString: config.url,
     application_name: config.applicationName,
     ...(config.options === "" ? {} : { options: config.options }),
-    connectionTimeoutMillis: config.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS,
+    connectionTimeoutMillis: timeoutMs,
   })
   try {
     await client.connect()
   } catch (error) {
     await client.end().catch(() => {})
-    throw error
+    // A database that was never reached is named with its address and the next step (`connect-failure.ts`).
+    throw describeConnectFailure(error, config.url, timeoutMs)
   }
   return client
 }
@@ -620,7 +623,8 @@ export async function openPgDb(handle?: string): Promise<Db> {
     return db
   } catch (error) {
     await db.close()
-    throw error
+    // The first query is the first connection: "timeout expired" alone names neither the address nor what to check.
+    throw describeConnectFailure(error, config.url, config.connectTimeoutMs)
   }
 }
 

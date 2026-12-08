@@ -272,7 +272,7 @@ jobs:
           NPM_TAG: ${{ needs.sdk.outputs.npm_tag }}
         run: |
           [ -n "$NPM_TAG" ] || { echo "the sdk job chose no npm dist-tag" >&2; exit 1; }
-          npm publish "release/mirabase-sdk-$VERSION.tgz" --provenance --access public --tag "$NPM_TAG"
+          npm publish "./release/mirabase-sdk-$VERSION.tgz" --provenance --access public --tag "$NPM_TAG"
 
   integrations:
     needs: [verify, sdk]
@@ -480,7 +480,7 @@ jobs:
           tag_of() { local pair; for pair in $NPM_TAGS; do if [ "${pair%=*}" = "$1" ]; then echo "${pair##*=}"; return 0; fi; done; return 1; }
           read -ra files <<<"$PENDING"
           for file in "${files[@]}"; do
-            path="release-integrations/$file"
+            path="./release-integrations/$file"
             spec=$(tar -xzOf "$path" package/package.json | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const p = JSON.parse(s); console.log(p.name + "@" + p.version) })')
             tag=$(tag_of "${spec%@*}") || { echo "::error::the integrations job chose no dist-tag for ${spec%@*}"; exit 1; }
             want=$(node -e 'console.log("sha512-" + require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync(process.argv[1])).digest("base64"))' "$path")
@@ -534,6 +534,8 @@ jobs:
           node-version: 24
           # No pnpm in this job, and no cache in a release: setup-node v5 would look for pnpm's.
           package-manager-cache: false
+      - name: The console `mirabase web` serves (embedded by go build)
+        run: node scripts/build-console.mjs
       - run: go mod verify && go test ./...
       - name: Build and pack (fails on an internal module path)
         env:
@@ -627,6 +629,7 @@ jobs:
       contents: read
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
+      console_sums: ${{ steps.console.outputs.sums }}
     defaults:
       run:
         working-directory: clients/mirabase-cli
@@ -638,7 +641,14 @@ jobs:
         with:
           go-version-file: clients/mirabase-cli/go.mod
           cache: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          # No pnpm in this job, and no cache in a release: setup-node v5 would look for pnpm's.
+          package-manager-cache: false
       # The same commands as the before hooks in .goreleaser.yaml.
+      - name: The console `mirabase web` serves
+        run: node scripts/build-console.mjs
       - run: go mod verify && go test ./...
       - name: Shell completions
         run: mkdir -p completions && for s in bash zsh fish; do go run ./cmd/mirabase completion "$s" > "completions/mirabase.$s"; done
@@ -648,6 +658,20 @@ jobs:
         run: |
           sha256sum -- mirabase.* >SHA256SUMS
           echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+      # One file, so the artifact keeps the bundle's folders and cli checks one digest.
+      - name: The console bundle and its checksum
+        id: console
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli-console"
+          tar -C internal/web/console/dist -cf "$RUNNER_TEMP/cli-console/console.tar" .
+          cd "$RUNNER_TEMP/cli-console"
+          sha256sum -- console.tar >SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cli-console
+          path: ${{ runner.temp }}/cli-console/
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cli-completions
@@ -721,6 +745,23 @@ jobs:
           # working tree; SHA256SUMS stays out, or every archive would carry it.
           mkdir -p "$GITHUB_WORKSPACE/clients/mirabase-cli/completions"
           cp mirabase.* "$GITHUB_WORKSPACE/clients/mirabase-cli/completions/"
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: cli-console
+          path: ${{ runner.temp }}/cli-console
+      - name: The console bundle is the one cli-build built # (see the pypi job)
+        env:
+          SUMS: ${{ needs.cli-build.outputs.console_sums }}
+        working-directory: ${{ runner.temp }}/cli-console
+        shell: bash
+        run: |
+          echo "$SUMS  SHA256SUMS" | sha256sum --check --strict -
+          sha256sum --check --strict SHA256SUMS
+          [ "$(ls -A | sort)" = "$(printf 'SHA256SUMS\nconsole.tar\n')" ] || { echo "the artifact holds files SHA256SUMS does not list" >&2; exit 1; }
+          # Where go build embeds it from. Git ignores the folder, so GoReleaser still finds a clean working tree.
+          mkdir -p "$GITHUB_WORKSPACE/clients/mirabase-cli/internal/web/console/dist"
+          tar -C "$GITHUB_WORKSPACE/clients/mirabase-cli/internal/web/console/dist" --no-same-owner -xf console.tar
+          test -f "$GITHUB_WORKSPACE/clients/mirabase-cli/internal/web/console/dist/index.html"
       # A token for the tap only, valid for an hour: the App is installed on mirabase/homebrew-tap alone. Without
       # HOMEBREW_TAP_APP_ID the tap is not set up yet: the release goes out without updating it (--skip=homebrew).
       - if: vars.HOMEBREW_TAP_APP_ID != ''
@@ -732,7 +773,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: homebrew-tap
           permission-contents: write
-      # --skip=before: the hooks ran in cli-build. What is left runs no code of the repository or its dependencies:
+      # --skip=before: the hooks ran in cli-build (the console bundle and the completions come from it). What is left runs no code of the repository or its dependencies:
       # go build compiles them (CGO_ENABLED=0), and GoReleaser archives, signs, uploads and writes the cask.
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:

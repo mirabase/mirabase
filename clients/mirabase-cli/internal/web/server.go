@@ -1,5 +1,7 @@
-// Package web serves the local Mirabase dashboard: processing queue and usage, agent hosts and keys, Spaces and files,
-// and a page to try retrieval.
+// Package web serves the local Mirabase web interface. A binary built with the console bundle (console.go) serves the
+// console: the application Mirabase Cloud serves, without its account system. Without the bundle, or with
+// Options.Classic, it serves the classic dashboard in assets/: processing queue and usage, agent hosts and keys, Spaces
+// and files, and a page to try retrieval. Both run under the same rules.
 //
 // The server holds the user's API key in memory and forwards /api/mirabase/v2/* to the engine with it, so whoever can
 // make it answer owns the user's library. Three things keep that to the dashboard's own page:
@@ -24,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"net"
 	"net/http"
@@ -74,6 +77,10 @@ type Options struct {
 	// ListenAddr is the address the listener is bound to, as host:port. It must be a loopback address. Requests whose
 	// Host header is not a loopback name with this port are refused.
 	ListenAddr string
+	// Console is the console bundle to serve instead of the one built into the binary (tests).
+	Console fs.FS
+	// Classic serves the classic dashboard even when the binary carries the console.
+	Classic bool
 }
 
 // Server handles the dashboard's HTTP requests.
@@ -87,6 +94,9 @@ type Server struct {
 	token   string
 	index   []byte
 	mux     *http.ServeMux
+	// console is the console bundle, nil when the classic dashboard is served; consolePage is its index.html as built.
+	console     fs.FS
+	consolePage []byte
 }
 
 // ValidateListenAddr reports why addr cannot be the dashboard's listening address. The dashboard holds an API key and
@@ -179,15 +189,30 @@ func NewServer(opts Options) (*Server, error) {
 		return nil, errors.New("the dashboard page has no place for its token")
 	}
 
+	bundle := opts.Console
+	if bundle == nil {
+		bundle = bundledConsole()
+	}
+	var consolePage []byte
+	if opts.Classic {
+		bundle = nil
+	} else if bundle != nil {
+		if consolePage, err = loadConsolePage(bundle); err != nil {
+			return nil, err
+		}
+	}
+
 	s := &Server{
-		client:  opts.Client,
-		workDir: wd,
-		version: ver,
-		env:     env,
-		port:    port,
-		token:   token,
-		index:   []byte(strings.Replace(string(page), tokenPlaceholder, token, 1)),
-		mux:     http.NewServeMux(),
+		console:     bundle,
+		consolePage: consolePage,
+		client:      opts.Client,
+		workDir:     wd,
+		version:     ver,
+		env:         env,
+		port:        port,
+		token:       token,
+		index:       []byte(strings.Replace(string(page), tokenPlaceholder, token, 1)),
+		mux:         http.NewServeMux(),
 	}
 	s.routes()
 	return s, nil
@@ -214,6 +239,8 @@ func (s *Server) guard(w http.ResponseWriter, r *http.Request) bool {
 	isAPI := strings.HasPrefix(r.URL.Path, "/api/")
 	if isAPI {
 		h.Set("Content-Security-Policy", inertCSP)
+	} else if s.console != nil {
+		h.Set("Content-Security-Policy", consoleCSP)
 	} else {
 		h.Set("Content-Security-Policy", pageCSP)
 	}
@@ -288,33 +315,38 @@ func plainPath(u *url.URL) bool {
 }
 
 func (s *Server) routes() {
-	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			writeJSONError(w, http.StatusNotFound, "not found")
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(s.index)
-	})
-	s.mux.HandleFunc("/assets/", func(w http.ResponseWriter, r *http.Request) {
-		name := strings.TrimPrefix(r.URL.Path, "/assets/")
-		ctype, ok := assetTypes[name]
-		if !ok {
-			writeJSONError(w, http.StatusNotFound, "not found")
-			return
-		}
-		data, err := embeddedAssets.ReadFile("assets/" + name)
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "dashboard asset missing")
-			return
-		}
-		w.Header().Set("Content-Type", ctype)
-		_, _ = w.Write(data)
-	})
+	if s.console != nil {
+		s.mux.HandleFunc("/", s.handleConsole)
+	} else {
+		s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/" {
+				writeJSONError(w, http.StatusNotFound, "not found")
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(s.index)
+		})
+		s.mux.HandleFunc("/assets/", func(w http.ResponseWriter, r *http.Request) {
+			name := strings.TrimPrefix(r.URL.Path, "/assets/")
+			ctype, ok := assetTypes[name]
+			if !ok {
+				writeJSONError(w, http.StatusNotFound, "not found")
+				return
+			}
+			data, err := embeddedAssets.ReadFile("assets/" + name)
+			if err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "dashboard asset missing")
+				return
+			}
+			w.Header().Set("Content-Type", ctype)
+			_, _ = w.Write(data)
+		})
+	}
 	s.mux.HandleFunc("/api/status", s.handleStatus)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
 	s.mux.HandleFunc("/api/agents", s.handleAgents)
 	s.mux.HandleFunc("/api/agents/connect", s.handleAgentsConnect)
+	s.mux.HandleFunc("/api/agent-keys", s.handleAgentKeys)
 	s.mux.HandleFunc("/api/mirabase/", s.handleMirabaseProxy)
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "not found")
@@ -754,9 +786,11 @@ func issueScopedAgentKey(ctx context.Context, c *api.Client, name, spaceID strin
 	}, nil
 }
 
-// proxyRequestHeaders are the request headers the page may pass to the engine: the body's type, and the conditions of
-// a file write (If-Match with the ETag the file was opened at, If-None-Match: * for a new file).
-var proxyRequestHeaders = []string{"Content-Type", "If-Match", "If-None-Match", "Accept"}
+// proxyRequestHeaders are the request headers the page may pass to the engine: the body's type, the conditions of a
+// file write (If-Match with the ETag the file was opened at, If-None-Match: * for a new file), and how a write wants
+// to be run (Prefer: respond-async, Idempotency-Key). Nothing else is forwarded: no Cookie, no Origin, and no
+// Authorization, which this process sets itself from the key it holds.
+var proxyRequestHeaders = []string{"Content-Type", "If-Match", "If-None-Match", "Accept", "Prefer", "Idempotency-Key"}
 
 // proxyResponseHeaders are the engine's response headers the page gets: a file's ETag and a wait the engine asked for.
 var proxyResponseHeaders = []string{"ETag", "Retry-After"}
@@ -764,10 +798,11 @@ var proxyResponseHeaders = []string{"ETag", "Retry-After"}
 var proxyMethods = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
 // proxyTarget returns the engine path for a dashboard path under /api/mirabase, or false when it is not one the proxy
-// forwards: only /health and /v2/…. guard has already refused `..`, empty segments and encoded separators.
+// forwards: only /health, /v2/… and the handshake document /.well-known/mirabase, which lists the deployment's optional
+// features. guard has already refused `..`, empty segments and encoded separators.
 func proxyTarget(u *url.URL) (string, bool) {
 	target, ok := strings.CutPrefix(u.EscapedPath(), "/api/mirabase")
-	if !ok || (target != "/health" && !strings.HasPrefix(target, "/v2/")) {
+	if !ok || (target != "/health" && target != "/.well-known/mirabase" && !strings.HasPrefix(target, "/v2/")) {
 		return "", false
 	}
 	if u.RawQuery != "" {
@@ -833,8 +868,12 @@ func (s *Server) handleMirabaseProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target, ok := proxyTarget(r.URL)
+	if ok && !strings.HasPrefix(target, "/v2/") && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		// /health and the handshake document are read, never written.
+		ok = false
+	}
 	if !ok {
-		writeJSONError(w, http.StatusForbidden, "only /health and /v2/ paths are forwarded")
+		writeJSONError(w, http.StatusForbidden, "only /health, /.well-known/mirabase and /v2/ paths are forwarded")
 		return
 	}
 	var body io.Reader

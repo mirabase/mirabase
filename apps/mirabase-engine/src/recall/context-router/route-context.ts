@@ -10,6 +10,7 @@ import { buildCloudRetrievalFilter, collectCloudCandidates } from "../retrieval-
 import { tableEvidenceForContextRoute, tableEvidenceProjections, type TableEvidence } from "../table-evidence.js"
 import { spaceAccessMode } from "../../access/space-access.js"
 import { countContextTokens } from "../../adapters/context-tokenizer.js"
+import { rerankerConfigured } from "../../adapters/rerank.js"
 import type { Engine } from "../../engine.js"
 import { EngineError } from "../../engine-error.js"
 import { agentMemoryRef } from "../../entries/agent-memory-policy.js"
@@ -1094,7 +1095,9 @@ async function finishContextPack(input: {
     etag: memoryViewEtag(memory.sections),
     unchanged: request.haveMemoryEtag === memoryViewEtag(memory.sections),
   }
-  const partial = input.partial || (plan.semantic && authorized.length > 0 && !rerankApplied)
+  // `partial`: a branch degraded, or a configured reranker gave no scores (failed, timed out, skipped, one candidate).
+  // A deployment without a reranker always packs in fusion order; that is its normal answer, not a degraded one.
+  const partial = input.partial || (plan.semantic && authorized.length > 0 && !rerankApplied && rerankerConfigured(engine.reranker))
   // The distilled memory each result chunk carries: the one whose projection was hit, or one the chunk itself carries
   // (`carried-facts.ts`).
   const factMemories = request.factMemories === undefined ? undefined : await carriedFactMemories({

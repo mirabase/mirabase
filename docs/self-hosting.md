@@ -26,14 +26,14 @@ For the starter and the one-machine Compose stack. `./scripts/self-host.sh docto
 | | Needed | Why |
 |---|---|---|
 | Machine | macOS on Apple Silicon or Intel, or Linux on amd64 or arm64. On Windows, use WSL2 with Docker Desktop's WSL integration and run every command inside WSL. Clone inside the WSL file system (for example `~/mirabase`) with WSL's own `git`. A clone that Git for Windows made before the repository fixed its line endings (`.gitattributes`) gives the scripts Windows line endings, and PostgreSQL's first start and the model download then fail; after `git pull`, `git rm --cached -r -q . && git reset --hard` rewrites them, and also discards uncommitted changes. Without WSL, the starter's Compose commands work in PowerShell, and [Windows without WSL](configuration.md#windows-without-wsl) gives the PowerShell form of the `eval` line and sets up the models with one container command; the other scripts and the documentation's `curl` examples are Bash. | Every image in the stack is published for amd64 and arm64. We test on macOS arm64 and Linux amd64. Windows: one outside report for the starter; not run by maintainers or in CI. |
-| Docker | Docker Engine 20.10 or newer with Docker Compose 2.24 or newer. Docker Desktop, OrbStack and Colima include both; on a Linux server install `docker-ce` and `docker-compose-plugin`. | `host.docker.internal` on Linux needs Engine 20.10; `up --wait` and optional `env_file` entries need Compose 2.24. |
+| Docker | Docker Engine 20.10 or newer with Docker Compose 2.24 or newer. Docker Desktop, OrbStack and Colima include both; on Linux install `docker-ce` and `docker-compose-plugin` ([Docker's instructions](https://docs.docker.com/engine/install/)), start the service (`sudo systemctl enable --now docker`) and let your user use it (`sudo usermod -aG docker $USER`, then log out and back in; that group is equivalent to root, and [rootless Docker](https://docs.docker.com/engine/security/rootless/) avoids it). Containers must be able to reach each other and the internet: a host firewall that drops forwarded traffic breaks the stack ([Troubleshooting](troubleshooting.md)). | `host.docker.internal` on Linux needs Engine 20.10; `up --wait` and optional `env_file` entries need Compose 2.24. |
 | Memory | 6 GiB for Docker with the bundled embedding model; 4 GiB with `MIRABASE_EMBEDDING=hash` or a hosted embedder; 8 GiB when you upload Office files and PDFs in bulk. The Docker Desktop default is often half of the machine's memory. | The embedding model takes about 1.5 GiB; parsing takes up to 1 GiB per document, two at a time. [Sizing](#sizing) has the measurements. |
 | Disk | 12 GB free before the first start. | The engine image is 2.05 GB and building it keeps a few GB of cache; the other images are 1.2 GB and the embedding model 0.6 GB. |
 | Tools | `git`, `curl` and `bash` (all three are on macOS and on most Linux systems). The one-machine stack also needs `openssl` (LibreSSL, which macOS ships, works). | `self-host.sh` generates secrets and certificates with `openssl` and talks to the API with `curl`. |
 | Optional | `jq`: the documentation's `curl` examples use it to pick fields; the scripts do not need it. Node.js 24 and pnpm, Python 3.11+, or Go: only to use the [SDKs](sdks.md) from your own code or to work on Mirabase itself. | |
 | Network | The first start downloads the images, the parsing tools the build installs, and the embedding model (610 MiB from Hugging Face, or ModelScope when Hugging Face fails or is slow; `MIRABASE_EMBED_MODEL_URL` names a mirror, see [Configuration](configuration.md#by-hand)). Nothing is downloaded after that. | |
 
-No Node.js, Python or database on the host: everything runs in containers.
+No Node.js, Python or database on the host: everything runs in containers. [Models and what gets installed](models.md) lists every container, model and pinned version.
 
 ## Starter
 
@@ -50,7 +50,7 @@ docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.j
 
 From the first release on, `scripts/install.sh` does the clone and the `up` without Git: `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` downloads the latest release into `./mirabase` (`MIRABASE_DIR`, `MIRABASE_VERSION` choose another place or release), pulls the release's published engine image when there is one, starts the starter and prints the `eval` and demo lines. It checks Docker and Compose first, does not use `sudo`, and refuses a directory that holds something else. Run it again in the same place to start the install, or with a newer `MIRABASE_VERSION` to [upgrade](#upgrading) it.
 
-Until the first release no engine image is published, so the first `up` builds it from your checkout. It downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes 10 to 15 minutes; it also downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. Later starts take about 15 seconds. The demo writes a file, edits it, shows its history, its memories and a cited answer, and ends with this line:
+Until the first release no engine image is published, so the first `up` builds it from your checkout. It downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network ([Sizing](#sizing)); it also downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. Later starts take about 15 seconds. The demo writes a file, edits it, shows its history, its memories and a cited answer, and ends with this line:
 
 ```text
 Done. The file, its versions and its memories stay in the Space "Starter demo" (…).
@@ -147,7 +147,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 
 Run the `eval` line in every shell that runs a client. **Without `MIRABASE_API_URL` the SDKs and the CLI send requests, with your key, to Mirabase Cloud (`https://api.mirabase.io`)**, which refuses the key with `401`; the error then says that the address was the default. The last command answers with the tenant (`my-org`, or `MIRABASE_TENANT` when you set it) and the key's capabilities. `MIRABASE_API_KEY` in your shell is the tenant's root key from `.self-host/root-key.json`. The variable of the same name in `.self-host/engine.env` is a different secret: the operator key that protects `/metrics`, which `/v2` and `/mcp` do not accept.
 
-Until the first release no engine image is published, so the first `up` builds it from your checkout; it downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes 10 to 15 minutes, and downloads the embedding model once (610 MiB). Run it in the background from a coding agent and poll; a timeout is not a failure. With the image built, `up` takes about half a minute.
+Until the first release no engine image is published, so the first `up` builds it from your checkout; it downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network, and downloads the embedding model once (610 MiB). Run it in the background from a coding agent and poll; a timeout is not a failure. With the image built, `up` takes about half a minute.
 
 `up` ends by saying what is configured, from a live check inside the engine:
 
@@ -396,7 +396,7 @@ To see the chart work before you plan a deployment, run the CI job's steps on yo
 
 ```bash
 kind create cluster
-docker build -f apps/mirabase-engine/Dockerfile -t mirabase-engine:ci .        # 10 to 15 minutes the first time
+docker build -f apps/mirabase-engine/Dockerfile -t mirabase-engine:ci .        # about 6 to 15 minutes the first time
 kind load docker-image mirabase-engine:ci
 kubectl create configmap mirabase-initdb --from-file=deploy/quickstart/initdb/01-roles.sh
 kubectl apply -f deploy/helm/mirabase/ci/kind-postgres.yaml
@@ -711,7 +711,7 @@ your parsing load sets the real numbers.
 | API and worker apart | API process 170 MiB, worker process 290 MiB at rest | |
 | Disk for images | engine 2.05 GB, the other images 0.9 GB, the embedding server's image about 0.3 GB to download and its model 0.6 GB; building also keeps a few GB of build cache | 12 GB free before the first build |
 | Disk for data | Qdrant allocates about 700 MB of write-ahead log before it holds any data; PostgreSQL grows with chunks and versions, the object store with the originals | originals × 2, plus 1 GB |
-| First build | 10 to 15 minutes, mostly downloading system and npm packages | |
+| First build | 10 to 15 minutes on that laptop; about 6 minutes in an outside report from a Linux machine. It depends on the CPU, the disk and the network: most of it is downloading system and npm packages | |
 | Later starts | starter 12 s, one-machine stack 33 s (`self-host.sh up`, image built, model downloaded) | |
 | Embedding on the CPU | 8 chunks of 250 tokens in 1 s with 4 threads on the same laptop; expect several times slower on a small cloud VM | bulk imports of many thousands of files go faster with a hosted embedder or a GPU server |
 | Embedding on other machines | an outside report from Docker Desktop on Windows: about 360 tokens per second, one chunk at a time, and about 3.5 minutes to index 220 KB of Markdown | choose a hosted embedder or a GPU before a bulk import ([Choosing models](configuration.md#choosing-models)) |

@@ -60,6 +60,35 @@ export function zonedToday(instant: Date, timeZone: string): string {
   return `${zonedDate(instant, timeZone)}（${WEEKDAY_NAMES[wallParts(instant, timeZone).weekday]}）`
 }
 
+const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const
+const WEEKDAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const
+
+/**
+ * The weekday of a calendar day written `YYYY-MM-DD`, or undefined when the text is not one real day. Computed here so
+ * that a model given the date never has to work the weekday out: models get it wrong (a memory read "Monday,
+ * 2026-12-09", a Wednesday).
+ */
+export function calendarWeekday(day: string, form: "short" | "long" = "long"): string | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(day)
+  if (match === null) return undefined
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+  // `Date.UTC` rolls 2026-02-30 over to March: not a real day, so no weekday is claimed for it.
+  if (date.toISOString().slice(0, 10) !== day) return undefined
+  return (form === "short" ? WEEKDAY_SHORT : WEEKDAY_LONG)[date.getUTCDay()]
+}
+
+/** `2026-10-09 (Fri)` for a calendar day; text that is not one full day (a month, a year) is returned as it is. */
+export function datedWithWeekday(day: string): string {
+  const weekday = calendarWeekday(day, "short")
+  return weekday === undefined ? day : `${day} (${weekday})`
+}
+
+/** `2026-10-09 (Fri) 15:02`: a save time written for an English prompt, in the shape of a conversation's message stamps. */
+export function zonedDateTimeWeekday(instant: Date, timeZone: string): string {
+  const parts = wallParts(instant, timeZone)
+  return `${datedWithWeekday(zonedDate(instant, timeZone))} ${pad(parts.hour)}:${pad(parts.minute)}`
+}
+
 /** `2026-10-09 15:02`: the save time of a piece of evidence. */
 export function zonedDateTime(instant: Date, timeZone: string): string {
   const parts = wallParts(instant, timeZone)

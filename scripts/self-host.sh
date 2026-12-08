@@ -30,6 +30,8 @@ DIR="$ROOT/.self-host"
 
 say() { printf '\033[1m[self-host]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[self-host]\033[0m %s\n' "$*" >&2; exit 1; }
+# shellcheck source=lib/docker-check.sh
+. "$ROOT/scripts/lib/docker-check.sh"
 
 secret() {
   # secret [bytes]: hex from openssl, checked: a failing `openssl rand` must not leave an empty secret in a file.
@@ -48,7 +50,7 @@ from_dotenv() {
   [ -z "$value" ] || export "$name=$value"
 }
 for name in MIRABASE_PORT MIRABASE_OBJECTS_PORT MIRABASE_TENANT MIRABASE_IMAGE COMPOSE_PROJECT_NAME MIRABASE_DOMAIN \
-  MIRABASE_OBJECTS_DOMAIN MIRABASE_EMBEDDING; do from_dotenv "$name"; done
+  MIRABASE_OBJECTS_DOMAIN MIRABASE_EMBEDDING MIRABASE_CURL_IMAGE MIRABASE_EMBED_MODEL_URL; do from_dotenv "$name"; done
 API_PORT=${MIRABASE_PORT:-4010}
 OBJECTS_PORT=${MIRABASE_OBJECTS_PORT:-8333}
 if [ -n "${MIRABASE_DOMAIN:-}" ]; then
@@ -416,28 +418,16 @@ OUT
 # ---- prerequisites ----------------------------------------------------------------------------------------------------
 
 # Compose 2.24 reads an optional env_file (the starter's `.env`); Docker Engine 20.10 knows `host-gateway`.
-MIN_COMPOSE="2.24.0"
+MIN_COMPOSE=$DOCKER_MIN_COMPOSE
 MIN_ENGINE="20.10.0"
 
-version_at_least() {
-  # version_at_least <have> <need>: compares dotted numbers; anything after the third number is ignored.
-  local have=${1#v} need=$2 i h n
-  for i in 1 2 3; do
-    h=$(printf '%s' "$have" | cut -d. -f"$i" | sed 's/[^0-9].*//'); n=$(printf '%s' "$need" | cut -d. -f"$i")
-    h=${h:-0}; n=${n:-0}
-    [ "$h" -gt "$n" ] && return 0
-    [ "$h" -lt "$n" ] && return 1
-  done
-  return 0
-}
+version_at_least() { docker_version_at_least "$@"; }
 
 preflight() {
-  command -v docker >/dev/null 2>&1 || die "docker is required: Docker Desktop on macOS and Windows, Docker Engine $MIN_ENGINE or later on Linux"
-  docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required ('docker compose version' failed)"
-  docker info >/dev/null 2>&1 || die "cannot reach the Docker daemon: start Docker Desktop (or the docker service) and run this again"
-  local compose_version
-  compose_version=$(docker compose version --short 2>/dev/null || echo 0)
-  version_at_least "$compose_version" "$MIN_COMPOSE" || die "Docker Compose $MIN_COMPOSE or later is required (found $compose_version): update Docker Desktop, or the docker-compose-plugin package"
+  # Not installed, not running, no permission on the socket, no Compose plugin: each has its own fix
+  # (scripts/lib/docker-check.sh).
+  docker_daemon_check || die "$DOCKER_ADVICE"
+  docker_compose_check "$MIN_COMPOSE" || die "$DOCKER_ADVICE"
   command -v curl >/dev/null 2>&1 || die "curl is required"
 }
 
@@ -489,7 +479,7 @@ up() {
   if docker image inspect "${MIRABASE_IMAGE:-mirabase-engine:local}" >/dev/null 2>&1; then
     say "starting the stack"
   else
-    say "starting the stack; first it builds the engine image from this checkout (10 to 15 minutes, once; needs about 12 GB of free disk)"
+    say "starting the stack; first it builds the engine image from this checkout (once; about 6 to 15 minutes depending on the machine and the network; needs about 12 GB of free disk)"
   fi
   if grep -q '^MIRABASE_EMBED_URL=http://embeddings:8080' "$DIR/engine.env" && [ -z "$(compose ps -q embeddings 2>/dev/null)" ]; then
     say "the first start also downloads the embedding model (610 MiB, once): 'docker compose logs -f embed-model' shows the progress"
@@ -499,7 +489,7 @@ up() {
   [ "$CERT_RENEWED" = no ] || [ -z "$(compose ps -q objects 2>/dev/null)" ] || compose up -d --force-recreate $(cert_readers "$AUTHORITY_RENEWED")
   compose up -d --wait || die "the stack did not start. Read the lines above first (a build error, or a port \
 that is already allocated); if the engine started but never became ready, 'docker compose logs migrate engine' says \
-why, and './scripts/self-host.sh doctor' checks the rest"
+why, and './scripts/self-host.sh doctor' checks the rest, the network between the containers included"
   local keyfile="$DIR/root-key.json" tenant=${MIRABASE_TENANT:-my-org}
   if [ ! -s "$keyfile" ]; then
     say "creating tenant '$tenant' and its root API key"
@@ -585,13 +575,16 @@ private_file() {
 doctor() {
   local running=no version free_kb mem_bytes service state health token status
   echo "Prerequisites"
-  if ! command -v docker >/dev/null 2>&1; then bad "docker is not installed (Docker Desktop, or Docker Engine $MIN_ENGINE or later)"; return 1; fi
-  if ! docker info >/dev/null 2>&1; then bad "the Docker daemon does not answer: start Docker Desktop or the docker service"; return 1; fi
+  if ! docker_daemon_check; then
+    bad "$DOCKER_ADVICE"
+    # The Compose plugin needs no daemon: report it too, so one run names everything to install.
+    [ "$DOCKER_PROBLEM" = missing ] || docker_compose_check "$MIN_COMPOSE" || bad "$DOCKER_ADVICE"
+    echo; echo "Fix the lines marked FAIL."; return 1
+  fi
   version=$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo 0)
   if version_at_least "$version" "$MIN_ENGINE"; then ok "Docker Engine $version"; else bad "Docker Engine $version is older than $MIN_ENGINE (host.docker.internal needs it)"; fi
-  version=$(docker compose version --short 2>/dev/null || echo 0)
-  if version_at_least "$version" "$MIN_COMPOSE"; then ok "Docker Compose $version"; else bad "Docker Compose $version is older than $MIN_COMPOSE (optional env files, --wait)"; fi
-  ok "$(uname -s) $(uname -m)$(case "$(uname -m)" in x86_64|amd64|arm64|aarch64) ;; *) echo ' (not tested: the images are built for amd64 and arm64)' ;; esac)"
+  if docker_compose_check "$MIN_COMPOSE"; then ok "Docker Compose $DOCKER_COMPOSE_VERSION"; else bad "$DOCKER_ADVICE"; fi
+  ok "$(uname -s) $(uname -m)$(case "$(uname -m)" in (x86_64|amd64|arm64|aarch64) ;; (*) echo ' (not tested: the images are built for amd64 and arm64)' ;; esac)"
   for tool in curl $([ "$STACK" = starter ] || echo openssl); do
     if command -v "$tool" >/dev/null 2>&1; then ok "$tool is installed"; else bad "$tool is not installed"; fi
   done
@@ -640,6 +633,8 @@ doctor() {
     done < <(compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null)
     [ "$running" = yes ] || warn "nothing is running: start it with $([ "$STACK" = starter ] && echo "'docker compose -f compose.quickstart.yml up -d --wait'" || echo "'./scripts/self-host.sh up'")"
   fi
+  # Also after an `up` that failed: its containers are there, and a blocked network is a common reason it failed.
+  if [ "$running" = yes ]; then echo "Container network"; container_network; fi
   if [ "$running" = no ]; then
     for service in "$API_PORT:the API (MIRABASE_PORT)" "$OBJECTS_PORT:the object store (MIRABASE_OBJECTS_PORT)"; do
       [ "$STACK" = self-host ] || [ "${service%%:*}" = "$API_PORT" ] || continue
@@ -674,6 +669,84 @@ doctor() {
   fi
   echo
   if [ "$DOCTOR_FAILED" -eq 0 ]; then echo "No failures."; else echo "Fix the lines marked FAIL."; return 1; fi
+}
+
+# ---- container network --------------------------------------------------------------------------------------------
+#
+# A host firewall can drop what containers send while the host itself is fine (scripts/lib/docker-check.sh, "container
+# network"). curl runs in throwaway containers: on a new network, to the first source of the embedding model, and on
+# the database's network, to postgres:5432. The verdict compares them with the same request from this machine.
+
+# The image of the stack's one-shots (embed-model, bucket), so nothing new is downloaded. self-host-script.test.mjs
+# checks that this default matches the Compose files.
+CURL_IMAGE=${MIRABASE_CURL_IMAGE:-curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93}
+
+network_probe() {
+  # network_probe <network> <url>: curl's exit code in a throwaway container on <network> (125 to 127: Docker's own).
+  local rc=0
+  docker run --rm --network "$1" --entrypoint curl "$CURL_IMAGE" -s -o /dev/null --connect-timeout 5 --max-time 10 "$2" \
+    >/dev/null 2>&1 </dev/null || rc=$?
+  echo "$rc"
+}
+
+detail() { printf '        %s\n' "$*"; }
+
+firewall_details() {
+  if [ "$(docker_platform)" = macos ]; then
+    detail "Docker runs in a VM here: restart Docker Desktop, OrbStack or Colima; a VPN or a proxy on this Mac can also block it"
+  else
+    detail "check the FORWARD chain: sudo iptables -S FORWARD; sudo iptables-legacy -S FORWARD; sudo iptables-nft -S FORWARD"
+    detail "(a policy of DROP in the table Docker does not write to, iptables-legacy next to nftables, drops container traffic)"
+    detail "and the firewall: sudo firewall-cmd --get-active-zones (firewalld); sudo ufw status verbose (ufw)"
+  fi
+  detail "docs/troubleshooting.md, \"Containers cannot reach each other or the internet\", has the fixes"
+}
+
+container_network() {
+  local url origin host_rc=0 out_rc=- inner_rc=- postgres net temp checked=""
+  url=${MIRABASE_EMBED_MODEL_URL:-https://huggingface.co/}
+  origin=$(printf '%s' "$url" | sed -E 's#^([A-Za-z]+://[^/]+).*#\1/#')
+  curl -s -o /dev/null --connect-timeout 5 --max-time 10 "$origin" </dev/null || host_rc=$?
+  temp="mirabase-doctor-$$"
+  if docker network create "$temp" >/dev/null 2>&1 </dev/null; then
+    out_rc=$(network_probe "$temp" "$origin")
+    docker network rm "$temp" >/dev/null 2>&1 </dev/null || true
+  fi
+  postgres=$(compose ps -q postgres 2>/dev/null | head -n 1) || postgres=""
+  if [ -n "$postgres" ]; then
+    net=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$postgres" 2>/dev/null </dev/null | awk '{print $1}') || net=""
+    [ -z "$net" ] || inner_rc=$(network_probe "$net" http://postgres:5432/)
+  fi
+  case "$(container_network_verdict "$host_rc" "$out_rc" "$inner_rc")" in
+    ok)
+      [ "$inner_rc" = - ] || checked="each other (postgres:5432)"
+      [ "$out_rc" = - ] || [ "$(probe_outcome "$out_rc")" != reached ] || checked="${checked:+$checked and }the internet ($origin)"
+      ok "containers reach $checked"
+      ;;
+    dropped-between-containers)
+      bad "a container on the database's network ($net) got no answer from postgres:5432 within 5 seconds: traffic between containers is dropped, so the engine cannot reach its database (its log says 'timeout expired', Compose says 'engine is unhealthy')"
+      firewall_details
+      ;;
+    refused-between-containers)
+      bad "a container on the database's network ($net) was refused at postgres:5432 (curl exit $inner_rc): PostgreSQL is not listening ('docker compose logs postgres'), or a firewall rule rejects traffic between containers"
+      firewall_details
+      ;;
+    dropped-outbound)
+      bad "containers cannot reach $origin although this machine can (curl exit $out_rc): what containers send is dropped, so the embedding model download ('embed-model') fails"
+      firewall_details
+      if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]; then detail "this shell uses a proxy (HTTPS_PROXY); containers get one only from 'proxies' in ~/.docker/config.json"; fi
+      ;;
+    container-dns)
+      bad "containers cannot resolve the name in $origin although this machine can: set DNS servers Docker can reach ('dns' in /etc/docker/daemon.json), or allow container traffic as below"
+      firewall_details
+      ;;
+    offline)
+      warn "this machine cannot reach $origin either (curl exit $host_rc): the first start downloads the embedding model from there; put a mirror in MIRABASE_EMBED_MODEL_URL (docs/troubleshooting.md), or use MIRABASE_EMBEDDING=hash or a hosted embedder"
+      ;;
+    *)
+      warn "the container network check did not run: Docker could not start $CURL_IMAGE"
+      ;;
+  esac
 }
 
 # ---- backup and restore -----------------------------------------------------------------------------------------------

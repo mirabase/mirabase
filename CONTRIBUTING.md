@@ -125,7 +125,7 @@ The root `.env` is for Docker Compose and for running the engine by hand. Compos
 
 ## Run Mirabase locally
 
-To try Mirabase or to test a client change (SDK, CLI, plugin, examples) against a real engine, the starter is enough. It needs no Node.js (the first start builds the engine image from this checkout in Docker and takes 10 to 15 minutes; add `--build` to run your local changes) and no model key. It chooses no answer model: for the examples and for a test that needs answers or memories, `./scripts/setup-models.sh --provider stand-in` connects the stand-in (not a language model; it quotes sentences back):
+To try Mirabase or to test a client change (SDK, CLI, plugin, examples) against a real engine, the starter is enough. It needs no Node.js (the first start builds the engine image from this checkout in Docker and takes about 6 to 15 minutes, depending on the machine; add `--build` to run your local changes) and no model key. It chooses no answer model: for the examples and for a test that needs answers or memories, `./scripts/setup-models.sh --provider stand-in` connects the stand-in (not a language model; it quotes sentences back):
 
 ```bash
 docker compose -f compose.quickstart.yml up -d --wait

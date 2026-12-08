@@ -1,0 +1,590 @@
+import { createElement, Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+
+import { ApiError, CAPABILITIES, type Capability, type Page } from "./api.ts"
+import { LANGUAGE_SWITCH_SHOWN, lookup, useI18n, type Language, type Translate } from "./i18n.ts"
+import { ConsoleLockup } from "./product-lockup.tsx"
+import { PANEL_ICONS, pixelIconPath, sectionIconPath, type PanelIconName, type SectionIconName } from "./section-icons.ts"
+import { privacyUrlFor } from "./signup-agreement.ts"
+
+const PRIVACY_URL_CONFIGURED = import.meta.env.VITE_MIRABASE_PRIVACY_URL as string | undefined
+const DOCS_ORIGIN = (import.meta.env.VITE_MIRABASE_DOCS_ORIGIN as string | undefined ?? "https://mirabase.io").replace(/(?<!\/)\/+$/u, "")
+
+/** 文档站的地址。开发者站 起英文不带前缀、中文在 `/zh` 下（原来是英文 `/en`、中文不带前缀）。 */
+export function docsUrl(language: Language, path = ""): string {
+  return `${DOCS_ORIGIN}${language === "zh" ? "/zh" : ""}/developers${path}`
+}
+
+/** 文案里用反引号包起来的片段渲染成行内代码，其余原样。 */
+export function Rich({ text }: { readonly text: string }) {
+  // 片段作为位置参数传进去：它们是一段固定文案切出来的，不是会增删的列表，用不着 key。
+  const parts = text.split("`").map((part, index) => (index % 2 === 1 ? createElement("code", { className: "inline-code" }, part) : part))
+  return createElement(Fragment, null, ...parts)
+}
+
+/** 能力写成界面上的名称，不写接口里的代码；六项全有时只说“全部能力”。 */
+export function capabilityNames(capabilities: readonly Capability[], language: Language, t: Translate): string {
+  if (CAPABILITIES.every((capability) => capabilities.includes(capability))) return t("keys.allCapabilities")
+  return capabilities.map((capability) => lookup(language, `cap.${capability}`, capability)).join(language === "zh" ? "、" : ", ")
+}
+
+export function useErrorText(): (error: unknown) => string {
+  const { language } = useI18n()
+  return useCallback((error: unknown) => {
+    if (error instanceof ApiError) return lookup(language, `error.${error.code}`, error.message)
+    // A runtime fault in the page ("Cannot read properties of undefined") is a bug, not something the reader can act on:
+    // say so plainly instead of printing the engine's text. Errors the console throws on purpose keep their message.
+    if (isRuntimeFault(error)) return lookup(language, "error.unexpected", "Something went wrong. Reload the page and try again.")
+    return error instanceof Error ? error.message : String(error)
+  }, [language])
+}
+
+/** The JavaScript engine's own error types: their text comes from the runtime, never from Mirabase. */
+function isRuntimeFault(error: unknown): boolean {
+  return error instanceof TypeError || error instanceof ReferenceError || error instanceof RangeError || error instanceof SyntaxError
+}
+
+export function ErrorNote({ children }: { readonly children: ReactNode }) {
+  return children === undefined || children === "" ? null : <p className="note note-error" role="alert">{children}</p>
+}
+
+export function CopyButton({ value, label, primary = false }: { readonly value: string; readonly label?: string; readonly primary?: boolean }) {
+  const { t } = useI18n()
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle")
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => { clearTimeout(timer.current) }, [])
+  const copy = async () => {
+    let next: "copied" | "failed" = "copied"
+    try {
+      await navigator.clipboard.writeText(value)
+    } catch {
+      // 剪贴板被浏览器拦了：说出来，别让按钮看着像成功了。
+      next = "failed"
+    }
+    setState(next)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => { setState("idle") }, 2000)
+  }
+  return (
+    <button type="button" className={primary ? "button button-small button-primary copy" : "button button-small copy"} data-state={state} onClick={() => { void copy() }} aria-live="polite">
+      {state === "copied" ? t("common.copied") : state === "failed" ? t("common.copyFailed") : (label ?? t("common.copy"))}
+    </button>
+  )
+}
+
+/** `wrap`：一整行不能断的内容（Key 明文）折行显示，不让用户横向滚动去找结尾。 */
+export function CodeBlock({ code, label, wrap = false }: { readonly code: string; readonly label: string; readonly wrap?: boolean }) {
+  return (
+    <div className={wrap ? "code code-wrap" : "code"}>
+      <div className="code-bar">
+        <span>{label}</span>
+        <CopyButton value={code} />
+      </div>
+      <pre tabIndex={0}><code>{code}</code></pre>
+    </div>
+  )
+}
+
+/** 进入确认后这么久之内的点击不算数：按住回车时键盘会连发，第二下不能直接把动作确认掉。 */
+export const CONFIRM_GUARD_MS = 350
+
+/**
+ * 第一下变成确认，再点才动手：这些动作不可撤销，弹窗又太重。
+ *
+ * 键盘焦点跟着走：进入确认时落到确认按钮上，取消或做完后回到原按钮；这一行做完就没了（吊销）时落到正文。
+ * 不这样的话原按钮被换掉，焦点掉回 `<body>`，键盘用户要从页面开头重新找。
+ */
+export function ConfirmButton({ label, confirmLabel, onConfirm, danger = false, disabled = false, onArmedChange }: {
+  readonly label: string
+  /** 确认按钮上写明确认的是什么（“确认吊销”），不只是“确认”。 */
+  readonly confirmLabel?: string | undefined
+  readonly onConfirm: () => Promise<void>
+  readonly danger?: boolean
+  readonly disabled?: boolean
+  /** 进入、离开“等确认”时各叫一次：调用方要在旁边补一句后果时用。 */
+  readonly onArmedChange?: (armed: boolean) => void
+}) {
+  const { t } = useI18n()
+  const [armed, setArmedState] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const confirm = useRef<HTMLButtonElement>(null)
+  const group = useRef<HTMLSpanElement>(null)
+  const armedAt = useRef(0)
+  const wasArmed = useRef(false)
+  const setArmed = (next: boolean) => {
+    setArmedState(next)
+    onArmedChange?.(next)
+  }
+  useLayoutEffect(() => {
+    if (armed) confirm.current?.focus()
+    else if (wasArmed.current) trigger.current?.focus()
+    wasArmed.current = armed
+  }, [armed])
+  // 确认之后这一行可能整个消失。卸载时焦点还在这组按钮里，就交给正文，不让它掉回 <body>。
+  useLayoutEffect(() => () => {
+    const focused = document.activeElement
+    if (focused !== null && (focused === trigger.current || group.current?.contains(focused) === true)) document.getElementById("main")?.focus()
+  }, [])
+  const run = async () => {
+    if (Date.now() - armedAt.current < CONFIRM_GUARD_MS) return
+    setBusy(true)
+    try {
+      await onConfirm()
+    } finally {
+      setBusy(false)
+      setArmed(false)
+    }
+  }
+  if (!armed) {
+    return (
+      <button
+        ref={trigger} type="button" className="button button-quiet button-small" disabled={disabled}
+        onClick={() => { armedAt.current = Date.now(); setArmed(true) }}
+      >
+        {label}
+      </button>
+    )
+  }
+  return (
+    <span
+      className="confirm" ref={group} role="group" aria-label={label}
+      onKeyDown={(event) => { if (event.key === "Escape" && !busy) { event.stopPropagation(); setArmed(false) } }}
+    >
+      <button
+        ref={confirm}
+        type="button"
+        className={`button button-small ${danger ? "button-danger" : "button-primary"}`}
+        disabled={busy}
+        onClick={() => { void run() }}
+      >
+        {confirmLabel ?? t("common.confirm")}
+      </button>
+      <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => { setArmed(false) }}>
+        {t("common.cancel")}
+      </button>
+    </span>
+  )
+}
+
+/**
+ * 只显示一次的东西（Key 明文、邀请链接）。出现时把焦点放到标题上：读屏会念出来，键盘从这里往下走就是复制按钮；
+ * 窄屏上面板在页面顶部而触发它的按钮在底部，聚焦也把它带进视野。
+ */
+export function RevealPanel({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const id = useId()
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true })
+    heading.current?.scrollIntoView?.({ block: "nearest" })
+  }, [])
+  return (
+    <section className="panel panel-accent reveal" aria-labelledby={id}>
+      <h2 id={id} ref={heading} tabIndex={-1}>{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+/** 表格里只放按钮的那一列：表头看不见，读屏读得到。 */
+export function ActionsHeader() {
+  const { t } = useI18n()
+  return <th className="col-actions"><span className="visually-hidden">{t("common.actions")}</span></th>
+}
+
+export type PagedList<T> = {
+  readonly items: readonly T[]
+  readonly loading: boolean
+  readonly error: string
+  readonly hasMore: boolean
+  readonly loadMore: () => void
+  readonly reload: () => void
+}
+
+/** 列表都是 `{data, next_cursor}`。`load` 要稳定：用 `useCallback` 或模块级函数。 */
+export function usePagedList<T>(load: (cursor?: string) => Promise<Page<T>>): PagedList<T> {
+  const errorText = useErrorText()
+  const [items, setItems] = useState<readonly T[]>([])
+  const [cursor, setCursor] = useState<string | undefined>(undefined)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const generation = useRef(0)
+
+  const fetchPage = useCallback(async (from: string | undefined) => {
+    generation.current += 1
+    const mine = generation.current
+    setLoading(true)
+    setError("")
+    try {
+      const page = await load(from)
+      if (mine !== generation.current) return
+      setItems((current) => (from === undefined ? page.data : [...current, ...page.data]))
+      setCursor(page.next_cursor)
+    } catch (caught) {
+      if (mine === generation.current) setError(errorText(caught))
+    } finally {
+      if (mine === generation.current) setLoading(false)
+    }
+  }, [load, errorText])
+
+  useEffect(() => { void fetchPage(undefined) }, [fetchPage])
+
+  return {
+    items,
+    loading,
+    error,
+    hasMore: cursor !== undefined,
+    loadMore: () => { void fetchPage(cursor) },
+    reload: () => { void fetchPage(undefined) },
+  }
+}
+
+export function ListFooter({ list }: { readonly list: PagedList<unknown> }) {
+  const { t } = useI18n()
+  return (
+    <>
+      <ErrorNote>{list.error}</ErrorNote>
+      {list.error !== "" && <button type="button" className="button button-quiet" onClick={list.reload}>{t("common.retry")}</button>}
+      {list.loading && <p className="muted" role="status">{t("common.loading")}</p>}
+      {list.hasMore && !list.loading && (
+        <button type="button" className="button button-quiet" onClick={list.loadMore}>{t("common.more")}</button>
+      )}
+    </>
+  )
+}
+
+export function PageHeader({ title, subtitle, action }: {
+  readonly title: string
+  readonly subtitle?: string | undefined
+  readonly action?: ReactNode
+}) {
+  return (
+    <header className="page-header">
+      <div>
+        <h1>{title}</h1>
+        {subtitle !== undefined && <p className="lead">{subtitle}</p>}
+      </div>
+      {action}
+    </header>
+  )
+}
+
+/** 状态标签的几种状态。方块的形状跟着变（实心、半格、空心、叉），所以不只靠颜色；文字总在。 */
+export type StatusTone = "ok" | "active" | "next" | "pending" | "warning" | "error"
+
+/** 状态标签：一个 8px 方块加一个短词。用在清单的步骤、活动列表的结果上。 */
+export function StatusLabel({ tone, children }: { readonly tone: StatusTone; readonly children: ReactNode }) {
+  return <span className="status-label" data-tone={tone}><i aria-hidden="true" />{children}</span>
+}
+
+/** 骨架：加载时占住真实内容的位置。读屏不读它，加载中的说明由所在区块的 `aria-busy` 和状态文字给。 */
+export function Skeleton({ width, height }: { readonly width?: number | string; readonly height?: number | string }) {
+  return <span className="skeleton" aria-hidden="true" style={{ ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) }} />
+}
+
+/**
+ * 一页的读取落定之前的那一块占位。页面先在隐藏的容器里读，读完一起出现，
+ * 不一段一段地冒出来、也不先画出来再收回去。
+ */
+export function PagePending({ rows = 3 }: { readonly rows?: number }) {
+  return (
+    <div className="page-pending" aria-hidden="true">
+      <Skeleton width={120} height={16} />
+      {Array.from({ length: rows }, (_unused, index) => <Skeleton key={index} height={28} />)}
+      <Skeleton height={160} />
+    </div>
+  )
+}
+
+/**
+ * 状态块：空、出错、权限受限共用。标题说发生了什么，正文说下一步能做什么，动作放右边（窄屏在下面）。
+ * 出错用 `role="alert"`，其余是 `role="status"`。
+ */
+export function StateBlock({ tone = "empty", title, children, action }: {
+  readonly tone?: "empty" | "error" | "limited"
+  readonly title: string
+  readonly children?: ReactNode
+  readonly action?: ReactNode
+}) {
+  return (
+    <div className="state-block" data-tone={tone} role={tone === "error" ? "alert" : "status"}>
+      <i aria-hidden="true" />
+      <div className="state-text">
+        <p className="state-title">{title}</p>
+        {children !== undefined && <p className="state-body">{children}</p>}
+      </div>
+      {action !== undefined && <div className="state-actions">{action}</div>}
+    </div>
+  )
+}
+
+/**
+ * 图标按钮：正方形的线框按钮，名字写在 `aria-label` 和 `title` 上。进行中（`busy`）时不再触发，
+ * 但不用 `disabled`：焦点留在按钮上，键盘用户不用回头找。
+ */
+export function IconButton({ label, busy = false, onClick, children }: {
+  readonly label: string
+  readonly busy?: boolean
+  readonly onClick: () => void
+  readonly children: ReactNode
+}) {
+  return (
+    <button
+      type="button" className="button button-quiet button-icon" aria-label={label} title={label}
+      aria-busy={busy ? true : undefined} aria-disabled={busy ? true : undefined}
+      onClick={() => { if (!busy) onClick() }}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** 刷新：两段方角的弧线加箭头，线宽和地球标一样细。 */
+export function RefreshMark() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" aria-hidden="true" focusable="false">
+      <path d="M13.5 8a5.5 5.5 0 0 1-9.6 3.7M2.5 8a5.5 5.5 0 0 1 9.6-3.7" />
+      <path d="M12.5 1.5v3h-3M3.5 14.5v-3h3" />
+    </svg>
+  )
+}
+
+export function formatDate(value: string, language: string): string {
+  return new Date(value).toLocaleDateString(language === "zh" ? "zh-CN" : "en-US", { year: "numeric", month: "short", day: "numeric" })
+}
+
+/** 表格里的日期：今年的不写年份，省一行。`now` 只给测试用。 */
+export function formatDay(value: string, language: string, now: Date = new Date()): string {
+  const date = new Date(value)
+  return date.toLocaleDateString(language === "zh" ? "zh-CN" : "en-US", {
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    month: "short", day: "numeric",
+  })
+}
+
+/** 到分钟：用在“最近使用”这类要知道是不是刚才的地方。今年的不写年份，省地方。 */
+export function formatDateTime(value: string, language: string): string {
+  const date = new Date(value)
+  return date.toLocaleString(language === "zh" ? "zh-CN" : "en-US", {
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  })
+}
+
+/**
+ * 语言切换只用地球标，与 mirabase.io 页头同一个图形
+ * （官网 `LanguageGlobe.tsx` 的 `GlobeMark`）；按钮的名字是切过去的那种语言（`nav.language`：中文界面写 English）。
+ */
+function GlobeMark() {
+  return (
+    <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true" focusable="false">
+      <circle cx="16" cy="16" r="14.5" />
+      <ellipse cx="16" cy="16" rx="6.5" ry="14.5" />
+      <path d="M16 1.5v29M1.5 16h29M3.6 8.5h24.8M3.6 23.5h24.8" />
+    </svg>
+  )
+}
+
+/** mirabase.io's home page in this language. */
+function siteUrl(language: Language): string {
+  return `${DOCS_ORIGIN}${language === "zh" ? "/zh" : "/"}`
+}
+
+/** A link out of the console: a new tab, marked with an arrow, announced as such. */
+function OutLink({ href, children }: { readonly href: string; readonly children: ReactNode }) {
+  const { t } = useI18n()
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {children}<span className="topbar-out" aria-hidden="true">↗</span><span className="visually-hidden">{t("site.newTab")}</span>
+    </a>
+  )
+}
+
+/**
+ * The console's own bar: the wordmark, a label saying where this is, and on the
+ * right the two ways out, Docs and Website, each in a new tab. The site's page chips are gone: inside the app shell
+ * they read as app navigation and "Overview" named two different pages. The look is still mirabase.io's (the same
+ * wordmark, grey mono chips, the dashed rule once the page scrolls); the links are the console's.
+ */
+/** The button that shows or hides the navigation (`shell/Sidebar.tsx`); the boot frame holds its place with a grey one. */
+export type TopbarNav =
+  | { readonly expanded: boolean; readonly controls: string; readonly id: string; readonly apple: boolean; readonly onToggle: () => void }
+  | "placeholder"
+
+function NavToggle({ nav }: { readonly nav: TopbarNav }) {
+  const { t } = useI18n()
+  if (nav === "placeholder") return <span className="nav-toggle is-placeholder" aria-hidden="true"><PanelIcon name="list" /></span>
+  const shortcut = nav.apple ? "⌘\\" : "Ctrl+\\"
+  return (
+    <button
+      type="button" id={nav.id} className="nav-toggle" aria-expanded={nav.expanded} aria-controls={nav.controls}
+      aria-label={t("nav.menu")} title={`${t("nav.menu")} (${shortcut})`} aria-keyshortcuts={nav.apple ? "Meta+\\" : "Control+\\"}
+      onClick={nav.onToggle}
+    >
+      <PanelIcon name="list" />
+    </button>
+  )
+}
+
+export function Topbar({ nav }: { readonly nav?: TopbarNav | undefined } = {}) {
+  const { t, language, toggle } = useI18n()
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const update = () => { setScrolled(window.scrollY > 0) }
+    update()
+    window.addEventListener("scroll", update, { passive: true })
+    return () => { window.removeEventListener("scroll", update) }
+  }, [])
+  return (
+    <header className="topbar" data-scrolled={scrolled}>
+      {nav !== undefined && <NavToggle nav={nav} />}
+      {/* 字标回概览：在页面内换路由，不整页重载。带修饰键或非左键的点击照浏览器的来（新标签页打开）。 */}
+      <a
+        href="/" className="brand" aria-label={t("brand.home")}
+        onClick={(event) => {
+          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
+          if (location.pathname !== "/" || location.search !== "") history.pushState(null, "", "/")
+          dispatchEvent(new PopStateEvent("popstate"))
+          scrollTo(0, 0)
+        }}
+      >
+        {/* 官网的产品字标写法：像素字标后接一块镂空 CONSOLE 的实心块。 */}
+        <ConsoleLockup className="brand-lockup" />
+      </a>
+      <nav className="topbar-pages" aria-label={t("site.label")}>
+        <OutLink href={docsUrl(language)}>{t("site.docs")}</OutLink>
+        <OutLink href={siteUrl(language)}>{t("site.website")}</OutLink>
+      </nav>
+      {LANGUAGE_SWITCH_SHOWN && (
+        <div className="topbar-actions">
+          <button type="button" className="topbar-language" onClick={toggle} aria-label={t("nav.language")} title={t("nav.language")} lang={language === "zh" ? "en" : "zh-CN"}>
+            <GlobeMark />
+          </button>
+        </div>
+      )}
+    </header>
+  )
+}
+
+/**
+ * What the console draws while the session is being read and a session probably exists (`signed-in-marker.ts`): the
+ * app's own frame with grey blocks where the sidebar and the page will be. Not the sign-in frame: that one made every
+ * full-page entry look like being signed out for a moment.
+ */
+export function BootShell() {
+  const { t } = useI18n()
+  return (
+    <div className="app boot-shell">
+      <Topbar nav="placeholder" />
+      <div className="layout" aria-hidden="true">
+        <div className="sidebar">
+          {[4, 3, 5].map((rows, group) => (
+            <div key={group} className="sidebar-group boot-group">
+              <span className="skeleton boot-title" />
+              {Array.from({ length: rows }, (_, row) => <span key={row} className="skeleton boot-link" />)}
+            </div>
+          ))}
+        </div>
+        <div className="content boot-content">
+          <span className="skeleton boot-heading" />
+          <span className="skeleton boot-line" />
+          <span className="skeleton boot-block" />
+        </div>
+      </div>
+      <p className="visually-hidden" role="status">{t("common.loading")}</p>
+    </div>
+  )
+}
+
+/**
+ * 登录、条款、邀请、启动失败共用的外框：左边是字标、
+ * 内容和页脚链接，右边是一整幅品牌图。窄屏只留左边。图是装饰，读屏不读。
+ */
+export function AuthFrame({ children, termsUrl }: { readonly children: ReactNode; readonly termsUrl?: string | undefined }) {
+  const { t, language } = useI18n()
+  // 页脚和“同意条款”那一句用同一个隐私政策地址（站点检查 P1：页脚只有条款没有隐私政策）。
+  const privacyUrl = privacyUrlFor(termsUrl, PRIVACY_URL_CONFIGURED)
+  return (
+    <div className="auth-split">
+      <div className="auth-pane">
+        <a href="/" className="brand auth-brand" aria-label={t("brand.home")}>
+          <ConsoleLockup className="brand-lockup" />
+        </a>
+        <main className="auth-main">{children}</main>
+        <footer className="auth-footer">
+          <a href={docsUrl(language)} target="_blank" rel="noreferrer">{t("nav.docs")}</a>
+          {termsUrl !== undefined && <a href={termsUrl} target="_blank" rel="noreferrer">{t("footer.terms")}</a>}
+          {privacyUrl !== undefined && <a href={privacyUrl} target="_blank" rel="noreferrer">{t("footer.privacy")}</a>}
+        </footer>
+      </div>
+      <div className="auth-art" aria-hidden="true" />
+    </div>
+  )
+}
+
+/**
+ * 注册与登录页上的“同意服务条款和隐私政策”。没有条款地址（自部署没配 `VITE_MIRABASE_TERMS_URL`）时不显示，
+ * 调用方此时也不该要求勾选。`attempted`：用户在没勾的时候点了继续，把提示亮出来。
+ */
+export function AgreeToTerms({ termsUrl, privacyUrl, checked, attempted, onChange }: {
+  readonly termsUrl: string
+  readonly privacyUrl: string | undefined
+  readonly checked: boolean
+  readonly attempted: boolean
+  readonly onChange: (checked: boolean) => void
+}) {
+  const { t } = useI18n()
+  const hintId = useId()
+  const showHint = attempted && !checked
+  return (
+    <div className="agree">
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={checked}
+          aria-invalid={showHint ? true : undefined}
+          aria-describedby={showHint ? hintId : undefined}
+          onChange={(event) => { onChange(event.target.checked) }}
+        />
+        <span>
+          {t("login.agree.before")}
+          <a className="text-link" href={termsUrl} target="_blank" rel="noreferrer">{t("login.agree.terms")}</a>
+          {privacyUrl !== undefined && (
+            <>
+              {t("login.agree.and")}
+              <a className="text-link" href={privacyUrl} target="_blank" rel="noreferrer">{t("login.agree.privacy")}</a>
+            </>
+          )}
+          {t("login.agree.after")}
+        </span>
+      </label>
+      {showHint && <span id={hintId} className="field-error" role="alert">{t("login.agree.required")}</span>}
+    </div>
+  )
+}
+
+/** A section's icon before its slash label. Decoration: the label beside it already names the section. */
+export function SectionIcon({ name }: { readonly name: SectionIconName }) {
+  return (
+    <svg className="section-icon" viewBox="0 0 7 7" width="14" height="14" shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+      <path fill="currentColor" d={sectionIconPath(name)} />
+    </svg>
+  )
+}
+
+/** The icon of a panel toggle. Decoration: the button carries the name. */
+export function PanelIcon({ name }: { readonly name: PanelIconName }) {
+  return (
+    <svg className="panel-icon" viewBox="0 0 7 7" width="14" height="14" shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+      <path fill="currentColor" d={pixelIconPath(PANEL_ICONS[name])} />
+    </svg>
+  )
+}
+
+export function GitHubMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+    </svg>
+  )
+}

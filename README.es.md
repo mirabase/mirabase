@@ -27,7 +27,7 @@ Una sola llamada al compilador de contexto devuelve lo que necesita una tarea de
 | Moverse entre Mirabase Cloud y tu propio servidor | Los archivos se mueven con una exportación e importación del Space (aún sin pruebas de extremo a extremo entre ambos); las memorias y el historial de versiones, no ([qué se mueve](docs/editions.md#moving-data-between-deployments)) |
 
 > [!NOTE]
-> Versión preliminar: la 0.11.0 todavía no está publicada, así que el inicio rápido compila el motor desde esta copia local (de 10 a 15 minutos, una sola vez) y la API aún puede cambiar. La versión alojada, [Mirabase Cloud](#mirabase-cloud), no necesita compilación. Consulta [Lo que aún no está disponible](#lo-que-aún-no-está-disponible).
+> Versión preliminar: la 0.11.0 todavía no está publicada, así que el inicio rápido compila el motor desde esta copia local (unos 6 a 15 minutos según la máquina, una sola vez) y la API aún puede cambiar. La versión alojada, [Mirabase Cloud](#mirabase-cloud), no necesita compilación. Consulta [Lo que aún no está disponible](#lo-que-aún-no-está-disponible).
 
 [Inicio rápido](#inicio-rápido) · [Conectar un agente](#conectar-un-agente) · [Cómo funciona](#cómo-funciona) · [Benchmarks](#benchmarks) · [Documentación](docs/README.md) · [Autoalojamiento](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [Hoja de ruta](ROADMAP.md)
 
@@ -90,7 +90,7 @@ Requisitos previos:
 - `curl`, y `jq` para los comandos de claves en [docs/mcp.md](docs/mcp.md)
 - Para ejecutarlo no hace falta una clave de API de modelo ni instalar Node.js en local: el entorno inicial se ejecuta en Docker con un pequeño modelo de embeddings local, así que los archivos, las versiones y la búsqueda funcionan desde el primer momento. Las respuestas y la extracción de memorias necesitan un modelo de lenguaje que eliges tú (consulta la nota de más abajo; los ejemplos de [Uso desde código](#uso-desde-código) necesitan Node.js 24 con pnpm, Python o Go). La lista completa está en [Qué necesitas](docs/self-hosting.md#what-you-need), y `./scripts/self-host.sh doctor --starter` la comprueba
 
-Como todavía no hay una imagen publicada del motor, el primer inicio compila `mirabase-engine:local` desde esta copia local y tarda de 10 a 15 minutos (los inicios posteriores la reutilizan; añade `--build` después de actualizar tu copia local). También descarga una sola vez un pequeño modelo de embeddings (610 MiB), de modo que la búsqueda ordena por significado sin ninguna clave. Tres comandos inician el motor y la base de datos y cargan la URL y la clave de la API en tu shell:
+Como todavía no hay una imagen publicada del motor, el primer inicio compila `mirabase-engine:local` desde esta copia local y tarda unos 6 a 15 minutos, según la máquina y la red (los inicios posteriores la reutilizan; añade `--build` después de actualizar tu copia local). También descarga una sola vez un pequeño modelo de embeddings (610 MiB), de modo que la búsqueda ordena por significado sin ninguna clave. Tres comandos inician el motor y la base de datos y cargan la URL y la clave de la API en tu shell:
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
@@ -144,9 +144,13 @@ curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md"
 curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
   -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
   -d '{"query": "who owns the launch"}'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-La respuesta de búsqueda devuelve `/notes/plan.md` con el `version_id` de la escritura. Si un comando falla, `docker compose -f compose.quickstart.yml logs engine` muestra el motivo. Si `up` se detiene con `port is already allocated`, otro programa ocupa el puerto 4010: añade `MIRABASE_PORT=4020` a un archivo `.env` junto a `compose.quickstart.yml` y vuelve a ejecutar `up`. Después de cambiar `MIRABASE_PORT`, vuelve a ejecutar la línea `eval`: imprime la dirección con el puerto nuevo.
+La respuesta de búsqueda devuelve `/notes/plan.md` con el `version_id` de la escritura. La última llamada es el compilador de contexto: recibe `task` (la búsqueda recibe `query`) y devuelve un paquete para esa tarea dentro de `budget_tokens`, con `rendered.text` listo para poner en un prompt e `items` que citan el archivo y la versión. Si un comando falla, `docker compose -f compose.quickstart.yml logs engine` muestra el motivo. Si `up` se detiene con `port is already allocated`, otro programa ocupa el puerto 4010: añade `MIRABASE_PORT=4020` a un archivo `.env` junto a `compose.quickstart.yml` y vuelve a ejecutar `up`. Después de cambiar `MIRABASE_PORT`, vuelve a ejecutar la línea `eval`: imprime la dirección con el puerto nuevo.
 
 Los archivos almacenados antes de conectar un modelo todavía no tienen memorias (y los archivos procesados por el sustituto conservan las frases que este copió). Cuando `./scripts/setup-models.sh` conecta un modelo real, indica cuántos archivos son y ofrece extraer sus memorias (`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`: una llamada al modelo por archivo, en segundo plano). El preajuste de DashScope solo llama a la región de Singapur (internacional), y una clave de la región de China continental (Pekín) recibe allí un `401`: la [configuración](docs/configuration.md#dashscope-keys-from-mainland-china) explica cómo usar una clave así. Detén el entorno inicial con `docker compose -f compose.quickstart.yml down` (añade `-v` para borrar sus datos y su clave).
 
@@ -319,7 +323,7 @@ Mirabase se puede extender mediante la API HTTP (`/v2`, descrita por `GET /v2/op
 
 ## Lo que aún no está disponible
 
-Es una versión preliminar: todavía no hay ninguna versión definitiva publicada desde este repositorio, los despliegues autoalojados no tienen interfaz web y la API puede cambiar. La lista completa:
+Es una versión preliminar: todavía no hay ninguna versión definitiva publicada desde este repositorio, la consola para despliegues autoalojados es nueva y la API puede cambiar. La lista completa:
 
 <details><summary>Lo que falta hoy</summary>
 
@@ -328,7 +332,7 @@ Es una versión preliminar: todavía no hay ninguna versión definitiva publicad
   - La CLI y el instalador de MCP tienen una versión candidata en npm: `npm install -g @mirabase/cli`, `npx @mirabase/mcp install`.
   - Las integraciones con frameworks y `@mirabase/migrate` tienen versiones candidatas 0.11.0 en npm y PyPI. Necesitan un SDK 0.11 (basta con una versión candidata), pero npm y PyPI solo tienen el SDK 0.4.0, así que todavía no se pueden instalar desde ahí. `mirabase-openai-agents` todavía no está en PyPI. Por ahora, compila estos paquetes desde esta copia local ([integrations/README.md](integrations/README.md)).
   - Todavía no se ha publicado una imagen definitiva del motor: los archivos de Compose la compilan desde esta copia local.
-- **Sin interfaz web para los despliegues autoalojados.** Se operan mediante la API, la CLI y los SDK; Mirabase Cloud tiene una consola web.
+- **La consola para despliegues autoalojados es nueva.** `mirabase web` sirve en tu máquina la consola de Mirabase Cloud, sin cuentas, equipos ni facturación ([la consola](docs/sdks.md#the-console)). Ninguna CLI publicada la incluye todavía: hasta la próxima versión, compila la CLI desde este repositorio. Un binario compilado sin el paquete de la consola sirve en su lugar un panel más pequeño.
 - **Sin comando de respaldo para Kubernetes y AWS.** `./scripts/self-host.sh backup`, `restore` y `doctor` cubren el entorno inicial y el stack de una máquina; en Kubernetes y AWS, haz las copias con las instantáneas de tu proveedor ([autoalojamiento](docs/self-hosting.md#backups)).
 - **Destinos de despliegue sin probar.** La CI instala el chart de Helm en un clúster kind solo con `values-minimal.yaml`; otros valores, como la configuración por defecto con almacenamiento de objetos e índice vectorial, aún no se han ejecutado en un clúster. Windows solo tiene un informe externo del entorno inicial; no lo ejecutan los mantenedores ni la CI.
 - **Los benchmarks publicados son mediciones anteriores.** Los números en [docs/benchmarks.md](docs/benchmarks.md) todavía no cumplen todas las reglas de [docs/measuring.md](docs/measuring.md): las ejecuciones de LoCoMo no tienen una partición de reserva, y el arnés de evaluación y las salidas por pregunta todavía no están en este repositorio. Las nuevas ejecuciones bajo el método los reemplazarán.

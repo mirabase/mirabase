@@ -31,7 +31,7 @@ A self-hosted deployment has no storage or monthly-write quota unless you set on
 
 | Hosted-only | What you use instead when self-hosting |
 |---|---|
-| Web console, sign-in, sign-up and account approval | API keys. Create the first one with the bootstrap command, then use `POST /v2/api-keys`. |
+| Sign-in, sign-up and account approval; the console's team, billing, usage and onboarding pages | API keys. Create the first one with the bootstrap command, then use `POST /v2/api-keys`. `mirabase web` serves the same console on your machine with the pages that need no account ([the console](sdks.md#the-console)). |
 | Teams and invitations | Principals and scoped keys in one tenant |
 | Billing, prepaid tokens and usage controls | Not needed. Use the deployment limits and your model provider's own limits. |
 | Operator tools for many tenants | `/metrics`, logs and each tenant's `GET /v2/queue` ([Queue operations](queue-operations.md)) |
@@ -52,7 +52,7 @@ Code moves unchanged between Mirabase Cloud and a self-hosted engine, or between
 | | Earlier versions of each file, the trash, and each file's `metadata`, `occurred_at` and `memory_exclude` |
 | | Principals, keys and audit events |
 
-The engine in this repository does not implement the console, sign-up, teams or billing; the API description and the SDKs still describe those operations, and a few settings for them appear in the environment reference. If a setting that belongs to the hosted service is turned on (`MIRABASE_CONSOLE_ORIGIN`, `MIRABASE_DEVELOPER_BILLING`, `MIRABASE_MCP_OAUTH`), it refuses to start and names the setting.
+The engine in this repository does not implement console sign-in, sign-up, teams or billing; the API description and the SDKs still describe those operations, and a few settings for them appear in the environment reference. If a setting that belongs to the hosted service is turned on (`MIRABASE_CONSOLE_ORIGIN`, `MIRABASE_DEVELOPER_BILLING`, `MIRABASE_MCP_OAUTH`), it refuses to start and names the setting.
 
 ## Prompts
 

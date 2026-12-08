@@ -14,6 +14,7 @@ import type { MemoryFactInput } from "../memory-model/facts.js"
 import { memoryOutputLanguageInstruction } from "../memory-model/memory-output-language.js"
 import type { Engine } from "../engine.js"
 import { hashBytes, hashParts } from "../processing/lineage-hash.js"
+import { calendarWeekday } from "../recall/answer-dates.js"
 import { dropCache } from "../processing/meta-cache.js"
 import { attributePartition, settleAttributeRevisions, type AttributeLinkScope } from "./attribute-revision.js"
 import type { RawEventLike } from "./content-attribution.js"
@@ -113,6 +114,12 @@ export type EntryDistillationInput = {
    * only when it was stored.
    */
   readonly documentMemory?: { readonly language?: string; readonly dated?: boolean }
+  /**
+   * Write the weekday on the prompt's `Date:` line (`Date: 2026-12-09 (Wednesday)`), computed in `timezone`. Passed by
+   * the developer API only: a model asked to resolve "last Friday" or to date a fact otherwise works the weekday out
+   * itself and gets it wrong. It changes the prompt and so the fingerprint; absent, the prompt is byte-identical.
+   */
+  readonly dateWeekday?: boolean
 }
 
 /**
@@ -161,7 +168,9 @@ function knownAttributeLines(names: readonly string[] | undefined): readonly str
  * the entry's capturedAt in the given timezone.
  */
 export function entryDistillationPrompt(input: EntryDistillationInput): string {
-  const date = new Intl.DateTimeFormat("en-CA", { timeZone: input.timezone }).format(new Date(input.event.capturedAt))
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: input.timezone }).format(new Date(input.event.capturedAt))
+  const weekday = input.dateWeekday === true ? calendarWeekday(day) : undefined
+  const date = weekday === undefined ? day : `${day} (${weekday})`
   const prompt = dayPrompt(date, input.timezone, [
     {
       event: input.event,

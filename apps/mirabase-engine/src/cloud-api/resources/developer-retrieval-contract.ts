@@ -192,6 +192,17 @@ export const DeveloperContextRequestSchema = z.object({
 }).strict()
 export type DeveloperContextRequest = z.infer<typeof DeveloperContextRequestSchema>
 
+/**
+ * The 422 message for a context request that sends `query`, the field of search, or `undefined` when it does not. The
+ * two routes are called alike and people carry the search body over; the generic
+ * "task is required" plus "unknown field: query" did not say that the field has another name here. `query` is not
+ * accepted as an alias: the contract has one name per field.
+ */
+export function contextQueryFieldMistake(body: unknown): string | undefined {
+  if (body === null || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "query")) return undefined
+  return "context takes `task` (search takes `query`): send the request text as \"task\""
+}
+
 const CitationId = z.string().regex(/^c[1-9][0-9]*$/u)
 const SELECTED_BY = new RegExp(`^(?:${SELECTION_REASONS.join("|")})(?::[1-9][0-9]?)?$`, "u")
 

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { detectRecencyIntent, followUpRecencyIntent, resolveAnswerTimezone, zonedDateTime, zonedToday } from "./answer-dates.js"
+import { calendarWeekday, datedWithWeekday, detectRecencyIntent, followUpRecencyIntent, resolveAnswerTimezone, zonedDateTime, zonedDateTimeWeekday, zonedToday } from "./answer-dates.js"
 
 // 2026-10-09 is a Friday; at 01:30 Beijing time UTC is still on 10-08.
 const NOW = new Date("2026-10-08T17:30:00.000Z")
@@ -9,6 +9,20 @@ test("today and capture times are rendered in the answer's time zone", () => {
   expect(zonedToday(NOW, "Asia/Shanghai")).toBe("2026-10-09（星期五）")
   expect(zonedToday(NOW, "UTC")).toBe("2026-10-08（星期四）")
   expect(zonedDateTime(new Date("2026-09-29T02:05:00.000Z"), "Asia/Shanghai")).toBe("2026-09-29 10:05")
+})
+
+test("weekdays are computed from the date, never left to the model", () => {
+  // The memory that started this read "Monday, 2026-12-09".
+  expect(calendarWeekday("2026-12-09")).toBe("Wednesday")
+  expect(calendarWeekday("2026-10-09", "short")).toBe("Fri")
+  expect(calendarWeekday("2024-02-29")).toBe("Thursday")
+  // Not one real day: no weekday is claimed.
+  for (const text of ["2026-02-30", "2026-13-01", "2026-12", "2026", "9 December 2026", ""]) expect(calendarWeekday(text)).toBeUndefined()
+  expect(datedWithWeekday("2023-08-11")).toBe("2023-08-11 (Fri)")
+  expect(datedWithWeekday("2023-08")).toBe("2023-08")
+  // The weekday is the time zone's: 17:30 UTC on Thursday is already Friday in Shanghai.
+  expect(zonedDateTimeWeekday(NOW, "Asia/Shanghai")).toBe("2026-10-09 (Fri) 01:30")
+  expect(zonedDateTimeWeekday(NOW, "UTC")).toBe("2026-10-08 (Thu) 17:30")
 })
 
 test("the time zone comes from the request, then deployment config, then UTC; invalid names are ignored", () => {

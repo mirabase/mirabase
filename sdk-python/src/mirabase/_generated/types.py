@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-# spec sha256 e82bcf5b6339b5b6b062b7970fb7229f63f66cd73a2f8a6f857d30475fadea07
+# spec sha256 24814fe5d37f5eec699504b1bf50bffc18071b7c4d6d65f189367cc8db0d04d6
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 

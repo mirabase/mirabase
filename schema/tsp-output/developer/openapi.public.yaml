@@ -36400,8 +36400,8 @@ components:
           type: boolean
           description: |-
             `false` skips the reranker: results keep the order of the fused candidates, scores are not relevance, and
-            `partial` is true when there are results. Cannot be combined with `min_score`; `true` cannot be combined with
-            tier `fast`.
+            `partial` is true when there are results (on a deployment that has a reranker; one without never reranks and
+            does not set it). Cannot be combined with `min_score`; `true` cannot be combined with tier `fast`.
         min_score:
           type: number
           format: double
@@ -36410,7 +36410,8 @@ components:
           description: |-
             The lowest rerank score kept, from 0 to 1. It replaces the service's default relevance floor and also removes
             lexical matches below it. Hits from the freshness buffer (`freshness: pending_index`) have no rerank score and are
-            kept. Not applied when reranking failed (`partial` says so). Needs reranking.
+            kept. Not applied when reranking failed (`partial` says so). Needs reranking: a deployment without a reranker
+            does not apply it.
         max_per_entry:
           type: integer
           format: int32
@@ -37777,8 +37778,8 @@ components:
           type: boolean
           description: |-
             `false` skips the reranker: results keep the order of the fused candidates, scores are not relevance, and
-            `partial` is true when there are results. Cannot be combined with `min_score`; `true` cannot be combined with
-            tier `fast`.
+            `partial` is true when there are results (on a deployment that has a reranker; one without never reranks and
+            does not set it). Cannot be combined with `min_score`; `true` cannot be combined with tier `fast`.
         min_score:
           type: number
           format: double
@@ -37787,7 +37788,8 @@ components:
           description: |-
             The lowest rerank score kept, from 0 to 1. It replaces the service's default relevance floor and also removes
             lexical matches below it. Hits from the freshness buffer (`freshness: pending_index`) have no rerank score and are
-            kept. Not applied when reranking failed (`partial` says so). Needs reranking.
+            kept. Not applied when reranking failed (`partial` says so). Needs reranking: a deployment without a reranker
+            does not apply it.
         max_per_entry:
           type: integer
           format: int32
@@ -37898,7 +37900,11 @@ components:
           description: The Spaces the pack was drawn from.
         partial:
           type: boolean
-          description: True when a retrieval branch degraded or the scores are not calibrated relevance.
+          description: |-
+            True when the pack is weaker than this deployment normally gives: a retrieval branch degraded (the query
+            embedding did not arrive in time, the vector index did not answer), or the deployment's reranker failed, timed out
+            or was skipped, so candidates were not judged by relevance. A deployment without a reranker always packs in the
+            order of the fused candidates and does not set it for that.
         pending_processing:
           allOf:
             - $ref: "#/components/schemas/DevPendingProcessing"
@@ -37994,7 +38000,10 @@ components:
           description: Candidates from this source that were left out.
         why:
           type: string
-          description: Stable code, such as `filled`, `below_relevance_floor`, or `no_file_named_in_task`.
+          description: |-
+            Stable code, such as `filled`, `below_relevance_floor`, `no_file_named_in_task` or `no_candidates`. For `memory`,
+            `attached_to_items` means the source has no item of its own but items of other sources carry the memory distilled
+            from them (`memory` on the item). New codes can be added.
     DevContextScopeUsed:
       type: object
       required:
@@ -38036,7 +38045,10 @@ components:
           format: double
           minimum: 0
           maximum: 1
-          description: "Weight of `memory`: memories relevant to the task."
+          description: |-
+            Weight of `memory`: memories relevant to the task that were written as memories (`POST /v2/memories`, the memory
+            tools) and your account memories. A memory distilled from a file or a conversation is not an item of this source:
+            it comes on the passage it was distilled from, as `memory` on that item.
         agent_profile:
           type: number
           format: double
@@ -46255,9 +46267,9 @@ components:
           allOf:
             - $ref: "#/components/schemas/DevContextTier"
           description: |-
-            As on `context`: `fast` uses no model and matches words only (scores are not relevance, `partial` is true when
-            there are hits); `standard` adds semantic search and reranking; `deep` looks at twice as many candidates and
-            reranks twice as many.
+            As on `context`: `fast` uses no model and matches words only (scores are not relevance, and on a deployment that
+            has a reranker `partial` is true when there are hits); `standard` adds semantic search and reranking; `deep` looks
+            at twice as many candidates and reranks twice as many.
           default: standard
         fields:
           type: array
@@ -46293,8 +46305,8 @@ components:
           type: boolean
           description: |-
             `false` skips the reranker: results keep the order of the fused candidates, scores are not relevance, and
-            `partial` is true when there are results. Cannot be combined with `min_score`; `true` cannot be combined with
-            tier `fast`.
+            `partial` is true when there are results (on a deployment that has a reranker; one without never reranks and
+            does not set it). Cannot be combined with `min_score`; `true` cannot be combined with tier `fast`.
         min_score:
           type: number
           format: double
@@ -46303,7 +46315,8 @@ components:
           description: |-
             The lowest rerank score kept, from 0 to 1. It replaces the service's default relevance floor and also removes
             lexical matches below it. Hits from the freshness buffer (`freshness: pending_index`) have no rerank score and are
-            kept. Not applied when reranking failed (`partial` says so). Needs reranking.
+            kept. Not applied when reranking failed (`partial` says so). Needs reranking: a deployment without a reranker
+            does not apply it.
         max_per_entry:
           type: integer
           format: int32
@@ -46373,7 +46386,12 @@ components:
           $ref: "#/components/schemas/DevId"
         partial:
           type: boolean
-          description: True when a retrieval branch degraded or the scores are not calibrated relevance.
+          description: |-
+            True when the result is weaker than this deployment normally gives: a retrieval branch degraded (the query
+            embedding did not arrive in time, the vector index did not answer), or the deployment's reranker did not score
+            the hits (it failed, timed out, was skipped by `rerank: false` or tier `fast`, or there was a single candidate);
+            `score` is then a fused rank score, not calibrated relevance. A deployment without a reranker always returns
+            fused rank scores and does not set `partial` for that.
         explain:
           allOf:
             - $ref: "#/components/schemas/DevExplainSummary"

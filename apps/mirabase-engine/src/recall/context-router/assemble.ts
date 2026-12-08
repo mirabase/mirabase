@@ -756,14 +756,20 @@ function whyOf(options: {
   readonly reflowed: boolean
   readonly belowFloor: number
   readonly changesBelowFloor: number
+  /** Items of other sources in the pack that carry a distilled memory (`memory` on the item). */
+  readonly attachedMemories: number
 }): string {
-  const { source, input, used, omitted, reflowed, belowFloor, changesBelowFloor } = options
+  const { source, input, used, omitted, reflowed, belowFloor, changesBelowFloor, attachedMemories } = options
   const floored = source === "knowledge" ? belowFloor : source === "changes" ? changesBelowFloor : 0
   if (source === "memory" && input.memoryView?.unchanged === true && used === 0) return "memory_view_unchanged"
   if (omitted > floored) return used === 0 ? "budget_too_small" : "budget_exhausted"
   if (used === 0) {
     if (floored > 0) return "below_relevance_floor"
     if (source === "files" && input.plan.namedFiles.length === 0) return "no_file_named_in_task"
+    // The memory source holds memories written as such and account memories. A memory distilled from a file or a
+    // conversation comes on the passage it was distilled from, an item of another source: `no_candidates` beside a
+    // Space full of distilled memories read as "memories were not looked at".
+    if (source === "memory" && attachedMemories > 0) return "attached_to_items"
     return "no_candidates"
   }
   return reflowed ? "filled_with_reflow" : "filled"
@@ -1167,7 +1173,10 @@ export function assembleContextPack(given: AssembleInput): RoutedContext {
       const omitted = Math.max(0, omittedOf(source) + plannedCount(source) - mine.length)
       return {
         source, budget: caps[source], used, picked: mine.length, omitted,
-        why: whyOf({ source, input, used, omitted, reflowed: caps[source] > plan.budgets[source], belowFloor: split.belowFloor, changesBelowFloor: split.changesBelowFloor }),
+        why: whyOf({
+          source, input, used, omitted, reflowed: caps[source] > plan.budgets[source], belowFloor: split.belowFloor, changesBelowFloor: split.changesBelowFloor,
+          attachedMemories: items.filter((item) => item.source !== "memory" && item.memory !== undefined).length,
+        }),
       }
     })
     const omittedCount = reports.reduce((total, report) => total + report.omitted, 0)

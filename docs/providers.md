@@ -209,8 +209,9 @@ Rules:
 - **Rerank**: at most `topN` results, each carrying the **candidate's own `index`** (not its array position), no index
   twice, best first. Either every result has a finite `score` (the relevance floor uses it) or none has one (order
   only). A reranker that fails throws; the engine then keeps the fused order and marks the response `partial`.
-  With no reranker configured (the starter and `scripts/self-host.sh` defaults), every non-empty search response is
-  `partial` too: its scores are fusion scores, not relevance, so do not use them as thresholds.
+  With no reranker configured (the starter and `scripts/self-host.sh` defaults), scores are fusion scores, not
+  relevance, so do not use them as thresholds; the developer API does not mark those responses `partial`, because
+  nothing is degraded against what that deployment normally gives.
   Candidate text has already been authorized: a reranker never sees content the caller may not read.
 - **Distill / classify**: `extractFacts(userPrompt, signal, systemPrompt?)` / `classifyEvents(userPrompt, signal)` return
   `{kind: "generated", json}`, `{kind: "failed", reason}` or `{kind: "not_configured"}` with `configured: false`.

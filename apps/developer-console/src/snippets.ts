@@ -1,0 +1,154 @@
+import { mcpUrl, type McpToolChoice } from "./mcp-toolsets.ts"
+
+export type QuickstartInput = {
+  readonly apiUrl: string
+  readonly spaceId: string
+  /** 缺席时命令里留变量，用户自己填：明文只显示一次。 */
+  readonly token?: string
+}
+
+export type FirstRunInput = QuickstartInput & {
+  /** Agent 拿到哪些工具（`mcp-toolsets.ts`）。缺席时是 `/mcp` 本身，即全部工具。 */
+  readonly tools?: McpToolChoice
+}
+
+export type QuickstartSteps = {
+  readonly setup: string
+  readonly write: string
+  readonly read: string
+  readonly search: string
+}
+
+const AUTH = `-H "Authorization: Bearer $MIRABASE_API_KEY"`
+
+/** 单引号里只有一种字符要转义。Space id 和地址来自服务端，也不假设它们干净。 */
+function quoted(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`
+}
+
+/** 命令行里的一个词：只有安全字符时原样写，否则加单引号（`?toolsets=` 的问号在 zsh 里是通配符）。 */
+function shellWord(value: string): string {
+  return /^[\w./:@%+=,-]+$/u.test(value) ? value : quoted(value)
+}
+
+export function quickstartSteps({ apiUrl, spaceId, token }: QuickstartInput): QuickstartSteps {
+  const file = `${apiUrl}/v2/spaces/${encodeURIComponent(spaceId)}/files?path=%2Fhello.md`
+  const search = JSON.stringify({ query: "Hello from Mirabase", space_ids: [spaceId] })
+  return {
+    setup: `export MIRABASE_API_KEY=${token === undefined ? "<your API key>" : quoted(token)}`,
+    write: `curl -X PUT ${quoted(file)} \\\n  ${AUTH} \\\n  -H 'Content-Type: text/markdown' \\\n  --data-binary '# Hello from Mirabase'`,
+    read: `curl ${quoted(file)} \\\n  ${AUTH}`,
+    search: `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/search`)} \\\n  ${AUTH} \\\n  -H 'Content-Type: application/json' \\\n  -d ${quoted(search)}`,
+  }
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ["KB", "MB", "GB", "TB"]
+  let value = bytes
+  let unit = -1
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit] ?? "TB"}`
+}
+
+export function formatFigure(metric: string, value: number): string {
+  return metric.endsWith("bytes") ? formatBytes(value) : value.toLocaleString("en-US")
+}
+
+export const DEFAULT_API_URL = "https://api.mirabase.io"
+
+export type Language = "curl" | "typescript" | "python"
+export const LANGUAGES: readonly Language[] = ["curl", "typescript", "python"]
+
+export type AgentClient = "claude" | "cursor" | "codex" | "generic"
+export const AGENT_CLIENTS: readonly AgentClient[] = ["claude", "cursor", "codex", "generic"]
+
+/** 清单里每一步的命令：前四步三种写法，最后一步是四种 MCP 客户端的配置。 */
+export type FirstRunSnippets = {
+  readonly call: Readonly<Record<Language, string>>
+  readonly write: Readonly<Record<Language, string>>
+  readonly answer: Readonly<Record<Language, string>>
+  readonly search: Readonly<Record<Language, string>>
+  readonly agent: Readonly<Record<AgentClient, string>>
+}
+
+const QUESTION = "What does the hello file say?"
+const HELLO = "# Hello from Mirabase\n\nThis Space was set up from the console.\n"
+
+/**
+ * TypeScript 和 Python 里的字符串字面量。JSON 的双引号字符串在两种语言里都合法（这里只有 ASCII 和常见转义）。
+ */
+function literal(value: string): string {
+  return JSON.stringify(value)
+}
+
+/** 建客户端的那一行：有明文就写进去，没有就读环境变量；地址是默认值时不写；要写入或提问的步骤钉住这个 Space。 */
+function tsClient(apiUrl: string, token: string | undefined, spaceId?: string): string {
+  const options = [
+    ...(token === undefined ? [] : [`apiKey: ${literal(token)}`]),
+    ...(apiUrl === DEFAULT_API_URL ? [] : [`baseUrl: ${literal(apiUrl)}`]),
+    ...(spaceId === undefined ? [] : [`space: ${literal(spaceId)}`]),
+  ]
+  const comment = token === undefined ? " // reads MIRABASE_API_KEY" : ""
+  return `import { Mirabase } from "@mirabase/sdk/developer"\n\nconst mb = new Mirabase(${options.length === 0 ? "" : `{ ${options.join(", ")} }`})${comment}`
+}
+
+function pyClient(apiUrl: string, token: string | undefined, spaceId?: string): string {
+  const options = [
+    ...(token === undefined ? [] : [`api_key=${literal(token)}`]),
+    ...(apiUrl === DEFAULT_API_URL ? [] : [`base_url=${literal(apiUrl)}`]),
+    ...(spaceId === undefined ? [] : [`space=${literal(spaceId)}`]),
+  ]
+  const comment = token === undefined ? "  # reads MIRABASE_API_KEY" : ""
+  return `from mirabase import Mirabase\n\nmb = Mirabase(${options.join(", ")})${comment}`
+}
+
+/** curl 的第一行：明文进环境变量，后面的命令只用变量；没有明文时留给用户填。 */
+function exportLine(token: string | undefined): string {
+  return `export MIRABASE_API_KEY=${token === undefined ? "<your API key>" : quoted(token)}`
+}
+
+export function firstRunSnippets({ apiUrl, spaceId, token, tools = "full" }: FirstRunInput): FirstRunSnippets {
+  const space = encodeURIComponent(spaceId)
+  const file = `${apiUrl}/v2/spaces/${space}/files?path=%2Fhello.md`
+  const mcp = mcpUrl(apiUrl, tools)
+  const bearer = `Bearer ${token ?? "<your API key>"}`
+  const curl = (lines: readonly string[]): string => `${exportLine(token)}\n${lines.join(" \\\n  ")}`
+  return {
+    call: {
+      curl: curl([`curl ${quoted(`${apiUrl}/v2/whoami`)}`, AUTH]),
+      typescript: `${tsClient(apiUrl, token)}\n\nconsole.log(await mb.whoami())`,
+      python: `${pyClient(apiUrl, token)}\n\nprint(mb.whoami())`,
+    },
+    write: {
+      curl: curl([`curl -X PUT ${quoted(file)}`, AUTH, "-H 'Content-Type: text/markdown'", `--data-binary ${quoted("# Hello from Mirabase")}`]),
+      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nawait mb.files.write("/hello.md", ${literal(HELLO)})`,
+      python: `${pyClient(apiUrl, token, spaceId)}\n\nmb.files.write("/hello.md", ${literal(HELLO)})`,
+    },
+    answer: {
+      curl: curl([
+        `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/answer`)}`, AUTH, "-H 'Content-Type: application/json'",
+        `-d ${quoted(JSON.stringify({ question: QUESTION, space_ids: [spaceId] }))}`,
+      ]),
+      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst answer = await mb.answer(${literal(QUESTION)})\nconsole.log(answer.status, answer.answer, answer.citations)`,
+      python: `${pyClient(apiUrl, token, spaceId)}\n\nanswer = mb.answer(${literal(QUESTION)})\nprint(answer["status"], answer["answer"], answer["citations"])`,
+    },
+    search: {
+      curl: curl([
+        `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/search`)}`, AUTH, "-H 'Content-Type: application/json'",
+        `-d ${quoted(JSON.stringify({ query: "Hello from Mirabase", space_ids: [spaceId] }))}`,
+      ]),
+      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst hits = await mb.search("Hello from Mirabase")\nconsole.log(hits)`,
+      python: `${pyClient(apiUrl, token, spaceId)}\n\nhits = mb.search("Hello from Mirabase")\nprint(hits)`,
+    },
+    agent: {
+      claude: `${exportLine(token)}\nclaude mcp add --transport http mirabase ${shellWord(mcp)} \\\n  --header "Authorization: Bearer $MIRABASE_API_KEY"`,
+      cursor: JSON.stringify({ mcpServers: { mirabase: { url: mcp, headers: { Authorization: bearer } } } }, null, 2),
+      codex: `${exportLine(token)}\ncodex mcp add mirabase --url ${shellWord(mcp)} \\\n  --bearer-token-env-var MIRABASE_API_KEY`,
+      generic: JSON.stringify({ mcpServers: { mirabase: { type: "http", url: mcp, headers: { Authorization: bearer } } } }, null, 2),
+    },
+  }
+}

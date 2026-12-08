@@ -8,7 +8,7 @@ import { repairUncitedAnswer } from "../../recall/answer-citation-repair.js"
 import { clampAnswerHistory, createLabeledCitationStream, sanitizeLabeledAnswer } from "../../recall/answer-citations.js"
 import { createEvidenceGatedDeltas } from "../../recall/evidence-gated-deltas.js"
 import { createAbstainHold } from "./answer-attempt.js"
-import { resolveAnswerTimezone, zonedDate, zonedDateTime, zonedToday } from "../../recall/answer-dates.js"
+import { datedWithWeekday, resolveAnswerTimezone, zonedDate, zonedDateTimeWeekday, zonedToday } from "../../recall/answer-dates.js"
 import { standaloneRetrievalQuery } from "../../recall/answer-history.js"
 import { resolveAnswerOutputLanguage } from "../../recall/answer-output-language.js"
 import { contextTierDeadlineMs, DEFAULT_CONTEXT_BUDGET_TOKENS } from "../../recall/context-router/plan.js"
@@ -94,7 +94,9 @@ function evidenceTimes(item: RoutedItem, timeZone: string, anchors: boolean): Pi
   const occurredIso = turn ?? item.occurred_at
   const occurred = occurredIso === undefined ? Number.NaN : Date.parse(occurredIso)
   const eventDate = Number.isNaN(occurred) ? item.stated_date : zonedDate(new Date(occurred), timeZone)
-  return { savedAt: zonedDateTime(new Date(saved), timeZone), ...(eventDate === undefined ? {} : { occurredAt: eventDate }) }
+  // Each date carries its weekday, computed here: the prompt asks the model to resolve "last Monday" against a passage's
+  // own time, and a model that works the weekday out from the date gets it wrong.
+  return { savedAt: zonedDateTimeWeekday(new Date(saved), timeZone), ...(eventDate === undefined ? {} : { occurredAt: datedWithWeekday(eventDate) }) }
 }
 
 /**

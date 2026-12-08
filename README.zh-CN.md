@@ -27,7 +27,7 @@
 | 在 Mirabase Cloud 与自己的服务器之间迁移 | 文件可通过 Space 导出和导入迁移（两者之间尚未做端到端测试）；记忆和版本历史不会随之迁移（[迁移范围](docs/editions.md#moving-data-between-deployments)） |
 
 > [!NOTE]
-> 尚未正式发布：0.11.0 尚未发布，因此快速开始会从本地签出的源码构建引擎（只需一次，耗时 10 到 15 分钟），API 仍可能变更。托管版 [Mirabase Cloud](#mirabase-cloud) 无需构建。详见[尚未提供](#尚未提供)。
+> 尚未正式发布：0.11.0 尚未发布，因此快速开始会从本地签出的源码构建引擎（只需一次，视机器而定，约 6 到 15 分钟），API 仍可能变更。托管版 [Mirabase Cloud](#mirabase-cloud) 无需构建。详见[尚未提供](#尚未提供)。
 
 [快速开始](#快速开始) · [接入 Agent](#接入-agent) · [工作原理](#工作原理) · [基准评测](#基准评测) · [文档](docs/README.md) · [自托管](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [路线图](ROADMAP.md)
 
@@ -90,7 +90,7 @@ Mirabase 以源文件为唯一可信来源，版本、检索段落和记忆都�
 - `curl`，以及执行 [docs/mcp.md](docs/mcp.md) 中密钥命令所需的 `jq`
 - 运行时无需模型 API Key，也无需在本地安装 Node.js：入门环境在 Docker 中运行，自带一个本地小型向量模型，因此文件、版本和检索立即可用。回答问题和提取记忆需要一个由你选定的语言模型（见下方的提示；[在代码中使用](#在代码中使用)一节的示例需要 Node.js 24 和 pnpm，或 Python、Go）。完整清单见[需要准备什么](docs/self-hosting.md#what-you-need)，`./scripts/self-host.sh doctor --starter` 会逐项检查
 
-由于尚未发布引擎镜像，首次启动会从本地签出的源码构建 `mirabase-engine:local`，耗时 10 到 15 分钟（后续启动会直接复用该镜像；更新代码后请加上 `--build`）。首次启动还会下载一次小型向量模型（610 MiB），所以不配置密钥也能按语义检索。三条命令即可启动引擎和数据库，并将 API URL 和密钥加载到当前 shell：
+由于尚未发布引擎镜像，首次启动会从本地签出的源码构建 `mirabase-engine:local`，视机器和网络而定，约需 6 到 15 分钟（后续启动会直接复用该镜像；更新代码后请加上 `--build`）。首次启动还会下载一次小型向量模型（610 MiB），所以不配置密钥也能按语义检索。三条命令即可启动引擎和数据库，并将 API URL 和密钥加载到当前 shell：
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
@@ -144,9 +144,13 @@ curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md"
 curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
   -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
   -d '{"query": "who owns the launch"}'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-检索响应会返回 `/notes/plan.md` 以及写入时生成的 `version_id`。如果命令失败，可以运行 `docker compose -f compose.quickstart.yml logs engine` 查看原因。如果 `up` 报 `port is already allocated`，说明 4010 端口已被其他程序占用：在 `compose.quickstart.yml` 同目录的 `.env` 文件中加入 `MIRABASE_PORT=4020`，再运行一次 `up`。修改 `MIRABASE_PORT` 后，请重新运行 `eval` 那一行：它会输出带新端口的地址。
+检索响应会返回 `/notes/plan.md` 以及写入时生成的 `version_id`。最后一条调用的是上下文编译器：它接收 `task`（检索接收 `query`），在 `budget_tokens` 之内为这个任务返回一个上下文包，其中 `rendered.text` 可以直接放进提示词，`items` 注明引用的文件和版本。如果命令失败，可以运行 `docker compose -f compose.quickstart.yml logs engine` 查看原因。如果 `up` 报 `port is already allocated`，说明 4010 端口已被其他程序占用：在 `compose.quickstart.yml` 同目录的 `.env` 文件中加入 `MIRABASE_PORT=4020`，再运行一次 `up`。修改 `MIRABASE_PORT` 后，请重新运行 `eval` 那一行：它会输出带新端口的地址。
 
 接入模型之前存入的文件还没有记忆（由替身处理过的文件则保留它照抄的句子）。`./scripts/setup-models.sh` 接入真实模型时，会报告这类文件有多少，并询问是否提取它们的记忆（`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`：每个文件调用一次模型，在后台进行）。DashScope 预设只调用新加坡（国际）地域，中国大陆（北京）地域的密钥会返回 401：请用 `./scripts/setup-models.sh --provider dashscope --llm-base-url https://dashscope.aliyuncs.com/compatible-mode/v1 --ocr off --transcription off`，向量模型的设置见[配置说明](docs/configuration.md#dashscope-keys-from-mainland-china)。停止入门环境可运行 `docker compose -f compose.quickstart.yml down`（加上 `-v` 会同时删除数据和密钥）。
 
@@ -314,7 +318,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 ## 尚未提供
 
-目前还是早期版本：本仓库尚未发布正式版本，自托管部署没有 Web 管理界面，API 可能变更。完整清单：
+目前还是早期版本：本仓库尚未发布正式版本，自托管部署的控制台刚刚加入，API 可能变更。完整清单：
 
 <details><summary>目前缺少的内容</summary>
 
@@ -323,7 +327,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
   - CLI 和 MCP 安装器已有候选版本发布在 npm 上：`npm install -g @mirabase/cli`、`npx @mirabase/mcp install`。
   - 框架集成和 `@mirabase/migrate` 已在 npm 和 PyPI 上发布 0.11.0 候选版本，但它们需要 SDK 0.11（候选版本也可以），而 npm 和 PyPI 上只有 SDK 0.4.0，因此暂时无法从包仓库安装。`mirabase-openai-agents` 尚未发布到 PyPI。目前请从本地签出的源码构建它们（[integrations/README.md](integrations/README.md)）。
   - 正式版引擎镜像尚未发布：Compose 文件会直接从本地源码构建。
-- **自托管部署没有 Web 管理界面。** 它们通过 API、CLI 和 SDK 进行运维；Mirabase Cloud 提供 Web 控制台。
+- **自托管部署的控制台刚刚加入。** `mirabase web` 在本机提供 Mirabase Cloud 的控制台，不含账户、团队和计费（[控制台](docs/sdks.md#the-console)）。已发布的 CLI 尚未包含它：下一个版本发布前，请从本仓库构建 CLI。未带控制台构建产物的二进制文件会改为提供一个较小的仪表盘。
 - **Kubernetes 和 AWS 没有备份命令。** `./scripts/self-host.sh backup`、`restore` 和 `doctor` 覆盖入门环境与单机部署；Kubernetes 和 AWS 请用云服务商的快照备份（见[自托管文档](docs/self-hosting.md#backups)）。
 - **未经测试的部署目标。** CI 仅用 `values-minimal.yaml` 在 kind 集群上安装 Helm chart；其他取值（例如带对象存储和向量索引的默认配置）尚未在集群上运行。Windows 上只有一份外部的入门环境运行报告，维护者和 CI 都没有运行过。
 - **已公布的基准评测为早期测量结果。** [docs/benchmarks.md](docs/benchmarks.md) 中的数据尚未满足 [docs/measuring.md](docs/measuring.md) 中的所有规则：LoCoMo 运行结果没有留出集划分，且评测框架和逐题输出尚未放入本仓库。按该方法重新运行的结果将替换这些数据。

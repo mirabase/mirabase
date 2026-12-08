@@ -30,7 +30,8 @@ func testEnv(t *testing.T) *connect.Env {
 
 func newTestServer(t *testing.T, c *api.Client) *Server {
 	t.Helper()
-	srv, err := NewServer(Options{Client: c, WorkDir: "/tmp/work", Version: "test-v1", Env: testEnv(t), ListenAddr: testAddr})
+	// Classic: these tests are about the classic dashboard, whether or not this checkout has a built console.
+	srv, err := NewServer(Options{Client: c, WorkDir: "/tmp/work", Version: "test-v1", Env: testEnv(t), ListenAddr: testAddr, Classic: true})
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
@@ -409,7 +410,7 @@ func TestProxyForwardsAuthAndBlocksNonV2Paths(t *testing.T) {
 		{"/api/mirabase/v1/entries", 403},
 		{"/api/mirabase/v2", 403},
 		{"/api/mirabase/mcp", 403},
-		{"/api/mirabase/.well-known/mirabase", 403},
+		{"/api/mirabase/.well-known/oauth-authorization-server", 403},
 		{"/api/mirabase/healthz", 403},
 		{"/api/mirabase/health/x", 403},
 		{"/api/mirabase/v2/../metrics", 400},

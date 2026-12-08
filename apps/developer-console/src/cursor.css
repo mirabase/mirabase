@@ -1,0 +1,17 @@
+@media (any-pointer: fine) and (forced-colors: none) {
+  html {
+    cursor: url("./cursor-arrow.png") 2 2, default;
+  }
+
+  :where(a[href], summary, button, [role="button"], [role="link"], input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"])):not(:disabled, [aria-disabled="true"], .is-disabled) {
+    cursor: url("./cursor-hand.png") 7 2, pointer;
+  }
+
+  :where(p, textarea, [contenteditable="true"], [contenteditable="plaintext-only"], input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"])):not(:disabled) {
+    cursor: url("./cursor-ibeam.png") 11 10, text;
+  }
+
+  :where(a[href], summary, button, [role="button"], [role="link"]) :where(p) {
+    cursor: inherit;
+  }
+}

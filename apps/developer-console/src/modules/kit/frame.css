@@ -1,0 +1,64 @@
+/*
+  The module frame (2026-12-05). Every block of a page of modules sits in the same frame: the `/ TITLE` (with a count
+  in a small square tag), a line of state when there is one, the module's one action on the right, and one dashed line
+  under it. Each module is a container: its insides follow its own width, so the same module reads right in the wide
+  top row, the main column, the rail, or two-up on an iPad.
+*/
+.module { display: flex; flex-direction: column; min-width: 0; container: module / inline-size; }
+.module-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 40px; padding-bottom: 7px; border-bottom: 1px dashed var(--line-strong); }
+.module-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.module-count { padding: 0 5px; border: 1px solid var(--line-strong); color: var(--muted); font: 500 0.6875rem/16px var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.module-action { display: flex; flex: none; align-items: center; gap: 8px; margin-left: auto; }
+
+/* The quiet way to the module's own page: mono caps, underlined, an arrow that moves on hover. */
+.module-link, .module-more {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--ink);
+  font: 500 0.6875rem/1.4 var(--mono); letter-spacing: 0.02em; text-transform: uppercase;
+  text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px;
+}
+.module-link::after { content: "→"; display: inline-block; transition: transform 140ms var(--ease), color 140ms var(--ease); }
+.module-more { align-self: flex-start; min-height: 40px; padding-inline: 16px; color: var(--muted); }
+.module-link:focus-visible, .module-more:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 2px; }
+.module-link:active, .module-more:active { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .module-link:hover, .module-more:hover { color: var(--ink); text-decoration-color: currentcolor; }
+  .module-link:hover::after { color: var(--accent); transform: translateX(2px); }
+}
+
+/* States: the header's line is the top of a state block, so it does not draw a second one. */
+.module > .state-block { border-top: 0; }
+.module-skeleton-lines { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-bottom: 1px dashed var(--line-strong); }
+.module-skeleton-lines .skeleton { height: 16px; }
+@container module (max-width: 479.98px) {
+  .state-block { grid-template-columns: auto minmax(0, 1fr); }
+  .state-actions { grid-column: 2; }
+}
+
+/* Rows in a module (Spaces, keys): a name on the left, a mono line of state on the right, dashed rules between. */
+.module-list { display: flex; flex-direction: column; border-bottom: 1px dashed var(--line-strong); }
+.module-list > li + li { border-top: 1px dashed var(--line-strong); }
+.module-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; min-height: 44px; padding: 11px 16px; font-size: 0.8125rem; line-height: 1.5; }
+.module-row-name { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
+.module-row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.module-row-code { flex: none; color: var(--muted); font-size: 0.75rem; }
+.module-row-meta { color: var(--muted); font: 500 0.6875rem/1.4 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
+.module-row-meta time { text-transform: none; }
+
+/* A row that chooses (the Space the page shows): the whole row is the target; the chosen one has the blue square. */
+.module-pick { width: 100%; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; transition: background-color 140ms ease-out; }
+.module-pick .module-row-name::before { content: ""; flex: none; align-self: center; width: 8px; height: 8px; border: 1px solid var(--line-strong); }
+.module-pick[aria-current="true"] { font-weight: 500; cursor: default; }
+.module-pick[aria-current="true"] .module-row-name::before { border-color: var(--accent); background: var(--accent); }
+.module-pick:not([aria-current="true"]):active { background: var(--sunken); }
+.module-pick:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) {
+  .module-pick:not([aria-current="true"]):hover { background: var(--sunken); }
+  .module-pick:not([aria-current="true"]):hover .module-row-name::before { border-color: var(--ink); }
+}
+
+/* Figures against their limits (Usage). */
+.module-meters { display: flex; flex-direction: column; gap: 16px; padding: 16px; border-bottom: 1px dashed var(--line-strong); }
+
+@media (forced-colors: active) {
+  .module-pick[aria-current="true"] .module-row-name::before { forced-color-adjust: none; background: Highlight; border-color: Highlight; }
+}

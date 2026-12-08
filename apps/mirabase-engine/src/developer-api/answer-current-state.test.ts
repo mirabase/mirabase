@@ -118,10 +118,12 @@ describe("questions about the current state", () => {
     // event time when a date can be read.
     const contexts = calls[0]?.contexts ?? []
     expect(contexts[0]?.text).toContain("5c9c20b4")
-    expect(contexts.every((context) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u.test(context.savedAt ?? ""))).toBe(true)
-    expect(contexts.filter((context) => context.occurredAt !== undefined).map((context) => context.occurredAt)).toEqual(["2026-11-16", "2026-11-12", "2026-11-10"])
+    // Every date carries its weekday, computed by the server: the model resolves "last Monday" against it.
+    expect(contexts.every((context) => /^\d{4}-\d{2}-\d{2} \((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\) \d{2}:\d{2}$/u.test(context.savedAt ?? ""))).toBe(true)
+    expect(contexts.filter((context) => context.occurredAt !== undefined).map((context) => context.occurredAt))
+      .toEqual(["2026-11-16 (Mon)", "2026-11-12 (Thu)", "2026-11-10 (Tue)"])
     const rendered = contexts.map((context) => renderLabeledEvidence(context))
-    expect(rendered[0]).toMatch(/\n时间：保存于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}；事件时间 2026-11-16\n/u)
+    expect(rendered[0]).toMatch(/\n时间：保存于 \d{4}-\d{2}-\d{2} \([A-Z][a-z]{2}\) \d{2}:\d{2}；事件时间 2026-11-16 \(Mon\)\n/u)
     expect(rendered.every((text) => text.includes("\n时间：保存于 "))).toBe(true)
   })
 

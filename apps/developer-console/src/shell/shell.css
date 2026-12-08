@@ -1,0 +1,56 @@
+/*
+  The navigation by width (2026-12-05; `shell/sidebar.ts` has the same widths):
+  < 768        a strip across the top that scrolls sideways (`styles.css`, phones).
+  768–1023     a drawer: the button at the left of the bar slides it in over the page; a tap beside it, Esc or choosing a
+               page closes it. Closed, it is inert and invisible to Tab.
+  ≥ 1024       a docked column (208px up to 1279px, then 240px) that the same button folds away for the full width.
+*/
+.nav-toggle {
+  display: none; flex: none; align-items: center; justify-content: center;
+  width: 44px; height: 44px; margin-left: -15px; padding: 0;
+  border: 0; border-radius: 0; background: none; color: var(--ink); cursor: pointer;
+  touch-action: manipulation; transition: color 120ms var(--ease), background-color 120ms var(--ease);
+}
+.nav-toggle .panel-icon { display: block; width: 14px; height: 14px; }
+.nav-toggle[aria-expanded="true"] { color: var(--accent); }
+.nav-toggle:active { background: var(--chip); }
+.nav-toggle:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: -6px; }
+.nav-toggle.is-placeholder { color: var(--line-strong); cursor: default; }
+@media (hover: hover) and (pointer: fine) { .nav-toggle:not(.is-placeholder):hover { color: var(--accent); } }
+@media (min-width: 768px) { .nav-toggle { display: inline-flex; } }
+
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .layout { display: block; }
+  .sidebar {
+    position: fixed; z-index: 45; top: var(--header); bottom: 0; left: 0;
+    /* `align-self: stretch`: the docked column is `start`, and a fixed box with `start` would stop at its content. */
+    width: min(320px, 84vw); height: auto; align-self: stretch;
+    padding: 24px var(--gutter) calc(24px + env(safe-area-inset-bottom)) calc(var(--gutter) + env(safe-area-inset-left));
+    overflow-y: auto; overscroll-behavior: contain;
+    border-right: 1px solid var(--ink); background: var(--bg);
+    transform: translateX(-100%); visibility: hidden;
+  }
+  /* It slides only once it has been opened: a page that loads, or turns, into these widths just has it hidden. */
+  .layout[data-drawer] > .sidebar { transition: transform 240ms var(--ease), visibility 0s linear 240ms; }
+  .layout[data-drawer="open"] > .sidebar {
+    transform: none; visibility: visible; transition: transform 240ms var(--ease);
+    box-shadow: 16px 0 40px -24px color-mix(in srgb, var(--ink) 45%, transparent);
+  }
+  .nav-scrim {
+    position: fixed; z-index: 44; inset: var(--header) 0 0 0;
+    background: color-mix(in srgb, var(--ink) 18%, transparent); animation: scrim-in 200ms var(--ease) both;
+  }
+}
+@keyframes scrim-in { from { opacity: 0; } }
+
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .layout { grid-template-columns: 208px minmax(0, 1fr); }
+}
+@media (min-width: 1024px) {
+  .layout[data-collapsed="true"] { grid-template-columns: minmax(0, 1fr); }
+  .layout[data-collapsed="true"] > .sidebar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition: none !important; }
+  .nav-scrim { animation: none; }
+}

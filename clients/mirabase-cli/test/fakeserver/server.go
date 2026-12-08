@@ -627,8 +627,8 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) batchFiles(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Items []struct {
-			Op        string `json:"op"`
-			Path      string `json:"path"`
+			Op         string `json:"op"`
+			Path       string `json:"path"`
 			Content    string `json:"content"`
 			MediaType  string `json:"media_type"`
 			OccurredAt string `json:"occurred_at"`

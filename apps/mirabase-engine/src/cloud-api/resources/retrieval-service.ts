@@ -1,3 +1,4 @@
+import { rerankerConfigured } from "../../adapters/rerank.js"
 import type { Engine } from "../../engine.js"
 import type { PreviewLimit } from "../../recall/preview-limits.js"
 import { contentDigest, log } from "../../observability/logger.js"
@@ -143,6 +144,11 @@ export async function runCloudRetrieval(options: {
    * developer API search only.
    */
   readonly sharedQueryEmbedding?: { readonly partition: string }
+  /**
+   * Developer API: `partial` means "worse than this deployment normally gives". On a deployment without a reranker,
+   * results in fusion order do not set it. `/v1` does not pass it and keeps "the scores are not calibrated relevance".
+   */
+  readonly partialMeansDegraded?: boolean
   /**
    * Developer API `explain: true`: records candidates, rerank, floor and boosts; see `recall/retrieval-explain.ts`.
    * Nothing runs when omitted.
@@ -326,7 +332,12 @@ export async function runCloudRetrieval(options: {
   // the RRF fusion score, not a calibrated relevance, and callers must not use it for score thresholds, so the response
   // is partial. An empty result has no score to misuse, so it is not partial even when authorization filtered out every
   // fused candidate. Degraded branches and budget skips are still reported.
-  const partial = candidates.degraded || rerankSkipped || (results.length > 0 && !selection.rerankApplied)
+  //
+  // The developer API (`partialMeansDegraded`) reports only what is worse than this deployment normally gives: without
+  // a reranker configured every result is in fusion order, so that alone does not set `partial` (it was true on every
+  // search of the self-hosted starter). A configured reranker that failed, ran out of time or was skipped still does.
+  const unranked = rerankSkipped || (results.length > 0 && !selection.rerankApplied)
+  const partial = candidates.degraded || (unranked && !(options.partialMeansDegraded === true && !rerankerConfigured(engine.reranker)))
   const durationMs = Date.now() - startedAtMs
   // `/v1` counts everything; the developer API counts only candidates that passed the authorization re-check.
   const readable = options.readableCounts === true ? selection.authorizedChunkIds : undefined

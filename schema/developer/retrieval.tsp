@@ -41,7 +41,11 @@ namespace MirabaseDev {
 
   /** Per-source preference from 0 to 1, normalized by the service together with the defaults of the sources you leave out. `0` turns a source off. */
   model DevContextWeights {
-    /** Weight of `memory`: memories relevant to the task. */
+    /**
+     * Weight of `memory`: memories relevant to the task that were written as memories (`POST /v2/memories`, the memory
+     * tools) and your account memories. A memory distilled from a file or a conversation is not an item of this source:
+     * it comes on the passage it was distilled from, as `memory` on that item.
+     */
     @minValue(0) @maxValue(1) memory?: float64;
     /** Weight of `agent_profile`: the Agent's own profile. */
     @minValue(0) @maxValue(1) agent_profile?: float64;
@@ -184,15 +188,16 @@ namespace MirabaseDev {
 
     /**
      * `false` skips the reranker: results keep the order of the fused candidates, scores are not relevance, and
-     * `partial` is true when there are results. Cannot be combined with `min_score`; `true` cannot be combined with
-     * tier `fast`.
+     * `partial` is true when there are results (on a deployment that has a reranker; one without never reranks and
+     * does not set it). Cannot be combined with `min_score`; `true` cannot be combined with tier `fast`.
      */
     rerank?: boolean;
 
     /**
      * The lowest rerank score kept, from 0 to 1. It replaces the service's default relevance floor and also removes
      * lexical matches below it. Hits from the freshness buffer (`freshness: pending_index`) have no rerank score and are
-     * kept. Not applied when reranking failed (`partial` says so). Needs reranking.
+     * kept. Not applied when reranking failed (`partial` says so). Needs reranking: a deployment without a reranker
+     * does not apply it.
      */
     @minValue(0)
     @maxValue(1)
@@ -860,7 +865,11 @@ namespace MirabaseDev {
     /** Candidates from this source that were left out. */
     omitted: int32;
 
-    /** Stable code, such as `filled`, `below_relevance_floor`, or `no_file_named_in_task`. */
+    /**
+     * Stable code, such as `filled`, `below_relevance_floor`, `no_file_named_in_task` or `no_candidates`. For `memory`,
+     * `attached_to_items` means the source has no item of its own but items of other sources carry the memory distilled
+     * from them (`memory` on the item). New codes can be added.
+     */
     why: string;
   }
 
@@ -946,7 +955,12 @@ namespace MirabaseDev {
     /** The Spaces the pack was drawn from. */
     scope_used: DevContextScopeUsed;
 
-    /** True when a retrieval branch degraded or the scores are not calibrated relevance. */
+    /**
+     * True when the pack is weaker than this deployment normally gives: a retrieval branch degraded (the query
+     * embedding did not arrive in time, the vector index did not answer), or the deployment's reranker failed, timed out
+     * or was skipped, so candidates were not judged by relevance. A deployment without a reranker always packs in the
+     * order of the fused candidates and does not set it for that.
+     */
     partial: boolean;
 
     /**
@@ -1021,9 +1035,9 @@ namespace MirabaseDev {
     filter?: DevRetrievalFilter;
 
     /**
-     * As on `context`: `fast` uses no model and matches words only (scores are not relevance, `partial` is true when
-     * there are hits); `standard` adds semantic search and reranking; `deep` looks at twice as many candidates and
-     * reranks twice as many.
+     * As on `context`: `fast` uses no model and matches words only (scores are not relevance, and on a deployment that
+     * has a reranker `partial` is true when there are hits); `standard` adds semantic search and reranking; `deep` looks
+     * at twice as many candidates and reranks twice as many.
      */
     tier?: DevContextTier = "standard";
 
@@ -1153,7 +1167,13 @@ namespace MirabaseDev {
     memories?: DevSearchMemory[];
     trace_id: DevId;
 
-    /** True when a retrieval branch degraded or the scores are not calibrated relevance. */
+    /**
+     * True when the result is weaker than this deployment normally gives: a retrieval branch degraded (the query
+     * embedding did not arrive in time, the vector index did not answer), or the deployment's reranker did not score
+     * the hits (it failed, timed out, was skipped by `rerank: false` or tier `fast`, or there was a single candidate);
+     * `score` is then a fused rank score, not calibrated relevance. A deployment without a reranker always returns
+     * fused rank scores and does not set `partial` for that.
+     */
     partial: boolean;
 
     /** Only when the request set `explain`. */

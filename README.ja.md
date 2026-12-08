@@ -27,7 +27,7 @@
 | Mirabase Cloud と自分のサーバーの間で移行する | ファイルは Space のエクスポートとインポートで移せます（両者の間ではエンドツーエンドは未テスト）。メモリとバージョン履歴は移りません（[移せるもの](docs/editions.md#moving-data-between-deployments)） |
 
 > [!NOTE]
-> プレリリース版: 0.11.0 はまだ公開されていないため、クイックスタートではこのチェックアウトからエンジンをビルドします（初回のみ、10〜15 分）。API は今後も変更される可能性があります。ホスト型の [Mirabase Cloud](#mirabase-cloud) ならビルドは不要です。詳細は[まだ用意されていないもの](#まだ用意されていないもの)を参照してください。
+> プレリリース版: 0.11.0 はまだ公開されていないため、クイックスタートではこのチェックアウトからエンジンをビルドします（初回のみ、マシンにより約 6〜15 分）。API は今後も変更される可能性があります。ホスト型の [Mirabase Cloud](#mirabase-cloud) ならビルドは不要です。詳細は[まだ用意されていないもの](#まだ用意されていないもの)を参照してください。
 
 [クイックスタート](#クイックスタート) · [エージェントを接続する](#エージェントを接続する) · [仕組み](#仕組み) · [ベンチマーク](#ベンチマーク) · [ドキュメント](docs/README.md) · [セルフホスティング](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [ロードマップ](ROADMAP.md)
 
@@ -90,7 +90,7 @@ Mirabase はソースファイルを信頼できる唯一の情報源として�
 - `curl`。また [docs/mcp.md](docs/mcp.md) のキー発行コマンドには `jq` が必要
 - 実行にモデルの API キーやローカルの Node.js 環境は不要です。スターターは Docker 内で動作し、小さなローカル埋め込みモデルを使うので、ファイル、バージョン、検索はすぐに使えます。回答とメモリの抽出には、自分で選んだ言語モデルが必要です（下の注記を参照。[コードから使う](#コードから使う)の例には Node.js 24 と pnpm、または Python か Go が必要です）。一覧は[必要なもの](docs/self-hosting.md#what-you-need)にあり、`./scripts/self-host.sh doctor --starter` で確認できます
 
-エンジンのイメージはまだ公開されていないため、初回起動時にはこのチェックアウトから `mirabase-engine:local` をビルドします。これには 10〜15 分かかります（2 回目以降は再利用されます。チェックアウトを更新した後は `--build` を付けて実行してください）。初回起動時には小さな埋め込みモデル（610 MiB）も一度だけダウンロードするので、キーなしで意味による検索ができます。次の 3 つのコマンドでエンジンとデータベースを起動し、API URL とキーをシェルに読み込みます。
+エンジンのイメージはまだ公開されていないため、初回起動時にはこのチェックアウトから `mirabase-engine:local` をビルドします。これにはマシンとネットワークにより約 6〜15 分かかります（2 回目以降は再利用されます。チェックアウトを更新した後は `--build` を付けて実行してください）。初回起動時には小さな埋め込みモデル（610 MiB）も一度だけダウンロードするので、キーなしで意味による検索ができます。次の 3 つのコマンドでエンジンとデータベースを起動し、API URL とキーをシェルに読み込みます。
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
@@ -144,9 +144,13 @@ curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md"
 curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
   -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
   -d '{"query": "who owns the launch"}'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-検索レスポンスには、`/notes/plan.md` と書き込み時の `version_id` が返ります。コマンドが失敗した場合は、`docker compose -f compose.quickstart.yml logs engine` で原因を確認できます。`up` が `port is already allocated` で止まった場合は、ポート 4010 を別のプログラムが使っています。`compose.quickstart.yml` と同じ場所の `.env` ファイルに `MIRABASE_PORT=4020` を追加して、もう一度 `up` を実行してください。`MIRABASE_PORT` を変更したら、`eval` の行をもう一度実行してください。新しいポートのアドレスが出力されます。
+検索レスポンスには、`/notes/plan.md` と書き込み時の `version_id` が返ります。最後の呼び出しはコンテキストコンパイラです。`task` を受け取り（検索は `query` を受け取ります）、`budget_tokens` 以内でそのタスク用のパックを 1 つ返します。`rendered.text` はそのままプロンプトに入れられ、`items` はファイルとバージョンを引用します。コマンドが失敗した場合は、`docker compose -f compose.quickstart.yml logs engine` で原因を確認できます。`up` が `port is already allocated` で止まった場合は、ポート 4010 を別のプログラムが使っています。`compose.quickstart.yml` と同じ場所の `.env` ファイルに `MIRABASE_PORT=4020` を追加して、もう一度 `up` を実行してください。`MIRABASE_PORT` を変更したら、`eval` の行をもう一度実行してください。新しいポートのアドレスが出力されます。
 
 モデルを接続する前に保存したファイルには、まだメモリがありません（代替モデルが処理したファイルには、コピーされた文がそのまま残ります）。`./scripts/setup-models.sh` で実際のモデルを接続すると、該当するファイルの数を表示し、メモリを抽出するかどうかを尋ねます（`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`：ファイルごとにモデルを 1 回呼び出し、バックグラウンドで実行します）。DashScope のプリセットはシンガポール（国際）リージョンだけを呼び出すため、中国本土（北京）リージョンのキーではそこで `401` が返ります。そのようなキーの設定方法は[設定ガイド](docs/configuration.md#dashscope-keys-from-mainland-china)にあります。スターターを停止するには `docker compose -f compose.quickstart.yml down` を実行します（データとキーも削除する場合は `-v` を付けます）。
 
@@ -318,7 +322,7 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 ## まだ用意されていないもの
 
-現在はプレリリースです。このリポジトリからの正式リリースはまだなく、セルフホスト環境には Web インターフェースがなく、API は変更される可能性があります。全項目:
+現在はプレリリースです。このリポジトリからの正式リリースはまだなく、セルフホスト環境向けのコンソールは追加されたばかりで、API は変更される可能性があります。全項目:
 
 <details><summary>現時点で足りないもの</summary>
 
@@ -327,7 +331,7 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
   - CLI と MCP インストーラーは、リリース候補版が npm にあります：`npm install -g @mirabase/cli`、`npx @mirabase/mcp install`。
   - フレームワーク統合と `@mirabase/migrate` は 0.11.0 のリリース候補版が npm と PyPI にあります。ただし SDK 0.11（リリース候補版でも可）が必要で、npm と PyPI には SDK 0.4.0 しかないため、まだそこからはインストールできません。`mirabase-openai-agents` はまだ PyPI にありません。当面は、このチェックアウトからビルドしてください（[integrations/README.md](integrations/README.md)）。
   - エンジンの正式版イメージはまだ公開されていません。Compose ファイルはこのチェックアウトからビルドします。
-- **セルフホスト環境には Web インターフェースがありません。** API、CLI、SDK から操作します。Mirabase Cloud には Web コンソールがあります。
+- **セルフホスト環境向けのコンソールは追加されたばかりです。** `mirabase web` は、Mirabase Cloud のコンソールをアカウント、チーム、課金の機能なしでお使いのマシン上で提供します([コンソール](docs/sdks.md#the-console))。公開済みの CLI にはまだ含まれていません。次のリリースまでは、このリポジトリから CLI をビルドしてください。コンソールのバンドルなしでビルドしたバイナリは、代わりに小さなダッシュボードを提供します。
 - **Kubernetes と AWS にはバックアップ用のコマンドがありません。** `./scripts/self-host.sh backup`、`restore`、`doctor` はスターターと単一マシン構成に対応しています。Kubernetes と AWS では、クラウドのスナップショットでバックアップしてください（[セルフホスティング](docs/self-hosting.md#backups)）。
 - **未テストのデプロイ先。** CI は Helm チャートを `values-minimal.yaml` のみで kind クラスタにインストールします。それ以外の値（オブジェクトストレージとベクトルインデックスを使うデフォルト構成など）はクラスタ上でまだ実行されていません。Windows はスターターについて外部からの報告が 1 件あるだけで、メンテナーも CI も実行していません。
 - **公開中のベンチマークは以前の計測結果です。** [docs/benchmarks.md](docs/benchmarks.md) に記載された数値は、[docs/measuring.md](docs/measuring.md) のすべてのルールをまだ満たしていません。LoCoMo の実行にはホールドアウト分割がなく、評価ハーネスと各問の出力もまだこのリポジトリに含まれていません。この手法に沿った再実行の結果でこれらを置き換えます。

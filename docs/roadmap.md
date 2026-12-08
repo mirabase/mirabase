@@ -61,8 +61,8 @@ because, until that tag exists, the repository builds everything locally.
   results. Today retrieval profiles and filters cover thresholds and scoping ([providers.md](providers.md#hooks)).
 - **The API and the engine as separate containers, with one configuration.** The HTTP API in its own container in front
   of the engine, both read from one configuration file, so each part can be deployed and scaled on its own.
-- **A minimal local web interface** for browsing files, versions, memories and where each memory came from, for
-  self-hosted deployments.
+- **The console in the engine image**, so that the starter and the Compose stack serve it without the CLI. Today
+  `mirabase web` serves it ([the console](sdks.md#the-console)).
 - **More measurements** on [measuring.md](measuring.md): further benchmarks, always with accuracy, tokens and latency
   for the same run, on a held-out set.
 

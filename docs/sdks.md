@@ -81,7 +81,31 @@ mirabase mount ~/mirabase-branch --space default   # runs until you unmount; ope
 
 The mount logs the branch it works on. Stop it with Ctrl-C, or with `mirabase unmount ~/mirabase-branch` from another shell. To bring the changes to main, run `mirabase branch merge <branch> --message "..." --space default`. A binary built from the checkout is `bin/mirabase` in `clients/mirabase-cli`.
 
-`mirabase web` starts a local dashboard at `http://127.0.0.1:4011` (queue and usage, agent hosts and keys, Spaces and files, retrieval). It listens on this machine only and keeps the API key in memory; stop it with Ctrl-C.
+### The console
+
+`mirabase web` opens the Mirabase console at `http://127.0.0.1:4011`: the application Mirabase Cloud serves as its console, built without accounts, teams and billing. It reads `MIRABASE_API_URL` and `MIRABASE_API_KEY` (or the saved configuration) as every other command does, so it works with a self-hosted engine and with Mirabase Cloud.
+
+| Page | What it shows |
+|---|---|
+| Overview | What is stored and connected in a Space: files, searchable sources, memories, context requests |
+| Files | The tree of a Space, each file's processing state, versions and differences, the memories made from it, trash |
+| Memory | Memories with the file each came from, their history, and what was forgotten on request |
+| Context | What an agent receives for a question, and plain retrieval |
+| API keys | Keys of the tenant, and **Connect an agent**: a key for one agent, limited to one Space, with the prompt to paste into the agent ([the same recipe by hand](mcp.md)) |
+| Spaces | Create, rename and delete Spaces |
+| Request logs | Recent API requests (metadata only) |
+| Processing | The queue, and per Space how many files are queued, searchable, indexed or failed |
+
+The page never holds the API key. `mirabase web` listens on this machine only (`--host` takes a loopback address), gives each page it serves a one-time token without which its `/api/` paths answer 403, checks the `Host` and `Origin` of every request, and adds the key to the requests it forwards to the engine; cookies are not forwarded. Stop it with Ctrl-C.
+
+The console is compiled into the CLI. From a checkout, build it first (Node.js 24 and npm):
+
+```bash
+cd clients/mirabase-cli
+node scripts/build-console.mjs && go build -o bin/mirabase ./cmd/mirabase
+```
+
+A binary built without that step (a plain `go build` or `go install`) serves a smaller dashboard instead (queue and usage, agent hosts and keys, Spaces and files, retrieval), which `mirabase web --classic` also opens.
 
 ### What sync leaves out
 

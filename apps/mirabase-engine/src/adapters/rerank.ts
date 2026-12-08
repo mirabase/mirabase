@@ -72,10 +72,23 @@ export type RerankerTelemetryOptions = {
   readonly recorder?: ProviderCallRecorder
 }
 
+/** `model` of the reranker a deployment has when none is configured (`MIRABASE_RERANK=none`, or `auto` without a key). */
+export const NO_RERANKER_MODEL = "none"
+
+/**
+ * Whether this deployment has a reranker at all. The wrappers (metering, batching) keep the inner `model`, so the name
+ * is enough. The developer API uses it for `partial`: results in fusion order are what a deployment without a reranker
+ * always gives, so they are not a degraded answer there; with a reranker configured, a rerank that failed, timed out or
+ * was skipped still is.
+ */
+export function rerankerConfigured(reranker: Pick<Reranker, "model">): boolean {
+  return reranker.model !== NO_RERANKER_MODEL
+}
+
 // Identity reranker keeps upstream (RRF) order; no relevance score of its own.
 export function createNoopReranker(): Reranker {
   return {
-    model: "none",
+    model: NO_RERANKER_MODEL,
     async rerank(_query, candidates, topN, signal) {
       throwIfAborted(signal)
       return candidates.slice(0, topN).map((candidate) => ({ index: candidate.index }))

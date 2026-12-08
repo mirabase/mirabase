@@ -19,6 +19,9 @@ project_name: mirabase
 # the completions from it.
 before:
   hooks:
+    # The console `mirabase web` serves, built from apps/developer-console into internal/web/console/dist, which the
+    # binary embeds. Before the tests, so they run on what is released. Needs Node.js and npm.
+    - node scripts/build-console.mjs
     - go mod verify
     - go test ./...
     # Shell completions as files, for the archives and the cask. Homebrew only links them; generating them at install

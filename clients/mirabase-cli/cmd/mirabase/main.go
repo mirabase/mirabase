@@ -37,7 +37,7 @@ const usage = `Usage:
   mirabase cat <path> --space s [--text [--offset N]]         write a file of main, or a part of its text, to standard output
   mirabase pull <dir> --space s [--path /sub] [--force]       download main, or one directory of it, into <dir>
   mirabase connect <host> [--project] [--tools lean|full]     add this server's MCP endpoint to an agent host
-  mirabase web [--addr 127.0.0.1:4011] [--open]               start a local dashboard in the browser, on this machine only
+  mirabase web [--addr 127.0.0.1:4011] [--open] [--classic]   start the console in the browser, on this machine only
   mirabase mount <dir> --space s [--branch b] [--read-only]   mount with FUSE; creates a branch when --branch is omitted
   mirabase sync <dir> --space s [--branch b] [--once]         without FUSE: pull, watch and push
   mirabase unmount <dir>                                      unmount a directory mounted with mount

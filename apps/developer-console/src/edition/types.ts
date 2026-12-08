@@ -1,0 +1,98 @@
+/**
+ * The seam between the two builds of this console. The self-hosted console is the Cloud console's code, not a second
+ * interface: every change to a shared page reaches both.
+ *
+ * - `hosted` (`edition/hosted.tsx`): Mirabase Cloud. Accounts, sign-in, terms, invitations, team, billing and connected
+ *   apps, on top of the shared pages.
+ * - `local` (`edition/local.tsx`): the console `mirabase web` serves on this machine. No account: the CLI holds one API
+ *   key and forwards every request with it, so the page never sees a key or a cookie.
+ *
+ * Shared code imports `#edition` and never an edition file by name. `package.json` → `imports` resolves it: the
+ * `mirabase-local` condition (set by `vite --mode selfhost`, `tsconfig.local.json` and `node --conditions`) picks the local
+ * one, anything else the hosted one. A file only the hosted edition reaches is not in the local bundle, and not in the
+ * open-source tree (`scripts/local-files.mjs` lists what the local edition reaches).
+ */
+import type { ComponentType } from "react"
+
+import type { Api, Session } from "../api.ts"
+import type { Board, OnboardingData } from "../board.tsx"
+import type { OnboardingStep, Progress } from "../onboarding.ts"
+import type { ProcessingState } from "../progress.tsx"
+import type { RoutePath } from "../routes.ts"
+
+export type ShellProps = {
+  readonly session: Session
+  readonly onSignOut: () => void
+  /** The account closed: start again, the session is gone. */
+  readonly onClosed: () => void
+  readonly onSession: (session: Session) => void
+}
+
+export type ConsoleProps = {
+  readonly api: Api
+  /** The signed-in application: sidebar and pages. The edition draws it once it has a session. */
+  readonly Shell: ComponentType<ShellProps>
+  /** Registers what to do when the API says the session is gone; returns the function that unregisters it. */
+  readonly onSessionLost: (handler: () => void) => () => void
+}
+
+export type EditionPageProps = ShellProps & {
+  readonly api: Api
+  readonly route: RoutePath
+  /** The optional features of the deployment; `undefined` until read. */
+  readonly features: ReadonlySet<string> | undefined
+  readonly navigate: (path: string) => void
+}
+
+export type OnboardingProps = {
+  readonly api: Api
+  readonly session: Session
+  readonly board: Board
+  readonly onboarding: OnboardingData
+  readonly progress: Progress
+  readonly processing: ProcessingState
+  readonly step: OnboardingStep
+  readonly onStep: (step: OnboardingStep) => void
+  readonly onClose: () => void
+}
+
+export type AgentConnectProps = {
+  readonly api: Api
+  readonly session: Session
+  readonly allowKey: boolean
+  /** Called after a key was issued, so a list of keys beside the form can be read again. */
+  readonly onIssued?: () => void
+}
+
+/**
+ * Whether a session sees one of the edition's pages. `listed`: in the sidebar. `open`: when its address is typed,
+ * which can be allowed a moment earlier than the sidebar knows (a page whose switch is still being read).
+ */
+export type PageFilter = (path: string, how: "listed" | "open") => boolean
+
+export type Edition = {
+  readonly name: "hosted" | "local"
+  /** The API origin shown in snippets and prompts, without a trailing slash. */
+  readonly apiUrl: string
+  /** Sample data instead of an API (hosted preview builds only). */
+  readonly demo: boolean
+  readonly createApi: (onSessionLost: () => void) => Api
+  /** Runs before the first render; `false` when the page is leaving for another address and must not render. */
+  readonly start: () => boolean
+  /** Whether this edition has the page at all. A link to a page it does not have is drawn as plain text. */
+  readonly hasRoute: (path: string) => boolean
+  /** Reads the session (or its stand-in) and draws `Shell`, or whatever comes before it. */
+  readonly Console: ComponentType<ConsoleProps>
+  /** Which of the edition's pages this session sees; called by the shell on every render (a hook). */
+  readonly usePageFilter: (api: Api, session: Session) => PageFilter
+  /** The pages only this edition has. Draws nothing for a route that is a shared page. */
+  readonly Page: ComponentType<EditionPageProps>
+  /** The first-use checklist and its dialog; an edition without accounts has none. */
+  readonly Onboarding: ComponentType<OnboardingProps> | undefined
+  /** The "connect an agent" panel of the Overview. */
+  readonly AgentConnect: ComponentType<AgentConnectProps>
+  /** Whether the sidebar offers to sign out. */
+  readonly signOut: boolean
+  /** A line for the sidebar's account block when there is no account to name: the engine the console is connected to. */
+  readonly accountLabel?: string
+}

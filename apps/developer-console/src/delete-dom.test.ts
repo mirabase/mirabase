@@ -1,0 +1,386 @@
+import assert from "node:assert/strict"
+import { after, before, beforeEach, test } from "node:test"
+import { act, createElement, type ComponentType, type Context, type ReactNode } from "react"
+import type { Root } from "react-dom/client"
+import { Window } from "happy-dom"
+import { createServer, type ViteDevServer } from "vite"
+
+import { createApi, type Space } from "./api.ts"
+
+// 删除、废纸篓、删 Space、处理进度：真的点、真的看焦点落在哪、真的看发出了什么请求。环境和 `console-dom.test.ts` 相同。
+
+type I18n = typeof import("./i18n.ts")
+type Language = import("./i18n.ts").Language
+type Props = Readonly<Record<string, unknown>>
+
+const window = new Window({ url: "https://console.test/files", width: 1280, height: 900 })
+const DOM_GLOBALS = [
+  "window", "document", "location", "sessionStorage", "localStorage", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame",
+  "Node", "Element", "HTMLElement", "HTMLButtonElement", "HTMLInputElement", "HTMLIFrameElement", "Text", "Event", "KeyboardEvent",
+  "MouseEvent", "FocusEvent", "InputEvent", "MutationObserver",
+] as const
+for (const name of DOM_GLOBALS) {
+  Object.defineProperty(globalThis, name, { value: (window as unknown as Record<string, unknown>)[name], configurable: true, writable: true })
+}
+Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true })
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+let server: ViteDevServer
+let resetSpaceStore: () => void = () => {}
+let createRoot: typeof import("react-dom/client").createRoot
+let i18n: I18n
+let CONFIRM_GUARD_MS = 350
+let pages: {
+  DataView: ComponentType<Props>
+  Trash: ComponentType<Props>
+  Spaces: ComponentType<Props>
+  ProgressStrip: ComponentType<Props>
+  fromEntries: typeof import("./processing.ts").fromEntries
+}
+
+before(async () => {
+  ;({ createRoot } = await import("react-dom/client"))
+  // 不开 HMR 的 WebSocket：它固定监听 24678，几个测试文件（各一个进程）同时起 Vite 时后来的会卡住，整个 npm test 挂起。
+  // Own Vite cache per test file: node --test runs the files in parallel, and on a shared node_modules/.vite/deps two
+  // optimizer commits race (ENOTEMPTY on rename), before() fails and the file never finishes.
+  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "silent", optimizeDeps: { noDiscovery: true }, cacheDir: "node_modules/.vite/test-delete-dom" })
+  i18n = await server.ssrLoadModule("/src/i18n.ts") as I18n
+  // Pages share one list of Spaces and keep what they read (`space-store.ts`, `kept.ts`): each case starts from none.
+  ;({ resetSpaceStore } = await server.ssrLoadModule("/src/space-store.ts") as typeof import("./space-store.ts"))
+  ;({ CONFIRM_GUARD_MS } = await server.ssrLoadModule("/src/ui.tsx") as { CONFIRM_GUARD_MS: number })
+  const data = await server.ssrLoadModule("/src/pages/DataView.tsx") as { DataView: ComponentType<Props> }
+  const trash = await server.ssrLoadModule("/src/pages/Trash.tsx") as { Trash: ComponentType<Props> }
+  const spaces = await server.ssrLoadModule("/src/pages/Spaces.tsx") as { Spaces: ComponentType<Props> }
+  const progress = await server.ssrLoadModule("/src/progress.tsx") as { ProgressStrip: ComponentType<Props> }
+  const processing = await server.ssrLoadModule("/src/processing.ts") as typeof import("./processing.ts")
+  pages = { DataView: data.DataView, Trash: trash.Trash, Spaces: spaces.Spaces, ProgressStrip: progress.ProgressStrip, fromEntries: processing.fromEntries }
+})
+after(async () => {
+  await server.close()
+  await window.happyDOM.close()
+})
+
+let root: Root | undefined
+beforeEach(() => {
+  if (root !== undefined) act(() => { root?.unmount() })
+  root = undefined
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+  resetSpaceStore()
+})
+
+function withLanguage(language: Language, node: ReactNode): ReactNode {
+  const context = i18n.LanguageContext as Context<{ language: Language; t: import("./i18n.ts").Translate; toggle: () => void }>
+  return createElement(context.Provider, { value: { language, t: i18n.translator(language), toggle: () => undefined } }, node)
+}
+
+async function mount(language: Language, component: ComponentType<Props>, props: Props): Promise<HTMLElement> {
+  const host = document.getElementById("root") as unknown as HTMLElement
+  root = createRoot(host)
+  await act(async () => { root?.render(withLanguage(language, createElement(component, props))) })
+  return host
+}
+
+const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms) })
+
+async function until(what: string, check: () => boolean): Promise<void> {
+  for (let i = 0; i < 60; i += 1) {
+    if (check()) return
+    await act(async () => { await pause(50) })
+  }
+  assert.fail(`timed out waiting for ${what}`)
+}
+
+function buttons(host: HTMLElement, text: string): HTMLButtonElement[] {
+  return [...host.querySelectorAll("button")].filter((item) => item.textContent?.trim() === text) as unknown as HTMLButtonElement[]
+}
+function button(host: HTMLElement, text: string, within?: string): HTMLButtonElement {
+  const found = buttons(host, text).find((item) => within === undefined || item.closest(within) !== null)
+  assert.ok(found, `no button "${text}"${within === undefined ? "" : ` in ${within}`}`)
+  return found
+}
+function checkbox(host: HTMLElement, label: string): HTMLInputElement {
+  const found = host.querySelector(`input[type="checkbox"][aria-label="${label}"]`)
+  assert.ok(found, `no checkbox "${label}"`)
+  return found as unknown as HTMLInputElement
+}
+async function click(target: HTMLElement): Promise<void> {
+  await act(async () => { target.click() })
+}
+async function key(name: string): Promise<void> {
+  await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })) })
+}
+const focused = (): Element | null => document.activeElement
+const text = (host: HTMLElement): string => host.textContent ?? ""
+
+// ---- 一个假的接口：记下发出的写请求 ----
+
+const SPACE: Space = { id: "spc_1", name: "项目资料", is_default: false, access_role: "owner", created_at: "2026-11-01T00:00:00Z" }
+const DEFAULT_SPACE: Space = { id: "spc_0", name: "Default", is_default: true, access_role: "owner", created_at: "2026-11-01T00:00:00Z" }
+const ALL_CAPS = ["knowledge:read", "knowledge:answer", "knowledge:write", "knowledge:manage", "memory:candidate", "memory:confirm"]
+const STAMP = "2026-11-17T08:00:00Z"
+
+function entry(id: string, path: string, state = "indexed") {
+  return {
+    id, space_id: SPACE.id, title: path.split("/").at(-1), created_at: STAMP, updated_at: STAMP,
+    file: { path, size: 1200, media_type: "text/markdown" }, knowledge: { state },
+  }
+}
+function treeItem(path: string, kind: "dir" | "file", entryId?: string) {
+  return { path, name: path.split("/").at(-1), kind, updated_at: STAMP, ...(entryId === undefined ? {} : { entry_id: entryId, size_bytes: 1200, media_type: "text/markdown" }) }
+}
+function trashed(id: string, path: string) {
+  return { ...entry(id, path), file: null, trash: { deleted_at: STAMP, path, delete_batch_id: "dbt_old", deleted_by: "prn_me", size: 2048 } }
+}
+
+type Call = { readonly method: string; readonly path: string; readonly body: unknown }
+
+function fakeBackend(options: { readonly capabilities?: readonly string[]; readonly spaces?: readonly Space[]; readonly withoutDirs?: boolean } = {}) {
+  const calls: Call[] = []
+  const trash = [trashed("ent_t1", "/old/one.md"), trashed("ent_t2", "/old/two.md"), trashed("ent_t3", "/three.md")]
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = new URL(String(input))
+    const method = (init?.method ?? "GET").toUpperCase()
+    const body = init?.body === undefined ? undefined : JSON.parse(String(init.body)) as unknown
+    if (method !== "GET") calls.push({ method, path: url.pathname, body })
+    const route = `${method} ${url.pathname}`
+    if (route === "GET /v2/spaces") return json({ data: options.spaces ?? [SPACE] })
+    if (route === "GET /v2/api-keys" || route === "GET /v2/audit/events" || route === "GET /v2/memories") return json({ data: [] })
+    if (route === "GET /v2/whoami") return json({ tenant_id: "t", principal: { id: "prn_me" }, effective_capabilities: options.capabilities ?? ALL_CAPS })
+    if (route === "GET /v2/team/members") return json({ data: [{ principal_id: "prn_other", label: "lin", role: "member" }] })
+    if (route === `GET /v2/spaces/${SPACE.id}/tree`) {
+      const items = [treeItem("/notes", "dir"), treeItem("/notes/a.md", "file", "ent_a"), treeItem("/notes/b.md", "file", "ent_b"), treeItem("/c.md", "file", "ent_c")]
+      return json({ data: options.withoutDirs === true ? items.filter((item) => item.kind !== "dir") : items })
+    }
+    if (route === "GET /v2/entries") {
+      return json({ data: url.searchParams.get("trashed") === "true" ? trash : [entry("ent_a", "/notes/a.md"), entry("ent_b", "/notes/b.md"), entry("ent_c", "/c.md")] })
+    }
+    if (route === `POST /v2/spaces/${SPACE.id}/tree/operations`) return json((body as { operations: { op: string }[] }).operations[0]?.op === "delete" ? { delete_batch_id: "dbt_1" } : {})
+    if (/^POST \/v2\/entries\/[^/]+\/restore$/u.test(route)) return json(entry("ent_t1", "/old/one.md"))
+    if (/^POST \/v2\/entries\/[^/]+\/purge$/u.test(route)) return json({ job_id: "job_1" }, 202)
+    if (route === `POST /v2/spaces/${SPACE.id}/trash/purge`) {
+      const purged = trash.splice(0).map((item) => ({ entry_id: item.id, job_id: "job_x" }))
+      return json({ purged, has_more: false })
+    }
+    if (route === `DELETE /v2/spaces/${SPACE.id}`) return json({ space_id: SPACE.id, deleted: true, entries: 4 })
+    if (/^GET \/v2\/entries\/[^/]+\/processing$/u.test(route)) return json({ entry_id: "ent_a", version_id: "v", status: "published", knowledge_state: "indexed" })
+    return json({ error: { code: "not_found", message: route } }, 404)
+  }
+  return { api: createApi("https://api.test", fetchImpl), calls }
+}
+
+// ---- 删除 → 撤销 ----
+
+test("文件库：勾选一个文件移到废纸篓，确认面板说清数量和记忆的去向，焦点在写明动作的按钮上；结果带撤销，撤销按批次恢复", async () => {
+  const { api, calls } = fakeBackend()
+  const host = await mount("zh", pages.DataView, { api, lens: "files" })
+  await until("files table", () => host.querySelector('input[aria-label="选择 a.md"]') !== null)
+
+  await click(checkbox(host, "选择 a.md"))
+  assert.match(text(host), /已选 1 项/u)
+  await click(button(host, "移到废纸篓", ".pick-bar"))
+  const panel = host.querySelector(".confirm-panel")
+  assert.ok(panel)
+  assert.match(panel.textContent ?? "", /将 1 个文件移到废纸篓/u)
+  assert.match(panel.textContent ?? "", /记忆/u)
+  assert.equal(focused()?.textContent, "移到废纸篓")
+  assert.ok(focused()?.closest(".confirm-panel"), "焦点在确认面板的按钮上")
+
+  await pause(CONFIRM_GUARD_MS + 20)
+  await click(button(host, "移到废纸篓", ".confirm-panel"))
+  await until("notice", () => /已将 1 个文件移到废纸篓/u.test(host.querySelector(".notice-region")?.textContent ?? ""))
+  assert.deepEqual(calls[0], { method: "POST", path: `/v2/spaces/${SPACE.id}/tree/operations`, body: { operations: [{ op: "delete", path: "/notes/a.md" }] } })
+  assert.equal(host.querySelector(".notice-region")?.getAttribute("aria-live"), "polite")
+  assert.equal(focused()?.textContent, "撤销", "撤销拿到焦点：删除按钮跟着选中的行没了")
+
+  await click(button(host, "撤销"))
+  await until("undone", () => /已恢复到原路径/u.test(host.querySelector(".notice-region")?.textContent ?? ""))
+  assert.deepEqual(calls.at(-1), { method: "POST", path: `/v2/spaces/${SPACE.id}/tree/operations`, body: { operations: [{ op: "restore", delete_batch_id: "dbt_1" }] } })
+})
+
+test("文件库：勾选目录就是删它下面的全部，数量按子树算；Esc 取消后焦点回到删除按钮，没有发出请求；Delete 键也能打开确认", async () => {
+  const { api, calls } = fakeBackend()
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("files table", () => host.querySelector('input[aria-label="Select folder notes and everything in it"]') !== null)
+  await click(checkbox(host, "Select folder notes and everything in it"))
+  await click(checkbox(host, "Select a.md"))
+  await click(button(host, "Move to trash", ".pick-bar"))
+  assert.match(host.querySelector(".confirm-panel")?.textContent ?? "", /Move 2 files to the trash/u)
+  await key("Escape")
+  assert.equal(host.querySelector(".confirm-panel"), null)
+  assert.equal(focused()?.textContent, "Move to trash")
+  assert.ok(focused()?.closest(".pick-bar"))
+  assert.equal(calls.length, 0)
+
+  await click(checkbox(host, "Select c.md"))
+  checkbox(host, "Select c.md").focus()
+  await key("Delete")
+  assert.match(host.querySelector(".confirm-panel")?.textContent ?? "", /Move 3 files to the trash/u)
+})
+
+test("大 Space 里没读到目录节点时，目录行从文件路径推出来，照样能勾选、按目录删", async () => {
+  const { api, calls } = fakeBackend({ withoutDirs: true })
+  const host = await mount("zh", pages.DataView, { api, lens: "files" })
+  await until("inferred folder", () => host.querySelector('input[aria-label="选择文件夹 notes 及其中全部内容"]') !== null)
+  await click(checkbox(host, "选择文件夹 notes 及其中全部内容"))
+  await click(button(host, "移到废纸篓", ".pick-bar"))
+  assert.match(host.querySelector(".confirm-panel")?.textContent ?? "", /将 2 个文件移到废纸篓/u)
+  await pause(CONFIRM_GUARD_MS + 20)
+  await click(button(host, "移到废纸篓", ".confirm-panel"))
+  await until("request", () => calls.length === 1)
+  assert.deepEqual(calls[0]?.body, { operations: [{ op: "delete", path: "/notes", recursive: true }] })
+})
+
+// ---- 废纸篓 → 恢复、永久删除 ----
+
+const FULL = { trash: undefined, purge: undefined, deleteSpace: undefined }
+
+test("废纸篓：列出原路径、删除者和大小；勾选后恢复，逐个按 id 恢复并播报", async () => {
+  const { api, calls } = fakeBackend()
+  const notices: string[] = []
+  let changed = 0
+  const host = await mount("zh", pages.Trash, { api, space: SPACE, permissions: FULL, notify: (notice: { text: string }) => { notices.push(notice.text) }, onChanged: () => { changed += 1 } })
+  await until("trash rows", () => host.querySelectorAll("tbody tr").length === 3)
+  assert.match(text(host), /\/old\/one\.md/u)
+  assert.match(text(host), /你/u)
+  assert.match(text(host), /2\.0 KB|2 KB/u)
+
+  await click(checkbox(host, "选择 /old/one.md"))
+  await click(button(host, "恢复"))
+  await until("restored", () => notices.length === 1)
+  assert.deepEqual(calls, [{ method: "POST", path: "/v2/entries/ent_t1/restore", body: undefined }])
+  assert.equal(notices[0], "已将 1 项恢复到原路径。")
+  assert.equal(changed, 1)
+})
+
+test("永久删除：确认面板写明数量、连同记忆、无法撤销，按钮写明动作；Esc 回到原按钮；确认后逐个彻底删除；清空废纸篓一批批清完", async () => {
+  const { api, calls } = fakeBackend()
+  const notices: string[] = []
+  const host = await mount("zh", pages.Trash, { api, space: SPACE, permissions: FULL, notify: (notice: { text: string }) => { notices.push(notice.text) }, onChanged: () => undefined })
+  await until("trash rows", () => host.querySelectorAll("tbody tr").length === 3)
+  await click(checkbox(host, "选择 /old/one.md"))
+  await click(checkbox(host, "选择 /old/two.md"))
+  const trigger = button(host, "永久删除")
+  trigger.focus()
+  await click(trigger)
+  const panel = host.querySelector(".confirm-panel")
+  assert.ok(panel)
+  assert.match(panel.textContent ?? "", /永久删除 2 项/u)
+  assert.match(panel.textContent ?? "", /仅由这些文件支持的记忆将被删除/u)
+  assert.match(panel.textContent ?? "", /此操作无法撤销/u)
+  assert.equal(focused()?.textContent, "永久删除")
+  assert.ok(focused()?.closest(".confirm-panel"))
+  await key("Escape")
+  assert.equal(focused(), trigger)
+  assert.equal(calls.length, 0)
+
+  await click(trigger)
+  await pause(CONFIRM_GUARD_MS + 20)
+  await click(button(host, "永久删除", ".confirm-panel"))
+  await until("purged", () => notices.length === 1)
+  assert.deepEqual(calls.map((call) => call.path), ["/v2/entries/ent_t1/purge", "/v2/entries/ent_t2/purge"])
+  assert.equal(notices[0], "已永久删除 2 项。")
+
+  await until("rows again", () => host.querySelectorAll("tbody tr").length === 3)
+  await click(button(host, "清空废纸篓"))
+  assert.match(host.querySelector(".confirm-panel")?.textContent ?? "", /清空废纸篓：永久删除 3 项/u)
+  await pause(CONFIRM_GUARD_MS + 20)
+  await click(button(host, "清空废纸篓", ".confirm-panel"))
+  await until("emptied", () => notices.length === 2)
+  assert.equal(calls.at(-1)?.path, `/v2/spaces/${SPACE.id}/trash/purge`)
+  assert.equal(notices[1], "已清空废纸篓，永久删除 3 项。")
+  await until("empty state", () => /废纸篓为空/u.test(text(host)))
+})
+
+// ---- 按角色收起动作 ----
+
+test("没有 manage：恢复能用，永久删除和清空废纸篓禁用并写明原因", async () => {
+  const { api } = fakeBackend()
+  const host = await mount("zh", pages.Trash, {
+    api, space: SPACE, permissions: { trash: undefined, purge: "perm.needManage", deleteSpace: "perm.needManage" }, notify: () => undefined, onChanged: () => undefined,
+  })
+  await until("trash rows", () => host.querySelectorAll("tbody tr").length === 3)
+  assert.equal(button(host, "清空废纸篓").disabled, true)
+  await click(checkbox(host, "选择 /three.md"))
+  assert.equal(button(host, "永久删除").disabled, true)
+  assert.equal(button(host, "恢复").disabled, false)
+  assert.match(text(host), /永久删除需要 knowledge:manage 能力/u)
+})
+
+test("只读会话（没有 knowledge:write）：文件库里移到废纸篓禁用并写明原因；详情里的删除也一样", async () => {
+  const { api, calls } = fakeBackend({ capabilities: ["knowledge:read"] })
+  const host = await mount("zh", pages.DataView, { api, lens: "files" })
+  await until("files table", () => host.querySelector('input[aria-label="选择 c.md"]') !== null)
+  await click(checkbox(host, "选择 c.md"))
+  await until("reason", () => /需要 knowledge:write 能力/u.test(host.querySelector(".pick-bar")?.textContent ?? ""))
+  const remove = button(host, "移到废纸篓", ".pick-bar")
+  assert.equal(remove.disabled, true)
+  assert.equal(remove.getAttribute("aria-describedby"), "pick-perm")
+
+  const row = [...host.querySelectorAll("tbody tr")].find((item) => item.textContent?.includes("c.md")) as unknown as HTMLElement
+  await click(row)
+  await until("detail", () => host.querySelector(".detail") !== null)
+  assert.equal(button(host, "移到废纸篓", ".detail").disabled, true)
+  assert.equal(calls.length, 0)
+})
+
+// ---- 删 Space ----
+
+test("删 Space：默认 Space 的按钮禁用并写明原因；要原样输入名称才能确认，确认后发出删除", async () => {
+  const { api, calls } = fakeBackend({ spaces: [DEFAULT_SPACE, SPACE] })
+  const host = await mount("zh", pages.Spaces, { api })
+  await until("spaces", () => buttons(host, "删除 Space").length === 2)
+  await until("capabilities", () => buttons(host, "删除 Space")[0]?.disabled === true)
+  assert.match(text(host), /默认 Space 不能删除/u)
+
+  const trigger = buttons(host, "删除 Space")[1] as HTMLButtonElement
+  await click(trigger)
+  const panel = host.querySelector(".confirm-panel")
+  assert.ok(panel)
+  assert.match(panel.textContent ?? "", /删除 Space“项目资料”/u)
+  assert.match(panel.textContent ?? "", /此操作无法撤销/u)
+  const input = panel.querySelector("input") as unknown as HTMLInputElement
+  assert.equal(focused(), input)
+  const confirm = button(host, "删除 Space", ".confirm-panel")
+  assert.equal(confirm.disabled, true)
+  const type = async (value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set?.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  }
+  await type("项目")
+  assert.equal(button(host, "删除 Space", ".confirm-panel").disabled, true)
+  await type("项目资料")
+  assert.equal(button(host, "删除 Space", ".confirm-panel").disabled, false)
+  await pause(CONFIRM_GUARD_MS + 20)
+  await click(button(host, "删除 Space", ".confirm-panel"))
+  await until("deleted", () => /已删除 Space“项目资料”/u.test(host.querySelector(".notice-region")?.textContent ?? ""))
+  assert.deepEqual(calls, [{ method: "DELETE", path: `/v2/spaces/${SPACE.id}`, body: undefined }])
+  assert.equal(focused()?.id, "main", "那一行没了，焦点交给正文")
+})
+
+// ---- 处理进度 ----
+
+test("进度条：状态行说处理中几个、一共几个、已可检索几个，分出可检索和已就绪；全部做完只留一句", async () => {
+  const state = (entries: readonly { id: string; knowledge: { state: string } }[], etaSeconds?: number) => ({
+    summary: pages.fromEntries(entries as never), etaSeconds, kick: () => undefined,
+  })
+  const busy = [
+    { id: "1", knowledge: { state: "readable" } }, { id: "2", knowledge: { state: "readable" } }, { id: "3", knowledge: { state: "searchable" } },
+    { id: "4", knowledge: { state: "indexed" } }, { id: "5", knowledge: { state: "failed" } },
+  ]
+  let host = await mount("zh", pages.ProgressStrip, { state: state(busy, 150) })
+  assert.match(text(host), /正在处理 3 \/ 5 个来源，已可检索 2/u)
+  assert.match(text(host), /预计还需 3 分钟/u)
+  assert.match(text(host), /排队或提取中2/u)
+  assert.match(text(host), /可检索1/u)
+  assert.match(text(host), /已就绪1/u)
+  assert.equal(host.querySelector(".progress-line")?.getAttribute("role"), "status")
+  act(() => { root?.unmount() })
+  root = undefined
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+  host = await mount("en", pages.ProgressStrip, { state: state([busy[3], busy[4]] as never) })
+  assert.match(text(host), /All 2 sources processed · 1 ready · 1 failed/u)
+  assert.equal(host.querySelector(".progress-bar"), null)
+})

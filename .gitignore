@@ -39,4 +39,7 @@ build/
 # Go
 clients/mirabase-cli/bin/
 clients/mirabase-cli/completions/
+# The console `mirabase web` embeds, built by clients/mirabase-cli/scripts/build-console.mjs.
+clients/mirabase-cli/internal/web/console/dist/
+apps/developer-console/dist-local/
 .mirabase-up.log

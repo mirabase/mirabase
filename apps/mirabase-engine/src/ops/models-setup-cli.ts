@@ -116,8 +116,15 @@ function keyOf(env: NodeJS.ProcessEnv, names: readonly string[]): { readonly nam
   return undefined
 }
 
+/** Drops trailing slashes without a regex: `/\/+$/` is quadratic on a long run of slashes. */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length
+  while (end > 0 && url[end - 1] === "/") end -= 1
+  return url.slice(0, end)
+}
+
 async function choose(presets: PresetsFile, values: ReadonlyMap<string, string>, stack: "starter" | "self-host"): Promise<SetupChoice> {
-  const ollamaUrl = (values.get("--ollama-url") ?? "http://host.docker.internal:11434").replace(/\/+$/u, "")
+  const ollamaUrl = withoutTrailingSlashes(values.get("--ollama-url") ?? "http://host.docker.internal:11434")
   const named = values.get("--provider")
   const keyEnv = values.get("--llm-api-key-env")
   const provider = named

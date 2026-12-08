@@ -3,6 +3,9 @@
     "apps",
     "packages"
   ],
+  "standalonePackages": [
+    "apps/developer-console"
+  ],
   "modules": [
     {
       "path": "apps/mirabase-engine",

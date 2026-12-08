@@ -1,0 +1,85 @@
+/*
+  Touch (2026-12-05, iPad). The console was drawn for a mouse; under a finger the same screens get:
+
+  - controls at least 44 × 44 (Apple's minimum target). Controls that stand on their own (buttons, fields, chips,
+    segments, the sidebar's rows) grow to 44px. Controls that sit in a line of text or a table row (a sortable header,
+    a name that opens its details, a count) keep their size on screen and get an invisible 44px hit area around them,
+    so lines of text do not double in height. Rows of a table that hold such controls are 44 apart, so one row's hit
+    area never reaches into the next;
+  - fields at 16px: Safari zooms the page into a field whose text is smaller, and the bars jump with it;
+  - names cut short with an ellipsis are shown whole: the tooltip that holds the rest needs a mouse;
+  - no grey flash on tap (each control has its own pressed state), and no hover look that sticks after a tap: hover
+    styles are kept to `(hover: hover) and (pointer: fine)` where they are written.
+
+  Loaded after the other style sheets (`main.tsx`), so these rules win over the ones they adjust at equal weight.
+*/
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+a, button, summary, select, label, [role="button"] { touch-action: manipulation; }
+
+@media (pointer: coarse) {
+  /* A floor rather than a style, so it outranks the smaller sizes set on particular fields (the toolbar's search,
+     the sign-in card's 15px, the layout picker). */
+  input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: max(1rem, 16px) !important; }
+
+  .button, .button-small, .button-link, .choice label, .pg-code .choice label, .segments button, .chip-toggle, .ml-state,
+  .sidebar-link, .module-link, .module-more, .activity-link,
+  input:not([type="checkbox"], [type="radio"]), .select, .page-meta select, .picker-trigger, .toolbar .search, .kn-select select,
+  .kn-aggregate select, .kn-aggregate input, .kn-budget input,
+  /* A table drawn as cards on a phone sets its row actions to 40 with a longer selector. */
+  .table-cards .actions-row .button { min-height: 44px; }
+  .button-icon, .segments button { min-width: 44px; }
+  .button-icon { width: 44px; }
+  /* Lists of links and rows (Quickstart's further reading, the Profile's memories): one target per 44px row. */
+  .links { gap: 0; }
+  .links a { display: inline-flex; align-items: center; min-height: 44px; }
+  .detail-list button { padding-block: 12px; }
+  .skip { display: inline-flex; align-items: center; min-height: 44px; }
+  /* A module's header holds a 44px link: every header is that tall, so the dashed rules under them line up. */
+  .module-head { min-height: 51px; }
+
+  /* The graph's toolbar and the list's header beside it stay one height (they line up, owner 2026-12-03): 44 inside
+     the dashed rule under them. */
+  .graph-tools, .graph-side-head { height: 45px; }
+  @container (max-width: 640px) { .graph-body .graph-tools { min-height: 45px; } }
+  .graph-tools button { min-width: 44px; }
+  .graph-tools > * { min-height: 44px; }
+  /* The layout picker at the 16px floor reads as a label in the text face, not as shouting mono capitals. */
+  .graph-tools select { font-family: var(--font); letter-spacing: 0; text-transform: none; }
+  .graph-tools .graph-toggle { width: 44px; min-width: 44px; }
+
+  /* Controls inside text and rows: the hit area grows to 44 around the control, centred, without moving anything.
+     A native checkbox draws no `::before`, so a pick box's hit area is on the label around it (`.pick-hit`). */
+  .th-sort, .dir-toggle, .logs-open, .key-open, .kn-stat, .kn-strip a, .overview-next, .onboard-toggle, .lx-disclosure-button,
+  .detail-close, .id-copy, .topbar-pages a, .topbar-actions .button, .kn-topic-pick, .kr-list-head, .chain-cell-attention,
+  .pick-hit, .kn-fact-text { position: relative; }
+  .th-sort::before, .dir-toggle::before, .logs-open::before, .key-open::before, .kn-stat::before, .kn-strip a::before,
+  .overview-next::before, .onboard-toggle::before, .lx-disclosure-button::before, .detail-close::before, .id-copy::before,
+  .topbar-pages a::before, .topbar-actions .button::before, .kn-topic-pick::before, .kr-list-head::before, .pick-hit::before,
+  .kn-fact-text::before,
+  /* `::before` is the "! " of an alert here. */
+  .chain-cell-attention::after {
+    content: ""; position: absolute; inset: min(0px, calc((100% - 44px) / 2));
+  }
+  /* A path that cuts itself off with an ellipsis clips anything drawn outside it: padding grows it instead, and the
+     same negative margin keeps the line where it was. Positioned, so the padding lies over the plain text after it
+     (a sheet's name, a failure's reason) rather than under it. */
+  .kn-source { position: relative; padding-block: 13px; margin-block: -13px; }
+
+  /* Rows that hold such controls are 44 apart: one row's hit area would otherwise reach into the next, and a tap low on
+     a row would open the row below. The header row too, for the sortable columns. */
+  .table-pick th, .table-pick td { height: 44px; }
+  /* The header is padded more above than below and its rule is inside its height: even padding and two more pixels
+     keep its controls' centre 44 from the first row's. */
+  .table-pick thead th { height: 46px; padding-top: 7px; }
+  /* The pick column is the box's hit area: 44 wide where there is room. A phone squeezes it below 44, and a little
+     less padding keeps the box's hit area off the name beside it. */
+  .table-pick .col-pick { padding-left: 10px; }
+  @media (min-width: 768px) { .table-pick .col-pick { width: 44px; padding-inline: 0; } }
+  /* Lines of small links that wrap (the processing strip on a phone) are 28 apart, so their hit areas tile. */
+  .kn-strip { row-gap: 28px; }
+
+  /* Names cut short with an ellipsis show the whole of themselves under a finger: the tooltip (`title`) that holds the
+     rest needs a mouse. A source name that opens its details on a tap stays on one line; the details give the path. */
+  .module-row-label, .page-meta-value, .kn-source.is-static, .account-email, .pg-where { white-space: normal; overflow-wrap: anywhere; }
+  @media (min-width: 721px) { .logs-table td { height: 44px; } }
+}

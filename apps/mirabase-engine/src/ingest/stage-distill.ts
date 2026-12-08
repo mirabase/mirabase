@@ -867,6 +867,8 @@ async function planDistill(engine: Engine, scoped: Engine, job: JobRow, row: Dis
     // User directives ("forget X", "do not bring up X") are recognized in the same call, only for `/v2` conversation
     // batches (`MIRABASE_MEMORY_DIRECTIVES`, default `apply`). The prompt, and so the fingerprint, changes only there.
     ...distillSystemPrompt(developer, typed, evidence && directiveMode(engine.env) !== "off"),
+    // The developer API's prompts carry the weekday of the date they give: the model does not compute it.
+    ...(developer ? { dateWeekday: true } : {}),
     // Only `/v2` conversation batches carry instructions. They enter the prompt and therefore the fingerprint, so
     // changing them distills this version again.
     ...(row.conversation_review === null || row.memory_instructions === null ? {} : { callerInstructions: row.memory_instructions }),

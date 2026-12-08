@@ -95,6 +95,7 @@ function sampleInput(developer: boolean): EntryDistillationInput {
     timezone: "UTC",
     textLimit: DISTILL_WINDOW_MAX_CHARS,
     ...distillSystemPrompt(developer, false, false),
+    ...(developer ? { dateWeekday: true } : {}),
   }
 }
 

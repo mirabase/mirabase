@@ -27,7 +27,7 @@ One call to the context compiler returns what a task needs within a token budget
 | Move between Mirabase Cloud and your own server | Files move with a Space export and import (not yet tested end to end between the two); memories and version history do not ([what moves](docs/editions.md#moving-data-between-deployments)) |
 
 > [!NOTE]
-> Pre-release: 0.11.0 is not published yet, so the quickstart builds the engine from this checkout (10 to 15 minutes, once) and the API can still change. The hosted version, [Mirabase Cloud](#mirabase-cloud), needs no build. See [What is not here yet](#what-is-not-here-yet).
+> Pre-release: 0.11.0 is not published yet, so the quickstart builds the engine from this checkout (about 6 to 15 minutes depending on the machine, once) and the API can still change. The hosted version, [Mirabase Cloud](#mirabase-cloud), needs no build. See [What is not here yet](#what-is-not-here-yet).
 
 [Quickstart](#quickstart) · [Connect an agent](#connect-an-agent) · [How it works](#how-it-works) · [Benchmarks](#benchmarks) · [Docs](docs/README.md) · [Self-hosting](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [Roadmap](ROADMAP.md)
 
@@ -90,7 +90,7 @@ Prerequisites:
 - `curl`, and `jq` for the key commands in [docs/mcp.md](docs/mcp.md)
 - No model API key and no local Node.js installation are required to run it: the starter runs in Docker with a small local embedding model, so files, versions and search work at once. Answers and memory extraction need a language model that you choose (see the note below; the examples under [Use from code](#use-from-code) need Node.js 24 with pnpm, Python or Go). [What you need](docs/self-hosting.md#what-you-need) has the full list, and `./scripts/self-host.sh doctor --starter` checks it
 
-No engine image is published yet, so the first start builds `mirabase-engine:local` from this checkout and takes 10 to 15 minutes (later starts reuse it; add `--build` after updating the checkout). It also downloads a small embedding model once (610 MiB), so search ranks by meaning without a key. Clone the repo, start the engine and database, and load the API URL and key into your shell:
+No engine image is published yet, so the first start builds `mirabase-engine:local` from this checkout and takes about 6 to 15 minutes, depending on the machine and the network (later starts reuse it; add `--build` after updating the checkout). It also downloads a small embedding model once (610 MiB), so search ranks by meaning without a key. Clone the repo, start the engine and database, and load the API URL and key into your shell:
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
@@ -102,6 +102,8 @@ From the first release on, [`scripts/install.sh`](scripts/install.sh) replaces t
 
 > [!IMPORTANT]
 > **No language model is chosen for you.** The starter stores and versions files and searches them by meaning with its small local embedding model; answers return `503 answer_not_configured` and no memories are extracted until you choose a model. Export one provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …) or run Ollama, then run `./scripts/setup-models.sh`: it lists what it found, asks which one to use, writes `.env`, restarts the engine and checks each model with a live call ([Configuration](docs/configuration.md#models)). To see the whole loop without a model, `./scripts/setup-models.sh --provider stand-in` connects a stand-in that quotes sentences back. It is not a language model: use it for the demo and the examples, not for your own files.
+>
+> Which models Mirabase uses, which are optional, and what gets installed where: [Models and what gets installed](docs/models.md).
 
 Run the demo to see a write, an edit, the diff and a search; with a model it goes on to extracted memories and a cited answer:
 
@@ -144,9 +146,13 @@ curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md"
 curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
   -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
   -d '{"query": "who owns the launch"}'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-The search response returns `/notes/plan.md` with the `version_id` from the write. If a command fails, check the engine logs with `docker compose -f compose.quickstart.yml logs engine`. If `up` stops with `port is already allocated`, another program holds port 4010: add `MIRABASE_PORT=4020` to a `.env` file next to `compose.quickstart.yml` and run `up` again. After changing `MIRABASE_PORT`, run the `eval` line again: it prints the address with the new port.
+The search response returns `/notes/plan.md` with the `version_id` from the write. The last call is the context compiler: it takes `task` (search takes `query`) and returns one pack for that task within `budget_tokens`, with `rendered.text` ready to put into a prompt and `items` that cite the file and version. If a command fails, check the engine logs with `docker compose -f compose.quickstart.yml logs engine`. If `up` stops with `port is already allocated`, another program holds port 4010: add `MIRABASE_PORT=4020` to a `.env` file next to `compose.quickstart.yml` and run `up` again. After changing `MIRABASE_PORT`, run the `eval` line again: it prints the address with the new port.
 
 Files stored before a model was connected have no memories yet (and files processed by the stand-in keep its copied sentences). When `./scripts/setup-models.sh` connects a real model it says how many such files there are and offers to extract their memories (`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`: one model call per file, in the background). The DashScope preset calls the Singapore (international) region only, and a key from the mainland-China (Beijing) region gets `401` there: [Configuration](docs/configuration.md#dashscope-keys-from-mainland-china) has the setup for such a key. Stop the starter with `docker compose -f compose.quickstart.yml down` (add `-v` to delete its data and key).
 
@@ -318,7 +324,7 @@ Mirabase can be extended through the HTTP API (`/v2`, described by `GET /v2/open
 
 ## What is not here yet
 
-This is a pre-release: no final version has been released from this repository yet, self-hosted deployments have no web interface, and the API can change. The full list:
+This is a pre-release: no final version has been released from this repository yet, the console for self-hosted deployments is new, and the API can change. The full list:
 
 <details><summary>What is missing today</summary>
 
@@ -327,7 +333,7 @@ This is a pre-release: no final version has been released from this repository y
   - The CLI and the MCP installer have a release candidate on npm: `npm install -g @mirabase/cli`, `npx @mirabase/mcp install`.
   - The framework integrations and `@mirabase/migrate` have 0.11.0 release candidates on npm and PyPI. They require an SDK 0.11 release (a release candidate is enough), and npm and PyPI have only SDK 0.4.0, so they cannot be installed from there yet. `mirabase-openai-agents` is not on PyPI yet. For now, build them from this checkout ([integrations/README.md](integrations/README.md)).
   - No final engine image is published yet: the Compose files build it from this checkout.
-- **No web interface for self-hosted deployments.** They are operated through the API, the CLI and the SDKs; Mirabase Cloud has a web console.
+- **The console for self-hosted deployments is new.** `mirabase web` serves the console of Mirabase Cloud on your machine, without accounts, teams and billing ([the console](docs/sdks.md#the-console)). No released CLI carries it yet: until the next release, build the CLI from this checkout. A binary built without the console bundle serves a smaller dashboard instead.
 - **No backup command for Kubernetes and AWS.** `./scripts/self-host.sh backup`, `restore` and `doctor` cover the starter and the one-machine stack; on Kubernetes and AWS, back up with your provider's snapshots ([self-hosting](docs/self-hosting.md#backups)).
 - **Untested deployment targets.** CI installs the Helm chart on a kind cluster with `values-minimal.yaml` only; other values, such as the default with an object store and a vector index, have not been run on a cluster. Windows has one outside report for the starter and is not run by maintainers or in CI.
 - **Published benchmarks are earlier measurements.** The numbers in [docs/benchmarks.md](docs/benchmarks.md) do not yet meet every rule in [docs/measuring.md](docs/measuring.md): the LoCoMo runs have no held-out split, and the evaluation harness and per-question outputs are not in this repository yet. Re-runs following those rules will replace them.

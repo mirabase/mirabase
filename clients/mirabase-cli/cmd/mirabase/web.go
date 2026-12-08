@@ -16,19 +16,26 @@ import (
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/web"
 )
 
-const webUsage = `Usage: mirabase web [--addr 127.0.0.1:4011] [--open]
+const webUsage = `Usage: mirabase web [--addr 127.0.0.1:4011] [--open] [--classic]
 
-Start a dashboard in the browser for the server at MIRABASE_API_URL: the processing queue and usage, agent hosts and
-keys, Spaces and files, and a page to try retrieval. It listens on this machine only and has no sign-in, so --addr
-takes a loopback address and nothing else. The key from MIRABASE_API_KEY stays in this process's memory: it is sent to
-the server, never to the browser, and never written to disk. Without a key the dashboard still starts and shows the
-agent hosts. Stop it with Ctrl-C.`
+Start the Mirabase console in the browser for the server at MIRABASE_API_URL, a self-hosted engine or Mirabase Cloud:
+what is connected, files with their versions, memories with their sources, what an agent receives for a question,
+keys (and a form that issues a key for one agent, limited to one Space), the processing queue and the request logs.
+It is the console of Mirabase Cloud without the account pages.
+
+It listens on this machine only and has no sign-in, so --addr takes a loopback address and nothing else. The key from
+MIRABASE_API_KEY stays in this process's memory: it is sent to the server, never to the browser, and never written to
+disk. Stop it with Ctrl-C.
+
+--classic opens the small dashboard of earlier versions instead (agent hosts, a key entered in the page). A binary
+built without the console (go install, a plain go build) always opens that one.`
 
 func cmdWeb(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("web", flag.ContinueOnError)
 	setUsage(fs, webUsage)
 	addr := fs.String("addr", "127.0.0.1:4011", "loopback address to listen on")
-	openBrowser := fs.Bool("open", false, "open the dashboard in the default browser")
+	openBrowser := fs.Bool("open", false, "open the console in the default browser")
+	classic := fs.Bool("classic", false, "open the small dashboard of earlier versions instead of the console")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -57,14 +64,27 @@ func cmdWeb(ctx context.Context, args []string) error {
 		WorkDir:    wd,
 		Version:    version,
 		ListenAddr: ln.Addr().String(),
+		Classic:    *classic,
 	})
 	if err != nil {
 		ln.Close()
 		return err
 	}
 	dashboardURL := "http://" + ln.Addr().String()
-	fmt.Printf("Mirabase dashboard: %s (this machine only; stop it with Ctrl-C)\n", dashboardURL)
-	if !client.HasKey() {
+	console := web.HasConsole() && !*classic
+	if console {
+		fmt.Printf("Mirabase console: %s (this machine only; stop it with Ctrl-C)\n", dashboardURL)
+	} else {
+		fmt.Printf("Mirabase dashboard: %s (this machine only; stop it with Ctrl-C)\n", dashboardURL)
+		if !*classic {
+			fmt.Println("This binary was built without the console (clients/mirabase-cli/internal/web/console/README.md), so it opens the classic dashboard.")
+		}
+	}
+	switch {
+	case client.HasKey():
+	case console:
+		fmt.Println("MIRABASE_API_KEY is not set in this shell: set it and start mirabase web again.")
+	default:
 		fmt.Println("MIRABASE_API_KEY is not set in this shell: the dashboard shows the agent hosts, and the rest once a key is entered on its Overview page.")
 	}
 

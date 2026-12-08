@@ -65,7 +65,6 @@ It looks for a provider key in your shell and for an Ollama on this machine, sho
 embeddings    ok       local:qwen3-embedding-0.6b, 1024 dimensions, 44 ms
 llm           ok       deepseek-flash at api.deepseek.com (openai); for answers; max_tokens 2048, finish stop
 llm           ok       deepseek-flash at api.deepseek.com (openai); for distillation, summaries; max_tokens 8192, finish stop
-llm           ok       deepseek-flash at api.deepseek.com (openai); for planning; max_tokens 400, finish stop
 deep-summary  ok       deepseek-flash at api.deepseek.com (openai): summary of a 5,941-character sample: finish stop, 1,214 characters, 6.1 s
 deep-distill  ok       deepseek-flash at api.deepseek.com (openai): memories from a 5,941-character sample: 9 memories (finish stop, 2,870 characters, 11.4 s)
 reranker      off      none: results are ordered by the fused text and vector scores
@@ -73,7 +72,7 @@ ocr           off      none: images and scanned PDFs are stored, their text is n
 transcription off      none: audio and video are stored, their speech is not transcribed
 ```
 
-Each `llm` line names what the endpoint is used for and the output cap it is sent with. `failed` shows the provider's reason (a wrong model name or key is a 404 or 401 on that line, a setting the model refuses is `unsupported_parameter` with its name); `warn` means the model reasons at length even for a one-line reply, which can leave summaries and memories empty (see [Reasoning models](#reasoning-models)). `./scripts/setup-models.sh --check` runs the short calls alone and `--check --deep` adds the sample; `./scripts/self-host.sh doctor` includes the check and `doctor --deep` the sample. For scripts and agents: `--yes` asks nothing and takes the first provider found, `--provider` names one, and every choice has a flag (`--help` lists them).
+Each `llm` line names what the endpoint is used for and the output cap it is sent with (a `for planning` line appears only when `MIRABASE_CONTEXT_PLANNER` is on, [Models](models.md#the-context-planner)). `failed` shows the provider's reason (a wrong model name or key is a 404 or 401 on that line, a setting the model refuses is `unsupported_parameter` with its name); `warn` means the model reasons at length even for a one-line reply, which can leave summaries and memories empty (see [Reasoning models](#reasoning-models)). `./scripts/setup-models.sh --check` runs the short calls alone and `--check --deep` adds the sample; `./scripts/self-host.sh doctor` includes the check and `doctor --deep` the sample. For scripts and agents: `--yes` asks nothing and takes the first provider found, `--provider` names one, and every choice has a flag (`--help` lists them).
 
 The presets are in `deploy/models/presets.json` (`./scripts/setup-models.sh --list-presets` prints them); their model names were checked on 2026-12-09 against each provider's public model, pricing and deprecation pages ([which ones](releasing.md#model-presets)). The maintainers have not yet run every preset with a live key, so the check after setup is what tells you yours works. Each preset also writes the settings its provider needs so that summaries and memories do not come back empty:
 

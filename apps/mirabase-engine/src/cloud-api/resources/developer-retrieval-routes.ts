@@ -59,6 +59,7 @@ import {
   type DeveloperAnswerResponse,
   DeveloperContextFeedbackRequestSchema,
   DeveloperContextRequestSchema,
+  contextQueryFieldMistake,
   DeveloperContextResponseSchema,
   DeveloperSearchRequestSchema,
   DeveloperSearchResponseSchema,
@@ -379,7 +380,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
   const fresh = freshHits.filter((hit) => hit.ftsMatch)
   const outcome = await runCloudRetrieval({
     engine, auth, libraryIds: spaces, deadlineMs: RECALL_DEFAULT_DEADLINE_MS, deadlineAtMs, lease, startedAtMs,
-    traceId: newId("trc"), signal, sharedQueryEmbedding: { partition: embeddingPartition }, knobs, readableCounts: true,
+    traceId: newId("trc"), signal, sharedQueryEmbedding: { partition: embeddingPartition }, knobs, readableCounts: true, partialMeansDegraded: true,
     candidateAuthority: { ...authority, readScope: rootScope.scoped, ...(contextSelection?.includeKinds === undefined ? {} : { includeKinds: contextSelection.includeKinds }) },
     input: request,
     subtree: narrowing,
@@ -681,9 +682,11 @@ export function registerDeveloperRetrievalRoutes(
       // caller's own requests is not retrieval time and must not turn into a 504.
       const startedAtMs = Date.now()
       const scoped = scopeEngine(engine, auth)
-      const { response, servedFactIds } = await runSearch({
+      // Like the context route, a write that lands mid-search (a summary or distillation finishing) redoes the search
+      // once instead of handing the caller a 409 it can only answer by retrying.
+      const { response, servedFactIds } = await redoOnceIfEvidenceChanged(() => runSearch({
         engine: scoped, auth, input, path, lease, startedAtMs, signal: context.req.raw.signal,
-      })
+      }), context.req.raw.signal)
       const body = DeveloperSearchResponseSchema.parse(response)
       noteRequestTrace(context, body.trace_id)
       await recordServed(engine, auth, features, servedFactIds)
@@ -705,6 +708,8 @@ export function registerDeveloperRetrievalRoutes(
     const raw = await readCloudJson(context)
     const auth = await authenticateCloudRequest(context, authServices, raw)
     requireCapability(auth, "knowledge:read")
+    const queryMistake = contextQueryFieldMistake(raw)
+    if (queryMistake !== undefined) throw new EngineError("validation_error", 422, queryMistake, "query")
     const input = parseCloudInput(DeveloperContextRequestSchema, raw)
     retrievalMoment(input)
     const retryKey = billableReadRetryKey(context, auth, "context", raw)

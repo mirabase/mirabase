@@ -22,6 +22,7 @@ Start with the [Quickstart](quickstart.md). Look up any term in the [Glossary](g
 |---|---|
 | [Self-hosting](self-hosting.md) | The starter, Docker Compose on one machine, Kubernetes (Helm), AWS, migrations, keys, sizing, logs, security, backups, upgrades |
 | [Configuration](configuration.md) | Required settings, models, processes and limits |
+| [Models and what gets installed](models.md) | Every model role, which are required, local and hosted options, and the containers each stack installs |
 | [Queue operations](queue-operations.md) | Seeing the job queue, what the engine retries on its own, and what to do when work does not move |
 | [Providers and plugins](providers.md) | Model ports, built-in adapters, provider plugins, retrieval profiles |
 | [Environment variables](environment-variables.md) | Every variable the engine reads, generated from the source |

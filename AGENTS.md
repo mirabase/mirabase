@@ -28,8 +28,8 @@ root (after cloning, `cd mirabase`). `./scripts/self-host.sh doctor --starter` c
 runs, its containers and models.
 
 1. Start the starter (engine, PostgreSQL and a small local embedding model; it chooses no answer model). Until the first
-   release no engine image is published, so the first start builds it from this checkout (10 to 15 minutes) and
-   downloads the embedding model once (610 MiB); later starts take seconds.
+   release no engine image is published, so the first start builds it from this checkout (about 6 to 15 minutes,
+   depending on the machine) and downloads the embedding model once (610 MiB); later starts take seconds.
 
    **Run it in the background and poll.** The first start outlasts the command timeout of most agent tools, and a
    timeout is not a failure: do not start over, do not delete anything. Start it detached with its output in a file,
