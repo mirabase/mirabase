@@ -9,21 +9,22 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase es el Agentic Dropbox de código abierto: un único motor autoalojado que da a los agentes de IA un sistema de archivos, una base de conocimiento y memoria a largo plazo**, en lugar de un servicio de memoria, un almacenamiento de archivos y un pipeline de RAG conectados entre sí. Los agentes escriben archivos y conversaciones mediante REST o MCP. Mirabase versiona cada escritura, la indexa para la búsqueda y extrae memorias; cada una cita la versión del archivo y la frase de la que procede, y sigue al archivo cuando cambia ([comparativa](https://mirabase.io/compare)).
+**Mirabase es el Agentic Dropbox de código abierto: un único motor que da a los agentes de IA un sistema de archivos, una base de conocimiento y memoria a largo plazo**, en lugar de un servicio de memoria, un almacenamiento de archivos y un pipeline de RAG conectados entre sí. Los agentes escriben archivos y conversaciones mediante REST o MCP. Mirabase versiona cada escritura, la indexa para la búsqueda y extrae memorias; cada una cita la versión del archivo y la frase de la que procede, y sigue al archivo cuando cambia ([comparativa](https://mirabase.io/compare)).
 
-Una sola llamada al compilador de contexto devuelve lo que necesita una tarea dentro de un presupuesto de tokens: en una prueba de LoCoMo, un 82 % menos de tokens de entrada que enviar toda la conversación, con el 96 % de la exactitud ([Benchmarks](#benchmarks)). Se ejecuta en tu propia infraestructura y está pensado para agentes que conservan archivos de trabajo y recuerdan decisiones entre sesiones.
+Una sola llamada al compilador de contexto devuelve lo que necesita una tarea dentro de un presupuesto de tokens: en una prueba de LoCoMo, un 82 % menos de tokens de entrada que enviar toda la conversación, con el 96 % de la exactitud ([Benchmarks](#benchmarks)). Se ejecuta en tu propia infraestructura o alojado como [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss), y está pensado para agentes que conservan archivos de trabajo y recuerdan decisiones entre sesiones.
 
 | Quieres | Empieza por |
 | --- | --- |
 | Dar a Claude Code o Codex memoria entre sesiones | [mirabase/skills](https://github.com/mirabase/skills): un plugin de Claude Code, con una sección de `AGENTS.md` para Codex |
 | Crear un agente sobre la API | [Inicio rápido](#inicio-rápido) y después [Uso desde código](#uso-desde-código) |
+| Usarlo sin mantener un servidor | [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss), la versión alojada: inicia sesión con GitHub en [console.mirabase.io](https://console.mirabase.io) y crea una clave de API |
 | Ejecutarlo en tu propia infraestructura | [Autoalojamiento](docs/self-hosting.md) |
 | Migrar desde Mem0, Zep o Letta | [@mirabase/migrate](integrations/migrate/) (en fase inicial), que importa el JSON que exportaste o guardaste desde ellos |
 
 > [!NOTE]
-> Versión preliminar: la 0.11.0 todavía no está publicada, así que el inicio rápido compila el motor desde esta copia local (de 10 a 15 minutos, una sola vez) y la API aún puede cambiar. Consulta [Lo que aún no está disponible](#lo-que-aún-no-está-disponible).
+> Versión preliminar: la 0.11.0 todavía no está publicada, así que el inicio rápido compila el motor desde esta copia local (de 10 a 15 minutos, una sola vez) y la API aún puede cambiar. La versión alojada, [Mirabase Cloud](#mirabase-cloud), no necesita compilación. Consulta [Lo que aún no está disponible](#lo-que-aún-no-está-disponible).
 
-[Inicio rápido](#inicio-rápido) · [Conectar un agente](#conectar-un-agente) · [Cómo funciona](#cómo-funciona) · [Benchmarks](#benchmarks) · [Documentación](docs/README.md) · [Autoalojamiento](docs/self-hosting.md) · [Hoja de ruta](ROADMAP.md)
+[Inicio rápido](#inicio-rápido) · [Conectar un agente](#conectar-un-agente) · [Cómo funciona](#cómo-funciona) · [Benchmarks](#benchmarks) · [Documentación](docs/README.md) · [Autoalojamiento](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [Hoja de ruta](ROADMAP.md)
 
 <img alt="Grabación de terminal: la demo escribe un archivo, lo edita con If-Match, muestra ambas versiones, lista las memorias extraídas de la versión editada y responde una pregunta con una cita a esa versión." src="docs/assets/demo.gif" width="820">
 
@@ -292,7 +293,7 @@ Las cuatro opciones usan la misma imagen y las mismas migraciones; se diferencia
 
 ## Mirabase Cloud
 
-Mirabase Cloud ejecuta el mismo motor y la misma API como servicio alojado en [mirabase.io](https://mirabase.io). El motor no envía telemetría de uso, y [docs/editions.md](docs/editions.md) detalla las diferencias entre el autoalojamiento y el servicio alojado. Un despliegue autoalojado no es una versión de prueba: no tiene cuota de almacenamiento ni de escrituras mensuales a menos que la configures.
+Mirabase Cloud ejecuta el mismo motor y la misma API como servicio alojado en [mirabase.io](https://mirabase.io). Para empezar, inicia sesión con GitHub en [console.mirabase.io](https://console.mirabase.io) y crea una clave de API: los SDK, la CLI y el instalador de MCP se conectan a `https://api.mirabase.io` salvo que indiques otra dirección, y los clientes MCP a `https://api.mirabase.io/mcp`. El motor no envía telemetría de uso, y [docs/editions.md](docs/editions.md) detalla las diferencias entre el autoalojamiento y el servicio alojado. Un despliegue autoalojado no es una versión de prueba: no tiene cuota de almacenamiento ni de escrituras mensuales a menos que la configures.
 
 ## Integraciones
 
@@ -312,7 +313,7 @@ Mirabase se puede extender mediante la API HTTP (`/v2`, descrita por `GET /v2/op
 
 ## Lo que aún no está disponible
 
-Es una versión preliminar: todavía no hay ninguna versión definitiva publicada desde este repositorio, no hay interfaz web y la API puede cambiar. La lista completa:
+Es una versión preliminar: todavía no hay ninguna versión definitiva publicada desde este repositorio, los despliegues autoalojados no tienen interfaz web y la API puede cambiar. La lista completa:
 
 <details><summary>Lo que falta hoy</summary>
 
@@ -321,7 +322,7 @@ Es una versión preliminar: todavía no hay ninguna versión definitiva publicad
   - La CLI y el instalador de MCP tienen una versión candidata en npm: `npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`.
   - Las integraciones con frameworks y `@mirabase/migrate` tienen versiones candidatas 0.11.0 en npm y PyPI. Necesitan un SDK 0.11 (basta con una versión candidata), pero npm y PyPI solo tienen el SDK 0.4.0, así que todavía no se pueden instalar desde ahí. `mirabase-openai-agents` todavía no está en PyPI. Por ahora, compila estos paquetes desde esta copia local ([integrations/README.md](integrations/README.md)).
   - Todavía no se ha publicado una imagen definitiva del motor: los archivos de Compose la compilan desde esta copia local.
-- **Sin interfaz web.** Los despliegues autoalojados se operan mediante la API, la CLI y los SDK.
+- **Sin interfaz web para los despliegues autoalojados.** Se operan mediante la API, la CLI y los SDK; Mirabase Cloud tiene una consola web.
 - **Sin comando de respaldo para Kubernetes y AWS.** `./scripts/self-host.sh backup`, `restore` y `doctor` cubren el entorno inicial y el stack de una máquina; en Kubernetes y AWS, haz las copias con las instantáneas de tu proveedor ([autoalojamiento](docs/self-hosting.md#backups)).
 - **Destinos de despliegue sin probar.** La CI instala el chart de Helm en un clúster kind solo con `values-minimal.yaml`; otros valores, como la configuración por defecto con almacenamiento de objetos e índice vectorial, aún no se han ejecutado en un clúster. Windows no está probado.
 - **Los benchmarks publicados son mediciones anteriores.** Los números en [docs/benchmarks.md](docs/benchmarks.md) todavía no cumplen todas las reglas de [docs/measuring.md](docs/measuring.md): las ejecuciones de LoCoMo no tienen una partición de reserva, y el arnés de evaluación y las salidas por pregunta todavía no están en este repositorio. Las nuevas ejecuciones bajo el método los reemplazarán.

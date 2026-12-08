@@ -9,21 +9,22 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase ist die quelloffene Agentic Dropbox: eine einzige selbst gehostete Engine, die KI-Agenten ein Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis gibt** – statt eines Erinnerungsdienstes, eines Dateispeichers und einer RAG-Pipeline, die man selbst verdrahten muss. Agenten schreiben Dateien und Gespräche über REST oder MCP. Mirabase versioniert jeden Schreibvorgang, indiziert ihn für die Suche und extrahiert Erinnerungen; jede verweist auf die Dateiversion und den Satz, aus dem sie stammt, und folgt der Datei, wenn sie sich ändert ([Vergleich](https://mirabase.io/compare)).
+**Mirabase ist die quelloffene Agentic Dropbox: eine einzige Engine, die KI-Agenten ein Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis gibt** – statt eines Erinnerungsdienstes, eines Dateispeichers und einer RAG-Pipeline, die man selbst verdrahten muss. Agenten schreiben Dateien und Gespräche über REST oder MCP. Mirabase versioniert jeden Schreibvorgang, indiziert ihn für die Suche und extrahiert Erinnerungen; jede verweist auf die Dateiversion und den Satz, aus dem sie stammt, und folgt der Datei, wenn sie sich ändert ([Vergleich](https://mirabase.io/compare)).
 
-Ein Aufruf des Kontext-Compilers liefert innerhalb eines Token-Budgets, was eine Aufgabe braucht: in einem LoCoMo-Test 82% weniger Eingabe-Tokens als bei der Übergabe der gesamten Konversation, bei 96% der Genauigkeit ([Benchmarks](#benchmarks)). Mirabase läuft auf deiner eigenen Infrastruktur und ist für Agenten gedacht, die Arbeitsdateien behalten und sich über Sitzungen hinweg an Entscheidungen erinnern.
+Ein Aufruf des Kontext-Compilers liefert innerhalb eines Token-Budgets, was eine Aufgabe braucht: in einem LoCoMo-Test 82% weniger Eingabe-Tokens als bei der Übergabe der gesamten Konversation, bei 96% der Genauigkeit ([Benchmarks](#benchmarks)). Mirabase läuft auf deiner eigenen Infrastruktur oder gehostet als [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) und ist für Agenten gedacht, die Arbeitsdateien behalten und sich über Sitzungen hinweg an Entscheidungen erinnern.
 
 | Du willst | Starte mit |
 | --- | --- |
 | Claude Code oder Codex ein Gedächtnis über Sitzungen hinweg geben | [mirabase/skills](https://github.com/mirabase/skills): ein Claude-Code-Plugin, mit einem `AGENTS.md`-Abschnitt für Codex |
 | Einen Agenten auf der API aufbauen | [Schnellstart](#schnellstart), dann [Im Code verwenden](#im-code-verwenden) |
+| Mirabase nutzen, ohne einen Server zu betreiben | [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss), die gehostete Version: mit GitHub auf [console.mirabase.io](https://console.mirabase.io) anmelden und einen API-Schlüssel erstellen |
 | Mirabase auf eigener Infrastruktur betreiben | [Self-Hosting](docs/self-hosting.md) |
 | Von Mem0, Zep oder Letta umziehen | [@mirabase/migrate](integrations/migrate/) (frühes Stadium), das JSON importiert, das du aus diesen Diensten exportiert oder gespeichert hast |
 
 > [!NOTE]
-> Vorabversion: 0.11.0 ist noch nicht veröffentlicht, deshalb baut der Schnellstart die Engine aus diesem Checkout (einmalig 10 bis 15 Minuten), und die API kann sich noch ändern. Siehe [Was noch fehlt](#was-noch-fehlt).
+> Vorabversion: 0.11.0 ist noch nicht veröffentlicht, deshalb baut der Schnellstart die Engine aus diesem Checkout (einmalig 10 bis 15 Minuten), und die API kann sich noch ändern. Die gehostete Version, [Mirabase Cloud](#mirabase-cloud), braucht keinen Build. Siehe [Was noch fehlt](#was-noch-fehlt).
 
-[Schnellstart](#schnellstart) · [Agent verbinden](#agent-verbinden) · [Funktionsweise](#funktionsweise) · [Benchmarks](#benchmarks) · [Dokumentation](docs/README.md) · [Self-Hosting](docs/self-hosting.md) · [Roadmap](ROADMAP.md)
+[Schnellstart](#schnellstart) · [Agent verbinden](#agent-verbinden) · [Funktionsweise](#funktionsweise) · [Benchmarks](#benchmarks) · [Dokumentation](docs/README.md) · [Self-Hosting](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [Roadmap](ROADMAP.md)
 
 <img alt="Terminal-Aufzeichnung: Die Demo schreibt eine Datei, bearbeitet sie mit If-Match, zeigt beide Versionen, listet die aus der bearbeiteten Version extrahierten Erinnerungen auf und beantwortet eine Frage mit Verweis auf diese Version." src="docs/assets/demo.gif" width="820">
 
@@ -293,7 +294,7 @@ Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie untersc
 
 ## Mirabase Cloud
 
-Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mirabase.io](https://mirabase.io). Die Engine sendet keine Nutzungstelemetrie. Die Unterschiede zwischen Self-Hosting und dem gehosteten Dienst beschreibt [docs/editions.md](docs/editions.md). Ein selbst gehostetes Deployment ist keine Testversion: Es hat kein Speicher- und kein monatliches Schreibkontingent, solange du keines festlegst.
+Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mirabase.io](https://mirabase.io). Zum Einstieg meldest du dich mit GitHub auf [console.mirabase.io](https://console.mirabase.io) an und erstellst einen API-Schlüssel: Die SDKs, die CLI und der MCP-Installer verbinden sich mit `https://api.mirabase.io`, solange du keine andere Adresse angibst, und MCP-Clients mit `https://api.mirabase.io/mcp`. Die Engine sendet keine Nutzungstelemetrie. Die Unterschiede zwischen Self-Hosting und dem gehosteten Dienst beschreibt [docs/editions.md](docs/editions.md). Ein selbst gehostetes Deployment ist keine Testversion: Es hat kein Speicher- und kein monatliches Schreibkontingent, solange du keines festlegst.
 
 ## Integrationen
 
@@ -313,7 +314,7 @@ Mirabase lässt sich erweitern über die HTTP-API (`/v2`, beschrieben durch `GET
 
 ## Was noch fehlt
 
-Dies ist eine Vorabversion: Aus diesem Repository gibt es noch kein endgültiges Release, es gibt keine Weboberfläche, und die API kann sich ändern. Die vollständige Liste:
+Dies ist eine Vorabversion: Aus diesem Repository gibt es noch kein endgültiges Release, selbst gehostete Installationen haben keine Weboberfläche, und die API kann sich ändern. Die vollständige Liste:
 
 <details><summary>Was heute noch fehlt</summary>
 
@@ -322,7 +323,7 @@ Dies ist eine Vorabversion: Aus diesem Repository gibt es noch kein endgültiges
   - Für die CLI und den MCP-Installer gibt es einen Release Candidate auf npm: `npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`.
   - Für die Framework-Integrationen und `@mirabase/migrate` gibt es Release Candidates von 0.11.0 auf npm und PyPI. Sie benötigen ein SDK 0.11 (ein Release Candidate genügt), npm und PyPI haben aber nur das SDK 0.4.0, daher lassen sie sich von dort noch nicht installieren. `mirabase-openai-agents` ist noch nicht auf PyPI. Baue sie vorerst aus diesem Checkout ([integrations/README.md](integrations/README.md)).
   - Ein endgültiges Engine-Image ist noch nicht veröffentlicht: Die Compose-Dateien bauen es aus diesem Checkout.
-- **Keine Weboberfläche.** Selbst gehostete Installationen werden über API, CLI und SDKs bedient.
+- **Keine Weboberfläche für selbst gehostete Installationen.** Sie werden über API, CLI und SDKs bedient; Mirabase Cloud hat eine Webkonsole.
 - **Kein Backup-Befehl für Kubernetes und AWS.** `./scripts/self-host.sh backup`, `restore` und `doctor` decken den Starter und den Stack für einen Rechner ab; unter Kubernetes und AWS sicherst du mit den Snapshots deines Anbieters ([Self-Hosting](docs/self-hosting.md#backups)).
 - **Ungetestete Deployment-Ziele.** Die CI installiert das Helm-Chart nur mit `values-minimal.yaml` auf einem kind-Cluster; andere Werte, etwa die Standardkonfiguration mit Objektspeicher und Vektorindex, liefen noch nicht auf einem Cluster. Windows ist ungetestet.
 - **Veröffentlichte Benchmarks sind frühere Messungen.** Die Zahlen in [docs/benchmarks.md](docs/benchmarks.md) erfüllen noch nicht jede Regel in [docs/measuring.md](docs/measuring.md): Die LoCoMo-Läufe haben keinen Held-out-Split, und der Evaluations-Harness sowie die Ausgaben pro Frage befinden sich noch nicht in diesem Repository. Wiederholungsläufe nach der Methodik werden sie ersetzen.

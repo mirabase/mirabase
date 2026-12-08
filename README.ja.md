@@ -9,21 +9,22 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase はオープンソースの Agentic Dropbox です。AI エージェントにファイルシステム、ナレッジベース、長期メモリを提供する、単一のセルフホスト型エンジンです**。メモリサービス、ファイルストレージ、RAG パイプラインをつなぎ合わせる必要はありません。エージェントは REST または MCP 経由でファイルや会話を書き込みます。Mirabase はすべての書き込みをバージョン管理し、検索用にインデックス化して、メモリを抽出します。各メモリは根拠となるファイルバージョンと文を引用し、ファイルが変わると追従して更新されます（[他製品との比較](https://mirabase.io/compare)）。
+**Mirabase はオープンソースの Agentic Dropbox です。AI エージェントにファイルシステム、ナレッジベース、長期メモリを提供する、単一のエンジンです**。メモリサービス、ファイルストレージ、RAG パイプラインをつなぎ合わせる必要はありません。エージェントは REST または MCP 経由でファイルや会話を書き込みます。Mirabase はすべての書き込みをバージョン管理し、検索用にインデックス化して、メモリを抽出します。各メモリは根拠となるファイルバージョンと文を引用し、ファイルが変わると追従して更新されます（[他製品との比較](https://mirabase.io/compare)）。
 
-コンテキストコンパイラを 1 回呼び出すと、タスクに必要な内容がトークン予算内で返されます。LoCoMo のテストでは、会話全体を送る場合と比べて入力トークン数が 82% 少なく、正解率はその 96% でした（[ベンチマーク](#ベンチマーク)）。Mirabase は自分のインフラ上で動き、作業ファイルを保持してセッションをまたいで決定事項を覚えておくエージェントのためのものです。
+コンテキストコンパイラを 1 回呼び出すと、タスクに必要な内容がトークン予算内で返されます。LoCoMo のテストでは、会話全体を送る場合と比べて入力トークン数が 82% 少なく、正解率はその 96% でした（[ベンチマーク](#ベンチマーク)）。Mirabase は自分のインフラ上でも、ホスト型の [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) でも動き、作業ファイルを保持してセッションをまたいで決定事項を覚えておくエージェントのためのものです。
 
 | やりたいこと | 始める場所 |
 | --- | --- |
 | Claude Code や Codex にセッションをまたぐメモリを持たせる | [mirabase/skills](https://github.com/mirabase/skills)：Claude Code プラグイン（Codex 向けの `AGENTS.md` セクション付き） |
 | API でエージェントを作る | [クイックスタート](#クイックスタート)、次に[コードから使う](#コードから使う) |
+| サーバーを運用せずに使う | ホスト型の [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)：[console.mirabase.io](https://console.mirabase.io) に GitHub でサインインして API キーを作成 |
 | 自分のインフラで動かす | [セルフホスティング](docs/self-hosting.md) |
 | Mem0、Zep、Letta から移行する | [@mirabase/migrate](integrations/migrate/)（初期段階。各サービスからエクスポートまたは保存した JSON をインポート） |
 
 > [!NOTE]
-> プレリリース版: 0.11.0 はまだ公開されていないため、クイックスタートではこのチェックアウトからエンジンをビルドします（初回のみ、10〜15 分）。API は今後も変更される可能性があります。詳細は[まだ用意されていないもの](#まだ用意されていないもの)を参照してください。
+> プレリリース版: 0.11.0 はまだ公開されていないため、クイックスタートではこのチェックアウトからエンジンをビルドします（初回のみ、10〜15 分）。API は今後も変更される可能性があります。ホスト型の [Mirabase Cloud](#mirabase-cloud) ならビルドは不要です。詳細は[まだ用意されていないもの](#まだ用意されていないもの)を参照してください。
 
-[クイックスタート](#クイックスタート) · [エージェントを接続する](#エージェントを接続する) · [仕組み](#仕組み) · [ベンチマーク](#ベンチマーク) · [ドキュメント](docs/README.md) · [セルフホスティング](docs/self-hosting.md) · [ロードマップ](ROADMAP.md)
+[クイックスタート](#クイックスタート) · [エージェントを接続する](#エージェントを接続する) · [仕組み](#仕組み) · [ベンチマーク](#ベンチマーク) · [ドキュメント](docs/README.md) · [セルフホスティング](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [ロードマップ](ROADMAP.md)
 
 <img alt="ターミナルの録画: デモがファイルの書き込み、If-Match を使った編集、2 つのバージョンの表示、編集後のバージョンから抽出されたメモリの一覧表示、そのバージョンを引用した質問への回答を順に実行する様子。" src="docs/assets/demo.gif" width="820">
 
@@ -291,7 +292,7 @@ LoCoMo（1,540 問）：
 
 ## Mirabase Cloud
 
-Mirabase Cloud は、同じエンジンと API をホスト型サービスとして [mirabase.io](https://mirabase.io) で提供しています。エンジンは利用状況のテレメトリを一切送信しません。セルフホスティングとホスト型サービスの違いは [docs/editions.md](docs/editions.md) にまとめています。セルフホスト環境は試用版ではありません。自分で設定しない限り、保存容量や月間書き込み数の上限はありません。
+Mirabase Cloud は、同じエンジンと API をホスト型サービスとして [mirabase.io](https://mirabase.io) で提供しています。使い始めるには、[console.mirabase.io](https://console.mirabase.io) に GitHub でサインインして API キーを作成します。SDK、CLI、MCP インストーラーは、別のアドレスを指定しない限り `https://api.mirabase.io` に接続し、MCP クライアントは `https://api.mirabase.io/mcp` に接続します。エンジンは利用状況のテレメトリを一切送信しません。セルフホスティングとホスト型サービスの違いは [docs/editions.md](docs/editions.md) にまとめています。セルフホスト環境は試用版ではありません。自分で設定しない限り、保存容量や月間書き込み数の上限はありません。
 
 ## インテグレーション
 
@@ -311,7 +312,7 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 ## まだ用意されていないもの
 
-現在はプレリリースです。このリポジトリからの正式リリースはまだなく、Web インターフェースはなく、API は変更される可能性があります。全項目:
+現在はプレリリースです。このリポジトリからの正式リリースはまだなく、セルフホスト環境には Web インターフェースがなく、API は変更される可能性があります。全項目:
 
 <details><summary>現時点で足りないもの</summary>
 
@@ -320,7 +321,7 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
   - CLI と MCP インストーラーは、リリース候補版が npm にあります：`npm install -g @mirabase/cli@next`、`npx @mirabase/mcp@next install`。
   - フレームワーク統合と `@mirabase/migrate` は 0.11.0 のリリース候補版が npm と PyPI にあります。ただし SDK 0.11（リリース候補版でも可）が必要で、npm と PyPI には SDK 0.4.0 しかないため、まだそこからはインストールできません。`mirabase-openai-agents` はまだ PyPI にありません。当面は、このチェックアウトからビルドしてください（[integrations/README.md](integrations/README.md)）。
   - エンジンの正式版イメージはまだ公開されていません。Compose ファイルはこのチェックアウトからビルドします。
-- **Web インターフェースはありません。** セルフホスト環境は API、CLI、SDK から操作します。
+- **セルフホスト環境には Web インターフェースがありません。** API、CLI、SDK から操作します。Mirabase Cloud には Web コンソールがあります。
 - **Kubernetes と AWS にはバックアップ用のコマンドがありません。** `./scripts/self-host.sh backup`、`restore`、`doctor` はスターターと単一マシン構成に対応しています。Kubernetes と AWS では、クラウドのスナップショットでバックアップしてください（[セルフホスティング](docs/self-hosting.md#backups)）。
 - **未テストのデプロイ先。** CI は Helm チャートを `values-minimal.yaml` のみで kind クラスタにインストールします。それ以外の値（オブジェクトストレージとベクトルインデックスを使うデフォルト構成など）はクラスタ上でまだ実行されていません。Windows も未テストです。
 - **公開中のベンチマークは以前の計測結果です。** [docs/benchmarks.md](docs/benchmarks.md) に記載された数値は、[docs/measuring.md](docs/measuring.md) のすべてのルールをまだ満たしていません。LoCoMo の実行にはホールドアウト分割がなく、評価ハーネスと各問の出力もまだこのリポジトリに含まれていません。この手法に沿った再実行の結果でこれらを置き換えます。

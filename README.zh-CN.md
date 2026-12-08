@@ -9,21 +9,22 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase 是开源的 Agentic Dropbox：一款自托管引擎，为 AI Agent 提供文件系统、知识库和长期记忆**，不必再把记忆服务、文件存储和 RAG 流水线拼接在一起。Agent 通过 REST 或 MCP 写入文件和对话。Mirabase 为每次写入生成版本、建立检索索引，并提取记忆；每条记忆都会标明所依据的文件版本和原句，并随文件改动而更新（[与同类产品对比](https://mirabase.io/compare)）。
+**Mirabase 是开源的 Agentic Dropbox：一款引擎，为 AI Agent 提供文件系统、知识库和长期记忆**，不必再把记忆服务、文件存储和 RAG 流水线拼接在一起。Agent 通过 REST 或 MCP 写入文件和对话。Mirabase 为每次写入生成版本、建立检索索引，并提取记忆；每条记忆都会标明所依据的文件版本和原句，并随文件改动而更新（[与同类产品对比](https://mirabase.io/compare)）。
 
-单次调用上下文编译器，即可在 token 预算内返回任务所需的内容：在一项 LoCoMo 测试中，输入 token 比传入整个对话减少 82%，准确率为后者的 96%（[基准评测](#基准评测)）。Mirabase 运行在你自己的基础设施上，面向需要保存工作文件、并在多次会话之间记住决定的 Agent。
+单次调用上下文编译器，即可在 token 预算内返回任务所需的内容：在一项 LoCoMo 测试中，输入 token 比传入整个对话减少 82%，准确率为后者的 96%（[基准评测](#基准评测)）。Mirabase 既可以运行在你自己的基础设施上，也可以使用托管版 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)；它面向需要保存工作文件、并在多次会话之间记住决定的 Agent。
 
 | 你想要 | 从这里开始 |
 | --- | --- |
 | 让 Claude Code 或 Codex 跨会话记住内容 | [mirabase/skills](https://github.com/mirabase/skills)：Claude Code 插件，并提供适用于 Codex 的 `AGENTS.md` 小节 |
 | 基于 API 构建 Agent | 先看[快速开始](#快速开始)，再看[在代码中使用](#在代码中使用) |
+| 不想自己运行服务器 | 托管版 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)：在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 登录并创建 API 密钥 |
 | 部署到自己的基础设施 | [自托管](docs/self-hosting.md) |
 | 从 Mem0、Zep 或 Letta 迁移 | [@mirabase/migrate](integrations/migrate/)（早期版本）：导入你从这些服务导出或保存的 JSON |
 
 > [!NOTE]
-> 尚未正式发布：0.11.0 尚未发布，因此快速开始会从本地签出的源码构建引擎（只需一次，耗时 10 到 15 分钟），API 仍可能变更。详见[尚未提供](#尚未提供)。
+> 尚未正式发布：0.11.0 尚未发布，因此快速开始会从本地签出的源码构建引擎（只需一次，耗时 10 到 15 分钟），API 仍可能变更。托管版 [Mirabase Cloud](#mirabase-cloud) 无需构建。详见[尚未提供](#尚未提供)。
 
-[快速开始](#快速开始) · [接入 Agent](#接入-agent) · [工作原理](#工作原理) · [基准评测](#基准评测) · [文档](docs/README.md) · [自托管](docs/self-hosting.md) · [路线图](ROADMAP.md)
+[快速开始](#快速开始) · [接入 Agent](#接入-agent) · [工作原理](#工作原理) · [基准评测](#基准评测) · [文档](docs/README.md) · [自托管](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [路线图](ROADMAP.md)
 
 <img alt="终端录屏：演示程序写入文件、使用 If-Match 编辑文件、展示两个版本、列出从编辑后版本提取的记忆，并引用该版本回答问题。" src="docs/assets/demo.gif" width="820">
 
@@ -287,7 +288,7 @@ LoCoMo，1,540 道题：
 
 ## Mirabase Cloud
 
-Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式提供相同的引擎和 API。引擎不会发送任何使用遥测数据；自托管版与托管版的差异见 [docs/editions.md](docs/editions.md)。自托管部署不是试用版：除非你自己设置，否则没有存储量和每月写入次数的配额。
+Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式提供相同的引擎和 API。开始使用：在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 登录并创建 API 密钥。除非你指定其他地址，SDK、CLI 和 MCP 安装器都会连接 `https://api.mirabase.io`，MCP 客户端则连接 `https://api.mirabase.io/mcp`。引擎不会发送任何使用遥测数据；自托管版与托管版的差异见 [docs/editions.md](docs/editions.md)。自托管部署不是试用版：除非你自己设置，否则没有存储量和每月写入次数的配额。
 
 ## 集成
 
@@ -307,7 +308,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 ## 尚未提供
 
-目前还是早期版本：本仓库尚未发布正式版本，没有 Web 管理界面，API 可能变更。完整清单：
+目前还是早期版本：本仓库尚未发布正式版本，自托管部署没有 Web 管理界面，API 可能变更。完整清单：
 
 <details><summary>目前缺少的内容</summary>
 
@@ -316,7 +317,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
   - CLI 和 MCP 安装器已有候选版本发布在 npm 上：`npm install -g @mirabase/cli@next`、`npx @mirabase/mcp@next install`。
   - 框架集成和 `@mirabase/migrate` 已在 npm 和 PyPI 上发布 0.11.0 候选版本，但它们需要 SDK 0.11（候选版本也可以），而 npm 和 PyPI 上只有 SDK 0.4.0，因此暂时无法从包仓库安装。`mirabase-openai-agents` 尚未发布到 PyPI。目前请从本地签出的源码构建它们（[integrations/README.md](integrations/README.md)）。
   - 正式版引擎镜像尚未发布：Compose 文件会直接从本地源码构建。
-- **没有 Web 管理界面。** 自托管部署通过 API、CLI 和 SDK 进行运维。
+- **自托管部署没有 Web 管理界面。** 它们通过 API、CLI 和 SDK 进行运维；Mirabase Cloud 提供 Web 控制台。
 - **Kubernetes 和 AWS 没有备份命令。** `./scripts/self-host.sh backup`、`restore` 和 `doctor` 覆盖入门环境与单机部署；Kubernetes 和 AWS 请用云服务商的快照备份（见[自托管文档](docs/self-hosting.md#backups)）。
 - **未经测试的部署目标。** CI 仅用 `values-minimal.yaml` 在 kind 集群上安装 Helm chart；其他取值（例如带对象存储和向量索引的默认配置）尚未在集群上运行。Windows 环境尚未测试。
 - **已公布的基准评测为早期测量结果。** [docs/benchmarks.md](docs/benchmarks.md) 中的数据尚未满足 [docs/measuring.md](docs/measuring.md) 中的所有规则：LoCoMo 运行结果没有留出集划分，且评测框架和逐题输出尚未放入本仓库。按该方法重新运行的结果将替换这些数据。

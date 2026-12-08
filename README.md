@@ -9,21 +9,22 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase is the open-source agentic Dropbox: one self-hosted engine that gives AI agents a file system, a knowledge base and long-term memory**, instead of a memory service, file storage and a RAG pipeline wired together. Agents write files and conversations over REST or MCP. Mirabase versions every write, indexes it for search, and extracts memories that each cite the file version and sentence they came from and follow the file when it changes ([how it compares](https://mirabase.io/compare)).
+**Mirabase is the open-source agentic Dropbox: one engine that gives AI agents a file system, a knowledge base and long-term memory**, instead of a memory service, file storage and a RAG pipeline wired together. Agents write files and conversations over REST or MCP. Mirabase versions every write, indexes it for search, and extracts memories that each cite the file version and sentence they came from and follow the file when it changes ([how it compares](https://mirabase.io/compare)).
 
-One call to the context compiler returns what a task needs within a token budget: in a LoCoMo test, 82% fewer input tokens than sending the whole conversation, at 96% of the accuracy ([Benchmarks](#benchmarks)). It runs on your own infrastructure, for agents that keep working files and remember decisions across sessions.
+One call to the context compiler returns what a task needs within a token budget: in a LoCoMo test, 82% fewer input tokens than sending the whole conversation, at 96% of the accuracy ([Benchmarks](#benchmarks)). It runs on your own infrastructure or as the hosted [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss), for agents that keep working files and remember decisions across sessions.
 
 | You want to | Start with |
 | --- | --- |
 | Give Claude Code or Codex memory across sessions | [mirabase/skills](https://github.com/mirabase/skills): a Claude Code plugin, with an `AGENTS.md` section for Codex |
 | Build an agent on the API | [Quickstart](#quickstart), then [Use from code](#use-from-code) |
+| Use it without running a server | [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss), the hosted version: sign in with GitHub at [console.mirabase.io](https://console.mirabase.io) and create an API key |
 | Run it on your own infrastructure | [Self-hosting](docs/self-hosting.md) |
 | Move from Mem0, Zep or Letta | [@mirabase/migrate](integrations/migrate/) (early), which imports JSON you exported or saved from them |
 
 > [!NOTE]
-> Pre-release: 0.11.0 is not published yet, so the quickstart builds the engine from this checkout (10 to 15 minutes, once) and the API can still change. See [What is not here yet](#what-is-not-here-yet).
+> Pre-release: 0.11.0 is not published yet, so the quickstart builds the engine from this checkout (10 to 15 minutes, once) and the API can still change. The hosted version, [Mirabase Cloud](#mirabase-cloud), needs no build. See [What is not here yet](#what-is-not-here-yet).
 
-[Quickstart](#quickstart) · [Connect an agent](#connect-an-agent) · [How it works](#how-it-works) · [Benchmarks](#benchmarks) · [Docs](docs/README.md) · [Self-hosting](docs/self-hosting.md) · [Roadmap](ROADMAP.md)
+[Quickstart](#quickstart) · [Connect an agent](#connect-an-agent) · [How it works](#how-it-works) · [Benchmarks](#benchmarks) · [Docs](docs/README.md) · [Self-hosting](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [Roadmap](ROADMAP.md)
 
 <img alt="Terminal recording: the demo writes a file, edits it with If-Match, shows both versions, lists the memories extracted from the edited version and answers a question with a citation to that version." src="docs/assets/demo.gif" width="820">
 
@@ -291,7 +292,7 @@ All four deployment options use the same image and migrations, differing only in
 
 ## Mirabase Cloud
 
-Mirabase Cloud runs the same engine and API as a hosted service at [mirabase.io](https://mirabase.io). The engine sends no usage telemetry, and [docs/editions.md](docs/editions.md) covers the differences between self-hosting and the hosted service. A self-hosted deployment is not a trial: it has no storage or monthly-write quota unless you set one.
+Mirabase Cloud runs the same engine and API as a hosted service at [mirabase.io](https://mirabase.io). To start, sign in with GitHub at [console.mirabase.io](https://console.mirabase.io) and create an API key: the SDKs, the CLI and the MCP installer connect to `https://api.mirabase.io` unless you give them another address, and MCP clients connect to `https://api.mirabase.io/mcp`. The engine sends no usage telemetry, and [docs/editions.md](docs/editions.md) covers the differences between self-hosting and the hosted service. A self-hosted deployment is not a trial: it has no storage or monthly-write quota unless you set one.
 
 ## Integrations
 
@@ -311,7 +312,7 @@ Mirabase can be extended through the HTTP API (`/v2`, described by `GET /v2/open
 
 ## What is not here yet
 
-This is a pre-release: no final version has been released from this repository yet, there is no web interface, and the API can change. The full list:
+This is a pre-release: no final version has been released from this repository yet, self-hosted deployments have no web interface, and the API can change. The full list:
 
 <details><summary>What is missing today</summary>
 
@@ -320,7 +321,7 @@ This is a pre-release: no final version has been released from this repository y
   - The CLI and the MCP installer have a release candidate on npm: `npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`.
   - The framework integrations and `@mirabase/migrate` have 0.11.0 release candidates on npm and PyPI. They require an SDK 0.11 release (a release candidate is enough), and npm and PyPI have only SDK 0.4.0, so they cannot be installed from there yet. `mirabase-openai-agents` is not on PyPI yet. For now, build them from this checkout ([integrations/README.md](integrations/README.md)).
   - No final engine image is published yet: the Compose files build it from this checkout.
-- **No web interface.** Self-hosted deployments are operated through the API, the CLI and the SDKs.
+- **No web interface for self-hosted deployments.** They are operated through the API, the CLI and the SDKs; Mirabase Cloud has a web console.
 - **No backup command for Kubernetes and AWS.** `./scripts/self-host.sh backup`, `restore` and `doctor` cover the starter and the one-machine stack; on Kubernetes and AWS, back up with your provider's snapshots ([self-hosting](docs/self-hosting.md#backups)).
 - **Untested deployment targets.** CI installs the Helm chart on a kind cluster with `values-minimal.yaml` only; other values, such as the default with an object store and a vector index, have not been run on a cluster. Windows is untested.
 - **Published benchmarks are earlier measurements.** The numbers in [docs/benchmarks.md](docs/benchmarks.md) do not yet meet every rule in [docs/measuring.md](docs/measuring.md): the LoCoMo runs have no held-out split, and the evaluation harness and per-question outputs are not in this repository yet. Re-runs following those rules will replace them.
