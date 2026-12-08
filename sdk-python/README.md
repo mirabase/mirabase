@@ -8,7 +8,7 @@ One API for files, knowledge and memory. This package is the client for the Mira
 - Source code and self-hosting: https://github.com/mirabase/mirabase
 - For agents and models: https://api.mirabase.io/llms.txt
 
-**Status: pre-release.** `pip install mirabase` installs 0.4.0, which was published before this repository and is older than this code. Until 0.11.0 is published, build the SDK from this repository; its API can change until then. See [Install](#install).
+**Status: pre-release.** `pip install mirabase` installs 0.4.0, which was published before this repository and is older than this code. Until 0.11.0-rc.2 is published, build the SDK from this repository; its API can change until then. See [Install](#install).
 
 ## Quick start
 
@@ -29,13 +29,13 @@ text inside `<mirabase_context>` tags, and `mb.forget(id)` removes one memory by
 
 ## Install
 
-Python 3.11 or newer; no dependencies. Until 0.11.0 is published, install it from a checkout of this repository:
+Python 3.11 or newer; no dependencies. Until 0.11.0-rc.2 is published, install it from a checkout of this repository:
 
 ```sh
 pip install /path/to/mirabase/sdk-python
 ```
 
-From 0.11.0 on: `pip install mirabase` (today that installs the older 0.4.0).
+From 0.11.0-rc.2 on: `pip install mirabase==0.11.0rc2` (today `pip install mirabase` installs the older 0.4.0).
 
 Against the starter or another self-hosted server, pass `base_url`, for example `Mirabase(base_url="http://127.0.0.1:4010")` (the source stack listens on 4379).
 

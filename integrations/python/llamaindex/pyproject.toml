@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mirabase-llamaindex"
-version = "0.11.0"
+version = "0.11.0rc2"
 description = "Mirabase retriever, query engine and reader for LlamaIndex"
 keywords = ["mirabase", "ai-agents", "agent-memory", "memory", "rag", "retriever", "llamaindex", "llama-index", "llm"]
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-dependencies = ["mirabase>=0.11.0,<0.12", "llama-index-core>=0.14,<0.15"]
+dependencies = ["mirabase>=0.11.0rc2,<0.12", "llama-index-core>=0.14,<0.15"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",

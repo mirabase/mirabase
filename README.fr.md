@@ -11,7 +11,7 @@
 
 **Mirabase est l'Agentic Dropbox open source : un moteur auto-hébergé unique qui donne aux agents IA un système de fichiers, une base de connaissances et une mémoire à long terme**, au lieu d'un service de mémoire, d'un stockage de fichiers et d'un pipeline RAG à relier entre eux. Les agents écrivent des fichiers et des conversations via REST ou MCP. Mirabase versionne chaque écriture, l'indexe pour la recherche et en extrait des mémoires ; chacune cite la version du fichier et la phrase dont elle est issue, et suit le fichier quand il change ([comparatif](https://mirabase.io/compare)).
 
-Un seul appel au compilateur de contexte renvoie ce dont une tâche a besoin dans la limite d'un budget de tokens : lors d'un test LoCoMo, 82 % de tokens d'entrée en moins que l'envoi de toute la conversation, pour 96 % de l'exactitude ([Benchmarks](#benchmarks)). Il s'exécute sur votre propre infrastructure et s'adresse aux agents qui conservent des fichiers de travail et se souviennent de décisions d'une session à l'autre.
+Un seul appel au compilateur de contexte renvoie ce dont une tâche a besoin dans la limite d'un budget de tokens : lors d'un test LoCoMo, 82 % de tokens d'entrée en moins que l'envoi de toute la conversation, pour 96 % de l'exactitude ([Benchmarks](#benchmarks)). Il s'exécute sur votre propre infrastructure et s'adresse aux agents qui conservent des fichiers de travail et se souviennent de décisions d'une session à l'autre.
 
 | Vous voulez | Commencez par |
 | --- | --- |
@@ -165,7 +165,7 @@ claude mcp add --transport http mirabase "$MIRABASE_API_URL/mcp" \
 codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
 ```
 
-`/mcp?toolsets=core,memory` ne liste que les outils core et memory, ce qui réduit d'environ 40 % les définitions d'outils qu'un agent charge à chaque connexion ([Tests de performance](docs/benchmarks.md#mcp-tool-definition-tokens)). [docs/mcp.md](docs/mcp.md#connect-a-client) détaille les étapes pour Cursor, Claude Desktop et les autres clients, ce que chacun nécessite d'avoir installé, ainsi que le plugin Claude Code qui enregistre les conversations (utilisez le plugin à la place de la ligne `claude mcp add` ci-dessus, pas en plus). Un moteur auto-hébergé n'accepte que des clés d'API : un connecteur qui ne propose que la connexion OAuth ne peut pas s'y connecter.
+`/mcp?toolsets=core,memory` ne liste que les outils core et memory, ce qui réduit d'environ 40 % les définitions d'outils qu'un agent charge à chaque connexion ([Tests de performance](docs/benchmarks.md#mcp-tool-definition-tokens)). [docs/mcp.md](docs/mcp.md#connect-a-client) détaille les étapes pour Cursor, Claude Desktop et les autres clients, ce que chacun nécessite d'avoir installé, ainsi que le plugin Claude Code qui enregistre les conversations (utilisez le plugin à la place de la ligne `claude mcp add` ci-dessus, pas en plus). Un moteur auto-hébergé n'accepte que des clés d'API : un connecteur qui ne propose que la connexion OAuth ne peut pas s'y connecter.
 
 <details><summary>Laisser Claude Code ou Codex faire l'installation</summary>
 
@@ -192,34 +192,47 @@ entier. Expliquez chaque étape ; si une commande échoue, arrêtez-vous et expl
   <img alt="Les quatre couches d'un Space : un agent écrit des fichiers et des conversations ; ils sont stockés en fichiers versionnés, analysés et indexés en connaissances, puis transformés en mémoires qui citent une version de fichier et une phrase ; le compilateur de contexte puise dans les trois couches et renvoie un pack de contexte sourcé par tâche dans la limite d'un budget de tokens." src="docs/assets/layers-light.svg" width="680">
 </picture>
 
-Un Space superpose quatre couches sur les mêmes données, chacune construite sur la précédente :
+Un Space superpose quatre couches sur les mêmes données, chacune construite sur la précédente. Chaque couche ci-dessous s'accompagne d'un film de 18 secondes (en anglais), et un cinquième film montre ce qui se passe quand un fichier est modifié.
 
-1. **Fichiers versionnés** : chemins, versions immuables, branches et corbeille.
-2. **Connaissances extraites** : chaque version est analysée, découpée en fragments et indexée pour la recherche plein texte et vectorielle, tableaux compris.
-3. **Mémoire avec provenance** : faits issus des fichiers et des conversations, chacun citant une version de fichier et une phrase.
-4. **Compilateur de contexte** : un pack sourcé par tâche puisé dans les trois couches, revérifié selon les droits de l'appelant et ajusté à un budget de tokens.
+### 1. Fichiers versionnés
 
-Un film de 18 secondes par couche (en anglais), et un autre sur ce qui se passe quand un fichier est modifié :
+Les agents écrivent les fichiers par chemin. Chaque modification crée une version immuable, et un Space dispose aussi de branches et d'une corbeille. Dans le film, trois agents partagent un Space, chacun avec sa propre clé et son propre rôle. L'agent de code écrit du code directement, la modification du plan par l'agent de recherche attend une approbation, chaque changement arrive dans le flux de changements, et un fichier revient à une version antérieure.
 
 <img alt="Film : trois agents partagent un Space, chacun avec sa propre clé et son propre rôle. L'agent de code écrit du code directement, la modification du plan par l'agent de recherche attend une approbation, chaque changement arrive dans le flux de changements, et un fichier revient à une version antérieure." src="docs/assets/films/01-file-system.gif" width="820">
 
+### 2. Connaissances extraites
+
+Chaque version est analysée, découpée en fragments et indexée pour la recherche plein texte et vectorielle, tableaux compris. Dans le film, la carte des connaissances, optionnelle et désactivée par défaut, regroupe les faits d'un Space par thème, relie les fichiers qui nomment les mêmes personnes et entreprises, signale un fichier en double et un contrat remplacé, et additionne une colonne de tableau sans modèle.
+
 <img alt="Film : la carte des connaissances, optionnelle, regroupe les faits d'un Space par thème, relie les fichiers qui nomment les mêmes personnes et entreprises, signale un doublon et un contrat remplacé, additionne une colonne de tableau sans modèle et renvoie un fait qui cite launch.md en version 2." src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+### 3. Mémoire avec provenance
+
+Les faits issus des fichiers et des conversations deviennent des mémoires, chacune citant une version de fichier et une phrase. Dans le film, des lignes de chat deviennent des mémoires qui citent leur source. Après un déménagement de Berlin à Lisbonne, la mémoire de Berlin reste dans l'historique et les lectures renvoient Lisbonne ; oublier un numéro de téléphone le masque, avec possibilité d'annuler ; une nouvelle session utilise les préférences enregistrées.
 
 <img alt="Film : des lignes de chat deviennent des mémoires qui citent leur source. Après un déménagement de Berlin à Lisbonne, la mémoire de Berlin reste dans l'historique et les lectures renvoient Lisbonne ; une demande d'oublier un numéro de téléphone le masque, avec possibilité d'annuler ; une nouvelle session utilise les préférences enregistrées." src="docs/assets/films/03-memory.gif" width="820">
 
+### 4. Compilateur de contexte
+
+Un seul appel renvoie un pack sourcé pour une tâche, puisé dans les trois couches, revérifié selon les droits de l'appelant et ajusté à un budget de tokens. Dans le film, une tâche a plus de contexte que son budget de 4 000 tokens, et `POST /v2/retrieval/context` compile un pack qui y tient. Sur LoCoMo (réponses par Claude Haiku), l'ensemble du prompt de réponse (instructions, question et pack) a représenté 5 510 tokens d'entrée par question au lieu de 31 299 avec toute la conversation, avec 82,92 % d'exactitude contre 86,10 % ([Benchmarks](#benchmarks)).
+
 <img alt="Film : une tâche a plus de contexte que son budget de 4 000 tokens, et POST /v2/retrieval/context compile un pack de contexte sourcé qui y tient. Sur LoCoMo (réponses par Claude Haiku), 5 510 tokens d'entrée par question au lieu de 31 299 pour toute la conversation, avec 82,92 % d'exactitude contre 86,10 %." src="docs/assets/films/04-context-compiler.gif" width="820">
+
+### Pourquoi tout repose sur les fichiers
+
+Mirabase traite les fichiers sources comme l'unique source de vérité et en dérive les versions, les passages de recherche et les mémoires. Lorsque vous modifiez un fichier de politique pour passer de 14 jours à 30 jours, les mémoires dont la phrase citée n'a pas changé passent immédiatement à la nouvelle version. Celles qui dépendent du texte modifié sont réextraites et remplacées en une seule transaction (ou retirées après un délai de grâce de 6 heures par défaut si aucune mise à jour n'arrive). Supprimer un fichier masque ses mémoires, le restaurer les fait réapparaître, et le purger les supprime sauf si une autre source les étaye encore.
+
+Dans le film, `launch.md` est écrit en version 1 et peut être recherché aussitôt, et les faits et mémoires qui en sont extraits citent la version 1. Remplacer « Friday » par « Monday » fait passer la mémoire inchangée à la version 2 et remplace celle de « Friday », si bien que la réponse à « When do we ship? » est « Monday », en citant `launch.md` en version 2.
 
 <img alt="Film : launch.md est écrit en version 1 et peut être recherché aussitôt ; des faits et des mémoires en sont extraits, chacun citant la version 1. Remplacer vendredi par lundi fait passer la mémoire inchangée à la version 2 et remplace celle du vendredi, si bien que la date de livraison donnée en réponse est lundi, en citant launch.md en version 2." src="docs/assets/films/05-files-to-memory.gif" width="820">
 
-Sous le capot :
+### Sous le capot
 
 - **Un seul processus moteur avec des rôles.** Un unique moteur Node.js (`apps/mirabase-engine`) sert `/v2`, `/mcp` et les tâches en arrière-plan. `MIRABASE_ROLE` sélectionne `ingest`, `retriever`, `worker`, ou les trois s'il n'est pas défini.
 - **PostgreSQL pour l'état et la file de tâches.** PostgreSQL stocke les fichiers, les versions, les fragments, les mémoires et la file de tâches, avec une sécurité au niveau des lignes entre locataires et sans broker de messages séparé.
 - **Originaux et vecteurs.** Les fichiers originaux résident dans un stockage objet ou un dossier local. Les vecteurs denses résident dans un index vectoriel ou, dans le starter, dans PostgreSQL.
 - **Des modèles en endpoints HTTP.** Les modèles d'embedding, de reranking et de chat sont des endpoints HTTP optionnels.
 - **Vérification avant renvoi.** Les candidats de recherche sont revérifiés dans PostgreSQL pour contrôler les droits de l'appelant et la version courante avant de renvoyer les résultats.
-
-**Pourquoi des fichiers.** Mirabase traite les fichiers sources comme l'unique source de vérité et en dérive les versions, les passages de recherche et les mémoires. Lorsque vous modifiez un fichier de politique pour passer de 14 jours à 30 jours, les mémoires dont la phrase citée n'a pas changé passent immédiatement à la nouvelle version. Celles qui dépendent du texte modifié sont réextraites et remplacées en une seule transaction (ou retirées après un délai de grâce de 6 heures par défaut si aucune mise à jour n'arrive). Supprimer un fichier masque ses mémoires, le restaurer les fait réapparaître, et le purger les supprime sauf si une autre source les étaye encore.
 
 Pour le cycle de vie d'une mémoire de l'écriture à l'oubli, le chemin de requête, l'organisation du dépôt et les guides d'extension, voir [docs/architecture.md](docs/architecture.md) (ou [AGENTS.md](AGENTS.md) pour les agents de code).
 
@@ -298,11 +311,15 @@ Mirabase peut être étendu par l'API HTTP (`/v2`, décrite par `GET /v2/openapi
 
 ## Ce qui manque encore
 
-Il s'agit d'une préversion : aucune version n'a encore été publiée depuis ce dépôt, il n'y a pas d'interface web et l'API peut changer. La liste complète :
+Il s'agit d'une préversion : aucune version finale n'a encore été publiée depuis ce dépôt, il n'y a pas d'interface web et l'API peut changer. La liste complète :
 
 <details><summary>Ce qui manque aujourd'hui</summary>
 
-- **Aucune version publiée depuis ce dépôt pour le moment.** `@mirabase/sdk` 0.4.0 sur npm et `mirabase` 0.4.0 sur PyPI ont été publiés avant l'ouverture de ce dépôt. Le code ici est plus récent et sa première version sera la 0.11.0. D'ici là, compilez les SDK à partir de ce dépôt cloné pour rester aligné ([docs/sdks.md](docs/sdks.md)) ; la CLI et le serveur MCP ont des versions candidates sur npm (`npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`). Aucune image du moteur n'est encore publiée : les fichiers Compose la construisent depuis ce dépôt cloné.
+- **Aucune version finale pour le moment.** La première sera la 0.11.0. D'ici là :
+  - `@mirabase/sdk` 0.4.0 sur npm et `mirabase` 0.4.0 sur PyPI ont été publiés avant l'ouverture de ce dépôt et sont plus anciens que ce code. Compilez les SDK à partir de ce dépôt cloné ([docs/sdks.md](docs/sdks.md)).
+  - La CLI et l'installateur MCP ont une version candidate sur npm : `npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`.
+  - Les intégrations de frameworks et `@mirabase/migrate` ont des versions candidates 0.11.0 sur npm et PyPI. Ces paquets nécessitent un SDK 0.11 (une version candidate suffit), mais npm et PyPI n'ont que le SDK 0.4.0 : ils ne peuvent donc pas encore être installés depuis ces registres. `mirabase-openai-agents` n'est pas encore sur PyPI. Pour l'instant, compilez-les à partir de ce dépôt cloné ([integrations/README.md](integrations/README.md)).
+  - Aucune image finale du moteur n'est encore publiée : les fichiers Compose la construisent depuis ce dépôt cloné.
 - **Pas d'interface web.** Les déploiements auto-hébergés se pilotent via l'API, la CLI et les SDK.
 - **Pas de commande de sauvegarde pour Kubernetes et AWS.** `./scripts/self-host.sh backup`, `restore` et `doctor` couvrent le starter et la pile sur une machine ; sur Kubernetes et AWS, sauvegardez avec les instantanés de votre fournisseur ([auto-hébergement](docs/self-hosting.md#backups)).
 - **Cibles de déploiement non testées.** La CI installe le chart Helm sur un cluster kind avec `values-minimal.yaml` uniquement ; les autres valeurs, comme la configuration par défaut avec stockage objet et index vectoriel, n'ont pas encore été exécutées sur un cluster. Windows n'est pas testé.

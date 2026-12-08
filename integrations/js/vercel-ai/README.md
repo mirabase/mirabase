@@ -3,17 +3,17 @@
 Mirabase for the [Vercel AI SDK](https://ai-sdk.dev) (`ai` 7): tools, a memory middleware, and Mirabase's cited
 answer as a model.
 
-Status: `0.11.0`, released with the SDKs under the same version. Tested with `ai` 7.0.173. Apache-2.0.
+Status: `0.11.0-rc.2`, released with the SDKs under the same version. Tested with `ai` 7.0.173. Apache-2.0.
 
 ## Install
 
-From 0.11.0 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
+From 0.11.0-rc.2 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
 
 ```sh
-npm install @mirabase/vercel-ai @mirabase/sdk ai
+npm install @mirabase/vercel-ai@0.11.0-rc.2 @mirabase/sdk@0.11.0-rc.2 ai
 ```
 
-Until 0.11.0 is published, build it from this checkout: see [Develop](../../README.md#develop).
+Until 0.11.0-rc.2 is published, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 

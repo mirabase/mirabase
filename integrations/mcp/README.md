@@ -5,12 +5,12 @@ install links and copy-paste configs for Claude Code, Codex, Cursor, Windsurf, V
 or snippet contains a key: each names the `MIRABASE_API_KEY` environment variable (VS Code asks once and keeps it
 as a secret; Claude Desktop takes a placeholder you replace), so they can be published as they are.
 
-Status: `0.11.0`, released with the SDKs under the same version. Apache-2.0.
+Status: `0.11.0-rc.2`, released with the SDKs under the same version. Apache-2.0.
 
 ## Install into the hosts on this machine
 
 ```sh
-npx @mirabase/mcp install          # from 0.11.0 on (0.11.0-rc.1 today); shows the plan, asks, then writes
+npx @mirabase/mcp@0.11.0-rc.2 install          # from 0.11.0-rc.2 on (0.11.0-rc.1 today); shows the plan, asks, then writes
 ```
 
 From this checkout (Node.js 24 and pnpm; `integrations/` is a pnpm workspace of its own, and this installs only what

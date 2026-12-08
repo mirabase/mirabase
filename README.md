@@ -192,34 +192,47 @@ Explain each step; if a command fails, stop and explain why.
   <img alt="The four layers of a Space: an agent writes files and conversations; they are stored as versioned files, parsed and indexed into knowledge, and turned into memories that cite a file version and a sentence; the context compiler draws on all three and returns one cited context pack per task within a token budget." src="docs/assets/layers-light.svg" width="680">
 </picture>
 
-A Space has four layers over the same data, each built on the previous one:
+A Space has four layers over the same data, each built on the previous one. Each layer below comes with an 18-second film, and a fifth film shows what happens when a file is edited.
 
-1. **Versioned files**: paths, immutable versions, branches, and trash.
-2. **Extracted knowledge**: each version parsed, chunked, and indexed for full-text and vector search, including tables.
-3. **Memory with provenance**: facts from files and conversations, each citing a file version and sentence.
-4. **Context compiler**: one cited pack per task drawn from all three layers, rechecked for caller access and fit to a token budget.
+### 1. Versioned files
 
-One 18-second film per layer, and one on what happens when a file is edited:
+Agents write files by path. Every change creates an immutable version, and a Space also has branches and trash. In the film, three agents share a Space, each with its own key and role. The coder writes code directly, the researcher's edit to the plan waits for approval, every change lands in the change feed, and a file goes back to an earlier version.
 
 <img alt="Film: three agents share a Space, each with its own key and role. The coder writes code directly, the researcher's edit to the plan waits for approval, every change lands in the change feed, and a file is reverted to an earlier version." src="docs/assets/films/01-file-system.gif" width="820">
 
+### 2. Extracted knowledge
+
+Each version, tables included, is parsed, chunked, and indexed for full-text and vector search. In the film, the optional knowledge map (off by default) groups a Space's facts by topic, links files that name the same people and companies, marks a duplicate file and a superseded contract, and sums a table column without a model.
+
 <img alt="Film: the optional knowledge map groups a Space's facts by topic, links files that name the same people and companies, marks a duplicate and a superseded contract, sums a table column without a model, and returns a fact citing launch.md at version 2." src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+### 3. Memory with provenance
+
+Facts from files and conversations become memories, each citing a file version and a sentence. In the film, chat lines become memories that quote their source. After a move from Berlin to Lisbon, the Berlin memory stays in history and reads return Lisbon; forgetting a phone number hides it, and that can be undone; a new session uses the saved preferences.
 
 <img alt="Film: chat lines become memories that quote their source. After a move from Berlin to Lisbon, the Berlin memory stays in history and reads return Lisbon; a request to forget a phone number hides it with an undo; a new session uses the saved preferences." src="docs/assets/films/03-memory.gif" width="820">
 
+### 4. Context compiler
+
+One call returns a cited pack for a task, drawn from all three layers, rechecked for the caller's access and fit to a token budget. In the film, a task has more context than its 4,000-token budget, and `POST /v2/retrieval/context` compiles a pack within it. On LoCoMo with Claude Haiku answering, the whole answer prompt (instructions, question and pack) came to 5,510 input tokens per question instead of 31,299 with the whole conversation, at 82.92% accuracy against 86.10% ([Benchmarks](#benchmarks)).
+
 <img alt="Film: a task has more context than its 4,000-token budget, and POST /v2/retrieval/context compiles a cited context pack within it. On LoCoMo with Claude Haiku answering, 5,510 input tokens per question instead of 31,299 for the whole conversation, at 82.92% accuracy against 86.10%." src="docs/assets/films/04-context-compiler.gif" width="820">
+
+### Why files are the core
+
+Mirabase treats source files as the single source of truth, deriving versions, search passages, and memories from them. When you edit a policy file from 14 days to 30 days, memories citing unchanged sentences move to the new version immediately. Memories tied to changed text are re-distilled and replaced in a single transaction (or retired after a default 6-hour grace period if no update arrives). Deleting a file hides its memories, restoring it brings them back, and purging removes them unless another source still supports them.
+
+In the film, `launch.md` is written at version 1 and is searchable right away, and the facts and memories extracted from it cite version 1. Editing "Friday" to "Monday" moves the unchanged memory to version 2 and replaces the Friday one, so the answer to "When do we ship?" is Monday, citing `launch.md` at version 2.
 
 <img alt="Film: launch.md is written at version 1 and is searchable right away; facts and memories are extracted, each citing version 1. Editing Friday to Monday moves the unchanged memory to version 2 and replaces the Friday one, so the answer to when we ship is Monday, citing launch.md at version 2." src="docs/assets/films/05-files-to-memory.gif" width="820">
 
-Under the hood:
+### Under the hood
 
 - **One engine process with roles.** A single Node.js engine (`apps/mirabase-engine`) serves `/v2`, `/mcp`, and background jobs; `MIRABASE_ROLE` selects `ingest`, `retriever`, `worker`, or all three when unset.
 - **PostgreSQL for state and jobs.** PostgreSQL stores files, versions, chunks, memories, and the job queue, with row-level security between tenants and no separate message broker.
 - **Originals and vectors.** Original files live in an object store or a local directory; dense vectors live in a vector index or, in the starter, PostgreSQL.
 - **Models as HTTP endpoints.** Embedding, reranking, and chat models are optional and connect over HTTP.
 - **Rechecked before return.** Search candidates are verified against PostgreSQL for caller access and current version before being returned.
-
-**Why files.** Mirabase treats source files as the single source of truth, deriving versions, search passages, and memories from them. When you edit a policy file from 14 days to 30 days, memories citing unchanged sentences move to the new version immediately. Memories tied to changed text are re-distilled and replaced in a single transaction (or retired after a default 6-hour grace period if no update arrives). Deleting a file hides its memories, restoring it brings them back, and purging removes them unless another source still supports them.
 
 For the memory lifecycle (write to forgetting), request path, repository layout, and extension recipes, see [docs/architecture.md](docs/architecture.md) (or [AGENTS.md](AGENTS.md) for coding agents).
 
@@ -298,11 +311,15 @@ Mirabase can be extended through the HTTP API (`/v2`, described by `GET /v2/open
 
 ## What is not here yet
 
-This is a pre-release: no version has been released from this repository yet, there is no web interface, and the API can change. The full list:
+This is a pre-release: no final version has been released from this repository yet, there is no web interface, and the API can change. The full list:
 
 <details><summary>What is missing today</summary>
 
-- **No release from this repository yet.** `@mirabase/sdk` 0.4.0 on npm and `mirabase` 0.4.0 on PyPI were published before this repository went public; the source here is newer, and its first release will be 0.11.0. Until then, build the SDKs from this checkout to stay in sync ([docs/sdks.md](docs/sdks.md)); the CLI and the MCP server have release candidates on npm (`npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`). There is no published engine image yet: the Compose files build it from this checkout.
+- **No final release yet.** The first will be 0.11.0. Until then:
+  - `@mirabase/sdk` 0.4.0 on npm and `mirabase` 0.4.0 on PyPI were published before this repository went public and are older than this source. Build the SDKs from this checkout ([docs/sdks.md](docs/sdks.md)).
+  - The CLI and the MCP installer have a release candidate on npm: `npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`.
+  - The framework integrations and `@mirabase/migrate` have 0.11.0 release candidates on npm and PyPI. They require an SDK 0.11 release (a release candidate is enough), and npm and PyPI have only SDK 0.4.0, so they cannot be installed from there yet. `mirabase-openai-agents` is not on PyPI yet. For now, build them from this checkout ([integrations/README.md](integrations/README.md)).
+  - No final engine image is published yet: the Compose files build it from this checkout.
 - **No web interface.** Self-hosted deployments are operated through the API, the CLI and the SDKs.
 - **No backup command for Kubernetes and AWS.** `./scripts/self-host.sh backup`, `restore` and `doctor` cover the starter and the one-machine stack; on Kubernetes and AWS, back up with your provider's snapshots ([self-hosting](docs/self-hosting.md#backups)).
 - **Untested deployment targets.** CI installs the Helm chart on a kind cluster with `values-minimal.yaml` only; other values, such as the default with an object store and a vector index, have not been run on a cluster. Windows is untested.

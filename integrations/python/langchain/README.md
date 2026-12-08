@@ -3,17 +3,17 @@
 Mirabase for [LangChain](https://python.langchain.com) (`langchain-core` 1.x): a retriever, a chat message history
 backed by Mirabase conversations, a document loader, and tools. The TypeScript package is `@mirabase/langchain`.
 
-Status: `0.11.0`, released with the SDKs under the same version. Tested with `langchain-core` 1.8.1 on Python 3.13. Apache-2.0.
+Status: `0.11.0rc2`, released with the SDKs under the same version. Tested with `langchain-core` 1.8.1 on Python 3.13. Apache-2.0.
 
 ## Install
 
-From 0.11.0 on it is on PyPI:
+From 0.11.0-rc.2 on it is on PyPI:
 
 ```sh
-pip install mirabase-langchain
+pip install mirabase-langchain==0.11.0rc2
 ```
 
-Until 0.11.0 is published, build it from this checkout: see [Develop](../../README.md#develop).
+Until 0.11.0-rc.2 is published, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 

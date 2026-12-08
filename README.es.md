@@ -193,34 +193,47 @@ Explica cada paso; si un comando falla, detente y explica por qué.
   <img alt="Las cuatro capas de un Space: un agente escribe archivos y conversaciones; se guardan como archivos versionados, se analizan e indexan en conocimiento y se convierten en memorias que citan una versión de archivo y una frase; el compilador de contexto toma información de las tres capas y devuelve un paquete de contexto citado por tarea dentro de un presupuesto de tokens." src="docs/assets/layers-light.svg" width="680">
 </picture>
 
-Un Space contiene cuatro capas sobre los mismos datos, cada una construida sobre la anterior:
+Un Space contiene cuatro capas sobre los mismos datos, cada una construida sobre la anterior. Cada una de las capas siguientes viene con un vídeo de 18 segundos (en inglés), y un quinto vídeo muestra lo que ocurre cuando se edita un archivo.
 
-1. **Archivos versionados**: rutas, versiones inmutables, ramas y una papelera.
-2. **Conocimiento extraído**: cada versión analizada, fragmentada e indexada para búsqueda de texto completo y búsqueda vectorial, incluidas las tablas.
-3. **Memoria con procedencia**: hechos de archivos y conversaciones, cada uno citando una versión de archivo y una frase.
-4. **Compilador de contexto**: un paquete citado por tarea extraído de las tres capas, reverificado según el acceso del solicitante y ajustado a un presupuesto de tokens.
+### 1. Archivos versionados
 
-Un vídeo de 18 segundos por capa (en inglés), y otro sobre lo que ocurre cuando se edita un archivo:
+Los agentes escriben archivos por ruta. Cada cambio crea una versión inmutable, y un Space también tiene ramas y una papelera. En el vídeo, tres agentes comparten un Space, cada uno con su propia clave y su propio rol. El agente programador escribe código directamente, la edición del plan que hace el agente investigador espera aprobación, cada cambio llega al flujo de cambios y un archivo vuelve a una versión anterior.
 
 <img alt="Vídeo: tres agentes comparten un Space, cada uno con su propia clave y su propio rol. El agente programador escribe código directamente, la edición del plan que hace el agente investigador espera aprobación, cada cambio llega al flujo de cambios y un archivo vuelve a una versión anterior." src="docs/assets/films/01-file-system.gif" width="820">
 
+### 2. Conocimiento extraído
+
+Cada versión se analiza, se fragmenta y se indexa para búsqueda de texto completo y búsqueda vectorial, incluidas las tablas. En el vídeo, el mapa de conocimiento opcional (desactivado por defecto) agrupa los hechos de un Space por tema, enlaza archivos que nombran a las mismas personas y empresas, marca un archivo duplicado y un contrato sustituido, y suma una columna de una tabla sin modelo.
+
 <img alt="Vídeo: el mapa de conocimiento opcional agrupa los hechos de un Space por tema, enlaza archivos que nombran a las mismas personas y empresas, marca un duplicado y un contrato sustituido, suma una columna de una tabla sin modelo y devuelve un hecho que cita launch.md en la versión 2." src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+### 3. Memoria con procedencia
+
+Los hechos de archivos y conversaciones pasan a ser memorias, y cada una cita una versión de archivo y una frase. En el vídeo, las líneas de un chat se convierten en memorias que citan su fuente. Tras una mudanza de Berlín a Lisboa, la memoria de Berlín queda en el historial y las lecturas devuelven Lisboa; olvidar un número de teléfono lo oculta, con opción de deshacer; una sesión nueva usa las preferencias guardadas.
 
 <img alt="Vídeo: las líneas de un chat se convierten en memorias que citan su fuente. Tras una mudanza de Berlín a Lisboa, la memoria de Berlín queda en el historial y las lecturas devuelven Lisboa; pedir que se olvide un número de teléfono lo oculta, con opción de deshacer; una sesión nueva usa las preferencias guardadas." src="docs/assets/films/03-memory.gif" width="820">
 
+### 4. Compilador de contexto
+
+Una sola llamada devuelve un paquete citado para una tarea, extraído de las tres capas, reverificado según el acceso del solicitante y ajustado a un presupuesto de tokens. En el vídeo, una tarea tiene más contexto que su presupuesto de 4 000 tokens, y `POST /v2/retrieval/context` compila un paquete que cabe en él. En LoCoMo, con Claude Haiku respondiendo, el prompt completo de respuesta (instrucciones, pregunta y paquete) sumó 5 510 tokens de entrada por pregunta en lugar de 31 299 con toda la conversación, con un 82,92 % de exactitud frente a un 86,10 % ([Benchmarks](#benchmarks)).
+
 <img alt="Vídeo: una tarea tiene más contexto que su presupuesto de 4 000 tokens, y POST /v2/retrieval/context compila dentro de él un paquete de contexto citado. En LoCoMo, con Claude Haiku respondiendo, 5 510 tokens de entrada por pregunta en lugar de 31 299 para toda la conversación, con 82,92 % de exactitud frente a 86,10 %." src="docs/assets/films/04-context-compiler.gif" width="820">
+
+### Por qué los archivos son el núcleo
+
+Mirabase trata los archivos fuente como la única fuente de verdad y deriva de ellos las versiones, los pasajes de búsqueda y las memorias. Si editas un archivo de políticas de 14 días a 30 días, las memorias cuya frase citada no cambió pasan de inmediato a la nueva versión. Las memorias ligadas al texto modificado se vuelven a destilar y se reemplazan en una sola transacción (o se retiran tras un periodo de gracia predeterminado de 6 horas si no llega ninguna actualización). Eliminar un archivo oculta sus memorias, restaurarlo las recupera y purgarlo las borra salvo que otra fuente siga respaldándolas.
+
+En el vídeo, `launch.md` se escribe en la versión 1 y se puede buscar de inmediato, y los hechos y las memorias extraídos de él citan la versión 1. Al cambiar "Friday" por "Monday", la memoria sin cambios pasa a la versión 2 y la de "Friday" se sustituye, así que la respuesta a "When do we ship?" es "Monday", con una cita de `launch.md` en la versión 2.
 
 <img alt="Vídeo: launch.md se escribe en la versión 1 y se puede buscar de inmediato; se extraen hechos y memorias, cada uno con una cita de la versión 1. Al cambiar viernes por lunes, la memoria sin cambios pasa a la versión 2 y la del viernes se sustituye, así que la respuesta a la pregunta de cuándo lanzamos es el lunes, con una cita de launch.md en la versión 2." src="docs/assets/films/05-files-to-memory.gif" width="820">
 
-Internamente:
+### Por dentro
 
 - **Un proceso de motor con roles.** Un único motor en Node.js (`apps/mirabase-engine`) atiende `/v2`, `/mcp` y las tareas en segundo plano. `MIRABASE_ROLE` selecciona `ingest`, `retriever`, `worker`, o los tres si no está definido.
 - **PostgreSQL para estado y tareas.** PostgreSQL almacena archivos, versiones, fragmentos, memorias y la cola de tareas, con seguridad a nivel de fila entre tenants y sin un broker de mensajes separado.
 - **Originales y vectores.** Los archivos originales se guardan en un almacenamiento de objetos o en un directorio local. Los vectores densos se guardan en un índice vectorial o, en el entorno inicial, en PostgreSQL.
 - **Modelos como endpoints HTTP.** Los modelos de embeddings, reranking y chat son endpoints HTTP opcionales.
 - **Reverificación antes de devolver resultados.** Los candidatos de búsqueda se vuelven a verificar en PostgreSQL para comprobar el acceso del solicitante y la versión actual antes de devolver resultados.
-
-**Por qué archivos.** Mirabase trata los archivos fuente como la única fuente de verdad y deriva de ellos las versiones, los pasajes de búsqueda y las memorias. Si editas un archivo de políticas de 14 días a 30 días, las memorias cuya frase citada no cambió pasan de inmediato a la nueva versión. Las memorias ligadas al texto modificado se vuelven a destilar y se reemplazan en una sola transacción (o se retiran tras un periodo de gracia predeterminado de 6 horas si no llega ninguna actualización). Eliminar un archivo oculta sus memorias, restaurarlo las recupera y purgarlo las borra salvo que otra fuente siga respaldándolas.
 
 Para ver el ciclo de vida de una memoria desde la escritura hasta el olvido, el flujo de solicitudes, la estructura del repositorio y guías de extensión, consulta [docs/architecture.md](docs/architecture.md) (o [AGENTS.md](AGENTS.md) para agentes de programación).
 
@@ -299,11 +312,15 @@ Mirabase se puede extender mediante la API HTTP (`/v2`, descrita por `GET /v2/op
 
 ## Lo que aún no está disponible
 
-Es una versión preliminar: todavía no hay ninguna versión publicada desde este repositorio, no hay interfaz web y la API puede cambiar. La lista completa:
+Es una versión preliminar: todavía no hay ninguna versión definitiva publicada desde este repositorio, no hay interfaz web y la API puede cambiar. La lista completa:
 
 <details><summary>Lo que falta hoy</summary>
 
-- **Todavía no hay ningún lanzamiento desde este repositorio.** `@mirabase/sdk` 0.4.0 en npm y `mirabase` 0.4.0 en PyPI se publicaron antes de abrir este repositorio. El código aquí es más reciente y su primera versión será la 0.11.0. Hasta entonces, compila los SDK desde esta copia local para que coincidan ([docs/sdks.md](docs/sdks.md)); la CLI y el servidor MCP tienen versiones candidatas en npm (`npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`). Tampoco hay una imagen publicada del motor: los archivos de Compose la compilan desde esta copia local.
+- **Todavía no hay ninguna versión definitiva.** La primera será la 0.11.0. Hasta entonces:
+  - `@mirabase/sdk` 0.4.0 en npm y `mirabase` 0.4.0 en PyPI se publicaron antes de abrir este repositorio y son más antiguos que este código. Compila los SDK desde esta copia local ([docs/sdks.md](docs/sdks.md)).
+  - La CLI y el instalador de MCP tienen una versión candidata en npm: `npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`.
+  - Las integraciones con frameworks y `@mirabase/migrate` tienen versiones candidatas 0.11.0 en npm y PyPI. Necesitan un SDK 0.11 (basta con una versión candidata), pero npm y PyPI solo tienen el SDK 0.4.0, así que todavía no se pueden instalar desde ahí. `mirabase-openai-agents` todavía no está en PyPI. Por ahora, compila estos paquetes desde esta copia local ([integrations/README.md](integrations/README.md)).
+  - Todavía no se ha publicado una imagen definitiva del motor: los archivos de Compose la compilan desde esta copia local.
 - **Sin interfaz web.** Los despliegues autoalojados se operan mediante la API, la CLI y los SDK.
 - **Sin comando de respaldo para Kubernetes y AWS.** `./scripts/self-host.sh backup`, `restore` y `doctor` cubren el entorno inicial y el stack de una máquina; en Kubernetes y AWS, haz las copias con las instantáneas de tu proveedor ([autoalojamiento](docs/self-hosting.md#backups)).
 - **Destinos de despliegue sin probar.** La CI instala el chart de Helm en un clúster kind solo con `values-minimal.yaml`; otros valores, como la configuración por defecto con almacenamiento de objetos e índice vectorial, aún no se han ejecutado en un clúster. Windows no está probado.

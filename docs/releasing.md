@@ -179,8 +179,9 @@ Done once by an owner of the GitHub organization and of the PyPI and npm project
      self-review"), so that a pushed tag never makes `X.Y.Z` and `latest` appear without a person confirming. The
      approval comes after every scan and both quickstart runs.
 3. **Rulesets** (Settings → Rules → Rulesets):
-   - Tags `v*` and `sdk-go/*`: only maintainers create them, nobody updates or deletes them; let the GitHub Actions
-     app create `sdk-go/*`.
+   - Tags `v*` and `sdk-go/*`: nobody updates or deletes them, and only maintainers create `v*`. `sdk-go/*` has no
+     creation rule: the release creates it with the workflow token, and a repository ruleset does not accept the
+     GitHub Actions app as a bypass actor.
    - Branch `main`: changes arrive by pull request, the `CI` checks are required, no force pushes, no deletion. The
      release only tags commits of `main`, so this is what a second person has reviewed.
    - **Private vulnerability reporting**: turn it on (Settings → Security → Advanced Security) in `mirabase/mirabase`

@@ -194,34 +194,47 @@ Erkläre jeden Schritt; wenn ein Befehl fehlschlägt, halte an und erkläre, war
   <img alt="Die vier Schichten eines Space: Ein Agent schreibt Dateien und Gespräche; sie werden als versionierte Dateien gespeichert, zu Wissen geparst und indiziert und in Erinnerungen überführt, die auf eine Dateiversion und einen Satz verweisen; der Kontext-Compiler greift auf alle drei zurück und liefert pro Aufgabe ein belegtes Kontextpaket innerhalb eines Token-Budgets." src="docs/assets/layers-light.svg" width="680">
 </picture>
 
-Ein Space enthält vier Schichten über denselben Daten, die jeweils aufeinander aufbauen:
+Ein Space enthält vier Schichten über denselben Daten, die jeweils aufeinander aufbauen. Zu jeder der folgenden Schichten gibt es einen 18 Sekunden langen Film (auf Englisch), und ein fünfter Film zeigt, was passiert, wenn eine Datei bearbeitet wird.
 
-1. **Versionierte Dateien**: Pfade, unveränderliche Versionen, Branches und ein Papierkorb.
-2. **Extrahiertes Wissen**: jede Version geparst, in Chunks zerlegt und für Volltext- und Vektorsuche indiziert, einschließlich Tabellen.
-3. **Erinnerungen mit Herkunft**: Fakten aus Dateien und Gesprächen, jeweils mit Verweis auf eine Dateiversion und einen Satz.
-4. **Kontext-Compiler**: ein belegtes Paket pro Aufgabe aus allen drei Schichten, erneut gegen die Zugriffsrechte des Aufrufers geprüft und auf ein Token-Budget zugeschnitten.
+### 1. Versionierte Dateien
 
-Zu jeder Schicht ein 18 Sekunden langer Film (auf Englisch) und ein weiterer darüber, was passiert, wenn eine Datei bearbeitet wird:
+Agenten schreiben Dateien über den Pfad. Jede Änderung erzeugt eine unveränderliche Version, und ein Space hat außerdem Branches und einen Papierkorb. Im Film teilen sich drei Agenten einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei kehrt zu einer früheren Version zurück.
 
 <img alt="Film: Drei Agenten teilen sich einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei wird auf eine frühere Version zurückgesetzt." src="docs/assets/films/01-file-system.gif" width="820">
 
+### 2. Extrahiertes Wissen
+
+Jede Version wird geparst, in Chunks zerlegt und für Volltext- und Vektorsuche indiziert, einschließlich Tabellen. Im Film ordnet die optionale Wissenskarte (standardmäßig ausgeschaltet) die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert eine doppelte Datei und einen abgelösten Vertrag und summiert eine Tabellenspalte ohne Modell.
+
 <img alt="Film: Die optionale Wissenskarte ordnet die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert ein Duplikat und einen abgelösten Vertrag, summiert eine Tabellenspalte ohne Modell und liefert einen Fakt, der launch.md in Version 2 zitiert." src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+### 3. Erinnerungen mit Herkunft
+
+Fakten aus Dateien und Gesprächen werden zu Erinnerungen, jeweils mit Verweis auf eine Dateiversion und einen Satz. Im Film werden Chatzeilen zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; das Vergessen einer Telefonnummer blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben.
 
 <img alt="Film: Chatzeilen werden zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; die Bitte, eine Telefonnummer zu vergessen, blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben." src="docs/assets/films/03-memory.gif" width="820">
 
+### 4. Kontext-Compiler
+
+Ein einziger Aufruf liefert für eine Aufgabe ein belegtes Paket aus allen drei Schichten, erneut gegen die Zugriffsrechte des Aufrufers geprüft und auf ein Token-Budget zugeschnitten. Im Film hat eine Aufgabe mehr Kontext als ihr Budget von 4.000 Tokens, und `POST /v2/retrieval/context` stellt innerhalb dieses Budgets ein Paket zusammen. Bei LoCoMo, mit Claude Haiku als antwortendem Modell, umfasste der vollständige Antwort-Prompt (Anweisungen, Frage und Paket) 5.510 Eingabe-Tokens pro Frage statt 31.299 mit der gesamten Konversation, bei 82,92% Genauigkeit gegenüber 86,10% ([Benchmarks](#benchmarks)).
+
 <img alt="Film: Eine Aufgabe hat mehr Kontext als ihr Budget von 4.000 Tokens, und POST /v2/retrieval/context stellt innerhalb dieses Budgets ein belegtes Kontextpaket zusammen. Bei LoCoMo, mit Claude Haiku als antwortendem Modell: 5.510 Eingabe-Tokens pro Frage statt 31.299 für die gesamte Konversation, bei 82,92% Genauigkeit gegenüber 86,10%." src="docs/assets/films/04-context-compiler.gif" width="820">
+
+### Warum Dateien den Kern bilden
+
+Mirabase behandelt die Quelldateien als einzige verbindliche Grundlage und leitet daraus Versionen, Suchpassagen und Erinnerungen ab. Änderst du in einer Richtliniendatei 14 Tage auf 30 Tage, wandern Erinnerungen mit unverändertem Quellensatz sofort auf die neue Version. Erinnerungen zu geändertem Text werden neu extrahiert und in einer einzigen Transaktion ersetzt (oder standardmäßig nach einer Übergangsfrist von 6 Stunden ausgemustert, falls keine Aktualisierung eintrifft). Das Löschen einer Datei blendet ihre Erinnerungen aus, das Wiederherstellen bringt sie zurück, und das endgültige Löschen entfernt sie, sofern keine andere Quelle sie noch belegt.
+
+Im Film wird `launch.md` in Version 1 geschrieben und ist sofort durchsuchbar, und die daraus extrahierten Fakten und Erinnerungen verweisen auf Version 1. Wird "Friday" in "Monday" geändert, wandert die unveränderte Erinnerung auf Version 2 und die Erinnerung mit "Friday" wird ersetzt. Die Antwort auf "When do we ship?" lautet daher "Monday", mit Verweis auf `launch.md` in Version 2.
 
 <img alt="Film: launch.md wird in Version 1 geschrieben und ist sofort durchsuchbar; Fakten und Erinnerungen werden extrahiert, jeweils mit Verweis auf Version 1. Wird Freitag in Montag geändert, wandert die unveränderte Erinnerung auf Version 2 und die zum Freitag wird ersetzt, sodass die Antwort auf die Frage, wann wir ausliefern, Montag lautet, mit Verweis auf launch.md in Version 2." src="docs/assets/films/05-files-to-memory.gif" width="820">
 
-Unter der Haube:
+### Unter der Haube
 
 - **Ein Engine-Prozess mit Rollen.** Eine einzige Node.js-Engine (`apps/mirabase-engine`) bedient `/v2`, `/mcp` und Hintergrundjobs. `MIRABASE_ROLE` wählt `ingest`, `retriever`, `worker` oder alle drei, wenn nichts gesetzt ist.
 - **PostgreSQL für Zustand und Jobs.** PostgreSQL speichert Dateien, Versionen, Chunks, Erinnerungen und die Job-Warteschlange, mit Row-Level Security zwischen Mandanten und ohne separaten Message-Broker.
 - **Originale und Vektoren.** Originaldateien liegen in einem Objektspeicher oder einem lokalen Verzeichnis. Dense-Vektoren liegen in einem Vektorindex oder, im Starter, in PostgreSQL.
 - **Modelle als HTTP-Endpunkte.** Embedding-, Reranking- und Chat-Modelle sind optionale HTTP-Endpunkte.
 - **Prüfung vor der Rückgabe.** Vor der Ausgabe werden Suchkandidaten in PostgreSQL erneut auf Zugriffsrechte des Aufrufers und die aktuelle Version geprüft.
-
-**Warum Dateien.** Mirabase behandelt die Quelldateien als einzige verbindliche Grundlage und leitet daraus Versionen, Suchpassagen und Erinnerungen ab. Änderst du in einer Richtliniendatei 14 Tage auf 30 Tage, wandern Erinnerungen mit unverändertem Quellensatz sofort auf die neue Version. Erinnerungen zu geändertem Text werden neu extrahiert und in einer einzigen Transaktion ersetzt (oder standardmäßig nach einer Übergangsfrist von 6 Stunden ausgemustert, falls keine Aktualisierung eintrifft). Das Löschen einer Datei blendet ihre Erinnerungen aus, das Wiederherstellen bringt sie zurück, und das endgültige Löschen entfernt sie, sofern keine andere Quelle sie noch belegt.
 
 Informationen zum Lebenszyklus einer Erinnerung vom Schreiben bis zum Vergessen, zum Anfragepfad, zur Repository-Struktur und zu Erweiterungen findest du in [docs/architecture.md](docs/architecture.md) (oder in [AGENTS.md](AGENTS.md) für Coding-Agenten).
 
@@ -300,11 +313,15 @@ Mirabase lässt sich erweitern über die HTTP-API (`/v2`, beschrieben durch `GET
 
 ## Was noch fehlt
 
-Dies ist eine Vorabversion: Aus diesem Repository gibt es noch kein Release, es gibt keine Weboberfläche, und die API kann sich ändern. Die vollständige Liste:
+Dies ist eine Vorabversion: Aus diesem Repository gibt es noch kein endgültiges Release, es gibt keine Weboberfläche, und die API kann sich ändern. Die vollständige Liste:
 
 <details><summary>Was heute noch fehlt</summary>
 
-- **Noch kein Release aus diesem Repository.** `@mirabase/sdk` 0.4.0 auf npm und `mirabase` 0.4.0 auf PyPI wurden veröffentlicht, bevor dieses Repository geöffnet wurde. Der Code hier ist neuer, das erste Release wird 0.11.0 sein. Baue die SDKs bis dahin passend aus diesem Checkout ([docs/sdks.md](docs/sdks.md)); für die CLI und den MCP-Server gibt es Release Candidates auf npm (`npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`). Auch ein fertiges Engine-Image gibt es noch nicht: Die Compose-Dateien bauen es aus diesem Checkout.
+- **Noch kein endgültiges Release.** Das erste wird 0.11.0 sein. Bis dahin:
+  - `@mirabase/sdk` 0.4.0 auf npm und `mirabase` 0.4.0 auf PyPI wurden veröffentlicht, bevor dieses Repository geöffnet wurde, und sind älter als dieser Code. Baue die SDKs aus diesem Checkout ([docs/sdks.md](docs/sdks.md)).
+  - Für die CLI und den MCP-Installer gibt es einen Release Candidate auf npm: `npm install -g @mirabase/cli@next`, `npx @mirabase/mcp@next install`.
+  - Für die Framework-Integrationen und `@mirabase/migrate` gibt es Release Candidates von 0.11.0 auf npm und PyPI. Sie benötigen ein SDK 0.11 (ein Release Candidate genügt), npm und PyPI haben aber nur das SDK 0.4.0, daher lassen sie sich von dort noch nicht installieren. `mirabase-openai-agents` ist noch nicht auf PyPI. Baue sie vorerst aus diesem Checkout ([integrations/README.md](integrations/README.md)).
+  - Ein endgültiges Engine-Image ist noch nicht veröffentlicht: Die Compose-Dateien bauen es aus diesem Checkout.
 - **Keine Weboberfläche.** Selbst gehostete Installationen werden über API, CLI und SDKs bedient.
 - **Kein Backup-Befehl für Kubernetes und AWS.** `./scripts/self-host.sh backup`, `restore` und `doctor` decken den Starter und den Stack für einen Rechner ab; unter Kubernetes und AWS sicherst du mit den Snapshots deines Anbieters ([Self-Hosting](docs/self-hosting.md#backups)).
 - **Ungetestete Deployment-Ziele.** Die CI installiert das Helm-Chart nur mit `values-minimal.yaml` auf einem kind-Cluster; andere Werte, etwa die Standardkonfiguration mit Objektspeicher und Vektorindex, liefen noch nicht auf einem Cluster. Windows ist ungetestet.
