@@ -1,6 +1,6 @@
-# PostgreSQL for the kind smoke test (.github/workflows/helm-kind.yml): one pod, no volume, the roles of the starter
-# (deploy/quickstart/initdb/01-roles.sh, mounted from the ConfigMap `mirabase-initdb` the workflow creates). Not a
-# deployment.
+# PostgreSQL for the kind smoke test (.github/workflows/helm-kind.yml, and docs/self-hosting.md, "Try it on kind"): one
+# pod, no volume, the roles of the starter (deploy/quickstart/initdb/01-roles.sh, mounted from the ConfigMap
+# `mirabase-initdb` created first). Not a deployment: fixed passwords, and the data is gone when the pod restarts.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

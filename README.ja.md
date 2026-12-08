@@ -11,6 +11,10 @@
 
 **Mirabase はオープンソースの Agentic Dropbox です。AI エージェントにファイルシステム、ナレッジベース、長期メモリを提供する、単一のエンジンです**。メモリサービス、ファイルストレージ、RAG パイプラインをつなぎ合わせる必要はありません。エージェントは REST または MCP 経由でファイルや会話を書き込みます。Mirabase はすべての書き込みをバージョン管理し、検索用にインデックス化して、メモリを抽出します。各メモリは根拠となるファイルバージョンと文を引用し、ファイルが変わると追従して更新されます（[他製品との比較](https://mirabase.io/compare)）。
 
+<img alt="動画：launch.md がバージョン 1 として書き込まれ、すぐに検索できるようになります。事実とメモリが抽出され、それぞれがバージョン 1 を引用します。金曜日を月曜日に書き換えると、変わらなかったメモリはバージョン 2 に移り、金曜日のメモリは置き換えられます。そのため、「いつリリースするか」への答えは、launch.md のバージョン 2 を引用した月曜日になります。" src="docs/assets/films/05-files-to-memory.gif" width="820">
+
+動画では、`launch.md` がバージョン 1 として書き込まれてすぐに検索できるようになり、そこから抽出された事実とメモリはバージョン 1 を引用します。"Friday" を "Monday" に書き換えると、変わらなかったメモリはバージョン 2 に移り、"Friday" のメモリは置き換えられます。そのため "When do we ship?" への答えは "Monday" になり、`launch.md` のバージョン 2 が引用されます。
+
 コンテキストコンパイラを 1 回呼び出すと、タスクに必要な内容がトークン予算内で返されます。LoCoMo のテストでは、会話全体を送る場合と比べて入力トークン数が 82% 少なく、正解率はその 96% でした（[ベンチマーク](#ベンチマーク)）。Mirabase は自分のインフラ上でも、ホスト型の [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) でも動き、作業ファイルを保持してセッションをまたいで決定事項を覚えておくエージェントのためのものです。
 
 | やりたいこと | 始める場所 |
@@ -20,21 +24,55 @@
 | サーバーを運用せずに使う | ホスト型の [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)：[console.mirabase.io](https://console.mirabase.io) に GitHub でサインインして API キーを作成 |
 | 自分のインフラで動かす | [セルフホスティング](docs/self-hosting.md) |
 | Mem0、Zep、Letta から移行する | [@mirabase/migrate](integrations/migrate/)（初期段階。各サービスからエクスポートまたは保存した JSON をインポート） |
+| Mirabase Cloud と自分のサーバーの間で移行する | ファイルは Space のエクスポートとインポートで移せます（両者の間ではエンドツーエンドは未テスト）。メモリとバージョン履歴は移りません（[移せるもの](docs/editions.md#moving-data-between-deployments)） |
 
 > [!NOTE]
 > プレリリース版: 0.11.0 はまだ公開されていないため、クイックスタートではこのチェックアウトからエンジンをビルドします（初回のみ、10〜15 分）。API は今後も変更される可能性があります。ホスト型の [Mirabase Cloud](#mirabase-cloud) ならビルドは不要です。詳細は[まだ用意されていないもの](#まだ用意されていないもの)を参照してください。
 
 [クイックスタート](#クイックスタート) · [エージェントを接続する](#エージェントを接続する) · [仕組み](#仕組み) · [ベンチマーク](#ベンチマーク) · [ドキュメント](docs/README.md) · [セルフホスティング](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [ロードマップ](ROADMAP.md)
 
-<img alt="ターミナルの録画: デモがファイルの書き込み、If-Match を使った編集、2 つのバージョンの表示、編集後のバージョンから抽出されたメモリの一覧表示、そのバージョンを引用した質問への回答を順に実行する様子。" src="docs/assets/demo.gif" width="820">
+## 仕組み
 
-<sub>このデモではファイル内の "Friday" を "Monday" に編集しており、抽出されたメモリと回答はすべて編集後のバージョンを引用します。スターターと代替モデル上で <code>docs/assets/record-demo.sh</code> を使って録画し、通常の 2 倍速で再生しています。</sub>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
+  <img alt="Space の 4 つの層: エージェントがファイルや会話を書き込むと、バージョン管理されたファイルとして保存され、解析・インデックス化されてナレッジとなり、ファイルバージョンと文を引用するメモリへと変換されます。コンテキストコンパイラはこれら 3 つすべてを参照し、タスクごとにトークン予算内で引用付きのコンテキストパックを 1 つ返します。" src="docs/assets/layers-light.svg" width="680">
+</picture>
+
+1 つの Space は同じデータの上に 4 つの層を持ち、各層はその前の層の上に構築されます。以下の各層には 18 秒の動画（英語）が 1 本ずつあり、このページ冒頭の動画ではファイルを編集したときに何が起きるかを示します。
+
+### 1. バージョン管理されたファイル
+
+エージェントはパス指定でファイルを書き込みます。変更のたびに不変のバージョンが作られ、Space にはブランチとゴミ箱もあります。動画では、3 つのエージェントが 1 つの Space を共有し、それぞれが自分のキーと役割を持ちます。コーディングエージェントはコードを直接書き込み、リサーチエージェントによる計画の編集は承認待ちになり、すべての変更は変更フィードに記録され、ファイルが以前のバージョンに戻ります。
+
+<img alt="動画：3 つのエージェントが 1 つの Space を共有し、それぞれが自分のキーと役割を持ちます。コーディングエージェントはコードを直接書き込み、リサーチエージェントによる計画の編集は承認待ちになり、すべての変更は変更フィードに記録され、ファイルが以前のバージョンに戻されます。" src="docs/assets/films/01-file-system.gif" width="820">
+
+### 2. 抽出されたナレッジ
+
+各バージョンを解析・チャンク化し、表を含めて全文検索およびベクトル検索用にインデックス化します。動画では、オプションのナレッジマップ（デフォルトでは無効）が Space の事実をトピックごとにまとめ、同じ人物や企業に言及するファイルを結び付け、重複ファイル 1 つと、置き換えられた契約書 1 つに印を付け、モデルを使わずに表の列を合計します。
+
+<img alt="動画：オプションのナレッジマップが Space の事実をトピックごとにまとめ、同じ人物や企業に言及するファイルを結び付け、重複ファイル 1 つと、置き換えられた契約書 1 つに印を付け、モデルを使わずに表の列を合計し、launch.md のバージョン 2 を引用する事実を返します。" src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+### 3. 来歴付きメモリ
+
+ファイルや会話から抽出した事実はメモリになり、それぞれファイルバージョンと文を引用します。動画では、チャットの発言が、出典を引用するメモリになります。ベルリンからリスボンへの引っ越し後、ベルリンのメモリは履歴に残り、読み取り時にはリスボンが返されます。電話番号のメモリを忘却すると非表示になり、元に戻すこともできます。新しいセッションでは保存された好みが使われます。
+
+<img alt="動画：チャットの発言が、出典を引用するメモリになります。ベルリンからリスボンへの引っ越し後、ベルリンのメモリは履歴に残り、読み取り時にはリスボンが返されます。電話番号を忘れるよう頼むと、元に戻せる形で非表示になります。新しいセッションでは保存された好みが使われます。" src="docs/assets/films/03-memory.gif" width="820">
+
+### 4. コンテキストコンパイラ
+
+1 回の呼び出しで、3 つの層すべてからタスク用の引用付きパックを返します。パックの内容は呼び出し元のアクセス権限で再確認され、トークン予算内に収められます。動画では、タスクのコンテキストが 4,000 トークンの予算を超えており、`POST /v2/retrieval/context` がその予算内に収まるパックを組み立てます。LoCoMo で Claude Haiku が回答した場合、指示・質問・パックを含む回答用プロンプト全体で、質問あたりの入力は会話全体を入れた場合の 31,299 トークンに対して 5,510 トークン、正解率は 86.10% に対して 82.92% でした（[ベンチマーク](#ベンチマーク)）。
+
+<img alt="動画：タスクのコンテキストが 4,000 トークンの予算を超えており、POST /v2/retrieval/context がその予算内に収まる引用付きコンテキストパックを組み立てます。LoCoMo で Claude Haiku が回答した場合、質問あたりの入力は会話全体の 31,299 トークンに対して 5,510 トークン、正解率は 86.10% に対して 82.92% です。" src="docs/assets/films/04-context-compiler.gif" width="820">
+
+### なぜファイル中心なのか
+
+Mirabase はソースファイルを信頼できる唯一の情報源として扱い、そこからバージョン、検索用パッセージ、メモリを派生させます。たとえばポリシーファイルを 14 日から 30 日へ編集した場合、引用文が変わっていないメモリは即座に新バージョンへ移ります。変更された箇所に紐づくメモリは再度蒸留され、1 つのトランザクションで置き換えられます（更新が届かない場合は、デフォルトで 6 時間の猶予期間の後に失効します）。ファイルを削除すると紐づくメモリも非表示になり、復元すれば元に戻ります。完全削除を行うと、別のソースで裏付けられていない限りメモリも削除されます。
 
 ## Mirabase を選ぶ理由
 
 - **メモリ、ファイルシステム、ナレッジベースを 1 つのエンジンで。** エージェントの作業ファイル、検索可能なナレッジ、長期メモリを 1 つのストアに保存し、1 つの API（REST と MCP）で扱えます。メモリサービス、ファイルストレージ、RAG パイプラインをつなぎ合わせる必要はありません。
 - **履歴付きファイル。** エージェントはパス指定でファイルを書き込み、変更のたびに一覧表示、差分比較、復元が可能な不変のバージョンが作られます。ブランチ、スナップショット、ゴミ箱にも対応しています。テキスト、Markdown、PDF、Office ドキュメント、Web ページを解析でき、OCR と文字起こしを設定すれば画像や音声も解析します。
-- **出典を引用するメモリ。** ファイルや会話から抽出されたメモリは、根拠となるファイルバージョンと文を引用します。メモリを直接書き込むこともできます。抽出と回答にはモデルエンドポイントが必要です（スターターには代替モデルが含まれています）。
+- **出典を引用するメモリ。** ファイルや会話から抽出されたメモリは、根拠となるファイルバージョンと文を引用します。メモリを直接書き込むこともできます。抽出と回答には、自分で選んだモデルエンドポイントが必要です（あらかじめ選ばれているモデルはありません）。
 - **編集に追従するメモリ。** ファイルを変更すると、変更されていない文に紐づくメモリは即座に新しいバージョンへ移り、編集されたテキストに由来するメモリはバックグラウンドジョブによって置き換わります。事実が変更された場合（「パリに住んでいる」のあとに「ベルリンに引っ越した」となった場合）、古いメモリは `replaced_by` とともに履歴に残り、読み取り時には現在の値が先に返されます。
 - **トークンコストを削減するコンテキストコンパイラ。** コンテキストコンパイラ（`POST /v2/retrieval/context`）を 1 回呼び出すだけで、タスクに必要なパッセージ、メモリ、ファイルを指定したトークン予算内に収まるようコンパイルします。LoCoMo のテストでは、会話全体を渡す場合と比べて入力トークン数を 82% 削減しつつ、正解率の 96% を維持しました（[ベンチマーク](#ベンチマーク)）。
 - **根拠がなければ控える回答、取り消せる忘却。** `POST /v2/retrieval/answer` はファイルバージョンを引用し、保存データに回答の根拠がない場合は `status: "abstained"` を返します。メモリを忘却すると即座に非表示になり、デフォルトでは 30 日以内であれば復元できます。消去すると元に戻せません。
@@ -48,9 +86,9 @@
 
 - Git
 - Docker Engine 20.10 以降と Compose 2.24 以降（macOS は Docker Desktop、OrbStack、Colima。Linux は `docker-ce` と `docker-compose-plugin`）。Docker にメモリ 6 GiB、空きディスク 12 GB
-- Bash 互換シェル（Windows では WSL 2 と Docker Desktop の連携を利用。未テスト）
+- Bash 互換シェル（Windows では WSL 2 と Docker Desktop の連携を利用し、WSL 内で WSL の `git` を使ってクローンする。[必要なもの](docs/self-hosting.md#what-you-need)を参照。未テスト）。WSL なしでも、スターターは PowerShell から動かせます。ただし、以下の `git clone`、`eval`、`curl` の行は Bash 用です。代わりに実行するコマンドは [WSL なしの Windows](docs/configuration.md#windows-without-wsl) を参照してください
 - `curl`。また [docs/mcp.md](docs/mcp.md) のキー発行コマンドには `jq` が必要
-- 実行にモデルの API キーやローカルの Node.js 環境は不要です。スターターは Docker 内で動作し、小さなローカル埋め込みモデルと内蔵の代替回答モデルを使います（[コードから使う](#コードから使う)の例には Node.js 24 と pnpm、または Python か Go が必要です）。一覧は[必要なもの](docs/self-hosting.md#what-you-need)にあり、`./scripts/self-host.sh doctor --starter` で確認できます
+- 実行にモデルの API キーやローカルの Node.js 環境は不要です。スターターは Docker 内で動作し、小さなローカル埋め込みモデルを使うので、ファイル、バージョン、検索はすぐに使えます。回答とメモリの抽出には、自分で選んだ言語モデルが必要です（下の注記を参照。[コードから使う](#コードから使う)の例には Node.js 24 と pnpm、または Python か Go が必要です）。一覧は[必要なもの](docs/self-hosting.md#what-you-need)にあり、`./scripts/self-host.sh doctor --starter` で確認できます
 
 エンジンのイメージはまだ公開されていないため、初回起動時にはこのチェックアウトから `mirabase-engine:local` をビルドします。これには 10〜15 分かかります（2 回目以降は再利用されます。チェックアウトを更新した後は `--build` を付けて実行してください）。初回起動時には小さな埋め込みモデル（610 MiB）も一度だけダウンロードするので、キーなしで意味による検索ができます。次の 3 つのコマンドでエンジンとデータベースを起動し、API URL とキーをシェルに読み込みます。
 
@@ -60,9 +98,12 @@ docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 ```
 
-最初のリリース以降は、[`scripts/install.sh`](scripts/install.sh) を使って、クローンと起動を 1 つのコマンド `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` で行えます。最新リリースを `./mirabase` にダウンロードし、公開済みのエンジンイメージでスターターを起動して、次に実行する `eval` とデモのコマンドを表示します。必要なのは Docker、`curl`、`tar` だけで、`sudo` は使いません。
+最初のリリース以降は、[`scripts/install.sh`](scripts/install.sh) を使って、クローンと起動を 1 つのコマンド `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` で行えます。最新リリースを `./mirabase` にダウンロードし、公開済みのエンジンイメージでスターターを起動し、プロバイダーのキーか Ollama が見つかった場合はどのモデルを使うかを尋ね（見つからない場合は何も選びません）、次に実行する `eval` とデモのコマンドを表示します。必要なのは Docker、`curl`、`tar` だけで、`sudo` は使いません。
 
-デモを実行すると、書き込み、編集、差分、抽出されたメモリ、引用付きの回答までを一通り確認できます。
+> [!IMPORTANT]
+> **言語モデルはあらかじめ選ばれていません。** スターターはファイルを保存してバージョン管理し、小さなローカル埋め込みモデルで意味による検索を行います。モデルを選ぶまでは、回答のリクエストには `503 answer_not_configured` が返り、メモリは抽出されません。プロバイダーのキーを 1 つシェルで export するか（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` など）、Ollama を起動してから `./scripts/setup-models.sh` を実行します。見つかったモデルを一覧表示し、どれを使うかを尋ね、`.env` を書き込み、エンジンを再起動し、各モデルを実際に呼び出して確認します（[設定ガイド](docs/configuration.md#models)）。モデルなしで一連の流れを確認するには、`./scripts/setup-models.sh --provider stand-in` で、文をそのまま引用して返す代替モデルを接続します。これは言語モデルではありません。デモと例に使い、自分のファイルには使わないでください。
+
+デモを実行すると、書き込み、編集、差分、検索を確認できます。モデルを接続している場合は、続けて抽出されたメモリと引用付きの回答も表示されます。
 
 ```bash
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -76,17 +117,22 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 3. History of /demo/launch.md: 2 versions in total, newest first: ver_b1d0…, ver_9b70…
    -We ship the Quokka release on Friday.
    +We ship the Quokka release on Monday.
-4. Memories extracted from the file (processing runs in the background)
-   "Tina owns the launch checklist."
-     from /demo/launch.md @ ver_b1d0… (the edited version)
+4. Search: When do we ship the Quokka release?
+   /demo/launch.md @ ver_b1d0… (the edited version)
    "We ship the Quokka release on Monday."
-     from /demo/launch.md @ ver_b1d0… (the edited version)
-5. Answer: When do we ship the Quokka release?
-   We ship the Quokka release on Monday. [c1]
-   [c1] /demo/launch.md @ ver_b1d0…
+5. Memories extracted from the file
+   skipped: no language model is connected, so nothing extracts memories. Connect one (a provider key in your
+   shell, or Ollama on this machine): ./scripts/setup-models.sh
+6. Answer: When do we ship the Quokka release?
+   skipped: no language model is connected (the API answers 503 answer_not_configured). The same command
+   connects one.
 ```
 
-手順 4 を見てください。ファイルが編集された後、抽出されたメモリは更新後の文を含み、新しいバージョン（`ver_b1d0…`）を引用しています。手順 5 の回答でも同じバージョンが引用されています。
+手順 4 では編集後の文が見つかり、新しいバージョン（`ver_b1d0…`）が引用されています。`./scripts/setup-models.sh` を実行した後は、手順 5 にそのバージョンから抽出されたメモリが、それぞれ元になった文とともに一覧表示され、手順 6 の回答でも同じバージョンが引用されます。
+
+<img alt="ターミナルの録画: デモがファイルの書き込み、If-Match を使った編集、2 つのバージョンの表示、編集後のバージョンから抽出されたメモリの一覧表示、そのバージョンを引用した質問への回答を順に実行する様子。" src="docs/assets/demo.gif" width="820">
+
+<sub>このデモではファイル内の "Friday" を "Monday" に編集しており、抽出されたメモリと回答はすべて編集後のバージョンを引用します。モデルとして代替モデルを選んだスターター（<code>./scripts/setup-models.sh --provider stand-in</code>）上で <code>docs/assets/record-demo.sh</code> を使って録画し、通常の 2 倍速で再生しています。</sub>
 
 REST API を直接試すには、ファイルを書き込んで検索します。
 
@@ -102,13 +148,13 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
 
 検索レスポンスには、`/notes/plan.md` と書き込み時の `version_id` が返ります。コマンドが失敗した場合は、`docker compose -f compose.quickstart.yml logs engine` で原因を確認できます。`up` が `port is already allocated` で止まった場合は、ポート 4010 を別のプログラムが使っています。`compose.quickstart.yml` と同じ場所の `.env` ファイルに `MIRABASE_PORT=4020` を追加して、もう一度 `up` を実行してください。`MIRABASE_PORT` を変更したら、`eval` の行をもう一度実行してください。新しいポートのアドレスが出力されます。
 
-スターターの代替モデルは、最も一致する文をそのまま引用して回答します。そのためバージョン管理と引用はエンジンによるものですが、言い回しは代替モデルによる簡易的なものです。実際のモデルを接続するには、プロバイダーのキーを 1 つシェルで export するか（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` など）、Ollama を起動してから `./scripts/setup-models.sh` を実行します。`.env` を書き込み、エンジンを再起動し、各モデルを実際に呼び出して確認します（[設定ガイド](docs/configuration.md#models)）。スターターを停止するには `docker compose -f compose.quickstart.yml down` を実行します（データとキーも削除する場合は `-v` を付けます）。
+モデルを接続する前に保存したファイルには、まだメモリがありません（代替モデルが処理したファイルには、コピーされた文がそのまま残ります）。`./scripts/setup-models.sh` で実際のモデルを接続すると、該当するファイルの数を表示し、メモリを抽出するかどうかを尋ねます（`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`：ファイルごとにモデルを 1 回呼び出し、バックグラウンドで実行します）。DashScope のプリセットはシンガポール（国際）リージョンだけを呼び出すため、中国本土（北京）リージョンのキーではそこで `401` が返ります。そのようなキーの設定方法は[設定ガイド](docs/configuration.md#dashscope-keys-from-mainland-china)にあります。スターターを停止するには `docker compose -f compose.quickstart.yml down` を実行します（データとキーも削除する場合は `-v` を付けます）。
 
 スターターは Mirabase を試すためのもので、実データ用ではありません。データベースのパスワードは固定で、通信は平文の HTTP です。`127.0.0.1` のままで使い、実データには[1 台構成](docs/self-hosting.md#docker-compose-one-machine)を使ってください。`env` コマンドが出力する `MIRABASE_API_KEY` はルートキーです。そのシェルからコーディングエージェントを起動せず、エージェントごとに専用のキーを発行してください（[docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)）。
 
 ## コードから使う
 
-0.11.0 が公開されるまでは、このチェックアウトから SDK をインストールしてください（[docs/sdks.md](docs/sdks.md)）。クライアントは、上記の `env` コマンドで読み込んだスターターの URL とキーを自動的に読み取ります。
+0.11.0 が公開されるまでは、`npm install @mirabase/sdk` と `pip install mirabase` でインストールされるのはこのコードより古い 0.4.0 です。このチェックアウトから SDK をインストールしてください（[docs/sdks.md](docs/sdks.md)）。クライアントは、上記の `env` コマンドで読み込んだスターターの URL とキーを自動的に読み取ります。
 
 **TypeScript**
 
@@ -166,7 +212,7 @@ claude mcp add --transport http mirabase "$MIRABASE_API_URL/mcp" \
 codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
 ```
 
-`/mcp?toolsets=core,memory` を使うと core と memory のツールのみが一覧に含まれ、エージェントが接続ごとに読み込むツール定義を約 40% 削減できます（[ベンチマーク](docs/benchmarks.md#mcp-tool-definition-tokens)）。[docs/mcp.md](docs/mcp.md#connect-a-client) には、Cursor、Claude Desktop などその他のクライアントの接続手順、各クライアントで事前にインストールが必要なもの、会話を保存する Claude Code プラグインについて記載しています（プラグインは上記の `claude mcp add` の行の代わりに使用し、併用はしないでください）。セルフホストのエンジンは API キーのみを受け付けます。OAuth サインインしか提供しないコネクタは接続できません。
+`/mcp?toolsets=core,memory` を使うと core と memory のツールのみが一覧に含まれ、エージェントが接続ごとに読み込むツール定義を約 40% 削減できます（[ベンチマーク](docs/benchmarks.md#mcp-tool-definition-tokens)）。[docs/mcp.md](docs/mcp.md#connect-a-client) には、Cursor、Claude Desktop などその他のクライアントの接続手順、各クライアントで事前にインストールが必要なもの、会話を保存する Claude Code プラグインについて記載しています（プラグインは上記の `claude mcp add` の行の代わりに使用し、併用はしないでください）。セルフホストのエンジンも Mirabase Cloud も、MCP クライアント向けの OAuth サインインはまだ提供していないため、クライアントは `Authorization` ヘッダーの API キーで接続します。claude.ai はこの方法で接続できますが、ChatGPT のように OAuth サインインしか提供しないクライアントはまだ接続できません（[ホスト型チャットアプリ](docs/mcp.md#hosted-chat-apps)）。
 
 <details><summary>Claude Code または Codex にセットアップを任せる</summary>
 
@@ -186,48 +232,7 @@ Docker Compose でスタータースタックを起動し、API URL とキーを
 
 </details>
 
-## 仕組み
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Space の 4 つの層: エージェントがファイルや会話を書き込むと、バージョン管理されたファイルとして保存され、解析・インデックス化されてナレッジとなり、ファイルバージョンと文を引用するメモリへと変換されます。コンテキストコンパイラはこれら 3 つすべてを参照し、タスクごとにトークン予算内で引用付きのコンテキストパックを 1 つ返します。" src="docs/assets/layers-light.svg" width="680">
-</picture>
-
-1 つの Space は同じデータの上に 4 つの層を持ち、各層はその前の層の上に構築されます。以下の各層には 18 秒の動画（英語）が 1 本ずつあり、5 本目の動画ではファイルを編集したときに何が起きるかを示します。
-
-### 1. バージョン管理されたファイル
-
-エージェントはパス指定でファイルを書き込みます。変更のたびに不変のバージョンが作られ、Space にはブランチとゴミ箱もあります。動画では、3 つのエージェントが 1 つの Space を共有し、それぞれが自分のキーと役割を持ちます。コーディングエージェントはコードを直接書き込み、リサーチエージェントによる計画の編集は承認待ちになり、すべての変更は変更フィードに記録され、ファイルが以前のバージョンに戻ります。
-
-<img alt="動画：3 つのエージェントが 1 つの Space を共有し、それぞれが自分のキーと役割を持ちます。コーディングエージェントはコードを直接書き込み、リサーチエージェントによる計画の編集は承認待ちになり、すべての変更は変更フィードに記録され、ファイルが以前のバージョンに戻されます。" src="docs/assets/films/01-file-system.gif" width="820">
-
-### 2. 抽出されたナレッジ
-
-各バージョンを解析・チャンク化し、表を含めて全文検索およびベクトル検索用にインデックス化します。動画では、オプションのナレッジマップ（デフォルトでは無効）が Space の事実をトピックごとにまとめ、同じ人物や企業に言及するファイルを結び付け、重複ファイル 1 つと、置き換えられた契約書 1 つに印を付け、モデルを使わずに表の列を合計します。
-
-<img alt="動画：オプションのナレッジマップが Space の事実をトピックごとにまとめ、同じ人物や企業に言及するファイルを結び付け、重複ファイル 1 つと、置き換えられた契約書 1 つに印を付け、モデルを使わずに表の列を合計し、launch.md のバージョン 2 を引用する事実を返します。" src="docs/assets/films/02-knowledge-base.gif" width="820">
-
-### 3. 来歴付きメモリ
-
-ファイルや会話から抽出した事実はメモリになり、それぞれファイルバージョンと文を引用します。動画では、チャットの発言が、出典を引用するメモリになります。ベルリンからリスボンへの引っ越し後、ベルリンのメモリは履歴に残り、読み取り時にはリスボンが返されます。電話番号のメモリを忘却すると非表示になり、元に戻すこともできます。新しいセッションでは保存された好みが使われます。
-
-<img alt="動画：チャットの発言が、出典を引用するメモリになります。ベルリンからリスボンへの引っ越し後、ベルリンのメモリは履歴に残り、読み取り時にはリスボンが返されます。電話番号を忘れるよう頼むと、元に戻せる形で非表示になります。新しいセッションでは保存された好みが使われます。" src="docs/assets/films/03-memory.gif" width="820">
-
-### 4. コンテキストコンパイラ
-
-1 回の呼び出しで、3 つの層すべてからタスク用の引用付きパックを返します。パックの内容は呼び出し元のアクセス権限で再確認され、トークン予算内に収められます。動画では、タスクのコンテキストが 4,000 トークンの予算を超えており、`POST /v2/retrieval/context` がその予算内に収まるパックを組み立てます。LoCoMo で Claude Haiku が回答した場合、指示・質問・パックを含む回答用プロンプト全体で、質問あたりの入力は会話全体を入れた場合の 31,299 トークンに対して 5,510 トークン、正解率は 86.10% に対して 82.92% でした（[ベンチマーク](#ベンチマーク)）。
-
-<img alt="動画：タスクのコンテキストが 4,000 トークンの予算を超えており、POST /v2/retrieval/context がその予算内に収まる引用付きコンテキストパックを組み立てます。LoCoMo で Claude Haiku が回答した場合、質問あたりの入力は会話全体の 31,299 トークンに対して 5,510 トークン、正解率は 86.10% に対して 82.92% です。" src="docs/assets/films/04-context-compiler.gif" width="820">
-
-### なぜファイル中心なのか
-
-Mirabase はソースファイルを信頼できる唯一の情報源として扱い、そこからバージョン、検索用パッセージ、メモリを派生させます。たとえばポリシーファイルを 14 日から 30 日へ編集した場合、引用文が変わっていないメモリは即座に新バージョンへ移ります。変更された箇所に紐づくメモリは再度蒸留され、1 つのトランザクションで置き換えられます（更新が届かない場合は、デフォルトで 6 時間の猶予期間の後に失効します）。ファイルを削除すると紐づくメモリも非表示になり、復元すれば元に戻ります。完全削除を行うと、別のソースで裏付けられていない限りメモリも削除されます。
-
-動画では、`launch.md` がバージョン 1 として書き込まれてすぐに検索できるようになり、そこから抽出された事実とメモリはバージョン 1 を引用します。"Friday" を "Monday" に書き換えると、変わらなかったメモリはバージョン 2 に移り、"Friday" のメモリは置き換えられます。そのため "When do we ship?" への答えは "Monday" になり、`launch.md` のバージョン 2 が引用されます。
-
-<img alt="動画：launch.md がバージョン 1 として書き込まれ、すぐに検索できるようになります。事実とメモリが抽出され、それぞれがバージョン 1 を引用します。金曜日を月曜日に書き換えると、変わらなかったメモリはバージョン 2 に移り、金曜日のメモリは置き換えられます。そのため、「いつリリースするか」への答えは、launch.md のバージョン 2 を引用した月曜日になります。" src="docs/assets/films/05-files-to-memory.gif" width="820">
-
-### 内部構造
+## 内部構造
 
 - **役割を切り替えられる単一エンジンプロセス。** 1 つの Node.js エンジン（`apps/mirabase-engine`）が `/v2`、`/mcp`、バックグラウンドジョブをすべて処理します。`MIRABASE_ROLE` で `ingest`、`retriever`、`worker` を選択でき、未設定の場合は 3 つすべてを担います。
 - **状態管理とジョブは PostgreSQL に集約。** PostgreSQL がファイル、バージョン、チャンク、メモリ、ジョブキューを保持します。テナント間は行レベルセキュリティで分離され、別途メッセージブローカーを用意する必要はありません。
@@ -274,7 +279,7 @@ LoCoMo（1,540 問）：
 | 想定用途 | 試用と開発。実データには不向き | 小規模チーム、社内ツール | プラットフォームチームを持つ企業 | 自社のクラウドアカウントで運用したいチーム |
 | 構成要素 | エンジン、データベース、小さな埋め込みモデル。原本はローカルボリューム、検索はデータベース内 | エンジン、データベース、ベクトルインデックス、オブジェクトストレージ、任意の TLS プロキシ | API とワーカーのレプリカ。マネージドデータベースとストレージは各自用意 | Fargate サービス、マネージドデータベース、オブジェクトストレージ、ロードバランサー |
 | 起動方法 | [3 つのコマンド](#クイックスタート) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine)（または手順ごとに `init`、`docker compose up -d --wait`、`docker compose run --rm -T bootstrap` の順に実行） | [2 つの Secret を作成後、`helm install`](docs/self-hosting.md#kubernetes) | [スタックをデプロイ後、初回タスクを 3 つ実行](docs/self-hosting.md#aws) |
-| モデル | 小さなローカル埋め込みモデルと代替の回答モデル。キー不要 | 小さなローカル埋め込みモデル。チャットモデルは `./scripts/self-host.sh models` で追加 | `config` で指定するエンドポイント。指定するまでは共通する語による検索 | スタックのパラメーターで指定するエンドポイント。指定するまでは共通する語による検索 |
+| モデル | 小さなローカル埋め込みモデル。回答モデルは `./scripts/setup-models.sh` で選択 | 小さなローカル埋め込みモデル。チャットモデルは `./scripts/self-host.sh models` で追加 | `config` で指定するエンドポイント。指定するまでは共通する語による検索 | スタックのパラメーターで指定するエンドポイント。指定するまでは共通する語による検索 |
 | 制約 | 単一プロセス。密ベクトル検索は検索スコープあたり最大約 50,000 チャンクまで、それを超えるとテキスト検索のみ | 単一マシン。ワーカープロセスの追加が可能 | API とワーカーを個別にスケール可能 | `VectorIndexUrl` 指定時は Kubernetes と同等。未指定時はスターターと同じ密ベクトル検索の上限（スコープあたり約 50,000 チャンク） |
 | ガイド | [スターター](docs/self-hosting.md#starter) | [Docker Compose](docs/self-hosting.md#docker-compose-one-machine) | [Kubernetes](docs/self-hosting.md#kubernetes) | [AWS](docs/self-hosting.md#aws) |
 
@@ -285,14 +290,15 @@ LoCoMo（1,540 問）：
 | macOS、Apple silicon、Docker Desktop | 対応 | メンテナーが動作確認済み（スターターおよび Compose） |
 | Linux x86-64 | 対応 | 変更ごとに CI のクイックスタートジョブで実行 |
 | Linux arm64 | 対応 | arm64 向けイメージをビルド済み。エンドツーエンドは未テスト |
-| Windows 11（WSL 2 と Docker Desktop） | 動作見込み | 未テスト |
+| Windows 11（WSL 2 と Docker Desktop） | 動作見込み | 未テスト。CLI は WSL 2 内で動かします。ネイティブの Windows 版はまだありません（[docs/sdks.md](docs/sdks.md#cli)） |
+| Windows 11（PowerShell と Docker Desktop、スターターのみ） | 動作見込み | スターターについて外部からの報告が 1 件。メンテナーも CI も実行していません |
 | Kubernetes 1.28 以降 | Helm チャート | CI でレンダリングと検証を実施済み。CI は `values-minimal.yaml` のみで kind クラスタにインストール |
 
 </details>
 
 ## Mirabase Cloud
 
-Mirabase Cloud は、同じエンジンと API をホスト型サービスとして [mirabase.io](https://mirabase.io) で提供しています。使い始めるには、[console.mirabase.io](https://console.mirabase.io) に GitHub でサインインして API キーを作成します。SDK、CLI、MCP インストーラーは、別のアドレスを指定しない限り `https://api.mirabase.io` に接続し、MCP クライアントは `https://api.mirabase.io/mcp` に接続します。エンジンは利用状況のテレメトリを一切送信しません。セルフホスティングとホスト型サービスの違いは [docs/editions.md](docs/editions.md) にまとめています。セルフホスト環境は試用版ではありません。自分で設定しない限り、保存容量や月間書き込み数の上限はありません。
+Mirabase Cloud は、同じエンジンと API をホスト型サービスとして [mirabase.io](https://mirabase.io) で提供しています。使い始めるには、[console.mirabase.io](https://console.mirabase.io) に GitHub でサインインして API キーを作成します。SDK、CLI、MCP インストーラーは、別のアドレスを指定しない限り `https://api.mirabase.io` に接続し、MCP クライアントは `https://api.mirabase.io/mcp` に接続します。エンジンは利用状況のテレメトリを一切送信しません。セルフホスティングとホスト型サービスの違いは [docs/editions.md](docs/editions.md) にまとめています。セルフホスト環境は試用版ではありません。自分で設定しない限り、保存容量や月間書き込み数の上限はありません。コードは両者の間でそのまま移せますが、データは Space のエクスポートとインポートによってファイルとしてのみ移ります。Mirabase Cloud とセルフホストのエンジンの間の移行は、まだエンドツーエンドでテストしていません（[移せるもの](docs/editions.md#moving-data-between-deployments)）。
 
 ## インテグレーション
 
@@ -318,20 +324,21 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 - **正式版はまだリリースされていません。** 初回リリースは 0.11.0 になる予定です。それまでの状況は次のとおりです。
   - npm の `@mirabase/sdk` 0.4.0 と PyPI の `mirabase` 0.4.0 はこのリポジトリの公開前にリリースされたもので、このソースより古いものです。SDK はこのチェックアウトからビルドしてください（[docs/sdks.md](docs/sdks.md)）。
-  - CLI と MCP インストーラーは、リリース候補版が npm にあります：`npm install -g @mirabase/cli@next`、`npx @mirabase/mcp@next install`。
+  - CLI と MCP インストーラーは、リリース候補版が npm にあります：`npm install -g @mirabase/cli`、`npx @mirabase/mcp install`。
   - フレームワーク統合と `@mirabase/migrate` は 0.11.0 のリリース候補版が npm と PyPI にあります。ただし SDK 0.11（リリース候補版でも可）が必要で、npm と PyPI には SDK 0.4.0 しかないため、まだそこからはインストールできません。`mirabase-openai-agents` はまだ PyPI にありません。当面は、このチェックアウトからビルドしてください（[integrations/README.md](integrations/README.md)）。
   - エンジンの正式版イメージはまだ公開されていません。Compose ファイルはこのチェックアウトからビルドします。
 - **セルフホスト環境には Web インターフェースがありません。** API、CLI、SDK から操作します。Mirabase Cloud には Web コンソールがあります。
 - **Kubernetes と AWS にはバックアップ用のコマンドがありません。** `./scripts/self-host.sh backup`、`restore`、`doctor` はスターターと単一マシン構成に対応しています。Kubernetes と AWS では、クラウドのスナップショットでバックアップしてください（[セルフホスティング](docs/self-hosting.md#backups)）。
-- **未テストのデプロイ先。** CI は Helm チャートを `values-minimal.yaml` のみで kind クラスタにインストールします。それ以外の値（オブジェクトストレージとベクトルインデックスを使うデフォルト構成など）はクラスタ上でまだ実行されていません。Windows も未テストです。
+- **未テストのデプロイ先。** CI は Helm チャートを `values-minimal.yaml` のみで kind クラスタにインストールします。それ以外の値（オブジェクトストレージとベクトルインデックスを使うデフォルト構成など）はクラスタ上でまだ実行されていません。Windows はスターターについて外部からの報告が 1 件あるだけで、メンテナーも CI も実行していません。
 - **公開中のベンチマークは以前の計測結果です。** [docs/benchmarks.md](docs/benchmarks.md) に記載された数値は、[docs/measuring.md](docs/measuring.md) のすべてのルールをまだ満たしていません。LoCoMo の実行にはホールドアウト分割がなく、評価ハーネスと各問の出力もまだこのリポジトリに含まれていません。この手法に沿った再実行の結果でこれらを置き換えます。
+- **デプロイ間で移せるのはファイルだけです。** Space のエクスポートには、各ファイルがそのパスで最新バージョンとして入ります。`ingest` で追加したテキストや会話、メモリ、バージョン履歴は、Mirabase Cloud とセルフホストのエンジンの間でも、セルフホスト環境どうしの間でも移りません。Mirabase Cloud とセルフホストのエンジンの間の移行は、まだエンドツーエンドでテストしていません（[docs/editions.md](docs/editions.md#moving-data-between-deployments)）。
 - **API は 1.0 未満です。** マイナーバージョン間で変更される可能性があります（[docs/versioning.md](docs/versioning.md)）。
 
 </details>
 
 ## ロードマップと機能リクエスト
 
-次に何を作るべきか教えてください。公開ロードマップ [mirabase.io/roadmap](https://mirabase.io/roadmap) では、進行中のもの、計画中のもの、コミュニティから要望されたものを確認でき、望む方向性に投票できます。すでに決まっている方向性は [docs/roadmap.md](docs/roadmap.md) にあります。
+次に何を作るべきか教えてください。公開ロードマップ [mirabase.io/roadmap](https://mirabase.io/roadmap) では、進行中のものと計画中のものを確認できます。投票機能はまもなくそこで始まります。それまでは [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) でアイデアに賛成票を入れるか、新しいアイデアを投稿してください。すでに決まっている方向性は [docs/roadmap.md](docs/roadmap.md) にあります。
 
 - **機能をリクエストする:** [Feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml) を作成してください。まず解決したい課題を、次に Mirabase にしてほしいことを書いてください。
 - **まだアイデアの段階なら:** [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) でディスカッションを始めてください。
@@ -345,7 +352,7 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 - 質問、アイデア、事例共有: [Discussions](https://github.com/mirabase/mirabase/discussions)
 - バグ報告と機能要望: [Issues](https://github.com/mirabase/mirabase/issues)
-- セキュリティ報告: [SECURITY.md](SECURITY.md)（公開 Issue には投稿しないでください）
+- セキュリティ報告: [SECURITY.md](SECURITY.md)（公開 Issue には投稿しないでください）。保存されたコンテンツがエージェントに及ぼしうる影響: [docs/security-model.md](docs/security-model.md)
 - ユーザーやメンテナーとのチャット: [Discord](https://discord.gg/6ABG3vbdn5)
 - mirabase.io とコンソールのデザイントークン、コンポーネント、スタイルガイド: [mirabase/design-system](https://github.com/mirabase/design-system)
 - コントリビュート関連: [CONTRIBUTING.md](CONTRIBUTING.md) · [行動規範](CODE_OF_CONDUCT.md) · [ガバナンス](GOVERNANCE.md)

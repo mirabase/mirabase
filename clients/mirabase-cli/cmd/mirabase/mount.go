@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -48,12 +49,21 @@ func clearStaleMount(dir string) {
 	}
 }
 
+// mountFailedHint says what a failed mount usually lacks. go-fuse mounts on macOS through macFUSE's mount helper and
+// cannot use FUSE-T, which is the other FUSE that people install on a Mac.
+func mountFailedHint(goos string) string {
+	if goos == "darwin" {
+		return "install macFUSE (FUSE-T is not supported), or use mirabase sync"
+	}
+	return "without /dev/fuse or CAP_SYS_ADMIN, use mirabase sync"
+}
+
 func cmdMount(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("mount", flag.ExitOnError)
 	space := fs.String("space", envDefault("MIRABASE_SPACE"), "Space id, ext:<id> or default (env MIRABASE_SPACE)")
 	branch := fs.String("branch", "", "branch id to mount; without it a new branch is created and remembered for <dir>")
 	ro := fs.Bool("read-only", false, "mount read-only")
-	setUsage(fs, "Usage: mirabase mount <dir> --space s [--branch b] [--read-only]\n\nMount a branch of the Space at <dir> with FUSE (Linux: fuse3; macOS: macFUSE or FUSE-T, not yet tested).\nUnmount with mirabase unmount <dir>. Without FUSE, use mirabase sync.")
+	setUsage(fs, "Usage: mirabase mount <dir> --space s [--branch b] [--read-only]\n\nMount a branch of the Space at <dir> with FUSE (Linux: fuse3; macOS: macFUSE, not yet tested there;\nFUSE-T is not supported).\nUnmount with mirabase unmount <dir>. Without FUSE, use mirabase sync.")
 	pos := parseFlags(fs, args)
 	if len(pos) != 1 || *space == "" {
 		return errors.New("usage: mirabase mount <dir> --space s [--branch b] [--read-only]")
@@ -83,7 +93,7 @@ func cmdMount(ctx context.Context, args []string) error {
 	}
 	srv, err := fusefs.Mount(m.Dir, w, *ro)
 	if err != nil {
-		return fmt.Errorf("mount failed (without /dev/fuse or CAP_SYS_ADMIN, use mirabase sync): %w", err)
+		return fmt.Errorf("mount failed (%s): %w", mountFailedHint(runtime.GOOS), err)
 	}
 	logx.Printf("mounted %s (branch %s)", m.Dir, m.Branch)
 	done := make(chan struct{})

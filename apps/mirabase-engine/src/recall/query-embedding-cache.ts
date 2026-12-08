@@ -137,6 +137,42 @@ export function startEarlyQueryEmbedding(embedder: QueryEmbedder, query: string,
   return { cancel }
 }
 
+/**
+ * How long retrieval waits for a query embedding before going on without it (`MIRABASE_QUERY_EMBED_WAIT_MS`, 100 to
+ * 120000). Unset, or any other value: it waits as long as the request does, as it always has.
+ *
+ * For an embedder that can be slower than the retrieval deadline: one shared with indexing, or a model on the CPU, where
+ * a question queued behind an import took longer than the 5 s a search has and every search answered 504. With the wait
+ * set, the lexical branches answer alone and the response says so (`partial: true`).
+ */
+export function queryEmbedWaitMs(env: Readonly<Record<string, string | undefined>>): number | undefined {
+  const raw = env["MIRABASE_QUERY_EMBED_WAIT_MS"]?.trim()
+  if (raw === undefined || raw === "") return undefined
+  const value = Number(raw)
+  return Number.isInteger(value) && value >= 100 && value <= 120_000 ? value : undefined
+}
+
+export const QUERY_EMBED_SLOW = Symbol("query_embed_slow")
+
+/**
+ * The request's result, or `QUERY_EMBED_SLOW` once `waitMs` has passed. The request is not cancelled: it is one short
+ * text, and through `embedQueryShared` its vector serves the caller's retry from the cache. Without a wait this is the
+ * request itself.
+ */
+export async function withinQueryEmbedWait<T>(request: Promise<T>, waitMs: number | undefined): Promise<T | typeof QUERY_EMBED_SLOW> {
+  if (waitMs === undefined) return request
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const waited = new Promise<typeof QUERY_EMBED_SLOW>((resolve) => {
+    timer = setTimeout(() => resolve(QUERY_EMBED_SLOW), waitMs)
+    timer.unref?.()
+  })
+  try {
+    return await Promise.race([request, waited])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Tests only: clears the cache so that cases do not affect each other. */
 export function clearQueryEmbeddingCache(): void {
   cache.clear()

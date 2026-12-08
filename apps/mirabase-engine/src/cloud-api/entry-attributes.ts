@@ -79,13 +79,24 @@ export function firstAttributeField(attributes: EntryAttributes): "occurred_at" 
   return attributes.labels !== undefined ? "metadata" : "memory_exclude"
 }
 
-/** These attributes are stored on the entry, and a file on a branch has no entry until it is merged. */
-export function attributesNeedMain(attributes: EntryAttributes, prefix = ""): EngineError {
-  return new EngineError(
-    "validation_error", 422,
-    "occurred_at, metadata and memory_exclude are recorded on main only; set them after the branch is merged",
-    `${prefix}${firstAttributeField(attributes)}`,
-  )
+/**
+ * The part of the attributes a branch write keeps. A file on a branch has no entry until it is merged, so metadata and
+ * `memory_exclude` (entry state that governs reads and distillation) are refused. The time is kept on the branch node
+ * (`branch_nodes.occurred_at`) and the merge lands it on the entry, so `mirabase sync` can carry each file's own time.
+ */
+export function branchOccurredAt(attributes: EntryAttributes | undefined, prefix = ""): string | undefined {
+  if (attributes === undefined) return undefined
+  if (attributes.labels !== undefined || attributes.memoryExclude !== undefined) {
+    throw new EngineError(
+      "validation_error", 422,
+      "metadata and memory_exclude are recorded on main only; set them after the branch is merged",
+      `${prefix}${attributes.labels !== undefined ? "metadata" : "memory_exclude"}`,
+    )
+  }
+  if (attributes.occurredAt === null) {
+    throw new EngineError("validation_error", 422, "a branch write cannot clear occurred_at; leave it out to keep the time", `${prefix}occurred_at`)
+  }
+  return attributes.occurredAt
 }
 
 /**

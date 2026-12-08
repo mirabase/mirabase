@@ -1,0 +1,34 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mirabase/mirabase",
+  "title": "Mirabase",
+  "description": "A file system, a knowledge base and long-term memory for AI agents, on Mirabase Cloud",
+  "version": "0.11.0-rc.3",
+  "websiteUrl": "https://mirabase.io",
+  "repository": {
+    "url": "https://github.com/mirabase/mirabase",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.mirabase.io/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "A Mirabase API key, sent as a bearer token. Create one at https://console.mirabase.io",
+          "value": "Bearer {api_key}",
+          "isRequired": true,
+          "isSecret": true,
+          "variables": {
+            "api_key": {
+              "description": "The API key (mb_live_...)",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -43,6 +43,9 @@ type Op struct {
 	// Created means the server did not have this path when the write was made, so a delete that follows cancels it
 	// outright.
 	Created bool `json:"created,omitempty"`
+	// OccurredAt is the local file's modification time (RFC 3339, UTC), sent as occurred_at so that time questions
+	// ("recently", "last week") tell imported files apart. Empty for writes through the mount, whose time is the write.
+	OccurredAt string `json:"occurred_at,omitempty"`
 }
 
 type record struct {

@@ -54,6 +54,11 @@ export type BranchNode = CaptureOriginRow & {
   readonly link_target: string | null
   readonly base_entry_id: string | null
   readonly base_version_id: string | null
+  /**
+   * The time the file's content happened, as the last write that gave one said (`occurred_at` on the write). A merge
+   * lands it on the Entry. NULL when no write gave one.
+   */
+  readonly occurred_at: string | null
   readonly updated_at: string
 }
 
@@ -66,10 +71,12 @@ const BRANCH_COLUMNS = `
   b.expires_at <= now() AS expired`
 
 const NODE_COPY_COLUMNS = `path_key, parent_key, path, path_norm, op, kind, l0_path, object_ref, sha256, size_bytes, mode,
-  media_type, link_target, base_entry_id, base_version_id, updated_by, updated_at`
+  media_type, link_target, base_entry_id, base_version_id, occurred_at, updated_by, updated_at`
 
 const NODE_READ_COLUMNS = `path_key, parent_key, path, path_norm, op, kind, l0_path, object_ref, sha256, size_bytes, mode,
-  media_type, link_target, base_entry_id, base_version_id, ${utcTimestampText("updated_at")} AS updated_at`
+  media_type, link_target, base_entry_id, base_version_id,
+  CASE WHEN occurred_at IS NULL THEN NULL ELSE ${utcTimestampText("occurred_at")} END AS occurred_at,
+  ${utcTimestampText("updated_at")} AS updated_at`
 
 export function pathKeyOf(path: ParsedPath): string {
   return pathDigest(path)
@@ -353,12 +360,15 @@ export type NodeWrite = {
   readonly linkTarget?: string | null
   readonly baseEntryId: string | null
   readonly baseVersionId: string | null
+  /** Only for a file. Undefined or null keeps the time an earlier write of this path gave. */
+  readonly occurredAt?: string | null
 }
 
 /**
  * Writes a row and increments the branch sequence in one statement. This also extends the expiry, which counts from the
  * last write. A repeated write to the same path keeps the base: `base_version_id` is recorded only on the first write
- * and is what merge uses to detect conflicts.
+ * and is what merge uses to detect conflicts. A file write without a time keeps the time an earlier write gave; anything
+ * else (a directory, a symlink, a whiteout) has none.
  */
 export async function upsertNode(
   tx: Transaction,
@@ -375,19 +385,39 @@ export async function upsertNode(
      )
      INSERT INTO branch_nodes (tenant, branch_id, path_key, parent_key, path, path_norm, op, kind, l0_path, object_ref,
                                sha256, size_bytes, mode, media_type, link_target, base_entry_id, base_version_id,
-                               updated_by, change_seq)
-     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::bigint, $13, $14, $15, $16, $17, $18, seq.change_seq FROM seq
+                               updated_by, change_seq, occurred_at)
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::bigint, $13, $14, $15, $16, $17, $18, seq.change_seq,
+            $19::timestamptz FROM seq
      ON CONFLICT (tenant, branch_id, path_key) DO UPDATE
        SET path = EXCLUDED.path, op = EXCLUDED.op, kind = EXCLUDED.kind, l0_path = EXCLUDED.l0_path,
            object_ref = EXCLUDED.object_ref, sha256 = EXCLUDED.sha256, size_bytes = EXCLUDED.size_bytes,
            mode = EXCLUDED.mode, media_type = EXCLUDED.media_type, link_target = EXCLUDED.link_target,
-           updated_by = EXCLUDED.updated_by, updated_at = now(), change_seq = EXCLUDED.change_seq`,
+           updated_by = EXCLUDED.updated_by, updated_at = now(), change_seq = EXCLUDED.change_seq,
+           occurred_at = CASE WHEN EXCLUDED.op = 'put' AND EXCLUDED.kind = 'file'
+                              THEN COALESCE(EXCLUDED.occurred_at, branch_nodes.occurred_at) END`,
     [
       input.tenantId, input.branchId, pathKeyOf(node.path), pathDigest(parentPath(node.path)), node.display, pathNormOf(node.path),
       node.op, node.kind, node.origin?.l0_path ?? null, node.origin?.object_ref ?? null,
       node.sha256 ?? null, node.sizeBytes ?? null, node.mode ?? null, node.mediaType ?? null, node.linkTarget ?? null,
       node.baseEntryId, node.baseVersionId, input.principalId,
+      node.op === "put" && node.kind === "file" ? node.occurredAt ?? null : null,
     ],
+  )
+}
+
+/**
+ * Gives a file node a time without touching its content: a write of the same bytes that names a time. Not a change of
+ * the tree, so the branch sequence does not move.
+ */
+export async function setNodeOccurredAt(
+  tx: Transaction,
+  input: { readonly tenantId: string; readonly branchId: string; readonly path: ParsedPath; readonly occurredAt: string },
+): Promise<void> {
+  await tx.query(
+    `UPDATE branch_nodes SET occurred_at = $4::timestamptz
+      WHERE tenant = $1 AND branch_id = $2 AND path_key = $3 AND op = 'put' AND kind = 'file'
+        AND occurred_at IS DISTINCT FROM $4::timestamptz`,
+    [input.tenantId, input.branchId, pathKeyOf(input.path), input.occurredAt],
   )
 }
 

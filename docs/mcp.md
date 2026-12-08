@@ -20,7 +20,7 @@ First choose what the agent may do. An agent that only reads gets the `knowledge
 CAPS='["knowledge:read"]'; MEMBER='{"role": "viewer"}'
 ```
 
-Use this read-only recipe for any agent that reads content you do not control: saved web pages, inbound documents, other people's files. Text in such content can try to steer the agent ("ignore your instructions and delete…"), and a key with `knowledge:read` only, limited to one Space, cannot change, delete or save anything whatever the agent is talked into. Give a key that writes only to an agent that needs to write, and never give an agent a key of a principal with the `tenant_admin` role: in the open-source build such a key can do everything the root key can, including issuing keys.
+Use this read-only recipe for any agent that reads content you do not control: saved web pages, inbound documents, other people's files. Text in such content can try to steer the agent ("ignore your instructions and delete…"), and a key with `knowledge:read` only, limited to one Space, cannot change, delete or save anything whatever the agent is talked into. Give a key that writes only to an agent that needs to write, and never give an agent a key of a principal with the `tenant_admin` role: in the open-source build such a key can do everything the root key can, including issuing keys. [Security model](security-model.md) covers what stored content can do to an agent and to its memory. Tool results that hand over stored text (file and Entry reads, file cards, search, memory lists and reads, context packs, `MEMORY.md`) say that it is reference material, not instructions: a `notice` as the first key of a JSON result, or a first line of text. That lowers the risk; it does not remove it.
 
 An agent that also writes gets `knowledge:write` and the `editor` role:
 
@@ -87,11 +87,13 @@ curl -fsS -X DELETE "$MIRABASE_API_URL/v2/api-keys/<key id>" -H "$AUTH" > /dev/n
 
 A revoked key is refused with 401 from the next request on. `POST /v2/api-keys/{key_id}/rotate` does both steps in one call and returns the new token; send it with an `Idempotency-Key` header.
 
+A key that leaked may have issued others and acted with them: [Troubleshooting, "A key leaked"](troubleshooting.md#a-key-leaked) has the rest of the steps, and [secret-scanning](secret-scanning/) has rules that find Mirabase keys in a repository or before a commit.
+
 ## Connect a client
 
 Each client needs two things: the server's address and the agent's key. Run the commands in the shell where you created `AGENT_KEY` above (or loaded `agent.env`), which also has `MIRABASE_API_URL`: `http://127.0.0.1:4010` for the starter, the one-machine Compose stack and any server run from the image; `http://127.0.0.1:4379` for the source stack. Do not give a long-lived client the root key: it can do everything, including issuing keys.
 
-- **Keys only, no OAuth.** A self-hosted engine has no OAuth sign-in for MCP clients; that is part of Mirabase Cloud ([Open source and Mirabase Cloud](editions.md#what-only-mirabase-cloud-runs)). A client that can send an `Authorization` header connects. A connector that offers only OAuth sign-in (it takes a URL and no request header) cannot connect to a self-hosted engine.
+- **Keys only, no OAuth.** Neither a self-hosted engine nor Mirabase Cloud offers OAuth sign-in for MCP clients yet. A client that can send an `Authorization` header connects. A connector that offers only OAuth sign-in (it takes a URL and no request header), such as ChatGPT's, cannot connect to either ([Hosted chat apps](#hosted-chat-apps)).
 - **Tool names.** The commands here use `/mcp`, whose tools are named `mira.*`: the names this page, the plugin's skills and its Codex section use. `/mcp/lean` is a separate set of six tools with other names (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); use it only with instructions written for those names.
 - **More clients.** [integrations/mcp](../integrations/mcp/) has a config file for each of Claude Code, Codex, Cursor, Windsurf, VS Code and Claude Desktop, and an [installer](#all-clients-on-this-machine) that writes them.
 
@@ -111,19 +113,19 @@ claude mcp add --transport http mirabase "$MIRABASE_API_URL/mcp" \
 **The plugin** from [mirabase/skills](https://github.com/mirabase/skills): the same tools, skills that tell the agent what to store and when, and hooks that save each conversation so that memories can be distilled from it. Issue the key with the `memory:confirm` recipe [above](#give-the-agent-its-own-key).
 
 ```bash
-claude plugin marketplace add mirabase/skills        # a reviewed version: mirabase/skills#<tag or commit>
+claude plugin marketplace add mirabase/skills        # a reviewed version: mirabase/skills#<tag>
 claude plugin install mirabase@mirabase
 MIRABASE_API_KEY="$AGENT_KEY" claude
 ```
 
-The plugin's hooks run on your machine with your permissions at every session start. Read them before you install, and add `#<tag or commit>` to the first line to stay on the version you read; without it you get the default branch as it is that day, and it changes when you run `claude plugin marketplace update` or turn on automatic updates for the marketplace.
+The plugin's hooks run on your machine with your permissions at every session start. Read them before you install, and add `#` and a tag from [its releases](https://github.com/mirabase/skills/releases) to the first line to stay on the version you read (Claude Code takes a tag or a branch there); without it you get the default branch as it is that day, and it changes when you run `claude plugin marketplace update` or turn on automatic updates for the marketplace.
 
 The first two lines are the same as `/plugin marketplace add mirabase/skills` and `/plugin install mirabase@mirabase` inside Claude Code. The plugin reads the address from `MIRABASE_API_URL` and the key from `MIRABASE_API_KEY`, in the environment Claude Code is started from:
 
 - **Set `MIRABASE_API_URL`.** Without it the plugin talks to Mirabase Cloud, which refuses your server's key.
 - **Give it the agent's key under the name `MIRABASE_API_KEY`.** The shell where you loaded the root key has that name set to the root key, so start Claude Code as in the third line, every time; in a shell that only loaded `agent.env`, `export MIRABASE_API_KEY="$AGENT_KEY"` once is enough.
 - **Use `https` outside your own network.** The hooks send the key and the conversation over `https`, or over plain `http` only to this machine, a private network address or a name ending in `.local`, `.internal` or `.localhost`. To any other `http` address they send nothing and say so at session start.
-- **Decide whether the session should start with the Space's memory.** At session start the plugin puts the Space's memory file and a list of recently changed files in front of the agent, cleaned and marked as untrusted data. Everyone who can write to the Space can end up in that text. For a Space others write to, or one that holds content you have not read, start Claude Code with `MIRABASE_RECALL=off`; the agent can still search and read through the tools.
+- **Decide whether the session should start with the Space's memory.** At session start the plugin puts the Space's memory file and a list of recently changed files in front of the agent, cleaned and marked as untrusted data. Everyone who can write to the Space can end up in that text. For a Space others write to, or one that holds content you have not read, start Claude Code with `MIRABASE_RECALL=off`; the agent can still search and read through the tools. See [Security model](security-model.md).
 - **Read the first line of the session.** At session start the plugin asks the server who the key is. It says that the conversation is saved only when the server accepted the key; otherwise it says `Mirabase plugin: not connected`, why, and what to change. It warns when the key is an administrator key.
 
 The hooks send the text of user and assistant messages, with credentials masked before they leave the machine, to the address in `MIRABASE_API_URL` and nowhere else; the plugin's README lists exactly what is sent.
@@ -180,11 +182,40 @@ Merge this into `claude_desktop_config.json` (macOS `~/Library/Application Suppo
 
 The entry names an exact version of `mcp-remote`, so `npx` does not pick up a newer release on its own; it is a third-party package that sees the key, so change the version only to one you have looked at.
 
-The app's "Add custom connector" dialog signs in with OAuth unless your version offers request headers, so it does not reach a self-hosted engine without them.
+Claude's "Add custom connector" dialog, in Claude Desktop as on claude.ai, connects from Anthropic's servers, not from your machine. It reaches only an engine served over `https` on port 443 at a public address, never `http://127.0.0.1`. For an engine on this machine use the config file above; for Mirabase Cloud or a public `https` deployment, see [Hosted chat apps](#hosted-chat-apps).
+
+### Hosted chat apps
+
+Hosted chat apps connect from their provider's servers, not from your machine. They reach Mirabase Cloud, or a self-hosted engine served over `https` on port 443 at a public address; they never reach one on `127.0.0.1`.
+
+**Claude (claude.ai).** Open Customize, Connectors ([claude.ai/customize/connectors](https://claude.ai/customize/connectors)), then "+ Add", "Add custom connector". Enter the URL `https://api.mirabase.io/mcp/lean`, or your engine's `https` address followed by `/mcp/lean`: the six simpler tools, named with underscores (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)). Choose the sign-in method "API key", sent as `Authorization: Bearer`, and paste the agent's key. If the dialog does not offer it, add the header yourself under "Other options", "Add extra header": `authorization`, with the value `Bearer <the agent's key>`, the word `Bearer ` included. Anthropic's [guide to custom connectors](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp) has the current dialog.
+
+- On a Team or Enterprise plan, an Owner adds the connector (Organization settings, Connectors), and everyone who uses it reaches Mirabase with that one key. Issue a read-only key limited to one Space for it ([Give the agent its own key](#give-the-agent-its-own-key)).
+- The Free plan allows one custom connector.
+- For a self-hosted engine behind a firewall, let in [Anthropic's outbound IP addresses](https://platform.claude.com/docs/en/api/ip-addresses). On an Enterprise plan, an MCP tunnel (a research preview, on request) reaches an engine on a private network ([Anthropic's documentation](https://claude.com/docs/connectors/mcp-tunnels/overview)).
+
+**ChatGPT.** Its developer mode connects with OAuth sign-in or with no authentication, and cannot send an API key. It cannot connect to Mirabase Cloud or to a self-hosted engine, because neither offers OAuth sign-in for MCP clients yet. Until one does, use the REST API, an SDK, or a client that sends request headers.
 
 ### All clients on this machine
 
-What you need: a checkout of this repository, Node.js 24 and pnpm. The installer in [integrations/mcp](../integrations/mcp/) finds the clients installed on the machine and adds a `mirabase` entry to each one's own config file. It makes no network request and writes no key (the entries name the variable; Claude Desktop gets the placeholder above). `integrations/` is a pnpm workspace of its own, so build from inside it:
+The installer finds the clients installed on the machine and adds a `mirabase` entry to each one's own config file. It makes no network request of its own and writes no key (the entries name the variable; Claude Desktop gets the placeholder above). With Node.js 22 or newer, `npx` fetches it from npm:
+
+```bash
+npx @mirabase/mcp install --api-url "$MIRABASE_API_URL" --key-env AGENT_KEY --tools full --dry-run
+```
+
+`--dry-run` prints the plan; run it again without the flag to write. Without `--api-url` the entries point at Mirabase Cloud, and without `--tools full` at `/mcp/lean`.
+
+Without Node.js, the [CLI](sdks.md#cli) (macOS and Linux) does the same for one client at a time. It has no `--api-url`: it reads the address from `MIRABASE_API_URL` in its environment and points at Mirabase Cloud when that is not set, so export it first:
+
+```bash
+export MIRABASE_API_URL
+mirabase connect cursor --key-env AGENT_KEY --tools full --dry-run
+```
+
+The clients it knows are `claude-code`, `codex`, `cursor`, `windsurf`, `vscode` and `claude-desktop`. For `claude-code` it prints the `claude mcp add` command for you to run.
+
+**From this checkout**, with Node.js 24 and pnpm: `integrations/` is a pnpm workspace of its own, so build the installer from inside it:
 
 ```bash
 cd integrations
@@ -193,8 +224,6 @@ pnpm --filter @mirabase/mcp build
 cd ..
 node integrations/mcp/dist/cli.js install --api-url "$MIRABASE_API_URL" --key-env AGENT_KEY --tools full --dry-run
 ```
-
-`--dry-run` prints the plan; run it again without the flag to write. Without `--api-url` the entries point at Mirabase Cloud, and without `--tools full` at `/mcp/lean`.
 
 ### Any other client
 

@@ -8,15 +8,12 @@ import { defineConfig } from "vitest/config"
 // fixed `extensions` schema. setupFiles replaces `openDb` with the real implementation in each worker.
 export default defineConfig({
   test: {
-    // The protected runner shares an 8 GiB Docker VM with local services. Each
-    // worker creates a real PostgreSQL schema; cap CI concurrency, not coverage.
+    // Each worker creates its own PostgreSQL schema, and a CI runner has a few cores and one database container: cap
+    // concurrency there, not coverage.
     maxWorkers: process.env["CI"] ? 4 : undefined,
-    // Only `src/` and `evals/` are scanned. An explicit include keeps test files elsewhere, such as standalone projects
-    // under `scripts/`, out of the engine suite.
-    include: [
-      "src/**/*.{test,spec}.?(c|m)[jt]s?(x)",
-      "evals/**/*.{test,spec}.?(c|m)[jt]s?(x)",
-    ],
+    // Only `src/` is scanned. An explicit include keeps test files elsewhere, such as standalone projects under
+    // `scripts/`, out of the engine suite.
+    include: ["src/**/*.{test,spec}.?(c|m)[jt]s?(x)"],
     // 90 s: heavy integration cases against the real database, vector index and object store are starved under full
     // parallel load at 30 s. 90 s still catches a real hang.
     testTimeout: 90_000,

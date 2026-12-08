@@ -8,7 +8,7 @@ One API for files, knowledge and memory. This package is the client for the Mira
 - Source code and self-hosting: https://github.com/mirabase/mirabase
 - For agents and models: https://api.mirabase.io/llms.txt
 
-**Status: pre-release.** `npm install @mirabase/sdk` installs 0.4.0, which was published before this repository and is older than this code. Until 0.11.0-rc.3 is published, build the SDK from this repository; its API can change until then. See [Install](#install).
+**Status: pre-release.** `npm install @mirabase/sdk` installs 0.4.0, which was published before this repository and is older than this code. If 0.11.0-rc.3 is not on npm yet, build the SDK from this repository. See [Install](#install).
 
 ## Quick start
 
@@ -31,14 +31,14 @@ text inside `<mirabase_context>` tags, and `mb.forget(id)` removes one memory by
 
 Node.js 20.3 or newer; ESM only, no runtime dependencies. The type declarations use `fetch`, `AbortSignal` and `Blob`: TypeScript projects need `"lib": ["DOM"]` or `@types/node`.
 
-Until 0.11.0-rc.3 is published, build it from a checkout of this repository (Node.js 24 and pnpm) and install it into your project:
+If 0.11.0-rc.3 is not on npm yet, build it from a checkout of this repository (Node.js 24 and pnpm) and install it into your project:
 
 ```sh
 cd /path/to/mirabase && corepack enable pnpm && pnpm install && pnpm --filter @mirabase/sdk build
 cd /path/to/your-project && npm install /path/to/mirabase/sdk
 ```
 
-From 0.11.0-rc.3 on: `npm install @mirabase/sdk@0.11.0-rc.3` (today `npm install @mirabase/sdk` installs the older 0.4.0).
+From 0.11.0-rc.3 on: `npm install @mirabase/sdk@0.11.0-rc.3` (`npm install @mirabase/sdk` installs the older 0.4.0).
 
 Against the starter or another self-hosted server, pass `baseUrl`, for example `new Mirabase({ baseUrl: "http://127.0.0.1:4010" })` (the source stack listens on 4379).
 
@@ -199,6 +199,10 @@ for await (const memory of mb.memories.list({ entry: receipt.entry_id })) consol
 
 One call stores the batch as one Entry, and memories are distilled from it afterwards. It is
 `mb.entries.ingest({ kind: "conversation", ... })` under another name.
+
+`mb.memories` reads and edits the memories themselves. `mb.memory` is the optional machinery around them, on servers
+that turn it on: `settings`, `dreams` and `proposals` for consolidation, which proposes merges and corrections for
+review, and `graph` for the links between memories.
 
 Distillation runs in the background once the conversation is searchable, and starts about half a minute later so
 that a burst of writes costs one model call; with the model's time, memories usually exist 30 to 60 seconds after the

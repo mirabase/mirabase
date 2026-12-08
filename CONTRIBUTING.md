@@ -6,7 +6,7 @@ Thank you for helping. This guide covers how to report problems, how to propose 
 
 - **Report a bug.** [Open a bug report](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml) with the smallest steps that reproduce it.
 - **Ask for a feature.** [Open a feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml). Describe the problem first, then the API you would like.
-- **Pick up an issue.** Issues labeled [`good first issue`](https://github.com/mirabase/mirabase/labels/good%20first%20issue) are small and well described; [`help wanted`](https://github.com/mirabase/mirabase/labels/help%20wanted) ones are larger. See [Your first contribution](#your-first-contribution).
+- **Pick up an issue.** Issues labeled [`good first issue`](https://github.com/mirabase/mirabase/labels/good%20first%20issue) are small and well described ([docs/community/good-first-issues.md](docs/community/good-first-issues.md) lists the first batch); [`help wanted`](https://github.com/mirabase/mirabase/labels/help%20wanted) ones are larger. See [Your first contribution](#your-first-contribution).
 - **Fix the docs.** Small fixes can go straight to a pull request.
 - **Ask a question.** Use [Discussions](https://github.com/mirabase/mirabase/discussions), or chat with users and maintainers on [Discord](https://discord.gg/6ABG3vbdn5). [SUPPORT.md](SUPPORT.md) lists where each kind of question goes.
 - **Report a vulnerability.** Follow [SECURITY.md](SECURITY.md). Do not open a public issue.
@@ -121,11 +121,11 @@ pnpm build
 ./scripts/setup-hooks.sh
 ```
 
-The root `.env` is for Docker Compose and for running the engine by hand. Compose reads it for the variables in `compose.quickstart.yml` and `docker-compose.yml` (for example `LLM_BASE_URL` for the starter's model, `MIRABASE_PORT`, `MIRABASE_DOMAIN`), and `set -a; . ./.env; set +a` loads it into a shell. Every line of `.env.example` is commented out, so a fresh copy changes nothing: the starter still uses its stand-in model and offline embeddings. A line you uncomment does take effect in the starter when Compose passes that variable on; [docs/configuration.md](docs/configuration.md#where-to-put-settings) says which file each stack reads.
+The root `.env` is for Docker Compose and for running the engine by hand. Compose reads it for the variables in `compose.quickstart.yml` and `docker-compose.yml` (for example `LLM_BASE_URL` for the starter's model, `MIRABASE_PORT`, `MIRABASE_DOMAIN`), and `set -a; . ./.env; set +a` loads it into a shell. Every line of `.env.example` is commented out, so a fresh copy changes nothing: the starter still has no answer model and uses its bundled embedding model. A line you uncomment does take effect in the starter when Compose passes that variable on; [docs/configuration.md](docs/configuration.md#where-to-put-settings) says which file each stack reads.
 
 ## Run Mirabase locally
 
-To try Mirabase or to test a client change (SDK, CLI, plugin, examples) against a real engine, the starter is enough. It needs no Node.js (the first start builds the engine image from this checkout in Docker and takes 10 to 15 minutes; add `--build` to run your local changes) and has a stand-in model, so no model key either:
+To try Mirabase or to test a client change (SDK, CLI, plugin, examples) against a real engine, the starter is enough. It needs no Node.js (the first start builds the engine image from this checkout in Docker and takes 10 to 15 minutes; add `--build` to run your local changes) and no model key. It chooses no answer model: for the examples and for a test that needs answers or memories, `./scripts/setup-models.sh --provider stand-in` connects the stand-in (not a language model; it quotes sentences back):
 
 ```bash
 docker compose -f compose.quickstart.yml up -d --wait
@@ -199,10 +199,11 @@ Run at least the line for every area you changed, plus `pnpm lint` and `pnpm typ
 | `packages/*` | `pnpm test:packages` | |
 | Engine code (`apps/mirabase-engine/`) | `pnpm test:unit`, then the related files with the test stack (`pnpm test:stack:up`, then `pnpm --filter @mirabase/engine test src/<dir>/<file>.test.ts`) | Docker |
 | Engine routes, migrations, retrieval | `pnpm test:integration` | Docker, a while |
+| The object store adapter (`apps/mirabase-engine/src/object-store/`) | With the test stack up (`pnpm test:stack:up`): `./scripts/dev-certs.sh`, `docker compose -f docker-compose.object-store-test.yml up -d --wait objects` and `docker compose -f docker-compose.object-store-test.yml run --rm bucket`, then `MIRABASE_TEST_S3_LENIENT_STORE=1 pnpm --filter @mirabase/engine test src/object-store/s3-live.test.ts` | Docker |
 | TypeScript SDK (`sdk/`) | `pnpm test:sdk` | |
 | Python SDK (`sdk-python/`) | `pnpm test:python` | Python 3.11+ |
 | CLI (`clients/mirabase-cli/`) | `pnpm test:go`, and `gofmt -l .` prints nothing | Go |
-| Go SDK (`sdk-go/`) | `(cd sdk-go && go test ./...)` | Go |
+| Go SDK (`sdk-go/`) | `(cd sdk-go && go test ./...)`, and `gofmt -l .` prints nothing there | Go |
 | Integrations (`integrations/`) | `cd integrations && pnpm install && pnpm sdk && pnpm -r test` (and `pnpm test:python` for the Python ones) | |
 | Examples (`examples/`) | Run the example against the starter, as its README says | Docker |
 | Deployment files (`deploy/`, Compose files) | `docker compose -f <file> config`; for the chart `helm lint deploy/helm/mirabase` | Docker, Helm |

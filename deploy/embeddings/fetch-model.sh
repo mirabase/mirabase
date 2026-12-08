@@ -1,11 +1,14 @@
 #!/bin/sh
-# Runs once before the `embeddings` service of compose.quickstart.yml and docker-compose.yml, in the curl image:
-# downloads the bundled embedding model into the `models` volume and checks its SHA-256. A file that is already there
-# and matches is kept, so later starts need no network; an interrupted download continues where it stopped.
+# Runs once before the `embeddings` service of compose.quickstart.yml and docker-compose.yml, and before the model
+# server of the Helm chart (`embeddings.enabled`), in the curl image: downloads the bundled embedding model into the
+# `models` volume and checks its SHA-256. A file that is already there and matches is kept, so later starts need no
+# network; an interrupted download continues where it stopped.
 #
 # The bundled model is used only when the engine is configured for it (MIRABASE_EMBEDDING=local with
 # MIRABASE_EMBED_URL on the `embeddings` service). With any other embedding setting nothing is downloaded and the
-# `embeddings` container idles (`/models/.unused` tells it so).
+# `embeddings` container idles (`/models/.unused` tells it so). The Helm chart sets FETCH_ALWAYS=1 instead: its model
+# server exists only when the engine uses it, under a Service name of its own (deploy/helm/mirabase/files/ holds a copy
+# of this file, because a chart can only read files in its own folder).
 #
 # Sources: the pinned copies in MODEL_SOURCES, tried in order (Hugging Face, then ModelScope). A source that fails, or
 # that stays under 100 KiB/s for a minute while another is left to try, hands over to the next one, and the partial
@@ -17,14 +20,18 @@ set -eu
 dir=/models
 file="$dir/$MODEL_FILE"
 
-case "${MIRABASE_EMBEDDING:-}|${MIRABASE_EMBED_URL:-}" in
-  "local|http://embeddings:8080"*) rm -f "$dir/.unused" ;;
-  *)
-    : >"$dir/.unused"
-    echo "the bundled embedding model is not used (MIRABASE_EMBEDDING=${MIRABASE_EMBEDDING:-unset}): nothing to download"
-    exit 0
-    ;;
-esac
+if [ "${FETCH_ALWAYS:-}" = 1 ]; then
+  rm -f "$dir/.unused"
+else
+  case "${MIRABASE_EMBEDDING:-}|${MIRABASE_EMBED_URL:-}" in
+    "local|http://embeddings:8080"*) rm -f "$dir/.unused" ;;
+    *)
+      : >"$dir/.unused"
+      echo "the bundled embedding model is not used (MIRABASE_EMBEDDING=${MIRABASE_EMBEDDING:-unset}): nothing to download"
+      exit 0
+      ;;
+  esac
+fi
 
 matches() { echo "$MODEL_SHA256  $1" | sha256sum -c - >/dev/null 2>&1; }
 
@@ -98,7 +105,12 @@ while [ "$#" -gt 0 ]; do
     echo "that source failed or was too slow; trying the next one"
   else
     fetch "$url" 5 && break
-    echo "the download failed; run 'up' again to continue it. Without access to these addresses, set MIRABASE_EMBED_MODEL_URL to a mirror, or MIRABASE_EMBEDDING=hash for the offline word-based ranking (docs/configuration.md, Models)" >&2
+    if [ "${FETCH_ALWAYS:-}" = 1 ]; then
+      # The Helm chart: Kubernetes starts this container again by itself, and the chart has settings of its own.
+      echo "the download failed; the pod tries again by itself and continues the partial file in its volume claim. Without access to these addresses, set embeddings.modelUrl to a mirror of the same file, or turn embeddings.enabled off and name another embedder in config (docs/troubleshooting.md)" >&2
+    else
+      echo "the download failed; run 'up' again to continue it. Without access to these addresses, set MIRABASE_EMBED_MODEL_URL to a mirror, or MIRABASE_EMBEDDING=hash for the offline word-based ranking (docs/configuration.md, Models)" >&2
+    fi
     exit 1
   fi
 done

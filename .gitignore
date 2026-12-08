@@ -19,6 +19,12 @@ coverage/
 # Backups made as docs/self-hosting.md describes: database archives and a copy of .self-host/ (secrets, root key)
 backup/
 
+# Release builds (docs/releasing.md, "The release scan"): the packages and the environments that build them
+/release/
+/release-integrations/
+/.venv-release/
+/.venv-integrations/
+
 # The examples' lockfile: examples/scripts/setup.mjs writes it against the SDK packed from this checkout, whose
 # tarball differs per build. Not shipped (the internal one pins another SDK build), so it is not committed either.
 examples/pnpm-lock.yaml
@@ -32,4 +38,5 @@ build/
 
 # Go
 clients/mirabase-cli/bin/
+clients/mirabase-cli/completions/
 .mirabase-up.log

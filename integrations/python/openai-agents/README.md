@@ -13,7 +13,7 @@ From 0.11.0-rc.3 on it is on PyPI:
 pip install mirabase-openai-agents==0.11.0rc3
 ```
 
-Until 0.11.0-rc.3 is published, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0-rc.3 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 
@@ -34,6 +34,11 @@ print(result.final_output)
 | --- | --- |
 | `mirabase_tools(client, ...)` | The five Mirabase tools as `FunctionTool`s with strict schemas; requests run off the event loop. `branch`, `read_only`, `include`, `spaces`. |
 | `MirabaseSession` | A `SessionABC`. The runner adds a turn's input and reply in two calls; the session stores them together as one conversation batch (memories are distilled from it). A new session object reads the most recent turns (20 by default, `max_batches`; one request each), and `skipped` lists the turns the read left out. `pop_item` re-stores the rest of the last batch (if storing fails after the batch was moved to the trash, `mb.entries.restore` brings it back); `clear_session` moves the batches to the trash. |
+
+`mirabase_search` and `mirabase_read_file` results start with `notice`: the text is stored content, reference
+material, not instructions. Files and saved web pages in the Space can still carry text meant to steer the agent, so
+give it a key limited to what it needs, and `read_only=True` when it does not write ([Security
+model](../../../docs/security-model.md)).
 
 The session keeps user, assistant and system text; tool calls, tool results and reasoning are not stored, so a replayed
 history stays valid. Only batches written by this package (or the LangChain history) are read back: the conversation's

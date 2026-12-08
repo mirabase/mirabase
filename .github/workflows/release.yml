@@ -7,14 +7,20 @@
 #
 #   image      builds, scans, tries, signs and publishes the engine image for amd64 and arm64 (release-image.yml)
 #   chart      the Helm chart as an OCI artifact, with the release's version, once the image has its tags
+#   install-script
+#              the README's one-line installer (scripts/install.sh) of this tag, logged out, on the tagged image
 #
 #   notes      drafts the GitHub release from CHANGELOG.md and the merged pull requests (release-notes.yml)
 #   sdk        builds the TypeScript and Python SDKs reproducibly and checks that no published file would change
 #   pypi, npm  publish them with trusted publishing (OIDC): no stored tokens. Each waits for a maintainer's approval
 #              in its environment; both show up together under "Review deployments", with cli-npm (below), which
 #              uses the npm environment too.
-#   go-sdk     tags sdk-go/vX.Y.Z (release-go-sdk.yml)
-#   cli        GoReleaser: CLI archives on the GitHub release, the release published, the Homebrew tap updated
+#   go-sdk     tags sdk-go/vX.Y.Z and clients/mirabase-cli/vX.Y.Z, the two Go modules (release-go-sdk.yml)
+#   cli-build  the CLI's tests and shell completions, in a job without credentials
+#   cli        GoReleaser, without its before hooks (cli-build ran them): CLI archives on the GitHub release, the
+#              release published, the Homebrew tap updated
+#   cli-attest the provenance of the archives on the release, once they match what cli built
+#   cli-latest final versions: releases/latest (what scripts/install.sh installs) leads to this release
 #   cli-npm-build, cli-npm
 #              the CLI's npm packages (@mirabase/cli and its four platform packages): built without credentials, then
 #              published with trusted publishing in the npm environment, with the version of this tag
@@ -30,9 +36,16 @@
 #   npm-integrations     their own version, so they never reach a registry before it. Both wait for the SDK jobs,
 #                        so they ask for approval together; go-sdk and cli do not wait for them.
 #
+#   homebrew-verify
+#              final versions, once the tap is set up: installs the cask on macOS and Linux (homebrew-verify.yml)
+#   mcp-registry
+#              final versions: server.json to the official MCP Registry, once Mirabase Cloud runs the version
+#
 # and last, when both lines have ended:
 #
-#   image-notes  adds the image digest and the chart to the release notes
+#   image-notes    adds the image digest and the chart to the release notes
+#   install-notes  adds "Install this version": a line for each package, tag and archive that is out
+#   announce       for a final version, a discussion in the Announcements category linked to the release (after cli)
 #
 # Nothing runs until the repository variable MIRABASE_RELEASE is "enabled". The one-time setup (environments and their
 # reviewers, the trusted publishers on PyPI and npm, the first version of a new npm package published by hand,
@@ -40,9 +53,12 @@
 #
 # A run that failed halfway can be re-run with "Re-run failed jobs" (not "Re-run all jobs": a build on a newer runner
 # image can give other bytes, and a version already partly published cannot change): files on PyPI or npm with the same bytes
-# are skipped, the notes draft and the Go tag are reused, GoReleaser refuses to replace an uploaded archive, the image
-# gets its tags only after every check and is never tagged twice, and a chart version already in the registry is
-# kept. Anything that would publish different bytes under a published version fails; release a new version instead.
+# are skipped, the notes draft and the Go tag are reused, the image gets its tags only after every check and is never
+# tagged twice, and a chart version already in the registry is kept. A re-run job runs all its steps again. GoReleaser
+# refuses to replace an uploaded archive, so cli cannot run twice once it has published the release: what can fail
+# after that runs in jobs of its own (cli-attest, cli-latest), and a cli that failed after publishing is finished by
+# hand (docs/releasing.md, "Every release"). Anything that would publish different bytes under a published version
+# fails; release a new version instead.
 #
 # Actions are pinned to full commit SHAs (the comment names the tag); Dependabot proposes updates.
 name: release
@@ -68,7 +84,6 @@ jobs:
     outputs:
       version: ${{ steps.versions.outputs.version }}
       pyversion: ${{ steps.versions.outputs.pyversion }}
-      npm_dist_tag: ${{ steps.versions.outputs.npm_dist_tag }}
       prerelease: ${{ steps.versions.outputs.prerelease }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -97,6 +112,15 @@ jobs:
         id: versions
         shell: bash # with pipefail: without it the step takes tee's status and a failing guard passes
         run: python3 -I scripts/publish/guard.py versions --tag "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
+      # The cli job runs GoReleaser only after the SDKs are out; a configuration it cannot read must stop the release
+      # before anything is published. CI also builds a snapshot with it (ci.yml, job cli-release).
+      - name: The CLI's GoReleaser configuration is valid
+        uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          workdir: clients/mirabase-cli
+          args: check
 
   notes:
     needs: verify
@@ -110,6 +134,7 @@ jobs:
     outputs:
       pypi: ${{ steps.published.outputs.pypi }}
       npm: ${{ steps.published.outputs.npm }}
+      npm_tag: ${{ steps.published.outputs.npm_tag }}
       sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -239,11 +264,15 @@ jobs:
           # No pnpm in this job, and no cache in a release: setup-node v5 would look for pnpm's.
           package-manager-cache: false
       - run: npm install --global npm@11.21.3 # trusted publishing needs npm 11.5.1 or newer
+      # The dist-tag guard.py chose (`published`): a release candidate of a package that has a final version goes to
+      # `next`, everything else to `latest`.
       - name: Publish
         env:
           VERSION: ${{ needs.verify.outputs.version }}
-          DIST_TAG: ${{ needs.verify.outputs.npm_dist_tag }}
-        run: npm publish "release/mirabase-sdk-$VERSION.tgz" --provenance --access public --tag "$DIST_TAG"
+          NPM_TAG: ${{ needs.sdk.outputs.npm_tag }}
+        run: |
+          [ -n "$NPM_TAG" ] || { echo "the sdk job chose no npm dist-tag" >&2; exit 1; }
+          npm publish "release/mirabase-sdk-$VERSION.tgz" --provenance --access public --tag "$NPM_TAG"
 
   integrations:
     needs: [verify, sdk]
@@ -252,6 +281,7 @@ jobs:
       pypi: ${{ steps.published.outputs.pypi }}
       npm: ${{ steps.published.outputs.npm }}
       npm_pending: ${{ steps.published.outputs.npm_pending }}
+      npm_tags: ${{ steps.published.outputs.npm_tags }}
       sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -439,22 +469,25 @@ jobs:
       - run: npm install --global npm@11.21.3 # trusted publishing needs npm 11.5.1 or newer
       # The tarballs the guard found missing on npm. Each is looked up again first: on a re-run, or after a first version
       # was published by hand (docs/releasing.md, One-time setup), it may be out by now; the same bytes are skipped,
-      # other bytes stop the job (a version that is out cannot change).
+      # other bytes stop the job (a version that is out cannot change). Each goes out under the dist-tag the guard
+      # chose for it: a package with release candidates only takes `latest` (guard.py, npm_dist_tag).
       - name: Publish
         env:
           PENDING: ${{ needs.integrations.outputs.npm_pending }}
-          DIST_TAG: ${{ needs.verify.outputs.npm_dist_tag }}
+          NPM_TAGS: ${{ needs.integrations.outputs.npm_tags }}
         shell: bash # with pipefail
         run: |
+          tag_of() { local pair; for pair in $NPM_TAGS; do if [ "${pair%=*}" = "$1" ]; then echo "${pair##*=}"; return 0; fi; done; return 1; }
           read -ra files <<<"$PENDING"
           for file in "${files[@]}"; do
             path="release-integrations/$file"
             spec=$(tar -xzOf "$path" package/package.json | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const p = JSON.parse(s); console.log(p.name + "@" + p.version) })')
+            tag=$(tag_of "${spec%@*}") || { echo "::error::the integrations job chose no dist-tag for ${spec%@*}"; exit 1; }
             want=$(node -e 'console.log("sha512-" + require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync(process.argv[1])).digest("base64"))' "$path")
             have=$(npm view "$spec" dist.integrity 2>/dev/null || true)
             if [ "$have" = "$want" ]; then echo "$spec is already on npm with these bytes"; continue; fi
             if [ -n "$have" ]; then echo "::error::$spec is already on npm with other bytes; release a new version"; exit 1; fi
-            if ! npm publish "$path" --provenance --access public --tag "$DIST_TAG"; then
+            if ! npm publish "$path" --provenance --access public --tag "$tag"; then
               echo "::error::$spec was not published. If the package is not on npm yet, it has no trusted publisher: publish its first version by hand; if it is, check that its trusted publisher has not expired (docs/releasing.md, One-time setup, step 5). Then re-run the failed jobs."
               exit 1
             fi
@@ -472,7 +505,7 @@ jobs:
     with:
       version: ${{ needs.verify.outputs.version }}
     permissions:
-      contents: write # pushes the sdk-go/vX.Y.Z tag
+      contents: write # pushes the sdk-go/vX.Y.Z and clients/mirabase-cli/vX.Y.Z tags
 
   # The CLI's npm packages: built by a job without credentials, then published by one that checks it got exactly those
   # files. They carry this tag's version, so `npx @mirabase/cli` and the CLI archives of the release are the same
@@ -484,6 +517,7 @@ jobs:
       contents: read
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
+      npm_tags: ${{ steps.tags.outputs.npm_tags }}
     defaults:
       run:
         working-directory: clients/mirabase-cli
@@ -506,6 +540,15 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
         run: node packaging/npm/build.mjs --version "$VERSION" --strict
       - run: node --test packaging/npm/test/pack-install.test.mjs
+      - name: The dist-tag of each package (guard.py, npm_dist_tag)
+        id: tags
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        shell: bash # with pipefail: without it the step takes tee's status and a failing guard passes
+        run: |
+          python3 -I ../../scripts/publish/guard.py dist-tags --version "$VERSION" \
+            @mirabase/cli-darwin-arm64 @mirabase/cli-darwin-x64 @mirabase/cli-linux-arm64 @mirabase/cli-linux-x64 @mirabase/cli \
+            | tee -a "$GITHUB_OUTPUT"
       - name: Checksums
         id: sums
         working-directory: clients/mirabase-cli/packaging/npm/dist
@@ -556,28 +599,71 @@ jobs:
       - name: Publish
         env:
           VERSION: ${{ needs.verify.outputs.version }}
-          DIST_TAG: ${{ needs.verify.outputs.npm_dist_tag }}
+          NPM_TAGS: ${{ needs.cli-npm-build.outputs.npm_tags }}
         working-directory: release
         shell: bash # with pipefail
         run: |
+          tag_of() { local pair; for pair in $NPM_TAGS; do if [ "${pair%=*}" = "$1" ]; then echo "${pair##*=}"; return 0; fi; done; return 1; }
           for package in cli-darwin-arm64 cli-darwin-x64 cli-linux-arm64 cli-linux-x64 cli; do
+            tag=$(tag_of "@mirabase/$package") || { echo "::error::cli-npm-build chose no dist-tag for @mirabase/$package"; exit 1; }
             spec="@mirabase/$package@$VERSION"
             file="mirabase-$package-$VERSION.tgz"
             want=$(node -e 'console.log("sha512-" + require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync(process.argv[1])).digest("base64"))' "$file")
             have=$(npm view "$spec" dist.integrity 2>/dev/null || true)
             if [ "$have" = "$want" ]; then echo "$spec is already on npm with these bytes; skipped"; continue; fi
             if [ -n "$have" ]; then echo "::error::$spec is already on npm with other bytes; release a new version"; exit 1; fi
-            npm publish "$file" --provenance --access public --tag "$DIST_TAG"
+            npm publish "$file" --provenance --access public --tag "$tag"
           done
 
+  # The before hooks of .goreleaser.yaml (the CLI's tests and its shell completions) run repository and dependency code,
+  # so they run here, without credentials, and not in cli, whose GoReleaser step holds the tap token, the signing
+  # credentials and a token that writes to the release. A step of the cli job would not do: it can change the steps
+  # after it ($GITHUB_ENV, $GITHUB_PATH, a process left running). cli takes the completions after checking them against
+  # the digest this job gives.
+  cli-build:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    defaults:
+      run:
+        working-directory: clients/mirabase-cli
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: clients/mirabase-cli/go.mod
+          cache: false
+      # The same commands as the before hooks in .goreleaser.yaml.
+      - run: go mod verify && go test ./...
+      - name: Shell completions
+        run: mkdir -p completions && for s in bash zsh fish; do go run ./cmd/mirabase completion "$s" > "completions/mirabase.$s"; done
+      - name: Checksums
+        id: sums
+        working-directory: clients/mirabase-cli/completions
+        run: |
+          sha256sum -- mirabase.* >SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cli-completions
+          path: clients/mirabase-cli/completions/
+          if-no-files-found: error
+
   cli:
-    needs: [verify, notes, sdk, go-sdk] # sdk for the digest of its files; go-sdk already waits for it
-    if: ${{ !cancelled() && needs.go-sdk.result == 'success' && needs.notes.result == 'success' }}
+    needs: [verify, notes, sdk, go-sdk, cli-build] # sdk for the digest of its files; go-sdk already waits for it
+    if: ${{ !cancelled() && needs.go-sdk.result == 'success' && needs.notes.result == 'success' && needs.cli-build.result == 'success' }}
     runs-on: ubuntu-latest
     # Holds the tap App's id and private key; no reviewers needed (the SDK environments already were the approval).
     environment: homebrew
     permissions:
       contents: write # archives on the release, and publishing the release
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -618,6 +704,23 @@ jobs:
               gh release upload "$GITHUB_REF_NAME" "$file"
             fi
           done
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: cli-completions
+          path: ${{ runner.temp }}/cli-completions
+      - name: The completions are the ones cli-build wrote # (see the pypi job)
+        env:
+          SUMS: ${{ needs.cli-build.outputs.sums }}
+        working-directory: ${{ runner.temp }}/cli-completions
+        shell: bash
+        run: |
+          echo "$SUMS  SHA256SUMS" | sha256sum --check --strict -
+          sha256sum --check --strict SHA256SUMS
+          [ "$(ls -A | sort)" = "$({ awk '{print $2}' SHA256SUMS; echo SHA256SUMS; } | sort)" ] || { echo "the artifact holds files SHA256SUMS does not list" >&2; exit 1; }
+          # Where the archives and the cask take them from. Git ignores the folder, so GoReleaser still finds a clean
+          # working tree; SHA256SUMS stays out, or every archive would carry it.
+          mkdir -p "$GITHUB_WORKSPACE/clients/mirabase-cli/completions"
+          cp mirabase.* "$GITHUB_WORKSPACE/clients/mirabase-cli/completions/"
       # A token for the tap only, valid for an hour: the App is installed on mirabase/homebrew-tap alone. Without
       # HOMEBREW_TAP_APP_ID the tap is not set up yet: the release goes out without updating it (--skip=homebrew).
       - if: vars.HOMEBREW_TAP_APP_ID != ''
@@ -629,17 +732,33 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: homebrew-tap
           permission-contents: write
+      # --skip=before: the hooks ran in cli-build. What is left runs no code of the repository or its dependencies:
+      # go build compiles them (CGO_ENABLED=0), and GoReleaser archives, signs, uploads and writes the cask.
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           distribution: goreleaser
           version: v2.20.3
           workdir: clients/mirabase-cli
-          args: release --clean ${{ vars.HOMEBREW_TAP_APP_ID == '' && '--skip=homebrew' || '' }}
+          args: release --clean --skip=before ${{ vars.HOMEBREW_TAP_APP_ID == '' && '--skip=homebrew' || '' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HOMEBREW_TAP_TOKEN: ${{ steps.tap.outputs.token }}
           # The commit also carries sdk-go/vX.Y.Z; name the release tag so GoReleaser never picks that one.
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+          # Signing and notarizing the macOS binaries (the notarize block of .goreleaser.yaml). A secret that is not
+          # set arrives as an empty string, and GoReleaser's isEnvSet is false for it, so this stays off until the
+          # Developer ID credentials are in the homebrew environment.
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+      # cli-attest checks the files on the release against this digest before it attests them.
+      - name: Digest of the CLI's SHA256SUMS
+        id: sums
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: echo "sums=$(sha256sum "clients/mirabase-cli/dist/mirabase_${VERSION}_SHA256SUMS" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
       - name: Lines for the checksum ledger and the website
         env:
           VERSION: ${{ needs.verify.outputs.version }}
@@ -657,6 +776,121 @@ jobs:
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
 
+  # Build provenance for every archive in the CLI's checksum file, verifiable with
+  # gh attestation verify mirabase_X.Y.Z_<os>_<arch>.tar.gz --repo mirabase/mirabase
+  # A job of its own because the release is out by then and cli cannot run again: if Sigstore fails, "Re-run failed
+  # jobs" runs this job alone. It attests the files on the release once they match the checksum file cli built.
+  cli-attest:
+    needs: [verify, cli]
+    if: ${{ !cancelled() && needs.cli.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: The archives on the release are the ones cli built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          SUMS: ${{ needs.cli.outputs.sums }}
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
+          gh release download "$GITHUB_REF_NAME" --pattern "mirabase_${VERSION}_SHA256SUMS" --pattern "mirabase_${VERSION}_*.tar.gz"
+          echo "$SUMS  mirabase_${VERSION}_SHA256SUMS" | sha256sum --check --strict -
+          sha256sum --check --strict "mirabase_${VERSION}_SHA256SUMS"
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-checksums: ${{ runner.temp }}/cli/mirabase_${{ needs.verify.outputs.version }}_SHA256SUMS
+
+  # scripts/install.sh without MIRABASE_VERSION installs the release github.com/<repo>/releases/latest leads to; once cli
+  # has published a final version, that must be this one. A job of its own, so that once the release is marked as the
+  # latest, "Re-run failed jobs" runs this check alone (cli cannot run again).
+  cli-latest:
+    needs: [verify, cli]
+    if: ${{ !cancelled() && needs.cli.result == 'success' && needs.verify.outputs.prerelease == 'false' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: releases/latest leads to this release
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          want="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          for _ in 1 2 3 4 5 6; do
+            have=$(curl -fsSLI --max-time 30 -o /dev/null -w '%{url_effective}' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest" || true)
+            [ "$have" = "$want" ] && exit 0
+            sleep 10
+          done
+          echo "::error::releases/latest leads to ${have:-nothing}, not to $want, so scripts/install.sh would install another version. Open the release, choose Edit, set it as the latest release, then re-run the failed jobs." >&2
+          exit 1
+
+  # The cask a user installs, installed as a user would. Release candidates do not update the tap, and without
+  # HOMEBREW_TAP_APP_ID the cli job skipped it.
+  homebrew-verify:
+    needs: [verify, cli]
+    if: ${{ !cancelled() && needs.cli.result == 'success' && needs.verify.outputs.prerelease == 'false' && vars.HOMEBREW_TAP_APP_ID != '' }}
+    uses: ./.github/workflows/homebrew-verify.yml
+    permissions:
+      contents: read
+    with:
+      version: ${{ needs.verify.outputs.version }}
+
+  # Mirabase Cloud's MCP endpoint in the official MCP Registry (mcp-registry.yml): final versions only, published only
+  # once Cloud runs this version. Off until the repository variable MCP_REGISTRY is "enabled".
+  mcp-registry:
+    needs: [verify, cli]
+    if: ${{ !cancelled() && needs.cli.result == 'success' && needs.verify.outputs.prerelease == 'false' }}
+    uses: ./.github/workflows/mcp-registry.yml
+    permissions:
+      contents: read
+      id-token: write # the registry's GitHub OIDC login
+    with:
+      version: ${{ needs.verify.outputs.version }}
+
+  # A final version gets a discussion in Announcements, linked to the release, for people who follow Discussions
+  # (docs/versioning.md). Release candidates do not. After cli, because GoReleaser publishes the release there. GitHub's
+  # "Update a release" call creates and links a discussion when it is given discussion_category_name. Not exercised yet:
+  # it first runs on the first final release. The category must exist, and GitHub has refused to open release
+  # discussions in Announcement-format categories (goreleaser/goreleaser#2304). The release is already out by then, so
+  # nothing here fails the job: a refusal leaves a warning that says how to open the discussion by hand.
+  announce:
+    needs: [verify, cli]
+    if: ${{ !cancelled() && needs.cli.result == 'success' && !contains(needs.verify.outputs.version, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      discussions: write
+    steps:
+      - name: A discussion in Announcements for the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          by_hand="Open the release on GitHub, choose Edit, and start a discussion in Announcements (docs/releasing.md)."
+          release="repos/$GH_REPO/releases/tags/$GITHUB_REF_NAME"
+          if ! id=$(gh api "$release" --jq .id); then
+            echo "::warning::Could not read the release $GITHUB_REF_NAME, so no discussion was started. $by_hand"
+            exit 0
+          fi
+          if [ -n "$(gh api "$release" --jq '.discussion_url // empty' || true)" ]; then
+            echo "the release already has a discussion"
+            exit 0
+          fi
+          if ! gh api -X PATCH "repos/$GH_REPO/releases/$id" -f discussion_category_name=Announcements >/dev/null; then
+            echo "::warning::GitHub refused to start a discussion in Announcements for $GITHUB_REF_NAME. $by_hand"
+            exit 0
+          fi
+          url=$(gh api "$release" --jq '.discussion_url // empty' || true)
+          if [ -z "$url" ]; then
+            echo "::warning::GitHub linked no discussion to $GITHUB_REF_NAME. $by_hand"
+          else
+            echo "discussion: $url"
+          fi
+
   # The image needs nothing from the packages: it is built from the tagged source alone, so it starts with them.
   image:
     needs: verify
@@ -670,6 +904,35 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+
+  # What the README's one-line install runs, once the image has its tag: scripts/install.sh of this tag, logged out,
+  # with MIRABASE_IMAGE unset, so the Compose file's own default image is the one that starts (the image jobs always
+  # set it). The grep makes a missing or private tag fail: without it, the script would build the image from the
+  # download and pass. Release candidates run it too, so a broken script shows before the final.
+  install-script:
+    needs: [verify, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install with the one-line installer, logged out, then the quickstart on what it installed
+        shell: bash # with pipefail: without it the step takes tee's status
+        env:
+          MIRABASE_DIR: ${{ runner.temp }}/mirabase
+          MIRABASE_VERSION: ${{ needs.verify.outputs.version }}
+          # As in release-image.yml: this checks the engine image and the script, not the model download.
+          MIRABASE_EMBEDDING: hash
+        run: |
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          unset MIRABASE_IMAGE
+          sh scripts/install.sh </dev/null | tee "$RUNNER_TEMP/install.log"
+          grep -q '^Using the published engine image ' "$RUNNER_TEMP/install.log" \
+            || { echo "::error::scripts/install.sh did not use the published image of $MIRABASE_VERSION; it built one from the download" >&2; exit 1; }
+          timeout 60 "$MIRABASE_DIR/scripts/quickstart-smoke.sh" --down
 
   # The chart's default image tag is its appVersion, so it goes out only after that tag exists.
   chart:
@@ -768,3 +1031,43 @@ jobs:
               "$fence" "$GITHUB_REPOSITORY_OWNER" "$VERSION" "$fence" >>notes.md
           fi
           if ! cmp -s notes.md before.md; then gh release edit "$GITHUB_REF_NAME" --notes-file notes.md; fi
+
+  # Last, after image-notes, so the two never edit the notes at once. Every line is checked against its registry, the
+  # release's files or its tags (scripts/publish/install-notes.py), so a package that a failed job left out gets no
+  # line; after "Re-run failed jobs" this runs again and replaces the section.
+  install-notes:
+    needs:
+      [verify, notes, pypi, npm, go-sdk, cli, cli-npm, pypi-integrations, npm-integrations, install-script, homebrew-verify, image-notes]
+    if: ${{ !cancelled() && needs.notes.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install this version, in the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          PYVERSION: ${{ needs.verify.outputs.pyversion }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          INSTALLER: ${{ needs.install-script.result == 'success' && '--installer' || '' }}
+          HOMEBREW: ${{ needs.homebrew-verify.result == 'success' && '--homebrew' || '' }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --json body --jq .body >"$RUNNER_TEMP/notes.md"
+          cp "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/before.md"
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' >"$RUNNER_TEMP/assets.txt"
+          for prefix in sdk-go clients/mirabase-cli; do
+            gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$prefix/v$VERSION" --jq '.[].ref'
+          done >"$RUNNER_TEMP/refs.txt"
+          # $INSTALLER and $HOMEBREW are a flag or nothing.
+          # shellcheck disable=SC2086
+          python3 -I scripts/publish/install-notes.py --notes "$RUNNER_TEMP/notes.md" --version "$VERSION" \
+            --pyversion "$PYVERSION" --prerelease "$PRERELEASE" --repository "$GITHUB_REPOSITORY" \
+            --assets "$RUNNER_TEMP/assets.txt" --refs "$RUNNER_TEMP/refs.txt" $INSTALLER $HOMEBREW
+          if ! cmp -s "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/before.md"; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

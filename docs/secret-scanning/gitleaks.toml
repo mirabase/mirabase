@@ -1,0 +1,17 @@
+# gitleaks' default rules plus one for Mirabase API keys. Usage: docs/secret-scanning/README.md.
+#
+# A key is `mb_live_` and 32 random bytes in base64url: 43 characters, the last of which can only be one of
+# AEIMQUYcgkosw048 (it carries the last 4 bits). After it must come a character that cannot belong to a key, or the end
+# of the text, so a longer string that starts with `mb_live_` is not reported. The start is a word boundary (`\b`), which
+# reads the character before without taking it: two keys on adjacent lines are both found.
+title = "gitleaks defaults and Mirabase API keys"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "mirabase-api-key"
+description = "Mirabase API key"
+regex = '''\b(mb_live_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])(?:[^A-Za-z0-9_-]|$)'''
+secretGroup = 1
+keywords = ["mb_live_"]

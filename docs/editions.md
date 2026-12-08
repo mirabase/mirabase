@@ -6,7 +6,7 @@ This repository is the complete Mirabase engine. Mirabase Cloud is the hosted se
 %%{init: {"theme": "base", "themeVariables": {"fontSize": "15px", "primaryColor": "#fafaf8", "primaryTextColor": "#141414", "primaryBorderColor": "#b9b9b5", "lineColor": "#5b7fa8", "clusterBkg": "#f4f4f1", "clusterBorder": "#8a8a8f", "edgeLabelBackground": "#f4f4f1", "tertiaryColor": "#f4f4f1", "actorBkg": "#fafaf8", "actorBorder": "#8a8a8f", "actorTextColor": "#141414", "signalColor": "#5b7fa8", "signalTextColor": "#5b7fa8", "labelBoxBkgColor": "#e3e7ee", "labelBoxBorderColor": "#27486f", "labelTextColor": "#141414", "loopTextColor": "#5b7fa8", "noteBkgColor": "#e3e7ee", "noteTextColor": "#141414", "noteBorderColor": "#27486f", "activationBkgColor": "#e3e7ee", "actorLineColor": "#8a8a8f"}}}%%
 flowchart LR
   U["`**Client**
-  API key or sign-in`"] --> C["`**Mirabase Cloud**
+  API key`"] --> C["`**Mirabase Cloud**
   console, teams, billing`"] --> E["`**Same engine**
   scaled for you`"]:::accent --> S[("`**Managed storage**
   backups, upgrades`")]
@@ -35,10 +35,22 @@ A self-hosted deployment has no storage or monthly-write quota unless you set on
 | Teams and invitations | Principals and scoped keys in one tenant |
 | Billing, prepaid tokens and usage controls | Not needed. Use the deployment limits and your model provider's own limits. |
 | Operator tools for many tenants | `/metrics`, logs and each tenant's `GET /v2/queue` ([Queue operations](queue-operations.md)) |
-| OAuth sign-in for MCP clients | An API key in the MCP client configuration ([MCP](mcp.md)) |
 | Managed model endpoints | Your own model endpoints ([Configuration](configuration.md#models)) |
 
+OAuth sign-in for MCP clients is not available on Mirabase Cloud yet, and a self-hosted engine has none: both take an API key in the MCP client configuration ([MCP](mcp.md#hosted-chat-apps)).
+
 The API description and the SDKs are the same for both. A few operations exist only on Mirabase Cloud, such as billing. A self-hosted server answers them with `404`.
+
+## Moving data between deployments
+
+Code moves unchanged between Mirabase Cloud and a self-hosted engine, or between two self-hosted deployments: only the address and the key change (a key works only where it was issued). Data moves as files, through a Space export and import, which work the same way everywhere ([API reference](https://mirabase.io/developers/sync#export); the steps are in [Self-hosting](self-hosting.md#from-the-starter-to-the-one-machine-stack)). A move between Mirabase Cloud and a self-hosted engine uses the same archive format but has not been tested end to end yet.
+
+| Moves | Stays behind |
+|---|---|
+| Each Space's files at their paths, in their latest version, with their media types | Texts, web pages and conversations added through `ingest` (they have no path) |
+| Files over 16 MiB, with the CLI instead of an archive (`mirabase pull`, then `mirabase sync`) | Memories of every scope; the destination distills the imported files again with its own models, so memories are rebuilt there, not copied, and earlier reviews, corrections and forgetting do not carry over |
+| | Earlier versions of each file, the trash, and each file's `metadata`, `occurred_at` and `memory_exclude` |
+| | Principals, keys and audit events |
 
 The engine in this repository does not implement the console, sign-up, teams or billing; the API description and the SDKs still describe those operations, and a few settings for them appear in the environment reference. If a setting that belongs to the hosted service is turned on (`MIRABASE_CONSOLE_ORIGIN`, `MIRABASE_DEVELOPER_BILLING`, `MIRABASE_MCP_OAUTH`), it refuses to start and names the setting.
 

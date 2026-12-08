@@ -22,13 +22,13 @@ command -v openssl >/dev/null 2>&1 || { echo "dev-certs: openssl is required and
 
 mkdir -p "$CERT_DIR"
 
-# The names cover the object store reached from the host (127.0.0.1, localhost) and from another container (minio).
+# The names cover the object store reached from the host (127.0.0.1, localhost); no container reaches it by name.
 openssl req -x509 -nodes -newkey rsa:2048 \
   -keyout "$KEY_FILE" \
   -out "$CERT_FILE" \
   -days 3650 \
   -subj "/CN=mirabase-dev" \
-  -addext "subjectAltName=DNS:localhost,DNS:minio,IP:127.0.0.1" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
   2>/dev/null
 
 chmod 600 "$KEY_FILE"

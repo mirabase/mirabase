@@ -44,8 +44,9 @@ migrationSecret:
 #
 # Both addresses must be https. The engine refuses a vector index over plain http unless it is on loopback, and the
 # S3 driver refuses any endpoint that is not https, so an in-cluster Qdrant or MinIO on `http://name:port` does not
-# work: give them a certificate (and, for a private certificate authority, mount it and set NODE_EXTRA_CA_CERTS), or
-# use managed services. To run with PostgreSQL alone, without either, install with values-minimal.yaml.
+# work: give them a certificate (for a private certificate authority, mount it and set NODE_EXTRA_CA_CERTS with
+# `extraVolumes`, `extraVolumeMounts` and `extraEnv`, below), or use managed services. To run with PostgreSQL alone,
+# without either, install with values-minimal.yaml.
 config:
   MIRABASE_DEVELOPER_API: "on"
   MIRABASE_OBJECT_STORE_DRIVER: s3
@@ -57,8 +58,8 @@ config:
   MIRABASE_QDRANT_URL: ""
   MIRABASE_QDRANT_COLLECTION: mirabase
   MIRABASE_QDRANT_CENTROID_COLLECTION: mirabase_centroid
-  # Search by shared words, no model needed. For search by meaning name an embeddings endpoint, and for answers and
-  # memories a chat model (docs/self-hosting.md, "Kubernetes", Models).
+  # Search by shared words, no model needed. For search by meaning turn on `embeddings` below or name an embeddings
+  # endpoint, and for answers and memories a chat model (docs/self-hosting.md, "Kubernetes", Models).
   MIRABASE_EMBEDDING: hash
   MIRABASE_ORPHAN_UPLOAD_CLEANUP_INTERVAL_SECONDS: "3600"
   MIRABASE_ORPHAN_UPLOAD_CLEANUP_BATCH_SIZE: "100"
@@ -103,6 +104,31 @@ worker:
   dbPoolSize: 16
   # A worker hands back its leases on SIGTERM and stops claiming; give in-flight jobs this long.
   drainSeconds: 60
+
+# A small embedding model in the cluster, so that search ranks by meaning without a hosted embedder: the starter's
+# Qwen3-Embedding-0.6B (Apache-2.0, 1024 dimensions), served by llama.cpp on the CPU with an OpenAI-compatible API, in
+# one pod behind the Service `<release>-embeddings`. When on, the configuration map sets MIRABASE_EMBEDDING=local and,
+# unless `config` sets them, MIRABASE_EMBED_URL, MIRABASE_EMBED_MODEL and the CPU-sized batch settings; the chart
+# refuses another MIRABASE_EMBEDDING next to it. Turning it on after data was written re-embeds everything in the
+# background.
+#
+# The pod's first start downloads the model (610 MiB, checked against its SHA-256) into a volume claim: from Hugging
+# Face, then ModelScope, or from `modelUrl`, a mirror of the same file. Without a route to one of them the pod stays in
+# its init container (`kubectl logs deploy/<release>-embeddings -c fetch-model` says why). A CPU embeds a few chunks a
+# second; for bulk loads use a hosted embedder or a GPU server (docs/configuration.md, "Models").
+embeddings:
+  enabled: false
+  # The same images, pinned by digest, as compose.quickstart.yml.
+  image: ghcr.io/ggml-org/llama.cpp:server@sha256:6b0fd6310fcc703a1a28159848a4c34f4342b739c0bbe3d6ad681ed9b561faca
+  fetchImage: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+  modelUrl: ""
+  resources:
+    requests: { cpu: "1", memory: 1536Mi }
+    limits: { memory: 2Gi }
+  persistence:
+    existingClaim: ""
+    size: 1Gi
+    storageClass: ""
 
 migrations:
   # Runs `node dist/migrate.js` as a pre-install and pre-upgrade hook. Migrations hold an advisory lock, so a retried
@@ -165,6 +191,24 @@ storage:
     size: 20Gi
     storageClass: ""
     accessModes: [ReadWriteOnce]
+
+# Added to the API, worker and migration pods. For a private certificate authority that signed the certificate of the
+# object store, the vector index or PostgreSQL (`sslmode=verify-full` checks it), put the authority's certificate in a
+# ConfigMap and point NODE_EXTRA_CA_CERTS at it. Set it here, not under `config`: the migration Job does not read the
+# configuration map, and Node reads the variable only when the process starts. The ConfigMap must exist before
+# `helm install`, because the migration Job runs before the chart's other objects are created:
+#
+#   kubectl create configmap my-ca --from-file=ca.crt=/path/to/ca.crt
+#
+#   extraVolumes:
+#     - { name: ca, configMap: { name: my-ca } }
+#   extraVolumeMounts:
+#     - { name: ca, mountPath: /etc/mirabase/ca, readOnly: true }
+#   extraEnv:
+#     - { name: NODE_EXTRA_CA_CERTS, value: /etc/mirabase/ca/ca.crt }
+extraVolumes: []
+extraVolumeMounts: []
+extraEnv: []
 
 nodeSelector: {}
 tolerations: []

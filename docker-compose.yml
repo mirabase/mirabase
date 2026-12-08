@@ -1,6 +1,6 @@
 # Self-hosting on one machine for production: PostgreSQL, the vector index (Qdrant), an S3-compatible object store
 # (SeaweedFS), a small local embedding model and the engine, built from this checkout until images are published. See
-# docs/self-hosting.md. To try Mirabase, use compose.quickstart.yml instead (the engine, PostgreSQL and stand-in models).
+# docs/self-hosting.md. To try Mirabase, use compose.quickstart.yml instead (the engine, PostgreSQL and a small embedding model).
 #
 #   ./scripts/self-host.sh up                                     # all of the steps below, and saves the root key
 #   ./scripts/self-host.sh models                                 # an answer model and the other models, checked live
@@ -67,7 +67,7 @@ services:
       retries: 60
 
   qdrant:
-    image: ${MIRABASE_QDRANT_IMAGE:-qdrant/qdrant:v1.12.5@sha256:05fecce7dce45d1254e0468bc037e8210e187fd56fa847688b012293d5f08aae}
+    image: ${MIRABASE_QDRANT_IMAGE:-qdrant/qdrant:v1.20.3@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649}
     restart: unless-stopped
     logging: *logging
     mem_limit: ${MIRABASE_QDRANT_MEMORY:-2g}
@@ -88,19 +88,22 @@ services:
       retries: 60
 
   objects:
-    image: ${MIRABASE_S3_IMAGE:-chrislusf/seaweedfs:3.80@sha256:1055999e08eed1789b0ae45d235126e4495e23d3fb9d6396293fd42539b1ae6a}
+    image: ${MIRABASE_S3_IMAGE:-chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f}
     restart: unless-stopped
     logging: *logging
     mem_limit: ${MIRABASE_OBJECTS_MEMORY:-1g}
     networks: [store, edge]
     # SeaweedFS's master, volume and filer listeners take no credentials, so they listen on the container's loopback
-    # only; the S3 gateway, which checks signatures, is a second process and the only one other containers reach (its
-    # HTTPS port, and its gRPC port 18333, which cannot be bound separately: only the engine, the bucket step and the
-    # proxy share a network with this service).
+    # only; the S3 gateway, which checks signatures, is a second process and the only one other containers reach: its
+    # HTTPS port, and its gRPC port 18333, which cannot be bound separately. That port serves the gateway's admin
+    # services (identities, policies), which refuse every call without a token signed with the key in
+    # .self-host/objects.env (WEED_JWT_FILER_SIGNING_KEY, read by both processes). Only the engine, the bucket step and
+    # the proxy share a network with this service. SeaweedFS 4 sends usage statistics unless -master.telemetry=false.
+    env_file: .self-host/objects.env
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        weed server -dir=/data -volume.max=0 -filer -ip=127.0.0.1 -ip.bind=127.0.0.1 &
+        weed server -dir=/data -volume.max=0 -filer -ip=127.0.0.1 -ip.bind=127.0.0.1 -master.telemetry=false &
         server=$$!
         weed s3 -ip.bind=0.0.0.0 -port=8333 -filer=127.0.0.1:8888 -cert.file=/certs/public.crt \
           -key.file=/certs/private.key -config=/etc/seaweedfs/s3.json &
@@ -126,7 +129,7 @@ services:
 
   # One-shot: creates the bucket (a signed request; 409 means it already exists).
   bucket:
-    image: ${MIRABASE_CURL_IMAGE:-curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69}
+    image: ${MIRABASE_CURL_IMAGE:-curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93}
     depends_on:
       objects: { condition: service_healthy }
     networks: [store]
@@ -148,7 +151,7 @@ services:
   # `self-host.sh` rewrites from engine.env on every `up` and `models`), not engine.env with every secret of the
   # deployment.
   embed-model:
-    image: ${MIRABASE_CURL_IMAGE:-curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69}
+    image: ${MIRABASE_CURL_IMAGE:-curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93}
     user: "0"
     logging: *logging
     networks: [fetch]

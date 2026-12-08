@@ -13,7 +13,7 @@ From 0.11.0-rc.3 on it is on PyPI:
 pip install mirabase-langchain==0.11.0rc3
 ```
 
-Until 0.11.0-rc.3 is published, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0-rc.3 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 
@@ -37,6 +37,11 @@ tools = create_mirabase_tools(mb, read_only=True)
 | `MirabaseChatMessageHistory` | `BaseChatMessageHistory` for `RunnableWithMessageHistory`. `add_messages` stores one conversation batch (searchable at once; memories are distilled from it); `messages` reads the session's most recent batches back oldest first (20 by default, `max_batches`; one request each on every new history object), then keeps in step with what the instance adds; `skipped` lists the batches the read left out; `clear` moves the batches to the trash. |
 | `MirabaseLoader` | `BaseLoader`: one `Document` per file under `path` (or the one file it names), with the extracted text, so PDFs and other parsed formats load once processed. `branch`, `snapshot`, `filter`. A file without text (an image, an archive) or still being processed is left out and listed in `loader.skipped` (`reason` `no_text_view` or `processing`); it does not stop the load. |
 | `create_mirabase_tools(client, ...)` | The five Mirabase tools as `StructuredTool`s with `response_format="content_and_artifact"`. `branch`, `read_only`, `include`, `spaces`. |
+
+`mirabase_search` and `mirabase_read_file` results start with `notice`: the text is stored content, reference
+material, not instructions. Files and saved web pages in the Space can still carry text meant to steer the agent, so
+give it a key limited to what it needs, and `read_only=True` when it does not write ([Security
+model](../../../docs/security-model.md)).
 
 The history keeps role and text of human, AI and system messages. Tool calls and their results are not kept (a tool
 result without the call that produced it would make the replayed history invalid), nor images or message ids (the API

@@ -6,6 +6,25 @@
 {{- fail "storage.persistence.enabled is required with MIRABASE_OBJECT_STORE_DRIVER=local: the originals are files under /var/lib/mirabase, shared by the API and worker pods" }}
 {{- end }}
 {{- end }}
+{{- $config := deepCopy .Values.config }}
+{{- if .Values.embeddings.enabled }}
+{{- /* The in-chart model server (embeddings.yaml) is what the engine embeds with; settings that name it are filled in. */}}
+{{- $mode := toString (default "" .Values.config.MIRABASE_EMBEDDING) }}
+{{- if not (has $mode (list "" "hash" "local")) }}
+{{- fail (printf "embeddings.enabled runs the bundled embedding model, but config.MIRABASE_EMBEDDING is %q: remove that setting, or turn embeddings.enabled off" $mode) }}
+{{- end }}
+{{- $defaults := dict
+  "MIRABASE_EMBED_URL" (printf "http://%s-embeddings:8080/v1" (include "mirabase.fullname" .))
+  "MIRABASE_EMBED_MODEL" "qwen3-embedding-0.6b"
+  "MIRABASE_EMBED_BATCH_LIMIT" "8"
+  "MIRABASE_EMBED_MAX_INFLIGHT" "2" }}
+{{- $_ := set $config "MIRABASE_EMBEDDING" "local" }}
+{{- range $key, $value := $defaults }}
+{{- if not (get $config $key) }}
+{{- $_ := set $config $key $value }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -13,7 +32,7 @@ metadata:
   labels:
     {{- include "mirabase.labels" . | nindent 4 }}
 data:
-  {{- range $key, $value := .Values.config }}
+  {{- range $key, $value := $config }}
   {{- if not (kindIs "invalid" $value) }}
   {{ $key }}: {{ $value | toString | quote }}
   {{- end }}

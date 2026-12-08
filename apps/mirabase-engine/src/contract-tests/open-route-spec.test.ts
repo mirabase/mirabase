@@ -9,11 +9,11 @@ import { createCloudTestFixture, type CloudTestFixture } from "../cloud-api/test
 
 // Route-to-spec reconciliation for the open build (`createDeveloperApp`, no hosted extension).
 //
-// `route-surface-contract.test.ts` and `bootstrap/route-surface.test.ts` reconcile the hosted build's route table with
-// the TypeSpec output, but they build the full app and read the `/v1` contract artifacts, so the open-source carve
-// drops them. This file reads only what the open build ships: the developer app and the public developer document
-// (`schema/tsp-output/developer/openapi.public.yaml`, the bytes `GET /v2/openapi.yaml` serves). It keeps the carve's
-// rules on purpose: no import of the `/v1` routes, no path of a `/v1` contract artifact.
+// The hosted build reconciles its own route table with the TypeSpec output in tests that build the full app and read
+// the `/v1` contract artifacts, so the open-source carve drops them. This file reads only what the open build ships:
+// the developer app and the public developer document (`schema/tsp-output/developer/openapi.public.yaml`, the bytes
+// `GET /v2/openapi.yaml` serves). It keeps the carve's rules on purpose: no import of the `/v1` routes, no path of a
+// `/v1` contract artifact.
 //
 // Both sides are derived: the runtime side is every route the open app registers under every role combination and
 // every optional feature the open build can switch on; the declared side is every operation in the public document.

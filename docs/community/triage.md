@@ -12,7 +12,7 @@ How to contribute is in [CONTRIBUTING.md](../../CONTRIBUTING.md); who the mainta
 | A problem you want solved, or a change you would like | A [feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml), problem first. Not sure yet? Start in [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) |
 | A question about using or deploying Mirabase | [Q&A](https://github.com/mirabase/mirabase/discussions/categories/q-a), [Self-hosting](https://github.com/mirabase/mirabase/discussions/categories/self-hosting) or [Discord](https://discord.gg/6ABG3vbdn5) |
 | A vulnerability | [SECURITY.md](../../SECURITY.md), privately. Never in a public issue |
-| A problem with your Mirabase Cloud account or bill | support@mirabase.io ([contact page](https://mirabase.io/en/developers/contact)). This repository covers the open-source code only |
+| A problem with your Mirabase Cloud account or bill | support@mirabase.io ([contact page](https://mirabase.io/developers/contact)). This repository covers the open-source code only |
 | A Code of Conduct concern | conduct@mirabase.io ([CODE_OF_CONDUCT.md](../../CODE_OF_CONDUCT.md)) |
 
 Questions opened as issues are moved to Discussions, so the answer is easy to find for the next person.
@@ -88,8 +88,9 @@ Once a week, in this order:
 3. [Unanswered questions](https://github.com/mirabase/mirabase/discussions/categories/q-a?discussions_q=is%3Aunanswered):
    answer, or point to the page that answers it, and fix that page if it did not.
 4. Keep three to five [`good first issue`](https://github.com/mirabase/mirabase/labels/good%20first%20issue) issues
-   open and unclaimed ([good-first-issues.md](good-first-issues.md), [open-issues.sh](open-issues.sh)), and remove
-   `claimed` from those with no progress for 7 days.
+   open and unclaimed, and remove `claimed` from those with no progress for 7 days. The first batch
+   ([good-first-issues.md](good-first-issues.md)) is opened at once with [open-issues.sh](open-issues.sh), so it
+   starts with more.
 5. Pull requests applied since the last triage: label them `landed` and close them with the link to the export
    commit.
 
@@ -108,8 +109,8 @@ decides and posts it.
 | What waits on its author with no reply is marked `stale`, then closed (14 + 7 days for issues, 30 + 14 for pull requests; never `priority/p0` or `type/security` issues) | [stale.yml](../../.github/workflows/stale.yml) |
 | Every commit of a pull request is signed off | [dco.yml](../../.github/workflows/dco.yml) |
 | The release notes credit everyone named in a `Co-authored-by` line since the previous version | [release-notes.yml](../../.github/workflows/release-notes.yml) |
-| The labels on GitHub match [labels.yml](../../.github/labels.yml) | [sync-labels.sh](../../.github/sync-labels.sh), run by a maintainer |
-| Security updates for dependencies | [dependabot.yml](../../.github/dependabot.yml) |
+| The labels on GitHub match [labels.yml](../../.github/labels.yml), here and in mirabase/skills | [sync-labels.sh](../../.github/sync-labels.sh), run by a maintainer (`--repo mirabase/skills` for the other repository); it never deletes, and `--prune` lists the labels that are not in the file, which the maintainer then deletes by hand |
+| Alerts for vulnerable dependencies (Security → Dependabot), and pull requests that fix them once security updates are on; until then a maintainer triages the alerts before each release | [dependabot.yml](../../.github/dependabot.yml), [releasing.md](../releasing.md#every-release) |
 
 Not automated on purpose: closing issues because they are old, comments from a bot on every new issue, and review
 comments from bots.

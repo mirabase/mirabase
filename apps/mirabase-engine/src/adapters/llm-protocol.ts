@@ -13,11 +13,26 @@ type EnvMap = Record<string, string | undefined>
 // check keys; baseUrl plus model counts as configured. `protocol` (`LLM_PROTOCOL` / `LLM_FALLBACK_PROTOCOL`): openai
 // (default, any compatible endpoint), anthropic (Messages API) or gemini (generateContent).
 export type LlmProtocol = "openai" | "anthropic" | "gemini"
-type ReasoningEffort = "none" | "low" | "medium" | "high"
+type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high"
+const REASONING_EFFORTS: readonly ReasoningEffort[] = ["none", "minimal", "low", "medium", "high"]
+
+// The name of the output-cap field in an openai-protocol request. OpenAI's own API documents `max_tokens` as deprecated
+// and refuses it for its reasoning models (o-series, gpt-5*) with 400 `unsupported_parameter`; every current OpenAI chat
+// model takes `max_completion_tokens`. Other compatible servers (Ollama, vLLM, DashScope, OpenRouter, DeepSeek, …)
+// document `max_tokens`, and some do not know the newer name, so neither name works everywhere.
+export type MaxTokensField = "max_tokens" | "max_completion_tokens"
+const MAX_TOKENS_FIELDS: readonly MaxTokensField[] = ["max_tokens", "max_completion_tokens"]
 
 // Structured output constraint. Only `json_object` is supported, deliberately not `json_schema`: some endpoints do not
 // support it, and some gateways silently drop unsupported parameters, which would look enabled while being off.
 type JsonResponseFormat = "json_object"
+
+/**
+ * Model name of the starter's stand-in (`examples/stub-model`). It answers every chat request without being a language
+ * model: an answer is a quoted sentence, a distilled memory a copied one. Code that reports what the deployment runs
+ * (`ops/models-check.ts`, the starter's notices) and the `distill` stage recognise it by this name.
+ */
+export const STAND_IN_MODEL = "stub-answer"
 
 export type LlmEndpoint = {
   readonly baseUrl: string
@@ -33,6 +48,10 @@ export type LlmEndpoint = {
   readonly enableThinking?: boolean
   // `{prefix}MAX_TOKENS`: `undefined` means `MAX_OUTPUT_TOKENS`.
   readonly maxTokens?: number
+  // `{prefix}MAX_TOKENS_FIELD`: `undefined` means the field `maxTokensFieldOf` picks for the endpoint.
+  readonly maxTokensField?: MaxTokensField
+  // `{prefix}EXTRA_BODY` (`parseExtraBody`): merged last into the openai request body; `undefined` adds nothing.
+  readonly extraBody?: Readonly<Record<string, unknown>>
   // `{prefix}THINKING_BUDGET`: the most tokens the model may spend reasoning before it answers (`thinking_budget` on
   // the DashScope compatible API). `undefined` means the field is not sent and the model decides.
   readonly thinkingBudget?: number
@@ -76,7 +95,9 @@ function readEndpoint(env: EnvMap, prefix: string): LlmEndpoint | undefined {
       `${prefix}JSON_RESPONSE_FORMAT`,
       `${prefix}ENABLE_THINKING`,
       `${prefix}MAX_TOKENS`,
+      `${prefix}MAX_TOKENS_FIELD`,
       `${prefix}THINKING_BUDGET`,
+      `${prefix}EXTRA_BODY`,
     ].some(
       (key) => (env[key]?.trim() ?? "") !== "",
     )
@@ -95,10 +116,9 @@ function readEndpoint(env: EnvMap, prefix: string): LlmEndpoint | undefined {
   const rawReasoningEffort = env[`${prefix}REASONING_EFFORT`]?.trim().toLowerCase()
   const reasoningEffort = (() => {
     if (rawReasoningEffort === undefined || rawReasoningEffort === "") return undefined
-    if (["none", "low", "medium", "high"].includes(rawReasoningEffort)) {
-      return rawReasoningEffort as ReasoningEffort
-    }
-    throw new Error(`${prefix}REASONING_EFFORT=${rawReasoningEffort} is invalid; expected none, low, medium or high`)
+    const known = REASONING_EFFORTS.find((effort) => effort === rawReasoningEffort)
+    if (known !== undefined) return known
+    throw new Error(`${prefix}REASONING_EFFORT=${rawReasoningEffort} is invalid; expected none, minimal, low, medium or high`)
   })()
   if (reasoningEffort !== undefined && protocol !== "openai") {
     throw new Error(`${prefix}REASONING_EFFORT is only supported with the openai protocol`)
@@ -134,9 +154,21 @@ function readEndpoint(env: EnvMap, prefix: string): LlmEndpoint | undefined {
   const maxTokens = ((): number | undefined => {
     if (rawMaxTokens === undefined || rawMaxTokens === "") return undefined
     const value = Number(rawMaxTokens)
-    if (Number.isInteger(value) && value >= 256 && value <= MAX_OUTPUT_TOKENS) return value
-    throw new Error(`${prefix}MAX_TOKENS=${rawMaxTokens} is invalid; expected an integer from 256 to ${MAX_OUTPUT_TOKENS}`)
+    if (Number.isInteger(value) && value >= 256 && value <= MAX_CONFIGURABLE_OUTPUT_TOKENS) return value
+    throw new Error(`${prefix}MAX_TOKENS=${rawMaxTokens} is invalid; expected an integer from 256 to ${MAX_CONFIGURABLE_OUTPUT_TOKENS}`)
   })()
+  // An override for the endpoints the default in `maxTokensFieldOf` gets wrong, such as a gateway in front of OpenAI's
+  // reasoning models under another host name. Invalid values fail at startup like the other fields.
+  const rawMaxTokensField = env[`${prefix}MAX_TOKENS_FIELD`]?.trim().toLowerCase()
+  const maxTokensField = ((): MaxTokensField | undefined => {
+    if (rawMaxTokensField === undefined || rawMaxTokensField === "") return undefined
+    const known = MAX_TOKENS_FIELDS.find((field) => field === rawMaxTokensField)
+    if (known !== undefined) return known
+    throw new Error(`${prefix}MAX_TOKENS_FIELD=${rawMaxTokensField} is invalid; expected max_tokens or max_completion_tokens`)
+  })()
+  if (maxTokensField !== undefined && protocol !== "openai") {
+    throw new Error(`${prefix}MAX_TOKENS_FIELD is only supported with the openai protocol`)
+  }
   // A cap on reasoning tokens. It only means something while the model reasons, so it is refused together with
   // `ENABLE_THINKING=off`, and, like that switch, on protocols whose builders have no such field.
   const rawThinkingBudget = env[`${prefix}THINKING_BUDGET`]?.trim()
@@ -152,6 +184,10 @@ function readEndpoint(env: EnvMap, prefix: string): LlmEndpoint | undefined {
   if (thinkingBudget !== undefined && enableThinking === false) {
     throw new Error(`${prefix}THINKING_BUDGET is set while ${prefix}ENABLE_THINKING is off; clear one of them`)
   }
+  const extraBody = parseExtraBody(`${prefix}EXTRA_BODY`, env[`${prefix}EXTRA_BODY`])
+  if (extraBody !== undefined && protocol !== "openai") {
+    throw new Error(`${prefix}EXTRA_BODY is only supported with the openai protocol`)
+  }
   return {
     baseUrl,
     apiKey,
@@ -162,37 +198,85 @@ function readEndpoint(env: EnvMap, prefix: string): LlmEndpoint | undefined {
     jsonResponseFormat,
     ...(enableThinking === undefined ? {} : { enableThinking }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
+    ...(maxTokensField === undefined ? {} : { maxTokensField }),
     ...(thinkingBudget === undefined ? {} : { thinkingBudget }),
+    ...(extraBody === undefined ? {} : { extraBody }),
   }
 }
 
 /**
+ * `{prefix}EXTRA_BODY` and `MIRABASE_SIDE_LLM_EXTRA_BODY`: a JSON object merged last into an openai-protocol request
+ * body, for a provider's own switches that the engine has no setting for, such as DeepSeek's
+ * `{"thinking": {"type": "disabled"}}`. It may not replace what makes the request this request: the model, the
+ * messages, streaming (the reply is read as a stream), and the output cap, which has its own setting and which the
+ * free-plan reservation reads (`requestOutputCap`). Anything else is the operator's to send. Invalid JSON, a value that
+ * is not an object, or a reserved key fails at startup: a switch believed sent but dropped would be silent.
+ */
+const RESERVED_BODY_KEYS = ["model", "messages", "stream", "stream_options", "max_tokens", "max_completion_tokens"] as const
+const MAX_EXTRA_BODY_CHARS = 4096
+
+export function parseExtraBody(name: string, raw: string | undefined): Readonly<Record<string, unknown>> | undefined {
+  const text = raw?.trim() ?? ""
+  if (text === "") return undefined
+  if (text.length > MAX_EXTRA_BODY_CHARS) throw new Error(`${name} is longer than ${MAX_EXTRA_BODY_CHARS} characters`)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    // The value is not echoed: an operator may have pasted a key into it.
+    throw new Error(`${name} is not valid JSON; expected an object such as {"thinking":{"type":"disabled"}}`)
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${name} must be a JSON object`)
+  }
+  const reserved = RESERVED_BODY_KEYS.filter((key) => Object.hasOwn(parsed, key))
+  if (reserved.length > 0) {
+    throw new Error(`${name} may not set ${reserved.join(", ")}: the engine sets those itself (the output cap through MAX_TOKENS)`)
+  }
+  return parsed as Readonly<Record<string, unknown>>
+}
+
+/**
  * Returns the LLM configuration for the three side stages (classification, summary, distillation):
- * `MIRABASE_SIDE_LLM_ENABLE_THINKING` and `MIRABASE_SIDE_LLM_MAX_TOKENS` are mapped to `ENABLE_THINKING` and
- * `MAX_TOKENS` of every endpoint these stages use: `LLM_*`, a configured `LLM_FALLBACK_*`, and configured dedicated
- * distillation and classification endpoints (`LLM_DISTILL_*`, `LLM_CLASSIFY_*` and their fallbacks). Answers are not
- * affected. With neither variable set, the same object is returned unchanged.
+ * `MIRABASE_SIDE_LLM_ENABLE_THINKING`, `MIRABASE_SIDE_LLM_MAX_TOKENS` and `MIRABASE_SIDE_LLM_EXTRA_BODY` are mapped to
+ * `ENABLE_THINKING`, `MAX_TOKENS` and `EXTRA_BODY` of every endpoint these stages use: `LLM_*`, a configured
+ * `LLM_FALLBACK_*`, and configured dedicated distillation and classification endpoints (`LLM_DISTILL_*`, `LLM_CLASSIFY_*`
+ * and their fallbacks). Answers are not affected. With none of the variables set, the same object is returned
+ * unchanged.
  *
- * The thinking switch is written only to endpoints using the `openai` protocol: `enable_thinking` is a field of that
- * protocol, and `readEndpoint` rejects `ENABLE_THINKING` on others. Endpoints on other protocols are left as they are,
- * so mixed configurations stay valid. The switch's own value is validated here, so an invalid value fails at startup
- * even when no endpoint takes it. The output cap applies to every protocol.
+ * The thinking switch and the extra body are written only to endpoints using the `openai` protocol: both are fields of
+ * that protocol's request, and `readEndpoint` rejects them on others. Endpoints on other protocols are left as they
+ * are, so mixed configurations stay valid. The values are validated here, so an invalid value fails at startup even
+ * when no endpoint takes it. The output cap applies to every protocol. The side extra body is merged over the
+ * endpoint's own `EXTRA_BODY` key by key at the top level, so a gateway setting given for all calls stays in place
+ * unless the side value sets the same key: then the side value replaces it whole, nested fields included.
  */
 export function sideStageLlmEnv(env: EnvMap): EnvMap {
   const thinking = env["MIRABASE_SIDE_LLM_ENABLE_THINKING"]?.trim()
   const maxTokens = env["MIRABASE_SIDE_LLM_MAX_TOKENS"]?.trim()
-  if ((thinking === undefined || thinking === "") && (maxTokens === undefined || maxTokens === "")) return env
+  const extraBody = parseExtraBody("MIRABASE_SIDE_LLM_EXTRA_BODY", env["MIRABASE_SIDE_LLM_EXTRA_BODY"])
+  if ((thinking === undefined || thinking === "") && (maxTokens === undefined || maxTokens === "") && extraBody === undefined) return env
   if (thinking !== undefined && thinking !== "" && !["true", "on", "false", "off"].includes(thinking.toLowerCase())) {
     throw new Error(`MIRABASE_SIDE_LLM_ENABLE_THINKING=${thinking.toLowerCase()} is invalid; expected on or off`)
   }
   const configured = (prefix: string): boolean => (env[`${prefix}BASE_URL`]?.trim() ?? "") !== ""
-  const takesThinking = (prefix: string): boolean => readProtocol(env[`${prefix}PROTOCOL`]) === "openai"
+  const speaksOpenai = (prefix: string): boolean => readProtocol(env[`${prefix}PROTOCOL`]) === "openai"
   const sideRolePrefixes = (["distill", "classify"] as const).flatMap((role) => [rolePrefix(role), `${rolePrefix(role)}FALLBACK_`])
   const prefixes = ["LLM_", ...["LLM_FALLBACK_", ...sideRolePrefixes].filter(configured)]
   const overrides: Record<string, string> = {}
   for (const prefix of prefixes) {
-    if (thinking !== undefined && thinking !== "" && takesThinking(prefix)) overrides[`${prefix}ENABLE_THINKING`] = thinking
+    if (thinking !== undefined && thinking !== "" && speaksOpenai(prefix)) overrides[`${prefix}ENABLE_THINKING`] = thinking
     if (maxTokens !== undefined && maxTokens !== "") overrides[`${prefix}MAX_TOKENS`] = maxTokens
+    if (extraBody !== undefined && speaksOpenai(prefix)) {
+      const own = parseExtraBody(`${prefix}EXTRA_BODY`, env[`${prefix}EXTRA_BODY`])
+      const merged = JSON.stringify({ ...own, ...extraBody })
+      // `readEndpoint` reads the merged value under the endpoint's name and length cap. Two values that each fit can
+      // exceed it together, and that error would name only the endpoint's variable, which the operator kept short.
+      if (merged.length > MAX_EXTRA_BODY_CHARS) {
+        throw new Error(`MIRABASE_SIDE_LLM_EXTRA_BODY merged over ${prefix}EXTRA_BODY is longer than ${MAX_EXTRA_BODY_CHARS} characters`)
+      }
+      overrides[`${prefix}EXTRA_BODY`] = merged
+    }
   }
   return { ...env, ...overrides }
 }
@@ -228,8 +312,10 @@ export function answerStageLlmEnv(env: EnvMap, options: { readonly developer: bo
     if (rawBudget === "") return DEFAULT_DEVELOPER_ANSWER_THINKING_BUDGET
     if (rawBudget === "unlimited") return undefined
     const value = Number(rawBudget)
-    if (Number.isInteger(value) && value >= 1 && value <= MAX_THINKING_BUDGET) return value
-    throw new Error(`${DEVELOPER_ANSWER_THINKING_BUDGET_ENV}=${rawBudget} is invalid; expected unlimited or an integer from 1 to ${MAX_THINKING_BUDGET}`)
+    // Bounded by the answer cap's own ceiling, not by the raised `{prefix}MAX_TOKENS` bound: this budget lives inside
+    // `DEVELOPER_ANSWER_MAX_TOKENS`, which stays at most `MAX_OUTPUT_TOKENS`.
+    if (Number.isInteger(value) && value >= 1 && value <= MAX_OUTPUT_TOKENS) return value
+    throw new Error(`${DEVELOPER_ANSWER_THINKING_BUDGET_ENV}=${rawBudget} is invalid; expected unlimited or an integer from 1 to ${MAX_OUTPUT_TOKENS}`)
   })()
   const rawMax = env[DEVELOPER_ANSWER_MAX_TOKENS_ENV]?.trim() ?? ""
   const maxTokens = ((): number => {
@@ -259,7 +345,7 @@ export function answerStageLlmEnv(env: EnvMap, options: { readonly developer: bo
 /** The variables of one endpoint group (`readEndpoint`), without the prefix. */
 const ENDPOINT_KEYS = [
   "API_KEY", "BASE_URL", "MODEL", "PROTOCOL", "TEMPERATURE", "REASONING_EFFORT", "JSON_RESPONSE_FORMAT",
-  "ENABLE_THINKING", "MAX_TOKENS", "THINKING_BUDGET",
+  "ENABLE_THINKING", "MAX_TOKENS", "MAX_TOKENS_FIELD", "THINKING_BUDGET", "EXTRA_BODY",
 ] as const
 
 /**
@@ -272,7 +358,8 @@ const ENDPOINT_KEYS = [
  * | `classify`: content classification | `LLM_CLASSIFY_*` | `LLM_CLASSIFY_FALLBACK_*` |
  *
  * Each group has the same variables as `LLM_*` (`BASE_URL`, `MODEL`, `API_KEY`, `PROTOCOL`, `TEMPERATURE`,
- * `REASONING_EFFORT`, `JSON_RESPONSE_FORMAT`, `ENABLE_THINKING`, `THINKING_BUDGET`, `MAX_TOKENS`). A role without a primary endpoint uses `LLM_*` and `LLM_FALLBACK_*` as a
+ * `REASONING_EFFORT`, `JSON_RESPONSE_FORMAT`, `ENABLE_THINKING`, `THINKING_BUDGET`, `MAX_TOKENS`, `MAX_TOKENS_FIELD`,
+ * `EXTRA_BODY`). A role without a primary endpoint uses `LLM_*` and `LLM_FALLBACK_*` as a
  * whole. A fallback configured without its primary is a mistake and fails at startup. Other uses, such as summaries,
  * use `LLM_*`.
  */
@@ -344,8 +431,38 @@ function trimBase(baseUrl: string): string {
  */
 export const MAX_OUTPUT_TOKENS = 8192
 
+/**
+ * Upper bound of `{prefix}MAX_TOKENS` (and so of `MIRABASE_SIDE_LLM_MAX_TOKENS`). The default stays
+ * `MAX_OUTPUT_TOKENS`; a model that reasons before a long JSON reply can spend more than 8192 tokens on the reasoning
+ * alone, and the reply then comes back empty (`finish_reason=length`), so a deployment may give it more room.
+ */
+export const MAX_CONFIGURABLE_OUTPUT_TOKENS = 32_768
+
 /** Upper bound of `{prefix}THINKING_BUDGET`. Reasoning counts toward the output cap, so it cannot exceed it. */
-export const MAX_THINKING_BUDGET = MAX_OUTPUT_TOKENS
+export const MAX_THINKING_BUDGET = MAX_CONFIGURABLE_OUTPUT_TOKENS
+
+/**
+ * The output-cap field this endpoint's openai-protocol request uses (`MaxTokensField`). `{prefix}MAX_TOKENS_FIELD`
+ * wins; otherwise `max_completion_tokens` on OpenAI's own API (and Azure OpenAI), and for model names of OpenAI's
+ * reasoning families (o1, o3, o4-mini, gpt-5*, gpt-6*, …) wherever they are served, because those refuse
+ * `max_tokens`; `max_tokens` everywhere else, which is the only name Ollama and most compatible servers document.
+ * A gateway's vendor-prefixed name (`openai/gpt-5-mini` on OpenRouter) keeps `max_tokens`: the gateway translates it.
+ * gpt-4* and the open-weight gpt-oss keep `max_tokens` off OpenAI's own API: the servers that run them document only it.
+ */
+export function maxTokensFieldOf(endpoint: LlmEndpoint): MaxTokensField {
+  if (endpoint.maxTokensField !== undefined) return endpoint.maxTokensField
+  const host = hostnameOf(endpoint.baseUrl)
+  if (host === "api.openai.com" || host.endsWith(".openai.azure.com")) return "max_completion_tokens"
+  return /^(?:o\d|gpt-(?:[5-9]|[1-9]\d))/iu.test(endpoint.model) ? "max_completion_tokens" : "max_tokens"
+}
+
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase()
+  } catch {
+    return ""
+  }
+}
 
 /**
  * Returns the output cap actually written in this endpoint's request; reservations use it. The openai protocol writes
@@ -357,12 +474,14 @@ export function requestOutputCap(endpoint: LlmEndpoint): number {
 
 /**
  * Whether the endpoint accepts `stream_options.include_usage`. The OpenAI-compatible protocol does not report usage in
- * the stream by default; DashScope compatible mode documents the option and puts `usage` in the last frame (`choices:
- * []`). Other compatible endpoints may reject the unknown parameter with 400, turning telemetry into an answer failure,
- * so it is enabled only for DashScope and the rest are estimated from characters.
+ * the stream by default; DashScope compatible mode and OpenAI's own API document the option and put `usage` in the
+ * last frame (`choices: []`). Other compatible endpoints may reject the unknown parameter with 400, turning telemetry
+ * into an answer failure, so it is enabled only for those two and the rest are estimated from characters.
  */
 function acceptsStreamUsage(endpoint: LlmEndpoint): boolean {
-  return providerOfUrl(endpoint.baseUrl, "openai_compatible") === "dashscope"
+  // OpenAI documents the option too, and its usage is the only place its reasoning models report how many tokens they
+  // spent reasoning (`completion_tokens_details.reasoning_tokens`): the reasoning text itself is not streamed.
+  return providerOfUrl(endpoint.baseUrl, "openai_compatible") === "dashscope" || hostnameOf(endpoint.baseUrl) === "api.openai.com"
 }
 
 function buildOpenAIRequest(
@@ -377,7 +496,7 @@ function buildOpenAIRequest(
       model: endpoint.model,
       stream: true,
       ...(acceptsStreamUsage(endpoint) ? { stream_options: { include_usage: true } } : {}),
-      max_tokens: endpoint.maxTokens ?? MAX_OUTPUT_TOKENS,
+      [maxTokensFieldOf(endpoint)]: endpoint.maxTokens ?? MAX_OUTPUT_TOKENS,
       messages,
       ...(endpoint.temperature === undefined ? {} : { temperature: endpoint.temperature }),
       ...(endpoint.reasoningEffort === undefined ? {} : { reasoning_effort: endpoint.reasoningEffort }),
@@ -388,6 +507,9 @@ function buildOpenAIRequest(
       ...(options?.jsonMode === true && endpoint.jsonResponseFormat !== undefined
         ? { response_format: { type: endpoint.jsonResponseFormat } }
         : {}),
+      // Last, so a provider's own switch can replace one of the fields above (`parseExtraBody` keeps out the ones it
+      // may not replace).
+      ...endpoint.extraBody,
     },
   }
 }
@@ -475,14 +597,45 @@ export function extractSseDelta(protocol: LlmProtocol, payload: unknown): string
     return delta?.type === "text_delta" ? (delta.text ?? "") : ""
   }
   if (protocol === "gemini") {
-    const candidates = frame["candidates"] as
-      | readonly { content?: { parts?: readonly { text?: string }[] } }[]
-      | undefined
-    const parts = candidates?.[0]?.content?.parts ?? []
-    return parts.map((part) => part.text ?? "").join("")
+    // A part marked `thought` is reasoning (sent only when thoughts are requested), dropped like the other two.
+    return geminiParts(frame).filter((part) => part.thought !== true).map((part) => part.text ?? "").join("")
   }
   const choices = frame["choices"] as readonly { delta?: { content?: string } }[] | undefined
   return choices?.[0]?.delta?.content ?? ""
+}
+
+type GeminiPart = { readonly text?: string; readonly thought?: boolean }
+
+function geminiParts(frame: Record<string, unknown>): readonly GeminiPart[] {
+  const candidates = frame["candidates"] as readonly { content?: { parts?: readonly GeminiPart[] } }[] | undefined
+  return candidates?.[0]?.content?.parts ?? []
+}
+
+function lengthOf(value: unknown): number {
+  return typeof value === "string" ? value.length : 0
+}
+
+/**
+ * Characters of reasoning in an SSE frame. They are counted, never kept: reasoning never enters the answer
+ * (`collectSse`), but a reply that is empty after many reasoning characters means the model spent its output cap
+ * thinking, and the operator fixes that differently from a reply that was empty from the start. The fields: OpenAI-
+ * compatible `delta.reasoning_content` (DeepSeek, DashScope, vLLM) or `delta.reasoning` (Ollama, OpenRouter, Groq),
+ * one of the two so a server that sends both is not counted twice; Anthropic `thinking_delta`; Gemini parts marked
+ * `thought`.
+ */
+export function extractSseReasoningChars(protocol: LlmProtocol, payload: unknown): number {
+  const frame = payload as Record<string, unknown>
+  if (protocol === "anthropic") {
+    if (frame["type"] !== "content_block_delta") return 0
+    const delta = frame["delta"] as { type?: string; thinking?: unknown } | undefined
+    return delta?.type === "thinking_delta" ? lengthOf(delta.thinking) : 0
+  }
+  if (protocol === "gemini") {
+    return geminiParts(frame).filter((part) => part.thought === true).reduce((sum, part) => sum + lengthOf(part.text), 0)
+  }
+  const choices = frame["choices"] as readonly { delta?: { reasoning_content?: unknown; reasoning?: unknown } }[] | undefined
+  const delta = choices?.[0]?.delta
+  return typeof delta?.reasoning_content === "string" ? delta.reasoning_content.length : lengthOf(delta?.reasoning)
 }
 
 // Returns the finish reason. Without it an incomplete output cannot be told apart: hitting `max_tokens`, a

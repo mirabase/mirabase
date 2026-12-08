@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: >-
-        Check the [public roadmap](https://mirabase.io/roadmap) first: if the feature is already there, vote for it
-        instead of opening a new request. For an idea that is still open, start a discussion in
-        [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).
+        Check the [public roadmap](https://mirabase.io/roadmap) first. If the feature is already there, or already in
+        [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas), upvote or comment on it there
+        instead of opening a new request. For an idea that is still open, start a discussion in Ideas.
   - type: textarea
     id: problem
     attributes:

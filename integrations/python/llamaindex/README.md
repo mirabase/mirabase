@@ -13,7 +13,7 @@ From 0.11.0-rc.3 on it is on PyPI:
 pip install mirabase-llamaindex==0.11.0rc3
 ```
 
-Until 0.11.0-rc.3 is published, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0-rc.3 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 

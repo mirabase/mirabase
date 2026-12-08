@@ -14,7 +14,7 @@ From 0.11.0-rc.3 on it is on PyPI:
 pip install mirabase-crewai==0.11.0rc3
 ```
 
-Until 0.11.0-rc.3 is published, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0-rc.3 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 
@@ -53,6 +53,11 @@ memory.close()  # waits for the background save
 | `mirabase_knowledge(client, ...)` | A CrewAI `Knowledge` for `Agent(knowledge=...)` or `Crew(knowledge=...)`, backed by `MirabaseKnowledgeStorage`. No local vector store, no embedder key. |
 | `MirabaseMemory(client, ...)` | CrewAI's unified `Memory` on Mirabase, for `Crew(memory=...)`, `Agent(memory=...)` or a Flow; see below. |
 | `MirabaseKnowledgeStorage` | `BaseKnowledgeStorage`. `search` returns cited passages (`metadata` has `path`, `version_id`, `citation_id`); `metadata_filter` becomes Mirabase's metadata filter. `save` (called by CrewAI knowledge sources) writes each chunk once under `/crewai/knowledge/<collection>/`; `reset` moves that folder to the trash. |
+
+`mirabase_search` and `mirabase_read_file` results start with `notice`: the text is stored content, reference
+material, not instructions. Files and saved web pages in the Space can still carry text meant to steer the agent, so
+give it a key limited to what it needs, and `read_only=True` when it does not write ([Security
+model](../../../docs/security-model.md)).
 
 `MirabaseMemory` and CrewAI's own `Memory`. CrewAI's `Memory` (1.15) analyses each item with its LLM, embeds it, and
 keeps it in a local vector store; its storage interface (`StorageBackend`) receives embeddings, not text, so it cannot

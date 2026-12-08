@@ -27,6 +27,9 @@
     "LLM_ANSWER_ENABLE_THINKING": {
       "description": "`on` or `off`: sends `enable_thinking` on the primary LLM endpoint for answers (`openai` protocol only); unset sends nothing."
     },
+    "LLM_ANSWER_EXTRA_BODY": {
+      "description": "JSON object merged last into the requests to the primary LLM endpoint for answers (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup."
+    },
     "LLM_ANSWER_FALLBACK_API_KEY": {
       "description": "API key for the fallback LLM endpoint for answers; optional for servers that need none."
     },
@@ -37,11 +40,17 @@
     "LLM_ANSWER_FALLBACK_ENABLE_THINKING": {
       "description": "`on` or `off`: sends `enable_thinking` on the fallback LLM endpoint for answers (`openai` protocol only); unset sends nothing."
     },
+    "LLM_ANSWER_FALLBACK_EXTRA_BODY": {
+      "description": "JSON object merged last into the requests to the fallback LLM endpoint for answers (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup."
+    },
     "LLM_ANSWER_FALLBACK_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the fallback LLM endpoint for answers: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
     },
     "LLM_ANSWER_FALLBACK_MAX_TOKENS": {
-      "description": "Output token cap for the fallback LLM endpoint for answers, integer from 256 to 8192; unset keeps 8192, other values stop startup."
+      "description": "Output token cap for the fallback LLM endpoint for answers, integer from 256 to 32768; unset keeps 8192, other values stop startup."
+    },
+    "LLM_ANSWER_FALLBACK_MAX_TOKENS_FIELD": {
+      "description": "Name of the output-cap field sent to the fallback LLM endpoint for answers: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere."
     },
     "LLM_ANSWER_FALLBACK_MODEL": {
       "description": "Model id sent to the fallback LLM endpoint for answers; set with `LLM_ANSWER_FALLBACK_BASE_URL`.",
@@ -52,19 +61,22 @@
       "default": "\"openai\""
     },
     "LLM_ANSWER_FALLBACK_REASONING_EFFORT": {
-      "description": "Reasoning effort for the fallback LLM endpoint for answers: `none`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
+      "description": "Reasoning effort for the fallback LLM endpoint for answers: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
     },
     "LLM_ANSWER_FALLBACK_TEMPERATURE": {
       "description": "Sampling temperature for the fallback LLM endpoint for answers; omitted from requests when unset or not a number."
     },
     "LLM_ANSWER_FALLBACK_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint for answers, integer from 1 to 8192, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
+      "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint for answers, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
     "LLM_ANSWER_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the primary LLM endpoint for answers: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
     },
     "LLM_ANSWER_MAX_TOKENS": {
-      "description": "Output token cap for the primary LLM endpoint for answers, integer from 256 to 8192; unset keeps 8192, other values stop startup."
+      "description": "Output token cap for the primary LLM endpoint for answers, integer from 256 to 32768; unset keeps 8192, other values stop startup."
+    },
+    "LLM_ANSWER_MAX_TOKENS_FIELD": {
+      "description": "Name of the output-cap field sent to the primary LLM endpoint for answers: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere."
     },
     "LLM_ANSWER_MODEL": {
       "description": "Model id sent to the primary LLM endpoint for answers; set with `LLM_ANSWER_BASE_URL`.",
@@ -75,13 +87,13 @@
       "default": "\"openai\""
     },
     "LLM_ANSWER_REASONING_EFFORT": {
-      "description": "Reasoning effort for the primary LLM endpoint for answers: `none`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
+      "description": "Reasoning effort for the primary LLM endpoint for answers: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
     },
     "LLM_ANSWER_TEMPERATURE": {
       "description": "Sampling temperature for the primary LLM endpoint for answers; omitted from requests when unset or not a number."
     },
     "LLM_ANSWER_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the primary LLM endpoint for answers, integer from 1 to 8192, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
+      "description": "Most tokens the model may spend reasoning before it answers on the primary LLM endpoint for answers, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
     "LLM_API_KEY": {
       "description": "API key for the primary LLM endpoint; optional because local OpenAI-compatible servers need none."
@@ -100,6 +112,9 @@
     "LLM_CLASSIFY_ENABLE_THINKING": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
     },
+    "LLM_CLASSIFY_EXTRA_BODY": {
+      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
+    },
     "LLM_CLASSIFY_FALLBACK_API_KEY": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
     },
@@ -110,10 +125,16 @@
     "LLM_CLASSIFY_FALLBACK_ENABLE_THINKING": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
     },
+    "LLM_CLASSIFY_FALLBACK_EXTRA_BODY": {
+      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
+    },
     "LLM_CLASSIFY_FALLBACK_JSON_RESPONSE_FORMAT": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
     },
     "LLM_CLASSIFY_FALLBACK_MAX_TOKENS": {
+      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
+    },
+    "LLM_CLASSIFY_FALLBACK_MAX_TOKENS_FIELD": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
     },
     "LLM_CLASSIFY_FALLBACK_MODEL": {
@@ -137,6 +158,9 @@
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
     },
     "LLM_CLASSIFY_MAX_TOKENS": {
+      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
+    },
+    "LLM_CLASSIFY_MAX_TOKENS_FIELD": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
     },
     "LLM_CLASSIFY_MODEL": {
@@ -166,6 +190,9 @@
     "LLM_DISTILL_ENABLE_THINKING": {
       "description": "`on` or `off`: sends `enable_thinking` on the primary LLM endpoint for memory distillation and the dreaming judge (`openai` protocol only); unset sends nothing. The engine sets it from MIRABASE_SIDE_LLM_ENABLE_THINKING when this endpoint is configured."
     },
+    "LLM_DISTILL_EXTRA_BODY": {
+      "description": "JSON object merged last into the requests to the primary LLM endpoint for memory distillation and the dreaming judge (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup. The engine merges MIRABASE_SIDE_LLM_EXTRA_BODY over it when this endpoint is configured."
+    },
     "LLM_DISTILL_FALLBACK_API_KEY": {
       "description": "API key for the fallback LLM endpoint for memory distillation and the dreaming judge; optional for servers that need none."
     },
@@ -176,11 +203,17 @@
     "LLM_DISTILL_FALLBACK_ENABLE_THINKING": {
       "description": "`on` or `off`: sends `enable_thinking` on the fallback LLM endpoint for memory distillation and the dreaming judge (`openai` protocol only); unset sends nothing. The engine sets it from MIRABASE_SIDE_LLM_ENABLE_THINKING when this endpoint is configured."
     },
+    "LLM_DISTILL_FALLBACK_EXTRA_BODY": {
+      "description": "JSON object merged last into the requests to the fallback LLM endpoint for memory distillation and the dreaming judge (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup. The engine merges MIRABASE_SIDE_LLM_EXTRA_BODY over it when this endpoint is configured."
+    },
     "LLM_DISTILL_FALLBACK_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the fallback LLM endpoint for memory distillation and the dreaming judge: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
     },
     "LLM_DISTILL_FALLBACK_MAX_TOKENS": {
-      "description": "Output token cap for the fallback LLM endpoint for memory distillation and the dreaming judge, integer from 256 to 8192; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured."
+      "description": "Output token cap for the fallback LLM endpoint for memory distillation and the dreaming judge, integer from 256 to 32768; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured."
+    },
+    "LLM_DISTILL_FALLBACK_MAX_TOKENS_FIELD": {
+      "description": "Name of the output-cap field sent to the fallback LLM endpoint for memory distillation and the dreaming judge: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere."
     },
     "LLM_DISTILL_FALLBACK_MODEL": {
       "description": "Model id sent to the fallback LLM endpoint for memory distillation and the dreaming judge; set with `LLM_DISTILL_FALLBACK_BASE_URL`.",
@@ -191,19 +224,22 @@
       "default": "\"openai\""
     },
     "LLM_DISTILL_FALLBACK_REASONING_EFFORT": {
-      "description": "Reasoning effort for the fallback LLM endpoint for memory distillation and the dreaming judge: `none`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
+      "description": "Reasoning effort for the fallback LLM endpoint for memory distillation and the dreaming judge: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
     },
     "LLM_DISTILL_FALLBACK_TEMPERATURE": {
       "description": "Sampling temperature for the fallback LLM endpoint for memory distillation and the dreaming judge; omitted from requests when unset or not a number."
     },
     "LLM_DISTILL_FALLBACK_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint for memory distillation and the dreaming judge, integer from 1 to 8192, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
+      "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint for memory distillation and the dreaming judge, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
     "LLM_DISTILL_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the primary LLM endpoint for memory distillation and the dreaming judge: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
     },
     "LLM_DISTILL_MAX_TOKENS": {
-      "description": "Output token cap for the primary LLM endpoint for memory distillation and the dreaming judge, integer from 256 to 8192; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured."
+      "description": "Output token cap for the primary LLM endpoint for memory distillation and the dreaming judge, integer from 256 to 32768; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured."
+    },
+    "LLM_DISTILL_MAX_TOKENS_FIELD": {
+      "description": "Name of the output-cap field sent to the primary LLM endpoint for memory distillation and the dreaming judge: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere."
     },
     "LLM_DISTILL_MODEL": {
       "description": "Model id sent to the primary LLM endpoint for memory distillation and the dreaming judge; set with `LLM_DISTILL_BASE_URL`.",
@@ -214,16 +250,19 @@
       "default": "\"openai\""
     },
     "LLM_DISTILL_REASONING_EFFORT": {
-      "description": "Reasoning effort for the primary LLM endpoint for memory distillation and the dreaming judge: `none`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
+      "description": "Reasoning effort for the primary LLM endpoint for memory distillation and the dreaming judge: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
     },
     "LLM_DISTILL_TEMPERATURE": {
       "description": "Sampling temperature for the primary LLM endpoint for memory distillation and the dreaming judge; omitted from requests when unset or not a number."
     },
     "LLM_DISTILL_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the primary LLM endpoint for memory distillation and the dreaming judge, integer from 1 to 8192, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
+      "description": "Most tokens the model may spend reasoning before it answers on the primary LLM endpoint for memory distillation and the dreaming judge, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
     "LLM_ENABLE_THINKING": {
       "description": "`on` or `off`: sends `enable_thinking` on the primary LLM endpoint (DashScope's OpenAI-compatible field, `openai` protocol only); unset sends nothing. The engine sets it for side stages from MIRABASE_SIDE_LLM_ENABLE_THINKING. Answers share this endpoint unless `LLM_ANSWER_*` is set: give answers their own group to turn thinking off for them alone."
+    },
+    "LLM_EXTRA_BODY": {
+      "description": "JSON object merged last into the requests to the primary LLM endpoint (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup."
     },
     "LLM_FALLBACK_API_KEY": {
       "description": "API key for the fallback LLM endpoint that is tried when the primary endpoint fails."
@@ -234,11 +273,17 @@
     "LLM_FALLBACK_ENABLE_THINKING": {
       "description": "Same as LLM_ENABLE_THINKING for the fallback LLM endpoint."
     },
+    "LLM_FALLBACK_EXTRA_BODY": {
+      "description": "JSON object merged last into the requests to the fallback LLM endpoint (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup."
+    },
     "LLM_FALLBACK_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the fallback LLM endpoint: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
     },
     "LLM_FALLBACK_MAX_TOKENS": {
       "description": "Same as LLM_MAX_TOKENS for the fallback LLM endpoint."
+    },
+    "LLM_FALLBACK_MAX_TOKENS_FIELD": {
+      "description": "Name of the output-cap field sent to the fallback LLM endpoint: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere."
     },
     "LLM_FALLBACK_MODEL": {
       "description": "Model id sent to the fallback LLM endpoint; must be set together with `LLM_FALLBACK_BASE_URL`."
@@ -248,19 +293,22 @@
       "default": "\"openai\""
     },
     "LLM_FALLBACK_REASONING_EFFORT": {
-      "description": "Reasoning effort sent to the fallback LLM endpoint: `none`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
+      "description": "Reasoning effort sent to the fallback LLM endpoint: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
     },
     "LLM_FALLBACK_TEMPERATURE": {
       "description": "Sampling temperature for the fallback LLM endpoint; the field is omitted from requests when unset or not a number."
     },
     "LLM_FALLBACK_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint, integer from 1 to 8192, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
+      "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
     "LLM_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the primary LLM endpoint: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
     },
     "LLM_MAX_TOKENS": {
-      "description": "Output token cap for the primary LLM endpoint, integer from 256 to 8192; unset keeps 8192, other values stop startup."
+      "description": "Output token cap for the primary LLM endpoint, integer from 256 to 32768; unset keeps 8192, other values stop startup."
+    },
+    "LLM_MAX_TOKENS_FIELD": {
+      "description": "Name of the output-cap field sent to the primary LLM endpoint: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere."
     },
     "LLM_MODEL": {
       "description": "Model id sent to the primary LLM endpoint; must be set together with `LLM_BASE_URL`, and is also recorded in stage-cache keys.",
@@ -276,11 +324,17 @@
     "LLM_PLAN_ENABLE_THINKING": {
       "description": "`on` or `off`: sends `enable_thinking` on the primary LLM endpoint for context planning (`openai` protocol only); unset sends nothing. The engine sets it from MIRABASE_SIDE_LLM_ENABLE_THINKING when this endpoint is configured."
     },
+    "LLM_PLAN_EXTRA_BODY": {
+      "description": "JSON object merged last into the requests to the LLM endpoint for context planning (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup."
+    },
     "LLM_PLAN_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the primary LLM endpoint for context planning: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
     },
     "LLM_PLAN_MAX_TOKENS": {
-      "description": "Output token cap for the primary LLM endpoint for context planning, integer from 256 to 8192; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured."
+      "description": "Output token cap for the primary LLM endpoint for context planning, integer from 256 to 32768; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured."
+    },
+    "LLM_PLAN_MAX_TOKENS_FIELD": {
+      "description": "Name of the output-cap field sent to the LLM endpoint for context planning: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere."
     },
     "LLM_PLAN_MODEL": {
       "description": "Model id sent to the primary LLM endpoint for context planning; set with `LLM_PLAN_BASE_URL`.",
@@ -291,13 +345,13 @@
       "default": "\"openai\""
     },
     "LLM_PLAN_REASONING_EFFORT": {
-      "description": "Reasoning effort for the primary LLM endpoint for context planning: `none`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
+      "description": "Reasoning effort for the primary LLM endpoint for context planning: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
     },
     "LLM_PLAN_TEMPERATURE": {
       "description": "Sampling temperature for the primary LLM endpoint for context planning; omitted from requests when unset or not a number."
     },
     "LLM_PLAN_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the LLM endpoint for context planning, integer from 1 to 8192, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
+      "description": "Most tokens the model may spend reasoning before it answers on the LLM endpoint for context planning, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
     "LLM_PROTOCOL": {
       "description": "Wire protocol of the primary LLM endpoint: `openai`, `anthropic` or `gemini`; unrecognised values are treated as `openai`.",
@@ -307,13 +361,13 @@
       "description": "Provider label recorded in the processing stage-cache identity; falls back to `LLM_BASE_URL` and does not affect how requests are sent."
     },
     "LLM_REASONING_EFFORT": {
-      "description": "Reasoning effort sent to the primary LLM endpoint: `none`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
+      "description": "Reasoning effort sent to the primary LLM endpoint: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup."
     },
     "LLM_TEMPERATURE": {
       "description": "Sampling temperature for the primary LLM endpoint; the field is omitted from requests when unset or not a number."
     },
     "LLM_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the primary LLM endpoint, integer from 1 to 8192, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
+      "description": "Most tokens the model may spend reasoning before it answers on the primary LLM endpoint, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
     "MIRABASE_ACCOUNT_MEMORY_KEY_SECRET": {
       "description": "HMAC-SHA256 secret used to fingerprint forgotten account memories; required when `NODE_ENV=production`, otherwise fingerprint calls return 503."
@@ -920,11 +974,11 @@
       "default": "all"
     },
     "MIRABASE_MCP_OAUTH": {
-      "description": "MCP OAuth 2.1 authorization server of Mirabase Cloud (`on`/`off`, default off). This build refuses to start with it on; MCP clients use an API key.",
+      "description": "MCP OAuth 2.1 authorization server, planned for Mirabase Cloud and not enabled there yet (`on`/`off`, default off). This build refuses to start with it on; MCP clients use an API key.",
       "default": "off"
     },
     "MIRABASE_MCP_RESOURCES": {
-      "description": "MCP resources (`resources/list`, `resources/read`), which need MCP OAuth (Mirabase Cloud only); no effect in this build.",
+      "description": "MCP resources (`resources/list`, `resources/read`), which need MCP OAuth (planned for Mirabase Cloud; not enabled there yet); no effect in this build.",
       "default": "same as MIRABASE_MCP_OAUTH"
     },
     "MIRABASE_MCP_TOOLSETS": {
@@ -1133,6 +1187,9 @@
     "MIRABASE_QDRANT_URL": {
       "description": "Base URL of the Qdrant server; required when MIRABASE_SEARCH_PROJECTION_STORE is `qdrant`, and must be https unless it is a loopback address."
     },
+    "MIRABASE_QUERY_EMBED_WAIT_MS": {
+      "description": "How long search, context and answer wait for the query embedding before they go on with lexical results only (the response has `partial: true`); integer 100-120000. Unset (default): they wait as long as the request does. For an embedder that is slow or shared with indexing, such as a model on the CPU: the starter sets 2500. Invalid values are ignored."
+    },
     "MIRABASE_QUEUE_METRICS_EMF": {
       "description": "Which queue metrics are written: `on` all of them; `contract` only the five that autoscaling and the alarms read, without the per-stage `Mirabase/Queue` namespace (100–200 billed metric sets); `off` none. Default: `on` when `MIRABASE_METRICS_DEPLOYMENT` is set. `on` or `contract` without it, or any other value, fails at startup."
     },
@@ -1238,8 +1295,11 @@
     "MIRABASE_SIDE_LLM_ENABLE_THINKING": {
       "description": "`on` or `off`: sends `enable_thinking` (DashScope's OpenAI-compatible field) on classification, summary and memory-distillation calls only, to the endpoints that speak the `openai` protocol; an endpoint of another protocol is left as it is, and answers are unaffected. Unset sends nothing, as before; other values stop startup."
     },
+    "MIRABASE_SIDE_LLM_EXTRA_BODY": {
+      "description": "JSON object merged into classification, summary and memory-distillation requests only, over each openai-protocol endpoint's own `EXTRA_BODY` by top-level key (a key in both takes this value whole); answers are unaffected. Example for DeepSeek: `{\"thinking\":{\"type\":\"disabled\"}}`. Invalid JSON, a reserved key or a merged value over 4096 characters stops startup."
+    },
     "MIRABASE_SIDE_LLM_MAX_TOKENS": {
-      "description": "Output token cap for classification, summary and memory-distillation calls only, integer from 256 to 8192; other values stop startup. Unset keeps 8192."
+      "description": "Output token cap for classification, summary and memory-distillation calls only, integer from 256 to 32768; other values stop startup. Unset keeps 8192."
     },
     "MIRABASE_SNAPSHOT_ALLOW_SPECIAL_USE_RANGES": {
       "description": "Lets URL capture reach ranges it refuses by default: `benchmark` (198.18.0.0/15, fake-IP proxies), `cgnat` (100.64.0.0/10, Tailscale) or `1` for both. It weakens the internal-address check: behind a fake-IP proxy the engine cannot tell internal names from public ones. Cloud metadata addresses stay blocked. See Network and security in docs/self-hosting.md."
@@ -1328,5 +1388,171 @@
     "MIRABASE_DEVELOPER_TEAM_PENDING_INVITATIONS",
     "MIRABASE_MCP_OAUTH",
     "MIRABASE_MCP_RESOURCES"
+  ],
+  "quickstart": [
+    "LLM_BASE_URL",
+    "LLM_MODEL",
+    "LLM_API_KEY",
+    "LLM_PROTOCOL",
+    "LLM_REASONING_EFFORT",
+    "LLM_JSON_RESPONSE_FORMAT",
+    "LLM_EXTRA_BODY",
+    "MIRABASE_SIDE_LLM_ENABLE_THINKING",
+    "MIRABASE_SIDE_LLM_EXTRA_BODY",
+    "MIRABASE_SIDE_LLM_MAX_TOKENS",
+    "MIRABASE_EMBEDDING",
+    "MIRABASE_EMBED_URL",
+    "MIRABASE_EMBED_MODEL",
+    "MIRABASE_EMBED_API_KEY",
+    "MIRABASE_EMBED_DIM"
+  ],
+  "composeOnly": [
+    {
+      "name": "MIRABASE_IMAGE",
+      "description": "Engine image both Compose files run instead of the one their `image:` line names."
+    },
+    {
+      "name": "MIRABASE_STARTER_ADMIN_PASSWORD",
+      "default": "mirabase-starter-admin",
+      "description": "Password of the starter's PostgreSQL superuser. Set when the database is created on the first start; changing it later locks the engine out. The database is not published outside its Compose network."
+    },
+    {
+      "name": "MIRABASE_STARTER_OWNER_PASSWORD",
+      "default": "mirabase-starter-owner",
+      "description": "Password of the starter's database owner role, which runs the migrations. Set on the first start; changing it later locks the engine out."
+    },
+    {
+      "name": "MIRABASE_STARTER_RUNTIME_PASSWORD",
+      "default": "mirabase-starter-runtime",
+      "description": "Password of the starter's runtime database role, the one the engine serves requests with. Set on the first start; changing it later locks the engine out."
+    },
+    {
+      "name": "MIRABASE_EMBED_MODEL_URL",
+      "description": "Address of a mirror of the bundled embedding model file, tried instead of Hugging Face and ModelScope; the file must match the pinned SHA-256."
+    },
+    {
+      "name": "MIRABASE_ENGINE_MEMORY",
+      "default": "4g",
+      "description": "Memory limit of the engine container; a container that reaches its limit is restarted."
+    },
+    {
+      "name": "MIRABASE_PG_MEMORY",
+      "default": "2g",
+      "description": "Memory limit of the PostgreSQL container."
+    },
+    {
+      "name": "MIRABASE_EMBED_MEMORY",
+      "default": "2g",
+      "description": "Memory limit of the bundled embedding model container."
+    },
+    {
+      "name": "MIRABASE_QDRANT_MEMORY",
+      "default": "2g",
+      "description": "Memory limit of the vector index container (docker-compose.yml)."
+    },
+    {
+      "name": "MIRABASE_OBJECTS_MEMORY",
+      "default": "1g",
+      "description": "Memory limit of the object store container (docker-compose.yml)."
+    },
+    {
+      "name": "MIRABASE_PROXY_MEMORY",
+      "default": "256m",
+      "description": "Memory limit of the TLS proxy container (docker-compose.yml, `tls` profile)."
+    },
+    {
+      "name": "MIRABASE_DOMAIN",
+      "description": "Domain the TLS proxy serves the API on with automatic certificates (docker-compose.yml); set it before the first `./scripts/self-host.sh init`, and ports 80 and 443 must reach this machine."
+    },
+    {
+      "name": "MIRABASE_OBJECTS_DOMAIN",
+      "description": "Second domain for uploads and downloads of large files through the TLS proxy; unset means `objects.` followed by MIRABASE_DOMAIN."
+    },
+    {
+      "name": "MIRABASE_HTTP_PORT",
+      "default": "80",
+      "description": "Host port of the TLS proxy's plain-HTTP listener, which answers the certificate challenge and redirects to HTTPS."
+    },
+    {
+      "name": "MIRABASE_HTTPS_PORT",
+      "default": "443",
+      "description": "Host port of the TLS proxy's HTTPS listener."
+    },
+    {
+      "name": "MIRABASE_OBJECTS_PORT",
+      "default": "8333",
+      "description": "Port on 127.0.0.1 where docker-compose.yml publishes the object store for signed upload and download URLs."
+    },
+    {
+      "name": "MIRABASE_PG_IMAGE",
+      "description": "PostgreSQL image; the default is the one pinned by digest in the Compose files."
+    },
+    {
+      "name": "MIRABASE_QDRANT_IMAGE",
+      "description": "Vector index image (docker-compose.yml); the default is pinned by digest."
+    },
+    {
+      "name": "MIRABASE_S3_IMAGE",
+      "description": "Object store image (docker-compose.yml); the default is pinned by digest."
+    },
+    {
+      "name": "MIRABASE_EMBED_IMAGE",
+      "description": "llama.cpp server image that runs the bundled embedding model on the CPU; the default is pinned by digest."
+    },
+    {
+      "name": "MIRABASE_EMBED_GPU_IMAGE",
+      "description": "CUDA build of the llama.cpp server that compose.gpu.yml runs the embedding model with; the default is pinned by digest."
+    },
+    {
+      "name": "MIRABASE_CURL_IMAGE",
+      "description": "Image of the one-shot steps that download the embedding model and create the bucket; the default is pinned by digest."
+    },
+    {
+      "name": "MIRABASE_PROXY_IMAGE",
+      "description": "Caddy image of the TLS proxy (docker-compose.yml, `tls` profile); the default is pinned by digest."
+    }
+  ],
+  "notInOpenBuild": [
+    "LLM_CLASSIFY_API_KEY",
+    "LLM_CLASSIFY_BASE_URL",
+    "LLM_CLASSIFY_ENABLE_THINKING",
+    "LLM_CLASSIFY_EXTRA_BODY",
+    "LLM_CLASSIFY_FALLBACK_API_KEY",
+    "LLM_CLASSIFY_FALLBACK_BASE_URL",
+    "LLM_CLASSIFY_FALLBACK_ENABLE_THINKING",
+    "LLM_CLASSIFY_FALLBACK_EXTRA_BODY",
+    "LLM_CLASSIFY_FALLBACK_JSON_RESPONSE_FORMAT",
+    "LLM_CLASSIFY_FALLBACK_MAX_TOKENS",
+    "LLM_CLASSIFY_FALLBACK_MAX_TOKENS_FIELD",
+    "LLM_CLASSIFY_FALLBACK_MODEL",
+    "LLM_CLASSIFY_FALLBACK_PROTOCOL",
+    "LLM_CLASSIFY_FALLBACK_REASONING_EFFORT",
+    "LLM_CLASSIFY_FALLBACK_TEMPERATURE",
+    "LLM_CLASSIFY_FALLBACK_THINKING_BUDGET",
+    "LLM_CLASSIFY_JSON_RESPONSE_FORMAT",
+    "LLM_CLASSIFY_MAX_TOKENS",
+    "LLM_CLASSIFY_MAX_TOKENS_FIELD",
+    "LLM_CLASSIFY_MODEL",
+    "LLM_CLASSIFY_PROTOCOL",
+    "LLM_CLASSIFY_REASONING_EFFORT",
+    "LLM_CLASSIFY_TEMPERATURE",
+    "LLM_CLASSIFY_THINKING_BUDGET",
+    "MIRABASE_AUTO_CLASSIFY",
+    "MIRABASE_AUTO_CLASSIFY_DELAY_SECONDS",
+    "MIRABASE_CONSOLE_ORIGIN",
+    "MIRABASE_DEVELOPER_ACCOUNT_APPROVAL",
+    "MIRABASE_DEVELOPER_BILLING",
+    "MIRABASE_DEVELOPER_CONSOLE_READ_RPM",
+    "MIRABASE_DEVELOPER_CONSOLE_WRITE_RPM",
+    "MIRABASE_DEVELOPER_ROOT_TENANT",
+    "MIRABASE_DEVELOPER_SIGNUP_MODE",
+    "MIRABASE_DEVELOPER_TEAM_INVITATIONS_PER_DAY",
+    "MIRABASE_DEVELOPER_TEAM_MEMBERS",
+    "MIRABASE_DEVELOPER_TEAM_PENDING_INVITATIONS",
+    "MIRABASE_LLM_CLASSIFY",
+    "MIRABASE_MCP_OAUTH",
+    "MIRABASE_MCP_RESOURCES",
+    "MIRABASE_WEB_SEARCH",
+    "TINYFISH_API_KEY"
   ]
 }

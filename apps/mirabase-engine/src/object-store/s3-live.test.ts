@@ -9,13 +9,13 @@ import type { S3ObjectStore } from "./s3.js"
 import { MULTIPART_PART_SIZE_BYTES } from "./validation.js"
 
 /**
- * Protocol acceptance against a live MinIO.
+ * Protocol acceptance against a live S3-compatible object store (`docker-compose.object-store-test.yml`).
  *
  * `object-store.test.ts` holds wire-level unit tests (fast, no Docker, checks the shape of the requests sent); this
  * file checks that an S3-compatible endpoint really responds as expected. Both are needed; see
  * `testing/s3-test-config.ts`.
  *
- * On CI the whole file fails if MinIO is unreachable (`requireTestS3`). Locally, without the object store test
+ * On CI the whole file fails if the test object store is unreachable (`requireTestS3`). Locally, without its
  * container, each case is skipped with a reason; `CI`, `MIRABASE_TEST_REQUIRE_OBJECT_STORE=1` or an explicit
  * `MIRABASE_TEST_S3_ENDPOINT` turns skips back into failures (see `testing/optional-test-tools.ts`).
  */
@@ -127,7 +127,7 @@ test("a signed download URL returns the bytes with the signed response headers",
 })
 
 test("uploads a ~50MB object via real multipart and reads it back intact", async () => {
-  // 50 MB in 16 MB parts is 4 parts (the last is 2 MB). Runs the full multipart protocol against MinIO:
+  // 50 MB in 16 MB parts is 4 parts (the last is 2 MB). Runs the full multipart protocol against the store:
   // CreateMultipartUpload, 4 real part PUTs, CompleteMultipartUpload, then a HEAD check.
   const totalBytes = 50 * 1024 * 1024
   const upload = await store.initiateMultipartUpload({
@@ -223,7 +223,7 @@ test("tenant-prefix isolation: another tenant's ref is a 404 on complete, read, 
   expect(owned.contentLength).toBe(body.byteLength)
 })
 
-test("an expired presigned URL is rejected by MinIO at PUT time, not just by our own clock", async () => {
+test("an expired presigned URL is rejected by the store at PUT time, not just by our own clock", async () => {
   const body = Buffer.from("this PUT must never land", "utf8")
   const upload = await store.initiateUpload({
     tenantId: TENANT,
@@ -275,7 +275,7 @@ test.skipIf(!STRICT_STORE)("a checksum mismatch is rejected by the store at PUT 
 })
 
 test.skipIf(!STRICT_STORE)("a wrong region produces a signature the store rejects, not a silently-accepted write", async () => {
-  // MinIO is pinned to us-east-1 (docker-compose.object-store-test.yml, MINIO_REGION);
+  // The test store signs and checks for us-east-1 (docker-compose.object-store-test.yml);
   // anything else produces a credential scope the server does not recognize as valid.
   const wrongRegionStore = createTestS3Store({ region: "eu-west-1" })
   const body = Buffer.from("wrong region probe", "utf8")
@@ -289,13 +289,13 @@ test.skipIf(!STRICT_STORE)("a wrong region produces a signature the store reject
   })
 
   const put = await testFetch(upload.uploadUrl, { method: "PUT", headers: upload.requiredHeaders, body })
-  // MinIO reports a mismatched credential scope as 400 (AuthorizationQueryParametersError),
+  // A strict store such as MinIO reports a mismatched credential scope as 400 (AuthorizationQueryParametersError),
   // not 403 — a different failure mode from denied-credentials (403 SignatureDoesNotMatch),
   // but the write is refused either way. What matters is "never 200".
   expect(put.status, `a URL signed for the wrong region must not be accepted: ${await put.text()}`).not.toBe(200)
 })
 
-test("denied credentials (wrong secret key) produce a signature MinIO rejects", async () => {
+test("denied credentials (wrong secret key) produce a signature the store rejects", async () => {
   const deniedStore = createTestS3Store({ secretAccessKey: "definitely-not-the-real-secret" })
   const body = Buffer.from("denied credentials probe", "utf8")
   const upload = await deniedStore.initiateUpload({
@@ -325,7 +325,7 @@ async function initiateTwoParts(name: string) {
   })
 }
 
-test("a multipart part longer than its signed slice is rejected by MinIO at PUT time", async () => {
+test("a multipart part longer than its signed slice is rejected by the store at PUT time", async () => {
   const upload = await initiateTwoParts("oversized-part")
   const tail = upload.parts[1]!
   // The tail part must be 10 bytes; one extra byte no longer matches the signed content-length.

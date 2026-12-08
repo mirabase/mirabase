@@ -78,3 +78,18 @@ test.each(["DataInspectionFailed", "data_inspection_failed"])("moderation code %
     expect(isPostPublishRequestError("summarize", new Error(`llm status 400 code=${code}${suffix},`))).toBe(false)
   }
 })
+
+test.each([
+  [{ error: { code: "unsupported_parameter", param: "max_tokens", message: "私人正文" } }, "llm status 400 code=unsupported_parameter param=max_tokens"],
+  [{ error: { code: "unsupported_value", param: "temperature" } }, "llm status 400 code=unsupported_value param=temperature"],
+  [{ error: { code: "unrecognized-provider-code", param: "messages[0].content" } }, "llm status 400 param=messages[0].content"],
+  [{ error: { code: "invalid_request_error", param: "私人正文 inside a param" } }, "llm status 400 code=invalid_request_error"],
+  [{ error: { code: "invalid_request_error", param: "private-key-fixture" } }, "llm status 400 code=invalid_request_error"],
+  [{ error: { code: "invalid_request_error", param: `p${"x".repeat(64)}` } }, "llm status 400 code=invalid_request_error"],
+  [{ error: { code: "invalid_request_error", param: 7 } }, "llm status 400 code=invalid_request_error"],
+])("the refused field is kept only when it is a short identifier %#", async (body, expected) => {
+  const reason = await llmHttpFailureReason(new Response(JSON.stringify(body), { status: 400 }), ENV.LLM_API_KEY)
+  expect(reason).toBe(expected)
+  // A field name does not make a 400 terminal for the side stages.
+  expect(isPostPublishRequestError("summarize", sideStageProviderFailure("summarize", reason, 0))).toBe(false)
+})

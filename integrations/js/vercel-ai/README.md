@@ -13,7 +13,7 @@ From 0.11.0-rc.3 on it is on npm (the SDK and the framework are peer dependencie
 npm install @mirabase/vercel-ai@0.11.0-rc.3 @mirabase/sdk@0.11.0-rc.3 ai
 ```
 
-Until 0.11.0-rc.3 is published, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0-rc.3 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 
@@ -51,6 +51,11 @@ return createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: resul
 | `mirabaseMemory(options)` | `LanguageModelMiddleware`. Before a call: the last user message is the task for `mb.context`, and the pack goes in as a system message inside `<mirabase_context>` (after your own system messages). After it: the user message and the reply are stored as a conversation turn (`mb.conversations.add`), from which Mirabase distills memories. `await memory.flush()` before a short-lived process exits. |
 | `mirabaseAnswerModel(options)` | A `LanguageModelV4` backed by `POST /v2/retrieval/answer`. Earlier turns go as `history`, as much as the endpoint takes: the ten most recent, each up to 4,000 characters (a longer one is cut to its beginning and marked with `…`). A question over 4,000 characters is cut to its end, and the call carries a warning that says so. Citations become `source` parts with `providerMetadata.mirabase` (`entry_id`, `version_id`, `path`); `providerMetadata.mirabase.status` is `abstained` when the files do not say. Tools are not supported. |
 | `mirabaseToolSpecs`, `contextBlock`, `withoutCitationMarks` | The framework-neutral pieces, for building your own wrappers. |
+
+`mirabase_search` and `mirabase_read_file` results start with `notice`: the text is stored content, reference
+material, not instructions. Files and saved web pages in the Space can still carry text meant to steer the agent, so
+give it a key limited to what it needs, and `readOnly: true` when it does not write ([Security
+model](../../../docs/security-model.md)).
 
 The memory middleware follows the SDK's `wrapOpenAI` rules: a failed or slow read (`recallTimeoutMs`, 3 s) never
 fails the call, and three failures in a row pause reading for 30 s; every `<` in stored content is escaped so it

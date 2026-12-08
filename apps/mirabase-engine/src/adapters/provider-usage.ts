@@ -15,6 +15,12 @@ export type TokenUsage = {
    * OpenAI-compatible endpoints). Already included in `inputTokens`; used only for logging.
    */
   readonly cachedInputTokens?: number | undefined
+  /**
+   * Output tokens the model spent reasoning (`usage.completion_tokens_details.reasoning_tokens` on OpenAI-compatible
+   * endpoints, `thoughtsTokenCount` on Gemini). Already included in `outputTokens`; used only for diagnostics: a reply
+   * that is empty after them means the output cap went to reasoning.
+   */
+  readonly reasoningTokens?: number | undefined
 }
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
@@ -40,6 +46,7 @@ function compact(usage: TokenUsage): TokenUsage | undefined {
     ...(usage.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
     ...(usage.totalTokens === undefined ? {} : { totalTokens: usage.totalTokens }),
     ...(usage.cachedInputTokens === undefined ? {} : { cachedInputTokens: usage.cachedInputTokens }),
+    ...(usage.reasoningTokens === undefined ? {} : { reasoningTokens: usage.reasoningTokens }),
   }
 }
 
@@ -55,6 +62,7 @@ export function mergeUsage(base: TokenUsage | undefined, next: TokenUsage | unde
     outputTokens: next.outputTokens ?? base.outputTokens,
     totalTokens: next.totalTokens ?? base.totalTokens,
     cachedInputTokens: next.cachedInputTokens ?? base.cachedInputTokens,
+    reasoningTokens: next.reasoningTokens ?? base.reasoningTokens,
   })
 }
 
@@ -78,6 +86,7 @@ export function parseOpenAiUsage(body: unknown): TokenUsage | undefined {
     outputTokens: count(usage["completion_tokens"]) ?? count(usage["output_tokens"]),
     totalTokens: count(usage["total_tokens"]),
     cachedInputTokens: count(objectOf(usage["prompt_tokens_details"])?.["cached_tokens"]),
+    reasoningTokens: count(objectOf(usage["completion_tokens_details"])?.["reasoning_tokens"]),
   })
 }
 
@@ -141,6 +150,7 @@ export function extractSseUsage(protocol: "openai" | "anthropic" | "gemini", fra
       inputTokens: count(usage["promptTokenCount"]),
       outputTokens: candidates === undefined && thoughts === undefined ? undefined : (candidates ?? 0) + (thoughts ?? 0),
       totalTokens: count(usage["totalTokenCount"]),
+      reasoningTokens: thoughts,
     })
   }
   return parseOpenAiUsage(root)

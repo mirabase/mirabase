@@ -300,7 +300,12 @@ export async function distillEntry(
   }
   const usage = usageOf(prompt, result.calls ?? [{ completionChars: result.json.length }], systemPrompt)
   const parsed = parseFacts(result.json, { keepTypedDetails: input.typedExtraction ?? input.systemPrompt !== undefined })
-  if (parsed.kind === "malformed") return { kind: "failed", reason: "extraction malformed", usage }
+  if (parsed.kind === "malformed") {
+    // The class, never the excerpt (`parsed.reason` quotes the reply). With the finish reason a truncated reply
+    // (`length`: raise the output cap or turn reasoning down) reads differently from a model that ignored the format.
+    const finish = result.finishReason === undefined ? "" : ` (finish_reason=${result.finishReason})`
+    return { kind: "failed", reason: `extraction malformed: ${parsed.failure}${finish}`, usage }
+  }
   // A reply with facts none of which validates is a format error, not "this text holds no memories". As a
   // success it would replace the ledger with nothing and retire every memory of the entry. It fails and is retried; an
   // explicit empty `memoryFacts` array still settles with no memories.

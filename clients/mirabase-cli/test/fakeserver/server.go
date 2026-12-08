@@ -123,6 +123,8 @@ type Server struct {
 	fault    *fault
 	minSeq   int64
 	mux      *http.ServeMux
+	// occurred is the last occurred_at a write gave, by path (PUT query, files/batch item, upload completion).
+	occurred map[string]string
 }
 
 type fault struct {
@@ -147,7 +149,7 @@ func New(opt Options) *Server {
 	s := &Server{
 		opt: opt, changed: make(chan struct{}), spaces: map[string]*space{}, blobs: map[string][]byte{},
 		idem: map[string]*idemRec{}, uploads: map[string]*upload{}, requests: map[string]int{},
-		memory: []byte("# Memory\n\nfake memory view\n"),
+		memory: []byte("# Memory\n\nfake memory view\n"), occurred: map[string]string{},
 	}
 	m := http.NewServeMux()
 	s.mux = m
@@ -580,6 +582,10 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, 422, "invalid_mode", "mode needs branch", nil)
 		return
 	}
+	occurred := r.URL.Query().Get("occurred_at")
+	if !validOccurred(w, occurred, "occurred_at") {
+		return
+	}
 	input := r.URL.String() + sum(data)
 	ik, done := s.idemBegin(w, r, input)
 	if done {
@@ -611,6 +617,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, resp, etag := s.commitFile(sp, b, p, data, media, mode)
+	s.recordOccurred(p, occurred)
 	s.idemEnd(ik, st, resp, etag, input)
 	w.Header().Set("ETag", etag)
 	writeJSON(w, st, resp)
@@ -622,8 +629,9 @@ func (s *Server) batchFiles(w http.ResponseWriter, r *http.Request) {
 		Items []struct {
 			Op        string `json:"op"`
 			Path      string `json:"path"`
-			Content   string `json:"content"`
-			MediaType string `json:"media_type"`
+			Content    string `json:"content"`
+			MediaType  string `json:"media_type"`
+			OccurredAt string `json:"occurred_at"`
 		} `json:"items"`
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
@@ -659,6 +667,8 @@ func (s *Server) batchFiles(w http.ResponseWriter, r *http.Request) {
 			itemErr(422, "validation_error")
 		case len(it.Content) > 64<<10:
 			itemErr(413, "payload_too_large")
+		case it.OccurredAt != "" && !occurredValid(it.OccurredAt):
+			itemErr(422, "validation_error")
 		default:
 			files, dirs := s.listing(sp, b)
 			k := keyOf(it.Path)
@@ -675,6 +685,7 @@ func (s *Server) batchFiles(w http.ResponseWriter, r *http.Request) {
 				media = "text/plain"
 			}
 			st, resp, _ := s.commitFile(sp, b, it.Path, []byte(it.Content), media, "")
+			s.recordOccurred(it.Path, it.OccurredAt)
 			res["status"] = st
 			if b != nil {
 				res["branch_write"] = resp
@@ -1392,7 +1403,27 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	writeJSON(w, 200, map[string]any{"requests": s.requests, "bytes_out": s.bytesOut, "blobs": len(s.blobs)})
+	writeJSON(w, 200, map[string]any{"requests": s.requests, "bytes_out": s.bytesOut, "blobs": len(s.blobs), "occurred_at": s.occurred})
+}
+
+// occurredValid is the server's rule for occurred_at: RFC 3339 with an offset.
+func occurredValid(v string) bool {
+	_, err := time.Parse(time.RFC3339Nano, v)
+	return err == nil
+}
+
+func validOccurred(w http.ResponseWriter, v, field string) bool {
+	if v == "" || occurredValid(v) {
+		return true
+	}
+	fail(w, 422, "validation_error", "occurred_at is an RFC 3339 time with an offset", map[string]any{"field": field})
+	return false
+}
+
+func (s *Server) recordOccurred(p, v string) {
+	if v != "" {
+		s.occurred[p] = v
+	}
 }
 
 func (s *Server) setFault(w http.ResponseWriter, r *http.Request) {

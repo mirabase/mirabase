@@ -27,9 +27,40 @@ func TestDefaults(t *testing.T) {
 		{"/.mirabase-pull.json.md", false, true, false},
 		{"/notes/.mirabase-pull-0a1b2c3d4e5f.tmp", false, true, true},
 		{"/.mirabase-pull-notes.md", false, true, false},
+		// A notes vault: the app's own state and trash are not notes.
+		{"/vault/.obsidian/workspace.json", false, true, true},
+		{"/vault/.obsidian", true, true, true},
+		{"/vault/.trash/old.md", false, true, true},
+		{"/vault/obsidian-tips.md", false, true, false},
+		// Temporary, swap, lock and backup files of editors and office programs.
+		{"/notes/draft.md.tmp", false, true, true},
+		{"/notes/export.temp", false, true, true},
+		{"/notes/.plan.md.swp", false, true, true},
+		{"/notes/plan.md~", false, true, true},
+		{"/notes/.#plan.md", false, true, true},
+		{"/reports/~$budget.xlsx", false, true, true},
+		{"/reports/.~lock.budget.ods#", false, true, true},
+		{"/photos/Thumbs.db", false, true, true},
+		{"/photos/desktop.ini", false, true, true},
+		{"/notes/template.md", false, true, false},
+		{"/notes/tmp/plan.md", false, true, false},
+		{"/reports/budget.xlsx", false, true, false},
 	} {
 		if got := m.Match(c.p, c.dir, c.known); got != c.want {
 			t.Errorf("%s: got %v", c.p, got)
+		}
+	}
+}
+
+func TestUserRuleBringsADefaultBack(t *testing.T) {
+	m := New("!.obsidian/\n!*.tmp\n")
+	for p, want := range map[string]bool{
+		"/vault/.obsidian/app.json": false,
+		"/notes/draft.md.tmp":       false,
+		"/vault/.trash/old.md":      true,
+	} {
+		if got := m.Match(p, false, true); got != want {
+			t.Errorf("%s: got %v", p, got)
 		}
 	}
 }

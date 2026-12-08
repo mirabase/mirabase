@@ -23,7 +23,30 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
-<!-- Release step for 0.11.0: rename the heading of 0.11.0-rc.3 below to "## [0.11.0] - YYYY-MM-DD" with the day the v0.11.0 tag is pushed, change its first line to "The first public release.", and replace the link references at the end with an [Unreleased] compare link from v0.11.0 and a [0.11.0] release link. The release workflow refuses a tag whose version has no dated entry. -->
+<!-- Release step for 0.11.0: rename the heading of 0.11.0-rc.3 below to "## [0.11.0] - YYYY-MM-DD" with the day the v0.11.0 tag is pushed, change its first line to "The first public release.", move the entries under [Unreleased] into it (its "Breaking changes" then lists the upgrade from 0.11.0-rc.3 in place of "None."), and replace the link references at the end with an [Unreleased] compare link from v0.11.0 and a [0.11.0] release link. The release workflow refuses a tag whose version has no dated entry. -->
+
+### Breaking changes
+
+- The one-machine Compose stack (`docker-compose.yml`) runs Qdrant 1.20.3 instead of 1.12.5 and SeaweedFS 4.57 instead of 3.80. Qdrant converts its data only from the previous minor version, so an installation from 0.11.0-rc.3, or from `main` before this change, starts each minor version in between before the new engine. SeaweedFS reads a new signing key, `.self-host/objects.env`, which `./scripts/self-host.sh init` writes; Compose does not start without it. The steps are in [docs/self-hosting.md](docs/self-hosting.md#upgrading). The starter, the Helm chart and the AWS CloudFormation template run neither and are not affected.
+- The starter (`compose.quickstart.yml`) no longer connects the stand-in model by itself. With no model chosen, files, versions, search and context packs work, `POST /v2/retrieval/answer` returns `503 answer_not_configured` and no memories are extracted. `./scripts/setup-models.sh` asks which model to use; `--provider stand-in` connects the stand-in, as the examples and CI do. A starter from an earlier checkout keeps its data; files it stored with the stand-in keep the stand-in's memories until `starter redistill` (below) replaces them.
+
+### Added
+
+- `mirabase web`: a local dashboard served by the CLI on a loopback address (queue and usage, agent hosts and keys, Spaces and files, retrieval). Contributed by 千逐 in [#1](https://github.com/mirabase/mirabase/pull/1).
+- `models-setup-cli` (the model setup for Windows without WSL) takes `--provider stand-in`, as `setup-models.sh` does.
+- `node dist/starter/main.js redistill` queues the starter's files that were stored with no model, or distilled by the stand-in, for the model that is connected now; `setup-models.sh` counts them and offers to run it.
+- `setup-models.sh --embedding ollama` uses an embedding model in Ollama on this machine, which is many times faster than the bundled model on a laptop.
+- `MIRABASE_QUERY_EMBED_WAIT_MS`: how long search and context wait for the query's embedding before they answer from word matches with `partial: true` (2.5 seconds on the starter; unset waits until the deadline).
+
+### Changed
+
+- Where `MIRABASE_EMBED_MAX_INFLIGHT` limits embedding calls (the starter and the one-machine stack set it), indexing leaves one of them to queries, so a search no longer waits behind a bulk import. On the starter, a file's summary and memories start 10 and 30 seconds after it is stored, and `MIRABASE_MEMORY_EVIDENCE` is on.
+- The CLI's `sync` and `mount` leave out `.obsidian/`, `.trash/`, swap, lock and backup files, `*.tmp`, `Thumbs.db` and `desktop.ini` by default; `.mirabaseignore` brings one back with `!`.
+- Search: a hit whose text repeats an earlier hit's from another file (one file stored at several paths) moves behind the other hits, so copies no longer hold the first ranks. Every copy is still in the result.
+- With `MIRABASE_MEMORY_EVIDENCE` on, a question with a vague word for the recent past (`最近`, `近期`, `前几天`, "recently", "lately") is read as a soft window of the last 30 days (7 for "a few days"), with half the boost of a stated range.
+- The CLI's `sync` sends each file's modification time as `occurred_at`, and a branch write now takes `occurred_at` (`PUT files?branch=…&occurred_at=…`, a `files/batch` item, an upload completion on a branch): it stays with the file on the branch and lands on the Entry when the branch is merged, so "recently" tells an imported library's files apart by when they were written, not when they were imported. A file whose time is before 1970 or more than a day ahead is sent without one. `metadata` and `memory_exclude` are still main only. Migration core/4 adds a nullable `occurred_at` column to `branch_nodes` and `branch_checkpoint_nodes`; it is backward compatible, so a rolling upgrade works.
+- The READMEs open with the files-to-memory film and the four layers; the terminal recording is in the Quickstart.
+- `docker-compose.yml`: Qdrant 1.20.3 and SeaweedFS 4.57, whose S3 gateway refuses admin calls without a token signed with the key in `.self-host/objects.env`.
 
 ## [0.11.0-rc.3] - 2026-12-08
 

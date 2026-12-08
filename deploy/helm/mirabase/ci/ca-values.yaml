@@ -1,0 +1,8 @@
+# Values CI renders on top of ci/test-values.yaml (.github/workflows/ci.yml, deploy-templates): a private certificate
+# authority mounted into every pod of the chart (values.yaml, `extraVolumes`). Not a deployment.
+extraVolumes:
+  - { name: ca, configMap: { name: my-ca } }
+extraVolumeMounts:
+  - { name: ca, mountPath: /etc/mirabase/ca, readOnly: true }
+extraEnv:
+  - { name: NODE_EXTRA_CA_CERTS, value: /etc/mirabase/ca/ca.crt }

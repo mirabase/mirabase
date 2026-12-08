@@ -58,17 +58,26 @@ function isRecordOfStrings(value: unknown, keys: readonly string[]): value is Re
   return keys.every((key) => typeof (value as Record<string, unknown>)[key] === "string" && (value as Record<string, string>)[key] !== "")
 }
 
+/**
+ * Reads `secrets.json` without creating it: for the commands that run beside a serving engine (`redistill`) and need
+ * the same secrets to open the same data. Undefined before the first start.
+ */
+export async function readSecrets(dir: string): Promise<StarterSecrets | undefined> {
+  const path = join(dir, "secrets.json")
+  const existing = await readJson(path)
+  if (existing === undefined) return undefined
+  if (!isRecordOfStrings(existing, Object.keys(SECRET_ENV))) {
+    throw new Error(`${path} exists but is not a starter secrets file; restore it from a backup or remove the data volume`)
+  }
+  return existing as StarterSecrets
+}
+
 /** Reads `secrets.json`, or creates it on the first start. A file that exists but does not parse stops the start. */
 export async function loadOrCreateSecrets(dir: string): Promise<{ readonly secrets: StarterSecrets; readonly created: boolean }> {
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const path = join(dir, "secrets.json")
-  const existing = await readJson(path)
-  if (existing !== undefined) {
-    if (!isRecordOfStrings(existing, Object.keys(SECRET_ENV))) {
-      throw new Error(`${path} exists but is not a starter secrets file; restore it from a backup or remove the data volume`)
-    }
-    return { secrets: existing as StarterSecrets, created: false }
-  }
+  const existing = await readSecrets(dir)
+  if (existing !== undefined) return { secrets: existing, created: false }
   const secrets: StarterSecrets = {
     operatorKey: randomBytes(24).toString("hex"),
     objectKeySecret: randomBytes(32).toString("hex"),

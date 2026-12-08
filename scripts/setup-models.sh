@@ -1,56 +1,85 @@
 #!/usr/bin/env bash
 # Sets up the models of a Mirabase deployment on this machine: finds what you already have, writes the settings, restarts
-# the engine and checks each model with a real call. For the starter (compose.quickstart.yml; settings go to `.env`) and
+# the engine and checks each model with real calls. For the starter (compose.quickstart.yml; settings go to `.env`) and
 # the one-machine stack (docker-compose.yml; settings go to `.self-host/engine.env`).
 #
-#   ./scripts/setup-models.sh                 # asks; with no terminal attached it wants --yes or --provider
-#   ./scripts/setup-models.sh --yes           # no questions: the first provider found, with its defaults
-#   ./scripts/setup-models.sh --check         # change nothing; check what is configured now
-#   ./scripts/setup-models.sh --provider openai --llm-model gpt-5-mini --yes
-#   ./scripts/setup-models.sh --provider ollama --llm-model qwen3:8b --yes
+#   ./scripts/setup-models.sh                 # shows what it found and asks; with no terminal attached it wants --yes or --provider
+#   ./scripts/setup-models.sh --yes           # no questions: the first provider found, with its preset
+#   ./scripts/setup-models.sh --check         # change nothing; check what is configured now (add --deep for the
+#                                             # summary and memory calls too)
+#   ./scripts/setup-models.sh --provider deepseek --yes
+#   ./scripts/setup-models.sh --provider ollama --llm-model qwen3:8b --embedding ollama --yes
 #   ./scripts/setup-models.sh --provider custom --llm-base-url https://llm.example/v1 --llm-model my-model --llm-api-key-env MY_KEY --yes
-#   ./scripts/setup-models.sh --provider none # back to no answer model (the starter: its stand-in model)
+#   ./scripts/setup-models.sh --provider none      # no answer model: files, search and context packs only
+#   ./scripts/setup-models.sh --provider stand-in  # the starter only: a stand-in that is NOT a language model (below)
+#   ./scripts/setup-models.sh --list-presets  # the presets: id|key|other key|URL|protocol|model|settings|OCR|ASR|ASR model|verified
+#
+# No model is chosen for you. Until you choose one, files, versions, search and context packs work; answers return
+# 503 answer_not_configured and no memories are extracted. Files stored before a model is connected are not lost to
+# it: this script offers to extract their memories when it connects one.
 #
 # What it finds: a provider key in your shell (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY or GOOGLE_API_KEY,
 # DASHSCOPE_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY) and an Ollama on this machine
 # (127.0.0.1:11434, or OLLAMA_HOST). One key is enough: the same model answers, distils memories and writes summaries; where the
 # provider can, it also reads text in images and scanned PDFs, and transcribes audio. Embeddings stay on the bundled
-# local model unless you pass --embedding.
+# local model unless you pass --embedding. That model runs on the CPU inside Docker (a few passages a second; on a Mac
+# Docker cannot use the GPU), so a folder of a few hundred files takes tens of minutes to index. An embedding model in
+# Ollama on this machine (--embedding ollama) or a provider's (--embedding openai, dashscope) is many times faster.
+# The presets, with the settings each provider needs (such as less reasoning for summaries and memories), are in
+# deploy/models/presets.json; docs/configuration.md, "Models", explains them.
+#
+# The stand-in (examples/stub-model) lets the whole loop run with no key and no model, for demos, examples and tests.
+# It is NOT a language model: an answer is the best-matching sentence quoted back, and a memory is a sentence copied
+# from the file. Do not import your own files on it.
 #
 # Options:
 #   --stack starter|self-host   which deployment (default: the starter when it runs, else self-host when .self-host/ exists)
-#   --provider NAME             openai, anthropic, gemini, dashscope, openrouter, deepseek, groq, mistral, ollama, custom, none
-#   --llm-model NAME            instead of the provider's default below (model names change; the check tells you)
-#   --llm-base-url URL          for `custom`: an OpenAI-compatible base URL
+#   --provider NAME             openai, anthropic, gemini, dashscope, openrouter, deepseek, groq, mistral, ollama, custom,
+#                               none, stand-in
+#   --llm-model NAME            instead of the preset's model (model names change; the check tells you)
+#   --llm-base-url URL          the endpoint for `custom`; with a named provider, a gateway that speaks its protocol
+#   --llm-protocol P            for `custom`: openai (default; any OpenAI-compatible API), anthropic or gemini
 #   --llm-api-key-env VAR       the variable in your shell that holds the key (never pass a key as an argument)
 #   --ocr auto|off              text in images through the provider's vision model (auto: when the provider has one)
 #   --transcription auto|off    speech in audio and video (auto: when the provider has a transcription API)
-#   --embedding bundled|hash|openai|dashscope   change the embedder; existing content is re-embedded in the background
+#   --embedding bundled|hash|ollama|openai|dashscope   change the embedder; existing content is re-embedded in the background
+#   --embedding-model NAME      for `--embedding ollama`: which of its embedding models (default: the first one it has)
+#   --deep                      with --check: also a summary and a memory extraction (setup runs them after writing)
 #   --no-restart                write the settings, do not restart or check
 #   --yes                       ask nothing (without a terminal: required, unless --provider says what to write)
 #
-# Keys are copied from your shell into the settings file (mode 0600) and never printed.
+# Keys are copied from your shell into the settings file (mode 0600) and never printed. Each run replaces the model
+# lines it wrote before (and any earlier lines setting the same variables); every other line stays.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PRESETS="$ROOT/deploy/models/presets.json"
 say() { printf '\033[1m[models]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[models]\033[0m %s\n' "$*" >&2; exit 1; }
+# shellcheck source=lib/model-presets.sh
+. "$ROOT/scripts/lib/model-presets.sh"
+[ -f "$PRESETS" ] || die "missing $PRESETS (this checkout is incomplete)"
 
-STACK="" PROVIDER="" LLM_MODEL_ARG="" LLM_BASE_ARG="" KEY_ENV_ARG="" OCR=auto ASR=auto EMBEDDING="" RESTART=yes ASSUME_YES=no CHECK_ONLY=no
+STACK="" PROVIDER="" LLM_MODEL_ARG="" LLM_BASE_ARG="" LLM_PROTOCOL_ARG="" KEY_ENV_ARG="" OCR=auto ASR=auto EMBEDDING="" EMBED_MODEL_ARG=""
+RESTART=yes ASSUME_YES=no CHECK_ONLY=no DEEP=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --stack) STACK=${2:?}; shift 2 ;;
     --provider) PROVIDER=${2:?}; shift 2 ;;
     --llm-model) LLM_MODEL_ARG=${2:?}; shift 2 ;;
     --llm-base-url) LLM_BASE_ARG=${2:?}; shift 2 ;;
+    --llm-protocol) LLM_PROTOCOL_ARG=${2:?}; shift 2 ;;
     --llm-api-key-env) KEY_ENV_ARG=${2:?}; shift 2 ;;
     --ocr) OCR=${2:?}; shift 2 ;;
     --transcription) ASR=${2:?}; shift 2 ;;
     --embedding) EMBEDDING=${2:?}; shift 2 ;;
+    --embedding-model) EMBED_MODEL_ARG=${2:?}; shift 2 ;;
     --no-restart) RESTART=no; shift ;;
     --yes|-y) ASSUME_YES=yes; shift ;;
     --check) CHECK_ONLY=yes; shift ;;
-    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --deep) DEEP=yes; shift ;;
+    --list-presets) preset_table "$PRESETS"; exit 0 ;;
+    -h|--help) awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -59,6 +88,11 @@ if [ ! -t 0 ] && [ "$ASSUME_YES" = no ] && [ "$CHECK_ONLY" = no ]; then
   [ -n "$PROVIDER" ] || die "no terminal to ask on: pass --yes (takes the first provider found) or --provider NAME (see --help). Nothing was changed"
   ASSUME_YES=yes
 fi
+case "$LLM_PROTOCOL_ARG" in
+  ""|openai|anthropic|gemini) ;;
+  *) die "--llm-protocol must be openai, anthropic or gemini" ;;
+esac
+[ -z "$LLM_PROTOCOL_ARG" ] || [ "$PROVIDER" = custom ] || die "--llm-protocol goes with --provider custom (a named provider's protocol is in its preset)"
 
 if [ -z "$STACK" ]; then
   # A checkout can hold both: the one whose engine runs wins, then the one-machine stack if it was ever initialised.
@@ -76,65 +110,139 @@ case "$STACK" in
 esac
 compose() { (cd "$ROOT" && "${COMPOSE[@]}" "$@"); }
 
+CHECK_LOG=""
+trap '[ -z "$CHECK_LOG" ] || rm -f "$CHECK_LOG"' EXIT
 check() {
+  # check [--deep]. The output is kept to point at the likely cause of what failed.
+  local deep=${1:-} rc=0
   [ -n "$(compose ps -q engine 2>/dev/null)" ] || die "the engine is not running; start the stack first"
-  say "checking from the engine (one embedding call, one short chat call)"
-  local rc=0
-  compose exec -T engine node dist/ops/models-check-cli.js || rc=$?
+  if [ -n "$deep" ]; then
+    say "checking from the engine: one embedding call, a short call to each model, then a summary and a memory \
+extraction of a 6,000-character sample (up to a few minutes)"
+  else
+    say "checking from the engine (one embedding call, a short call to each model)"
+  fi
+  CHECK_LOG=$(mktemp "${TMPDIR:-/tmp}/mirabase-models.XXXXXX")
+  compose exec -T engine node dist/ops/models-check-cli.js ${deep:+"$deep"} | tee "$CHECK_LOG" || rc=$?
   if [ "$rc" -ne 0 ]; then
     echo
     say "a model failed its check. The reason is on its line: a wrong model name or key shows as the provider's status \
-(401, 404). Run this again with --llm-model or after fixing the key; '${COMPOSE[*]} logs engine' has the details"
+(401, 404), and unsupported_parameter names the setting the model refuses. Run this again with --llm-model or after \
+fixing the key; '${COMPOSE[*]} logs engine' has the details"
+    # One grep: under pipefail, `grep … | grep -q` can fail when -q exits early and the first grep gets SIGPIPE.
+    if grep -qiE 'dashscope.*status 401|status 401.*dashscope' "$CHECK_LOG"; then
+      say "a 401 from DashScope usually means a key from the mainland-China (Beijing) region: the dashscope preset \
+calls the Singapore region only. docs/configuration.md, \"DashScope keys from mainland China\", has the setup for such a key"
+    fi
+  fi
+  if grep -qE 'output cap|empty completion|reasons before answering|extraction malformed' "$CHECK_LOG"; then
+    say "the model spends its output on reasoning: docs/configuration.md, \"Reasoning models\", has the settings that \
+turn it down for summaries and memories"
   fi
   return "$rc"
 }
-if [ "$CHECK_ONLY" = yes ]; then check; exit $?; fi
+if [ "$CHECK_ONLY" = yes ]; then
+  if [ "$DEEP" = yes ]; then check --deep; else check; fi
+  exit $?
+fi
 
 # ---- providers --------------------------------------------------------------------------------------------------------
-#
-# provider_row <name> prints: key variable | base URL | protocol | default model | OCR base URL (- for none, = for the
-# LLM endpoint itself) | transcription base URL (- for none) | transcription model.
-# The model names are the small, inexpensive general models at the time of writing; --llm-model overrides them.
-provider_row() {
-  case "$1" in
-    openai)     echo "OPENAI_API_KEY|https://api.openai.com/v1|openai|gpt-5-mini|=|https://api.openai.com/v1|whisper-1" ;;
-    anthropic)  echo "ANTHROPIC_API_KEY|https://api.anthropic.com|anthropic|claude-haiku-4-5|https://api.anthropic.com/v1|-|-" ;;
-    gemini)     echo "GEMINI_API_KEY|https://generativelanguage.googleapis.com|gemini|gemini-2.5-flash|https://generativelanguage.googleapis.com/v1beta/openai|-|-" ;;
-    dashscope)  echo "DASHSCOPE_API_KEY|https://dashscope-intl.aliyuncs.com/compatible-mode/v1|openai|qwen-plus|dashscope|dashscope|-" ;;
-    openrouter) echo "OPENROUTER_API_KEY|https://openrouter.ai/api/v1|openai|openai/gpt-5-mini|=|-|-" ;;
-    deepseek)   echo "DEEPSEEK_API_KEY|https://api.deepseek.com/v1|openai|deepseek-chat|-|-|-" ;;
-    groq)       echo "GROQ_API_KEY|https://api.groq.com/openai/v1|openai|llama-3.3-70b-versatile|-|https://api.groq.com/openai/v1|whisper-large-v3-turbo" ;;
-    mistral)    echo "MISTRAL_API_KEY|https://api.mistral.ai/v1|openai|mistral-small-latest|=|-|-" ;;
-    *) return 1 ;;
-  esac
+
+PROVIDERS=$(preset_lines "$PRESETS" | while IFS= read -r line; do preset_field "$line" id; echo; done | paste -sd' ' -)
+CHECKED_AT=$(preset_checked_at "$PRESETS")
+preset() {
+  # preset <id> <field>: one field of a provider's preset.
+  local line
+  line=$(preset_line "$PRESETS" "$1") || return 1
+  preset_field "$line" "$2"
 }
-PROVIDERS="openai anthropic gemini dashscope openrouter deepseek groq mistral"
 
 key_env_of() {
   # The variable that holds this provider's key in the caller's shell, if any is set.
   local name
-  name=$(provider_row "$1" | cut -d'|' -f1)
-  if [ "$1" = gemini ] && [ -z "${GEMINI_API_KEY:-}" ] && [ -n "${GOOGLE_API_KEY:-}" ]; then name=GOOGLE_API_KEY; fi
-  [ -n "${!name:-}" ] && echo "$name"
+  name=$(preset "$1" key_env)
+  if [ -z "${!name:-}" ]; then name=$(preset "$1" alt_key_env); fi
+  [ -n "$name" ] && [ -n "${!name:-}" ] && echo "$name"
 }
 
 # Ollama listens on 127.0.0.1 unless OLLAMA_HOST says otherwise; on Linux the containers reach it only on another
 # address (docs/self-hosting.md, "Model servers on this machine"), so that one is asked too.
-OLLAMA_MODELS="" OLLAMA_AT=""
+OLLAMA_MODELS="" OLLAMA_ALL="" OLLAMA_EMBED_MODELS="" OLLAMA_AT=""
 ollama_addresses() {
   echo "127.0.0.1:11434"
   local host=${OLLAMA_HOST:-}
   host=${host#http://}; host=${host%/}
   case "$host" in ""|0.0.0.0*|127.0.0.1*|localhost*|*//*) ;; *:*) echo "$host" ;; *) echo "$host:11434" ;; esac
 }
+ollama_names() { echo "$OLLAMA_MODELS" | cut -d' ' -f2-; }
+ollama_list() {
+  echo "$OLLAMA_MODELS" | awk '{ name = $0; sub(/^[0-9]+ /, "", name)
+    if ($1 >= 1000) printf "%s (%.1fB) ", name, $1 / 1000; else if ($1 > 0) printf "%s (%dM) ", name, $1; else printf "%s ", name }'
+}
 if command -v curl >/dev/null 2>&1; then
   for address in $(ollama_addresses); do
-    # Embedding models cannot answer; they are left out of the list.
-    OLLAMA_MODELS=$(curl -s --max-time 2 "http://$address/api/tags" 2>/dev/null \
-      | tr ',' '\n' | sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | grep -vi 'embed' || true)
-    if [ -n "$OLLAMA_MODELS" ]; then OLLAMA_AT=$address; break; fi
+    tags=$(curl -s --max-time 2 "http://$address/api/tags" 2>/dev/null || true)
+    OLLAMA_MODELS=$(ollama_chat_models "$tags")
+    # Every model by name, and the ones that embed: `--embedding ollama` uses one of those.
+    OLLAMA_ALL=$(printf '%s' "$tags" | tr ',' '\n' | sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' || true)
+    OLLAMA_EMBED_MODELS=$(echo "$OLLAMA_ALL" | grep -iE 'embed|bge-|minilm|e5-' || true)
+    if [ -n "$OLLAMA_ALL" ]; then OLLAMA_AT=$address; break; fi
   done
 fi
+
+# Ollama answers OpenAI-style calls with the server's context size, 4,096 tokens by default on machines with less
+# than 24 GiB of GPU memory, and drops the start of a longer prompt without an error: for a memory extraction that is
+# the instructions. One prompt of about 6,000 tokens shows whether the server keeps all of it.
+ollama_context_check() {
+  local model=$1 reply evaluated error
+  say "checking Ollama's context size with one prompt of about 6,000 tokens (loading $model can take a few minutes)"
+  # A new start on every run: Ollama does not count the tokens it still has cached from an earlier call.
+  reply=$({
+    printf '{"model": "%s", "stream": false, "options": {"num_predict": 1}, "messages": [{"role": "user", "content": "%s' \
+      "$model" "$RANDOM$RANDOM"
+    for _ in $(seq 1 450); do printf ' the quick brown fox jumps over the lazy dog near the river bank.'; done
+    printf '"}]}'
+  } | curl -s --max-time 600 -H 'Content-Type: application/json' --data-binary @- "http://$OLLAMA_AT/api/chat" || true)
+  evaluated=$(printf '%s' "$reply" | sed -nE 's/.*"prompt_eval_count":[[:space:]]*([0-9]+).*/\1/p')
+  error=$(printf '%s' "$reply" | sed -nE 's/.*"error":[[:space:]]*"([^"]{0,200}).*/\1/p')
+  if [ -n "$evaluated" ] && [ "$evaluated" -ge 5000 ]; then
+    say "Ollama kept the whole prompt ($evaluated tokens)"
+    return 0
+  fi
+  case "$evaluated:$error" in
+    :) die "Ollama did not answer the context check within 10 minutes. Nothing was changed" ;;
+    :*[Cc]ontext*|:*[Ll]ength*|[0-9]*) ;;
+    *) die "Ollama refused the context check: $error. Nothing was changed" ;;
+  esac
+  die "Ollama kept only ${evaluated:-part} of the prompt's ~6,000 tokens: its context is too small for a memory \
+extraction, and it drops the start of a longer prompt (the instructions) without an error. Give the server a context \
+of 16384 tokens or more, then run this again. Nothing was changed.
+  Ollama app (macOS, Windows): Settings, Context length: 16k or more
+  Linux service: sudo systemctl edit ollama, add the two lines [Service] and Environment=\"OLLAMA_CONTEXT_LENGTH=16384\",
+    then sudo systemctl restart ollama
+  ollama serve started by hand: OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+  One model only: a Modelfile with 'FROM $model' and 'PARAMETER num_ctx 16384', then
+    ollama create $model-16k -f Modelfile, and run this again with --llm-model $model-16k
+(docs/self-hosting.md, \"Model servers on this machine\")"
+}
+
+nothing_found() {
+  cat <<OUT
+No provider key in this shell and no Ollama with a chat model on 127.0.0.1:11434 (or at OLLAMA_HOST). Either
+  export OPENAI_API_KEY=…      (or ANTHROPIC_API_KEY, GEMINI_API_KEY, DASHSCOPE_API_KEY, OPENROUTER_API_KEY,
+                                DEEPSEEK_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY) and run this again,
+  or install Ollama (https://ollama.com), 'ollama pull qwen3:8b', and run this again,
+  or name any OpenAI-compatible endpoint: --provider custom --llm-base-url URL --llm-model NAME --llm-api-key-env VAR
+OUT
+  if [ "$STACK" = starter ]; then
+    cat <<OUT
+
+Without a model the starter stores, versions and searches files and builds context packs; answers return
+503 answer_not_configured and no memories are extracted. Files you store now get their memories when you connect a
+model later (this script offers it).
+OUT
+  fi
+}
 
 FOUND=()
 for name in $PROVIDERS; do
@@ -145,53 +253,88 @@ done
 if [ -z "$PROVIDER" ]; then
   echo "Models for the $STACK deployment (settings file: $FILE_NAME)"
   echo
-  if [ ${#FOUND[@]} -eq 0 ]; then
-    cat <<OUT
-No provider key in this shell and no Ollama on 127.0.0.1:11434 (or at OLLAMA_HOST). Either
-  export OPENAI_API_KEY=…      (or ANTHROPIC_API_KEY, GEMINI_API_KEY, DASHSCOPE_API_KEY, OPENROUTER_API_KEY,
-                                DEEPSEEK_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY) and run this again,
-  or install Ollama (https://ollama.com), 'ollama pull qwen3:8b', and run this again,
-  or name any OpenAI-compatible endpoint: --provider custom --llm-base-url URL --llm-model NAME --llm-api-key-env VAR
-
-Nothing was changed. Current state:
-OUT
+  if [ ${#FOUND[@]} -eq 0 ] && { [ "$ASSUME_YES" = yes ] || [ "$STACK" != starter ]; }; then
+    nothing_found
+    printf '\nNothing was changed. Current state:\n'
     check || true
     exit 1
   fi
-  echo "Found:"
+  if [ ${#FOUND[@]} -eq 0 ]; then
+    nothing_found
+    echo
+    echo "For now:"
+  else
+    echo "Found:"
+  fi
   i=1
-  for name in "${FOUND[@]}"; do
-    if [ "$name" = ollama ]; then echo "  $i) ollama on this machine: $(echo "$OLLAMA_MODELS" | tr '\n' ' ')"
-    else echo "  $i) $name ($(key_env_of "$name") is set; default model $(provider_row "$name" | cut -d'|' -f4))"; fi
+  # ${a[@]+"${a[@]}"}: bash 3.2 (macOS) treats an empty array as unset under `set -u`.
+  for name in ${FOUND[@]+"${FOUND[@]}"}; do
+    if [ "$name" = ollama ]; then echo "  $i) ollama on this machine: $(ollama_list)"
+    else echo "  $i) $name ($(key_env_of "$name") is set; model $(preset "$name" model))"; fi
     i=$((i + 1))
   done
-  PROVIDER=${FOUND[0]}
-  if [ "$ASSUME_YES" = no ] && [ ${#FOUND[@]} -gt 1 ]; then
+  CHOICES=(${FOUND[@]+"${FOUND[@]}"})
+  if [ "$STACK" = starter ]; then
+    # Never chosen silently: no model, or the stand-in, is something a person picks knowing what it is.
+    echo "  $i) no answer model for now: files, search and context packs work; no answers, no memories"
+    CHOICES+=("none"); i=$((i + 1))
+    echo "  $i) the stand-in, for a demo of the whole loop with no key: NOT a language model (answers quote the"
+    echo "     best-matching sentence; memories are sentences copied from the file). Not for your own files"
+    CHOICES+=("stand-in")
+  fi
+  PROVIDER=${CHOICES[0]}
+  if [ "$ASSUME_YES" = no ] && [ ${#CHOICES[@]} -gt 1 ]; then
     printf 'Which one answers, distils memories and writes summaries? [1] '
     read -r choice
     choice=${choice:-1}
     case "$choice" in ''|*[!0-9]*) die "not a number: $choice" ;; esac
-    [ "$choice" -ge 1 ] && [ "$choice" -le ${#FOUND[@]} ] || die "no such choice: $choice"
-    PROVIDER=${FOUND[$((choice - 1))]}
+    [ "$choice" -ge 1 ] && [ "$choice" -le ${#CHOICES[@]} ] || die "no such choice: $choice"
+    PROVIDER=${CHOICES[$((choice - 1))]}
+  fi
+  if [ "$ASSUME_YES" = no ] && [ -z "$EMBEDDING" ] && [ -n "$OLLAMA_EMBED_MODELS" ]; then
+    # Asked only when there is a faster embedder on this machine already. The bundled model runs on the CPU inside
+    # Docker; Ollama runs on the host and uses its GPU (on a Mac, the only way to one).
+    echo
+    echo "Embeddings (what search by meaning runs on):"
+    echo "  1) keep what is configured now (the bundled model unless you changed it: CPU inside Docker, a few passages a second)"
+    echo "  2) $(echo "$OLLAMA_EMBED_MODELS" | head -n 1) in Ollama on this machine: many times faster on a GPU or Apple silicon;"
+    echo "     files already stored are embedded again in the background"
+    printf 'Which one? [1] '
+    read -r choice
+    case "${choice:-1}" in 1) ;; 2) EMBEDDING=ollama ;; *) die "no such choice: $choice" ;; esac
   fi
   echo
 fi
 
 # ---- what to write ----------------------------------------------------------------------------------------------------
 
-LLM_BASE="" LLM_PROTOCOL=openai LLM_MODEL="" KEY_ENV="" OCR_BASE="-" ASR_BASE="-" ASR_MODEL="-"
+# PRESET_SETTINGS: NAME=value pairs written as they are; PRESET_NOTE: where the preset's model names come from.
+LLM_BASE="" LLM_PROTOCOL=openai LLM_MODEL="" KEY_ENV="" OCR_BASE="-" ASR_BASE="-" ASR_MODEL="-" PRESET_SETTINGS="" PRESET_NOTE=""
 case "$PROVIDER" in
   none) ;;
+  stand-in)
+    [ "$STACK" = starter ] || die "the stand-in is part of the starter only (compose.quickstart.yml); it is not a language model"
+    LLM_BASE="http://stub-model:4414/v1"; LLM_MODEL="stub-answer"
+    ;;
   ollama)
     [ -n "$OLLAMA_MODELS" ] || die "no Ollama answers on 127.0.0.1:11434 or at OLLAMA_HOST (or it has no chat model: 'ollama pull qwen3:8b')"
     LLM_BASE="http://host.docker.internal:${OLLAMA_AT##*:}/v1"
-    LLM_MODEL=${LLM_MODEL_ARG:-$(echo "$OLLAMA_MODELS" | head -n 1)}
-    if [ -z "$LLM_MODEL_ARG" ] && [ "$ASSUME_YES" = no ] && [ "$(echo "$OLLAMA_MODELS" | wc -l)" -gt 1 ]; then
-      printf 'Which Ollama model? [%s] ' "$LLM_MODEL"
+    LLM_MODEL=${LLM_MODEL_ARG:-$(ollama_names | head -n 1)}
+    if [ -z "$LLM_MODEL_ARG" ] && [ "$ASSUME_YES" = no ] && [ "$(ollama_names | wc -l)" -gt 1 ]; then
+      printf 'Which Ollama model? It has %s[%s] ' "$(ollama_list)" "$LLM_MODEL"
       read -r choice
       LLM_MODEL=${choice:-$LLM_MODEL}
     fi
-    echo "$OLLAMA_MODELS" | grep -Fqx "$LLM_MODEL" || die "Ollama has no model named $LLM_MODEL (it has: $(echo "$OLLAMA_MODELS" | tr '\n' ' '))"
+    ollama_names | grep -Fqx "$LLM_MODEL" || die "Ollama has no model named $LLM_MODEL (it has: $(ollama_list))"
+    millions=$(echo "$OLLAMA_MODELS" | awk -v m="$LLM_MODEL" '{ name = $0; sub(/^[0-9]+ /, "", name) } name == m { print $1 }')
+    if [ "${millions:-0}" -gt 0 ] && [ "$millions" -lt 7000 ]; then
+      say "$LLM_MODEL is smaller than 7B parameters: answers work, but memories often come back malformed. \
+A 7-8B model or larger extracts them reliably"
+    fi
+    # A model that thinks before every reply spends the output cap of summaries and memories on it; JSON mode keeps
+    # the extraction parseable on small models.
+    effort=$(ollama_effort "$LLM_MODEL" "$(curl -s --max-time 10 -d "{\"model\": \"$LLM_MODEL\"}" "http://$OLLAMA_AT/api/show" 2>/dev/null || true)")
+    PRESET_SETTINGS="${effort:+LLM_REASONING_EFFORT=$effort }LLM_JSON_RESPONSE_FORMAT=json_object"
     # This shell reached Ollama at $OLLAMA_AT; the engine runs in a container and reaches this machine by another
     # address. On Linux, Ollama's default (127.0.0.1 only) refuses it, so ask from the engine before writing anything.
     if [ -n "$(compose ps -q engine 2>/dev/null)" ] && ! compose exec -T engine node -e \
@@ -203,18 +346,25 @@ OLLAMA_HOST=<that address> for the Ollama service, restart Ollama, and run this 
 way. Do not use 0.0.0.0 without a firewall: it opens Ollama to your network. Nothing was changed \
 (docs/self-hosting.md, \"Model servers on this machine\")"
     fi
+    ollama_context_check "$LLM_MODEL"
     ;;
   custom)
     [ -n "$LLM_BASE_ARG" ] && [ -n "$LLM_MODEL_ARG" ] || die "--provider custom needs --llm-base-url and --llm-model (and --llm-api-key-env when the endpoint wants a key)"
-    LLM_BASE=$LLM_BASE_ARG; LLM_MODEL=$LLM_MODEL_ARG; KEY_ENV=$KEY_ENV_ARG
+    LLM_BASE=$LLM_BASE_ARG; LLM_MODEL=$LLM_MODEL_ARG; KEY_ENV=$KEY_ENV_ARG; LLM_PROTOCOL=${LLM_PROTOCOL_ARG:-openai}
     ;;
   *)
-    row=$(provider_row "$PROVIDER") || die "unknown provider $PROVIDER (one of: $PROVIDERS ollama custom none)"
-    IFS='|' read -r _ LLM_BASE LLM_PROTOCOL LLM_MODEL OCR_BASE ASR_BASE ASR_MODEL <<<"$row"
-    LLM_BASE=${LLM_BASE_ARG:-$LLM_BASE}
-    LLM_MODEL=${LLM_MODEL_ARG:-$LLM_MODEL}
+    preset "$PROVIDER" id >/dev/null || die "unknown provider $PROVIDER (one of: $PROVIDERS ollama custom none stand-in)"
+    LLM_BASE=${LLM_BASE_ARG:-$(preset "$PROVIDER" base_url)}
+    LLM_PROTOCOL=$(preset "$PROVIDER" protocol)
+    LLM_MODEL=${LLM_MODEL_ARG:-$(preset "$PROVIDER" model)}
+    OCR_BASE=$(preset "$PROVIDER" ocr); ASR_BASE=$(preset "$PROVIDER" asr); ASR_MODEL=$(preset "$PROVIDER" asr_model)
+    PRESET_SETTINGS=$(preset "$PROVIDER" settings)
+    verified=$(preset "$PROVIDER" verified_at)
+    PRESET_NOTE="model names checked $CHECKED_AT; ${verified:+run with a live key on $verified}"
+    PRESET_NOTE=${PRESET_NOTE%; }
+    [ -n "$verified" ] || PRESET_NOTE="$PRESET_NOTE; not yet run by the maintainers with a live key"
     KEY_ENV=${KEY_ENV_ARG:-$(key_env_of "$PROVIDER" || true)}
-    [ -n "$KEY_ENV" ] || die "no key for $PROVIDER in this shell: export $(provider_row "$PROVIDER" | cut -d'|' -f1)=… first (or name the variable with --llm-api-key-env)"
+    [ -n "$KEY_ENV" ] || die "no key for $PROVIDER in this shell: export $(preset "$PROVIDER" key_env)=… first (or name the variable with --llm-api-key-env)"
     ;;
 esac
 KEY=""
@@ -225,8 +375,13 @@ fi
 [ "$OCR" = auto ] || OCR_BASE="-"
 [ "$ASR" = auto ] || ASR_BASE="-"
 
+# The settings any preset writes are managed too, so a switch of provider does not leave the last one's behind.
 MANAGED="LLM_BASE_URL LLM_MODEL LLM_API_KEY LLM_PROTOCOL MIRABASE_OCR_CMD MIRABASE_OCR_BASE_URL MIRABASE_OCR_MODEL \
-MIRABASE_OCR_API_KEY MIRABASE_WHISPER_CMD MIRABASE_ASR_BASE_URL MIRABASE_ASR_MODEL MIRABASE_ASR_API_KEY"
+MIRABASE_OCR_API_KEY MIRABASE_WHISPER_CMD MIRABASE_ASR_BASE_URL MIRABASE_ASR_MODEL MIRABASE_ASR_API_KEY \
+LLM_REASONING_EFFORT LLM_JSON_RESPONSE_FORMAT LLM_EXTRA_BODY MIRABASE_SIDE_LLM_ENABLE_THINKING"
+for pair in $(preset_lines "$PRESETS" | while IFS= read -r line; do preset_field "$line" settings; echo; done); do
+  MANAGED="$MANAGED ${pair%%=*}"
+done
 # Not named LINES: with a terminal attached bash sets that variable to the window's height after each command.
 SETTINGS=()
 add() {
@@ -250,8 +405,9 @@ ASR_NOTE="off (audio and video are stored; their speech is not transcribed)"
 if [ "$PROVIDER" != none ]; then
   add LLM_BASE_URL "$LLM_BASE"
   add LLM_MODEL "$LLM_MODEL"
-  add LLM_API_KEY "${KEY:-local}"
+  if [ "$PROVIDER" = stand-in ]; then add LLM_API_KEY stub-not-a-secret; else add LLM_API_KEY "${KEY:-local}"; fi
   [ "$LLM_PROTOCOL" = openai ] || add LLM_PROTOCOL "$LLM_PROTOCOL"
+  for pair in $PRESET_SETTINGS; do add "${pair%%=*}" "${pair#*=}"; done
   case "$OCR_BASE" in
     -) ;;
     dashscope)
@@ -277,8 +433,12 @@ if [ "$PROVIDER" != none ]; then
       ASR_NOTE="$ASR_MODEL" ;;
   esac
   [ "$PROVIDER" != dashscope ] || { add DASHSCOPE_API_KEY "$KEY"; MANAGED="$MANAGED DASHSCOPE_API_KEY"; }
-  if [ "$STACK" = starter ]; then
-    # The starter runs background steps at once because its stand-in model costs nothing; a real model is paid per call.
+  if [ "$PROVIDER" = stand-in ]; then
+    # The stand-in costs nothing, so background steps run at once.
+    add MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS 0
+    add MIRABASE_AUTO_DISTILL_DELAY_SECONDS 0
+  elif [ "$STACK" = starter ]; then
+    # A real model is paid per call, so background steps wait for a file to settle (the Compose file's defaults).
     add MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS 10
     add MIRABASE_AUTO_DISTILL_DELAY_SECONDS 30
   fi
@@ -308,25 +468,63 @@ case "$EMBEDDING" in
     EMBED_NOTE="DashScope text-embedding-v4 (Singapore region), 1024 dimensions"
     add MIRABASE_EMBEDDING dashscope
     [ "$PROVIDER" = dashscope ] || { add DASHSCOPE_API_KEY "$DASHSCOPE_API_KEY"; MANAGED="$MANAGED DASHSCOPE_API_KEY"; } ;;
-  *) die "--embedding must be bundled, hash, openai or dashscope" ;;
+  ollama)
+    [ -n "$OLLAMA_AT" ] || die "--embedding ollama: no Ollama answers on 127.0.0.1:11434 or at OLLAMA_HOST"
+    [ -n "$OLLAMA_EMBED_MODELS" ] || [ -n "$EMBED_MODEL_ARG" ] \
+      || die "--embedding ollama: Ollama has no embedding model. Pull one first, for example 'ollama pull qwen3-embedding:0.6b' (the bundled model's own weights) or 'ollama pull bge-m3'"
+    EMBED_MODEL=${EMBED_MODEL_ARG:-$(echo "$OLLAMA_EMBED_MODELS" | head -n 1)}
+    echo "$OLLAMA_ALL" | grep -Fqx "$EMBED_MODEL" || die "Ollama has no model named $EMBED_MODEL (embedding models it has: $(echo "$OLLAMA_EMBED_MODELS" | tr '\n' ' '))"
+    # One real call from this shell: it proves the model embeds, and its answer is the only reliable source of the
+    # dimension count (the engine refuses vectors of another size than it was told).
+    EMBED_DIM=$(curl -s --max-time 120 "http://$OLLAMA_AT/v1/embeddings" -H 'Content-Type: application/json' \
+      -d "{\"model\": \"$EMBED_MODEL\", \"input\": [\"dimension probe\"]}" 2>/dev/null \
+      | tr -d ' \n' | sed -n 's/.*"embedding":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | grep -c . || true)
+    case "$EMBED_DIM" in ''|0|*[!0-9]*) die "--embedding ollama: $EMBED_MODEL at $OLLAMA_AT did not return a vector (is it an embedding model?)" ;; esac
+    [ "$EMBED_DIM" -ge 8 ] && [ "$EMBED_DIM" -le 4096 ] || die "--embedding ollama: $EMBED_MODEL returns $EMBED_DIM dimensions; the engine takes 8 to 4096"
+    EMBED_NOTE="$EMBED_MODEL in Ollama on this machine, $EMBED_DIM dimensions"
+    add MIRABASE_EMBEDDING local; add MIRABASE_EMBED_URL "http://host.docker.internal:${OLLAMA_AT##*:}/v1"; add MIRABASE_EMBED_MODEL "$EMBED_MODEL"
+    add MIRABASE_EMBED_DIM "$EMBED_DIM"; add MIRABASE_EMBED_BATCH_LIMIT 32; add MIRABASE_EMBED_MAX_INFLIGHT 2 ;;
+  *) die "--embedding must be bundled, hash, ollama, openai or dashscope" ;;
 esac
 
 cat <<OUT
 Plan for the $STACK deployment:
-  answers, memories, summaries   $(if [ "$PROVIDER" = none ]; then [ "$STACK" = starter ] && echo "the stand-in model" || echo "none"; else echo "$LLM_MODEL at ${LLM_BASE#*://} ($PROVIDER${KEY_ENV:+, key from \$$KEY_ENV})"; fi)
+  answers, memories, summaries   $(if [ "$PROVIDER" = none ]; then echo "none (answers return 503 answer_not_configured; no memories are extracted)"; elif [ "$PROVIDER" = stand-in ]; then echo "the stand-in (demo only; NOT a language model)"; else echo "$LLM_MODEL at ${LLM_BASE#*://} ($PROVIDER${KEY_ENV:+, key from \$$KEY_ENV})"; fi)
   text in images (OCR)           $OCR_NOTE
   transcription                  $ASR_NOTE
   embeddings                     $EMBED_NOTE
   reranker                       unchanged (none by default; docs/configuration.md, "Reranking")
 OUT
+[ -z "$PRESET_SETTINGS" ] || echo "  settings                       $PRESET_SETTINGS"
+[ -z "$PRESET_NOTE" ] || echo "  preset                         $PRESET_NOTE"
 if [ -n "$EMBEDDING" ]; then
   echo "  Changing the embedder re-embeds existing content in the background; search by meaning finds old files again when it is done."
+fi
+# A starter's first real model: the files stored until now were stored with no model, or distilled by the stand-in,
+# and are not distilled again by themselves. The engine's models-setup-cli.js prints the same words in the same cases
+# (apps/mirabase-engine/src/ops/models-setup.ts, earlierFilesNote); after the check below, this script also counts the
+# files and offers to queue them.
+if [ "$STACK" = starter ] && [ "$PROVIDER" != none ] && [ "$PROVIDER" != stand-in ]; then
+  previous=$( { sed -nE 's/^[[:space:]]*LLM_MODEL=//p' "$FILE" 2>/dev/null || true; } | tail -n 1 | tr -d "\"'\r")
+  case "$previous" in
+    ""|stub-answer) cat <<'OUT'
+  Files stored before a real model was connected have no memories from one: stored with no model they have none, and
+  the stand-in's are sentences copied from the file. Once the engine runs with the new model, this queues those files
+  for it (one model call per file, in the background):
+    docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill
+OUT
+    ;;
+  esac
 fi
 if [ "$ASSUME_YES" = no ]; then
   printf 'Write this to %s and restart the engine? [Y/n] ' "$FILE_NAME"
   read -r answer
   case "${answer:-y}" in y|Y|yes) ;; *) echo "Nothing was changed."; exit 0 ;; esac
 fi
+
+# After a real model is connected, the engine counts the files that wait for it (below, after the check).
+REAL_MODEL=no
+if [ "$STACK" = starter ] && [ "$PROVIDER" != none ] && [ "$PROVIDER" != stand-in ]; then REAL_MODEL=yes; fi
 
 # ---- write ------------------------------------------------------------------------------------------------------------
 #
@@ -339,7 +537,7 @@ pattern=$(echo "$MANAGED $EMBED_MANAGED" | tr -s ' ' '\n' | sed '/^$/d' | paste 
 grep -Ev "^[[:space:]]*($pattern)=|^# Models, written by scripts/setup-models.sh" "$FILE" >"$tmp" || true
 if [ ${#SETTINGS[@]} -gt 0 ]; then
   {
-    echo "# Models, written by scripts/setup-models.sh ($PROVIDER). Run it again to change them."
+    echo "# Models, written by scripts/setup-models.sh ($PROVIDER${PRESET_NOTE:+ preset: $PRESET_NOTE}). Run it again to change them."
     printf '%s\n' "${SETTINGS[@]}"
   } >>"$tmp"
 fi
@@ -359,4 +557,28 @@ fi
 say "restarting what changed"
 compose up -d --wait
 echo
-check
+rc=0
+check --deep || rc=$?
+if [ "$rc" -eq 0 ] && [ "$REAL_MODEL" = yes ]; then
+  REDISTILL=(compose exec -T engine node dist/starter/main.js redistill)
+  pending=$("${REDISTILL[@]}" --dry-run 2>/dev/null || true)
+  case "$pending" in
+    *"wait for a model"*)
+      echo
+      say "${pending%% Without --dry-run*}"
+      echo "  To have $LLM_MODEL extract their memories (one model call per file, in the background):"
+      echo "    ${COMPOSE[*]} exec engine node dist/starter/main.js redistill"
+      if [ "$ASSUME_YES" = no ]; then
+        printf 'Do that now? [Y/n] '
+        read -r answer
+        case "${answer:-y}" in y|Y|yes) "${REDISTILL[@]}" || rc=$? ;; *) echo "Not now. The command above does it later." ;; esac
+      fi
+      ;;
+  esac
+fi
+if [ "$PROVIDER" = stand-in ]; then
+  echo
+  say "the stand-in is NOT a language model: answers are quoted sentences and memories are sentences copied from the"
+  echo "  file. Use it for the demo and the examples; choose a real model (run this again) before importing your own files."
+fi
+exit "$rc"

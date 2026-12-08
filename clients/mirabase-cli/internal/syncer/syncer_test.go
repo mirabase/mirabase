@@ -285,3 +285,57 @@ func TestManySmallFilesAreBatched(t *testing.T) {
 		t.Fatalf("second sync wrote again: %v", again)
 	}
 }
+
+// Each file's modification time goes up as occurred_at, through every write path (files/batch for new small text,
+// PUT for the rest), so that "recently" can tell the files of a one-time import apart. A time in the future is a clock
+// artefact and is left out.
+func TestSyncSendsFileModificationTimes(t *testing.T) {
+	r := newRig(t)
+	stamp := func(p string, at time.Time) {
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Date(2021, 3, 4, 5, 6, 7, 890_000_000, time.FixedZone("CST", 8*3600))
+	for i := range 3 {
+		p := filepath.Join(r.dir, "notes", fmt.Sprintf("n%d.md", i))
+		write(t, p, fmt.Sprintf("note %d\n", i))
+		stamp(p, old.Add(time.Duration(i)*24*time.Hour))
+	}
+	bin := filepath.Join(r.dir, "bin", "blob.bin")
+	write(t, bin, "\x00\x01binary")
+	stamp(bin, old)
+	future := filepath.Join(r.dir, "future.md")
+	write(t, future, "from a clock ahead\n")
+	stamp(future, time.Now().Add(72*time.Hour))
+
+	w, _ := r.start(t)
+	defer w.Close()
+	r.drain(t, w)
+
+	resp, err := http.Get(r.url + "/__fake/stats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var st struct {
+		Occurred map[string]string `json:"occurred_at"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"/notes/n0.md":  "2021-03-03T21:06:07.890Z",
+		"/notes/n1.md":  "2021-03-04T21:06:07.890Z",
+		"/notes/n2.md":  "2021-03-05T21:06:07.890Z",
+		"/bin/blob.bin": "2021-03-03T21:06:07.890Z",
+	}
+	for p, v := range want {
+		if st.Occurred[p] != v {
+			t.Errorf("occurred_at of %s = %q, want %q (all: %v)", p, st.Occurred[p], v, st.Occurred)
+		}
+	}
+	if v, ok := st.Occurred["/future.md"]; ok {
+		t.Errorf("a modification time in the future was sent: %q", v)
+	}
+}

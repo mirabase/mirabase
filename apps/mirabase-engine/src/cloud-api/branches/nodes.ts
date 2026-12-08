@@ -128,6 +128,8 @@ export type BlobFacts = CaptureOriginRow & {
   readonly size: number
   readonly mediaType: string
   readonly mode: string
+  /** The file's own time, carried when a node is copied, moved or re-moded (`BranchNode.occurred_at`). */
+  readonly occurredAt?: string | null
 }
 
 function metaText(meta: Readonly<Record<string, unknown>>, key: string): string | undefined {
@@ -168,6 +170,7 @@ export function fileNodeWrite(input: {
     path, display: path.display, op: "put", kind: "file",
     origin: { l0_path: blob.l0_path, object_ref: blob.object_ref },
     sha256: blob.sha256, sizeBytes: blob.size, mode: blob.mode, mediaType: blob.mediaType, ...base,
+    occurredAt: blob.occurredAt ?? null,
   }
 }
 
@@ -177,6 +180,6 @@ export function nodeBlob(node: BranchNode): BlobFacts {
   }
   return {
     l0_path: node.l0_path, object_ref: node.object_ref, sha256: node.sha256, size: Number(node.size_bytes),
-    mediaType: node.media_type, mode: node.mode,
+    mediaType: node.media_type, mode: node.mode, occurredAt: node.occurred_at,
   }
 }

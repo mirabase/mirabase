@@ -153,12 +153,14 @@ describe("identity", () => {
     await processUntilIdle(fixture.engine)
     const full = shaped((await toolRpc("mira.memory.get", { memory_id: id }, admin.token, dreaming)).result)
     expect(full.isError).toBe(false)
-    expect(full.structuredContent).toMatchObject({ memory: { id, text: "周三发布" }, provenance: { memory_id: id, sources: [{ entry_id: id }] } })
+    expect(full.structuredContent).toMatchObject({ notice: STORED_CONTENT_NOTICE, memory: { id, text: "周三发布" }, provenance: { memory_id: id, sources: [{ entry_id: id }] } })
     const bare = shaped((await toolRpc("mira.memory.get", { memory_id: id, include_provenance: false }, admin.token, dreaming)).result)
-    expect(bare.structuredContent).toEqual({ memory: expect.objectContaining({ id }) })
+    expect(bare.structuredContent).toEqual({ notice: STORED_CONTENT_NOTICE, memory: expect.objectContaining({ id }) })
+    expect(Object.keys(bare.structuredContent)[0]).toBe("notice")
     const missing = shaped((await toolRpc("mira.memory.get", { memory_id: "ent_missing" }, admin.token, dreaming)).result)
     expect(missing.isError).toBe(true)
     expect(missing.structuredContent.error).toMatchObject({ code: "not_found", field: "memory_id" })
+    expect(missing.structuredContent).not.toHaveProperty("notice")
     expect((await toolRpc("mira.memory.get", { memory_id: id, extra: 1 }, admin.token, dreaming)).error?.code).toBe(-32_602)
   })
 
@@ -859,6 +861,8 @@ describe("behaviors found in live use", () => {
     expect(again["id"]).toBe(first["id"])
     const listed = async (): Promise<readonly Record<string, unknown>[]> => (await ok("mira.memory.list", {}))["data"] as readonly Record<string, unknown>[]
     expect(await listed()).toHaveLength(1)
+    // Memory text is stored content, labelled as data like a file read.
+    expect(Object.keys(await ok("mira.memory.list", {}))[0]).toBe("notice")
     // In REST this is 200 (nothing created); the first time is 201.
     const rest = (body: unknown) => app.request("/v2/memories", { method: "POST", headers: keyHeaders(admin.token), body: JSON.stringify(body) })
     expect((await rest({ scope: "project", space_id: "default", kind: "decision", text: "发布窗口定在周五" })).status).toBe(200)
@@ -903,6 +907,9 @@ describe("behaviors found in live use", () => {
     await processUntilIdle(fixture.engine)
     const compact = ((await toolRpc("mira.context", { task: "蓝莓协议", tier: "fast" })).result as { content: readonly { text: string }[] }).content[0]?.text ?? ""
     const pack = await ok("mira.context", { task: "蓝莓协议", tier: "fast", render: "json" })
+    // The JSON has no header line of the compact text, so it carries the notice as its first key.
+    expect(Object.keys(pack)[0]).toBe("notice")
+    expect(pack["notice"]).toBe(STORED_CONTENT_NOTICE)
     const packed = pack["items"] as readonly { citation_id: string; entry_id: string; path?: string }[]
     const pathless = packed.find((item) => item.entry_id === stored["entry_id"])
     const filed = packed.find((item) => item.path === "/notes/blueberry.md")

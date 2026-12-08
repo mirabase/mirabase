@@ -5,6 +5,7 @@
  * next one takes the next number. Rules: `README.md` in this directory.
  */
 import { CORE_BASELINE_MIGRATION } from "./core-baseline.js"
+import { BRANCH_NODE_OCCURRED_AT_MIGRATION } from "./core-branch-node-occurred-at.js"
 import { CUE_JOB_STAGE_MIGRATION } from "./core-cue-job-stage.js"
 import { MEMORY_CUE_EMBEDDINGS_MIGRATION } from "./core-memory-cue-embeddings.js"
 import type { SchemaBuild, SchemaEdition } from "./edition.js"
@@ -17,6 +18,7 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   CORE_BASELINE_MIGRATION,
   MEMORY_CUE_EMBEDDINGS_MIGRATION,
   CUE_JOB_STAGE_MIGRATION,
+  BRANCH_NODE_OCCURRED_AT_MIGRATION,
 ]
 
 /** The open-source build adds nothing to the general schema. */

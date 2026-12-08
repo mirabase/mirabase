@@ -18,7 +18,7 @@ import {
   BranchFileDeletionSchema, BranchFileWriteSchema, branchWriteStatus, deleteBranchFile, putBranchFile,
 } from "./branches/file-ops.js"
 import { developerBatchRemediation } from "./developer-remediation.js"
-import { attributesLedgerInput, attributesNeedMain, EntryAttributeFields, entryAttributesOf } from "./entry-attributes.js"
+import { attributesLedgerInput, branchOccurredAt, EntryAttributeFields, entryAttributesOf } from "./entry-attributes.js"
 import {
   deleteFile, fileCommitStatus, FileDeletionSchema, fileBytesDigest, FileWriteSchema, isProposal, parseMediaType, putFile,
   type FileLedger, type FilePreconditions,
@@ -172,9 +172,10 @@ async function applyItem(run: BatchRun, item: BatchItem, index: number): Promise
   const mediaType = item.media_type === undefined ? "text/plain" : parseMediaType(item.media_type, `items[${String(index)}].media_type`)
   const attributes = entryAttributesOf(item)
   if (run.branchId !== undefined) {
-    if (attributes !== undefined) throw attributesNeedMain(attributes, `items[${String(index)}].`)
+    const occurredAt = branchOccurredAt(attributes, `items[${String(index)}].`)
     const write = await putBranchFile(run.engine, run.auth, run.limits, {
       ...target, branchId: run.branchId, bytes, mediaType, sha256: fileBytesDigest(bytes), mode: undefined,
+      ...(occurredAt === undefined ? {} : { occurredAt }),
     })
     return { path: item.path, status: branchWriteStatus(write), branch_write: write }
   }

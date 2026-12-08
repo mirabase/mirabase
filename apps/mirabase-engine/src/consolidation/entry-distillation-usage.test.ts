@@ -92,3 +92,16 @@ test("a job cancelled after the provider started streaming still records the cal
   })
   vi.unstubAllGlobals()
 })
+
+test.each([
+  ["not JSON at all", "我没有找到任何事实", "no_json_object"],
+  ["a reply cut off by the output cap", '{"memoryFacts":[{"id":"f1","content":"明天下午三点', "no_json_object"],
+  ["broken JSON", '{"memoryFacts":[1,]}', "json_syntax_possibly_truncated"],
+  ["JSON of another shape", '{"facts":[]}', "no_memoryFacts_array"],
+])("an unparsable reply (%s) fails with its class and the finish reason, never with the reply itself", async (_case, json, failure) => {
+  const attempt = await distillEntry(extractor({ kind: "generated", json, finishReason: "length" }), "ent_usage", INPUT, PROMPT)
+  expect(attempt).toMatchObject({ kind: "failed", reason: `extraction malformed: ${failure} (finish_reason=length)` })
+  expect(attempt.kind === "failed" ? attempt.reason : "").not.toMatch(/明天|facts|\{/u)
+  const withoutFinish = await distillEntry(extractor({ kind: "generated", json }), "ent_usage", INPUT, PROMPT)
+  expect(withoutFinish).toMatchObject({ kind: "failed", reason: `extraction malformed: ${failure}` })
+})

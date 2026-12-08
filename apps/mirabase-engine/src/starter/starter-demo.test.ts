@@ -5,8 +5,8 @@ import { createApiKeyFixture, type ApiKeyFixture } from "../developer-api/api-ke
 import { FILE_ENV } from "../developer-api/file-test-support.js"
 import { runStarterDemo } from "./starter-demo.js"
 
-// The demo against real routes and a real database, without a model: the first three steps run, the memory and answer
-// steps say what to configure. With a model the same calls run; the starter's smoke test covers that path.
+// The demo against real routes and a real database, without a model: the first four steps run, the memory and answer
+// steps say what to connect. With a model the same calls run; the starter's smoke test covers that path.
 
 let fixture: ApiKeyFixture
 let token: string
@@ -30,6 +30,7 @@ test("write, edit, versions and diff, then the steps that need a model say so", 
     credentials: { api_url: "http://engine.test", api_key: token, tenant_id: "tenant-acme", space_id: "col_x", key_id: "key_x" },
     localUrl: "http://engine.test",
     modelConfigured: false,
+    searchTimeoutMs: 1,
     write: (line) => lines.push(line),
     fetch: viaApp,
   })
@@ -38,10 +39,44 @@ test("write, edit, versions and diff, then the steps that need a model say so", 
   expect(text).toMatch(/1\. Write \/demo\/launch\.md\n {3}version ver_/u)
   expect(text).toContain("-We ship the Quokka release on Friday.")
   expect(text).toContain("+We ship the Quokka release on Monday.")
-  expect(text).toContain("skipped: no model is configured")
-  expect(text).toContain("skipped: no answer model is configured")
+  // Search needs no language model. This fixture runs no worker, so the edit is found in the fresh-text buffer.
+  expect(text).toMatch(/4\. Search: When do we ship the Quokka release\?\n {3}\/demo\/launch\.md @ ver_\S+ \(the edited version\)\n {3}"We ship the Quokka release on Monday\."/u)
+  expect(text).toContain("5. Memories extracted from the file\n   skipped: no language model is connected")
+  expect(text).toContain("503 answer_not_configured")
+  // Nothing is faked: the demo ends by naming the command that connects a model.
+  expect(lines.slice(-3).join("\n")).toContain("./scripts/setup-models.sh")
+  expect(text).not.toContain("stand-in")
   // A rerun finds the same Space by its external id and adds versions to the same file.
   lines.length = 0
   await run()
   expect(lines.join("\n")).toMatch(/3\. History of \/demo\/launch\.md: 4 versions/u)
+})
+
+test("with the stand-in model the demo says so before the first step and on the two steps it fakes", async () => {
+  const app = fixture.appWithEnv(FILE_ENV)
+  const lines: string[] = []
+  const viaApp = (async (url: string | URL | Request, init?: RequestInit) => {
+    const target = new URL(String(url))
+    return app.request(`${target.pathname}${target.search}`, init)
+  }) as typeof fetch
+  await runStarterDemo({
+    credentials: { api_url: "http://engine.test", api_key: token, tenant_id: "tenant-acme", space_id: "col_x", key_id: "key_x" },
+    localUrl: "http://engine.test",
+    // The notice does not depend on what the steps find; the stand-in counts as a configured model.
+    modelConfigured: true,
+    memoryTimeoutMs: 1,
+    searchTimeoutMs: 1,
+    standIn: true,
+    write: (line) => lines.push(line),
+    fetch: viaApp,
+  })
+  const firstStep = lines.findIndex((line) => line.startsWith("1. Write"))
+  const note = lines.findIndex((line) => line.startsWith("Note: ") && line.includes("NOT a language model"))
+  expect(note).toBeGreaterThan(-1)
+  expect(note).toBeLessThan(firstStep)
+  const text = lines.join("\n")
+  expect(text).toContain("5. Memories extracted from the file (by the stand-in")
+  expect(text).toContain("6. Answer (by the stand-in")
+  // The note before the first step names the command; the note under a stand-in answer is in starter-demo-stand-in.test.ts.
+  expect(lines.slice(note, firstStep).join("\n")).toContain("./scripts/setup-models.sh")
 })

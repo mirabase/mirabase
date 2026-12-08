@@ -38,6 +38,17 @@ body:
       description: The version reported by GET /.well-known/mirabase, or the commit you built.
     validations:
       required: true
+  - type: textarea
+    id: models
+    attributes:
+      label: Models
+      description: >-
+        Paste the output of `./scripts/setup-models.sh --check` (starter or Docker Compose) or the models part of
+        `./scripts/self-host.sh doctor`: it shows each slot's model, protocol and host, and no keys. Otherwise list
+        LLM_PROTOCOL and LLM_MODEL (and whether it is a reasoning model), MIRABASE_EMBEDDING or MIRABASE_EMBED_MODEL, and
+        MIRABASE_RERANK, or write "starter defaults". You may hide a private host name.
+      placeholder: "answers: <model> at api.example.com (openai), a reasoning model; embeddings: starter defaults"
+      render: text
   - type: dropdown
     id: component
     attributes:
@@ -59,5 +70,5 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: OS, Node.js, Python or Go version, Docker version, and the model providers you configured.
-      placeholder: macOS 15, Node 24.x, Docker 28.x, embeddings via an OpenAI-compatible endpoint
+      description: OS, Node.js, Python or Go version, Docker version.
+      placeholder: macOS 15, Node 24.x, Docker 28.x

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the npm distribution of the mirabase CLI: one root package `@mirabase/cli` (a launcher, bin `mirabase`) and
 // one package per platform carrying the native binary, the esbuild/Biome layout. Local only: it packs tarballs and
-// uploads nothing. Publishing is the owner's step (packaging/README.md, "npm").
+// uploads nothing. Publishing is done by release.yml (jobs cli-npm-build and cli-npm; docs/releasing.md).
 //
 //   node packaging/npm/build.mjs [--version 0.11.0-rc.3] [--out packaging/npm/dist] [--from-dist <goreleaser dist/>]
 //                                [--only <os-arch,...>] [--strict]

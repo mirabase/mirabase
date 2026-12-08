@@ -17,7 +17,8 @@ import {
   type ProviderCallRecorder,
   type ProviderName,
 } from "../observability/provider-calls.js"
-import { composeAbortSignal, raceWithAbort, throwIfAborted } from "./abort.js"
+import { currentJobSignal } from "../jobs/job-signal.js"
+import { abortReason, composeAbortSignal, raceWithAbort, throwIfAborted } from "./abort.js"
 import { parseOpenAiUsage, type TokenUsage } from "./provider-usage.js"
 import { providerRegistries } from "./registry/ports.js"
 import { unknownProviderMessage } from "./registry/registry.js"
@@ -104,24 +105,93 @@ export type EmbedderTelemetryOptions = {
  * (`embedConcurrencyFor`), so several indexing workers together can send dozens of requests at once, hit the provider's
  * per-minute limit, and force the whole index job to retry with minute-level backoff, wasting the batches already
  * embedded. With the limit all jobs share one queue and extra batches wait in the process. Unlimited when unset.
+ *
+ * The queue is not first-come-first-served between the two kinds of caller. A request someone is waiting on (a query
+ * embedded outside a job: search, context, answer) goes ahead of every queued indexing batch, and with two or more
+ * slots one of them is never given to indexing. Without this an import backlog starves retrieval: on an embedder that
+ * takes about a second per chunk (a model on the CPU), a query queued behind the batches of every indexing worker and
+ * timed out before it was sent. Indexing cannot be starved in turn: queries are short and bounded by request limits.
+ *
+ * A waiter whose signal aborts leaves the queue and rejects with the abort reason; it never takes a slot.
  */
-export type EmbedInflight = { readonly run: <T>(work: () => Promise<T>) => Promise<T> }
+export type EmbedInflightCall = {
+  /** True for a caller someone is waiting on. Default false (indexing, re-embedding, background work). */
+  readonly interactive?: boolean
+  readonly signal?: AbortSignal
+}
+
+export type EmbedInflight = { readonly run: <T>(work: () => Promise<T>, call?: EmbedInflightCall) => Promise<T> }
+
+type InflightWaiter = { readonly start: () => void }
 
 export function createEmbedInflight(limit: number): EmbedInflight {
+  // One slot is kept for interactive callers when there is more than one; a single slot is shared, by priority only.
+  const backgroundLimit = limit >= 2 ? limit - 1 : limit
   let active = 0
-  const waiting: (() => void)[] = []
+  let activeBackground = 0
+  const interactiveQueue: InflightWaiter[] = []
+  const backgroundQueue: InflightWaiter[] = []
+
+  const roomFor = (interactive: boolean): boolean =>
+    active < limit && (interactive || activeBackground < backgroundLimit)
+
+  const admitWaiting = (): void => {
+    while (interactiveQueue.length > 0 && roomFor(true)) interactiveQueue.shift()?.start()
+    while (backgroundQueue.length > 0 && roomFor(false)) backgroundQueue.shift()?.start()
+  }
+
+  const take = (interactive: boolean): void => {
+    active += 1
+    if (!interactive) activeBackground += 1
+  }
+
+  const waitForSlot = (interactive: boolean, signal: AbortSignal | undefined): Promise<void> => {
+    throwIfAborted(signal)
+    const queue = interactive ? interactiveQueue : backgroundQueue
+    // Nobody jumps a queue of their own kind; an interactive caller does jump the background queue.
+    if (queue.length === 0 && roomFor(interactive)) {
+      take(interactive)
+      return Promise.resolve()
+    }
+    return new Promise<void>((resolve, reject) => {
+      const leave = (): void => {
+        const index = queue.indexOf(waiter)
+        if (index >= 0) queue.splice(index, 1)
+        if (signal !== undefined) reject(abortReason(signal))
+      }
+      const waiter: InflightWaiter = {
+        start() {
+          signal?.removeEventListener("abort", leave)
+          take(interactive)
+          resolve()
+        },
+      }
+      signal?.addEventListener("abort", leave, { once: true })
+      queue.push(waiter)
+    })
+  }
+
   return {
-    async run(work) {
-      if (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve))
-      active += 1
+    async run(work, call) {
+      const interactive = call?.interactive === true
+      await waitForSlot(interactive, call?.signal)
       try {
         return await work()
       } finally {
         active -= 1
-        waiting.shift()?.()
+        if (!interactive) activeBackground -= 1
+        admitWaiting()
       }
     },
   }
+}
+
+/**
+ * Whether an embedding call is one someone is waiting on: a query embedded on the request path. A query embedded inside
+ * a job (relating entries, consolidation) and every document batch wait with the indexing work.
+ */
+export function interactiveEmbedCall(kind: EmbedKind): boolean {
+  return kind === "query" && currentJobSignal() === undefined
 }
 
 export function resolveEmbedMaxInflight(env: Readonly<Record<string, string | undefined>>): number | undefined {
@@ -525,9 +595,11 @@ export function createOpenAIEmbedder(
     ...(dimensions === EMBED_DIM ? {} : { dimensions }),
     embed(texts, kind, signal) {
       const inflight = options.inflight
+      // Decided here, in the caller's async context: a batch may start later, from another caller's release.
+      const interactive = interactiveEmbedCall(kind)
       return embedInBatches(texts, batchLimit, (batch, batchSignal) => inflight === undefined
         ? embedBatch(batch, kind, batchSignal)
-        : inflight.run(() => embedBatch(batch, kind, batchSignal)), signal)
+        : inflight.run(() => embedBatch(batch, kind, batchSignal), { interactive, ...(batchSignal === undefined ? {} : { signal: batchSignal }) }), signal)
     },
   }
 }

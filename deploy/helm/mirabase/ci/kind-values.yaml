@@ -1,5 +1,6 @@
-# Values of the kind smoke test (.github/workflows/helm-kind.yml), on top of values-minimal.yaml. Not a deployment: the
-# passwords are the ones ci/kind-postgres.yaml creates, and PostgreSQL has no TLS because it never leaves the cluster.
+# Values of the kind smoke test (.github/workflows/helm-kind.yml, and docs/self-hosting.md, "Try it on kind"), on top of
+# values-minimal.yaml. Not a deployment: the passwords are the ones ci/kind-postgres.yaml creates, and PostgreSQL has no
+# TLS because it never leaves the cluster.
 image:
   repository: mirabase-engine
   tag: ci

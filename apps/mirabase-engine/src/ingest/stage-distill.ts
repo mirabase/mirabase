@@ -804,8 +804,9 @@ function windowedExtraction(
  * (`FACT_EXTRACTION_SYSTEM_PROMPT`, no override) or the typed one, with the directive rules for `/v2` conversation
  * batches. The developer API always sends the neutral English prompts (`DEVELOPER_*` in `prompts/fact-extraction.ts`,
  * the ones the open-source build ships) instead of the Chinese, user-centred ones of the other deployment modes.
+ * The models check's `--deep` asks it for the prompt a file's distillation sends.
  */
-function distillSystemPrompt(
+export function distillSystemPrompt(
   developer: boolean,
   typed: boolean,
   directives: boolean,
@@ -884,9 +885,14 @@ async function planDistill(engine: Engine, scoped: Engine, job: JobRow, row: Dis
   // (`distill-window-limit.ts`), and at most `DISTILL_WINDOW_CALLS_PER_LEASE` of them per run. The evaluation adapter keeps all windows.
   const capped = (windowed || longText) && developerApiEnabled(engine.env)
   const free = capped ? await developerFreePlan(scoped.db, engine.env, job.tenant) : undefined
-  const { fingerprint, extract } = windowed || longText
+  const extraction = windowed || longText
     ? windowedExtraction(engine, scoped, row, input, free === undefined ? undefined : developerDistillLimits(engine.env, free).windows)
     : singleExtraction(engine, row, input)
+  const { extract } = extraction
+  // The starter's stand-in copies sentences; what it returns is not a distillation of this text. Recorded under a
+  // fingerprint of its own, so that once a real model is connected a re-distillation (`distill-backfill
+  // --redistill-document-files`) asks that model instead of finding the work already done.
+  const fingerprint = engine.distiller.standIn === true ? `stand-in:${extraction.fingerprint}` : extraction.fingerprint
   const ledger = await readEntryDistillation(scoped, row.entry_id)
   if (ledger?.fingerprint === fingerprint) {
     return ledger.version_id === row.version_id && ledger.resumed_at === null

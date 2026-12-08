@@ -7,9 +7,22 @@ import (
 	"strings"
 )
 
-// Defaults are the paths ignored by default. The last two are mirabase pull's record of what it downloaded
+// Defaults are the paths ignored by default: version-control and dependency directories, the state that note-taking
+// apps, editors and operating systems keep next to the files (an Obsidian vault's .obsidian/ and .trash/, swap, lock
+// and backup files, Thumbs.db), and temporary files. None of it is content somebody wrote, and a synced vault would
+// otherwise turn plugin settings and half-written temp files into search results and memories. A user rule such as
+// !.obsidian/ in .mirabaseignore uploads one again. The last two are mirabase pull's record of what it downloaded
 // (pull.ManifestName) and the temporary files it downloads into: local bookkeeping that sync and mount must not upload.
-var Defaults = []string{".git/", "node_modules/", ".venv/", "__pycache__/", ".DS_Store", ".mirabase-pull.json", ".mirabase-pull-*.tmp"}
+var Defaults = []string{
+	".git/", "node_modules/", ".venv/", "__pycache__/", ".DS_Store",
+	".obsidian/", ".trash/",
+	"*.tmp", "*.temp", "*.swp", "*.swo", "*~", ".#*", "~$*", ".~lock.*#",
+	"Thumbs.db", "desktop.ini",
+	".mirabase-pull.json", ".mirabase-pull-*.tmp",
+}
+
+// DefaultsSummary names the default patterns briefly, for messages.
+const DefaultsSummary = ".git/, node_modules/, .venv/, __pycache__/, app and OS state (.obsidian/, .trash/, .DS_Store, Thumbs.db), editor swap, lock and backup files, *.tmp"
 
 // Secrets are files that usually hold credentials, ignored by default after Defaults. The patterns follow common
 // .gitignore templates: environment files (but not their committed examples), private keys and certificates bundles,

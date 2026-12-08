@@ -4,6 +4,8 @@
  *   node dist/starter/main.js       migrate, open the local tenant on the first start, then serve (`starter/starter-serve.ts`)
  *   node dist/starter/main.js env   print `export MIRABASE_API_URL=… MIRABASE_API_KEY=…` for `eval` in a shell
  *   node dist/starter/main.js demo  run the core loop against this engine (`starter/starter-demo.ts`)
+ *   node dist/starter/main.js redistill  after connecting a real model: extract memories again from the files the
+ *                                        stand-in model distilled (`starter/starter-redistill.ts`)
  *
  * Production deployments do not use it: they run `dist/migrate.js` as its own step and the server with one or more
  * replicas.
@@ -12,7 +14,8 @@
 import { resolveStorageLayout } from "../bootstrap/runtime-boundary.js"
 import { safeErrorText } from "../observability/redaction.js"
 import { runStarterDemo } from "./starter-demo.js"
-import { prepareStarter, starterApiUrl, starterBanner } from "./starter-serve.js"
+import { parseRedistillArgs, runStarterRedistill } from "./starter-redistill.js"
+import { prepareStarter, STAND_IN_NOTICE, starterApiUrl, starterBanner, usesStandInModel } from "./starter-serve.js"
 import { readCredentials, starterStateDir } from "./starter-state.js"
 
 async function credentialsOrExit() {
@@ -44,16 +47,23 @@ try {
     // has this variable would act with the root key.
     console.error("# MIRABASE_API_KEY is the root key of this deployment. Do not start coding agents from this shell;")
     console.error("# give each agent its own narrower key: docs/mcp.md, \"Give the agent its own key\".")
+    if (usesStandInModel(process.env)) {
+      console.error("#")
+      for (const line of STAND_IN_NOTICE) console.error(`# ${line}`)
+    }
   } else if (command === "demo") {
     const credentials = await credentialsOrExit()
     await runStarterDemo({
       credentials,
       localUrl: `http://127.0.0.1:${process.env["MIRABASE_PORT"]?.trim() || "4010"}`,
       modelConfigured: (process.env["LLM_BASE_URL"]?.trim() ?? "") !== "",
+      standIn: usesStandInModel(process.env),
       write: (line) => console.log(line),
     })
+  } else if (command === "redistill") {
+    process.exitCode = await runStarterRedistill(process.env, parseRedistillArgs(process.argv.slice(3)), (line) => console.log(line))
   } else {
-    console.error(`unknown command ${JSON.stringify(command)}; expected serve, env or demo`)
+    console.error(`unknown command ${JSON.stringify(command)}; expected serve, env, demo or redistill`)
     process.exitCode = 2
   }
 } catch (error) {

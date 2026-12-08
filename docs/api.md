@@ -13,12 +13,13 @@ How to authenticate `/v2` requests, handle errors and retry writes safely. The d
 | Ingest and uploads | `.../ingest`, `.../uploads`, `/v2/uploads` | Texts, URLs and conversations; files over 16 MiB | Ingest, Uploads |
 | Processing | `/v2/versions`, `/v2/jobs`, `.../processing` | Where a version is in parsing, indexing and distillation | Processing, Jobs |
 | Retrieval | `/v2/retrieval/search`, `.../context`, `.../answer`, `.../context/{pack_id}/feedback` | Ranked passages, context packs, cited answers; all three take `as_of` to read as of an earlier time | Retrieval |
-| Memories | `/v2/memories`, `.../{id}/restore`, `.../{id}/undo`, `.../{id}/provenance`, `/v2/forget-requests` | Remember, list, review, correct, forget and restore; where a memory came from | Memories |
+| Memories | `/v2/memories`, `.../{id}/restore`, `.../{id}/undo`, `.../{id}/provenance`, `/v2/forget-requests`; optional: `.../{id}/related` and `/v2/spaces/{id}/memory/graph` (`MIRABASE_MEMORY_LINKING=on`), `/v2/spaces/{id}/profile` (`MIRABASE_MEMORY_PROFILE=on`) | Remember, list, review, correct, forget and restore; where a memory came from; with the switches on, links between memories and a Space's profile | Memories |
+| Memory dreaming (optional) | `/v2/spaces/{id}/memory/settings`, `.../memory/dreams`, `.../memory/proposals`, `/v2/memory/dreams/{id}`, `/v2/memory/proposals/{id}` | Background consolidation that proposes merges and corrections to memories, for review. Served with `MIRABASE_MEMORY_DREAMING=on`. Not to be confused with `/v2/memories` (the memories themselves) or `/v2/proposals` (file changes awaiting review) | Memory dreaming |
 | Entries | `/v2/entries`, `.../{id}/card` | Any stored item by id, including texts and conversations without a path; the file card by id | Entries |
 | Knowledge (optional) | `/v2/spaces/{id}/knowledge`, `.../knowledge/items`, `/v2/knowledge/items/{id}` | A map of what a Space holds, knowledge items with their evidence, table aggregates. Served with `MIRABASE_KNOWLEDGE_MAP=on` | Knowledge |
 | Principals and keys | `/v2/principals`, `/v2/api-keys`, `/v2/whoami` | People and agents, and their keys | Principals, API keys, Identity |
 | Changes and webhooks | `.../changes`, `.../activity`, `.../webhooks`, `/v2/webhooks` | What changed, and signed notifications of it | Changes, Webhooks |
-| Exports and imports | `.../exports`, `.../imports` | A Space's files as an archive, and back | Transfers |
+| Exports and imports | `.../exports`, `.../imports` | A Space's files as an archive, and back: files at their paths, latest version only. Memories, content without a path (texts, conversations) and version history stay behind; moving between deployments: [Self-hosting](self-hosting.md#from-the-starter-to-the-one-machine-stack) | Transfers |
 | Operations | `/v2/audit/events`, `/v2/request-logs`, `/v2/usage`, `/v2/limits`, `/v2/queue` | Who did what, recent requests, usage against the deployment's limits, the processing queue | Audit, Request logs, Usage |
 
 ## Authentication

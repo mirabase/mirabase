@@ -6,7 +6,7 @@ name: Image cold build
 # someone who just cloned the repository runs into it. It is not a pull request check.
 #
 # On failure: bump the revision in apps/mirabase-engine/Dockerfile (`apk policy <package>` in the runtime base shows the
-# current one), together with the matching literal of the toolchain lock, and say why in the comment above the pin.
+# current one), keep it exact (scripts/quality/dockerfile-pins.mjs checks), and say why in the comment above the pin.
 
 on:
   schedule:

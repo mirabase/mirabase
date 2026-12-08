@@ -27,6 +27,7 @@ Start with the [Quickstart](quickstart.md). Look up any term in the [Glossary](g
 | [Environment variables](environment-variables.md) | Every variable the engine reads, generated from the source |
 | [Architecture](architecture.md) | How the engine, the workers and storage fit together |
 | [Troubleshooting](troubleshooting.md) | Common errors and their fixes |
+| [Security model](security-model.md) | What stored files, pages and conversations can do to an agent, who can make memories take effect, recommended settings |
 | [Lexical side index](runbooks/lexical-index.md) | Turning the optional lexical side index on and off, repairing it, moving the database |
 
 ## Project

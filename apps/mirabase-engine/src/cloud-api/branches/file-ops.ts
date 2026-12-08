@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { discardBranchBlob, putBranchBlob } from "../../branches/blobs.js"
 import { overlayEtagValue, resolveEffective, type Effective, type ResolvedPath } from "../../branches/resolve.js"
-import { heldBlob } from "../../branches/store.js"
+import { heldBlob, setNodeOccurredAt } from "../../branches/store.js"
 import { effectiveSubtree, rebase, samePath, type SubtreeItem } from "../../branches/tree.js"
 import type { DeveloperApiLimits } from "../../developer-api/config.js"
 import type { Engine } from "../../engine.js"
@@ -75,6 +75,11 @@ export type BranchFileTarget = {
   readonly field: string
   readonly preconditions: FilePreconditions
   readonly ledger: FileLedger
+  /**
+   * When the content happened (`occurred_at` on the write), normalized. Kept on the node and landed on the Entry by the
+   * merge. Undefined keeps the time an earlier write of this path gave.
+   */
+  readonly occurredAt?: string
 }
 
 /** Returns the value inside the quotes, compared against `If-Match`, or undefined when there is no file. */
@@ -143,10 +148,16 @@ async function commitNode(
       await chargeBlob(session, limits, { sha256: plan.sha256, size: plan.size })
       await writeNode(session, fileNodeWrite({
         path: plan.path,
-        blob: { l0_path: origin.l0_path, object_ref: origin.object_ref, sha256: plan.sha256, size: plan.size, mediaType: plan.mediaType, mode },
+        blob: {
+          l0_path: origin.l0_path, object_ref: origin.object_ref, sha256: plan.sha256, size: plan.size, mediaType: plan.mediaType, mode,
+          occurredAt: plan.occurredAt ?? null,
+        },
         base: await baseOf(session, resolved),
       }))
       if (previous !== undefined) await releaseBlob(session, { ...previous, size: previous.size_bytes })
+    } else if (plan.occurredAt !== undefined) {
+      // Same bytes, a time named: like the main line, the time still applies when the content did not change.
+      await setNodeOccurredAt(tx, { tenantId: scope.tenantId, branchId: plan.branchId, path: plan.path, occurredAt: plan.occurredAt })
     }
     await plan.onCommit?.(tx, body)
     await completeOptionalIdempotentCommand({ tx, decision, status: branchWriteStatus(body), body })

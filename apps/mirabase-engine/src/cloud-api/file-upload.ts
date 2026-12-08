@@ -15,7 +15,7 @@ import { assertPathInWriteRoot } from "../paths/write-root.js"
 import { log } from "../observability/logger.js"
 import type { AuthContext } from "../access/auth/index.js"
 import { withSpaceWriteSlot, type DeveloperLimiter } from "./developer-limits.js"
-import { attributesNeedMain, EntryAttributeFields, type EntryAttributes } from "./entry-attributes.js"
+import { branchOccurredAt, EntryAttributeFields, type EntryAttributes } from "./entry-attributes.js"
 import {
   assertWriteRoom, commitUploadedFile, FILE_SOURCE_TYPE, FileWriteSchema, preflightFileWrite,
   type FileCommit, type FilePreconditions, type FileTarget,
@@ -338,8 +338,10 @@ export async function completeUpload(
     if (command.sessionId !== undefined) {
       throw new EngineError("validation_error", 422, "session_id is recorded on main only; a branch has no versions", "session_id")
     }
-    if (command.attributes !== undefined) throw attributesNeedMain(command.attributes)
-    return completeBranchUpload(engine, auth, objectStore, context, { command, record, session, branchId: record.targetBranchId })
+    const occurredAt = branchOccurredAt(command.attributes)
+    return completeBranchUpload(engine, auth, objectStore, context, {
+      command, record, session, branchId: record.targetBranchId, ...(occurredAt === undefined ? {} : { occurredAt }),
+    })
   }
   const target: FileTarget = {
     spaceId: record.spaceId,
@@ -399,6 +401,7 @@ async function completeBranchUpload(
     readonly record: UploadLedgerRecord & { readonly targetPath: string }
     readonly session: { readonly objectRef: string; readonly multipartUploadId: string }
     readonly branchId: string
+    readonly occurredAt?: string
   },
 ): Promise<BranchFileWrite> {
   const { command, record, session, branchId } = input
@@ -406,6 +409,7 @@ async function completeBranchUpload(
   const target: BranchFileTarget = {
     spaceId: record.spaceId, branchId, path: targetPath(record.targetPath, "path", virtualFileOptions(engine)), field: "path", preconditions: command.preconditions,
     ledger: { key: undefined, operation: "v2:uploads:complete", input: null },
+    ...(input.occurredAt === undefined ? {} : { occurredAt: input.occurredAt }),
   }
   return withSpaceWriteSlot(context.limiter, auth, record.spaceId, async () => {
     await preflightBranchWrite(engine, auth, context.limits, target)

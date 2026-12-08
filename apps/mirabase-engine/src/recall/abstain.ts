@@ -1,8 +1,8 @@
 // The abstain sentence: a protocol between the engine and the answering model, and a wire value for clients.
 //
-// The system prompt (`adapters/llm.ts`) tells the model to output this sentence when evidence is insufficient;
-// `recall.ts` and `app.ts` match on it to clear citations and report `abstained`. Both sides must use the same string
-// constant, or abstentions are silently treated as normal answers.
+// The answer prompts tell the model to output this sentence when evidence is insufficient; the answer paths match on
+// it to clear citations and report `abstained`. Both sides must use the same string constant, or abstentions are
+// silently treated as normal answers.
 //
 // This module has no dependencies so that every layer can import it, including adapters, which do not import the
 // contract modules.

@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { EngineError } from "../engine-error.js"
 import { AuthBoundaryError } from "../access/auth/errors.js"
+import { API_KEY_TOKEN_PREFIX } from "../access/auth/index.js"
 import { authContentNarrowed } from "../access/space-access.js"
 import { IngestBacklogError } from "./usage-counters.js"
 import type { CloudHonoEnv } from "./http.js"
@@ -340,9 +341,28 @@ export function developerValidationMessage(message: string, field: string): stri
 /** `unauthorized()`'s message, the same for every way a credential can be missing or wrong. */
 const GENERIC_UNAUTHORIZED = "invalid or missing access token"
 
+/** Three base64url segments: an OIDC access token, which is checked against the identity provider, not as an API key. */
+const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/u
+
+/**
+ * An MCP OAuth access token (`ACCESS_TOKEN_PREFIX` in the hosted build's; that module is
+ * not part of the open build, so the prefix is written out here). On the MCP paths an expired or revoked one reaches
+ * this layer as the generic 401; on `/v2` it is `token_audience_mismatch` instead.
+ */
+const MCP_OAUTH_ACCESS_TOKEN_PREFIX = "mbat_"
+
+function bearerToken(authorization: string | undefined): string {
+  return (authorization ?? "").trim().replace(/^Bearer\s+/iu, "")
+}
+
 /**
  * Says which of the usual mistakes it was: no header, the key in `X-Api-Key`, a
- * scheme other than Bearer, or a key that is not valid. Only `/v2` and its `/mcp`: `/v1` keeps the one message.
+ * scheme other than Bearer, a token that is not an API key at all, or a key that is not valid. An MCP OAuth access
+ * token that no longer verifies says so. Only `/v2` and its `/mcp`: `/v1` keeps the one message.
+ *
+ * A token that is neither an API key nor an OIDC token is most often the server's own `MIRABASE_API_KEY`: on a server
+ * you run that variable is the operator secret for `/metrics`, while the SDKs and the CLI read the same name as the
+ * API key. The message names that mix-up, since "not valid" sends people looking for a typo.
  */
 export function unauthorizedMessage(authorization: string | undefined, apiKeyHeader: string | undefined): string {
   const value = authorization?.trim() ?? ""
@@ -352,7 +372,27 @@ export function unauthorizedMessage(authorization: string | undefined, apiKeyHea
       : "the X-Api-Key header is not read; send the key as Authorization: Bearer <API key>"
   }
   if (!/^Bearer\s+\S/iu.test(value)) return "Authorization must use the Bearer scheme: Authorization: Bearer <API key>"
+  const token = bearerToken(value)
+  if (token.startsWith(MCP_OAUTH_ACCESS_TOKEN_PREFIX)) {
+    return "the access token is not valid: it may be expired or revoked; reconnect the MCP client to sign in again"
+  }
+  if (!token.startsWith(API_KEY_TOKEN_PREFIX) && !JWT_SHAPE.test(token)) {
+    return `the bearer token is not a Mirabase API key (API keys start with ${API_KEY_TOKEN_PREFIX}). On a server you run, `
+      + "MIRABASE_API_KEY in its environment is the operator secret for /metrics, not an API key: send the key bootstrap "
+      + "printed (.self-host/root-key.json with Docker Compose)"
+  }
   return "the API key is not valid: it may be mistyped, expired or revoked"
+}
+
+/**
+ * `/metrics` takes the operator secret, not an API key. With an API key it says so: the SDKs read `MIRABASE_API_KEY` as
+ * the API key, so an operator who exported it for a client sends that key here and would otherwise only learn that the
+ * token is invalid.
+ */
+export function metricsUnauthorizedMessage(authorization: string | undefined): string {
+  return bearerToken(authorization).startsWith(API_KEY_TOKEN_PREFIX)
+    ? "/metrics takes the operator secret (MIRABASE_API_KEY in the server's environment), not an API key"
+    : "invalid bearer token"
 }
 
 function bearerChallengeFor(authorization: string | undefined): string {

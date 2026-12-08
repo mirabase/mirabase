@@ -39,13 +39,26 @@ spec:
           image: {{ include "mirabase.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["node", "dist/migrate.js"]
-          # Only the migration Secret: the configuration map is a regular object and does not exist yet on install.
+          # Only the migration Secret: the configuration map is a regular object and does not exist yet on install. So
+          # `extraEnv` is how a setting such as NODE_EXTRA_CA_CERTS (PostgreSQL with a private authority) reaches it.
           envFrom:
             - secretRef:
                 name: {{ include "mirabase.migrationSecretName" . }}
+          {{- with .Values.extraEnv }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             requests: { cpu: 200m, memory: 512Mi }
             limits: { memory: 1Gi }
+      {{- with .Values.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
 {{- end }}

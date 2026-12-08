@@ -4,7 +4,7 @@ import { maskedMemoryMarkdown } from "../evidence-masking.js"
 import type { Context } from "hono"
 
 import { memoryDreamingEnabled } from "../../developer-api/config.js"
-import { memoryIndexEtag, recentFileEtag } from "../../dreaming/memory-index.js"
+import { memoryFileHeading, memoryIndexEtag, recentFileEtag } from "../../dreaming/memory-index.js"
 import type { Engine } from "../../engine.js"
 import { EngineError } from "../../engine-error.js"
 import { readMemoryContext } from "../../recall/memory-fusion-read.js"
@@ -52,7 +52,7 @@ export function renderMemoryFile(sections: readonly MemoryContextSection[]): str
     groups.set(section.source, items)
   }
   const blocks = [...groups].map(([source, items]) => `## ${HEADINGS[source]}\n\n${items.join("\n")}`)
-  return `${["# Memory", ...blocks].join("\n\n")}\n`
+  return `${[memoryFileHeading(blocks.length > 0), ...blocks].join("\n\n")}\n`
 }
 
 export function memoryFileEtag(body: string): string {

@@ -22,7 +22,7 @@
   "engines": {
     "node": ">=22"
   },
-  "homepage": "https://mirabase.io/developers",
+  "homepage": "https://github.com/mirabase/mirabase/tree/main/integrations/js/mastra#readme",
   "keywords": [
     "mirabase",
     "ai-agents",
@@ -50,6 +50,7 @@
     "zod": "4.6.7",
     "ai": "7.0.173"
   },
+  "author": "Mirabase",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mirabase/mirabase.git",

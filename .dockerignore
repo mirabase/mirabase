@@ -46,6 +46,10 @@
 !packages/retrieval-policy/tsconfig.json
 !packages/retrieval-policy/README.md
 !packages/retrieval-policy/src
+!packages/evidence/package.json
+!packages/evidence/tsconfig.json
+!packages/evidence/README.md
+!packages/evidence/src
 
 # Engine sources. Compilation happens in the image; no build output comes from the host.
 !apps/mirabase-engine/src
@@ -64,11 +68,6 @@
 **/dist
 # Test files stay out of the context: `tsc -p tsconfig.json` excludes `*.test.ts`, so they would only enlarge it.
 **/*.test.ts
-
-!packages/evidence/package.json
-!packages/evidence/tsconfig.json
-!packages/evidence/README.md
-!packages/evidence/src
 
 # Shipped in the image next to the code (Dockerfile, final stage).
 !LICENSE

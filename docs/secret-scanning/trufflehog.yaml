@@ -1,0 +1,8 @@
+# A TruffleHog custom detector for Mirabase API keys, the same pattern as gitleaks.toml in this folder (see its comment).
+# Usage: docs/secret-scanning/README.md. Matches are reported unverified: nothing is sent to Mirabase to check them.
+detectors:
+  - name: MirabaseApiKey
+    keywords:
+      - mb_live_
+    regex:
+      key: '\b(mb_live_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])(?:[^A-Za-z0-9_-]|$)'

@@ -83,22 +83,21 @@ ISSUES = [
         hint="Use `os.Chtimes` to control which object is the oldest.",
     ),
     dict(
-        title="Docs: a README for the `mirabase` CLI",
+        title="Docs: the Git checkpoint flow in the CLI README",
         labels=["type/docs", "area/cli", "area/docs"],
-        size="M",
+        size="S",
         background=(
-            "`clients/mirabase-cli/` has no README. The npm package's README "
-            "(`clients/mirabase-cli/packaging/npm/root/README.md`) gives each command one line, without `unmount` or "
-            "`MIRABASE_BRANCH`, and `docs/sdks.md` shows building, `sync`, `mount`, `unmount` and merging a branch. How "
-            "`git save|restore|worktree` saves and restores a repository is documented only in the source "
+            "`clients/mirabase-cli/README.md` lists every command, the exit codes of `drain` and the environment "
+            "variables, but not how `git save|restore|worktree` saves and restores a repository, nor "
+            "`MIRABASE_BRANCH`, which `git` reads when `--branch` is not given. Both are documented only in the source "
             "(`clients/mirabase-cli/cmd/mirabase/branch.go`, `internal/gitws/gitws.go`)."
         ),
         done=[
-            "A new clients/mirabase-cli/README.md covers building, every command, the exit codes of `drain`, the git checkpoint flow and the environment variables.",
-            "`docs/sdks.md` links to it.",
+            "clients/mirabase-cli/README.md has a section on the Git checkpoint flow: what `git save` stores and on which branch, and what `git restore` and `git worktree` bring back.",
+            "`MIRABASE_BRANCH` is in its environment table.",
             "Every command it shows matches the usage text (`mirabase` with no arguments).",
         ],
-        files=["clients/mirabase-cli/cmd/mirabase/main.go", "clients/mirabase-cli/cmd/mirabase/branch.go", "clients/mirabase-cli/packaging/npm/root/README.md", "docs/sdks.md"],
+        files=["clients/mirabase-cli/README.md", "clients/mirabase-cli/cmd/mirabase/branch.go", "clients/mirabase-cli/internal/gitws/gitws.go"],
         hint="Run each command against the starter (`docker compose -f compose.quickstart.yml up -d --wait`) while you write.",
     ),
     dict(
@@ -358,8 +357,9 @@ md = [
     "# Good first issues",
     "",
     "The first batch of issues for new contributors. Each one is small, has a clear end, and can be checked with a "
-    "test or by running a command. On GitHub they carry the `good first issue` label; this page is the list they were "
-    "opened from.",
+    "test or by running a command. They are opened on GitHub with the `good first issue` label, and this page is the "
+    "list they come from; if the one you want is not on GitHub yet, say which in "
+    "[Q&A](https://github.com/mirabase/mirabase/discussions/categories/q-a).",
     "",
     "To work on one, claim it in the issue and follow [CONTRIBUTING.md](../../CONTRIBUTING.md#your-first-contribution).",
     "",

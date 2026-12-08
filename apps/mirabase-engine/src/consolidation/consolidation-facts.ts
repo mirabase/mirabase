@@ -157,6 +157,12 @@ function excerpt(raw: string): string {
 // structurally valid, field-level errors are isolated; even when every fact is dropped, the stored raw evidence is not
 // overwritten.
 //
+/**
+ * Why a reply did not parse, as a fixed word without any of the reply: callers that store the reason where the reply
+ * may not go (`jobs.error`) use it instead of `reason`, which quotes an excerpt.
+ */
+export type MalformedReplyClass = "no_json_object" | "json_syntax_possibly_truncated" | "no_memoryFacts_array"
+
 // `keepTypedDetails` is passed only by the `typed_extraction` tier, whose prompt asks for `predicate.category` and
 // `cardinality`. The default path drops them; otherwise `claims.predicate` and the claim content hash would vary with
 // whether the model adds these keys, and the same fact would count as changed.
@@ -168,12 +174,12 @@ export function parseFacts(raw: string, options: { readonly keepTypedDetails?: b
       readonly droppedCount: number
       readonly droppedRelationCount: number
     }
-  | { readonly kind: "malformed"; readonly reason: string } {
+  | { readonly kind: "malformed"; readonly reason: string; readonly failure: MalformedReplyClass } {
   const unfenced = raw.replace(/^```(?:json)?\s*/i, "").replace(/(?<!\s)\s*```\s*$/, "")
   const start = unfenced.indexOf("{")
   const end = unfenced.lastIndexOf("}")
   if (start < 0 || end <= start) {
-    return { kind: "malformed", reason: `no complete JSON object in the reply: ${excerpt(raw)}` }
+    return { kind: "malformed", reason: `no complete JSON object in the reply: ${excerpt(raw)}`, failure: "no_json_object" }
   }
   let decoded: unknown
   try {
@@ -182,13 +188,13 @@ export function parseFacts(raw: string, options: { readonly keepTypedDetails?: b
     if (error instanceof SyntaxError) {
       // The most common case: the output is truncated by `max_tokens` and the final `}` belongs to an incomplete
       // object.
-      return { kind: "malformed", reason: `JSON syntax error (possibly truncated): ${excerpt(raw)}` }
+      return { kind: "malformed", reason: `JSON syntax error (possibly truncated): ${excerpt(raw)}`, failure: "json_syntax_possibly_truncated" }
     }
     throw error
   }
   const batch = FactBatchSchema.safeParse(decoded)
   if (!batch.success) {
-    return { kind: "malformed", reason: `no memoryFacts array: ${excerpt(raw)}` }
+    return { kind: "malformed", reason: `no memoryFacts array: ${excerpt(raw)}`, failure: "no_memoryFacts_array" }
   }
   const facts: MemoryFactInput[] = []
   let droppedCount = 0

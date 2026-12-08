@@ -95,18 +95,24 @@ Each role takes the same variables as `LLM_*` under its own prefix: `LLM_ANSWER_
 `LLM_CLASSIFY_*`. A role without its own primary endpoint uses `LLM_*` and `LLM_FALLBACK_*`. A role fallback without a
 role primary fails startup.
 
-Give answers their own group even when they use the same model as distillation. With only `LLM_*` set, an answer is sent
-with the distillation endpoint's settings: no thinking switch, so a model that reasons by default reasons before every
-answer, and an output cap of 8192. The reasoning is not forwarded, so the caller sees nothing until it ends. A group for
-answers changes that for answers alone:
+Give answers their own group even when they use the same model as distillation. With only `LLM_*` set, an answer
+inherits that endpoint. On the developer API (`MIRABASE_DEVELOPER_API=on`, which every open-source deployment runs), an
+inherited answer on an `openai`-protocol endpoint is capped at `MIRABASE_DEVELOPER_ANSWER_MAX_TOKENS` (2048 by default,
+up to 8192; `anthropic` and `gemini` endpoints keep 8192), and only a DashScope endpoint also gets a thinking switch,
+from `MIRABASE_DEVELOPER_ANSWER_THINKING` (on by default) and `MIRABASE_DEVELOPER_ANSWER_THINKING_BUDGET` (256); other
+providers get no thinking field. `MIRABASE_DEVELOPER_ANSWER_THINKING=inherit` sends neither switch
+([Environment variables](environment-variables.md) lists all three). Without the developer API an inherited answer gets
+the distillation endpoint's settings: no thinking switch and an output cap of 8192. Either way a model that reasons by
+default reasons before every answer, and the reasoning counts toward the cap; it is not forwarded, so the caller sees
+nothing until it ends. A group for answers changes that for answers alone:
 
 ```
 LLM_ANSWER_BASE_URL=<same as LLM_BASE_URL>
 LLM_ANSWER_MODEL=<same as LLM_MODEL, or a faster one>
 LLM_ANSWER_API_KEY=<same as LLM_API_KEY>
 LLM_ANSWER_PROTOCOL=openai
-LLM_ANSWER_ENABLE_THINKING=on    # openai protocol only; for other endpoints use LLM_ANSWER_REASONING_EFFORT
-LLM_ANSWER_THINKING_BUDGET=256   # most reasoning tokens before the answer (`thinking_budget`, DashScope compatible API)
+LLM_ANSWER_ENABLE_THINKING=on    # DashScope only (its `enable_thinking`); elsewhere use LLM_ANSWER_REASONING_EFFORT
+LLM_ANSWER_THINKING_BUDGET=256   # DashScope only: most reasoning tokens before the answer (`thinking_budget`)
 LLM_ANSWER_MAX_TOKENS=2048       # reasoning counts toward it; an answer cut off at the cap is a 502 model_failed
 ```
 
@@ -121,14 +127,17 @@ reasoning (first text late), into a long output, or into the input.
 
 Two things about the side stages (summary and distillation; classification too where it runs) that are easy to assume otherwise:
 
-- `MIRABASE_SIDE_LLM_MAX_TOKENS` reaches every endpoint those stages use. `MIRABASE_SIDE_LLM_ENABLE_THINKING` reaches
-  the ones that speak the `openai` protocol, which is the protocol the field belongs to; an `anthropic` or `gemini`
-  endpoint is left as it is, so a deployment may mix protocols and still set the switch. Setting
+- `MIRABASE_SIDE_LLM_MAX_TOKENS` reaches every endpoint those stages use. `MIRABASE_SIDE_LLM_ENABLE_THINKING` sends
+  DashScope's `enable_thinking` field to the ones that speak the `openai` protocol; an `anthropic` or `gemini` endpoint
+  is left as it is, so a deployment may mix protocols and still set the switch. Other OpenAI-compatible providers
+  ignore the field or refuse it with `400`: for them use `LLM_REASONING_EFFORT`, or the provider's own switch in
+  `MIRABASE_SIDE_LLM_EXTRA_BODY`. Setting
   `LLM_DISTILL_ENABLE_THINKING` (or another endpoint's own variable) on an endpoint of another protocol still fails
   startup.
 - Changing the distillation model does not redo distillation. Results are cached per piece of content, and the cache
   key does not include the model or its endpoint, so content distilled before the change keeps the memories the old
-  model wrote; only new and reprocessed content goes to the new one.
+  model wrote; only new or edited text goes to the new one. Reprocessing an entry whose text did not change keeps its
+  memories.
 
 ## Writing a plugin
 

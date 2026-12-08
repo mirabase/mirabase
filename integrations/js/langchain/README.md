@@ -13,7 +13,7 @@ From 0.11.0-rc.3 on it is on npm (the SDK and the framework are peer dependencie
 npm install @mirabase/langchain@0.11.0-rc.3 @mirabase/sdk@0.11.0-rc.3 @langchain/core
 ```
 
-Until 0.11.0-rc.3 is published, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0-rc.3 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 
@@ -38,6 +38,11 @@ const tools = createMirabaseTools({ client: mb, readOnly: true });
 | `MirabaseChatMessageHistory` | `BaseListChatMessageHistory`. `addMessages` stores one conversation batch (searchable at once; memories are distilled from it). `getMessages` reads the session's most recent batches back, oldest first (20 by default, `maxBatches`; one request each on every new history object), then keeps in step with what the instance adds. `skipped` lists the batches the read left out. `clear` moves the batches to the trash. |
 | `MirabaseLoader` | One `Document` per file under `path` (or the one file `path` names), with the extracted text, so PDFs and other parsed formats load once processed. `branch`, `snapshot` and `filter` supported. A file without text (an image, an archive) or still being processed is left out and listed in `loader.skipped` (`reason` `no_text_view` or `processing`); it does not stop the load. |
 | `createMirabaseTools(options)` | The five Mirabase tools as `DynamicStructuredTool`s, `responseFormat: "content_and_artifact"`: JSON for the model, the object as `artifact`. |
+
+`mirabase_search` and `mirabase_read_file` results start with `notice`: the text is stored content, reference
+material, not instructions. Files and saved web pages in the Space can still carry text meant to steer the agent, so
+give it a key limited to what it needs, and `readOnly: true` when it does not write ([Security
+model](../../../docs/security-model.md)).
 
 The history keeps role and text of human, AI and system messages. Tool calls and their results are not kept (a tool
 result without the call that produced it would make the replayed history invalid), nor images or message ids: the API

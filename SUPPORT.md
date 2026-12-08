@@ -7,7 +7,7 @@
 | Help with a deployment or an upgrade | [Self-hosting](https://github.com/mirabase/mirabase/discussions/categories/self-hosting) in Discussions; first read [docs/self-hosting.md](docs/self-hosting.md) |
 | To report a bug or ask for a feature | An [issue](https://github.com/mirabase/mirabase/issues/new/choose) |
 | To report a vulnerability | [SECURITY.md](SECURITY.md), privately |
-| Help with your Mirabase Cloud account or bill | support@mirabase.io ([contact page](https://mirabase.io/en/developers/contact)) |
+| Help with your Mirabase Cloud account or bill | support@mirabase.io ([contact page](https://mirabase.io/developers/contact)) |
 
 In a question, say which version you run (`GET /.well-known/mirabase` reports it), how you deployed it (the starter,
 Docker Compose, Helm, or from source) and what you tried. Remove API keys and personal data from logs before you paste

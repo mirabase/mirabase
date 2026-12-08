@@ -7,6 +7,7 @@ from fakes import answer, body, client_for, context_pack, entry, hit, receipt, s
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from mirabase_langchain import MirabaseChatMessageHistory, MirabaseLoader, MirabaseRetriever, create_mirabase_tools
+from mirabase_langchain._shared import STORED_CONTENT_NOTICE
 
 
 def test_retriever_returns_cited_documents(server):
@@ -240,6 +241,8 @@ def test_search_tells_the_model_when_files_are_still_being_processed(server):
     tool = next(t for t in create_mirabase_tools(mb) if t.name == "mirabase_search")
     first = json.loads(tool.invoke({"query": "ship " * 400 + "date", "limit": None, "path": None}))
     assert first["pending_processing"] == {"entries": 3}
+    # Stored text is labelled as data, as the first key, so the model reads the label before the passages.
+    assert next(iter(first)) == "notice" and first["notice"] == STORED_CONTENT_NOTICE
     assert "pending_processing" not in json.loads(tool.invoke({"query": "ship", "limit": None, "path": None}))
     # A query over the service's limit is cut to its end, not refused.
     sent = body(server.to("POST", "/v2/retrieval/search")[0])["query"]
@@ -273,14 +276,18 @@ def test_read_file_gives_the_text_view_and_says_when_there_is_none(server):
     tool = next(t for t in create_mirabase_tools(mb) if t.name == "mirabase_read_file")
     read = [json.loads(tool.invoke({"path": p, "version": None})) for p in ("/a.pdf", "/logo.png", "/scan.pdf")]
     assert read[0] == {
+        "notice": STORED_CONTENT_NOTICE,
         "path": "/a.pdf",
         "version_id": "ver_9",
         "etag": '"ver_9"',
         "text": "Extracted PDF text.",
         "truncated": False,
     }
+    assert next(iter(read[0])) == "notice"
     assert server.to("GET", "/v2/spaces/spc_default/files")[0].query["view"] == "text"
     assert (read[1]["error"], read[2]["error"]) == ("no_text_view", "processing")
+    # A file with no text hands over nothing stored, so it carries no notice.
+    assert "notice" not in read[1]
 
 
 def test_list_files_is_truncated_only_when_there_is_more(server):

@@ -35,8 +35,8 @@ import { noteCloudAttribution, type CloudHonoEnv } from "./http.js"
  *
  * Tokens are not pre-filtered by JWT shape: the token format belongs to the verifier, and a regex here would duplicate
  * that decision (the test verifier accepts `Bearer alice`). The production verifier parses the compact form locally
- * first and returns undefined on mismatch without network cost (`parseCompactJwt` in `supabase-verifier.ts`), so an evo
- * legacy key costs only a local string check here.
+ * first and returns undefined on mismatch without network cost (`parseCompactJwt` in the hosted build's verifier), so
+ * an evo legacy key costs only a local string check here.
  */
 async function tryResolve(
   authorization: string | undefined,

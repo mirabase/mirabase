@@ -7,11 +7,12 @@
 #
 # Steps: who am I with the root key; create an agent with its own key; write a note with the agent's key; find it by
 # search; upload a 20 MiB file in parts through signed URLs to the object store, trusting the stack's own certificate
-# authority (.self-host/certs/ca.crt), and read its size back. Needs curl, jq and openssl.
+# authority (.self-host/certs/ca.crt), and read its size back; last, from a container on the object store's network,
+# try to add an identity on the object store's admin port without a signed token. Needs curl, jq, openssl and docker.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail() { echo "smoke: $*" >&2; exit 1; }
-for tool in curl jq openssl; do command -v "$tool" >/dev/null || fail "$tool is not installed"; done
+for tool in curl jq openssl docker; do command -v "$tool" >/dev/null || fail "$tool is not installed"; done
 
 eval "$(./scripts/self-host.sh client-env)"
 API=$MIRABASE_API_URL
@@ -78,4 +79,19 @@ api agent POST "/v2/uploads/$upload_id/complete" -H "Content-Type: application/j
 stored=$(api agent GET "/v2/spaces/$space/files?path=/smoke/blob.bin" -o /dev/null -w '%{size_download}')
 [ "$stored" = "$size" ] || fail "uploaded $size bytes in $count parts, read back $stored"
 echo "smoke: uploaded 20 MiB in $count parts through signed HTTPS URLs (certificate checked) and read it back"
+
+# The S3 gateway's gRPC port (18333) is reachable from every container on the store's network and serves admin services
+# that add identities. With the signing key of .self-host/objects.env they refuse a call that carries no token signed
+# with it. Without the key SeaweedFS answers with another error, and versions up to 4.47 accept the call.
+objects=$(docker compose ps -q objects)
+[ -n "$objects" ] || fail "the objects service is not running"
+network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$objects" | grep '_store$' | head -n 1)
+[ -n "$network" ] || fail "the objects service is on no *_store network"
+grpcurl=fullstorydev/grpcurl:v1.9.3@sha256:085e183ca334eb4e81ca81ee12cbb2b2737505d1d77f5e33dabc5d066593d998
+answer=$(docker run --rm --network "$network" "$grpcurl" -plaintext -max-time 20 \
+  -d '{"identity": {"name": "smoke-intruder", "actions": ["Admin"]}}' objects:18333 messaging_pb.SeaweedS3IamCache/PutIdentity 2>&1) \
+  && fail "the object store added an identity for a call without a signed token (objects:18333)"
+grep -q 'missing authorization metadata' <<<"$answer" \
+  || fail "objects:18333 did not ask for a signed token (is .self-host/objects.env the objects service's env_file?): $answer"
+echo "smoke: the object store's admin port refuses a call without a signed token"
 echo "smoke: ok"

@@ -1,0 +1,78 @@
+# mirabase CLI
+
+The `mirabase` command: read a Mirabase Space, sync a local directory with it, mount it as a folder, work on
+branches, save a Git repository into a Space and connect your coding agent, from any terminal or CI job. It is a Go
+program for macOS and Linux (arm64 and x64); there is no Windows build.
+
+## Install
+
+- npm, for macOS and Linux (arm64 and x64, Node.js 18 or newer): `npm install -g @mirabase/cli`.
+- Go 1.27.3 or newer: `go install github.com/mirabase/mirabase/clients/mirabase-cli/cmd/mirabase@latest`. It installs the newest version the release workflow has tagged (tags named clients/mirabase-cli/vX.Y.Z, so `@vX.Y.Z` pins one), or the newest commit of `main` before the first such tag.
+- From a checkout of this repository: `cd clients/mirabase-cli && go build -o bin/mirabase ./cmd/mirabase`.
+
+There is no Windows build; on Windows, `npx @mirabase/mcp install` connects agent hosts, and the SDKs work.
+
+Then:
+
+```sh
+export MIRABASE_API_KEY=mb_...                    # Mirabase Cloud: a key from https://console.mirabase.io
+mirabase version
+mirabase sync ./notes --space default --once      # pull, push local changes, exit
+```
+
+For a self-hosted server, also set `MIRABASE_API_URL` (for the starter, `eval "$(docker compose -f compose.quickstart.yml
+exec -T engine node dist/starter/main.js env)"` in a checkout sets both) and create a key with `POST /v2/api-keys`
+([docs/mcp.md](../../docs/mcp.md)).
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `mirabase ls [path] --space <id>` | Lists a folder of main; `-R` for everything below it. A key that can only read is enough |
+| `mirabase cat <path> --space <id>` | Prints a file of main; `--text` prints the parsed text, `--offset` and `--max-chars` a part of it |
+| `mirabase pull <dir> --space <id>` | Downloads main, or one folder of it (`--path`), and on later runs only what changed. Keeps files you edited unless `--force`; deletes nothing |
+| `mirabase connect <host>` | Adds the MCP endpoint to Claude Code, Codex, Cursor, VS Code, Windsurf or Claude Desktop. Needs and writes no key |
+| `mirabase sync <dir> --space <id>` | Pulls, watches and pushes a directory, without FUSE; `--once` for one round |
+| `mirabase mount <dir> --space <id>` | Mounts the Space as a folder with FUSE; `--read-only`; `mirabase unmount <dir>` ends it |
+| `mirabase drain [dir]` | Waits until every local write is uploaded; `--timeout 5m` limits the wait, `--ack` clears the failure and overwrite reports once printed |
+| `mirabase branch ...` | `create`, `list`, `get`, `rename`, `extend`, `diff`, `checkpoint`, `checkpoints`, `rollback`, `merge`, `abandon` |
+| `mirabase git save\|restore\|worktree` | Saves a Git repository into a Space and restores it |
+| `mirabase completion bash\|zsh\|fish` | Prints a shell completion script, for example `eval "$(mirabase completion bash)"` |
+| `mirabase version` | Prints the version |
+
+`ls`, `cat` and `pull` read main and create no branch. `sync` and `mount` work on a branch, which they open unless
+you pass `--branch`; main changes only when you merge it (`mirabase branch merge`). `mirabase help` prints the usage
+and `mirabase <command> --help` a command's flags.
+
+`drain` exits with 0 when everything is uploaded, 1 when a write was abandoned or authentication was refused, 2 when
+`--timeout` ran out, and 3 when a write made here was overwritten by another machine, or a file changed on both sides
+and sync kept both (yours as "name (conflict host time).ext").
+
+## Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `MIRABASE_API_KEY` | The API key (required, except for `connect` and `completion`) |
+| `MIRABASE_API_URL` | The server; Mirabase Cloud when unset |
+| `MIRABASE_SPACE` | The Space when `--space` is not given |
+| `MIRABASE_STATE_DIR` | Where the CLI keeps the state of each synced or mounted directory; default `$XDG_STATE_HOME/mirabase`, or `~/.local/state/mirabase` |
+
+## FUSE
+
+`mirabase sync` needs no FUSE. `mirabase mount` does: fuse3 (`fusermount3`) on Linux; macFUSE on macOS, installed
+separately. FUSE-T is not supported, and mounting has not been tested on macOS yet.
+
+## Develop
+
+Go 1.27.3 or newer, from this folder:
+
+```sh
+go build -o bin/mirabase ./cmd/mirabase
+go vet ./... && go test ./...
+```
+
+Releases are built by GoReleaser ([.goreleaser.yaml](.goreleaser.yaml)) and published by the release workflow, with
+the npm packages from [packaging/npm](packaging/npm/) ([docs/releasing.md](../../docs/releasing.md)).
+
+Apache-2.0. The binaries also contain third-party code under BSD-3-Clause; the notices are in
+[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).

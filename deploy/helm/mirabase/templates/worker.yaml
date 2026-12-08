@@ -46,6 +46,9 @@ spec:
             - { name: MIRABASE_ENRICH_WORKERS, value: {{ .Values.worker.enrichWorkers | quote }} }
             - { name: MIRABASE_DB_POOL_SIZE, value: {{ .Values.worker.dbPoolSize | quote }} }
             - { name: MIRABASE_WORKER_DRAIN_SECONDS, value: {{ .Values.worker.drainSeconds | quote }} }
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           envFrom:
             {{- include "mirabase.envFrom" . | nindent 12 }}
           {{- include "mirabase.livenessProbes" . | nindent 10 }}
@@ -55,9 +58,15 @@ spec:
             {{- toYaml .Values.worker.resources | nindent 12 }}
           volumeMounts:
             - { name: storage, mountPath: /var/lib/mirabase }
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: storage
           {{- include "mirabase.storageVolume" . | nindent 10 }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

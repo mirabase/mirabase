@@ -1,5 +1,5 @@
 # GoReleaser (v2) for the mirabase CLI: darwin and linux, arm64 and amd64, tar.gz archives with the licence files and
-# a SHA256SUMS file, uploaded to the GitHub release of the version tag, and the Homebrew formula in the tap
+# a mirabase_X.Y.Z_SHA256SUMS file, uploaded to the GitHub release of the version tag, and the Homebrew cask in the tap
 # mirabase/homebrew-tap updated to point at them.
 #
 # In a release this runs from .github/workflows/release.yml (job `cli`), after the SDKs are published. The repository's
@@ -8,21 +8,30 @@
 #
 # Locally, from clients/mirabase-cli/ (nothing is uploaded):
 #   goreleaser check
-#   goreleaser release --snapshot --clean      # version <next patch>-snapshot, formula in dist/homebrew/
+#   HOMEBREW_TAP_TOKEN=unused goreleaser release --snapshot --clean
+#       version <next patch>-snapshot; the cask is written to dist/homebrew/Casks/mirabase.rb and not uploaded
+# CI runs both on macOS (.github/workflows/ci.yml, job `cli-release`), then `brew style` on the cask.
 version: 2
 project_name: mirabase
 
+# Run locally and by CI's snapshot. The release skips them (--skip=before): they run code of the repository and its
+# dependencies, so release.yml runs the same commands in a job without credentials (cli-build) and the job `cli` takes
+# the completions from it.
 before:
   hooks:
     - go mod verify
     - go test ./...
+    # Shell completions as files, for the archives and the cask. Homebrew only links them; generating them at install
+    # (generate_completions_from_executable) would run the downloaded binary, which Gatekeeper can block on macOS
+    # while it is not notarized (see the quarantine hook below).
+    - sh -c 'mkdir -p completions && for s in bash zsh fish; do go run ./cmd/mirabase completion "$s" > "completions/mirabase.$s"; done'
 
 builds:
   - id: mirabase
     main: ./cmd/mirabase
     binary: mirabase
-    # Pure Go: go-fuse talks to the kernel (Linux) or macFUSE / FUSE-T (macOS) without cgo, so every target
-    # cross-compiles from one machine.
+    # Pure Go: go-fuse talks to the kernel (Linux) or to macFUSE's mount helper (macOS) without cgo, so every target
+    # cross-compiles from one machine. go-fuse does not support FUSE-T.
     env:
       - CGO_ENABLED=0
     goos: [darwin, linux]
@@ -36,8 +45,9 @@ builds:
 
 # Sign and notarize the macOS binaries with an Apple Developer ID, from any OS (GoReleaser uses quill, no Xcode).
 # Off until the maintainers' Developer ID credentials are in the release environment; then every darwin binary is
-# signed with the hardened runtime and notarized before it is archived. Set as repository secrets of the release
-# workflow:
+# signed with the hardened runtime and notarized before it is archived. Set as secrets of the `homebrew` environment
+# (or of the repository); release.yml (job `cli`) passes them to GoReleaser. A secret that is not set reaches it as an
+# empty string, and isEnvSet is false for an empty variable, so signing stays off until MACOS_SIGN_P12 has a value:
 #   MACOS_SIGN_P12          the Developer ID Application certificate and key, .p12, base64
 #   MACOS_SIGN_PASSWORD     the .p12 password
 #   MACOS_NOTARY_ISSUER_ID  App Store Connect API key: issuer id
@@ -74,6 +84,9 @@ archives:
       - src: THIRD_PARTY_LICENSES
         info:
           mtime: "{{ .CommitDate }}"
+      - src: completions/*
+        info:
+          mtime: "{{ .CommitDate }}"
     builds_info:
       mtime: "{{ .CommitDate }}"
 
@@ -107,6 +120,12 @@ homebrew_casks:
   - name: mirabase
     ids: [mirabase]
     binaries: [mirabase]
+    # Installed as etc/bash_completion.d/mirabase, share/zsh/site-functions/_mirabase and
+    # share/fish/vendor_completions.d/mirabase.fish.
+    completions:
+      bash: completions/mirabase.bash
+      zsh: completions/mirabase.zsh
+      fish: completions/mirabase.fish
     repository:
       owner: "{{ .Env.GITHUB_REPOSITORY_OWNER }}"
       name: homebrew-tap
@@ -118,19 +137,21 @@ homebrew_casks:
       name: mirabase-release
       email: opensource@mirabase.io
     commit_msg_template: "mirabase {{ .Version }}"
-    homepage: "https://mirabase.io/developers"
-    description: "Mount, sync and version a Mirabase Space from the command line"
+    # The CLI's documentation, until the website has a page for it.
+    homepage: "https://github.com/mirabase/mirabase/blob/main/docs/sdks.md#cli"
+    # Homebrew's style check wants "command-line", and no leading article or cask name.
+    description: "Command-line client to mount, sync and version Mirabase Spaces"
     license: "Apache-2.0"
     # Release candidates go to the GitHub release only; the cask follows final versions.
     skip_upload: auto
     caveats: |
       `mirabase sync` works everywhere. `mirabase mount` needs FUSE:
-        macOS: macFUSE or FUSE-T, installed separately;
+        macOS: macFUSE, installed separately (FUSE-T does not work; mounting is not yet tested on macOS);
         Linux: fuse3 (fusermount3) from your distribution.
     hooks:
       post:
-        # The binary is not notarized yet (clients/mirabase-cli/packaging/README.md); without this, Gatekeeper blocks
-        # the first run of a binary that Homebrew downloaded. Remove once releases are signed and notarized.
+        # The binary is not notarized yet (see the notarize block above); without this, Gatekeeper blocks the first
+        # run of a binary that Homebrew downloaded. Remove once releases are signed and notarized.
         install_steps: |
           on_macos do
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{" }}staged_path}}/mirabase"], must_succeed: false

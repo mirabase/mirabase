@@ -1,0 +1,67 @@
+# Installs the CLI from the Homebrew tap the way a user does, on macOS (Apple silicon and Intel) and Linux, and checks
+# what they get: the version of the release, the error a missing API key gives, the shell completions, and on macOS
+# that the binary is not quarantined (it is not notarized yet; the cask's postflight removes the attribute).
+#
+# release.yml calls it after the `cli` job for a final version once the tap is set up (release candidates do not
+# update the tap). Run it by hand for the version the tap holds now: Actions → homebrew-verify → Run workflow.
+name: homebrew-verify
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version the tap's cask must install (X.Y.Z)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version the tap's cask must install (X.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: brew install (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - name: Install, then check what was installed
+        env:
+          VERSION: ${{ inputs.version }}
+          TAP: ${{ github.repository_owner }}/tap
+        run: |
+          case "$VERSION" in *[!0-9.]* | "") echo "version must look like 0.11.0, not '$VERSION'" >&2; exit 1 ;; esac
+          # The Linux runners have Homebrew installed, but not on PATH.
+          if [ "$RUNNER_OS" = Linux ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
+          brew tap "$TAP"
+          have=$(brew info --cask --json=v2 "$TAP/mirabase" | jq -r '.casks[0].version')
+          [ "$have" = "$VERSION" ] || { echo "::error::the tap's cask installs $have, not $VERSION" >&2; exit 1; }
+          brew install --cask "$TAP/mirabase"
+
+          out=$(mirabase version)
+          [ "$out" = "mirabase $VERSION" ] || { echo "::error::mirabase version printed '$out'" >&2; exit 1; }
+          if env -u MIRABASE_API_KEY mirabase ls --space s 2>err.txt; then
+            echo "::error::mirabase ls ran without an API key" >&2
+            exit 1
+          fi
+          grep -q 'MIRABASE_API_KEY is not set' err.txt || { cat err.txt >&2; exit 1; }
+
+          prefix=$(brew --prefix)
+          for file in etc/bash_completion.d/mirabase share/zsh/site-functions/_mirabase share/fish/vendor_completions.d/mirabase.fish; do
+            [ -f "$prefix/$file" ] || { echo "::error::no completion file $prefix/$file" >&2; exit 1; }
+          done
+          if [ "$RUNNER_OS" = macOS ] && xattr -p com.apple.quarantine "$(realpath "$(command -v mirabase)")" 2>/dev/null; then
+            echo "::error::the installed binary is quarantined; Gatekeeper would block its first run" >&2
+            exit 1
+          fi

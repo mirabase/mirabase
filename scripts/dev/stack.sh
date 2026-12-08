@@ -18,9 +18,6 @@
 # indexing and search work, ranking is lexical-quality), `POST /v2/retrieval/answer` returns 503 `answer_not_configured`,
 # and memory distillation from conversations is skipped. To use real models, put their variables in `.env.dev` at the
 # repository root (see docs/configuration.md, "Models"); the engine sees nothing else from your shell.
-#
-# The setup follows clients/mirabase-cli/test/acceptance/real/start-engine.sh (the CLI acceptance harness), with real
-# containers instead of the in-memory S3 stub and with state that survives a restart.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)

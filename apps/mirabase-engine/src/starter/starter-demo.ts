@@ -1,14 +1,18 @@
 import type { StarterCredentials } from "./starter-state.js"
 import { withoutTrailingSlashes } from "../requests/developer-public-url.js"
+import { STAND_IN_NOTICE } from "./stand-in-notice.js"
 
 /**
  * The starter's demo: the core loop over the public REST API, against the engine in the same container.
  *
- *   write a file → edit it → list versions and diff → memories extracted from it, each pointing at a version →
- *   a cited answer
+ *   write a file → edit it → list versions and diff → search → memories extracted from it, each pointing at a
+ *   version → a cited answer
  *
  * It uses only `/v2` routes a client would use, with the starter's root key, in a Space of its own (`demo`), so the
- * default Space is left alone. Without a model the last two steps say what to configure instead of failing.
+ * default Space is left alone. The first four steps need no language model. Without one (the starter's default) the
+ * last two say so and name the command that connects one, instead of failing. With the stand-in model the demo says,
+ * before the first step and after the last, that it is not a language model: the output otherwise reads as if a model
+ * had extracted the memories and written the answer.
  */
 
 export type DemoOptions = {
@@ -18,7 +22,15 @@ export type DemoOptions = {
   readonly write: (line: string) => void
   /** Whether this engine has a chat model (`LLM_BASE_URL`): without one nothing extracts memories or answers. */
   readonly modelConfigured: boolean
+  /**
+   * Whether that model is the starter's stand-in (`LLM_MODEL=stub-answer`). The demo is where users judge the answers,
+   * so it says before the first step (`STAND_IN_NOTICE`), on the two steps and under the answer that these came from
+   * no language model, and how to connect one.
+   */
+  readonly standIn?: boolean
   readonly memoryTimeoutMs?: number
+  /** How long step 4 waits for the edited file to be searchable (default 30 s). */
+  readonly searchTimeoutMs?: number
   readonly fetch?: typeof fetch
 }
 
@@ -57,6 +69,11 @@ export async function runStarterDemo(options: DemoOptions): Promise<void> {
 
   out("Mirabase demo: the core loop over the REST API, in a Space named \"Starter demo\".")
   out("")
+  const standIn = options.standIn === true
+  if (standIn) {
+    for (const [index, line] of STAND_IN_NOTICE.entries()) out(index === 0 ? `Note: ${line}` : `      ${line}`)
+    out("")
+  }
 
   // A Space of its own, found again on a rerun by its external id.
   const found = await call("GET", `/v2/spaces?external_id=${DEMO_SPACE_EXTERNAL_ID}`)
@@ -90,39 +107,94 @@ export async function runStarterDemo(options: DemoOptions): Promise<void> {
   const changed = String(diff.body["unified_diff"] ?? "").split("\n").filter((line) => /^[+-][^+-]/u.test(line))
   for (const line of changed) out(`   ${line}`)
 
-  // 4. Memories extracted from the file, each pointing at the version it came from.
-  out("4. Memories extracted from the file (processing runs in the background)")
-  const memories = options.modelConfigured ? await waitForMemories(call, spaceId, v2, options.memoryTimeoutMs ?? 60_000) : "no_model"
-  if (memories === "no_model") {
-    out("   skipped: no model is configured. Set LLM_BASE_URL, LLM_MODEL and LLM_API_KEY, or use the stand-in model")
-    out("   (compose.quickstart.yml starts it by default).")
-  } else if (memories.length === 0) {
-    out("   none yet; the worker may still be busy. Run the demo again in a few seconds.")
+  // 4. Search. No language model takes part: the embedding model and the word index find the passage.
+  out(`4. Search: ${QUESTION}`)
+  const hit = await waitForHit(call, json, spaceId, v2, options.searchTimeoutMs ?? 30_000)
+  if (hit === undefined) {
+    out("   nothing yet; the file may still be indexing. Run the demo again in a few seconds.")
   } else {
-    for (const memory of memories) {
-      out(`   "${memory.text}"`)
-      const where = memory.path ?? (memory.entryId === entryId ? PATH : memory.entryId)
-      out(`     from ${where} @ ${memory.versionId}${memory.versionId === v2 ? " (the edited version)" : ""}`)
+    out(`   ${hit.path} @ ${hit.versionId}${hit.versionId === v2 ? " (the edited version)" : ""}`)
+    out(`   "${hit.text}"`)
+  }
+
+  // 5. Memories extracted from the file, each pointing at the version it came from.
+  const connect = "./scripts/setup-models.sh"
+  if (!options.modelConfigured) {
+    out("5. Memories extracted from the file")
+    out("   skipped: no language model is connected, so nothing extracts memories. Connect one (a provider key in your")
+    out(`   shell, or Ollama on this machine): ${connect}`)
+  } else {
+    out(standIn
+      ? "5. Memories extracted from the file (by the stand-in: sentences copied from it; processing runs in the background)"
+      : "5. Memories extracted from the file (processing runs in the background)")
+    const memories = await waitForMemories(call, spaceId, v2, options.memoryTimeoutMs ?? 60_000)
+    if (memories.length === 0) {
+      out("   none yet; the worker may still be busy. Run the demo again in a few seconds.")
+    } else {
+      for (const memory of memories) {
+        out(`   "${memory.text}"`)
+        const where = memory.path ?? (memory.entryId === entryId ? PATH : memory.entryId)
+        out(`     from ${where} @ ${memory.versionId}${memory.versionId === v2 ? " (the edited version)" : ""}`)
+      }
     }
   }
 
-  // 5. A cited answer.
-  out(`5. Answer: ${QUESTION}`)
+  // 6. A cited answer.
+  out(standIn ? `6. Answer (by the stand-in: the best-matching sentence, quoted): ${QUESTION}` : `6. Answer: ${QUESTION}`)
   try {
     const answer = await call("POST", "/v2/retrieval/answer", json({ question: QUESTION, space_ids: [spaceId] }))
     out(`   ${String(answer.body["answer"] ?? "").trim()}`)
     for (const citation of (answer.body["citations"] as Json[] | undefined) ?? []) {
       out(`   [${String(citation["citation_id"])}] ${String(citation["path"] ?? citation["entry_id"])} @ ${String(citation["version_id"])}`)
     }
+    if (standIn) {
+      out("   This answer and the memories in step 5 came from the stand-in model: it quotes a sentence and keeps every")
+      out("   sentence as a memory. For a real model: set a provider key (OPENAI_API_KEY, ...) or run Ollama, then")
+      // The demo also runs from PowerShell, where `export` and the Bash script do not; the docs give the container command.
+      out("   ./scripts/setup-models.sh (Windows without WSL: docs/configuration.md#windows-without-wsl)")
+    }
   } catch (error) {
     if (error instanceof DemoHttpError && error.code === "answer_not_configured") {
-      out("   skipped: no answer model is configured (503 answer_not_configured).")
+      out("   skipped: no language model is connected (the API answers 503 answer_not_configured). The same command")
+      out("   connects one.")
     } else {
       throw error
     }
   }
   out("")
-  out(`Done. The file, its versions and its memories stay in the Space "Starter demo" (${spaceId}).`)
+  out(options.modelConfigured
+    ? `Done. The file, its versions and its memories stay in the Space "Starter demo" (${spaceId}).`
+    : `Done. The file and its versions stay in the Space "Starter demo" (${spaceId}).`)
+  if (!options.modelConfigured) {
+    out("")
+    out("Next: choose the model that answers and extracts memories, then run the demo again:")
+    out(`        ${connect}`)
+  }
+}
+
+type DemoHit = { readonly path: string; readonly versionId: string; readonly text: string }
+
+/** The first hit in the demo file, at the edited version: an edit is searchable as soon as it is indexed. */
+async function waitForHit(
+  call: (method: string, path: string, init?: { body?: string; headers?: Record<string, string> }) => Promise<{ body: Json }>,
+  json: (value: unknown) => { body: string; headers: Record<string, string> },
+  spaceId: string,
+  versionId: string,
+  timeoutMs: number,
+): Promise<DemoHit | undefined> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const found = (await call("POST", "/v2/retrieval/search", json({ query: QUESTION, space_ids: [spaceId], limit: 5 }))).body["data"] as Json[] | undefined
+    const hit = (found ?? []).find((item) => item["path"] === PATH && item["version_id"] === versionId)
+    if (hit !== undefined) {
+      // The hit's text is a passage with its line breaks folded into spaces; show the line that answers the question.
+      const passage = String(hit["text"] ?? "").replace(/…$/u, "").trim()
+      const line = passage.split(/\n+|\s{2,}/u).map((part) => part.trim()).find((part) => part.includes("Quokka")) ?? passage
+      return { path: PATH, versionId, text: line.length > 160 ? `${line.slice(0, 157)}...` : line }
+    }
+    if (Date.now() >= deadline) return undefined
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
 }
 
 type DemoMemory = { readonly text: string; readonly entryId: string; readonly versionId: string; readonly path: string | undefined }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
 import { factDigestSql } from "../dreaming/marks.js"
+import { MEMORY_FILE_NOTICE } from "../dreaming/memory-index.js"
 import { processUntilIdle } from "../ingest.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import {
@@ -79,7 +80,7 @@ describe("new MEMORY.md format", () => {
 
     const first = await read(MEMORY_FILE)
     expect(first.body).toBe([
-      "# Memory", "",
+      "# Memory", MEMORY_FILE_NOTICE, "",
       "## Rules and preferences", "", "- 用中文回答 [m1]", "",
       "## Decisions and progress", "", "- 周三发布 [m2]", "",
       "## Facts", "", "- 做过：搬了旧机房的备份磁带 [m3]", "",
@@ -137,7 +138,7 @@ describe("new MEMORY.md format", () => {
       await processUntilIdle(off.engine)
       const files = fileClient(app, () => admin.token)
       const response = await files.get(MEMORY_FILE)
-      expect(await response.text()).toBe("# Memory\n\n## Project\n\n- (decision) 周三发布\n")
+      expect(await response.text()).toBe(`# Memory\n${MEMORY_FILE_NOTICE}\n\n## Project\n\n- (decision) 周三发布\n`)
       expect(response.headers.get("etag")).toMatch(/^"mf1\./u)
       // With dreaming off `RECENT.md` is only a reserved path under `/.mirabase/`: it cannot be read and a write
       // returns 403 reserved_path.
@@ -174,12 +175,12 @@ describe("callers with different read roots", () => {
   test("MEMORY.md: group ids, line counts, citations and ETags differ and contain no id outside the read root", async () => {
     const forCarol = await read(MEMORY_FILE, carol.token)
     expect(forCarol.body).toBe([
-      "# Memory", "", "## Facts", "", "- 做过：同一句话 [m1]", "- 要做：甲说的 [m2]", "",
+      "# Memory", MEMORY_FILE_NOTICE, "", "## Facts", "", "- 做过：同一句话 [m1]", "- 要做：甲说的 [m2]", "",
       "## References", "", `[m1]: ${sameA}`, `[m2]: ${jia}`, "",
     ].join("\n"))
     const forReader = await read(MEMORY_FILE, reader.token)
     expect(forReader.body).toBe([
-      "# Memory", "", "## Facts", "", "- 做过：同一句话 [m1]", "- 要做：乙说的 [m2]", "",
+      "# Memory", MEMORY_FILE_NOTICE, "", "## Facts", "", "- 做过：同一句话 [m1]", "- 要做：乙说的 [m2]", "",
       "## References", "", `[m1]: ${sameB}`, `[m2]: ${yi}`, "",
     ].join("\n"))
     const forAdmin = await read(MEMORY_FILE)

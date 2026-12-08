@@ -17,6 +17,9 @@ Hide
 Type `export PS1='$ '` Enter
 Type "docker compose -f compose.quickstart.yml up -d --wait" Enter
 Wait@120s /^\$ ?$/
+# The recording shows the whole loop, so it connects the stand-in; the starter itself chooses no answer model.
+Type "./scripts/setup-models.sh --stack starter --provider stand-in --yes" Enter
+Wait@120s /^\$ ?$/
 Type `eval "$(docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js env)"` Enter
 Wait@30s /^\$ ?$/
 Type "clear" Enter
@@ -25,7 +28,7 @@ Show
 
 Type "docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo" Enter
 Wait+Screen@90s /Done\./
-# The still image for the top of the README: the finished demo.
+# A still image of the finished demo.
 Sleep 2s
 Screenshot docs/assets/demo.png
 Sleep 12s

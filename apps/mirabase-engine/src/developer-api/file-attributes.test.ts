@@ -25,6 +25,7 @@ type Entry = {
   readonly memory_exclude: boolean
 }
 type Write = { readonly entry: Entry; readonly version_id: string; readonly version_created: boolean }
+type BatchResult = { readonly status: number; readonly write?: Write; readonly error?: Json }
 
 let fixture: ApiKeyFixture
 let objectStore: MemoryObjectStore
@@ -161,10 +162,12 @@ describe("occurred_at, metadata and memory_exclude on PUT files", () => {
     expect((await app.request(fileUrl("/bad.md"), { method: "HEAD", headers: keyHeaders(admin.token) })).status).toBe(404)
   })
 
-  test("rejected on a branch: a branch file has no entry before merge", async () => {
+  test("on a branch only occurred_at is taken: metadata and memory_exclude are entry state, and the entry comes with the merge", async () => {
     await json(await send("POST", `${SPACE}/branches`, { name: "attr-branch" }), 201)
-    await expectError(await put("/b.md", "x", { branch: "attr-branch", occurred_at: "2024-03-05T02:00:00Z" }), 422, "validation_error", "occurred_at")
+    expect((await put("/b.md", "x", { branch: "attr-branch", occurred_at: "2024-03-05T02:00:00Z" })).status).toBe(201)
     await expectError(await put("/b.md", "x", { branch: "attr-branch", memory_exclude: "true" }), 422, "validation_error", "memory_exclude")
+    await expectError(await put("/b.md", "x", { branch: "attr-branch", metadata: JSON.stringify({ a: "b" }) }), 422, "validation_error", "metadata")
+    await expectError(await put("/b.md", "x", { branch: "attr-branch", occurred_at: "yesterday" }), 422, "validation_error", "occurred_at")
   })
 
   test("the idempotency key covers the three attributes: an identical resend is a replay and changed metadata is another request", async () => {
@@ -203,7 +206,6 @@ describe("occurred_at, metadata and memory_exclude on PUT files", () => {
 })
 
 describe("each item of files/batch", () => {
-  type BatchResult = { readonly status: number; readonly write?: Write; readonly error?: Json }
   const batch = async (items: readonly Json[], suffix = "", headers: Readonly<Record<string, string>> = {}): Promise<Response> =>
     send("POST", `${SPACE}/files/batch${suffix}`, { items }, headers)
 
@@ -274,6 +276,26 @@ describe("completing a multipart upload", () => {
     expect(done.entry.memory_exclude).toBe(true)
     expect(await status()).toBe("completed")
   })
+
+  test("on a branch the time is kept for the merge; metadata is still refused there", async () => {
+    const branch = await json<{ id: string }>(await send("POST", `${SPACE}/branches`, { name: "upload-time" }), 201)
+    const created = await json<{ id: string; part_size: number }>(await send("POST", `${SPACE}/uploads?branch=${branch.id}`, {
+      path: "/video/b.pdf", size: SIZE, media_type: "application/pdf", checksum_sha256: createHash("sha256").update(BYTES).digest("base64"),
+    }), 201)
+    const row = (await fixture.admin.query<{ multipart_upload_id: string }>("SELECT multipart_upload_id FROM upload_ledger WHERE id = $1", [created.id])).rows[0]
+    if (row === undefined) throw new Error("no ledger row")
+    const parts: Json[] = []
+    for (let index = 0; index * created.part_size < BYTES.byteLength; index += 1) {
+      const slice = BYTES.subarray(index * created.part_size, (index + 1) * created.part_size)
+      const { eTag } = await objectStore.putMultipartPart({ multipartUploadId: row.multipart_upload_id, partNumber: index + 1, bytes: slice })
+      parts.push({ part_number: index + 1, etag: eTag })
+    }
+    await expectError(await send("POST", `/v2/uploads/${created.id}/complete`, { parts, metadata: { a: "b" } }), 422, "validation_error", "metadata")
+    expect((await send("POST", `/v2/uploads/${created.id}/complete`, { parts, occurred_at: "2019-09-09T09:09:09Z" })).status).toBe(200)
+    expect((await fixture.admin.query<{ occurred_at: string }>(
+      "SELECT occurred_at::text AS occurred_at FROM branch_nodes WHERE path = '/video/b.pdf'",
+    )).rows).toEqual([{ occurred_at: "2019-09-09 09:09:09+00" }])
+  })
 })
 
 describe("occurred_at on PATCH /v2/entries/{id}", () => {
@@ -298,5 +320,57 @@ describe("occurred_at on PATCH /v2/entries/{id}", () => {
     expect(await versions(id)).toBe(1)
 
     await expectError(await send("PATCH", `/v2/entries/${id}`, { occurred_at: "2022-05-01" }), 422, "validation_error")
+  })
+})
+
+describe("occurred_at through a branch (what `mirabase sync` sends)", () => {
+  type MergeBody = { readonly merged_items: readonly { readonly path: string; readonly entry_id?: string }[] }
+  const nodeTime = async (path: string): Promise<string | null | undefined> => (await fixture.admin.query<{ occurred_at: string | null }>(
+    "SELECT occurred_at::text AS occurred_at FROM branch_nodes WHERE path = $1 AND op = 'put'", [path],
+  )).rows[0]?.occurred_at
+  const merge = async (branchId: string, key: string): Promise<ReadonlyMap<string, string | undefined>> => {
+    const body = await json<MergeBody>(await send("POST", `${SPACE}/branches/${branchId}/merge`, { message: "sync" }, { "idempotency-key": key }))
+    return new Map(body.merged_items.map((item) => [item.path, item.entry_id]))
+  }
+  const timeOf = async (entryId: string | undefined): Promise<string | undefined> => (await entryOf(entryId ?? "missing")).occurred_at
+
+  test("PUT and files/batch on a branch keep the time on the node, and the merge lands it on each new entry", async () => {
+    const branch = await json<{ id: string }>(await send("POST", `${SPACE}/branches`, { name: "sync-times" }), 201)
+    expect((await put("/vault/a.md", "甲\n", { branch: branch.id, occurred_at: "2023-04-01T09:00:00+08:00" })).status).toBe(201)
+    const batched = await json<{ data: readonly BatchResult[] }>(await send("POST", `${SPACE}/files/batch?branch=${branch.id}`, {
+      items: [
+        { op: "put", path: "/vault/b.md", content: "乙\n", occurred_at: "2022-01-02T00:00:00Z" },
+        { op: "put", path: "/vault/c.md", content: "丙\n" },
+      ],
+    }))
+    expect(batched.data.map((item) => item.status)).toEqual([201, 201])
+    expect(await nodeTime("/vault/a.md")).toBe("2023-04-01 01:00:00+00")
+
+    const merged = await merge(branch.id, "sync-times-1")
+    expect(await timeOf(merged.get("/vault/a.md"))).toBe("2023-04-01T01:00:00.000Z")
+    expect(await timeOf(merged.get("/vault/b.md"))).toBe("2022-01-02T00:00:00.000Z")
+    // No time given: the entry has none, and time filters fall back to the write time as before.
+    expect(await timeOf(merged.get("/vault/c.md"))).toBeUndefined()
+  })
+
+  test("a later write without a time keeps it, the same bytes with a new time move it, a move carries it, and a merge updates an existing entry", async () => {
+    const existing = await json<Write>(await put("/vault/old.md", "旧的\n", { occurred_at: "2020-01-01T00:00:00Z" }), 201)
+    const branch = await json<{ id: string }>(await send("POST", `${SPACE}/branches`, { name: "sync-times-2" }), 201)
+    expect((await put("/vault/x.md", "一\n", { branch: branch.id, occurred_at: "2021-06-01T00:00:00Z" })).status).toBe(201)
+    expect((await put("/vault/x.md", "二\n", { branch: branch.id })).status).toBe(200)
+    expect(await nodeTime("/vault/x.md")).toBe("2021-06-01 00:00:00+00")
+    const same = await json<{ changed: boolean }>(await put("/vault/x.md", "二\n", { branch: branch.id, occurred_at: "2021-07-01T00:00:00Z" }))
+    expect(same.changed).toBe(false)
+    expect(await nodeTime("/vault/x.md")).toBe("2021-07-01 00:00:00+00")
+    expect((await send("POST", `${SPACE}/tree/operations?branch=${branch.id}`, {
+      operations: [{ op: "move", from: "/vault/x.md", to: "/vault/y.md" }],
+    })).status).toBe(200)
+    expect(await nodeTime("/vault/y.md")).toBe("2021-07-01 00:00:00+00")
+    expect((await put("/vault/old.md", "改过的\n", { branch: branch.id, occurred_at: "2024-02-02T00:00:00Z" })).status).toBe(200)
+
+    const merged = await merge(branch.id, "sync-times-2")
+    expect(await timeOf(merged.get("/vault/y.md"))).toBe("2021-07-01T00:00:00.000Z")
+    expect(merged.get("/vault/old.md")).toBe(existing.entry.id)
+    expect(await timeOf(existing.entry.id)).toBe("2024-02-02T00:00:00.000Z")
   })
 })

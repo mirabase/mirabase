@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "vitest"
 import type { Db } from "../db/db-contract.js"
 import { openRawTestDb } from "../testing/pg-test-db.js"
 import { CORE_BASELINE_CHECKSUM, CORE_BASELINE_MIGRATION, CORE_BASELINE_SQL, CORE_BASELINE_TABLES } from "./core-baseline.js"
+import { BRANCH_NODE_OCCURRED_AT_CHECKSUM } from "./core-branch-node-occurred-at.js"
 import { CUE_JOB_STAGE_CHECKSUM } from "./core-cue-job-stage.js"
 import { MEMORY_CUE_EMBEDDINGS_CHECKSUM } from "./core-memory-cue-embeddings.js"
 import type { SchemaEdition } from "./edition.js"
@@ -72,6 +73,7 @@ test("the core track and its released checksums are pinned", () => {
     [1, "baseline", "2818c3aa597b9a10bce52a58f4b5f8d95180b4df0fdbce1b85455db633f0b109", false],
     [2, "memory-cue-embeddings", "c5ddeb688cd77a103bcd84cde305e8c393dc57d121aadd8f3f1cad57ffd672b6", true],
     [3, "cue-job-stage", "b2908e23ab5ef744e5b50f3daeb38d05d340f7c1455388dfd185ec37a8a34b99", false],
+    [4, "branch-node-occurred-at", "3b87f8641c188a7df0cad56d93d612a17fa2ab9cfddc65bbf9a02e68fbc5e964", true],
   ])
   expect(migrationChecksum(CORE_BASELINE_SQL)).toBe(CORE_BASELINE_CHECKSUM)
   expect(OPEN_EDITION.tracks.map((track) => track.track)).toEqual([CORE_TRACK])
@@ -81,7 +83,7 @@ test("the core track and its released checksums are pinned", () => {
 
 test("an empty schema is installed from the baseline and the core migrations after it, and running again does nothing", async () => {
   const db = await emptyDb()
-  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 3, applied: 3, adopted: 0, skipped: 0 })
+  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 4, applied: 4, adopted: 0, skipped: 0 })
   expect(await ledger(db)).toEqual([
     { track: "core", version: 1, name: "baseline", checksum: CORE_BASELINE_CHECKSUM, application: "applied", backward_compatible: false },
     {
@@ -89,6 +91,7 @@ test("an empty schema is installed from the baseline and the core migrations aft
       backward_compatible: true,
     },
     { track: "core", version: 3, name: "cue-job-stage", checksum: CUE_JOB_STAGE_CHECKSUM, application: "applied", backward_compatible: false },
+    { track: "core", version: 4, name: "branch-node-occurred-at", checksum: BRANCH_NODE_OCCURRED_AT_CHECKSUM, application: "applied", backward_compatible: true },
   ])
 
   const present = await tables(db)
@@ -112,9 +115,9 @@ test("an empty schema is installed from the baseline and the core migrations aft
 
   await assertSchemaIsCurrent(db, OPEN_EDITION)
   const before = await tables(db)
-  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 3, applied: 0, adopted: 0, skipped: 3 })
-  expect(await runMigrations(db, OPEN_EDITION, "rolling")).toEqual({ latestVersion: 3, applied: 0, adopted: 0, skipped: 3 })
-  expect(await runMigrations(db, OPEN_EDITION, "rolling-plan")).toEqual({ latestVersion: 3, applied: 0, adopted: 0, skipped: 3, planned: [] })
+  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 4, applied: 0, adopted: 0, skipped: 4 })
+  expect(await runMigrations(db, OPEN_EDITION, "rolling")).toEqual({ latestVersion: 4, applied: 0, adopted: 0, skipped: 4 })
+  expect(await runMigrations(db, OPEN_EDITION, "rolling-plan")).toEqual({ latestVersion: 4, applied: 0, adopted: 0, skipped: 4, planned: [] })
   expect(await tables(db)).toEqual(before)
 }, 120_000)
 
@@ -176,7 +179,7 @@ test("a new database gets its ledger and the first migration of every track in o
   expect(await ledgerExists(db)).toBe(false)
   expect(await tables(db)).toEqual([])
 
-  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 3, applied: 3, adopted: 0, skipped: 0 })
+  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 4, applied: 4, adopted: 0, skipped: 0 })
 }, 120_000)
 
 test("a ledger without rows is refused: no run leaves one, and its schema cannot be told from another build's", async () => {

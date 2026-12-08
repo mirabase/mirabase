@@ -22,7 +22,7 @@
   "engines": {
     "node": ">=22"
   },
-  "homepage": "https://mirabase.io/developers",
+  "homepage": "https://github.com/mirabase/mirabase/tree/main/integrations/js/openai-agents#readme",
   "keywords": [
     "mirabase",
     "ai-agents",
@@ -48,6 +48,7 @@
     "@mirabase/sdk": "link:../../.sdk/developer",
     "@openai/agents": "0.22.0"
   },
+  "author": "Mirabase",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mirabase/mirabase.git",

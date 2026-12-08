@@ -123,6 +123,29 @@ describe("time window in the query", () => {
     expect(await searchIds(at, { query: "蓝莓协议评审" })).toEqual([outside, inside])
   })
 
+  test("on: a vague word for the recent past (最近, recently) is a 30-day window with half the boost; off, it is not read", async () => {
+    const at = await open(true)
+    const { inside, outside } = await seed(at)
+    // A small gap: the recent file passes the older one.
+    score = scoreBy({ 评审甲: 0.55, 评审乙: 0.6 })
+    expect(await searchIds(at, { query: "最近蓝莓协议评审怎么说" })).toEqual([inside, outside])
+    expect(await searchIds(at, { query: "what did the 蓝莓协议评审 say recently" })).toEqual([inside, outside])
+    // Half the boost of a stated range: a gap that "yesterday" closes stays open.
+    score = scoreBy({ 评审甲: 0.45, 评审乙: 0.6 })
+    expect(await searchIds(at, { query: "最近蓝莓协议评审怎么说" })).toEqual([outside, inside])
+    expect(await searchIds(at, { query: "昨天的蓝莓协议评审" })).toEqual([inside, outside])
+    // "The nearest" and "the latest one" are not the recent past.
+    score = scoreBy({ 评审甲: 0.55, 评审乙: 0.6 })
+    expect(await searchIds(at, { query: "最近一次蓝莓协议评审" })).toEqual([outside, inside])
+    await at.fixture.close()
+    opened = undefined
+
+    const off = await open(false)
+    const seeded = await seed(off)
+    score = scoreBy({ 评审甲: 0.55, 评审乙: 0.6 })
+    expect(await searchIds(off, { query: "最近蓝莓协议评审怎么说" })).toEqual([seeded.outside, seeded.inside])
+  })
+
   test("on: `reference_time` sets which day is \"yesterday\" and `timezone` sets when that day starts and ends", async () => {
     const at = await open(true)
     const { inside, outside } = await seed(at)

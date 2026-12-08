@@ -45,9 +45,10 @@ node examples/scripts/setup.mjs                   # 2. pack the SDK, build the i
 node examples/stub-model/server.mjs &             # 3. the stand-in model on the host, http://127.0.0.1:4414/v1
 ```
 
-Then start an engine and load its address and key as in [Before you start](#before-you-start). The starter has its own
-stand-in model inside Compose; the one from step 3 is for the examples that call a chat model themselves (the chat app,
-the memory middleware). With the source stack, write `.env.dev` before `pnpm dev:stack`, so that the engine uses the
+Then start an engine and load its address and key as in [Before you start](#before-you-start). The starter chooses no
+answer model: connect a real one with `./scripts/setup-models.sh`, or its stand-in inside Compose with
+`./scripts/setup-models.sh --provider stand-in`. The one from step 3 is for the examples that call a chat model
+themselves (the chat app, the memory middleware). With the source stack, write `.env.dev` before `pnpm dev:stack`, so that the engine uses the
 stand-in model too:
 
 ```sh

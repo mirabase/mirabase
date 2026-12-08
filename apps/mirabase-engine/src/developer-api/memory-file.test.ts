@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest"
 
+import { MEMORY_FILE_NOTICE } from "../dreaming/memory-index.js"
 import { processUntilIdle } from "../ingest.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { errorOf, FILE_ENV, FILES, fileClient, type FileClient, type Json } from "./file-test-support.js"
@@ -57,7 +58,7 @@ test("the same input gives the same bytes and the ETag is the content hash; byte
   expect(first.headers.get("content-type")).toBe("text/markdown; charset=utf-8")
   expect(first.headers.get("mirabase-entry-id")).toBeNull()
   const body = await first.text()
-  expect(body).toBe("# Memory\n\n## Project\n\n- (preference) 用中文回答\n- (decision) 周三发布\n")
+  expect(body).toBe(`# Memory\n${MEMORY_FILE_NOTICE}\n\n## Project\n\n- (preference) 用中文回答\n- (decision) 周三发布\n`)
   const again = await files.get(MEMORY_FILE)
   expect(await again.text()).toBe(body)
   const etag = first.headers.get("etag")

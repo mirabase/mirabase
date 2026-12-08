@@ -13,9 +13,8 @@
 //
 // Descriptions (and defaults the detector cannot see) are the only hand-written part.
 // They live in `docs/environment-variables.json`.
-// `scripts/quality/env-reference.test.mjs` fails when a variable appears in source without
-// being in the generated reference, and when a variable has no description unless it is on
-// the shrinking `undescribed` list in that same JSON file.
+// `--check` (run by CI) fails when the reference or `.env.example` differs from what this script
+// generates, so a variable that appears in source fails CI until the reference is regenerated.
 
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -192,13 +191,43 @@ export function scan() {
 
 export function loadCurated() {
   const parsed = JSON.parse(readFileSync(join(ROOT, DESCRIPTIONS_PATH), 'utf8'))
-  return { curated: parsed.variables ?? {}, undescribed: parsed.undescribed ?? [], hostedOnly: parsed.hostedOnly ?? [] }
+  return {
+    curated: parsed.variables ?? {}, undescribed: parsed.undescribed ?? [], hostedOnly: parsed.hostedOnly ?? [],
+    template: { quickstart: parsed.quickstart ?? [], composeOnly: parsed.composeOnly ?? [], notInOpenBuild: parsed.notInOpenBuild ?? [] },
+  }
 }
+
+/**
+ * What `.env.example` puts first and last, and what it leaves out. The open build's export writes the three lists into
+ * its `docs/environment-variables.json` (from `envExample` in its manifest, because the files they describe exist only
+ * there); this repository's own file has none of them and renders as before.
+ * - `quickstart`: the model settings someone copying the file is looking for, listed first instead of in their
+ *   directory's section;
+ * - `composeOnly`: variables the Compose files interpolate for themselves (images, memory limits, ports, the starter's
+ *   passwords), which the engine never sees; `{ name, description, default? }` objects;
+ * - `notInOpenBuild`: variables that build ignores or refuses; they stay in the reference table only.
+ */
+const QUICKSTART_LEAD = [
+  '# ---- Models: start here ----',
+  '# ./scripts/setup-models.sh writes these for you (docs/configuration.md#models). The starter, compose.quickstart.yml,',
+  '# reads this file; until a line here sets them, it points LLM_BASE_URL, LLM_MODEL and LLM_API_KEY at its stand-in',
+  '# model and the embedder at its bundled one. docker-compose.yml takes the engine\'s settings from .self-host/engine.env.',
+  '# By hand: an answer and memory model (any OpenAI-compatible endpoint; LLM_PROTOCOL=anthropic or gemini for those',
+  '# APIs; an Ollama on this machine is http://host.docker.internal:11434/v1), the switches for a model that reasons',
+  '# by default (docs/providers.md#generation-models-by-role), then the embedder. A MIRABASE_EMBED_DIM other than 1024',
+  '# means a new vector collection and a re-embed. Defaults are in docs/environment-variables.md.',
+  '',
+]
+const COMPOSE_HEADING = '# ---- Compose and starter only ----'
+const COMPOSE_LEAD = [
+  '# Read by compose.quickstart.yml or docker-compose.yml from `.env` next to them, never by the engine.',
+  '',
+]
 
 /** Heading and lead of the section that lists `hostedOnly`: settings the source reads for features only Mirabase Cloud has. */
 const HOSTED_HEADING = 'Mirabase Cloud only'
 const HOSTED_LEAD = 'The source reads these for features only the hosted service has: the console, sign-up and account approval, teams, '
-  + 'free-plan quotas, prepaid tokens and MCP OAuth. A self-hosted deployment leaves them unset; the console, prepaid-token '
+  + 'free-plan quotas, prepaid tokens and MCP OAuth (not yet enabled on Mirabase Cloud). A self-hosted deployment leaves them unset; the console, prepaid-token '
   + 'and MCP OAuth switches stop the open build at startup.'
 
 
@@ -279,8 +308,33 @@ function exampleValue(value) {
   return literal
 }
 
-export function renderExample(result, curated, hostedOnly = []) {
+/** One commented `.env` line per entry, under a `# ---- <section> ----` heading whenever the section changes. */
+function exampleSection(entries, curated, sectionOf) {
+  const lines = []
+  let current
+  for (const entry of entries) {
+    const section = sectionOf(entry)
+    if (section !== current) {
+      current = section
+      lines.push(`# ---- ${current} ----`)
+    }
+    const description = curated[entry.name]?.description
+    if (description) lines.push(`# ${description}`)
+    const defaults = defaultOf(entry, curated)
+    const value = entry.secret || defaults.length !== 1 ? '' : exampleValue(defaults[0])
+    lines.push(`# ${entry.name}=${value}${entry.secret ? '   # [secret]' : ''}`, '')
+  }
+  return lines
+}
+
+export function renderExample(result, curated, hostedOnly = [], template = { quickstart: [], composeOnly: [], notInOpenBuild: [] }) {
   const hosted = new Set(hostedOnly)
+  const byName = new Map(result.runtime.map((entry) => [entry.name, entry]))
+  const quickstart = template.quickstart.filter((name) => byName.has(name))
+  // Listed once: the start block takes its names out of their directory's section.
+  const elsewhere = new Set([...template.notInOpenBuild, ...quickstart])
+  const ordered = result.runtime.filter((entry) => !elsewhere.has(entry.name))
+    .sort((a, b) => a.area.localeCompare(b.area) || a.name.localeCompare(b.name))
   const lines = [
     '# Mirabase engine: environment template.',
     '#',
@@ -292,30 +346,31 @@ export function renderExample(result, curated, hostedOnly = []) {
     '# Lines marked [secret] must be supplied by a secret store. Never commit real values.',
     '',
   ]
-  let current
-  const ordered = [...result.runtime].sort((a, b) => a.area.localeCompare(b.area) || a.name.localeCompare(b.name))
-  // Mirabase Cloud settings go last, under their own heading, so the template reads as the open build's.
-  for (const entry of [...ordered.filter((e) => !hosted.has(e.name)), ...ordered.filter((e) => hosted.has(e.name))]) {
-    const area = hosted.has(entry.name) ? `${HOSTED_HEADING}: leave unset when self-hosting` : entry.area
-    if (area !== current) {
-      current = area
-      lines.push(`# ---- ${current} ----`)
+  if (quickstart.length > 0) {
+    // No values here: an uncommented engine default (MIRABASE_EMBEDDING=auto) would replace what the starter sets.
+    lines.push(...QUICKSTART_LEAD)
+    for (const name of quickstart) {
+      const description = curated[name]?.description
+      if (description) lines.push(`# ${description}`)
+      lines.push(`# ${name}=${byName.get(name)?.secret ? '   # [secret]' : ''}`, '')
     }
-    const description = curated[entry.name]?.description
-    if (description) lines.push(`# ${description}`)
-    const defaults = defaultOf(entry, curated)
-    const value = entry.secret || defaults.length !== 1 ? '' : exampleValue(defaults[0])
-    lines.push(`# ${entry.name}=${value}${entry.secret ? '   # [secret]' : ''}`, '')
   }
+  lines.push(...exampleSection(ordered.filter((entry) => !hosted.has(entry.name)), curated, (entry) => entry.area))
+  if (template.composeOnly.length > 0) {
+    lines.push(COMPOSE_HEADING, ...COMPOSE_LEAD)
+    for (const entry of template.composeOnly) lines.push(`# ${entry.description}`, `# ${entry.name}=${entry.default ?? ''}`, '')
+  }
+  // Mirabase Cloud settings go last, under their own heading, so the template reads as the open build's.
+  lines.push(...exampleSection(ordered.filter((entry) => hosted.has(entry.name)), curated, () => `${HOSTED_HEADING}: leave unset when self-hosting`))
   return lines.join('\n')
 }
 
 export function generate() {
   const result = scan()
-  const { curated, undescribed, hostedOnly } = loadCurated()
+  const { curated, undescribed, hostedOnly, template } = loadCurated()
   return {
-    result, curated, undescribed, hostedOnly,
-    reference: renderReference(result, curated, hostedOnly), example: renderExample(result, curated, hostedOnly),
+    result, curated, undescribed, hostedOnly, template,
+    reference: renderReference(result, curated, hostedOnly), example: renderExample(result, curated, hostedOnly, template),
   }
 }
 

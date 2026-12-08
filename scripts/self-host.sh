@@ -3,7 +3,8 @@
 #
 #   ./scripts/self-host.sh up            # all of it: init, start the stack, create the first tenant and save its root key
 #   ./scripts/self-host.sh models        # choose an answer model and the other models, write them, check them live
-#   ./scripts/self-host.sh doctor        # what is installed, running, configured and reachable
+#   ./scripts/self-host.sh doctor        # what is installed, running, configured and reachable (--deep: also a
+#                                        # summary and a memory extraction by the configured model)
 #   ./scripts/self-host.sh backup        # database, originals, vector index and .self-host/ into backup/<name>
 #   ./scripts/self-host.sh restore DIR   # put a backup back (on this machine or a new one)
 #   ./scripts/self-host.sh init          # only write .self-host/: secrets, certificates, database roles (idempotent)
@@ -20,7 +21,8 @@
 #
 # Settings read from `.env` at the repository root (Compose reads that file on every command, and so does this script):
 # MIRABASE_PORT (the API, 4010) and MIRABASE_OBJECTS_PORT (the object store, 8333; before the first `init`);
-# MIRABASE_DOMAIN and MIRABASE_OBJECTS_DOMAIN to serve both through the TLS proxy (before the first `init`).
+# MIRABASE_DOMAIN and MIRABASE_OBJECTS_DOMAIN to serve both through the TLS proxy (before the first `init`);
+# MIRABASE_IMAGE, the engine image (unset: the Compose file's default; docs/self-hosting.md, "The engine image").
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -67,6 +69,20 @@ write_once() {
   if [ -e "$file" ]; then cat >/dev/null; return; fi
   (umask 077 && cat >"$file")
   say "wrote ${file#"$ROOT"/}"
+}
+
+objects_key() {
+  # The object store's signing key (SeaweedFS `jwt.filer_signing.key`) in .self-host/objects.env, unless the file
+  # exists. The admin services on the S3 gateway's gRPC port, 18333 (identities and policies), then refuse every caller
+  # without a token signed with it. Compose needs the file for every command on the stack, so `backup` and `restore`
+  # also write it, for a stack set up before it. The key is assigned first: a failing `openssl rand` inside the
+  # here-document would not stop the script, and would write an empty key.
+  [ ! -e "$DIR/objects.env" ] || return 0
+  local signing_key
+  signing_key=$(secret 32)
+  write_once "$DIR/objects.env" <<ENV
+WEED_JWT_FILER_SIGNING_KEY=$signing_key
+ENV
 }
 
 # ---- certificates -----------------------------------------------------------------------------------------------------
@@ -294,6 +310,8 @@ JSON
   # Read by the object store, which runs as root in its container.
   chmod 600 "$DIR/s3.json"
 
+  objects_key
+
   write_once "$DIR/bucket.env" <<ENV
 S3_ACCESS_KEY=$S3_ACCESS_KEY
 S3_SECRET_KEY=$S3_SECRET_KEY
@@ -449,11 +467,12 @@ api_status() {
 }
 
 models_table() {
-  # The engine checks its own models, from its own network: one embedding call and one short chat call. Only its
-  # table is passed on (it exits non-zero when a model fails); when the command itself could not run, one line says
-  # so instead of an error text that would read like a result.
+  # models_table [--deep]. The engine checks its own models, from its own network: one embedding call and a short call
+  # to each generation endpoint (--deep: also a summary and a memory extraction of a sample). Only its table is passed
+  # on (it exits non-zero when a model fails); when the command itself could not run, one line says so instead of an
+  # error text that would read like a result.
   local table
-  table=$(compose exec -T engine node dist/ops/models-check-cli.js 2>/dev/null) || true
+  table=$(compose exec -T engine node dist/ops/models-check-cli.js "$@" 2>/dev/null) || true
   if [ -n "$table" ]; then echo "$table"; else printf '%-14s%-9s%s\n' check failed "the model check did not run: 'docker compose exec engine node dist/ops/models-check-cli.js' shows why"; fi
 }
 
@@ -537,7 +556,7 @@ client_env() {
 
 print_env() {
   [ -d "$DIR" ] || die "no .self-host/ yet; run './scripts/self-host.sh init' first"
-  for file in postgres.env qdrant.env bucket.env admin.env engine.env; do
+  for file in postgres.env qdrant.env objects.env bucket.env admin.env engine.env; do
     [ -f "$DIR/$file" ] || continue
     echo "# .self-host/$file"
     sed -E -e '/^#/d' -e '/^$/d' -e 's/=.*$/=…/' "$DIR/$file"
@@ -593,7 +612,10 @@ doctor() {
     echo "Files"
     if [ ! -d "$DIR" ]; then warn "no .self-host/ yet: run './scripts/self-host.sh up'"; else
       case "$(mode_of "$DIR")" in 700) ok ".self-host/ is private" ;; *) bad ".self-host/ has mode $(mode_of "$DIR"): chmod 700 .self-host" ;; esac
-      for file in root-key.json client.env secrets.env engine.env admin.env postgres.env bucket.env qdrant.env s3.json ca/ca.key certs/private.key; do private_file "$file"; done
+      for file in root-key.json client.env secrets.env engine.env admin.env postgres.env bucket.env qdrant.env objects.env s3.json ca/ca.key certs/private.key; do private_file "$file"; done
+      # The key is what makes the admin services on the S3 gateway's gRPC port refuse unsigned calls (`init`, objects.env).
+      if grep -Eq '^WEED_JWT_FILER_SIGNING_KEY=[0-9a-f]{64}$' "$DIR/objects.env" 2>/dev/null; then ok "the object store has its signing key (.self-host/objects.env)"
+      else bad "the object store has no signing key in .self-host/objects.env: move that file aside if it exists, run './scripts/self-host.sh up', then check again"; fi
       if [ -f "$DIR/certs/public.crt" ] && command -v openssl >/dev/null 2>&1; then
         if [ ! -f "$DIR/certs/ca.crt" ]; then bad "the certificate is from an earlier version of this script: ./scripts/self-host.sh rotate-certs --authority"
         elif ! authority_valid_for 30; then bad "the private authority expires within 30 days: ./scripts/self-host.sh rotate-certs --authority, then give clients the new .self-host/certs/ca.crt"
@@ -635,16 +657,20 @@ doctor() {
       status=$(api_status /v2/whoami "$token")
       if [ "$status" = 200 ]; then ok "the root key is accepted (GET /v2/whoami)"; else bad "GET /v2/whoami with the root key answers $status"; fi
     else warn "no root key found to check with"; fi
-    echo "Models (checked from the engine: one embedding call, one short chat call)"
+    if [ "$DOCTOR_DEEP" = yes ]; then
+      echo "Models (checked from the engine: one embedding call, a short call to each model, a summary and a memory extraction)"
+    else
+      echo "Models (checked from the engine: one embedding call, a short call to each model; --deep adds a summary and a memory extraction)"
+    fi
     while IFS= read -r line; do
       # The second column is the status (ops/models-check.ts); a line that is no row of that table is not a pass.
       case "$(echo "$line" | awk '{print $2}')" in
         ok|on|standin|offline) ok "$line" ;;
-        off) warn "$line" ;;
+        off|warn) warn "$line" ;;
         "") ;;
         *) bad "$line" ;;
       esac
-    done < <(models_table)
+    done < <(if [ "$DOCTOR_DEEP" = yes ]; then models_table --deep; else models_table; fi)
   fi
   echo
   if [ "$DOCTOR_FAILED" -eq 0 ]; then echo "No failures."; else echo "Fix the lines marked FAIL."; return 1; fi
@@ -665,6 +691,8 @@ backup() {
   local name v dest
   name=$(project)
   for v in $(volumes); do docker volume inspect "${name}_$v" >/dev/null 2>&1 || die "volume ${name}_$v does not exist: nothing to back up"; done
+  # A stack set up before the object store had a signing key: Compose cannot stop or start it without the file.
+  [ "$STACK" = starter ] || objects_key
   dest="$ROOT/backup/$name-$(date -u +%Y%m%dT%H%M%SZ)"
   mkdir -p "$dest" && chmod 700 "$ROOT/backup" "$dest"
   say "stopping the stack while the volumes are copied"
@@ -737,6 +765,7 @@ from before it, 'restore --undo' puts that data back first"
     elif ! cmp -s "$DIR/root-key.json" "$src/self-host/root-key.json" 2>/dev/null; then
       say "note: .self-host/root-key.json differs from the backup's; the restored database knows the keys it had then ($src/self-host/root-key.json)"
     fi
+    objects_key
   fi
   if [ "$existing" = yes ]; then
     say "stopping the stack; the current data is kept in <volume>-before-restore until you run 'restore --discard-previous'"
@@ -770,8 +799,11 @@ kept copies, and 'restore --undo' puts the previous data back"
 COMMAND=${1:-}
 [ $# -eq 0 ] || shift
 ARGS=()
+DOCTOR_DEEP=no
 for arg in "$@"; do
-  if [ "$arg" = --starter ]; then STACK=starter; else ARGS+=("$arg"); fi
+  if [ "$arg" = --starter ]; then STACK=starter
+  elif [ "$COMMAND" = doctor ] && [ "$arg" = --deep ]; then DOCTOR_DEEP=yes
+  else ARGS+=("$arg"); fi
 done
 
 case "$COMMAND" in
@@ -784,6 +816,6 @@ case "$COMMAND" in
   rotate-certs) rotate_certs ${ARGS[@]+"${ARGS[@]}"} ;;
   env) print_env ;;
   client-env) client_env ;;
-  -h|--help|"") sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|"") sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "usage: scripts/self-host.sh [up|models|doctor|backup|restore|init|rotate-certs|env|client-env]" ;;
 esac

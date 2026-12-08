@@ -1,0 +1,19 @@
+# Text files are stored with LF and checked out with LF on every system, Windows included. Containers run the shell
+# scripts the Compose files mount (deploy/quickstart/initdb/, deploy/embeddings/fetch-model.sh), and a CRLF copy stops
+# there with `bash\r: No such file or directory`. CI refuses a text file committed with CRLF.
+* text=auto eol=lf
+
+# Images and document fixtures: never converted.
+*.gif binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.heic binary
+*.pdf binary
+*.doc binary
+*.xls binary
+*.ppt binary
+*.odt binary
+*.ods binary
+*.odp binary

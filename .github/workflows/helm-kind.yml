@@ -2,8 +2,10 @@ name: Helm chart on kind
 
 # Installs the chart on a real cluster (kind, on the runner) with values-minimal.yaml, which needs PostgreSQL only, and
 # runs the same checks as the starter: the pods become ready, the first tenant is opened with the command the install
-# notes print, a file written through the API is found by search, and `helm upgrade` runs the migration hook again.
-# The image is built from the checkout and loaded into the cluster; nothing is pulled from or pushed to a registry.
+# notes print, a file written through the API is found by search, and `helm upgrade` runs the migration hook again. A
+# last upgrade turns on the in-chart embedding model (`embeddings.enabled`), which downloads the starter's model.
+# The engine image is built from the checkout and loaded into the cluster; it is not pulled from or pushed to a
+# registry. The same steps, without CI's checks, are in docs/self-hosting.md, "Try it on kind".
 #
 # kind, kubectl and helm come with the runner image.
 
@@ -11,6 +13,7 @@ on:
   pull_request:
     paths:
       - deploy/helm/**
+      - deploy/embeddings/**
       - deploy/quickstart/initdb/**
       - apps/mirabase-engine/Dockerfile
       - .github/workflows/helm-kind.yml
@@ -18,6 +21,7 @@ on:
     branches: [main]
     paths:
       - deploy/helm/**
+      - deploy/embeddings/**
       - deploy/quickstart/initdb/**
       - apps/mirabase-engine/Dockerfile
       - .github/workflows/helm-kind.yml
@@ -104,11 +108,18 @@ jobs:
           helm upgrade mirabase "$CHART" -f "$CHART/values-minimal.yaml" -f "$CHART/ci/kind-values.yaml" --wait --timeout 10m
           kubectl get secret mirabase-migration >/dev/null
           smoke upgrade
+          # The in-chart embedding model: the pod downloads the model (610 MiB, checked against its SHA-256) and becomes
+          # ready, the engine's model check reaches it with a live call, and a note written afterwards is found.
+          helm upgrade mirabase "$CHART" -f "$CHART/values-minimal.yaml" -f "$CHART/ci/kind-values.yaml" \
+            --set embeddings.enabled=true --wait --timeout 15m
+          kubectl exec deployment/mirabase-api -- node dist/ops/models-check-cli.js | tee "$RUNNER_TEMP/models.txt"
+          grep -q '^embeddings *ok *local:qwen3-embedding-0.6b, 1024 dimensions' "$RUNNER_TEMP/models.txt"
+          smoke embeddings
       - name: What the cluster says (on failure)
         if: failure()
         run: |
           kubectl get pods,jobs,pvc,events -o wide || true
           kubectl describe pods || true
-          for target in job/mirabase-migrate-1 deployment/mirabase-api deployment/mirabase-worker pod/mirabase-bootstrap deployment/postgres; do
+          for target in job/mirabase-migrate-1 deployment/mirabase-api deployment/mirabase-worker deployment/mirabase-embeddings pod/mirabase-bootstrap deployment/postgres; do
             echo "::group::logs $target"; kubectl logs "$target" --tail=200 --all-containers || true; echo "::endgroup::"
           done

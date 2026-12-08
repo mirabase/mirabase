@@ -4,8 +4,9 @@ What we plan to work on after the first public release, and what we do not plan 
 decided direction; there are no dates, and the order inside a section is not a promise. What has shipped is in
 [CHANGELOG.md](../CHANGELOG.md).
 
-The public board at [mirabase.io/roadmap](https://mirabase.io/roadmap) shows what is in progress, what is planned and
-what people have asked for; vote there for the directions you want. To request a feature, open a
+The public board at [mirabase.io/roadmap](https://mirabase.io/roadmap) shows what is in progress and what is planned;
+voting opens there soon, and until then ideas are upvoted in
+[Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas). To request a feature, open a
 [feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml) that starts with the
 problem you want solved; for an open question, start a discussion in
 [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).

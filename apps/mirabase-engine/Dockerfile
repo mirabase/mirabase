@@ -23,9 +23,8 @@
 #
 # Do not turn the base into `ARG NODE_BASE=…`: `--build-arg` could then replace the pinned base from the command line.
 #
-# To change a base, edit its FROM line together with the matching entry of the toolchain lock, which is verified against
-# this file literally. The verifier identifies bases by position: the last FROM must be the runtime base and every other
-# FROM the build base, so the runtime stage cannot silently fall back to the build base.
+# To change a base, edit its FROM line. scripts/quality/dockerfile-pins.mjs (CI lint) fails when a FROM has no digest,
+# and when a package of the runtime stage (the last FROM) has no exact revision.
 FROM node:24.19.0-bookworm-slim@sha256:3638d9a6fe4030bd716be989438248074489337ba3275657f93595428be4fc03 AS build
 
 # corepack takes pnpm from `packageManager` in the root package.json, the same version local runs and CI use. Do not
@@ -142,7 +141,10 @@ RUN set -eu; \
 FROM node:24.19.0-alpine3.23@sha256:244cc2b53f46f9e876304391d17682b0ddae9ac33491f4857e25e35a36ba7995
 
 LABEL org.opencontainers.image.title="mirabase-engine" \
-      org.opencontainers.image.description="Mirabase knowledge engine — one image for ingest / worker / retriever roles" \
+      org.opencontainers.image.description="Mirabase engine, the open-source agentic Dropbox: a file system, a knowledge base and long-term memory for AI agents over REST and MCP. API and worker in one image." \
+      org.opencontainers.image.url="https://mirabase.io" \
+      org.opencontainers.image.documentation="https://github.com/mirabase/mirabase/blob/main/docs/self-hosting.md" \
+      org.opencontainers.image.vendor="Mirabase" \
       org.opencontainers.image.base.name="docker.io/library/node:24.19.0-alpine3.23" \
       org.opencontainers.image.base.digest="sha256:244cc2b53f46f9e876304391d17682b0ddae9ac33491f4857e25e35a36ba7995"
 
@@ -165,7 +167,7 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # backport for CVE-2026-85091, which Alpine has dropped from v3.23; the immutable base has 1.3.2-r0.
 # Require exact v3.23 revisions so a mirror change fails the build instead of silently producing a
 # different OS-package state. Alpine drops superseded revisions from v3.23 when it ships a security
-# update, so these literals must be bumped together with schema/scripts/toolchain-lock.mjs.
+# update, so these literals must be bumped by hand.
 # Node itself is statically linked to OpenSSL 3.5.7 (`process.versions.openssl`);
 # `ldd /usr/local/bin/node` has no libssl/libcrypto edge, so these APK 3.5.9 packages do not
 # replace Node's TLS implementation.
@@ -173,7 +175,7 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # otherwise byte-identical release builds produce different layer digests.
 # busybox 1.37.0-r31 (with busybox-binsh and ssl_client, built from it) fixes CVE-2026-140044 and musl 1.2.5-r24 (with
 # musl-utils) fixes CVE-2026-107891; the base image's digest still carries r30 and r23, so they are upgraded here.
-# schema/scripts/toolchain-lock.mjs independently pins and verifies these package literals.
+# scripts/quality/dockerfile-pins.mjs fails when one of these packages has no exact revision.
 RUN apk add --no-cache \
       ffmpeg=8.0.1-r1 \
       libcrypto3=3.5.10-r0 \

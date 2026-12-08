@@ -565,7 +565,7 @@ export function developerRequestLimit(
       if (plans === undefined) return undefined
       const plan = await plans.cache.planOf(auth.tenant_id).catch(() => "standard" as const)
       // Prepaid tokens: the rate depends on the balance tier (purchased tokens left, only granted tokens left, none
-      // left), cached for 30 seconds (`billing/metering.ts`).
+      // left), cached for 30 seconds (the hosted build's metering).
       if (plans.prepaidLimits !== undefined && isPrepaidPlan(plans.limits, plan)) {
         return plans.prepaidLimits(plans.limits, auth.tenant_id, auth.api_key?.key_id)
       }

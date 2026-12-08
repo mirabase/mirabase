@@ -11,6 +11,7 @@ import { EngineError } from "../engine-error.js"
 import { migrateToLatestForRuntime } from "../migrations/deploy.js"
 import { ensureDeveloperAuditIndexes } from "../ops/developer-audit-indexes.js"
 import { bootstrapDeveloperTenant } from "../ops/developer-bootstrap.js"
+import { STAND_IN_MODEL } from "../ops/models-check.js"
 import {
   applySecrets,
   loadOrCreateSecrets,
@@ -141,6 +142,13 @@ function embeddingLine(env: NodeJS.ProcessEnv): string {
   return model === "" ? mode : `${model} (${mode})`
 }
 
+/** Whether answers and memories come from the stand-in (`examples/stub-model`), which is not a language model. */
+export function usesStandInModel(env: NodeJS.ProcessEnv): boolean {
+  return (env["LLM_BASE_URL"]?.trim() ?? "") !== "" && env["LLM_MODEL"]?.trim() === STAND_IN_MODEL
+}
+
+export { STAND_IN_NOTICE } from "./stand-in-notice.js"
+
 /** The lines printed before the server's own banner. The key appears only on the start that created it. */
 export function starterBanner(prepared: StarterPrepared, env: NodeJS.ProcessEnv): string {
   const lines = ["", "Mirabase starter"]
@@ -157,15 +165,18 @@ export function starterBanner(prepared: StarterPrepared, env: NodeJS.ProcessEnv)
   const llm = env["LLM_BASE_URL"]?.trim()
   const model = env["LLM_MODEL"]?.trim()
   if (llm === undefined || llm === "") {
-    lines.push("  Answers:    no model. Files, versions, branches and search work; answers and memories do not")
-  } else if (model === "stub-answer") {
-    lines.push("  Answers:    the stand-in model (examples/stub-model). Citations, versions and memory provenance")
-    lines.push("              are real; the wording is not")
+    lines.push("  Answers:    no model yet. Files, versions, branches, search and context packs work; answers return 503 and no")
+    lines.push("              memories are extracted. Choose a model (a provider key, or Ollama on this machine):")
+    lines.push("              ./scripts/setup-models.sh")
+  } else if (model === STAND_IN_MODEL) {
+    lines.push("  Answers:    the stand-in (examples/stub-model). NOT a language model: an answer is a quoted sentence and")
+    lines.push("              a memory is a sentence copied from the file. Citations, versions and provenance are real.")
+    lines.push("              Choose a real model before you import your own files: ./scripts/setup-models.sh")
   } else {
     lines.push(`  Answers:    ${model ?? "(LLM_MODEL unset)"}`)
   }
   lines.push(`  Embeddings: ${embeddingLine(env)}`)
-  lines.push("  Models:     ./scripts/setup-models.sh finds a provider key or a local Ollama, writes .env and checks each model")
+  lines.push("  Models:     ./scripts/setup-models.sh finds a provider key or a local Ollama, asks, writes .env and checks each model")
   lines.push("  Not for real data: fixed database passwords and plain HTTP. Keep it on this machine (docs/self-hosting.md)")
   lines.push("  Next:       eval \"$(docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js env)\"")
   lines.push("              docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo")

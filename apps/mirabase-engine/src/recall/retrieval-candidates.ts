@@ -1,5 +1,5 @@
 import type { Engine } from "../engine.js"
-import { embedQueryShared } from "./query-embedding-cache.js"
+import { embedQueryShared, QUERY_EMBED_SLOW, queryEmbedWaitMs, withinQueryEmbedWait } from "./query-embedding-cache.js"
 import type { RecallObservedStage, RecallPolicy, RecallStageTimings } from "@mirabase/retrieval-policy"
 import { EngineError } from "../engine-error.js"
 import { factProjectionBranch, factProjectionBranchWithinScope } from "./fact-projection-recall.js"
@@ -145,31 +145,55 @@ export async function collectCloudCandidates(
   // Both dense branches share one query embedding. The FTS, fact and relation branches do not wait for the model round
   // trip.
   const semantic = options.semantic !== false
+  // With `MIRABASE_QUERY_EMBED_WAIT_MS` the dense branches wait this long for the query embedding and then give up on
+  // it: the lexical, fact and relation branches answer alone and the result is marked degraded (`partial` in the
+  // response), instead of the whole request running into its deadline behind a busy embedder.
+  const embedWaitMs = semantic ? queryEmbedWaitMs(engine.env) : undefined
+  let gaveUp = false
   const embedded = (async (): Promise<readonly number[] | undefined> => {
     if (!semantic) {
       timings?.skip("embed", "caller")
       return undefined
     }
-    const finish = timings?.start("embed")
-    try {
-      const embedding = options.sharedQueryEmbedding !== undefined
-        ? await embedQueryShared(engine.embedder, query, signal, options.sharedQueryEmbedding.partition)
-        : (await engine.embedder.embed([query], "query", signal))[0]
-      finish?.(signal?.aborted ? "cancelled" : embedding === undefined ? "failed" : "succeeded")
-      if (signal?.aborted) return undefined
-      embeddingFailed = embedding === undefined
-      return embedding
-    } catch (error) {
-      finish?.(signal?.aborted ? "cancelled" : "failed")
-      if (signal?.aborted) return undefined
-      embeddingFailed = true
-      log.error(
-        "cloud_retrieval.query_embedding_failed",
-        { recall_trace_id: traceId, query_chars: query.length, query_sha8: contentDigest(query) },
-        error,
-      )
-      return undefined
+    const started = timings?.start("embed")
+    let finished = false
+    const finish = (status: "succeeded" | "failed" | "cancelled"): void => {
+      if (finished) return
+      finished = true
+      started?.(status)
     }
+    const request = (async (): Promise<readonly number[] | undefined> => {
+      try {
+        const embedding = options.sharedQueryEmbedding !== undefined
+          ? await embedQueryShared(engine.embedder, query, signal, options.sharedQueryEmbedding.partition)
+          : (await engine.embedder.embed([query], "query", signal))[0]
+        if (gaveUp) return undefined
+        finish(signal?.aborted ? "cancelled" : embedding === undefined ? "failed" : "succeeded")
+        if (signal?.aborted) return undefined
+        embeddingFailed = embedding === undefined
+        return embedding
+      } catch (error) {
+        if (gaveUp) return undefined
+        finish(signal?.aborted ? "cancelled" : "failed")
+        if (signal?.aborted) return undefined
+        embeddingFailed = true
+        log.error(
+          "cloud_retrieval.query_embedding_failed",
+          { recall_trace_id: traceId, query_chars: query.length, query_sha8: contentDigest(query) },
+          error,
+        )
+        return undefined
+      }
+    })()
+    // The request itself is left running: it is one short text, and with the shared cache its vector serves the retry.
+    const first = await withinQueryEmbedWait(request, embedWaitMs)
+    if (first !== QUERY_EMBED_SLOW) return first
+    if (signal?.aborted) return undefined
+    gaveUp = true
+    embeddingFailed = true
+    finish("failed")
+    log.warn("cloud_retrieval.query_embedding_slow", { recall_trace_id: traceId, waited_ms: embedWaitMs })
+    return undefined
   })()
 
   const observation = { ...(signal === undefined ? {} : { signal }), ...(timings === undefined ? {} : { timings }) }

@@ -146,8 +146,10 @@ namespace MirabaseDev {
   /**
    * What a file write can record on the file's Entry along with the bytes. Each field is optional and only the ones you
    * send change: replacing a file keeps the metadata, time, and switch it already has. They apply even when the bytes
-   * are unchanged and no version is created. Main only: on a branch or on a write that becomes a proposal, setting any
-   * of them returns 422, because the Entry belongs to the file's owner.
+   * are unchanged and no version is created. On a branch only `occurred_at` is taken: it stays with the file on the
+   * branch (a write without it keeps the time the file already has there, a move or copy carries it) and lands on the
+   * Entry when the branch is merged; `metadata` and `memory_exclude` on a branch return 422, set them after the merge.
+   * On a write that becomes a proposal, setting any of them returns 422, because the Entry belongs to the file's owner.
    */
   model DevFileAttributes {
     /**
@@ -687,8 +689,8 @@ namespace MirabaseDev {
 
       /**
        * When the file's content happened, such as when a recording was captured: RFC 3339 with an offset, URL-encoded.
-       * Retrieval's `occurred_from` / `occurred_to` go by it and passages report it. Only changes when sent. Main only:
-       * with `branch` it returns 422.
+       * Retrieval's `occurred_from` / `occurred_to` go by it and passages report it. Only changes when sent. With
+       * `branch` it stays with the file on the branch and lands on the Entry when the branch is merged.
        */
       @query occurred_at?: utcDateTime,
 

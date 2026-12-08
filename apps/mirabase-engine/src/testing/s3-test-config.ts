@@ -8,7 +8,7 @@ import { TenantIdSchema } from "../access/auth/model.js"
 import { createS3ObjectStore, type S3ObjectStore, type S3ObjectStoreOptions } from "../object-store/index.js"
 
 /**
- * Test infrastructure for a real MinIO instance.
+ * Test infrastructure for a real S3-compatible object store (`docker-compose.object-store-test.yml`).
  *
  * This directory is test-only: `tsconfig.json` excludes `src/testing/**` from the production build.
  *
@@ -27,7 +27,7 @@ export const TEST_S3_BUCKET = "mirabase-test"
 export const TEST_S3_REGION = "us-east-1"
 export const TEST_S3_ACCESS_KEY_ID = "minioadmin"
 export const TEST_S3_SECRET_ACCESS_KEY = "minioadmin"
-/** HMAC secret for object key derivation, unrelated to the MinIO credentials above. See `s3-support.ts`. */
+/** HMAC secret for object key derivation, unrelated to the store credentials above. See `s3-support.ts`. */
 export const TEST_S3_KEY_SECRET = "s3-live-test-key-derivation-secret"
 
 const DEV_CERT_PATH = resolve(import.meta.dirname, "../../../../.devcerts/public.crt")
@@ -42,7 +42,7 @@ function readDevCert(): Buffer {
     return readFileSync(DEV_CERT_PATH)
   } catch (error) {
     throw new Error(
-      `cannot reach the test MinIO: the self-signed certificate (${DEV_CERT_PATH}) cannot be read; start it first:\n${START_COMMAND}`,
+      `cannot reach the test object store: the self-signed certificate (${DEV_CERT_PATH}) cannot be read; start it first:\n${START_COMMAND}`,
       { cause: error },
     )
   }
@@ -110,7 +110,7 @@ export function testFetch(
 }
 
 /**
- * Creates a store that points at the test MinIO, fully configured and trusting the test certificate.
+ * Creates a store that points at the test object store, fully configured and trusting the test certificate.
  *
  * `overrides` exists for failure probes such as a wrong region or denied credentials: a store misconfigured in one
  * place signs a URL that is then sent to the same real instance.
@@ -155,7 +155,7 @@ export async function requireTestS3(): Promise<S3ObjectStore> {
     if (!ready) await new Promise((resolveWait) => setTimeout(resolveWait, 300))
   }
   if (!ready) {
-    throw new Error(`cannot reach the test MinIO (${TEST_S3_ENDPOINT}); start it first:\n${START_COMMAND}`, { cause: lastError })
+    throw new Error(`cannot reach the test object store (${TEST_S3_ENDPOINT}); start it first:\n${START_COMMAND}`, { cause: lastError })
   }
   return store
 }

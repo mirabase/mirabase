@@ -10,9 +10,9 @@ export type ImportTier = z.infer<typeof ImportTierSchema>
 
 // metadata: source-side context produced by adapters. The engine does not interpret it: it is stored, takes part in the
 // content_hash identity and is passed through in receipts.
-// Known keys of the four adapters (wechat/files/bookmarks/common.errorItem) are declared with the value types the
-// adapters produce. .loose() tolerates keys from future adapters, but new keys must be declared here to keep the type
-// meaningful.
+// Known keys of the import adapters (files and common.errorItem; the hosted build adds wechat and bookmarks) are declared
+// with the value types the adapters produce. .loose() tolerates keys from future adapters, but new keys must be declared
+// here to keep the type meaningful.
 export const ImportAttachmentMetadataSchema = z
   .object({
     path: z.string(),

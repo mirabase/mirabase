@@ -1,6 +1,6 @@
 # Good first issues
 
-The first batch of issues for new contributors. Each one is small, has a clear end, and can be checked with a test or by running a command. On GitHub they carry the `good first issue` label; this page is the list they were opened from.
+The first batch of issues for new contributors. Each one is small, has a clear end, and can be checked with a test or by running a command. They are opened on GitHub with the `good first issue` label, and this page is the list they come from; if the one you want is not on GitHub yet, say which in [Q&A](https://github.com/mirabase/mirabase/discussions/categories/q-a).
 
 To work on one, claim it in the issue and follow [CONTRIBUTING.md](../../CONTRIBUTING.md#your-first-contribution).
 
@@ -10,7 +10,7 @@ To work on one, claim it in the issue and follow [CONTRIBUTING.md](../../CONTRIB
 | 2 | [CLI: `mirabase branch bogus` says `--space is required` instead of naming the unknown subcommand](#2-cli-mirabase-branch-bogus-says---space-is-required-instead-of-naming-the-unknown-subcommand) | cli | S |
 | 3 | [CLI: no empty `(request )` in error messages, and trim the API key](#3-cli-no-empty-request--in-error-messages-and-trim-the-api-key) | cli | S |
 | 4 | [CLI: unit tests for the local content cache](#4-cli-unit-tests-for-the-local-content-cache) | cli | S |
-| 5 | [Docs: a README for the `mirabase` CLI](#5-docs-a-readme-for-the-mirabase-cli) | cli, docs | M |
+| 5 | [Docs: the Git checkpoint flow in the CLI README](#5-docs-the-git-checkpoint-flow-in-the-cli-readme) | cli, docs | S |
 | 6 | [Docs: a values table for the Helm chart](#6-docs-a-values-table-for-the-helm-chart) | deploy | S |
 | 7 | [SDKs: an empty path parameter calls the wrong URL instead of failing](#7-sdks-an-empty-path-parameter-calls-the-wrong-url-instead-of-failing) | sdk-ts, sdk-python | S |
 | 8 | [SDKs: `mb.space("")` does not fail](#8-sdks-mbspace-does-not-fail) | sdk-ts, sdk-python | S |
@@ -91,19 +91,19 @@ Labels: `good first issue`, `type/test`, `area/cli`
 
 **Hint.** Use `os.Chtimes` to control which object is the oldest.
 
-## 5. Docs: a README for the `mirabase` CLI
+## 5. Docs: the Git checkpoint flow in the CLI README
 
 Labels: `good first issue`, `type/docs`, `area/cli`, `area/docs`
 
-**Background.** `clients/mirabase-cli/` has no README. The npm package's README (`clients/mirabase-cli/packaging/npm/root/README.md`) gives each command one line, without `unmount` or `MIRABASE_BRANCH`, and `docs/sdks.md` shows building, `sync`, `mount`, `unmount` and merging a branch. How `git save|restore|worktree` saves and restores a repository is documented only in the source (`clients/mirabase-cli/cmd/mirabase/branch.go`, `internal/gitws/gitws.go`).
+**Background.** `clients/mirabase-cli/README.md` lists every command, the exit codes of `drain` and the environment variables, but not how `git save|restore|worktree` saves and restores a repository, nor `MIRABASE_BRANCH`, which `git` reads when `--branch` is not given. Both are documented only in the source (`clients/mirabase-cli/cmd/mirabase/branch.go`, `internal/gitws/gitws.go`).
 
 **Done when**
 
-- A new clients/mirabase-cli/README.md covers building, every command, the exit codes of `drain`, the git checkpoint flow and the environment variables.
-- `docs/sdks.md` links to it.
+- clients/mirabase-cli/README.md has a section on the Git checkpoint flow: what `git save` stores and on which branch, and what `git restore` and `git worktree` bring back.
+- `MIRABASE_BRANCH` is in its environment table.
 - Every command it shows matches the usage text (`mirabase` with no arguments).
 
-**Where to look:** `clients/mirabase-cli/cmd/mirabase/main.go`, `clients/mirabase-cli/cmd/mirabase/branch.go`, `clients/mirabase-cli/packaging/npm/root/README.md`, `docs/sdks.md`
+**Where to look:** `clients/mirabase-cli/README.md`, `clients/mirabase-cli/cmd/mirabase/branch.go`, `clients/mirabase-cli/internal/gitws/gitws.go`
 
 **Hint.** Run each command against the starter (`docker compose -f compose.quickstart.yml up -d --wait`) while you write.
 

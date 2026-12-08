@@ -13,6 +13,13 @@ Both channels reach the project lead listed in [MAINTAINERS.md](MAINTAINERS.md#c
 
 Include the affected version or commit, the component (engine, MCP server, SDK, CLI, or the agent plugin and skills), steps to reproduce, and the impact you observed. Remove real API keys and personal data from anything you send.
 
+### A leaked or found API key
+
+- **Your own key** (committed, pasted into a chat or an issue, left in a shared config): revoke it first, then follow [Troubleshooting, "A key leaked"](docs/troubleshooting.md#a-key-leaked). Deleting the commit or the message does not take it back.
+- **Someone else's Mirabase key** (`mb_live_…`) that you found in public: email **security@mirabase.io** with the address where it is exposed, not the key itself, and do not use it.
+
+[docs/secret-scanning](docs/secret-scanning/) has gitleaks and TruffleHog rules that find Mirabase keys in a repository or before a commit.
+
 ## What to expect
 
 - We usually acknowledge a report within a few working days, then follow up with a first assessment. The project has one maintainer, so these times are best effort, not a guarantee.
@@ -49,6 +56,8 @@ Mirabase is pre-1.0. Until the first release (0.11.0), security fixes land on `m
 
 In scope: this repository's engine, MCP server, SDKs and CLI, and the agent plugin and skills in [mirabase/skills](https://github.com/mirabase/skills), including their default configuration. Report all of them here.
 
+Mirabase Cloud (mirabase.io, console.mirabase.io and api.mirabase.io) is in scope too: report what you find there through the same channels. Use only accounts you own, do not access, change or keep other customers' data, and do not run load or denial-of-service tests.
+
 Out of scope: vulnerabilities in third-party dependencies with no demonstrated impact on Mirabase, denial of service by sending large volumes of traffic to a self-hosted instance, and issues that need an already compromised host or administrator credentials.
 
 ## Hardening notes for self-hosting
@@ -57,3 +66,5 @@ Out of scope: vulnerabilities in third-party dependencies with no demonstrated i
 - The engine refuses to run as a database superuser or a role that bypasses row-level security; keep it that way.
 - Give each agent its own principal and key, limited to the Spaces and capabilities it needs; set a directory limit (`read_root`, `write_root`) on the principal's Space membership.
 - Put TLS in front of the engine; it does not terminate TLS itself.
+- Stored files, saved pages and conversations can carry instructions aimed at agents, and some of what they say becomes memory: [docs/security-model.md](docs/security-model.md) says what the engine does about it and how to set up keys and Spaces.
+- Scan the repositories that hold MCP client configs or deployment files for Mirabase keys ([docs/secret-scanning](docs/secret-scanning/)).

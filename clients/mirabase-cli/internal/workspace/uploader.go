@@ -245,7 +245,7 @@ func (w *Workspace) executeBatch(ctx context.Context, ops []*qop) ([]string, []e
 		if len(head) > 512 {
 			head = head[:512]
 		}
-		puts = append(puts, api.BatchPut{Path: q.Path, Content: string(b), MediaType: mediaType(q.Path, head)})
+		puts = append(puts, api.BatchPut{Path: q.Path, Content: string(b), MediaType: mediaType(q.Path, head), OccurredAt: q.OccurredAt})
 		idx = append(idx, i)
 	}
 	if len(puts) == 0 {
@@ -541,7 +541,7 @@ func (w *Workspace) putFile(ctx context.Context, op *journal.Op) (string, error)
 		return w.multipart(ctx, op, f, mt)
 	}
 	return w.api.PutFile(ctx, w.space, w.brch, op.Path, f, op.Size, api.PutOptions{
-		Mode: modeString(op.Mode), MediaType: mt, Idem: w.idem(op, ""),
+		Mode: modeString(op.Mode), MediaType: mt, Idem: w.idem(op, ""), OccurredAt: op.OccurredAt,
 	})
 }
 
@@ -613,7 +613,7 @@ func (w *Workspace) multipart(ctx context.Context, op *journal.Op, f *os.File, m
 	for i := 1; i <= total; i++ {
 		parts = append(parts, api.CompletedPart{PartNumber: i, ETag: pr.Parts[i]})
 	}
-	etag, err := w.api.CompleteUpload(ctx, pr.ID, parts)
+	etag, err := w.api.CompleteUpload(ctx, pr.ID, parts, op.OccurredAt)
 	if err != nil {
 		return "", err
 	}

@@ -20,6 +20,15 @@ body:
       label: Version
       description: The image tag, or `curl -s $MIRABASE_API_URL/health`.
   - type: textarea
+    id: models
+    attributes:
+      label: Models
+      description: >-
+        Optional. When the question is about memories, answers or search quality: the output of
+        `./scripts/setup-models.sh --check` (it shows each slot's model, protocol and host, and no keys), or the chat and
+        embedding models you configured. On Mirabase Cloud, leave it empty.
+      render: text
+  - type: textarea
     id: details
     attributes:
       label: Requests, responses and logs

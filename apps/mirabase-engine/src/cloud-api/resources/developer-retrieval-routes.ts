@@ -24,6 +24,7 @@ import { freshKey, freshTextBranch, settledFreshHits, type FreshTextHit } from "
 import { countContextTokens } from "../../adapters/context-tokenizer.js"
 import { renderContextText } from "./developer-context-render.js"
 import { renderCompactContext } from "../../recall/context-router/compact-render.js"
+import { normalized as normalizedPassage } from "../../recall/context-router/graded-detail.js"
 import { annotateRelativeDates } from "../../recall/relative-dates.js"
 import { answerMasksSecrets, directiveMode, timeAnchorsEnabled } from "../../memory/capability-switches.js"
 import { maskItemsByDirectives, readDirectives, type Directive } from "../../recall/directive-masking.js"
@@ -221,6 +222,28 @@ export function mergeFreshHits(indexed: readonly DeveloperSearchHit[], fresh: re
 }
 
 /**
+ * Moves a hit whose text repeats an earlier hit's from another entry behind the other hits: the same file stored at
+ * two paths (a copy, an export, a temporary file an editor left) would otherwise hold the first ranks with one passage.
+ * Nothing is dropped, so every copy is still in the result; the order within each group stays, and citation ids are
+ * renumbered. The same array when nothing repeats. The context pack drops such repeats and flags the one it keeps
+ * (`withoutRepeats`); a search result has no flag to say so, which is why it only reorders.
+ */
+export function repeatedCopiesLast(hits: readonly DeveloperSearchHit[]): readonly DeveloperSearchHit[] {
+  const firstEntry = new Map<string, string>()
+  const repeats = new Set<DeveloperSearchHit>()
+  for (const hit of hits) {
+    const key = normalizedPassage(hit.text)
+    if (key === "") continue
+    const entry = firstEntry.get(key)
+    if (entry === undefined) firstEntry.set(key, hit.entry_id)
+    else if (entry !== hit.entry_id) repeats.add(hit)
+  }
+  if (repeats.size === 0) return hits
+  return [...hits.filter((hit) => !repeats.has(hit)), ...hits.filter((hit) => repeats.has(hit))]
+    .map((hit, index) => ({ ...hit, citation_id: `c${String(index + 1)}` }))
+}
+
+/**
  * Caps search hits at `max_per_entry` per entry; later hits fill the gaps and citation ids are renumbered. Unchanged
  * when the knob is absent.
  */
@@ -268,7 +291,26 @@ export async function momentReport(
   return { as_of: { time: asOf.iso, not_searchable: await readNotSearchableAt(engine, auth, spaces, asOf) } }
 }
 
+/**
+ * A search that passes its deadline is stopped, not only abandoned: the work still running (waiting for the query
+ * embedding, candidate queries) is aborted, so it settles and the caller's retrieval slot is free for the retry. Left
+ * running, each timed-out search held its slot until the embedder answered; behind an import on a slow embedder a
+ * handful of 504s filled every slot and the next requests were refused with 429. The context and answer routes stop
+ * their work the same way.
+ */
 export async function runSearch(options: SearchOptions) {
+  const deadline = new AbortController()
+  try {
+    return await searchBeforeDeadline({ ...options, signal: AbortSignal.any([options.signal, deadline.signal]) })
+  } catch (error) {
+    if (error instanceof EngineError && error.code === "deadline_exceeded") {
+      deadline.abort(new DOMException("search retrieval deadline", "TimeoutError"))
+    }
+    throw error
+  }
+}
+
+async function searchBeforeDeadline(options: SearchOptions) {
   const { engine, auth, input, path, lease, startedAtMs, signal } = options
   const explain: ExplainRecorder | undefined = input.explain === true ? createExplainRecorder() : undefined
   const deadlineAtMs = startedAtMs + RECALL_DEFAULT_DEADLINE_MS
@@ -441,7 +483,8 @@ export async function runSearch(options: SearchOptions) {
   )
   // With evidence enabled, a current value is ordered before the old value it replaced (`currentValuesFirst`); order is
   // unchanged when no hit has `replaced_by`.
-  const ordered = memories === undefined ? merged : currentValuesFirst(merged)
+  // Then copies of one passage at other paths go behind the other hits (`repeatedCopiesLast`).
+  const ordered = repeatedCopiesLast(memories === undefined ? merged : currentValuesFirst(merged))
   // `max_per_entry` also applies to fresh-buffer hits.
   const delivered = maskItemsByDirectives(cappedSearchHits(ordered, knobs), directives)
   // Served facts are computed from delivered hits, before field selection: it uses `freshness` to tell fresh-buffer

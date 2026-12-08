@@ -6,6 +6,7 @@ import { cors } from "hono/cors"
 
 import { AuthBoundaryError } from "./access/auth/index.js"
 import { createDeveloperLimiter } from "./cloud-api/developer-limits.js"
+import { metricsUnauthorizedMessage } from "./cloud-api/developer-remediation.js"
 import { registerDeveloperRoutes } from "./cloud-api/developer-routes.js"
 import type { HostedExtension, HostedExtensionFactory } from "./cloud-api/hosted-extension.js"
 import { LocalObjectStore } from "./object-store/local.js"
@@ -240,7 +241,7 @@ export function createAppShell(
     }
     const header = context.req.header("authorization") ?? ""
     if (!safeCompare(header, `Bearer ${apiKey}`)) {
-      return context.json(errorBody("unauthorized", 401, "invalid bearer token", context.get("requestId")), 401)
+      return context.json(errorBody("unauthorized", 401, metricsUnauthorizedMessage(header), context.get("requestId")), 401)
     }
     await next()
     return undefined

@@ -646,6 +646,13 @@ func (s *Server) completeUpload(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, u.resp)
 		return
 	}
+	var in struct {
+		OccurredAt string `json:"occurred_at"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	if !validOccurred(w, in.OccurredAt, "occurred_at") {
+		return
+	}
 	var all bytes.Buffer
 	for n := 1; ; n++ {
 		p, ok := u.parts[n]
@@ -664,6 +671,7 @@ func (s *Server) completeUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, resp, etag := s.commitFile(sp, b, u.path, all.Bytes(), u.media, u.mode)
+	s.recordOccurred(u.path, in.OccurredAt)
 	u.done, u.etag, u.resp, u.parts = true, etag, resp, nil
 	w.Header().Set("ETag", etag)
 	writeJSON(w, st, resp)

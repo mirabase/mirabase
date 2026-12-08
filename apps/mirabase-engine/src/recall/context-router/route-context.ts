@@ -5,7 +5,7 @@ import { resolveRecallPolicy, type RecallPolicy } from "@mirabase/retrieval-poli
 
 import { AGENT_ROLE, type AuthContext } from "../../access/auth/model.js"
 import type { MemoryContextResponse, MemoryContextSection } from "../../contracts/memory-context-contract.js"
-import { embedQueryShared, queryEmbeddingPartition } from "../query-embedding-cache.js"
+import { embedQueryShared, QUERY_EMBED_SLOW, queryEmbeddingPartition, queryEmbedWaitMs, withinQueryEmbedWait } from "../query-embedding-cache.js"
 import { buildCloudRetrievalFilter, collectCloudCandidates } from "../retrieval-candidates.js"
 import { tableEvidenceForContextRoute, tableEvidenceProjections, type TableEvidence } from "../table-evidence.js"
 import { spaceAccessMode } from "../../access/space-access.js"
@@ -673,7 +673,11 @@ export async function routeContext(
   const taskMemoryRead = taskMemoryOn && visibleRead !== undefined
     ? timePhase("context.task_memory", async () => {
       const center = rulePlan.semantic ? referenceCenterFor(engine) : undefined
-      const taskVector = rulePlan.semantic ? await embedQueryShared(engine.embedder, task, signal, embeddingPartition).catch(() => undefined) : undefined
+      // A slow embedding is given up on like a failed one (`MIRABASE_QUERY_EMBED_WAIT_MS`): the task memories match words.
+      const embedded = rulePlan.semantic
+        ? await withinQueryEmbedWait(embedQueryShared(engine.embedder, task, signal, embeddingPartition).catch(() => undefined), queryEmbedWaitMs(engine.env))
+        : undefined
+      const taskVector = embedded === QUERY_EMBED_SLOW ? undefined : embedded
       return taskMemoriesOf(engine, auth, { task, visible: await visibleRead, taskVector, signal, center })
     })
     : undefined

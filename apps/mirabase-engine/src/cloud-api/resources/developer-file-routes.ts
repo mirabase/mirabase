@@ -30,7 +30,7 @@ import { PROPOSAL_PREFERENCE_APPLIED, proposalReceiptHeaders } from "../proposal
 import { readPathOptions, targetPath, virtualFileOptions, type VirtualFileOptions } from "../tree-operations.js"
 import { developerVersions, readDeveloperEntry, versionEtag, type DeveloperEntry } from "./developer-entry.js"
 import { revertEntry, RevertEntryRequestSchema } from "../entry-commands.js"
-import { attributesLedgerInput, entryAttributesOf, OccurredAtSchema, type EntryAttributes } from "../entry-attributes.js"
+import { attributesLedgerInput, branchOccurredAt, entryAttributesOf, OccurredAtSchema, type EntryAttributes } from "../entry-attributes.js"
 import { MetadataSchema, type EntryMetadata } from "../../entries/entry-metadata.js"
 import { listVisibleVersions } from "../../entries/entry-store.js"
 import { CONTENT_MAX_CHARS, errorBody } from "../../contract.js"
@@ -691,10 +691,11 @@ function sessionInput(sessionId: string | undefined): { readonly sessionId?: str
 }
 
 /**
- * Query parameters `PUT` accepts on main. A branch write has no entry or version and accepts only `path`, `branch` and
- * `mode`.
+ * Query parameters `PUT` accepts on main. A branch write has no entry or version and accepts only `path`, `branch`,
+ * `mode` and `occurred_at` (kept on the branch node, landed on the entry by the merge).
  */
 const PUT_MAIN_QUERY = ["path", "session_id", "occurred_at", "metadata", "memory_exclude"]
+const PUT_BRANCH_QUERY = ["path", "branch", "mode", "occurred_at"]
 
 /**
  * The `PUT` body is the file bytes, so the three attributes stored with the file are query parameters: `?occurred_at=`
@@ -769,7 +770,7 @@ function registerFileWrites(
     const spaceId = developerSpaceId(context)
     const raw = context.req.queries()
     const branchId = await branchQuery(engine, auth, spaceId, raw)
-    assertOnlyQuery(raw, branchId === undefined ? PUT_MAIN_QUERY : ["path", "branch", "mode"])
+    assertOnlyQuery(raw, branchId === undefined ? PUT_MAIN_QUERY : PUT_BRANCH_QUERY)
     const path = requiredPath(raw, virtualFileOptions(engine))
     const sessionId = sessionOf(raw)
     const attributes = attributesOf(raw)
@@ -784,10 +785,13 @@ function registerFileWrites(
     const sha256 = fileBytesDigest(bytes)
     if (branchId === undefined) assertPlainTextWithinProcessingLimit(mediaType, bytes)
     if (branchId !== undefined) {
+      const occurredAt = branchOccurredAt(attributes)
       const write = await withSpaceWriteSlot(limiter, auth, spaceId, () => putBranchFile(engine, auth, limits, {
         spaceId, branchId, path, field: "path", preconditions, bytes, mediaType, sha256, mode,
+        ...(occurredAt === undefined ? {} : { occurredAt }),
         ledger: ledger(context, "v2:files:put", {
           space_id: spaceId, branch_id: branchId, path: pathKey(path), sha256, media_type: mediaType, mode: mode ?? null, ...preconditions,
+          ...attributesLedgerInput(attributes),
         }),
       }))
       return context.json(write, branchWriteStatus(write), { etag: write.etag })

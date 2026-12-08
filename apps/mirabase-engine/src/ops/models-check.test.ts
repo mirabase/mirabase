@@ -1,59 +1,244 @@
 import { describe, expect, test } from "vitest"
 
 import { createHashEmbedder, type Embedder } from "../adapters/embedding.js"
-import { checkModels, formatModelRows } from "./models-check.js"
+import type { ChatOnceResult } from "../adapters/llm.js"
+import type { ChatMessage, LlmEndpoint } from "../adapters/llm-protocol.js"
+import { SINGLE_PASS_CHAR_LIMIT } from "../ingest/stage-summarize.js"
+import { checkModels, formatModelRows, type ModelRow, type ModelsCheckChat } from "./models-check.js"
+import { DEEP_CHECK_SAMPLE } from "./models-check-sample.js"
 
 const vectors = (dimensions: number): Embedder => ({
   model: "local:test-embed",
   embed: async (texts) => texts.map(() => new Array<number>(dimensions).fill(0.1)),
 })
 
+type Sent = { readonly endpoint: LlmEndpoint; readonly messages: readonly ChatMessage[]; readonly jsonMode: boolean }
+
+/** A chat double that records every call and answers with `reply(call)`. */
+function recordingChat(reply: (call: Sent) => ChatOnceResult = () => ({ ok: true, text: "{\"ok\": true}", finishReason: "stop" })): {
+  readonly chat: ModelsCheckChat
+  readonly sent: Sent[]
+} {
+  const sent: Sent[] = []
+  return {
+    sent,
+    chat: async (endpoint, messages, options) => {
+      const call = { endpoint, messages, jsonMode: options.jsonMode }
+      sent.push(call)
+      return reply(call)
+    },
+  }
+}
+
+const llmRows = (rows: readonly ModelRow[]) => rows.filter((row) => row.slot === "llm" || row.slot === "llm-fallback")
+const base = { MIRABASE_RERANK: "none" }
+const main = { LLM_BASE_URL: "https://llm.example/v1", LLM_MODEL: "some-model", LLM_API_KEY: "secret-value" }
+
 describe("checkModels", () => {
-  test("reports a working embedder and LLM, and the slots that are off", async () => {
-    const rows = await checkModels(
-      { LLM_BASE_URL: "https://llm.example/v1", LLM_MODEL: "some-model", LLM_API_KEY: "secret-value", MIRABASE_RERANK: "none" },
-      { embedder: () => vectors(1024), chat: async () => ({ ok: true }) },
-    )
+  test("reports one endpoint for every stage that uses it, and the slots that are off", async () => {
+    const { chat } = recordingChat()
+    const rows = await checkModels({ ...base, ...main }, { embedder: () => vectors(1024), chat })
 
     expect(rows.map((row) => [row.slot, row.status])).toEqual([
-      ["embeddings", "ok"], ["answers", "ok"], ["reranker", "off"], ["ocr", "off"], ["transcription", "off"],
+      ["embeddings", "ok"], ["llm", "ok"], ["reranker", "off"], ["ocr", "off"], ["transcription", "off"],
     ])
-    expect(formatModelRows(rows)).toContain("some-model at llm.example (openai)")
-    expect(formatModelRows(rows)).not.toContain("secret-value")
+    const text = formatModelRows(rows)
+    expect(text).toContain("some-model at llm.example (openai); for answers, distillation, summaries; max_tokens 8192, finish stop")
+    expect(text).not.toContain("also distils")
+    expect(text).not.toContain("secret-value")
   })
 
   test("fails when the embedder returns another vector size than the configured one", async () => {
-    const rows = await checkModels({ MIRABASE_RERANK: "none" }, { embedder: () => vectors(768) })
+    const rows = await checkModels(base, { embedder: () => vectors(768) })
 
     expect(rows[0]).toMatchObject({ slot: "embeddings", status: "failed" })
     expect(rows[0]?.detail).toContain("768")
   })
 
-  test("fails the answers slot with the provider's reason when the chat call is refused", async () => {
-    const rows = await checkModels(
-      { LLM_BASE_URL: "https://llm.example/v1", LLM_MODEL: "some-model", MIRABASE_RERANK: "none" },
-      { embedder: () => vectors(1024), chat: async () => ({ ok: false, reason: "llm status 401" }) },
-    )
+  test("fails the endpoint with the provider's reason when the call is refused", async () => {
+    const { chat } = recordingChat(() => ({ ok: false, reason: "llm status 401" }))
+    const rows = await checkModels({ ...base, ...main }, { embedder: () => vectors(1024), chat })
 
-    expect(rows[1]).toEqual({ slot: "answers", status: "failed", detail: "some-model at llm.example (openai): llm status 401" })
+    expect(llmRows(rows)).toEqual([{
+      slot: "llm", status: "failed", usedFor: ["answers", "distillation", "summaries"],
+      detail: "some-model at llm.example (openai); for answers, distillation, summaries; max_tokens 8192: llm status 401",
+    }])
   })
 
   test("names the offline embedder, the stand-in model and configured recognition commands without calling them", async () => {
     const rows = await checkModels({
-      LLM_BASE_URL: "http://stub-model:4414/v1", LLM_MODEL: "stub-answer", MIRABASE_RERANK: "none",
+      LLM_BASE_URL: "http://stub-model:4414/v1", LLM_MODEL: "stub-answer", MIRABASE_RERANK: "none", MIRABASE_DEVELOPER_API: "on",
       MIRABASE_OCR_CMD: "node /app/dist/recognition/openai-cli.js ocr {input}", MIRABASE_ASR: "none",
     }, {
       embedder: () => createHashEmbedder(),
       chat: async () => { throw new Error("the stand-in model must not be called") },
-    })
+    }, { deep: true })
 
+    // One row although the developer API gives answers their own output cap: the stand-in is one thing to the user.
     expect(rows.map((row) => row.status)).toEqual(["offline", "standin", "off", "on", "off"])
+    expect(rows[1]?.usedFor).toEqual(["answers", "distillation", "summaries"])
   })
 
   test("says what to set when no LLM is configured", async () => {
-    const rows = await checkModels({ MIRABASE_RERANK: "none" }, { embedder: () => vectors(1024) })
+    const rows = await checkModels(base, { embedder: () => vectors(1024) })
 
+    expect(llmRows(rows)).toHaveLength(1)
     expect(rows[1]?.status).toBe("off")
     expect(rows[1]?.detail).toContain("LLM_BASE_URL")
+  })
+
+  test("with only LLM_ANSWER_* set, distillation and summaries are off", async () => {
+    const { chat, sent } = recordingChat()
+    const rows = await checkModels({
+      ...base, LLM_ANSWER_BASE_URL: "https://answers.example/v1", LLM_ANSWER_MODEL: "answer-model",
+    }, { embedder: () => vectors(1024), chat })
+
+    expect(llmRows(rows).map((row) => [row.status, row.usedFor])).toEqual([
+      ["ok", ["answers"]], ["off", ["distillation", "summaries"]],
+    ])
+    expect(llmRows(rows)[1]?.detail).toContain("no memories are made; no summaries are written")
+    expect(sent.map((call) => call.endpoint.model)).toEqual(["answer-model"])
+  })
+
+  test("LLM_DISTILL_* gets its own row and the JSON mode distillation asks for", async () => {
+    const { chat, sent } = recordingChat()
+    const rows = await checkModels({
+      ...base, ...main,
+      LLM_DISTILL_BASE_URL: "https://distill.example/v1", LLM_DISTILL_MODEL: "distill-model", LLM_DISTILL_JSON_RESPONSE_FORMAT: "json_object",
+    }, { embedder: () => vectors(1024), chat })
+
+    expect(llmRows(rows).map((row) => [row.detail.split(";")[0], row.usedFor])).toEqual([
+      ["some-model at llm.example (openai)", ["answers", "summaries"]],
+      ["distill-model at distill.example (openai)", ["distillation"]],
+    ])
+    expect(sent.map((call) => [call.endpoint.model, call.jsonMode])).toEqual([["some-model", false], ["distill-model", true]])
+  })
+
+  test("pings each fallback in its own row", async () => {
+    const { chat, sent } = recordingChat((call) =>
+      call.endpoint.model === "backup-model" ? { ok: false, reason: "llm status 404 code=model_not_found" } : { ok: true, text: "{}", finishReason: "stop" })
+    const rows = await checkModels({
+      ...base, ...main, LLM_FALLBACK_BASE_URL: "https://backup.example/v1", LLM_FALLBACK_MODEL: "backup-model",
+    }, { embedder: () => vectors(1024), chat })
+
+    expect(llmRows(rows).map((row) => [row.slot, row.status])).toEqual([["llm", "ok"], ["llm-fallback", "failed"]])
+    expect(llmRows(rows)[1]?.detail).toBe("backup-model at backup.example (openai); for answers, distillation, summaries; max_tokens 8192: llm status 404 code=model_not_found")
+    expect(sent).toHaveLength(2)
+  })
+
+  test("shows the cap and the field each stage sends: the developer API's answer cap, the side-stage cap", async () => {
+    const { chat, sent } = recordingChat()
+    const rows = await checkModels({
+      ...base, MIRABASE_DEVELOPER_API: "on", MIRABASE_SIDE_LLM_MAX_TOKENS: "16384",
+      LLM_BASE_URL: "https://api.openai.com/v1", LLM_MODEL: "gpt-5-mini", LLM_API_KEY: "sk-test",
+    }, { embedder: () => vectors(1024), chat })
+
+    expect(llmRows(rows).map((row) => [row.usedFor, row.detail.split("; ")[2]])).toEqual([
+      [["answers"], "max_completion_tokens 2048, finish stop"],
+      [["distillation", "summaries"], "max_completion_tokens 16384, finish stop"],
+    ])
+    expect(sent.map((call) => call.endpoint.maxTokens)).toEqual([2048, 16384])
+  })
+
+  test("warns about a model that reasons before a one-line reply, without failing", async () => {
+    const { chat } = recordingChat(() => ({ ok: true, text: "{\"ok\": true}", finishReason: "stop", reasoningTokens: 900 }))
+    const rows = await checkModels({ ...base, ...main }, { embedder: () => vectors(1024), chat })
+
+    expect(llmRows(rows)[0]?.status).toBe("warn")
+    expect(llmRows(rows)[0]?.detail).toContain("900 reasoning tokens")
+    expect(llmRows(rows)[0]?.detail).toContain("docs/configuration.md#reasoning-models")
+  })
+
+  test("reports MIRABASE_LLM_DISTILL=none and a plugin instead of pinging endpoints the engine does not use", async () => {
+    const { chat, sent } = recordingChat()
+    const rows = await checkModels({ ...base, ...main, MIRABASE_LLM_DISTILL: "none", MIRABASE_LLM_ANSWER: "my-plugin" }, { embedder: () => vectors(1024), chat })
+
+    expect(llmRows(rows).map((row) => [row.status, row.usedFor])).toEqual([
+      ["ok", ["summaries"]], ["on", ["answers"]], ["off", ["distillation"]],
+    ])
+    expect(llmRows(rows)[1]?.detail).toBe("for answers: plugin my-plugin (MIRABASE_LLM_ANSWER; not called by this check)")
+    expect(llmRows(rows)[2]?.detail).toBe("MIRABASE_LLM_DISTILL=none: no memories are made")
+    expect(sent).toHaveLength(1)
+  })
+
+  test("an invalid setting fails the stages that read it", async () => {
+    const rows = await checkModels({ ...base, ...main, MIRABASE_SIDE_LLM_MAX_TOKENS: "99999" }, { embedder: () => vectors(1024), chat: recordingChat().chat })
+
+    expect(llmRows(rows).filter((row) => row.status === "failed").map((row) => row.usedFor)).toEqual([["distillation"], ["summaries"]])
+    expect(llmRows(rows).find((row) => row.status === "failed")?.detail).toContain("99999")
+  })
+
+  test("checks the planner with its own cap when the developer API plans", async () => {
+    const { chat, sent } = recordingChat()
+    const rows = await checkModels({ ...base, ...main, MIRABASE_DEVELOPER_API: "on", MIRABASE_CONTEXT_PLANNER: "on" }, { embedder: () => vectors(1024), chat })
+
+    expect(llmRows(rows).find((row) => row.usedFor?.includes("planning"))?.detail).toContain("max_tokens 400")
+    expect(sent.find((call) => call.endpoint.maxTokens === 400)?.jsonMode).toBe(true)
+  })
+})
+
+describe("checkModels deep", () => {
+  const isSummary = (call: Sent) => call.messages.length === 1
+  const fact = { id: "f1", kind: "decision", statement: "The plot fee stays at 45 euros", sources: [{ rawEventId: "models-check-sample", quote: "45 euros" }] }
+  const deepChat = (distillReply: ChatOnceResult) => recordingChat((call) => {
+    if (call.messages.some((message) => message.content === "ping")) return { ok: true, text: "{\"ok\": true}", finishReason: "stop" }
+    return isSummary(call) ? { ok: true, text: "The garden opens on 22 March.", finishReason: "stop", reasoningTokens: 120 } : distillReply
+  })
+
+  test("the sample is one distillation window and one summary pass", () => {
+    expect(DEEP_CHECK_SAMPLE.length).toBeGreaterThan(5_500)
+    expect(DEEP_CHECK_SAMPLE.length).toBeLessThanOrEqual(6_000)
+    expect(DEEP_CHECK_SAMPLE.length).toBeLessThanOrEqual(SINGLE_PASS_CHAR_LIMIT)
+  })
+
+  test("summarizes and distils the sample with the stage prompts and passes on a parsed reply", async () => {
+    const { chat, sent } = deepChat({ ok: true, text: JSON.stringify({ memoryFacts: [fact] }), finishReason: "stop" })
+    const rows = await checkModels({ ...base, ...main, LLM_JSON_RESPONSE_FORMAT: "json_object" }, { embedder: () => vectors(1024), chat }, { deep: true })
+
+    const deep = rows.filter((row) => row.slot.startsWith("deep-"))
+    expect(deep.map((row) => [row.slot, row.status])).toEqual([["deep-summary", "ok"], ["deep-distill", "ok"]])
+    expect(deep[0]?.detail).toContain("finish stop")
+    expect(deep[0]?.detail).toContain("120 reasoning tokens")
+    expect(deep[1]?.detail).toContain(": 1 memory (")
+    const summary = sent.find((call) => isSummary(call) && call.messages[0]?.content !== "ping")
+    expect(summary?.messages[0]?.content).toContain("Summarize <text>")
+    expect(summary?.jsonMode).toBe(false)
+    const distill = sent.find((call) => call.messages[1]?.content.includes("Raw events (1):") === true)
+    expect(distill?.jsonMode).toBe(true)
+    expect(distill?.messages[1]?.content).toContain("Harbor Lane community garden")
+  })
+
+  test("fails distillation on a reply cut at the output cap, and names the class of an unparsable one", async () => {
+    const cut = await checkModels({ ...base, ...main }, {
+      embedder: () => vectors(1024), chat: deepChat({ ok: true, text: "{\"memoryFacts\": [{\"id\": \"f1\"", finishReason: "length" }).chat,
+    }, { deep: true })
+    const malformed = await checkModels({ ...base, ...main }, {
+      embedder: () => vectors(1024), chat: deepChat({ ok: true, text: "Here are the memories you asked for.", finishReason: "stop" }).chat,
+    }, { deep: true })
+
+    expect(cut.find((row) => row.slot === "deep-distill")).toMatchObject({ status: "failed" })
+    expect(cut.find((row) => row.slot === "deep-distill")?.detail).toContain("the reply reached the output cap")
+    expect(malformed.find((row) => row.slot === "deep-distill")?.detail).toContain("extraction malformed: no_json_object")
+  })
+
+  test("fails on an empty reply and warns on a reply without memories", async () => {
+    const empty = await checkModels({ ...base, ...main }, {
+      embedder: () => vectors(1024),
+      chat: deepChat({ ok: false, reason: "empty completion (finish_reason=stop, reasoning_chars=5120)", finishReason: "stop", reasoningChars: 5120 }).chat,
+    }, { deep: true })
+    const none = await checkModels({ ...base, ...main }, {
+      embedder: () => vectors(1024), chat: deepChat({ ok: true, text: "{\"memoryFacts\": []}", finishReason: "stop" }).chat,
+    }, { deep: true })
+
+    expect(empty.find((row) => row.slot === "deep-distill")?.detail).toContain("empty completion (finish_reason=stop, reasoning_chars=5120)")
+    expect(none.find((row) => row.slot === "deep-distill")?.status).toBe("warn")
+  })
+
+  test("does not call an endpoint again after its ping failed", async () => {
+    const { chat, sent } = recordingChat(() => ({ ok: false, reason: "llm status 401" }))
+    const rows = await checkModels({ ...base, ...main }, { embedder: () => vectors(1024), chat }, { deep: true })
+
+    expect(rows.some((row) => row.slot.startsWith("deep-"))).toBe(false)
+    expect(sent).toHaveLength(1)
   })
 })

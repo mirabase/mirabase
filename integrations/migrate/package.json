@@ -25,7 +25,7 @@
   "engines": {
     "node": ">=22"
   },
-  "homepage": "https://mirabase.io/developers",
+  "homepage": "https://github.com/mirabase/mirabase/tree/main/integrations/migrate#readme",
   "keywords": [
     "mirabase",
     "migrate",
@@ -48,6 +48,7 @@
   "devDependencies": {
     "@mirabase/sdk": "link:../.sdk/developer"
   },
+  "author": "Mirabase",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mirabase/mirabase.git",

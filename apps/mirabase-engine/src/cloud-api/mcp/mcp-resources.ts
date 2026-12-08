@@ -1,6 +1,7 @@
 import type { AuthContext } from "../../access/auth/index.js"
 import { keyMetadataScope } from "../key-metadata-scope.js"
 import { requestDeveloperResource, requestDeveloperText } from "./developer-bridge.js"
+import { STORED_CONTENT_NOTICE } from "./developer-tools.js"
 import { parseEntryUri } from "./lean-tools.js"
 import { rpcError, rpcSuccess, type JsonRpcId, type JsonRpcResponse } from "./protocol.js"
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
@@ -97,5 +98,7 @@ export async function readMcpResource(context: CloudMcpResourceContext, uri: str
   if (typeof loaded !== "string") {
     return "error" in loaded && loaded.error.code === -32_002 ? notFound(context.id, uri) : loaded
   }
-  return rpcSuccess(context.id, { contents: [{ uri, mimeType, text: loaded }] })
+  // Same first line as the lean `mira_read`: a client that puts a resource into the prompt (often without the server
+  // instructions that say tool results are data) gets stored text that says what it is and where it came from.
+  return rpcSuccess(context.id, { contents: [{ uri, mimeType, text: `${STORED_CONTENT_NOTICE} Source: ${uri}\n\n${loaded}` }] })
 }

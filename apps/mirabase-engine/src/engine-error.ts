@@ -7,9 +7,9 @@ export class EngineError extends Error {
   /** Explicit transport retry contract for errors whose HTTP status alone is insufficient. */
   readonly retryable: boolean | undefined
   /**
-   * The processing job the conflict refers to (`MirabaseErrorBody.job_id`). Set only on a 409 that means a job is
-   * already running, currently only `POST /v1/entries/{entry_id}/reprocess`. The caller can pass it to
-   * `GET /v1/jobs/{job_id}`.
+   * The processing job the conflict refers to (`MirabaseErrorBody.job_id`). Set only on a 409 `job_in_flight`: an Entry
+   * still being processed, or a job still running in a Space that is being deleted. The caller can pass it to
+   * `GET /v2/jobs/{job_id}`.
    */
   readonly jobId: string | undefined
   /** On a `/v2` 412 `precondition_failed`: the entry's latest version now, for the caller to re-read. */

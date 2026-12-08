@@ -1,0 +1,153 @@
+{{- if .Values.embeddings.enabled }}
+{{- $name := printf "%s-embeddings" (include "mirabase.fullname" .) }}
+# The model download script of the Compose stacks (deploy/embeddings/fetch-model.sh; files/ holds a copy, because a
+# chart reads only its own folder).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-fetch
+  labels:
+    {{- include "mirabase.labels" . | nindent 4 }}
+    app.kubernetes.io/component: embeddings
+data:
+  fetch-model.sh: |-
+    {{- .Files.Get "files/fetch-model.sh" | nindent 4 }}
+---
+{{- if not .Values.embeddings.persistence.existingClaim }}
+# The downloaded model, kept so that a restarted pod does not download it again. `helm uninstall` removes it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-models
+  labels:
+    {{- include "mirabase.labels" . | nindent 4 }}
+    app.kubernetes.io/component: embeddings
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.embeddings.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.embeddings.persistence.size }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "mirabase.labels" . | nindent 4 }}
+    app.kubernetes.io/component: embeddings
+spec:
+  # One pod: the model volume is ReadWriteOnce, so the old pod stops before the new one mounts it.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mirabase.selector" (dict "root" . "component" "embeddings") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mirabase.selector" (dict "root" . "component" "embeddings") | nindent 8 }}
+      annotations:
+        checksum/fetch: {{ .Files.Get "files/fetch-model.sh" | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      # No service links (see api.yaml), and no Kubernetes API token: the model server calls no Kubernetes API.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        # Pinned by revision and SHA-256, the same file as compose.quickstart.yml's `embed-model` service.
+        - name: fetch-model
+          image: {{ .Values.embeddings.fetchImage }}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/scripts/fetch-model.sh"]
+          env:
+            - { name: FETCH_ALWAYS, value: "1" }
+            - { name: MODEL_FILE, value: Qwen3-Embedding-0.6B-Q8_0.gguf }
+            - { name: MODEL_URL, value: {{ .Values.embeddings.modelUrl | quote }} }
+            - name: MODEL_SOURCES
+              value: >-
+                https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf
+                https://modelscope.cn/models/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/a6804f0dece24ece939f52ffa3316fd650ca1839/Qwen3-Embedding-0.6B-Q8_0.gguf
+            - { name: MODEL_SHA256, value: 06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439 }
+            - { name: MODEL_BYTES, value: "639150592" }
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: models, mountPath: /models }
+            - { name: fetch, mountPath: /scripts, readOnly: true }
+      containers:
+        # The arguments of compose.quickstart.yml's `embeddings` service.
+        - name: embeddings
+          image: {{ .Values.embeddings.image }}
+          imagePullPolicy: IfNotPresent
+          command: ["/app/llama-server"]
+          args: ["--model", "/models/Qwen3-Embedding-0.6B-Q8_0.gguf", "--alias", "qwen3-embedding-0.6b",
+            "--embeddings", "--pooling", "last", "--ctx-size", "2048", "--batch-size", "2048", "--ubatch-size", "2048",
+            "--parallel", "1", "--host", "0.0.0.0", "--port", "8080"]
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          # Loading the model from the volume takes seconds; a slow disk gets two minutes.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            timeoutSeconds: 5
+            failureThreshold: 60
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.embeddings.resources | nindent 12 }}
+          volumeMounts:
+            - { name: models, mountPath: /models, readOnly: true }
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-models" $name) .Values.embeddings.persistence.existingClaim }}
+        - name: fetch
+          configMap: { name: {{ $name }}-fetch, defaultMode: 0555 }
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "mirabase.labels" . | nindent 4 }}
+    app.kubernetes.io/component: embeddings
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "mirabase.selector" (dict "root" . "component" "embeddings") | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+{{- end }}

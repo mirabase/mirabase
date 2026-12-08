@@ -3,19 +3,25 @@
 
   guard.py versions --tag v0.11.0
       The tag names a version, and every place that carries the release version says the same: the engine, the
-      workspace packages, the TypeScript, Python and Go SDKs, the integrations (with the SDK range they accept), and
-      both changelogs. Prints KEY=VALUE lines for $GITHUB_OUTPUT: version, pyversion, npm_dist_tag, prerelease.
+      workspace packages, the API document, the MCP Registry entry, the TypeScript, Python and Go SDKs, the
+      integrations (with the SDK range they accept), and both changelogs. The READMEs that say what to install (they ship in the packages) name no
+      release candidate but this tag's, and for a final version no `@next`. Prints KEY=VALUE lines for $GITHUB_OUTPUT:
+      version, pyversion, prerelease.
 
   guard.py published --dir release --version 0.11.0 [--sums-url URL]
       A published file never changes. For each built file, looks it up where it may already be: PyPI, the npm
       registry and the website's SHA256SUMS (the same bytes are served there). Absent: publish it. Present with the same
       bytes: skip it, so a release whose run failed halfway can be re-run. Present with other bytes: fail; the fix is a
-      new version, never a re-upload. Prints KEY=VALUE lines: pypi=publish|skip, npm=publish|skip.
+      new version, never a re-upload. Prints KEY=VALUE lines: pypi=publish|skip, npm=publish|skip, npm_tag=<dist-tag>.
 
   guard.py published --integrations --dir release-integrations --version 0.11.0
       The same for the integration packages (scripts/publish/build-integrations.sh): every package of integrations/
       must have been built, and each file is looked up on npm or PyPI by the name it carries. Prints pypi=publish|skip,
-      npm=publish|skip and npm_pending=<the tarballs not on npm yet, space-separated>.
+      npm=publish|skip, npm_pending=<the tarballs not on npm yet, space-separated> and npm_tags=<name>=<dist-tag> ....
+
+  guard.py dist-tags --version 0.11.0 NAME...
+      The npm dist-tag each package publishes this version under: `latest` for a final version; for a release candidate
+      `next` when the package already has a final version, else `latest`. Prints npm_tags=<name>=<dist-tag> ....
 
 The CLI and the image have their own guards: GoReleaser refuses to upload over an existing release asset, and
 release-image.yml refuses a tag that is already in the registry.
@@ -39,7 +45,22 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$")
 NPM_PACKAGE = "@mirabase/sdk"
+# The default of the engine image line in the Compose files; group 1 is its tag (`local` when it is built here).
+ENGINE_IMAGE = r"^  image: \$\{MIRABASE_IMAGE:-(?:ghcr\.io/mirabase/)?mirabase-engine:([^@}]+)"
 PYPI_PROJECT = "mirabase"
+# The texts that tell a reader what to install. The package READMEs ship inside the npm and PyPI packages, so a stale
+# line there is published with the version and cannot be changed afterwards.
+INSTALL_TEXT = (
+    "README*.md",
+    "docs/sdks.md",
+    "sdk/README.md",
+    "sdk-python/README.md",
+    "sdk-go/README.md",
+    "integrations/**/README.md",
+    "clients/mirabase-cli/**/README.md",
+)
+# A release candidate in either spelling: npm's 0.11.0-rc.3 or Python's 0.11.0rc3.
+CANDIDATE = re.compile(r"(?<![\d.])\d+\.\d+\.\d+(?:-rc\.\d+|rc\d+)(?!\d)")
 
 
 def fail(message: str) -> None:
@@ -110,6 +131,25 @@ def integration_versions(version: str, pyver: str) -> list[str]:
     return wrong
 
 
+def stale_install_text(version: str, pyver: str) -> list[str]:
+    """Install lines that are wrong for this tag: another release candidate, or `@next` in a final release.
+
+    A final release publishes to `latest` and leaves `next` on the last candidate, so `@next` would install that.
+    """
+    wrong = []
+    paths = sorted({path for pattern in INSTALL_TEXT for path in ROOT.glob(pattern)})
+    for path in paths:
+        relative = path.relative_to(ROOT)
+        if not path.is_file() or {"node_modules", ".sdk", "dist", ".venv"} & set(relative.parts):
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            for named in sorted(set(CANDIDATE.findall(line)) - {version, pyver}):
+                wrong.append(f"{relative}:{number}: names {named}, a release candidate other than this tag's")
+            if "-rc." not in version and "@next" in line:
+                wrong.append(f"{relative}:{number}: @next, which a final release does not move (name the package alone)")
+    return wrong
+
+
 def changelog_entry(path: str, heading: re.Pattern[str]) -> str | None:
     lines = read(path).splitlines()
     for index, line in enumerate(lines):
@@ -137,21 +177,32 @@ def versions(tag: str) -> None:
         "sdk-python/src/mirabase/_version.py": (r'^__version__ = "([^"]+)"', pyver),
         "sdk-python/pyproject.toml": (r'^version = "([^"]+)"', pyver),
         "sdk-go/version.go": (r'^const Version = "([^"]+)"', version),
+        # The API document: its version is the `@info` of the TypeSpec source, and the spec package carries the same.
+        "schema/package.json": (r'^  "version": "([^"]+)"', version),
+        "schema/developer.tsp": (r'@info\(#\{ version: "([^"]+)" \}\)', version),
+        # The MCP Registry entry of Mirabase Cloud's endpoint (.github/workflows/mcp-registry.yml publishes it).
+        "server.json": (r'^  "version": "([^"]+)"', version),
         # The image tag a checkout of this tag deploys: the chart's default and the AWS template's default.
         "deploy/helm/mirabase/Chart.yaml": (r'^appVersion: "([^"]+)"', version),
         "deploy/aws/mirabase.yaml": (r"Default: ghcr\.io/mirabase/mirabase-engine:(\S+)", version),
+        # The engine image of the two Compose files: built from this checkout (`local`), or this release's published
+        # image by tag (docs/releasing.md, step 1). The digest is pinned on main only after the image is out, so a tag
+        # still naming the previous release's image would run that engine and its migrations under this release.
+        "compose.quickstart.yml": (ENGINE_IMAGE, (version, "local")),
+        "docker-compose.yml": (ENGINE_IMAGE, (version, "local")),
     }
     for package in sorted((ROOT / "packages").glob("*/package.json")):
         expected[str(package.relative_to(ROOT))] = (r'^  "version": "([^"]+)"', version)
 
-    wrong = integration_versions(version, pyver)
+    wrong = integration_versions(version, pyver) + stale_install_text(version, pyver)
     for path, (pattern, want) in expected.items():
         if not (ROOT / path).exists():
             wrong.append(f"{path}: missing")
             continue
         have = find(pattern, path)
-        if have != want:
-            wrong.append(f"{path}: {have or 'no version found'} (want {want})")
+        accepted = want if isinstance(want, tuple) else (want,)
+        if have not in accepted:
+            wrong.append(f"{path}: {have or 'no version found'} (want {' or '.join(accepted)})")
     if wrong:
         fail(f"{tag} does not match the source:\n  " + "\n  ".join(wrong))
 
@@ -163,13 +214,13 @@ def versions(tag: str) -> None:
     for section in ("### Breaking changes", "### Migrations"):
         if section not in entry:
             fail(f"CHANGELOG.md entry {version} has no '{section}' section (write 'None' when there is nothing)")
-    if changelog_entry("sdk-go/CHANGELOG.md", re.compile(rf"^## (?:\[)?{re.escape(version)}(?:\])?\s*(?:-.*)?$")) is None:
-        fail(f"sdk-go/CHANGELOG.md has no entry for {version}")
+    # The same rule as release-go-sdk.yml (`grep -qxF "## $VERSION"`), which runs after npm and PyPI are published.
+    if changelog_entry("sdk-go/CHANGELOG.md", re.compile(rf"^## {re.escape(version)}$")) is None:
+        fail(f"sdk-go/CHANGELOG.md has no heading exactly '## {version}'")
 
     prerelease = "-rc." in version
     print(f"version={version}")
     print(f"pyversion={pyver}")
-    print(f"npm_dist_tag={'next' if prerelease else 'latest'}")
     print(f"prerelease={'true' if prerelease else 'false'}")
 
 
@@ -194,6 +245,30 @@ def digest(path: pathlib.Path, name: str) -> str:
 
 def npm_integrity(path: pathlib.Path) -> str:
     return "sha512-" + base64.b64encode(hashlib.sha512(path.read_bytes()).digest()).decode()
+
+
+def npm_dist_tag(version: str, packument: dict) -> str:
+    """The dist-tag to publish VERSION of a package under, given its packument ({} when it is not on npm yet).
+
+    A final version goes to `latest`. A release candidate goes to `next` when the package already has a final version,
+    so a plain `npm install` keeps that; a package with candidates only takes `latest`, or a plain install would keep
+    resolving the candidate its first publish tagged, however old.
+    """
+    if "-rc." not in version:
+        return "latest"
+    return "next" if any("-" not in have for have in packument.get("versions", {})) else "latest"
+
+
+def packument_of(name: str) -> dict:
+    """The npm registry's document of a package; {} when it does not exist (any other failure stops the release)."""
+    body = fetch(f"https://registry.npmjs.org/{urllib.parse.quote(name, safe='@')}")
+    return json.loads(body) if body else {}
+
+
+def dist_tags(version: str, names: list[str]) -> None:
+    if not VERSION_RE.match(version):
+        fail(f"{version} is not X.Y.Z or X.Y.Z-rc.N")
+    print("npm_tags=" + " ".join(f"{name}={npm_dist_tag(version, packument_of(name))}" for name in names))
 
 
 def packed_name(path: pathlib.Path) -> tuple[str, str]:
@@ -248,9 +323,10 @@ def published_integrations(directory: str, version: str) -> None:
                 conflicts.append(f"{path.name} is already on PyPI with other bytes")
 
     pending = []
+    tags = []
     for name, path in sorted(names.items()):
-        body = fetch(f"https://registry.npmjs.org/{urllib.parse.quote(name, safe='@')}")
-        packument = json.loads(body) if body else {}
+        packument = packument_of(name)
+        tags.append(f"{name}={npm_dist_tag(version, packument)}")
         entry = packument.get("versions", {}).get(version)
         if entry is None:
             if version in packument.get("time", {}):
@@ -264,6 +340,7 @@ def published_integrations(directory: str, version: str) -> None:
     print(f"pypi={'publish' if pypi_missing else 'skip'}")
     print(f"npm={'publish' if pending else 'skip'}")
     print(f"npm_pending={' '.join(pending)}")
+    print(f"npm_tags={' '.join(tags)}")
 
 
 def published(directory: str, version: str, sums_url: str | None) -> None:
@@ -296,11 +373,11 @@ def published(directory: str, version: str, sums_url: str | None) -> None:
         print(f"release guard: PyPI has {pyver} without {', '.join(missing_on_pypi)}; the rest will be uploaded", file=sys.stderr)
 
     # npm: the packument lists each version's tarball integrity (sha512).
-    body = fetch(f"https://registry.npmjs.org/{urllib.parse.quote(NPM_PACKAGE, safe='@')}")
-    entry = (json.loads(body).get("versions", {}).get(version) if body else None) or None
+    packument = packument_of(NPM_PACKAGE)
+    entry = packument.get("versions", {}).get(version)
     if entry is not None:
         compare("npm", tgz.name, entry["dist"]["integrity"], npm_integrity(tgz))
-    if body and version in json.loads(body).get("time", {}) and entry is None:
+    if version in packument.get("time", {}) and entry is None:
         conflicts.append(f"{NPM_PACKAGE}@{version} was published and removed; npm never accepts that version again")
 
     # The website serves the same files; its SHA256SUMS is append-only like the registries.
@@ -325,6 +402,7 @@ def published(directory: str, version: str, sums_url: str | None) -> None:
     pypi_done = all(path.name in on_pypi for path in python_files)
     print(f"pypi={'skip' if pypi_done else 'publish'}")
     print(f"npm={'skip' if entry is not None else 'publish'}")
+    print(f"npm_tag={npm_dist_tag(version, packument)}")
 
 
 def main() -> None:
@@ -337,9 +415,14 @@ def main() -> None:
     look.add_argument("--version", required=True)
     look.add_argument("--sums-url", default="")
     look.add_argument("--integrations", action="store_true", help="the integration packages, not the SDKs")
+    tag = commands.add_parser("dist-tags")
+    tag.add_argument("--version", required=True)
+    tag.add_argument("names", nargs="+")
     args = parser.parse_args()
     if args.command == "versions":
         versions(args.tag)
+    elif args.command == "dist-tags":
+        dist_tags(args.version, args.names)
     elif args.integrations:
         published_integrations(args.dir, args.version)
     else:

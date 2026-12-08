@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The checks CI runs for lint, in parallel: Biome, workspace versions and module boundaries (TypeScript and
-# JavaScript), gofmt and go vet (CLI), and a Python syntax check (SDK). Run it by hand or from the pre-commit hook.
+# JavaScript), gofmt and go vet (CLI and Go SDK), and a Python syntax check (SDK). Run it by hand or from the pre-commit
+# hook.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
@@ -13,6 +14,8 @@ run "biome, versions, boundaries" pnpm -s lint
 if command -v go >/dev/null 2>&1; then
   run "gofmt" bash -c 'out=$(cd clients/mirabase-cli && gofmt -l .); [ -z "$out" ] || { echo "gofmt: $out"; exit 1; }'
   run "go vet" bash -c 'cd clients/mirabase-cli && go vet ./...'
+  run "gofmt (sdk-go)" bash -c 'out=$(cd sdk-go && gofmt -l .); [ -z "$out" ] || { echo "gofmt: $out"; exit 1; }'
+  run "go vet (sdk-go)" bash -c 'cd sdk-go && go vet ./...'
 fi
 if command -v python3 >/dev/null 2>&1; then
   run "python compileall" python3 -m compileall -q sdk-python/src sdk-python/tests

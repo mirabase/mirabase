@@ -1,10 +1,12 @@
-# Release workflow for the Go SDK. Only release.yml calls it, after the TypeScript and Python SDKs are published and
-# after its own checks (the tag is on main and names every version). It cannot be started by hand: a tag pushed here
-# is served by the Go module proxy for that version for ever.
+# Release workflow for the Go modules: the Go SDK, and the CLI for `go install`. Only release.yml calls it, after the
+# TypeScript and Python SDKs are published and after its own checks (the tag is on main and names every version). It
+# cannot be started by hand: a tag pushed here is served by the Go module proxy for that version for ever.
 #
-# Go modules need no registry upload: a release is a git tag `sdk-go/vX.Y.Z` (the module lives in a subdirectory,
-# so the tag carries that prefix). The proxy and pkg.go.dev pick the tag up on the first request; the last step makes
-# that request so the version is cached and listed right away.
+# Go modules need no registry upload: a release is a git tag per module, `sdk-go/vX.Y.Z` and
+# `clients/mirabase-cli/vX.Y.Z` (each module lives in a subdirectory, so its tag carries that prefix). The proxy and
+# pkg.go.dev pick a tag up on the first request; the last step makes that request so the version is cached and listed
+# right away. The CLI's binaries are GoReleaser's (release.yml, job `cli`); its tag only lets
+# `go install github.com/<owner>/mirabase/clients/mirabase-cli/cmd/mirabase@vX.Y.Z` find this version.
 name: release-go-sdk
 
 on:
@@ -52,20 +54,34 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test -race -count=1 ./...
+      # go install refuses a module whose go.mod has a replace directive; CI tested the CLI on this commit.
+      - name: The CLI module can be installed with go install
+        working-directory: clients/mirabase-cli
+        run: |
+          if grep -Eq '^[[:space:]]*replace([[:space:](]|$)' go.mod; then
+            echo "clients/mirabase-cli/go.mod has a replace directive; go install would refuse the module" >&2
+            exit 1
+          fi
       - name: Tag
+        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="sdk-go/v$VERSION"
-          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            if [ "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA" ]; then
-              echo "$tag already points at this commit (a re-run)"
-              exit 0
+          for tag in "sdk-go/v$VERSION" "clients/mirabase-cli/v$VERSION"; do
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              if [ "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA" ]; then
+                echo "$tag already points at this commit (a re-run)"
+                continue
+              fi
+              echo "$tag already exists on another commit; a released version never moves" >&2
+              exit 1
             fi
-            echo "$tag already exists on another commit; a released version never moves" >&2
-            exit 1
-          fi
-          git tag "$tag" "$GITHUB_SHA"
-          git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "$tag"
+            git tag "$tag" "$GITHUB_SHA"
+            git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "$tag"
+          done
       - name: Warm the module proxy
-        run: GOPROXY=https://proxy.golang.org GOFLAGS=-mod=mod go list -m "$(go list -m)@v$VERSION"
+        working-directory: .
+        run: |
+          for dir in sdk-go clients/mirabase-cli; do
+            (cd "$dir" && GOPROXY=https://proxy.golang.org GOFLAGS=-mod=mod go list -m "$(go list -m)@v$VERSION")
+          done

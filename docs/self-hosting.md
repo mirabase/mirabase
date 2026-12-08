@@ -4,7 +4,7 @@ Run Mirabase on your own machine or servers. One container image serves every de
 
 | Deployment | Runs | For |
 |---|---|---|
-| [Starter](#starter) | The engine, PostgreSQL, a small local embedding model and a stand-in answer model. Originals on a local volume, search inside PostgreSQL. | Trying Mirabase and development. Not for real data |
+| [Starter](#starter) | The engine, PostgreSQL and a small local embedding model; the answer model is the one you choose. Originals on a local volume, search inside PostgreSQL. | Trying Mirabase and development. Not for real data |
 | [Docker Compose](#docker-compose-one-machine) | The engine, PostgreSQL, Qdrant (vector index), SeaweedFS (S3-compatible object store), a small local embedding model, an optional TLS proxy | A small team on one machine |
 | [Kubernetes](#kubernetes) | API and worker replicas; the database, vector index and object store you already run; the model endpoints you name | A company with a platform team |
 | [AWS](#aws) | ECS Fargate, RDS PostgreSQL, S3, a load balancer; the model endpoints you name | A team that wants its own AWS account |
@@ -25,7 +25,7 @@ For the starter and the one-machine Compose stack. `./scripts/self-host.sh docto
 
 | | Needed | Why |
 |---|---|---|
-| Machine | macOS on Apple Silicon or Intel, or Linux on amd64 or arm64. On Windows, use WSL2 with Docker Desktop's WSL integration and run every command inside WSL; native PowerShell is not supported (the scripts are Bash). | Every image in the stack is published for amd64 and arm64. We test on macOS arm64 and Linux amd64. |
+| Machine | macOS on Apple Silicon or Intel, or Linux on amd64 or arm64. On Windows, use WSL2 with Docker Desktop's WSL integration and run every command inside WSL. Clone inside the WSL file system (for example `~/mirabase`) with WSL's own `git`. A clone that Git for Windows made before the repository fixed its line endings (`.gitattributes`) gives the scripts Windows line endings, and PostgreSQL's first start and the model download then fail; after `git pull`, `git rm --cached -r -q . && git reset --hard` rewrites them, and also discards uncommitted changes. Without WSL, the starter's Compose commands work in PowerShell, and [Windows without WSL](configuration.md#windows-without-wsl) gives the PowerShell form of the `eval` line and sets up the models with one container command; the other scripts and the documentation's `curl` examples are Bash. | Every image in the stack is published for amd64 and arm64. We test on macOS arm64 and Linux amd64. Windows: one outside report for the starter; not run by maintainers or in CI. |
 | Docker | Docker Engine 20.10 or newer with Docker Compose 2.24 or newer. Docker Desktop, OrbStack and Colima include both; on a Linux server install `docker-ce` and `docker-compose-plugin`. | `host.docker.internal` on Linux needs Engine 20.10; `up --wait` and optional `env_file` entries need Compose 2.24. |
 | Memory | 6 GiB for Docker with the bundled embedding model; 4 GiB with `MIRABASE_EMBEDDING=hash` or a hosted embedder; 8 GiB when you upload Office files and PDFs in bulk. The Docker Desktop default is often half of the machine's memory. | The embedding model takes about 1.5 GiB; parsing takes up to 1 GiB per document, two at a time. [Sizing](#sizing) has the measurements. |
 | Disk | 12 GB free before the first start. | The engine image is 2.05 GB and building it keeps a few GB of cache; the other images are 1.2 GB and the embedding model 0.6 GB. |
@@ -37,9 +37,9 @@ No Node.js, Python or database on the host: everything runs in containers.
 
 ## Starter
 
-The starter (`compose.quickstart.yml`) runs four containers: the engine, PostgreSQL, a small embedding model, so that search ranks by meaning, and a stand-in answer model, so that answers and memories work without a model key. [What you need](#what-you-need) lists the prerequisites: Git and Docker, nothing else.
+The starter (`compose.quickstart.yml`) runs the engine, PostgreSQL and a small embedding model, so that search ranks by meaning with no key. It chooses no answer model: until you choose one ([A model for answers and memories](#a-model-for-answers-and-memories)), answers return `503 answer_not_configured` and no memories are extracted. A fourth container, a stand-in for a model, stays idle unless you ask for it by name. [What you need](#what-you-need) lists the prerequisites: Git and Docker, nothing else.
 
-> **The starter is for trying Mirabase, not for real data.** Its database passwords are fixed and written in `compose.quickstart.yml`, and the API and its signed upload URLs are plain HTTP. It publishes only on `127.0.0.1`; keep it that way, and do not put it behind a public address. Its data does not move to the one-machine stack ([below](#from-the-starter-to-the-one-machine-stack)).
+> **The starter is for trying Mirabase, not for real data.** Its database passwords are fixed and written in `compose.quickstart.yml`, and the API and its signed upload URLs are plain HTTP. It publishes only on `127.0.0.1`; keep it that way, and do not put it behind a public address. Only its files move to the one-machine stack, by export and import; memories, conversations and version history stay behind ([below](#from-the-starter-to-the-one-machine-stack)).
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
@@ -66,22 +66,69 @@ On its first start the engine (`dist/starter/main.js`) does what the [manual ste
 | `MIRABASE_SEARCH_PROJECTION_STORE` | `pg` | Search projections in PostgreSQL. |
 | `MIRABASE_PG_DENSE_SEARCH` | `on` | Exact dense search over those projections, in the engine process. |
 | `MIRABASE_EMBEDDING` | `local`, the `embeddings` service | Qwen3-Embedding-0.6B (Apache-2.0, 1024 dimensions) served by llama.cpp on the CPU. `MIRABASE_EMBEDDING=hash` in `.env` turns it off: no download, about 1.5 GiB less memory, and search ranks by shared words instead of by meaning. |
-| `LLM_*` | the stand-in model | `examples/stub-model`: quotes the best matching sentence and, with `STUB_MODEL_DOCUMENTS=on`, keeps each sentence of a file as a memory. Not a language model. |
+| `LLM_*` | not set | No answer model is chosen for you: `./scripts/setup-models.sh` asks which one to use ([below](#a-model-for-answers-and-memories)). `--provider stand-in` connects `examples/stub-model`, which is **not a language model**: it quotes the best matching sentence as the answer and copies the first few sentences of prose in a file as its memories. Enough for the demo and the examples; not for your own files. |
 
 **Limits.** One engine process on one machine, and one disk with no replication. Exact dense search scores every chunk in the query's scope: in our test on an Apple M-series laptop with 1,024-dimension vectors, a warm query took tens of milliseconds at 50,000 chunks; the first query after a start reads and parses the vectors once and takes seconds, and the cache holds about 4 KB per chunk. A scope larger than `MIRABASE_PG_DENSE_MAX_POINTS` (50,000 by default) fails the dense branch and search reports a degraded, text-only result. Past that, move to [Docker Compose](#docker-compose-one-machine) with the vector index.
 
-**A real model.** Export one provider key, or run Ollama, and let the setup command do the rest:
+### Importing a folder
+
+Choose the models first (below), then import. What to expect on a laptop:
+
+- **The embedding model sets the pace.** The bundled model runs on the CPU, so a folder of notes takes minutes to tens of minutes to become searchable by meaning. Each file is searchable by its words as soon as it is written. `GET /v2/spaces/{id}/processing` shows what is queued, running and done.
+- **Search keeps working during the import.** Query vectors go ahead of indexing. When one still takes longer than `MIRABASE_QUERY_EMBED_WAIT_MS` (2500 on the starter), the request is answered from word matches alone and its response has `partial: true`; ask again later for results by meaning. `"tier": "fast"` on a search or context request skips the model steps altogether.
+- **To import faster**, point the engine at a faster embedder before you import. Docker on macOS cannot give the bundled model the GPU, but Ollama on the Mac itself uses it: `ollama pull` an embedding model, then `./scripts/setup-models.sh --embedding ollama` (it asks which model when there are several, and measures the vector size with a live call). A hosted embedder works too (`--embedding openai` or `dashscope`), and so does any OpenAI-compatible embedding server through `MIRABASE_EMBED_URL` ([Configuration](configuration.md#models)). Changing the embedder later re-embeds everything.
+- **What is left out.** `mirabase sync` and a mount leave out version-control directories, app state such as `.obsidian/`, temporary files and likely secrets by default, and follow a `.mirabaseignore` file ([SDKs and CLI](sdks.md#what-sync-leaves-out)).
+- **Identical files stay separate.** A path is an identity: two paths with the same bytes are two files, each with its history. A context pack keeps one copy of identical text and flags it as `duplicate`.
+
+### A model for answers and memories
+
+Export one provider key, or run Ollama, and let the setup command do the rest:
 
 ```bash
 export OPENAI_API_KEY=...        # or ANTHROPIC_API_KEY, GEMINI_API_KEY, DASHSCOPE_API_KEY, OPENROUTER_API_KEY, …
 ./scripts/setup-models.sh
 ```
 
-It writes the settings to `.env` next to `compose.quickstart.yml` (every variable in that file reaches the engine), restarts the engine and checks each model with a live call. [Configuration](configuration.md#models) lists what it finds, what each provider turns on, and the lines to write by hand instead. Pick the embedder before you write data: changing it re-embeds existing content in the background.
+It lists what it found and asks which one to use (no model, and the stand-in, are on the list, each labelled as what it is), writes the settings to `.env` next to `compose.quickstart.yml` (every variable in that file reaches the engine), restarts the engine and checks each model with a live call. Files you stored before a model was connected have no memories yet, and files processed by the stand-in keep the sentences it copied; the command says how many there are and offers to extract their memories with the new model, which you can also do later:
+
+```bash
+docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill   # one model call per file, in the background
+```
+ [Configuration](configuration.md#models) lists what it finds, what each provider turns on, and the lines to write by hand instead. Pick the embedder before you write data: changing it re-embeds existing content in the background.
 
 ### From the starter to the one-machine stack
 
-Starter data does not carry over. The two stacks keep originals in different places (a directory, an object store) under names derived from different secrets, and index vectors in different stores. To move, export each Space as an archive from the starter, start the one-machine stack, and import the archive there ([Exports and imports](api.md)); or write your files to the new stack again. Stop the starter first, since both publish port 4010.
+Starter data does not carry over as it is. The two stacks keep originals in different places (a directory, an object store) under names derived from different secrets, and index vectors in different stores. What moves is each Space's files, at their paths, in their latest version, through an export and an import ([API reference](https://mirabase.io/developers/sync#export)). For each Space (the commands use `default`; put the Space's id there for the others):
+
+1. **With the starter running** and its `env` line evaluated ([above](#starter)), export the Space and download the archive at once: the download URL lasts at most 5 minutes and points at the starter.
+   ```bash
+   auth="Authorization: Bearer $MIRABASE_API_KEY"
+   job=$(curl -fsS -X POST "$MIRABASE_API_URL/v2/spaces/default/exports" -H "$auth" | jq -r .job_id)
+   while :; do status=$(curl -fsS "$MIRABASE_API_URL/v2/jobs/$job" -H "$auth" | jq -r .status)
+     case $status in queued|running) sleep 2 ;; *) break ;; esac; done
+   echo "$status"   # succeeded
+   curl -fsS -o export.tar "$(curl -fsS "$MIRABASE_API_URL/v2/jobs/$job/content-url" -H "$auth" | jq -r .url)"
+   ```
+2. Stop the starter (both stacks publish port 4010), start the one-machine stack and load its key (`eval "$(./scripts/self-host.sh client-env)"`).
+3. Put the archive in the new Space as a file. `PUT` takes up to 16 MiB; a larger archive goes through `uploads`.
+   ```bash
+   auth="Authorization: Bearer $MIRABASE_API_KEY"
+   archive=$(curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/transfer/export.tar" -H "$auth" \
+     -H "Content-Type: application/x-tar" --data-binary @export.tar | jq -r .entry.id)
+   ```
+4. Import it to the same paths and wait for the job. Check its `result` (`created`, `failed`, and `failures` by member index), then move `/transfer/export.tar` to the trash.
+   ```bash
+   job=$(curl -fsS -X POST "$MIRABASE_API_URL/v2/spaces/default/imports" -H "$auth" -H "Content-Type: application/json" \
+     -d "{\"source_entry_id\": \"$archive\", \"path\": \"/\"}" | jq -r .job_id)
+   while :; do status=$(curl -fsS "$MIRABASE_API_URL/v2/jobs/$job" -H "$auth" | jq -r .status)
+     case $status in queued|running) sleep 2 ;; *) break ;; esac; done
+   curl -fsS "$MIRABASE_API_URL/v2/jobs/$job" -H "$auth" | jq '{status, result}'
+   curl -fsS -X DELETE "$MIRABASE_API_URL/v2/spaces/default/files?path=/transfer/export.tar" -H "$auth"
+   ```
+
+**What does not move.** Texts, web pages and conversations added through `ingest` (they have no path), memories of every scope, earlier versions of each file, the trash, and each file's `metadata`, `occurred_at` and `memory_exclude`. The new stack distills the imported files again, so memories come back under new ids and without their review history: one you had rejected or forgotten can return, and a file you had kept out of memory is distilled. A file over 16 MiB in the archive is not imported (`payload_too_large` in `result.failures`).
+
+**Or with the CLI** ([SDKs and CLI](sdks.md)), which also moves files over 16 MiB and needs no archive: `mirabase pull ./space --space default` against the starter, then, against the new stack, `mirabase sync ./space --space default --once` and `mirabase branch merge <the branch it reports> --message "from the starter" --space default`. Sync leaves out what its ignore rules match, credential-like files such as `.env` and `*.pem` included; to move one, add a `!` rule for it to `.mirabaseignore` in `./space`. Either way only files move, as above. You can also write your files to the new stack again.
 
 `./scripts/self-host.sh backup --starter` copies both volumes together (`pgdata` and `storage`, which holds the originals, the secrets and the root key); see [Backups](#backups). `down` keeps the volumes; `down -v` deletes them, the API key included.
 
@@ -131,11 +178,13 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 - **Configuration** is `.self-host/engine.env`, written once and then yours to edit; run `docker compose up -d --wait` after a change (`./scripts/self-host.sh up` after a change to the embedding settings: it copies the two that the model download step reads into `.self-host/embed.env`). `./scripts/self-host.sh models` writes the model settings at its end. Without an LLM, files, versions, branches and search by meaning work; answers and memory distillation do not.
 - **Embedding model.** `init` configures the bundled model (Qwen3-Embedding-0.6B, 1024 dimensions, on the CPU). To use a hosted one instead, decide **before you load data**: `./scripts/self-host.sh models --embedding openai` (or `dashscope`), or the lines in [Configuration](configuration.md#by-hand). **A model with another vector size fails at startup** until you also set `MIRABASE_EMBED_DIM` and new names in `MIRABASE_QDRANT_COLLECTION` and `MIRABASE_QDRANT_CENTROID_COLLECTION`: the existing collections were created for 1024 dimensions. `MIRABASE_EMBEDDING=hash` in `.env` before the first `init` chooses the offline embedder and skips the download.
 - **Defaults you can change in `.env`**: container logs are capped at 5 files of 20 MB per service, and each service has a memory limit: `MIRABASE_ENGINE_MEMORY` (4g), `MIRABASE_PG_MEMORY` (2g), `MIRABASE_QDRANT_MEMORY` (2g), `MIRABASE_EMBED_MEMORY` (2g), `MIRABASE_OBJECTS_MEMORY` (1g). A container that reaches its limit is restarted instead of taking the machine down; raise the limit when `docker compose ps` shows restarts.
-- **Model servers on this machine** (Ollama, LM Studio, a local embedding server) are `http://host.docker.internal:<port>` from the engine. On Docker Desktop that reaches a server listening on `127.0.0.1`. **On Linux it does not**: the name is the address of Docker's bridge (usually `172.17.0.1`; `docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'` prints it), and a server that listens on `127.0.0.1` only, as Ollama does by default, refuses the connection. Make the server listen on that address: for Ollama set `OLLAMA_HOST=172.17.0.1` in its service (`systemctl edit ollama`, `Environment="OLLAMA_HOST=172.17.0.1"`, then `systemctl restart ollama`) and run `OLLAMA_HOST=172.17.0.1 ./scripts/self-host.sh models`. Do not use `0.0.0.0` unless a firewall closes the port to your network: Ollama has no authentication. `setup-models.sh` checks from inside the engine's container that it can reach Ollama before it writes anything.
+- **The engine image** is `MIRABASE_IMAGE` in `.env`. Unset, the Compose files start their own default: the published image of the release you checked out, or, in the first release and on `main` before it, `mirabase-engine:local`, built from the checkout. To run an image built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and start with `docker compose up -d --build --wait`. To run another published version, set `MIRABASE_IMAGE=ghcr.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (the digest from its release notes) and `docker pull` that reference before `up`: Compose files that build the image never pull (`pull_policy: never`).
+- **TLS proxy ports**: `MIRABASE_HTTP_PORT` and `MIRABASE_HTTPS_PORT` in `.env` (80 and 443) are the host ports of the proxy below. Let's Encrypt must still reach ports 80 and 443 from the internet, so change them only when a router or firewall forwards those two ports to the new ones.
+- **Model servers on this machine** (Ollama, LM Studio, a local embedding server) are `http://host.docker.internal:<port>` from the engine. On Docker Desktop that reaches a server listening on `127.0.0.1`. **On Linux it does not**: the name is the address of Docker's bridge (usually `172.17.0.1`; `docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'` prints it), and a server that listens on `127.0.0.1` only, as Ollama does by default, refuses the connection. Make the server listen on that address: for Ollama set `OLLAMA_HOST=172.17.0.1` in its service (`systemctl edit ollama`, `Environment="OLLAMA_HOST=172.17.0.1"`, then `systemctl restart ollama`) and run `OLLAMA_HOST=172.17.0.1 ./scripts/self-host.sh models`. Do not use `0.0.0.0` unless a firewall closes the port to your network: Ollama has no authentication. `setup-models.sh` checks from inside the engine's container that it can reach Ollama before it writes anything. Ollama also needs a context of 16384 tokens or more, which is not its default on most machines: [Ollama](configuration.md#ollama) has the settings, and `setup-models.sh` checks it with one prompt of about 6,000 tokens.
 - **Root key file.** `.self-host/root-key.json` is the key as `bootstrap` printed it; `up` copies the address and the token into `.self-host/client.env` (rewritten on every `up`) for `client-env`. Both are readable only by you.
 - **Secrets** in `.self-host/` are generated once and never overwritten. Back the directory up with your data: `MIRABASE_OBJECT_STORE_KEY_SECRET` derives object names and must not change.
 - **Keys**: rotate the root key, or get a new one if it is lost, as [Keys](#keys) says.
-- **Network**: two ports are published, both on loopback only: the API on `127.0.0.1:4010`, and the object store's S3 port on `127.0.0.1:8333` for signed upload and download URLs. Inside Compose, the databases and the model server are on networks with no route out, and the object store's unauthenticated internal listeners are bound to its own loopback.
+- **Network**: two ports are published, both on loopback only: the API on `127.0.0.1:4010`, and the object store's S3 port on `127.0.0.1:8333` for signed upload and download URLs. Inside Compose, the databases and the model server are on networks with no route out, and the object store's unauthenticated internal listeners are bound to its own loopback. Its S3 gateway also has a gRPC port, reachable from the containers on its networks, whose admin services refuse every call without a token signed with the key in `.self-host/objects.env`.
 - **A domain with automatic certificates.** Put two names in `.env` at the repository root **before the first `init`**, both resolving to this machine, with ports 80 and 443 reaching it:
 
   ```dotenv
@@ -144,6 +193,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
   ```
 
   `init` then writes `MIRABASE_PUBLIC_BASE_URL=https://kb.example.com` and `MIRABASE_OBJECT_STORE_PUBLIC_ENDPOINT=https://objects.kb.example.com` into `.self-host/engine.env`, and `up` starts the `tls` profile: a Caddy proxy that obtains both certificates and forwards the first name to the API and the second to the object store (`deploy/caddy/Caddyfile`). The second name is what uploads over 16 MiB and signed downloads use. If you add the domain to an existing deployment, set those two lines in `.self-host/engine.env` yourself and run `up`.
+- **A reverse proxy you already run** (nginx, Traefik, Caddy) instead of the bundled one: leave `MIRABASE_DOMAIN` unset, so `up` does not start the `tls` profile. Proxy the API's name to `http://127.0.0.1:4010`, and the objects name to `https://127.0.0.1:8333` with the server name `objects`, trusting `.self-host/certs/ca.crt` and passing the `Host` header unchanged (signed URLs sign the public name; `deploy/caddy/Caddyfile` does the same). Then set `MIRABASE_PUBLIC_BASE_URL` and `MIRABASE_OBJECT_STORE_PUBLIC_ENDPOINT` in `.self-host/engine.env` to the two public `https://` addresses and run `./scripts/self-host.sh up`.
 - **Certificates inside the stack.** `init` creates a private certificate authority, restricted by name constraints to this stack's names (`objects`, `qdrant`, `localhost`, `127.0.0.1`), and signs one server certificate for the object store and the vector index. The authority's key stays in `.self-host/ca/` (readable only by you) and is mounted into no container. Clients on this machine that upload large files trust `.self-host/certs/ca.crt` (`curl --cacert`, `NODE_EXTRA_CA_CERTS`); trust it for those programs only, not system-wide. `up` renews the server certificate in its last 30 days; `./scripts/self-host.sh rotate-certs` does it on demand, and `rotate-certs --authority` replaces the authority as well (it is valid for five years; `up` and `doctor` warn in its last 30 days). Both print the command that restarts the services holding the old files: the object store and the vector index for a server certificate, also the engine and the TLS proxy for a new authority.
 - **Large files and signed URLs.** Uploads over 16 MiB hand the client part URLs signed for the object store. Without a domain, `init` sets `MIRABASE_OBJECT_STORE_PUBLIC_ENDPOINT=https://localhost:8333`, so clients on this machine can upload. For clients elsewhere, use the domain setup above. Signed download URLs (`content-url`, export downloads) use the same public address; files can also be read through the API (`GET .../files?path=…`, which supports `Range`). Files up to 16 MiB are written and read through the API and need none of this. `./scripts/self-host-smoke.sh` exercises the whole path: an agent key, a write, a search and a 20 MiB upload.
 - **Upgrading**: see [Upgrading](#upgrading); in short, `./scripts/self-host.sh backup`, update, `docker compose up -d --wait`.
@@ -190,7 +240,7 @@ flowchart TB
   classDef accent fill:#e3e7ee,stroke:#27486f,stroke-width:2px,color:#141414
 ```
 
-Each release publishes the image as `ghcr.io/mirabase/mirabase-engine` (amd64 and arm64, signed; tags `X.Y.Z`, `X.Y`, `latest`); deploy by digest. Until the first release there is no published image: the Compose files build it from your checkout, and for Kubernetes and AWS you build it and push it to a registry of your own (the image settings below are marked "required until the first release").
+Each release publishes the image as `ghcr.io/mirabase/mirabase-engine` (amd64 and arm64, signed; tags `X.Y.Z`, `X.Y`, `latest`); deploy by digest (on Compose, with `MIRABASE_IMAGE`: see "The engine image" above). Until the first release there is no published image: the Compose files build it from your checkout, and for Kubernetes and AWS you build it and push it to a registry of your own (the image settings below are marked "required until the first release").
 The image is published by `.github/workflows/release-image.yml` as part of a release.
 
 A self-hosted engine has no web console, sign-up or billing; you manage access with API keys. See [Open source and Mirabase Cloud](editions.md).
@@ -212,8 +262,23 @@ The chart in `deploy/helm/mirabase` installs API and worker Deployments from one
 
 Two shapes:
 
-- **Default (`values.yaml`)**: an S3-compatible object store and a vector index (Qdrant), for more than one node. Both addresses must be `https`: the engine refuses a vector index over plain `http` unless it is on loopback, and the S3 driver refuses any endpoint that is not `https`. An in-cluster Qdrant or MinIO on `http://name:port` is therefore refused at startup; give them a certificate (for a private certificate authority, mount it and set `NODE_EXTRA_CA_CERTS`), or use managed services.
-- **Minimal (`values-minimal.yaml`)**: PostgreSQL only, like the [starter](#starter). Originals are files on one PersistentVolumeClaim shared by the API and worker pods, and semantic search is exact, inside PostgreSQL (up to 50,000 chunks per search scope). With a `ReadWriteOnce` volume every pod runs on one node. Add `-f deploy/helm/mirabase/values-minimal.yaml` before your own values file in step 4; then step 2 needs only the database roles, the first Secret of step 3 needs no object-store and no vector-index keys, and your values file needs no `config` block. `publicBaseUrl` is required: signed upload and download URLs point back at the engine.
+- **Default (`values.yaml`)**: an S3-compatible object store and a vector index (Qdrant), for more than one node. Both addresses must be `https`: the engine refuses a vector index over plain `http` unless it is on loopback, and the S3 driver refuses any endpoint that is not `https`. An in-cluster Qdrant or MinIO on `http://name:port` is therefore refused at startup; give them a certificate, or use managed services. For a certificate from a private authority, mount the authority's certificate and set `NODE_EXTRA_CA_CERTS` in every pod of the chart (below).
+- **Minimal (`values-minimal.yaml`)**: PostgreSQL only. Originals are files on one PersistentVolumeClaim shared by the API and worker pods, and dense search is exact, inside PostgreSQL (up to 50,000 chunks per search scope), as in the [starter](#starter). Unlike the starter, the chart ships no embedding model unless you turn it on: with the default `MIRABASE_EMBEDDING: hash` search ranks by shared words until you set `embeddings.enabled=true` or name an embeddings endpoint (Models, below). With a `ReadWriteOnce` volume every pod runs on one node. Add `-f deploy/helm/mirabase/values-minimal.yaml` before your own values file in step 4; then step 2 needs only the database roles, the first Secret of step 3 needs no object-store and no vector-index keys, and your values file needs no `config` block. `publicBaseUrl` is required: signed upload and download URLs point back at the engine.
+
+**A private certificate authority.** When the object store, the vector index or PostgreSQL has a certificate signed by your own authority (an in-cluster MinIO, Qdrant or PostgreSQL operator often does; `sslmode=verify-full` checks the database's), put the authority's certificate in a ConfigMap and add it to your values file. The chart mounts it into the API, worker and migration pods and sets `NODE_EXTRA_CA_CERTS`, which Node reads when the process starts. Use `extraEnv`, not `config`: the migration Job does not read the configuration map. Create the ConfigMap before `helm install`, since the migration Job runs first:
+
+```bash
+kubectl create configmap my-ca --from-file=ca.crt=/path/to/ca.crt
+```
+
+```yaml
+extraVolumes:
+  - { name: ca, configMap: { name: my-ca } }
+extraVolumeMounts:
+  - { name: ca, mountPath: /etc/mirabase/ca, readOnly: true }
+extraEnv:
+  - { name: NODE_EXTRA_CA_CERTS, value: /etc/mirabase/ca/ca.crt }
+```
 
 The steps below are for the default shape.
 
@@ -309,13 +374,47 @@ The steps below are for the default shape.
     LLM_MODEL: your-model
     LLM_PROTOCOL: openai              # or anthropic, gemini
   ```
+
+  To embed inside the cluster instead, set `embeddings.enabled=true`: the chart runs the starter's model (Qwen3-Embedding-0.6B, 1024 dimensions, on the CPU with llama.cpp) in one pod with a 1 GiB volume claim, and points the engine at it. Its first start downloads the model (610 MiB, checked against its SHA-256) from Hugging Face or ModelScope, or from `embeddings.modelUrl`, a mirror of the same file. A CPU embeds a few chunks a second, which suits a trial or a small team, not bulk loads. An embeddings server you already run in the cluster works too, over plain `http` (the engine requires `https` for the object store and the vector index, not for model endpoints); for example a [text-embeddings-inference](https://github.com/huggingface/text-embeddings-inference) server with a 1024-dimension model:
+
+  ```yaml
+  config:
+    MIRABASE_EMBEDDING: tei
+    MIRABASE_EMBED_URL: http://text-embeddings.models.svc:80
+  ```
 - **Scaling.** API replicas scale on CPU (`api.autoscaling`). Workers claim jobs from PostgreSQL with leases, so you can change `worker.replicas` at any time. `MIRABASE_DEVELOPER_SHARED_LIMITS=on` (the chart's default) keeps rate limits correct across replicas.
 - **Secrets.** A Secret the chart creates from `secret.values` rolls the pods when it changes. After changing a Secret you manage, run `kubectl rollout restart deployment -l app.kubernetes.io/instance=mirabase`.
 - **Upgrades.** `helm upgrade` runs the new migrations before the new pods start. When a release's migrations are not backward compatible (its changelog says so), scale the API and workers to zero first.
 - **Network.** The chart refuses an Ingress without `ingress.tls` (set `ingress.allowHttp=true` only when TLS ends in front of your ingress controller). `networkPolicy.enabled=true` lets only the peers under `networkPolicy.from` (your ingress controller's namespace, for example) connect to the API pods, and nothing to the workers; your network plugin must enforce NetworkPolicy.
 - **Removal.** `helm uninstall mirabase` removes the Deployments, the Service, the Ingress, the runtime Secret if the chart created it, and, with `values-minimal.yaml`, the volume claim with the originals (back it up first). The database, the vector index, the object store and the Secrets you created stay; delete them yourself when you no longer need the data. A migration Secret the chart created from `migrationSecret.values` also stays, because the first-tenant command reads it after the install: remove it with `kubectl delete secret mirabase-migration`.
 
-The chart is rendered and validated in CI (`helm lint`, `kubeconform`), and a second CI job installs it on a kind cluster with `values-minimal.yaml` only, opens a tenant, writes a file, finds it by search and runs an upgrade (`.github/workflows/helm-kind.yml`). Other values, such as the default with an object store and a vector index, have not been run on a cluster.
+The chart is rendered and validated in CI (`helm lint`, and `kubeconform` against Kubernetes 1.28, the oldest version `Chart.yaml` accepts, and against the latest schemas), and a second CI job installs it on a kind cluster with `values-minimal.yaml` only, opens a tenant, writes a file, finds it by search and runs an upgrade, then turns on the in-chart embedding model and checks it with a live call (`.github/workflows/helm-kind.yml`). Other values, such as the default with an object store and a vector index, have not been run on a cluster.
+
+### Try it on kind
+
+To see the chart work before you plan a deployment, run the CI job's steps on your machine with [kind](https://kind.sigs.k8s.io/), Docker, `kubectl` and `helm`. **Not for production**: PostgreSQL has fixed passwords, no TLS and no volume, so its data is gone when the pod restarts. The two files under `deploy/helm/mirabase/ci/` are the ones CI uses; `helm package` leaves them out of the published chart.
+
+```bash
+kind create cluster
+docker build -f apps/mirabase-engine/Dockerfile -t mirabase-engine:ci .        # 10 to 15 minutes the first time
+kind load docker-image mirabase-engine:ci
+kubectl create configmap mirabase-initdb --from-file=deploy/quickstart/initdb/01-roles.sh
+kubectl apply -f deploy/helm/mirabase/ci/kind-postgres.yaml
+kubectl rollout status deployment/postgres --timeout=180s
+helm install mirabase deploy/helm/mirabase -f deploy/helm/mirabase/values-minimal.yaml \
+  -f deploy/helm/mirabase/ci/kind-values.yaml --set embeddings.enabled=true --wait --timeout 15m
+```
+
+`--set embeddings.enabled=true` runs the small embedding model in the cluster, so that search ranks by meaning (it downloads 610 MiB once); leave it out to rank by shared words. Then open the first tenant with the command of step 5, using the image `mirabase-engine:ci` and an empty `PULL_SECRETS='[]'` (`helm get notes mirabase` prints it filled in), and reach the API through a port forward:
+
+```bash
+kubectl port-forward service/mirabase 4010:80 &
+export MIRABASE_API_URL=http://127.0.0.1:4010
+export MIRABASE_API_KEY="$(jq -er .key.token root-key.json)"
+curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_KEY" | jq .
+```
+
+`kind delete cluster` removes all of it.
 
 ## AWS
 
@@ -426,7 +525,12 @@ cosign verify ghcr.io/mirabase/charts/mirabase:X.Y.Z \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Deploy the image by that digest (`image.tag: "X.Y.Z@sha256:…"` in the chart, `EngineImage=…@sha256:…` on AWS), so that what runs is what you verified. The CLI archives on the release come with `SHA256SUMS`; `sha256sum -c SHA256SUMS --ignore-missing` checks a download against it.
+Deploy the image by that digest (`image.tag: "X.Y.Z@sha256:…"` in the chart, `EngineImage=…@sha256:…` on AWS), so that what runs is what you verified. The CLI archives on the release come with `mirabase_X.Y.Z_SHA256SUMS` and a build provenance attestation each. To check a download:
+
+```bash
+sha256sum -c mirabase_X.Y.Z_SHA256SUMS --ignore-missing   # shasum -a 256 -c … on macOS
+gh attestation verify mirabase_X.Y.Z_darwin_arm64.tar.gz --repo mirabase/mirabase
+```
 
 ## Manual Docker deployment
 
@@ -610,6 +714,7 @@ your parsing load sets the real numbers.
 | First build | 10 to 15 minutes, mostly downloading system and npm packages | |
 | Later starts | starter 12 s, one-machine stack 33 s (`self-host.sh up`, image built, model downloaded) | |
 | Embedding on the CPU | 8 chunks of 250 tokens in 1 s with 4 threads on the same laptop; expect several times slower on a small cloud VM | bulk imports of many thousands of files go faster with a hosted embedder or a GPU server |
+| Embedding on other machines | an outside report from Docker Desktop on Windows: about 360 tokens per second, one chunk at a time, and about 3.5 minutes to index 220 KB of Markdown | choose a hosted embedder or a GPU before a bulk import ([Choosing models](configuration.md#choosing-models)) |
 | Backup and restore | `self-host.sh backup` 32 s and `restore` 43 s with a few test files; both stop the stack for that time | |
 
 A slow queue needs more worker loops (`MIRABASE_WORKERS`, with `MIRABASE_DB_POOL_SIZE` at least the sum of the three
@@ -664,6 +769,9 @@ Request logs of the API are also kept in the database for
   in it (files, versions, memories, vectors and originals, the rest in the background). The text of search queries is
   kept in retrieval traces for `MIRABASE_DEVELOPER_TRACE_QUERY_RETENTION_DAYS` (the request log retention by default)
   and then cleared.
+- **Stored content and agents.** Files, saved pages and conversations in a Space can carry instructions aimed at the
+  agents that read them, and what they say can become memory. [Security model](security-model.md) lists what the
+  engine labels and checks, what it leaves to you, and the key and Space settings to use.
 
 ## Backups
 
@@ -705,16 +813,28 @@ Use the snapshots of the services you run: the database (RDS snapshots or point-
 4. Run the new version's migrations with the new image (`node dist/migrate.js`).
 5. Start the engine processes on the new image and check `/ready` before sending traffic.
 
-On the starter and the one-machine Compose stack those steps are three commands. From the first release on, the engine image is published and the Compose files name it, so an upgrade does not build anything:
+On the starter and the one-machine Compose stack those steps are a few commands. On the one-machine stack, read "The vector index and the object store" below before you run them: a release that moves Qdrant to a newer minor version needs a step first. From the second release on, a release's Compose files name its published image, so an upgrade does not build anything:
 
 ```bash
 ./scripts/self-host.sh backup                 # step 3 (add --starter for the starter)
-git pull                                      # the Compose files and scripts of the new release, which name its image
+git fetch --tags && git checkout vX.Y.Z       # the Compose files and scripts of that release, which name its image
+./scripts/self-host.sh init                   # one-machine stack: writes the files in .self-host/ a release adds, changes none
 docker compose pull engine && docker compose up -d --wait     # steps 2, 4 and 5: the `migrate` service runs before the engine starts
 ./scripts/self-host.sh doctor
 ```
 
-(The starter: `docker compose -f compose.quickstart.yml pull engine && docker compose -f compose.quickstart.yml up -d --wait`; its engine migrates on start.) Until the first release there is no published image: after `git pull`, run `docker compose up -d --build --wait` instead, which rebuilds the image from the checkout.
+(The starter: `docker compose -f compose.quickstart.yml pull engine && docker compose -f compose.quickstart.yml up -d --wait`; its engine migrates on start.) Check out the release's tag, not `main`: between releases, `main` can name an older or a newer image than its scripts expect. The Compose files of the first release (and of `main` before it) build the image from the checkout: for those, run `docker compose up -d --build --wait` instead of the `pull` line, which rebuilds it.
+
+**The vector index and the object store of the one-machine stack.** `docker-compose.yml` names the Qdrant and SeaweedFS images by digest, and a release can move them to newer versions. Qdrant converts its data only from the previous minor version, so a single node cannot skip one: before the `docker compose pull engine` line, start the latest patch release of every minor version in between, one after the other. Releases up to 0.11.0-rc.3 ran Qdrant 1.12; the current file names 1.20:
+
+```bash
+docker compose stop engine
+for v in v1.13.6 v1.14.1 v1.15.5 v1.16.3 v1.17.1 v1.18.3 v1.19.2; do
+  MIRABASE_QDRANT_IMAGE=qdrant/qdrant:$v docker compose up -d --wait qdrant || break
+done
+```
+
+If one of them does not start, stop there: `docker compose logs qdrant` says why, and the backup holds the data from before. The same change moved SeaweedFS from 3.80 to 4.57, a new major version, and gave it a signing key (`.self-host/objects.env`, written by `init`); its volume is in the backup too. To go back to the previous versions, check out the previous release and restore the backup with its `./scripts/self-host.sh restore`.
 
 A starter installed with `scripts/install.sh` is not a Git clone. Run the installer again in its parent directory with the new release, for example `MIRABASE_VERSION=0.12.0 sh mirabase/scripts/install.sh`: it runs `self-host.sh backup --starter` with the installed release first and stops if that fails, downloads the new release, keeps `.env`, moves the previous files (with the backup under their `backup/`) to `mirabase.previous-<old version>`, and starts the new release on the same volumes. To go back, restore that backup with the previous release's `scripts/self-host.sh restore --starter`.
 

@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-# spec sha256 fa6afde75cb7130da31293fd3f0f0b2a80c01e766acdefc27785ca0d334179e8
+# spec sha256 e82bcf5b6339b5b6b062b7970fb7229f63f66cd73a2f8a6f857d30475fadea07
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -1446,8 +1446,10 @@ class FieldError(TypedDict):
 class FileAttributes(TypedDict):
     """What a file write can record on the file's Entry along with the bytes. Each field is optional and only the ones you
     send change: replacing a file keeps the metadata, time, and switch it already has. They apply even when the bytes
-    are unchanged and no version is created. Main only: on a branch or on a write that becomes a proposal, setting any
-    of them returns 422, because the Entry belongs to the file's owner.
+    are unchanged and no version is created. On a branch only `occurred_at` is taken: it stays with the file on the
+    branch (a write without it keeps the time the file already has there, a move or copy carries it) and lands on the
+    Entry when the branch is merged; `metadata` and `memory_exclude` on a branch return 422, set them after the merge.
+    On a write that becomes a proposal, setting any of them returns 422, because the Entry belongs to the file's owner.
     """
     occurred_at: NotRequired[str]
     metadata: NotRequired[Metadata]

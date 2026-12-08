@@ -4,8 +4,8 @@ import { join } from "node:path"
 
 import { afterEach, beforeEach, expect, test } from "vitest"
 
-import { starterApiUrl, starterBanner } from "./starter-serve.js"
-import { applySecrets, loadOrCreateSecrets, readCredentials, writeCredentials } from "./starter-state.js"
+import { starterApiUrl, starterBanner, usesStandInModel } from "./starter-serve.js"
+import { applySecrets, loadOrCreateSecrets, readCredentials, readSecrets, writeCredentials } from "./starter-state.js"
 
 let dir: string
 
@@ -24,6 +24,13 @@ test("secrets are generated once, private, and read back unchanged", async () =>
   expect((await stat(join(dir, "starter", "secrets.json"))).mode & 0o777).toBe(0o600)
   const second = await loadOrCreateSecrets(join(dir, "starter"))
   expect(second).toEqual({ secrets: first.secrets, created: false })
+})
+
+test("a side command reads the secrets without creating them", async () => {
+  expect(await readSecrets(join(dir, "starter"))).toBeUndefined()
+  await expect(stat(join(dir, "starter"))).rejects.toThrow()
+  const { secrets } = await loadOrCreateSecrets(join(dir, "starter"))
+  expect(await readSecrets(join(dir, "starter"))).toEqual(secrets)
 })
 
 test("a damaged secrets file stops the start instead of being replaced", async () => {
@@ -64,7 +71,11 @@ test("the banner never prints the whole key: a prefix on the start that created 
   expect(first).toContain("Not for real data")
   const later = starterBanner({ credentials, openedTenant: false, lockClient }, { ...env, LLM_BASE_URL: "http://stub:4414/v1", LLM_MODEL: "stub-answer" })
   expect(later).not.toContain("mb_live_secr")
-  expect(later).toContain("stand-in model")
+  expect(later).toContain("NOT a language model")
+  expect(later).toContain("./scripts/setup-models.sh")
+  expect(usesStandInModel({ LLM_BASE_URL: "http://stub:4414/v1", LLM_MODEL: "stub-answer" })).toBe(true)
+  expect(usesStandInModel({ LLM_BASE_URL: "https://api.example/v1", LLM_MODEL: "some-model" })).toBe(false)
+  expect(usesStandInModel({ LLM_MODEL: "stub-answer" })).toBe(false)
   const bundled = { MIRABASE_EMBEDDING: "local", MIRABASE_EMBED_URL: "http://embeddings:8080/v1", MIRABASE_EMBED_MODEL: "qwen3-embedding-0.6b" }
   expect(starterBanner({ credentials, openedTenant: false, lockClient }, { ...env, ...bundled })).toContain("qwen3-embedding-0.6b, running on this machine")
   expect(starterBanner({ credentials, openedTenant: false, lockClient }, { ...env, MIRABASE_EMBEDDING: "hash" })).toContain("offline (hash)")

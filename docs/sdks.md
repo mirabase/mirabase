@@ -56,25 +56,56 @@ Source in `sdk-go/`; Go 1.23 or newer, standard library only. It covers files, S
 
 ## CLI
 
-`clients/mirabase-cli` is a Go program (Go 1.27 or newer, see its `go.mod`) that mounts a Space as a directory (FUSE: macFUSE on macOS, libfuse on Linux), syncs a directory without FUSE (`mirabase sync`), and manages branches. A release candidate is on npm for macOS and Linux (amd64 and arm64): `npm install -g @mirabase/cli@next` installs it with the binary for your platform, and you run it as `mirabase` instead of `bin/mirabase` below. You can also build it from this checkout. A mount works on a branch, which it opens unless you pass `--branch`; changes reach main only when you merge that branch (`mirabase branch merge`).
+`clients/mirabase-cli` is the `mirabase` command, a Go program for macOS and Linux. It reads main without creating a branch (`mirabase ls`, `cat` and `pull`; a key that can only read is enough), syncs a directory with a Space without FUSE (`mirabase sync`, then `mirabase drain` to wait until every local write is uploaded), mounts a Space as a directory (`mirabase mount` and `unmount`), manages branches (`mirabase branch create|list|get|rename|extend|diff|checkpoint|checkpoints|rollback|merge|abandon`), saves a Git repository into a Space and restores it (`mirabase git save|restore|worktree`), and adds the MCP endpoint to an agent host (`mirabase connect <host>`, which writes no key). `mirabase help` prints the usage, `mirabase <command> --help` a command's flags, and `mirabase completion bash|zsh|fish` a shell completion script. On Windows, install and run it inside WSL 2: the npm command below installs the Linux binary there, `sync` needs nothing more, and a mount needs `fuse3` in the WSL distribution (not tested). [clients/mirabase-cli/README.md](../clients/mirabase-cli/README.md) has the commands, the exit codes of `drain` and the FUSE requirements.
 
-From the repository root, with the engine's address and key loaded as above, build it and sync a directory with the `default` Space. `sync` needs nothing else: it pulls the Space, then watches the directory and pushes your changes (`--once` stops after the first pass). Like a mount, it pushes to a branch, which it opens unless you pass `--branch`; the changes reach main when you merge it (below):
+Install it one of these ways:
+
+- npm, for macOS and Linux (arm64 and x64, Node.js 18 or newer): `npm install -g @mirabase/cli`.
+- Go 1.27.3 or newer: `go install github.com/mirabase/mirabase/clients/mirabase-cli/cmd/mirabase@latest`. It installs the newest version the release workflow has tagged (tags named clients/mirabase-cli/vX.Y.Z, so `@vX.Y.Z` pins one), or the newest commit of `main` before the first such tag.
+- From a checkout of this repository: `cd clients/mirabase-cli && go build -o bin/mirabase ./cmd/mirabase`.
+
+There is no Windows build; on Windows, `npx @mirabase/mcp install` connects agent hosts, and the SDKs work.
+
+It reads `MIRABASE_API_KEY` (required, except for `connect` and `completion`), `MIRABASE_API_URL` (Mirabase Cloud unless set), `MIRABASE_SPACE` and `MIRABASE_STATE_DIR`. With the engine's address and key loaded as above, sync a directory with the `default` Space. `sync` needs nothing else: it pulls the Space, then watches the directory and pushes your changes (`--once` stops after the first pass). It pushes to a branch, which it opens unless you pass `--branch`; the changes reach main when you merge that branch (below):
 
 ```bash
-cd clients/mirabase-cli && go build -o bin/mirabase ./cmd/mirabase
-bin/mirabase sync ~/mirabase --space default
+mirabase sync ~/mirabase --space default
 ```
 
-A mount needs FUSE (macFUSE on macOS, libfuse on Linux) and works on a branch:
+A mount needs FUSE: fuse3 (`fusermount3`) on Linux, macFUSE on macOS. FUSE-T is not supported, and mounting has not been tested on macOS yet. Like `sync`, it works on a branch:
 
 ```bash
-bin/mirabase branch list --space default
-bin/mirabase mount ~/mirabase-branch --space default   # runs until you unmount; opens a branch unless --branch is given
+mirabase branch list --space default
+mirabase mount ~/mirabase-branch --space default   # runs until you unmount; opens a branch unless --branch is given
 ```
 
-The mount logs the branch it works on. Stop it with Ctrl-C, or with `bin/mirabase unmount ~/mirabase-branch` from another shell. To bring the changes to main, run `bin/mirabase branch merge <branch> --message "..." --space default`.
+The mount logs the branch it works on. Stop it with Ctrl-C, or with `mirabase unmount ~/mirabase-branch` from another shell. To bring the changes to main, run `mirabase branch merge <branch> --message "..." --space default`. A binary built from the checkout is `bin/mirabase` in `clients/mirabase-cli`.
 
-It reads `MIRABASE_API_KEY` (required), `MIRABASE_API_URL`, `MIRABASE_SPACE` and `MIRABASE_STATE_DIR`. Run `bin/mirabase` without arguments for the full usage.
+`mirabase web` starts a local dashboard at `http://127.0.0.1:4011` (queue and usage, agent hosts and keys, Spaces and files, retrieval). It listens on this machine only and keeps the API key in memory; stop it with Ctrl-C.
+
+### What sync leaves out
+
+`sync` and a mount keep some paths on your machine only, so that an imported folder holds what somebody wrote and nothing else:
+
+| Left out by default | Patterns |
+|---|---|
+| Version control, dependencies, caches | `.git/`, `node_modules/`, `.venv/`, `__pycache__/` |
+| App and operating-system state | `.obsidian/` and `.trash/` (an Obsidian vault's settings and trash), `.DS_Store`, `Thumbs.db`, `desktop.ini` |
+| Temporary, swap, lock and backup files | `*.tmp`, `*.temp`, `*.swp`, `*.swo`, `*~`, `.#*`, `~$*`, `.~lock.*#` |
+| Likely secrets | `.env` and `.env.*` (not `.env.example`), private keys (`*.pem`, `*.p12`, `id_rsa`, …), credential files (`.netrc`, `.npmrc`, `.aws/`, `credentials.json`, …) |
+
+To change the list, put a `.mirabaseignore` file at the top of the directory. It uses `.gitignore` syntax, is read after the defaults, and can bring one back with `!`:
+
+```gitignore
+# .mirabaseignore: comments go on their own lines
+# leave these out too
+attachments/raw/
+*.psd
+# upload the vault's settings after all
+!.obsidian/
+```
+
+The file itself is synced, so every machine that syncs the Space follows the same rules. Two files with the same bytes at two paths are two files; `sync` does not merge them.
 
 ## Agent plugin
 
@@ -82,4 +113,4 @@ The Claude Code plugin lives in its own repository, [mirabase/skills](https://gi
 
 ## Framework integrations
 
-Integrations for the Vercel AI SDK, LangChain and LangGraph (TypeScript and Python), LlamaIndex, the OpenAI Agents SDK (TypeScript and Python), Mastra and CrewAI, and MCP install assets, are in `integrations/`. They are released with the SDKs under the same version and take the SDK of their own minor version: from 0.11.0 on they are on npm (`@mirabase/vercel-ai`, `@mirabase/langchain`, `@mirabase/langgraph`, `@mirabase/mastra`, `@mirabase/openai-agents`, `@mirabase/mcp`, `@mirabase/migrate`) and PyPI (`mirabase-langchain`, `mirabase-langgraph`, `mirabase-llamaindex`, `mirabase-crewai`, `mirabase-openai-agents`). Until 0.11.0 is published, build them from this repository (see [integrations/README.md](../integrations/README.md)). Runnable projects that use them are in [examples/](../examples/README.md), with a stand-in model so that answers and memory work without a model key.
+Integrations for the Vercel AI SDK, LangChain and LangGraph (TypeScript and Python), LlamaIndex, the OpenAI Agents SDK (TypeScript and Python), Mastra and CrewAI, and MCP install assets, are in `integrations/`. They are released with the SDKs under the same version and take the SDK of their own minor version. Their 0.11.0 release candidates are on npm (`@mirabase/vercel-ai`, `@mirabase/langchain`, `@mirabase/langgraph`, `@mirabase/mastra`, `@mirabase/openai-agents`, `@mirabase/mcp`, `@mirabase/migrate`) and PyPI (`mirabase-langchain`, `mirabase-langgraph`, `mirabase-llamaindex`, `mirabase-crewai`; `mirabase-openai-agents` is not on PyPI yet). All but `@mirabase/mcp` need an SDK 0.11, and until one is published npm and PyPI have only `@mirabase/sdk` and `mirabase` 0.4.0: build them from this repository (see [integrations/README.md](../integrations/README.md)). Runnable projects that use them are in [examples/](../examples/README.md), with a stand-in model so that answers and memory work without a model key.

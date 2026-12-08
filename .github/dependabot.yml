@@ -1,15 +1,19 @@
-# Dependency update proposals. Security updates are separate (Settings -> Code security -> Dependabot security
-# updates) and are not limited by the schedule below.
+# Dependency update proposals. Security updates are not configured in this file but in the repository's settings
+# (Settings -> Security -> Advanced Security; docs/releasing.md, "One-time setup", step 3). When that setting is on,
+# they open pull requests whatever the limits below say; when it is off, a vulnerable dependency raises an alert
+# (Security -> Dependabot) and nothing more, and the alerts are triaged by hand before each release
+# (docs/releasing.md, "Every release", step 0).
 #
 # During the transition, pull requests are not merged on GitHub (CONTRIBUTING.md, "How approved pull requests reach
-# main"), so version updates are switched off with a pull request limit of 0; security updates still open. Raise
-# the limits when main is developed on GitHub directly. Until then nothing proposes new action SHAs: review the
-# pinned actions and the pinned scanner versions in the release workflows by hand before each release
-# (docs/releasing.md, "Every release").
+# main"), so version updates are switched off with a pull request limit of 0. Raise the limits when main is developed
+# on GitHub directly. Until then nothing proposes new action SHAs: review the pinned actions and the pinned scanner
+# versions in the release workflows by hand before each release (docs/releasing.md, "Every release"). The Compose
+# images are the exception: their entry may open one pull request, which is a reminder to update the pins in the
+# maintainers' repository, not a change to merge here.
 #
 # Not covered on purpose: the engine Dockerfile's base images and Alpine packages are pinned by digest and exact
-# revision together with schema/scripts/toolchain-lock.mjs, which verifies the two match; update them by hand, in one
-# change.
+# revision; update them by hand, in one change. scripts/quality/dockerfile-pins.mjs (CI, "Lint and boundaries") fails
+# when a base has no digest or a runtime package no exact revision; it does not check that a pin is current.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -62,6 +66,20 @@ updates:
     open-pull-requests-limit: 0
     groups:
       go:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+    labels: ["type/chore"]
+
+  # The third-party images of the Compose files at the root: the one-machine stack, the starter, and the test and
+  # source stacks. One grouped pull request at a time; see the comment at the top.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      compose-images:
         patterns: ["*"]
     commit-message:
       prefix: build

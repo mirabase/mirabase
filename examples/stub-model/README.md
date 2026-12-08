@@ -3,14 +3,21 @@
 A stand-in for an OpenAI-compatible chat model, so every example runs against the local API (`pnpm dev:stack`) with
 no model key and no paid call. **It is not a language model.**
 
+The starter (`compose.quickstart.yml`) chooses no answer model; it connects this stand-in only when you ask for it by
+name, `./scripts/setup-models.sh --provider stand-in`, for the demo, the examples and tests. Do not import your own
+files with it.
+
 - Mirabase answers (`POST /v2/retrieval/answer`): it quotes the evidence sentence that shares the most words with the
   question, cited as `[cN]`. Citations, versions and streaming are real; the wording is not.
 - Chat with Mirabase context (the memory middleware): it quotes the best-matching sentence of the
   `<mirabase_context>` block, or says it has nothing yet.
 - Classification: a conversation is the user's own (`personal`), anything else is external material, so memories are
   distilled from conversations only.
-  `STUB_MODEL_DOCUMENTS=on` (set by `compose.quickstart.yml`) also treats saved files as the user's notes: one memory
-  per sentence.
+  `STUB_MODEL_DOCUMENTS=on` (set by `compose.quickstart.yml`) also treats saved files as the user's notes: the first
+  five sentences of prose in a file become memories of kind `summary`, copied as they are. Lines that are code,
+  configuration, front matter, headings or mostly digits are skipped, so that an imported folder does not turn every
+  line into a "memory". A real model reads the file and writes its own facts; `./scripts/setup-models.sh` connects one,
+  and the starter's `redistill` command replaces what the stub copied.
 - Memory distillation: every sentence a user said becomes a memory ("The user said: ...").
 - Anything else that asks for JSON gets `{}`.
 

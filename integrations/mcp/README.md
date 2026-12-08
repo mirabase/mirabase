@@ -10,7 +10,7 @@ Status: `0.11.0-rc.3`, released with the SDKs under the same version. Apache-2.0
 ## Install into the hosts on this machine
 
 ```sh
-npx @mirabase/mcp@0.11.0-rc.3 install          # from 0.11.0-rc.3 on (0.11.0-rc.1 today); shows the plan, asks, then writes
+npx @mirabase/mcp install          # Node.js 22 or newer; shows the plan, asks, then writes
 ```
 
 From this checkout (Node.js 24 and pnpm; `integrations/` is a pnpm workspace of its own, and this installs only what
@@ -45,7 +45,8 @@ node integrations/mcp/dist/cli.js install --api-url http://127.0.0.1:4010 --key-
 ```
 
 Issue that key first ([docs/mcp.md](../../docs/mcp.md#give-the-agent-its-own-key)): a self-hosted server has no web
-console, and no OAuth sign-in for MCP clients, so every host connects with a key in the `Authorization` header.
+console, and neither it nor Mirabase Cloud has OAuth sign-in for MCP clients yet, so every host connects with a key in
+the `Authorization` header.
 
 ## Copy-paste configs
 
@@ -60,6 +61,7 @@ and sends each one's handshake to a stand-in MCP server.
 | [Windsurf](hosts/windsurf/) | `mcp_config.json` | Windsurf, started from a shell that has the key variable | Windsurf Cascade MCP documentation |
 | [VS Code](hosts/vscode/) | `install-link.txt`, `add.sh`, `mcp.json` | VS Code with MCP servers (agent mode) | VS Code MCP configuration reference |
 | [Claude Desktop](hosts/claude-desktop/) | `claude_desktop_config.json` | Claude Desktop, and Node.js for `npx`, which downloads `mcp-remote` from npm on first start | the `mcp-remote` README (pinned to 0.16.6) |
+| Claude on the web ([claude.ai](https://claude.ai/customize/connectors)) | None: add a custom connector with the address and the key ([docs/mcp.md](../../docs/mcp.md#hosted-chat-apps)) | Mirabase Cloud, or a server on a public `https` address: the connector connects from Anthropic's servers | claude.com/docs/connectors/custom/add-unlisted (read, not yet tried end to end) |
 
 The installer itself needs Node.js 22 or newer; building it from this checkout needs Node.js 24 and pnpm. The files
 under `hosts/` point at Mirabase Cloud; each README says how to point them at a self-hosted server.

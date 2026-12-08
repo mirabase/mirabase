@@ -20,7 +20,6 @@
     "adapters -> processing",
     "adapters -> recall",
     "adapters -> tables",
-    "app-line -> (composition)",
     "change-feed -> jobs",
     "contracts -> adapters",
     "contracts -> entries",
@@ -38,7 +37,6 @@
     "entries -> jobs",
     "entries -> processing",
     "entries -> recall",
-    "hosted -> (composition)",
     "hosted-seam -> (engine)",
     "hosted-seam -> lifecycle",
     "lifecycle -> consolidation",
@@ -50,7 +48,6 @@
     "memory -> recall",
     "memory-store -> consolidation",
     "memory-store -> processing",
-    "migrations -> search-projection",
     "object-store -> access",
     "object-store -> entries",
     "object-store -> recognition",
@@ -69,7 +66,6 @@
     "tables -> jobs",
     "tables -> processing",
     "tenancy -> consolidation",
-    "tenancy -> ingest",
-    "tuning -> entries"
+    "tenancy -> ingest"
   ]
 }

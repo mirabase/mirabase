@@ -17,6 +17,12 @@
 #   MIRABASE_DIR      where to put it (default: ./mirabase)
 #   MIRABASE_VERSION  a release such as 0.11.0 (default: the latest release; on an existing install, the one to upgrade to)
 #   MIRABASE_SOURCE   a .tar.gz of the repository to use instead of the release download: a path or a URL
+#   MIRABASE_SETUP_MODELS=no   do not ask which model to use at the end (scripts/setup-models.sh asks later)
+#
+# No model is chosen for you. With a terminal attached, the last step asks which model answers and extracts memories
+# (a provider key found in your shell, Ollama on this machine, none for now, or a stand-in for a demo); without one it
+# prints the command that asks. Until a model is chosen, files, versions, search and context packs work, and answers
+# and memories do not.
 #
 # The starter is for trying Mirabase on 127.0.0.1, not for real data; docs/self-hosting.md has the one-machine stack.
 #
@@ -95,12 +101,45 @@ fetch_source() {
   [ -f "$destination/$COMPOSE_FILE" ] || die "the download has no $COMPOSE_FILE; is it the Mirabase repository?"
 }
 
+engine_image() {
+  # engine_image FILE: the engine image FILE starts when MIRABASE_IMAGE is unset (the default of its image line).
+  # shellcheck disable=SC2016 # the $ is the Compose file's, not the shell's
+  sed -n 's/^ *image: \${MIRABASE_IMAGE:-\([^}]*\)}.*/\1/p' "$1" | head -n 1
+}
+
+check_engine_image() {
+  # check_engine_image DIRECTORY: from the second release on, a release's Compose file names that release's published
+  # engine image by tag (docs/releasing.md, step 1). One naming another release's image would start that engine and its
+  # migrations under this release's scripts, so it is refused before anything is moved into place.
+  reference=$(engine_image "$1/$COMPOSE_FILE")
+  case "$reference" in
+    '') die "$COMPOSE_FILE in the download names no engine image (no line 'image: \${MIRABASE_IMAGE:-...}')" ;;
+    mirabase-engine:local) ;;
+    *)
+      named=${reference##*mirabase-engine:}
+      named=${named%%@*}
+      if [ -n "$version" ] && [ "$named" != "$version" ]; then
+        die "this release's $COMPOSE_FILE names engine $named, not $version; nothing was changed (report it: https://github.com/$REPO/issues)"
+      fi
+      ;;
+  esac
+}
+
 use_published_image() {
-  # A release's own Compose file builds the engine image (`mirabase-engine:local`): the digest of the published image
-  # is pinned on main only after the release (scripts/publish/pin-image.sh). When that image is out, pull it and give it
-  # the local name the Compose file uses, so the first start builds nothing. Without it, the start builds the image from
-  # the download: Compose alone would reuse a `mirabase-engine:local` left by an earlier install and run the old engine.
-  grep -q 'mirabase-engine:local' "$dir/$COMPOSE_FILE" || return 0
+  # The first release's Compose file builds the engine image (`mirabase-engine:local`). When the published image of
+  # this version is out, pull it and give it that local name, so the first start builds nothing; without it, the start
+  # builds the image from the download (Compose alone would reuse a `mirabase-engine:local` left by an earlier install
+  # and run the old engine). Later releases name their published image; it is pulled here so the start does not wait
+  # on it, and when it cannot be pulled Compose builds it from the download (the image line keeps its `build:`).
+  reference=$(engine_image "$dir/$COMPOSE_FILE")
+  if [ "$reference" != mirabase-engine:local ]; then
+    if docker pull "$reference" </dev/null >/dev/null 2>&1; then
+      say "Using the published engine image $reference"
+    else
+      say "Cannot pull the engine image $reference; the first start builds it from the download"
+    fi
+    return 0
+  fi
   image="ghcr.io/$REPO-engine:$version"
   if [ -n "$version" ] && docker pull "$image" </dev/null >/dev/null 2>&1 && docker tag "$image" mirabase-engine:local </dev/null; then
     say "Using the published engine image $image"
@@ -116,6 +155,7 @@ unpack_release() {
   trap 'rm -rf "$staging" "$staging.tar.gz"' EXIT
   trap 'exit 1' HUP INT TERM
   fetch_source "$staging"
+  check_engine_image "$staging"
   if [ -n "$version" ]; then printf '%s\n' "$version" >"$staging/.mirabase-version"; fi
 }
 
@@ -182,14 +222,42 @@ main() {
 
   say ""
   say "Mirabase is running on 127.0.0.1 (the starter: keep it on this machine; not for real data)."
+  choose_models
+  say ""
   say "Next, in this shell:"
   say ""
   say "  cd $dir"
   say "  eval \"\$(docker compose -f $COMPOSE_FILE exec -T engine node dist/starter/main.js env)\""
   say "  docker compose -f $COMPOSE_FILE exec engine node dist/starter/main.js demo"
+  say "  ./scripts/setup-models.sh   # connect a real model: export a provider key or run Ollama first"
   say ""
   say "The eval line loads MIRABASE_API_URL and the root key into your shell; the last line writes, edits and searches"
-  say "a file. README.md there shows how to connect an agent (give it its own key), use the SDKs and add a real model."
+  say "a file. README.md there shows how to connect an agent (give it its own key) and use the SDKs."
+  if [ "$models" != chosen ]; then
+    say ""
+    say "No model answers or extracts memories yet: files, versions, search and context packs work without one. Choose"
+    say "one before you import your own files (a provider key in your shell, or Ollama on this machine):"
+    say ""
+    say "  ./scripts/setup-models.sh"
+  fi
+}
+
+choose_models() {
+  # Sets `models` to `chosen` when the settings name an answer model. Asks only with a terminal to ask on: piped into
+  # `sh`, this script's own input is the pipe, so the question is read from the terminal itself.
+  models=none
+  if grep -Eq '^[[:space:]]*LLM_BASE_URL=.' "$dir/.env" 2>/dev/null; then
+    models=chosen
+    return 0
+  fi
+  [ "${MIRABASE_SETUP_MODELS:-}" != no ] || return 0
+  [ -t 1 ] && [ -r /dev/tty ] && command -v bash >/dev/null 2>&1 || return 0
+  say ""
+  say "Which model should answer and extract memories? (scripts/setup-models.sh; run it again any time to change it)"
+  say ""
+  # A refusal or a failed check is not a failed install: the starter runs, and the command can be run again.
+  (cd "$dir" && bash scripts/setup-models.sh --stack starter </dev/tty) || true
+  if grep -Eq '^[[:space:]]*LLM_BASE_URL=.' "$dir/.env" 2>/dev/null; then models=chosen; fi
 }
 
 main "$@"

@@ -1,5 +1,8 @@
 # Mirabase with PostgreSQL alone: no object store and no vector index to run. Originals are files on one volume and
-# semantic search is exact, inside PostgreSQL. The same shape as the starter (compose.quickstart.yml), on Kubernetes.
+# dense search is exact, inside PostgreSQL, as in the starter (compose.quickstart.yml). Unlike the starter, the chart
+# runs no embedding model unless you turn it on: with the default `MIRABASE_EMBEDDING: hash` search ranks by shared
+# words until you set `embeddings.enabled: true` (values.yaml) or name an embeddings endpoint (docs/self-hosting.md,
+# "Kubernetes", Models).
 #
 #   helm install mirabase deploy/helm/mirabase -f deploy/helm/mirabase/values-minimal.yaml -f my-values.yaml
 #

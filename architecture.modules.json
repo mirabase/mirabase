@@ -11,24 +11,18 @@
         "sourceRoot": "src",
         "allowedReverseEdges": 0,
         "outer": [
-          "app",
-          "app-line",
           "bootstrap",
           "cloud-api",
-          "internal",
           "ops",
-          "runtime",
           "starter"
         ],
         "compositionFiles": [
           "app-shell.ts",
-          "app.ts",
           "developer-app.ts",
           "developer-server.ts",
           "migrate-rolling.ts",
           "migrate.ts",
-          "server-runtime.ts",
-          "server.ts"
+          "server-runtime.ts"
         ],
         "rootGroups": {
           "(engine)": [
@@ -84,7 +78,6 @@
               "tenancy",
               "access",
               "authority",
-              "spaces",
               "paths",
               "entries",
               "branches",
@@ -131,7 +124,7 @@
           }
         ],
         "upwardEdges": "scripts/architecture/engine-upward-edges.json",
-        "staleUpwardEdges": "report"
+        "staleUpwardEdges": "error"
       },
       "exports": [
         ".",

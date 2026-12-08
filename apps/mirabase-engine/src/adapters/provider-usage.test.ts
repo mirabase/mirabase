@@ -53,10 +53,10 @@ test("withTotal adds the total only when both input and output are present", () 
   expect(withTotal({ inputTokens: 3, outputTokens: 4, totalTokens: 9 })).toEqual({ inputTokens: 3, outputTokens: 4, totalTokens: 9 })
 })
 
-test("gemini thinking tokens count as output", () => {
+test("gemini thinking tokens count as output, and are reported as reasoning", () => {
   expect(extractSseUsage("gemini", {
     usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1, thoughtsTokenCount: 100, totalTokenCount: 111 },
-  })).toEqual({ inputTokens: 10, outputTokens: 101, totalTokens: 111 })
+  })).toEqual({ inputTokens: 10, outputTokens: 101, totalTokens: 111, reasoningTokens: 100 })
 })
 
 test("OpenAI-compatible usage: cached input tokens are read when the provider reports them, and survive a merge", () => {

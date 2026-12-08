@@ -7,8 +7,9 @@
 //   node examples/stub-model/server.mjs            # listens on 127.0.0.1:4414 (STUB_MODEL_HOST, STUB_MODEL_PORT)
 //
 // STUB_MODEL_DOCUMENTS=on also treats saved files as the user's own notes: classification calls them personal and
-// distillation keeps each sentence of a file as a fact. The starter deployment (compose.quickstart.yml) turns it on so
-// that memories extracted from a file can be shown without a model.
+// distillation keeps the first few prose sentences of a file as facts (code, tables, links and numbers are skipped).
+// The starter deployment (compose.quickstart.yml) turns it on so that memories extracted from a file can be shown
+// without a model. It cannot tell what is worth remembering: connect a real model before importing your own files.
 //
 // Point the engine at it in the core checkout's `.env.dev`:
 //   LLM_BASE_URL=http://127.0.0.1:4414/v1
@@ -100,22 +101,65 @@ function distill(prompt) {
   return JSON.stringify({ memoryFacts: facts, episodeRelations: [] });
 }
 
-/** STUB_MODEL_DOCUMENTS=on: one fact per sentence of a file, quoted verbatim. Headings and list markers are dropped. */
+/** How many sentences of one file become facts. A real model picks what is worth remembering; this one cannot. */
+const DOCUMENT_FACT_LIMIT = 5;
+
+/**
+ * Whether a line of a file reads as a sentence of prose. Code, configuration, tables, links, identifiers and numbers
+ * (a phone number, a hash, a path) are not: kept as "memories" they bury the few lines that say something.
+ */
+export function isProse(sentence) {
+  if (sentence.length < 12 || sentence.length > 300) return false;
+  if (/[{}<>;=`|\\]|\(\)|=>|::|\/\/|^[$#@%!]/u.test(sentence)) return false;
+  const solid = sentence.replace(/\s/gu, "");
+  const letters = (solid.match(/\p{L}/gu) ?? []).length;
+  const digits = (solid.match(/\p{N}/gu) ?? []).length;
+  if (letters < solid.length * 0.7 || digits > solid.length * 0.15) return false;
+  // Three words, or a run of script written without spaces (Chinese, Japanese).
+  const spaced = sentence.split(/\s+/u).filter((word) => /\p{L}/u.test(word)).length;
+  const unspaced = (sentence.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) ?? []).length;
+  return spaced >= 3 || unspaced >= 8;
+}
+
+/** The text of a file without what is never prose: front matter, fenced code, headings. */
+function proseLines(text) {
+  const lines = String(text ?? "").split("\n");
+  const kept = [];
+  let fence = false;
+  let frontMatter = lines[0]?.trim() === "---";
+  for (const [index, line] of lines.entries()) {
+    const trimmed = line.trim();
+    if (frontMatter) {
+      if (index > 0 && trimmed === "---") frontMatter = false;
+      continue;
+    }
+    if (/^(```|~~~)/u.test(trimmed)) {
+      fence = !fence;
+      continue;
+    }
+    if (fence || trimmed.startsWith("#")) continue;
+    kept.push(line);
+  }
+  return kept.join("\n");
+}
+
+/**
+ * STUB_MODEL_DOCUMENTS=on: the first few prose sentences of a file, each quoted verbatim as a fact. Enough to show
+ * that a memory points at the version of the file it came from; not a judgement of what the file says.
+ */
 function documentFacts(event, date) {
   const facts = [];
-  const sentences = String(event.text ?? "")
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"))
-    .join("\n")
+  const sentences = proseLines(event.text)
     .split(/(?<=[.!?。！？])\s+|\n+/u)
-    .map((sentence) => sentence.replace(/^[\s>*-]+/u, "").trim())
-    .filter((sentence) => sentence.length >= 8 && /\s/u.test(sentence));
-  for (const sentence of sentences.slice(0, 20)) {
-    const quote = sentence.slice(0, 300);
+    .map((sentence) => sentence.replace(/^[\s>*-]+/u, "").replace(/^\d+[.)]\s+/u, "").trim())
+    .filter(isProse);
+  for (const sentence of sentences.slice(0, DOCUMENT_FACT_LIMIT)) {
+    const quote = sentence;
     const slug = createHash("sha1").update(`${event.id}:${quote}`).digest("hex").slice(0, 10);
     facts.push({
       id: `fact_${date}_note_${slug}`,
-      kind: "preference",
+      // What a file says is `summary` in the engine's kinds; `preference` is how the user wants things done.
+      kind: "summary",
       statement: quote,
       status: "active",
       reviewState: "none",

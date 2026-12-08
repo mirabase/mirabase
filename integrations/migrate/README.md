@@ -6,7 +6,7 @@ the other service and needs none of its credentials.
 Status: `0.11.0-rc.3`, a draft, released with the SDKs under the same version. Apache-2.0.
 
 ```sh
-npx @mirabase/migrate@0.11.0-rc.3 mem0 memories.json                              # from 0.11.0-rc.3 on: shows the plan, sends nothing
+npx @mirabase/migrate@0.11.0-rc.3 mem0 memories.json                              # from 0.11.0-rc.3 on; shows the plan, sends nothing
 npx @mirabase/migrate@0.11.0-rc.3 mem0 memories.json --apply --space-per-user     # writes to the account of MIRABASE_API_KEY
 ```
 

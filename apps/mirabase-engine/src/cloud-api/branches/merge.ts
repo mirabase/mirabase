@@ -29,6 +29,7 @@ import { wakeTreeJobRunner } from "../tree-jobs/wakeup.js"
 import { assertIngestCapacity, assertTenantUsageRoom, chargeSpaceUsage, releaseStoredBytes } from "../usage-counters.js"
 import { branchWriteTransaction, notifyBranchChange, openBranchWrite, type BranchSession } from "./session.js"
 import { requestViaMcp } from "../document-review.js"
+import { normalizedInstant } from "../entry-attributes.js"
 
 /**
  * Merge. Compares the latest version on main with `base_version_id` per path; any difference is a conflict. There is no
@@ -376,6 +377,8 @@ async function applyPuts(
       // Merged versions report `branch_merge`. Only the branch id is recorded: the name is user text, and the row
       // disappears when the branch is reclaimed.
       lineage: { kind: "branch_merge", branch_id: session.branch.id },
+      // The file's own time, as the branch write gave it (`branch_nodes.occurred_at`): lands like `occurred_at` on `PUT`.
+      ...(item.node.occurred_at === null ? {} : { attributes: { occurredAt: normalizedInstant(item.node.occurred_at) } }),
     })
     await tx.query("UPDATE versions SET message = $1 WHERE id = $2", [context.message, prepared.id])
     result.merged.push(merged(item, entryId, prepared.id, main.entry === undefined))

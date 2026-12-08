@@ -36,11 +36,11 @@ Yes, in four ways that use the same image and migrations: a starter for trying i
 
 ### What do I need to try it?
 
-Git and Docker with Compose, 6 GiB of memory and 12 GB of free disk. No model API key and no local Node.js are needed: the starter runs a small local embedding model and a built-in stand-in answer model. See the [Quickstart](quickstart.md).
+Git and Docker with Compose, 6 GiB of memory and 12 GB of free disk. No model API key and no local Node.js are needed: the starter runs a small local embedding model, and files, versions and search work at once. Answers and memories need a language model that you choose with `./scripts/setup-models.sh`. See the [Quickstart](quickstart.md).
 
 ### Does Mirabase need a model API key?
 
-Not to run. Storing, versioning and searching files work without one. On the starter and the one-machine stack search ranks by meaning with a small local embedding model; the Helm chart and the AWS template rank by shared words until you name an embedding endpoint. Extracting memories and writing answers need a chat model; the starter includes a stand-in so you can see the flow. To connect a real model, export one provider key or run Ollama and run `./scripts/setup-models.sh`. See [Configuration](configuration.md#models).
+Not to run. Storing, versioning and searching files work without one. On the starter and the one-machine stack search ranks by meaning with a small local embedding model; the Helm chart and the AWS template rank by shared words until you name an embedding endpoint. Extracting memories and writing answers need a chat model, and none is chosen for you: until you connect one, answers return `503 answer_not_configured` and no memories are made. To connect one, export one provider key or run Ollama and run `./scripts/setup-models.sh`. To see the flow without a model, `./scripts/setup-models.sh --provider stand-in` connects a stand-in that quotes sentences back; it is not a language model. See [Configuration](configuration.md#models).
 
 ### What does Mirabase run on?
 
@@ -53,6 +53,10 @@ No. The engine does not send usage data to us or to anyone else. See [Open sourc
 ### What is the difference between this repository and Mirabase Cloud?
 
 This repository is the complete engine. Mirabase Cloud is the hosted service at [mirabase.io](https://mirabase.io): it runs the same engine and API and adds a web console, sign-in, teams and billing, and runs scaling, backups and upgrades for you. See [Open source and Mirabase Cloud](editions.md).
+
+### Can I move between Mirabase Cloud and a self-hosted engine?
+
+Your code can: both run the same API, so only the address and the key change. Your files can: export each Space as an archive and import it on the other side. The archive format is the same everywhere, but a move between Mirabase Cloud and a self-hosted engine has not been tested end to end yet. The [steps](self-hosting.md#from-the-starter-to-the-one-machine-stack) are written for moving from the starter to the one-machine stack; for Mirabase Cloud, use its address and a key issued there. Memories, texts and conversations added through `ingest`, and version history do not move; the destination distills the imported files again. [Open source and Mirabase Cloud](editions.md#moving-data-between-deployments) lists what moves and what stays behind.
 
 ## Connecting agents and code
 
@@ -79,6 +83,10 @@ Yes. [`@mirabase/migrate`](../integrations/migrate/) imports the memories and co
 ### Which file types can agents store?
 
 Agents write files by path, and every write keeps a version. Mirabase parses text, Markdown, PDF, Office documents and web pages for search and memory, plus images and audio when you configure OCR and transcription.
+
+### Can a stored document or web page take over my agent?
+
+It can try: text in a file, a saved page or a conversation can contain instructions, and a model may follow text it reads. Mirabase labels everything it returns as reference material, not instructions, keeps who wrote each memory, and enforces what each key may do on the server, whatever the agent is talked into. Give agents that read content you do not control a read-only key, or one without `memory:confirm`, so that what they write waits for review. [Security model](security-model.md) has the details and the recommended setup.
 
 ## Status
 

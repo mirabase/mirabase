@@ -425,6 +425,8 @@ export type PreparedFileWrite = {
   readonly capture: BytesCaptureInput | ObjectCaptureInput
   readonly authorRef: string
   readonly lineage?: VersionLineage
+  /** Only the time: a branch node carries nothing else that is stored on the entry (`branchOccurredAt`). */
+  readonly attributes?: Pick<EntryAttributes, "occurredAt">
 }
 
 /**
@@ -432,15 +434,17 @@ export type PreparedFileWrite = {
  * only puts one version at one path, using the same two functions as `PUT`.
  */
 export async function applyPreparedFile(input: PreparedFileWrite): Promise<string> {
-  const { tx, scoped, auth, policy, writer, prepared, entry, stale, spaceId, path, field, capture, authorRef, lineage } = input
+  const { tx, scoped, auth, policy, writer, prepared, entry, stale, spaceId, path, field, capture, authorRef, lineage, attributes } = input
   const plan: VersionPlan = {
     spaceId, path, field, capture, authorRef, ...(lineage === undefined ? {} : { lineage }),
+    ...(attributes === undefined ? {} : { attributes }),
     preconditions: {}, ledger: { key: undefined, operation: "", input: null },
     byteLength: 0, sha256: "", mediaType: "",
   }
   if (stale !== undefined) await retireStaleNode(writer, tx, stale, plan)
   const context = { tx, scoped, auth, policy, plan, prepared, review: await documentReview(auth, writer, policy) }
   if (entry === undefined) return createFile(context, writer)
+  if (attributes !== undefined) await applyEntryAttributes(tx, scoped, auth, entry, attributes)
   await appendVersion(context, entry)
   return entry.id
 }

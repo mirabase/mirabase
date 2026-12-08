@@ -27,7 +27,7 @@ Windows, WSL 2; not tested yet), `curl` and `jq`; no model key and no Node.js. R
 root (after cloning, `cd mirabase`). `./scripts/self-host.sh doctor --starter` checks all of this and, once the starter
 runs, its containers and models.
 
-1. Start the starter (engine, PostgreSQL, a small local embedding model and a stand-in answer model). Until the first
+1. Start the starter (engine, PostgreSQL and a small local embedding model; it chooses no answer model). Until the first
    release no engine image is published, so the first start builds it from this checkout (10 to 15 minutes) and
    downloads the embedding model once (610 MiB); later starts take seconds.
 
@@ -52,8 +52,8 @@ runs, its containers and models.
    it, or add `MIRABASE_PORT=4020` to `.env` in the repository root and run `up` again. If a later step fails,
    `docker compose -f compose.quickstart.yml logs engine` says why.
 
-2. Show the whole loop (write, edit, history, memories, a cited answer). The demo runs inside the container and needs
-   no variables:
+2. Show the loop (write, edit, history, search; with a model also memories and a cited answer). The demo runs inside
+   the container and needs no variables. Without a model it says which steps it skipped; that is not a failure:
 
    ```bash
    docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js demo
@@ -84,8 +84,9 @@ runs, its containers and models.
 
 Afterwards:
 
-- Real models are optional. Search by meaning already works (the bundled embedding model). For real answers and
-  memories, ask the user to export one provider key in the shell you run in (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+- No answer model is chosen. Search by meaning already works (the bundled embedding model); answers return
+  `503 answer_not_configured` and no memories are extracted until a model is connected. Tell the user so, and ask them
+  to export one provider key in the shell you run in (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
   `GEMINI_API_KEY`, `DASHSCOPE_API_KEY`, `OPENROUTER_API_KEY`, …) or to start Ollama, then run
   `./scripts/setup-models.sh --yes`: it writes `.env`, restarts the engine and prints a pass or fail line per model
   ([docs/configuration.md](docs/configuration.md#models)). Never ask the user to paste a key into the conversation.
@@ -111,10 +112,12 @@ sdk-go/                    Go SDK
 clients/mirabase-cli/      Go CLI: mount, sync and archive a Space
 integrations/              separate pnpm workspace: framework integrations (js/, python/), MCP host configs and
                            installer (mcp/), importers from other memory services (migrate/)
-examples/                  runnable examples, and the stand-in model the starter uses (stub-model/)
-deploy/                    Helm chart (helm/), AWS template (aws/), starter database init (quickstart/)
+examples/                  runnable examples, and a stand-in for a model for demos and tests (stub-model/)
+deploy/                    Helm chart (helm/), AWS template (aws/), Caddy TLS proxy (caddy/), embedding model
+                           setup (embeddings/), starter database init (quickstart/)
 docs/                      user, operator and contributor documentation
-scripts/                   dev stack and setup (dev/), boundary checks (architecture/), quality checks (quality/)
+scripts/                   dev stack and setup (dev/), boundary checks (architecture/), quality checks (quality/),
+                           Git hooks (hooks/), release publishing (publish/)
 compose.quickstart.yml     the starter; docker-compose.yml is the one-machine deployment
 architecture.modules.json  module boundaries and the engine's layers, enforced by pnpm check:boundaries
 ```
@@ -192,8 +195,9 @@ their root export.
 - Identity, tenant and capabilities come from the server-side directory, never from a request body: identity fields
   such as `tenant_id`, `user_id` or `principal_id` in a request body are refused with `403 identity_override`
   (`access/auth/context.ts`).
-- Every SQL statement runs with the tenant set, and row-level security isolates tenants. A new tenant table is
-  classified in `migrations/tenant-rls-coverage.test.ts`.
+- Every SQL statement runs with the tenant set, and row-level security isolates tenants. A new table with a `tenant`
+  column gets row-level security, enabled and forced, with the statements of `migrations/tenant-rls-sql.ts`;
+  `migrations/core-baseline.test.ts` pins the tables that have none, and a table missing from both fails there.
 - Reads of an Entry go through the SQL predicates of `access/space-access.ts` (Space membership, directory limits,
   key tag limits). Narrowing is applied in SQL there, so every read that uses the predicates gets it; do not
   re-implement a visibility check elsewhere.
@@ -240,7 +244,7 @@ When one of these fails, the surface changed: update the description on purpose,
 | `cloud-api/mcp/token-budget.test.ts` | The size of the tool definitions, which are resent on every connection |
 | `developer-api/mcp-routes.test.ts` | Every MCP tool against its REST route |
 | `developer-api/write-root-guard.test.ts`, `read-root-guard.test.ts`, `space-write-slot.test.ts`, `key-metadata-scope.test.ts` | Every `/v2` route has a case for directory limits, the Space write slot and key tag limits |
-| `migrations/open-registry.test.ts` | Reserved slots, contiguity and checksums of the migration sequence |
+| `migrations/core-baseline.test.ts` | The core migration sequence and its released checksums, and the pinned list of tables without row-level security |
 | `node scripts/quality/env-reference.mjs --check` | `docs/environment-variables.md` and `.env.example` match the variables the code reads |
 | `pnpm --filter @mirabase/sdk codegen:check` | The SDK types match the API document |
 
@@ -281,8 +285,9 @@ add any new error code to `cloud-api/developer-remediation.ts`; regenerate the S
 then `npm --prefix schema run compile`; run `token-budget.test.ts` (unit tier, same command without `-u`) and
 `developer-api/mcp-routes.test.ts` (needs the test stack). Example: `cloud-api/mcp/tool-recipe.test.ts`.
 
-**Add a migration.** Next free number in `migrations/`, listed at the end of `OPEN_MIGRATION_SOURCES`
-(`open-registry.ts`), with a `verify` function; classify a new table in `tenant-rls-coverage.test.ts`; declare
+**Add a migration.** Next free number in `migrations/`, listed at the end of `CORE_MIGRATIONS` (`open-registry.ts`),
+with a `verify` function; give a new table with a `tenant` column the statements of `tenant-rls-sql.ts` (tables
+without one are pinned in `core-baseline.test.ts`; rules in `migrations/README.md`); declare
 `backwardCompatible: true` only when the previous release works unchanged on the migrated database.
 
 **Add a background step on every version.** A `stage-*.ts` in `ingest/` and the stage in `jobs/types.ts`. A stage

@@ -270,20 +270,41 @@ jobs:
             [ "$have" = "$digest" ] || { echo "linux/$arch was pushed as $have, not as the checked $digest" >&2; exit 1; }
             echo "$arch=$digest" >>"$GITHUB_OUTPUT"
           done
+      # The labels of the build are in each platform's image; the registry's package page reads the index's own
+      # annotations (description, licences), so they are set here. The description is the Dockerfile's label (keep them
+      # the same); the tags below copy this index unchanged, so they carry these annotations too.
       - name: One index for both platforms (tag build-<commit>, not a release)
         id: index
         env:
           AMD64: ${{ steps.push.outputs.amd64 }}
           ARM64: ${{ steps.push.outputs.arm64 }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          DESCRIPTION: >-
+            Mirabase engine, the open-source agentic Dropbox: a file system, a knowledge base and long-term memory for
+            AI agents over REST and MCP. API and worker in one image.
         run: |
           staging="$IMAGE:build-$GITHUB_SHA"
-          docker buildx imagetools create -t "$staging" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+          docker buildx imagetools create -t "$staging" \
+            --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.description=$DESCRIPTION" \
+            --annotation "index:org.opencontainers.image.licenses=Apache-2.0 AND MIT AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MPL-2.0 AND OFL-1.1" \
+            --annotation "index:org.opencontainers.image.version=$VERSION" \
+            --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "index:org.opencontainers.image.url=https://mirabase.io" \
+            --annotation "index:org.opencontainers.image.documentation=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/self-hosting.md" \
+            "$IMAGE@$AMD64" "$IMAGE@$ARM64"
           docker buildx imagetools inspect "$staging" --format '{{json .Manifest}}' >index.json
           digest=$(jq -er .digest index.json)
           for arch in amd64 arm64; do
             jq -e --arg arch "$arch" '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch)] | length == 1' index.json >/dev/null \
               || { echo "the index has no linux/$arch image" >&2; exit 1; }
           done
+          # GitHub shows at most 512 characters of the description.
+          docker buildx imagetools inspect "$staging" --raw >index-raw.json
+          jq -e --arg want "$DESCRIPTION" '.annotations["org.opencontainers.image.description"] == $want and ($want | length) <= 512' index-raw.json >/dev/null \
+            || { echo "the index has no description annotation of at most 512 characters" >&2; exit 1; }
+          jq -e --arg want "$VERSION" '.annotations["org.opencontainers.image.version"] == $want and (.annotations["org.opencontainers.image.licenses"] | length) > 0' index-raw.json >/dev/null \
+            || { echo "the index has no version or licence annotation" >&2; exit 1; }
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - name: Sign the index

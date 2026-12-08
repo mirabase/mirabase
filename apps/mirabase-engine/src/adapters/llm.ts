@@ -29,9 +29,11 @@ import {
   buildRequest,
   endpointLogFields,
   endpointsFromEnv,
+  STAND_IN_MODEL,
   requestOutputCap,
   extractSseDelta,
   extractSseFinishReason,
+  extractSseReasoningChars,
   isCompleteAnswerStream,
   isFailedFinishReason,
   type ChatMessage,
@@ -227,6 +229,15 @@ function telemetryOf(options: LlmTelemetryOptions | undefined, fallback: Provide
 type RoleProviders = { readonly answer: AnswerProvider; readonly distill: FactExtractor; readonly classify: EventClassifier }
 
 /**
+ * What `MIRABASE_LLM_<ROLE>` selects, lower-cased: `endpoint` (also when unset), `none`, or a plugin id. Shared with
+ * the models check (`ops/models-check.ts`), so it reports the implementation the engine actually builds.
+ */
+export function roleImplementation(role: keyof RoleProviders, env: EnvMap): string {
+  const raw = env[`MIRABASE_LLM_${role.toUpperCase()}`]?.trim().toLowerCase() ?? ""
+  return raw === "" ? "endpoint" : raw
+}
+
+/**
  * Selects the implementation for a role (`MIRABASE_LLM_ANSWER`, `MIRABASE_LLM_DISTILL`, `MIRABASE_LLM_CLASSIFY`). Unset
  * or `endpoint` means the built-in implementation on the `LLM_<ROLE>_*` / `LLM_*` endpoint chain (returns `undefined`
  * and the caller proceeds as before); `none` means explicitly unconfigured; any other name is looked up in the plugin
@@ -236,8 +247,8 @@ function selectRoleProvider<R extends keyof RoleProviders>(
   role: R, env: EnvMap, telemetryOptions: LlmTelemetryOptions | undefined,
 ): RoleProviders[R] | "none" | undefined {
   const variable = `MIRABASE_LLM_${role.toUpperCase()}`
-  const raw = env[variable]?.trim().toLowerCase() ?? ""
-  if (raw === "" || raw === "endpoint") return undefined
+  const raw = roleImplementation(role, env)
+  if (raw === "endpoint") return undefined
   if (raw === "none") return "none"
   const registry = providerRegistries[role] as unknown as ProviderRegistry<RoleProviders[R]>
   const recorder = telemetryOptions?.recorder
@@ -262,16 +273,22 @@ type StreamChatResult =
   // to decide whether the generation is complete (see `isCompleteAnswerStream`).
   // `timing` and `usage` are for the answer log only (`llm.answer_served`): time to the first text and the whole call,
   // and the usage the provider reported, including how much of the input it served from its prompt cache.
+  // `reasoningChars`: reasoning characters the stream carried and `collectSse` dropped (see
+  // `extractSseReasoningChars`), for diagnostics only.
   | {
     readonly ok: true; readonly text: string; readonly finishReason?: string; readonly sawDone: boolean
     readonly timing?: { readonly firstTextMs?: number; readonly totalMs: number }
     readonly usage?: TokenUsage
+    readonly reasoningChars?: number
   }
   // A failure carries the finish reason too: an upstream that dies mid-generation and a wrong configuration need
   // different recovery, and parsing the `reason` string would be fragile. `completionChars` present: the provider
   // accepted the request (2xx, stream started) and produced this many characters before failing, so it is a billed
   // call. Absent: the request was never accepted (status code, connection failure).
-  | { readonly ok: false; readonly reason: string; readonly finishReason?: string; readonly completionChars?: number }
+  | {
+    readonly ok: false; readonly reason: string; readonly finishReason?: string; readonly completionChars?: number
+    readonly reasoningChars?: number; readonly usage?: TokenUsage
+  }
 
 
 // The upstream counts as hung only after this long without any byte. Even a slow generation keeps sending SSE frames
@@ -441,7 +458,7 @@ async function streamChatOnce(
       return { ok: false, reason: await llmHttpFailureReason(response, endpoint.apiKey) }
     }
     accepted = true
-    const { answer, finishReason, sawDone } = await collectSse(
+    const { answer, finishReason, sawDone, reasoningChars } = await collectSse(
       response.body,
       endpoint.protocol,
       countingDelta,
@@ -455,23 +472,29 @@ async function streamChatOnce(
         ok: false,
         reason: `upstream finish_reason=${finishReason}`,
         completionChars: answer.length,
+        reasoningChars,
         ...(finishReason === undefined ? {} : { finishReason }),
       }
     }
     if (answer.trim() === "") {
-      // The finish reason must be returned. With a bare "empty completion", reasoning that exhausts max_tokens
-      // (finish=length) and a truly empty reply (finish=stop) are indistinguishable.
+      // The finish reason and the reasoning count go into the reason itself, which is what job errors and the models
+      // check show: with a bare "empty completion", reasoning that exhausts max_tokens (finish=length, many reasoning
+      // characters), a model that put its whole reply in the reasoning field (finish=stop, many reasoning characters)
+      // and a truly empty reply (finish=stop, none) are indistinguishable, and each has another fix.
       return {
         ok: false,
-        reason: "empty completion",
+        reason: `empty completion (finish_reason=${finishReason ?? "none"}, reasoning_chars=${String(reasoningChars)})`,
         completionChars: answer.length,
+        reasoningChars,
         ...(finishReason === undefined ? {} : { finishReason }),
+        ...(usage === undefined ? {} : { usage }),
       }
     }
     return {
       ok: true,
       text: answer.trim(),
       sawDone,
+      reasoningChars,
       ...(finishReason === undefined ? {} : { finishReason }),
       timing: { ...(firstTextMs === undefined ? {} : { firstTextMs }), totalMs: elapsedMs(started) },
       ...(usage === undefined ? {} : { usage }),
@@ -908,6 +931,11 @@ export interface FactExtractor {
    * enqueue; see `ingest/stage-distill.ts`.
    */
   readonly configured?: boolean
+  /**
+   * True when the model behind this extractor is the starter's stand-in (`STAND_IN_MODEL`), which copies sentences
+   * instead of distilling. The `distill` stage marks what it records, so a real model connected later is asked again.
+   */
+  readonly standIn?: boolean
 }
 
 /** Only the unconfigured stub reports `false`; everything else, including test doubles, counts as configured. */
@@ -942,6 +970,20 @@ const JSON_CHAT_RETRY_BACKOFF_MS = [500, 2_000] as const
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * What a failed call's log line adds to the reason: the provider's finish reason and how many characters of reply and
+ * of reasoning it streamed, when the stream started. `length` with reasoning characters means the output cap went to
+ * reasoning; `stop` with none means the model really returned nothing.
+ */
+function failureLogFields(result: Extract<StreamChatResult, { readonly ok: false }>): Record<string, string | number> {
+  return {
+    ...(result.finishReason === undefined ? {} : { finish_reason: result.finishReason }),
+    ...(result.completionChars === undefined ? {} : { completion_chars: result.completionChars }),
+    ...(result.reasoningChars === undefined ? {} : { reasoning_chars: result.reasoningChars }),
+    ...(result.usage?.reasoningTokens === undefined ? {} : { reasoning_tokens: result.usage.reasoningTokens }),
+  }
 }
 
 // Shared session of system prompt + user input -> JSON text: fact extraction and event classification use the same
@@ -992,17 +1034,18 @@ function createJsonChatFromEnv(
           }
           if (result.completionChars !== undefined) calls.push({ completionChars: result.completionChars })
           lastReason = result.reason
-          // Overwrite only when a finish reason is present. Of the failure results only the failed `finish_reason` one
-          // carries it; `llm status`, `empty completion` and exceptions do not. An unconditional assignment would
-          // report `undefined` for the sequence "endpoint A dies with finish_reason=error, then endpoint B returns
-          // 401", so `isFailedFinishReason` in `extractLeaf` would be false and the bisecting retry with a smaller
-          // input would not run.
+          // Overwrite only when a finish reason is present. The failures of a stream that started carry one when the
+          // provider sent it (`finish_reason=error`, `empty completion`); `llm status` and exceptions never do. An
+          // unconditional assignment would report `undefined` for the sequence "endpoint A dies with
+          // finish_reason=error, then endpoint B returns 401", so `isFailedFinishReason` in `extractLeaf` would be
+          // false and the bisecting retry with a smaller input would not run.
           if (result.finishReason !== undefined) lastFinishReason = result.finishReason
           log.error("llm.json_chat_failed", {
             model: endpoint.model,
             reason: result.reason,
             round: round + 1,
             max_rounds: JSON_CHAT_ROUNDS,
+            ...failureLogFields(result),
           })
         }
       }
@@ -1020,11 +1063,52 @@ function createJsonChatFromEnv(
 }
 
 /**
- * Runs one JSON session against a single endpoint without retries (used by context planning; see
- * `adapters/context-planner.ts`). Reservation, ledger and billing hand-back are those of `streamChatOnce`: the free
- * plan reserves before sending and throws `ModelQuotaExceededError` when it does not fit; when the caller's signal
- * aborts, the call is still recorded, the reservation is released, and the abort reason is thrown.
+ * One call's result with what the models check reports (`ops/models-check.ts`): the provider's finish reason, and the
+ * reasoning the model did before or instead of replying, counted in streamed characters and, where the provider
+ * reports usage, in tokens.
  */
+export type ChatOnceResult =
+  | {
+    readonly ok: true; readonly text: string; readonly finishReason?: string
+    readonly reasoningChars?: number; readonly reasoningTokens?: number
+  }
+  | {
+    readonly ok: false; readonly reason: string; readonly finishReason?: string
+    readonly reasoningChars?: number; readonly reasoningTokens?: number
+  }
+
+/**
+ * Runs one session against a single endpoint without retries (context planning, the models check). Reservation,
+ * ledger and billing hand-back are those of `streamChatOnce`: the free plan reserves before sending and throws
+ * `ModelQuotaExceededError` when it does not fit; when the caller's signal aborts, the call is still recorded, the
+ * reservation is released, and the abort reason is thrown. `jsonMode` asks for the endpoint's JSON mode, as the
+ * distillation calls do.
+ */
+export async function chatOnce(
+  endpoint: LlmEndpoint,
+  messages: readonly ChatMessage[],
+  signal: AbortSignal,
+  telemetryOptions: LlmTelemetryOptions | undefined,
+  stage: ProviderCallStage,
+  options: { readonly jsonMode: boolean },
+): Promise<ChatOnceResult> {
+  const result = await streamChatOnce(
+    endpoint,
+    messages,
+    undefined,
+    { jsonMode: options.jsonMode },
+    signal,
+    { recorder: telemetryOptions?.recorder, stage },
+  )
+  const extra = {
+    ...(result.finishReason === undefined ? {} : { finishReason: result.finishReason }),
+    ...(result.reasoningChars === undefined ? {} : { reasoningChars: result.reasoningChars }),
+    ...(result.usage?.reasoningTokens === undefined ? {} : { reasoningTokens: result.usage.reasoningTokens }),
+  }
+  return result.ok ? { ok: true, text: result.text, ...extra } : { ok: false, reason: result.reason, ...extra }
+}
+
+/** `chatOnce` with a system prompt, a user prompt and JSON mode (used by context planning). */
 export async function jsonChatOnce(
   endpoint: LlmEndpoint,
   systemPrompt: string,
@@ -1032,16 +1116,8 @@ export async function jsonChatOnce(
   signal: AbortSignal,
   telemetryOptions: LlmTelemetryOptions | undefined,
   stage: ProviderCallStage,
-): Promise<{ readonly ok: true; readonly text: string } | { readonly ok: false; readonly reason: string }> {
-  const result = await streamChatOnce(
-    endpoint,
-    [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
-    undefined,
-    { jsonMode: true },
-    signal,
-    { recorder: telemetryOptions?.recorder, stage },
-  )
-  return result.ok ? { ok: true, text: result.text } : { ok: false, reason: result.reason }
+): Promise<ChatOnceResult> {
+  return chatOnce(endpoint, [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }], signal, telemetryOptions, stage, { jsonMode: true })
 }
 
 export function createFactExtractorFromEnv(
@@ -1053,7 +1129,8 @@ export function createFactExtractorFromEnv(
   if (selected !== undefined) return withSystemPrompt(selected, FACT_EXTRACTION_SYSTEM_PROMPT)
   const chat = createJsonChatFromEnv(FACT_EXTRACTION_SYSTEM_PROMPT, env, telemetryOf(telemetryOptions, "consolidation"), "distill")
   if (chat === undefined) return createNoopFactExtractor()
-  return { extractFacts: chat, configured: true }
+  const standIn = endpointsFromEnv(env, "distill")[0]?.model === STAND_IN_MODEL
+  return { extractFacts: chat, configured: true, ...(standIn ? { standIn: true } : {}) }
 }
 
 // Creates a JSON extractor with its own system prompt. Reusing `createFactExtractorFromEnv` would attach
@@ -1140,7 +1217,7 @@ export function createInsightProviderFromEnv(
         const result = await streamChatOnce(endpoint, messages, undefined, undefined, signal, telemetry)
         if (result.ok) return { kind: "generated", text: result.text }
         lastReason = result.reason
-        log.error("llm.insight_endpoint_failed", { model: endpoint.model, reason: result.reason })
+        log.error("llm.insight_endpoint_failed", { model: endpoint.model, reason: result.reason, ...failureLogFields(result) })
       }
       return { kind: "failed", reason: lastReason }
     },
@@ -1159,12 +1236,13 @@ async function collectSse(
   // Usage frames in the stream, for the provider call ledger. Delivered per frame rather than once at the end, so the
   // part received before a mid-stream break counts toward that failed call.
   onUsage?: (usage: TokenUsage | undefined) => void,
-): Promise<{ readonly answer: string; readonly finishReason: string | undefined; readonly sawDone: boolean }> {
+): Promise<{ readonly answer: string; readonly finishReason: string | undefined; readonly sawDone: boolean; readonly reasoningChars: number }> {
   const decoder = new TextDecoder()
   let buffer = ""
   let answer = ""
   let finishReason: string | undefined
   let sawDone = false
+  let reasoningChars = 0
   const consume = (line: string): void => {
     const trimmed = line.trim()
     if (!trimmed.startsWith("data:")) return
@@ -1184,7 +1262,9 @@ async function collectSse(
     }
     // Reasoning streams (OpenAI reasoning_content, Anthropic thinking_delta) are deliberately dropped: they neither
     // enter the answer nor trigger `onDelta`. Otherwise the reasoning would be shown to the user, and a stream-break
-    // retry would think output was already emitted and refuse to switch endpoints.
+    // retry would think output was already emitted and refuse to switch endpoints. Only their length is kept, for
+    // diagnostics.
+    reasoningChars += extractSseReasoningChars(protocol, frame)
     const chunk = extractSseDelta(protocol, frame)
     if (chunk !== "") {
       answer += chunk
@@ -1217,5 +1297,5 @@ async function collectSse(
     await reader.cancel().catch(() => {})
     throw error
   }
-  return { answer, finishReason, sawDone }
+  return { answer, finishReason, sawDone, reasoningChars }
 }

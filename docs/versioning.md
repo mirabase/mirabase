@@ -6,6 +6,8 @@ How Mirabase is versioned, and what we promise not to break.
 
 The engine, the developer API document, the TypeScript, Python and Go SDKs, the integration packages (`integrations/`), and the CLI share one version number (the first public one is 0.11.0), reported by `GET /.well-known/mirabase` and in the SDKs' `User-Agent`. The Go module is also tagged with its directory as a prefix (sdk-go/vX.Y.Z), the form Go needs for a module in a subdirectory. Releases follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor release (`0.x.0`) may contain breaking changes; each one is listed under "Breaking changes" in `CHANGELOG.md`.
 
+To hear about new versions: on GitHub, choose Watch, Custom, Releases on this repository. Each final release (not a release candidate) also opens a discussion in [Announcements](https://github.com/mirabase/mirabase/discussions/categories/announcements), and [CHANGELOG.md](../CHANGELOG.md) lists what changed in each version.
+
 ## What counts as a breaking change
 
 - Removing an operation, a field, an MCP tool or an enum value that clients can receive.

@@ -8,7 +8,7 @@ You need Git and Docker; `curl` and `jq` for the examples below. No Node.js, Pyt
 
 | | Needed |
 |---|---|
-| Machine | macOS (Apple Silicon or Intel) or Linux (amd64 or arm64); on Windows, WSL2 |
+| Machine | macOS (Apple Silicon or Intel) or Linux (amd64 or arm64); on Windows, WSL2, with the repository cloned inside WSL by WSL's own `git` ([Self-hosting](self-hosting.md#what-you-need) has the repair for a clone made by Git for Windows) |
 | Docker | Engine 20.10 or newer with Compose 2.24 or newer (Docker Desktop, OrbStack, Colima, or `docker-ce` with `docker-compose-plugin`), with 6 GiB of memory |
 | Disk | 12 GB free before the first start |
 | Tools | `git`, `curl`, `bash`; `jq` for the examples on this page |
@@ -21,13 +21,13 @@ docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # MIRABASE_API_URL, MIRABASE_API_KEY
 ```
 
-From the first release on, `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` does the first two lines without Git: it downloads the latest release into `./mirabase`, starts it and prints the `eval` line to run next ([Starter](self-hosting.md#starter)).
+From the first release on, `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` does the first two lines without Git: it downloads the latest release into `./mirabase`, starts it, asks which model to use when it finds a provider key or Ollama, and prints the `eval` line to run next ([Starter](self-hosting.md#starter)).
 
-This is the [starter](self-hosting.md#starter): the engine, PostgreSQL, a small embedding model that runs on your CPU, and a stand-in answer model. It is for trying Mirabase, not for real data. Until the first release the first start builds the engine image from your checkout, which takes 10 to 15 minutes, and downloads the embedding model once (610 MiB); later starts take seconds. If you change `MIRABASE_PORT`, run the `eval` line again. The first start migrates the database, opens a tenant called `local` with a root key, and serves the API on `http://127.0.0.1:4010`. The stand-in model lets step 7 answer with citations without a model key. If a command fails, `docker compose -f compose.quickstart.yml logs engine` shows why.
+This is the [starter](self-hosting.md#starter): the engine, PostgreSQL, and a small embedding model that runs on your CPU. No answer model is chosen for you. It is for trying Mirabase, not for real data. Until the first release the first start builds the engine image from your checkout, which takes 10 to 15 minutes, and downloads the embedding model once (610 MiB); later starts take seconds. If you change `MIRABASE_PORT`, run the `eval` line again. The first start migrates the database, opens a tenant called `local` with a root key, and serves the API on `http://127.0.0.1:4010`. If a command fails, `docker compose -f compose.quickstart.yml logs engine` shows why.
 
 To work on Mirabase itself, run the source stack instead: with Node.js 24 (`.nvmrc`), pnpm (`corepack enable pnpm`) and `openssl`, `pnpm install && pnpm dev:stack && eval "$(scripts/dev/stack.sh env)"` builds the engine, starts the main database, the vector index and an object store in Docker, and serves the API on `http://127.0.0.1:4379`. Running it again reuses the data and the key (also in `.dev-stack/bootstrap.json`).
 
-No model key is needed for any step: search ranks by meaning with the bundled embedding model, and the stand-in model answers step 7 by quoting. For real answers and memories, export one provider key (or run Ollama) and run `./scripts/setup-models.sh` ([Configuration](configuration.md#models)).
+Steps 1 to 6 and step 8 need no model key: search ranks by meaning with the bundled embedding model. Step 7 (an answer) and memory extraction need a language model, and none is chosen for you: export one provider key (or run Ollama) and run `./scripts/setup-models.sh`, which asks which model to use ([Configuration](configuration.md#models)). To walk through step 7 without a model, `./scripts/setup-models.sh --provider stand-in` connects a stand-in that quotes the best-matching sentence back; it is not a language model, so do not import your own files with it.
 
 The commands below use `curl -fsS`: a failed request stops with an error instead of printing an error body as if it were a result. To see the error body, run the command again with `--fail-with-body` in place of `-f`.
 
@@ -125,7 +125,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/answer" \
   -d '{"question": "When is the launch, and who owns the checklist?"}' | jq .
 ```
 
-The starter answers with its stand-in model, which quotes the best matching sentence. For a real model, export one provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …) or run Ollama, then run `./scripts/setup-models.sh` ([Configuration](configuration.md#models)). By hand: put `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` in `.env` next to `compose.quickstart.yml` and run `docker compose -f compose.quickstart.yml up -d --wait` again (with the source stack, add them to `.env.dev` and run `pnpm dev:stack`; on the [one-machine Compose stack](self-hosting.md#docker-compose-one-machine), add them to `.self-host/engine.env` and run `docker compose up -d --wait`; without a model the request returns `503 answer_not_configured`). Then the answer cites `/notes/launch.md` at the version the revert created, or abstains when nothing supports an answer.
+This step needs a language model: until you choose one, the request returns `503 answer_not_configured`. Export one provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …) or run Ollama, then run `./scripts/setup-models.sh` ([Configuration](configuration.md#models)); `--provider stand-in` connects the stand-in instead, which quotes the best matching sentence. By hand: put `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` in `.env` next to `compose.quickstart.yml` and run `docker compose -f compose.quickstart.yml up -d --wait` again (with the source stack, add them to `.env.dev` and run `pnpm dev:stack`; on the [one-machine Compose stack](self-hosting.md#docker-compose-one-machine), add them to `.self-host/engine.env` and run `docker compose up -d --wait`). Then the answer cites `/notes/launch.md` at the version the revert created, or abstains when nothing supports an answer.
 
 ## 8. Connect an agent over MCP
 

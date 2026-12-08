@@ -9,24 +9,35 @@ After `verify`, two lines run side by side. The image does not wait for the pack
 
 | Job | Publishes | Guard |
 | --- | --- | --- |
-| `verify` | nothing | The tag's version is in every package manifest (the integrations' too, whose SDK range must take the SDK of this release), `apps/mirabase-engine/src/version.ts`, `sdk/src/developer/version.ts`, `sdk-python` (`X.Y.ZrcN` spelling), `sdk-go/version.go`, the chart's `appVersion` and the AWS template's default image; `CHANGELOG.md` has a dated entry with "Breaking changes" and "Migrations"; the commit is on `main` and the CI workflow has passed on it |
+| `verify` | nothing | The tag's version is in every package manifest (the integrations' too, whose SDK range must take the SDK of this release), `apps/mirabase-engine/src/version.ts`, `sdk/src/developer/version.ts`, `sdk-python` (`X.Y.ZrcN` spelling), `sdk-go/version.go`, the API document (`schema/developer.tsp`, `schema/package.json`), the MCP Registry entry (`server.json`), the chart's `appVersion`, the AWS template's default image and the engine image of the two Compose files (built from the checkout, or this release's image by tag); the README files and `docs/sdks.md` name no release candidate but this one, and no `@next` in a final release; `CHANGELOG.md` has a dated entry with "Breaking changes" and "Migrations", and `sdk-go/CHANGELOG.md` a heading `## X.Y.Z`; the CLI's GoReleaser configuration is valid (`goreleaser check`); the commit is on `main` and the CI workflow has passed on it |
 | **Image line** | | |
 | `image` ([`release-image.yml`](../.github/workflows/release-image.yml)) | `ghcr.io/<owner>/mirabase-engine:X.Y.Z` (and `X.Y`, `latest` for final versions), for amd64 and arm64 | Each platform is built on a runner of that platform by a job that can only read the repository (`check`): scanned layer by layer for secrets (`release-scan.sh --image`), scanned by Trivy (a fixable critical or high vulnerability stops the release), and started with the README quickstart, all before anything is pushed. A second job (`index`), the first with write access to the registry, pushes exactly those bytes by digest, joins them into one index, and signs and attests the index. Both platforms then pull the index by digest without logging in and run the quickstart. Only after that do the tags appear. An existing `X.Y.Z` is never replaced |
 | `chart` | the Helm chart `oci://ghcr.io/<owner>/charts/mirabase`, version `X.Y.Z`, signed | Runs after the image has its tags; the chart's default image is that tag. A chart version already in the registry is kept. The published chart must render for someone who is not logged in |
+| `install-script` | nothing | Runs after the image has its tags, for release candidates too: the tag's `scripts/install.sh` the way a user runs it, logged out of ghcr.io and with `MIRABASE_IMAGE` unset, then the quickstart smoke test on what it installed. It fails when the script does not print "Using the published engine image", meaning it built the engine from the download instead of pulling the tagged image (the package is still private: One-time setup, step 9). While it is red or skipped, `install-notes` leaves out the installer line |
 | **Package line** | | |
 | `notes` | a draft GitHub release: the changelog entry and the notes generated from merged pull requests | an existing draft is reused |
 | `sdk` | nothing | Both SDKs are tested and built reproducibly (`scripts/publish/build-sdk.sh`); `scripts/publish/guard.py published` compares every file with PyPI, npm and the website's `SHA256SUMS`: absent is published, identical is skipped, different stops the release; `scripts/publish/release-scan.sh` scans the tarball, wheel and sdist for secrets and internal data and stops the release on a finding |
 | `pypi`, `npm` | `mirabase` on PyPI, `@mirabase/sdk` on npm (with provenance) | Trusted publishing; each job waits for approval in its environment |
-| `go-sdk` | the tag sdk-go/vX.Y.Z | Version and changelog of `sdk-go/`; an existing tag must point at the same commit |
-| `cli` | CLI archives and `SHA256SUMS` on the GitHub release, the release itself, the cask in `mirabase/homebrew-tap` | GoReleaser never replaces an uploaded file; release candidates do not update the tap |
+| `go-sdk` | the tags sdk-go/vX.Y.Z and clients/mirabase-cli/vX.Y.Z (`go get` of the SDK, `go install` of the CLI) | Version, changelog and tests of `sdk-go/`; the CLI's `go.mod` has no `replace` (`go install` would refuse it); an existing tag must point at the same commit |
+| `cli-build` | nothing | The before hooks of the CLI's `.goreleaser.yaml` (`go mod verify`, `go test ./...` and the shell completions), in a job without credentials; gives the SHA-256 of the completions' `SHA256SUMS` as an output |
+| `cli` | CLI archives (with shell completions) and `mirabase_X.Y.Z_SHA256SUMS` on the GitHub release, the release itself, the cask in `mirabase/homebrew-tap` | Takes the completions from `cli-build` after checking them against that digest, and runs GoReleaser without its before hooks (`--skip=before`), so no code of the repository or its dependencies runs next to the tap token and the signing credentials. GoReleaser never replaces an uploaded file, so once it has published the release this job cannot run again (Every release, step 3); release candidates do not update the tap. CI already built a snapshot of all of it on macOS, and ran the darwin binary (`ci.yml`, job `cli-release`) |
+| `cli-attest` | a provenance attestation for each CLI archive | Downloads the archives and `mirabase_X.Y.Z_SHA256SUMS` from the release and checks them against the digest of that file `cli` gave, then attests them. A job of its own, so that a failure (Sigstore is a service of its own) can be re-run without `cli` |
+| `cli-latest` | nothing | Final versions: once the release is published, the repository's `releases/latest` must lead to `vX.Y.Z`, because `scripts/install.sh` without `MIRABASE_VERSION` installs that release. If it does not, open the release, choose Edit, tick "Set as the latest release" and save, then "Re-run failed jobs": this job runs alone |
+| `homebrew-verify` ([`homebrew-verify.yml`](../.github/workflows/homebrew-verify.yml)) | nothing | Final versions, once the tap is set up: `brew install` of the cask on macOS (Apple silicon and Intel) and Linux; the installed CLI must report this version, refuse to run without a key, have its completions, and on macOS carry no quarantine attribute |
+| `announce` | a discussion in Announcements, linked to a final release (release candidates get none) | Runs once `cli` has published the release. First runs on the first final release, so it is untested until then. When GitHub refuses (no Announcements category, or one in the Announcement format, which GitHub has refused for release discussions before), the job passes with a warning: open the release, choose Edit, and start the discussion there |
 | `cli-npm-build`, `cli-npm` | `@mirabase/cli` and its four platform packages on npm (with provenance), with the tag's version | Built by a job without credentials (Go tests, `packaging/npm/build.mjs --strict`, an install test of the packed files), published by a job in the `npm` environment that first checks the files against the build job's `SHA256SUMS`; platform packages first, so the launcher's optional dependencies resolve at once; a version already on npm with the same bytes is skipped, with other bytes the job stops |
+| `mcp-registry` ([`mcp-registry.yml`](../.github/workflows/mcp-registry.yml)) | `server.json`, Mirabase Cloud's MCP endpoint, in the official MCP Registry as `io.github.mirabase/mirabase` | Final versions only, and only once Mirabase Cloud reports this version on `/health` (otherwise a warning; run it by hand later). The name is proved by the workflow's GitHub OIDC token; `server.json` carries the tag's version (`verify` checks it). Off until `MCP_REGISTRY=enabled` |
 | `integrations` | nothing | The TypeScript integration packages are built, type-checked and tested against the SDK tarball of this release; the Python ones were tested by CI on the tagged commit. All are packed reproducibly (`scripts/publish/build-integrations.sh`); `guard.py published --integrations` compares each file with npm and PyPI the same way; `release-scan.sh` scans every tarball, wheel and sdist |
 | `integrations-check` | nothing | Installs each built package the way its users will, with the SDK of this release and its framework from PyPI or npm, imports it and runs its commands (`scripts/publish/check-integrations.sh`); `twine check --strict` on the Python files. A job of its own because what it downloads is not pinned. Code in a job can replace the run's artifacts, so every job that takes the built files (the SDK's, the integrations', the image files) first checks them against the SHA-256 the job that built them gave as an output |
 | `pypi-integrations`, `npm-integrations` | the five Python integrations on PyPI, the seven TypeScript ones on npm (with provenance) | Trusted publishing in the `pypi` and `npm` environments. They start when `integrations-check` passed and both SDK jobs are done, or were skipped because the SDK files are already out (a re-run), so the SDK is on the registry before anything that requires it; both ask for approval together. `go-sdk` and `cli` do not wait for them |
 | **Last** | | |
 | `image-notes` | the image digest, the command that verifies its signature, and the chart, in the release notes | Runs when both lines have ended, so it never edits the release while it is being published |
+| `install-notes` | "Install this version" in the release notes: a line for each package, Go tag, CLI channel and the installer | Each line is checked first (npm, PyPI, the tags, the release's files, the `install-script` and `homebrew-verify` jobs); a registry that answers anything but found or not found stops the job. A re-run replaces the section |
 
-Release candidates go to the npm dist-tag `next`, are pre-releases on PyPI and GitHub, leave the Homebrew tap alone,
+On npm, a release candidate of a package that already has a final version goes to the dist-tag `next`, so a plain
+`npm install` keeps the final one; a package with candidates only takes `latest`, or a plain install would keep
+resolving the candidate its first publish tagged (`scripts/publish/guard.py`, `npm_dist_tag`, chooses per package).
+Release candidates are pre-releases on PyPI and GitHub, leave the Homebrew tap alone,
 and get only their own image tag: `X.Y` and `latest` do not move. Helm installs a release candidate of the chart only
 when its version is named (`--version X.Y.Z-rc.N`).
 
@@ -45,30 +56,75 @@ when its version is named (`--version X.Y.Z-rc.N`).
 | Python integrations | `mirabase-langchain`, `mirabase-langgraph`, `mirabase-llamaindex`, `mirabase-crewai` and `mirabase-openai-agents` on PyPI | Trusted publishing (OIDC) from `release.yml` |
 
 The publishing accounts are owned by the project's organizations, with two-factor authentication; no workflow holds a
-registry token. The publishing workflow stays switched off (`MIRABASE_RELEASE` unset) until the one-time setup
-below is done. Every npm and PyPI package in the table except `mirabase-openai-agents` exists already and has a
-trusted publisher set up: `@mirabase/sdk` and `mirabase` at 0.4.0, the CLI with its four platform packages and the
-integrations at 0.11.0-rc.1 (`0.11.0rc1` on PyPI). All of these were published by hand, so none has published
-through its trusted publisher yet, and on npm an unused one expires (One-time setup, step 5). The first release
-creates `mirabase-openai-agents` on PyPI (One-time setup, step 4). 0.11.0-rc.1 is taken, and the tag
-`v0.11.0-rc.2` exists (its run published nothing), so the next release candidate of 0.11.0 is `-rc.3`.
+registry token. The publishing workflow is switched on (the repository variable `MIRABASE_RELEASE` is `enabled`); each
+publishing job waits for approval in its environment. Every npm and PyPI package in the table except
+`mirabase-openai-agents` was first published by hand (`@mirabase/sdk` and `mirabase` at 0.4.0, the CLI, its platform
+packages and the integrations at 0.11.0-rc.1), so a trusted publisher that has not yet published through the workflow
+can expire on npm (One-time setup, step 5); the first release through the workflow creates `mirabase-openai-agents`
+on PyPI (One-time setup, step 4). Versions and tags are never re-used: 0.11.0-rc.1 is taken, `v0.11.0-rc.2` was
+cancelled (it published no package and tagged no image), and `v0.11.0-rc.3` is tagged; a further candidate is `-rc.4`.
+
+`v0.11.0-rc.3` was tagged before the per-package dist-tag above, so its run publishes every npm package under `next`.
+The twelve packages that have candidates only (the seven TypeScript integrations, the CLI and its four platform
+packages) then keep `latest` on 0.11.0-rc.1, and six of them require an SDK version that was never published. Once
+that run's `npm`, `cli-npm` and `npm-integrations` jobs have succeeded, a member of the `mirabase` npm organization, with
+two-factor authentication, moves `latest` and deprecates those six by hand:
+
+```sh
+for p in langchain langgraph mastra openai-agents vercel-ai mcp migrate cli cli-darwin-arm64 cli-darwin-x64 cli-linux-arm64 cli-linux-x64; do
+  npm dist-tag add "@mirabase/$p@0.11.0-rc.3" latest
+done
+for p in langchain langgraph mastra openai-agents vercel-ai migrate; do
+  npm deprecate "@mirabase/$p@0.11.0-rc.1" "Needs @mirabase/sdk 0.11.0-rc.1, which was never published. Install 0.11.0-rc.3 or later."
+done
+```
+
+After 0.11.0, the same member deprecates the `0.0.0-stage` placeholder of all thirteen packages
+(`npm deprecate "<package>@0.0.0-stage" "A placeholder. Install the current version."`), and removes the notes on
+release candidates from this section.
 
 ## Every release
 
-0. Before the version change, read the pins by hand: the action SHAs in `.github/workflows/`, the scanner
-   versions and checksums in `release-image.yml` and `scripts/publish/`, and the base image digest in the Dockerfile.
-   Dependabot opens no version updates for them (`.github/dependabot.yml`), so nobody else looks.
+0. Before the version change, read the pins by hand: the action SHAs in `.github/workflows/` (here and in
+   `mirabase/skills`), the scanner versions and checksums in `release-image.yml` and `scripts/publish/`, the base
+   image digest in the Dockerfile, and the third-party images of the Compose files at the root (`docker-compose.yml`,
+   `compose.quickstart.yml`, `docker-compose.object-store-test.yml`, `docker-compose.test.yml`,
+   `docker-compose.dev.yml`), with the copies of them in `.github/workflows/ci.yml` and in the chart's `embeddings`
+   values. Dependabot opens no version updates for the actions, the scanners or the base image
+   (`.github/dependabot.yml`), so nobody else looks; for the Compose images it opens at most one pull request, a
+   reminder to make the change in the maintainers' repository. While Dependabot security updates are off (One-time
+   setup, step 3), also read the open alerts (Security → Dependabot): fix each in the maintainers' repository or
+   dismiss it with a reason.
+   Check the model presets the same way ([Model presets](#model-presets)): each model in `deploy/models/presets.json`
+   against its provider's public pages, then, with a key for each provider,
+   `./scripts/setup-models.sh --provider <id> --yes` on the starter (it ends with the deep check: a summary and a memory
+   extraction). Set `checked_at`, update the table in that section, and set `verified_at` for each preset whose check
+   passed; a preset that fails gets a new model in the same change. Paste one real check into the sample output of
+   [Configuration](configuration.md#one-command).
 1. In one change to `main` (for now made in the maintainers' repository and exported, like every change:
    [CONTRIBUTING.md](../CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)): set the version everywhere
    `verify` checks (`python3 -I scripts/publish/guard.py versions --tag vX.Y.Z` lists what does not match), regenerate the API document and the SDK types, and move "Unreleased" in
    `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD` (and add `## X.Y.Z` to `sdk-go/CHANGELOG.md`). Run `uv lock` in
    each `integrations/python/<package>/`: the lockfile records the version of the package and of the SDK, and CI
-   checks it (`UV_LOCKED=1`).
-   **First release:** the tree already carries 0.11.0 in every one of those files, so for `v0.11.0` this change only
-   dates the changelog entry. A candidate before it (see "Rehearsing a release") sets `0.11.0-rc.3` everywhere and gets
-   its own changelog entry; the final version then sets 0.11.0 again. Leave the Compose files alone: they build the image locally until step 4.
-2. Wait until CI is green on that commit of `main` (`verify` refuses a commit without a successful CI run). Tag the
-   commit that carries the version and the dated changelog, and push the tag:
+   checks it (`UV_LOCKED=1`). **From the second release on**, in the same change, name the release's own image in
+   the Compose files: `scripts/publish/pin-image.sh --tag-only X.Y.Z` sets `ghcr.io/mirabase/mirabase-engine:X.Y.Z`
+   (tag only) in both, where `main` still names the previous release's image by digest. `verify` refuses a tag whose
+   Compose files name another release's image: a checkout of it, and `scripts/install.sh`, would start that engine
+   and its migrations. Until the image is published, `main` and a checkout of the tag build it from the source (the
+   image line keeps its `build:`): `docker compose up` ignores the failed pull of a service that can be built, and
+   `up --build` does not pull it. CI checks both on every commit (job `deploy-templates`, "Compose builds an engine
+   image it cannot pull"), so the green run of step 2 has checked them; if that check is ever red, do not name the
+   unpublished image: leave the Compose files building from the checkout (`mirabase-engine:local` with
+   `pull_policy: never`, as in the first release; `verify` accepts it) and name the image in step 4 only.
+   **First release:** the tree carries `0.11.0-rc.3` (`0.11.0rc3` for Python) in every one of those files. A further
+   candidate (see "Rehearsing a release") sets `0.11.0-rc.N` everywhere and gets its own changelog entry; `v0.11.0`
+   sets 0.11.0 everywhere and gets its own dated `## [0.11.0]` entry (`guard.py versions --tag v0.11.0` lists every
+   file still on the candidate). Leave the Compose files alone: they build the image locally until step 4.
+2. Wait until CI is green on that commit of `main` (`verify` refuses a commit without a successful CI run). Every push
+   to `main` gets its own CI run, which a later push does not cancel; if that run was cancelled or failed for a reason
+   outside the commit (a runner, the network), open it and use "Re-run all jobs"; if the tag is already pushed and
+   `verify` failed on it, re-run the release's failed jobs once CI is green.
+   Tag the commit that carries the version and the dated changelog, and push the tag:
    ```sh
    git tag -s vX.Y.Z -m "Mirabase X.Y.Z" && git push origin vX.Y.Z
    ```
@@ -77,9 +133,20 @@ creates `mirabase-openai-agents` on PyPI (One-time setup, step 4). 0.11.0-rc.1 i
 3. Approve `pypi`, `npm` and `cli-npm` under the run's "Review deployments", and then `pypi-integrations` and `npm-integrations`,
    which ask together once both SDK jobs are done. The image line asks once, in the `images` environment, after every scan and
    both quickstart runs have passed; approve it to give the image its tags. If a job fails, fix the cause and use
-   "Re-run failed jobs": finished steps are skipped, and the image has no tag until every check on it has passed. Never "Re-run all jobs": a build on a newer runner image can give other bytes, and a version that is
+   "Re-run failed jobs": jobs that passed do not run again, a job that runs again runs all its steps and skips what
+   is already published, and the image has no tag until every check on it has passed. Never "Re-run all jobs": a build on a newer runner image can give other bytes, and a version that is
    partly published cannot change. If `integrations-check` fails because a framework's newest release is broken (the
    SDK still goes out), re-run it once the framework is fixed, or release the integrations with the next patch version.
+   **`cli` is the exception**: once GoReleaser has published the release, a second run stops on the archives already
+   uploaded (`replace_existing_artifacts: false`). The steps that can fail after that, the attestation and the
+   `releases/latest` check, are the jobs `cli-attest` and `cli-latest`, which can be re-run alone. If `cli` itself
+   failed after publishing (for example while pushing the cask), a re-run fails the same way, and the jobs after it
+   were skipped: the archives of that version keep no provenance attestation, and a cask that was not pushed comes
+   with the next final version (One-time setup, step 6). For a final version, finish the rest by hand:
+   - Run `homebrew-verify` (if the cask was pushed) and `mcp-registry`: Actions → the workflow → Run workflow, with
+     the version. Once `homebrew-verify` has passed, add its Homebrew line to "Install this version".
+   - Start the Announcements discussion from the release's Edit page.
+   - Check that `releases/latest` leads to the release (see `cli-latest` in the table above).
 4. **After the image is out** (the `image` job is green and the release notes show the digest), point the Compose files
    at it in a follow-up change to `main`, pinned by digest:
    ```sh
@@ -87,21 +154,45 @@ creates `mirabase-openai-agents` on PyPI (One-time setup, step 4). 0.11.0-rc.1 i
    ```
    The script first asks the registry, without credentials, whether that digest can be pulled and whether `X.Y.Z`
    points at it, and changes nothing otherwise. It sets the default image in `compose.quickstart.yml` and
-   `docker-compose.yml` and removes `pull_policy: never`, so both pull the published image (`--build` still builds
-   from the checkout). **First release only**, in the same change: update the comment above each image line and the
+   `docker-compose.yml` and removes `pull_policy: never`, so both pull the published image (to run an image built
+   from the checkout, set `MIRABASE_IMAGE=mirabase-engine:local` and use `up -d --build`). **First release only**, in the same change: update the comment above each image line and the
    sentences the script lists (the READMEs in every language, `AGENTS.md`, `CONTRIBUTING.md`, the pages under `docs/`
    and the package READMEs) that say the first start builds the image, that an image setting is "required until the
    first release", or that a package is to be built from the checkout until the version is published. This is never
    part of step 1: until the digest exists, a fresh clone of `main` must keep building the image, or it cannot start. Release candidates skip this step.
 5. Copy the three SDK files from the GitHub release to the website (`public/sdk/`, byte for byte) and append the lines
    shown in the run summary to its `SHA256SUMS`.
+6. **Final versions:** tag the plugin repository, `mirabase/skills`, with the same `vX.Y.Z` at the commit whose
+   `.claude-plugin/plugin.json` carries `X.Y.Z` (its CI fails a tag that names another version), and publish a GitHub
+   release from that tag. Users pin the plugin by that tag ([MCP, Claude Code](mcp.md#claude-code)), so every final
+   version needs one. Before tagging, check the skills' install and status sentences (the CLI paragraph of
+   `skills/mirabase-sync/SKILL.md`) against what this release published on npm, Homebrew and the GitHub release:
+   neither the sentences `pin-image.sh` lists (step 4) nor `guard.py` cover that repository.
 
 A version that is out cannot be changed or re-used. If something is wrong, deprecate it on npm, yank it on PyPI and
 release the next patch version. For a vulnerability, follow [SECURITY.md](../SECURITY.md#how-a-fix-is-released):
 fix it in the advisory's private fork, release the patch version, then publish the advisory with the affected and
 fixed versions, mark the vulnerable GitHub releases as such in their notes, and deprecate or yank the vulnerable
 packages. Image tags of a vulnerable version stay (deployments pinned to them must keep pulling); `X.Y` and `latest`
-move to the fixed version with its release. A run that failed part-way can be re-run: finished steps are skipped.
+move to the fixed version with its release. A run that failed part-way can be re-run: jobs that passed do not run
+again, and a job that runs again skips what it already published (except `cli`, see step 3).
+
+### Model presets
+
+`deploy/models/presets.json` records two dates. `checked_at` is the day every model name was last looked up on the
+provider's own public pages below, which needs no key. `verified_at`, per preset, is the day a maintainer ran the preset
+with a live key and the deep check passed; it stays empty until then, and the setup says so.
+
+| Preset | Model | Checked on 2026-12-09 against |
+|---|---|---|
+| openai | `gpt-6-luna`; transcription `whisper-1` | OpenAI's [deprecations page](https://developers.openai.com/api/docs/deprecations): `gpt-6-luna` is the replacement it names for `gpt-5-nano`, which shuts down on 2026-12-11, and for `gpt-4o-mini` and `gpt-4.1-mini`, which shut down on 2027-01-14; `gpt-5-mini`, the earlier preset, shuts down on 2026-12-11 too, and `whisper-1` on 2027-02-26. The [model page](https://developers.openai.com/api/docs/models/gpt-6-luna): Chat Completions, image input, reasoning effort `none`, `low`, `medium`, `high`, `xhigh`, `max` |
+| anthropic | `claude-haiku-4-5` | Anthropic's [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations): `claude-haiku-4-5-20251001` active |
+| gemini | `gemini-3.5-flash-lite` | Google's [Gemini models page](https://aistudio.google.com/docs/models): stable |
+| dashscope | `qwen3.7-flash` | Alibaba Cloud Model Studio's [pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing), International (Singapore): listed, the same as `qwen3.7-flash-2026-07-15` |
+| openrouter | `openai/gpt-6-luna` | OpenRouter's [model page](https://openrouter.ai/openai/gpt-6-luna) |
+| deepseek | `deepseek-flash` | DeepSeek's [pricing page](https://api-docs.deepseek.com/quick_start/pricing): listed, thinking by default |
+| groq | `openai/gpt-oss-120b`; transcription `whisper-large-v3-turbo` | Groq's [models page](https://console.groq.com/docs/models): both production models |
+| mistral | `mistral-small-latest` | Mistral's [Small 4 announcement](https://mistral.ai/news/mistral-small-4/) (`mistral-small-2603`, text and image input). The alias itself is not on Mistral's models page; only a live check confirms it |
 
 ### Rehearsing a release
 
@@ -179,13 +270,16 @@ Done once by an owner of the GitHub organization and of the PyPI and npm project
      self-review"), so that a pushed tag never makes `X.Y.Z` and `latest` appear without a person confirming. The
      approval comes after every scan and both quickstart runs.
 3. **Rulesets** (Settings → Rules → Rulesets):
-   - Tags `v*` and `sdk-go/*`: nobody updates or deletes them, and only maintainers create `v*`. `sdk-go/*` has no
-     creation rule: the release creates it with the workflow token, and a repository ruleset does not accept the
-     GitHub Actions app as a bypass actor.
+   - Tags `v*`, `sdk-go/*` and `clients/mirabase-cli/*`: nobody updates or deletes them, and only maintainers create
+     `v*`. `sdk-go/*` and `clients/mirabase-cli/*` have no creation rule: the release creates them with the workflow
+     token, and a repository ruleset does not accept the GitHub Actions app as a bypass actor.
    - Branch `main`: changes arrive by pull request, the `CI` checks are required, no force pushes, no deletion. The
      release only tags commits of `main`, so this is what a second person has reviewed.
    - **Private vulnerability reporting**: turn it on (Settings → Security → Advanced Security) in `mirabase/mirabase`
      and in `mirabase/skills`. [SECURITY.md](../SECURITY.md) sends reporters there.
+   - **Code scanning and security updates**: turn on CodeQL default setup and Dependabot security updates (Settings →
+     Security → Advanced Security) in `mirabase/mirabase` and in `mirabase/skills`. While security updates are off, a
+     vulnerable dependency raises an alert and nothing more, and Every release, step 0, triages the alerts by hand.
 4. **PyPI**: every project in the `mirabase` organization has the trusted publisher owner `mirabase`, repository
    `mirabase`, workflow `release.yml`, environment `pypi` (project → Settings → Publishing).
 
@@ -230,7 +324,7 @@ Done once by an owner of the GitHub organization and of the PyPI and npm project
    3. With two-factor authentication, as a member of the `mirabase` organization, publish that package's file and no
       other:
       ```sh
-      npm publish <file>.tgz --access public --tag next   # --tag latest for a final version
+      npm publish <file>.tgz --access public --tag latest   # a new package has no final version yet, so latest
       ```
    4. "Re-run failed jobs": `npm-integrations` skips the file that is now on npm and publishes the rest.
    5. No more than 48 hours before the next tag, give the package the trusted publisher and "Publishing access" above.
@@ -241,8 +335,23 @@ Done once by an owner of the GitHub organization and of the PyPI and npm project
    webhook, and install it on `homebrew-tap` only. Its id goes into `HOMEBREW_TAP_APP_ID`, a private key into the
    `homebrew` environment. Each release mints a token from it that lasts an hour and reaches only the tap. Until
    `HOMEBREW_TAP_APP_ID` is set, releases skip the tap (`--skip=homebrew`) and everything else still runs.
-7. Every action in `.github/workflows/` is pinned to a full commit SHA, with the tag in a comment; Dependabot
-   (`.github/dependabot.yml`) proposes updates. Keep new actions pinned the same way.
+   **Do this before the first final tag.** Release candidates never write the cask, and a re-run of a final release
+   cannot add it afterwards: GoReleaser uploads the archives first and stops on the ones that are already on the
+   release, before it reaches the tap. Without the tap the first cask comes with the next final version.
+   Once a cask is out, `homebrew-verify` installs it after every final release; run it by hand (Actions →
+   homebrew-verify → Run workflow, with the version) to check the tap at any time. Only then do the READMEs and
+   `docs/sdks.md` name `brew install mirabase/tap/mirabase`.
+   **Signing and notarizing the macOS binaries** (optional, needs an Apple Developer ID): add the secrets
+   `MACOS_SIGN_P12` (the Developer ID Application certificate and key, `.p12`, base64), `MACOS_SIGN_PASSWORD`,
+   `MACOS_NOTARY_ISSUER_ID`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY` (an App Store Connect API key, `.p8`,
+   base64) to the `homebrew` environment. The `cli` job passes them to GoReleaser, which signs and notarizes as soon
+   as `MACOS_SIGN_P12` has a value. Then remove the cask's quarantine hook (`clients/mirabase-cli/.goreleaser.yaml`):
+   until then the cask removes the attribute after install, and an archive downloaded with a browser is blocked by
+   Gatekeeper until `xattr -d com.apple.quarantine mirabase`.
+7. Every action in `.github/workflows/` is pinned to a full commit SHA, with the tag in a comment. Version updates
+   are off (`.github/dependabot.yml`), so the pins are reviewed by hand (Every release, step 0). Keep new actions
+   pinned the same way; Settings → Actions → General, "Require actions to be pinned to a full-length commit SHA",
+   makes GitHub refuse one that is not.
 8. **Release scan rules** (optional): the repository secret `MIRABASE_RELEASE_SCAN_RULES` holds a gitleaks rules file
    with values that must never ship but do not belong in the repository (account ids, operator mailboxes, internal
    tenant names). Both scans read it; its findings are never allowlisted.
@@ -253,5 +362,14 @@ Done once by an owner of the GitHub organization and of the PyPI and npm project
    the package → Package settings → Danger Zone → Change visibility → Public (this cannot be undone). If the choice is
    greyed out, an organization owner first allows public packages under organization Settings → Packages. Check that
    "Manage Actions access" lists this repository with the Write role. Then "Re-run failed jobs".
+   Do it right after that first tag, before any other: until both packages are public, every release run stops at
+   `image` → "Anonymous pull", and the jobs that need the image (`install-script`, `chart`, `image-notes`) do not
+   run, so its notes get no installer line. `install-script` would fail on a private package by design anyway: it
+   installs logged out, as a user does.
 10. **Runners**: the image is built and tried on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64), both
     GitHub-hosted.
+11. **MCP Registry**: the repository variable `MCP_REGISTRY=enabled` turns on the `mcp-registry` job. The first
+    publish creates the entry `io.github.mirabase/mirabase`; check `server.json` (name, description, the endpoint and
+    its `Authorization` header) before turning it on, because what a release publishes there stays listed under that
+    version. Run "mcp-registry" by hand (Actions → mcp-registry → Run workflow, with the version) once Mirabase Cloud
+    runs a final version, then check https://registry.modelcontextprotocol.io/v0/servers?search=mirabase.

@@ -115,7 +115,7 @@ export type ClaimOptions = {
   readonly tenantRunningCap?: number
   /**
    * Hard limit on running jobs per free-tier tenant (`PlanPolicy.claimRunningCap`, global across processes), and the
-   * switch that pauses new work of the free plan (`plan-pauses.ts`). Unlike `tenantRunningCap` these tenants are
+   * switch that pauses new work of the free plan (hosted build). Unlike `tenantRunningCap` these tenants are
    * excluded even when nobody else is waiting. Unset (other deployment modes, and the open build, whose plan policy has
    * no such rule) means no plan rule and no extra statement.
    */

@@ -5,6 +5,7 @@ import { recentBranch, type CandidateRef } from "./recall-candidates.js"
 import type { CandidateFilter } from "./recall-scope.js"
 import type { RecallSelectionInput } from "./recall-selection.js"
 import { RECENCY_BOOST, RECENCY_TOPIC_BAND, RECENT_BRANCH_CHUNKS, type RecencyBoost } from "./recency.js"
+import { recentWordsWindow } from "./recent-words.js"
 import { TEMPORAL_WINDOW_BOOST, resolveQuestionTime, temporalWindowOf, type TemporalWindow } from "./temporal-window.js"
 
 // Evidence-based read path for the developer API (`/v2`): fair rerank pool, lexical matching on content words only,
@@ -51,8 +52,14 @@ export function planEvidenceRead(
   now: Date = new Date(),
   timeZone?: string,
 ): EvidenceRead {
-  const { hint, intent } = resolveQuestionTime(query, now, resolveAnswerTimezone(timeZone, env))
+  const { hint: stated, intent } = resolveQuestionTime(query, now, resolveAnswerTimezone(timeZone, env))
   const current = intent.temporalMode === "current"
+  // A stated range or date wins. Without one, and when the question is not about the current state or a moment, a
+  // vague word for the recent past ("最近", "recently") is read as a window with half the boost: the word says less
+  // than a range does.
+  const vague = stated === undefined && intent.temporalMode === "unspecified" ? recentWordsWindow(query, now) : undefined
+  const hint = stated ?? vague
+  const boost = vague === undefined ? TEMPORAL_WINDOW_BOOST : TEMPORAL_WINDOW_BOOST / 2
   return {
     candidates: hint === undefined ? {} : {
       window: {
@@ -60,7 +67,7 @@ export function planEvidenceRead(
         ...(hint.to === undefined ? {} : { entryTimeTo: hint.to }),
       },
     },
-    ...(hint === undefined ? {} : { temporalWindow: { ...temporalWindowOf(hint, TEMPORAL_WINDOW_BOOST), writeTimeFallback: true as const } }),
+    ...(hint === undefined ? {} : { temporalWindow: { ...temporalWindowOf(hint, boost), writeTimeFallback: true as const } }),
     ...(current ? { recencyBoost: { boost: RECENCY_BOOST, band: RECENCY_TOPIC_BAND } } : {}),
     current,
   }

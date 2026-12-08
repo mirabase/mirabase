@@ -14,6 +14,7 @@ import {
 } from "../../../testing/fake.js";
 import { retrievalLimits } from "../../../testing/spec.js";
 import { mirabaseMemory, mirabaseTools } from "../src/index.js";
+import { STORED_CONTENT_NOTICE } from "../src/shared/tools.js";
 
 let server: FakeDeveloperServer;
 let client: Awaited<ReturnType<typeof startFake>>["client"];
@@ -124,7 +125,9 @@ describe("mirabase_read_file and mirabase_list_files", () => {
   test("read_file gives the model the text view, with the version to write back with", async () => {
     server.route("GET", "/v2/spaces/spc_default/files", { json: { entry_id: "ent_9", version_id: "ver_9", view: "text", text: "Extracted PDF text." } });
     const out = await mirabaseTools({ client }).mirabase_read_file?.execute?.({ path: "/a.pdf", version: null }, options);
-    expect(out).toEqual({ path: "/a.pdf", version_id: "ver_9", etag: '"ver_9"', text: "Extracted PDF text.", truncated: false });
+    expect(out).toEqual({ notice: STORED_CONTENT_NOTICE, path: "/a.pdf", version_id: "ver_9", etag: '"ver_9"', text: "Extracted PDF text.", truncated: false });
+    // Stored text is labelled as data, as the first key, so the model reads the label before the text.
+    expect(Object.keys(out as object)[0]).toBe("notice");
     expect(server.to("GET", "/v2/spaces/spc_default/files")[0]?.query.get("view")).toBe("text");
   });
 
@@ -166,7 +169,7 @@ describe("mirabase_read_file and mirabase_list_files", () => {
       .queue("POST", "/v2/retrieval/search", { json: { data: [hit(1, "We ship on Friday.")], trace_id: "t", partial: false, pending_processing: { entries: 3 } } })
       .queue("POST", "/v2/retrieval/search", { json: { data: [hit(1, "We ship on Friday.")], trace_id: "t", partial: false } });
     const search = mirabaseTools({ client }).mirabase_search!;
-    await expect(search.execute?.({ query: "ship", limit: null, path: null }, options)).resolves.toMatchObject({ partial: false, pending_processing: { entries: 3 } });
+    await expect(search.execute?.({ query: "ship", limit: null, path: null }, options)).resolves.toMatchObject({ notice: STORED_CONTENT_NOTICE, partial: false, pending_processing: { entries: 3 } });
     expect(await search.execute?.({ query: "ship", limit: null, path: null }, options)).not.toHaveProperty("pending_processing");
   });
 

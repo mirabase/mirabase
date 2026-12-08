@@ -1,0 +1,39 @@
+# The starter's embedding model on an NVIDIA GPU instead of the CPU. Not run by the maintainers or in CI yet: the
+# settings follow llama.cpp's documentation for its CUDA image (docs/configuration.md, "Choosing models").
+#
+#   docker compose -f compose.quickstart.yml -f compose.gpu.yml up -d --wait
+#
+# Needs the NVIDIA driver and the NVIDIA Container Toolkit on Linux, or Docker Desktop with WSL 2 on Windows. The model
+# file, its alias and the vectors are the same as on the CPU, so nothing is re-embedded when you switch either way.
+# The starter's entrypoint (/bin/sh -c) and health check (curl) stay: llama.cpp's Dockerfile for the CUDA image
+# (.devops/cuda.Dockerfile) installs curl and puts llama-server at /app, as in the CPU image.
+services:
+  embeddings:
+    image: ${MIRABASE_EMBED_GPU_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:6bbf1bd33f7f5e12bbeb6d6f08c1df30367bb03727521bc222e286ee083eb5e3}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    # Compose replaces a command as a whole, so the starter's is restated with the GPU flags: every layer on the GPU,
+    # four requests at a time, and four times the context so each of the four slots keeps the CPU setup's 2,048 tokens.
+    command:
+      - |
+        if [ -e /models/.unused ]; then
+          echo "the bundled embedding model is not used; idle"
+          trap 'exit 0' TERM INT
+          while [ -e /models/.unused ] || [ ! -f /models/Qwen3-Embedding-0.6B-Q8_0.gguf ]; do sleep 2 & wait $$!; done
+          trap - TERM INT
+          echo "the bundled embedding model is used now; starting it"
+        fi
+        exec /app/llama-server --model /models/Qwen3-Embedding-0.6B-Q8_0.gguf --alias qwen3-embedding-0.6b \
+          --embeddings --pooling last --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --parallel 4 \
+          --n-gpu-layers 99 --host 0.0.0.0 --port 8080
+
+  engine:
+    environment:
+      # Larger batches and more requests in flight keep the GPU busy; on the CPU they only queue.
+      MIRABASE_EMBED_BATCH_LIMIT: ${MIRABASE_EMBED_BATCH_LIMIT:-32}
+      MIRABASE_EMBED_MAX_INFLIGHT: ${MIRABASE_EMBED_MAX_INFLIGHT:-4}

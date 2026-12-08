@@ -48,6 +48,9 @@ spec:
             - { name: MIRABASE_PORT, value: "4010" }
             - { name: MIRABASE_ROLE, value: "ingest,retriever" }
             - { name: MIRABASE_DB_POOL_SIZE, value: {{ .Values.api.dbPoolSize | quote }} }
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           envFrom:
             {{- include "mirabase.envFrom" . | nindent 12 }}
           {{- include "mirabase.probes" . | nindent 10 }}
@@ -57,9 +60,15 @@ spec:
             {{- toYaml .Values.api.resources | nindent 12 }}
           volumeMounts:
             - { name: storage, mountPath: /var/lib/mirabase }
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: storage
           {{- include "mirabase.storageVolume" . | nindent 10 }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

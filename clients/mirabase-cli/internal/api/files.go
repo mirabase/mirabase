@@ -187,6 +187,9 @@ type PutOptions struct {
 	Mode      string
 	MediaType string
 	Idem      string
+	// OccurredAt is sent as occurred_at when set: when the content happened (RFC 3339). On a branch the server keeps it
+	// on the node and the merge lands it on the entry.
+	OccurredAt string
 }
 
 // PutFile writes a file of at most 16 MiB and returns the new ETag.
@@ -195,6 +198,9 @@ func (c *Client) PutFile(ctx context.Context, space, branch, path string, body i
 	q.Set("path", path)
 	if o.Mode != "" {
 		q.Set("mode", o.Mode)
+	}
+	if o.OccurredAt != "" {
+		q.Set("occurred_at", o.OccurredAt)
 	}
 	ctype := o.MediaType
 	if ctype == "" {
@@ -324,13 +330,16 @@ type CompletedPart struct {
 }
 
 // CompleteUpload finishes the upload and returns the new ETag.
-func (c *Client) CompleteUpload(ctx context.Context, uploadID string, parts []CompletedPart) (string, error) {
+func (c *Client) CompleteUpload(ctx context.Context, uploadID string, parts []CompletedPart, occurredAt string) (string, error) {
 	var out struct {
 		ETag      string `json:"etag"`
 		VersionID string `json:"version_id"`
 	}
-	err := c.json(ctx, http.MethodPost, "/v2/uploads/"+url.PathEscape(uploadID)+"/complete", nil, "",
-		map[string]any{"parts": parts}, &out)
+	in := map[string]any{"parts": parts}
+	if occurredAt != "" {
+		in["occurred_at"] = occurredAt
+	}
+	err := c.json(ctx, http.MethodPost, "/v2/uploads/"+url.PathEscape(uploadID)+"/complete", nil, "", in, &out)
 	if err != nil {
 		return "", err
 	}
@@ -353,9 +362,10 @@ func (c *Client) ReadMemoryView(ctx context.Context, space, path string) ([]byte
 
 // BatchPut is one text file in a batch write.
 type BatchPut struct {
-	Path      string
-	Content   string
-	MediaType string
+	Path       string
+	Content    string
+	MediaType  string
+	OccurredAt string
 }
 
 // Batch write limits: 50 items, 64 KiB of UTF-8 text each, 1 MiB per request. BatchMaxBytes leaves room for JSON
@@ -370,14 +380,15 @@ const (
 // has one ETag or error per item, in order. The error of the request as a whole is returned separately.
 func (c *Client) BatchFiles(ctx context.Context, space, branch string, puts []BatchPut, idem string) ([]string, []error, error) {
 	type item struct {
-		Op        string `json:"op"`
-		Path      string `json:"path"`
-		Content   string `json:"content"`
-		MediaType string `json:"media_type,omitempty"`
+		Op         string `json:"op"`
+		Path       string `json:"path"`
+		Content    string `json:"content"`
+		MediaType  string `json:"media_type,omitempty"`
+		OccurredAt string `json:"occurred_at,omitempty"`
 	}
 	items := make([]item, len(puts))
 	for i, p := range puts {
-		items[i] = item{Op: "put", Path: p.Path, Content: p.Content, MediaType: p.MediaType}
+		items[i] = item{Op: "put", Path: p.Path, Content: p.Content, MediaType: p.MediaType, OccurredAt: p.OccurredAt}
 	}
 	var out struct {
 		Data []struct {

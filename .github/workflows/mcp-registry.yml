@@ -1,0 +1,76 @@
+# Publishes server.json, Mirabase Cloud's MCP endpoint, to the official MCP Registry (registry.modelcontextprotocol.io),
+# where MCP clients and the GitHub and VS Code galleries find servers. The name io.github.<owner>/mirabase is proved
+# by this workflow's GitHub OIDC token, so no key is stored.
+#
+# release.yml calls it for final versions. The entry describes the hosted endpoint, so it is published only once
+# Mirabase Cloud reports that version; until then this ends with a warning and publishes nothing. Run it by hand when
+# Cloud has caught up: Actions → mcp-registry → Run workflow, with the version. Nothing runs until the repository
+# variable MCP_REGISTRY is "enabled" (docs/releasing.md, One-time setup).
+name: mcp-registry
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The released version whose server.json to publish (X.Y.Z)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The released version whose server.json to publish (X.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: vars.MCP_REGISTRY == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # mcp-publisher login github-oidc
+    env:
+      VERSION: ${{ inputs.version }}
+      # https://github.com/modelcontextprotocol/registry/releases; the digest of mcp-publisher_linux_amd64.tar.gz.
+      PUBLISHER_VERSION: 1.8.23
+      PUBLISHER_SHA256: d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c
+    steps:
+      - name: The version is a final release
+        run: printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "'$VERSION' is not a final version" >&2; exit 1; }
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+      - name: server.json names this version
+        run: |
+          have=$(jq -r .version server.json)
+          [ "$have" = "$VERSION" ] || { echo "server.json of v$VERSION says $have" >&2; exit 1; }
+      - name: Mirabase Cloud runs this version
+        id: cloud
+        run: |
+          health="$(jq -r '.remotes[0].url' server.json | sed 's#/mcp$##')/health"
+          # An outage, or an answer that is not the expected JSON, ends in the warning below, not in a failed release.
+          have=$(curl -fsS --max-time 30 "$health" | jq -r '.service.version // empty' 2>/dev/null || true)
+          if [ "$have" = "$VERSION" ]; then
+            echo "publish=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::warning::$health reports ${have:-no version (unreachable, or not the expected JSON)}, not $VERSION: the registry entry is not published. Run this workflow by hand once Mirabase Cloud runs $VERSION."
+            echo "publish=false" >>"$GITHUB_OUTPUT"
+          fi
+      - name: mcp-publisher
+        if: steps.cloud.outputs.publish == 'true'
+        run: |
+          curl -fsSL --max-time 120 -o "$RUNNER_TEMP/mcp-publisher.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v$PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$PUBLISHER_SHA256  $RUNNER_TEMP/mcp-publisher.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/mcp-publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+      - name: Validate, log in and publish
+        if: steps.cloud.outputs.publish == 'true'
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" validate server.json
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish server.json

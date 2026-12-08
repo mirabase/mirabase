@@ -96,6 +96,8 @@ for (const entry of pkg.files ?? []) {
 const { devDependencies: _dev, scripts: _scripts, ...published } = pkg;
 writeFileSync(join(copy, "package.json"), `${JSON.stringify(published, null, 2)}\n`);
 JS
+  # npm shows the README without the repository around it: its relative links point at the release tag, as on PyPI.
+  [ ! -f "$copy/README.md" ] || "$python" -I scripts/publish/absolute-readme-links.py "$folder" "$copy/README.md" "$version"
   tgz=$(cd "$copy" && npm pack --silent --pack-destination "$out")
   # Nothing but compiled output, the MCP package's host configs and the package's own documents. Listed first, so a
   # tarball that cannot be read stops here instead of passing the check.
@@ -114,9 +116,9 @@ for project in integrations/python/*/; do
   src="$stage/python/$(basename "$project")"
   # The tracked files of the project except its tests, every file and directory time set to the epoch. PyPI shows the
   # README without the repository around it, so its relative links (the examples, the integrations README) become
-  # links to the release tag on the repository; the README in the checkout keeps them relative.
+  # links to the release tag on the repository (absolute-readme-links.py); the README in the checkout keeps them.
   "$python" - "$project" "$src" "$epoch" "$version" <<'PY'
-import os, posixpath, re, shutil, subprocess, sys, tomllib
+import os, shutil, subprocess, sys
 project, dest, epoch, version = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
 listing = subprocess.run(["git", "ls-files", "-z", "--", project], capture_output=True, check=True).stdout
 for path in filter(None, listing.decode().split("\0")):
@@ -126,21 +128,7 @@ for path in filter(None, listing.decode().split("\0")):
     target = os.path.join(dest, relative)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     shutil.copyfile(path, target)
-with open(os.path.join(project, "pyproject.toml"), "rb") as handle:
-    repository = tomllib.load(handle)["project"].get("urls", {}).get("Repository", "").rstrip("/")
-if not repository.startswith("https://"):
-    sys.exit(f"build-integrations: {project}/pyproject.toml has no https Repository under [project.urls]")
-def absolute(match):
-    link, fragment = match.group(2).partition("#")[::2]
-    path = posixpath.normpath(posixpath.join(project, link))
-    if not os.path.exists(path):
-        sys.exit(f"build-integrations: {project}/README.md links to {link}, which is not there")
-    return f"{match.group(1)}({repository}/blob/v{version}/{path}{'#' + fragment if fragment else ''})"
-readme = os.path.join(dest, "README.md")
-with open(readme, encoding="utf-8") as handle:
-    text = handle.read()
-with open(readme, "w", encoding="utf-8") as handle:
-    handle.write(re.sub(r"(\])\((?![a-z][a-z0-9+.-]*:|#)([^)\s]+)\)", absolute, text))
+subprocess.run([sys.executable, "-I", "scripts/publish/absolute-readme-links.py", project, os.path.join(dest, "README.md"), version], check=True)
 for root, dirs, files in os.walk(dest):
     for name in dirs + files:
         os.utime(os.path.join(root, name), (epoch, epoch))

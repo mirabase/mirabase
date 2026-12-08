@@ -2,7 +2,7 @@ import { expect, test } from "vitest"
 
 import { countContextTokens } from "../adapters/context-tokenizer.js"
 import {
-  MEMORY_INDEX_BUDGET_TOKENS, MEMORY_INDEX_FACT_BUDGET_TOKENS, memoryIndexEtag, oneLine, recentFileEtag, renderMemoryIndex,
+  MEMORY_FILE_NOTICE, MEMORY_INDEX_BUDGET_TOKENS, MEMORY_INDEX_FACT_BUDGET_TOKENS, memoryIndexEtag, oneLine, recentFileEtag, renderMemoryIndex,
   renderRecent, RECENT_BUDGET_TOKENS, RECENT_MAX_ITEMS, type IndexItem,
 } from "./memory-index.js"
 
@@ -31,6 +31,7 @@ test("renders sections with human-written items first and citations numbered in 
   const body = renderMemoryIndex(input)
   expect(body).toBe([
     "# Memory",
+    MEMORY_FILE_NOTICE,
     "",
     "## Rules and preferences",
     "",

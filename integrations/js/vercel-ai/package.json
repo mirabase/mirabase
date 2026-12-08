@@ -22,7 +22,7 @@
   "engines": {
     "node": ">=22"
   },
-  "homepage": "https://mirabase.io/developers",
+  "homepage": "https://github.com/mirabase/mirabase/tree/main/integrations/js/vercel-ai#readme",
   "keywords": [
     "mirabase",
     "ai-agents",
@@ -48,6 +48,7 @@
     "@mirabase/sdk": "link:../../.sdk/developer",
     "ai": "7.0.173"
   },
+  "author": "Mirabase",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mirabase/mirabase.git",

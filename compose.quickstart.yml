@@ -1,7 +1,8 @@
-# Starter deployment: the engine, PostgreSQL, a small local embedding model and a stand-in answer model. For trying
-# Mirabase and for development on one machine.
+# Starter deployment: the engine, PostgreSQL and a small local embedding model. For trying Mirabase and for development
+# on one machine.
 #
 #   docker compose -f compose.quickstart.yml up -d --wait
+#   ./scripts/setup-models.sh        # choose the model that answers and extracts memories (none is chosen for you)
 #   eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 #   docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 #
@@ -12,11 +13,13 @@
 # Models. Search by meaning works out of the box: the `embeddings` service runs Qwen3-Embedding-0.6B (Apache-2.0,
 # 1024 dimensions, Chinese and English among 100+ languages) on the CPU with llama.cpp. The first start downloads the
 # model once (610 MiB, checked against its SHA-256) into the `models` volume; `logs -f embed-model` shows the progress.
-# A stand-in model (examples/stub-model) answers and extracts memories so the whole loop works without a model key.
-# `./scripts/setup-models.sh` finds the provider keys in your shell and a local Ollama, writes the settings to `.env`
-# next to this file and checks them; or write them yourself (docs/configuration.md, "Models"). Every variable in that
-# `.env` reaches the engine. MIRABASE_EMBEDDING=hash there turns the embedding model off (no download; search then
-# ranks by shared words).
+# No model answers or extracts memories until you choose one: files, versions, search and context packs work without,
+# answers return 503 `answer_not_configured`, and no memories are made. `./scripts/setup-models.sh` finds the provider
+# keys in your shell and a local Ollama, asks which to use, writes the settings to `.env` next to this file and checks
+# them; or write them yourself (docs/configuration.md, "Models"). Every variable in that `.env` reaches the engine.
+# With no key and no local model, `./scripts/setup-models.sh --provider stand-in` runs the whole loop on a stand-in
+# that is not a language model (examples/stub-model): for demos and tests, not for your own files.
+# MIRABASE_EMBEDDING=hash in `.env` turns the embedding model off (no download; search then ranks by shared words).
 #
 # Limits: one engine process on one machine; exact vector search over at most MIRABASE_PG_DENSE_MAX_POINTS chunks per
 # query (50,000 by default); embedding on the CPU (a few chunks per second). Beyond that, use docker-compose.yml
@@ -67,8 +70,10 @@ services:
       timeout: 3s
       retries: 60
 
-  # The stand-in model: quotes the best matching sentence of the evidence and keeps each sentence as a memory. Not a
-  # language model; it runs from this repository in the engine image, so it needs no extra download.
+  # The stand-in: NOT a language model. It quotes the best matching sentence of the evidence as the answer and copies
+  # the first few sentences of prose in a file as its memories. It runs from this repository in the engine image, so
+  # it needs no key and no extra download. Nothing calls it unless the settings name it
+  # (`./scripts/setup-models.sh --provider stand-in`); until then it is an idle process of a few MiB.
   stub-model:
     <<: *engine-image
     restart: unless-stopped
@@ -85,7 +90,7 @@ services:
   # One-shot: puts the embedding model into the `models` volume (deploy/embeddings/fetch-model.sh). Pinned by revision
   # and SHA-256; it tries Hugging Face, then ModelScope. MIRABASE_EMBED_MODEL_URL names a mirror of the same file instead.
   embed-model:
-    image: ${MIRABASE_CURL_IMAGE:-curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69}
+    image: ${MIRABASE_CURL_IMAGE:-curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93}
     user: "0"
     logging: *logging
     environment:
@@ -181,6 +186,10 @@ services:
       # Sized for a model on the CPU: small requests, one at a time, so that none outlasts the two-minute request limit.
       MIRABASE_EMBED_BATCH_LIMIT: ${MIRABASE_EMBED_BATCH_LIMIT:-8}
       MIRABASE_EMBED_MAX_INFLIGHT: ${MIRABASE_EMBED_MAX_INFLIGHT:-2}
+      # An import keeps a CPU embedder busy for minutes. A search, context or answer request waits this long for its
+      # query vector (queries go ahead of indexing), then answers from word matches alone and says `partial: true`,
+      # instead of timing out behind the import.
+      MIRABASE_QUERY_EMBED_WAIT_MS: ${MIRABASE_QUERY_EMBED_WAIT_MS:-2500}
       # Passed through from your shell too, when set there.
       MIRABASE_EMBED_API_KEY:
       MIRABASE_EMBED_DIM:
@@ -197,12 +206,17 @@ services:
       MIRABASE_DEVELOPER_SPACE_STORAGE_BYTES: ${MIRABASE_DEVELOPER_SPACE_STORAGE_BYTES:-0}
       MIRABASE_DEVELOPER_TENANT_WRITES_PER_MONTH: ${MIRABASE_DEVELOPER_TENANT_WRITES_PER_MONTH:-0}
       MIRABASE_DEVELOPER_SPACE_WRITES_PER_MONTH: ${MIRABASE_DEVELOPER_SPACE_WRITES_PER_MONTH:-0}
-      # The stand-in model costs nothing, so background steps run at once instead of after a quiet period.
-      LLM_BASE_URL: ${LLM_BASE_URL:-http://stub-model:4414/v1}
-      LLM_MODEL: ${LLM_MODEL:-stub-answer}
-      LLM_API_KEY: ${LLM_API_KEY:-stub-not-a-secret}
-      MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS: ${MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS:-0}
-      MIRABASE_AUTO_DISTILL_DELAY_SECONDS: ${MIRABASE_AUTO_DISTILL_DELAY_SECONDS:-0}
+      # Search hits and context items carry the memory extracted from their passage (`memory`), with the value that
+      # replaced it when a later sentence did. Off in the engine by default; the starter turns it on.
+      MIRABASE_MEMORY_EVIDENCE: ${MIRABASE_MEMORY_EVIDENCE:-on}
+      # The model that answers, extracts memories and writes summaries. None by default: ./scripts/setup-models.sh
+      # writes these to `.env` for the provider you choose (or for the stand-in, when you ask for it by name).
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      # Background steps wait for a file to stop changing, so that a paid model is not called on every save.
+      MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS: ${MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS:-10}
+      MIRABASE_AUTO_DISTILL_DELAY_SECONDS: ${MIRABASE_AUTO_DISTILL_DELAY_SECONDS:-30}
     # Lets MIRABASE_EMBED_URL and LLM_BASE_URL reach a model server on the host on Linux too (Docker Desktop has it).
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -21,7 +21,7 @@ From 0.11.0-rc.3 on it is on npm (the SDK and the framework are peer dependencie
 npm install @mirabase/langgraph@0.11.0-rc.3 @mirabase/sdk@0.11.0-rc.3 @langchain/langgraph-checkpoint
 ```
 
-Until 0.11.0-rc.3 is published, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0-rc.3 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 

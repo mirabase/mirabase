@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -19,7 +20,8 @@ import (
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/workspace"
 )
 
-// version is set by release builds with -ldflags "-X main.version=<version>"; a local go build reports dev.
+// version is set by release builds with -ldflags "-X main.version=<version>". go install name@version leaves it
+// alone and moduleVersion takes the version from the build info; a build in a checkout reports dev.
 var version = "dev"
 
 // Exit codes of drain.
@@ -35,19 +37,21 @@ const usage = `Usage:
   mirabase cat <path> --space s [--text [--offset N]]         write a file of main, or a part of its text, to standard output
   mirabase pull <dir> --space s [--path /sub] [--force]       download main, or one directory of it, into <dir>
   mirabase connect <host> [--project] [--tools lean|full]     add this server's MCP endpoint to an agent host
+  mirabase web [--addr 127.0.0.1:4011] [--open]               start a local dashboard in the browser, on this machine only
   mirabase mount <dir> --space s [--branch b] [--read-only]   mount with FUSE; creates a branch when --branch is omitted
   mirabase sync <dir> --space s [--branch b] [--once]         without FUSE: pull, watch and push
   mirabase unmount <dir>                                      unmount a directory mounted with mount
   mirabase drain [dir] [--timeout 5m] [--ack]                 wait until every local write is uploaded
   mirabase branch create|list|get|rename|extend|diff|checkpoint|checkpoints|rollback|merge|abandon
   mirabase git save|restore|worktree
+  mirabase completion bash|zsh|fish                           print a shell completion script
   mirabase version
 
 Environment: MIRABASE_API_KEY (required), MIRABASE_API_URL (default ` + api.DefaultBaseURL + `),
 MIRABASE_SPACE, MIRABASE_STATE_DIR. Mirabase Cloud keys come from https://console.mirabase.io; on a self-hosted
 server, set MIRABASE_API_URL and create a key with POST /v2/api-keys (docs/mcp.md).
 
-ls, cat and pull read main and create no branch: a key that can only read is enough. connect needs no key.
+ls, cat and pull read main and create no branch: a key that can only read is enough. connect and completion need no key.
 sync and mount work on a branch (they create one without --branch); main changes only after branch merge.
 Run mirabase <command> --help for a command's flags.
 
@@ -59,6 +63,11 @@ func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		if v, found := moduleVersion(version, info, ok); found {
+			version = v
+		}
 	}
 	api.Version = version
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -75,6 +84,8 @@ func main() {
 		code, err = cmdPull(ctx, args)
 	case "connect":
 		code, err = cmdConnect(args)
+	case "web":
+		err = cmdWeb(ctx, args)
 	case "mount":
 		err = cmdMount(ctx, args)
 	case "unmount":
@@ -87,6 +98,8 @@ func main() {
 		err = cmdBranch(ctx, args)
 	case "git":
 		err = cmdGit(ctx, args)
+	case "completion":
+		code, err = cmdCompletion(args, os.Stdout)
 	case "version", "--version":
 		fmt.Println("mirabase " + version)
 	case "help", "-h", "--help":
@@ -212,7 +225,7 @@ func sanitize(s string) string {
 
 func noticeIgnored() {
 	logx.Printf("kept in the local cache only, never uploaded: %s, and likely secrets: %s. Edit %s to change this (a line !.env uploads .env).",
-		strings.Join(ignore.Defaults, " "), ignore.SecretsSummary, ignore.FileName)
+		ignore.DefaultsSummary, ignore.SecretsSummary, ignore.FileName)
 }
 
 func cmdUnmount(args []string) error {

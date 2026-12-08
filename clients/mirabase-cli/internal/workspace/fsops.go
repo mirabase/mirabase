@@ -609,6 +609,10 @@ func (w *Workspace) PutFromFile(p, src string, mode uint32) error {
 		return err
 	}
 	defer f.Close()
+	var occurred string
+	if fi, err := f.Stat(); err == nil {
+		occurred = occurredAt(fi.ModTime())
+	}
 	sha, size, err := w.store.Ingest(f, true)
 	if err != nil {
 		return err
@@ -625,8 +629,18 @@ func (w *Workspace) PutFromFile(p, src string, mode uint32) error {
 		created = !n.Remote
 	}
 	return w.enqueueLocked(&journal.Op{
-		Kind: journal.OpPut, Path: p, SHA256: sha, Size: size, Mode: normMode(mode), Created: created,
+		Kind: journal.OpPut, Path: p, SHA256: sha, Size: size, Mode: normMode(mode), Created: created, OccurredAt: occurred,
 	})
+}
+
+// occurredAt formats a file's modification time for occurred_at: UTC, millisecond precision (what the server keeps).
+// A time before 1970 or more than a day ahead is a clock or archive artefact, not when the content happened, and is
+// left out.
+func occurredAt(t time.Time) string {
+	if t.Before(time.Unix(0, 0)) || t.After(time.Now().Add(24*time.Hour)) {
+		return ""
+	}
+	return t.UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
 // RemovePath deletes a path and everything under it. Used by sync.
