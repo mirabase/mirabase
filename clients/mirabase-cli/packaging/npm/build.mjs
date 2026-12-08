@@ -3,7 +3,7 @@
 // one package per platform carrying the native binary, the esbuild/Biome layout. Local only: it packs tarballs and
 // uploads nothing. Publishing is the owner's step (packaging/README.md, "npm").
 //
-//   node packaging/npm/build.mjs [--version 0.11.0-rc.2] [--out packaging/npm/dist] [--from-dist <goreleaser dist/>]
+//   node packaging/npm/build.mjs [--version 0.11.0-rc.3] [--out packaging/npm/dist] [--from-dist <goreleaser dist/>]
 //                                [--only <os-arch,...>] [--strict]
 //
 // The version is DEFAULT_VERSION below unless --version is given; it is the only place to change it. Binaries are
@@ -21,7 +21,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSy
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const DEFAULT_VERSION = "0.11.0-rc.2";
+export const DEFAULT_VERSION = "0.11.0-rc.3";
 export const PLATFORMS = [
   { os: "darwin", arch: "arm64", goos: "darwin", goarch: "arm64" },
   { os: "darwin", arch: "x64", goos: "darwin", goarch: "amd64" },

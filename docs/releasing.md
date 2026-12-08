@@ -50,8 +50,8 @@ below is done. Every npm and PyPI package in the table except `mirabase-openai-a
 trusted publisher set up: `@mirabase/sdk` and `mirabase` at 0.4.0, the CLI with its four platform packages and the
 integrations at 0.11.0-rc.1 (`0.11.0rc1` on PyPI). All of these were published by hand, so none has published
 through its trusted publisher yet, and on npm an unused one expires (One-time setup, step 5). The first release
-creates `mirabase-openai-agents` on PyPI (One-time setup, step 4). 0.11.0-rc.1 is taken, so a release candidate of
-0.11.0 starts at `-rc.2`.
+creates `mirabase-openai-agents` on PyPI (One-time setup, step 4). 0.11.0-rc.1 is taken, and the tag
+`v0.11.0-rc.2` exists (its run published nothing), so the next release candidate of 0.11.0 is `-rc.3`.
 
 ## Every release
 
@@ -65,7 +65,7 @@ creates `mirabase-openai-agents` on PyPI (One-time setup, step 4). 0.11.0-rc.1 i
    each `integrations/python/<package>/`: the lockfile records the version of the package and of the SDK, and CI
    checks it (`UV_LOCKED=1`).
    **First release:** the tree already carries 0.11.0 in every one of those files, so for `v0.11.0` this change only
-   dates the changelog entry. A candidate before it (see "Rehearsing a release") sets `0.11.0-rc.2` everywhere and gets
+   dates the changelog entry. A candidate before it (see "Rehearsing a release") sets `0.11.0-rc.3` everywhere and gets
    its own changelog entry; the final version then sets 0.11.0 again. Leave the Compose files alone: they build the image locally until step 4.
 2. Wait until CI is green on that commit of `main` (`verify` refuses a commit without a successful CI run). Tag the
    commit that carries the version and the dated changelog, and push the tag:
