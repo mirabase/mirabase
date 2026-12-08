@@ -2,17 +2,17 @@
 
 Mirabase for [Mastra](https://mastra.ai) (`@mastra/core` 1.x): tools and a memory processor.
 
-Status: `0.11.0-rc.3`, released with the SDKs under the same version. Tested with `@mastra/core` 1.83.0. Apache-2.0.
+Status: `0.11.0-rc.4`, released with the SDKs under the same version. Tested with `@mastra/core` 1.83.0. Apache-2.0.
 
 ## Install
 
-From 0.11.0-rc.3 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
+From 0.11.0-rc.4 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
 
 ```sh
-npm install @mirabase/mastra@0.11.0-rc.3 @mirabase/sdk@0.11.0-rc.3 @mastra/core zod
+npm install @mirabase/mastra@0.11.0-rc.4 @mirabase/sdk@0.11.0-rc.4 @mastra/core zod
 ```
 
-If 0.11.0-rc.3 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0-rc.4 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 

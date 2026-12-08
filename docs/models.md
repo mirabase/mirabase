@@ -141,8 +141,9 @@ container: `MIRABASE_OCR_CMD`. The image ships two.
 A scanned PDF is rendered page by page with poppler, 8 pages per call and at most 200 pages per document
 (`MIRABASE_OCR_PAGES_PER_SLICE`, `MIRABASE_OCR_MAX_TOTAL_PAGES`). Without OCR such files are stored and readable, and
 their processing ends `failed` with `not_configured`; after you turn OCR on, `POST /v2/entries/{entry_id}/reprocess`
-processes them again ([Queue operations](queue-operations.md)). The models check reports OCR as `on` without calling it:
-the first image you write is the test.
+processes them again ([Queue operations](queue-operations.md)). The models check reports OCR as `on` without calling it;
+`--check --deep` sends it one small generated image with known text and reports `ok` when the text comes back, `warn`
+when part of it does, and `failed` otherwise. When OCR is not configured the row says `not configured`.
 
 ### Audio and video
 
@@ -201,7 +202,7 @@ These use the memory distillation model (`LLM_DISTILL_*`, otherwise `LLM_*`) and
 
 ```bash
 ./scripts/setup-models.sh --check          # one embedding call and a short call to each model
-./scripts/setup-models.sh --check --deep   # also a summary and a memory extraction of a sample
+./scripts/setup-models.sh --check --deep   # also a summary and a memory extraction of a sample, and OCR of a test image
 ```
 
 The engine's start banner (`docker compose -f compose.quickstart.yml logs engine`) names the embedder and the

@@ -175,6 +175,13 @@ half a minute after it is stored, plus the model's time. So does the starter (wi
 an editor that saves every few seconds. A write's status (`GET /v2/versions/{version_id}/status`, or
 `processing.wait` in the SDKs) reaches `processed` once distillation has ended.
 
+**Memories next to the passages they came from.** With `MIRABASE_MEMORY_EVIDENCE=on`, a search hit or context item
+carries the memory extracted from its passage (`memory`), with the value that replaced it when a later sentence did, and
+conversations are distilled window by window. The starter turns it on; the engine, the one-machine Compose stack
+(`docker-compose.yml`) and the source stack leave it off, because distilling a long conversation window by window makes
+more model calls. To turn it on there, add `MIRABASE_MEMORY_EVIDENCE=on` to the stack's settings (the table above) and
+restart.
+
 **When a memory applies.** A memory written without `applies_when` gets its cues from the same model after it is
 published (`MIRABASE_AUTO_CUES`, on by default; it starts `MIRABASE_AUTO_CUES_DELAY_SECONDS` after the publish, 15 by
 default). Cues the writer gives are kept as they are, and no model is asked. A write's status does not wait for this

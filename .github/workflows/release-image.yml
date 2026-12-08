@@ -155,6 +155,10 @@ jobs:
           load: true
           push: false
           tags: ${{ env.LOCAL }}
+          # The starter prints the commit (apps/mirabase-engine/Dockerfile, last lines). Same value in both builds, so
+          # that the export takes every layer from the cache.
+          build-args: |
+            MIRABASE_SOURCE_REVISION=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.plan.outputs.version }}
@@ -205,6 +209,10 @@ jobs:
           file: apps/mirabase-engine/Dockerfile
           platforms: linux/${{ matrix.arch }}
           outputs: type=oci,dest=${{ runner.temp }}/image-${{ matrix.arch }}.tar
+          # The starter prints the commit (apps/mirabase-engine/Dockerfile, last lines). Same value in both builds, so
+          # that the export takes every layer from the cache.
+          build-args: |
+            MIRABASE_SOURCE_REVISION=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.plan.outputs.version }}

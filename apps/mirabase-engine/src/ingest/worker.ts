@@ -8,6 +8,7 @@ import {
   claimNextJob,
   createWorkerId,
   failLeasedJob,
+  type FailureResult,
   HEARTBEAT_INTERVAL_MS,
 } from "../jobs/fencing.js"
 import { startLeaseHeartbeat } from "../jobs/heartbeat.js"
@@ -248,20 +249,26 @@ async function runClaimedJob(engine: Engine, job: JobRow): Promise<boolean> {
       const jobError = error instanceof Error ? error : new TypeError("non-Error job failure")
       const providerError = providerErrorKindOf(jobError)
       if (providerError !== undefined) queueStats.providerError(job.stage, providerError)
-      // The only failure record on the write path that carries the originating request.
-      log.error("job.failed", { entry_id: job.entry_id, version_id: job.version_id, attempts: job.attempts }, jobError)
+      // The only failure record on the write path that carries the originating request. A failure the queue retries is
+      // a warning (`retry: true`): a model call that fails once and then succeeds is routine. The last one, after which
+      // the job stays failed, is an error; so is a failure whose outcome the fence could not record.
+      const fields = { entry_id: job.entry_id, version_id: job.version_id, attempts: job.attempts }
+      let failure: FailureResult | undefined
       try {
-        await failLeasedJob(engine.db, job, jobError)
+        failure = await failLeasedJob(engine.db, job, jobError)
       } catch (fenceError) {
         if (fenceError instanceof JobCancellationError) {
           outcome = "cancelled"
           await cancelLeasedJob(engine.db, job)
         } else if (!(fenceError instanceof JobLeaseLostError)) {
+          log.error("job.failed", fields, jobError)
           throw fenceError
         } else {
           outcome = "lease_lost"
         }
       }
+      if (failure?.kind === "retried") log.warn("job.failed", { ...fields, retry: true }, jobError)
+      else log.error("job.failed", fields, jobError)
     }
   } finally {
     unregister()

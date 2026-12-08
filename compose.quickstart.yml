@@ -40,6 +40,10 @@ x-engine-image: &engine-image
   build:
     context: .
     dockerfile: apps/mirabase-engine/Dockerfile
+    # The commit the starter prints next to the engine version. Compose cannot read git, so it is empty unless you set
+    # it (`MIRABASE_SOURCE_REVISION=$(git rev-parse HEAD)`); the starter then says "commit not recorded".
+    args:
+      MIRABASE_SOURCE_REVISION: ${MIRABASE_SOURCE_REVISION:-}
 
 # Docker keeps container output in a file that grows without limit unless it is capped.
 x-logging: &logging
@@ -224,6 +228,11 @@ services:
       - "127.0.0.1:${MIRABASE_PORT:-4010}:4010"
     volumes:
       - storage:/var/lib/mirabase
+      # Read-only, so that the starter can tell whether the engine image was built from this checkout: it compares the
+      # engine version and a digest of these sources with the ones baked into the image, and says so when they differ
+      # (`up` reuses an image it already has, even one built from an older checkout).
+      - ./apps/mirabase-engine/package.json:/opt/mirabase/checkout/apps/mirabase-engine/package.json:ro
+      - ./apps/mirabase-engine/src:/opt/mirabase/checkout/apps/mirabase-engine/src:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4010/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 5s

@@ -58,6 +58,52 @@ type Syncer struct {
 
 	ignoreText string
 	watcher    *fsnotify.Watcher
+
+	stats Stats
+}
+
+// Stats counts what the scans and pulls of this Syncer did, path by path. A path is counted once per kind however
+// many cycles touch it. Uploaded and Deleted are queued writes: `drain` says whether they reached the server.
+type Stats struct {
+	// Uploaded: local files and links whose content the server's branch did not have, queued for upload.
+	Uploaded map[string]bool
+	// Unchanged: local files already identical on the branch, not uploaded again.
+	Unchanged map[string]bool
+	// Deleted: paths removed locally, queued for deletion on the branch.
+	Deleted map[string]bool
+	// Downloaded: files written into the directory from the branch.
+	Downloaded map[string]bool
+	// Rejected: local paths the server does not accept (a name it refuses), skipped.
+	Rejected map[string]bool
+}
+
+func addPath(set *map[string]bool, p string) {
+	if *set == nil {
+		*set = map[string]bool{}
+	}
+	(*set)[p] = true
+}
+
+// Stats returns a copy of the counts so far.
+func (s *Syncer) Stats() Stats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := func(m map[string]bool) map[string]bool {
+		out := make(map[string]bool, len(m))
+		for k := range m {
+			out[k] = true
+		}
+		return out
+	}
+	// A later cycle finds a file it uploaded or downloaded unchanged; it counts once, as what happened to it first.
+	unchanged := map[string]bool{}
+	for p := range s.stats.Unchanged {
+		if !s.stats.Uploaded[p] && !s.stats.Downloaded[p] {
+			unchanged[p] = true
+		}
+	}
+	return Stats{Uploaded: cp(s.stats.Uploaded), Unchanged: unchanged, Deleted: cp(s.stats.Deleted),
+		Downloaded: cp(s.stats.Downloaded), Rejected: cp(s.stats.Rejected)}
 }
 
 // New builds a Syncer and installs its callbacks on w. Call it before Workspace.Start.
@@ -410,6 +456,7 @@ func (s *Syncer) materialize(ctx context.Context, n *workspace.NodeInfo) error {
 		return err
 	}
 	s.record(n.Path, n)
+	addPath(&s.stats.Downloaded, n.Path)
 	return nil
 }
 
@@ -445,6 +492,7 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 		}
 		if pathkey.Validate(p) != nil {
 			logx.Printf("skipping a path the server does not accept: %s", p)
+			addPath(&s.stats.Rejected, p)
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -471,6 +519,9 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 		}
 		if err := s.w.RemovePath(p); err != nil {
 			return err
+		}
+		if s.manifest[p].Kind != "dir" {
+			addPath(&s.stats.Deleted, p)
 		}
 		delete(s.manifest, p)
 	}
@@ -504,6 +555,7 @@ func (s *Syncer) scanOne(p, abs string, d fs.DirEntry) error {
 		}
 		if n, ok := s.w.Info(p); ok && n.Kind == workspace.KindSymlink && n.Target == t {
 			s.manifest[p] = &entry{Kind: "symlink", Target: t}
+			addPath(&s.stats.Unchanged, p)
 			return nil
 		}
 		s.w.RemovePath(p)
@@ -511,6 +563,7 @@ func (s *Syncer) scanOne(p, abs string, d fs.DirEntry) error {
 			return fmt.Errorf("symlink %s: %w", p, err)
 		}
 		s.manifest[p] = &entry{Kind: "symlink", Target: t}
+		addPath(&s.stats.Uploaded, p)
 	case d.Type().IsRegular():
 		fi, err := d.Info()
 		if err != nil {
@@ -522,6 +575,7 @@ func (s *Syncer) scanOne(p, abs string, d fs.DirEntry) error {
 		}
 		if e != nil && e.Kind == "file" && e.Size == fi.Size() && e.MTime == fi.ModTime().UnixNano() &&
 			e.Mode == mode && time.Since(fi.ModTime()) > 2*time.Second {
+			addPath(&s.stats.Unchanged, p)
 			return nil
 		}
 		sum, err := hashFile(abs)
@@ -530,14 +584,24 @@ func (s *Syncer) scanOne(p, abs string, d fs.DirEntry) error {
 		}
 		if e != nil && e.Kind == "file" && e.SHA == sum && e.Mode == mode {
 			e.Size, e.MTime = fi.Size(), fi.ModTime().UnixNano()
+			addPath(&s.stats.Unchanged, p)
 			return nil
 		}
+		// PutFromFile queues nothing when the branch already has this content and mode (a first sync of a directory
+		// that matches the branch): that counts as unchanged, not as an upload.
+		n, ok := s.w.Info(p)
+		same := ok && n.Kind == workspace.KindFile && n.SHA == sum && n.Mode == mode
 		// The file is read again when it is journalled; the sha is that of the content written to the object.
 		if err := s.w.PutFromFile(p, abs, mode); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil
 			}
 			return fmt.Errorf("put %s: %w", p, err)
+		}
+		if same {
+			addPath(&s.stats.Unchanged, p)
+		} else {
+			addPath(&s.stats.Uploaded, p)
 		}
 		cur, _ := s.w.Info(p)
 		s.manifest[p] = &entry{Kind: "file", Size: fi.Size(), MTime: fi.ModTime().UnixNano(), SHA: sum, ETag: cur.ETag, Mode: mode}

@@ -23,12 +23,20 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
-<!-- Release step for 0.11.0: rename the heading of 0.11.0-rc.3 below to "## [0.11.0] - YYYY-MM-DD" with the day the v0.11.0 tag is pushed, change its first line to "The first public release.", move the entries under [Unreleased] into it (its "Breaking changes" then lists the upgrade from 0.11.0-rc.3 in place of "None."), and replace the link references at the end with an [Unreleased] compare link from v0.11.0 and a [0.11.0] release link. The release workflow refuses a tag whose version has no dated entry. -->
+<!-- Release step for 0.11.0: rename the heading of 0.11.0-rc.4 below to "## [0.11.0] - YYYY-MM-DD" with the day the v0.11.0 tag is pushed, change its first line to "The first public release.", move the entries under [Unreleased] into it (its "Breaking changes" then lists the upgrade from 0.11.0-rc.4 in place of "None."), and replace the link references at the end with an [Unreleased] compare link from v0.11.0 and a [0.11.0] release link. The release workflow refuses a tag whose version has no dated entry. -->
+
+## [0.11.0-rc.4] - 2026-12-09
+
+Release candidate of 0.11.0, the first public release.
 
 ### Breaking changes
 
 - The one-machine Compose stack (`docker-compose.yml`) runs Qdrant 1.20.3 instead of 1.12.5 and SeaweedFS 4.57 instead of 3.80. Qdrant converts its data only from the previous minor version, so an installation from 0.11.0-rc.3, or from `main` before this change, starts each minor version in between before the new engine. SeaweedFS reads a new signing key, `.self-host/objects.env`, which `./scripts/self-host.sh init` writes; Compose does not start without it. The steps are in [docs/self-hosting.md](docs/self-hosting.md#upgrading). The starter, the Helm chart and the AWS CloudFormation template run neither and are not affected.
 - The starter (`compose.quickstart.yml`) no longer connects the stand-in model by itself. With no model chosen, files, versions, search and context packs work, `POST /v2/retrieval/answer` returns `503 answer_not_configured` and no memories are extracted. `./scripts/setup-models.sh` asks which model to use; `--provider stand-in` connects the stand-in, as the examples and CI do. A starter from an earlier checkout keeps its data; files it stored with the stand-in keep the stand-in's memories until `starter redistill` (below) replaces them.
+
+### Migrations
+
+Migration core/4 (`branch-node-occurred-at`) adds a nullable `occurred_at` column to `branch_nodes` and `branch_checkpoint_nodes`. It is backward compatible: a rolling upgrade works, and `node dist/migrate.js` runs it.
 
 ### Added
 
@@ -38,6 +46,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `node dist/starter/main.js redistill` queues the starter's files that were stored with no model, or distilled by the stand-in, for the model that is connected now; `setup-models.sh` counts them and offers to run it.
 - `setup-models.sh --embedding ollama` uses an embedding model in Ollama on this machine, which is many times faster than the bundled model on a laptop.
 - `MIRABASE_QUERY_EMBED_WAIT_MS`: how long search and context wait for the query's embedding before they answer from word matches with `partial: true` (2.5 seconds on the starter; unset waits until the deadline).
+- The starter's banner names the engine version and the commit the image was built from, and says when the image was not built from this checkout (another engine version, or other engine sources), with the command that rebuilds it; `env` says so too. `compose.quickstart.yml` mounts the checkout's engine sources read-only for the comparison; the image keeps a digest of the sources it was built from, so an installation from a release archive and a published image compare as well. The commit comes from the build argument `MIRABASE_SOURCE_REVISION`, which the release workflow sets; a local build without it says "commit not recorded".
+- `mirabase sync --once` ends with a summary: how many files were uploaded, left unchanged, deleted and downloaded, and the `mirabase branch merge … --message … --space …` command that brings the changes into the main line.
+- `models-check --deep` (`setup-models.sh --check --deep`, `self-host.sh doctor --deep`) reads a small generated image with known text through the configured OCR and reports `ok`, `warn` (part of the text) or `failed`; without OCR the row says `not configured`.
 
 ### Changed
 
@@ -51,6 +62,16 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The CLI's `sync` sends each file's modification time as `occurred_at`, and a branch write now takes `occurred_at` (`PUT files?branch=…&occurred_at=…`, a `files/batch` item, an upload completion on a branch): it stays with the file on the branch and lands on the Entry when the branch is merged, so "recently" tells an imported library's files apart by when they were written, not when they were imported. A file whose time is before 1970 or more than a day ahead is sent without one. `metadata` and `memory_exclude` are still main only. Migration core/4 adds a nullable `occurred_at` column to `branch_nodes` and `branch_checkpoint_nodes`; it is backward compatible, so a rolling upgrade works.
 - The READMEs open with the files-to-memory film and the four layers; the terminal recording is in the Quickstart.
 - `docker-compose.yml`: Qdrant 1.20.3 and SeaweedFS 4.57, whose S3 gateway refuses admin calls without a token signed with the key in `.self-host/objects.env`.
+- The starter banner's `eval "$(… exec -T engine node dist/starter/main.js env)"` line has `-T`: without it the output read by `eval` ends its lines with carriage returns.
+- A memory extraction that fails and will be retried is logged at `warn` (`job.failed` with `retry: true`); only the last attempt is logged at `error`.
+- docs: `LLM_CLASSIFY_*` is marked as having no effect on the developer API, and [Configuration](docs/configuration.md) says that `MIRABASE_MEMORY_EVIDENCE` is on in the starter and off in the one-machine stack, and why.
+
+### Fixed
+
+- `POST /v2/retrieval/search` no longer answers `409 evidence_changed` when a file's summary or memories land while the search runs; like context, it redoes the search once. The starter's demo hit this on a fresh install.
+- Linux: `./scripts/self-host.sh doctor`, `up` and `setup-models.sh` tell a missing Docker from one the user may not use (the `docker` group), name the socket they could not open, and check that containers can reach each other (a host firewall with `FORWARD DROP`, such as iptables-legacy, blocks the stack). A failed database connection names the host and port it tried.
+- `POST /v2/retrieval/context` with `query` instead of `task` says "context takes `task` (search takes `query`)"; the READMEs' first call shows both.
+- `self-host.sh` runs on the bash 3.2 that ships with macOS.
 
 ## [0.11.0-rc.3] - 2026-12-08
 
@@ -78,5 +99,6 @@ A new installation runs every migration once (`node dist/migrate.js`).
 - One-line installer for the starter (`scripts/install.sh`): downloads the latest release without Git, uses its published engine image, starts it, and upgrades an install in place after a backup.
 - Starter deployment (`compose.quickstart.yml`: the engine, PostgreSQL, a stand-in chat model and a small embedding model), local stack for contributors (`pnpm dev:stack`), container image, Docker Compose file for one machine, Helm chart, AWS CloudFormation template, migrations as a separate step, Prometheus metrics.
 
-[Unreleased]: https://github.com/mirabase/mirabase/compare/v0.11.0-rc.3...HEAD
+[Unreleased]: https://github.com/mirabase/mirabase/compare/v0.11.0-rc.4...HEAD
+[0.11.0-rc.4]: https://github.com/mirabase/mirabase/releases/tag/v0.11.0-rc.4
 [0.11.0-rc.3]: https://github.com/mirabase/mirabase/releases/tag/v0.11.0-rc.3

@@ -40,6 +40,9 @@ x-engine: &engine
   build:
     context: .
     dockerfile: apps/mirabase-engine/Dockerfile
+    # Recorded in the image (empty unless set); see compose.quickstart.yml.
+    args:
+      MIRABASE_SOURCE_REVISION: ${MIRABASE_SOURCE_REVISION:-}
   volumes:
     - ./.self-host/certs/ca.crt:/certs/ca.crt:ro
 

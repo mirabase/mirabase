@@ -339,3 +339,53 @@ func TestSyncSendsFileModificationTimes(t *testing.T) {
 		t.Errorf("a modification time in the future was sent: %q", v)
 	}
 }
+
+// Stats count, per run, what was uploaded, left unchanged, deleted and downloaded: `sync --once` prints them.
+func TestStatsCountWhatARunDid(t *testing.T) {
+	r := newRig(t)
+	write(t, filepath.Join(r.dir, "a.txt"), "one\n")
+	write(t, filepath.Join(r.dir, "b.txt"), "bee\n")
+	write(t, filepath.Join(r.dir, "sub", "c.txt"), "sea\n")
+	w, s := r.start(t)
+	r.drain(t, w)
+	st := s.Stats()
+	if got := keys(st.Uploaded); strings.Join(got, ",") != "/a.txt,/b.txt,/sub/c.txt" {
+		t.Fatalf("first run uploaded %v", got)
+	}
+	if len(st.Unchanged)+len(st.Deleted)+len(st.Downloaded) != 0 {
+		t.Fatalf("first run: %+v", st)
+	}
+	w.Close()
+
+	write(t, filepath.Join(r.dir, "a.txt"), "two\n")
+	os.Remove(filepath.Join(r.dir, "b.txt"))
+	r.putRemote(t, "/d.txt", "from the server\n")
+	w, s = r.start(t)
+	defer w.Close()
+	r.drain(t, w)
+	st = s.Stats()
+	if got := keys(st.Uploaded); strings.Join(got, ",") != "/a.txt" {
+		t.Fatalf("second run uploaded %v", got)
+	}
+	if got := keys(st.Deleted); strings.Join(got, ",") != "/b.txt" {
+		t.Fatalf("second run deleted %v", got)
+	}
+	if got := keys(st.Downloaded); strings.Join(got, ",") != "/d.txt" {
+		t.Fatalf("second run downloaded %v", got)
+	}
+	if !st.Unchanged["/sub/c.txt"] || st.Uploaded["/sub/c.txt"] || st.Uploaded["/d.txt"] {
+		t.Fatalf("second run: %+v", st)
+	}
+	if _, ok := r.remote(t, "/b.txt"); ok {
+		t.Fatal("b.txt is still on the branch")
+	}
+}
+
+func keys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

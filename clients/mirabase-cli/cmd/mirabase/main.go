@@ -240,7 +240,7 @@ func cmdSync(ctx context.Context, args []string) (int, error) {
 	space := fs.String("space", envDefault("MIRABASE_SPACE"), "Space id, ext:<id> or default (env MIRABASE_SPACE)")
 	branch := fs.String("branch", "", "branch id to sync with; without it a new branch is created and remembered for <dir>")
 	once := fs.Bool("once", false, "sync once and exit when everything is uploaded; exit codes as for drain")
-	setUsage(fs, "Usage: mirabase sync <dir> --space s [--branch b] [--once]\n\nPull the branch into <dir>, then watch both sides and push local changes. Example:\n  mirabase sync ./notes --space default --once")
+	setUsage(fs, "Usage: mirabase sync <dir> --space s [--branch b] [--once]\n\nPull the branch into <dir>, then watch both sides and push local changes. With --once, upload, report what was\nuploaded, left unchanged and deleted, and print the command that merges the branch. Example:\n  mirabase sync ./notes --space default --once")
 	pos := parseFlags(fs, args)
 	if len(pos) != 1 || *space == "" {
 		return 2, errors.New("usage: mirabase sync <dir> --space s [--branch b] [--once]")
@@ -272,7 +272,11 @@ func cmdSync(ctx context.Context, args []string) (int, error) {
 	s.WriteMemory(ctx)
 	if *once {
 		res := w.Drain(ctx, false)
-		return report(res), nil
+		code := report(res)
+		for _, line := range syncSummary(s.Stats(), res, m) {
+			fmt.Println(line)
+		}
+		return code, nil
 	}
 	logx.Printf("syncing %s <-> branch %s", m.Dir, m.Branch)
 	if err := s.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {

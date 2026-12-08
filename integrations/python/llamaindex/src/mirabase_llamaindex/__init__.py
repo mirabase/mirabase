@@ -13,7 +13,7 @@ from ._query_engine import MirabaseQueryEngine
 from ._reader import MirabaseReader
 from ._retriever import MirabaseRetriever, node_of
 
-__version__ = "0.11.0rc3"
+__version__ = "0.11.0rc4"
 
 __all__ = [
     "MirabaseMemoryBlock",

@@ -11,12 +11,24 @@
  * replicas.
  */
 
+import { fileURLToPath } from "node:url"
+
 import { resolveStorageLayout } from "../bootstrap/runtime-boundary.js"
 import { safeErrorText } from "../observability/redaction.js"
 import { runStarterDemo } from "./starter-demo.js"
 import { parseRedistillArgs, runStarterRedistill } from "./starter-redistill.js"
 import { prepareStarter, STAND_IN_NOTICE, starterApiUrl, starterBanner, usesStandInModel } from "./starter-serve.js"
+import { compareWithCheckout, readEngineBuild, STARTER_CHECKOUT_DIR, staleImageWarning } from "./starter-build.js"
 import { readCredentials, starterStateDir } from "./starter-state.js"
+
+/** The directory that holds `dist/` (`/app` in the image). */
+const APP_DIR = fileURLToPath(new URL("../..", import.meta.url))
+
+/** What this image was built from, compared with the checkout that compose.quickstart.yml mounts. */
+async function starterEngine() {
+  const build = await readEngineBuild(process.env, APP_DIR)
+  return { build, comparison: await compareWithCheckout(build, STARTER_CHECKOUT_DIR) }
+}
 
 async function credentialsOrExit() {
   const credentials = await readCredentials(starterStateDir(resolveStorageLayout(process.env).root))
@@ -36,7 +48,7 @@ const command = process.argv[2] ?? "serve"
 try {
   if (command === "serve") {
     const prepared = await prepareStarter(process.env)
-    console.log(starterBanner(prepared, process.env))
+    console.log(starterBanner(prepared, process.env, await starterEngine()))
     await import("../developer-server.js")
   } else if (command === "env") {
     const credentials = await credentialsOrExit()
@@ -50,6 +62,13 @@ try {
     if (usesStandInModel(process.env)) {
       console.error("#")
       for (const line of STAND_IN_NOTICE) console.error(`# ${line}`)
+    }
+    // Here too, because this is the command people run right after `up -d`, which prints no banner.
+    const engine = await starterEngine()
+    const stale = staleImageWarning(engine.build, engine.comparison)
+    if (stale.length > 0) {
+      console.error("#")
+      for (const line of stale) console.error(`# ${line}`)
     }
   } else if (command === "demo") {
     const credentials = await credentialsOrExit()

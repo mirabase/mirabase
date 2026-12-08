@@ -20,7 +20,7 @@ Wait@120s /^\$ ?$/
 # The recording shows the whole loop, so it connects the stand-in; the starter itself chooses no answer model.
 Type "./scripts/setup-models.sh --stack starter --provider stand-in --yes" Enter
 Wait@120s /^\$ ?$/
-Type `eval "$(docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js env)"` Enter
+Type `eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"` Enter
 Wait@30s /^\$ ?$/
 Type "clear" Enter
 Sleep 500ms

@@ -79,6 +79,11 @@ COPY architecture.modules.json ./
 COPY scripts/architecture/check-module-boundaries.mjs scripts/architecture/engine-upward-edges.json scripts/architecture/
 RUN node scripts/architecture/check-module-boundaries.mjs && pnpm -C apps/mirabase-engine build
 
+# The digest of the engine sources this image is built from. The starter compares it with the checkout next to
+# compose.quickstart.yml and says when the image was built from other sources (src/starter/starter-build.ts). The code
+# just built computes it, so the rule is the one the starter applies.
+RUN node apps/mirabase-engine/dist/starter/source-digest-cli.js apps/mirabase-engine/src > /repo/engine-source.sha256
+
 # The production tsconfig already excludes testing, *-test-support, test-fixture and vitest.config, so tsc does not emit
 # them. They are deleted by name here as well; because such a list goes stale, the guard below checks content rather
 # than names.
@@ -239,6 +244,13 @@ COPY --from=build --chown=node:node /repo/apps/mirabase-engine/dist ./dist
 # The public API document ships with the image: `GET /v2/openapi.yaml` serves it. Only that one, so the image holds no
 # document of console or operator operations. It comes from the same build as the code.
 COPY --chown=node:node schema/tsp-output/developer/openapi.public.yaml ./contract/developer/openapi.public.yaml
+COPY --from=build --chown=node:node /repo/engine-source.sha256 ./engine-source.sha256
+
+# The commit this image is built from, when the build is given one (`--build-arg MIRABASE_SOURCE_REVISION=<sha>`; the
+# release workflow and the Compose files pass it through). The starter prints it. Declared last, so that a new commit
+# rebuilds no layer above, and empty by default, so that a build without it stays reproducible.
+ARG MIRABASE_SOURCE_REVISION=""
+ENV MIRABASE_SOURCE_REVISION=${MIRABASE_SOURCE_REVISION}
 
 # The license of this repository and the notice listing the third-party software the image contains.
 COPY --chown=node:node LICENSE NOTICE ./

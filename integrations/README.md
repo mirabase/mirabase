@@ -6,9 +6,9 @@ provide tools offer the same five under the same names (`mirabase_search`, `mira
 file path and version, and an integration keeps one Space per end user when you give it a client pinned with
 `mb.spaceFor(userId)` (`mb.space_for(user_id)` in Python). MCP clients use the engine's own `mira.*` tools.
 
-**Status.** Everything here is `0.11.0-rc.3` (`0.11.0rc3` for Python), Apache-2.0, and released with the SDKs under the same version, by the
-same release tag: from 0.11.0-rc.3 on each package is on npm or PyPI and takes the SDK of its own minor version. If
-0.11.0-rc.3 is not on npm or PyPI yet, build them from this checkout (see "Develop").
+**Status.** Everything here is `0.11.0-rc.4` (`0.11.0rc4` for Python), Apache-2.0, and released with the SDKs under the same version, by the
+same release tag: from 0.11.0-rc.4 on each package is on npm or PyPI and takes the SDK of its own minor version. If
+0.11.0-rc.4 is not on npm or PyPI yet, build them from this checkout (see "Develop").
 
 ## Integrations
 

@@ -12,10 +12,12 @@ import {
   STAND_IN_MODEL,
   type LlmEndpoint,
 } from "../adapters/llm-protocol.js"
+import { createParserAdaptersFromEnv } from "../adapters/parsers.js"
 import { createRerankerFromEnv } from "../adapters/rerank.js"
 import { developerApiEnabled } from "../developer-api/config.js"
 import { safeErrorText } from "../observability/redaction.js"
 import { deepDistillation, deepSummary, type DeepOutcome, type ModelsCheckChat } from "./models-check-deep.js"
+import { checkOcr, type OcrReader } from "./models-check-ocr.js"
 
 /**
  * What each model slot of this engine is configured with, checked from inside the engine's own environment and
@@ -28,10 +30,11 @@ import { deepDistillation, deepSummary, type DeepOutcome, type ModelsCheckChat }
  * stage sends: answers through `answerStageLlmEnv` (on the developer API an inherited answer gets its own output cap),
  * distillation and summaries through `sideStageLlmEnv` (`MIRABASE_SIDE_LLM_*`), planning through `plannerEndpoint`. A
  * row per distinct endpoint says what it is used for; fallbacks get their own row. `deep` adds a summary and a
- * distillation of a fixed sample (`ops/models-check-deep.ts`).
+ * distillation of a fixed sample (`ops/models-check-deep.ts`), and one call of the configured text recognition on a
+ * generated image with known text (`ops/models-check-ocr.ts`).
  *
- * The reranker and the two recognition commands are reported as configured or not, without a call: they need a
- * document, an image or a recording to say anything.
+ * The reranker and transcription are reported as configured or not, without a call: they need a document or a
+ * recording to say anything. So is OCR without `deep`.
  */
 
 type EnvMap = Readonly<Record<string, string | undefined>>
@@ -61,6 +64,8 @@ export type ModelsCheckDeps = {
   readonly timeoutMs?: number
   /** Per `deep` call: a reasoning model writing a long reply can take minutes on a slow provider. */
   readonly deepTimeoutMs?: number
+  /** Reads an image as the ingest pipeline does; `createParserAdaptersFromEnv(env).parseImage` by default. */
+  readonly ocr?: (env: EnvMap) => OcrReader
 }
 
 export type ModelsCheckOptions = { readonly deep?: boolean }
@@ -321,13 +326,45 @@ function rerankerRow(env: EnvMap): ModelRow {
   }
 }
 
-function recognitionRow(env: EnvMap, slot: "ocr" | "transcription", choice: string, command: string, off: string): ModelRow {
+/**
+ * What recognition is configured as: off (with the detail), or on, with `configured` saying how ("MIRABASE_OCR_CMD is
+ * set", "MIRABASE_OCR=<plugin>") and `name` naming what runs it.
+ */
+function recognitionChoice(env: EnvMap, choice: string, command: string, off: string):
+  { readonly off: string } | { readonly configured: string; readonly name: string } {
   const mode = env[choice]?.trim().toLowerCase() ?? ""
-  if (mode === "none") return { slot, status: "off", detail: `${choice}=none` }
-  if (mode !== "" && mode !== "command") return { slot, status: "on", detail: `${choice}=${mode} (not called by this check)` }
-  return (env[command]?.trim() ?? "") === ""
-    ? { slot, status: "off", detail: off }
-    : { slot, status: "on", detail: `${command} is set (not called by this check)` }
+  if (mode === "none") return { off: `${choice}=none` }
+  if (mode !== "" && mode !== "command") return { configured: `${choice}=${mode}`, name: `${choice}=${mode}` }
+  return (env[command]?.trim() ?? "") === "" ? { off } : { configured: `${command} is set`, name: command }
+}
+
+function transcriptionRow(env: EnvMap): ModelRow {
+  const choice = recognitionChoice(env, "MIRABASE_ASR", "MIRABASE_WHISPER_CMD", "none: audio and video are stored, their speech is not transcribed")
+  return "off" in choice
+    ? { slot: "transcription", status: "off", detail: choice.off }
+    : { slot: "transcription", status: "on", detail: `${choice.configured} (not called by this check)` }
+}
+
+const OCR_OFF = "not configured: images and scanned PDFs are stored, their text is not extracted. "
+  + "./scripts/setup-models.sh sets MIRABASE_OCR_CMD when the provider reads images (docs/models.md)"
+
+/** Without `deep`: configured or not. With it: a live call on a test image (`models-check-ocr.ts`). */
+async function ocrRow(env: EnvMap, deps: ModelsCheckDeps, deep: boolean): Promise<ModelRow> {
+  const choice = recognitionChoice(env, "MIRABASE_OCR", "MIRABASE_OCR_CMD", OCR_OFF)
+  if ("off" in choice) return { slot: "ocr", status: "off", detail: choice.off }
+  if (!deep) return { slot: "ocr", status: "on", detail: `${choice.configured} (not called; --deep reads a test image)` }
+  let read: OcrReader
+  try {
+    if (deps.ocr !== undefined) {
+      read = deps.ocr(env)
+    } else {
+      const parsers = createParserAdaptersFromEnv(env)
+      read = (file) => parsers.parseImage(file)
+    }
+  } catch (error) {
+    return { slot: "ocr", status: "failed", detail: safeErrorText(error) }
+  }
+  return { slot: "ocr", ...await checkOcr(read, choice.name) }
 }
 
 export async function checkModels(env: EnvMap, deps: ModelsCheckDeps = {}, options: ModelsCheckOptions = {}): Promise<readonly ModelRow[]> {
@@ -338,8 +375,8 @@ export async function checkModels(env: EnvMap, deps: ModelsCheckDeps = {}, optio
     ...llm.rows,
     ...deep,
     rerankerRow(env),
-    recognitionRow(env, "ocr", "MIRABASE_OCR", "MIRABASE_OCR_CMD", "none: images and scanned PDFs are stored, their text is not extracted"),
-    recognitionRow(env, "transcription", "MIRABASE_ASR", "MIRABASE_WHISPER_CMD", "none: audio and video are stored, their speech is not transcribed"),
+    await ocrRow(env, deps, options.deep === true),
+    transcriptionRow(env),
   ]
 }
 

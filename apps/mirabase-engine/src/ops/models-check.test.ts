@@ -5,6 +5,7 @@ import type { ChatOnceResult } from "../adapters/llm.js"
 import type { ChatMessage, LlmEndpoint } from "../adapters/llm-protocol.js"
 import { SINGLE_PASS_CHAR_LIMIT } from "../ingest/stage-summarize.js"
 import { checkModels, formatModelRows, type ModelRow, type ModelsCheckChat } from "./models-check.js"
+import { OCR_TEST_TEXT, ocrTestImage } from "./models-check-ocr.js"
 import { DEEP_CHECK_SAMPLE } from "./models-check-sample.js"
 
 const vectors = (dimensions: number): Embedder => ({
@@ -72,11 +73,12 @@ describe("checkModels", () => {
     }, {
       embedder: () => createHashEmbedder(),
       chat: async () => { throw new Error("the stand-in model must not be called") },
-    }, { deep: true })
+    })
 
     // One row although the developer API gives answers their own output cap: the stand-in is one thing to the user.
     expect(rows.map((row) => row.status)).toEqual(["offline", "standin", "off", "on", "off"])
     expect(rows[1]?.usedFor).toEqual(["answers", "distillation", "summaries"])
+    expect(rows[3]?.detail).toBe("MIRABASE_OCR_CMD is set (not called; --deep reads a test image)")
   })
 
   test("says what to set when no LLM is configured", async () => {
@@ -240,5 +242,60 @@ describe("checkModels deep", () => {
 
     expect(rows.some((row) => row.slot.startsWith("deep-"))).toBe(false)
     expect(sent).toHaveLength(1)
+  })
+})
+
+describe("OCR with --deep", () => {
+  const ocrEnv = { ...base, MIRABASE_OCR_CMD: "node /app/dist/recognition/openai-cli.js ocr {input}" }
+  const reading = (content: string | Error) => () => async () => {
+    if (content instanceof Error) throw content
+    return { content, format: "text" as const, meta: {} }
+  }
+  const ocrOf = (rows: readonly ModelRow[]) => rows.find((row) => row.slot === "ocr")
+
+  test("the test image is a PNG drawn here, the same bytes every time", () => {
+    const image = ocrTestImage()
+    expect([...image.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    expect(Buffer.from(image).toString("latin1", 12, 16)).toBe("IHDR")
+    expect(ocrTestImage()).toEqual(image)
+    expect(() => ocrTestImage("x")).toThrow("no glyph")
+  })
+
+  test("reads the test image once and reports what it read", async () => {
+    const seen: string[] = []
+    const rows = await checkModels(ocrEnv, {
+      embedder: () => vectors(1024),
+      ocr: () => async (file) => {
+        seen.push(`${file.mime} ${file.filename}`)
+        return { content: "MIRABASE\n4721\n", format: "text" as const, meta: {} }
+      },
+    }, { deep: true })
+    expect(seen).toEqual(["image/png mirabase-ocr-check.png"])
+    expect(ocrOf(rows)).toMatchObject({ status: "ok" })
+    expect(ocrOf(rows)?.detail).toMatch(new RegExp(`^MIRABASE_OCR_CMD read the test image \\("${OCR_TEST_TEXT}"\\) in \\d+\\.\\d s$`, "u"))
+  })
+
+  test.each([
+    ["mirabase 4 7 2 1", "ok", "read the test image"],
+    ["MIRA8ASE 4721", "warn", "read only part of a test image"],
+    ["", "failed", "read no text"],
+    ["a cat on a windowsill", "failed", "read \"a cat on a windowsill\""],
+    // The error passes through safeErrorText, as every other row's does.
+    [new Error("image text recognition failed: exit code 3"), "failed", "MIRABASE_OCR_CMD: image text recognition failed"],
+  ] as const)("%j is %s", async (content, status, detail) => {
+    const rows = await checkModels(ocrEnv, { embedder: () => vectors(1024), ocr: reading(content) }, { deep: true })
+    expect(ocrOf(rows)?.status).toBe(status)
+    expect(ocrOf(rows)?.detail).toContain(detail)
+  })
+
+  test("says clearly when OCR is not configured, and calls nothing", async () => {
+    const rows = await checkModels(base, {
+      embedder: () => vectors(1024),
+      ocr: () => async () => { throw new Error("must not be called") },
+    }, { deep: true })
+    expect(ocrOf(rows)?.status).toBe("off")
+    expect(ocrOf(rows)?.detail).toMatch(/^not configured: .*MIRABASE_OCR_CMD/u)
+    const none = await checkModels({ ...ocrEnv, MIRABASE_OCR: "none" }, { embedder: () => vectors(1024), ocr: reading(new Error("must not be called")) }, { deep: true })
+    expect(ocrOf(none)).toEqual({ slot: "ocr", status: "off", detail: "MIRABASE_OCR=none" })
   })
 })

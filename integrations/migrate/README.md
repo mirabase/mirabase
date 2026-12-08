@@ -3,11 +3,11 @@
 Imports what you exported from Mem0, Zep or Letta into Mirabase. It reads JSON files on your disk; it never calls
 the other service and needs none of its credentials.
 
-Status: `0.11.0-rc.3`, a draft, released with the SDKs under the same version. Apache-2.0.
+Status: `0.11.0-rc.4`, a draft, released with the SDKs under the same version. Apache-2.0.
 
 ```sh
-npx @mirabase/migrate@0.11.0-rc.3 mem0 memories.json                              # from 0.11.0-rc.3 on; shows the plan, sends nothing
-npx @mirabase/migrate@0.11.0-rc.3 mem0 memories.json --apply --space-per-user     # writes to the account of MIRABASE_API_KEY
+npx @mirabase/migrate@0.11.0-rc.4 mem0 memories.json                              # from 0.11.0-rc.4 on; shows the plan, sends nothing
+npx @mirabase/migrate@0.11.0-rc.4 mem0 memories.json --apply --space-per-user     # writes to the account of MIRABASE_API_KEY
 ```
 
 From this checkout: `pnpm --dir integrations --filter @mirabase/migrate build`, then

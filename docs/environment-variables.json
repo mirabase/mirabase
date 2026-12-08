@@ -1307,6 +1307,9 @@
     "MIRABASE_SOURCE_PROFILES": {
       "description": "`on` enables source-type profiles, such as episode and fact distillation for chat sources; any other value leaves them off."
     },
+    "MIRABASE_SOURCE_REVISION": {
+      "description": "The commit the engine image was built from, set by the image build (`--build-arg MIRABASE_SOURCE_REVISION=<sha>`; the release workflow passes it). The starter prints it next to the engine version; empty means not recorded. Not a setting to change at run time."
+    },
     "MIRABASE_STARTER_TENANT": {
       "description": "Tenant that the starter (`node dist/starter/main.js`) opens on its first start, when it also writes the root key; later starts keep the tenant already in the database.",
       "default": "\"local\""

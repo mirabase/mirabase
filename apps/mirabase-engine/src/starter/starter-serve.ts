@@ -12,6 +12,7 @@ import { migrateToLatestForRuntime } from "../migrations/deploy.js"
 import { ensureDeveloperAuditIndexes } from "../ops/developer-audit-indexes.js"
 import { bootstrapDeveloperTenant } from "../ops/developer-bootstrap.js"
 import { STAND_IN_MODEL } from "../ops/models-check.js"
+import { engineLine, staleImageWarning, type CheckoutComparison, type EngineBuild } from "./starter-build.js"
 import {
   applySecrets,
   loadOrCreateSecrets,
@@ -149,9 +150,17 @@ export function usesStandInModel(env: NodeJS.ProcessEnv): boolean {
 
 export { STAND_IN_NOTICE } from "./stand-in-notice.js"
 
+/** What the image was built from and how it compares with the checkout (`starter-build.ts`). */
+export type StarterEngine = { readonly build: EngineBuild; readonly comparison: CheckoutComparison }
+
 /** The lines printed before the server's own banner. The key appears only on the start that created it. */
-export function starterBanner(prepared: StarterPrepared, env: NodeJS.ProcessEnv): string {
+export function starterBanner(prepared: StarterPrepared, env: NodeJS.ProcessEnv, engine?: StarterEngine): string {
   const lines = ["", "Mirabase starter"]
+  if (engine !== undefined) {
+    lines.push(`  Engine:     ${engineLine(engine.build, engine.comparison)}`)
+    const [first, ...rest] = staleImageWarning(engine.build, engine.comparison)
+    if (first !== undefined) lines.push(`  WARNING:    ${first}`, ...rest.map((line) => `              ${line}`))
+  }
   const url = starterApiUrl(env)
   lines.push(`  API:        ${url}`)
   if (prepared.credentials !== undefined) {
@@ -178,7 +187,9 @@ export function starterBanner(prepared: StarterPrepared, env: NodeJS.ProcessEnv)
   lines.push(`  Embeddings: ${embeddingLine(env)}`)
   lines.push("  Models:     ./scripts/setup-models.sh finds a provider key or a local Ollama, asks, writes .env and checks each model")
   lines.push("  Not for real data: fixed database passwords and plain HTTP. Keep it on this machine (docs/self-hosting.md)")
-  lines.push("  Next:       eval \"$(docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js env)\"")
+  // `-T`: no pseudo-terminal. With one, the output that `eval` reads ends its lines with carriage returns, which some
+  // shells keep in the values.
+  lines.push("  Next:       eval \"$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)\"")
   lines.push("              docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo")
   lines.push("")
   return lines.join("\n")

@@ -92,7 +92,8 @@ Each role takes the same variables as `LLM_*` under its own prefix: `LLM_ANSWER_
 `LLM_ANSWER_API_KEY`, `LLM_ANSWER_PROTOCOL` (`openai`, `anthropic`, `gemini`), `LLM_ANSWER_TEMPERATURE`,
 `LLM_ANSWER_REASONING_EFFORT`, `LLM_ANSWER_JSON_RESPONSE_FORMAT`, `LLM_ANSWER_ENABLE_THINKING`,
 `LLM_ANSWER_THINKING_BUDGET`, `LLM_ANSWER_MAX_TOKENS`, and a fallback under `LLM_ANSWER_FALLBACK_*`. Same for `LLM_DISTILL_*` (memory distillation and the dreaming judge) and
-`LLM_CLASSIFY_*`. A role without its own primary endpoint uses `LLM_*` and `LLM_FALLBACK_*`. A role fallback without a
+`LLM_CLASSIFY_*` (event classification; the engine still reads and validates it at startup, but the developer API, which
+every open-source deployment runs, never classifies, so it has no effect there). A role without its own primary endpoint uses `LLM_*` and `LLM_FALLBACK_*`. A role fallback without a
 role primary fails startup.
 
 Give answers their own group even when they use the same model as distillation. With only `LLM_*` set, an answer
