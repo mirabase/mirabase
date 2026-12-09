@@ -333,7 +333,7 @@ Mirabase treats source files as the single source of truth and derives versions,
 
 <details><summary>Under the hood</summary>
 
-- **One engine process with roles.** A single Node.js engine (`apps/mirabase-engine`) serves `/v2`, `/mcp`, and background jobs; `MIRABASE_ROLE` selects `ingest`, `retriever`, `worker`, or all three when unset.
+- **One engine process with roles.** A single Node.js engine (`apps/mirabase-engine`) serves `/v2`, `/mcp`, and background jobs; `MIRABASE_ROLE` selects any combination of `ingest` (writes), `retriever` (reads) and `worker` (background jobs), or all three when unset.
 - **PostgreSQL for state and jobs.** PostgreSQL stores files, versions, chunks, memories, and the job queue, with row-level security between tenants and no separate message broker.
 - **Originals and vectors.** Original files live in an object store or a local directory; dense vectors live in a vector index or, in the starter, PostgreSQL.
 - **Models as HTTP endpoints.** Embedding, reranking, and chat models are optional and connect over HTTP.

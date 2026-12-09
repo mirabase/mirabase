@@ -335,7 +335,7 @@ Mirabase trata los archivos fuente como la única fuente de verdad y deriva de e
 
 <details><summary>Por dentro</summary>
 
-- **Un proceso de motor con roles.** Un único motor en Node.js (`apps/mirabase-engine`) atiende `/v2`, `/mcp` y las tareas en segundo plano. `MIRABASE_ROLE` selecciona `ingest`, `retriever`, `worker`, o los tres si no está definido.
+- **Un proceso de motor con roles.** Un único motor en Node.js (`apps/mirabase-engine`) atiende `/v2`, `/mcp` y las tareas en segundo plano. `MIRABASE_ROLE` selecciona cualquier combinación de `ingest` (escrituras), `retriever` (lecturas) y `worker` (tareas en segundo plano), o los tres si no está definido.
 - **PostgreSQL para estado y tareas.** PostgreSQL almacena archivos, versiones, fragmentos, memorias y la cola de tareas, con seguridad a nivel de fila entre tenants y sin un broker de mensajes separado.
 - **Originales y vectores.** Los archivos originales se guardan en un almacenamiento de objetos o en un directorio local. Los vectores densos se guardan en un índice vectorial o, en el entorno inicial, en PostgreSQL.
 - **Modelos como endpoints HTTP.** Los modelos de embeddings, reranking y chat son opcionales y se conectan por HTTP.

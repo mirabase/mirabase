@@ -335,7 +335,7 @@ Mirabase behandelt die Quelldateien als einzige verbindliche Grundlage und leite
 
 <details><summary>Unter der Haube</summary>
 
-- **Ein Engine-Prozess mit Rollen.** Eine einzige Node.js-Engine (`apps/mirabase-engine`) bedient `/v2`, `/mcp` und Hintergrundjobs. `MIRABASE_ROLE` wählt `ingest`, `retriever`, `worker` oder alle drei, wenn nichts gesetzt ist.
+- **Ein Engine-Prozess mit Rollen.** Eine einzige Node.js-Engine (`apps/mirabase-engine`) bedient `/v2`, `/mcp` und Hintergrundjobs. `MIRABASE_ROLE` wählt eine beliebige Kombination aus `ingest` (Schreiben), `retriever` (Lesen) und `worker` (Hintergrundjobs) oder alle drei, wenn nichts gesetzt ist.
 - **PostgreSQL für Zustand und Jobs.** PostgreSQL speichert Dateien, Versionen, Chunks, Erinnerungen und die Job-Warteschlange, mit Row-Level Security zwischen Mandanten und ohne separaten Message-Broker.
 - **Originale und Vektoren.** Originaldateien liegen in einem Objektspeicher oder einem lokalen Verzeichnis. Dense-Vektoren liegen in einem Vektorindex oder, im Starter, in PostgreSQL.
 - **Modelle als HTTP-Endpunkte.** Embedding-, Reranking- und Chat-Modelle sind optional und werden über HTTP angebunden.
