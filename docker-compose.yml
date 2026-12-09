@@ -36,7 +36,7 @@ x-engine: &engine
   # The default is the published engine image of this release: by tag until the release workflow has published it
   # (Compose builds it from this checkout meanwhile), then pinned by digest on main. To run an image built from this
   # checkout instead, set MIRABASE_IMAGE=mirabase-engine:local and use `up -d --build`.
-  image: ${MIRABASE_IMAGE:-ghcr.io/mirabase/mirabase-engine:0.11.1}
+  image: ${MIRABASE_IMAGE:-ghcr.io/mirabase/mirabase-engine:0.11.1@sha256:1efa5bc2ba79004a9ed4993a2811dfca2a5d2ad4de5d68cf5ef97926a86db2e2}
   build:
     context: .
     dockerfile: apps/mirabase-engine/Dockerfile

@@ -7,13 +7,13 @@ Status: `0.11.1`, released with the SDKs under the same version. Tested with `@o
 
 ## Install
 
-From 0.11.1 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
+It is on npm (the SDK and the framework are peer dependencies, so they are named too):
 
 ```sh
 npm install @mirabase/openai-agents @mirabase/sdk @openai/agents
 ```
 
-If 0.11.1 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
+To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Use
 

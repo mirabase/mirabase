@@ -15,13 +15,13 @@ LangGraph app does not install the LangChain integration, and the LangChain inte
 
 ## Install
 
-From 0.11.1 on it is on PyPI:
+It is on PyPI:
 
 ```sh
 pip install mirabase-langgraph
 ```
 
-If 0.11.1 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
+To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Use
 

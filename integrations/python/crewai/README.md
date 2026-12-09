@@ -8,13 +8,13 @@ CrewAI needs Python < 3.14. Apache-2.0.
 
 ## Install
 
-From 0.11.1 on it is on PyPI:
+It is on PyPI:
 
 ```sh
 pip install mirabase-crewai
 ```
 
-If 0.11.1 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
+To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Use
 
