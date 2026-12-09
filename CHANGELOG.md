@@ -23,11 +23,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
-<!-- Release step for 0.11.0: rename the heading of 0.11.0-rc.4 below to "## [0.11.0] - YYYY-MM-DD" with the day the v0.11.0 tag is pushed, change its first line to "The first public release.", move the entries under [Unreleased] into it (its "Breaking changes" then lists the upgrade from 0.11.0-rc.4 in place of "None."), and replace the link references at the end with an [Unreleased] compare link from v0.11.0 and a [0.11.0] release link. The release workflow refuses a tag whose version has no dated entry. -->
+## [0.11.0] - 2026-12-09
 
-## [0.11.0-rc.4] - 2026-12-09
-
-Release candidate of 0.11.0, the first public release.
+The first public release.
 
 ### Breaking changes
 
@@ -99,6 +97,7 @@ A new installation runs every migration once (`node dist/migrate.js`).
 - One-line installer for the starter (`scripts/install.sh`): downloads the latest release without Git, uses its published engine image, starts it, and upgrades an install in place after a backup.
 - Starter deployment (`compose.quickstart.yml`: the engine, PostgreSQL, a stand-in chat model and a small embedding model), local stack for contributors (`pnpm dev:stack`), container image, Docker Compose file for one machine, Helm chart, AWS CloudFormation template, migrations as a separate step, Prometheus metrics.
 
-[Unreleased]: https://github.com/mirabase/mirabase/compare/v0.11.0-rc.4...HEAD
+[Unreleased]: https://github.com/mirabase/mirabase/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/mirabase/mirabase/releases/tag/v0.11.0
 [0.11.0-rc.4]: https://github.com/mirabase/mirabase/releases/tag/v0.11.0-rc.4
 [0.11.0-rc.3]: https://github.com/mirabase/mirabase/releases/tag/v0.11.0-rc.3

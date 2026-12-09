@@ -62,7 +62,7 @@ publishing job waits for approval in its environment. Every npm and PyPI package
 packages and the integrations at 0.11.0-rc.1), so a trusted publisher that has not yet published through the workflow
 can expire on npm (One-time setup, step 5); the first release through the workflow creates `mirabase-openai-agents`
 on PyPI (One-time setup, step 4). Versions and tags are never re-used: 0.11.0-rc.1 is taken, `v0.11.0-rc.2` was
-cancelled (it published no package and tagged no image), and `v0.11.0-rc.3` and `v0.11.0-rc.4` are tagged; a further candidate is `-rc.5`.
+cancelled (it published no package and tagged no image), `v0.11.0-rc.3` and `v0.11.0-rc.4` are tagged, and `v0.11.0` is the first final version.
 
 `v0.11.0-rc.3` was tagged before the per-package dist-tag above, so its run publishes every npm package under `next`.
 The twelve packages that have candidates only (the seven TypeScript integrations, the CLI and its four platform

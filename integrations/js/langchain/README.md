@@ -3,17 +3,17 @@
 Mirabase for [LangChain.js](https://js.langchain.com) (`@langchain/core` 1.x): a retriever, a chat message history
 backed by Mirabase conversations, a document loader, and tools. The Python package is `mirabase-langchain`.
 
-Status: `0.11.0-rc.4`, released with the SDKs under the same version. Tested with `@langchain/core` 1.4.1. Apache-2.0.
+Status: `0.11.0`, released with the SDKs under the same version. Tested with `@langchain/core` 1.4.1. Apache-2.0.
 
 ## Install
 
-From 0.11.0-rc.4 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
+From 0.11.0 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
 
 ```sh
-npm install @mirabase/langchain@0.11.0-rc.4 @mirabase/sdk@0.11.0-rc.4 @langchain/core
+npm install @mirabase/langchain @mirabase/sdk @langchain/core
 ```
 
-If 0.11.0-rc.4 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 

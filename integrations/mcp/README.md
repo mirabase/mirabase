@@ -5,7 +5,7 @@ install links and copy-paste configs for Claude Code, Codex, Cursor, Windsurf, V
 or snippet contains a key: each names the `MIRABASE_API_KEY` environment variable (VS Code asks once and keeps it
 as a secret; Claude Desktop takes a placeholder you replace), so they can be published as they are.
 
-Status: `0.11.0-rc.4`, released with the SDKs under the same version. Apache-2.0.
+Status: `0.11.0`, released with the SDKs under the same version. Apache-2.0.
 
 ## Install into the hosts on this machine
 

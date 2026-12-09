@@ -1,5 +1,5 @@
 /** Kept in one module so every protocol surface reports the package release version. */
-export const MIRABASE_ENGINE_VERSION = "0.11.0-rc.4" as const
+export const MIRABASE_ENGINE_VERSION = "0.11.0" as const
 
 /** REST contract negotiation is independent from the package release number. */
 export const MIRABASE_CONTRACT_VERSION = "1.0" as const
@@ -31,7 +31,7 @@ export const MIRABASE_PUBLIC_SPEC_SHA256 =
  * digest in their headers). `/.well-known/mirabase` reports it on `cloud_developer` only.
  */
 export const MIRABASE_DEVELOPER_SPEC_SHA256 =
-  "f4f3bb7dabd5b3c347b91965e84172ff6fdeddfb89ad4c8916e99205d5b855e6" as const
+  "fb1873f583e46f4b0d176d4360ff2a28090cc4f70134f89985ecb847f4e03271" as const
 
 /**
  * SHA-256 of the public Developer API document (`schema/tsp-output/developer/openapi.public.yaml`), the bytes
@@ -40,4 +40,4 @@ export const MIRABASE_DEVELOPER_SPEC_SHA256 =
  * digest above; `GET /v2/openapi.yaml` answers 503 while it does not match the file.
  */
 export const MIRABASE_DEVELOPER_PUBLIC_SPEC_SHA256 =
-  "8fd354339858236903fc23c65c095ac652b86ceddf3b8c830b47b31bdf6f87ab" as const
+  "5222f983952fa38a615f892559823623ed724746abb14baafea400b937a17b36" as const

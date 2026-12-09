@@ -3,17 +3,17 @@
 Mirabase for the [OpenAI Agents SDK](https://openai.github.io/openai-agents-js/) (TypeScript): tools and a
 `Session` backed by Mirabase conversations. The Python package is `mirabase-openai-agents`.
 
-Status: `0.11.0-rc.4`, released with the SDKs under the same version. Tested with `@openai/agents` 0.22.0. Apache-2.0.
+Status: `0.11.0`, released with the SDKs under the same version. Tested with `@openai/agents` 0.22.0. Apache-2.0.
 
 ## Install
 
-From 0.11.0-rc.4 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
+From 0.11.0 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
 
 ```sh
-npm install @mirabase/openai-agents@0.11.0-rc.4 @mirabase/sdk@0.11.0-rc.4 @openai/agents
+npm install @mirabase/openai-agents @mirabase/sdk @openai/agents
 ```
 
-If 0.11.0-rc.4 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.0 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 

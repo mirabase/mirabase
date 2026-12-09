@@ -8,8 +8,6 @@ One API for files, knowledge and memory. This package is the client for the Mira
 - Source code and self-hosting: https://github.com/mirabase/mirabase
 - For agents and models: https://api.mirabase.io/llms.txt
 
-**Status: pre-release.** `npm install @mirabase/sdk` installs 0.4.0, which was published before this repository and is older than this code. If 0.11.0-rc.4 is not on npm yet, build the SDK from this repository. See [Install](#install).
-
 ## Quick start
 
 ```ts
@@ -31,14 +29,14 @@ text inside `<mirabase_context>` tags, and `mb.forget(id)` removes one memory by
 
 Node.js 20.3 or newer; ESM only, no runtime dependencies. The type declarations use `fetch`, `AbortSignal` and `Blob`: TypeScript projects need `"lib": ["DOM"]` or `@types/node`.
 
-If 0.11.0-rc.4 is not on npm yet, build it from a checkout of this repository (Node.js 24 and pnpm) and install it into your project:
+If 0.11.0 is not on npm yet, build it from a checkout of this repository (Node.js 24 and pnpm) and install it into your project:
 
 ```sh
 cd /path/to/mirabase && corepack enable pnpm && pnpm install && pnpm --filter @mirabase/sdk build
 cd /path/to/your-project && npm install /path/to/mirabase/sdk
 ```
 
-From 0.11.0-rc.4 on: `npm install @mirabase/sdk@0.11.0-rc.4` (`npm install @mirabase/sdk` installs the older 0.4.0).
+From 0.11.0 on: `npm install @mirabase/sdk`.
 
 Against the starter or another self-hosted server, pass `baseUrl`, for example `new Mirabase({ baseUrl: "http://127.0.0.1:4010" })` (the source stack listens on 4379).
 
