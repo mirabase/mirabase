@@ -18,9 +18,15 @@ type Event = {
   action?: string;
   inputs?: { number?: string };
   issue?: Issue;
-  pull_request?: Pull;
   comment?: Comment;
-  workflow_run?: { event: string; conclusion: string; path: string; display_title: string };
+  workflow_run?: {
+    event: string;
+    conclusion: string;
+    path: string;
+    display_title: string;
+    head_sha?: string;
+    pull_requests?: { number: number }[];
+  };
 };
 
 export async function route(
@@ -33,14 +39,6 @@ export async function route(
   if (name === 'issues' && event.action === 'opened')
     return { kind: 'inspect', number: id(event.issue?.number) };
   if (
-    name === 'pull_request_target' &&
-    ['opened', 'synchronize', 'ready_for_review', 'reopened'].includes(event.action ?? '')
-  ) {
-    const pr = event.pull_request;
-    if (!pr) throw new Error('Missing pull request payload');
-    return { kind: 'review', number: id(pr.number), head: pr.head.sha };
-  }
-  if (
     name === 'issue_comment' &&
     event.action === 'created' &&
     event.issue?.pull_request &&
@@ -51,12 +49,16 @@ export async function route(
   }
   if (name !== 'workflow_run') return;
   const run = event.workflow_run;
-  if (
-    run?.event !== 'pull_request_review_comment' ||
-    run.conclusion !== 'success' ||
-    run.path !== '.github/workflows/review-bot-inline.yml'
-  )
-    return;
+  if (run?.conclusion !== 'success' || run.path !== '.github/workflows/review-bot-events.yml') return;
+  if (run.event === 'pull_request') {
+    const match = /^Review PR ([1-9]\d*)$/.exec(run.display_title);
+    if (!match || !run.head_sha || !/^[a-f0-9]{40}$/.test(run.head_sha)) return;
+    const number = id(match[1]);
+    if (run.pull_requests?.length && !run.pull_requests.some((pr) => pr.number === number)) return;
+    // Fork notifications can have an empty PR list. prepare() also verifies GitHub's current head SHA.
+    return { kind: 'review', number, head: run.head_sha };
+  }
+  if (run.event !== 'pull_request_review_comment') return;
   const match = /^Inline tally ([1-9]\d*)$/.exec(run.display_title);
   if (!match) return;
   // Only the comment ID crosses the fork boundary. Read its contents and parent from GitHub again.

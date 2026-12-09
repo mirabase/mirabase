@@ -79,9 +79,22 @@ test('issue opened and manual replay suggest actual labels, with one App-authore
   assert.equal(await publish(api, plan, result, opts), false);
 });
 
+function prNotification(pull: Pull) {
+  return {
+    workflow_run: {
+      event: 'pull_request',
+      conclusion: 'success',
+      path: '.github/workflows/review-bot-events.yml',
+      display_title: `Review PR ${pull.number}`,
+      head_sha: pull.head.sha,
+      pull_requests: [{ number: pull.number }],
+    },
+  };
+}
+
 test('PR publishes findings and counts once per current SHA; a subsequent push gets its own review', async () => {
   const { api, data, timeline } = fixture();
-  const request = await route(api, 'pull_request_target', { action: 'opened', pull_request: pr }, opts.slug);
+  const request = await route(api, 'workflow_run', prNotification(pr), opts.slug);
   const plan = await prepare(api, request!, opts);
   if (plan?.kind !== 'review') throw new Error('expected review');
   const found = {
@@ -97,12 +110,7 @@ test('PR publishes findings and counts once per current SHA; a subsequent push g
   assert.equal(await prepare(api, request!, opts), undefined);
   const next = { ...pr, head: { sha: 'b'.repeat(40) } };
   data['pulls/9'] = next;
-  const updated = await route(
-    api,
-    'pull_request_target',
-    { action: 'synchronize', pull_request: next },
-    opts.slug,
-  );
+  const updated = await route(api, 'workflow_run', prNotification(next), opts.slug);
   const second = await prepare(api, updated!, opts);
   assert.ok(second && marker(second) !== marker(plan));
   assert.equal(await publish(api, second, { ...found, findings: [] }, opts), true);
@@ -177,7 +185,7 @@ test('an inline notification re-reads the real comment and its repository and ig
     workflow_run: {
       event: 'pull_request_review_comment',
       conclusion: 'success',
-      path: '.github/workflows/review-bot-inline.yml',
+      path: '.github/workflows/review-bot-events.yml',
       display_title: 'Inline tally 123',
     },
   };
@@ -258,4 +266,30 @@ test('the GitHub file cap stops before an unsupported page and incomplete patche
   const input = reviewInput(pr, [{ ...file, changes: file.changes + 1 }]);
   assert.equal(input.patches.length, 0);
   assert.equal(input.omitted, 1);
+});
+
+test('review notifications bind the PR number to GitHub run metadata and verify fork heads on the API', async () => {
+  const { api } = fixture();
+  const run = prNotification(pr).workflow_run;
+  for (const replacement of [
+    { conclusion: 'failure' },
+    { path: '.github/workflows/ci.yml' },
+    { pull_requests: [{ number: 7 }] },
+    { head_sha: 'broken' },
+  ]) {
+    assert.equal(
+      await route(api, 'workflow_run', { workflow_run: { ...run, ...replacement } }, opts.slug),
+      undefined,
+    );
+  }
+  const forkEvent = { workflow_run: { ...run, pull_requests: [] } };
+  const valid = (await route(api, 'workflow_run', forkEvent, opts.slug))!;
+  assert.equal((await prepare(api, valid, opts))?.kind, 'review');
+  const stale = (await route(
+    api,
+    'workflow_run',
+    { workflow_run: { ...forkEvent.workflow_run, head_sha: 'c'.repeat(40) } },
+    opts.slug,
+  ))!;
+  assert.equal(await prepare(api, stale, opts), undefined);
 });
