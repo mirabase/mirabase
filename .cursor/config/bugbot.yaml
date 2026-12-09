@@ -1,0 +1,19 @@
+# Bugbot repository settings (read from the PR base branch).
+# Dashboard / personal overrides still win when they conflict.
+# Docs: https://cursor.com/docs/bugbot
+version: 1
+
+triggers:
+  drafts: false
+  frequency: everyPush
+
+review:
+  effort: default
+  incremental: true
+
+prSummary:
+  mode: comment
+  riskScore: true
+
+autofix:
+  mode: disabled
