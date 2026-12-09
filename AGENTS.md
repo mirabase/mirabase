@@ -170,16 +170,16 @@ Notes:
 - Before you finish: `pnpm lint`, `pnpm typecheck`, and the tests for each area you changed (CONTRIBUTING.md has the
   table "Which tests to run").
 
-## The four layers in the code
+## The three layers and the context compiler in the code
 
 Paths are relative to `apps/mirabase-engine/src/` unless they start with `packages/` or `schema/`.
 
-| Layer | What it is | Where it lives |
+| Part | What it is | Where it lives |
 |---|---|---|
 | 1. Versioned files | Spaces of path-addressed files; every write of new content is an immutable version; branches, diffs, reverts, trash | `paths/` (the path tree; `store.ts` is the only writer), `entries/` (Entries and versions), `branches/`, `snapshots/`, `lifecycle/` (delete, purge, retention); HTTP in `cloud-api/file-write.ts`, `cloud-api/resources/developer-file-routes.ts` |
 | 2. Extracted knowledge | Each version parsed, chunked, embedded and indexed (full text, vectors, tables) | `jobs/` (the queue), `ingest/` (one `stage-*.ts` per job stage), `adapters/parsers.ts` and `adapters/extraction.ts` (parsing in isolated threads), `packages/chunking`, `packages/lexical`, `search-projection/` (vector index), `tables/`, `fresh-text/` (small text searchable at once) |
 | 3. Memory with provenance | Memories distilled from files and conversations, one provenance row per supporting sentence; edits re-anchor, deletes suspend, purges remove | `consolidation/entry-distillation.ts` (called from `ingest/stage-distill.ts`), `memory/facts.ts` (the one path that writes distilled facts), `memory/provenance.ts`, `memory/forgetting.ts`, `memory-store/` (memories written directly), `dreaming/` (optional consolidation) |
-| 4. Context compiler | One pack per task within a token budget; cited answers that abstain without evidence; file cards | `recall/` (candidates, fusion, `recall-authority.ts`), `recall/context-router/` (`route-context.ts`), `cloud-api/resources/developer-retrieval-routes.ts` (search, context, answer), `cloud-api/resources/file-card.ts` |
+| Context compiler | One pack per task within a token budget; cited answers that abstain without evidence; file cards | `recall/` (candidates, fusion, `recall-authority.ts`), `recall/context-router/` (`route-context.ts`), `cloud-api/resources/developer-retrieval-routes.ts` (search, context, answer), `cloud-api/resources/file-card.ts` |
 
 The request path, step by step with file names, is in
 [docs/architecture.md, "The request lifecycle in code"](docs/architecture.md#the-request-lifecycle-in-code).

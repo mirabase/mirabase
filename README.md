@@ -296,10 +296,10 @@ Request bodies differ by operation: search takes `query`, the context compiler t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="The four layers of a Space: an agent writes files and conversations; they are stored as versioned files, parsed and indexed into knowledge, and turned into memories that cite a file version and a sentence; the context compiler draws on all three and returns one cited context pack per task within a token budget." src="docs/assets/layers-light.svg" width="680">
+  <img alt="The three layers of a Space and the context compiler: an agent writes files and conversations; they are stored as versioned files, parsed and indexed into knowledge, and turned into memories that cite a file version and a sentence; the context compiler draws on all three and returns one cited context pack per task within a token budget." src="docs/assets/layers-light.svg" width="680">
 </picture>
 
-A Space has four layers over the same data, each built on the one before.
+A Space keeps three layers over the same data, each built on the one before. The context compiler reads across all three and returns one cited pack per task.
 
 ### 1. Versioned files
 
@@ -319,7 +319,7 @@ Facts from files and conversations become memories, each citing a file version a
 
 <img alt="Film: chat lines become memories that quote their source. After a move from Berlin to Lisbon, the Berlin memory stays in history and reads return Lisbon; a request to forget a phone number hides it with an undo; a new session uses the saved preferences." src="docs/assets/films/03-memory.gif" width="820">
 
-### 4. Context compiler
+### The context compiler
 
 One call returns a cited pack for a task, drawn from all three layers, rechecked for the caller's access and fit to a token budget. In the film, a task has more context than its 4,000-token budget, and `POST /v2/retrieval/context` compiles a pack within it. The measured token savings are under [Benchmarks](#benchmarks).
 

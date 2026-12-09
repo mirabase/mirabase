@@ -4,10 +4,10 @@ How the engine, the workers and storage fit together. For operators and contribu
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/overview-dark.svg">
-  <img alt="Architecture: callers, the Mirabase API, a Space with its four layers (a file system, a knowledge base, memory and the context compiler), workers, optional models, and storage." src="assets/overview-light.svg" width="720">
+  <img alt="Architecture: callers, the Mirabase API, a Space with its three layers (a file system, a knowledge base and memory) and the context compiler, workers, optional models, and storage." src="assets/overview-light.svg" width="720">
 </picture>
 
-What an agent puts in is stored and then processed into the shapes it takes out: the original with its versions, searchable knowledge, memories with sources, and a context pack for the task. Three kinds of clients use one API. A Space holds four layers over the same data, each built from the one before it: the file system (paths, versions, branches); the knowledge extracted from it (chunks, vectors, full text, tables); memory, where the provenance record ties each memory to a file version and a sentence; and the context compiler, which packs all three into what one task needs. Workers do the parsing, indexing, extraction and lifecycle sweeps in the background; models are optional. Data lives in the main database, the vector index and the object store; the [starter](self-hosting.md#starter) keeps all three in PostgreSQL and on a local disk.
+What an agent puts in is stored and then processed into the shapes it takes out: the original with its versions, searchable knowledge, memories with sources, and a context pack for the task. Three kinds of clients use one API. A Space holds three layers over the same data, each built from the one before it: the file system (paths, versions, branches); the knowledge extracted from it (chunks, vectors, full text, tables); and memory, where the provenance record ties each memory to a file version and a sentence. The context compiler reads all three and packs what one task needs. Workers do the parsing, indexing, extraction and lifecycle sweeps in the background; models are optional. Data lives in the main database, the vector index and the object store; the [starter](self-hosting.md#starter) keeps all three in PostgreSQL and on a local disk.
 
 One engine process can serve the API and run the workers. In larger deployments they scale separately (`MIRABASE_ROLE`).
 

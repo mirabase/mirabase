@@ -154,7 +154,7 @@ const ov = {
 }
 const overview = {
   title: "Mirabase architecture",
-  desc: "Agents, applications and operators call one API. A Space holds four layers: files with versions and branches, a knowledge base built from them, memories with their provenance, and the context compiler, which packs all three into one context pack per task within a token budget. Workers parse, index, extract and sweep in the background, using the models. Records live in the main database, vectors in the vector index, originals in the object store.",
+  desc: "Agents, applications and operators call one API. A Space holds three layers: files with versions and branches, a knowledge base built from them, and memories with their provenance. The context compiler packs all three into one context pack per task within a token budget. Workers parse, index, extract and sweep in the background, using the models. Records live in the main database, vectors in the vector index, originals in the object store.",
   width: 760,
   height: 870,
   legend: { x: 32, y: 26, accent: "provenance" },
@@ -184,29 +184,30 @@ const overview = {
   ],
 }
 
-// The four layers: one column, so it stays legible when GitHub shrinks it on a phone. Each layer is built from the one
-// above it; the context compiler draws on all three and is what an agent reads back.
+// Three layers and the context compiler: one column, so it stays legible when GitHub shrinks it on a phone. Each layer
+// is built from the one above it. The compiler is not a layer: it sits outside the Space frame, draws on all three
+// layers and is what an agent reads back.
 const LX = 76
 const LW = 520
 const LH = 66
 const layer = (y, title, sub, extra = {}) => ({ x: LX, y, w: LW, h: LH, title, sub, ...extra })
-const agent = layer(24, "Your agent or app", "REST /v2 · MCP · TypeScript, Python, Go SDKs")
+const agent = layer(24, "Your agent or app", "REST /v2, MCP, TypeScript, Python and Go SDKs")
 const files = layer(150, "Versioned files", "paths, immutable versions, branches, trash", { tag: "LAYER 1" })
 const knowledge = layer(266, "Extracted knowledge", "parsed and indexed: full text, vectors, tables", { tag: "LAYER 2" })
 const memory = layer(382, "Memory with provenance", "facts that cite a file version and a sentence", { tag: "LAYER 3" })
-const compiler = layer(498, "Context compiler", "one pack per task, within a token budget", { tag: "LAYER 4", accent: true })
+const compiler = layer(498, "Context compiler", "one pack per task, within a token budget", { accent: true })
 const SPINE = LX + 64
 const RETURN = LX + LW + 44
 const RAIL = LX - 20 // the compiler reads all three layers: taps from each into one rail on the left
 const layers = {
-  title: "The four layers of a Mirabase Space",
+  title: "The three layers of a Mirabase Space and the context compiler",
   desc: "An agent or app writes files and conversations through the REST API, MCP or an SDK. They are stored as versioned files; workers parse and index each version into knowledge, then extract memories that cite a file version and a sentence. The context compiler reads all three layers and returns one pack per task, within a token budget, with every item cited.",
   width: 716,
   height: 640,
   pad: 16,
   font: { zone: 12.5, label: 13.5, title: 17, sub: 14, legend: 13 },
   legend: { x: LX, y: 610, accent: "what the agent reads", background: "background", request: "request", step: [124, 156] },
-  zones: [{ x: LX - 52, y: 124, w: LW + 68, h: 456, label: "SPACE" }],
+  zones: [{ x: LX - 52, y: 124, w: LW + 68, h: memory.y + LH + 14 - 124, label: "SPACE" }],
   nodes: [agent, files, knowledge, memory, compiler],
   edges: [
     { points: [[SPINE, agent.y + LH], [SPINE, files.y]], label: "write files and conversations", labelAt: [SPINE + 12, agent.y + LH + 22] },

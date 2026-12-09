@@ -14,7 +14,7 @@ Services that only store memories keep short facts. Mirabase keeps the source to
 
 ### Is Mirabase a vector database or a RAG framework?
 
-Neither. It uses full-text and vector search internally, but what it stores and returns are files with versions, passages, memories with sources, and a context pack for a task. A Space has four layers over the same data: versioned files, extracted knowledge, memory with provenance, and the context compiler. See [Architecture](architecture.md).
+Neither. It uses full-text and vector search internally, but what it stores and returns are files with versions, passages, memories with sources, and a context pack for a task. A Space has three layers over the same data: versioned files, extracted knowledge and memory with provenance. The context compiler reads across all three. See [Architecture](architecture.md).
 
 ### What happens to a memory when its source file changes?
 

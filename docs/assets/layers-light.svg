@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="716" height="640" viewBox="0 0 716 640" role="img" aria-labelledby="title desc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
-<title id="title">The four layers of a Mirabase Space</title><desc id="desc">An agent or app writes files and conversations through the REST API, MCP or an SDK. They are stored as versioned files; workers parse and index each version into knowledge, then extract memories that cite a file version and a sentence. The context compiler reads all three layers and returns one pack per task, within a token budget, with every item cited.</desc>
+<title id="title">The three layers of a Mirabase Space and the context compiler</title><desc id="desc">An agent or app writes files and conversations through the REST API, MCP or an SDK. They are stored as versioned files; workers parse and index each version into knowledge, then extract memories that cite a file version and a sentence. The context compiler reads all three layers and returns one pack per task, within a token budget, with every item cited.</desc>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#27486f"/></marker></defs>
 <rect width="100%" height="100%" fill="#f4f4f1"/>
-<rect x="24" y="124" width="588" height="456" fill="none" stroke="#85858a" stroke-width="1" stroke-dasharray="3 5"/>
+<rect x="24" y="124" width="588" height="338" fill="none" stroke="#85858a" stroke-width="1" stroke-dasharray="3 5"/>
 <text x="36" y="142" fill="#55555b" font-size="12.5" letter-spacing="1">SPACE</text>
 <path d="M140 90 L140 150" fill="none" stroke="#27486f" stroke-width="1.6" marker-end="url(#arrow)"/>
 <text x="152" y="112" fill="#55555b" font-size="13.5">write files and conversations</text>
@@ -18,7 +18,7 @@
 <text x="658" y="294" fill="#55555b" font-size="13.5" transform="rotate(90 658 294)" text-anchor="middle">context pack, every item cited</text>
 <rect x="76" y="24" width="520" height="66" fill="#fbfbf9" stroke="#b6b6b1" stroke-width="1"/>
 <text x="92" y="52.8" fill="#141414" font-size="17" font-weight="600">Your agent or app</text>
-<text x="92" y="74.5" fill="#55555b" font-size="14">REST /v2 · MCP · TypeScript, Python, Go SDKs</text>
+<text x="92" y="74.5" fill="#55555b" font-size="14">REST /v2, MCP, TypeScript, Python and Go SDKs</text>
 <rect x="76" y="150" width="520" height="66" fill="#fbfbf9" stroke="#b6b6b1" stroke-width="1"/>
 <text x="92" y="178.8" fill="#141414" font-size="17" font-weight="600">Versioned files</text>
 <text x="580" y="178.8" fill="#55555b" font-size="12.5" letter-spacing="1" text-anchor="end">LAYER 1</text>
@@ -33,7 +33,6 @@
 <text x="92" y="432.5" fill="#55555b" font-size="14">facts that cite a file version and a sentence</text>
 <rect x="76" y="498" width="520" height="66" fill="#e3e7ee" stroke="#27486f" stroke-width="1.6"/>
 <text x="92" y="526.8" fill="#141414" font-size="17" font-weight="600">Context compiler</text>
-<text x="580" y="526.8" fill="#55555b" font-size="12.5" letter-spacing="1" text-anchor="end">LAYER 4</text>
 <text x="92" y="548.5" fill="#141414" font-size="14">one pack per task, within a token budget</text>
 <path d="M76 610 L110 610" stroke="#27486f" stroke-width="1.6" marker-end="url(#arrow)"/>
 <text x="120" y="614" fill="#55555b" font-size="13">request</text>

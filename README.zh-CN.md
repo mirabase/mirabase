@@ -287,10 +287,10 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Space 的四层结构：Agent 写入文件和对话，它们先存为带版本的文件，再经解析和索引形成知识，并提炼为引用文件版本和原句的记忆。上下文编译器从这三层中取材，在 token 预算内为每个任务返回一份带引用的上下文包。" src="docs/assets/layers-light.svg" width="680">
+  <img alt="Space 的三层结构与上下文编译器：Agent 写入文件和对话，它们先存为带版本的文件，再经解析和索引形成知识，并提炼为引用文件版本和原句的记忆。上下文编译器从这三层中取材，在 token 预算内为每个任务返回一份带引用的上下文包。" src="docs/assets/layers-light.svg" width="680">
 </picture>
 
-一个 Space 在同一份数据上构建了四层结构，每一层都建立在上一层之上。
+一个 Space 在同一份数据上构建了三层结构，每一层都建立在上一层之上。上下文编译器读取这三层，为每个任务返回一份带引用的上下文包。
 
 ### 1. 带版本的文件
 
@@ -310,7 +310,7 @@ Agent 按路径写入文件。每次变更都会生成一个不可变版本，Sp
 
 <img alt="短片：聊天内容变成引用出处的记忆。从柏林搬到里斯本之后，关于柏林的记忆保留在历史记录中，读取时返回里斯本。要求忘记一个电话号码会将它隐藏，并且可以撤销。新会话会用上已保存的偏好。" src="docs/assets/films/03-memory.gif" width="820">
 
-### 4. 上下文编译器
+### 上下文编译器
 
 单次调用即可返回一个带引用的上下文包：按任务从上述三层中汇总，对照调用方权限复核后裁剪至 token 预算内。在短片中，一个任务的上下文超出 4,000 token 的预算，`POST /v2/retrieval/context` 在预算内编译出一个上下文包。实测的 token 节省见[基准评测](#基准评测)。
 
