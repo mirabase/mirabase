@@ -9,115 +9,141 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase는 오픈 소스 Agentic Dropbox입니다. AI 에이전트에게 파일 시스템, 지식 베이스, 장기 메모리를 제공하는 하나의 엔진입니다.** 메모리 서비스, 파일 스토리지, RAG 파이프라인을 따로 엮을 필요가 없습니다. 에이전트는 REST 또는 MCP로 파일과 대화를 씁니다. Mirabase는 모든 쓰기에 버전을 매기고 검색할 수 있게 색인하며 메모리를 추출합니다. 각 메모리는 근거가 된 파일 버전과 문장을 인용하며, 파일이 바뀌면 그에 맞춰 바뀝니다([다른 제품과 비교](https://mirabase.io/compare)).
+**Mirabase는 오픈 소스 Agentic Dropbox입니다. AI 에이전트에게 파일 시스템, 지식 베이스, 장기 메모리를 제공하는 하나의 엔진입니다.** 메모리 서비스, 파일 스토리지, RAG 파이프라인을 따로 엮어 쓰던 구성을 대신합니다. 에이전트는 REST 또는 MCP로 파일과 대화를 씁니다. 모든 쓰기에는 버전이 매겨지고 검색할 수 있게 색인되며, 추출된 각 메모리는 근거가 된 파일 버전과 문장을 인용하고 파일이 바뀌면 그에 맞춰 바뀝니다([다른 제품과 비교](https://mirabase.io/compare)).
 
-<img alt="영상: launch.md가 버전 1로 작성되고 바로 검색할 수 있게 됩니다. 사실과 메모리가 추출되며 각각 버전 1을 인용합니다. 금요일을 월요일로 고치면 바뀌지 않은 메모리는 버전 2로 옮겨지고 금요일 메모리는 대체됩니다. 그래서 언제 출시하는지에 대한 답은 launch.md 버전 2를 인용한 월요일입니다." src="docs/assets/films/05-files-to-memory.gif" width="820">
+컨텍스트 컴파일러는 작업에 필요한 내용을 토큰 예산 안에서 돌려줍니다. LoCoMo 테스트에서는 전체 대화를 보낼 때보다 입력 토큰이 82% 적었고, 정확도는 그 96%였습니다([벤치마크](#벤치마크)). Mirabase는 직접 운영하는 인프라에서도, 호스팅 버전인 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)로도 실행됩니다.
 
-영상에서는 `launch.md`가 버전 1로 작성되고 바로 검색할 수 있게 되며, 여기서 추출된 사실과 메모리는 버전 1을 인용합니다. "Friday"를 "Monday"로 고치면 바뀌지 않은 메모리는 버전 2로 옮겨지고 "Friday" 메모리는 대체됩니다. 그래서 "When do we ship?"에 대한 답은 `launch.md` 버전 2를 인용한 "Monday"입니다.
+| 설치 대상 | 명령 | 필요한 것 |
+| --- | --- | --- |
+| 이 머신에서 실행하는 엔진 | `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh \| sh` | Docker([빠른 시작](#빠른-시작)) |
+| 코딩 에이전트의 MCP | `npx @mirabase/mcp install` | Node.js 22 이상; Mirabase Cloud 키 또는 직접 운영하는 엔진용 `--api-url`([자세히](docs/mcp.md#all-clients-on-this-machine)) |
+| SDK | `npm install @mirabase/sdk` · `pip install mirabase` | 실행 중인 엔진 또는 Mirabase Cloud 키([코드에서 사용하기](#코드에서-사용하기)) |
+| CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 또는 Linux; 실행 중인 엔진 또는 Mirabase Cloud 키([CLI](docs/sdks.md#cli)) |
 
-컨텍스트 컴파일러를 한 번 호출하면 작업에 필요한 내용을 토큰 예산 안에서 돌려줍니다. LoCoMo 테스트에서는 전체 대화를 보낼 때보다 입력 토큰이 82% 적었고, 정확도는 그 96%였습니다([벤치마크](#벤치마크)). 직접 운영하는 인프라에서도, 호스팅 버전인 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)로도 실행되며, 작업 파일을 보관하고 세션이 바뀌어도 결정 사항을 기억하는 에이전트를 위한 것입니다.
-
-| 하고 싶은 일 | 시작할 곳 |
-| --- | --- |
-| Claude Code나 Codex가 세션이 바뀌어도 기억하게 하기 | [mirabase/skills](https://github.com/mirabase/skills): Claude Code 플러그인, Codex용 `AGENTS.md` 섹션 포함 |
-| API로 에이전트 만들기 | [빠른 시작](#빠른-시작), 그다음 [코드에서 사용하기](#코드에서-사용하기) |
-| 서버를 운영하지 않고 사용하기 | 호스팅 버전 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss): [console.mirabase.io](https://console.mirabase.io)에서 GitHub로 로그인하고 API 키를 만듭니다 |
-| 직접 운영하는 인프라에서 실행하기 | [셀프 호스팅](docs/self-hosting.md) |
-| Mem0, Zep, Letta에서 옮겨 오기 | [@mirabase/migrate](integrations/migrate/)(초기 단계): 각 서비스에서 내보내거나 저장한 JSON을 가져옵니다 |
-| Mirabase Cloud와 직접 운영하는 서버 사이에서 옮기기 | 파일은 Space 내보내기와 가져오기로 옮길 수 있습니다(둘 사이의 종단 간 테스트는 미실시). 메모리와 버전 기록은 옮겨지지 않습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments)) |
+[빠른 시작](#빠른-시작) · [에이전트 연결하기](#에이전트-연결하기) · [코드에서 사용하기](#코드에서-사용하기) · [동작 방식](#동작-방식) · [벤치마크](#벤치마크) · [배포](#배포) · [Mirabase Cloud](#mirabase-cloud) · [문서](docs/README.md) · [로드맵](ROADMAP.md)
 
 > [!NOTE]
-> Mirabase는 아직 1.0 이전입니다. API는 마이너 버전 사이에 바뀔 수 있습니다. 호스팅 버전인 [Mirabase Cloud](#mirabase-cloud)는 서버를 직접 운영할 필요가 없습니다. 자세한 내용은 [아직 준비되지 않은 것](#아직-준비되지-않은-것)을 참고하세요.
-
-[빠른 시작](#빠른-시작) · [에이전트 연결하기](#에이전트-연결하기) · [동작 방식](#동작-방식) · [벤치마크](#벤치마크) · [문서](docs/README.md) · [셀프 호스팅](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [로드맵](ROADMAP.md)
-
-## 동작 방식
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Space의 네 개 계층: 에이전트가 파일과 대화를 쓰면 버전 관리되는 파일로 저장되고, 파싱 및 색인되어 지식이 되며, 파일 버전과 문장을 인용하는 메모리로 추출됩니다. 컨텍스트 컴파일러는 이 세 계층을 모두 활용해 작업당 인용이 포함된 하나의 컨텍스트 팩을 토큰 예산 안에 맞춰 반환합니다." src="docs/assets/layers-light.svg" width="680">
-</picture>
-
-하나의 Space는 같은 데이터 위에 네 개 계층을 쌓아 올리며, 각 계층은 이전 계층 위에 구축됩니다. 아래 각 계층에는 18초짜리 영상(영어)이 하나씩 있고, 이 페이지 맨 위의 영상은 파일을 수정하면 어떤 일이 일어나는지 보여 줍니다.
-
-### 1. 버전 관리 파일
-
-에이전트는 경로를 기준으로 파일을 씁니다. 변경할 때마다 불변 버전이 생성되며, Space에는 브랜치와 휴지통도 있습니다. 영상에서는 에이전트 세 개가 하나의 Space를 공유하며, 각자 자기 키와 역할을 가집니다. 코더는 코드를 바로 쓰고, 리서처가 계획을 수정한 내용은 승인을 기다리며, 모든 변경은 변경 피드에 기록되고, 파일 하나가 이전 버전으로 돌아갑니다.
-
-<img alt="영상: 에이전트 세 개가 하나의 Space를 공유하며, 각자 자기 키와 역할을 가집니다. 코더는 코드를 바로 쓰고, 리서처가 계획을 수정한 내용은 승인을 기다리며, 모든 변경은 변경 피드에 기록되고, 파일 하나가 이전 버전으로 되돌려집니다." src="docs/assets/films/01-file-system.gif" width="820">
-
-### 2. 추출된 지식
-
-각 버전을 파싱하고 청크로 나누어 표를 포함한 전문 검색과 벡터 검색용으로 색인합니다. 영상에서는 선택 기능인 지식 맵(기본적으로 꺼져 있음)이 Space의 사실을 주제별로 묶고, 같은 사람과 회사를 언급하는 파일을 연결하고, 중복 문서와 대체된 계약서를 표시하고, 모델 없이 표의 열을 합산합니다.
-
-<img alt="영상: 선택 기능인 지식 맵이 Space의 사실을 주제별로 묶고, 같은 사람과 회사를 언급하는 파일을 연결하고, 중복 문서와 대체된 계약서를 표시하고, 모델 없이 표의 열을 합산한 뒤, launch.md 버전 2를 인용하는 사실을 반환합니다." src="docs/assets/films/02-knowledge-base.gif" width="820">
-
-### 3. 출처가 있는 메모리
-
-파일과 대화에서 추출한 사실은 메모리가 되며, 각각 파일 버전과 문장을 인용합니다. 영상에서는 채팅 문장이 출처를 인용하는 메모리가 됩니다. 베를린에서 리스본으로 이사한 뒤 베를린 메모리는 이력에 남고, 조회 시에는 리스본이 반환됩니다. 전화번호를 잊기 처리하면 숨겨지며 되돌릴 수 있고, 새 세션은 저장된 선호 설정을 사용합니다.
-
-<img alt="영상: 채팅 문장이 출처를 인용하는 메모리가 됩니다. 베를린에서 리스본으로 이사한 뒤 베를린 메모리는 이력에 남고, 조회 시에는 리스본이 반환됩니다. 전화번호를 잊어 달라고 요청하면 되돌릴 수 있는 방식으로 그 번호가 숨겨지고, 새 세션은 저장된 선호 설정을 사용합니다." src="docs/assets/films/03-memory.gif" width="820">
-
-### 4. 컨텍스트 컴파일러
-
-한 번 호출하면 작업에 맞는 인용 포함 컨텍스트 팩을 반환합니다. 이 팩은 세 계층 모두에서 가져와 호출자 접근 권한을 재확인하고 토큰 예산에 맞춘 것입니다. 영상에서는 작업의 컨텍스트가 4,000 토큰 예산보다 많고, `POST /v2/retrieval/context`가 그 예산 안에서 팩을 만듭니다. LoCoMo에서 Claude Haiku가 답변할 때 지침, 질문, 팩을 포함한 전체 답변 프롬프트 기준으로 질문당 입력 토큰은 전체 대화를 넣었을 때의 31,299개 대신 5,510개였고, 정확도는 86.10% 대비 82.92%였습니다([벤치마크](#벤치마크)).
-
-<img alt="영상: 작업의 컨텍스트가 4,000 토큰 예산보다 많고, POST /v2/retrieval/context가 그 예산 안에서 인용이 포함된 컨텍스트 팩을 만듭니다. LoCoMo에서 Claude Haiku가 답변할 때 질문당 입력 토큰은 전체 대화의 31,299개 대신 5,510개이고, 정확도는 86.10% 대비 82.92%입니다." src="docs/assets/films/04-context-compiler.gif" width="820">
-
-### 왜 파일 중심인가
-
-Mirabase는 원본 파일을 단일 진실 공급원으로 삼아 거기서 버전, 검색 구절, 메모리를 파생합니다. 정책 파일의 기간을 14일에서 30일로 수정하면 인용 문장이 바뀌지 않은 메모리는 즉시 새 버전으로 이동합니다. 바뀐 텍스트와 연결된 메모리는 다시 정제되어 단일 트랜잭션으로 교체되며, 업데이트가 오지 않으면 기본적으로 6시간의 유예 기간 뒤 만료 처리됩니다. 파일을 삭제하면 관련 메모리가 숨겨지고, 복원하면 다시 나타나며, 완전 삭제하면 다른 출처가 뒷받침하지 않는 한 함께 제거됩니다.
-
-## 왜 Mirabase인가
-
-- **메모리, 파일 시스템, 지식 베이스를 하나의 엔진으로.** 에이전트의 작업 파일, 검색 가능한 지식, 장기 메모리를 하나의 저장소에 두고 하나의 API(REST와 MCP)로 다룹니다. 메모리 서비스, 파일 스토리지, RAG 파이프라인을 따로 이어 붙일 필요가 없습니다.
-- **이력이 남는 파일.** 에이전트는 경로를 기준으로 파일을 쓰며, 변경할 때마다 조회, 차이 비교, 복원이 가능한 불변 버전이 생성되고 브랜치, 스냅샷, 휴지통도 함께 지원합니다. 텍스트, Markdown, PDF, Office 문서, 웹 페이지를 파싱하며, OCR 및 전사를 설정하면 이미지와 오디오도 파싱합니다.
-- **출처를 인용하는 메모리.** 파일과 대화에서 추출된 메모리는 근거가 되는 파일 버전과 문장을 인용하며, 메모리를 직접 기록할 수도 있습니다. 추출과 답변에는 직접 선택한 모델 엔드포인트가 필요하며, 미리 선택되어 있는 모델은 없습니다.
-- **수정을 따라가는 메모리.** 파일이 바뀌면 변경되지 않은 문장과 연결된 메모리는 즉시 새 버전으로 이동하고, 수정된 텍스트에서 나온 메모리는 백그라운드 작업이 교체합니다. 사실이 바뀌면("파리에 거주" 이후 "베를린으로 이사") 기존 메모리는 `replaced_by`와 함께 이력에 남고, 조회 시에는 현재 값이 먼저 반환됩니다.
-- **토큰 비용을 줄이는 컨텍스트 컴파일러.** 컨텍스트 컴파일러(`POST /v2/retrieval/context`)를 한 번 호출하면 작업에 필요한 구절, 메모리, 파일을 설정한 토큰 예산에 맞춰 컴파일합니다. LoCoMo 테스트에서는 전체 대화를 전달할 때보다 입력 토큰을 82% 덜 사용하면서 정확도의 96%를 유지했습니다([벤치마크](#벤치마크)).
-- **근거가 없으면 기권하는 답변, 되돌릴 수 있는 잊기.** `POST /v2/retrieval/answer`는 파일 버전을 인용하며, 저장된 내용 중 답변을 뒷받침할 근거가 없으면 `status: "abstained"`를 반환합니다. 메모리를 잊기 처리하면 즉시 숨겨지며, 기본적으로 30일 이내에 복원할 수 있지만, 지우면 영구적으로 삭제됩니다.
-- **개방적이고 모듈식이며 확장하기 쉽습니다.** Apache-2.0. 모델, 임베딩, 리랭커, OCR, 전사는 타입이 지정된 포트 뒤에 있어 OpenAI 호환 엔드포인트나 Ollama를 쓰거나 플러그인을 추가할 수 있습니다. 밀집 검색은 Qdrant에서 실행하거나, 소규모 배포에서는 PostgreSQL 안에서 실행합니다. 파일은 S3 호환 스토리지 또는 로컬 디스크에 저장하며, SDK, CLI, 프레임워크 통합도 이 저장소에 있습니다. [Mirabase 확장하기](docs/architecture.md#extending-mirabase)를 참고하세요.
+> **AI 에이전트용 안내:** 이 README는 API 레퍼런스가 아닙니다. Mirabase를 설정하려면 [AGENTS.md의 "If you were asked to set Mirabase up for someone" 섹션](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone)을 따르세요. API를 호출하려면 먼저 실행 중인 엔진의 `GET /llms.txt`를 읽고, 정확한 필드 스키마가 필요할 때만 `GET /v2/openapi.yaml`을 읽으세요([전체 API](#전체-api)). Mirabase는 아직 1.0 이전입니다. API는 마이너 버전 사이에 바뀔 수 있습니다.
 
 ## 빠른 시작
 
-직접 운영하고 싶지 않다면 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)가 같은 엔진과 API를 호스팅 서비스로 제공합니다.
+아래 방법 중 하나를 선택하세요. 방법 1과 2는 사용자의 머신에서 스타터를 실행합니다. 메모리 6 GiB와 여유 디스크 12 GB를 갖춘 Docker, `curl`, Bash 호환 셸이 필요하며, 모델 키와 Node.js는 필요하지 않습니다. 방법 1에는 Git과 `jq`도 필요하고, 방법 2의 설치 스크립트에는 `tar`도 필요합니다. 방법 3에는 서버가 필요하지 않습니다.
 
-사전 요구 사항:
+### 1. Claude Code 또는 Codex로 자동 설정하기
 
-- 설치 스크립트를 쓰려면 `curl`과 `tar`, 클론에서 시작하려면 Git
-- Docker Engine 20.10 이상과 Compose 2.24 이상(macOS는 Docker Desktop, OrbStack 또는 Colima, Linux는 `docker-ce`와 `docker-compose-plugin`), Docker 메모리 6 GiB와 여유 디스크 12 GB
-- Bash 호환 셸(Windows에서는 Docker Desktop 연동 WSL 2를 사용하고, WSL 안에서 WSL의 `git`으로 클론하세요. [필요한 것](docs/self-hosting.md#what-you-need) 참고. 아직 테스트되지 않았습니다). WSL 없이도 스타터는 PowerShell에서 실행할 수 있습니다. 다만 아래의 `git clone`, `eval`, `curl` 줄은 Bash용입니다. 대신 실행할 명령은 [WSL 없는 Windows](docs/configuration.md#windows-without-wsl)를 참고하세요
-- [docs/mcp.md](docs/mcp.md)의 키 관련 명령에 필요한 `jq`
-- 실행하는 데 모델 API 키나 로컬 Node.js 설치는 필요 없습니다. 스타터는 Docker에서 실행되며 작은 로컬 임베딩 모델을 사용하므로 파일, 버전, 검색은 바로 동작합니다. 답변과 메모리 추출에는 직접 선택한 언어 모델이 필요합니다(아래 안내 참고. [코드에서 사용하기](#코드에서-사용하기)의 예제에는 Node.js 24와 pnpm, 또는 Python이나 Go가 필요합니다). 전체 목록은 [필요한 것](docs/self-hosting.md#what-you-need)에 있고 `./scripts/self-host.sh doctor --starter`가 확인해 줍니다
+빈 디렉터리에서 Claude Code 또는 Codex를 열고 아래 프롬프트를 붙여 넣으세요.
 
-가장 빠른 방법은 설치 스크립트입니다. 최신 릴리스를 `./mirabase`에 내려받고, 게시된 엔진 이미지를 가져와 스타터(엔진, 데이터베이스, 작은 임베딩 모델)를 시작합니다. Docker, `curl`, `tar`만 있으면 되고 `sudo`는 쓰지 않습니다.
+```text
+https://github.com/mirabase/mirabase 저장소를 클론하고 새로 생성된 mirabase 디렉터리로 이동한 뒤
+AGENTS.md 파일을 읽으세요. 해당 문서의 "If you were asked to set Mirabase up for someone" 섹션에
+설명된 대로 이 머신에 Mirabase를 설정하세요. 사전 요구 사항을 확인하고, Docker Compose로
+스타터 스택을 시작하고, API URL과 키를 불러온 뒤 데모를 실행하세요.
+그다음 어떤 MCP 클라이언트를 사용하는지, 에이전트가 읽기만 할 수 있는지 쓰기도 할 수 있는지 물어보세요.
+docs/mcp.md 문서를 따라 default Space에 대해 해당 권한의 전용 API 키를 만들고, 그 키로 클라이언트를
+로컬 MCP 서버에 연결하세요. 제가 mirabase/skills 플러그인을 요청하지 않는 한 도구만 사용하는 설정을
+쓰세요(플러그인에는 memory:confirm이 필요합니다). Claude Code에서는 --scope user로 서버를
+추가하세요. Codex에서는 docs/mcp.md에 설명된 대로 키를 ~/.config/mirabase/agent.env에 저장하고,
+Codex를 시작하기 전에 키를 불러오는 방법을 알려 주세요.
+그다음 클라이언트의 서버 목록에 이 서버가 표시되는지 확인하세요. 루트 키는 절대 클라이언트 설정에 넣지 말고,
+키 전체를 출력하지도 마세요.
+각 단계를 설명하고, 명령이 실패하면 중단한 뒤 원인을 설명하세요.
+```
+
+에이전트는 MCP 클라이언트용으로 권한이 제한된 별도의 키를 만듭니다. 클라이언트는 다시 시작한 뒤에야 Mirabase를 표시합니다. 클라이언트를 종료했다가 다시 열거나 새 세션을 시작하세요.
+
+### 2. 설치 스크립트 실행하기
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-제공자 키나 Ollama를 찾으면 어느 모델을 쓸지 묻습니다(찾지 못하면 아무것도 선택하지 않습니다). 마지막으로 다음에 실행할 명령을 출력합니다. `cd mirabase`, API URL과 키를 셸에 불러오는 `eval` 명령, 그리고 데모 명령입니다. 스크립트를 먼저 읽어 보려면 [`scripts/install.sh`](scripts/install.sh)를 여세요.
+설치 스크립트는 최신 릴리스를 `./mirabase`에 내려받고, 게시된 엔진 이미지를 가져와 스타터(엔진, 데이터베이스, 작은 임베딩 모델)를 시작합니다. `sudo`는 쓰지 않습니다. 제공자 키나 Ollama를 찾으면 어느 모델을 쓸지 묻고, 찾지 못하면 아무것도 선택하지 않습니다. 스크립트를 먼저 읽어 보려면 [`scripts/install.sh`](scripts/install.sh)를 여세요.
 
-처음 실행할 때 엔진 이미지를 가져오고(네트워크에 따라 약 1분) 작은 임베딩 모델(610 MiB)을 한 번 내려받으므로 키 없이도 의미 기반 검색이 됩니다. 이후 실행은 몇 초면 됩니다.
+마지막으로 다음에 실행할 명령을 출력합니다. 이 명령은 API URL과 키를 셸에 불러온 뒤 데모(작성, 수정, 변경 내역 비교, 검색)를 실행합니다.
 
-코드를 수정하려면 클론에서 시작하세요. 저장소를 클론하고, 엔진과 데이터베이스를 시작하고, API URL과 키를 셸에 불러옵니다.
+```bash
+cd mirabase
+eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
+```
+
+처음 실행할 때 엔진 이미지를 가져오고(네트워크에 따라 약 1분) 작은 임베딩 모델(610 MiB)을 한 번 내려받으므로 키 없이도 의미 기반 검색이 됩니다. 이후 실행은 몇 초면 됩니다. 그다음 [에이전트를 연결하거나](#에이전트-연결하기) [SDK를 사용하세요](#코드에서-사용하기).
+
+<details><summary>스타터에 필요한 것</summary>
+
+- 설치 스크립트를 쓰려면 `curl`과 `tar`, 클론에서 시작하려면 Git
+- Docker Engine 20.10 이상과 Compose 2.24 이상(macOS는 Docker Desktop, OrbStack 또는 Colima, Linux는 `docker-ce`와 `docker-compose-plugin`), Docker 메모리 6 GiB와 여유 디스크 12 GB
+- Bash 호환 셸(Windows에서는 Docker Desktop 연동 WSL 2를 사용하고, WSL 안에서 WSL의 `git`으로 클론하세요. [필요한 것](docs/self-hosting.md#what-you-need) 참고. 아직 테스트되지 않았습니다). WSL 없이도 스타터는 PowerShell에서 실행할 수 있습니다. 다만 이 README의 `git clone`, `eval`, `curl` 줄은 Bash용입니다. 대신 실행할 명령은 [WSL 없는 Windows](docs/configuration.md#windows-without-wsl)를 참고하세요
+- [docs/mcp.md](docs/mcp.md)의 키 관련 명령에 필요한 `jq`
+- 실행하는 데 모델 API 키나 로컬 Node.js 설치는 필요 없습니다. 스타터는 Docker에서 실행되며 작은 로컬 임베딩 모델을 사용하므로 파일, 버전, 검색은 바로 동작합니다. 답변과 메모리 추출에는 직접 선택한 언어 모델이 필요합니다(아래 안내 참고. [코드에서 사용하기](#코드에서-사용하기)의 예제에는 Node.js 24와 pnpm, 또는 Python이나 Go가 필요합니다). 전체 목록은 [필요한 것](docs/self-hosting.md#what-you-need)에 있고 `./scripts/self-host.sh doctor --starter`가 확인해 줍니다
+
+</details>
+
+> [!IMPORTANT]
+> **언어 모델은 미리 선택되어 있지 않습니다.** 스타터(방법 1과 2)는 파일을 저장하고 버전을 관리하며, 작은 로컬 임베딩 모델로 의미 기반 검색을 합니다. 제공자 키를 export하거나 Ollama를 실행한 다음 `./scripts/setup-models.sh`를 실행하기 전까지 답변 요청은 `503 answer_not_configured`를 반환하고 메모리는 추출되지 않습니다([모델 선택하기](#스타터-자세히-보기)).
+>
+> **스타터는 Mirabase를 써 보기 위한 것이며 실제 데이터용이 아닙니다.** 데이터베이스 비밀번호가 고정되어 있고 평문 HTTP를 사용하므로 `127.0.0.1`에서만 쓰세요. 실제 데이터에는 [단일 머신 스택](docs/self-hosting.md#docker-compose-one-machine)을 사용하세요. `env` 줄이 출력하는 `MIRABASE_API_KEY`는 루트 키입니다. 에이전트에게 절대 주지 말고, 그 셸에서 코딩 에이전트를 시작하지 마세요.
+
+Mirabase가 어떤 모델을 쓰는지, 어떤 모델이 선택 사항인지, 무엇이 어디에 설치되는지는 [모델과 설치되는 항목](docs/models.md)을 참고하세요.
+
+### 3. Mirabase Cloud 사용하기
+
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)는 같은 엔진과 API를 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub로 로그인하고 API 키를 만드세요. MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다. 자세한 내용은 [Mirabase Cloud](#mirabase-cloud)를 참고하세요.
+
+### 에이전트 연결하기
+
+방법 1은 이 과정을 대신 처리합니다. 방법 2를 마쳤다면 `mirabase` 디렉터리에서 Claude Code 또는 Codex를 열고 아래 프롬프트를 붙여 넣으세요.
+
+```text
+AGENTS.md의 "If you were asked to set Mirabase up for someone" 섹션 4단계와 docs/mcp.md를 읽으세요.
+어떤 MCP 클라이언트를 사용하는지, 에이전트가 읽기만 할 수 있는지 쓰기도 할 수 있는지 물어본 뒤,
+해당 권한의 전용 API 키를 만들고 그 키로 클라이언트를 로컬 MCP 서버에 연결하세요.
+루트 키는 절대 클라이언트 설정에 넣지 말고, 키 전체를 출력하지도 마세요.
+```
+
+직접 설정하려면 다음과 같이 합니다. 엔진은 `$MIRABASE_API_URL/mcp`에서 MCP 엔드포인트를 제공합니다. 루트 키는 키 발급을 포함한 테넌트 전체 권한을 가지므로 장기 실행 클라이언트에 넣으면 안 됩니다. 각 에이전트에는 필요한 Space와 폴더로만 범위가 제한된 전용 키를 발급하세요. 루트 키로 에이전트 주체(principal)를 만들고, `actor_id`가 그 주체이며 `allowed_space_ids`에 해당 Space가 나열된 키를 발급한 다음, 에이전트를 각 Space의 멤버로 추가합니다. 접근 권한은 주체와 키 양쪽의 `grant_capabilities`로 정합니다. 읽기만 하려면 `viewer` 역할과 `knowledge:read`, 쓰려면 `editor` 역할과 `knowledge:write`, 답변에는 `knowledge:answer`, 플러그인과 프로젝트 메모리에는 `memory:confirm`이 필요합니다. 명령은 [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)에 있습니다. Mirabase Cloud에서는 콘솔에서 에이전트 키를 만드세요. 에이전트 키를 `AGENT_KEY`에 설정한 뒤 클라이언트에 서버를 추가하세요.
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp" \
+  --header "Authorization: Bearer $AGENT_KEY"
+```
+
+`--scope user`를 붙이지 않으면 명령을 실행한 디렉터리에서만 서버를 사용할 수 있습니다.
+
+**Codex**는 키 자체가 아니라 환경 변수 이름을 저장하므로, Codex를 실행할 셸에서 `AGENT_KEY`를 export하세요. 이후에 여는 셸에서도 키를 쓰려면 [docs/mcp.md](docs/mcp.md#keep-revoke-and-replace-the-key)에 설명된 대로 저장하고, Codex를 시작하기 전에 `. ~/.config/mirabase/agent.env`를 실행하세요.
+
+```bash
+codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
+```
+
+Claude Code에서 세션이 바뀌어도 기억하게 하려면 대화를 저장하는 [mirabase/skills](https://github.com/mirabase/skills) 플러그인을 사용하세요. 플러그인은 위의 `claude mcp add` 명령 대신 사용하며, 함께 사용하지 마세요([설정](docs/mcp.md#claude-code)). 같은 저장소에 Codex용 `AGENTS.md` 섹션도 있습니다.
+
+- **불러오는 도구 줄이기:** `/mcp?toolsets=core,memory`는 core 및 memory 도구만 노출해 에이전트가 연결할 때마다 불러오는 도구 정의를 약 40% 줄여 줍니다([벤치마크](docs/benchmarks.md#mcp-tool-definition-tokens)).
+- **다른 클라이언트:** [docs/mcp.md](docs/mcp.md#connect-a-client)에는 Cursor, Claude Desktop 등 다른 클라이언트의 연결 절차와 각 클라이언트에 미리 설치되어 있어야 하는 것이 정리되어 있습니다.
+- **OAuth가 아닌 API 키:** 셀프 호스팅 엔진과 Mirabase Cloud 모두 아직 MCP 클라이언트용 OAuth 로그인을 제공하지 않으므로, 클라이언트는 `Authorization` 헤더에 API 키를 담아 연결합니다. claude.ai는 연결할 수 있지만, ChatGPT처럼 OAuth 로그인만 제공하는 클라이언트는 아직 연결할 수 없습니다([호스팅형 채팅 앱](docs/mcp.md#hosted-chat-apps)).
+
+### 스타터 자세히 보기
+
+<details><summary>설치 스크립트 대신 클론에서 시작하기</summary>
+
+코드를 수정하려면 설치 스크립트 대신 클론에서 시작하세요. 저장소를 클론하고, 엔진과 데이터베이스를 시작하고, API URL과 키를 셸에 불러온 뒤 데모를 실행합니다.
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
 클론에서 시작해도 같은 게시된 이미지를 사용합니다. 현재 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸립니다.
 
-> [!IMPORTANT]
-> **언어 모델은 미리 선택되어 있지 않습니다.** 스타터는 파일을 저장하고 버전을 관리하며, 작은 로컬 임베딩 모델로 의미 기반 검색을 합니다. 모델을 선택하기 전까지 답변 요청은 `503 answer_not_configured`를 반환하고 메모리는 추출되지 않습니다. 셸에서 제공자 키 하나(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …)를 export하거나 Ollama를 실행한 뒤 `./scripts/setup-models.sh`를 실행합니다. 찾은 모델을 나열하고, 어느 것을 쓸지 묻고, `.env`를 쓰고, 엔진을 다시 시작한 다음 각 모델을 실제로 호출해 확인합니다([설정 가이드](docs/configuration.md#models)). 모델 없이 전체 흐름을 보려면 `./scripts/setup-models.sh --provider stand-in`으로 문장을 그대로 인용해 돌려주는 대체 모델을 연결합니다. 이것은 언어 모델이 아닙니다. 데모와 예제에만 쓰고 자신의 파일에는 쓰지 마세요.
+</details>
 
-데모를 실행하면 파일 작성, 수정, 변경 내역 비교, 검색 과정을 볼 수 있습니다. 모델을 연결했다면 이어서 추출된 메모리와 인용 답변까지 보여 줍니다.
+<details><summary>데모에서 보여 주는 것</summary>
 
-```bash
-docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
-```
+데모는 파일 작성, 수정, 변경 내역 비교, 검색 과정을 보여 줍니다. 모델을 연결했다면 이어서 추출된 메모리와 인용 답변까지 보여 줍니다.
 
 ```text
 1. Write /demo/launch.md
@@ -144,31 +170,38 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 <sub>이 데모는 파일의 "Friday"를 "Monday"로 수정하며, 추출된 메모리들과 답변 모두 수정된 버전을 인용합니다. 대체 모델을 모델로 선택한 스타터(<code>./scripts/setup-models.sh --provider stand-in</code>)에서 <code>docs/assets/record-demo.sh</code>로 녹화했으며 2배속으로 재생됩니다.</sub>
 
-REST API를 직접 사용해 보려면 파일을 작성한 뒤 검색해 보세요.
+</details>
 
-```bash
-curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md" \
-  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: text/markdown" \
-  --data-binary 'We ship on Friday. Tina owns the launch.'
+<details><summary>모델 선택, 모델 연결 전에 저장한 파일, DashScope 키</summary>
 
-curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
-  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
-  -d '{"query": "who owns the launch"}'
+제공자 키 하나(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …)를 export하거나 Ollama를 실행한 뒤 `./scripts/setup-models.sh`를 실행합니다. 찾은 모델을 나열하고, 어느 것을 쓸지 묻고, `.env`를 쓰고, 엔진을 다시 시작한 다음 각 모델을 실제로 호출해 확인합니다([설정 가이드](docs/configuration.md#models)).
 
-curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
-  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
-  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
-```
+모델 없이 전체 흐름을 보려면 `./scripts/setup-models.sh --provider stand-in`으로 문장을 그대로 인용해 돌려주는 대체 모델을 연결합니다. 이것은 언어 모델이 아닙니다. 데모와 예제에만 쓰고 자신의 파일에는 쓰지 마세요.
 
-검색 응답에는 작성 시 발급된 `version_id`와 함께 `/notes/plan.md`가 반환됩니다. 마지막 호출은 컨텍스트 컴파일러입니다. `task`를 받고(검색은 `query`를 받습니다) `budget_tokens` 안에서 그 작업을 위한 팩 하나를 반환합니다. `rendered.text`는 프롬프트에 바로 넣을 수 있고, `items`는 파일과 버전을 인용합니다. 명령이 실패하면 `docker compose -f compose.quickstart.yml logs engine`으로 원인을 확인할 수 있습니다. `up`이 `port is already allocated`로 멈추면 다른 프로그램이 4010 포트를 쓰고 있는 것입니다. `compose.quickstart.yml` 옆의 `.env` 파일에 `MIRABASE_PORT=4020`을 추가하고 `up`을 다시 실행하세요. `MIRABASE_PORT`를 바꾼 뒤에는 `eval` 줄을 다시 실행하세요. 새 포트가 들어간 주소를 출력합니다.
+모델을 연결하기 전에 저장한 파일에는 아직 메모리가 없습니다(대체 모델이 처리한 파일에는 복사된 문장이 그대로 남습니다). `./scripts/setup-models.sh`로 실제 모델을 연결하면 해당 파일 수를 알려 주고 메모리를 추출할지 묻습니다(`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`: 파일마다 모델을 한 번 호출하며 백그라운드에서 실행됩니다).
 
-모델을 연결하기 전에 저장한 파일에는 아직 메모리가 없습니다(대체 모델이 처리한 파일에는 복사된 문장이 그대로 남습니다). `./scripts/setup-models.sh`로 실제 모델을 연결하면 해당 파일 수를 알려 주고 메모리를 추출할지 묻습니다(`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`: 파일마다 모델을 한 번 호출하며 백그라운드에서 실행됩니다). DashScope 프리셋은 싱가포르(국제) 리전만 호출하므로 중국 본토(베이징) 리전의 키는 그곳에서 `401`을 받습니다. 이런 키의 설정 방법은 [설정 가이드](docs/configuration.md#dashscope-keys-from-mainland-china)에 있습니다. 스타터를 중지하려면 `docker compose -f compose.quickstart.yml down`을 실행합니다(데이터와 키까지 삭제하려면 `-v` 추가).
+DashScope 프리셋은 싱가포르(국제) 리전만 호출하므로 중국 본토(베이징) 리전의 키는 그곳에서 `401`을 받습니다. 이런 키의 설정 방법은 [설정 가이드](docs/configuration.md#dashscope-keys-from-mainland-china)에 있습니다.
 
-스타터는 Mirabase를 써 보기 위한 것이며 실제 데이터용이 아닙니다. 데이터베이스 비밀번호가 고정되어 있고 평문 HTTP를 사용하므로 `127.0.0.1`에서만 쓰세요. 실제 데이터에는 [단일 머신 스택](docs/self-hosting.md#docker-compose-one-machine)을 사용하세요. `env` 명령이 출력하는 `MIRABASE_API_KEY`는 루트 키입니다. 그 셸에서 코딩 에이전트를 시작하지 말고 에이전트마다 전용 키를 발급하세요([docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)).
+</details>
+
+<details><summary>로그, 포트 충돌, 스타터 중지</summary>
+
+명령이 실패하면 `docker compose -f compose.quickstart.yml logs engine`으로 엔진 로그를 확인하세요. `up`이 `port is already allocated`로 멈추면 다른 프로그램이 4010 포트를 쓰고 있는 것입니다. `compose.quickstart.yml` 옆의 `.env` 파일에 `MIRABASE_PORT=4020`을 추가하고 `up`을 다시 실행하세요. `MIRABASE_PORT`를 바꾼 뒤에는 `eval` 줄을 다시 실행하세요. 새 포트가 들어간 주소를 출력합니다. 첫 실행이 멈춘 것처럼 보이는 경우를 포함해 그 밖의 오류와 해결 방법은 [docs/troubleshooting.md](docs/troubleshooting.md)에 정리되어 있습니다.
+
+스타터를 중지하려면 `docker compose -f compose.quickstart.yml down`을 실행합니다(데이터와 키까지 삭제하려면 `-v` 추가).
+
+</details>
 
 ## 코드에서 사용하기
 
-사용하는 언어의 SDK를 설치하세요. `npm install @mirabase/sdk`, `pip install mirabase` 또는 `go get github.com/mirabase/mirabase/sdk-go@v0.11.0`입니다([docs/sdks.md](docs/sdks.md)). 클라이언트는 위의 `env` 명령으로 불러온 스타터의 URL과 키를 자동으로 읽습니다.
+| 언어 | 설치 | 가이드 |
+| --- | --- | --- |
+| TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](docs/sdks.md#typescript) |
+| Python | `pip install mirabase` | [Python SDK](docs/sdks.md#python) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.1` | [Go SDK](docs/sdks.md#go) |
+| CLI(macOS, Linux) | `brew install mirabase/tap/mirabase` 또는 `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
+
+클라이언트는 [빠른 시작](#빠른-시작)의 `eval` 줄로 불러온 스타터의 URL과 키를 읽습니다. 이 값이 없으면 Mirabase Cloud에 연결합니다.
 
 **TypeScript**
 
@@ -188,6 +221,8 @@ const pack = await mb.context("when do we ship, and who owns it?", {
 });
 console.log(pack.rendered?.text); // passages and memories, within 2,000 tokens
 ```
+
+SDK는 ESM 전용이며 이 코드는 최상위 `await`를 사용합니다. 이름이 `.mjs`(TypeScript는 `.mts`)로 끝나는 파일이나 `package.json`에 `"type": "module"`이 있는 프로젝트에 저장하고, Node.js 20.3 이상으로 실행하세요. CommonJS 프로젝트에서 `.js`나 `.ts` 파일로 실행하면 `Cannot use import statement outside a module` 오류로 실패합니다.
 
 **Python**
 
@@ -209,63 +244,110 @@ pack = mb.context(
 print(pack["rendered"]["text"])  # passages and memories, within 2,000 tokens
 ```
 
-### CLI 설치하기
+<details><summary>curl로 REST API 호출하기</summary>
 
-`mirabase` CLI는 Space를 마운트하고 동기화하며, `mirabase web`은 사용자의 컴퓨터에서 콘솔을 제공합니다([docs/sdks.md](docs/sdks.md#cli)). macOS와 Linux에서는 Homebrew나 npm으로 설치합니다.
-
-```bash
-brew install mirabase/tap/mirabase
-npm install -g @mirabase/cli
-```
-
-또는 [GitHub 릴리스 페이지](https://github.com/mirabase/mirabase/releases)에서 플랫폼에 맞는 아카이브를 내려받으세요.
-
-## 에이전트 연결하기
-
-엔진은 `$MIRABASE_API_URL/mcp`에서 MCP 엔드포인트를 제공합니다. 각 에이전트에는 필요한 Space와 폴더로만 범위가 제한된 전용 키를 발급하세요([docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)). 루트 키는 키 발급을 포함한 테넌트 전체 권한을 가지므로 장기 실행 클라이언트에 넣으면 안 됩니다. 에이전트 키를 `AGENT_KEY`에 설정한 뒤 클라이언트에 서버를 추가하세요.
-
-**Claude Code**
+API URL과 키를 불러온 상태에서 파일을 작성한 뒤 검색해 보세요.
 
 ```bash
-claude mcp add --transport http mirabase "$MIRABASE_API_URL/mcp" \
-  --header "Authorization: Bearer $AGENT_KEY"
+curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: text/markdown" \
+  --data-binary 'We ship on Friday. Tina owns the launch.'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"query": "who owns the launch"}'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-**Codex**는 키 자체가 아니라 환경 변수 이름을 저장하므로, Codex를 실행할 셸에서 `AGENT_KEY`를 export하세요.
-
-```bash
-codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
-```
-
-`/mcp?toolsets=core,memory`는 core 및 memory 도구만 노출해 에이전트가 연결할 때마다 불러오는 도구 정의를 약 40% 줄여 줍니다([벤치마크](docs/benchmarks.md#mcp-tool-definition-tokens)). [docs/mcp.md](docs/mcp.md#connect-a-client)에는 Cursor, Claude Desktop 등 다른 클라이언트의 연결 절차, 각 클라이언트에 미리 설치되어 있어야 하는 것, 그리고 대화를 저장하는 Claude Code 플러그인이 정리되어 있습니다(플러그인은 위의 `claude mcp add` 명령 대신 사용하며, 함께 사용하지 마세요). 셀프 호스팅 엔진과 Mirabase Cloud 모두 아직 MCP 클라이언트용 OAuth 로그인을 제공하지 않으므로, 클라이언트는 `Authorization` 헤더에 API 키를 담아 연결합니다. claude.ai는 이 방식으로 연결할 수 있지만, ChatGPT처럼 OAuth 로그인만 제공하는 클라이언트는 아직 연결할 수 없습니다([호스팅형 채팅 앱](docs/mcp.md#hosted-chat-apps)).
-
-<details><summary>Claude Code 또는 Codex로 자동 설정하기</summary>
-
-빈 디렉터리에서 Claude Code 또는 Codex를 열고 아래 프롬프트를 붙여 넣으세요.
-
-```text
-https://github.com/mirabase/mirabase 저장소를 클론하고 새로 생성된 mirabase 디렉터리로 이동한 뒤
-AGENTS.md 파일을 읽으세요. 해당 문서의 "If you were asked to set Mirabase up for someone" 섹션에
-설명된 대로 이 머신에 Mirabase를 설정하세요. 사전 요구 사항을 확인하고, Docker Compose로
-스타터 스택을 시작하고, API URL과 키를 불러온 뒤 데모를 실행하세요.
-그다음 어떤 MCP 클라이언트를 사용하는지, 에이전트가 읽기만 할 수 있는지 쓰기도 할 수 있는지 물어보세요.
-docs/mcp.md 문서를 따라 해당 권한의 전용 API 키를 만들어 클라이언트를 로컬 MCP 서버에 연결하고,
-클라이언트 목록에 서버가 표시되는지 확인하세요. 루트 키는 절대 클라이언트 설정에 넣지 말고,
-키 전체를 출력하지도 마세요.
-각 단계를 설명하고, 명령이 실패하면 중단한 뒤 원인을 설명하세요.
-```
+검색 응답에는 작성 시 발급된 `version_id`와 함께 `/notes/plan.md`가 반환됩니다. 마지막 호출은 컨텍스트 컴파일러입니다. `task`를 받고(검색은 `query`를 받습니다) `budget_tokens` 안에서 그 작업을 위한 팩 하나를 반환합니다. `rendered.text`는 프롬프트에 바로 넣을 수 있고, `items`는 파일과 버전을 인용합니다.
 
 </details>
 
-## 내부 구조
+### 전체 API
+
+위의 예제는 몇 가지 호출만 보여 줍니다. 그 밖의 모든 작업(메모리, 답변, 브랜치, 키)과 각 작업의 요청 본문, 오류는 이 페이지 대신 다음 자료에서 확인하세요.
+
+| 자료 | 내용 |
+| --- | --- |
+| 실행 중인 엔진의 `GET /llms.txt` | 에이전트용 안내서이며 가장 먼저 읽어야 합니다. 목적별로 정리한 각 작업, 키와 권한(capability) 규칙, 멱등성, 잊기와 복원, 브랜치, `?toolsets=` 문법을 포함한 MCP 도구 이름 |
+| 실행 중인 엔진의 `GET /v2/openapi.yaml` 또는 [`schema/tsp-output/developer/openapi.public.yaml`](schema/tsp-output/developer/openapi.public.yaml) | `/v2` 아래 개발자 API의 OpenAPI 3.1 문서로, 정확한 필드 스키마를 확인할 때 씁니다. 약 2 MB(51,000줄)이므로 전체를 읽지 마세요. `grep -n '^  /v2/memories' schema/tsp-output/developer/openapi.public.yaml` 또는 같은 파일에 대해 `grep -n 'operationId: Branches_merge'`로 작업을 찾은 뒤 해당 블록만 읽으세요 |
+| [docs/api.md](docs/api.md) | 각 리소스(파일, 브랜치, 검색, 메모리, 키)를 다루는 경로와 OpenAPI 태그, 그리고 인증, 오류, 조건부 쓰기, 재시도, 페이지네이션 |
+| [docs/mcp.md](docs/mcp.md) | 에이전트 키, 클라이언트 설정, 도구 목록 |
+| [AGENTS.md](AGENTS.md) | 코딩 에이전트를 위한 설정 절차와 이 저장소의 구조, 명령, 규칙 |
+
+스타터에서는 API가 `http://127.0.0.1:4010`에 있으므로(`MIRABASE_PORT`로 바꿀 수 있습니다) 앞의 두 자료는 `$MIRABASE_API_URL/llms.txt`와 `$MIRABASE_API_URL/v2/openapi.yaml`입니다.
+
+요청 본문은 작업마다 다릅니다. 검색은 `query`, 컨텍스트 컴파일러는 `task`, 답변은 `question`을 받습니다. 답변에는 `knowledge:answer` 권한과 모델이 필요합니다. 브랜치를 병합하려면 `Idempotency-Key` 헤더가 필요합니다([docs/api.md](docs/api.md#concurrency-and-retries)). `DELETE /v2/memories/{memory_id}`는 되돌릴 수 있는 방식으로 메모리를 잊기 처리하며, `POST /v2/memories/{memory_id}/restore`로 기본적으로 30일 이내에 되살릴 수 있습니다. `DELETE /v2/memories/{memory_id}?mode=erase`는 메모리를 영구적으로 지웁니다. 필드 이름은 다른 작업에서 추측하지 말고 OpenAPI 문서에서 확인하세요.
+
+## 다른 시작점
+
+| 하고 싶은 일 | 시작할 곳 |
+| --- | --- |
+| 더 긴 단계별 안내 따라 하기 | [docs/quickstart.md](docs/quickstart.md): 파일 작성, 안전한 수정, 이력 조회, 브랜치 작업, 검색, 질문 |
+| 직접 운영하는 인프라에서 실행하기 | [셀프 호스팅](docs/self-hosting.md) |
+| Mem0, Zep, Letta에서 옮겨 오기 | [@mirabase/migrate](integrations/migrate/)(초기 단계): 각 서비스에서 내보내거나 저장한 JSON을 가져옵니다 |
+| Mirabase Cloud와 직접 운영하는 서버 사이에서 옮기기 | 파일은 Space 내보내기와 가져오기로 옮길 수 있습니다. 메모리와 버전 기록은 옮겨지지 않습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments); [아직 테스트하지 않은 것](#아직-준비되지-않은-것)) |
+
+## 동작 방식
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
+  <img alt="Space의 네 개 계층: 에이전트가 파일과 대화를 쓰면 버전 관리되는 파일로 저장되고, 파싱 및 색인되어 지식이 되며, 파일 버전과 문장을 인용하는 메모리로 추출됩니다. 컨텍스트 컴파일러는 이 세 계층을 모두 활용해 작업당 인용이 포함된 하나의 컨텍스트 팩을 토큰 예산 안에 맞춰 반환합니다." src="docs/assets/layers-light.svg" width="680">
+</picture>
+
+하나의 Space는 같은 데이터 위에 네 개 계층을 쌓아 올리며, 각 계층은 이전 계층 위에 구축됩니다.
+
+### 1. 버전 관리 파일
+
+에이전트는 경로를 기준으로 파일을 씁니다. 변경할 때마다 불변 버전이 생성되며, Space에는 브랜치와 휴지통도 있습니다. 영상에서는 에이전트 세 개가 하나의 Space를 공유하며, 각자 자기 키와 역할을 가집니다. 코더는 코드를 바로 쓰고, 리서처가 계획을 수정한 내용은 승인을 기다리며, 모든 변경은 변경 피드에 기록되고, 파일 하나가 이전 버전으로 돌아갑니다.
+
+<img alt="영상: 에이전트 세 개가 하나의 Space를 공유하며, 각자 자기 키와 역할을 가집니다. 코더는 코드를 바로 쓰고, 리서처가 계획을 수정한 내용은 승인을 기다리며, 모든 변경은 변경 피드에 기록되고, 파일 하나가 이전 버전으로 되돌려집니다." src="docs/assets/films/01-file-system.gif" width="820">
+
+### 2. 추출된 지식
+
+표를 포함한 각 버전을 파싱하고 청크로 나누어 전문 검색과 벡터 검색용으로 색인합니다. 영상에서는 선택 기능인 지식 맵(기본적으로 꺼져 있음)이 Space의 사실을 주제별로 묶고, 같은 사람과 회사를 언급하는 파일을 연결하고, 중복 파일과 대체된 계약서를 표시하고, 모델 없이 표의 열을 합산합니다.
+
+<img alt="영상: 선택 기능인 지식 맵이 Space의 사실을 주제별로 묶고, 같은 사람과 회사를 언급하는 파일을 연결하고, 중복 문서와 대체된 계약서를 표시하고, 모델 없이 표의 열을 합산한 뒤, launch.md 버전 2를 인용하는 사실을 반환합니다." src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+### 3. 출처가 있는 메모리
+
+파일과 대화에서 추출한 사실은 메모리가 되며, 각각 파일 버전과 문장을 인용합니다. 영상에서는 채팅 문장이 출처를 인용하는 메모리가 됩니다. 베를린에서 리스본으로 이사한 뒤 베를린 메모리는 이력에 남고, 조회 시에는 리스본이 반환됩니다. 전화번호를 잊기 처리하면 숨겨지며 되돌릴 수 있고, 새 세션은 저장된 선호 설정을 사용합니다.
+
+<img alt="영상: 채팅 문장이 출처를 인용하는 메모리가 됩니다. 베를린에서 리스본으로 이사한 뒤 베를린 메모리는 이력에 남고, 조회 시에는 리스본이 반환됩니다. 전화번호를 잊어 달라고 요청하면 되돌릴 수 있는 방식으로 그 번호가 숨겨지고, 새 세션은 저장된 선호 설정을 사용합니다." src="docs/assets/films/03-memory.gif" width="820">
+
+### 4. 컨텍스트 컴파일러
+
+한 번 호출하면 작업에 맞는 인용 포함 컨텍스트 팩을 반환합니다. 이 팩은 세 계층 모두에서 가져와 호출자 접근 권한을 재확인하고 토큰 예산에 맞춘 것입니다. 영상에서는 작업의 컨텍스트가 4,000 토큰 예산보다 많고, `POST /v2/retrieval/context`가 그 예산 안에서 팩을 만듭니다. 측정된 토큰 절감 수치는 [벤치마크](#벤치마크)에 있습니다.
+
+<img alt="영상: 작업의 컨텍스트가 4,000 토큰 예산보다 많고, POST /v2/retrieval/context가 그 예산 안에서 인용이 포함된 컨텍스트 팩을 만듭니다. LoCoMo에서 Claude Haiku가 답변할 때 질문당 입력 토큰은 전체 대화의 31,299개 대신 5,510개이고, 정확도는 86.10% 대비 82.92%입니다." src="docs/assets/films/04-context-compiler.gif" width="820">
+
+### 왜 파일 중심인가
+
+Mirabase는 원본 파일을 단일 진실 공급원으로 삼아 거기서 버전, 검색 구절, 메모리를 파생합니다. `launch.md`에서 "Friday"가 "Monday"로 바뀌면 바뀌지 않은 문장을 인용하는 메모리는 즉시 새 버전으로 이동합니다. 수정된 문장과 연결된 메모리는 다시 추출되어 단일 트랜잭션으로 교체되며, 업데이트가 오지 않으면 유예 기간(기본 6시간) 뒤 만료 처리됩니다. 파일을 삭제하면 관련 메모리가 숨겨지고, 복원하면 다시 나타나며, 완전 삭제하면 다른 출처가 뒷받침하지 않는 한 함께 제거됩니다.
+
+<img alt="영상: launch.md가 버전 1로 작성되고 바로 검색할 수 있게 됩니다. 사실과 메모리가 추출되며 각각 버전 1을 인용합니다. 금요일을 월요일로 고치면 바뀌지 않은 메모리는 버전 2로 옮겨지고 금요일 메모리는 대체됩니다. 그래서 언제 출시하는지에 대한 답은 launch.md 버전 2를 인용한 월요일입니다." src="docs/assets/films/05-files-to-memory.gif" width="820">
+
+<details><summary>내부 구조</summary>
 
 - **역할을 나누는 단일 엔진 프로세스.** 하나의 Node.js 엔진(`apps/mirabase-engine`)이 `/v2`, `/mcp`, 백그라운드 작업을 모두 처리합니다. `MIRABASE_ROLE`로 `ingest`, `retriever`, `worker`를 선택하며, 설정하지 않으면 세 역할을 모두 수행합니다.
 - **상태와 작업을 맡는 PostgreSQL.** PostgreSQL이 파일, 버전, 청크, 메모리, 작업 큐를 저장합니다. 테넌트 간 행 수준 보안을 적용하며 별도의 메시지 브로커는 필요하지 않습니다.
 - **원본 파일과 벡터.** 원본 파일은 오브젝트 스토리지나 로컬 디렉터리에 저장됩니다. 밀집 벡터는 벡터 인덱스에 저장되며, 스타터에서는 PostgreSQL에 저장됩니다.
 - **HTTP 엔드포인트로 연결하는 모델.** 임베딩, 리랭킹, 채팅 모델은 선택적 HTTP 엔드포인트로 연동합니다.
-- **반환 전 권한 재확인.** 검색 후보는 결과를 반환하기 전에 PostgreSQL에서 호출자의 접근 권한과 최신 버전 여부를 다시 확인합니다.
+- **반환 전 재확인.** 검색 후보는 결과를 반환하기 전에 PostgreSQL에서 호출자의 접근 권한과 최신 버전 여부를 다시 확인합니다.
 
 쓰기부터 잊기까지의 메모리 수명 주기, 요청 처리 경로, 저장소 구조, 확장 방법은 [docs/architecture.md](docs/architecture.md)를 참고하세요. 코딩 에이전트라면 [AGENTS.md](AGENTS.md)를 확인하면 됩니다.
+
+</details>
+
+## 왜 Mirabase인가
+
+- **이력이 남는 파일.** 변경할 때마다 조회, 차이 비교, 복원이 가능한 불변 버전이 생성되며 브랜치, 스냅샷, 휴지통도 함께 지원합니다. Mirabase는 텍스트, Markdown, PDF, Office 문서, 웹 페이지를 파싱하며, OCR 및 전사를 설정하면 이미지와 오디오도 파싱합니다.
+- **출처를 인용하고 수정을 따라가는 메모리.** 파일과 대화에서 추출된 메모리는 근거가 되는 파일 버전과 문장을 인용하며, 메모리를 직접 기록할 수도 있습니다. 파일이 바뀌면 변경되지 않은 문장과 연결된 메모리는 즉시 새 버전으로 이동하고, 수정된 텍스트에서 나온 메모리는 백그라운드 작업이 교체합니다. 사실이 바뀌면("베를린에 거주" 이후 "리스본으로 이사") 기존 메모리는 `replaced_by`와 함께 이력에 남고, 조회 시에는 현재 값이 먼저 반환됩니다.
+- **근거가 없으면 기권하는 답변, 되돌릴 수 있는 잊기.** `POST /v2/retrieval/answer`는 파일 버전을 인용하며, 저장된 내용 중 답변을 뒷받침할 근거가 없으면 `status: "abstained"`를 반환합니다. 메모리를 잊기 처리하면 즉시 숨겨지며, 기본적으로 30일 이내에 복원할 수 있지만, 지우면 영구적으로 삭제됩니다.
+- **개방적이고 모듈식이며 확장하기 쉽습니다.** Apache-2.0. 모델, 임베딩, 리랭커, OCR, 전사는 타입이 지정된 포트 뒤에 있어 OpenAI 호환 엔드포인트나 Ollama를 쓰거나 플러그인을 추가할 수 있습니다. 밀집 검색은 Qdrant에서 실행하거나, 소규모 배포에서는 PostgreSQL 안에서 실행합니다. 파일은 S3 호환 스토리지 또는 로컬 디스크에 저장하며, SDK, CLI, 프레임워크 통합도 이 저장소에 있습니다. [Mirabase 확장하기](docs/architecture.md#extending-mirabase)를 참고하세요.
 
 ## 벤치마크
 
@@ -293,7 +375,7 @@ LoCoMo, 질문 1,540개:
 | 프롬프트에 전체 대화 포함 | 86.10% | 31,299 |
 | Mirabase 컨텍스트(deep 티어, 4,000 토큰 예산) | 82.92% | 5,510 |
 
-입력 토큰은 지침, 질문, 컨텍스트를 포함한 전체 답변 프롬프트를 기준으로 계산합니다. 토큰 비교는 이 저장소의 `/v2` API에서 실행했고(2026-12-02), 첫 번째 표(1,540문항)는 이전 v1 API에서 실행했습니다. LoCoMo에는 홀드아웃 분할이 없으며, 하네스와 질문별 출력도 아직 이 저장소에 없습니다([설정과 유의 사항](docs/benchmarks.md)).
+입력 토큰은 지침, 질문, 컨텍스트를 포함한 전체 답변 프롬프트를 기준으로 계산합니다. 토큰 비교는 이 저장소의 `/v2` API에서 실행했고(2026-12-02), 첫 번째 표(1,540문항)는 구버전 v1 API에서 실행했습니다. LoCoMo에는 홀드아웃 분할이 없으며, 하네스와 질문별 출력도 아직 이 저장소에 없습니다([설정과 유의 사항](docs/benchmarks.md)).
 
 ## 배포
 
@@ -302,9 +384,9 @@ LoCoMo, 질문 1,540개:
 | | 스타터 | 단일 머신 | Kubernetes | AWS |
 |---|---|---|---|---|
 | 대상 | 체험과 개발, 실제 데이터에는 부적합 | 소규모 팀, 사내 도구 | 플랫폼 팀이 있는 기업 | 자체 클라우드 계정을 쓰려는 팀 |
-| 구성 | 엔진, 데이터베이스, 작은 임베딩 모델, 로컬 볼륨 원본 저장, 데이터베이스 내 검색 | 엔진, 데이터베이스, 벡터 인덱스, 오브젝트 스토리지, 선택적 TLS 프록시 | API 및 워커 레플리카, 사용자 관리형 데이터베이스 및 스토리지 | Fargate 서비스, 관리형 데이터베이스, 오브젝트 스토리지, 로드 밸런서 |
+| 구성 | 엔진, 데이터베이스, 작은 임베딩 모델, 로컬 볼륨 원본 저장, 데이터베이스 내 검색 | 엔진, 데이터베이스, 벡터 인덱스, 오브젝트 스토리지, 선택적 TLS 프록시 | API 및 워커 레플리카, 직접 준비한 관리형 데이터베이스 및 스토리지 | Fargate 서비스, 관리형 데이터베이스, 오브젝트 스토리지, 로드 밸런서 |
 | 시작 | [명령 하나, 또는 클론에서 명령 세 줄](#빠른-시작) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine) (또는 단계별로: `init`, `docker compose up -d --wait`, 그다음 `docker compose run --rm -T bootstrap`) | [Secret 두 개 생성 후 `helm install`](docs/self-hosting.md#kubernetes) | [스택 배포 후 1회성 작업 세 가지 실행](docs/self-hosting.md#aws) |
-| 모델 | 작은 로컬 임베딩 모델, 답변 모델은 `./scripts/setup-models.sh`로 선택 | 작은 로컬 임베딩 모델, 채팅 모델은 `./scripts/self-host.sh models`로 추가 | `config`에 지정하는 엔드포인트, 지정 전에는 공통 단어 기반 검색 | 스택 파라미터로 지정하는 엔드포인트, 지정 전에는 공통 단어 기반 검색 |
+| 모델 | 작은 로컬 임베딩 모델, 답변 모델은 `./scripts/setup-models.sh`로 선택 | 작은 로컬 임베딩 모델, 채팅 모델은 `./scripts/self-host.sh models`로 추가 | `config`에 지정하는 엔드포인트, 지정 전에는 단어 기반 검색 | 스택 파라미터로 지정하는 엔드포인트, 지정 전에는 단어 기반 검색 |
 | 한계 | 단일 프로세스; 검색 범위당 약 50,000개 청크까지 밀집 검색, 초과 시 텍스트 전용 검색 | 단일 머신, 워커 프로세스 추가 가능 | API와 워커를 독립적으로 확장 | `VectorIndexUrl` 사용 시 Kubernetes와 동일. 미사용 시 스타터 밀집 검색 한계(범위당 약 50,000개 청크) 적용 |
 | 가이드 | [스타터](docs/self-hosting.md#starter) | [Docker Compose](docs/self-hosting.md#docker-compose-one-machine) | [Kubernetes](docs/self-hosting.md#kubernetes) | [AWS](docs/self-hosting.md#aws) |
 
@@ -323,7 +405,11 @@ LoCoMo, 질문 1,540개:
 
 ## Mirabase Cloud
 
-Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에서 호스팅 서비스로 제공합니다. 시작하려면 [console.mirabase.io](https://console.mirabase.io)에서 GitHub로 로그인하고 API 키를 만드세요. SDK, CLI, MCP 설치 스크립트는 다른 주소를 지정하지 않으면 `https://api.mirabase.io`에 연결하고, MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다. 엔진은 사용량 텔레메트리를 전송하지 않습니다. 셀프 호스팅과 호스팅 서비스의 차이는 [docs/editions.md](docs/editions.md)에서 확인할 수 있습니다. 셀프 호스팅 배포는 체험판이 아닙니다. 직접 설정하지 않는 한 저장 용량이나 월간 쓰기 횟수 한도가 없습니다. 코드는 둘 사이에서 그대로 옮길 수 있지만, 데이터는 Space 내보내기와 가져오기를 통해 파일로만 옮겨집니다. Mirabase Cloud와 셀프 호스팅 엔진 사이의 이동은 아직 종단 간 테스트를 하지 않았습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments)).
+Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에서 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub로 로그인하고 API 키를 만드세요. API 주소는 `https://api.mirabase.io`이고, MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다.
+
+- SDK, CLI, MCP 설치 스크립트는 다른 주소를 지정하지 않으면 `https://api.mirabase.io`에 연결합니다.
+- 엔진은 사용량 텔레메트리를 전송하지 않습니다. 셀프 호스팅 배포는 체험판이 아닙니다. 직접 설정하지 않는 한 저장 용량이나 월간 쓰기 횟수 한도가 없습니다. 셀프 호스팅과 호스팅 서비스의 차이는 [docs/editions.md](docs/editions.md)에서 확인할 수 있습니다.
+- 코드는 둘 사이에서 그대로 옮길 수 있습니다. 데이터는 Space 내보내기와 가져오기를 통해 파일로만 옮겨집니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments); [아직 테스트하지 않은 것](#아직-준비되지-않은-것)).
 
 ## 연동
 
@@ -337,22 +423,31 @@ Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에�
 
 현재 체크아웃에서 SDK와 CLI를 빌드하는 방법은 [docs/sdks.md](docs/sdks.md)를, 프레임워크 어댑터는 [integrations/README.md](integrations/README.md)를 참고하세요.
 
+### CLI 설치하기
+
+`mirabase` CLI는 Space를 마운트하고 동기화하며, `mirabase web`은 사용자의 컴퓨터에서 콘솔을 제공합니다([docs/sdks.md](docs/sdks.md#cli)). macOS와 Linux에서는 Homebrew나 npm으로 설치합니다.
+
+```bash
+brew install mirabase/tap/mirabase
+npm install -g @mirabase/cli
+```
+
+또는 [GitHub 릴리스 페이지](https://github.com/mirabase/mirabase/releases)에서 플랫폼에 맞는 아카이브를 내려받으세요.
+
 ## Mirabase 확장하기
 
 Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET /v2/openapi.yaml`과 에이전트용 `GET /llms.txt`로 설명), MCP 서버(`/mcp`, 툴셋과 `/mcp/lean`의 더 작은 인터페이스), Space에 저장하는 스킬, Claude Code 플러그인([mirabase/skills](https://github.com/mirabase/skills), 설정은 [docs/mcp.md](docs/mcp.md#claude-code)), 변경 피드와 웹훅, 모델 제공자 플러그인([docs/providers.md](docs/providers.md)). 방법과 아직 확장할 수 없는 부분은 [docs/architecture.md](docs/architecture.md#extending-mirabase)에 있습니다.
 
 ## 아직 준비되지 않은 것
 
-셀프 호스팅 환경용 콘솔은 새로 추가되었고, API는 아직 1.0 이전이라 바뀔 수 있습니다. 전체 목록:
-
 <details><summary>현재 없는 것</summary>
 
 - **셀프 호스팅 환경용 콘솔은 새로 추가되었습니다.** `mirabase web`은 Mirabase Cloud의 콘솔을 계정, 팀, 결제 기능 없이 사용자의 컴퓨터에서 제공합니다([콘솔](docs/sdks.md#the-console)). 릴리스된 CLI에는 Homebrew, npm, 릴리스 아카이브 중 어느 방법으로 설치하든 포함되어 있습니다. 콘솔 번들 없이 소스에서 빌드한 바이너리(`go build`나 `go install`만 실행한 경우)는 대신 더 작은 대시보드를 제공합니다.
 - **Kubernetes와 AWS용 백업 명령이 없습니다.** `./scripts/self-host.sh backup`, `restore`, `doctor`는 스타터와 단일 머신 스택을 지원합니다. Kubernetes와 AWS에서는 클라우드 제공업체의 스냅샷으로 백업하세요([셀프 호스팅](docs/self-hosting.md#backups)).
 - **테스트하지 않은 배포 대상.** CI는 Helm 차트를 `values-minimal.yaml`로만 kind 클러스터에 설치합니다. 그 밖의 값(오브젝트 스토리지와 벡터 인덱스를 쓰는 기본 구성 등)은 아직 클러스터에서 실행해 보지 않았습니다. Windows는 스타터에 대한 외부 보고가 1건 있을 뿐, 메인테이너와 CI는 실행하지 않았습니다.
-- **공개된 벤치마크는 이전 측정 결과입니다.** [docs/benchmarks.md](docs/benchmarks.md)의 수치는 아직 [docs/measuring.md](docs/measuring.md)의 모든 규칙을 충족하지 않습니다. LoCoMo 실행에는 홀드아웃 분할이 없으며, 평가 하네스와 질문별 출력도 아직 이 저장소에 없습니다. 해당 방법에 따른 재실행 결과로 대체됩니다.
+- **공개된 벤치마크는 이전 측정 결과입니다.** [docs/benchmarks.md](docs/benchmarks.md)의 수치는 아직 [docs/measuring.md](docs/measuring.md)의 모든 규칙을 충족하지 않습니다. LoCoMo 실행에는 홀드아웃 분할이 없으며, 평가 하네스와 질문별 출력도 아직 이 저장소에 없습니다. 해당 규칙에 따른 재실행 결과로 대체될 예정입니다.
 - **배포 간에는 파일만 옮겨집니다.** Space 내보내기에는 각 파일이 그 경로에 최신 버전으로 들어갑니다. `ingest`로 추가한 텍스트와 대화, 메모리, 버전 기록은 Mirabase Cloud와 셀프 호스팅 엔진 사이에서도, 셀프 호스팅 배포끼리도 옮겨지지 않습니다. Mirabase Cloud와 셀프 호스팅 엔진 사이의 이동은 아직 종단 간 테스트를 하지 않았습니다([docs/editions.md](docs/editions.md#moving-data-between-deployments)).
-- **API는 1.0 미만 단계입니다.** 마이너 버전 사이에도 변경될 수 있습니다([docs/versioning.md](docs/versioning.md)).
+- **API는 아직 1.0 이전 단계입니다.** 마이너 버전 사이에 변경될 수 있습니다([docs/versioning.md](docs/versioning.md)).
 
 </details>
 
@@ -361,12 +456,12 @@ Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET
 다음에 무엇을 만들지 알려 주세요. 공개 로드맵 [mirabase.io/roadmap](https://mirabase.io/roadmap)에서 진행 중인 기능과 계획된 기능을 확인할 수 있습니다. 그곳의 투표 기능은 곧 열립니다. 그때까지는 [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas)에서 아이디어에 추천하거나 새 아이디어를 올려 주세요. 이미 정해진 방향은 [docs/roadmap.md](docs/roadmap.md)에 있습니다.
 
 - **기능 요청하기:** [Feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml)를 열어 주세요. 해결하려는 문제를 먼저 적고, 그다음 Mirabase가 무엇을 해 주기를 바라는지 적어 주세요.
-- **아직 아이디어 단계라면:** [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas)에서 토론을 시작해 주세요.
+- **아직 결론이 나지 않은 질문이라면:** [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas)에서 토론을 시작해 주세요.
 - 공개 API나 데이터 모델 변경은 [GOVERNANCE.md](GOVERNANCE.md)의 `rfc` 절차를 따릅니다.
 
 ## 기여하기
 
-Pull Request를 환영합니다. 당분간은 승인된 Pull Request를 메인테이너가 직접 반영한 뒤 `landed` 레이블을 붙여 닫으며, 작성자는 공동 작성자로 기록됩니다([이유](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). [가장 도움이 필요한 분야](CONTRIBUTING.md#where-help-is-most-wanted), 받지 않는 변경, 개발 환경 설정, 실행할 테스트, 변경 사항 리뷰 절차는 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요. issue와 Pull Request에 얼마나 빨리 답이 오는지는 [triage.md](docs/community/triage.md)에 있습니다. Claude Code나 Codex를 사용한다면 [AGENTS.md](AGENTS.md)를 자동으로 읽습니다. 만들고 싶은 내용을 말하면 이 저장소의 구조, 명령, 규칙을 바탕으로 작업을 시작합니다.
+Pull Request를 환영합니다. 당분간은 승인된 Pull Request를 메인테이너가 직접 반영한 뒤 `landed` 레이블을 붙여 닫으며, 작성자는 공동 작성자로 기록됩니다([이유](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). [가장 도움이 필요한 분야](CONTRIBUTING.md#where-help-is-most-wanted), 받지 않는 변경, 개발 환경 설정, 실행할 테스트, 변경 사항 리뷰 절차는 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요. 이슈와 Pull Request에 얼마나 빨리 답이 오는지는 [triage.md](docs/community/triage.md)에 있습니다. Claude Code나 Codex를 사용한다면 [AGENTS.md](AGENTS.md)를 자동으로 읽습니다. 만들고 싶은 내용을 말하면 이 저장소의 구조, 명령, 규칙을 바탕으로 작업을 시작합니다.
 
 ## 커뮤니티
 

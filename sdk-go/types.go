@@ -381,6 +381,9 @@ type IngestReceipt struct {
 	MemoryStatus    string          `json:"memory_status,omitempty"`
 	Memory          json.RawMessage `json:"memory,omitempty"`
 	SecretsRedacted int             `json:"secrets_redacted,omitempty"`
+	// Deduplicated is true when a conversation batch was identical to one already stored in the Space: the IDs are
+	// the stored batch's and nothing was written.
+	Deduplicated bool `json:"deduplicated,omitempty"`
 
 	Meta ResponseMeta `json:"-"`
 }

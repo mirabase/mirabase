@@ -9,115 +9,144 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase ist die quelloffene Agentic Dropbox: eine einzige Engine, die KI-Agenten ein Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis gibt** – statt eines Erinnerungsdienstes, eines Dateispeichers und einer RAG-Pipeline, die man selbst verdrahten muss. Agenten schreiben Dateien und Gespräche über REST oder MCP. Mirabase versioniert jeden Schreibvorgang, indiziert ihn für die Suche und extrahiert Erinnerungen; jede verweist auf die Dateiversion und den Satz, aus dem sie stammt, und folgt der Datei, wenn sie sich ändert ([Vergleich](https://mirabase.io/compare)).
+**Mirabase ist die quelloffene Agentic Dropbox: eine einzige Engine, die KI-Agenten ein Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis gibt.** Sie tritt an die Stelle eines Erinnerungsdienstes, eines Dateispeichers und einer RAG-Pipeline, die miteinander verdrahtet werden müssen. Agenten schreiben Dateien und Gespräche über REST oder MCP. Jeder Schreibvorgang wird versioniert und für die Suche indiziert, und jede extrahierte Erinnerung verweist auf die Dateiversion und den Satz, aus dem sie stammt, und folgt der Datei, wenn sie sich ändert ([Vergleich](https://mirabase.io/compare)).
 
-<img alt="Film: launch.md wird in Version 1 geschrieben und ist sofort durchsuchbar; Fakten und Erinnerungen werden extrahiert, jeweils mit Verweis auf Version 1. Wird Freitag in Montag geändert, wandert die unveränderte Erinnerung auf Version 2 und die zum Freitag wird ersetzt, sodass die Antwort auf die Frage, wann wir ausliefern, Montag lautet, mit Verweis auf launch.md in Version 2." src="docs/assets/films/05-files-to-memory.gif" width="820">
+Der Kontext-Compiler liefert innerhalb eines Token-Budgets, was eine Aufgabe braucht: in einem LoCoMo-Test 82% weniger Eingabe-Tokens als bei der Übergabe des gesamten Gesprächs, bei 96% der Genauigkeit ([Benchmarks](#benchmarks)). Mirabase läuft auf deiner eigenen Infrastruktur oder gehostet als [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss).
 
-Im Film wird `launch.md` in Version 1 geschrieben und ist sofort durchsuchbar, und die daraus extrahierten Fakten und Erinnerungen verweisen auf Version 1. Wird "Friday" in "Monday" geändert, wandert die unveränderte Erinnerung auf Version 2 und die Erinnerung mit "Friday" wird ersetzt. Die Antwort auf "When do we ship?" lautet daher "Monday", mit Verweis auf `launch.md` in Version 2.
+| Installation | Befehl | Voraussetzungen |
+| --- | --- | --- |
+| Die Engine auf diesem Rechner | `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh \| sh` | Docker ([Schnellstart](#schnellstart)) |
+| MCP in deinen Coding-Agenten | `npx @mirabase/mcp install` | Node.js 22 oder neuer; ein API-Schlüssel für Mirabase Cloud oder `--api-url` für deine eigene Engine ([Details](docs/mcp.md#all-clients-on-this-machine)) |
+| SDK | `npm install @mirabase/sdk` · `pip install mirabase` | Eine laufende Engine oder ein API-Schlüssel für Mirabase Cloud ([Im Code verwenden](#im-code-verwenden)) |
+| CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS oder Linux; eine laufende Engine oder ein API-Schlüssel für Mirabase Cloud ([CLI](docs/sdks.md#cli)) |
 
-Ein Aufruf des Kontext-Compilers liefert innerhalb eines Token-Budgets, was eine Aufgabe braucht: in einem LoCoMo-Test 82% weniger Eingabe-Tokens als bei der Übergabe der gesamten Konversation, bei 96% der Genauigkeit ([Benchmarks](#benchmarks)). Mirabase läuft auf deiner eigenen Infrastruktur oder gehostet als [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) und ist für Agenten gedacht, die Arbeitsdateien behalten und sich über Sitzungen hinweg an Entscheidungen erinnern.
-
-| Du willst | Starte mit |
-| --- | --- |
-| Claude Code oder Codex ein Gedächtnis über Sitzungen hinweg geben | [mirabase/skills](https://github.com/mirabase/skills): ein Claude-Code-Plugin, mit einem `AGENTS.md`-Abschnitt für Codex |
-| Einen Agenten auf der API aufbauen | [Schnellstart](#schnellstart), dann [Im Code verwenden](#im-code-verwenden) |
-| Mirabase nutzen, ohne einen Server zu betreiben | [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss), die gehostete Version: mit GitHub auf [console.mirabase.io](https://console.mirabase.io) anmelden und einen API-Schlüssel erstellen |
-| Mirabase auf eigener Infrastruktur betreiben | [Self-Hosting](docs/self-hosting.md) |
-| Von Mem0, Zep oder Letta umziehen | [@mirabase/migrate](integrations/migrate/) (frühes Stadium), das JSON importiert, das du aus diesen Diensten exportiert oder gespeichert hast |
-| Zwischen Mirabase Cloud und dem eigenen Server umziehen | Dateien ziehen mit Export und Import eines Space um (zwischen beiden noch nicht Ende-zu-Ende getestet), Erinnerungen und Versionsverlauf nicht ([was umzieht](docs/editions.md#moving-data-between-deployments)) |
+[Schnellstart](#schnellstart) · [Agent verbinden](#agent-verbinden) · [Im Code verwenden](#im-code-verwenden) · [Funktionsweise](#funktionsweise) · [Benchmarks](#benchmarks) · [Deployment](#deployment) · [Mirabase Cloud](#mirabase-cloud) · [Dokumentation](docs/README.md) · [Roadmap](ROADMAP.md)
 
 > [!NOTE]
-> Mirabase ist noch nicht bei 1.0: Die API kann sich zwischen Minor-Versionen ändern. Die gehostete Version, [Mirabase Cloud](#mirabase-cloud), braucht keinen eigenen Server. Siehe [Was noch fehlt](#was-noch-fehlt).
-
-[Schnellstart](#schnellstart) · [Agent verbinden](#agent-verbinden) · [Funktionsweise](#funktionsweise) · [Benchmarks](#benchmarks) · [Dokumentation](docs/README.md) · [Self-Hosting](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [Roadmap](ROADMAP.md)
-
-## Funktionsweise
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Die vier Schichten eines Space: Ein Agent schreibt Dateien und Gespräche; sie werden als versionierte Dateien gespeichert, zu Wissen geparst und indiziert und in Erinnerungen überführt, die auf eine Dateiversion und einen Satz verweisen; der Kontext-Compiler greift auf alle drei zurück und liefert pro Aufgabe ein belegtes Kontextpaket innerhalb eines Token-Budgets." src="docs/assets/layers-light.svg" width="680">
-</picture>
-
-Ein Space enthält vier Schichten über denselben Daten, die jeweils aufeinander aufbauen. Zu jeder der folgenden Schichten gibt es einen 18 Sekunden langen Film (auf Englisch); der Film am Anfang dieser Seite zeigt, was passiert, wenn eine Datei bearbeitet wird.
-
-### 1. Versionierte Dateien
-
-Agenten schreiben Dateien über den Pfad. Jede Änderung erzeugt eine unveränderliche Version, und ein Space hat außerdem Branches und einen Papierkorb. Im Film teilen sich drei Agenten einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei kehrt zu einer früheren Version zurück.
-
-<img alt="Film: Drei Agenten teilen sich einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei wird auf eine frühere Version zurückgesetzt." src="docs/assets/films/01-file-system.gif" width="820">
-
-### 2. Extrahiertes Wissen
-
-Jede Version wird geparst, in Chunks zerlegt und für Volltext- und Vektorsuche indiziert, einschließlich Tabellen. Im Film ordnet die optionale Wissenskarte (standardmäßig ausgeschaltet) die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert eine doppelte Datei und einen abgelösten Vertrag und summiert eine Tabellenspalte ohne Modell.
-
-<img alt="Film: Die optionale Wissenskarte ordnet die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert ein Duplikat und einen abgelösten Vertrag, summiert eine Tabellenspalte ohne Modell und liefert einen Fakt, der launch.md in Version 2 zitiert." src="docs/assets/films/02-knowledge-base.gif" width="820">
-
-### 3. Erinnerungen mit Herkunft
-
-Fakten aus Dateien und Gesprächen werden zu Erinnerungen, jeweils mit Verweis auf eine Dateiversion und einen Satz. Im Film werden Chatzeilen zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; das Vergessen einer Telefonnummer blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben.
-
-<img alt="Film: Chatzeilen werden zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; die Bitte, eine Telefonnummer zu vergessen, blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben." src="docs/assets/films/03-memory.gif" width="820">
-
-### 4. Kontext-Compiler
-
-Ein einziger Aufruf liefert für eine Aufgabe ein belegtes Paket aus allen drei Schichten, erneut gegen die Zugriffsrechte des Aufrufers geprüft und auf ein Token-Budget zugeschnitten. Im Film hat eine Aufgabe mehr Kontext als ihr Budget von 4.000 Tokens, und `POST /v2/retrieval/context` stellt innerhalb dieses Budgets ein Paket zusammen. Bei LoCoMo, mit Claude Haiku als antwortendem Modell, umfasste der vollständige Antwort-Prompt (Anweisungen, Frage und Paket) 5.510 Eingabe-Tokens pro Frage statt 31.299 mit der gesamten Konversation, bei 82,92% Genauigkeit gegenüber 86,10% ([Benchmarks](#benchmarks)).
-
-<img alt="Film: Eine Aufgabe hat mehr Kontext als ihr Budget von 4.000 Tokens, und POST /v2/retrieval/context stellt innerhalb dieses Budgets ein belegtes Kontextpaket zusammen. Bei LoCoMo, mit Claude Haiku als antwortendem Modell: 5.510 Eingabe-Tokens pro Frage statt 31.299 für die gesamte Konversation, bei 82,92% Genauigkeit gegenüber 86,10%." src="docs/assets/films/04-context-compiler.gif" width="820">
-
-### Warum Dateien den Kern bilden
-
-Mirabase behandelt die Quelldateien als einzige verbindliche Grundlage und leitet daraus Versionen, Suchpassagen und Erinnerungen ab. Änderst du in einer Richtliniendatei 14 Tage auf 30 Tage, wandern Erinnerungen mit unverändertem Quellensatz sofort auf die neue Version. Erinnerungen zu geändertem Text werden neu extrahiert und in einer einzigen Transaktion ersetzt (oder standardmäßig nach einer Übergangsfrist von 6 Stunden ausgemustert, falls keine Aktualisierung eintrifft). Das Löschen einer Datei blendet ihre Erinnerungen aus, das Wiederherstellen bringt sie zurück, und das endgültige Löschen entfernt sie, sofern keine andere Quelle sie noch belegt.
-
-## Warum Mirabase
-
-- **Gedächtnis, Dateisystem und Wissensbasis in einer Engine.** Agenten legen Arbeitsdateien, durchsuchbares Wissen und Langzeitgedächtnis in einem Speicher hinter einer API (REST und MCP) ab, statt einen Memory-Dienst, einen Dateispeicher und eine RAG-Pipeline zusammenzustecken.
-- **Dateien mit Historie.** Agenten schreiben Dateien über den Pfad; jede Änderung erzeugt eine unveränderliche Version, die sich auflisten, vergleichen und zurücksetzen lässt – zusammen mit Branches, Snapshots und einem Papierkorb. Mirabase parst Text, Markdown, PDF, Office-Dokumente und Webseiten sowie Bilder und Audio, wenn du OCR und Transkription konfigurierst.
-- **Erinnerungen mit Quellenangabe.** Aus Dateien und Gesprächen extrahierte Erinnerungen verweisen auf die belegende Dateiversion und den zugehörigen Satz; Erinnerungen lassen sich auch direkt speichern. Für Extraktion und Antworten wird ein Modell-Endpunkt benötigt, den du selbst wählst; es wird nichts für dich ausgewählt.
-- **Erinnerungen, die Bearbeitungen folgen.** Ändert sich eine Datei, wandern Erinnerungen, die an unveränderte Sätze gebunden sind, sofort auf die neue Version, während Hintergrundjobs jene aus geändertem Text ersetzen. Ändert sich ein Fakt ("nach Berlin gezogen" nach "lebt in Paris"), bleibt die alte Erinnerung mit `replaced_by` in der Historie erhalten, und Lesezugriffe liefern zuerst den aktuellen Wert.
-- **Ein Kontext-Compiler, der Token-Kosten senkt.** Ein Aufruf des Kontext-Compilers, `POST /v2/retrieval/context`, stellt Passagen, Erinnerungen und Dateien für eine Aufgabe passend zu deinem Token-Budget zusammen. In einem LoCoMo-Test wurden damit 82% weniger Eingabe-Tokens benötigt als bei der Übergabe der gesamten Konversation, während 96% der Genauigkeit erhalten blieben ([Benchmarks](#benchmarks)).
-- **Antworten mit Enthaltung, widerrufbares Vergessen.** `POST /v2/retrieval/answer` verweist auf Dateiversionen und liefert `status: "abstained"`, wenn keine gespeicherten Inhalte eine Antwort belegen. Das Vergessen einer Erinnerung blendet sie sofort aus, und sie lässt sich standardmäßig innerhalb von 30 Tagen wiederherstellen; das Löschen ist endgültig.
-- **Offen, modular und leicht erweiterbar.** Apache-2.0. Modelle, Embeddings, Reranker, OCR und Transkription liegen hinter typisierten Ports: Nutze einen beliebigen OpenAI-kompatiblen Endpunkt oder Ollama, oder ergänze ein Plugin. Die Dense-Suche läuft in Qdrant oder bei kleinen Deployments in PostgreSQL; Dateien liegen in S3-kompatiblem Speicher oder auf einer lokalen Platte; und SDKs, CLI und Framework-Integrationen sind in diesem Repository. Siehe [Mirabase erweitern](docs/architecture.md#extending-mirabase).
+> **Für KI-Agenten:** Diese README ist nicht die API-Referenz. Zum Einrichten von Mirabase folge [AGENTS.md, Abschnitt "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone). Um die API aufzurufen, lies zuerst `GET /llms.txt` auf der laufenden Engine und `GET /v2/openapi.yaml` nur für genaue Feldschemas ([Die gesamte API](#die-gesamte-api)). Mirabase hat Version 1.0 noch nicht erreicht: Die API kann sich zwischen Minor-Versionen ändern.
 
 ## Schnellstart
 
-Du möchtest es nicht selbst betreiben? [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) stellt dieselbe Engine und API als gehosteten Dienst bereit.
+Wähle einen Weg. Die Wege 1 und 2 führen den Starter auf deinem Rechner aus. Sie brauchen Docker mit 6 GiB Arbeitsspeicher und 12 GB freiem Speicherplatz, `curl` und eine Bash-kompatible Shell, aber keinen Modell-API-Schlüssel und kein Node.js. Weg 1 braucht außerdem Git und `jq`; das Installationsskript in Weg 2 braucht außerdem `tar`. Weg 3 braucht keinen Server.
 
-Voraussetzungen:
+### 1. Von Claude Code oder Codex einrichten lassen
 
-- `curl` und `tar` für das Installationsskript, oder Git für den Start aus einem Klon
-- Docker Engine 20.10 oder neuer mit Compose 2.24 oder neuer (Docker Desktop, OrbStack oder Colima unter macOS; `docker-ce` mit `docker-compose-plugin` unter Linux), mit 6 GiB Arbeitsspeicher und 12 GB freiem Speicherplatz
-- Eine Bash-kompatible Shell (unter Windows WSL 2 mit Integration von Docker Desktop; das Repository innerhalb von WSL mit dessen eigenem `git` klonen: [Was du brauchst](docs/self-hosting.md#what-you-need); ungetestet). Ohne WSL läuft der Starter aus PowerShell, aber die Zeilen mit `git clone`, `eval` und `curl` unten sind Bash: [Windows ohne WSL](docs/configuration.md#windows-without-wsl) sagt, was du stattdessen ausführst
-- `jq` für die Schlüsselbefehle in [docs/mcp.md](docs/mcp.md)
-- Zum Ausführen sind kein Modell-API-Schlüssel und keine lokale Node.js-Installation nötig: Der Starter läuft in Docker mit einem kleinen lokalen Embedding-Modell, sodass Dateien, Versionen und Suche sofort funktionieren. Antworten und das Extrahieren von Erinnerungen brauchen ein Sprachmodell, das du selbst wählst (siehe den Hinweis unten; die Beispiele unter [Im Code verwenden](#im-code-verwenden) brauchen Node.js 24 mit pnpm, Python oder Go). Die vollständige Liste steht unter [Was du brauchst](docs/self-hosting.md#what-you-need); `./scripts/self-host.sh doctor --starter` prüft sie
+Öffne Claude Code oder Codex in einem leeren Verzeichnis und füge diesen Prompt ein:
 
-Am schnellsten geht es mit dem Installationsskript. Es lädt das neueste Release nach `./mirabase` herunter, holt das veröffentlichte Engine-Image und startet den Starter (Engine, Datenbank und ein kleines Embedding-Modell). Es braucht Docker, `curl` und `tar` und verwendet kein `sudo`:
+```text
+Klone https://github.com/mirabase/mirabase, wechsle in das neue Verzeichnis mirabase und
+lies AGENTS.md. Richte Mirabase auf diesem Rechner so ein, wie im Abschnitt
+"If you were asked to set Mirabase up for someone" beschrieben: Prüfe die Voraussetzungen,
+starte den Starter-Stack mit Docker Compose, lade API-URL und Schlüssel und führe die Demo
+aus.
+Frage mich danach, welchen MCP-Client ich verwende und ob der Agent nur lesen oder auch
+schreiben darf. Erstelle gemäß docs/mcp.md einen eigenen API-Schlüssel mit diesem Zugriff
+für den Standard-Space und verbinde den Client damit mit dem lokalen MCP-Server. Verwende
+die Einrichtung nur mit den Tools, sofern ich nicht nach dem Plugin mirabase/skills frage
+(das Plugin braucht memory:confirm). Füge den Server bei Claude Code mit --scope user
+hinzu. Speichere den Schlüssel bei Codex in ~/.config/mirabase/agent.env, wie in
+docs/mcp.md beschrieben, und sage mir, wie ich ihn vor dem Start von Codex lade.
+Prüfe danach, ob der Client den Server auflistet. Schreibe niemals den Root-Schlüssel in
+eine Client-Konfiguration und gib Schlüssel nicht vollständig aus.
+Erkläre jeden Schritt; wenn ein Befehl fehlschlägt, halte an und erkläre, warum.
+```
+
+Der Agent erstellt für deinen MCP-Client einen eigenen, eingeschränkten Schlüssel. Der Client zeigt Mirabase erst nach einem Neustart an: Beende ihn und öffne ihn erneut, oder starte eine neue Sitzung.
+
+### 2. Installationsskript ausführen
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-Findet es einen Anbieter-Schlüssel oder Ollama, fragt es, welches Modell verwendet werden soll (und wählt sonst keines). Am Ende gibt es die Zeilen für die nächsten Schritte aus: `cd mirabase`, die `eval`-Zeile, die API-URL und Schlüssel in deine Shell lädt, und die Demo. Wer das Skript vorher lesen möchte, findet es unter [`scripts/install.sh`](scripts/install.sh).
+Das Installationsskript lädt das neueste Release nach `./mirabase` herunter, holt das veröffentlichte Engine-Image und startet den Starter: Engine, Datenbank und ein kleines Embedding-Modell. Es verwendet kein `sudo`. Findet es einen Anbieter-Schlüssel oder Ollama, fragt es, welches Modell verwendet werden soll; sonst wählt es keines. Wer das Skript vorher lesen möchte, findet es unter [`scripts/install.sh`](scripts/install.sh).
 
-Der erste Start lädt das Engine-Image (etwa eine Minute, je nach Netzwerk) und einmalig ein kleines Embedding-Modell (610 MiB), sodass die Suche ohne Schlüssel nach Bedeutung sortiert. Spätere Starts dauern Sekunden.
+Am Ende gibt es die Zeilen für die nächsten Schritte aus. Sie laden API-URL und Schlüssel in deine Shell und starten dann die Demo (ein Schreibvorgang, eine Bearbeitung, der Diff und eine Suche):
 
-Wer den Code ändern möchte, startet stattdessen aus einem Klon: Repository klonen, Engine und Datenbank starten und API-URL und Schlüssel in die Shell laden:
+```bash
+cd mirabase
+eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
+```
+
+Der erste Start lädt das Engine-Image (etwa eine Minute, je nach Netzwerk) und einmalig ein kleines Embedding-Modell (610 MiB), sodass die Suche ohne Schlüssel nach Bedeutung sortiert. Spätere Starts dauern Sekunden. Verbinde danach [einen Agenten](#agent-verbinden) oder [verwende die SDKs](#im-code-verwenden).
+
+<details><summary>Was der Starter braucht</summary>
+
+- `curl` und `tar` für das Installationsskript, oder Git für den Start aus einem Klon
+- Docker Engine 20.10 oder neuer mit Compose 2.24 oder neuer (Docker Desktop, OrbStack oder Colima unter macOS; `docker-ce` mit `docker-compose-plugin` unter Linux), mit 6 GiB Arbeitsspeicher und 12 GB freiem Speicherplatz
+- Eine Bash-kompatible Shell (unter Windows WSL 2 mit Integration von Docker Desktop; das Repository innerhalb von WSL mit dessen eigenem `git` klonen: [Was du brauchst](docs/self-hosting.md#what-you-need); ungetestet). Ohne WSL läuft der Starter aus PowerShell, aber die Zeilen mit `git clone`, `eval` und `curl` in dieser README sind Bash: [Windows ohne WSL](docs/configuration.md#windows-without-wsl) sagt, was du stattdessen ausführst
+- `jq` für die Schlüsselbefehle in [docs/mcp.md](docs/mcp.md)
+- Zum Ausführen sind kein Modell-API-Schlüssel und keine lokale Node.js-Installation nötig: Der Starter läuft in Docker mit einem kleinen lokalen Embedding-Modell, sodass Dateien, Versionen und Suche sofort funktionieren. Antworten und das Extrahieren von Erinnerungen brauchen ein Sprachmodell, das du selbst wählst (siehe den Hinweis unten; die Beispiele unter [Im Code verwenden](#im-code-verwenden) brauchen Node.js 24 mit pnpm, Python oder Go). Die vollständige Liste steht unter [Was du brauchst](docs/self-hosting.md#what-you-need); `./scripts/self-host.sh doctor --starter` prüft sie
+
+</details>
+
+> [!IMPORTANT]
+> **Es wird kein Sprachmodell für dich ausgewählt.** Der Starter (Wege 1 und 2) speichert und versioniert Dateien und durchsucht sie mit seinem kleinen lokalen Embedding-Modell nach Bedeutung. Antworten liefern `503 answer_not_configured`, und es werden keine Erinnerungen extrahiert, bis du einen Anbieter-Schlüssel exportierst oder Ollama startest und dann `./scripts/setup-models.sh` ausführst ([Modell wählen](#mehr-zum-starter)).
+>
+> **Der Starter ist zum Ausprobieren gedacht, nicht für echte Daten.** Die Datenbankpasswörter sind fest vorgegeben, und er verwendet unverschlüsseltes HTTP: Betreibe ihn nur unter `127.0.0.1`, und verwende für echte Daten den [Stack für einen Rechner](docs/self-hosting.md#docker-compose-one-machine). `MIRABASE_API_KEY` aus der `env`-Zeile ist der Root-Schlüssel: Gib ihn niemals einem Agenten und starte aus dieser Shell keine Coding-Agenten.
+
+Welche Modelle Mirabase verwendet, welche davon optional sind und was wo installiert wird: [Modelle und was installiert wird](docs/models.md).
+
+### 3. Mirabase Cloud verwenden
+
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) stellt dieselbe Engine und API als gehosteten Dienst bereit. Melde dich mit GitHub auf [console.mirabase.io](https://console.mirabase.io) an und erstelle einen API-Schlüssel. MCP-Clients verbinden sich mit `https://api.mirabase.io/mcp`; siehe [Mirabase Cloud](#mirabase-cloud).
+
+### Agent verbinden
+
+Weg 1 erledigt das für dich. Öffne nach Weg 2 Claude Code oder Codex im Verzeichnis `mirabase` und füge diesen Prompt ein:
+
+```text
+Lies Schritt 4 des Abschnitts "If you were asked to set Mirabase up for someone" in
+AGENTS.md sowie docs/mcp.md. Frage mich, welchen MCP-Client ich verwende und ob der Agent
+nur lesen oder auch schreiben darf, erstelle dann einen eigenen API-Schlüssel mit diesem
+Zugriff und verbinde den Client damit mit dem lokalen MCP-Server. Schreibe niemals den
+Root-Schlüssel in eine Client-Konfiguration und gib Schlüssel nicht vollständig aus.
+```
+
+Von Hand geht es so: Die Engine stellt unter `$MIRABASE_API_URL/mcp` einen MCP-Endpunkt bereit. Hinterlege niemals den Root-Schlüssel in einem dauerhaft laufenden Client; er besitzt volle Mandantenrechte, einschließlich der Ausstellung neuer Schlüssel. Gib jedem Agenten einen eigenen Schlüssel, der auf die benötigten Spaces und Ordner beschränkt ist: Lege mit dem Root-Schlüssel einen Principal für den Agenten an, stelle einen Schlüssel aus, dessen `actor_id` dieser Principal ist und dessen `allowed_space_ids` seine Spaces aufführt, und mache den Agenten zum Mitglied jedes dieser Spaces. Der Zugriff wird über `grant_capabilities` sowohl beim Principal als auch beim Schlüssel festgelegt: `knowledge:read` mit der Rolle `viewer` für reinen Lesezugriff, `knowledge:write` mit der Rolle `editor` für Schreibzugriff, `knowledge:answer` für Antworten und `memory:confirm` für das Plugin und Projekterinnerungen. Die Befehle stehen in [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key). Bei Mirabase Cloud erstellst du den Schlüssel des Agenten in der Konsole. Mit dem Schlüssel des Agenten in `AGENT_KEY` fügst du den Server zu deinem Client hinzu:
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp" \
+  --header "Authorization: Bearer $AGENT_KEY"
+```
+
+Ohne `--scope user` ist der Server nur in dem Verzeichnis verfügbar, in dem du den Befehl ausgeführt hast.
+
+**Codex** speichert den Namen der Umgebungsvariablen, nicht den Schlüssel; exportiere `AGENT_KEY` daher in der Shell, in der du Codex startest. Um den Schlüssel für spätere Shells zu behalten, speichere ihn wie in [docs/mcp.md](docs/mcp.md#keep-revoke-and-replace-the-key) beschrieben und führe `. ~/.config/mirabase/agent.env` aus, bevor du Codex startest:
+
+```bash
+codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
+```
+
+Für ein Gedächtnis über Sitzungen hinweg in Claude Code speichert das Plugin [mirabase/skills](https://github.com/mirabase/skills) Gespräche; verwende es anstelle der obigen Zeile mit `claude mcp add`, nicht zusätzlich dazu ([Einrichtung](docs/mcp.md#claude-code)). Dasselbe Repository enthält einen `AGENTS.md`-Abschnitt für Codex.
+
+- **Weniger Tools laden:** `/mcp?toolsets=core,memory` listet nur die Core- und Memory-Tools auf und reduziert damit die Tool-Definitionen, die ein Agent pro Verbindung lädt, um etwa 40% ([Benchmarks](docs/benchmarks.md#mcp-tool-definition-tokens)).
+- **Weitere Clients:** [docs/mcp.md](docs/mcp.md#connect-a-client) beschreibt die Schritte für Cursor, Claude Desktop und weitere Clients und was für jeden Client installiert sein muss.
+- **API-Schlüssel statt OAuth:** Weder eine selbst gehostete Engine noch Mirabase Cloud bietet bisher die Anmeldung per OAuth für MCP-Clients an, daher verbinden sich Clients mit einem API-Schlüssel im `Authorization`-Header. claude.ai kann sich verbinden; ein Client, der nur die Anmeldung per OAuth anbietet, etwa ChatGPT, kann sich noch nicht verbinden ([gehostete Chat-Apps](docs/mcp.md#hosted-chat-apps)).
+
+### Mehr zum Starter
+
+<details><summary>Aus einem Klon statt mit dem Installationsskript starten</summary>
+
+Wer den Code ändern möchte, startet stattdessen aus einem Klon: Repository klonen, Engine und Datenbank starten, API-URL und Schlüssel in die Shell laden und die Demo ausführen:
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
 Auch der Klon startet das veröffentlichte Image. Um die aus deinem Checkout gebaute Engine auszuführen, setze `MIRABASE_IMAGE=mirabase-engine:local` und hänge `--build` an die `up`-Zeile an; der Build dauert etwa 6 bis 15 Minuten, je nach Rechner und Netzwerk.
 
-> [!IMPORTANT]
-> **Es wird kein Sprachmodell für dich ausgewählt.** Der Starter speichert und versioniert Dateien und durchsucht sie mit seinem kleinen lokalen Embedding-Modell nach Bedeutung; Antworten liefern `503 answer_not_configured`, und es werden keine Erinnerungen extrahiert, bis du ein Modell wählst. Exportiere einen Anbieter-Schlüssel (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …) oder starte Ollama und führe dann `./scripts/setup-models.sh` aus: Es listet auf, was es gefunden hat, fragt, welches Modell verwendet werden soll, schreibt `.env`, startet die Engine neu und prüft jedes Modell mit einem echten Aufruf ([Konfiguration](docs/configuration.md#models)). Um den gesamten Ablauf ohne Modell zu sehen, bindet `./scripts/setup-models.sh --provider stand-in` einen Platzhalter an, der Sätze als Zitat zurückgibt. Er ist kein Sprachmodell: Verwende ihn für die Demo und die Beispiele, nicht für deine eigenen Dateien.
+</details>
 
-Starte die Demo, um Schreibvorgang, Bearbeitung, Diff und eine Suche zu sehen; mit einem Modell folgen extrahierte Erinnerungen und eine belegte Antwort:
+<details><summary>Was die Demo zeigt</summary>
 
-```bash
-docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
-```
+Die Demo zeigt einen Schreibvorgang, eine Bearbeitung, den Diff und eine Suche; mit einem Modell folgen extrahierte Erinnerungen und eine belegte Antwort:
 
 ```text
 1. Write /demo/launch.md
@@ -142,33 +171,40 @@ Schritt 4 findet den bearbeiteten Satz und verweist auf die neue Version (`ver_b
 
 <img alt="Terminal-Aufzeichnung: Die Demo schreibt eine Datei, bearbeitet sie mit If-Match, zeigt beide Versionen, listet die aus der bearbeiteten Version extrahierten Erinnerungen auf und beantwortet eine Frage mit Verweis auf diese Version." src="docs/assets/demo.gif" width="820">
 
-<sub>Die Demo ändert in einer Datei "Friday" zu "Monday"; die extrahierten Erinnerungen und die Antwort verweisen alle auf die bearbeitete Version. Aufgezeichnet mit <code>docs/assets/record-demo.sh</code> auf dem Starter mit dem Platzhalter als gewähltem Modell (<code>./scripts/setup-models.sh --provider stand-in</code>), in doppelter Geschwindigkeit.</sub>
+<sub>Die Demo ändert in einer Datei "Friday" zu "Monday"; die extrahierten Erinnerungen und die Antwort verweisen beide auf die bearbeitete Version. Aufgezeichnet mit <code>docs/assets/record-demo.sh</code> auf dem Starter mit dem Platzhalter als gewähltem Modell (<code>./scripts/setup-models.sh --provider stand-in</code>), in doppelter Geschwindigkeit.</sub>
 
-Um die REST-API direkt auszuprobieren, schreibe eine Datei und suche danach:
+</details>
 
-```bash
-curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md" \
-  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: text/markdown" \
-  --data-binary 'We ship on Friday. Tina owns the launch.'
+<details><summary>Modell wählen, vor dem Modell gespeicherte Dateien und DashScope-Schlüssel</summary>
 
-curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
-  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
-  -d '{"query": "who owns the launch"}'
+Exportiere einen Anbieter-Schlüssel (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …) oder starte Ollama und führe dann `./scripts/setup-models.sh` aus. Es listet auf, was es gefunden hat, fragt, welches Modell verwendet werden soll, schreibt `.env`, startet die Engine neu und prüft jedes Modell mit einem echten Aufruf ([Konfiguration](docs/configuration.md#models)).
 
-curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
-  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
-  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
-```
+Um den gesamten Ablauf ohne Modell zu sehen, bindet `./scripts/setup-models.sh --provider stand-in` einen Platzhalter an, der Sätze als Zitat zurückgibt. Er ist kein Sprachmodell: Verwende ihn für die Demo und die Beispiele, nicht für deine eigenen Dateien.
 
-Die Suchantwort liefert `/notes/plan.md` zusammen mit der `version_id` des Schreibvorgangs. Der letzte Aufruf ist der Context-Compiler: Er nimmt `task` (die Suche nimmt `query`) und liefert ein Paket für diese Aufgabe innerhalb von `budget_tokens`, mit `rendered.text` zum direkten Einfügen in einen Prompt und `items`, die Datei und Version zitieren. Schlägt ein Befehl fehl, zeigt `docker compose -f compose.quickstart.yml logs engine` die Ursache. Bricht `up` mit `port is already allocated` ab, belegt ein anderes Programm Port 4010: Trage `MIRABASE_PORT=4020` in eine `.env`-Datei neben `compose.quickstart.yml` ein und führe `up` erneut aus. Nach einer Änderung von `MIRABASE_PORT` führe die `eval`-Zeile erneut aus: Sie gibt die Adresse mit dem neuen Port aus.
+Dateien, die gespeichert wurden, bevor ein Modell angebunden war, haben noch keine Erinnerungen (und Dateien, die der Platzhalter verarbeitet hat, behalten dessen kopierte Sätze). Wenn `./scripts/setup-models.sh` ein echtes Modell anbindet, nennt es die Zahl dieser Dateien und bietet an, ihre Erinnerungen zu extrahieren (`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`: ein Modellaufruf pro Datei, im Hintergrund).
 
-Dateien, die gespeichert wurden, bevor ein Modell angebunden war, haben noch keine Erinnerungen (und Dateien, die der Platzhalter verarbeitet hat, behalten dessen kopierte Sätze). Wenn `./scripts/setup-models.sh` ein echtes Modell anbindet, nennt es die Zahl dieser Dateien und bietet an, ihre Erinnerungen zu extrahieren (`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`: ein Modellaufruf pro Datei, im Hintergrund). Das DashScope-Preset ruft nur die Region Singapur (international) auf, und ein Schlüssel aus der Region Festlandchina (Peking) bekommt dort `401`: Die Einrichtung für einen solchen Schlüssel steht in der [Konfiguration](docs/configuration.md#dashscope-keys-from-mainland-china). Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit `-v` werden auch Daten und Schlüssel gelöscht).
+Das DashScope-Preset ruft nur die Region Singapur (international) auf, und ein Schlüssel aus der Region Festlandchina (Peking) bekommt dort `401`: Die Einrichtung für einen solchen Schlüssel steht in der [Konfiguration](docs/configuration.md#dashscope-keys-from-mainland-china).
 
-Der Starter ist zum Ausprobieren gedacht, nicht für echte Daten: Die Datenbankpasswörter sind fest vorgegeben und er spricht unverschlüsseltes HTTP, lass ihn also auf `127.0.0.1`; für echte Daten nimm den [Stack für einen Rechner](docs/self-hosting.md#docker-compose-one-machine). `MIRABASE_API_KEY` aus dem `env`-Befehl ist der Root-Schlüssel: Starte aus dieser Shell keine Coding-Agenten und gib jedem Agenten einen eigenen Schlüssel ([docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)).
+</details>
+
+<details><summary>Logs, Portkonflikte und Beenden des Starters</summary>
+
+Schlägt ein Befehl fehl, prüfe die Engine-Logs mit `docker compose -f compose.quickstart.yml logs engine`. Bricht `up` mit `port is already allocated` ab, belegt ein anderes Programm Port 4010: Trage `MIRABASE_PORT=4020` in eine `.env`-Datei neben `compose.quickstart.yml` ein und führe `up` erneut aus. Nach einer Änderung von `MIRABASE_PORT` führe die `eval`-Zeile erneut aus: Sie gibt die Adresse mit dem neuen Port aus. [docs/troubleshooting.md](docs/troubleshooting.md) listet weitere Fehler und ihre Behebung auf, darunter einen ersten Start, der zu hängen scheint.
+
+Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit `-v` werden auch Daten und Schlüssel gelöscht).
+
+</details>
 
 ## Im Code verwenden
 
-Installiere das SDK für deine Sprache: `npm install @mirabase/sdk`, `pip install mirabase` oder `go get github.com/mirabase/mirabase/sdk-go@v0.11.0` ([docs/sdks.md](docs/sdks.md)). Der Client liest URL und Schlüssel des Starters, die der `env`-Befehl oben geladen hat, automatisch.
+| Sprache | Installation | Anleitung |
+| --- | --- | --- |
+| TypeScript | `npm install @mirabase/sdk` | [TypeScript-SDK](docs/sdks.md#typescript) |
+| Python | `pip install mirabase` | [Python-SDK](docs/sdks.md#python) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.1` | [Go-SDK](docs/sdks.md#go) |
+| CLI (macOS, Linux) | `brew install mirabase/tap/mirabase` oder `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
+
+Die Clients lesen URL und Schlüssel des Starters, die die `eval`-Zeile im [Schnellstart](#schnellstart) geladen hat; ohne sie verbinden sie sich mit Mirabase Cloud.
 
 **TypeScript**
 
@@ -188,6 +224,8 @@ const pack = await mb.context("when do we ship, and who owns it?", {
 });
 console.log(pack.rendered?.text); // passages and memories, within 2,000 tokens
 ```
+
+Das SDK gibt es nur als ESM, und das Snippet verwendet `await` auf oberster Ebene: Speichere es in einer Datei, deren Name auf `.mjs` endet (`.mts` für TypeScript), oder in einem Projekt, dessen `package.json` `"type": "module"` enthält, und führe es mit Node.js 20.3 oder neuer aus. Als `.js`- oder `.ts`-Datei in einem CommonJS-Projekt schlägt es mit `Cannot use import statement outside a module` fehl.
 
 **Python**
 
@@ -209,65 +247,110 @@ pack = mb.context(
 print(pack["rendered"]["text"])  # passages and memories, within 2,000 tokens
 ```
 
-### CLI installieren
+<details><summary>REST-API mit curl aufrufen</summary>
 
-Die `mirabase`-CLI bindet einen Space ein und synchronisiert ihn, und `mirabase web` stellt die Konsole auf dem eigenen Rechner bereit ([docs/sdks.md](docs/sdks.md#cli)). Unter macOS und Linux lässt sie sich mit Homebrew oder npm installieren:
-
-```bash
-brew install mirabase/tap/mirabase
-npm install -g @mirabase/cli
-```
-
-Oder lade das Archiv für deine Plattform von der [Release-Seite auf GitHub](https://github.com/mirabase/mirabase/releases) herunter.
-
-## Agent verbinden
-
-Die Engine stellt unter `$MIRABASE_API_URL/mcp` einen MCP-Endpunkt bereit. Gib jedem Agenten einen eigenen Schlüssel, der auf die benötigten Spaces und Ordner beschränkt ist ([docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)). Hinterlege niemals den Root-Schlüssel in einem dauerhaft laufenden Client; er besitzt volle Mandantenrechte, einschließlich der Ausstellung neuer Schlüssel. Mit dem Schlüssel des Agenten in `AGENT_KEY` fügst du den Server zu deinem Client hinzu:
-
-**Claude Code**
+Schreibe bei geladener API-URL und geladenem Schlüssel eine Datei und suche danach:
 
 ```bash
-claude mcp add --transport http mirabase "$MIRABASE_API_URL/mcp" \
-  --header "Authorization: Bearer $AGENT_KEY"
+curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: text/markdown" \
+  --data-binary 'We ship on Friday. Tina owns the launch.'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"query": "who owns the launch"}'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-**Codex** speichert den Namen der Umgebungsvariablen, nicht den Schlüssel; exportiere `AGENT_KEY` daher in der Shell, in der du Codex startest:
-
-```bash
-codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
-```
-
-`/mcp?toolsets=core,memory` listet nur die Core- und Memory-Tools auf und reduziert damit die Tool-Definitionen, die ein Agent pro Verbindung lädt, um etwa 40% ([Benchmarks](docs/benchmarks.md#mcp-tool-definition-tokens)). [docs/mcp.md](docs/mcp.md#connect-a-client) beschreibt die Schritte für Cursor, Claude Desktop und weitere Clients, was für jeden Client installiert sein muss, und das Plugin für Claude Code, das Gespräche speichert (verwende das Plugin anstelle der obigen Zeile mit `claude mcp add`, nicht zusätzlich dazu). Weder eine selbst gehostete Engine noch Mirabase Cloud bietet bisher die Anmeldung per OAuth für MCP-Clients an, daher verbinden sich Clients mit einem API-Schlüssel im `Authorization`-Header: claude.ai kann das, ein Client, der nur die Anmeldung per OAuth anbietet, etwa ChatGPT, kann sich noch nicht verbinden ([gehostete Chat-Apps](docs/mcp.md#hosted-chat-apps)).
-
-<details><summary>Von Claude Code oder Codex einrichten lassen</summary>
-
-Öffne Claude Code oder Codex in einem leeren Verzeichnis und füge diesen Prompt ein:
-
-```text
-Klone https://github.com/mirabase/mirabase, wechsle in das neue Verzeichnis mirabase und
-lies AGENTS.md. Richte Mirabase auf diesem Rechner so ein, wie im Abschnitt
-"If you were asked to set Mirabase up for someone" beschrieben: Prüfe die Voraussetzungen,
-starte den Starter-Stack mit Docker Compose, lade API-URL und Schlüssel und führe die Demo
-aus.
-Frage mich danach, welchen MCP-Client ich verwende und ob der Agent nur lesen oder auch
-schreiben darf. Erstelle gemäß docs/mcp.md einen eigenen API-Schlüssel mit diesem Zugriff,
-verbinde den Client damit mit dem lokalen MCP-Server und prüfe anschließend, ob der Client
-den Server auflistet. Schreibe niemals den Root-Schlüssel in eine Client-Konfiguration und
-gib Schlüssel nicht vollständig aus.
-Erkläre jeden Schritt; wenn ein Befehl fehlschlägt, halte an und erkläre, warum.
-```
+Die Suchantwort liefert `/notes/plan.md` zusammen mit der `version_id` des Schreibvorgangs. Der letzte Aufruf ist der Kontext-Compiler: Er nimmt `task` (die Suche nimmt `query`) und liefert ein Paket für diese Aufgabe innerhalb von `budget_tokens`, mit `rendered.text` zum direkten Einfügen in einen Prompt und `items`, die auf Datei und Version verweisen.
 
 </details>
 
-## Unter der Haube
+### Die gesamte API
+
+Die Beispiele oben zeigen einige Aufrufe. Für alle anderen Operationen (Erinnerungen, Antworten, Branches, Schlüssel), ihre Request-Bodys und ihre Fehler nutze statt dieser Seite die folgenden Quellen:
+
+| Quelle | Inhalt |
+| --- | --- |
+| `GET /llms.txt` auf einer laufenden Engine | Der Leitfaden für Agenten; lies ihn zuerst. Jede Operation nach Zweck, die Regeln für Schlüssel und Fähigkeiten, Idempotenz, Vergessen und Wiederherstellen, Branches sowie die Namen der MCP-Tools mit der `?toolsets=`-Syntax |
+| `GET /v2/openapi.yaml` auf einer laufenden Engine, oder [`schema/tsp-output/developer/openapi.public.yaml`](schema/tsp-output/developer/openapi.public.yaml) | Das OpenAPI-3.1-Dokument der Entwickler-API unter `/v2`, für genaue Feldschemas. Es ist etwa 2 MB groß (51.000 Zeilen): Lies es nicht vollständig. Finde eine Operation mit `grep -n '^  /v2/memories' schema/tsp-output/developer/openapi.public.yaml` oder `grep -n 'operationId: Branches_merge'` auf derselben Datei und lies diesen Block |
+| [docs/api.md](docs/api.md) | Welche Pfade und OpenAPI-Tags jede Ressource abdecken (Dateien, Branches, Retrieval, Erinnerungen, Schlüssel), danach Authentifizierung, Fehler, bedingte Schreibvorgänge, Wiederholungen, Paginierung |
+| [docs/mcp.md](docs/mcp.md) | Schlüssel für Agenten, Client-Einrichtung, die Tool-Liste |
+| [AGENTS.md](AGENTS.md) | Das Einrichtungsverfahren für Coding-Agenten sowie Struktur, Befehle und Regeln dieses Repositorys |
+
+Beim Starter liegt die API unter `http://127.0.0.1:4010` (`MIRABASE_PORT` ändert das), die ersten beiden sind also `$MIRABASE_API_URL/llms.txt` und `$MIRABASE_API_URL/v2/openapi.yaml`.
+
+Die Request-Bodys unterscheiden sich je nach Operation: Die Suche nimmt `query`, der Kontext-Compiler `task` und Antworten `question`. Antworten brauchen die Fähigkeit `knowledge:answer` und ein Modell. Das Mergen eines Branches erfordert einen `Idempotency-Key`-Header ([docs/api.md](docs/api.md#concurrency-and-retries)). `DELETE /v2/memories/{memory_id}` vergisst eine Erinnerung widerrufbar: `POST /v2/memories/{memory_id}/restore` stellt sie standardmäßig innerhalb von 30 Tagen wieder her. `DELETE /v2/memories/{memory_id}?mode=erase` löscht sie endgültig. Prüfe Feldnamen im OpenAPI-Dokument, statt sie aus einer anderen Operation abzuleiten.
+
+## Weitere Einstiegspunkte
+
+| Du willst | Starte mit |
+| --- | --- |
+| Einer längeren Schritt-für-Schritt-Anleitung folgen | [docs/quickstart.md](docs/quickstart.md): eine Datei schreiben, sie sicher bearbeiten, ihre Historie lesen, auf einem Branch arbeiten, suchen, eine Frage stellen |
+| Mirabase auf eigener Infrastruktur betreiben | [Self-Hosting](docs/self-hosting.md) |
+| Von Mem0, Zep oder Letta umziehen | [@mirabase/migrate](integrations/migrate/) (frühes Stadium), das JSON importiert, das du aus diesen Diensten exportiert oder gespeichert hast |
+| Zwischen Mirabase Cloud und dem eigenen Server umziehen | Dateien ziehen mit Export und Import eines Space um, Erinnerungen und Versionsverlauf nicht ([was umzieht](docs/editions.md#moving-data-between-deployments); [was noch nicht getestet ist](#was-noch-fehlt)) |
+
+## Funktionsweise
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
+  <img alt="Die vier Schichten eines Space: Ein Agent schreibt Dateien und Gespräche; sie werden als versionierte Dateien gespeichert, zu Wissen geparst und indiziert und in Erinnerungen überführt, die auf eine Dateiversion und einen Satz verweisen; der Kontext-Compiler greift auf alle drei zurück und liefert pro Aufgabe ein belegtes Kontextpaket innerhalb eines Token-Budgets." src="docs/assets/layers-light.svg" width="680">
+</picture>
+
+Ein Space enthält vier Schichten über denselben Daten, die jeweils aufeinander aufbauen.
+
+### 1. Versionierte Dateien
+
+Agenten schreiben Dateien über den Pfad. Jede Änderung erzeugt eine unveränderliche Version, und ein Space hat außerdem Branches und einen Papierkorb. Im Film teilen sich drei Agenten einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei kehrt zu einer früheren Version zurück.
+
+<img alt="Film: Drei Agenten teilen sich einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei wird auf eine frühere Version zurückgesetzt." src="docs/assets/films/01-file-system.gif" width="820">
+
+### 2. Extrahiertes Wissen
+
+Jede Version wird geparst, in Chunks zerlegt und für Volltext- und Vektorsuche indiziert, einschließlich Tabellen. Im Film ordnet die optionale Wissenskarte (standardmäßig ausgeschaltet) die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert eine doppelte Datei und einen abgelösten Vertrag und summiert eine Tabellenspalte ohne Modell.
+
+<img alt="Film: Die optionale Wissenskarte ordnet die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert ein Duplikat und einen abgelösten Vertrag, summiert eine Tabellenspalte ohne Modell und liefert einen Fakt, der auf launch.md in Version 2 verweist." src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+### 3. Erinnerungen mit Herkunft
+
+Fakten aus Dateien und Gesprächen werden zu Erinnerungen, jeweils mit Verweis auf eine Dateiversion und einen Satz. Im Film werden Chatzeilen zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; das Vergessen einer Telefonnummer blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben.
+
+<img alt="Film: Chatzeilen werden zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; die Bitte, eine Telefonnummer zu vergessen, blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben." src="docs/assets/films/03-memory.gif" width="820">
+
+### 4. Kontext-Compiler
+
+Ein einziger Aufruf liefert für eine Aufgabe ein belegtes Paket aus allen drei Schichten, erneut gegen die Zugriffsrechte des Aufrufers geprüft und auf ein Token-Budget zugeschnitten. Im Film hat eine Aufgabe mehr Kontext als ihr Budget von 4.000 Tokens, und `POST /v2/retrieval/context` stellt innerhalb dieses Budgets ein Paket zusammen. Die gemessenen Token-Einsparungen stehen unter [Benchmarks](#benchmarks).
+
+<img alt="Film: Eine Aufgabe hat mehr Kontext als ihr Budget von 4.000 Tokens, und POST /v2/retrieval/context stellt innerhalb dieses Budgets ein belegtes Kontextpaket zusammen. Bei LoCoMo, mit Claude Haiku als antwortendem Modell: 5.510 Eingabe-Tokens pro Frage statt 31.299 für das gesamte Gespräch, bei 82,92% Genauigkeit gegenüber 86,10%." src="docs/assets/films/04-context-compiler.gif" width="820">
+
+### Warum Dateien den Kern bilden
+
+Mirabase behandelt die Quelldateien als einzige verbindliche Grundlage und leitet daraus Versionen, Suchpassagen und Erinnerungen ab. Wird in `launch.md` aus "Friday" "Monday", wandern Erinnerungen mit unverändertem Quellensatz sofort auf die neue Version; Erinnerungen zum bearbeiteten Satz werden neu extrahiert und in einer einzigen Transaktion ersetzt oder nach einer Übergangsfrist (standardmäßig 6 Stunden) ausgemustert, falls keine Aktualisierung eintrifft. Das Löschen einer Datei blendet ihre Erinnerungen aus, das Wiederherstellen bringt sie zurück, und das endgültige Löschen entfernt sie, sofern keine andere Quelle sie noch belegt.
+
+<img alt="Film: launch.md wird in Version 1 geschrieben und ist sofort durchsuchbar; Fakten und Erinnerungen werden extrahiert, jeweils mit Verweis auf Version 1. Wird Freitag in Montag geändert, wandert die unveränderte Erinnerung auf Version 2 und die zum Freitag wird ersetzt, sodass die Antwort auf die Frage, wann wir ausliefern, Montag lautet, mit Verweis auf launch.md in Version 2." src="docs/assets/films/05-files-to-memory.gif" width="820">
+
+<details><summary>Unter der Haube</summary>
 
 - **Ein Engine-Prozess mit Rollen.** Eine einzige Node.js-Engine (`apps/mirabase-engine`) bedient `/v2`, `/mcp` und Hintergrundjobs. `MIRABASE_ROLE` wählt `ingest`, `retriever`, `worker` oder alle drei, wenn nichts gesetzt ist.
 - **PostgreSQL für Zustand und Jobs.** PostgreSQL speichert Dateien, Versionen, Chunks, Erinnerungen und die Job-Warteschlange, mit Row-Level Security zwischen Mandanten und ohne separaten Message-Broker.
 - **Originale und Vektoren.** Originaldateien liegen in einem Objektspeicher oder einem lokalen Verzeichnis. Dense-Vektoren liegen in einem Vektorindex oder, im Starter, in PostgreSQL.
-- **Modelle als HTTP-Endpunkte.** Embedding-, Reranking- und Chat-Modelle sind optionale HTTP-Endpunkte.
+- **Modelle als HTTP-Endpunkte.** Embedding-, Reranking- und Chat-Modelle sind optional und werden über HTTP angebunden.
 - **Prüfung vor der Rückgabe.** Vor der Ausgabe werden Suchkandidaten in PostgreSQL erneut auf Zugriffsrechte des Aufrufers und die aktuelle Version geprüft.
 
 Informationen zum Lebenszyklus einer Erinnerung vom Schreiben bis zum Vergessen, zum Anfragepfad, zur Repository-Struktur und zu Erweiterungen findest du in [docs/architecture.md](docs/architecture.md) (oder in [AGENTS.md](AGENTS.md) für Coding-Agenten).
+
+</details>
+
+## Warum Mirabase
+
+- **Dateien mit Historie.** Jede Änderung erzeugt eine unveränderliche Version, die sich auflisten, vergleichen und zurücksetzen lässt – zusammen mit Branches, Snapshots und einem Papierkorb. Mirabase parst Text, Markdown, PDF, Office-Dokumente und Webseiten sowie Bilder und Audio, wenn du OCR und Transkription konfigurierst.
+- **Erinnerungen, die ihre Quelle angeben und Bearbeitungen folgen.** Aus Dateien und Gesprächen extrahierte Erinnerungen verweisen auf die belegende Dateiversion und den zugehörigen Satz; Erinnerungen lassen sich auch direkt speichern. Ändert sich eine Datei, wandern Erinnerungen, die an unveränderte Sätze gebunden sind, sofort auf die neue Version, während Hintergrundjobs jene aus geändertem Text ersetzen. Ändert sich ein Fakt ("nach Lissabon gezogen" nach "lebt in Berlin"), bleibt die alte Erinnerung mit `replaced_by` in der Historie erhalten, und Lesezugriffe liefern zuerst den aktuellen Wert.
+- **Antworten mit Enthaltung, widerrufbares Vergessen.** `POST /v2/retrieval/answer` verweist auf Dateiversionen und liefert `status: "abstained"`, wenn keine gespeicherten Inhalte eine Antwort belegen. Das Vergessen einer Erinnerung blendet sie sofort aus, und sie lässt sich standardmäßig innerhalb von 30 Tagen wiederherstellen; das Löschen ist endgültig.
+- **Offen, modular und leicht erweiterbar.** Apache-2.0. Modelle, Embeddings, Reranker, OCR und Transkription liegen hinter typisierten Ports: Nutze einen beliebigen OpenAI-kompatiblen Endpunkt oder Ollama, oder ergänze ein Plugin. Die Dense-Suche läuft in Qdrant oder bei kleinen Deployments in PostgreSQL; Dateien liegen in S3-kompatiblem Speicher oder auf einer lokalen Platte; und SDKs, CLI und Framework-Integrationen sind in diesem Repository. Siehe [Mirabase erweitern](docs/architecture.md#extending-mirabase).
 
 ## Benchmarks
 
@@ -283,31 +366,31 @@ Alle drei Systeme liefen im selben Evaluations-Framework (EverOS) mit demselben 
 
 ### Eingabe-Tokens
 
-Im Vergleich zur Übergabe der gesamten Konversation an das Modell verwendet Mirabase 82% weniger Eingabe-Tokens und behält 96% der Genauigkeit bei (LoCoMo, Claude Haiku antwortet).
+Im Vergleich zur Übergabe des gesamten Gesprächs an das Modell verwendet Mirabase 82% weniger Eingabe-Tokens und behält 96% der Genauigkeit bei (LoCoMo, Claude Haiku antwortet).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
-  <img alt="Balkendiagramm der Eingabe-Tokens pro Frage bei LoCoMo, Claude Haiku antwortet: gesamte Konversation im Prompt, 31.299 Tokens bei 86,10% Genauigkeit; Mirabase-Kontext (Deep-Stufe, 4.000-Token-Budget), 5.510 Tokens bei 82,92% Genauigkeit." src="docs/assets/token-chart-light.svg" width="820">
+  <img alt="Balkendiagramm der Eingabe-Tokens pro Frage bei LoCoMo, Claude Haiku antwortet: gesamtes Gespräch im Prompt, 31.299 Tokens bei 86,10% Genauigkeit; Mirabase-Kontext (Deep-Stufe, 4.000-Token-Budget), 5.510 Tokens bei 82,92% Genauigkeit." src="docs/assets/token-chart-light.svg" width="820">
 </picture>
 
 | Konfiguration (LoCoMo, Claude Haiku antwortet) | Genauigkeit | Eingabe-Tokens pro Frage |
 | --- | --- | --- |
-| Gesamte Konversation im Prompt | 86,10% | 31.299 |
+| Gesamtes Gespräch im Prompt | 86,10% | 31.299 |
 | Mirabase-Kontext (Deep-Stufe, 4.000-Token-Budget) | 82,92% | 5.510 |
 
 Die Eingabe-Tokens umfassen den vollständigen Antwort-Prompt: Anweisungen, Frage und Kontext. Der Token-Vergleich lief auf der `/v2`-API dieses Repositorys (2026-12-02); die erste Tabelle (1.540 Fragen) lief auf der älteren v1-API. LoCoMo hat keinen Held-out-Split, und der Harness sowie die Ausgaben pro Frage befinden sich noch nicht in diesem Repository ([Einstellungen und Einschränkungen](docs/benchmarks.md)).
 
 ## Deployment
 
-Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie unterscheiden sich bei Treibern und Replikatzahlen. Auf einem einzelnen Rechner richtet `./scripts/self-host.sh up` den vollständigen Stack mit Docker Compose in einem Befehl ein und startet ihn. Die Compose-Dateien, das Helm-Chart und die AWS-Vorlage starten standardmäßig das veröffentlichte Engine-Image; ein [aus diesem Checkout gebautes Image](docs/self-hosting.md#build-the-image) lässt sich ebenfalls verwenden.
+Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie unterscheiden sich nur bei Treibern und Replikatzahlen. Auf einem einzelnen Rechner richtet `./scripts/self-host.sh up` den vollständigen Stack mit Docker Compose in einem Befehl ein und startet ihn. Die Compose-Dateien, das Helm-Chart und die AWS-Vorlage starten standardmäßig das veröffentlichte Engine-Image; ein [aus diesem Checkout gebautes Image](docs/self-hosting.md#build-the-image) lässt sich ebenfalls verwenden.
 
 | | Starter | Ein Rechner | Kubernetes | AWS |
 |---|---|---|---|---|
 | Geeignet für | Ausprobieren und Entwicklung; nicht für echte Daten | Kleines Team, internes Tool | Unternehmen mit Plattform-Team | Team mit eigenem Cloud-Konto |
 | Betrieb | Engine, Datenbank und ein kleines Embedding-Modell; Originale auf lokalem Volume; Suche in der Datenbank | Engine, Datenbank, Vektorindex, Objektspeicher, optionaler TLS-Proxy | API- und Worker-Replikate; eigene verwaltete Datenbank und eigener Speicher | Fargate-Dienste, verwaltete Datenbank, Objektspeicher, Load Balancer |
 | Start | [Ein Befehl, oder drei aus einem Klon](#schnellstart) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine) (oder schrittweise: `init`, `docker compose up -d --wait`, dann `docker compose run --rm -T bootstrap`) | [Zwei Secrets, dann `helm install`](docs/self-hosting.md#kubernetes) | [Stack bereitstellen, dann drei einmalige Schritte](docs/self-hosting.md#aws) |
-| Modelle | Ein kleines lokales Embedding-Modell; das Antwortmodell wählen Sie mit `./scripts/setup-models.sh` | Ein kleines lokales Embedding-Modell; ein Chat-Modell fügen Sie mit `./scripts/self-host.sh models` hinzu | Endpunkte, die Sie in `config` angeben; bis dahin Suche nach gemeinsamen Wörtern | Endpunkte, die Sie als Stack-Parameter angeben; bis dahin Suche nach gemeinsamen Wörtern |
-| Grenzen | Ein Prozess; Dense-Suche bis zu rund 50.000 Chunks pro Suchbereich, darüber hinaus reine Textsuche | Ein Rechner; weitere Worker-Prozesse zuschaltbar | API und Worker skalieren getrennt | Wie Kubernetes mit `VectorIndexUrl`; ohne gilt das Dense-Suchlimit des Starters (rund 50.000 Chunks pro Bereich) |
+| Modelle | Ein kleines lokales Embedding-Modell; das Antwortmodell wählst du mit `./scripts/setup-models.sh` | Ein kleines lokales Embedding-Modell; ein Chat-Modell fügst du mit `./scripts/self-host.sh models` hinzu | Endpunkte, die du in `config` angibst; bis dahin wortbasierte Suche | Endpunkte, die du als Stack-Parameter angibst; bis dahin wortbasierte Suche |
+| Grenzen | Ein Prozess; Dense-Suche bis zu rund 50.000 Chunks pro Suchbereich, darüber hinaus reine Textsuche | Ein Rechner; weitere Worker-Prozesse zuschaltbar | API und Worker skalieren getrennt | Wie Kubernetes mit `VectorIndexUrl`; ohne diesen Parameter gilt das Dense-Suchlimit des Starters (rund 50.000 Chunks pro Bereich) |
 | Anleitung | [Starter](docs/self-hosting.md#starter) | [Docker Compose](docs/self-hosting.md#docker-compose-one-machine) | [Kubernetes](docs/self-hosting.md#kubernetes) | [AWS](docs/self-hosting.md#aws) |
 
 <details><summary>Plattformunterstützung</summary>
@@ -325,7 +408,11 @@ Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie untersc
 
 ## Mirabase Cloud
 
-Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mirabase.io](https://mirabase.io). Zum Einstieg meldest du dich mit GitHub auf [console.mirabase.io](https://console.mirabase.io) an und erstellst einen API-Schlüssel: Die SDKs, die CLI und der MCP-Installer verbinden sich mit `https://api.mirabase.io`, solange du keine andere Adresse angibst, und MCP-Clients mit `https://api.mirabase.io/mcp`. Die Engine sendet keine Nutzungstelemetrie. Die Unterschiede zwischen Self-Hosting und dem gehosteten Dienst beschreibt [docs/editions.md](docs/editions.md). Ein selbst gehostetes Deployment ist keine Testversion: Es hat kein Speicher- und kein monatliches Schreibkontingent, solange du keines festlegst. Code zieht unverändert zwischen beiden um; Daten ziehen nur als Dateien um, per Export und Import eines Space, was zwischen Mirabase Cloud und einer selbst gehosteten Engine noch nicht Ende-zu-Ende getestet ist ([was umzieht](docs/editions.md#moving-data-between-deployments)).
+Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mirabase.io](https://mirabase.io). Melde dich mit GitHub auf [console.mirabase.io](https://console.mirabase.io) an und erstelle einen API-Schlüssel; die API liegt unter `https://api.mirabase.io`, und MCP-Clients verbinden sich mit `https://api.mirabase.io/mcp`.
+
+- Die SDKs, die CLI und der MCP-Installer verbinden sich mit `https://api.mirabase.io`, solange du keine andere Adresse angibst.
+- Die Engine sendet keine Nutzungstelemetrie. Ein selbst gehostetes Deployment ist keine Testversion: Es hat kein Speicher- und kein monatliches Schreibkontingent, solange du keines festlegst. Die Unterschiede zwischen Self-Hosting und dem gehosteten Dienst beschreibt [docs/editions.md](docs/editions.md).
+- Code zieht unverändert zwischen beiden um. Daten ziehen nur als Dateien um, per Export und Import eines Space ([was umzieht](docs/editions.md#moving-data-between-deployments); [was noch nicht getestet ist](#was-noch-fehlt)).
 
 ## Integrationen
 
@@ -339,21 +426,30 @@ Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mir
 
 Wie du SDKs und CLI aus diesem Checkout baust, steht in [docs/sdks.md](docs/sdks.md). Framework-Adapter findest du in [integrations/README.md](integrations/README.md).
 
+### CLI installieren
+
+Die `mirabase`-CLI bindet einen Space ein und synchronisiert ihn, und `mirabase web` stellt die Konsole auf dem eigenen Rechner bereit ([docs/sdks.md](docs/sdks.md#cli)). Unter macOS und Linux lässt sie sich mit Homebrew oder npm installieren:
+
+```bash
+brew install mirabase/tap/mirabase
+npm install -g @mirabase/cli
+```
+
+Oder lade das Archiv für deine Plattform von der [Release-Seite auf GitHub](https://github.com/mirabase/mirabase/releases) herunter.
+
 ## Mirabase erweitern
 
 Mirabase lässt sich erweitern über die HTTP-API (`/v2`, beschrieben durch `GET /v2/openapi.yaml` und für Agenten durch `GET /llms.txt`), den MCP-Server (`/mcp`, mit Toolsets und einer kleineren Oberfläche unter `/mcp/lean`), in einem Space abgelegte Skills, das Claude-Code-Plugin ([mirabase/skills](https://github.com/mirabase/skills), Einrichtung in [docs/mcp.md](docs/mcp.md#claude-code)), den Change Feed und Webhooks sowie Plugins für Modellanbieter ([docs/providers.md](docs/providers.md)). [docs/architecture.md](docs/architecture.md#extending-mirabase) enthält die Anleitungen und nennt, was noch nicht erweiterbar ist.
 
 ## Was noch fehlt
 
-Die Konsole für selbst gehostete Installationen ist neu, und die API ist noch nicht bei 1.0 und kann sich ändern. Die vollständige Liste:
-
 <details><summary>Was heute noch fehlt</summary>
 
-- **Die Konsole für selbst gehostete Installationen ist neu.** `mirabase web` stellt die Konsole von Mirabase Cloud auf Ihrem Rechner bereit, ohne Konten, Teams und Abrechnung ([die Konsole](docs/sdks.md#the-console)). Die veröffentlichte CLI enthält sie, ob mit Homebrew, mit npm oder aus einem Release-Archiv installiert. Eine aus dem Quellcode ohne das Konsolenpaket gebaute Binärdatei (ein einfaches `go build` oder `go install`) stellt stattdessen ein kleineres Dashboard bereit.
+- **Die Konsole für selbst gehostete Deployments ist neu.** `mirabase web` stellt die Konsole von Mirabase Cloud auf deinem Rechner bereit, ohne Konten, Teams und Abrechnung ([die Konsole](docs/sdks.md#the-console)). Die veröffentlichte CLI enthält sie, ob mit Homebrew, mit npm oder aus einem Release-Archiv installiert. Eine aus dem Quellcode ohne das Konsolenpaket gebaute Binärdatei (ein einfaches `go build` oder `go install`) stellt stattdessen ein kleineres Dashboard bereit.
 - **Kein Backup-Befehl für Kubernetes und AWS.** `./scripts/self-host.sh backup`, `restore` und `doctor` decken den Starter und den Stack für einen Rechner ab; unter Kubernetes und AWS sicherst du mit den Snapshots deines Anbieters ([Self-Hosting](docs/self-hosting.md#backups)).
 - **Ungetestete Deployment-Ziele.** Die CI installiert das Helm-Chart nur mit `values-minimal.yaml` auf einem kind-Cluster; andere Werte, etwa die Standardkonfiguration mit Objektspeicher und Vektorindex, liefen noch nicht auf einem Cluster. Zu Windows gibt es einen externen Bericht zum Starter; weder Maintainer noch die CI führen es aus.
-- **Veröffentlichte Benchmarks sind frühere Messungen.** Die Zahlen in [docs/benchmarks.md](docs/benchmarks.md) erfüllen noch nicht jede Regel in [docs/measuring.md](docs/measuring.md): Die LoCoMo-Läufe haben keinen Held-out-Split, und der Evaluations-Harness sowie die Ausgaben pro Frage befinden sich noch nicht in diesem Repository. Wiederholungsläufe nach der Methodik werden sie ersetzen.
-- **Zwischen Deployments ziehen nur Dateien um.** Der Export eines Space enthält jede Datei unter ihrem Pfad in der neuesten Version; Erinnerungen, über `ingest` hinzugefügte Texte und Unterhaltungen sowie der Versionsverlauf bleiben zurück, zwischen Mirabase Cloud und einer selbst gehosteten Engine ebenso wie zwischen zwei selbst gehosteten. Ein Umzug zwischen Mirabase Cloud und einer selbst gehosteten Engine ist noch nicht Ende-zu-Ende getestet ([docs/editions.md](docs/editions.md#moving-data-between-deployments)).
+- **Veröffentlichte Benchmarks sind frühere Messungen.** Die Zahlen in [docs/benchmarks.md](docs/benchmarks.md) erfüllen noch nicht jede Regel in [docs/measuring.md](docs/measuring.md): Die LoCoMo-Läufe haben keinen Held-out-Split, und der Evaluations-Harness sowie die Ausgaben pro Frage befinden sich noch nicht in diesem Repository. Wiederholungsläufe nach diesen Regeln werden sie ersetzen.
+- **Zwischen Deployments ziehen nur Dateien um.** Der Export eines Space enthält jede Datei unter ihrem Pfad in der neuesten Version; Erinnerungen, über `ingest` hinzugefügte Texte und Gespräche sowie der Versionsverlauf bleiben zurück, zwischen Mirabase Cloud und einer selbst gehosteten Engine ebenso wie zwischen zwei selbst gehosteten. Ein Umzug zwischen Mirabase Cloud und einer selbst gehosteten Engine ist noch nicht Ende-zu-Ende getestet ([docs/editions.md](docs/editions.md#moving-data-between-deployments)).
 - **Die API liegt vor Version 1.0** und kann sich zwischen Minor-Versionen ändern ([docs/versioning.md](docs/versioning.md)).
 
 </details>
@@ -368,7 +464,7 @@ Sag uns, was als Nächstes kommen soll. Die öffentliche Roadmap unter [mirabase
 
 ## Mitwirken
 
-Pull Requests sind willkommen. Vorerst übernimmt ein Maintainer einen genehmigten Pull Request und schließt ihn mit dem Label `landed`; du wirst als Co-Autor genannt ([warum](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). In [CONTRIBUTING.md](CONTRIBUTING.md) findest du, [wo Hilfe am meisten gebraucht wird](CONTRIBUTING.md#where-help-is-most-wanted), was wir nicht annehmen, die Einrichtung, relevante Tests und den Review-Ablauf; [triage.md](docs/community/triage.md) sagt, wie schnell Issues und Pull Requests eine Antwort bekommen. Wenn du Claude Code oder Codex nutzt, liest das Tool [AGENTS.md](AGENTS.md): Beschreibe, was du umsetzen möchtest, und es arbeitet auf Basis von Struktur, Befehlen und Regeln dieses Repositorys.
+Pull Requests sind willkommen. Vorerst übernimmt ein Maintainer einen genehmigten Pull Request und schließt ihn mit dem Label `landed`; du wirst als Co-Autor genannt ([warum](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). In [CONTRIBUTING.md](CONTRIBUTING.md) findest du, [wo Hilfe am meisten gebraucht wird](CONTRIBUTING.md#where-help-is-most-wanted), was wir nicht annehmen, die Einrichtung, auszuführende Tests und den Review-Ablauf; [triage.md](docs/community/triage.md) sagt, wie schnell Issues und Pull Requests eine Antwort bekommen. Wenn du Claude Code oder Codex nutzt, liest das Tool [AGENTS.md](AGENTS.md): Beschreibe, was du umsetzen möchtest, und es arbeitet auf Basis von Struktur, Befehlen und Regeln dieses Repositorys.
 
 ## Community
 

@@ -59,17 +59,17 @@ test("credentials round-trip and are private", async () => {
 
 test("the banner never prints the whole key: a prefix on the start that created it, and names the model mode", () => {
   const credentials = { api_url: "http://127.0.0.1:4010", api_key: ["mb_live", "secretsecretsecret"].join("_"), tenant_id: "local", space_id: "col_1", key_id: "key_1" }
-  const lockClient = {} as never
+  const lock = {} as never
   const env = { MIRABASE_PUBLIC_BASE_URL: "http://127.0.0.1:4010/" }
   expect(starterApiUrl(env)).toBe("http://127.0.0.1:4010")
   expect(starterApiUrl({ MIRABASE_PORT: "5000" })).toBe("http://127.0.0.1:5000")
-  const first = starterBanner({ credentials, openedTenant: true, lockClient }, env)
+  const first = starterBanner({ credentials, openedTenant: true, lock }, env)
   expect(first).toContain("mb_live_secr…")
   expect(first).not.toContain("mb_live_secretsecretsecret")
   expect(first).toContain("Answers:    no model")
   expect(first).toContain("Embeddings: not configured")
   expect(first).toContain("Not for real data")
-  const later = starterBanner({ credentials, openedTenant: false, lockClient }, { ...env, LLM_BASE_URL: "http://stub:4414/v1", LLM_MODEL: "stub-answer" })
+  const later = starterBanner({ credentials, openedTenant: false, lock }, { ...env, LLM_BASE_URL: "http://stub:4414/v1", LLM_MODEL: "stub-answer" })
   expect(later).not.toContain("mb_live_secr")
   expect(later).toContain("NOT a language model")
   expect(later).toContain("./scripts/setup-models.sh")
@@ -77,6 +77,6 @@ test("the banner never prints the whole key: a prefix on the start that created 
   expect(usesStandInModel({ LLM_BASE_URL: "https://api.example/v1", LLM_MODEL: "some-model" })).toBe(false)
   expect(usesStandInModel({ LLM_MODEL: "stub-answer" })).toBe(false)
   const bundled = { MIRABASE_EMBEDDING: "local", MIRABASE_EMBED_URL: "http://embeddings:8080/v1", MIRABASE_EMBED_MODEL: "qwen3-embedding-0.6b" }
-  expect(starterBanner({ credentials, openedTenant: false, lockClient }, { ...env, ...bundled })).toContain("qwen3-embedding-0.6b, running on this machine")
-  expect(starterBanner({ credentials, openedTenant: false, lockClient }, { ...env, MIRABASE_EMBEDDING: "hash" })).toContain("offline (hash)")
+  expect(starterBanner({ credentials, openedTenant: false, lock }, { ...env, ...bundled })).toContain("qwen3-embedding-0.6b, running on this machine")
+  expect(starterBanner({ credentials, openedTenant: false, lock }, { ...env, MIRABASE_EMBEDDING: "hash" })).toContain("offline (hash)")
 })

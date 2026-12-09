@@ -34,6 +34,8 @@
 #
 # Options:
 #   --stack starter|self-host   which deployment (default: the starter when it runs, else self-host when .self-host/ exists)
+#   -p, --project-name NAME     the starter's Compose project, when it runs under another name than mirabase-quickstart
+#                               (as `docker compose -p NAME`; COMPOSE_PROJECT_NAME in the shell or in .env works too)
 #   --provider NAME             openai, anthropic, gemini, dashscope, openrouter, deepseek, groq, mistral, ollama, custom,
 #                               none, stand-in
 #   --llm-model NAME            instead of the preset's model (model names change; the check tells you)
@@ -67,6 +69,7 @@ RESTART=yes ASSUME_YES=no CHECK_ONLY=no DEEP=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --stack) STACK=${2:?}; shift 2 ;;
+    -p|--project-name) export COMPOSE_PROJECT_NAME=${2:?}; shift 2 ;;
     --provider) PROVIDER=${2:?}; shift 2 ;;
     --llm-model) LLM_MODEL_ARG=${2:?}; shift 2 ;;
     --llm-base-url) LLM_BASE_ARG=${2:?}; shift 2 ;;
@@ -190,6 +193,14 @@ ollama_addresses() {
   case "$host" in ""|0.0.0.0*|127.0.0.1*|localhost*|*//*) ;; *:*) echo "$host" ;; *) echo "$host:11434" ;; esac
 }
 ollama_names() { echo "$OLLAMA_MODELS" | cut -d' ' -f2-; }
+# ollama_resolve <name> <names, one per line>: the name as Ollama lists it. A name without a tag means ':latest', as it
+# does for 'ollama run' ('qwen2.5' is 'qwen2.5:latest'); a registry port ('host:5000/model') is not a tag.
+ollama_resolve() {
+  if printf '%s\n' "$2" | grep -Fqx -- "$1"; then echo "$1"; return 0; fi
+  case "${1##*/}" in *:*) return 1 ;; esac
+  printf '%s\n' "$2" | grep -Fqx -- "$1:latest" || return 1
+  echo "$1:latest"
+}
 ollama_list() {
   echo "$OLLAMA_MODELS" | awk '{ name = $0; sub(/^[0-9]+ /, "", name)
     if ($1 >= 1000) printf "%s (%.1fB) ", name, $1 / 1000; else if ($1 > 0) printf "%s (%dM) ", name, $1; else printf "%s ", name }'
@@ -340,7 +351,8 @@ case "$PROVIDER" in
       read -r choice
       LLM_MODEL=${choice:-$LLM_MODEL}
     fi
-    ollama_names | grep -Fqx "$LLM_MODEL" || die "Ollama has no model named $LLM_MODEL (it has: $(ollama_list))"
+    resolved=$(ollama_resolve "$LLM_MODEL" "$(ollama_names)") || die "Ollama has no model named $LLM_MODEL (it has: $(ollama_list))"
+    LLM_MODEL=$resolved
     millions=$(echo "$OLLAMA_MODELS" | awk -v m="$LLM_MODEL" '{ name = $0; sub(/^[0-9]+ /, "", name) } name == m { print $1 }')
     if [ "${millions:-0}" -gt 0 ] && [ "$millions" -lt 7000 ]; then
       say "$LLM_MODEL is smaller than 7B parameters: answers work, but memories often come back malformed. \
@@ -488,7 +500,9 @@ case "$EMBEDDING" in
     [ -n "$OLLAMA_EMBED_MODELS" ] || [ -n "$EMBED_MODEL_ARG" ] \
       || die "--embedding ollama: Ollama has no embedding model. Pull one first, for example 'ollama pull qwen3-embedding:0.6b' (the bundled model's own weights) or 'ollama pull bge-m3'"
     EMBED_MODEL=${EMBED_MODEL_ARG:-$(echo "$OLLAMA_EMBED_MODELS" | head -n 1)}
-    echo "$OLLAMA_ALL" | grep -Fqx "$EMBED_MODEL" || die "Ollama has no model named $EMBED_MODEL (embedding models it has: $(echo "$OLLAMA_EMBED_MODELS" | tr '\n' ' '))"
+    resolved=$(ollama_resolve "$EMBED_MODEL" "$OLLAMA_ALL") \
+      || die "Ollama has no model named $EMBED_MODEL (embedding models it has: $(echo "$OLLAMA_EMBED_MODELS" | tr '\n' ' '))"
+    EMBED_MODEL=$resolved
     # One real call from this shell: it proves the model embeds, and its answer is the only reliable source of the
     # dimension count (the engine refuses vectors of another size than it was told).
     EMBED_DIM=$(curl -s --max-time 120 "http://$OLLAMA_AT/v1/embeddings" -H 'Content-Type: application/json' \

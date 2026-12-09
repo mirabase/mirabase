@@ -313,8 +313,9 @@ export class ConversationsResource {
    * Stores a batch of chat messages as one Entry; memories are distilled from it afterwards. `messages` are
    * `{ role, content }` the way chat APIs write them. Follow the receipt's `job_id` with `mb.jobs.wait`, then list
    * what was learned with `mb.memories.list({ entry: receipt.entry_id })`. The same as
-   * `mb.entries.ingest({ kind: "conversation", ... })`. Sending the same batch twice makes two Entries: pass
-   * `idempotencyKey` when you retry across processes.
+   * `mb.entries.ingest({ kind: "conversation", ... })`. Sending a batch identical to one this key already stored in the Space
+   * returns the stored Entry's receipt with `deduplicated: true` instead of a second Entry; `idempotencyKey` is still
+   * checked first.
    */
   async add(messages: readonly ConversationMessage[], options: ConversationAddOptions): Promise<IngestReceipt> {
     const {

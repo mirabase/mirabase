@@ -29,7 +29,7 @@ import { ingestEpisodeRelations } from "./episode-relation-storage.js"
 import { durableEpisodeRelations } from "./episode-relations.js"
 import { isPrivateMemoryScope, withoutSuppressedFacts } from "./fact-suppressions.js"
 import { applyUserDirectives } from "./directive-retirement.js"
-import { pairEditReplacements } from "./edit-pairing.js"
+import { pairEditReplacements, pairUnchangedRestatements } from "./edit-pairing.js"
 import { SUPERSEDED_STATE_PREFIX, standingFactSql } from "./fact-links.js"
 
 /**
@@ -685,17 +685,24 @@ async function someAsCandidates(engine: Engine, facts: readonly MemoryFactInput[
  * the previous id. Task state, confirmation and links keyed by the id then stay attached, and the fact is updated in
  * place instead of being retired and created again. The test is kind plus normalized statement; a previous id the batch
  * also uses is not available, and each previous fact is taken at most once.
+ *
+ * With `restatedIn` (the text of the version being distilled; developer API only, as `keepEditHistory`), a fact that
+ * rewords a previous fact about sentences that did not change also takes its id (`pairUnchangedRestatements`): a real
+ * model rewords every statement when it distils a file again, so after an edit the memories of untouched sentences
+ * would otherwise be retired and created again under new ids. Those ids are returned in `restated`: their quotes are
+ * still in the text, so `withFreshIdentitiesForRewrites` must not treat their new wording as a new value.
  */
 async function withCarriedIdentities(
   engine: Engine,
   previousIds: readonly string[],
   batch: DurableExtractionBatch,
-): Promise<DurableExtractionBatch> {
+  restatedIn?: () => Promise<string | undefined>,
+): Promise<{ readonly batch: DurableExtractionBatch; readonly restated: ReadonlySet<string> }> {
   const used = new Set(batch.facts.map((fact) => fact.id))
   const free = previousIds.filter((id) => !used.has(id))
-  if (free.length === 0 || batch.facts.every((fact) => previousIds.includes(fact.id))) return batch
-  const rows = await engine.db.query<{ readonly id: string; readonly kind: string; readonly statement: string }>(
-    "SELECT id, kind, statement FROM facts WHERE tenant = $1 AND id = ANY($2::text[]) ORDER BY id",
+  if (free.length === 0 || batch.facts.every((fact) => previousIds.includes(fact.id))) return { batch, restated: new Set() }
+  const rows = await engine.db.query<{ readonly id: string; readonly kind: string; readonly statement: string; readonly sources: unknown }>(
+    "SELECT id, kind, statement, sources FROM facts WHERE tenant = $1 AND id = ANY($2::text[]) ORDER BY id",
     [engine.tenant, free],
   )
   const available = new Map<string, string[]>()
@@ -709,15 +716,41 @@ async function withCarriedIdentities(
     const carried = available.get(`${fact.kind}\u0000${normalizeMemoryText(fact.statement)}`)?.shift()
     if (carried !== undefined) renamed.set(fact.id, carried)
   }
-  if (renamed.size === 0) return batch
-  return {
-    facts: batch.facts.map((fact) => renamed.has(fact.id) ? { ...fact, id: renamed.get(fact.id) ?? fact.id } : fact),
-    relations: batch.relations.map((relation) => ({
-      ...relation,
-      subjectFactId: renamed.get(relation.subjectFactId) ?? relation.subjectFactId,
-      objectFactId: renamed.get(relation.objectFactId) ?? relation.objectFactId,
-    })),
+  const restated = new Set<string>()
+  const taken = new Set(renamed.values())
+  const unpaired = batch.facts.filter((fact) => fact.status !== "deleted" && !previousIds.includes(fact.id) && !renamed.has(fact.id))
+  const unclaimed = rows.rows.filter((row) => !taken.has(row.id))
+  if (restatedIn !== undefined && unpaired.length > 0 && unclaimed.length > 0) {
+    const text = await restatedIn()
+    if (text !== undefined) {
+      const previous = unclaimed.map((row) => ({ id: row.id, kind: row.kind, statement: row.statement, sources: quotedSources(row.sources) }))
+      for (const [newId, oldId] of pairUnchangedRestatements(previous, unpaired, text)) {
+        renamed.set(newId, oldId)
+        restated.add(oldId)
+      }
+    }
   }
+  if (renamed.size === 0) return { batch, restated }
+  return {
+    batch: {
+      facts: batch.facts.map((fact) => renamed.has(fact.id) ? { ...fact, id: renamed.get(fact.id) ?? fact.id } : fact),
+      relations: batch.relations.map((relation) => ({
+        ...relation,
+        subjectFactId: renamed.get(relation.subjectFactId) ?? relation.subjectFactId,
+        objectFactId: renamed.get(relation.objectFactId) ?? relation.objectFactId,
+      })),
+    },
+    restated,
+  }
+}
+
+/** The quotes of a stored `facts.sources` value; anything else in it is ignored. */
+function quotedSources(sources: unknown): readonly { readonly quote?: string }[] {
+  if (!Array.isArray(sources)) return []
+  return sources.flatMap((source: unknown) => {
+    const quote = typeof source === "object" && source !== null ? (source as { readonly quote?: unknown }).quote : undefined
+    return typeof quote === "string" ? [{ quote }] : []
+  })
 }
 
 /**
@@ -757,7 +790,7 @@ async function versionText(engine: Engine, versionId: string): Promise<string | 
  * and whose quotes are no longer in the text (no live provenance row on this entry: `reconcileEntryMemoriesOnPublish`
  * marked them stale), is written under a new id derived from the version, so the old fact is dropped and paired with
  * it by `editReplacements`. A fact whose quote still stands keeps its id (a rewording of a sentence that did not
- * change).
+ * change), and so does one `withCarriedIdentities` paired by its unchanged quotes (`restated`).
  */
 async function withFreshIdentitiesForRewrites(
   engine: Engine,
@@ -765,8 +798,9 @@ async function withFreshIdentitiesForRewrites(
   versionId: string,
   previousIds: readonly string[],
   batch: DurableExtractionBatch,
+  restated: ReadonlySet<string> = new Set(),
 ): Promise<DurableExtractionBatch> {
-  const reused = batch.facts.filter((fact) => fact.status !== "deleted" && previousIds.includes(fact.id))
+  const reused = batch.facts.filter((fact) => fact.status !== "deleted" && previousIds.includes(fact.id) && !restated.has(fact.id))
   if (reused.length === 0) return batch
   const rows = await engine.db.query<{ readonly id: string; readonly statement: string }>(
     `SELECT f.id, f.statement FROM facts f
@@ -976,10 +1010,13 @@ export async function writeEntryDistillation(
     "SELECT fact_ids FROM entry_distillations WHERE tenant = $1 AND entry_id = $2",
     [engine.tenant, input.entryId],
   )
-  const carried = await withCarriedIdentities(engine, known.rows[0]?.fact_ids ?? [], input.batch)
+  const carried = await withCarriedIdentities(
+    engine, known.rows[0]?.fact_ids ?? [], input.batch,
+    input.keepEditHistory === true ? () => versionText(engine, input.versionId) : undefined,
+  )
   const batch = input.keepEditHistory === true
-    ? await withFreshIdentitiesForRewrites(engine, input.entryId, input.versionId, known.rows[0]?.fact_ids ?? [], carried)
-    : carried
+    ? await withFreshIdentitiesForRewrites(engine, input.entryId, input.versionId, known.rows[0]?.fact_ids ?? [], carried.batch, carried.restated)
+    : carried.batch
   const live = batch.facts.filter((fact) => fact.status !== "deleted")
   const unsuppressed = entry === undefined ? live : await withoutSuppressedFacts(engine, { id: input.entryId, ...entry }, live)
   const forgotten = input.keepWithdrawn === true && entry !== undefined

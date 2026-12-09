@@ -297,7 +297,8 @@ class Conversations(Resource):
         ``messages`` are ``{"role", "content"}`` the way chat APIs write them, and ``session_id`` is your id for
         the conversation. The same as ``mb.entries.ingest({"kind": "conversation", ...})``. ``wait`` holds the
         response up to that many seconds (at most 10) for processing; otherwise follow the receipt's
-        ``job_id``. Sending the same batch twice makes two Entries: pass ``idempotency_key`` when you retry.
+        ``job_id``. Sending a batch identical to one this key already stored in the Space returns the stored Entry's receipt
+        with ``deduplicated: True`` instead of a second Entry; ``idempotency_key`` is still checked first.
 
         ``memory_output_language`` (``en``, ``zh-CN``, ``pt-BR``...) has the memories written in that language.
         ``wait_for_memories`` holds the response up to that many seconds (at most 30) until the batch is distilled:

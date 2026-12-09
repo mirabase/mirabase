@@ -13,13 +13,16 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 
 To work on Mirabase itself, use the source stack instead (`pnpm install`, then `pnpm dev:stack` and `eval "$(scripts/dev/stack.sh env)"`, on `http://127.0.0.1:4379`); [Projects](#projects) lists the `.env.dev` step it needs first.
 
+The projects' `.env.example` files point at the starter (`http://127.0.0.1:4010`); with the source stack, change
+`MIRABASE_API_URL` to `http://127.0.0.1:4379`.
+
 ## Quickstart scripts
 
 | File | What it shows |
 |---|---|
 | `quickstart.sh` | The whole quickstart with curl and jq: versions, diff, revert, a branch merged into main, search, answer (`bash examples/quickstart.sh`; without an LLM the answer step prints `answer_not_configured`) |
-| `quickstart.mjs` | Write, conditional edit, revert and search with the TypeScript SDK (`pnpm --filter @mirabase/sdk build && node examples/quickstart.mjs`) |
-| `quickstart.py` | The same with the Python SDK (`pip install ./sdk-python && python3 examples/quickstart.py`) |
+| `quickstart.mjs` | Write, conditional edit, revert and search with the TypeScript SDK (`npm install --prefix examples --no-save --no-package-lock @mirabase/sdk`, then `node examples/quickstart.mjs`; without that package it uses the SDK built from this checkout) |
+| `quickstart.py` | The same with the Python SDK (`pip install mirabase && python3 examples/quickstart.py`) |
 | `mcp.json` | An MCP client configuration for the starter (`http://127.0.0.1:4010`; use `4379` for the source stack) |
 
 ## Projects

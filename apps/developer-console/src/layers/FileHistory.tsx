@@ -1,15 +1,16 @@
 /**
  * The file layer, made visible: one file's versions (who wrote each, which operation, partial edit or full rewrite and
  * how much changed when the API says), and the Space's most recent changes. Versions come from the source dossier
- * (`GET /v2/entries/{id}/dossier`, session-readable where the deployment has the knowledge map).
+ * (`GET /v2/entries/{id}/dossier`, session-readable where the deployment has the knowledge map); without it, from the
+ * file's own version list (`GET /v2/entries/{id}/versions`), which says when and how but not who.
  */
 import { useEffect, useMemo, useState } from "react"
 
 import type { Api } from "../api.ts"
-import { isUnavailable, knowledgeApi, type Dossier } from "../knowledge-api.ts"
+import { isUnavailable, knowledgeApi } from "../knowledge-api.ts"
 import type { Entry } from "../space-data.ts"
 import { ErrorNote, formatDateTime, useErrorText } from "../ui.tsx"
-import { historySteps, recentChanges, recordsWriteKind } from "./file-history.ts"
+import { historyOfDossier, historyOfListedVersions, historySteps, recentChanges, recordsWriteKind, type FileHistoryData } from "./file-history.ts"
 import { useLayerText } from "./strings.ts"
 import "./layers.css"
 
@@ -17,25 +18,35 @@ export function FileHistory({ api, entryId }: { readonly api: Api; readonly entr
   const { l, language } = useLayerText()
   const client = useMemo(() => knowledgeApi(api), [api])
   const errorText = useErrorText()
-  const [dossier, setDossier] = useState<Dossier | { readonly failed: string } | undefined>(undefined)
+  const [history, setHistory] = useState<FileHistoryData | { readonly failed: string } | undefined>(undefined)
   const [opened, setOpened] = useState<string | undefined>(undefined)
   useEffect(() => {
     let stopped = false
-    setDossier(undefined)
+    setHistory(undefined)
+    const failed = (caught: unknown) => { if (!stopped) setHistory({ failed: isUnavailable(caught) ? "" : errorText(caught) }) }
     client.dossier(entryId).then(
-      (found) => { if (!stopped) setDossier(found) },
-      (caught: unknown) => { if (!stopped) setDossier({ failed: isUnavailable(caught) ? "" : errorText(caught) }) },
+      (found) => { if (!stopped) setHistory(historyOfDossier(found)) },
+      (caught: unknown) => {
+        if (stopped) return
+        // No dossier on this deployment (no knowledge map, as on the starter): the file's own version list still has
+        // the history, without who wrote each version.
+        if (!isUnavailable(caught)) { failed(caught); return }
+        client.versions(entryId).then(
+          (page) => { if (!stopped) setHistory(historyOfListedVersions(page.data, page.next_cursor !== undefined)) },
+          failed,
+        )
+      },
     )
     return () => { stopped = true }
   }, [client, entryId, errorText])
-  if (dossier === undefined) return <p className="small muted" role="status">{l("fh.loading")}</p>
-  if ("failed" in dossier) return dossier.failed === "" ? <p className="small muted">{l("fh.unavailable")}</p> : <ErrorNote>{dossier.failed}</ErrorNote>
-  const versions = dossier.stored_by.data
+  if (history === undefined) return <p className="small muted" role="status">{l("fh.loading")}</p>
+  if ("failed" in history) return history.failed === "" ? <p className="small muted">{l("fh.unavailable")}</p> : <ErrorNote>{history.failed}</ErrorNote>
+  const versions = history.versions
   const steps = [...historySteps(versions)].reverse()
   const legend = recordsWriteKind(versions)
   return (
     <section className="fh" aria-labelledby={`fh-${entryId}`}>
-      <h4 id={`fh-${entryId}`} className="fh-title">{l("fh.title")}<span className="num">{dossier.stored_by.versions}</span></h4>
+      <h4 id={`fh-${entryId}`} className="fh-title">{l("fh.title")}<span className="num">{history.olderNotListed ? `${String(history.total)}+` : history.total}</span></h4>
       <ol className="fh-steps">
         {steps.map((step) => {
           const who = [step.by, step.client].filter((part) => part !== undefined).join(" · ")
@@ -71,7 +82,9 @@ export function FileHistory({ api, entryId }: { readonly api: Api; readonly entr
           )
         })}
       </ol>
-      {dossier.stored_by.versions > versions.length && <p className="small muted">{l("fh.more", { n: dossier.stored_by.versions - versions.length })}</p>}
+      {history.olderNotListed && (history.total > versions.length
+        ? <p className="small muted">{l("fh.more", { n: history.total - versions.length })}</p>
+        : <p className="small muted">{l("fh.older")}</p>)}
       {legend && (
         <ul className="fh-legend small muted">
           <li><span className="fh-node" data-write="patch" aria-hidden="true" />{l("fh.legend.patch")}</li>

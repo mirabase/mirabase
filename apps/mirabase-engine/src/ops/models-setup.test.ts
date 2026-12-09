@@ -1,7 +1,7 @@
 import { expect, test } from "vitest"
 
 import {
-  contextProbePrompt, envLine, managedNames, ollamaChatModels, ollamaChoice, ollamaContextVerdict, ollamaEffort, parsePresets, presetChoice,
+  contextProbePrompt, envLine, managedNames, ollamaChatModels, ollamaChoice, ollamaContextVerdict, ollamaEffort, ollamaModelNamed, parsePresets, presetChoice,
   rewriteEnvFile, settingsOf, standInChoice, EARLIER_FILES_NOTE, earlierFilesNote,
 } from "./models-setup.js"
 
@@ -105,6 +105,16 @@ test("Ollama: chat models largest first without embedding models; thinking off f
     ["LLM_BASE_URL", "http://host.docker.internal:11434/v1"], ["LLM_MODEL", "qwen3:8b"], ["LLM_API_KEY", "local"],
     ["LLM_REASONING_EFFORT", "none"], ["LLM_JSON_RESPONSE_FORMAT", "json_object"],
   ])
+})
+
+test("Ollama: a name without a tag is the :latest model, as for 'ollama run'", () => {
+  const models = [{ name: "qwen2.5:latest", millions: 494 }, { name: "qwen3:8b", millions: 8200 }, { name: "host:5000/team/m:latest", millions: 0 }]
+  expect(ollamaModelNamed(models, "qwen2.5")?.name).toBe("qwen2.5:latest")
+  expect(ollamaModelNamed(models, "qwen2.5:latest")?.name).toBe("qwen2.5:latest")
+  expect(ollamaModelNamed(models, "qwen3")).toBeUndefined()
+  expect(ollamaModelNamed(models, "qwen3:8b")?.name).toBe("qwen3:8b")
+  expect(ollamaModelNamed(models, "qwen2.5:7b")).toBeUndefined()
+  expect(ollamaModelNamed(models, "host:5000/team/m")?.name).toBe("host:5000/team/m:latest")
 })
 
 test("the context probe is about 6,000 tokens of plain words after a nonce", () => {

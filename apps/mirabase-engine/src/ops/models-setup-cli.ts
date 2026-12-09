@@ -21,7 +21,7 @@ import { dirname, join } from "node:path"
 import { safeErrorText } from "../observability/redaction.js"
 import { checkModels, formatModelRows } from "./models-check.js"
 import {
-  contextProbePrompt, managedNames, ollamaChatModels, ollamaChoice, ollamaContextVerdict, ollamaEffort, parsePresets,
+  contextProbePrompt, managedNames, ollamaChatModels, ollamaChoice, ollamaContextVerdict, ollamaEffort, ollamaModelNamed, parsePresets,
   presetChoice, rewriteEnvFile, settingsOf, earlierFilesNote, standInChoice, STAND_IN_PROVIDER, STAND_IN_SETUP_NOTICE,
   STAND_IN_STARTER_ONLY, type PresetsFile, type SetupChoice,
 } from "./models-setup.js"
@@ -99,13 +99,14 @@ Set a provider's key in your shell and pass it with -e and the variable's name, 
   const models = ollamaChatModels(tags)
   const model = requested ?? models[0]?.name
   if (model === undefined) throw new SetupError("Ollama has no chat model: 'ollama pull qwen3:8b' first")
-  const size = models.find((entry) => entry.name === model)
+  const size = ollamaModelNamed(models, model)
   if (size === undefined) throw new SetupError(`Ollama has no model named ${model} (it has: ${models.map((entry) => entry.name).join(", ")})`)
-  if (size.millions > 0 && size.millions < 7000) console.log(`${model} is smaller than 7B parameters: memories often come back malformed`)
-  const show = await fetchJson(`${ollamaUrl}/api/show`, { method: "POST", body: JSON.stringify({ model }) }, 10_000).catch(() => ({}))
-  await checkOllamaContext(ollamaUrl, model)
+  const named = size.name
+  if (size.millions > 0 && size.millions < 7000) console.log(`${named} is smaller than 7B parameters: memories often come back malformed`)
+  const show = await fetchJson(`${ollamaUrl}/api/show`, { method: "POST", body: JSON.stringify({ model: named }) }, 10_000).catch(() => ({}))
+  await checkOllamaContext(ollamaUrl, named)
   const port = new URL(ollamaUrl).port || "11434"
-  return ollamaChoice(`http://host.docker.internal:${port}/v1`, model, ollamaEffort(model, show), stack)
+  return ollamaChoice(`http://host.docker.internal:${port}/v1`, named, ollamaEffort(named, show), stack)
 }
 
 function keyOf(env: NodeJS.ProcessEnv, names: readonly string[]): { readonly name: string; readonly key: string } | undefined {

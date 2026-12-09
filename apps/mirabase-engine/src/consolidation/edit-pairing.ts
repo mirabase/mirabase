@@ -283,3 +283,78 @@ export function pairEditReplacements(
   greedy(fallback, pairs, taken)
   return pairs
 }
+
+/** Share of two quotes' ranges in the text from which a new fact restates a previous one. */
+const RESTATEMENT_OVERLAP = 0.5
+
+/** The ranges every quote of a fact covers in a text, or undefined when a quote is missing or not found. */
+function spansIn(fact: EditFact, text: string, collapsed: Collapsed): readonly (readonly [number, number])[] | undefined {
+  const quotes = quotesOf(fact)
+  if (quotes.length === 0) return undefined
+  const spans: (readonly [number, number])[] = []
+  for (const quote of quotes) {
+    const span = locate(text, collapsed, quote)
+    if (span === undefined) return undefined
+    spans.push(span)
+  }
+  return spans
+}
+
+/** Characters covered by a set of ranges. */
+function covered(spans: readonly (readonly [number, number])[]): ReadonlySet<number> {
+  const out = new Set<number>()
+  for (const [start, end] of spans) for (let index = start; index < end; index += 1) out.add(index)
+  return out
+}
+
+/**
+ * Pairs the facts a file's previous distillation yielded with new facts that say the same thing about sentences that
+ * did not change, so the memory keeps its id when the file is distilled again. Without it, a sentence that
+ * survived an edit word for word came back under a new memory id, and the old id returned 404.
+ *
+ * A real model distils the whole file again, rewords every statement and numbers its facts afresh, so neither the id
+ * nor the statement is stable. The quotes are: a new fact restates a previous one when, in the new text,
+ *
+ * - every quote of both is found (a previous fact with a quote gone is an edited value, `pairEditReplacements`),
+ * - every quote of the new fact overlaps a quote of the previous one (it cites nothing the previous fact did not),
+ * - the quoted ranges overlap by at least half of their union, and the kinds are the same.
+ *
+ * The largest overlap is taken first, then the more alike statements; each fact at most once. Returns new id →
+ * previous id.
+ */
+export function pairUnchangedRestatements(
+  previous: readonly EditFact[],
+  fresh: readonly EditFact[],
+  text: string,
+): ReadonlyMap<string, string> {
+  const collapsed = collapse(text)
+  const olds = previous.flatMap((fact) => {
+    const spans = spansIn(fact, text, collapsed)
+    return spans === undefined ? [] : [{ fact, spans, chars: covered(spans) }]
+  })
+  if (olds.length === 0) return new Map()
+  const candidates: { readonly oldId: string; readonly newId: string; readonly overlap: number; readonly alike: number }[] = []
+  for (const next of fresh) {
+    const spans = spansIn(next, text, collapsed)
+    if (spans === undefined) continue
+    const chars = covered(spans)
+    for (const old of olds) {
+      if (old.fact.kind !== next.kind) continue
+      if (!spans.every(([start, end]) => old.spans.some(([from, to]) => start < to && from < end))) continue
+      let shared = 0
+      for (const index of chars) if (old.chars.has(index)) shared += 1
+      const overlap = shared / (chars.size + old.chars.size - shared)
+      if (overlap < RESTATEMENT_OVERLAP) continue
+      candidates.push({ oldId: old.fact.id, newId: next.id, overlap, alike: bigramSimilarity(old.fact.statement, next.statement) })
+    }
+  }
+  candidates.sort((a, b) => b.overlap - a.overlap || b.alike - a.alike || a.oldId.localeCompare(b.oldId) || a.newId.localeCompare(b.newId))
+  const pairs = new Map<string, string>()
+  const taken = new Set<string>()
+  for (const candidate of candidates) {
+    if (pairs.has(candidate.newId) || taken.has(candidate.oldId)) continue
+    pairs.set(candidate.newId, candidate.oldId)
+    taken.add(candidate.oldId)
+  }
+  return pairs
+}

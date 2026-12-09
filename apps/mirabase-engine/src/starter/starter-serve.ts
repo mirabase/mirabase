@@ -1,10 +1,7 @@
-import type { Client } from "pg"
-
 import { bindDbToScope } from "@mirabase/database"
 
 import { resolveStorageLayout } from "../bootstrap/runtime-boundary.js"
 import { resolveEngineRoles } from "../bootstrap/runtime-role.js"
-import { advisoryLockKey } from "../db/advisory-lock.js"
 import { resolveMigrationPgConfig, resolveRuntimePgConfig } from "../db/db-config.js"
 import { connectPgClient, createClientDb } from "../db/db-pg.js"
 import { EngineError } from "../engine-error.js"
@@ -12,6 +9,7 @@ import { migrateToLatestForRuntime } from "../migrations/deploy.js"
 import { ensureDeveloperAuditIndexes } from "../ops/developer-audit-indexes.js"
 import { bootstrapDeveloperTenant } from "../ops/developer-bootstrap.js"
 import { STAND_IN_MODEL } from "../ops/models-check.js"
+import { holdSingleReplicaLock, type SingleReplicaLock } from "./single-replica-lock.js"
 import { engineLine, staleImageWarning, type CheckoutComparison, type EngineBuild } from "./starter-build.js"
 import {
   applySecrets,
@@ -40,35 +38,19 @@ import { withoutTrailingSlashes } from "../requests/developer-public-url.js"
 
 export const STARTER_TENANT_ENV = "MIRABASE_STARTER_TENANT"
 const DEFAULT_TENANT = "local"
-const LOCK_PARTS = ["mirabase", "starter-single-replica"] as const
 
 export type StarterPrepared = {
   readonly credentials: StarterCredentials | undefined
   /** True when this start opened the tenant: the key is printed only then. */
   readonly openedTenant: boolean
-  /** Holds the single-replica lock; closed when the process exits. */
-  readonly lockClient: Client
+  /** Holds the single-replica lock; released when the process exits. */
+  readonly lock: SingleReplicaLock
 }
 
 export function starterApiUrl(env: NodeJS.ProcessEnv): string {
   const configured = env["MIRABASE_PUBLIC_BASE_URL"]?.trim()
   if (configured !== undefined && configured !== "") return withoutTrailingSlashes(configured)
   return `http://127.0.0.1:${env["MIRABASE_PORT"]?.trim() || "4010"}`
-}
-
-async function holdSingleReplicaLock(env: NodeJS.ProcessEnv): Promise<Client> {
-  const client = await connectPgClient({ ...resolveMigrationPgConfig(env), applicationName: "mirabase-starter-lock" })
-  const result = await client.query<{ readonly held: boolean }>("SELECT pg_try_advisory_lock($1::bigint) AS held", [
-    advisoryLockKey(LOCK_PARTS),
-  ])
-  if (result.rows[0]?.held !== true) {
-    await client.end()
-    throw new Error(
-      "another starter engine is already running against this database; the starter runs one replica. "
-        + "For more than one replica use the production Compose file or the Helm chart (docs/self-hosting.md)",
-    )
-  }
-  return client
 }
 
 async function openLocalTenant(env: NodeJS.ProcessEnv, stateDir: string): Promise<StarterCredentials | undefined> {
@@ -112,7 +94,7 @@ export async function prepareStarter(env: NodeJS.ProcessEnv = process.env): Prom
   }
   const storage = resolveStorageLayout(env)
   const stateDir = starterStateDir(storage.root)
-  const lockClient = await holdSingleReplicaLock(env)
+  const lock = await holdSingleReplicaLock(resolveMigrationPgConfig(env))
   try {
     const { secrets, created } = await loadOrCreateSecrets(stateDir)
     applySecrets(env, secrets)
@@ -122,11 +104,11 @@ export async function prepareStarter(env: NodeJS.ProcessEnv = process.env): Prom
     console.log(`[starter] database at migration ${run.latestVersion} (applied ${run.applied} now)`)
 
     const existing = await readCredentials(stateDir)
-    if (existing !== undefined) return { credentials: existing, openedTenant: false, lockClient }
+    if (existing !== undefined) return { credentials: existing, openedTenant: false, lock }
     const opened = await openLocalTenant(env, stateDir)
-    return { credentials: opened, openedTenant: opened !== undefined, lockClient }
+    return { credentials: opened, openedTenant: opened !== undefined, lock }
   } catch (error) {
-    await lockClient.end().catch(() => undefined)
+    await lock.close()
     throw error
   }
 }

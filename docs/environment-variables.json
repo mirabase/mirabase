@@ -1334,7 +1334,7 @@
       "default": "\"on\""
     },
     "MIRABASE_TOP_K": {
-      "description": "Default number of retrieval results when the caller gives no `top_k`; integer from 1 to 50.",
+      "description": "Default number of passages an internal retrieval step keeps when its caller sets none; integer from 1 to 50. It is not a request field: `POST /v2/retrieval/search` takes `limit` (default 20), and a request with `top_k` is refused with 422.",
       "default": "8"
     },
     "MIRABASE_TRUSTED_EDGE": {

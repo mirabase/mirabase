@@ -56,7 +56,11 @@ check_docker() {
       *) die "Docker is not installed: install Docker Engine and its Compose plugin for your distribution (https://docs.docker.com/engine/install/: the docker-ce and docker-compose-plugin packages) and run this again" ;;
     esac
   fi
-  if ! error=$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null </dev/null); then
+  # Some Docker builds (Debian's docker.io 26) exit 0 when they cannot reach the daemon and print an empty version:
+  # an empty version is a failure too, and the second call collects the error text.
+  if ! server_version=$(docker info --format '{{.ServerVersion}}' 2>/dev/null </dev/null) || [ -z "$server_version" ]; then
+    error=$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null </dev/null || true)
+    [ -n "$error" ] || error="it reported no server version"
     case "$(printf '%s' "$error" | tr '[:upper:]' '[:lower:]')" in
       *"permission denied"*)
         die "Docker is running, but this user may not use its socket (permission denied). Add the user to the docker group with 'sudo usermod -aG docker \$USER', then log out and back in (or run 'newgrp docker') and run this again. Membership of that group is equivalent to root; rootless Docker avoids that: https://docs.docker.com/engine/security/rootless/"

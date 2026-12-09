@@ -2,9 +2,10 @@
 # The quickstart as one script: write, read, edit with If-Match, versions, diff, revert, a branch merged into main,
 # search, and (with an LLM configured) an answer that cites the reverted version. Needs curl and jq.
 #
-#   eval "$(scripts/dev/stack.sh env)" && examples/quickstart.sh
+#   eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)" && examples/quickstart.sh
+# (with the source stack: eval "$(scripts/dev/stack.sh env)").
 set -euo pipefail
-: "${MIRABASE_API_URL:?set MIRABASE_API_URL (eval \"\$(scripts/dev/stack.sh env)\")}"
+: "${MIRABASE_API_URL:?set MIRABASE_API_URL (examples/README.md, Before you start)}"
 : "${MIRABASE_API_KEY:?set MIRABASE_API_KEY}"
 AUTH=(-H "Authorization: Bearer $MIRABASE_API_KEY")
 SPACE_ID=${SPACE_ID:-default}

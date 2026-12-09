@@ -1,6 +1,6 @@
 # SDKs and CLI
 
-Use Mirabase from TypeScript, Python, Go, the command line and Claude Code. The SDKs and the CLI use the `/v2` API; the Claude Code plugin connects over `/mcp`. All of them see the same files and versions. They read a tenant API key from `MIRABASE_API_KEY` and the address from `MIRABASE_API_URL`; the TypeScript and Python SDKs also take both as options (`apiKey` / `api_key`, `baseUrl` / `base_url`). The released SDKs install with `npm install @mirabase/sdk`, `pip install mirabase` and `go get github.com/mirabase/mirabase/sdk-go@v0.11.0`; the steps below build them from this checkout instead.
+Use Mirabase from TypeScript, Python, Go, the command line and Claude Code. The SDKs and the CLI use the `/v2` API; the Claude Code plugin connects over `/mcp`. All of them see the same files and versions. They read a tenant API key from `MIRABASE_API_KEY` and the address from `MIRABASE_API_URL`; the TypeScript and Python SDKs also take both as options (`apiKey` / `api_key`, `baseUrl` / `base_url`). The released SDKs install with `npm install @mirabase/sdk`, `pip install mirabase` and `go get github.com/mirabase/mirabase/sdk-go@v0.11.1`; the steps below build them from this checkout instead.
 For the [starter](self-hosting.md#starter), run `eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"` from the repository root in the shell that runs your client (`http://127.0.0.1:4010`); for the one-machine Compose stack, `eval "$(./scripts/self-host.sh client-env)"` (`http://127.0.0.1:4010`); for the source stack, `eval "$(scripts/dev/stack.sh env)"` (`http://127.0.0.1:4379`).
 
 ## TypeScript
@@ -98,7 +98,7 @@ The mount logs the branch it works on. Stop it with Ctrl-C, or with `mirabase un
 | Request logs | Recent API requests (metadata only) |
 | Processing | The queue, and per Space how many files are queued, searchable, indexed or failed |
 
-The page never holds the API key. `mirabase web` listens on this machine only (`--host` takes a loopback address), gives each page it serves a one-time token without which its `/api/` paths answer 403, checks the `Host` and `Origin` of every request, and adds the key to the requests it forwards to the engine; cookies are not forwarded. Stop it with Ctrl-C.
+The page never holds the API key. `mirabase web` listens on this machine only (`--addr` takes a loopback address and port; the default is `127.0.0.1:4011`), gives each page it serves a one-time token without which its `/api/` paths answer 403, checks the `Host` and `Origin` of every request, and adds the key to the requests it forwards to the engine; cookies are not forwarded. Stop it with Ctrl-C.
 
 The console is compiled into the CLI. From a checkout, build it first (Node.js 24 and npm):
 

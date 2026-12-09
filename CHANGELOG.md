@@ -23,9 +23,37 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-09
+
+Fixes from the first field test of 0.11.0: the engine, the starter's scripts, examples, console and documentation.
+
+### Breaking changes
+
+None.
+
+### Migrations
+
+None.
+
 ### Changed
 
-- The Compose files (`compose.quickstart.yml`, `docker-compose.yml`) start the published engine image of the release, pinned by digest, instead of building it from the checkout; `MIRABASE_IMAGE=mirabase-engine:local` with `up -d --build` runs an image built locally. The documentation describes the released packages, the installer and the CLI install channels.
+- The Compose files (`compose.quickstart.yml`, `docker-compose.yml`) start the published engine image of the release instead of building it from the checkout (`main` pins it by digest); `MIRABASE_IMAGE=mirabase-engine:local` with `up -d --build` runs an image built locally. The documentation describes the released packages, the installer and the CLI install channels.
+- The examples' `.env.example` files point at the starter (`http://127.0.0.1:4010`) instead of the source stack (4379), and say how to switch. `examples/quickstart.mjs` uses the published `@mirabase/sdk` (`npm install --prefix examples --no-save --no-package-lock @mirabase/sdk`) and falls back to an SDK built from the checkout; the Python and shell quickstarts load the starter's address and key.
+- `scripts/setup-models.sh` takes `-p`/`--project-name` for a starter that runs under another Compose project name, as `docker compose -p` does.
+- `POST /v2/spaces/{id}/ingest` with `kind: "conversation"`: a batch identical to one the same writer already stored in the Space (same `session_id`, messages, title, metadata, memory settings and attachments) returns that batch's receipt with the new field `deduplicated: true`, and nothing is written, charged, queued or distilled. A client that retries with a new `Idempotency-Key` after lost responses no longer stores the conversation, and its memories, several times. Texts and URLs are unchanged. Batches stored before 0.11.1 are not matched.
+- `503 answer_not_configured` names the command that connects a model (`./scripts/setup-models.sh` or `./scripts/self-host.sh models`).
+- The README, in all seven languages, starts with the install commands and the Quickstart: let a coding agent set it up, run the installer, or use Mirabase Cloud; connecting an agent, the SDK install table and where to find the full API follow. Why Mirabase is shorter and comes after How it works.
+
+### Fixed
+
+- When a file is edited and distilled again, the memories of sentences that did not change keep their ids, even when the model rewords and renumbers its facts; before, such a memory came back under a new id and the old id returned 404.
+- The starter keeps serving when the database closes the connection that holds its single-replica lock (a database restart, for example); before, the engine exited on an uncaught error. It takes the lock again once the database is back.
+- `scripts/install.sh`, `self-host.sh` and `setup-models.sh` stop at once when Docker's daemon cannot be reached even if `docker info` exits 0, as Debian's `docker.io` package does, instead of reporting 0 GiB of memory and an engine that never became healthy.
+- `self-host.sh doctor` fails when less than 1 GiB of disk is free, warns below what the next step needs, also checks the file system where Docker keeps images and volumes when that is another one, and prints small amounts in MiB instead of "0 GB".
+- `setup-models.sh` and `self-host.sh models` accept an Ollama model named without its tag (`qwen2.5` for `qwen2.5:latest`), as `ollama run` does.
+- The console's file history falls back to the file's own version list on a deployment without the knowledge map, such as the starter, instead of saying that version history is not available.
+- `claude mcp add` in the README, `docs/mcp.md`, `docs/quickstart.md` and the setup steps for coding agents passes `--scope user`; without it the server was available only in the directory where the command ran.
+- Documentation: `mirabase web` takes `--addr`, not `--host`; a self-hosted engine has a console (`mirabase web`); `MIRABASE_TOP_K` is not a request field (search takes `limit`); the README says how to run the TypeScript snippet (ESM); `self-host.sh models` needs `--yes` or `--provider` without a terminal; the migration importer's README shows how to check that memories arrived (a plain search leaves memories out).
 
 ## [0.11.0] - 2026-12-09
 
@@ -101,7 +129,8 @@ A new installation runs every migration once (`node dist/migrate.js`).
 - One-line installer for the starter (`scripts/install.sh`): downloads the latest release without Git, uses its published engine image, starts it, and upgrades an install in place after a backup.
 - Starter deployment (`compose.quickstart.yml`: the engine, PostgreSQL, a stand-in chat model and a small embedding model), local stack for contributors (`pnpm dev:stack`), container image, Docker Compose file for one machine, Helm chart, AWS CloudFormation template, migrations as a separate step, Prometheus metrics.
 
-[Unreleased]: https://github.com/mirabase/mirabase/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/mirabase/mirabase/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/mirabase/mirabase/releases/tag/v0.11.1
 [0.11.0]: https://github.com/mirabase/mirabase/releases/tag/v0.11.0
 [0.11.0-rc.4]: https://github.com/mirabase/mirabase/releases/tag/v0.11.0-rc.4
 [0.11.0-rc.3]: https://github.com/mirabase/mirabase/releases/tag/v0.11.0-rc.3

@@ -56,7 +56,7 @@ To regenerate after adding or removing a variable: `pnpm env:reference`. CI fail
 | `MIRABASE_SOURCE_PROFILES` |  |  | `on` enables source-type profiles, such as episode and fact distillation for chat sources; any other value leaves them off. | `src/engine.ts` |
 | `MIRABASE_SUMMARIZE_CONCURRENCY` | `4` |  | Sections of a long document summarized in parallel; integer from 1 to 8, invalid values fall back to the default. | `src/engine.ts`, `src/ingest/stage-summarize.ts` |
 | `MIRABASE_TENANT` | `"tenant_local"` |  | Default tenant ID the engine process is created with when no tenant override is supplied. | `src/engine.ts` |
-| `MIRABASE_TOP_K` | `8` |  | Default number of retrieval results when the caller gives no `top_k`; integer from 1 to 50. | `src/engine.ts`, `packages/retrieval-policy/src/domain/funnel.ts` |
+| `MIRABASE_TOP_K` | `8` |  | Default number of passages an internal retrieval step keeps when its caller sets none; integer from 1 to 50. It is not a request field: `POST /v2/retrieval/search` takes `limit` (default 20), and a request with `top_k` is refused with 422. | `src/engine.ts`, `packages/retrieval-policy/src/domain/funnel.ts` |
 | `MIRABASE_UPLOAD_ALLOW_VIDEO_MEDIA_TYPE` |  |  | The literal `false` removes video media types from the upload allowlist; any other value leaves video uploads allowed. | `src/engine.ts` |
 
 ## engine/adapters

@@ -8,7 +8,7 @@ import type { DeveloperApiLimits } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { documentReview } from "./document-review.js"
-import { createEntryWithAuthority, type ConversationDirectives, type ConversationReview, type ConversationWriter } from "../entries/entry-create.js"
+import { createEntryWithAuthority, inputHash, type ConversationDirectives, type ConversationReview, type ConversationWriter } from "../entries/entry-create.js"
 import { discardPreparedVersion, prepareVersion, type CaptureInput, type PreparedVersion } from "../entries/entry-version.js"
 import { replaceFreshText, type FreshText } from "../fresh-text/buffer.js"
 import { assertPathlessWrite } from "../paths/write-root.js"
@@ -27,6 +27,7 @@ import { distillAvailability, forAudience, MemoryProcessingSchema, receiptMemory
 import { scopedWriteLabels } from "./key-metadata-scope.js"
 import { assertWriteRoom, fileBytesDigest, FILE_SOURCE_TYPE } from "./file-write.js"
 import { freshTextOf } from "./fresh-text.js"
+import { conversationFingerprint, conversationFingerprintFor, findStoredConversation, recordConversationFingerprint, type StoredConversation } from "./conversation-dedupe.js"
 import { beginOptionalIdempotentCommand, completeOptionalIdempotentCommand } from "../requests/idempotency.js"
 import { acceptedEntryReceipt } from "../entries/entry-store.js"
 import { spaceWriteTransaction } from "./space-write-transaction.js"
@@ -38,9 +39,10 @@ import { assertTenantUsageRoom, chargeSpaceUsage, URL_STORAGE_RESERVATION_BYTES 
  * `POST /v2/spaces/{s}/ingest`: sources without a path.
  *
  * Text takes the same route as files: a capture of kind `bytes` whose `meta.size` is the byte count, which purge uses
- * to refund quota. Content is not deduplicated: one ingest creates one entry and a retry is identified by
+ * to refund quota. Texts and URLs are not deduplicated: one ingest creates one entry and a retry is identified by
  * `Idempotency-Key`. `findWriteDuplicate` may return `needs_confirmation`, a confirmation meant for interactive clients
- * that an API caller cannot answer.
+ * that an API caller cannot answer. A conversation batch identical to one already stored in the Space returns the stored
+ * Entry instead (`conversation-dedupe.ts`; the receipt says `deduplicated: true`).
  *
  * `conversation` is a batch of messages, one entry per batch, rendered by the same function and with the same
  * `source_type` as the evaluation adapter's path. Identity and review differ: it writes `tier=knowledge`, so the source is an ordinary
@@ -166,6 +168,11 @@ export const IngestReceiptSchema = z.object({
     part_index: z.number().int().nonnegative(),
     reason: z.enum(SKIPPED_ATTACHMENT_REASONS),
   }).strict()).optional(),
+  /**
+   * Conversation only, present only when true: the batch was identical to one already stored in the Space, whose Entry,
+   * version, job and attachments these are. Nothing was written or charged (`conversation-dedupe.ts`).
+   */
+  deduplicated: z.literal(true).optional(),
 }).strict()
 
 export type IngestReceipt = Readonly<z.infer<typeof IngestReceiptSchema>>
@@ -272,7 +279,8 @@ export function textPlan(input: Extract<IngestRequest, { kind: "text" }>, env: E
 /**
  * Two batches of one session are not two versions of one document, so `external_id` includes a digest of the batch:
  * `stage-relate.ts` treats equal `external_id`s as a new version, and a later batch would hide the earlier one. It is
- * not part of idempotency; a retry is still identified by `Idempotency-Key`.
+ * not part of idempotency; a retry is still identified by `Idempotency-Key`. Whether a batch duplicates a stored one
+ * is decided by a wider digest (`conversation-dedupe.ts`), which `external_id` only narrows down.
  *
  * Credentials are redacted per message (`conversationBatchText`) and never over the rendered transcript, which would
  * cross message boundaries and swallow the next message's header. So `textPlan` receives the text without
@@ -421,6 +429,24 @@ export async function ingestSource(
   const labels = scopedWriteLabels(auth, ingestLabels(request))
 
   const attachmentPlans = plan.attachments ?? []
+  const dedupe = request.kind !== "conversation" || plan.externalId === undefined ? undefined : {
+    inputHash: inputHash(plan.capture),
+    externalId: plan.externalId,
+    base: conversationFingerprint({
+      sessionId: request.session_id,
+      ...(plan.occurredAt === undefined ? {} : { occurredAt: plan.occurredAt }),
+      contentSha256: plan.capture.kind === "bytes" ? plan.capture.sha256 : "",
+      title: plan.title,
+      labels,
+      memoryExclude: request.memory_exclude === true,
+      ...(plan.memoryInstructions === undefined ? {} : { memoryInstructions: plan.memoryInstructions }),
+      ...(plan.memoryOutputLanguage === undefined ? {} : { memoryOutputLanguage: plan.memoryOutputLanguage }),
+      attachments: attachmentPlans.map((attachment) => ({
+        kind: attachment.kind, sha256: attachment.capture.sha256, filename: attachment.filename, mediaType: attachment.mediaType,
+        messageIndex: attachment.messageIndex, partIndex: attachment.partIndex,
+      })),
+    }),
+  }
 
   const commit = (prepared: PreparedIngest | undefined): Promise<IngestReceipt> => spaceWriteTransaction(scoped, async (tx) => {
     const write = await openEntryWrite(tx, scoped, auth, { access: "write", spaceId })
@@ -433,10 +459,29 @@ export async function ingestSource(
     // A new entry has no path, so a member with a write root cannot write through here; rejected before the original is
     // prepared.
     assertPathlessWrite(write.writer, null)
-    if (prepared === undefined) throw PREPARATION_REQUIRED
-    const review = plan.conversation === true ? await conversationReview(write, auth) : undefined
+    // A batch identical to a stored one returns it, in either pass: the Space lock is held from `openEntryWrite` to commit,
+    // so a concurrent identical batch has either committed (and is found) or waits behind this one.
     // An OAuth connection is usable only at `/mcp`, so its request is an MCP tool call whatever the headers say.
     const viaMcp = command.viaMcp === true || auth.api_key?.oauth !== undefined
+    // Who wrote the batch is part of its identity: computed before the lookup for a conversation, after it otherwise.
+    const review = plan.conversation === true ? await conversationReview(write, auth) : undefined
+    let fingerprint: string | undefined
+    if (dedupe !== undefined && review !== undefined) {
+      fingerprint = conversationFingerprintFor(dedupe.base, {
+        review, directives: conversationDirectives(review, viaMcp), writer: conversationWriter(auth, viaMcp),
+        ...(attachmentPlans.length === 0 ? {} : { attachmentReview: await documentReview(auth, write.writer, write.policy, viaMcp) }),
+      })
+      const stored = await findStoredConversation(tx, auth, {
+        spaceId, inputHash: dedupe.inputHash, externalId: dedupe.externalId, fingerprint,
+        title: plan.title, labels, memoryExclude: request.memory_exclude === true,
+      })
+      if (stored !== undefined) {
+        const body = await storedReceipt(tx, scoped, auth, plan, stored)
+        await completeOptionalIdempotentCommand({ tx, decision, status: 202, body })
+        return body
+      }
+    }
+    if (prepared === undefined) throw PREPARATION_REQUIRED
     // Texts, web pages and the files attached to a batch are document memory (`documentMemory`): whether what is
     // distilled from them takes effect is decided by who wrote them (`cloud-api/document-review.ts`).
     const docReview = await documentReview(auth, write.writer, write.policy, viaMcp)
@@ -501,11 +546,10 @@ export async function ingestSource(
           conversationEntryId: accepted.entry_id, sessionId: plan.sessionId, documentReview: docReview,
         }),
       }),
-      ...(plan.skippedAttachments === undefined ? {} : {
-        attachments_skipped: plan.skippedAttachments.map((skipped) => ({
-          message_index: skipped.messageIndex, part_index: skipped.partIndex, reason: skipped.reason,
-        })),
-      }),
+      ...skippedReceipt(plan),
+    }
+    if (fingerprint !== undefined) {
+      await recordConversationFingerprint(tx, { versionId: accepted.version_id, fingerprint, attachments: body.attachments ?? [] })
     }
     await completeOptionalIdempotentCommand({ tx, decision, status: 202, body })
     return body
@@ -537,12 +581,44 @@ export async function ingestSource(
     await discardAll()
     throw error
   }
-  // A replay answered from the ledger: none of the versions prepared for this attempt were used.
+  // A replay answered from the ledger, or a batch answered with the identical stored one that committed while this one
+  // was preparing: none of the versions prepared for this attempt were used.
   if (body.version_id !== versions[0]?.id) await discardAll()
   return body
 }
 
 type PreparedIngest = { readonly main: PreparedVersion; readonly attachments: readonly PreparedVersion[] }
+
+function skippedReceipt(plan: IngestPlan): Pick<IngestReceipt, "attachments_skipped"> {
+  return plan.skippedAttachments === undefined ? {} : {
+    attachments_skipped: plan.skippedAttachments.map((skipped) => ({
+      message_index: skipped.messageIndex, part_index: skipped.partIndex, reason: skipped.reason,
+    })),
+  }
+}
+
+/**
+ * The receipt of a batch answered with the stored one: that Entry's current version, its parse job and its
+ * attachments, with the memory status it was stored with. `secrets_redacted` and `attachments_skipped` describe this
+ * request, which rendered to the same batch. The route reads `status` and the live memory state on top, as for any
+ * receipt.
+ */
+async function storedReceipt(
+  tx: Transaction, scoped: Engine, auth: AuthContext, plan: IngestPlan, stored: StoredConversation,
+): Promise<IngestReceipt> {
+  return {
+    entry_id: stored.entryId, version_id: stored.versionId, job_id: stored.jobId,
+    knowledge: { state: stored.knowledgeState },
+    ...(stored.memoryExclude || stored.conversationReview === undefined ? {} : { memory_status: stored.conversationReview }),
+    memory: forAudience(receiptMemoryProcessing(distillAvailability(scoped), {
+      memoryExclude: stored.memoryExclude, paused: await tenantDistillPaused(tx, auth.tenant_id),
+    }), auth),
+    ...(plan.secretsRedacted === undefined ? {} : { secrets_redacted: plan.secretsRedacted }),
+    ...(stored.attachments.length === 0 ? {} : { attachments: [...stored.attachments] }),
+    ...skippedReceipt(plan),
+    deduplicated: true,
+  }
+}
 
 type AttachmentReceipt = NonNullable<IngestReceipt["attachments"]>[number]
 

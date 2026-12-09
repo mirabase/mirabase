@@ -113,8 +113,9 @@ type ingestConversation struct {
 	MemoryExclude      *bool                 `json:"memory_exclude,omitempty"`
 }
 
-// Add stores a batch of chat messages as one Entry; memories are distilled from it afterwards. Sending the same
-// batch twice from two processes makes two Entries: pass [WithIdempotencyKey] when you retry across processes.
+// Add stores a batch of chat messages as one Entry; memories are distilled from it afterwards. A batch identical to
+// one this key already stored in the Space returns the stored Entry's receipt with Deduplicated set instead of a second Entry;
+// [WithIdempotencyKey] is still checked first.
 func (s *ConversationsService) Add(ctx context.Context, messages []ConversationMessage, params ConversationAddParams, opts ...RequestOption) (*IngestReceipt, error) {
 	if params.SessionID == "" {
 		return nil, configError("missing_session_id", "ConversationAddParams.SessionID is required.", "fix_request")

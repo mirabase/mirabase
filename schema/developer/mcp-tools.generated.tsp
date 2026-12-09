@@ -828,7 +828,7 @@ namespace MirabaseDev {
     #{
       name: "mira.conversation.ingest",
       title: "Store conversation",
-      description: "Saves messages as one Entry and distills memories. Call when a task ends or before compaction unless a plugin saves chat. Send only new messages with same session_id; no tool output or secrets. Forget requests become proposals: ask the user, then call mira.memory.forget.",
+      description: "Saves messages as one Entry and distills memories; resending returns it. Call at task end or before compaction unless a plugin saves chat. Send only new messages, same session_id; no tool output or secrets. Forget requests become proposals: ask the user, then call mira.memory.forget.",
       annotations: #{
         title: "Store conversation",
         readOnlyHint: false,

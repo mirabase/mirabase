@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-# spec sha256 fb1873f583e46f4b0d176d4360ff2a28090cc4f70134f89985ecb847f4e03271
+# spec sha256 c40e571823e7e8031d7af4e280c6be2fae7508fa85c572da41272a8fdd3c0441
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -1757,6 +1757,14 @@ class IngestConversation(TypedDict):
     20 MiB of them in total. A larger attachment returns 413 `payload_too_large`; an unsupported type, bytes that are
     not the declared type, or data that is not a base64 `data:` URL returns 422, and nothing is stored.
     `redact_secrets` covers the message text, not the bytes of attachments.
+    
+    A batch identical to one already stored in the Space is not stored again: the response is that batch's receipt
+    (its Entry, current version, job and attachments) with `deduplicated: true`, and nothing is written or charged.
+    Identical means sent by the same caller (the same key, over the same REST or MCP path, with the same review of
+    its memories) with the same `session_id`, messages and message times, `title`, `metadata`, `memory_exclude`,
+    `memory_instructions`, `memory_output_language` and attachment bytes; and the stored Entry still has that title,
+    metadata and `memory_exclude`, and is one you can read now, not in the trash and not superseded. Anything else is
+    a new Entry. `Idempotency-Key` is still checked first.
     """
     kind: Required[Literal["conversation"]]
     session_id: Required[str]
@@ -1771,7 +1779,8 @@ class IngestConversation(TypedDict):
 
 class IngestReceipt(TypedDict):
     """What `ingest` answers with: the Entry and version it created, the job that processes them, and how far the Entry
-    is searchable already.
+    is searchable already. For a conversation batch identical to one already stored, the stored batch's Entry,
+    version, job and attachments, with `deduplicated: true`.
     """
     entry_id: Required[Id]
     version_id: Required[Id]
@@ -1783,6 +1792,7 @@ class IngestReceipt(TypedDict):
     secrets_redacted: NotRequired[int]
     attachments: NotRequired[list[IngestAttachment]]
     attachments_skipped: NotRequired[list[IngestSkippedAttachment]]
+    deduplicated: NotRequired[Literal[True]]
     status: NotRequired[WriteStatus]
 
 

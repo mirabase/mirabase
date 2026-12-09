@@ -9,115 +9,133 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase 是开源的 Agentic Dropbox：一款引擎，为 AI Agent 提供文件系统、知识库和长期记忆**，不必再把记忆服务、文件存储和 RAG 流水线拼接在一起。Agent 通过 REST 或 MCP 写入文件和对话。Mirabase 为每次写入生成版本、建立检索索引，并提取记忆；每条记忆都会标明所依据的文件版本和原句，并随文件改动而更新（[与同类产品对比](https://mirabase.io/compare)）。
+**Mirabase 是开源的 Agentic Dropbox：一款引擎，为 AI Agent 提供文件系统、知识库和长期记忆。** 它可以取代拼接在一起的记忆服务、文件存储和 RAG 流水线。Agent 通过 REST 或 MCP 写入文件和对话。每次写入都会生成版本并建立检索索引；提取出的每条记忆都会标明所依据的文件版本和原句，并随文件改动而更新（[与同类产品对比](https://mirabase.io/compare)）。
 
-<img alt="短片：launch.md 写入第 1 版后立即可被检索；从中提取的事实和记忆都引用第 1 版。把周五改成周一后，未变化的记忆迁移到第 2 版，关于周五的那条记忆被替换，因此“什么时候发布”的答案是周一，并引用 launch.md 第 2 版。" src="docs/assets/films/05-files-to-memory.gif" width="820">
+上下文编译器在 token 预算内返回任务所需的内容：在一项 LoCoMo 测试中，输入 token 比传入整个对话减少 82%，准确率为后者的 96%（[基准评测](#基准评测)）。Mirabase 既可以运行在你自己的基础设施上，也可以使用托管版 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)。
 
-在短片中，`launch.md` 写入第 1 版后立即可被检索，从中提取的事实和记忆都引用第 1 版。把“Friday”改成“Monday”后，未变化的记忆迁移到第 2 版，关于“Friday”的那条记忆被替换，因此“When do we ship?”的答案是“Monday”，并引用 `launch.md` 第 2 版。
+| 安装内容 | 命令 | 前提条件 |
+| --- | --- | --- |
+| 引擎（安装在本机） | `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh \| sh` | Docker（[快速开始](#快速开始)） |
+| 编码 Agent 中的 MCP | `npx @mirabase/mcp install` | Node.js 22 或更高版本；Mirabase Cloud 密钥，或用 `--api-url` 指向你自己的引擎（[详情](docs/mcp.md#all-clients-on-this-machine)） |
+| SDK | `npm install @mirabase/sdk` · `pip install mirabase` | 运行中的引擎或 Mirabase Cloud 密钥（[在代码中使用](#在代码中使用)） |
+| CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 或 Linux；运行中的引擎或 Mirabase Cloud 密钥（[CLI](docs/sdks.md#cli)） |
 
-单次调用上下文编译器，即可在 token 预算内返回任务所需的内容：在一项 LoCoMo 测试中，输入 token 比传入整个对话减少 82%，准确率为后者的 96%（[基准评测](#基准评测)）。Mirabase 既可以运行在你自己的基础设施上，也可以使用托管版 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)；它面向需要保存工作文件、并在多次会话之间记住决定的 Agent。
-
-| 你想要 | 从这里开始 |
-| --- | --- |
-| 让 Claude Code 或 Codex 跨会话记住内容 | [mirabase/skills](https://github.com/mirabase/skills)：Claude Code 插件，并提供适用于 Codex 的 `AGENTS.md` 小节 |
-| 基于 API 构建 Agent | 先看[快速开始](#快速开始)，再看[在代码中使用](#在代码中使用) |
-| 不想自己运行服务器 | 托管版 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)：在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 登录并创建 API 密钥 |
-| 部署到自己的基础设施 | [自托管](docs/self-hosting.md) |
-| 从 Mem0、Zep 或 Letta 迁移 | [@mirabase/migrate](integrations/migrate/)（早期版本）：导入你从这些服务导出或保存的 JSON |
-| 在 Mirabase Cloud 与自己的服务器之间迁移 | 文件可通过 Space 导出和导入迁移（两者之间尚未做端到端测试）；记忆和版本历史不会随之迁移（[迁移范围](docs/editions.md#moving-data-between-deployments)） |
+[快速开始](#快速开始) · [接入 Agent](#接入-agent) · [在代码中使用](#在代码中使用) · [工作原理](#工作原理) · [基准评测](#基准评测) · [部署](#部署) · [Mirabase Cloud](#mirabase-cloud) · [文档](docs/README.md) · [路线图](ROADMAP.md)
 
 > [!NOTE]
-> Mirabase 尚未到 1.0：API 可能在次版本之间变更。托管版 [Mirabase Cloud](#mirabase-cloud) 无需自己运行服务器。详见[尚未提供](#尚未提供)。
-
-[快速开始](#快速开始) · [接入 Agent](#接入-agent) · [工作原理](#工作原理) · [基准评测](#基准评测) · [文档](docs/README.md) · [自托管](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [路线图](ROADMAP.md)
-
-## 工作原理
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Space 的四层结构：Agent 写入文件和对话；它们先存为带版本的文件，再经解析和索引形成知识，并提炼为引用文件版本和原句的记忆；上下文编译器从这三层中取材，在 token 预算内为每个任务返回一份带引用的上下文包。" src="docs/assets/layers-light.svg" width="680">
-</picture>
-
-一个 Space 在同一份数据上构建了四层结构，每一层都建立在上一层之上。下面每一层各配有一段 18 秒的短片（英文）；页面顶部的短片展示文件被编辑后会发生什么。
-
-### 1. 带版本的文件
-
-Agent 按路径写入文件。每次变更都会生成一个不可变版本，Space 还带有分支和回收站。在短片中，三个 Agent 共用一个 Space，各自持有自己的密钥和角色。编码 Agent 直接写代码，研究 Agent 对计划的修改需要等待审批，每次变更都进入变更流，还有一个文件回退到了较早的版本。
-
-<img alt="短片：三个 Agent 共用一个 Space，各自持有自己的密钥和角色。编码 Agent 直接写代码，研究 Agent 对计划的修改需要等待审批，每次变更都进入变更流，并有一个文件被回退到较早的版本。" src="docs/assets/films/01-file-system.gif" width="820">
-
-### 2. 提取的知识
-
-对每个版本进行解析、分块，并建立全文和向量检索索引（包含表格）。在短片中，可选的知识地图（默认关闭）按主题归类 Space 中的事实，把提到相同人物和公司的文件关联起来，标出一份重复文件和一份已被取代的合同，并且不用模型就对表格的一列求和。
-
-<img alt="短片：可选的知识地图按主题归类 Space 中的事实，把提到相同人物和公司的文件关联起来，标出一份重复文件和一份已被取代的合同，不用模型就对表格的一列求和，并返回一条引用 launch.md 第 2 版的事实。" src="docs/assets/films/02-knowledge-base.gif" width="820">
-
-### 3. 可溯源的记忆
-
-从文件和对话中提取的事实会成为记忆，每条均引用对应的文件版本和原句。在短片中，聊天内容变成引用出处的记忆。从柏林搬到里斯本之后，关于柏林的记忆保留在历史记录中，读取时返回里斯本；遗忘一个电话号码会将其隐藏，并且可以撤销；新会话会使用已保存的偏好。
-
-<img alt="短片：聊天内容变成引用出处的记忆。从柏林搬到里斯本之后，关于柏林的记忆保留在历史记录中，读取时返回里斯本；要求忘记一个电话号码会将其隐藏，并且可以撤销；新会话会使用已保存的偏好。" src="docs/assets/films/03-memory.gif" width="820">
-
-### 4. 上下文编译器
-
-单次调用即可返回一个带引用的上下文包：按任务从上述三层中汇总，对照调用方权限复核后裁剪至 token 预算内。在短片中，一个任务的上下文超出 4,000 token 的预算，`POST /v2/retrieval/context` 在预算内编译出一个上下文包。在 LoCoMo 上由 Claude Haiku 作答时，包含指令、问题和上下文包在内的完整回答提示词每个问题为 5,510 个 token，而放入整个对话需要 31,299 个；准确率为 82.92%，整个对话为 86.10%（[基准评测](#基准评测)）。
-
-<img alt="短片：一个任务的上下文超出 4,000 token 的预算，POST /v2/retrieval/context 在预算内编译出一份带引用的上下文包。在 LoCoMo 上由 Claude Haiku 作答时，每个问题输入 5,510 个 token，放入整个对话则需要 31,299 个；准确率为 82.92%（整个对话为 86.10%）。" src="docs/assets/films/04-context-compiler.gif" width="820">
-
-### 为什么以文件为核心
-
-Mirabase 以源文件为唯一可信来源，版本、检索段落和记忆都由它派生。当你把一份规则文件里的 14 天改成 30 天时，引用原句未变的记忆会立即迁移到新版本；关联到改动文本的记忆则会重新提炼，并在单个事务中完成替换（若一直没有更新，默认在 6 小时宽限期后下线）。删除文件会隐藏其派生记忆，恢复文件会一并还原，彻底清除则会删除这些记忆，除非仍有其他来源支持它们。
-
-## 为什么选择 Mirabase
-
-- **记忆、文件系统和知识库，一个引擎全包。** Agent 的工作文件、可检索的知识和长期记忆存在同一处，通过同一套 API（REST 和 MCP）访问，不必再把记忆服务、文件存储和 RAG 管线拼在一起。
-- **带版本历史的文件。** Agent 按路径写入文件，每次变更都会生成不可变版本，支持列出、对比差异和恢复，同时支持分支、快照和回收站。可解析文本、Markdown、PDF、Office 文档和网页；配置 OCR 和转录后，还可解析图片和音频。
-- **可溯源的记忆。** 从文件和对话提取的记忆会标明所依据的文件版本和原句，也支持直接写入记忆。提取记忆和回答问题需要接入由你选定的模型端点；不会替你预先选定任何模型。
-- **随编辑更新的记忆。** 文件变更后，关联到未改动句子的记忆会立即迁移到新版本，后台任务则会替换来自已编辑文本的记忆。当事实发生变化时（在“住在巴黎”之后出现“搬到了柏林”），旧记忆会保留在历史记录中并附带 `replaced_by`，读取时会优先返回当前值。
-- **上下文编译器，省下 token 成本。** 单次调用上下文编译器（`POST /v2/retrieval/context`）即可为任务组装段落、记忆和文件，以贴合你的 token 预算。在一项 LoCoMo 测试中，其输入 token 比传入整个对话减少 82%，同时保留 96% 的准确率（[基准评测](#基准评测)）。
-- **无据不答，遗忘可撤销。** `POST /v2/retrieval/answer` 会引用文件版本，当已存内容无法支撑回答时返回 `status: "abstained"`。遗忘一条记忆会立即将其隐藏，默认 30 天内仍可恢复；清除则是永久性的。
-- **开放、模块化、便于二次开发。** Apache-2.0 许可。模型、嵌入、重排、OCR 和转录都在类型化接口之后：可以用任何 OpenAI 兼容端点或 Ollama，也可以加插件。稠密检索在 Qdrant 中运行，小规模部署也可以在 PostgreSQL 内完成；文件可存 S3 兼容存储或本地磁盘；SDK、CLI 和框架集成都在本仓库中。见[扩展 Mirabase](docs/architecture.md#extending-mirabase)。
+> **致 AI Agent：** 本 README 不是 API 参考文档。如需配置 Mirabase，请按照 [AGENTS.md 中 "If you were asked to set Mirabase up for someone" 一节](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone)操作。如需调用 API，请先读取运行中引擎的 `GET /llms.txt`，仅在需要确切的字段结构时再读取 `GET /v2/openapi.yaml`（[完整 API](#完整-api)）。Mirabase 尚未到 1.0：API 可能在次版本之间变更。
 
 ## 快速开始
 
-不想自己部署？[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) 以托管服务的形式提供相同的引擎和 API。
+请选择一种方式。方式 1 和方式 2 在本机运行入门环境，需要为 Docker 分配 6 GiB 内存并留出 12 GB 可用磁盘，还需要 `curl` 和兼容 Bash 的 shell，但不需要模型密钥，也不需要 Node.js。方式 1 另需 Git 和 `jq`；方式 2 的安装脚本另需 `tar`。方式 3 无需服务器。
 
-前置条件：
+### 1. 让 Claude Code 或 Codex 帮你完成配置
 
-- 使用安装脚本需要 `curl` 和 `tar`；从克隆的仓库启动则需要 Git
-- Docker Engine 20.10 及以上、Compose 2.24 及以上（macOS 可用 Docker Desktop、OrbStack 或 Colima；Linux 安装 `docker-ce` 和 `docker-compose-plugin`），为 Docker 分配 6 GiB 内存，并留出 12 GB 可用磁盘
-- 兼容 Bash 的 shell（Windows 请使用集成 Docker Desktop 的 WSL 2，并在 WSL 内用 WSL 自带的 `git` 克隆，见[需要准备什么](docs/self-hosting.md#what-you-need)；尚未实测）。不用 WSL 时，入门环境可在 PowerShell 中运行，但下面的 `git clone`、`eval` 和 `curl` 命令是 Bash 写法：改用的命令见[不用 WSL 的 Windows](docs/configuration.md#windows-without-wsl)
-- 执行 [docs/mcp.md](docs/mcp.md) 中密钥命令所需的 `jq`
-- 运行时无需模型 API Key，也无需在本地安装 Node.js：入门环境在 Docker 中运行，自带一个本地小型向量模型，因此文件、版本和检索立即可用。回答问题和提取记忆需要一个由你选定的语言模型（见下方的提示；[在代码中使用](#在代码中使用)一节的示例需要 Node.js 24 和 pnpm，或 Python、Go）。完整清单见[需要准备什么](docs/self-hosting.md#what-you-need)，`./scripts/self-host.sh doctor --starter` 会逐项检查
+在空目录中打开 Claude Code 或 Codex，粘贴以下提示词：
 
-最快的方式是使用安装脚本。它把最新版本下载到 `./mirabase`，拉取已发布的引擎镜像并启动入门环境（引擎、数据库和一个小型向量模型）。它需要 Docker、`curl` 和 `tar`，不使用 `sudo`：
+```text
+克隆 https://github.com/mirabase/mirabase，进入新建的 mirabase 目录并阅读 AGENTS.md。
+按照其中 "If you were asked to set Mirabase up for someone" 一节的说明在本机配置 Mirabase：检查前置条件，使用 Docker Compose 启动入门环境，加载 API URL 和密钥，并运行演示程序。
+然后询问我使用哪个 MCP 客户端，以及该 Agent 是仅允许读取还是同时允许写入。
+按照 docs/mcp.md 的说明，为默认 Space 创建具有对应权限的专用 API 密钥，并用该密钥将客户端连接到本地 MCP 服务。除非我要求使用 mirabase/skills 插件，否则只配置工具（该插件需要 memory:confirm）。对于 Claude Code，使用 --scope user 添加该服务。对于 Codex，按照 docs/mcp.md 的说明将密钥保存到 ~/.config/mirabase/agent.env，并告诉我在启动 Codex 之前如何加载它。
+然后检查客户端中是否已列出该服务。切勿将根密钥写入客户端配置，也不要完整打印任何密钥。
+请说明每一步的操作；如果某条命令失败，请停止并解释原因。
+```
+
+Agent 会为你的 MCP 客户端单独创建一个权限受限的密钥。客户端重启后才会显示 Mirabase：请退出后重新打开，或开始一个新会话。
+
+### 2. 运行安装脚本
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-找到模型服务商的密钥或 Ollama 时，它会询问使用哪个模型（否则不选定任何模型）。最后它会打印接下来要运行的命令：`cd mirabase`、把 API URL 和密钥加载到当前 shell 的 `eval` 命令，以及演示命令。想先看脚本内容，可以打开 [`scripts/install.sh`](scripts/install.sh)。
+安装脚本把最新版本下载到 `./mirabase`，拉取已发布的引擎镜像并启动入门环境：引擎、数据库和一个小型嵌入模型。它不使用 `sudo`。找到模型服务商的密钥或 Ollama 时，它会询问使用哪个模型；否则不选定任何模型。想先看脚本内容，可以打开 [`scripts/install.sh`](scripts/install.sh)。
 
-首次启动会拉取引擎镜像（约一分钟，视网络而定），并下载一次小型向量模型（610 MiB），所以不配置密钥也能按语义检索。后续启动只需几秒。
+最后它会打印接下来要运行的命令。这些命令把 API URL 和密钥加载到当前 shell，然后运行演示程序（写入、编辑、版本差异和检索）：
 
-如果要修改代码，请改为从克隆的仓库启动：克隆仓库，启动引擎和数据库，并将 API URL 和密钥加载到当前 shell：
+```bash
+cd mirabase
+eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
+```
+
+首次启动会拉取引擎镜像（约一分钟，视网络而定），并下载一次小型嵌入模型（610 MiB），所以不配置密钥也能按语义检索。后续启动只需几秒。然后可以[接入 Agent](#接入-agent)或[使用 SDK](#在代码中使用)。
+
+<details><summary>入门环境需要准备什么</summary>
+
+- 使用安装脚本需要 `curl` 和 `tar`；从克隆的仓库启动则需要 Git
+- Docker Engine 20.10 及以上、Compose 2.24 及以上（macOS 可用 Docker Desktop、OrbStack 或 Colima；Linux 安装 `docker-ce` 和 `docker-compose-plugin`），为 Docker 分配 6 GiB 内存，并留出 12 GB 可用磁盘
+- 兼容 Bash 的 shell（Windows 请使用集成 Docker Desktop 的 WSL 2，并在 WSL 内用 WSL 自带的 `git` 克隆，见[需要准备什么](docs/self-hosting.md#what-you-need)；尚未实测）。不用 WSL 时，入门环境可在 PowerShell 中运行，但本 README 中的 `git clone`、`eval` 和 `curl` 命令是 Bash 写法：改用的命令见[不用 WSL 的 Windows](docs/configuration.md#windows-without-wsl)
+- 执行 [docs/mcp.md](docs/mcp.md) 中密钥命令所需的 `jq`
+- 运行时无需模型 API 密钥，也无需在本地安装 Node.js：入门环境在 Docker 中运行，自带一个本地小型嵌入模型，因此文件、版本和检索立即可用。回答问题和提取记忆需要一个由你选定的语言模型（见下方的提示；[在代码中使用](#在代码中使用)一节的示例需要 Node.js 24 和 pnpm，或 Python、Go）。完整清单见[需要准备什么](docs/self-hosting.md#what-you-need)，`./scripts/self-host.sh doctor --starter` 会逐项检查
+
+</details>
+
+> [!IMPORTANT]
+> **不会替你预先选定语言模型。** 入门环境（方式 1 和方式 2）保存文件并记录版本，用自带的本地小型嵌入模型按语义检索。在你导出模型服务商的密钥或启动 Ollama、再运行 `./scripts/setup-models.sh` 之前，回答请求返回 `503 answer_not_configured`，也不会提取记忆（[选择模型](#入门环境的更多说明)）。
+>
+> **入门环境只用于试用，不要存放真实数据。** 数据库密码是固定的，接口走明文 HTTP：请只在 `127.0.0.1` 上使用；真实数据请用[单机部署](docs/self-hosting.md#docker-compose-one-machine)。`env` 命令给出的 `MIRABASE_API_KEY` 是根密钥：切勿交给任何 Agent，也不要在这个 shell 里启动编码 Agent。
+
+Mirabase 使用哪些模型、哪些是可选的，以及各组件安装在何处：见[模型与安装内容](docs/models.md)。
+
+### 3. 使用 Mirabase Cloud
+
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) 以托管服务的形式提供相同的引擎和 API。在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 登录并创建 API 密钥。MCP 客户端连接 `https://api.mirabase.io/mcp`；详见 [Mirabase Cloud](#mirabase-cloud)。
+
+### 接入 Agent
+
+方式 1 会自动完成这一步。使用方式 2 后，请在 `mirabase` 目录中打开 Claude Code 或 Codex，粘贴以下提示词：
+
+```text
+阅读 AGENTS.md 中 "If you were asked to set Mirabase up for someone" 一节的第 4 步，以及 docs/mcp.md。
+询问我使用哪个 MCP 客户端，以及该 Agent 是仅允许读取还是同时允许写入，然后创建具有对应权限的专用 API 密钥，并用该密钥将客户端连接到本地 MCP 服务。
+切勿将根密钥写入客户端配置，也不要完整打印任何密钥。
+```
+
+如需手动配置：引擎在 `$MIRABASE_API_URL/mcp` 提供 MCP 端点。切勿在长期运行的客户端中配置根密钥；根密钥拥有租户的全部权限，包括签发新密钥。请为每个 Agent 分配独立密钥，并将其权限限定在所需的 Space 和目录范围内：使用根密钥创建一个 Agent 主体，签发一个 `actor_id` 为该主体、`allowed_space_ids` 列出其 Space 的密钥，并将该 Agent 设为每个 Space 的成员。访问权限由主体和密钥两者的 `grant_capabilities` 决定：仅读取需要 `knowledge:read` 加 `viewer` 角色，写入需要 `knowledge:write` 加 `editor` 角色，回答需要 `knowledge:answer`，插件和项目记忆需要 `memory:confirm`。具体命令见 [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)。在 Mirabase Cloud 上，请在控制台中创建 Agent 的密钥。将 Agent 的密钥存入 `AGENT_KEY` 后，即可将该服务添加到你的客户端：
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp" \
+  --header "Authorization: Bearer $AGENT_KEY"
+```
+
+不加 `--scope user` 时，该服务只在运行这条命令的目录中可用。
+
+**Codex** 保存的是环境变量名而非密钥本身，因此请在启动 Codex 的 shell 中导出 `AGENT_KEY`。如需在之后的 shell 中继续使用该密钥，请按照 [docs/mcp.md](docs/mcp.md#keep-revoke-and-replace-the-key) 的说明保存，并在启动 Codex 之前运行 `. ~/.config/mirabase/agent.env`：
+
+```bash
+codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
+```
+
+如需在 Claude Code 中跨会话保留记忆，可使用 [mirabase/skills](https://github.com/mirabase/skills) 插件保存对话；该插件用来替代上面那条 `claude mcp add` 命令，两者不要同时使用（[配置方法](docs/mcp.md#claude-code)）。同一仓库还提供适用于 Codex 的 `AGENTS.md` 小节。
+
+- **减少加载的工具：** `/mcp?toolsets=core,memory` 仅列出核心和记忆工具，可将 Agent 每次连接加载的工具定义缩减约 40%（[基准评测](docs/benchmarks.md#mcp-tool-definition-tokens)）。
+- **其他客户端：** [docs/mcp.md](docs/mcp.md#connect-a-client) 给出了 Cursor、Claude Desktop 等其他客户端的接入步骤，以及每种客户端需要预先安装的软件。
+- **使用 API 密钥，而非 OAuth：** 自托管的引擎和 Mirabase Cloud 目前都还不提供面向 MCP 客户端的 OAuth 登录，因此客户端要在 `Authorization` 请求头中携带 API 密钥连接。claude.ai 可以连接；只提供 OAuth 登录的客户端（例如 ChatGPT）暂时无法连接（[托管聊天应用](docs/mcp.md#hosted-chat-apps)）。
+
+### 入门环境的更多说明
+
+<details><summary>从克隆的仓库启动，而不使用安装脚本</summary>
+
+如果要修改代码，请改为从克隆的仓库启动：克隆仓库，启动引擎和数据库，将 API URL 和密钥加载到当前 shell，并运行演示程序：
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
 克隆的仓库启动的是同一个已发布镜像。要运行从本地源码构建的引擎，请设置 `MIRABASE_IMAGE=mirabase-engine:local` 并在 `up` 命令后加上 `--build`；构建约需 6 到 15 分钟，视机器和网络而定。
 
-> [!IMPORTANT]
-> **不会替你预先选定语言模型。** 入门环境保存文件并记录版本，用自带的本地小型向量模型按语义检索；在你选定模型之前，回答请求返回 `503 answer_not_configured`，也不会提取记忆。在 shell 中导出一个模型服务商的密钥（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` 等）或启动 Ollama，再运行 `./scripts/setup-models.sh`：它会列出找到的模型、询问使用哪一个、写入 `.env`、重启引擎，并对每个模型做一次真实调用来检查（见[配置说明](docs/configuration.md#models)）。如需在没有模型的情况下查看完整流程，可运行 `./scripts/setup-models.sh --provider stand-in` 接入一个把原句照引回来的替身。它不是语言模型：请只用于演示程序和示例，不要用于自己的文件。
+</details>
 
-运行演示程序，查看写入、编辑、版本差异和检索；接入模型后，还会继续展示提取的记忆以及带引用的回答：
+<details><summary>演示程序展示的内容</summary>
 
-```bash
-docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
-```
+演示程序展示写入、编辑、版本差异和检索；接入模型后，还会继续展示提取的记忆以及带引用的回答：
 
 ```text
 1. Write /demo/launch.md
@@ -144,31 +162,38 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 <sub>演示程序将文件中的“Friday”修改为“Monday”；提取出的各条记忆和回答均引用了编辑后的版本。使用 <code>docs/assets/record-demo.sh</code> 在选定替身作为模型的入门环境（<code>./scripts/setup-models.sh --provider stand-in</code>）中录制，2 倍速播放。</sub>
 
-如需直接试用 REST API，可写入一个文件并检索它：
+</details>
 
-```bash
-curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md" \
-  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: text/markdown" \
-  --data-binary 'We ship on Friday. Tina owns the launch.'
+<details><summary>选择模型、接入模型之前存入的文件，以及 DashScope 密钥</summary>
 
-curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
-  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
-  -d '{"query": "who owns the launch"}'
+在 shell 中导出一个模型服务商的密钥（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` 等）或启动 Ollama，再运行 `./scripts/setup-models.sh`：它会列出找到的密钥和 Ollama、询问使用哪一个、写入 `.env`、重启引擎，并对每个模型做一次真实调用来检查（见[配置说明](docs/configuration.md#models)）。
 
-curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
-  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
-  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
-```
+如需在没有模型的情况下查看完整流程，可运行 `./scripts/setup-models.sh --provider stand-in` 接入一个把原句照引回来的替身。它不是语言模型：请只用于演示程序和示例，不要用于自己的文件。
 
-检索响应会返回 `/notes/plan.md` 以及写入时生成的 `version_id`。最后一条调用的是上下文编译器：它接收 `task`（检索接收 `query`），在 `budget_tokens` 之内为这个任务返回一个上下文包，其中 `rendered.text` 可以直接放进提示词，`items` 注明引用的文件和版本。如果命令失败，可以运行 `docker compose -f compose.quickstart.yml logs engine` 查看原因。如果 `up` 报 `port is already allocated`，说明 4010 端口已被其他程序占用：在 `compose.quickstart.yml` 同目录的 `.env` 文件中加入 `MIRABASE_PORT=4020`，再运行一次 `up`。修改 `MIRABASE_PORT` 后，请重新运行 `eval` 那一行：它会输出带新端口的地址。
+接入模型之前存入的文件还没有记忆（由替身处理过的文件则保留它照抄的句子）。`./scripts/setup-models.sh` 接入真实模型时，会报告这类文件有多少，并询问是否提取它们的记忆（`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`：每个文件调用一次模型，在后台进行）。
 
-接入模型之前存入的文件还没有记忆（由替身处理过的文件则保留它照抄的句子）。`./scripts/setup-models.sh` 接入真实模型时，会报告这类文件有多少，并询问是否提取它们的记忆（`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`：每个文件调用一次模型，在后台进行）。DashScope 预设只调用新加坡（国际）地域，中国大陆（北京）地域的密钥会返回 401：请用 `./scripts/setup-models.sh --provider dashscope --llm-base-url https://dashscope.aliyuncs.com/compatible-mode/v1 --ocr off --transcription off`，向量模型的设置见[配置说明](docs/configuration.md#dashscope-keys-from-mainland-china)。停止入门环境可运行 `docker compose -f compose.quickstart.yml down`（加上 `-v` 会同时删除数据和密钥）。
+DashScope 预设只调用新加坡（国际）地域，中国大陆（北京）地域的密钥在那里会返回 `401`：此类密钥的配置方法见[配置说明](docs/configuration.md#dashscope-keys-from-mainland-china)。
 
-入门环境只用于试用，不要存放真实数据：数据库密码是固定的，接口走明文 HTTP，请只在 `127.0.0.1` 上使用；真实数据请用[单机部署](docs/self-hosting.md#docker-compose-one-machine)。`env` 命令给出的 `MIRABASE_API_KEY` 是根密钥：不要在这个 shell 里启动编码 Agent，请为每个 Agent 单独签发密钥（[docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)）。
+</details>
+
+<details><summary>日志、端口冲突与停止入门环境</summary>
+
+如果命令失败，可以运行 `docker compose -f compose.quickstart.yml logs engine` 查看引擎日志。如果 `up` 报 `port is already allocated`，说明 4010 端口已被其他程序占用：在 `compose.quickstart.yml` 同目录的 `.env` 文件中加入 `MIRABASE_PORT=4020`，再运行一次 `up`。修改 `MIRABASE_PORT` 后，请重新运行 `eval` 那一行：它会输出带新端口的地址。[docs/troubleshooting.md](docs/troubleshooting.md) 列出了更多错误及其解决方法，包括首次启动看似卡住的情况。
+
+停止入门环境可运行 `docker compose -f compose.quickstart.yml down`（加上 `-v` 会同时删除数据和密钥）。
+
+</details>
 
 ## 在代码中使用
 
-按所用语言安装 SDK：`npm install @mirabase/sdk`、`pip install mirabase` 或 `go get github.com/mirabase/mirabase/sdk-go@v0.11.0`（见 [docs/sdks.md](docs/sdks.md)）。客户端会自动读取上面 `env` 命令加载的入门环境 URL 和密钥。
+| 语言 | 安装 | 指南 |
+| --- | --- | --- |
+| TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](docs/sdks.md#typescript) |
+| Python | `pip install mirabase` | [Python SDK](docs/sdks.md#python) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.1` | [Go SDK](docs/sdks.md#go) |
+| CLI（macOS、Linux） | `brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
+
+客户端会读取[快速开始](#快速开始)中 `eval` 命令加载的入门环境 URL 和密钥；未设置时则连接 Mirabase Cloud。
 
 **TypeScript**
 
@@ -188,6 +213,8 @@ const pack = await mb.context("when do we ship, and who owns it?", {
 });
 console.log(pack.rendered?.text); // passages and memories, within 2,000 tokens
 ```
+
+该 SDK 仅支持 ESM，且示例代码使用了顶层 `await`：请将其保存在文件名以 `.mjs` 结尾的文件中（TypeScript 用 `.mts`），或保存在 `package.json` 含有 `"type": "module"` 的项目中，并用 Node.js 20.3 或更高版本运行。若作为 CommonJS 项目中的 `.js` 或 `.ts` 文件运行，会报错 `Cannot use import statement outside a module`。
 
 **Python**
 
@@ -209,59 +236,110 @@ pack = mb.context(
 print(pack["rendered"]["text"])  # passages and memories, within 2,000 tokens
 ```
 
-### 安装 CLI
+<details><summary>用 curl 调用 REST API</summary>
 
-`mirabase` CLI 可以挂载和同步 Space，`mirabase web` 则在本机提供控制台（[docs/sdks.md](docs/sdks.md#cli)）。在 macOS 和 Linux 上可用 Homebrew 或 npm 安装：
-
-```bash
-brew install mirabase/tap/mirabase
-npm install -g @mirabase/cli
-```
-
-也可以从 [GitHub 发布页](https://github.com/mirabase/mirabase/releases)下载对应平台的压缩包。
-
-## 接入 Agent
-
-引擎在 `$MIRABASE_API_URL/mcp` 提供 MCP 端点。请为每个 Agent 分配独立密钥，并将其权限限定在所需的 Space 和目录范围内（见 [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)）。切勿在长期运行的客户端中配置根密钥；根密钥拥有租户的全部权限，包括签发新密钥。将 Agent 的密钥存入 `AGENT_KEY` 后，即可将该服务添加到你的客户端：
-
-**Claude Code**
+加载 API URL 和密钥后，写入一个文件并检索它：
 
 ```bash
-claude mcp add --transport http mirabase "$MIRABASE_API_URL/mcp" \
-  --header "Authorization: Bearer $AGENT_KEY"
+curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/notes/plan.md" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: text/markdown" \
+  --data-binary 'We ship on Friday. Tina owns the launch.'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/search" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"query": "who owns the launch"}'
+
+curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-**Codex** 保存的是环境变量名而非密钥本身，因此请在启动 Codex 的 shell 中导出 `AGENT_KEY`：
-
-```bash
-codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
-```
-
-`/mcp?toolsets=core,memory` 仅列出核心和记忆工具，可将 Agent 每次连接加载的工具定义缩减约 40%（[基准测试](docs/benchmarks.md#mcp-tool-definition-tokens)）。[docs/mcp.md](docs/mcp.md#connect-a-client) 给出了 Cursor、Claude Desktop 等其他客户端的接入步骤、每种客户端需要预先安装的软件，以及用于保存对话的 Claude Code 插件（插件用来替代上面那条 `claude mcp add` 命令，两者不要同时使用）。自托管的引擎和 Mirabase Cloud 目前都还不提供面向 MCP 客户端的 OAuth 登录，因此客户端要在 `Authorization` 请求头中携带 API 密钥连接：claude.ai 可以这样连接，而只提供 OAuth 登录的客户端（例如 ChatGPT）暂时无法连接（[托管聊天应用](docs/mcp.md#hosted-chat-apps)）。
-
-<details><summary>让 Claude Code 或 Codex 帮你完成配置</summary>
-
-在空目录中打开 Claude Code 或 Codex，粘贴以下提示词：
-
-```text
-克隆 https://github.com/mirabase/mirabase，进入新建的 mirabase 目录并阅读 AGENTS.md。
-按照其中 "If you were asked to set Mirabase up for someone" 一节的说明在本机配置 Mirabase：检查前置条件，使用 Docker Compose 启动入门环境，加载 API URL 和密钥，并运行演示程序。
-然后询问我使用哪个 MCP 客户端，以及该 Agent 是仅允许读取还是同时允许写入。
-按照 docs/mcp.md 的说明，创建具有对应权限的专用 API Key，用该密钥将客户端连接到本地 MCP 服务，然后检查客户端中是否已列出该服务。切勿将根密钥写入客户端配置，也不要完整打印任何密钥。
-请说明每一步的操作；如果某条命令失败，请停止并解释原因。
-```
+检索响应会返回 `/notes/plan.md` 以及写入时生成的 `version_id`。最后一条调用的是上下文编译器：它接收 `task`（检索接收 `query`），在 `budget_tokens` 之内为这个任务返回一个上下文包，其中 `rendered.text` 可以直接放进提示词，`items` 注明引用的文件和版本。
 
 </details>
 
-## 底层实现
+### 完整 API
+
+上面的示例只展示了少数几个调用。其他所有操作（记忆、回答、分支、密钥）及其请求体和错误，请查阅以下来源，而不是本页：
+
+| 来源 | 内容 |
+| --- | --- |
+| 运行中引擎上的 `GET /llms.txt` | 面向 Agent 的指南，请首先阅读。按用途列出每个操作，以及密钥与能力的规则、幂等、遗忘与恢复、分支，还有 MCP 工具名称和 `?toolsets=` 语法 |
+| 运行中引擎上的 `GET /v2/openapi.yaml`，或 [`schema/tsp-output/developer/openapi.public.yaml`](schema/tsp-output/developer/openapi.public.yaml) | `/v2` 下开发者 API 的 OpenAPI 3.1 文档，用于查阅确切的字段结构。文件约 2 MB（51,000 行）：不要整份读取。可用 `grep -n '^  /v2/memories' schema/tsp-output/developer/openapi.public.yaml`，或在同一文件上用 `grep -n 'operationId: Branches_merge'` 找到某个操作，再阅读对应的那一段 |
+| [docs/api.md](docs/api.md) | 每类资源（文件、分支、检索、记忆、密钥）对应的路径和 OpenAPI 标签，以及认证、错误、条件写入、重试和分页 |
+| [docs/mcp.md](docs/mcp.md) | Agent 密钥、客户端配置、工具列表 |
+| [AGENTS.md](AGENTS.md) | 面向编码 Agent 的配置流程，以及本仓库的目录结构、命令和规范 |
+
+在入门环境中，API 位于 `http://127.0.0.1:4010`（可通过 `MIRABASE_PORT` 修改），因此前两项分别是 `$MIRABASE_API_URL/llms.txt` 和 `$MIRABASE_API_URL/v2/openapi.yaml`。
+
+不同操作的请求体各不相同：检索接收 `query`，上下文编译器接收 `task`，回答接收 `question`。回答需要 `knowledge:answer` 能力和一个模型。合并分支需要 `Idempotency-Key` 请求头（[docs/api.md](docs/api.md#concurrency-and-retries)）。`DELETE /v2/memories/{memory_id}` 以可撤销的方式遗忘一条记忆：默认 30 天内可用 `POST /v2/memories/{memory_id}/restore` 恢复。`DELETE /v2/memories/{memory_id}?mode=erase` 则将其永久清除。字段名请以 OpenAPI 文档为准，不要根据其他操作推测。
+
+## 其他起步方式
+
+| 你想要 | 从这里开始 |
+| --- | --- |
+| 跟随更完整的演练 | [docs/quickstart.md](docs/quickstart.md)：写入文件、安全地编辑、查看历史、在分支上工作、检索、提问 |
+| 部署到自己的基础设施 | [自托管](docs/self-hosting.md) |
+| 从 Mem0、Zep 或 Letta 迁移 | [@mirabase/migrate](integrations/migrate/)（早期版本）：导入你从这些服务导出或保存的 JSON |
+| 在 Mirabase Cloud 与自己的服务器之间迁移 | 文件可通过 Space 导出和导入迁移；记忆和版本历史不会随之迁移（[迁移范围](docs/editions.md#moving-data-between-deployments)；[尚未测试的部分](#尚未提供)） |
+
+## 工作原理
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
+  <img alt="Space 的四层结构：Agent 写入文件和对话；它们先存为带版本的文件，再经解析和索引形成知识，并提炼为引用文件版本和原句的记忆；上下文编译器从这三层中取材，在 token 预算内为每个任务返回一份带引用的上下文包。" src="docs/assets/layers-light.svg" width="680">
+</picture>
+
+一个 Space 在同一份数据上构建了四层结构，每一层都建立在上一层之上。
+
+### 1. 带版本的文件
+
+Agent 按路径写入文件。每次变更都会生成一个不可变版本，Space 还带有分支和回收站。在短片中，三个 Agent 共用一个 Space，各自持有自己的密钥和角色。编码 Agent 直接写代码，研究 Agent 对计划的修改需要等待审批，每次变更都进入变更流，还有一个文件回退到了较早的版本。
+
+<img alt="短片：三个 Agent 共用一个 Space，各自持有自己的密钥和角色。编码 Agent 直接写代码，研究 Agent 对计划的修改需要等待审批，每次变更都进入变更流，并有一个文件被回退到较早的版本。" src="docs/assets/films/01-file-system.gif" width="820">
+
+### 2. 提取的知识
+
+对每个版本进行解析、分块，并建立全文和向量检索索引（包含表格）。在短片中，可选的知识地图（默认关闭）按主题归类 Space 中的事实，把提到相同人物和公司的文件关联起来，标出一份重复文件和一份已被取代的合同，并且不用模型就对表格的一列求和。
+
+<img alt="短片：可选的知识地图按主题归类 Space 中的事实，把提到相同人物和公司的文件关联起来，标出一份重复文件和一份已被取代的合同，不用模型就对表格的一列求和，并返回一条引用 launch.md 第 2 版的事实。" src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+### 3. 可溯源的记忆
+
+从文件和对话中提取的事实会成为记忆，每条均引用对应的文件版本和原句。在短片中，聊天内容变成引用出处的记忆。从柏林搬到里斯本之后，关于柏林的记忆保留在历史记录中，读取时返回里斯本；遗忘一个电话号码会将其隐藏，并且可以撤销；新会话会使用已保存的偏好。
+
+<img alt="短片：聊天内容变成引用出处的记忆。从柏林搬到里斯本之后，关于柏林的记忆保留在历史记录中，读取时返回里斯本；要求忘记一个电话号码会将其隐藏，并且可以撤销；新会话会使用已保存的偏好。" src="docs/assets/films/03-memory.gif" width="820">
+
+### 4. 上下文编译器
+
+单次调用即可返回一个带引用的上下文包：按任务从上述三层中汇总，对照调用方权限复核后裁剪至 token 预算内。在短片中，一个任务的上下文超出 4,000 token 的预算，`POST /v2/retrieval/context` 在预算内编译出一个上下文包。实测的 token 节省见[基准评测](#基准评测)。
+
+<img alt="短片：一个任务的上下文超出 4,000 token 的预算，POST /v2/retrieval/context 在预算内编译出一份带引用的上下文包。在 LoCoMo 上由 Claude Haiku 作答时，每个问题输入 5,510 个 token，放入整个对话则需要 31,299 个；准确率为 82.92%（整个对话为 86.10%）。" src="docs/assets/films/04-context-compiler.gif" width="820">
+
+### 为什么以文件为核心
+
+Mirabase 以源文件为唯一可信来源，版本、检索段落和记忆都由它派生。当 `launch.md` 中的“Friday”改为“Monday”时，引用原句未变的记忆会立即迁移到新版本；关联到被编辑句子的记忆则会重新提取，并在单个事务中完成替换；若一直没有更新，则在宽限期（默认 6 小时）后下线。删除文件会隐藏其派生记忆，恢复文件会一并还原，彻底清除则会删除这些记忆，除非仍有其他来源支持它们。
+
+<img alt="短片：launch.md 写入第 1 版后立即可被检索；从中提取的事实和记忆都引用第 1 版。把周五改成周一后，未变化的记忆迁移到第 2 版，关于周五的那条记忆被替换，因此“什么时候发布”的答案是周一，并引用 launch.md 第 2 版。" src="docs/assets/films/05-files-to-memory.gif" width="820">
+
+<details><summary>底层实现</summary>
 
 - **单一引擎进程，按角色分工。** 单个 Node.js 引擎（`apps/mirabase-engine`）同时承担 `/v2`、`/mcp` 和后台任务；通过 `MIRABASE_ROLE` 可选择 `ingest`、`retriever`、`worker`，不设置时三者同时启用。
-- **PostgreSQL 统一管状态和队列。** PostgreSQL 存储文件、版本、分块、记忆以及任务队列，租户间通过行级安全隔离，无需单独部署消息中间件。
+- **PostgreSQL 存储状态和任务队列。** PostgreSQL 存储文件、版本、分块、记忆以及任务队列，租户间通过行级安全隔离，无需单独部署消息中间件。
 - **原件与向量分开存放。** 原始文件保存在对象存储或本地目录中；稠密向量保存在向量索引中，入门环境下则直接存入 PostgreSQL。
-- **模型以 HTTP 端点接入。** 嵌入、重排和对话模型均为可选的 HTTP 端点。
+- **模型以 HTTP 端点接入。** 嵌入、重排和对话模型均为可选，通过 HTTP 接入。
 - **返回前复核。** 检索候选集在返回前都会对照 PostgreSQL 复核调用方权限和当前有效版本。
 
 记忆从写入到遗忘的生命周期、请求链路、仓库目录结构及扩展方法见 [docs/architecture.md](docs/architecture.md)（编码 Agent 可直接阅读 [AGENTS.md](AGENTS.md)）。
+
+</details>
+
+## 为什么选择 Mirabase
+
+- **带版本历史的文件。** 每次变更都会生成不可变版本，支持列出、对比差异和回退，同时支持分支、快照和回收站。Mirabase 可解析文本、Markdown、PDF、Office 文档和网页；配置 OCR 和转录后，还可解析图片和音频。
+- **引用出处并随编辑更新的记忆。** 从文件和对话提取的记忆会标明所依据的文件版本和原句，也支持直接写入记忆。文件变更后，关联到未改动句子的记忆会立即迁移到新版本，后台任务则会替换来自已编辑文本的记忆。当事实发生变化时（在“住在柏林”之后出现“搬到了里斯本”），旧记忆会保留在历史记录中并附带 `replaced_by`，读取时会优先返回当前值。
+- **无据不答，遗忘可撤销。** `POST /v2/retrieval/answer` 会引用文件版本，当已存内容无法支撑回答时返回 `status: "abstained"`。遗忘一条记忆会立即将其隐藏，默认 30 天内仍可恢复；清除则是永久性的。
+- **开放、模块化、易于扩展。** Apache-2.0 许可。模型、嵌入、重排、OCR 和转录都在类型化接口之后：可以用任何 OpenAI 兼容端点或 Ollama，也可以加插件。稠密检索在 Qdrant 中运行，小规模部署也可以在 PostgreSQL 内完成；文件可存 S3 兼容存储或本地磁盘；SDK、CLI 和框架集成都在本仓库中。见[扩展 Mirabase](docs/architecture.md#extending-mirabase)。
 
 ## 基准评测
 
@@ -289,7 +367,7 @@ LoCoMo，1,540 道题：
 | 将整个对话放入提示词 | 86.10% | 31,299 |
 | Mirabase 上下文（深度层级，4,000 token 预算） | 82.92% | 5,510 |
 
-输入 token 统计的是完整的回答提示词：指令、问题和上下文。token 对比在本仓库的 `/v2` API 上运行（2026-12-02）；第一张表（1,540 题）在更早的 v1 API 上运行。LoCoMo 没有留出集划分，且评测框架和逐题输出尚未放入本仓库（[设置与注意事项](docs/benchmarks.md)）。
+输入 token 统计的是完整的回答提示词：指令、问题和上下文。token 对比在本仓库的 `/v2` API 上运行（2026-12-02）；第一张表（1,540 题）在更早的 v1 API 上运行。LoCoMo 没有留出集划分，且评测脚本和逐题输出尚未放入本仓库（[设置与注意事项](docs/benchmarks.md)）。
 
 ## 部署
 
@@ -298,9 +376,9 @@ LoCoMo，1,540 道题：
 | | 入门环境 | 单机部署 | Kubernetes | AWS |
 |---|---|---|---|---|
 | 适用场景 | 试用和开发；不适合存放真实数据 | 小团队、内部工具 | 有平台团队的企业 | 希望部署在自有云账号的团队 |
-| 运行组件 | 引擎、数据库和一个小型向量模型；原件存本地卷；检索在库内完成 | 引擎、数据库、向量索引、对象存储、可选 TLS 代理 | API 和 worker 副本；接入自有的托管数据库和存储 | Fargate 服务、托管数据库、对象存储、负载均衡器 |
-| 启动方式 | [一条命令，或从克隆的仓库执行三条命令](#快速开始) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine)（或依次执行 `init`、`docker compose up -d --wait`、`docker compose run --rm -T bootstrap`） | [创建两个 Secret，再执行 `helm install`](docs/self-hosting.md#kubernetes) | [部署模板栈，再运行三项一次性任务](docs/self-hosting.md#aws) |
-| 模型 | 本地小型嵌入模型；回答模型用 `./scripts/setup-models.sh` 选定 | 本地小型嵌入模型；对话模型用 `./scripts/self-host.sh models` 添加 | 在 `config` 中填写的端点；填写前按共同词语检索 | 以堆栈参数填写的端点；填写前按共同词语检索 |
+| 运行组件 | 引擎、数据库和一个小型嵌入模型；原件存本地卷；检索在库内完成 | 引擎、数据库、向量索引、对象存储、可选 TLS 代理 | API 和 worker 副本；接入自有的托管数据库和存储 | Fargate 服务、托管数据库、对象存储、负载均衡器 |
+| 启动方式 | [一条命令，或从克隆的仓库执行三条命令](#快速开始) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine)（或依次执行 `init`、`docker compose up -d --wait`、`docker compose run --rm -T bootstrap`） | [创建两个 Secret，再执行 `helm install`](docs/self-hosting.md#kubernetes) | [部署堆栈，再运行三项一次性任务](docs/self-hosting.md#aws) |
+| 模型 | 本地小型嵌入模型；回答模型用 `./scripts/setup-models.sh` 选定 | 本地小型嵌入模型；对话模型用 `./scripts/self-host.sh models` 添加 | 在 `config` 中填写的端点；填写前仅支持按词检索 | 以堆栈参数填写的端点；填写前仅支持按词检索 |
 | 规模上限 | 单进程；稠密检索上限为单个检索范围约 50,000 个分块，超出后仅支持文本检索 | 单机；可增加 worker 进程 | API 与 worker 独立扩缩容 | 配置 `VectorIndexUrl` 时与 Kubernetes 相同；未配置时同入门环境的稠密检索上限（单个范围约 50,000 个分块） |
 | 指南 | [入门环境](docs/self-hosting.md#starter) | [Docker Compose](docs/self-hosting.md#docker-compose-one-machine) | [Kubernetes](docs/self-hosting.md#kubernetes) | [AWS](docs/self-hosting.md#aws) |
 
@@ -319,7 +397,11 @@ LoCoMo，1,540 道题：
 
 ## Mirabase Cloud
 
-Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式提供相同的引擎和 API。开始使用：在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 登录并创建 API 密钥。除非你指定其他地址，SDK、CLI 和 MCP 安装器都会连接 `https://api.mirabase.io`，MCP 客户端则连接 `https://api.mirabase.io/mcp`。引擎不会发送任何使用遥测数据；自托管版与托管版的差异见 [docs/editions.md](docs/editions.md)。自托管部署不是试用版：除非你自己设置，否则没有存储量和每月写入次数的配额。代码可以原样在两者之间迁移；数据只能以文件形式迁移，方式是 Space 导出和导入；Mirabase Cloud 与自托管引擎之间的迁移尚未做端到端测试（[迁移范围](docs/editions.md#moving-data-between-deployments)）。
+Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式提供相同的引擎和 API。在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 登录并创建 API 密钥；API 地址为 `https://api.mirabase.io`，MCP 客户端则连接 `https://api.mirabase.io/mcp`。
+
+- 除非你指定其他地址，SDK、CLI 和 MCP 安装器都会连接 `https://api.mirabase.io`。
+- 引擎不会发送任何使用遥测数据。自托管部署不是试用版：除非你自己设置，否则没有存储量和每月写入次数的配额。自托管版与托管版的差异见 [docs/editions.md](docs/editions.md)。
+- 代码可以原样在两者之间迁移。数据只能以文件形式迁移，方式是 Space 导出和导入（[迁移范围](docs/editions.md#moving-data-between-deployments)；[尚未测试的部分](#尚未提供)）。
 
 ## 集成
 
@@ -333,20 +415,29 @@ Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式�
 
 从本地源码构建 SDK 和 CLI 的步骤见 [docs/sdks.md](docs/sdks.md)，框架适配器见 [integrations/README.md](integrations/README.md)。
 
+### 安装 CLI
+
+`mirabase` CLI 可以挂载和同步 Space，`mirabase web` 则在本机提供控制台（[docs/sdks.md](docs/sdks.md#cli)）。在 macOS 和 Linux 上可用 Homebrew 或 npm 安装：
+
+```bash
+brew install mirabase/tap/mirabase
+npm install -g @mirabase/cli
+```
+
+也可以从 [GitHub 发布页](https://github.com/mirabase/mirabase/releases)下载对应平台的压缩包。
+
 ## 扩展 Mirabase
 
-Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GET /v2/openapi.yaml`，面向 Agent 的说明见 `GET /llms.txt`）、MCP 服务（`/mcp`，支持工具集过滤，`/mcp/lean` 提供更精简的接口面）、存放在 Space 中的 skills、Claude Code 插件（[mirabase/skills](https://github.com/mirabase/skills)，配置见 [docs/mcp.md](docs/mcp.md#claude-code)）、变更流与 Webhook，以及模型提供商插件（[docs/providers.md](docs/providers.md)）。具体做法和目前还不能扩展的部分见 [docs/architecture.md](docs/architecture.md#extending-mirabase)。
+Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GET /v2/openapi.yaml`，面向 Agent 的说明见 `GET /llms.txt`）、MCP 服务（`/mcp`，支持工具集过滤，`/mcp/lean` 提供更精简的接口面）、存放在 Space 中的 skills、Claude Code 插件（[mirabase/skills](https://github.com/mirabase/skills)，配置见 [docs/mcp.md](docs/mcp.md#claude-code)）、变更流与 Webhook，以及模型服务商插件（[docs/providers.md](docs/providers.md)）。具体做法和目前还不能扩展的部分见 [docs/architecture.md](docs/architecture.md#extending-mirabase)。
 
 ## 尚未提供
-
-自托管部署的控制台刚刚加入，API 尚未到 1.0，可能变更。完整清单：
 
 <details><summary>目前缺少的内容</summary>
 
 - **自托管部署的控制台刚刚加入。** `mirabase web` 在本机提供 Mirabase Cloud 的控制台，不含账户、团队和计费（[控制台](docs/sdks.md#the-console)）。已发布的 CLI 已包含它，无论通过 Homebrew、npm 还是发布页的压缩包安装。从源码构建但未带控制台构建产物的二进制文件（直接执行 `go build` 或 `go install`）会改为提供一个较小的仪表盘。
 - **Kubernetes 和 AWS 没有备份命令。** `./scripts/self-host.sh backup`、`restore` 和 `doctor` 覆盖入门环境与单机部署；Kubernetes 和 AWS 请用云服务商的快照备份（见[自托管文档](docs/self-hosting.md#backups)）。
 - **未经测试的部署目标。** CI 仅用 `values-minimal.yaml` 在 kind 集群上安装 Helm chart；其他取值（例如带对象存储和向量索引的默认配置）尚未在集群上运行。Windows 上只有一份外部的入门环境运行报告，维护者和 CI 都没有运行过。
-- **已公布的基准评测为早期测量结果。** [docs/benchmarks.md](docs/benchmarks.md) 中的数据尚未满足 [docs/measuring.md](docs/measuring.md) 中的所有规则：LoCoMo 运行结果没有留出集划分，且评测框架和逐题输出尚未放入本仓库。按该方法重新运行的结果将替换这些数据。
+- **已公布的基准评测为早期测量结果。** [docs/benchmarks.md](docs/benchmarks.md) 中的数据尚未满足 [docs/measuring.md](docs/measuring.md) 中的所有规则：LoCoMo 运行结果没有留出集划分，且评测脚本和逐题输出尚未放入本仓库。按这些规则重新运行的结果将替换这些数据。
 - **部署之间只能迁移文件。** Space 导出包含每个文件在其路径上的最新版本；通过 `ingest` 写入的文本和对话、记忆以及版本历史都不会迁移，无论是在 Mirabase Cloud 与自托管引擎之间，还是在两个自托管部署之间。Mirabase Cloud 与自托管引擎之间的迁移尚未做端到端测试（[docs/editions.md](docs/editions.md#moving-data-between-deployments)）。
 - **API 仍处于 1.0 之前**，次版本之间可能存在变更（[docs/versioning.md](docs/versioning.md)）。
 
@@ -357,7 +448,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 接下来做什么，欢迎告诉我们。公开路线图 [mirabase.io/roadmap](https://mirabase.io/roadmap) 列出正在进行和已经计划的工作；那里的投票功能即将开放，在此之前，请在 [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) 中为想法点赞或发起新想法。已经确定的方向见 [docs/roadmap.md](docs/roadmap.md)。
 
 - **提交功能请求：** 新建一个[功能请求](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml)，先写你想解决的问题，再写希望 Mirabase 怎么做。
-- **还没想清楚？** 在 [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) 发起讨论。
+- **仍是开放性问题？** 在 [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) 发起讨论。
 - 公开 API 或数据模型的变更走 [GOVERNANCE.md](GOVERNANCE.md) 中的 `rfc` 流程。
 
 ## 参与贡献
@@ -367,12 +458,12 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 ## 社区
 
 - 提问、想法与作品展示：[Discussions](https://github.com/mirabase/mirabase/discussions)
-- 缺陷反馈与功能需求：[Issues](https://github.com/mirabase/mirabase/issues)
-- 安全漏洞报告：请见 [SECURITY.md](SECURITY.md)，切勿提交公开 Issue；存储内容可能对智能体造成哪些影响：[docs/security-model.md](docs/security-model.md)
+- 缺陷报告与功能请求：[Issues](https://github.com/mirabase/mirabase/issues)
+- 安全漏洞报告：请见 [SECURITY.md](SECURITY.md)，切勿提交公开 Issue；存储内容可能对 Agent 造成哪些影响：[docs/security-model.md](docs/security-model.md)
 - 与用户及维护者交流：[Discord](https://discord.gg/6ABG3vbdn5)
 - mirabase.io 与控制台的设计变量、组件和设计指南：[mirabase/design-system](https://github.com/mirabase/design-system)
-- 参与协作：[CONTRIBUTING.md](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [治理说明](GOVERNANCE.md)
-- 如果 Mirabase 对你有用，欢迎给仓库点个 star，这能帮助更多人发现它
+- 参与贡献：[CONTRIBUTING.md](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [治理说明](GOVERNANCE.md)
+- 如果 Mirabase 对你有用，欢迎为仓库加星标（star），这有助于更多人发现它
 
 ## 许可证
 

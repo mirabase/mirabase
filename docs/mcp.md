@@ -106,9 +106,11 @@ Choose **one** of the two. Both give the agent the tools; with both installed, t
 **Tools only.** This stores the key in Claude Code's own config on your machine:
 
 ```bash
-claude mcp add --transport http mirabase "$MIRABASE_API_URL/mcp" \
+claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp" \
   --header "Authorization: Bearer $AGENT_KEY"
 ```
+
+Without `--scope user`, the server is available only in the directory where you ran the command.
 
 **The plugin** from [mirabase/skills](https://github.com/mirabase/skills): the same tools, skills that tell the agent what to store and when, and hooks that save each conversation so that memories can be distilled from it. Issue the key with the `memory:confirm` recipe [above](#give-the-agent-its-own-key).
 

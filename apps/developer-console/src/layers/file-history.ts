@@ -7,7 +7,7 @@
  * Since 2026-12-04 a version also says how its bytes were written (`edit`): a partial edit (`PATCH files`) or a full
  * rewrite, and for a patch how many bytes changed. Older versions have no `edit`; the view then draws no mark.
  */
-import type { DossierVersion } from "../knowledge-api.ts"
+import type { Dossier, DossierVersion, ListedVersion } from "../knowledge-api.ts"
 import type { Entry } from "../space-data.ts"
 
 /** How a version was written; `bytes_changed` is removed plus added bytes against the previous version (patch only). */
@@ -42,6 +42,29 @@ export function historySteps(versions: readonly HistoryVersion[]): readonly Hist
       ...(changed === undefined ? {} : { changed }),
     }
   })
+}
+
+/** One file's history as the view draws it: the versions shown, how many there are, and whether older ones exist. */
+export type FileHistoryData = { readonly versions: readonly HistoryVersion[]; readonly total: number; readonly olderNotListed: boolean }
+
+export function historyOfDossier(dossier: Pick<Dossier, "stored_by">): FileHistoryData {
+  const versions = dossier.stored_by.data
+  return { versions, total: dossier.stored_by.versions, olderNotListed: dossier.stored_by.versions > versions.length }
+}
+
+/**
+ * The history from the file's own version list, where the dossier is not available (a deployment without the
+ * knowledge map, such as the starter). The list names no operation and no writer: a version that replaced none is the
+ * creation, every other one an update (a revert or a merge also shows as an update).
+ */
+export function historyOfListedVersions(listed: readonly ListedVersion[], more: boolean): FileHistoryData {
+  const versions = listed.map((version): HistoryVersion => ({
+    version_id: version.id,
+    written_at: version.created_at,
+    operation: version.updated_from === undefined ? "create" : "update",
+    ...(version.edit === undefined ? {} : { edit: version.edit }),
+  }))
+  return { versions, total: versions.length, olderNotListed: more }
 }
 
 /** Whether any version says how it was written: without it the legend for partial edits is not shown. */

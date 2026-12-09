@@ -1,7 +1,9 @@
 """Python SDK quickstart.
 
-    pip install ./sdk-python
-    eval "$(scripts/dev/stack.sh env)" && python3 examples/quickstart.py
+    pip install mirabase      # the published SDK; or ./sdk-python, built from this checkout
+    eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)" && python3 examples/quickstart.py
+
+With the source stack, load its values with eval "$(scripts/dev/stack.sh env)" instead.
 """
 import os
 

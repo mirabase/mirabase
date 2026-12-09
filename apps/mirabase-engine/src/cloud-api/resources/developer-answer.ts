@@ -72,7 +72,10 @@ export type DeveloperAnswer = {
  * `model_failed`).
  */
 export function answerNotConfigured(): EngineError {
-  return new EngineError("answer_not_configured", 503, "This deployment has no answer model. Build the context and run your own model.", undefined, false)
+  // The operator of a self-hosted engine reads this too: name the command that connects a model (docs/configuration.md).
+  return new EngineError("answer_not_configured", 503, "This deployment has no answer model. Its operator connects one with "
+    + "./scripts/setup-models.sh (Compose starter) or ./scripts/self-host.sh models; until then, build the context with "
+    + "POST /v2/retrieval/context and run your own model.", undefined, false)
 }
 
 function modelFailed(): EngineError {

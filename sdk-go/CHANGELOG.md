@@ -2,6 +2,11 @@
 
 All notable changes to the Mirabase Go SDK. The version follows the TypeScript and Python SDKs of the same release.
 
+## 0.11.1
+
+- No changes to the Go SDK. Its version follows the rest of Mirabase, which fixes the starter's scripts, examples and
+  console in this release.
+
 ## 0.11.0
 
 First release.

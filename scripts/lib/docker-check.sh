@@ -54,9 +54,13 @@ docker_daemon_check() {
     DOCKER_ADVICE="Docker is not installed (no 'docker' command on PATH): $(docker_install_advice)"
     return 1
   fi
-  local error socket
-  # `docker info` prints the client half to standard output and the daemon error to standard error.
-  error=$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null </dev/null) && return 0
+  local version error socket
+  # `docker info` prints the client half to standard output and the daemon error to standard error. Some builds
+  # (Debian's docker.io 26) exit 0 when they cannot reach the daemon and print an empty version, so an empty version
+  # is a failure too; the second call, made only then, collects the error text.
+  version=$(docker info --format '{{.ServerVersion}}' 2>/dev/null </dev/null) && [ -n "$version" ] && return 0
+  error=$(docker info --format '{{.ServerVersion}}' 2>&1 >/dev/null </dev/null || true)
+  [ -n "$error" ] || error="it reported no server version"
   DOCKER_PROBLEM=$(docker_info_problem "$error")
   socket=$(printf '%s' "$error" | sed -n 's#.*unix://\([^ :"]*\).*#\1#p' | head -n 1)
   socket=${socket%.}   # "… at unix:///var/run/docker.sock. Is the docker daemon running?"

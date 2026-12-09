@@ -73,12 +73,12 @@ afterEach(async () => {
   prompts = []
 })
 
-async function open(env: Readonly<Record<string, string>> = ENV): Promise<Opened> {
+async function open(env: Readonly<Record<string, string>> = ENV, model: FactExtractor = distiller): Promise<Opened> {
   const fixture = await createApiKeyFixture({
     engineEnv: env, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
     parsers: textParsers(), classifier: scriptedClassifier("external"),
     engineOverrides: {
-      distiller,
+      distiller: model,
       reranker: { model: "sync", rerank: (_query, candidates) => Promise.resolve(candidates.map((candidate) => ({ index: candidate.index, score: 0.9 }))) },
     },
   })
@@ -148,6 +148,27 @@ async function searchText(o: Opened, query: string): Promise<string> {
   return ((found["data"] ?? []) as readonly { text?: string }[]).map((hit) => hit.text ?? "").join("\n")
 }
 
+/**
+ * A stand-in that behaves like a real model on a second distillation: it numbers its facts afresh on every reply and
+ * rewords every statement, including those of sentences that did not change.
+ */
+function rewordingDistiller(): FactExtractor {
+  let round = 0
+  return {
+    configured: true,
+    extractFacts: (prompt: string): Promise<ExtractionResult> => {
+      round += 1
+      const event = promptEvent(prompt)
+      const facts = event.text.split("\n").map((raw) => raw.trim()).filter((line) => FACT_LINE.test(line)).map((line, index) => ({
+        id: `r${String(round)}_${String(index + 1)}`, kind: "decision",
+        statement: round % 2 === 1 ? line : `The plan says: ${line.replace(/\.$/u, "")}`,
+        sources: [{ rawEventId: event.id, quote: line }],
+      }))
+      return Promise.resolve({ kind: "generated", json: JSON.stringify({ memoryFacts: facts, episodeRelations: [] }) })
+    },
+  }
+}
+
 const PLAN = (ttl: number, extra = "") => `# Cache plan\n\nThe Redis cache TTL is ${String(ttl)} seconds.\nThe session store uses Postgres.\n${extra}`
 
 describe("file → memory sync matrix", () => {
@@ -215,6 +236,26 @@ describe("file → memory sync matrix", () => {
     expect((await memories(o)).filter((memory) => memory.entry_id === entry).map((memory) => memory.id).sort()).toEqual(before)
     expect(await texts(o, entry, "superseded")).toEqual([])
     expect(await provenanceVersions(o, entry)).toEqual([moved.version])
+  }, 120_000)
+
+  test("edit with a model that rewords and renumbers: the memory of the unchanged sentence keeps its id", async () => {
+    const o = await open(ENV, rewordingDistiller())
+    const first = await sync(o, "/docs/plan.md", PLAN(300))
+    const before = (await memories(o)).filter((memory) => memory.entry_id === first.entry)
+    const session = before.find((memory) => memory.text.includes("Postgres"))
+    const ttl = before.find((memory) => memory.text.includes("300"))
+    expect(session).toBeDefined()
+    expect(ttl).toBeDefined()
+    const second = await sync(o, "/docs/plan.md", PLAN(90))
+    const after = (await memories(o)).filter((memory) => memory.entry_id === first.entry)
+    // The session store sentence did not change: the same memory, in the model's new wording, at the new version.
+    expect(after.find((memory) => memory.text.includes("Postgres"))).toMatchObject({ id: session?.id, text: "The plan says: The session store uses Postgres" })
+    expect((await call(o, "GET", `/v2/memories/${String(session?.id)}`)).status).toBe(200)
+    expect(after).toHaveLength(2)
+    // The TTL changed: the old memory is superseded by the new value, as before.
+    expect((await memories(o, "&status=superseded")).filter((memory) => memory.entry_id === first.entry).map((memory) => memory.id)).toEqual([ttl?.id])
+    expect(after.find((memory) => memory.text.includes("90 seconds"))?.supersedes).toBe(ttl?.id)
+    expect(await provenanceVersions(o, first.entry)).toEqual([second.version])
   }, 120_000)
 
   test("unrelated edit: memories unchanged, nothing superseded", async () => {

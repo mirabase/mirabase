@@ -159,7 +159,7 @@ Mirabase is running at http://127.0.0.1:4010. Models:
   ...
 ```
 
-Search by meaning works at once. Answers and memories need an LLM: export one provider key (or run Ollama) and run `./scripts/self-host.sh models`, which finds it, writes `.self-host/engine.env`, restarts the engine and checks each model ([Configuration](configuration.md#models)). `./scripts/self-host.sh doctor` checks the prerequisites, file permissions, certificates, containers and models at any time. Then continue with the [quickstart](quickstart.md) from step 2.
+Search by meaning works at once. Answers and memories need an LLM: export one provider key (or run Ollama) and run `./scripts/self-host.sh models`, which finds it, writes `.self-host/engine.env`, restarts the engine and checks each model ([Configuration](configuration.md#models)). It asks before it changes anything; without a terminal (a script, CI, an agent's tool) add `--yes` or name a `--provider`, or it changes nothing. `./scripts/self-host.sh doctor` checks the prerequisites, file permissions, certificates, containers and models at any time. Then continue with the [quickstart](quickstart.md) from step 2.
 
 The steps `up` runs, if you prefer to run them yourself:
 
@@ -243,7 +243,7 @@ flowchart TB
 Each release publishes the image as `ghcr.io/mirabase/mirabase-engine` (amd64 and arm64, signed; tags `X.Y.Z`, `X.Y`, `latest`); deploy by digest (on Compose, with `MIRABASE_IMAGE`: see "The engine image" above). The Helm chart and the AWS template name that image by default; to run an image you built, push it to a registry of your own and name it in the image settings below.
 The image is published by `.github/workflows/release-image.yml` as part of a release.
 
-A self-hosted engine has no web console, sign-up or billing; you manage access with API keys. See [Open source and Mirabase Cloud](editions.md).
+A self-hosted engine has no sign-up, accounts or billing; you manage access with API keys. For a console in the browser (files and their versions, memories and their sources, keys, the queue), run `mirabase web` on your machine ([docs/sdks.md, "The console"](sdks.md#the-console)). See [Open source and Mirabase Cloud](editions.md).
 
 ## Requirements
 
@@ -286,7 +286,7 @@ The steps below are for the default shape.
 
    ```bash
    REGISTRY=ghcr.io/mirabase
-   TAG=0.11.0
+   TAG=0.11.1
    ```
 
    To run an image you built instead, push it to a registry your cluster can pull from. Build for the architecture of your nodes (`linux/amd64` or `linux/arm64`). For a private registry, create an image pull Secret and add `--set imagePullSecrets[0].name=<secret>` to the install command in step 4.
@@ -429,7 +429,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 
 The load balancer serves HTTPS with the ACM certificate you pass as `CertificateArn`. Without a certificate it serves plain HTTP, which is for evaluation only: API keys and file contents cross the network unencrypted. The stack then refuses the default `AllowedCidr=0.0.0.0/0`; pass your own address range (`AllowedCidr=203.0.113.7/32`).
 
-The template's default `EngineImage` is the published image, `ghcr.io/mirabase/mirabase-engine:0.11.0` (amd64 and arm64); the tasks run on `ARM64` by default (`CpuArchitecture`). To use it, leave `EngineImage` out of the parameters below. To run an image you built instead, push it to an ECR repository in the same account and pass it as `EngineImage`: build for `linux/arm64`, or build for `linux/amd64` and add `CpuArchitecture=X86_64` to the parameters.
+The template's default `EngineImage` is the published image, `ghcr.io/mirabase/mirabase-engine:0.11.1` (amd64 and arm64); the tasks run on `ARM64` by default (`CpuArchitecture`). To use it, leave `EngineImage` out of the parameters below. To run an image you built instead, push it to an ECR repository in the same account and pass it as `EngineImage`: build for `linux/arm64`, or build for `linux/amd64` and add `CpuArchitecture=X86_64` to the parameters.
 
 ```bash
 REGION=${AWS_REGION:-$(aws configure get region)}

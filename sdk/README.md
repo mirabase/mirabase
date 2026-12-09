@@ -11,7 +11,7 @@ One API for files, knowledge and memory. This package is the client for the Mira
 ## Quick start
 
 ```ts
-import { Mirabase } from "@mirabase/sdk"; // npm install @mirabase/sdk
+import { Mirabase } from "@mirabase/sdk"; // see Install below
 
 const mb = new Mirabase(); // reads MIRABASE_API_KEY, and MIRABASE_API_URL (default https://api.mirabase.io)
 
@@ -29,16 +29,14 @@ text inside `<mirabase_context>` tags, and `mb.forget(id)` removes one memory by
 
 Node.js 20.3 or newer; ESM only, no runtime dependencies. The type declarations use `fetch`, `AbortSignal` and `Blob`: TypeScript projects need `"lib": ["DOM"]` or `@types/node`.
 
-```sh
-npm install @mirabase/sdk
-```
-
-To build it from a checkout of this repository instead (Node.js 24 and pnpm):
+If 0.11.1 is not on npm yet, build it from a checkout of this repository (Node.js 24 and pnpm) and install it into your project:
 
 ```sh
 cd /path/to/mirabase && corepack enable pnpm && pnpm install && pnpm --filter @mirabase/sdk build
 cd /path/to/your-project && npm install /path/to/mirabase/sdk
 ```
+
+From 0.11.1 on: `npm install @mirabase/sdk`.
 
 Against the starter or another self-hosted server, pass `baseUrl`, for example `new Mirabase({ baseUrl: "http://127.0.0.1:4010" })` (the source stack listens on 4379).
 

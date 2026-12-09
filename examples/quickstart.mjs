@@ -1,6 +1,15 @@
-// TypeScript SDK quickstart. Build the SDK first: pnpm install && pnpm --filter @mirabase/sdk build
-//   eval "$(scripts/dev/stack.sh env)" && node examples/quickstart.mjs
-import { Mirabase } from "../sdk/dist/index.js";
+// TypeScript SDK quickstart: write, conditional edit, revert and search. From the repository root:
+//   npm install --prefix examples --no-save --no-package-lock @mirabase/sdk   # the published SDK, once
+//   eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)" && node examples/quickstart.mjs
+// When the published package is not installed, it uses the SDK built from this checkout
+// (pnpm install && pnpm --filter @mirabase/sdk build).
+const { Mirabase } = await import("@mirabase/sdk").catch((error) => {
+  if (error?.code !== "ERR_MODULE_NOT_FOUND") throw error;
+  return import("../sdk/dist/index.js").catch(() => {
+    console.error("No Mirabase SDK here: run 'npm install --prefix examples --no-save --no-package-lock @mirabase/sdk' first (examples/README.md)");
+    process.exit(1);
+  });
+});
 
 const mb = new Mirabase({ baseUrl: process.env.MIRABASE_API_URL });
 const path = "/notes/launch-ts.md";

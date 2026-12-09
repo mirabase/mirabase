@@ -73,8 +73,13 @@ runs, its containers and models.
    `viewer` or `editor` role). In one shell invocation that starts with step 3, create a key for the agent
    ([docs/mcp.md, "Give the agent its own key"](docs/mcp.md#give-the-agent-its-own-key)) and add the server with
    that key ([docs/mcp.md, "Connect a client"](docs/mcp.md#connect-a-client); Claude Code, Codex and `mcpServers`
-   JSON files are covered). Then check that the client lists the server (for Claude Code, `claude mcp list`). Never
-   write the root key into a client configuration: it can do everything in the tenant, including issuing keys.
+   JSON files are covered). Use the `default` Space and the tools-only setup unless the user asks for the
+   mirabase/skills plugin (its key also needs `memory:confirm`). For Claude Code, pass `--scope user` to
+   `claude mcp add`: without it the server is available only in the directory where you ran the command. For Codex,
+   save the key as [docs/mcp.md](docs/mcp.md#keep-revoke-and-replace-the-key) describes and tell the user to load
+   it before starting Codex. Then check that the client lists the server (for Claude Code, `claude mcp list` from
+   the user's working directory). Never write the root key into a client configuration: it can do everything in the
+   tenant, including issuing keys.
 
    **The new server appears only after the client restarts.** A client reads its MCP configuration when it starts,
    so the session you are running in, if it is that client, will not see the `mira.*` tools: `claude mcp list` (or

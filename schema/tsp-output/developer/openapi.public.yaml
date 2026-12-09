@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Mirabase Developer API
-  version: 0.11.0
+  version: 0.11.1
   description: |-
     Mirabase Developer API: one data model, Entry + immutable Version, reached by path, by id, or
     by meaning.
@@ -1286,7 +1286,7 @@ paths:
             additionalProperties: false
         - name: mira.conversation.ingest
           title: Store conversation
-          description: "Saves messages as one Entry and distills memories. Call when a task ends or before compaction unless a plugin saves chat. Send only new messages with same session_id; no tool output or secrets. Forget requests become proposals: ask the user, then call mira.memory.forget."
+          description: "Saves messages as one Entry and distills memories; resending returns it. Call at task end or before compaction unless a plugin saves chat. Send only new messages, same session_id; no tool output or secrets. Forget requests become proposals: ask the user, then call mira.memory.forget."
           annotations:
             title: Store conversation
             readOnlyHint: false
@@ -26893,7 +26893,7 @@ paths:
     post:
       operationId: Ingest_ingest
       summary: Ingest a URL, text or conversation
-      description: "Add a source that has no path: each call creates one Entry. Ingesting the same content twice creates two Entries; use `Idempotency-Key` for retries. To get a conversation's memories in the same call, send `Prefer: wait=N; for=memories` (N at most 30): the response is held until the batch is distilled and carries `memory_changes`. If that takes longer, the response is the usual receipt with `memory.state: \"pending\"`; poll `GET /v2/entries/{entry_id}/processing?include=memory_changes`. A batch that will not be distilled answers at once; on `url` and `text` the preference waits as plain `wait` does, up to 10 seconds. Needs `knowledge:write`."
+      description: "Add a source that has no path: each call creates one Entry. Ingesting the same text or URL twice creates two Entries; use `Idempotency-Key` for retries. A conversation batch identical to one already stored in the Space returns that batch's receipt with `deduplicated: true` instead of a second Entry. To get a conversation's memories in the same call, send `Prefer: wait=N; for=memories` (N at most 30): the response is held until the batch is distilled and carries `memory_changes`. If that takes longer, the response is the usual receipt with `memory.state: \"pending\"`; poll `GET /v2/entries/{entry_id}/processing?include=memory_changes`. A batch that will not be distilled answers at once; on `url` and `text` the preference waits as plain `wait` does, up to 10 seconds. Needs `knowledge:write`."
       parameters:
         - name: space_id
           in: path
@@ -41860,6 +41860,14 @@ components:
         20 MiB of them in total. A larger attachment returns 413 `payload_too_large`; an unsupported type, bytes that are
         not the declared type, or data that is not a base64 `data:` URL returns 422, and nothing is stored.
         `redact_secrets` covers the message text, not the bytes of attachments.
+
+        A batch identical to one already stored in the Space is not stored again: the response is that batch's receipt
+        (its Entry, current version, job and attachments) with `deduplicated: true`, and nothing is written or charged.
+        Identical means sent by the same caller (the same key, over the same REST or MCP path, with the same review of
+        its memories) with the same `session_id`, messages and message times, `title`, `metadata`, `memory_exclude`,
+        `memory_instructions`, `memory_output_language` and attachment bytes; and the stored Entry still has that title,
+        metadata and `memory_exclude`, and is one you can read now, not in the trash and not superseded. Anything else is
+        a new Entry. `Idempotency-Key` is still checked first.
       examples:
         - kind: conversation
           session_id: chat-2026-11-17-ada
@@ -41880,11 +41888,11 @@ components:
         entry_id:
           allOf:
             - $ref: "#/components/schemas/DevId"
-          description: The Entry that was created.
+          description: The Entry that was created, or with `deduplicated`, the stored one.
         version_id:
           allOf:
             - $ref: "#/components/schemas/DevId"
-          description: Its first version.
+          description: Its first version, or with `deduplicated`, the stored Entry's current version.
         job_id:
           allOf:
             - $ref: "#/components/schemas/DevId"
@@ -41931,13 +41939,21 @@ components:
           description: |-
             Only on a conversation: image and file segments that reference bytes held elsewhere. They are not fetched;
             ingest the URL with `kind: "url"` or send the bytes as a `data:` URL.
+        deduplicated:
+          type: boolean
+          enum:
+            - true
+          description: |-
+            Only on a conversation, and only `true`: the batch was identical to one already stored in the Space, so this is
+            that batch's receipt and nothing was written or charged. `memory_status` is the stored batch's.
         status:
           allOf:
             - $ref: "#/components/schemas/DevWriteStatus"
           description: The processing status of `version_id`, read when this response was built.
       description: |-
         What `ingest` answers with: the Entry and version it created, the job that processes them, and how far the Entry
-        is searchable already.
+        is searchable already. For a conversation batch identical to one already stored, the stored batch's Entry,
+        version, job and attachments, with `deduplicated: true`.
       examples:
         - entry_id: ent_01JD2M9B2D
           version_id: ver_01JD2M9B2E

@@ -864,8 +864,9 @@ readable, and its \`knowledge.state\` ends at \`failed\`.
 ## Sources without a path
 
 \`POST .../ingest\` takes \`{kind: "url", url}\`, \`{kind: "text", text}\` or a conversation (see Memory), with an optional \`title\`, and
-returns 202 with \`entry_id\`, \`version_id\` and \`job_id\`, and a \`Location\` header naming the job. One call makes one Entry; the same content twice
-is two Entries, so send \`Idempotency-Key\` when retrying. A URL is fetched after the response: a bad one
+returns 202 with \`entry_id\`, \`version_id\` and \`job_id\`, and a \`Location\` header naming the job. One call makes one Entry; the same text or URL
+twice is two Entries, so send \`Idempotency-Key\` when retrying (a repeated conversation batch is not stored twice: see
+Memory). A URL is fetched after the response: a bad one
 shows up as a failed job, not as an error here.
 
 Every kind takes \`metadata\`: your own keys, each a string or a list of strings, such as
@@ -946,7 +947,10 @@ A \`project\` or \`agent\` memory is not written twice: when the same \`text\` i
 Space, scope and kind, the response is 200 with the existing memory instead of 201.
 
 \`POST .../ingest\` with \`{kind: "conversation", session_id, messages: [{role, content, timestamp?}]}\` stores one
-batch as one Entry and distills it. \`timestamp\` is an RFC 3339 string or Unix milliseconds; seconds are 422. Messages go in
+batch as one Entry and distills it. A batch identical to one you already stored in the Space (same key, \`session_id\`,
+messages, \`title\`, \`metadata\` and memory options) returns that batch's receipt with \`deduplicated: true\` and writes
+nothing, so resending after a lost response, even with a new \`Idempotency-Key\`, does not duplicate memories.
+\`timestamp\` is an RFC 3339 string or Unix milliseconds; seconds are 422. Messages go in
 as chat APIs write them: \`content\` may be a list of segments (the text ones are kept) or \`null\`, \`name\`, \`tool_calls\`,
 \`tool_call_id\` and \`function_call\` are accepted and ignored, and a message without text is skipped. The receipt's \`memory_status\` says what follows: \`confirmed\` if you hold
 \`memory:confirm\`, otherwise \`candidate\`, and a candidate stays out of retrieval until someone with

@@ -80,7 +80,7 @@ test("an image built from other sources or another version says so and how to re
   expect(warning[0]).toBe(`This engine image was not built from this checkout: the image is engine ${MIRABASE_ENGINE_VERSION}, this checkout is 99.0.0; the engine sources differ from this checkout's.`)
   expect(warning).toContain("  docker compose -f compose.quickstart.yml up -d --wait --build")
 
-  const banner = starterBanner({ credentials: undefined, openedTenant: false, lockClient: undefined as never }, {}, { build, comparison })
+  const banner = starterBanner({ credentials: undefined, openedTenant: false, lock: undefined as never }, {}, { build, comparison })
   expect(banner).toContain(`  Engine:     ${MIRABASE_ENGINE_VERSION} (commit not recorded; NOT built from this checkout)`)
   expect(banner).toContain("  WARNING:    This engine image was not built from this checkout")
   expect(banner).toContain("                docker compose -f compose.quickstart.yml up -d --wait --build")

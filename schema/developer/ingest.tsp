@@ -166,6 +166,14 @@ namespace MirabaseDev {
    * 20 MiB of them in total. A larger attachment returns 413 `payload_too_large`; an unsupported type, bytes that are
    * not the declared type, or data that is not a base64 `data:` URL returns 422, and nothing is stored.
    * `redact_secrets` covers the message text, not the bytes of attachments.
+   *
+   * A batch identical to one already stored in the Space is not stored again: the response is that batch's receipt
+   * (its Entry, current version, job and attachments) with `deduplicated: true`, and nothing is written or charged.
+   * Identical means sent by the same caller (the same key, over the same REST or MCP path, with the same review of
+   * its memories) with the same `session_id`, messages and message times, `title`, `metadata`, `memory_exclude`,
+   * `memory_instructions`, `memory_output_language` and attachment bytes; and the stored Entry still has that title,
+   * metadata and `memory_exclude`, and is one you can read now, not in the trash and not superseded. Anything else is
+   * a new Entry. `Idempotency-Key` is still checked first.
    */
   @example(#{
     kind: "conversation",
@@ -290,7 +298,8 @@ namespace MirabaseDev {
 
   /**
    * What `ingest` answers with: the Entry and version it created, the job that processes them, and how far the Entry
-   * is searchable already.
+   * is searchable already. For a conversation batch identical to one already stored, the stored batch's Entry,
+   * version, job and attachments, with `deduplicated: true`.
    */
   @example(#{
     entry_id: "ent_01JD2M9B2D",
@@ -302,10 +311,10 @@ namespace MirabaseDev {
     secrets_redacted: 0,
   })
   model DevIngestReceipt {
-    /** The Entry that was created. */
+    /** The Entry that was created, or with `deduplicated`, the stored one. */
     entry_id: DevId;
 
-    /** Its first version. */
+    /** Its first version, or with `deduplicated`, the stored Entry's current version. */
     version_id: DevId;
 
     /**
@@ -345,6 +354,12 @@ namespace MirabaseDev {
      */
     attachments_skipped?: DevIngestSkippedAttachment[];
 
+    /**
+     * Only on a conversation, and only `true`: the batch was identical to one already stored in the Space, so this is
+     * that batch's receipt and nothing was written or charged. `memory_status` is the stored batch's.
+     */
+    deduplicated?: true;
+
     /** The processing status of `version_id`, read when this response was built. */
     status?: DevWriteStatus;
   }
@@ -355,7 +370,7 @@ namespace MirabaseDev {
     @route("/v2/spaces/{space_id}/ingest")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "knowledge:write")
-    @doc("Add a source that has no path: each call creates one Entry. Ingesting the same content twice creates two Entries; use `Idempotency-Key` for retries. To get a conversation's memories in the same call, send `Prefer: wait=N; for=memories` (N at most 30): the response is held until the batch is distilled and carries `memory_changes`. If that takes longer, the response is the usual receipt with `memory.state: \"pending\"`; poll `GET /v2/entries/{entry_id}/processing?include=memory_changes`. A batch that will not be distilled answers at once; on `url` and `text` the preference waits as plain `wait` does, up to 10 seconds. Needs `knowledge:write`.")
+    @doc("Add a source that has no path: each call creates one Entry. Ingesting the same text or URL twice creates two Entries; use `Idempotency-Key` for retries. A conversation batch identical to one already stored in the Space returns that batch's receipt with `deduplicated: true` instead of a second Entry. To get a conversation's memories in the same call, send `Prefer: wait=N; for=memories` (N at most 30): the response is held until the batch is distilled and carries `memory_changes`. If that takes longer, the response is the usual receipt with `memory.state: \"pending\"`; poll `GET /v2/entries/{entry_id}/processing?include=memory_changes`. A batch that will not be distilled answers at once; on `url` and `text` the preference waits as plain `wait` does, up to 10 seconds. Needs `knowledge:write`.")
     @summary("Ingest a URL, text or conversation")
     @opExample(
       #{ parameters: #{ space_id: "default", body: #{ kind: "url", url: "https://www.rfc-editor.org/rfc/rfc2119.html" } } },

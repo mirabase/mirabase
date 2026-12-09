@@ -3,10 +3,10 @@
 Imports what you exported from Mem0, Zep or Letta into Mirabase. It reads JSON files on your disk; it never calls
 the other service and needs none of its credentials.
 
-Status: `0.11.0`, a draft, released with the SDKs under the same version. Apache-2.0.
+Status: `0.11.1`, a draft, released with the SDKs under the same version. Apache-2.0.
 
 ```sh
-npx @mirabase/migrate mem0 memories.json                              # shows the plan, sends nothing
+npx @mirabase/migrate mem0 memories.json                              # from 0.11.1 on; shows the plan, sends nothing
 npx @mirabase/migrate mem0 memories.json --apply --space-per-user     # writes to the account of MIRABASE_API_KEY
 ```
 
@@ -44,6 +44,23 @@ Mem0's structured "memory export" produces a model-written extract in a shape yo
 memories, so it is not read: export the memory list instead. Zep has no export file: save the responses of its list
 endpoints. Shapes were taken from each product's public API reference on 2026-11-26; a file that does not match is
 refused with a message that says what was expected.
+
+## Check the import
+
+Mem0 rows, Zep facts and Letta passages arrive as memories. A plain search returns passages of files, texts and
+conversations and leaves memories out, so an import checked with it looks empty. Ask for the memories:
+
+```sh
+# The newest memories of one Space (its id is in the report of --apply)
+curl -sS "$MIRABASE_API_URL/v2/memories?space_id=<space id>&limit=5" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" | jq '.data[].text'
+
+# Search with the memories in it
+curl -sS "$MIRABASE_API_URL/v2/retrieval/search" -H "Authorization: Bearer $MIRABASE_API_KEY" \
+  -H 'Content-Type: application/json' -d '{"query": "what does the user prefer?", "include": ["memory"]}' | jq '.data[].text'
+```
+
+`POST /v2/retrieval/context`, which builds what an agent receives for a task, includes memories without being asked.
 
 ## In code
 

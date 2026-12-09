@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 
-import { lineHunks, pairEditReplacements, type EditFact } from "./edit-pairing.js"
+import { lineHunks, pairEditReplacements, pairUnchangedRestatements, type EditFact } from "./edit-pairing.js"
 
 // Shapes taken from an evaluation of the distillation chain with claude-haiku-5-5: on the second distillation the model
 // rewords every statement, including those whose sentence did not change, and sometimes quotes two lines at once.
@@ -132,5 +132,55 @@ describe("pairing an edit's retired facts with their new values", () => {
       fact("new_east", "decision", "East limit now 11.", "The east limit is 11."),
     ]
     expect(pairEditReplacements(retired, added, { before, after })).toEqual(new Map([["old_east", "new_east"], ["old_west", "new_west"]]))
+  })
+})
+
+describe("pairUnchangedRestatements: a reworded memory of a sentence the edit did not touch keeps its id", () => {
+  const TEXT = "# Offsite\n\nWe ship the Quokka release on Monday.\nMorgan owns the seating chart.\nThe venue is Pier 7.\n"
+
+  test("the field-test case: the same sentence, reworded and renumbered, pairs with the previous fact", () => {
+    const previous = [fact("r1_2", "decision", "Morgan owns the seating chart.", "Morgan owns the seating chart.")]
+    const fresh = [fact("r2_5", "decision", "Morgan is responsible for the seating chart", "Morgan owns the seating chart")]
+    expect(pairUnchangedRestatements(previous, fresh, TEXT)).toEqual(new Map([["r2_5", "r1_2"]]))
+  })
+
+  test("a previous fact whose quote is gone is an edited value, not a restatement", () => {
+    const previous = [fact("r1_1", "decision", "The release ships on Friday.", "We ship the Quokka release on Friday.")]
+    const fresh = [fact("r2_1", "decision", "The release ships on Monday.", "We ship the Quokka release on Monday.")]
+    expect(pairUnchangedRestatements(previous, fresh, TEXT)).toEqual(new Map())
+  })
+
+  test("a new fact about another sentence, or citing one the previous fact did not, does not take its id", () => {
+    const previous = [fact("r1_2", "decision", "Morgan owns the seating chart.", "Morgan owns the seating chart.")]
+    expect(pairUnchangedRestatements(previous, [fact("r2_3", "decision", "The venue is Pier 7.", "The venue is Pier 7.")], TEXT)).toEqual(new Map())
+    expect(pairUnchangedRestatements(previous, [
+      fact("r2_4", "decision", "Morgan seats people at Pier 7.", "Morgan owns the seating chart.", "The venue is Pier 7."),
+    ], TEXT)).toEqual(new Map())
+  })
+
+  test("kinds must match, and quotes that are not in the text pair nothing", () => {
+    const previous = [fact("r1_2", "decision", "Morgan owns the seating chart.", "Morgan owns the seating chart.")]
+    expect(pairUnchangedRestatements(previous, [fact("r2_5", "task", "Morgan: seating chart", "Morgan owns the seating chart.")], TEXT)).toEqual(new Map())
+    expect(pairUnchangedRestatements(previous, [fact("r2_5", "decision", "Morgan owns it", "Morgan owns the guest list.")], TEXT)).toEqual(new Map())
+    expect(pairUnchangedRestatements([fact("r1_9", "decision", "No quote.")], [fact("r2_9", "decision", "No quote.")], TEXT)).toEqual(new Map())
+  })
+
+  test("two memories of one sentence pair by the more alike statement, each at most once", () => {
+    const quote = "Morgan owns the seating chart."
+    const previous = [
+      fact("r1_owner", "decision", "Morgan owns the seating chart.", quote),
+      fact("r1_role", "decision", "Morgan is on the offsite team.", quote),
+    ]
+    const fresh = [
+      fact("r2_a", "decision", "Morgan is part of the offsite team.", quote),
+      fact("r2_b", "decision", "The seating chart belongs to Morgan.", quote),
+      fact("r2_c", "decision", "Morgan handles seating.", quote),
+    ]
+    expect(pairUnchangedRestatements(previous, fresh, TEXT)).toEqual(new Map([["r2_a", "r1_role"], ["r2_b", "r1_owner"]]))
+  })
+
+  test("a quote that covers less than half of the previous one's range is another memory of the same lines", () => {
+    const previous = [fact("r1_all", "decision", "Offsite plan.", "We ship the Quokka release on Monday.\nMorgan owns the seating chart.\nThe venue is Pier 7.")]
+    expect(pairUnchangedRestatements(previous, [fact("r2_venue", "decision", "Pier 7.", "The venue is Pier 7.")], TEXT)).toEqual(new Map())
   })
 })

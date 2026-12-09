@@ -132,9 +132,11 @@ This step needs a language model: until you choose one, the request returns `503
 This step uses Claude Code; [MCP](mcp.md) has the commands for other clients. First give the agent [its own key](mcp.md#give-the-agent-its-own-key), which sets `AGENT_KEY`. Never put the root key into a client configuration: it can do anything in the tenant, including issuing keys.
 
 ```bash
-claude mcp add --transport http mirabase "$MIRABASE_API_URL/mcp" \
+claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp" \
   --header "Authorization: Bearer $AGENT_KEY"
 ```
+
+Without `--scope user`, the server is available only in the directory where you ran the command.
 
 The agent now has the tools listed in [MCP](mcp.md#tools), such as `mira.files.read`, `mira.search` and `mira.context`, on the same files and versions.
 

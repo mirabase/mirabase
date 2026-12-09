@@ -269,6 +269,15 @@ export type DossierVersion = {
   readonly client_version?: string
 }
 
+/** A version as `GET /v2/entries/{id}/versions` lists it (`DevVersion`), the fields the history draws. */
+export type ListedVersion = {
+  readonly id: string
+  readonly created_at: string
+  /** The version this one replaced; absent on the first version. */
+  readonly updated_from?: string
+  readonly edit?: DossierVersion["edit"]
+}
+
 export type DossierProcessor = {
   readonly stage: string
   /** A neutral label such as `ocr`, `embedding:1024`, `distill`. Provider and model are hidden unless the deployment shows them. */
@@ -597,6 +606,9 @@ export function knowledgeApi(api: Pick<Api, "baseUrl" | "fetch">) {
     fact: (id: string) => call<FactDetail>(`/v2/knowledge/items/${encodeURIComponent(id)}?view=evidence&window=${SESSION_EVIDENCE_WINDOW ? "300" : "0"}`),
     table: (id: string) => call<TableDetail>(`/v2/knowledge/items/${encodeURIComponent(id)}`),
     dossier: (entryId: string) => call<Dossier>(`/v2/entries/${encodeURIComponent(entryId)}/dossier`),
+    /** One file's versions, newest first (`GET /v2/entries/{id}/versions`): the history where the dossier is not available. */
+    versions: (entryId: string) => call<{ readonly data: readonly ListedVersion[]; readonly next_cursor?: string }>(
+      `/v2/entries/${encodeURIComponent(entryId)}/versions?limit=${String(PAGE_LIMIT)}`),
     processing: (spaceId: string) => call<SpaceProcessing>(`${space(spaceId)}/processing`),
     failed: (spaceId: string, cursor?: string) => call<{ readonly data: readonly FailedSource[]; readonly next_cursor?: string }>(
       `/v2/entries?space_id=${encodeURIComponent(spaceId)}&state=failed&limit=${String(PAGE_LIMIT)}${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}`),

@@ -240,6 +240,16 @@ export function ollamaChatModels(tags: unknown): readonly OllamaModel[] {
 }
 
 /**
+ * The model of `models` that `requested` names. A name without a tag means `:latest`, as it does for `ollama run`
+ * (`qwen2.5` is `qwen2.5:latest`); a colon before the last `/` is a registry's port, not a tag.
+ */
+export function ollamaModelNamed(models: readonly OllamaModel[], requested: string): OllamaModel | undefined {
+  const exact = models.find((entry) => entry.name === requested)
+  if (exact !== undefined || requested.slice(requested.lastIndexOf("/") + 1).includes(":")) return exact
+  return models.find((entry) => entry.name === `${requested}:latest`)
+}
+
+/**
  * The `LLM_REASONING_EFFORT` for an Ollama model, given its `/api/show` reply: `none` turns thinking off for a model
  * that lists the thinking capability; gpt-oss cannot turn it off and takes `low`.
  */

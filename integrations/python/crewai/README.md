@@ -3,18 +3,18 @@
 Mirabase for [CrewAI](https://docs.crewai.com) (1.15): tools, knowledge searched in Mirabase, and CrewAI's unified
 `Memory` on Mirabase.
 
-Status: `0.11.0`, released with the SDKs under the same version. Tested with `crewai` 1.15.41 and 1.15.44 on Python 3.13;
+Status: `0.11.1`, released with the SDKs under the same version. Tested with `crewai` 1.15.41 and 1.15.44 on Python 3.13;
 CrewAI needs Python < 3.14. Apache-2.0.
 
 ## Install
 
-It is on PyPI:
+From 0.11.1 on it is on PyPI:
 
 ```sh
 pip install mirabase-crewai
 ```
 
-To build it from this checkout instead, see [Develop](../../README.md#develop).
+If 0.11.1 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 

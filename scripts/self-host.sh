@@ -575,6 +575,47 @@ ok() { printf '  \033[32mok\033[0m    %s\n' "$*"; }
 warn() { printf '  \033[33mwarn\033[0m  %s\n' "$*"; }
 bad() { printf '  \033[31mFAIL\033[0m  %s\n' "$*"; DOCTOR_FAILED=1; }
 
+# human_kb <kibibytes>: "740 MiB" below a gibibyte, "12 GB" above (whole numbers; 0 GB hid a nearly full disk).
+human_kb() { if [ "$1" -lt 1048576 ]; then echo "$(($1 / 1024)) MiB"; else echo "$(($1 / 1048576)) GB"; fi; }
+
+# disk_checks: free space where the repository is and, when it is another file system on this host (Linux), where
+# Docker keeps images and volumes (`docker info`'s DockerRootDir; Docker Desktop, OrbStack and Colima keep it in their
+# virtual machine). The database and the model live there and PostgreSQL stops when that disk fills, so less than
+# 1 GiB fails; less than the stack needs next (the first build, the first pull, or room for data) is a warning.
+disk_checks() {
+  local image need_kb need_text ok_note free_kb root_dir place seen=""
+  image=$(engine_image)
+  if docker image inspect "$image" >/dev/null 2>&1; then
+    need_kb=4194304 ok_note="; the engine image is here"
+    need_text="leave about 4 GB for the data, the embedding model (0.6 GB) and backups"
+  elif [ "$image" != mirabase-engine:local ]; then
+    need_kb=5242880 ok_note="; the first start pulls the published engine image"
+    need_text="the first start pulls about 4 GB of images and the embedding model"
+  else
+    need_kb=12582912 ok_note=" for the first build (needs about 12 GB)"
+    need_text="the first build needs about 12 GB"
+  fi
+  root_dir=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null </dev/null || true)
+  for place in "$ROOT" "$root_dir"; do
+    [ -n "$place" ] && [ -d "$place" ] || continue
+    local line device
+    line=$(df -Pk "$place" 2>/dev/null | awk 'NR==2 {print $1, $4}') || continue
+    device=${line% *} free_kb=${line##* }
+    case "$free_kb" in '' | *[!0-9]*) continue ;; esac
+    case " $seen " in *" $device "*) continue ;; esac
+    seen="$seen $device"
+    local where="here"
+    [ "$place" = "$ROOT" ] || where="in $place, where Docker keeps images and volumes"
+    if [ "$free_kb" -lt 1048576 ]; then
+      bad "$(human_kb "$free_kb") of disk free $where: PostgreSQL stops when the disk fills. Free some space ('docker system df' shows what Docker holds; 'docker image prune' removes unused images)"
+    elif [ "$free_kb" -lt "$need_kb" ]; then
+      warn "$(human_kb "$free_kb") of disk free $where; $need_text"
+    else
+      ok "$(human_kb "$free_kb") of disk free $where$ok_note"
+    fi
+  done
+}
+
 # GNU stat first: given BSD's `-f` it prints a description of the file system and then fails, which would leave two
 # answers. BSD stat (macOS) refuses `-c` without printing anything.
 mode_of() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null; }
@@ -610,15 +651,7 @@ doctor() {
   if [ "$mem_bytes" -ge 5800000000 ]; then ok "Docker has $((mem_bytes / 1073741824)) GiB of memory"
   elif [ "$mem_bytes" -ge 3800000000 ]; then warn "Docker has $((mem_bytes / 1048576)) MiB of memory: enough with MIRABASE_EMBEDDING=hash or a hosted embedder; with the bundled embedding model give it 6 GiB (8 GiB when you upload Office files and PDFs in bulk)"
   else warn "Docker has $((mem_bytes / 1048576)) MiB of memory; 4 GiB is the minimum, 6 GiB with the bundled embedding model"; fi
-  free_kb=$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')
-  local image
-  image=$(engine_image)
-  if docker image inspect "$image" >/dev/null 2>&1; then
-    ok "the engine image is here; $((free_kb / 1048576)) GB of disk free here"
-  elif [ "$image" != mirabase-engine:local ]; then
-    ok "$((free_kb / 1048576)) GB of disk free; the first start pulls the published engine image"
-  elif [ "$free_kb" -ge 12582912 ]; then ok "$((free_kb / 1048576)) GB of disk free for the first build (needs about 12 GB)"
-  else warn "$((free_kb / 1048576)) GB of disk free here; the first build needs about 12 GB where Docker keeps its data"; fi
+  disk_checks
 
   if [ "$STACK" = self-host ]; then
     echo "Files"

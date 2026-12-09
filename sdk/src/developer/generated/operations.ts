@@ -1,5 +1,5 @@
 // Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-// spec sha256 fb1873f583e46f4b0d176d4360ff2a28090cc4f70134f89985ecb847f4e03271
+// spec sha256 c40e571823e7e8031d7af4e280c6be2fae7508fa85c572da41272a8fdd3c0441
 // overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 import type { RawResponse, RequestOptions, SendOperation } from "../http.js";
 import type { components, operations as Ops } from "./schema.js";
@@ -1221,7 +1221,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Add a source that has no path: each call creates one Entry. Ingesting the same content twice creates two Entries; use `Idempotency-Key` for retries. To get a conversation's memories in the same call, send `Prefer: wait=N; for=memories` (N at most 30): the response is held until the batch is distilled and carries `memory_changes`. If that takes longer, the response is the usual receipt with `memory.state: "pending"`; poll `GET /v2/entries/{entry_id}/processing?include=memory_changes`. A batch that will not be distilled answers at once; on `url` and `text` the preference waits as plain `wait` does, up to 10 seconds. Needs `knowledge:write`.
+   * Add a source that has no path: each call creates one Entry. Ingesting the same text or URL twice creates two Entries; use `Idempotency-Key` for retries. A conversation batch identical to one already stored in the Space returns that batch's receipt with `deduplicated: true` instead of a second Entry. To get a conversation's memories in the same call, send `Prefer: wait=N; for=memories` (N at most 30): the response is held until the batch is distilled and carries `memory_changes`. If that takes longer, the response is the usual receipt with `memory.state: "pending"`; poll `GET /v2/entries/{entry_id}/processing?include=memory_changes`. A batch that will not be distilled answers at once; on `url` and `text` the preference waits as plain `wait` does, up to 10 seconds. Needs `knowledge:write`.
    * `POST /v2/spaces/{space_id}/ingest`
    */
   ingestIngest(input: { pathParams: NonNullable<Ops["Ingest_ingest"]["parameters"]["path"]>; headers?: NonNullable<Ops["Ingest_ingest"]["parameters"]["header"]>; body: NonNullable<Ops["Ingest_ingest"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["Ingest_ingest"]["responses"][202]["content"]["application/json"]> {

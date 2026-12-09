@@ -11,7 +11,7 @@ One API for files, knowledge and memory. This package is the client for the Mira
 ## Quick start
 
 ```python
-from mirabase import Mirabase  # pip install mirabase
+from mirabase import Mirabase  # see Install below
 
 mb = Mirabase()  # reads MIRABASE_API_KEY, and MIRABASE_API_URL (default https://api.mirabase.io)
 
@@ -27,17 +27,13 @@ text inside `<mirabase_context>` tags, and `mb.forget(id)` removes one memory by
 
 ## Install
 
-Python 3.11 or newer; no dependencies.
-
-```sh
-pip install mirabase
-```
-
-To install it from a checkout of this repository instead:
+Python 3.11 or newer; no dependencies. If 0.11.1 is not on PyPI yet, install it from a checkout of this repository:
 
 ```sh
 pip install /path/to/mirabase/sdk-python
 ```
+
+From 0.11.1 on: `pip install mirabase`.
 
 Against the starter or another self-hosted server, pass `base_url`, for example `Mirabase(base_url="http://127.0.0.1:4010")` (the source stack listens on 4379).
 
