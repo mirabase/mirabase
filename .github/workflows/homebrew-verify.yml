@@ -44,6 +44,10 @@ jobs:
           case "$VERSION" in *[!0-9.]* | "") echo "version must look like 0.11.0, not '$VERSION'" >&2; exit 1 ;; esac
           # The Linux runners have Homebrew installed, but not on PATH.
           if [ "$RUNNER_OS" = Linux ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
+          # Runner images turn Homebrew's auto-update off, so their Homebrew can be months old; a user's `brew install`
+          # updates it first. Update here too, or a cask written by the current GoReleaser (`zap :not_required`) does
+          # not load on an older image.
+          brew update --quiet
           brew tap "$TAP"
           # Homebrew 5.1 and later load casks of a third-party tap only once it is trusted; a user runs the same line
           # (README.md, docs/sdks.md). Older versions have no `brew trust` and load them as before.
