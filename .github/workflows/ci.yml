@@ -33,6 +33,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Biome, workspace versions, module boundaries
         run: pnpm lint
+      - name: Repository agent types and event tests
+        run: |
+          pnpm exec tsc -p scripts/review-bot/tsconfig.json
+          node --test scripts/review-bot/*.test.ts
       - name: Environment reference is current
         run: node scripts/quality/env-reference.mjs --check
       - name: Dockerfile pins (every base by digest, every runtime package at an exact revision)

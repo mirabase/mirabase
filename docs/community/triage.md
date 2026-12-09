@@ -30,7 +30,7 @@ The project has one maintainer for now. These are the times we aim for, not guar
 
 A first response is a person reading it and saying what happens next, not a fix. If you have heard nothing after these
 times, a short ping in the issue or pull request is welcome. Other users often answer questions sooner in Discussions
-and on Discord. Replies are written and posted by a person; no bot comments on new issues.
+and on Discord. The repository agent can post preliminary label suggestions. A maintainer gives the first human response.
 
 ## The life of an issue
 
@@ -97,13 +97,13 @@ Once a week, in this order:
 Every working day: [`priority/p0`](https://github.com/mirabase/mirabase/issues?q=is%3Aopen+label%3Apriority%2Fp0) issues
 and the security reports.
 
-A maintainer may use an AI tool to find duplicates, try a reproduction or draft a reply; a person reads the result,
-decides and posts it.
+A maintainer may use an AI tool to find duplicates, try a reproduction or draft a reply. Maintainers decide which labels to apply and whether to accept a change.
 
 ## What is automated
 
 | What | Where |
 |---|---|
+| The repository agent suggests issue labels, reviews PR updates and answers explicit `/tally` commands | [Setup, triggers and counting rules](../review-bot.md) |
 | The issue forms add `triage` and a `type/*` label; blank issues are off | [.github/ISSUE_TEMPLATE/](../../.github/ISSUE_TEMPLATE) |
 | An issue that waits on its author goes back to `triage` when the author replies; a pull request loses `needs-info` when its author pushes or comments | [back-to-triage.yml](../../.github/workflows/back-to-triage.yml) |
 | What waits on its author with no reply is marked `stale`, then closed (14 + 7 days for issues, 30 + 14 for pull requests; never `priority/p0` or `type/security` issues) | [stale.yml](../../.github/workflows/stale.yml) |
@@ -112,5 +112,4 @@ decides and posts it.
 | The labels on GitHub match [labels.yml](../../.github/labels.yml), here and in mirabase/skills | [sync-labels.sh](../../.github/sync-labels.sh), run by a maintainer (`--repo mirabase/skills` for the other repository); it never deletes, and `--prune` lists the labels that are not in the file, which the maintainer then deletes by hand |
 | Alerts for vulnerable dependencies (Security → Dependabot), and pull requests that fix them once security updates are on; until then a maintainer triages the alerts before each release | [dependabot.yml](../../.github/dependabot.yml), [releasing.md](../releasing.md#every-release) |
 
-Not automated on purpose: closing issues because they are old, comments from a bot on every new issue, and review
-comments from bots.
+Issue age alone does not trigger closure.

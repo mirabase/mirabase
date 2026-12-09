@@ -1,0 +1,163 @@
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { type ChangedFile, type Comment, GitHub, type Issue, type Pull, id } from './github.ts';
+import { type ReviewInput, reviewComment, reviewInput } from './review-pr.ts';
+import { fromApp, isTally, tally } from './tally.ts';
+import { triageComment, triageInput } from './triage-issue.ts';
+
+type Request =
+  | { kind: 'inspect' | 'review'; number: number; head?: string }
+  | { kind: 'tally'; number: number; command: string };
+export type Plan =
+  | { kind: 'issue'; number: number; input: ReturnType<typeof triageInput> }
+  | { kind: 'review'; number: number; input: ReviewInput }
+  | { kind: 'tally'; number: number; command: string };
+export type Options = { slug: string; drafts: boolean; reviews: boolean };
+type Event = {
+  action?: string;
+  inputs?: { number?: string };
+  issue?: Issue;
+  pull_request?: Pull;
+  comment?: Comment;
+  workflow_run?: { event: string; conclusion: string; path: string; display_title: string };
+};
+
+export async function route(
+  api: GitHub,
+  name: string,
+  event: Event,
+  slug: string,
+): Promise<Request | undefined> {
+  if (name === 'workflow_dispatch') return { kind: 'inspect', number: id(event.inputs?.number) };
+  if (name === 'issues' && event.action === 'opened')
+    return { kind: 'inspect', number: id(event.issue?.number) };
+  if (
+    name === 'pull_request_target' &&
+    ['opened', 'synchronize', 'ready_for_review', 'reopened'].includes(event.action ?? '')
+  ) {
+    const pr = event.pull_request;
+    if (!pr) throw new Error('Missing pull request payload');
+    return { kind: 'review', number: id(pr.number), head: pr.head.sha };
+  }
+  if (
+    name === 'issue_comment' &&
+    event.action === 'created' &&
+    event.issue?.pull_request &&
+    event.comment?.user?.type === 'User' &&
+    isTally(event.comment.body, slug)
+  ) {
+    return { kind: 'tally', number: id(event.issue.number), command: `timeline-${id(event.comment.id)}` };
+  }
+  if (name !== 'workflow_run') return;
+  const run = event.workflow_run;
+  if (
+    run?.event !== 'pull_request_review_comment' ||
+    run.conclusion !== 'success' ||
+    run.path !== '.github/workflows/review-bot-inline.yml'
+  )
+    return;
+  const match = /^Inline tally ([1-9]\d*)$/.exec(run.display_title);
+  if (!match) return;
+  // Only the comment ID crosses the fork boundary. Read its contents and parent from GitHub again.
+  const comment = await api.request<Comment>(`pulls/comments/${id(match[1])}`);
+  const prefix = `${api.root}/pulls/`;
+  if (
+    comment.user?.type !== 'User' ||
+    !isTally(comment.body, slug) ||
+    !comment.pull_request_url?.startsWith(prefix)
+  )
+    return;
+  return {
+    kind: 'tally',
+    number: id(comment.pull_request_url.slice(prefix.length)),
+    command: `inline-${id(comment.id)}`,
+  };
+}
+
+export function marker(plan: Plan): string {
+  const key = plan.kind === 'review' ? plan.input.head : plan.kind === 'tally' ? plan.command : 'opened';
+  return `<!-- mirabase-repo-agent:${plan.kind}:${plan.number}:${key} -->`;
+}
+function posted(comments: Comment[], plan: Plan, slug: string): boolean {
+  return comments.some((c) => fromApp(c, slug) && c.body?.startsWith(marker(plan) + '\n'));
+}
+function canReview(pr: Pull, opts: Options): boolean {
+  return pr.state === 'open' && opts.reviews && (!pr.draft || opts.drafts);
+}
+
+export async function prepare(api: GitHub, req: Request, opts: Options): Promise<Plan | undefined> {
+  const issue = await api.request<Issue>(`issues/${req.number}`);
+  if (issue.state !== 'open') return;
+  let plan: Plan;
+  if (req.kind === 'tally') {
+    if (!issue.pull_request) return;
+    plan = req;
+  } else if (issue.pull_request) {
+    const pr = await api.request<Pull>(`pulls/${req.number}`);
+    if (!canReview(pr, opts) || (req.head && pr.head.sha !== req.head)) return;
+    const files = await api.list<ChangedFile>(`pulls/${req.number}/files`);
+    plan = { kind: 'review', number: req.number, input: reviewInput(pr, files) };
+  } else {
+    if (req.kind === 'review') return;
+    const labels = (await api.list<{ name: string }>('labels'))
+      .map((l) => l.name)
+      .filter((l) => /^(?:type|area)\/[a-z0-9-]+$/.test(l) || ['needs-info', 'needs-repro'].includes(l));
+    plan = { kind: 'issue', number: req.number, input: triageInput(issue, labels) };
+  }
+  const comments = await api.list<Comment>(`issues/${plan.number}/comments`);
+  return posted(comments, plan, opts.slug) ? undefined : plan;
+}
+
+export async function publish(
+  api: GitHub,
+  plan: Plan,
+  result: Record<string, unknown>,
+  opts: Options,
+): Promise<boolean> {
+  const comments = await api.list<Comment>(`issues/${plan.number}/comments`);
+  if (posted(comments, plan, opts.slug)) return false;
+  let body: string;
+  if (plan.kind === 'issue') {
+    const current = await api.request<Issue>(`issues/${plan.number}`);
+    if (current.state !== 'open' || current.pull_request) return false;
+    body = triageComment(result, plan.input.labels);
+  } else {
+    const activity = await tally(api, plan.number, comments, opts.slug);
+    const current = await api.request<Pull>(`pulls/${plan.number}`);
+    if (current.state !== 'open') return false;
+    if (plan.kind === 'review') {
+      if (!canReview(current, opts) || current.head.sha !== plan.input.head) return false;
+      body = reviewComment(result, plan.input, activity);
+    } else body = `## Review tally\n\n${activity}`;
+  }
+  await api.request(`issues/${plan.number}/comments`, { body: `${marker(plan)}\n${body}` });
+  return true;
+}
+
+async function main() {
+  const env = process.env;
+  const api = new GitHub(env.GITHUB_REPOSITORY ?? '', env.REVIEW_GITHUB_TOKEN ?? '');
+  const opts = {
+    slug: env.REVIEW_APP_SLUG ?? '',
+    drafts: env.REVIEW_DRAFTS === 'true',
+    reviews: env.REVIEW_PULL_REQUESTS !== 'false',
+  };
+  if (!opts.slug) throw new Error('Missing GitHub App slug');
+  const dir = env.RUNNER_TEMP!;
+  const planFile = join(dir, 'mirabase-review-plan.json');
+  if (process.argv[2] === 'prepare') {
+    const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH!, 'utf8')) as Event;
+    const req = await route(api, env.GITHUB_EVENT_NAME!, event, opts.slug);
+    const plan = req && (await prepare(api, req, opts));
+    if (plan) writeFileSync(planFile, JSON.stringify(plan), { mode: 0o600 });
+    appendFileSync(env.GITHUB_OUTPUT!, `kind=${plan?.kind ?? 'skip'}\n`);
+  } else if (process.argv[2] === 'publish') {
+    const plan = JSON.parse(readFileSync(planFile, 'utf8')) as Plan;
+    const result =
+      plan.kind === 'tally' ? {} : JSON.parse(readFileSync(join(dir, 'mirabase-review-result.json'), 'utf8'));
+    const sent = await publish(api, plan, result, opts);
+    console.log(`${plan.kind} #${plan.number}: ${sent ? 'posted' : 'already handled or out of date'}`);
+  } else throw new Error('Expected prepare or publish');
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

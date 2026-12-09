@@ -181,6 +181,8 @@ The request path, step by step with file names, is in
 
 ## Conventions
 
+For pull request reviews, follow the [repository review rules](docs/review-bot.md#review-rules).
+
 These rules are enforced by tests or checks; the check is named so you can run it.
 
 **Layers and boundaries.** Every engine directory belongs to one layer in `architecture.modules.json`
