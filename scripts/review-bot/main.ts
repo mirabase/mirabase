@@ -96,7 +96,8 @@ export async function prepare(api: GitHub, req: Request, opts: Options): Promise
   } else if (issue.pull_request) {
     const pr = await api.request<Pull>(`pulls/${req.number}`);
     if (!canReview(pr, opts) || (req.head && pr.head.sha !== req.head)) return;
-    const files = await api.list<ChangedFile>(`pulls/${req.number}/files`);
+    // GitHub exposes at most 3,000 file patches for a pull request.
+    const files = await api.list<ChangedFile>(`pulls/${req.number}/files`, 3000);
     plan = { kind: 'review', number: req.number, input: reviewInput(pr, files) };
   } else {
     if (req.kind === 'review') return;
@@ -141,7 +142,7 @@ async function main() {
   const opts = {
     slug: env.REVIEW_APP_SLUG ?? '',
     drafts: env.REVIEW_DRAFTS === 'true',
-    reviews: env.REVIEW_PULL_REQUESTS !== 'false',
+    reviews: env.REVIEW_PULL_REQUESTS === 'true',
   };
   if (!opts.slug) throw new Error('Missing GitHub App slug');
   const dir = env.RUNNER_TEMP!;

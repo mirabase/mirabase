@@ -45,13 +45,13 @@ export class GitHub {
     return (await response.json()) as T;
   }
 
-  async list<T>(route: string): Promise<T[]> {
+  async list<T>(route: string, limit = Infinity): Promise<T[]> {
     const all: T[] = [];
     for (let page = 1; ; page++) {
       const items = await this.request<T[]>(`${route}?per_page=100&page=${page}`);
       if (!Array.isArray(items)) throw new Error(`Expected a list for ${route}`);
-      all.push(...items);
-      if (items.length < 100) return all;
+      all.push(...items.slice(0, limit - all.length));
+      if (items.length < 100 || all.length >= limit) return all;
     }
   }
 }

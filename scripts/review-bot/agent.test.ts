@@ -249,3 +249,13 @@ test('failed GitHub reads stop publication instead of posting a count of zero', 
   );
   assert.deepEqual(timeline, []);
 });
+
+test('the GitHub file cap stops before an unsupported page and incomplete patches reduce reported coverage', async () => {
+  const { api, data, calls } = fixture();
+  data['pulls/9/files'] = Array.from({ length: 101 }, () => file);
+  assert.equal((await api.list('pulls/9/files', 100)).length, 100);
+  assert.ok(calls.every((call) => !call.includes('page=2')));
+  const input = reviewInput(pr, [{ ...file, changes: file.changes + 1 }]);
+  assert.equal(input.patches.length, 0);
+  assert.equal(input.omitted, 1);
+});
