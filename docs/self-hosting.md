@@ -48,9 +48,9 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js demo             # the core loop, end to end
 ```
 
-From the first release on, `scripts/install.sh` does the clone and the `up` without Git: `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` downloads the latest release into `./mirabase` (`MIRABASE_DIR`, `MIRABASE_VERSION` choose another place or release), pulls the release's published engine image when there is one, starts the starter and prints the `eval` and demo lines. It checks Docker and Compose first, does not use `sudo`, and refuses a directory that holds something else. Run it again in the same place to start the install, or with a newer `MIRABASE_VERSION` to [upgrade](#upgrading) it.
+`scripts/install.sh` does the clone and the `up` without Git: `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` downloads the latest release into `./mirabase` (`MIRABASE_DIR`, `MIRABASE_VERSION` choose another place or release), pulls the release's published engine image, starts the starter and prints the `eval` and demo lines. It checks Docker and Compose first, does not use `sudo`, and refuses a directory that holds something else. Run it again in the same place to start the install, or with a newer `MIRABASE_VERSION` to [upgrade](#upgrading) it.
 
-Until the first release no engine image is published, so the first `up` builds it from your checkout. It downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network ([Sizing](#sizing)); it also downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. Later starts take about 15 seconds. The demo writes a file, edits it, shows its history, its memories and a cited answer, and ends with this line:
+The first `up` pulls the published engine image (about a minute, depending on the network) and downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. To run the engine built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build`: the build downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network ([Sizing](#sizing)). Later starts take about 15 seconds. The demo writes a file, edits it, shows its history, its memories and a cited answer, and ends with this line:
 
 ```text
 Done. The file, its versions and its memories stay in the Space "Starter demo" (…).
@@ -147,7 +147,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 
 Run the `eval` line in every shell that runs a client. **Without `MIRABASE_API_URL` the SDKs and the CLI send requests, with your key, to Mirabase Cloud (`https://api.mirabase.io`)**, which refuses the key with `401`; the error then says that the address was the default. The last command answers with the tenant (`my-org`, or `MIRABASE_TENANT` when you set it) and the key's capabilities. `MIRABASE_API_KEY` in your shell is the tenant's root key from `.self-host/root-key.json`. The variable of the same name in `.self-host/engine.env` is a different secret: the operator key that protects `/metrics`, which `/v2` and `/mcp` do not accept.
 
-Until the first release no engine image is published, so the first `up` builds it from your checkout; it downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network, and downloads the embedding model once (610 MiB). Run it in the background from a coding agent and poll; a timeout is not a failure. With the image built, `up` takes about half a minute.
+The first `up` pulls the published engine image (about a minute, depending on the network) and downloads the embedding model once (610 MiB). Run it in the background from a coding agent and poll; a timeout is not a failure. With the image on the machine, `up` takes about half a minute.
 
 `up` ends by saying what is configured, from a live check inside the engine:
 
@@ -165,7 +165,7 @@ The steps `up` runs, if you prefer to run them yourself:
 
 ```bash
 ./scripts/self-host.sh init          # writes .self-host/: generated secrets, a private certificate authority, database roles
-docker compose up -d --wait          # builds the image, creates the bucket, migrates, starts the engine
+docker compose up -d --wait          # pulls the image, creates the bucket, migrates, starts the engine
 (set -C; umask 077; docker compose run --rm -T bootstrap --tenant my-org --key-name admin > .self-host/root-key.json)   # set -C: never overwrite a saved key
 export MIRABASE_API_URL=http://127.0.0.1:4010
 export MIRABASE_API_KEY="$(jq -er .key.token .self-host/root-key.json)"
@@ -178,7 +178,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 - **Configuration** is `.self-host/engine.env`, written once and then yours to edit; run `docker compose up -d --wait` after a change (`./scripts/self-host.sh up` after a change to the embedding settings: it copies the two that the model download step reads into `.self-host/embed.env`). `./scripts/self-host.sh models` writes the model settings at its end. Without an LLM, files, versions, branches and search by meaning work; answers and memory distillation do not.
 - **Embedding model.** `init` configures the bundled model (Qwen3-Embedding-0.6B, 1024 dimensions, on the CPU). To use a hosted one instead, decide **before you load data**: `./scripts/self-host.sh models --embedding openai` (or `dashscope`), or the lines in [Configuration](configuration.md#by-hand). **A model with another vector size fails at startup** until you also set `MIRABASE_EMBED_DIM` and new names in `MIRABASE_QDRANT_COLLECTION` and `MIRABASE_QDRANT_CENTROID_COLLECTION`: the existing collections were created for 1024 dimensions. `MIRABASE_EMBEDDING=hash` in `.env` before the first `init` chooses the offline embedder and skips the download.
 - **Defaults you can change in `.env`**: container logs are capped at 5 files of 20 MB per service, and each service has a memory limit: `MIRABASE_ENGINE_MEMORY` (4g), `MIRABASE_PG_MEMORY` (2g), `MIRABASE_QDRANT_MEMORY` (2g), `MIRABASE_EMBED_MEMORY` (2g), `MIRABASE_OBJECTS_MEMORY` (1g). A container that reaches its limit is restarted instead of taking the machine down; raise the limit when `docker compose ps` shows restarts.
-- **The engine image** is `MIRABASE_IMAGE` in `.env`. Unset, the Compose files start their own default: the published image of the release you checked out, or, in the first release and on `main` before it, `mirabase-engine:local`, built from the checkout. To run an image built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and start with `docker compose up -d --build --wait`. To run another published version, set `MIRABASE_IMAGE=ghcr.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (the digest from its release notes) and `docker pull` that reference before `up`: Compose files that build the image never pull (`pull_policy: never`).
+- **The engine image** is `MIRABASE_IMAGE` in `.env`. Unset, the Compose files start their own default: the published image of the release, pinned by digest. To run an image built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and start with `docker compose up -d --build --wait`. To run another published version, set `MIRABASE_IMAGE=ghcr.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (the digest from its release notes).
 - **TLS proxy ports**: `MIRABASE_HTTP_PORT` and `MIRABASE_HTTPS_PORT` in `.env` (80 and 443) are the host ports of the proxy below. Let's Encrypt must still reach ports 80 and 443 from the internet, so change them only when a router or firewall forwards those two ports to the new ones.
 - **Model servers on this machine** (Ollama, LM Studio, a local embedding server) are `http://host.docker.internal:<port>` from the engine. On Docker Desktop that reaches a server listening on `127.0.0.1`. **On Linux it does not**: the name is the address of Docker's bridge (usually `172.17.0.1`; `docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'` prints it), and a server that listens on `127.0.0.1` only, as Ollama does by default, refuses the connection. Make the server listen on that address: for Ollama set `OLLAMA_HOST=172.17.0.1` in its service (`systemctl edit ollama`, `Environment="OLLAMA_HOST=172.17.0.1"`, then `systemctl restart ollama`) and run `OLLAMA_HOST=172.17.0.1 ./scripts/self-host.sh models`. Do not use `0.0.0.0` unless a firewall closes the port to your network: Ollama has no authentication. `setup-models.sh` checks from inside the engine's container that it can reach Ollama before it writes anything. Ollama also needs a context of 16384 tokens or more, which is not its default on most machines: [Ollama](configuration.md#ollama) has the settings, and `setup-models.sh` checks it with one prompt of about 6,000 tokens.
 - **Root key file.** `.self-host/root-key.json` is the key as `bootstrap` printed it; `up` copies the address and the token into `.self-host/client.env` (rewritten on every `up`) for `client-env`. Both are readable only by you.
@@ -240,7 +240,7 @@ flowchart TB
   classDef accent fill:#e3e7ee,stroke:#27486f,stroke-width:2px,color:#141414
 ```
 
-Each release publishes the image as `ghcr.io/mirabase/mirabase-engine` (amd64 and arm64, signed; tags `X.Y.Z`, `X.Y`, `latest`); deploy by digest (on Compose, with `MIRABASE_IMAGE`: see "The engine image" above). Until the first release there is no published image: the Compose files build it from your checkout, and for Kubernetes and AWS you build it and push it to a registry of your own (the image settings below are marked "required until the first release").
+Each release publishes the image as `ghcr.io/mirabase/mirabase-engine` (amd64 and arm64, signed; tags `X.Y.Z`, `X.Y`, `latest`); deploy by digest (on Compose, with `MIRABASE_IMAGE`: see "The engine image" above). The Helm chart and the AWS template name that image by default; to run an image you built, push it to a registry of your own and name it in the image settings below.
 The image is published by `.github/workflows/release-image.yml` as part of a release.
 
 A self-hosted engine has no web console, sign-up or billing; you manage access with API keys. See [Open source and Mirabase Cloud](editions.md).
@@ -282,7 +282,14 @@ extraEnv:
 
 The steps below are for the default shape.
 
-1. Build the image and push it to a registry your cluster can pull from (required until the first release). Build for the architecture of your nodes (`linux/amd64` or `linux/arm64`). For a private registry, create an image pull Secret and add `--set imagePullSecrets[0].name=<secret>` to the install command in step 4.
+1. Choose the image. The chart installs the published image of its version, `ghcr.io/mirabase/mirabase-engine`, which your cluster must be able to pull:
+
+   ```bash
+   REGISTRY=ghcr.io/mirabase
+   TAG=0.11.0
+   ```
+
+   To run an image you built instead, push it to a registry your cluster can pull from. Build for the architecture of your nodes (`linux/amd64` or `linux/arm64`). For a private registry, create an image pull Secret and add `--set imagePullSecrets[0].name=<secret>` to the install command in step 4.
 
    ```bash
    REGISTRY=registry.example.com/your-team
@@ -332,7 +339,7 @@ The steps below are for the default shape.
      MIRABASE_QDRANT_URL: https://qdrant.example.com:6333
    YAML
    helm install mirabase deploy/helm/mirabase -f mirabase-values.yaml \
-     --set image.repository="$REGISTRY/mirabase-engine" --set image.tag="$TAG"   # both required until the first release
+     --set image.repository="$REGISTRY/mirabase-engine" --set image.tag="$TAG"   # the image of step 1
    ```
 
 5. Open the first tenant. This runs the bootstrap command once in a pod that reads the migration Secret, and saves the root key, which it prints once:
@@ -422,7 +429,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 
 The load balancer serves HTTPS with the ACM certificate you pass as `CertificateArn`. Without a certificate it serves plain HTTP, which is for evaluation only: API keys and file contents cross the network unencrypted. The stack then refuses the default `AllowedCidr=0.0.0.0/0`; pass your own address range (`AllowedCidr=203.0.113.7/32`).
 
-Until the first release, build the image and push it to an ECR repository in the same account, then pass it as `EngineImage`. The tasks run on `ARM64` by default (`CpuArchitecture`); build for `linux/arm64`, or build for `linux/amd64` and add `CpuArchitecture=X86_64` to the parameters.
+The template's default `EngineImage` is the published image, `ghcr.io/mirabase/mirabase-engine:0.11.0` (amd64 and arm64); the tasks run on `ARM64` by default (`CpuArchitecture`). To use it, leave `EngineImage` out of the parameters below. To run an image you built instead, push it to an ECR repository in the same account and pass it as `EngineImage`: build for `linux/arm64`, or build for `linux/amd64` and add `CpuArchitecture=X86_64` to the parameters.
 
 ```bash
 REGION=${AWS_REGION:-$(aws configure get region)}
@@ -438,7 +445,7 @@ Create the stack:
 ```bash
 aws cloudformation deploy --template-file deploy/aws/mirabase.yaml --stack-name mirabase --capabilities CAPABILITY_IAM \
   --parameter-overrides VpcId=vpc-… PublicSubnetIds=subnet-…,subnet-… PrivateSubnetIds=subnet-…,subnet-… \
-    CertificateArn=arn:aws:acm:… EngineImage="$REGISTRY/mirabase-engine:$TAG"   # EngineImage: required until the first release
+    CertificateArn=arn:aws:acm:… EngineImage="$REGISTRY/mirabase-engine:$TAG"   # EngineImage: only for an image you built
 ```
 
 The services start with zero tasks. The stack's outputs hold three `aws ecs run-task` commands, to run once and in order: create the database roles, migrate, open the first tenant (named `default`). The block below runs them and stops at the first task in which a container does not end with exit code 0 (the function returns 1). The last task stores the tenant's root key in a Secrets Manager secret of the stack; no log holds it:
@@ -823,7 +830,7 @@ docker compose pull engine && docker compose up -d --wait     # steps 2, 4 and 5
 ./scripts/self-host.sh doctor
 ```
 
-(The starter: `docker compose -f compose.quickstart.yml pull engine && docker compose -f compose.quickstart.yml up -d --wait`; its engine migrates on start.) Check out the release's tag, not `main`: between releases, `main` can name an older or a newer image than its scripts expect. The Compose files of the first release (and of `main` before it) build the image from the checkout: for those, run `docker compose up -d --build --wait` instead of the `pull` line, which rebuilds it.
+(The starter: `docker compose -f compose.quickstart.yml pull engine && docker compose -f compose.quickstart.yml up -d --wait`; its engine migrates on start.) Check out the release's tag, not `main`: between releases, `main` can name an older or a newer image than its scripts expect. The Compose files of the 0.11.0 tag itself build the image from the checkout (`mirabase-engine:local`): for that tag, run `docker compose up -d --build --wait` instead of the `pull` line, which rebuilds it.
 
 **The vector index and the object store of the one-machine stack.** `docker-compose.yml` names the Qdrant and SeaweedFS images by digest, and a release can move them to newer versions. Qdrant converts its data only from the previous minor version, so a single node cannot skip one: before the `docker compose pull engine` line, start the latest patch release of every minor version in between, one after the other. Releases up to 0.11.0-rc.3 ran Qdrant 1.12; the current file names 1.20:
 

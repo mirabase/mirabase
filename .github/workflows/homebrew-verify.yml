@@ -45,6 +45,9 @@ jobs:
           # The Linux runners have Homebrew installed, but not on PATH.
           if [ "$RUNNER_OS" = Linux ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
           brew tap "$TAP"
+          # Homebrew 5.1 and later load casks of a third-party tap only once it is trusted; a user runs the same line
+          # (README.md, docs/sdks.md). Older versions have no `brew trust` and load them as before.
+          if brew trust --help >/dev/null 2>&1; then brew trust --tap "$TAP"; fi
           have=$(brew info --cask --json=v2 "$TAP/mirabase" | jq -r '.casks[0].version')
           [ "$have" = "$VERSION" ] || { echo "::error::the tap's cask installs $have, not $VERSION" >&2; exit 1; }
           brew install --cask "$TAP/mirabase"

@@ -1,5 +1,5 @@
 # Self-hosting on one machine for production: PostgreSQL, the vector index (Qdrant), an S3-compatible object store
-# (SeaweedFS), a small local embedding model and the engine, built from this checkout until images are published. See
+# (SeaweedFS), a small local embedding model and the engine, from the published image of this release. See
 # docs/self-hosting.md. To try Mirabase, use compose.quickstart.yml instead (the engine, PostgreSQL and a small embedding model).
 #
 #   ./scripts/self-host.sh up                                     # all of the steps below, and saves the root key
@@ -7,8 +7,8 @@
 #   ./scripts/self-host.sh doctor                                 # what is installed, running and configured
 #
 #   ./scripts/self-host.sh init                                   # writes .self-host/: secrets, certificate, roles
-#   docker compose up -d --wait                                   # builds the image, migrates, starts everything
-#   docker compose up -d --build                                  # rebuilds after you update the checkout
+#   docker compose up -d --wait                                   # pulls the image, migrates, starts everything
+#   MIRABASE_IMAGE=mirabase-engine:local docker compose up -d --build     # runs an image built from this checkout instead
 #   docker compose run --rm bootstrap --tenant my-org --key-name admin    # prints a root API key, once
 #   curl -s http://127.0.0.1:4010/ready
 #
@@ -33,10 +33,9 @@
 name: mirabase
 
 x-engine: &engine
-  # Until the first release no engine image is published, so Compose builds it from this checkout and never tries to
-  # pull it (a pull would fail with "denied"). The release switches this to the published image (docs/releasing.md).
-  image: ${MIRABASE_IMAGE:-mirabase-engine:local}
-  pull_policy: never
+  # The default is the published engine image of this release, pinned by digest. To run an image built from this
+  # checkout instead, set MIRABASE_IMAGE=mirabase-engine:local and use `up -d --build`.
+  image: ${MIRABASE_IMAGE:-ghcr.io/mirabase/mirabase-engine:0.11.0@sha256:4628d8331ca4040b1e6693ee9756cf286b6dac91534032ce2f0abf00f56ffe5d}
   build:
     context: .
     dockerfile: apps/mirabase-engine/Dockerfile

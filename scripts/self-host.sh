@@ -65,6 +65,17 @@ compose() {
   else (cd "$ROOT" && docker compose "$@"); fi
 }
 
+engine_image() {
+  # The engine image the stack starts: MIRABASE_IMAGE, or the default on the image line of its Compose file.
+  if [ -n "${MIRABASE_IMAGE:-}" ]; then echo "$MIRABASE_IMAGE"; return; fi
+  local file=docker-compose.yml
+  [ "$STACK" = starter ] && file=compose.quickstart.yml
+  # shellcheck disable=SC2016  # a literal ${MIRABASE_IMAGE:-...} in the Compose file
+  local image=""
+  [ -f "$ROOT/$file" ] && image=$(sed -n 's/^ *image: \${MIRABASE_IMAGE:-\([^}]*\)}.*/\1/p' "$ROOT/$file" | head -n 1)
+  echo "${image:-mirabase-engine:local}"
+}
+
 write_once() {
   # write_once <file>: writes standard input to the file unless it exists.
   local file=$1
@@ -409,7 +420,7 @@ ENV
 
 Ready. Next:
 
-  docker compose up -d --wait                                           # builds the image from this checkout the first time
+  docker compose up -d --wait                                           # pulls the engine image the first time
   docker compose run --rm bootstrap --tenant my-org --key-name admin    # prints a root API key once
   curl -s http://127.0.0.1:$API_PORT/ready
 OUT
@@ -476,10 +487,14 @@ up() {
   port_free_or_ours "$OBJECTS_PORT" objects MIRABASE_OBJECTS_PORT
   CERT_RENEWED=no AUTHORITY_RENEWED=no
   init quiet
-  if docker image inspect "${MIRABASE_IMAGE:-mirabase-engine:local}" >/dev/null 2>&1; then
+  local image
+  image=$(engine_image)
+  if docker image inspect "$image" >/dev/null 2>&1; then
     say "starting the stack"
-  else
+  elif [ "$image" = mirabase-engine:local ]; then
     say "starting the stack; first it builds the engine image from this checkout (once; about 6 to 15 minutes depending on the machine and the network; needs about 12 GB of free disk)"
+  else
+    say "starting the stack; the first start pulls the published engine image (about a minute, depending on the network)"
   fi
   if grep -q '^MIRABASE_EMBED_URL=http://embeddings:8080' "$DIR/engine.env" && [ -z "$(compose ps -q embeddings 2>/dev/null)" ]; then
     say "the first start also downloads the embedding model (610 MiB, once): 'docker compose logs -f embed-model' shows the progress"
@@ -596,8 +611,12 @@ doctor() {
   elif [ "$mem_bytes" -ge 3800000000 ]; then warn "Docker has $((mem_bytes / 1048576)) MiB of memory: enough with MIRABASE_EMBEDDING=hash or a hosted embedder; with the bundled embedding model give it 6 GiB (8 GiB when you upload Office files and PDFs in bulk)"
   else warn "Docker has $((mem_bytes / 1048576)) MiB of memory; 4 GiB is the minimum, 6 GiB with the bundled embedding model"; fi
   free_kb=$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')
-  if docker image inspect "${MIRABASE_IMAGE:-mirabase-engine:local}" >/dev/null 2>&1; then
-    ok "the engine image is built; $((free_kb / 1048576)) GB of disk free here"
+  local image
+  image=$(engine_image)
+  if docker image inspect "$image" >/dev/null 2>&1; then
+    ok "the engine image is here; $((free_kb / 1048576)) GB of disk free here"
+  elif [ "$image" != mirabase-engine:local ]; then
+    ok "$((free_kb / 1048576)) GB of disk free; the first start pulls the published engine image"
   elif [ "$free_kb" -ge 12582912 ]; then ok "$((free_kb / 1048576)) GB of disk free for the first build (needs about 12 GB)"
   else warn "$((free_kb / 1048576)) GB of disk free here; the first build needs about 12 GB where Docker keeps its data"; fi
 

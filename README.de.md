@@ -27,7 +27,7 @@ Ein Aufruf des Kontext-Compilers liefert innerhalb eines Token-Budgets, was eine
 | Zwischen Mirabase Cloud und dem eigenen Server umziehen | Dateien ziehen mit Export und Import eines Space um (zwischen beiden noch nicht Ende-zu-Ende getestet), Erinnerungen und Versionsverlauf nicht ([was umzieht](docs/editions.md#moving-data-between-deployments)) |
 
 > [!NOTE]
-> Vorabversion: 0.11.0 ist noch nicht veröffentlicht, deshalb baut der Schnellstart die Engine aus diesem Checkout (einmalig etwa 6 bis 15 Minuten, je nach Rechner), und die API kann sich noch ändern. Die gehostete Version, [Mirabase Cloud](#mirabase-cloud), braucht keinen Build. Siehe [Was noch fehlt](#was-noch-fehlt).
+> Mirabase ist noch nicht bei 1.0: Die API kann sich zwischen Minor-Versionen ändern. Die gehostete Version, [Mirabase Cloud](#mirabase-cloud), braucht keinen eigenen Server. Siehe [Was noch fehlt](#was-noch-fehlt).
 
 [Schnellstart](#schnellstart) · [Agent verbinden](#agent-verbinden) · [Funktionsweise](#funktionsweise) · [Benchmarks](#benchmarks) · [Dokumentation](docs/README.md) · [Self-Hosting](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [Roadmap](ROADMAP.md)
 
@@ -84,13 +84,23 @@ Du möchtest es nicht selbst betreiben? [Mirabase Cloud](https://mirabase.io/?ut
 
 Voraussetzungen:
 
-- Git
+- `curl` und `tar` für das Installationsskript, oder Git für den Start aus einem Klon
 - Docker Engine 20.10 oder neuer mit Compose 2.24 oder neuer (Docker Desktop, OrbStack oder Colima unter macOS; `docker-ce` mit `docker-compose-plugin` unter Linux), mit 6 GiB Arbeitsspeicher und 12 GB freiem Speicherplatz
 - Eine Bash-kompatible Shell (unter Windows WSL 2 mit Integration von Docker Desktop; das Repository innerhalb von WSL mit dessen eigenem `git` klonen: [Was du brauchst](docs/self-hosting.md#what-you-need); ungetestet). Ohne WSL läuft der Starter aus PowerShell, aber die Zeilen mit `git clone`, `eval` und `curl` unten sind Bash: [Windows ohne WSL](docs/configuration.md#windows-without-wsl) sagt, was du stattdessen ausführst
-- `curl` sowie `jq` für die Schlüsselbefehle in [docs/mcp.md](docs/mcp.md)
+- `jq` für die Schlüsselbefehle in [docs/mcp.md](docs/mcp.md)
 - Zum Ausführen sind kein Modell-API-Schlüssel und keine lokale Node.js-Installation nötig: Der Starter läuft in Docker mit einem kleinen lokalen Embedding-Modell, sodass Dateien, Versionen und Suche sofort funktionieren. Antworten und das Extrahieren von Erinnerungen brauchen ein Sprachmodell, das du selbst wählst (siehe den Hinweis unten; die Beispiele unter [Im Code verwenden](#im-code-verwenden) brauchen Node.js 24 mit pnpm, Python oder Go). Die vollständige Liste steht unter [Was du brauchst](docs/self-hosting.md#what-you-need); `./scripts/self-host.sh doctor --starter` prüft sie
 
-Da noch kein Engine-Image veröffentlicht ist, baut der erste Start `mirabase-engine:local` aus diesem Checkout. Das dauert etwa 6 bis 15 Minuten, je nach Rechner und Netzwerk (spätere Starts verwenden das Image weiter; nach einem Update des Checkouts `--build` anhängen). Dabei wird einmalig auch ein kleines Embedding-Modell geladen (610 MiB), sodass die Suche ohne Schlüssel nach Bedeutung sortiert. Drei Befehle starten Engine und Datenbank und laden API-URL und Schlüssel in deine Shell:
+Am schnellsten geht es mit dem Installationsskript. Es lädt das neueste Release nach `./mirabase` herunter, holt das veröffentlichte Engine-Image und startet den Starter (Engine, Datenbank und ein kleines Embedding-Modell). Es braucht Docker, `curl` und `tar` und verwendet kein `sudo`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
+```
+
+Findet es einen Anbieter-Schlüssel oder Ollama, fragt es, welches Modell verwendet werden soll (und wählt sonst keines). Am Ende gibt es die Zeilen für die nächsten Schritte aus: `cd mirabase`, die `eval`-Zeile, die API-URL und Schlüssel in deine Shell lädt, und die Demo. Wer das Skript vorher lesen möchte, findet es unter [`scripts/install.sh`](scripts/install.sh).
+
+Der erste Start lädt das Engine-Image (etwa eine Minute, je nach Netzwerk) und einmalig ein kleines Embedding-Modell (610 MiB), sodass die Suche ohne Schlüssel nach Bedeutung sortiert. Spätere Starts dauern Sekunden.
+
+Wer den Code ändern möchte, startet stattdessen aus einem Klon: Repository klonen, Engine und Datenbank starten und API-URL und Schlüssel in die Shell laden:
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
@@ -98,7 +108,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 ```
 
-Ab dem ersten Release ersetzt [`scripts/install.sh`](scripts/install.sh) Klonen und Start durch einen einzigen Befehl, `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh`: Das Skript lädt das neueste Release nach `./mirabase` herunter, verwendet das veröffentlichte Engine-Image, startet den Starter, fragt, welches Modell verwendet werden soll, wenn es einen Anbieter-Schlüssel oder Ollama findet (und wählt sonst keines), und gibt die `eval`- und Demo-Zeilen für die nächsten Schritte aus. Es braucht Docker, `curl` und `tar` und verwendet kein `sudo`.
+Auch der Klon startet das veröffentlichte Image. Um die aus deinem Checkout gebaute Engine auszuführen, setze `MIRABASE_IMAGE=mirabase-engine:local` und hänge `--build` an die `up`-Zeile an; der Build dauert etwa 6 bis 15 Minuten, je nach Rechner und Netzwerk.
 
 > [!IMPORTANT]
 > **Es wird kein Sprachmodell für dich ausgewählt.** Der Starter speichert und versioniert Dateien und durchsucht sie mit seinem kleinen lokalen Embedding-Modell nach Bedeutung; Antworten liefern `503 answer_not_configured`, und es werden keine Erinnerungen extrahiert, bis du ein Modell wählst. Exportiere einen Anbieter-Schlüssel (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …) oder starte Ollama und führe dann `./scripts/setup-models.sh` aus: Es listet auf, was es gefunden hat, fragt, welches Modell verwendet werden soll, schreibt `.env`, startet die Engine neu und prüft jedes Modell mit einem echten Aufruf ([Konfiguration](docs/configuration.md#models)). Um den gesamten Ablauf ohne Modell zu sehen, bindet `./scripts/setup-models.sh --provider stand-in` einen Platzhalter an, der Sätze als Zitat zurückgibt. Er ist kein Sprachmodell: Verwende ihn für die Demo und die Beispiele, nicht für deine eigenen Dateien.
@@ -158,7 +168,7 @@ Der Starter ist zum Ausprobieren gedacht, nicht für echte Daten: Die Datenbankp
 
 ## Im Code verwenden
 
-Bis zur Veröffentlichung von 0.11.0 installieren `npm install @mirabase/sdk` und `pip install mirabase` die Version 0.4.0, die älter als dieser Code ist; installiere die SDKs stattdessen aus diesem Checkout ([docs/sdks.md](docs/sdks.md)). Der Client liest URL und Schlüssel des Starters, die der `env`-Befehl oben geladen hat, automatisch.
+Installiere das SDK für deine Sprache: `npm install @mirabase/sdk`, `pip install mirabase` oder `go get github.com/mirabase/mirabase/sdk-go@v0.11.0` ([docs/sdks.md](docs/sdks.md)). Der Client liest URL und Schlüssel des Starters, die der `env`-Befehl oben geladen hat, automatisch.
 
 **TypeScript**
 
@@ -198,6 +208,17 @@ pack = mb.context(
 )
 print(pack["rendered"]["text"])  # passages and memories, within 2,000 tokens
 ```
+
+### CLI installieren
+
+Die `mirabase`-CLI bindet einen Space ein und synchronisiert ihn, und `mirabase web` stellt die Konsole auf dem eigenen Rechner bereit ([docs/sdks.md](docs/sdks.md#cli)). Unter macOS und Linux lässt sie sich mit Homebrew oder npm installieren:
+
+```bash
+brew install mirabase/tap/mirabase
+npm install -g @mirabase/cli
+```
+
+Oder lade das Archiv für deine Plattform von der [Release-Seite auf GitHub](https://github.com/mirabase/mirabase/releases) herunter.
 
 ## Agent verbinden
 
@@ -278,13 +299,13 @@ Die Eingabe-Tokens umfassen den vollständigen Antwort-Prompt: Anweisungen, Frag
 
 ## Deployment
 
-Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie unterscheiden sich bei Treibern und Replikatzahlen. Auf einem einzelnen Rechner richtet `./scripts/self-host.sh up` den vollständigen Stack mit Docker Compose in einem Befehl ein und startet ihn. Bis zur Veröffentlichung von 0.11.0 gibt es kein fertiges Image. Für Kubernetes und AWS muss das Image daher [aus diesem Checkout gebaut](docs/self-hosting.md#build-the-image) und in eine erreichbare Registry gepusht werden.
+Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie unterscheiden sich bei Treibern und Replikatzahlen. Auf einem einzelnen Rechner richtet `./scripts/self-host.sh up` den vollständigen Stack mit Docker Compose in einem Befehl ein und startet ihn. Die Compose-Dateien, das Helm-Chart und die AWS-Vorlage starten standardmäßig das veröffentlichte Engine-Image; ein [aus diesem Checkout gebautes Image](docs/self-hosting.md#build-the-image) lässt sich ebenfalls verwenden.
 
 | | Starter | Ein Rechner | Kubernetes | AWS |
 |---|---|---|---|---|
 | Geeignet für | Ausprobieren und Entwicklung; nicht für echte Daten | Kleines Team, internes Tool | Unternehmen mit Plattform-Team | Team mit eigenem Cloud-Konto |
 | Betrieb | Engine, Datenbank und ein kleines Embedding-Modell; Originale auf lokalem Volume; Suche in der Datenbank | Engine, Datenbank, Vektorindex, Objektspeicher, optionaler TLS-Proxy | API- und Worker-Replikate; eigene verwaltete Datenbank und eigener Speicher | Fargate-Dienste, verwaltete Datenbank, Objektspeicher, Load Balancer |
-| Start | [Drei Befehle](#schnellstart) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine) (oder schrittweise: `init`, `docker compose up -d --wait`, dann `docker compose run --rm -T bootstrap`) | [Zwei Secrets, dann `helm install`](docs/self-hosting.md#kubernetes) | [Stack bereitstellen, dann drei einmalige Schritte](docs/self-hosting.md#aws) |
+| Start | [Ein Befehl, oder drei aus einem Klon](#schnellstart) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine) (oder schrittweise: `init`, `docker compose up -d --wait`, dann `docker compose run --rm -T bootstrap`) | [Zwei Secrets, dann `helm install`](docs/self-hosting.md#kubernetes) | [Stack bereitstellen, dann drei einmalige Schritte](docs/self-hosting.md#aws) |
 | Modelle | Ein kleines lokales Embedding-Modell; das Antwortmodell wählen Sie mit `./scripts/setup-models.sh` | Ein kleines lokales Embedding-Modell; ein Chat-Modell fügen Sie mit `./scripts/self-host.sh models` hinzu | Endpunkte, die Sie in `config` angeben; bis dahin Suche nach gemeinsamen Wörtern | Endpunkte, die Sie als Stack-Parameter angeben; bis dahin Suche nach gemeinsamen Wörtern |
 | Grenzen | Ein Prozess; Dense-Suche bis zu rund 50.000 Chunks pro Suchbereich, darüber hinaus reine Textsuche | Ein Rechner; weitere Worker-Prozesse zuschaltbar | API und Worker skalieren getrennt | Wie Kubernetes mit `VectorIndexUrl`; ohne gilt das Dense-Suchlimit des Starters (rund 50.000 Chunks pro Bereich) |
 | Anleitung | [Starter](docs/self-hosting.md#starter) | [Docker Compose](docs/self-hosting.md#docker-compose-one-machine) | [Kubernetes](docs/self-hosting.md#kubernetes) | [AWS](docs/self-hosting.md#aws) |
@@ -324,16 +345,11 @@ Mirabase lässt sich erweitern über die HTTP-API (`/v2`, beschrieben durch `GET
 
 ## Was noch fehlt
 
-Dies ist eine Vorabversion: Aus diesem Repository gibt es noch kein endgültiges Release, die Konsole für selbst gehostete Installationen ist neu, und die API kann sich ändern. Die vollständige Liste:
+Die Konsole für selbst gehostete Installationen ist neu, und die API ist noch nicht bei 1.0 und kann sich ändern. Die vollständige Liste:
 
 <details><summary>Was heute noch fehlt</summary>
 
-- **Noch kein endgültiges Release.** Das erste wird 0.11.0 sein. Bis dahin:
-  - `@mirabase/sdk` 0.4.0 auf npm und `mirabase` 0.4.0 auf PyPI wurden veröffentlicht, bevor dieses Repository geöffnet wurde, und sind älter als dieser Code. Baue die SDKs aus diesem Checkout ([docs/sdks.md](docs/sdks.md)).
-  - Für die CLI und den MCP-Installer gibt es einen Release Candidate auf npm: `npm install -g @mirabase/cli`, `npx @mirabase/mcp install`.
-  - Für die Framework-Integrationen und `@mirabase/migrate` gibt es Release Candidates von 0.11.0 auf npm und PyPI. Sie benötigen ein SDK 0.11 (ein Release Candidate genügt), npm und PyPI haben aber nur das SDK 0.4.0, daher lassen sie sich von dort noch nicht installieren. `mirabase-openai-agents` ist noch nicht auf PyPI. Baue sie vorerst aus diesem Checkout ([integrations/README.md](integrations/README.md)).
-  - Ein endgültiges Engine-Image ist noch nicht veröffentlicht: Die Compose-Dateien bauen es aus diesem Checkout.
-- **Die Konsole für selbst gehostete Installationen ist neu.** `mirabase web` stellt die Konsole von Mirabase Cloud auf Ihrem Rechner bereit, ohne Konten, Teams und Abrechnung ([die Konsole](docs/sdks.md#the-console)). Noch enthält sie keine veröffentlichte CLI: Bis zum nächsten Release bauen Sie die CLI aus diesem Repository. Eine ohne das Konsolenpaket gebaute Binärdatei stellt stattdessen ein kleineres Dashboard bereit.
+- **Die Konsole für selbst gehostete Installationen ist neu.** `mirabase web` stellt die Konsole von Mirabase Cloud auf Ihrem Rechner bereit, ohne Konten, Teams und Abrechnung ([die Konsole](docs/sdks.md#the-console)). Die veröffentlichte CLI enthält sie, ob mit Homebrew, mit npm oder aus einem Release-Archiv installiert. Eine aus dem Quellcode ohne das Konsolenpaket gebaute Binärdatei (ein einfaches `go build` oder `go install`) stellt stattdessen ein kleineres Dashboard bereit.
 - **Kein Backup-Befehl für Kubernetes und AWS.** `./scripts/self-host.sh backup`, `restore` und `doctor` decken den Starter und den Stack für einen Rechner ab; unter Kubernetes und AWS sicherst du mit den Snapshots deines Anbieters ([Self-Hosting](docs/self-hosting.md#backups)).
 - **Ungetestete Deployment-Ziele.** Die CI installiert das Helm-Chart nur mit `values-minimal.yaml` auf einem kind-Cluster; andere Werte, etwa die Standardkonfiguration mit Objektspeicher und Vektorindex, liefen noch nicht auf einem Cluster. Zu Windows gibt es einen externen Bericht zum Starter; weder Maintainer noch die CI führen es aus.
 - **Veröffentlichte Benchmarks sind frühere Messungen.** Die Zahlen in [docs/benchmarks.md](docs/benchmarks.md) erfüllen noch nicht jede Regel in [docs/measuring.md](docs/measuring.md): Die LoCoMo-Läufe haben keinen Held-out-Split, und der Evaluations-Harness sowie die Ausgaben pro Frage befinden sich noch nicht in diesem Repository. Wiederholungsläufe nach der Methodik werden sie ersetzen.

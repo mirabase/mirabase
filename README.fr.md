@@ -27,7 +27,7 @@ Un seul appel au compilateur de contexte renvoie ce dont une tâche a besoin dan
 | Passer de Mirabase Cloud à votre propre serveur, ou l'inverse | Les fichiers passent par un export et un import de Space (transfert pas encore testé de bout en bout entre les deux) ; les mémoires et l'historique des versions, non ([ce qui est transféré](docs/editions.md#moving-data-between-deployments)) |
 
 > [!NOTE]
-> Préversion : la 0.11.0 n'est pas encore publiée ; le démarrage rapide construit donc le moteur à partir de ce dépôt cloné (environ 6 à 15 minutes selon la machine, une seule fois) et l'API peut encore changer. La version hébergée, [Mirabase Cloud](#mirabase-cloud), ne demande aucune compilation. Voir [Ce qui manque encore](#ce-qui-manque-encore).
+> Mirabase n'a pas encore atteint la version 1.0 : l'API peut changer d'une version mineure à l'autre. La version hébergée, [Mirabase Cloud](#mirabase-cloud), ne demande aucun serveur à gérer. Voir [Ce qui manque encore](#ce-qui-manque-encore).
 
 [Démarrage rapide](#démarrage-rapide) · [Connecter un agent](#connecter-un-agent) · [Fonctionnement](#fonctionnement) · [Benchmarks](#benchmarks) · [Documentation](docs/README.md) · [Auto-hébergement](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [Feuille de route](ROADMAP.md)
 
@@ -84,13 +84,23 @@ Vous préférez ne pas l'héberger vous-même ? [Mirabase Cloud](https://mirabas
 
 Prérequis :
 
-- Git
+- `curl` et `tar` pour le script d'installation, ou Git pour partir d'un clone
 - Docker Engine 20.10 ou ultérieur avec Compose 2.24 ou ultérieur (Docker Desktop, OrbStack ou Colima sur macOS ; `docker-ce` avec `docker-compose-plugin` sur Linux), avec 6 Gio de mémoire et 12 Go d'espace disque libre
 - Un shell compatible Bash (sous Windows, utilisez WSL 2 avec l'intégration Docker Desktop et clonez dans WSL avec son propre `git` : [Ce qu'il vous faut](docs/self-hosting.md#what-you-need) ; non testé). Sans WSL, le starter fonctionne depuis PowerShell, mais les lignes `git clone`, `eval` et `curl` ci-dessous sont en Bash : [Windows sans WSL](docs/configuration.md#windows-without-wsl) indique quoi lancer à la place
-- `curl`, ainsi que `jq` pour les commandes de gestion des clés dans [docs/mcp.md](docs/mcp.md)
+- `jq` pour les commandes de gestion des clés dans [docs/mcp.md](docs/mcp.md)
 - Aucune clé API de modèle ni installation locale de Node.js n'est requise pour le lancer : le starter tourne dans Docker avec un petit modèle d'embeddings local, si bien que les fichiers, les versions et la recherche fonctionnent tout de suite. Les réponses et l'extraction de mémoires demandent un modèle de langage que vous choisissez (voir la note ci-dessous ; les exemples de [Utiliser depuis le code](#utiliser-depuis-le-code) demandent Node.js 24 avec pnpm, Python ou Go). La liste complète se trouve dans [Ce qu'il vous faut](docs/self-hosting.md#what-you-need), et `./scripts/self-host.sh doctor --starter` la vérifie
 
-Aucune image du moteur n'est encore publiée : le premier démarrage construit `mirabase-engine:local` à partir de ce dépôt cloné et prend environ 6 à 15 minutes, selon la machine et le réseau (les démarrages suivants la réutilisent ; ajoutez `--build` après une mise à jour du dépôt). Il télécharge aussi une seule fois un petit modèle d'embeddings (610 Mio), si bien que la recherche classe par le sens sans aucune clé. Trois commandes suffisent pour démarrer le moteur et la base de données, et charger l'URL et la clé API dans votre shell :
+Le plus rapide est d'utiliser le script d'installation. Il télécharge la dernière version dans `./mirabase`, récupère l'image publiée du moteur et démarre le starter (le moteur, la base de données et un petit modèle d'embeddings). Il n'a besoin que de Docker, `curl` et `tar`, et n'utilise pas `sudo` :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
+```
+
+Lorsqu'il trouve une clé de fournisseur ou Ollama, il demande quel modèle utiliser (et n'en choisit aucun sinon). Il termine en affichant les lignes à exécuter ensuite : `cd mirabase`, la ligne `eval` qui charge l'URL et la clé API dans votre shell, et la démo. Pour lire le script avant de l'exécuter, ouvrez [`scripts/install.sh`](scripts/install.sh).
+
+Le premier démarrage récupère l'image du moteur (environ une minute, selon le réseau) et télécharge une seule fois un petit modèle d'embeddings (610 Mio), si bien que la recherche classe par le sens sans aucune clé. Les démarrages suivants prennent quelques secondes.
+
+Pour modifier le code, partez plutôt d'un clone : clonez le dépôt, démarrez le moteur et la base de données, et chargez l'URL et la clé API dans votre shell :
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
@@ -98,7 +108,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 ```
 
-À partir de la première version publiée, [`scripts/install.sh`](scripts/install.sh) remplace le clonage et le démarrage par une seule commande, `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` : le script télécharge la dernière version dans `./mirabase`, utilise l'image publiée du moteur, démarre le starter, demande quel modèle utiliser lorsqu'il trouve une clé de fournisseur ou Ollama (et n'en choisit aucun sinon) et affiche les lignes `eval` et de démo à exécuter ensuite. Il n'a besoin que de Docker, `curl` et `tar`, et n'utilise pas `sudo`.
+Le clone démarre la même image publiée. Pour exécuter le moteur construit à partir de votre dépôt cloné, définissez `MIRABASE_IMAGE=mirabase-engine:local` et ajoutez `--build` à la ligne `up` ; la construction prend environ 6 à 15 minutes, selon la machine et le réseau.
 
 > [!IMPORTANT]
 > **Aucun modèle de langage n'est choisi à votre place.** Le starter stocke et versionne les fichiers et y recherche par le sens avec son petit modèle d'embeddings local ; les réponses renvoient `503 answer_not_configured` et aucune mémoire n'est extraite tant que vous n'avez pas choisi de modèle. Exportez une clé de fournisseur (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …) ou lancez Ollama, puis exécutez `./scripts/setup-models.sh` : il affiche ce qu'il a trouvé, demande lequel utiliser, écrit `.env`, redémarre le moteur et vérifie chaque modèle par un appel réel ([Configuration](docs/configuration.md#models)). Pour voir toute la boucle sans modèle, `./scripts/setup-models.sh --provider stand-in` connecte un substitut qui renvoie des phrases citées telles quelles. Ce n'est pas un modèle de langage : utilisez-le pour la démo et les exemples, pas pour vos propres fichiers.
@@ -158,7 +168,7 @@ Le starter sert à essayer Mirabase, pas à héberger de vraies données : les m
 
 ## Utiliser depuis le code
 
-En attendant la publication de la version 0.11.0, `npm install @mirabase/sdk` et `pip install mirabase` installent la 0.4.0, plus ancienne que ce code : installez plutôt les SDK depuis ce dépôt cloné ([docs/sdks.md](docs/sdks.md)). Le client lit automatiquement l'URL et la clé du starter chargées par la commande `env` ci-dessus.
+Installez le SDK de votre langage : `npm install @mirabase/sdk`, `pip install mirabase` ou `go get github.com/mirabase/mirabase/sdk-go@v0.11.0` ([docs/sdks.md](docs/sdks.md)). Le client lit automatiquement l'URL et la clé du starter chargées par la commande `env` ci-dessus.
 
 **TypeScript**
 
@@ -198,6 +208,17 @@ pack = mb.context(
 )
 print(pack["rendered"]["text"])  # passages and memories, within 2,000 tokens
 ```
+
+### Installer la CLI
+
+La CLI `mirabase` monte et synchronise un Space, et `mirabase web` sert la console sur votre machine ([docs/sdks.md](docs/sdks.md#cli)). Sous macOS et Linux, elle s'installe avec Homebrew ou npm :
+
+```bash
+brew install mirabase/tap/mirabase
+npm install -g @mirabase/cli
+```
+
+Vous pouvez aussi télécharger l'archive correspondant à votre plateforme depuis la [page des versions sur GitHub](https://github.com/mirabase/mirabase/releases).
 
 ## Connecter un agent
 
@@ -276,13 +297,13 @@ Les tokens d'entrée comptabilisent l'ensemble du prompt de réponse : instructi
 
 ## Déploiement
 
-Les quatre options utilisent la même image et les mêmes migrations ; elles diffèrent par les pilotes et le nombre de réplicas. Sur une seule machine, `./scripts/self-host.sh up` configure et démarre la pile Docker Compose complète en une commande. Tant que la version 0.11.0 n'est pas publiée, il n'existe pas d'image préconstruite : Kubernetes et AWS nécessitent donc de [construire l'image depuis ce dépôt cloné](docs/self-hosting.md#build-the-image) et de la pousser vers un registre qu'ils peuvent joindre.
+Les quatre options utilisent la même image et les mêmes migrations ; elles diffèrent par les pilotes et le nombre de réplicas. Sur une seule machine, `./scripts/self-host.sh up` configure et démarre la pile Docker Compose complète en une commande. Les fichiers Compose, le chart Helm et le modèle AWS démarrent par défaut l'image publiée du moteur ; vous pouvez aussi exécuter une image [construite depuis ce dépôt cloné](docs/self-hosting.md#build-the-image).
 
 | | Starter | Une machine | Kubernetes | AWS |
 |---|---|---|---|---|
 | Pour | Essai et développement ; pas pour des données réelles | Petite équipe, outil interne | Entreprise dotée d'une équipe plateforme | Équipe souhaitant son propre compte cloud |
 | Exécute | Moteur, base de données et un petit modèle d'embeddings ; originaux sur un volume local ; recherche dans la base | Moteur, base de données, index vectoriel, stockage objet, proxy TLS optionnel | Réplicas API et workers ; votre base et votre stockage managés | Services Fargate, base de données managée, stockage objet, répartiteur de charge |
-| Démarrage | [Trois commandes](#démarrage-rapide) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine) (ou étape par étape : `init`, `docker compose up -d --wait`, puis `docker compose run --rm -T bootstrap`) | [Deux Secrets, puis `helm install`](docs/self-hosting.md#kubernetes) | [Déployer la pile, puis trois tâches ponctuelles](docs/self-hosting.md#aws) |
+| Démarrage | [Une commande, ou trois depuis un clone](#démarrage-rapide) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine) (ou étape par étape : `init`, `docker compose up -d --wait`, puis `docker compose run --rm -T bootstrap`) | [Deux Secrets, puis `helm install`](docs/self-hosting.md#kubernetes) | [Déployer la pile, puis trois tâches ponctuelles](docs/self-hosting.md#aws) |
 | Modèles | Un petit modèle d'embeddings local ; le modèle de réponse que vous choisissez avec `./scripts/setup-models.sh` | Un petit modèle d'embeddings local ; un modèle de chat que vous ajoutez avec `./scripts/self-host.sh models` | Les endpoints que vous indiquez dans `config` ; recherche par mots communs en attendant | Les endpoints que vous indiquez en paramètres du stack ; recherche par mots communs en attendant |
 | Limites | Un processus ; recherche dense jusqu'à environ 50 000 fragments par périmètre de recherche, recherche textuelle uniquement au-delà | Une machine ; ajoutez des processus workers | L'API et les workers passent à l'échelle indépendamment | Identique à Kubernetes avec `VectorIndexUrl` ; sans cela, la limite de recherche dense du starter s'applique (environ 50 000 fragments par périmètre) |
 | Guide | [Starter](docs/self-hosting.md#starter) | [Docker Compose](docs/self-hosting.md#docker-compose-one-machine) | [Kubernetes](docs/self-hosting.md#kubernetes) | [AWS](docs/self-hosting.md#aws) |
@@ -322,16 +343,11 @@ Mirabase peut être étendu par l'API HTTP (`/v2`, décrite par `GET /v2/openapi
 
 ## Ce qui manque encore
 
-Il s'agit d'une préversion : aucune version finale n'a encore été publiée depuis ce dépôt, la console des déploiements auto-hébergés est récente et l'API peut changer. La liste complète :
+La console des déploiements auto-hébergés est récente, et l'API, qui n'a pas encore atteint la version 1.0, peut changer. La liste complète :
 
 <details><summary>Ce qui manque aujourd'hui</summary>
 
-- **Aucune version finale pour le moment.** La première sera la 0.11.0. D'ici là :
-  - `@mirabase/sdk` 0.4.0 sur npm et `mirabase` 0.4.0 sur PyPI ont été publiés avant l'ouverture de ce dépôt et sont plus anciens que ce code. Compilez les SDK à partir de ce dépôt cloné ([docs/sdks.md](docs/sdks.md)).
-  - La CLI et l'installateur MCP ont une version candidate sur npm : `npm install -g @mirabase/cli`, `npx @mirabase/mcp install`.
-  - Les intégrations de frameworks et `@mirabase/migrate` ont des versions candidates 0.11.0 sur npm et PyPI. Ces paquets nécessitent un SDK 0.11 (une version candidate suffit), mais npm et PyPI n'ont que le SDK 0.4.0 : ils ne peuvent donc pas encore être installés depuis ces registres. `mirabase-openai-agents` n'est pas encore sur PyPI. Pour l'instant, compilez-les à partir de ce dépôt cloné ([integrations/README.md](integrations/README.md)).
-  - Aucune image finale du moteur n'est encore publiée : les fichiers Compose la construisent depuis ce dépôt cloné.
-- **La console des déploiements auto-hébergés est récente.** `mirabase web` sert sur votre machine la console de Mirabase Cloud, sans comptes, équipes ni facturation ([la console](docs/sdks.md#the-console)). Aucune CLI publiée ne la contient encore : d'ici la prochaine version, compilez la CLI depuis ce dépôt. Un binaire compilé sans le paquet de la console sert à la place un tableau de bord plus réduit.
+- **La console des déploiements auto-hébergés est récente.** `mirabase web` sert sur votre machine la console de Mirabase Cloud, sans comptes, équipes ni facturation ([la console](docs/sdks.md#the-console)). La CLI publiée la contient, qu'elle soit installée avec Homebrew, avec npm ou depuis une archive de la version. Un binaire compilé depuis les sources sans le paquet de la console (un simple `go build` ou `go install`) sert à la place un tableau de bord plus réduit.
 - **Pas de commande de sauvegarde pour Kubernetes et AWS.** `./scripts/self-host.sh backup`, `restore` et `doctor` couvrent le starter et la pile sur une machine ; sur Kubernetes et AWS, sauvegardez avec les instantanés de votre fournisseur ([auto-hébergement](docs/self-hosting.md#backups)).
 - **Cibles de déploiement non testées.** La CI installe le chart Helm sur un cluster kind avec `values-minimal.yaml` uniquement ; les autres valeurs, comme la configuration par défaut avec stockage objet et index vectoriel, n'ont pas encore été exécutées sur un cluster. Pour Windows, il n'existe qu'un rapport externe sur le starter ; ni les mainteneurs ni la CI ne l'exécutent.
 - **Les benchmarks publiés sont des mesures antérieures.** Les chiffres figurant dans [docs/benchmarks.md](docs/benchmarks.md) ne respectent pas encore toutes les règles de [docs/measuring.md](docs/measuring.md) : les exécutions LoCoMo ne comportent pas de jeu réservé, et le harnais d'évaluation ainsi que les sorties par question ne sont pas encore dans ce dépôt. De nouvelles exécutions suivant la méthode les remplaceront.

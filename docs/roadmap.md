@@ -16,11 +16,10 @@ contributions.
 
 ## With the first release
 
-The release workflow publishes these from the release tag itself ([releasing.md](releasing.md)); they are listed here
-because, until that tag exists, the repository builds everything locally.
+The release workflow publishes these from each release tag ([releasing.md](releasing.md)), 0.11.0 being the first.
 
 - **The engine image**, for amd64 and arm64, signed, with an SBOM, on a public registry, built and started with the
-  quickstart on both platforms before it gets a tag. Until the tag the Compose files build the image locally.
+  quickstart on both platforms before it gets a tag. The Compose files start it by default.
 - **The packages.** The same tag publishes the TypeScript SDK to npm, the Python SDK to PyPI, the CLI to the GitHub
   release, to npm as `@mirabase/cli` and, once `mirabase/homebrew-tap` exists, to the Homebrew tap, and tags the Go
   SDK, with trusted publishing and no long-lived tokens.

@@ -27,7 +27,7 @@
 | 在 Mirabase Cloud 与自己的服务器之间迁移 | 文件可通过 Space 导出和导入迁移（两者之间尚未做端到端测试）；记忆和版本历史不会随之迁移（[迁移范围](docs/editions.md#moving-data-between-deployments)） |
 
 > [!NOTE]
-> 尚未正式发布：0.11.0 尚未发布，因此快速开始会从本地签出的源码构建引擎（只需一次，视机器而定，约 6 到 15 分钟），API 仍可能变更。托管版 [Mirabase Cloud](#mirabase-cloud) 无需构建。详见[尚未提供](#尚未提供)。
+> Mirabase 尚未到 1.0：API 可能在次版本之间变更。托管版 [Mirabase Cloud](#mirabase-cloud) 无需自己运行服务器。详见[尚未提供](#尚未提供)。
 
 [快速开始](#快速开始) · [接入 Agent](#接入-agent) · [工作原理](#工作原理) · [基准评测](#基准评测) · [文档](docs/README.md) · [自托管](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [路线图](ROADMAP.md)
 
@@ -84,13 +84,23 @@ Mirabase 以源文件为唯一可信来源，版本、检索段落和记忆都�
 
 前置条件：
 
-- Git
+- 使用安装脚本需要 `curl` 和 `tar`；从克隆的仓库启动则需要 Git
 - Docker Engine 20.10 及以上、Compose 2.24 及以上（macOS 可用 Docker Desktop、OrbStack 或 Colima；Linux 安装 `docker-ce` 和 `docker-compose-plugin`），为 Docker 分配 6 GiB 内存，并留出 12 GB 可用磁盘
 - 兼容 Bash 的 shell（Windows 请使用集成 Docker Desktop 的 WSL 2，并在 WSL 内用 WSL 自带的 `git` 克隆，见[需要准备什么](docs/self-hosting.md#what-you-need)；尚未实测）。不用 WSL 时，入门环境可在 PowerShell 中运行，但下面的 `git clone`、`eval` 和 `curl` 命令是 Bash 写法：改用的命令见[不用 WSL 的 Windows](docs/configuration.md#windows-without-wsl)
-- `curl`，以及执行 [docs/mcp.md](docs/mcp.md) 中密钥命令所需的 `jq`
+- 执行 [docs/mcp.md](docs/mcp.md) 中密钥命令所需的 `jq`
 - 运行时无需模型 API Key，也无需在本地安装 Node.js：入门环境在 Docker 中运行，自带一个本地小型向量模型，因此文件、版本和检索立即可用。回答问题和提取记忆需要一个由你选定的语言模型（见下方的提示；[在代码中使用](#在代码中使用)一节的示例需要 Node.js 24 和 pnpm，或 Python、Go）。完整清单见[需要准备什么](docs/self-hosting.md#what-you-need)，`./scripts/self-host.sh doctor --starter` 会逐项检查
 
-由于尚未发布引擎镜像，首次启动会从本地签出的源码构建 `mirabase-engine:local`，视机器和网络而定，约需 6 到 15 分钟（后续启动会直接复用该镜像；更新代码后请加上 `--build`）。首次启动还会下载一次小型向量模型（610 MiB），所以不配置密钥也能按语义检索。三条命令即可启动引擎和数据库，并将 API URL 和密钥加载到当前 shell：
+最快的方式是使用安装脚本。它把最新版本下载到 `./mirabase`，拉取已发布的引擎镜像并启动入门环境（引擎、数据库和一个小型向量模型）。它需要 Docker、`curl` 和 `tar`，不使用 `sudo`：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
+```
+
+找到模型服务商的密钥或 Ollama 时，它会询问使用哪个模型（否则不选定任何模型）。最后它会打印接下来要运行的命令：`cd mirabase`、把 API URL 和密钥加载到当前 shell 的 `eval` 命令，以及演示命令。想先看脚本内容，可以打开 [`scripts/install.sh`](scripts/install.sh)。
+
+首次启动会拉取引擎镜像（约一分钟，视网络而定），并下载一次小型向量模型（610 MiB），所以不配置密钥也能按语义检索。后续启动只需几秒。
+
+如果要修改代码，请改为从克隆的仓库启动：克隆仓库，启动引擎和数据库，并将 API URL 和密钥加载到当前 shell：
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
@@ -98,7 +108,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 ```
 
-从首个正式版本起，[`scripts/install.sh`](scripts/install.sh) 可用一条命令 `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` 代替克隆和启动：它把最新版本下载到 `./mirabase`，使用已发布的引擎镜像启动入门环境，在找到模型服务商的密钥或 Ollama 时询问使用哪个模型（否则不选定任何模型），并打印接下来要运行的 `eval` 和演示命令。它需要 Docker、`curl` 和 `tar`，不使用 `sudo`。
+克隆的仓库启动的是同一个已发布镜像。要运行从本地源码构建的引擎，请设置 `MIRABASE_IMAGE=mirabase-engine:local` 并在 `up` 命令后加上 `--build`；构建约需 6 到 15 分钟，视机器和网络而定。
 
 > [!IMPORTANT]
 > **不会替你预先选定语言模型。** 入门环境保存文件并记录版本，用自带的本地小型向量模型按语义检索；在你选定模型之前，回答请求返回 `503 answer_not_configured`，也不会提取记忆。在 shell 中导出一个模型服务商的密钥（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` 等）或启动 Ollama，再运行 `./scripts/setup-models.sh`：它会列出找到的模型、询问使用哪一个、写入 `.env`、重启引擎，并对每个模型做一次真实调用来检查（见[配置说明](docs/configuration.md#models)）。如需在没有模型的情况下查看完整流程，可运行 `./scripts/setup-models.sh --provider stand-in` 接入一个把原句照引回来的替身。它不是语言模型：请只用于演示程序和示例，不要用于自己的文件。
@@ -158,7 +168,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 
 ## 在代码中使用
 
-在 0.11.0 发布前，`npm install @mirabase/sdk` 和 `pip install mirabase` 安装的是比本代码更旧的 0.4.0，请直接从本地签出的源码安装 SDK（见 [docs/sdks.md](docs/sdks.md)）。客户端会自动读取上面 `env` 命令加载的入门环境 URL 和密钥。
+按所用语言安装 SDK：`npm install @mirabase/sdk`、`pip install mirabase` 或 `go get github.com/mirabase/mirabase/sdk-go@v0.11.0`（见 [docs/sdks.md](docs/sdks.md)）。客户端会自动读取上面 `env` 命令加载的入门环境 URL 和密钥。
 
 **TypeScript**
 
@@ -198,6 +208,17 @@ pack = mb.context(
 )
 print(pack["rendered"]["text"])  # passages and memories, within 2,000 tokens
 ```
+
+### 安装 CLI
+
+`mirabase` CLI 可以挂载和同步 Space，`mirabase web` 则在本机提供控制台（[docs/sdks.md](docs/sdks.md#cli)）。在 macOS 和 Linux 上可用 Homebrew 或 npm 安装：
+
+```bash
+brew install mirabase/tap/mirabase
+npm install -g @mirabase/cli
+```
+
+也可以从 [GitHub 发布页](https://github.com/mirabase/mirabase/releases)下载对应平台的压缩包。
 
 ## 接入 Agent
 
@@ -272,13 +293,13 @@ LoCoMo，1,540 道题：
 
 ## 部署
 
-以下四种方案使用相同的镜像和数据库迁移脚本，区别仅在于驱动和副本数量。在单机上，执行 `./scripts/self-host.sh up` 一条命令即可完成配置并启动完整的 Docker Compose 服务栈。在 0.11.0 发布前暂无公开镜像，因此 Kubernetes 和 AWS 部署需要先[从本地源码构建镜像](docs/self-hosting.md#build-the-image)并推送到可访问的镜像仓库。
+以下四种方案使用相同的镜像和数据库迁移脚本，区别仅在于驱动和副本数量。在单机上，执行 `./scripts/self-host.sh up` 一条命令即可完成配置并启动完整的 Docker Compose 服务栈。Compose 文件、Helm chart 和 AWS 模板默认启动已发布的引擎镜像；也可以运行[从本地源码构建的镜像](docs/self-hosting.md#build-the-image)。
 
 | | 入门环境 | 单机部署 | Kubernetes | AWS |
 |---|---|---|---|---|
 | 适用场景 | 试用和开发；不适合存放真实数据 | 小团队、内部工具 | 有平台团队的企业 | 希望部署在自有云账号的团队 |
 | 运行组件 | 引擎、数据库和一个小型向量模型；原件存本地卷；检索在库内完成 | 引擎、数据库、向量索引、对象存储、可选 TLS 代理 | API 和 worker 副本；接入自有的托管数据库和存储 | Fargate 服务、托管数据库、对象存储、负载均衡器 |
-| 启动方式 | [三条命令](#快速开始) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine)（或依次执行 `init`、`docker compose up -d --wait`、`docker compose run --rm -T bootstrap`） | [创建两个 Secret，再执行 `helm install`](docs/self-hosting.md#kubernetes) | [部署模板栈，再运行三项一次性任务](docs/self-hosting.md#aws) |
+| 启动方式 | [一条命令，或从克隆的仓库执行三条命令](#快速开始) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine)（或依次执行 `init`、`docker compose up -d --wait`、`docker compose run --rm -T bootstrap`） | [创建两个 Secret，再执行 `helm install`](docs/self-hosting.md#kubernetes) | [部署模板栈，再运行三项一次性任务](docs/self-hosting.md#aws) |
 | 模型 | 本地小型嵌入模型；回答模型用 `./scripts/setup-models.sh` 选定 | 本地小型嵌入模型；对话模型用 `./scripts/self-host.sh models` 添加 | 在 `config` 中填写的端点；填写前按共同词语检索 | 以堆栈参数填写的端点；填写前按共同词语检索 |
 | 规模上限 | 单进程；稠密检索上限为单个检索范围约 50,000 个分块，超出后仅支持文本检索 | 单机；可增加 worker 进程 | API 与 worker 独立扩缩容 | 配置 `VectorIndexUrl` 时与 Kubernetes 相同；未配置时同入门环境的稠密检索上限（单个范围约 50,000 个分块） |
 | 指南 | [入门环境](docs/self-hosting.md#starter) | [Docker Compose](docs/self-hosting.md#docker-compose-one-machine) | [Kubernetes](docs/self-hosting.md#kubernetes) | [AWS](docs/self-hosting.md#aws) |
@@ -318,16 +339,11 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 ## 尚未提供
 
-目前还是早期版本：本仓库尚未发布正式版本，自托管部署的控制台刚刚加入，API 可能变更。完整清单：
+自托管部署的控制台刚刚加入，API 尚未到 1.0，可能变更。完整清单：
 
 <details><summary>目前缺少的内容</summary>
 
-- **尚未发布正式版本。** 首个发布版本将是 0.11.0。在此之前：
-  - npm 上的 `@mirabase/sdk` 0.4.0 和 PyPI 上的 `mirabase` 0.4.0 发布早于本仓库开放，比此处源码旧。请从本地签出的源码构建 SDK（[docs/sdks.md](docs/sdks.md)）。
-  - CLI 和 MCP 安装器已有候选版本发布在 npm 上：`npm install -g @mirabase/cli`、`npx @mirabase/mcp install`。
-  - 框架集成和 `@mirabase/migrate` 已在 npm 和 PyPI 上发布 0.11.0 候选版本，但它们需要 SDK 0.11（候选版本也可以），而 npm 和 PyPI 上只有 SDK 0.4.0，因此暂时无法从包仓库安装。`mirabase-openai-agents` 尚未发布到 PyPI。目前请从本地签出的源码构建它们（[integrations/README.md](integrations/README.md)）。
-  - 正式版引擎镜像尚未发布：Compose 文件会直接从本地源码构建。
-- **自托管部署的控制台刚刚加入。** `mirabase web` 在本机提供 Mirabase Cloud 的控制台，不含账户、团队和计费（[控制台](docs/sdks.md#the-console)）。已发布的 CLI 尚未包含它：下一个版本发布前，请从本仓库构建 CLI。未带控制台构建产物的二进制文件会改为提供一个较小的仪表盘。
+- **自托管部署的控制台刚刚加入。** `mirabase web` 在本机提供 Mirabase Cloud 的控制台，不含账户、团队和计费（[控制台](docs/sdks.md#the-console)）。已发布的 CLI 已包含它，无论通过 Homebrew、npm 还是发布页的压缩包安装。从源码构建但未带控制台构建产物的二进制文件（直接执行 `go build` 或 `go install`）会改为提供一个较小的仪表盘。
 - **Kubernetes 和 AWS 没有备份命令。** `./scripts/self-host.sh backup`、`restore` 和 `doctor` 覆盖入门环境与单机部署；Kubernetes 和 AWS 请用云服务商的快照备份（见[自托管文档](docs/self-hosting.md#backups)）。
 - **未经测试的部署目标。** CI 仅用 `values-minimal.yaml` 在 kind 集群上安装 Helm chart；其他取值（例如带对象存储和向量索引的默认配置）尚未在集群上运行。Windows 上只有一份外部的入门环境运行报告，维护者和 CI 都没有运行过。
 - **已公布的基准评测为早期测量结果。** [docs/benchmarks.md](docs/benchmarks.md) 中的数据尚未满足 [docs/measuring.md](docs/measuring.md) 中的所有规则：LoCoMo 运行结果没有留出集划分，且评测框架和逐题输出尚未放入本仓库。按该方法重新运行的结果将替换这些数据。

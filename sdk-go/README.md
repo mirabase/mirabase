@@ -6,13 +6,13 @@ context compiler, cited answers and memories that cite their source. Standard li
 ## Install
 
 ```sh
-go get github.com/mirabase/mirabase/sdk-go@v0.11.0   # from tag sdk-go/v0.11.0 on
+go get github.com/mirabase/mirabase/sdk-go@v0.11.0
 ```
 
 The module lives in a subdirectory of the repository, so Go resolves that version from a tag with the prefix `sdk-go/`
 (sdk-go/v0.11.0), not from the repository's `v*` tags.
 
-From a checkout today, in the directory of your own module (the one with your `go.mod`; `go mod init <name>` creates
+From a checkout, in the directory of your own module (the one with your `go.mod`; `go mod init <name>` creates
 one):
 
 ```sh

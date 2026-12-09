@@ -50,7 +50,7 @@ and an SBOM; [docs/self-hosting.md](docs/self-hosting.md#verify-a-release) shows
 
 ## Supported versions
 
-Mirabase is pre-1.0. Until the first release (0.11.0), security fixes land on `main`: run a recent `main`. From then on, fixes go into the latest release only: run the latest release and apply migrations as described in [docs/self-hosting.md](docs/self-hosting.md#upgrading). The 0.4.0 packages on npm and PyPI predate this repository and receive no fixes.
+Mirabase is pre-1.0. Security fixes go into the latest release only: run the latest release and apply migrations as described in [docs/self-hosting.md](docs/self-hosting.md#upgrading). The 0.4.0 packages on npm and PyPI predate this repository and receive no fixes.
 
 ## Scope
 

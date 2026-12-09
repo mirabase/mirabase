@@ -238,7 +238,7 @@ main() {
     fi
     if [ -z "$version" ] && [ -z "${MIRABASE_SOURCE:-}" ]; then
       version=$(latest_version) \
-        || die "github.com/$REPO has no release yet. Until 0.11.0, clone it and start the starter from the clone (README.md, Quickstart)"
+        || die "cannot find the latest release of github.com/$REPO. Set MIRABASE_VERSION to a release such as 0.11.0, or clone the repository and start the starter from the clone (README.md, Quickstart)"
     fi
     unpack_release
     rmdir "$dir" 2>/dev/null || true
@@ -247,8 +247,8 @@ main() {
     use_published_image
   fi
 
-  say "Starting the starter. The first start downloads the embedding model (610 MiB) once, and takes about 6 to 15"
-  say "minutes, depending on the machine and the network, when it has to build the engine image. Later starts take seconds."
+  say "Starting the starter. The first start downloads the embedding model (610 MiB) once. When it has to build the"
+  say "engine image it takes about 6 to 15 minutes, depending on the machine and the network. Later starts take seconds."
   if ! (cd "$dir" && docker compose -f "$COMPOSE_FILE" up -d --wait ${build:+"$build"} </dev/null); then
     say "" >&2
     say "The starter did not become healthy. See why with:" >&2

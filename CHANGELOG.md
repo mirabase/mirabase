@@ -23,6 +23,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Changed
+
+- The Compose files (`compose.quickstart.yml`, `docker-compose.yml`) start the published engine image of the release, pinned by digest, instead of building it from the checkout; `MIRABASE_IMAGE=mirabase-engine:local` with `up -d --build` runs an image built locally. The documentation describes the released packages, the installer and the CLI install channels.
+
 ## [0.11.0] - 2026-12-09
 
 The first public release.

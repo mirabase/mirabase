@@ -27,7 +27,7 @@
 | Mirabase Cloud と自分のサーバーの間で移行する | ファイルは Space のエクスポートとインポートで移せます（両者の間ではエンドツーエンドは未テスト）。メモリとバージョン履歴は移りません（[移せるもの](docs/editions.md#moving-data-between-deployments)） |
 
 > [!NOTE]
-> プレリリース版: 0.11.0 はまだ公開されていないため、クイックスタートではこのチェックアウトからエンジンをビルドします（初回のみ、マシンにより約 6〜15 分）。API は今後も変更される可能性があります。ホスト型の [Mirabase Cloud](#mirabase-cloud) ならビルドは不要です。詳細は[まだ用意されていないもの](#まだ用意されていないもの)を参照してください。
+> Mirabase はまだ 1.0 に達していません。API はマイナーバージョン間で変更される可能性があります。ホスト型の [Mirabase Cloud](#mirabase-cloud) なら自分でサーバーを動かす必要はありません。詳細は[まだ用意されていないもの](#まだ用意されていないもの)を参照してください。
 
 [クイックスタート](#クイックスタート) · [エージェントを接続する](#エージェントを接続する) · [仕組み](#仕組み) · [ベンチマーク](#ベンチマーク) · [ドキュメント](docs/README.md) · [セルフホスティング](docs/self-hosting.md) · [Mirabase Cloud](#mirabase-cloud) · [ロードマップ](ROADMAP.md)
 
@@ -84,13 +84,23 @@ Mirabase はソースファイルを信頼できる唯一の情報源として�
 
 前提条件:
 
-- Git
+- インストーラーを使う場合は `curl` と `tar`。クローンから始める場合は Git
 - Docker Engine 20.10 以降と Compose 2.24 以降（macOS は Docker Desktop、OrbStack、Colima。Linux は `docker-ce` と `docker-compose-plugin`）。Docker にメモリ 6 GiB、空きディスク 12 GB
 - Bash 互換シェル（Windows では WSL 2 と Docker Desktop の連携を利用し、WSL 内で WSL の `git` を使ってクローンする。[必要なもの](docs/self-hosting.md#what-you-need)を参照。未テスト）。WSL なしでも、スターターは PowerShell から動かせます。ただし、以下の `git clone`、`eval`、`curl` の行は Bash 用です。代わりに実行するコマンドは [WSL なしの Windows](docs/configuration.md#windows-without-wsl) を参照してください
-- `curl`。また [docs/mcp.md](docs/mcp.md) のキー発行コマンドには `jq` が必要
+- [docs/mcp.md](docs/mcp.md) のキー発行コマンドには `jq` が必要
 - 実行にモデルの API キーやローカルの Node.js 環境は不要です。スターターは Docker 内で動作し、小さなローカル埋め込みモデルを使うので、ファイル、バージョン、検索はすぐに使えます。回答とメモリの抽出には、自分で選んだ言語モデルが必要です（下の注記を参照。[コードから使う](#コードから使う)の例には Node.js 24 と pnpm、または Python か Go が必要です）。一覧は[必要なもの](docs/self-hosting.md#what-you-need)にあり、`./scripts/self-host.sh doctor --starter` で確認できます
 
-エンジンのイメージはまだ公開されていないため、初回起動時にはこのチェックアウトから `mirabase-engine:local` をビルドします。これにはマシンとネットワークにより約 6〜15 分かかります（2 回目以降は再利用されます。チェックアウトを更新した後は `--build` を付けて実行してください）。初回起動時には小さな埋め込みモデル（610 MiB）も一度だけダウンロードするので、キーなしで意味による検索ができます。次の 3 つのコマンドでエンジンとデータベースを起動し、API URL とキーをシェルに読み込みます。
+いちばん手早いのはインストーラーです。最新リリースを `./mirabase` にダウンロードし、公開済みのエンジンイメージを取得して、スターター（エンジン、データベース、小さな埋め込みモデル）を起動します。必要なのは Docker、`curl`、`tar` だけで、`sudo` は使いません。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
+```
+
+プロバイダーのキーか Ollama が見つかった場合は、どのモデルを使うかを尋ねます（見つからない場合は何も選びません）。最後に、次に実行するコマンドを表示します。`cd mirabase`、API URL とキーをシェルに読み込む `eval` の行、そしてデモです。先にスクリプトを読みたい場合は [`scripts/install.sh`](scripts/install.sh) を開いてください。
+
+初回起動時にはエンジンイメージを取得し（ネットワークにより約 1 分）、小さな埋め込みモデル（610 MiB）を一度だけダウンロードするので、キーなしで意味による検索ができます。2 回目以降の起動は数秒です。
+
+コードを変更したい場合は、クローンから始めます。リポジトリをクローンし、エンジンとデータベースを起動して、API URL とキーをシェルに読み込みます。
 
 ```bash
 git clone https://github.com/mirabase/mirabase.git && cd mirabase
@@ -98,7 +108,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 ```
 
-最初のリリース以降は、[`scripts/install.sh`](scripts/install.sh) を使って、クローンと起動を 1 つのコマンド `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` で行えます。最新リリースを `./mirabase` にダウンロードし、公開済みのエンジンイメージでスターターを起動し、プロバイダーのキーか Ollama が見つかった場合はどのモデルを使うかを尋ね（見つからない場合は何も選びません）、次に実行する `eval` とデモのコマンドを表示します。必要なのは Docker、`curl`、`tar` だけで、`sudo` は使いません。
+クローンから起動した場合も、同じ公開済みイメージが使われます。チェックアウトからビルドしたエンジンを動かすには、`MIRABASE_IMAGE=mirabase-engine:local` を設定し、`up` の行に `--build` を付けてください。ビルドにはマシンとネットワークにより約 6〜15 分かかります。
 
 > [!IMPORTANT]
 > **言語モデルはあらかじめ選ばれていません。** スターターはファイルを保存してバージョン管理し、小さなローカル埋め込みモデルで意味による検索を行います。モデルを選ぶまでは、回答のリクエストには `503 answer_not_configured` が返り、メモリは抽出されません。プロバイダーのキーを 1 つシェルで export するか（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` など）、Ollama を起動してから `./scripts/setup-models.sh` を実行します。見つかったモデルを一覧表示し、どれを使うかを尋ね、`.env` を書き込み、エンジンを再起動し、各モデルを実際に呼び出して確認します（[設定ガイド](docs/configuration.md#models)）。モデルなしで一連の流れを確認するには、`./scripts/setup-models.sh --provider stand-in` で、文をそのまま引用して返す代替モデルを接続します。これは言語モデルではありません。デモと例に使い、自分のファイルには使わないでください。
@@ -158,7 +168,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 
 ## コードから使う
 
-0.11.0 が公開されるまでは、`npm install @mirabase/sdk` と `pip install mirabase` でインストールされるのはこのコードより古い 0.4.0 です。このチェックアウトから SDK をインストールしてください（[docs/sdks.md](docs/sdks.md)）。クライアントは、上記の `env` コマンドで読み込んだスターターの URL とキーを自動的に読み取ります。
+使う言語の SDK をインストールします。`npm install @mirabase/sdk`、`pip install mirabase`、または `go get github.com/mirabase/mirabase/sdk-go@v0.11.0` です（[docs/sdks.md](docs/sdks.md)）。クライアントは、上記の `env` コマンドで読み込んだスターターの URL とキーを自動的に読み取ります。
 
 **TypeScript**
 
@@ -198,6 +208,17 @@ pack = mb.context(
 )
 print(pack["rendered"]["text"])  # passages and memories, within 2,000 tokens
 ```
+
+### CLI をインストールする
+
+`mirabase` CLI は Space のマウントと同期を行い、`mirabase web` はお使いのマシン上でコンソールを提供します（[docs/sdks.md](docs/sdks.md#cli)）。macOS と Linux では Homebrew か npm でインストールできます。
+
+```bash
+brew install mirabase/tap/mirabase
+npm install -g @mirabase/cli
+```
+
+または、[GitHub のリリースページ](https://github.com/mirabase/mirabase/releases)からお使いのプラットフォーム用のアーカイブをダウンロードしてください。
 
 ## エージェントを接続する
 
@@ -276,13 +297,13 @@ LoCoMo（1,540 問）：
 
 ## デプロイ
 
-4 つの構成はいずれも同じイメージと同じマイグレーションを使用し、違いはドライバとレプリカ数だけです。単一マシンでは、`./scripts/self-host.sh up` の 1 コマンドで完全な Docker Compose スタックをセットアップして起動できます。0.11.0 がリリースされるまでは公開イメージがないため、Kubernetes と AWS では[このチェックアウトからイメージをビルド](docs/self-hosting.md#build-the-image)し、アクセス可能なレジストリへプッシュする必要があります。
+4 つの構成はいずれも同じイメージと同じマイグレーションを使用し、違いはドライバとレプリカ数だけです。単一マシンでは、`./scripts/self-host.sh up` の 1 コマンドで完全な Docker Compose スタックをセットアップして起動できます。Compose ファイル、Helm チャート、AWS テンプレートは、既定で公開済みのエンジンイメージを起動します。[このチェックアウトからビルドしたイメージ](docs/self-hosting.md#build-the-image)を動かすこともできます。
 
 | | スターター | 単一マシン | Kubernetes | AWS |
 |---|---|---|---|---|
 | 想定用途 | 試用と開発。実データには不向き | 小規模チーム、社内ツール | プラットフォームチームを持つ企業 | 自社のクラウドアカウントで運用したいチーム |
 | 構成要素 | エンジン、データベース、小さな埋め込みモデル。原本はローカルボリューム、検索はデータベース内 | エンジン、データベース、ベクトルインデックス、オブジェクトストレージ、任意の TLS プロキシ | API とワーカーのレプリカ。マネージドデータベースとストレージは各自用意 | Fargate サービス、マネージドデータベース、オブジェクトストレージ、ロードバランサー |
-| 起動方法 | [3 つのコマンド](#クイックスタート) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine)（または手順ごとに `init`、`docker compose up -d --wait`、`docker compose run --rm -T bootstrap` の順に実行） | [2 つの Secret を作成後、`helm install`](docs/self-hosting.md#kubernetes) | [スタックをデプロイ後、初回タスクを 3 つ実行](docs/self-hosting.md#aws) |
+| 起動方法 | [1 つのコマンド、またはクローンから 3 つのコマンド](#クイックスタート) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine)（または手順ごとに `init`、`docker compose up -d --wait`、`docker compose run --rm -T bootstrap` の順に実行） | [2 つの Secret を作成後、`helm install`](docs/self-hosting.md#kubernetes) | [スタックをデプロイ後、初回タスクを 3 つ実行](docs/self-hosting.md#aws) |
 | モデル | 小さなローカル埋め込みモデル。回答モデルは `./scripts/setup-models.sh` で選択 | 小さなローカル埋め込みモデル。チャットモデルは `./scripts/self-host.sh models` で追加 | `config` で指定するエンドポイント。指定するまでは共通する語による検索 | スタックのパラメーターで指定するエンドポイント。指定するまでは共通する語による検索 |
 | 制約 | 単一プロセス。密ベクトル検索は検索スコープあたり最大約 50,000 チャンクまで、それを超えるとテキスト検索のみ | 単一マシン。ワーカープロセスの追加が可能 | API とワーカーを個別にスケール可能 | `VectorIndexUrl` 指定時は Kubernetes と同等。未指定時はスターターと同じ密ベクトル検索の上限（スコープあたり約 50,000 チャンク） |
 | ガイド | [スターター](docs/self-hosting.md#starter) | [Docker Compose](docs/self-hosting.md#docker-compose-one-machine) | [Kubernetes](docs/self-hosting.md#kubernetes) | [AWS](docs/self-hosting.md#aws) |
@@ -322,16 +343,11 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 ## まだ用意されていないもの
 
-現在はプレリリースです。このリポジトリからの正式リリースはまだなく、セルフホスト環境向けのコンソールは追加されたばかりで、API は変更される可能性があります。全項目:
+セルフホスト環境向けのコンソールは追加されたばかりで、API はまだ 1.0 に達しておらず、変更される可能性があります。全項目:
 
 <details><summary>現時点で足りないもの</summary>
 
-- **正式版はまだリリースされていません。** 初回リリースは 0.11.0 になる予定です。それまでの状況は次のとおりです。
-  - npm の `@mirabase/sdk` 0.4.0 と PyPI の `mirabase` 0.4.0 はこのリポジトリの公開前にリリースされたもので、このソースより古いものです。SDK はこのチェックアウトからビルドしてください（[docs/sdks.md](docs/sdks.md)）。
-  - CLI と MCP インストーラーは、リリース候補版が npm にあります：`npm install -g @mirabase/cli`、`npx @mirabase/mcp install`。
-  - フレームワーク統合と `@mirabase/migrate` は 0.11.0 のリリース候補版が npm と PyPI にあります。ただし SDK 0.11（リリース候補版でも可）が必要で、npm と PyPI には SDK 0.4.0 しかないため、まだそこからはインストールできません。`mirabase-openai-agents` はまだ PyPI にありません。当面は、このチェックアウトからビルドしてください（[integrations/README.md](integrations/README.md)）。
-  - エンジンの正式版イメージはまだ公開されていません。Compose ファイルはこのチェックアウトからビルドします。
-- **セルフホスト環境向けのコンソールは追加されたばかりです。** `mirabase web` は、Mirabase Cloud のコンソールをアカウント、チーム、課金の機能なしでお使いのマシン上で提供します([コンソール](docs/sdks.md#the-console))。公開済みの CLI にはまだ含まれていません。次のリリースまでは、このリポジトリから CLI をビルドしてください。コンソールのバンドルなしでビルドしたバイナリは、代わりに小さなダッシュボードを提供します。
+- **セルフホスト環境向けのコンソールは追加されたばかりです。** `mirabase web` は、Mirabase Cloud のコンソールをアカウント、チーム、課金の機能なしでお使いのマシン上で提供します([コンソール](docs/sdks.md#the-console))。リリース済みの CLI には、Homebrew、npm、リリースのアーカイブのどれでインストールしても含まれています。コンソールのバンドルなしでソースからビルドしたバイナリ（`go build` や `go install` をそのまま実行した場合）は、代わりに小さなダッシュボードを提供します。
 - **Kubernetes と AWS にはバックアップ用のコマンドがありません。** `./scripts/self-host.sh backup`、`restore`、`doctor` はスターターと単一マシン構成に対応しています。Kubernetes と AWS では、クラウドのスナップショットでバックアップしてください（[セルフホスティング](docs/self-hosting.md#backups)）。
 - **未テストのデプロイ先。** CI は Helm チャートを `values-minimal.yaml` のみで kind クラスタにインストールします。それ以外の値（オブジェクトストレージとベクトルインデックスを使うデフォルト構成など）はクラスタ上でまだ実行されていません。Windows はスターターについて外部からの報告が 1 件あるだけで、メンテナーも CI も実行していません。
 - **公開中のベンチマークは以前の計測結果です。** [docs/benchmarks.md](docs/benchmarks.md) に記載された数値は、[docs/measuring.md](docs/measuring.md) のすべてのルールをまだ満たしていません。LoCoMo の実行にはホールドアウト分割がなく、評価ハーネスと各問の出力もまだこのリポジトリに含まれていません。この手法に沿った再実行の結果でこれらを置き換えます。

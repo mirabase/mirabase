@@ -33,10 +33,9 @@
 name: mirabase-quickstart
 
 x-engine-image: &engine-image
-  # Until the first release no engine image is published, so Compose builds it from this checkout and never tries to
-  # pull it (a pull would fail with "denied"). The release switches this to the published image (docs/releasing.md).
-  image: ${MIRABASE_IMAGE:-mirabase-engine:local}
-  pull_policy: never
+  # The default is the published engine image of this release, pinned by digest. To run an image built from this
+  # checkout instead, set MIRABASE_IMAGE=mirabase-engine:local and use `up -d --build`.
+  image: ${MIRABASE_IMAGE:-ghcr.io/mirabase/mirabase-engine:0.11.0@sha256:4628d8331ca4040b1e6693ee9756cf286b6dac91534032ce2f0abf00f56ffe5d}
   build:
     context: .
     dockerfile: apps/mirabase-engine/Dockerfile

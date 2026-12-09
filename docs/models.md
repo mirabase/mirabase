@@ -33,7 +33,7 @@ replaces one.
 
 | Container | Starter | One-machine stack | Image | Memory limit |
 |---|---|---|---|---|
-| Engine (API and workers) | yes | yes | `mirabase-engine`, built from your checkout until the first release, then published | 4 GiB (`MIRABASE_ENGINE_MEMORY`) |
+| Engine (API and workers) | yes | yes | `ghcr.io/mirabase/mirabase-engine`, the published image of the release | 4 GiB (`MIRABASE_ENGINE_MEMORY`) |
 | PostgreSQL, the main database | yes | yes | `postgres:17-alpine`. The `vector` extension is not used | 2 GiB (`MIRABASE_PG_MEMORY`) |
 | Vector index | **no**: vectors stay in PostgreSQL and the engine searches them exactly, up to 50,000 chunks per query (`MIRABASE_PG_DENSE_MAX_POINTS`) | Qdrant 1.20.3 | `qdrant/qdrant:v1.20.3` | 2 GiB (`MIRABASE_QDRANT_MEMORY`) |
 | Object store for originals | **no**: a directory on the engine's volume | SeaweedFS 4.57, S3-compatible | `chrislusf/seaweedfs:4.57` | 1 GiB (`MIRABASE_OBJECTS_MEMORY`) |
@@ -47,8 +47,8 @@ The engine image contains what parsing needs, so nothing is installed for it on 
 legacy Office, RTF and OpenDocument files) and Noto CJK fonts. PDFs and Office files that have a text layer are parsed
 without any model.
 
-The first start builds the engine image (10 to 15 minutes until an image is published; later starts reuse it, and
-`up --build` rebuilds it after you update the checkout) and downloads the embedding model once: 610 MiB, checked against a
+The first start pulls the engine image (about a minute, depending on the network; later starts reuse it) and
+downloads the embedding model once: 610 MiB, checked against a
 pinned SHA-256, from Hugging Face or, when that fails or is slow, ModelScope. Nothing is downloaded after that.
 [Self-hosting](self-hosting.md) compares the stacks and covers Kubernetes and AWS, where you bring your own database,
 vector index, object store and model endpoints.

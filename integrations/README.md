@@ -7,8 +7,8 @@ file path and version, and an integration keeps one Space per end user when you 
 `mb.spaceFor(userId)` (`mb.space_for(user_id)` in Python). MCP clients use the engine's own `mira.*` tools.
 
 **Status.** Everything here is `0.11.0`, Apache-2.0, and released with the SDKs under the same version, by the
-same release tag: from 0.11.0 on each package is on npm or PyPI and takes the SDK of its own minor version. If
-0.11.0 is not on npm or PyPI yet, build them from this checkout (see "Develop").
+same release tag: each package is on npm or PyPI and takes the SDK of its own minor version. To change one,
+build it from this checkout (see "Develop").
 
 ## Integrations
 

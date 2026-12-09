@@ -7,13 +7,13 @@ Status: `0.11.0`, released with the SDKs under the same version. Tested with `@l
 
 ## Install
 
-From 0.11.0 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
+It is on npm (the SDK and the framework are peer dependencies, so they are named too):
 
 ```sh
 npm install @mirabase/langchain @mirabase/sdk @langchain/core
 ```
 
-If 0.11.0 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
+To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Use
 
