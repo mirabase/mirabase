@@ -195,6 +195,8 @@ These use the memory distillation model (`LLM_DISTILL_*`, otherwise `LLM_*`) and
 - `MIRABASE_LLM_BACKGROUND_RPM` caps the background calls per minute (answers are not counted).
 - The presets choose each provider's small general model. As a rough figure, on 2026-12-09 `claude-haiku-4-5` summarized
   a 5,941-character sample in 4 seconds and extracted 24 memories from it in 39 seconds.
+- A local model server answers a fixed number of requests at once; tell the engine the number with
+  `LLM_MAX_INFLIGHT` ([Use a local model](local-models.md)).
 - A local chat model on a CPU takes tens of seconds per reply. Use a hosted API on a laptop without a GPU, or Ollama
   with a 7 to 8 billion parameter model and a context of 16,384 tokens or more ([Ollama](configuration.md#ollama)).
 

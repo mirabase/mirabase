@@ -9,6 +9,7 @@
 #                                             # summary and memory calls too)
 #   ./scripts/setup-models.sh --provider deepseek --yes
 #   ./scripts/setup-models.sh --provider ollama --llm-model qwen3:8b --embedding ollama --yes
+#   ./scripts/setup-models.sh --provider lmstudio --llm-model qwen/qwen3-8b --yes
 #   ./scripts/setup-models.sh --provider custom --llm-base-url https://llm.example/v1 --llm-model my-model --llm-api-key-env MY_KEY --yes
 #   ./scripts/setup-models.sh --provider none      # no answer model: files, search and context packs only
 #   ./scripts/setup-models.sh --provider stand-in  # the starter only: a stand-in that is NOT a language model (below)
@@ -19,14 +20,15 @@
 # it: this script offers to extract their memories when it connects one.
 #
 # What it finds: a provider key in your shell (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY or GOOGLE_API_KEY,
-# DASHSCOPE_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY) and an Ollama on this machine
-# (127.0.0.1:11434, or OLLAMA_HOST). One key is enough: the same model answers, distils memories and writes summaries; where the
+# DASHSCOPE_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY), an Ollama on this machine
+# (127.0.0.1:11434, or OLLAMA_HOST) and an LM Studio server on this machine (127.0.0.1:1234). One key is enough: the same model answers, distils memories and writes summaries; where the
 # provider can, it also reads text in images and scanned PDFs, and transcribes audio. Embeddings stay on the bundled
 # local model unless you pass --embedding. That model runs on the CPU inside Docker (a few passages a second; on a Mac
 # Docker cannot use the GPU), so a folder of a few hundred files takes tens of minutes to index. An embedding model in
 # Ollama on this machine (--embedding ollama) or a provider's (--embedding openai, dashscope) is many times faster.
 # The presets, with the settings each provider needs (such as less reasoning for summaries and memories), are in
-# deploy/models/presets.json; docs/configuration.md, "Models", explains them.
+# deploy/models/presets.json; docs/configuration.md, "Models", explains them. For a model server on this machine the
+# script also writes how many requests it handles at once (LLM_MAX_INFLIGHT) and longer waits: docs/local-models.md.
 #
 # The stand-in (examples/stub-model) lets the whole loop run with no key and no model, for demos, examples and tests.
 # It is NOT a language model: an answer is the best-matching sentence quoted back, and a memory is a sentence copied
@@ -36,8 +38,8 @@
 #   --stack starter|self-host   which deployment (default: the starter when it runs, else self-host when .self-host/ exists)
 #   -p, --project-name NAME     the starter's Compose project, when it runs under another name than mirabase-quickstart
 #                               (as `docker compose -p NAME`; COMPOSE_PROJECT_NAME in the shell or in .env works too)
-#   --provider NAME             openai, anthropic, gemini, dashscope, openrouter, deepseek, groq, mistral, ollama, custom,
-#                               none, stand-in
+#   --provider NAME             openai, anthropic, gemini, dashscope, openrouter, deepseek, groq, mistral, ollama, lmstudio,
+#                               custom, none, stand-in
 #   --llm-model NAME            instead of the preset's model (model names change; the check tells you)
 #   --llm-base-url URL          the endpoint for `custom`; with a named provider, a gateway that speaks its protocol
 #   --llm-protocol P            for `custom`: openai (default; any OpenAI-compatible API), anthropic or gemini
@@ -242,6 +244,57 @@ if command -v curl >/dev/null 2>&1; then
   done
 fi
 
+# LM Studio's server (Developer, Start server; or `lms server start`) listens on port 1234.
+LMSTUDIO_MODELS="" LMSTUDIO_AT="127.0.0.1:1234"
+if command -v curl >/dev/null 2>&1; then
+  LMSTUDIO_MODELS=$(lmstudio_chat_models "$(curl -s --max-time 2 "http://$LMSTUDIO_AT/v1/models" 2>/dev/null || true)")
+fi
+lmstudio_list() { echo "$LMSTUDIO_MODELS" | tr '\n' ' '; }
+# lmstudio_chat <json body>: one chat completion, not streamed.
+lmstudio_chat() {
+  curl -s --max-time "${2:-600}" -H 'Content-Type: application/json' --data-binary "$1" "http://$LMSTUDIO_AT/v1/chat/completions" || true
+}
+# The same question as for Ollama, asked through the OpenAI-compatible API: LM Studio loads a model with 4,096 tokens
+# of context unless told otherwise, and a memory extraction needs more.
+lmstudio_context_check() {
+  local model=$1 reply counted error
+  say "checking LM Studio's context size with one prompt of about 6,000 tokens (loading $model can take a few minutes)"
+  reply=$({
+    printf '{"model": "%s", "stream": false, "max_tokens": 1, "messages": [{"role": "user", "content": "%s' "$model" "$RANDOM$RANDOM"
+    for _ in $(seq 1 450); do printf ' the quick brown fox jumps over the lazy dog near the river bank.'; done
+    printf '"}]}'
+  } | curl -s --max-time 600 -H 'Content-Type: application/json' --data-binary @- "http://$LMSTUDIO_AT/v1/chat/completions" || true)
+  counted=$(printf '%s' "$reply" | sed -nE 's/.*"prompt_tokens":[[:space:]]*([0-9]+).*/\1/p')
+  error=$(printf '%s' "$reply" | sed -nE 's/.*"message":[[:space:]]*"([^"]{0,200}).*/\1/p')
+  [ -n "$error" ] || error=$(printf '%s' "$reply" | sed -nE 's/.*"error":[[:space:]]*"([^"]{0,200}).*/\1/p')
+  if [ -n "$counted" ] && [ "$counted" -ge 5000 ]; then
+    say "LM Studio kept the whole prompt ($counted tokens)"
+    return 0
+  fi
+  case "$counted:$error" in
+    :) die "LM Studio did not answer the context check within 10 minutes. Nothing was changed" ;;
+    :*[Cc]ontext*|:*[Ll]ength*|[0-9]*) ;;
+    *) die "LM Studio refused the context check: $error. Nothing was changed" ;;
+  esac
+  die "LM Studio kept only ${counted:-part} of the prompt's ~6,000 tokens: the model is loaded with a context too small \
+for a memory extraction. Load it with a context of 16384 tokens or more, then run this again. Nothing was changed.
+  LM Studio app: My Models, the model's settings, Context Length: 16384 or more, then load the model again
+  lms: lms unload $model, then lms load $model --context-length 16384
+(docs/local-models.md)"
+}
+# Prints "none" when the model reasons before it replies and LM Studio turns that off for reasoning_effort "none"; a
+# model that keeps reasoning, or a server that refuses the field, gets nothing written and a line saying so.
+lmstudio_effort() {
+  local model=$1 ask reply
+  ask='"stream": false, "max_tokens": 64, "messages": [{"role": "user", "content": "Reply with the single word ok."}]'
+  reply=$(lmstudio_chat "{\"model\": \"$model\", $ask}" 300)
+  openai_reply_reasons "$reply" || return 0
+  reply=$(lmstudio_chat "{\"model\": \"$model\", \"reasoning_effort\": \"none\", $ask}" 300)
+  if [[ $reply == *'"choices"'* ]] && ! openai_reply_reasons "$reply"; then echo none; return 0; fi
+  say "$model reasons before every reply and LM Studio did not turn that off: summaries and memories take longer. \
+The engine drops the reasoning from replies. To turn it off, use the model's own switch in LM Studio" >&2
+}
+
 # Ollama answers OpenAI-style calls with the server's context size, 4,096 tokens by default on machines with less
 # than 24 GiB of GPU memory, and drops the start of a longer prompt without an error: for a memory extraction that is
 # the instructions. One prompt of about 6,000 tokens shows whether the server keeps all of it.
@@ -280,10 +333,12 @@ of 16384 tokens or more, then run this again. Nothing was changed.
 
 nothing_found() {
   cat <<OUT
-No provider key in this shell and no Ollama with a chat model on 127.0.0.1:11434 (or at OLLAMA_HOST). Either
+No provider key in this shell, no Ollama with a chat model on 127.0.0.1:11434 (or at OLLAMA_HOST) and no LM Studio
+server with a chat model on 127.0.0.1:1234. Either
   export OPENAI_API_KEY=…      (or ANTHROPIC_API_KEY, GEMINI_API_KEY, DASHSCOPE_API_KEY, OPENROUTER_API_KEY,
                                 DEEPSEEK_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY) and run this again,
   or install Ollama (https://ollama.com), 'ollama pull qwen3:8b', and run this again,
+  or start LM Studio's server with a chat model downloaded (Developer, Start server), and run this again,
   or name any OpenAI-compatible endpoint: --provider custom --llm-base-url URL --llm-model NAME --llm-api-key-env VAR
 OUT
   if [ "$STACK" = starter ]; then
@@ -301,6 +356,7 @@ for name in $PROVIDERS; do
   if key_env_of "$name" >/dev/null; then FOUND+=("$name"); fi
 done
 [ -z "$OLLAMA_MODELS" ] || FOUND+=("ollama")
+[ -z "$LMSTUDIO_MODELS" ] || FOUND+=("lmstudio")
 
 if [ -z "$PROVIDER" ]; then
   echo "Models for the $STACK deployment (settings file: $FILE_NAME)"
@@ -322,6 +378,7 @@ if [ -z "$PROVIDER" ]; then
   # ${a[@]+"${a[@]}"}: bash 3.2 (macOS) treats an empty array as unset under `set -u`.
   for name in ${FOUND[@]+"${FOUND[@]}"}; do
     if [ "$name" = ollama ]; then echo "  $i) ollama on this machine: $(ollama_list)"
+    elif [ "$name" = lmstudio ]; then echo "  $i) lmstudio on this machine: $(lmstudio_list)"
     else echo "  $i) $name ($(key_env_of "$name") is set; model $(preset "$name" model))"; fi
     i=$((i + 1))
   done
@@ -387,7 +444,7 @@ A 7-8B model or larger extracts them reliably"
     # A model that thinks before every reply spends the output cap of summaries and memories on it; JSON mode keeps
     # the extraction parseable on small models.
     effort=$(ollama_effort "$LLM_MODEL" "$(curl -s --max-time 10 -d "{\"model\": \"$LLM_MODEL\"}" "http://$OLLAMA_AT/api/show" 2>/dev/null || true)")
-    PRESET_SETTINGS="${effort:+LLM_REASONING_EFFORT=$effort }LLM_JSON_RESPONSE_FORMAT=json_object"
+    PRESET_SETTINGS="${effort:+LLM_REASONING_EFFORT=$effort }LLM_JSON_RESPONSE_FORMAT=json_object LLM_MAX_INFLIGHT=$OLLAMA_MAX_INFLIGHT $LOCAL_SERVER_SETTINGS"
     # This shell reached Ollama at $OLLAMA_AT; the engine runs in a container and reaches this machine by another
     # address. On Linux, Ollama's default (127.0.0.1 only) refuses it, so ask from the engine before writing anything.
     if [ -n "$(compose ps -q engine 2>/dev/null)" ] && ! compose exec -T engine node -e \
@@ -401,12 +458,36 @@ way. Do not use 0.0.0.0 without a firewall: it opens Ollama to your network. Not
     fi
     ollama_context_check "$LLM_MODEL"
     ;;
+  lmstudio)
+    [ -n "$LMSTUDIO_MODELS" ] || die "no LM Studio server answers on 127.0.0.1:1234 (or it has no chat model). In LM Studio, download a model and start the server (Developer, Start server; or 'lms server start')"
+    LLM_BASE="http://host.docker.internal:${LMSTUDIO_AT##*:}/v1"
+    LLM_MODEL=${LLM_MODEL_ARG:-}
+    if [ -z "$LLM_MODEL" ] && [ "$(echo "$LMSTUDIO_MODELS" | wc -l)" -eq 1 ]; then LLM_MODEL=$LMSTUDIO_MODELS; fi
+    if [ -z "$LLM_MODEL" ] && [ "$ASSUME_YES" = no ]; then
+      printf 'Which LM Studio model? It has %s' "$(lmstudio_list)"
+      read -r LLM_MODEL || true
+    fi
+    # The reply lists no sizes, so there is no largest model to default to: with several, one is named.
+    [ -n "$LLM_MODEL" ] || die "LM Studio has several chat models ($(lmstudio_list | sed 's/ $//')): name one with --llm-model"
+    printf '%s\n' "$LMSTUDIO_MODELS" | grep -Fqx -- "$LLM_MODEL" || die "LM Studio has no model named $LLM_MODEL (it has: $(lmstudio_list | sed 's/ $//'))"
+    # As for Ollama: the engine's container reaches this machine by another address than this shell does.
+    if [ -n "$(compose ps -q engine 2>/dev/null)" ] && ! compose exec -T engine node -e \
+      "fetch('$LLM_BASE/models', { signal: AbortSignal.timeout(4000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" >/dev/null 2>&1; then
+      die "LM Studio answers this shell at $LMSTUDIO_AT, but the engine's container cannot reach it at ${LLM_BASE%/v1}. \
+On Linux, LM Studio's server listens on 127.0.0.1 only: turn on 'Serve on Local Network' in its server settings \
+(behind a firewall: it opens the server to your network), and run this again. Nothing was changed (docs/local-models.md)"
+    fi
+    lmstudio_context_check "$LLM_MODEL"
+    # No LLM_JSON_RESPONSE_FORMAT: LM Studio takes json_schema or text, not json_object.
+    effort=$(lmstudio_effort "$LLM_MODEL")
+    PRESET_SETTINGS="${effort:+LLM_REASONING_EFFORT=$effort }LLM_MAX_INFLIGHT=$LMSTUDIO_MAX_INFLIGHT $LOCAL_SERVER_SETTINGS"
+    ;;
   custom)
     [ -n "$LLM_BASE_ARG" ] && [ -n "$LLM_MODEL_ARG" ] || die "--provider custom needs --llm-base-url and --llm-model (and --llm-api-key-env when the endpoint wants a key)"
     LLM_BASE=$LLM_BASE_ARG; LLM_MODEL=$LLM_MODEL_ARG; KEY_ENV=$KEY_ENV_ARG; LLM_PROTOCOL=${LLM_PROTOCOL_ARG:-openai}
     ;;
   *)
-    preset "$PROVIDER" id >/dev/null || die "unknown provider $PROVIDER (one of: $PROVIDERS ollama custom none stand-in)"
+    preset "$PROVIDER" id >/dev/null || die "unknown provider $PROVIDER (one of: $PROVIDERS ollama lmstudio custom none stand-in)"
     LLM_BASE=${LLM_BASE_ARG:-$(preset "$PROVIDER" base_url)}
     LLM_PROTOCOL=$(preset "$PROVIDER" protocol)
     LLM_MODEL=${LLM_MODEL_ARG:-$(preset "$PROVIDER" model)}
@@ -428,10 +509,24 @@ fi
 [ "$OCR" = auto ] || OCR_BASE="-"
 [ "$ASR" = auto ] || ASR_BASE="-"
 
+# A setting the operator set in the file themselves stays theirs: it is not written, shown or checked with the
+# preset's value (lib/model-presets.sh, USER_TUNABLE_LOCAL_SETTINGS).
+OWN_SETTINGS=$(own_local_settings "$FILE")
+if [ -n "$OWN_SETTINGS" ]; then
+  kept=""
+  for pair in $PRESET_SETTINGS; do
+    case $'\n'"$OWN_SETTINGS"$'\n' in *$'\n'"${pair%%=*}"$'\n'*) ;; *) kept="$kept $pair" ;; esac
+  done
+  PRESET_SETTINGS=${kept# }
+fi
+
 # The settings any preset writes are managed too, so a switch of provider does not leave the last one's behind.
+# MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS is not on the list: only the line an earlier run wrote for a local server is
+# removed (without_local_server_lines, at the write below).
 MANAGED="LLM_BASE_URL LLM_MODEL LLM_API_KEY LLM_PROTOCOL MIRABASE_OCR_CMD MIRABASE_OCR_BASE_URL MIRABASE_OCR_MODEL \
 MIRABASE_OCR_API_KEY MIRABASE_WHISPER_CMD MIRABASE_ASR_BASE_URL MIRABASE_ASR_MODEL MIRABASE_ASR_API_KEY \
-LLM_REASONING_EFFORT LLM_JSON_RESPONSE_FORMAT LLM_EXTRA_BODY MIRABASE_SIDE_LLM_ENABLE_THINKING"
+LLM_REASONING_EFFORT LLM_JSON_RESPONSE_FORMAT LLM_EXTRA_BODY MIRABASE_SIDE_LLM_ENABLE_THINKING \
+LLM_MAX_INFLIGHT LLM_IDLE_TIMEOUT_SECONDS"
 for pair in $(preset_lines "$PRESETS" | while IFS= read -r line; do preset_field "$line" settings; echo; done); do
   MANAGED="$MANAGED ${pair%%=*}"
 done
@@ -671,7 +766,7 @@ trap 'exit 143' TERM
 touch "$FILE"
 tmp=$(mktemp "$FILE.XXXXXX")
 pattern=$(echo "$MANAGED $EMBED_MANAGED" | tr -s ' ' '\n' | sed '/^$/d' | paste -sd'|' -)
-grep -Ev "^[[:space:]]*($pattern)=|^# Models, written by scripts/setup-models.sh" "$FILE" >"$tmp" || true
+without_local_server_lines "$FILE" | grep -Ev "^[[:space:]]*($pattern)=|^# Models, written by scripts/setup-models.sh" >"$tmp" || true
 if [ ${#SETTINGS[@]} -gt 0 ]; then
   {
     echo "# Models, written by scripts/setup-models.sh ($PROVIDER${PRESET_NOTE:+ preset: $PRESET_NOTE}). Run it again to change them."

@@ -43,8 +43,14 @@
     "LLM_ANSWER_FALLBACK_EXTRA_BODY": {
       "description": "JSON object merged last into the requests to the fallback LLM endpoint for answers (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup."
     },
+    "LLM_ANSWER_FALLBACK_IDLE_TIMEOUT_SECONDS": {
+      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the fallback LLM endpoint for answers."
+    },
     "LLM_ANSWER_FALLBACK_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the fallback LLM endpoint for answers: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
+    },
+    "LLM_ANSWER_FALLBACK_MAX_INFLIGHT": {
+      "description": "Same as LLM_MAX_INFLIGHT for the fallback LLM endpoint for answers: calls beyond it wait in the engine."
     },
     "LLM_ANSWER_FALLBACK_MAX_TOKENS": {
       "description": "Output token cap for the fallback LLM endpoint for answers, integer from 256 to 32768; unset keeps 8192, other values stop startup."
@@ -69,8 +75,14 @@
     "LLM_ANSWER_FALLBACK_THINKING_BUDGET": {
       "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint for answers, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
+    "LLM_ANSWER_IDLE_TIMEOUT_SECONDS": {
+      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the primary LLM endpoint for answers."
+    },
     "LLM_ANSWER_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the primary LLM endpoint for answers: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
+    },
+    "LLM_ANSWER_MAX_INFLIGHT": {
+      "description": "Same as LLM_MAX_INFLIGHT for the primary LLM endpoint for answers: calls beyond it wait in the engine."
     },
     "LLM_ANSWER_MAX_TOKENS": {
       "description": "Output token cap for the primary LLM endpoint for answers, integer from 256 to 32768; unset keeps 8192, other values stop startup."
@@ -128,8 +140,14 @@
     "LLM_CLASSIFY_FALLBACK_EXTRA_BODY": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
     },
+    "LLM_CLASSIFY_FALLBACK_IDLE_TIMEOUT_SECONDS": {
+      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the fallback LLM endpoint for content classification."
+    },
     "LLM_CLASSIFY_FALLBACK_JSON_RESPONSE_FORMAT": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
+    },
+    "LLM_CLASSIFY_FALLBACK_MAX_INFLIGHT": {
+      "description": "Same as LLM_MAX_INFLIGHT for the fallback LLM endpoint for content classification: calls beyond it wait in the engine."
     },
     "LLM_CLASSIFY_FALLBACK_MAX_TOKENS": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
@@ -154,8 +172,14 @@
     "LLM_CLASSIFY_FALLBACK_THINKING_BUDGET": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
     },
+    "LLM_CLASSIFY_IDLE_TIMEOUT_SECONDS": {
+      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the primary LLM endpoint for content classification."
+    },
     "LLM_CLASSIFY_JSON_RESPONSE_FORMAT": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
+    },
+    "LLM_CLASSIFY_MAX_INFLIGHT": {
+      "description": "Same as LLM_MAX_INFLIGHT for the primary LLM endpoint for content classification: calls beyond it wait in the engine."
     },
     "LLM_CLASSIFY_MAX_TOKENS": {
       "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset."
@@ -206,8 +230,14 @@
     "LLM_DISTILL_FALLBACK_EXTRA_BODY": {
       "description": "JSON object merged last into the requests to the fallback LLM endpoint for memory distillation and the dreaming judge (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup. The engine merges MIRABASE_SIDE_LLM_EXTRA_BODY over it when this endpoint is configured."
     },
+    "LLM_DISTILL_FALLBACK_IDLE_TIMEOUT_SECONDS": {
+      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the fallback LLM endpoint for memory distillation and the dreaming judge."
+    },
     "LLM_DISTILL_FALLBACK_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the fallback LLM endpoint for memory distillation and the dreaming judge: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
+    },
+    "LLM_DISTILL_FALLBACK_MAX_INFLIGHT": {
+      "description": "Same as LLM_MAX_INFLIGHT for the fallback LLM endpoint for memory distillation and the dreaming judge: calls beyond it wait in the engine."
     },
     "LLM_DISTILL_FALLBACK_MAX_TOKENS": {
       "description": "Output token cap for the fallback LLM endpoint for memory distillation and the dreaming judge, integer from 256 to 32768; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured."
@@ -232,8 +262,14 @@
     "LLM_DISTILL_FALLBACK_THINKING_BUDGET": {
       "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint for memory distillation and the dreaming judge, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
+    "LLM_DISTILL_IDLE_TIMEOUT_SECONDS": {
+      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the primary LLM endpoint for memory distillation and the dreaming judge."
+    },
     "LLM_DISTILL_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the primary LLM endpoint for memory distillation and the dreaming judge: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
+    },
+    "LLM_DISTILL_MAX_INFLIGHT": {
+      "description": "Same as LLM_MAX_INFLIGHT for the primary LLM endpoint for memory distillation and the dreaming judge, when that role has its own endpoint: this value decides how many extraction windows are sent at once and how many memory-distillation jobs run."
     },
     "LLM_DISTILL_MAX_TOKENS": {
       "description": "Output token cap for the primary LLM endpoint for memory distillation and the dreaming judge, integer from 256 to 32768; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured."
@@ -276,8 +312,14 @@
     "LLM_FALLBACK_EXTRA_BODY": {
       "description": "JSON object merged last into the requests to the fallback LLM endpoint (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup."
     },
+    "LLM_FALLBACK_IDLE_TIMEOUT_SECONDS": {
+      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the fallback LLM endpoint."
+    },
     "LLM_FALLBACK_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the fallback LLM endpoint: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
+    },
+    "LLM_FALLBACK_MAX_INFLIGHT": {
+      "description": "Same as LLM_MAX_INFLIGHT for the fallback LLM endpoint: calls beyond it wait in the engine."
     },
     "LLM_FALLBACK_MAX_TOKENS": {
       "description": "Same as LLM_MAX_TOKENS for the fallback LLM endpoint."
@@ -301,8 +343,14 @@
     "LLM_FALLBACK_THINKING_BUDGET": {
       "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values."
     },
+    "LLM_IDLE_TIMEOUT_SECONDS": {
+      "description": "Seconds the primary LLM endpoint may send nothing before a call is given up and retried, integer from 10 to 1800; unset keeps 120, other values stop startup. Raise it for a model server on your own machine, which is silent while it loads the model and reads the prompt; see `docs/local-models.md`."
+    },
     "LLM_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the primary LLM endpoint: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
+    },
+    "LLM_MAX_INFLIGHT": {
+      "description": "How many requests the model server behind the primary LLM endpoint handles at once, integer from 1 to 256; invalid values stop startup. When set, calls beyond it wait in the engine instead of in the server's queue, the extraction windows of one file are sent that many at a time, and the number of concurrent memory-distillation jobs follows it unless MIRABASE_DISTILL_CONCURRENCY is set. Unset means no limit and windows are sent one after another. Endpoint groups that name the same server and model share one queue at the smallest limit; see `docs/local-models.md`."
     },
     "LLM_MAX_TOKENS": {
       "description": "Output token cap for the primary LLM endpoint, integer from 256 to 32768; unset keeps 8192, other values stop startup."
@@ -327,8 +375,14 @@
     "LLM_PLAN_EXTRA_BODY": {
       "description": "JSON object merged last into the requests to the LLM endpoint for context planning (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup."
     },
+    "LLM_PLAN_IDLE_TIMEOUT_SECONDS": {
+      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the primary LLM endpoint for context planning."
+    },
     "LLM_PLAN_JSON_RESPONSE_FORMAT": {
       "description": "Structured-output mode for the primary LLM endpoint for context planning: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only."
+    },
+    "LLM_PLAN_MAX_INFLIGHT": {
+      "description": "Same as LLM_MAX_INFLIGHT for the primary LLM endpoint for context planning: calls beyond it wait in the engine."
     },
     "LLM_PLAN_MAX_TOKENS": {
       "description": "Output token cap for the primary LLM endpoint for context planning, integer from 256 to 32768; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured."
@@ -810,8 +864,8 @@
       "default": "off"
     },
     "MIRABASE_DISTILL_CONCURRENCY": {
-      "description": "Global limit on concurrent memory-distillation jobs; positive integer. Unset, zero or invalid values use one twentieth of MIRABASE_LLM_BACKGROUND_RPM (at least 2), or 2 when that is unset.",
-      "default": "2, or MIRABASE_LLM_BACKGROUND_RPM / 20"
+      "description": "Global limit on concurrent memory-distillation jobs; positive integer. Unset, zero or invalid values use LLM_MAX_INFLIGHT of the distillation endpoint when that is set, otherwise one twentieth of MIRABASE_LLM_BACKGROUND_RPM (at least 2), or 2 when that is unset.",
+      "default": "LLM_MAX_INFLIGHT, else 2 or MIRABASE_LLM_BACKGROUND_RPM / 20"
     },
     "MIRABASE_DISTILL_PAID_RATE_PER_HOUR": {
       "description": "Memory-distillation model calls per tenant per sliding hour (each window of a long text is one); a job that finds the hour used up books the next free slot. Invalid values fall back to the default.",
@@ -1400,6 +1454,7 @@
     "LLM_REASONING_EFFORT",
     "LLM_JSON_RESPONSE_FORMAT",
     "LLM_EXTRA_BODY",
+    "LLM_MAX_INFLIGHT",
     "MIRABASE_SIDE_LLM_ENABLE_THINKING",
     "MIRABASE_SIDE_LLM_EXTRA_BODY",
     "MIRABASE_SIDE_LLM_MAX_TOKENS",

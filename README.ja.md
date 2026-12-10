@@ -19,9 +19,27 @@
 - **来歴付きメモリ。** 各メモリは根拠となるファイルバージョンと文を引用し、ファイルが変わると追従して更新されます。
 - **コンテキストコンパイラ。** 1 回の呼び出しで、タスクに必要な文章とメモリを出典付きでトークン予算内に収めて返します。LoCoMo のテストでは、会話全体を送る場合と比べて入力トークン数が 82% 少なく、正解率はその 96% でした（[ベンチマーク](#ベンチマーク)）。
 
+<img alt="動画：「Memory and」と「for agents.」の間の青い単語が files、versions、branches、permissions、Spaces、knowledge と順に切り替わり、最後に more で止まります。続いて、4 つの見出しに合わせてアーキテクチャ図の各部分が順に点灯します。Files first（バージョン管理されたファイル）、Indexed history（抽出されたナレッジ）、Cited memory（来歴付きメモリ）、Compiled to fit（コンテキストコンパイラ）の順です。コンパイラから「Your agent or app」に戻る矢印は、タスクごとにトークン予算内のコンテキストパックが 1 つ返され、すべての項目に出典が付くことを示します。最後に「Optimal context for your agents.」と mirabase.io が表示されます。" src="docs/assets/films/00-layers-compiler.gif" width="820">
+
 ## クイックスタート
 
 Mirabase を動かす場所を選び、エージェントかコードを接続します。
+
+```mermaid
+flowchart TD
+    q{"Mirabase をどこで動かす？"}
+    q -- "自分のマシン（Docker）" --> local["ローカルのスターター"]
+    q -- "サーバーを運用しない" --> cloud["Mirabase Cloud"]
+    local --> p1["Claude Code または Codex に<br/>セットアップを任せる"]
+    local --> p2["インストーラーを実行する"]
+    cloud --> p3["console.mirabase.io にログインし<br/>API キーを作成する"]
+    p1 & p2 --> model["メモリと回答のためにモデルを設定<br/>（プロバイダーのキーまたは Ollama）"]
+    model & p3 --> use["MCP でエージェントを接続、<br/>または SDK・CLI・REST API を使う"]
+    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
+    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
+    class local,p1,p2,model here
+    class cloud,p3 hosted
+```
 
 | | セルフホスト | Mirabase Cloud |
 | --- | --- | --- |
@@ -382,8 +400,6 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | Mirabase Cloud と自分のサーバーの間で移行する | ファイルは Space のエクスポートとインポートで移せますが、メモリとバージョン履歴は移りません（[移せるもの](docs/editions.md#moving-data-between-deployments)、[まだテストしていないこと](#まだ用意されていないもの)） |
 
 ## 仕組み
-
-<img alt="動画：「Memory and」と「for agents.」の間の青い単語が files、versions、branches、permissions、Spaces、knowledge と順に切り替わり、最後に more で止まります。続いて、4 つの見出しに合わせてアーキテクチャ図の各部分が順に点灯します。Files first（バージョン管理されたファイル）、Indexed history（抽出されたナレッジ）、Cited memory（来歴付きメモリ）、Compiled to fit（コンテキストコンパイラ）の順です。コンパイラから「Your agent or app」に戻る矢印は、タスクごとにトークン予算内のコンテキストパックが 1 つ返され、すべての項目に出典が付くことを示します。最後に「Optimal context for your agents.」と mirabase.io が表示されます。" src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">

@@ -287,15 +287,21 @@ export type WindowedDistillationAttempt =
   | { readonly kind: "failed"; readonly reason: string; readonly usage?: ModelUsage }
 
 /**
- * Runs all windows serially. If any window fails the entry fails and no fact is stored; the caller retries with its
- * usual backoff. Replies of successful windows are saved so a retry resends only the failed ones; they are cleared when
- * the result is stored or retired, and are kept only for the current set of windows.
+ * Runs all windows, one after another unless `concurrency` says otherwise. If any window fails the entry fails and no
+ * fact is stored; the caller retries with its usual backoff. Replies of successful windows are saved so a retry resends
+ * only the failed ones; they are cleared when the result is stored or retired, and are kept only for the current set of
+ * windows.
  *
  * `usage` is the sum of the calls actually sent and is absent when every window hit the cache. `engine` must be the
  * view of the entry's tenant.
  *
  * `maxCalls` (developer API): after that many model calls with windows still to go, it returns `partial` instead of
  * going on, so the job can give its distillation slot back and continue later from the saved replies.
+ *
+ * `concurrency` is the model server's stated capacity (`LLM_MAX_INFLIGHT`, `FactExtractor.maxInflight`): that many
+ * windows are in flight at once. Absent or 1, windows are sent serially, exactly as before the setting existed. After
+ * a window fails no further window is started; the ones already in flight finish and their replies are saved, since
+ * the server is generating them anyway. The merged batch is in window order whatever order the replies arrive in.
  */
 export async function distillEntryWindows(
   engine: Engine,
@@ -304,6 +310,7 @@ export async function distillEntryWindows(
   runs: readonly DistillWindowRun[],
   signal?: AbortSignal,
   maxCalls?: number,
+  concurrency?: number,
 ): Promise<WindowedDistillationAttempt> {
   const stored = await readWindowReplies(engine, entryId)
   const keyed = runs.map((run) => ({ run, key: replyKey(engine, entryId, run) }))
@@ -311,27 +318,55 @@ export async function distillEntryWindows(
     const reply = stored.get(key)
     return reply === undefined ? [] : [[key, reply] as const]
   }))
-  const batches: DurableExtractionBatch[] = []
+  const batches: (DurableExtractionBatch | undefined)[] = keyed.map(() => undefined)
   let usage: ModelUsage | undefined
   let calls = 0
-  for (const { run, key } of keyed) {
-    const reply = replies.get(key)
-    const reused = reply === undefined ? undefined : entryDistillationReplyBatch(entryId, run.input, reply)
-    if (reused !== undefined) {
-      batches.push(reused)
-      continue
+  let next = 0
+  let partial = false
+  let stopped: { readonly kind: "not_configured" } | { readonly kind: "failed"; readonly reason: string } | undefined
+  // Saves are chained: each writes the whole map, and two interleaved writes could store the older one last.
+  let saving: Promise<void> = Promise.resolve()
+  const lane = async (): Promise<void> => {
+    while (stopped === undefined && !partial && next < keyed.length) {
+      const index = next
+      next += 1
+      const item = keyed[index]
+      if (item === undefined) return
+      const reply = replies.get(item.key)
+      const reused = reply === undefined ? undefined : entryDistillationReplyBatch(entryId, item.run.input, reply)
+      if (reused !== undefined) {
+        batches[index] = reused
+        continue
+      }
+      if (maxCalls !== undefined && calls >= maxCalls) {
+        partial = true
+        return
+      }
+      calls += 1
+      const attempt = await distillEntry(extractor, entryId, item.run.input, item.run.prompt, signal)
+      if (attempt.kind === "not_configured") {
+        stopped ??= attempt
+        return
+      }
+      usage = addUsage(usage, attempt.usage)
+      if (attempt.kind === "failed") {
+        stopped ??= { kind: "failed", reason: attempt.reason }
+        return
+      }
+      batches[index] = attempt.batch
+      replies.set(item.key, attempt.reply)
+      saving = saving.then(() => saveWindowReplies(engine, entryId, replies))
+      await saving
     }
-    if (maxCalls !== undefined && calls >= maxCalls) return { kind: "partial", ...(usage === undefined ? {} : { usage }) }
-    calls += 1
-    const attempt = await distillEntry(extractor, entryId, run.input, run.prompt, signal)
-    if (attempt.kind === "not_configured") return attempt
-    usage = addUsage(usage, attempt.usage)
-    if (attempt.kind === "failed") {
-      return { kind: "failed", reason: attempt.reason, ...(usage === undefined ? {} : { usage }) }
-    }
-    batches.push(attempt.batch)
-    replies.set(key, attempt.reply)
-    await saveWindowReplies(engine, entryId, replies)
   }
-  return { kind: "extracted", batch: mergeWindowBatches(batches), ...(usage === undefined ? {} : { usage }) }
+  const lanes = Math.max(1, Math.min(concurrency ?? 1, keyed.length))
+  const settled = await Promise.allSettled(Array.from({ length: lanes }, () => lane()))
+  for (const result of settled) {
+    if (result.status === "rejected") throw result.reason
+  }
+  if (stopped?.kind === "not_configured") return stopped
+  if (stopped !== undefined) return { kind: "failed", reason: stopped.reason, ...(usage === undefined ? {} : { usage }) }
+  if (partial) return { kind: "partial", ...(usage === undefined ? {} : { usage }) }
+  const merged = batches.filter((batch): batch is DurableExtractionBatch => batch !== undefined)
+  return { kind: "extracted", batch: mergeWindowBatches(merged), ...(usage === undefined ? {} : { usage }) }
 }

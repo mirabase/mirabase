@@ -19,9 +19,27 @@
 - **Memory with provenance.** Each memory cites the file version and sentence it came from, and follows the file when it changes.
 - **The context compiler.** One call returns the passages and memories a task needs, with their sources, within a token budget: in a LoCoMo test, 82% fewer input tokens than the whole conversation, at 96% of its accuracy ([Benchmarks](#benchmarks)).
 
+<img alt="Film: a blue word between 'Memory and' and 'for agents.' cycles through files, versions, branches, permissions, Spaces and knowledge, then settles on more. The architecture diagram then lights up one part at a time under four captions: Files first (Versioned files), Indexed history (Extracted knowledge), Cited memory (Memory with provenance) and Compiled to fit (Context compiler). An arrow back to 'Your agent or app' shows the compiler returning one context pack per task within a token budget, with every item cited. It ends on 'Optimal context for your agents.' and mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
+
 ## Quickstart
 
 Choose where Mirabase runs, then connect your agent or your code.
+
+```mermaid
+flowchart TD
+    q{"Where should Mirabase run?"}
+    q -- "On your machine (Docker)" --> local["Local starter"]
+    q -- "No server to run" --> cloud["Mirabase Cloud"]
+    local --> p1["Let Claude Code or Codex<br/>set it up for you"]
+    local --> p2["Run the installer"]
+    cloud --> p3["Sign in at console.mirabase.io<br/>and create an API key"]
+    p1 & p2 --> model["Set up a model for memories and answers<br/>(provider key or Ollama)"]
+    model & p3 --> use["Connect an agent over MCP,<br/>or use the SDK, CLI or REST API"]
+    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
+    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
+    class local,p1,p2,model here
+    class cloud,p3 hosted
+```
 
 | | Self-host | Mirabase Cloud |
 | --- | --- | --- |
@@ -381,8 +399,6 @@ Request bodies differ by operation: search takes `query`, the context compiler t
 | Move between Mirabase Cloud and your own server | Files move with a Space export and import; memories and version history do not ([what moves](docs/editions.md#moving-data-between-deployments); [what is not tested yet](#what-is-not-here-yet)) |
 
 ## How it works
-
-<img alt="Film: a blue word between 'Memory and' and 'for agents.' cycles through files, versions, branches, permissions, Spaces and knowledge, then settles on more. The architecture diagram then lights up one part at a time under four captions: Files first (Versioned files), Indexed history (Extracted knowledge), Cited memory (Memory with provenance) and Compiled to fit (Context compiler). An arrow back to 'Your agent or app' shows the compiler returning one context pack per task within a token budget, with every item cited. It ends on 'Optimal context for your agents.' and mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">

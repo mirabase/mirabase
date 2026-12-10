@@ -55,7 +55,7 @@ export type ClaimPreference = Pick<ClaimOptions, "classes" | "tenantRunningCap" 
 
 async function claimJob(engine: Engine, workerId: WorkerId, preference: ClaimPreference): Promise<JobRow | undefined> {
   // The global distill concurrency limit is enforced at claim time (`jobs/fencing.ts`).
-  const lease = await claimNextJob(engine.db, workerId, { ...preference, distillConcurrency: distillConcurrency(engine.env) })
+  const lease = await claimNextJob(engine.db, workerId, { ...preference, distillConcurrency: distillConcurrency(engine.env, engine.distiller.maxInflight) })
   if (lease === undefined) return undefined
   return {
     ...lease,

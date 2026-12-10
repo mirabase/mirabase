@@ -19,9 +19,27 @@
 - **Erinnerungen mit Herkunft.** Jede Erinnerung nennt die Dateiversion und den Satz, aus dem sie stammt, und folgt der Datei, wenn sie sich ändert.
 - **Kontext-Compiler.** Ein Aufruf liefert innerhalb eines Token-Budgets die Passagen und Erinnerungen, die eine Aufgabe braucht, mit ihren Quellen: in einem LoCoMo-Test 82% weniger Eingabe-Tokens als das gesamte Gespräch, bei 96% seiner Genauigkeit ([Benchmarks](#benchmarks)).
 
+<img alt="Film: Zwischen 'Memory and' und 'for agents.' erscheinen nacheinander in Blau files, versions, branches, permissions, Spaces und knowledge; am Ende bleibt more stehen. Danach leuchtet das Architekturdiagramm unter vier Überschriften Teil für Teil auf: Files first (Versionierte Dateien), Indexed history (Extrahiertes Wissen), Cited memory (Erinnerungen mit Herkunft) und Compiled to fit (Kontext-Compiler). Ein Pfeil führt vom Compiler zurück zu 'Your agent or app': Der Compiler liefert pro Aufgabe ein Kontextpaket innerhalb eines Token-Budgets und gibt für jeden Eintrag die Quelle an. Zum Schluss erscheinen 'Optimal context for your agents.' und mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
+
 ## Schnellstart
 
 Wähle, wo Mirabase läuft, und verbinde dann deinen Agenten oder deinen Code.
+
+```mermaid
+flowchart TD
+    q{"Wo soll Mirabase laufen?"}
+    q -- "Auf deinem Rechner (Docker)" --> local["Lokaler Starter"]
+    q -- "Ohne eigenen Server" --> cloud["Mirabase Cloud"]
+    local --> p1["Von Claude Code oder Codex<br/>einrichten lassen"]
+    local --> p2["Installationsskript ausführen"]
+    cloud --> p3["Bei console.mirabase.io anmelden<br/>und einen API-Schlüssel erstellen"]
+    p1 & p2 --> model["Modell für Erinnerungen und Antworten<br/>einrichten (Anbieterschlüssel oder Ollama)"]
+    model & p3 --> use["Agenten über MCP verbinden<br/>oder SDK, CLI oder REST-API nutzen"]
+    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
+    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
+    class local,p1,p2,model here
+    class cloud,p3 hosted
+```
 
 | | Selbst hosten | Mirabase Cloud |
 | --- | --- | --- |
@@ -384,8 +402,6 @@ Die Request-Bodys unterscheiden sich je nach Operation: Die Suche nimmt `query`,
 | Zwischen Mirabase Cloud und dem eigenen Server umziehen | Dateien ziehen mit Export und Import eines Space um, Erinnerungen und Versionsverlauf nicht ([was umzieht](docs/editions.md#moving-data-between-deployments); [was noch nicht getestet ist](#was-noch-fehlt)) |
 
 ## Funktionsweise
-
-<img alt="Film: Zwischen 'Memory and' und 'for agents.' erscheinen nacheinander in Blau files, versions, branches, permissions, Spaces und knowledge; am Ende bleibt more stehen. Danach leuchtet das Architekturdiagramm unter vier Überschriften Teil für Teil auf: Files first (Versionierte Dateien), Indexed history (Extrahiertes Wissen), Cited memory (Erinnerungen mit Herkunft) und Compiled to fit (Kontext-Compiler). Ein Pfeil führt vom Compiler zurück zu 'Your agent or app': Der Compiler liefert pro Aufgabe ein Kontextpaket innerhalb eines Token-Budgets und gibt für jeden Eintrag die Quelle an. Zum Schluss erscheinen 'Optimal context for your agents.' und mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">

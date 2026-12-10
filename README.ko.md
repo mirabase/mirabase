@@ -19,9 +19,27 @@
 - **출처가 있는 메모리.** 각 메모리는 근거가 된 파일 버전과 문장을 인용하고, 파일이 바뀌면 그에 맞춰 바뀝니다.
 - **컨텍스트 컴파일러.** 한 번의 호출로 작업에 필요한 구절과 메모리를 출처와 함께 토큰 예산 안에서 돌려줍니다. LoCoMo 테스트에서는 전체 대화를 보낼 때보다 입력 토큰이 82% 적었고, 정확도는 그 96%였습니다([벤치마크](#벤치마크)).
 
+<img alt="영상: 'Memory and'와 'for agents.' 사이의 파란색 단어가 files, versions, branches, permissions, Spaces, knowledge로 차례로 바뀌고 마지막에 more에서 멈춥니다. 이어서 네 개의 제목에 맞춰 아키텍처 다이어그램의 각 부분이 차례로 강조됩니다. Files first(버전 관리 파일), Indexed history(추출된 지식), Cited memory(출처가 있는 메모리), Compiled to fit(컨텍스트 컴파일러) 순입니다. 컴파일러에서 'Your agent or app'으로 돌아가는 화살표는 작업마다 토큰 예산 안에서 컨텍스트 팩 하나가 반환되고, 팩의 모든 항목에 출처가 표시된다는 뜻입니다. 마지막에 'Optimal context for your agents.'와 mirabase.io가 나옵니다." src="docs/assets/films/00-layers-compiler.gif" width="820">
+
 ## 빠른 시작
 
 Mirabase를 어디서 실행할지 고른 뒤 에이전트나 코드를 연결하세요.
+
+```mermaid
+flowchart TD
+    q{"Mirabase를 어디서 실행할까요?"}
+    q -- "내 머신(Docker)" --> local["로컬 스타터"]
+    q -- "서버 운영 없이" --> cloud["Mirabase Cloud"]
+    local --> p1["Claude Code 또는 Codex로<br/>자동 설정하기"]
+    local --> p2["설치 스크립트 실행하기"]
+    cloud --> p3["console.mirabase.io에 로그인하고<br/>API 키 만들기"]
+    p1 & p2 --> model["메모리와 답변을 위한 모델 설정<br/>(제공업체 키 또는 Ollama)"]
+    model & p3 --> use["MCP로 에이전트 연결,<br/>또는 SDK·CLI·REST API 사용"]
+    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
+    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
+    class local,p1,p2,model here
+    class cloud,p3 hosted
+```
 
 | | 셀프 호스팅 | Mirabase Cloud |
 | --- | --- | --- |
@@ -379,8 +397,6 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | Mirabase Cloud와 직접 운영하는 서버 사이에서 옮기기 | 파일은 Space 내보내기와 가져오기로 옮길 수 있습니다. 메모리와 버전 기록은 옮겨지지 않습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments); [아직 테스트하지 않은 것](#아직-준비되지-않은-것)) |
 
 ## 동작 방식
-
-<img alt="영상: 'Memory and'와 'for agents.' 사이의 파란색 단어가 files, versions, branches, permissions, Spaces, knowledge로 차례로 바뀌고 마지막에 more에서 멈춥니다. 이어서 네 개의 제목에 맞춰 아키텍처 다이어그램의 각 부분이 차례로 강조됩니다. Files first(버전 관리 파일), Indexed history(추출된 지식), Cited memory(출처가 있는 메모리), Compiled to fit(컨텍스트 컴파일러) 순입니다. 컴파일러에서 'Your agent or app'으로 돌아가는 화살표는 작업마다 토큰 예산 안에서 컨텍스트 팩 하나가 반환되고, 팩의 모든 항목에 출처가 표시된다는 뜻입니다. 마지막에 'Optimal context for your agents.'와 mirabase.io가 나옵니다." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">

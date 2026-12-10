@@ -156,12 +156,15 @@ export function autoDistillDelaySeconds(env: EnvMap): number {
 /**
  * Returns the global concurrency cap, a positive integer. `MIRABASE_DISTILL_CONCURRENCY` wins when set; an invalid
  * value or 0 falls back to the derived value, since 0 would suspend distillation forever (use the main switch to turn
- * it off). Otherwise it is derived from the background model budget, `MIRABASE_LLM_BACKGROUND_RPM / 20`, at least 2;
- * with no budget configured it is 2.
+ * it off). Otherwise, when the distillation model's server has a stated capacity (`maxInflight`: `LLM_MAX_INFLIGHT`,
+ * or `LLM_DISTILL_MAX_INFLIGHT` for a dedicated group), the cap is that number: more distillations than the server
+ * answers at once would only hold their leases while they wait. Otherwise it is derived from the background model
+ * budget, `MIRABASE_LLM_BACKGROUND_RPM / 20`, at least 2; with no budget configured it is 2.
  */
-export function distillConcurrency(env: EnvMap): number {
+export function distillConcurrency(env: EnvMap, maxInflight?: number): number {
   const rpm = resolveLlmBackgroundRpm(env)
-  const derived = rpm === undefined ? DEFAULT_DISTILL_CONCURRENCY : Math.max(DEFAULT_DISTILL_CONCURRENCY, Math.floor(rpm / DISTILL_SHARE_OF_LLM_RPM))
+  const derived = maxInflight
+    ?? (rpm === undefined ? DEFAULT_DISTILL_CONCURRENCY : Math.max(DEFAULT_DISTILL_CONCURRENCY, Math.floor(rpm / DISTILL_SHARE_OF_LLM_RPM)))
   const value = nonNegativeInteger(env["MIRABASE_DISTILL_CONCURRENCY"], derived)
   return value === 0 ? derived : value
 }
@@ -796,7 +799,8 @@ function windowedExtraction(
   const runs = distillWindowRuns(input, row.content ?? "", limit)
   return {
     fingerprint: windowedDistillationFingerprint(runs),
-    extract: (maxCalls) => distillEntryWindows(scoped, engine.distiller, row.entry_id, runs, currentJobSignal(), maxCalls),
+    extract: (maxCalls) =>
+      distillEntryWindows(scoped, engine.distiller, row.entry_id, runs, currentJobSignal(), maxCalls, engine.distiller.maxInflight),
   }
 }
 

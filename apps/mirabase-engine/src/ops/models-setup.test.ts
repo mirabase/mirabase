@@ -1,7 +1,8 @@
 import { expect, test } from "vitest"
 
 import {
-  contextProbePrompt, envLine, managedNames, ollamaChatModels, ollamaChoice, ollamaContextVerdict, ollamaEffort, ollamaModelNamed, parsePresets, presetChoice,
+  contextProbePrompt, envLine, keepOwnSettings, lmStudioChatModels, lmStudioChoice, managedNames, ollamaChatModels, ollamaChoice, ollamaContextVerdict, ollamaEffort, ollamaModelNamed, openAiContextVerdict, openAiReplyReasons, ownLocalSettingNames,
+  parsePresets, presetChoice,
   rewriteEnvFile, settingsOf, standInChoice, EARLIER_FILES_NOTE, earlierFilesNote,
 } from "./models-setup.js"
 
@@ -104,7 +105,76 @@ test("Ollama: chat models largest first without embedding models; thinking off f
   expect(settingsOf(ollamaChoice("http://host.docker.internal:11434/v1", "qwen3:8b", "none", "self-host"))).toEqual([
     ["LLM_BASE_URL", "http://host.docker.internal:11434/v1"], ["LLM_MODEL", "qwen3:8b"], ["LLM_API_KEY", "local"],
     ["LLM_REASONING_EFFORT", "none"], ["LLM_JSON_RESPONSE_FORMAT", "json_object"],
+    // One request at a time is Ollama's own default; a local server is waited for longer.
+    ["LLM_MAX_INFLIGHT", "1"], ["LLM_IDLE_TIMEOUT_SECONDS", "600"], ["MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS", "120000"],
   ])
+})
+
+test("LM Studio: chat models without embedders, four requests at once, no JSON mode, thinking off only when asked", () => {
+  expect(lmStudioChatModels({ data: [{ id: "qwen/qwen3-8b" }, { id: "text-embedding-bge-m3" }, { id: 7 }, "x"] })).toEqual(["qwen/qwen3-8b"])
+  expect(lmStudioChatModels("not json")).toEqual([])
+  expect(settingsOf(lmStudioChoice("http://host.docker.internal:1234/v1", "qwen/qwen3-8b", undefined, "self-host"))).toEqual([
+    ["LLM_BASE_URL", "http://host.docker.internal:1234/v1"], ["LLM_MODEL", "qwen/qwen3-8b"], ["LLM_API_KEY", "local"],
+    ["LLM_MAX_INFLIGHT", "4"], ["LLM_IDLE_TIMEOUT_SECONDS", "600"], ["MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS", "120000"],
+  ])
+  expect(settingsOf(lmStudioChoice("http://host.docker.internal:1234/v1", "m", "none", "self-host"))).toContainEqual(["LLM_REASONING_EFFORT", "none"])
+  const reply = (message: Record<string, string>): unknown => ({ choices: [{ message }] })
+  expect(openAiReplyReasons(reply({ content: "\n<think>\nhm\n</think>\nok" }))).toBe(true)
+  expect(openAiReplyReasons(reply({ content: "ok", reasoning_content: "hm" }))).toBe(true)
+  expect(openAiReplyReasons(reply({ content: "ok", reasoning_content: "" }))).toBe(false)
+  expect(openAiReplyReasons(reply({ content: "use a <think> tag" }))).toBe(false)
+  expect(openAiReplyReasons({ error: "no" })).toBe(false)
+})
+
+test("LM Studio: the context check reads usage.prompt_tokens and an error given as a string or an object", () => {
+  expect(openAiContextVerdict(200, { usage: { prompt_tokens: 6312 } })).toEqual({ kind: "kept", counted: 6312 })
+  expect(openAiContextVerdict(200, { usage: { prompt_tokens: 4096 } })).toEqual({ kind: "too_small", counted: 4096 })
+  expect(openAiContextVerdict(400, { error: { message: "the model is loaded with context length of only 4096 tokens" } })).toEqual({ kind: "too_small", counted: undefined })
+  expect(openAiContextVerdict(500, { error: "Failed to load model" })).toEqual({ kind: "refused", reason: "Failed to load model" })
+})
+
+test("the lines of a local server are managed: a later hosted preset removes them", () => {
+  const names = managedNames({ checked_at: "2026-12-10", presets: [] }, standInChoice())
+  for (const name of ["LLM_MAX_INFLIGHT", "LLM_IDLE_TIMEOUT_SECONDS"]) expect(names).toContain(name)
+  const hosted = presetChoice(PRESETS, preset("openai"), KEY, ALL)
+  const local = ollamaChoice("http://host.docker.internal:11434/v1", "qwen3:8b", "none", "starter")
+  const afterLocal = rewriteEnvFile("MIRABASE_PORT=4011\n", managedNames(PRESETS, local), local)
+  expect(afterLocal.split("\n")).toContain("MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS=120000")
+  // Run again, the block is written once more and nothing is left twice.
+  expect(rewriteEnvFile(afterLocal, managedNames(PRESETS, local), local)).toBe(afterLocal)
+  expect(rewriteEnvFile(afterLocal, managedNames(PRESETS, hosted), hosted)).not.toMatch(/LLM_MAX_INFLIGHT|LLM_IDLE_TIMEOUT_SECONDS|MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS/u)
+})
+
+// Review 2026-12-10: the answer deadline was on the managed list, so `--provider openai` deleted an operator's own value.
+test("an answer deadline the operator set themselves is never removed, and a local server's preset does not write over it", () => {
+  const OWN = "MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS=45000"
+  const hosted = presetChoice(PRESETS, preset("openai"), KEY, ALL)
+  const local = lmStudioChoice("http://host.docker.internal:1234/v1", "qwen/qwen3-8b", undefined, "starter")
+  const deadlines = (file: string): readonly string[] => file.split("\n").filter((line) => line.includes("ANSWER_DEADLINE_MS"))
+  expect(managedNames(PRESETS, hosted)).not.toContain("MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS")
+  expect(managedNames(PRESETS, local)).not.toContain("MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS")
+
+  const afterHosted = rewriteEnvFile(`${OWN}\n`, managedNames(PRESETS, hosted), hosted)
+  expect(deadlines(afterHosted)).toEqual([OWN])
+  // The local server's preset leaves the name out: the operator's value stays the one in effect.
+  const afterLocal = rewriteEnvFile(afterHosted, managedNames(PRESETS, local), local)
+  expect(deadlines(afterLocal)).toEqual([OWN])
+  expect(afterLocal.split("\n")).toContain("LLM_IDLE_TIMEOUT_SECONDS=600")
+  expect(settingsOf(keepOwnSettings(local, afterHosted)).map(([name]) => name)).not.toContain("MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS")
+  expect(keepOwnSettings(local, "MIRABASE_PORT=4011\n")).toBe(local)
+  expect(deadlines(rewriteEnvFile(afterLocal, managedNames(PRESETS, hosted), hosted))).toEqual([OWN])
+
+  // Only the line a local server's block was written with is the script's: another value in the block, the same
+  // value outside a block and the same value under a hosted provider's header are the operator's.
+  const block = rewriteEnvFile("", managedNames(PRESETS, local), local)
+  const edited = block.replace("ANSWER_DEADLINE_MS=120000", "ANSWER_DEADLINE_MS=300000")
+  expect(deadlines(rewriteEnvFile(edited, managedNames(PRESETS, hosted), hosted))).toEqual(["MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS=300000"])
+  const apart = `${block}\n# mine\nMIRABASE_DEVELOPER_ANSWER_DEADLINE_MS=120000\n`
+  expect(ownLocalSettingNames(apart)).toEqual(["MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS"])
+  expect(deadlines(rewriteEnvFile(apart, managedNames(PRESETS, hosted), hosted))).toEqual(["MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS=120000"])
+  const underHosted = `${afterHosted.replace(`${OWN}\n`, "")}MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS=120000\n`
+  expect(deadlines(rewriteEnvFile(underHosted, managedNames(PRESETS, hosted), hosted))).toEqual(["MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS=120000"])
+  expect(ownLocalSettingNames(block)).toEqual([])
 })
 
 test("Ollama: a name without a tag is the :latest model, as for 'ollama run'", () => {

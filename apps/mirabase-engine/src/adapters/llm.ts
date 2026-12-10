@@ -11,6 +11,7 @@ import {
   admitProviderCall,
   CALL_NOT_SENT,
   unbilledMark,
+  neverSent,
   safeRecord,
   type ProviderCall as LedgerCall,
   type ProviderCallRecorder,
@@ -22,11 +23,14 @@ import { renderCompactEvidence, renderLabeledEvidence, renderEvidenceDates } fro
 import { FACT_EXTRACTION_SYSTEM_PROMPT } from "./fact-extraction-prompt.js"
 import { extractSseUsage, mergeUsage, withTotal, type TokenUsage } from "./provider-usage.js"
 import { llmHttpFailureReason } from "./llm-http-error.js"
+import { withLlmInflight } from "./llm-inflight.js"
+import { createThinkTagFilter } from "./think-tags.js"
 import { providerRegistries } from "./registry/ports.js"
 import { unknownProviderMessage, type ProviderRegistry } from "./registry/registry.js"
 import { upstreamRequestOptions } from "./upstream-connections.js"
 import {
   buildRequest,
+  DEFAULT_STREAM_IDLE_TIMEOUT_MS,
   endpointLogFields,
   endpointsFromEnv,
   STAND_IN_MODEL,
@@ -291,10 +295,6 @@ type StreamChatResult =
   }
 
 
-// The upstream counts as hung only after this long without any byte. Even a slow generation keeps sending SSE frames
-// (including keep-alives), so two minutes of silence is a generous threshold.
-const STREAM_IDLE_TIMEOUT_MS = 120_000
-
 // Total duration backstop against a stream that sends keep-alives forever. Far above a normal long generation.
 export const STREAM_HARD_CAP_MS = 1_800_000
 
@@ -323,7 +323,56 @@ function abortedBeforeSend(signal: AbortSignal): boolean {
   return signal.aborted
 }
 
-async function streamChatOnce(
+/**
+ * Endpoints (base URL and model) that refused `response_format` with a 400. Servers differ here: LM Studio accepts
+ * only `json_schema` and `text`, and some gateways know no `response_format` at all. A refusal is answered by sending
+ * the same request again without the field; when the server accepts that one, later calls to that endpoint leave it
+ * out. The reply is then parsed as any reply without JSON mode is: the prompts ask for a single JSON object either way.
+ */
+const jsonModeRefused = new Set<string>()
+
+function jsonModeKey(endpoint: LlmEndpoint): string {
+  return `${endpoint.baseUrl}\n${endpoint.model}`
+}
+
+/** Forgets which endpoints refused JSON mode. Tests only. */
+export function resetJsonModeRefusalsForTests(): void {
+  jsonModeRefused.clear()
+}
+
+/**
+ * What a failed `fetch` says in logs, job errors and the models check. Node reports every connection failure as
+ * "fetch failed" and keeps the cause apart; for a model server that is not running, not listening on the address the
+ * engine uses, or not resolvable, the cause is the whole message. Only the host and a system error code are added:
+ * neither is a secret, and the code comes from a fixed alphabet.
+ */
+function transportFailureReason(error: unknown, endpoint: LlmEndpoint): string {
+  if (!(error instanceof Error)) return "unknown"
+  if (!neverSent(error)) return error.message
+  const code = connectionErrorCode(error)
+  return `cannot reach the model server at ${endpointLogFields(endpoint).provider_host}${code === undefined ? "" : ` (${code})`}: \
+is it running, and does it listen on an address the engine can reach?`
+}
+
+function connectionErrorCode(error: unknown, depth = 0): string | undefined {
+  if (typeof error !== "object" || error === null || depth > 5) return undefined
+  const code = (error as { readonly code?: unknown }).code
+  if (typeof code === "string" && /^[A-Z][A-Z0-9_]{2,40}$/u.test(code)) return code
+  const errors = (error as { readonly errors?: unknown }).errors
+  if (Array.isArray(errors)) {
+    for (const inner of errors) {
+      const found = connectionErrorCode(inner, depth + 1)
+      if (found !== undefined) return found
+    }
+  }
+  return connectionErrorCode((error as { readonly cause?: unknown }).cause, depth + 1)
+}
+
+/**
+ * One call within the endpoint's in-flight limit (`{prefix}MAX_INFLIGHT`, `llm-inflight.ts`). The wait is outside
+ * `sendChatOnce`, so a call that waits for a slot has neither reserved budget nor started its timers.
+ */
+function streamChatOnce(
   endpoint: LlmEndpoint,
   messages: readonly ChatMessage[],
   onDelta?: AnswerDelta,
@@ -331,7 +380,31 @@ async function streamChatOnce(
   callerSignal?: AbortSignal,
   telemetry?: LlmTelemetry,
 ): Promise<StreamChatResult> {
-  const request = buildRequest(endpoint, messages, options)
+  if (endpoint.maxInflight === undefined) return sendChatOnce(endpoint, messages, onDelta, options, callerSignal, telemetry)
+  let started = false
+  return withLlmInflight(endpoint, callerSignal, () => {
+    started = true
+    return sendChatOnce(endpoint, messages, onDelta, options, callerSignal, telemetry)
+  }).catch((error: unknown) => {
+    // Aborted while waiting for a slot: nothing was sent. `sendChatOnce` reports its own aborts before it throws.
+    if (!started) options?.onAborted?.(undefined)
+    throw error
+  })
+}
+
+async function sendChatOnce(
+  endpoint: LlmEndpoint,
+  messages: readonly ChatMessage[],
+  onDelta?: AnswerDelta,
+  options?: ChatOptions,
+  callerSignal?: AbortSignal,
+  telemetry?: LlmTelemetry,
+): Promise<StreamChatResult> {
+  const jsonFormatSent = options?.jsonMode === true && endpoint.jsonResponseFormat !== undefined
+    && endpoint.protocol === "openai" && !jsonModeRefused.has(jsonModeKey(endpoint))
+  const withoutJsonMode: ChatOptions = { ...options, jsonMode: false }
+  const request = buildRequest(endpoint, messages, jsonFormatSent ? options : withoutJsonMode)
+  const idleTimeoutMs = endpoint.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS
   // Free-plan monthly model quota: before sending, reserve input plus the output cap written in the request
   // (`requestOutputCap`). If it does not fit, a 429 `quota_exceeded` is thrown (`developer-api/model-budget.ts`), the
   // call is not sent, and the endpoint chain and retries stop. The reservation is released in `finally` after
@@ -371,8 +444,8 @@ async function streamChatOnce(
     if (settled) return
     if (idleTimer !== undefined) clearTimeout(idleTimer)
     idleTimer = setTimeout(() => {
-      controller.abort(new Error(`upstream sent nothing for ${STREAM_IDLE_TIMEOUT_MS / 1000} seconds`))
-    }, STREAM_IDLE_TIMEOUT_MS)
+      controller.abort(new Error(`upstream sent nothing for ${idleTimeoutMs / 1000} seconds`))
+    }, idleTimeoutMs)
   }
   const hardTimer = setTimeout(() => {
     controller.abort(new Error(`stream exceeded its total cap of ${STREAM_HARD_CAP_MS / 1000} seconds`))
@@ -446,14 +519,33 @@ async function streamChatOnce(
   }
   const attempt = async (): Promise<StreamChatResult> => {
     started = performance.now()
-    const response = await fetch(request.url, {
+    const send = (sent: typeof request): Promise<Response> => fetch(sent.url, {
       method: "POST",
-      headers: { ...request.headers, "content-type": "application/json" },
-      body: JSON.stringify(request.body),
+      headers: { ...sent.headers, "content-type": "application/json" },
+      body: JSON.stringify(sent.body),
       signal: controller.signal,
       ...upstreamRequestOptions(),
     })
+    let response = await send(request)
     status = response.status
+    if (jsonFormatSent && (response.status === 400 || response.status === 422)) {
+      const reason = await llmHttpFailureReason(response, endpoint.apiKey)
+      if (!reason.includes(" param=response_format")) return { ok: false, reason }
+      // Refused before anything was generated, so nothing was billed and the same request goes out once more without
+      // the field. The ledger gets one row, for the second request, so the first status must not describe it: a resend
+      // that breaks after it was sent (socket reset, silence before the headers) has no status, and with the stale 400
+      // it would be recorded as refused and unbilled and its reservation released in full.
+      status = undefined
+      bumpIdle()
+      response = await send(buildRequest(endpoint, messages, withoutJsonMode))
+      status = response.status
+      // Remembered only once the server has accepted the request without the field: that is what shows the field was
+      // the reason. A resend refused again proves nothing, and later calls keep sending JSON mode.
+      if (response.ok) {
+        jsonModeRefused.add(jsonModeKey(endpoint))
+        log.warn("llm.json_mode_refused", { ...endpointLogFields(endpoint), reason })
+      }
+    }
     if (!response.ok || response.body === null) {
       return { ok: false, reason: await llmHttpFailureReason(response, endpoint.apiKey) }
     }
@@ -527,7 +619,7 @@ async function streamChatOnce(
     }
     return {
       ok: false,
-      reason: error instanceof Error ? error.message : "unknown",
+      reason: accepted ? (error instanceof Error ? error.message : "unknown") : transportFailureReason(error, endpoint),
       ...(accepted ? { completionChars: streamedChars } : {}),
     }
   } finally {
@@ -936,6 +1028,13 @@ export interface FactExtractor {
    * instead of distilling. The `distill` stage marks what it records, so a real model connected later is asked again.
    */
   readonly standIn?: boolean
+  /**
+   * `LLM_MAX_INFLIGHT` of the endpoint behind this extractor (`LLM_DISTILL_MAX_INFLIGHT` when distillation has its own
+   * group): how many requests its model server handles at once. When set, the windows of one long text are sent that
+   * many at a time and the number of distillations running at once follows it (`distillConcurrency`); absent, windows
+   * are sent one after another.
+   */
+  readonly maxInflight?: number
 }
 
 /** Only the unconfigured stub reports `false`; everything else, including test doubles, counts as configured. */
@@ -1129,8 +1228,14 @@ export function createFactExtractorFromEnv(
   if (selected !== undefined) return withSystemPrompt(selected, FACT_EXTRACTION_SYSTEM_PROMPT)
   const chat = createJsonChatFromEnv(FACT_EXTRACTION_SYSTEM_PROMPT, env, telemetryOf(telemetryOptions, "consolidation"), "distill")
   if (chat === undefined) return createNoopFactExtractor()
-  const standIn = endpointsFromEnv(env, "distill")[0]?.model === STAND_IN_MODEL
-  return { extractFacts: chat, configured: true, ...(standIn ? { standIn: true } : {}) }
+  const primary = endpointsFromEnv(env, "distill")[0]
+  const standIn = primary?.model === STAND_IN_MODEL
+  return {
+    extractFacts: chat,
+    configured: true,
+    ...(standIn ? { standIn: true } : {}),
+    ...(primary?.maxInflight === undefined ? {} : { maxInflight: primary.maxInflight }),
+  }
 }
 
 // Creates a JSON extractor with its own system prompt. Reusing `createFactExtractorFromEnv` would attach
@@ -1243,6 +1348,16 @@ async function collectSse(
   let finishReason: string | undefined
   let sawDone = false
   let reasoningChars = 0
+  const emit = (text: string): void => {
+    answer += text
+    // An error thrown by the consumer (client disconnected, SSE controller closed) is not swallowed as a bad frame:
+    // it propagates, the read loop stops and cancels the upstream, and the model stops generating an answer nobody
+    // receives.
+    onDelta?.(text)
+  }
+  // Reasoning that a local model server left in the reply text (`think-tags.ts`) is dropped like the reasoning fields
+  // below, and counted with them. The other two protocols have no such servers.
+  const thinkFilter = protocol === "openai" ? createThinkTagFilter(emit) : undefined
   const consume = (line: string): void => {
     const trimmed = line.trim()
     if (!trimmed.startsWith("data:")) return
@@ -1267,11 +1382,8 @@ async function collectSse(
     reasoningChars += extractSseReasoningChars(protocol, frame)
     const chunk = extractSseDelta(protocol, frame)
     if (chunk !== "") {
-      answer += chunk
-      // An error thrown by the consumer (client disconnected, SSE controller closed) is not swallowed as a bad frame:
-      // it propagates, the read loop stops and cancels the upstream, and the model stops generating an answer nobody
-      // receives.
-      onDelta?.(chunk)
+      if (thinkFilter === undefined) emit(chunk)
+      else thinkFilter.push(chunk)
     }
     // The finish reason is usually in the last frame, but gemini repeats it across frames. Later values overwrite
     // earlier ones, so the final one is kept.
@@ -1293,9 +1405,10 @@ async function collectSse(
     // part of the answer.
     buffer += decoder.decode()
     for (const line of buffer.split("\n")) consume(line)
+    thinkFilter?.end()
   } catch (error) {
     await reader.cancel().catch(() => {})
     throw error
   }
-  return { answer, finishReason, sawDone, reasoningChars }
+  return { answer, finishReason, sawDone, reasoningChars: reasoningChars + (thinkFilter?.dropped() ?? 0) }
 }

@@ -99,6 +99,7 @@ export function insightWithBudget(inner: InsightProvider, budget: CallBudget): I
 export function extractorWithBudget(inner: FactExtractor, budget: CallBudget): FactExtractor {
   return {
     ...(inner.configured === undefined ? {} : { configured: inner.configured }),
+    ...(inner.maxInflight === undefined ? {} : { maxInflight: inner.maxInflight }),
     extractFacts: async (prompt, signal, systemPrompt) => {
       await budget.acquire(signal)
       return inner.extractFacts(prompt, signal, systemPrompt)

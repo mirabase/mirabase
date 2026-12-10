@@ -30,12 +30,27 @@ Template for each release. Keep the headings in this order and leave out the emp
   [mirabase.io/roadmap/overview](https://mirabase.io/roadmap/overview) is drawn from it, and the README, `ROADMAP.md`,
   `CONTRIBUTING.md` and the issue chooser link there. `node scripts/docs/check.mjs` checks the list against the
   repository. New label `area/console`.
+- `LLM_MAX_INFLIGHT` states how many requests a model server handles at once. When it is set, the engine sends an
+  endpoint at most that many requests at a time, sends a long file's extraction windows that many at a time and
+  distils that many files at once. Unset, nothing changes. `LLM_IDLE_TIMEOUT_SECONDS` sets how long the engine waits
+  for a silent model server (default 120).
+- `./scripts/setup-models.sh --provider lmstudio` connects an LM Studio server on this machine, with the same context
+  check as for Ollama. The Ollama and LM Studio presets write `LLM_MAX_INFLIGHT` (1 and 4, each server's default)
+  and longer waits. [Use a local model](docs/local-models.md) is the new page for all of it.
 
 ### Changed
 
 - The memory graph's third layout is called Grid (it was Overview), in the console and in the README.
 - The README opens with the Quickstart: the choice between self-hosting and Mirabase Cloud, and a setup prompt for
   any coding agent that can run shell commands. Contents is a nested outline.
+
+### Fixed
+
+- A model server that refuses `response_format` gets the request again without it, instead of failing every memory
+  extraction.
+- A `<think>` block at the start of a reply, which LM Studio and other local servers send inline, no longer ends up
+  in answers, summaries and memories.
+- A model server that is not running is reported as that, with its address, instead of as `fetch failed`.
 
 ## [0.11.3] - 2026-12-10
 

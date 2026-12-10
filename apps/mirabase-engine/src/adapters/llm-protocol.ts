@@ -55,7 +55,25 @@ export type LlmEndpoint = {
   // `{prefix}THINKING_BUDGET`: the most tokens the model may spend reasoning before it answers (`thinking_budget` on
   // the DashScope compatible API). `undefined` means the field is not sent and the model decides.
   readonly thinkingBudget?: number
+  // `{prefix}MAX_INFLIGHT`: how many requests the model server behind this endpoint handles at once. `undefined` means
+  // no limit, and nothing waits (`llm-inflight.ts`).
+  readonly maxInflight?: number
+  // `{prefix}IDLE_TIMEOUT_SECONDS`, in milliseconds: how long the stream may stay silent before the call is given up.
+  // `undefined` means `DEFAULT_STREAM_IDLE_TIMEOUT_MS`.
+  readonly idleTimeoutMs?: number
 }
+
+/**
+ * The upstream counts as hung only after this long without any byte. A hosted model keeps sending SSE frames
+ * (including keep-alives) however slowly it generates, so two minutes of silence is a generous threshold. A model
+ * server on the operator's own machine is different: it sends nothing while it loads the model and reads the prompt,
+ * which on a CPU takes longer than this for one memory extraction, so `{prefix}IDLE_TIMEOUT_SECONDS` raises it.
+ */
+export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 120_000
+const MIN_IDLE_TIMEOUT_SECONDS = 10
+/** The stream's total cap (`STREAM_HARD_CAP_MS` in `llm.ts`): silence cannot be allowed for longer than the call. */
+const MAX_IDLE_TIMEOUT_SECONDS = 1800
+const MAX_INFLIGHT_LIMIT = 256
 
 // Provider configuration is an observability label, not arbitrary log text.
 // Known model ids fit this bounded ASCII alphabet (including OpenRouter's `/`
@@ -98,6 +116,8 @@ function readEndpoint(env: EnvMap, prefix: string): LlmEndpoint | undefined {
       `${prefix}MAX_TOKENS_FIELD`,
       `${prefix}THINKING_BUDGET`,
       `${prefix}EXTRA_BODY`,
+      `${prefix}MAX_INFLIGHT`,
+      `${prefix}IDLE_TIMEOUT_SECONDS`,
     ].some(
       (key) => (env[key]?.trim() ?? "") !== "",
     )
@@ -188,6 +208,22 @@ function readEndpoint(env: EnvMap, prefix: string): LlmEndpoint | undefined {
   if (extraBody !== undefined && protocol !== "openai") {
     throw new Error(`${prefix}EXTRA_BODY is only supported with the openai protocol`)
   }
+  // Both describe the model server, not the request, so they apply to every protocol. Invalid values fail at startup
+  // like the other fields: a limit believed set but ignored would bring back the timeouts it is there to prevent.
+  const rawMaxInflight = env[`${prefix}MAX_INFLIGHT`]?.trim()
+  const maxInflight = ((): number | undefined => {
+    if (rawMaxInflight === undefined || rawMaxInflight === "") return undefined
+    const value = Number(rawMaxInflight)
+    if (Number.isInteger(value) && value >= 1 && value <= MAX_INFLIGHT_LIMIT) return value
+    throw new Error(`${prefix}MAX_INFLIGHT=${rawMaxInflight} is invalid; expected an integer from 1 to ${MAX_INFLIGHT_LIMIT} (unset means no limit)`)
+  })()
+  const rawIdleTimeout = env[`${prefix}IDLE_TIMEOUT_SECONDS`]?.trim()
+  const idleTimeoutMs = ((): number | undefined => {
+    if (rawIdleTimeout === undefined || rawIdleTimeout === "") return undefined
+    const value = Number(rawIdleTimeout)
+    if (Number.isInteger(value) && value >= MIN_IDLE_TIMEOUT_SECONDS && value <= MAX_IDLE_TIMEOUT_SECONDS) return value * 1000
+    throw new Error(`${prefix}IDLE_TIMEOUT_SECONDS=${rawIdleTimeout} is invalid; expected an integer from ${MIN_IDLE_TIMEOUT_SECONDS} to ${MAX_IDLE_TIMEOUT_SECONDS}`)
+  })()
   return {
     baseUrl,
     apiKey,
@@ -201,6 +237,8 @@ function readEndpoint(env: EnvMap, prefix: string): LlmEndpoint | undefined {
     ...(maxTokensField === undefined ? {} : { maxTokensField }),
     ...(thinkingBudget === undefined ? {} : { thinkingBudget }),
     ...(extraBody === undefined ? {} : { extraBody }),
+    ...(maxInflight === undefined ? {} : { maxInflight }),
+    ...(idleTimeoutMs === undefined ? {} : { idleTimeoutMs }),
   }
 }
 
@@ -345,7 +383,8 @@ export function answerStageLlmEnv(env: EnvMap, options: { readonly developer: bo
 /** The variables of one endpoint group (`readEndpoint`), without the prefix. */
 const ENDPOINT_KEYS = [
   "API_KEY", "BASE_URL", "MODEL", "PROTOCOL", "TEMPERATURE", "REASONING_EFFORT", "JSON_RESPONSE_FORMAT",
-  "ENABLE_THINKING", "MAX_TOKENS", "MAX_TOKENS_FIELD", "THINKING_BUDGET", "EXTRA_BODY",
+  "ENABLE_THINKING", "MAX_TOKENS", "MAX_TOKENS_FIELD", "THINKING_BUDGET", "EXTRA_BODY", "MAX_INFLIGHT",
+  "IDLE_TIMEOUT_SECONDS",
 ] as const
 
 /**
@@ -359,7 +398,7 @@ const ENDPOINT_KEYS = [
  *
  * Each group has the same variables as `LLM_*` (`BASE_URL`, `MODEL`, `API_KEY`, `PROTOCOL`, `TEMPERATURE`,
  * `REASONING_EFFORT`, `JSON_RESPONSE_FORMAT`, `ENABLE_THINKING`, `THINKING_BUDGET`, `MAX_TOKENS`, `MAX_TOKENS_FIELD`,
- * `EXTRA_BODY`). A role without a primary endpoint uses `LLM_*` and `LLM_FALLBACK_*` as a
+ * `EXTRA_BODY`, `MAX_INFLIGHT`, `IDLE_TIMEOUT_SECONDS`). A role without a primary endpoint uses `LLM_*` and `LLM_FALLBACK_*` as a
  * whole. A fallback configured without its primary is a mistake and fails at startup. Other uses, such as summaries,
  * use `LLM_*`.
  */

@@ -67,6 +67,14 @@ export type SetupChoice = {
   readonly stack: "starter" | "self-host"
 }
 
+/**
+ * The part of `LOCAL_SERVER_SETTINGS` that exists apart from model setup, so an operator may have set it themselves
+ * (`.env.example`). It is not on the list of managed names: a run removes only the line an earlier run wrote for a
+ * local server, and a local-server preset writes it only when the file has no line of the operator's own. The Bash
+ * script's `USER_TUNABLE_LOCAL_SETTINGS`.
+ */
+export const USER_TUNABLE_LOCAL_SETTINGS = "MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS=120000"
+
 /** The header line of the written block; earlier blocks are found by its start. */
 export const MANAGED_HEADER = "# Models, written by scripts/setup-models.sh"
 
@@ -131,6 +139,8 @@ export function managedNames(file: PresetsFile, choice: SetupChoice): readonly s
     "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "LLM_PROTOCOL", "MIRABASE_OCR_CMD", "MIRABASE_OCR_BASE_URL", "MIRABASE_OCR_MODEL",
     "MIRABASE_OCR_API_KEY", "MIRABASE_WHISPER_CMD", "MIRABASE_ASR_BASE_URL", "MIRABASE_ASR_MODEL", "MIRABASE_ASR_API_KEY",
     "LLM_REASONING_EFFORT", "LLM_JSON_RESPONSE_FORMAT", "LLM_EXTRA_BODY", "MIRABASE_SIDE_LLM_ENABLE_THINKING",
+    // Not `MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS`: an operator may have set it themselves (`ownLocalSettingNames`).
+    "LLM_MAX_INFLIGHT", "LLM_IDLE_TIMEOUT_SECONDS",
     ...file.presets.flatMap((preset) => preset.settings.split(" ").filter(Boolean).map((pair) => pair.slice(0, pair.indexOf("=")))),
   ]
   if (choice.provider === "dashscope") names.push("DASHSCOPE_API_KEY")
@@ -151,16 +161,66 @@ export function envLine(name: string, value: string): string {
   return `${name}="${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("$", "\\$")}"`
 }
 
-/** The settings file with earlier lines of the managed names and earlier headers removed and the new block at the end. */
+const ASSIGNMENT = /^\s*([A-Za-z_][A-Za-z0-9_]*)=/u
+// The header of a block written for a model server on the operator's machine: those presets have no note.
+const LOCAL_SERVER_HEADERS = ["ollama", "lmstudio"].map((provider) => `${MANAGED_HEADER} (${provider})`)
+
+/**
+ * The lines of a settings file without those of `USER_TUNABLE_LOCAL_SETTINGS` that an earlier run wrote for a local
+ * server: a line that is exactly one of those pairs and stands in the block under a local server's header (the
+ * assignment lines that follow it; the first other line ends the block). The same line anywhere else, or the same
+ * name with another value, was written by the operator and is kept. The Bash script's `without_local_server_lines`.
+ */
+function withoutLocalServerLines(lines: readonly string[]): readonly string[] {
+  const written = new Set(USER_TUNABLE_LOCAL_SETTINGS.split(" ").filter(Boolean))
+  let local = false
+  return lines.filter((line) => {
+    if (line.startsWith(MANAGED_HEADER)) {
+      local = LOCAL_SERVER_HEADERS.some((header) => line.startsWith(header))
+      return true
+    }
+    if (!ASSIGNMENT.test(line)) {
+      local = false
+      return true
+    }
+    return !(local && written.has(line))
+  })
+}
+
+function linesOf(current: string): readonly string[] {
+  return current === "" ? [] : current.replace(/\n$/u, "").split("\n")
+}
+
+/**
+ * The names of `USER_TUNABLE_LOCAL_SETTINGS` that the operator set in the file themselves. A run neither removes those
+ * lines nor writes the name again (`keepOwnSettings`).
+ */
+export function ownLocalSettingNames(current: string): readonly string[] {
+  const tunable = USER_TUNABLE_LOCAL_SETTINGS.split(" ").filter(Boolean).map((pair) => pair.slice(0, pair.indexOf("=")))
+  const present = new Set(withoutLocalServerLines(linesOf(current)).flatMap((line) => ASSIGNMENT.exec(line)?.[1] ?? []))
+  return tunable.filter((name) => present.has(name))
+}
+
+/** The choice without the settings that the operator already set in the file themselves: their value stays in effect. */
+export function keepOwnSettings(choice: SetupChoice, current: string): SetupChoice {
+  const own = ownLocalSettingNames(current)
+  if (own.length === 0) return choice
+  const settings = choice.settings.split(" ").filter((pair) => pair !== "" && !own.includes(pair.slice(0, pair.indexOf("=")))).join(" ")
+  return { ...choice, settings }
+}
+
+/**
+ * The settings file with earlier lines of the managed names and earlier headers removed and the new block at the end.
+ * A setting the operator set themselves is neither removed nor written again.
+ */
 export function rewriteEnvFile(current: string, managed: readonly string[], choice: SetupChoice): string {
-  const lines = current === "" ? [] : current.replace(/\n$/u, "").split("\n")
-  const kept = lines.filter((line) => {
+  const kept = withoutLocalServerLines(linesOf(current)).filter((line) => {
     if (line.startsWith(MANAGED_HEADER)) return false
-    const name = /^\s*([A-Za-z_][A-Za-z0-9_]*)=/u.exec(line)?.[1]
+    const name = ASSIGNMENT.exec(line)?.[1]
     return name === undefined || !managed.includes(name)
   })
   const header = `${MANAGED_HEADER} (${choice.provider}${choice.note === "" ? "" : ` preset: ${choice.note}`}). Run it again to change them.`
-  return [...kept, header, ...settingsOf(choice).map(([name, value]) => envLine(name, value))].join("\n") + "\n"
+  return [...kept, header, ...settingsOf(keepOwnSettings(choice, current)).map(([name, value]) => envLine(name, value))].join("\n") + "\n"
 }
 
 /**
@@ -259,11 +319,68 @@ export function ollamaEffort(model: string, show: unknown): string | undefined {
   return capabilities.includes("thinking") ? "none" : undefined
 }
 
-/** The Ollama model's settings: its reasoning effort when it thinks, and JSON mode for the memory extraction. */
+/**
+ * What every preset for a model server on the operator's own machine writes besides the server's own lines: how long
+ * the engine waits for a silent server (it sends nothing while it loads the model and reads the prompt) and for an
+ * answer. The Bash script's `LOCAL_SERVER_SETTINGS`.
+ */
+export const LOCAL_SERVER_SETTINGS = `LLM_IDLE_TIMEOUT_SECONDS=600 ${USER_TUNABLE_LOCAL_SETTINGS}`
+
+/**
+ * `LLM_MAX_INFLIGHT` per server, from each server's own documentation of its default. Ollama answers one request per
+ * model at a time unless `OLLAMA_NUM_PARALLEL` says otherwise (docs.ollama.com/faq); LM Studio's "Max Concurrent
+ * Predictions" is 4 by default (lmstudio.ai/docs/app/advanced/parallel-requests).
+ */
+export const OLLAMA_MAX_INFLIGHT = 1
+export const LMSTUDIO_MAX_INFLIGHT = 4
+
+/**
+ * The Ollama model's settings: its reasoning effort when it thinks, JSON mode for the memory extraction, the server's
+ * capacity and the waits of a local server.
+ */
 export function ollamaChoice(baseUrl: string, model: string, effort: string | undefined, stack: "starter" | "self-host"): SetupChoice {
   return {
     provider: "ollama", baseUrl, protocol: "openai", model, apiKey: "local",
-    settings: `${effort === undefined ? "" : `LLM_REASONING_EFFORT=${effort} `}LLM_JSON_RESPONSE_FORMAT=json_object`,
+    settings: `${effort === undefined ? "" : `LLM_REASONING_EFFORT=${effort} `}LLM_JSON_RESPONSE_FORMAT=json_object \
+LLM_MAX_INFLIGHT=${String(OLLAMA_MAX_INFLIGHT)} ${LOCAL_SERVER_SETTINGS}`,
+    ocr: "-", asr: "-", asrModel: "-", note: "", stack,
+  }
+}
+
+/**
+ * The chat models in a reply of LM Studio's OpenAI-compatible `/v1/models`, in the server's order, without embedding
+ * models. The reply gives no sizes, so there is no largest model to default to.
+ */
+export function lmStudioChatModels(models: unknown): readonly string[] {
+  const data = isRecord(models) && Array.isArray(models["data"]) ? models["data"] : []
+  const out: string[] = []
+  for (const entry of data) {
+    if (isRecord(entry) && typeof entry["id"] === "string" && !/embed/iu.test(entry["id"])) out.push(entry["id"])
+  }
+  return out
+}
+
+/**
+ * Whether a chat completion carries reasoning: in a field of its own, or as a `<think>` block at the start of the
+ * content, which is LM Studio's default.
+ */
+export function openAiReplyReasons(reply: unknown): boolean {
+  const choices = isRecord(reply) && Array.isArray(reply["choices"]) ? reply["choices"] : []
+  return choices.some((choice) => {
+    const message = isRecord(choice) && isRecord(choice["message"]) ? choice["message"] : {}
+    const field = [message["reasoning_content"], message["reasoning"]].some((value) => typeof value === "string" && value !== "")
+    return field || (typeof message["content"] === "string" && message["content"].trimStart().startsWith("<think>"))
+  })
+}
+
+/**
+ * The LM Studio model's settings: thinking off when the probe showed that the server turns it off, the server's
+ * capacity and the waits of a local server. No JSON mode: LM Studio takes `json_schema` or `text`, not `json_object`.
+ */
+export function lmStudioChoice(baseUrl: string, model: string, effort: string | undefined, stack: "starter" | "self-host"): SetupChoice {
+  return {
+    provider: "lmstudio", baseUrl, protocol: "openai", model, apiKey: "local",
+    settings: `${effort === undefined ? "" : `LLM_REASONING_EFFORT=${effort} `}LLM_MAX_INFLIGHT=${String(LMSTUDIO_MAX_INFLIGHT)} ${LOCAL_SERVER_SETTINGS}`,
     ocr: "-", asr: "-", asrModel: "-", note: "", stack,
   }
 }
@@ -291,8 +408,25 @@ export type OllamaContextVerdict =
 export function ollamaContextVerdict(status: number, body: unknown): OllamaContextVerdict {
   const reply = isRecord(body) ? body : {}
   const counted = typeof reply["prompt_eval_count"] === "number" ? reply["prompt_eval_count"] : undefined
-  if (counted !== undefined) return counted >= CONTEXT_PROBE_MIN_TOKENS ? { kind: "kept", counted } : { kind: "too_small", counted }
   const error = typeof reply["error"] === "string" && reply["error"].trim() !== "" ? reply["error"].trim().slice(0, 200) : undefined
+  return contextVerdict(status, counted, error)
+}
+
+/**
+ * The same verdict for a reply of an OpenAI-compatible `/v1/chat/completions` (LM Studio): the count is
+ * `usage.prompt_tokens`, and the error is a string or an object with a `message`.
+ */
+export function openAiContextVerdict(status: number, body: unknown): OllamaContextVerdict {
+  const reply = isRecord(body) ? body : {}
+  const usage = isRecord(reply["usage"]) ? reply["usage"] : {}
+  const counted = typeof usage["prompt_tokens"] === "number" ? usage["prompt_tokens"] : undefined
+  const raw = isRecord(reply["error"]) ? reply["error"]["message"] : reply["error"]
+  const error = typeof raw === "string" && raw.trim() !== "" ? raw.trim().slice(0, 200) : undefined
+  return contextVerdict(status, counted, error)
+}
+
+function contextVerdict(status: number, counted: number | undefined, error: string | undefined): OllamaContextVerdict {
+  if (counted !== undefined) return counted >= CONTEXT_PROBE_MIN_TOKENS ? { kind: "kept", counted } : { kind: "too_small", counted }
   if (error !== undefined) return /context|length/iu.test(error) ? { kind: "too_small", counted: undefined } : { kind: "refused", reason: error }
   return status >= 200 && status < 300 ? { kind: "too_small", counted: 0 } : { kind: "refused", reason: `HTTP ${String(status)}` }
 }

@@ -19,9 +19,27 @@
 - **可溯源的记忆。** 每条记忆都注明来源文件的版本和原句，文件改动后，记忆也会随之更新。
 - **上下文编译器。** 一次调用即可在 token 预算内返回任务所需的片段和记忆，并附上出处：在一项 LoCoMo 测试中，输入 token 比传入整个对话少 82%，准确率达到后者的 96%（[基准评测](#基准评测)）。
 
+<img alt="短片：在“Memory and”和“for agents.”之间，蓝色的词依次换成 files、versions、branches、permissions、Spaces 和 knowledge，最后停在 more。随后架构图在四个标题下逐层点亮：Files first（带版本的文件）、Indexed history（提取的知识）、Cited memory（可溯源的记忆）和 Compiled to fit（上下文编译器）。一个箭头从编译器指回“Your agent or app”，表示编译器在 token 预算内为每个任务返回一份上下文包，每一项都带引用。结尾是“Optimal context for your agents.”和 mirabase.io。" src="docs/assets/films/00-layers-compiler.gif" width="820">
+
 ## 快速开始
 
 先选择 Mirabase 运行在哪里，再接入 Agent 或代码。
+
+```mermaid
+flowchart TD
+    q{"在哪里运行 Mirabase？"}
+    q -- "本机（Docker）" --> local["本地入门环境"]
+    q -- "无需自建服务器" --> cloud["Mirabase Cloud"]
+    local --> p1["让 Claude Code 或 Codex<br/>帮你完成配置"]
+    local --> p2["运行安装脚本"]
+    cloud --> p3["登录 console.mirabase.io<br/>并创建 API 密钥"]
+    p1 & p2 --> model["配置模型，用于提取记忆和回答<br/>（提供商密钥或 Ollama）"]
+    model & p3 --> use["通过 MCP 接入 Agent，<br/>或使用 SDK、CLI、REST API"]
+    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
+    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
+    class local,p1,p2,model here
+    class cloud,p3 hosted
+```
 
 | | 自托管 | Mirabase Cloud |
 | --- | --- | --- |
@@ -374,8 +392,6 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | 在 Mirabase Cloud 与自己的服务器之间迁移 | 文件可以通过 Space 导出和导入迁移，记忆和版本历史不会随之迁移（[迁移范围](docs/editions.md#moving-data-between-deployments)，[尚未测试的部分](#尚未提供)） |
 
 ## 工作原理
-
-<img alt="短片：在“Memory and”和“for agents.”之间，蓝色的词依次换成 files、versions、branches、permissions、Spaces 和 knowledge，最后停在 more。随后架构图在四个标题下逐层点亮：Files first（带版本的文件）、Indexed history（提取的知识）、Cited memory（可溯源的记忆）和 Compiled to fit（上下文编译器）。一个箭头从编译器指回“Your agent or app”，表示编译器在 token 预算内为每个任务返回一份上下文包，每一项都带引用。结尾是“Optimal context for your agents.”和 mirabase.io。" src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">

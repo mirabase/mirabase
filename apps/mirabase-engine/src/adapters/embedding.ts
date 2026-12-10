@@ -18,7 +18,8 @@ import {
   type ProviderName,
 } from "../observability/provider-calls.js"
 import { currentJobSignal } from "../jobs/job-signal.js"
-import { abortReason, composeAbortSignal, raceWithAbort, throwIfAborted } from "./abort.js"
+import { composeAbortSignal, raceWithAbort, throwIfAborted } from "./abort.js"
+import { createInflightLimiter, type InflightCall, type InflightLimiter } from "./inflight-limiter.js"
 import { parseOpenAiUsage, type TokenUsage } from "./provider-usage.js"
 import { providerRegistries } from "./registry/ports.js"
 import { unknownProviderMessage } from "./registry/registry.js"
@@ -113,77 +114,16 @@ export type EmbedderTelemetryOptions = {
  * timed out before it was sent. Indexing cannot be starved in turn: queries are short and bounded by request limits.
  *
  * A waiter whose signal aborts leaves the queue and rejects with the abort reason; it never takes a slot.
+ *
+ * The queue itself is `createInflightLimiter` (`inflight-limiter.ts`), which the language model calls share
+ * (`LLM_MAX_INFLIGHT`).
  */
-export type EmbedInflightCall = {
-  /** True for a caller someone is waiting on. Default false (indexing, re-embedding, background work). */
-  readonly interactive?: boolean
-  readonly signal?: AbortSignal
-}
+export type EmbedInflightCall = InflightCall
 
-export type EmbedInflight = { readonly run: <T>(work: () => Promise<T>, call?: EmbedInflightCall) => Promise<T> }
-
-type InflightWaiter = { readonly start: () => void }
+export type EmbedInflight = Pick<InflightLimiter, "run">
 
 export function createEmbedInflight(limit: number): EmbedInflight {
-  // One slot is kept for interactive callers when there is more than one; a single slot is shared, by priority only.
-  const backgroundLimit = limit >= 2 ? limit - 1 : limit
-  let active = 0
-  let activeBackground = 0
-  const interactiveQueue: InflightWaiter[] = []
-  const backgroundQueue: InflightWaiter[] = []
-
-  const roomFor = (interactive: boolean): boolean =>
-    active < limit && (interactive || activeBackground < backgroundLimit)
-
-  const admitWaiting = (): void => {
-    while (interactiveQueue.length > 0 && roomFor(true)) interactiveQueue.shift()?.start()
-    while (backgroundQueue.length > 0 && roomFor(false)) backgroundQueue.shift()?.start()
-  }
-
-  const take = (interactive: boolean): void => {
-    active += 1
-    if (!interactive) activeBackground += 1
-  }
-
-  const waitForSlot = (interactive: boolean, signal: AbortSignal | undefined): Promise<void> => {
-    throwIfAborted(signal)
-    const queue = interactive ? interactiveQueue : backgroundQueue
-    // Nobody jumps a queue of their own kind; an interactive caller does jump the background queue.
-    if (queue.length === 0 && roomFor(interactive)) {
-      take(interactive)
-      return Promise.resolve()
-    }
-    return new Promise<void>((resolve, reject) => {
-      const leave = (): void => {
-        const index = queue.indexOf(waiter)
-        if (index >= 0) queue.splice(index, 1)
-        if (signal !== undefined) reject(abortReason(signal))
-      }
-      const waiter: InflightWaiter = {
-        start() {
-          signal?.removeEventListener("abort", leave)
-          take(interactive)
-          resolve()
-        },
-      }
-      signal?.addEventListener("abort", leave, { once: true })
-      queue.push(waiter)
-    })
-  }
-
-  return {
-    async run(work, call) {
-      const interactive = call?.interactive === true
-      await waitForSlot(interactive, call?.signal)
-      try {
-        return await work()
-      } finally {
-        active -= 1
-        if (!interactive) activeBackground -= 1
-        admitWaiting()
-      }
-    },
-  }
+  return createInflightLimiter(limit)
 }
 
 /**

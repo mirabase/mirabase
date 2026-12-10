@@ -19,9 +19,27 @@
 - **Mémoire avec provenance.** Chaque mémoire cite la version du fichier et la phrase dont elle est issue, et suit le fichier quand il change.
 - **Compilateur de contexte.** Un seul appel renvoie, dans la limite d'un budget de tokens, les passages et les mémoires dont une tâche a besoin, avec leurs sources : lors d'un test LoCoMo, 82 % de tokens d'entrée en moins que toute la conversation, pour 96 % de son exactitude ([Benchmarks](#benchmarks)).
 
+<img alt="Film : entre « Memory and » et « for agents. », un mot en bleu passe par files, versions, branches, permissions, Spaces et knowledge, puis s'arrête sur more. Le schéma d'architecture s'allume ensuite partie par partie sous quatre titres : Files first (Fichiers versionnés), Indexed history (Connaissances extraites), Cited memory (Mémoire avec provenance) et Compiled to fit (Compilateur de contexte). Une flèche de retour vers « Your agent or app » indique que le compilateur renvoie un pack de contexte par tâche dans la limite d'un budget de tokens, avec une source pour chaque élément. Le film se termine sur « Optimal context for your agents. » et mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
+
 ## Démarrage rapide
 
 Choisissez où faire tourner Mirabase, puis connectez votre agent ou votre code.
+
+```mermaid
+flowchart TD
+    q{"Où faire tourner Mirabase ?"}
+    q -- "Sur votre machine (Docker)" --> local["Starter local"]
+    q -- "Sans serveur à gérer" --> cloud["Mirabase Cloud"]
+    local --> p1["Laisser Claude Code ou Codex<br/>faire l'installation"]
+    local --> p2["Lancer le script d'installation"]
+    cloud --> p3["Se connecter à console.mirabase.io<br/>et créer une clé d'API"]
+    p1 & p2 --> model["Configurer un modèle pour les mémoires<br/>et les réponses (clé de fournisseur ou Ollama)"]
+    model & p3 --> use["Connecter un agent via MCP,<br/>ou utiliser le SDK, la CLI ou l'API REST"]
+    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
+    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
+    class local,p1,p2,model here
+    class cloud,p3 hosted
+```
 
 | | Auto-hébergement | Mirabase Cloud |
 | --- | --- | --- |
@@ -382,8 +400,6 @@ Les corps de requête diffèrent selon l'opération : la recherche prend `query`
 | Passer de Mirabase Cloud à votre propre serveur, ou l'inverse | Les fichiers passent par un export et un import de Space ; les mémoires et l'historique des versions, non ([ce qui est transféré](docs/editions.md#moving-data-between-deployments) ; [ce qui n'est pas encore testé](#ce-qui-manque-encore)) |
 
 ## Fonctionnement
-
-<img alt="Film : entre « Memory and » et « for agents. », un mot en bleu passe par files, versions, branches, permissions, Spaces et knowledge, puis s'arrête sur more. Le schéma d'architecture s'allume ensuite partie par partie sous quatre titres : Files first (Fichiers versionnés), Indexed history (Connaissances extraites), Cited memory (Mémoire avec provenance) et Compiled to fit (Compilateur de contexte). Une flèche de retour vers « Your agent or app » indique que le compilateur renvoie un pack de contexte par tâche dans la limite d'un budget de tokens, avec une source pour chaque élément. Le film se termine sur « Optimal context for your agents. » et mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
