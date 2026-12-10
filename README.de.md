@@ -678,6 +678,4 @@ Pull Requests sind willkommen. Vorerst übernimmt ein Maintainer einen genehmigt
 
 ## Lizenz
 
-Copyright 2026 Miramira (Shanghai) Co., Ltd.
-
 [Apache License 2.0](LICENSE). Siehe auch [NOTICE](NOTICE). Name und Logo von Mirabase sind von der Lizenz nicht abgedeckt: siehe [TRADEMARKS.md](TRADEMARKS.md).

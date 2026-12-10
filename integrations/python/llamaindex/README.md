@@ -7,13 +7,13 @@ Status: `0.11.3`, released with the SDKs under the same version. Tested with `ll
 
 ## Install
 
-From 0.11.3 on it is on PyPI:
+It is on PyPI:
 
 ```sh
 pip install mirabase-llamaindex
 ```
 
-If 0.11.3 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
+To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Use
 

@@ -675,6 +675,4 @@ Pull Request를 환영합니다. 당분간은 승인된 Pull Request를 메인�
 
 ## 라이선스
 
-Copyright 2026 Miramira (Shanghai) Co., Ltd.
-
 [Apache License 2.0](LICENSE)을 따릅니다. [NOTICE](NOTICE)도 함께 확인하세요. 이 라이선스는 Mirabase 이름과 로고에는 적용되지 않습니다. 자세한 내용은 [TRADEMARKS.md](TRADEMARKS.md)를 참고하세요.

@@ -667,6 +667,4 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 ## 许可证
 
-Copyright 2026 Miramira (Shanghai) Co., Ltd.
-
 本项目采用 [Apache License 2.0](LICENSE) 许可协议，另请查阅 [NOTICE](NOTICE)。该许可证不涵盖 Mirabase 名称与标识，详情见 [TRADEMARKS.md](TRADEMARKS.md)。

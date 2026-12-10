@@ -677,6 +677,4 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 ## ライセンス
 
-Copyright 2026 Miramira (Shanghai) Co., Ltd.
-
 [Apache License 2.0](LICENSE)。[NOTICE](NOTICE) もあわせて参照してください。このライセンスには Mirabase の名称とロゴは含まれません。詳細は [TRADEMARKS.md](TRADEMARKS.md) を確認してください。

@@ -7,13 +7,13 @@ Status: `0.11.3`, released with the SDKs under the same version. Tested with `ai
 
 ## Install
 
-From 0.11.3 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
+It is on npm (the SDK and the framework are peer dependencies, so they are named too):
 
 ```sh
 npm install @mirabase/vercel-ai @mirabase/sdk ai
 ```
 
-If 0.11.3 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
+To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Use
 

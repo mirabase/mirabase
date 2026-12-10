@@ -678,6 +678,4 @@ Los pull requests son bienvenidos. Por ahora, un mantenedor aplica cada pull req
 
 ## Licencia
 
-Copyright 2026 Miramira (Shanghai) Co., Ltd.
-
 [Apache License 2.0](LICENSE). Consulta también [NOTICE](NOTICE). La licencia no cubre el nombre ni el logotipo de Mirabase: consulta [TRADEMARKS.md](TRADEMARKS.md).

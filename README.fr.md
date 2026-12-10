@@ -677,6 +677,4 @@ Les pull requests sont les bienvenues. Pour l'instant, une pull request approuv√
 
 ## Licence
 
-Copyright 2026 Miramira (Shanghai) Co., Ltd.
-
 [Apache License 2.0](LICENSE). Voir aussi [NOTICE](NOTICE). La licence ne couvre pas le nom ni le logo Mirabase : voir [TRADEMARKS.md](TRADEMARKS.md).
