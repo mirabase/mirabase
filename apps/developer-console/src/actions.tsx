@@ -168,6 +168,17 @@ export type DataActions = {
   readonly deleteEntry: (entry: Entry, trigger: HTMLElement | null) => void
   /** 重新处理之后让进度条重新开始轮询。 */
   readonly onReprocessed: () => void
+  /**
+   * Opens a text file in the Files page's editor. Absent where the console cannot read or write file contents (a Cloud
+   * session, `Edition.fileWrites`): the card then offers no Edit at all. `reason` disables it for the file at `path` (no
+   * `knowledge:write`, a viewer, a file outside the caller's write root); `editable` says from the list's type and size
+   * whether the file is text the editor can keep intact.
+   */
+  readonly edit?: {
+    readonly reason: (path: string) => MessageKey | undefined
+    readonly open: (entry: Entry) => void
+    readonly editable: (file: { readonly media_type: string; readonly size: number }) => boolean
+  }
 }
 
 export const DataActionsContext = createContext<DataActions | undefined>(undefined)
@@ -223,6 +234,7 @@ export function FileActions({ entry }: { readonly entry: Entry }) {
     return () => { live = false }
   }, [api, entry.id, entry.knowledge.state])
   const stage = stageOf(entry.knowledge.state, processing)
+  const editReason = actions?.edit === undefined || entry.file === null ? undefined : actions.edit.reason(entry.file.path)
   const retry = async () => {
     if (actions === undefined) return
     setBusy(true)
@@ -250,6 +262,15 @@ export function FileActions({ entry }: { readonly entry: Entry }) {
       {processing?.write_status !== undefined && <WriteStatusLine status={processing.write_status} />}
       {actions !== undefined && (
         <div className="detail-actions">
+          {actions.edit !== undefined && entry.file !== null && actions.edit.editable(entry.file) && (
+            <button
+              type="button" className="button button-small button-quiet" disabled={editReason !== undefined}
+              aria-describedby={editReason === undefined ? undefined : "detail-edit-perm"}
+              onClick={() => { actions.edit?.open(entry) }}
+            >
+              {t("files.edit")}
+            </button>
+          )}
           {canReprocess(processing, entry.knowledge.state) && (
             <button type="button" className="button button-small button-quiet" disabled={busy || actions.permissions.trash !== undefined} onClick={() => { void retry() }}>
               {t("stage.reprocess")}
@@ -263,6 +284,7 @@ export function FileActions({ entry }: { readonly entry: Entry }) {
             {t("delete.toTrash")}
           </button>
           {actions.permissions.trash !== undefined && <p id="detail-perm" className="muted small">{t(actions.permissions.trash)}</p>}
+          {editReason !== undefined && editReason !== actions.permissions.trash && <p id="detail-edit-perm" className="muted small">{t(editReason)}</p>}
         </div>
       )}
       {message !== "" && <p className="small" role="status">{message}</p>}

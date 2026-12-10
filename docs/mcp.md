@@ -2,7 +2,7 @@
 
 Connect AI agents to Mirabase over the Model Context Protocol. The engine serves an MCP server at `/mcp` over Streamable HTTP. It answers each request with JSON, or with a single server-sent event when the client accepts `text/event-stream`; it does not push messages. It authenticates with the same API keys as the REST API, and `tools/list` only shows the tools the key's capabilities allow. Protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05` are accepted.
 
-Give each agent its own key, limited to what it needs (see [Concepts](concepts.md#api-keys)).
+Give each agent its own key, limited to what it needs (see [Access control](concepts.md#access)).
 
 ## Give the agent its own key
 
@@ -304,7 +304,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/mcp" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -r '.result.tools[].name'
 ```
 
-Then read a file. This reads the one the README's quickstart writes; after the [quickstart](quickstart.md) walkthrough, use `/notes/launch.md`, or any path your key can read.
+Then read a file. This reads the one the README's quickstart writes; after the [walk-through](walkthrough.md), use `/notes/launch.md`, or any path your key can read.
 
 ```bash
 curl -fsS -X POST "$MIRABASE_API_URL/mcp" \

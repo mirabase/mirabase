@@ -60,8 +60,7 @@ function isZoneName(value: string): boolean {
  */
 export function requestClientIp(header: (name: string) => string | undefined, trust: TrustedProxy): string {
   const peer = clientIpOf(header("x-forwarded-for"), trust.hops)
-  if (trust.edge !== "cloudflare" || peer === UNKNOWN_CLIENT_IP || !isCloudflareAddress(peer)) return peer
-  if (!edgeSecretMatches(header(EDGE_SECRET_HEADER), trust.edgeSecrets ?? [])) return peer
+  if (!cameThroughTrustedEdge(header, trust, peer)) return peer
   const connecting = header("cf-connecting-ip")?.trim()
   if (connecting === undefined || isIP(connecting) === 0) return UNKNOWN_CLIENT_IP
   if (isIP(connecting) === 6 && WORKER_SUBREQUEST.check(connecting, "ipv6")) {
@@ -69,6 +68,42 @@ export function requestClientIp(header: (name: string) => string | undefined, tr
     return zone !== undefined && isZoneName(zone) ? `${WORKER_KEY_PREFIX}${zone}` : UNKNOWN_CLIENT_IP
   }
   return connecting
+}
+
+/**
+ * The one rule for believing a header the edge sets (`CF-Connecting-IP`, `CF-IPCountry`): the edge is configured, the
+ * peer the load balancer saw is a Cloudflare address, and the request carries the zone's secret header. Anything else
+ * (a direct request to the origin, a Worker of another account, a DNS-only alias) can set those headers freely.
+ */
+function cameThroughTrustedEdge(header: (name: string) => string | undefined, trust: TrustedProxy, peer: string): boolean {
+  if (trust.edge !== "cloudflare" || peer === UNKNOWN_CLIENT_IP || !isCloudflareAddress(peer)) return false
+  return edgeSecretMatches(header(EDGE_SECRET_HEADER), trust.edgeSecrets ?? [])
+}
+
+/** Values the edge sends in the country header that are not countries: unknown, and its code for the Tor network. */
+const NOT_A_COUNTRY: ReadonlySet<string> = new Set(["XX", "T1"])
+
+/** A two-letter country code, upper case, or `undefined` for anything else. */
+export function countryCodeOf(value: string | undefined): string | undefined {
+  const code = value?.trim().toUpperCase()
+  return code !== undefined && /^[A-Z]{2}$/u.test(code) && !NOT_A_COUNTRY.has(code) ? code : undefined
+}
+
+/**
+ * The client's country as the trusted edge reports it (`CF-IPCountry`), by the same rule as `requestClientIp`: the
+ * header counts only on a request that came through the deployment's own Cloudflare zone, so a client cannot supply
+ * it. `undefined` when the edge is off, the request did not come through it, the header is missing or not a country,
+ * or the request is a Workers subrequest (the country would be the Worker's, not a person's).
+ *
+ * The address is not looked at beyond that rule and nothing here keeps it.
+ */
+export function requestClientCountry(header: (name: string) => string | undefined, trust: TrustedProxy): string | undefined {
+  const peer = clientIpOf(header("x-forwarded-for"), trust.hops)
+  if (!cameThroughTrustedEdge(header, trust, peer)) return undefined
+  const connecting = header("cf-connecting-ip")?.trim()
+  if (connecting === undefined || isIP(connecting) === 0) return undefined
+  if (isIP(connecting) === 6 && WORKER_SUBREQUEST.check(connecting, "ipv6")) return undefined
+  return countryCodeOf(header("cf-ipcountry"))
 }
 
 function edgeSecretMatches(supplied: string | undefined, accepted: readonly string[]): boolean {

@@ -336,7 +336,19 @@ describe("instructions for agents", () => {
       expect(Object.keys(init).sort()).toEqual(["capabilities", "instructions", "protocolVersion", "serverInfo"])
       expect(typeof init["protocolVersion"]).toBe("string")
       expect(typeof init["instructions"]).toBe("string")
-      expect(init["serverInfo"]).toEqual({ name: "mirabase-developer", version: expect.any(String) })
+      // Display fields: title, websiteUrl and icons with absolute https src, a mime type
+      // and sizes, so connector lists show the Mirabase mark instead of a generic placeholder.
+      expect(init["serverInfo"]).toEqual({
+        name: "mirabase-developer", version: expect.any(String), title: "Mirabase", websiteUrl: "https://mirabase.io",
+        icons: expect.any(Array),
+      })
+      const icons = (init["serverInfo"] as { icons: readonly { src: string; mimeType: string; sizes: readonly string[] }[] }).icons
+      expect(icons.length).toBeGreaterThan(0)
+      for (const icon of icons) {
+        expect(icon.src).toMatch(/^https:\/\/mirabase\.io\/.+\.png$/u)
+        expect(icon.mimeType).toBe("image/png")
+        expect(icon.sizes.every((size) => /^[1-9][0-9]*x[1-9][0-9]*$/u.test(size))).toBe(true)
+      }
       expect(plain(init["capabilities"])).toBe(true)
       for (const value of Object.values(init["capabilities"] as Record<string, unknown>)) expect(plain(value)).toBe(true)
       const listed = (await rpc("tools/list", {}, admin.token, target)).result as { tools: readonly Record<string, unknown>[] }

@@ -23,10 +23,13 @@ var (
 	opUploadsAbort    = &operation{id: "Uploads_abort", method: "POST", path: "/v2/uploads/{upload_id}/abort"}
 	opUploadPart      = &operation{id: "upload_part", method: "PUT", path: "<presigned>"}
 
-	opEntriesList   = &operation{id: "Entries_list", method: "GET", path: "/v2/entries"}
-	opEntriesRead   = &operation{id: "Entries_read", method: "GET", path: "/v2/entries/{entry_id}"}
-	opEntriesDelete = &operation{id: "Entries_delete", method: "DELETE", path: "/v2/entries/{entry_id}"}
-	opIngest        = &operation{id: "Ingest_ingest", method: "POST", path: "/v2/spaces/{space_id}/ingest", idempotencyKey: true}
+	opEntriesList         = &operation{id: "Entries_list", method: "GET", path: "/v2/entries"}
+	opEntriesRead         = &operation{id: "Entries_read", method: "GET", path: "/v2/entries/{entry_id}"}
+	opEntriesDelete       = &operation{id: "Entries_delete", method: "DELETE", path: "/v2/entries/{entry_id}"}
+	opEntriesRestore      = &operation{id: "Entries_restore", method: "POST", path: "/v2/entries/{entry_id}/restore", idempotencyKey: true}
+	opEntriesRevert       = &operation{id: "Entries_revert", method: "POST", path: "/v2/entries/{entry_id}/revert", idempotencyKey: true}
+	opEntriesListVersions = &operation{id: "Entries_listVersions", method: "GET", path: "/v2/entries/{entry_id}/versions"}
+	opIngest              = &operation{id: "Ingest_ingest", method: "POST", path: "/v2/spaces/{space_id}/ingest", idempotencyKey: true}
 
 	opSearch          = &operation{id: "Retrieval_search", method: "POST", path: "/v2/retrieval/search", idempotencyKey: true}
 	opContext         = &operation{id: "Retrieval_buildContext", method: "POST", path: "/v2/retrieval/context", idempotencyKey: true}
@@ -55,7 +58,7 @@ var allOperations = []*operation{
 	opWhoami, opSpacesList, opSpacesRead, opSpacesCreate, opSpacesEnsure, opSpacesDelete,
 	opFilesWrite, opFilesRead, opFilesHead, opFilesDelete, opTreeList,
 	opUploadsCreate, opUploadsParts, opUploadsComplete, opUploadsAbort,
-	opEntriesList, opEntriesRead, opEntriesDelete, opIngest,
+	opEntriesList, opEntriesRead, opEntriesDelete, opEntriesRestore, opEntriesRevert, opEntriesListVersions, opIngest,
 	opSearch, opContext, opContextFeedback, opAnswer,
 	opMemoriesList, opMemoriesCreate, opMemoriesRead, opMemoriesForget,
 	opKeysList, opKeysRead, opBillingBalance, opBillingLedger, opUsage, opLimits,

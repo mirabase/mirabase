@@ -1703,3 +1703,95 @@ th.num .th-sort { flex-direction: row-reverse; }
 .agent-prompt:focus-visible { outline-offset: -2px; }
 /* 带 Key 的提示词是句子：按词折行，只有 Key 这种长串才在任意处断。 */
 .agent-connect .code-wrap pre { word-break: normal; overflow-wrap: anywhere; }
+
+/* 已连接的 Agent：关系图（agents-graph.tsx）。账号居中，Agent 在两侧，实线可写、虚线只读，已撤销的在虚线下另列。
+   选中的那一个只加粗描边，不填色；没有渐变和阴影。 */
+.agents-graph { width: 100%; }
+.ag-svg { display: block; overflow: visible; font-family: var(--mono); }
+.ag-box { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+.ag-name { fill: var(--ink); font-size: 12px; font-weight: 500; }
+.ag-meta { fill: var(--muted); font-size: 10.5px; letter-spacing: 0.02em; }
+.ag-center .ag-box { stroke: var(--ink); }
+.ag-center .ag-off { fill: var(--danger); }
+.ag-edge line { stroke: var(--line-strong); stroke-width: 1; }
+.ag-edge rect { fill: var(--line-strong); }
+.ag-bus line { stroke: var(--line-strong); stroke-width: 1; }
+.ag-edge.is-read line { stroke-dasharray: 4 3; }
+.ag-edge.is-selected line { stroke: var(--accent); }
+.ag-edge.is-selected rect { fill: var(--accent); }
+.ag-node { cursor: pointer; outline: none; }
+.ag-node .ag-box { transition: stroke 140ms ease-out; }
+.ag-node.is-selected .ag-box { stroke: var(--ink); stroke-width: 2; }
+.ag-node:focus-visible .ag-box { stroke: var(--accent-fill); stroke-width: 2; }
+@media (hover: hover) and (pointer: fine) { .ag-node:hover .ag-box { stroke: var(--ink); } }
+.ag-badge rect { fill: none; stroke: var(--line-strong); }
+.ag-badge text { fill: var(--muted); font-size: 10.5px; font-weight: 500; letter-spacing: 0.02em; }
+.ag-node.is-revoked .ag-box { fill: transparent; stroke-dasharray: 3 3; }
+.ag-node.is-revoked .ag-name { fill: var(--muted); font-weight: 400; }
+.ag-node.is-revoked.is-selected .ag-box { stroke: var(--ink); stroke-dasharray: none; }
+.ag-rule line { stroke: var(--line-strong); stroke-dasharray: 4 3; }
+.ag-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line-strong); color: var(--muted); font: 0.6875rem/1.5 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; }
+.ag-legend li { display: inline-flex; align-items: center; }
+.ag-swatch { width: 20px; height: 0; margin-right: 8px; border-top: 1px solid var(--muted); }
+.ag-swatch.is-read { border-top-style: dashed; }
+.ag-hint { margin-top: 12px; }
+.ag-detail { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; padding: 14px 16px; border: 1px solid var(--ink); background: var(--surface); font-size: 0.8125rem; line-height: 1.6; }
+.ag-detail header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ag-detail h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.9375rem; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+.ag-detail dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 4px 16px; }
+.ag-detail dt { color: var(--muted); }
+.ag-detail dd { min-width: 0; overflow-wrap: anywhere; }
+.ag-detail dd code { font-size: 0.75rem; }
+.ag-detail .actions-row { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; min-width: 0; padding-top: 12px; border-top: 1px dashed var(--line-strong); }
+@media (max-width: 640px) { .ag-detail dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .ag-detail dd + dt { margin-top: 6px; } }
+
+/* Writing files on the Files page (file-writes.tsx): the folder new files go to and its actions, uploads, the new-folder
+   form, the editor and the drop zone. One solid button per view (Upload, or Save in the editor); the rest are outlined. */
+.write-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.write-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.write-bar-reason { flex-basis: 100%; margin: 0; text-align: right; }
+.folder-path { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; font: 400 0.8125rem/1.4 var(--mono); }
+.folder-path-key { margin-right: 8px; color: var(--muted); font-family: var(--font); }
+.folder-path-part { display: inline-flex; align-items: center; gap: 2px; }
+.folder-crumb { padding: 2px 4px; border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.folder-crumb[aria-current="location"] { border-color: var(--ink); color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .folder-crumb:not([aria-current="location"]):hover { color: var(--ink); } }
+.table-pick tbody tr.row-dir.is-current td:not(.col-pick) { box-shadow: inset 0 1px 0 var(--ink), inset 0 -1px 0 var(--ink); color: var(--ink); }
+
+.upload-list { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed var(--line-strong); }
+.upload-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.upload-head h2 { font-size: 0.875rem; font-weight: 500; }
+.upload-head-end { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.upload-list ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.upload-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(80px, 160px) minmax(0, 1.2fr) auto; align-items: center; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 0.8125rem; }
+.upload-row:first-child { border-top: 0; }
+.upload-row:not([data-state="sending"]) .upload-state { grid-column: 3 / 5; }
+.upload-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.upload-bar { display: block; height: 8px; border: 1px solid var(--line-strong); }
+.upload-bar i { display: block; height: 100%; background: var(--ink); transition: width 200ms var(--ease); }
+.upload-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.note-error-text { color: var(--danger); }
+.next-link { font: 500 0.75rem/1.4 var(--mono); letter-spacing: 0.03em; text-transform: uppercase; white-space: pre; color: var(--ink); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .next-link:hover { color: var(--accent); } }
+@media (max-width: 720px) {
+  .upload-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .upload-row .upload-bar, .upload-row .upload-state, .upload-row:not([data-state="sending"]) .upload-state { grid-column: 1 / -1; }
+}
+
+.inline-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed var(--line-strong); }
+.inline-form .field input { max-width: 360px; }
+
+.editor { display: flex; flex-direction: column; gap: 12px; }
+.editor-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+.editor-head h2 { min-width: 0; font-size: 0.9375rem; font-weight: 500; overflow-wrap: anywhere; }
+.editor-name input { max-width: 360px; }
+.editor-text {
+  width: 100%; min-height: clamp(200px, 40vh, 420px); padding: 12px; resize: vertical;
+  border: 1px solid var(--line-strong); border-radius: 0; background: transparent; color: var(--ink);
+  font: 400 0.8125rem/1.6 var(--mono); tab-size: 2;
+}
+.editor-text:focus { outline: 1px solid var(--ink); outline-offset: -1px; }
+.editor-actions { align-items: center; flex-wrap: wrap; }
+
+.split-main.is-dropping { position: relative; outline: 1px dashed var(--ink); outline-offset: 4px; }
+.drop-hint { position: sticky; top: 0; z-index: 5; margin: 0; padding: 8px 12px; border: 1px solid var(--ink); background: var(--bg); font: 500 0.75rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: 0.03em; pointer-events: none; }

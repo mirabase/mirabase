@@ -92,7 +92,8 @@ namespace MirabaseDev {
 
     /**
      * The invoice of a paid order (also for one refunded or disputed later), issued by the payment provider as the
-     * Merchant of Record, which also emails it to the buyer. A PDF; open it in a browser.
+     * Merchant of Record, which also emails it to the buyer: `GET /v2/billing/payments/{payment_id}/invoice` on this
+     * API. A PDF, served to the same callers as the balance (send the key, or the console session); not a public link.
      */
     receipt_url?: url;
 
@@ -117,7 +118,7 @@ namespace MirabaseDev {
     low_balance: false,
     next_expiry: #{ at: utcDateTime.fromISO("2027-02-28T03:00:00Z"), tokens: 99812345 },
     price_sheet: #{
-      version: "2026-11-30.1",
+      version: "2026-12-09.1",
       unit: "token",
       packs: #[#{ id: "starter", tokens: 100000000, price_minor: 1000, currency: "USD" }],
       signup_grant: #{ tokens: 100000000, valid_days: 90 },
@@ -125,7 +126,7 @@ namespace MirabaseDev {
       purchased_valid_days: 365,
       requests: #[#{ operation: "search", tokens: 500 }],
       model_work: #[#{ operation: "index", per_1k_input_tokens: 3000 }],
-      storage: #{ free_bytes: 1073741824, tokens_per_gib_day: 666667 },
+      storage: #{ free_bytes: 1073741824, tokens_per_gib_day: 2000000 },
     },
   })
   model DevBillingBalance {
@@ -209,7 +210,11 @@ namespace MirabaseDev {
     /** The request id, job id, payment id or refund id it belongs to. */
     reference?: string;
 
-    /** For a purchase, the payment provider's invoice; for a refund, its credit note (PDFs). */
+    /**
+     * For a purchase, the payment provider's invoice (`GET /v2/billing/payments/{payment_id}/invoice`); for a refund,
+     * its credit note (`GET /v2/billing/refunds/{refund_id}/credit-note`). PDFs on this API, served to the same callers
+     * as the ledger; not public links.
+     */
     receipt_url?: url;
 
     note?: string;
@@ -219,6 +224,18 @@ namespace MirabaseDev {
 
   model DevLedgerPage {
     ...DevPage<DevLedgerEntry>;
+  }
+
+  /** An invoice or credit note: the provider's PDF, passed on unchanged. Not cached (`Cache-Control: private, no-store`). */
+  model DevBillingReceiptResponse {
+    @statusCode _: 200;
+    ...DevRateLimitHeaders;
+    @header contentType: "application/pdf";
+
+    /** `attachment` with a file name that carries the kind and the payment or refund id. */
+    @header("Content-Disposition") contentDisposition: string;
+
+    @body body: bytes;
   }
 
   /**
@@ -252,5 +269,43 @@ namespace MirabaseDev {
     @summary("List the token ledger")
     ledger(...DevPageQuery, ...DevRequestHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevLedgerPage; } | DevReadErrors;
+
+    @get
+    @route("/v2/billing/payments/{payment_id}/invoice")
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "none")
+    @extension("x-mirabase-feature", "billing")
+    @doc("""
+      The payment provider's invoice for one of the account's payments, as a PDF download (`receipt_url` of a paid
+      purchase links it). The provider is the Merchant of Record: it issues the invoice and also emails it to the buyer.
+      Same access as the balance. 404 `not_found` for a payment that is not this account's paid purchase (whoever's it
+      is), 404 `receipt_not_available` when the provider has no invoice for it yet, 503 `payment_provider_unavailable`
+      when the provider cannot be reached or does not return a PDF. Only on deployments that sell tokens; elsewhere 404.
+      """)
+    @summary("Download a purchase invoice")
+    invoice(
+      /** The payment id, as `reference` on the ledger's purchase entry (`pay_…`). */
+      @path payment_id: string,
+
+      ...DevRequestHeaders,
+    ): DevBillingReceiptResponse | DevReadErrors;
+
+    @get
+    @route("/v2/billing/refunds/{refund_id}/credit-note")
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "none")
+    @extension("x-mirabase-feature", "billing")
+    @doc("""
+      The payment provider's credit note for one of the account's refunds, as a PDF download (`receipt_url` of a
+      `refund` ledger entry links it). Same access and errors as the invoice; 404 `not_found` for a refund that is not
+      on this account's ledger. Only on deployments that sell tokens; elsewhere 404.
+      """)
+    @summary("Download a refund credit note")
+    creditNote(
+      /** The refund id, as `reference` on the ledger's refund entry (`ref_…`). */
+      @path refund_id: string,
+
+      ...DevRequestHeaders,
+    ): DevBillingReceiptResponse | DevReadErrors;
   }
 }

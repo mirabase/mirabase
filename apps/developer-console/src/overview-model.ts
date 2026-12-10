@@ -66,7 +66,11 @@ export function indexStatusOf(counts: Counts): IndexStatus {
   return { indexed: counts.ready, total: pending + counts.ready + counts.failed, failed: counts.failed, pending }
 }
 
-/** The one action the status leads to. `add`: opens the step that writes a first file (there is no upload in the console). */
+/**
+ * The one action the status leads to. `add`: opens the step that writes a first file with a key (the Cloud console, whose
+ * session cannot write files). Where the console uploads files itself (`Edition.fileWrites`) an empty Space links to the
+ * Files page instead.
+ */
 export type NextAction =
   | { readonly kind: "link"; readonly label: MessageKey; readonly href: string }
   | { readonly kind: "add"; readonly label: MessageKey }
@@ -76,8 +80,8 @@ export type NextAction =
  * agent receives. `pendingState` is the file state the Files page filters the pending ones by: the one most of the
  * loaded pending files are in.
  */
-export function nextActionOf(status: IndexStatus, pendingState: KnowledgeState = "readable"): NextAction {
-  if (status.total === 0) return { kind: "add", label: "overview.next.add" }
+export function nextActionOf(status: IndexStatus, pendingState: KnowledgeState = "readable", uploads = false): NextAction {
+  if (status.total === 0) return uploads ? { kind: "link", label: "overview.next.upload", href: "/files" } : { kind: "add", label: "overview.next.add" }
   if (status.failed > 0) return { kind: "link", label: "overview.next.failed", href: "/files?state=failed" }
   if (status.pending > 0) return { kind: "link", label: "overview.next.pending", href: `/files?state=${pendingState}` }
   return { kind: "link", label: "overview.next.context", href: "/context" }

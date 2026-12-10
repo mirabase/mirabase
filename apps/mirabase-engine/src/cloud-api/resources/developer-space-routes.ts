@@ -351,7 +351,7 @@ function registerSpaceReads(app: Hono<CloudHonoEnv>, engine: Engine, authService
     requireCapability(auth, "knowledge:read")
     assertOnlyQuery(context.req.queries(), [])
     const row = await requireVisibleSpace(engine, auth, developerSpaceId(context))
-    return context.json(await readSpaceProcessing(engine.db, auth, row.id, engine.env))
+    return context.json(await readSpaceProcessing(engine.db, auth, row.id, engine.env, engine.embedder.model))
   })
 
   app.get("/v2/spaces/:space_id/members", async (context) => {

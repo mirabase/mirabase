@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
+import { edition } from "#edition"
 import { ConfirmPanel, DataActionsContext, NoticeBar, ProgressNote, useCapabilities, type Notice } from "../actions.tsx"
 import { SNAPSHOT_BATCH, type Api, type ListKind } from "../api.ts"
 import { BoardNotice, Detail, kindLabel, StateMeter, StatusChip, useBoard, type Board, type Selection } from "../board.tsx"
@@ -30,6 +31,11 @@ import { useLayerText } from "../layers/strings.ts"
 import { FileHistory, RecentChanges } from "../layers/FileHistory.tsx"
 import { useFeatures } from "../features.ts"
 import { SpacePicker } from "../picker.tsx"
+import {
+  NewFolderForm, TextEditor, UploadList, WriteBar, useDropZone, useUploads, writeReason, type EditTarget,
+} from "../file-writes.tsx"
+import { isEditable } from "../text-edit.ts"
+import type { Transport } from "../upload.ts"
 
 export type DataLens = "files" | "memory"
 
@@ -128,7 +134,7 @@ export type FileFilter = { readonly query: string; readonly state: KnowledgeStat
  * 一次加载 300 个，下面有“加载更多”。还没加载完时，搜索和按状态筛选问服务端，在全部文件里找；
  * 按类型筛选服务端做不了，只作用于已加载的，并且说出来。
  */
-export function FilesTable({ board, selection, onSelect, picked, onPick, onDeleteKey, filter, onFilter, failed }: {
+export function FilesTable({ board, selection, onSelect, picked, onPick, onDeleteKey, filter, onFilter, failed, folder, onFolder }: {
   readonly board: Board
   readonly selection: Selection | undefined
   readonly onSelect: (selection: Selection) => void
@@ -142,6 +148,9 @@ export function FilesTable({ board, selection, onSelect, picked, onPick, onDelet
   readonly onFilter?: ((filter: FileFilter) => void) | undefined
   /** 这个 Space 一共有几个失败的（来自处理进度）。有失败的才显示“只看失败”的筛选。 */
   readonly failed?: Tally | undefined
+  /** The folder new files go to (Files page): its row is outlined, and opening a folder row makes it the current one. */
+  readonly folder?: string | undefined
+  readonly onFolder?: ((folder: string) => void) | undefined
 }) {
   const { t, language } = useI18n()
   const { snapshot } = board
@@ -198,8 +207,13 @@ export function FilesTable({ board, selection, onSelect, picked, onPick, onDelet
     return stats
   }, [shown])
   const hidden = (path: string): boolean => [...folded].some((folder) => path.startsWith(`${folder}/`))
-  // 目录行从文件路径推出来：只列下面有已加载文件的目录。
-  const folderRows = useMemo((): readonly FolderRow[] => [...folders.keys()].map((path) => ({ path, name: path.slice(path.lastIndexOf("/") + 1) })), [folders])
+  // 目录行从文件路径推出来：只列下面有已加载文件的目录。不筛选时另列目录树里的空目录（刚建的文件夹也在里面）。
+  const unfiltered = finder === undefined && needle === "" && state === undefined && types.size === 0
+  const folderRows = useMemo((): readonly FolderRow[] => {
+    const paths = new Set(folders.keys())
+    if (unfiltered) for (const item of snapshot.tree) if (item.kind === "dir") paths.add(item.path)
+    return [...paths].map((path) => ({ path, name: path.slice(path.lastIndexOf("/") + 1) }))
+  }, [folders, unfiltered, snapshot.tree])
 
   const flat = sort.key !== "path"
   const ordered: readonly (FileRow | FolderRow)[] = flat
@@ -248,6 +262,20 @@ export function FilesTable({ board, selection, onSelect, picked, onPick, onDelet
     const next = new Set(folded)
     if (!next.delete(path)) next.add(path)
     setFolded(next)
+  }
+  // With a current folder (Files page): the first click makes a folder current and shows what is in it; a click on the
+  // current folder folds or unfolds it. Without one, a click folds or unfolds.
+  const openFolder = (path: string) => {
+    if (onFolder === undefined || folder === path) {
+      toggleFolder(path)
+      return
+    }
+    onFolder(path)
+    if (folded.has(path)) {
+      const next = new Set(folded)
+      next.delete(path)
+      setFolded(next)
+    }
   }
   const header = (label: MessageKey, key?: SortKey, className?: string) => {
     if (key === undefined) return <th className={className}>{t(label)}</th>
@@ -329,10 +357,13 @@ export function FilesTable({ board, selection, onSelect, picked, onPick, onDelet
                 const open = !folded.has(row.path)
                 const count = stat === undefined ? undefined : tallyText(tallyOf(stat.count, listComplete))
                 return (
-                  <tr key={row.path} className={picked?.has(folderKey(row.path)) === true ? "row-dir is-picked" : "row-dir"}>
+                  <tr
+                    key={row.path} data-drop-folder={row.path}
+                    className={["row-dir", picked?.has(folderKey(row.path)) === true ? "is-picked" : "", folder === row.path ? "is-current" : ""].filter(Boolean).join(" ")}
+                  >
                     {pickBox(folderKey(row.path), t("pick.folder", { name: row.name }))}
                     <td style={{ paddingLeft: 12 + depth * 18 }}>
-                      <button type="button" className="dir-toggle" aria-expanded={open} onClick={() => { toggleFolder(row.path) }}>
+                      <button type="button" className="dir-toggle" aria-expanded={open} onClick={() => { openFolder(row.path) }}>
                         <span className="dir-mark" aria-hidden="true">{open ? "−" : "+"}</span>{row.name}/
                         {count !== undefined && <span className="dir-count" aria-label={t("files.folder", { n: count })}>{count}</span>}
                       </button>
@@ -346,7 +377,7 @@ export function FilesTable({ board, selection, onSelect, picked, onPick, onDelet
               }
               const depth = flat ? 0 : row.path.split("/").length - 2
               return (
-                <tr key={row.path} {...rowProps(selection?.kind === "file" && selection.id === row.id, () => { onSelect({ kind: "file", id: row.id, entry: row.entry }) }, picked?.has(row.path) === true)}>
+                <tr key={row.path} data-drop-folder={dirOf(row.path)} {...rowProps(selection?.kind === "file" && selection.id === row.id, () => { onSelect({ kind: "file", id: row.id, entry: row.entry }); onFolder?.(dirOf(row.path)) }, picked?.has(row.path) === true)}>
                   {pickBox(row.path, t("pick.file", { name: row.name }))}
                   <td className="prose" style={{ paddingLeft: 12 + depth * 18 }}>
                     <ModalityIcon modality={row.modality} />{row.name}
@@ -361,7 +392,7 @@ export function FilesTable({ board, selection, onSelect, picked, onPick, onDelet
             })}
           </tbody>
         </table>
-        {shown.length === 0 && !(finder?.loading ?? false) && <p className="muted board-empty">{t("common.noMatch")}</p>}
+        {shown.length === 0 && ordered.length === 0 && !(finder?.loading ?? false) && <p className="muted board-empty">{t("common.noMatch")}</p>}
       </div>
       {finder === undefined
         ? (
@@ -580,7 +611,7 @@ function LensEmpty({ lens, denied }: { readonly lens: DataLens; readonly denied:
   if (denied) return <p className="muted board-empty">{t("board.denied.short")}</p>
   return (
     <div className="board-empty lens-empty">
-      <p className="lens-lead">{t(lens === "files" ? "lens.lead.files" : "lens.lead.memory")}</p>
+      <p className="lens-lead">{t(lens === "files" ? (edition.fileWrites ? "lens.lead.files.upload" : "lens.lead.files") : "lens.lead.memory")}</p>
       <p className="muted">{t("map.empty")}</p>
     </div>
   )
@@ -837,9 +868,37 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
   const deleteButton = useRef<HTMLButtonElement>(null)
   const targets = (): readonly DeleteTarget[] => [...picked].map(deleteTargetOf)
   const askPicked = () => { if (permissions.trash === undefined && !flow.busy) flow.ask(targets(), deleteButton.current) }
+  // ---- writing files (Files page): the folder new files go to, uploads, the new-folder form, the editor ----
+  const transport = useMemo((): Transport => ({ baseUrl: api.baseUrl, fetch: api.fetch }), [api])
+  const [folder, setFolder] = useState("/")
+  const [writing, setWriting] = useState<"folder" | EditTarget | undefined>(undefined)
+  const spaceIdNow = board.space?.id
+  useEffect(() => { setFolder("/"); setWriting(undefined) }, [spaceIdNow])
+  const reasonAt = (at: string) => writeReason(edition.fileWrites, capabilities, board.space, at)
+  const writeBlocked = reasonAt(folder)
+  const afterWrite = useCallback(() => { board.reload(); progress.kick() }, [board, progress])
+  const uploads = useUploads(transport, afterWrite)
+  const [dropNote, setDropNote] = useState("")
+  const queueFiles = (files: readonly File[], into: string, folders = 0) => {
+    setDropNote(folders > 0 ? t("files.dropFolders", { n: folders }) : "")
+    if (spaceIdNow === undefined || files.length === 0) return
+    const blocked = reasonAt(into)
+    if (blocked !== undefined) {
+      setDropNote(t(blocked))
+      return
+    }
+    uploads.add(files, spaceIdNow, into)
+  }
+  const drop = useDropZone(lens === "files" && tab === "files" && writing === undefined && edition.fileWrites, folder, queueFiles)
+  const editEntry = useCallback((entry: Entry) => {
+    if (entry.file === null) return
+    setWriting({ kind: "edit", path: entry.file.path })
+    setSelection(undefined)
+  }, [setSelection])
+  const edit = useMemo(() => (edition.fileWrites ? { reason: (path: string) => writeReason(true, capabilities, board.space, path), open: editEntry, editable: isEditable } : undefined), [capabilities, board.space, editEntry])
   const actions = useMemo(() => ({
-    api, permissions, deleteEntry: flow.askEntry, onReprocessed: progress.kick,
-  }), [api, permissions, flow.askEntry, progress.kick])
+    api, permissions, deleteEntry: flow.askEntry, onReprocessed: progress.kick, ...(edit === undefined ? {} : { edit }),
+  }), [api, permissions, flow.askEntry, progress.kick, edit])
   const filesLens = lens === "files"
   const showTrash = filesLens && tab === "trash"
   const memoryLens = lens === "memory"
@@ -851,7 +910,7 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
       <PageHeader
         title={t(TITLES[lens])}
         action={board.spaces.length > 1
-          ? <SpacePicker spaces={board.spaces} current={board.space} onChange={(id) => { setSelection(undefined); setPicked(new Set()); board.setSpace(id) }} />
+          ? <SpacePicker spaces={board.spaces} current={board.space} onChange={(id) => { setSelection(undefined); setPicked(new Set()); setWriting(undefined); board.setSpace(id) }} />
           : undefined}
       />
       <BoardNotice board={board} />
@@ -901,7 +960,42 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
             className={`split split-${lens}`}
             {...(filesLens ? { id: "files-panel", role: "tabpanel", "aria-labelledby": "tab-files" } : memoryLens ? { id: "memory-panel", role: "tabpanel", "aria-labelledby": "tab-memories" } : {})}
           >
-            <div className="split-main">
+            <div className={drop.over === undefined ? "split-main" : "split-main is-dropping"} {...drop.handlers}>
+              {filesLens && drop.over !== undefined && <p className="drop-hint" aria-hidden="true">{t("files.drop", { folder: drop.over })}</p>}
+              {filesLens && writing !== undefined && typeof writing !== "string" && board.space !== undefined && (
+                <TextEditor
+                  key={writing.kind === "edit" ? `edit:${writing.path}` : `new:${writing.folder}`}
+                  transport={transport} spaceId={board.space.id} target={writing}
+                  onSaved={(_receipt, path) => { setFolder(dirOf(path)); afterWrite() }}
+                  onClose={() => { setWriting(undefined) }}
+                />
+              )}
+              {/* Drawn from the first frame (the edition decides it, not a response): disabled until the Space is known. */}
+              {filesLens && (writing === undefined || writing === "folder") && (
+                <WriteBar
+                  folder={folder} onFolder={setFolder} reason={writeBlocked} ready={board.space !== undefined}
+                  onFiles={(files) => { queueFiles(files, folder) }}
+                  onNewFolder={() => { setWriting("folder") }}
+                  onNewFile={() => { setWriting({ kind: "new", folder }) }}
+                />
+              )}
+              {filesLens && writing === "folder" && board.space !== undefined && (
+                <NewFolderForm
+                  transport={transport} spaceId={board.space.id} folder={folder}
+                  onCreated={(path) => { setWriting(undefined); setFolder(path); afterWrite(); setNotice({ text: t("folder.created", { path }) }) }}
+                  onCancel={() => { setWriting(undefined) }}
+                />
+              )}
+              {filesLens && dropNote !== "" && <p className="muted small" role="status">{dropNote}</p>}
+              {filesLens && (writing === undefined || writing === "folder") && (
+                <UploadList
+                  uploads={uploads}
+                  onOpen={(item) => {
+                    const entryId = item.receipt?.entryId
+                    if (entryId !== undefined && entryId !== "") setSelection({ kind: "file", id: entryId })
+                  }}
+                />
+              )}
               {filesLens && picked.size > 0 && (
                 <div className="pick-bar" role="region" aria-label={t("pick.bar")}>
                   <span>{t("pick.count", { n: picked.size })}</span>
@@ -917,17 +1011,20 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
                 </div>
               )}
               {flow.panel}
-              {filesLens && !board.loading && (
+              {filesLens && !board.loading && writing === undefined && (
                 <RecentChanges entries={board.snapshot.entries} onOpen={(entry) => { setSelection({ kind: "file", id: entry.id, entry }) }} />
               )}
-              {filesLens && !board.loading && board.snapshot.entries.length > 0
-                ? (
-                  <FilesTable
-                    board={board} selection={selection} onSelect={setSelection} picked={picked} onPick={setPicked} onDeleteKey={askPicked}
-                    filter={fileFilter} onFilter={(next) => { setFileFilter(next); setPicked(new Set()); syncStateToLocation(next.state) }} failed={facts.failed}
-                  />
-                )
-                : <LensBody lens={lens} board={board} selection={selection} onSelect={setSelection} withTable />}
+              {filesLens && writing !== undefined && typeof writing !== "string"
+                ? null
+                : filesLens && !board.loading && (board.snapshot.entries.length > 0 || board.snapshot.tree.some((item) => item.kind === "dir"))
+                  ? (
+                    <FilesTable
+                      board={board} selection={selection} onSelect={setSelection} picked={picked} onPick={setPicked} onDeleteKey={askPicked}
+                      filter={fileFilter} onFilter={(next) => { setFileFilter(next); setPicked(new Set()); syncStateToLocation(next.state) }} failed={facts.failed}
+                      folder={folder} onFolder={setFolder}
+                    />
+                  )
+                  : <LensBody lens={lens} board={board} selection={selection} onSelect={setSelection} withTable />}
             </div>
             {memoryLens && (
               <ProfilePanel

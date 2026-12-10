@@ -6,6 +6,7 @@
   "packageManager": "pnpm@10.14.0",
   "scripts": {
     "build": "pnpm -r build",
+    "check": "pnpm lint && pnpm typecheck && pnpm test:unit",
     "typecheck": "pnpm --filter \"./packages/*\" build && pnpm -r typecheck",
     "lint": "biome lint --error-on-warnings . && pnpm check:versions && pnpm check:boundaries",
     "check:boundaries": "node scripts/architecture/check-module-boundaries.mjs",
@@ -19,6 +20,7 @@
     "test:integration": "pnpm --filter @mirabase/engine test",
     "test:stack:up": "docker compose -f docker-compose.test.yml -p mirabase-test up -d --wait",
     "test:stack:down": "docker compose -f docker-compose.test.yml -p mirabase-test down --volumes",
+    "dev": "bash scripts/dev/stack.sh dev",
     "dev:stack": "bash scripts/dev/stack.sh up",
     "dev:stack:down": "bash scripts/dev/stack.sh down",
     "env:reference": "node scripts/quality/env-reference.mjs"

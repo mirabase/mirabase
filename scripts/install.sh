@@ -251,6 +251,7 @@ main() {
     use_published_image
   fi
 
+  warn_blocked_port
   say "Starting the starter. The first start downloads the embedding model (610 MiB) once. When it has to build the"
   say "engine image it takes about 6 to 15 minutes, depending on the machine and the network. Later starts take seconds."
   if ! (cd "$dir" && docker compose -f "$COMPOSE_FILE" up -d --wait ${build:+"$build"} </dev/null); then
@@ -283,6 +284,19 @@ main() {
     say ""
     say "  ./scripts/setup-models.sh"
   fi
+}
+
+warn_blocked_port() {
+  # The port the starter publishes: MIRABASE_PORT in this shell, else in the install's `.env`, else 4010. A port on
+  # fetch's list of refused ports works with curl and fails in browsers and Node.js (scripts/lib/fetch-ports.sh).
+  port=${MIRABASE_PORT:-}
+  if [ -z "$port" ] && [ -f "$dir/.env" ]; then
+    port=$(sed -n 's/^[[:space:]]*MIRABASE_PORT[[:space:]]*=[[:space:]]*//p' "$dir/.env" | tail -n 1 | tr -d "\"'\r")
+  fi
+  [ -n "$port" ] && [ -f "$dir/scripts/lib/fetch-ports.sh" ] || return 0
+  # shellcheck source=lib/fetch-ports.sh
+  . "$dir/scripts/lib/fetch-ports.sh"
+  if fetch_blocked_port "$port"; then say "Warning: $(fetch_blocked_port_advice "$port" MIRABASE_PORT)"; fi
 }
 
 choose_models() {

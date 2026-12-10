@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One command for a local `/v2` developer API on your machine.
 #
+#   pnpm dev                # = scripts/dev/stack.sh dev    (the stack below, plus the engine and the console reloading on change)
 #   pnpm dev:stack          # = scripts/dev/stack.sh up
 #   pnpm dev:stack:down     # = scripts/dev/stack.sh down   (stops the engine, deletes the containers and their data)
 #   scripts/dev/stack.sh status | env
@@ -353,10 +354,59 @@ print_env() {
   echo "export MIRABASE_API_KEY=$(key_from_bootstrap)"
 }
 
+# `pnpm dev`: everything for working on the code, in the foreground, restarting on change.
+#   - the stack of `up` (containers, migrations, tenant and key);
+#   - the engine, restarted whenever the compiler writes a changed file (tsc --watch, then node --watch);
+#   - the console with hot reload at http://127.0.0.1:$CONSOLE_PORT: Vite serves the local edition, and a `mirabase web`
+#     built from this checkout holds the key and forwards its requests (apps/developer-console/vite.config.ts).
+# Ctrl-C stops the three processes; the containers and the data stay (`pnpm dev:stack:down` removes them).
+# A change under packages/ needs that package rebuilt (`pnpm --filter "./packages/*" build`); the engine then restarts.
+CONSOLE_PORT=${MIRABASE_DEV_CONSOLE_PORT:-4380}
+WEB_PORT=${MIRABASE_DEV_WEB_PORT:-4381}
+
+# Stops every process started below the given one (npm starts Vite, pnpm starts tsc), deepest first.
+kill_tree() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; kill "$child" 2>/dev/null || true; done
+}
+
+dev() {
+  up
+  stop_engine
+  local key; key=$(key_from_bootstrap)
+  trap 'trap - INT TERM EXIT; kill_tree $$; wait 2>/dev/null; say "stopped; the containers and the data stay (pnpm dev:stack:down removes them)"' INT TERM EXIT
+
+  say "watching the engine source (compiler output: .dev-stack/tsc.log)"
+  (cd "$ENGINE" && exec pnpm exec tsc -p tsconfig.json --watch --preserveWatchOutput) >"$STATE/tsc.log" 2>&1 &
+  run_engine_env node --watch-path=dist --watch-preserve-output dist/developer-server.js 2>&1 | sed -u 's/^/[engine] /' &
+
+  if command -v go >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+    check_port_free "$CONSOLE_PORT" "console"
+    check_port_free "$WEB_PORT" "console backend"
+    local console="$ROOT/apps/developer-console"
+    if [ ! -d "$console/node_modules" ]; then
+      say "installing the console's dependencies (npm ci)"
+      (cd "$console" && npm ci --no-audit --no-fund >"$STATE/console-install.log" 2>&1) || { tail -20 "$STATE/console-install.log" >&2; die "npm ci failed in apps/developer-console"; }
+    fi
+    say "building the CLI for the console's backend"
+    (cd "$ROOT/clients/mirabase-cli" && go build -o "$STATE/mirabase" ./cmd/mirabase) || die "go build failed in clients/mirabase-cli"
+    MIRABASE_API_URL="http://127.0.0.1:$PORT" MIRABASE_API_KEY="$key" "$STATE/mirabase" web --addr "127.0.0.1:$WEB_PORT" >"$STATE/web.log" 2>&1 &
+      for _ in $(seq 50); do curl -sf "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1 && break; sleep 0.2; done
+    (cd "$console" && MIRABASE_WEB_URL="http://127.0.0.1:$WEB_PORT" MIRABASE_API_URL="http://127.0.0.1:$PORT" \
+      exec npm run dev:local -- --host 127.0.0.1 --port "$CONSOLE_PORT" --strictPort) 2>&1 | sed -u 's/^/[console] /' &
+      say "console: http://127.0.0.1:$CONSOLE_PORT (reloads when a file under apps/developer-console/src changes)"
+  else
+    say "Go or npm is missing, so the console is not started; the engine still runs and reloads"
+  fi
+  say "engine: http://127.0.0.1:$PORT (restarts when a file under apps/mirabase-engine/src changes). Ctrl-C stops."
+  wait
+}
+
 case "${1:-up}" in
   up) up ;;
+  dev) dev ;;
   down) down ;;
   status) status ;;
   env) print_env ;;
-  *) die "usage: scripts/dev/stack.sh [up|down|status|env]" ;;
+  *) die "usage: scripts/dev/stack.sh [up|dev|down|status|env]" ;;
 esac

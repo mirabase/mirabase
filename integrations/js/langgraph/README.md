@@ -4,7 +4,7 @@ Mirabase for [LangGraph.js](https://docs.langchain.com/oss/javascript/langgraph/
 long-term memory store (`BaseStore`) whose items are versioned JSON files in a Mirabase Space, searchable by meaning
 with no embedder of your own.
 
-Status: `0.11.1`, released with the SDKs under the same version. Tested with `@langchain/langgraph` 1.7.5 and `@langchain/langgraph-checkpoint`
+Status: `0.11.2`, released with the SDKs under the same version. Tested with `@langchain/langgraph` 1.7.5 and `@langchain/langgraph-checkpoint`
 1.2.3 on Node 24. Apache-2.0.
 
 ## Why a package of its own
@@ -15,13 +15,13 @@ package and `@mirabase/sdk`.
 
 ## Install
 
-It is on npm (the SDK and the framework are peer dependencies, so they are named too):
+From 0.11.2 on it is on npm (the SDK and the framework are peer dependencies, so they are named too):
 
 ```sh
 npm install @mirabase/langgraph @mirabase/sdk @langchain/langgraph-checkpoint
 ```
 
-To build it from this checkout instead, see [Develop](../../README.md#develop).
+If 0.11.2 is not on npm yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 

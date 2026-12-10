@@ -9,9 +9,26 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase ist die quelloffene Agentic Dropbox: eine einzige Engine, die KI-Agenten ein Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis gibt.** Sie tritt an die Stelle eines Erinnerungsdienstes, eines Dateispeichers und einer RAG-Pipeline, die miteinander verdrahtet werden müssen. Agenten schreiben Dateien und Gespräche über REST oder MCP. Jeder Schreibvorgang wird versioniert und für die Suche indiziert, und jede extrahierte Erinnerung verweist auf die Dateiversion und den Satz, aus dem sie stammt, und folgt der Datei, wenn sie sich ändert ([Vergleich](https://mirabase.io/compare)).
+**Mirabase ist die quelloffene Agentic Dropbox: eine einzige Engine, die KI-Agenten ein Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis gibt.**
 
-Der Kontext-Compiler liefert innerhalb eines Token-Budgets, was eine Aufgabe braucht: in einem LoCoMo-Test 82% weniger Eingabe-Tokens als bei der Übergabe des gesamten Gesprächs, bei 96% der Genauigkeit ([Benchmarks](#benchmarks)). Mirabase läuft auf deiner eigenen Infrastruktur oder gehostet als [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss).
+<img alt="Der Erinnerungsgraph der Mirabase-Konsole: zuerst der ganze Graph, dann bewegt sich der Zeiger auf die Erinnerung 'The Tern launch is on March 18.' und ihre drei Quelldateien leuchten auf, die Ansicht zoomt an sie heran, ihre Infokarte öffnet sich mit diesen Quellen, und die Ansicht zoomt zurück auf den ganzen Graphen." src="docs/assets/films/console-graph.gif" width="820">
+
+<sub>Der Erinnerungsgraph in der lokalen Konsole (`mirabase web`) mit Beispieldaten eines erfundenen Teams.</sub>
+
+- **Versionierte Dateien.** Agenten schreiben Dateien und Gespräche über REST oder MCP; jede Änderung ist eine Version, die du vergleichen und zurücksetzen kannst.
+- **Extrahiertes Wissen.** Jede Version wird geparst und indiziert, sodass die Suche nach Bedeutung sofort funktioniert.
+- **Erinnerungen mit Herkunft.** Jede Erinnerung nennt die Dateiversion und den Satz, aus dem sie stammt, und folgt der Datei, wenn sie sich ändert.
+- **Kontext-Compiler.** Ein Aufruf liefert innerhalb eines Token-Budgets die Passagen und Erinnerungen, die eine Aufgabe braucht, mit ihren Quellen: in einem LoCoMo-Test 82% weniger Eingabe-Tokens als das gesamte Gespräch, bei 96% seiner Genauigkeit ([Benchmarks](#benchmarks)).
+
+**Auf deinem Rechner ausprobieren** (Docker; der Starter ist zum Ausprobieren, nicht für echte Daten; die Schritte stehen unter [Schnellstart](#schnellstart)):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
+```
+
+Die Suche nach Bedeutung funktioniert sofort; Erinnerungen und Antworten brauchen ein Sprachmodell, das du anbindest: einen API-Schlüssel eines Anbieters oder Ollama.
+
+**Keinen Server betreiben?** Melde dich mit GitHub bei [console.mirabase.io](https://console.mirabase.io) an und nutze [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss). **Für echte Daten auf eigenen Servern:** [Deployment](#deployment).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
@@ -19,21 +36,6 @@ Der Kontext-Compiler liefert innerhalb eines Token-Budgets, was eine Aufgabe bra
 </picture>
 
 <sub>LoCoMo, Claude Haiku antwortet. Mirabase-Kontext: Deep-Stufe, 4.000-Token-Budget. Die Eingabe-Tokens umfassen den vollständigen Antwort-Prompt. Einstellungen und Einschränkungen: [Benchmarks](#benchmarks).</sub>
-
-<table>
-<tr>
-<td width="50%"><img alt="Film: Drei Agenten teilen sich einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei wird auf eine frühere Version zurückgesetzt." src="docs/assets/films/01-file-system.gif" width="380"><br><b>1. Versionierte Dateien</b></td>
-<td width="50%"><img alt="Film: Die optionale Wissenskarte ordnet die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert ein Duplikat und einen abgelösten Vertrag, summiert eine Tabellenspalte ohne Modell und liefert einen Fakt, der auf launch.md in Version 2 verweist." src="docs/assets/films/02-knowledge-base.gif" width="380"><br><b>2. Extrahiertes Wissen</b></td>
-</tr>
-<tr>
-<td width="50%"><img alt="Film: Chatzeilen werden zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; die Bitte, eine Telefonnummer zu vergessen, blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben." src="docs/assets/films/03-memory.gif" width="380"><br><b>3. Erinnerungen mit Herkunft</b></td>
-<td width="50%"><img alt="Film: Eine Aufgabe hat mehr Kontext als ihr Budget von 4.000 Tokens, und POST /v2/retrieval/context stellt innerhalb dieses Budgets ein belegtes Kontextpaket zusammen. Bei LoCoMo, mit Claude Haiku als antwortendem Modell: 5.510 Eingabe-Tokens pro Frage statt 31.299 für das gesamte Gespräch, bei 82,92% Genauigkeit gegenüber 86,10%." src="docs/assets/films/04-context-compiler.gif" width="380"><br><b>4. Kontext-Compiler</b></td>
-</tr>
-<tr>
-<td width="50%"><img alt="Film: launch.md wird in Version 1 geschrieben und ist sofort durchsuchbar; Fakten und Erinnerungen werden extrahiert, jeweils mit Verweis auf Version 1. Wird Freitag in Montag geändert, wandert die unveränderte Erinnerung auf Version 2 und die zum Freitag wird ersetzt, sodass die Antwort auf die Frage, wann wir ausliefern, Montag lautet, mit Verweis auf launch.md in Version 2." src="docs/assets/films/05-files-to-memory.gif" width="380"><br><b>Warum Dateien den Kern bilden</b></td>
-<td width="50%"><img alt="Terminal-Aufzeichnung: Die Demo schreibt eine Datei, bearbeitet sie mit If-Match, zeigt beide Versionen, listet die aus der bearbeiteten Version extrahierten Erinnerungen auf und beantwortet eine Frage mit Verweis auf diese Version." src="docs/assets/demo.gif" width="380"><br><b>Die Starter-Demo</b></td>
-</tr>
-</table>
 
 ## Inhalt
 
@@ -88,6 +90,8 @@ Die Clients funktionieren mit beiden. Ohne die Adresse deiner Engine verbinden s
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`, für deine eigene Engine zusätzlich `MIRABASE_API_URL` ([Im Code verwenden](#im-code-verwenden)) |
 | CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS oder Linux; `MIRABASE_API_KEY`, für deine eigene Engine zusätzlich `MIRABASE_API_URL` ([CLI](docs/sdks.md#cli)) |
 
+Um Dateien, Versionen und Erinnerungen im Browser anzusehen, installiere die CLI und führe `mirabase web --open` in der Shell aus, in die du API-Adresse und Schlüssel geladen hast ([die Konsole](docs/sdks.md#the-console)).
+
 <details><summary>① Von Claude Code oder Codex einrichten lassen</summary>
 
 Öffne Claude Code oder Codex in einem leeren Verzeichnis und füge diesen Prompt ein:
@@ -129,6 +133,8 @@ cd mirabase
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
+
+<img alt="Terminal-Aufzeichnung: Die Demo schreibt eine Datei, bearbeitet sie mit If-Match, zeigt beide Versionen, listet die aus der bearbeiteten Version extrahierten Erinnerungen auf und beantwortet eine Frage mit Verweis auf diese Version." src="docs/assets/demo.gif" width="820">
 
 Der erste Start lädt das Engine-Image (etwa eine Minute, je nach Netzwerk) und einmalig ein kleines Embedding-Modell (610 MiB), sodass die Suche ohne Schlüssel nach Bedeutung sortiert. Spätere Starts dauern Sekunden. Verbinde danach **einen Agenten** oder [verwende die SDKs](#im-code-verwenden).
 
@@ -265,7 +271,7 @@ Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit 
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript-SDK](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python-SDK](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.1` | [Go-SDK](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.2` | [Go-SDK](docs/sdks.md#go) |
 | CLI (macOS, Linux) | `brew install mirabase/tap/mirabase` oder `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 Die Clients lesen Adresse und Schlüssel aus `MIRABASE_API_URL` und `MIRABASE_API_KEY`; die `eval`-Zeile im [Schnellstart](#schnellstart) lädt sie für den Starter. Ohne `MIRABASE_API_URL` verbinden sie sich mit Mirabase Cloud und brauchen dann einen Schlüssel für Mirabase Cloud.
@@ -359,7 +365,8 @@ Die Request-Bodys unterscheiden sich je nach Operation: Die Suche nimmt `query`,
 
 | Du willst | Starte mit |
 | --- | --- |
-| Einer längeren Schritt-für-Schritt-Anleitung folgen | [docs/quickstart.md](docs/quickstart.md): eine Datei schreiben, sie sicher bearbeiten, ihre Historie lesen, auf einem Branch arbeiten, suchen, eine Frage stellen |
+| Die ersten Aufrufe mit TypeScript, Python oder curl machen | [docs/quickstart.md](docs/quickstart.md): eine Datei schreiben, sie per Suche finden, eine Antwort erhalten, die diese Datei als Quelle nennt, einen Agenten über MCP anbinden |
+| Einer längeren Schritt-für-Schritt-Anleitung folgen | [docs/walkthrough.md](docs/walkthrough.md): eine Datei schreiben, sie sicher bearbeiten, ihre Historie lesen, auf einem Branch arbeiten, suchen, eine Frage stellen |
 | Mirabase auf eigener Infrastruktur betreiben | [Self-Hosting](docs/self-hosting.md) |
 | Von Mem0, Zep oder Letta umziehen | [@mirabase/migrate](integrations/migrate/) (frühes Stadium), das JSON importiert, das du aus diesen Diensten exportiert oder gespeichert hast |
 | Zwischen Mirabase Cloud und dem eigenen Server umziehen | Dateien ziehen mit Export und Import eines Space um, Erinnerungen und Versionsverlauf nicht ([was umzieht](docs/editions.md#moving-data-between-deployments); [was noch nicht getestet ist](#was-noch-fehlt)) |
@@ -368,38 +375,68 @@ Die Request-Bodys unterscheiden sich je nach Operation: Die Suche nimmt `query`,
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Die vier Schichten eines Space: Ein Agent schreibt Dateien und Gespräche; sie werden als versionierte Dateien gespeichert, zu Wissen geparst und indiziert und in Erinnerungen überführt, die auf eine Dateiversion und einen Satz verweisen; der Kontext-Compiler greift auf alle drei zurück und liefert pro Aufgabe ein belegtes Kontextpaket innerhalb eines Token-Budgets." src="docs/assets/layers-light.svg" width="680">
+  <img alt="Die drei Schichten eines Space und der Kontext-Compiler: Ein Agent schreibt Dateien und Gespräche; sie werden als versionierte Dateien gespeichert, zu Wissen geparst und indiziert und in Erinnerungen überführt, die auf eine Dateiversion und einen Satz verweisen; der Kontext-Compiler greift auf alle drei zurück und liefert pro Aufgabe ein belegtes Kontextpaket innerhalb eines Token-Budgets." src="docs/assets/layers-light.svg" width="680">
 </picture>
 
-Ein Space enthält vier Schichten über denselben Daten, die jeweils aufeinander aufbauen.
+Ein Space enthält drei Schichten über denselben Daten, die jeweils aufeinander aufbauen. Der Kontext-Compiler liest aus allen dreien und liefert pro Aufgabe ein belegtes Paket.
 
-<details><summary>1. Versionierte Dateien</summary>
+### 1. Versionierte Dateien
 
-Agenten schreiben Dateien über den Pfad. Jede Änderung erzeugt eine unveränderliche Version, und ein Space hat außerdem Branches und einen Papierkorb. Im Film teilen sich drei Agenten einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei kehrt zu einer früheren Version zurück.
+<img alt="Film: Drei Agenten teilen sich einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei wird auf eine frühere Version zurückgesetzt." src="docs/assets/films/01-file-system.gif" width="820">
 
-</details>
+Agenten schreiben Dateien über den Pfad. Jede Änderung erzeugt eine unveränderliche Version, und ein Space hat außerdem Branches und einen Papierkorb.
 
-<details><summary>2. Extrahiertes Wissen</summary>
+<details><summary>Was der Film zeigt</summary>
 
-Jede Version wird geparst, in Chunks zerlegt und für Volltext- und Vektorsuche indiziert, einschließlich Tabellen. Im Film ordnet die optionale Wissenskarte (standardmäßig ausgeschaltet) die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert eine doppelte Datei und einen abgelösten Vertrag und summiert eine Tabellenspalte ohne Modell.
-
-</details>
-
-<details><summary>3. Erinnerungen mit Herkunft</summary>
-
-Fakten aus Dateien und Gesprächen werden zu Erinnerungen, jeweils mit Verweis auf eine Dateiversion und einen Satz. Im Film werden Chatzeilen zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; das Vergessen einer Telefonnummer blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben.
+Im Film teilen sich drei Agenten einen Space, jeder mit eigenem Schlüssel und eigener Rolle. Der Coding-Agent schreibt Code direkt, die Planänderung des Recherche-Agenten wartet auf Freigabe, jede Änderung landet im Change Feed, und eine Datei kehrt zu einer früheren Version zurück.
 
 </details>
 
-<details><summary>4. Kontext-Compiler</summary>
+### 2. Extrahiertes Wissen
 
-Ein einziger Aufruf liefert für eine Aufgabe ein belegtes Paket aus allen drei Schichten, erneut gegen die Zugriffsrechte des Aufrufers geprüft und auf ein Token-Budget zugeschnitten. Im Film hat eine Aufgabe mehr Kontext als ihr Budget von 4.000 Tokens, und `POST /v2/retrieval/context` stellt innerhalb dieses Budgets ein Paket zusammen. Die gemessenen Token-Einsparungen stehen unter [Benchmarks](#benchmarks).
+<img alt="Film: Die optionale Wissenskarte ordnet die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert ein Duplikat und einen abgelösten Vertrag, summiert eine Tabellenspalte ohne Modell und liefert einen Fakt, der auf launch.md in Version 2 verweist." src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+Jede Version wird geparst, in Chunks zerlegt und für Volltext- und Vektorsuche indiziert, einschließlich Tabellen.
+
+<details><summary>Was der Film zeigt</summary>
+
+Im Film ordnet die optionale Wissenskarte (standardmäßig ausgeschaltet) die Fakten eines Space nach Themen, verknüpft Dateien, die dieselben Personen und Unternehmen nennen, markiert eine doppelte Datei und einen abgelösten Vertrag und summiert eine Tabellenspalte ohne Modell.
 
 </details>
 
-<details><summary>Warum Dateien den Kern bilden</summary>
+### 3. Erinnerungen mit Herkunft
 
-Mirabase behandelt die Quelldateien als einzige verbindliche Grundlage und leitet daraus Versionen, Suchpassagen und Erinnerungen ab. Wird in `launch.md` aus "Friday" "Monday", wandern Erinnerungen mit unverändertem Quellensatz sofort auf die neue Version; Erinnerungen zum bearbeiteten Satz werden neu extrahiert und in einer einzigen Transaktion ersetzt oder nach einer Übergangsfrist (standardmäßig 6 Stunden) ausgemustert, falls keine Aktualisierung eintrifft. Das Löschen einer Datei blendet ihre Erinnerungen aus, das Wiederherstellen bringt sie zurück, und das endgültige Löschen entfernt sie, sofern keine andere Quelle sie noch belegt.
+<img alt="Film: Chatzeilen werden zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; die Bitte, eine Telefonnummer zu vergessen, blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben." src="docs/assets/films/03-memory.gif" width="820">
+
+Fakten aus Dateien und Gesprächen werden zu Erinnerungen, jeweils mit Verweis auf eine Dateiversion und einen Satz.
+
+<details><summary>Was der Film zeigt</summary>
+
+Im Film werden Chatzeilen zu Erinnerungen, die ihre Quelle zitieren. Nach einem Umzug von Berlin nach Lissabon bleibt die Berlin-Erinnerung in der Historie, und Lesezugriffe liefern Lissabon; das Vergessen einer Telefonnummer blendet sie widerrufbar aus; eine neue Sitzung nutzt die gespeicherten Vorlieben.
+
+</details>
+
+### Kontext-Compiler
+
+<img alt="Film: Eine Aufgabe hat mehr Kontext als ihr Budget von 4.000 Tokens, und POST /v2/retrieval/context stellt innerhalb dieses Budgets ein belegtes Kontextpaket zusammen. Bei LoCoMo, mit Claude Haiku als antwortendem Modell: 5.510 Eingabe-Tokens pro Frage statt 31.299 für das gesamte Gespräch, bei 82,92% Genauigkeit gegenüber 86,10%." src="docs/assets/films/04-context-compiler.gif" width="820">
+
+Ein einziger Aufruf liefert für eine Aufgabe ein belegtes Paket aus allen drei Schichten, erneut gegen die Zugriffsrechte des Aufrufers geprüft und auf ein Token-Budget zugeschnitten.
+
+<details><summary>Was der Film zeigt</summary>
+
+Im Film hat eine Aufgabe mehr Kontext als ihr Budget von 4.000 Tokens, und `POST /v2/retrieval/context` stellt innerhalb dieses Budgets ein Paket zusammen. Die gemessenen Token-Einsparungen stehen unter [Benchmarks](#benchmarks).
+
+</details>
+
+### Warum Dateien den Kern bilden
+
+<img alt="Film: launch.md wird in Version 1 geschrieben und ist sofort durchsuchbar; Fakten und Erinnerungen werden extrahiert, jeweils mit Verweis auf Version 1. Wird Freitag in Montag geändert, wandert die unveränderte Erinnerung auf Version 2 und die zum Freitag wird ersetzt, sodass die Antwort auf die Frage, wann wir ausliefern, Montag lautet, mit Verweis auf launch.md in Version 2." src="docs/assets/films/05-files-to-memory.gif" width="820">
+
+Mirabase behandelt die Quelldateien als einzige verbindliche Grundlage und leitet daraus Versionen, Suchpassagen und Erinnerungen ab.
+
+<details><summary>Was mit Erinnerungen geschieht, wenn eine Datei bearbeitet, gelöscht oder endgültig gelöscht wird</summary>
+
+Wird in `launch.md` aus "Friday" "Monday", wandern Erinnerungen mit unverändertem Quellensatz sofort auf die neue Version; Erinnerungen zum bearbeiteten Satz werden neu extrahiert und in einer einzigen Transaktion ersetzt oder nach einer Übergangsfrist (standardmäßig 6 Stunden) ausgemustert, falls keine Aktualisierung eintrifft. Das Löschen einer Datei blendet ihre Erinnerungen aus, das Wiederherstellen bringt sie zurück, und das endgültige Löschen entfernt sie, sofern keine andere Quelle sie noch belegt.
 
 </details>
 
@@ -417,6 +454,8 @@ Informationen zum Lebenszyklus einer Erinnerung vom Schreiben bis zum Vergessen,
 
 ## Warum Mirabase
 
+Mirabase tritt an die Stelle eines Erinnerungsdienstes, eines Dateispeichers und einer RAG-Pipeline, die miteinander verdrahtet werden müssen ([Vergleich](https://mirabase.io/compare)).
+
 <details><summary>Vier Gründe für Mirabase</summary>
 
 - **Dateien mit Historie.** Jede Änderung erzeugt eine unveränderliche Version, die sich auflisten, vergleichen und zurücksetzen lässt – zusammen mit Branches, Snapshots und einem Papierkorb. Mirabase parst Text, Markdown, PDF, Office-Dokumente und Webseiten sowie Bilder und Audio, wenn du OCR und Transkription konfigurierst.
@@ -428,15 +467,7 @@ Informationen zum Lebenszyklus einer Erinnerung vom Schreiben bis zum Vergessen,
 
 ## Benchmarks
 
-LoCoMo, 1.540 Fragen:
-
-| System | Genauigkeit |
-| --- | --- |
-| Mirabase (ältere v1-API, selbst ausgeführt) | 82,21% |
-| MemOS | 80,76% |
-| Mem0 | 64,20% |
-
-Alle drei Systeme liefen im selben Evaluations-Framework (EverOS) mit demselben Antwortmodell, gpt-4.1-mini, und wurden von gpt-4o-mini bewertet (bei MemOS und Mem0 gemittelt mit zwei weiteren Bewertungsmodellen). Einstellungen und Einschränkungen: [docs/benchmarks.md](docs/benchmarks.md).
+Zwei Messungen auf LoCoMo: mit der aktuellen API Eingabe-Tokens und Genauigkeit im Vergleich dazu, dem Modell das ganze Gespräch zu geben (das Diagramm oben); mit der älteren v1-API die Genauigkeit im Vergleich zu MemOS und Mem0: 82,21%, 80,76% und 64,20%.
 
 <details><summary>Eingabe-Tokens</summary>
 
@@ -451,11 +482,51 @@ Die Eingabe-Tokens umfassen den vollständigen Antwort-Prompt: Anweisungen, Frag
 
 </details>
 
+<details><summary>Genauigkeit im Vergleich zu MemOS und Mem0 (ältere v1-API)</summary>
+
+LoCoMo, 1.540 Fragen:
+
+| System | Genauigkeit |
+| --- | --- |
+| Mirabase (ältere v1-API, selbst ausgeführt) | 82,21% |
+| MemOS | 80,76% |
+| Mem0 | 64,20% |
+
+Alle drei Systeme liefen im selben Evaluations-Framework (EverOS) mit demselben Antwortmodell, gpt-4.1-mini, und wurden von gpt-4o-mini bewertet (bei MemOS und Mem0 gemittelt mit zwei weiteren Bewertungsmodellen). Einstellungen und Einschränkungen: [docs/benchmarks.md](docs/benchmarks.md).
+
+</details>
+
 ## Deployment
 
-Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie unterscheiden sich nur bei Treibern und Replikatzahlen. Auf einem einzelnen Rechner richtet `./scripts/self-host.sh up` den vollständigen Stack mit Docker Compose in einem Befehl ein und startet ihn. Die Compose-Dateien, das Helm-Chart und die AWS-Vorlage starten standardmäßig das veröffentlichte Engine-Image; ein [aus diesem Checkout gebautes Image](docs/self-hosting.md#build-the-image) lässt sich ebenfalls verwenden.
+Für echte Daten nutze den Stack für einen Rechner: die Engine mit Datenbank, Vektorindex und Objektspeicher, eingerichtet von einem Skript. Läuft der Starter, beende ihn vorher (`docker compose -f compose.quickstart.yml down` in seinem Verzeichnis behält seine Daten): beide nutzen Port 4010. Aus einem Klon oder aus dem `mirabase`-Verzeichnis, das du schon hast (dann die erste Zeile überspringen):
 
-<details><summary>Die vier Bereitstellungsarten im Vergleich</summary>
+```bash
+git clone https://github.com/mirabase/mirabase.git && cd mirabase
+./scripts/self-host.sh up
+./scripts/self-host.sh models
+eval "$(./scripts/self-host.sh client-env)"
+mirabase web --open
+```
+
+1. `./scripts/self-host.sh up` erzeugt die Geheimnisse, startet den Stack und speichert den Root-Schlüssel. Der erste Start lädt das Engine-Image und ein Embedding-Modell mit 610 MiB herunter. Für eine Domain mit automatischem HTTPS trage `MIRABASE_DOMAIN` vor diesem ersten `up` in `.env` ein (siehe Produktion unten).
+2. `./scripts/self-host.sh models` richtet ein Modell für Erinnerungen und Antworten ein: exportiere vorher einen Anbieterschlüssel (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) oder starte Ollama. Es fragt, bevor es etwas ändert; die Suche nach Bedeutung funktioniert auch ohne.
+3. `eval "$(./scripts/self-host.sh client-env)"` lädt die API-Adresse und den Root-Schlüssel in diese Shell, für die CLI und die SDKs. Der Root-Schlüssel darf alles: verwalte Mirabase in dieser Shell und gib jedem Agenten einen eigenen Schlüssel (siehe Produktion unten).
+4. `mirabase web --open` startet die Konsole unter `http://127.0.0.1:4011` auf dem Rechner, auf dem du es ausführst, und öffnet sie im Browser: Dateien und ihre Versionen, Erinnerungen und ihre Quellen, was ein Agent zu einer Frage bekommt, Schlüssel und die Verarbeitungswarteschlange. Installiere vorher die CLI: `brew install mirabase/tap/mirabase` oder `npm install -g @mirabase/cli`. Läuft die Engine auf einem Server, führe es auf deinem eigenen Rechner mit der API-Adresse des Servers und einem Schlüssel aus.
+
+Nur ausprobieren? Der Starter unter [Schnellstart](#schnellstart) braucht einen Befehl, ist aber nicht für echte Daten gedacht. `./scripts/self-host.sh doctor` prüft jederzeit Voraussetzungen, Container und Modelle ([Selbst hosten](docs/self-hosting.md#docker-compose-one-machine)).
+
+<details><summary>Produktion: Domain mit TLS, Schlüssel, Backups und Upgrades</summary>
+
+- **Eine Domain mit automatischen Zertifikaten:** Lass den Namen auf diesen Rechner zeigen, öffne die Ports 80 und 443 und trage `MIRABASE_DOMAIN` vor dem ersten `up` in `.env` ein; ein mitgelieferter Proxy holt die Zertifikate ([wie](docs/self-hosting.md#docker-compose-one-machine)).
+- **Ein Schlüssel pro Agent:** Gib nie den Root-Schlüssel an einen Agenten; gib jedem einen Schlüssel, der auf seine Spaces beschränkt ist ([docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key), [Schlüssel](docs/self-hosting.md#keys)).
+- **Backups und Upgrades:** `./scripts/self-host.sh backup` und `restore`; für ein Upgrade sichern, den Checkout aktualisieren und `docker compose up -d --wait` ausführen ([Backups](docs/self-hosting.md#backups), [Upgrades](docs/self-hosting.md#upgrading)).
+- **Dimensionierung und Skalierung:** [Dimensionierung](docs/self-hosting.md#sizing), [Skalierung](docs/self-hosting.md#scaling).
+
+</details>
+
+<details><summary>Kubernetes und AWS: die vier Bereitstellungsarten im Vergleich</summary>
+
+Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie unterscheiden sich nur bei Treibern und Replikatzahlen. Auf einem einzelnen Rechner richtet `./scripts/self-host.sh up` den vollständigen Stack mit Docker Compose in einem Befehl ein und startet ihn. Die Compose-Dateien, das Helm-Chart und die AWS-Vorlage starten standardmäßig das veröffentlichte Engine-Image; ein [aus diesem Checkout gebautes Image](docs/self-hosting.md#build-the-image) lässt sich ebenfalls verwenden.
 
 | | Starter | Ein Rechner | Kubernetes | AWS |
 |---|---|---|---|---|
@@ -495,6 +566,8 @@ Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mir
 
 ## Integrationen
 
+MCP für Coding-Agenten, SDKs für TypeScript, Python und Go, eine CLI und Adapter für Agenten-Frameworks in TypeScript und Python.
+
 <details><summary>Clients, SDKs, Frameworks und Beispiele</summary>
 
 | Kategorie | Enthalten |
@@ -524,9 +597,17 @@ Oder lade das Archiv für deine Plattform von der [Release-Seite auf GitHub](htt
 
 ## Mirabase erweitern
 
+Erweitere Mirabase über die API, den MCP-Server, Skills, den Change Feed und Webhooks oder ein Plugin für Modellanbieter. Um am Code selbst zu arbeiten oder einen Skill, einen Modellanbieter, ein MCP-Tool oder einen Dateiparser hinzuzufügen, beginne mit [docs/develop.md](docs/develop.md).
+
+<details><summary>Erweiterungspunkte und Anleitungen</summary>
+
 Mirabase lässt sich erweitern über die HTTP-API (`/v2`, beschrieben durch `GET /v2/openapi.yaml` und für Agenten durch `GET /llms.txt`), den MCP-Server (`/mcp`, mit Toolsets und einer kleineren Oberfläche unter `/mcp/lean`), in einem Space abgelegte Skills, das Claude-Code-Plugin ([mirabase/skills](https://github.com/mirabase/skills), Einrichtung in [docs/mcp.md](docs/mcp.md#claude-code)), den Change Feed und Webhooks sowie Plugins für Modellanbieter ([docs/providers.md](docs/providers.md)). [docs/architecture.md](docs/architecture.md#extending-mirabase) enthält die Anleitungen und nennt, was noch nicht erweiterbar ist.
 
+</details>
+
 ## Was noch fehlt
+
+Was heute fehlt oder noch nicht getestet ist, damit du es einplanen kannst.
 
 <details><summary>Was heute noch fehlt</summary>
 
@@ -553,7 +634,13 @@ Sag uns, was als Nächstes kommen soll. Die öffentliche Roadmap unter [mirabase
 
 ## Mitwirken
 
+Pull Requests sind willkommen: Beginne mit [CONTRIBUTING.md](CONTRIBUTING.md).
+
+<details><summary>Wie Beiträge geprüft werden und wo du anfangen kannst</summary>
+
 Pull Requests sind willkommen. Vorerst übernimmt ein Maintainer einen genehmigten Pull Request und schließt ihn mit dem Label `landed`; du wirst als Co-Autor genannt ([warum](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). In [CONTRIBUTING.md](CONTRIBUTING.md) findest du, [wo Hilfe am meisten gebraucht wird](CONTRIBUTING.md#where-help-is-most-wanted), was wir nicht annehmen, die Einrichtung, auszuführende Tests und den Review-Ablauf; [triage.md](docs/community/triage.md) sagt, wie schnell Issues und Pull Requests eine Antwort bekommen. Wenn du Claude Code oder Codex nutzt, liest das Tool [AGENTS.md](AGENTS.md): Beschreibe, was du umsetzen möchtest, und es arbeitet auf Basis von Struktur, Befehlen und Regeln dieses Repositorys.
+
+</details>
 
 ## Community
 

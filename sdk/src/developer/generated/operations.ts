@@ -1,5 +1,5 @@
 // Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-// spec sha256 c40e571823e7e8031d7af4e280c6be2fae7508fa85c572da41272a8fdd3c0441
+// spec sha256 9af8bf97ea823fc76159438c476ce3993476d17b013f1204b946c462ab9e469b
 // overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 import type { RawResponse, RequestOptions, SendOperation } from "../http.js";
 import type { components, operations as Ops } from "./schema.js";
@@ -12,6 +12,8 @@ export const operationMeta = {
   ApiKeys_rotate: {"id":"ApiKeys_rotate","method":"POST","path":"/v2/api-keys/{key_id}/rotate","stage":"live","idempotencyKey":true,"bodyKind":"none","responseKind":"json"},
   Audit_events: {"id":"Audit_events","method":"GET","path":"/v2/audit/events","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Billing_balance: {"id":"Billing_balance","method":"GET","path":"/v2/billing/balance","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
+  Billing_creditNote: {"id":"Billing_creditNote","method":"GET","path":"/v2/billing/refunds/{refund_id}/credit-note","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"raw"},
+  Billing_invoice: {"id":"Billing_invoice","method":"GET","path":"/v2/billing/payments/{payment_id}/invoice","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"raw"},
   Billing_ledger: {"id":"Billing_ledger","method":"GET","path":"/v2/billing/ledger","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Branches_abandon: {"id":"Branches_abandon","method":"DELETE","path":"/v2/spaces/{space_id}/branches/{branch_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Branches_create: {"id":"Branches_create","method":"POST","path":"/v2/spaces/{space_id}/branches","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
@@ -565,6 +567,7 @@ export type SpaceMemoryProgress = components["schemas"]["DevSpaceMemoryProgress"
 export type SpaceProcessing = components["schemas"]["DevSpaceProcessing"];
 export type SpaceProcessingCounts = components["schemas"]["DevSpaceProcessingCounts"];
 export type SpaceProcessingStages = components["schemas"]["DevSpaceProcessingStages"];
+export type SpaceReembedding = components["schemas"]["DevSpaceReembedding"];
 export type SpaceRef = components["schemas"]["DevSpaceRef"];
 export type SpaceRole = components["schemas"]["DevSpaceRole"];
 export type SpaceUsageFigure = components["schemas"]["DevSpaceUsageFigure"];
@@ -707,6 +710,28 @@ export class DeveloperOperations {
    */
   billingBalance(input: { headers?: NonNullable<Ops["Billing_balance"]["parameters"]["header"]> } = {}, options?: RequestOptions): Promise<Ops["Billing_balance"]["responses"][200]["content"]["application/json"]> {
     return this.send(operationMeta.Billing_balance, input, options) as Promise<Ops["Billing_balance"]["responses"][200]["content"]["application/json"]>;
+  }
+
+  /**
+   * The payment provider's credit note for one of the account's refunds, as a PDF download (`receipt_url` of a
+   * `refund` ledger entry links it). Same access and errors as the invoice; 404 `not_found` for a refund that is not
+   * on this account's ledger. Only on deployments that sell tokens; elsewhere 404.
+   * `GET /v2/billing/refunds/{refund_id}/credit-note`
+   */
+  billingCreditNote(input: { pathParams: NonNullable<Ops["Billing_creditNote"]["parameters"]["path"]>; headers?: NonNullable<Ops["Billing_creditNote"]["parameters"]["header"]> }, options?: RequestOptions): Promise<RawResponse> {
+    return this.send(operationMeta.Billing_creditNote, input, options) as Promise<RawResponse>;
+  }
+
+  /**
+   * The payment provider's invoice for one of the account's payments, as a PDF download (`receipt_url` of a paid
+   * purchase links it). The provider is the Merchant of Record: it issues the invoice and also emails it to the buyer.
+   * Same access as the balance. 404 `not_found` for a payment that is not this account's paid purchase (whoever's it
+   * is), 404 `receipt_not_available` when the provider has no invoice for it yet, 503 `payment_provider_unavailable`
+   * when the provider cannot be reached or does not return a PDF. Only on deployments that sell tokens; elsewhere 404.
+   * `GET /v2/billing/payments/{payment_id}/invoice`
+   */
+  billingInvoice(input: { pathParams: NonNullable<Ops["Billing_invoice"]["parameters"]["path"]>; headers?: NonNullable<Ops["Billing_invoice"]["parameters"]["header"]> }, options?: RequestOptions): Promise<RawResponse> {
+    return this.send(operationMeta.Billing_invoice, input, options) as Promise<RawResponse>;
   }
 
   /**

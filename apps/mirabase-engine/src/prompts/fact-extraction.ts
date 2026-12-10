@@ -94,7 +94,8 @@ export const DEVELOPER_DIRECTIVE_EXTRACTION_RULES = DIRECTIVE_EXTRACTION_RULES
  * “昨天晚上” would become the day before the upload. On the developer API it follows the `DEVELOPER_*` system prompts.
  */
 export const DOCUMENT_MEMORY_RULES = `Document memory: this event is a document the developer stored (a file, a text such as an email, a transcript or meeting notes, or a web page), not a message from the user. memoryConfirmed is true because the developer asked for memories from what they store.
-- Extract the facts the document states about its own subject: the system, product, project, component, organisation or people it names. Make that subject the grammatical subject of the statement, for example "The product cache design sets the Redis TTL to 120 seconds." or "The on-call runbook requires a rollback within 15 minutes."
+- Extract the facts the document states about its own subject: the system, product, project, component, organisation or people it names. Make that subject the grammatical subject of the statement, in the pattern "<the thing the document names> <what the document says about it>."
+- Every name, number and value in a statement must be in this document. Never take a statement, or any part of one, from these instructions.
 - Never phrase a fact as something "the user" (or "用户") did, set, prefers or decided, unless the document explicitly says that its author did it; in that case name the author as the document does.
 - kind profile is only for who a person is: their identity, role or background. A setting, a configured value, or a fact about a system, product, project or document is summary, or decision when the document records a decision; never profile.
 - A dated status or decision keeps its date in the statement when the document gives one.

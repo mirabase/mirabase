@@ -182,6 +182,8 @@ const EXEMPT: Readonly<Record<string, string>> = {
   "POST /v2/operator/queue/tenants/:tenant_id/cancel": "同上，按租户取消排着的任务",
   "POST /v2/operator/queue/tenants/:tenant_id/bump": "同上",
   "POST /v2/operator/queue/tenants/:tenant_id/defer": "同上",
+  "POST /v2/operator/read-keys": "运维接口，只认根租户的 root Key，发运营只读 Key，不碰 Space：`operator-read-key.test.ts`",
+  "DELETE /v2/operator/read-keys/:key_id": "同上，吊销",
   "POST /v2/onboarding/events": "控制台的首次引导，只认会话，只记一行埋点，不碰 Space：`signup-instant.test.ts`",
   "PATCH /v2/spaces/:space_id/memory/settings": "Space 级设置（只在做梦打开时有），只给主人，主人没有范围；不改任何文件",
   "POST /v2/spaces/:space_id/memory/dreams": "只在做梦打开时有；有写入范围或读范围的成员对项目格 403 outside_write_root，见 dreams.test.ts",

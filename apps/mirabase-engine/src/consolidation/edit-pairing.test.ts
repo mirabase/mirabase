@@ -158,6 +158,41 @@ describe("pairUnchangedRestatements: a reworded memory of a sentence the edit di
     ], TEXT)).toEqual(new Map())
   })
 
+  test("a previous quote that still stands inside a sentence the edit extended is a new value, not a restatement", () => {
+    const before = "# Cache\n\nThe Redis cache TTL is 120\nThe invalidation channel is cart-events.\n"
+    const after = "# Cache\n\nThe Redis cache TTL is 1200 seconds\nThe invalidation channel is cart-events.\n"
+    const previous = [
+      fact("r1_ttl", "decision", "The Redis cache TTL is 120.", "The Redis cache TTL is 120"),
+      fact("r1_channel", "decision", "The invalidation channel is cart-events.", "The invalidation channel is cart-events."),
+    ]
+    const fresh = [
+      fact("r2_ttl", "decision", "The Redis cache TTL is 1200 seconds.", "The Redis cache TTL is 1200 seconds"),
+      fact("r2_channel", "decision", "Carts are invalidated over the cart-events channel.", "The invalidation channel is cart-events."),
+    ]
+    // Without the previous text the extended sentence cannot be told from an unchanged one.
+    expect(pairUnchangedRestatements(previous, fresh, after)).toEqual(new Map([["r2_ttl", "r1_ttl"], ["r2_channel", "r1_channel"]]))
+    expect(pairUnchangedRestatements(previous, fresh, after, before)).toEqual(new Map([["r2_channel", "r1_channel"]]))
+    // The same text before and after: nothing changed, everything may pair.
+    expect(pairUnchangedRestatements(previous.slice(1), fresh.slice(1), after, after)).toEqual(new Map([["r2_channel", "r1_channel"]]))
+  })
+
+  test("an untouched sentence keeps its memory when its paragraph was edited, wrapped again or moved", () => {
+    const before = "# Cache\n\nThe Redis cache TTL is 300 seconds. The cache runs in eu-west-1.\n\nThe invalidation channel is cart-events.\n"
+    const previous = [
+      fact("r1_ttl", "decision", "The Redis cache TTL is 300 seconds.", "The Redis cache TTL is 300 seconds."),
+      fact("r1_region", "decision", "The cache runs in eu-west-1.", "The cache runs in eu-west-1."),
+    ]
+    const region = fact("r2_region", "decision", "The cache is hosted in eu-west-1.", "The cache runs in eu-west-1.")
+    const ttl = fact("r2_ttl", "decision", "The Redis cache TTL is 120 seconds.", "The Redis cache TTL is 120 seconds.")
+    // Another sentence of the same line changed.
+    const sameLine = before.replace("300 seconds", "120 seconds")
+    expect(pairUnchangedRestatements(previous, [ttl, region], sameLine, before)).toEqual(new Map([["r2_region", "r1_region"]]))
+    // The paragraph was wrapped at another place, and moved below the other one: no word changed.
+    const wrapped = "# Cache\n\nThe invalidation channel is cart-events.\n\nThe Redis cache TTL is 300 seconds. The cache\nruns in eu-west-1.\n"
+    const rewrapped = fact("r2_region", "decision", "The cache is hosted in eu-west-1.", "The cache runs in eu-west-1.")
+    expect(pairUnchangedRestatements(previous, [rewrapped], wrapped, before)).toEqual(new Map([["r2_region", "r1_region"]]))
+  })
+
   test("kinds must match, and quotes that are not in the text pair nothing", () => {
     const previous = [fact("r1_2", "decision", "Morgan owns the seating chart.", "Morgan owns the seating chart.")]
     expect(pairUnchangedRestatements(previous, [fact("r2_5", "task", "Morgan: seating chart", "Morgan owns the seating chart.")], TEXT)).toEqual(new Map())

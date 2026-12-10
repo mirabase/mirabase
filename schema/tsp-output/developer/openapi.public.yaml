@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Mirabase Developer API
-  version: 0.11.1
+  version: 0.11.2
   description: |-
     Mirabase Developer API: one data model, Entry + immutable Version, reached by path, by id, or
     by meaning.
@@ -40011,6 +40011,7 @@ components:
             quota_exceeded: review_usage
             range_not_satisfiable: fix_request
             rate_limited: wait_and_retry
+            receipt_not_available: retry_later
             request_timeout: retry_later
             deadline_exceeded: retry_later
             reserved_path: choose_another_path
@@ -40180,6 +40181,10 @@ components:
               status:
                 - 404
               description: This view waits for processing.
+            receipt_not_available:
+              status:
+                - 404
+              description: "With prepaid tokens on: the payment provider has no invoice or credit note for this payment or refund yet. Retry later."
             branch_not_found:
               status:
                 - 404
@@ -40575,6 +40580,10 @@ components:
               status:
                 - 503
               description: The answer model is temporarily unavailable.
+            payment_provider_unavailable:
+              status:
+                - 503
+              description: "With prepaid tokens on: the payment provider could not be reached or did not return a usable answer (an invoice that is not a PDF, for one). Retry later."
             object_store_unavailable:
               status:
                 - 503
@@ -46770,6 +46779,12 @@ components:
           allOf:
             - $ref: "#/components/schemas/DevSpaceMemoryProgress"
           description: "Memory extraction, reported apart: an Entry waiting only for it is searchable, not processing."
+        reembedding:
+          allOf:
+            - $ref: "#/components/schemas/DevSpaceReembedding"
+          description: |-
+            Present only while Entries of this Space are embedded again after the embedding model changed. This work is not
+            counted in `counts` or `stages`: the Entries stay `ready` and searchable by words.
         as_of:
           type: string
           format: date-time
@@ -46849,6 +46864,23 @@ components:
           type: integer
           format: int32
       description: Entries that are not ready yet, by step. `enriching` equals `counts.searchable`.
+    DevSpaceReembedding:
+      type: object
+      required:
+        - pending
+        - passages
+      properties:
+        pending:
+          type: integer
+          format: int32
+          description: Entries with at least one passage still to embed. Zero while the pass finishes its last step.
+        passages:
+          type: integer
+          format: int32
+          description: Passages still to embed.
+      description: |-
+        Passages that wait to be embedded again after the deployment's embedding model changed. Search by words finds
+        them meanwhile; search by meaning finds them again when this is done.
     DevSpaceRef:
       type: string
       minLength: 1

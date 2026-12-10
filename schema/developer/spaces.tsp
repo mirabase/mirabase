@@ -43,6 +43,18 @@ namespace MirabaseDev {
     files: "index_only" | "distill";
   }
 
+  /**
+   * Passages that wait to be embedded again after the deployment's embedding model changed. Search by words finds
+   * them meanwhile; search by meaning finds them again when this is done.
+   */
+  model DevSpaceReembedding {
+    /** Entries with at least one passage still to embed. Zero while the pass finishes its last step. */
+    pending: int32;
+
+    /** Passages still to embed. */
+    passages: int32;
+  }
+
   /** Processing progress of a Space. */
   @example(#{
     space_id: "col_01JD2M7QK3",
@@ -78,6 +90,12 @@ namespace MirabaseDev {
 
     /** Memory extraction, reported apart: an Entry waiting only for it is searchable, not processing. */
     memory: DevSpaceMemoryProgress;
+
+    /**
+     * Present only while Entries of this Space are embedded again after the embedding model changed. This work is not
+     * counted in `counts` or `stages`: the Entries stay `ready` and searchable by words.
+     */
+    reembedding?: DevSpaceReembedding;
 
     /** When the numbers were read. */
     as_of: utcDateTime;

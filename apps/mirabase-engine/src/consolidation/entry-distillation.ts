@@ -686,7 +686,9 @@ async function someAsCandidates(engine: Engine, facts: readonly MemoryFactInput[
  * place instead of being retired and created again. The test is kind plus normalized statement; a previous id the batch
  * also uses is not available, and each previous fact is taken at most once.
  *
- * With `restatedIn` (the text of the version being distilled; developer API only, as `keepEditHistory`), a fact that
+ * With `restatedIn` (the text of the version being distilled and, when known, of the version the previous facts came
+ * from, so that a sentence the edit changed is not taken for an unchanged one; developer API only, as
+ * `keepEditHistory`), a fact that
  * rewords a previous fact about sentences that did not change also takes its id (`pairUnchangedRestatements`): a real
  * model rewords every statement when it distils a file again, so after an edit the memories of untouched sentences
  * would otherwise be retired and created again under new ids. Those ids are returned in `restated`: their quotes are
@@ -696,7 +698,7 @@ async function withCarriedIdentities(
   engine: Engine,
   previousIds: readonly string[],
   batch: DurableExtractionBatch,
-  restatedIn?: () => Promise<string | undefined>,
+  restatedIn?: () => Promise<{ readonly text: string; readonly before?: string } | undefined>,
 ): Promise<{ readonly batch: DurableExtractionBatch; readonly restated: ReadonlySet<string> }> {
   const used = new Set(batch.facts.map((fact) => fact.id))
   const free = previousIds.filter((id) => !used.has(id))
@@ -721,10 +723,10 @@ async function withCarriedIdentities(
   const unpaired = batch.facts.filter((fact) => fact.status !== "deleted" && !previousIds.includes(fact.id) && !renamed.has(fact.id))
   const unclaimed = rows.rows.filter((row) => !taken.has(row.id))
   if (restatedIn !== undefined && unpaired.length > 0 && unclaimed.length > 0) {
-    const text = await restatedIn()
-    if (text !== undefined) {
+    const texts = await restatedIn()
+    if (texts !== undefined) {
       const previous = unclaimed.map((row) => ({ id: row.id, kind: row.kind, statement: row.statement, sources: quotedSources(row.sources) }))
-      for (const [newId, oldId] of pairUnchangedRestatements(previous, unpaired, text)) {
+      for (const [newId, oldId] of pairUnchangedRestatements(previous, unpaired, texts.text, texts.before)) {
         renamed.set(newId, oldId)
         restated.add(oldId)
       }
@@ -1006,13 +1008,20 @@ export async function writeEntryDistillation(
   const entry = located.rows[0]
   // Read without a lock, only to carry identities over: the suppression lock must be taken before the ledger row is
   // locked (below), as before. A fact forgotten in between is dropped by the suppression filter whatever id it has.
-  const known = await engine.db.query<{ readonly fact_ids: readonly string[] }>(
-    "SELECT fact_ids FROM entry_distillations WHERE tenant = $1 AND entry_id = $2",
+  const known = await engine.db.query<{ readonly fact_ids: readonly string[]; readonly version_id: string | null }>(
+    "SELECT fact_ids, version_id FROM entry_distillations WHERE tenant = $1 AND entry_id = $2",
     [engine.tenant, input.entryId],
   )
+  const restatedIn = async (): Promise<{ readonly text: string; readonly before?: string } | undefined> => {
+    const text = await versionText(engine, input.versionId)
+    if (text === undefined) return undefined
+    const from = known.rows[0]?.version_id ?? undefined
+    const before = from === undefined || from === input.versionId ? undefined : await versionText(engine, from)
+    return before === undefined ? { text } : { text, before }
+  }
   const carried = await withCarriedIdentities(
     engine, known.rows[0]?.fact_ids ?? [], input.batch,
-    input.keepEditHistory === true ? () => versionText(engine, input.versionId) : undefined,
+    input.keepEditHistory === true ? restatedIn : undefined,
   )
   const batch = input.keepEditHistory === true
     ? await withFreshIdentitiesForRewrites(engine, input.entryId, input.versionId, known.rows[0]?.fact_ids ?? [], carried.batch, carried.restated)

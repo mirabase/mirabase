@@ -13,6 +13,7 @@ import { defaultNoStore } from "./cache-default.js"
 import { developerPublicBaseUrl } from "../requests/developer-public-url.js"
 import { developerDefaultSpace } from "./developer-default-space.js"
 import { assertMetadataScopeRoute } from "./key-metadata-scope.js"
+import { assertOperatorReaderRoute } from "./operator-reader.js"
 import { developerBodyReadTimeout, developerRequestLimit, type DeveloperLimiter } from "./developer-limits.js"
 import { developerErrorRemediation } from "./developer-remediation.js"
 import { createTenantPlanCache } from "../developer-api/plans.js"
@@ -191,6 +192,8 @@ export function registerDeveloperRoutes(
         // A key with a metadata scope may only use allowlisted routes (`key-metadata-scope.ts`); checked before any
         // route reads the body.
         assertMetadataScopeRoute(auth, context.req.method, context.req.path)
+        // An operator read key may only read the operator reports (`operator-reader.ts`).
+        assertOperatorReaderRoute(auth, context.req.method, context.req.path)
         context.set("cloudAuth", pathScopedAuth(auth))
       }
       await next()

@@ -9,7 +9,7 @@ Run Mirabase on your own machine or servers. One container image serves every de
 | [Kubernetes](#kubernetes) | API and worker replicas; the database, vector index and object store you already run; the model endpoints you name | A company with a platform team |
 | [AWS](#aws) | ECS Fargate, RDS PostgreSQL, S3, a load balancer; the model endpoints you name | A team that wants its own AWS account |
 
-Three stacks run on one machine. They use different settings files, and the first two publish the same API port, so run one of them at a time. To use other ports, put `MIRABASE_PORT` (and, for the one-machine stack, `MIRABASE_OBJECTS_PORT`, the object store's published port, before the first `init`, which writes it into `.self-host/engine.env`) in `.env` at the repository root: Compose reads that file on every command and `scripts/self-host.sh` reads it too. A port set only in your shell is lost the next time you run `docker compose up` without it, and the API moves back to 4010 while `client-env` still names the old port. The starter and the one-machine stack read the same `.env`, so to run both at once, start one of them with the port set in the shell instead:
+Three stacks run on one machine. They use different settings files, and the first two publish the same API port, so run one of them at a time. To use other ports, put `MIRABASE_PORT` (and, for the one-machine stack, `MIRABASE_OBJECTS_PORT`, the object store's published port, before the first `init`, which writes it into `.self-host/engine.env`) in `.env` at the repository root: Compose reads that file on every command and `scripts/self-host.sh` reads it too. A port set only in your shell is lost the next time you run `docker compose up` without it, and the API moves back to 4010 while `client-env` still names the old port; `./scripts/self-host.sh doctor` says which of the two its port comes from when they differ. Do not choose one of the [ports that `fetch` refuses](https://fetch.spec.whatwg.org/#port-blocking) (4190, 6000, 6665 to 6669 and 10080 among them): `curl`, Python and Go reach the API there, but browsers and Node.js, and so the console and the TypeScript SDK, fail with `bad port` before they connect. The scripts warn when `MIRABASE_PORT` is one of them. The starter and the one-machine stack read the same `.env`, so to run both at once, start one of them with the port set in the shell instead:
 
 | Stack | Start | API | Settings | Other published ports |
 |---|---|---|---|---|
@@ -286,7 +286,7 @@ The steps below are for the default shape.
 
    ```bash
    REGISTRY=ghcr.io/mirabase
-   TAG=0.11.1
+   TAG=0.11.2
    ```
 
    To run an image you built instead, push it to a registry your cluster can pull from. Build for the architecture of your nodes (`linux/amd64` or `linux/arm64`). For a private registry, create an image pull Secret and add `--set imagePullSecrets[0].name=<secret>` to the install command in step 4.
@@ -429,7 +429,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 
 The load balancer serves HTTPS with the ACM certificate you pass as `CertificateArn`. Without a certificate it serves plain HTTP, which is for evaluation only: API keys and file contents cross the network unencrypted. The stack then refuses the default `AllowedCidr=0.0.0.0/0`; pass your own address range (`AllowedCidr=203.0.113.7/32`).
 
-The template's default `EngineImage` is the published image, `ghcr.io/mirabase/mirabase-engine:0.11.1` (amd64 and arm64); the tasks run on `ARM64` by default (`CpuArchitecture`). To use it, leave `EngineImage` out of the parameters below. To run an image you built instead, push it to an ECR repository in the same account and pass it as `EngineImage`: build for `linux/arm64`, or build for `linux/amd64` and add `CpuArchitecture=X86_64` to the parameters.
+The template's default `EngineImage` is the published image, `ghcr.io/mirabase/mirabase-engine:0.11.2` (amd64 and arm64); the tasks run on `ARM64` by default (`CpuArchitecture`). To use it, leave `EngineImage` out of the parameters below. To run an image you built instead, push it to an ECR repository in the same account and pass it as `EngineImage`: build for `linux/arm64`, or build for `linux/amd64` and add `CpuArchitecture=X86_64` to the parameters.
 
 ```bash
 REGION=${AWS_REGION:-$(aws configure get region)}

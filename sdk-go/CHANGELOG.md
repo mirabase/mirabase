@@ -2,6 +2,12 @@
 
 All notable changes to the Mirabase Go SDK. The version follows the TypeScript and Python SDKs of the same release.
 
+## 0.11.2
+
+- `Entries.ListVersions` lists an Entry's versions (`EntryVersion`), newest first; `Entries.Revert` makes an older
+  version the latest by writing it as a new version, with an optional `If-Match`; `Entries.Restore` brings an Entry
+  back from the trash.
+
 ## 0.11.1
 
 - No changes to the Go SDK. Its version follows the rest of Mirabase, which fixes the starter's scripts, examples and

@@ -19,6 +19,8 @@ test("index status: indexed of all, failed and still-processing counted apart", 
 
 test("the status leads somewhere: failed first, then pending (filtered by the state most of them are in), then context; empty adds a source", () => {
   assert.deepEqual(nextActionOf(indexStatusOf(counts({}))), { kind: "add", label: "overview.next.add" })
+  assert.deepEqual(nextActionOf(indexStatusOf(counts({})), "readable", true), { kind: "link", label: "overview.next.upload", href: "/files" })
+  assert.deepEqual(nextActionOf(indexStatusOf(counts({ ready: 3 })), "readable", true), { kind: "link", label: "overview.next.context", href: "/context" })
   assert.deepEqual(nextActionOf(indexStatusOf(counts({ ready: 3, failed: 1, queued: 2 }))), { kind: "link", label: "overview.next.failed", href: "/files?state=failed" })
   assert.deepEqual(nextActionOf(indexStatusOf(counts({ ready: 3, searchable: 2 })), "searchable"), { kind: "link", label: "overview.next.pending", href: "/files?state=searchable" })
   assert.deepEqual(nextActionOf(indexStatusOf(counts({ ready: 3 }))), { kind: "link", label: "overview.next.context", href: "/context" })

@@ -24,6 +24,7 @@ export {
   DirectoryPrincipalSchema,
   MCP_DELEGATION_ACTIONS,
   McpDelegationActionSchema,
+  OPERATOR_READER_ROLE,
   PrincipalIdSchema,
   TenantIdSchema,
   VerifiedExternalIdentitySchema,

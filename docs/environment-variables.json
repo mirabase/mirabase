@@ -1154,7 +1154,7 @@
       "default": "\"off\""
     },
     "MIRABASE_PORT": {
-      "description": "TCP port the engine HTTP server listens on."
+      "description": "TCP port the engine HTTP server listens on. In the Compose files it is the port published on the host (the engine inside the container stays on 4010). Avoid the ports `fetch` refuses (https://fetch.spec.whatwg.org/#port-blocking; 4190, 6000, 6665–6669 and 10080 among them): browsers and Node.js, and so the console and the TypeScript SDK, fail there with `bad port` while curl works."
     },
     "MIRABASE_PROJECTION_PENDING_REQUEUE_SECONDS": {
       "description": "Seconds a search projection intent may stay pending without a live job before a worker gives it a new one (60–86400, default 300); a dead intent waits six times as long. `0` turns the sweep off. The sweep runs every 30 seconds and reads only the ledger; full reconciliation still handles drift in the index itself.",

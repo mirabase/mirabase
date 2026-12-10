@@ -442,6 +442,52 @@ func TestProxyForwardsAuthAndBlocksNonV2Paths(t *testing.T) {
 	}
 }
 
+// The parts of a large upload go to the engine's local object store through the proxy (the console's page may connect
+// to this server only): PUT to /local-objects/p/<token> is forwarded with its body and type and the part's ETag comes
+// back; any other method, kind of signed URL, deeper path or query is refused before it reaches the engine.
+func TestProxyForwardsLocalUploadParts(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		seen = append(seen, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Content-Type")+" "+string(body))
+		mu.Unlock()
+		w.Header().Set("ETag", `"part-etag"`)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	srv := newTestServer(t, api.New(upstream.URL, "mb_live_test_123"))
+
+	rec := request(srv, http.MethodPut, "/api/mirabase/local-objects/p/eyJrIjoicCJ9.c2ln", "", func(r *http.Request) {
+		r.Body = io.NopCloser(strings.NewReader("part-bytes"))
+		r.ContentLength = int64(len("part-bytes"))
+		r.Header.Set("Content-Type", "application/pdf")
+	})
+	if rec.Code != http.StatusOK || rec.Header().Get("ETag") != `"part-etag"` {
+		t.Fatalf("part PUT: status=%d etag=%q body=%s", rec.Code, rec.Header().Get("ETag"), rec.Body.String())
+	}
+	refused := []struct{ method, target string }{
+		{http.MethodGet, "/api/mirabase/local-objects/p/eyJrIjoicCJ9.c2ln"},
+		{http.MethodPost, "/api/mirabase/local-objects/p/eyJrIjoicCJ9.c2ln"},
+		{http.MethodPut, "/api/mirabase/local-objects/u/eyJrIjoidSJ9.c2ln"},
+		{http.MethodGet, "/api/mirabase/local-objects/d/eyJrIjoiZCJ9.c2ln"},
+		{http.MethodPut, "/api/mirabase/local-objects/p/"},
+		{http.MethodPut, "/api/mirabase/local-objects/p/a/b"},
+		{http.MethodPut, "/api/mirabase/local-objects/p/token?x=1"},
+	}
+	for _, tc := range refused {
+		if rec := request(srv, tc.method, tc.target, "", nil); rec.Code != http.StatusForbidden && rec.Code != http.StatusBadRequest {
+			t.Errorf("%s %s = %d, want a refusal", tc.method, tc.target, rec.Code)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 1 || seen[0] != "PUT /local-objects/p/eyJrIjoicCJ9.c2ln application/pdf part-bytes" {
+		t.Fatalf("the engine saw %q", seen)
+	}
+}
+
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)

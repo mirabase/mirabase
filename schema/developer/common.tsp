@@ -412,6 +412,10 @@ namespace MirabaseDev {
         status: #[404],
         description: "This view waits for processing."
       },
+      receipt_not_available: #{
+        status: #[404],
+        description: "With prepaid tokens on: the payment provider has no invoice or credit note for this payment or refund yet. Retry later."
+      },
       branch_not_found: #{
         status: #[404],
         description: "The branch does not exist."
@@ -806,6 +810,10 @@ namespace MirabaseDev {
         status: #[503],
         description: "The answer model is temporarily unavailable."
       },
+      payment_provider_unavailable: #{
+        status: #[503],
+        description: "With prepaid tokens on: the payment provider could not be reached or did not return a usable answer (an invoice that is not a PDF, for one). Retry later."
+      },
       object_store_unavailable: #{
         status: #[503],
         description: "Object storage is temporarily unavailable."
@@ -936,6 +944,7 @@ namespace MirabaseDev {
         quota_exceeded: "review_usage",
         range_not_satisfiable: "fix_request",
         rate_limited: "wait_and_retry",
+        receipt_not_available: "retry_later",
         request_timeout: "retry_later",
         deadline_exceeded: "retry_later",
         reserved_path: "choose_another_path",

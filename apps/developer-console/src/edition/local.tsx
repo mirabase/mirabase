@@ -92,6 +92,8 @@ export const edition: Edition = {
   Page,
   Onboarding: undefined,
   AgentConnect: LocalAgentConnect,
+  // `mirabase web` forwards with its key: uploads, folders and edits go through it (`local-transport.ts`).
+  fileWrites: true,
   signOut: false,
   accountLabel: localPage.apiUrl.replace(/^https?:\/\//u, ""),
 }

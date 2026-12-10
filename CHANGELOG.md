@@ -23,6 +23,67 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-10
+
+Fixes from an outside review of 0.11.1 on the starter with small local models, and file writes in
+the console.
+
+### Breaking changes
+
+None.
+
+### Migrations
+
+None.
+
+### Added
+
+- `GET /v2/spaces/{space_id}/processing` carries `reembedding` (`pending` Entries and `passages`) while passages of the
+  Space wait to be embedded again after the embedding model changed. Before, only the engine log said when that work
+  was done.
+- Console (`mirabase web`), Files page: upload files with the picker or by dropping them on the list or on a folder
+  row, create a folder, create a text file, and edit a text file of up to 1 MiB. A new file never replaces one that is
+  there (the page offers Replace); an edit is saved only if nobody changed the file since it was opened. Files larger
+  than 16 MiB go up in parts. The actions are disabled with the reason for a key without `knowledge:write`, for a
+  viewer, and outside the key's write root.
+- `mirabase web` forwards `PUT /local-objects/p/<token>` to the engine, so the console can send the parts of a large
+  upload to the local object store. Other methods, other signed URLs, deeper paths and queries are refused.
+- Go SDK: `Entries.ListVersions`, `Entries.Revert` and `Entries.Restore`.
+- Documentation: the pages that are also published on mirabase.io (quickstart, concepts, self-hosting overview, and a
+  new "Develop and extend" page, in English and Chinese) have one source under `docs/`, in a page format
+  `docs/contributing-docs.md` describes. `node scripts/docs/check.mjs` checks that they parse, match in both languages
+  and link to what exists; CI runs it. The curl walk-through moved to `docs/walkthrough.md`.
+- `pnpm dev` starts the development stack and the engine in one command, and `pnpm check` runs lint, typecheck and the
+  unit tests; `CONTRIBUTING.md` names them.
+- A film of the console's memory graph for the README (`docs/assets/films/console-graph.gif` and a still), with the
+  script that records it from a fictional sample Space.
+- `./scripts/self-host.sh doctor`, `up`, `./scripts/setup-models.sh` and `scripts/install.sh` warn when
+  `MIRABASE_PORT` is a port `fetch` refuses (4190, 6000, 10080 and others): browsers and Node.js, and so the console
+  and the TypeScript SDK, fail there with `bad port` while `curl` works. `doctor` also says whether its port comes
+  from the shell or from `.env` when the two differ.
+- `./scripts/setup-models.sh --no-rollback` keeps settings that fail the check.
+
+### Fixed
+
+- **A memory that the file does not support is no longer stored.** With a very small model, a file could be distilled
+  into a confirmed memory that was an example sentence of the extraction prompt ("The product cache design sets the
+  Redis TTL to 120 seconds."). The prompt no longer contains example statements, and every distilled fact is now
+  compared with the text it came from: a fact whose words are not in the source (15% of them with a quote that
+  stands in the text, half without) is dropped and counted in the log line `distill.ungrounded_facts_dropped`. This
+  applies to every model.
+- Memories about different tickets or codes (`NEBULA-77`, `NEBULA-78`) from different conversations are no longer
+  shown as one replacing the other when the model gave them the same generic subject and verb: statements that name
+  different identifiers besides their subject and value are different attributes.
+- `./scripts/setup-models.sh` no longer leaves a wrong key or model name active. It checks the new settings from
+  inside the running engine before it writes anything, and when the check after the restart fails it puts the previous
+  settings file back, restarts with it and exits with a status other than 0 (also when the stack does not start, and
+  when the script is interrupted between the write and the check).
+- An edit that extends a sentence ("the TTL is 120" to "the TTL is 1200 seconds") no longer rewrites the old memory in
+  place under its id: the old value is kept as superseded and linked to the new one, as for any other changed value.
+- Console: Edit on a file's card is offered inside the key's write root (it was disabled for every file when the key
+  had one).
+- `integrations/js/vercel-ai/README.md`: the first example used a `model` it never defined.
+
 ## [0.11.1] - 2026-12-09
 
 Fixes from the first field test of 0.11.0: the engine, the starter's scripts, examples, console and documentation.

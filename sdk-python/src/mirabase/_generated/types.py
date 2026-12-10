@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-# spec sha256 c40e571823e7e8031d7af4e280c6be2fae7508fa85c572da41272a8fdd3c0441
+# spec sha256 9af8bf97ea823fc76159438c476ce3993476d17b013f1204b946c462ab9e469b
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -3408,6 +3408,7 @@ class SpaceProcessing(TypedDict):
     waiting_for_capacity: Required[bool]
     queue_position: NotRequired[int]
     memory: Required[SpaceMemoryProgress]
+    reembedding: NotRequired[SpaceReembedding]
     as_of: Required[str]
 
 
@@ -3428,6 +3429,14 @@ class SpaceProcessingStages(TypedDict):
     extracting: Required[int]
     indexing: Required[int]
     enriching: Required[int]
+
+
+class SpaceReembedding(TypedDict):
+    """Passages that wait to be embedded again after the deployment's embedding model changed. Search by words finds
+    them meanwhile; search by meaning finds them again when this is done.
+    """
+    pending: Required[int]
+    passages: Required[int]
 
 
 SpaceRef: TypeAlias = str

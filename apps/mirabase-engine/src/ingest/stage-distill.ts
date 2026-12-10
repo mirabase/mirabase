@@ -15,6 +15,7 @@ import {
 } from "../adapters/fact-extraction-prompt.js"
 import { attributeSlotsEnabled, directiveMode } from "../memory/capability-switches.js"
 import { DIRECTIVE_KIND, guardDirectiveFacts } from "../memory/directive-guard.js"
+import { withoutUngroundedFacts } from "../consolidation/fact-grounding.js"
 import { readKnownAttributes } from "../memory/attribute-slots.js"
 import { documentLanguage } from "../memory-model/document-language.js"
 import { isFactExtractorConfigured } from "../adapters/llm.js"
@@ -909,7 +910,7 @@ async function planDistill(engine: Engine, scoped: Engine, job: JobRow, row: Dis
   }
   const contentHash = distillationContentHash(row.content ?? "")
   const distilledWrite = (batch: DurableExtractionBatch): DistillWrite => {
-    const extracted = undatedDocumentBatch(document, row, developerBatch(developer, row, batch))
+    const extracted = undatedDocumentBatch(document, row, developerBatch(developer, row, batch, eventText(input.event, Number.MAX_SAFE_INTEGER), row.conversation_review !== null && row.memory_output_language !== null))
     return {
       kind: "write", contentHash, fingerprint,
       batch: userDirectivesOnly(engine, row, row.conversation_review === null && !document ? extracted : withoutModelReviewState(extracted)),
@@ -1186,11 +1187,20 @@ export async function runDistill(engine: Engine, job: JobRow): Promise<void> {
  * dropped (`consolidation/placeholder-facts.ts`). Which values are credentials is decided where text leaves the process
  * (`MIRABASE_ANSWER_MASK_SECRETS`), not by the model. Other deployment modes keep their batches as they are.
  */
-function developerBatch(developer: boolean, row: DistillTargetRow, batch: DurableExtractionBatch): DurableExtractionBatch {
+function developerBatch(developer: boolean, row: DistillTargetRow, batch: DurableExtractionBatch, sourceText: string, translated: boolean): DurableExtractionBatch {
   if (!developer) return batch
   const cleaned = withoutPlaceholderFacts(batch)
   if (cleaned.dropped > 0) log.info("distill.placeholder_facts_dropped", { entry_id: row.entry_id, dropped: cleaned.dropped })
-  return cleaned.batch
+  // A fact whose words are not in the text the model was given (title, address and body) is not a fact of this entry,
+  // whatever the model says (`consolidation/fact-grounding.ts`). Directives are judged by `userDirectivesOnly`.
+  // `translated`: the caller asked for memories in a language of its choice (`memory_output_language`), so the words
+  // of a statement need not be the conversation's and a quote that stands is enough.
+  const grounded = withoutUngroundedFacts(cleaned.batch, sourceText, [DIRECTIVE_KIND], translated)
+  // Counts only: the statements are model output about user content and stay out of the log.
+  if (grounded.dropped > 0) {
+    log.warn("distill.ungrounded_facts_dropped", { entry_id: row.entry_id, dropped: grounded.dropped, unquoted: grounded.unquoted, kept: grounded.batch.facts.length })
+  }
+  return grounded.batch
 }
 
 /**

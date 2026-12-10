@@ -108,6 +108,19 @@ export type McpProtocolNegotiation = {
   /** Newest to oldest; the first item is the latest. */
   readonly versions: readonly [string, ...string[]]
   readonly serverName: string
+  /**
+   * Display fields of `serverInfo` in the `initialize` result: `title`, `icons` and `websiteUrl`
+   *. Clients show them in their connector lists. Sent on every version: older clients ignore fields they
+   * do not know.
+   */
+  readonly serverDisplay?: McpServerDisplay
+}
+
+export type McpServerIcon = { readonly src: string; readonly mimeType: string; readonly sizes: readonly string[] }
+export type McpServerDisplay = {
+  readonly title: string
+  readonly websiteUrl: string
+  readonly icons: readonly McpServerIcon[]
 }
 
 /**
@@ -188,7 +201,7 @@ async function handleRpc<Name extends string>(
             ? { experimental: { [INTERNAL_TOOLS_CAPABILITY]: await internalTools?.(auth) ?? [] } }
             : {}),
         },
-        serverInfo: { name: negotiation?.serverName ?? "mirabase", version: MIRABASE_ENGINE_VERSION },
+        serverInfo: { name: negotiation?.serverName ?? "mirabase", version: MIRABASE_ENGINE_VERSION, ...negotiation?.serverDisplay },
         ...(text === undefined ? {} : { instructions: text }),
       })
     }

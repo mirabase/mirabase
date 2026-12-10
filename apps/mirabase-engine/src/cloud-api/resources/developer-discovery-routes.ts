@@ -1545,9 +1545,12 @@ Tokens taken back by a refund or chargeback after they were spent, or usage that
 
 - GET /v2/billing/balance
 - GET /v2/billing/ledger
+- GET /v2/billing/payments/{payment_id}/invoice
+- GET /v2/billing/refunds/{refund_id}/credit-note
 
-Both need a \`tenant_admin\` key with \`knowledge:manage\` and without Space or metadata restrictions. The balance
-response carries the price sheet.
+All four need a \`tenant_admin\` key with \`knowledge:manage\` and without Space or metadata restrictions. The balance
+response carries the price sheet. The last two return the payment provider's invoice and credit note as a PDF
+(\`receipt_url\` on the balance's \`recent_checkouts\` and on ledger entries links them).
 
 Every successful billable response reports its cost: \`Mirabase-Tokens-Charged\` (final), \`Mirabase-Tokens-Reserved\`
 (held for model calls that settle just after the response) and, for a key that may read the balance,

@@ -18,7 +18,7 @@ import {
   requestDeveloperText, withStructuredContent, type DeveloperResourceRequest,
 } from "./developer-bridge.js"
 import {
-  mcpProtocolFeatures, rpcError, rpcSuccess, type JsonRpcId, type JsonRpcResponse, type McpProtocolFeatures, type McpProtocolNegotiation,
+  mcpProtocolFeatures, rpcError, rpcSuccess, type JsonRpcId, type JsonRpcResponse, type McpProtocolFeatures, type McpProtocolNegotiation, type McpServerDisplay,
   type McpToolCatalog,
 } from "./protocol.js"
 import { READ_DEFAULT_MAX_CHARS, windowContent } from "../../contracts/read-window.js"
@@ -1601,9 +1601,24 @@ export function availableDeveloperMcpTools(
  */
 export const DEVELOPER_MCP_SERVER_NAME = "mirabase-developer"
 
+/**
+ * What a client shows for this server (connector lists, consent screens). The icons are the site's own files on
+ * mirabase.io (the same ones its pages link as `rel="icon"`); a client that cannot load them falls back to its default.
+ */
+export const DEVELOPER_MCP_SERVER_DISPLAY: McpServerDisplay = {
+  title: "Mirabase",
+  websiteUrl: "https://mirabase.io",
+  icons: [
+    { src: "https://mirabase.io/io/m-1130-512.png", mimeType: "image/png", sizes: ["512x512"] },
+    { src: "https://mirabase.io/io/m-1130-180.png", mimeType: "image/png", sizes: ["180x180"] },
+    { src: "https://mirabase.io/io/m-1130-32.png", mimeType: "image/png", sizes: ["32x32"] },
+  ],
+}
+
 export const DEVELOPER_MCP_NEGOTIATION: McpProtocolNegotiation = {
   versions: MIRABASE_DEVELOPER_MCP_PROTOCOL_VERSIONS,
   serverName: DEVELOPER_MCP_SERVER_NAME,
+  serverDisplay: DEVELOPER_MCP_SERVER_DISPLAY,
 }
 
 /**

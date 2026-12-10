@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// EntriesService lists and reads Entries. Reach it as Client.Entries.
+// EntriesService lists and reads Entries, their versions and the trash. Reach it as Client.Entries.
 type EntriesService struct{ c *Client }
 
 // EntryListParams filter Entries.
@@ -65,6 +65,47 @@ func (s *EntriesService) Delete(ctx context.Context, entryID string, ifMatch str
 	}
 	out := &FileDeletion{}
 	meta, err := s.c.t.call(ctx, r, nil, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	out.Meta = meta
+	return out, nil
+}
+
+// Restore brings a trashed Entry and its path back. An Entry that is not in the trash is returned unchanged; when
+// another file took the path meanwhile the call fails with 409 path_conflict and renames nothing.
+func (s *EntriesService) Restore(ctx context.Context, entryID string, opts ...RequestOption) (*Entry, error) {
+	out := &Entry{}
+	meta, err := s.c.t.call(ctx, &request{op: opEntriesRestore, pathParams: map[string]string{"entry_id": entryID}}, nil, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	out.Meta = meta
+	return out, nil
+}
+
+// ListVersions lists the versions of an Entry, newest first. params may be nil.
+func (s *EntriesService) ListVersions(entryID string, params *ListParams, opts ...RequestOption) *Pager[EntryVersion] {
+	p := ListParams{}
+	if params != nil {
+		p = *params
+	}
+	query := map[string]string{"limit": itoa(p.Limit)}
+	return newPager(func(ctx context.Context, cursor string) (*Page[EntryVersion], error) {
+		return getPage[EntryVersion](ctx, s.c.t, opEntriesListVersions, map[string]string{"entry_id": entryID}, query, cursor, opts)
+	})
+}
+
+// Revert makes an older version the latest by writing its content as a new version; no version is removed.
+// Reverting to the latest version does nothing. ifMatch may be empty (the last write wins); with the Entry's
+// current ETag the revert fails with 412 precondition_failed when the file changed since it was read.
+func (s *EntriesService) Revert(ctx context.Context, entryID string, versionID string, ifMatch string, opts ...RequestOption) (*Entry, error) {
+	r := &request{op: opEntriesRevert, pathParams: map[string]string{"entry_id": entryID}, header: http.Header{}}
+	if ifMatch != "" {
+		r.header.Set("If-Match", ifMatch)
+	}
+	out := &Entry{}
+	meta, err := s.c.t.call(ctx, r, map[string]string{"version_id": versionID}, out, opts)
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ import { bindDbToScope } from "@mirabase/database"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
 import { processOneJob, processUntilIdle } from "../ingest.js"
+import { reembedStaleEmbeddings } from "../ingest/reembed.js"
 import { bootstrapDeveloperTenant } from "../ops/developer-bootstrap.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture } from "./api-key-test-support.js"
 import { FILE_ENV } from "./file-test-support.js"
@@ -114,6 +115,33 @@ describe("processing progress", () => {
     expect(done["searchable_per_minute"]).toEqual(expect.any(Number))
     const settled = await json("/v2/retrieval/search", { method: "POST", body: JSON.stringify({ query: "needle" }) })
     expect(settled).not.toHaveProperty("pending_processing")
+  })
+
+  // Field report: after the embedder changed, the engine log said "reembedded N stale chunks" while this view showed
+  // nothing, so there was no way to tell from the API when search by meaning covered the old files again.
+  test("after the embedding model changed, the Space reports what is still to embed again until the pass is done", async () => {
+    await write("default", "/embed/a.md", "# A\n\nalpha passage one.\n")
+    await write("default", "/embed/b.md", "# B\n\nbeta passage two.\n")
+    await write(other, "/embed/c.md", "# C\n\ngamma passage three.\n")
+    await processUntilIdle(fixture.engine)
+    expect(await json("/v2/spaces/default/processing")).not.toHaveProperty("reembedding")
+
+    // What a change of MIRABASE_EMBEDDING leaves behind: every stored vector names the previous model.
+    const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "processing-progress-reembed" })
+    await admin.query("UPDATE embeddings SET model = 'previous-model'")
+    await admin.query("UPDATE doc_embeddings SET model = 'previous-model'")
+    const waiting = await json("/v2/spaces/default/processing")
+    expect(waiting["reembedding"]).toMatchObject({ pending: 2 })
+    // The model name is not part of the public API.
+    expect(waiting["reembedding"]).not.toHaveProperty("model")
+    expect((waiting["reembedding"] as Json)["passages"]).toBeGreaterThanOrEqual(2)
+    // Re-embedding has no job rows: the counts still say everything is ready.
+    expect(waiting["counts"]).toMatchObject({ queued: 0, processing: 0, ready: 2 })
+    expect((await json(`/v2/spaces/${other}/processing`))["reembedding"]).toMatchObject({ pending: 1 })
+
+    expect(await reembedStaleEmbeddings(fixture.engine)).toBeGreaterThanOrEqual(3)
+    expect(await json("/v2/spaces/default/processing")).not.toHaveProperty("reembedding")
+    expect(await json(`/v2/spaces/${other}/processing`)).not.toHaveProperty("reembedding")
   })
 
   test("Space counts include only Entries visible to the caller; an invisible Space is 404", async () => {

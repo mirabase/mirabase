@@ -30,9 +30,12 @@ ALTER TABLE branch_checkpoint_nodes ADD COLUMN occurred_at TIMESTAMPTZ;
 /**
  * Undoes this migration's schema changes, for the test drills that take a database back to the moment of the ledger
  * split (`testing/rollback-track-migrations.ts`). Never run against a database that serves.
+ *
+ * `IF EXISTS` on the table too: the drills of the old sequence roll further back than the migration that created the
+ * branch tables (`testing/rollback-folder-migrations.ts` drops them), and then run this again on the way down.
  */
 export const BRANCH_NODE_OCCURRED_AT_ROLLBACK_SQL = TABLES
-  .map((table) => `ALTER TABLE ${table} DROP COLUMN IF EXISTS occurred_at;`)
+  .map((table) => `ALTER TABLE IF EXISTS ${table} DROP COLUMN IF EXISTS occurred_at;`)
   .join("\n")
 
 // Frozen by core-branch-node-occurred-at.test.ts.

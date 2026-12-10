@@ -146,6 +146,55 @@ func TestEntriesList(t *testing.T) {
 	}
 }
 
+func TestEntryVersionsRevertAndRestore(t *testing.T) {
+	f := newFakeServer(t)
+	entry := `{"id":"ent_1","space_id":"s","title":"t","latest_version_id":"ver_3","metadata":{},"file":null,"knowledge":{"state":"indexed"}}`
+	f.queue("GET", "/v2/entries/ent_1/versions", jsonReply(200, `{"data":[{"id":"ver_2","entry_id":"ent_1","status":"published","updated_from":"ver_1","message":"second","created_at":"2026-12-02T00:00:00Z","edit":{"kind":"patch"}}],"next_cursor":"c2"}`))
+	f.queue("GET", "/v2/entries/ent_1/versions", jsonReply(200, `{"data":[{"id":"ver_1","entry_id":"ent_1","status":"published","created_at":"2026-12-01T00:00:00Z"}]}`))
+	f.route("POST", "/v2/entries/ent_1/revert", jsonReply(200, entry))
+	f.route("POST", "/v2/entries/ent_1/restore", jsonReply(200, entry))
+	c, _ := newTestClient(t, f)
+	ctx := context.Background()
+
+	versions, err := c.Entries.ListVersions("ent_1", &ListParams{Limit: 1}).Collect(ctx)
+	if err != nil || len(versions) != 2 {
+		t.Fatalf("%v %v", versions, err)
+	}
+	if versions[0].ID != "ver_2" || versions[0].UpdatedFrom != "ver_1" || versions[0].Edit == nil || versions[0].Edit.Kind != "patch" || versions[1].Edit != nil {
+		t.Fatalf("%+v", versions)
+	}
+	if q := f.requests[0].Query; q["limit"][0] != "1" || len(q["cursor"]) != 0 {
+		t.Fatalf("%v", q)
+	}
+	if q := f.requests[1].Query; q["cursor"][0] != "c2" {
+		t.Fatalf("%v", q)
+	}
+
+	reverted, err := c.Entries.Revert(ctx, "ent_1", "ver_1", `"etag-2"`)
+	if err != nil || reverted.LatestVersionID != "ver_3" {
+		t.Fatal(err)
+	}
+	revert := f.requests[2]
+	var body map[string]string
+	if err := json.Unmarshal(revert.Body, &body); err != nil || body["version_id"] != "ver_1" || len(body) != 1 {
+		t.Fatalf("%s", revert.Body)
+	}
+	if revert.Header.Get("If-Match") != `"etag-2"` || revert.Header.Get("Idempotency-Key") == "" {
+		t.Fatalf("%v", revert.Header)
+	}
+	if _, err := c.Entries.Revert(ctx, "ent_1", "ver_1", ""); err != nil || f.requests[3].Header.Get("If-Match") != "" {
+		t.Fatal("a revert without ifMatch sends no If-Match", err)
+	}
+
+	restored, err := c.Entries.Restore(ctx, "ent_1")
+	if err != nil || restored.ID != "ent_1" {
+		t.Fatal(err)
+	}
+	if restore := f.requests[4]; restore.Method != "POST" || restore.Header.Get("Idempotency-Key") == "" || len(restore.Body) != 0 {
+		t.Fatalf("%s %v %q", restore.Method, restore.Header, restore.Body)
+	}
+}
+
 func TestUploadSendsPartsWithoutTheKey(t *testing.T) {
 	f := newFakeServer(t)
 	content := []byte("abcdefghij") // part_size 4: parts abcd, efgh, ij

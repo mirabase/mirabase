@@ -48,10 +48,18 @@
 #   --embedding-model NAME      for `--embedding ollama`: which of its embedding models (default: the first one it has)
 #   --deep                      with --check: also a summary and a memory extraction (setup runs them after writing)
 #   --no-restart                write the settings, do not restart or check
+#   --no-rollback               keep the new settings even when a model fails its check (default: put the previous
+#                               settings back and restart with them)
 #   --yes                       ask nothing (without a terminal: required, unless --provider says what to write)
 #
 # Keys are copied from your shell into the settings file (mode 0600) and never printed. Each run replaces the model
 # lines it wrote before (and any earlier lines setting the same variables); every other line stays.
+#
+# Nothing is written before the new models answer: with the engine running, the new settings are first checked from
+# inside it (one embedding call and a short call to each model, with the settings passed to that one process only). A
+# wrong key or model name stops there, with the settings file and the running engine untouched. After the write and
+# the restart the full check runs; when it fails, the previous settings file is put back and the engine restarted with
+# it (unless --no-rollback). The exit code is 0 only when every configured model passed.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -62,10 +70,12 @@ die() { printf '\033[1;31m[models]\033[0m %s\n' "$*" >&2; exit 1; }
 . "$ROOT/scripts/lib/model-presets.sh"
 # shellcheck source=lib/docker-check.sh
 . "$ROOT/scripts/lib/docker-check.sh"
+# shellcheck source=lib/fetch-ports.sh
+. "$ROOT/scripts/lib/fetch-ports.sh"
 [ -f "$PRESETS" ] || die "missing $PRESETS (this checkout is incomplete)"
 
 STACK="" PROVIDER="" LLM_MODEL_ARG="" LLM_BASE_ARG="" LLM_PROTOCOL_ARG="" KEY_ENV_ARG="" OCR=auto ASR=auto EMBEDDING="" EMBED_MODEL_ARG=""
-RESTART=yes ASSUME_YES=no CHECK_ONLY=no DEEP=no
+RESTART=yes ASSUME_YES=no CHECK_ONLY=no DEEP=no ROLLBACK=yes
 while [ $# -gt 0 ]; do
   case "$1" in
     --stack) STACK=${2:?}; shift 2 ;;
@@ -80,6 +90,7 @@ while [ $# -gt 0 ]; do
     --embedding) EMBEDDING=${2:?}; shift 2 ;;
     --embedding-model) EMBED_MODEL_ARG=${2:?}; shift 2 ;;
     --no-restart) RESTART=no; shift ;;
+    --no-rollback) ROLLBACK=no; shift ;;
     --yes|-y) ASSUME_YES=yes; shift ;;
     --check) CHECK_ONLY=yes; shift ;;
     --deep) DEEP=yes; shift ;;
@@ -120,6 +131,14 @@ case "$STACK" in
 esac
 compose() { (cd "$ROOT" && "${COMPOSE[@]}" "$@"); }
 
+# The published API port: the shell's MIRABASE_PORT, else `.env` at the repository root (Compose reads both, in that
+# order). Models are not affected by it, but this is where someone who just changed the port looks next.
+API_PORT=${MIRABASE_PORT:-}
+if [ -z "$API_PORT" ] && [ -f "$ROOT/.env" ]; then
+  API_PORT=$(sed -n 's/^[[:space:]]*MIRABASE_PORT[[:space:]]*=[[:space:]]*//p' "$ROOT/.env" | tail -n 1 | tr -d "\"'\r")
+fi
+if [ -n "$API_PORT" ] && fetch_blocked_port "$API_PORT"; then say "warning: $(fetch_blocked_port_advice "$API_PORT" MIRABASE_PORT)"; fi
+
 engine_running() {
   # engine_running: 0 when the engine container runs. When Compose itself fails, says why instead of "not running".
   local out error
@@ -142,22 +161,29 @@ extraction of a 6,000-character sample (up to a few minutes)"
   fi
   CHECK_LOG=$(mktemp "${TMPDIR:-/tmp}/mirabase-models.XXXXXX")
   compose exec -T engine node dist/ops/models-check-cli.js ${deep:+"$deep"} | tee "$CHECK_LOG" || rc=$?
+  # A table without a failed row never excuses a failed command, and the reverse: a `failed` row is a failure even if
+  # the command's status was lost on the way (an older engine image, a broken pipe).
+  if [ "$rc" -eq 0 ] && grep -qE '^[a-z-]+[[:space:]]+failed([[:space:]]|$)' "$CHECK_LOG"; then rc=1; fi
   if [ "$rc" -ne 0 ]; then
     echo
-    say "a model failed its check. The reason is on its line: a wrong model name or key shows as the provider's status \
-(401, 404), and unsupported_parameter names the setting the model refuses. Run this again with --llm-model or after \
-fixing the key; '${COMPOSE[*]} logs engine' has the details"
-    # One grep: under pipefail, `grep … | grep -q` can fail when -q exits early and the first grep gets SIGPIPE.
-    if grep -qiE 'dashscope.*status 401|status 401.*dashscope' "$CHECK_LOG"; then
-      say "a 401 from DashScope usually means a key from the mainland-China (Beijing) region: the dashscope preset \
-calls the Singapore region only. docs/configuration.md, \"DashScope keys from mainland China\", has the setup for such a key"
-    fi
+    check_advice
   fi
   if grep -qE 'output cap|empty completion|reasons before answering|extraction malformed' "$CHECK_LOG"; then
     say "the model spends its output on reasoning: docs/configuration.md, \"Reasoning models\", has the settings that \
 turn it down for summaries and memories"
   fi
   return "$rc"
+}
+check_advice() {
+  # What a failed row usually means, from the output kept in $CHECK_LOG.
+  say "a model failed its check. The reason is on its line: a wrong model name or key shows as the provider's status \
+(401, 404), and unsupported_parameter names the setting the model refuses. Run this again with --llm-model or after \
+fixing the key; '${COMPOSE[*]} logs engine' has the details"
+  # One grep: under pipefail, `grep … | grep -q` can fail when -q exits early and the first grep gets SIGPIPE.
+  if grep -qiE 'dashscope.*status 401|status 401.*dashscope' "$CHECK_LOG"; then
+    say "a 401 from DashScope usually means a key from the mainland-China (Beijing) region: the dashscope preset \
+calls the Singapore region only. docs/configuration.md, \"DashScope keys from mainland China\", has the setup for such a key"
+  fi
 }
 if [ "$CHECK_ONLY" = yes ]; then
   if [ "$DEEP" = yes ]; then check --deep; else check; fi
@@ -411,10 +437,13 @@ for pair in $(preset_lines "$PRESETS" | while IFS= read -r line; do preset_field
 done
 # Not named LINES: with a terminal attached bash sets that variable to the window's height after each command.
 SETTINGS=()
+# The same settings as NAME=value with nothing quoted, for the check that runs before the file is written.
+RAW=()
 add() {
   # add <name> <value>: one line of the settings file, read by Compose. A plain value is written as it is. Anything
   # else is quoted: unquoted, Compose would substitute `$NAME` and cut the value at ` #`.
   local value=$2
+  RAW+=("$1=$2")
   case "$value" in
     *$'\n'*) die "the value of $1 has a line break and cannot be written to an env file" ;;
     *[!A-Za-z0-9_./:@%+=,{}\ -]*)
@@ -528,6 +557,7 @@ OUT
 [ -z "$PRESET_NOTE" ] || echo "  preset                         $PRESET_NOTE"
 if [ -n "$EMBEDDING" ]; then
   echo "  Changing the embedder re-embeds existing content in the background; search by meaning finds old files again when it is done."
+  echo "  Progress: GET /v2/spaces/{space_id}/processing carries 'reembedding' (entries and passages still to embed) until it is."
 fi
 # A starter's first real model: the files stored until now were stored with no model, or distilled by the stand-in,
 # and are not distilled again by themselves. The engine's models-setup-cli.js prints the same words in the same cases
@@ -551,6 +581,47 @@ if [ "$ASSUME_YES" = no ]; then
   case "${answer:-y}" in y|Y|yes) ;; *) echo "Nothing was changed."; exit 0 ;; esac
 fi
 
+# ---- check before writing ---------------------------------------------------------------------------------------------
+#
+# The new settings are tried from inside the running engine, in one process that gets them on standard input (never on
+# a command line, where other users of the machine could read the key) and runs the engine's own model check with
+# them. The settings file and the running engine are not touched: a wrong key, model name or address stops here.
+# shellcheck disable=SC2016  # JavaScript, not shell: nothing in it is for the shell to expand
+PRECHECK_JS='
+const chunks = []
+for await (const chunk of process.stdin) chunks.push(chunk)
+const [unset, ...pairs] = Buffer.concat(chunks).toString("utf8").split("\0")
+for (const name of unset.split(" ")) if (name !== "") delete process.env[name]
+for (const pair of pairs) {
+  const at = pair.indexOf("=")
+  if (at > 0) process.env[pair.slice(0, at)] = pair.slice(at + 1)
+}
+await import(new URL("dist/ops/models-check-cli.js", `file://${process.cwd()}/`).href)
+'
+precheck() {
+  local rc=0 unset="$MANAGED"
+  # The starter's bundled embedder is the Compose file's default, not a line of `.env`: leave the engine's own values.
+  if [ -n "$EMBEDDING" ] && ! { [ "$STACK" = starter ] && [ "$EMBEDDING" = bundled ]; }; then unset="$unset $EMBED_MANAGED"; fi
+  say "checking the new settings from the engine before writing them (one embedding call, a short call to each model)"
+  CHECK_LOG=$(mktemp "${TMPDIR:-/tmp}/mirabase-models.XXXXXX")
+  { printf '%s\0' "$unset"; printf '%s\0' ${RAW[@]+"${RAW[@]}"}; } \
+    | compose exec -T engine node --input-type=module -e "$PRECHECK_JS" | tee "$CHECK_LOG" || rc=$?
+  if [ "$rc" -eq 0 ] && grep -qE '^[a-z-]+[[:space:]]+failed([[:space:]]|$)' "$CHECK_LOG"; then rc=1; fi
+  if [ "$rc" -eq 0 ]; then rm -f "$CHECK_LOG"; CHECK_LOG=""; echo; return 0; fi
+  echo
+  check_advice
+  if [ "$ROLLBACK" = no ]; then
+    say "a model failed with the new settings; writing them anyway (--no-rollback)"
+    return 0
+  fi
+  die "a model failed with the new settings (its line above says why). Nothing was changed: $FILE_NAME and the running \
+engine are as they were. Fix the key or the model name and run this again; --no-rollback writes the settings anyway"
+}
+# Only with something to check and an engine to check it from. A stopped stack is checked after it starts, below.
+if [ "$RESTART" = yes ] && [ "$PROVIDER" != none ] && [ "$PROVIDER" != stand-in ] || { [ "$RESTART" = yes ] && [ -n "$EMBEDDING" ] && [ "$EMBEDDING" != bundled ]; }; then
+  if [ -n "$(compose ps -q engine 2>/dev/null)" ]; then precheck; fi
+fi
+
 # After a real model is connected, the engine counts the files that wait for it (below, after the check).
 REAL_MODEL=no
 if [ "$STACK" = starter ] && [ "$PROVIDER" != none ] && [ "$PROVIDER" != stand-in ]; then REAL_MODEL=yes; fi
@@ -560,6 +631,43 @@ if [ "$STACK" = starter ] && [ "$PROVIDER" != none ] && [ "$PROVIDER" != stand-i
 # Earlier assignments of the variables this run manages are removed, then the new block is appended; every other line
 # of the file is kept as it is.
 umask 077
+# The file as it is now, kept until the new settings pass their check: a failed check puts it back.
+BACKUP="" HAD_FILE=no EMBED_BACKUP=""
+if [ -f "$FILE" ]; then
+  HAD_FILE=yes
+  BACKUP=$(mktemp "$FILE.previous.XXXXXX")
+  cp -p "$FILE" "$BACKUP"
+fi
+if [ "$STACK" = self-host ] && [ -f "$ROOT/.self-host/embed.env" ]; then
+  EMBED_BACKUP=$(mktemp "$ROOT/.self-host/embed.env.previous.XXXXXX")
+  cp -p "$ROOT/.self-host/embed.env" "$EMBED_BACKUP"
+fi
+PENDING=no
+restore_settings() {
+  # Puts the settings file back as it was before this run. Idempotent.
+  [ "$PENDING" = yes ] || return 0
+  PENDING=no
+  if [ "$HAD_FILE" = yes ]; then mv -f "$BACKUP" "$FILE"; else rm -f "$FILE"; fi
+  [ -z "$EMBED_BACKUP" ] || mv -f "$EMBED_BACKUP" "$ROOT/.self-host/embed.env"
+  BACKUP="" EMBED_BACKUP=""
+}
+finish() {
+  # On any exit. Interrupted between the write and the end of the check: the previous file comes back, so that a
+  # setting nobody saw pass does not stay. The engine may still run with the new one until the next `up`.
+  local rc=$?
+  [ -z "$CHECK_LOG" ] || rm -f "$CHECK_LOG"
+  if [ "$PENDING" = yes ] && [ "$ROLLBACK" = yes ]; then
+    restore_settings
+    say "stopped before the new settings passed their check: $FILE_NAME is as it was before. Apply it with: ${COMPOSE[*]} up -d --wait" >&2
+    [ "$rc" -ne 0 ] || rc=1
+  fi
+  [ -z "$BACKUP" ] || rm -f "$BACKUP"
+  [ -z "$EMBED_BACKUP" ] || rm -f "$EMBED_BACKUP"
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 touch "$FILE"
 tmp=$(mktemp "$FILE.XXXXXX")
 pattern=$(echo "$MANAGED $EMBED_MANAGED" | tr -s ' ' '\n' | sed '/^$/d' | paste -sd'|' -)
@@ -582,12 +690,32 @@ if [ "$RESTART" = no ]; then
   say "not restarted (--no-restart). Apply with: ${COMPOSE[*]} up -d --wait"
   exit 0
 fi
+PENDING=yes
 engine_running || say "the stack is not running; starting it"
 say "restarting what changed"
-compose up -d --wait
-echo
 rc=0
-check --deep || rc=$?
+compose up -d --wait || rc=$?
+if [ "$rc" -ne 0 ]; then
+  say "the stack did not start with the new settings ('${COMPOSE[*]} logs engine' says why)"
+else
+  echo
+  check --deep || rc=$?
+fi
+if [ "$rc" -ne 0 ] && [ "$ROLLBACK" = yes ]; then
+  # A setting that failed must not stay in effect: a wrong key would keep answering 502 until someone notices.
+  echo
+  say "putting the previous settings back and restarting with them"
+  restore_settings
+  if compose up -d --wait; then
+    say "restored: $FILE_NAME is as it was before this run, and the engine runs with it. \
+(--no-rollback keeps settings that fail the check)"
+  else
+    say "restored $FILE_NAME, but the stack did not start with it either: '${COMPOSE[*]} logs engine' says why"
+  fi
+  exit "$rc"
+fi
+if [ "$rc" -ne 0 ]; then say "the new settings stay in $FILE_NAME although a model failed its check (--no-rollback)"; fi
+PENDING=no
 if [ "$rc" -eq 0 ] && [ "$REAL_MODEL" = yes ]; then
   REDISTILL=(compose exec -T engine node dist/starter/main.js redistill)
   pending=$("${REDISTILL[@]}" --dry-run 2>/dev/null || true)

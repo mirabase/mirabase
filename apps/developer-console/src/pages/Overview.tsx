@@ -145,8 +145,9 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   const empty = !loading && !failed && !noSpace && !board.denied && processing.checked
     && board.snapshot.entries.length === 0 && board.snapshot.memories.length === 0 && status.total === 0
   const hasData = !loading && !failed && !noSpace && (board.snapshot.entries.length > 0 || board.snapshot.memories.length > 0)
-  const action = nextActionOf(status, pendingStateOf(board.snapshot.entries))
-  // “添加来源”打开写第一个文件的那一步（控制台没有上传：会话写不了文件，见 `session-gate.ts`）。普通成员没有引导。
+  const action = nextActionOf(status, pendingStateOf(board.snapshot.entries), edition.fileWrites)
+  // 能上传的版本（本地 `mirabase web`）空 Space 链到文件页去上传；Cloud 的会话写不了文件（见引擎的 `session-gate.ts`），
+  // “添加来源”打开用 Key 写第一个文件的那一步。普通成员没有引导。
   const addSource = guided ? () => { setWizard("write") } : undefined
   const feed = useMemo(
     () => activityFeed(board.events, board.snapshot.entries, board.snapshot.memories, ACTIVITY_ROWS),

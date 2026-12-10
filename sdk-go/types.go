@@ -84,6 +84,27 @@ type Entry struct {
 	Meta ResponseMeta `json:"-"`
 }
 
+// EntryVersion is one immutable version of an Entry. Every write of new content adds one; none is changed afterwards.
+type EntryVersion struct {
+	ID      string `json:"id"`
+	EntryID string `json:"entry_id"`
+	// Status is where processing of this version stands, such as accepted, processing, indexed, published or failed.
+	Status string `json:"status"`
+	// UpdatedFrom is the version this one replaced; empty on the first.
+	UpdatedFrom       string    `json:"updated_from,omitempty"`
+	Message           string    `json:"message,omitempty"`
+	AuthorPrincipalID string    `json:"author_principal_id,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	// Edit says how the bytes were written (a partial edit or a whole new original). Nil on versions written before
+	// the server recorded it.
+	Edit *VersionEdit `json:"edit,omitempty"`
+}
+
+// VersionEdit is how a version's bytes were written.
+type VersionEdit struct {
+	Kind string `json:"kind"`
+}
+
 // FileWrite is the result of writing a file on main.
 type FileWrite struct {
 	Entry             Entry  `json:"entry"`

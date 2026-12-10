@@ -207,6 +207,8 @@ export const REMEDIATION_ACTIONS: Readonly<Record<string, string>> = {
   // The limit of a revoked, expired or rotated key cannot be changed: change the live key that replaced it.
   token_limit_frozen: "check_identifier",
   payment_provider_unavailable: "retry_later",
+  // The payment provider has no invoice or credit note for a payment or refund the account owns (yet).
+  receipt_not_available: "retry_later",
   billing_not_applicable: "stop_retrying",
   // Only the payment provider hits this: a wrong signature or timestamp window.
   signature_invalid: "check_webhook_secret",

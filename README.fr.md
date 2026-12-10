@@ -9,9 +9,26 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-**Mirabase est l'Agentic Dropbox open source : un moteur unique qui donne aux agents IA un système de fichiers, une base de connaissances et une mémoire à long terme.** Il remplace un service de mémoire, un stockage de fichiers et un pipeline RAG reliés entre eux. Les agents écrivent des fichiers et des conversations via REST ou MCP. Chaque écriture est versionnée et indexée pour la recherche, et chaque mémoire extraite cite la version du fichier et la phrase dont elle est issue, et suit le fichier quand il change ([comparatif](https://mirabase.io/compare)).
+**Mirabase est l'Agentic Dropbox open source : un moteur unique qui donne aux agents IA un système de fichiers, une base de connaissances et une mémoire à long terme.**
 
-Le compilateur de contexte renvoie ce dont une tâche a besoin dans la limite d'un budget de tokens : lors d'un test LoCoMo, 82 % de tokens d'entrée en moins que l'envoi de toute la conversation, pour 96 % de l'exactitude ([Benchmarks](#benchmarks)). Mirabase s'exécute sur votre propre infrastructure ou en version hébergée avec [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss).
+<img alt="Le graphe des mémoires de la console Mirabase : d'abord la carte entière, puis le pointeur se place sur la mémoire « The Tern launch is on March 18. » et ses trois fichiers sources s'allument, la vue zoome autour d'elle, sa fiche s'ouvre en listant ces sources, et la vue revient à la carte entière." src="docs/assets/films/console-graph.gif" width="820">
+
+<sub>Le graphe des mémoires dans la console locale (`mirabase web`), avec les données d'exemple d'une équipe fictive.</sub>
+
+- **Fichiers versionnés.** Les agents écrivent des fichiers et des conversations via REST ou MCP ; chaque modification est une version que vous pouvez comparer et restaurer.
+- **Connaissances extraites.** Chaque version est analysée et indexée : la recherche par le sens fonctionne tout de suite.
+- **Mémoire avec provenance.** Chaque mémoire cite la version du fichier et la phrase dont elle est issue, et suit le fichier quand il change.
+- **Compilateur de contexte.** Un seul appel renvoie, dans la limite d'un budget de tokens, les passages et les mémoires dont une tâche a besoin, avec leurs sources : lors d'un test LoCoMo, 82 % de tokens d'entrée en moins que toute la conversation, pour 96 % de son exactitude ([Benchmarks](#benchmarks)).
+
+**Essayez-le sur votre machine** (Docker ; le starter sert à essayer, pas aux données réelles ; les étapes sont dans [Démarrage rapide](#démarrage-rapide)) :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
+```
+
+La recherche par le sens fonctionne d'emblée ; les mémoires et les réponses nécessitent un modèle de langage que vous connectez : une clé d'API de fournisseur ou Ollama.
+
+**Pas de serveur à gérer ?** Connectez-vous avec GitHub sur [console.mirabase.io](https://console.mirabase.io) et utilisez [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss). **Pour des données réelles sur vos propres serveurs :** [Déploiement](#déploiement).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
@@ -19,21 +36,6 @@ Le compilateur de contexte renvoie ce dont une tâche a besoin dans la limite d'
 </picture>
 
 <sub>LoCoMo, réponses par Claude Haiku. Contexte Mirabase : niveau approfondi, budget de 4 000 tokens. Les tokens d'entrée comprennent le prompt de réponse complet. Paramètres et réserves : [Benchmarks](#benchmarks).</sub>
-
-<table>
-<tr>
-<td width="50%"><img alt="Film : trois agents partagent un Space, chacun avec sa propre clé et son propre rôle. L'agent de code écrit du code directement, la modification du plan par l'agent de recherche attend une approbation, chaque changement arrive dans le flux de changements, et un fichier revient à une version antérieure." src="docs/assets/films/01-file-system.gif" width="380"><br><b>1. Fichiers versionnés</b></td>
-<td width="50%"><img alt="Film : la carte des connaissances, optionnelle, regroupe les faits d'un Space par thème, relie les fichiers qui nomment les mêmes personnes et entreprises, signale un doublon et un contrat remplacé, additionne une colonne de tableau sans modèle et renvoie un fait qui cite launch.md en version 2." src="docs/assets/films/02-knowledge-base.gif" width="380"><br><b>2. Connaissances extraites</b></td>
-</tr>
-<tr>
-<td width="50%"><img alt="Film : des lignes de chat deviennent des mémoires qui citent leur source. Après un déménagement de Berlin à Lisbonne, la mémoire de Berlin reste dans l'historique et les lectures renvoient Lisbonne ; une demande d'oublier un numéro de téléphone le masque, avec possibilité d'annuler ; une nouvelle session utilise les préférences enregistrées." src="docs/assets/films/03-memory.gif" width="380"><br><b>3. Mémoire avec provenance</b></td>
-<td width="50%"><img alt="Film : une tâche a plus de contexte que son budget de 4 000 tokens, et POST /v2/retrieval/context compile un pack de contexte sourcé qui y tient. Sur LoCoMo (réponses par Claude Haiku), 5 510 tokens d'entrée par question au lieu de 31 299 pour toute la conversation, avec 82,92 % d'exactitude contre 86,10 %." src="docs/assets/films/04-context-compiler.gif" width="380"><br><b>4. Compilateur de contexte</b></td>
-</tr>
-<tr>
-<td width="50%"><img alt="Film : launch.md est écrit en version 1 et peut être recherché aussitôt ; des faits et des mémoires en sont extraits, chacun citant la version 1. Remplacer « Friday » par « Monday » fait passer la mémoire inchangée à la version 2 et remplace celle qui mentionne « Friday », si bien que la réponse à la question de la date de livraison est « Monday », en citant launch.md en version 2." src="docs/assets/films/05-files-to-memory.gif" width="380"><br><b>Pourquoi tout repose sur les fichiers</b></td>
-<td width="50%"><img alt="Enregistrement terminal : la démo écrit un fichier, le modifie avec If-Match, affiche les deux versions, liste les mémoires extraites de la version modifiée et répond à une question en citant cette version." src="docs/assets/demo.gif" width="380"><br><b>La démo du starter</b></td>
-</tr>
-</table>
 
 ## Sommaire
 
@@ -88,6 +90,8 @@ Les clients fonctionnent avec les deux. Sans l'adresse de votre moteur, ils se c
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY` et, pour votre propre moteur, `MIRABASE_API_URL` ([Utiliser depuis le code](#utiliser-depuis-le-code)) |
 | CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS ou Linux ; `MIRABASE_API_KEY` et, pour votre propre moteur, `MIRABASE_API_URL` ([CLI](docs/sdks.md#cli)) |
 
+Pour parcourir fichiers, versions et mémoires dans le navigateur, installez la CLI et lancez `mirabase web --open` dans le shell où vous avez chargé l'adresse et la clé de l'API ([la console](docs/sdks.md#the-console)).
+
 <details><summary>① Laisser Claude Code ou Codex faire l'installation</summary>
 
 Ouvrez Claude Code ou Codex dans un dossier vide et collez ce prompt :
@@ -128,6 +132,8 @@ cd mirabase
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
+
+<img alt="Enregistrement terminal : la démo écrit un fichier, le modifie avec If-Match, affiche les deux versions, liste les mémoires extraites de la version modifiée et répond à une question en citant cette version." src="docs/assets/demo.gif" width="820">
 
 Le premier démarrage récupère l'image du moteur (environ une minute, selon le réseau) et télécharge une seule fois un petit modèle d'embeddings (610 Mio), si bien que la recherche classe par le sens sans aucune clé. Les démarrages suivants prennent quelques secondes. Ensuite, **connectez un agent** ou [utilisez les SDK](#utiliser-depuis-le-code).
 
@@ -264,7 +270,7 @@ Arrêtez le starter avec `docker compose -f compose.quickstart.yml down` (ajoute
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [SDK TypeScript](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [SDK Python](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.1` | [SDK Go](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.2` | [SDK Go](docs/sdks.md#go) |
 | CLI (macOS, Linux) | `brew install mirabase/tap/mirabase` ou `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 Les clients lisent l'adresse et la clé dans `MIRABASE_API_URL` et `MIRABASE_API_KEY` ; la ligne `eval` du [Démarrage rapide](#démarrage-rapide) les charge pour le starter. Sans `MIRABASE_API_URL`, ils se connectent à Mirabase Cloud et ont besoin d'une clé Mirabase Cloud.
@@ -358,7 +364,8 @@ Les corps de requête diffèrent selon l'opération : la recherche prend `query`
 
 | Vous voulez | Commencez par |
 | --- | --- |
-| Suivre un parcours guidé plus complet | [docs/quickstart.md](docs/quickstart.md) : écrire un fichier, le modifier sans risque, lire son historique, travailler sur une branche, rechercher, poser une question |
+| Effectuer vos premiers appels avec TypeScript, Python ou curl | [docs/quickstart.md](docs/quickstart.md) : écrire un fichier, le retrouver par une recherche, obtenir une réponse qui le cite, connecter un agent par MCP |
+| Suivre un parcours guidé plus complet | [docs/walkthrough.md](docs/walkthrough.md) : écrire un fichier, le modifier sans risque, lire son historique, travailler sur une branche, rechercher, poser une question |
 | L'exécuter sur votre propre infrastructure | [Auto-hébergement](docs/self-hosting.md) |
 | Migrer depuis Mem0, Zep ou Letta | [@mirabase/migrate](integrations/migrate/) (à un stade précoce), qui importe le JSON que vous en avez exporté ou enregistré |
 | Passer de Mirabase Cloud à votre propre serveur, ou l'inverse | Les fichiers passent par un export et un import de Space ; les mémoires et l'historique des versions, non ([ce qui est transféré](docs/editions.md#moving-data-between-deployments) ; [ce qui n'est pas encore testé](#ce-qui-manque-encore)) |
@@ -367,38 +374,68 @@ Les corps de requête diffèrent selon l'opération : la recherche prend `query`
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Les quatre couches d'un Space : un agent écrit des fichiers et des conversations ; ils sont stockés en fichiers versionnés, analysés et indexés en connaissances, puis transformés en mémoires qui citent une version de fichier et une phrase ; le compilateur de contexte puise dans les trois couches et renvoie un pack de contexte sourcé par tâche dans la limite d'un budget de tokens." src="docs/assets/layers-light.svg" width="680">
+  <img alt="Les trois couches d'un Space et le compilateur de contexte : un agent écrit des fichiers et des conversations ; ils sont stockés en fichiers versionnés, analysés et indexés en connaissances, puis transformés en mémoires qui citent une version de fichier et une phrase ; le compilateur de contexte puise dans les trois couches et renvoie un pack de contexte sourcé par tâche dans la limite d'un budget de tokens." src="docs/assets/layers-light.svg" width="680">
 </picture>
 
-Un Space superpose quatre couches sur les mêmes données, chacune construite sur la précédente.
+Un Space superpose trois couches sur les mêmes données, chacune construite sur la précédente. Le compilateur de contexte puise dans les trois et renvoie un pack sourcé par tâche.
 
-<details><summary>1. Fichiers versionnés</summary>
+### 1. Fichiers versionnés
 
-Les agents écrivent les fichiers par chemin. Chaque modification crée une version immuable, et un Space dispose aussi de branches et d'une corbeille. Dans le film, trois agents partagent un Space, chacun avec sa propre clé et son propre rôle. L'agent de code écrit du code directement, la modification du plan par l'agent de recherche attend une approbation, chaque changement arrive dans le flux de changements, et un fichier revient à une version antérieure.
+<img alt="Film : trois agents partagent un Space, chacun avec sa propre clé et son propre rôle. L'agent de code écrit du code directement, la modification du plan par l'agent de recherche attend une approbation, chaque changement arrive dans le flux de changements, et un fichier revient à une version antérieure." src="docs/assets/films/01-file-system.gif" width="820">
 
-</details>
+Les agents écrivent les fichiers par chemin. Chaque modification crée une version immuable, et un Space dispose aussi de branches et d'une corbeille.
 
-<details><summary>2. Connaissances extraites</summary>
+<details><summary>Ce que montre le film</summary>
 
-Chaque version, tableaux compris, est analysée, découpée en fragments et indexée pour la recherche plein texte et vectorielle. Dans le film, la carte des connaissances, optionnelle et désactivée par défaut, regroupe les faits d'un Space par thème, relie les fichiers qui nomment les mêmes personnes et entreprises, signale un fichier en double et un contrat remplacé, et additionne une colonne de tableau sans modèle.
-
-</details>
-
-<details><summary>3. Mémoire avec provenance</summary>
-
-Les faits issus des fichiers et des conversations deviennent des mémoires, chacune citant une version de fichier et une phrase. Dans le film, des lignes de chat deviennent des mémoires qui citent leur source. Après un déménagement de Berlin à Lisbonne, la mémoire de Berlin reste dans l'historique et les lectures renvoient Lisbonne ; oublier un numéro de téléphone le masque, avec possibilité d'annuler ; une nouvelle session utilise les préférences enregistrées.
+Dans le film, trois agents partagent un Space, chacun avec sa propre clé et son propre rôle. L'agent de code écrit du code directement, la modification du plan par l'agent de recherche attend une approbation, chaque changement arrive dans le flux de changements, et un fichier revient à une version antérieure.
 
 </details>
 
-<details><summary>4. Compilateur de contexte</summary>
+### 2. Connaissances extraites
 
-Un seul appel renvoie un pack sourcé pour une tâche, puisé dans les trois couches, revérifié selon les droits de l'appelant et ajusté à un budget de tokens. Dans le film, une tâche a plus de contexte que son budget de 4 000 tokens, et `POST /v2/retrieval/context` compile un pack qui y tient. Les économies de tokens mesurées figurent dans la section [Benchmarks](#benchmarks).
+<img alt="Film : la carte des connaissances, optionnelle, regroupe les faits d'un Space par thème, relie les fichiers qui nomment les mêmes personnes et entreprises, signale un doublon et un contrat remplacé, additionne une colonne de tableau sans modèle et renvoie un fait qui cite launch.md en version 2." src="docs/assets/films/02-knowledge-base.gif" width="820">
+
+Chaque version, tableaux compris, est analysée, découpée en fragments et indexée pour la recherche plein texte et vectorielle.
+
+<details><summary>Ce que montre le film</summary>
+
+Dans le film, la carte des connaissances, optionnelle et désactivée par défaut, regroupe les faits d'un Space par thème, relie les fichiers qui nomment les mêmes personnes et entreprises, signale un fichier en double et un contrat remplacé, et additionne une colonne de tableau sans modèle.
 
 </details>
 
-<details><summary>Pourquoi tout repose sur les fichiers</summary>
+### 3. Mémoire avec provenance
 
-Mirabase traite les fichiers sources comme l'unique source de vérité et en dérive les versions, les passages de recherche et les mémoires. Lorsque « Friday » devient « Monday » dans `launch.md`, les mémoires qui citent des phrases inchangées passent aussitôt à la nouvelle version ; celles qui dépendent de la phrase modifiée sont réextraites et remplacées en une seule transaction, ou retirées après un délai de grâce (6 heures par défaut) si aucune mise à jour n'arrive. Supprimer un fichier masque ses mémoires, le restaurer les fait réapparaître, et le purger les supprime sauf si une autre source les étaye encore.
+<img alt="Film : des lignes de chat deviennent des mémoires qui citent leur source. Après un déménagement de Berlin à Lisbonne, la mémoire de Berlin reste dans l'historique et les lectures renvoient Lisbonne ; une demande d'oublier un numéro de téléphone le masque, avec possibilité d'annuler ; une nouvelle session utilise les préférences enregistrées." src="docs/assets/films/03-memory.gif" width="820">
+
+Les faits issus des fichiers et des conversations deviennent des mémoires, chacune citant une version de fichier et une phrase.
+
+<details><summary>Ce que montre le film</summary>
+
+Dans le film, des lignes de chat deviennent des mémoires qui citent leur source. Après un déménagement de Berlin à Lisbonne, la mémoire de Berlin reste dans l'historique et les lectures renvoient Lisbonne ; oublier un numéro de téléphone le masque, avec possibilité d'annuler ; une nouvelle session utilise les préférences enregistrées.
+
+</details>
+
+### Compilateur de contexte
+
+<img alt="Film : une tâche a plus de contexte que son budget de 4 000 tokens, et POST /v2/retrieval/context compile un pack de contexte sourcé qui y tient. Sur LoCoMo (réponses par Claude Haiku), 5 510 tokens d'entrée par question au lieu de 31 299 pour toute la conversation, avec 82,92 % d'exactitude contre 86,10 %." src="docs/assets/films/04-context-compiler.gif" width="820">
+
+Un seul appel renvoie un pack sourcé pour une tâche, puisé dans les trois couches, revérifié selon les droits de l'appelant et ajusté à un budget de tokens.
+
+<details><summary>Ce que montre le film</summary>
+
+Dans le film, une tâche a plus de contexte que son budget de 4 000 tokens, et `POST /v2/retrieval/context` compile un pack qui y tient. Les économies de tokens mesurées figurent dans la section [Benchmarks](#benchmarks).
+
+</details>
+
+### Pourquoi tout repose sur les fichiers
+
+<img alt="Film : launch.md est écrit en version 1 et peut être recherché aussitôt ; des faits et des mémoires en sont extraits, chacun citant la version 1. Remplacer « Friday » par « Monday » fait passer la mémoire inchangée à la version 2 et remplace celle qui mentionne « Friday », si bien que la réponse à la question de la date de livraison est « Monday », en citant launch.md en version 2." src="docs/assets/films/05-files-to-memory.gif" width="820">
+
+Mirabase traite les fichiers sources comme l'unique source de vérité et en dérive les versions, les passages de recherche et les mémoires.
+
+<details><summary>Ce que deviennent les mémoires quand un fichier est modifié, supprimé ou purgé</summary>
+
+Lorsque « Friday » devient « Monday » dans `launch.md`, les mémoires qui citent des phrases inchangées passent aussitôt à la nouvelle version ; celles qui dépendent de la phrase modifiée sont réextraites et remplacées en une seule transaction, ou retirées après un délai de grâce (6 heures par défaut) si aucune mise à jour n'arrive. Supprimer un fichier masque ses mémoires, le restaurer les fait réapparaître, et le purger les supprime sauf si une autre source les étaye encore.
 
 </details>
 
@@ -416,6 +453,8 @@ Pour le cycle de vie d'une mémoire de l'écriture à l'oubli, le chemin de requ
 
 ## Pourquoi Mirabase
 
+Mirabase remplace un service de mémoire, un stockage de fichiers et un pipeline RAG reliés entre eux ([comparatif](https://mirabase.io/compare)).
+
 <details><summary>Quatre raisons de choisir Mirabase</summary>
 
 - **Des fichiers avec historique.** Chaque modification crée une version immuable que vous pouvez lister, comparer et restaurer, avec prise en charge des branches, des snapshots et d'une corbeille. Mirabase analyse le texte, le Markdown, les PDF, les documents Office et les pages web, ainsi que les images et l'audio lorsque vous configurez l'OCR et la transcription.
@@ -427,15 +466,7 @@ Pour le cycle de vie d'une mémoire de l'écriture à l'oubli, le chemin de requ
 
 ## Benchmarks
 
-LoCoMo, 1 540 questions :
-
-| Système | Exactitude |
-| --- | --- |
-| Mirabase (ancienne API v1, exécuté par nos soins) | 82,21 % |
-| MemOS | 80,76 % |
-| Mem0 | 64,20 % |
-
-Les trois systèmes ont été exécutés dans le même framework d'évaluation (EverOS) avec le même modèle de réponse, gpt-4.1-mini, et ont été jugés par gpt-4o-mini (pour MemOS et Mem0, en faisant la moyenne avec deux autres modèles juges). Paramètres et réserves : [docs/benchmarks.md](docs/benchmarks.md).
+Deux mesures sur LoCoMo : avec l'API actuelle, les tokens d'entrée et l'exactitude par rapport à l'envoi de toute la conversation au modèle (le graphique en haut) ; avec l'ancienne API v1, l'exactitude par rapport à MemOS et Mem0 : 82,21 %, 80,76 % et 64,20 %.
 
 <details><summary>Tokens d'entrée</summary>
 
@@ -450,11 +481,51 @@ Les tokens d'entrée comptabilisent l'ensemble du prompt de réponse : instructi
 
 </details>
 
+<details><summary>Exactitude par rapport à MemOS et Mem0 (ancienne API v1)</summary>
+
+LoCoMo, 1 540 questions :
+
+| Système | Exactitude |
+| --- | --- |
+| Mirabase (ancienne API v1, exécuté par nos soins) | 82,21 % |
+| MemOS | 80,76 % |
+| Mem0 | 64,20 % |
+
+Les trois systèmes ont été exécutés dans le même framework d'évaluation (EverOS) avec le même modèle de réponse, gpt-4.1-mini, et ont été jugés par gpt-4o-mini (pour MemOS et Mem0, en faisant la moyenne avec deux autres modèles juges). Paramètres et réserves : [docs/benchmarks.md](docs/benchmarks.md).
+
+</details>
+
 ## Déploiement
 
-Les quatre options utilisent la même image et les mêmes migrations ; elles diffèrent par les pilotes et le nombre de réplicas. Sur une seule machine, `./scripts/self-host.sh up` configure et démarre la pile Docker Compose complète en une commande. Les fichiers Compose, le chart Helm et le modèle AWS démarrent par défaut l'image publiée du moteur ; vous pouvez aussi exécuter une image [construite depuis ce dépôt cloné](docs/self-hosting.md#build-the-image).
+Pour des données réelles, utilisez la pile sur une seule machine : le moteur avec sa base de données, son index vectoriel et son stockage d'objets, configurés par un script. Si le starter tourne, arrêtez-le d'abord (`docker compose -f compose.quickstart.yml down` dans son répertoire conserve ses données) : les deux utilisent le port 4010. Depuis un clone, ou depuis le répertoire `mirabase` que vous avez déjà (sautez alors la première ligne) :
 
-<details><summary>Comparer les quatre options de déploiement</summary>
+```bash
+git clone https://github.com/mirabase/mirabase.git && cd mirabase
+./scripts/self-host.sh up
+./scripts/self-host.sh models
+eval "$(./scripts/self-host.sh client-env)"
+mirabase web --open
+```
+
+1. `./scripts/self-host.sh up` génère les secrets, démarre la pile et enregistre la clé racine. Le premier démarrage télécharge l'image du moteur et un modèle d'embeddings de 610 MiB. Pour un domaine avec HTTPS automatique, mettez `MIRABASE_DOMAIN` dans `.env` avant ce premier `up` (voir Production plus bas).
+2. `./scripts/self-host.sh models` configure un modèle pour les mémoires et les réponses : exportez d'abord une clé de fournisseur (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) ou lancez Ollama. Il demande avant de modifier quoi que ce soit ; la recherche par le sens fonctionne sans.
+3. `eval "$(./scripts/self-host.sh client-env)"` charge l'adresse de l'API et la clé racine dans ce shell, pour la CLI et les SDK. La clé racine peut tout faire : administrez Mirabase depuis ce shell et donnez à chaque agent sa propre clé (voir Production plus bas).
+4. `mirabase web --open` sert la console sur `http://127.0.0.1:4011` sur la machine où vous le lancez et l'ouvre dans le navigateur : les fichiers et leurs versions, les mémoires et leurs sources, ce qu'un agent reçoit pour une question, les clés et la file de traitement. Installez d'abord la CLI : `brew install mirabase/tap/mirabase` ou `npm install -g @mirabase/cli`. Si le moteur tourne sur un serveur, lancez-le sur votre propre ordinateur avec l'adresse de l'API du serveur et une clé.
+
+Juste pour essayer ? Le starter de [Démarrage rapide](#démarrage-rapide) démarre en une commande, mais il n'est pas fait pour des données réelles. `./scripts/self-host.sh doctor` vérifie à tout moment les prérequis, les conteneurs et les modèles ([Auto-hébergement](docs/self-hosting.md#docker-compose-one-machine)).
+
+<details><summary>Production : domaine avec TLS, clés, sauvegardes et mises à jour</summary>
+
+- **Un domaine avec certificats automatiques :** faites pointer le nom vers cette machine, ouvrez les ports 80 et 443 et mettez `MIRABASE_DOMAIN` dans `.env` avant le premier `up` ; un proxy fourni obtient les certificats ([comment](docs/self-hosting.md#docker-compose-one-machine)).
+- **Une clé par agent :** ne donnez jamais la clé racine à un agent ; émettez pour chacun une clé limitée à ses Spaces ([docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key), [Clés](docs/self-hosting.md#keys)).
+- **Sauvegardes et mises à jour :** `./scripts/self-host.sh backup` et `restore` ; pour mettre à jour, sauvegardez, mettez à jour le checkout et lancez `docker compose up -d --wait` ([Sauvegardes](docs/self-hosting.md#backups), [Mises à jour](docs/self-hosting.md#upgrading)).
+- **Dimensionnement et mise à l'échelle :** [Dimensionnement](docs/self-hosting.md#sizing), [Mise à l'échelle](docs/self-hosting.md#scaling).
+
+</details>
+
+<details><summary>Kubernetes et AWS : comparer les quatre options de déploiement</summary>
+
+Les quatre options utilisent la même image et les mêmes migrations ; elles diffèrent par les pilotes et le nombre de réplicas. Sur une seule machine, `./scripts/self-host.sh up` configure et démarre la pile Docker Compose complète en une commande. Les fichiers Compose, le chart Helm et le modèle AWS démarrent par défaut l'image publiée du moteur ; vous pouvez aussi exécuter une image [construite depuis ce dépôt cloné](docs/self-hosting.md#build-the-image).
 
 | | Starter | Une machine | Kubernetes | AWS |
 |---|---|---|---|---|
@@ -494,6 +565,8 @@ Mirabase Cloud exécute le même moteur et la même API en tant que service héb
 
 ## Intégrations
 
+MCP pour les agents de code, des SDK TypeScript, Python et Go, une CLI et des adaptateurs pour les frameworks d'agents en TypeScript et Python.
+
 <details><summary>Clients, SDK, frameworks et exemples</summary>
 
 | Catégorie | Inclus |
@@ -523,9 +596,17 @@ Vous pouvez aussi télécharger l'archive correspondant à votre plateforme depu
 
 ## Étendre Mirabase
 
+Étendez Mirabase par l'API, le serveur MCP, les skills, le flux de changements et les webhooks, ou un plugin de fournisseur de modèles. Pour travailler sur le code lui-même, ou ajouter une skill, un fournisseur de modèles, un outil MCP ou un analyseur de fichiers, commencez par [docs/develop.md](docs/develop.md).
+
+<details><summary>Points d'extension et recettes</summary>
+
 Mirabase peut être étendu par l'API HTTP (`/v2`, décrite par `GET /v2/openapi.yaml` et, pour les agents, par `GET /llms.txt`), le serveur MCP (`/mcp`, avec des jeux d'outils et une surface réduite sur `/mcp/lean`), des skills stockées dans un Space, le plugin Claude Code ([mirabase/skills](https://github.com/mirabase/skills), configuration dans [docs/mcp.md](docs/mcp.md#claude-code)), le flux de changements et les webhooks, ainsi que des plugins de fournisseurs de modèles ([docs/providers.md](docs/providers.md)). [docs/architecture.md](docs/architecture.md#extending-mirabase) donne les recettes et indique ce qui n'est pas encore extensible.
 
+</details>
+
 ## Ce qui manque encore
+
+Ce qui manque ou n'est pas encore testé, pour que vous puissiez en tenir compte.
 
 <details><summary>Ce qui manque aujourd'hui</summary>
 
@@ -552,7 +633,13 @@ Dites-nous ce que nous devrions construire ensuite. La feuille de route publique
 
 ## Contribuer
 
+Les pull requests sont les bienvenues : commencez par [CONTRIBUTING.md](CONTRIBUTING.md).
+
+<details><summary>Comment les contributions sont revues, et par où commencer</summary>
+
 Les pull requests sont les bienvenues. Pour l'instant, une pull request approuvée est appliquée par un mainteneur puis fermée avec le label `landed`, et vous êtes crédité comme co-auteur ([pourquoi](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). Consultez [CONTRIBUTING.md](CONTRIBUTING.md) pour savoir [où l'aide est la plus utile](CONTRIBUTING.md#where-help-is-most-wanted), ce que nous n'acceptons pas, la configuration, les tests à exécuter et le processus de revue ; [triage.md](docs/community/triage.md) indique sous quel délai les issues et les pull requests reçoivent une réponse. Si vous utilisez Claude Code ou Codex, il lit [AGENTS.md](AGENTS.md) : indiquez-lui ce que vous voulez développer, et il partira de l'organisation, des commandes et des règles de ce dépôt.
+
+</details>
 
 ## Communauté
 

@@ -21,6 +21,12 @@ export const CapabilitySchema = z.enum(CAPABILITIES)
 export type Capability = z.infer<typeof CapabilitySchema>
 
 export const AGENT_ROLE = "agent"
+/**
+ * Role of the principal behind an operator read key of the hosted service (`cloud-api/operator-reader.ts`). A principal
+ * with this role has no capability and is refused on every route except the operator's read reports. Written only by
+ * the operator's own endpoint of the hosted build; no public route assigns roles.
+ */
+export const OPERATOR_READER_ROLE = "operator_reader"
 export const DEFAULT_AGENT_CAPABILITIES = [
   "knowledge:read",
 ] as const satisfies readonly Capability[]

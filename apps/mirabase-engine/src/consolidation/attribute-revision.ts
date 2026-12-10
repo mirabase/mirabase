@@ -81,6 +81,11 @@ export type AttributeClaim = {
    * has no key with a metadata scope.
    */
   readonly lane: string
+  /**
+   * Identifiers the fact's statement names outside its subject and value (`namedIdentifiers`), sorted and joined. Set
+   * only when linking by partition (`/v2`); part of the attribute key there.
+   */
+  readonly identifiers?: string
 }
 
 export type AttributeEdge = { readonly subject: AttributeClaim; readonly object: AttributeClaim }
@@ -92,6 +97,7 @@ type AttributeClaimRow = {
   readonly arrival: number | string
   readonly lane?: string | null
   readonly fact_status?: string | null
+  readonly statement?: string | null
   readonly predicate: { readonly name?: unknown; readonly category?: unknown; readonly subject?: unknown; readonly object?: unknown }
 }
 
@@ -113,6 +119,43 @@ function currentAt(valid: number, observed: number | undefined, status: string |
   return status === "active" && observed !== undefined && observed > valid ? observed : valid
 }
 
+/**
+ * Codes with a number in them, as tickets, orders, incidents and builds are named: `NEBULA-78`, `INC_1042`, `PR#12`.
+ * A date (`2026-12-01`) starts with a digit and is not one.
+ */
+const IDENTIFIER = /(?<![\p{L}\p{N}])\p{L}[\p{L}\p{N}]*[-_#]\d+(?![\p{L}\p{N}])/gu
+
+/**
+ * Codes that name a period, not a thing: `Q4-2026`, `FY-2025`, `H1-2026`, `W-32`, `Dec-01`. A value stated for one
+ * quarter and then for the next is the same attribute at two times, which is what the timeline is for.
+ */
+const PERIOD = /^(?:q[1-4]|h[12]|fy|cy|w|wk|week|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[-_#]\d+$/u
+
+/**
+ * The identifiers a statement names that are neither in its subject nor in its value.
+ *
+ * A field report on the self-hosted starter: a fact about `NEBULA-78` from one conversation read "replaced by" a fact
+ * about `NEBULA-77` from another. The model had given both the same generic subject and verb and declared the verb
+ * single-valued, so the two facts looked like successive values of one attribute. Two statements that name different
+ * tickets are about different things, whatever the typed fields say. An identifier that is the value itself (the
+ * release code changed from `NEBULA-78` to `NEBULA-77`) or in the subject is already told apart by those fields, and is
+ * left out here so that such a change still links.
+ */
+export function namedIdentifiers(statement: string, subject: string, value: string): string {
+  const elsewhere = `${normalizeEntityName(subject)}\n${normalizeEntityName(value)}`
+  // Present in the subject or value as a whole code: `nebula-78` is not in `nebula-780`.
+  const standsIn = (identifier: string): boolean => {
+    for (let at = elsewhere.indexOf(identifier); at >= 0; at = elsewhere.indexOf(identifier, at + 1)) {
+      const [left, right] = [elsewhere[at - 1] ?? "\n", elsewhere[at + identifier.length] ?? "\n"]
+      if (!/[\p{L}\p{N}]/u.test(left) && !/[\p{L}\p{N}]/u.test(right)) return true
+    }
+    return false
+  }
+  const found = new Set((statement.match(IDENTIFIER) ?? []).map(normalizeEntityName)
+    .filter((identifier) => !PERIOD.test(identifier.toLowerCase()) && !standsIn(identifier)))
+  return [...found].sort().join("\n")
+}
+
 function toClaim(row: AttributeClaimRow, statedAsCurrent: boolean): AttributeClaim | undefined {
   const predicate = normalizeEntityName(text(row.predicate.name))
   const subject = normalizeEntityName(text(row.predicate.subject))
@@ -128,6 +171,7 @@ function toClaim(row: AttributeClaimRow, statedAsCurrent: boolean): AttributeCla
     observed: new Date(row.observed_at ?? moment).getTime(),
     arrival: Number(row.arrival),
     lane: row.lane ?? "",
+    ...(statedAsCurrent ? { identifiers: namedIdentifiers(row.statement ?? "", text(row.predicate.subject), text(row.predicate.object)) } : {}),
   }
 }
 
@@ -206,7 +250,7 @@ async function loadAttributeClaims(
             (SELECT array_to_string(${labelLaneSql("lane_entry", "$7")}, E'\n') FROM entries lane_entry
               WHERE lane_entry.tenant = c.tenant AND lane_entry.id = split_part(c.source_fact_id, ':', 2)) AS lane`
   const result = await db.query<AttributeClaimRow>(
-    `SELECT c.id, c.valid_from, c.predicate, f.status AS fact_status, dense_rank() OVER (ORDER BY c.recorded_from) AS arrival,
+    `SELECT c.id, c.valid_from, c.predicate, f.status AS fact_status, f.statement, dense_rank() OVER (ORDER BY c.recorded_from) AS arrival,
             (SELECT min(o.observed_at) FROM claim_evidence ce
                JOIN observations o ON o.id = ce.observation_id AND o.tenant = ce.tenant
               WHERE ce.claim_id = c.id AND ce.tenant = c.tenant) AS observed_at${lane}
@@ -245,10 +289,11 @@ function attributeKey(claim: AttributeClaim): string {
  * like successive values of one attribute. The category (price, headcount, city) separates them. Inconsistent
  * categories only lose an edge and never create a wrong one. Linking by tenant (the evaluation adapter) does not use the category.
  */
-function partitionAttributeKey(claim: AttributeClaim): string {
+export function partitionAttributeKey(claim: AttributeClaim): string {
   // The lane is part of the key: a subject and predicate with the same names under different metadata scopes are not
-  // the same attribute (`entries/label-lanes.ts`).
-  return JSON.stringify([claim.subject, claim.predicate, claim.category.toLowerCase(), claim.lane])
+  // the same attribute (`entries/label-lanes.ts`). So are the identifiers the statement names besides its subject and
+  // value (`namedIdentifiers`): facts about different tickets are not values of one attribute.
+  return JSON.stringify([claim.subject, claim.predicate, claim.category.toLowerCase(), claim.lane, claim.identifiers ?? ""])
 }
 
 function groupByAttribute(claims: readonly AttributeClaim[], keyOf: (claim: AttributeClaim) => string = attributeKey): readonly (readonly AttributeClaim[])[] {

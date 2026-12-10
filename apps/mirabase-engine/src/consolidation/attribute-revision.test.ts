@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { attributeRevisionEdges, conflatesAttributes, type AttributeClaim } from "./attribute-revision.js"
+import { attributeRevisionEdges, conflatesAttributes, namedIdentifiers, partitionAttributeKey, type AttributeClaim } from "./attribute-revision.js"
 
 const claim = (id: string, value: string, time: number, arrival = time): AttributeClaim => ({
   id, subject: "user", predicate: "lives_in", value, label: value, category: "", time, observed: time, arrival, lane: "",
@@ -43,4 +43,29 @@ test("two different values at the same instant mean the group mixes attributes",
   expect(conflatesAttributes([claim("a", "paris", 1), claim("b", "berlin", 2)])).toBe(false)
   // Restating a value is not mixing: both claims say berlin at the same instant.
   expect(conflatesAttributes([claim("b1", "berlin", 1, 1), claim("b2", "berlin", 1, 1)])).toBe(false)
+})
+
+// Field report: "NEBULA-78 …" from one conversation was shown as replaced by "NEBULA-77 …" from another. The model had
+// typed both as the same generic subject and verb, declared single-valued.
+test("statements that name different identifiers are not values of one attribute", () => {
+  const typed = (id: string, statement: string, value: string, time: number): AttributeClaim => ({
+    ...claim(id, value, time), subject: "ticket", predicate: "has_status", identifiers: namedIdentifiers(statement, "ticket", value),
+  })
+  const first = typed("a", "NEBULA-78 is blocked on the billing migration", "blocked", 1)
+  const second = typed("b", "NEBULA-77 is ready for review", "ready for review", 2)
+  const later = typed("c", "Ticket NEBULA-78 is now done", "done", 3)
+  expect(partitionAttributeKey(first)).not.toBe(partitionAttributeKey(second))
+  // The same ticket changing state is still one attribute.
+  expect(partitionAttributeKey(first)).toBe(partitionAttributeKey(later))
+})
+
+test("an identifier that is the value or the subject does not split the attribute", () => {
+  expect(namedIdentifiers("The release code is NEBULA-78", "release", "NEBULA-78")).toBe("")
+  expect(namedIdentifiers("NEBULA-78 is assigned to Mei", "NEBULA-78", "Mei")).toBe("")
+  expect(namedIdentifiers("Mei closed INC_1042 and PR#12 on 2026-12-01", "Mei", "closed")).toBe("inc_1042\npr#12")
+  expect(namedIdentifiers("User lives in Paris since 2026-03-01", "user", "Paris")).toBe("")
+  // A period is not a ticket: the price of one quarter and of the next are one attribute at two times.
+  expect(namedIdentifiers("The plan price is $12 in Q4-2026 (FY-2026, from Dec-01)", "plan", "$12")).toBe("")
+  // A longer code in the value does not hide a shorter one in the statement.
+  expect(namedIdentifiers("NEBULA-78 moved the release to NEBULA-780", "release", "NEBULA-780")).toBe("nebula-78")
 })

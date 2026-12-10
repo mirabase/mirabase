@@ -91,6 +91,13 @@ export type Edition = {
   readonly Onboarding: ComponentType<OnboardingProps> | undefined
   /** The "connect an agent" panel of the Overview. */
   readonly AgentConnect: ComponentType<AgentConnectProps>
+  /**
+   * Whether the console reads and writes file contents: upload, new folder, new file, edit. The local edition forwards
+   * every request with the key `mirabase web` holds, so it can. A Cloud console session cannot: the session gate lets it
+   * list, delete and restore files, never write them or read their bytes (`session-gate.ts` in the engine), so the Files
+   * page draws those actions disabled with the reason instead of offering requests that would return 403.
+   */
+  readonly fileWrites: boolean
   /** Whether the sidebar offers to sign out. */
   readonly signOut: boolean
   /** A line for the sidebar's account block when there is no account to name: the engine the console is connected to. */

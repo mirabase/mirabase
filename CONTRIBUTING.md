@@ -25,7 +25,7 @@ Building on Mirabase does not always need a change to the engine: the API, the S
 
 In the order it helps most right now:
 
-1. **Run it and report what breaks.** Try the [Quickstart](docs/quickstart.md) or a [self-hosted deployment](docs/self-hosting.md) on your platform, and report every place where it does not do what the docs say, with the exact steps. At this stage that is the most useful contribution there is.
+1. **Run it and report what breaks.** Try the [Quickstart](docs/quickstart.md), the longer [walk-through with curl](docs/walkthrough.md) or a [self-hosted deployment](docs/self-hosting.md) on your platform, and report every place where it does not do what the docs say, with the exact steps. At this stage that is the most useful contribution there is.
 2. **Self-hosting.** The near-term items of the [roadmap](docs/roadmap.md#near-term-the-first-weeks-after-the-release): backup and restore for Kubernetes and AWS, a `doctor` for them, and a dashboard and alert rules for the metrics on `/metrics`. Also running the Helm chart on a cluster with values other than `values-minimal.yaml`, which CI does not do yet ([With the first release](docs/roadmap.md#with-the-first-release)).
 3. **Integrations and examples.** Adapters for agent frameworks (`integrations/`), guides for MCP hosts (`integrations/mcp/hosts/`), and examples of a real workflow (`examples/`). Open an issue before a new integration: say which framework and who uses it, because every integration is published and kept working with each release.
 4. **Document parsing.** Files that parse badly, with a sample you may share, and fixes in `packages/document-parsing/`. A new file type is an engine change: issue first.
@@ -138,14 +138,22 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml down -v   # deletes the starter's database, files and root key
 ```
 
-To change the engine itself, run the source stack:
+To change the engine or the console, run them from source with reload:
+
+```bash
+pnpm dev                             # the source stack, the engine restarting on change, the console on http://127.0.0.1:4380
+eval "$(scripts/dev/stack.sh env)"   # in a second terminal: exports MIRABASE_API_URL and MIRABASE_API_KEY
+```
+
+`pnpm dev` stays in the foreground; Ctrl-C stops the engine and the console and keeps the data. [Develop and extend](docs/develop.md) walks through it and adds a Skill, a model provider, an MCP tool and a file parser as worked examples.
+
+For the stack alone, with the engine in the background and no reload:
 
 ```bash
 pnpm dev:stack                       # databases in Docker, migrations, a local tenant and an API key
-eval "$(scripts/dev/stack.sh env)"   # exports MIRABASE_API_URL and MIRABASE_API_KEY
 ```
 
-After a code change, rebuild the engine and restart the API, keeping the data:
+After a code change under `pnpm dev:stack`, rebuild the engine and restart the API, keeping the data:
 
 ```bash
 ./scripts/dev/start-api.sh
@@ -191,7 +199,7 @@ A file that needs the database is not in the unit tier, so the first command rep
 
 ### Which tests to run
 
-Run at least the line for every area you changed, plus `pnpm lint` and `pnpm typecheck`. CI runs everything on each pull request, so you do not need the slow ones locally unless you changed that area.
+Run `pnpm check` (the linter, the type check and the engine's unit tests; no Docker, about two minutes), plus the line for every area you changed. CI runs everything on each pull request, so you do not need the slow ones locally unless you changed that area.
 
 | You changed | Run at least | Needs |
 |---|---|---|
@@ -212,7 +220,7 @@ Run at least the line for every area you changed, plus `pnpm lint` and `pnpm typ
 
 - TypeScript and JavaScript are checked by Biome and compiled with strict options. Go is formatted with `gofmt` and checked with `go vet`.
 - `pnpm check:boundaries` enforces the module boundaries and the engine's layers in `architecture.modules.json`: a new engine directory must be placed in a layer, and an inner layer may not start importing an outer one ([docs/architecture.md](docs/architecture.md#layers-and-the-dependency-rule)).
-- The pre-commit hook runs `./scripts/hooks/lint.sh`. Run it, `pnpm lint` and `pnpm typecheck` before you push.
+- The pre-commit hook runs `./scripts/hooks/lint.sh`. Run it and `pnpm check` before you push.
 - A new endpoint or MCP tool needs its TypeSpec definition in `schema/developer/`, tests, and a `CHANGELOG.md` entry.
 - A new environment variable needs a description in `docs/environment-variables.json`. Then run `pnpm env:reference` to regenerate the reference and `.env.example`.
 - Write commit messages, comments and user-facing text in English.

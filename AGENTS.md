@@ -150,7 +150,9 @@ the Go SDK. `./scripts/dev/setup.sh` checks all of them and sets up the checkout
 | Python SDK, CLI, Go SDK | `pnpm test:python`, `pnpm test:go`, `(cd sdk-go && go test ./...)` |
 | One engine test file without a database | `pnpm --filter @mirabase/engine exec vitest run --config vitest.unit.config.ts src/<dir>/<file>.test.ts` (a file that needs the database is not in this tier and reports "No test files found") |
 | Database-backed engine tests | `pnpm test:stack:up`, then `pnpm test:integration` (all) or `pnpm --filter @mirabase/engine test src/<dir>/<file>.test.ts`; `pnpm test:stack:down` |
-| Engine from source, with data | `pnpm dev:stack`, then `eval "$(scripts/dev/stack.sh env)"`; API on `http://127.0.0.1:4379` |
+| Engine and console from source, reloading on change (foreground; Ctrl-C stops, data stays) | `pnpm dev`; API on `http://127.0.0.1:4379`, console on `http://127.0.0.1:4380`; [docs/develop.md](docs/develop.md) |
+| Lint, type-check and the engine's unit tests in one command | `pnpm check` |
+| Engine from source in the background, with data | `pnpm dev:stack`, then `eval "$(scripts/dev/stack.sh env)"`; API on `http://127.0.0.1:4379` |
 | Rebuild and restart the API, keeping data | `./scripts/dev/start-api.sh` |
 | Stop the source stack and delete its data | `pnpm dev:stack:down` |
 | Integrations (a separate pnpm workspace) | `cd integrations && pnpm install && pnpm sdk && pnpm -r test`; `pnpm test:python` there for the Python ones |
@@ -167,8 +169,10 @@ Notes:
   `MIRABASE_TEST_QDRANT_URL` point elsewhere). One test database serves one run at a time.
 - Some integration tests need `ffmpeg`, `ffprobe`, LibreOffice or an S3-compatible store; without them those cases
   are skipped with a reason (outside CI).
-- Before you finish: `pnpm lint`, `pnpm typecheck`, and the tests for each area you changed (CONTRIBUTING.md has the
-  table "Which tests to run").
+- Before you finish: `pnpm check` (`pnpm lint`, `pnpm typecheck` and `pnpm test:unit`), and the tests for each area
+  you changed (CONTRIBUTING.md has the table "Which tests to run").
+- `docs/quickstart.md` is the four-step quickstart also published on mirabase.io; the longer tour with curl is
+  `docs/walkthrough.md`. Pages with `site:` in their front matter follow `docs/contributing-docs.md`.
 
 ## The three layers and the context compiler in the code
 

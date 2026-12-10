@@ -2,14 +2,15 @@
 
 Mirabase is the open-source agentic Dropbox: one self-hosted engine that gives AI agents a file system, a knowledge base and long-term memory, behind one API and MCP server. Agents put anything in and get it back in the shape a task needs: the original with every version, searchable knowledge, memories that cite their source, and context compiled within a token budget. [Architecture](architecture.md) shows how the three layers (files, knowledge, memory) and the context compiler form one chain.
 
-Start with the [Quickstart](quickstart.md). Look up any term in the [Glossary](glossary.md).
+Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.io" are published at [mirabase.io/developers](https://mirabase.io/developers) from these files, in English and Chinese; [Writing documentation](contributing-docs.md) has the format. Look up any term in the [Glossary](glossary.md).
 
 ## Use Mirabase
 
 | Page | What it covers |
 |---|---|
-| [Quickstart](quickstart.md) | Run Mirabase locally. Write, edit and revert a file, use a branch, search, connect MCP. |
-| [Concepts](concepts.md) | What Mirabase does, and how Spaces, files, versions, branches, retrieval and memory fit together |
+| [Quickstart](quickstart.md) | First calls in four steps, on Mirabase Cloud or your own engine: write a file, search, get a cited answer, connect MCP. Also on mirabase.io. |
+| [Walk-through with curl](walkthrough.md) | The longer tour on the starter: write, edit and revert a file, use a branch, search, connect MCP |
+| [Concepts](concepts.md) | Spaces, Entries and versions, files, knowledge, memory, branches and access control. Also on mirabase.io. |
 | [MCP](mcp.md) | Connect Claude Code, Codex and other MCP clients. The tool list. |
 | [SDKs and CLI](sdks.md) | The TypeScript, Python and Go SDKs, the Go CLI, and where the Claude Code plugin is |
 | [REST API](api.md) | Authentication, errors, conditional writes, retries, pagination. Where the OpenAPI document is. |
@@ -20,6 +21,7 @@ Start with the [Quickstart](quickstart.md). Look up any term in the [Glossary](g
 
 | Page | What it covers |
 |---|---|
+| [Run Mirabase yourself](self-hosting-overview.md) | The short version: start the starter, choose a deployment, connect a model, point clients at your server. Also on mirabase.io. |
 | [Self-hosting](self-hosting.md) | The starter, Docker Compose on one machine, Kubernetes (Helm), AWS, migrations, keys, sizing, logs, security, backups, upgrades |
 | [Configuration](configuration.md) | Required settings, models, processes and limits |
 | [Models and what gets installed](models.md) | Every model role, which are required, local and hosted options, and the containers each stack installs |
@@ -35,6 +37,7 @@ Start with the [Quickstart](quickstart.md). Look up any term in the [Glossary](g
 
 | Page | What it covers |
 |---|---|
+| [Develop and extend](develop.md) | Change Mirabase itself: one command for the engine and the console with reload, then a Skill, a model provider, an MCP tool and a file parser, each as a worked example. Also on mirabase.io. |
 | [Open source and Mirabase Cloud](editions.md) | What this repository includes, and what only the hosted service runs |
 | [Versioning and compatibility](versioning.md) | Version numbers, breaking changes, deprecation |
 | [Measuring quality](measuring.md) | How we measure: accuracy, tokens and latency together, on a held-out set |
@@ -43,4 +46,5 @@ Start with the [Quickstart](quickstart.md). Look up any term in the [Glossary](g
 | [Contributing](../CONTRIBUTING.md) | Where help is wanted, the local setup, tests, and how a pull request lands |
 | [Good first issues](community/good-first-issues.md) | Small, well-described issues for a first contribution, and how to claim one |
 | [Issues and pull requests](community/triage.md) | What happens after you open one, how long it takes, what each label means |
+| [Writing documentation](contributing-docs.md) | The Markdown format of the pages that are also published on mirabase.io, and the check to run |
 | [Releasing](releasing.md) | How a version is tagged, signed and published to the registries |

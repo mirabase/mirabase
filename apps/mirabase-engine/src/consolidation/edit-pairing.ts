@@ -319,6 +319,14 @@ function covered(spans: readonly (readonly [number, number])[]): ReadonlySet<num
  * - every quote of the new fact overlaps a quote of the previous one (it cites nothing the previous fact did not),
  * - the quoted ranges overlap by at least half of their union, and the kinds are the same.
  *
+ * With `before` (the text the previous facts were distilled from), a new fact with a quote that is not in that text is
+ * left out: it quotes words the edit wrote. A previous quote can still be found inside a sentence that was extended
+ * ("the TTL is 120" inside "the TTL is 1200 seconds", "finding 1-a" inside "finding 1-a revised"), and the new fact is
+ * then a new value, not a rewording. Paired as a restatement it would overwrite the old statement under the old id,
+ * and the old value would leave no superseded record (`pairEditReplacements` pairs it instead). The test is on the
+ * quote, not on its line: a sentence that did not change keeps its memory when another sentence of the same
+ * paragraph was edited, when the paragraph was wrapped again, and when the line moved.
+ *
  * The largest overlap is taken first, then the more alike statements; each fact at most once. Returns new id →
  * previous id.
  */
@@ -326,8 +334,12 @@ export function pairUnchangedRestatements(
   previous: readonly EditFact[],
   fresh: readonly EditFact[],
   text: string,
+  before?: string,
 ): ReadonlyMap<string, string> {
   const collapsed = collapse(text)
+  const previousText = before === undefined || before === text ? undefined : { text: before, collapsed: collapse(before) }
+  const quotesNewWords = (fact: EditFact): boolean =>
+    previousText !== undefined && quotesOf(fact).some((quote) => !containsQuote(previousText.text, previousText.collapsed, quote))
   const olds = previous.flatMap((fact) => {
     const spans = spansIn(fact, text, collapsed)
     return spans === undefined ? [] : [{ fact, spans, chars: covered(spans) }]
@@ -336,7 +348,7 @@ export function pairUnchangedRestatements(
   const candidates: { readonly oldId: string; readonly newId: string; readonly overlap: number; readonly alike: number }[] = []
   for (const next of fresh) {
     const spans = spansIn(next, text, collapsed)
-    if (spans === undefined) continue
+    if (spans === undefined || quotesNewWords(next)) continue
     const chars = covered(spans)
     for (const old of olds) {
       if (old.fact.kind !== next.kind) continue

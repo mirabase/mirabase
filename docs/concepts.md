@@ -1,69 +1,206 @@
-# Concepts
+---
+site: concepts
+description: "The data model behind the API: Spaces, Entries and versions, files, knowledge, memory, branches, and access control."
+---
 
-This page explains the parts of Mirabase and how they fit together. Terms are defined in the [Glossary](glossary.md).
+# Core concepts
 
-## What Mirabase does
+The source layer in Mirabase has one kind of data: an **Entry with immutable versions**. A file is how you locate an Entry, knowledge is what processing produces from it, and part of memory comes from it.
 
-| Area | What you get |
-|---|---|
-| Files | Path-addressed files in Spaces. Tree operations, batch writes, multipart uploads (100 MiB per file by default; video has its own limit), trash and restore. |
-| Versions | Every write of new content is a version. Diff, lineage, revert, version messages, change feed. |
-| Branches | Branches with checkpoints, diff, rollback and merge: all at once or not at all up to 1,000 paths, in resumable chunks beyond. Proposals for review. |
-| Retrieval | Hybrid lexical and dense search with optional reranking. The context compiler: one pack per task from passages, memories, named files, recent changes and skills, sized to a token budget. Answers that cite file versions and abstain without evidence. Reads as of an earlier time (`as_of`). |
-| Memory | Memories distilled from files and conversations, with provenance, review, correction and forgetting; a memory you wrote or corrected can be undone within 30 minutes, and a forgotten one restored within 30 days. |
-| Access | Principals for people and agents. API keys limited by capability, Space, tag and expiry; directory limits on a principal's Space membership. Audit events. |
-| Integrations | MCP server, TypeScript, Python and Go SDKs, a Go CLI that can mount a Space, a Claude Code plugin, webhooks. |
-| Operations | One container image, migrations as a separate step, Prometheus metrics, structured logs with redaction. |
+<!-- code: The shape of an Entry -->
 
-## Tenant, Spaces and principals
+```text
+Entry
+├─ id, space_id, title, metadata
+├─ latest_version_id      newest committed version
+├─ current_version_id     version serving search
+├─ file                   { path, size, media_type, etag } or null
+├─ knowledge              { state, indexed_version_id }
+├─ memory                 { scope, kind, pinned, exclude } or null
+├─ memory_exclude         kept out of memory distillation
+└─ access                 { role, capabilities }
+```
 
-A **tenant** is an account isolation boundary within an installation. Tenant-scoped data carries a tenant identifier, and the main database enforces the isolation with row-level security. Inside a tenant, data lives in **Spaces**. Every tenant has a `default` Space, and you can create more, for example one for each project, customer or end user.
+## Space
 
-A **principal** is who acts: a person or an agent. Each API key belongs to a principal, so every version, merge and memory change records who made it.
+A Space is the boundary for permissions and paths. Every account has a default Space, and `POST /v2/spaces` creates more. Members, roles, and the file tree are all per Space.
 
-## API keys
+An account can hold many Spaces (up to `tenant_spaces`, see [Rate limits and quotas](https://mirabase.io/developers/conventions#rate-limits)), so you can give each end user or each project its own. Deleting a Space with `DELETE /v2/spaces/{space_id}` removes all data in it and cannot be undone. Deleting the default Space returns 409 `default_space_protected`.
 
-Keys are bearer tokens (`Authorization: Bearer <key>`). The first key of a tenant is a root key. Other keys can be limited by:
+<!-- switch:hosted -->
+**Hosted (Mirabase Cloud)**
 
-- **capability**: `knowledge:read`, `knowledge:write`, `knowledge:manage`, `knowledge:answer`, `memory:confirm` (the OpenAPI document lists the capability each operation needs under `x-mirabase-capability`; a sixth, `memory:candidate`, can be granted but no operation requires it);
-- **Space**: only some Spaces;
-- **tag**: only files carrying given metadata;
-- **expiry**.
+On Mirabase Cloud, your first sign-in creates your account and its default Space. `GET /v2/limits` reports the limits of your plan, `tenant_spaces` among them.
 
-To limit an agent to a directory, give the agent its own principal and set `read_root` or `write_root` on its Space membership (`PUT /v2/spaces/{space_id}/members/{principal_id}`); the limit applies to every key of that principal.
+<!-- switch:self-hosted -->
+**Self-hosted**
 
-A key acts as its principal (`actor_id` when you create the key) and cannot carry more capabilities than the principal has. The principal also needs a role in each Space it uses (`viewer`, `editor` or `owner`; `PUT /v2/spaces/{space_id}/members/{principal_id}`). An agent editor's writes to files it did not create are either direct (`write_mode: direct`) or refused until sent as proposals that wait for review (`write_mode: proposal`); it always writes its own files directly.
+On a self-hosted engine, an account is a **tenant**. The starter opens one called `local`, with a default Space and a root key. `tenant_spaces` is 10,000 unless you set `MIRABASE_DEVELOPER_TENANT_SPACES`, and there is no storage or monthly-write quota unless you set one. See [Limits](configuration.md#limits).
 
-Give every agent its own key with the narrowest scope it needs; [MCP](mcp.md#give-the-agent-its-own-key) shows the steps. Keys are stored as hashes; the token is shown once, when it is created.
+<!-- /switch -->
 
-## Files and versions
+<a id="space-per-user"></a>
+### One Space per end user
 
-Files are addressed by Space and path (`/notes/plan.md`). Writing new content to a path creates a new **version**; writing identical bytes returns the existing one (`version_created: false`). Versions are immutable. You can list a file's versions, read any of them, diff two versions, revert to an earlier one, and follow a file's lineage across moves and renames.
+When end users require strict isolation, assign one Space per user: files, knowledge, and memory are isolated per Space, which metadata cannot provide. Set your own user id as the Space's `external_id`, then pass `ext:<external_id>`, such as `ext:user-42`, wherever a Space id is accepted: in a path, in `?space_id=`, in `space_ids` in a request body, and in `allowed_space_ids` when you issue a key. You do not need to maintain a mapping table.
 
-Conditional writes prevent lost updates: a read returns an `ETag`, and a write that sends it back as `If-Match` fails with `412 precondition_failed` if the file changed in between; the error carries the latest version. A write without `If-Match` is applied whatever the current version is (the last write wins), so send the `ETag` whenever more than one writer can touch a file. Operations that accept an `Idempotency-Key` replay the first result when you retry with the same key and input, so a retried request does not create a second version; merging a branch requires one.
+`PUT /v2/spaces/{space_id}` with `ext:<external_id>` returns the existing Space (200) or creates it (201). Two concurrent requests create a single Space, and repeated calls are safe, so one call before a new user's first write is sufficient. In the SDKs this is `spaces.ensure`, and `spaceFor` (`space_for` in Python) also returns a client pinned to that Space.
 
-Deleted files go to the trash and can be restored until purged.
+<!-- code: Get or create a Space by your own id -->
 
-## Branches and proposals
+```bash title="curl"
+# Returns the Space whose external_id is user-42 (200), or creates it (201).
+curl -X PUT "https://api.mirabase.io/v2/spaces/ext:user-42" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "User 42"}'
 
-An agent can work on a **branch** of a Space: it writes there, saves **checkpoints** (named snapshots of the branch's state), can roll back to one, and shows its changes as a **diff**. Files on a branch are not indexed: search, context and memory see a change once it is merged. A merge applies the whole branch or nothing; the exception is a branch too large to merge in one request (more than 1,000 paths), which is refused unless the request sends `Prefer: respond-async` and is then merged by a background job in chunks: it checks every path for conflicts before it writes anything, but if main changes while it runs it can stop part-way, and a new merge request continues with what is left. A **proposal** asks a person to review a change before it lands.
+# ext:user-42 works wherever a Space id does. Prefer: wait=10 holds the response until the file is indexed.
+curl -X PUT "https://api.mirabase.io/v2/spaces/ext:user-42/files?path=/notes/plan.md" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" \
+  -H "Content-Type: text/markdown" \
+  -H "Prefer: wait=10" \
+  --data-binary "We ship on Friday."
+```
 
-## Processing
+```ts
+// A client pinned to the user's Space. The Space is created on the first call.
+const user = await mb.spaceFor("user-42", { name: "User 42" });
 
-Every file, and every conversation, text or URL you send, is stored as an **entry**. After a write, workers parse the file (text, Markdown, PDF, Office documents, images and audio when recognition is configured), split it into chunks with exact source offsets, embed them and index them. A write returns before this processing finishes, unless you ask it to wait (`Prefer: wait`). A text file of up to 64 KiB written to main is searchable at once from a short-lived copy; larger text, other formats and files merged from a branch become searchable once workers have processed them. `GET /v2/versions/{version_id}/status`, `GET /v2/jobs/{job_id}` and the entry's `processing` field report progress.
+await user.files.write("/notes/plan.md", "We ship on Friday.\n", { waitSeconds: 10 }); // until it is indexed
+const hits = await user.search("when do we ship?"); // reads this Space only
+```
 
-## Retrieval
+```python
+# A client pinned to the user's Space. The Space is created on the first call.
+user = mb.space_for("user-42", name="User 42")
 
-- **search** returns ranked passages with the file, version and offsets they come from. It combines lexical (keyword) and dense (embedding) search, and reranks the results when a reranker is configured.
-- **context** assembles a pack of evidence for a task within a token budget, ready to put in a prompt. With the default `render: "compact"` the budget is 2,500 tokens: the best items come in full, further ones as short excerpts, and the rest as one-line pointers the agent can read on demand ([Architecture](architecture.md#the-context-compiler)).
-- **answer** writes an answer with an LLM. Every citation names the file version it used; when nothing the key can read supports an answer, it abstains instead of guessing (`status: "abstained"`, an empty `answer` and a `reason`).
+user.files.write("/notes/plan.md", "We ship on Friday.\n", wait_seconds=10)  # until it is indexed
+hits = user.search("when do we ship?")  # reads this Space only
+```
 
-All three accept `as_of`, a time in the last 90 days: they then return only the versions and memories that were current at that time. File reads, the tree and the memory list take it as a query parameter. Permissions are always those of now.
+- `search`, `context`, and `answer` without `space_ids` read every Space the key can read, not only the default Space. When a request targets one user, specify that user's Space. In the SDKs, a client pinned to a Space reads that Space only.
+- `GET /v2/spaces` with the `external_id` query parameter looks up a Space by `external_id`, returns at most one Space, and never creates one (`spaces.findByExternalId` and `spaces.find_by_external_id` in the SDKs).
+- An `external_id` appears in paths, so it cannot contain `/`, `\`, `%`, or control characters, and cannot be `.` or `..`. Creating or updating a Space with such a value returns 422 `validation_error`.
+- Deleting a Space frees its `external_id` for reuse.
+
+<a id="create-space"></a>
+### Create a Space
+
+Send `POST /v2/spaces` with the `knowledge:manage` capability to create a Space. Exceeding the account `tenant_spaces` limit (reported by `GET /v2/limits`) returns 409 `tenant_limit_reached`. Change a Space's `name` and `description` with `PATCH /v2/spaces/{space_id}`.
+
+<!-- table: Request body fields for POST /v2/spaces -->
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | Yes | Space name, 1 to 512 characters |
+| `description` | `string` | No | Purpose of the Space, 1 to 4096 characters |
+| `external_id` | `string` | No | Your own unique id for the Space, 1 to 256 characters. A duplicate value returns 409 `space_external_id_taken`. |
+
+<!-- code: Response to POST /v2/spaces (201) -->
+
+```json
+{
+  "id": "col_91f8c425c93c2f99",
+  "name": "User 42",
+  "description": "Files and memory for user 42",
+  "external_id": "user-42",
+  "is_default": false,
+  "access_role": "owner",
+  "created_at": "2026-11-06T08:30:00.000Z",
+  "updated_at": "2026-11-06T08:30:00.000Z"
+}
+```
+
+<a id="entry-version"></a>
+## Entries and versions
+
+An Entry is the stable identity of a source: a file, a URL, or a piece of text. Each content change creates a new version. Versions are immutable, and the service retains the version chain.
+
+- `latest_version_id` is the newest committed version. Reads use it by default, so newly written content is immediately readable.
+- `current_version_id` is the version `search` and `context` read from. It equals `latest_version_id` once that version is indexed, and stays on the earlier version while a newer one is still processing. It is absent until the first version finishes processing.
+- Changing the title also creates a new version, because the title is indexed. The only mutable field on a version is `message`.
+
+You can access an Entry by path, by id, or through search. All access methods share the same identity, permissions, and version chain.
+
+The following `GET /v2/entries/{entry_id}` response shows an indexed Markdown file at `/notes/launch.md`.
+
+<!-- code: Response to GET /v2/entries/{entry_id} (200) -->
+
+```json
+{
+  "id": "ent_9f2c41d07b3a5e68",
+  "space_id": "col_91f8c425c93c2f99",
+  "title": "launch.md",
+  "latest_version_id": "ver_5e7d2e469ac6c42a",
+  "current_version_id": "ver_5e7d2e469ac6c42a",
+  "metadata": {},
+  "source_type": "file",
+  "created_at": "2026-11-06T08:30:00.000Z",
+  "updated_at": "2026-11-06T08:30:00.000Z",
+  "file": {
+    "path": "/notes/launch.md",
+    "size": 1284,
+    "media_type": "text/markdown",
+    "etag": "\"ver_5e7d2e469ac6c42a\"",
+    "modified_at": "2026-11-06T08:30:00.000Z"
+  },
+  "knowledge": {
+    "state": "indexed",
+    "indexed_version_id": "ver_5e7d2e469ac6c42a",
+    "parsed": {
+      "passages": 4,
+      "characters": 1284
+    }
+  },
+  "memory": null,
+  "memory_exclude": false,
+  "access": {
+    "role": "owner",
+    "capabilities": [
+      "knowledge:read",
+      "knowledge:write"
+    ]
+  }
+}
+```
+
+## Files
+
+An Entry with a path is a file. The path is the identity: the same bytes at two paths are two files. Renames and moves preserve the Entry id. An Entry can also have no path, such as a URL or text added through `ingest`, in which case `file` is `null`.
+
+**Use `files` when you have a path and `entries` when you have an id**. Both take the same read parameters. See [Files and versions](https://mirabase.io/developers/files).
+
+## Knowledge
+
+Knowledge is not a separate resource. It is the processing state of an Entry. After a write commits, the service parses, chunks, and indexes the Entry, and `knowledge.state` reports progress:
+
+<!-- table: Knowledge states -->
+| State | Meaning | What works |
+| --- | --- | --- |
+| `readable` | Committed | Read the original by path or id |
+| `searchable` | Text up to 64 KiB from the request body is in the freshness buffer | Lexical search |
+| `indexed` | Processing finished | Full-text, vector, and reranked search |
+| `failed` | Processing failed; the bytes remain readable | Read the original, or call `reprocess` |
+
+A write is committed before processing finishes. To wait for processing, send `Prefer: wait=N` on the write request (see `PUT /v2/spaces/{space_id}/files`).
 
 ## Memory
 
-Memories are short statements the system keeps about people, projects and decisions. They are distilled from the files you write and from the conversations you send (`POST /v2/spaces/{space_id}/ingest`, or the `mira.conversation.ingest` MCP tool), or written directly (`POST /v2/memories`, or `mira.memory.remember`). Each memory keeps its **provenance**, the text it came from, and can be reviewed, corrected or forgotten; writing or correcting a memory can be undone within 30 minutes (`POST /v2/memories/{memory_id}/undo`). Forgetting a memory (`DELETE /v2/memories/{memory_id}`) hides it from every read at once and keeps it for 30 days by default (set with `MIRABASE_DEVELOPER_FORGOTTEN_RETENTION_DAYS`). During that time `POST /v2/memories/{memory_id}/restore` brings it back; after it, the text is erased. `DELETE /v2/memories/{memory_id}?mode=erase` erases the text at once, and a memory kept for the whole account rather than a Space is always erased at once. Optional background consolidation ("dreams", off by default; `MIRABASE_MEMORY_DREAMING=on`) proposes merges and corrections that you can approve or reject.
+A memory is a statement with a scope, a status, and a source: an account memory, a memory written as an Entry, or a fact distilled from an Entry. A distilled fact is not an Entry, and its id is not an Entry id. For scopes, statuses, and validity, see [The memory model](https://mirabase.io/developers/memory#model).
 
-## Events
+<a id="branch"></a>
+## Branches
 
-Every change appears in the Space's change feed and activity, and can be delivered to your service with signed **webhooks** (enabled by setting `MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY`).
+A branch is a copy-on-write layer over a Space's main line, used as an Agent's workspace. Content on a branch creates no versions and is not processed. Each path becomes a new version only when merged into main. See [Branches and mounts](https://mirabase.io/developers/branches).
+
+<a id="access"></a>
+## Access control
+
+Every request acts as a principal (a person or an Agent), identified by an API key. What a request can do depends on the capabilities held by both the principal and the key, the principal's role in the Space, and the read and write roots set by the Space owner for the member. See [Permissions](https://mirabase.io/developers/permissions).
+
+<a id="next"></a>
+## Next steps
+
+- [Files and versions](https://mirabase.io/developers/files): start by writing a file.
+- [Retrieval and context](https://mirabase.io/developers/retrieval): search, context, and answers with citations.
+- [Memory](https://mirabase.io/developers/memory): distill facts from conversations, then review, correct, and forget them.

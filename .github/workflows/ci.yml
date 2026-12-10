@@ -35,6 +35,8 @@ jobs:
         run: pnpm lint
       - name: Environment reference is current
         run: node scripts/quality/env-reference.mjs --check
+      - name: Published docs parse, match in both languages and link to what exists
+        run: node scripts/docs/check.mjs
       - name: Dockerfile pins (every base by digest, every runtime package at an exact revision)
         run: node scripts/quality/dockerfile-pins.mjs apps/mirabase-engine/Dockerfile
       - name: Source files carry no control characters (GitHub would show them as binary)
@@ -514,7 +516,7 @@ jobs:
           grep -q '^5\. Memories extracted from the file (by the stand-in' demo-stand-in.txt
           grep -q '^6\. Answer (by the stand-in' demo-stand-in.txt
           grep -q 'We ship the Quokka release on Monday' demo-stand-in.txt
-      # The three quickstart scripts docs/quickstart.md sends people to, against this starter, with the stand-in
+      # The three quickstart scripts docs/walkthrough.md sends people to, against this starter, with the stand-in
       # the step above connected (it answers the last step of quickstart.sh). After the timed start, so the setup below
       # does not count.
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4

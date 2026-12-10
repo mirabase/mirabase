@@ -182,6 +182,13 @@ export type SpaceProcessing = {
    * limit.
    */
   readonly memory: { readonly pending: number; readonly eta_seconds?: number; readonly files: DeveloperFileMemory }
+  /**
+   * Present while passages of this Space still carry vectors of another embedding model than the configured one: after
+   * the embedder changes, a worker embeds everything again in the background (`ingest/reembed.ts`), and until a passage
+   * is done only search by words finds it. `pending` counts entries, `passages` their passages still to embed. Absent
+   * when nothing waits. No job rows exist for this work, so `counts` and `stages` do not show it.
+   */
+  readonly reembedding?: { readonly pending: number; readonly passages: number }
   readonly as_of: string
 }
 
@@ -206,11 +213,52 @@ type SpaceRow = {
  * The caller has already checked that the Space is visible (`requireVisibleSpace`). Counts only entries visible to the
  * caller.
  */
+/**
+ * Passages of the Space's visible entries (current versions) whose vector is of another model than `model`.
+ *
+ * The count reads every vector row of the Space, so it runs only behind a probe on the entry centroids
+ * (`doc_embeddings`, one row per version, read by primary key): the re-embedding pass rewrites the centroids last, so a
+ * stale centroid stands for the whole time the pass still has passages to do, and with none stale the probe is all that
+ * runs.
+ */
+async function readReembedding(
+  queryable: Queryable, auth: AuthContext, spaceId: string, model: string,
+): Promise<SpaceProcessing["reembedding"]> {
+  const params: unknown[] = []
+  const scope = entryVisibility(params, auth)
+  const space = `$${String(params.push(spaceId))}`
+  const current = `$${String(params.push(model))}`
+  const visible = `${scope.from}
+        WHERE ${[...scope.where, "e.deleted = FALSE", `e.collection_id = ${space}`, "e.current_version_id IS NOT NULL"].join(" AND ")}`
+  const stale = (await queryable.query<{ readonly stale: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 ${visible}
+          AND EXISTS (SELECT 1 FROM doc_embeddings AS de WHERE de.version_id = e.current_version_id AND de.model <> ${current})
+     ) AS stale`,
+    params,
+  )).rows[0]?.stale === true
+  if (!stale) return undefined
+  const row = (await queryable.query<{ readonly entries: number; readonly passages: number }>(
+    `SELECT count(DISTINCT c.entry_id)::int AS entries, count(*)::int AS passages
+       FROM chunks AS c
+       JOIN embeddings AS em ON em.chunk_id = c.id
+      WHERE em.model <> ${current}
+        AND (c.entry_id, c.version_id) IN (SELECT e.id, e.current_version_id ${visible})`,
+    params,
+  )).rows[0]
+  // Zero passages with a stale centroid: every passage is done and the pass is in its last step.
+  return { pending: row?.entries ?? 0, passages: row?.passages ?? 0 }
+}
+
+/**
+ * `embedderModel` is the model this process embeds with; a caller that has none reports no re-embedding.
+ */
 export async function readSpaceProcessing(
   queryable: Queryable,
   auth: AuthContext,
   spaceId: string,
   env: Readonly<Record<string, string | undefined>>,
+  embedderModel?: string,
 ): Promise<SpaceProcessing> {
   const params: unknown[] = []
   const scope = entryVisibility(params, auth)
@@ -289,6 +337,7 @@ export async function readSpaceProcessing(
     )).rows[0]?.ahead ?? 0
   }
   const memoryRate = row.memory_pending === 0 ? undefined : await distillRatePerHourFor(queryable, env, auth.tenant_id)
+  const reembedding = embedderModel === undefined ? undefined : await readReembedding(queryable, auth, spaceId, embedderModel)
   return {
     space_id: spaceId,
     counts: { queued: row.queued, processing: row.extracting + row.indexing, searchable: row.enriching, ready: row.ready, failed: row.failed },
@@ -303,6 +352,7 @@ export async function readSpaceProcessing(
       files: developerFileMemory(env),
       ...(memoryRate === undefined ? {} : { eta_seconds: Math.ceil((row.memory_pending * 3600) / memoryRate) }),
     },
+    ...(reembedding === undefined ? {} : { reembedding }),
     as_of: new Date(row.as_of).toISOString(),
   }
 }

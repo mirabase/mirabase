@@ -32,6 +32,8 @@ say() { printf '\033[1m[self-host]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[self-host]\033[0m %s\n' "$*" >&2; exit 1; }
 # shellcheck source=lib/docker-check.sh
 . "$ROOT/scripts/lib/docker-check.sh"
+# shellcheck source=lib/fetch-ports.sh
+. "$ROOT/scripts/lib/fetch-ports.sh"
 
 secret() {
   # secret [bytes]: hex from openssl, checked: a failing `openssl rand` must not leave an empty secret in a file.
@@ -49,6 +51,15 @@ from_dotenv() {
   value=${value%\"}; value=${value#\"}; value=${value%\'}; value=${value#\'}
   [ -z "$value" ] || export "$name=$value"
 }
+dotenv_value() {
+  # dotenv_value <name>: what `.env` at the repository root sets the variable to, whatever the shell says.
+  [ -f "$ROOT/.env" ] || return 0
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$ROOT/.env" | tail -n 1 | tr -d "\"'\r"
+}
+# Where the API port comes from: a port exported in the shell wins over `.env`, as it does for Compose. `doctor` says so
+# when the two differ, because the next `docker compose up` from a shell without the variable moves the API.
+SHELL_PORT=${MIRABASE_PORT:-}
+DOTENV_PORT=$(dotenv_value MIRABASE_PORT)
 for name in MIRABASE_PORT MIRABASE_OBJECTS_PORT MIRABASE_TENANT MIRABASE_IMAGE COMPOSE_PROJECT_NAME MIRABASE_DOMAIN \
   MIRABASE_OBJECTS_DOMAIN MIRABASE_EMBEDDING MIRABASE_CURL_IMAGE MIRABASE_EMBED_MODEL_URL; do from_dotenv "$name"; done
 API_PORT=${MIRABASE_PORT:-4010}
@@ -485,6 +496,7 @@ up() {
   # Before `init`, which writes the object store's port into .self-host/engine.env.
   port_free_or_ours "$API_PORT" engine MIRABASE_PORT
   port_free_or_ours "$OBJECTS_PORT" objects MIRABASE_OBJECTS_PORT
+  if fetch_blocked_port "$API_PORT"; then say "warning: $(fetch_blocked_port_advice "$API_PORT" MIRABASE_PORT)"; fi
   CERT_RENEWED=no AUTHORITY_RENEWED=no
   init quiet
   local image
@@ -628,6 +640,18 @@ private_file() {
   case "$mode" in *00) ok ".self-host/$1 is private (mode $mode)" ;; *) bad ".self-host/$1 has mode $mode: chmod go-rwx .self-host/$1" ;; esac
 }
 
+port_source() {
+  # Which setting the API port of this run comes from, and a warning when the shell and `.env` disagree.
+  if [ -n "$SHELL_PORT" ] && [ -n "$DOTENV_PORT" ] && [ "$SHELL_PORT" != "$DOTENV_PORT" ]; then
+    warn "checking port $API_PORT, from MIRABASE_PORT exported in this shell; .env says $DOTENV_PORT. The shell wins here and \
+for Compose, but only in a shell that has it: 'unset MIRABASE_PORT' to use .env, or put $SHELL_PORT in .env"
+  elif [ -n "$SHELL_PORT" ] && [ -z "$DOTENV_PORT" ]; then
+    warn "checking port $API_PORT, from MIRABASE_PORT exported in this shell; .env does not set it, so a \
+'docker compose up' from another shell moves the API back to 4010. Put MIRABASE_PORT=$SHELL_PORT in .env to keep it"
+  elif [ -n "$DOTENV_PORT" ]; then ok "port $API_PORT (MIRABASE_PORT in .env)"
+  else ok "port $API_PORT (the default; MIRABASE_PORT is not set)"; fi
+}
+
 doctor() {
   local running=no version free_kb mem_bytes service state health token status
   echo "Prerequisites"
@@ -669,6 +693,10 @@ doctor() {
       fi
     fi
   fi
+
+  echo "API port"
+  port_source
+  if fetch_blocked_port "$API_PORT"; then warn "$(fetch_blocked_port_advice "$API_PORT" MIRABASE_PORT)"; fi
 
   echo "Services"
   if [ "$STACK" = self-host ] && [ ! -f "$DIR/engine.env" ]; then

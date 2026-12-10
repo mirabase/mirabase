@@ -797,12 +797,23 @@ var proxyResponseHeaders = []string{"ETag", "Retry-After"}
 
 var proxyMethods = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
+// localPartPrefix is where an engine with the local object store takes the parts of a large upload: the signed URLs that
+// `POST /v2/uploads/{id}/parts` hands out point at the engine itself (`/local-objects/p/<signed token>`). The console
+// cannot send them there (its page may connect to this server only), so it sends them here and this process forwards
+// them. The signed token is the whole authority for the part; the engine checks it, its expiry, size and type.
+const localPartPrefix = "/local-objects/p/"
+
 // proxyTarget returns the engine path for a dashboard path under /api/mirabase, or false when it is not one the proxy
-// forwards: only /health, /v2/… and the handshake document /.well-known/mirabase, which lists the deployment's optional
-// features. guard has already refused `..`, empty segments and encoded separators.
+// forwards: only /health, /v2/…, the handshake document /.well-known/mirabase, which lists the deployment's optional
+// features, and the part uploads of the local object store (PUT only, see handleMirabaseProxy). guard has already
+// refused `..`, empty segments and encoded separators.
 func proxyTarget(u *url.URL) (string, bool) {
 	target, ok := strings.CutPrefix(u.EscapedPath(), "/api/mirabase")
-	if !ok || (target != "/health" && target != "/.well-known/mirabase" && !strings.HasPrefix(target, "/v2/")) {
+	part := strings.HasPrefix(target, localPartPrefix) && len(target) > len(localPartPrefix) && !strings.Contains(target[len(localPartPrefix):], "/")
+	if !ok || (target != "/health" && target != "/.well-known/mirabase" && !strings.HasPrefix(target, "/v2/") && !part) {
+		return "", false
+	}
+	if part && u.RawQuery != "" {
 		return "", false
 	}
 	if u.RawQuery != "" {
@@ -868,12 +879,15 @@ func (s *Server) handleMirabaseProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target, ok := proxyTarget(r.URL)
-	if ok && !strings.HasPrefix(target, "/v2/") && r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if ok && strings.HasPrefix(target, localPartPrefix) {
+		// An upload part is only ever written.
+		ok = r.Method == http.MethodPut
+	} else if ok && !strings.HasPrefix(target, "/v2/") && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		// /health and the handshake document are read, never written.
 		ok = false
 	}
 	if !ok {
-		writeJSONError(w, http.StatusForbidden, "only /health, /.well-known/mirabase and /v2/ paths are forwarded")
+		writeJSONError(w, http.StatusForbidden, "only /health, /.well-known/mirabase, /v2/ paths and upload parts are forwarded")
 		return
 	}
 	var body io.Reader

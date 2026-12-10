@@ -6,17 +6,17 @@ context compiler, cited answers and memories that cite their source. Standard li
 ## Install
 
 ```sh
-go get github.com/mirabase/mirabase/sdk-go@v0.11.1
+go get github.com/mirabase/mirabase/sdk-go@v0.11.2
 ```
 
 The module lives in a subdirectory of the repository, so Go resolves that version from a tag with the prefix `sdk-go/`
-(sdk-go/v0.11.1), not from the repository's `v*` tags.
+(sdk-go/v0.11.2), not from the repository's `v*` tags.
 
 From a checkout, in the directory of your own module (the one with your `go.mod`; `go mod init <name>` creates
 one):
 
 ```sh
-go mod edit -require=github.com/mirabase/mirabase/sdk-go@v0.11.1 \
+go mod edit -require=github.com/mirabase/mirabase/sdk-go@v0.11.2 \
             -replace=github.com/mirabase/mirabase/sdk-go=/path/to/checkout/sdk-go
 ```
 
@@ -88,7 +88,7 @@ The client is safe for concurrent use. Printing it (`%v`, `%+v`, `%#v`) or encod
 | --- | --- |
 | Files | `Files.Write`, `WriteString`, `Upload` (streamed from an `io.ReaderAt`, up to the server's per-file limit, 100 MiB by default), `Read`, `ReadIfChanged`, `ReadText`, `Stat`, `Delete`; `Tree.List` |
 | Spaces | `Spaces.List`, `Get`, `Default`, `Create`, `Ensure`, `FindByExternalID`, `Delete`; `Client.Space`, `SpaceFor`, `SpaceID` |
-| Entries | `Entries.List`, `Get`, `Delete` |
+| Entries | `Entries.List`, `Get`, `Delete`, `Restore` (out of the trash); `ListVersions`, `Revert` (an older version becomes the latest, as a new version) |
 | Retrieval | `Search`, `Context`, `ContextFeedback`, `Answer`, `AnswerStream` |
 | Memory | `Conversations.Add` (chat history in, memories out); `Memories.List`, `Create`, `Get`, `Forget` |
 | Account | `Whoami`; `Keys.List`, `Get`; `Usage.Summary`, `Limits`; `Billing.Balance`, `Ledger` (Mirabase Cloud only: a self-hosted server answers 404) |
@@ -97,7 +97,7 @@ The client is safe for concurrent use. Printing it (`%v`, `%+v`, `%#v`) or encod
 Writes larger than 16 MiB (`MaxPutBytes`) switch to the multipart upload flow on their own: the parts go straight to
 object storage on short-lived signed URLs that never carry your API key.
 
-Not in the Go SDK yet (the TypeScript and Python SDKs have them): branches and proposals, versions and diffs,
+Not in the Go SDK yet (the TypeScript and Python SDKs have them): branches and proposals, diffs and reading one version,
 edits and batch writes, snapshots, webhooks and their verification, the change feed, key creation and
 rotation, billing alerts and controls, memory review, correction and undo, and the LLM client wrappers. Except for
 the wrappers, which are SDK code, each of these is an operation of the HTTP API: call it with `net/http` meanwhile.

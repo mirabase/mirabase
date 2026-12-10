@@ -89,6 +89,8 @@ export type Space = {
   readonly description?: string
   readonly is_default: boolean
   readonly access_role: string
+  /** Your own write root in this Space (`DevSpace.write_root`): writes outside it return 403 `outside_write_root`. */
+  readonly write_root?: string
   readonly created_at: string
 }
 
@@ -439,7 +441,7 @@ export type RecentCheckout = {
   /** 套餐标价（分），不含税。 */
   readonly price_minor?: number
   readonly currency?: string
-  /** 支付服务商开的发票（PDF），只有付过款的订单有。 */
+  /** 支付服务商开的发票（PDF），经接口自己的路由取（`api.billingReceipt`），只有付过款的订单有。 */
   readonly receipt_url?: string
   readonly created_at: string
 }
@@ -454,7 +456,7 @@ export type LedgerEntry = {
   readonly quantity?: number
   readonly unit?: string
   readonly reference?: string
-  /** 购买的发票、退款的贷项凭证（PDF）。 */
+  /** 购买的发票、退款的贷项凭证（PDF），经接口自己的路由取（`api.billingReceipt`）。 */
   readonly receipt_url?: string
   readonly expires_at?: string
   readonly created_at: string
@@ -573,7 +575,7 @@ export class ApiError extends Error {
 }
 
 /** 接口错误走信封；网关回的 HTML 也变成一个 `ApiError`，界面只处理这一种。 */
-async function errorOf(response: Response): Promise<ApiError> {
+export async function errorOf(response: Response): Promise<ApiError> {
   try {
     const body = await response.json() as { error?: { code?: unknown; message?: unknown; field?: unknown } }
     const { code, message, field } = body.error ?? {}
@@ -584,6 +586,26 @@ async function errorOf(response: Response): Promise<ApiError> {
     // 落到下面的通用错误。
   }
   return new ApiError(response.status, "unexpected_response", `unexpected response (${response.status})`)
+}
+
+const RECEIPT_PATH = /^\/v2\/billing\/(?:payments\/([A-Za-z0-9_-]{1,200})\/invoice|refunds\/([A-Za-z0-9_-]{1,200})\/credit-note)$/u
+
+/** `receipt_url` 的路径部分，只认发票和退款凭证两种；别的（包括支付平台的旧地址）回 `undefined`。 */
+export function receiptPathOf(receiptUrl: string): string | undefined {
+  let url: URL
+  try {
+    url = new URL(receiptUrl, "https://receipt.invalid")
+  } catch {
+    return undefined
+  }
+  if (url.search !== "" || url.hash !== "" || !RECEIPT_PATH.test(url.pathname)) return undefined
+  return url.pathname
+}
+
+/** 存下来的文件名：`mirabase-invoice-pay_….pdf`、`mirabase-credit-note-ref_….pdf`。 */
+export function receiptFileName(path: string): string {
+  const match = RECEIPT_PATH.exec(path)
+  return match?.[1] !== undefined ? `mirabase-invoice-${match[1]}.pdf` : `mirabase-credit-note-${match?.[2] ?? "document"}.pdf`
 }
 
 /** 握手文档里的可选功能表；读不到或没有这个字段回 `undefined`。 */
@@ -832,6 +854,16 @@ export function createApi(
     /** 预付费 token。部署没打开时 404，控制台据此不显示“计费”页。 */
     billingBalance: () => json<BillingBalance>("/v2/billing/balance"),
     billingLedger: (cursor?: string) => json<Page<LedgerEntry>>(pagePath("/v2/billing/ledger", cursor)),
+    /**
+     * 发票、退款凭证（PDF）：`receipt_url` 指向接口自己的路由（支付平台的地址要我们的 Key 才开）。只取它的路径，挂在这个
+     * 控制台连的接口地址上、带着会话去取，所以凭据不会发到别的主机；不是这两种路径的一律不取。
+     */
+    billingReceipt: async (receiptUrl: string): Promise<{ readonly blob: Blob; readonly fileName: string }> => {
+      const path = receiptPathOf(receiptUrl)
+      if (path === undefined) throw new ApiError(0, "invalid_receipt_url", "not an invoice address of this API")
+      const response = await request(path)
+      return { blob: await response.blob(), fileName: receiptFileName(path) }
+    },
     /** 买一个 token 包：服务端开一个支付平台的结账页，回它的地址。付款确认后 token 才到账，不看跳转。 */
     checkout: (pack: string) => json<Checkout>("/v2/billing/checkout", { method: "POST", body: { pack } }),
     /** 用量控制：月度预算、提醒阈值、低余额阈值、邮件开关、告警 webhook。只给 Owner、Admin。 */
