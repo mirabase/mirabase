@@ -9,7 +9,8 @@
 # or in one line: curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 #
 # It needs Docker with Compose 2.24 or later, curl and tar. It does not use sudo, does not install Docker and changes
-# nothing outside its directory and Docker's own images and volumes. Run it again in the same place to start an
+# nothing outside its directory and Docker's own images and volumes, except when you answer yes to the question about
+# the skills (below). Run it again in the same place to start an
 # install that is already there, or with MIRABASE_VERSION set to a newer release to upgrade it: it backs the data up
 # first, keeps `.env` and moves the previous files aside (docs/self-hosting.md, "Upgrading").
 #
@@ -18,11 +19,19 @@
 #   MIRABASE_VERSION  a release such as 0.11.0 (default: the latest release; on an existing install, the one to upgrade to)
 #   MIRABASE_SOURCE   a .tar.gz of the repository to use instead of the release download: a path or a URL
 #   MIRABASE_SETUP_MODELS=no   do not ask which model to use at the end (scripts/setup-models.sh asks later)
+#   MIRABASE_INSTALL_SKILLS=no   do not ask about the skills for your coding agent, and do not mention them
+#   MIRABASE_INSTALL_SKILLS=yes  install them for Claude Code without asking (the same as answering yes)
 #
 # No model is chosen for you. With a terminal attached, the last step asks which model answers and extracts memories
 # (a provider key found in your shell, Ollama on this machine, none for now, or a stand-in for a demo); without one it
 # prints the command that asks. Until a model is chosen, files, versions, search and context packs work, and answers
 # and memories do not.
+#
+# The official skills (github.com/mirabase/skills: a Claude Code plugin with the MCP tools, eleven skills and hooks that
+# save each conversation to this Mirabase) are offered at the end. With a terminal attached and the `claude` command
+# on PATH, the script asks; only after a yes does it run `claude plugin marketplace add` and `claude plugin install`,
+# issue a key of the agent's own (never the root key) and keep it in ~/.config/mirabase/agent.env, readable only by
+# you. Without a terminal, without `claude`, or after a no, it changes no client and prints the commands instead.
 #
 # The starter is for trying Mirabase on 127.0.0.1, not for real data; docs/self-hosting.md has the one-machine stack.
 #
@@ -32,6 +41,8 @@ set -eu
 
 REPO=mirabase/mirabase
 COMPOSE_FILE=compose.quickstart.yml
+SKILLS_REPO=mirabase/skills
+SKILLS_PLUGIN=mirabase@mirabase
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -267,6 +278,7 @@ main() {
   say ""
   say "Mirabase is running on 127.0.0.1 (the starter: keep it on this machine; not for real data)."
   choose_models
+  offer_skills
   say ""
   say "Next, in this shell:"
   say ""
@@ -284,6 +296,7 @@ main() {
     say ""
     say "  ./scripts/setup-models.sh"
   fi
+  skills_summary
 }
 
 warn_blocked_port() {
@@ -315,6 +328,135 @@ choose_models() {
   # A refusal or a failed check is not a failed install: the starter runs, and the command can be run again.
   (cd "$dir" && bash scripts/setup-models.sh --stack starter </dev/tty) || true
   if grep -Eq '^[[:space:]]*LLM_BASE_URL=.' "$dir/.env" 2>/dev/null; then models=chosen; fi
+}
+
+ask_yes() {
+  # ask_yes QUESTION [yes]: read the answer from the terminal (piped into `sh`, this script's own input is the pipe).
+  # An answer that starts with y or Y is a yes, one that starts with n or N a no. An empty answer is a no, or a yes
+  # when the second argument is `yes`; anything else is a no.
+  if [ "${2:-}" = yes ]; then printf '%s [Y/n] ' "$1"; else printf '%s [y/N] ' "$1"; fi
+  answer=
+  read -r answer </dev/tty || answer=
+  case "$answer" in
+    [yY]*) return 0 ;;
+    '') [ "${2:-}" = yes ] ;;
+    *) return 1 ;;
+  esac
+}
+
+offer_skills() {
+  # Sets `skills` to `installed` (the plugin is in Claude Code), `commands` (nothing was changed; the summary prints
+  # the commands) or `silent` (MIRABASE_INSTALL_SKILLS=no). A client's configuration is changed only after a yes: an
+  # answer typed at the terminal, or MIRABASE_INSTALL_SKILLS=yes in the command that started this script.
+  skills=commands
+  agent_env="$HOME/.config/mirabase/agent.env"
+  agent_key=none
+  agent_access=editor
+  case "${MIRABASE_INSTALL_SKILLS:-}" in
+    no)
+      skills=silent
+      return 0
+      ;;
+    yes) command -v claude >/dev/null 2>&1 || return 0 ;;
+    *)
+      command -v claude >/dev/null 2>&1 || return 0
+      [ -t 1 ] && [ -r /dev/tty ] || return 0
+      say ""
+      say "Claude Code is installed. The Mirabase plugin (github.com/$SKILLS_REPO) gives it the MCP tools, eleven skills"
+      say "that say what to store and when, and hooks that run at every session start and save each conversation to this"
+      say "Mirabase, so that memories can be distilled from it. Installing it changes Claude Code's plugin configuration."
+      ask_yes "Install the plugin for Claude Code?" yes || return 0
+      # Text in saved web pages and other people's files can try to steer an agent; a key that only reads cannot
+      # change, delete or save anything (docs/mcp.md). The hooks need a key that writes, so they are turned off with it.
+      if ask_yes "Should the agent only read? (No conversations are saved then.)"; then agent_access=viewer; fi
+      ;;
+  esac
+  # A failure here is not a failed install: the starter runs, and the summary prints the commands to run by hand.
+  if claude plugin marketplace add "$SKILLS_REPO" </dev/null && claude plugin install "$SKILLS_PLUGIN" </dev/null; then
+    skills=installed
+  else
+    say "The plugin could not be installed; the commands are printed below."
+    return 0
+  fi
+  if [ -f "$agent_env" ]; then
+    agent_key=kept
+  elif issue_agent_key; then
+    agent_key=issued
+  fi
+}
+
+issue_agent_key() {
+  # The agent's own key for the default Space, written to $agent_env (mode 600) and never printed. The same requests
+  # as docs/mcp.md, "Give the agent its own key": an agent principal, a key limited to the Space, a membership. It
+  # runs in a subshell, so the root key it loads does not stay in this script's variables. Needs jq to read the
+  # answers; without it, or when a request fails, it returns 1 and the summary points at docs/mcp.md.
+  command -v jq >/dev/null 2>&1 || return 1
+  (
+    eval "$(cd "$dir" && docker compose -f "$COMPOSE_FILE" exec -T engine node dist/starter/main.js env 2>/dev/null </dev/null)"
+    [ -n "${MIRABASE_API_URL:-}" ] && [ -n "${MIRABASE_API_KEY:-}" ] || exit 1
+    auth="Authorization: Bearer $MIRABASE_API_KEY"
+    json="Content-Type: application/json"
+    if [ "$agent_access" = viewer ]; then
+      caps='["knowledge:read"]'
+      member='{"role": "viewer"}'
+    else
+      # memory:confirm: the memories distilled from saved conversations take effect without a separate review.
+      caps='["knowledge:read", "knowledge:write", "memory:confirm"]'
+      member='{"role": "editor", "write_mode": "direct"}'
+    fi
+    space_id=$(curl -fsS "$MIRABASE_API_URL/v2/spaces/default" -H "$auth" | jq -er .id) || exit 1
+    agent_id=$(curl -fsS -X POST "$MIRABASE_API_URL/v2/principals" -H "$auth" -H "$json" \
+      -d '{"kind": "agent", "grant_capabilities": '"$caps"'}' | jq -er .id) || exit 1
+    token=$(curl -fsS -X POST "$MIRABASE_API_URL/v2/api-keys" -H "$auth" -H "$json" \
+      -d '{"actor_id": "'"$agent_id"'", "name": "claude-code", "grant_capabilities": '"$caps"', "allowed_space_ids": ["'"$space_id"'"]}' \
+      | jq -er .token) || exit 1
+    curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/$space_id/members/$agent_id" -H "$auth" -H "$json" -d "$member" >/dev/null || exit 1
+    mkdir -p "$(dirname "$agent_env")" || exit 1
+    umask 077
+    {
+      printf "export MIRABASE_API_URL='%s'\n" "$MIRABASE_API_URL"
+      printf "export AGENT_KEY='%s'\n" "$token"
+      if [ "$agent_access" = viewer ]; then printf 'export MIRABASE_CAPTURE=off\n'; fi
+    } >"$agent_env" || exit 1
+  )
+}
+
+skills_summary() {
+  # What was done about the skills and what is left to the person. Nothing here prints a key.
+  case "$skills" in
+    silent) return 0 ;;
+    commands)
+      say ""
+      say "The skills for your coding agent (github.com/$SKILLS_REPO) are not installed. For Claude Code:"
+      say ""
+      say "  claude plugin marketplace add $SKILLS_REPO"
+      say "  claude plugin install $SKILLS_PLUGIN"
+      say ""
+      say "The plugin needs a key of the agent's own, never the root key: docs/mcp.md in $dir has the commands, and the"
+      say "steps for Codex and other clients."
+      return 0
+      ;;
+  esac
+  say ""
+  say "The Mirabase plugin is installed in Claude Code. It brings its own MCP entry: if you added Mirabase before with"
+  say "'claude mcp add', remove that entry ('claude mcp remove mirabase'), or every tool is listed twice."
+  case "$agent_key" in
+    issued) say "The agent's own key for the default Space is in $agent_env (readable only by you)." ;;
+    kept) say "$agent_env was already there and was kept. If its key is from another server, delete the file and run this again." ;;
+    none)
+      say "No key was issued for the agent (that needs jq and a running starter). Issue one as docs/mcp.md in $dir"
+      say "describes (\"Give the agent its own key\", then \"Keep, revoke and replace the key\"), then start Claude Code:"
+      ;;
+  esac
+  if [ "$agent_key" != none ]; then say "Start Claude Code with that key, from a new shell, every time:"; fi
+  say ""
+  say "  . $agent_env && MIRABASE_API_KEY=\"\$AGENT_KEY\" claude"
+  say ""
+  if [ "$agent_key" = issued ] && [ "$agent_access" = viewer ]; then
+    say "The key only reads, so the file also sets MIRABASE_CAPTURE=off: conversations are not saved."
+  elif [ "$agent_key" = issued ]; then
+    say "The plugin saves the text of each conversation to this Mirabase; MIRABASE_CAPTURE=off in that line turns it off."
+  fi
 }
 
 main "$@"

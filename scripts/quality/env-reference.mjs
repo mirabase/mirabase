@@ -227,7 +227,7 @@ const COMPOSE_LEAD = [
 /** Heading and lead of the section that lists `hostedOnly`: settings the source reads for features only Mirabase Cloud has. */
 const HOSTED_HEADING = 'Mirabase Cloud only'
 const HOSTED_LEAD = 'The source reads these for features only the hosted service has: the console, sign-up and account approval, teams, '
-  + 'free-plan quotas, prepaid tokens and MCP OAuth (not yet enabled on Mirabase Cloud). A self-hosted deployment leaves them unset; the console, prepaid-token '
+  + 'free-plan quotas, prepaid tokens and MCP OAuth. A self-hosted deployment leaves them unset; the console, prepaid-token '
   + 'and MCP OAuth switches stop the open build at startup.'
 
 

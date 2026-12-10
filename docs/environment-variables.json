@@ -974,11 +974,11 @@
       "default": "all"
     },
     "MIRABASE_MCP_OAUTH": {
-      "description": "MCP OAuth 2.1 authorization server, planned for Mirabase Cloud and not enabled there yet (`on`/`off`, default off). This build refuses to start with it on; MCP clients use an API key.",
+      "description": "MCP OAuth 2.1 authorization server of Mirabase Cloud (`on`/`off`, default off). This build has none and refuses to start with it on; MCP clients use an API key.",
       "default": "off"
     },
     "MIRABASE_MCP_RESOURCES": {
-      "description": "MCP resources (`resources/list`, `resources/read`), which need MCP OAuth (planned for Mirabase Cloud; not enabled there yet); no effect in this build.",
+      "description": "MCP resources (`resources/list`, `resources/read`), served only where MCP OAuth is on (Mirabase Cloud); no effect in this build.",
       "default": "same as MIRABASE_MCP_OAUTH"
     },
     "MIRABASE_MCP_TOOLSETS": {

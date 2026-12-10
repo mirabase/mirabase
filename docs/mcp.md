@@ -1,6 +1,6 @@
 # MCP
 
-Connect AI agents to Mirabase over the Model Context Protocol. The engine serves an MCP server at `/mcp` over Streamable HTTP. It answers each request with JSON, or with a single server-sent event when the client accepts `text/event-stream`; it does not push messages. It authenticates with the same API keys as the REST API, and `tools/list` only shows the tools the key's capabilities allow. Protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05` are accepted.
+Connect AI agents to Mirabase over the Model Context Protocol. The engine serves an MCP server at `/mcp` over Streamable HTTP. It answers each request with JSON, or with a single server-sent event when the client accepts `text/event-stream`; it does not push messages. It authenticates with the same API keys as the REST API, and `tools/list` only shows the tools the key's capabilities allow. On Mirabase Cloud a client can also sign in with OAuth instead of sending a key ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud)); a self-hosted engine accepts API keys only. Protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05` are accepted.
 
 Give each agent its own key, limited to what it needs (see [Access control](concepts.md#access)).
 
@@ -91,33 +91,32 @@ A key that leaked may have issued others and acted with them: [Troubleshooting, 
 
 ## Connect a client
 
-Each client needs two things: the server's address and the agent's key. Run the commands in the shell where you created `AGENT_KEY` above (or loaded `agent.env`), which also has `MIRABASE_API_URL`: `http://127.0.0.1:4010` for the starter, the one-machine Compose stack and any server run from the image; `http://127.0.0.1:4379` for the source stack. Do not give a long-lived client the root key: it can do everything, including issuing keys.
+With an API key, each client needs two things: the server's address and the agent's key. On Mirabase Cloud, a client that can sign in needs only the address ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud)). Run the commands in the shell where you created `AGENT_KEY` above (or loaded `agent.env`), which also has `MIRABASE_API_URL`: `http://127.0.0.1:4010` for the starter, the one-machine Compose stack and any server run from the image; `http://127.0.0.1:4379` for the source stack. Do not give a long-lived client the root key: it can do everything, including issuing keys.
 
-- **Keys only, no OAuth.** Neither a self-hosted engine nor Mirabase Cloud offers OAuth sign-in for MCP clients yet. A client that can send an `Authorization` header connects. A connector that offers only OAuth sign-in (it takes a URL and no request header), such as ChatGPT's, cannot connect to either ([Hosted chat apps](#hosted-chat-apps)).
-- **Tool names.** The commands here use `/mcp`, whose tools are named `mira.*`: the names this page, the plugin's skills and its Codex section use. `/mcp/lean` is a separate set of six tools with other names (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); use it only with instructions written for those names.
+- **Keys, or sign-in on Mirabase Cloud.** A self-hosted engine accepts API keys only: a client that can send an `Authorization` header connects, and a connector that offers only OAuth sign-in (it takes a URL and no request header), such as ChatGPT's, cannot. Mirabase Cloud also supports OAuth sign-in: such a connector signs in, and you approve it in the Mirabase console ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud), [Hosted chat apps](#hosted-chat-apps)).
+- **Tool names.** The commands here use `/mcp` with an API key, whose tools are named `mira.*`: the names this page, the plugin's skills and its Codex section use. A client that [signs in](#sign-in-on-mirabase-cloud) at `/mcp` gets the lean set instead; it needs `/mcp/full` for the `mira.*` tools. `/mcp/lean` is a separate set of six tools with other names (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); use it only with instructions written for those names.
 - **More clients.** [integrations/mcp](../integrations/mcp/) has a config file for each of Claude Code, Codex, Cursor, Windsurf, VS Code and Claude Desktop, and an [installer](#all-clients-on-this-machine) that writes them.
 
 ### Claude Code
 
 What you need: Claude Code. For the plugin also a Claude Code version with the `/plugin` command (its plugin reference names v2.0.15 as the oldest) and Node.js 18 or newer on `PATH`, which runs the plugin's hooks.
 
-Choose **one** of the two. Both give the agent the tools; with both installed, tools can be listed twice.
+Choose **one** of the two. Both give the agent the tools; with both installed, tools can be listed twice. If you added the tools-only entry earlier, remove it before you install the plugin (`claude mcp remove mirabase`).
 
-**Tools only.** This stores the key in Claude Code's own config on your machine:
-
-```bash
-claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp" \
-  --header "Authorization: Bearer $AGENT_KEY"
-```
-
-Without `--scope user`, the server is available only in the directory where you ran the command.
-
-**The plugin** from [mirabase/skills](https://github.com/mirabase/skills): the same tools, skills that tell the agent what to store and when, and hooks that save each conversation so that memories can be distilled from it. Issue the key with the `memory:confirm` recipe [above](#give-the-agent-its-own-key).
+**The plugin** from [mirabase/skills](https://github.com/mirabase/skills) is the default: the tools, eleven skills that tell the agent what to store and when, and hooks that save each conversation so that memories can be distilled from it. Issue the key with the `memory:confirm` recipe [above](#give-the-agent-its-own-key).
 
 ```bash
 claude plugin marketplace add mirabase/skills        # a reviewed version: mirabase/skills#<tag>
 claude plugin install mirabase@mirabase
 MIRABASE_API_KEY="$AGENT_KEY" claude
+```
+
+`claude plugin list` shows the plugin once it is installed. [`scripts/install.sh`](../scripts/install.sh) offers these steps at its end: when it finds the `claude` command and you answer yes, it installs the plugin, issues the agent's key and keeps it in `~/.config/mirabase/agent.env`.
+
+**With a read-only key** the plugin works too: the agent gets the tools the key allows and all the skills. The hooks cannot save conversations with it, so turn that off, or every session starts with a line saying that the key cannot write:
+
+```bash
+MIRABASE_API_KEY="$AGENT_KEY" MIRABASE_CAPTURE=off claude
 ```
 
 The plugin's hooks run on your machine with your permissions at every session start. Read them before you install, and add `#` and a tag from [its releases](https://github.com/mirabase/skills/releases) to the first line to stay on the version you read (Claude Code takes a tag or a branch there); without it you get the default branch as it is that day, and it changes when you run `claude plugin marketplace update` or turn on automatic updates for the marketplace.
@@ -132,6 +131,15 @@ The first two lines are the same as `/plugin marketplace add mirabase/skills` an
 
 The hooks send the text of user and assistant messages, with credentials masked before they leave the machine, to the address in `MIRABASE_API_URL` and nowhere else; the plugin's README lists exactly what is sent.
 
+**Tools only**, without the skills and the hooks. This stores the key in Claude Code's own config on your machine:
+
+```bash
+claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp" \
+  --header "Authorization: Bearer $AGENT_KEY"
+```
+
+Without `--scope user`, the server is available only in the directory where you ran the command.
+
 ### Codex
 
 What you need: the Codex CLI with `codex mcp add --url` (checked on codex-cli 0.166.0).
@@ -140,7 +148,20 @@ What you need: the Codex CLI with `codex mcp add --url` (checked on codex-cli 0.
 codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
 ```
 
-This stores the variable name, not the key: start Codex from a shell where `AGENT_KEY` is exported. Then paste the section in [codex/AGENTS.md](https://github.com/mirabase/skills/blob/main/codex/AGENTS.md) of mirabase/skills into your project's `AGENTS.md`, and change two things for your server:
+This stores the variable name, not the key: start Codex from a shell where `AGENT_KEY` is exported.
+
+Then install the skills. Codex reads Agent Skills from `~/.agents/skills/` (every project) and from `.agents/skills/` in a repository (its documentation, "Agent Skills"). Copy the skill folders of mirabase/skills there; they are plain folders with a `SKILL.md` and have no hooks:
+
+```bash
+tmp=$(mktemp -d)
+curl -fsSL https://github.com/mirabase/skills/archive/refs/heads/main.tar.gz | tar -xz -C "$tmp" --strip-components=1
+mkdir -p ~/.agents/skills && cp -R "$tmp"/skills/mirabase* ~/.agents/skills/
+rm -rf "$tmp"
+```
+
+For a version you have read, replace `refs/heads/main` with `refs/tags/<tag>`, a tag from [its releases](https://github.com/mirabase/skills/releases). Codex picks up new skills on its own; restart it if they do not appear. The skills name the `mira.*` tools, so keep the server on `/mcp`. Codex has no hooks from this plugin: the `mirabase` skill tells the agent to save the conversation itself, which needs a key that writes.
+
+If your Codex version does not load skills, or you want the rules in the repository itself, paste the section in [codex/AGENTS.md](https://github.com/mirabase/skills/blob/main/codex/AGENTS.md) of mirabase/skills into your project's `AGENTS.md` instead, and change two things for your server:
 
 - Its first line, `Mirabase Space: ext:<repository name>`, must name the Space the key was issued for: `default`, or the `ext:…` Space you created [above](#give-the-agent-its-own-key). The agent's key cannot create a Space.
 - The section writes project memories and corrects memories, which need `memory:confirm`. With a key that has only `knowledge:read` and `knowledge:write`, those calls are refused with 403 and the section falls back to one file, `/PROJECT.md`, after asking you.
@@ -184,19 +205,47 @@ Merge this into `claude_desktop_config.json` (macOS `~/Library/Application Suppo
 
 The entry names an exact version of `mcp-remote`, so `npx` does not pick up a newer release on its own; it is a third-party package that sees the key, so change the version only to one you have looked at.
 
-Claude's "Add custom connector" dialog, in Claude Desktop as on claude.ai, connects from Anthropic's servers, not from your machine. It reaches only an engine served over `https` on port 443 at a public address, never `http://127.0.0.1`. For an engine on this machine use the config file above; for Mirabase Cloud or a public `https` deployment, see [Hosted chat apps](#hosted-chat-apps).
+Claude's "Add custom connector" dialog, in Claude Desktop as on claude.ai, connects from Anthropic's servers, not from your machine. It reaches only an engine served over `https` on port 443 at a public address, never `http://127.0.0.1`. For an engine on this machine use the config file above; for Mirabase Cloud (where the connector signs in, with no key in a file) or a public `https` deployment, see [Hosted chat apps](#hosted-chat-apps).
+
+### Sign in on Mirabase Cloud
+
+Mirabase Cloud supports OAuth sign-in for MCP clients, so a client that implements MCP authorization connects with the address alone: no key, no header. A self-hosted engine has no sign-in; its clients use an API key as described above.
+
+1. **Add the address.** `https://api.mirabase.io/mcp` (or `/mcp/lean`) gives the six simpler tools of the [lean set](#toolsets); `https://api.mirabase.io/mcp/full` gives every tool, named `mira.*`. A sign-in is valid only at the address it was made for.
+2. **The client starts the sign-in.** Without a key the server answers `401` with a `WWW-Authenticate` header that points at its OAuth metadata; the client reads it and opens the sign-in page in your browser.
+3. **Sign in to the [console](https://console.mirabase.io) and approve.** The page shows the app's name (apps that Mirabase has not verified are marked as such), the address the app returns to, the tool set and your account. Choose the Spaces the app may use: selected Spaces (none is ticked until you pick one), or all Spaces, which also covers Spaces you create later. Then choose what it may do. Reading and searching is always granted; saving, and the two permissions below, are offered only when the app asks for them, and you can untick any of them or limit the connection to read-only. An unverified app has only reading ticked by default.
+
+| Permission (OAuth scope) | What the connection may do |
+|---|---|
+| `mcp:read` | Read and search (always granted) |
+| `mcp:write` | Save notes, conversations, files and memories for review; delete memories and files |
+| `mcp:memory` | Save memories that take effect without review |
+| `mcp:answer` | Generate answers with citations (uses model tokens) |
+
+A connection acts as the person who approved it and can never do more than that person's own role allows, at every request. If that person leaves the team, the connection stops working. A tool that needs a permission the connection was not given returns `403 insufficient_scope`, naming the scopes to request; a client that supports this asks you to approve again.
+
+- **Seeing and revoking connections.** The console's "Connected agents" page lists each connection with its permissions, Spaces, tool set and last use. There you can revoke one (its next request is refused with `401`), make it read-only, or allow writes again, unless an Owner or Admin made it read-only. Owners and Admins see every connection in the account, can make another member's connections read-only or revoke them, and can turn off the switch "Allow MCP writes", which makes every MCP connection of the account read-only. Approving the same app again replaces its permissions; it does not add a second connection.
+- **How long a sign-in lasts.** An access token lasts 15 minutes and the client renews it on its own; a sign-in ends after 30 days without use, or 90 days after it was made, and then the client has to sign in again.
+- **MCP only.** A sign-in works on `/mcp`, `/mcp/lean` and `/mcp/full`, not on the REST API: `/v2` refuses its token with `401 token_audience_mismatch`. The Claude Code plugin's hooks call the REST API, so the plugin needs an API key.
+- **API keys keep working.** On Mirabase Cloud a client that sends an `Authorization` header can keep using a key, as in the sections above.
+- **What a client must support.** MCP authorization with PKCE (`S256`) and the `resource` parameter, and a return address that is `https`, `http` on `127.0.0.1`, `localhost` or `[::1]` (any port), or a private scheme in reverse-domain form such as `com.example.app:/callback`. A scheme of one word, such as `myapp://`, is refused. A client whose sign-in does not meet these gets an error page in the browser; give it an API key instead.
 
 ### Hosted chat apps
 
-Hosted chat apps connect from their provider's servers, not from your machine. They reach Mirabase Cloud, or a self-hosted engine served over `https` on port 443 at a public address; they never reach one on `127.0.0.1`.
+Hosted chat apps connect from their provider's servers, not from your machine. They reach Mirabase Cloud, or a self-hosted engine served over `https` on port 443 at a public address; they never reach one on `127.0.0.1`. With Mirabase Cloud they [sign in](#sign-in-on-mirabase-cloud), so no key is needed; with a self-hosted engine, which has no sign-in, the app must send the agent's API key in a request header.
 
-**Claude (claude.ai).** Open Customize, Connectors ([claude.ai/customize/connectors](https://claude.ai/customize/connectors)), then "+ Add", "Add custom connector". Enter the URL `https://api.mirabase.io/mcp/lean`, or your engine's `https` address followed by `/mcp/lean`: the six simpler tools, named with underscores (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)). Choose the sign-in method "API key", sent as `Authorization: Bearer`, and paste the agent's key. If the dialog does not offer it, add the header yourself under "Other options", "Add extra header": `authorization`, with the value `Bearer <the agent's key>`, the word `Bearer ` included. Anthropic's [guide to custom connectors](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp) has the current dialog.
+**Claude (claude.ai).** Open Customize, Connectors ([claude.ai/customize/connectors](https://claude.ai/customize/connectors)), then "+ Add", "Add custom connector".
 
-- On a Team or Enterprise plan, an Owner adds the connector (Organization settings, Connectors), and everyone who uses it reaches Mirabase with that one key. Issue a read-only key limited to one Space for it ([Give the agent its own key](#give-the-agent-its-own-key)).
+- **Mirabase Cloud.** Enter the URL `https://api.mirabase.io/mcp` and leave authentication to OAuth sign-in, with no key or header. When you connect, approve the connection in the Mirabase console. This address gives the six simpler tools, named with underscores (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); `https://api.mirabase.io/mcp/full` gives every tool.
+- **A self-hosted engine** (or Mirabase Cloud with a key). Enter your engine's `https` address followed by `/mcp/lean` (`https://api.mirabase.io/mcp/lean` for Mirabase Cloud): the same six tools. Choose the sign-in method "API key", sent as `Authorization: Bearer`, and paste the agent's key. If the dialog does not offer it, add the header yourself under "Other options", "Add extra header": `authorization`, with the value `Bearer <the agent's key>`, the word `Bearer ` included.
+
+Anthropic's [guide to custom connectors](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp) has the current dialog.
+
+- On a Team or Enterprise plan, an Owner adds the connector (Organization settings, Connectors). With the API-key method, everyone who uses it reaches Mirabase with that one key: issue a read-only key limited to one Space for it ([Give the agent its own key](#give-the-agent-its-own-key)). With sign-in, each connection acts as the Mirabase account that approved it, with the Spaces chosen at approval.
 - The Free plan allows one custom connector.
 - For a self-hosted engine behind a firewall, let in [Anthropic's outbound IP addresses](https://platform.claude.com/docs/en/api/ip-addresses). On an Enterprise plan, an MCP tunnel (a research preview, on request) reaches an engine on a private network ([Anthropic's documentation](https://claude.com/docs/connectors/mcp-tunnels/overview)).
 
-**ChatGPT.** Its developer mode connects with OAuth sign-in or with no authentication, and cannot send an API key. It cannot connect to Mirabase Cloud or to a self-hosted engine, because neither offers OAuth sign-in for MCP clients yet. Until one does, use the REST API, an SDK, or a client that sends request headers.
+**ChatGPT.** Its developer mode connects with OAuth sign-in or with no authentication, and cannot send an API key. To use Mirabase Cloud, add `https://api.mirabase.io/mcp` (or `https://api.mirabase.io/mcp/full` for every tool) as a connector with OAuth sign-in, then approve the connection in the Mirabase console. It cannot connect to a self-hosted engine, which accepts API keys only; there, use the REST API, an SDK, or a client that sends request headers.
 
 ### All clients on this machine
 
@@ -282,7 +331,8 @@ Every tool definition is sent to the model with each tool listing, so list only 
 
 A default deployment lists 33 tools to a root key; a key with fewer capabilities lists only the tools it may call. Four optional features add up to 7 more: dreaming, the background consolidation of memories (`MIRABASE_MEMORY_DREAMING=on`, adds `mira.memory.get`), memory linking (`MIRABASE_MEMORY_LINKING=on`, `mira.memory.related`), the profile (`MIRABASE_MEMORY_PROFILE=on`, `mira.profile.get`) and the knowledge layer (`MIRABASE_KNOWLEDGE_MAP=on`, the four `mira.knowledge.*` tools). An unknown toolset name is refused with `422 validation_error`.
 
-- **Without the parameter** every toolset is listed, unless the deployment sets `MIRABASE_MCP_DEFAULT_TOOLSETS` (for example `core,memory`), which then applies to `/mcp`.
+- **Without the parameter** every toolset is listed, unless the deployment sets `MIRABASE_MCP_DEFAULT_TOOLSETS` (for example `core,memory`), which then applies to `/mcp` for API keys.
+- **A connection that [signed in](#sign-in-on-mirabase-cloud)** (Mirabase Cloud) gets the tools of the address it signed in at: the lean set at `/mcp` and `/mcp/lean`, every toolset at `/mcp/full` (where `?toolsets=` still narrows the list).
 - **`/mcp/full`** ignores that default and lists every toolset; `?toolsets=` still narrows it.
 - **A tool that is not listed can still be called**, and permissions do not depend on toolsets. When a connection leaves toolsets out, the `instructions` the server returns from the MCP `initialize` call end with one line that names the toolsets left out, so the agent can tell the user which ones to add to `?toolsets=`.
 - **`/mcp/lean`** is a separate, fixed set of six simpler tools for agents with little context to spare (`mira_search`, `mira_read`, `mira_save`, `mira_forget`, `mira_list_spaces`, `mira_history`); `?toolsets=` does not change it.
@@ -313,4 +363,4 @@ curl -fsS -X POST "$MIRABASE_API_URL/mcp" \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mira.files.read","arguments":{"path":"/notes/plan.md"}}}'
 ```
 
-The server is stateless, so a `tools/call` works without a prior `initialize`; MCP clients still initialize first. When a tool's request fails, the failure comes back as a tool result (`isError: true`) with a `code`, whether retrying can help (`retryable`) and usually a next step (`next`); this includes a reserved metadata key such as `user_id` (`identity_override`). Protocol problems are JSON-RPC errors instead: an unknown tool is `-32601`, and arguments that do not match the schema are `-32602` before protocol `2025-11-25` (a tool result from `2025-11-25` on). A missing or invalid key is HTTP 401, an unsupported `MCP-Protocol-Version` header is HTTP 400, and a reserved name in the JSON-RPC envelope itself (outside `arguments`) is HTTP 403 `identity_override`.
+The server is stateless, so a `tools/call` works without a prior `initialize`; MCP clients still initialize first. When a tool's request fails, the failure comes back as a tool result (`isError: true`) with a `code`, whether retrying can help (`retryable`) and usually a next step (`next`); this includes a reserved metadata key such as `user_id` (`identity_override`). Protocol problems are JSON-RPC errors instead: an unknown tool is `-32601`, and arguments that do not match the schema are `-32602` before protocol `2025-11-25` (a tool result from `2025-11-25` on). A missing or invalid key is HTTP 401 (on Mirabase Cloud with a `WWW-Authenticate` header that clients use to [sign in](#sign-in-on-mirabase-cloud)), an unsupported `MCP-Protocol-Version` header is HTTP 400, and a reserved name in the JSON-RPC envelope itself (outside `arguments`) is HTTP 403 `identity_override`.

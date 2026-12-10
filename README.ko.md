@@ -5,6 +5,7 @@
   <a href="https://github.com/mirabase/mirabase/discussions"><img src="https://img.shields.io/github/discussions/mirabase/mirabase" alt="Discussions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
   <a href="https://discord.gg/6ABG3vbdn5"><img src="https://img.shields.io/badge/chat-Discord-5865F2.svg" alt="Discord"></a>
+  <a href="https://github.com/mirabase/skills"><img src="https://img.shields.io/badge/agent%20skills-mirabase%2Fskills-111111.svg" alt="Agent skills: mirabase/skills"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
@@ -39,8 +40,8 @@ AGENTS.md 파일을 읽으세요. 해당 문서의 "If you were asked to set Mir
 스타터 스택을 시작하고, 데모를 실행한 뒤 API URL과 키를 불러오세요.
 그다음 어떤 MCP 클라이언트를 사용하는지, 에이전트가 읽기만 할 수 있는지 쓰기도 할 수 있는지 물어보세요.
 docs/mcp.md 문서를 따라 default Space에 대해 해당 권한의 전용 API 키를 만들고, 그 키로 제 클라이언트를
-로컬 MCP 서버에 연결하세요. 제가 mirabase/skills 플러그인을 요청하지 않는 한 도구만 사용하는 설정을
-쓰세요. 그다음 클라이언트의 서버 목록에 이 서버가 표시되는지 확인하세요.
+로컬 MCP 서버에 연결하세요. 제가 도구만 요청하지 않는 한 그 클라이언트에 mirabase/skills의 공식 스킬도
+설치하세요. 읽기 전용 키라면 대화 저장을 끄세요. 그다음 클라이언트의 서버 목록에 이 서버가 표시되는지 확인하세요.
 루트 키는 절대 클라이언트 설정에 넣지 말고, 키 전체를 출력하지도 마세요.
 각 단계를 설명하고, 명령이 실패하면 중단한 뒤 원인을 설명하세요.
 ```
@@ -132,7 +133,7 @@ Claude Code에서 세션이 바뀌어도 기억하게 하려면 대화를 저장
 
 - **불러오는 도구 줄이기:** `/mcp?toolsets=core,memory`는 core 및 memory 도구만 노출해 에이전트가 연결할 때마다 불러오는 도구 정의를 약 40% 줄여 줍니다([벤치마크](docs/benchmarks.md#mcp-tool-definition-tokens)).
 - **다른 클라이언트:** [docs/mcp.md](docs/mcp.md#connect-a-client)에는 Cursor, Claude Desktop 등 다른 클라이언트의 연결 절차와 각 클라이언트에 미리 설치되어 있어야 하는 것이 정리되어 있습니다.
-- **OAuth가 아닌 API 키:** 셀프 호스팅 엔진과 Mirabase Cloud 모두 아직 MCP 클라이언트용 OAuth 로그인을 제공하지 않으므로, 클라이언트는 `Authorization` 헤더에 API 키를 담아 연결합니다. claude.ai는 연결할 수 있지만, ChatGPT처럼 OAuth 로그인만 제공하는 클라이언트는 아직 연결할 수 없습니다([호스팅형 채팅 앱](docs/mcp.md#hosted-chat-apps)).
+- **로그인 또는 API 키:** Mirabase Cloud는 MCP 클라이언트용 OAuth 로그인을 지원하므로, claude.ai나 ChatGPT처럼 URL만 입력받는 클라이언트도 연결할 수 있으며 연결은 콘솔에서 승인합니다. 셀프 호스팅 엔진은 `Authorization` 헤더로 보내는 API 키만 받습니다([호스팅형 채팅 앱](docs/mcp.md#hosted-chat-apps)).
 
 </details>
 

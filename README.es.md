@@ -5,6 +5,7 @@
   <a href="https://github.com/mirabase/mirabase/discussions"><img src="https://img.shields.io/github/discussions/mirabase/mirabase" alt="Discussions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
   <a href="https://discord.gg/6ABG3vbdn5"><img src="https://img.shields.io/badge/chat-Discord-5865F2.svg" alt="Discord"></a>
+  <a href="https://github.com/mirabase/skills"><img src="https://img.shields.io/badge/agent%20skills-mirabase%2Fskills-111111.svg" alt="Agent skills: mirabase/skills"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
@@ -40,9 +41,10 @@ inicia el stack del entorno inicial con Docker Compose, ejecuta la demo y carga 
 la clave de la API.
 Después pregúntame qué cliente MCP uso y si el agente solo puede leer o también escribir.
 Siguiendo docs/mcp.md, crea una clave de API dedicada con ese acceso para el Space
-predeterminado (default) y conecta mi cliente al servidor MCP local con ella. Usa la
-configuración solo con herramientas, salvo que te pida el plugin mirabase/skills. Después
-comprueba que el cliente lista el servidor.
+predeterminado (default) y conecta mi cliente al servidor MCP local con ella. Instala
+también las skills oficiales de mirabase/skills para ese cliente, salvo que te pida solo
+las herramientas; con una clave de solo lectura, desactiva el guardado de conversaciones.
+Después comprueba que el cliente lista el servidor.
 Nunca pongas la clave raíz en la configuración de un cliente ni imprimas claves completas.
 Explica cada paso; si un comando falla, detente y explica por qué.
 ```
@@ -135,7 +137,7 @@ Para tener memoria entre sesiones en Claude Code, el plugin [mirabase/skills](ht
 
 - **Cargar menos herramientas:** `/mcp?toolsets=core,memory` lista solo las herramientas core y memory, lo que reduce en aproximadamente un 40 % las definiciones de herramientas que un agente carga en cada conexión ([Benchmarks](docs/benchmarks.md#mcp-tool-definition-tokens)).
 - **Otros clientes:** [docs/mcp.md](docs/mcp.md#connect-a-client) recoge los pasos para Cursor, Claude Desktop y otros clientes, y lo que cada uno necesita tener instalado.
-- **Claves de API, no OAuth:** ni un motor autoalojado ni Mirabase Cloud ofrecen todavía inicio de sesión con OAuth para clientes MCP, así que los clientes se conectan con una clave de API en la cabecera `Authorization`. claude.ai puede conectarse; un cliente que únicamente ofrece inicio de sesión con OAuth, como ChatGPT, aún no puede conectarse ([aplicaciones de chat alojadas](docs/mcp.md#hosted-chat-apps)).
+- **Inicio de sesión o clave de API:** Mirabase Cloud admite el inicio de sesión con OAuth para clientes MCP, así que un cliente que solo acepta una URL, como claude.ai o ChatGPT, se conecta y tú apruebas la conexión en la consola. Un motor autoalojado solo acepta claves de API, enviadas en la cabecera `Authorization` ([aplicaciones de chat alojadas](docs/mcp.md#hosted-chat-apps)).
 
 </details>
 

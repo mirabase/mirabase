@@ -5,6 +5,7 @@
   <a href="https://github.com/mirabase/mirabase/discussions"><img src="https://img.shields.io/github/discussions/mirabase/mirabase" alt="Discussions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
   <a href="https://discord.gg/6ABG3vbdn5"><img src="https://img.shields.io/badge/chat-Discord-5865F2.svg" alt="Discord"></a>
+  <a href="https://github.com/mirabase/skills"><img src="https://img.shields.io/badge/agent%20skills-mirabase%2Fskills-111111.svg" alt="Agent skills: mirabase/skills"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
@@ -36,7 +37,7 @@
 克隆 https://github.com/mirabase/mirabase，进入新建的 mirabase 目录并阅读 AGENTS.md。
 按照其中 "If you were asked to set Mirabase up for someone" 一节的说明在本机配置 Mirabase：检查前置条件，使用 Docker Compose 启动入门环境，运行演示程序，并加载 API URL 和密钥。
 然后询问我使用哪个 MCP 客户端，以及该 Agent 是仅允许读取还是同时允许写入。
-按照 docs/mcp.md 的说明，为默认 Space 创建具有对应权限的专用 API 密钥，并用该密钥将我的客户端连接到本地 MCP 服务。除非我要求使用 mirabase/skills 插件，否则只配置工具。然后检查客户端中是否已列出该服务。
+按照 docs/mcp.md 的说明，为默认 Space 创建具有对应权限的专用 API 密钥，并用该密钥将我的客户端连接到本地 MCP 服务。除非我要求只配置工具，否则同时为该客户端安装 mirabase/skills 中的官方 skills；如果密钥是只读的，请关闭对话保存。然后检查客户端中是否已列出该服务。
 切勿将根密钥写入客户端配置，也不要完整打印任何密钥。
 请说明每一步的操作。如果某条命令失败，请停止并解释原因。
 ```
@@ -127,7 +128,7 @@ codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGEN
 
 - **减少加载的工具：** `/mcp?toolsets=core,memory` 仅列出核心和记忆工具，可将 Agent 每次连接加载的工具定义缩减约 40%（[基准评测](docs/benchmarks.md#mcp-tool-definition-tokens)）。
 - **其他客户端：** [docs/mcp.md](docs/mcp.md#connect-a-client) 给出了 Cursor、Claude Desktop 等其他客户端的接入步骤，以及每种客户端需要预先安装的软件。
-- **使用 API 密钥，而非 OAuth：** 自托管的引擎和 Mirabase Cloud 目前都还不提供面向 MCP 客户端的 OAuth 登录，因此客户端要在 `Authorization` 请求头中携带 API 密钥连接。claude.ai 可以这样连接，只提供 OAuth 登录的客户端（例如 ChatGPT）暂时还无法连接（[托管聊天应用](docs/mcp.md#hosted-chat-apps)）。
+- **登录或 API 密钥：** Mirabase Cloud 支持面向 MCP 客户端的 OAuth 登录，因此只需填写 URL 的客户端（例如 claude.ai 或 ChatGPT）也能连接，由你在控制台中批准。自托管的引擎只接受 API 密钥，放在 `Authorization` 请求头中发送（[托管聊天应用](docs/mcp.md#hosted-chat-apps)）。
 
 </details>
 

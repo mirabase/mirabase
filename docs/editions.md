@@ -37,7 +37,7 @@ A self-hosted deployment has no storage or monthly-write quota unless you set on
 | Operator tools for many tenants | `/metrics`, logs and each tenant's `GET /v2/queue` ([Queue operations](queue-operations.md)) |
 | Managed model endpoints | Your own model endpoints ([Configuration](configuration.md#models)) |
 
-OAuth sign-in for MCP clients is not available on Mirabase Cloud yet, and a self-hosted engine has none: both take an API key in the MCP client configuration ([MCP](mcp.md#hosted-chat-apps)).
+Mirabase Cloud supports OAuth sign-in for MCP clients: a client connects with the address alone, and you approve it in the console, choosing its Spaces and whether it may write; API keys work as well. A self-hosted engine has no OAuth sign-in: MCP clients take an API key in their configuration ([MCP](mcp.md#hosted-chat-apps)).
 
 The API description and the SDKs are the same for both. A few operations exist only on Mirabase Cloud, such as billing. A self-hosted server answers them with `404`.
 

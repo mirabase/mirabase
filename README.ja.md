@@ -5,6 +5,7 @@
   <a href="https://github.com/mirabase/mirabase/discussions"><img src="https://img.shields.io/github/discussions/mirabase/mirabase" alt="Discussions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
   <a href="https://discord.gg/6ABG3vbdn5"><img src="https://img.shields.io/badge/chat-Discord-5865F2.svg" alt="Discord"></a>
+  <a href="https://github.com/mirabase/skills"><img src="https://img.shields.io/badge/agent%20skills-mirabase%2Fskills-111111.svg" alt="Agent skills: mirabase/skills"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
@@ -40,7 +41,8 @@ Docker Compose でスタータースタックを起動し、デモを実行し�
 その後、どの MCP クライアントを使っているかと、エージェントに読み取りのみを許可するか書き込みも
 許可するかを尋ねてください。docs/mcp.md に従い、default Space に対してそのアクセス権限を持つ
 専用 API キーを作成し、そのキーで私のクライアントをローカルの MCP サーバーに接続してください。
-私が mirabase/skills プラグインを求めない限り、ツールのみのセットアップを使ってください。
+私がツールのみを求めない限り、そのクライアントに mirabase/skills の公式スキルもインストールして
+ください。読み取り専用キーの場合は、会話の保存をオフにしてください。
 その後、クライアントのサーバー一覧に MCP サーバーが表示されることを確認してください。ルートキーは決して
 クライアント設定に含めず、キーの全文は出力しないでください。
 各ステップを説明し、コマンドが失敗した場合は停止して理由を説明してください。
@@ -134,7 +136,7 @@ Claude Code でセッションをまたぐメモリを使うには、会話を�
 
 - **読み込むツールを減らす:** `/mcp?toolsets=core,memory` を使うと core と memory のツールのみが一覧に含まれ、エージェントが接続ごとに読み込むツール定義を約 40% 削減できます（[ベンチマーク](docs/benchmarks.md#mcp-tool-definition-tokens)）。
 - **その他のクライアント:** [docs/mcp.md](docs/mcp.md#connect-a-client) には、Cursor、Claude Desktop などその他のクライアントの接続手順と、各クライアントで事前にインストールが必要なものを記載しています。
-- **OAuth ではなく API キー:** セルフホストのエンジンも Mirabase Cloud も、MCP クライアント向けの OAuth サインインはまだ提供していないため、クライアントは `Authorization` ヘッダーの API キーで接続します。claude.ai は接続できますが、ChatGPT のように OAuth サインインしか提供しないクライアントはまだ接続できません（[ホスト型チャットアプリ](docs/mcp.md#hosted-chat-apps)）。
+- **サインインまたは API キー:** Mirabase Cloud は MCP クライアント向けの OAuth サインインに対応しているため、claude.ai や ChatGPT のように URL だけを入力するクライアントも接続でき、その接続をコンソールで承認します。セルフホストのエンジンは API キーのみを受け付け、キーは `Authorization` ヘッダーで送ります（[ホスト型チャットアプリ](docs/mcp.md#hosted-chat-apps)）。
 
 </details>
 

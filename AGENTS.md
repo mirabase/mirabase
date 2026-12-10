@@ -69,21 +69,38 @@ runs, its containers and models.
 
    The API is on `http://127.0.0.1:4010` (`MIRABASE_PORT` changes it). Do not print the key in full.
 
-4. Connect the user's MCP client. Ask which client they use, and whether the agent may only read or also write (the
-   `viewer` or `editor` role). In one shell invocation that starts with step 3, create a key for the agent
-   ([docs/mcp.md, "Give the agent its own key"](docs/mcp.md#give-the-agent-its-own-key)) and add the server with
-   that key ([docs/mcp.md, "Connect a client"](docs/mcp.md#connect-a-client); Claude Code, Codex and `mcpServers`
-   JSON files are covered). Use the `default` Space and the tools-only setup unless the user asks for the
-   mirabase/skills plugin (its key also needs `memory:confirm`). For Claude Code, pass `--scope user` to
-   `claude mcp add`: without it the server is available only in the directory where you ran the command. For Codex,
-   save the key as [docs/mcp.md](docs/mcp.md#keep-revoke-and-replace-the-key) describes and tell the user to load
-   it before starting Codex. Then check that the client lists the server (for Claude Code, `claude mcp list` from
-   the user's working directory). Never write the root key into a client configuration: it can do everything in the
-   tenant, including issuing keys.
+4. Connect the user's client and install the official skills for it. Ask which client they use, and whether the
+   agent may only read or also write (the `viewer` or `editor` role). In one shell invocation that starts with
+   step 3, create a key for the agent for the `default` Space
+   ([docs/mcp.md, "Give the agent its own key"](docs/mcp.md#give-the-agent-its-own-key)): the `memory:confirm` recipe
+   for an agent that writes, the read-only recipe for one that only reads. Save it as
+   [docs/mcp.md](docs/mcp.md#keep-revoke-and-replace-the-key) describes (`~/.config/mirabase/agent.env`). Never
+   write the root key into a client configuration: it can do everything in the tenant, including issuing keys.
 
-   **The new server appears only after the client restarts.** A client reads its MCP configuration when it starts,
-   so the session you are running in, if it is that client, will not see the `mira.*` tools: `claude mcp list` (or
-   the client's equivalent) showing the server as connected is the check that it worked. Tell the user to quit and
+   Then set the client up with the skills from [mirabase/skills](https://github.com/mirabase/skills), as
+   [docs/mcp.md, "Connect a client"](docs/mcp.md#connect-a-client) describes:
+
+   - **Claude Code:** install the plugin (`claude plugin marketplace add mirabase/skills`, then
+     `claude plugin install mirabase@mirabase`). Before you run them, tell the user that its hooks run at every
+     session start and save the text of each conversation to this Mirabase. The plugin brings its own MCP entry:
+     do not also run `claude mcp add`, and if `claude mcp get mirabase` shows an entry added earlier, ask the user
+     before you remove it. The plugin reads the key from the shell that starts Claude Code, so give the user the
+     line to start it with: `. ~/.config/mirabase/agent.env && MIRABASE_API_KEY="$AGENT_KEY" claude`. Check with
+     `claude plugin list`.
+   - **Codex:** add the server (`codex mcp add`, which stores the variable's name, not the key) and copy the skill
+     folders into `~/.agents/skills/`; tell the user to load `agent.env` before starting Codex. Check with
+     `codex mcp list`.
+   - **Another client:** add the server from its section or the `mcpServers` JSON. If the client reads Agent
+     Skills, copy the skill folders into its skills directory; if not, say that it gets the tools only.
+
+   With a read-only key the skills are installed all the same; conversations cannot be saved with it, so for Claude
+   Code add `export MIRABASE_CAPTURE=off` to `agent.env`. Use the tools-only setup (for Claude Code,
+   `claude mcp add --scope user`; without `--scope user` the server is available only in the directory where you
+   ran the command) only when the user asks for it.
+
+   **The new server appears only after the client restarts.** A client reads its MCP configuration and its plugins
+   when it starts, so the session you are running in, if it is that client, will not see the `mira.*` tools or the
+   skills: the client's own list (above) is the check that it worked. Tell the user to quit and
    reopen the client, or to start a new session, before they try the tools; do not report failure because the tools
    are missing from your own tool list.
 

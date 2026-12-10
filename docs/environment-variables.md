@@ -494,7 +494,7 @@ To regenerate after adding or removing a variable: `pnpm env:reference`. CI fail
 
 ## Mirabase Cloud only
 
-The source reads these for features only the hosted service has: the console, sign-up and account approval, teams, free-plan quotas, prepaid tokens and MCP OAuth (not yet enabled on Mirabase Cloud). A self-hosted deployment leaves them unset; the console, prepaid-token and MCP OAuth switches stop the open build at startup.
+The source reads these for features only the hosted service has: the console, sign-up and account approval, teams, free-plan quotas, prepaid tokens and MCP OAuth. A self-hosted deployment leaves them unset; the console, prepaid-token and MCP OAuth switches stop the open build at startup.
 
 | Variable | Default | Secret | Description | Read in |
 |---|---|---|---|---|
@@ -508,8 +508,8 @@ The source reads these for features only the hosted service has: the console, si
 | `MIRABASE_DEVELOPER_TEAM_INVITATIONS_PER_DAY` | `100` |  | Team invitations a tenant may send within 24 hours. This build has no teams: `GET /v2/limits` reports the value and nothing applies it. If set, it must be a positive integer, or startup fails. | `src/developer-api/config.ts` |
 | `MIRABASE_DEVELOPER_TEAM_MEMBERS` | `50` |  | Members of a team. This build has no teams: `GET /v2/limits` reports the value and nothing applies it. If set, it must be a positive integer, or startup fails. | `src/developer-api/config.ts` |
 | `MIRABASE_DEVELOPER_TEAM_PENDING_INVITATIONS` | `20` |  | Team invitations awaiting acceptance at one time. This build has no teams: `GET /v2/limits` reports the value and nothing applies it. If set, it must be a positive integer, or startup fails. | `src/developer-api/config.ts` |
-| `MIRABASE_MCP_OAUTH` | `off` |  | MCP OAuth 2.1 authorization server, planned for Mirabase Cloud and not enabled there yet (`on`/`off`, default off). This build refuses to start with it on; MCP clients use an API key. | `src/developer-api/config.ts`, `src/engine.ts`, `src/hosted-seam/service-env.ts` |
-| `MIRABASE_MCP_RESOURCES` | `same as MIRABASE_MCP_OAUTH` |  | MCP resources (`resources/list`, `resources/read`), which need MCP OAuth (planned for Mirabase Cloud; not enabled there yet); no effect in this build. | `src/developer-api/config.ts` |
+| `MIRABASE_MCP_OAUTH` | `off` |  | MCP OAuth 2.1 authorization server of Mirabase Cloud (`on`/`off`, default off). This build has none and refuses to start with it on; MCP clients use an API key. | `src/developer-api/config.ts`, `src/engine.ts`, `src/hosted-seam/service-env.ts` |
+| `MIRABASE_MCP_RESOURCES` | `same as MIRABASE_MCP_OAUTH` |  | MCP resources (`resources/list`, `resources/read`), served only where MCP OAuth is on (Mirabase Cloud); no effect in this build. | `src/developer-api/config.ts` |
 
 ## Test-only variables
 
