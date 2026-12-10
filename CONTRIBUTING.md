@@ -23,6 +23,8 @@ Building on Mirabase does not always need a change to the engine: the API, the S
 
 ## Where help is most wanted
 
+To find your way first, pick a component on the [Engineering Overview](https://mirabase.io/roadmap/overview): each one lists its code, its guide, its open issues and what is planned for it.
+
 In the order it helps most right now:
 
 1. **Run it and report what breaks.** Try the [Quickstart](docs/quickstart.md), the longer [walk-through with curl](docs/walkthrough.md) or a [self-hosted deployment](docs/self-hosting.md) on your platform, and report every place where it does not do what the docs say, with the exact steps. At this stage that is the most useful contribution there is.

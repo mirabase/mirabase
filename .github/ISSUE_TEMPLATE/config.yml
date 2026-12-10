@@ -3,9 +3,9 @@ contact_links:
   - name: Questions and ideas
     url: https://github.com/mirabase/mirabase/discussions
     about: Ask and discuss in GitHub Discussions.
-  - name: Roadmap
-    url: https://mirabase.io/roadmap
-    about: See what is in progress and planned.
+  - name: Roadmap and Engineering Overview
+    url: https://mirabase.io/roadmap/overview
+    about: See each component's code and guide, and what is in progress and planned.
   - name: Chat on Discord
     url: https://discord.gg/6ABG3vbdn5
     about: Talk with users and maintainers.

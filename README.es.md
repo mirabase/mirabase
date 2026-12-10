@@ -10,6 +10,8 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
+<p align="center"><a href="https://mirabase.io">Sitio web</a> · <a href="https://mirabase.io/developers">Documentación</a> · <a href="https://mirabase.io/roadmap">Hoja de ruta</a> · <a href="https://mirabase.io/roadmap/overview">Visión general de ingeniería</a></p>
+
 **Mirabase es el Agentic Dropbox de código abierto: un único motor que da a los agentes de IA un sistema de archivos, una base de conocimiento y memoria a largo plazo.**
 
 - **Archivos versionados.** Los agentes escriben archivos y conversaciones mediante REST o MCP; cada cambio es una versión que puedes comparar y revertir.
@@ -269,6 +271,7 @@ Detén el entorno inicial con `docker compose -f compose.quickstart.yml down` (a
 - **Más**
   - [Documentación](docs/README.md)
   - [Hoja de ruta](ROADMAP.md)
+  - [Visión general de ingeniería](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
 > **Para agentes de IA:** este README no es la referencia de la API. Para configurar Mirabase, sigue [AGENTS.md, "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone). Para llamar a la API, lee primero `GET /llms.txt` en el motor en ejecución, y `GET /v2/openapi.yaml` solo para los esquemas exactos de los campos ([La API completa](#uso-desde-código)). Mirabase todavía no ha llegado a la 1.0: la API puede cambiar entre versiones menores.
@@ -380,6 +383,8 @@ Los cuerpos de solicitud varían según la operación: la búsqueda recibe `quer
 | Moverse entre Mirabase Cloud y tu propio servidor | Los archivos se mueven con una exportación e importación del Space; las memorias y el historial de versiones, no ([qué se mueve](docs/editions.md#moving-data-between-deployments); [qué aún no se ha probado](#lo-que-aún-no-está-disponible)) |
 
 ## Cómo funciona
+
+<img alt="Vídeo: entre 'Memory and' y 'for agents.' aparece una palabra en azul que pasa por files, versions, branches, permissions, Spaces y knowledge, hasta quedarse en more. Después, el diagrama de arquitectura se ilumina parte por parte bajo cuatro títulos: Files first (Archivos versionados), Indexed history (Conocimiento extraído), Cited memory (Memoria con procedencia) y Compiled to fit (Compilador de contexto). Una flecha de vuelta a 'Your agent or app' indica que el compilador devuelve un paquete de contexto por tarea dentro de un presupuesto de tokens, con cada elemento citado. Termina con 'Optimal context for your agents.' y mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
@@ -630,7 +635,7 @@ Lo que aún falta o no se ha probado, para que puedas planificarlo.
 
 ## Hoja de ruta y solicitudes de funciones
 
-Cuéntanos qué construir a continuación. La hoja de ruta pública en [mirabase.io/roadmap](https://mirabase.io/roadmap) muestra lo que está en curso y lo planificado; la votación abrirá allí pronto. Hasta entonces, vota a favor de una idea o propón una nueva en [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas). [docs/roadmap.md](docs/roadmap.md) recoge las direcciones ya decididas.
+La [visión general de ingeniería](https://mirabase.io/roadmap/overview) relaciona cada componente con su código, su guía y lo que está planificado para él. Cuéntanos qué construir a continuación. La hoja de ruta pública en [mirabase.io/roadmap](https://mirabase.io/roadmap) muestra lo que está en curso y lo planificado; la votación abrirá allí pronto. Hasta entonces, vota a favor de una idea o propón una nueva en [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas). [docs/roadmap.md](docs/roadmap.md) recoge las direcciones ya decididas.
 
 <details><summary>Solicitar una función o proponer un cambio</summary>
 

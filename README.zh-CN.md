@@ -10,6 +10,8 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
+<p align="center"><a href="https://mirabase.io/zh">官网</a> · <a href="https://mirabase.io/zh/developers">文档</a> · <a href="https://mirabase.io/zh/roadmap">路线图</a> · <a href="https://mirabase.io/zh/roadmap/overview">工程总览</a></p>
+
 **Mirabase 是开源的 Agentic Dropbox：用一个引擎为 AI Agent 提供文件系统、知识库和长期记忆。**
 
 - **带版本的文件。** Agent 通过 REST 或 MCP 写入文件和对话，每次改动都会生成一个可对比、可回滚的版本。
@@ -260,6 +262,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 - **更多**
   - [文档](docs/README.md)
   - [路线图](ROADMAP.md)
+  - [工程总览](https://mirabase.io/zh/roadmap/overview)
 
 > [!NOTE]
 > **致 AI Agent：** 本 README 不是 API 参考文档。如需配置 Mirabase，请按照 [AGENTS.md 中 "If you were asked to set Mirabase up for someone" 一节](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone)操作。如需调用 API，请先读取运行中引擎的 `GET /llms.txt`，仅在需要确切的字段结构时再读取 `GET /v2/openapi.yaml`（[完整 API](#在代码中使用)）。Mirabase 尚未到 1.0：API 可能在次版本之间变更。
@@ -371,6 +374,8 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | 在 Mirabase Cloud 与自己的服务器之间迁移 | 文件可以通过 Space 导出和导入迁移，记忆和版本历史不会随之迁移（[迁移范围](docs/editions.md#moving-data-between-deployments)，[尚未测试的部分](#尚未提供)） |
 
 ## 工作原理
+
+<img alt="短片：在“Memory and”和“for agents.”之间，蓝色的词依次换成 files、versions、branches、permissions、Spaces 和 knowledge，最后停在 more。随后架构图在四个标题下逐层点亮：Files first（带版本的文件）、Indexed history（提取的知识）、Cited memory（可溯源的记忆）和 Compiled to fit（上下文编译器）。一个箭头从编译器指回“Your agent or app”，表示编译器在 token 预算内为每个任务返回一份上下文包，每一项都带引用。结尾是“Optimal context for your agents.”和 mirabase.io。" src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
@@ -621,7 +626,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 ## 路线图与功能请求
 
-接下来做什么，欢迎告诉我们。公开路线图 [mirabase.io/roadmap](https://mirabase.io/roadmap) 列出正在进行和已经计划的工作。那里的投票功能即将开放，在此之前，请在 [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) 中为想法点赞或发起新想法。已经确定的方向见 [docs/roadmap.md](docs/roadmap.md)。
+[工程总览](https://mirabase.io/zh/roadmap/overview)列出每个组件的代码位置、指南和后续计划。接下来做什么，欢迎告诉我们。公开路线图 [mirabase.io/roadmap](https://mirabase.io/roadmap) 列出正在进行和已经计划的工作。那里的投票功能即将开放，在此之前，请在 [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) 中为想法点赞或发起新想法。已经确定的方向见 [docs/roadmap.md](docs/roadmap.md)。
 
 <details><summary>提交功能请求或提出变更</summary>
 

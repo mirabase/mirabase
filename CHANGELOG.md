@@ -23,6 +23,14 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Added
+
+- `docs/components.json` lists the components of Mirabase (the three layers, the context compiler, the API, the
+  clients, self-hosting) with their code, labels and guides. The Engineering Overview at
+  [mirabase.io/roadmap/overview](https://mirabase.io/roadmap/overview) is drawn from it, and the README, `ROADMAP.md`,
+  `CONTRIBUTING.md` and the issue chooser link there. `node scripts/docs/check.mjs` checks the list against the
+  repository. New label `area/console`.
+
 ### Changed
 
 - The memory graph's third layout is called Grid (it was Overview), in the console and in the README.

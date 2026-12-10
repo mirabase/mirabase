@@ -10,6 +10,8 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
+<p align="center"><a href="https://mirabase.io">웹사이트</a> · <a href="https://mirabase.io/developers">문서</a> · <a href="https://mirabase.io/roadmap">로드맵</a> · <a href="https://mirabase.io/roadmap/overview">엔지니어링 개요</a></p>
+
 **Mirabase는 오픈 소스 Agentic Dropbox입니다. AI 에이전트에게 파일 시스템, 지식 베이스, 장기 메모리를 제공하는 하나의 엔진입니다.**
 
 - **버전 관리 파일.** 에이전트는 REST 또는 MCP로 파일과 대화를 씁니다. 바꿀 때마다 비교하고 되돌릴 수 있는 버전이 생깁니다.
@@ -265,6 +267,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 - **기타**
   - [문서](docs/README.md)
   - [로드맵](ROADMAP.md)
+  - [엔지니어링 개요](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
 > **AI 에이전트용 안내:** 이 README는 API 레퍼런스가 아닙니다. Mirabase를 설정하려면 [AGENTS.md의 "If you were asked to set Mirabase up for someone" 섹션](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone)을 따르세요. API를 호출하려면 먼저 실행 중인 엔진의 `GET /llms.txt`를 읽고, 정확한 필드 스키마가 필요할 때만 `GET /v2/openapi.yaml`을 읽으세요([전체 API](#코드에서-사용하기)). Mirabase는 아직 1.0 이전입니다. API는 마이너 버전 사이에 바뀔 수 있습니다.
@@ -376,6 +379,8 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | Mirabase Cloud와 직접 운영하는 서버 사이에서 옮기기 | 파일은 Space 내보내기와 가져오기로 옮길 수 있습니다. 메모리와 버전 기록은 옮겨지지 않습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments); [아직 테스트하지 않은 것](#아직-준비되지-않은-것)) |
 
 ## 동작 방식
+
+<img alt="영상: 'Memory and'와 'for agents.' 사이의 파란색 단어가 files, versions, branches, permissions, Spaces, knowledge로 차례로 바뀌고 마지막에 more에서 멈춥니다. 이어서 네 개의 제목에 맞춰 아키텍처 다이어그램의 각 부분이 차례로 강조됩니다. Files first(버전 관리 파일), Indexed history(추출된 지식), Cited memory(출처가 있는 메모리), Compiled to fit(컨텍스트 컴파일러) 순입니다. 컴파일러에서 'Your agent or app'으로 돌아가는 화살표는 작업마다 토큰 예산 안에서 컨텍스트 팩 하나가 반환되고, 팩의 모든 항목에 출처가 표시된다는 뜻입니다. 마지막에 'Optimal context for your agents.'와 mirabase.io가 나옵니다." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
@@ -626,7 +631,7 @@ Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET
 
 ## 로드맵과 기능 요청
 
-다음에 무엇을 만들지 알려 주세요. 공개 로드맵 [mirabase.io/roadmap](https://mirabase.io/roadmap)에서 진행 중인 기능과 계획된 기능을 확인할 수 있습니다. 그곳의 투표 기능은 곧 열립니다. 그때까지는 [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas)에서 아이디어에 추천하거나 새 아이디어를 올려 주세요. 이미 정해진 방향은 [docs/roadmap.md](docs/roadmap.md)에 있습니다.
+[엔지니어링 개요](https://mirabase.io/roadmap/overview)에서 각 구성 요소의 코드, 가이드, 예정된 작업을 확인할 수 있습니다. 다음에 무엇을 만들지 알려 주세요. 공개 로드맵 [mirabase.io/roadmap](https://mirabase.io/roadmap)에서 진행 중인 기능과 계획된 기능을 확인할 수 있습니다. 그곳의 투표 기능은 곧 열립니다. 그때까지는 [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas)에서 아이디어에 추천하거나 새 아이디어를 올려 주세요. 이미 정해진 방향은 [docs/roadmap.md](docs/roadmap.md)에 있습니다.
 
 <details><summary>기능 요청 또는 변경 제안</summary>
 

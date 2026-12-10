@@ -151,6 +151,11 @@ flowchart TB
 
 An arrow points from a layer to the layers it may import. A module may import its own layer and any layer below it.
 
+Which of these directories and packages make up each part of the product (the three layers, the context compiler, the
+API, the clients) is listed once, in [components.json](components.json); the
+[Engineering Overview](https://mirabase.io/roadmap/overview) on mirabase.io is drawn from it, with each component's guide and
+what is planned for it.
+
 ### Layers and the dependency rule
 
 `architecture.modules.json` (`featureReport.layers`) assigns every directory of the engine to one layer, and

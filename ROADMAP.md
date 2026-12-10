@@ -6,6 +6,9 @@ Extension points that are planned rather than available today (a plugin SDK, reg
 memory kinds, processing hooks) are listed there; what can be extended today is in the
 [README](README.md#extending-mirabase).
 
+Where each component stands is on the [Engineering Overview](https://mirabase.io/roadmap/overview): its code, its guide and what is
+planned for it.
+
 What is in progress and what is planned is on the public board at [mirabase.io/roadmap](https://mirabase.io/roadmap);
 voting opens there soon, and until then ideas are upvoted in
 [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).

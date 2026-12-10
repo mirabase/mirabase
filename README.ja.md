@@ -10,6 +10,8 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
+<p align="center"><a href="https://mirabase.io">ウェブサイト</a> · <a href="https://mirabase.io/developers">ドキュメント</a> · <a href="https://mirabase.io/roadmap">ロードマップ</a> · <a href="https://mirabase.io/roadmap/overview">エンジニアリング概要</a></p>
+
 **Mirabase はオープンソースの Agentic Dropbox です。AI エージェントにファイルシステム、ナレッジベース、長期メモリを提供する、単一のエンジンです。**
 
 - **バージョン管理されたファイル。** エージェントは REST または MCP でファイルと会話を書き込みます。変更のたびに、比較や巻き戻しができるバージョンが作られます。
@@ -268,6 +270,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 - **その他**
   - [ドキュメント](docs/README.md)
   - [ロードマップ](ROADMAP.md)
+  - [エンジニアリング概要](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
 > **AI エージェントの方へ:** この README は API リファレンスではありません。Mirabase をセットアップするには、[AGENTS.md の "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone) に従ってください。API を呼び出すには、まず稼働中のエンジンで `GET /llms.txt` を読み、正確なフィールドスキーマが必要な場合にのみ `GET /v2/openapi.yaml` を読んでください（[API の全体](#コードから使う)）。Mirabase はまだ 1.0 に達していません。API はマイナーバージョン間で変更される可能性があります。
@@ -379,6 +382,8 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | Mirabase Cloud と自分のサーバーの間で移行する | ファイルは Space のエクスポートとインポートで移せますが、メモリとバージョン履歴は移りません（[移せるもの](docs/editions.md#moving-data-between-deployments)、[まだテストしていないこと](#まだ用意されていないもの)） |
 
 ## 仕組み
+
+<img alt="動画：「Memory and」と「for agents.」の間の青い単語が files、versions、branches、permissions、Spaces、knowledge と順に切り替わり、最後に more で止まります。続いて、4 つの見出しに合わせてアーキテクチャ図の各部分が順に点灯します。Files first（バージョン管理されたファイル）、Indexed history（抽出されたナレッジ）、Cited memory（来歴付きメモリ）、Compiled to fit（コンテキストコンパイラ）の順です。コンパイラから「Your agent or app」に戻る矢印は、タスクごとにトークン予算内のコンテキストパックが 1 つ返され、すべての項目に出典が付くことを示します。最後に「Optimal context for your agents.」と mirabase.io が表示されます。" src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
@@ -629,7 +634,7 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 ## ロードマップと機能リクエスト
 
-次に何を作るべきか教えてください。公開ロードマップ [mirabase.io/roadmap](https://mirabase.io/roadmap) では、進行中のものと計画中のものを確認できます。投票機能はまもなくそこで始まります。それまでは [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) でアイデアに賛成票を入れるか、新しいアイデアを投稿してください。すでに決まっている方向性は [docs/roadmap.md](docs/roadmap.md) にあります。
+[エンジニアリング概要](https://mirabase.io/roadmap/overview)では、各コンポーネントのコード、ガイド、今後の予定を確認できます。次に何を作るべきか教えてください。公開ロードマップ [mirabase.io/roadmap](https://mirabase.io/roadmap) では、進行中のものと計画中のものを確認できます。投票機能はまもなくそこで始まります。それまでは [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) でアイデアに賛成票を入れるか、新しいアイデアを投稿してください。すでに決まっている方向性は [docs/roadmap.md](docs/roadmap.md) にあります。
 
 <details><summary>機能のリクエストと変更の提案</summary>
 

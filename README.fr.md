@@ -10,6 +10,8 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
+<p align="center"><a href="https://mirabase.io">Site web</a> · <a href="https://mirabase.io/developers">Documentation</a> · <a href="https://mirabase.io/roadmap">Feuille de route</a> · <a href="https://mirabase.io/roadmap/overview">Vue d'ensemble technique</a></p>
+
 **Mirabase est l'Agentic Dropbox open source : un moteur unique qui donne aux agents IA un système de fichiers, une base de connaissances et une mémoire à long terme.**
 
 - **Fichiers versionnés.** Les agents écrivent des fichiers et des conversations via REST ou MCP ; chaque modification est une version que vous pouvez comparer et restaurer.
@@ -268,6 +270,7 @@ Arrêtez le starter avec `docker compose -f compose.quickstart.yml down` (ajoute
 - **Plus**
   - [Documentation](docs/README.md)
   - [Feuille de route](ROADMAP.md)
+  - [Vue d'ensemble technique](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
 > **Pour les agents IA :** ce README n'est pas la référence de l'API. Pour installer Mirabase, suivez [AGENTS.md, « If you were asked to set Mirabase up for someone »](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone). Pour appeler l'API, lisez d'abord `GET /llms.txt` sur le moteur en cours d'exécution, et `GET /v2/openapi.yaml` uniquement pour les schémas exacts des champs ([L'API complète](#utiliser-depuis-le-code)). Mirabase n'a pas encore atteint la version 1.0 : l'API peut changer d'une version mineure à l'autre.
@@ -379,6 +382,8 @@ Les corps de requête diffèrent selon l'opération : la recherche prend `query`
 | Passer de Mirabase Cloud à votre propre serveur, ou l'inverse | Les fichiers passent par un export et un import de Space ; les mémoires et l'historique des versions, non ([ce qui est transféré](docs/editions.md#moving-data-between-deployments) ; [ce qui n'est pas encore testé](#ce-qui-manque-encore)) |
 
 ## Fonctionnement
+
+<img alt="Film : entre « Memory and » et « for agents. », un mot en bleu passe par files, versions, branches, permissions, Spaces et knowledge, puis s'arrête sur more. Le schéma d'architecture s'allume ensuite partie par partie sous quatre titres : Files first (Fichiers versionnés), Indexed history (Connaissances extraites), Cited memory (Mémoire avec provenance) et Compiled to fit (Compilateur de contexte). Une flèche de retour vers « Your agent or app » indique que le compilateur renvoie un pack de contexte par tâche dans la limite d'un budget de tokens, avec une source pour chaque élément. Le film se termine sur « Optimal context for your agents. » et mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
@@ -629,7 +634,7 @@ Ce qui manque ou n'est pas encore testé, pour que vous puissiez en tenir compte
 
 ## Feuille de route et demandes de fonctionnalités
 
-Dites-nous ce que nous devrions construire ensuite. La feuille de route publique sur [mirabase.io/roadmap](https://mirabase.io/roadmap) montre ce qui est en cours et ce qui est prévu ; le vote y ouvrira bientôt. D'ici là, soutenez une idée ou proposez-en une dans [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas). Les orientations déjà décidées sont dans [docs/roadmap.md](docs/roadmap.md).
+La [vue d'ensemble technique](https://mirabase.io/roadmap/overview) associe à chaque composant son code, son guide et ce qui est prévu pour lui. Dites-nous ce que nous devrions construire ensuite. La feuille de route publique sur [mirabase.io/roadmap](https://mirabase.io/roadmap) montre ce qui est en cours et ce qui est prévu ; le vote y ouvrira bientôt. D'ici là, soutenez une idée ou proposez-en une dans [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas). Les orientations déjà décidées sont dans [docs/roadmap.md](docs/roadmap.md).
 
 <details><summary>Demander une fonctionnalité ou proposer un changement</summary>
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Checks the documentation pages that are also published on mirabase.io (those with `site:` in their front matter):
 // each parses in the page format, has a Chinese version with the same structure, and links only to files and
-// headings that exist. Run it after editing a page under docs/:
+// headings that exist. It also checks docs/components.json, the component list behind the Engineering Overview
+// (https://mirabase.io/roadmap/overview). Run it after editing a page under docs/:
 //
 //   node scripts/docs/check.mjs            # from the repository root
 //   node scripts/docs/check.mjs --list     # also print the pages and their addresses on the site
@@ -109,11 +110,127 @@ export function checkDocs(docsDir, { alsoIn = [] } = {}) {
   return { pages, errors }
 }
 
+/** What the component list must not say: its text is shown on mirabase.io next to the roadmap, which names none of these. */
+const COMPONENT_TEXT_RULES = [
+  { pattern: /\b(?:19|20)\d\d\b|\bQ[1-4]\b|\d+\s*(?:月|日|季度)/u, reason: 'a date' },
+  { pattern: /[$¥€£]|\bUSD\b|美元|人民币/u, reason: 'a price' },
+  { pattern: /\bv?\d+\.\d+\.\d+\b/u, reason: 'a version number (the page takes the release from the tag it is built from)' },
+  { pattern: /mirabase\.dev|\bstaging\b|localhost/iu, reason: 'an internal or retired address' },
+  { pattern: /postgres|qdrant|supabase|\bS3\b|\bAWS\b|amazon|minio|redis|cloudflare|openai|anthropic|dashscope|ollama/iu, reason: 'a vendor (say main database, vector index, object storage, model provider)' },
+]
+const COMPONENT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
+const COMPONENT_TEXT_LIMITS = { en: { name: 40, role: 120 }, zh: { name: 16, role: 60 } }
+const AVAILABILITY = ['both', 'open-source', 'cloud']
+
+/**
+ * Checks `docs/components.json` under `root` against the repository: ids, both languages, the area/* labels of
+ * `.github/labels.yml`, the code paths, the module map `architecture.modules.json` and the guide links. Returns a list
+ * of messages, empty when all is well. `alsoIn` lists other copies of the repository root where a path may live
+ * instead, as for `checkDocs`.
+ */
+export function checkComponents(root, { alsoIn = [] } = {}) {
+  const errors = []
+  const file = 'docs/components.json'
+  const locate = (path) => [root, ...alsoIn].map((base) => join(base, path)).find((candidate) => existsSync(candidate))
+  const source = locate(file)
+  if (!source) return [`${file}: missing`]
+  let data
+  try { data = JSON.parse(readFileSync(source, 'utf8')) } catch (error) { return [`${file}: not valid JSON (${error.message})`] }
+  const { groups = [], components = [], projectLabels = [] } = data
+  const labelsFile = locate('.github/labels.yml')
+  const areaLabels = labelsFile ? [...readFileSync(labelsFile, 'utf8').matchAll(/^- name: (area\/\S+)$/gmu)].map((match) => match[1]) : []
+  if (areaLabels.length === 0) errors.push(`${file}: .github/labels.yml lists no area/* label to check against`)
+  const modulesFile = locate('architecture.modules.json')
+  const moduleMap = modulesFile ? JSON.parse(readFileSync(modulesFile, 'utf8')) : { modules: [], standalonePackages: [] }
+  const engine = moduleMap.modules.find((module) => module.featureReport)
+  const engineSource = engine ? `${engine.path}/${engine.featureReport.sourceRoot}/` : null
+  const engineFeatures = new Set(engine ? engine.featureReport.layers.flatMap((layer) => layer.features) : [])
+
+  const text = (where, value, language, field) => {
+    if (typeof value !== 'string' || value.trim() === '' || value !== value.trim() || value.includes('\n')) { errors.push(`${where}: ${language} ${field} must be one line of text without outer spaces`); return }
+    if ([...value].length > COMPONENT_TEXT_LIMITS[language][field]) errors.push(`${where}: ${language} ${field} is longer than ${COMPONENT_TEXT_LIMITS[language][field]} characters`)
+    for (const { pattern, reason } of COMPONENT_TEXT_RULES) if (pattern.test(value)) errors.push(`${where}: ${language} ${field} names ${reason}`)
+  }
+  const named = (where, item) => {
+    if (!COMPONENT_ID.test(item.id ?? '')) errors.push(`${where}: the id must be lower-case words joined by hyphens`)
+    for (const language of ['en', 'zh']) text(where, item.name?.[language], language, 'name')
+  }
+
+  const groupIds = new Set()
+  for (const group of groups) {
+    const where = `${file}: group "${group.id}"`
+    named(where, group)
+    if (groupIds.has(group.id)) errors.push(`${where}: the id is used twice`)
+    groupIds.add(group.id)
+  }
+  const ids = new Set()
+  const labelOwner = new Map()
+  const usedGroups = new Set()
+  for (const component of components) {
+    const where = `${file}: component "${component.id}"`
+    named(where, component)
+    if (ids.has(component.id)) errors.push(`${where}: the id is used twice`)
+    ids.add(component.id)
+    for (const language of ['en', 'zh']) text(where, component.role?.[language], language, 'role')
+    if (!groupIds.has(component.group)) errors.push(`${where}: unknown group ${component.group}`)
+    usedGroups.add(component.group)
+    if (!AVAILABILITY.includes(component.availability)) errors.push(`${where}: availability must be one of ${AVAILABILITY.join(', ')}`)
+    const code = Array.isArray(component.code) ? component.code : []
+    const labels = Array.isArray(component.labels) ? component.labels : []
+    if (component.availability === 'cloud') {
+      if (code.length > 0 || labels.length > 0 || component.repository !== undefined) errors.push(`${where}: a component only Mirabase Cloud runs has no code, repository or labels here`)
+    } else {
+      if (code.length === 0 && component.repository === undefined) errors.push(`${where}: needs code paths or a repository`)
+      if (labels.length === 0) errors.push(`${where}: needs at least one area/* label`)
+    }
+    if (component.repository !== undefined && !/^https:\/\/github\.com\/mirabase\/[a-z0-9-]+$/u.test(component.repository)) errors.push(`${where}: repository must be a repository of github.com/mirabase`)
+    for (const label of labels) {
+      if (!areaLabels.includes(label)) errors.push(`${where}: ${label} is not in .github/labels.yml`)
+      if (labelOwner.has(label)) errors.push(`${where}: ${label} already belongs to "${labelOwner.get(label)}"`)
+      labelOwner.set(label, component.id)
+    }
+    for (const path of code) {
+      if (typeof path !== 'string' || path.startsWith('/') || path.endsWith('/') || path.split('/').includes('..')) { errors.push(`${where}: ${String(path)} must be a path from the repository root`); continue }
+      if (!locate(path)) errors.push(`${where}: ${path} does not exist`)
+      // A directory of the engine must be one the module map places in a layer, so this list and the map agree.
+      if (engineSource && path.startsWith(engineSource)) {
+        const feature = path.slice(engineSource.length).split('/')[0]
+        if (!engineFeatures.has(feature)) errors.push(`${where}: ${path} is not a directory that architecture.modules.json places in a layer`)
+      }
+    }
+    if (typeof component.docs !== 'string' || !/^docs\/[^#]+\.md(?:#.+)?$/u.test(component.docs)) { errors.push(`${where}: docs must be a page under docs/, with an optional heading id`); continue }
+    const [page, fragment] = component.docs.split('#', 2)
+    const linked = locate(page)
+    if (!linked) errors.push(`${where}: ${page} does not exist`)
+    else if (fragment !== undefined && !headingIds(readFileSync(linked, 'utf8')).has(fragment)) errors.push(`${where}: ${page} has no heading with the id ${fragment}`)
+  }
+  for (const group of groupIds) if (!usedGroups.has(group)) errors.push(`${file}: group "${group}" has no component`)
+
+  // Every area/* label is a component's, or is listed as a label of the project as a whole.
+  for (const label of projectLabels) {
+    if (!areaLabels.includes(label)) errors.push(`${file}: projectLabels names ${label}, which is not in .github/labels.yml`)
+    if (labelOwner.has(label)) errors.push(`${file}: ${label} is both a project label and a label of "${labelOwner.get(label)}"`)
+  }
+  for (const label of areaLabels) {
+    if (!labelOwner.has(label) && !projectLabels.includes(label)) errors.push(`${file}: ${label} belongs to no component; add it to one, or to projectLabels`)
+  }
+
+  // Every package of the module map belongs to exactly one component (the engine to at least one: its directories are shared out).
+  const covers = (path) => components.filter((component) => (component.code ?? []).some((entry) => entry === path || entry.startsWith(`${path}/`)))
+  for (const module of [...moduleMap.modules.map((entry) => entry.path), ...(moduleMap.standalonePackages ?? [])]) {
+    const owners = covers(module)
+    if (owners.length === 0) errors.push(`${file}: ${module} (architecture.modules.json) belongs to no component`)
+    else if (owners.length > 1 && module !== engine?.path) errors.push(`${file}: ${module} belongs to more than one component: ${owners.map((owner) => owner.id).join(', ')}`)
+  }
+  return errors
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const docsDir = resolve(process.argv.find((argument, index) => index > 1 && !argument.startsWith('--')) ?? 'docs')
-  const { pages, errors } = checkDocs(docsDir)
+  const { pages, errors: pageErrors } = checkDocs(docsDir)
+  const errors = [...pageErrors, ...checkComponents(dirname(docsDir))]
   if (process.argv.includes('--list')) for (const page of pages) console.log(`${page.site}\tdocs/${page.file}`)
   for (const error of errors) console.error(error)
   if (errors.length > 0) process.exit(1)
-  console.log(`${pages.length} published page${pages.length === 1 ? '' : 's'}: format, languages and links are in order.`)
+  console.log(`${pages.length} published page${pages.length === 1 ? '' : 's'}: format, languages and links are in order. docs/components.json is in order.`)
 }

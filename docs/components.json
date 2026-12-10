@@ -1,0 +1,218 @@
+{
+  "$comment": "The components of Mirabase: the source of the Engineering Overview at https://mirabase.io/roadmap/overview. One row per component: its name, one sentence, where its code is, its area/* labels and its guide. No version numbers, counts or status here: the page takes the release from the tag it is built from, and plans from the roadmap. `node scripts/docs/check.mjs` checks this file; how the code is layered is in docs/architecture.md and architecture.modules.json.",
+  "groups": [
+    { "id": "layers", "name": { "en": "Three Layers and the Context Compiler", "zh": "三层与上下文组装" } },
+    { "id": "interfaces", "name": { "en": "Interfaces", "zh": "接口" } },
+    { "id": "clients", "name": { "en": "Clients", "zh": "客户端" } },
+    { "id": "deployment", "name": { "en": "Deployment", "zh": "部署" } }
+  ],
+  "projectLabels": ["area/docs", "area/ci"],
+  "components": [
+    {
+      "id": "files",
+      "group": "layers",
+      "name": { "en": "File System", "zh": "文件库" },
+      "role": {
+        "en": "Paths, versions, branches and snapshots for everything an agent writes.",
+        "zh": "Agent 写入的全部内容都有路径、版本、分支和快照。"
+      },
+      "code": [
+        "apps/mirabase-engine/src/entries",
+        "apps/mirabase-engine/src/paths",
+        "apps/mirabase-engine/src/branches",
+        "apps/mirabase-engine/src/snapshots",
+        "apps/mirabase-engine/src/change-feed"
+      ],
+      "labels": ["area/files"],
+      "docs": "docs/concepts.md#files",
+      "availability": "both"
+    },
+    {
+      "id": "knowledge",
+      "group": "layers",
+      "name": { "en": "Knowledge Base", "zh": "知识库" },
+      "role": {
+        "en": "Every file version parsed into passages, full text, vectors and tables.",
+        "zh": "每个文件版本解析为段落、全文索引、向量和表格。"
+      },
+      "code": [
+        "apps/mirabase-engine/src/ingest",
+        "apps/mirabase-engine/src/processing",
+        "apps/mirabase-engine/src/knowledge",
+        "apps/mirabase-engine/src/tables",
+        "apps/mirabase-engine/src/search-projection",
+        "packages/document-parsing",
+        "packages/chunking",
+        "packages/lexical",
+        "packages/text-boundaries"
+      ],
+      "labels": ["area/parsing"],
+      "docs": "docs/concepts.md#knowledge",
+      "availability": "both"
+    },
+    {
+      "id": "memory",
+      "group": "layers",
+      "name": { "en": "Long-Term Memory", "zh": "长期记忆" },
+      "role": {
+        "en": "Memories distilled from file versions, each citing its source sentence.",
+        "zh": "从文件版本提炼记忆，每条记忆都引用来源句子。"
+      },
+      "code": [
+        "apps/mirabase-engine/src/memory",
+        "apps/mirabase-engine/src/memory-store",
+        "apps/mirabase-engine/src/consolidation",
+        "apps/mirabase-engine/src/dreaming",
+        "apps/mirabase-engine/src/lifecycle",
+        "packages/evidence"
+      ],
+      "labels": ["area/memory"],
+      "docs": "docs/concepts.md#memory",
+      "availability": "both"
+    },
+    {
+      "id": "context",
+      "group": "layers",
+      "name": { "en": "Context Compiler", "zh": "上下文组装" },
+      "role": {
+        "en": "Search, answers, and context packs that fit a task into a token budget, with sources.",
+        "zh": "检索、回答，以及按 token 预算为任务组装并附带来源的上下文包。"
+      },
+      "code": [
+        "apps/mirabase-engine/src/recall",
+        "packages/retrieval-policy"
+      ],
+      "labels": ["area/retrieval"],
+      "docs": "docs/architecture.md#the-context-compiler",
+      "availability": "both"
+    },
+    {
+      "id": "engine",
+      "group": "interfaces",
+      "name": { "en": "Engine and REST API", "zh": "引擎与 REST API" },
+      "role": {
+        "en": "One program that serves the /v2 API and runs the background workers.",
+        "zh": "同一个程序提供 /v2 API 并运行后台任务。"
+      },
+      "code": [
+        "apps/mirabase-engine/src/cloud-api",
+        "apps/mirabase-engine/src/jobs",
+        "apps/mirabase-engine/src/adapters",
+        "apps/mirabase-engine/src/migrations",
+        "packages/database",
+        "schema"
+      ],
+      "labels": ["area/engine"],
+      "docs": "docs/api.md",
+      "availability": "both"
+    },
+    {
+      "id": "mcp",
+      "group": "interfaces",
+      "name": { "en": "MCP Server", "zh": "MCP 服务器" },
+      "role": {
+        "en": "The same data as tools for agent hosts, and a command that configures them.",
+        "zh": "把同一份数据作为工具提供给 Agent 平台，并附带一条配置命令。"
+      },
+      "code": [
+        "apps/mirabase-engine/src/cloud-api/mcp",
+        "integrations/mcp"
+      ],
+      "labels": ["area/mcp"],
+      "docs": "docs/mcp.md",
+      "availability": "both"
+    },
+    {
+      "id": "sdks",
+      "group": "clients",
+      "name": { "en": "SDKs", "zh": "SDK" },
+      "role": {
+        "en": "Typed clients for TypeScript, Python and Go.",
+        "zh": "面向 TypeScript、Python 和 Go 的类型化客户端。"
+      },
+      "code": ["sdk", "sdk-python", "sdk-go"],
+      "labels": ["area/sdk-ts", "area/sdk-python", "area/sdk-go"],
+      "docs": "docs/sdks.md",
+      "availability": "both"
+    },
+    {
+      "id": "cli",
+      "group": "clients",
+      "name": { "en": "CLI", "zh": "命令行工具" },
+      "role": {
+        "en": "The mirabase command: sync a folder, query a Space, serve the console.",
+        "zh": "mirabase 命令：同步文件夹、查询 Space、启动控制台。"
+      },
+      "code": ["clients/mirabase-cli"],
+      "labels": ["area/cli"],
+      "docs": "docs/sdks.md#cli",
+      "availability": "both"
+    },
+    {
+      "id": "console",
+      "group": "clients",
+      "name": { "en": "Console", "zh": "控制台" },
+      "role": {
+        "en": "A web interface for files, knowledge and the memory graph.",
+        "zh": "查看文件、知识和记忆图谱的 Web 界面。"
+      },
+      "code": ["apps/developer-console"],
+      "labels": ["area/console"],
+      "docs": "docs/sdks.md#the-console",
+      "availability": "both"
+    },
+    {
+      "id": "integrations",
+      "group": "clients",
+      "name": { "en": "Framework Integrations", "zh": "框架集成" },
+      "role": {
+        "en": "Packages for agent frameworks, a migration tool and runnable examples.",
+        "zh": "面向 Agent 框架的集成包、迁移工具和可运行的示例。"
+      },
+      "code": ["integrations/js", "integrations/python", "integrations/migrate", "examples"],
+      "labels": ["area/integrations", "area/examples"],
+      "docs": "docs/sdks.md#framework-integrations",
+      "availability": "both"
+    },
+    {
+      "id": "plugin",
+      "group": "clients",
+      "name": { "en": "Agent Plugin and Skills", "zh": "Agent 插件与 Skill" },
+      "role": {
+        "en": "Skills and hooks that teach a coding agent to use Mirabase.",
+        "zh": "让编程 Agent 学会使用 Mirabase 的 Skill 和钩子。"
+      },
+      "code": [],
+      "repository": "https://github.com/mirabase/skills",
+      "labels": ["area/plugin"],
+      "docs": "docs/sdks.md#agent-plugin",
+      "availability": "both"
+    },
+    {
+      "id": "self-hosting",
+      "group": "deployment",
+      "name": { "en": "Self-Hosting", "zh": "自部署" },
+      "role": {
+        "en": "The starter, Docker Compose, the Helm chart, cloud templates and the engine image.",
+        "zh": "入门环境、Docker Compose、Helm Chart、云模板和引擎镜像。"
+      },
+      "code": ["deploy", "docker-compose.yml", "compose.quickstart.yml", "scripts/self-host.sh"],
+      "labels": ["area/deploy"],
+      "docs": "docs/self-hosting-overview.md",
+      "availability": "open-source"
+    },
+    {
+      "id": "cloud",
+      "group": "deployment",
+      "name": { "en": "Hosted Additions", "zh": "托管附加功能" },
+      "role": {
+        "en": "Sign-in, accounts, teams, billing and operator tools of Mirabase Cloud.",
+        "zh": "Mirabase Cloud 的登录、账户、团队、计费和运营工具。"
+      },
+      "code": [],
+      "labels": [],
+      "docs": "docs/editions.md#what-only-mirabase-cloud-runs",
+      "availability": "cloud"
+    }
+  ]
+}

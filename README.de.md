@@ -10,6 +10,8 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
+<p align="center"><a href="https://mirabase.io">Website</a> · <a href="https://mirabase.io/developers">Dokumentation</a> · <a href="https://mirabase.io/roadmap">Roadmap</a> · <a href="https://mirabase.io/roadmap/overview">Engineering-Überblick</a></p>
+
 **Mirabase ist die quelloffene Agentic Dropbox: eine einzige Engine, die KI-Agenten ein Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis gibt.**
 
 - **Versionierte Dateien.** Agenten schreiben Dateien und Gespräche über REST oder MCP; jede Änderung ist eine Version, die du vergleichen und zurücksetzen kannst.
@@ -270,6 +272,7 @@ Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit 
 - **Mehr**
   - [Dokumentation](docs/README.md)
   - [Roadmap](ROADMAP.md)
+  - [Engineering-Überblick](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
 > **Für KI-Agenten:** Diese README ist nicht die API-Referenz. Zum Einrichten von Mirabase folge [AGENTS.md, Abschnitt "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone). Um die API aufzurufen, lies zuerst `GET /llms.txt` auf der laufenden Engine und `GET /v2/openapi.yaml` nur für genaue Feldschemas ([Die gesamte API](#im-code-verwenden)). Mirabase hat Version 1.0 noch nicht erreicht: Die API kann sich zwischen Minor-Versionen ändern.
@@ -381,6 +384,8 @@ Die Request-Bodys unterscheiden sich je nach Operation: Die Suche nimmt `query`,
 | Zwischen Mirabase Cloud und dem eigenen Server umziehen | Dateien ziehen mit Export und Import eines Space um, Erinnerungen und Versionsverlauf nicht ([was umzieht](docs/editions.md#moving-data-between-deployments); [was noch nicht getestet ist](#was-noch-fehlt)) |
 
 ## Funktionsweise
+
+<img alt="Film: Zwischen 'Memory and' und 'for agents.' erscheinen nacheinander in Blau files, versions, branches, permissions, Spaces und knowledge; am Ende bleibt more stehen. Danach leuchtet das Architekturdiagramm unter vier Überschriften Teil für Teil auf: Files first (Versionierte Dateien), Indexed history (Extrahiertes Wissen), Cited memory (Erinnerungen mit Herkunft) und Compiled to fit (Kontext-Compiler). Ein Pfeil führt vom Compiler zurück zu 'Your agent or app': Der Compiler liefert pro Aufgabe ein Kontextpaket innerhalb eines Token-Budgets und gibt für jeden Eintrag die Quelle an. Zum Schluss erscheinen 'Optimal context for your agents.' und mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
@@ -631,7 +636,7 @@ Was heute fehlt oder noch nicht getestet ist, damit du es einplanen kannst.
 
 ## Roadmap und Funktionswünsche
 
-Sag uns, was als Nächstes kommen soll. Die öffentliche Roadmap unter [mirabase.io/roadmap](https://mirabase.io/roadmap) zeigt, woran gearbeitet wird und was geplant ist; die Abstimmung dort startet bald. Bis dahin kannst du Ideen in [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) unterstützen oder eine neue Idee einbringen. Bereits beschlossene Richtungen stehen in [docs/roadmap.md](docs/roadmap.md).
+Der [Engineering-Überblick](https://mirabase.io/roadmap/overview) ordnet jeder Komponente ihren Code, ihre Anleitung und die geplanten Arbeiten zu. Sag uns, was als Nächstes kommen soll. Die öffentliche Roadmap unter [mirabase.io/roadmap](https://mirabase.io/roadmap) zeigt, woran gearbeitet wird und was geplant ist; die Abstimmung dort startet bald. Bis dahin kannst du Ideen in [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) unterstützen oder eine neue Idee einbringen. Bereits beschlossene Richtungen stehen in [docs/roadmap.md](docs/roadmap.md).
 
 <details><summary>Feature anfragen oder eine Änderung vorschlagen</summary>
 

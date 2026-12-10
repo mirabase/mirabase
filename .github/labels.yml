@@ -63,6 +63,9 @@
 - name: area/integrations
   color: 5319e7
   description: Framework integrations (integrations/)
+- name: area/console
+  color: 5319e7
+  description: The console (apps/developer-console/), served by mirabase web
 - name: area/plugin
   color: 5319e7
   description: The agent plugin, its skills and hooks (github.com/mirabase/skills)
