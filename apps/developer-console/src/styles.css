@@ -508,9 +508,57 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .auth-pane { display: flex; flex-direction: column; min-width: 0; padding: 0 calc(var(--gutter) + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(var(--gutter) + env(safe-area-inset-left)); }
 .auth-brand { height: var(--header); margin: 0; }
 .auth-art { position: sticky; top: 0; height: 100vh; height: 100dvh; background: var(--chip) url("/signin-art.webp") center bottom / cover no-repeat; }
-.auth-footer { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 20px 0; color: var(--muted); font: 500 0.71875rem/1.4 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; }
-.auth-footer a { text-decoration: none; }
-@media (hover: hover) and (pointer: fine) { .auth-footer a:hover { color: var(--ink); } }
+.auth-footer {
+  position: relative;
+  isolation: isolate;
+  padding: 20px 0;
+  color: var(--muted);
+  border-top: 1px dashed var(--line-strong);
+}
+.auth-footer canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  color: var(--accent-fill);
+  opacity: .35;
+  mask-image: linear-gradient(transparent, #000);
+}
+.auth-footer h2 {
+  width: fit-content;
+  margin: 0 0 8px;
+  padding-inline: 2px;
+  font: 500 .71875rem/1.6 var(--mono);
+}
+.auth-footer ul { display: flex; flex-wrap: wrap; gap: 0 16px; padding: 0; margin: 0; list-style: none; }
+.auth-footer li > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--muted);
+  font-size: .8125rem;
+  text-decoration: none;
+}
+.auth-footer-icon { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; }
+@media (hover: hover) and (pointer: fine) {
+  .auth-footer h2:hover { background: var(--accent-fill); color: var(--accent-ink); }
+  .auth-footer li > a:hover { color: var(--accent); }
+  @supports (background-clip: text) {
+    .auth-footer li > a:not(:has(svg)):hover, .auth-footer li > a:has(svg):hover > span {
+      background: repeating-conic-gradient(var(--accent) 0 25%, var(--accent-fill) 0 50%) 0 0 / 4px 4px;
+      background-clip: text;
+      color: transparent;
+    }
+  }
+}
+@media (pointer: coarse) { .auth-footer li > a { min-height: 44px; } }
+@media (prefers-contrast: more), (forced-colors: active) { .auth-footer canvas { display: none; } }
+@media (forced-colors: active) {
+  .auth-footer li > a:hover, .auth-footer li > a:hover > span { background: none; color: CanvasText; }
+}
 @media (max-width: 900px) {
   .auth-split { grid-template-columns: minmax(0, 1fr); }
   .auth-art { display: none; }

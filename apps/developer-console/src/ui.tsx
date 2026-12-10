@@ -2,6 +2,7 @@ import { createElement, Fragment, useCallback, useEffect, useId, useLayoutEffect
 
 import { ApiError, CAPABILITIES, type Capability, type Page } from "./api.ts"
 import { LANGUAGE_SWITCH_SHOWN, lookup, useI18n, type Language, type Translate } from "./i18n.ts"
+import FooterDither from "./FooterDither.tsx"
 import { ConsoleLockup } from "./product-lockup.tsx"
 import { PANEL_ICONS, pixelIconPath, sectionIconPath, type PanelIconName, type SectionIconName } from "./section-icons.ts"
 import { privacyUrlFor } from "./signup-agreement.ts"
@@ -512,9 +513,20 @@ export function AuthFrame({ children, termsUrl }: { readonly children: ReactNode
         </a>
         <main className="auth-main">{children}</main>
         <footer className="auth-footer">
-          <a href={docsUrl(language)} target="_blank" rel="noreferrer">{t("nav.docs")}</a>
-          {termsUrl !== undefined && <a href={termsUrl} target="_blank" rel="noreferrer">{t("footer.terms")}</a>}
-          {privacyUrl !== undefined && <a href={privacyUrl} target="_blank" rel="noreferrer">{t("footer.privacy")}</a>}
+          <FooterDither />
+          <h2>/ MIRABASE</h2>
+          <ul>
+            {termsUrl !== undefined && <li><a href={termsUrl} target="_blank" rel="noreferrer">{t("footer.terms")}</a></li>}
+            {privacyUrl !== undefined && <li><a href={privacyUrl} target="_blank" rel="noreferrer">{t("footer.privacy")}</a></li>}
+            <li><a href={`${DOCS_ORIGIN}${language === "zh" ? "/zh" : ""}/blog`} target="_blank" rel="noreferrer">{t("footer.blog")}</a></li>
+            <li><a href={docsUrl(language, "/contact")} target="_blank" rel="noreferrer">
+              <svg className="auth-footer-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3V5Zm0 1 9 7 9-7" /></svg>
+              <span>{t("footer.contact")}</span>
+            </a></li>
+            <li><a href={docsUrl(language)} target="_blank" rel="noreferrer">{t("nav.docs")}</a></li>
+            <li><a href="https://github.com/mirabase" target="_blank" rel="noreferrer">GitHub</a></li>
+            <li><a href="https://discord.gg/6ABG3vbdn5" target="_blank" rel="noreferrer">Discord</a></li>
+          </ul>
         </footer>
       </div>
       <div className="auth-art" aria-hidden="true" />
