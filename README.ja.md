@@ -11,120 +11,36 @@
 
 **Mirabase はオープンソースの Agentic Dropbox です。AI エージェントにファイルシステム、ナレッジベース、長期メモリを提供する、単一のエンジンです。**
 
-<details name="graph-layout" open>
-<summary>スパイラル</summary>
-
-<img alt="Mirabase コンソールのメモリグラフ。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph.gif" width="820">
-
-</details>
-<details name="graph-layout">
-<summary>リボン</summary>
-
-<img alt="Mirabase コンソールのメモリグラフ（リボン表示）。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph-ribbon.gif" width="820">
-
-</details>
-<details name="graph-layout">
-<summary>全体表示</summary>
-
-<img alt="Mirabase コンソールのメモリグラフ（全体表示）。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph-overview.gif" width="820">
-
-</details>
-
-<sub>ローカルのコンソール（`mirabase web`）のメモリグラフ。サンプルデータは架空のチームのものです。</sub>
-
 - **バージョン管理されたファイル。** エージェントは REST または MCP でファイルと会話を書き込みます。変更のたびに、比較や巻き戻しができるバージョンが作られます。
 - **抽出されたナレッジ。** 各バージョンは解析されてインデックス化されるため、書き込んだ直後から意味で検索できます。
 - **来歴付きメモリ。** 各メモリは根拠となるファイルバージョンと文を引用し、ファイルが変わると追従して更新されます。
 - **コンテキストコンパイラ。** 1 回の呼び出しで、タスクに必要な文章とメモリを出典付きでトークン予算内に収めて返します。LoCoMo のテストでは、会話全体を送る場合と比べて入力トークン数が 82% 少なく、正解率はその 96% でした（[ベンチマーク](#ベンチマーク)）。
 
-**自分のマシンで試す**（Docker が必要です。スターターはお試し用で、本番データには使えません。手順は[クイックスタート](#クイックスタート)）：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
-```
-
-意味による検索はすぐに使えます。メモリの抽出と回答には、自分で接続する言語モデル（プロバイダーの API キーまたは Ollama）が必要です。
-
-**サーバーを運用しない場合：** GitHub で [console.mirabase.io](https://console.mirabase.io) にサインインし、[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) を使えます。**自分のサーバーで本番データを扱う場合：**[デプロイ](#デプロイ)を参照してください。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
-  <img alt="LoCoMo（Claude Haiku が回答）における質問あたりの入力トークン数の棒グラフ：会話全体をプロンプトに含める場合は 31,299 トークン（正解率 86.10%）、Mirabase コンテキスト（deep ティア、予算 4,000 トークン）は 5,510 トークン（正解率 82.92%）。" src="docs/assets/token-chart-light.svg" width="820">
-</picture>
-
-<sub>LoCoMo、Claude Haiku が回答。Mirabase コンテキストは deep ティア、予算 4,000 トークン。入力トークン数は回答プロンプト全体を含みます。設定と注意事項：[ベンチマーク](#ベンチマーク)。</sub>
-
-## 目次
-
-- **はじめる：** [クイックスタート](#クイックスタート) · [コードから使う](#コードから使う) · [その他の始め方](#その他の始め方)
-- **仕組み：** [仕組み](#仕組み) · [Mirabase を選ぶ理由](#mirabase-を選ぶ理由) · [ベンチマーク](#ベンチマーク) · [まだ用意されていないもの](#まだ用意されていないもの)
-- **デプロイと拡張：** [デプロイ](#デプロイ) · [Mirabase Cloud](#mirabase-cloud) · [インテグレーション](#インテグレーション) · [Mirabase の拡張](#mirabase-の拡張)
-- **参加する：** [ロードマップと機能リクエスト](#ロードマップと機能リクエスト) · [コントリビュート](#コントリビュート) · [コミュニティ](#コミュニティ) · [ライセンス](#ライセンス)
-- **その他：** [ドキュメント](docs/README.md) · [ロードマップ](ROADMAP.md)
-
-> [!NOTE]
-> **AI エージェントの方へ:** この README は API リファレンスではありません。Mirabase をセットアップするには、[AGENTS.md の "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone) に従ってください。API を呼び出すには、まず稼働中のエンジンで `GET /llms.txt` を読み、正確なフィールドスキーマが必要な場合にのみ `GET /v2/openapi.yaml` を読んでください（[API の全体](#コードから使う)）。Mirabase はまだ 1.0 に達していません。API はマイナーバージョン間で変更される可能性があります。
-
 ## クイックスタート
 
-Mirabase は自分のマシンでも、ホスト型サービスでも使えます。どちらかを選び、エージェントかコードを接続します。
+Mirabase を動かす場所を選び、エージェントかコードを接続します。
 
-```mermaid
-flowchart TD
-    q{"Mirabase をどこで動かす？"}
-    q -- "自分のマシン（Docker）" --> local["ローカルのスターター"]
-    q -- "サーバーを運用しない" --> cloud["Mirabase Cloud"]
-    local --> p1["① Claude Code または Codex に<br/>セットアップを任せる"]
-    local --> p2["② インストーラーを実行する"]
-    cloud --> p3["③ console.mirabase.io にログインし<br/>API キーを作成する"]
-    p1 & p2 --> model["メモリと回答のためにモデルを設定<br/>（プロバイダーのキーまたは Ollama）"]
-    model & p3 --> use["MCP でエージェントを接続、<br/>または SDK・CLI・REST API を使う"]
-    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
-    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
-    class local,p1,p2,model here
-    class cloud,p3 hosted
-```
-
-| | ローカルのスターター（① ②） | Mirabase Cloud（③） |
+| | セルフホスト | Mirabase Cloud |
 | --- | --- | --- |
-| 始め方 | Claude Code または Codex に任せる（①）か、インストーラーを実行する（②、下記） | GitHub で [console.mirabase.io](https://console.mirabase.io) にログインし、API キーを作成する |
+| 始め方 | [エージェントにセットアップを任せる](#エージェントにセットアップを任せる)か、[インストーラーを実行する](#インストーラーを実行する) | [GitHub でログイン](https://console.mirabase.io)し、API キーを作成する（[詳細](#mirabase-cloud-を使う)） |
 | 必要なもの | メモリ 6 GiB と空きディスク 12 GB を使える Docker | GitHub アカウント |
 | モデル | 検索はすぐに使えます。メモリの抽出と回答には、自分で設定するモデル（プロバイダーのキーまたは Ollama）が必要です | 含まれています |
 | API のアドレス | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
 | 向いている用途 | 自分のマシンで Mirabase を試す。本番のデータは[デプロイ](#デプロイ)を参照 | サーバーを運用せずに Mirabase を使う |
 
-インストーラー（②）は 1 行で実行できます：
+### エージェントにセットアップを任せる
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
-```
-
-クライアントはどちらでも使えます。自分のエンジンのアドレスを指定しない場合は Mirabase Cloud に接続します：
-
-| クライアント | コマンド | 必要なもの |
-| --- | --- | --- |
-| コーディングエージェントの MCP | `npx @mirabase/mcp install` | Node.js 22 以降、API キー。自分のエンジンには `--api-url` も指定（[詳細](docs/mcp.md#all-clients-on-this-machine)） |
-| SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`。自分のエンジンには `MIRABASE_API_URL` も設定（[コードから使う](#コードから使う)） |
-| CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS または Linux、`MIRABASE_API_KEY`。自分のエンジンには `MIRABASE_API_URL` も設定（[CLI](docs/sdks.md#cli)） |
-
-ファイル、バージョン、メモリをブラウザで見るには、CLI をインストールし、API のアドレスとキーを読み込んだシェルで `mirabase web --open` を実行します（[コンソール](docs/sdks.md#the-console)）。
-
-<details><summary>① Claude Code または Codex にセットアップを任せる</summary>
-
-空のディレクトリで Claude Code または Codex を開き、次のプロンプトを貼り付けてください。
+空のディレクトリでコーディングエージェントを開き、次のプロンプトを貼り付けてください。シェルコマンドを実行できるエージェントならどれでも使えます（Claude Code、Codex、Cursor、Gemini CLI など）。
 
 ```text
 https://github.com/mirabase/mirabase をクローンして新しい mirabase ディレクトリに移動し、
 AGENTS.md を読んでください。その中の "If you were asked to set Mirabase up for someone"
 セクションの手順に従って、このマシンに Mirabase をセットアップしてください。前提条件を確認し、
-Docker Compose でスタータースタックを起動し、API URL とキーを読み込んでデモを実行します。
+Docker Compose でスタータースタックを起動し、デモを実行して、API URL とキーを読み込みます。
 その後、どの MCP クライアントを使っているかと、エージェントに読み取りのみを許可するか書き込みも
 許可するかを尋ねてください。docs/mcp.md に従い、default Space に対してそのアクセス権限を持つ
-専用 API キーを作成し、そのキーでクライアントをローカルの MCP サーバーに接続してください。
-私が mirabase/skills プラグインを求めない限り、ツールのみのセットアップを使ってください
-（プラグインには memory:confirm が必要です）。Claude Code の場合は、--scope user を付けて
-サーバーを追加してください。Codex の場合は、docs/mcp.md の説明どおりにキーを
-~/.config/mirabase/agent.env に保存し、Codex を起動する前にそれを読み込む方法を教えてください。
+専用 API キーを作成し、そのキーで私のクライアントをローカルの MCP サーバーに接続してください。
+私が mirabase/skills プラグインを求めない限り、ツールのみのセットアップを使ってください。
 その後、クライアントのサーバー一覧に MCP サーバーが表示されることを確認してください。ルートキーは決して
 クライアント設定に含めず、キーの全文は出力しないでください。
 各ステップを説明し、コマンドが失敗した場合は停止して理由を説明してください。
@@ -132,9 +48,7 @@ Docker Compose でスタータースタックを起動し、API URL とキーを
 
 エージェントは MCP クライアント用に、権限を絞った別のキーを作成します。クライアントに Mirabase が表示されるのは再起動後です。クライアントを終了して開き直すか、新しいセッションを開始してください。
 
-</details>
-
-<details><summary>② インストーラーを実行する</summary>
+### インストーラーを実行する
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
@@ -150,38 +64,46 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-<img alt="ターミナルの録画: デモがファイルの書き込み、If-Match を使った編集、2 つのバージョンの表示、編集後のバージョンから抽出されたメモリの一覧表示、そのバージョンを引用した質問への回答を順に実行する様子。" src="docs/assets/demo.gif" width="820">
-
-初回起動時にはエンジンイメージを取得し（ネットワークにより約 1 分）、小さな埋め込みモデル（610 MiB）を一度だけダウンロードするので、キーなしで意味による検索ができます。2 回目以降の起動は数秒です。その後は**エージェントを接続する**か、[SDK を使ってください](#コードから使う)。
-
-<details><summary>スターターに必要なもの</summary>
-
-- インストーラーを使う場合は `curl` と `tar`。クローンから始める場合は Git
-- Docker Engine 20.10 以降と Compose 2.24 以降（macOS は Docker Desktop、OrbStack、Colima。Linux は `docker-ce` と `docker-compose-plugin`）。Docker にメモリ 6 GiB、空きディスク 12 GB
-- Bash 互換シェル（Windows では WSL 2 と Docker Desktop の連携を利用し、WSL 内で WSL の `git` を使ってクローンする。[必要なもの](docs/self-hosting.md#what-you-need)を参照。未テスト）。WSL なしでも、スターターは PowerShell から動かせます。ただし、この README の `git clone`、`eval`、`curl` の行は Bash 用です。代わりに実行するコマンドは [WSL なしの Windows](docs/configuration.md#windows-without-wsl) を参照してください
-- [docs/mcp.md](docs/mcp.md) のキー発行コマンドには `jq` が必要
-- 実行にモデルの API キーやローカルの Node.js 環境は不要です。スターターは Docker 内で動作し、小さなローカル埋め込みモデルを使うので、ファイル、バージョン、検索はすぐに使えます。回答とメモリの抽出には、自分で選んだ言語モデルが必要です（下の注記を参照。[コードから使う](#コードから使う)の例には Node.js 24 と pnpm、または Python か Go が必要です）。一覧は[必要なもの](docs/self-hosting.md#what-you-need)にあり、`./scripts/self-host.sh doctor --starter` で確認できます
-
-</details>
+初回起動時にはエンジンイメージを取得し（ネットワークにより約 1 分）、小さな埋め込みモデル（610 MiB）を一度だけダウンロードするので、キーなしで意味による検索ができます。2 回目以降の起動は数秒です。
 
 > [!IMPORTANT]
-> **言語モデルはあらかじめ選ばれていません。** スターター（方法 1 と 2）はファイルを保存してバージョン管理し、小さなローカル埋め込みモデルで意味による検索を行います。プロバイダーのキーを export するか Ollama を起動し、そのうえで `./scripts/setup-models.sh` を実行するまでは、回答のリクエストには `503 answer_not_configured` が返り、メモリは抽出されません（**メモリと回答のためのモデル設定**）。
+> **言語モデルはあらかじめ選ばれていません。** スターター（エージェントまたはインストーラーでセットアップしたもの）はファイルを保存してバージョン管理し、小さなローカル埋め込みモデルで意味による検索を行います。プロバイダーのキーを export するか Ollama を起動し、そのうえで `./scripts/setup-models.sh` を実行するまでは、回答のリクエストには `503 answer_not_configured` が返り、メモリは抽出されません（下の**メモリと回答のためのモデル設定**）。
 >
 > **スターターは Mirabase を試すためのもので、実データ用ではありません。** データベースのパスワードは固定で、通信は平文の HTTP です。`127.0.0.1` のままで使い、実データには[単一マシン構成](docs/self-hosting.md#docker-compose-one-machine)を使ってください。`env` の行が出力する `MIRABASE_API_KEY` はルートキーです。エージェントには決して渡さず、そのシェルからコーディングエージェントを起動しないでください。
+
+### Mirabase Cloud を使う
+
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) は、同じエンジンと API をホスト型サービスとして提供します。[console.mirabase.io](https://console.mirabase.io) に GitHub でサインインして API キーを作成します。MCP クライアントは `https://api.mirabase.io/mcp` に接続します。詳しくは [Mirabase Cloud](#mirabase-cloud) を参照してください。
+
+### エージェントまたはコードを接続する
+
+クライアントはセルフホストのエンジンでも Mirabase Cloud でも使えます。自分のエンジンのアドレスを指定しない場合は Mirabase Cloud に接続します：
+
+| クライアント | コマンド | 必要なもの |
+| --- | --- | --- |
+| コーディングエージェントの MCP | `npx @mirabase/mcp install` | Node.js 22 以降、API キー。自分のエンジンには `--api-url` も指定（[詳細](docs/mcp.md#all-clients-on-this-machine)） |
+| SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`。自分のエンジンには `MIRABASE_API_URL` も設定（[コードから使う](#コードから使う)） |
+| CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS または Linux、`MIRABASE_API_KEY`。自分のエンジンには `MIRABASE_API_URL` も設定（[CLI](docs/sdks.md#cli)） |
+
+ファイル、バージョン、メモリをブラウザで見るには、CLI をインストールし、API のアドレスとキーを読み込んだシェルで `mirabase web --open` を実行します（[コンソール](docs/sdks.md#the-console)）。
+
+<details><summary>メモリと回答のためのモデル設定</summary>
+
+プロバイダーのキーを 1 つ export するか（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` など）、Ollama を起動してから `./scripts/setup-models.sh` を実行します。見つかったモデルを一覧表示し、どれを使うかを尋ね、`.env` を書き込み、エンジンを再起動し、各モデルを実際に呼び出して確認します（[設定ガイド](docs/configuration.md#models)）。
+
+モデルなしで一連の流れを確認するには、`./scripts/setup-models.sh --provider stand-in` で、文をそのまま引用して返す代替モデルを接続します。これは言語モデルではありません。デモと例に使い、自分のファイルには使わないでください。
+
+モデルを接続する前に保存したファイルには、まだメモリがありません（代替モデルが処理したファイルには、コピーされた文がそのまま残ります）。`./scripts/setup-models.sh` で実際のモデルを接続すると、該当するファイルの数を表示し、メモリを抽出するかどうかを尋ねます（`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`：ファイルごとにモデルを 1 回呼び出し、バックグラウンドで実行します）。
+
+DashScope のプリセットはシンガポール（国際）リージョンだけを呼び出すため、中国本土（北京）リージョンのキーではそこで `401` が返ります。そのようなキーの設定方法は[設定ガイド](docs/configuration.md#dashscope-keys-from-mainland-china)にあります。
 
 Mirabase が使うモデルとそのうち省略できるもの、何がどこにインストールされるかについては、[モデルとインストールされるもの](docs/models.md)を参照してください。
 
 </details>
 
-<details><summary>③ Mirabase Cloud を使う</summary>
+<details><summary>インストーラーの実行後に、または手動で MCP クライアントを接続する</summary>
 
-[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) は、同じエンジンと API をホスト型サービスとして提供します。[console.mirabase.io](https://console.mirabase.io) に GitHub でサインインして API キーを作成します。MCP クライアントは `https://api.mirabase.io/mcp` に接続します。詳しくは [Mirabase Cloud](#mirabase-cloud) を参照してください。
-
-</details>
-
-<details><summary>エージェントを接続する</summary>
-
-方法 1 ではこの手順も自動で行われます。方法 2 の後は、`mirabase` ディレクトリで Claude Code または Codex を開き、次のプロンプトを貼り付けてください。
+[エージェントにセットアップを任せる](#エージェントにセットアップを任せる)場合は、この手順も自動で行われます。インストーラーの実行後は、`mirabase` ディレクトリでコーディングエージェントを開き、次のプロンプトを貼り付けてください。
 
 ```text
 AGENTS.md の "If you were asked to set Mirabase up for someone" セクションのステップ 4 と、
@@ -216,6 +138,16 @@ Claude Code でセッションをまたぐメモリを使うには、会話を�
 
 </details>
 
+<details><summary>スターターに必要なもの</summary>
+
+- インストーラーを使う場合は `curl` と `tar`。クローンから始める場合は Git
+- Docker Engine 20.10 以降と Compose 2.24 以降（macOS は Docker Desktop、OrbStack、Colima。Linux は `docker-ce` と `docker-compose-plugin`）。Docker にメモリ 6 GiB、空きディスク 12 GB
+- Bash 互換シェル（Windows では WSL 2 と Docker Desktop の連携を利用し、WSL 内で WSL の `git` を使ってクローンする。[必要なもの](docs/self-hosting.md#what-you-need)を参照。未テスト）。WSL なしでも、スターターは PowerShell から動かせます。ただし、この README の `git clone`、`eval`、`curl` の行は Bash 用です。代わりに実行するコマンドは [WSL なしの Windows](docs/configuration.md#windows-without-wsl) を参照してください
+- [docs/mcp.md](docs/mcp.md) のキー発行コマンドには `jq` が必要
+- 実行にモデルの API キーやローカルの Node.js 環境は不要です。スターターは Docker 内で動作し、小さなローカル埋め込みモデルを使うので、ファイル、バージョン、検索はすぐに使えます。回答とメモリの抽出には、自分で選んだ言語モデルが必要です（上の注記を参照。[コードから使う](#コードから使う)の例には Node.js 24 と pnpm、または Python か Go が必要です）。一覧は[必要なもの](docs/self-hosting.md#what-you-need)にあり、`./scripts/self-host.sh doctor --starter` で確認できます
+
+</details>
+
 <details><summary>インストーラーの代わりにクローンから始める</summary>
 
 コードを変更したい場合は、クローンから始めます。リポジトリをクローンし、エンジンとデータベースを起動して、API URL とキーをシェルに読み込み、デモを実行します。
@@ -234,6 +166,10 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 <details><summary>デモで確認できること</summary>
 
 デモでは、書き込み、編集、差分、検索を確認できます。モデルを接続している場合は、続けて抽出されたメモリと引用付きの回答も表示されます。
+
+<img alt="ターミナルの録画: デモがファイルの書き込み、If-Match を使った編集、2 つのバージョンの表示、編集後のバージョンから抽出されたメモリの一覧表示、そのバージョンを引用した質問への回答を順に実行する様子。" src="docs/assets/demo.gif" width="820">
+
+<sub>このデモではファイル内の "Friday" を "Monday" に編集しており、抽出されたメモリと回答はすべて編集後のバージョンを引用します。モデルとして代替モデルを選んだスターター（<code>./scripts/setup-models.sh --provider stand-in</code>）上で <code>docs/assets/record-demo.sh</code> を使って録画し、通常の 2 倍速で再生しています。</sub>
 
 ```text
 1. Write /demo/launch.md
@@ -256,21 +192,6 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 ステップ 4 では編集後の文が見つかり、新しいバージョン（`ver_b1d0…`）が引用されています。`./scripts/setup-models.sh` を実行した後は、ステップ 5 にそのバージョンから抽出されたメモリが、それぞれ元になった文とともに一覧表示され、ステップ 6 の回答でも同じバージョンが引用されます。
 
-
-<sub>このデモではファイル内の "Friday" を "Monday" に編集しており、抽出されたメモリと回答はすべて編集後のバージョンを引用します。モデルとして代替モデルを選んだスターター（<code>./scripts/setup-models.sh --provider stand-in</code>）上で <code>docs/assets/record-demo.sh</code> を使って録画し、通常の 2 倍速で再生しています。</sub>
-
-</details>
-
-<details><summary>メモリと回答のためのモデル設定</summary>
-
-プロバイダーのキーを 1 つ export するか（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` など）、Ollama を起動してから `./scripts/setup-models.sh` を実行します。見つかったモデルを一覧表示し、どれを使うかを尋ね、`.env` を書き込み、エンジンを再起動し、各モデルを実際に呼び出して確認します（[設定ガイド](docs/configuration.md#models)）。
-
-モデルなしで一連の流れを確認するには、`./scripts/setup-models.sh --provider stand-in` で、文をそのまま引用して返す代替モデルを接続します。これは言語モデルではありません。デモと例に使い、自分のファイルには使わないでください。
-
-モデルを接続する前に保存したファイルには、まだメモリがありません（代替モデルが処理したファイルには、コピーされた文がそのまま残ります）。`./scripts/setup-models.sh` で実際のモデルを接続すると、該当するファイルの数を表示し、メモリを抽出するかどうかを尋ねます（`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`：ファイルごとにモデルを 1 回呼び出し、バックグラウンドで実行します）。
-
-DashScope のプリセットはシンガポール（国際）リージョンだけを呼び出すため、中国本土（北京）リージョンのキーではそこで `401` が返ります。そのようなキーの設定方法は[設定ガイド](docs/configuration.md#dashscope-keys-from-mainland-china)にあります。
-
 </details>
 
 <details><summary>ログ、ポートの競合、スターターの停止</summary>
@@ -280,6 +201,74 @@ DashScope のプリセットはシンガポール（国際）リージョンだ�
 スターターを停止するには `docker compose -f compose.quickstart.yml down` を実行します（データとキーも削除する場合は `-v` を付けます）。
 
 </details>
+
+## 動作を見る
+
+<details name="graph-layout" open>
+<summary>スパイラル</summary>
+
+<img alt="Mirabase コンソールのメモリグラフ。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>リボン</summary>
+
+<img alt="Mirabase コンソールのメモリグラフ（リボン表示）。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph-ribbon.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>グリッド</summary>
+
+<img alt="Mirabase コンソールのメモリグラフ（グリッド表示）。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph-grid.gif" width="820">
+
+</details>
+
+<sub>ローカルのコンソール（`mirabase web`）のメモリグラフ。サンプルデータは架空のチームのものです。</sub>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
+  <img alt="LoCoMo（Claude Haiku が回答）における質問あたりの入力トークン数の棒グラフ：会話全体をプロンプトに含める場合は 31,299 トークン（正解率 86.10%）、Mirabase コンテキスト（deep ティア、予算 4,000 トークン）は 5,510 トークン（正解率 82.92%）。" src="docs/assets/token-chart-light.svg" width="820">
+</picture>
+
+<sub>LoCoMo、Claude Haiku が回答。Mirabase コンテキストは deep ティア、予算 4,000 トークン。入力トークン数は回答プロンプト全体を含みます。設定と注意事項：[ベンチマーク](#ベンチマーク)。</sub>
+
+## 目次
+
+- **はじめる**
+  - [クイックスタート](#クイックスタート)
+    - [エージェントにセットアップを任せる](#エージェントにセットアップを任せる)
+    - [インストーラーを実行する](#インストーラーを実行する)
+    - [Mirabase Cloud を使う](#mirabase-cloud-を使う)
+    - [エージェントまたはコードを接続する](#エージェントまたはコードを接続する)
+  - [動作を見る](#動作を見る)
+  - [コードから使う](#コードから使う)
+  - [その他の始め方](#その他の始め方)
+- **仕組み**
+  - [仕組み](#仕組み)
+    - [バージョン管理されたファイル](#1-バージョン管理されたファイル)
+    - [抽出されたナレッジ](#2-抽出されたナレッジ)
+    - [来歴付きメモリ](#3-来歴付きメモリ)
+    - [コンテキストコンパイラ](#コンテキストコンパイラ)
+    - [なぜファイル中心なのか](#なぜファイル中心なのか)
+  - [Mirabase を選ぶ理由](#mirabase-を選ぶ理由)
+  - [ベンチマーク](#ベンチマーク)
+  - [まだ用意されていないもの](#まだ用意されていないもの)
+- **デプロイと拡張**
+  - [デプロイ](#デプロイ)
+  - [Mirabase Cloud](#mirabase-cloud)
+  - [インテグレーション](#インテグレーション)
+  - [Mirabase の拡張](#mirabase-の拡張)
+- **参加する**
+  - [ロードマップと機能リクエスト](#ロードマップと機能リクエスト)
+  - [コントリビュート](#コントリビュート)
+  - [コミュニティ](#コミュニティ)
+  - [ライセンス](#ライセンス)
+- **その他**
+  - [ドキュメント](docs/README.md)
+  - [ロードマップ](ROADMAP.md)
+
+> [!NOTE]
+> **AI エージェントの方へ:** この README は API リファレンスではありません。Mirabase をセットアップするには、[AGENTS.md の "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone) に従ってください。API を呼び出すには、まず稼働中のエンジンで `GET /llms.txt` を読み、正確なフィールドスキーマが必要な場合にのみ `GET /v2/openapi.yaml` を読んでください（[API の全体](#コードから使う)）。Mirabase はまだ 1.0 に達していません。API はマイナーバージョン間で変更される可能性があります。
 
 ## コードから使う
 

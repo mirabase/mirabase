@@ -18,8 +18,8 @@
 //    It writes <out>/console-graph-1600.mp4 (the source), <out>/console-graph.gif (960x540, about 17 s, loops; its
 //    first frame is the whole map) and <out>/console-graph.png (that first frame). --gif-fps and --colors trade
 //    smoothness for size (the README keeps a film under about 2 MB). That is the Spiral layout; --layout ribbon and
-//    --layout ascii record the Ribbon and Overview layouts the same way, as console-graph-ribbon.* and
-//    console-graph-overview.* (the README shows the three as folds that open one at a time).
+//    --layout ascii record the Ribbon and Grid layouts the same way, as console-graph-ribbon.* and
+//    console-graph-grid.* (the README shows the three as folds that open one at a time).
 //
 // The page is recorded without browser chrome, so neither the address nor the page token appears. The key never
 // reaches the browser: `mirabase web` keeps it.
@@ -218,11 +218,11 @@ async function locateTarget(open) {
 }
 
 /** The files of each layout's film, by the value of the console's layout menu. Spiral is the README's first film. */
-const STEMS = { galaxy: "console-graph", ribbon: "console-graph-ribbon", ascii: "console-graph-overview" }
+const STEMS = { galaxy: "console-graph", ribbon: "console-graph-ribbon", ascii: "console-graph-grid" }
 
 async function record() {
   if (!option("url")) throw new Error("--url is the address mirabase web printed")
-  if (!STEMS[option("layout", "galaxy")]) throw new Error("--layout is galaxy (Spiral), ribbon (Ribbon) or ascii (Overview)")
+  if (!STEMS[option("layout", "galaxy")]) throw new Error("--layout is galaxy (Spiral), ribbon (Ribbon) or ascii (Grid)")
   const out = option("out", "out")
   mkdirSync(out, { recursive: true })
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright")

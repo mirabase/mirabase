@@ -21,7 +21,7 @@ not in this repository (see [The hosted seam](#the-hosted-seam)).
 
 ## If you were asked to set Mirabase up for someone
 
-This is what the "Let Claude Code or Codex set it up for you" prompt in the README expects. It needs Git, Docker
+This is what the "Let your agent set it up" prompt in the README expects. It needs Git, Docker
 (Engine 20.10 or newer with Compose 2.24 or newer, 6 GiB of memory, 12 GB of free disk), a Bash-compatible shell (on
 Windows, WSL 2; not tested yet), `curl` and `jq`; no model key and no Node.js. Run every command from the repository
 root (after cloning, `cd mirabase`). `./scripts/self-host.sh doctor --starter` checks all of this and, once the starter

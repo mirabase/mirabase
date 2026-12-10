@@ -11,129 +11,43 @@
 
 **Mirabase는 오픈 소스 Agentic Dropbox입니다. AI 에이전트에게 파일 시스템, 지식 베이스, 장기 메모리를 제공하는 하나의 엔진입니다.**
 
-<details name="graph-layout" open>
-<summary>나선</summary>
-
-<img alt="Mirabase 콘솔의 메모리 그래프: 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="docs/assets/films/console-graph.gif" width="820">
-
-</details>
-<details name="graph-layout">
-<summary>리본</summary>
-
-<img alt="Mirabase 콘솔의 메모리 그래프(리본 레이아웃): 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="docs/assets/films/console-graph-ribbon.gif" width="820">
-
-</details>
-<details name="graph-layout">
-<summary>전체 보기</summary>
-
-<img alt="Mirabase 콘솔의 메모리 그래프(전체 보기 레이아웃): 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="docs/assets/films/console-graph-overview.gif" width="820">
-
-</details>
-
-<sub>로컬 콘솔(`mirabase web`)의 메모리 그래프. 가상의 팀을 예로 든 샘플 데이터입니다.</sub>
-
 - **버전 관리 파일.** 에이전트는 REST 또는 MCP로 파일과 대화를 씁니다. 바꿀 때마다 비교하고 되돌릴 수 있는 버전이 생깁니다.
 - **추출된 지식.** 모든 버전이 파싱되고 색인되므로, 쓰자마자 의미로 검색할 수 있습니다.
 - **출처가 있는 메모리.** 각 메모리는 근거가 된 파일 버전과 문장을 인용하고, 파일이 바뀌면 그에 맞춰 바뀝니다.
 - **컨텍스트 컴파일러.** 한 번의 호출로 작업에 필요한 구절과 메모리를 출처와 함께 토큰 예산 안에서 돌려줍니다. LoCoMo 테스트에서는 전체 대화를 보낼 때보다 입력 토큰이 82% 적었고, 정확도는 그 96%였습니다([벤치마크](#벤치마크)).
 
-**내 컴퓨터에서 써 보기**(Docker 필요, 스타터는 체험용이며 실제 데이터용이 아닙니다. 단계는 [빠른 시작](#빠른-시작) 참고):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
-```
-
-의미 검색은 바로 동작합니다. 메모리 추출과 답변에는 직접 연결하는 언어 모델(제공업체 API 키 또는 Ollama)이 필요합니다.
-
-**서버를 직접 운영하지 않으려면** GitHub으로 [console.mirabase.io](https://console.mirabase.io)에 로그인해 [Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)를 사용하세요. **내 서버에서 실제 데이터를 다루려면:** [배포](#배포).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
-  <img alt="LoCoMo에서 Claude Haiku가 답변할 때의 질문당 입력 토큰 막대 차트: 프롬프트에 전체 대화 포함, 정확도 86.10%에서 31,299 토큰; Mirabase 컨텍스트(deep 티어, 4,000 토큰 예산), 정확도 82.92%에서 5,510 토큰." src="docs/assets/token-chart-light.svg" width="820">
-</picture>
-
-<sub>LoCoMo, Claude Haiku 답변. Mirabase 컨텍스트: deep 티어, 4,000 토큰 예산. 입력 토큰은 답변 프롬프트 전체를 포함합니다. 설정과 주의 사항: [벤치마크](#벤치마크).</sub>
-
-## 목차
-
-- **시작하기:** [빠른 시작](#빠른-시작) · [코드에서 사용하기](#코드에서-사용하기) · [다른 시작점](#다른-시작점)
-- **이해하기:** [동작 방식](#동작-방식) · [왜 Mirabase인가](#왜-mirabase인가) · [벤치마크](#벤치마크) · [아직 준비되지 않은 것](#아직-준비되지-않은-것)
-- **배포와 확장:** [배포](#배포) · [Mirabase Cloud](#mirabase-cloud) · [연동](#연동) · [Mirabase 확장하기](#mirabase-확장하기)
-- **참여하기:** [로드맵과 기능 요청](#로드맵과-기능-요청) · [기여하기](#기여하기) · [커뮤니티](#커뮤니티) · [라이선스](#라이선스)
-- **기타:** [문서](docs/README.md) · [로드맵](ROADMAP.md)
-
-> [!NOTE]
-> **AI 에이전트용 안내:** 이 README는 API 레퍼런스가 아닙니다. Mirabase를 설정하려면 [AGENTS.md의 "If you were asked to set Mirabase up for someone" 섹션](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone)을 따르세요. API를 호출하려면 먼저 실행 중인 엔진의 `GET /llms.txt`를 읽고, 정확한 필드 스키마가 필요할 때만 `GET /v2/openapi.yaml`을 읽으세요([전체 API](#코드에서-사용하기)). Mirabase는 아직 1.0 이전입니다. API는 마이너 버전 사이에 바뀔 수 있습니다.
-
 ## 빠른 시작
 
-Mirabase는 내 머신에서 실행하거나 호스팅 서비스로 쓸 수 있습니다. 하나를 고른 뒤 에이전트나 코드를 연결하세요.
+Mirabase를 어디서 실행할지 고른 뒤 에이전트나 코드를 연결하세요.
 
-```mermaid
-flowchart TD
-    q{"Mirabase를 어디서 실행할까요?"}
-    q -- "내 머신(Docker)" --> local["로컬 스타터"]
-    q -- "서버 운영 없이" --> cloud["Mirabase Cloud"]
-    local --> p1["① Claude Code 또는 Codex로<br/>자동 설정하기"]
-    local --> p2["② 설치 스크립트 실행하기"]
-    cloud --> p3["③ console.mirabase.io에 로그인하고<br/>API 키 만들기"]
-    p1 & p2 --> model["메모리와 답변을 위한 모델 설정<br/>(제공업체 키 또는 Ollama)"]
-    model & p3 --> use["MCP로 에이전트 연결,<br/>또는 SDK·CLI·REST API 사용"]
-    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
-    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
-    class local,p1,p2,model here
-    class cloud,p3 hosted
-```
-
-| | 로컬 스타터(① ②) | Mirabase Cloud (③) |
+| | 셀프 호스팅 | Mirabase Cloud |
 | --- | --- | --- |
-| 시작 방법 | Claude Code 또는 Codex에 맡기기(①) 또는 설치 스크립트 실행(②, 아래) | GitHub로 [console.mirabase.io](https://console.mirabase.io)에 로그인하고 API 키 만들기 |
+| 시작 방법 | [에이전트에게 설정 맡기기](#에이전트에게-설정-맡기기) 또는 [설치 스크립트 실행하기](#설치-스크립트-실행하기) | [GitHub로 로그인](https://console.mirabase.io)하고 API 키 만들기([자세히](#mirabase-cloud-사용하기)) |
 | 필요한 것 | 메모리 6 GiB와 여유 디스크 12 GB를 갖춘 Docker | GitHub 계정 |
 | 모델 | 검색은 바로 동작합니다. 메모리 추출과 답변에는 직접 설정하는 모델(제공업체 키 또는 Ollama)이 필요합니다 | 포함 |
 | API 주소 | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
 | 적합한 용도 | 내 머신에서 Mirabase 시험해 보기; 실제 데이터는 [배포](#배포) 참고 | 서버를 운영하지 않고 Mirabase 사용하기 |
 
-설치 스크립트(②)는 한 줄입니다:
+### 에이전트에게 설정 맡기기
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
-```
-
-클라이언트는 두 방식 모두에서 동작합니다. 내 엔진 주소를 지정하지 않으면 Mirabase Cloud에 연결합니다:
-
-| 클라이언트 | 명령 | 필요한 것 |
-| --- | --- | --- |
-| 코딩 에이전트의 MCP | `npx @mirabase/mcp install` | Node.js 22 이상, API 키. 직접 운영하는 엔진에는 `--api-url`도 지정([자세히](docs/mcp.md#all-clients-on-this-machine)) |
-| SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([코드에서 사용하기](#코드에서-사용하기)) |
-| CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 또는 Linux, `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([CLI](docs/sdks.md#cli)) |
-
-파일, 버전, 메모리를 브라우저에서 보려면 CLI를 설치하고, API 주소와 키를 불러온 셸에서 `mirabase web --open`을 실행하세요([콘솔](docs/sdks.md#the-console)).
-
-<details><summary>① Claude Code 또는 Codex로 자동 설정하기</summary>
-
-빈 디렉터리에서 Claude Code 또는 Codex를 열고 아래 프롬프트를 붙여 넣으세요.
+빈 디렉터리에서 코딩 에이전트를 열고 아래 프롬프트를 붙여 넣으세요. 셸 명령을 실행할 수 있는 에이전트라면 Claude Code, Codex, Cursor, Gemini CLI 등 무엇이든 됩니다.
 
 ```text
 https://github.com/mirabase/mirabase 저장소를 클론하고 새로 생성된 mirabase 디렉터리로 이동한 뒤
 AGENTS.md 파일을 읽으세요. 해당 문서의 "If you were asked to set Mirabase up for someone" 섹션에
 설명된 대로 이 머신에 Mirabase를 설정하세요. 사전 요구 사항을 확인하고, Docker Compose로
-스타터 스택을 시작하고, API URL과 키를 불러온 뒤 데모를 실행하세요.
+스타터 스택을 시작하고, 데모를 실행한 뒤 API URL과 키를 불러오세요.
 그다음 어떤 MCP 클라이언트를 사용하는지, 에이전트가 읽기만 할 수 있는지 쓰기도 할 수 있는지 물어보세요.
-docs/mcp.md 문서를 따라 default Space에 대해 해당 권한의 전용 API 키를 만들고, 그 키로 클라이언트를
+docs/mcp.md 문서를 따라 default Space에 대해 해당 권한의 전용 API 키를 만들고, 그 키로 제 클라이언트를
 로컬 MCP 서버에 연결하세요. 제가 mirabase/skills 플러그인을 요청하지 않는 한 도구만 사용하는 설정을
-쓰세요(플러그인에는 memory:confirm이 필요합니다). Claude Code에서는 --scope user로 서버를
-추가하세요. Codex에서는 docs/mcp.md에 설명된 대로 키를 ~/.config/mirabase/agent.env에 저장하고,
-Codex를 시작하기 전에 키를 불러오는 방법을 알려 주세요.
-그다음 클라이언트의 서버 목록에 이 서버가 표시되는지 확인하세요. 루트 키는 절대 클라이언트 설정에 넣지 말고,
-키 전체를 출력하지도 마세요.
+쓰세요. 그다음 클라이언트의 서버 목록에 이 서버가 표시되는지 확인하세요.
+루트 키는 절대 클라이언트 설정에 넣지 말고, 키 전체를 출력하지도 마세요.
 각 단계를 설명하고, 명령이 실패하면 중단한 뒤 원인을 설명하세요.
 ```
 
 에이전트는 MCP 클라이언트용으로 권한이 제한된 별도의 키를 만듭니다. 클라이언트는 다시 시작한 뒤에야 Mirabase를 표시합니다. 클라이언트를 종료했다가 다시 열거나 새 세션을 시작하세요.
 
-</details>
-
-<details><summary>② 설치 스크립트 실행하기</summary>
+### 설치 스크립트 실행하기
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
@@ -149,38 +63,46 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-<img alt="터미널 녹화: 데모가 파일을 작성하고 If-Match로 수정하며, 두 버전을 모두 보여 주고 수정된 버전에서 추출된 메모리 목록을 출력한 다음 해당 버전을 인용해 질문에 답합니다." src="docs/assets/demo.gif" width="820">
-
-처음 실행할 때 엔진 이미지를 가져오고(네트워크에 따라 약 1분) 작은 임베딩 모델(610 MiB)을 한 번 내려받으므로 키 없이도 의미 기반 검색이 됩니다. 이후 실행은 몇 초면 됩니다. 그다음 **에이전트를 연결하거나** [SDK를 사용하세요](#코드에서-사용하기).
-
-<details><summary>스타터에 필요한 것</summary>
-
-- 설치 스크립트를 쓰려면 `curl`과 `tar`, 클론에서 시작하려면 Git
-- Docker Engine 20.10 이상과 Compose 2.24 이상(macOS는 Docker Desktop, OrbStack 또는 Colima, Linux는 `docker-ce`와 `docker-compose-plugin`), Docker 메모리 6 GiB와 여유 디스크 12 GB
-- Bash 호환 셸(Windows에서는 Docker Desktop 연동 WSL 2를 사용하고, WSL 안에서 WSL의 `git`으로 클론하세요. [필요한 것](docs/self-hosting.md#what-you-need) 참고. 아직 테스트되지 않았습니다). WSL 없이도 스타터는 PowerShell에서 실행할 수 있습니다. 다만 이 README의 `git clone`, `eval`, `curl` 줄은 Bash용입니다. 대신 실행할 명령은 [WSL 없는 Windows](docs/configuration.md#windows-without-wsl)를 참고하세요
-- [docs/mcp.md](docs/mcp.md)의 키 관련 명령에 필요한 `jq`
-- 실행하는 데 모델 API 키나 로컬 Node.js 설치는 필요 없습니다. 스타터는 Docker에서 실행되며 작은 로컬 임베딩 모델을 사용하므로 파일, 버전, 검색은 바로 동작합니다. 답변과 메모리 추출에는 직접 선택한 언어 모델이 필요합니다(아래 안내 참고. [코드에서 사용하기](#코드에서-사용하기)의 예제에는 Node.js 24와 pnpm, 또는 Python이나 Go가 필요합니다). 전체 목록은 [필요한 것](docs/self-hosting.md#what-you-need)에 있고 `./scripts/self-host.sh doctor --starter`가 확인해 줍니다
-
-</details>
+처음 실행할 때 엔진 이미지를 가져오고(네트워크에 따라 약 1분) 작은 임베딩 모델(610 MiB)을 한 번 내려받으므로 키 없이도 의미 기반 검색이 됩니다. 이후 실행은 몇 초면 됩니다.
 
 > [!IMPORTANT]
-> **언어 모델은 미리 선택되어 있지 않습니다.** 스타터(방법 1과 2)는 파일을 저장하고 버전을 관리하며, 작은 로컬 임베딩 모델로 의미 기반 검색을 합니다. 제공자 키를 export하거나 Ollama를 실행한 다음 `./scripts/setup-models.sh`를 실행하기 전까지 답변 요청은 `503 answer_not_configured`를 반환하고 메모리는 추출되지 않습니다(**메모리와 답변을 위한 모델 설정**).
+> **언어 모델은 미리 선택되어 있지 않습니다.** 스타터(에이전트가 설정했든 설치 스크립트로 설치했든)는 파일을 저장하고 버전을 관리하며, 작은 로컬 임베딩 모델로 의미 기반 검색을 합니다. 제공자 키를 export하거나 Ollama를 실행한 다음 `./scripts/setup-models.sh`를 실행하기 전까지 답변 요청은 `503 answer_not_configured`를 반환하고 메모리는 추출되지 않습니다(아래 **메모리와 답변을 위한 모델 설정**).
 >
 > **스타터는 Mirabase를 써 보기 위한 것이며 실제 데이터용이 아닙니다.** 데이터베이스 비밀번호가 고정되어 있고 평문 HTTP를 사용하므로 `127.0.0.1`에서만 쓰세요. 실제 데이터에는 [단일 머신 스택](docs/self-hosting.md#docker-compose-one-machine)을 사용하세요. `env` 줄이 출력하는 `MIRABASE_API_KEY`는 루트 키입니다. 에이전트에게 절대 주지 말고, 그 셸에서 코딩 에이전트를 시작하지 마세요.
+
+### Mirabase Cloud 사용하기
+
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)는 같은 엔진과 API를 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub로 로그인하고 API 키를 만드세요. MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다. 자세한 내용은 [Mirabase Cloud](#mirabase-cloud)를 참고하세요.
+
+### 에이전트나 코드 연결하기
+
+클라이언트는 셀프 호스팅 엔진과 Mirabase Cloud 모두에서 동작합니다. 내 엔진 주소를 지정하지 않으면 Mirabase Cloud에 연결합니다:
+
+| 클라이언트 | 명령 | 필요한 것 |
+| --- | --- | --- |
+| 코딩 에이전트의 MCP | `npx @mirabase/mcp install` | Node.js 22 이상, API 키. 직접 운영하는 엔진에는 `--api-url`도 지정([자세히](docs/mcp.md#all-clients-on-this-machine)) |
+| SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([코드에서 사용하기](#코드에서-사용하기)) |
+| CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 또는 Linux, `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([CLI](docs/sdks.md#cli)) |
+
+파일, 버전, 메모리를 브라우저에서 보려면 CLI를 설치하고, API 주소와 키를 불러온 셸에서 `mirabase web --open`을 실행하세요([콘솔](docs/sdks.md#the-console)).
+
+<details><summary>메모리와 답변을 위한 모델 설정</summary>
+
+제공자 키 하나(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …)를 export하거나 Ollama를 실행한 뒤 `./scripts/setup-models.sh`를 실행합니다. 찾은 모델을 나열하고, 어느 것을 쓸지 묻고, `.env`를 쓰고, 엔진을 다시 시작한 다음 각 모델을 실제로 호출해 확인합니다([설정 가이드](docs/configuration.md#models)).
+
+모델 없이 전체 흐름을 보려면 `./scripts/setup-models.sh --provider stand-in`으로 문장을 그대로 인용해 돌려주는 대체 모델을 연결합니다. 이것은 언어 모델이 아닙니다. 데모와 예제에만 쓰고 자신의 파일에는 쓰지 마세요.
+
+모델을 연결하기 전에 저장한 파일에는 아직 메모리가 없습니다(대체 모델이 처리한 파일에는 복사된 문장이 그대로 남습니다). `./scripts/setup-models.sh`로 실제 모델을 연결하면 해당 파일 수를 알려 주고 메모리를 추출할지 묻습니다(`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`: 파일마다 모델을 한 번 호출하며 백그라운드에서 실행됩니다).
+
+DashScope 프리셋은 싱가포르(국제) 리전만 호출하므로 중국 본토(베이징) 리전의 키는 그곳에서 `401`을 받습니다. 이런 키의 설정 방법은 [설정 가이드](docs/configuration.md#dashscope-keys-from-mainland-china)에 있습니다.
 
 Mirabase가 어떤 모델을 쓰는지, 어떤 모델이 선택 사항인지, 무엇이 어디에 설치되는지는 [모델과 설치되는 항목](docs/models.md)을 참고하세요.
 
 </details>
 
-<details><summary>③ Mirabase Cloud 사용하기</summary>
+<details><summary>설치 스크립트 실행 후 또는 직접 MCP 클라이언트 연결하기</summary>
 
-[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)는 같은 엔진과 API를 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub로 로그인하고 API 키를 만드세요. MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다. 자세한 내용은 [Mirabase Cloud](#mirabase-cloud)를 참고하세요.
-
-</details>
-
-<details><summary>에이전트 연결하기</summary>
-
-방법 1은 이 과정을 대신 처리합니다. 방법 2를 마쳤다면 `mirabase` 디렉터리에서 Claude Code 또는 Codex를 열고 아래 프롬프트를 붙여 넣으세요.
+[에이전트에게 설정 맡기기](#에이전트에게-설정-맡기기)는 이 과정을 대신 처리합니다. 설치 스크립트를 실행했다면 `mirabase` 디렉터리에서 코딩 에이전트를 열고 아래 프롬프트를 붙여 넣으세요.
 
 ```text
 AGENTS.md의 "If you were asked to set Mirabase up for someone" 섹션 4단계와 docs/mcp.md를 읽으세요.
@@ -214,6 +136,16 @@ Claude Code에서 세션이 바뀌어도 기억하게 하려면 대화를 저장
 
 </details>
 
+<details><summary>스타터에 필요한 것</summary>
+
+- 설치 스크립트를 쓰려면 `curl`과 `tar`, 클론에서 시작하려면 Git
+- Docker Engine 20.10 이상과 Compose 2.24 이상(macOS는 Docker Desktop, OrbStack 또는 Colima, Linux는 `docker-ce`와 `docker-compose-plugin`), Docker 메모리 6 GiB와 여유 디스크 12 GB
+- Bash 호환 셸(Windows에서는 Docker Desktop 연동 WSL 2를 사용하고, WSL 안에서 WSL의 `git`으로 클론하세요. [필요한 것](docs/self-hosting.md#what-you-need) 참고. 아직 테스트되지 않았습니다). WSL 없이도 스타터는 PowerShell에서 실행할 수 있습니다. 다만 이 README의 `git clone`, `eval`, `curl` 줄은 Bash용입니다. 대신 실행할 명령은 [WSL 없는 Windows](docs/configuration.md#windows-without-wsl)를 참고하세요
+- [docs/mcp.md](docs/mcp.md)의 키 관련 명령에 필요한 `jq`
+- 실행하는 데 모델 API 키나 로컬 Node.js 설치는 필요 없습니다. 스타터는 Docker에서 실행되며 작은 로컬 임베딩 모델을 사용하므로 파일, 버전, 검색은 바로 동작합니다. 답변과 메모리 추출에는 직접 선택한 언어 모델이 필요합니다(위 안내 참고. [코드에서 사용하기](#코드에서-사용하기)의 예제에는 Node.js 24와 pnpm, 또는 Python이나 Go가 필요합니다). 전체 목록은 [필요한 것](docs/self-hosting.md#what-you-need)에 있고 `./scripts/self-host.sh doctor --starter`가 확인해 줍니다
+
+</details>
+
 <details><summary>설치 스크립트 대신 클론에서 시작하기</summary>
 
 코드를 수정하려면 설치 스크립트 대신 클론에서 시작하세요. 저장소를 클론하고, 엔진과 데이터베이스를 시작하고, API URL과 키를 셸에 불러온 뒤 데모를 실행합니다.
@@ -232,6 +164,10 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 <details><summary>데모에서 보여 주는 것</summary>
 
 데모는 파일 작성, 수정, 변경 내역 비교, 검색 과정을 보여 줍니다. 모델을 연결했다면 이어서 추출된 메모리와 인용 답변까지 보여 줍니다.
+
+<img alt="터미널 녹화: 데모가 파일을 작성하고 If-Match로 수정하며, 두 버전을 모두 보여 주고 수정된 버전에서 추출된 메모리 목록을 출력한 다음 해당 버전을 인용해 질문에 답합니다." src="docs/assets/demo.gif" width="820">
+
+<sub>이 데모는 파일의 "Friday"를 "Monday"로 수정하며, 추출된 메모리들과 답변 모두 수정된 버전을 인용합니다. 대체 모델을 모델로 선택한 스타터(<code>./scripts/setup-models.sh --provider stand-in</code>)에서 <code>docs/assets/record-demo.sh</code>로 녹화했으며 2배속으로 재생됩니다.</sub>
 
 ```text
 1. Write /demo/launch.md
@@ -254,21 +190,6 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 4단계는 수정된 문장을 찾아 새 버전(`ver_b1d0…`)을 인용합니다. `./scripts/setup-models.sh`를 실행한 뒤에는 5단계가 그 버전에서 추출된 메모리를 각각의 근거 문장과 함께 나열하고, 6단계의 답변도 같은 버전을 인용합니다.
 
-
-<sub>이 데모는 파일의 "Friday"를 "Monday"로 수정하며, 추출된 메모리들과 답변 모두 수정된 버전을 인용합니다. 대체 모델을 모델로 선택한 스타터(<code>./scripts/setup-models.sh --provider stand-in</code>)에서 <code>docs/assets/record-demo.sh</code>로 녹화했으며 2배속으로 재생됩니다.</sub>
-
-</details>
-
-<details><summary>메모리와 답변을 위한 모델 설정</summary>
-
-제공자 키 하나(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …)를 export하거나 Ollama를 실행한 뒤 `./scripts/setup-models.sh`를 실행합니다. 찾은 모델을 나열하고, 어느 것을 쓸지 묻고, `.env`를 쓰고, 엔진을 다시 시작한 다음 각 모델을 실제로 호출해 확인합니다([설정 가이드](docs/configuration.md#models)).
-
-모델 없이 전체 흐름을 보려면 `./scripts/setup-models.sh --provider stand-in`으로 문장을 그대로 인용해 돌려주는 대체 모델을 연결합니다. 이것은 언어 모델이 아닙니다. 데모와 예제에만 쓰고 자신의 파일에는 쓰지 마세요.
-
-모델을 연결하기 전에 저장한 파일에는 아직 메모리가 없습니다(대체 모델이 처리한 파일에는 복사된 문장이 그대로 남습니다). `./scripts/setup-models.sh`로 실제 모델을 연결하면 해당 파일 수를 알려 주고 메모리를 추출할지 묻습니다(`docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js redistill`: 파일마다 모델을 한 번 호출하며 백그라운드에서 실행됩니다).
-
-DashScope 프리셋은 싱가포르(국제) 리전만 호출하므로 중국 본토(베이징) 리전의 키는 그곳에서 `401`을 받습니다. 이런 키의 설정 방법은 [설정 가이드](docs/configuration.md#dashscope-keys-from-mainland-china)에 있습니다.
-
 </details>
 
 <details><summary>로그, 포트 충돌, 스타터 중지</summary>
@@ -278,6 +199,74 @@ DashScope 프리셋은 싱가포르(국제) 리전만 호출하므로 중국 본
 스타터를 중지하려면 `docker compose -f compose.quickstart.yml down`을 실행합니다(데이터와 키까지 삭제하려면 `-v` 추가).
 
 </details>
+
+## 살펴보기
+
+<details name="graph-layout" open>
+<summary>나선</summary>
+
+<img alt="Mirabase 콘솔의 메모리 그래프: 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="docs/assets/films/console-graph.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>리본</summary>
+
+<img alt="Mirabase 콘솔의 메모리 그래프(리본 레이아웃): 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="docs/assets/films/console-graph-ribbon.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>그리드</summary>
+
+<img alt="Mirabase 콘솔의 메모리 그래프(그리드 레이아웃): 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="docs/assets/films/console-graph-grid.gif" width="820">
+
+</details>
+
+<sub>로컬 콘솔(`mirabase web`)의 메모리 그래프. 가상의 팀을 예로 든 샘플 데이터입니다.</sub>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
+  <img alt="LoCoMo에서 Claude Haiku가 답변할 때의 질문당 입력 토큰 막대 차트: 프롬프트에 전체 대화 포함, 정확도 86.10%에서 31,299 토큰; Mirabase 컨텍스트(deep 티어, 4,000 토큰 예산), 정확도 82.92%에서 5,510 토큰." src="docs/assets/token-chart-light.svg" width="820">
+</picture>
+
+<sub>LoCoMo, Claude Haiku 답변. Mirabase 컨텍스트: deep 티어, 4,000 토큰 예산. 입력 토큰은 답변 프롬프트 전체를 포함합니다. 설정과 주의 사항: [벤치마크](#벤치마크).</sub>
+
+## 목차
+
+- **시작하기**
+  - [빠른 시작](#빠른-시작)
+    - [에이전트에게 설정 맡기기](#에이전트에게-설정-맡기기)
+    - [설치 스크립트 실행하기](#설치-스크립트-실행하기)
+    - [Mirabase Cloud 사용하기](#mirabase-cloud-사용하기)
+    - [에이전트나 코드 연결하기](#에이전트나-코드-연결하기)
+  - [살펴보기](#살펴보기)
+  - [코드에서 사용하기](#코드에서-사용하기)
+  - [다른 시작점](#다른-시작점)
+- **이해하기**
+  - [동작 방식](#동작-방식)
+    - [버전 관리 파일](#1-버전-관리-파일)
+    - [추출된 지식](#2-추출된-지식)
+    - [출처가 있는 메모리](#3-출처가-있는-메모리)
+    - [컨텍스트 컴파일러](#컨텍스트-컴파일러)
+    - [왜 파일 중심인가](#왜-파일-중심인가)
+  - [왜 Mirabase인가](#왜-mirabase인가)
+  - [벤치마크](#벤치마크)
+  - [아직 준비되지 않은 것](#아직-준비되지-않은-것)
+- **배포와 확장**
+  - [배포](#배포)
+  - [Mirabase Cloud](#mirabase-cloud)
+  - [연동](#연동)
+  - [Mirabase 확장하기](#mirabase-확장하기)
+- **참여하기**
+  - [로드맵과 기능 요청](#로드맵과-기능-요청)
+  - [기여하기](#기여하기)
+  - [커뮤니티](#커뮤니티)
+  - [라이선스](#라이선스)
+- **기타**
+  - [문서](docs/README.md)
+  - [로드맵](ROADMAP.md)
+
+> [!NOTE]
+> **AI 에이전트용 안내:** 이 README는 API 레퍼런스가 아닙니다. Mirabase를 설정하려면 [AGENTS.md의 "If you were asked to set Mirabase up for someone" 섹션](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone)을 따르세요. API를 호출하려면 먼저 실행 중인 엔진의 `GET /llms.txt`를 읽고, 정확한 필드 스키마가 필요할 때만 `GET /v2/openapi.yaml`을 읽으세요([전체 API](#코드에서-사용하기)). Mirabase는 아직 1.0 이전입니다. API는 마이너 버전 사이에 바뀔 수 있습니다.
 
 ## 코드에서 사용하기
 

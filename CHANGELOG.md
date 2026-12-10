@@ -23,6 +23,12 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Changed
+
+- The memory graph's third layout is called Grid (it was Overview), in the console and in the README.
+- The README opens with the Quickstart: the choice between self-hosting and Mirabase Cloud, and a setup prompt for
+  any coding agent that can run shell commands. Contents is a nested outline.
+
 ## [0.11.3] - 2026-12-10
 
 Fixes from an outside review of 0.11.1 on the starter with small local models, and file writes in
