@@ -11,7 +11,24 @@
 
 **Mirabase はオープンソースの Agentic Dropbox です。AI エージェントにファイルシステム、ナレッジベース、長期メモリを提供する、単一のエンジンです。**
 
+<details name="graph-layout" open>
+<summary>スパイラル</summary>
+
 <img alt="Mirabase コンソールのメモリグラフ。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>リボン</summary>
+
+<img alt="Mirabase コンソールのメモリグラフ（リボン表示）。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph-ribbon.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>全体表示</summary>
+
+<img alt="Mirabase コンソールのメモリグラフ（全体表示）。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph-overview.gif" width="820">
+
+</details>
 
 <sub>ローカルのコンソール（`mirabase web`）のメモリグラフ。サンプルデータは架空のチームのものです。</sub>
 
@@ -270,7 +287,7 @@ DashScope のプリセットはシンガポール（国際）リージョンだ�
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.2` | [Go SDK](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.3` | [Go SDK](docs/sdks.md#go) |
 | CLI（macOS、Linux） | `brew install mirabase/tap/mirabase` または `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 クライアントは `MIRABASE_API_URL` と `MIRABASE_API_KEY` からアドレスとキーを読み取ります。スターターの値は[クイックスタート](#クイックスタート)の `eval` の行で読み込みます。`MIRABASE_API_URL` がない場合は Mirabase Cloud に接続し、Mirabase Cloud のキーが必要です。
@@ -651,6 +668,15 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 - コントリビュート関連: [CONTRIBUTING.md](CONTRIBUTING.md) · [行動規範](CODE_OF_CONDUCT.md) · [ガバナンス](GOVERNANCE.md)
 - Mirabase が役に立ったら、リポジトリにスターを付けてください。ほかの人が見つけやすくなります
 
+<a href="https://star-history.com/#mirabase/mirabase&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date&theme=dark">
+    <img alt="mirabase/mirabase の GitHub スター数の推移" src="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date" width="600">
+  </picture>
+</a>
+
 ## ライセンス
+
+Copyright 2026 Miramira (Shanghai) Co., Ltd.
 
 [Apache License 2.0](LICENSE)。[NOTICE](NOTICE) もあわせて参照してください。このライセンスには Mirabase の名称とロゴは含まれません。詳細は [TRADEMARKS.md](TRADEMARKS.md) を確認してください。

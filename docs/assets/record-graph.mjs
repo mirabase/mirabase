@@ -17,7 +17,9 @@
 //      node docs/assets/record-graph.mjs record --url http://127.0.0.1:4711 --out /tmp/console-graph
 //    It writes <out>/console-graph-1600.mp4 (the source), <out>/console-graph.gif (960x540, about 17 s, loops; its
 //    first frame is the whole map) and <out>/console-graph.png (that first frame). --gif-fps and --colors trade
-//    smoothness for size (the README keeps a film under about 2 MB).
+//    smoothness for size (the README keeps a film under about 2 MB). That is the Spiral layout; --layout ribbon and
+//    --layout ascii record the Ribbon and Overview layouts the same way, as console-graph-ribbon.* and
+//    console-graph-overview.* (the README shows the three as folds that open one at a time).
 //
 // The page is recorded without browser chrome, so neither the address nor the page token appears. The key never
 // reaches the browser: `mirabase web` keeps it.
@@ -95,7 +97,10 @@ const SCALE = 2
 const FPS = 30
 
 async function openGraph(browser, height) {
-  const context = await browser.newContext({ viewport: { width: W, height }, deviceScaleFactor: SCALE, colorScheme: "dark", reducedMotion: "no-preference" })
+  // The Ribbon's particles drift on every frame, which makes its GIF about three times the size budget; with reduced
+  // motion the band holds still and the film shows the same layout and the same steps.
+  const reducedMotion = option("layout", "galaxy") === "ribbon" ? "reduce" : "no-preference"
+  const context = await browser.newContext({ viewport: { width: W, height }, deviceScaleFactor: SCALE, colorScheme: "dark", reducedMotion })
   const page = await context.newPage()
   const errors = []
   page.on("pageerror", (error) => errors.push(String(error)))
@@ -212,8 +217,12 @@ async function locateTarget(open) {
   }
 }
 
+/** The files of each layout's film, by the value of the console's layout menu. Spiral is the README's first film. */
+const STEMS = { galaxy: "console-graph", ribbon: "console-graph-ribbon", ascii: "console-graph-overview" }
+
 async function record() {
   if (!option("url")) throw new Error("--url is the address mirabase web printed")
+  if (!STEMS[option("layout", "galaxy")]) throw new Error("--layout is galaxy (Spiral), ribbon (Ribbon) or ascii (Overview)")
   const out = option("out", "out")
   mkdirSync(out, { recursive: true })
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright")
@@ -321,9 +330,10 @@ async function record() {
   const px = first.readUInt32BE(16) / W // the PNG header's width
   const crop = `crop=${Math.round(frame.width * px)}:${Math.round(frame.height * px)}:${Math.round(frame.left * px)}:${Math.round(frame.top * px)}`
   console.log(`screencast at ${px}x, ${crop}`)
-  const mp4 = join(out, "console-graph-1600.mp4")
-  const gif = join(out, "console-graph.gif")
-  const png = join(out, "console-graph.png")
+  const stem = STEMS[option("layout", "galaxy")]
+  const mp4 = join(out, `${stem}-1600.mp4`)
+  const gif = join(out, `${stem}.gif`)
+  const png = join(out, `${stem}.png`)
   const palette = join(out, "palette.png")
   const gifFps = option("gif-fps", "10")
   const colors = option("colors", "40")

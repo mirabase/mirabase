@@ -23,10 +23,11 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
-## [0.11.2] - 2026-12-10
+## [0.11.3] - 2026-12-10
 
 Fixes from an outside review of 0.11.1 on the starter with small local models, and file writes in
-the console.
+the console. 0.11.2 was tagged but not published: its release stopped on a console test that belongs to Mirabase
+Cloud's console and had been left in this repository. 0.11.3 is that release with the test left out.
 
 ### Breaking changes
 
@@ -62,6 +63,14 @@ None.
   and the TypeScript SDK, fail there with `bad port` while `curl` works. `doctor` also says whether its port comes
   from the shell or from `.env` when the two differ.
 - `./scripts/setup-models.sh --no-rollback` keeps settings that fail the check.
+
+### Changed
+
+- The README shows the console's memory graph in each of its three layouts (Spiral, Ribbon, Overview), as folds
+  that open one at a time. `docs/assets/record-graph.mjs` records each layout (`--layout`) and the Ribbon with reduced
+  motion.
+- The license notices (`NOTICE` of the repository, the SDKs, the CLI, the integrations and the Claude Code plugin,
+  and the License section of the README) name the copyright holder: Miramira (Shanghai) Co., Ltd.
 
 ### Fixed
 

@@ -11,7 +11,24 @@
 
 **Mirabase 是开源的 Agentic Dropbox：用一个引擎为 AI Agent 提供文件系统、知识库和长期记忆。**
 
+<details name="graph-layout" open>
+<summary>螺旋</summary>
+
 <img alt="Mirabase 控制台的记忆图谱：先显示整张图，然后指针移到记忆“The Tern launch is on March 18.”上，它的三个来源文件随之高亮；视图围绕它放大，卡片打开并列出这些来源，最后视图缩小回整张图。" src="docs/assets/films/console-graph.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>粒子带</summary>
+
+<img alt="Mirabase 控制台的记忆图谱（粒子带布局）：先显示整张图，然后指针移到记忆“The Tern launch is on March 18.”上，它的三个来源文件随之高亮；视图围绕它放大，卡片打开并列出这些来源，最后视图缩小回整张图。" src="docs/assets/films/console-graph-ribbon.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>总览</summary>
+
+<img alt="Mirabase 控制台的记忆图谱（总览布局）：先显示整张图，然后指针移到记忆“The Tern launch is on March 18.”上，它的三个来源文件随之高亮；视图围绕它放大，卡片打开并列出这些来源，最后视图缩小回整张图。" src="docs/assets/films/console-graph-overview.gif" width="820">
+
+</details>
 
 <sub>本地控制台（`mirabase web`）中的记忆图谱，示例数据来自一个虚构的团队。</sub>
 
@@ -260,7 +277,7 @@ DashScope 预设只调用新加坡（国际）地域，中国大陆（北京）�
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.2` | [Go SDK](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.3` | [Go SDK](docs/sdks.md#go) |
 | CLI（macOS、Linux） | `brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 客户端从 `MIRABASE_API_URL` 和 `MIRABASE_API_KEY` 读取地址和密钥，[快速开始](#快速开始)中的 `eval` 命令会为入门环境加载这两个变量。未设置 `MIRABASE_API_URL` 时，客户端连接 Mirabase Cloud，此时需要 Mirabase Cloud 密钥。
@@ -641,6 +658,15 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 - 参与贡献：[CONTRIBUTING.md](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [治理说明](GOVERNANCE.md)
 - 如果 Mirabase 对你有用，欢迎为仓库加星标（star），这有助于更多人发现它
 
+<a href="https://star-history.com/#mirabase/mirabase&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date&theme=dark">
+    <img alt="mirabase/mirabase 的 GitHub 星标数随时间的变化" src="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date" width="600">
+  </picture>
+</a>
+
 ## 许可证
+
+Copyright 2026 Miramira (Shanghai) Co., Ltd.
 
 本项目采用 [Apache License 2.0](LICENSE) 许可协议，另请查阅 [NOTICE](NOTICE)。该许可证不涵盖 Mirabase 名称与标识，详情见 [TRADEMARKS.md](TRADEMARKS.md)。

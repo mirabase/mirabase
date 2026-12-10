@@ -11,7 +11,24 @@
 
 **Mirabase is the open-source agentic Dropbox: one engine that gives AI agents a file system, a knowledge base and long-term memory.**
 
+<details name="graph-layout" open>
+<summary>Spiral</summary>
+
 <img alt="The Mirabase console's memory graph: the whole map, then the pointer moves to the memory 'The Tern launch is on March 18.' and its three source files light up, the view zooms in around it, its card opens listing those sources, and the view zooms back out to the whole map." src="docs/assets/films/console-graph.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>Ribbon</summary>
+
+<img alt="The Mirabase console's memory graph in the Ribbon layout: the whole map, then the pointer moves to the memory 'The Tern launch is on March 18.' and its three source files light up, the view zooms in around it, its card opens listing those sources, and the view zooms back out to the whole map." src="docs/assets/films/console-graph-ribbon.gif" width="820">
+
+</details>
+<details name="graph-layout">
+<summary>Overview</summary>
+
+<img alt="The Mirabase console's memory graph in the Overview layout: the whole map, then the pointer moves to the memory 'The Tern launch is on March 18.' and its three source files light up, the view zooms in around it, its card opens listing those sources, and the view zooms back out to the whole map." src="docs/assets/films/console-graph-overview.gif" width="820">
+
+</details>
 
 <sub>The memory graph in the local console (`mirabase web`), with sample data from an invented team.</sub>
 
@@ -269,7 +286,7 @@ Stop the starter with `docker compose -f compose.quickstart.yml down` (add `-v` 
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.2` | [Go SDK](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.3` | [Go SDK](docs/sdks.md#go) |
 | CLI (macOS, Linux) | `brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 The clients read the address and key from `MIRABASE_API_URL` and `MIRABASE_API_KEY`, which the `eval` line in the [Quickstart](#quickstart) loads for the starter. Without `MIRABASE_API_URL` they connect to Mirabase Cloud, which needs a Mirabase Cloud key.
@@ -650,6 +667,15 @@ Pull requests are welcome. For now an approved pull request is applied by a main
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Governance](GOVERNANCE.md)
 - If Mirabase is useful to you, star the repository: it helps other people find it
 
+<a href="https://star-history.com/#mirabase/mirabase&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date&theme=dark">
+    <img alt="Star history of mirabase/mirabase: GitHub stars over time" src="https://api.star-history.com/svg?repos=mirabase/mirabase&type=Date" width="600">
+  </picture>
+</a>
+
 ## License
+
+Copyright 2026 Miramira (Shanghai) Co., Ltd.
 
 [Apache License 2.0](LICENSE). See also [NOTICE](NOTICE). The license does not cover the Mirabase name and logo: see [TRADEMARKS.md](TRADEMARKS.md).

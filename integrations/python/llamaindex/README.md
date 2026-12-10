@@ -3,17 +3,17 @@
 Mirabase for [LlamaIndex](https://docs.llamaindex.ai) (`llama-index-core` 0.14): a retriever, a query engine that
 answers with citations, a reader, and a long-term memory block for `Memory`.
 
-Status: `0.11.2`, released with the SDKs under the same version. Tested with `llama-index-core` 0.14.26 on Python 3.13. Apache-2.0.
+Status: `0.11.3`, released with the SDKs under the same version. Tested with `llama-index-core` 0.14.26 on Python 3.13. Apache-2.0.
 
 ## Install
 
-From 0.11.2 on it is on PyPI:
+From 0.11.3 on it is on PyPI:
 
 ```sh
 pip install mirabase-llamaindex
 ```
 
-If 0.11.2 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
+If 0.11.3 is not on PyPI yet, build it from this checkout: see [Develop](../../README.md#develop).
 
 ## Use
 
