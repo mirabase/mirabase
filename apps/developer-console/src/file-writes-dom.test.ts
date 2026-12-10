@@ -1,20 +1,19 @@
 import assert from "node:assert/strict"
 import { after, before, beforeEach, test } from "node:test"
-import { act, createElement, useState, type ComponentType, type Context, type ReactNode } from "react"
+import { act, createElement, useState, type Context, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { Window } from "happy-dom"
 import { createServer, type ViteDevServer } from "vite"
 
-import { createApi, type Space } from "./api.ts"
 import type { Transport } from "./upload.ts"
 
 // Upload, New folder, New file and Edit on the Files page: real clicks, real requests to a fake engine. The environment
 // is the one `delete-dom.test.ts` uses. The pages load the hosted edition here (`#edition` without the local condition),
-// so the Files page shows the actions disabled with the reason; the components are driven directly for the local flow.
+// and the components are driven directly for the local flow; `file-writes-hosted-dom.test.ts` checks the Cloud console's
+// Files page, which shows the actions disabled with the reason.
 
 type I18n = typeof import("./i18n.ts")
 type Language = import("./i18n.ts").Language
-type Props = Readonly<Record<string, unknown>>
 type Writes = typeof import("./file-writes.tsx")
 
 const window = new Window({ url: "https://console.test/files", width: 1280, height: 900 })
@@ -34,7 +33,6 @@ let resetSpaceStore: () => void = () => {}
 let createRoot: typeof import("react-dom/client").createRoot
 let i18n: I18n
 let writes: Writes
-let DataView: ComponentType<Props>
 
 before(async () => {
   ;({ createRoot } = await import("react-dom/client"))
@@ -42,7 +40,6 @@ before(async () => {
   i18n = await server.ssrLoadModule("/src/i18n.ts") as I18n
   ;({ resetSpaceStore } = await server.ssrLoadModule("/src/space-store.ts") as typeof import("./space-store.ts"))
   writes = await server.ssrLoadModule("/src/file-writes.tsx") as Writes
-  ;({ DataView } = await server.ssrLoadModule("/src/pages/DataView.tsx") as { DataView: ComponentType<Props> })
 })
 after(async () => {
   await server.close()
@@ -114,40 +111,6 @@ function recorder(handler: (call: Call) => Response): { transport: Transport; ca
   }
   return { transport: { baseUrl: "https://api.test", fetch: fetchImpl }, calls }
 }
-
-// ---- the Cloud console: a session cannot write files ----
-
-const SPACE: Space = { id: "spc_1", name: "Docs", is_default: true, access_role: "owner", created_at: "2026-12-01T00:00:00Z" }
-const STAMP = "2026-12-01T08:00:00Z"
-
-test("Cloud console: Upload, New folder and New file are drawn disabled from the first frame with the reason; the card offers no Edit", async () => {
-  const entry = { id: "ent_a", space_id: SPACE.id, title: "a.md", created_at: STAMP, updated_at: STAMP, file: { path: "/a.md", size: 12, media_type: "text/markdown" }, knowledge: { state: "indexed" } }
-  const fetchImpl: typeof fetch = async (input) => {
-    const url = new URL(String(input))
-    if (url.pathname === "/v2/spaces") return json({ data: [SPACE] })
-    if (url.pathname === "/v2/whoami") return json({ tenant_id: "t", principal: { id: "prn_me" }, effective_capabilities: ["knowledge:read", "knowledge:write", "knowledge:manage"] })
-    if (url.pathname === `/v2/spaces/${SPACE.id}/tree`) return json({ data: [{ path: "/a.md", name: "a.md", kind: "file", entry_id: "ent_a", updated_at: STAMP }] })
-    if (url.pathname === "/v2/entries") return json({ data: [entry] })
-    if (url.pathname.endsWith("/processing")) return json({ entry_id: "ent_a", version_id: "v", status: "published", knowledge_state: "indexed" })
-    if (["/v2/api-keys", "/v2/memories", "/v2/audit/events"].includes(url.pathname)) return json({ data: [] })
-    return json({ error: { code: "not_found", message: url.pathname } }, 404)
-  }
-  const host = await mount("en", createElement(DataView, { api: createApi("https://api.test", fetchImpl), lens: "files" }))
-  // Before anything loads: the bar is there, disabled, with the reason.
-  assert.equal(button(host, "Upload files").disabled, true)
-  assert.equal(button(host, "New folder").disabled, true)
-  assert.equal(button(host, "New file").disabled, true)
-  assert.match(text(host), /Console sessions cannot write files/u)
-  assert.equal(button(host, "Upload files").getAttribute("aria-describedby"), host.querySelector(".write-bar-reason")?.id)
-
-  await until("files table", () => /a\.md/u.test(host.querySelector("table")?.textContent ?? ""))
-  const row = [...host.querySelectorAll("tbody tr")].find((item) => /a\.md/u.test(item.textContent ?? ""))
-  assert.ok(row)
-  await click(row as unknown as HTMLElement)
-  await until("card", () => hasButton(host, "Move to trash"))
-  assert.equal(hasButton(host, "Edit"), false, "no Edit where the console cannot read or write file contents")
-  assert.equal(button(host, "Upload files").disabled, true)
-})
 
 test("writeReason: the edition first, then the key's capability, the viewer role and the write root", () => {
   assert.equal(writes.writeReason(false, undefined, undefined, "/"), "perm.fileWritesKey")
