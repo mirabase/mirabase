@@ -822,6 +822,8 @@ PENDING=no
 if [ "$rc" -eq 0 ] && [ "$PROVIDER" != none ] && [ "$PROVIDER" != stand-in ]; then
   added=""
   kept=""
+  # A list of one today; more knowledge-layer names join it.
+  # shellcheck disable=SC2043
   for name in MIRABASE_KNOWLEDGE_TOPICS; do
     if grep -Eq "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?$name=" "$FILE"; then kept="$kept $name"; else added="$added $name"; fi
   done
