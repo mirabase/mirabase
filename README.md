@@ -12,6 +12,7 @@
   <a href="https://pypi.org/project/mirabase/"><img src="https://img.shields.io/pypi/v/mirabase?label=PyPI" alt="PyPI: mirabase"></a>
   <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub: mirabase/mirabase-engine"></a>
   <a href="https://discord.gg/6ABG3vbdn5"><img src="https://img.shields.io/badge/chat-Discord-5865F2.svg" alt="Discord"></a>
+  <a href="https://news.ycombinator.com/item?id=50849359"><img src="https://img.shields.io/badge/Hacker%20News-discuss-FF6600?logo=ycombinator&amp;logoColor=white" alt="Discuss on Hacker News"></a>
   <a href="https://github.com/mirabase/mirabase/discussions"><img src="https://img.shields.io/github/discussions/mirabase/mirabase" alt="Discussions"></a>
   <a href="https://github.com/mirabase/skills"><img src="https://img.shields.io/badge/agent%20skills-mirabase%2Fskills-111111.svg" alt="Agent skills: mirabase/skills"></a>
   <a href="https://deepwiki.com/mirabase/mirabase"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
@@ -26,6 +27,8 @@
 <p align="center"><a href="https://mirabase.io">Website</a> · <a href="https://mirabase.io/developers">Docs</a> · <a href="https://mirabase.io/roadmap">Roadmap</a> · <a href="https://mirabase.io/roadmap/overview">Engineering Overview</a></p>
 
 **Mirabase is the open-source agentic Dropbox: one engine that gives AI agents a file system, a knowledge base and long-term memory.**
+
+**The problem: context fragmentation.** An agent's context is scattered across files, knowledge and memory, and across the agents that share the work; each piece sits in its own store and drifts out of date. Mirabase manages context in one place, outside the agents: files, knowledge and memory are built on the same data and shared by every agent, so each one works from the same current, cited context.
 
 - **Versioned files.** Agents write files and conversations over REST or MCP; every change is a version you can diff and revert.
 - **Extracted knowledge.** Every version is parsed and indexed, so search by meaning works at once.
@@ -109,6 +112,18 @@ Then connect an agent and open the console, from the `mirabase` directory:
 > **No language model is chosen for you.** The starter (set up by your agent or by the installer) stores and versions files and searches them by meaning with its small local embedding model. Answers return `503 answer_not_configured`, and no memories are extracted, until you export a provider key or run Ollama and then run `./scripts/setup-models.sh` (**Set up a model for memories and answers**, below).
 >
 > **The starter is for trying Mirabase, not for real data.** Its database passwords are fixed and it speaks plain HTTP: keep it on `127.0.0.1`, and for real data use the [one-machine stack](docs/self-hosting.md#docker-compose-one-machine). `MIRABASE_API_KEY` from the `env` line is the root key: never give it to an agent, and do not start coding agents from that shell.
+
+### Run it in one container
+
+To try Mirabase with one command, the [`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase) image runs the engine, PostgreSQL and a small embedding model in one container:
+
+```bash
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.3
+docker logs -f mirabase                                               # wait for "Mirabase is ready", then Ctrl-C
+eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # loads the API URL and key
+```
+
+The first start downloads the embedding model (610 MiB) into the volume. No language model is connected, so answers and memories stay off until you set one. This image is for trying Mirabase out: for real data, use your own embedding service and language model, and run the database on its own ([Deploy](#deploy)).
 
 ### Use Mirabase Cloud
 
@@ -277,6 +292,7 @@ Stop the starter with `docker compose -f compose.quickstart.yml down` (add `-v` 
   - [Quickstart](#quickstart)
     - [Let your agent set it up](#let-your-agent-set-it-up)
     - [Run the installer](#run-the-installer)
+    - [Run it in one container](#run-it-in-one-container)
     - [Use Mirabase Cloud](#use-mirabase-cloud)
     - [Connect your agent or your code](#connect-your-agent-or-your-code)
   - [See it work](#see-it-work)

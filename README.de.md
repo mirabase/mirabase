@@ -12,6 +12,7 @@
   <a href="https://pypi.org/project/mirabase/"><img src="https://img.shields.io/pypi/v/mirabase?label=PyPI" alt="PyPI: mirabase"></a>
   <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub: mirabase/mirabase-engine"></a>
   <a href="https://discord.gg/6ABG3vbdn5"><img src="https://img.shields.io/badge/chat-Discord-5865F2.svg" alt="Discord"></a>
+  <a href="https://news.ycombinator.com/item?id=50849359"><img src="https://img.shields.io/badge/Hacker%20News-discuss-FF6600?logo=ycombinator&amp;logoColor=white" alt="Discuss on Hacker News"></a>
   <a href="https://github.com/mirabase/mirabase/discussions"><img src="https://img.shields.io/github/discussions/mirabase/mirabase" alt="Discussions"></a>
   <a href="https://github.com/mirabase/skills"><img src="https://img.shields.io/badge/agent%20skills-mirabase%2Fskills-111111.svg" alt="Agent skills: mirabase/skills"></a>
   <a href="https://deepwiki.com/mirabase/mirabase"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
@@ -26,6 +27,8 @@
 <p align="center"><a href="https://mirabase.io">Website</a> · <a href="https://mirabase.io/developers">Dokumentation</a> · <a href="https://mirabase.io/roadmap">Roadmap</a> · <a href="https://mirabase.io/roadmap/overview">Engineering-Überblick</a></p>
 
 **Mirabase ist die quelloffene Agentic Dropbox: eine einzige Engine, die KI-Agenten ein Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis gibt.**
+
+**Das Problem: Kontextfragmentierung.** Der Kontext eines Agenten ist über Dateien, Wissen und Gedächtnis sowie über die Agenten verstreut, die sich die Arbeit teilen; jeder Teil liegt in einem eigenen Speicher und veraltet mit der Zeit. Mirabase verwaltet den Kontext an einem Ort außerhalb der Agenten: Dateien, Wissen und Gedächtnis bauen auf denselben Daten auf und werden von allen Agenten gemeinsam genutzt, sodass jeder auf Basis desselben aktuellen Kontexts mit Quellenangaben arbeitet.
 
 - **Versionierte Dateien.** Agenten schreiben Dateien und Gespräche über REST oder MCP; jede Änderung ist eine Version, die du vergleichen und zurücksetzen kannst.
 - **Extrahiertes Wissen.** Jede Version wird geparst und indiziert, sodass die Suche nach Bedeutung sofort funktioniert.
@@ -112,6 +115,18 @@ Verbinde dann einen Agenten und öffne die Konsole, im Verzeichnis `mirabase`:
 > **Es wird kein Sprachmodell für dich ausgewählt.** Der Starter (von deinem Agenten oder vom Installationsskript eingerichtet) speichert und versioniert Dateien und durchsucht sie mit seinem kleinen lokalen Embedding-Modell nach Bedeutung. Antworten liefern `503 answer_not_configured`, und es werden keine Erinnerungen extrahiert, bis du einen Anbieter-Schlüssel exportierst oder Ollama startest und dann `./scripts/setup-models.sh` ausführst (**Modell für Erinnerungen und Antworten einrichten**, unten).
 >
 > **Der Starter ist zum Ausprobieren gedacht, nicht für echte Daten.** Die Datenbankpasswörter sind fest vorgegeben, und er verwendet unverschlüsseltes HTTP: Betreibe ihn nur unter `127.0.0.1`, und verwende für echte Daten den [Stack für einen Rechner](docs/self-hosting.md#docker-compose-one-machine). `MIRABASE_API_KEY` aus der `env`-Zeile ist der Root-Schlüssel: Gib ihn niemals einem Agenten und starte aus dieser Shell keine Coding-Agenten.
+
+### In einem einzelnen Container ausführen
+
+Um Mirabase mit einem einzigen Befehl auszuprobieren, startet das Image [`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase) die Engine, PostgreSQL und ein kleines Embedding-Modell in einem Container:
+
+```bash
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.3
+docker logs -f mirabase                                               # auf "Mirabase is ready" warten, dann Ctrl-C
+eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # lädt API-URL und Schlüssel
+```
+
+Beim ersten Start wird das Embedding-Modell (610 MiB) in das Volume heruntergeladen. Es ist kein Sprachmodell angebunden, sodass Antworten und Erinnerungen deaktiviert bleiben, bis du eines konfigurierst. Dieses Image dient zum Ausprobieren von Mirabase: Verwende für echte Daten deinen eigenen Embedding-Dienst und dein eigenes Sprachmodell und betreibe die Datenbank separat ([Deployment](#deployment)).
 
 ### Mirabase Cloud verwenden
 
@@ -280,6 +295,7 @@ Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit 
   - [Schnellstart](#schnellstart)
     - [Vom Agenten einrichten lassen](#vom-agenten-einrichten-lassen)
     - [Installationsskript ausführen](#installationsskript-ausführen)
+    - [In einem einzelnen Container ausführen](#in-einem-einzelnen-container-ausführen)
     - [Mirabase Cloud verwenden](#mirabase-cloud-verwenden)
     - [Agenten oder Code verbinden](#agenten-oder-code-verbinden)
   - [Mirabase in Aktion](#mirabase-in-aktion)

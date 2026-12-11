@@ -12,6 +12,7 @@
   <a href="https://pypi.org/project/mirabase/"><img src="https://img.shields.io/pypi/v/mirabase?label=PyPI" alt="PyPI: mirabase"></a>
   <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub: mirabase/mirabase-engine"></a>
   <a href="https://discord.gg/6ABG3vbdn5"><img src="https://img.shields.io/badge/chat-Discord-5865F2.svg" alt="Discord"></a>
+  <a href="https://news.ycombinator.com/item?id=50849359"><img src="https://img.shields.io/badge/Hacker%20News-discuss-FF6600?logo=ycombinator&amp;logoColor=white" alt="Discuss on Hacker News"></a>
   <a href="https://github.com/mirabase/mirabase/discussions"><img src="https://img.shields.io/github/discussions/mirabase/mirabase" alt="Discussions"></a>
   <a href="https://github.com/mirabase/skills"><img src="https://img.shields.io/badge/agent%20skills-mirabase%2Fskills-111111.svg" alt="Agent skills: mirabase/skills"></a>
   <a href="https://deepwiki.com/mirabase/mirabase"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
@@ -26,6 +27,8 @@
 <p align="center"><a href="https://mirabase.io">ウェブサイト</a> · <a href="https://mirabase.io/developers">ドキュメント</a> · <a href="https://mirabase.io/roadmap">ロードマップ</a> · <a href="https://mirabase.io/roadmap/overview">エンジニアリング概要</a></p>
 
 **Mirabase はオープンソースの Agentic Dropbox です。AI エージェントにファイルシステム、ナレッジベース、長期メモリを提供する、単一のエンジンです。**
+
+**課題：コンテキストの断片化。** エージェントのコンテキストはファイル、ナレッジ、メモリに分散し、作業を分担する複数のエージェント間にも散らばっています。それぞれが別々のストアに置かれ、次第に古くなっていきます。Mirabase はエージェントの外側でコンテキストを一元管理します。ファイル、ナレッジ、メモリを同じデータ上に構築し、すべてのエージェントで共有するため、どのエージェントも最新で出典付きの同じコンテキストをもとに作業できます。
 
 - **バージョン管理されたファイル。** エージェントは REST または MCP でファイルと会話を書き込みます。変更のたびに、比較や巻き戻しができるバージョンが作られます。
 - **抽出されたナレッジ。** 各バージョンは解析されてインデックス化されるため、書き込んだ直後から意味で検索できます。
@@ -110,6 +113,18 @@ docker compose -f compose.quickstart.yml up -d --wait
 > **言語モデルはあらかじめ選ばれていません。** スターター（エージェントまたはインストーラーでセットアップしたもの）はファイルを保存してバージョン管理し、小さなローカル埋め込みモデルで意味による検索を行います。プロバイダーのキーを export するか Ollama を起動し、そのうえで `./scripts/setup-models.sh` を実行するまでは、回答のリクエストには `503 answer_not_configured` が返り、メモリは抽出されません（下の**メモリと回答のためのモデル設定**）。
 >
 > **スターターは Mirabase を試すためのもので、実データ用ではありません。** データベースのパスワードは固定で、通信は平文の HTTP です。`127.0.0.1` のままで使い、実データには[単一マシン構成](docs/self-hosting.md#docker-compose-one-machine)を使ってください。`env` の行が出力する `MIRABASE_API_KEY` はルートキーです。エージェントには決して渡さず、そのシェルからコーディングエージェントを起動しないでください。
+
+### 1つのコンテナで実行する
+
+コマンド1つで Mirabase を試す場合、[`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase) イメージを使うと、エンジン、PostgreSQL、小型の埋め込みモデルを1つのコンテナで実行できます。
+
+```bash
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.3
+docker logs -f mirabase                                               # "Mirabase is ready" が表示されたら Ctrl-C
+eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # API URL とキーを読み込む
+```
+
+初回起動時に埋め込みモデル（610 MiB）がボリュームにダウンロードされます。言語モデルは接続されていないため、設定するまで回答とメモリは無効のままです。このイメージは Mirabase の試用向けです。実際のデータを使う場合は、独自の埋め込みサービスと言語モデルを使用し、データベースを個別に実行してください（[デプロイ](#デプロイ)）。
 
 ### Mirabase Cloud を使う
 
@@ -278,6 +293,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [クイックスタート](#クイックスタート)
     - [エージェントにセットアップを任せる](#エージェントにセットアップを任せる)
     - [インストーラーを実行する](#インストーラーを実行する)
+    - [1つのコンテナで実行する](#1つのコンテナで実行する)
     - [Mirabase Cloud を使う](#mirabase-cloud-を使う)
     - [エージェントまたはコードを接続する](#エージェントまたはコードを接続する)
   - [動作を見る](#動作を見る)

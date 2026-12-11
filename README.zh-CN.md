@@ -12,6 +12,7 @@
   <a href="https://pypi.org/project/mirabase/"><img src="https://img.shields.io/pypi/v/mirabase?label=PyPI" alt="PyPI: mirabase"></a>
   <a href="https://hub.docker.com/r/mirabase/mirabase-engine"><img src="https://img.shields.io/docker/pulls/mirabase/mirabase-engine?label=Docker%20Hub" alt="Docker Hub: mirabase/mirabase-engine"></a>
   <a href="https://discord.gg/6ABG3vbdn5"><img src="https://img.shields.io/badge/chat-Discord-5865F2.svg" alt="Discord"></a>
+  <a href="https://news.ycombinator.com/item?id=50849359"><img src="https://img.shields.io/badge/Hacker%20News-discuss-FF6600?logo=ycombinator&amp;logoColor=white" alt="Discuss on Hacker News"></a>
   <a href="https://github.com/mirabase/mirabase/discussions"><img src="https://img.shields.io/github/discussions/mirabase/mirabase" alt="Discussions"></a>
   <a href="https://github.com/mirabase/skills"><img src="https://img.shields.io/badge/agent%20skills-mirabase%2Fskills-111111.svg" alt="Agent skills: mirabase/skills"></a>
   <a href="https://deepwiki.com/mirabase/mirabase"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
@@ -26,6 +27,8 @@
 <p align="center"><a href="https://mirabase.io/zh">官网</a> · <a href="https://mirabase.io/zh/developers">文档</a> · <a href="https://mirabase.io/zh/roadmap">路线图</a> · <a href="https://mirabase.io/zh/roadmap/overview">工程总览</a></p>
 
 **Mirabase 是开源的 Agentic Dropbox：用一个引擎为 AI Agent 提供文件系统、知识库和长期记忆。**
+
+**要解决的问题：上下文碎片化。** Agent 的上下文分散在文件、知识和记忆里，也分散在协作的多个 Agent 之间，各存一处，彼此渐渐对不上。Mirabase 在 Agent 之外统一、集中地管理上下文：文件、知识、记忆建在同一份数据上，所有 Agent 共用，每个 Agent 拿到的都是同一份最新、带出处的上下文。
 
 - **带版本的文件。** Agent 通过 REST 或 MCP 写入文件和对话，每次改动都会生成一个可对比、可回滚的版本。
 - **提取的知识。** 每个版本都会被解析并建立索引，写入后即可按语义检索。
@@ -104,6 +107,18 @@ docker compose -f compose.quickstart.yml up -d --wait
 > **不会替你预先选定语言模型。** 入门环境（由 Agent 配置或由安装脚本安装）保存文件并记录版本，用自带的本地小型嵌入模型按语义检索。在你导出模型服务商的密钥或启动 Ollama、再运行 `./scripts/setup-models.sh` 之前，回答请求返回 `503 answer_not_configured`，也不会提取记忆（见下方的**配置模型（提取记忆和回答需要）**）。
 >
 > **入门环境只用于试用，不要存放真实数据。** 数据库密码是固定的，接口走明文 HTTP，请只在 `127.0.0.1` 上使用。存放真实数据请用[单机部署](docs/self-hosting.md#docker-compose-one-machine)。`env` 命令给出的 `MIRABASE_API_KEY` 是根密钥：切勿交给任何 Agent，也不要在这个 shell 里启动编码 Agent。
+
+### 在单个容器中运行
+
+如需用一条命令试用 Mirabase，[`mirabase/mirabase`](https://hub.docker.com/r/mirabase/mirabase) 镜像可在单个容器中同时运行引擎、PostgreSQL 和一个小型嵌入模型：
+
+```bash
+docker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase mirabase/mirabase:0.11.3
+docker logs -f mirabase                                               # 等待出现 "Mirabase is ready" 后按 Ctrl-C
+eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # 加载 API URL 和密钥
+```
+
+首次启动会将嵌入模型（610 MiB）下载到数据卷中。默认未连接语言模型，因此在配置之前，回答和记忆功能将保持关闭。此镜像仅用于试用 Mirabase：处理实际数据时，请使用你自己的嵌入服务和语言模型，并独立运行数据库（[部署](#部署)）。
 
 ### 使用 Mirabase Cloud
 
@@ -270,6 +285,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [快速开始](#快速开始)
     - [让 Agent 帮你完成配置](#让-agent-帮你完成配置)
     - [运行安装脚本](#运行安装脚本)
+    - [在单个容器中运行](#在单个容器中运行)
     - [使用 Mirabase Cloud](#使用-mirabase-cloud)
     - [接入 Agent 或代码](#接入-agent-或代码)
   - [效果演示](#效果演示)
