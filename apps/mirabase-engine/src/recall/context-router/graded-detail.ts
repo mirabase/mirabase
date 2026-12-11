@@ -3,6 +3,7 @@ import { COMPUTED_TABLE_MARKER } from "../../tables/aggregate.js"
 import { focusScores, focusTerms } from "../passage-focus.js"
 import type { RoutedItem } from "./assemble.js"
 import type { ContextPlan } from "./plan.js"
+import { ITEM_ORIGIN, type ItemOrigin } from "./item-origin.js"
 
 /**
  * The last step of packing (pure functions): removes repeated text, marks older items in a current-state task and
@@ -179,7 +180,9 @@ export function cardText(card: EntryCard): string {
 export function asCardOrPointer(item: RoutedItem, task: string, cards: ReadonlyMap<string, EntryCard> | undefined): RoutedItem {
   const card = cards?.get(item.entry_id)
   if (card === undefined || card.versionId !== item.version_id || item.is_current_version === false) return asPointer(item, task)
-  return { ...item, text: cardText(card), detail: "card" }
+  // A card shows the Entry's summary, not the packed text: it does not carry the passage's origin.
+  const { [ITEM_ORIGIN]: _origin, ...rest } = item
+  return { ...rest, text: cardText(card), detail: "card" }
 }
 
 
@@ -211,16 +214,19 @@ export function wholeTextOf(item: { readonly text: string; readonly [WHOLE_TEXT]
 
 /**
  * After a forget request masked an item's text, the passage it was cut from no longer stands for what the response
- * shows: drop `WHOLE_TEXT`, so served-memory recording and `explain` match the masked text, as for a whole item.
- * Items whose text masking left alone keep it.
+ * shows: drop `WHOLE_TEXT`, so served-memory recording and `explain` match the masked text, as for a whole item. The
+ * item's origin (`item-origin.ts`) goes too, for the same reason: a masked item is matched on what it shows.
+ * Items whose text masking left alone keep both.
  */
-export function withoutWholeTextWhereMasked<T extends { readonly text: string; readonly [WHOLE_TEXT]?: string }>(
+export function withoutWholeTextWhereMasked<
+  T extends { readonly text: string; readonly [WHOLE_TEXT]?: string; readonly [ITEM_ORIGIN]?: ItemOrigin },
+>(
   before: readonly { readonly text: string }[],
   after: readonly T[],
 ): T[] {
   return after.map((item, index) => {
-    if (item[WHOLE_TEXT] === undefined || before[index]?.text === item.text) return item
-    const { [WHOLE_TEXT]: _whole, ...rest } = item
+    if ((item[WHOLE_TEXT] === undefined && item[ITEM_ORIGIN] === undefined) || before[index]?.text === item.text) return item
+    const { [WHOLE_TEXT]: _whole, [ITEM_ORIGIN]: _origin, ...rest } = item
     return rest as T
   })
 }

@@ -11,3 +11,4 @@ export {
   type LexicalQueryOptions,
 } from "./domain/tokenize.js"
 export { pairedQuoteSpans, replacePairedQuotes, type QuotePair, type QuotedSpan } from "./domain/paired-quotes.js"
+export { TOKENIZER_VERSION } from "./domain/version.js"

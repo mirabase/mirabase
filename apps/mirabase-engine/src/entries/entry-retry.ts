@@ -1,4 +1,5 @@
 import type { Queryable, Transaction } from "@mirabase/database"
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
@@ -20,7 +21,7 @@ async function queueVersionRetry(
   job: { readonly tenant: string; readonly entryId: string; readonly versionId: string; readonly stage: MainChainStage },
   retire: "all" | "main_chain",
 ): Promise<void> {
-  await tx.query("UPDATE versions SET status = $1, error = NULL, updated_at = now() WHERE id = $2", [
+  await tx.query(`UPDATE versions SET status = $1, error = NULL${errorColumnsSql("NULL", "versions")}, updated_at = now() WHERE id = $2`, [
     STAGE_ENTRY_STATUS[job.stage], job.versionId,
   ])
   // A not_configured job still occupies the unique index of active jobs. It must be retired first or the enqueue would

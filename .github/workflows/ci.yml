@@ -33,12 +33,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Biome, workspace versions, module boundaries
         run: pnpm lint
+      - name: Repository agent types and event tests
+        run: |
+          pnpm exec tsc -p scripts/review-bot/tsconfig.json
+          node --test scripts/review-bot/*.test.ts
       - name: Environment reference is current
         run: node scripts/quality/env-reference.mjs --check
       - name: Published docs parse, match in both languages and link to what exists
         run: node scripts/docs/check.mjs
       - name: Dockerfile pins (every base by digest, every runtime package at an exact revision)
-        run: node scripts/quality/dockerfile-pins.mjs apps/mirabase-engine/Dockerfile
+        run: node scripts/quality/dockerfile-pins.mjs apps/mirabase-engine/Dockerfile deploy/all-in-one/Dockerfile
       - name: Source files carry no control characters (GitHub would show them as binary)
         run: |
           if git grep -nP --text '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]' -- '*.ts' '*.mjs' '*.js' '*.py' '*.go' '*.md' '*.yml' '*.yaml' '*.json' ':!*.lock' ':!pnpm-lock.yaml'; then

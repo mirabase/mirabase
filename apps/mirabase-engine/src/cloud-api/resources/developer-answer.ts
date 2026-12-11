@@ -25,7 +25,8 @@ import type { AuthContext } from "../../access/auth/index.js"
 import { retrievalNarrowing } from "../../entries/entry-metadata.js"
 import { keyMetadataScope } from "../key-metadata-scope.js"
 import { recheckApiKey } from "../../access/tenant-scope.js"
-import { readNotSearchableAt, type NotSearchableAt } from "../as-of.js"
+import { asOfCoverageMember, type AsOfMode } from "../as-of/index.js"
+import { readNotSearchableAt, type NotSearchableAt } from "../as-of/not-searchable.js"
 import { readConfirmedFactMemories } from "../memory-view.js"
 import { readContextKnowledgeFacts } from "../knowledge-view.js"
 import { contextKnowledgeEnabled, type KnowledgeFactReader } from "../../recall/context-router/knowledge-facts.js"
@@ -33,7 +34,7 @@ import { retrievalMoment, retrievalReferenceTime, type ANSWER_ABSTAIN_REASONS, t
 import { MAX_QUERY_CHARS } from "../../contracts/recall-contract.js"
 import type { CloudOperationLease } from "./retrieval-concurrency.js"
 import { RETRIEVAL_DEADLINE_EXCEEDED, retrievalDeadlineError, runBeforeRetrievalDeadline } from "../../recall/retrieval-deadline.js"
-import { discardCloudRetrievalTrace, persistCloudAnswerText, persistContextTrace } from "./retrieval-trace.js"
+import { discardCloudRetrievalTrace, persistCloudAnswerText, contextTraceCitations, persistContextTrace } from "./retrieval-trace.js"
 import { hostedPorts } from "../../hosted-seam/ports.js"
 import { answerSentences, createExplainRecorder, type ExplainRecorder, type HitExplain } from "../../recall/retrieval-explain.js"
 
@@ -57,7 +58,7 @@ export type DeveloperAnswer = {
   /** Present only with `include: ["evidence"]`: every entry the model read, without text. */
   readonly evidence?: readonly DeveloperAnswerEvidence[]
   /** Present only when the request gave `as_of` (`RetrievalAsOfSchema`). */
-  readonly as_of?: { readonly time: string; readonly not_searchable: NotSearchableAt }
+  readonly as_of?: { readonly time: string; readonly not_searchable: NotSearchableAt; readonly coverage?: Readonly<Record<string, AsOfMode>> }
   readonly evidence_count: number
   readonly pack_id: string
   readonly partial: boolean
@@ -182,7 +183,7 @@ async function routeEvidence(options: {
   const explain = input.explain === true ? createExplainRecorder() : undefined
   const knobs = options.knobs ?? resolveRetrievalKnobs(engine.env, auth.tenant_id, spaces, input)
   // `as_of`: the evidence is selected as of that moment, and the model's "today" follows it (`retrievalReferenceTime`).
-  const asOf = retrievalMoment(input)
+  const asOf = retrievalMoment(engine.env, "retrieval.answer", input)?.asOf
   const work = async (): Promise<Routed> => {
     const routed = await routeContext(engine, auth, {
       knobs,
@@ -218,7 +219,7 @@ async function routeEvidence(options: {
     await persistContextTrace(engine, auth, {
       traceId,
       action: "retrieval.answer",
-      citations: context.items.map((item) => ({ entry_id: item.entry_id, version_id: item.version_id, citation_id: item.citation_id, source: item.source })),
+      citations: contextTraceCitations(engine, context.items),
       retrieval: {
         purpose: plan.purpose, tier: plan.tier, rules_fired: context.route.rules_fired, sources: context.route.sources,
         tokens_used: context.tokens_used, budget_tokens: context.budget_tokens, partial: context.partial, answer: true,
@@ -287,9 +288,11 @@ export async function runDeveloperAnswer(options: {
     })
     const generated = await generate(engine, auth, input, routed, traceId, signal, options.emit, options.onGenerated, deadlineAtMs)
     const explained = explain === undefined ? generated : withExplain(generated, routed, explain)
-    const asOf = retrievalMoment(input)
-    const response = asOf === undefined ? explained
-      : { ...explained, as_of: { time: asOf.iso, not_searchable: await readNotSearchableAt(engine, auth, options.spaces, asOf) } }
+    const plan = retrievalMoment(engine.env, "retrieval.answer", input)
+    const response = plan === undefined ? explained : {
+      ...explained,
+      as_of: { time: plan.asOf.iso, not_searchable: await readNotSearchableAt(engine, auth, options.spaces, plan.asOf), ...asOfCoverageMember(plan) },
+    }
     log.info("developer_answer.completed", {
       recall_trace_id: traceId, evidence_count: response.evidence_count, status: response.status,
       ...(response.reason === undefined ? {} : { reason: response.reason }),

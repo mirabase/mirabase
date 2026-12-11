@@ -13,7 +13,7 @@ import { MemoryContextSectionSchema } from "../../contracts/memory-context-contr
 import { EXPLAIN_ADMISSIONS, EXPLAIN_BOOSTS, EXPLAIN_BRANCHES } from "../../recall/retrieval-explain.js"
 import { MAX_PER_ENTRY } from "../../recall/retrieval-profiles.js"
 import { SearchMemorySchema } from "./search-memories.js"
-import { assertWithinPathHistory, parseAsOf, type AsOf } from "../as-of.js"
+import { planAsOfBody, type AsOfPlan } from "../as-of/index.js"
 
 const Id = cloudInputString(256, "trim", "nonempty")
 
@@ -24,7 +24,7 @@ const Id = cloudInputString(256, "trim", "nonempty")
 const RetrievalClockFields = {
   reference_time: z.iso.datetime({ offset: true }).optional(),
   /**
-   * Retrieve as of an earlier moment (`cloud-api/as-of.ts`): only passages of the version each entry had then, from
+   * Retrieve as of an earlier moment (`cloud-api/as-of/`): only passages of the version each entry had then, from
    * entries that existed and were not in the trash then, and only memories held then. Also the default
    * `reference_time`. Range and format are checked by `retrievalMoment`.
    */
@@ -45,13 +45,15 @@ export function retrievalReferenceTime(input: RetrievalClockInput): Date {
 
 /**
  * The moment a retrieval request reads at, validated: an RFC 3339 instant, not in the future, and within the change
- * feed's retention (retrieval needs each entry's trash state then).
+ * feed's retention (retrieval needs each entry's trash state then). With what each layer of the route does at a moment
+ * (`cloud-api/as-of/coverage.ts`).
  */
-export function retrievalMoment(input: RetrievalClockInput): AsOf | undefined {
-  if (input.as_of === undefined) return undefined
-  const asOf = parseAsOf(input.as_of)
-  assertWithinPathHistory(asOf)
-  return asOf
+export function retrievalMoment(
+  env: Readonly<Record<string, string | undefined>>,
+  route: "retrieval.search" | "retrieval.context" | "retrieval.answer",
+  input: RetrievalClockInput,
+): AsOfPlan | undefined {
+  return planAsOfBody(env, route, input.as_of)
 }
 
 /** What a response says about the moment it was read at. */
@@ -66,7 +68,17 @@ export const RetrievalAsOfSchema = z.object({
     count: z.number().int().nonnegative(),
     capped: z.boolean(),
     entries: z.array(z.object({ entry_id: z.string(), version_id: z.string() }).strict()),
+    /**
+     * `2026-12` contract: memories in effect at the moment and closed since; search reads current memories only. `ids`
+     * lists up to 20, to read with `GET /v2/memories/{id}?as_of=`.
+     */
+    memories: z.object({ count: z.number().int().nonnegative(), capped: z.boolean(), ids: z.array(z.string()) }).strict().optional(),
   }).strict(),
+  /**
+   * What each layer did at the moment (`2026-12` contract of `MIRABASE_AS_OF_CONTRACT`): `filter` for passages and the
+   * memories attached to them, `omitted` for the context pack's sections that describe the present.
+   */
+  coverage: z.record(z.string(), z.enum(["version", "replay", "filter", "omitted"])).optional(),
 }).strict()
 const SpaceIds = z.array(Id).min(1).max(64)
 
@@ -88,6 +100,10 @@ export const HitExplainSchema = z.object({
   boosts: z.array(z.enum(EXPLAIN_BOOSTS)).readonly().optional(),
   reordered_by_date: z.string().optional(),
   computed_table: z.literal(true).optional(),
+  origin: z.object({
+    chunk_ids: z.array(z.string()).readonly(),
+    text_offset: z.object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() }).strict().optional(),
+  }).strict().optional(),
 }).strict()
 
 export const ExplainSummarySchema = z.object({

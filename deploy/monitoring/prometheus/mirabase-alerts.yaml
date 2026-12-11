@@ -160,3 +160,21 @@ groups:
         annotations:
           summary: "A context pack exceeded its token budget"
           description: "This is a bug in the engine: report it with the engine version."
+      - alert: MirabaseStorageUsageDriftNeedsOperator
+        expr: increase(mirabase_storage_usage_stable_drift_total{space_state="active",repairable="no"}[6h]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "A Space's storage counter differs from its stored bytes by more than the repair threshold"
+          description: "The reconciliation will not correct it on its own. The episode is in storage_usage_drift; check it with column-backfill storage, then apply."
+      - alert: MirabaseStorageUsageOrphanCounter
+        expr: increase(mirabase_storage_usage_stable_drift_total{space_state="gone"}[6h]) > 0
+        labels: { severity: info }
+        annotations:
+          summary: "A deleted Space still has a storage counter"
+          description: "The counter is still summed into the tenant's usage. In repair mode the reconciliation drops it; otherwise use column-backfill storage."
+      - alert: MirabaseStorageRefundClamped
+        expr: increase(mirabase_storage_usage_release_clamped_total[6h]) > 0
+        labels: { severity: info }
+        annotations:
+          summary: "A purge refunded more storage than the counter held"
+          description: "The counter was lower than the Space's bytes before the purge. The site label names the path; the next reconciliation reports the Space."

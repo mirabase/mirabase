@@ -7,13 +7,21 @@
 #   docker run -i --rm -e MIRABASE_EMBEDDING=hash mirabase-all-in-one mcp-stdio
 #
 # The build context is the repository root. Everything the container keeps is under /var/lib/mirabase.
-FROM ghcr.io/mirabase/mirabase-engine:0.11.3@sha256:63097a47d5af38c7727bb6cc9df906d3c23a10180005ddd1060d3b4caac2b8ef
+#
+# ENGINE_IMAGE is the engine image this one adds to. A release builds it on the engine image of the same release, by
+# the digest release-image.yml signed (release-image-all-in-one.yml passes it); the default is the last published
+# engine, by digest, so a build from any checkout works without arguments. scripts/publish/pin-image.sh moves the
+# default together with the Compose files. To try an engine built from the checkout:
+#
+#   docker build -f deploy/all-in-one/Dockerfile --build-arg ENGINE_IMAGE=mirabase-engine:local -t mirabase-all-in-one .
+ARG ENGINE_IMAGE=ghcr.io/mirabase/mirabase-engine:0.11.3@sha256:63097a47d5af38c7727bb6cc9df906d3c23a10180005ddd1060d3b4caac2b8ef
+FROM ${ENGINE_IMAGE}
 
 LABEL org.opencontainers.image.title="mirabase" \
       org.opencontainers.image.description="Mirabase in one container: PostgreSQL, the embedding model and the engine, for trying Mirabase out. Not for production." \
       org.opencontainers.image.url="https://mirabase.io" \
       org.opencontainers.image.source="https://github.com/mirabase/mirabase" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="Apache-2.0 AND MIT AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MPL-2.0 AND OFL-1.1 AND PostgreSQL AND curl"
 
 USER root
 RUN apk add --no-cache \

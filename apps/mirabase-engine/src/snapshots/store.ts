@@ -3,6 +3,7 @@ import type { Queryable, Transaction } from "@mirabase/database"
 import { EngineError } from "../engine-error.js"
 import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
 import { pathDigest, type ParsedPath } from "../paths/normalize.js"
+import { captureSizeSql, captureMediaTypeSql } from "../entries/original-size.js"
 
 /**
  * The only reader and writer of the two Space snapshot tables (migration 0101). It reads and writes snapshot rows only
@@ -84,7 +85,7 @@ export async function materializeSnapshot(tx: Transaction, scope: SnapshotScope,
   const rows = await tx.query<{ readonly file_count: number }>(
     `WITH located AS (
        SELECT n.entry_id, e.latest_version_id AS version_id, n.ancestor_ids, n.updated_at,
-              cap.meta, cap.kind AS capture_kind, ver.original_sha256,
+              ${captureSizeSql("cap")} AS size_bytes, ${captureMediaTypeSql("cap")} AS media_type, cap.kind AS capture_kind, ver.original_sha256,
               ARRAY(SELECT ancestor.name FROM unnest(n.ancestor_ids) WITH ORDINALITY AS step(id, position)
                       JOIN path_nodes AS ancestor ON ancestor.tenant = n.tenant AND ancestor.id = step.id
                      ORDER BY step.position) || n.name AS names,
@@ -106,8 +107,8 @@ export async function materializeSnapshot(tx: Transaction, scope: SnapshotScope,
               encode(sha256(convert_to(array_to_string(keys[1:cardinality(keys) - 1], '/'), 'UTF8')), 'hex'),
               '/' || array_to_string(names, '/'), '/' || array_to_string(keys, '/'),
               entry_id, version_id, ancestor_ids,
-              CASE WHEN meta ->> 'size' ~ '^[0-9]{1,18}$' THEN (meta ->> 'size')::bigint ELSE 0 END,
-              COALESCE(NULLIF(meta ->> 'mime', ''), CASE WHEN capture_kind = 'content' THEN 'text/plain' ELSE 'application/octet-stream' END),
+              COALESCE(size_bytes, 0),
+              COALESCE(NULLIF(media_type, ''), CASE WHEN capture_kind = 'content' THEN 'text/plain' ELSE 'application/octet-stream' END),
               CASE WHEN original_sha256 ~ '^[0-9a-f]{64}$' THEN original_sha256 END,
               updated_at
          FROM located

@@ -17,6 +17,7 @@ import { engineInTransaction } from "../access/tenant-scope.js"
 import { assertTenantUsageRoom, chargeSpaceUsage } from "./usage-counters.js"
 import { documentReview } from "./document-review.js"
 import type { ConversationReview } from "../entries/entry-create.js"
+import { captureSizeSql, captureMediaTypeSql } from "../entries/original-size.js"
 
 /**
  * Same value as `FILE_SOURCE_TYPE` in `file-write.ts`, which imports `tree-operations.ts`; it is not imported here to
@@ -62,8 +63,8 @@ type SourceFile = EntryRow & {
 async function readSources(tx: Transaction, writer: PathWriter, entryIds: readonly string[]): Promise<ReadonlyMap<string, SourceFile>> {
   if (entryIds.length === 0) return new Map()
   const rows = await tx.query<SourceFile>(
-    `SELECT e.*, e.latest_version_id AS latest, v.original_sha256, v.content_sha256, cap.meta ->> 'mime' AS media_type,
-            (CASE WHEN cap.meta ->> 'size' ~ '^[0-9]+$' THEN (cap.meta ->> 'size')::bigint ELSE 0 END)::text AS size_bytes
+    `SELECT e.*, e.latest_version_id AS latest, v.original_sha256, v.content_sha256, ${captureMediaTypeSql("cap")} AS media_type,
+            COALESCE(${captureSizeSql("cap")}, 0)::text AS size_bytes
        FROM entries AS e
        JOIN versions AS v ON v.id = e.latest_version_id
        JOIN captures AS cap ON cap.version_id = v.id

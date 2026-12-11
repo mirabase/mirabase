@@ -1,3 +1,5 @@
+import { chunkHoldsByteCondition } from "../memory/provenance-chunks.js"
+
 /**
  * The single rule for how a projection (fact, relation) is supported by and located in its source text.
  *
@@ -10,6 +12,8 @@
  *    checking chunk text alone would reject valid quotes.
  * 2. Location: the chunk whose text contains the quote verbatim; otherwise the chunk whose `[char_start, char_end)`
  *    contains the quote's start offset in the content (UTF-8 bytes, the unit of `chunks.char_start/char_end`).
+ *
+ * The location step's byte rule is `memory/provenance-chunks.ts`, shared with every other fact-to-chunk mapping.
  *
  * Version (`current_version_id` and `published`), Space scope and live ACL are not checked here: callers apply the same
  * `compileCandidateFilter` clauses and the authoritative queries. This module only answers whether a chunk is the
@@ -147,7 +151,7 @@ export function sourcePositionJoinSql(position: string, source: string, document
 export function chunkCarriesQuoteSql(chunk: string, quote: string, quoteByte: string): string {
   return `(
              strpos(${chunk}.text, ${quote}) > 0
-             OR (${chunk}.char_start <= ${quoteByte} AND ${quoteByte} < ${chunk}.char_end)
+             OR (${chunkHoldsByteCondition(chunk, quoteByte)})
            )`
 }
 
@@ -159,6 +163,5 @@ export function chunkCarriesQuoteSql(chunk: string, quote: string, quoteByte: st
 export function quoteStartsInChunkSql(chunk: string, document: string, quote: string): string {
   const quoteByte = `octet_length(left(${document}.content, strpos(${document}.content, ${quote}) - 1))`
   return `strpos(${document}.content, ${quote}) > 0
-          AND ${chunk}.char_start <= ${quoteByte}
-          AND ${quoteByte} < ${chunk}.char_end`
+          AND ${chunkHoldsByteCondition(chunk, quoteByte)}`
 }

@@ -1,19 +1,22 @@
 import type { Queryable } from "@mirabase/database"
-import { z } from "zod"
 
-import type { AuthContext } from "../access/auth/index.js"
-import type { Engine } from "../engine.js"
-import { EngineError } from "../engine-error.js"
+import type { AuthContext } from "../../access/auth/index.js"
+import type { Engine } from "../../engine.js"
+import { EngineError } from "../../engine-error.js"
 import {
-  AS_OF_HISTORY_DAYS, asOfHistoryTooLarge, readChangeSeqAt, trashedAtSql, AS_OF_MAX_ENTRIES, filesAt, listTreeAt, placementInReadRoot, placementsAt, readLiveFileNodes,
+  asOfHistoryTooLarge, readChangeSeqAt, trashedAtSql, AS_OF_MAX_ENTRIES, filesAt, listTreeAt, placementInReadRoot, placementsAt, readLiveFileNodes,
   readSpaceHistoryAt, unresolvedCandidates, type AsOfTreeNode, type FilePlacement,
-} from "../paths/as-of.js"
-import type { ParsedPath } from "../paths/normalize.js"
-import { readCallerReadRoot } from "../paths/read-root.js"
-import { pathNotFound } from "../paths/store.js"
-import { versionAtSql } from "../entries/as-of.js"
-import { entryVisibility } from "../entries/entry-store.js"
-import { readDeveloperEntry, type DeveloperEntry } from "./resources/developer-entry.js"
+} from "../../paths/as-of.js"
+import type { ParsedPath } from "../../paths/normalize.js"
+import { readCallerReadRoot } from "../../paths/read-root.js"
+import { pathNotFound } from "../../paths/store.js"
+import { versionAtSql } from "../../entries/as-of.js"
+import { entryVisibility } from "../../entries/entry-store.js"
+import { readDeveloperEntry, type DeveloperEntry } from "../resources/developer-entry.js"
+import { captureMediaTypeSql, captureSizeSql } from "../../entries/original-size.js"
+import { asOfUnresolved } from "./errors.js"
+import type { AsOf } from "./parse.js"
+import { assertWithinHistory } from "./window.js"
 
 /**
  * `as_of`: reading the developer API as it stood at an earlier moment.
@@ -30,90 +33,9 @@ import { readDeveloperEntry, type DeveloperEntry } from "./resources/developer-e
  *   at or before it that is part of the entry's history (`versionAtSql`). This works for any moment.
  * - Where a file was (its path, whether it was in the trash) comes from the change feed, which is kept for
  *   `AS_OF_HISTORY_DAYS`. Reads that need it refuse older moments with 422 `as_of_out_of_range` rather than answer
- *   from an incomplete history (`assertWithinPathHistory`). See `paths/as-of.ts` for the derivation and for the one
+ *   from an incomplete history (`window.ts`). See `paths/as-of.ts` for the derivation and for the one
  *   case it cannot decide (409 `as_of_unresolved`).
  */
-
-const AsOfSchema = z.iso.datetime({ offset: true })
-
-export type AsOf = {
-  /**
-   * The instant in UTC with microsecond digits, as passed to PostgreSQL: the caller's digits when it gave more than
-   * three, otherwise the last microsecond of the millisecond it named (`parseAsOf`).
-   */
-  readonly text: string
-  /** UTC, millisecond precision, for response headers and bodies. */
-  readonly iso: string
-  readonly at: Date
-}
-
-/** No data is older than the service; earlier instants are refused before they reach the database. */
-const EARLIEST_MOMENT_MS = Date.UTC(2000, 0, 1)
-
-/** Clock skew allowed between the caller and this server before a moment counts as the future. */
-const FUTURE_TOLERANCE_MS = 5_000
-
-export function asOfOutOfRange(message: string, field = "as_of"): EngineError {
-  return new EngineError("as_of_out_of_range", 422, message, field)
-}
-
-export function asOfUnresolved(field = "path"): EngineError {
-  return new EngineError(
-    "as_of_unresolved", 409,
-    "a file that existed at that moment was moved or renamed since, and its earlier path is no longer on record; read it by entry id with as_of",
-    field,
-  )
-}
-
-/** An RFC 3339 instant with an offset, not in the future. */
-export function parseAsOf(raw: string, field = "as_of"): AsOf {
-  if (!AsOfSchema.safeParse(raw).success) {
-    throw new EngineError("validation_error", 422, "as_of must be an RFC 3339 time with an offset, such as 2026-11-20T08:00:00Z", field)
-  }
-  const at = new Date(raw)
-  if (Number.isNaN(at.getTime())) throw new EngineError("validation_error", 422, "as_of is not a valid time", field)
-  if (at.getTime() > Date.now() + FUTURE_TOLERANCE_MS) throw asOfOutOfRange("as_of is in the future; omit it to read the present", field)
-  if (at.getTime() < EARLIEST_MOMENT_MS) throw asOfOutOfRange("as_of is earlier than anything stored", field)
-  // The database gets a UTC instant built here, never the caller's string: an offset or a year PostgreSQL would not
-  // parse must not become a 500. Digits beyond milliseconds are carried over (up to microseconds).
-  //
-  // A moment given to the millisecond or coarser stands for that whole millisecond, so the bound is its last
-  // microsecond. This API writes times to the millisecond (a version's `created_at`, a memory's `valid_to`) while rows
-  // keep microseconds: without this, the `created_at` of a version echoed back as `as_of` falls a few hundred
-  // microseconds before the version and reads the one before it. A moment with more than three
-  // fractional digits is exact. Two rows written within one millisecond cannot be told apart by a millisecond moment:
-  // it reads the later.
-  const iso = at.toISOString()
-  const fraction = /\.(\d+)/u.exec(raw)?.[1] ?? ""
-  const text = fraction.length <= 3 ? `${iso.slice(0, 23)}999Z` : `${iso.slice(0, 19)}.${fraction.slice(0, 6)}Z`
-  return { text, iso, at }
-}
-
-/** `?as_of=` given at most once. */
-export function asOfQuery(raw: Readonly<Record<string, readonly string[]>>): AsOf | undefined {
-  const values = raw["as_of"]
-  if (values === undefined) return undefined
-  if (values.length !== 1) throw new EngineError("validation_error", 422, "query parameter must be specified once", "as_of")
-  return parseAsOf(values[0] ?? "")
-}
-
-export function pathHistoryStart(now = Date.now()): Date {
-  return new Date(now - AS_OF_HISTORY_DAYS * 86_400_000)
-}
-
-/**
- * For reads that depend on the change feed (paths, trash state): events older than the retention are swept, so an
- * earlier moment cannot be rebuilt.
- */
-export function assertWithinPathHistory(asOf: AsOf, field = "as_of"): void {
-  const start = pathHistoryStart()
-  if (asOf.at.getTime() < start.getTime()) {
-    throw asOfOutOfRange(
-      `paths and trash state are on record for ${String(AS_OF_HISTORY_DAYS)} days; as_of may not be earlier than ${start.toISOString()} (versions of an entry can be read by id for any time)`,
-      field,
-    )
-  }
-}
 
 export type VersionAt = {
   readonly versionId: string
@@ -151,7 +73,7 @@ export async function readVersionsAt(
   const moment = `$${String(params.push(asOf.text))}`
   const space = spaceId === undefined ? [] : [`e.collection_id = $${String(params.push(spaceId))}`]
   const rows = await db.query<VersionAtRow>(
-    `SELECT e.id AS entry_id, then_version.id AS version_id, then_capture.meta ->> 'size' AS size, then_capture.meta ->> 'mime' AS mime,
+    `SELECT e.id AS entry_id, then_version.id AS version_id, ${captureSizeSql("then_capture")}::text AS size, ${captureMediaTypeSql("then_capture")} AS mime,
             then_capture.kind AS capture_kind, then_version.created_at
        ${scope.from}
        JOIN versions AS then_version ON then_version.id = ${versionAtSql("e", moment)}
@@ -193,7 +115,7 @@ type SpaceFilesAt = {
 }
 
 async function readSpaceFilesAt(engine: Engine, auth: AuthContext, spaceId: string, asOf: AsOf): Promise<SpaceFilesAt> {
-  assertWithinPathHistory(asOf)
+  assertWithinHistory(asOf, "files")
   const scope = { tenantId: auth.tenant_id, spaceId }
   // One snapshot for the three reads: a move committed between them would otherwise place a file twice or not at all.
   return engine.db.transaction(async (tx) => {
@@ -324,7 +246,7 @@ export async function listTreeAsOf(
   }
 }
 
-export type NotSearchableAt = {
+export type NotSearchableEntriesAt = {
   readonly count: number
   readonly capped: boolean
   readonly entries: readonly { readonly entry_id: string; readonly version_id: string }[]
@@ -339,7 +261,7 @@ const NOT_SEARCHABLE_LISTED = 20
  * index holds current versions only, so the text those entries had then is absent from the result; the caller is told
  * which, with the version to read by id. `updated_at` moves with every version switch, so it bounds the scan.
  */
-export async function readNotSearchableAt(engine: Engine, auth: AuthContext, spaceIds: readonly string[], asOf: AsOf): Promise<NotSearchableAt> {
+export async function readNotSearchableEntriesAt(engine: Engine, auth: AuthContext, spaceIds: readonly string[], asOf: AsOf): Promise<NotSearchableEntriesAt> {
   if (spaceIds.length === 0) return { count: 0, capped: false, entries: [] }
   const params: unknown[] = []
   const scope = entryVisibility(params, auth)

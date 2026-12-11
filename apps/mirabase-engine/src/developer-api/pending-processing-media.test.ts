@@ -44,7 +44,7 @@ test("an image waiting for recognition: retrieval reports pending_processing mat
     method: "PUT", headers: { "content-type": "image/png" }, body: PNG,
   })
   const entryId = (written["entry"] as Json)["id"] as string
-  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "pending-processing-media" })
+  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
   const jobs = (await admin.query<{ readonly stage: string; readonly status: string; readonly fair_class: number }>(
     "SELECT stage, status, fair_class FROM jobs WHERE entry_id = $1", [entryId],
   )).rows

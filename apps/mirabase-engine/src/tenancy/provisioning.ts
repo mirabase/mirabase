@@ -172,7 +172,7 @@ function directoryDb(engine: Engine): Db {
   // see an existing scope, and correctly yield to it -- which would leave a
   // remote tenant provisioning request trapped in the process tenant.
   const across = <T>(work: () => Promise<T>): Promise<T> =>
-    runAcrossAllTenants("principal-provisioning", work)
+    runAcrossAllTenants("tenant-lifecycle", work)
   return {
     query: (sql, params) => across(() => engine.db.query(sql, params)),
     exec: (sql) => across(() => engine.db.exec(sql)),

@@ -1,6 +1,7 @@
 import type { Queryable } from "@mirabase/database"
 
 import { factDigestSql } from "../dreaming/marks.js"
+import { SUPERSEDED_CANDIDATE_PREFIX, SUPERSEDED_PREFIX } from "../memory-model/fact-lifecycle.js"
 import type { MemoryFactInput } from "../memory-model/facts.js"
 import { CANDIDATE_REVIEW_STATE } from "./entry-distillation.js"
 
@@ -14,8 +15,8 @@ import { CANDIDATE_REVIEW_STATE } from "./entry-distillation.js"
  * A corrected fact points to the entry that replaces it. A fact that was a candidate is recorded separately so that
  * undo returns it to a candidate, not a live fact.
  */
-export const SUPERSEDED_STATE_PREFIX = "superseded:"
-export const SUPERSEDED_CANDIDATE_STATE_PREFIX = "superseded-candidate:"
+export const SUPERSEDED_STATE_PREFIX = SUPERSEDED_PREFIX
+export const SUPERSEDED_CANDIDATE_STATE_PREFIX = SUPERSEDED_CANDIDATE_PREFIX
 
 /**
  * Correction, rejection and a dreaming approval take a fact out of the ledger and keep it in history through

@@ -342,7 +342,7 @@ export async function rollbackBranch(
     const locations = await branchBlobs(tx, scope.tenantId, command.branchId)
     await replaceNodesFromCheckpoint(tx, scope.tenantId, command.branchId, checkpoint.id)
     const released = before - await heldBytes(tx, scope.tenantId, command.branchId)
-    if (released > 0) await releaseStoredBytes(tx, { ...scope, amount: released })
+    if (released > 0) await releaseStoredBytes(tx, { ...scope, amount: released }, "branch")
     // `branchBlobs` also lists locations held by checkpoints, which the sweeper skips as still in use. They are
     // filtered here only to record fewer rows.
     const dropped: CaptureOriginRow[] = []

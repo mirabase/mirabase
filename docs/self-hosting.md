@@ -532,6 +532,16 @@ cosign verify ghcr.io/mirabase/charts/mirabase:X.Y.Z \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+The all-in-one image (`ghcr.io/mirabase/mirabase`, also `docker.io/mirabase/mirabase`) is signed by its own workflow, `release-image-all-in-one.yml`; its digest and command are in the release notes too:
+
+```bash
+IMAGE=ghcr.io/mirabase/mirabase@sha256:…   # the all-in-one digest from the release notes
+cosign verify "$IMAGE" \
+  --certificate-identity-regexp '^https://github\.com/mirabase/mirabase/\.github/workflows/release-image-all-in-one\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify "oci://$IMAGE" --repo mirabase/mirabase
+```
+
 Deploy the image by that digest (`image.tag: "X.Y.Z@sha256:…"` in the chart, `EngineImage=…@sha256:…` on AWS), so that what runs is what you verified. The CLI archives on the release come with `mirabase_X.Y.Z_SHA256SUMS` and a build provenance attestation each. To check a download:
 
 ```bash
@@ -782,6 +792,21 @@ Request logs of the API are also kept in the database for
   the worker at startup. It comes with two migrations: core/6 (`history-retention`, indexes and a column) is backward
   compatible; core/7 (`job-run-retention`, which lets the sweep delete old job runs) is not, so the upgrade that
   carries it is done with the engine stopped: stop the engine processes, migrate, then start the new version.
+- **Storage reconciliation.** The `storage_bytes` counter of each Space (what quotas read) is only ever added to and
+  subtracted from. Once per retention sweep a worker process compares it with the bytes the Space's files and
+  branches hold. Each Space is checked in its own short transaction, with a statement timeout and without blocking
+  writes; a counter row whose Space was deleted is checked too (it should not exist). A difference is recorded as an
+  episode in the `storage_usage_drift` table (when first and last seen, how many sweeps, whether it was repaired).
+  `MIRABASE_STORAGE_RECONCILE` is `report` by default (record, log `storage_usage.drift` and count), `repair` or
+  `off`. `repair` corrects a difference that is the same on two sweeps in a row (any worker, across restarts) and at
+  most max(64 MiB, 10%), and drops the counter of a deleted Space whatever its size; the correction is skipped if a
+  write changed the counter after the check read it, so a concurrent charge is never overwritten. Run `report` for
+  a while first and look at the episodes before you turn `repair` on. A larger difference raises
+  `MirabaseStorageUsageDriftNeedsOperator`: `node dist/ops/column-backfill-cli.js storage --tenant <id> --space <id>`
+  shows it and `--apply` sets the counter. Migrations core/9 to core/12 add columns for file sizes, fact owners and
+  error codes and the episode table; they are backward compatible, and
+  `node dist/ops/column-backfill-cli.js captures|facts|errors --apply` fills the columns for older rows (rows of
+  tenants that are not active are counted as `inactive_pending` and left alone).
 - **Stored content and agents.** Files, saved pages and conversations in a Space can carry instructions aimed at the
   agents that read them, and what they say can become memory. [Security model](security-model.md) lists what the
   engine labels and checks, what it leaves to you, and the key and Space settings to use.

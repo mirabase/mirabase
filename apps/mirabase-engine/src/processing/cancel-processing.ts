@@ -1,4 +1,5 @@
 import type { Transaction } from "@mirabase/database"
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
 
 import { recordProcessingEvent } from "../change-feed/feed.js"
@@ -87,7 +88,7 @@ export async function cancelVersionProcessing(
   }
   for (const job of jobs.rows) await stopJob(tx, job)
   await tx.query(
-    "UPDATE versions SET status = 'failed', error = $2, updated_at = now() WHERE id = $1",
+    `UPDATE versions SET status = 'failed', error = $2${errorColumnsSql("$2::text", "versions")}, updated_at = now() WHERE id = $1`,
     [input.versionId, CANCELLED_VERSION_ERROR],
   )
   // For a target version created by a reprocess, the cancellation is recorded on the request too, so the fingerprint

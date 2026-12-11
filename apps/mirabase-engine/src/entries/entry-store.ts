@@ -40,6 +40,8 @@ import {
   type VersionContent,
   type RecognizedText,
 } from "../contracts/entry-contract.js"
+import { captureMediaTypeSql } from "./original-size.js"
+import { errorCodeOf } from "../processing-contracts/error-code.js"
 
 /**
  * Read path of cloud entries. There is one visibility rule: the entry belongs to this tenant, its tier is knowledge,
@@ -470,9 +472,7 @@ type ProcessingRow = {
  * `job-routes.ts`: both outputs must give the same code for one failure.
  */
 function errorCode(value: string | null, status: ProcessingStatus): string | undefined {
-  const fallback = status === "failed" ? "job_failed" : undefined
-  if (value === null || value.trim() === "") return fallback
-  return /^([a-z][a-z0-9_]*):/i.exec(value)?.[1] ?? fallback
+  return errorCodeOf({ message: value }, status === "failed" ? "job_failed" : undefined)
 }
 
 export async function readEntryProcessing(
@@ -495,7 +495,7 @@ export async function readEntryProcessing(
             v.error  AS version_error,
             cap.kind AS capture_kind,
             cap.meta ->> 'filename' AS capture_filename,
-            cap.meta ->> 'mime' AS capture_mime,
+            ${captureMediaTypeSql("cap")} AS capture_mime,
             e.deleted,
             GREATEST(j.updated_at, e.updated_at, COALESCE(v.updated_at, j.updated_at)) AS updated_at
        ${scope.from}

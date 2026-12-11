@@ -338,7 +338,7 @@ export function startWorkerPool(engine: Engine, options: WorkerPoolOptions = {})
   const rekeyLexemes = options.rekeyLexemes ?? ((target: Engine) => rekeyMovedEntries(target.db, LEXEME_REKEY_BATCH))
   const cleanupBlobs = options.cleanupBlobs ?? ((target: Engine) =>
     runAcrossAllTenants(
-      "host-content-blob-cleanup-worker",
+      "work-queue",
       () => processPendingBlobCleanupForWorker(target),
     ))
   const cleanupTenants = options.cleanupTenants ?? processPendingTenantDeletionCleanupForWorker

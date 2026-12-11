@@ -74,6 +74,6 @@ test("strong secrets are silent in both modes", () => {
 test("only the open build's entry refuses; every other entry starts and warns", async () => {
   const { readFile } = await import("node:fs/promises")
   const source = (file: string): Promise<string> => readFile(new URL(`../${file}`, import.meta.url), "utf8")
-  expect(await source("developer-server.ts")).toContain('startEngineServer(createDeveloperApp, { weakSecrets: "refuse" })')
+  expect(await source("developer-server.ts")).toContain('runEngineServer(createDeveloperApp, { weakSecrets: "refuse" })')
   expect(await source("server-runtime.ts")).toContain('options.weakSecrets ?? "warn"')
 })

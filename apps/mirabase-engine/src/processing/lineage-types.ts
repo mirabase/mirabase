@@ -63,6 +63,12 @@ export type ProcessorIdentity = {
   readonly version?: string
   readonly modelId?: string
   readonly configHash?: string
+  /**
+   * The component versions that produced the run's output (`processing_runs.processor_components`, core migration
+   * `x6-lineage`), from the processor registry (`processor-registry.ts`). Absent for writers outside the registry
+   * (copies, imports, backfills): their rows read as legacy, version unknown.
+   */
+  readonly components?: Readonly<Record<string, string | number>>
 }
 
 export type BeginRunInput = {

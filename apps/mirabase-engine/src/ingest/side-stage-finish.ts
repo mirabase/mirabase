@@ -1,5 +1,6 @@
 import type { Transaction } from "@mirabase/database"
 
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import { noteProcessingStepFinished } from "../change-feed/feed.js"
 import { acquireAdvisoryXactLock } from "../db/advisory-lock.js"
 import { assertActiveLease, finishLeaseRun } from "../jobs/lease-guard.js"
@@ -63,7 +64,7 @@ export async function finishSideStageJob(
         SET status = CASE WHEN $3::boolean THEN 'queued' ELSE 'done' END,
             version_id = COALESCE($4, version_id),
             attempts = CASE WHEN $3::boolean THEN 0 ELSE attempts END,
-            error = CASE WHEN $3::boolean THEN NULL ELSE error END,
+            error = CASE WHEN $3::boolean THEN NULL ELSE error END${errorColumnsSql("CASE WHEN $3::boolean THEN NULL ELSE error END", "jobs")},
             parked = $3::boolean AND $10::boolean,
             slot_at = NULL,
             run_after = CASE WHEN $3::boolean AND $11::timestamptz IS NOT NULL THEN GREATEST(

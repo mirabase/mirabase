@@ -101,7 +101,7 @@ test("tenant deletion queues the tenant's snapshot images as L0 locators", async
   const key = snapshotImageKey("tenant-beta", again.versionId, IMAGE)
   const sentinel = new Error("rollback")
   const staged: string[] = []
-  await expect(bindDbToScope(fixture.engine.db, { kind: "all", reason: "snapshot-images-test" }).transaction(async (tx) => {
+  await expect(bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" }).transaction(async (tx) => {
     await stageTenantExternalCleanup(tx, "tenant-beta", fixture.engine)
     const rows = await tx.query<{ locator: string }>(
       "SELECT locator FROM tenant_deletion_cleanup_outbox WHERE tenant = 'tenant-beta' AND kind = 'l0' AND locator = $1",

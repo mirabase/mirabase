@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { captureColumnsOfMetaSql } from "../entries/original-size.js"
 import { recordChange } from "../change-feed/feed.js"
 import { captureOriginOf, type CaptureOrigin } from "../entries/capture-origin.js"
 import { hasDocumentOutline, withDocumentOutline } from "../entries/document-outline.js"
@@ -204,8 +205,8 @@ export async function materializeReprocess(
     // references.
     const origin = input.source.origin
     await tx.query(
-      `INSERT INTO captures (id, version_id, kind, l0_path, object_ref, meta, provenance)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      `INSERT INTO captures (id, version_id, kind, l0_path, object_ref, meta, provenance, size_bytes, media_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, ${captureColumnsOfMetaSql("$6::jsonb")})`,
       [
         input.targetCaptureId,
         input.targetVersionId,

@@ -91,6 +91,8 @@ export type IdPrefix =
   | "elc"
   // Tombstones of deleted accounts (migration 0131).
   | "dca"
+  // Storage usage drift episodes (core migration `storage-usage-drift`).
+  | "sud"
 
 export function newId(prefix: IdPrefix): string {
   return `${prefix}_${randomBytes(8).toString("hex")}`

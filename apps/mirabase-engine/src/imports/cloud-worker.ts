@@ -17,7 +17,7 @@ import { CLOUD_IMPORT_COLUMNS, StoredImportDelegationSchema, type CloudImportRow
  * in-process Promise is not a queue.
  */
 export async function processOneCloudImportItem(engine: Engine): Promise<boolean> {
-  const candidates = await runAcrossAllTenants("cloud-import-worker-discovery", () => engine.db.query<CloudImportRow>(
+  const candidates = await runAcrossAllTenants("due-work-scan", () => engine.db.query<CloudImportRow>(
     `SELECT ${CLOUD_IMPORT_COLUMNS} FROM import_runs WHERE principal_id IS NOT NULL
       AND cloud_import_kind = 'urls' AND status IN ('queued','running') AND cancel_requested = false
       ORDER BY updated_at, tenant, id LIMIT 1`,

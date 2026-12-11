@@ -1,5 +1,6 @@
 import type { Queryable } from "@mirabase/database"
 
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import { changeMark, noteProcessingStepFinished, recordProcessingEvent, rewindChanges } from "../change-feed/feed.js"
 import { isMainChainStage } from "./main-chain.js"
 
@@ -42,7 +43,7 @@ export async function markJobDead(
        SELECT id, lease_token FROM jobs WHERE id = $1 AND status = ANY($4::text[]) FOR UPDATE
      )
      UPDATE jobs
-        SET status = 'dead', dead_reason = $2, error = COALESCE(jobs.error, $3),
+        SET status = 'dead', dead_reason = $2, error = COALESCE(jobs.error, $3)${errorColumnsSql("COALESCE(jobs.error, $3)", "jobs")},
             worker_id = NULL, lease_token = NULL, heartbeat_at = NULL, lease_expires_at = NULL, updated_at = now()
        FROM target
       WHERE jobs.id = target.id
@@ -64,7 +65,7 @@ export async function markJobDead(
   try {
     if (isMainChainStage(row.stage)) {
       const failed = await tx.query(
-        `UPDATE versions SET status = 'failed', error = $2, updated_at = now()
+        `UPDATE versions SET status = 'failed', error = $2${errorColumnsSql("$2::text", "versions")}, updated_at = now()
           WHERE id = $1 AND status IN ('accepted', 'processing', 'indexed') RETURNING id`,
         [row.version_id, DEAD_VERSION_ERROR],
       )

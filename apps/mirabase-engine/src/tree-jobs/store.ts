@@ -247,7 +247,7 @@ export async function claimTreeJob(db: Db): Promise<LeasedTreeJob | undefined> {
   // from a statement snapshot, so concurrent claims cannot see each other and would all pick the same tenant;
   // serialized, each claim sees the previous one. The lock covers only this statement and the job itself runs outside
   // it.
-  const claimed = await runAcrossAllTenants("tree-jobs-claim", () => db.transaction(async (tx) => {
+  const claimed = await runAcrossAllTenants("work-queue", () => db.transaction(async (tx) => {
     await acquireAdvisoryXactLock(tx, ["queue-claim", "tree_jobs"])
     return tx.query<TreeJobRow>(
       `WITH next AS (
@@ -494,7 +494,7 @@ export async function sweepFinishedTreeJobs(db: Db, input: { readonly signal?: A
   let deleted = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const removed = await runAcrossAllTenants("tree-jobs-retention", () =>
+    const removed = await runAcrossAllTenants("retention-sweep", () =>
       db.transaction(async (tx) => {
         const result = await tx.query(
           `WITH expired AS (
@@ -571,4 +571,28 @@ export async function treeJobCancelRequested(db: Queryable, job: LeasedTreeJob):
     [job.tenant, job.id],
   )
   return rows.rows[0]?.requested === true
+}
+
+// ---- Credential lifecycle (governance, X8) -----------------------------------------------------------------------
+
+/**
+ * Tree jobs of these principals or keys that are queued and never started fail as `credential_revoked`: they would
+ * fail on their first chunk anyway (`jobAuth`) and meanwhile hold the Space's job slots. A job that already ran a chunk
+ * is left to stop at its next chunk, where its own compensation runs. Returns the failed rows in id order.
+ */
+export async function failUnstartedTreeJobsOfCredentials(
+  tx: Transaction, tenant: string, principals: readonly string[], keys: readonly string[],
+): Promise<readonly { readonly id: string; readonly space_id: string }[]> {
+  return (await tx.query<{ readonly id: string; readonly space_id: string }>(
+    `UPDATE tree_jobs SET status = 'failed', request = NULL, error_code = 'credential_revoked', finished_at = now(), updated_at = now()
+      WHERE tenant = $1 AND (principal_id = ANY($2::text[]) OR key_id = ANY($3::text[]))
+        AND status = 'queued' AND done_count = 0 AND attempts = 0
+      RETURNING id, space_id`,
+    [tenant, principals, keys],
+  )).rows.toSorted((a, b) => a.id.localeCompare(b.id))
+}
+
+/** Queued and running tree jobs of a rotated key move to its replacement (`governance/commands/keys.ts` `reissueKey`). */
+export async function rebindTreeJobsToKey(tx: Transaction, tenant: string, from: string, to: string): Promise<void> {
+  await tx.query("UPDATE tree_jobs SET key_id = $3, updated_at = now() WHERE tenant = $1 AND key_id = $2 AND status IN ('queued', 'running')", [tenant, from, to])
 }

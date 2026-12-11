@@ -135,7 +135,7 @@ async function backfillStage(
 
   while (enabled && candidates < options.limit) {
     // 扫描天然跨租户（与其余后台全表扫描同一个口子）；写入各自收窄回条目的租户。
-    const page = await runAcrossAllTenants("side-stage-backfill", () =>
+    const page = await runAcrossAllTenants("due-work-scan", () =>
       engine.db.query<CandidateRow>(
         candidateSql(stage, options.tenant !== undefined),
         [cursor.createdAt, cursor.id, PAGE_SIZE, ...(options.tenant === undefined ? [] : [options.tenant])],

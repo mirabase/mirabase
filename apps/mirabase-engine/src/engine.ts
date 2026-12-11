@@ -1,4 +1,5 @@
 import { CAPABILITY_SWITCH_ENVS } from "./memory/capability-switches.js"
+import { CONTEXT_ITEM_ORIGIN_ENV } from "./recall/context-router/item-origin.js"
 import {
   MEMORY_FORGET_UNUSED_DAYS_ENV, MEMORY_FORGET_UNUSED_ENV, MEMORY_FORGETTING_ENV, MEMORY_STALE_GRACE_ENV,
   MEMORY_TOMBSTONE_RETENTION_ENV,
@@ -38,6 +39,7 @@ import type { SnapshotFetcher } from "./adapters/snapshot.js"
 import { createSnapshotFetcherFromEnv } from "./adapters/snapshot.js"
 import type { RequestMeter } from "./costs/request-meter.js"
 import { ANSWER_BUDGET_ENV, ANSWER_DEADLINE_ENV, CONTEXT_DEFAULT_RENDER_ENV, DEVELOPER_ANSWER_PROMPT_ENV, DEVELOPER_LIMIT_ENV_KEYS, developerApiEnabled, memoryDreamD4Enabled, MEMORY_DREAM_D4_ENV, MEMORY_DREAM_D4_RATE_ENV, MEMORY_DREAM_D4_TOKENS_ENV } from "./developer-api/config.js"
+import { AS_OF_CONTRACT_ENV, asOfContract } from "./developer-api/as-of-contract-config.js"
 import type { Db } from "./db/db.js"
 import { planPolicy } from "./hosted-seam/plan-policy.js"
 import { openDb } from "./db/db.js"
@@ -401,7 +403,11 @@ const CONFIG_KEYS = [
   "MIRABASE_DOSSIER_PROVIDER_NAMES",
   // The experience layer, phase 0 (`developer-api/experience-config.ts`): task records and the `/.mirabase/tasks/` prefix.
   "MIRABASE_EXPERIENCE",
+  // Open-core key rotation moves webhooks and tree jobs to the new key (`developer-api/key-rotation-config.ts`).
+  "MIRABASE_ROTATION_REBINDS_WORK",
   "MIRABASE_MEMORY_EVIDENCE",
+  // The contract of reads at a moment (`developer-api/as-of-contract-config.ts`): `2026-11` (default) or `2026-12`.
+  AS_OF_CONTRACT_ENV,
   // Forgetting policy of the memory lifecycle sweep (`memory/forgetting.ts`).
   MEMORY_FORGETTING_ENV,
   MEMORY_STALE_GRACE_ENV,
@@ -411,6 +417,8 @@ const CONFIG_KEYS = [
   // Memory capability switches (time anchors, fresh tail, standing context, directives, secret masking;
   // `memory/capability-switches.ts`).
   ...CAPABILITY_SWITCH_ENVS,
+  // Identity kept at the exit (`recall/context-router/item-origin.ts`): off / shadow (default) / on.
+  CONTEXT_ITEM_ORIGIN_ENV,
   // Read per request through `engine.env`: the answer prompt (`developerAnswerPrompt`) and what a context request
   // without `render` gets (`contextDefaultRender`). Without these lines a deployment's value would be dropped silently.
   DEVELOPER_ANSWER_PROMPT_ENV,
@@ -432,6 +440,8 @@ const CONFIG_KEYS = [
   "MIRABASE_DEVELOPER_TRACE_QUERY_RETENTION_DAYS",
   // Job run history and retrieval traces (`lifecycle/history-retention.ts`, 90 days by default).
   "MIRABASE_HISTORY_RETENTION_DAYS",
+  // Storage usage reconciliation (`lifecycle/storage-usage.ts`): off, report (default) or repair.
+  "MIRABASE_STORAGE_RECONCILE",
   "MIRABASE_DEVELOPER_FORGOTTEN_RETENTION_DAYS",
   MEMORY_DREAM_D4_ENV,
   MEMORY_DREAM_D4_TOKENS_ENV,
@@ -451,6 +461,8 @@ const CONFIG_KEYS = [
   "MIRABASE_DEVELOPER_WRITE_SINGLE_PASS",
   // Recently changed files the context `changes` source nominates (`recall/context-router/sources.ts`).
   "MIRABASE_CONTEXT_RECENT_CHANGES",
+  // At most this many memories per context memory read (`recall/memory-fusion-read.ts`); unset means no limit.
+  "MIRABASE_CONTEXT_MEMORY_READ_LIMIT",
   // Whether the answer uses only qualified items of the evidence ledger. On by default; "off" is the control arm for
   // ablation.
   "MIRABASE_ANSWER_LEDGER",
@@ -579,6 +591,8 @@ export async function createEngine(
   if (developerApiEnabled(env)) contextFeedbackWeightsEnabled(env)
   if (developerApiEnabled(env)) contextEntryShareLiftEnabled(env)
   if (developerApiEnabled(env)) contextKnowledgeEnabled(env)
+  // A misspelt contract fails at startup, not on the first read at a moment.
+  if (developerApiEnabled(env)) asOfContract(env)
   const budgeted = <T extends { readonly configured?: boolean }>(inner: T, wrap: (inner: T, budget: CallBudget) => T): T =>
     llmBudget === undefined || inner.configured === false ? inner : wrap(inner, llmBudget)
   return {

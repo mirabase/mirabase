@@ -232,7 +232,7 @@ export async function sweepExpiredRequestLogs(
   let deleted = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const removed = await runAcrossAllTenants("request-logs-retention", () =>
+    const removed = await runAcrossAllTenants("retention-sweep", () =>
       engine.db.transaction(async (tx) => {
         const result = await tx.query<{ readonly id: string }>(
           `WITH expired AS (

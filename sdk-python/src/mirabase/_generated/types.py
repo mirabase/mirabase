@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-# spec sha256 c040b1139d0f97605657f78e871f5c87c4f3f5cef92e4ffbe0340503213d2f70
+# spec sha256 a6db43f27cfdac980ef63894c01ac6ad7456b283847a66524525c115bba4a3de
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -239,6 +239,9 @@ class ArchiveUrl(TypedDict):
     size_bytes: Required[int]
     media_type: Required[str]
     sha256: Required[str]
+
+
+AsOfMode: TypeAlias = Literal["version", "replay", "filter", "omitted"]
 
 
 class AuditEvent(TypedDict):
@@ -1376,6 +1379,13 @@ class ExplainCandidateCount(TypedDict):
     count: Required[int]
 
 
+class ExplainOrigin(TypedDict):
+    """Where a context item came from.
+    """
+    chunk_ids: Required[list[str]]
+    text_offset: NotRequired[ExplainTextOffset]
+
+
 class ExplainPlan(TypedDict):
     """Before retrieving, the service asks a fast model which pieces of information the task needs, including ones it
     does not name, and from which sources. The model sees only the task, never your content. When it does not answer
@@ -1433,6 +1443,11 @@ class ExplainSummary(TypedDict):
     rerank: Required[ExplainRerankSummary]
     clauses: NotRequired[list[str]]
     plan: NotRequired[ExplainPlan]
+
+
+class ExplainTextOffset(TypedDict):
+    start: Required[int]
+    end: Required[int]
 
 
 class ExtractionAttribute(TypedDict):
@@ -1753,6 +1768,7 @@ class HitExplain(TypedDict):
     boosts: NotRequired[list[ExplainBoost]]
     reordered_by_date: NotRequired[str]
     computed_table: NotRequired[Literal[True]]
+    origin: NotRequired[ExplainOrigin]
 
 
 Id: TypeAlias = str
@@ -3179,6 +3195,7 @@ class RetrievalAsOf(TypedDict):
     """
     time: Required[str]
     not_searchable: Required[dict[str, Any]]
+    coverage: NotRequired[dict[str, AsOfMode]]
 
 
 class RetrievalClock(TypedDict):
@@ -3673,6 +3690,7 @@ class TreeAsOf(TypedDict):
     time: Required[str]
     complete: Required[bool]
     unresolved_entries: Required[int]
+    coverage: NotRequired[dict[str, AsOfMode]]
 
 
 class TreeChmod(TypedDict):

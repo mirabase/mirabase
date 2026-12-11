@@ -543,7 +543,7 @@ export async function sweepClosedDreamProposals(
   let deleted = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const removed = await runAcrossAllTenants("memory-dream-proposals-retention", () =>
+    const removed = await runAcrossAllTenants("retention-sweep", () =>
       db.transaction(async (tx) => (await tx.query(
         `WITH expired AS (
            SELECT p.tenant, p.id FROM memory_dream_proposals AS p

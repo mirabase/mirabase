@@ -221,15 +221,21 @@ describe("lineage", () => {
     const middle = await copy("/root.md", "/middle.md")
     const leaf = await copy("/middle.md", "/leaf.md")
     // Moves the source to a Space carol cannot see: copies stay within one Space, so a cross-Space chain can only arise
-    // this way.
-    await fixture.admin.query("UPDATE entries SET collection_id = $1 WHERE id = $2", [OTHER_SPACE, root.entry.id])
+    // this way. Its file node moves with it in the same statement: path_nodes_entry_space_fkey refuses a node left
+    // naming an Entry of another Space.
+    const moveRoot = (space: string) => fixture.admin.query(
+      `WITH node AS (UPDATE path_nodes SET space_id = $1 WHERE entry_id = $2 RETURNING id)
+       UPDATE entries SET collection_id = $1 WHERE id = $2`,
+      [space, root.entry.id],
+    )
+    await moveRoot(OTHER_SPACE)
     expect((await lineageOf(leaf, "", carol.token)).origin).toEqual({
       kind: "copy", source: { visible: true, entry_id: middle, version_id: expect.any(String) as string }, chain: [{ visible: false }],
     })
     expect((await lineageOf(middle, "", carol.token)).origin).toEqual({ kind: "copy", source: { visible: false } })
     expect((await lineageOf(leaf)).origin.chain).toEqual([{ visible: true, entry_id: root.entry.id, version_id: root.version_id }])
 
-    await fixture.admin.query("UPDATE entries SET collection_id = $1 WHERE id = $2", [TREE_SPACE, root.entry.id])
+    await moveRoot(TREE_SPACE)
     await json(await send("POST", `/v2/entries/${root.entry.id}/purge`), 202)
     await processUntilIdle(fixture.engine)
     expect((await lineageOf(middle)).origin["source"]).toEqual({ visible: true, entry_id: root.entry.id, version_id: root.version_id, purged: true })

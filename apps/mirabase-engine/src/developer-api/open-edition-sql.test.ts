@@ -27,7 +27,7 @@ afterAll(async () => {
 })
 
 async function valueOf(expression: (argument: string) => string): Promise<readonly [unknown, unknown]> {
-  return runAcrossAllTenants("test-open-sql", async () => {
+  return runAcrossAllTenants("test-fixture", async () => {
     const bound = await db.query<{ readonly value: unknown }>(`SELECT ${expression("$1")} AS value`, ["tenant-a"])
     const column = await db.query<{ readonly value: unknown }>(
       `SELECT ${expression("row.tenant")} AS value FROM (VALUES ('tenant-a'::text)) AS row(tenant)`,
@@ -57,7 +57,7 @@ test("there is no approval status and every tenant is on the standard plan", asy
 })
 
 test("the statements return no rows and accept the parameters their call sites bind", async () => {
-  await runAcrossAllTenants("test-open-sql", async () => {
+  await runAcrossAllTenants("test-fixture", async () => {
     expect((await db.query(accounts.DEVELOPER_ACCOUNT_ROLES_SQL, ["tenant-a", ["p1", "p2"]])).rows).toEqual([])
     expect((await db.query(accounts.MCP_CONNECTION_REVOKE_SQL, ["tenant-a", "key-1"])).rows).toEqual([])
     expect((await db.query(accounts.DEVELOPER_ACCOUNT_LABELS_SQL)).rows).toEqual([])

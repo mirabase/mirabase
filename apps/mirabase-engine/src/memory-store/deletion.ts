@@ -1,5 +1,6 @@
 import type { Transaction } from "@mirabase/database"
 
+import { eraseFactDerivatives } from "../memory/fact-derivatives.js"
 import { recordGovernanceEvent } from "../access/access-events.js"
 import type { AuthContext } from "../access/auth/model.js"
 import { scopeEngine } from "../access/tenant-scope.js"
@@ -7,6 +8,7 @@ import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { deleteEntryInTransaction } from "../entries/entries.js"
 import { purgeEntryClosure } from "../lifecycle/purge.js"
+import { deleteUnreferencedObservations } from "../memory/observations.js"
 import { dropMemoryProvenance } from "../memory/provenance.js"
 import type { AccountMemoryForgetReceipt } from "./contract.js"
 import { authorizeAccountMemory, memoryRow, type AccountMemoryRow } from "./store.js"
@@ -127,14 +129,10 @@ async function retireRows(
   await tx.query("DELETE FROM memory_candidates WHERE tenant=$1 AND id=ANY($2::text[])", [tenant, candidateIds])
   // Claim, claim_evidence and claim_links cascade from facts. Observations retain
   // immutable quotes independently and therefore need their own explicit removal.
+  await eraseFactDerivatives(tx, tenant, factIds)
   await tx.query("DELETE FROM facts WHERE tenant=$1 AND id=ANY($2::text[])", [tenant, factIds])
   await dropMemoryProvenance(tx, tenant, ids, "account")
-  await tx.query(
-    `DELETE FROM observations o WHERE o.tenant=$1
-    AND (o.entry_id=ANY($2::text[]) OR o.id=ANY($3::text[]))
-    AND NOT EXISTS (SELECT 1 FROM claim_evidence evidence WHERE evidence.observation_id=o.id)`,
-    [tenant, entryIds, observationIds],
-  )
+  await deleteUnreferencedObservations(tx, tenant, { by: "byEntryOrId", entryIds, ids: observationIds })
   return [...new Set(entryIds)].sort()
 }
 

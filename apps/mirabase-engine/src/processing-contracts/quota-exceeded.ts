@@ -29,6 +29,9 @@ export class ModelQuotaExceededError extends EngineError {
       `tenant ${quota} quota is exhausted for ${window === "day" ? "today" : "this month"}${detail === undefined ? "" : `: ${detail}`}. It resets at ${resetsAt}.`,
       undefined,
       false,
+      undefined,
+      undefined,
+      { quotaKind: quota },
     )
   }
 

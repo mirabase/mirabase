@@ -31,7 +31,7 @@ export async function sweepExpiredBranches(
   let abandoned = 0
   for (let batch = 0; batch < SWEEP_MAX_BATCHES; batch += 1) {
     if (stopped()) break
-    const closed = await runAcrossAllTenants("branch-expiry", () => db.transaction(async (tx) => {
+    const closed = await runAcrossAllTenants("retention-sweep", () => db.transaction(async (tx) => {
       const rows = await tx.query(
         `WITH expired AS (
            SELECT branch.tenant, branch.id FROM branches AS branch
@@ -57,7 +57,7 @@ export async function sweepExpiredBranches(
   let reclaimed = 0
   for (let batch = 0; batch < SWEEP_MAX_BATCHES; batch += 1) {
     if (stopped()) break
-    const due = await runAcrossAllTenants("branch-reclaim", () => db.query<{ readonly tenant: string; readonly id: string; readonly space_id: string }>(
+    const due = await runAcrossAllTenants("retention-sweep", () => db.query<{ readonly tenant: string; readonly id: string; readonly space_id: string }>(
       `SELECT branch.tenant, branch.id, branch.space_id FROM branches AS branch
         WHERE branch.closed_at <= now() - make_interval(days => $1)
           AND NOT EXISTS (
@@ -88,7 +88,7 @@ async function sweepReleasedBlobs(engine: Engine, stopped: () => boolean): Promi
   let released = 0
   for (let batch = 0; batch < SWEEP_MAX_BATCHES; batch += 1) {
     if (stopped()) break
-    const due = await runAcrossAllTenants("branch-released-blobs", () => engine.db.query<ReleasedBlob>(
+    const due = await runAcrossAllTenants("retention-sweep", () => engine.db.query<ReleasedBlob>(
       `SELECT blob.tenant, blob.id, blob.l0_path, blob.object_ref FROM branch_released_blobs AS blob
         WHERE NOT EXISTS (
           SELECT 1 FROM tenant_lifecycle_state AS state

@@ -63,7 +63,7 @@ async function createEngineWithAdmin(processTenant: string): Promise<Engine> {
       tenant: processTenant,
     },
   )
-  admin = bindDbToScope(created.db, { kind: "all", reason: "worker-tenancy-test" })
+  admin = bindDbToScope(created.db, { kind: "all", reason: "test-fixture" })
   return created
 }
 

@@ -5,6 +5,7 @@ import { schemaBuild } from "../migrations/registry.js"
 import type { SchemaBuild } from "../migrations/open-registry.js"
 import { invalidKnowledgeTopicsSetting } from "./knowledge-topics-config.js"
 import { invalidExperienceSwitch, resolveExperience, EXPERIENCE_ENV } from "./experience-config.js"
+import { invalidKeyRotationRebindsWork } from "./key-rotation-config.js"
 import { invalidMemoryGraphSwitch, resolveMemoryGraphConfig } from "./memory-graph-config.js"
 import { invalidKnowledgeMapSwitch, resolveKnowledgeMap } from "./knowledge-map-config.js"
 import { invalidDossierProviderNamesSwitch } from "./dossier-config.js"
@@ -344,6 +345,8 @@ export function resolveDeveloperApiConfig(env: Env): DeveloperApiConfig | undefi
   const invalidTopics = invalidKnowledgeTopicsSetting(env)
   if (invalidTopics !== undefined) throw new DeveloperApiConfigurationError(`${invalidTopics} is invalid`)
   if (invalidExperienceSwitch(env)) throw new DeveloperApiConfigurationError(`${EXPERIENCE_ENV} must be on or off`)
+  const invalidRotation = invalidKeyRotationRebindsWork(env)
+  if (invalidRotation !== undefined) throw new DeveloperApiConfigurationError(`${invalidRotation} must be on or off`)
   return {
     ...resolveMemoryGraphConfig(env),
     knowledgeMap: resolveKnowledgeMap(env),

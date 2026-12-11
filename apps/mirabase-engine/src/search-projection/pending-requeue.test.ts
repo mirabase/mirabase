@@ -41,7 +41,7 @@ beforeEach(async () => {
     { l0Dir: join(root, "l0"), env: { MIRABASE_EMBEDDING: "hash", MIRABASE_RERANK: "none" } },
     { searchIndex, tenant: "tenant_process" },
   )
-  admin = bindDbToScope(engine.db, { kind: "all", reason: "pending-requeue-test" })
+  admin = bindDbToScope(engine.db, { kind: "all", reason: "test-fixture" })
   resetMetrics()
 })
 

@@ -148,7 +148,7 @@ export async function loadCostInputs(db: Queryable, query: CostInputQuery): Prom
   const end = query.now.toISOString()
   const tenant = query.tenant
   const byKey = query.byKey === true
-  return runAcrossAllTenants("cost-report-read", async () => {
+  return runAcrossAllTenants("service-telemetry", async () => {
     const params: unknown[] = [start, end]
     const tenantFilter = tenant === undefined ? "" : ` AND tenant = $${params.push(tenant)}`
     const keyColumn = byKey ? "api_key_id" : "NULL::text"
@@ -282,7 +282,7 @@ export async function loadCostInputs(db: Queryable, query: CostInputQuery): Prom
 export async function loadRequestFactsForAllocation(db: Queryable, query: { readonly now: Date; readonly days: number }): Promise<readonly RequestFact[]> {
   const today = utcDay(query.now)
   const from = addDays(today, -(query.days - 1))
-  const rows = await runAcrossAllTenants("cost-report-read", () => db.query<Record<string, unknown>>(
+  const rows = await runAcrossAllTenants("service-telemetry", () => db.query<Record<string, unknown>>(
     `SELECT to_char(hour AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, tenant, route, sum(requests) AS requests
        FROM request_usage_hourly
       WHERE hour >= $1::timestamptz AND hour < $2::timestamptz${closedAccountNotFoldedSql()}

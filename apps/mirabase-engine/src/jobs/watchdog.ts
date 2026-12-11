@@ -14,6 +14,7 @@ import { LEASE_DURATION_SECONDS, MAX_JOB_ATTEMPTS } from "./fencing.js"
 import { recordDeadLetter } from "./queue-events.js"
 import { queueStats, type QueueStats } from "./queue-stats.js"
 import { signalJobReadyOnce } from "./wakeup.js"
+import { errorCodeOf, errorColumnsSql } from "../processing-contracts/error-code.js"
 
 /**
  * Queue watchdog ("Stuck jobs" in `docs/queue-operations.md`). One per pool. Lease reclaim (`reclaimExpiredJobs` in
@@ -68,7 +69,7 @@ export function processStats(stats: QueueStats): Record<string, unknown> {
 }
 
 export async function publishProcessHeartbeat(db: Db, identity: ProcessIdentity, stats: QueueStats = queueStats): Promise<void> {
-  await runAcrossAllTenants("queue-process-heartbeat", () => db.query(
+  await runAcrossAllTenants("work-queue", () => db.query(
     `INSERT INTO job_worker_processes (process_id, version, started_at, heartbeat_at, slots, busy, stats)
      VALUES ($1, $2, $3, now(), $4, $5, $6::jsonb)
      ON CONFLICT (process_id) DO UPDATE
@@ -78,7 +79,7 @@ export async function publishProcessHeartbeat(db: Db, identity: ProcessIdentity,
 }
 
 export async function retireProcess(db: Db, identity: ProcessIdentity): Promise<void> {
-  await runAcrossAllTenants("queue-process-retire", () =>
+  await runAcrossAllTenants("work-queue", () =>
     db.query("DELETE FROM job_worker_processes WHERE process_id = $1", [identity.processId]))
 }
 
@@ -123,7 +124,7 @@ async function sweepUnleased(db: Db): Promise<{ readonly requeued: number; reado
     let changed: number
     try {
       changed = (await db.query(
-        `UPDATE jobs SET status = 'queued', error = $2, worker_id = NULL, lease_token = NULL, heartbeat_at = NULL,
+        `UPDATE jobs SET status = 'queued', error = $2${errorColumnsSql("$2::text", "jobs")}, worker_id = NULL, lease_token = NULL, heartbeat_at = NULL,
                          lease_expires_at = NULL, run_after = now(), updated_at = now()
           WHERE id = $1 AND status = 'running' AND (lease_token IS NULL OR lease_expires_at IS NULL)
           RETURNING id`,
@@ -232,7 +233,7 @@ async function retryFailedPurges(db: Db): Promise<{ readonly retried: number; re
         dead.push(marked)
         notices.push({
           tenant: row.tenant, entryId: row.entry_id, jobId: row.id, rounds: row.retry_rounds + 1,
-          errorCode: /^([a-z][a-z0-9_]*):/iu.exec(row.error ?? "")?.[1] ?? "purge_failed",
+          errorCode: errorCodeOf({ message: row.error }, "purge_failed"),
         })
       }
       continue
@@ -271,7 +272,7 @@ async function retryFailedPurges(db: Db): Promise<{ readonly retried: number; re
 
 /** Runs one sweep, without the process report. Shared by tests and `startQueueWatchdog`. */
 export async function runWatchdogSweep(db: Db, notifier?: OperatorNotifier): Promise<WatchdogResult> {
-  const result = await runAcrossAllTenants("queue-watchdog", async () => {
+  const result = await runAcrossAllTenants("work-queue", async () => {
     await pruneStaleProcesses(db)
     const unleased = await sweepUnleased(db)
     const stranded = await sweepStranded(db)

@@ -23,6 +23,7 @@ import { directiveMode } from "../memory/capability-switches.js"
 import { maskAroundQuote, readDirectivesInSpaces, wholeSentences, type Directive } from "../recall/directive-masking.js"
 import { visibleFactRowsSql, type VisibleFactRow } from "./memory-view.js"
 import { statementKeySql } from "../memory-model/statement-key.js"
+import { captureMediaTypeSql } from "../entries/original-size.js"
 
 /**
  * Reads of the knowledge layer, phase 1.
@@ -135,7 +136,7 @@ async function readDocs(engine: Engine, auth: AuthContext, spaceId: string, entr
   const rows = await boundedQuery<DocRow>(engine, auth,
     `/* knowledge-docs */ SELECT e.id, e.source_type, e.superseded_by, e.memory_exclude, e.current_version_id,
             v.status AS latest_status, ${utcTimestampText("v.created_at")} AS latest_at,
-            cap.meta ->> 'mime' AS mime, cur.original_sha256 AS sha, ${utcTimestampText("cur.created_at")} AS written_at,
+            ${captureMediaTypeSql("cap")} AS mime, cur.original_sha256 AS sha, ${utcTimestampText("cur.created_at")} AS written_at,
             doc.sheet_count, node.top_name, node.root_key IS NOT NULL AS is_file, first.copy_of,
             COALESCE((SELECT ledger.version_id = e.current_version_id FROM entry_distillations AS ledger
                        WHERE ledger.tenant = e.tenant AND ledger.entry_id = e.id), FALSE) AS extracted,

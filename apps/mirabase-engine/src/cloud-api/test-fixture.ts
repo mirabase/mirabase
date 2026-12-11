@@ -205,7 +205,7 @@ export async function createCloudTestFixture(
   // A directory principal is not necessarily a Space owner: agents, services and ACL viewers can have no Space. The
   // fixture provisions a default Space only for alice, carol and bob, who create content as users; the others exist
   // only in the directory, which preserves the rule that owners cannot be derived from principals.
-  const directoryDb = bindDbToScope(engine.db, { kind: "all", reason: "cloud-test-provisioning" })
+  const directoryDb = bindDbToScope(engine.db, { kind: "all", reason: "test-fixture" })
   if (options.provision !== false) await directoryDb.transaction(async (tx) => {
     for (const subject of Object.keys(IDENTITIES)) {
       const principalId = `principal-${subject}`
@@ -238,7 +238,7 @@ export async function createCloudTestFixture(
   // an outer layer, which wins. That a job of another tenant is not found is still decided by the database.
   const seedingEngine: Engine = {
     ...engine,
-    db: bindDbToScope(engine.db, { kind: "all", reason: "cloud-test-fixture" }),
+    db: bindDbToScope(engine.db, { kind: "all", reason: "test-fixture" }),
   }
   return {
     app,

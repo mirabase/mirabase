@@ -17,10 +17,55 @@ export const TENANT_TEARDOWN_GUC = "mirabase.tenant_teardown"
  */
 export const ALL_TENANTS = "*"
 
+/**
+ * Why a call crosses tenants. A closed set, so that crossing tenants is one of a few named decisions rather than a free
+ * label: a call site that fits none of them is a design question for review, not a new string.
+ *
+ * Every call site outside tests is also listed, file by file, in a pinned inventory that a test compares with the
+ * source (`apps/mirabase-engine/src/access/all-tenants-call-sites.test.ts`, and the hosted one under `hosted/`). Adding
+ * a call site, or changing the reason of one, fails that test until the inventory names it.
+ *
+ * A call that already knows its tenant belongs in `runInTenantScope`, never here: inside one tenant's scope row-level
+ * security is a second guard against a query that forgets its `WHERE tenant = …`.
+ */
+export const ALL_TENANTS_REASONS = [
+  /** Schema migrations and the checks the migration runner makes when a database is opened. */
+  "schema-migration",
+  /**
+   * The shared work queues: claiming the next job, run or delivery (its owner is unknown until it is claimed), lease
+   * reclaim, worker heartbeats, the watchdog and the fair-share ranks that span every tenant.
+   */
+  "work-queue",
+  /**
+   * Background scans that find due work in every tenant (backfills, schedulers, reconciliation, forgetting) and hand
+   * each row to a view of its own tenant for the work itself.
+   */
+  "due-work-scan",
+  /** Deleting rows by age or expiry across tenants (retention sweeps, TTL cleanup). */
+  "retention-sweep",
+  /**
+   * Finding whose request or callback this is before any tenant is known: API keys, access tokens, console sessions,
+   * sign-in, invitations, OAuth clients, payment provider callbacks, and reading a tenant's plan outside its scope.
+   */
+  "identity-lookup",
+  /** Service-level records tagged with a tenant: request logs, usage meters, provider calls, product events, costs. */
+  "service-telemetry",
+  /** Operator commands and views of the whole service: queue controls, digests, analytics, index maintenance. */
+  "operator",
+  /** Provisioning and tearing down tenants, accounts and Spaces. */
+  "tenant-lifecycle",
+  /** Reading or forking a Space that another tenant published. */
+  "published-space",
+  /** Tests and test fixtures only. The call-site inventory refuses it anywhere else. */
+  "test-fixture",
+] as const
+
+export type AllTenantsReason = (typeof ALL_TENANTS_REASONS)[number]
+
 export type TenantScope =
   | { readonly kind: "tenant"; readonly tenant: string }
-  /** `reason` exists for readability and debugging: crossing tenants is a visible decision, not a default. */
-  | { readonly kind: "all"; readonly reason: string }
+  /** Crossing tenants is a visible decision, not a default; `reason` names which one (`ALL_TENANTS_REASONS`). */
+  | { readonly kind: "all"; readonly reason: AllTenantsReason }
 
 /**
  * Allowed tenant names. Do not widen: the value is spliced into `SET LOCAL` as a literal (see `db-pg.ts`), and widening

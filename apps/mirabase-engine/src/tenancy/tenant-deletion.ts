@@ -553,7 +553,7 @@ export async function claimTenantExternalCleanup(
 
 async function globalL0LocatorIsReferenced(engine: Engine, locator: string): Promise<boolean> {
   if (!locator.startsWith("files/")) return false
-  const referenced = await runAcrossAllTenants("tenant-delete-global-l0-reference-check", () =>
+  const referenced = await runAcrossAllTenants("tenant-lifecycle", () =>
     engine.db.query<{ readonly referenced: boolean }>(
       `SELECT EXISTS (
          SELECT 1 FROM captures WHERE l0_path = $1

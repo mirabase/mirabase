@@ -36,7 +36,7 @@ export function resetClusterRateCache(): void {
 async function clusterRate(db: Queryable): Promise<ClusterRate> {
   const now = Date.now()
   if (cached !== undefined && now - cached.at < CLUSTER_CACHE_MS) return cached.value
-  const value = await runAcrossAllTenants("queue-estimate-cluster", async () => {
+  const value = await runAcrossAllTenants("work-queue", async () => {
     const fleet = await db.query<{ readonly stats: unknown }>(
       "SELECT stats FROM job_worker_processes WHERE heartbeat_at > now() - make_interval(secs => $1)",
       [LIVE_PROCESS_SECONDS],

@@ -283,7 +283,32 @@ namespace MirabaseDev {
         entry_id: DevId;
         version_id: DevId;
       }[];
+
+      /**
+       * Distilled memories in effect at that moment and closed since (rejected, corrected, merged, superseded). Search
+       * reads current memories only, so these are not in the result; read them with
+       * `GET /v2/memories/{memory_id}?as_of=`. Only when the deployment answers with the `2026-12` contract of reads at
+       * a moment, and only for moments since the deployment began recording memory changes.
+       */
+      memories?: {
+        /** How many, counted up to 100. */
+        count: int32;
+
+        /** True when there are more than `count`. */
+        capped: boolean;
+
+        /** Up to 20 of their ids. */
+        ids: DevId[];
+      };
     };
+
+    /**
+     * What each layer did at the moment: `passages` and `memories` are `filter`; on a context pack the sections that
+     * describe the present (`memory_view`, `knowledge`, `changes`, `standing`, `fresh`) are `omitted`. Only when the
+     * deployment runs the `2026-12` contract of reads at a moment; the same pairs are in the
+     * `Mirabase-As-Of-Coverage` header, next to `Mirabase-As-Of`.
+     */
+    coverage?: Record<DevAsOfMode>;
   }
 
 
@@ -393,6 +418,23 @@ namespace MirabaseDev {
 
     /** True on an item the service computed over a whole table (`table_aggregate:computed` in `route.rules_fired`). */
     computed_table?: true;
+
+    /** Context items only, on deployments that identify packed items by their origin: what this item was cut from. Absent elsewhere. */
+    origin?: DevExplainOrigin;
+  }
+
+  /** Where a context item came from. */
+  model DevExplainOrigin {
+    /** The chunks of the version the item's text was packed from, best-ranked first. */
+    chunk_ids: string[];
+
+    /** Where the item's text is in the version's text, in code points, end exclusive. Absent when packing did not know the position. */
+    text_offset?: DevExplainTextOffset;
+  }
+
+  model DevExplainTextOffset {
+    start: int32;
+    end: int32;
   }
 
   model DevExplainCandidateCount {
@@ -1623,7 +1665,7 @@ namespace MirabaseDev {
       #{ title: "Build a compact context pack" }
     )
     buildContext(@body body: DevContextRequest, ...DevBillableReadHeaders):
-      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevContextResponse; } | DevRetrievalErrors;
+      { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevContextResponse; } | DevRetrievalErrors;
 
     @post
     @route("/context/{pack_id}/feedback")
@@ -1658,10 +1700,11 @@ namespace MirabaseDev {
       }
     )
     answer(@body body: DevAnswerRequest, ...DevBillableReadHeaders):
-      | { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevAnswer; }
+      | { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevAnswer; }
       | {
         @statusCode _: 200;
         ...DevRateLimitHeaders;
+        ...DevAsOfHeaders;
         @header("Content-Type") contentType: "text/event-stream";
 
         /** With `stream: true`: server-sent events, as described on `stream` in the request. */
@@ -1711,6 +1754,6 @@ namespace MirabaseDev {
       #{ title: "Search one Space" }
     )
     search(@body body: DevSearchRequest, ...DevBillableReadHeaders):
-      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevSearchResponse; } | DevRetrievalErrors;
+      { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevSearchResponse; } | DevRetrievalErrors;
   }
 }

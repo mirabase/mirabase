@@ -279,7 +279,7 @@ export async function processExpiredUploadsForWorker(
   let failed = 0
 
   try {
-    await runAcrossAllTenants("orphan-upload-cleanup-worker", async () => {
+    await runAcrossAllTenants("work-queue", async () => {
       while (claimed < input.limit && !input.signal?.aborted) {
         const ownerToken = `${OWNER_PREFIX}${randomUUID()}`
         const claim = await claimExpiredUpload(engine.db, ownerToken)

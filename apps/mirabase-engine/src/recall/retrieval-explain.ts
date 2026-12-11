@@ -44,6 +44,16 @@ export type HitExplain = {
   readonly reordered_by_date?: string
   /** Context entry: a summary the server computed over the whole table, not a retrieval hit. */
   readonly computed_table?: true
+  /**
+   * Context entry, with `MIRABASE_CONTEXT_ITEM_ORIGIN=on` only: the chunks the item was packed from and where its text
+   * is in the version's document, in code points (`context-router/item-origin.ts`).
+   */
+  readonly origin?: ExplainOrigin
+}
+
+export type ExplainOrigin = {
+  readonly chunk_ids: readonly string[]
+  readonly text_offset?: { readonly start: number; readonly end: number }
 }
 
 export type ExplainSummary = {

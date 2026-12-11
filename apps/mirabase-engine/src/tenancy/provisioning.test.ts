@@ -67,7 +67,7 @@ test("provisioning writes the identity directory through a cross-tenant handle t
   const port = createMirabaseProvisioningPort(fixture.engine)
   const created = await port.ensurePrincipal(identity("dave-new"))
 
-  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-assert" })
+  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
   const row = await admin.query<{ readonly tenant: string }>(
     "SELECT tenant FROM principals WHERE id = $1",
     [created.principalId],
@@ -182,7 +182,7 @@ test("revoking an identity keeps the principal", async () => {
   expect(await port.revokeIdentity({ issuer: identity("grace-new").issuer, subject: "grace-new" })).toBe(true)
   expect(await port.revokeIdentity({ issuer: identity("grace-new").issuer, subject: "grace-new" })).toBe(false)
 
-  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-assert" })
+  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
   const stillThere = await admin.query("SELECT id FROM principals WHERE id = $1", [principal.principalId])
   expect(stillThere.rows).toHaveLength(1)
 })

@@ -10,25 +10,25 @@
 
 import { snapEnd, snapStart } from "@mirabase/text-boundaries"
 import { citationSectionRanges } from "./citation-sections.js"
+import { CHUNKER_PARAMS } from "./version.js"
 
-export const CHUNK_TARGET_CHARS = 600
+export const CHUNK_TARGET_CHARS = CHUNKER_PARAMS.targetChars
 const TARGET = CHUNK_TARGET_CHARS
-const OVERLAP = 80
-const HARD_MAX = 900
+const OVERLAP = CHUNKER_PARAMS.overlapChars
+const HARD_MAX = CHUNKER_PARAMS.hardMaxChars
 /**
  * Separator used to join paragraphs. It may differ in length from the separator in the source, so index mapping handles
  * it separately.
  */
-const JOIN = "\n\n"
+const JOIN = CHUNKER_PARAMS.join
 /**
  * A tail that would start inside a URL backs up to the URL start as long as the tail stays within this length;
  * otherwise the URL is skipped.
  */
 const MAX_URL_TAIL = OVERLAP * 3
 
-// Break candidates in priority order: newline, sentence end, ellipsis, period, semicolon, comma. The first one found in
-// the second half of the window wins.
-const BREAKS = ["\n", "。", "！", "？", "…", ". ", "；", "; ", "，"] as const
+// Break candidates in priority order (`CHUNKER_PARAMS.breaks`).
+const BREAKS = CHUNKER_PARAMS.breaks
 // Closing quotes and brackets right after sentence-ending punctuation belong to that sentence; the break goes after
 // them.
 const CLOSERS = new Set(["”", "’", "」", "』", "）", ")", "】", "》", "〉"])

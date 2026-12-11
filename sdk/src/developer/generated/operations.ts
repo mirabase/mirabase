@@ -1,5 +1,5 @@
 // Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-// spec sha256 c040b1139d0f97605657f78e871f5c87c4f3f5cef92e4ffbe0340503213d2f70
+// spec sha256 a6db43f27cfdac980ef63894c01ac6ad7456b283847a66524525c115bba4a3de
 // overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 import type { RawResponse, RequestOptions, SendOperation } from "../http.js";
 import type { components, operations as Ops } from "./schema.js";
@@ -199,6 +199,7 @@ export type ApplicabilityCue = components["schemas"]["DevApplicabilityCue"];
 export type ApproveProposalRequest = components["schemas"]["DevApproveProposalRequest"];
 export type Archive = components["schemas"]["DevArchive"];
 export type ArchiveUrl = components["schemas"]["DevArchiveUrl"];
+export type AsOfMode = components["schemas"]["DevAsOfMode"];
 export type AuditEvent = components["schemas"]["DevAuditEvent"];
 export type AuditOutcome = components["schemas"]["DevAuditOutcome"];
 export type Backlog = components["schemas"]["DevBacklog"];
@@ -329,6 +330,7 @@ export type ExplainBoost = components["schemas"]["DevExplainBoost"];
 export type ExplainBranch = components["schemas"]["DevExplainBranch"];
 export type ExplainBranchRank = components["schemas"]["DevExplainBranchRank"];
 export type ExplainCandidateCount = components["schemas"]["DevExplainCandidateCount"];
+export type ExplainOrigin = components["schemas"]["DevExplainOrigin"];
 export type ExplainPlan = components["schemas"]["DevExplainPlan"];
 export type ExplainPlanCoverage = components["schemas"]["DevExplainPlanCoverage"];
 export type ExplainPlanNeed = components["schemas"]["DevExplainPlanNeed"];
@@ -336,6 +338,7 @@ export type ExplainRank = components["schemas"]["DevExplainRank"];
 export type ExplainRerank = components["schemas"]["DevExplainRerank"];
 export type ExplainRerankSummary = components["schemas"]["DevExplainRerankSummary"];
 export type ExplainSummary = components["schemas"]["DevExplainSummary"];
+export type ExplainTextOffset = components["schemas"]["DevExplainTextOffset"];
 export type ExtractionAttribute = components["schemas"]["DevExtractionAttribute"];
 export type ExtractionAttributeType = components["schemas"]["DevExtractionAttributeType"];
 export type ExtractionSettings = components["schemas"]["DevExtractionSettings"];
@@ -1477,7 +1480,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Read one memory. A distilled fact's id contains `:`, so percent-encode it in the path. A memory you cannot see returns 404 `not_found`, the same as one that does not exist. With `as_of` the memory is read as it stood at that moment, by the rules of the list (the response carries `Mirabase-As-Of`); one that was not held then returns 404, and an account memory returns 422. Needs `knowledge:read`.
+   * Read one memory. A distilled fact's id contains `:`, so percent-encode it in the path. A memory you cannot see returns 404 `not_found`, the same as one that does not exist. With `as_of` the memory is read as it stood at that moment, by the rules of the list (the response carries `Mirabase-As-Of`); one that was not held then returns 404, and an account memory returns 422 (`as_of_not_supported` under the `2026-12` contract of reads at a moment, `validation_error` before). Needs `knowledge:read`.
    * `GET /v2/memories/{memory_id}`
    */
   memoriesRead(input: { pathParams: NonNullable<Ops["Memories_read"]["parameters"]["path"]>; query?: NonNullable<Ops["Memories_read"]["parameters"]["query"]>; headers?: NonNullable<Ops["Memories_read"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["Memories_read"]["responses"][200]["content"]["application/json"]> {

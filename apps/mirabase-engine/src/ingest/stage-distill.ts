@@ -29,6 +29,7 @@ import {
   DISTILL_WINDOW_TIMEZONE,
   distillEntryWindows,
   distillWindowRuns,
+  type WindowQuoteAnchor,
   windowedDistillationFingerprint,
   type WindowedDistillationAttempt,
 } from "../consolidation/entry-distill-windows.js"
@@ -766,6 +767,8 @@ type DistillWrite =
      * distillation gave it (`memory/fact-custom-fields.ts`). False for every other Space, whose commit is unchanged.
      */
     readonly customFields: boolean
+    /** Windows the quotes were taken from (`windowQuoteAnchors`); empty for a single-prompt or reused distillation. */
+    readonly anchors: readonly WindowQuoteAnchor[]
   }
   | { readonly kind: "retire" }
   /**
@@ -813,7 +816,9 @@ function windowedExtraction(
   return {
     fingerprint: windowedDistillationFingerprint(runs),
     extract: (maxCalls) =>
-      distillEntryWindows(scoped, engine.distiller, row.entry_id, runs, currentJobSignal(), maxCalls, engine.distiller.maxInflight),
+      distillEntryWindows(
+        scoped, engine.distiller, row.entry_id, runs, currentJobSignal(), maxCalls, engine.distiller.maxInflight, row.content ?? "",
+      ),
   }
 }
 
@@ -932,7 +937,7 @@ async function planDistill(engine: Engine, scoped: Engine, job: JobRow, row: Dis
     return { outcome: "unchanged", write: { kind: "settle", fingerprint } }
   }
   const contentHash = distillationContentHash(row.content ?? "")
-  const distilledWrite = (batch: DurableExtractionBatch): DistillWrite => {
+  const distilledWrite = (batch: DurableExtractionBatch, anchors: readonly WindowQuoteAnchor[] = []): DistillWrite => {
     const extracted = undatedDocumentBatch(document, row, developerBatch(developer, row, batch, eventText(input.event, Number.MAX_SAFE_INTEGER), row.conversation_review !== null && row.memory_output_language !== null))
     return {
       kind: "write", contentHash, fingerprint,
@@ -949,6 +954,7 @@ async function planDistill(engine: Engine, scoped: Engine, job: JobRow, row: Dis
       keepWithdrawn: developerApiEnabled(engine.env),
       keepEditHistory: developerApiEnabled(engine.env),
       customFields: developer && row.extraction_settings !== null && row.extraction_settings !== undefined,
+      anchors,
     }
   }
   // Developer API documents: a file with the same bytes as one already distilled in this Space (a copy, the same file
@@ -992,7 +998,7 @@ async function planDistill(engine: Engine, scoped: Engine, job: JobRow, row: Dis
     log.warn("distill.provider_failed", { entry_id: row.entry_id, reason: attempt.reason })
     throw sideStageProviderFailure("distill", attempt.reason, job.attempts)
   }
-  return { outcome: "distilled", write: distilledWrite(attempt.batch) }
+  return { outcome: "distilled", write: distilledWrite(attempt.batch, "anchors" in attempt ? attempt.anchors ?? [] : []) }
 }
 
 function attributedPersonal(attribution: EvoEventTag | undefined): boolean {
@@ -1059,6 +1065,7 @@ async function applyDistill(
     keepWithdrawn: write.keepWithdrawn,
     keepEditHistory: write.keepEditHistory,
     ...(write.customFields ? { customFields: "replace" as const } : {}),
+    anchors: write.anchors.map((anchor) => ({ ...anchor, entryId: row.entry_id, versionId: row.version_id })),
   })
   if (write.registerEntities) await registerFactEntities(tx, job.tenant, write.batch.facts)
   return { stale: false, currentVersionId, written }

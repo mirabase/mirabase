@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from "hono"
 import { z } from "zod"
 
-import { EngineError } from "../engine-error.js"
+import { EngineError, QUOTA_KINDS, type QuotaKind, type RateLimitKind } from "../engine-error.js"
 import { AuthBoundaryError } from "../access/auth/errors.js"
 import { API_KEY_TOKEN_PREFIX } from "../access/auth/index.js"
 import { authContentNarrowed } from "../access/space-access.js"
@@ -173,11 +173,13 @@ export const REMEDIATION_ACTIONS: Readonly<Record<string, string>> = {
   too_many_jobs: "wait_and_retry",
   merge_in_progress: "wait_for_job",
   snapshot_not_found: "check_identifier",
-  // Reads at a moment (`as_of`, `cloud-api/as-of.ts`): the moment is outside what is on record; the path a file had
+  // Reads at a moment (`as_of`, `cloud-api/as-of/`): the moment is outside what is on record; the path a file had
   // then cannot be derived, or the Space has too much history to rebuild a tree, and the entry is read by id instead.
   as_of_out_of_range: "choose_time_within_history",
   as_of_unresolved: "read_by_entry_id",
   as_of_history_too_large: "read_by_entry_id",
+  // A read with no state at a moment (`cloud-api/as-of/errors.ts`, `2026-12` contract only).
+  as_of_not_supported: "omit_as_of",
   snapshot_name_taken: "choose_another_name",
   too_many_snapshots: "delete_unused_snapshots",
   snapshot_too_large: "review_usage",
@@ -249,7 +251,15 @@ export function remediationFor(code: string, field?: string): Remediation | unde
 export const CONCURRENCY_LIMIT_MESSAGE_PREFIX = "too many concurrent"
 /** The hourly limit on task records per key (`TaskRecordLimitError` in `developer-limits.ts`), recognized the same way. */
 export const TASK_RECORD_LIMIT_MESSAGE_PREFIX = "too many task records"
-export type RateLimitKind = "request_rate" | "concurrency" | "task_records"
+export type { RateLimitKind } from "../engine-error.js"
+
+/**
+ * The kind of a 429 `rate_limited`: the field the error carries, else (an `errorBody` written by a middleware, which is
+ * not an `EngineError`) the message.
+ */
+export function rateLimitKindOf(error: unknown, message: string | undefined): RateLimitKind {
+  return error instanceof EngineError && error.limitKind !== undefined ? error.limitKind : rateLimitKind(message)
+}
 
 export function rateLimitKind(message: string | undefined): RateLimitKind {
   if (message?.startsWith(TASK_RECORD_LIMIT_MESSAGE_PREFIX) === true) return "task_records"
@@ -262,8 +272,12 @@ export function rateLimitKind(message: string | undefined): RateLimitKind {
  * "<Space|tenant> <quota> quota is exhausted…" (`usage-counters.ts`, `processing-contracts/quota-exceeded.ts`), which
  * is how they are recognized here; the `/v2` envelope adds `quota`. Unrecognized messages get none.
  */
-export const QUOTA_KINDS = ["writes", "storage_bytes", "model_tokens", "model_spend_micro_usd"] as const
-export type QuotaKind = (typeof QUOTA_KINDS)[number]
+export { QUOTA_KINDS, type QuotaKind } from "../engine-error.js"
+
+/** The quota of a 429 `quota_exceeded`: the field the error carries, else the message. */
+export function quotaKindOf(error: unknown, message: string | undefined): QuotaKind | undefined {
+  return error instanceof EngineError && error.quotaKind !== undefined ? error.quotaKind : quotaKind(message)
+}
 
 export function quotaKind(message: string | undefined): QuotaKind | undefined {
   const named = /^(?:Space|tenant) ([a-z_]+) quota is exhausted/u.exec(message ?? "")?.[1]
@@ -432,7 +446,7 @@ export function developerErrorRemediation(): MiddlewareHandler<CloudHonoEnv> {
     const reworded = code === "validation_error" && field !== undefined && message !== undefined
       ? { message: developerValidationMessage(message, field) }
       : {}
-    const limit = code === "rate_limited" ? { limit: rateLimitKind(message) } : {}
+    const limit = code === "rate_limited" ? { limit: rateLimitKindOf(context.error, message) } : {}
     // A failed capability check names the capability; `/v1` keeps its envelope.
     // RFC 6750 §3: a `/v2` 401 names its scheme. Not on the MCP paths: there a
     // Bearer challenge tells an MCP client to start OAuth discovery, which only exists where MCP OAuth is on, and that
@@ -448,7 +462,7 @@ export function developerErrorRemediation(): MiddlewareHandler<CloudHonoEnv> {
       required_capability: capability,
       message: `required capability is not granted: this credential lacks ${capability}`,
     }
-    const quota = code === "quota_exceeded" ? quotaKind(message) : undefined
+    const quota = code === "quota_exceeded" ? quotaKindOf(context.error, message) : undefined
     // The account's queue is full: queued count, limit, whether it is paused and the estimated time to drain
     // (`IngestBacklogError` in `usage-counters.ts`).
     // Narrowed credentials only learn that the limit is reached (`IngestBacklogError.forNarrowedCaller`).

@@ -1,4 +1,5 @@
 import { AsrHintsSchema, type AsrHints } from "../recognition/asr-hints.js"
+import { captureColumnsOfMetaSql } from "./original-size.js"
 import { recordGeneratedSources, type GeneratedSource } from "./generated-sources.js"
 import type { WriteActor } from "../authority/write-authority.js"
 import { recordChange } from "../change-feed/feed.js"
@@ -374,8 +375,8 @@ export async function writePreparedVersion(
   // Exactly one of the two columns is non-null; `captures_origin_ck` (migration 0030) enforces it.
   const origin = capture.origin
   await db.query(
-    `INSERT INTO captures (id, version_id, kind, l0_path, object_ref, meta, provenance)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    `INSERT INTO captures (id, version_id, kind, l0_path, object_ref, meta, provenance, size_bytes, media_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, ${captureColumnsOfMetaSql("$6::jsonb")})`,
     [
       capture.captureId,
       commit.version.id,

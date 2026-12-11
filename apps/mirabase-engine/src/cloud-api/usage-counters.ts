@@ -1,5 +1,6 @@
 import type { Queryable, Transaction } from "@mirabase/database"
 
+import { dropSpaceStorageCounter, releaseSpaceStorage, type StorageReleaseSite } from "../lifecycle/storage-usage.js"
 import { acquireAdvisoryXactLock } from "../db/advisory-lock.js"
 import type { DeveloperApiLimits } from "../developer-api/config.js"
 import { EngineError } from "../engine-error.js"
@@ -84,7 +85,7 @@ function assertAmount(amount: number): void {
 
 /** An exhausted quota is not fixed by retrying, so `retryable` is false and there is no `Retry-After`. */
 function quotaExceeded(scope: "Space" | "tenant", metric: UsageMetric): EngineError {
-  return new EngineError("quota_exceeded", 429, `${scope} ${metric} quota is exhausted`, undefined, false)
+  return new EngineError("quota_exceeded", 429, `${scope} ${metric} quota is exhausted`, undefined, false, undefined, undefined, { quotaKind: metric })
 }
 
 /**
@@ -174,14 +175,10 @@ async function readPlanInTransaction(tx: Transaction, tenantId: string): Promise
 export async function releaseStoredBytes(
   tx: Transaction,
   input: { readonly tenantId: string; readonly spaceId: string; readonly amount: number },
+  site: StorageReleaseSite,
 ): Promise<void> {
   assertAmount(input.amount)
-  await tx.query(
-    `UPDATE api_usage_counters
-        SET used = GREATEST(used - $3::bigint, 0), updated_at = now()
-      WHERE tenant = $1 AND space_id = $2 AND metric = 'storage_bytes' AND window_start = ${CUMULATIVE_WINDOW}`,
-    [input.tenantId, input.spaceId, input.amount],
-  )
+  await releaseSpaceStorage(tx, input, site)
 }
 
 /**
@@ -189,10 +186,7 @@ export async function releaseStoredBytes(
  * keep charging the account. The write count of the month stays: deleting and recreating must not reset it.
  */
 export async function dropSpaceStorageUsage(tx: Transaction, tenantId: string, spaceId: string): Promise<void> {
-  await tx.query(
-    "DELETE FROM api_usage_counters WHERE tenant = $1 AND space_id = $2 AND metric = 'storage_bytes'",
-    [tenantId, spaceId],
-  )
+  await dropSpaceStorageCounter(tx, tenantId, spaceId)
 }
 
 /**

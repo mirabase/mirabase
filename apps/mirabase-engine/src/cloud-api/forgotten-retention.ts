@@ -108,7 +108,7 @@ export type ForgottenRetentionOverdue = { readonly count: number; readonly tenan
 
 /** Forgotten memories more than `OVERDUE_GRACE_DAYS` past their erase time, across tenants. */
 export async function readOverdueForgotten(engine: Engine, retentionDays = forgottenRetentionDays(engine.env)): Promise<ForgottenRetentionOverdue> {
-  const row = (await runAcrossAllTenants("forgotten-memory-retention-overdue", () => engine.db.query<ForgottenRetentionOverdue>(
+  const row = (await runAcrossAllTenants("due-work-scan", () => engine.db.query<ForgottenRetentionOverdue>(
     OVERDUE_SQL, [retentionDays + OVERDUE_GRACE_DAYS],
   ))).rows[0]
   return row ?? { count: 0, tenants: 0, oldest_days: 0 }
@@ -159,7 +159,7 @@ export async function sweepExpiredForgottenMemories(
 ): Promise<number> {
   const days = input.retentionDays ?? forgottenRetentionDays(engine.env)
   // The record of a forget is the memory's own `forgotten` row (`recordForgotten`); its age is the forget's.
-  const expired = await runAcrossAllTenants("forgotten-memory-retention", () => engine.db.query<Expired>(DUE_SQL, [days, SWEEP_BATCH, PER_TENANT]))
+  const expired = await runAcrossAllTenants("retention-sweep", () => engine.db.query<Expired>(DUE_SQL, [days, SWEEP_BATCH, PER_TENANT]))
   let erased = 0
   if (expired.rows.length > 0) {
     const limits = resolveDeveloperLimits(engine.env)

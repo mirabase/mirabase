@@ -43,6 +43,7 @@ import { applyDelete, assertOwned, proposalBoundary, restoreEntryWithPath, RESTO
 import {
   assertIngestCapacity, assertTenantUsageRoom, chargeSpaceUsage, releaseStoredBytes,
 } from "./usage-counters.js"
+import { entryStoredBytes } from "../lifecycle/storage-usage.js"
 
 /**
  * Writes on `/v2/entries/{id}`. The order matches the header comment of `usage-counters.ts`: quota and backpressure
@@ -413,20 +414,7 @@ export async function reprocessEntryCommand(
  * without it was never charged and is not refunded.
  */
 export async function storedBytesOf(tx: Transaction, entryId: string): Promise<number> {
-  const row = (await tx.query<{ readonly bytes: string | number }>(
-    `SELECT COALESCE(sum(size), 0)::bigint AS bytes FROM (
-       SELECT DISTINCT ON (COALESCE(c.object_ref, c.l0_path))
-              CASE WHEN c.kind = 'url' AND c.meta ->> 'reserved_bytes' ~ '^[0-9]+$' THEN (c.meta ->> 'reserved_bytes')::bigint
-                   WHEN c.kind = 'url' THEN 0
-                   WHEN c.meta ->> 'size' ~ '^[0-9]+$' THEN (c.meta ->> 'size')::bigint ELSE 0 END AS size
-         FROM captures AS c
-         JOIN versions AS v ON v.id = c.version_id
-        WHERE v.entry_id = $1
-        ORDER BY COALESCE(c.object_ref, c.l0_path), c.id
-     ) AS origins`,
-    [entryId],
-  )).rows[0]
-  return Number(row?.bytes ?? 0)
+  return entryStoredBytes(tx, entryId)
 }
 
 /**
@@ -470,7 +458,7 @@ export async function purgeEntryCommand(
     const jobId = job.rows[0]?.id
     if (jobId === undefined) throw new EngineError("internal_error", 500, "purge has no job")
     if (firstRequest) {
-      await releaseStoredBytes(tx, { tenantId: auth.tenant_id, spaceId, amount: stored })
+      await releaseStoredBytes(tx, { tenantId: auth.tenant_id, spaceId, amount: stored }, "entry_purge")
       await recordGovernanceEvent(tx, scoped, auth, { action: "entry.purge", resourceKind: "entry", resourceId: entryId, spaceId })
     }
     const body: JobReceipt = { job_id: jobId }

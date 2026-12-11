@@ -71,7 +71,7 @@ export type LockOptions = {
 }
 
 export async function lexicalIndexStatus(db: Pick<Db, "query">): Promise<LexicalIndexStatus> {
-  const row = (await runAcrossAllTenants("lexical-index-status", () => db.query<{ readonly triggers: number; readonly flag: string | null; readonly cursor: string | null }>(
+  const row = (await runAcrossAllTenants("operator", () => db.query<{ readonly triggers: number; readonly flag: string | null; readonly cursor: string | null }>(
     `SELECT (SELECT count(*)::int FROM pg_trigger AS t
               JOIN pg_class AS owner ON owner.oid = t.tgrelid AND owner.relnamespace = current_schema()::regnamespace
               WHERE NOT t.tgisinternal
@@ -140,7 +140,7 @@ export async function enableLexicalIndex(
   db: Pick<Db, "query" | "transaction">,
   options: EnableOptions = {},
 ): Promise<{ readonly alreadyEnabled: boolean; readonly resumed: boolean; readonly chunks: number }> {
-  return runAcrossAllTenants("lexical-index-enable", async () => {
+  return runAcrossAllTenants("operator", async () => {
     const status = await lexicalIndexStatus(db)
     // 游标在、标记不在（有人手删了标记）不算开着：回填没做完，整张重建。
     if (status.triggers === 3 && status.flag === null && status.cursor === null) return { alreadyEnabled: true, resumed: false, chunks: 0 }
@@ -209,7 +209,7 @@ export async function enableLexicalIndex(
 
 /** 见文件头。 */
 export async function disableLexicalIndex(db: Pick<Db, "query" | "transaction">, options: LockOptions = {}): Promise<void> {
-  await runAcrossAllTenants("lexical-index-disable", async () => {
+  await runAcrossAllTenants("operator", async () => {
     const status = await lexicalIndexStatus(db)
     await boundedLockTransaction(db, "disable", options, async (tx) => {
       // 没有触发器就不删，也不在条目和块上拿 ACCESS EXCLUSIVE（读取不用排队）。

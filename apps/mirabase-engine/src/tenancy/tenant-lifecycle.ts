@@ -859,7 +859,7 @@ export async function processPendingTenantDeletionCleanupForWorker(
   engine: Engine,
   options: { readonly ledgerBatch?: number } = {},
 ): Promise<{ readonly processed: number; readonly failed: number }> {
-  const candidate = await runAcrossAllTenants("tenant-deletion-cleanup-worker", () =>
+  const candidate = await runAcrossAllTenants("tenant-lifecycle", () =>
     engine.db.query<{ readonly tenant: string }>(
       `SELECT lifecycle.tenant
          FROM tenant_lifecycle_state AS lifecycle

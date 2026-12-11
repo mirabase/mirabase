@@ -14,6 +14,7 @@ import type { ChunkHit } from "../chunk-hit.js"
 import { compactItemBlock, compactMemoryBlock, compactTaskMemoryBlock, renderCompactContext } from "./compact-render.js"
 import { needTerms } from "./coverage.js"
 import { asCardOrPointer, gradeDetail, markSuperseded, normalized, pointerCount, pointerSlots, WHOLE_TEXT, withoutRepeats, type EntryCard } from "./graded-detail.js"
+import { chooseByOrigin, ITEM_ORIGIN, originOf, type ItemOrigin, type ItemOriginMode, type WithItemOrigin } from "./item-origin.js"
 import { CONTEXT_SOURCES, ITEM_ORDER, reflowBudgets, type ContextPlan, type ContextSource, type SourceDemand, type SourceTable } from "./plan.js"
 import type { ChangeFact } from "./sources.js"
 import type { SkillSummary } from "./skill-index.js"
@@ -87,6 +88,8 @@ export type RoutedItem = {
   readonly newer_source?: string
   /** In-process only, never serialized: the passage a full item the budget bought was cut from (`graded-detail.ts`). */
   readonly [WHOLE_TEXT]?: string
+  /** In-process only, never serialized: the chunks and facts the item was packed from (`item-origin.ts`). */
+  readonly [ITEM_ORIGIN]?: ItemOrigin
 }
 
 /**
@@ -176,6 +179,8 @@ export type ComputedTableOption = {
 
 export type AssembleInput = {
   readonly plan: ContextPlan
+  /** `MIRABASE_CONTEXT_ITEM_ORIGIN` (`item-origin.ts`); absent is `off`, the first-sentence rule alone. */
+  readonly itemOrigin?: ItemOriginMode
   readonly task: string
   readonly packId: string
   /** Authorized hits, including table projections. */
@@ -517,6 +522,8 @@ type SourcePack = {
 type FactPassage = {
   readonly entryId: string
   readonly versionId: string
+  /** The chunks of the passage that carries the memory. */
+  readonly chunkIds: readonly string[]
   readonly sentence: string
   readonly memory: RoutedFactMemory
   /** Present when the hit is a knowledge item: the memory then carries its source counts. */
@@ -529,14 +536,15 @@ type FactPassage = {
  */
 function factPassagesOf(input: AssembleInput, hits: readonly ChunkHit[]): readonly FactPassage[] {
   if (input.factMemories === undefined || input.factMemories.size === 0) return []
-  return contextPassages(hits.filter((hit) => factMemoryOf(input, hit) !== undefined)).flatMap(({ hit, text }) => {
+  return contextPassages(hits.filter((hit) => factMemoryOf(input, hit) !== undefined)).flatMap(({ hit, text, chunkIds: merged }) => {
+    const chunkIds = merged ?? [hit.chunk_id]
     const memory = factMemoryOf(input, hit)
     const sentence = firstSentence(text)
     if (memory === undefined || sentence === "") return []
     const mark = input.knowledgeMarks?.get(hit.chunk_id)
     return [mark === undefined || mark.factId !== memory.id
-      ? { entryId: hit.entry_id, versionId: hit.version_id, sentence, memory }
-      : { entryId: hit.entry_id, versionId: hit.version_id, sentence, memory: { ...memory, sources: { files: mark.files, independent: mark.independent } }, knowledge: true }]
+      ? { entryId: hit.entry_id, versionId: hit.version_id, chunkIds, sentence, memory }
+      : { entryId: hit.entry_id, versionId: hit.version_id, chunkIds, sentence, memory: { ...memory, sources: { files: mark.files, independent: mark.independent } }, knowledge: true }]
   })
 }
 
@@ -544,23 +552,33 @@ function factPassagesOf(input: AssembleInput, hits: readonly ChunkHit[]): readon
  * Whether a packed passage shows text of a chunk at the place the task names. The pack keeps one hit per entry, so the
  * reason is read from the text: the passage contains the chunk's opening, or starts inside the chunk.
  */
-function showsPlacedChunk(item: ContextItem, placed: readonly ChunkHit[]): boolean {
+function showsPlacedChunk(item: ContextItem & WithItemOrigin, placed: readonly ChunkHit[], mode: ItemOriginMode): boolean {
   const opening = item.text.trimStart().slice(0, PLACED_PROBE_CHARS)
-  return placed.some((hit) => {
+  const origin = originOf(item)
+  return chooseByOrigin(mode, "placed", () => placed.some((hit) => {
     if (hit.entry_id !== item.entry_id || hit.version_id !== item.version_id) return false
     const head = hit.text.trimStart().slice(0, PLACED_PROBE_CHARS)
     return (head !== "" && item.text.includes(head)) || (opening !== "" && hit.text.includes(opening))
-  })
+  }), origin === undefined ? undefined : () => placed.some((hit) => origin.chunkIds.includes(hit.chunk_id)), (a, b) => a === b)
 }
 const PLACED_PROBE_CHARS = 32
 
 function routedItemOf(
-  input: AssembleInput, source: ContextSource, hits: ReadonlyMap<string, ChunkHit>, facts: readonly FactPassage[], item: ContextItem,
+  input: AssembleInput, source: ContextSource, hits: ReadonlyMap<string, ChunkHit>, facts: readonly FactPassage[], item: ContextItem & WithItemOrigin,
   placed: readonly ChunkHit[] = [],
 ): RoutedItem {
   const hit = hits.get(item.entry_id)
   const change = source === "changes" ? input.changes.get(item.entry_id) : undefined
-  const fact = facts.find((fact) => fact.entryId === item.entry_id && fact.versionId === item.version_id && item.text.includes(fact.sentence))
+  const origin = originOf(item)
+  const mode = input.itemOrigin ?? "off"
+  const fact = chooseByOrigin(
+    mode,
+    "fact_memory",
+    () => facts.find((fact) => fact.entryId === item.entry_id && fact.versionId === item.version_id && item.text.includes(fact.sentence)),
+    origin === undefined ? undefined : () => facts.find((fact) => fact.entryId === item.entry_id && fact.versionId === item.version_id
+      && fact.chunkIds.some((id) => origin.chunkIds.includes(id))),
+    (a, b) => a?.memory.id === b?.memory.id,
+  )
   const memory = fact?.memory
   const ended = memory !== undefined && input.endedMemoryIds?.has(memory.id) === true && !item.flags.some((flag) => flag.type === "stale")
   const duplicate = input.duplicates?.get(item.entry_id)
@@ -580,7 +598,8 @@ function routedItemOf(
     ...(change === undefined ? {} : { change }),
     ...(memory === undefined ? {} : { memory }),
     detail: "full", selected_by: fact?.knowledge === true ? "knowledge"
-      : placed.length > 0 && showsPlacedChunk(item, placed) ? "position" : reasonOf(input, source, hit),
+      : placed.length > 0 && showsPlacedChunk(item, placed, mode) ? "position" : reasonOf(input, source, hit),
+    ...(origin === undefined ? {} : { [ITEM_ORIGIN]: origin }),
   }
 }
 

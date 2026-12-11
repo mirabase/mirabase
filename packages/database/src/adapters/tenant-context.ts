@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import type { Db } from "../ports/database.js"
-import { assertSafeTenant, type TenantScope } from "../domain/tenant-scope.js"
+import { assertSafeTenant, type AllTenantsReason, type TenantScope } from "../domain/tenant-scope.js"
 
 const storage = new AsyncLocalStorage<TenantScope>()
 
@@ -26,9 +26,10 @@ export function runInTenantScope<T>(tenant: string, run: () => T): T {
 
 /**
  * Runs a function in the all-tenants scope. Keep call sites few and each one justified: this is the only opening in
- * row-level security.
+ * row-level security. `reason` is one of `ALL_TENANTS_REASONS`, and every call site outside tests is listed in the
+ * pinned call-site inventory (see there).
  */
-export function runAcrossAllTenants<T>(reason: string, run: () => T): T {
+export function runAcrossAllTenants<T>(reason: AllTenantsReason, run: () => T): T {
   return storage.run({ kind: "all", reason }, run)
 }
 

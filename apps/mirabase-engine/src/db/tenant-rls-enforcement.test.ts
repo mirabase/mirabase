@@ -24,7 +24,7 @@ async function currentSchemaOf(db: Db): Promise<string> {
 }
 
 async function seedTwoTenants(db: Db): Promise<void> {
-  await runAcrossAllTenants("test-seed", () =>
+  await runAcrossAllTenants("test-fixture", () =>
     db.query(
       // `tier` and `write_intent` use the default knowledge pair; the CHECK from migration 0006 requires them to match.
       `INSERT INTO entries (id, tenant, input_hash, source_type, tier, write_intent)
@@ -72,7 +72,7 @@ test("an UPDATE without a tenant filter cannot change another tenant's rows", as
       db.query("UPDATE entries SET source_type = 'hacked'"),
     )
 
-    const after = await runAcrossAllTenants("test-assert", () =>
+    const after = await runAcrossAllTenants("test-fixture", () =>
       db.query<{ readonly id: string; readonly source_type: string }>(
         "SELECT id, source_type FROM entries ORDER BY id",
       ),
@@ -95,7 +95,7 @@ test("a DELETE without a tenant filter cannot delete another tenant's rows", asy
       db.query("DELETE FROM entries WHERE id = 'e-bob'"),
     )
 
-    const survivors = await runAcrossAllTenants("test-assert", () =>
+    const survivors = await runAcrossAllTenants("test-fixture", () =>
       db.query<{ readonly id: string }>("SELECT id FROM entries ORDER BY id"),
     )
     expect(survivors.rows.map((row) => row.id)).toEqual(["e-alice", "e-bob"])
@@ -125,7 +125,7 @@ test("a child table without a tenant column is protected through its parent", as
   const db = await openDb()
   try {
     await seedTwoTenants(db)
-    await runAcrossAllTenants("test-seed", () =>
+    await runAcrossAllTenants("test-fixture", () =>
       db.query(
         `INSERT INTO versions (id, entry_id, status)
          VALUES ('v-alice', 'e-alice', 'published'), ('v-bob', 'e-bob', 'published')`,
@@ -158,7 +158,7 @@ test("a connection without a declared scope sees no rows", async () => {
       expect(nothing.rows).toEqual([])
 
       // The tables are not empty: an explicit cross-tenant scope sees both rows.
-      const both = await runAcrossAllTenants("test-assert", () =>
+      const both = await runAcrossAllTenants("test-fixture", () =>
         unscoped.query<{ readonly id: string }>("SELECT id FROM entries ORDER BY id"),
       )
       expect(both.rows.map((row) => row.id)).toEqual(["e-alice", "e-bob"])
@@ -175,7 +175,7 @@ test("the same query leaks once the policy is disabled", async () => {
   try {
     await seedTwoTenants(db)
 
-    await runAcrossAllTenants("test-mutation", () =>
+    await runAcrossAllTenants("test-fixture", () =>
       db.query("ALTER TABLE entries DISABLE ROW LEVEL SECURITY"),
     )
 

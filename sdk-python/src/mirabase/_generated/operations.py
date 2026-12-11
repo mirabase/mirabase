@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-# spec sha256 c040b1139d0f97605657f78e871f5c87c4f3f5cef92e4ffbe0340503213d2f70
+# spec sha256 a6db43f27cfdac980ef63894c01ac6ad7456b283847a66524525c115bba4a3de
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -920,7 +920,7 @@ class DeveloperOperations:
         return self._send(OPERATIONS["Memories_provenance"], path_params={"memory_id": memory_id}, query={}, headers={}, options=options)
 
     def memories_read(self, *, memory_id: types.Id, as_of: str | None = None, options: RequestOptions | None = None) -> types.Memory:
-        """Read one memory. A distilled fact's id contains `:`, so percent-encode it in the path. A memory you cannot see returns 404 `not_found`, the same as one that does not exist. With `as_of` the memory is read as it stood at that moment, by the rules of the list (the response carries `Mirabase-As-Of`); one that was not held then returns 404, and an account memory returns 422. Needs `knowledge:read`.
+        """Read one memory. A distilled fact's id contains `:`, so percent-encode it in the path. A memory you cannot see returns 404 `not_found`, the same as one that does not exist. With `as_of` the memory is read as it stood at that moment, by the rules of the list (the response carries `Mirabase-As-Of`); one that was not held then returns 404, and an account memory returns 422 (`as_of_not_supported` under the `2026-12` contract of reads at a moment, `validation_error` before). Needs `knowledge:read`.
         
         `GET /v2/memories/{memory_id}`
         """

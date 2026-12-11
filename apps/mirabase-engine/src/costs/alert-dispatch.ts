@@ -104,7 +104,7 @@ export async function dispatchCostAlerts(input: {
   })
   if (report.alerts.length > 0) {
     const keys = report.alerts.map((alert) => alert.key)
-    await runAcrossAllTenants("cost-alert-record", () => input.db.transaction(async (tx) => {
+    await runAcrossAllTenants("due-work-scan", () => input.db.transaction(async (tx) => {
       await tx.query(
         `INSERT INTO cost_alert_notifications (alert_key, day, severity, detail, created_at)
          SELECT item.alert_key, $2::date, item.severity, item.detail, $3::timestamptz
@@ -135,7 +135,7 @@ async function deliverChannel(
   generatedAt: string,
 ): Promise<readonly CostAlert[]> {
   const at = now.toISOString()
-  const claimed = await runAcrossAllTenants("cost-alert-claim", () => db.transaction(async (tx) => {
+  const claimed = await runAcrossAllTenants("work-queue", () => db.transaction(async (tx) => {
     // The cooldown check and the claim share one lock, so two concurrent replicas send at most one digest in the
     // window.
     await acquireAdvisoryXactLock(tx, ["cost-alert-channel", channel.name])
@@ -177,13 +177,13 @@ async function deliverChannel(
     log.error("cost_alerts.notify_failed", { channel: channel.name, alerts: alerts.length, abandoned }, error)
     return []
   }
-  await runAcrossAllTenants("cost-alert-delivered", () => db.query(
+  await runAcrossAllTenants("work-queue", () => db.query(
     `UPDATE cost_alert_deliveries SET delivered_at = $3::timestamptz
       WHERE channel = $1 AND (alert_key, day) IN (SELECT * FROM unnest($2::text[], $4::date[]))`,
     [channel.name, claimed.map((row) => row.alert_key), at, claimed.map((row) => row.day)],
   ))
   // The 0119 column keeps its meaning: the alert reached at least one channel.
-  await runAcrossAllTenants("cost-alert-notice-delivered", () => db.query(
+  await runAcrossAllTenants("work-queue", () => db.query(
     `UPDATE cost_alert_notifications SET delivered_at = $2::timestamptz
       WHERE delivered_at IS NULL AND (alert_key, day) IN (SELECT * FROM unnest($1::text[], $3::date[]))`,
     [claimed.map((row) => row.alert_key), at, claimed.map((row) => row.day)],
@@ -194,7 +194,7 @@ async function deliverChannel(
 
 /** Deletes alerts older than 400 days, the ledger retention. Delivery rows cascade. */
 export async function sweepExpiredCostAlerts(db: Db): Promise<number> {
-  return runAcrossAllTenants("cost-alert-retention", async () => (await db.query<{ readonly alert_key: string }>(
+  return runAcrossAllTenants("retention-sweep", async () => (await db.query<{ readonly alert_key: string }>(
     "DELETE FROM cost_alert_notifications WHERE created_at < now() - interval '400 days' RETURNING alert_key",
   )).rows.length)
 }

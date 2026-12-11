@@ -18,6 +18,8 @@ import { readDreamJob } from "../memory-dreams.js"
 import { developerFailure, type DeveloperFailure } from "./developer-failure.js"
 import { ParsedSummarySchema } from "./developer-parsed.js"
 import { entryVisibility, liveEntryClauses } from "../../entries/entry-store.js"
+import { captureSizeSql, captureMediaTypeSql } from "../../entries/original-size.js"
+import { errorCodeOf } from "../../processing-contracts/error-code.js"
 
 /**
  * The `/v2` entry shape. The source is an entry plus immutable versions; `file` and `memory` appear as needed and
@@ -235,7 +237,7 @@ const ENTRY_COLUMNS = (principal: number): string => `
        EXISTS (SELECT 1 FROM entry_fresh_text AS fresh
                 WHERE fresh.entry_id = e.id AND fresh.version_id = e.latest_version_id) AS searchable,
        e.memory_kind, e.memory_scope, e.memory_pinned, e.memory_exclude,
-       cap.kind AS capture_kind, cap.meta ->> 'mime' AS mime, (cap.meta ->> 'size')::bigint AS size,
+       cap.kind AS capture_kind, ${captureMediaTypeSql("cap")} AS mime, ${captureSizeSql("cap")} AS size,
        cap.meta ->> 'mirabase.mode' AS file_mode, e.labels, e.occurred_at, e.source_type, e.canonical_url, e.summary, v.created_at AS version_created_at, e.created_at, e.updated_at,
        node.name, located.path,
        ${spaceAccessRoleExpression("l", `$${String(principal)}`)} AS access_role`
@@ -479,8 +481,8 @@ function jobStatus(status: string): JobStatus {
   }
 }
 
-function errorCodeOf(message: string): string {
-  return /^([a-z][a-z0-9_]*):/iu.exec(message)?.[1] ?? "job_failed"
+function failureCodeOf(message: string): string {
+  return errorCodeOf({ message }, "job_failed")
 }
 
 /**
@@ -540,7 +542,7 @@ export async function readDeveloperJob(
     stage: chain === undefined ? row.stage : (row.chain_stage ?? row.stage),
     entry_id: row.entry_id,
     version_id: row.version_id,
-    ...(status === "failed" ? failure(errorCodeOf(message ?? ""), message) : {}),
+    ...(status === "failed" ? failure(failureCodeOf(message ?? ""), message) : {}),
     ...(memory === undefined ? {} : { memory }),
     created_at: row.created_at,
     updated_at: row.updated_at,

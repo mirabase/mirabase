@@ -121,3 +121,26 @@ test("takeover during delivery: the receiver gets the same delivery_id twice (at
   const records = await first.admin.query<{ attempt: number; outcome: string }>("SELECT attempt, outcome FROM webhook_deliveries WHERE webhook_id = $1", [hook.id])
   expect(records.rows).toEqual([{ attempt: 1, outcome: "delivered" }])
 })
+
+test("a webhook rebound to another key while a delivery ran is not disabled by the reason found on the old key", async () => {
+  const hook = await hookWithPendingEvents()
+  const leased = await claimWebhook(first.engine.db)
+  if (leased === undefined) throw new Error("no claim")
+  // What a rotation with MIRABASE_ROTATION_REBINDS_WORK=on (or a team settlement) does between the credential check and
+  // the outcome: the old key is revoked and the webhook moves to the replacement.
+  const replacement = await first.seedKey({ principalId: "principal-alice" })
+  await first.admin.query("UPDATE api_keys SET revoked_at = clock_timestamp() WHERE id = $1", [leased.key_id])
+  await first.admin.query("UPDATE webhooks SET key_id = $2 WHERE id = $1", [hook.id, replacement.id])
+
+  expect(await recordWebhookOutcome(first.engine.db, leased, { kind: "disabled", reason: "credential_revoked" })).toBe(false)
+  const row = await first.admin.query<{ status: string; lease_token: string | null; due: boolean }>(
+    "SELECT status, lease_token, next_attempt_at <= now() AS due FROM webhooks WHERE id = $1", [hook.id])
+  expect(row.rows).toEqual([{ status: "active", lease_token: null, due: true }])
+
+  // Still bound to the key it was claimed with: the reason holds and the webhook is disabled.
+  const again = await claimWebhook(first.engine.db)
+  if (again === undefined) throw new Error("no second claim")
+  expect(again.key_id).toBe(replacement.id)
+  expect(await recordWebhookOutcome(first.engine.db, again, { kind: "disabled", reason: "credential_revoked" })).toBe(true)
+  expect((await first.admin.query("SELECT status FROM webhooks WHERE id = $1", [hook.id])).rows).toEqual([{ status: "disabled" }])
+})

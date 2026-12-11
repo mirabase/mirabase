@@ -76,7 +76,7 @@ export function modelQuotas(limits: DeveloperApiLimits, plan: DeveloperPlan): Pl
  * scope. The lookup key is the tenant id and only an enum is returned.
  */
 export async function readTenantPlan(db: Queryable, tenantId: string): Promise<DeveloperPlan> {
-  const row = (await runAcrossAllTenants("developer-plan-read", () =>
+  const row = (await runAcrossAllTenants("identity-lookup", () =>
     db.query<{ readonly plan: string }>(`SELECT ${tenantPlanSql("$1")} AS plan`, [tenantId]))).rows[0]
   return isDeveloperPlan(row?.plan) ? row.plan : "standard"
 }

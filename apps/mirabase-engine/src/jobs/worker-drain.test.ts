@@ -85,7 +85,7 @@ const NO_SIDE_WORK = {
 } as const
 
 function admin(engine: Engine): Queryable {
-  return bindDbToScope(engine.db, { kind: "all", reason: "worker-drain-test" })
+  return bindDbToScope(engine.db, { kind: "all", reason: "test-fixture" })
 }
 
 afterEach(async () => {

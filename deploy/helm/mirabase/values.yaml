@@ -130,7 +130,7 @@ worker:
 embeddings:
   enabled: false
   # The same images, pinned by digest, as compose.quickstart.yml.
-  image: ghcr.io/ggml-org/llama.cpp:server@sha256:6b0fd6310fcc703a1a28159848a4c34f4342b739c0bbe3d6ad681ed9b561faca
+  image: ghcr.io/ggml-org/llama.cpp:server@sha256:a43fd2e2f8bb0caf7cf5ba80cbd017e4ba350ee72cfa91dcde8777b6950b444b
   fetchImage: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
   modelUrl: ""
   resources:

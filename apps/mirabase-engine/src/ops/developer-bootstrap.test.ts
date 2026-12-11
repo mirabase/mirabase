@@ -63,7 +63,7 @@ test("the process fallback tenant cannot be opened as a tenant", async () => {
   const reserved = bindDbToScope(fixture.engine.db, { kind: "tenant", tenant: "tenant_local" })
   await expect(bootstrapDeveloperTenant(reserved, { ...INPUT, tenantId: "tenant_local" }))
     .rejects.toMatchObject({ code: "validation_error", status: 422, field: "tenant" })
-  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "reserved-tenant-test" })
+  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
   expect((await admin.query("SELECT 1 FROM principals WHERE tenant = 'tenant_local'")).rows).toEqual([])
 })
 

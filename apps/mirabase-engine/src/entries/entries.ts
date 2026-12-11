@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import { isForgottenThroughApi } from "../memory/provenance.js"
 import { z } from "zod"
 import { recordChange } from "../change-feed/feed.js"
@@ -706,7 +707,7 @@ export async function restoreEntryInTransaction(
   const needsReprocess = current.deletion_status !== "cleanup_pending" && current.latest_version_id !== null
   if (needsReprocess && current.latest_version_id !== null) {
     await tx.query(
-      "UPDATE versions SET status = 'accepted', error = NULL, updated_at = now() WHERE id = $1",
+      `UPDATE versions SET status = 'accepted', error = NULL${errorColumnsSql("NULL", "versions")}, updated_at = now() WHERE id = $1`,
       [current.latest_version_id],
     )
     // As in `retryEntry`, old jobs in 'failed' or 'not_configured' are marked dead. A 'not_configured' job still

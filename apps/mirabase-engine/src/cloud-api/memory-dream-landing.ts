@@ -483,7 +483,7 @@ const LOST_KEEPER_BATCH = 50
  * restores the keeper, and the merge stands as it was.
  */
 async function findLostKeepers(engine: Engine, limit: number): Promise<readonly LostKeeperLink[]> {
-  return runAcrossAllTenants("memory-lost-keepers", async () => (await engine.db.query<LostKeeperLink>(
+  return runAcrossAllTenants("due-work-scan", async () => (await engine.db.query<LostKeeperLink>(
     `SELECT link.tenant, link.space_id, link.cell, link.fact_id, link.target_fact_id, link.dream_run_id
        FROM memory_fact_links AS link
        JOIN facts AS closed ON closed.tenant = link.tenant AND closed.id = link.fact_id

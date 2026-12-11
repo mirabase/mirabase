@@ -47,6 +47,11 @@ export function mcpConnectionRevokeSql(): string {
   return schemaBuild().accountSql.MCP_CONNECTION_REVOKE_SQL
 }
 
+/** Expression: an `api_keys` row is a managed credential's key (`kind <> 'static'` on the hosted schema, FALSE on the open one). */
+export function managedKeySql(): string {
+  return schemaBuild().accountSql.MANAGED_KEY_SQL
+}
+
 /** Closed accounts in the cost inputs (`costs/cost-facts.ts`): leaves out tenants whose usage was folded at closure. */
 export function closedAccountNotFoldedSql(): string {
   return schemaBuild().accountSql.CLOSED_ACCOUNT_NOT_FOLDED_SQL

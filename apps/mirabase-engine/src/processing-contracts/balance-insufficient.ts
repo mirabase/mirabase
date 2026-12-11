@@ -74,6 +74,17 @@ function spendCapMessage(cap: SpendCap, operation: string): string {
 export const BALANCE_PARKED_PREFIX = "balance_insufficient:"
 
 /**
+ * The condition "this queued job is parked for want of balance", for the statements that wake such jobs
+ *. One definition, so
+ * the wake condition follows how a park is recorded. `prefixParam` is the placeholder bound to
+ * `BALANCE_PARKED_PREFIX`; `alias` the `jobs` row, when the statement names one.
+ */
+export function balanceParkedSql(prefixParam: string, alias?: string): string {
+  const column = (name: string): string => alias === undefined ? name : `${alias}.${name}`
+  return `starts_with(${column("error")}, ${prefixParam})`
+}
+
+/**
  * How long a job parked for balance waits before it tries again by itself (`jobs/transitions.ts` `parkForBalance`). A
  * credit wakes it sooner, but only while `run_after` is still exactly
  * `updated_at` plus this: an operator who deferred the job afterwards keeps the time they set.

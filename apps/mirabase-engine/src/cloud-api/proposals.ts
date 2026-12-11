@@ -31,6 +31,7 @@ import { documentReview } from "./document-review.js"
 import type { ConversationReview } from "../entries/entry-create.js"
 import { assertIngestCapacity, assertTenantUsageRoom, chargeSpaceUsage } from "./usage-counters.js"
 import { diffVersions, type VersionDiff } from "./version-diff.js"
+import { captureSizeSql, captureMediaTypeSql } from "../entries/original-size.js"
 
 /**
  * Proposals on `/v2`. When an agent in `proposal` mode edits a file of someone else with `Prefer: handling=proposal`,
@@ -192,7 +193,7 @@ function storedStatus(status: DevProposalStatus): string {
 const PROPOSAL_COLUMNS = `
   p.id, e.collection_id AS space_id, p.entry_id, p.status, p.base_version_id, p.proposed_version_id, p.accepted_version_id,
   p.actor_kind, p.actor_ref, p.handled_by, p.created_at::text AS created_at, p.handled_at::text AS handled_at,
-  pv.original_sha256 AS sha256, pcap.meta ->> 'mime' AS mime, pcap.kind AS capture_kind, pcap.meta ->> 'size' AS size`
+  pv.original_sha256 AS sha256, ${captureMediaTypeSql("pcap")} AS mime, pcap.kind AS capture_kind, ${captureSizeSql("pcap")}::text AS size`
 
 const PROPOSED_VERSION_JOIN = `
   JOIN versions AS pv ON pv.id = p.proposed_version_id

@@ -22,12 +22,13 @@ import { readEntryUrls } from "../../entries/entry-urls.js"
 import { readEntryPaths, type EntryPath } from "../../paths/resolve.js"
 import { readEntryDuplicates } from "../entry-duplicates.js"
 import { aggregateIntent, aggregateText, COMPUTED_TABLE_MARKER } from "../../tables/aggregate.js"
-import { mergeHitExplains, type ExplainPlan, type ExplainRecorder, type HitExplain } from "../retrieval-explain.js"
+import { mergeHitExplains, type ExplainOrigin, type ExplainPlan, type ExplainRecorder, type HitExplain } from "../retrieval-explain.js"
 import { carriedFactMemories } from "../carried-facts.js"
 import { interleaveClauseHits, taskClauses } from "./task-clauses.js"
 import { taskLexicalCoverage } from "./task-coverage.js"
 import { contextPassages, firstSentence } from "../context-passages.js"
 import { WHOLE_TEXT, wholeTextOf, withoutWholeTextWhereMasked } from "./graded-detail.js"
+import { chooseByOrigin, contextItemOriginMode, ITEM_ORIGIN, originOf, sameIds, type ItemOrigin, type ItemOriginMode } from "./item-origin.js"
 import { applyAfterRetrieveHooks } from "./after-retrieve.js"
 import { buildEvidenceLedger, parseQueryIntent } from "../evidence-ledger.js"
 import { evidenceSelection, plannedWindowEvidence, recentEvidenceCandidates, type EvidenceRead } from "../evidence-read.js"
@@ -38,7 +39,9 @@ import { RECENCY_TOPIC_BAND, sameSubject } from "../recency.js"
 import { freshKey, freshTextBranch, settledFreshHits, withFreshTail, type FreshTextAuthority, type FreshTextHit } from "../fresh-text.js"
 import { directiveMode, freshTailEnabled, standingContextEnabled, taskMemoryEnabled } from "../../memory/capability-switches.js"
 import { maskItemsByDirectives, readDirectives } from "../directive-masking.js"
-import { agentStartMemoryView, readVisibleMemories, type VisibleMemories } from "../memory-fusion-read.js"
+import {
+  agentStartMemoryView, contextMemoryReadLimit, deliveredMemoryIds, deliveredViewStillHeld, readVisibleMemories, type VisibleMemories,
+} from "../memory-fusion-read.js"
 import { referenceCenterFor, taskMemoriesOf, taskMemoriesStillHeld, type TaskMemoryRead } from "../applicable-memory-read.js"
 import { rehydrateAuthorizedRecallCandidates, type RecallAuthorityBoundary } from "../recall-authority.js"
 import { ftsBranch, type CandidateRef } from "../recall-candidates.js"
@@ -171,9 +174,9 @@ export type ContextRouteResult = {
    * In-process only: when dreaming is on, the `/v2` handlers record them as served. Fresh-buffer items have no fact
    * projection and are not included.
    */
-  readonly servedFactIds: (items: readonly { readonly entry_id: string; readonly version_id: string; readonly text: string; readonly freshness?: string; readonly [WHOLE_TEXT]?: string }[]) => readonly string[]
+  readonly servedFactIds: (items: readonly { readonly entry_id: string; readonly version_id: string; readonly text: string; readonly freshness?: string; readonly [WHOLE_TEXT]?: string; readonly [ITEM_ORIGIN]?: ItemOrigin }[]) => readonly string[]
   /** Present only when the request set `explain`: how each returned item came about, in the order of the input. */
-  readonly explainItems?: (items: readonly Pick<RoutedItem, "entry_id" | "version_id" | "text" | "freshness" | typeof WHOLE_TEXT>[]) => readonly HitExplain[]
+  readonly explainItems?: (items: readonly Pick<RoutedItem, "entry_id" | "version_id" | "text" | "freshness" | typeof WHOLE_TEXT | typeof ITEM_ORIGIN>[]) => readonly HitExplain[]
 }
 
 /**
@@ -187,6 +190,7 @@ export function explainRoutedItems(
   recorder: ExplainRecorder,
   hits: readonly ChunkHit[],
   fresh: readonly FreshTextHit[],
+  mode: ItemOriginMode = "off",
 ): NonNullable<ContextRouteResult["explainItems"]> {
   const passages = contextPassages(hits).map(({ hit, text }) => ({ hit, sentence: firstSentence(text) }))
   const freshRank = new Map(fresh.map((hit, index) => [entryKey(hit.entryId, hit.versionId), index + 1]))
@@ -196,10 +200,19 @@ export function explainRoutedItems(
       return { found_by: rank === undefined ? [] : [{ branch: "fresh_buffer", rank }] }
     }
     const sameVersion = passages.filter(({ hit }) => hit.entry_id === item.entry_id && hit.version_id === item.version_id)
-    const matched = sameVersion.filter(({ sentence }) => sentence !== "" && wholeTextOf(item).includes(sentence))
-    const parts = (matched.length > 0 ? matched : sameVersion).flatMap(({ hit }) => recorder.hit(hit.chunk_id) ?? [])
+    const origin = originOf(item)
+    const chunks = chooseByOrigin(mode, "explain", () => {
+      const matched = sameVersion.filter(({ sentence }) => sentence !== "" && wholeTextOf(item).includes(sentence))
+      return (matched.length > 0 ? matched : sameVersion).map(({ hit }) => hit.chunk_id)
+    }, origin === undefined ? undefined : () => {
+      const matched = hits.filter((hit) => hit.version_id === item.version_id && origin.chunkIds.includes(hit.chunk_id))
+      return (matched.length > 0 ? matched : sameVersion.map(({ hit }) => hit)).map((hit) => hit.chunk_id)
+    }, sameIds)
+    const parts = [...new Set(chunks)].flatMap((chunkId) => recorder.hit(chunkId) ?? [])
     const merged = mergeHitExplains(parts) ?? { found_by: [] }
-    return item.text.startsWith(COMPUTED_TABLE_MARKER) ? { ...merged, computed_table: true } : merged
+    const computed = item.text.startsWith(COMPUTED_TABLE_MARKER) ? { ...merged, computed_table: true as const } : merged
+    // The origin is shown only once it decides (`on`): in `shadow` the response stays as before.
+    return mode === "on" && origin !== undefined ? { ...computed, origin: explainOriginOf(origin) } : computed
   })
 }
 
@@ -211,19 +224,33 @@ export function explainRoutedItems(
  * first sentence, and the memory attached to it is in the response all the same. Fresh-buffer items have no fact
  * projection.
  */
-export function servedFactsOf(hits: readonly ChunkHit[], attached?: ReadonlyMap<string, string>): ContextRouteResult["servedFactIds"] {
+export function servedFactsOf(
+  hits: readonly ChunkHit[],
+  attached?: ReadonlyMap<string, string>,
+  mode: ItemOriginMode = "off",
+): ContextRouteResult["servedFactIds"] {
   // `attached`: chunk id to the distilled memory returned on the item (evidence read path). Its text is in the
   // response, so it counts as served too.
   const factsOf = (hit: ChunkHit): readonly string[] => {
     const extra = attached?.get(hit.chunk_id)
     return [...new Set([...(hit.projection?.kind === "fact" ? [hit.projection.fact_id] : []), ...(extra === undefined ? [] : [extra])])]
   }
-  const passages = contextPassages(hits.filter((hit) => factsOf(hit).length > 0))
-  return (items) => [...new Set(passages.flatMap(({ hit, text }) => {
-    const sentence = firstSentence(text)
-    return sentence !== "" && items.some((item) => item.freshness === undefined && item.entry_id === hit.entry_id
-      && item.version_id === hit.version_id && wholeTextOf(item).includes(sentence)) ? factsOf(hit) : []
+  const carrying = hits.filter((hit) => factsOf(hit).length > 0)
+  const passages = contextPassages(carrying).map(({ hit, text }) => ({ hit, sentence: firstSentence(text) }))
+  const bySentence = (item: ServedItem): readonly string[] => item.freshness !== undefined ? [] : passages.flatMap(({ hit, sentence }) =>
+    sentence !== "" && item.entry_id === hit.entry_id && item.version_id === hit.version_id && wholeTextOf(item).includes(sentence) ? factsOf(hit) : [])
+  const byOrigin = (item: ServedItem, origin: ItemOrigin): readonly string[] => item.freshness !== undefined ? []
+    : carrying.flatMap((hit) => hit.version_id === item.version_id && origin.chunkIds.includes(hit.chunk_id) ? factsOf(hit) : [])
+  return (items) => [...new Set(items.flatMap((item) => {
+    const origin = originOf(item)
+    return chooseByOrigin(mode, "served_facts", () => bySentence(item), origin === undefined ? undefined : () => byOrigin(item, origin), sameIds)
   }))]
+}
+
+type ServedItem = Parameters<ContextRouteResult["servedFactIds"]>[0][number]
+
+function explainOriginOf(origin: ItemOrigin): ExplainOrigin {
+  return { chunk_ids: [...origin.chunkIds], ...(origin.textOffset === undefined ? {} : { text_offset: { ...origin.textOffset } }) }
 }
 
 /**
@@ -664,7 +691,7 @@ export async function routeContext(
   const memoryOn = rulePlan.sources.has("memory") && request.memoryView !== false && request.asOf === undefined
   const taskMemoryOn = memoryOn && taskMemoryEnabled(engine.env)
   const visibleRead = memoryOn && (taskMemoryOn || planning === undefined)
-    ? timePhase("context.memory", () => readVisibleMemories(engine, auth, allowedSpaces))
+    ? timePhase("context.memory", () => readVisibleMemories(engine, auth, allowedSpaces, { limit: contextMemoryReadLimit(engine.env) }))
     : undefined
   const memoryRead = planning === undefined && visibleRead !== undefined
     ? visibleRead.then((visible) => agentStartMemoryView(visible, rulePlan.budgets.memory))
@@ -1047,7 +1074,7 @@ async function finishContextPack(input: {
       ? timePhase("context.directives", () => readDirectives(engine, input.filter, [...final.map((hit) => hit.entry_id), ...fresh.map((hit) => hit.entryId)]))
       : Promise.resolve([]),
     plan.sources.has("memory") && request.memoryView !== false && request.asOf === undefined
-      ? input.memoryRead ?? (input.visibleRead ?? timePhase("context.memory", () => readVisibleMemories(engine, auth, allowedSpaces)))
+      ? input.memoryRead ?? (input.visibleRead ?? timePhase("context.memory", () => readVisibleMemories(engine, auth, allowedSpaces, { limit: contextMemoryReadLimit(engine.env) })))
         .then((visible) => agentStartMemoryView(visible, plan.budgets.memory))
       : Promise.resolve(undefined),
     plan.sources.has("memory") ? input.taskMemoryRead ?? Promise.resolve(undefined) : Promise.resolve(undefined),
@@ -1160,8 +1187,9 @@ async function finishContextPack(input: {
       if (date !== undefined) explain.reorderedByDate(hit.chunk_id, date)
     })
   }
+  const itemOrigin = contextItemOriginMode(engine.env)
   const assembleInput: AssembleInput = {
-    plan, task, packId: traceId, hits: ordered, statedDates,
+    plan, task, packId: traceId, hits: ordered, statedDates, itemOrigin,
     taskChunkIds: taskChunks,
     pinnedChunkIds: new Set(input.pinned.map((ref) => ref.chunkId)),
     namedEntryIds: new Set(input.named.map((ref) => ref.entryId)),
@@ -1193,8 +1221,8 @@ async function finishContextPack(input: {
       plan: packPlan, packId: traceId, context,
       finalCheck: () => confirmStillAuthorized({ engine, auth, request, allowedSpaces, filter, authority, boundary, refs, context, fresh, memoryView, plan: packPlan }),
       standingEntries: input.standingEntries,
-      servedFactIds: servedFactsOf(knowledgeProjected, factMemories === undefined ? undefined : new Map([...factMemories].map(([chunkId, memory]) => [chunkId, memory.id]))),
-      ...(explain === undefined ? {} : { explainItems: explainRoutedItems(explain, ordered, fresh) }),
+      servedFactIds: servedFactsOf(knowledgeProjected, factMemories === undefined ? undefined : new Map([...factMemories].map(([chunkId, memory]) => [chunkId, memory.id])), itemOrigin),
+      ...(explain === undefined ? {} : { explainItems: explainRoutedItems(explain, ordered, fresh, itemOrigin) }),
       repack: (rules) => packed(planWithRules(packPlan, rules)),
     }
   }
@@ -1273,14 +1301,20 @@ async function confirmStillAuthorized(input: {
   const { engine, auth, request, allowedSpaces, filter, authority, boundary, refs, context, fresh, memoryView, plan } = input
   const freshItems = context.items.filter((item) => item.freshness !== undefined)
   const viewSent = memoryView !== undefined && context.memory_view !== undefined
+  // With a bounded memory read (`MIRABASE_CONTEXT_MEMORY_READ_LIMIT`) only the memories this pack delivered are read
+  // back and checked: a bounded re-read of everything could leave one out, and nothing else is in the response.
+  // Without it, everything is read again and the whole view compared by its ETag, as before.
+  const deliveredOnly = contextMemoryReadLimit(engine.env) !== undefined
+  const delivered = deliveredOnly ? deliveredMemoryIds([...(viewSent ? context.memory_view?.sections ?? [] : []), ...(context.memory_for_task?.sections ?? [])]) : undefined
   const [current, currentFresh, currentVisible] = await Promise.all([
     rehydrateAuthorizedRecallCandidates(engine, refs, boundary),
     freshItems.length === 0 ? Promise.resolve([]) : freshTextBranch(engine, {
       query: request.task, filter: { ...filter, entryIds: freshItems.map((item) => item.entry_id) }, authority, limit: fresh.length,
     }),
-    !viewSent && context.memory_for_task === undefined ? Promise.resolve(undefined) : readVisibleMemories(engine, auth, allowedSpaces),
+    !viewSent && context.memory_for_task === undefined ? Promise.resolve(undefined)
+      : readVisibleMemories(engine, auth, allowedSpaces, delivered === undefined ? {} : { only: delivered }),
   ])
-  const currentMemory = viewSent && currentVisible !== undefined ? agentStartMemoryView(currentVisible, plan.budgets.memory) : undefined
+  const currentMemory = viewSent && currentVisible !== undefined && delivered === undefined ? agentStartMemoryView(currentVisible, plan.budgets.memory) : undefined
   const stillFresh = new Set(currentFresh.map((hit) => entryKey(hit.entryId, hit.versionId)))
   // A fresh entry that finished processing during packing and became the current version has unchanged content and does
   // not count as changed evidence (`settledFreshHits`).
@@ -1294,7 +1328,9 @@ async function confirmStillAuthorized(input: {
     ...stillFresh,
     ...freshItems.filter((item) => settled.has(freshKey(item.entry_id, item.version_id))).map((item) => entryKey(item.entry_id, item.version_id)),
   ])
-  const viewChanged = currentMemory !== undefined && memoryViewEtag(currentMemory.sections) !== memoryView?.etag
+  const viewChanged = delivered === undefined
+    ? currentMemory !== undefined && memoryViewEtag(currentMemory.sections) !== memoryView?.etag
+    : viewSent && currentVisible !== undefined && !deliveredViewStillHeld(context.memory_view?.sections ?? [], currentVisible)
   // A task memory forgotten, corrected or no longer visible in this window: its text is in the response.
   const taskMemoryChanged = context.memory_for_task !== undefined && currentVisible !== undefined
     && !taskMemoriesStillHeld(context.memory_for_task.sections, currentVisible, auth)

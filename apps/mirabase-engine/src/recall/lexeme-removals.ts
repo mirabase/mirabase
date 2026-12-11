@@ -136,7 +136,7 @@ export type LexemeMaintenance = {
  * is a separate transaction on `db`, so the snapshot of step 2 is later than the commit of step 1.
  */
 export async function settleLexemeRemovals(db: Pick<Db, "query" | "transaction">, maintenance: LexemeMaintenance): Promise<RemovalSettleRound> {
-  return runAcrossAllTenants("lexeme-removals", async () => {
+  return runAcrossAllTenants("due-work-scan", async () => {
     const total = Number((await db.query<{ readonly n: number }>("SELECT count(*)::int AS n FROM chunk_lexeme_removals")).rows[0]?.n ?? 0)
     if (total === 0) return { marks: 0, cleared: 0 }
     if (!await maintenance.tryLock()) return { marks: total, cleared: 0, kept: "busy" }
@@ -210,7 +210,7 @@ async function lockedRound(db: Pick<Db, "query" | "transaction">, maintenance: L
  * and superusers have it). Checked once at worker start; without it the vacuum round does not run.
  */
 export async function lexemeVacuumCapability(db: Pick<Db, "query">): Promise<"server_version_below_17" | "maintain_privilege_missing" | undefined> {
-  const row = (await runAcrossAllTenants("lexeme-vacuum-capability", () => db.query<{ readonly version: number; readonly maintain: boolean | null }>(
+  const row = (await runAcrossAllTenants("due-work-scan", () => db.query<{ readonly version: number; readonly maintain: boolean | null }>(
     `SELECT current_setting('server_version_num')::int AS version,
             CASE WHEN current_setting('server_version_num')::int >= 170000
                  THEN has_table_privilege(to_regclass('chunk_lexemes'), 'MAINTAIN') END AS maintain`))).rows[0]

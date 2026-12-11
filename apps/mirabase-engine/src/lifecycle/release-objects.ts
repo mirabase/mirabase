@@ -1,5 +1,6 @@
 import type { Engine } from "../engine.js"
 import { requireExternalObjects } from "../entries/external-objects.js"
+import { originStillReferenced } from "../entries/origin-references.js"
 import { snapshotKey, snapshotObjectId } from "../ingest/stage-snapshot.js"
 import { TABLE_GRID_MEDIA_TYPE } from "../tables/storage.js"
 
@@ -83,16 +84,7 @@ export async function releaseEntryObjects(
     // nodes, checkpoints and branch objects point at main's capture without copying it (`cloud-api/branches/nodes.ts`);
     // `eraseEntryFromBranches` has already removed the rows based on this entry or with its bytes in its Space, so any
     // branch row still naming the object belongs to something else and keeps it.
-    const shared = await engine.db.query<{ readonly shared: boolean }>(
-      `SELECT (EXISTS (
-         SELECT 1 FROM captures c JOIN versions v ON v.id = c.version_id
-          WHERE c.object_ref = $1 AND v.entry_id <> $2
-       ) OR EXISTS (SELECT 1 FROM branch_nodes n WHERE n.tenant = $3 AND n.object_ref = $1)
-         OR EXISTS (SELECT 1 FROM branch_checkpoint_nodes n WHERE n.tenant = $3 AND n.object_ref = $1)
-         OR EXISTS (SELECT 1 FROM branch_objects o WHERE o.tenant = $3 AND o.object_ref = $1)) AS shared`,
-      [row.object_ref, entryId, tenant],
-    )
-    if (shared.rows[0]?.shared === true) continue
+    if (await originStillReferenced(engine.db, tenant, { object_ref: row.object_ref, l0_path: null }, { exceptEntryId: entryId })) continue
     await objects.deleteObject({ tenantId: tenant, objectRef: row.object_ref })
     deleted += 1
   }

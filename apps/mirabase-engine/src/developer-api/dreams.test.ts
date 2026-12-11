@@ -7,7 +7,7 @@ import { processUntilIdle } from "../ingest.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture } from "./api-key-test-support.js"
 import {
   breakQuote, dream, DREAMING_ENV, dreamingFixtureOptions, DREAMS, factIdOf, failureOf, memoriesOf, MEMBERS, ok,
-  openDreamWorld, runDreams, send, SETTINGS, startDream, undo, writeAndDistill, TREE_SPACE, type Dream, type DreamWorld,
+  openDreamWorld, runDreams, send, SETTINGS, startDream, undo, writeAndDistill, TREE_SPACE, TREE_TENANT, type Dream, type DreamWorld,
 } from "./dreams-test-support.js"
 import { TREE_ENV } from "./tree-test-support.js"
 
@@ -380,9 +380,17 @@ describe("scheduling and retention", () => {
     expect(await sweepFinishedDreamRuns(fixture.engine.db)).toBe(1)
     expect((await fixture.admin.query("SELECT 1 FROM memory_dream_actions WHERE run_id = $1", [report.id])).rows).toEqual([])
     expect(await sweepDanglingDreamState(fixture.engine.db)).toBe(0)
-    // Forget physically deletes the fact, leaving the veto and the mark dangling.
+    // Forgetting erases the veto and the mark in its own transaction (lifecycle registry x1, `fact.eraseDerivatives`).
     await ok(await send(world, "DELETE", `/v2/memories/${encodeURIComponent(fact)}?mode=erase`))
-    expect((await fixture.admin.query("SELECT 1 FROM memory_dream_vetoes")).rows).toHaveLength(1)
+    expect((await fixture.admin.query("SELECT 1 FROM memory_dream_vetoes")).rows).toEqual([])
+    // The sweep still collects what a fact deleted some other way (an older version, a manual repair) leaves dangling.
+    const other = await factIdOf(world, one, `要做：${BETA}`)
+    await fixture.admin.query(
+      `INSERT INTO memory_dream_vetoes (tenant, space_id, cell, action, subject, dream_run_id, created_by)
+       VALUES ($1, $2, 'project', 'dormant', $3 || '@ver_x@' || repeat('a', 64), 'drm_x', 'p')`,
+      [TREE_TENANT, TREE_SPACE, other],
+    )
+    await fixture.admin.query("DELETE FROM facts WHERE id = $1", [other])
     expect(await sweepDanglingDreamState(fixture.engine.db)).toBeGreaterThanOrEqual(1)
     expect((await fixture.admin.query("SELECT 1 FROM memory_dream_vetoes")).rows).toEqual([])
   })

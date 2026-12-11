@@ -1,5 +1,6 @@
 import { runAcrossAllTenants } from "@mirabase/database"
 
+import { reconcileStorageStep } from "./storage-usage.js"
 import type { Engine } from "../engine.js"
 import { sweepExpiredBranches } from "./branch-retention.js"
 import { log } from "../observability/logger.js"
@@ -13,8 +14,10 @@ import { sweepExpiredRequestLogs } from "../request-logs/store.js"
 import { sweepExpiredTraceQueries } from "../request-logs/trace-retention.js"
 import { historyRetentionDays, sweepExpiredJobRuns, sweepExpiredRecallTraces } from "./history-retention.js"
 
-/** Change events are kept for 90 days; an expired cursor gets 410 `cursor_expired`. */
-export const CHANGE_EVENT_RETENTION_DAYS = 90
+import { CHANGE_EVENT_RETENTION_DAYS } from "./change-event-retention-days.js"
+
+/** Change events are kept for 90 days (`change-event-retention-days.ts`); an expired cursor gets 410 `cursor_expired`. */
+export { CHANGE_EVENT_RETENTION_DAYS }
 
 const RETENTION_BATCH = 1_000
 const RETENTION_MAX_BATCHES = 100
@@ -37,7 +40,7 @@ export async function sweepExpiredChangeEvents(
   let deleted = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const removed = await runAcrossAllTenants("change-events-retention", () =>
+    const removed = await runAcrossAllTenants("retention-sweep", () =>
       db.transaction(async (tx) => {
         const result = await tx.query<{ readonly seq: string }>(
           `WITH expired AS (
@@ -78,11 +81,11 @@ async function isolatedStep(event: string, step: () => Promise<number>): Promise
  * Retention for the developer API, run by the wiring in `server-runtime.ts`. Each step is a no-op
  * when its switch is off.
  *
- * The steps for product analytics, closed-account tombstones and prepaid tokens belong to the hosted build
- * (`hosted-seam/ports.ts`). `billing` is the worker's runner with the operator notification channel; without it the sweep
- * runs with no channel.
+ * The steps for product analytics and closed-account tombstones belong to the hosted build (`hosted-seam/ports.ts`).
+ * The billing sweep is not part of this chain: `sweepBillingStep` runs it as its own step, so a failing
+ * retention step can no longer stop an hour's billing.
  */
-export async function sweepDeveloperRetention(engine: Engine, signal: AbortSignal, billing?: BillingSweepRunner): Promise<void> {
+export async function sweepDeveloperRetention(engine: Engine, signal: AbortSignal): Promise<void> {
   const hosted = hostedPorts()
   const expiredAccess = await sweepExpiredAccessEvents(engine, { signal })
   if (expiredAccess > 0) log.info("access_events.retention_swept", { deleted: expiredAccess })
@@ -93,7 +96,7 @@ export async function sweepDeveloperRetention(engine: Engine, signal: AbortSigna
   if (clearedQueries > 0) log.info("recall_traces.query_retention_swept", { cleared: clearedQueries })
   // Job run history and retrieval traces: 90 days unless `MIRABASE_HISTORY_RETENTION_DAYS` says otherwise. Traces only
   // with the developer API on; job runs in every edition. Each step is isolated: a failing batch (a trigger, a slow
-  // lookup) is logged and the rest of the run, billing included, still goes ahead; the next run tries again.
+  // lookup) is logged and the rest of the run still goes ahead; the next run tries again.
   const historyDays = historyRetentionDays(engine.env)
   const expiredRuns = await isolatedStep("job_runs.retention_failed", () => sweepExpiredJobRuns(engine, { signal, retentionDays: historyDays }))
   if (expiredRuns > 0) log.info("job_runs.retention_swept", { deleted: expiredRuns, retention_days: historyDays })
@@ -127,6 +130,24 @@ export async function sweepDeveloperRetention(engine: Engine, signal: AbortSigna
   // Dreaming runs are kept 90 days and dangling derived state is swept daily; statements are sent only when both
   // switches are on.
   await sweepDreamingRetention(engine, signal)
-  if (billing !== undefined) await billing(engine, signal)
-  else await hosted?.retention.sweepBilling(engine, signal)
+}
+
+/**
+ * The hourly billing sweep as a step of its own, on the same timer as retention but outside its chain:
+ * whatever the retention steps do, this runs, and it never throws. Its sub-steps are isolated and retried inside the
+ * sweep; this only catches what escapes them. `billing` is the worker's runner with the
+ * operator notification channel; without it the hosted sweep runs with no channel. No hosted build or prepaid tokens off:
+ * not a single billing statement.
+ *
+ * Storage usage is reconciled against what each Space holds first, so billing charges the checked
+ * counters; that step is isolated too and never throws.
+ */
+export async function sweepBillingStep(engine: Engine, signal: AbortSignal, billing?: BillingSweepRunner): Promise<void> {
+  await reconcileStorageStep(engine, signal)
+  try {
+    if (billing !== undefined) await billing(engine, signal)
+    else await hostedPorts()?.retention.sweepBilling(engine, signal)
+  } catch (error) {
+    log.error("billing.sweep_failed", undefined, error)
+  }
 }

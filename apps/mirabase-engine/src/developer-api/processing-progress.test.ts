@@ -63,7 +63,7 @@ afterEach(async () => {
 describe("processing progress", () => {
   test("an operator pause reports waiting_for paused on the queued stage and capacity after resume", async () => {
     const first = await write("default", "/paused/a.md", "# A\n\nalpha paused.\n")
-    const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "processing-progress-paused" })
+    const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
     await admin.query("INSERT INTO job_queue_pauses (tenant, paused_by) VALUES ($1, 'operator')", [TENANT])
     expect(await entryProcessing(first)).toMatchObject({ stage: "queued", queue: { waiting_for: "paused" } })
     await admin.query("DELETE FROM job_queue_pauses WHERE tenant = $1", [TENANT])
@@ -127,7 +127,7 @@ describe("processing progress", () => {
     expect(await json("/v2/spaces/default/processing")).not.toHaveProperty("reembedding")
 
     // What a change of MIRABASE_EMBEDDING leaves behind: every stored vector names the previous model.
-    const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "processing-progress-reembed" })
+    const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
     await admin.query("UPDATE embeddings SET model = 'previous-model'")
     await admin.query("UPDATE doc_embeddings SET model = 'previous-model'")
     const waiting = await json("/v2/spaces/default/processing")

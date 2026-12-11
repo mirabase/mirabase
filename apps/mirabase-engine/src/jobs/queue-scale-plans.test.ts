@@ -71,7 +71,7 @@ async function explain(scope: string | undefined, sql: string, params: readonly 
     })
     return jobsRead(rows[0]!["QUERY PLAN"][0]!.Plan)
   }
-  return scope === undefined ? runAcrossAllTenants("queue-scale-plans", run) : runInTenantScope(scope, run)
+  return scope === undefined ? runAcrossAllTenants("test-fixture", run) : runInTenantScope(scope, run)
 }
 
 async function median(scope: string | undefined, sql: string, params: readonly unknown[], claim = false): Promise<string> {
@@ -83,7 +83,7 @@ async function median(scope: string | undefined, sql: string, params: readonly u
     samples.push(performance.now() - at)
   })
   for (let round = 0; round < 15; round += 1) {
-    await (scope === undefined ? runAcrossAllTenants("queue-scale-plans", once) : runInTenantScope(scope, once))
+    await (scope === undefined ? runAcrossAllTenants("test-fixture", once) : runInTenantScope(scope, once))
   }
   samples.sort((left, right) => left - right)
   return `${samples[7]!.toFixed(2)} ms`

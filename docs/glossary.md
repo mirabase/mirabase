@@ -5,7 +5,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Term | Meaning |
 |---|---|
 | Abstain | What an answer does when nothing the key can read supports it: it returns `status: "abstained"` with an empty `answer` and a `reason` instead of guessing. |
-| `as_of` | A time in the last 90 days, accepted by search, context, answer, file reads, the tree and the memory list. The read then returns what was current at that time; permissions are those of now. |
+| `as_of` | An earlier time. A read picks, among what you can read now, what was there at that time: it is a selection under today's permissions, not time travel. A file read by id takes any time; reads of a Space's state (by path, the tree, memories, retrieval) take the last 90 days. Retrieval filters today's index rather than replaying the past, and a context pack at a time leaves out its memory view and other sections of the present. |
 | Activity | A summary of recent changes in a Space, grouped by principal and entry. Built from the change feed. |
 | Answer | `POST /v2/retrieval/answer`. An LLM answer written from retrieved passages, with citations. Needs a configured LLM. |
 | API key | A bearer token that belongs to one principal. It can be limited by capability, Space, tag and expiry; directory limits are set on the principal's Space membership. The token is shown once. |

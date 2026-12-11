@@ -3,20 +3,14 @@ import { z } from "zod"
 import type { Transaction } from "@mirabase/database"
 
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
-import { developerAccountRolesSql, mcpConnectionRevokeSql } from "../developer-api/account-state.js"
 import { requireHostedPorts } from "../hosted-seam/ports.js"
 import type { DeveloperApiLimits } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
-import { newId } from "../ids.js"
-import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
 import {
   AGENT_ROLE,
-  API_KEY_ISSUER,
   API_KEY_TOKEN_PREFIX,
   CapabilitySchema,
-  generateApiKeyToken,
-  hashApiKeyToken,
   lockLiveApiKey,
   type AuthContext,
   type Capability,
@@ -29,14 +23,21 @@ import { metadataScopeView, StoredMetadataScopeSchema, type MetadataScopeGroups 
 import { beginOptionalIdempotentCommand, completeOptionalIdempotentCommand } from "../requests/idempotency.js"
 import { scopeEngine, selectVisibleSpaceIds, selectSpaceIdsVisibleToPrincipal } from "../access/tenant-scope.js"
 import { assertTenantResourceRoom } from "./usage-counters.js"
+import { assertPrincipalAuthority, TENANT_ADMIN_ROLE, type DirectoryFacts } from "../governance/policy.js"
+import {
+  API_KEY_VIEW_COLUMNS,
+  continueGovernance,
+  heldLocks,
+  insertKey,
+  keyRotationRebindsWork,
+  reissueKey,
+  revokeKey,
+  revokeKeyRow,
+  type ApiKeyRow,
+} from "../governance/index.js"
 
-export const TENANT_ADMIN_ROLE = "tenant_admin"
+export { assertPrincipalAuthority, TENANT_ADMIN_ROLE, type DirectoryFacts, type PrincipalAction } from "../governance/policy.js"
 
-/**
- * Length of the key fragment shown in listings: `mb_live_` plus 8 base64url characters. 48 bits avoid collisions within
- * a tenant and identify a leaked key; the rest of the 256-bit token stays unguessable.
- */
-const API_KEY_PREFIX_LENGTH = API_KEY_TOKEN_PREFIX.length + 8
 
 export type IssueApiKeyInput = {
   readonly principalId: string
@@ -83,27 +84,6 @@ export type IssuedApiKey = ApiKeyView & { readonly token: string }
  */
 export type ApiKeyReceipt = ApiKeyView & { readonly token?: string }
 
-type ApiKeyRow = {
-  readonly id: string
-  readonly principal_id: string
-  readonly name: string
-  readonly prefix: string
-  readonly capabilities: readonly Capability[]
-  readonly allowed_space_ids: readonly string[] | null
-  readonly metadata_scope: unknown
-  readonly expires_text: string | null
-  readonly revoked_text: string | null
-  readonly last_used_text: string | null
-  readonly created_by: string
-  readonly issued_by_key_id: string | null
-  readonly created_text: string
-}
-
-const API_KEY_VIEW_COLUMNS = `id, principal_id, name, prefix, capabilities, allowed_space_ids, metadata_scope,
-  ${utcTimestampText("expires_at")} AS expires_text, ${utcTimestampText("revoked_at")} AS revoked_text,
-  ${utcTimestampText("last_used_at")} AS last_used_text,
-  created_by, issued_by_key_id, ${utcTimestampText("created_at")} AS created_text`
-
 function apiKeyView(row: ApiKeyRow): ApiKeyView {
   return {
     id: row.id,
@@ -124,17 +104,6 @@ function apiKeyView(row: ApiKeyRow): ApiKeyView {
 
 function forbiddenIssue(message: string): EngineError {
   return new EngineError("forbidden", 403, message)
-}
-
-export type DirectoryFacts = {
-  readonly id: string
-  readonly roles: readonly string[]
-  readonly capabilities: readonly string[]
-  /**
-   * The principal that created it (migration 0117); NULL is the tenant root. Ignored for people (principals with an
-   * account row).
-   */
-  readonly created_by: string | null
 }
 
 export type TenantAdminFacts = {
@@ -273,64 +242,6 @@ function assertActsForItself(keyNarrowed: boolean, issuer: AuthContext, principa
  * What the caller wants to do to the target principal: `act_as` obtains a credential that acts as it (issue or rotate a
  * key), `govern` changes its capabilities, `revoke` revokes its keys.
  */
-export type PrincipalAction = "act_as" | "govern" | "revoke"
-
-/**
- * The single authority check for governance actions aimed at a principal or its keys (issue, rotate, revoke, change
- * capabilities). Authority follows ownership of the principal. New actions of this kind must call it instead of
- * checking in the route.
- *
- * Ownership: a person (has a `developer_accounts` row) owns themselves. Any other principal (agent, end user without an
- * account) belongs to the principal that created it (`principals.created_by`, migration 0117); NULL is the tenant root.
- *
- * Rules:
- * - A caller may do anything to its own principal (narrowed keys are further limited by `assertActsForItself`).
- * - The tenant root may do anything: the team Owner, or a `tenant_admin` without an account row.
- * - A removed member may do nothing, even if the principal still has `tenant_admin`.
- * - Nobody may issue a key for, rotate into or change the capabilities of a removed member; revoking stays allowed.
- * - An Admin is refused for any target with `tenant_admin` (Owner, other Admins, the root principal), including
- *   revoking their keys.
- * - An Admin cannot act as another person (issue or rotate a key), but may change a Member's capabilities and revoke a
- *   Member's keys.
- * - An Admin may act on an agent or end user only if the Admin created it. Otherwise an Admin could issue a key for the
- *   Owner's agent and read the Owner's private Spaces.
- *
- * Account rows are not locked: the principal row is already locked in this transaction, and a role change must update
- * its `roles`, so it waits on that lock.
- */
-export async function assertPrincipalAuthority(
-  tx: Transaction,
-  issuer: AuthContext,
-  target: DirectoryFacts,
-  action: PrincipalAction,
-): Promise<void> {
-  if (target.id === issuer.principal_id) return
-  const accounts = (await tx.query<{ readonly principal_id: string; readonly role: string; readonly status: string }>(
-    developerAccountRolesSql(),
-    [issuer.tenant_id, [issuer.principal_id, target.id]],
-  )).rows
-  const own = accounts.find((row) => row.principal_id === issuer.principal_id)
-  // A removed member's principal stays in the directory (what they wrote keeps its author), but nobody may hand it a
-  // credential or capabilities again: removal revoked them in one transaction, and a key
-  // issued afterwards would undo that. Revoking a key it still has stays allowed.
-  if (action !== "revoke" && accounts.some((row) => row.principal_id === target.id && row.status === "removed")) {
-    throw forbiddenIssue("A removed team member cannot be given API keys or capabilities")
-  }
-  if (own === undefined) return
-  if (own.status === "removed") throw forbiddenIssue("A removed team member cannot manage principals or API keys")
-  if (own.role === "owner") return
-  if (target.roles.includes(TENANT_ADMIN_ROLE)) {
-    throw forbiddenIssue("A team admin cannot act for or change a principal with equal or greater authority")
-  }
-  if (accounts.some((row) => row.principal_id === target.id)) {
-    if (action === "act_as") throw forbiddenIssue("A team admin cannot issue API keys for another team member")
-    return
-  }
-  if (target.created_by !== issuer.principal_id) {
-    throw forbiddenIssue("A team admin can only manage the agents and end users they created")
-  }
-}
-
 /**
  * Inserts a key row and its identity row. Performs no permission check; that is the caller's job. `developer-bootstrap`
  * uses it too.
@@ -343,24 +254,8 @@ export async function insertApiKey(
     readonly issuedByKeyId?: string | undefined
   },
 ): Promise<IssuedApiKey> {
-  const id = newId("key")
-  const token = generateApiKeyToken()
-  const prefix = token.slice(0, API_KEY_PREFIX_LENGTH)
-  const row = (await tx.query<ApiKeyRow>(
-    `INSERT INTO api_keys (tenant, id, principal_id, name, prefix, secret_hash, capabilities,
-                           allowed_space_ids, expires_at, created_by, issued_by_key_id, metadata_scope)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8::text[], $9::timestamptz, $10, $11, $12::jsonb)
-     RETURNING ${API_KEY_VIEW_COLUMNS}`,
-    [input.tenantId, id, input.principalId, input.name, prefix, hashApiKeyToken(token),
-      input.capabilities, input.allowedSpaceIds ?? null, input.expiresAt ?? null, input.createdBy,
-      input.issuedByKeyId ?? null,
-      input.metadataScope === undefined ? null : JSON.stringify(input.metadataScope)],
-  )).rows[0]
-  if (row === undefined) throw new EngineError("internal_error", 500, "API key insert returned no row")
-  await tx.query(
-    "INSERT INTO principal_identities (issuer, subject, principal_id) VALUES ($1, $2, $3)",
-    [API_KEY_ISSUER, id, input.principalId],
-  )
+  const { row, token } = await insertKey(tx, input)
+  if (token === undefined) throw new EngineError("internal_error", 500, "a static API key has a token")
   return { ...apiKeyView(row), token }
 }
 
@@ -537,17 +432,11 @@ export async function revokeApiKey(engine: Engine, issuer: AuthContext, keyId: s
         // Admins, or of agents created by others.
         await assertPrincipalAuthority(tx, issuer, target, "revoke")
       }
-      await tx.query("UPDATE api_keys SET revoked_at = clock_timestamp() WHERE tenant = $1 AND id = $2", [issuer.tenant_id, keyId])
       // Revoking the key of an MCP connection disconnects it: the grant and its issued tokens are revoked in the same
       // transaction, or the grant would stay live and the same client would get a 409 on reconnect. Static keys skip
-      // this.
-      if (isManagedKey(current)) {
-        await tx.query(
-          mcpConnectionRevokeSql(),
-          [issuer.tenant_id, keyId],
-        )
-      }
-      await recordGovernanceEvent(tx, scoped, issuer, attempt)
+      // this. The key row is locked by `lockKeyGovernance`.
+      await revokeKey(continueGovernance(tx, issuer.tenant_id, { engine: scoped, actor: issuer }), heldLocks.keys([keyId]),
+        { id: keyId, managed: isManagedKey(current) }, "after_connection")
       return true
     })
   })
@@ -614,23 +503,27 @@ async function rotateInTransaction(
   const capabilities = effectiveCapabilities(current, target)
   assertKeyWithinReach(capabilities, grantable)
   await assertExpiresWithinIssuer(tx, issuingKey, current.expires_text ?? undefined)
-  await tx.query("UPDATE api_keys SET revoked_at = clock_timestamp() WHERE tenant = $1 AND id = $2", [issuer.tenant_id, keyId])
-  const issued = await insertApiKey(tx, {
-    tenantId: issuer.tenant_id,
-    createdBy: issuer.principal_id,
-    issuedByKeyId: issuer.api_key?.key_id,
+  await revokeKeyRow(tx, issuer.tenant_id, keyId)
+  // Prepaid tokens: the new key inherits the old key's limit and usage, so rotation does not reset them. Webhooks and
+  // in-flight tree jobs of the old key move to the new one only with MIRABASE_ROTATION_REBINDS_WORK=on (the team
+  // settlement always moves them); otherwise a webhook of the old key is disabled at its next delivery.
+  const reissued = await reissueKey(continueGovernance(tx, issuer.tenant_id, { engine: scoped, actor: issuer }), {
+    id: keyId,
     principalId: current.principal_id,
     name: current.name,
-    capabilities,
-    ...(current.allowed_space_ids === null ? {} : { allowedSpaceIds: current.allowed_space_ids }),
+    allowedSpaceIds: current.allowed_space_ids,
     // Do not remove: without it rotation would turn a key with a metadata scope into an unscoped one.
-    ...(current.metadata_scope === null ? {} : { metadataScope: StoredMetadataScopeSchema.parse(current.metadata_scope) }),
-    ...(current.expires_text === null ? {} : { expiresAt: current.expires_text }),
+    metadataScope: current.metadata_scope === null ? null : StoredMetadataScopeSchema.parse(current.metadata_scope),
+    expiresAt: current.expires_text,
+  }, {
+    capabilities,
+    createdBy: issuer.principal_id,
+    issuedByKeyId: issuer.api_key?.key_id,
+    carryLimit: prepaid,
+    rebindWork: keyRotationRebindsWork(scoped.env),
+    auditRevoke: true,
   })
-  // Prepaid tokens: the new key inherits the old key's limit and usage, so rotation does not reset them.
-  if (prepaid) await requireHostedPorts("prepaid tokens (MIRABASE_DEVELOPER_BILLING)").billing.carryKeyLimitOnRotation(tx, issuer.tenant_id, { fromKeyId: keyId, toKeyId: issued.id, actor: `principal:${issuer.principal_id}` })
-  await recordGovernanceEvent(tx, scoped, issuer, { action: "api_key.revoke", resourceKind: "api_key", resourceId: keyId })
-  await recordGovernanceEvent(tx, scoped, issuer, { action: "api_key.issue", resourceKind: "api_key", resourceId: issued.id })
+  const issued: IssuedApiKey = { ...apiKeyView(reissued.row), token: reissued.token }
   const { token, ...view } = issued
   await completeOptionalIdempotentCommand({ tx, decision, status: 200, body: view })
   return { ...view, token }

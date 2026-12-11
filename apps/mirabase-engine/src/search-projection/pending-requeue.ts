@@ -88,7 +88,7 @@ export async function requeueStuckProjectionWork(
 ): Promise<ProjectionPendingRequeueReceipt> {
   const aborted = (): boolean => options.signal?.aborted === true
   // The job predicate is spelled like the partial unique index `jobs_active_stage_uq` so that the anti-join uses it.
-  const stuck = await runAcrossAllTenants("search-projection-pending-requeue-scan", () =>
+  const stuck = await runAcrossAllTenants("due-work-scan", () =>
     engine.db.query<StuckRow>(
       `SELECT outbox.tenant, outbox.entry_id, outbox.status
          FROM search_projection_outbox AS outbox

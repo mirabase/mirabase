@@ -3,6 +3,7 @@ import type { Queryable } from "@mirabase/database"
 import type { Engine } from "../engine.js"
 import type { CaptureOriginRow } from "../entries/capture-origin.js"
 import { requireExternalObjects } from "../entries/external-objects.js"
+import { originStillReferenced } from "../entries/origin-references.js"
 import { newId } from "../ids.js"
 import { log } from "../observability/logger.js"
 
@@ -35,36 +36,12 @@ export async function putBranchBlob(
   return { l0_path: null, object_ref: objectRef }
 }
 
-const REFERENCED_SQL = `SELECT (
-    EXISTS (SELECT 1 FROM branch_nodes AS n WHERE n.tenant = $1 AND n.object_ref = $2)
-    OR EXISTS (SELECT 1 FROM branch_nodes AS n WHERE n.tenant = $1 AND n.l0_path = $3)
-    OR EXISTS (SELECT 1 FROM branch_checkpoint_nodes AS n WHERE n.tenant = $1 AND n.object_ref = $2)
-    OR EXISTS (SELECT 1 FROM branch_checkpoint_nodes AS n WHERE n.tenant = $1 AND n.l0_path = $3)
-    OR EXISTS (SELECT 1 FROM branch_objects AS o WHERE o.tenant = $1 AND (o.object_ref = $2 OR o.l0_path = $3))
-    OR EXISTS (SELECT 1 FROM captures AS c WHERE c.object_ref = $2)
-    OR EXISTS (SELECT 1 FROM captures AS c WHERE c.l0_path = $3)
-  ) AS referenced`
-
-/** The caller must delete its own rows first or exclude them with `exceptBranchId`. */
+/**
+ * The caller must delete its own rows first or exclude them with `exceptBranchId`. The check itself is the shared one
+ * in `entries/origin-references.ts`.
+ */
 export async function blobStillReferenced(db: Queryable, tenantId: string, blob: CaptureOriginRow, exceptBranchId?: string): Promise<boolean> {
-  if (exceptBranchId === undefined) {
-    const rows = await db.query<{ readonly referenced: boolean }>(REFERENCED_SQL, [tenantId, blob.object_ref, blob.l0_path])
-    return rows.rows[0]?.referenced === true
-  }
-  const rows = await db.query<{ readonly referenced: boolean }>(
-    `SELECT (
-       EXISTS (SELECT 1 FROM branch_nodes AS n
-                WHERE n.tenant = $1 AND n.branch_id <> $4 AND (n.object_ref = $2 OR n.l0_path = $3))
-       OR EXISTS (SELECT 1 FROM branch_checkpoint_nodes AS n
-                    JOIN branch_checkpoints AS c ON c.tenant = n.tenant AND c.id = n.checkpoint_id
-                   WHERE n.tenant = $1 AND c.branch_id <> $4 AND (n.object_ref = $2 OR n.l0_path = $3))
-       OR EXISTS (SELECT 1 FROM branch_objects AS o
-                   WHERE o.tenant = $1 AND o.branch_id <> $4 AND (o.object_ref = $2 OR o.l0_path = $3))
-       OR EXISTS (SELECT 1 FROM captures AS c WHERE c.object_ref = $2 OR c.l0_path = $3)
-     ) AS referenced`,
-    [tenantId, blob.object_ref, blob.l0_path, exceptBranchId],
-  )
-  return rows.rows[0]?.referenced === true
+  return originStillReferenced(db, tenantId, blob, exceptBranchId === undefined ? {} : { exceptBranchId })
 }
 
 /** Idempotent: a missing blob counts as success, because the sweep and purge replay. */

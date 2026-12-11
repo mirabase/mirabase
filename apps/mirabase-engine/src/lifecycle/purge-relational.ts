@@ -1,5 +1,7 @@
 import type { Transaction } from "@mirabase/database"
 
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
+import { eraseFactDerivatives } from "../memory/fact-derivatives.js"
 import { acquireAdvisoryXactLock, tryAcquireAdvisoryXactLock } from "../db/advisory-lock.js"
 import type { Engine } from "../engine.js"
 import { withEngineTenant } from "../engine.js"
@@ -26,6 +28,7 @@ import { developerApiEnabled } from "../developer-api/config.js"
 import { eraseProposalsOfEntry } from "../dreaming/proposals.js"
 import { eraseKnowledgeOfEntry } from "./knowledge-erase.js"
 import { dropEntryProvenance, dropMemoryProvenance } from "../memory/provenance.js"
+import { dropEntryTransitions } from "../memory/transitions.js"
 import { deleteEntryCueEmbeddings } from "../memory/applicability-cue-embeddings.js"
 
 type ArtifactRow = {
@@ -107,7 +110,8 @@ type DeleteEntryOptions = { readonly developerApi: boolean }
  * this entry, when another entry that is not itself purged supports it with a quote of its own: a purge removes one
  * source, and a memory disappears only when no source is left (a soft delete of one source never destroyed such a
  * fact either). A fact derived from the entry through lineage is always erased, as is a source without a quote: only a
- * quote shows that the other entry states the fact independently.
+ * quote shows that the other entry states the fact independently. Both branches are limited to the purge's tenant (the
+ * lineage ids are only ever this tenant's; before x1 that branch relied on row-level security alone).
  */
 async function factsOfPurgedEntry(
   tx: Transaction,
@@ -128,17 +132,17 @@ async function factsOfPurgedEntry(
                  AND NOT (holder.deleted AND holder.deletion_mode IS NOT DISTINCT FROM 'purge')
             )) AS shared
        FROM facts f
-      WHERE f.id = ANY($2::text[])
-         OR (
-           f.tenant = $1
-           AND EXISTS (
-             SELECT 1
-               FROM jsonb_array_elements(
-                 CASE WHEN jsonb_typeof(f.sources) = 'array' THEN f.sources ELSE '[]'::jsonb END
-               ) source
-              WHERE source->>'rawEventId' = $3 OR source->>'entry_id' = $3
-           )
-         )
+      WHERE f.tenant = $1
+        AND (
+          f.id = ANY($2::text[])
+          OR EXISTS (
+            SELECT 1
+              FROM jsonb_array_elements(
+                CASE WHEN jsonb_typeof(f.sources) = 'array' THEN f.sources ELSE '[]'::jsonb END
+              ) source
+             WHERE source->>'rawEventId' = $3 OR source->>'entry_id' = $3
+          )
+        )
       ORDER BY f.id
         FOR UPDATE OF f`,
     [purge.tenant, [...lineageFactIds], purge.entryId],
@@ -174,7 +178,10 @@ async function deleteEntryScopedRows(
     [artifactIds],
   )
   const facts = await factsOfPurgedEntry(tx, purge, factIds)
-  await tx.query("DELETE FROM task_states WHERE tenant = $1 AND fact_id = ANY($2::text[])", [purge.tenant, facts.erased])
+  // Task states everywhere; on the open API line also links, dreaming marks, served counters, dormancy vetoes and the
+  // digests on dreaming actions (the App line never writes those tables, so its purge sends the statement it always did).
+  if (options.developerApi) await eraseFactDerivatives(tx, purge.tenant, facts.erased)
+  else await tx.query("DELETE FROM task_states WHERE tenant = $1 AND fact_id = ANY($2::text[])", [purge.tenant, facts.erased])
   // Observations hold verbatim quotes. `entries` rows are rewritten into tombstones, not deleted, so the foreign-key
   // cascade never fires and the delete must be explicit. Claims cascade from the facts deleted below, and
   // claim_evidence cascades from either side.
@@ -223,6 +230,8 @@ async function deleteEntryScopedRows(
   )
   await dropMemoryProvenance(tx, purge.tenant, facts.erased)
   await dropEntryProvenance(tx, purge.tenant, purge.entryId)
+  // Earlier wordings of the facts this entry distilled (`memory/transitions.ts`); only the developer API line writes them.
+  if (options.developerApi) await dropEntryTransitions(tx, purge.tenant, purge.entryId)
   await tx.query(
     `DELETE FROM recall_traces
       WHERE id = ANY($2::text[])
@@ -374,7 +383,7 @@ async function deleteEntryScopedSideTables(tx: Transaction, purge: PurgeIdentity
   // The remaining columns are entry identity, which the tombstone keeps anyway. Only `jobs.error` can hold content: a
   // parse failure writes the file name into the message (adapters/parsers.ts). `job_runs.error_code` is a fixed
   // vocabulary.
-  await tx.query("UPDATE jobs SET error = NULL, updated_at = now() WHERE entry_id = $1 AND error IS NOT NULL", [
+  await tx.query(`UPDATE jobs SET error = NULL${errorColumnsSql("NULL", "jobs")}, updated_at = now() WHERE entry_id = $1 AND error IS NOT NULL`, [
     purge.entryId,
   ])
   await tx.query(
@@ -475,7 +484,7 @@ async function scrubTombstone(
   )
   await tx.query(
     `UPDATE versions
-        SET status = 'deleted', error = NULL, capture_id = NULL, message = NULL, message_by = NULL,
+        SET status = 'deleted', error = NULL${errorColumnsSql("NULL", "versions")}, capture_id = NULL, message = NULL, message_by = NULL,
             content_sha256 = NULL, original_sha256 = NULL, updated_at = now()
       WHERE entry_id = $1`,
     [purge.entryId],

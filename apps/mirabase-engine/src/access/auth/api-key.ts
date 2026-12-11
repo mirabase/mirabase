@@ -74,7 +74,7 @@ export async function touchApiKey(db: Queryable, touched: Map<string, number>, k
   try {
     // `fresh` means another replica wrote within the last minute, as of statement start. `written` means this statement
     // wrote. Neither means the row was locked.
-    const result = await runAcrossAllTenants("api-key-last-used", () => db.query<{ readonly written: boolean; readonly fresh: boolean | null }>(
+    const result = await runAcrossAllTenants("identity-lookup", () => db.query<{ readonly written: boolean; readonly fresh: boolean | null }>(
       `WITH due AS (
          SELECT tenant, id FROM api_keys
           WHERE tenant = $1 AND id = $2
@@ -184,7 +184,7 @@ export function createApiKeyVerifier(db: Queryable, now: () => number = () => pe
       // are answered from memory and need one query, not one each.
       const lookup = async (): Promise<ApiKeyRow | undefined> => {
         if (isUnknown(hashId)) return undefined
-        const result = await runAcrossAllTenants("api-key-lookup", () => db.query<ApiKeyRow>(FIND_API_KEY_SQL, [hash]))
+        const result = await runAcrossAllTenants("identity-lookup", () => db.query<ApiKeyRow>(FIND_API_KEY_SQL, [hash]))
         const found = result.rows[0]
         if (found === undefined) {
           if (unknown.size >= KEY_CACHE_HASHES) unknown.clear()

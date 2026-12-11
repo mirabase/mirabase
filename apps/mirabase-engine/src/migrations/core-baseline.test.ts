@@ -11,7 +11,14 @@ import { BRANCH_NODE_OCCURRED_AT_CHECKSUM } from "./core-branch-node-occurred-at
 import { EXTRACTION_SETTINGS_CHECKSUM } from "./core-extraction-settings.js"
 import { HISTORY_RETENTION_CHECKSUM } from "./core-history-retention.js"
 import { JOB_RUN_RETENTION_CHECKSUM } from "./core-job-run-retention.js"
+import { PATH_NODE_ENTRY_SPACE_CHECKSUM } from "./core-path-node-entry-space.js"
+import { CAPTURE_SIZE_COLUMNS_CHECKSUM } from "./core-capture-size-columns.js"
+import { X6_LINEAGE_CHECKSUM } from "./core-x6-lineage.js"
+import { MEMORY_TRANSITIONS_CHECKSUM } from "./core-memory-transitions.js"
 import { CUE_JOB_STAGE_CHECKSUM } from "./core-cue-job-stage.js"
+import { ERROR_CODE_COLUMNS_CHECKSUM } from "./core-error-code-columns.js"
+import { FACT_LIFECYCLE_COLUMNS_CHECKSUM } from "./core-fact-lifecycle-columns.js"
+import { STORAGE_USAGE_DRIFT_CHECKSUM } from "./core-storage-usage-drift.js"
 import { MEMORY_CUE_EMBEDDINGS_CHECKSUM } from "./core-memory-cue-embeddings.js"
 import type { SchemaEdition } from "./edition.js"
 import { CREATE_LEDGER_SQL, ledgerExists } from "./ledger.js"
@@ -80,6 +87,13 @@ test("the core track and its released checksums are pinned", () => {
     [5, "extraction-settings", "ba1a9168f48ac8dc53eb4ae78ff01052ff473caec51acefcad387d9ff8cf73ef", true],
     [6, "history-retention", "7c1c996d14101eaeac7560564c910aa3d5d66095f4f13d64e675d224d166ac34", true],
     [7, "job-run-retention", "d4c128e1200b4d8217f10a63995f724bbfdece37ac31c72a5c8b143fabee7195", false],
+    [8, "path-node-entry-space", "81a89271df6a17f932c0df849c0a2d78ffd0fe4f4d6bd288ef8d9c1d8c85c430", false],
+    [9, "capture-size-columns", "61711300d784e57d0b2772bfc62ba79ac52d454be674f02dd0b99a7bfa0fe6f6", true],
+    [10, "fact-lifecycle-columns", "05d1e7f9030e2e7673c9872ae8569f14bc0ff2994214028c2cada8579f931b55", true],
+    [11, "error-code-columns", "58dc28e3b06fa1ddd261e2e106f5e765bf9507a5943a8829658b4ea1cae5c1ef", true],
+    [12, "storage-usage-drift", "5c671e213d40d28353fb28e0100a13f347784773a941e4747d67462b735e150a", true],
+    [13, "x6-lineage", "a7c18b08f87890291f170025a60665ecb4818e3e9a506fd63cf00a16ae8e94f4", true],
+    [14, "memory-transitions", "f0a2eda8ec3143b44852fec90eee290c592a9189ff63b7ca2e4e5e4ca18ea50a", true],
   ])
   expect(migrationChecksum(CORE_BASELINE_SQL)).toBe(CORE_BASELINE_CHECKSUM)
   expect(OPEN_EDITION.tracks.map((track) => track.track)).toEqual([CORE_TRACK])
@@ -89,7 +103,7 @@ test("the core track and its released checksums are pinned", () => {
 
 test("an empty schema is installed from the baseline and the core migrations after it, and running again does nothing", async () => {
   const db = await emptyDb()
-  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 7, applied: 7, adopted: 0, skipped: 0 })
+  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 14, applied: 14, adopted: 0, skipped: 0 })
   expect(await ledger(db)).toEqual([
     { track: "core", version: 1, name: "baseline", checksum: CORE_BASELINE_CHECKSUM, application: "applied", backward_compatible: false },
     {
@@ -101,6 +115,13 @@ test("an empty schema is installed from the baseline and the core migrations aft
     { track: "core", version: 5, name: "extraction-settings", checksum: EXTRACTION_SETTINGS_CHECKSUM, application: "applied", backward_compatible: true },
     { track: "core", version: 6, name: "history-retention", checksum: HISTORY_RETENTION_CHECKSUM, application: "applied", backward_compatible: true },
     { track: "core", version: 7, name: "job-run-retention", checksum: JOB_RUN_RETENTION_CHECKSUM, application: "applied", backward_compatible: false },
+    { track: "core", version: 8, name: "path-node-entry-space", checksum: PATH_NODE_ENTRY_SPACE_CHECKSUM, application: "applied", backward_compatible: false },
+    { track: "core", version: 9, name: "capture-size-columns", checksum: CAPTURE_SIZE_COLUMNS_CHECKSUM, application: "applied", backward_compatible: true },
+    { track: "core", version: 10, name: "fact-lifecycle-columns", checksum: FACT_LIFECYCLE_COLUMNS_CHECKSUM, application: "applied", backward_compatible: true },
+    { track: "core", version: 11, name: "error-code-columns", checksum: ERROR_CODE_COLUMNS_CHECKSUM, application: "applied", backward_compatible: true },
+    { track: "core", version: 12, name: "storage-usage-drift", checksum: STORAGE_USAGE_DRIFT_CHECKSUM, application: "applied", backward_compatible: true },
+    { track: "core", version: 13, name: "x6-lineage", checksum: X6_LINEAGE_CHECKSUM, application: "applied", backward_compatible: true },
+    { track: "core", version: 14, name: "memory-transitions", checksum: MEMORY_TRANSITIONS_CHECKSUM, application: "applied", backward_compatible: true },
   ])
 
   const present = await tables(db)
@@ -124,9 +145,9 @@ test("an empty schema is installed from the baseline and the core migrations aft
 
   await assertSchemaIsCurrent(db, OPEN_EDITION)
   const before = await tables(db)
-  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 7, applied: 0, adopted: 0, skipped: 7 })
-  expect(await runMigrations(db, OPEN_EDITION, "rolling")).toEqual({ latestVersion: 7, applied: 0, adopted: 0, skipped: 7 })
-  expect(await runMigrations(db, OPEN_EDITION, "rolling-plan")).toEqual({ latestVersion: 7, applied: 0, adopted: 0, skipped: 7, planned: [] })
+  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 14, applied: 0, adopted: 0, skipped: 14 })
+  expect(await runMigrations(db, OPEN_EDITION, "rolling")).toEqual({ latestVersion: 14, applied: 0, adopted: 0, skipped: 14 })
+  expect(await runMigrations(db, OPEN_EDITION, "rolling-plan")).toEqual({ latestVersion: 14, applied: 0, adopted: 0, skipped: 14, planned: [] })
   expect(await tables(db)).toEqual(before)
 }, 120_000)
 
@@ -188,7 +209,7 @@ test("a new database gets its ledger and the first migration of every track in o
   expect(await ledgerExists(db)).toBe(false)
   expect(await tables(db)).toEqual([])
 
-  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 7, applied: 7, adopted: 0, skipped: 0 })
+  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 14, applied: 14, adopted: 0, skipped: 0 })
 }, 120_000)
 
 test("a ledger without rows is refused: no run leaves one, and its schema cannot be told from another build's", async () => {

@@ -1,4 +1,5 @@
 import type { Transaction } from "@mirabase/database"
+import { syncFactLifecycle } from "../memory-model/fact-lifecycle.js"
 import { z } from "zod"
 
 import { recordGovernanceEvent } from "../access/access-events.js"
@@ -325,6 +326,7 @@ async function publishActiveMemory(
       VALUES ($1,$2,$3,$4,'active','confirmed',$5,$6::jsonb)`,
     [fact.id, auth.tenant_id, fact.kind, fact.statement, fact.validFrom, JSON.stringify(fact.sources)],
   )
+  await syncFactLifecycle(tx, auth.tenant_id, [fact.id])
   await dualWriteSemanticKernel(tx, auth.tenant_id, [fact])
   // The anchor entry holds the quote; documents the memory was inferred from are dependency pointers.
   await writeAccountMemoryProvenance(tx, auth.tenant_id, {

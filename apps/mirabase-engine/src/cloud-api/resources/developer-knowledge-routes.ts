@@ -21,6 +21,7 @@ import {
   type MapView,
 } from "../knowledge-view.js"
 import { matchesEtag } from "./memory-file.js"
+import { refuseAsOf } from "../as-of/index.js"
 import { assertOnlyQuery, queryError, singleQuery, type RawQuery } from "./developer-page.js"
 import { requireVisibleSpace } from "./developer-space-routes.js"
 import { waitForDeveloperRetrievalLease, type CloudRetrievalLease } from "./retrieval-concurrency.js"
@@ -186,6 +187,8 @@ export function registerDeveloperKnowledgeRoutes(app: Hono<CloudHonoEnv>, engine
     const auth = await authenticateCloudRequest(context, authServices)
     requireCapability(auth, "knowledge:read")
     const raw = context.req.queries()
+    // The knowledge layer describes the present: `as_of` is 422 `as_of_not_supported` under the `2026-12` contract.
+    refuseAsOf(engine.env, raw)
     assertOnlyQuery(raw, ["view", "budget_tokens"])
     const view = choice(raw, "view", ["compact", "full"] as const, "compact")
     const budget = integerQuery(raw, "budget_tokens", { min: 1, max: MAP_MAX_TOKENS, fallback: MAP_DEFAULT_TOKENS })
@@ -210,6 +213,8 @@ export function registerDeveloperKnowledgeRoutes(app: Hono<CloudHonoEnv>, engine
     const auth = await authenticateCloudRequest(context, authServices)
     requireCapability(auth, "knowledge:read")
     const raw = context.req.queries()
+    // The knowledge layer describes the present: `as_of` is 422 `as_of_not_supported` under the `2026-12` contract.
+    refuseAsOf(engine.env, raw)
     assertOnlyQuery(raw, ["type", "q", "query", "figures", "kind", "topic", "sort", "cursor", "limit", "budget_tokens"])
     const limit = integerQuery(raw, "limit", { min: 1, max: ITEMS_MAX_LIMIT, fallback: ITEMS_DEFAULT_LIMIT })
     const budget = integerQuery(raw, "budget_tokens", { min: 1, max: ITEMS_MAX_TOKENS, fallback: ITEMS_DEFAULT_TOKENS })
@@ -251,6 +256,8 @@ export function registerDeveloperKnowledgeRoutes(app: Hono<CloudHonoEnv>, engine
     const auth = await authenticateCloudRequest(context, authServices)
     requireCapability(auth, "knowledge:read")
     const raw = context.req.queries()
+    // The knowledge layer describes the present: `as_of` is 422 `as_of_not_supported` under the `2026-12` contract.
+    refuseAsOf(engine.env, raw)
     assertOnlyQuery(raw, ["view", "window", "budget_tokens"])
     const view = choice(raw, "view", ["summary", "evidence"] as const, "summary")
     // A console session gets the quote and its place, never the text around it: source text stays key only.

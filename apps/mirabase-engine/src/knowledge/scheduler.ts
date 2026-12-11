@@ -37,7 +37,7 @@ export const KNOWLEDGE_SCHEDULE_MAX_SPACES = 50
 const PENDING_RETRY_MINUTES = 10
 
 export async function scheduleDueTopicRuns(db: Db): Promise<number> {
-  const inserted = await runAcrossAllTenants("knowledge-topics-schedule", () =>
+  const inserted = await runAcrossAllTenants("due-work-scan", () =>
     db.query<{ readonly id: string }>(
       `WITH candidates AS (
          SELECT head.tenant, head.space_id, head.seq,

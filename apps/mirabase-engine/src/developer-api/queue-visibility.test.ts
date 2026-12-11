@@ -43,7 +43,7 @@ async function write(token: string, space: string, path: string, text: string, m
 }
 
 async function pause(): Promise<void> {
-  await bindDbToScope(fixture.engine.db, { kind: "all", reason: "queue-visibility" })
+  await bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
     .query("INSERT INTO job_queue_pauses (tenant, paused_by) VALUES ($1, 'operator') ON CONFLICT DO NOTHING", [TENANT])
 }
 

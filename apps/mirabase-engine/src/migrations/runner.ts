@@ -205,7 +205,7 @@ export async function assertSchemaIsCurrent(db: Db, edition: SchemaEdition = sch
   // A current ledger is not enough if a writer reintroduced the nullable default sentinel. Service authorization
   // refuses to guess which principal default owns such a row, so startup and readiness fail with a typed conflict
   // instead of bringing up an instance that silently hides knowledge.
-  const unresolved = await runAcrossAllTenants("schema-current-default-space-reconciliation", () =>
+  const unresolved = await runAcrossAllTenants("schema-migration", () =>
     db.query<{ readonly tenant: string }>(
       `SELECT tenant FROM entries
         WHERE collection_id IS NULL
@@ -242,7 +242,7 @@ export async function runMigrations(
   edition: SchemaEdition = schemaEdition(),
   mode: MigrationMode = "standard",
 ): Promise<MigrationRun> {
-  return runAcrossAllTenants("migrations", () => runMigrationsScoped(db, edition, mode))
+  return runAcrossAllTenants("schema-migration", () => runMigrationsScoped(db, edition, mode))
 }
 
 const planned = (item: TrackMigration): PlannedMigration =>

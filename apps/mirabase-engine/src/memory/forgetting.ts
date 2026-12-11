@@ -37,7 +37,7 @@ export type DueEntry = { readonly tenant: string; readonly entryId: string }
 
 /** `superseded`: entries holding distilled facts whose rows went `stale` longer ago than the grace. */
 export async function findSupersededEntries(db: Db, policy: ForgettingPolicy, limit: number): Promise<readonly DueEntry[]> {
-  return runAcrossAllTenants("memory-forgetting-superseded", async () => (await db.query<{ readonly tenant: string; readonly entry_id: string }>(
+  return runAcrossAllTenants("due-work-scan", async () => (await db.query<{ readonly tenant: string; readonly entry_id: string }>(
     `SELECT DISTINCT p.tenant, p.entry_id
        FROM memory_provenance AS p
       WHERE p.state = 'stale' AND p.memory_kind = 'fact' AND p.origin = 'source'
@@ -59,7 +59,7 @@ export type DueMemory = { readonly tenant: string; readonly memoryId: string; re
  * forgets nothing.
  */
 export async function findUnusedMemories(db: Db, policy: ForgettingPolicy, limit: number): Promise<readonly DueMemory[]> {
-  return runAcrossAllTenants("memory-forgetting-unused", async () => (await db.query<{
+  return runAcrossAllTenants("due-work-scan", async () => (await db.query<{
     readonly tenant: string; readonly id: string; readonly entry_id: string
   }>(
     `SELECT f.tenant, f.id, ledger.entry_id
@@ -109,7 +109,7 @@ export function deadTombstoneSql(input: { readonly tenant: string; readonly memo
 export async function findDeadTombstones(db: Db, policy: ForgettingPolicy, limit: number): Promise<readonly DueTombstone[]> {
   // No DISTINCT and no ORDER BY: the scan of aged `retired` rows stops at the first `limit` that qualify. A memory with
   // several rows can appear more than once and is deduplicated below.
-  const rows = await runAcrossAllTenants("memory-forgetting-sources-gone", async () => (await db.query<{
+  const rows = await runAcrossAllTenants("due-work-scan", async () => (await db.query<{
     readonly tenant: string; readonly memory_id: string; readonly present: boolean
   }>(
     `SELECT aged.tenant, aged.memory_id, f.id IS NOT NULL AS present

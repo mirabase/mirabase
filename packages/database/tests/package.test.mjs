@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 test("compiled database entry is public and implementation paths stay private", async () => {
   const api = await import("@mirabase/database");
   assert.deepEqual(Object.keys(api).sort(), [
-    "ALL_TENANTS", "TENANT_GUC", "TENANT_TEARDOWN_GUC", "UnsafeTenantError",
+    "ALL_TENANTS", "ALL_TENANTS_REASONS", "TENANT_GUC", "TENANT_TEARDOWN_GUC", "UnsafeTenantError",
     "assertSafeTenant", "bindDbToScope", "createPooledDatabase", "createSessionDatabase",
     "currentTenantScope", "runAcrossAllTenants", "runInTenantScope",
   ]);

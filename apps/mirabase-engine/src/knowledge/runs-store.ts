@@ -134,7 +134,7 @@ function newLeaseToken(): string {
  */
 export async function claimKnowledgeRun(db: Db): Promise<LeasedKnowledgeRun | undefined> {
   const token = newLeaseToken()
-  const claimed = await runAcrossAllTenants("knowledge-runs-claim", () => db.transaction(async (tx) => {
+  const claimed = await runAcrossAllTenants("work-queue", () => db.transaction(async (tx) => {
     await acquireAdvisoryXactLock(tx, ["queue-claim", "knowledge_runs"])
     return tx.query<KnowledgeRunRow>(
       `WITH next AS (
@@ -296,7 +296,7 @@ export async function sweepKnowledgeRuns(db: Db, input: { readonly signal?: Abor
   for (const sql of statements) {
     for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
       if (input.signal?.aborted === true) return deleted
-      const removed = await runAcrossAllTenants("knowledge-runs-retention", () =>
+      const removed = await runAcrossAllTenants("retention-sweep", () =>
         db.transaction(async (tx) => (await tx.query(sql, [RETENTION_BATCH])).rows.length))
       deleted += removed
       if (removed < RETENTION_BATCH) break

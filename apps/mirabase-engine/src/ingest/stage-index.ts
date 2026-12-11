@@ -1,4 +1,5 @@
 import { chunkSpans } from "@mirabase/chunking"
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import { z } from "zod"
 import type { Queryable } from "@mirabase/database"
 import { CONTENT_MAX_CHARS } from "../contract.js"
@@ -397,7 +398,7 @@ export async function runIndex(engine: Engine, job: JobRow, runId: ProcessingRun
         [JSON.stringify(timeAnchors), document.id],
       )
     }
-    await tx.query("UPDATE versions SET status = 'indexed', error = NULL, updated_at = now() WHERE id = $1", [
+    await tx.query(`UPDATE versions SET status = 'indexed', error = NULL${errorColumnsSql("NULL", "versions")}, updated_at = now() WHERE id = $1`, [
       job.version_id,
     ])
     // The handoff rows share the transaction with this version's result: deleted on commit, kept for the rerun

@@ -2,6 +2,7 @@ import type { Queryable } from "@mirabase/database"
 
 import { CONTENT_CHANGE_OPS } from "../change-feed/feed.js"
 import { EngineError } from "../engine-error.js"
+import { CHANGE_EVENT_RETENTION_DAYS } from "../lifecycle/change-event-retention-days.js"
 import { parsePath, type ParsedPath } from "./normalize.js"
 import type { PathScope } from "./resolve.js"
 
@@ -29,8 +30,8 @@ import type { PathScope } from "./resolve.js"
  * never swept) by the caller, and so is whether the caller may read the entry now.
  */
 
-/** Same number as `CHANGE_EVENT_RETENTION_DAYS`; `as-of.test.ts` keeps the two equal. */
-export const AS_OF_HISTORY_DAYS = 90
+/** The change feed's retention itself (`lifecycle/change-event-retention-days.ts`), not a copy of it. */
+export const AS_OF_HISTORY_DAYS = CHANGE_EVENT_RETENTION_DAYS
 
 /**
  * Upper bound on the entries with retained events considered for one Space, and on the files of a listing. Beyond it

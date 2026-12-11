@@ -9,6 +9,7 @@ import { recordGovernanceEvent } from "../access/access-events.js"
 import { lockLiveApiKey, type AuthContext } from "../access/auth/index.js"
 import { spaceAccessMode, spaceAccessPredicate, spaceAccessRoleExpression, type SpaceAccessRole } from "../access/space-access.js"
 import { recheckApiKey } from "../access/tenant-scope.js"
+import { continueGovernance, removeMembership } from "../governance/index.js"
 
 export type SpaceRow = {
   readonly id: string
@@ -210,16 +211,8 @@ export async function deleteSpaceMembership(
   input: { readonly spaceId: string; readonly principalId: string },
 ): Promise<void> {
   const { spaceId, principalId } = input
-  const deleted = await tx.query<{ readonly principal_id: string }>(
-    `DELETE FROM space_acl
-      WHERE tenant = $1 AND space_id = $2 AND principal_id = $3 AND role <> 'owner'
-      RETURNING principal_id`,
-    [auth.tenant_id, spaceId, principalId],
-  )
-  if (deleted.rows[0] === undefined) throw new EngineError("not_found", 404, "membership not found")
-  await recordGovernanceEvent(tx, engine, auth, {
-    action: "acl.remove", resourceKind: "principal", resourceId: principalId, spaceId,
-  })
+  const removed = await removeMembership(continueGovernance(tx, auth.tenant_id, { engine, actor: auth }), spaceId, principalId)
+  if (!removed) throw new EngineError("not_found", 404, "membership not found")
 }
 
 /** Same SQL as `/v1`; `/v2` only changes the response shape. */

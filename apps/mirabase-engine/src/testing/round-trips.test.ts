@@ -35,7 +35,7 @@ afterEach(async () => {
 
 /** One top-level statement, then one transaction of three statements. */
 async function work(db: Db): Promise<void> {
-  await runAcrossAllTenants("round-trip-test", async () => {
+  await runAcrossAllTenants("test-fixture", async () => {
     await db.query("SELECT 1 AS one")
     await db.transaction(async (tx) => {
       await tx.query("SELECT 2 AS two")

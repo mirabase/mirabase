@@ -20,7 +20,7 @@ let root: string | undefined
  */
 function admin(): Db {
   if (engine === undefined) throw new Error("fixture: engine not created yet")
-  return bindDbToScope(engine.db, { kind: "all", reason: "lineage-backfill-test" })
+  return bindDbToScope(engine.db, { kind: "all", reason: "test-fixture" })
 }
 
 afterEach(async () => {

@@ -35,6 +35,7 @@ namespace MirabaseDev {
     @header("Mirabase-Entry-Id") entryId?: DevId;
     @header("Mirabase-Version-Id") versionId?: DevId;
     @header("Mirabase-Knowledge-State") knowledgeState?: DevKnowledgeState;
+    ...DevAsOfHeaders;
 
     /** When the content last changed, as an HTTP date. Only when the latest version is served. */
     @header("Last-Modified") lastModified?: string;
@@ -45,9 +46,6 @@ namespace MirabaseDev {
   alias DevFilePathReadHeaders = {
     /** With `snapshot`: the id of the snapshot the file was read from. */
     @header("Mirabase-Snapshot-Id") snapshotId?: DevId;
-
-    /** With `as_of`: the moment the file was read at, in UTC. */
-    @header("Mirabase-As-Of") asOf?: utcDateTime;
 
     /** With `branch`: the id of the branch the read went through. */
     @header("Mirabase-Branch-Id") branchId?: DevId;
@@ -362,6 +360,27 @@ namespace MirabaseDev {
      * id with `as_of`.
      */
     unresolved_entries: int32;
+
+    /**
+     * What each layer did at the moment (`files: "replay"`). Only when the deployment runs the `2026-12` contract of
+     * reads at a moment; the same pairs are in the `Mirabase-As-Of-Coverage` header.
+     */
+    coverage?: Record<DevAsOfMode>;
+  }
+
+  /**
+   * How a layer answers a read at a moment. `as_of` selects, with today's permissions, from the Space's state at that
+   * moment; it is not time travel. `version`: the version an Entry had then (by id, any moment). `replay`: the state
+   * then, rebuilt from history (paths, trash state, memory status; 90 days). `filter`: only what the present index still
+   * holds as it was then; what it no longer holds (an Entry's later version, a memory closed since) is reported in
+   * `as_of.not_searchable`, not returned, and a memory it finds is read as it stood then (its wording and status then,
+   * as the memory list reads it). `omitted`: describes the present, left out.
+   */
+  union DevAsOfMode {
+    "version",
+    "replay",
+    "filter",
+    "omitted",
   }
 
   /** Creates missing parents too. A directory that already exists is a success. */
@@ -935,7 +954,7 @@ namespace MirabaseDev {
       /** How long the URL stays valid, in seconds: 60 to 300, 60 by default. A URL issued before a key or member is revoked keeps working until it expires. */
       @query @minValue(60) @maxValue(300) expires_in?: int32 = 60,
       ...DevRequestHeaders,
-    ): { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevContentUrl; } | DevContentUrlErrors;
+    ): { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @header("Mirabase-Path") servedPath?: string; @body body: DevContentUrl; } | DevContentUrlErrors;
 
     @post
     @route("/batch")
@@ -980,7 +999,7 @@ namespace MirabaseDev {
       ...DevAsOfQuery,
       ...DevPageQuery,
       ...DevRequestHeaders,
-    ): { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevTreePage; } | DevReadErrors;
+    ): { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevTreePage; } | DevReadErrors;
 
     @post
     @route("/operations")

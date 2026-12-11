@@ -743,6 +743,11 @@
       "default": "\"on\"",
       "tier": "advanced"
     },
+    "MIRABASE_CONTEXT_ITEM_ORIGIN": {
+      "description": "Context items keep the chunks and facts they were packed from in-process. `shadow` (default) still matches items to chunks by their first sentence and only counts disagreements in `mirabase_context_item_origin_mismatch_total`; `on` matches by the origin and adds `origin` under a context item's `explain`; `off` does neither and records no origin in context traces.",
+      "default": "\"shadow\"",
+      "tier": "advanced"
+    },
     "MIRABASE_CONTEXT_PLANNER": {
       "description": "Planning step of `/v2/retrieval/context` and `/v2/retrieval/answer`: `off` (default) routes by fixed rules only, `deep` plans only at `deep`, `on` plans at `standard` and `deep`. Read only when the Developer API is on; needs an LLM endpoint (`LLM_PLAN_*`, else the distillation endpoint). `fast` never plans.",
       "default": "\"off\"",
@@ -756,6 +761,10 @@
     "MIRABASE_CONTEXT_TASK_MEMORY": {
       "description": "`on` (default): context packs add `memory_for_task`, up to five of the reader's confirmed memories that apply to the task although it does not ask about them (lexical and dense channels, `recall/applicable-memory.ts`); `off` leaves it out. Never under `as_of`.",
       "default": "\"on\"",
+      "tier": "advanced"
+    },
+    "MIRABASE_CONTEXT_MEMORY_READ_LIMIT": {
+      "description": "At most this many memories per context memory read (memory view and task memories), pinned first, then the most recently recorded; integer 1-100000. Set, the final check of a context pack also reads back only the memories it delivered. Unset (default) or invalid: no limit, the behavior before 2026-12-11.",
       "tier": "advanced"
     },
     "MIRABASE_CONTEXT_RECENT_CHANGES": {
@@ -1375,6 +1384,11 @@
       "default": "100000",
       "tier": "advanced"
     },
+    "MIRABASE_AS_OF_CONTRACT": {
+      "description": "Which contract reads at a moment (`as_of`) answer with: `2026-11` keeps responses as they were; `2026-12` adds the `Mirabase-As-Of` and `Mirabase-As-Of-Coverage` headers, `as_of.coverage`, layered `as_of_out_of_range` messages and `as_of_not_supported`. Turn it on only after every replica runs a build that knows it; read only when the Developer API is on.",
+      "default": "\"2026-11\"",
+      "tier": "advanced"
+    },
     "MIRABASE_MEMORY_EVIDENCE": {
       "description": "`on` enables evidence-based distillation of conversation batches and the matching retrieval path; read only when the Developer API is on.",
       "default": "\"off\"",
@@ -1397,6 +1411,11 @@
     },
     "MIRABASE_MEMORY_LINKING": {
       "description": "`on` enables the read-only relations between memories (`GET /v2/memories/{id}/related`, `POST /v2/spaces/{id}/memory/graph`, the MCP tool `mira.memory.related`); no model call; read only when the Developer API is on, and accepts only `on` or `off`.",
+      "default": "\"off\"",
+      "tier": "advanced"
+    },
+    "MIRABASE_ROTATION_REBINDS_WORK": {
+      "description": "`on` makes `POST /v2/api-keys/{id}/rotate` move the old key's webhooks and unstarted tree jobs to the replacement key in the same transaction (what the hosted team settlement always does); `off`, the default, leaves them on the revoked key, which disables them at their next run. Read only when the Developer API is on, and accepts only `on` or `off`.",
       "default": "\"off\"",
       "tier": "advanced"
     },
@@ -1767,6 +1786,11 @@
     "MIRABASE_STARTER_TENANT": {
       "description": "Tenant that the starter (`node dist/starter/main.js`) opens on its first start, when it also writes the root key; later starts keep the tenant already in the database.",
       "default": "\"local\"",
+      "tier": "advanced"
+    },
+    "MIRABASE_STORAGE_RECONCILE": {
+      "description": "Storage counter reconciliation on a worker, once per retention sweep: `off`, `report` (record each Space's difference, deleted Spaces included, in `storage_usage_drift`) or `repair` (also correct a difference seen on two runs and at most max(64 MiB, 10%), or a deleted Space's counter; never over a concurrent charge). Developer API line only; an invalid value stops the worker.",
+      "default": "report",
       "tier": "advanced"
     },
     "MIRABASE_STORAGE_ROOT": {

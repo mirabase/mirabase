@@ -32,7 +32,7 @@ const CAPTURES: readonly (JobClassCapture | undefined)[] = [
 ]
 
 test("jobClassOf matches the fair_class written by the trigger for every stage and original", async () => {
-  const admin = bindDbToScope(db, { kind: "all", reason: "job-class-parity" })
+  const admin = bindDbToScope(db, { kind: "all", reason: "test-fixture" })
   await admin.exec(`
     INSERT INTO collections (id, tenant, name) VALUES ('jc-space', 'jc-tenant', 'jc');
     INSERT INTO entries (id, tenant, collection_id, source_type, input_hash, tier, write_intent)

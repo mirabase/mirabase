@@ -350,7 +350,7 @@ const RetrievalFilter = RetrievalFilterSchema.optional().meta({
 })
 /** The same pair of fields as `/v2` retrieval requests. The inner request validates the time zone. */
 /**
- * `as_of` of the reads that take it (`cloud-api/as-of.ts`): files, the tree, memories and the three retrieval calls.
+ * `as_of` of the reads that take it (`cloud-api/as-of/`): files, the tree, memories and the three retrieval calls.
  * `/v2` validates it and decides what is readable; the tool only passes it on.
  */
 const AsOf = z.iso.datetime({ offset: true }).optional()

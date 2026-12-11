@@ -48,6 +48,7 @@ import {
 } from "./proposals.js"
 import { applyDelete, proposalBoundary, proposalRequired } from "./tree-operations.js"
 import { assertIngestCapacity, assertTenantUsageRoom, chargeSpaceUsage } from "./usage-counters.js"
+import { captureMediaTypeSql } from "../entries/original-size.js"
 
 /**
  * File writes on `/v2`. The identity of a file is its path: writes to one path are versions of one entry, and the same
@@ -312,7 +313,7 @@ export async function isSameFile(
   // Only a merge reads the mode, so a plain write sends the statement it always sent.
   const withMode = plan.mode !== undefined
   const rows = await tx.query<{ readonly original_sha256: string | null; readonly mime: string | null; readonly mode?: string | null }>(
-    `SELECT v.original_sha256, cap.meta ->> 'mime' AS mime${withMode ? ", cap.meta ->> 'mirabase.mode' AS mode" : ""}
+    `SELECT v.original_sha256, ${captureMediaTypeSql("cap")} AS mime${withMode ? ", cap.meta ->> 'mirabase.mode' AS mode" : ""}
        FROM versions AS v LEFT JOIN captures AS cap ON cap.version_id = v.id
       WHERE v.id = $1`,
     [entry.latest_version_id],

@@ -1,0 +1,79 @@
+name: Repository review agent
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: [Repository agent PR events]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Open issue or pull request number to replay
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# A new push can replace a pending review; distinct tally commands each get their own reply.
+concurrency:
+  group: repo-agent-${{ github.event.workflow_run.display_title || (github.event.comment.id && format('Timeline tally {0}', github.event.comment.id)) || format('Review PR {0}', github.event.issue.number || inputs.number) }}
+  cancel-in-progress: false
+
+jobs:
+  handle:
+    if: >-
+      github.repository == 'mirabase/mirabase' && vars.REVIEW_AGENT_ENABLED == 'true' &&
+      (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.comment.user.type == 'User' && contains(github.event.comment.body, 'tally') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))) &&
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
+        ((github.event.workflow_run.event == 'pull_request_review_comment' && startsWith(github.event.workflow_run.display_title, 'Inline tally ')) ||
+         (github.event.workflow_run.event == 'pull_request' && vars.REVIEW_PULL_REQUESTS == 'true' && startsWith(github.event.workflow_run.display_title, 'Review PR '))))) &&
+      (github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      REVIEW_DRAFTS: ${{ vars.REVIEW_DRAFTS }}
+      REVIEW_PULL_REQUESTS: ${{ vars.REVIEW_PULL_REQUESTS }}
+      REVIEW_ISSUES_PER_DAY: ${{ vars.REVIEW_ISSUES_PER_DAY }}
+    steps:
+      - name: Check out trusted repository automation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Issue a token for this repository only
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ secrets.REVIEW_APP_ID }}
+          private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+          permission-issues: write
+          permission-pull-requests: read
+      - name: Read the event and check for an existing reply
+        id: plan
+        env:
+          REVIEW_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          REVIEW_APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: node scripts/review-bot/main.ts prepare
+      - name: Install the Cloud task client
+        if: steps.plan.outputs.kind == 'issue' || steps.plan.outputs.kind == 'review'
+        run: npm install --prefix "$RUNNER_TEMP/review-cli" --ignore-scripts --no-audit --no-fund @openai/codex@0.172.0
+      - name: Run the agent in Codex Cloud
+        if: steps.plan.outputs.kind == 'issue' || steps.plan.outputs.kind == 'review'
+        env:
+          CODEX_CLOUD_ACCESS_TOKEN: ${{ secrets.CODEX_CLOUD_ACCESS_TOKEN }}
+          REVIEW_CLOUD_ENVIRONMENT: ${{ vars.CODEX_CLOUD_ENVIRONMENT }}
+          REVIEW_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node scripts/review-bot/cloud.ts
+      - name: Publish the verified result as the App
+        if: steps.plan.outputs.kind != 'skip'
+        env:
+          REVIEW_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          REVIEW_APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: node scripts/review-bot/main.ts publish

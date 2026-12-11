@@ -115,7 +115,7 @@ services:
   # The embedding model, served by llama.cpp on the CPU with an OpenAI-compatible API. Reachable only on this Compose
   # network. Idle (a few MiB) when the engine is configured for another embedder.
   embeddings:
-    image: ${MIRABASE_EMBED_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:6b0fd6310fcc703a1a28159848a4c34f4342b739c0bbe3d6ad681ed9b561faca}
+    image: ${MIRABASE_EMBED_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:a43fd2e2f8bb0caf7cf5ba80cbd017e4ba350ee72cfa91dcde8777b6950b444b}
     restart: unless-stopped
     logging: *logging
     mem_limit: ${MIRABASE_EMBED_MEMORY:-2g}

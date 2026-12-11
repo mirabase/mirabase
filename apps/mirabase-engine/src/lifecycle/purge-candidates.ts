@@ -1,4 +1,5 @@
 import type { Engine } from "../engine.js"
+import { originStillReferenced } from "../entries/origin-references.js"
 import { hashBytes, hashParts } from "../processing/lineage-hash.js"
 import { LifecycleStateError, MissingLifecycleReferenceError } from "./errors.js"
 
@@ -116,14 +117,7 @@ export async function releasePurgeBlobs(engine: Engine, purge: PurgeIdentity): P
   )
   for (const candidate of candidates.rows) {
     // Branch rows that still name the blob keep it too.
-    const references = await engine.db.query<{ readonly count: number }>(
-      `SELECT ((SELECT count(*) FROM captures WHERE l0_path = $1)
-             + (SELECT count(*) FROM branch_nodes WHERE tenant = $2 AND l0_path = $1)
-             + (SELECT count(*) FROM branch_checkpoint_nodes WHERE tenant = $2 AND l0_path = $1)
-             + (SELECT count(*) FROM branch_objects WHERE tenant = $2 AND l0_path = $1))::int AS count`,
-      [candidate.l0_path, purge.tenant],
-    )
-    const shared = (references.rows[0]?.count ?? 0) > 0
+    const shared = await originStillReferenced(engine.db, purge.tenant, { l0_path: candidate.l0_path, object_ref: null })
     if (!shared) await engine.l0.delete(candidate.l0_path)
     await engine.db.query(
       `UPDATE purge_blob_candidates

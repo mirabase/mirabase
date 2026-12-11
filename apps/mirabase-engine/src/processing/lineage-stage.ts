@@ -11,6 +11,7 @@ import {
 } from "./lineage.js"
 import type { LineageDb, ProcessorIdentity, RecordArtifactInput } from "./lineage-types.js"
 import { LineageStateError } from "./lineage-types.js"
+import { processorIdentity } from "./processor-registry.js"
 
 export type StageJobIdentity = {
   readonly id: string
@@ -59,7 +60,7 @@ export async function recordCaptureStage(
     attempt: 0,
     operation: "capture",
     inputHash: input.contentHash,
-    processor: { name: "mirabase-capture", version: "1", configHash: hashParts(["capture-schema-v1"]) },
+    processor: processorIdentity("capture"),
   })
   const artifactId = await recordArtifact(db, {
     tenant: input.tenant,

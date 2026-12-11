@@ -66,7 +66,7 @@ export function createPgPrincipalDirectory(db: Queryable): PrincipalDirectory {
       // This does not open the gate: the query locates by the `(issuer, subject)` primary key, and both values come
       // from a JWT whose signature is verified. Every later statement runs under the tenant that
       // `authenticateCloudRequest` narrows to.
-      const result = await runAcrossAllTenants("principal-directory-lookup", () =>
+      const result = await runAcrossAllTenants("identity-lookup", () =>
         db.query<DirectoryRow>(
           identity.issuer === API_KEY_ISSUER ? FIND_KEY_PRINCIPAL_SQL : FIND_PRINCIPAL_SQL, [identity.issuer, identity.subject],
         ),

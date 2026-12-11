@@ -6,6 +6,7 @@ import type { ProcessingArtifactId } from "../processing-contracts.js"
 import { hashBytes, hashParts } from "./lineage-hash.js"
 import { beginRun, recordArtifact, recordDerivation, succeedRun } from "./lineage.js"
 import type { LineageDb } from "./lineage-types.js"
+import { captureMediaTypeSql } from "../entries/original-size.js"
 
 /**
  * Whether the startup backfill runs (`MIRABASE_LEGACY_LINEAGE_BACKFILL`, default on).
@@ -213,7 +214,7 @@ async function processVersion(input: VersionProcessInput): Promise<void> {
   const tx = engine.db
   await tx.transaction(async (db) => {
     const captures = (await db.query<CaptureRow>(
-      `SELECT id, kind, l0_path, meta->>'mime' AS media_type FROM captures WHERE version_id = $1 ORDER BY id`,
+      `SELECT id, kind, l0_path, ${captureMediaTypeSql("captures")} AS media_type FROM captures WHERE version_id = $1 ORDER BY id`,
       [version.id],
     )).rows
     const documents = (await db.query<DocumentRow>(
@@ -365,7 +366,7 @@ async function backfillTenant(input: {
  * narrowed to that tenant (`runInTenantScope` in the loop), so one tenant's backfill cannot touch another's rows.
  */
 export async function backfillLegacyLineage(engine: Engine, options?: BackfillOptions): Promise<BackfillResult> {
-  return runAcrossAllTenants("lineage-backfill", () => backfillLegacyLineageScoped(engine, options))
+  return runAcrossAllTenants("due-work-scan", () => backfillLegacyLineageScoped(engine, options))
 }
 
 async function backfillLegacyLineageScoped(

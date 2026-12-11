@@ -59,7 +59,7 @@ export async function sweepExpiredIdempotencyForWorker(
   let stopped = input.signal?.aborted === true
   try {
     if (!stopped) {
-      deleted = await runAcrossAllTenants("cloud-idempotency-expiry-sweep", () =>
+      deleted = await runAcrossAllTenants("retention-sweep", () =>
         db.transaction(async (tx) => {
           if (input.signal?.aborted) {
             stopped = true

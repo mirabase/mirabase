@@ -3,10 +3,10 @@ import type { MiddlewareHandler } from "hono"
 import { isDeveloperMcpTransportPath } from "./mcp/paths.js"
 import { errorBody } from "../contract.js"
 import { consoleRequestsPerMinute, tenantRequestsPerMinute, type DeveloperApiLimits } from "../developer-api/config.js"
-import { EngineError } from "../engine-error.js"
+import { EngineError, rateLimitedError } from "../engine-error.js"
 import { IngestBacklogError } from "./usage-counters.js"
 import { isPrepaidPlan, planLimits, type TenantPlanCache } from "../developer-api/plans.js"
-import { rateLimitKind, TASK_RECORD_LIMIT_MESSAGE_PREFIX } from "./developer-remediation.js"
+import { rateLimitKindOf, TASK_RECORD_LIMIT_MESSAGE_PREFIX } from "./developer-remediation.js"
 import { authContentNarrowed } from "../access/space-access.js"
 import type { AuthContext } from "../access/auth/index.js"
 import type { CloudHonoEnv } from "./http.js"
@@ -121,7 +121,7 @@ export function createDeveloperLimiter(
     rateDecision(limit, bucket.tokens, tokensBefore, allowed)
 
   const spaceKey = (tenantId: string, spaceId: string): string => JSON.stringify([tenantId, spaceId])
-  const tooManyWrites = (): EngineError => new EngineError("rate_limited", 429, "too many concurrent writes to this Space")
+  const tooManyWrites = (): EngineError => rateLimitedError("concurrency", "too many concurrent writes to this Space")
   const acquireSpaceWrite = (tenantId: string, spaceId: string): SpaceWriteSlot => {
     const key = spaceKey(tenantId, spaceId)
     const active = activeWrites.get(key) ?? 0
@@ -218,7 +218,7 @@ const MS_PER_HOUR = 3_600_000
 /** 429 `rate_limited` with `limit: "task_records"`; `Retry-After` is the time until the next record is allowed. */
 export class TaskRecordLimitError extends EngineError {
   constructor(readonly retryAfterSeconds: number, perHour: number, who: "key" | "account" = "key") {
-    super("rate_limited", 429, `${TASK_RECORD_LIMIT_MESSAGE_PREFIX}: ${who === "key" ? "a key" : "an account"} writes at most ${String(perHour)} per hour`)
+    super("rate_limited", 429, `${TASK_RECORD_LIMIT_MESSAGE_PREFIX}: ${who === "key" ? "a key" : "an account"} writes at most ${String(perHour)} per hour`, undefined, undefined, undefined, undefined, { limitKind: "task_records" })
   }
 }
 
@@ -607,7 +607,7 @@ export function developerRequestLimit(
     // still have tokens, and would suggest no wait is needed. `limit: "concurrency"` in the envelope and `Retry-After`
     // apply instead. The same holds for the hourly task record limit (`limit: "task_records"`).
     const concurrency = context.error instanceof EngineError && context.error.code === "rate_limited"
-      && rateLimitKind(context.error.message) !== "request_rate"
+      && rateLimitKindOf(context.error, context.error.message) !== "request_rate"
     if (!concurrency) for (const [name, value] of Object.entries(headers)) context.res.headers.set(name, value)
     const retryAfter = retryAfterOf(context.error, auth)
     if (retryAfter !== undefined) context.res.headers.set("Retry-After", String(retryAfter))

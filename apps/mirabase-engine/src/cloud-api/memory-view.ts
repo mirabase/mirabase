@@ -29,7 +29,7 @@ import { scopeEngine } from "../access/tenant-scope.js"
 import { forgetHolderIdSql, forgottenByOf, forgottenOwnSql, forgottenWithAnotherSql, withdrawnAtUserRequestSql } from "../memory/provenance.js"
 import { trashedAtSql } from "../paths/as-of.js"
 import { versionAtSql } from "../entries/as-of.js"
-import { assertWithinPathHistory, asOfOutOfRange, type AsOf } from "./as-of.js"
+import { asOfNotSupported, assertWithinMemoryHistory, type AsOf } from "./as-of/index.js"
 
 /**
  * Reads for `/v2/memories`: three sources in one shape, not a new table.
@@ -93,12 +93,24 @@ export type MemoryListQuery = {
  * `moment` is the positional parameter of the moment and `trashed` the name of the CTE holding the entries that were
  * in the trash then.
  */
-type MemoryAsOf = { readonly moment: string; readonly trashed: string }
+type MemoryAsOf = {
+  readonly moment: string
+  readonly trashed: string
+  /**
+   * Contract `2026-12`: a fact's review state and wording at the moment come from `memory_transitions` when it has a row
+   * after the moment (`TRANSITION_SHIFT_SQL`); without rows it is read as under `2026-11`.
+   */
+  readonly transitions: boolean
+}
 
 const AS_OF_TRASHED_CTE = "as_of_trashed"
 
 function memoryAsOf(params: unknown[], asOf: AsOf | undefined): MemoryAsOf | undefined {
-  return asOf === undefined ? undefined : { moment: `$${String(params.push(asOf.text))}`, trashed: AS_OF_TRASHED_CTE }
+  return asOf === undefined ? undefined : {
+    moment: `$${String(params.push(asOf.text))}`,
+    trashed: AS_OF_TRASHED_CTE,
+    transitions: asOf.contract === "2026-12",
+  }
 }
 
 /**
@@ -126,27 +138,6 @@ function asOfEntryClauses(at: MemoryAsOf | undefined, createdAt: string): readon
     `${createdAt} <= ${at.moment}::timestamptz`,
     `NOT EXISTS (SELECT 1 FROM ${at.trashed} AS gone WHERE gone.entry_id = e.id)`,
   ]
-}
-
-/**
- * Memory history is on record from the provenance ledger (migration 0137) on: for facts closed before it, the ledger
- * holds the time of its backfill, not of the closing. A moment before the ledger's first row is refused when the
- * tenant had facts before it. The moment must also lie within the change feed's retention, which decides the trash
- * state.
- */
-export async function assertWithinMemoryHistory(db: Queryable, auth: AuthContext, asOf: AsOf): Promise<void> {
-  assertWithinPathHistory(asOf)
-  const row = (await db.query<{ readonly started: string | null; readonly earlier: boolean }>(
-    `SELECT ${utcTimestampText("ledger.started")} AS started,
-            EXISTS (SELECT 1 FROM facts f WHERE f.tenant = $1 AND f.created_at < ledger.started - interval '1 minute') AS earlier
-       FROM (SELECT min(created_at) AS started FROM memory_provenance WHERE tenant = $1) AS ledger`,
-    [auth.tenant_id],
-  )).rows[0]
-  if (row?.started == null || !row.earlier) return
-  if (asOf.at.getTime() < new Date(row.started).getTime()) {
-    // The start itself is a fact about the whole tenant and is not put in the message.
-    throw asOfOutOfRange("as_of is earlier than the history of memories on record")
-  }
 }
 
 type MemoryRow = {
@@ -292,6 +283,8 @@ type FactBranchInput = {
   /** Fetches a batch of ids at once (the facts behind retrieval hits). */
   readonly memoryIds?: readonly string[]
   readonly spaceId?: string | undefined
+  /** Only facts of entries in these Spaces (retrieval reads several at once). */
+  readonly spaceIds?: readonly string[]
   /** Adds the `cell` and `statement_key` columns used for grouping. */
   readonly grouping?: boolean
   /** Excludes facts under an effective dormant mark (`RECENT.md`). */
@@ -314,11 +307,43 @@ function openAtSql(at: MemoryAsOf): string {
   return `(closure.retired_all IS TRUE AND closure.ended_at > ${at.moment}::timestamptz)`
 }
 
+/**
+ * The first change recorded after the moment (core migration `memory-transitions`): the review state before it is the
+ * state at the moment, and the wording before the first rewrite after it is the wording at the moment. Rows are only
+ * trusted for moments after the migration ran (its ledger row): an earlier change was never recorded, so the first row
+ * after an earlier moment need not hold the state at it.
+ */
+function transitionShiftSql(at: MemoryAsOf): string {
+  return `
+    LEFT JOIN LATERAL (
+      SELECT count(*) > 0 AS found,
+             (array_agg(t.review_state_before ORDER BY t.at, t.id))[1] AS review_before,
+             (array_agg(t.statement_before ORDER BY t.at, t.id) FILTER (WHERE t.reason = 'rewrite'))[1] AS statement_before
+        FROM memory_transitions t
+       WHERE t.tenant = f.tenant AND t.fact_id = f.id AND t.at > ${at.moment}::timestamptz
+         AND ${at.moment}::timestamptz >= (SELECT m.applied_at FROM mirabase_migrations m
+                                             WHERE m.track = 'core' AND m.name = 'memory-transitions')
+    ) AS shift ON TRUE`
+}
+
+/** The status a recorded review state had: the same mapping as the current one below. */
+function shiftedStatusSql(): string {
+  return `WHEN shift.found THEN CASE WHEN shift.review_before = 'rejected' THEN 'rejected'
+                WHEN shift.review_before = '${CANDIDATE_REVIEW_STATE}' THEN 'candidate'
+                WHEN shift.review_before LIKE '${SUPERSEDED_STATE_PREFIX}%' OR shift.review_before LIKE '${SUPERSEDED_CANDIDATE_STATE_PREFIX}%' THEN 'superseded'
+                WHEN f.status = 'superseded' THEN 'superseded'
+                ELSE 'confirmed' END
+           `
+}
+
 function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput): string {
   const scope = entryVisibility(params, auth)
   const { at } = input
+  const shifted = at?.transitions === true
+  const statement = shifted ? "COALESCE(shift.statement_before, f.statement)" : "f.statement"
   const clauses = [
     ...scope.where, ...entryScopeClauses(params, input.spaceId),
+    ...(input.spaceIds === undefined ? [] : [`e.collection_id = ANY($${params.push([...input.spaceIds])}::text[])`]),
     `(f.id = ANY(ledger.fact_ids) AND ${liveFactSql("f")}
       OR f.review_state = 'rejected'
       OR f.review_state LIKE '${SUPERSEDED_STATE_PREFIX}%' OR f.review_state LIKE '${SUPERSEDED_CANDIDATE_STATE_PREFIX}%')`,
@@ -334,18 +359,19 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
       // "recorded by then" alone could return wording of later. A rewritten statement cites a new quote, which is a
       // new provenance row: a fact with a source row newer than the moment is left out. (A quote that still stands in
       // an edited text is re-anchored in place and adds no row.)
-      `NOT EXISTS (SELECT 1 FROM memory_provenance later
+      // With transitions the wording before a later rewrite is on record, and the fact is read with it.
+      `${shifted ? "(shift.statement_before IS NOT NULL OR " : ""}NOT EXISTS (SELECT 1 FROM memory_provenance later
                     WHERE later.tenant = f.tenant AND later.memory_kind = 'fact' AND later.memory_id = f.id
-                      AND later.origin = 'source' AND later.created_at > ${at.moment}::timestamptz)`,
+                      AND later.origin = 'source' AND later.created_at > ${at.moment}::timestamptz)${shifted ? ")" : ""}`,
       // A source excluded from memory since keeps its closed facts on record; none of them is read at a moment.
       "e.memory_exclude = FALSE",
     ]),
   ]
-  const groupColumns = input.grouping === true ? `, ${entryCellSql("e")} AS cell, ${statementKeySql("f.statement")} AS statement_key` : ""
+  const groupColumns = input.grouping === true ? `, ${entryCellSql("e")} AS cell, ${statementKeySql(statement)} AS statement_key` : ""
   // Before its closing a rejected fact was a candidate, a corrected candidate a candidate, a corrected fact confirmed.
   // Without a moment the statement is byte-identical to what it was before `as_of` existed, so the fragments carry
   // their own line breaks.
-  const openAt = at === undefined ? "" : `WHEN f.review_state = 'rejected' AND ${openAtSql(at)} THEN 'candidate'
+  const openAt = at === undefined ? "" : `${shifted ? shiftedStatusSql() : ""}WHEN f.review_state = 'rejected' AND ${openAtSql(at)} THEN 'candidate'
            WHEN f.review_state LIKE '${SUPERSEDED_CANDIDATE_STATE_PREFIX}%' AND ${openAtSql(at)} THEN 'candidate'
            WHEN f.review_state LIKE '${SUPERSEDED_STATE_PREFIX}%' AND ${openAtSql(at)} THEN 'confirmed'
            `
@@ -356,7 +382,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
       SELECT bool_and(p.state = 'retired') AS retired_all, max(p.state_changed_at) AS ended_at
         FROM memory_provenance p
        WHERE p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id
-    ) AS closure ON TRUE`
+    ) AS closure ON TRUE${shifted ? transitionShiftSql(at) : ""}`
   return `SELECT f.id, e.id AS entry_id, e.collection_id AS space_id, ${SCOPE_SQL} AS scope, f.kind,
       CASE ${openAt}WHEN f.review_state = 'rejected' THEN 'rejected'
            WHEN f.review_state = '${CANDIDATE_REVIEW_STATE}' THEN 'candidate'
@@ -364,7 +390,7 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
            -- Historical facts the model marked as superseded during distillation ("used to live in Shanghai"): no longer current, so the default list leaves them out.
            WHEN f.status = 'superseded' THEN 'superseded'
            ELSE 'confirmed' END AS status,
-      f.statement AS text, FALSE AS pinned, ${editSupersedesSql("f")} AS supersedes,
+      ${statement} AS text, FALSE AS pinned, ${editSupersedesSql("f")} AS supersedes,
       COALESCE(claim.valid_from, f.valid_from) AS valid_from, ${validTo}, f.created_at, f.created_at AS updated_at${groupColumns}
     ${scope.from}
     JOIN facts f ON f.tenant = e.tenant AND f.id LIKE '${DISTILLED_FACT_ID_PREFIX}%' AND split_part(f.id, ':', 2) = e.id
@@ -467,7 +493,7 @@ export async function readDeveloperMemory(engine: Engine, auth: AuthContext, mem
   const target = memoryTargetOf(memoryId)
   const scoped = scopeEngine(engine, auth)
   // Changes to an account memory carry no time, so its state at an earlier moment cannot be told.
-  if (asOf !== undefined && target.kind === "account") throw queryError("as_of is not available for account memories", "as_of")
+  if (asOf !== undefined && target.kind === "account") throw asOfNotSupported(asOf.contract, "account_memories")
   if (asOf !== undefined) await assertWithinMemoryHistory(db ?? scoped.db, auth, asOf)
   const memory = target.kind === "account" && db === undefined
     ? await scoped.db.transaction(async (tx) => {
@@ -548,6 +574,55 @@ export async function readEarlierSameStatements(engine: Engine, auth: AuthContex
   )).rows
   // Rows arrive newest first, so the last write per sentence is the earliest memory.
   return new Map(rows.map((row) => [row.mine, { id: row.id, kind: row.kind, text: row.text, status: row.status }]))
+}
+
+/** At most this many closed memories are counted; `capped` says there were more. */
+const CLOSED_MEMORIES_COUNT_CAP = 100
+/** At most this many of their ids are listed. */
+const CLOSED_MEMORIES_LISTED = 20
+
+export type ClosedMemoriesSince = { readonly count: number; readonly capped: boolean; readonly ids: readonly string[] }
+
+/**
+ * Retrieval at a moment, contract `2026-12` (`as_of.not_searchable.memories`): distilled facts of `spaceIds` that were
+ * in effect (confirmed) at the moment and are closed now (rejected, corrected, merged, superseded). Search reads
+ * current memories only, so these are not in its result; `GET /v2/memories/{id}?as_of=` reads them.
+ *
+ * Both states come from the reads of the memory list, so its exclusions hold here too: a forgotten fact, one under a
+ * dormant mark, one from a source excluded from memory or in the trash then, one the caller cannot see is never listed.
+ * The state at the moment is the list's read at the moment (`memory_transitions` first, `transitionShiftSql`), the
+ * state now is its read without one: a fact closed and reopened since is in effect now and is not listed; one reworded
+ * and then closed is. Only facts with a change recorded after the moment, and only moments from which changes are
+ * recorded, are answered: before the migration nothing was recorded, and the list is empty.
+ */
+export async function readClosedMemoriesSince(db: Queryable, auth: AuthContext, spaceIds: readonly string[], asOf: AsOf): Promise<ClosedMemoriesSince> {
+  if (spaceIds.length === 0) return { count: 0, capped: false, ids: [] }
+  const params: unknown[] = []
+  // Called under `2026-12` only, which reads with transitions.
+  const at: MemoryAsOf = { moment: `$${String(params.push(asOf.text))}`, trashed: AS_OF_TRASHED_CTE, transitions: true }
+  const tenant = `$${String(params.push(auth.tenant_id))}`
+  const trashed = trashedAtSql(tenant, at.moment, { spaceIds: `$${String(params.push([...spaceIds]))}` })
+  const then = factBranch(params, auth, { spaceIds, at, excludeDormant: true })
+  const now = factBranch(params, auth, { spaceIds, excludeDormant: true })
+  const rows = (await db.query<{ readonly id: string }>(
+    `WITH ${at.trashed} AS MATERIALIZED (${trashed})
+     SELECT then_fact.id
+       FROM (${then}) AS then_fact
+       JOIN (${now}) AS now_fact ON now_fact.id = then_fact.id
+      WHERE then_fact.status = 'confirmed' AND then_fact.text IS NOT NULL
+        AND now_fact.status IN ('rejected', 'superseded')
+        AND ${at.moment}::timestamptz >= (SELECT m.applied_at FROM mirabase_migrations m WHERE m.track = 'core' AND m.name = 'memory-transitions')
+        AND EXISTS (SELECT 1 FROM memory_transitions t
+                     WHERE t.tenant = ${tenant} AND t.fact_id = then_fact.id AND t.at > ${at.moment}::timestamptz)
+      ORDER BY then_fact.id
+      LIMIT ${String(CLOSED_MEMORIES_COUNT_CAP + 1)}`,
+    params,
+  )).rows
+  return {
+    count: Math.min(rows.length, CLOSED_MEMORIES_COUNT_CAP),
+    capped: rows.length > CLOSED_MEMORIES_COUNT_CAP,
+    ids: rows.slice(0, CLOSED_MEMORIES_LISTED).map((row) => row.id),
+  }
 }
 
 async function confirmedFactRows(db: Engine["db"], auth: AuthContext, ids: readonly string[], asOf?: AsOf): Promise<readonly OutputRow[]> {
@@ -692,7 +767,7 @@ function listBranches(params: unknown[], auth: AuthContext, query: MemoryListQue
   const { scope, spaceId } = query
   const grouped = query.grouped === true
   if (scope === "account") {
-    if (query.asOf !== undefined) throw queryError("as_of is not available for account memories", "as_of")
+    if (query.asOf !== undefined) throw asOfNotSupported(query.asOf.contract, "account_memories")
     requireAccountOwner(auth)
     return { ctes: [], branches: spaceId === undefined ? [ungroupedBranch(accountBranch(params, auth, undefined), grouped)] : [] }
   }
@@ -736,7 +811,7 @@ function forgottenFactBranch(params: unknown[], auth: AuthContext, spaceId: stri
  * sees nothing.
  */
 function forgottenBranches(params: unknown[], auth: AuthContext, query: MemoryListQuery): ListSql {
-  if (query.asOf !== undefined) throw queryError("as_of is not available with status=forgotten", "as_of")
+  if (query.asOf !== undefined) throw asOfNotSupported(query.asOf.contract, "forgotten_memories")
   if (query.scope === "account") return { ctes: [], branches: [] }
   // When it was forgotten: the time of its record (the tombstone's `updated_at` moves with other bookkeeping).
   const tenant = `$${params.push(auth.tenant_id)}`
@@ -1049,7 +1124,7 @@ async function mergedProvenance(engine: Engine, auth: AuthContext, memoryId: str
      )
      SELECT f.id, e.id AS entry_id, f.sources, COALESCE(merged.fact_version_id, ledger.version_id, e.current_version_id, e.latest_version_id) AS version_id
        ${visibility.from}
-       JOIN facts AS f ON f.tenant = e.tenant AND split_part(f.id, ':', 2) = e.id
+       JOIN facts AS f ON f.tenant = e.tenant AND f.id LIKE '${DISTILLED_FACT_ID_PREFIX}%' AND split_part(f.id, ':', 2) = e.id
        JOIN merged ON merged.fact_id = f.id
        LEFT JOIN entry_distillations AS ledger ON ledger.tenant = e.tenant AND ledger.entry_id = e.id
       WHERE ${visibility.where.join(" AND ")} AND e.deleted = FALSE

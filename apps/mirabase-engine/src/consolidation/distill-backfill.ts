@@ -162,7 +162,7 @@ export async function runDistillBackfill(engine: Engine, options: DistillBackfil
 
   while (enabled && candidates < options.limit) {
     // 扫描天然跨租户（与其余后台全表扫描同一个口子）；写入各自收窄回条目的租户。
-    const page = await runAcrossAllTenants("distill-backfill", () =>
+    const page = await runAcrossAllTenants("due-work-scan", () =>
       engine.db.query<CandidateRow>(CANDIDATE_SQL, [cursor.createdAt, cursor.id, PAGE_SIZE, documentFiles, options.redistillDocumentFiles === true, documentTexts]),
     )
     if (page.rows.length === 0) break

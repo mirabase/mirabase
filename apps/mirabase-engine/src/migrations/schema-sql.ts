@@ -33,6 +33,11 @@ export type AccountSql = {
   readonly DEVELOPER_ACCOUNT_ROLES_SQL: string
   /** Statement: revoke the MCP connection a key belongs to. `$1` tenant, `$2` key id. */
   readonly MCP_CONNECTION_REVOKE_SQL: string
+  /**
+   * Expression over an `api_keys` row (unqualified columns): the key belongs to a managed credential (an MCP
+   * connection), not a static `mb_live_` key. Read by the governance commands (`governance/commands/keys.ts`).
+   */
+  readonly MANAGED_KEY_SQL: string
   /** Condition suffix for the cost inputs: leave out tenants whose usage was folded at account closure. */
   readonly CLOSED_ACCOUNT_NOT_FOLDED_SQL: string
   /** `UNION ALL` arm: folded model-call rows. */
@@ -95,6 +100,8 @@ export const OPEN_ACCOUNT_SQL: AccountSql = {
     "SELECT NULL::text AS principal_id, NULL::text AS role, NULL::text AS status WHERE $1::text IS NULL AND $2::text[] IS NULL AND FALSE",
   // No MCP connections to revoke. Never sent: this build issues no managed keys.
   MCP_CONNECTION_REVOKE_SQL: "SELECT 1 WHERE $1::text IS NULL AND $2::text IS NULL AND FALSE",
+  // No managed keys: every key of the open edition is a static `mb_live_` key.
+  MANAGED_KEY_SQL: "FALSE",
   // No closed accounts: nothing is folded and there are no folded rows to add.
   CLOSED_ACCOUNT_NOT_FOLDED_SQL: "",
   closedAccountProviderUsageUnionSql: () => "",

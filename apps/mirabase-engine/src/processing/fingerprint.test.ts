@@ -3,6 +3,8 @@ import { expect, test } from "vitest"
 import { affectedRootStages, changedFingerprintComponents } from "./dependencies.js"
 import { processingFingerprint, ReprocessRequestSchema } from "./fingerprint.js"
 import { hashBytes } from "./lineage-hash.js"
+import { indexPipelineComponents } from "./processor-registry.js"
+import { PARSER_VERSION } from "@mirabase/document-parsing"
 
 const source = {
   bytesHash: hashBytes("same source bytes"),
@@ -94,16 +96,30 @@ test.each([
   expect(changedFingerprintComponents(before.components, after.components)).toHaveLength(1)
 })
 
-test("the default parser version moved past 1, so a reprocess re-parses instead of reusing a pre-fix cache", () => {
-  // Given: a fingerprint committed before the block-wrapping-link fix (default parser version "1").
-  const beforeFix = fingerprint({ idempotency_key: "before-fix", normalize: { provider_version: "1" } })
+test("the default parser version comes from the registry, so neither pre-registry default is reused", () => {
+  for (const before of ["1", "2"]) {
+    // Given: a fingerprint committed with a pre-registry default parser version ("1" before the block-wrapping-link
+    // fix, "2" until the registry, X6).
+    const beforeFix = fingerprint({ idempotency_key: `before-${before}`, normalize: { provider_version: before } })
 
-  // When: a reprocess runs with the defaults after the fix.
-  const afterFix = fingerprint({ idempotency_key: "after-fix" })
+    // When: a reprocess runs with the defaults.
+    const afterFix = fingerprint({ idempotency_key: "after-fix" })
 
-  // Then: the default is version 2, the old cache key misses, and parse is the root stage.
-  expect(afterFix).toEqual(fingerprint({ idempotency_key: "explicit", normalize: { provider_version: "2" } }))
-  expect(afterFix.cacheKey).not.toBe(beforeFix.cacheKey)
-  expect(changedFingerprintComponents(beforeFix.components, afterFix.components)).toEqual(["normalize_provider"])
-  expect(affectedRootStages(beforeFix.components, afterFix.components)).toEqual(["parse"])
+    // Then: the default is the registry's parser version, the old cache key misses, and parse is the root stage.
+    expect(afterFix).toEqual(fingerprint({ idempotency_key: "explicit", normalize: { provider_version: PARSER_VERSION } }))
+    expect(afterFix.cacheKey).not.toBe(beforeFix.cacheKey)
+    expect(changedFingerprintComponents(beforeFix.components, afterFix.components)).toEqual(["normalize_provider"])
+    expect(affectedRootStages(beforeFix.components, afterFix.components)).toEqual(["parse"])
+  }
+})
+
+test("a bump of an index-pipeline component changes only the index root", () => {
+  // Given: two fingerprints that differ only in the built-in index pipeline the registry reports.
+  const before = processingFingerprint({ idempotency_key: "a" }, source, "embedder-model")
+  const bumped = { ...indexPipelineComponents(), chunker: "999" }
+  const after = processingFingerprint({ idempotency_key: "b" }, source, "embedder-model", bumped)
+
+  // Then: the index provider changes and index is the root; parse is not redone.
+  expect(changedFingerprintComponents(before.components, after.components)).toEqual(["index_provider"])
+  expect(affectedRootStages(before.components, after.components)).toEqual(["index"])
 })

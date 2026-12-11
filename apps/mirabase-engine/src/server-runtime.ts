@@ -78,10 +78,12 @@ import {
   sweepExpiredProviderCallEvents,
 } from "./lifecycle/provider-call-events.js"
 import { sweepExpiredAnswerQuestions } from "./lifecycle/answer-question-log.js"
-import { sweepDeveloperRetention } from "./lifecycle/change-event-retention.js"
+import { sweepBillingStep, sweepDeveloperRetention } from "./lifecycle/change-event-retention.js"
 import { historyRetentionDays } from "./lifecycle/history-retention.js"
+import { storageReconcileMode } from "./lifecycle/storage-usage.js"
 import { planPolicy } from "./hosted-seam/plan-policy.js"
-import { hostedPorts } from "./hosted-seam/ports.js"
+import { assertHostedPortsInstalled, hostedPorts } from "./hosted-seam/ports.js"
+import { reportStartupFailure } from "./bootstrap/startup-failure.js"
 import { treeJobWorkerOptions } from "./cloud-api/tree-jobs/index.js"
 import { prepareQdrantCollectionsAtStartup } from "./search-projection/qdrant/startup.js"
 import { assertCloudStartupConfig } from "./cloud-api/startup-config.js"
@@ -111,6 +113,28 @@ export type ServerAppFactory = (
   cloudOptions?: CloudApiOptions,
   readinessProbe?: ReadinessProbe,
 ) => Hono<AppContext>
+
+/**
+ * What every server entry runs: `startEngineServer`
+ * with one failure path. A failed start is reported as one line that names the cause, with credentials masked
+ * (`bootstrap/startup-failure.ts`), and the process exits with 1: pools or timers opened before the failure would
+ * otherwise keep it alive. Failures after the start take the uncaught-exception path inside `startEngineServer`.
+ *
+ * `hostedEntry`: the entry is part of the hosted image; it must have installed the hosted ports, all of them, before it
+ * starts (`assertHostedPortsInstalled`), or it stops here instead of silently running without them.
+ */
+export async function runEngineServer(
+  createAppForServer: ServerAppFactory,
+  options: { readonly weakSecrets?: "refuse" | "warn"; readonly hostedEntry?: string } = {},
+): Promise<void> {
+  try {
+    if (options.hostedEntry !== undefined) assertHostedPortsInstalled(options.hostedEntry)
+    await startEngineServer(createAppForServer, options.weakSecrets === undefined ? {} : { weakSecrets: options.weakSecrets })
+  } catch (error) {
+    reportStartupFailure(error)
+    process.exit(1)
+  }
+}
 
 /**
  * Starts the engine process: configuration, database, workers, HTTP server and shutdown hooks. Moved verbatim from
@@ -263,6 +287,8 @@ export async function startEngineServer(
   // `undefined` when disabled.
   // The retention window of job runs and traces is read on every sweep; a wrong value stops the worker here instead.
   if (processesJobs) historyRetentionDays(engine.env)
+  // Likewise the storage reconciliation mode (`lifecycle/storage-usage.ts`).
+  if (processesJobs) storageReconcileMode(engine.env)
   const billingSweep = processesJobs ? hostedPorts()?.retention.billingSweepRunner(runtimeEnvironment, queueOperatorNotifier(runtimeEnvironment)) : undefined
   const worker = processesJobs
     ? startWorkerPool(engine, {
@@ -283,16 +309,22 @@ export async function startEngineServer(
         ...memoryLifecycleWorkerOptions(engine),
         providerCallRetentionIntervalMs: PROVIDER_CALL_RETENTION_INTERVAL_MS,
         sweepProviderCallRetention: async (signal) => {
-          const deleted = await sweepExpiredProviderCallEvents(engine.db, { signal })
-          if (deleted > 0) log.info("provider_calls.retention_swept", { deleted, retention_days: PROVIDER_CALL_RETENTION_DAYS })
-          // Deleting on write covers only tenants that still ask questions; this sweep removes expired questions for
-          // the rest.
-          const pruned = await sweepExpiredAnswerQuestions(engine.db, { signal })
-          if (pruned > 0) log.info("answer_question_log.retention_swept", { deleted: pruned })
-          await sweepDeveloperRetention(engine, signal, billingSweep)
-          const usage = await sweepExpiredRequestUsage(engine.db, { signal })
-          if (usage > 0) log.info("request_usage.retention_swept", { deleted: usage })
-          await sweepExpiredCostAlerts(engine.db)
+          // Billing is its own step: it runs whether or not a retention step above threw, and the
+          // retention error still reaches the worker pool's log after it.
+          try {
+            const deleted = await sweepExpiredProviderCallEvents(engine.db, { signal })
+            if (deleted > 0) log.info("provider_calls.retention_swept", { deleted, retention_days: PROVIDER_CALL_RETENTION_DAYS })
+            // Deleting on write covers only tenants that still ask questions; this sweep removes expired questions for
+            // the rest.
+            const pruned = await sweepExpiredAnswerQuestions(engine.db, { signal })
+            if (pruned > 0) log.info("answer_question_log.retention_swept", { deleted: pruned })
+            await sweepDeveloperRetention(engine, signal)
+            const usage = await sweepExpiredRequestUsage(engine.db, { signal })
+            if (usage > 0) log.info("request_usage.retention_swept", { deleted: usage })
+            await sweepExpiredCostAlerts(engine.db)
+          } finally {
+            await sweepBillingStep(engine, signal, billingSweep)
+          }
         },
         ...(orphanUploadCleanupConfig === undefined
           ? {}

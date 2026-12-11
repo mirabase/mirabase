@@ -35,6 +35,7 @@ import { DeveloperEntrySchema, requireDeveloperEntry, type DeveloperEntry } from
 import { outsideShrinking, runShrinkingRequest } from "../hosted-seam/ports.js"
 import { assertIngestCapacity, assertTenantUsageRoom, chargeSpaceUsage } from "./usage-counters.js"
 import { requestViaMcp } from "./document-review.js"
+import { captureSizeSql } from "../entries/original-size.js"
 
 const PathSchema = z.string().min(1)
 
@@ -626,7 +627,7 @@ async function assertCanQueue(context: EnqueueContext, operation: AsyncCandidate
       await assertPathInWriteRoot(writer, operation.to, operation.toField)
       const totals = (await tx.query<{ readonly files: number; readonly bytes: string }>(
         `SELECT count(*)::int AS files,
-                COALESCE(sum(CASE WHEN cap.meta ->> 'size' ~ '^[0-9]+$' THEN (cap.meta ->> 'size')::bigint ELSE 0 END), 0)::text AS bytes
+                COALESCE(sum(COALESCE(${captureSizeSql("cap")}, 0)), 0)::text AS bytes
            FROM path_nodes AS n
            JOIN entries AS e ON e.id = n.entry_id AND e.deleted = FALSE AND e.deletion_mode IS NULL
            JOIN captures AS cap ON cap.version_id = e.latest_version_id

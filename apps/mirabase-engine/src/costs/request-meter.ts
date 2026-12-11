@@ -114,7 +114,7 @@ export function createRequestMeter(
       rows.map((row) => row.clientErrors),
       rows.map((row) => row.serverErrors),
     ]
-    await runAcrossAllTenants("request-usage-record", () => current.query(UPSERT_SQL, params))
+    await runAcrossAllTenants("service-telemetry", () => current.query(UPSERT_SQL, params))
   }
 
   const drain = async (): Promise<void> => {
@@ -251,7 +251,7 @@ export async function sweepExpiredRequestUsage(
   input: { readonly retentionDays?: number; readonly signal?: AbortSignal; readonly batchSize?: number } = {},
 ): Promise<number> {
   const days = input.retentionDays ?? REQUEST_USAGE_RETENTION_DAYS
-  const tenants = await runAcrossAllTenants("request-usage-retention-scan", async () => (await db.query<{ readonly tenant: string }>(
+  const tenants = await runAcrossAllTenants("retention-sweep", async () => (await db.query<{ readonly tenant: string }>(
     `SELECT DISTINCT tenant FROM request_usage_hourly WHERE hour < now() - make_interval(days => $1) LIMIT 200`,
     [days],
   )).rows.map((row) => row.tenant))
@@ -264,7 +264,7 @@ export async function sweepExpiredRequestUsage(
       if (input.signal?.aborted === true) return deleted
       let removed = 0
       try {
-        removed = await runAcrossAllTenants("request-usage-retention", () =>
+        removed = await runAcrossAllTenants("retention-sweep", () =>
           db.transaction(async (tx) => {
             await guardTenantLifecycleWrite(tx, tenant)
             const result = await tx.query<{ readonly tenant: string }>(

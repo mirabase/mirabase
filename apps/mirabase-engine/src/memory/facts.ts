@@ -1,10 +1,15 @@
 import { entrySpacePredicate, type EntrySpaceFilter } from "../entries/entry-space-filter.js"
 
+import type { Queryable } from "@mirabase/database"
+
+import { syncFactLifecycle } from "../memory-model/fact-lifecycle.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { dualWriteSemanticKernel } from "../consolidation/semantic-kernel.js"
 import { ACCOUNT_MEMORY_SOURCE_TYPE } from "../entries/source-types.js"
-import { retireProvenance, syncFactProvenance } from "./provenance.js"
+import { normalizeMemoryText } from "../memory-store/fingerprint.js"
+import { retireProvenance, syncFactProvenance, WITHDRAWN_CANDIDATE_STATUS, withdrawnAtUserRequestSql, type ProvenanceAnchor } from "./provenance.js"
+import { recordFactTransitions, recordsMemoryTransitions } from "./transitions.js"
 
 import {
   MEMORY_FACT_LIFECYCLE_STATUSES, MemoryFactLifecycleStatusSchema, MemoryFactValidFromSchema,
@@ -21,11 +26,76 @@ export type IngestFactsOptions = {
   readonly provenance?: "manual"
   /** Recorded on the rows of the facts this call tombstones; `tombstoned` when the caller gives no reason. */
   readonly retireReason?: string
+  /**
+   * Lets this call bring back facts withdrawn at the user's request. Only the undo of the forget itself passes it
+   * (`restoreWithdrawnFacts` in `cloud-api/forget-requests.ts`, used by `POST /v2/forget-requests/{id}/undo` and by
+   * restoring a forgotten memory); `facts-write-entrance.test.ts` fails when anything else does. Every other write is
+   * held by the gate below.
+   */
+  readonly releaseWithdrawn?: true
+  /**
+   * Where the quotes were seen when they were distilled (`ProvenanceAnchor`): a quote is then located inside that
+   * window instead of at its first occurrence. Only a distillation of the entry's current version passes it.
+   */
+  readonly anchors?: readonly ProvenanceAnchor[]
 }
 
 /** A pending candidate is stored as `deleted` but is a current result of its entry (`liveFactSql`). */
 function tombstoned(fact: MemoryFactInput): boolean {
   return fact.status === "deleted" && fact.reviewState !== "pending"
+}
+
+/** Marks the statement so statement-pinning tests can recognise it; the text after it is the query. */
+export const WITHDRAWN_GATE_MARK = "/* fact-withdrawn-gate */"
+
+/**
+ * The forgetting gate of the write entrance. A fact withdrawn at the user's request (a forget through
+ * the API, or a request to forget that covers it: `withdrawnAtUserRequestSql`) must not come back through any write.
+ * Callers used to remember this one by one (`keepWithdrawnAtUserRequest` after a governance undo, the three filters of
+ * a distillation); a write path that forgot was a regression. Now `ingestFacts` holds it for every caller.
+ *
+ * Returns, among the facts this call would put back on record (in effect, or a pending candidate), those whose row is
+ * withdrawn and that restate the same sentence (compared as `normalizeMemoryText` does), with the status each is
+ * withdrawn with: the status it was written with, or `candidate`. A different sentence under the id of a withdrawn
+ * row is not a return of what was forgotten: distillation reuses ids (`withdrawnFactIds` in
+ * `consolidation/entry-distillation.ts` explains why such an id is written like any other), and that stays as it was.
+ */
+async function withdrawnRestatements(
+  db: Queryable,
+  tenant: string,
+  facts: readonly MemoryFactInput[],
+): Promise<ReadonlyMap<string, string>> {
+  const returning = facts.filter((fact) => !tombstoned(fact))
+  if (returning.length === 0) return new Map()
+  const rows = await db.query<{ readonly id: string; readonly statement: string }>(
+    `${WITHDRAWN_GATE_MARK} SELECT f.id, f.statement FROM facts f
+      WHERE f.tenant = $1 AND f.id = ANY($2::text[]) AND ${withdrawnAtUserRequestSql("f")}`,
+    [tenant, [...new Set(returning.map((fact) => fact.id))]],
+  )
+  if (rows.rows.length === 0) return new Map()
+  const stored = new Map(rows.rows.map((row) => [row.id, normalizeMemoryText(row.statement)]))
+  const held = new Map<string, string>()
+  for (const fact of returning) {
+    if (stored.get(fact.id) !== normalizeMemoryText(fact.statement)) continue
+    held.set(fact.id, fact.status === "deleted" ? WITHDRAWN_CANDIDATE_STATUS : fact.status ?? "active")
+  }
+  return held
+}
+
+/**
+ * Keeps the held facts withdrawn, with the effect `keepWithdrawnAtUserRequest` has after a write: a fact in effect is
+ * stored `deleted` with its review state, and every provenance row of a held fact that is not retired (the rows the
+ * write just synced, which had been retired) is retired at the user's request with the status to give back on undo.
+ */
+async function keepHeldWithdrawn(db: Queryable, tenant: string, held: ReadonlyMap<string, string>): Promise<void> {
+  if (held.size === 0) return
+  await db.query(
+    `UPDATE memory_provenance p
+        SET state = 'retired', reason = 'user_request', state_changed_at = now(), memory_status = prior.status
+       FROM unnest($2::text[], $3::text[]) AS prior (id, status)
+      WHERE p.tenant = $1 AND p.memory_kind = 'fact' AND p.memory_id = prior.id AND p.state <> 'retired'`,
+    [tenant, [...held.keys()], [...held.values()]],
+  )
 }
 
 export async function ingestFacts(
@@ -64,7 +134,14 @@ export async function ingestFacts(
   if (valid.length === 0) return 0
 
   await engine.db.transaction(async (tx) => {
-    for (const fact of valid) {
+    const held = options.releaseWithdrawn === true ? new Map<string, string>() : await withdrawnRestatements(tx, engine.tenant, valid)
+    // A held fact in effect is written as `deleted`; a held candidate is already stored `deleted`.
+    const written = held.size === 0
+      ? valid
+      : valid.map((fact): MemoryFactInput => held.has(fact.id) && fact.status !== "deleted" ? { ...fact, status: "deleted" } : fact)
+    // What each existing fact was before this write, for reads at a moment (`memory/transitions.ts`).
+    if (recordsMemoryTransitions(engine)) await recordFactTransitions(tx, engine.tenant, written)
+    for (const fact of written) {
       await tx.query(
         `INSERT INTO facts (id, tenant, kind, statement, status, review_state, valid_from, sources)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -83,16 +160,21 @@ export async function ingestFacts(
         ],
       )
     }
+    // The owner and lifecycle columns follow `id` and `review_state` in the same transaction.
+    await syncFactLifecycle(tx, engine.tenant, valid.map((fact) => fact.id))
     // Claims and observations commit in the same transaction as the fact projection that shares their identity. The
     // fact upsert above runs first so the foreign-key targets exist.
-    await dualWriteSemanticKernel(tx, engine.tenant, valid)
+    await dualWriteSemanticKernel(tx, engine.tenant, written)
     if (options.provenance !== "manual") {
-      await syncFactProvenance(tx, engine.tenant, valid.filter((fact) => !tombstoned(fact)).map((fact) => fact.id))
+      // Decided on what the caller asked for: a held fact gets its rows synced like any restated fact, then retired
+      // again at the user's request below, which is what a governance undo did by hand before the gate.
+      await syncFactProvenance(tx, engine.tenant, valid.filter((fact) => !tombstoned(fact)).map((fact) => fact.id), options.anchors)
       await retireProvenance(tx, engine.tenant, {
         memoryIds: valid.filter(tombstoned).map((fact) => fact.id),
         reason: options.retireReason ?? "tombstoned",
       })
     }
+    await keepHeldWithdrawn(tx, engine.tenant, held)
   })
   return valid.length
 }

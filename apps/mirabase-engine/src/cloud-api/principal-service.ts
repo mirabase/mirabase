@@ -4,9 +4,8 @@ import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
 import type { DeveloperApiLimits } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
-import { newId } from "../ids.js"
-import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
 import { auditGovernanceAttempt, recordGovernanceEvent } from "../access/access-events.js"
+import { insertPrincipal, PRINCIPAL_VIEW_COLUMNS } from "../governance/index.js"
 import { assertPrincipalAuthority, assertTenantAdminReader, lockTenantAdmin, type ApiKeyPageQuery } from "./api-key-service.js"
 import {
   AGENT_ROLE,
@@ -41,7 +40,7 @@ type PrincipalRow = {
   readonly created_text: string
 }
 
-const PRINCIPAL_COLUMNS = `id, roles, capabilities, ${utcTimestampText("created_at")} AS created_text`
+const PRINCIPAL_COLUMNS = PRINCIPAL_VIEW_COLUMNS
 
 function principalView(row: PrincipalRow): PrincipalView {
   return {
@@ -89,14 +88,14 @@ export async function createPrincipal(
       if (decision?.kind === "replay") return decision.body
       assertGrantable(capabilities, grantable)
       await assertTenantResourceRoom(tx, limits, auth.tenant_id, "principals")
-      const row = (await tx.query<PrincipalRow>(
-        `INSERT INTO principals (id, tenant, roles, capabilities, created_by) VALUES ($1, $2, $3::text[], $4::text[], $5)
-         RETURNING ${PRINCIPAL_COLUMNS}`,
-        // Record the creator: a team Admin may manage only the agents and end users it created
-        // (`assertPrincipalAuthority`).
-        [newId("prn"), auth.tenant_id, input.kind === "agent" ? [AGENT_ROLE] : ["member"], capabilities, auth.principal_id],
-      )).rows[0]
-      if (row === undefined) throw new EngineError("internal_error", 500, "principal insert returned no row")
+      // Record the creator: a team Admin may manage only the agents and end users it created
+      // (`assertPrincipalAuthority`).
+      const row: PrincipalRow = await insertPrincipal(tx, {
+        tenant: auth.tenant_id,
+        roles: input.kind === "agent" ? [AGENT_ROLE] : ["member"],
+        capabilities,
+        createdBy: auth.principal_id,
+      })
       const view = principalView(row)
       await recordGovernanceEvent(tx, scoped, auth, { ...attempt, resourceId: view.id })
       await completeOptionalIdempotentCommand({ tx, decision, status: 201, body: view })

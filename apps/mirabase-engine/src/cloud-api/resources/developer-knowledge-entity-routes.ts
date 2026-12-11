@@ -13,6 +13,7 @@ import { maskedMemoryJson } from "../evidence-masking.js"
 import { authenticateCloudRequest, type CloudHonoEnv } from "../http.js"
 import { ENTITIES_DEFAULT_LIMIT, ENTITIES_MAX_LIMIT, listKnowledgeEntities, readKnowledgeEntity } from "../knowledge-entities.js"
 import { sessionReadLease } from "./developer-knowledge-routes.js"
+import { refuseAsOf } from "../as-of/index.js"
 import { assertOnlyQuery, queryError, singleQuery, type RawQuery } from "./developer-page.js"
 import { requireVisibleSpace } from "./developer-space-routes.js"
 
@@ -58,6 +59,8 @@ export function registerDeveloperKnowledgeEntityRoutes(app: Hono<CloudHonoEnv>, 
     const auth = await authenticateCloudRequest(context, authServices)
     requireCapability(auth, "knowledge:read")
     const raw = context.req.queries()
+    // The knowledge layer describes the present: `as_of` is 422 `as_of_not_supported` under the `2026-12` contract.
+    refuseAsOf(engine.env, raw)
     assertOnlyQuery(raw, ["limit", "cursor"])
     const limit = limitOf(raw)
     const spaceId = developerSpaceId(context)
@@ -80,6 +83,8 @@ export function registerDeveloperKnowledgeEntityRoutes(app: Hono<CloudHonoEnv>, 
     const auth = await authenticateCloudRequest(context, authServices)
     requireCapability(auth, "knowledge:read")
     const raw = context.req.queries()
+    // The knowledge layer describes the present: `as_of` is 422 `as_of_not_supported` under the `2026-12` contract.
+    refuseAsOf(engine.env, raw)
     assertOnlyQuery(raw, ["space_id", "limit", "cursor"])
     const limit = limitOf(raw)
     const entityId = parseCloudResourceId(context.req.param("entity_id") ?? "", "entity_id")

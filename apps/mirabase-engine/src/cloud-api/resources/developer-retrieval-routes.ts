@@ -1,4 +1,4 @@
-import type { Hono } from "hono"
+import type { Context, Hono } from "hono"
 import { readPendingProcessing } from "../processing-progress.js"
 
 import type { Engine } from "../../engine.js"
@@ -42,7 +42,8 @@ import { authenticateCloudRequest, parseCloudInput, readCloudJson, type CloudHon
 import { readConfirmedFactMemories } from "../memory-view.js"
 import { readContextKnowledgeFacts } from "../knowledge-view.js"
 import { contextKnowledgeEnabled, type KnowledgeFactReader } from "../../recall/context-router/knowledge-facts.js"
-import { readNotSearchableAt, type AsOf } from "../as-of.js"
+import { asOfCoverageMember, asOfResponseHeaders, type AsOfPlan } from "../as-of/index.js"
+import { readNotSearchableAt } from "../as-of/not-searchable.js"
 import { spaceAccessMode } from "../../access/space-access.js"
 import { resolveSpaceRef, SPACE_EXTERNAL_REF_PREFIX } from "../developer-default-space.js"
 import { recheckApiKey, scopeEngine } from "../../access/tenant-scope.js"
@@ -80,7 +81,7 @@ import { answerReplayStillValid, readAnswerReplay, storeAnswerReplay, type Answe
 import { billableReadRetryKey, chargeAndReport } from "../request-charge.js"
 import { noteBillingSpace } from "../../observability/provider-calls.js"
 import { capPerEntry, knobsSemantic, resolveRetrievalKnobs, type RetrievalKnobs } from "../../recall/retrieval-profiles.js"
-import { discardCloudRetrievalTrace, persistCloudRetrievalTrace, persistContextTrace } from "./retrieval-trace.js"
+import { discardCloudRetrievalTrace, persistCloudRetrievalTrace, contextTraceCitations, persistContextTrace } from "./retrieval-trace.js"
 
 /**
  * Resolves `path` to nodes within the Spaces. The result is node ids, not paths: candidates and revalidation use the
@@ -286,10 +287,15 @@ export type SearchOptions = {
  * the same entries are missing from it.
  */
 export async function momentReport(
-  engine: Engine, auth: AuthContext, spaces: readonly string[], asOf: AsOf | undefined,
+  engine: Engine, auth: AuthContext, spaces: readonly string[], plan: AsOfPlan | undefined,
 ): Promise<{ readonly as_of?: { readonly time: string; readonly not_searchable: Awaited<ReturnType<typeof readNotSearchableAt>> } }> {
-  if (asOf === undefined) return {}
-  return { as_of: { time: asOf.iso, not_searchable: await readNotSearchableAt(engine, auth, spaces, asOf) } }
+  if (plan === undefined) return {}
+  return { as_of: { time: plan.asOf.iso, not_searchable: await readNotSearchableAt(engine, auth, spaces, plan.asOf), ...asOfCoverageMember(plan) } }
+}
+
+/** `Mirabase-As-Of` and `Mirabase-As-Of-Coverage` on a retrieval response (`2026-12` contract; nothing otherwise). */
+function setAsOfHeaders(context: Context<CloudHonoEnv>, plan: AsOfPlan | undefined): void {
+  for (const [name, value] of Object.entries(asOfResponseHeaders(plan))) context.header(name, value)
 }
 
 /**
@@ -326,7 +332,8 @@ async function searchBeforeDeadline(options: SearchOptions) {
   const includeMemory = input.include !== undefined
   // `as_of`: the authoritative recheck keeps only chunks of the version each entry had at that moment
   // (`ContextReadSelection.strictAsOf`), so nothing written later can be returned, whichever branch found it.
-  const asOf = retrievalMoment(input)
+  const plan = retrievalMoment(engine.env, "retrieval.search", input)
+  const asOf = plan?.asOf
   const contextSelection: ContextReadSelection | undefined = includeMemory || asOf !== undefined ? {
     ...(includeMemory ? { includeKinds: ["passages", "memory"] as const } : {}),
     ...(asOf === undefined ? {} : { strictAsOf: asOf.text }),
@@ -448,7 +455,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
       }),
     }))
     const pending = asOf !== undefined ? undefined : await beforeDeadline(() => readPendingProcessing(engine.db, auth, spaces))
-    const moment = await beforeDeadline(() => momentReport(engine, auth, spaces, asOf))
+    const moment = await beforeDeadline(() => momentReport(engine, auth, spaces, plan))
     return {
       response: {
         data: [], memories: found, trace_id: outcome.traceId, partial: outcome.partial,
@@ -497,7 +504,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
     : servedSearchFacts(outcome.results, new Map([...memories].map(([chunkId, memory]) => [chunkId, memory.id])), delivered)
   // Entries in scope are still being processed and may be missing from the result (`processing-progress.ts`).
   const pending = asOf !== undefined ? undefined : await beforeDeadline(() => readPendingProcessing(engine.db, auth, spaces))
-  const moment = await beforeDeadline(() => momentReport(engine, auth, spaces, asOf))
+  const moment = await beforeDeadline(() => momentReport(engine, auth, spaces, plan))
   const alongside = options.memoriesAlongside === true ? await beforeDeadline(async () => {
     const kinds = await readEntryMemoryKinds(engine.db, auth.tenant_id, [...new Set(outcome.results.map((hit) => hit.entry_id))])
     return searchMemoriesOf({
@@ -551,7 +558,8 @@ async function runContext(
 ) {
   const traceId = newId("trc")
   const explain = input.explain === true ? createExplainRecorder() : undefined
-  const asOf = retrievalMoment(input)
+  const moment = retrievalMoment(engine.env, "retrieval.context", input)
+  const asOf = moment?.asOf
   const routed = await routeContext(engine, auth, {
     task: input.task,
     // A duplicate is another entry with the same bytes now; at a moment it is not reported.
@@ -577,7 +585,7 @@ async function runContext(
   const { context, plan } = routed
   await persistContextTrace(engine, auth, {
     traceId,
-    citations: context.items.map((item) => ({ entry_id: item.entry_id, version_id: item.version_id, citation_id: item.citation_id, source: item.source })),
+    citations: contextTraceCitations(engine, context.items),
     retrieval: {
       purpose: plan.purpose, tier: plan.tier, rules_fired: context.route.rules_fired, sources: context.route.sources,
       tokens_used: context.tokens_used, budget_tokens: context.budget_tokens, partial: context.partial,
@@ -602,9 +610,9 @@ async function runContext(
     explain: explain.summary(),
   }
   const pending = asOf !== undefined ? undefined : await readPendingProcessing(engine.db, auth, spaces)
-  const moment = await momentReport(engine, auth, spaces, asOf)
+  const report = await momentReport(engine, auth, spaces, moment)
   return {
-    response: { pack_id: routed.packId, ...explained, ...moment, ...(pending === undefined ? {} : { pending_processing: pending }) },
+    response: { pack_id: routed.packId, ...explained, ...report, ...(pending === undefined ? {} : { pending_processing: pending }) },
     servedFactIds: routed.servedFactIds(context.items),
   }
 }
@@ -672,7 +680,7 @@ export function registerDeveloperRetrievalRoutes(
     const auth = await authenticateCloudRequest(context, authServices, raw)
     requireCapability(auth, "knowledge:read")
     const input = parseCloudInput(DeveloperSearchRequestSchema, raw)
-    retrievalMoment(input)
+    const plan = retrievalMoment(engine.env, "retrieval.search", input)
     const retryKey = billableReadRetryKey(context, auth, "search", raw)
     const path = input.path === undefined ? undefined : parsePath(input.path, "path")
     // A busy slot is waited for briefly (bounded) before 429; see `waitForCloudRetrievalLease`.
@@ -695,6 +703,7 @@ export function registerDeveloperRetrievalRoutes(
       // Other accounts are unchanged. A retry with the same `Idempotency-Key` is charged once within 24 hours.
       const usage = await chargeAndReport(context, "search", { retryKey })
       const shown = maskedSearchMemories(body, answerMasksSecrets(engine.env))
+      setAsOfHeaders(context, plan)
       return context.json(usage === undefined ? shown : { ...shown, usage })
     } catch (error) {
       if (context.req.raw.signal.aborted) throw new EngineError("request_aborted", 499, "client closed the request before the search finished")
@@ -711,7 +720,7 @@ export function registerDeveloperRetrievalRoutes(
     const queryMistake = contextQueryFieldMistake(raw)
     if (queryMistake !== undefined) throw new EngineError("validation_error", 422, queryMistake, "query")
     const input = parseCloudInput(DeveloperContextRequestSchema, raw)
-    retrievalMoment(input)
+    const plan = retrievalMoment(engine.env, "retrieval.context", input)
     const retryKey = billableReadRetryKey(context, auth, "context", raw)
     const scoped = scopeEngine(engine, auth)
     // A busy slot is waited for briefly (bounded) before 429; see `waitForCloudRetrievalLease`.
@@ -749,6 +758,7 @@ export function registerDeveloperRetrievalRoutes(
       const operation = `context.${knobs.tier ?? "standard"}` as const
       context.set("billableRequest", operation)
       const usage = await chargeAndReport(context, operation, { retryKey })
+      setAsOfHeaders(context, plan)
       return context.json(usage === undefined ? body : { ...body, usage })
     } catch (error) {
       if (context.req.raw.signal.aborted) throw new EngineError("request_aborted", 499, "client closed the request before the context pack finished")
@@ -767,7 +777,9 @@ export function registerDeveloperRetrievalRoutes(
     requireCapability(auth, "knowledge:read")
     requireCapability(auth, "knowledge:answer")
     const input = parseCloudInput(DeveloperAnswerRequestSchema, raw)
-    retrievalMoment(input)
+    // The moment's headers go on the successful response only, as on search and context: a header set on the context
+    // here would also ride on a 422, 429 or 503 thrown below.
+    const plan = retrievalMoment(engine.env, "retrieval.answer", input)
     const retryKey = billableReadRetryKey(context, auth, "answer", raw)
     if (engine.answerer.configured === false) throw answerNotConfigured()
     const scoped = scopeEngine(engine, auth)
@@ -789,7 +801,7 @@ export function registerDeveloperRetrievalRoutes(
       context.set("billableRequest", "answer")
       const usage = await chargeAndReport(context, "answer", { retryKey })
       const body = usage === undefined ? stored : { ...stored, usage }
-      if (input.stream !== true) return context.json(body)
+      if (input.stream !== true) return context.json(body, 200, asOfResponseHeaders(plan))
       const stream = createDeveloperAnswerEventStream({
         requestSignal: context.req.raw.signal,
         requestId: context.get("requestId") ?? newId("req"),
@@ -804,7 +816,7 @@ export function registerDeveloperRetrievalRoutes(
           return Promise.resolve()
         },
       })
-      return new Response(stream, { status: 200, headers: ANSWER_STREAM_HEADERS })
+      return new Response(stream, { status: 200, headers: { ...ANSWER_STREAM_HEADERS, ...asOfResponseHeaders(plan) } })
     }
     // Knobs and profiles are resolved before the stream opens: an invalid combination is a plain 422, not an `error`
     // frame.
@@ -868,7 +880,7 @@ export function registerDeveloperRetrievalRoutes(
           }
         },
       })
-      return new Response(stream, { status: 200, headers: ANSWER_STREAM_HEADERS })
+      return new Response(stream, { status: 200, headers: { ...ANSWER_STREAM_HEADERS, ...asOfResponseHeaders(plan) } })
     }
     let generated = false
     try {
@@ -883,13 +895,13 @@ export function registerDeveloperRetrievalRoutes(
       // per-call fee (it is the evidence without an answer); its model calls settle as usual.
       if (pastAnswerDeadline(body)) {
         const usage = context.get("billing")?.usage()
-        return context.json(usage === undefined ? body : { ...body, usage })
+        return context.json(usage === undefined ? body : { ...body, usage }, 200, asOfResponseHeaders(plan))
       }
       context.set("billableRequest", "answer")
       // Stored before the charge: a failure storing it is a server error, and nothing is charged for it.
       if (retryKey !== undefined) await storeAnswerReplay(scoped.db, auth, retryKey, body, replayRefs(spaces, body, servedFactIds))
       const usage = await chargeAndReport(context, "answer", { retryKey })
-      return context.json(usage === undefined ? body : { ...body, usage })
+      return context.json(usage === undefined ? body : { ...body, usage }, 200, asOfResponseHeaders(plan))
     } catch (error) {
       if (generated && signal.aborted) await chargeAndReport(context, "answer", { retryKey })
       if (signal.aborted) throw new EngineError("request_aborted", 499, "client closed the request before the answer finished")

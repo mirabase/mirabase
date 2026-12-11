@@ -6,6 +6,10 @@
 # then two lines side by side, neither waiting for the other:
 #
 #   image      builds, scans, tries, signs and publishes the engine image for amd64 and arm64 (release-image.yml)
+#   image-all-in-one
+#              the all-in-one image (deploy/all-in-one/Dockerfile) on that engine digest, with the same checks, to
+#              ghcr.io/<owner>/mirabase and Docker Hub (release-image-all-in-one.yml). Nothing waits for it but
+#              all-in-one-notes: when it fails, the run shows it, and the engine, chart and packages go out all the same
 #   chart      the Helm chart as an OCI artifact, with the release's version, once the image has its tags
 #   install-script
 #              the README's one-line installer (scripts/install.sh) of this tag, logged out, on the tagged image
@@ -45,11 +49,12 @@
 #
 #   image-notes    adds the image digest and the chart to the release notes
 #   install-notes  adds "Install this version": a line for each package, tag and archive that is out
+#   all-in-one-notes   adds the all-in-one image, once it is out (after install-notes, so they never edit the notes at once)
 #   announce       for a final version, a discussion in the Announcements category linked to the release (after cli)
 #
 # Nothing runs until the repository variable MIRABASE_RELEASE is "enabled". The one-time setup (environments and their
 # reviewers, the trusted publishers on PyPI and npm, the first version of a new npm package published by hand,
-# the tap's GitHub App, the visibility of the two packages in the container registry) is in docs/releasing.md.
+# the tap's GitHub App, the visibility of the three packages in the container registry) is in docs/releasing.md.
 #
 # A run that failed halfway can be re-run with "Re-run failed jobs" (not "Re-run all jobs": a build on a newer runner
 # image can give other bytes, and a version already partly published cannot change): files on PyPI or npm with the same bytes
@@ -948,6 +953,25 @@ jobs:
       id-token: write
       attestations: write
 
+  # The all-in-one image, built on the engine digest that `image` signed and tagged. A job that calls a reusable workflow
+  # cannot have continue-on-error, so its failure fails the run; it stays harmless because no job but all-in-one-notes
+  # needs it (chart, install-script, image-notes and install-notes run without it).
+  image-all-in-one:
+    needs: [verify, image]
+    uses: ./.github/workflows/release-image-all-in-one.yml
+    with:
+      version: ${{ needs.verify.outputs.version }}
+      engine_digest: ${{ needs.image.outputs.digest }}
+    secrets:
+      MIRABASE_RELEASE_SCAN_RULES: ${{ secrets.MIRABASE_RELEASE_SCAN_RULES }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+
   # What the README's one-line install runs, once the image has its tag: scripts/install.sh of this tag, logged out,
   # with MIRABASE_IMAGE unset, so the Compose file's own default image is the one that starts (the image jobs always
   # set it). The grep makes a missing or private tag fail: without it, the script would build the image from the
@@ -1119,3 +1143,43 @@ jobs:
           if ! cmp -s "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/before.md"; then
             gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
           fi
+
+  # Last of all, so that it never edits the notes at the same time as image-notes or install-notes (install-notes
+  # replaces only its own section, so a re-run of it keeps this one).
+  all-in-one-notes:
+    needs: [verify, notes, install-notes, image-all-in-one]
+    if: ${{ !cancelled() && needs.notes.result == 'success' && needs.image-all-in-one.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: The all-in-one image in the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/mirabase
+          VERSION: ${{ needs.verify.outputs.version }}
+          DIGEST: ${{ needs.image-all-in-one.outputs.digest }}
+          HUB_IMAGE: ${{ needs.image-all-in-one.outputs.dockerhub }}
+        run: |
+          case "$DIGEST" in sha256:*) ;; *) echo "image-all-in-one gave no digest" >&2; exit 1 ;; esac
+          gh release view "$GITHUB_REF_NAME" --json body --jq .body >notes.md
+          cp notes.md before.md
+          fence='```'
+          if ! grep -qF "$IMAGE:$VERSION@$DIGEST" notes.md; then
+            {
+              printf '\n## All-in-one image\n\n'
+              printf 'The engine, PostgreSQL and the embedding model in one container, for trying Mirabase out; not for production. '
+              printf 'For `linux/amd64` and `linux/arm64`, built on the engine image above:\n\n'
+              printf '%s\ndocker run -d --name mirabase -p 127.0.0.1:4010:4010 -v mirabase-data:/var/lib/mirabase %s:%s@%s\n%s\n\n' "$fence" "$IMAGE" "$VERSION" "$DIGEST" "$fence"
+              printf 'Verify the signature:\n\n'
+              printf '%s\ncosign verify %s@%s \\\n' "$fence" "$IMAGE" "$DIGEST"
+              printf '  --certificate-identity-regexp "^%s/%s/\\.github/workflows/release-image-all-in-one\\.yml@refs/tags/v" \\\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY"
+              printf '  --certificate-oidc-issuer https://token.actions.githubusercontent.com\n'
+              printf 'gh attestation verify oci://%s@%s --repo %s\n%s\n' "$IMAGE" "$DIGEST" "$GITHUB_REPOSITORY" "$fence"
+            } >>notes.md
+          fi
+          if [ -n "$HUB_IMAGE" ] && ! grep -qF "$HUB_IMAGE:$VERSION@$DIGEST" notes.md; then
+            printf '\nAlso on Docker Hub, same digest:\n\n%s\n%s:%s@%s\n%s\n' "$fence" "$HUB_IMAGE" "$VERSION" "$DIGEST" "$fence" >>notes.md
+          fi
+          if ! cmp -s notes.md before.md; then gh release edit "$GITHUB_REF_NAME" --notes-file notes.md; fi

@@ -159,7 +159,7 @@ export async function sweepExpiredAnswerQuestions(
   db: Db,
   input: { readonly signal?: AbortSignal } = {},
 ): Promise<number> {
-  const tenants = await runAcrossAllTenants("answer-question-log-retention-scan", () =>
+  const tenants = await runAcrossAllTenants("retention-sweep", () =>
     db.query<{ readonly tenant: string }>(
       `SELECT DISTINCT l.tenant
          FROM answer_question_log AS l
@@ -171,7 +171,7 @@ export async function sweepExpiredAnswerQuestions(
   for (const { tenant } of tenants.rows) {
     if (input.signal?.aborted === true) break
     try {
-      deleted += await runAcrossAllTenants("answer-question-log-retention", () =>
+      deleted += await runAcrossAllTenants("retention-sweep", () =>
         db.transaction(async (tx) => {
           await guardTenantLifecycleWrite(tx, tenant)
           return pruneAnswerQuestionLog(tx, tenant)

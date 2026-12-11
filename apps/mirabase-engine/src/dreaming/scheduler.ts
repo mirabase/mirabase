@@ -51,7 +51,7 @@ const RECENT_RUN_HOURS = DREAM_SCHEDULE_IDLE_HOURS + 2
  * tenants are due.
  */
 export async function scheduleDueDreams(db: Db, scan: DreamScheduleScan = "full"): Promise<number> {
-  const inserted = await runAcrossAllTenants("memory-dreams-schedule", () =>
+  const inserted = await runAcrossAllTenants("due-work-scan", () =>
     db.query<{ readonly id: string }>(
       `WITH cells AS (
          SELECT e.tenant, e.collection_id AS space_id, ${entryCellSql("e")} AS cell

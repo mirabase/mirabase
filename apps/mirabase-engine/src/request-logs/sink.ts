@@ -219,7 +219,7 @@ export function createRequestLogSink(db: Db, options: RequestLogSinkOptions = {}
   }
 
   const insert = (rows: readonly RequestLogRecord[]): Promise<unknown> =>
-    runAcrossAllTenants("request-logs-record", () => db.query(INSERT_SQL, insertParams(rows)))
+    runAcrossAllTenants("service-telemetry", () => db.query(INSERT_SQL, insertParams(rows)))
 
   /**
    * On the first write for a tenant today, counts the rows already stored today (up to the cap), so that counting

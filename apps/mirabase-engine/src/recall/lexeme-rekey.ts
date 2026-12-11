@@ -44,7 +44,7 @@ export async function rekeyMovedEntries(
 ): Promise<LexemeRekeyRound> {
   const chunkBatch = tuning.chunkBatch ?? LEXEME_REKEY_CHUNK_BATCH
   const batchesPerVisit = tuning.batchesPerVisit ?? BATCHES_PER_VISIT
-  return runAcrossAllTenants("lexeme-rekey", async () => {
+  return runAcrossAllTenants("due-work-scan", async () => {
     // Each tenant contributes its least recently attempted entries, taken in rank order across tenants (every tenant's
     // first, then second, and so on), so one tenant's large move does not starve the others. The tenant list is read by
     // skipping along the (tenant, …) index instead of scanning the whole queue.

@@ -10,6 +10,7 @@ import { writeAttributionColumns } from "../../observability/provider-calls.js"
 import type { AuthContext } from "../../access/auth/index.js"
 import { TRACE_COUNTS_READABLE } from "../request-logs/trace-read.js"
 import type { CloudRetrievalOutcome } from "./retrieval-service.js"
+import { contextItemOriginMode, originOf, type WithItemOrigin } from "../../recall/context-router/item-origin.js"
 
 export type CloudRetrievalTraceMode = "retrieve" | "answer"
 
@@ -126,6 +127,30 @@ export async function persistCloudPageOnlyTrace(
   })
 }
 
+type TracedItem = { readonly entry_id: string; readonly version_id: string; readonly citation_id: string; readonly source: string } & WithItemOrigin
+
+/**
+ * One cited item of a context trace. Unless `MIRABASE_CONTEXT_ITEM_ORIGIN=off`, an item that knows its origin
+ * (`recall/context-router/item-origin.ts`) also records the chunks, the code-point offset and the facts it was packed
+ * from, so `processing/trace-origin.ts` can follow it back later. The trace read (`trace-read.ts`) picks its fields by
+ * name and never returns this one.
+ */
+export function contextTraceCitations(engine: Engine, items: readonly TracedItem[]): readonly Readonly<Record<string, unknown>>[] {
+  const recordOrigin = contextItemOriginMode(engine.env) !== "off"
+  return items.map((item) => {
+    const origin = recordOrigin ? originOf(item) : undefined
+    return {
+      entry_id: item.entry_id, version_id: item.version_id, citation_id: item.citation_id, source: item.source,
+      ...(origin === undefined ? {} : {
+        origin: {
+          chunk_ids: [...origin.chunkIds], fact_ids: [...origin.factIds],
+          ...(origin.textOffset === undefined ? {} : { text_offset: { ...origin.textOffset } }),
+        },
+      }),
+    }
+  })
+}
+
 /**
  * Persists one context route call. `pack_id` is the row id and the feedback endpoint looks it up by it. The task is not
  * stored, as for answer: it is text for the model, and only the plan and usage are needed here. `citations` are
@@ -136,7 +161,7 @@ export async function persistContextTrace(
   auth: AuthContext,
   input: {
     readonly traceId: string
-    readonly citations: readonly { readonly entry_id: string; readonly version_id: string; readonly citation_id: string; readonly source: string }[]
+    readonly citations: readonly Readonly<Record<string, unknown>>[]
     readonly retrieval: Readonly<Record<string, unknown>>
     /**
      * `/v2/retrieval/answer` also writes a `context` trace row so `pack_id` can receive feedback; it is audited as an

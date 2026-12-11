@@ -1,4 +1,5 @@
 import type { Engine } from "../../engine.js"
+import { chunkHoldsByteCondition } from "../../memory/provenance-chunks.js"
 import { SKILL_FILE_KEY, SKILLS_KEY, SYSTEM_ROOT_KEY } from "../../paths/normalize.js"
 import type { CandidateRef } from "../recall-candidates.js"
 import { compileCandidateFilter, type CandidateFilter } from "../recall-scope.js"
@@ -205,7 +206,7 @@ export async function standingCandidates(engine: Engine, filter: CandidateFilter
           AND p.byte_start IS NOT NULL
          JOIN entries en ON en.tenant = p.tenant AND en.id = p.entry_id AND en.current_version_id = p.version_id
          JOIN chunks c ON c.entry_id = en.id AND c.version_id = p.version_id
-          AND c.char_start <= p.byte_start AND c.char_end > p.byte_start
+          AND ${chunkHoldsByteCondition("c", "p.byte_start")}
         WHERE ${scope.clauses.join(" AND ")}
           AND f.tenant = en.tenant AND f.status = 'active' AND f.kind = ANY(${kinds})
         ORDER BY c.id, array_position(${kinds}, f.kind), COALESCE(f.valid_from, f.created_at) DESC

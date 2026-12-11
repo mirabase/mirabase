@@ -65,7 +65,7 @@ beforeAll(async () => {
   const seed = await put("/seed/seed.md", "# Seed\n\nThe seed timeout is 30 seconds.\n")
   for (let folder = 1; folder <= 20; folder++) await put(`/folder-${String(folder)}/keep.md`, `Folder ${String(folder)}.`)
   await processUntilIdle(fixture.engine)
-  const db = bindDbToScope(fixture.engine.db, { kind: "all", reason: "knowledge-scale" })
+  const db = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
   const row = (await db.query<{ version_id: string; node_id: string }>(
     "SELECT e.current_version_id AS version_id, n.id AS node_id FROM entries e JOIN path_nodes n ON n.entry_id = e.id WHERE e.id = $1", [seed],
   )).rows[0]

@@ -1,4 +1,5 @@
 import { AsrHintsSchema, type AsrHints } from "../recognition/asr-hints.js"
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -63,7 +64,7 @@ async function markVersionProcessing(engine: Engine, job: JobRow): Promise<void>
   await engine.db.transaction(async (tx) => {
     await assertActiveLease(tx, job)
     await tx.query(
-      "UPDATE versions SET status = 'processing', error = NULL, updated_at = now() WHERE id = $1",
+      `UPDATE versions SET status = 'processing', error = NULL${errorColumnsSql("NULL", "versions")}, updated_at = now() WHERE id = $1`,
       [job.version_id],
     )
   })
@@ -493,7 +494,7 @@ export async function runParse(engine: Engine, job: JobRow, runId: ProcessingRun
     }
     // `error` stays NULL: this is not an error. The downgrade reasons are in `documents.meta.downgrades`.
     await tx.query(
-      "UPDATE versions SET status = 'no_recallable_content', error = NULL, updated_at = now() WHERE id = $1",
+      `UPDATE versions SET status = 'no_recallable_content', error = NULL${errorColumnsSql("NULL", "versions")}, updated_at = now() WHERE id = $1`,
       [job.version_id],
     )
     await adoptEmptiedEdit(tx, engine, job)

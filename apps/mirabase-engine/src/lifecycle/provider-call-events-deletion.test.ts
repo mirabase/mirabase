@@ -32,7 +32,7 @@ const CALL: ProviderCall = {
 }
 
 async function countFor(tenant: string): Promise<number> {
-  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-assert" })
+  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
   const result = await admin.query<{ readonly count: number }>(
     "SELECT count(*)::int AS count FROM provider_call_events WHERE tenant = $1",
     [tenant],
@@ -55,7 +55,7 @@ test("deleting a tenant leaves none of its ledger rows, keeps other rows and blo
 
   expect(await countFor("tenant-doomed")).toBe(0)
   expect(await countFor("tenant-keep")).toBe(1)
-  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-assert" })
+  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
   const untenanted = await admin.query<{ readonly count: number }>(
     "SELECT count(*)::int AS count FROM provider_call_events WHERE tenant IS NULL",
   )

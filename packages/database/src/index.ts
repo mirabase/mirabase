@@ -1,7 +1,9 @@
 export type { Db, Queryable, QueryResult, Transaction } from "./ports/database.js"
 export type { ConnectionPool, PooledConnection, TransactionEnvironment } from "./ports/connections.js"
 export { createSessionDatabase, createPooledDatabase } from "./application/transactions.js"
-export { ALL_TENANTS, TENANT_GUC, TENANT_TEARDOWN_GUC, UnsafeTenantError, assertSafeTenant } from "./domain/tenant-scope.js"
-export type { TenantScope } from "./domain/tenant-scope.js"
+export {
+  ALL_TENANTS, ALL_TENANTS_REASONS, TENANT_GUC, TENANT_TEARDOWN_GUC, UnsafeTenantError, assertSafeTenant,
+} from "./domain/tenant-scope.js"
+export type { AllTenantsReason, TenantScope } from "./domain/tenant-scope.js"
 export { bindDbToScope, currentTenantScope, runAcrossAllTenants, runInTenantScope } from "./adapters/tenant-context.js"
 export type { BindDbToScopeOptions } from "./adapters/tenant-context.js"

@@ -26,7 +26,7 @@ import { runWithRequestAttribution } from "../observability/provider-calls.js"
 import { log } from "../observability/logger.js"
 import { jobCompleted, jobDuration } from "../observability/metric-defs.js"
 import type { ProcessingRunId } from "../processing-contracts.js"
-import { hashParts } from "../processing/lineage-hash.js"
+import { processorIdentity } from "../processing/processor-registry.js"
 import { beginStageRun } from "../processing/lineage-stage.js"
 import { failRun } from "../processing/lineage.js"
 import type { ProcessorIdentity } from "../processing/lineage-types.js"
@@ -121,24 +121,19 @@ async function runStage(engine: Engine, job: JobRow): Promise<void> {
     case "parse":
       return runLineageStage(engine, job, {
         operation: "normalize",
-        processor: { name: "mirabase-parser", version: "1", configHash: hashParts(["parser-contract-v1"]) },
+        processor: processorIdentity("normalize"),
         execute: (runId) => runParse(engine, job, runId),
       })
     case "index":
       return runLineageStage(engine, job, {
         operation: "index",
-        processor: {
-          name: "mirabase-embedder",
-          version: "1",
-          modelId: engine.embedder.model,
-          configHash: hashParts(["embedding-contract-v1", embedderDimensions(engine.embedder)]),
-        },
+        processor: processorIdentity("index", { model: engine.embedder.model, dimensions: embedderDimensions(engine.embedder) }),
         execute: (runId) => runIndex(engine, job, runId),
       })
     case "publish":
       return runLineageStage(engine, job, {
         operation: "publish",
-        processor: { name: "mirabase-publisher", version: "1", configHash: hashParts(["publication-contract-v1"]) },
+        processor: processorIdentity("publish"),
         execute: (runId) => runPublish(engine, job, runId),
       })
     case "projection":
@@ -162,7 +157,7 @@ async function runStage(engine: Engine, job: JobRow): Promise<void> {
     case "snapshot":
       return runLineageStage(engine, job, {
         operation: "snapshot",
-        processor: { name: "mirabase-snapshotter", version: "1", configHash: hashParts(["snapshot-contract-v1"]) },
+        processor: processorIdentity("snapshot"),
         execute: (runId) => runSnapshot(engine, job, runId),
       })
   }

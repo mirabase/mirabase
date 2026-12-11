@@ -1,5 +1,26 @@
 export type ValidationIssue = { readonly field?: string; readonly code: string; readonly message: string }
 
+/**
+ * Which limit a 429 `rate_limited` refers to (the `/v2` envelope's `limit`): the request rate, a concurrency slot, or the
+ * hourly task record limit.
+ */
+export type RateLimitKind = "request_rate" | "concurrency" | "task_records"
+
+/** Which stored quota a 429 `quota_exceeded` refers to (the `/v2` envelope's `quota`). */
+export const QUOTA_KINDS = ["writes", "storage_bytes", "model_tokens", "model_spend_micro_usd"] as const
+export type QuotaKind = (typeof QUOTA_KINDS)[number]
+
+/**
+ * Structured detail of an error, beside the positional arguments: the `/v2` envelope used to guess
+ * `limit` and `quota` from the English message. Every 429 `rate_limited` and `quota_exceeded` thrown by the engine
+ * sets the matching field (`limit-kind.test.ts` scans for it); the message is no longer parsed for them, except for
+ * errors that are not an `EngineError` (an `errorBody` written by a middleware).
+ */
+export type EngineErrorDetail = {
+  readonly limitKind?: RateLimitKind
+  readonly quotaKind?: QuotaKind
+}
+
 export class EngineError extends Error {
   readonly code: string
   readonly status: number
@@ -19,6 +40,10 @@ export class EngineError extends Error {
    * `/v1` responses are unchanged; the `/v2` middleware writes it to `errors` in the envelope.
    */
   issues: readonly ValidationIssue[] | undefined
+  /** On a 429 `rate_limited`: which limit. */
+  readonly limitKind: RateLimitKind | undefined
+  /** On a 429 `quota_exceeded`: which quota. */
+  readonly quotaKind: QuotaKind | undefined
 
   constructor(
     code: string,
@@ -28,6 +53,7 @@ export class EngineError extends Error {
     retryable?: boolean,
     jobId?: string,
     currentVersionId?: string,
+    detail?: EngineErrorDetail,
   ) {
     super(message)
     this.code = code
@@ -36,5 +62,12 @@ export class EngineError extends Error {
     this.retryable = retryable
     this.jobId = jobId
     this.currentVersionId = currentVersionId
+    this.limitKind = detail?.limitKind
+    this.quotaKind = detail?.quotaKind
   }
+}
+
+/** A 429 `rate_limited` that names its limit. `retryable` as in the constructor. */
+export function rateLimitedError(limitKind: RateLimitKind, message: string, retryable?: boolean): EngineError {
+  return new EngineError("rate_limited", 429, message, undefined, retryable, undefined, undefined, { limitKind })
 }

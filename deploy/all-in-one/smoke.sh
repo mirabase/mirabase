@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Tries an all-in-one image (deploy/all-in-one/Dockerfile) the way the README runs it, and fails unless both modes work:
+#
+#   serve       `docker run`, then /health answers on 127.0.0.1 within the time limit, the key from `start.sh env`
+#               writes a file, and search finds it
+#   mcp-stdio   a second container answers an MCP `initialize` on standard output
+#
+# The embedding model is off (MIRABASE_EMBEDDING=hash): this checks the image, and the model's 610 MiB download
+# depends on the network, not on Mirabase. So no release check runs the README's default command with the bundled
+# Ollama model; docs/releasing.md (step 4) has it tried by hand before the README points at a new version. Each mode runs in a container of its own with an anonymous volume, removed
+# at the end. Used by .github/workflows/release-image-all-in-one.yml on the built and on the published image:
+#
+#   deploy/all-in-one/smoke.sh <image> [seconds per mode, default 180]
+set -euo pipefail
+
+IMAGE=${1:?usage: deploy/all-in-one/smoke.sh <image> [seconds]}
+LIMIT=${2:-180}
+PORT=${MIRABASE_SMOKE_PORT:-4010}
+NAME=mirabase-all-in-one-smoke-$$
+
+cleanup() { docker rm -f -v "$NAME" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+started=$(date +%s)
+docker run -d --name "$NAME" -p "127.0.0.1:$PORT:4010" -e MIRABASE_EMBEDDING=hash "$IMAGE" >/dev/null
+until curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; do
+  if [ "$(( $(date +%s) - started ))" -ge "$LIMIT" ] || [ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" != true ]; then
+    echo "serve: /health did not answer on 127.0.0.1:$PORT within $LIMIT s" >&2
+    docker logs --tail 80 "$NAME" >&2 || true
+    exit 1
+  fi
+  sleep 2
+done
+echo "serve: /health answered after $(( $(date +%s) - started )) s"
+
+# The key the README tells people to load. The URL it prints is the one inside the container: keep only the key. It
+# is read as text, never run with eval: what the image under test prints must not run on the runner.
+MIRABASE_API_KEY=$(docker exec "$NAME" /opt/mirabase/all-in-one/start.sh env 2>/dev/null \
+  | sed -n 's/^\(export \)\{0,1\}MIRABASE_API_KEY=//p' | head -1 | tr -d "\"'") || true
+test -n "${MIRABASE_API_KEY:-}" || { echo "serve: start.sh env printed no MIRABASE_API_KEY" >&2; exit 1; }
+API="http://127.0.0.1:$PORT"
+curl -fsS -X PUT "$API/v2/spaces/default/files?path=/notes/plan.md" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: text/markdown" \
+  --data-binary 'We ship on Friday. Tina owns the launch.' >/dev/null
+found=""
+for _ in $(seq 1 30); do
+  found=$(curl -fsS -X POST "$API/v2/retrieval/search" -H "Authorization: Bearer $MIRABASE_API_KEY" \
+    -H "Content-Type: application/json" -d '{"query": "who owns the launch"}' | grep -o '"path":"/notes/plan.md"' | head -1 || true)
+  [ -n "$found" ] && break
+  sleep 2
+done
+[ -n "$found" ] || { echo "serve: search did not find /notes/plan.md" >&2; docker logs --tail 80 "$NAME" >&2 || true; exit 1; }
+echo "serve: a written file is found by search"
+cleanup
+
+# mcp-stdio: one `initialize` on standard input; standard input then closes, and the bridge exits after the reply.
+started=$(date +%s)
+reply=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mirabase-release-smoke","version":"0"}}}' \
+  | timeout "$LIMIT" docker run -i --rm --name "$NAME" -e MIRABASE_EMBEDDING=hash "$IMAGE" mcp-stdio 2>"${TMPDIR:-/tmp}/$NAME.log") || {
+  echo "mcp-stdio: the container failed or did not finish within $LIMIT s" >&2
+  tail -80 "${TMPDIR:-/tmp}/$NAME.log" >&2 || true
+  exit 1
+}
+if ! printf '%s\n' "$reply" | jq -e 'select(.id == 1) | .result.serverInfo.name | strings' >/dev/null 2>&1; then
+  echo "mcp-stdio: no initialize result on standard output; it printed:" >&2
+  printf '%s\n' "$reply" | head -c 2000 >&2
+  tail -80 "${TMPDIR:-/tmp}/$NAME.log" >&2 || true
+  exit 1
+fi
+rm -f "${TMPDIR:-/tmp}/$NAME.log"
+echo "mcp-stdio: initialize answered after $(( $(date +%s) - started )) s"

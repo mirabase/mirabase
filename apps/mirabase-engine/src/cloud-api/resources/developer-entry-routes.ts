@@ -34,7 +34,7 @@ import { withFailureReasons } from "./developer-entry-failure.js"
 import { withParsedSummaries } from "./developer-parsed.js"
 import { developerProcessing, developerVersions, isKnowledgeState, listDeveloperEntries, readDeveloperEntry, readDeveloperJob, type DeveloperEntry, versionEtag } from "./developer-entry.js"
 import { asOfHeaders, asOfReadQuery, entryViewResponse, parseViewQuery, TEXT_WINDOW_QUERY } from "./developer-file-routes.js"
-import { entryVersionAt } from "../as-of.js"
+import { entryVersionAt } from "../as-of/index.js"
 import { entryDiff, entryLineage } from "./developer-history.js"
 import { readFileCard } from "./file-card.js"
 import { cancelDeveloperJob } from "../job-cancel.js"
@@ -176,17 +176,18 @@ function registerEntryReads(
     if (context.req.method === "HEAD") return context.body(null, 405, { allow: "GET" })
     const raw = context.req.queries()
     assertOnlyQuery(raw, ["view", "version", "as_of", ...TEXT_WINDOW_QUERY])
-    const asOf = asOfReadQuery(raw)
+    const plan = asOfReadQuery(engine.env, "files.by_id", raw)
     const query = parseViewQuery(raw)
     // `view=meta` carries `summary`, as `GET /v2/entries/{id}` does, and withholds it the same way.
     const [entry] = await withholdConversationSummaries(engine, auth, [await requireEntry(engine, auth, entryIdOf(context), { summary: true })])
     if (entry === undefined) throw entryNotFound()
-    if (asOf !== undefined) {
-      // The version this entry had at that moment, read as `?version=` would read it. Works for any moment: versions
-      // are never swept. Whether the entry was in the trash then is not judged; one in the trash now is not read.
+    if (plan !== undefined) {
+      // A version read (`cloud-api/as-of/window.ts`): the version this entry had at that moment, read as `?version=`
+      // would read it. Works for any moment: versions are never swept. Whether the entry was in the trash then is not
+      // judged; one in the trash now is not read.
       if (query.view === "meta") throw new EngineError("view_not_available", 422, "as_of pins content, not metadata; read view=raw or text", "view")
-      const version = await entryVersionAt(engine, auth, entry, asOf)
-      return entryViewResponse(context, engine, auth, entry, { ...query, version: version.versionId }, { ranges: true, headers: asOfHeaders(asOf) })
+      const version = await entryVersionAt(engine, auth, entry, plan.asOf)
+      return entryViewResponse(context, engine, auth, entry, { ...query, version: version.versionId }, { ranges: true, headers: asOfHeaders(plan) })
     }
     // Reading by id returns the same bytes as reading by path, including `Range` requests.
     return entryViewResponse(context, engine, auth, entry, query, { ranges: true })
@@ -200,13 +201,13 @@ function registerEntryReads(
     if (head !== undefined) return head
     const raw = context.req.queries()
     assertOnlyQuery(raw, ["version", "expires_in", "as_of"])
-    const asOf = asOfReadQuery(raw)
+    const plan = asOfReadQuery(engine.env, "files.by_id", raw)
     const query = parseContentUrlQuery(raw)
     const entry = await requireEntry(engine, auth, entryIdOf(context))
-    if (asOf !== undefined) {
-      const version = await entryVersionAt(engine, auth, entry, asOf)
+    if (plan !== undefined) {
+      const version = await entryVersionAt(engine, auth, entry, plan.asOf)
       const signed = await signContentUrl(engine, auth, objectStore, entry, { ...query, version: version.versionId })
-      context.header("mirabase-as-of", asOf.iso)
+      for (const [name, value] of Object.entries(asOfHeaders(plan))) context.header(name, value)
       return contentUrlResponse(context, signed)
     }
     return contentUrlResponse(context, await signContentUrl(engine, auth, objectStore, entry, query))

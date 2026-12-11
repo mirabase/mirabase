@@ -9,7 +9,7 @@ import { ingestFacts } from "../memory/facts.js"
 import { entriesReadableBy } from "../memory/directive-reach.js"
 import {
   clearSuspendedStatus, confirmProvenance, recordMemoryRelations, readEntryMemorySupport, reanchorEntryProvenance, retireProvenance, trashEntryProvenance,
-  FORGOTTEN_RELATION, forgottenByOf, withdrawnAtUserRequestSql, type ForgottenBy,
+  FORGOTTEN_RELATION, forgottenByOf, withdrawnAtUserRequestSql, type ForgottenBy, type ProvenanceAnchor,
 } from "../memory/provenance.js"
 import type { SpaceExtractionSettings } from "../memory-model/extraction-settings.js"
 import type { MemoryFactInput } from "../memory-model/facts.js"
@@ -1056,6 +1056,8 @@ export async function writeEntryDistillation(
      * A file distilled again (an edit, `memory_exclude` off and on) brought forgotten memories back.
      */
     readonly keepWithdrawn?: boolean
+    /** Windows the quotes of this batch were taken from (`ProvenanceAnchor`); see `syncFactProvenance`. */
+    readonly anchors?: readonly ProvenanceAnchor[]
     /**
      * Keep the history of an edit (developer API): a fact the new version restates with another value replaces the old
      * one, which is closed as `superseded:edit:<new id>` with an `updates` relation (`editReplacements`), instead of
@@ -1125,7 +1127,10 @@ export async function writeEntryDistillation(
   const plainRetired = retired.filter((fact) => !replacements.has(fact.id))
   // One statement group in one transaction: the facts this run yields are written (their provenance rows `live` at this
   // version) and the ones it no longer yields are retired. Until this commit the previous facts were in effect.
-  if (facts.length + plainRetired.length > 0) await ingestFacts(engine, [...facts, ...plainRetired], { retireReason: "redistilled" })
+  if (facts.length + plainRetired.length > 0) await ingestFacts(engine, [...facts, ...plainRetired], {
+    retireReason: "redistilled",
+    ...(input.anchors === undefined || input.anchors.length === 0 ? {} : { anchors: input.anchors }),
+  })
   if (input.customFields === "replace") await replaceFactCustomFields(engine, facts)
   if (superseded.length > 0) {
     await ingestFacts(engine, superseded, { retireReason: "superseded_version" })

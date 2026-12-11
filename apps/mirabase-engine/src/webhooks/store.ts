@@ -325,7 +325,7 @@ export async function claimWebhook(db: Db): Promise<LeasedWebhook | undefined> {
   // The claim runs under a queue-level transaction lock. The ordering by deliveries in flight per tenant reads a
   // statement snapshot, so concurrent claims would not see each other and would pick the same tenant. Serialized, each
   // claim sees the previous one. The lock covers only this statement; the delivery runs outside it.
-  const claimed = await runAcrossAllTenants("webhook-claim", () => db.transaction(async (tx) => {
+  const claimed = await runAcrossAllTenants("work-queue", () => db.transaction(async (tx) => {
     await acquireAdvisoryXactLock(tx, ["queue-claim", "webhooks"])
     return tx.query<WebhookRow>(
       `WITH next AS (
@@ -396,16 +396,34 @@ export type WebhookOutcome =
  *   `receiver_gone` at once, 20 consecutive failures disable it as `failing`, and otherwise it backs off by `30 s ×
  *   2^(n-1)` (capped at 1 hour, ±10% jitter), computed in SQL. `attempt` is the attempt number of this batch, which is
  *   the failure count plus one: until the batch is delivered, failures can only belong to it.
+ * - Disabled: only if the webhook is still bound to the key it was claimed with. If it was rebound meanwhile, the lease
+ *   is released for an immediate retry and false is returned (the outcome was not written).
  */
 export async function recordWebhookOutcome(db: Db, leased: LeasedWebhook, outcome: WebhookOutcome): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const locked = await tx.query<{ readonly lease_token: string | null; readonly status: string; readonly consecutive_failures: number }>(
-      "SELECT lease_token, status, consecutive_failures FROM webhooks WHERE tenant = $1 AND id = $2 FOR UPDATE",
+    const locked = await tx.query<{
+      readonly lease_token: string | null
+      readonly status: string
+      readonly consecutive_failures: number
+      readonly key_id: string | null
+    }>(
+      "SELECT lease_token, status, consecutive_failures, key_id FROM webhooks WHERE tenant = $1 AND id = $2 FOR UPDATE",
       [leased.tenant, leased.id],
     )
     const row = locked.rows[0]
     if (row?.status !== "active" || row.lease_token !== leased.lease_token) return false
     const key = [leased.tenant, leased.id]
+    if (outcome.kind === "disabled" && row.key_id !== leased.key_id) {
+      // The webhook moved to another key while this delivery ran (a rotation with `MIRABASE_ROTATION_REBINDS_WORK=on`
+      // or a team settlement, `rebindWebhooksToKey`). The reason was found on the key it was claimed with, so it says
+      // nothing about the key it has now: release the lease without disabling, and the next claim checks the new key.
+      await tx.query(
+        `UPDATE webhooks SET lease_token = NULL, lease_expires_at = NULL, next_attempt_at = now(), updated_at = now()
+          WHERE tenant = $1 AND id = $2`,
+        key,
+      )
+      return false
+    }
     switch (outcome.kind) {
       case "delivered":
       case "failed": {
@@ -489,7 +507,7 @@ export async function sweepWebhookDeliveries(db: Db, input: { readonly signal?: 
   let deleted = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const removed = await runAcrossAllTenants("webhook-deliveries-retention", () =>
+    const removed = await runAcrossAllTenants("retention-sweep", () =>
       db.transaction(async (tx) => {
         const result = await tx.query(
           `WITH expired AS (
@@ -513,4 +531,27 @@ export async function sweepWebhookDeliveries(db: Db, input: { readonly signal?: 
     if (removed < RETENTION_BATCH) break
   }
   return deleted
+}
+
+// ---- Credential lifecycle (governance, X8) -----------------------------------------------------------------------
+
+/**
+ * Webhooks of these principals or keys stop with `credential_revoked`: their credential was revoked, and a webhook
+ * would otherwise stay `active` until its next delivery found that out (`cloud-api/webhooks/deliver.ts`). Returns the
+ * disabled rows in id order. Called by `governance/commands/credential-work.ts`.
+ */
+export async function disableWebhooksOfCredentials(
+  tx: Transaction, tenant: string, principals: readonly string[], keys: readonly string[],
+): Promise<readonly { readonly id: string; readonly space_id: string }[]> {
+  return (await tx.query<{ readonly id: string; readonly space_id: string }>(
+    `UPDATE webhooks SET status = 'disabled', disabled_reason = 'credential_revoked', next_attempt_at = NULL, updated_at = now()
+      WHERE tenant = $1 AND (principal_id = ANY($2::text[]) OR key_id = ANY($3::text[])) AND status = 'active'
+      RETURNING id, space_id`,
+    [tenant, principals, keys],
+  )).rows.toSorted((a, b) => a.id.localeCompare(b.id))
+}
+
+/** Webhooks bound to a rotated key move to its replacement (`governance/commands/keys.ts` `reissueKey`). */
+export async function rebindWebhooksToKey(tx: Transaction, tenant: string, from: string, to: string): Promise<void> {
+  await tx.query("UPDATE webhooks SET key_id = $3, updated_at = now() WHERE tenant = $1 AND key_id = $2", [tenant, from, to])
 }

@@ -15,6 +15,8 @@
 #       points at it; --no-verify skips that check (for a dry run without network).
 #
 # Both replace the default of MIRABASE_IMAGE and remove `pull_policy: never`, so `docker compose up` pulls the image.
+# The second also moves the default engine of the all-in-one image (ARG ENGINE_IMAGE in deploy/all-in-one/Dockerfile),
+# which must stay pinned by digest; the release itself always builds that image on its own engine digest.
 # To run an image built from the checkout instead, set MIRABASE_IMAGE=mirabase-engine:local and use `up -d --build`.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -64,9 +66,17 @@ if [ "$VERIFY" = 1 ]; then
   fi
 fi
 
-IMAGE="$REPOSITORY:$VERSION${DIGEST:+@$DIGEST}"
+# Every file is checked before any is changed, so that a refusal leaves the tree as it was.
+ALL_IN_ONE=deploy/all-in-one/Dockerfile
 for file in "${FILES[@]}"; do
   grep -q '^  image: \${MIRABASE_IMAGE:-[^}]*}$' "$file" || { echo "$file: no engine image line of the form 'image: \${MIRABASE_IMAGE:-…}'" >&2; exit 1; }
+done
+if [ "$TAG_ONLY" = 0 ]; then
+  grep -q '^ARG ENGINE_IMAGE=[^ ]*@sha256:[0-9a-f]\{64\}$' "$ALL_IN_ONE" || { echo "$ALL_IN_ONE: no line of the form 'ARG ENGINE_IMAGE=…@sha256:…'" >&2; exit 1; }
+fi
+
+IMAGE="$REPOSITORY:$VERSION${DIGEST:+@$DIGEST}"
+for file in "${FILES[@]}"; do
   next=$(mktemp)
   sed -e "s|^  image: \${MIRABASE_IMAGE:-[^}]*}\$|  image: \${MIRABASE_IMAGE:-$IMAGE}|" -e '/^  pull_policy: never$/d' "$file" >"$next"
   cat "$next" >"$file"
@@ -76,6 +86,12 @@ done
 
 # A tag-only line changes no sentence: the documentation describes the published image from the first release on.
 [ "$TAG_ONLY" = 0 ] || exit 0
+
+next=$(mktemp)
+sed -e "s|^ARG ENGINE_IMAGE=.*\$|ARG ENGINE_IMAGE=$IMAGE|" "$ALL_IN_ONE" >"$next"
+cat "$next" >"$ALL_IN_ONE"
+rm -f "$next"
+echo "$ALL_IN_ONE: default engine image is $IMAGE"
 
 echo
 echo "Still to edit by hand, in the same commit (first release only): the comment above each image line, and every"

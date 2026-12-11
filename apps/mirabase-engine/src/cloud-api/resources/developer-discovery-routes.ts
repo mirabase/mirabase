@@ -154,7 +154,7 @@ per-answer charge (its model calls are charged as usual).
   forgetRequests: `- GET /v2/forget-requests
 - POST /v2/forget-requests/{request_id}/undo
 `,
-  // 2026-11-26: reads at a moment (`as_of`, `cloud-api/as-of.ts`). Same treatment: the pins hold without it.
+  // 2026-11-26: reads at a moment (`as_of`, `cloud-api/as-of/`; X7 2026-12-11 states the contract). Same treatment: the pins hold without it.
   asOf: `## Reading the past (as_of)
 
 \`as_of=<RFC 3339 time with an offset>\` reads what was there at an earlier moment. It only selects among what you can
@@ -173,9 +173,18 @@ unreadable at every moment, and a forgotten memory never comes back.
   and only the \`replaced_by\` known then. Memories retired since because their source was edited or excluded are not
   returned; read the source file at that moment instead. Account memories have no history (422).
 - Retrieval: \`as_of\` in the body of \`search\`, \`context\` and \`answer\` keeps only passages of the version each Entry had
-  then and memories held then; nothing written later is returned or shown to the answer model. The index holds current
-  versions, so an Entry changed since contributes nothing: \`as_of.not_searchable\` in the response lists those Entries
-  with the version to read by id. \`as_of\` is also the default \`reference_time\`.
+  then, with the memories attached to them as held then; nothing written later is returned or shown to the answer
+  model. This filters the current index, it does not replay it: an Entry changed since contributes nothing, and
+  \`as_of.not_searchable\` in the response lists those Entries with the version to read by id. A context pack at a
+  moment leaves out its memory view, knowledge items, recent changes, standing context and text still being processed:
+  they describe the present. \`as_of\` is also the default \`reference_time\`.
+- Branches are an overlay on the main line as it is now, so \`as_of\` does not combine with \`branch\`.
+- A deployment may answer with the \`2026-12\` contract (\`GET /.well-known/mirabase\` does not say; the headers do):
+  every successful response read at a moment then carries \`Mirabase-As-Of\` and \`Mirabase-As-Of-Coverage\`
+  (\`<layer>=<mode>\` pairs joined by \`;\`, modes \`version\`, \`replay\`, \`filter\`, \`omitted\`), \`tree\` and
+  retrieval add \`as_of.coverage\`, account memories,
+  \`status=forgotten\` and the knowledge routes refuse \`as_of\` with 422 \`as_of_not_supported\`, memories confirmed,
+  rejected or reworded since read as they were, and \`as_of.not_searchable.memories\` lists memories closed since.
 
 `,
   // 2026-11-29: the File Card, its two routes and `view=meta` summaries. Same treatment: the pins hold

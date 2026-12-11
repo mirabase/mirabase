@@ -31,8 +31,36 @@ Migration core/6 (`history-retention`) adds a nullable `cancel_requested_at` col
 
 Migration core/7 (`job-run-retention`) rewrites the `protect_job_run()` trigger function so that the history retention sweep may delete job runs that finished more than a day ago and lie outside the retention window. It is **not** backward compatible: stop the engine processes, run `node dist/migrate.js`, then start the new version.
 
+Migration core/8 (`path-node-entry-space`) adds a unique index on `entries (tenant, collection_id, id)` (built concurrently) and a foreign key from `path_nodes (tenant, space_id, entry_id)` to it, so that a file in the path tree always names an Entry of the same tenant and Space. It is **not** backward compatible: stop the engine processes, run `node dist/migrate.js`, then start the new version. On a database that already has data, first run the read-only check `PATH_NODE_ENTRY_SPACE_PRECHECK_SCRIPT` (in `src/migrations/core-path-node-entry-space.ts`) with `psql`. It sets `mirabase.tenant = '*'` itself inside a read-only transaction that it rolls back; it must return `all_tenants_scope = t` and `mismatched = 0`. Running the bare query as the table owner or migration role is not enough: `entries` and `path_nodes` force row-level security, so without that setting it sees no rows (and reports `all_tenants_scope = f` with no counts). If `mismatched` is not 0, the migration would stop at the validation step; `PATH_NODE_ENTRY_SPACE_MISMATCHES_SQL` lists the path nodes to repair first.
+
+Migrations core/9 (`capture-size-columns`: nullable `size_bytes` and `media_type` on `captures`), core/10 (`fact-lifecycle-columns`: nullable `entry_id`, `lifecycle`, `closed_from`, `superseded_by_kind` and `superseded_by_ref` on `facts`, and the index `facts_entry_ix` built concurrently) and core/11 (`error-code-columns`: nullable `error_code` and `park_reason` on `jobs`, `error_code` on `versions`) are backward compatible: a rolling upgrade works. They copy nothing; rows written before them keep working through the old fields. To fill the new columns of older rows, run `node dist/ops/column-backfill-cli.js captures|facts|errors --apply` (a dry run without `--apply`), which works in short batches and can be stopped and run again.
+
+Migration core/12 (`storage-usage-drift`) adds a table, `storage_usage_drift`, where the storage reconciliation records the differences it finds. It is backward compatible: a rolling upgrade works.
+
+Migration core/13 (`x6-lineage`) adds nullable columns: `document_hash`, `observation_id`, `span_method` and `run_id` to `memory_provenance`, and `processor_components` to `processing_runs`. It is backward compatible: a rolling upgrade works. Rows written before it keep NULLs, which every reader treats as before; `pnpm -C apps/mirabase-engine provenance-reconcile --tenant <id>` fills the provenance columns of older rows (dry-run unless `--apply`).
+
 ### Added
 
+- Storage reconciliation. A worker process compares each Space's `storage_bytes` counter with the bytes its files and branches hold, once per retention sweep, one short transaction per Space (statement timeout, no lock that blocks writes); counter rows left on deleted Spaces are checked too. Each difference is recorded in the new `storage_usage_drift` table (migration core/12, backward compatible). `MIRABASE_STORAGE_RECONCILE`: `report` (default: record, log and count), `repair` (also correct a difference recorded on two runs in a row and at most max(64 MiB, 10%), and drop a deleted Space's counter; a correction never overwrites a write that changed the counter meanwhile), or `off`. `node dist/ops/column-backfill-cli.js storage --tenant <id> --space <id> [--apply]` compares one Space and, with `--apply`, sets its counter. A refund that would take the counter below zero is counted in `mirabase_storage_usage_release_clamped_total`. Alerts `MirabaseStorageUsageDriftNeedsOperator`, `MirabaseStorageUsageOrphanCounter`, `MirabaseStorageRefundClamped`.
+- `MIRABASE_ROTATION_REBINDS_WORK` (`on`/`off`, default `off`): with `on`, rotating a key
+  (`POST /v2/api-keys/{id}/rotate`) moves the old key's webhooks and unstarted tree jobs to the new key in the same
+  transaction. Off keeps the earlier behaviour: they stay on the revoked key and are disabled when they next run.
+  With `on`, a rotation of another principal's key (by the tenant root, or an Admin for an agent it created) keeps
+  that principal's webhooks running; a delivery that was already in flight on the old key does not disable the
+  webhook it moved.
+- `governance/`: the commands that change keys, principals, delegations, Space memberships and Space ownership, in one
+  module with one entry point (`governance/index.ts`). They run in the caller's transaction, take locks in a fixed order
+  and (most of them) audit themselves; permission checks stay in the calling use case
+  ([docs/architecture.md](docs/architecture.md)). No change to the API or the stored data.
+- Processor versions. Each processing package exports the version of its output (parser, chunker with its
+  parameters, tokenizer, locator), and every processing run records them (`processing_runs.processor_components`,
+  shown as `components` in the Entry's lineage). `pnpm -C apps/mirabase-engine reprocess-stale` lists the Entries
+  processed by an older version and, with `--apply`, reprocesses them at a limited rate. A change to a package's output
+  without a version bump fails its golden test.
+- `explain` on a context item can carry `origin`: the chunks the item was cut from and where its text is in the
+  version, in code points. Only with `MIRABASE_CONTEXT_ITEM_ORIGIN=on`; the default (`shadow`) leaves responses as
+  they were and counts, in `mirabase_context_item_origin_mismatch_total`, the items where the new matching and the
+  first-sentence matching disagree.
 - Plugins can add MCP tools: `api.mcpTool.register(tool)` in the module loaded with `MIRABASE_PROVIDER_PLUGINS`. A
   tool's `run` receives only a `forward` function that sends a request to `/v2` as the caller of the tool, so a tool
   can read and change exactly what its caller's key can. Plugin tools are listed on `/mcp` after the built-in ones,
@@ -112,6 +140,9 @@ Migration core/7 (`job-run-retention`) rewrites the `protect_job_run()` trigger 
 
 ### Changed
 
+- A memory's source quote is located inside the distillation window it came from, so a sentence that appears twice in
+  a document is anchored where it was quoted rather than at its first occurrence. Quote text has one home
+  (`observations`); provenance rows name it and the document their byte range belongs to.
 - The memory graph's third layout is called Grid (it was Overview), in the console and in the README.
 - The self-hosting docs describe the local console as it now is: Connected agents with each agent's Spaces, API keys, Space access, Members and Reviews, with only sign-in and billing left to Mirabase Cloud. The self-hosting page (also on mirabase.io) shows `self-host.sh agent` and `self-host.sh console`, and connects LM Studio as well as Ollama. Every README translation has the agent and console step. The Docker Hub copy of the image is named only for releases whose notes list it.
 - The README opens with the Quickstart: the choice between self-hosting and Mirabase Cloud, and a setup prompt for

@@ -26,14 +26,15 @@ export async function beginRun(db: LineageDb, input: BeginRunInput): Promise<Pro
     ...(input.processor.version === undefined ? {} : { version: input.processor.version }),
     ...(input.processor.modelId === undefined ? {} : { model_id: input.processor.modelId }),
     ...(input.processor.configHash === undefined ? {} : { config_hash: input.processor.configHash }),
+    ...(input.processor.components === undefined ? {} : { components: input.processor.components }),
   })
   const runId = stableRunId(input)
   await db.query(
     `INSERT INTO processing_runs (
        id, tenant, entry_id, version_id, job_id, operation, status, input_hash,
-       processor_name, processor_version, model_id, config_hash
+       processor_name, processor_version, model_id, config_hash, processor_components
      )
-     VALUES ($1, $2, $3, $4, $5, $6, 'running', $7, $8, $9, $10, $11)
+     VALUES ($1, $2, $3, $4, $5, $6, 'running', $7, $8, $9, $10, $11, $12::jsonb)
      ON CONFLICT (id) DO NOTHING`,
     [
       runId,
@@ -47,6 +48,7 @@ export async function beginRun(db: LineageDb, input: BeginRunInput): Promise<Pro
       input.processor.version ?? null,
       input.processor.modelId ?? null,
       input.processor.configHash ?? null,
+      input.processor.components === undefined ? null : JSON.stringify(input.processor.components),
     ],
   )
   return runId

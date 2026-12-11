@@ -8110,6 +8110,24 @@ paths:
               required: false
               schema:
                 $ref: "#/components/schemas/DevKnowledgeState"
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
             Last-Modified:
               required: false
               description: When the content last changed, as an HTTP date. Only when the latest version is served.
@@ -8189,6 +8207,24 @@ paths:
               required: false
               schema:
                 $ref: "#/components/schemas/DevKnowledgeState"
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
             Last-Modified:
               required: false
               description: When the content last changed, as an HTTP date. Only when the latest version is served.
@@ -8423,6 +8459,24 @@ paths:
               schema:
                 type: integer
                 format: int64
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -12793,6 +12847,24 @@ paths:
               schema:
                 type: integer
                 format: int64
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -13199,7 +13271,7 @@ paths:
     get:
       operationId: Memories_read
       summary: Read a memory
-      description: Read one memory. A distilled fact's id contains `:`, so percent-encode it in the path. A memory you cannot see returns 404 `not_found`, the same as one that does not exist. With `as_of` the memory is read as it stood at that moment, by the rules of the list (the response carries `Mirabase-As-Of`); one that was not held then returns 404, and an account memory returns 422. Needs `knowledge:read`.
+      description: Read one memory. A distilled fact's id contains `:`, so percent-encode it in the path. A memory you cannot see returns 404 `not_found`, the same as one that does not exist. With `as_of` the memory is read as it stood at that moment, by the rules of the list (the response carries `Mirabase-As-Of`); one that was not held then returns 404, and an account memory returns 422 (`as_of_not_supported` under the `2026-12` contract of reads at a moment, `validation_error` before). Needs `knowledge:read`.
       parameters:
         - name: memory_id
           in: path
@@ -13261,9 +13333,22 @@ paths:
                 format: int64
             Mirabase-As-Of:
               required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
               schema:
                 type: string
-                format: http-date
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -19239,6 +19324,24 @@ paths:
               schema:
                 type: integer
                 format: int64
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -19454,6 +19557,24 @@ paths:
               schema:
                 type: integer
                 format: int64
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -19841,6 +19962,24 @@ paths:
               schema:
                 type: integer
                 format: int64
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -26628,6 +26767,24 @@ paths:
               required: false
               schema:
                 $ref: "#/components/schemas/DevKnowledgeState"
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
             Last-Modified:
               required: false
               description: When the content last changed, as an HTTP date. Only when the latest version is served.
@@ -26638,12 +26795,6 @@ paths:
               description: "With `snapshot`: the id of the snapshot the file was read from."
               schema:
                 $ref: "#/components/schemas/DevId"
-            Mirabase-As-Of:
-              required: false
-              description: "With `as_of`: the moment the file was read at, in UTC."
-              schema:
-                type: string
-                format: http-date
             Mirabase-Branch-Id:
               required: false
               description: "With `branch`: the id of the branch the read went through."
@@ -26749,6 +26900,24 @@ paths:
               required: false
               schema:
                 $ref: "#/components/schemas/DevKnowledgeState"
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
             Last-Modified:
               required: false
               description: When the content last changed, as an HTTP date. Only when the latest version is served.
@@ -26759,12 +26928,6 @@ paths:
               description: "With `snapshot`: the id of the snapshot the file was read from."
               schema:
                 $ref: "#/components/schemas/DevId"
-            Mirabase-As-Of:
-              required: false
-              description: "With `as_of`: the moment the file was read at, in UTC."
-              schema:
-                type: string
-                format: http-date
             Mirabase-Branch-Id:
               required: false
               description: "With `branch`: the id of the branch the read went through."
@@ -27025,6 +27188,24 @@ paths:
               required: false
               schema:
                 $ref: "#/components/schemas/DevKnowledgeState"
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
             Last-Modified:
               required: false
               description: When the content last changed, as an HTTP date. Only when the latest version is served.
@@ -27035,12 +27216,6 @@ paths:
               description: "With `snapshot`: the id of the snapshot the file was read from."
               schema:
                 $ref: "#/components/schemas/DevId"
-            Mirabase-As-Of:
-              required: false
-              description: "With `as_of`: the moment the file was read at, in UTC."
-              schema:
-                type: string
-                format: http-date
             Mirabase-Branch-Id:
               required: false
               description: "With `branch`: the id of the branch the read went through."
@@ -27941,6 +28116,28 @@ paths:
               schema:
                 type: integer
                 format: int64
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
+            Mirabase-Path:
+              required: false
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -34349,6 +34546,24 @@ paths:
               schema:
                 type: integer
                 format: int64
+            Mirabase-As-Of:
+              required: false
+              description: |-
+                With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+                tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+                `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
+                not an HTTP date.
+              schema:
+                type: string
+                format: date-time
+            Mirabase-As-Of-Coverage:
+              required: false
+              description: |-
+                With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+                `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+                `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -39470,6 +39685,20 @@ components:
       description: |-
         A short-lived signed URL for an export's archive. Anyone holding it can fetch it until `expires_at`, and revoking
         the key does not stop that: treat it like the key.
+    DevAsOfMode:
+      type: string
+      enum:
+        - version
+        - replay
+        - filter
+        - omitted
+      description: |-
+        How a layer answers a read at a moment. `as_of` selects, with today's permissions, from the Space's state at that
+        moment; it is not time travel. `version`: the version an Entry had then (by id, any moment). `replay`: the state
+        then, rebuilt from history (paths, trash state, memory status; 90 days). `filter`: only what the present index still
+        holds as it was then; what it no longer holds (an Entry's later version, a memory closed since) is reported in
+        `as_of.not_searchable`, not returned, and a memory it finds is read as it stood then (its wording and status then,
+        as the memory list reads it). `omitted`: describes the present, left out.
     DevAuditEvent:
       type: object
       required:
@@ -43096,6 +43325,7 @@ components:
             answer_unavailable: retry_later
             answer_not_configured: use_context_with_your_model
             as_of_history_too_large: read_by_entry_id
+            as_of_not_supported: omit_as_of
             as_of_out_of_range: choose_time_within_history
             as_of_unresolved: read_by_entry_id
             api_key_not_live: issue_new_key
@@ -43382,6 +43612,10 @@ components:
               status:
                 - 422
               description: "`as_of` is in the future, or earlier than the history on record for this read (paths, trash state and memories: 90 days; versions of an entry read by id: no limit)."
+            as_of_not_supported:
+              status:
+                - 422
+              description: This read has no state at an earlier moment (account memories, `status=forgotten`, the knowledge layer); omit `as_of`. Answered only when the deployment runs the `2026-12` contract of reads at a moment; otherwise these reads answer 422 `validation_error` as before.
             as_of_history_too_large:
               status:
                 - 422
@@ -43972,6 +44206,21 @@ components:
           type: integer
           format: int32
           description: How many candidates that branch returned that you can read.
+    DevExplainOrigin:
+      type: object
+      required:
+        - chunk_ids
+      properties:
+        chunk_ids:
+          type: array
+          items:
+            type: string
+          description: The chunks of the version the item's text was packed from, best-ranked first.
+        text_offset:
+          allOf:
+            - $ref: "#/components/schemas/DevExplainTextOffset"
+          description: Where the item's text is in the version's text, in code points, end exclusive. Absent when packing did not know the position.
+      description: Where a context item came from.
     DevExplainPlan:
       type: object
       required:
@@ -44140,6 +44389,18 @@ components:
             - $ref: "#/components/schemas/DevExplainPlan"
           description: "`context` and `answer` at `standard` and `deep`, when the deployment plans: how the planning step went."
       description: How the retrieval ran, when the request set `explain`.
+    DevExplainTextOffset:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: integer
+          format: int32
+        end:
+          type: integer
+          format: int32
     DevExtractionAttribute:
       type: object
       required:
@@ -45037,6 +45298,10 @@ components:
           enum:
             - true
           description: True on an item the service computed over a whole table (`table_aggregate:computed` in `route.rules_fired`).
+        origin:
+          allOf:
+            - $ref: "#/components/schemas/DevExplainOrigin"
+          description: "Context items only, on deployments that identify packed items by their origin: what this item was cut from. Absent elsewhere."
       description: Why this hit came back. Only when the request set `explain`.
     DevId:
       type: string
@@ -49573,6 +49838,30 @@ components:
                   - entry_id
                   - version_id
               description: Up to 20 of them, each with the version it had at that moment.
+            memories:
+              type: object
+              properties:
+                count:
+                  type: integer
+                  format: int32
+                  description: How many, counted up to 100.
+                capped:
+                  type: boolean
+                  description: True when there are more than `count`.
+                ids:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/DevId"
+                  description: Up to 20 of their ids.
+              required:
+                - count
+                - capped
+                - ids
+              description: |-
+                Distilled memories in effect at that moment and closed since (rejected, corrected, merged, superseded). Search
+                reads current memories only, so these are not in the result; read them with
+                `GET /v2/memories/{memory_id}?as_of=`. Only when the deployment answers with the `2026-12` contract of reads at
+                a moment, and only for moments since the deployment began recording memory changes.
           required:
             - count
             - capped
@@ -49580,6 +49869,15 @@ components:
           description: |-
             Entries you can read that existed at that moment and have changed since: their text of that moment is not in
             the search index, so this result cannot contain it.
+        coverage:
+          type: object
+          unevaluatedProperties:
+            $ref: "#/components/schemas/DevAsOfMode"
+          description: |-
+            What each layer did at the moment: `passages` and `memories` are `filter`; on a context pack the sections that
+            describe the present (`memory_view`, `knowledge`, `changes`, `standing`, `fresh`) are `omitted`. Only when the
+            deployment runs the `2026-12` contract of reads at a moment; the same pairs are in the
+            `Mirabase-As-Of-Coverage` header, next to `Mirabase-As-Of`.
       description: What a retrieval response says about the moment it was read at.
     DevRetrievalClock:
       type: object
@@ -51256,6 +51554,13 @@ components:
             Files you can read that existed at that moment but whose path then is no longer on record (moved or renamed
             since, with nothing earlier in the change history). They are in no directory of this listing; read them by Entry
             id with `as_of`.
+        coverage:
+          type: object
+          unevaluatedProperties:
+            $ref: "#/components/schemas/DevAsOfMode"
+          description: |-
+            What each layer did at the moment (`files: "replay"`). Only when the deployment runs the `2026-12` contract of
+            reads at a moment; the same pairs are in the `Mirabase-As-Of-Coverage` header.
       description: What a listing at a moment covers.
     DevTreeChmod:
       type: object

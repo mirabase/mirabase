@@ -1,5 +1,5 @@
 /**
- * Startup check that the lexeme side table `chunk_lexemes` (migration 0128) has the expected shape for this role and
+ * Startup check that the lexeme side table `chunk_lexemes` (created by the `chunk-lexemes` migration) has the expected shape for this role and
  * connection.
  *
  * Lexical candidates come from `chunk_lexemes` through `mirabase_fts_candidate_ids`. Tenant isolation relies on the
@@ -35,8 +35,8 @@
  *
  * A failed sample does not block startup. It writes `chunk_lexemes:distrusted` to `meta` and logs an error; while the
  * marker exists `mirabase_fts_candidate_ids` returns NULL for everyone and lexical retrieval uses the statement from
- * before 0128, which is slower but complete. One bad row should not stop the whole service. The marker stays until the
- * table is repaired; see the header of `migrations/0128-chunk-lexemes.ts`.
+ * before the side table, which is slower but complete. One bad row should not stop the whole service. The marker stays
+ * until the table is repaired; see `docs/runbooks/lexical-index.md`, "Rebuild and repair".
  */
 
 import { randomBytes } from "node:crypto"
@@ -64,9 +64,9 @@ export class LexicalIndexUnusableError extends Error {
   override readonly name = "LexicalIndexUnusableError"
   constructor(readonly fault: LexicalIndexFault, readonly detail: string) {
     super(
-      `the lexical side table ${CHUNK_LEXEMES_TABLE} is not as migration 0128 left it (${fault}${detail === "" ? "" : `: ${detail}`}). `
+      `the lexical side table ${CHUNK_LEXEMES_TABLE} is not in the shape the migrations created (${fault}${detail === "" ? "" : `: ${detail}`}). `
         + "serving with it would silently drop lexical results, fall back to full scans or widen what is readable, so the engine refuses to start. "
-        + "fix: rerun the migration command with the migration role; if the objects were changed by hand, restore them as described at the top of migrations/0128-chunk-lexemes.ts",
+        + "fix: rerun the migration command with the migration role; if the objects were changed by hand, repair them as described in docs/runbooks/lexical-index.md",
     )
   }
 }
@@ -100,7 +100,7 @@ export async function checkLexicalIndexSample(
   if (flagged.rows[0] !== undefined) return flagged.rows[0].value
   // Chunk ids are random hex, so taking the first chunk at or after each random start samples the database roughly
   // uniformly.
-  const picked = await runAcrossAllTenants("lexical-index-sample", () => db.query<{ readonly id: string; readonly tenant: string; readonly entry_id: string }>(
+  const picked = await runAcrossAllTenants("operator", () => db.query<{ readonly id: string; readonly tenant: string; readonly entry_id: string }>(
     `SELECT DISTINCT found.id, e.tenant, e.id AS entry_id
        FROM unnest($1::text[]) AS start(id)
       CROSS JOIN LATERAL (SELECT c.id, c.entry_id FROM chunks AS c WHERE c.id >= start.id ORDER BY c.id LIMIT 1) AS found
@@ -147,7 +147,7 @@ export async function checkLexicalIndexSample(
  * and the age in seconds of the oldest removal mark (0 when there is none). One round trip.
  */
 export async function lexicalIndexHealth(db: Pick<Db, "query">): Promise<{ readonly pendingEntries: number; readonly distrusted: string | undefined; readonly oldestMarkAgeSeconds: number }> {
-  const row = (await runAcrossAllTenants("lexical-index-health", () => db.query<{ readonly pending: number; readonly distrusted: string | null; readonly oldest: number }>(
+  const row = (await runAcrossAllTenants("operator", () => db.query<{ readonly pending: number; readonly distrusted: string | null; readonly oldest: number }>(
     `SELECT (SELECT count(DISTINCT r.entry_id)::int FROM chunk_lexeme_rekeys AS r) AS pending,
             (SELECT m.value FROM meta AS m WHERE m.key = $1) AS distrusted,
             COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(x.marked_at))::float8 FROM chunk_lexeme_removals AS x), 0) AS oldest`,

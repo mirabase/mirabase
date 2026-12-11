@@ -8,6 +8,7 @@ import type { EvidenceLedger } from "./evidence-ledger.js"
 import type { RelatedCandidate } from "./context-related.js"
 import { relatedCards } from "./context-related-pack.js"
 import { focusSentence, focusTerms } from "./passage-focus.js"
+import { ITEM_ORIGIN, type WithItemOrigin } from "./context-router/item-origin.js"
 
 export type ContextSource = {
   readonly summary?: string
@@ -189,11 +190,19 @@ export function packContext(input: ContextRequest, hits: readonly ChunkHit[], pa
       const text = from.text.slice(0, end).trimEnd()
       if (text === "") return "empty"
       const locators = contextLocations(from, text)
-      const item: ContextItem = {
+      const offset = locators.find((locator) => locator.type === "text_offset")
+      const item: ContextItem & WithItemOrigin = {
         entry_id: hit.entry_id, version_id: hit.version_id,
         is_current_version: hit.context?.currentVersionId === hit.version_id,
         title: hit.title ?? "", text, citation_id: `c${nextCitation}`, locator: locators[0]!, locators, flags,
         ...(hit.context?.noteOf === undefined ? {} : { note_of: hit.context.noteOf }),
+        // In-process identity of the item (`context-router/item-origin.ts`); never serialized.
+        [ITEM_ORIGIN]: {
+          versionId: hit.version_id,
+          chunkIds,
+          factIds: hit.projection?.kind === "fact" ? [hit.projection.fact_id] : [],
+          ...(offset?.type === "text_offset" ? { textOffset: { start: offset.start, end: offset.end } } : {}),
+        },
       }
       const entryItems = [...picked.filter((value) => value.hit.entry_id === hit.entry_id).map((value) => value.item), item]
       if (shareTokensOf(entryItems) > entryBudgetOf(hit.entry_id)) return undefined

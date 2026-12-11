@@ -407,7 +407,7 @@ namespace MirabaseDev {
 
       ...DevAsOfQuery,
       ...DevRequestHeaders,
-    ): { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevMemoryPage; } | DevReadErrors;
+    ): { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevMemoryPage; } | DevReadErrors;
 
     @post
     @extension("x-mirabase-stage", "live")
@@ -432,10 +432,10 @@ namespace MirabaseDev {
     @route("/{memory_id}")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "knowledge:read")
-    @doc("Read one memory. A distilled fact's id contains `:`, so percent-encode it in the path. A memory you cannot see returns 404 `not_found`, the same as one that does not exist. With `as_of` the memory is read as it stood at that moment, by the rules of the list (the response carries `Mirabase-As-Of`); one that was not held then returns 404, and an account memory returns 422. Needs `knowledge:read`.")
+    @doc("Read one memory. A distilled fact's id contains `:`, so percent-encode it in the path. A memory you cannot see returns 404 `not_found`, the same as one that does not exist. With `as_of` the memory is read as it stood at that moment, by the rules of the list (the response carries `Mirabase-As-Of`); one that was not held then returns 404, and an account memory returns 422 (`as_of_not_supported` under the `2026-12` contract of reads at a moment, `validation_error` before). Needs `knowledge:read`.")
     @summary("Read a memory")
     read(@path memory_id: DevId, ...DevAsOfQuery, ...DevRequestHeaders):
-      { @statusCode _: 200; ...DevRateLimitHeaders; @header("Mirabase-As-Of") asOf?: utcDateTime; @body body: DevMemory; } | DevReadErrors;
+      { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevMemory; } | DevReadErrors;
 
     @patch
     @route("/{memory_id}")

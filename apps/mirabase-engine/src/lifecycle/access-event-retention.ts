@@ -26,7 +26,7 @@ export async function sweepExpiredAccessEvents(
   let deleted = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const removed = await runAcrossAllTenants("access-events-retention", () =>
+    const removed = await runAcrossAllTenants("retention-sweep", () =>
       db.transaction(async (tx) => {
         const result = await tx.query<{ readonly id: string }>(
           `WITH expired AS (

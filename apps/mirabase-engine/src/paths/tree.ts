@@ -4,6 +4,7 @@ import { EngineError } from "../engine-error.js"
 import type { ParsedPath } from "./normalize.js"
 import { nodeInReadRoot } from "./read-root.js"
 import { chainTarget, displayOf, PATH_NODE_COLUMNS, walkPath, type PathNode, type PathScope } from "./resolve.js"
+import { captureSizeSql, captureMediaTypeSql } from "../entries/original-size.js"
 
 /** The file's current version, included in listings so that a syncing client does not need one HEAD per file. */
 export type TreeFile = {
@@ -81,8 +82,8 @@ const LIVE_ENTRY = "(e.id IS NULL OR e.deleted = FALSE)"
  * Same source as `file` in `developer-entry.ts`: size and type come from the capture of this version; for a directory
  * the columns are NULL.
  */
-const FILE_COLUMNS = `e.latest_version_id AS file_version_id, (cap.meta ->> 'size')::bigint AS file_size,
-       cap.meta ->> 'mime' AS file_mime, cap.kind AS file_capture_kind, ver.created_at AS file_modified_at`
+const FILE_COLUMNS = `e.latest_version_id AS file_version_id, ${captureSizeSql("cap")} AS file_size,
+       ${captureMediaTypeSql("cap")} AS file_mime, cap.kind AS file_capture_kind, ver.created_at AS file_modified_at`
 const FILE_JOINS = `LEFT JOIN versions AS ver ON ver.id = e.latest_version_id
        LEFT JOIN captures AS cap ON cap.version_id = e.latest_version_id`
 

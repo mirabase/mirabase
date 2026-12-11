@@ -86,7 +86,7 @@ function requeueStage(row: StuckDeletionRow): "cleanup" | "purge" {
 export async function requeueStuckDeletions(engine: Engine): Promise<StuckDeletionReconcile> {
   // Process-wide reconciliation must see every tenant, so the cross-tenant scope is declared on purpose. Each requeue
   // narrows back to its own tenant.
-  const stuck = await runAcrossAllTenants("deletion-reconcile-scan", () =>
+  const stuck = await runAcrossAllTenants("due-work-scan", () =>
     engine.db.query<StuckDeletionRow>(
       `SELECT e.id,
             e.tenant,

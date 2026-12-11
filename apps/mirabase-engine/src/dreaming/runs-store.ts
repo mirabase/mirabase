@@ -205,7 +205,7 @@ export async function claimDreamRun(db: Db): Promise<LeasedDreamRun | undefined>
   // Claims are serialized by a queue-level transaction lock. The ordering reads how many runs a tenant has in flight
   // from the statement snapshot, so concurrent claims would not see each other and would all pick the same tenant. The
   // lock covers only this statement; the run executes outside it.
-  const claimed = await runAcrossAllTenants("memory-dreams-claim", () => db.transaction(async (tx) => {
+  const claimed = await runAcrossAllTenants("work-queue", () => db.transaction(async (tx) => {
     await acquireAdvisoryXactLock(tx, ["queue-claim", "memory_dream_runs"])
     return tx.query<DreamRunRow>(
       `WITH next AS (
@@ -433,7 +433,7 @@ export async function sweepFinishedDreamRuns(
   let deleted = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const removed = await runAcrossAllTenants("memory-dreams-retention", () =>
+    const removed = await runAcrossAllTenants("retention-sweep", () =>
       db.transaction(async (tx) => {
         const result = await tx.query(
           `WITH expired AS (
@@ -508,7 +508,7 @@ export async function sweepDanglingDreamState(db: Db, input: { readonly signal?:
   for (const sql of statements) {
     for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
       if (input.signal?.aborted === true) return deleted
-      const removed = await runAcrossAllTenants("memory-dreams-dangling", () =>
+      const removed = await runAcrossAllTenants("due-work-scan", () =>
         db.transaction(async (tx) => (await tx.query(sql, [RETENTION_BATCH])).rows.length))
       deleted += removed
       if (removed < RETENTION_BATCH) break

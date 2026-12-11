@@ -124,7 +124,7 @@ export function resolveProjectionReconcileConfig(
  */
 async function claimReconcileLease(db: Db, leaseTtlMs: number): Promise<string | undefined> {
   const owner = randomUUID()
-  const claimed = await runAcrossAllTenants("search-projection-reconcile-lease", () =>
+  const claimed = await runAcrossAllTenants("due-work-scan", () =>
     db.transaction(async (tx) => {
       if (!(await tryAcquireAdvisoryXactLock(tx, [RECONCILE_LEASE_KEY]))) return false
       const held = await tx.query<{ readonly held: number }>(
@@ -152,7 +152,7 @@ async function claimReconcileLease(db: Db, leaseTtlMs: number): Promise<string |
  * would schedule the same repairs.
  */
 async function renewReconcileLease(db: Db, owner: string, leaseTtlMs: number): Promise<boolean> {
-  const renewed = await runAcrossAllTenants("search-projection-reconcile-lease", () =>
+  const renewed = await runAcrossAllTenants("due-work-scan", () =>
     db.query<{ readonly key: string }>(
       `UPDATE meta
           SET value = jsonb_build_object(
@@ -170,7 +170,7 @@ async function renewReconcileLease(db: Db, owner: string, leaseTtlMs: number): P
  * Releases the lease, only if this owner still holds it (see `claimReconcileLease`).
  */
 async function releaseReconcileLease(db: Db, owner: string): Promise<void> {
-  await runAcrossAllTenants("search-projection-reconcile-lease", () =>
+  await runAcrossAllTenants("due-work-scan", () =>
     db.query(
       `DELETE FROM meta WHERE key = $1 AND value::jsonb->>'owner' = $2`,
       [RECONCILE_LEASE_KEY, owner],
@@ -178,7 +178,7 @@ async function releaseReconcileLease(db: Db, owner: string): Promise<void> {
 }
 
 async function listReconcileTenants(db: Db, limit: number): Promise<readonly string[]> {
-  const result = await runAcrossAllTenants("search-projection-reconcile-scan", () =>
+  const result = await runAcrossAllTenants("due-work-scan", () =>
     db.query<{ readonly tenant: string }>(
       `SELECT ledger.tenant
          FROM (SELECT DISTINCT tenant FROM search_projection_outbox) AS ledger
@@ -208,7 +208,7 @@ async function listReconcileTenants(db: Db, limit: number): Promise<readonly str
 export const PROJECTION_PENDING_AGE_REFRESH_MS = 30_000
 
 export async function refreshPendingAgeGauge(db: Db): Promise<void> {
-  const result = await runAcrossAllTenants("search-projection-reconcile-scan", () =>
+  const result = await runAcrossAllTenants("due-work-scan", () =>
     db.query<{ readonly age_seconds: number | null }>(
       `SELECT EXTRACT(EPOCH FROM (now() - min(updated_at)))::double precision AS age_seconds
          FROM search_projection_outbox

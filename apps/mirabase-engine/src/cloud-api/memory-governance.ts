@@ -1,4 +1,6 @@
 import type { Queryable, Transaction } from "@mirabase/database"
+import { syncFactLifecycle } from "../memory-model/fact-lifecycle.js"
+import { eraseFactDerivatives } from "../memory/fact-derivatives.js"
 import { eraseKnowledgeOfFacts, markTopicsOfFactsStale } from "../lifecycle/knowledge-erase.js"
 import { z } from "zod"
 
@@ -17,8 +19,10 @@ import {
 } from "../consolidation/fact-links.js"
 import { DORMANT_REASONS } from "../dreaming/marks.js"
 import { eraseProposalsOfFacts } from "../dreaming/proposals.js"
+import { deleteUnreferencedObservations } from "../memory/observations.js"
 import { dropForgotten, dropMemoryProvenance, forgottenOwnSql, readForgottenWith, retireProvenance } from "../memory/provenance.js"
 import { ingestFacts } from "../memory/facts.js"
+import { recordCandidateClosures, recordsMemoryTransitions } from "../memory/transitions.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { deleteEntryInTransaction } from "../entries/entries.js"
@@ -432,28 +436,21 @@ export async function eraseFacts(tx: Transaction, tenant: string, factIds: reado
   await eraseProposalsOfFacts(tx, tenant, factIds)
   // Knowledge topics: members and generated topic text made from these facts (migration 0146).
   await eraseKnowledgeOfFacts(tx, tenant, factIds)
-  await tx.query(
-    "DELETE FROM memory_fact_links WHERE tenant = $1 AND (fact_id = ANY($2::text[]) OR target_fact_id = ANY($2::text[]))",
-    [tenant, factIds],
-  )
   const observations = (await tx.query<{ readonly observation_id: string }>(
     `SELECT DISTINCT evidence.observation_id FROM claim_evidence evidence
        JOIN claims c ON c.id = evidence.claim_id AND c.tenant = evidence.tenant
       WHERE c.tenant = $1 AND c.source_fact_id = ANY($2::text[])`,
     [tenant, factIds],
   )).rows.map((row) => row.observation_id)
-  await tx.query("DELETE FROM task_states WHERE tenant = $1 AND fact_id = ANY($2::text[])", [tenant, factIds])
+  // Task states, links, dreaming marks, served counters, dormancy vetoes and the digests on dreaming actions.
+  await eraseFactDerivatives(tx, tenant, factIds)
   // Deleting a claim cascades to its attribute revision edges. Record the affected cells before deleting, then relink
   // the remaining values afterwards.
   const revisedCells = await retractAttributeEdgesOf(tx, tenant, factIds)
   await tx.query("DELETE FROM facts WHERE tenant = $1 AND id = ANY($2::text[])", [tenant, factIds])
   await dropMemoryProvenance(tx, tenant, factIds)
   await relinkRetractedAttributeCells(tx, tenant, revisedCells)
-  await tx.query(
-    `DELETE FROM observations o WHERE o.tenant = $1 AND o.id = ANY($2::text[])
-       AND NOT EXISTS (SELECT 1 FROM claim_evidence evidence WHERE evidence.observation_id = o.id)`,
-    [tenant, observations],
-  )
+  await deleteUnreferencedObservations(tx, tenant, { by: "byId", ids: observations })
 }
 
 /**
@@ -482,10 +479,12 @@ export async function closeFacts(
   await markTopicsOfFactsStale(tx, engine.tenant, factIds)
   const retired = await tombstones(engine, factIds)
   await ingestFacts(engine, retired.map((fact) => ({ ...fact, reviewState: states.live })))
+  if (recordsMemoryTransitions(engine)) await recordCandidateClosures(tx, engine.tenant, factIds, CANDIDATE_REVIEW_STATE, states.candidate)
   await tx.query(
     `UPDATE facts SET review_state = $3 WHERE tenant = $1 AND id = ANY($2::text[]) AND review_state = '${CANDIDATE_REVIEW_STATE}'`,
     [engine.tenant, factIds, states.candidate],
   )
+  await syncFactLifecycle(tx, engine.tenant, factIds)
   // Closed candidates were not rewritten through `ingestFacts`, so their provenance rows are retired here.
   await retireProvenance(tx, engine.tenant, { memoryIds: factIds, reason: "closed" })
   await tx.query(
@@ -788,7 +787,7 @@ export async function memoryEntryChain(tx: Transaction, tenant: string, entryId:
 export async function purgeMemoryEntry(tx: Transaction, scoped: Engine, auth: AuthContext, entry: EntryRow): Promise<void> {
   const stored = await storedBytesOf(tx, entry.id)
   if (await deleteEntryInTransaction(tx, scoped, { entryId: entry.id, mode: "purge" }) === undefined) throw memoryNotFound()
-  await releaseStoredBytes(tx, { tenantId: auth.tenant_id, spaceId: entry.collection_id ?? "", amount: stored })
+  await releaseStoredBytes(tx, { tenantId: auth.tenant_id, spaceId: entry.collection_id ?? "", amount: stored }, "entry_purge")
 }
 
 /**

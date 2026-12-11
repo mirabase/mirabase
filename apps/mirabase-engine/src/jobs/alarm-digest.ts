@@ -112,7 +112,7 @@ export async function runAlarmDigest(db: Db, notifier: OperatorNotifier | undefi
   if (notifier.kinds !== undefined && !notifier.kinds.has(ALARM_DIGEST_KIND)) return "disabled"
   const hour = digestHour(now)
   if (await hourHandled(db, hour)) return "duplicate"
-  const { dead, deadTotal, deletions } = await runAcrossAllTenants("ops-alarm-digest", async () => {
+  const { dead, deadTotal, deletions } = await runAcrossAllTenants("operator", async () => {
     const fetched = (await db.query<DeadRow>(DEAD_SQL, [DEAD_LOOKBACK_HOURS, RECLAIM_MINUTES, DEAD_LIMIT])).rows
     return {
       dead: fetched,

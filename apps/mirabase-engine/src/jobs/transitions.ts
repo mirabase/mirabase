@@ -37,6 +37,7 @@ import type {
 } from "./fencing.js"
 import { MAX_EDIT_JOB_ATTEMPTS, MAX_JOB_ATTEMPTS, MAX_RATE_LIMITED_CLAIMS } from "./fencing.js"
 import { JobStageSchema, type JobLease, type JobStage } from "./types.js"
+import { errorCodeOf, errorColumnsSql } from "../processing-contracts/error-code.js"
 
 const JobStatusSchema = z.object({ status: z.string() }).strict()
 
@@ -52,8 +53,7 @@ type FailureJob = Pick<JobLease, "tenant" | "entryId" | "versionId" | "stage">
  * the generic `job_failed`. `/v2` responses use the same rule.
  */
 export function processingErrorCode(message: string | null | undefined): string {
-  if (message === null || message === undefined || message.trim() === "") return "job_failed"
-  return /^([a-z][a-z0-9_]*):/iu.exec(message)?.[1] ?? "job_failed"
+  return errorCodeOf({ message }, "job_failed")
 }
 
 /**
@@ -144,7 +144,7 @@ async function applyTerminalFailure(
     case "index":
     case "publish": {
       const changed = await db.query<{ readonly id: string }>(
-        `UPDATE versions SET status = $3, error = $1, updated_at = now()
+        `UPDATE versions SET status = $3, error = $1${errorColumnsSql("$1::text", "versions")}, updated_at = now()
           WHERE id = $2 AND status IN ('accepted', 'processing', 'indexed', 'failed') RETURNING id`,
         [message, job.versionId, editing ? "discarded" : "failed"],
       )
@@ -203,7 +203,7 @@ async function parkForBalance(db: Db, lease: JobLease, error: BalanceInsufficien
     await assertActiveLease(tx, lease)
     const parked = await tx.query<{ readonly attempts: number }>(
       `UPDATE jobs
-          SET status = 'queued', parked = TRUE, error = $3, run_after = now() + make_interval(secs => $4),
+          SET status = 'queued', parked = TRUE, error = $3${errorColumnsSql("$3::text", "jobs")}, run_after = now() + make_interval(secs => $4),
               worker_id = NULL, lease_token = NULL, heartbeat_at = NULL, lease_expires_at = NULL, updated_at = now()
         WHERE id = $1 AND lease_token = $2 AND status = 'running' AND cancel_requested_at IS NULL
           AND lease_expires_at > clock_timestamp()
@@ -277,7 +277,7 @@ export async function failLeasedJob(db: Db, lease: JobLease, error: Error): Prom
                 ELSE 'queued'
               END,
               attempts = attempts + CASE WHEN $7::boolean THEN 0 ELSE 1 END,
-              error = $4,
+              error = $4${errorColumnsSql("$4::text", "jobs")},
               run_after = CASE
                 WHEN NOT $7::boolean AND ($6::boolean OR attempts + 1 >= $3) THEN run_after
                 WHEN $5::double precision IS NOT NULL
@@ -348,7 +348,7 @@ export async function blockLeasedJob(
     const result = await tx.query<{ readonly id: string }>(
       `UPDATE jobs
           SET status = 'not_configured',
-              error = $3,
+              error = $3${errorColumnsSql("$3::text", "jobs")},
               worker_id = NULL,
               lease_token = NULL,
               heartbeat_at = NULL,
@@ -488,7 +488,7 @@ export async function requestJobCancellation(db: Db, jobId: string): Promise<Can
  * holder process is not one tenant's worker.
  */
 export async function reclaimExpiredJobs(db: Db): Promise<ReclaimResult> {
-  return runAcrossAllTenants("job-lease-reclaim", () => reclaimExpiredJobsScoped(db))
+  return runAcrossAllTenants("work-queue", () => reclaimExpiredJobsScoped(db))
 }
 
 async function reclaimExpiredJobsScoped(db: Db): Promise<ReclaimResult> {
@@ -595,7 +595,7 @@ async function reclaimOne(tx: Parameters<typeof assertActiveLease>[0], value: Re
     `UPDATE jobs
         SET status = $2,
             attempts = attempts + $3,
-            error = $4,
+            error = $4${errorColumnsSql("$4::text", "jobs")},
             run_after = now() + $5::double precision * interval '1 second',
             worker_id = NULL,
             lease_token = NULL,
@@ -632,7 +632,7 @@ function isRetryableLockError(error: unknown): boolean {
  * `UPDATE ... FROM ...` is idempotent and involves no DDL.
  */
 export async function reconcileNotConfiguredVersions(db: Db): Promise<{ readonly corrected: number }> {
-  return runAcrossAllTenants("not-configured-version-reconcile", () =>
+  return runAcrossAllTenants("due-work-scan", () =>
     reconcileNotConfiguredVersionsScoped(db),
   )
 }
@@ -647,7 +647,7 @@ async function reconcileNotConfiguredVersionsScoped(db: Db): Promise<{ readonly 
     const result = await tx.query<{ readonly id: string }>(
       `UPDATE versions v
           SET status = 'failed',
-              error = $1,
+              error = $1${errorColumnsSql("$1::text", "versions")},
               updated_at = now()
          FROM jobs j
         WHERE j.version_id = v.id

@@ -65,7 +65,7 @@ export async function runStarterRedistill(
   const objects = asExternalObjectStore(createObjectStoreFromEnv(env))
   const engine = await createEngine({ l0Dir: storage.l0, env }, objects === undefined ? {} : { objects })
   try {
-    const marked = await runAcrossAllTenants("starter-redistill", () =>
+    const marked = await runAcrossAllTenants("due-work-scan", () =>
       engine.db.query<{ files: string }>(
         "SELECT count(DISTINCT entry_id)::text AS files FROM entry_distillations WHERE fingerprint LIKE 'stand-in:%'",
       ),

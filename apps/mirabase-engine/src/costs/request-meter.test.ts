@@ -23,7 +23,7 @@ test("a flooding tenant folds into its overflow bucket; a quiet tenant in the sa
     }
     await meter.flush()
     expect(meter.dropped).toBe(0)
-    const admin = bindDbToScope(db, { kind: "all", reason: "request-meter-test" })
+    const admin = bindDbToScope(db, { kind: "all", reason: "test-fixture" })
     const rows = (await admin.query<{ tenant: string; route: string; requests: number; client_errors: number }>(
       `SELECT tenant, route, requests::int, client_errors::int FROM request_usage_hourly ORDER BY tenant, route, api_key_id`,
     )).rows
@@ -72,7 +72,7 @@ test("the overflow buckets have a hard cap of their own; what does not fit is dr
 test("the retention sweep deletes expired buckets in batches and keeps recent ones", async () => {
   const db = await openDb()
   try {
-    const admin = bindDbToScope(db, { kind: "all", reason: "request-meter-test" })
+    const admin = bindDbToScope(db, { kind: "all", reason: "test-fixture" })
     // 25 expired hourly buckets and 3 recent ones for one tenant; a batch of 10 needs three rounds.
     await admin.query(
       `INSERT INTO request_usage_hourly (tenant, hour, route, api_key_id, requests)

@@ -1,6 +1,10 @@
 import { z } from "zod"
 
+import { hashJson } from "./fingerprint-hash.js"
 import { hashBytes, hashParts } from "./lineage-hash.js"
+import { indexPipelineComponents, processorVersion, type ProcessorComponents } from "./processor-registry.js"
+
+export { hashFingerprintValue } from "./fingerprint-hash.js"
 
 const IdentifierSchema = z.string().trim().min(1).max(256)
 const SecretKeyPattern = /(?:api[_-]?key|password|secret|token)/i
@@ -94,30 +98,6 @@ export function parseFingerprintComponentHashes(value: unknown): FingerprintComp
   return FingerprintComponentHashesSchema.parse(value)
 }
 
-type JsonValue = z.infer<ReturnType<typeof z.json>>
-
-function canonicalJson(value: JsonValue): string {
-  if (value === null) return "null"
-  if (typeof value === "string") return `string:${value.length}:${value}`
-  if (typeof value === "number") return `number:${String(value)}`
-  if (typeof value === "boolean") return value ? "boolean:true" : "boolean:false"
-  if (Array.isArray(value)) return `array:[${value.map(canonicalJson).join(",")}]`
-  const fields: string[] = []
-  for (const key of Object.keys(value).sort()) {
-    const item = value[key]
-    if (item === undefined) throw new TypeError(`JSON object field ${key} is undefined`)
-    fields.push(`${key.length}:${key}=${canonicalJson(item)}`)
-  }
-  return `object:{${fields.join(",")}}`
-}
-
-function hashJson(value: JsonValue): string {
-  return hashBytes(canonicalJson(value))
-}
-
-export function hashFingerprintValue(value: unknown): string {
-  return hashJson(z.json().parse(value))
-}
 
 type SourceFingerprint = {
   readonly bytesHash: string
@@ -134,19 +114,23 @@ export function processingFingerprint(
   request: ReprocessRequest,
   source: SourceFingerprint,
   embedderModel: string,
+  indexPipeline: ProcessorComponents = indexPipelineComponents(),
 ): ProcessingFingerprint {
   const normalize = request.normalize
   const index = request.index
-  // Bump this default version when the output of the built-in parser changes: the cache key changes with it, so a later
-  // reprocess parses again and does not reuse an old result. It is used only when reprocess is called and triggers no
-  // rerun by itself.
+  // The default versions come from the processor registry (`processor-registry.ts`), the same numbers the lineage of a
+  // run records: when a package bumps its version (parser, chunker, tokenizer, locator), the cache key changes with it,
+  // so a later reprocess redoes that stage and does not reuse an old result. It is used only when reprocess is called
+  // and triggers no rerun by itself (`reprocess-stale` is the command that does). The index provider always carries the
+  // built-in index pipeline (chunking, tokenization, locators): an external embedder does not replace them.
   const normalizeProvider = {
     id: normalize?.provider_id ?? "mirabase-parser",
-    version: normalize?.provider_version ?? "2",
+    version: normalize?.provider_version ?? processorVersion("normalize"),
   }
   const indexProvider = {
     id: index?.provider_id ?? "mirabase-embedder",
-    version: index?.provider_version ?? "1",
+    version: index?.provider_version ?? processorVersion("index"),
+    pipeline: { ...indexPipeline },
   }
   const components: FingerprintComponentHashes = {
     source_bytes: source.bytesHash,

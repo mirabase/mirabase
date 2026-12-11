@@ -417,7 +417,7 @@ export async function backfillSemanticKernel(engine: Engine, batchSize = 64): Pr
   // does not see the facts of real tenants. The tenants that have facts are listed across tenants first (a background
   // full scan, a legitimate use of `runAcrossAllTenants`), then each is filled in through its own view; the cursor is
   // keyed by tenant.
-  const tenants = await runAcrossAllTenants("semantic-kernel-backfill-scan", () =>
+  const tenants = await runAcrossAllTenants("due-work-scan", () =>
     engine.db.query<{ readonly tenant: string }>(
       "SELECT DISTINCT tenant FROM facts WHERE status NOT IN ('deleted','superseded') ORDER BY tenant",
     ))

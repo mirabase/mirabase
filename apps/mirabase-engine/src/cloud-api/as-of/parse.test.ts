@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 
-import { parseAsOf } from "./as-of.js"
+import { parseAsOf } from "./parse.js"
 
 // `parseAsOf` builds the instant PostgreSQL compares with. A moment to the millisecond or coarser stands for the whole
 // millisecond; finer moments are exact.

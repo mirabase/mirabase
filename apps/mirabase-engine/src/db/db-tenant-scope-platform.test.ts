@@ -73,7 +73,7 @@ test("BEGIN and SET LOCAL combine into one simple query", async () => {
 test("a superuser bypasses RLS even with FORCE", async () => {
   const db = await openDb()
   try {
-    await runAcrossAllTenants("test-seed", () =>
+    await runAcrossAllTenants("test-fixture", () =>
       db.query(
         `INSERT INTO entries (id, tenant, input_hash, source_type, tier, write_intent)
          VALUES ('e-su', 'tenant-su', 'h', 'api', 'knowledge', 'append')`,

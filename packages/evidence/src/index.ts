@@ -14,3 +14,4 @@ export type { Annotation, AnnotationKind, AnnotationAnchorStatus } from "./domai
 export { AnnotationSchema } from "./adapters/annotation-contract.js"
 export type { UserContextItem, UserContextScope, UserContextStatus } from "./domain/user-context.js"
 export { UserContextItemSchema } from "./adapters/user-context-contract.js"
+export { LOCATOR_VERSION } from "./domain/version.js"

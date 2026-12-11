@@ -2,6 +2,7 @@ import { hookRegistry, runAfterRetrieve, type RetrievedResult } from "../../adap
 import type { MemoryContextSection } from "../../contracts/memory-context-contract.js"
 import { packMeasures, type RoutedContext, type RoutedItem } from "./assemble.js"
 import { WHOLE_TEXT } from "./graded-detail.js"
+import { ITEM_ORIGIN } from "./item-origin.js"
 import type { ContextPlan } from "./plan.js"
 import type { ContextSource } from "./plan.js"
 
@@ -94,8 +95,9 @@ export async function applyAfterRetrieveHooks(input: {
     if (text === undefined) { droppedCitations.push(item.citation_id); return }
     const memoryText = item.memory === undefined ? undefined : kept("attached", index)
     if (text === item.text && memoryText === item.memory?.text) { items.push(item); return }
-    // The passage a focused excerpt was cut from is the text before the hook: it does not travel with a rewritten item.
-    const { memory, [WHOLE_TEXT]: _whole, ...rest } = item
+    // The passage a focused excerpt was cut from is the text before the hook: it does not travel with a rewritten item,
+    // and neither does the item's origin (its offset described the text before the hook).
+    const { memory, [WHOLE_TEXT]: _whole, [ITEM_ORIGIN]: _origin, ...rest } = item
     items.push({ ...rest, text, ...(memory === undefined || memoryText === undefined ? {} : { memory: { ...memory, text: memoryText } }) })
   })
   for (const citation of droppedCitations) items = packMeasures.withoutCitation(items, citation)

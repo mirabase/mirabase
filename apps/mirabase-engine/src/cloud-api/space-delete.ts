@@ -195,7 +195,7 @@ export async function sweepDeletedSpaces(
   const now = Date.now()
   if (input.force !== true && now - lastSweepAtMs < SWEEP_MIN_INTERVAL_MS) return 0
   lastSweepAtMs = now
-  const pending = await runAcrossAllTenants("space-erase", () => engine.db.query<{ readonly tenant: string; readonly id: string }>(
+  const pending = await runAcrossAllTenants("tenant-lifecycle", () => engine.db.query<{ readonly tenant: string; readonly id: string }>(
     `SELECT space.tenant, space.id FROM collections AS space
       WHERE space.state = 'deleted' AND NOT (COALESCE(space.metadata, '{}'::jsonb) ? 'erased_at')
         AND NOT EXISTS (

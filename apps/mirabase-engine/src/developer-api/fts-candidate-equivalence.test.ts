@@ -88,7 +88,7 @@ describe("0128：词面候选经旁表的索引取与原来那条语句的结果
     world = await openReadWorld()
     engine = withEngineTenant(world.fixture.engine, TREE_TENANT)
     // 旁表在迁移之后是关着的（没有触发器）：先打开，下面的写入才经触发器写键。
-    await enableLexicalIndex(bindDbToScope(world.fixture.engine.db, { kind: "all", reason: "fts-equivalence" }))
+    await enableLexicalIndex(bindDbToScope(world.fixture.engine.db, { kind: "all", reason: "test-fixture" }))
     const write = async (path: string, body: string): Promise<void> => { ids[path] = (await world.files.write(path, body)).entry.id }
     await write("/team/turbine.md", LONG)
     await write("/team/budget.md", "季度预算审批流程：部门提交预算，财务复核，总经理审批。 The budget owner is Dana. Serial MX4821.")

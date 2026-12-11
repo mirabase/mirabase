@@ -123,7 +123,7 @@ The agent's changes stay on the branch and main does not change. When the agent'
 - **Detail by rank.** With `render: "compact"` (`detail: "graded"`) the best items are given whole: 4 on `fast`, 3 on `standard`, 6 on `deep`. The budget sets how many items get content: one for every 625 tokens, at most 6 in total, and never fewer than the tier's whole items (so `deep` has no room for more). Items beyond the whole ones come as focused excerpts: the paragraphs that match the task, or the memory attached to the item, with one paragraph on each side. An item with no matching paragraph is given whole. The rest are one-line pointers (path or entry id and version) that the caller can read on demand: at most 6, or 2 when the pack holds excerpts. At the default budget a `standard` pack is three whole items, one excerpt and two pointers. JSON and `render: "text"` give every item in full (`detail: "full"`), and so does the pack an answer is written from. Items with the same bytes as another file in the Space are marked `duplicate`.
 - **Older values are marked.** Three kinds of item carry a marker in the pack, to help the model avoid presenting an old value as the current one: an item from a version that is no longer current, a memory that was replaced (shown with the current value next to it) and, when the task asks for the current state, an item that a newer source contradicts. A memory is replaced when its file is edited, or when a later conversation gives a new value for the same single-valued attribute. Memories from two different files that disagree are both kept as current: a newer file does not replace what an older file states.
 - **Knowledge items (optional).** With the knowledge layer on (`MIRABASE_KNOWLEDGE_MAP=on` and `MIRABASE_MEMORY_EVIDENCE=on`; a self-hosted install and Mirabase Cloud turn both on), a passage whose content a document fact already covers is packed as that fact with its quoted sentence. With the knowledge layer on, sums, counts and averages over a stored table are computed by the engine, not by the model.
-- **As of a time.** `as_of` (within the last 90 days) packs only the versions and memories that were current then; `search` and `answer` take it too.
+- **As of a time.** `as_of` (within the last 90 days) packs only passages of the versions that were current then, with the memories attached to them as held then; the memory view, knowledge items and recent changes describe the present and are left out. `search` and `answer` take it too. It filters today's index under today's permissions; it does not replay the past.
 - **Feedback.** The response carries a `pack_id`; `POST /v2/retrieval/context/{pack_id}/feedback` records which citations the agent used.
 - **Sources in the pack.** Every item carries its entry and version, and its path when it has one, so an answer written from the pack cites path and version.
 
@@ -140,13 +140,14 @@ packages under `packages/`, each with its own README and a strict layering of it
 flowchart TB
   C["composition: developer-server.ts, developer-app.ts, app-shell.ts, server-runtime.ts, migrate*.ts"]
   D["delivery: cloud-api (HTTP /v2 and MCP), bootstrap, ops, starter"]
+  G["application: governance (keys, principals, memberships, Space ownership)"]
   P["pipelines: jobs, ingest, processing, consolidation, dreaming, knowledge, recall"]
   M["domain: tenancy, access, authority, spaces, paths, entries, branches, organization,<br/>memory, memory-store, tables, snapshots, change-feed, fresh-text, webhooks, imports, lifecycle, tree-jobs, experience"]
   E["engine container: engine.ts (createEngine, the Engine type)"]
   A["providers: adapters (models, parsers, the plugin registry), search-projection (vector index), recognition"]
   L["platform: db, migrations, observability, object-store, costs, request-logs, requests, developer-api (configuration), hosted-seam"]
   K["kernel: domain.ts, ids.ts, engine-error.ts, contract.ts, contracts, processing-contracts, memory-model, security, conversations, prompts, tuning"]
-  C --> D --> P --> M --> E --> A --> L --> K
+  C --> D --> G --> P --> M --> E --> A --> L --> K
 ```
 
 An arrow points from a layer to the layers it may import. A module may import its own layer and any layer below it.
@@ -184,6 +185,13 @@ Two things a contributor should know before relying on the picture above:
 - **Directory names are historical.** `cloud-api/` holds the HTTP and MCP delivery of the API together with many of
   its use cases (`file-write.ts`, `memory-commands.ts`, ...). `developer-api/` holds the deployment configuration of the
   API (`config.ts`, `plans.ts`) and the API's integration test suite, not routes.
+- **Governance writes have one home.** Commands that change who may do what (issue, rotate and revoke keys, create
+  principals, change memberships, hand a Space to another owner, stop the work of a revoked credential) live in
+  `governance/` and are imported through `governance/index.ts`. They run in the caller's transaction, take locks in
+  the order principal, key, Space, keep the data rules, and check no permission: the use case that calls them decides
+  who may. Most write their own audit rows; the few that leave it to the caller (inserting a key or a principal,
+  changing a principal's role or capabilities) are listed in `governance/README.md`. A route file does not import them
+  directly.
 
 ### Where to put new code
 
@@ -193,6 +201,7 @@ Two things a contributor should know before relying on the picture above:
 | A pure algorithm with no engine dependency (text, ranking, parsing) | a package under `packages/` | Imported through its root export only |
 | A model provider for an existing port | a plugin, not a change to the engine | See [Add a model provider](#add-a-model-provider) |
 | A built-in adapter (a new protocol for an existing port) | `adapters/` | Selected in the port's `create*FromEnv` |
+| A change to keys, principals, memberships or Space ownership | `governance/commands/`, exported from `governance/index.ts` | Permission checks stay in the calling use case |
 | A rule about files, versions, paths, permissions or memories | the domain module that owns the table | Each table has one writer module, named in its header comment |
 | A background step on every new version | `ingest/stage-*.ts` and `jobs/types.ts` | See the request lifecycle below |
 | A retrieval source or ranking change | `recall/` (`recall/context-router/` for the context pack) | Candidates go through the one authorization recheck |

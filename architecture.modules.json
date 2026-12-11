@@ -111,6 +111,12 @@
             ]
           },
           {
+            "name": "application",
+            "features": [
+              "governance"
+            ]
+          },
+          {
             "name": "delivery",
             "features": [
               "cloud-api",

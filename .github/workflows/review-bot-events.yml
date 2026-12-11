@@ -1,0 +1,22 @@
+# This workflow runs for PRs, including forks. It has no credentials and never checks out code.
+# The default-branch worker verifies these GitHub resource IDs through the API before acting.
+name: Repository agent PR events
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('Review PR {0}', github.event.pull_request.number) ||
+      (github.event.comment.user.type == 'User' && contains(github.event.comment.body, 'tally') && format('Inline tally {0}', github.event.comment.id)) ||
+      'Ignored inline comment' }}
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+  pull_request_review_comment:
+    types: [created]
+permissions: {}
+jobs:
+  notify:
+    if: >-
+      github.repository == 'mirabase/mirabase' &&
+      (github.event_name == 'pull_request' || (github.event.comment.user.type == 'User' && contains(github.event.comment.body, 'tally')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'The default-branch worker will verify the event against GitHub.'

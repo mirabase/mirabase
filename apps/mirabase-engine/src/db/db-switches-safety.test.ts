@@ -43,7 +43,7 @@ async function rlsTables(): Promise<void> {
     CREATE POLICY tenant_isolation ON r_parent USING (${POLICY}) WITH CHECK (${POLICY});
     CREATE POLICY tenant_isolation ON r_child USING (EXISTS (SELECT 1 FROM r_parent p WHERE p.id = r_child.parent_id));
   `)
-  await runAcrossAllTenants("seed", () => db.exec(`
+  await runAcrossAllTenants("test-fixture", () => db.exec(`
     INSERT INTO r_parent SELECT 'a' || g, 'tenant_a', g FROM generate_series(1, 50) g;
     INSERT INTO r_parent SELECT 'b' || g, 'tenant_b', g FROM generate_series(1, 30) g;
     INSERT INTO r_child SELECT 'c' || id, id, 'x' FROM r_parent;
@@ -72,7 +72,7 @@ describe.each([
       if (expected > 0) expect([p.rows[0]!.lo, p.rows[0]!.hi]).toEqual([tenant, tenant])
     }
     // the cross-tenant sentinel also flips correctly on the same cached statement
-    const all = await runAcrossAllTenants("r", () => db.query<{ c: number }>(parentSql, [1]))
+    const all = await runAcrossAllTenants("test-fixture", () => db.query<{ c: number }>(parentSql, [1]))
     expect(all.rows[0]!.c).toBe(80)
     // unscoped: deny by default
     const none = await db.query<{ c: number }>(parentSql, [1])
@@ -102,7 +102,7 @@ describe("pipelined scope: no GUC / transaction leak to the next borrower (pool 
       await expect(as("tenant_a", () => db.query(
         "WITH w AS (INSERT INTO leak_probe VALUES ($1, current_setting('mirabase.tenant', true)) RETURNING 1) SELECT pg_sleep(1), (SELECT count(*) FROM w)", ["t1"]))).rejects.toMatchObject({ code: "57014" })
       expect((await probe()).t ?? "").toBe("")
-      expect((await runAcrossAllTenants("x", () => db.query("SELECT * FROM leak_probe"))).rows).toEqual([])
+      expect((await runAcrossAllTenants("test-fixture", () => db.query("SELECT * FROM leak_probe"))).rows).toEqual([])
       // 3. pg_cancel_backend from outside while the scoped statement runs
       const admin = new Client({ connectionString: scratch.config.url })
       await admin.connect()

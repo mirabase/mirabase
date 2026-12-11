@@ -240,7 +240,7 @@ export function createProviderCallEventRecorder(
   const insert = (rows: readonly ProviderCallRow[]): Promise<unknown> => {
     const current = target
     if (current === undefined) return Promise.reject(new Error("provider call recorder has no database"))
-    return runAcrossAllTenants("provider-call-events-record", () => current.query(INSERT_SQL, insertParams(rows)))
+    return runAcrossAllTenants("service-telemetry", () => current.query(INSERT_SQL, insertParams(rows)))
   }
 
   const writeBatch = async (rows: readonly ProviderCallRow[]): Promise<void> => {
@@ -546,7 +546,7 @@ export async function listProviderCallEvents(
   const keyset = position === undefined
     ? ""
     : `\n        AND (created_at, id) > ($${params.push(position.createdAt)}::timestamptz, $${params.push(position.id)})`
-  const result = await runAcrossAllTenants("provider-call-events-read", () =>
+  const result = await runAcrossAllTenants("service-telemetry", () =>
     db.query<EventRow>(
       `SELECT id, tenant, stage, provider, model, input_tokens, output_tokens, total_tokens,
               units::float8 AS units, unit, estimated, outcome, client, request_id, job_id,
@@ -607,7 +607,7 @@ export async function sweepExpiredProviderCallEvents(
   const skipped = new Set<string>()
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const next = await runAcrossAllTenants("provider-call-events-retention-scan", () =>
+    const next = await runAcrossAllTenants("retention-sweep", () =>
       db.query<{ readonly tenant: string | null }>(
         `SELECT tenant FROM provider_call_events
           WHERE created_at < now() - make_interval(days => $1)
@@ -621,7 +621,7 @@ export async function sweepExpiredProviderCallEvents(
     const tenant = row.tenant
     let removed: number
     try {
-      removed = await runAcrossAllTenants("provider-call-events-retention", () =>
+      removed = await runAcrossAllTenants("retention-sweep", () =>
         db.transaction(async (tx) => {
           if (tenant !== null) await guardTenantLifecycleWrite(tx, tenant)
           const result = await tx.query<{ readonly id: string }>(

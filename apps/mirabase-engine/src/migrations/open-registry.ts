@@ -6,11 +6,18 @@
  */
 import { CORE_BASELINE_MIGRATION } from "./core-baseline.js"
 import { BRANCH_NODE_OCCURRED_AT_MIGRATION } from "./core-branch-node-occurred-at.js"
+import { CAPTURE_SIZE_COLUMNS_MIGRATION } from "./core-capture-size-columns.js"
 import { CUE_JOB_STAGE_MIGRATION } from "./core-cue-job-stage.js"
+import { ERROR_CODE_COLUMNS_MIGRATION } from "./core-error-code-columns.js"
 import { EXTRACTION_SETTINGS_MIGRATION } from "./core-extraction-settings.js"
+import { FACT_LIFECYCLE_COLUMNS_MIGRATION } from "./core-fact-lifecycle-columns.js"
 import { HISTORY_RETENTION_MIGRATION } from "./core-history-retention.js"
 import { JOB_RUN_RETENTION_MIGRATION } from "./core-job-run-retention.js"
+import { MEMORY_TRANSITIONS_MIGRATION } from "./core-memory-transitions.js"
 import { MEMORY_CUE_EMBEDDINGS_MIGRATION } from "./core-memory-cue-embeddings.js"
+import { PATH_NODE_ENTRY_SPACE_MIGRATION } from "./core-path-node-entry-space.js"
+import { STORAGE_USAGE_DRIFT_MIGRATION } from "./core-storage-usage-drift.js"
+import { X6_LINEAGE_MIGRATION } from "./core-x6-lineage.js"
 import type { SchemaBuild, SchemaEdition } from "./edition.js"
 import { OPEN_ACCOUNT_SQL, OPEN_PLAN_SQL } from "./schema-sql.js"
 import { CORE_TRACK, type Migration } from "./types.js"
@@ -25,6 +32,13 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   EXTRACTION_SETTINGS_MIGRATION,
   HISTORY_RETENTION_MIGRATION,
   JOB_RUN_RETENTION_MIGRATION,
+  PATH_NODE_ENTRY_SPACE_MIGRATION,
+  CAPTURE_SIZE_COLUMNS_MIGRATION,
+  FACT_LIFECYCLE_COLUMNS_MIGRATION,
+  ERROR_CODE_COLUMNS_MIGRATION,
+  STORAGE_USAGE_DRIFT_MIGRATION,
+  X6_LINEAGE_MIGRATION,
+  MEMORY_TRANSITIONS_MIGRATION,
 ]
 
 /** The open-source build adds nothing to the general schema. */

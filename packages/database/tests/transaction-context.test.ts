@@ -45,11 +45,11 @@ describe("public transaction and tenant context", () => {
     const bound = bindDbToScope(db, { kind: "tenant", tenant: "bound" })
     await bound.query("read")
     await runInTenantScope("request", () => bound.transaction((tx) => tx.query("read")))
-    await runAcrossAllTenants("reclaim", () => bound.query("read"))
+    await runAcrossAllTenants("work-queue", () => bound.query("read"))
     expect(observed).toEqual([
       { kind: "tenant", tenant: "bound" },
       { kind: "tenant", tenant: "request" },
-      { kind: "all", reason: "reclaim" },
+      { kind: "all", reason: "work-queue" },
     ])
     expect(currentTenantScope()).toBeUndefined()
   })
@@ -65,36 +65,36 @@ describe("public transaction and tenant context", () => {
     // The shape `withEngineTenant` builds: an explicit tenant view over the engine's default binding.
     const base = bindDbToScope(db, { kind: "tenant", tenant: "process" })
     const viewOf = (tenant: string): Db => bindDbToScope(base, { kind: "tenant", tenant }, { narrowsAllTenants: true })
-    await runAcrossAllTenants("scan", async () => {
+    await runAcrossAllTenants("due-work-scan", async () => {
       const view = viewOf("job-tenant")
       await base.query("scan every tenant")
       await view.query("write one tenant")
       await view.exec("write one tenant")
       await view.transaction((tx) => tx.query("write one tenant"))
       // The narrowing ends with the statement: the scan keeps its own scope.
-      expect(currentTenantScope()).toEqual({ kind: "all", reason: "scan" })
+      expect(currentTenantScope()).toEqual({ kind: "all", reason: "due-work-scan" })
       // A nested all-tenants scope is a new declaration made with the view in hand: it wins.
-      await runAcrossAllTenants("lookup", () => view.query("read another tenant on purpose"))
+      await runAcrossAllTenants("published-space", () => view.query("read another tenant on purpose"))
       // A declared tenant is never replaced.
       await runInTenantScope("request", () => view.query("read"))
     })
     // A view made outside any all-tenants scope yields to one declared later (a request resolving a public resource).
     const requestView = viewOf("request-tenant")
     await requestView.query("read")
-    await runAcrossAllTenants("public-lookup", () => requestView.query("read another tenant on purpose"))
+    await runAcrossAllTenants("published-space", () => requestView.query("read another tenant on purpose"))
     // An all-tenants binding never narrows, whatever the option says.
-    const admin = await runAcrossAllTenants("fixture", async () =>
-      bindDbToScope(db, { kind: "all", reason: "fixture" }, { narrowsAllTenants: true }))
+    const admin = await runAcrossAllTenants("test-fixture", async () =>
+      bindDbToScope(db, { kind: "all", reason: "test-fixture" }, { narrowsAllTenants: true }))
     await runInTenantScope("request", () => admin.query("read"))
     expect(observed).toEqual([
-      { kind: "all", reason: "scan" },
+      { kind: "all", reason: "due-work-scan" },
       { kind: "tenant", tenant: "job-tenant" },
       { kind: "tenant", tenant: "job-tenant" },
       { kind: "tenant", tenant: "job-tenant" },
-      { kind: "all", reason: "lookup" },
+      { kind: "all", reason: "published-space" },
       { kind: "tenant", tenant: "request" },
       { kind: "tenant", tenant: "request-tenant" },
-      { kind: "all", reason: "public-lookup" },
+      { kind: "all", reason: "published-space" },
       { kind: "tenant", tenant: "request" },
     ])
   })

@@ -12,6 +12,7 @@ import { inBatches, rowsPerStatement } from "../db/sql-batch.js"
 import { runAcrossAllTenants, runInTenantScope, type Transaction } from "@mirabase/database"
 import { randomUUID } from "node:crypto"
 import { hashParts } from "../processing/lineage-hash.js"
+import { processorIdentity } from "../processing/processor-registry.js"
 import { beginRun, recordArtifacts, recordDerivations, succeedRun } from "../processing/lineage.js"
 import type { RecordArtifactInput } from "../processing/lineage-types.js"
 
@@ -110,12 +111,7 @@ async function recordReembedLineage(
       operation: "index",
       // A new run for every re-embed: one version can switch between two models more than once.
       inputHash: hashParts(["reembed", versionId, model, randomUUID()]),
-      processor: {
-        name: "mirabase-reembed",
-        version: "1",
-        modelId: model,
-        configHash: hashParts(["embedding-contract-v1", dimension]),
-      },
+      processor: processorIdentity("reembed", { model, dimensions: dimension }),
     })
     const artifacts: RecordArtifactInput[] = versionChunks.map((chunk) => ({
       tenant,
@@ -201,7 +197,7 @@ export async function reembedStaleEmbeddings(engine: Engine, batchSize = REEMBED
   let total = 0
   const touched = new Map<string, TouchedVersions>()
   for (;;) {
-    const stale = await runAcrossAllTenants("reembed-stale-scan", () => engine.db.query<{
+    const stale = await runAcrossAllTenants("due-work-scan", () => engine.db.query<{
       chunk_id: string
       text: string
       title: string | null
@@ -270,13 +266,13 @@ export async function reembedStaleEmbeddings(engine: Engine, batchSize = REEMBED
   // in the database. The test is the UPDATE's own WHERE: centroids of an old model must be recomputed regardless of how
   // many chunks this run re-embedded, which also heals a crash between updating vectors and updating centroids. The
   // scan crosses tenants and writes are per tenant.
-  const staleCentroids = await runAcrossAllTenants("reembed-centroid-probe", () =>
+  const staleCentroids = await runAcrossAllTenants("due-work-scan", () =>
     engine.db.query<{ readonly stale: boolean }>(
       "SELECT EXISTS (SELECT 1 FROM doc_embeddings WHERE model <> $1) AS stale",
       [engine.embedder.model],
     ))
   const staleCentroidTenants = staleCentroids.rows[0]?.stale === true
-    ? (await runAcrossAllTenants("reembed-centroid-scan", () =>
+    ? (await runAcrossAllTenants("due-work-scan", () =>
         engine.db.query<{ readonly tenant: string }>(
           `SELECT DISTINCT en.tenant
              FROM doc_embeddings de
@@ -333,11 +329,11 @@ const REEMBED_CUE_COLUMNS = 3
  */
 async function reembedStaleCueEmbeddings(engine: Engine, batchSize: number): Promise<number> {
   // Rows of entries an older engine deleted are dropped first, so they are not re-embedded.
-  const swept = await runAcrossAllTenants("reembed-cue-sweep", () => sweepDeletedEntryCueEmbeddings(engine.db))
+  const swept = await runAcrossAllTenants("due-work-scan", () => sweepDeletedEntryCueEmbeddings(engine.db))
   if (swept > 0) log.info("reembed.cues_swept", { count: swept })
   let total = 0
   for (;;) {
-    const stale = await runAcrossAllTenants("reembed-cue-scan", () => engine.db.query<{
+    const stale = await runAcrossAllTenants("due-work-scan", () => engine.db.query<{
       readonly version_id: string
       readonly ordinal: number
       readonly cue: string

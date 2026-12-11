@@ -12,7 +12,8 @@
 #           (not a release: nothing refers to it), signs the index (cosign, keyless), attests its provenance and
 #           verifies the signature
 #   smoke   per platform: pulls the index by digest without logging in, then runs the README quickstart on it
-#   tag     X.Y.Z, and for final releases X.Y and latest, all pointing at the signed digest
+#   tag     X.Y.Z, and for final releases X.Y and latest, all pointing at the signed digest; X.Y and latest
+#           only move forward, never back to an older version
 #   dockerhub  once the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN exist: the same digest and tags on
 #           Docker Hub, copied from ghcr.io without a rebuild, signed there too; it does not fail the release
 #
@@ -85,6 +86,7 @@ jobs:
         env:
           version: ${{ inputs.version }}
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }} # reads the repository's tags, for the moving tags
         run: |
           if [ "$EVENT" = push ] && [ -n "$version" ]; then
             publish=true
@@ -95,8 +97,31 @@ jobs:
             echo "Dry run of $version from $GITHUB_REF_NAME: nothing is pushed." >>"$GITHUB_STEP_SUMMARY"
           fi
           grep -q "\"version\": \"$version\"" apps/mirabase-engine/package.json || { echo "package.json does not say $version" >&2; exit 1; }
+          # X.Y and latest move only forward: a patch for an older line (say v1.4.2 after v1.5.0) gets neither latest
+          # nor, if its line has a newer patch already, X.Y.
           moving_tags=""
-          if [[ "$version" != *-rc.* ]]; then moving_tags="${version%.*} latest"; fi
+          if [[ "$version" != *-rc.* ]]; then
+            line=${version%.*}
+            finals=""
+            if [ "$publish" = true ]; then
+              refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref') \
+                || { echo "cannot list the repository's tags" >&2; exit 1; }
+              finals=$(printf '%s\n' "$refs" | sed -n 's|^refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p')
+            fi
+            newest=$version
+            newest_in_line=$version
+            for v in $finals; do
+              if [ "$(printf '%s\n%s\n' "$newest" "$v" | sort -V | tail -1)" = "$v" ]; then newest=$v; fi
+              case "$v" in
+                "$line".*)
+                  if [ "$(printf '%s\n%s\n' "$newest_in_line" "$v" | sort -V | tail -1)" = "$v" ]; then newest_in_line=$v; fi
+                  ;;
+              esac
+            done
+            if [ "$newest_in_line" = "$version" ]; then moving_tags="$line"; fi
+            if [ "$newest" = "$version" ]; then moving_tags="${moving_tags:+$moving_tags }latest"; fi
+            [ -n "$moving_tags" ] || echo "v$version is older than the newest final release ($newest): it gets no moving tag." >>"$GITHUB_STEP_SUMMARY"
+          fi
           {
             echo "version=$version"
             echo "publish=$publish"
@@ -448,7 +473,7 @@ jobs:
     name: Copy to Docker Hub
     needs: [plan, index, tag]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50 # above the 45 minutes its step timeouts add up to, so a step times out first
     permissions:
       contents: read
       id-token: write # keyless signing

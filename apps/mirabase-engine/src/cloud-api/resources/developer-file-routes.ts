@@ -43,7 +43,7 @@ import { branchFileMeta, overlayCapture, overlayText } from "../branches/reads.j
 import { branchQuery } from "./developer-branch-param.js"
 import { assertOnlyQuery, parseDeveloperPage, queryError as validationError, singleQuery as single, type RawQuery } from "./developer-page.js"
 import { snapshotQuery } from "./developer-snapshot-param.js"
-import { asOfQuery, resolveFileAt, type AsOf, type FileAt } from "../as-of.js"
+import { asOfResponseHeaders, planAsOfQuery, resolveFileAt, type AsOfPlan, type FileAt } from "../as-of/index.js"
 import { readSnapshotFile, type SnapshotFileRow } from "../../snapshots/store.js"
 import { readCallerReadRoot } from "../../paths/read-root.js"
 import { requireVisibleSpace } from "./developer-space-routes.js"
@@ -435,18 +435,16 @@ async function readSnapshotPath(
  * `?as_of=` on reads: the file as it was at that moment. It pins a version itself, so it excludes `version`, `branch`
  * (an overlay on live main) and `snapshot` (already a fixed moment); checked before anything is resolved.
  */
-export function asOfReadQuery(raw: RawQuery): AsOf | undefined {
-  const asOf = asOfQuery(raw)
-  if (asOf === undefined) return undefined
-  for (const other of ["version", "branch", "snapshot"] as const) {
-    if (raw[other] !== undefined) throw validationError(`as_of and ${other} cannot be combined`, "as_of")
-  }
-  return asOf
+export function asOfReadQuery(env: Engine["env"], route: "files.by_id" | "files.by_path" | "tree", raw: RawQuery): AsOfPlan | undefined {
+  return planAsOfQuery(env, route, raw)
 }
 
-/** Headers of a read at a moment: the moment itself (UTC) and, for a read by path, the path as written then. */
-export function asOfHeaders(asOf: AsOf, path?: string): Readonly<Record<string, string>> {
-  return { "mirabase-as-of": asOf.iso, ...(path === undefined ? {} : { "mirabase-path": encodeURI(path) }) }
+/**
+ * Headers of a read at a moment: the moment itself (UTC), what each layer did (`2026-12` contract,
+ * `Mirabase-As-Of-Coverage`) and, for a read by path, the path as written then.
+ */
+export function asOfHeaders(plan: AsOfPlan, path?: string): Readonly<Record<string, string>> {
+  return { "mirabase-as-of": plan.asOf.iso, ...asOfResponseHeaders(plan), ...(path === undefined ? {} : { "mirabase-path": encodeURI(path) }) }
 }
 
 function metaNotAtMoment(): EngineError {
@@ -455,16 +453,17 @@ function metaNotAtMoment(): EngineError {
 }
 
 /**
- * Reads the file that was at this path at the moment (`cloud-api/as-of.ts`), then answers exactly as a read of that
+ * Reads the file that was at this path at the moment (`cloud-api/as-of/`), then answers exactly as a read of that
  * version by `?version=` would: the same visibility, masking, ranges and audit. Entries in the trash are not read.
  */
 async function readPathAsOf(
   context: Context<CloudHonoEnv>,
   engine: Engine,
   auth: AuthContext,
-  input: { readonly spaceId: string; readonly asOf: AsOf; readonly raw: RawQuery },
+  input: { readonly spaceId: string; readonly plan: AsOfPlan; readonly raw: RawQuery },
 ): Promise<Response> {
-  const { spaceId, asOf, raw } = input
+  const { spaceId, plan, raw } = input
+  const { asOf } = plan
   const head = context.req.method === "HEAD"
   assertOnlyQuery(raw, head ? ["path", "as_of"] : ["path", "view", "as_of", ...TEXT_WINDOW_QUERY])
   const query = head ? undefined : parseViewQuery(raw)
@@ -472,7 +471,7 @@ async function readPathAsOf(
   const path = requiredPath(raw, readPathOptions(engine))
   await requireVisibleSpace(engine, auth, spaceId)
   const file: FileAt = await resolveFileAt(engine, auth, spaceId, path, asOf)
-  const headers = asOfHeaders(asOf, file.path)
+  const headers = asOfHeaders(plan, file.path)
   if (query !== undefined) {
     return entryViewResponse(context, engine, auth, file.entry, { ...query, version: file.version.versionId }, { ranges: true, headers })
   }
@@ -504,8 +503,8 @@ async function readFile(context: Context<CloudHonoEnv>, engine: Engine, authServ
   if (memoryProfileEnabled(engine.env) && isVirtualFileQuery(raw, isProfileFile)) return profileFileResponse(context, engine, auth, spaceId)
   // INDEX.md exists only with the knowledge switch on; otherwise it is an ordinary reserved path.
   if (knowledgeMapEnabled(engine.env) && isVirtualFileQuery(raw, isKnowledgeIndexFile)) return knowledgeIndexFileResponse(context, engine, auth, spaceId)
-  const asOf = asOfReadQuery(raw)
-  if (asOf !== undefined) return readPathAsOf(context, engine, auth, { spaceId, asOf, raw })
+  const plan = asOfReadQuery(engine.env, "files.by_path", raw)
+  if (plan !== undefined) return readPathAsOf(context, engine, auth, { spaceId, plan, raw })
   const snapshot = await snapshotQuery(engine, auth, spaceId, raw)
   if (snapshot !== undefined) return readSnapshotPath(context, engine, auth, { spaceId, snapshotId: snapshot.id, raw })
   const branchId = await branchQuery(engine, auth, spaceId, raw)
@@ -574,15 +573,15 @@ async function fileContentUrl(context: Context<CloudHonoEnv>, engine: Engine, au
   const raw = context.req.queries()
   if (raw["branch"] !== undefined) throw validationError("a branch has no direct download yet; read GET .../files?branch=", "branch")
   assertOnlyQuery(raw, ["path", "version", "expires_in", "snapshot", "as_of"])
-  const asOf = asOfReadQuery(raw)
+  const plan = asOfReadQuery(engine.env, "files.by_path", raw)
   const snapshot = await snapshotQuery(engine, auth, spaceId, raw)
   const query = parseContentUrlQuery(raw)
-  if (asOf !== undefined) {
+  if (plan !== undefined) {
     const path = requiredPath(raw, readPathOptions(engine))
     await requireVisibleSpace(engine, auth, spaceId)
-    const file = await resolveFileAt(engine, auth, spaceId, path, asOf)
+    const file = await resolveFileAt(engine, auth, spaceId, path, plan.asOf)
     const signed = await signContentUrl(engine, auth, objectStore, file.entry, { ...query, version: file.version.versionId })
-    for (const [name, value] of Object.entries(asOfHeaders(asOf, file.path))) context.header(name, value)
+    for (const [name, value] of Object.entries(asOfHeaders(plan, file.path))) context.header(name, value)
     return contentUrlResponse(context, signed)
   }
   if (snapshot !== undefined) {

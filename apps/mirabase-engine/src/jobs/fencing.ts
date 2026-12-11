@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import { z } from "zod"
 
 import type { Transaction } from "@mirabase/database"
@@ -142,7 +143,7 @@ export async function claimNextJob(
   // site that forgot it would serve one tenant only.
   //
   // Every step after the claim narrows back to `job.tenant` (`processOneJob` in `ingest.ts`).
-  return runAcrossAllTenants("job-claim", () => claimNextJobScoped(db, workerId, options))
+  return runAcrossAllTenants("work-queue", () => claimNextJobScoped(db, workerId, options))
 }
 
 /**
@@ -480,7 +481,7 @@ async function claimAmong(
               heartbeat_at = now(),
               lease_expires_at = now() + ($3 || ' seconds')::interval,
               cancel_requested_at = NULL,
-              error = NULL,
+              error = NULL${errorColumnsSql("NULL", "jobs")},
               updated_at = now()
         WHERE id = (
           SELECT id

@@ -141,7 +141,7 @@ SELECT process_id, slots, busy, stats FROM job_worker_processes
 type FleetRow = { readonly process_id: string; readonly slots: number; readonly busy: number; readonly stats: unknown }
 
 export async function readQueueSnapshot(db: Queryable): Promise<QueueSnapshot> {
-  return runAcrossAllTenants("queue-snapshot", async () => {
+  return runAcrossAllTenants("operator", async () => {
     const stages = await db.query<StageRow>(STAGE_SQL, [MAX_JOB_ATTEMPTS])
     const tenants = (await db.query<{ readonly tenants: number; readonly paused: number }>(TENANT_SQL)).rows[0]
     const fleet = await db.query<FleetRow>(FLEET_SQL, [LIVE_PROCESS_SECONDS])

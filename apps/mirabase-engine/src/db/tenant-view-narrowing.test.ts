@@ -36,7 +36,7 @@ beforeEach(async () => {
     { l0Dir, env: { MIRABASE_EMBEDDING: "hash" } },
     { tenant: TENANT_PROCESS, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex() },
   )
-  admin = bindDbToScope(engine.db, { kind: "all", reason: "tenant-view-narrowing-test" })
+  admin = bindDbToScope(engine.db, { kind: "all", reason: "test-fixture" })
   for (const [tenant, title] of [[TENANT_A, "alpha note"], [TENANT_B, "beta note"]] as const) {
     await createEntry(
       withEngineTenant(engine, tenant),
@@ -53,7 +53,7 @@ afterEach(async () => {
 
 test("a tenant view inside an all-tenants scope reads only its tenant", async () => {
   expect(await owners(admin)).toEqual([TENANT_A, TENANT_B])
-  await runAcrossAllTenants("scan", async () => {
+  await runAcrossAllTenants("test-fixture", async () => {
     // The scan itself still sees every tenant through the engine's default binding.
     expect(await owners(engine.db)).toEqual([TENANT_A, TENANT_B])
     expect(await owners(withEngineTenant(engine, TENANT_A).db)).toEqual([TENANT_A])
@@ -65,7 +65,7 @@ test("a tenant view inside an all-tenants scope reads only its tenant", async ()
 })
 
 test("a write without a tenant filter through a tenant view cannot reach another tenant", async () => {
-  await runAcrossAllTenants("scan", () =>
+  await runAcrossAllTenants("test-fixture", () =>
     withEngineTenant(engine, TENANT_A).db.query("UPDATE entries SET updated_at = '2001-01-01T00:00:00Z'"))
   const touched = await admin.query<{ readonly tenant: string }>(
     "SELECT tenant FROM entries WHERE updated_at = '2001-01-01T00:00:00Z' ORDER BY tenant")
@@ -76,12 +76,12 @@ test("an all-tenants scope declared after the view was made still wins", async (
   // A request handler holds a tenant view and declares a cross-tenant read on purpose (resolving a publication that
   // another tenant shared). That must keep working.
   const view = withEngineTenant(engine, TENANT_A)
-  expect(await runAcrossAllTenants("public-lookup", () => owners(view.db))).toEqual([TENANT_A, TENANT_B])
+  expect(await runAcrossAllTenants("test-fixture", () => owners(view.db))).toEqual([TENANT_A, TENANT_B])
   // The same holds for a nested declaration inside a scan.
-  await runAcrossAllTenants("scan", async () => {
+  await runAcrossAllTenants("test-fixture", async () => {
     const scanned = withEngineTenant(engine, TENANT_A)
     expect(await owners(scanned.db)).toEqual([TENANT_A])
-    expect(await runAcrossAllTenants("lookup", () => owners(scanned.db))).toEqual([TENANT_A, TENANT_B])
+    expect(await runAcrossAllTenants("test-fixture", () => owners(scanned.db))).toEqual([TENANT_A, TENANT_B])
   })
 })
 

@@ -5,6 +5,7 @@
  */
 import type { Db, Transaction } from "../db/db-contract.js"
 
+import type { BuildTableRegistry } from "./lifecycle-declarations.js"
 import type { AccountSql, PlanSql } from "./schema-sql.js"
 import type { MigrationMode, MigrationTrack, TrackMigration } from "./types.js"
 
@@ -45,6 +46,12 @@ export type SchemaBuild = {
    */
   readonly accountSql: AccountSql
   readonly planSql: PlanSql
+  /**
+   * The lifecycle declarations of the build's own tables and the steps that handle them (`lifecycle/registry/`). Open
+   * code reads them only through `lifecycle/registry/registry.ts`, so it never names a table of a downstream build.
+   * Absent in a build without tables of its own.
+   */
+  readonly tableRegistry?: BuildTableRegistry
 }
 
 /**

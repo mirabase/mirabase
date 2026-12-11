@@ -145,6 +145,8 @@ export type DistillWindowRun = {
   readonly input: EntryDistillationInput
   readonly prompt: string
   readonly fingerprint: string
+  /** Where the window's text is in the content (characters, UTF-16 code units, `[start, end)`). */
+  readonly span?: { readonly start: number; readonly end: number }
 }
 
 /**
@@ -161,7 +163,10 @@ export function distillWindowRuns(input: EntryDistillationInput, content: string
       windowIndex,
     }
     const prompt = entryDistillationPrompt(windowInput)
-    return { input: windowInput, prompt, fingerprint: entryDistillationFingerprint(prompt, input.systemPrompt) }
+    return {
+      input: windowInput, prompt, fingerprint: entryDistillationFingerprint(prompt, input.systemPrompt),
+      span: { start: window.end - window.text.length, end: window.end },
+    }
   })
 }
 
@@ -279,8 +284,65 @@ async function saveWindowReplies(engine: Engine, entryId: string, replies: Reado
   })
 }
 
+/**
+ * The window a quote was taken from, in code points of the content (`[start, end)`, what PostgreSQL's `substr` counts).
+ * A quote cited from several windows takes the earliest window that contains it.
+ */
+export type WindowQuoteAnchor = { readonly quote: string; readonly start: number; readonly end: number }
+
+/** Code-point offsets of UTF-16 offsets into `content`, in one pass. */
+function codePointOffsets(content: string, offsets: readonly number[]): ReadonlyMap<number, number> {
+  const sorted = [...new Set(offsets)].sort((left, right) => left - right)
+  const result = new Map<number, number>()
+  let unit = 0
+  let points = 0
+  for (const target of sorted) {
+    while (unit < target && unit < content.length) {
+      const code = content.charCodeAt(unit)
+      unit += code >= 0xd800 && code <= 0xdbff && unit + 1 < content.length ? 2 : 1
+      points += 1
+    }
+    result.set(target, points)
+  }
+  return result
+}
+
+/**
+ * Where each cited quote was seen (X6 A4): for every window, the quotes of its facts that occur verbatim in the
+ * window's text. Provenance then locates the quote in that window rather than at its first occurrence in the content.
+ */
+export function windowQuoteAnchors(
+  content: string,
+  runs: readonly Pick<DistillWindowRun, "span">[],
+  batches: readonly (DurableExtractionBatch | undefined)[],
+): readonly WindowQuoteAnchor[] {
+  const found: { readonly quote: string; readonly start: number; readonly end: number }[] = []
+  const seen = new Set<string>()
+  for (const [index, run] of runs.entries()) {
+    const batch = batches[index]
+    if (batch === undefined || run.span === undefined) continue
+    const text = content.slice(run.span.start, run.span.end)
+    for (const fact of batch.facts) {
+      for (const source of fact.sources ?? []) {
+        const quote = source.quote
+        if (quote === undefined || quote === "" || seen.has(quote) || !text.includes(quote)) continue
+        seen.add(quote)
+        found.push({ quote, start: run.span.start, end: run.span.end })
+      }
+    }
+  }
+  const points = codePointOffsets(content, found.flatMap((anchor) => [anchor.start, anchor.end]))
+  return found.map((anchor) => ({ quote: anchor.quote, start: points.get(anchor.start) ?? 0, end: points.get(anchor.end) ?? 0 }))
+}
+
 export type WindowedDistillationAttempt =
-  | { readonly kind: "extracted"; readonly batch: DurableExtractionBatch; readonly usage?: ModelUsage }
+  | {
+    readonly kind: "extracted"
+    readonly batch: DurableExtractionBatch
+    readonly usage?: ModelUsage
+    /** Present when the caller passed the content the windows were cut from (`windowQuoteAnchors`). */
+    readonly anchors?: readonly WindowQuoteAnchor[]
+  }
   /** `maxCalls` model calls were sent and windows remain; their replies are saved, and the next run goes on from them. */
   | { readonly kind: "partial"; readonly usage?: ModelUsage }
   | { readonly kind: "not_configured" }
@@ -311,6 +373,7 @@ export async function distillEntryWindows(
   signal?: AbortSignal,
   maxCalls?: number,
   concurrency?: number,
+  content?: string,
 ): Promise<WindowedDistillationAttempt> {
   const stored = await readWindowReplies(engine, entryId)
   const keyed = runs.map((run) => ({ run, key: replyKey(engine, entryId, run) }))
@@ -368,5 +431,10 @@ export async function distillEntryWindows(
   if (stopped !== undefined) return { kind: "failed", reason: stopped.reason, ...(usage === undefined ? {} : { usage }) }
   if (partial) return { kind: "partial", ...(usage === undefined ? {} : { usage }) }
   const merged = batches.filter((batch): batch is DurableExtractionBatch => batch !== undefined)
-  return { kind: "extracted", batch: mergeWindowBatches(merged), ...(usage === undefined ? {} : { usage }) }
+  return {
+    kind: "extracted",
+    batch: mergeWindowBatches(merged),
+    ...(usage === undefined ? {} : { usage }),
+    ...(content === undefined ? {} : { anchors: windowQuoteAnchors(content, runs, batches) }),
+  }
 }

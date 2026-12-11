@@ -209,6 +209,27 @@ namespace MirabaseDev {
     @query as_of?: utcDateTime;
   }
 
+  // Headers of a response read at a moment (`as_of`). An alias, not a model: a header-only model is emitted as an
+  // empty schema.
+  alias DevAsOfHeaders = {
+    /**
+     * With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
+     * tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
+     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+     * not an HTTP date.
+     */
+    @encode(DateTimeKnownEncoding.rfc3339)
+    @header("Mirabase-As-Of")
+    asOf?: utcDateTime;
+
+    /**
+     * With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
+     * `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
+     * `DevAsOfMode`. Only on successful responses.
+     */
+    @header("Mirabase-As-Of-Coverage") asOfCoverage?: string;
+  };
+
   model DevPageQuery {
     /** The `next_cursor` of the previous page. Omit it to start from the first page. */
     @query cursor?: DevCursor;
@@ -439,6 +460,10 @@ namespace MirabaseDev {
       as_of_out_of_range: #{
         status: #[422],
         description: "`as_of` is in the future, or earlier than the history on record for this read (paths, trash state and memories: 90 days; versions of an entry read by id: no limit)."
+      },
+      as_of_not_supported: #{
+        status: #[422],
+        description: "This read has no state at an earlier moment (account memories, `status=forgotten`, the knowledge layer); omit `as_of`. Answered only when the deployment runs the `2026-12` contract of reads at a moment; otherwise these reads answer 422 `validation_error` as before."
       },
       as_of_history_too_large: #{
         status: #[422],
@@ -856,6 +881,7 @@ namespace MirabaseDev {
         answer_unavailable: "retry_later",
         answer_not_configured: "use_context_with_your_model",
         as_of_history_too_large: "read_by_entry_id",
+        as_of_not_supported: "omit_as_of",
         as_of_out_of_range: "choose_time_within_history",
         as_of_unresolved: "read_by_entry_id",
         api_key_not_live: "issue_new_key",

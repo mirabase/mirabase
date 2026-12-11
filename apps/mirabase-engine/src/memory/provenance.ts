@@ -2,6 +2,8 @@ import { createHash } from "node:crypto"
 
 import type { Queryable } from "@mirabase/database"
 
+import { deleteUnreferencedObservations, observationIdSql, PROVENANCE_OBSERVATIONS_MARK } from "./observations.js"
+
 /**
  * The one relation from a memory to the source text that supports it (`memory_provenance`, migration 0137).
  *
@@ -18,8 +20,15 @@ import type { Queryable } from "@mirabase/database"
  * | the entry is purged                     | deleted (`dropEntryProvenance`)                     |
  * | a memory is merged into another         | the kept memory gets `merge` rows naming the merged one (`inheritMergedProvenance`) |
  *
- * A memory is supported while it has a `live` or `stale` row. `facts.sources` keeps the quote text and is a display
- * cache; this table decides.
+ * A memory is supported while it has a `live` or `stale` row. This table decides.
+ *
+ * Where the quote is (core migration `x6-lineage`, architecture review 2026-12-11 X6): the quote text lives in
+ * `observations` (one row per tenant, entry and quote hash), and a row names it (`observation_id`), the document its
+ * byte range is in (`document_hash`, the content hash of that document's lineage artifact) and how the range was found
+ * (`span_method`: `window` inside the distillation window the quote came from, `first_match` the first occurrence in
+ * the document; NULL while the quote is not located). `facts.sources` still carries the quote as well, as a compatibility copy (phase C stops
+ * that). Rows written before the migration, or by an older engine during a rolling upgrade, have NULL there and read as
+ * before: the latest document of the version, the quote from `facts.sources`; `provenance-reconcile` fills them in.
  *
  * Every function takes the handle of the caller's transaction, bound to the tenant of the rows.
  */
@@ -109,7 +118,12 @@ const CITED_CTE = `
  * undo) does not make an edited-away quote current again. Rows of an entry in the trash are `trashed`. Sources naming
  * an entry that does not exist, or one already purged, produce no row.
  */
-export async function syncFactProvenance(db: Queryable, tenant: string, factIds: readonly string[]): Promise<void> {
+export async function syncFactProvenance(
+  db: Queryable,
+  tenant: string,
+  factIds: readonly string[],
+  anchors: readonly ProvenanceAnchor[] = [],
+): Promise<void> {
   if (factIds.length === 0) return
   // `written_version_id` (migration 0140) is set only when the row is inserted: an existing row keeps the version it
   // was first written from (`readMemoryWriters`), so the update below leaves it alone.
@@ -166,7 +180,127 @@ export async function syncFactProvenance(db: Queryable, tenant: string, factIds:
            WHERE c.id = p.memory_id AND c.entry_id = p.entry_id AND ${QUOTE_HASH("c.quote")} = p.quote_hash)`,
     [tenant, ids],
   )
+  await anchorFactProvenance(db, tenant, ids, anchors)
 }
+
+/**
+ * Where a quote was seen when it was distilled: the distillation window of the entry's current document, in code points
+ * of `documents.content` (`[start, end)`). With it a quote that occurs more than once in the document is located in the
+ * window it came from instead of at its first occurrence (`span_method = 'window'`).
+ */
+export type ProvenanceAnchor = {
+  readonly entryId: string
+  /** The version whose document the window was cut from; the anchor is used only for rows at that version. */
+  readonly versionId: string
+  readonly quote: string
+  readonly start: number
+  readonly end: number
+}
+
+/** Marks the statement that completes a row's location, so statement-pinning tests can recognise it. */
+export const PROVENANCE_ANCHOR_MARK = "/* provenance-anchor */"
+
+/**
+ * SQL: the content hash of document `d` (an alias with `id` and `content`): the hash its lineage artifact records, or
+ * computed for a document written before lineage (the same hash, `hashBytes` of the content).
+ */
+function documentHashSql(d: string): string {
+  return `COALESCE(
+    (SELECT art.content_hash FROM artifacts art
+      WHERE art.source_table = 'documents' AND art.source_id = ${d}.id AND art.kind = 'document'
+      ORDER BY art.created_at DESC LIMIT 1),
+    encode(sha256(convert_to(${d}.content, 'UTF8')), 'hex'))`
+}
+
+/**
+ * Completes the rows `syncFactProvenance` just wrote (X6 A4), in one statement:
+ * - every quote they cite gets its observation (`observations`, `ON CONFLICT DO NOTHING`: the claim kernel may have
+ *   written it already), and the row names it;
+ * - the row records the document of its byte range and how the range was found; a quote with an anchor is looked up
+ *   inside its window first, and only when it is not there keeps the first occurrence.
+ *
+ * Rows already `retired` are left as they are. Rows of an entry being purged have no observation written.
+ *
+ * `onlyUnanchored` (the reconcile command, `ops/provenance-reconcile-cli.ts`) limits the update to rows that have no
+ * observation or no document hash yet: rows written before X6. Their byte range was found by first occurrence, which
+ * is what they are labelled; rows anchored since keep their label.
+ */
+export async function anchorFactProvenance(
+  db: Queryable,
+  tenant: string,
+  ids: readonly string[],
+  anchors: readonly ProvenanceAnchor[],
+  options: { readonly onlyUnanchored?: boolean } = {},
+): Promise<void> {
+  const windows = new Map<string, ProvenanceAnchor>()
+  for (const anchor of anchors) {
+    if (anchor.quote === "" || !(anchor.end > anchor.start) || anchor.start < 0) continue
+    const key = JSON.stringify([anchor.entryId, anchor.versionId, anchor.quote])
+    if (!windows.has(key)) windows.set(key, anchor)
+  }
+  const listed = [...windows.values()]
+  await db.query(
+    `${PROVENANCE_ANCHOR_MARK}
+     WITH ${CITED_CTE}, quoted AS (
+       SELECT DISTINCT c.tenant, c.entry_id, c.quote, ${QUOTE_HASH("c.quote")} AS quote_hash
+         FROM cited c
+        WHERE c.quote <> ''
+     ), observed AS (
+       INSERT INTO observations (id, tenant, entry_id, quote, quote_hash, content_role, observed_at, extraction_activity)
+       SELECT ${observationIdSql("q.tenant", "q.entry_id", "q.quote_hash")}, q.tenant, q.entry_id, q.quote, q.quote_hash,
+              tag.content_role, COALESCE(e.occurred_at, e.created_at), '${PROVENANCE_OBSERVATION_ACTIVITY}'
+         FROM quoted q
+         JOIN entries e ON e.tenant = q.tenant AND e.id = q.entry_id
+         LEFT JOIN event_tags tag ON tag.tenant = e.tenant AND tag.entry_id = e.id
+        WHERE NOT (e.deleted AND e.deletion_mode IS NOT DISTINCT FROM 'purge')
+       ON CONFLICT (id) DO NOTHING
+     ), windows AS (
+       SELECT w.entry_id, w.version_id, ${QUOTE_HASH("w.quote")} AS quote_hash, w.quote, w.start_at, w.end_at
+         FROM unnest($3::text[], $4::text[], $5::text[], $6::int[], $7::int[]) AS w (entry_id, version_id, quote, start_at, end_at)
+     ), located AS (
+       SELECT p.memory_id, p.entry_id, p.quote_hash, d.content, d.document_hash,
+              q.quote IS NOT NULL AS quoted,
+              e.deletion_mode IS NOT DISTINCT FROM 'purge' AS purged,
+              CASE WHEN w.quote IS NOT NULL
+                   THEN strpos(substr(d.content, w.start_at + 1, w.end_at - w.start_at), w.quote) END AS in_window,
+              w.start_at, w.quote AS window_quote
+         FROM memory_provenance p
+         JOIN entries e ON e.tenant = p.tenant AND e.id = p.entry_id
+         LEFT JOIN LATERAL (
+           SELECT doc.content, ${documentHashSql("doc")} AS document_hash
+             FROM documents doc WHERE doc.version_id = p.version_id ORDER BY doc.created_at DESC LIMIT 1
+         ) d ON TRUE
+         LEFT JOIN (SELECT DISTINCT tenant, entry_id, quote_hash, quote FROM quoted) q
+           ON q.tenant = p.tenant AND q.entry_id = p.entry_id AND q.quote_hash = p.quote_hash
+         LEFT JOIN windows w ON w.entry_id = p.entry_id AND w.version_id = p.version_id AND w.quote_hash = p.quote_hash
+        WHERE p.tenant = $1 AND p.memory_kind = 'fact' AND p.memory_id = ANY($2::text[]) AND p.origin = 'source'
+          AND p.state <> 'retired'${options.onlyUnanchored === true ? `
+          AND (p.observation_id IS NULL OR p.document_hash IS NULL)` : ""}
+     )
+     UPDATE memory_provenance p
+        SET observation_id = CASE WHEN l.quoted AND NOT l.purged
+                                  THEN ${observationIdSql("p.tenant", "p.entry_id", "p.quote_hash")} ELSE p.observation_id END,
+            document_hash = CASE WHEN l.content IS NULL THEN p.document_hash ELSE l.document_hash END,
+            byte_start = CASE WHEN l.in_window > 0
+                              THEN octet_length(left(l.content, l.start_at + l.in_window - 1)) ELSE p.byte_start END,
+            byte_end = CASE WHEN l.in_window > 0
+                            THEN octet_length(left(l.content, l.start_at + l.in_window - 1)) + octet_length(l.window_quote)
+                            ELSE p.byte_end END,
+            span_method = CASE WHEN l.in_window > 0 THEN 'window'
+                               WHEN p.byte_start IS NOT NULL THEN 'first_match' END
+       FROM located l
+      WHERE p.tenant = $1 AND p.memory_kind = 'fact' AND p.memory_id = l.memory_id
+        AND p.entry_id = l.entry_id AND p.quote_hash = l.quote_hash`,
+    [
+      tenant, [...ids],
+      listed.map((anchor) => anchor.entryId), listed.map((anchor) => anchor.versionId), listed.map((anchor) => anchor.quote),
+      listed.map((anchor) => anchor.start), listed.map((anchor) => anchor.end),
+    ],
+  )
+}
+
+/** `observations.extraction_activity` of the observations written for provenance rows. */
+export const PROVENANCE_OBSERVATION_ACTIVITY = "memory-provenance@1"
 
 /** Rows for an account memory: the anchor entry carries the quote, the other source documents are pointers. */
 export async function writeAccountMemoryProvenance(
@@ -197,8 +331,11 @@ const SUPPORTING = "('live', 'stale', 'trashed')"
  * and wait for the next distillation, which replaces them atomically. Rows in the trash take part: a restore is a
  * publish of the same version.
  *
- * The quote text is read from `facts.sources` (of the merged-in fact for an inherited row); a row whose quote is no
- * longer in the cache cannot be verified and is `stale`.
+ * The quote text is read from `facts.sources` (of the merged-in fact for an inherited row). A row whose quote is no
+ * longer there is then looked up with the text of its observation (`observation_id`, core migration `x6-lineage`);
+ * only a row found in neither is `stale`. The two give the same result whenever both hold the quote: the observation
+ * is the same text under the same hash. Re-anchoring finds the first occurrence (`span_method = 'first_match'`); a
+ * window position does not carry over to a new text.
  */
 export async function reanchorEntryProvenance(
   db: Queryable,
@@ -250,6 +387,35 @@ export async function reanchorEntryProvenance(
                                     THEN p.state_changed_at ELSE now() END
        FROM target t
       WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.state IN ${SUPPORTING}
+        AND p.memory_id = t.memory_id AND p.quote_hash = t.quote_hash`,
+    [tenant, input.entryId, input.versionId],
+  )
+  await db.query(
+    `${PROVENANCE_ANCHOR_MARK}
+     WITH doc AS (
+       SELECT d.content, ${documentHashSql("d")} AS document_hash
+         FROM documents d WHERE d.version_id = $3 ORDER BY d.created_at DESC LIMIT 1
+     ), target AS (
+       SELECT p.memory_id, p.quote_hash, o.quote, doc.content, doc.document_hash,
+              CASE WHEN p.state = 'stale' AND p.byte_start IS NULL AND o.quote IS NOT NULL
+                   THEN strpos(doc.content, o.quote) ELSE 0 END AS found_at
+         FROM memory_provenance p
+         CROSS JOIN doc
+         LEFT JOIN observations o ON o.id = p.observation_id AND o.tenant = p.tenant
+        WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact' AND p.version_id = $3
+          AND p.state IN ${SUPPORTING}
+     )
+     UPDATE memory_provenance p
+        SET document_hash = t.document_hash,
+            byte_start = CASE WHEN t.found_at > 0 THEN octet_length(left(t.content, t.found_at - 1)) ELSE p.byte_start END,
+            byte_end = CASE WHEN t.found_at > 0 THEN octet_length(left(t.content, t.found_at - 1)) + octet_length(t.quote)
+                            ELSE p.byte_end END,
+            state = CASE WHEN t.found_at > 0 THEN 'live' ELSE p.state END,
+            reason = CASE WHEN t.found_at > 0 THEN 'reanchored' ELSE p.reason END,
+            state_changed_at = CASE WHEN t.found_at > 0 THEN now() ELSE p.state_changed_at END,
+            span_method = CASE WHEN p.byte_start IS NOT NULL OR t.found_at > 0 THEN 'first_match' END
+       FROM target t
+      WHERE p.tenant = $1 AND p.entry_id = $2 AND p.memory_kind = 'fact'
         AND p.memory_id = t.memory_id AND p.quote_hash = t.quote_hash`,
     [tenant, input.entryId, input.versionId],
   )
@@ -340,12 +506,15 @@ export async function dropMemoryProvenance(
   kind: MemoryKind = "fact",
 ): Promise<void> {
   if (memoryIds.length === 0) return
+  const quoted = await quotedObservationsOf(db, `(memory_kind = $3 AND memory_id = ANY($2::text[]))
+        OR ($3 = 'fact' AND via_memory_id = ANY($2::text[]))`, [tenant, [...memoryIds], kind])
   await db.query(
     `DELETE FROM memory_provenance
       WHERE tenant = $1 AND ((memory_kind = $3 AND memory_id = ANY($2::text[]))
         OR ($3 = 'fact' AND via_memory_id = ANY($2::text[])))`,
     [tenant, [...memoryIds], kind],
   )
+  await deleteUnreferencedObservations(db, tenant, { by: "provenance", ids: quoted })
   if (kind === "fact") {
     await db.query(
       "DELETE FROM memory_relations WHERE tenant = $1 AND (memory_id = ANY($2::text[]) OR related_memory_id = ANY($2::text[]))",
@@ -368,12 +537,16 @@ export async function dropAgedRetiredProvenance(
 ): Promise<void> {
   if (memoryIds.length === 0) return
   const aged = `state = 'retired' AND state_changed_at <= now() - make_interval(secs => $3)`
+  const quoted = await quotedObservationsOf(db,
+    `((memory_kind = 'fact' AND memory_id = ANY($2::text[])) OR via_memory_id = ANY($2::text[])) AND ${aged}`,
+    [tenant, [...memoryIds], retainedSeconds])
   await db.query(
     `DELETE FROM memory_provenance
       WHERE tenant = $1 AND ((memory_kind = 'fact' AND memory_id = ANY($2::text[])) OR via_memory_id = ANY($2::text[]))
         AND ${aged}`,
     [tenant, [...memoryIds], retainedSeconds],
   )
+  await deleteUnreferencedObservations(db, tenant, { by: "provenance", ids: quoted })
   await db.query(
     `DELETE FROM memory_relations r
       WHERE r.tenant = $1 AND (r.memory_id = ANY($2::text[]) OR r.related_memory_id = ANY($2::text[]))
@@ -383,6 +556,22 @@ export async function dropAgedRetiredProvenance(
              AND p.memory_id IN (r.memory_id, r.related_memory_id) AND p.memory_id = ANY($2::text[]))`,
     [tenant, [...memoryIds]],
   )
+}
+
+/**
+ * The observations the rows matching `where` (over `memory_provenance`, `$1` is the tenant) name, read before the rows
+ * are deleted so the caller can delete those nothing else references (`deleteUnreferencedObservations`). Rows written
+ * before core migration `x6-lineage` name none; their quotes are observations only when a claim derived them, and the
+ * claim's deletion takes care of those as it did.
+ */
+async function quotedObservationsOf(db: Queryable, where: string, params: readonly unknown[]): Promise<readonly string[]> {
+  const rows = await db.query<{ readonly observation_id: string }>(
+    `${PROVENANCE_OBSERVATIONS_MARK}
+     SELECT DISTINCT observation_id FROM memory_provenance
+      WHERE tenant = $1 AND (${where}) AND observation_id IS NOT NULL`,
+    [...params],
+  )
+  return rows.rows.map((row) => row.observation_id)
 }
 
 /** Records that `memoryId` stands in `relation` to each of `relatedIds`. Idempotent. */

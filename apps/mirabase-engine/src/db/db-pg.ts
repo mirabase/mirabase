@@ -33,6 +33,7 @@ import { currentTenantScope, createPooledDatabase, createSessionDatabase } from 
 import { assertSchemaIsCurrent } from "../migrations/runner.js"
 import { log } from "../observability/logger.js"
 import { observeDbPoolWait } from "../observability/db-pool-metrics.js"
+import { withLockHoldScopes } from "../observability/lock-metrics.js"
 import { recordPoolWaitSample, registerPoolStats } from "../observability/runtime-metrics.js"
 
 /**
@@ -323,7 +324,8 @@ export function createPoolDb(pool: Pool, options: PoolDbOptions = {}): Db {
   // In-use, idle and waiting connection counts for the runtime metrics (`observability/runtime-metrics.ts`), read from
   // the pool's own counters without touching the database.
   registerPoolStats(() => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }))
-  return createPooledDatabase({
+  // Lock hold time (`mirabase_lock_hold_seconds`) ends when the transaction does; the wrapper only observes.
+  return withLockHoldScopes(createPooledDatabase({
     connect: async () => {
       // Connection wait time is recorded separately (`mirabase_db_pool_wait_seconds`, registered only for the developer
       // API): when the pool is full requests queue here, and no SQL timing includes it.
@@ -376,7 +378,7 @@ export function createPoolDb(pool: Pool, options: PoolDbOptions = {}): Db {
     onRollbackError: (error) => log.error("db.rollback_failed", undefined, error),
     ...(options.pipelined === true ? { pipelinedStatements: true } : {}),
     ...(prepared ? { retryOnFreshConnection: isStalePreparedPlan } : {}),
-  })
+  }))
 }
 
 /**

@@ -8,6 +8,7 @@ import { chainTarget, walkPath } from "../../paths/resolve.js"
 import { snapshotNotFound } from "../../snapshots/store.js"
 import type { AuthContext } from "../../access/auth/index.js"
 import { entryVisibility, liveEntryClauses } from "../../entries/entry-store.js"
+import { captureSizeSql, captureMediaTypeSql } from "../../entries/original-size.js"
 
 /**
  * Export manifest: which files, which pinned version, and where the original is. The live tree is read in one
@@ -74,8 +75,8 @@ function fileOf(row: Row): ManifestFile | undefined {
 }
 
 const CAPTURE_COLUMNS = `cap.kind AS capture_kind, cap.l0_path, cap.object_ref,
-  CASE WHEN cap.meta ->> 'size' ~ '^[0-9]{1,18}$' THEN cap.meta ->> 'size' END AS size_text,
-  NULLIF(cap.meta ->> 'mime', '') AS media_type, ver.original_sha256`
+  ${captureSizeSql("cap")}::text AS size_text,
+  NULLIF(${captureMediaTypeSql("cap")}, '') AS media_type, ver.original_sha256`
 
 /** Normalized key prefix of the subtree, in the same form as `path_norm` on snapshot rows. */
 function normPrefix(path: ParsedPath): string {

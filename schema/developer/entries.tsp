@@ -1323,7 +1323,7 @@ namespace MirabaseDev {
       ...DevAsOfQuery,
       @query @minValue(60) @maxValue(300) expires_in?: int32 = 60,
       ...DevRequestHeaders,
-    ): { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevContentUrl; } | DevContentUrlErrors;
+    ): { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevContentUrl; } | DevContentUrlErrors;
 
     @get
     @route("/{entry_id}/versions")

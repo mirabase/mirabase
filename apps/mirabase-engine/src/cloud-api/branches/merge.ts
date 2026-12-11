@@ -515,7 +515,7 @@ export async function writeMergeItems(session: BranchSession, context: MergeWrit
     if (await heldBlob(tx, scope.tenantId, branch.id, item.node.sha256 ?? "") !== undefined) continue
     // The same bytes can be on several paths. They are released once per sha256, not once per removed path.
     if (removedBlobs.find((other) => other.node.sha256 === item.node.sha256) !== item) continue
-    await releaseStoredBytes(tx, { ...scope, amount: Number(item.node.size_bytes ?? 0) })
+    await releaseStoredBytes(tx, { ...scope, amount: Number(item.node.size_bytes ?? 0) }, "branch")
   }
   // A stored object may have become the original of a capture; the sweeper keeps it while the capture uses it.
   await recordReleasedBlobs(tx, scope.tenantId, unheld.filter((blob, index) =>

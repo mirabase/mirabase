@@ -5,6 +5,7 @@ import type { AuthContext } from "../access/auth/index.js"
 import { forAudience, readMemoryProcessings, reportsMemoryState, type DistillAvailability, type MemoryProcessing } from "./memory-processing.js"
 import { developerFailure, type DeveloperFailure } from "./resources/developer-failure.js"
 import { entryVisibility, visibleVersionSql } from "../entries/entry-store.js"
+import { errorCodeOf } from "../processing-contracts/error-code.js"
 
 /**
  * The processing status of one write, pinned to the version that write produced, not to the latest version. Write
@@ -108,8 +109,7 @@ export type WriteStatusFacts = {
 }
 
 function errorCode(value: string | null): string {
-  if (value === null || value.trim() === "") return "job_failed"
-  return /^([a-z][a-z0-9_]*):/iu.exec(value)?.[1] ?? "job_failed"
+  return errorCodeOf({ message: value }, "job_failed")
 }
 
 export function versionStatusUrl(versionId: string): string {

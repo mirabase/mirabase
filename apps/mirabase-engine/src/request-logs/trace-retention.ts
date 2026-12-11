@@ -51,7 +51,7 @@ export async function sweepExpiredTraceQueries(
   let cleared = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const done = await runAcrossAllTenants("trace-query-retention", () =>
+    const done = await runAcrossAllTenants("retention-sweep", () =>
       engine.db.transaction(async (tx) => {
         const result = await tx.query<{ readonly id: string }>(
           `WITH expired AS (
@@ -94,7 +94,7 @@ async function sweepExpiredTraceAnswers(
   let cleared = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const done = await runAcrossAllTenants("trace-answer-retention", () =>
+    const done = await runAcrossAllTenants("retention-sweep", () =>
       engine.db.transaction(async (tx) => {
         const result = await tx.query<{ readonly id: string }>(
           `WITH expired AS (

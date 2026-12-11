@@ -1,7 +1,7 @@
 /**
  * Startup check that row-level security is actually enforced for the connecting role, not merely defined.
  *
- * Migration 0031 only guarantees the policies exist. Whether they apply depends on the role: a superuser bypasses RLS
+ * The migrations only guarantee that the policies exist. Whether they apply depends on the role: a superuser bypasses RLS
  * even with `FORCE ROW LEVEL SECURITY`, the BYPASSRLS attribute does the same and can be inherited, and `FORCE` can be
  * undone with `ALTER TABLE … NO FORCE`. In each case every query succeeds without an error or a log line and only the
  * isolation is gone, so it has to be verified at startup.
@@ -22,7 +22,7 @@ export class RowLevelSecurityInactiveError extends Error {
     super(
       `database role ${JSON.stringify(role)} is not subject to row-level security`
         + ` (superuser=${superuser}, bypassrls=${bypassRls}): `
-        + `the tenant isolation policies that migration 0031 created on ${PROBE_TABLE} do not apply to it.\n`
+        + `the tenant isolation policies that the migrations created on ${PROBE_TABLE} do not apply to it.\n`
         + "tenant isolation would then depend on every SQL statement filtering by tenant itself.\n"
         + "fix: point MIRABASE_DATABASE_URL at a NOSUPERUSER NOBYPASSRLS role"
         + " (it may own the tables: the migrations set FORCE ROW LEVEL SECURITY on each one)",

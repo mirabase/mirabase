@@ -53,7 +53,6 @@ interface SweepInput {
 
 async function inBatches(
   input: SweepInput,
-  name: string,
   engine: Pick<Engine, "db">,
   sql: string,
   setup: string | undefined,
@@ -63,7 +62,7 @@ async function inBatches(
   let deleted = 0
   for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch += 1) {
     if (input.signal?.aborted === true) break
-    const removed = await runAcrossAllTenants(name, () =>
+    const removed = await runAcrossAllTenants("retention-sweep", () =>
       engine.db.transaction(async (tx) => {
         if (setup !== undefined) await tx.query(setup)
         return (await tx.query<{ readonly id: string }>(sql, [days, batchSize])).rows.length
@@ -77,7 +76,7 @@ async function inBatches(
 /** Deletes finished job runs older than the window, across tenants. Returns the number of rows deleted. */
 export async function sweepExpiredJobRuns(engine: Pick<Engine, "db" | "env">, input: SweepInput = {}): Promise<number> {
   const days = input.retentionDays ?? historyRetentionDays(engine.env)
-  return inBatches(input, "job-run-retention", engine, `
+  return inBatches(input, engine, `
     WITH expired AS (
       SELECT run.id FROM job_runs AS run
         JOIN jobs AS job ON job.id = run.job_id
@@ -104,7 +103,7 @@ export async function sweepExpiredRecallTraces(
 ): Promise<number> {
   if (!engine.changeFeed.enabled) return 0
   const days = input.retentionDays ?? historyRetentionDays(engine.env)
-  return inBatches(input, "recall-trace-retention", engine, `
+  return inBatches(input, engine, `
     WITH expired AS (
       SELECT trace.id FROM recall_traces AS trace
        WHERE trace.created_at < now() - make_interval(days => $1)

@@ -31,7 +31,7 @@ test("the rollback used by test drills restores the baseline's trigger function,
 test("a cue job is queued in the enrichment class, and an entry has at most one active cue job", async () => {
   const db = await openDb()
   try {
-    const admin = bindDbToScope(db, { kind: "all", reason: "cue-job-stage-migration" })
+    const admin = bindDbToScope(db, { kind: "all", reason: "test-fixture" })
     await admin.exec(`
       INSERT INTO entries (id, tenant, source_type, input_hash, tier, write_intent, memory_confirmed)
         VALUES ('cue-entry', 'cue-tenant', 'account_memory', 'h', 'memory', 'confirm', TRUE);

@@ -45,7 +45,7 @@ const DEFAULT_PAGE = 200
 
 /** Lists ledgered tenants after `after` in tenant order. */
 async function tenantsAfter(engine: Engine, after: string, limit: number): Promise<readonly string[]> {
-  const result = await runAcrossAllTenants("search-projection-reconcile-all", () => engine.db.query<{ readonly tenant: string }>(
+  const result = await runAcrossAllTenants("due-work-scan", () => engine.db.query<{ readonly tenant: string }>(
     `SELECT DISTINCT tenant FROM search_projection_outbox WHERE tenant > $1 ORDER BY tenant LIMIT $2`,
     [after, limit],
   ))

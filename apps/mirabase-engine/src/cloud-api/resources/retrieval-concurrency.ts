@@ -1,5 +1,5 @@
 import { resolveDeveloperLimits, tenantRetrievalConcurrency, type DeveloperApiLimits } from "../../developer-api/config.js"
-import { EngineError } from "../../engine-error.js"
+import { EngineError, rateLimitedError } from "../../engine-error.js"
 import { planPolicy } from "../../hosted-seam/plan-policy.js"
 import { AGENT_ROLE, type AuthContext } from "../../access/auth/model.js"
 import { createWaitQueues, waitInLine, waitingIn, wakeHead, type WaitQueues } from "../wait-in-line.js"
@@ -63,9 +63,9 @@ function acquireLease(options: {
 }): CloudOperationLease {
   const { pool, tenantId, principalId, limit, message, tenantLimit } = options
   const active = activeCount(pool, tenantId, principalId)
-  if (active >= limit) throw new EngineError("rate_limited", 429, message)
+  if (active >= limit) throw rateLimitedError("concurrency", message)
   if (tenantLimit !== undefined && (tenantRetrievals.get(tenantId) ?? 0) >= tenantLimit) {
-    throw new EngineError("rate_limited", 429, message)
+    throw rateLimitedError("concurrency", message)
   }
   if (tenantLimit !== undefined) tenantRetrievals.set(tenantId, (tenantRetrievals.get(tenantId) ?? 0) + 1)
   const free = (): void => {
@@ -202,7 +202,7 @@ export async function waitForCloudAnswerLease(
     maxWaitMs: options.maxWaitMs,
     // The queue limit scales with the slot limit: 2 waiters per slot.
     maxWaiters: MAX_CLOUD_ANSWER_WAITERS_PER_PRINCIPAL * limit,
-    busy: () => new EngineError("rate_limited", 429, "too many concurrent answer requests"),
+    busy: () => rateLimitedError("concurrency", "too many concurrent answer requests"),
     aborted: () => new EngineError("request_aborted", 499, "client closed the request while waiting for an answer slot"),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
@@ -236,7 +236,7 @@ export async function waitForDeveloperAnswerLease(
   const limit = developerAnswerLeaseLimit(env, auth, options.planLimits)
   const store = sharedLimits()
   if (store !== undefined) {
-    const busy = (): EngineError => new EngineError("rate_limited", 429, "too many concurrent answer requests")
+    const busy = (): EngineError => rateLimitedError("concurrency", "too many concurrent answer requests")
     try {
       const outcome = await waitForSharedSlots({
         store, queues: answerWaiters, queueKey: waiterKey(auth.tenant_id, auth.principal_id),
@@ -285,7 +285,7 @@ export async function waitForCloudRetrievalLease(
     take: () => acquireCloudRetrievalLease(tenantId, principalId, options.limit, options.tenantLimit),
     maxWaitMs: options.maxWaitMs,
     maxWaiters: retrievalWaitersLimit(options.limit),
-    busy: () => new EngineError("rate_limited", 429, "too many concurrent retrieval requests"),
+    busy: () => rateLimitedError("concurrency", "too many concurrent retrieval requests"),
     aborted: () => new EngineError("request_aborted", 499, "client closed the request while waiting for a retrieval slot"),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
@@ -309,7 +309,7 @@ export async function waitForDeveloperRetrievalLease(
   const maxWaitMs = resolveDeveloperLimits(env).retrievalSlotWaitMs
   const store = sharedLimits()
   if (store !== undefined) {
-    const busy = (): EngineError => new EngineError("rate_limited", 429, "too many concurrent retrieval requests")
+    const busy = (): EngineError => rateLimitedError("concurrency", "too many concurrent retrieval requests")
     try {
       const outcome = await waitForSharedSlots({
         store, queues: retrievalWaiters, queueKey: waiterKey(auth.tenant_id, auth.principal_id),

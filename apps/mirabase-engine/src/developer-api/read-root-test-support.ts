@@ -47,10 +47,13 @@ export async function openReadWorld(
     readonly captureOriginStore?: "object"
     /** Tests that inspect the object store directly (export artifacts) pass their own. */
     readonly objectStore?: ObjectStore
+    /** Added to `ENV` for the engine and the routes alike (routes read `engine.env`). */
+    readonly env?: Readonly<Record<string, string>>
   } = {},
 ): Promise<ReadWorld> {
+  const env = { ...ENV, ...options.env }
   const fixture = await createApiKeyFixture({
-    objectStore: options.objectStore ?? createMemoryObjectStore(), engineEnv: ENV, searchIndex: new FakeSearchIndex(),
+    objectStore: options.objectStore ?? createMemoryObjectStore(), engineEnv: env, searchIndex: new FakeSearchIndex(),
     entryCentroidIndex: new FakeEntryCentroidIndex(), parsers: textParsers(),
     ...(options.answerer === undefined ? {} : { answerer: options.answerer }),
     ...(options.captureOriginStore === undefined ? {} : { captureOriginStore: options.captureOriginStore }),
@@ -60,7 +63,7 @@ export async function openReadWorld(
   const admin = await fixture.seedKey({ principalId: "principal-alice" })
   const carol = await fixture.seedKey({ principalId: "principal-carol" })
   const agent = await fixture.seedKey({ principalId: "principal-editor" })
-  const app = fixture.appWithEnv(ENV)
+  const app = fixture.appWithEnv(env)
   const world: ReadWorld = {
     fixture, app, admin, carol, agent,
     files: fileClient(app, () => admin.token),

@@ -24,6 +24,7 @@ import { distillAvailability, forAudience, readMemoryProcessing, type MemoryProc
 import { visibleFactRowsSql } from "./memory-view.js"
 import type { DeveloperEntry } from "./resources/developer-entry.js"
 import { developerFailure, type DeveloperFailure } from "./resources/developer-failure.js"
+import { errorCodeOf } from "../processing-contracts/error-code.js"
 
 /**
  * The source dossier (`GET /v2/entries/{id}/dossier`, `GET /v2/spaces/{s}/files/dossier?path=`, behind
@@ -379,7 +380,7 @@ function jobFailure(row: JobRow): DeveloperFailure | undefined {
   if (row.status !== "failed" && row.status !== "dead") return undefined
   const stored = row.error ?? ""
   // The public wording of the stored code, never the stored message (`developer-failure.ts`).
-  return developerFailure(/^([a-z][a-z0-9_]*):/iu.exec(stored)?.[1] ?? "job_failed", stored)
+  return developerFailure(errorCodeOf({ message: stored }, "job_failed"), stored)
 }
 
 /** A neutral name of what processed the content: the kind of step, never the vendor. */

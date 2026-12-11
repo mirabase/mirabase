@@ -40,7 +40,7 @@ type SchemaLifetime = "ephemeral" | "persistent"
 function createDb(client: Client, schema: string, lifetime: SchemaLifetime): Db {
   return bindDbToScope(createRawDb(client, schema, lifetime), {
     kind: "all",
-    reason: "test-scaffolding",
+    reason: "test-fixture",
   })
 }
 

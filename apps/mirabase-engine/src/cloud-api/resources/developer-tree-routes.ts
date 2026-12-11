@@ -3,7 +3,7 @@ import type { Hono } from "hono"
 import { changeCursor, latestChangeCursor } from "../../change-feed/read.js"
 import { listSnapshotTree } from "../../snapshots/tree.js"
 import { snapshotQuery } from "./developer-snapshot-param.js"
-import { listTreeAsOf } from "../as-of.js"
+import { asOfCoverageMember, asOfResponseHeaders, listTreeAsOf } from "../as-of/index.js"
 import { asOfReadQuery } from "./developer-file-routes.js"
 import type { DeveloperApiLimits } from "../../developer-api/config.js"
 import type { Engine } from "../../engine.js"
@@ -93,9 +93,10 @@ function registerTreeReads(app: Hono<CloudHonoEnv>, engine: Engine, authServices
     const query = parseTreeQuery(context.req.queries())
     await requireVisibleSpace(engine, auth, spaceId)
     const scope = { tenantId: auth.tenant_id, spaceId }
-    const asOf = asOfReadQuery(context.req.queries())
-    if (asOf !== undefined) {
-      // The tree as it was at that moment, rebuilt from the change feed (`cloud-api/as-of.ts`). Its cursor is the
+    const plan = asOfReadQuery(engine.env, "tree", context.req.queries())
+    if (plan !== undefined) {
+      const { asOf } = plan
+      // The tree as it was at that moment, rebuilt from the change feed (`cloud-api/as-of/`). Its cursor is the
       // feed's position at that moment: `changes` from it returns exactly the later writes, as for a snapshot.
       const page = await listTreeAsOf(engine, auth, spaceId, query, asOf)
       if (page === undefined) throw new EngineError("not_found", 404, "Path not found", "path")
@@ -104,8 +105,8 @@ function registerTreeReads(app: Hono<CloudHonoEnv>, engine: Engine, authServices
         data: page.rows.map((row) => (row.version_id === undefined ? row : { ...row, etag: versionEtag(row.version_id) })),
         ...(page.nextCursor === undefined ? {} : { next_cursor: page.nextCursor }),
         changes_cursor: page.changeSeq === undefined ? await latestChangeCursor(engine.db, scope) : changeCursor(scope, page.changeSeq),
-        as_of: { time: asOf.iso, complete: page.unresolvedEntries === 0, unresolved_entries: page.unresolvedEntries },
-      })
+        as_of: { time: asOf.iso, complete: page.unresolvedEntries === 0, unresolved_entries: page.unresolvedEntries, ...asOfCoverageMember(plan) },
+      }, 200, asOfResponseHeaders(plan))
     }
     const snapshot = await snapshotQuery(engine, auth, spaceId, context.req.queries())
     if (snapshot !== undefined) {

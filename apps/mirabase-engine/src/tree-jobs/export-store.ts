@@ -236,7 +236,7 @@ export async function sweepExportArtifacts(db: Db, objects: ExternalObjectStore 
   const stopped = (): boolean => signal?.aborted === true
   for (let batch = 0; batch < SWEEP_MAX_BATCHES; batch += 1) {
     if (stopped()) break
-    const rows = (await runAcrossAllTenants("tree-jobs-export-artifacts", () => db.query<SweepRow>(
+    const rows = (await runAcrossAllTenants("due-work-scan", () => db.query<SweepRow>(
       `SELECT job.tenant, job.id, job.artifact_object_ref, job.cursor, COALESCE(job.artifact_expires_at <= now(), FALSE) AS expired
          FROM tree_jobs AS job
         WHERE job.kind = 'export'
@@ -264,7 +264,7 @@ export async function sweepExportArtifacts(db: Db, objects: ExternalObjectStore 
         log.warn("tree_jobs.export_artifact_sweep_failed", { job_id: row.id }, error)
         continue
       }
-      await runAcrossAllTenants("tree-jobs-export-artifacts", () => db.query(
+      await runAcrossAllTenants("due-work-scan", () => db.query(
         `UPDATE tree_jobs
             SET cursor = CASE WHEN finished_at IS NOT NULL THEN NULL ELSE cursor END,
                 artifact_object_ref = CASE WHEN artifact_expires_at <= now() THEN NULL ELSE artifact_object_ref END,

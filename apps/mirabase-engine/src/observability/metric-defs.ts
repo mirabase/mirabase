@@ -239,3 +239,45 @@ export const recallDegraded = counter(
   "Recalls that fell back to FTS-only because the dense candidate index was unavailable, by reason.",
   ["reason"],
 )
+
+// Storage usage against what a Space holds.
+// Labels: site = entry_purge|branch|branch_erase (3). A refund larger than the counter: the counter had already drifted
+// low. The earliest drift signal, ahead of the reconciler.
+export const storageReleaseClamped = counter(
+  "mirabase_storage_usage_release_clamped_total",
+  "Storage refunds clamped at zero because the counter was smaller than the refund, by refund site.",
+  ["site"],
+)
+
+// Labels: direction = over|under (2). One per Space checked whose counter differs from the expected figure.
+export const storageUsageDriftSpaces = counter(
+  "mirabase_storage_usage_drift_spaces_total",
+  "Spaces whose storage counter differed from the bytes they hold, as checked by the reconciler.",
+  ["direction"],
+)
+
+// No labels. Size of each difference found, in bytes.
+export const storageUsageDriftBytes = histogram(
+  "mirabase_storage_usage_drift_bytes",
+  "Absolute difference between a Space's storage counter and the bytes it holds, per drifted Space checked.",
+  [],
+  [1024, 1048576, 16777216, 67108864, 268435456, 1073741824, 10737418240],
+)
+
+// No labels. Counters set to the expected figure by the reconciler in repair mode.
+export const storageUsageRepairs = counter(
+  "mirabase_storage_usage_repairs_total",
+  "Storage counters corrected by the reconciler.",
+)
+
+// Labels: space_state = active|gone (2), repairable = yes|no (2). One per check that found a stable difference (the
+// same difference on two runs in a row, counter untouched). repairable=no is a live Space over the repair threshold: an
+// operator has to look at it. space_state=gone is a counter row billed for a deleted or missing Space.
+export const storageUsageStableDrift = counter(
+  "mirabase_storage_usage_stable_drift_total",
+  "Stable differences between a storage counter and what its Space holds, by Space state and whether repair may correct them.",
+  ["space_state", "repairable"],
+)
+// Root-lock wait and hold histograms (`mirabase_lock_wait_seconds`, `mirabase_lock_hold_seconds`; labels lock,
+// operation, outcome, at most 48 series) are registered on first use in `lock-metrics.ts`, which also documents why the
+// tenant and Space dimension goes to the `lock.hold_top` log instead of a label.

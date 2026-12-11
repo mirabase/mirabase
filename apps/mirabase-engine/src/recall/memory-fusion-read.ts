@@ -2,7 +2,7 @@ import type { AuthContext } from "../access/auth/model.js"
 import { requireCapability } from "../access/auth/index.js"
 import { scopeEngine } from "../access/tenant-scope.js"
 import { authSpaceBound, entrySpaceAccessPredicate, spaceAccessMode } from "../access/space-access.js"
-import type { MemoryContextRequest, MemoryContextResponse } from "../contracts/memory-context-contract.js"
+import type { MemoryContextRequest, MemoryContextResponse, MemoryContextSection } from "../contracts/memory-context-contract.js"
 import { liveMemorySourcesPredicate } from "../memory-store/store.js"
 import { agentMemoryRef, agentMemoryVisibilitySql } from "../entries/agent-memory-policy.js"
 import { staleGeneratedSourcesSql } from "../entries/generated-sources.js"
@@ -50,10 +50,38 @@ export function agentStartMemoryView(visible: VisibleMemories, budgetTokens: num
  * of that snapshot. The memory view (`readMemoryContext`) and the memories for a task
  * (`applicable-memory-read.ts`) both read through here, so they cannot differ on who may see what.
  */
+/**
+ * `MIRABASE_CONTEXT_MEMORY_READ_LIMIT`: at most this many memories per read (an integer from 1 to 100,000). Unset (the
+ * default) or invalid: no limit, the read as before. The view and the task memories choose from far fewer than a
+ * thousand, but without a limit every context request reads every visible memory with its full text, which grows with
+ * the account. Set, it also makes the final check of a context pack read back only the memories it delivered
+ * (`readVisibleMemories` with `only`), since a bounded re-read could leave a delivered memory out.
+ */
+export function contextMemoryReadLimit(env: Readonly<Record<string, string | undefined>>): number | undefined {
+  const raw = env["MIRABASE_CONTEXT_MEMORY_READ_LIMIT"]?.trim()
+  if (raw === undefined || !/^\d{1,6}$/u.test(raw)) return undefined
+  const limit = Number.parseInt(raw, 10)
+  return limit >= 1 && limit <= 100_000 ? limit : undefined
+}
+
+export type VisibleMemoryReadOptions = {
+  /**
+   * At most this many rows: pinned first, then the most recently recorded, then by id, so the same data gives the same
+   * cut. Absent: every visible memory (the statement is the one before the limit existed, byte for byte).
+   */
+  readonly limit?: number | undefined
+  /**
+   * Only these memories (account and usage memories by `memory_id`, agent and project memories by `entry_id`), with
+   * every rule of the full read: the recheck of what a context pack delivered. Not limited.
+   */
+  readonly only?: { readonly memoryIds: readonly string[]; readonly entryIds: readonly string[] } | undefined
+}
+
 export async function readVisibleMemories(
   engine: Engine,
   auth: AuthContext,
   spaceIds?: readonly string[],
+  options: VisibleMemoryReadOptions = {},
 ): Promise<VisibleMemories> {
   requireCapability(auth, "knowledge:read")
   if (auth.delegation !== undefined && !auth.delegation.actions.includes("recall")) {
@@ -68,6 +96,15 @@ export async function readVisibleMemories(
   const visibility = agentMemoryVisibilitySql("en", params, auth.principal_id, agentMemoryRef(auth))
   const access = entrySpaceAccessPredicate("en", principal, spaceAccessMode(auth))
   const accountAllowed = mayRecallAccountMemory(auth, "memory") ? "TRUE" : "FALSE"
+  // Both are appended only when asked for, so a read without options sends the statement it always sent.
+  const only = options.only
+  const accountOnly = only === undefined ? "" : `\n        AND m.id = ANY($${params.push([...only.memoryIds])}::text[])`
+  const entryOnly = only === undefined ? "" : `\n        AND en.id = ANY($${params.push([...only.entryIds])}::text[])`
+  const limit = only === undefined ? options.limit : undefined
+  const cut = limit === undefined ? "" : `
+    ORDER BY (item->>'pinned')::boolean DESC, (item->'source_ref'->>'recorded_at')::timestamptz DESC,
+      item->'source_ref'->>'memory_id', item->'source_ref'->>'entry_id', item->'source_ref'->>'claim_id'
+    LIMIT $${params.push(limit)}`
   const rows = await scopeEngine(engine, auth).db.query<{ item: MemoryFusionItem; vector_version_id: string | null; observed_at: string }>(`
     WITH reader AS (
       SELECT roles FROM principals WHERE tenant=$1 AND id=${principal} AND 'knowledge:read'=ANY(capabilities)
@@ -96,7 +133,7 @@ export async function readVisibleMemories(
           AND e.tier='memory' AND e.memory_confirmed=TRUE
           AND evidence_space.deleted=FALSE AND evidence_space.state='active' AND evidence_space.owner_principal_id=${principal})
           OR (m.status='candidate' AND candidate.status='candidate' AND candidate.principal_id=${principal}
-            AND m.created_at > now() - interval '7 days'))
+            AND m.created_at > now() - interval '7 days'))${accountOnly}
       UNION ALL
       SELECT jsonb_build_object(
         'source', CASE WHEN en.memory_scope='project' THEN 'project' ELSE 'agent' END,
@@ -109,12 +146,35 @@ export async function readVisibleMemories(
       FROM entries en JOIN versions v ON v.id=en.current_version_id AND v.entry_id=en.id
       JOIN documents doc ON doc.version_id=v.id
       WHERE EXISTS (SELECT 1 FROM reader) AND ${scope.clauses.join(" AND ")}
-        AND en.memory_kind IS NOT NULL AND v.index_state='indexed' AND ${visibility} AND ${access}
-    ) SELECT item, vector_version_id, now()::text AS observed_at FROM visible`, params)
+        AND en.memory_kind IS NOT NULL AND v.index_state='indexed' AND ${visibility} AND ${access}${entryOnly}
+    ) SELECT item, vector_version_id, now()::text AS observed_at FROM visible${cut}`, params)
   return {
     memories: rows.rows.map((row) => ({ item: row.item, vectorVersionId: row.vector_version_id })),
     // The database clock of this authoritative read, not the wall clock, which may differ between application and
     // database.
     observedAt: rows.rows[0] === undefined ? Date.now() : Date.parse(rows.rows[0].observed_at),
   }
+}
+
+/** The ids to read back for delivered memory sections: account and usage memories by memory id, the others by entry. */
+export function deliveredMemoryIds(sections: readonly MemoryContextSection[]): { memoryIds: string[]; entryIds: string[] } {
+  const memoryIds = new Set<string>()
+  const entryIds = new Set<string>()
+  for (const section of sections) {
+    const ref = section.source_ref
+    if (ref.memory_id !== undefined) memoryIds.add(ref.memory_id)
+    else if (ref.entry_id !== undefined) entryIds.add(ref.entry_id)
+  }
+  return { memoryIds: [...memoryIds], entryIds: [...entryIds] }
+}
+
+/**
+ * Whether every delivered view section would still be given, word for word, from a read back of the delivered memories:
+ * the view rules applied to that read with no budget (each section fitted when it was packed), and every delivered
+ * section among the result. A memory forgotten, corrected, replaced, expired or no longer visible is missing from it.
+ */
+export function deliveredViewStillHeld(sections: readonly MemoryContextSection[], visible: VisibleMemories): boolean {
+  const current = fuseMemoryContext({ purpose: "agent_start", budget_tokens: Number.MAX_SAFE_INTEGER }, visible.memories.map((memory) => memory.item), visible.observedAt)
+  const held = new Set(current.sections.map((section) => JSON.stringify(section)))
+  return sections.every((section) => held.has(JSON.stringify(section)))
 }

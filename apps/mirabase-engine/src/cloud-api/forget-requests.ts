@@ -268,7 +268,7 @@ export async function restoreWithdrawnFacts(tx: Transaction, inTx: Engine, tenan
     ...(fact.review_state === null ? {} : { reviewState: fact.review_state }),
     ...(fact.valid_from === null ? {} : { validFrom: new Date(fact.valid_from).toISOString() }),
     ...(fact.sources === null ? {} : { sources: fact.sources }),
-  })))
+  })), { releaseWithdrawn: true })
   // `ingestFacts` wrote the rows back as `live` (`written`); the reason says why they came back.
   await tx.query(
     `UPDATE memory_provenance SET reason = 'restored', memory_status = NULL

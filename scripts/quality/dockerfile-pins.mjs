@@ -5,6 +5,8 @@
 //
 //   node scripts/quality/dockerfile-pins.mjs [Dockerfile ...]   (default: apps/mirabase-engine/Dockerfile)
 //
+// A base named by a global ARG (`ARG BASE=image@sha256:…` then `FROM ${BASE}`) is checked by its default.
+//
 // It checks that the pins are there, not that they are current: a revision that Alpine has dropped still fails the
 // build, which the daily cold build catches (.github/workflows/image-cold-build.yml).
 import { readFileSync } from 'node:fs'
@@ -41,13 +43,20 @@ export function dockerfilePinProblems(text, name = 'Dockerfile') {
   const steps = instructions(text)
   const stages = new Set()
   const problems = []
+  // `ARG NAME=default` before the first FROM can name the base (deploy/all-in-one/Dockerfile: the release passes the
+  // signed digest of its own engine image). What is checked is the default, the base of a build without arguments.
+  const globalArgs = new Map()
   let runtimeStart = -1
   steps.forEach((step, index) => {
+    const arg = /^ARG\s+([A-Za-z_][A-Za-z0-9_]*)(?:=(\S*))?$/iu.exec(step.text)
+    if (arg !== null && runtimeStart < 0) globalArgs.set(arg[1], arg[2])
     const from = /^FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/iu.exec(step.text)
     if (from === null) return
     runtimeStart = index
+    const reference = from[1].replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/gu, (_, braced, bare) => globalArgs.get(braced ?? bare) ?? '')
+    const shown = reference === from[1] ? from[1] : `${from[1]} (default ${reference || 'empty'})`
     // `FROM build` continues an earlier stage; only images from a registry need a digest.
-    if (!stages.has(from[1].toLowerCase()) && !DIGEST.test(`${from[1]} `)) problems.push(`${name}:${step.line}: FROM ${from[1]} has no @sha256: digest`)
+    if (!stages.has(reference.toLowerCase()) && !DIGEST.test(`${reference} `)) problems.push(`${name}:${step.line}: FROM ${shown} has no @sha256: digest`)
     if (from[2] !== undefined) stages.add(from[2].toLowerCase())
   })
   if (runtimeStart < 0) return [`${name}: no FROM instruction`]

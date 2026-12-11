@@ -26,7 +26,7 @@ import { EngineError } from "../../engine-error.js"
 import {
   listDeveloperMemories, readDeveloperMemory, readMemoryProvenance, type MemoryListQuery, type MemoryScope, type MemoryStatus,
 } from "../memory-view.js"
-import { asOfQuery } from "../as-of.js"
+import { asOfResponseHeaders, planAsOfQuery, type AsOfPlan } from "../as-of/index.js"
 import { assertOnlyQuery, parseDeveloperPage, queryError, singleQuery, type RawQuery } from "./developer-page.js"
 
 /**
@@ -57,10 +57,11 @@ function enumQuery<T extends string>(raw: RawQuery, key: string, allowed: readon
   return known
 }
 
-function parseListQuery(raw: RawQuery, spaceId: string | undefined): MemoryListQuery {
+function parseListQuery(raw: RawQuery, spaceId: string | undefined, env: Engine["env"]): MemoryListQuery & { readonly plan?: AsOfPlan } {
   assertOnlyQuery(raw, ["cursor", "limit", "scope", "space_id", "status", "kind", "entry_id", "q", "as_of"])
   const { scope: _scope, space_id: _spaceId, status: _status, kind: _kind, entry_id: _entryId, q: _q, as_of: _asOf, ...page } = raw
-  const asOf = asOfQuery(raw)
+  const plan = planAsOfQuery(env, "memories", raw)
+  const asOf = plan?.asOf
   const q = singleQuery(raw, "q")
   if (q !== undefined && (q.trim() === "" || [...q].length > 200)) throw queryError("q must be 1 to 200 characters", "q")
   const scope = enumQuery(raw, "scope", SCOPES)
@@ -78,6 +79,7 @@ function parseListQuery(raw: RawQuery, spaceId: string | undefined): MemoryListQ
     ...(entryId === undefined ? {} : { entryId: parseCloudResourceId(entryId, "entry_id") }),
     ...(q === undefined ? {} : { q: q.trim() }),
     ...(asOf === undefined ? {} : { asOf }),
+    ...(plan === undefined ? {} : { plan }),
   }
 }
 
@@ -112,7 +114,7 @@ function registerMemoryReads(
     requireCapability(auth, "knowledge:read")
     const raw = context.req.queries()
     const requested = singleQuery(raw, "space_id")
-    const query = parseListQuery(raw, requested === undefined ? undefined : await visibleQuerySpaceId(engine, auth, requested))
+    const { plan, ...query } = parseListQuery(raw, requested === undefined ? undefined : await visibleQuerySpaceId(engine, auth, requested), engine.env)
     // Forgotten memories are hidden from every other read; their text is listed only to a caller who could restore them
     // (write and `memory:confirm`, as `POST /v2/memories/{id}/restore` needs for a project memory). A read-only key or
     // agent must not read back what the user asked to forget.
@@ -131,13 +133,15 @@ function registerMemoryReads(
       ...(query.asOf === undefined ? {} : { as_of: query.asOf.iso }),
     }
     await recordAccessEvent(engine.db, auth, { action: "memory.list", resourceKind: "memory", spaceId: query.spaceId })
-    return context.json(maskedMemoryJson(page, answerMasksSecrets(engine.env)))
+    // `2026-12` contract: the moment and what each layer did as headers; `as_of` in the body stays a string.
+    return context.json(maskedMemoryJson(page, answerMasksSecrets(engine.env)), 200, asOfResponseHeaders(plan))
   })
 
   app.get("/v2/memories/:memory_id", async (context) => {
     const auth = await authenticateCloudRequest(context, authServices)
     requireCapability(auth, "knowledge:read")
-    const asOf = asOfQuery(context.req.queries())
+    const plan = planAsOfQuery(engine.env, "memories", context.req.queries())
+    const asOf = plan?.asOf
     const read = await readDeveloperMemory(engine, auth, memoryIdOf(context), undefined, asOf)
     const viewed = features.memoryDreaming && asOf === undefined ? await dreamingView(engine, auth, read) : read
     const revised = features.memoryEvidence ? (await withRevisions(engine, auth, [viewed], asOf))[0] ?? viewed : viewed
@@ -146,7 +150,9 @@ function registerMemoryReads(
       action: "memory.read", resourceKind: "memory", resourceId: memory.id, spaceId: memory.space_id,
     })
     // A read at a moment is not a use of the memory now and is not recorded as served.
-    if (asOf !== undefined) return context.json(maskedMemoryJson(memory, answerMasksSecrets(engine.env)), 200, { "mirabase-as-of": asOf.iso })
+    if (asOf !== undefined) {
+      return context.json(maskedMemoryJson(memory, answerMasksSecrets(engine.env)), 200, { "mirabase-as-of": asOf.iso, ...asOfResponseHeaders(plan) })
+    }
     // Each read of a distilled fact is recorded as served, best effort and outside the request transaction; skipped
     // when dreaming is off. A console session opening the memory's card is a person looking, not a use: not recorded,
     // so the session's read adds no write beyond the access event the list also records.

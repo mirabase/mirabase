@@ -8,6 +8,7 @@ import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { OWNER_ONLY_SPACES_ENTITLEMENT } from "./principal-space-policy.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
+import { measureLock } from "../observability/lock-metrics.js"
 import { assertEntryDelegationCurrent, delegationRefused, lockEntryDelegation, type EntryDelegation } from "./delegation-grants.js"
 
 const actorBrand: unique symbol = Symbol("verified-write-actor")
@@ -195,11 +196,11 @@ export async function lockWriteSpaces(policy: WritePolicy, targets: readonly str
   if (policy.entryDelegation !== undefined && spaceIds.some((id) =>
     id !== actor.entryDelegation?.spaceId || !policy.entryDelegation!.space_ids.includes(id))) return refuseTarget()
   if (bound !== undefined && spaceIds.some((id) => !bound.includes(id))) return writeTargetNotFound(operation)
-  const locked = await tx.query<{ readonly id: string }>(
+  const locked = await measureLock("space", operation, actor.tenantId, spaceIds, () => tx.query<{ readonly id: string }>(
     `SELECT id FROM collections WHERE tenant = $1 AND id = ANY($2::text[])
       ORDER BY id FOR UPDATE`,
     [actor.tenantId, spaceIds],
-  )
+  ))
   if (locked.rows.length !== spaceIds.length) return refuseTarget()
   if (policy.entryDelegation !== undefined) await assertEntryDelegationCurrent(tx, policy.entryDelegation)
   // Read after the locking statement: a writer that we waited for may have changed ACL/owner.

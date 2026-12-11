@@ -28,6 +28,8 @@ export const OPERATOR_NOTIFY_ENV = {
  * - `billing.debt`: an account starts owing tokens. Once per debt period and state; `billing_notices` deduplicates by
  *   period.
  * - `billing.webhook_given_up`: a payment provider webhook reached its retry limit. Once per webhook.
+ * - `billing.sweep_failed`: one step of the hourly billing sweep failed on several runs in a
+ *   row, retries included. Once per step per UTC day.
  * - `ops.alarm_digest`: at most one digest per hour with newly dead jobs (including purges that failed for good) and
  *   stuck tenant deletions.
  * - `mcp_oauth.volume`: MCP OAuth registrations or authorization requests of one process reached the alert threshold.
@@ -43,6 +45,7 @@ export const OPERATOR_NOTIFICATION_KINDS = [
   "billing.refund_needed",
   "billing.debt",
   "billing.webhook_given_up",
+  "billing.sweep_failed",
   "ops.alarm_digest",
   "mcp_oauth.volume",
   "ops.daily_digest",

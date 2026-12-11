@@ -95,7 +95,7 @@ export async function releaseBlob(session: BranchSession, blob: CaptureOriginRow
   const { tx, branch } = session
   if (!await locationHeld(tx, tenantId, branch.id, blob)) await recordReleasedBlobs(tx, tenantId, [blob])
   if (await heldBlob(tx, tenantId, branch.id, blob.sha256) !== undefined) return
-  await releaseStoredBytes(tx, { ...session.scope, amount: Number(blob.size) })
+  await releaseStoredBytes(tx, { ...session.scope, amount: Number(blob.size) }, "branch")
 }
 
 export type MainFile = CaptureOriginRow & {

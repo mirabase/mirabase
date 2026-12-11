@@ -144,10 +144,88 @@ export class HostedBuildRequiredError extends Error {
 
 let installed: HostedPorts | undefined
 
-/** The hosted build calls this once, when `app.ts` is loaded. Installing a second, different set is a wiring error. */
+/** The keys of `T` whose value may not be left out. */
+type RequiredKeys<T> = { [K in keyof T]-?: undefined extends T[K] ? never : K }[keyof T]
+
+/**
+ * Every port a hosted build must provide: a function, or a group of functions. Optional ports (`operatorEmail`,
+ * `retention.sweepMcpOAuth`) are not listed. The type makes the list exhaustive: a new required port that is not added
+ * here does not compile.
+ */
+type HostedPortChecklist = {
+  readonly [K in RequiredKeys<HostedPorts>]: HostedPorts[K] extends (...args: never[]) => unknown
+    ? true
+    : { readonly [M in RequiredKeys<HostedPorts[K]>]: true }
+}
+
+const HOSTED_PORT_CHECKLIST: HostedPortChecklist = {
+  carriedUsageSql: true,
+  productEvents: { record: true, answerSucceeded: true, close: true },
+  shrinking: { run: true, outside: true },
+  retention: {
+    sweepProductEvents: true,
+    sweepConsoleLoginTraces: true,
+    sweepClosedAccounts: true,
+    sweepBilling: true,
+    billingSweepRunner: true,
+  },
+  startWorkerServices: true,
+  operatorEmailLogDelivery: true,
+  billing: {
+    chargeWrites: true,
+    assertStorageGrowthCovered: true,
+    assertWriteBalance: true,
+    assertKeyMayIssueKeys: true,
+    carryKeyLimitOnRotation: true,
+    readKeyTokenFigures: true,
+    assertModelRoom: true,
+    createModelCallGate: true,
+  },
+}
+
+function memberOf(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null && key in value ? Reflect.get(value, key) : undefined
+}
+
+/** The required ports (`group.member`) that `ports` does not provide as a function. Empty for a complete set. */
+export function missingHostedPorts(ports: unknown): string[] {
+  const missing: string[] = []
+  for (const [name, members] of Object.entries(HOSTED_PORT_CHECKLIST)) {
+    const port = memberOf(ports, name)
+    if (members === true) {
+      if (typeof port !== "function") missing.push(name)
+      continue
+    }
+    for (const member of Object.keys(members)) {
+      if (typeof memberOf(port, member) !== "function") missing.push(`${name}.${member}`)
+    }
+  }
+  return missing
+}
+
+/**
+ * The hosted build calls this once, when `app.ts` is loaded. Installing a second, different set is a wiring error, and
+ * so is a set that leaves out a required port (it would otherwise surface as a silent no-op or a crash at call time).
+ */
 export function installHostedPorts(ports: HostedPorts): void {
   if (installed !== undefined && installed !== ports) throw new Error("hosted ports are already installed")
+  const missing = missingHostedPorts(ports)
+  if (missing.length > 0) throw new Error(`hosted ports are incomplete: ${missing.join(", ")} not provided`)
   installed = ports
+}
+
+/**
+ * For a hosted server entry, before it starts: the hosted ports are installed
+ * and complete. The open code reads most ports with optional chaining, so an entry that installed only the schema
+ * edition would otherwise start and silently skip product events, the billing sweep and the worker's hosted services.
+ */
+export function assertHostedPortsInstalled(entry: string): HostedPorts {
+  if (installed === undefined) {
+    throw new Error(`${entry} is a hosted entry, but the hosted ports are not installed: it must load hosted/hosted-build.ts (installHostedBuild) before it starts`)
+  }
+  const missing = missingHostedPorts(installed)
+  if (missing.length > 0) throw new Error(`${entry}: hosted ports are incomplete: ${missing.join(", ")} not provided`)
+  return installed
 }
 
 /** The hosted ports, or `undefined` in the open build. */

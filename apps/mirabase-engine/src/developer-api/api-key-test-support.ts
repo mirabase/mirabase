@@ -95,6 +95,6 @@ export async function createApiKeyFixture(
       return engine
     }),
   })
-  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "api-key-fixture" })
+  const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
   return { ...fixture, admin, seedKey: (input) => seedApiKey(admin, input) }
 }
