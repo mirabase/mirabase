@@ -5,6 +5,15 @@
   "description": "A file system, a knowledge base and long-term memory for AI agents, on Mirabase Cloud",
   "version": "0.11.3",
   "websiteUrl": "https://mirabase.io",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/mirabase/mirabase/main/docs/assets/brand/mirabase-mark-dark.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "1600x1600"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/mirabase/mirabase",
     "source": "github"
