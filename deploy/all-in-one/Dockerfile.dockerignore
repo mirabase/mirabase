@@ -1,0 +1,9 @@
+# Build context for deploy/all-in-one/Dockerfile (BuildKit reads this file in place of the root .dockerignore).
+# An allowlist, like the root one: only the files the Dockerfile copies.
+*
+!deploy/all-in-one/start.sh
+!deploy/all-in-one/notice.sh
+!deploy/all-in-one/embeddings.sh
+!deploy/all-in-one/mcp-stdio-bridge.mjs
+!deploy/quickstart/initdb/01-roles.sh
+!deploy/embeddings/fetch-model.sh
