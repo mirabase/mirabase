@@ -32,7 +32,7 @@
     "@vitejs/plugin-react": "6.2.1",
     "happy-dom": "21.0.4",
     "typescript": "6.0.3",
-    "vite": "8.1.5"
+    "vite": "8.1.7"
   },
   "overrides": {
     "d3-dispatch": "3.0.1",

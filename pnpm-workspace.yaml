@@ -2,3 +2,16 @@ packages:
   - "apps/*"
   - "sdk"
   - "packages/*"
+
+# Patched versions of dependencies with published security advisories (OSV). Remove an entry once every package that
+# pulls it in already requires a fixed version.
+overrides:
+  "@vitest/mocker@4": ^4.1.12
+  brace-expansion@2: ^2.1.7
+  css-what@8: ^8.1.0
+  js-yaml@4: 4.3.2
+  nanoid@3: ^3.3.18
+  postcss@8: ^8.5.23
+  source-map-js@1: ^1.2.2
+  vite@8: ~8.1.7
+  vitest@4: ^4.1.12

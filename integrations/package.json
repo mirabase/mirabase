@@ -21,11 +21,15 @@
     "@mirabase/sdk": "link:.sdk/developer",
     "@types/node": "24.19.2",
     "typescript": "6.0.3",
-    "vitest": "4.1.10"
+    "vitest": "4.1.12"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "cross-spawn@7": "^7.1.2",
+      "tar@7": "^7.5.24"
+    }
   }
 }
