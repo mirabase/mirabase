@@ -12,8 +12,10 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 | [Walk-through with curl](walkthrough.md) | The longer tour on the starter: write, edit and revert a file, use a branch, search, connect MCP |
 | [Concepts](concepts.md) | Spaces, Entries and versions, files, knowledge, memory, branches and access control. Also on mirabase.io. |
 | [MCP](mcp.md) | Connect Claude Code, Codex and other MCP clients. The tool list. |
+| [Framework integrations](integrations.md) | LangGraph, CrewAI, the Vercel AI SDK, LlamaIndex, Google ADK and the OpenAI Agents SDK: install, a short example and a guide for each. Also on mirabase.io. |
 | [SDKs and CLI](sdks.md) | The TypeScript, Python and Go SDKs, the Go CLI, and where the Claude Code plugin is |
 | [REST API](api.md) | Authentication, errors, conditional writes, retries, pagination. Where the OpenAPI document is. |
+| [Members, Space access and reviews](access-and-reviews.md) | Who may use an engine, each member's role and folders in a Space, and approving the changes agents propose: the console pages and the API calls behind them |
 | [Glossary](glossary.md) | The terms used across the API and these pages |
 | [FAQ](faq.md) | Short answers: what Mirabase is, self-hosting, models, MCP, SDKs, moving from another memory system |
 
@@ -26,9 +28,14 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 | [Configuration](configuration.md) | Required settings, models, processes and limits |
 | [Models and what gets installed](models.md) | Every model role, which are required, local and hosted options, and the containers each stack installs |
 | [Use a local model](local-models.md) | Connect Ollama, LM Studio or another local model server: the two presets, how many requests at once, context size, waits |
+| [Operations](operations.md) | Check, back up and restore a Compose, Kubernetes or AWS deployment; rebuild the vector index |
+| [Monitoring](monitoring.md) | Scraping `/metrics`, the bundled alert rules and Grafana dashboard, what each alert means |
+| [Guide: a personal Mac with local models](guides/mac-local-models.md) | One person, the one-machine stack, Ollama or LM Studio, nothing sent to a hosted model |
+| [Guide: a small team on one VM](guides/small-team-vm.md) | The one-machine stack on a domain with TLS, keys per person, nightly backups |
+| [Guide: Kubernetes in production](guides/kubernetes-production.md) | The Helm chart with managed storage, monitoring, backups and restores |
 | [Queue operations](queue-operations.md) | Seeing the job queue, what the engine retries on its own, and what to do when work does not move |
 | [Providers and plugins](providers.md) | Model ports, built-in adapters, provider plugins, retrieval profiles |
-| [Environment variables](environment-variables.md) | Every variable the engine reads, generated from the source |
+| [Environment variables](environment-variables.md) | Every variable the engine reads, generated from the source, each marked required, common or advanced |
 | [Architecture](architecture.md) | How the engine, the workers and storage fit together |
 | [Troubleshooting](troubleshooting.md) | Common errors and their fixes |
 | [Security model](security-model.md) | What stored files, pages and conversations can do to an agent, who can make memories take effect, recommended settings |
@@ -38,7 +45,7 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 
 | Page | What it covers |
 |---|---|
-| [Develop and extend](develop.md) | Change Mirabase itself: one command for the engine and the console with reload, then a Skill, a model provider, an MCP tool and a file parser, each as a worked example. Also on mirabase.io. |
+| [Develop and extend](develop.md) | Change Mirabase itself: one command for the engine and the console with reload, then a Skill, a model provider, an MCP tool, a file parser and a processing hook, each as a worked example. Also on mirabase.io. |
 | [Open source and Mirabase Cloud](editions.md) | What this repository includes, and what only the hosted service runs |
 | [Versioning and compatibility](versioning.md) | Version numbers, breaking changes, deprecation |
 | [Measuring quality](measuring.md) | How we measure: accuracy, tokens and latency together, on a held-out set |

@@ -149,6 +149,22 @@ namespace MirabaseDev {
      * each read; absent elsewhere.
      */
     origin?: "document" | "conversation" | "direct";
+
+    /**
+     * On `GET /v2/memories` and `GET /v2/memories/{memory_id}`, on an extracted memory that fits a fact type its Space
+     * defines (`extraction.types` of the Space): the name of that type. Absent on every other memory. The memory keeps
+     * the type it was given when it was extracted, also after the Space changes or removes the type, until its source is
+     * extracted again. The memory a search hit or a context item carries (`memory`) and the memories of a search with
+     * `output: "memories"` have the same two fields. Knowledge items and entities do not: read the memory by its id.
+     */
+    custom_type?: string;
+
+    /**
+     * With `custom_type`: the values of the attributes that type declares, by attribute name. Only declared attributes
+     * with a value of the declared type are here; absent when there are none. Credential-shaped string values are
+     * masked like the statement.
+     */
+    attributes?: Record<string | float64 | boolean>;
   }
 
   /** One member of a group of distilled memories. */

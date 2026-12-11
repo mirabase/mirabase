@@ -25,21 +25,10 @@
 
 Choisissez où faire tourner Mirabase, puis connectez votre agent ou votre code.
 
-```mermaid
-flowchart TD
-    q{"Où faire tourner Mirabase ?"}
-    q -- "Sur votre machine (Docker)" --> local["Starter local"]
-    q -- "Sans serveur à gérer" --> cloud["Mirabase Cloud"]
-    local --> p1["Laisser Claude Code ou Codex<br/>faire l'installation"]
-    local --> p2["Lancer le script d'installation"]
-    cloud --> p3["Se connecter à console.mirabase.io<br/>et créer une clé d'API"]
-    p1 & p2 --> model["Configurer un modèle pour les mémoires<br/>et les réponses (clé de fournisseur ou Ollama)"]
-    model & p3 --> use["Connecter un agent via MCP,<br/>ou utiliser le SDK, la CLI ou l'API REST"]
-    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
-    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
-    class local,p1,p2,model here
-    class cloud,p3 hosted
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quickstart-flow-fr-dark.svg">
+  <img alt="Où faire tourner Mirabase ? Sur votre machine (Docker) → Starter local: Laisser Claude Code ou Codex faire l'installation / Lancer le script d'installation → Configurer un modèle pour les mémoires et les réponses (clé de fournisseur ou Ollama) → Connecter un agent via MCP, ou utiliser le SDK, la CLI ou l'API REST. Sans serveur à gérer → Mirabase Cloud: Se connecter à console.mirabase.io et créer une clé d'API → Connecter un agent via MCP, ou utiliser le SDK, la CLI ou l'API REST." src="docs/assets/quickstart-flow-fr-light.svg" width="560">
+</picture>
 
 | | Auto-hébergement | Mirabase Cloud |
 | --- | --- | --- |
@@ -86,7 +75,16 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-Le premier démarrage récupère l'image du moteur (environ une minute, selon le réseau) et télécharge une seule fois un petit modèle d'embeddings (610 Mio), si bien que la recherche classe par le sens sans aucune clé. Les démarrages suivants prennent quelques secondes.
+Le premier démarrage récupère l'image du moteur (environ une minute, selon le réseau) et télécharge une seule fois un petit modèle d'embeddings (610 Mio), si bien que la recherche classe par le sens sans aucune clé. Les démarrages suivants prennent quelques secondes. Avant de télécharger quoi que ce soit, l'installateur vérifie Docker, le port et l'espace disque libre ; si le démarrage échoue, il lance `./scripts/self-host.sh doctor --starter`, qui indique la cause et la correction. Relancez l'installateur après la correction : ce qui est déjà téléchargé est conservé.
+
+Connectez ensuite un agent et ouvrez la console, depuis le répertoire `mirabase` :
+
+```bash
+./scripts/self-host.sh agent --starter     # la clé propre de l'agent pour un Space, et les lignes MCP pour votre client
+./scripts/self-host.sh console --starter   # la console dans le navigateur (nécessite la CLI, ci-dessous)
+```
+
+`agent` conserve la clé dans `~/.config/mirabase/agent.env`, lisible par vous seul, et ne l'affiche jamais. `--read-only` émet une clé qui ne fait que lire, `--space ext:<dépôt>` donne à l'agent son propre Space, et `--name` connecte un autre agent. La console liste chaque agent avec son Space et sa clé.
 
 > [!IMPORTANT]
 > **Aucun modèle de langage n'est choisi à votre place.** Le starter (installé par votre agent ou par le script d'installation) stocke et versionne les fichiers et y recherche par le sens avec son petit modèle d'embeddings local. Les réponses renvoient `503 answer_not_configured`, et aucune mémoire n'est extraite, tant que vous n'avez pas exporté de clé de fournisseur ou lancé Ollama, puis exécuté `./scripts/setup-models.sh` (**Configurer un modèle pour les mémoires et les réponses**, ci-dessous).
@@ -107,7 +105,7 @@ Les clients fonctionnent avec un moteur auto-hébergé comme avec Mirabase Cloud
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY` et, pour votre propre moteur, `MIRABASE_API_URL` ([Utiliser depuis le code](#utiliser-depuis-le-code)) |
 | CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS ou Linux ; `MIRABASE_API_KEY` et, pour votre propre moteur, `MIRABASE_API_URL` ([CLI](docs/sdks.md#cli)) |
 
-Pour parcourir fichiers, versions et mémoires dans le navigateur, installez la CLI et lancez `mirabase web --open` dans le shell où vous avez chargé l'adresse et la clé de l'API ([la console](docs/sdks.md#the-console)).
+Pour parcourir fichiers, versions et mémoires dans le navigateur, installez la CLI et lancez `./scripts/self-host.sh console` dans la copie d'une pile sur une machine (`--starter` pour le starter), ou `mirabase web --open` dans le shell où vous avez chargé l'adresse et la clé de l'API ([la console](docs/sdks.md#the-console)).
 
 <details><summary>Configurer un modèle pour les mémoires et les réponses</summary>
 
@@ -181,7 +179,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-Le clone démarre la même image publiée. Pour exécuter le moteur construit à partir de votre dépôt cloné, définissez `MIRABASE_IMAGE=mirabase-engine:local` et ajoutez `--build` à la ligne `up` ; la construction prend environ 6 à 15 minutes, selon la machine et le réseau.
+Le clone démarre la même image publiée. Pour exécuter le moteur construit à partir de votre dépôt cloné, définissez `MIRABASE_IMAGE=mirabase-engine:local` et ajoutez `--build` à la ligne `up` ; la construction prend environ 6 à 15 minutes, selon la machine et le réseau. Quand les notes de version indiquent « Also on Docker Hub », la même image, avec le même digest, peut aussi être récupérée sur Docker Hub : définissez `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (le digest des notes de version).
 
 </details>
 
@@ -539,7 +537,7 @@ mirabase web --open
 1. `./scripts/self-host.sh up` génère les secrets, démarre la pile et enregistre la clé racine. Le premier démarrage télécharge l'image du moteur et un modèle d'embeddings de 610 MiB. Pour un domaine avec HTTPS automatique, mettez `MIRABASE_DOMAIN` dans `.env` avant ce premier `up` (voir Production plus bas).
 2. `./scripts/self-host.sh models` configure un modèle pour les mémoires et les réponses : exportez d'abord une clé de fournisseur (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) ou lancez Ollama. Il demande avant de modifier quoi que ce soit ; la recherche par le sens fonctionne sans.
 3. `eval "$(./scripts/self-host.sh client-env)"` charge l'adresse de l'API et la clé racine dans ce shell, pour la CLI et les SDK. La clé racine peut tout faire : administrez Mirabase depuis ce shell et donnez à chaque agent sa propre clé (voir Production plus bas).
-4. `mirabase web --open` sert la console sur `http://127.0.0.1:4011` sur la machine où vous le lancez et l'ouvre dans le navigateur : les fichiers et leurs versions, les mémoires et leurs sources, ce qu'un agent reçoit pour une question, les clés et la file de traitement. Installez d'abord la CLI : `brew install mirabase/tap/mirabase` ou `npm install -g @mirabase/cli`. Si le moteur tourne sur un serveur, lancez-le sur votre propre ordinateur avec l'adresse de l'API du serveur et une clé.
+4. `mirabase web --open` sert la console sur `http://127.0.0.1:4011` sur la machine où vous le lancez et l'ouvre dans le navigateur : les fichiers et leurs versions, les mémoires et leurs sources, ce qu'un agent reçoit pour une question, les agents connectés avec leurs Spaces, les clés, les membres et la file de traitement. Installez d'abord la CLI : `brew install mirabase/tap/mirabase` ou `npm install -g @mirabase/cli`. Si le moteur tourne sur un serveur, lancez-le sur votre propre ordinateur avec l'adresse de l'API du serveur et une clé.
 
 Juste pour essayer ? Le starter de [Démarrage rapide](#démarrage-rapide) démarre en une commande, mais il n'est pas fait pour des données réelles. `./scripts/self-host.sh doctor` vérifie à tout moment les prérequis, les conteneurs et les modèles ([Auto-hébergement](docs/self-hosting.md#docker-compose-one-machine)).
 
@@ -639,7 +637,7 @@ Ce qui manque ou n'est pas encore testé, pour que vous puissiez en tenir compte
 
 <details><summary>Ce qui manque aujourd'hui</summary>
 
-- **La console des déploiements auto-hébergés est récente.** `mirabase web` sert sur votre machine la console de Mirabase Cloud, sans comptes, équipes ni facturation ([la console](docs/sdks.md#the-console)). La CLI publiée la contient, qu'elle soit installée avec Homebrew, avec npm ou depuis une archive de la version. Un binaire compilé depuis les sources sans le paquet de la console (un simple `go build` ou `go install`) sert à la place un tableau de bord plus réduit.
+- **La console des déploiements auto-hébergés est récente.** `mirabase web` sert sur votre machine la console de Mirabase Cloud, avec les agents connectés, les clés d'API, l'accès aux Spaces, les membres et les revues, sans connexion ni facturation ([la console](docs/sdks.md#the-console)). La CLI publiée la contient, qu'elle soit installée avec Homebrew, avec npm ou depuis une archive de la version. Un binaire compilé depuis les sources sans le paquet de la console (un simple `go build` ou `go install`) sert à la place un tableau de bord plus réduit.
 - **Pas de commande de sauvegarde pour Kubernetes et AWS.** `./scripts/self-host.sh backup`, `restore` et `doctor` couvrent le starter et la pile sur une machine ; sur Kubernetes et AWS, sauvegardez avec les instantanés de votre fournisseur ([auto-hébergement](docs/self-hosting.md#backups)).
 - **Cibles de déploiement non testées.** La CI installe le chart Helm sur un cluster kind avec `values-minimal.yaml` uniquement ; les autres valeurs, comme la configuration par défaut avec stockage objet et index vectoriel, n'ont pas encore été exécutées sur un cluster. Pour Windows, il n'existe qu'un rapport externe sur le starter ; ni les mainteneurs ni la CI ne l'exécutent.
 - **Les benchmarks publiés sont des mesures antérieures.** Les chiffres figurant dans [docs/benchmarks.md](docs/benchmarks.md) ne respectent pas encore toutes les règles de [docs/measuring.md](docs/measuring.md) : les exécutions LoCoMo ne comportent pas de jeu réservé, et le harnais d'évaluation ainsi que les sorties par question ne sont pas encore dans ce dépôt. De nouvelles exécutions suivant ces règles les remplaceront.

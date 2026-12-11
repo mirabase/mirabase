@@ -11650,7 +11650,7 @@ paths:
     post:
       operationId: Jobs_cancel
       summary: Cancel a job
-      description: "Planned: stop a tree job between chunks. Whether completed chunks stay or are undone is not decided yet."
+      description: "Stop a job and return it as `GET /v2/jobs/{job_id}` reads it afterwards. Calling it again, or on a job that already finished, returns the job unchanged, so a retry needs no `Idempotency-Key`. A processing job: queued stages of its version stop, a running stage stops at its next check, and an unfinished version ends `failed` with `error.code: cancelled` (`POST /v2/entries/{entry_id}/reprocess` starts it again); a version that already finished stays as it is, but its summary, classification, memory, and cue steps still queued or running stop (a side-stage job then reads `cancelled`). A `cleanup`, `purge`, or `projection` job returns 409 `conflict`. A tree job (`tjb_`): a queued one ends `failed` with `error.code: cancelled` at once; a running one stops before its next chunk, so the response may still say `running` and you poll the job; while a chunk is committing the request can return 409 `space_busy` with `Retry-After`, and a retry goes through. Chunks already done stay done, as when the job fails for another reason. A dream (`drm_`) returns 409 `conflict`; undo it with `POST /v2/memory/dreams/{dream_id}/undo`. A job you cannot read is 404; a viewer gets 403, and a member with a write root gets 403 `outside_write_root` for an Entry outside it. Needs `knowledge:write`."
       parameters:
         - name: job_id
           in: path
@@ -11659,7 +11659,6 @@ paths:
             $ref: "#/components/schemas/DevId"
         - $ref: "#/components/parameters/DevRequestHeaders.requestId"
         - $ref: "#/components/parameters/DevRequestHeaders.contractVersion"
-        - $ref: "#/components/parameters/DevWriteHeaders.idempotencyKey"
       responses:
         "200":
           description: The request has succeeded.
@@ -11871,7 +11870,8 @@ paths:
                 $ref: "#/components/schemas/DevErrorResponse"
       tags:
         - Jobs
-      x-mirabase-stage: planned
+      x-mirabase-capability: knowledge:write
+      x-mirabase-stage: live
   /v2/jobs/{job_id}/content-url:
     get:
       operationId: Transfers_archiveUrl
@@ -21178,7 +21178,7 @@ paths:
     patch:
       operationId: Spaces_update
       summary: Update a Space
-      description: Change a Space's name, description, or `external_id`; send at least one, and pass `null` to clear `description` or `external_id`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.
+      description: "Change a Space's name, description, `external_id`, or extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log."
       parameters:
         - name: space_id
           in: path
@@ -44140,6 +44140,125 @@ components:
             - $ref: "#/components/schemas/DevExplainPlan"
           description: "`context` and `answer` at `standard` and `deep`, when the deployment plans: how the planning step went."
       description: How the retrieval ran, when the request set `explain`.
+    DevExtractionAttribute:
+      type: object
+      required:
+        - name
+        - type
+      properties:
+        name:
+          type: string
+          pattern: ^[a-z][a-z0-9_]{0,39}$
+          description: Lower-case letters, digits and underscores, starting with a letter; at most 40 characters. Unique in the type.
+        type:
+          $ref: "#/components/schemas/DevExtractionAttributeType"
+        description:
+          type: string
+          maxLength: 200
+          description: What the attribute means. At most 200 characters.
+        enum:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 20
+          description: 'Only with `type: "string"`: the values the attribute may take, at most 20, each at most 60 characters.'
+        required:
+          type: boolean
+          description: When true, a memory without a valid value for this attribute does not get the type. Default false.
+      description: |-
+        One attribute of a fact type. A value is stored only when it has the declared type (and, with `enum`, is one of the
+        listed values); anything else the model returns is dropped.
+    DevExtractionAttributeType:
+      type: string
+      enum:
+        - string
+        - number
+        - integer
+        - boolean
+        - date
+      description: The type of an attribute value. `date` is a calendar date `YYYY-MM-DD` or an ISO 8601 date and time with an offset.
+    DevExtractionSettings:
+      type: object
+      properties:
+        instructions:
+          type: string
+          description: |-
+            Standing guidance about what to remember, what to leave out, and in how much detail. At most 2,000 characters and
+            about 800 tokens (three ASCII characters or one CJK character count as one). Control and invisible characters are
+            removed before it is stored. Only the Space's owner reads this field.
+        types:
+          type: array
+          items:
+            $ref: "#/components/schemas/DevExtractionType"
+          description: The Space's own fact types, at most 20, about 1,600 tokens together. Everyone who can read the Space reads them.
+      description: |-
+        What a Space tells memory extraction, for everything written to it by anyone. Nothing is set by default, and a
+        Space without settings is extracted exactly as before. The types are memory types: entities in the knowledge layer
+        are not classified by them.
+
+        The settings apply to content extracted after they are set: an Entry already extracted keeps its memories until it
+        is extracted again (a new version, `POST /v2/entries/{entry_id}/reprocess`). They guide which facts are extracted;
+        they cannot change the output format or drop the rule that every memory is supported by a quote from its source.
+    DevExtractionSettingsUpdate:
+      type: object
+      properties:
+        instructions:
+          anyOf:
+            - type: string
+            - type: "null"
+          minLength: 1
+          maxLength: 2000
+          description: |-
+            New instructions, or `null` to clear them. 1 to 2,000 characters; a value that is empty once invisible characters
+            and surrounding white space are removed returns 422 `validation_error`.
+        types:
+          anyOf:
+            - type: array
+              items:
+                $ref: "#/components/schemas/DevExtractionType"
+            - type: "null"
+          maxItems: 20
+          description: The new list of types, or `null` (or an empty list) to clear it.
+      description: |-
+        `extraction` in `PATCH /v2/spaces/{space_id}`. A key left out keeps what is stored; `null` clears that part.
+        `types` replaces the whole list.
+    DevExtractionType:
+      type: object
+      required:
+        - name
+        - description
+      properties:
+        name:
+          type: string
+          pattern: ^[a-z][a-z0-9_]{0,39}$
+          description: Lower-case letters, digits and underscores, starting with a letter; at most 40 characters. Unique in the Space.
+        description:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: What the type covers, for the model that extracts. 1 to 300 characters.
+        attributes:
+          type: array
+          items:
+            $ref: "#/components/schemas/DevExtractionAttribute"
+          maxItems: 10
+          description: The attributes of the type, at most 10.
+      description: |-
+        A fact type a Space defines. A memory extracted in the Space that fits the type carries its name in `custom_type`
+        and the values of its attributes in `attributes`. A memory that fits no type is kept without one.
+      examples:
+        - name: medication
+          description: A medicine the user takes or has been prescribed.
+          attributes:
+            - name: dose_mg
+              type: number
+            - name: frequency
+              type: string
+              enum:
+                - daily
+                - weekly
+                - as_needed
     DevFieldError:
       type: object
       required:
@@ -45534,7 +45653,9 @@ components:
       description: |-
         Where a job is. `queued`: waiting to start. `running`: in progress. `succeeded`: done; a processing job succeeds
         only once its version is `published` or `no_recallable_content`. `failed`: done without success; `error` says why.
-        `cancelled`: the service stopped a processing job before it finished; tree jobs and dreams never report it.
+        `cancelled`: a side stage of a processing job (summary, classification, memory) was stopped before it finished;
+        tree jobs and dreams never report it. A cancelled main chain or tree job reports `failed` with `error.code`
+        `cancelled` (`POST /v2/jobs/{job_id}/cancel`).
     DevKeyTokenControl:
       type: object
       required:
@@ -47431,6 +47552,26 @@ components:
             where the memory came from. `document`: a fact distilled from a file, a text or a web page. `conversation`: a fact
             distilled from a conversation. `direct`: a memory written directly, and account memory. Read only, worked out on
             each read; absent elsewhere.
+        custom_type:
+          type: string
+          description: |-
+            On `GET /v2/memories` and `GET /v2/memories/{memory_id}`, on an extracted memory that fits a fact type its Space
+            defines (`extraction.types` of the Space): the name of that type. Absent on every other memory. The memory keeps
+            the type it was given when it was extracted, also after the Space changes or removes the type, until its source is
+            extracted again. The memory a search hit or a context item carries (`memory`) and the memories of a search with
+            `output: "memories"` have the same two fields. Knowledge items and entities do not: read the memory by its id.
+        attributes:
+          type: object
+          unevaluatedProperties:
+            anyOf:
+              - type: string
+              - type: number
+                format: double
+              - type: boolean
+          description: |-
+            With `custom_type`: the values of the attributes that type declares, by attribute name. Only declared attributes
+            with a value of the declared type are here; absent when there are none. Credential-shaped string values are
+            masked like the statement.
       description: |-
         One shape for three sources: account memories, memories written as Entries, and facts distilled
         from Entries. `id` is not an Entry id unless the memory was written as an Entry. `pinned` only
@@ -49683,6 +49824,20 @@ components:
           allOf:
             - $ref: "#/components/schemas/DevReplacingMemory"
           description: The current value of the same attribute. Present exactly when a newer value ended this one.
+        custom_type:
+          type: string
+          description: |-
+            On a memory that fits a fact type its Space defines (`extraction.types` of the Space): the name of that type, as
+            on `GET /v2/memories/{memory_id}`. Absent otherwise.
+        attributes:
+          type: object
+          unevaluatedProperties:
+            anyOf:
+              - type: string
+              - type: number
+                format: double
+              - type: boolean
+          description: "With `custom_type`: the values of the attributes that type declares, by attribute name. Absent when there are none."
         sources:
           allOf:
             - $ref: "#/components/schemas/DevKnowledgeFactSources"
@@ -49849,6 +50004,20 @@ components:
           allOf:
             - $ref: "#/components/schemas/DevReplacingMemory"
           description: The current value of the same attribute. Present exactly when a newer value ended this one.
+        custom_type:
+          type: string
+          description: |-
+            On an extracted memory that fits a fact type its Space defines (`extraction.types` of the Space): the name of
+            that type, as on `GET /v2/memories/{memory_id}`. Absent otherwise.
+        attributes:
+          type: object
+          unevaluatedProperties:
+            anyOf:
+              - type: string
+              - type: number
+                format: double
+              - type: boolean
+          description: "With `custom_type`: the values of the attributes that type declares, by attribute name. Absent when there are none."
       description: |-
         A memory statement returned by a search with `output: "memories"`, with where it came from. When both a value and
         the value that replaced it are found, the current one comes first.
@@ -50247,6 +50416,13 @@ components:
           allOf:
             - $ref: "#/components/schemas/DevPath"
           description: Your own write root in this Space, as its path at the moment of reading. Absent when your writes are not limited.
+        extraction:
+          allOf:
+            - $ref: "#/components/schemas/DevExtractionSettings"
+          description: |-
+            The Space's extraction settings: standing instructions for memory extraction and the Space's own fact types.
+            The owner reads both. Everyone else who can read the Space reads `types` only, never `instructions`. Absent when
+            there is nothing for you to read; nothing is set by default. Set with `PATCH /v2/spaces/{space_id}` (owner only).
         created_at:
           type: string
           format: date-time
@@ -50254,7 +50430,7 @@ components:
         updated_at:
           type: string
           format: date-time
-          description: When its name, description, or `external_id` last changed.
+          description: When its name, description, `external_id`, or extraction settings last changed.
       description: |-
         A Space keeps one end user's or one project's files, Entries, and memories apart from the rest of the account.
         The view also reports the caller's own role in it and the caller's read and write roots.
@@ -51586,7 +51762,14 @@ components:
           description: |-
             A new `external_id`, 1 to 256 characters, or `null` to clear it. A value already in use returns 409
             `space_external_id_taken`.
-      description: At least one field is required. `null` clears the description or the `external_id`.
+        extraction:
+          anyOf:
+            - $ref: "#/components/schemas/DevExtractionSettingsUpdate"
+            - type: "null"
+          description: |-
+            The Space's extraction settings, or `null` to clear them all. Only the Space's owner can send this key: anyone
+            else gets 403 `forbidden`. A value outside the limits returns 422 `validation_error`.
+      description: At least one field is required. `null` clears the description, the `external_id`, or the extraction settings.
     DevUpdateVersionMessageRequest:
       type: object
       required:

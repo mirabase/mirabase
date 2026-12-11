@@ -13,6 +13,7 @@ import {
 } from '@mirabase/document-parsing'
 import { OcrCapabilityResultSchema } from './recognition-schemas/ocr.js'
 import { meterPluginCall, pluginModel } from "./registry/metered.js"
+import { fileParserRegistry, type FileParserMatch } from "./registry/file-parsers.js"
 import { providerRegistries } from "./registry/ports.js"
 import { unknownProviderMessage, type ProviderRegistry } from "./registry/registry.js"
 import { RawAsrSchema } from './recognition-schemas/asr.js'
@@ -394,7 +395,34 @@ function normalizedMime(mime: string): string {
   return (mime.split(";")[0] ?? "").trim().toLowerCase()
 }
 
+/**
+ * The plugin parser that claims this file, or `undefined`, which is every file when no plugin is loaded. Every place
+ * that asks (classification, the upload check, the fresh-text buffer, the extraction worker call) asks here.
+ *
+ * The extension of the name decides first. The declared media type is consulted only when that extension is not a
+ * built-in format: the type is whatever the caller sent, and `scan.pdf` uploaded as `text/calendar` is still a PDF.
+ * Without this a plugin's media type claim would take built-in files away from their parsers, which registration
+ * forbids (`builtInFormatOf`).
+ */
+export function pluginParserFor(filename: string, mime: string): FileParserMatch | undefined {
+  if (fileParserRegistry.empty) return undefined
+  const ext = extname(filename).toLowerCase()
+  const byName = fileParserRegistry.byExtension(ext)
+  if (byName !== undefined) return byName
+  const byType = fileParserRegistry.byMediaType(normalizedMime(mime))
+  if (byType === undefined) return undefined
+  return ext !== "" && builtInFormatOf(ext) !== undefined ? undefined : byType
+}
+
 export function classifyFile(filename: string, mime: string, env: EnvMap = process.env): FileModality {
+  // A file a plugin parser claims is text-modality: the parse stage hands it to the plugin (`plugin-parser.ts`).
+  // A claim never covers a built-in format (`pluginParserFor`), so this takes nothing from the rules below; with no
+  // plugin loaded it is one size check.
+  if (pluginParserFor(filename, mime) !== undefined) return "text"
+  return classifyBuiltIn(filename, mime, env)
+}
+
+function classifyBuiltIn(filename: string, mime: string, env: EnvMap): FileModality {
   const ext = extname(filename).toLowerCase()
   const type = normalizedMime(mime)
   if (legacyOfficeEnabled(env) && classifyLegacyOffice(filename, mime) !== undefined) return "office"
@@ -458,6 +486,9 @@ export function classifyFilePayload(file: FilePayload, env: EnvMap = process.env
   const modality = classifyFile(file.filename, file.mime, env)
   if (modality === "audio" && detectVideoBytes(file.bytes) !== undefined) return "video"
   if (modality !== "text" || !GENERIC_MIME.has(normalizedMime(file.mime))) return modality
+  // Claimed by a plugin parser (through its extension: a generic type claims nothing): the plugin reads the bytes,
+  // they are not sniffed.
+  if (pluginParserFor(file.filename, file.mime) !== undefined) return modality
   const sniffed = sniffModality(file.bytes)
   return sniffed === "audio" && detectVideoBytes(file.bytes) !== undefined ? "video" : sniffed ?? modality
 }
@@ -518,6 +549,41 @@ export function declaredTypeMismatch(file: FilePayload, env: EnvMap = process.en
     return MODALITY_LABELS[sniffed]
   }
   if (sniffed === undefined && BINARY_MODALITIES.has(declared) && startsWithMarkup(file.bytes)) return "web page or XML text"
+  return undefined
+}
+
+/** Text-modality formats the plain-text parser reads as they are; the structured ones are asked from their modules. */
+const PLAIN_TEXT_EXT: ReadonlySet<string> = new Set([".txt", ".text", ".md", ".markdown"])
+const PLAIN_TEXT_MIME: ReadonlySet<string> = new Set(["text/plain", "text/markdown", "text/x-markdown", "application/vnd.mirabase.note+json"])
+
+/**
+ * Names the built-in format an extension (`".pdf"`) or media type (`"application/pdf"`) belongs to, or `undefined`
+ * when no built-in parser recognizes it. A plugin parser may claim only what this returns `undefined` for
+ * (`registry/plugins.ts`): a plugin adds formats and never replaces a built-in parser. Formats behind a flag (legacy
+ * Office) count as built in whether or not the flag is on, so turning the flag on later cannot collide with a plugin.
+ *
+ * "Built in" is narrower than "readable": any file that is not binary is read as plain text by default, and of those
+ * only the names in `PLAIN_TEXT_EXT` and `PLAIN_TEXT_MIME` are reserved. `.json`, `.xml`, `.yaml`, `.py`, `.log`,
+ * `application/json` and the like return `undefined` here and a plugin may claim them; the plugin then reads those
+ * files instead of the plain-text reader.
+ */
+export function builtInFormatOf(claim: string): string | undefined {
+  const isExtension = claim.startsWith(".")
+  const filename = isExtension ? `file${claim}` : "file"
+  const mime = isExtension ? "" : claim
+  const probe = { filename, mime }
+  if (classifyLegacyOffice(filename, mime) !== undefined) return "office"
+  const modality = classifyBuiltIn(filename, mime, {})
+  if (modality !== "text") return modality
+  if (isSvgFile(probe)) return "svg"
+  if (isMhtmlFile(probe)) return "mhtml"
+  if (isHtmlFile(probe)) return "html"
+  if (isXmind(probe)) return "xmind"
+  const table = delimitedFormat(probe)
+  if (table !== undefined) return table
+  const subtitle = subtitleFormat(probe)
+  if (subtitle !== undefined) return subtitle
+  if (isExtension ? PLAIN_TEXT_EXT.has(claim) : PLAIN_TEXT_MIME.has(claim)) return "text"
   return undefined
 }
 
@@ -582,7 +648,7 @@ export function isSupportedUpload(
   }
   if (allowlist.some((rule) => matchesMediaTypePattern(type, rule.pattern))) return true
   const modality = classifyFile(fileName, mediaType, env)
-  if (modality === "text") return (subtitleFormat({ filename: fileName, mime: mediaType }) !== undefined || isXmind({ filename: fileName, mime: mediaType }) || delimitedFormat({ filename: fileName, mime: mediaType }) !== undefined) && allowlist.some((rule) => rule.modality === "text")
+  if (modality === "text") return (subtitleFormat({ filename: fileName, mime: mediaType }) !== undefined || isXmind({ filename: fileName, mime: mediaType }) || delimitedFormat({ filename: fileName, mime: mediaType }) !== undefined || pluginParserFor(fileName, mediaType) !== undefined) && allowlist.some((rule) => rule.modality === "text")
   return allowlist.some((rule) => rule.modality === modality)
 }
 
@@ -753,7 +819,7 @@ function firstOfficeHeading(markdown: string): string | undefined {
  * permanent `document_too_large`, rejected before anything is stored and before the synchronous HTML extraction can
  * block the event loop and the lease heartbeat.
  */
-function assertWithinContentLimit(file: FilePayload, text: string, kind: string): void {
+export function assertWithinContentLimit(file: FilePayload, text: string, kind: string): void {
   if (text.length <= CONTENT_MAX_CHARS) return
   throw new PermanentProcessingError(
     `document_too_large: ${kind} ${file.filename} has ${text.length} characters after decoding, limit is ${CONTENT_MAX_CHARS}; split it into smaller documents`,

@@ -13,7 +13,7 @@ import { AuthBoundaryError, type AuthContext } from "../../access/auth/index.js"
 import { spaceWriteTransaction } from "../space-write-transaction.js"
 import { jobAuth } from "./auth.js"
 import {
-  attemptsExhausted, claimTreeJob, finishJob, lockLeasedJob, requeueJob, TREE_JOB_MAX_ATTEMPTS, TreeJobLeaseLost,
+  attemptsExhausted, claimTreeJob, finishJob, lockLeasedJob, requeueJob, TREE_JOB_MAX_ATTEMPTS, TreeJobLeaseLost, treeJobCancelRequested,
   type LeasedTreeJob, type TreeJobKind, type TreeJobRow,
 } from "../../tree-jobs/store.js"
 
@@ -174,6 +174,13 @@ async function runJobChunks(
       // Shutdown: put the job back on the queue so another executor need not wait for the lease to expire. Not counted
       // as a failure.
       await requeueJob(withEngineTenant(engine, job.tenant).db, job, { delaySeconds: 0, refund: true })
+      return
+    }
+    // `POST /v2/jobs/{job_id}/cancel` on a running job: stop before the next chunk. Committed chunks stay, as on any
+    // other failure. Also covers a job requeued (backoff, shutdown) after the request.
+    if (await treeJobCancelRequested(withEngineTenant(engine, job.tenant).db, job)) {
+      await finishJob(withEngineTenant(engine, job.tenant).db, job, { status: "failed", code: "cancelled" })
+      log.info("tree_job.cancelled", { job_id: job.id, kind: job.kind, chunks: chunk - 1 })
       return
     }
     let step: ChunkStep

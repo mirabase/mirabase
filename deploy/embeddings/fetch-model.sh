@@ -11,8 +11,9 @@
 # of this file, because a chart can only read files in its own folder).
 #
 # Sources: the pinned copies in MODEL_SOURCES, tried in order (Hugging Face, then ModelScope). A source that fails, or
-# that stays under 100 KiB/s for a minute while another is left to try, hands over to the next one, and the partial
-# file carries over: every source serves the same bytes, and the checksum decides. MIRABASE_EMBED_MODEL_URL (MODEL_URL
+# that stays under 500 KiB/s for a minute while another is left to try, hands over to the next one, and the partial
+# file carries over: every source serves the same bytes, and the checksum decides. When the last one fails too, a
+# source that was only slow (it delivered bytes) finishes the file without the speed limit. MIRABASE_EMBED_MODEL_URL (MODEL_URL
 # here) replaces the list with one address of your own, a mirror for example; the checksum is still enforced. Or copy
 # the file into the volume yourself.
 set -eu
@@ -93,6 +94,8 @@ set -f
 # shellcheck disable=SC2086 # split on purpose: one address per word
 set -- ${MODEL_URL:-${MODEL_SOURCES:-}}
 set +f
+part_size() { if [ -f "$file.part" ]; then stat -c %s "$file.part"; else echo 0; fi; }
+slow=
 if [ "$#" -eq 0 ]; then
   echo "no source for the embedding model: MODEL_SOURCES is empty" >&2
   exit 1
@@ -101,10 +104,29 @@ while [ "$#" -gt 0 ]; do
   url=$1
   shift
   if [ "$#" -gt 0 ]; then
-    fetch "$url" 2 --speed-limit 102400 --speed-time 60 && break
+    # No retries while another source is left, and "slow" means under 500 KiB/s (the 609 MiB would take over 20
+    # minutes): a source that is slow now stays slow, curl counts "too slow" as an error it retries, and the partial file
+    # carries over. With two retries and 100 KiB/s, a first start in mainland China spent 7 minutes on Hugging Face at
+    # about 100 KiB/s before ModelScope delivered the whole file in 34 seconds.
+    before=$(part_size)
+    fetch "$url" 0 --speed-limit 512000 --speed-time 60 && break
+    # A source that delivered bytes, only slowly, is kept for the end: where it is the only one reachable, dropping it
+    # for good would leave each start with a minute of progress.
+    [ "$(part_size)" -gt "$before" ] && slow="$slow $url"
     echo "that source failed or was too slow; trying the next one"
   else
     fetch "$url" 5 && break
+    finished=no
+    set -f
+    for again in $slow; do
+      echo "trying ${again%%\?*} again, without the speed limit"
+      if fetch "$again" 5; then
+        finished=yes
+        break
+      fi
+    done
+    set +f
+    [ "$finished" = yes ] && break
     if [ "${FETCH_ALWAYS:-}" = 1 ]; then
       # The Helm chart: Kubernetes starts this container again by itself, and the chart has settings of its own.
       echo "the download failed; the pod tries again by itself and continues the partial file in its volume claim. Without access to these addresses, set embeddings.modelUrl to a mirror of the same file, or turn embeddings.enabled off and name another embedder in config (docs/troubleshooting.md)" >&2

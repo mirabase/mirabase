@@ -1,0 +1,17 @@
+{
+  "name": "__PLUGIN_NAME__",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "plugin.mjs",
+  "scripts": {
+    "check": "mirabase-plugin check plugin.mjs --conformance",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@mirabase/plugin-api": "__PLUGIN_API__"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

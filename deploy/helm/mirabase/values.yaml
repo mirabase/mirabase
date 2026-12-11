@@ -73,6 +73,17 @@ config:
   MIRABASE_DEVELOPER_SPACE_STORAGE_BYTES: "0"
   MIRABASE_DEVELOPER_TENANT_WRITES_PER_MONTH: "0"
   MIRABASE_DEVELOPER_SPACE_WRITES_PER_MONTH: "0"
+  # The optional layers Mirabase Cloud runs: the knowledge map, relations between memories, the profile of a Space,
+  # task records, memories carried next to the passages they came from, and memory dreaming (consolidation with no
+  # model call; its model-judged stage, MIRABASE_MEMORY_DREAM_D4, stays off). None needs a model of its own. Turn one
+  # off with "off" (`--set config.MIRABASE_KNOWLEDGE_MAP=off`). One more calls the chat model and stays off until you
+  # have one: MIRABASE_KNOWLEDGE_TOPICS (docs/configuration.md, "Optional layers").
+  MIRABASE_KNOWLEDGE_MAP: "on"
+  MIRABASE_MEMORY_LINKING: "on"
+  MIRABASE_MEMORY_PROFILE: "on"
+  MIRABASE_EXPERIENCE: "on"
+  MIRABASE_MEMORY_EVIDENCE: "on"
+  MIRABASE_MEMORY_DREAMING: "on"
 
 # The public URL clients reach the API at (also written into /llms.txt and error links).
 publicBaseUrl: ""
@@ -158,6 +169,23 @@ ingress:
 networkPolicy:
   enabled: false
   from: []
+
+# Prometheus Operator objects (docs/monitoring.md). Both need the operator's custom resources in the cluster.
+# `podMonitor` scrapes /metrics on the API and worker pods with the operator key (MIRABASE_API_KEY in the runtime
+# Secret); `prometheusRule` installs the alerting rules of deploy/monitoring/prometheus/mirabase-alerts.yaml. Most
+# operator installations select these objects by a label (for example `release: prometheus`): put it in `labels`.
+# With networkPolicy.enabled, `scrapeFrom` lists the peers allowed to scrape (for example the monitoring namespace):
+# the worker pods otherwise take no connections at all, and the API pods only those of networkPolicy.from. It must not
+# be empty when both networkPolicy.enabled and podMonitor.enabled are set: rendering stops with an error instead.
+metrics:
+  podMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+  prometheusRule:
+    enabled: false
+    labels: {}
+  scrapeFrom: []
 
 serviceAccount:
   create: true

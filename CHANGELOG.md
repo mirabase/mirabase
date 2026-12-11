@@ -23,7 +23,79 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Migrations
+
+Migration core/5 (`extraction-settings`) adds a nullable `extraction_settings` column to `collections` and nullable `custom_type` and `custom_attributes` columns to `facts`. It is backward compatible: a rolling upgrade works, and `node dist/migrate.js` runs it.
+
+Migration core/6 (`history-retention`) adds a nullable `cancel_requested_at` column to `tree_jobs` and builds two indexes concurrently, `job_runs (finished_at)` and `recall_traces (created_at)`. It is backward compatible.
+
+Migration core/7 (`job-run-retention`) rewrites the `protect_job_run()` trigger function so that the history retention sweep may delete job runs that finished more than a day ago and lie outside the retention window. It is **not** backward compatible: stop the engine processes, run `node dist/migrate.js`, then start the new version.
+
 ### Added
+
+- Plugins can add MCP tools: `api.mcpTool.register(tool)` in the module loaded with `MIRABASE_PROVIDER_PLUGINS`. A
+  tool's `run` receives only a `forward` function that sends a request to `/v2` as the caller of the tool, so a tool
+  can read and change exactly what its caller's key can. Plugin tools are listed on `/mcp` after the built-in ones,
+  have a token budget of their own (500 tokens a tool with its output schema, 2,500 in all, at most 16) and are not part of the API
+  description. Self-hosted only; see [Add a tool from a plugin](docs/develop.md#add-a-tool-from-a-plugin).
+- `packages/plugin-api` (`@mirabase/plugin-api`): the plugin interface as a package without dependencies, with the
+  conformance kit and `mirabase-plugin check`, which checks a plugin file without an engine.
+  `templates/create-mirabase-plugin` scaffolds a plugin project. Neither is on npm yet; see
+  [Package a plugin](docs/develop.md#package-a-plugin).
+- File parser plugins. A plugin loaded with `MIRABASE_PROVIDER_PLUGINS` can register a parser for a text-like file
+  type by extension or media type (`api.parser.register`). The parser runs in the extraction worker thread under the
+  built-in parsers' time and memory budget; built-in formats cannot be claimed, and a file with a built-in extension
+  is not matched by its declared media type. Example: an iCalendar (`.ics`) parser
+  ([docs/develop.md](docs/develop.md#add-a-file-parser)).
+- Processing hooks. `api.hooks.register` adds `beforeIngest` (keep, replace or reject the parsed text of a version,
+  and replace its title, before anything is derived from it) and `afterRetrieve` (drop or rewrite the results of a context pack after the
+  permission re-check; it cannot add one). Both fail closed. Example: a redaction hook for e-mail addresses and
+  phone numbers ([docs/providers.md](docs/providers.md#hooks)). New processing failure codes `ingest_rejected`,
+  `parser_plugin_failed` and `hook_failed`. With no plugin loaded nothing changes; the hosted service loads no
+  plugins. Memories written with `POST /v2/memories`, lifecycle imports, search results and file reads are not
+  covered by hooks yet.
+- The engine's conformance kit checks parsers and hooks: `checkFileParser`, `checkBeforeIngestHook`,
+  `checkAfterRetrieveHook` (exported from `adapters/registry/plugin-api.ts`; not in `@mirabase/plugin-api` yet).
+- `./scripts/self-host.sh agent` connects an agent in one command: it issues the agent's own key, limited to one Space
+  (`--space default` or a repository's `ext:<name>`, `--read-only`, `--name`), keeps it in `~/.config/mirabase/`
+  (mode 600, never printed) and prints the MCP lines for Claude Code, Codex and every client on the machine. The
+  agent, its Space and its key appear in the console. `./scripts/self-host.sh console` opens the console
+  (`mirabase web --open`) with the stack's address and root key. Both take `--starter`.
+- The installer checks the port before it downloads anything, and the free disk before a new install or an upgrade
+  (a start of an install already in place needs no new room), downloads the embedding model and the other images
+  while it pulls the engine image, tries a pull that stops twice more (finished layers are kept; an image that is not
+  published is not tried again), and, without a terminal, prints the pull's progress every minute. The checks of local
+  ports and of the local API bypass a proxy set in the shell (`http_proxy`), which would otherwise answer for
+  127.0.0.1. A start that fails runs `doctor --starter`. A
+  `MIRABASE_PORT` given to the installer is kept in `.env`. It ends with the commands that connect an agent and open
+  the console.
+- `doctor` says when the embedding model download failed (it reported `embed-model finished` whatever its exit code)
+  and what to do, says which service is only waiting for another, and checks the console's CLI and the agent's key in
+  `~/.config/mirabase/agent.env` (accepted, for this server, private), with or without quotes around the values.
+  When `agent` fails after the agent was created, it revokes the key it issued and clears the agent's capabilities.
+- A self-hosted install runs the optional layers Mirabase Cloud runs. The starter, the one-machine stack, the Helm
+  chart and the AWS template turn on the knowledge layer, relations between memories, the profile of a Space, task
+  records, memories next to their passages and memory dreaming (`MIRABASE_KNOWLEDGE_MAP`, `MIRABASE_MEMORY_LINKING`,
+  `MIRABASE_MEMORY_PROFILE`, `MIRABASE_EXPERIENCE`, `MIRABASE_MEMORY_EVIDENCE`, `MIRABASE_MEMORY_DREAMING`); each can be
+  set to `off`. Dreaming makes no model call unless `MIRABASE_MEMORY_DREAM_D4` is also on, which stays off. The model
+  setup (`./scripts/self-host.sh models`, `./scripts/setup-models.sh`) adds knowledge topics after a real chat model has
+  passed its check. An existing one-machine install gets the layers its `engine.env` does not
+  name on the next `./scripts/self-host.sh up` (or `upgrade-env`); a line you set is never changed.
+  See [Optional layers](docs/configuration.md#optional-layers).
+- `mirabase web` run inside the checkout of a one-machine stack without `MIRABASE_API_KEY` uses `.self-host/root-key.json` (private files only; the path
+  is printed, never the key).
+- The console has a **Connected agents** page for agents that use API keys, in `mirabase web` and on Mirabase Cloud:
+  each agent with its Spaces, role, write mode, keys and the client it last used. In `mirabase web` you can set an
+  agent read-only, require review of its writes, add or remove a Space and disconnect it, and the page lists the
+  agent applications configured on this computer. "Connect an agent" now takes several Spaces and offers
+  "Read and write with review" ([Connected agents](docs/mcp.md#see-and-change-what-an-agent-reaches)).
+- A Space's extraction settings: `extraction` on `PATCH /v2/spaces/{id}` takes standing `instructions` for memory
+  extraction (up to 2,000 characters) and up to 20 custom memory `types`, each with a name, a description and
+  optional typed attributes. A memory extracted with a type carries `custom_type` and `attributes` on
+  `GET /v2/memories`, on the `memory` of a search hit or a context item, and on the `memories` of a search with
+  `output: "memories"`. Nothing is set by default and extraction is then unchanged. Only the Space owner sets the
+  settings; other members of the Space read the types, never the instructions. The types are memory types: entities
+  are not classified by them. See [Core concepts](docs/concepts.md#extraction-settings). In the SDKs: `spaces.update(id, { extraction })`.
 
 - `docs/components.json` lists the components of Mirabase (the three layers, the context compiler, the API, the
   clients, self-hosting) with their code, labels and guides. The Engineering Overview at
@@ -41,11 +113,20 @@ Template for each release. Keep the headings in this order and leave out the emp
 ### Changed
 
 - The memory graph's third layout is called Grid (it was Overview), in the console and in the README.
+- The self-hosting docs describe the local console as it now is: Connected agents with each agent's Spaces, API keys, Space access, Members and Reviews, with only sign-in and billing left to Mirabase Cloud. The self-hosting page (also on mirabase.io) shows `self-host.sh agent` and `self-host.sh console`, and connects LM Studio as well as Ollama. Every README translation has the agent and console step. The Docker Hub copy of the image is named only for releases whose notes list it.
 - The README opens with the Quickstart: the choice between self-hosting and Mirabase Cloud, and a setup prompt for
   any coding agent that can run shell commands. Contents is a nested outline.
 
 ### Fixed
 
+- The installer says before it pulls the engine image (about 600 MB) and shows Docker's progress on a terminal; it
+  used to stay silent for as long as the pull took, which on a slow network is many minutes. It also names the
+  command that shows the embedding model download. The documentation gives the download size instead of "about a
+  minute".
+- The embedding model download moves to the next source after one minute under 500 KiB/s, without retrying the slow
+  one. It used to wait for under 100 KiB/s and retry twice: in one first start that was 7 minutes on a slow source
+  before the next one delivered the file in 34 seconds. When the last source fails too, a source that was only slow
+  finishes the file without the speed limit.
 - A model server that refuses `response_format` gets the request again without it, instead of failing every memory
   extraction.
 - A `<think>` block at the start of a reply, which LM Studio and other local servers send inline, no longer ends up

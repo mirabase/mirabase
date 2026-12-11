@@ -5,6 +5,8 @@ import { parseEbook } from "./ebook.js"
 import { parseEmailFile } from "./email.js"
 import { extractArticle, extractCoverUrl, extractPageText } from "./extract-article.js"
 import { isHtmlFile, parseHtmlFile, parseOoxmlFile, parseTextFile } from "./parsers.js"
+import { runPluginParser } from "./plugin-parser.js"
+import type { PluginParserCall } from "./registry/file-parsers.js"
 import { sanitizeStyledSnapshot } from "./styled-snapshot.js"
 
 const pdfText = createPdfTextExtractor()
@@ -18,7 +20,8 @@ const pdfText = createPdfTextExtractor()
  * The call sites (found mechanically by that test, listed in the commit that introduced this file):
  * - `ooxmlFile`: `.docx`/`.pptx`/`.xlsx` after any legacy conversion (`stage-parse.ts` office, `write-deduplication.ts`).
  * - `textFile`: text-modality files: plain text, CSV/TSV, XMind, subtitles, SVG, MHTML, HTML (`stage-parse.ts` text,
- *   `write-deduplication.ts`).
+ *   `write-deduplication.ts`). A file a plugin parser claims arrives with `plugin` set and is parsed by that parser
+ *   (`plugin-parser.ts`), in this thread like the built-in ones.
  * - `ebook`, `email`: `stage-parse.ts`, `write-deduplication.ts`.
  * - `article`: web pages, the clipped DOM and the self-fetched page (`parsers.ts` `parseUrl`).
  * - `pageText`: the visible text of a page whose article could not be extracted (`parsers.ts` `parseUrl`).
@@ -29,7 +32,8 @@ const pdfText = createPdfTextExtractor()
  */
 export const EXTRACTION_TASKS = {
   ooxmlFile: (file: FilePayload) => parseOoxmlFile(file),
-  textFile: (file: FilePayload) => (isHtmlFile(file) ? parseHtmlFile(file) : parseTextFile(file)),
+  textFile: (file: FilePayload, plugin?: PluginParserCall) =>
+    plugin !== undefined ? runPluginParser(file, plugin) : isHtmlFile(file) ? parseHtmlFile(file) : parseTextFile(file),
   ebook: (file: FilePayload) => parseEbook(file),
   email: (file: FilePayload) => parseEmailFile(file),
   article: (html: string, url: string) => extractArticle(html, url),

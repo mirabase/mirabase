@@ -1,0 +1,46 @@
+{{- /*
+Prometheus Operator objects, both off by default. The PodMonitor scrapes /metrics on the API and worker pods with the
+operator key (MIRABASE_API_KEY in the runtime Secret); the PrometheusRule carries files/mirabase-alerts.yaml, a copy of
+deploy/monitoring/prometheus/mirabase-alerts.yaml. docs/monitoring.md explains both.
+*/ -}}
+{{- if .Values.metrics.podMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "mirabase.fullname" . }}
+  labels:
+    {{- include "mirabase.labels" . | nindent 4 }}
+    {{- with .Values.metrics.podMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [api, worker] }
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.metrics.podMonitor.interval }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ include "mirabase.secretName" . }}
+          key: MIRABASE_API_KEY
+{{- end }}
+{{- if .Values.metrics.prometheusRule.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "mirabase.fullname" . }}
+  labels:
+    {{- include "mirabase.labels" . | nindent 4 }}
+    {{- with .Values.metrics.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- $rules := .Files.Get "files/mirabase-alerts.yaml" | fromYaml }}
+  groups:
+    {{- toYaml $rules.groups | nindent 4 }}
+{{- end }}

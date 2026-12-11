@@ -1047,8 +1047,19 @@ class NotLive(Base):
         self.assertEqual(self.server.to("POST", merge)[0].headers["Prefer"], "respond-async")
         self.assertEqual(self.server.to("POST", tree)[0].headers["Prefer"], "respond-async")
         self.assertEqual(json.loads(self.server.to("POST", tree)[0].body), {"operations": [{"op": "delete", "path": "/big", "recursive": True}]})
-        with self.assertRaises(MirabaseError):
+        with self.assertRaises(MirabaseError) as missing:
             mb.jobs.cancel("tjb_2")
+        self.assertFalse(missing.exception.not_live)
+
+    def test_jobs_cancel_posts_and_returns_the_job(self) -> None:
+        self.server.route(
+            "POST", "/v2/jobs/tjb_3/cancel",
+            {"json": {"id": "tjb_3", "kind": "tree", "status": "running", "stage": "tree.copy"}},
+        )
+        job = self.client().jobs.cancel("tjb_3")
+        self.assertEqual(job["status"], "running")
+        sent = self.server.to("POST", "/v2/jobs/tjb_3/cancel")[0]
+        self.assertNotIn("Idempotency-Key", sent.headers)
 
     def test_jobs_wait_polls_until_the_job_settles(self) -> None:
         self.server.queue("GET", "/v2/jobs/job_1", {"json": {"id": "job_1", "status": "queued", "stage": "parse"}})

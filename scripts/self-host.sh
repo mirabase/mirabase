@@ -7,16 +7,25 @@
 #                                        # summary and a memory extraction by the configured model)
 #   ./scripts/self-host.sh backup        # database, originals, vector index and .self-host/ into backup/<name>
 #   ./scripts/self-host.sh restore DIR   # put a backup back (on this machine or a new one)
+#   ./scripts/self-host.sh reindex       # rebuild the vector index from the main database (after a lost or restored index)
 #   ./scripts/self-host.sh init          # only write .self-host/: secrets, certificates, database roles (idempotent)
+#   ./scripts/self-host.sh upgrade-env   # add the optional layers Mirabase Cloud runs to an engine.env written before
+#                                        # they were defaults (`up` does this too); a line you set is never changed
 #   ./scripts/self-host.sh rotate-certs  # a new certificate for the object store and the vector index
 #   ./scripts/self-host.sh env           # print the files and the variables they set (values hidden)
 #   eval "$(./scripts/self-host.sh client-env)"   # load MIRABASE_API_URL and the root key into this shell
+#   ./scripts/self-host.sh console       # open the console in the browser (`mirabase web`, with the root key)
+#   ./scripts/self-host.sh agent         # connect an agent: its own key, limited to one Space, kept in
+#                                        # ~/.config/mirabase/; prints the MCP lines for the clients
+#                                        # (--name NAME, --space SPACE, --read-only)
 #
-# `doctor`, `backup` and `restore` take `--starter` to act on the starter (compose.quickstart.yml) instead.
+# `doctor`, `backup`, `restore`, `console` and `agent` take `--starter` to act on the starter (compose.quickstart.yml)
+# instead.
 #
 # `init` never overwrites an existing file: the secrets must stay the same for the life of the data. In particular
 # MIRABASE_OBJECT_STORE_KEY_SECRET derives object names, so a new one would orphan every stored file. Model settings
 # are at the end of `.self-host/engine.env`; `models` writes them, and docs/configuration.md explains each.
+# The one addition to an existing engine.env, by `up` and `upgrade-env`: optional layers the file does not name.
 # The one file rewritten on every run is `.self-host/embed.env`: a copy of engine.env's two embedding settings.
 #
 # Settings read from `.env` at the repository root (Compose reads that file on every command, and so does this script):
@@ -233,6 +242,45 @@ not help. Run 'rotate-certs --authority' (clients must then trust the new .self-
   say "restart the services that read it: docker compose$profile up -d --force-recreate $(cert_readers "$authority") && docker compose$profile up -d --wait"
 }
 
+# ---- the optional layers ----------------------------------------------------------------------------------------------
+
+# The optional layers Mirabase Cloud runs that need no model of their own. `init` writes them into a new engine.env.
+CLOUD_LAYERS="MIRABASE_KNOWLEDGE_MAP MIRABASE_MEMORY_LINKING MIRABASE_MEMORY_PROFILE MIRABASE_EXPERIENCE MIRABASE_MEMORY_EVIDENCE MIRABASE_MEMORY_DREAMING"
+
+cloud_layers() {
+  # Appends each layer that engine.env does not name, as `on`, and says which. A line that names one is the operator's
+  # and stays as it is, whatever its value, and so does one that is commented out. Running it again adds nothing.
+  local file="$DIR/engine.env" name added=""
+  [ -f "$file" ] || return 0
+  for name in $CLOUD_LAYERS; do
+    grep -Eq "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?$name=" "$file" || added="$added $name"
+  done
+  [ -n "$added" ] || return 0
+  {
+    # A file whose last line has no line break: the first new line must not join it.
+    [ -z "$(tail -c 1 "$file")" ] || echo
+    echo
+    echo "# Optional layers that Mirabase Cloud runs, added by scripts/self-host.sh. Set one to \`off\` to turn it off"
+    echo "# (docs/configuration.md, \"Optional layers\")."
+    for name in $added; do echo "$name=on"; done
+  } >>"$file"
+  chmod 600 "$file"
+  say "added to .self-host/engine.env, as on Mirabase Cloud (set one to off to turn it off):"
+  for name in $added; do echo "  $name=on"; done
+}
+
+upgrade_env() {
+  [ -f "$DIR/engine.env" ] || die "no .self-host/engine.env yet; run './scripts/self-host.sh up' first"
+  local before
+  before=$(cksum <"$DIR/engine.env")
+  cloud_layers
+  if [ "$before" = "$(cksum <"$DIR/engine.env")" ]; then
+    say "nothing to add: .self-host/engine.env names every optional layer already"
+  else
+    say "apply it with: ./scripts/self-host.sh up"
+  fi
+}
+
 # ---- init -------------------------------------------------------------------------------------------------------------
 
 init() {
@@ -410,6 +458,18 @@ NODE_EXTRA_CA_CERTS=/certs/ca.crt
 MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS=10
 MIRABASE_AUTO_DISTILL_DELAY_SECONDS=30
 
+# The optional layers Mirabase Cloud runs, on here too. None needs a model of its own: memory dreaming consolidates
+# without a model call (its model-judged stage, MIRABASE_MEMORY_DREAM_D4, stays off), MIRABASE_MEMORY_EVIDENCE has the
+# chat model, once you configure one, read a long conversation window by window, and the rest make no model call. Set
+# one to \`off\` to turn it off (docs/configuration.md, "Optional layers"). One more layer calls the chat model and is
+# added by \`./scripts/self-host.sh models\` once a model has passed its check: MIRABASE_KNOWLEDGE_TOPICS.
+MIRABASE_KNOWLEDGE_MAP=on
+MIRABASE_MEMORY_LINKING=on
+MIRABASE_MEMORY_PROFILE=on
+MIRABASE_EXPERIENCE=on
+MIRABASE_MEMORY_EVIDENCE=on
+MIRABASE_MEMORY_DREAMING=on
+
 # Models. \`./scripts/self-host.sh models\` writes this part and checks it live; docs/configuration.md explains it.
 #
 # Embeddings: the bundled model (the \`embeddings\` service: Qwen3-Embedding-0.6B on the CPU, 1024 dimensions), so
@@ -458,7 +518,7 @@ port_free_or_ours() {
   # 127.0.0.1:<port>, before Compose stops halfway with "port is already allocated".
   local port=$1 service=$2 variable=$3 rc=0
   [ -z "$(compose ps -q "$service" 2>/dev/null)" ] || return 0
-  curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$port/" || rc=$?
+  curl -s --noproxy '*' -o /dev/null --max-time 2 "http://127.0.0.1:$port/" || rc=$?
   [ "$rc" -eq 7 ] && return 0   # 7: nothing listens there
   local who="" hint="put $variable=<free port> in .env at the repository root and run 'up' again"
   [ "$variable" = MIRABASE_PORT ] && who=" (the starter? 'docker compose -f compose.quickstart.yml down' stops it)"
@@ -475,7 +535,7 @@ api_status() {
   # api_status <path> <token>: the HTTP status of a GET with the key. The key goes to curl on standard input, not on
   # its command line, where other users of the machine could read it.
   printf 'header = "Authorization: Bearer %s"\n' "$2" \
-    | curl -s -o /dev/null -w '%{http_code}' --max-time 10 --config - "http://127.0.0.1:$API_PORT$1" || true
+    | curl -s --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 --config - "http://127.0.0.1:$API_PORT$1" || true
 }
 
 models_table() {
@@ -499,6 +559,8 @@ up() {
   if fetch_blocked_port "$API_PORT"; then say "warning: $(fetch_blocked_port_advice "$API_PORT" MIRABASE_PORT)"; fi
   CERT_RENEWED=no AUTHORITY_RENEWED=no
   init quiet
+  # An engine.env written before the optional layers were defaults gets the ones it does not name.
+  cloud_layers
   local image
   image=$(engine_image)
   if docker image inspect "$image" >/dev/null 2>&1; then
@@ -506,7 +568,7 @@ up() {
   elif [ "$image" = mirabase-engine:local ]; then
     say "starting the stack; first it builds the engine image from this checkout (once; about 6 to 15 minutes depending on the machine and the network; needs about 12 GB of free disk)"
   else
-    say "starting the stack; the first start pulls the published engine image (about a minute, depending on the network)"
+    say "starting the stack; the first start pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one)"
   fi
   if grep -q '^MIRABASE_EMBED_URL=http://embeddings:8080' "$DIR/engine.env" && [ -z "$(compose ps -q embeddings 2>/dev/null)" ]; then
     say "the first start also downloads the embedding model (610 MiB, once): 'docker compose logs -f embed-model' shows the progress"
@@ -553,7 +615,37 @@ Every shell, service and agent that talks to this deployment needs MIRABASE_API_
 send requests, and the key, to Mirabase Cloud (https://api.mirabase.io), which refuses the key with 401.
 
 Give each agent its own, narrower key: docs/mcp.md, "Give the agent its own key".
+
+Console: ./scripts/self-host.sh console
 OUT
+}
+
+# ---- console ----------------------------------------------------------------------------------------------------------
+
+console() {
+  # The console of Mirabase Cloud for this deployment, in the browser: `mirabase web --open` serves it on 127.0.0.1:4011
+  # with the address and the root key (from .self-host/client.env, or from the starter's engine with --starter). The key
+  # goes to the CLI in its environment only: never on a command line, where other users of the machine could read it,
+  # never printed, and never in the browser.
+  if [ "$STACK" != starter ] && [ ! -s "$DIR/client.env" ]; then
+    die "no root key yet; run './scripts/self-host.sh up' first"
+  fi
+  if ! command -v mirabase >/dev/null 2>&1; then
+    cat >&2 <<'OUT'
+The console is served by the mirabase CLI, which is not installed. Install it with one of:
+
+  brew install mirabase/tap/mirabase
+  npm install -g @mirabase/cli
+
+Then run this again.
+OUT
+    exit 1
+  fi
+  load_root_key
+  [ -n "${MIRABASE_API_URL:-}" ] && [ -n "${MIRABASE_API_KEY:-}" ] || die "no address or no key to read; run './scripts/self-host.sh up' again"
+  export MIRABASE_API_URL MIRABASE_API_KEY
+  say "opening the console for $MIRABASE_API_URL (this machine only; stop it with Ctrl-C)"
+  exec mirabase web --open "$@"
 }
 
 write_client_env() {
@@ -578,6 +670,146 @@ print_env() {
     echo "# .self-host/$file"
     sed -E -e '/^#/d' -e '/^$/d' -e 's/=.*$/=…/' "$DIR/$file"
   done
+}
+
+# ---- console and agents -------------------------------------------------------------------------------------------
+
+root_env() {
+  # The export lines that load the address and the root key: from the starter's engine, or from .self-host/client.env.
+  if [ "$STACK" = starter ]; then
+    compose exec -T engine node dist/starter/main.js env 2>/dev/null </dev/null
+  else
+    client_env
+  fi
+}
+
+load_root_key() {
+  local lines
+  lines=$(root_env) || lines=""
+  case "$lines" in
+    *MIRABASE_API_KEY=*) eval "$lines" ;;
+    *) die "no root key to read: is the $([ "$STACK" = starter ] && echo starter || echo stack) running? \
+'./scripts/self-host.sh doctor$([ "$STACK" = starter ] && echo " --starter")' says what is wrong" ;;
+  esac
+}
+
+CLI_INSTALL="'brew install mirabase/tap/mirabase' or 'npm install -g @mirabase/cli'"
+
+api_json() {
+  # api_json <method> <path> [body]: a request with the root key. Sets RESPONSE to the body and API_STATUS to the HTTP
+  # status, and fails unless that is 2xx. The key goes to curl on standard input, not on its command line.
+  local method=$1 path=$2 body=${3:-} out
+  out=$(printf 'header = "Authorization: Bearer %s"\n' "$MIRABASE_API_KEY" \
+    | curl -s --noproxy '*' -X "$method" ${body:+-H "Content-Type: application/json" -d "$body"} -w '\n%{http_code}' --max-time 30 \
+      --config - "$MIRABASE_API_URL$path") || out=$'\n000'
+  API_STATUS=${out##*$'\n'}
+  RESPONSE=${out%$'\n'*}
+  [ "${API_STATUS:0:1}" = 2 ]
+}
+
+json_field() { printf '%s' "$RESPONSE" | jq -er ".$1"; }
+
+abandon_agent() {
+  # abandon_agent <agent id> [key id]: after a later step failed, revoke the agent's key and take its capabilities away
+  # with the root key, so nothing half made can act, and say what is left. An agent is never deleted; the console lists
+  # it with no capabilities.
+  local agent_id=$1 key_id=${2:-}
+  if [ -n "$key_id" ]; then
+    if api_json DELETE "/v2/api-keys/$key_id"; then
+      say "revoked the key $key_id issued for it"
+    else
+      say "could not revoke the key $key_id (HTTP $API_STATUS): revoke it in the console (Keys)"
+    fi
+  fi
+  if api_json PATCH "/v2/principals/$agent_id" '{"grant_capabilities": []}'; then
+    say "the agent $agent_id is left with no capabilities; it cannot act"
+  else
+    say "could not clear the capabilities of the agent $agent_id (HTTP $API_STATUS): clear them in the console (Agents)"
+  fi
+}
+
+agent() {
+  # agent [--name NAME] [--space SPACE] [--read-only]: the recipe of docs/mcp.md, "Give the agent its own key", in one
+  # command. An agent principal, a key limited to the Space, a membership; the key goes to a file only you can read and
+  # is never printed.
+  local name="coding-agent" space="default" access="write" i=0 arg
+  while [ "$i" -lt "${#ARGS[@]}" ]; do
+    arg=${ARGS[$i]}
+    case "$arg" in
+      --name) i=$((i + 1)); name=${ARGS[$i]:-} ;;
+      --space) i=$((i + 1)); space=${ARGS[$i]:-} ;;
+      --read-only) access="read" ;;
+      *) die "usage: scripts/self-host.sh agent [--starter] [--name NAME] [--space SPACE] [--read-only]" ;;
+    esac
+    i=$((i + 1))
+  done
+  printf '%s' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' \
+    || die "--name takes letters, digits, '.', '_' and '-' (at most 64), not '$name'"
+  # The Space goes into URL paths unencoded: default, a Space id (col_...) or ext:NAME, in characters a path keeps as is.
+  [ "${#space}" -le 260 ] && printf '%s' "$space" | grep -Eq '^(default|col_[A-Za-z0-9_-]+|ext:[A-Za-z0-9._-]+)$' \
+    || die "--space takes default, a Space id (col_...) or ext:NAME with letters, digits, '.', '_' and '-', not '$space'"
+  command -v jq >/dev/null 2>&1 || die "this command reads the API's answers with jq, which is not installed \
+(macOS: 'brew install jq'; Debian and Ubuntu: 'sudo apt-get install jq')"
+  local dir_cfg="$HOME/.config/mirabase" file
+  file="$dir_cfg/agent.env"
+  [ "$name" = coding-agent ] || file="$dir_cfg/agent-$name.env"
+  [ ! -e "$file" ] || die "$file already exists: it holds the key of an agent connected before. Connect another \
+agent with --name, or delete the file (and revoke its key in the console, Keys) to issue a new one"
+  load_root_key
+
+  local caps member access_text space_id agent_id token key_id
+  if [ "$access" = read ]; then
+    caps='["knowledge:read"]' member='{"role": "viewer"}' access_text="read only"
+  else
+    caps='["knowledge:read", "knowledge:write", "memory:confirm"]'
+    member='{"role": "editor", "write_mode": "direct"}' access_text="read and write"
+  fi
+  # A Space of its own for a repository (`ext:<name>`) is created here with the root key: the agent's key cannot.
+  case "$space" in
+    ext:*) api_json PUT "/v2/spaces/$space" || die "cannot create the Space $space (HTTP $API_STATUS)" ;;
+  esac
+  if ! api_json GET "/v2/spaces/$space" || ! space_id=$(json_field id); then
+    die "there is no Space named '$space' (HTTP $API_STATUS): create it in the console (Spaces), or name one of its own \
+for a repository, such as ext:my-repo"
+  fi
+  if ! api_json POST /v2/principals '{"kind": "agent", "grant_capabilities": '"$caps"'}' || ! agent_id=$(json_field id); then
+    die "creating the agent failed (HTTP $API_STATUS)"
+  fi
+  if ! api_json POST /v2/api-keys '{"actor_id": "'"$agent_id"'", "name": "'"$name"'", "grant_capabilities": '"$caps"', "allowed_space_ids": ["'"$space_id"'"]}' \
+    || ! token=$(json_field token); then
+    say "issuing the agent's key failed (HTTP $API_STATUS)"
+    abandon_agent "$agent_id" "$(json_field id 2>/dev/null || true)"
+    die "nothing was written; run this again"
+  fi
+  key_id=$(json_field id) || key_id=""
+  if ! api_json PUT "/v2/spaces/$space_id/members/$agent_id" "$member"; then
+    say "adding the agent to the Space failed (HTTP $API_STATUS)"
+    abandon_agent "$agent_id" "$key_id"
+    die "nothing was written; run this again"
+  fi
+  mkdir -p "$dir_cfg"
+  (
+    umask 077
+    {
+      printf "export MIRABASE_API_URL='%s'\n" "$MIRABASE_API_URL"
+      printf "export AGENT_KEY='%s'\n" "$token"
+      [ "$access" = write ] || printf 'export MIRABASE_CAPTURE=off\n'
+    } >"$file"
+  ) || die "cannot write $file"
+  cat <<OUT
+
+Connected the agent '$name' to the Space '$space' ($access_text). Its own key is in $file (readable only by you);
+the console lists the agent, its Space and its key (Keys, Spaces).
+
+Load the key in a new shell, then add the server to your client:
+
+  . $file
+  claude mcp add --transport http --scope user mirabase "\$MIRABASE_API_URL/mcp" --header "Authorization: Bearer \$AGENT_KEY"
+  codex mcp add mirabase --url "\$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY
+  npx @mirabase/mcp install --api-url "\$MIRABASE_API_URL" --key-env AGENT_KEY --tools full   # every client on this machine
+
+The client lists Mirabase after it restarts. docs/mcp.md has the steps for other clients and the official skills.
+OUT
 }
 
 # ---- doctor -----------------------------------------------------------------------------------------------------------
@@ -654,6 +886,8 @@ for Compose, but only in a shell that has it: 'unset MIRABASE_PORT' to use .env,
 
 doctor() {
   local running=no version free_kb mem_bytes service state health token status
+  local logs="docker compose logs"
+  [ "$STACK" != starter ] || logs="docker compose -f compose.quickstart.yml logs"
   echo "Prerequisites"
   if ! docker_daemon_check; then
     bad "$DOCKER_ADVICE"
@@ -702,15 +936,26 @@ doctor() {
   if [ "$STACK" = self-host ] && [ ! -f "$DIR/engine.env" ]; then
     warn "the stack is not set up yet"
   else
-    while read -r service state health; do
+    local code
+    while read -r service state code health; do
       [ -n "$service" ] || continue
       running=yes
       case "$state/$health" in
         running/healthy|running/) ok "$service is running${health:+ and healthy}" ;;
-        exited/*) case "$service" in bucket|migrate|embed-model|bootstrap) ok "$service finished" ;; *) bad "$service has exited: docker compose logs $service" ;; esac ;;
-        *) bad "$service is $state ${health}: docker compose logs $service" ;;
+        exited/*)
+          case "$service/$code" in
+            bucket/0|migrate/0|embed-model/0|bootstrap/0) ok "$service finished" ;;
+            embed-model/*) bad "embed-model, the download of the embedding model, failed (exit $code): '$logs embed-model' says why. \
+Starting again continues the partial file; a mirror of the file in MIRABASE_EMBED_MODEL_URL in .env, or MIRABASE_EMBEDDING=hash \
+(no model, search by shared words), avoids the download (docs/troubleshooting.md)" ;;
+            bucket/*|migrate/*|bootstrap/*) bad "$service failed (exit $code): $logs $service" ;;
+            *) bad "$service has exited (exit $code): $logs $service" ;;
+          esac
+          ;;
+        created/*) warn "$service has not started: it waits for the services it depends on (above)" ;;
+        *) bad "$service is $state ${health}: $logs $service" ;;
       esac
-    done < <(compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null)
+    done < <(compose ps -a --format '{{.Service}} {{.State}} {{.ExitCode}} {{.Health}}' 2>/dev/null)
     [ "$running" = yes ] || warn "nothing is running: start it with $([ "$STACK" = starter ] && echo "'docker compose -f compose.quickstart.yml up -d --wait'" || echo "'./scripts/self-host.sh up'")"
   fi
   # Also after an `up` that failed: its containers are there, and a blocked network is a common reason it failed.
@@ -718,12 +963,12 @@ doctor() {
   if [ "$running" = no ]; then
     for service in "$API_PORT:the API (MIRABASE_PORT)" "$OBJECTS_PORT:the object store (MIRABASE_OBJECTS_PORT)"; do
       [ "$STACK" = self-host ] || [ "${service%%:*}" = "$API_PORT" ] || continue
-      status=0; curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${service%%:*}/" || status=$?
+      status=0; curl -s --noproxy '*' -o /dev/null --max-time 2 "http://127.0.0.1:${service%%:*}/" || status=$?
       if [ "$status" -eq 7 ]; then ok "port ${service%%:*} is free for ${service#*:}"; else bad "port ${service%%:*} is in use; ${service#*:} needs it"; fi
     done
   else
-    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$API_PORT/ready" || true)
-    if [ "$status" = 200 ]; then ok "http://127.0.0.1:$API_PORT/ready answers 200"; else bad "http://127.0.0.1:$API_PORT/ready answers ${status:-nothing}: docker compose logs engine"; fi
+    status=$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$API_PORT/ready" || true)
+    if [ "$status" = 200 ]; then ok "http://127.0.0.1:$API_PORT/ready answers 200"; else bad "http://127.0.0.1:$API_PORT/ready answers ${status:-nothing}: $logs engine"; fi
     token=""
     if [ "$STACK" = starter ]; then
       token=$(compose exec -T engine node dist/starter/main.js env 2>/dev/null | sed -n "s/^export MIRABASE_API_KEY='\(.*\)'$/\1/p")
@@ -746,9 +991,57 @@ doctor() {
         *) bad "$line" ;;
       esac
     done < <(if [ "$DOCTOR_DEEP" = yes ]; then models_table --deep; else models_table; fi)
+    echo "Console and agents"
+    client_checks
   fi
   echo
   if [ "$DOCTOR_FAILED" -eq 0 ]; then echo "No failures."; else echo "Fix the lines marked FAIL."; return 1; fi
+}
+
+env_file_value() {
+  # env_file_value <file> <name>: the last value a shell file sets for <name>, with or without `export` and quotes, as
+  # `agent` writes it and as docs/mcp.md writes it by hand.
+  sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$2=//p" "$1" | tail -n 1 | tr -d '\r' \
+    | sed -E -e "s/^'(.*)'[[:space:]]*\$/\\1/" -e 's/^"(.*)"[[:space:]]*$/\1/' -e 's/[[:space:]]+$//'
+}
+
+agent_file_check() {
+  # agent_file_check <file> <" --starter" or "">: the key an agent file holds is accepted by this server, and private.
+  local file=$1 starter=$2 url key status
+  url=$(env_file_value "$file" MIRABASE_API_URL)
+  url=${url%/}
+  key=$(env_file_value "$file" AGENT_KEY)
+  if [ -z "$key" ]; then
+    warn "$file holds no AGENT_KEY line: delete it and run './scripts/self-host.sh agent$starter'"
+  elif [ "$url" != "http://127.0.0.1:$API_PORT" ]; then
+    warn "$file is for ${url:-another server}, not http://127.0.0.1:$API_PORT: an agent started with it does not reach this one"
+  else
+    status=$(api_status /v2/whoami "$key")
+    case "$status" in
+      200) ok "the agent's key in $file is accepted" ;;
+      401) bad "the agent's key in $file is refused (revoked, or issued by a database that was deleted): delete the file and run './scripts/self-host.sh agent$starter'" ;;
+      *) warn "checking the agent's key in $file answered ${status:-nothing}" ;;
+    esac
+  fi
+  [ "$(mode_of "$file")" = 600 ] || bad "$file has mode $(mode_of "$file"): chmod 600 $file"
+}
+
+client_checks() {
+  # The console (`mirabase web`, from the CLI) and the agent's own key that `agent` and the installer keep.
+  local starter="" cli file
+  [ "$STACK" = starter ] && starter=" --starter"
+  if cli=$(command -v mirabase 2>/dev/null); then
+    ok "the mirabase CLI is installed ($cli): './scripts/self-host.sh console$starter' opens the console"
+  else
+    warn "the mirabase CLI is not installed; it serves the console: $CLI_INSTALL"
+  fi
+  local found=no
+  for file in "$HOME/.config/mirabase/agent.env" "$HOME"/.config/mirabase/agent-*.env; do
+    [ -f "$file" ] || continue
+    found=yes
+    agent_file_check "$file" "$starter"
+  done
+  [ "$found" = yes ] || warn "no agent is connected from this machine yet: './scripts/self-host.sh agent$starter' issues its own key, limited to one Space, and prints the MCP lines"
 }
 
 # ---- container network --------------------------------------------------------------------------------------------
@@ -947,6 +1240,28 @@ from before it, 'restore --undo' puts that data back first"
 kept copies, and 'restore --undo' puts the previous data back"
 }
 
+# ---- rebuild the vector index ----------------------------------------------------------------------------------------
+#
+# The vector index holds only derived data: the main database knows every chunk and its vector version. `reindex` runs
+# the engine's reconcile command (dist/ops/reconcile-projection-cli.js) in the running engine container: it compares
+# the two and queues one repair job per missing, stale or extra point, for every tenant. The engine's workers then fill
+# the index; search keeps working meanwhile and ranks by shared words where vectors are missing. Arguments go to the
+# command: `--tenant <id>` (repeatable) instead of every tenant.
+
+reindex() {
+  [ "$STACK" = self-host ] || die "the starter keeps its vectors in the main database: there is no separate index to rebuild"
+  [ -f "$DIR/engine.env" ] || die "the stack is not set up yet: run './scripts/self-host.sh up'"
+  compose ps --status running --services 2>/dev/null | grep -qx engine || die "the engine is not running: start the stack with './scripts/self-host.sh up', then run this again"
+  local args=("$@")
+  [ ${#args[@]} -gt 0 ] || args=(--all)
+  compose exec -T engine test -f dist/ops/reconcile-projection-cli.js \
+    || die "this engine image has no reconcile command (dist/ops/reconcile-projection-cli.js): it comes with engine releases after 0.11.3; upgrade, then run this again"
+  say "queueing repair jobs for the vector index (${args[*]})"
+  compose exec -T engine node dist/ops/reconcile-projection-cli.js "${args[@]}" \
+    || die "the reconcile command failed (above); fix the cause and run it again: it is safe to repeat"
+  say "the workers now fill the index: GET /v2/queue shows the projection jobs left (docs/queue-operations.md)"
+}
+
 # ---- commands ---------------------------------------------------------------------------------------------------------
 
 COMMAND=${1:-}
@@ -966,9 +1281,13 @@ case "$COMMAND" in
   doctor) doctor ;;
   backup) backup ;;
   restore) restore ${ARGS[@]+"${ARGS[@]}"} ;;
+  reindex) reindex ${ARGS[@]+"${ARGS[@]}"} ;;
   rotate-certs) rotate_certs ${ARGS[@]+"${ARGS[@]}"} ;;
   env) print_env ;;
   client-env) client_env ;;
-  -h|--help|"") sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) die "usage: scripts/self-host.sh [up|models|doctor|backup|restore|init|rotate-certs|env|client-env]" ;;
+  console) console ${ARGS[@]+"${ARGS[@]}"} ;;
+  agent) agent ;;
+  upgrade-env) upgrade_env ;;
+  -h|--help|"") sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "usage: scripts/self-host.sh [up|console|agent|models|doctor|backup|restore|reindex|init|upgrade-env|rotate-certs|env|client-env]" ;;
 esac

@@ -1,5 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
+import { fileURLToPath } from "node:url"
 
 import { runInTenantScope } from "@mirabase/database"
 import { PermanentProcessingError } from "@mirabase/document-parsing"
@@ -12,8 +14,10 @@ import { MARKUP_LIMITS, MarkupTooComplexError, markupShape, parseHtml } from "./
 import { extractArticle } from "./extract-article.js"
 import { ExtractionBusyError, ExtractionMemoryError, ExtractionPool, ExtractionTimeoutError, SMALL_INPUT_BYTES, extractionBudgetMs, type WorkerFactory } from "./extraction-pool.js"
 import { configureExtraction, extractionLimitsFromEnv, extractionPool, isolatedArticle, isolatedTextFile, runExtraction } from "./extraction.js"
-import { parseHtmlFile, parseOfficeFile, parseOfficeFileIsolated } from "./parsers.js"
-import { Worker } from "node:worker_threads"
+import { classifyFile, parseHtmlFile, parseOfficeFile, parseOfficeFileIsolated } from "./parsers.js"
+import { fileParserRegistry } from "./registry/file-parsers.js"
+import { forgetLoadedPluginsForTest, loadProviderPlugins, registerProviderPlugin } from "./registry/plugins.js"
+import { isMainThread, threadId, Worker } from "node:worker_threads"
 
 // All code that parses untrusted bytes runs in an isolated thread with time and memory limits (`extraction.ts`), and
 // nesting is measured before a DOM is built (`dom.ts`). These tests pin three things: pathological inputs finish in
@@ -264,6 +268,88 @@ describe("extraction-pool: fair queuing", () => {
   })
 })
 
+describe("plugin file parsers run in the isolated thread", () => {
+  // Validated through the registry, the way a deployment adds a parser: plugin files are loaded with
+  // MIRABASE_PROVIDER_PLUGINS, the file is routed by the registry's claim, and the parser runs in the worker.
+  const ICS = fileURLToPath(new URL("./fixtures/example-ics-parser-plugin.mjs", import.meta.url))
+  const dir = mkdtempSync(join(tmpdir(), "mirabase-parser-plugin-"))
+  const PROBE = join(dir, "probe-plugin.mjs")
+  // `.where` reports the thread it ran on; `.spin` never returns; `.throws` fails; `.grow` allocates without bound.
+  writeFileSync(PROBE, `
+    import { isMainThread, threadId } from "node:worker_threads"
+    export default {
+      name: "probe",
+      register(api) {
+        api.parser.register("where", { extensions: [".where"], parse: (file) => ({ content: "ran", meta: { isMainThread, threadId, isBuffer: Buffer.isBuffer(file.bytes), size: file.bytes.byteLength } }) })
+        api.parser.register("spin", { extensions: [".spin"], parse: () => { for (;;) {} } })
+        api.parser.register("throws", { extensions: [".throws"], parse: (file) => { throw new Error("cannot read " + file.filename + "\\nsecond line") } })
+        api.parser.register("grow", { extensions: [".grow"], parse: () => { const held = []; for (;;) held.push(new Array(1_000_000).fill(held.length)) } })
+      },
+    }
+  `)
+  const file = (filename: string, text = "x") => ({ filename, mime: "application/octet-stream", bytes: Buffer.from(text) })
+  const load = (...paths: string[]) => loadProviderPlugins({ MIRABASE_PROVIDER_PLUGINS: paths.join(",") })
+
+  afterEach(async () => {
+    fileParserRegistry.clear()
+    forgetLoadedPluginsForTest()
+    await configureExtraction(undefined)
+  })
+  afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
+
+  test("the example .ics parser is found by the registry and parses in a worker thread", async () => {
+    const calendar = file("team.ics", "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Design review\r\nDTSTART:20261121T140000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    // Without the plugin the same bytes are plain text.
+    expect((await isolatedTextFile(calendar)).content).toContain("BEGIN:VCALENDAR")
+    await load(ICS, PROBE)
+    expect(fileParserRegistry.ids()).toEqual(["grow", "ics", "spin", "throws", "where"])
+    expect(classifyFile("team.ics", "application/octet-stream")).toBe("text")
+    const parsed = await isolatedTextFile(calendar)
+    expect(parsed).toMatchObject({ format: "markdown", content: "## Design review\n- When: 2026-11-21 14:00 UTC", meta: { parser: "plugin:ics", parser_meta: { events: 1 } } })
+    // The parser ran on another thread than this one, which is the pipeline's.
+    const where = await isolatedTextFile(file("a.where", "12345"))
+    expect(isMainThread).toBe(true)
+    expect(where.meta).toMatchObject({ parser: "plugin:where", parser_meta: { isMainThread: false, isBuffer: true, size: 5 } })
+    expect((where.meta?.["parser_meta"] as { readonly threadId: number }).threadId).not.toBe(threadId)
+    // Files no plugin claims still take the built-in path, in the same pool.
+    expect((await isolatedTextFile(file("a.txt", "plain"))).meta).toMatchObject({ modality: "text", encoding: "utf-8" })
+  })
+
+  test("a plugin parser that never returns is stopped by the budget; the main thread stays responsive and the next parse runs", async () => {
+    await load(PROBE)
+    await configureExtraction({ threads: 1, baseBudgetMs: 400 })
+    const stuck = await withLoopLag(() => isolatedTextFile(file("a.spin")))
+    expect(stuck.error).toBeInstanceOf(ExtractionTimeoutError)
+    expect(stuck.error).toBeInstanceOf(PermanentProcessingError)
+    expect((stuck.error as Error).message).toMatch(/^extraction_timeout:/u)
+    expect(stuck.lagMs).toBeLessThan(250)
+    expect((await isolatedTextFile(file("a.where"))).content).toBe("ran")
+  })
+
+  test("a plugin parser that allocates without bound is stopped by the worker's heap limit", async () => {
+    await load(PROBE)
+    await configureExtraction({ threads: 1, baseBudgetMs: 30_000, memoryMb: 64 })
+    await expect(isolatedTextFile(file("a.grow"))).rejects.toBeInstanceOf(ExtractionMemoryError)
+    expect((await isolatedTextFile(file("a.where"))).content).toBe("ran")
+  })
+
+  test("a throwing parser fails the file permanently with the first line of its message", async () => {
+    await load(PROBE)
+    const error = await isolatedTextFile(file("report.throws")).catch((thrown: unknown) => thrown)
+    expect(error).toBeInstanceOf(PermanentProcessingError)
+    expect((error as Error).message).toBe('parser_plugin_failed: parser "throws" threw: cannot read report.throws')
+  })
+
+  test("a parser registered in memory does not exist in the worker: the file fails instead of being read as plain text", async () => {
+    let ranHere = false
+    registerProviderPlugin({ name: "in-memory", register(api) { api.parser.register("memo", { extensions: [".memo"], parse: () => { ranHere = true; return { content: "from the main thread" } } }) } })
+    const error = await isolatedTextFile(file("a.memo", "raw bytes")).catch((thrown: unknown) => thrown)
+    expect(error).toBeInstanceOf(PermanentProcessingError)
+    expect((error as Error).message).toMatch(/^parser_plugin_failed: parser "memo" is not available in the extraction worker/u)
+    expect(ranHere).toBe(false)
+  })
+})
+
 describe("the pipeline does not bypass isolation", () => {
   const SRC = join(import.meta.dirname, "..")
   const runtimeFiles = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -287,13 +373,14 @@ describe("the pipeline does not bypass isolation", () => {
     "parseOfficeFile", "parseOoxmlFile", "parseTextFile", "parseHtmlFile", "parseEbook", "parseEmailFile", "extractArticle",
     "extractCoverUrl", "extractReadableArticle", "sanitizeStyledSnapshot", "createPdfTextExtractor", "xlsxTables", "parseTable",
     "parseXmind", "parseSubtitle", "parseSvgFile", "htmlToPlainText", "parseHtml", "parseXml", "parseIntakeXml",
+    "runPluginParser",
   ]
   /** The parser modules themselves; calls between them happen inside the isolated thread. */
   const PARSER_MODULES = new Set([
     "adapters/parsers.ts", "adapters/email.ts", "adapters/ebook.ts", "adapters/ebook-common.ts", "adapters/ebook-mobi.ts",
     "adapters/extract-article.ts", "adapters/article-anchors.ts", "adapters/table.ts", "adapters/table-xlsx.ts", "adapters/xmind.ts",
     "adapters/subtitle.ts", "adapters/web-archive.ts", "adapters/styled-snapshot.ts", "adapters/intake-xml.ts", "adapters/dom.ts",
-    "adapters/extraction-tasks.ts", "processing/url-snapshot.ts",
+    "adapters/extraction-tasks.ts", "adapters/plugin-parser.ts", "processing/url-snapshot.ts",
   ])
   /** Direct callers outside the parsers, each with its reason. */
   const EXEMPT: Readonly<Record<string, string>> = {
@@ -308,6 +395,23 @@ describe("the pipeline does not bypass isolation", () => {
       .flatMap((file) => file.source.split("\n").flatMap((line, index) =>
         call.test(line) && !/^\s*(?:\/\/|\*|export (?:async )?function)/u.test(line) ? [`${file.path}:${String(index + 1)}: ${line.trim()}`] : []))
     expect(offenders).toEqual([])
+  })
+
+  test("a plugin's parse function is reached only through the registry, inside the isolated thread", () => {
+    // `fileParserRegistry.get` is the only way to a registered parser's function. Routing (`pluginParserFor`) gives the id.
+    const takesParser = files.filter((file) => /fileParserRegistry\.get\(/u.test(file.source)).map((file) => file.path)
+    expect(takesParser).toEqual(["adapters/plugin-parser.ts"])
+    // Calls of a parser object's `parse`: the worker's task, and the conformance kit on the author's own sample.
+    const callsParse = files.filter((file) => /\bparser\.parse\(/u.test(file.source)).map((file) => file.path).toSorted()
+    expect(callsParse).toEqual(["adapters/plugin-parser.ts", "adapters/registry/conformance.ts"])
+    // The parse stage and deduplication reach text-modality files, plugin-claimed ones included, through `isolatedTextFile`.
+    const pluginTask = files.find((file) => file.path === "adapters/extraction-tasks.ts")?.source ?? ""
+    expect(pluginTask).toMatch(/plugin !== undefined \? runPluginParser\(file, plugin\)/u)
+    const entry = files.find((file) => file.path === "adapters/extraction.ts")?.source ?? ""
+    expect(entry).toMatch(/pluginParserFor\(file\.filename, file\.mime\)/u)
+    // Which parser claims a file is decided in one place, where a media type claim gives way to a built-in extension.
+    const routes = files.filter((file) => /fileParserRegistry\.by(?:Extension|MediaType)\(/u.test(file.source)).map((file) => file.path)
+    expect(routes).toEqual(["adapters/parsers.ts"])
   })
 
   test("synchronous parsing in parsers.ts appears only in functions the isolated thread runs; pipeline entry points (parseUrl, parsePdf) go through extraction.ts", () => {

@@ -28,6 +28,7 @@ import type { EmbedderReadiness } from "./adapters/embedding-probe.js"
 import { EMBEDDER_UNPROBED } from "./adapters/embedding-probe.js"
 import type { ParserAdapters } from "@mirabase/document-parsing"
 import { createParserAdaptersFromEnv } from "./adapters/parsers.js"
+import { pluginMcpTools } from "./adapters/registry/mcp-tools.js"
 import { loadProviderPlugins } from "./adapters/registry/plugins.js"
 import { retrievalProfileCatalog } from "./recall/retrieval-profiles.js"
 import { LEXICAL_INDEX_ENV, lexicalIndexEnabled } from "./recall/lexical-index-switch.js"
@@ -63,6 +64,7 @@ import {
   resolvePgDenseMaxPoints,
 } from "./search-projection/pg-candidate-index.js"
 import type { DenseCandidateIndex, SearchIndex } from "./search-projection/search-index.js"
+import { log } from "./observability/logger.js"
 import type { ProviderCallRecorder } from "./observability/provider-calls.js"
 import { NOOP_DREAM_JUDGE, type DreamJudge } from "./dreaming/d4-judge.js"
 import { createAccountMemoryFingerprint, type AccountMemoryFingerprint } from "./memory-store/fingerprint.js"
@@ -428,6 +430,8 @@ const CONFIG_KEYS = [
   "MIRABASE_DEVELOPER_REQUEST_LOG_RETENTION_DAYS",
   "MIRABASE_DEVELOPER_REQUEST_LOG_TENANT_DAILY_ROWS",
   "MIRABASE_DEVELOPER_TRACE_QUERY_RETENTION_DAYS",
+  // Job run history and retrieval traces (`lifecycle/history-retention.ts`, 90 days by default).
+  "MIRABASE_HISTORY_RETENTION_DAYS",
   "MIRABASE_DEVELOPER_FORGOTTEN_RETENTION_DAYS",
   MEMORY_DREAM_D4_ENV,
   MEMORY_DREAM_D4_TOKENS_ENV,
@@ -525,6 +529,15 @@ export async function createEngine(
   // table is complete when implementations are chosen by name. The retrieval profile configuration is validated here
   // too.
   await loadProviderPlugins(env)
+  // Plugin MCP tools are listed on the developer API's `/mcp` only. With that API off they are neither listed nor
+  // checked, which would otherwise pass without a word.
+  const idleTools = developerApiEnabled(env) ? [] : pluginMcpTools.list()
+  if (idleTools.length > 0) {
+    log.warn("providers.plugin_mcp_tools_not_served", {
+      tools: idleTools.map(({ tool }) => tool.name).join(", "), plugins: [...new Set(idleTools.map(({ origin }) => origin))].join(", "),
+      note: "plugin MCP tools need MIRABASE_DEVELOPER_API=on",
+    })
+  }
   retrievalProfileCatalog(env)
   lexicalIndexEnabled(env)
   const tenant = overrides.tenant ?? env["MIRABASE_TENANT"]?.trim() ?? PROCESS_FALLBACK_TENANT

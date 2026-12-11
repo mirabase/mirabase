@@ -231,6 +231,35 @@ const HOSTED_LEAD = 'The source reads these for features only the hosted service
   + 'and MCP OAuth switches stop the open build at startup.'
 
 
+/**
+ * How much a deployment needs a variable, from `tier` in the curated file. Every variable the runtime source reads has
+ * one (`tierProblems`): a new variable fails the check until someone decides.
+ */
+export const TIERS = {
+  required: { label: 'Required', meaning: 'an API deployment does not start, or a core feature fails, without it' },
+  common: { label: 'Common', meaning: 'what most deployments set: models, storage, the vector index, processes, limits' },
+  advanced: { label: 'Advanced', meaning: 'tuning, optional features and special cases; leave unset unless a page tells you to' },
+}
+
+/** Runtime variables without a valid tier, and hosted-only ones marked required. Empty when all is well. */
+export function tierProblems(result, curated, hostedOnly = []) {
+  const hosted = new Set(hostedOnly)
+  const problems = []
+  for (const entry of result.runtime) {
+    const tier = curated[entry.name]?.tier
+    if (!Object.hasOwn(TIERS, tier ?? '')) problems.push(`${entry.name}: no tier (one of ${Object.keys(TIERS).join(', ')}) in ${DESCRIPTIONS_PATH}`)
+    else if (tier === 'required' && hosted.has(entry.name)) problems.push(`${entry.name}: a Mirabase Cloud setting cannot be required`)
+  }
+  for (const entry of result.testOnly) {
+    if (curated[entry.name]?.tier !== undefined) problems.push(`${entry.name}: only tests read it, so it has no tier`)
+  }
+  return problems
+}
+
+function tierOf(name, curated) {
+  return TIERS[curated[name]?.tier]?.label ?? ''
+}
+
 function cell(text) {
   return text.replaceAll('|', '\\|').replaceAll('\n', ' ')
 }
@@ -251,11 +280,25 @@ function defaultOf(entry, curated) {
   return entry.defaults
 }
 
-function table(entries, curated) {
-  const lines = ['| Variable | Default | Secret | Description | Read in |', '|---|---|---|---|---|']
+function table(entries, curated, { tiers = true } = {}) {
+  const lines = tiers
+    ? ['| Variable | Tier | Default | Secret | Description | Read in |', '|---|---|---|---|---|---|']
+    : ['| Variable | Default | Secret | Description | Read in |', '|---|---|---|---|---|']
   for (const entry of entries) {
     const fallback = defaultOf(entry, curated).map((value) => `\`${value}\``).join(' / ')
-    lines.push(`| \`${entry.name}\` | ${cell(fallback)} | ${entry.secret ? 'yes' : ''} | ${cell(curated[entry.name]?.description ?? '')} | ${fileList(entry.files)} |`)
+    const tier = tiers ? ` ${tierOf(entry.name, curated)} |` : ''
+    lines.push(`| \`${entry.name}\` |${tier} ${cell(fallback)} | ${entry.secret ? 'yes' : ''} | ${cell(curated[entry.name]?.description ?? '')} | ${fileList(entry.files)} |`)
+  }
+  return lines
+}
+
+/** The required and common settings of the open build, in one short table before the full reference. */
+function essentials(entries, curated) {
+  const lines = ['| Variable | Tier | Description |', '|---|---|---|']
+  for (const tier of ['required', 'common']) {
+    for (const entry of entries.filter((candidate) => curated[candidate.name]?.tier === tier)) {
+      lines.push(`| \`${entry.name}\` | ${TIERS[tier].label} | ${cell(curated[entry.name]?.description ?? '')} |`)
+    }
   }
   return lines
 }
@@ -284,8 +327,16 @@ export function renderReference(result, curated, hostedOnly = []) {
     '- **Secret** is inferred from the name. Secret values must come from a secret store, never from a committed file.',
     '- **Read in** lists up to three source files; paths are relative to `apps/mirabase-engine/` unless they start with `apps/` or `packages/`.',
     '- Variables are grouped by the source directory that reads them first (alphabetically), which is roughly "which subsystem owns it".',
+    `- **Tier** says how much a deployment needs the variable. ${Object.values(TIERS).map((tier) => `**${tier.label}**: ${tier.meaning}`).join('. ')}.`
+      + ' A variable is required for the API deployment the stacks of this repository run; a variable a feature needs only when you turn it on is advanced, and its description says so.',
     '',
-    'To regenerate after adding or removing a variable: `pnpm env:reference`. CI fails while this file is stale (`node scripts/quality/env-reference.mjs --check`).',
+    'To regenerate after adding or removing a variable: `pnpm env:reference`. CI fails while this file is stale, or while a variable has no description or tier (`node scripts/quality/env-reference.mjs --check`).',
+    '',
+    '## Required and common',
+    '',
+    'The settings to read first. Every other variable has a default that suits most deployments.',
+    '',
+    ...essentials(result.runtime.filter((candidate) => !hosted.has(candidate.name)), curated),
     '',
   ]
   for (const key of [...groups.keys()].sort()) {
@@ -293,7 +344,7 @@ export function renderReference(result, curated, hostedOnly = []) {
   }
   const hostedEntries = result.runtime.filter((candidate) => hosted.has(candidate.name))
   if (hostedEntries.length > 0) lines.push(`## ${HOSTED_HEADING}`, '', HOSTED_LEAD, '', ...table(hostedEntries, curated), '')
-  lines.push('## Test-only variables', '', 'Read only by test files and test infrastructure. Never set these in a deployment.', '', ...table(result.testOnly, curated), '')
+  lines.push('## Test-only variables', '', 'Read only by test files and test infrastructure. Never set these in a deployment.', '', ...table(result.testOnly, curated, { tiers: false }), '')
   return `${lines.join('\n')}`
 }
 
@@ -390,6 +441,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       .map(([path]) => path)
     if (stale.length > 0) {
       console.error(`Stale: ${stale.join(', ')}. Run \`pnpm env:reference\` and commit the result.`)
+      process.exit(1)
+    }
+    const problems = tierProblems(output.result, output.curated, output.hostedOnly)
+    if (problems.length > 0) {
+      console.error(`Variables without a tier:\n  ${problems.join('\n  ')}`)
       process.exit(1)
     }
     console.log(`Environment reference is current (${output.result.runtime.length} runtime variables).`)

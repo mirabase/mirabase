@@ -28,7 +28,8 @@ const MEMORY_TEXT_FIELDS: ReadonlySet<string> = new Set([
  * and context (`MIRABASE_ANSWER_MASK_SECRETS`, on by default). A code that is not credential-shaped (a renewal code, an
  * error code) is returned as stored.
  *
- * Walks plain objects and arrays and masks the string values of `MEMORY_TEXT_FIELDS` and of `quotes` arrays. Returns
+ * Walks plain objects and arrays and masks the string values of `MEMORY_TEXT_FIELDS`, of `quotes` arrays and of a typed
+ * memory's `attributes`. Returns
  * the value unchanged when `mask` is false.
  */
 export function maskedMemoryJson<T>(value: T, mask: boolean): T {
@@ -40,6 +41,9 @@ function maskValue(value: unknown, key: string | undefined): unknown {
   if (typeof value === "string") return key !== undefined && MEMORY_TEXT_FIELDS.has(key) ? redactContentSecrets(value).text : value
   if (Array.isArray(value)) return value.map((item) => maskValue(item, key === "quotes" ? "quote" : undefined))
   if (value === null || typeof value !== "object" || value instanceof Date) return value
+  // The attribute values of a typed memory (`custom_type`, `attributes`) were taken from the same text as the statement:
+  // every string under `attributes` is masked, whatever the attribute is called.
+  if (key === "attributes") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, maskValue(item, typeof item === "string" ? "text" : name)]))
   return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, maskValue(item, name)]))
 }
 

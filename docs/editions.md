@@ -31,8 +31,8 @@ A self-hosted deployment has no storage or monthly-write quota unless you set on
 
 | Hosted-only | What you use instead when self-hosting |
 |---|---|
-| Sign-in, sign-up and account approval; the console's team, billing, usage and onboarding pages | API keys. Create the first one with the bootstrap command, then use `POST /v2/api-keys`. `mirabase web` serves the same console on your machine with the pages that need no account ([the console](sdks.md#the-console)). |
-| Teams and invitations | Principals and scoped keys in one tenant |
+| Sign-in, sign-up and account approval; the console's billing and sign-in connection pages | API keys. Create the first one with the bootstrap command, then use `POST /v2/api-keys`. `mirabase web` serves the same console on your machine with every page that needs no account: Connected agents (each agent with its Spaces and keys), API keys, Spaces and their access, Members, Reviews, Quickstart, Knowledge, Usage and Tasks ([the console](sdks.md#the-console)). |
+| Teams and invitations | Principals and scoped keys in one tenant, managed on the console's Members page ([Members, Space access and reviews](access-and-reviews.md)) |
 | Billing, prepaid tokens and usage controls | Not needed. Use the deployment limits and your model provider's own limits. |
 | Operator tools for many tenants | `/metrics`, logs and each tenant's `GET /v2/queue` ([Queue operations](queue-operations.md)) |
 | Managed model endpoints | Your own model endpoints ([Configuration](configuration.md#models)) |

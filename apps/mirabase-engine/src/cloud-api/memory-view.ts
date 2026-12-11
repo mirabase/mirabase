@@ -13,6 +13,7 @@ import { AGENT_CONVERSATION_SOURCE_TYPE } from "../entries/source-types.js"
 import { DIRECTIVE_KIND } from "../memory/directive-guard.js"
 import { EngineError } from "../engine-error.js"
 import { decodeUsageCursor, encodeUsageCursor, utcTimestampText } from "../lifecycle/llm-usage-events.js"
+import { storedCustomFields, type CustomAttributes } from "../memory-model/extraction-settings.js"
 import type { MemoryFactInput } from "../memory-model/facts.js"
 import { statementKeySql } from "../memory-model/statement-key.js"
 import type { AuthContext } from "../access/auth/index.js"
@@ -489,6 +490,9 @@ export type RoutedMemory = {
   readonly valid_from?: string
   readonly valid_to?: string
   readonly replaced_by?: { readonly id: string; readonly text: string }
+  /** The custom type of the fact and the values of its attributes, as on `GET /v2/memories` (`readCustomFields`). */
+  readonly custom_type?: string
+  readonly attributes?: CustomAttributes
 }
 
 /**
@@ -506,6 +510,8 @@ export async function readConfirmedFactMemories(engine: Engine, auth: AuthContex
   const db = scopeEngine(engine, auth).db
   const rows = await confirmedFactRows(db, auth, ids, asOf)
   const revised = await revisionsOf(db, auth, rows.map((row) => row.id), asOf)
+  // The type is the fact's as stored now, also on a read `asOf` an earlier time: it is not versioned.
+  const typed = await readCustomFields(db, auth.tenant_id, rows.map((row) => row.id))
   return new Map(rows.map((row) => {
     const revision = revised.get(row.id)
     const validTo = row.valid_to ?? revision?.since
@@ -514,6 +520,7 @@ export async function readConfirmedFactMemories(engine: Engine, auth: AuthContex
       ...(row.valid_from === null ? {} : { valid_from: row.valid_from }),
       ...(validTo === undefined ? {} : { valid_to: validTo }),
       ...(revision === undefined ? {} : { replaced_by: { id: revision.current.id, text: revision.current.text } }),
+      ...customFieldsView(typed.get(row.id)),
     }]
   }))
 }
@@ -1116,6 +1123,46 @@ export function visibleEntryMemoryRowsSql(params: unknown[], auth: AuthContext, 
 
 export function developerMemoryOfRow(row: OutputRow): DeveloperMemory {
   return DeveloperMemorySchema.parse(viewOf(row))
+}
+
+type StoredCustomFields = NonNullable<ReturnType<typeof storedCustomFields>>
+
+/**
+ * The custom type of each of these distilled facts that has one (`facts.custom_type`, `facts.custom_attributes`): the
+ * type its Space defined when the fact was distilled and the values of that type's attributes
+ * (`memory-model/extraction-settings.ts`). The ids must come from a read the caller was already allowed to make: this
+ * reads two columns of those rows and judges nothing. One statement, and none when no id is a distilled fact.
+ *
+ * The statement is sent whether or not any Space of the tenant defines a type: the fact rows that would tell are the
+ * ones it reads. So a deployment that never used the feature sends one more statement per memory read that returns a
+ * distilled fact; the statement-parity pins drop it by its mark (`developer-api/extraction-statement-test-support.ts`).
+ */
+async function readCustomFields(db: Engine["db"], tenant: string, ids: readonly string[]): Promise<ReadonlyMap<string, StoredCustomFields>> {
+  const factIds = [...new Set(ids.filter((id) => id.startsWith(DISTILLED_FACT_ID_PREFIX)))]
+  if (factIds.length === 0) return new Map()
+  const rows = await db.query<{ readonly id: string; readonly custom_type: string; readonly custom_attributes: unknown }>(
+    "/* memory-custom-types */ SELECT id, custom_type, custom_attributes FROM facts WHERE tenant = $1 AND id = ANY($2::text[]) AND custom_type IS NOT NULL",
+    [tenant, factIds],
+  )
+  return new Map(rows.rows.flatMap((row) => {
+    const custom = storedCustomFields(row.custom_type, row.custom_attributes)
+    return custom === undefined ? [] : [[row.id, custom] as const]
+  }))
+}
+
+/** The two response fields of a typed fact; nothing for a fact without a type. */
+function customFieldsView(custom: StoredCustomFields | undefined): { readonly custom_type?: string; readonly attributes?: CustomAttributes } {
+  return custom === undefined ? {} : { custom_type: custom.customType, ...(custom.attributes === undefined ? {} : { attributes: custom.attributes }) }
+}
+
+/**
+ * `custom_type` and `attributes` on the memories of a list or a by-id read (`readCustomFields`). A grouped row reports
+ * its own fact's type.
+ */
+export async function withCustomTypes(engine: Engine, auth: AuthContext, memories: readonly DeveloperMemory[]): Promise<readonly DeveloperMemory[]> {
+  const typed = await readCustomFields(scopeEngine(engine, auth).db, auth.tenant_id, memories.map((memory) => memory.id))
+  if (typed.size === 0) return memories
+  return memories.map((memory) => typed.has(memory.id) ? { ...memory, ...customFieldsView(typed.get(memory.id)) } : memory)
 }
 
 /**

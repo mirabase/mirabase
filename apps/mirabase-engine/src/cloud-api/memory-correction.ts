@@ -26,14 +26,22 @@ import {
 } from "./memory-governance.js"
 import { readVisibleEntry } from "../entries/entry-store.js"
 import { memoryEntryFactKindSql } from "./memory-view.js"
-import { spaceWriteTransaction } from "./space-write-transaction.js"
+import { retryWhileRowBusy, spaceWriteTransaction } from "./space-write-transaction.js"
 import { engineInTransaction, scopeEngine } from "../access/tenant-scope.js"
 import { chargeSpaceUsage } from "./usage-counters.js"
 import { normalizeApplicabilityCues } from "../memory-model/applicability-cues.js"
 import { readEntryCues } from "../memory/applicability-cue-embeddings.js"
 
 /**
- * Correction: writes a replacement memory entry and closes the original statement. The primitives for forget and
+ * Correction: writes a replacement memory entry and closes the original statement.
+ *
+ * Correcting right after a write is common: the user saves a memory and fixes a word a few seconds later. In those
+ * seconds the processing chain (parse, index, publish, cues, distillation) commits on the same entry and holds its row
+ * for a moment, and the correction locks that row `NOWAIT`. Both corrections therefore run inside `retryWhileRowBusy`:
+ * a held row is waited out on the caller's behalf, and only a row held longer than that patience reaches the caller,
+ * as the documented 409 `space_busy` with `Retry-After` (acceptance run of 2026-11-30: a correction 0 to 15
+ * seconds after the write answered `space_busy` on the first try). The retry reruns only the transaction: the original prepared
+ * outside it is reused, and `withPreparedMemory` discards it if the last try fails. The primitives for forget and
  * suppression are in `memory-governance.ts`; this module covers replacing a statement and the two-pass write it needs
  * (new memories also use `withPreparedMemory` / `writeMemoryEntry`).
  */
@@ -193,7 +201,7 @@ async function correctFact(
   const plan = textPlan({ kind: "text", text }, scoped.env)
 
   return withSpaceWriteSlot(context.limiter, auth, spaceId, () => withPreparedMemory(scoped, auth, context.limits, plan, (preparation) =>
-    spaceWriteTransaction(scoped, async (tx) => {
+    retryWhileRowBusy(() => spaceWriteTransaction(scoped, async (tx) => {
       const write = await openEntryWrite(tx, scoped, auth, { access: "trash", spaceId })
       const decision = await beginOptionalIdempotentCommand(tx, { ...ledger, auth })
       if (decision?.kind === "replay") return decision.body
@@ -213,7 +221,7 @@ async function correctFact(
       await recordGovernanceEvent(tx, scoped, auth, { action: "memory.correct", resourceKind: "memory", resourceId: factId, spaceId })
       await completeOptionalIdempotentCommand({ tx, decision, status: 200, body })
       return body
-    })))
+    }))))
 }
 
 /**
@@ -241,7 +249,7 @@ async function correctMemoryEntry(
   const plan = textPlan({ kind: "text", text }, scoped.env)
 
   return withSpaceWriteSlot(context.limiter, auth, spaceId, () => withPreparedMemory(scoped, auth, context.limits, plan, (preparation) =>
-    spaceWriteTransaction(scoped, async (tx) => {
+    retryWhileRowBusy(() => spaceWriteTransaction(scoped, async (tx) => {
       const write = await openEntryWrite(tx, scoped, auth, { access: "trash", spaceId })
       const decision = await beginOptionalIdempotentCommand(tx, { ...ledger, auth })
       if (decision?.kind === "replay") return decision.body
@@ -267,7 +275,7 @@ async function correctMemoryEntry(
       await recordGovernanceEvent(tx, scoped, auth, { action: "memory.correct", resourceKind: "memory", resourceId: entryId, spaceId })
       await completeOptionalIdempotentCommand({ tx, decision, status: 200, body })
       return body
-    })))
+    }))))
 }
 
 export function accountMemoryView(memory: AccountMemory, supersedes?: string): DeveloperMemory {

@@ -27,7 +27,7 @@ const HOSTED_TEST_MARK = '@edition hosted'
  */
 const ACCOUNT_SYSTEM = [
   /^src\/edition\/hosted\.tsx$/u,
-  /^src\/pages\/(?:Login|Invite|Terms|Team|Billing|BillingControls|TokenUsage|Connections|Consent|Onboarding)\.tsx$/u,
+  /^src\/pages\/(?:Login|ReviewerLogin|Invite|Terms|Team|Billing|BillingControls|TokenUsage|Connections|Consent|Onboarding)\.tsx$/u,
   /^src\/(?:turnstile\.tsx|invite\.ts|consent\.ts|first-touch\.ts|signed-in-marker\.ts|api-origin\.ts|usage-control\.ts)$/u,
   /^src\/team-[a-z-]+\.ts$/u,
   /^src\/demo(?:-[a-z]+)?\.ts$/u,

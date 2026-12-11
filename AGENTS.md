@@ -28,8 +28,8 @@ root (after cloning, `cd mirabase`). `./scripts/self-host.sh doctor --starter` c
 runs, its containers and models.
 
 1. Start the starter (engine, PostgreSQL and a small local embedding model; it chooses no answer model). The first
-   start pulls the published engine image (about a minute, depending on the network) and downloads the embedding
-   model once (610 MiB); later starts take seconds.
+   start pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow
+   one) and downloads the embedding model once (610 MiB); later starts take seconds.
 
    **Run it in the background and poll.** The first start can outlast the command timeout of most agent tools, and a
    timeout is not a failure: do not start over, do not delete anything. Start it detached with its output in a file,
@@ -49,8 +49,9 @@ runs, its containers and models.
    way to run a command in the background and read its output later, use that instead of `nohup`.
 
    If `up` fails with `port is already allocated`, another program holds port 4010: ask the user whether to stop
-   it, or add `MIRABASE_PORT=4020` to `.env` in the repository root and run `up` again. If a later step fails,
-   `docker compose -f compose.quickstart.yml logs engine` says why.
+   it, or add `MIRABASE_PORT=4020` to `.env` in the repository root and run `up` again. If `up` fails otherwise,
+   `./scripts/self-host.sh doctor --starter` names the cause and the fix (a failed model download, a blocked network,
+   too little memory or disk); `docker compose -f compose.quickstart.yml logs engine` says why a later step fails.
 
 2. Show the loop (write, edit, history, search; with a model also memories and a cited answer). The demo runs inside
    the container and needs no variables. Without a model it says which steps it skipped; that is not a failure:
@@ -74,8 +75,10 @@ runs, its containers and models.
    step 3, create a key for the agent for the `default` Space
    ([docs/mcp.md, "Give the agent its own key"](docs/mcp.md#give-the-agent-its-own-key)): the `memory:confirm` recipe
    for an agent that writes, the read-only recipe for one that only reads. Save it as
-   [docs/mcp.md](docs/mcp.md#keep-revoke-and-replace-the-key) describes (`~/.config/mirabase/agent.env`). Never
-   write the root key into a client configuration: it can do everything in the tenant, including issuing keys.
+   [docs/mcp.md](docs/mcp.md#keep-revoke-and-replace-the-key) describes (`~/.config/mirabase/agent.env`).
+   `./scripts/self-host.sh agent --starter` (add `--read-only` for a reader) does all of this in one command and
+   prints the client lines; it needs no step 3. Never write the root key into a client configuration: it can do
+   everything in the tenant, including issuing keys.
 
    Then set the client up with the skills from [mirabase/skills](https://github.com/mirabase/skills), as
    [docs/mcp.md, "Connect a client"](docs/mcp.md#connect-a-client) describes:
@@ -106,6 +109,10 @@ runs, its containers and models.
 
 Afterwards:
 
+- Tell the user how to open the console: `./scripts/self-host.sh console --starter` (it needs the CLI:
+  `brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli`). It lists the files, memories, the agent
+  with its Space and its key.
+
 - No answer model is chosen. Search by meaning already works (the bundled embedding model); answers return
   `503 answer_not_configured` and no memories are extracted until a model is connected. Tell the user so, and ask them
   to export one provider key in the shell you run in (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
@@ -126,7 +133,9 @@ A running engine also describes itself to agents at `GET /llms.txt`, and the ful
 ```
 apps/mirabase-engine/      the engine (package @mirabase/engine); source in src/, one directory per module
 packages/                  pure building blocks, each its own package: chunking, database, document-parsing,
-                           evidence, lexical, retrieval-policy, text-boundaries
+                           evidence, lexical, plugin-api (the published plugin interface), retrieval-policy,
+                           text-boundaries
+templates/                 create-mirabase-plugin: scaffolds a plugin project (not in the pnpm workspace)
 schema/                    TypeSpec source of the API (developer.tsp, developer/); output in tsp-output/developer/
 sdk/                       TypeScript SDK (@mirabase/sdk; source in src/developer/)
 sdk-python/                Python SDK (mirabase)
@@ -287,9 +296,12 @@ versions, two of them with code that is itself a test in this repository.
 
 **Add a model provider** (embedding, rerank, answer, distillation, classification, OCR, speech recognition, web
 search). Write a plugin, not an engine change: an ES module loaded with `MIRABASE_PROVIDER_PLUGINS` that registers an
-implementation under a new name. Types: `adapters/registry/plugin-api.ts`. Example:
-`adapters/fixtures/example-embedding-plugin.mjs`. Check it with the conformance kit (`adapters/registry/conformance.ts`;
-[docs/providers.md](docs/providers.md)). A new built-in protocol for an existing port goes in `adapters/` and is
+implementation under a new name. Types: `packages/plugin-api` (`@mirabase/plugin-api`, re-exported by
+`adapters/registry/plugin-api.ts`). Example: `adapters/fixtures/example-embedding-plugin.mjs`. Check it with
+`mirabase-plugin check --conformance` or the conformance kit of the same package
+([docs/providers.md](docs/providers.md)). A plugin can also add MCP tools (`api.mcpTool.register`,
+`cloud-api/mcp/plugin-tools.ts`): their `run` only forwards to `/v2` as the caller, so do not hand a tool anything
+else. A new built-in protocol for an existing port goes in `adapters/` and is
 selected in that port's `create*FromEnv`.
 
 **Add a file type (parser).** There is no parser registry yet, so open an issue first. The parser goes in `adapters/`

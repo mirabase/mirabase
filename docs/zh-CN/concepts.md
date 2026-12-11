@@ -192,6 +192,48 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 
 记忆是一条有范围、状态和来源的陈述：账户记忆、以 Entry 写入的记忆，或从 Entry 提炼出的事实。提炼出的事实不是 Entry，它的 id 也不是 Entry id；范围、状态和有效期见 [记忆模型](https://mirabase.io/zh/developers/memory#model)。
 
+### 提炼设置
+
+为 Space 设置长期提炼指引和自定义记忆类型。默认为空，提炼行为不变。仅 Space 所有者可设置，使用 `PATCH /v2/spaces/{space_id}` 的 `extraction` 字段：
+
+```bash
+curl -X PATCH "$MIRABASE_URL/v2/spaces/$SPACE_ID" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "extraction": {
+      "instructions": "记录用药和剂量，忽略寒暄。",
+      "types": [{
+        "name": "medication",
+        "description": "用户正在服用的药物。",
+        "attributes": [
+          {"name": "dose_mg", "type": "number"},
+          {"name": "frequency", "type": "string", "enum": ["daily", "weekly"], "required": true}
+        ]
+      }]
+    }
+  }'
+```
+
+| 字段 | 限制 |
+|---|---|
+| `instructions` | 1 至 2,000 个字符，且不超过约 800 token。不可见字符和控制字符会被移除。 |
+| `types` | 最多 20 个，合计约 1,600 token。`name` 须匹配 `^[a-z][a-z0-9_]{0,39}$`；`description` 为 1 至 300 个字符。 |
+| `types[].attributes` | 每个类型最多 10 个。`type` 取 `string`、`number`、`integer`、`boolean` 或 `date`；`string` 可列出最多 20 个 `enum` 值；`required` 可选。不支持嵌套结构。 |
+
+- 省略某个键：保留已存的值。传 `null`：清除该项。`types` 整体替换。`"extraction": null`：全部清除。
+- 适用范围：所有成员写入该 Space 的内容。所有者在 `GET /v2/spaces/{space_id}` 读取全部设置；其他成员只读取 `types`，不显示 `instructions`。
+- 返回位置：带类型的记忆在 `GET /v2/memories`、`GET /v2/memories/{id}`、检索命中和上下文条目的 `memory`、`output: "memories"` 的 `memories`，以及返回这些内容的 MCP 工具中带 `custom_type` 与 `attributes`。知识条目和上下文的紧凑文本不带，按 id 读取记忆。
+- 校验规则：未定义的类型、未声明的属性、类型不符的值会被丢弃；必填属性缺少有效值时，记忆保留但不带类型。属性值中的凭据与记忆正文同样遮蔽。
+- 类型范围：仅限记忆类型。知识层的实体不按自定义类型分类。
+- 生效时机：只对之后提炼的内容生效。来源写入内容不同的新版本，或重新处理（`POST /v2/entries/{id}/reprocess`）后，已有记忆随之更新。重复写入相同内容不会重新提炼。
+
+防护边界：
+
+- 存储前：规范化文本，移除控制字符和不可见字符，限制长度和 token 预算。
+- 请求中：设置作为带引号的数据附在内容之后，不进入系统提示词。
+- 返回后（代码校验）：解析输出格式，要求每条记忆引用来源，按 Space 的定义校验自定义字段。
+- 未做：不过滤 `instructions` 的措辞。所有者决定 Space 记什么；上述校验约束结果，不约束意图。
+
 <a id="branch"></a>
 ## 分支
 

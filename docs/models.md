@@ -47,7 +47,7 @@ The engine image contains what parsing needs, so nothing is installed for it on 
 legacy Office, RTF and OpenDocument files) and Noto CJK fonts. PDFs and Office files that have a text layer are parsed
 without any model.
 
-The first start pulls the engine image (about a minute, depending on the network; later starts reuse it) and
+The first start pulls the engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one; later starts reuse it) and
 downloads the embedding model once: 610 MiB, checked against a
 pinned SHA-256, from Hugging Face or, when that fails or is slow, ModelScope. Nothing is downloaded after that.
 [Self-hosting](self-hosting.md) compares the stacks and covers Kubernetes and AWS, where you bring your own database,
@@ -183,9 +183,10 @@ These use the memory distillation model (`LLM_DISTILL_*`, otherwise `LLM_*`) and
 - **Cues for memories you write directly** (`POST /v2/memories` without `applies_when`): one short call per memory,
   15 seconds after it is published. On by default; `MIRABASE_AUTO_CUES=off` turns it off. Memories extracted from files
   do not use it.
-- **Knowledge topics** (`MIRABASE_KNOWLEDGE_TOPICS=on`, off by default): one naming call per new or changed topic.
-- **Memory dreaming** (`MIRABASE_MEMORY_DREAMING=on` and `MIRABASE_MEMORY_DREAM_D4=on`, off by default): a judge that
-  proposes merges and corrections for review.
+- **Knowledge topics** (`MIRABASE_KNOWLEDGE_TOPICS=on`; the model setup turns it on once a chat model has passed its check): one naming call per new or changed topic.
+- **Memory dreaming, model-judged stage** (`MIRABASE_MEMORY_DREAM_D4=on`, off by default; needs
+  `MIRABASE_MEMORY_DREAMING=on`, which a self-hosted install turns on): a judge that proposes merges and corrections for
+  review. Dreaming without it makes no model call.
 
 ## Cost and speed
 

@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import type { CustomAttributes } from "./extraction-settings.js"
+
 export const MEMORY_FACT_LIFECYCLE_STATUSES = [
   "active",
   "considered",
@@ -74,6 +76,14 @@ export type MemoryFactInput = {
     readonly rawEventId?: string
     readonly quote?: string
   }[]
+  /**
+   * A type the fact's Space defines (`memory-model/extraction-settings.ts`) and the values of that type's attributes.
+   * Set only by distillation of a Space with custom types, after `customFieldsOf` judged the model's reply against the
+   * definitions. Stored in `facts.custom_type` and `facts.custom_attributes` by `memory/fact-custom-fields.ts`, not by
+   * the fact upsert, and never part of a claim or of its content hash.
+   */
+  readonly customType?: string
+  readonly attributes?: CustomAttributes
 }
 
 const MAX_PROJECTION_QUOTES = 3

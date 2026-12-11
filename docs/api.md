@@ -6,7 +6,7 @@ How to authenticate `/v2` requests, handle errors and retry writes safely. The d
 
 | Group | Paths | What it is for | OpenAPI tag |
 |---|---|---|---|
-| Spaces and members | `/v2/spaces`, `/v2/spaces/{id}/members` | Containers for files and memories, and who may use them | Spaces |
+| Spaces and members | `/v2/spaces`, `/v2/spaces/{id}/members` | Containers for files and memories, and who may use them; a Space's [extraction settings](concepts.md#extraction-settings) (`extraction` on `PATCH /v2/spaces/{id}`: standing instructions and custom memory types) | Spaces |
 | Files and tree | `/v2/spaces/{id}/files`, `.../tree` | Files by path, versions, diff, revert, the file card (`.../files/card`: summary, outline, memories, table shape, related files); directory operations | Files, Tree |
 | Branches and snapshots | `.../branches`, `/v2/snapshots` | Work apart from main, review the diff, merge; read-only views | Branches, Snapshots |
 | Proposals | `.../proposals`, `/v2/proposals` | Changes that wait for a reviewer | Proposals |
@@ -42,6 +42,8 @@ Errors share one envelope:
 - On writes that declare the `Idempotency-Key` header, sending the same `Idempotency-Key` again with the same principal, API key and input replays the original result for 24 hours; the same `Idempotency-Key` with different input gets `409 conflict`. Merging a branch requires an `Idempotency-Key`.
 - `search`, `context` and `answer` read the header too, bound to the input: a retry with the same key and input is charged once where requests are metered, and an answer is replayed for 24 hours while everything it cited is still visible. For retrieval, different input is a new request, not a `409`.
 - Authenticated `/v2` responses carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until the bucket is full again); a `429 rate_limited` names the limit that was hit in `limit` (`request_rate` or `concurrency`); `ingest_backlog` and `quota_exceeded` are separate codes.
+- A write that meets an Entry still held by background processing (a correction seconds after a conversation was stored, an edit right after a write) is retried by the server for up to 600 ms. If the Entry is still held, the response is `409 space_busy` with `Retry-After: 1` and `remediation.action: "wait_and_retry"`: nothing was written, so send the same request again.
+- `POST /v2/jobs/{job_id}/cancel` stops a job and returns it. It is safe to repeat: a finished job comes back unchanged. A queued job ends at once; a running tree job stops before its next chunk, so poll `GET /v2/jobs/{job_id}`; while a chunk is committing the call can return `409 space_busy` with `Retry-After`, so retry it. For a version that already finished, its summary, classification, memory, and cue steps still queued or running stop too; the version itself stays as it is. A cancelled job ends `failed` with `error.code: "cancelled"`, and work already done stays done. Maintenance jobs (`cleanup`, `purge`, `projection`) and dreams return `409 conflict`. It needs `knowledge:write`.
 - Every response carries `X-Request-Id`.
 
 ## Pagination

@@ -26,7 +26,8 @@ import { assertTenantResourceRoom } from "../usage-counters.js"
 import { invalidateMemberExports } from "../../tree-jobs/export-store.js"
 import { assertOnlyQuery, parseDeveloperPage, type DeveloperPageQuery } from "./developer-page.js"
 import { SpaceDescriptionSchema, SpaceNameSchema } from "./space-contract.js"
-import { findSpaceByExternalId, readSpaceExternalIds, setSpaceExternalId, SpaceExternalIdSchema, WritableSpaceExternalIdSchema } from "../space-external-id.js"
+import { findSpaceByExternalId, readSpaceExtras, setSpaceExternalId, SpaceExternalIdSchema, WritableSpaceExternalIdSchema, type SpaceExtras } from "../space-external-id.js"
+import { SpaceExtractionUpdateSchema, SpaceExtractionViewSchema, spaceExtractionView, updateSpaceExtraction } from "../space-extraction.js"
 import {
   deleteSpaceMembership,
   insertSpace,
@@ -52,6 +53,13 @@ const DeveloperSpaceSchema = z.object({
    */
   read_root: z.string().optional(),
   write_root: z.string().optional(),
+  /**
+   * The Space's extraction settings (`space-extraction.ts`). The owner reads all of them. Everyone else who can read the
+   * Space reads `types` alone: the names already show on the memories they read, and what they write is typed by these
+   * definitions; `instructions` are the owner's words to the model and stay the owner's. The key is absent when the
+   * caller has nothing to see.
+   */
+  extraction: SpaceExtractionViewSchema.optional(),
   created_at: z.string(),
   updated_at: z.string(),
 }).strict()
@@ -78,6 +86,7 @@ const DeveloperUpdateSpaceRequestSchema = z.object({
   name: SpaceNameSchema.optional(),
   description: SpaceDescriptionSchema.nullable().optional(),
   external_id: WritableSpaceExternalIdSchema.nullable().optional(),
+  extraction: SpaceExtractionUpdateSchema.optional(),
 }).strict().refine((input) => Object.keys(input).length > 0, { message: "At least one update field is required" })
 
 const WriteModeSchema = z.enum(["proposal", "direct"])
@@ -178,7 +187,10 @@ async function resolveRoot(
   return node.id
 }
 
-function developerSpace(row: SpaceRow, roots?: CallerRoots, externalId?: string): DeveloperSpace {
+function developerSpace(row: SpaceRow, roots?: CallerRoots, extras?: SpaceExtras): DeveloperSpace {
+  const externalId = extras?.externalId
+  // A stored value that no longer validates reads as no settings, as it does for distillation.
+  const extraction = spaceExtractionView(extras?.extraction, row.access_role === "owner" ? "owner" : "reader")
   return {
     id: row.id,
     name: row.name,
@@ -188,6 +200,7 @@ function developerSpace(row: SpaceRow, roots?: CallerRoots, externalId?: string)
     access_role: row.access_role,
     ...(roots?.read_root === undefined ? {} : { read_root: roots.read_root }),
     ...(roots?.write_root === undefined ? {} : { write_root: roots.write_root }),
+    ...(extraction === undefined ? {} : { extraction }),
     created_at: new Date(row.created_at).toISOString(),
     updated_at: new Date(row.updated_at).toISOString(),
   }
@@ -324,7 +337,7 @@ function registerSpaceReads(app: Hono<CloudHonoEnv>, engine: Engine, authService
       const found = byExternalId === undefined ? await listVisibleSpaces(read, auth, query)
         : { rows: await spaceWithExternalId(read, auth, byExternalId) }
       const ids = found.rows.map((row) => row.id)
-      return { page: found, roots: await readCallerRoots(tx, auth, ids), externalIds: await readSpaceExternalIds(tx, auth.tenant_id, ids) }
+      return { page: found, roots: await readCallerRoots(tx, auth, ids), externalIds: await readSpaceExtras(tx, auth.tenant_id, ids) }
     })
     return context.json({
       data: page.rows.map((row) => developerSpace(row, roots.get(row.id), externalIds.get(row.id))),
@@ -339,7 +352,7 @@ function registerSpaceReads(app: Hono<CloudHonoEnv>, engine: Engine, authService
     // One transaction for the three reads (see the list route above): 5 round trips instead of 9.
     const { row, roots, externalIds } = await engine.db.transaction(async (tx) => {
       const space = await requireVisibleSpace({ db: tx }, auth, spaceId)
-      return { row: space, roots: await readCallerRoots(tx, auth, [space.id]), externalIds: await readSpaceExternalIds(tx, auth.tenant_id, [space.id]) }
+      return { row: space, roots: await readCallerRoots(tx, auth, [space.id]), externalIds: await readSpaceExtras(tx, auth.tenant_id, [space.id]) }
     })
     return context.json(developerSpace(row, roots.get(row.id), externalIds.get(row.id)))
   })
@@ -384,7 +397,7 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
       await assertTenantResourceRoom(tx, limits, auth.tenant_id, "spaces")
       const row = await insertSpace(tx, auth, fields, { defaultWhenFirst: true })
       if (externalId !== undefined) await setSpaceExternalId(tx, auth.tenant_id, row.id, externalId)
-      const created = developerSpace(row, undefined, externalId)
+      const created = developerSpace(row, undefined, externalId === undefined ? undefined : { externalId })
       await recordGovernanceEvent(tx, engine, auth, {
         action: "space.create", resourceKind: "space", resourceId: created.id, spaceId: created.id,
       })
@@ -416,7 +429,7 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
       const row = id === undefined ? undefined : await readSpace(engine, auth, id)
       if (row === undefined) return undefined
       const roots = await readCallerRoots(engine.db, auth, [row.id])
-      return developerSpace(row, roots.get(row.id), externalId)
+      return developerSpace(row, roots.get(row.id), (await readSpaceExtras(engine.db, auth.tenant_id, [row.id])).get(row.id) ?? { externalId })
     }
     const found = await existing()
     if (found !== undefined) return context.json(found, 200)
@@ -433,7 +446,7 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
         await assertTenantResourceRoom(tx, limits, auth.tenant_id, "spaces")
         const row = await insertSpace(tx, auth, { name: input.name ?? externalId, description: input.description }, { defaultWhenFirst: true })
         await setSpaceExternalId(tx, auth.tenant_id, row.id, externalId)
-        const space = developerSpace(row, undefined, externalId)
+        const space = developerSpace(row, undefined, { externalId })
         await recordGovernanceEvent(tx, engine, auth, {
           action: "space.create", resourceKind: "space", resourceId: space.id, spaceId: space.id,
         })
@@ -466,7 +479,7 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
     const auth = await authenticateCloudRequest(context, authServices, raw)
     requireCapability(auth, "knowledge:manage")
     const input = parseCloudInput(DeveloperUpdateSpaceRequestSchema, raw)
-    const { external_id: externalId, ...fields } = input
+    const { external_id: externalId, extraction, ...fields } = input
     const spaceId = developerSpaceId(context)
     assertDelegatedSpaces(auth, [spaceId])
     const body = await withSpaceWriteSlot(limiter, auth, spaceId, () => spaceWriteTransaction(engine, async (tx): Promise<DeveloperSpace> => {
@@ -483,7 +496,13 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
       // name and description as they are and still increments `revision`.
       const row = await updateVisibleSpace(tx, auth, spaceId, fields)
       if (Object.hasOwn(input, "external_id")) await setSpaceExternalId(tx, auth.tenant_id, spaceId, externalId ?? null)
-      const updated = developerSpace(row, undefined, (await readSpaceExternalIds(tx, auth.tenant_id, [spaceId])).get(spaceId))
+      // Extraction settings steer what the model remembers from everything written to the Space: the owner's alone,
+      // judged on the row `updateVisibleSpace` just locked and read. Nothing above is kept when this throws.
+      if (extraction !== undefined) {
+        if (row.access_role !== "owner") throw new EngineError("forbidden", 403, "only the Space owner changes its extraction settings", "extraction")
+        await updateSpaceExtraction(tx, auth.tenant_id, spaceId, extraction)
+      }
+      const updated = developerSpace(row, undefined, (await readSpaceExtras(tx, auth.tenant_id, [spaceId])).get(spaceId))
       await recordGovernanceEvent(tx, engine, auth, {
         action: "space.update", resourceKind: "space", resourceId: spaceId, spaceId,
       })

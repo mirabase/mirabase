@@ -1,0 +1,13 @@
+flowchart TD
+    q{"在哪里运行 Mirabase？"}
+    q -- "本机（Docker）" --> local["本地入门环境"]
+    q -- "无需自建服务器" --> cloud["Mirabase Cloud"]
+    local --> p1["让 Claude Code 或 Codex<br/>帮你完成配置"]
+    local --> p2["运行安装脚本"]
+    cloud --> p3["登录 console.mirabase.io<br/>并创建 API 密钥"]
+    p1 & p2 --> model["配置模型，用于提取记忆和回答<br/>（提供商密钥或 Ollama）"]
+    model & p3 --> use["通过 MCP 接入 Agent，<br/>或使用 SDK、CLI、REST API"]
+    classDef here fill:#e3e7ee,stroke:#27486f,color:#141414
+    classDef hosted fill:#e5efe8,stroke:#2f6f4a,color:#141414
+    class local,p1,p2,model here
+    class cloud,p3 hosted

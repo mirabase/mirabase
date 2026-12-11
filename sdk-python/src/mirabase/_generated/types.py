@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-# spec sha256 4bc2c6509f1d7d91aa26266b7e246da0b40cbf8f5722e9f8d6ec6e0db92702bd
+# spec sha256 c040b1139d0f97605657f78e871f5c87c4f3f5cef92e4ffbe0340503213d2f70
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -1435,6 +1435,50 @@ class ExplainSummary(TypedDict):
     plan: NotRequired[ExplainPlan]
 
 
+class ExtractionAttribute(TypedDict):
+    """One attribute of a fact type. A value is stored only when it has the declared type (and, with `enum`, is one of the
+    listed values); anything else the model returns is dropped.
+    """
+    name: Required[str]
+    type: Required[ExtractionAttributeType]
+    description: NotRequired[str]
+    enum: NotRequired[list[str]]
+    required: NotRequired[bool]
+
+
+ExtractionAttributeType: TypeAlias = Literal["string", "number", "integer", "boolean", "date"]
+
+
+class ExtractionSettings(TypedDict):
+    """What a Space tells memory extraction, for everything written to it by anyone. Nothing is set by default, and a
+    Space without settings is extracted exactly as before. The types are memory types: entities in the knowledge layer
+    are not classified by them.
+    
+    The settings apply to content extracted after they are set: an Entry already extracted keeps its memories until it
+    is extracted again (a new version, `POST /v2/entries/{entry_id}/reprocess`). They guide which facts are extracted;
+    they cannot change the output format or drop the rule that every memory is supported by a quote from its source.
+    """
+    instructions: NotRequired[str]
+    types: NotRequired[list[ExtractionType]]
+
+
+class ExtractionSettingsUpdate(TypedDict):
+    """`extraction` in `PATCH /v2/spaces/{space_id}`. A key left out keeps what is stored; `null` clears that part.
+    `types` replaces the whole list.
+    """
+    instructions: NotRequired[str | None]
+    types: NotRequired[list[ExtractionType] | None]
+
+
+class ExtractionType(TypedDict):
+    """A fact type a Space defines. A memory extracted in the Space that fits the type carries its name in `custom_type`
+    and the values of its attributes in `attributes`. A memory that fits no type is kept without one.
+    """
+    name: Required[str]
+    description: Required[str]
+    attributes: NotRequired[list[ExtractionAttribute]]
+
+
 class FieldError(TypedDict):
     """One problem in a request body.
     """
@@ -2476,6 +2520,8 @@ class Memory(TypedDict):
     sources: NotRequired[list[MemorySource]]
     pending_proposals: NotRequired[list[Id]]
     origin: NotRequired[Literal["document", "conversation", "direct"]]
+    custom_type: NotRequired[str]
+    attributes: NotRequired[dict[str, str | float | bool]]
 
 
 class MemoryChange(TypedDict):
@@ -3226,6 +3272,8 @@ class RoutedMemory(TypedDict):
     valid_from: NotRequired[str]
     valid_to: NotRequired[str]
     replaced_by: NotRequired[ReplacingMemory]
+    custom_type: NotRequired[str]
+    attributes: NotRequired[dict[str, str | float | bool]]
     sources: NotRequired[KnowledgeFactSources]
 
 
@@ -3270,6 +3318,8 @@ class SearchMemory(TypedDict):
     valid_from: NotRequired[str]
     valid_to: NotRequired[str]
     replaced_by: NotRequired[ReplacingMemory]
+    custom_type: NotRequired[str]
+    attributes: NotRequired[dict[str, str | float | bool]]
 
 
 class SearchRequest(TypedDict):
@@ -3360,6 +3410,7 @@ class Space(TypedDict):
     access_role: Required[SpaceRole]
     read_root: NotRequired[Path]
     write_root: NotRequired[Path]
+    extraction: NotRequired[ExtractionSettings]
     created_at: Required[str]
     updated_at: Required[str]
 
@@ -3792,11 +3843,12 @@ class UpdatePrincipalRequest(TypedDict):
 
 
 class UpdateSpaceRequest(TypedDict):
-    """At least one field is required. `null` clears the description or the `external_id`.
+    """At least one field is required. `null` clears the description, the `external_id`, or the extraction settings.
     """
     name: NotRequired[str]
     description: NotRequired[str | None]
     external_id: NotRequired[str | None]
+    extraction: NotRequired[ExtractionSettingsUpdate | None]
 
 
 class UpdateVersionMessageRequest(TypedDict):

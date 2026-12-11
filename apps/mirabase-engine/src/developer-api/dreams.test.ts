@@ -315,6 +315,9 @@ describe("reads and lists", () => {
     const queued = await ok<Record<string, unknown>>(await send(world, "GET", `/v2/jobs/${id}`))
     expect(queued).toMatchObject({ id, kind: "dream", status: "queued", stage: "memory.dream", space_id: TREE_SPACE, progress: { done: 0 } })
     expect(queued["result"]).toBeUndefined()
+    // A dream run cannot be cancelled (its actions are undone instead), and the refusal changes nothing.
+    expect(await failureOf(await send(world, "POST", `/v2/jobs/${id}/cancel`))).toMatchObject({ status: 409, code: "conflict", field: "job_id" })
+    expect(await ok(await send(world, "GET", `/v2/jobs/${id}`))).toEqual(queued)
     await runDreams(world)
     expect(await ok(await send(world, "GET", `/v2/jobs/${id}`))).toMatchObject({ status: "succeeded", progress: { done: 2 } })
     const off = fixture.appWithEnv(TREE_ENV)

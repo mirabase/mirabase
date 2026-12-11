@@ -32,9 +32,26 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-- 第一次启动会拉取已发布的引擎镜像（约一分钟，取决于网络），并下载一次向量模型（610 MiB）；之后的启动只需几秒。要运行从仓库构建的引擎，设置 `MIRABASE_IMAGE=mirabase-engine:local` 并在 `up` 命令后加 `--build`，构建需要 6 到 15 分钟。仓库的安装脚本可以用一条命令代替克隆和启动，见 [README](../../README.md#quickstart)。
+- 第一次启动会拉取已发布的引擎镜像（约 600 MB：网络快时约一分钟，网络慢时更久），并下载一次向量模型（610 MiB）；之后的启动只需几秒。要运行从仓库构建的引擎，设置 `MIRABASE_IMAGE=mirabase-engine:local` 并在 `up` 命令后加 `--build`，构建需要 6 到 15 分钟。仓库的安装脚本可以用一条命令代替克隆和启动，见 [README](../../README.md#quickstart)。
 - `eval` 那一行设置 `MIRABASE_API_URL`（`http://127.0.0.1:4010`）和 `MIRABASE_API_KEY`。这个 Key 是根 Key，可以做任何事，包括签发 Key，只在自己的 shell 中使用。
 - 入门环境用于试用，不适合存放正式数据：它使用固定的数据库密码和明文 HTTP，只监听 `127.0.0.1`。见 [Starter](../self-hosting.md#starter)。
+
+<a id="console"></a>
+## 连接 Agent 并打开控制台
+
+在仓库目录中为 Agent 签发专用 Key，并在浏览器中打开控制台：
+
+<!-- code: 连接 Agent 并打开控制台 -->
+
+```bash
+./scripts/self-host.sh agent --starter     # the agent's own key for one Space, and the MCP lines for your client
+./scripts/self-host.sh console --starter   # the console at http://127.0.0.1:4011 (needs the CLI, below)
+```
+
+- `agent` 为 Agent 创建主体，把它加为一个 Space 的成员，并签发一个只限该 Space 的 Key。Key 保存在 `~/.config/mirabase/agent.env`，仅本人可读，不会打印出来。`--read-only` 签发只读 Key，`--space ext:<仓库名>` 为 Agent 创建独立的 Space，`--name` 用于连接更多 Agent。在单机部署上去掉 `--starter`。
+- `console` 用部署的地址和根 Key 运行 `mirabase web --open`。请先安装 CLI：`brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli`。不在仓库目录中时，在已设置 `MIRABASE_API_URL` 和 `MIRABASE_API_KEY` 的 shell 中运行 `mirabase web --open`，打开的是同一个控制台。
+- 本地控制台具备 Mirabase Cloud 的各项管理页面：**已连接的 Agent**（列出每个 Agent 的 Space、在各 Space 中的角色和写入方式及其 Key；可设为只读、要求审阅写入、添加或移除 Space、断开连接，或连接新的 Agent）、**API Key**（每个 Key 的权限，以及限定的 Space 和元数据范围）、**Spaces** 及其访问权限、**成员**和**审阅**，以及文件库、知识、记忆、上下文、用量、请求日志和处理队列。只有登录和计费仅在 Mirabase Cloud 上提供。见 [The console](../sdks.md#the-console) 和 [See and change what an agent reaches](../mcp.md#see-and-change-what-an-agent-reaches)。
+- 页面取决于控制台使用的 Key。使用根 Key 时显示全部页面；使用 Agent 的 Key 或只限部分 Space 的 Key 时，控制台不显示签发 Key 和修改访问权限的页面，因为引擎会拒绝这些请求。
 
 <a id="deploy"></a>
 ## 选择部署方式
@@ -56,11 +73,12 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 ```bash
 export OPENAI_API_KEY=...   # or ANTHROPIC_API_KEY, GEMINI_API_KEY, DASHSCOPE_API_KEY, OPENROUTER_API_KEY,
-                            # MISTRAL_API_KEY, GROQ_API_KEY, DEEPSEEK_API_KEY; skip this line for a local Ollama
+                            # MISTRAL_API_KEY, GROQ_API_KEY, DEEPSEEK_API_KEY; skip this line for Ollama or LM Studio
 ./scripts/setup-models.sh   # writes the settings, restarts the engine, and checks each model with a live call
 ```
 
-- `./scripts/setup-models.sh` 在 shell 中查找供应商 Key，或查找本机的 Ollama，先显示要写入的设置并征得确认，然后重启引擎并逐个调用模型检查。`--check` 只运行检查。
+- `./scripts/setup-models.sh` 在 shell 中查找供应商 Key，或查找本机的 Ollama 或 LM Studio 服务，先显示要写入的设置并征得确认，然后重启引擎并逐个调用模型检查。`--check` 只运行检查。
+- 使用本机硬件上的模型：`./scripts/setup-models.sh --provider ollama` 或 `--provider lmstudio`。脚本同时设置 `LLM_MAX_INFLIGHT`，即模型服务能同时处理的请求数。见 [Use a local model](../local-models.md)。
 - 其他兼容 OpenAI 的服务：`./scripts/setup-models.sh --provider custom --llm-base-url URL --llm-model NAME --llm-api-key-env VAR`，或手动设置 `LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY` 和 `LLM_PROTOCOL`（`openai`、`anthropic` 或 `gemini`），见 [Models](../configuration.md#models)。
 - 内置适配器支持兼容 OpenAI 的服务（包括 Ollama 和 llama.cpp）、Anthropic、Gemini、TEI、DashScope 和 Jina。只有这些都不支持的服务才需要编写 [供应商插件](https://mirabase.io/zh/developers/build#provider-plugins)，见 [docs/providers.md](../providers.md)。
 - DashScope 预设只调用新加坡（国际）地域。使用中国内地地域的 Key 时，把预设指向内地端点，并关闭 OCR 和转写：`./scripts/setup-models.sh --provider dashscope --llm-base-url https://dashscope.aliyuncs.com/compatible-mode/v1 --ocr off --transcription off`。见 [DashScope keys from mainland China](../configuration.md#dashscope-keys-from-mainland-china)。
@@ -90,7 +108,7 @@ npx @mirabase/mcp install --api-url "$MIRABASE_API_URL" --key-env AGENT_KEY   # 
 - 为每个 Agent 使用你的服务器签发的专用 Key，只授予它需要的权限，不要使用根 Key。命令见 [Give the agent its own key](../mcp.md#give-the-agent-its-own-key)，对应的接口见 [为 Agent 配置权限](https://mirabase.io/zh/developers/permissions#agents)。
 - 自部署的引擎只接受 API Key。MCP 客户端在请求头中发送 Key；开源引擎不提供 MCP 登录（OAuth）。
 - 本文档的示例使用 `https://api.mirabase.io`，换成你的服务器地址即可。运行中的服务器用 `GET /v2/openapi.yaml` 描述自己的 API，可能比本文档的参考更新，见 [版本](https://mirabase.io/zh/developers/conventions#versioning)。
-- 控制台、注册、团队和计费只在 Mirabase Cloud 上提供，自部署的服务器对这些接口返回 `404`，见 [editions.md](../editions.md)。
+- 注册、登录和计费只在 Mirabase Cloud 上提供，自部署的服务器对这些接口返回 `404`。控制台用 `mirabase web` 在本机运行（[连接 Agent 并打开控制台](#console)），见 [editions.md](../editions.md)。
 
 <a id="move"></a>
 ## 在 Mirabase Cloud 和自部署之间迁移

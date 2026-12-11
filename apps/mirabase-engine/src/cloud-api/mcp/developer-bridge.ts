@@ -75,6 +75,18 @@ function toolFailure(context: Pick<CloudMcpResourceContext, "id">, error: Develo
 }
 
 /**
+ * A failed tool result from an error envelope that did not come through `requestDeveloperResource`: the one a plugin
+ * tool returns (`plugin-tools.ts`). Returns `undefined` when the value is not an envelope. `scope` is dropped: it makes
+ * the transport send an OAuth step-up challenge, and only a real `/v2` refusal may ask the user for more access.
+ */
+export function developerToolFailure(id: JsonRpcId, error: unknown): JsonRpcResponse | undefined {
+  if (typeof error !== "object" || error === null) return undefined
+  const { scope: _scope, ...rest } = error as Record<string, unknown>
+  const parsed = DeveloperErrorSchema.shape.error.safeParse({ request_id: currentContext()?.request_id ?? newId("req"), ...rest })
+  return parsed.success ? toolFailure({ id }, parsed.data) : undefined
+}
+
+/**
  * The key lacks the capability the tool needs: the same envelope as the `/v2` 403 `forbidden`, returned as a tool
  * result (`isError: true`) instead of JSON-RPC -32003. The message names the missing capability so the agent knows what
  * to ask for.

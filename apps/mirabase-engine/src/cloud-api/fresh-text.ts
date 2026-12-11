@@ -1,6 +1,7 @@
 import { chunkIndexText, ftsDocument } from "@mirabase/lexical"
 
-import { classifyFile } from "../adapters/parsers.js"
+import { classifyFile, pluginParserFor } from "../adapters/parsers.js"
+import { hookRegistry } from "../adapters/registry/hooks.js"
 import { FRESH_TEXT_MAX_BYTES, type FreshText } from "../fresh-text/buffer.js"
 import { decodeEditableText } from "./file-edits.js"
 
@@ -13,6 +14,10 @@ const BYTE_ORDER_MARK = "\uFEFF"
  *
  * Tokenization happens here, outside the transaction: `ftsDocument` is CPU work and must not hold the Space lock. The
  * title is indexed with the text, by the same rule as for chunks.
+ *
+ * Two kinds of plugin turn the buffer off, because it holds the bytes as written: while a `beforeIngest` hook is
+ * registered, text no hook has seen must not be searchable; and a file a plugin parser claims is searchable as the
+ * parser's output, not as its raw bytes. Both wait for indexing like any file over the size limit.
  */
 export function freshTextOf(input: {
   readonly bytes: Uint8Array
@@ -23,6 +28,7 @@ export function freshTextOf(input: {
 }): FreshText | undefined {
   if (input.bytes.byteLength > FRESH_TEXT_MAX_BYTES) return undefined
   if (classifyFile(input.fileName, input.mediaType, input.env) !== "text") return undefined
+  if (hookRegistry.has("beforeIngest") || pluginParserFor(input.fileName, input.mediaType) !== undefined) return undefined
   const decoded = decodeEditableText(input.bytes)
   if (decoded === undefined || decoded.trim() === "") return undefined
   const text = decoded.startsWith(BYTE_ORDER_MARK) ? decoded.slice(BYTE_ORDER_MARK.length) : decoded

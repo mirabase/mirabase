@@ -18,6 +18,7 @@
 #   MIRABASE_DIR      where to put it (default: ./mirabase)
 #   MIRABASE_VERSION  a release such as 0.11.0 (default: the latest release; on an existing install, the one to upgrade to)
 #   MIRABASE_SOURCE   a .tar.gz of the repository to use instead of the release download: a path or a URL
+#   MIRABASE_PORT     the port of the API on 127.0.0.1 (default 4010); kept in the install's `.env`
 #   MIRABASE_SETUP_MODELS=no   do not ask which model to use at the end (scripts/setup-models.sh asks later)
 #   MIRABASE_INSTALL_SKILLS=no   do not ask about the skills for your coding agent, and do not mention them
 #   MIRABASE_INSTALL_SKILLS=yes  install them for Claude Code without asking (the same as answering yes)
@@ -32,6 +33,12 @@
 # on PATH, the script asks; only after a yes does it run `claude plugin marketplace add` and `claude plugin install`,
 # issue a key of the agent's own (never the root key) and keep it in ~/.config/mirabase/agent.env, readable only by
 # you. Without a terminal, without `claude`, or after a no, it changes no client and prints the commands instead.
+#
+# Before it downloads anything it checks that the port is free and that the disk has room. The engine image (about
+# 600 MB) and the embedding model (610 MiB) are downloaded at the same time; without a terminal a line every minute
+# shows the progress of the image, and a pull that stops is tried again from where it stopped. When the start fails it
+# runs `scripts/self-host.sh doctor --starter`, which names the cause and the fix. Run it again after a fix: what is
+# downloaded is kept.
 #
 # The starter is for trying Mirabase on 127.0.0.1, not for real data; docs/self-hosting.md has the one-machine stack.
 #
@@ -123,6 +130,54 @@ check_prerequisites() {
   esac
 }
 
+check_port() {
+  # Before anything is downloaded: the API's port is free, or the starter's own.
+  port=${MIRABASE_PORT:-}
+  if [ -z "$port" ] && [ -f "$dir/.env" ]; then
+    port=$(sed -n 's/^[[:space:]]*MIRABASE_PORT[[:space:]]*=[[:space:]]*//p' "$dir/.env" | tail -n 1 | tr -d "\"'\r")
+  fi
+  port=${port:-4010}
+  case "$port" in '' | *[!0-9]*) die "MIRABASE_PORT must be a port number, not '$port'" ;; esac
+  project=${COMPOSE_PROJECT_NAME:-mirabase-quickstart}
+  ours=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=engine </dev/null 2>/dev/null || true)
+  if [ -z "$ours" ]; then
+    status=0
+    # --noproxy: a proxy from the shell (http_proxy, as a proxy client's terminal command sets it) would answer for
+    # 127.0.0.1 itself. 7: nothing listens there.
+    curl -s --noproxy '*' -o /dev/null --max-time 2 "http://127.0.0.1:$port/" </dev/null || status=$?
+    if [ "$status" -ne 7 ]; then
+      die "port $port on 127.0.0.1 is already in use, and the starter publishes its API there. Stop what uses it, or choose another port and run this again with it: MIRABASE_PORT=4020 sh install.sh (it is kept in $dir/.env)"
+    fi
+  fi
+}
+
+check_disk() {
+  # Before a new install or an upgrade downloads anything: the disk has room for the images and the model (about 5 GB
+  # with the data), where the install goes and where Docker keeps them (this machine's own disk, on Linux). A start of
+  # an install already in place downloads nothing new and is not held back.
+  parent=$(dirname "$dir")
+  while [ ! -d "$parent" ]; do parent=$(dirname "$parent"); done
+  for place in "$parent" "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null </dev/null || true)"; do
+    [ -n "$place" ] && [ -d "$place" ] || continue
+    free_kb=$(df -Pk "$place" 2>/dev/null | awk 'NR==2 {print $4}')
+    case "$free_kb" in '' | *[!0-9]*) continue ;; esac
+    if [ "$free_kb" -lt 3145728 ]; then
+      die "only $((free_kb / 1024)) MiB of disk free in $place; the starter needs about 5 GB (images, the embedding model and the database). Free some space ('docker system df' shows what Docker holds) and run this again"
+    elif [ "$free_kb" -lt 5242880 ]; then
+      say "warning: $((free_kb / 1048576)) GB of disk free in $place; the starter needs about 5 GB"
+    fi
+  done
+}
+
+keep_port() {
+  # A port chosen in the shell for this run is written to `.env`, so that later starts, from any shell, use it too.
+  [ -n "${MIRABASE_PORT:-}" ] || return 0
+  if ! grep -Eq '^[[:space:]]*MIRABASE_PORT[[:space:]]*=' "$dir/.env" 2>/dev/null; then
+    printf 'MIRABASE_PORT=%s\n' "$MIRABASE_PORT" >>"$dir/.env"
+    say "Keeping MIRABASE_PORT=$MIRABASE_PORT in $dir/.env"
+  fi
+}
+
 latest_version() {
   # GitHub redirects /releases/latest to /releases/tag/v<version>, or elsewhere when there is no release.
   url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null) || return 1
@@ -177,6 +232,90 @@ check_engine_image() {
   esac
 }
 
+pull_image() {
+  # pull_image REFERENCE: pulls the engine image, about 600 MB to download. On a terminal Docker's own progress is shown;
+  # otherwise (an agent's shell, a log) a line every minute says how many layers are done, so a slow network does not
+  # look like a hang. A pull that stops is tried twice more: the layers already downloaded are kept, so it goes on from
+  # there. An image that is not published (not found, or no access) is not tried again. Fails when the image cannot be
+  # pulled.
+  say "Pulling the engine image $1 (about 600 MB; a minute on a fast connection, longer on a slow one)"
+  attempt=1
+  pull_error="$dir.pull.$$.err"
+  while :; do
+    if [ -t 1 ]; then
+      # Docker writes its progress to standard output and the reason it stopped to standard error.
+      if docker pull "$1" </dev/null 2>"$pull_error"; then rm -f "$pull_error"; return 0; fi
+      cat "$pull_error" >&2
+    else
+      pull_quietly "$1" && return 0
+    fi
+    if grep -Eiq 'manifest unknown|not found|does not exist|denied|unauthorized' "$pull_error" 2>/dev/null; then
+      rm -f "$pull_error"
+      say "The engine image $1 is not published, or not readable from here."
+      return 1
+    fi
+    rm -f "$pull_error"
+    [ "$attempt" -lt 3 ] || return 1
+    attempt=$((attempt + 1))
+    say "The pull stopped; trying again ($attempt of 3). Layers already downloaded are kept."
+    sleep "${MIRABASE_PULL_RETRY_DELAY:-5}"
+  done
+}
+
+layers() {
+  # layers LOG STATES: how many layers `docker pull` has reported in one of STATES (an extended regular expression).
+  grep -E "^[0-9a-f]+: ($2)" "$1" 2>/dev/null | cut -d: -f1 | sort -u | wc -l | tr -d ' '
+}
+
+pull_quietly() {
+  # pull_quietly REFERENCE: `docker pull` without a terminal, with a line of progress every minute.
+  pull_log="$dir.pull.$$.log"
+  docker pull "$1" </dev/null >"$pull_log" 2>&1 &
+  pull_pid=$!
+  started=$(date +%s)
+  next=60
+  hinted=no
+  while kill -0 "$pull_pid" 2>/dev/null; do
+    sleep 1
+    elapsed=$(($(date +%s) - started))
+    [ "$elapsed" -ge "$next" ] || continue
+    next=$((next + 60))
+    # Docker prints a line per layer when it starts it, and another when its download is done.
+    total=$(layers "$pull_log" 'Pulling fs layer|Waiting|Already exists')
+    done_layers=$(layers "$pull_log" 'Download complete|Pull complete|Already exists')
+    if [ "${total:-0}" -gt 0 ]; then
+      say "  still pulling: $((elapsed / 60)) min, ${done_layers:-0} of $total layers downloaded (the largest, about 470 MB, comes last)"
+    else
+      say "  still pulling: $((elapsed / 60)) min"
+    fi
+    if [ "$hinted" = no ] && [ "$elapsed" -ge 600 ]; then
+      hinted=yes
+      say "  The network to ghcr.io is slow. It is safe to stop with Ctrl-C and run the installer again later: the layers"
+      say "  already downloaded are kept (docs/troubleshooting.md, \"The engine image downloads slowly\")."
+    fi
+  done
+  pull_status=0
+  wait "$pull_pid" || pull_status=$?
+  if [ "$pull_status" -ne 0 ]; then
+    grep -v '^ *$' "$pull_log" | tail -n 1 >"$pull_error"
+    say "  docker pull: $(cat "$pull_error")"
+  fi
+  rm -f "$pull_log"
+  return "$pull_status"
+}
+
+prefetch() {
+  # The database, the embedding server and the one-shot that downloads the embedding model need nothing from the
+  # engine image: their images are pulled, and the model download is started, in the background while the engine image
+  # is pulled, so the two downloads overlap instead of following each other. `up` below waits for them as usual.
+  (
+    cd "$dir" || exit 0
+    docker compose -f "$COMPOSE_FILE" pull --quiet --ignore-buildable postgres embed-model embeddings </dev/null >/dev/null 2>&1 || true
+    docker compose -f "$COMPOSE_FILE" up -d --no-deps embed-model </dev/null >/dev/null 2>&1 || true
+  ) &
+  prefetch_pid=$!
+}
+
 use_published_image() {
   # The first release's Compose file builds the engine image (`mirabase-engine:local`). When the published image of
   # this version is out, pull it and give it that local name, so the first start builds nothing; without it, the start
@@ -184,8 +323,9 @@ use_published_image() {
   # and run the old engine). Later releases name their published image; it is pulled here so the start does not wait
   # on it, and when it cannot be pulled Compose builds it from the download (the image line keeps its `build:`).
   reference=$(engine_image "$dir/$COMPOSE_FILE")
+  prefetch
   if [ "$reference" != mirabase-engine:local ]; then
-    if docker pull "$reference" </dev/null >/dev/null 2>&1; then
+    if pull_image "$reference"; then
       say "Using the published engine image $reference"
     else
       say "Cannot pull the engine image $reference; the first start builds it from the download"
@@ -193,7 +333,7 @@ use_published_image() {
     return 0
   fi
   image="ghcr.io/$REPO-engine:$version"
-  if [ -n "$version" ] && docker pull "$image" </dev/null >/dev/null 2>&1 && docker tag "$image" mirabase-engine:local </dev/null; then
+  if [ -n "$version" ] && pull_image "$image" && docker tag "$image" mirabase-engine:local </dev/null; then
     say "Using the published engine image $image"
   else
     say "No published engine image for ${version:-this download}; the first start builds it from the download"
@@ -240,17 +380,21 @@ main() {
       || die "MIRABASE_VERSION must look like 0.11.0, not '$version'"
   fi
 
+  prefetch_pid=
+  check_port
   if [ -f "$dir/$COMPOSE_FILE" ]; then
     current=$(cat "$dir/.mirabase-version" 2>/dev/null || true)
     if [ -z "$version" ] || [ "$version" = "$current" ]; then
       say "Mirabase ${current:+$current }is already in $dir; starting it"
     else
+      check_disk
       upgrade
     fi
   else
     if [ -e "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
       die "$dir exists and is not a Mirabase install; set MIRABASE_DIR to another directory"
     fi
+    check_disk
     if [ -z "$version" ] && [ -z "${MIRABASE_SOURCE:-}" ]; then
       version=$(latest_version) \
         || die "cannot find the latest release of github.com/$REPO. Set MIRABASE_VERSION to a release such as 0.11.0, or clone the repository and start the starter from the clone (README.md, Quickstart)"
@@ -262,16 +406,23 @@ main() {
     use_published_image
   fi
 
+  keep_port
   warn_blocked_port
-  say "Starting the starter. The first start downloads the embedding model (610 MiB) once. When it has to build the"
+  if [ -n "$prefetch_pid" ]; then wait "$prefetch_pid" 2>/dev/null || true; fi
+  say "Starting the starter. The first start downloads the embedding model (610 MiB) once; to watch the download, run"
+  say "'docker compose -f $COMPOSE_FILE logs -f embed-model' in $dir from another terminal. When it has to build the"
   say "engine image it takes about 6 to 15 minutes, depending on the machine and the network. Later starts take seconds."
   if ! (cd "$dir" && docker compose -f "$COMPOSE_FILE" up -d --wait ${build:+"$build"} </dev/null); then
     say "" >&2
-    say "The starter did not become healthy. See why with:" >&2
-    say "  cd $dir && docker compose -f $COMPOSE_FILE logs engine embed-model" >&2
-    say "docs/troubleshooting.md in that directory lists the usual causes, and" >&2
-    say "  cd $dir && ./scripts/self-host.sh doctor --starter" >&2
-    say "checks Docker and whether the containers can reach each other and the internet." >&2
+    say "The starter did not become healthy. Checking what is wrong (./scripts/self-host.sh doctor --starter):" >&2
+    say "" >&2
+    if command -v bash >/dev/null 2>&1 && [ -f "$dir/scripts/self-host.sh" ]; then
+      (cd "$dir" && bash scripts/self-host.sh doctor --starter </dev/null) >&2 || true
+    fi
+    say "" >&2
+    say "Fix what is marked FAIL, then run the installer again: it starts what is there and downloads nothing twice." >&2
+    say "The logs: cd $dir && docker compose -f $COMPOSE_FILE logs engine embed-model" >&2
+    say "docs/troubleshooting.md in that directory lists the usual causes." >&2
     exit 1
   fi
 
@@ -288,7 +439,8 @@ main() {
   say "  ./scripts/setup-models.sh   # connect a real model: export a provider key or run Ollama first"
   say ""
   say "The eval line loads MIRABASE_API_URL and the root key into your shell; the last line writes, edits and searches"
-  say "a file. README.md there shows how to connect an agent (give it its own key) and use the SDKs."
+  say "a file. README.md there shows how to use the SDKs."
+  next_steps
   if [ "$models" != chosen ]; then
     say ""
     say "No model answers or extracts memories yet: files, versions, search and context packs work without one. Choose"
@@ -297,6 +449,24 @@ main() {
     say "  ./scripts/setup-models.sh"
   fi
   skills_summary
+}
+
+next_steps() {
+  # The console and an agent of its own: `scripts/self-host.sh console` and `agent`, in releases that have them.
+  grep -q '^  agent) agent ;;' "$dir/scripts/self-host.sh" 2>/dev/null || return 0
+  say ""
+  say "Connect an agent with its own key, limited to one Space (the key is kept in ~/.config/mirabase/, never printed),"
+  say "and add it to your MCP client with the lines this prints:"
+  say ""
+  say "  ./scripts/self-host.sh agent --starter              # --read-only, --space ext:<repository>, --name <agent>"
+  say ""
+  say "Open the console (files, memories, the context an agent receives, agents, Spaces and keys) in your browser:"
+  say ""
+  say "  ./scripts/self-host.sh console --starter"
+  if ! command -v mirabase >/dev/null 2>&1; then
+    say ""
+    say "The console is served by the mirabase CLI: 'brew install mirabase/tap/mirabase' or 'npm install -g @mirabase/cli'."
+  fi
 }
 
 warn_blocked_port() {
@@ -404,13 +574,13 @@ issue_agent_key() {
       caps='["knowledge:read", "knowledge:write", "memory:confirm"]'
       member='{"role": "editor", "write_mode": "direct"}'
     fi
-    space_id=$(curl -fsS "$MIRABASE_API_URL/v2/spaces/default" -H "$auth" | jq -er .id) || exit 1
-    agent_id=$(curl -fsS -X POST "$MIRABASE_API_URL/v2/principals" -H "$auth" -H "$json" \
+    space_id=$(curl -fsS --noproxy '*' "$MIRABASE_API_URL/v2/spaces/default" -H "$auth" | jq -er .id) || exit 1
+    agent_id=$(curl -fsS --noproxy '*' -X POST "$MIRABASE_API_URL/v2/principals" -H "$auth" -H "$json" \
       -d '{"kind": "agent", "grant_capabilities": '"$caps"'}' | jq -er .id) || exit 1
-    token=$(curl -fsS -X POST "$MIRABASE_API_URL/v2/api-keys" -H "$auth" -H "$json" \
+    token=$(curl -fsS --noproxy '*' -X POST "$MIRABASE_API_URL/v2/api-keys" -H "$auth" -H "$json" \
       -d '{"actor_id": "'"$agent_id"'", "name": "claude-code", "grant_capabilities": '"$caps"', "allowed_space_ids": ["'"$space_id"'"]}' \
       | jq -er .token) || exit 1
-    curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/$space_id/members/$agent_id" -H "$auth" -H "$json" -d "$member" >/dev/null || exit 1
+    curl -fsS --noproxy '*' -X PUT "$MIRABASE_API_URL/v2/spaces/$space_id/members/$agent_id" -H "$auth" -H "$json" -d "$member" >/dev/null || exit 1
     mkdir -p "$(dirname "$agent_env")" || exit 1
     umask 077
     {

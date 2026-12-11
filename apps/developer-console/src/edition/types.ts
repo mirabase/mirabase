@@ -16,6 +16,7 @@ import type { ComponentType } from "react"
 
 import type { Api, Session } from "../api.ts"
 import type { Board, OnboardingData } from "../board.tsx"
+import type { MessageKey } from "../i18n.ts"
 import type { OnboardingStep, Progress } from "../onboarding.ts"
 import type { ProcessingState } from "../progress.tsx"
 import type { RoutePath } from "../routes.ts"
@@ -83,14 +84,21 @@ export type Edition = {
   readonly hasRoute: (path: string) => boolean
   /** Reads the session (or its stand-in) and draws `Shell`, or whatever comes before it. */
   readonly Console: ComponentType<ConsoleProps>
+  /**
+   * Sidebar labels this edition words differently: the local edition's `/team` is Members (principals of the engine),
+   * where Mirabase Cloud has Team (accounts).
+   */
+  readonly navLabels?: Partial<Record<RoutePath, MessageKey>>
   /** Which of the edition's pages this session sees; called by the shell on every render (a hook). */
   readonly usePageFilter: (api: Api, session: Session) => PageFilter
-  /** The pages only this edition has. Draws nothing for a route that is a shared page. */
+  /** The pages only this edition has (`App.tsx` draws the shared ones). Draws nothing for a route that is a shared page. */
   readonly Page: ComponentType<EditionPageProps>
   /** The first-use checklist and its dialog; an edition without accounts has none. */
   readonly Onboarding: ComponentType<OnboardingProps> | undefined
   /** The "connect an agent" panel of the Overview. */
   readonly AgentConnect: ComponentType<AgentConnectProps>
+  /** The prepaid-token section of the Usage page; an edition without billing has none. Calls `onReady` once read. */
+  readonly UsageBilling: ComponentType<{ readonly api: Api; readonly onReady: () => void }> | undefined
   /**
    * Whether the console reads and writes file contents: upload, new folder, new file, edit. The local edition forwards
    * every request with the key `mirabase web` holds, so it can. A Cloud console session cannot: the session gate lets it

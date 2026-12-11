@@ -87,16 +87,29 @@ The mount logs the branch it works on. Stop it with Ctrl-C, or with `mirabase un
 
 `mirabase web` opens the Mirabase console at `http://127.0.0.1:4011`: the application Mirabase Cloud serves as its console, built without accounts, teams and billing. It reads `MIRABASE_API_URL` and `MIRABASE_API_KEY` (or the saved configuration) as every other command does, so it works with a self-hosted engine and with Mirabase Cloud.
 
+In the checkout of a one-machine stack no variable is needed. `./scripts/self-host.sh console` starts `mirabase web --open` with the deployment's address and root key. `mirabase web` itself does the same when `MIRABASE_API_KEY` is not set and the current directory, or one above it, holds `.self-host/root-key.json`: it uses that root key with the address in `.self-host/client.env`, and prints the path of the file it used, never the key. `MIRABASE_API_URL` is used for that key only when `client.env` has no address and it names this machine or a private network. The file must be private (mode `0600`, as `up` writes it) and belong to you; a file that other users of the machine can read is refused with the `chmod` that fixes it, and one another user owns is refused. A root key found this way is never sent to the default address or to another server named in the shell.
+
 | Page | What it shows |
 |---|---|
 | Overview | What is stored and connected in a Space: files, searchable sources, memories, context requests |
+| Quickstart | Create a key, then write, read and search a file with commands that carry your engine's address |
 | Files | The tree of a Space, each file's processing state, versions and differences, the memories made from it, trash |
+| Knowledge | Facts, tables and topics extracted from the files of a Space, each with its source. Needs the knowledge layer (`MIRABASE_KNOWLEDGE_MAP=on`, see [Configuration](configuration.md)); with the layer off, the page names the setting |
 | Memory | Memories with the file each came from, their history, and what was forgotten on request |
 | Context | What an agent receives for a question, and plain retrieval |
-| API keys | Keys of the tenant, and **Connect an agent**: a key for one agent, limited to one Space, with the prompt to paste into the agent ([the same recipe by hand](mcp.md)) |
-| Spaces | Create, rename and delete Spaces |
+| Tasks | Task records written by agents. Listed only when the engine has them (`MIRABASE_EXPERIENCE=on`) |
+| API keys | Keys of the tenant: what each may do, the Spaces and metadata scope it is limited to, when it was last used |
+| Connected agents | Every agent that has an API key, drawn around the engine: its Spaces with role and write mode, its keys, the client it last used. Set an agent read-only, require review of its writes, add or remove a Space, disconnect it. **Connect an agent** issues a key for a new agent, limited to the Spaces you select, with the prompt to paste into the agent ([Connected agents](mcp.md#see-and-change-what-an-agent-reaches)) |
+| Spaces | Create, rename and delete Spaces; **Manage access** sets each member's role, write mode and folders ([Members, Space access and reviews](access-and-reviews.md)) |
+| Members | The people and agents of the engine: add a person, issue a key, change capabilities, remove access in the Spaces the console's key owns |
+| Reviews | File changes proposed by agents, with their diff: approve or reject |
+| Usage | Usage against the limits in effect, per Space and in total, and the last 30 days by day, by API key and by operation, with a CSV export. A quota the engine does not enforce reads "No limit" |
 | Request logs | Recent API requests (metadata only) |
 | Processing | The queue, and per Space how many files are queued, searchable, indexed or failed |
+
+These are the pages of the Mirabase Cloud console, from the same code. Billing needs accounts and is not part of the local console; Members takes the place of Team, and Connected agents lists the agents that use API keys, without the sign-in connections of Mirabase Cloud.
+
+What the console offers follows the key `mirabase web` holds. With an administrator key that is not narrowed (the root key, or a key whose principal has `tenant_admin`, that has `knowledge:manage`, and that is not limited to Spaces or to a metadata scope), every page is listed. With any other key, such as an agent's key, a key limited to some Spaces or a key without `knowledge:manage`, the console does not list Quickstart, API keys, Members, Connected agents and Request logs, and does not offer to issue keys or to connect an agent: the engine would refuse those requests with `403`. The engine decides what a key may do; the console only leaves out what would fail.
 
 The page never holds the API key. `mirabase web` listens on this machine only (`--addr` takes a loopback address and port; the default is `127.0.0.1:4011`), gives each page it serves a one-time token without which its `/api/` paths answer 403, checks the `Host` and `Origin` of every request, and adds the key to the requests it forwards to the engine; cookies are not forwarded. Stop it with Ctrl-C.
 
@@ -139,4 +152,4 @@ The Claude Code plugin lives in its own repository, [mirabase/skills](https://gi
 
 ## Framework integrations
 
-Integrations for the Vercel AI SDK, LangChain and LangGraph (TypeScript and Python), LlamaIndex, the OpenAI Agents SDK (TypeScript and Python), Mastra and CrewAI, and MCP install assets, are in `integrations/`. They are released with the SDKs under the same version and take the SDK of their own minor version. They are on npm (`@mirabase/vercel-ai`, `@mirabase/langchain`, `@mirabase/langgraph`, `@mirabase/mastra`, `@mirabase/openai-agents`, `@mirabase/mcp`, `@mirabase/migrate`) and PyPI (`mirabase-langchain`, `mirabase-langgraph`, `mirabase-llamaindex`, `mirabase-crewai`, `mirabase-openai-agents`); [integrations/README.md](../integrations/README.md) says how to install each and how to build them from this repository. Runnable projects that use them are in [examples/](../examples/README.md), with a stand-in model so that answers and memory work without a model key.
+Integrations for the Vercel AI SDK, LangChain and LangGraph (TypeScript and Python), LlamaIndex, the OpenAI Agents SDK (TypeScript and Python), Mastra and CrewAI, and MCP install assets, are in `integrations/`. They are released with the SDKs under the same version and take the SDK of their own minor version. They are on npm (`@mirabase/vercel-ai`, `@mirabase/langchain`, `@mirabase/langgraph`, `@mirabase/mastra`, `@mirabase/openai-agents`, `@mirabase/mcp`, `@mirabase/migrate`) and PyPI (`mirabase-langchain`, `mirabase-langgraph`, `mirabase-llamaindex`, `mirabase-crewai`, `mirabase-openai-agents`); [integrations/README.md](../integrations/README.md) says how to install each and how to build them from this repository. Runnable projects that use them are in [examples/](../examples/README.md), with a stand-in model so that answers and memory work without a model key. [Framework integrations](integrations.md) has a short example and a guide for each. A Google ADK integration (`mirabase-google-adk`: memory service and tools) is in `integrations/python/google-adk/`; it is tested with the others but held back from releases, so build it from this repository.

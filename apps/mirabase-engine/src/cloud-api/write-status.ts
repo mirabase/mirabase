@@ -77,8 +77,8 @@ const AFTER_PUBLISH_STAGES = new Set(["projection", "cue", ...Object.keys(ENRICH
  * fault) reprocessing may help.
  */
 const PERMANENT_FAILURES: ReadonlySet<string> = new Set([
-  "document_too_large", "extraction_timeout", "unsupported_input", "upload_integrity_mismatch", "upload_type_mismatch",
-  "url_no_readable_content",
+  "document_too_large", "extraction_timeout", "ingest_rejected", "parser_plugin_failed", "unsupported_input",
+  "upload_integrity_mismatch", "upload_type_mismatch", "url_no_readable_content",
 ])
 
 export type WriteStatusJob = { readonly stage: string; readonly status: string; readonly parked?: boolean; readonly deadReason?: string | null }

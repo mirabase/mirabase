@@ -1,0 +1,13 @@
+flowchart TD
+    q{"Wo soll Mirabase laufen?"}
+    q -- "Auf deinem Rechner (Docker)" --> local["Lokaler Starter"]
+    q -- "Ohne eigenen Server" --> cloud["Mirabase Cloud"]
+    local --> p1["Von Claude Code oder Codex<br/>einrichten lassen"]
+    local --> p2["Installationsskript ausführen"]
+    cloud --> p3["Bei console.mirabase.io anmelden<br/>und einen API-Schlüssel erstellen"]
+    p1 & p2 --> model["Modell für Erinnerungen und Antworten<br/>einrichten (Anbieterschlüssel oder Ollama)"]
+    model & p3 --> use["Agenten über MCP verbinden<br/>oder SDK, CLI oder REST-API nutzen"]
+    classDef here fill:#e3e7ee,stroke:#27486f,color:#141414
+    classDef hosted fill:#e5efe8,stroke:#2f6f4a,color:#141414
+    class local,p1,p2,model here
+    class cloud,p3 hosted

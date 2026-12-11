@@ -437,10 +437,15 @@ describe("not live yet", () => {
     expect(error.message).toContain("not live yet");
   });
 
-  test("the planned job cancel and copy listing say so when they 404", async () => {
-    server.route("POST", "/v2/jobs/tjb_1/cancel", apiError(404, "not_found"));
-    const error = await failure(client().jobs.cancel("tjb_1"));
-    expect(error).toMatchObject({ status: 404, notLive: true, operation: "Jobs_cancel" });
+  test("job cancel is live: it posts without a body or Idempotency-Key and returns the job; a 404 is a plain 404", async () => {
+    server.route("POST", "/v2/jobs/tjb_1/cancel", { json: { id: "tjb_1", kind: "tree", status: "failed", stage: "tree.delete", error: { code: "cancelled", message: "x" } } });
+    const job = await client().jobs.cancel("tjb_1");
+    expect(job).toMatchObject({ status: "failed", error: { code: "cancelled" } });
+    const [request] = server.to("POST", "/v2/jobs/tjb_1/cancel");
+    expect(request?.headers["idempotency-key"]).toBeUndefined();
+    server.route("POST", "/v2/jobs/tjb_9/cancel", apiError(404, "not_found"));
+    const error = await failure(client().jobs.cancel("tjb_9"));
+    expect(error).toMatchObject({ status: 404, notLive: false, operation: "Jobs_cancel" });
   });
 
   test("jobs.wait polls until the job settles and returns it, failed jobs included", async () => {

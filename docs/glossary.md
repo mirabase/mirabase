@@ -21,7 +21,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Dense search | Search that compares embeddings, so it finds passages with similar meaning even when the words differ. |
 | Diff | The difference between two versions of a file, or between a branch and main. |
 | Distillation | The background step that extracts memories from files and conversations. Needs an LLM. |
-| Dreaming | Optional memory consolidation that proposes merges and corrections for review. Off by default (`MIRABASE_MEMORY_DREAMING`). |
+| Dreaming | Optional memory consolidation that proposes merges and corrections for review. `MIRABASE_MEMORY_DREAMING`, on in a self-hosted install as on Mirabase Cloud; it makes no model call unless `MIRABASE_MEMORY_DREAM_D4` is also on. |
 | Embedding | A list of numbers that represents the meaning of a passage. Computed by an embedding model. |
 | Entry | The record behind every file, text, URL or conversation you store. It has versions and processing state. A file is an entry with a path. |
 | Erase | Removing a memory's text for good (`DELETE /v2/memories/{memory_id}?mode=erase`). Nothing restores it. |
@@ -32,7 +32,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Ingest | `POST /v2/spaces/{space_id}/ingest`. Stores a text, a URL or a conversation as an entry. |
 | Job | Background work on an entry, such as parsing, indexing or distillation. `GET /v2/jobs/{job_id}` reports its state. |
 | Lexical search | Search that matches the words of the query in the text. Also called full-text search. |
-| Knowledge item | A fact extracted from a document, kept with the sentence that supports it. Part of the optional knowledge layer (`MIRABASE_KNOWLEDGE_MAP=on`, off by default). |
+| Knowledge item | A fact extracted from a document, kept with the sentence that supports it. Part of the optional knowledge layer (`MIRABASE_KNOWLEDGE_MAP`, on in a self-hosted install and on Mirabase Cloud). |
 | Knowledge base | What Mirabase builds from your files for retrieval: chunks with their offsets, embeddings (vectors), the full-text index and summaries. It is derived from the versions and rebuilt as they change. |
 | LLM | Large language model. Mirabase uses one for answers, memory distillation and summaries. |
 | Main | The current file tree of a Space, outside any branch. |

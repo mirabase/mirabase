@@ -37,6 +37,7 @@ import { asOfHeaders, asOfReadQuery, entryViewResponse, parseViewQuery, TEXT_WIN
 import { entryVersionAt } from "../as-of.js"
 import { entryDiff, entryLineage } from "./developer-history.js"
 import { readFileCard } from "./file-card.js"
+import { cancelDeveloperJob } from "../job-cancel.js"
 import { assertOnlyQuery, parseDeveloperPage, queryError, singleQuery } from "./developer-page.js"
 import { metadataMatchLabels } from "../../entries/entry-metadata.js"
 import { entryNotFound, listVisibleVersions, readEntryProcessing, readVisibleEntry, readVisibleVersion } from "../../entries/entry-store.js"
@@ -322,7 +323,16 @@ function registerEntryWrites(
   engine: Engine,
   authServices: AuthServices,
   commands: EntryCommandContext,
+  features: { readonly memoryDreaming: boolean },
 ): void {
+  // Stops a processing or tree job (`cloud-api/job-cancel.ts`). Idempotent: a finished job comes back unchanged.
+  app.post("/v2/jobs/:job_id/cancel", async (context) => {
+    const auth = await authenticateCloudRequest(context, authServices)
+    requireCapability(auth, "knowledge:write")
+    const jobId = parseCloudResourceId(context.req.param("job_id"), "job_id")
+    return context.json(await cancelDeveloperJob(engine, auth, jobId, distillAvailability(engine), features))
+  })
+
   app.patch("/v2/entries/:entry_id", async (context) => {
     const raw = await readCloudJson(context)
     const auth = await authenticateCloudRequest(context, authServices, raw)
@@ -455,5 +465,5 @@ export function registerDeveloperEntryRoutes(
   features: { readonly memoryDreaming: boolean } = { memoryDreaming: false },
 ): void {
   if (lanes.servesReads) registerEntryReads(app, engine, authServices, objectStore, features)
-  if (lanes.servesWrites) registerEntryWrites(app, engine, authServices, commands)
+  if (lanes.servesWrites) registerEntryWrites(app, engine, authServices, commands, features)
 }

@@ -1,0 +1,13 @@
+flowchart TD
+    q{"Mirabase をどこで動かす？"}
+    q -- "自分のマシン（Docker）" --> local["ローカルのスターター"]
+    q -- "サーバーを運用しない" --> cloud["Mirabase Cloud"]
+    local --> p1["Claude Code または Codex に<br/>セットアップを任せる"]
+    local --> p2["インストーラーを実行する"]
+    cloud --> p3["console.mirabase.io にログインし<br/>API キーを作成する"]
+    p1 & p2 --> model["メモリと回答のためにモデルを設定<br/>（プロバイダーのキーまたは Ollama）"]
+    model & p3 --> use["MCP でエージェントを接続、<br/>または SDK・CLI・REST API を使う"]
+    classDef here fill:#e3e7ee,stroke:#27486f,color:#141414
+    classDef hosted fill:#e5efe8,stroke:#2f6f4a,color:#141414
+    class local,p1,p2,model here
+    class cloud,p3 hosted

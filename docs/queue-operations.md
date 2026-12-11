@@ -83,6 +83,9 @@ docker compose exec -T postgres psql -U postgres -d mirabase -c \
 Do not change rows of `jobs` by hand: leases, fair ordering and the version state are written together, and a row
 edited alone can leave a version that never finishes. Use `reprocess`, or restart the workers.
 
+The bundled alert rules watch these signals for you (`MirabaseNoWorkers`, `MirabaseQueueBacklog`, `MirabaseJobsStuck`,
+`MirabaseProcessingFailures`): [Monitoring](monitoring.md).
+
 ## Before an upgrade
 
 Stop the engine processes (`docker compose stop engine`): workers hand back what they are running and stop claiming.

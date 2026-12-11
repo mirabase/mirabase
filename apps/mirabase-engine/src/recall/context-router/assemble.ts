@@ -38,6 +38,9 @@ export type RoutedFactMemory = {
   readonly text: string
   readonly valid_from?: string
   readonly valid_to?: string
+  /** The custom type its Space gave the fact and the values of that type's attributes; carried through as read. */
+  readonly custom_type?: string
+  readonly attributes?: Readonly<Record<string, string | number | boolean>>
   /**
    * On a knowledge item only (`selected_by: "knowledge"`): the files the caller can read that state this statement, and
    * how many independent sources they are (`docs/knowledge-layer.md`).
@@ -1216,3 +1219,18 @@ export function assembleContextPack(given: AssembleInput): RoutedContext {
   const response = fitResponse(build, ordered)
   return { ...response, route: { ...response.route, unused_tokens: Math.max(0, plan.budgetTokens - response.tokens_used) } }
 }
+
+/**
+ * The pack's own measures, for the one caller that changes a finished pack: the deployment's `afterRetrieve` hooks
+ * (`after-retrieve.ts`) drop items and rewrite text, and the numbers the pack reports must follow. These are the
+ * functions packing itself used, so a pack no hook touched measures the same.
+ */
+export const packMeasures = {
+  item: itemTokens,
+  view: viewTokensOf,
+  taskMemory: taskMemoryTokensOf,
+  withoutCitation,
+  /** `tokens_used` of a whole response, recounted from scratch. */
+  whole: (response: RoutedContext, packId: string, metering: ContextPlan["metering"]): RoutedContext =>
+    measured(response, packId, createContextTokenMeter(), metering),
+} as const

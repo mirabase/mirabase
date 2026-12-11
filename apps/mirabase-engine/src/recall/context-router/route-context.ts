@@ -28,6 +28,7 @@ import { interleaveClauseHits, taskClauses } from "./task-clauses.js"
 import { taskLexicalCoverage } from "./task-coverage.js"
 import { contextPassages, firstSentence } from "../context-passages.js"
 import { WHOLE_TEXT, wholeTextOf, withoutWholeTextWhereMasked } from "./graded-detail.js"
+import { applyAfterRetrieveHooks } from "./after-retrieve.js"
 import { buildEvidenceLedger, parseQueryIntent } from "../evidence-ledger.js"
 import { evidenceSelection, plannedWindowEvidence, recentEvidenceCandidates, type EvidenceRead } from "../evidence-read.js"
 import { resolveAnswerTimezone, zonedDate } from "../answer-dates.js"
@@ -914,7 +915,20 @@ export async function routeContext(
   }
   if (explain !== undefined && plannerOn) explain.plan(explainPlanOf(outcome, planned, plan, coverage, rerankOn))
   const { repack: _repack, ...result } = finished
-  return result
+  // The deployment's `afterRetrieve` hooks come last, on the finished pack (`after-retrieve.ts`): they can only drop
+  // results or rewrite their text. `finalCheck` stays bound to the pack before the hooks (a superset of what is
+  // returned), and the in-process matchers get the items as they were, since they match on the engine's text.
+  const hooked = await applyAfterRetrieveHooks({ context: result.context, packId: result.packId, plan: result.plan, tenant: auth.tenant_id, task: request.task, signal })
+  if (hooked === undefined) return result
+  const { servedFactIds, explainItems } = result
+  type Matchable = Parameters<ContextRouteResult["servedFactIds"]>[0][number] & { readonly citation_id?: string }
+  const asPacked = <T extends Matchable>(items: readonly T[]): readonly (T | RoutedItem)[] => items.map((item) => hooked.original(item) ?? item)
+  return {
+    ...result,
+    context: hooked.context,
+    servedFactIds: (items) => servedFactIds(asPacked(items)),
+    ...(explainItems === undefined ? {} : { explainItems: (items) => explainItems(asPacked(items)) }),
+  }
 }
 
 function singleNeedRule(outcome: PlannerOutcome, planned: ContextNeedsPlan | undefined): readonly string[] {

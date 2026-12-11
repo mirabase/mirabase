@@ -3,21 +3,38 @@
  * with a Cloud key). See `edition/types.ts` and `edition/local-transport.ts`.
  *
  * There is no account here. The serving process holds one API key; the "session" the shared pages expect is that key's
- * own identity (`GET /v2/whoami`), with the rights of an Owner, because a self-hosted root key is the tenant's
- * administrator. Pages of the account system (sign-in, team, billing, connected apps) are not in this build.
+ * own identity (`GET /v2/whoami`). An administrator's key that is not narrowed (the root key of a self-hosted engine)
+ * has the rights of an Owner; an agent's key, or one limited to some Spaces or metadata, those of a Member
+ * (`localRole`). Every page Mirabase Cloud has that a self-hosted engine can serve is here; the pages of the account
+ * system (sign-in, billing, connected apps) are not in this build. Who may use this engine is on Members (`/team`,
+ * `pages/Members.tsx`), which reads the engine's principals.
  */
 import { useCallback, useEffect, useState } from "react"
 
-import { ApiError, createApi, type Session } from "../api.ts"
+import { ApiError, createApi, type Api, type Session } from "../api.ts"
 import { useI18n } from "../i18n.ts"
+import { AgentKeys } from "../pages/AgentKeys.tsx"
 import { LocalAgentConnect } from "../pages/LocalAgentConnect.tsx"
+import { LocalAgentHosts } from "../pages/LocalAgentHosts.tsx"
+import { Members } from "../pages/Members.tsx"
 import { Processing } from "../pages/Processing.tsx"
-import { BootShell, StateBlock, Topbar } from "../ui.tsx"
-import { localFetch, localPage, localRequest, type LocalStatus } from "./local-transport.ts"
-import type { ConsoleProps, Edition, EditionPageProps } from "./types.ts"
+import { BootShell, PageHeader, StateBlock, Topbar } from "../ui.tsx"
+import { localFetch, localPage, localRequest, localRole, type LocalStatus } from "./local-transport.ts"
+import type { ConsoleProps, Edition, EditionPageProps, PageFilter } from "./types.ts"
 
-/** The pages of this edition: what is connected, the files, the memories, what an agent receives, keys, the queue, logs. */
-const LOCAL_ROUTES: ReadonlySet<string> = new Set(["/", "/files", "/memory", "/context", "/keys", "/spaces", "/processing", "/logs"])
+/**
+ * The pages of this edition: every shared page (`App.tsx`), the members, the connected agents and the processing
+ * queue. Tasks is listed only where the engine has task records (`routeShown`). Billing and Connected apps need the
+ * account system and are not here.
+ */
+const LOCAL_ROUTES: ReadonlySet<string> = new Set(["/", "/quickstart", "/files", "/knowledge", "/memory", "/context", "/tasks", "/keys", "/spaces", "/team", "/reviews", "/usage", "/connections", "/processing", "/logs"])
+
+/**
+ * Pages a key that does not administer the engine cannot use: Quickstart, API keys, Members and Connected agents issue
+ * keys and change principals and memberships, and request logs are read by administrators only. The same pages
+ * Mirabase Cloud keeps from a Member.
+ */
+const ADMIN_ONLY: ReadonlySet<string> = new Set(["/quickstart", "/keys", "/team", "/connections", "/logs"])
 
 type Problem = "noKey" | "badKey" | "unreachable" | "other"
 type Boot =
@@ -41,7 +58,7 @@ function Console({ api, Shell, onSessionLost }: ConsoleProps) {
       setBoot({
         state: "ready",
         session: {
-          account_id: who.tenant_id, tenant_id: who.tenant_id, principal_id: who.principal.id, role: "owner",
+          account_id: who.tenant_id, tenant_id: who.tenant_id, principal_id: who.principal.id, role: localRole(who),
           providers: [], current_terms_version: "", terms_accepted: true, created_at: "",
         },
       })
@@ -76,8 +93,36 @@ function Console({ api, Shell, onSessionLost }: ConsoleProps) {
   return <Shell session={boot.session} onSignOut={again} onSession={again} onClosed={again} />
 }
 
-function Page({ api, route }: EditionPageProps) {
-  return route === "/processing" ? <Processing api={api} /> : null
+function usePageFilter(_api: Api, session: Session): PageFilter {
+  return (path) => session.role !== "member" || !ADMIN_ONLY.has(path)
+}
+
+/**
+ * Connected agents here: the agents that use API keys (`pages/AgentKeys.tsx`), the form that connects one, and what is
+ * configured on this computer. The MCP sign-in section of Mirabase Cloud is not part of this build, so no `/v2/oauth`
+ * request is ever made.
+ */
+function LocalConnections({ api, session }: Pick<EditionPageProps, "api" | "session">) {
+  const { t } = useI18n()
+  const [issuedAt, setIssuedAt] = useState(0)
+  return (
+    <>
+      <PageHeader title={t("connections.title")} subtitle={t("agentKeys.pageSubtitle")} />
+      <AgentKeys key={issuedAt} api={api} session={session} account={localPage.apiUrl.replace(/^https?:\/\//u, "")} manages aside={<LocalAgentHosts />} />
+      <LocalAgentConnect api={api} session={session} allowKey onIssued={() => { setIssuedAt(Date.now()) }} />
+    </>
+  )
+}
+
+/**
+ * `/team` here is Members: the principals of this engine (`GET /v2/principals`), not the accounts of a Cloud team.
+ * Nothing on it asks for `/v2/team`. Agents are managed on the Connected agents page.
+ */
+function Page({ api, route, session, navigate }: EditionPageProps) {
+  if (route === "/connections") return <LocalConnections api={api} session={session} />
+  if (route === "/processing") return <Processing api={api} />
+  if (route === "/team") return <Members api={api} session={session} navigate={navigate} connectionsPath="/connections" />
+  return null
 }
 
 export const edition: Edition = {
@@ -88,10 +133,12 @@ export const edition: Edition = {
   start: () => true,
   hasRoute: (path) => LOCAL_ROUTES.has(path),
   Console,
-  usePageFilter: () => () => true,
+  usePageFilter,
+  navLabels: { "/team": "nav.members" },
   Page,
   Onboarding: undefined,
   AgentConnect: LocalAgentConnect,
+  UsageBilling: undefined,
   // `mirabase web` forwards with its key: uploads, folders and edits go through it (`local-transport.ts`).
   fileWrites: true,
   signOut: false,

@@ -521,3 +521,54 @@ export async function sweepFinishedTreeJobs(db: Db, input: { readonly signal?: A
   }
   return deleted
 }
+
+/**
+ * `POST /v2/jobs/{job_id}/cancel` on a tree job, inside the caller's transaction after its visibility check. The row is
+ * locked here; a chunk in progress holds it too, so this waits at most for that chunk.
+ *
+ * - queued: finished at once as failed with `cancelled`, like a failure before the next chunk. A failed export keeps
+ *   its checkpoint for the retention sweep, as `finishJob` does.
+ * - running: `cancel_requested_at` is set, and the executor stops before its next chunk (`treeJobCancelRequested`).
+ * - finished: nothing changes.
+ *
+ * Chunks already committed stay, as they do when a job fails for any other reason.
+ */
+export async function requestTreeJobCancel(
+  tx: Transaction,
+  tenant: string,
+  jobId: string,
+): Promise<"cancelled" | "requested" | "finished" | undefined> {
+  const row = (await tx.query<{ readonly status: string }>(
+    "SELECT status FROM tree_jobs WHERE tenant = $1 AND id = $2 FOR UPDATE",
+    [tenant, jobId],
+  )).rows[0]
+  if (row === undefined) return undefined
+  if (row.status === "queued") {
+    await tx.query(
+      `UPDATE tree_jobs
+          SET status = 'failed', request = NULL, cursor = CASE WHEN kind = 'export' THEN cursor END,
+              lease_token = NULL, lease_expires_at = NULL, error_code = 'cancelled', error_field = NULL,
+              cancel_requested_at = now(), finished_at = now(), updated_at = now()
+        WHERE tenant = $1 AND id = $2`,
+      [tenant, jobId],
+    )
+    return "cancelled"
+  }
+  if (row.status === "running") {
+    await tx.query(
+      "UPDATE tree_jobs SET cancel_requested_at = COALESCE(cancel_requested_at, now()), updated_at = now() WHERE tenant = $1 AND id = $2",
+      [tenant, jobId],
+    )
+    return "requested"
+  }
+  return "finished"
+}
+
+/** Whether a cancel was requested for this claimed job; the executor asks before each chunk. */
+export async function treeJobCancelRequested(db: Queryable, job: LeasedTreeJob): Promise<boolean> {
+  const rows = await db.query<{ readonly requested: boolean }>(
+    "SELECT cancel_requested_at IS NOT NULL AS requested FROM tree_jobs WHERE tenant = $1 AND id = $2",
+    [job.tenant, job.id],
+  )
+  return rows.rows[0]?.requested === true
+}

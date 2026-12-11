@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/web"
 )
 
@@ -26,6 +25,11 @@ It is the console of Mirabase Cloud without the account pages.
 It listens on this machine only and has no sign-in, so --addr takes a loopback address and nothing else. The key from
 MIRABASE_API_KEY stays in this process's memory: it is sent to the server, never to the browser, and never written to
 disk. Stop it with Ctrl-C.
+
+In a self-hosted checkout (this directory or one above it holds .self-host/root-key.json, written by
+./scripts/self-host.sh up) no variable is needed: without MIRABASE_API_KEY the console uses that root key, with the
+address in .self-host/client.env; MIRABASE_API_URL is used for it only when client.env has none and it names this
+machine or a private network. The file must be private (mode 0600) and yours.
 
 --classic opens the small dashboard of earlier versions instead (agent hosts, a key entered in the page). A binary
 built without the console (go install, a plain go build) always opens that one.`
@@ -49,7 +53,8 @@ func cmdWeb(ctx context.Context, args []string) error {
 		return usageError{err}
 	}
 
-	client, err := api.NewOptionalFromEnv()
+	wd, _ := os.Getwd()
+	client, err := webClient(wd, os.Stdout)
 	if err != nil {
 		return err
 	}
@@ -57,7 +62,6 @@ func cmdWeb(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	wd, _ := os.Getwd()
 	// The server checks the address the listener really has: localhost is resolved by the system, not by us.
 	srv, err := web.NewServer(web.Options{
 		Client:     client,
@@ -83,7 +87,7 @@ func cmdWeb(ctx context.Context, args []string) error {
 	switch {
 	case client.HasKey():
 	case console:
-		fmt.Println("MIRABASE_API_KEY is not set in this shell: set it and start mirabase web again.")
+		fmt.Println("MIRABASE_API_KEY is not set in this shell: set it and start mirabase web again. In a self-hosted checkout, ./scripts/self-host.sh console does both.")
 	default:
 		fmt.Println("MIRABASE_API_KEY is not set in this shell: the dashboard shows the agent hosts, and the rest once a key is entered on its Overview page.")
 	}

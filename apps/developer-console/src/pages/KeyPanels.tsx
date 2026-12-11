@@ -35,7 +35,8 @@ export function TokenReveal({ issued, awaitingApproval, children }: {
 
 /**
  * 表单填的东西变成请求体。没勾的限定不出现在请求里：`allowed_space_ids`、`metadata_scope` 缺席才是“不限”。
- * 到期日算到那一天的最后一秒（UTC）。
+ * 到期日算到那一天的最后一秒（UTC）。`expiryCap` 是原 Key 的到期时间：收窄出来的 Key 不能比它活得久，
+ * 不填或填得更晚都按它算。
  */
 export function newKeyInput(form: {
   readonly principalId: string
@@ -44,42 +45,53 @@ export function newKeyInput(form: {
   readonly spaceIds?: readonly string[] | undefined
   readonly scope?: MetadataScope | undefined
   readonly expiry: string
+  readonly expiryCap?: string | undefined
 }): NewKey {
+  const chosen = form.expiry === "" ? undefined : new Date(`${form.expiry}T23:59:59Z`).toISOString()
+  const cap = form.expiryCap === undefined ? undefined : new Date(form.expiryCap).toISOString()
+  const expiresAt = cap !== undefined && (chosen === undefined || chosen > cap) ? cap : chosen
   return {
     actor_id: form.principalId,
     name: form.name.trim(),
     grant_capabilities: form.capabilities,
     ...(form.spaceIds === undefined ? {} : { allowed_space_ids: form.spaceIds }),
     ...(form.scope === undefined ? {} : { metadata_scope: form.scope }),
-    ...(form.expiry === "" ? {} : { expires_at: new Date(`${form.expiry}T23:59:59Z`).toISOString() }),
+    ...(expiresAt === undefined ? {} : { expires_at: expiresAt }),
   }
 }
 
-export function KeyForm({ api, principalId, spaces, base, onCreated, onCancel }: {
+export function KeyForm({ api, principalId, spaces, base, heading, grantable, onCreated, onCancel }: {
   readonly api: Api
   readonly principalId: string
   readonly spaces: readonly Space[]
   /** 收窄时的起点：能力和 Space 只能在这里面选。 */
   readonly base: ApiKey | undefined
+  /** 标题和说明换成调用方的（比如给 Agent 补一把能写的 Key，那不是收窄）。 */
+  readonly heading?: { readonly title: string; readonly hint: string }
+  /** The capabilities of the principal the key is for, when it is not the caller: only these are offered. */
+  readonly grantable?: readonly Capability[] | undefined
   readonly onCreated: (issued: IssuedKey) => void
   readonly onCancel: () => void
 }) {
   const { t, language } = useI18n()
   const errorText = useErrorText()
-  const offered = base?.capabilities ?? CAPABILITIES
+  const offered = base?.capabilities ?? grantable ?? CAPABILITIES
   const offeredSpaces = useMemo(
     () => (base?.allowed_space_ids === undefined ? spaces : spaces.filter((space) => base.allowed_space_ids?.includes(space.id))),
     [base, spaces],
   )
   const [name, setName] = useState(base?.name ?? "")
-  const [capabilities, setCapabilities] = useState<readonly Capability[]>(base?.capabilities ?? DEFAULT_CAPABILITIES)
+  const [capabilities, setCapabilities] = useState<readonly Capability[]>(base?.capabilities ?? grantable ?? DEFAULT_CAPABILITIES)
   const [limited, setLimited] = useState(base?.allowed_space_ids !== undefined)
-  const [chosen, setChosen] = useState<readonly string[]>(base?.allowed_space_ids ?? [])
+  // 只预选列表里看得到的 Space：看不到的（已删除、控制台读不到）既不能显示也取消不了，发出去还会被引擎拒掉；去掉它只会更窄。
+  const [chosen, setChosen] = useState<readonly string[]>(
+    () => base?.allowed_space_ids?.filter((id) => spaces.some((space) => space.id === id)) ?? [],
+  )
   // 原 Key 有元数据范围时新 Key 原样沿用：范围之间没有“谁比谁窄”的判据，改了就不叫收窄；丢了更是把它放宽成不受限。
   const lockedScope = base?.metadata_scope
   const [scoped, setScoped] = useState(lockedScope !== undefined)
   const [scopeRows, setScopeRows] = useState<readonly ScopeRow[]>(() => [emptyScopeRow()])
-  const [expiry, setExpiry] = useState("")
+  const [expiry, setExpiry] = useState(base?.expires_at?.slice(0, 10) ?? "")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
@@ -108,7 +120,7 @@ export function KeyForm({ api, principalId, spaces, base, onCreated, onCancel }:
     setBusy(true)
     setError("")
     const input = newKeyInput({
-      principalId, name, capabilities, expiry,
+      principalId, name, capabilities, expiry, expiryCap: base?.expires_at,
       spaceIds: limited ? chosen : undefined,
       scope: lockedScope ?? (scoped ? scopeOfRows(scopeRows) : undefined),
     })
@@ -122,8 +134,8 @@ export function KeyForm({ api, principalId, spaces, base, onCreated, onCancel }:
 
   return (
     <form className="panel stack" ref={form} noValidate onSubmit={(event) => { void submit(event) }}>
-      <h2>{base === undefined ? t("keys.formTitle") : t("keys.narrowTitle", { name: base.name })}</h2>
-      {base !== undefined && <p className="muted">{t("keys.narrowHint")}</p>}
+      <h2>{heading?.title ?? (base === undefined ? t("keys.formTitle") : t("keys.narrowTitle", { name: base.name }))}</h2>
+      {(heading !== undefined || base !== undefined) && <p className="muted">{heading?.hint ?? t("keys.narrowHint")}</p>}
       <label className="field">
         <span>{t("common.name")}</span>
         <input
@@ -163,6 +175,9 @@ export function KeyForm({ api, principalId, spaces, base, onCreated, onCancel }:
           />
           <span>{t("keys.limitSpaces")}</span>
         </label>
+        {limited && offeredSpaces.length === 0 && base?.allowed_space_ids !== undefined && (
+          <p className="muted">{t("keys.noSpacesOffered")}</p>
+        )}
         {limited && (
           <div className="check-grid">
             {offeredSpaces.map((space) => (

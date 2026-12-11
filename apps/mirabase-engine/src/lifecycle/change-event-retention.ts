@@ -11,6 +11,7 @@ import { sweepDreamingRetention } from "../dreaming/index.js"
 import { hostedPorts, type BillingSweepRunner } from "../hosted-seam/ports.js"
 import { sweepExpiredRequestLogs } from "../request-logs/store.js"
 import { sweepExpiredTraceQueries } from "../request-logs/trace-retention.js"
+import { historyRetentionDays, sweepExpiredJobRuns, sweepExpiredRecallTraces } from "./history-retention.js"
 
 /** Change events are kept for 90 days; an expired cursor gets 410 `cursor_expired`. */
 export const CHANGE_EVENT_RETENTION_DAYS = 90
@@ -63,6 +64,16 @@ export async function sweepExpiredChangeEvents(
   return deleted
 }
 
+/** Runs one retention step; a failure is logged under `event` and counts as nothing deleted. */
+async function isolatedStep(event: string, step: () => Promise<number>): Promise<number> {
+  try {
+    return await step()
+  } catch (error) {
+    log.error(event, undefined, error)
+    return 0
+  }
+}
+
 /**
  * Retention for the developer API, run by the wiring in `server-runtime.ts`. Each step is a no-op
  * when its switch is off.
@@ -80,6 +91,14 @@ export async function sweepDeveloperRetention(engine: Engine, signal: AbortSigna
   // The query text of search traces is the caller's content and is kept as long as the request log; the rows stay.
   const clearedQueries = engine.changeFeed.enabled ? await sweepExpiredTraceQueries(engine, { signal }) : 0
   if (clearedQueries > 0) log.info("recall_traces.query_retention_swept", { cleared: clearedQueries })
+  // Job run history and retrieval traces: 90 days unless `MIRABASE_HISTORY_RETENTION_DAYS` says otherwise. Traces only
+  // with the developer API on; job runs in every edition. Each step is isolated: a failing batch (a trigger, a slow
+  // lookup) is logged and the rest of the run, billing included, still goes ahead; the next run tries again.
+  const historyDays = historyRetentionDays(engine.env)
+  const expiredRuns = await isolatedStep("job_runs.retention_failed", () => sweepExpiredJobRuns(engine, { signal, retentionDays: historyDays }))
+  if (expiredRuns > 0) log.info("job_runs.retention_swept", { deleted: expiredRuns, retention_days: historyDays })
+  const expiredTraces = await isolatedStep("recall_traces.retention_failed", () => sweepExpiredRecallTraces(engine, { signal, retentionDays: historyDays }))
+  if (expiredTraces > 0) log.info("recall_traces.retention_swept", { deleted: expiredTraces, retention_days: historyDays })
   const expiredChanges = await sweepExpiredChangeEvents(engine, { signal })
   if (expiredChanges > 0) log.info("change_events.retention_swept", { deleted: expiredChanges })
   const expiredProductEvents = await hosted?.retention.sweepProductEvents(engine, { signal }) ?? 0

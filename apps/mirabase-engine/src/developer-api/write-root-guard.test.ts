@@ -83,6 +83,12 @@ const CASES: Readonly<Record<string, Case>> = {
   },
   "DELETE /v2/entries/:entry_id": async (w) => send(w, "DELETE", `/v2/entries/${await outsideEntry(w)}`, undefined, carol(w)),
   "POST /v2/entries/:entry_id/restore": async (w) => send(w, "POST", `/v2/entries/${await trashedOutside(w)}/restore`, undefined, carol(w)),
+  "POST /v2/jobs/:job_id/cancel": async (w) => {
+    const entryId = await outsideEntry(w)
+    const job = (await w.fixture.admin.query<{ id: string }>("SELECT id FROM jobs WHERE entry_id = $1 ORDER BY created_at LIMIT 1", [entryId])).rows[0]
+    if (job === undefined) throw new Error(`no job for ${entryId}`)
+    return send(w, "POST", `/v2/jobs/${job.id}/cancel`, undefined, carol(w))
+  },
   "POST /v2/entries/:entry_id/reprocess": async (w) => {
     await processUntilIdle(w.fixture.engine)
     return send(w, "POST", `/v2/entries/${await outsideEntry(w)}/reprocess`, undefined, carol(w))
@@ -154,6 +160,7 @@ const EXEMPT: Readonly<Record<string, string>> = {
   "POST /v2/auth/email/code": "控制台登录",
   "POST /v2/auth/email/verify": "控制台登录",
   "POST /v2/auth/logout": "控制台登录",
+  "POST /v2/auth/reviewer/login": "控制台登录：审核账号的口令登录，不碰 Space",
   "POST /v2/auth/terms": "控制台登录",
   "POST /v2/auth/invitations/claim": "控制台登录：认领邀请，不碰 Space",
   "POST /v2/auth/invitations/accept": "控制台登录：接受邀请，建账号行和主体，不写任何文件",

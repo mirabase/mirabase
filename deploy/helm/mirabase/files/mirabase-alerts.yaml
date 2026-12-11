@@ -1,0 +1,162 @@
+# Prometheus alerting rules for Mirabase, built from the metrics the engine serves at GET /metrics.
+# docs/monitoring.md explains each alert and what to check first. Load it with `rule_files:` in prometheus.yml, or set
+# metrics.prometheusRule.enabled in the Helm chart (deploy/helm/mirabase), which ships a copy of this file.
+#
+# Scrape the API and the worker processes: the queue gauges come only from processes that run workers, and every one
+# of them reports the whole queue, so the rules aggregate those with max, not sum. The target-down rule matches scrape
+# jobs whose name contains "mirabase"; change the matcher if yours are named otherwise.
+#
+# Thresholds are starting points for a small deployment. Change them in a copy, not in this file: an upgrade replaces it.
+groups:
+  - name: mirabase-availability
+    rules:
+      - alert: MirabaseTargetDown
+        expr: up{job=~".*mirabase.*"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Mirabase target {{ $labels.instance }} has not answered /metrics for 5 minutes"
+          description: "The process is down, or the scrape is refused (the operator key changed). Check the process and GET /ready."
+      - alert: MirabaseHighErrorRate
+        expr: |
+          sum(rate(mirabase_http_requests_total{status_class="5xx"}[5m]))
+            / sum(rate(mirabase_http_requests_total[5m])) > 0.05
+          and sum(rate(mirabase_http_requests_total[5m])) > 0.1
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 5% of Mirabase requests fail with a server error"
+          description: "Read the engine log for http.request lines with status 5xx; their request_id leads to the cause."
+      - alert: MirabaseSlowRetrieval
+        expr: |
+          histogram_quantile(0.95, sum by (le, route) (
+            rate(mirabase_http_request_duration_seconds_bucket{route=~".*/v2/retrieval/(search|context)"}[10m])
+          )) > 5
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "95th percentile of {{ $labels.route }} is above 5 seconds"
+          description: "Compare mirabase_recall_stage_duration_seconds by stage: embed and rerank point at the model endpoints, dense at the vector index, fts and rehydrate at the main database."
+      - alert: MirabaseEventLoopBlocked
+        expr: max by (instance) (mirabase_event_loop_delay_seconds{quantile="0.99"}) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The event loop of {{ $labels.instance }} is delayed by more than 0.5 seconds"
+          description: "The process is short of CPU. Give it more, or run fewer workers in it (MIRABASE_WORKERS)."
+      - alert: MirabaseDatabasePoolExhausted
+        expr: max by (instance) (mirabase_db_pool_clients{state="waiting"}) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Requests on {{ $labels.instance }} wait for a database connection"
+          description: "Raise MIRABASE_DB_POOL_SIZE if the main database has CPU to spare; otherwise the database is the limit."
+
+  - name: mirabase-queue
+    rules:
+      - alert: MirabaseNoWorkers
+        expr: max(mirabase_queue_workers{kind="processes"}) == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "No Mirabase worker process has reported for 5 minutes"
+          description: "Writes are accepted but nothing is parsed, indexed or distilled. Start the workers (MIRABASE_ROLE=worker)."
+      - alert: MirabaseQueueSnapshotStale
+        expr: time() - max(mirabase_queue_snapshot_timestamp_seconds) > 300
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The queue gauges have not been refreshed for 5 minutes"
+          description: "The worker that reads the queue cannot reach the main database, or is stuck. The other queue alerts are blind meanwhile."
+      - alert: MirabaseQueueBacklog
+        expr: max by (stage) (mirabase_queue_oldest_due_age_seconds) > 900
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The oldest due {{ $labels.stage }} job has waited more than 15 minutes"
+          description: "Workers are too few or too slow for the load. docs/queue-operations.md, 'When work does not move'."
+      - alert: MirabaseJobsStuck
+        expr: max by (stage) (mirabase_queue_jobs{state="stuck"}) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} {{ $labels.stage }} jobs are stuck"
+          description: "Their lease expired or their attempts are used up. docs/queue-operations.md says how to find and retry them."
+      - alert: MirabaseProcessingFailures
+        expr: sum by (stage) (increase(mirabase_processing_failures_total[1h])) > 10
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 10 {{ $labels.stage }} jobs failed for good in the last hour"
+          description: "Usually a model endpoint or the object store. The failed entries say why: GET /v2/entries?state=failed."
+      - alert: MirabaseWorkersRestarting
+        expr: sum(increase(mirabase_job_lease_reclaimed_total[1h])) > 20
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 20 job leases were reclaimed in the last hour"
+          description: "A lease is reclaimed when the worker that held it died. Look for worker restarts (memory limit, crashes)."
+
+  - name: mirabase-search
+    rules:
+      - alert: MirabaseVectorIndexUnavailable
+        expr: sum(increase(mirabase_recall_degraded_total{reason="unavailable"}[10m])) > 0
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "Searches fall back to full text: the vector index does not answer"
+          description: "Search by meaning is off until it answers again. Check the vector index and MIRABASE_QDRANT_URL."
+      - alert: MirabaseRecallBranchFailures
+        expr: sum by (branch) (rate(mirabase_recall_branch_failures_total[10m])) > 0.05
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "The {{ $labels.branch }} branch of search keeps failing"
+          description: "Search still answers from its other branches. The engine log names the error (recall.branch_failed)."
+      - alert: MirabaseProjectionLagging
+        expr: max(mirabase_projection_outbox_pending_age_seconds) > 900
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "New versions wait more than 15 minutes to reach the vector index"
+          description: "Projection jobs are not running or keep failing. Check the workers and the vector index."
+      - alert: MirabaseProjectionDeadLetters
+        expr: increase(mirabase_projection_outbox_dead_total[1h]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Some versions could not be written to the vector index"
+          description: "They are missing from search by meaning. Fix the cause, then rebuild the index (docs/operations.md, 'Rebuild the vector index')."
+      - alert: MirabaseProjectionReconcileFailing
+        # `unless` with sum(): the two sides differ in their outcome label, and a release that never succeeded has no
+        # succeeded series at all.
+        expr: sum(increase(mirabase_projection_reconcile_runs_total{outcome="failed"}[6h])) > 0 unless sum(increase(mirabase_projection_reconcile_runs_total{outcome="succeeded"}[6h])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "The periodic check of the vector index against the main database has not succeeded for 6 hours"
+          description: "Missing or stale vectors are not repaired meanwhile. The engine log names the error."
+      - alert: MirabaseLexicalIndexDistrusted
+        expr: max(mirabase_lexical_index_distrusted) > 0
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "Full-text search runs without its side table"
+          description: "Results are complete but slower. An operator has to repair the table and clear the flag."
+
+  - name: mirabase-maintenance
+    rules:
+      - alert: MirabaseOrphanUploadCleanupFailing
+        expr: increase(mirabase_orphan_upload_cleanup_runs_total{outcome="failed"}[6h]) > 0
+        labels: { severity: info }
+        annotations:
+          summary: "Cleanup of abandoned uploads failed in the last 6 hours"
+          description: "Abandoned upload parts stay in the object store until it succeeds. mirabase_orphan_upload_cleanup_failures_total names the error code."
+      - alert: MirabaseIdempotencySweepFailing
+        expr: increase(mirabase_idempotency_sweep_runs_total{outcome="failed"}[6h]) > 0
+        labels: { severity: info }
+        annotations:
+          summary: "The sweep of expired idempotency records failed in the last 6 hours"
+          description: "The table grows until it succeeds. The engine log names the error."
+      - alert: MirabaseContextBudgetOverrun
+        expr: increase(mirabase_context_budget_overruns_total[1h]) > 0
+        labels: { severity: info }
+        annotations:
+          summary: "A context pack exceeded its token budget"
+          description: "This is a bug in the engine: report it with the engine version."

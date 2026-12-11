@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
-import { isCloudOnly, localFetch, localRequest, PROXY_PREFIX, readLocalPage, TOKEN_HEADER, type LocalPage } from "./edition/local-transport.ts"
+import { isCloudOnly, localFetch, localRequest, localRole, PROXY_PREFIX, readLocalPage, TOKEN_HEADER, type LocalPage } from "./edition/local-transport.ts"
 
 // The local edition (`edition/local.tsx`): the console `mirabase web` serves. These pin how it reaches the engine.
 
@@ -83,12 +83,37 @@ test("the local edition has no page of the account system, and names only pages 
   const source = readFileSync(new URL("./edition/local.tsx", import.meta.url), "utf8")
   const listed = /LOCAL_ROUTES[^=]*= new Set\(\[([^\]]+)\]\)/u.exec(source)?.[1] ?? ""
   const paths = [...listed.matchAll(/"([^"]+)"/gu)].map((match) => match[1])
-  assert.deepEqual(paths, ["/", "/files", "/memory", "/context", "/keys", "/spaces", "/processing", "/logs"])
+  assert.deepEqual(paths, ["/", "/quickstart", "/files", "/knowledge", "/memory", "/context", "/tasks", "/keys", "/spaces", "/team", "/reviews", "/usage", "/connections", "/processing", "/logs"])
+  for (const cloudOnly of ["/billing"]) assert.ok(!paths.includes(cloudOnly), cloudOnly)
   const routes = readFileSync(new URL("./routes.ts", import.meta.url), "utf8")
   for (const path of paths) assert.ok(routes.includes(`path: "${path}"`), path)
   for (const hosted of ["Login", "Invite", "Terms", "Team", "Billing", "Connections", "Consent", "Onboarding", "turnstile", "signup"]) {
     assert.ok(!new RegExp(`from "[^"]*${hosted}[^"]*"`, "u").test(source), hosted)
   }
+})
+
+test("the role comes from the key: Owner only for an administrator's key that is not narrowed and may manage", () => {
+  const admin = { roles: ["tenant_admin"] }
+  const all = ["knowledge:read", "knowledge:write", "knowledge:manage"]
+  assert.equal(localRole({ principal: admin, key: {}, effective_capabilities: all }), "owner")
+  assert.equal(localRole({ principal: admin, effective_capabilities: all }), "owner")
+  assert.equal(localRole({ principal: { roles: ["user", "tenant_admin"] }, key: {}, effective_capabilities: all }), "owner")
+  assert.equal(localRole({ principal: { roles: ["agent"] }, key: {}, effective_capabilities: all }), "member")
+  assert.equal(localRole({ principal: { roles: [] }, key: {}, effective_capabilities: all }), "member")
+  // An engine that reports no roles is not assumed to have given an administrator's key.
+  assert.equal(localRole({ principal: {}, key: {}, effective_capabilities: all }), "member")
+  assert.equal(localRole({ principal: admin, key: { allowed_space_ids: ["col_1"] }, effective_capabilities: all }), "member")
+  assert.equal(localRole({ principal: admin, key: { allowed_space_ids: [] }, effective_capabilities: all }), "member")
+  assert.equal(localRole({ principal: admin, key: { metadata_scope: { customer: ["acme"] } }, effective_capabilities: all }), "member")
+  // An administrator's key without knowledge:manage would be refused request logs and key issuing.
+  assert.equal(localRole({ principal: admin, key: {}, effective_capabilities: ["knowledge:read", "knowledge:write"] }), "member")
+  assert.equal(localRole({ principal: admin, key: {} }), "member")
+})
+
+test("the shared pages are drawn by the shell, so both editions have them; the hosted edition keeps only the account system's", () => {
+  const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8")
+  for (const page of ["Quickstart", "Knowledge", "Usage", "Tasks"]) assert.match(app, new RegExp(`<${page} `, "u"), page)
+  assert.match(app, /route === "\/tasks" && routeShown\(route, features\) && <Tasks /u)
 })
 
 test("the files the local edition reaches include none of the account system", async () => {

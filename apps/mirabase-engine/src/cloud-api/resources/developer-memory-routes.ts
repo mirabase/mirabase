@@ -20,7 +20,7 @@ import { CorrectMemoryRequestSchema, eraseMemory, memoryTargetOf } from "../memo
 import { forgetMemoryReversibly, restoreMemory } from "../memory-forgetting.js"
 import type { DeveloperMemory } from "../memory-governance.js"
 import { withPendingProposals } from "../memory-proposals.js"
-import { withDormancy, withGroup, withLastServed, withOrigins, withRevisions } from "../memory-view.js"
+import { withCustomTypes, withDormancy, withGroup, withLastServed, withOrigins, withRevisions } from "../memory-view.js"
 import { scopeEngine, selectVisibleSpaceIds } from "../../access/tenant-scope.js"
 import { EngineError } from "../../engine-error.js"
 import {
@@ -104,8 +104,9 @@ function registerMemoryReads(
   features: { readonly memoryDreaming: boolean; readonly memoryEvidence: boolean; readonly knowledgeMap?: boolean | undefined },
 ): void {
   // With the knowledge layer on, every memory read carries `origin`; off, no statement is issued and nothing changes.
+  // Every memory read also carries the custom type of the distilled facts that have one (`withCustomTypes`).
   const originOf = async (auth: AuthContext, memories: readonly DeveloperMemory[]): Promise<readonly DeveloperMemory[]> =>
-    features.knowledgeMap === true ? withOrigins(engine, auth, memories) : memories
+    withCustomTypes(engine, auth, features.knowledgeMap === true ? await withOrigins(engine, auth, memories) : memories)
   app.get("/v2/memories", async (context) => {
     const auth = await authenticateCloudRequest(context, authServices)
     requireCapability(auth, "knowledge:read")

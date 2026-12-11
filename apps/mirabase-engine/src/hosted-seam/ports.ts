@@ -46,6 +46,7 @@ export const PRODUCT_EVENTS = [
   "weekly_retrieval",
   "knowledge_repo_connected",
   "knowledge_repo_query",
+  "reviewer_account_created",
 ] as const
 export type ProductEvent = (typeof PRODUCT_EVENTS)[number]
 export type ProductEventValue = string | number | boolean
@@ -80,6 +81,11 @@ export type HostedPorts = {
     readonly answerSucceeded: (
       engine: Pick<Engine, "db" | "env">, tenantId: string, input: { readonly citations: number; readonly streamed: boolean },
     ) => Promise<void>
+    /**
+     * Shutdown: resolves once the hosted build has let go of the events it still holds in memory. It bounds its own
+     * time, never throws, and resolves at once when it holds nothing.
+     */
+    readonly close: () => Promise<void>
   }
   /**
    * Requests that only shrink what an account stores are exempt from prepaid-token charges and balance checks; open

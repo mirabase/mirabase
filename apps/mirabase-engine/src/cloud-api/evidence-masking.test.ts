@@ -53,3 +53,17 @@ test("knowledge map topics: a model-written label or description is masked; ids 
   expect(topic?.label_source).toBe("model")
   expect(maskedMemoryJson(map, false)).toBe(map)
 })
+
+test("a typed memory: every string under attributes is masked whatever the attribute is called; numbers, booleans and the type are not", async () => {
+  const { maskedMemoryJson } = await import("./evidence-masking.js")
+  const memory = {
+    id: "distill:ent_1:router", text: "The router admin page is at 10.0.0.1.", custom_type: "device",
+    attributes: { login: "password=Tr0ub4dor-9921", note: "renewal code is LYNX-58", ports: 4, managed: true },
+  }
+  const out = maskedMemoryJson({ data: [memory], memory }, true)
+  for (const masked of [out.data[0], out.memory]) {
+    expect(masked?.attributes).toEqual({ login: "password=[redacted]", note: "renewal code is LYNX-58", ports: 4, managed: true })
+    expect(masked?.custom_type).toBe("device")
+  }
+  expect(maskedMemoryJson(memory, false)).toBe(memory)
+})

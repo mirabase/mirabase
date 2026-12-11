@@ -18,6 +18,11 @@ const STANDARD_MESSAGES: Readonly<Record<string, string>> = {
   document_too_large: "This content is larger than the processing limit. Split it and ingest the parts.",
   // Extraction exceeded its time budget and was stopped (`adapters/extraction-pool.ts`). A rerun gives the same result,
   // so the failure is permanent.
+  // A plugin of this deployment (`adapters/registry/hooks.ts`, `adapters/plugin-parser.ts`). `hook_failed` is the
+  // hook's own fault and may pass on a retry; the other two are decisions about this content.
+  hook_failed: "A processing hook of this deployment failed, so this content was not processed. The file is stored; reprocess it after the hook is fixed.",
+  ingest_rejected: "This deployment's ingest policy rejected this content, so it was not processed.",
+  parser_plugin_failed: "The parser plugin this deployment uses for this file type could not read the file.",
   extraction_timeout: "Reading this file took longer than its time budget, so it was stopped. The file is stored; convert it to PDF or plain text, or split it, and ingest it again.",
   no_chunks: "No searchable text could be extracted from this content.",
   // The account's monthly model quota cannot cover this step (`processing-contracts/quota-exceeded.ts`). The stored
@@ -54,12 +59,23 @@ const PLAIN_DETAIL = /^[A-Za-z][A-Za-z0-9 ,;.-]{0,198}$/u
 const HAS_NUMBER = /\d/u
 
 function detailOf(code: string, message: string): string | undefined {
+  if (code === "ingest_rejected") return rejectionOf(message)
   if (!DETAIL_CODES.has(code)) return undefined
   const detail = message.startsWith(`${code}:`) ? message.slice(code.length + 1).trim() : message
   if (!PLAIN_DETAIL.test(detail) || !HAS_NUMBER.test(detail)) return undefined
   const sentence = detail.charAt(0).toUpperCase() + detail.slice(1)
   return sentence.endsWith(".") ? sentence : `${sentence}.`
 }
+/**
+ * The reason a `beforeIngest` hook gave is written by the deployer for the caller, so it is shown, but only in the
+ * same plain shape as above (no number needed): anything else gets the fixed message.
+ */
+function rejectionOf(message: string): string | undefined {
+  const reason = message.startsWith("ingest_rejected:") ? message.slice("ingest_rejected:".length).trim() : ""
+  if (!PLAIN_DETAIL.test(reason)) return undefined
+  return `This deployment's ingest policy rejected this content: ${reason.endsWith(".") ? reason : `${reason}.`}`
+}
+
 /** This message has no `code:` prefix (it contains spaces) and would otherwise become the generic `job_failed`. */
 const UNSUPPORTED_FILE_TYPE = /^unsupported file type\b/u
 

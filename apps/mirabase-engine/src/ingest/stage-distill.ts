@@ -21,6 +21,7 @@ import { documentLanguage } from "../memory-model/document-language.js"
 import { isFactExtractorConfigured } from "../adapters/llm.js"
 import { readCurrentEventTag } from "../memory/event-tags.js"
 import type { EvoEventTag } from "../memory-model/event-tags.js"
+import { storedExtractionSettings } from "../memory-model/extraction-settings.js"
 import { engineInTransaction } from "../access/tenant-scope.js"
 import type { AttributeLinkScope } from "../consolidation/attribute-revision.js"
 import { DEFAULT_CONSOLIDATION_TIMEZONE } from "../consolidation/consolidate.js"
@@ -620,6 +621,12 @@ type DistillTargetRow = RawEventSourceRow & {
    * wrote it (`LEGACY_DOCUMENT_REVIEW_SQL`). Absent on other deployment modes.
    */
   readonly document_review?: ConversationReview
+  /**
+   * Developer API only: the extraction settings of the entry's Space as stored (`collections.extraction_settings`, core
+   * migration `extraction-settings`), read in the same statement. Null while the Space never set any; `{}` after they
+   * were cleared. Absent on other deployment modes, which never read the column.
+   */
+  readonly extraction_settings?: unknown
 }
 
 /**
@@ -658,7 +665,8 @@ async function loadDistillTarget(engine: Engine, entryId: string): Promise<Disti
             cap.provenance -> 'conversationRoles' AS conversation_roles,
             cap.provenance ->> 'conversationAuthor' AS conversation_author,
             cap.provenance ->> 'conversationDirectives' AS conversation_directives${developerApiEnabled(engine.env) ? `,
-            ${LEGACY_DOCUMENT_REVIEW_SQL}` : ""}
+            ${LEGACY_DOCUMENT_REVIEW_SQL},
+            (SELECT c.extraction_settings FROM collections c WHERE c.tenant = e.tenant AND c.id = e.collection_id) AS extraction_settings` : ""}
        FROM entries e
        JOIN versions v ON v.id = e.current_version_id AND v.status = 'published'
        LEFT JOIN LATERAL (
@@ -753,6 +761,11 @@ type DistillWrite =
     readonly keepWithdrawn: boolean
     /** Developer API: an edit records which memories the new version replaced (`writeEntryDistillation`). */
     readonly keepEditHistory: boolean
+    /**
+     * The entry's Space has, or once had, extraction settings: the commit sets each fact's custom type to what this
+     * distillation gave it (`memory/fact-custom-fields.ts`). False for every other Space, whose commit is unchanged.
+     */
+    readonly customFields: boolean
   }
   | { readonly kind: "retire" }
   /**
@@ -845,6 +858,9 @@ async function planDistill(engine: Engine, scoped: Engine, job: JobRow, row: Dis
   // attribution: a conversation batch is admitted by `conversation_review`, everything else is document memory.
   const developer = developerApiEnabled(engine.env)
   const unattributed = windowed || document || developer
+  // The Space's standing instructions and its own fact types (`memory-model/extraction-settings.ts`). Only the developer
+  // API reads the column; a stored value that no longer validates counts as none.
+  const spaceExtraction = developer ? storedExtractionSettings(row.extraction_settings) : undefined
   const classificationWait = unattributed ? undefined : await pendingClassificationSeconds(scoped, row.entry_id)
   if (classificationWait !== undefined) return { outcome: "awaiting_classification", classificationWait }
   // Only an attribution judged for this version's text counts: a personal attribution of an old version cannot vouch
@@ -880,6 +896,9 @@ async function planDistill(engine: Engine, scoped: Engine, job: JobRow, row: Dis
     ...(row.conversation_review === null || row.memory_output_language === null ? {} : { outputLanguage: row.memory_output_language }),
     ...(evidence && attributeSlotsEnabled(engine.env) ? await knownAttributesInput(scoped, row.space_id) : {}),
     ...(document ? { documentMemory: documentMemoryInput(row) } : {}),
+    // They enter the prompt and so the fingerprint: an entry is distilled again the next time it is distilled after the
+    // settings changed. A Space without settings sends the prompt it always sent.
+    ...(spaceExtraction === undefined ? {} : { spaceExtraction }),
   }
   // One prompt carries at most `eventText`'s 2,000 characters, so a longer file lost every memory past that
   // point and an edit there never distilled it again. On the developer API a file whose text does not fit is distilled
@@ -929,12 +948,16 @@ async function planDistill(engine: Engine, scoped: Engine, job: JobRow, row: Dis
       applyDirectives: developerApiEnabled(engine.env) && directiveMode(engine.env) === "apply",
       keepWithdrawn: developerApiEnabled(engine.env),
       keepEditHistory: developerApiEnabled(engine.env),
+      customFields: developer && row.extraction_settings !== null && row.extraction_settings !== undefined,
     }
   }
   // Developer API documents: a file with the same bytes as one already distilled in this Space (a copy, the same file
   // uploaded twice) takes over its facts instead of asking the model again (`reusableDistillation`): the same sentence
   // then counts once, with both files as its sources. No model call, so no rate slot and no usage.
-  if (developer && document && row.conversation_review === null) {
+  //
+  // Not in a Space with extraction settings: the donor may have been distilled under other settings (it is matched by
+  // text, not by prompt), and its facts would carry over without the Space's instructions or types ever being applied.
+  if (developer && document && row.conversation_review === null && spaceExtraction === undefined) {
     const reused = await reusableDistillation(scoped, row.entry_id, contentHash)
     if (reused !== undefined) {
       log.info("distill.reused", { entry_id: row.entry_id, donor_entry_id: reused.donorEntryId, facts: reused.batch.facts.length })
@@ -1035,6 +1058,7 @@ async function applyDistill(
     applyDirectives: write.applyDirectives,
     keepWithdrawn: write.keepWithdrawn,
     keepEditHistory: write.keepEditHistory,
+    ...(write.customFields ? { customFields: "replace" as const } : {}),
   })
   if (write.registerEntities) await registerFactEntities(tx, job.tenant, write.batch.facts)
   return { stale: false, currentVersionId, written }

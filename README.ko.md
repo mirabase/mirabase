@@ -25,21 +25,10 @@
 
 Mirabase를 어디서 실행할지 고른 뒤 에이전트나 코드를 연결하세요.
 
-```mermaid
-flowchart TD
-    q{"Mirabase를 어디서 실행할까요?"}
-    q -- "내 머신(Docker)" --> local["로컬 스타터"]
-    q -- "서버 운영 없이" --> cloud["Mirabase Cloud"]
-    local --> p1["Claude Code 또는 Codex로<br/>자동 설정하기"]
-    local --> p2["설치 스크립트 실행하기"]
-    cloud --> p3["console.mirabase.io에 로그인하고<br/>API 키 만들기"]
-    p1 & p2 --> model["메모리와 답변을 위한 모델 설정<br/>(제공업체 키 또는 Ollama)"]
-    model & p3 --> use["MCP로 에이전트 연결,<br/>또는 SDK·CLI·REST API 사용"]
-    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
-    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
-    class local,p1,p2,model here
-    class cloud,p3 hosted
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quickstart-flow-ko-dark.svg">
+  <img alt="Mirabase를 어디서 실행할까요? 내 머신(Docker) → 로컬 스타터: Claude Code 또는 Codex로 자동 설정하기 / 설치 스크립트 실행하기 → 메모리와 답변을 위한 모델 설정 (제공업체 키 또는 Ollama) → MCP로 에이전트 연결, 또는 SDK·CLI·REST API 사용. 서버 운영 없이 → Mirabase Cloud: console.mirabase.io에 로그인하고 API 키 만들기 → MCP로 에이전트 연결, 또는 SDK·CLI·REST API 사용." src="docs/assets/quickstart-flow-ko-light.svg" width="560">
+</picture>
 
 | | 셀프 호스팅 | Mirabase Cloud |
 | --- | --- | --- |
@@ -84,7 +73,16 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-처음 실행할 때 엔진 이미지를 가져오고(네트워크에 따라 약 1분) 작은 임베딩 모델(610 MiB)을 한 번 내려받으므로 키 없이도 의미 기반 검색이 됩니다. 이후 실행은 몇 초면 됩니다.
+처음 실행할 때 엔진 이미지를 가져오고(약 600 MB: 빠른 연결에서는 약 1분, 느린 연결에서는 더 오래 걸림) 작은 임베딩 모델(610 MiB)을 한 번 내려받으므로 키 없이도 의미 기반 검색이 됩니다. 이후 실행은 몇 초면 됩니다. 설치 스크립트는 무엇이든 내려받기 전에 Docker, 포트, 여유 디스크를 확인합니다. 시작에 실패하면 `./scripts/self-host.sh doctor --starter`를 실행해 원인과 해결 방법을 알려 줍니다. 문제를 고친 뒤 설치 스크립트를 다시 실행하세요. 이미 내려받은 것은 그대로 유지됩니다.
+
+이어서 `mirabase` 디렉터리에서 에이전트를 연결하고 콘솔을 엽니다.
+
+```bash
+./scripts/self-host.sh agent --starter     # 하나의 Space 전용 에이전트 키와 클라이언트용 MCP 설정 줄
+./scripts/self-host.sh console --starter   # 브라우저에서 콘솔 열기(CLI 필요, 아래 참고)
+```
+
+`agent`는 키를 본인만 읽을 수 있는 `~/.config/mirabase/agent.env`에 저장하며 화면에 출력하지 않습니다. `--read-only`는 읽기 전용 키를 발급하고, `--space ext:<저장소 이름>`은 에이전트 전용 Space를 만들며, `--name`으로 다른 에이전트를 연결합니다. 콘솔에는 각 에이전트와 그 Space, 키가 표시됩니다.
 
 > [!IMPORTANT]
 > **언어 모델은 미리 선택되어 있지 않습니다.** 스타터(에이전트가 설정했든 설치 스크립트로 설치했든)는 파일을 저장하고 버전을 관리하며, 작은 로컬 임베딩 모델로 의미 기반 검색을 합니다. 제공자 키를 export하거나 Ollama를 실행한 다음 `./scripts/setup-models.sh`를 실행하기 전까지 답변 요청은 `503 answer_not_configured`를 반환하고 메모리는 추출되지 않습니다(아래 **메모리와 답변을 위한 모델 설정**).
@@ -105,7 +103,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([코드에서 사용하기](#코드에서-사용하기)) |
 | CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 또는 Linux, `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([CLI](docs/sdks.md#cli)) |
 
-파일, 버전, 메모리를 브라우저에서 보려면 CLI를 설치하고, API 주소와 키를 불러온 셸에서 `mirabase web --open`을 실행하세요([콘솔](docs/sdks.md#the-console)).
+파일, 버전, 메모리를 브라우저에서 보려면 CLI를 설치하고, 단일 머신 스택의 체크아웃에서 `./scripts/self-host.sh console`(스타터는 `--starter`)을 실행하거나, API 주소와 키를 불러온 셸에서 `mirabase web --open`을 실행하세요([콘솔](docs/sdks.md#the-console)).
 
 <details><summary>메모리와 답변을 위한 모델 설정</summary>
 
@@ -178,7 +176,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-클론에서 시작해도 같은 게시된 이미지를 사용합니다. 현재 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸립니다.
+클론에서 시작해도 같은 게시된 이미지를 사용합니다. 현재 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸립니다. 릴리스 노트에 "Also on Docker Hub"가 있으면 같은 이미지를 같은 다이제스트로 Docker Hub에서도 받을 수 있습니다. 그곳에서 받으려면 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…`을 설정하세요(다이제스트는 릴리스 노트에 있습니다).
 
 </details>
 
@@ -536,7 +534,7 @@ mirabase web --open
 1. `./scripts/self-host.sh up`은 시크릿을 생성하고 스택을 시작한 뒤 루트 키를 저장합니다. 처음 시작할 때 엔진 이미지와 610 MiB 임베딩 모델을 내려받습니다. 자동 HTTPS 도메인을 쓰려면 이 첫 `up` 전에 `.env`에 `MIRABASE_DOMAIN`을 넣으세요(아래 운영 환경 참고).
 2. `./scripts/self-host.sh models`는 메모리와 답변을 위한 모델을 설정합니다. 먼저 제공업체 키(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` 등)를 export하거나 Ollama를 시작하세요. 변경하기 전에 먼저 묻습니다. 의미 검색은 모델 없이도 동작합니다.
 3. `eval "$(./scripts/self-host.sh client-env)"`는 API 주소와 루트 키를 이 셸에 불러와 CLI와 SDK에서 쓸 수 있게 합니다. 루트 키는 모든 작업을 할 수 있으므로 이 셸은 Mirabase 관리에만 쓰고, 에이전트마다 별도의 키를 주세요(아래 운영 환경 참고).
-4. `mirabase web --open`은 실행한 머신의 `http://127.0.0.1:4011`에서 콘솔을 띄우고 브라우저에서 엽니다. 파일과 버전, 메모리와 출처, 질문에 대해 에이전트가 받는 내용, 키, 처리 대기열을 볼 수 있습니다. 먼저 CLI를 설치하세요: `brew install mirabase/tap/mirabase` 또는 `npm install -g @mirabase/cli`. 엔진이 서버에 있다면 서버의 API 주소와 키로 내 컴퓨터에서 실행하세요.
+4. `mirabase web --open`은 실행한 머신의 `http://127.0.0.1:4011`에서 콘솔을 띄우고 브라우저에서 엽니다. 파일과 버전, 메모리와 출처, 질문에 대해 에이전트가 받는 내용, 연결된 에이전트와 그 Space, 키, 멤버, 처리 대기열을 볼 수 있습니다. 먼저 CLI를 설치하세요: `brew install mirabase/tap/mirabase` 또는 `npm install -g @mirabase/cli`. 엔진이 서버에 있다면 서버의 API 주소와 키로 내 컴퓨터에서 실행하세요.
 
 써 보기만 하려면 [빠른 시작](#빠른-시작)의 스타터를 명령 하나로 시작할 수 있지만, 실제 데이터용은 아닙니다. `./scripts/self-host.sh doctor`로 언제든 사전 요구 사항, 컨테이너, 모델을 점검할 수 있습니다([셀프 호스팅](docs/self-hosting.md#docker-compose-one-machine)).
 
@@ -636,7 +634,7 @@ Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET
 
 <details><summary>현재 없는 것</summary>
 
-- **셀프 호스팅 환경용 콘솔은 새로 추가되었습니다.** `mirabase web`은 Mirabase Cloud의 콘솔을 계정, 팀, 결제 기능 없이 사용자의 컴퓨터에서 제공합니다([콘솔](docs/sdks.md#the-console)). 릴리스된 CLI에는 Homebrew, npm, 릴리스 아카이브 중 어느 방법으로 설치하든 포함되어 있습니다. 콘솔 번들 없이 소스에서 빌드한 바이너리(`go build`나 `go install`만 실행한 경우)는 대신 더 작은 대시보드를 제공합니다.
+- **셀프 호스팅 환경용 콘솔은 새로 추가되었습니다.** `mirabase web`은 Mirabase Cloud의 콘솔을 연결된 에이전트, API 키, Space 접근 권한, 멤버, 리뷰와 함께, 로그인과 결제 기능 없이 사용자의 컴퓨터에서 제공합니다([콘솔](docs/sdks.md#the-console)). 릴리스된 CLI에는 Homebrew, npm, 릴리스 아카이브 중 어느 방법으로 설치하든 포함되어 있습니다. 콘솔 번들 없이 소스에서 빌드한 바이너리(`go build`나 `go install`만 실행한 경우)는 대신 더 작은 대시보드를 제공합니다.
 - **Kubernetes와 AWS용 백업 명령이 없습니다.** `./scripts/self-host.sh backup`, `restore`, `doctor`는 스타터와 단일 머신 스택을 지원합니다. Kubernetes와 AWS에서는 클라우드 제공업체의 스냅샷으로 백업하세요([셀프 호스팅](docs/self-hosting.md#backups)).
 - **테스트하지 않은 배포 대상.** CI는 Helm 차트를 `values-minimal.yaml`로만 kind 클러스터에 설치합니다. 그 밖의 값(오브젝트 스토리지와 벡터 인덱스를 쓰는 기본 구성 등)은 아직 클러스터에서 실행해 보지 않았습니다. Windows는 스타터에 대한 외부 보고가 1건 있을 뿐, 메인테이너와 CI는 실행하지 않았습니다.
 - **공개된 벤치마크는 이전 측정 결과입니다.** [docs/benchmarks.md](docs/benchmarks.md)의 수치는 아직 [docs/measuring.md](docs/measuring.md)의 모든 규칙을 충족하지 않습니다. LoCoMo 실행에는 홀드아웃 분할이 없으며, 평가 하네스와 질문별 출력도 아직 이 저장소에 없습니다. 해당 규칙에 따른 재실행 결과로 대체될 예정입니다.

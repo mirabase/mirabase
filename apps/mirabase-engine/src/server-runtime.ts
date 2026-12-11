@@ -79,6 +79,7 @@ import {
 } from "./lifecycle/provider-call-events.js"
 import { sweepExpiredAnswerQuestions } from "./lifecycle/answer-question-log.js"
 import { sweepDeveloperRetention } from "./lifecycle/change-event-retention.js"
+import { historyRetentionDays } from "./lifecycle/history-retention.js"
 import { planPolicy } from "./hosted-seam/plan-policy.js"
 import { hostedPorts } from "./hosted-seam/ports.js"
 import { treeJobWorkerOptions } from "./cloud-api/tree-jobs/index.js"
@@ -260,6 +261,8 @@ export async function startEngineServer(
   if (processesJobs) void extractionPool().warm().catch((error: unknown) => { log.warn("extraction.warm_failed", {}, error) })
   // Hourly billing sweep for prepaid tokens. Its secrets stay in the process environment and never enter engine.env.
   // `undefined` when disabled.
+  // The retention window of job runs and traces is read on every sweep; a wrong value stops the worker here instead.
+  if (processesJobs) historyRetentionDays(engine.env)
   const billingSweep = processesJobs ? hostedPorts()?.retention.billingSweepRunner(runtimeEnvironment, queueOperatorNotifier(runtimeEnvironment)) : undefined
   const worker = processesJobs
     ? startWorkerPool(engine, {
@@ -534,6 +537,9 @@ export async function startEngineServer(
         // Listeners stop first: each holds a dedicated connection outside the pool, and its reconnect loop would keep
         // dialing while the pool closes. A listener may itself be stuck in a handshake, so it is covered by the same
         // budget.
+        // The hosted build hands over the events it still holds while the rest of the sequence runs; it bounds its own
+        // time and is awaited below, before the upstream connections close.
+        const hostedEvents = hostedPorts()?.productEvents.close().catch((error: unknown) => log.warn("product_event.close_failed", undefined, error))
         await jobNotifyListener?.stop()
         await changeFeedListener?.stop()
         await worker?.stop()
@@ -548,6 +554,7 @@ export async function startEngineServer(
         await providerCalls.close()
         await requestMeter.close()
         await closeRequestLogSinks()
+        await hostedEvents
         // After the workers have stopped: requests still in flight finish, idle upstream connections close.
         await closeUpstreamConnections()
       },

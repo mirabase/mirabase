@@ -12,7 +12,7 @@ import type { CloudApiLanes } from "../lanes.js"
 import { authContentNarrowed } from "../../access/space-access.js"
 import {
   availableDeveloperMcpTools, DEVELOPER_MCP_NEGOTIATION, developerDefaultToolsets, developerMcpTool, developerMcpToolsets, developerToolCatalog,
-  requestedToolsets, type DeveloperMcpFeatures, type DeveloperMcpToolName, type DeveloperMcpToolset,
+  pluginTools, requestedToolsets, type DeveloperMcpFeatures, type DeveloperMcpToolset,
 } from "./developer-tools.js"
 import { developerScopeDenied, insufficientScopeOf } from "./developer-bridge.js"
 import { availableLeanMcpTools, leanMcpInstructions, leanMcpTool, type LeanMcpToolName } from "./lean-tools.js"
@@ -274,6 +274,9 @@ export function registerDeveloperMcpRoutes(
   const leanInstructions = (auth: AuthContext): Promise<string> => Promise.resolve(leanMcpInstructions(auth))
   // Throws on an unknown name, so a misspelt MIRABASE_MCP_DEFAULT_TOOLSETS stops the deployment at startup.
   const defaults = developerDefaultToolsets(features)
+  // Builds the tools plugins registered: a schema that does not compile or a list over the plugin token budget stops
+  // the deployment here, at startup, with the plugin's name.
+  pluginTools()
   // Product analytics: the first MCP connection and the client name (`clientInfo.name`, normalized to a short lowercase
   // name), one row per client.
   const onInitialize = async (auth: AuthContext, params: unknown, protocolVersion: string): Promise<void> => {
@@ -296,7 +299,7 @@ export function registerDeveloperMcpRoutes(
   const resources: McpToolCatalog<string>["resources"] = features.resources === true && lanes.servesReads
     ? { list: listMcpResources, templates: listMcpResourceTemplates, advertised: resourcesAdvertised }
     : undefined
-  const fullCatalog = (toolsets: readonly DeveloperMcpToolset[] | undefined): McpToolCatalog<DeveloperMcpToolName> => ({
+  const fullCatalog = (toolsets: readonly DeveloperMcpToolset[] | undefined): McpToolCatalog<string> => ({
     ...developerToolCatalog(features, toolsets),
     onInitialize,
     ...(resources === undefined ? {} : { resources }),

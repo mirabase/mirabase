@@ -140,7 +140,8 @@
         "@mirabase/document-parsing",
         "@mirabase/database",
         "@mirabase/retrieval-policy",
-        "@mirabase/evidence"
+        "@mirabase/evidence",
+        "@mirabase/plugin-api"
       ]
     },
     {
@@ -205,6 +206,14 @@
     {
       "path": "packages/evidence",
       "strict": true,
+      "exports": [
+        "."
+      ],
+      "allowedWorkspaceDependencies": []
+    },
+    {
+      "path": "packages/plugin-api",
+      "strict": false,
       "exports": [
         "."
       ],

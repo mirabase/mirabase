@@ -1,0 +1,40 @@
+{
+  "name": "@mirabase/plugin-api",
+  "version": "0.11.3",
+  "description": "Types, conformance kit and check command for Mirabase plugins: model providers, MCP tools, file parsers and processing hooks.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "mirabase-plugin": "dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json && chmod +x dist/bin.js",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run",
+    "test:contract": "node --test tests/package.test.mjs",
+    "lint": "biome lint --error-on-warnings ."
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.9",
+    "@types/node": "^26.0.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

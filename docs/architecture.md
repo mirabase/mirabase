@@ -122,7 +122,7 @@ The agent's changes stay on the branch and main does not change. When the agent'
 - **Tiers.** `tier` chooses how hard the search works: `fast` uses lexical search only and calls no model, `standard` (the default) adds dense search and reranking, and `deep` considers twice as many candidates.
 - **Detail by rank.** With `render: "compact"` (`detail: "graded"`) the best items are given whole: 4 on `fast`, 3 on `standard`, 6 on `deep`. The budget sets how many items get content: one for every 625 tokens, at most 6 in total, and never fewer than the tier's whole items (so `deep` has no room for more). Items beyond the whole ones come as focused excerpts: the paragraphs that match the task, or the memory attached to the item, with one paragraph on each side. An item with no matching paragraph is given whole. The rest are one-line pointers (path or entry id and version) that the caller can read on demand: at most 6, or 2 when the pack holds excerpts. At the default budget a `standard` pack is three whole items, one excerpt and two pointers. JSON and `render: "text"` give every item in full (`detail: "full"`), and so does the pack an answer is written from. Items with the same bytes as another file in the Space are marked `duplicate`.
 - **Older values are marked.** Three kinds of item carry a marker in the pack, to help the model avoid presenting an old value as the current one: an item from a version that is no longer current, a memory that was replaced (shown with the current value next to it) and, when the task asks for the current state, an item that a newer source contradicts. A memory is replaced when its file is edited, or when a later conversation gives a new value for the same single-valued attribute. Memories from two different files that disagree are both kept as current: a newer file does not replace what an older file states.
-- **Knowledge items (optional).** With the knowledge layer on (`MIRABASE_KNOWLEDGE_MAP=on` and `MIRABASE_MEMORY_EVIDENCE=on`, both off by default), a passage whose content a document fact already covers is packed as that fact with its quoted sentence. With the knowledge layer on, sums, counts and averages over a stored table are computed by the engine, not by the model.
+- **Knowledge items (optional).** With the knowledge layer on (`MIRABASE_KNOWLEDGE_MAP=on` and `MIRABASE_MEMORY_EVIDENCE=on`; a self-hosted install and Mirabase Cloud turn both on), a passage whose content a document fact already covers is packed as that fact with its quoted sentence. With the knowledge layer on, sums, counts and averages over a stored table are computed by the engine, not by the model.
 - **As of a time.** `as_of` (within the last 90 days) packs only the versions and memories that were current then; `search` and `answer` take it too.
 - **Feedback.** The response carries a `pack_id`; `POST /v2/retrieval/context/{pack_id}/feedback` records which citations the agent used.
 - **Sources in the pack.** Every item carries its entry and version, and its path when it has one, so an answer written from the pack cites path and version.
@@ -245,8 +245,8 @@ hosted-only feature (for example `MIRABASE_DEVELOPER_BILLING=on`) in the open bu
 
 What can be extended without changing the engine: the HTTP API (`/v2`, described by `/v2/openapi.yaml`), the SDKs and
 the CLI, the MCP server (`/mcp`, with toolsets), skills stored in a Space, the Claude Code plugin ([mirabase/skills](https://github.com/mirabase/skills)),
-the change feed and webhooks, and model provider plugins. Adding a route, an MCP tool or a migration is a change to the
-engine; the recipes below say which files to touch and which checks catch a step you missed. The two recipes with
+the change feed and webhooks, and plugins: model providers, file parsers and processing hooks. Adding a route, an MCP
+tool or a migration is a change to the engine; the recipes below say which files to touch and which checks catch a step you missed. The recipes with
 code are tests in this repository, so they keep working as the code changes.
 
 ### Add a model provider
@@ -301,10 +301,126 @@ MIRABASE_EMBEDDING=example-trigrams
 ```
 
 `apps/mirabase-engine/src/adapters/registry/plugin-api.test.ts` loads that file through `MIRABASE_PROVIDER_PLUGINS`,
-selects it and runs the conformance kit on it. The types for a TypeScript plugin (the plugin, the registration API,
-the eight port interfaces and the conformance kit) are in one module,
-`apps/mirabase-engine/src/adapters/registry/plugin-api.ts`; it is not a published package yet. The contract of each
-port and the conformance kit are described in [Providers and plugins](providers.md).
+selects it and runs the conformance kit on it. The types for a plugin (the plugin, the registration API,
+the eight port interfaces, MCP tools and the conformance kit) are the package `@mirabase/plugin-api`
+(`packages/plugin-api`), re-exported by `apps/mirabase-engine/src/adapters/registry/plugin-api.ts`; its
+`mirabase-plugin check` command checks a plugin file without an engine ([Package a plugin](develop.md#package-a-plugin)).
+The contract of each port and the conformance kit are described in [Providers and plugins](providers.md).
+
+### Add a file parser
+
+A plugin can teach the engine a text-like file type. It registers a parser for file extensions or media types with
+`api.parser.register`; `classifyFile` asks the registry first, and the file is parsed by the plugin inside the
+extraction worker thread, under the same time and memory budget as the built-in parsers. Built-in formats cannot be
+claimed, and a file with a built-in extension is not matched by its declared media type. This is the parser and the registration of
+`apps/mirabase-engine/src/adapters/fixtures/example-ics-parser-plugin.mjs`:
+
+<!-- example: apps/mirabase-engine/src/adapters/fixtures/example-ics-parser-plugin.mjs#parser -->
+```js
+function unfold(text) {
+  // RFC 5545: a line that starts with a space or a tab continues the line before it.
+  return text.replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n")
+}
+
+function unescape(value) {
+  return value.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1").trim()
+}
+
+function when(value) {
+  const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/.exec(value)
+  if (match === null) return value
+  const [, year, month, day, hour, minute] = match
+  return hour === undefined ? `${year}-${month}-${day}` : `${year}-${month}-${day} ${hour}:${minute}${value.endsWith("Z") ? " UTC" : ""}`
+}
+
+function parseCalendar(file) {
+  const lines = unfold(new TextDecoder("utf-8").decode(file.bytes))
+  if (!lines.some((line) => line.trim().toUpperCase() === "BEGIN:VCALENDAR")) throw new Error("not an iCalendar file")
+  const events = []
+  let calendar
+  let event
+  for (const line of lines) {
+    const colon = line.indexOf(":")
+    if (colon < 0) continue
+    // "DTSTART;TZID=Europe/Zurich:20261121T140000": the name ends at the first ";" or ":".
+    const name = line.slice(0, colon).split(";")[0].toUpperCase()
+    const value = unescape(line.slice(colon + 1))
+    if (name === "BEGIN" && value.toUpperCase() === "VEVENT") event = {}
+    else if (name === "END" && value.toUpperCase() === "VEVENT") { events.push(event); event = undefined }
+    else if (event !== undefined) event[name] = value
+    else if (name === "X-WR-CALNAME") calendar = value
+  }
+  const sections = events.map((item) => [
+    `## ${item.SUMMARY || "(untitled event)"}`,
+    item.DTSTART === undefined ? undefined : `- When: ${when(item.DTSTART)}${item.DTEND === undefined ? "" : ` to ${when(item.DTEND)}`}`,
+    item.LOCATION ? `- Where: ${item.LOCATION}` : undefined,
+    item.DESCRIPTION ? `\n${item.DESCRIPTION}` : undefined,
+  ].filter((part) => part !== undefined).join("\n"))
+  return {
+    content: sections.join("\n\n"),
+    format: "markdown",
+    title: calendar ?? file.filename.replace(/\.ics$/i, ""),
+    meta: { events: events.length },
+    noRecallableContent: "the calendar has no events",
+  }
+}
+
+export default {
+  name: "example-ics",
+  register(api) {
+    api.parser.register("ics", { extensions: [".ics"], mediaTypes: ["text/calendar"], parse: parseCalendar })
+  },
+}
+```
+
+`adapters/extraction-isolation.test.ts` loads that file through `MIRABASE_PROVIDER_PLUGINS` and proves the parser ran
+off the main thread and is stopped by the budget; `adapters/registry/plugin-extensions.test.ts` runs
+`checkFileParser` on it.
+
+### Add a processing hook
+
+Hooks are a port of two points. `beforeIngest` runs in the parse stage (`ingest/before-ingest.ts`) on the parsed text
+of a version: it keeps the text, replaces it and the title, or rejects the version with a typed error (`ingest_rejected`).
+`afterRetrieve` runs at the end of context routing (`recall/context-router/after-retrieve.ts`), after the permission
+re-check: it drops results or rewrites their text, and an id it was not given fails the request, so it cannot add a
+result. Both fail closed. This is `apps/mirabase-engine/src/adapters/fixtures/example-pii-redaction-plugin.mjs`:
+
+<!-- example: apps/mirabase-engine/src/adapters/fixtures/example-pii-redaction-plugin.mjs#hooks -->
+```js
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
+// Seven or more digits with the usual separators, optionally starting with "+"; dates such as 2026-11-21 are kept.
+const PHONE = /(?<![\w.-])\+?\d[\d ()-]{5,}\d(?![\w-])/g
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----/
+
+function redact(text) {
+  return text
+    .replace(EMAIL, "[email]")
+    .replace(PHONE, (match) => (DATE.test(match) || match.replace(/\D/g, "").length < 7 ? match : "[phone]"))
+}
+
+export default {
+  name: "example-pii-redaction",
+  register(api) {
+    api.hooks.register("pii-redaction", {
+      beforeIngest({ text, title }) {
+        if (PRIVATE_KEY.test(text)) return { action: "reject", reason: "the content contains a private key" }
+        // The title is indexed with the text (an e-mail's subject line, a PDF's title), so it is redacted with it.
+        const redacted = redact(text)
+        const heading = title === undefined ? undefined : redact(title)
+        return redacted === text && heading === title ? undefined : { action: "replace", text: redacted, title: heading }
+      },
+      afterRetrieve({ results }) {
+        // Keep every result (dropping is leaving one out), with the text redacted.
+        return results.map((result) => ({ id: result.id, text: redact(result.text) }))
+      },
+    })
+  },
+}
+```
+
+`developer-api/plugin-extensions.test.ts` loads both examples and runs them through the real pipeline. The contract
+and what the hooks do not cover yet are in [Providers and plugins](providers.md#hooks).
 
 ### Add an MCP tool
 
@@ -342,6 +458,11 @@ To add it to the server:
    `apps/mirabase-engine/src/cloud-api/mcp/token-budget.test.ts` (tool definitions are resent on every connection, so
    their size has a budget).
 
+A self-hosted deployment can add tools without these steps: a plugin registers them with `api.mcpTool.register`, and
+`cloud-api/mcp/plugin-tools.ts` builds them with the same `developerTool`. Their `run` receives only a function that
+forwards to `/v2` as the caller, they have a token budget of their own, and they are in none of the generated lists
+([Add a tool from a plugin](develop.md#add-a-tool-from-a-plugin)).
+
 ### Add a /v2 route
 
 1. Describe the operation in TypeSpec under `schema/developer/` and compile (`npm --prefix schema run compile`).
@@ -363,6 +484,8 @@ release.
 
 ### Not extensible yet
 
-There is no registry for file types (parsers), chunkers, storage drivers or memory kinds, and no processing hooks;
-a new file type or memory kind is a change to the engine, so open an issue first. A separately versioned plugin
-package, parser and chunker registries, memory kinds and hooks are planned ([roadmap](roadmap.md)).
+There is no registry for chunkers, storage drivers, memory kinds or file types that are not text (archives, images);
+those are changes to the engine, so open an issue first. Hooks do not cover search results, file reads, account memories or lifecycle imports yet
+([Providers and plugins](providers.md#hooks)). A
+separately versioned plugin package, a chunker registry, memory kinds and more hook points are planned
+([roadmap](roadmap.md)).

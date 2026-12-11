@@ -1,5 +1,5 @@
 // Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-// spec sha256 4bc2c6509f1d7d91aa26266b7e246da0b40cbf8f5722e9f8d6ec6e0db92702bd
+// spec sha256 c040b1139d0f97605657f78e871f5c87c4f3f5cef92e4ffbe0340503213d2f70
 // overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 import type { RawResponse, RequestOptions, SendOperation } from "../http.js";
 import type { components, operations as Ops } from "./schema.js";
@@ -68,7 +68,7 @@ export const operationMeta = {
   ForgetRequests_undo: {"id":"ForgetRequests_undo","method":"POST","path":"/v2/forget-requests/{request_id}/undo","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Identity_whoami: {"id":"Identity_whoami","method":"GET","path":"/v2/whoami","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Ingest_ingest: {"id":"Ingest_ingest","method":"POST","path":"/v2/spaces/{space_id}/ingest","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
-  Jobs_cancel: {"id":"Jobs_cancel","method":"POST","path":"/v2/jobs/{job_id}/cancel","stage":"planned","idempotencyKey":true,"bodyKind":"none","responseKind":"json"},
+  Jobs_cancel: {"id":"Jobs_cancel","method":"POST","path":"/v2/jobs/{job_id}/cancel","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Jobs_read: {"id":"Jobs_read","method":"GET","path":"/v2/jobs/{job_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Knowledge_aggregate: {"id":"Knowledge_aggregate","method":"POST","path":"/v2/spaces/{space_id}/knowledge/tables/{entry_id}/aggregate","stage":"live","idempotencyKey":false,"bodyKind":"json","responseKind":"json"},
   Knowledge_entities: {"id":"Knowledge_entities","method":"GET","path":"/v2/spaces/{space_id}/knowledge/entities","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
@@ -336,6 +336,11 @@ export type ExplainRank = components["schemas"]["DevExplainRank"];
 export type ExplainRerank = components["schemas"]["DevExplainRerank"];
 export type ExplainRerankSummary = components["schemas"]["DevExplainRerankSummary"];
 export type ExplainSummary = components["schemas"]["DevExplainSummary"];
+export type ExtractionAttribute = components["schemas"]["DevExtractionAttribute"];
+export type ExtractionAttributeType = components["schemas"]["DevExtractionAttributeType"];
+export type ExtractionSettings = components["schemas"]["DevExtractionSettings"];
+export type ExtractionSettingsUpdate = components["schemas"]["DevExtractionSettingsUpdate"];
+export type ExtractionType = components["schemas"]["DevExtractionType"];
 export type FieldError = components["schemas"]["DevFieldError"];
 export type FileAttributes = components["schemas"]["DevFileAttributes"];
 export type FileBatchDelete = components["schemas"]["DevFileBatchDelete"];
@@ -1254,9 +1259,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Not live yet (x-mirabase-stage: planned): calls fail, and the operation may change before it ships.
-   *
-   * Planned: stop a tree job between chunks. Whether completed chunks stay or are undone is not decided yet.
+   * Stop a job and return it as `GET /v2/jobs/{job_id}` reads it afterwards. Calling it again, or on a job that already finished, returns the job unchanged, so a retry needs no `Idempotency-Key`. A processing job: queued stages of its version stop, a running stage stops at its next check, and an unfinished version ends `failed` with `error.code: cancelled` (`POST /v2/entries/{entry_id}/reprocess` starts it again); a version that already finished stays as it is, but its summary, classification, memory, and cue steps still queued or running stop (a side-stage job then reads `cancelled`). A `cleanup`, `purge`, or `projection` job returns 409 `conflict`. A tree job (`tjb_`): a queued one ends `failed` with `error.code: cancelled` at once; a running one stops before its next chunk, so the response may still say `running` and you poll the job; while a chunk is committing the request can return 409 `space_busy` with `Retry-After`, and a retry goes through. Chunks already done stay done, as when the job fails for another reason. A dream (`drm_`) returns 409 `conflict`; undo it with `POST /v2/memory/dreams/{dream_id}/undo`. A job you cannot read is 404; a viewer gets 403, and a member with a write root gets 403 `outside_write_root` for an Entry outside it. Needs `knowledge:write`.
    * `POST /v2/jobs/{job_id}/cancel`
    */
   jobsCancel(input: { pathParams: NonNullable<Ops["Jobs_cancel"]["parameters"]["path"]>; headers?: NonNullable<Ops["Jobs_cancel"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["Jobs_cancel"]["responses"][200]["content"]["application/json"]> {
@@ -1980,7 +1983,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Change a Space's name, description, or `external_id`; send at least one, and pass `null` to clear `description` or `external_id`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.
+   * Change a Space's name, description, `external_id`, or extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.
    * `PATCH /v2/spaces/{space_id}`
    */
   spacesUpdate(input: { pathParams: NonNullable<Ops["Spaces_update"]["parameters"]["path"]>; headers?: NonNullable<Ops["Spaces_update"]["parameters"]["header"]>; body: NonNullable<Ops["Spaces_update"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["Spaces_update"]["responses"][200]["content"]["application/json"]> {

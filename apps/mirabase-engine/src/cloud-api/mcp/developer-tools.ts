@@ -26,6 +26,7 @@ import { MAX_APPLICABILITY_CUE_CHARS, MAX_APPLICABILITY_CUES } from "../../memor
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
 import { isSafePathSegment, pathSegment, UNSAFE_SEGMENT_MESSAGE, UnsafePathSegmentError } from "./path-segment.js"
 import { withRetrievalSlot } from "./retrieval-slot.js"
+import { pluginDeveloperMcpTools } from "./plugin-tools.js"
 
 /**
  * The `/mcp` tools of the developer API. The `mira.*` tools served with the developer API off use `/v1`, which does not exist on
@@ -35,6 +36,10 @@ import { withRetrievalSlot } from "./retrieval-slot.js"
  *
  * Adding a tool also requires updating `expectedDeveloperMcpTools`, which is reconciled with
  * `schema/runtime-route-surface.json`.
+ *
+ * A self-hosted deployment can add tools without changing this file: a plugin registers them (`api.mcpTool.register`)
+ * and `plugin-tools.ts` builds them with the same `developerTool`. They are appended to the full list and are in none of
+ * the name lists below, so the generated API description and the budgets of `token-budget.test.ts` do not include them.
  */
 export const DEVELOPER_MCP_TOOL_NAMES = [
   "mira.whoami",
@@ -193,7 +198,7 @@ const PAGE_OUTPUT: OutputSchema = {
   type: "object", properties: { data: ARRAY_OF_OBJECTS, next_cursor: STRING }, required: ["data"],
 }
 
-type ToolSpec<Schema extends z.ZodType, Name extends string = DeveloperMcpToolName> = {
+export type ToolSpec<Schema extends z.ZodType, Name extends string = DeveloperMcpToolName> = {
   readonly name: Name
   /** The toolset this tool is listed in; see `DEVELOPER_MCP_TOOLSETS`. The lean list has none. */
   readonly group?: DeveloperMcpToolset
@@ -1583,16 +1588,30 @@ export function availableDeveloperMcpTools(
 ) {
   const scoped = keyMetadataScope(auth) !== undefined
   const structured = mcpProtocolFeatures(protocolVersion).structuredOutput
-  return toolsFor(features)
+  const listing = ({ name, title, description, inputSchema, outputSchema, annotations }: DeveloperMcpTool<string>) => ({
+    name, title, description, inputSchema, ...(structured && outputSchema !== undefined ? { outputSchema } : {}), annotations,
+  })
+  const builtIn = toolsFor(features)
     .filter((candidate) => toolsets === undefined || candidate.group === undefined || toolsets.includes(candidate.group))
     .filter((candidate) => servesLane(lanes, candidate.lane))
     .filter((candidate) => hasCapability(auth, candidate.requiredCapability))
     // A key with a metadata scope is shown only the tools that work; see `METADATA_SCOPE_MCP_TOOLS`. Unlisted tools can
     // still be called and return the route's 403.
     .filter((candidate) => !scoped || METADATA_SCOPE_MCP_TOOLS.includes(candidate.name))
-    .map(({ name, title, description, inputSchema, outputSchema, annotations }) => ({
-      name, title, description, inputSchema, ...(structured && outputSchema !== undefined ? { outputSchema } : {}), annotations,
-    }))
+    .map(listing)
+  // Plugin tools (`plugin-tools.ts`) follow the built-in ones, whatever toolsets were asked for: the deployer added
+  // them, and they have their own token budget. The same lane and capability rules apply. A key with a metadata scope
+  // is not shown them, because which `/v2` routes a plugin tool forwards to is not known here.
+  const plugins = scoped ? [] : pluginTools()
+    .filter((candidate) => servesLane(lanes, candidate.lane))
+    .filter((candidate) => hasCapability(auth, candidate.requiredCapability))
+    .map(listing)
+  return plugins.length === 0 ? builtIn : [...builtIn, ...plugins]
+}
+
+/** The tools plugins registered (`api.mcpTool.register`); empty unless a self-hosted deployment loads such a plugin. */
+export function pluginTools(): readonly DeveloperMcpTool<string>[] {
+  return pluginDeveloperMcpTools(developerTool)
 }
 
 /**
@@ -1625,8 +1644,9 @@ export const DEVELOPER_MCP_NEGOTIATION: McpProtocolNegotiation = {
  * A tool outside the lanes is treated as nonexistent, for the reason given at `cloudMcpToolDefinition`. So is a tool
  * whose feature is off.
  */
-export function developerMcpTool(name: string, lanes: CloudApiLanes, features: DeveloperMcpFeatures = NO_FEATURES): DeveloperMcpTool | undefined {
-  const found = toolsFor(features).find((candidate) => candidate.name === name)
+export function developerMcpTool(name: string, lanes: CloudApiLanes, features: DeveloperMcpFeatures = NO_FEATURES): DeveloperMcpTool<string> | undefined {
+  // Built-in names are looked up first; a plugin cannot take one (`mira.` is reserved at registration).
+  const found = toolsFor(features).find((candidate) => candidate.name === name) ?? pluginTools().find((candidate) => candidate.name === name)
   return found !== undefined && servesLane(lanes, found.lane) ? found : undefined
 }
 
@@ -1667,7 +1687,7 @@ export function requestedToolsets(source: Request, features: Pick<DeveloperMcpFe
   return accepted.filter((name) => names.includes(name))
 }
 
-export function developerToolCatalog(features: DeveloperMcpFeatures, toolsets?: readonly DeveloperMcpToolset[]): McpToolCatalog<DeveloperMcpToolName> {
+export function developerToolCatalog(features: DeveloperMcpFeatures, toolsets?: readonly DeveloperMcpToolset[]): McpToolCatalog<string> {
   return {
     list: (auth, lanes, protocolVersion) => availableDeveloperMcpTools(auth, lanes, features, protocolVersion, toolsets),
     definition: (name, lanes) => developerMcpTool(name, lanes, features),

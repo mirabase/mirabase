@@ -27,6 +27,7 @@
     "@mirabase/document-parsing": "workspace:*",
     "@mirabase/evidence": "workspace:*",
     "@mirabase/lexical": "workspace:*",
+    "@mirabase/plugin-api": "workspace:*",
     "@mirabase/retrieval-policy": "workspace:*",
     "@mirabase/text-boundaries": "workspace:*",
     "@mozilla/readability": "^0.6.0",

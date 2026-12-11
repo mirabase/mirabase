@@ -44,6 +44,7 @@ COPY packages/document-parsing/package.json packages/document-parsing/
 COPY packages/database/package.json packages/database/
 COPY packages/retrieval-policy/package.json packages/retrieval-policy/
 COPY packages/evidence/package.json packages/evidence/
+COPY packages/plugin-api/package.json packages/plugin-api/
 COPY packages/text-boundaries/package.json packages/text-boundaries/
 COPY packages/chunking/package.json packages/chunking/
 COPY packages/lexical/package.json packages/lexical/
@@ -68,6 +69,8 @@ COPY packages/retrieval-policy/tsconfig.json packages/retrieval-policy/README.md
 COPY packages/retrieval-policy/src packages/retrieval-policy/src
 COPY packages/evidence/tsconfig.json packages/evidence/README.md packages/evidence/
 COPY packages/evidence/src packages/evidence/src
+COPY packages/plugin-api/tsconfig.json packages/plugin-api/README.md packages/plugin-api/
+COPY packages/plugin-api/src packages/plugin-api/src
 COPY packages/text-boundaries/src packages/text-boundaries/src
 COPY packages/chunking/tsconfig.json packages/chunking/README.md packages/chunking/
 COPY packages/chunking/src packages/chunking/src

@@ -148,11 +148,117 @@ namespace MirabaseDev {
     /** Your own write root in this Space, as its path at the moment of reading. Absent when your writes are not limited. */
     write_root?: DevPath;
 
+    /**
+     * The Space's extraction settings: standing instructions for memory extraction and the Space's own fact types.
+     * The owner reads both. Everyone else who can read the Space reads `types` only, never `instructions`. Absent when
+     * there is nothing for you to read; nothing is set by default. Set with `PATCH /v2/spaces/{space_id}` (owner only).
+     */
+    extraction?: DevExtractionSettings;
+
     /** When the Space was created. */
     created_at: utcDateTime;
 
-    /** When its name, description, or `external_id` last changed. */
+    /** When its name, description, `external_id`, or extraction settings last changed. */
     updated_at: utcDateTime;
+  }
+
+  /**
+   * What a Space tells memory extraction, for everything written to it by anyone. Nothing is set by default, and a
+   * Space without settings is extracted exactly as before. The types are memory types: entities in the knowledge layer
+   * are not classified by them.
+   *
+   * The settings apply to content extracted after they are set: an Entry already extracted keeps its memories until it
+   * is extracted again (a new version, `POST /v2/entries/{entry_id}/reprocess`). They guide which facts are extracted;
+   * they cannot change the output format or drop the rule that every memory is supported by a quote from its source.
+   */
+  model DevExtractionSettings {
+    /**
+     * Standing guidance about what to remember, what to leave out, and in how much detail. At most 2,000 characters and
+     * about 800 tokens (three ASCII characters or one CJK character count as one). Control and invisible characters are
+     * removed before it is stored. Only the Space's owner reads this field.
+     */
+    instructions?: string;
+
+    /** The Space's own fact types, at most 20, about 1,600 tokens together. Everyone who can read the Space reads them. */
+    types?: DevExtractionType[];
+  }
+
+  /**
+   * A fact type a Space defines. A memory extracted in the Space that fits the type carries its name in `custom_type`
+   * and the values of its attributes in `attributes`. A memory that fits no type is kept without one.
+   */
+  @example(#{
+    name: "medication",
+    description: "A medicine the user takes or has been prescribed.",
+    attributes: #[
+      #{ name: "dose_mg", type: "number" },
+      #{ name: "frequency", type: "string", `enum`: #["daily", "weekly", "as_needed"] },
+    ],
+  })
+  model DevExtractionType {
+    /** Lower-case letters, digits and underscores, starting with a letter; at most 40 characters. Unique in the Space. */
+    @pattern("^[a-z][a-z0-9_]{0,39}$")
+    name: string;
+
+    /** What the type covers, for the model that extracts. 1 to 300 characters. */
+    @minLength(1)
+    @maxLength(300)
+    description: string;
+
+    /** The attributes of the type, at most 10. */
+    @maxItems(10)
+    attributes?: DevExtractionAttribute[];
+  }
+
+  /** The type of an attribute value. `date` is a calendar date `YYYY-MM-DD` or an ISO 8601 date and time with an offset. */
+  union DevExtractionAttributeType {
+    "string",
+    "number",
+    "integer",
+    "boolean",
+    "date",
+  }
+
+  /**
+   * One attribute of a fact type. A value is stored only when it has the declared type (and, with `enum`, is one of the
+   * listed values); anything else the model returns is dropped.
+   */
+  model DevExtractionAttribute {
+    /** Lower-case letters, digits and underscores, starting with a letter; at most 40 characters. Unique in the type. */
+    @pattern("^[a-z][a-z0-9_]{0,39}$")
+    name: string;
+
+    type: DevExtractionAttributeType;
+
+    /** What the attribute means. At most 200 characters. */
+    @maxLength(200)
+    description?: string;
+
+    /** Only with `type: "string"`: the values the attribute may take, at most 20, each at most 60 characters. */
+    @minItems(1)
+    @maxItems(20)
+    `enum`?: string[];
+
+    /** When true, a memory without a valid value for this attribute does not get the type. Default false. */
+    required?: boolean;
+  }
+
+  /**
+   * `extraction` in `PATCH /v2/spaces/{space_id}`. A key left out keeps what is stored; `null` clears that part.
+   * `types` replaces the whole list.
+   */
+  model DevExtractionSettingsUpdate {
+    /**
+     * New instructions, or `null` to clear them. 1 to 2,000 characters; a value that is empty once invisible characters
+     * and surrounding white space are removed returns 422 `validation_error`.
+     */
+    @minLength(1)
+    @maxLength(2000)
+    instructions?: string | null;
+
+    /** The new list of types, or `null` (or an empty list) to clear it. */
+    @maxItems(20)
+    types?: DevExtractionType[] | null;
   }
 
   /** Used only when the Space is created; an existing Space is returned as it is. */
@@ -204,7 +310,7 @@ namespace MirabaseDev {
     entries: int32;
   }
 
-  /** At least one field is required. `null` clears the description or the `external_id`. */
+  /** At least one field is required. `null` clears the description, the `external_id`, or the extraction settings. */
   model DevUpdateSpaceRequest {
     /** A new name, 1 to 512 characters. */
     @minLength(1)
@@ -223,6 +329,12 @@ namespace MirabaseDev {
     @minLength(1)
     @maxLength(256)
     external_id?: string | null;
+
+    /**
+     * The Space's extraction settings, or `null` to clear them all. Only the Space's owner can send this key: anyone
+     * else gets 403 `forbidden`. A value outside the limits returns 422 `validation_error`.
+     */
+    extraction?: DevExtractionSettingsUpdate | null;
   }
 
   /** Only applies to Agents, and only to files they do not own. The Space owner is always `direct`. */
@@ -323,7 +435,7 @@ namespace MirabaseDev {
     @route("/{space_id}")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "knowledge:manage")
-    @doc("Change a Space's name, description, or `external_id`; send at least one, and pass `null` to clear `description` or `external_id`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.")
+    @doc("Change a Space's name, description, `external_id`, or extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.")
     @summary("Update a Space")
     update(@path space_id: DevSpaceRef, @body body: DevUpdateSpaceRequest, ...DevWriteHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevSpace; } | DevWriteErrors;

@@ -6,6 +6,16 @@ Give each agent its own key, limited to what it needs (see [Access control](conc
 
 ## Give the agent its own key
 
+On the starter and the one-machine Compose stack, one command does everything this section describes, with `curl` and `jq`: it creates the agent, issues its key limited to one Space, makes it a member, keeps the key in `~/.config/mirabase/agent.env` (mode 600, never printed) and prints the lines that add the server to Claude Code, Codex and the other clients:
+
+```bash
+./scripts/self-host.sh agent --starter                      # read and write (with memory:confirm), Space default
+./scripts/self-host.sh agent --starter --read-only          # knowledge:read and the viewer role; conversations are not saved
+./scripts/self-host.sh agent --starter --space ext:acme-web --name acme-agent   # a Space of its own, a second agent
+```
+
+Leave out `--starter` for the one-machine stack. The steps below are the same by hand, for any deployment.
+
 Run this with the root key loaded; it needs `curl` and `jq`. For the starter:
 
 ```bash
@@ -88,6 +98,56 @@ curl -fsS -X DELETE "$MIRABASE_API_URL/v2/api-keys/<key id>" -H "$AUTH" > /dev/n
 A revoked key is refused with 401 from the next request on. `POST /v2/api-keys/{key_id}/rotate` does both steps in one call and returns the new token; send it with an `Idempotency-Key` header.
 
 A key that leaked may have issued others and acted with them: [Troubleshooting, "A key leaked"](troubleshooting.md#a-key-leaked) has the rest of the steps, and [secret-scanning](secret-scanning/) has rules that find Mirabase keys in a repository or before a commit.
+
+### See and change what an agent reaches
+
+The console's **Connected agents** page shows every agent that has an API key, on a self-hosted engine (`mirabase web`, [the console](sdks.md#the-console)) and on Mirabase Cloud. Each agent is a box around the engine or account; a solid line means it can write, a dashed line means it only reads. Select an agent to see:
+
+- **Spaces**, each with the agent's role (`viewer` or `editor`) and write mode (writes apply directly, or wait for review).
+- **Keys**, each with the Spaces it is limited to, and whether it is revoked.
+- **Client**: the client named by the agent's most recent request, or "Not used yet".
+
+An agent has no name of its own, so the page shows the name of its newest key that is not revoked. What an agent reaches is the Spaces where it is a member, cut down to the Spaces its keys allow. Where the two disagree, the Space is marked: a key that allows a Space where the agent is not a member cannot reach it, and neither can an agent that is a member of a Space none of its keys allows.
+
+Each action asks for confirmation. If one of its requests fails, the page names that request and still completes the others.
+
+| Action | What it does |
+|---|---|
+| Set read-only | Removes every capability that changes something (`knowledge:write`, `knowledge:manage`, `memory:candidate`, `memory:confirm`) from the agent, and makes it a `viewer` in each of its Spaces. A key can never do more than its agent, so every key of the agent stops writing at its next request. |
+| Allow writes | Makes the agent an `editor` in each Space (the write mode is kept) and adds `knowledge:write`, if the console's own key holds it. Managing Spaces and confirming memories are not given back. A key can never do more than it was issued with either, so keys issued read-only stay read-only: the page then offers a new key with write access, which keeps the Spaces, metadata scope and expiry of the agent's current key. |
+| Require review | Sets the write mode of each membership to `proposal`: the agent's writes to files it did not create wait for a reviewer. "Stop requiring review" sets it back to `direct`. |
+| Add or remove a Space | Adds or removes the membership. If the agent's keys list their Spaces, a Space you add is not reached until a key allows it: issue the agent a new key on the same page; its token is shown once. |
+| Disconnect | Revokes every key of the agent and removes it from its Spaces. Its next request is refused with `401`. |
+
+The same changes by hand, with the root key loaded and `AUTH` set as above:
+
+```bash
+# Read-only: the capability ceiling of the agent, then its role in the Space.
+curl -fsS -X PATCH "$MIRABASE_API_URL/v2/principals/$AGENT_ID" -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"grant_capabilities": ["knowledge:read"]}' > /dev/null
+curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/$SPACE_ID/members/$AGENT_ID" -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"role": "viewer"}' > /dev/null
+# Review: the agent stays an editor, and its writes become proposals.
+curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/$SPACE_ID/members/$AGENT_ID" -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"role": "editor", "write_mode": "proposal"}' > /dev/null
+# Remove the agent from a Space.
+curl -fsS -X DELETE "$MIRABASE_API_URL/v2/spaces/$SPACE_ID/members/$AGENT_ID" -H "$AUTH" > /dev/null
+```
+
+**Connect an agent in the local console.** On the same page, `mirabase web` offers a form that runs the recipe of [Give the agent its own key](#give-the-agent-its-own-key): name the agent, select one or more Spaces (or all Spaces that exist now), and choose its access.
+
+| Access | Capabilities | Role in each Space | Write mode |
+|---|---|---|---|
+| Read only | `knowledge:read` | `viewer` | not applicable |
+| Read and write with review | `knowledge:read`, `knowledge:write` | `editor` | `proposal` |
+| Read and write | `knowledge:read`, `knowledge:write` | `editor` | `direct` |
+| Read, write and confirm memories | `knowledge:read`, `knowledge:write`, `memory:confirm` | `editor` | `direct` |
+
+The form creates the agent, makes it a member of each selected Space and issues one key limited to those Spaces (at most 100). If a step fails, it removes what it created. An agent reaches a Space only as a member, so a Space created later is added on the Connected agents page.
+
+In the local console the page also lists **Configured on this computer**: the agent applications `mirabase connect` knows, and whether each one's configuration points at this engine. The list is read-only; an application that is not configured shows the snippet to add.
+
+**On Mirabase Cloud** the page has two sections. Connections made by sign-in are described under [Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud). Below them, Owners and Admins see the API keys of the account, without the keys of the team's own members (the console cannot tell an agent's key from a person's otherwise), with the Spaces each key is limited to and the client that last used it, and can disconnect one, which revokes the key. Members do not see this section: the key list needs an Owner or Admin. To set roles, write modes and capabilities for a key's agent on Mirabase Cloud, use the requests above with an API key of an Owner or Admin.
 
 ## Connect a client
 
@@ -329,7 +389,7 @@ Every tool definition is sent to the model with each tool listing, so list only 
 | `answer` | `mira.answer` |
 | `knowledge` | The four `mira.knowledge.*` tools. The toolset exists only with `MIRABASE_KNOWLEDGE_MAP=on`. |
 
-A default deployment lists 33 tools to a root key; a key with fewer capabilities lists only the tools it may call. Four optional features add up to 7 more: dreaming, the background consolidation of memories (`MIRABASE_MEMORY_DREAMING=on`, adds `mira.memory.get`), memory linking (`MIRABASE_MEMORY_LINKING=on`, `mira.memory.related`), the profile (`MIRABASE_MEMORY_PROFILE=on`, `mira.profile.get`) and the knowledge layer (`MIRABASE_KNOWLEDGE_MAP=on`, the four `mira.knowledge.*` tools). An unknown toolset name is refused with `422 validation_error`.
+With no optional feature on, a deployment lists 33 tools to a root key; a key with fewer capabilities lists only the tools it may call. Four optional features add up to 7 more: dreaming, the background consolidation of memories (`MIRABASE_MEMORY_DREAMING=on`, adds `mira.memory.get`), memory linking (`MIRABASE_MEMORY_LINKING=on`, `mira.memory.related`), the profile (`MIRABASE_MEMORY_PROFILE=on`, `mira.profile.get`) and the knowledge layer (`MIRABASE_KNOWLEDGE_MAP=on`, the four `mira.knowledge.*` tools). A self-hosted install turns on all four from the first start ([Optional layers](configuration.md#optional-layers)). An unknown toolset name is refused with `422 validation_error`.
 
 - **Without the parameter** every toolset is listed, unless the deployment sets `MIRABASE_MCP_DEFAULT_TOOLSETS` (for example `core,memory`), which then applies to `/mcp` for API keys.
 - **A connection that [signed in](#sign-in-on-mirabase-cloud)** (Mirabase Cloud) gets the tools of the address it signed in at: the lean set at `/mcp` and `/mcp/lean`, every toolset at `/mcp/full` (where `?toolsets=` still narrows the list).

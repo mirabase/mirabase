@@ -1,40 +1,59 @@
 import type { FilePayload } from "@mirabase/document-parsing"
+import {
+  checkAsrProvider as checkAsrOutput,
+  checkOcrProvider as checkOcrOutput,
+  type ConformanceCheck,
+  type ConformancePort,
+  type ConformanceReport,
+  type RecognitionConformanceOptions,
+} from "@mirabase/plugin-api"
 
 import { OcrCapabilityResultSchema } from "../recognition-schemas/ocr.js"
 import { RawAsrSchema } from "../recognition-schemas/asr.js"
-import type {
-  AnswerModelProvider,
-  AsrProvider,
-  ClassifyProvider,
-  DistillProvider,
-  EmbeddingProvider,
-  OcrProvider,
-  RerankProvider,
-  WebSearchPortProvider,
-} from "./ports.js"
-import type { ProviderPort } from "./registry.js"
+import { builtInFormatOf } from "../parsers.js"
+import { pluginDocument } from "../plugin-parser.js"
+import type { AsrProvider, OcrProvider } from "./ports.js"
+import { FileParserRegistry, type FileParser } from "./file-parsers.js"
+import {
+  HookRegistry,
+  IngestRejectedError,
+  runAfterRetrieve,
+  runBeforeIngest,
+  type BeforeIngestInput,
+  type ProcessingHooks,
+  type RetrievedResult,
+} from "./hooks.js"
 
 /**
- * Conformance tests: one set of checks every implementation must pass, built-in or third-party. They are independent of
- * any test framework: each returns a report, and any framework can assert `report.ok` (this repository's own cases are
- * in `conformance.test.ts`, run against every built-in implementation and a local stub service).
+ * The conformance kit for the model ports now lives in `@mirabase/plugin-api` (`packages/plugin-api/src/conformance.ts`),
+ * so a plugin author can run it without a checkout of the engine. This module re-exports it under the names it always
+ * had. The two recognition checks are wrapped: inside the engine they validate a success against the engine's own
+ * schemas (`adapters/recognition-schemas/`), which bound sizes and languages beyond the package's structural check.
  *
- * The checks cover the contracts the engine depends on, not quality: correct dimensions, correct order, numeric scores,
- * stopping on cancellation, no request for empty input. Quality must be evaluated on a real corpus. Some checks send
- * real requests (embedding, rerank, generation), which costs money against a paid service; third-party authors usually
- * run them against a local service or a stub.
+ * The package also has structural checks for file parsers and processing hooks under the same names. The engine's
+ * versions below are stricter and are the ones this module exports: they run the parser's output and the hooks through
+ * the engine's own acceptance code (`pluginDocument`, `builtInFormatOf`, `HookRegistry`), which the package cannot
+ * import. `plugin-api-parity.test.ts` checks that the package's structural rules accept and refuse what this code does.
  */
-export type ConformanceCheck = { readonly name: string; readonly ok: boolean; readonly detail?: string }
-export type ConformanceReport = {
-  readonly port: ProviderPort
-  readonly provider: string
-  readonly ok: boolean
-  readonly checks: readonly ConformanceCheck[]
-}
+export type {
+  ConformanceCheck,
+  ConformancePort,
+  ConformanceReport,
+  EmbeddingConformanceOptions,
+  RecognitionConformanceOptions,
+  RerankConformanceOptions,
+} from "@mirabase/plugin-api"
+export {
+  checkAnswerProvider,
+  checkEmbeddingProvider,
+  checkJsonChatProvider,
+  checkRerankProvider,
+  checkWebSearchProvider,
+} from "@mirabase/plugin-api"
 
 type Check = (record: (name: string, ok: boolean, detail?: string) => void) => Promise<void>
 
-async function run(port: ProviderPort, provider: string, checks: readonly [string, Check][]): Promise<ConformanceReport> {
+async function run(port: ConformancePort, provider: string, checks: readonly [string, Check][]): Promise<ConformanceReport> {
   const results: ConformanceCheck[] = []
   for (const [name, check] of checks) {
     const before = results.length
@@ -48,213 +67,166 @@ async function run(port: ProviderPort, provider: string, checks: readonly [strin
   return { port, provider, ok: results.every((check) => check.ok), checks: results }
 }
 
-/** A signal that is already aborted must cause a rejection, before any request is sent. */
-async function rejectsWhenAborted(work: (signal: AbortSignal) => Promise<unknown>): Promise<boolean> {
-  const controller = new AbortController()
-  controller.abort(new DOMException("conformance", "AbortError"))
-  try {
-    await work(controller.signal)
-    return false
-  } catch {
-    return true
-  }
+export function checkOcrProvider(provider: OcrProvider, options: RecognitionConformanceOptions, label = "ocr"): Promise<ConformanceReport> {
+  return checkOcrOutput(provider, { accepts: (parsed) => OcrCapabilityResultSchema.safeParse(parsed).success, ...options }, label)
 }
 
-const SAMPLE_TEXTS = ["Mirabase keeps notes and files.", "The cat sleeps on the warm windowsill.", "季度报告在周五发布。"]
-
-export type EmbeddingConformanceOptions = {
-  /** Expected dimension; defaults to the `dimensions` the implementation reports, then 1024. */
-  readonly dimensions?: number
+export function checkAsrProvider(provider: AsrProvider, options: RecognitionConformanceOptions, label = "asr"): Promise<ConformanceReport> {
+  return checkAsrOutput(provider, { accepts: (parsed) => RawAsrSchema.safeParse(parsed).success, ...options }, label)
 }
 
-/**
- * Embedding: `model` is a non-empty label (it identifies the vector space; changing it requires re-embedding
- * everything); one vector per text, matching in count and order; the dimension equals `dimensions`; vectors are finite
- * numbers with length 1 (the index compares by cosine and the engine computes centroids from them); the same text gives
- * the same result twice; empty input returns empty; cancellation stops the call.
- */
-export function checkEmbeddingProvider(provider: EmbeddingProvider, options: EmbeddingConformanceOptions = {}): Promise<ConformanceReport> {
-  const dimensions = options.dimensions ?? provider.dimensions ?? 1024
-  return run("embedding", provider.model, [
-    ["model label", async (record) => record("is a non-empty string", typeof provider.model === "string" && provider.model.trim() !== "")],
-    ["document vectors", async (record) => {
-      const vectors = await provider.embed(SAMPLE_TEXTS, "document")
-      record("one vector per text", vectors.length === SAMPLE_TEXTS.length, `got ${String(vectors.length)}`)
-      record(`each has ${String(dimensions)} dimensions`, vectors.every((vector) => vector.length === dimensions),
-        `got ${[...new Set(vectors.map((vector) => vector.length))].join(", ")}`)
-      record("values are finite numbers", vectors.every((vector) => vector.every((value) => typeof value === "number" && Number.isFinite(value))))
-      record("vectors are L2-normalized", vectors.every((vector) => Math.abs(Math.hypot(...vector) - 1) < 1e-3))
-    }],
-    ["order and determinism", async (record) => {
-      const forward = await provider.embed([SAMPLE_TEXTS[0] ?? "", SAMPLE_TEXTS[1] ?? ""], "document")
-      const backward = await provider.embed([SAMPLE_TEXTS[1] ?? "", SAMPLE_TEXTS[0] ?? ""], "document")
-      const same = (left: readonly number[] | undefined, right: readonly number[] | undefined): boolean =>
-        left !== undefined && right !== undefined && left.length === right.length && left.every((value, index) => Math.abs(value - (right[index] ?? Number.NaN)) < 1e-4)
-      record("vectors come back in input order", same(forward[0], backward[1]) && same(forward[1], backward[0]))
-    }],
-    ["query vectors", async (record) => {
-      const [vector] = await provider.embed([SAMPLE_TEXTS[0] ?? ""], "query")
-      record(`query vector has ${String(dimensions)} dimensions`, vector?.length === dimensions)
-    }],
-    ["empty input", async (record) => record("returns no vectors", (await provider.embed([], "document")).length === 0)],
-    ["cancellation", async (record) => record("an aborted signal rejects", await rejectsWhenAborted((signal) => provider.embed(SAMPLE_TEXTS, "document", signal)))],
-  ])
-}
-
-export type RerankConformanceOptions = {
-  /**
-   * Whether the implementation returns scores. A scoring one (the engine's relevance floor relies on it) must score
-   * every item; a non-scoring one (order only) must score none. Defaults to true.
-   */
-  readonly scored?: boolean
-  /**
-   * Whether the obviously relevant item must rank first. Enable it against a real model; a stub service may not
-   * understand semantics.
-   */
-  readonly expectRelevantFirst?: boolean
-}
-
-/**
- * Rerank: returns at most `topN` and at most the number of candidates; `index` is the candidate's own `index` as passed
- * in (not the array position) and is unique; scores are either present and finite on every item or absent on all; no
- * candidates returns empty without sending a request; cancellation stops the call.
- */
-export function checkRerankProvider(provider: RerankProvider, options: RerankConformanceOptions = {}): Promise<ConformanceReport> {
-  const scored = options.scored ?? true
-  // Indexes deliberately do not start at 0: the engine passes positions in its pool and the implementation must return
-  // them unchanged.
-  const candidates = [
-    { index: 10, text: "Paris is the capital of France." },
-    { index: 11, text: "Bananas are rich in potassium." },
-    { index: 12, text: "The Eiffel Tower is in Paris, France." },
-    { index: 13, text: "Rust has a borrow checker." },
-  ]
-  const query = "What is the capital of France?"
-  return run("rerank", provider.model, [
-    ["model label", async (record) => record("is a non-empty string", typeof provider.model === "string" && provider.model.trim() !== "")],
-    ["results", async (record) => {
-      const results = await provider.rerank(query, candidates, 3)
-      const indexes = results.map((result) => result.index)
-      record("at most topN results", results.length <= 3 && results.length >= 1, `got ${String(results.length)}`)
-      record("indexes are the candidates' own", indexes.every((index) => candidates.some((candidate) => candidate.index === index)), indexes.join(","))
-      record("no index twice", new Set(indexes).size === indexes.length)
-      if (scored) {
-        record("every result has a finite score", results.every((result) => typeof result.score === "number" && Number.isFinite(result.score)))
-        record("best first", results.every((result, position) => position === 0 || (results[position - 1]?.score ?? 0) >= (result.score ?? 0)))
-      } else {
-        record("no result has a score", results.every((result) => result.score === undefined))
-      }
-      if (options.expectRelevantFirst === true) record("a relevant candidate ranks first", results[0]?.index === 10 || results[0]?.index === 12)
-    }],
-    ["topN larger than the pool", async (record) => {
-      const results = await provider.rerank(query, candidates.slice(0, 2), 10)
-      record("at most as many results as candidates", results.length <= 2)
-    }],
-    ["no candidates", async (record) => record("returns no results", (await provider.rerank(query, [], 5)).length === 0)],
-    ["cancellation", async (record) => record("an aborted signal rejects", await rejectsWhenAborted((signal) => provider.rerank(query, candidates, 3, signal)))],
-  ])
-}
-
-const JSON_PROMPT = "Return the JSON object {\"ok\": true} and nothing else."
-
-/**
- * Distillation and classification (system prompt plus user input, returning JSON text): the result is one of
- * `generated` (with a string), `failed` (with a reason) or `not_configured`; the text of `generated` is a JSON object
- * (the engine parses and validates it again; this only checks that it is JSON); cancellation stops the call.
- */
-export function checkJsonChatProvider(provider: DistillProvider | ClassifyProvider, label = "json-chat"): Promise<ConformanceReport> {
-  const call = (signal?: AbortSignal) => "extractFacts" in provider
-    ? provider.extractFacts(JSON_PROMPT, signal)
-    : provider.classifyEvents(JSON_PROMPT, signal)
-  return run("extractFacts" in provider ? "distill" : "classify", label, [
-    ["result", async (record) => {
-      const result = await call()
-      record("is generated, failed or not_configured", ["generated", "failed", "not_configured"].includes(result.kind), result.kind)
-      if (result.kind === "generated") {
-        let parsed: unknown
-        try {
-          parsed = JSON.parse(result.json)
-        } catch {
-          parsed = undefined
-        }
-        record("generated text is a JSON object", typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
-      }
-      if (result.kind === "failed") record("failure carries a reason", typeof result.reason === "string" && result.reason !== "")
-      if (result.kind === "not_configured") record("not_configured matches configured: false", provider.configured === false)
-    }],
-    ["cancellation", async (record) => {
-      // An implementation without a model sends nothing, so there is nothing to cancel.
-      if (provider.configured === false) return record("not configured: skipped", true)
-      record("an aborted signal rejects", await rejectsWhenAborted((signal) => call(signal)))
-    }],
-  ])
-}
-
-/**
- * Answer: the result is `generated` (with an answer), `failed` or `not_configured`; streaming deltas are strings; an
- * implementation with `configured: false` returns `not_configured`; cancellation stops the call. Whether the answer
- * cites `[c1]` depends on the prompt and is not checked here.
- */
-export function checkAnswerProvider(provider: AnswerModelProvider, label = "answer"): Promise<ConformanceReport> {
-  const contexts = [{ index: 1, label: "c1", title: "plan.md", text: "The launch moved to Friday 21 November." }]
-  return run("answer", label, [
-    ["result", async (record) => {
-      const deltas: unknown[] = []
-      const result = await provider.generateAnswer("When is the launch?", contexts, (chunk) => deltas.push(chunk))
-      record("is generated, failed or not_configured", ["generated", "failed", "not_configured"].includes(result.kind), result.kind)
-      if (result.kind === "generated") record("answer is a non-empty string", typeof result.answer === "string" && result.answer !== "")
-      if (provider.configured === false) record("configured: false answers not_configured", result.kind === "not_configured")
-      record("stream deltas are strings", deltas.every((delta) => typeof delta === "string"))
-    }],
-    ["cancellation", async (record) => {
-      if (provider.configured === false) return record("not configured: skipped", true)
-      record("an aborted signal rejects", await rejectsWhenAborted((signal) => provider.generateAnswer("When?", contexts, undefined, undefined, undefined, signal)))
-    }],
-  ])
-}
-
-export type RecognitionConformanceOptions = {
-  /** Sample file to recognize (an image or a recording). */
+export type FileParserConformanceOptions = {
+  /** A file of the format the parser claims, with text in it. */
   readonly sample: FilePayload
 }
 
 /**
- * OCR and transcription: the result has the shape of the command-line contract (`stdout`, `stderr`, `status`), and with
- * exit code 0 `stdout` is JSON the engine accepts (`adapters/recognition-schemas/`). Rate limiting must return exit
- * code 75 (the engine retries it as a rate limit); other failures return a non-zero code.
+ * File parser (`file-parsers.ts`): the claims are well formed and none is a built-in format; a sample file gives a
+ * document the engine accepts (`pluginDocument`: text, an allowed format, plain-data metadata within the size limit)
+ * with text in it; the same bytes give the same document twice, since a failed job is retried and a file is parsed
+ * again for deduplication; the input bytes are left as they were; the output survives a structured clone, because it
+ * crosses from the extraction worker to the pipeline's thread; and bytes that are not the format end in an `Error` or
+ * a valid document, never in a non-error throw.
+ *
+ * What this cannot check is time and memory: in the engine the parser runs under the extraction worker's budget.
  */
-export function checkOcrProvider(provider: OcrProvider, options: RecognitionConformanceOptions, label = "ocr"): Promise<ConformanceReport> {
-  return run("ocr", label, [["result", async (record) => {
-    const result = await provider.recognize(options.sample)
-    record("has stdout, stderr and status", typeof result.stdout === "string" && typeof result.stderr === "string" && (typeof result.status === "number" || result.status === null))
-    if (result.status === 0) {
-      let parsed: unknown
-      try { parsed = JSON.parse(result.stdout) } catch { parsed = undefined }
-      record("stdout of a success is the OCR JSON", OcrCapabilityResultSchema.safeParse(parsed).success)
-    }
-  }]])
+export function checkFileParser(id: string, parser: FileParser, options: FileParserConformanceOptions): Promise<ConformanceReport> {
+  // Plain Uint8Array copies, as the package's check gives: `FilePayload.bytes` promises no more, whatever the worker passes.
+  const copy = (): FilePayload => ({ ...options.sample, bytes: Uint8Array.from(options.sample.bytes) })
+  return run("parser", id, [
+    ["claims", async (record) => {
+      new FileParserRegistry().register(id, parser, "conformance")
+      const claims = [...(parser.extensions ?? []), ...(parser.mediaTypes ?? [])]
+      const builtIn = claims.filter((claim) => builtInFormatOf(claim) !== undefined)
+      record("register accepts the id, the extensions and the media types", true)
+      record("no claim is a built-in format", builtIn.length === 0, builtIn.join(","))
+      const name = options.sample.filename.toLowerCase()
+      const type = (options.sample.mime.split(";")[0] ?? "").trim().toLowerCase()
+      record("the sample file is one the parser claims", (parser.extensions ?? []).some((extension) => name.endsWith(extension)) || (parser.mediaTypes ?? []).includes(type))
+    }],
+    ["document", async (record) => {
+      const file = copy()
+      const output: unknown = await parser.parse(file)
+      const document = pluginDocument(id, file, output)
+      record("is accepted by the engine", true)
+      record("has text", document.content !== "" && document.noRecallableContent === undefined)
+      record("leaves the input bytes unchanged", Buffer.from(file.bytes).equals(Buffer.from(options.sample.bytes)))
+      record("survives a structured clone", JSON.stringify(structuredClone(output)) === JSON.stringify(output))
+    }],
+    ["repeatable", async (record) => {
+      const first = pluginDocument(id, options.sample, await parser.parse(copy()))
+      const second = pluginDocument(id, options.sample, await parser.parse(copy()))
+      record("the same bytes give the same document", JSON.stringify(first) === JSON.stringify(second))
+    }],
+    ["damaged input", async (record) => {
+      for (const [label, bytes] of [["empty", new Uint8Array(0)], ["random bytes", Uint8Array.from({ length: 512 }, (_unused, index) => (index * 151 + 7) % 256)]] as const) {
+        let outcome: "document" | "error" | "non-error throw"
+        try {
+          pluginDocument(id, options.sample, await parser.parse({ ...options.sample, bytes: Uint8Array.from(bytes) }))
+          outcome = "document"
+        } catch (error) {
+          outcome = error instanceof Error ? "error" : "non-error throw"
+        }
+        record(`${label}: a document or an Error`, outcome !== "non-error throw", outcome)
+      }
+    }],
+  ])
 }
 
-export function checkAsrProvider(provider: AsrProvider, options: RecognitionConformanceOptions, label = "asr"): Promise<ConformanceReport> {
-  return run("asr", label, [["result", async (record) => {
-    const result = await provider.transcribe(options.sample)
-    record("has stdout, stderr and status", typeof result.stdout === "string" && typeof result.stderr === "string" && (typeof result.status === "number" || result.status === null))
-    if (result.status === 0) {
-      let parsed: unknown
-      try { parsed = JSON.parse(result.stdout) } catch { parsed = undefined }
-      record("stdout of a success is the ASR JSON", RawAsrSchema.safeParse(parsed).success)
-    }
-  }]])
+const HOOK_SAMPLE: BeforeIngestInput = {
+  tenant: "conformance",
+  entry_id: "ent_conformance",
+  version_id: "ver_conformance",
+  source: { kind: "file", filename: "notes.md", media_type: "text/markdown" },
+  title: "Notes",
+  text: "Meeting notes.\nContact: Ada Lovelace <ada@example.com>, +1 415 555 0100.\n季度报告在周五发布。",
+  format: "markdown",
+}
+
+export type BeforeIngestConformanceOptions = {
+  /** Texts to run the hook on, in addition to the built-in sample. */
+  readonly texts?: readonly string[]
+}
+
+type IngestOutcome = { readonly kind: "kept" | "replaced"; readonly text: string } | { readonly kind: "rejected"; readonly reason: string }
+
+async function ingestOutcome(id: string, hooks: ProcessingHooks, input: BeforeIngestInput): Promise<IngestOutcome> {
+  const registry = new HookRegistry()
+  registry.register(id, hooks, "conformance")
+  try {
+    const outcome = await runBeforeIngest(input, { registry })
+    return { kind: outcome.changedBy.length === 0 ? "kept" : "replaced", text: outcome.text }
+  } catch (error) {
+    if (error instanceof IngestRejectedError) return { kind: "rejected", reason: error.reason }
+    throw error
+  }
 }
 
 /**
- * Web search: returns an array whose items have string `title`, `url` (http or https) and `content`; at most 20 items.
+ * `beforeIngest` (`hooks.ts`): for each text the hook answers within the contract (keep, replace with non-blank text
+ * within the document limit, or reject), without changing the input it was given (the engine freezes it) and within
+ * the time limit; the same text gets the same answer twice, since a retried job runs the hook again; and a long text
+ * (200,000 characters) is answered in time too.
  */
-export function checkWebSearchProvider(provider: WebSearchPortProvider, label = "web-search"): Promise<ConformanceReport> {
-  return run("web_search", label, [["results", async (record) => {
-    const results = await provider.search("mirabase")
-    record("is an array of at most 20", Array.isArray(results) && results.length <= 20)
-    record("each has title, url and content", results.every((result) => typeof result.title === "string" && typeof result.content === "string"
-      && typeof result.url === "string" && /^https?:\/\//u.test(result.url)))
-  }]])
+export function checkBeforeIngestHook(id: string, hooks: ProcessingHooks, options: BeforeIngestConformanceOptions = {}): Promise<ConformanceReport> {
+  const texts = [HOOK_SAMPLE.text, ...(options.texts ?? [])]
+  return run("hooks", id, [
+    ["registration", async (record) => {
+      new HookRegistry().register(id, hooks, "conformance")
+      record("defines beforeIngest", typeof hooks.beforeIngest === "function")
+    }],
+    ["decision", async (record) => {
+      for (const [index, text] of texts.entries()) {
+        const outcome = await ingestOutcome(id, hooks, { ...HOOK_SAMPLE, text })
+        record(`text ${String(index + 1)}: within the contract`, true, outcome.kind)
+        const again = await ingestOutcome(id, hooks, { ...HOOK_SAMPLE, text })
+        record(`text ${String(index + 1)}: the same answer twice`, JSON.stringify(outcome) === JSON.stringify(again))
+      }
+    }],
+    ["long text", async (record) => {
+      const outcome = await ingestOutcome(id, hooks, { ...HOOK_SAMPLE, text: `${HOOK_SAMPLE.text}\n`.repeat(2_500).slice(0, 200_000) })
+      record("answered within the time limit", true, outcome.kind)
+    }],
+  ])
+}
+
+const RETRIEVED_SAMPLE: readonly RetrievedResult[] = [
+  { id: "r1", kind: "passage", text: "The launch moved to Friday 21 November. Contact ada@example.com.", title: "plan.md", entry_id: "ent_1", version_id: "ver_1", space_id: "col_1", path: "/plan.md" },
+  { id: "r2", kind: "memory", text: "The user prefers answers in Chinese.", entry_id: "ent_2", version_id: "ver_2", space_id: "col_1" },
+  { id: "r3", kind: "passage", text: "季度报告在周五发布。", title: "报告.md", entry_id: "ent_3", version_id: "ver_3", space_id: "col_1", path: "/报告.md" },
+]
+
+export type AfterRetrieveConformanceOptions = {
+  /** Results to run the hook on, in addition to the built-in sample. Ids must be unique within one list. */
+  readonly results?: readonly (readonly RetrievedResult[])[]
+}
+
+/**
+ * `afterRetrieve` (`hooks.ts`): for each list of results the hook answers within the contract: nothing, or a list
+ * that names only results it was given, each at most once, with string texts. That is the "drop or rewrite, never
+ * add" rule, and the engine enforces it on every call, so a hook that fails here would fail requests. Also: the input
+ * is left unchanged (the engine freezes it), an empty list is handled, the same results get the same answer twice,
+ * and the answer comes within the time limit.
+ */
+export function checkAfterRetrieveHook(id: string, hooks: ProcessingHooks, options: AfterRetrieveConformanceOptions = {}): Promise<ConformanceReport> {
+  const lists = [RETRIEVED_SAMPLE, [], ...(options.results ?? [])]
+  const answer = async (results: readonly RetrievedResult[]): Promise<string> => {
+    const registry = new HookRegistry()
+    registry.register(id, hooks, "conformance")
+    const outcome = await runAfterRetrieve({ tenant: "conformance", space_ids: ["col_1"], task: "When is the launch?", results }, { registry })
+    return JSON.stringify([...outcome.kept])
+  }
+  return run("hooks", id, [
+    ["registration", async (record) => {
+      new HookRegistry().register(id, hooks, "conformance")
+      record("defines afterRetrieve", typeof hooks.afterRetrieve === "function")
+    }],
+    ["decision", async (record) => {
+      for (const [index, results] of lists.entries()) {
+        const first = await answer(results)
+        record(`list ${String(index + 1)}: only drops or rewrites what it was given`, true)
+        record(`list ${String(index + 1)}: the same answer twice`, first === await answer(results))
+      }
+    }],
+  ])
 }

@@ -4,6 +4,8 @@ import { pathToFileURL } from "node:url"
 
 import { hostedServiceVariablesOn } from "../../hosted-seam/service-env.js"
 import { log } from "../../observability/logger.js"
+import type { McpToolPlugin } from "@mirabase/plugin-api"
+import { pluginMcpTools } from "./mcp-tools.js"
 import {
   providerRegistries,
   type AnswerModelProvider,
@@ -15,6 +17,9 @@ import {
   type RerankProvider,
   type WebSearchPortProvider,
 } from "./ports.js"
+import { builtInFormatOf } from "../parsers.js"
+import { fileParserRegistry, forgetLoadedPluginFiles, noteLoadedPluginFile, type FileParser } from "./file-parsers.js"
+import { hookRegistry, type ProcessingHooks } from "./hooks.js"
 import { ProviderRegistrationError, type ProviderFactory } from "./registry.js"
 
 /**
@@ -48,7 +53,19 @@ export type ProviderRegistrationApi = {
   readonly ocr: PortRegistration<OcrProvider>
   readonly asr: PortRegistration<AsrProvider>
   readonly webSearch: PortRegistration<WebSearchPortProvider>
+  /** MCP tools listed on the developer API's `/mcp`; see `mcp-tools.ts`. */
+  readonly mcpTool: McpToolRegistration
+  /**
+   * File parsers: `api.parser.register("ics", { extensions: [".ics"], parse })` teaches the engine a file type
+   * (`file-parsers.ts`). The parser runs in the extraction worker, so it takes effect only for plugins loaded from a
+   * file (`MIRABASE_PROVIDER_PLUGINS`).
+   */
+  readonly parser: { register(id: string, parser: FileParser): void }
+  /** Processing hooks: `api.hooks.register("redact", { beforeIngest, afterRetrieve })` (`hooks.ts`). */
+  readonly hooks: { register(id: string, hooks: ProcessingHooks): void }
 }
+
+export type McpToolRegistration = { register(tool: McpToolPlugin): void }
 
 export type PortRegistration<T> = { register(id: string, factory: ProviderFactory<T>): void }
 
@@ -77,11 +94,17 @@ export function assertPluginsAllowed(env: Readonly<Record<string, string | undef
 /** Each file is loaded once: the engine may be created several times in one process (tests, command line). */
 const loaded = new Map<string, Promise<string>>()
 
-function apiFor(origin: string): ProviderRegistrationApi {
+/**
+ * The registration object of one plugin and the function that ends its MCP tool registration. Tools are checked as a
+ * set when the routes are mounted (token budget, schemas), so a tool added after `register(api)` returned would skip
+ * that check and break the tool list at run time; `close` makes such a late call throw instead.
+ */
+function apiFor(origin: string): { readonly api: ProviderRegistrationApi; close(): void } {
+  let open = true
   const port = <T>(registry: { register(id: string, factory: ProviderFactory<T>, origin: string): void }): PortRegistration<T> => ({
     register: (id, factory) => registry.register(id, factory, origin),
   })
-  return Object.freeze({
+  const api: ProviderRegistrationApi = Object.freeze({
     embedding: port(providerRegistries.embedding),
     rerank: port(providerRegistries.rerank),
     answer: port(providerRegistries.answer),
@@ -90,7 +113,27 @@ function apiFor(origin: string): ProviderRegistrationApi {
     ocr: port(providerRegistries.ocr),
     asr: port(providerRegistries.asr),
     webSearch: port(providerRegistries.web_search),
+    mcpTool: {
+      register: (tool) => {
+        if (!open) throw new ProviderRegistrationError(`${origin}: MCP tools are registered inside register(api); it has already returned`)
+        pluginMcpTools.register(tool, origin)
+      },
+    },
+    parser: Object.freeze({
+      register: (id: string, parser: FileParser) => {
+        // Checked here and not in the registry: which formats are built in is the parsers' knowledge.
+        for (const claim of [...(Array.isArray(parser?.extensions) ? parser.extensions : []), ...(Array.isArray(parser?.mediaTypes) ? parser.mediaTypes : [])]) {
+          const builtIn = typeof claim === "string" ? builtInFormatOf(claim) : undefined
+          if (builtIn !== undefined) {
+            throw new ProviderRegistrationError(`${origin}: parser "${id}" cannot claim "${claim}": ${builtIn} is a built-in format, and built-in parsers are not replaceable`)
+          }
+        }
+        fileParserRegistry.register(id, parser, origin)
+      },
+    }),
+    hooks: Object.freeze({ register: (id: string, hooks: ProcessingHooks) => { hookRegistry.register(id, hooks, origin) } }),
   })
+  return { api, close: () => { open = false } }
 }
 
 function isPlugin(value: unknown): value is MirabaseProviderPlugin {
@@ -106,10 +149,15 @@ function isPlugin(value: unknown): value is MirabaseProviderPlugin {
  */
 export function registerProviderPlugin(plugin: MirabaseProviderPlugin): void {
   if (!isPlugin(plugin)) throw new ProviderRegistrationError("a provider plugin needs a name (1 to 64 characters) and a register(api) function")
-  plugin.register(apiFor(plugin.name))
+  const { api, close } = apiFor(plugin.name)
+  try {
+    plugin.register(api)
+  } finally {
+    close()
+  }
 }
 
-async function loadOne(path: string): Promise<string> {
+async function loadOne(path: string, quiet = false): Promise<string> {
   if (!isAbsolute(path)) throw new ProviderRegistrationError(`${PROVIDER_PLUGINS_ENV}: "${path}" must be an absolute path`)
   const info = await stat(path).catch(() => undefined)
   if (info === undefined || !info.isFile()) throw new ProviderRegistrationError(`${PROVIDER_PLUGINS_ENV}: "${path}" is not a file`)
@@ -124,8 +172,36 @@ async function loadOne(path: string): Promise<string> {
     )
   }
   registerProviderPlugin(plugin)
-  log.info("providers.plugin_loaded", { plugin: plugin.name, note: "runs with engine privileges across all tenants" })
+  noteLoadedPluginFile(path)
+  if (!quiet) log.info("providers.plugin_loaded", { plugin: plugin.name, note: "runs with engine privileges across all tenants" })
   return plugin.name
+}
+
+function loadOnce(path: string, quiet: boolean): Promise<string> {
+  let pending = loaded.get(path)
+  if (pending === undefined) {
+    pending = loadOne(path, quiet)
+    loaded.set(path, pending)
+    // Failures are not cached: the next start (a retry in the same process) reports the same error instead of
+    // pretending the plugin is loaded.
+    pending.catch(() => loaded.delete(path))
+  }
+  return pending
+}
+
+/**
+ * Loads plugin files this process has already accepted, in another thread of it: the extraction worker calls this
+ * with the list the main thread sent (`adapters/plugin-parser.ts`), because a worker thread has its own modules and so
+ * its own, empty registries. No environment is read here; the hosted-service check ran where the list was made.
+ */
+export async function loadPluginFiles(paths: readonly string[]): Promise<void> {
+  for (const path of paths) await loadOnce(path, true)
+}
+
+/** For tests only: forgets which files were loaded, so a test that cleared the registries can load a file again. */
+export function forgetLoadedPluginsForTest(): void {
+  loaded.clear()
+  forgetLoadedPluginFiles()
 }
 
 /**
@@ -139,16 +215,6 @@ export async function loadProviderPlugins(env: Readonly<Record<string, string | 
   assertPluginsAllowed(env)
   const paths = raw.split(",").map((path) => path.trim()).filter((path) => path !== "")
   const names: string[] = []
-  for (const path of paths) {
-    let pending = loaded.get(path)
-    if (pending === undefined) {
-      pending = loadOne(path)
-      loaded.set(path, pending)
-      // Failures are not cached: the next start (a retry in the same process) reports the same error instead of
-      // pretending the plugin is loaded.
-      pending.catch(() => loaded.delete(path))
-    }
-    names.push(await pending)
-  }
+  for (const path of paths) names.push(await loadOnce(path, false))
   return names
 }

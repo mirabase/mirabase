@@ -2,6 +2,8 @@
 
 The settings most deployments change. The engine is configured with environment variables. [environment-variables.md](environment-variables.md) lists every variable with its default, generated from the source; `.env.example` has the same settings in `.env` form: the model settings first, the variables the Compose files read for themselves (images, memory limits, ports) last, and neither the Mirabase Cloud settings nor the ones this build ignores. This page covers the ones most deployments set.
 
+The reference marks every variable **Required** (必需: an API deployment does not start, or a core feature fails, without it), **Common** (常用: what most deployments set: models, storage, the vector index, processes, limits) or **Advanced** (高级: tuning, optional features and special cases; leave it unset unless a page tells you to). Its first table lists the required and common ones. A new variable without a tier fails `node scripts/quality/env-reference.mjs --check`.
+
 ## Where to put settings
 
 | Stack | Put settings in | Then run |
@@ -151,7 +153,7 @@ MIRABASE_EMBED_URL=http://embeddings:8080/v1
 MIRABASE_EMBED_MODEL=qwen3-embedding-0.6b
 ```
 
-The `embeddings` service runs it with llama.cpp. The first start downloads the model once (610 MiB, checked against a pinned SHA-256) into the `models` volume; it uses about 1.5 GiB of memory and embeds about 2,000 tokens per second with 4 threads on an Apple M-series laptop, and a few hundred on many desktops, WSL 2 machines and small VMs (one chunk at a time): a 200 KB text file can take a few minutes to become searchable. For a bulk import, choose a hosted embedder (`./scripts/setup-models.sh --embedding openai`) or a GPU ([Choosing models](#choosing-models)) before you load the data. It comes from Hugging Face; when Hugging Face fails, or stays under 100 KiB/s for a minute, the download continues from ModelScope. If neither is reachable where you are, `MIRABASE_EMBED_MODEL_URL` in `.env` names another copy of the same file; the checksum is checked either way. On the one-machine stack, after you change these lines by hand, apply them with `./scripts/self-host.sh up` rather than `docker compose up`: it also tells the download step which embedder is configured. On a machine without the memory for it, `MIRABASE_EMBEDDING=hash` is the offline choice: nothing is downloaded, and search ranks by shared words rather than by meaning (the source stack, `pnpm dev:stack`, starts this way).
+The `embeddings` service runs it with llama.cpp. The first start downloads the model once (610 MiB, checked against a pinned SHA-256) into the `models` volume; it uses about 1.5 GiB of memory and embeds about 2,000 tokens per second with 4 threads on an Apple M-series laptop, and a few hundred on many desktops, WSL 2 machines and small VMs (one chunk at a time): a 200 KB text file can take a few minutes to become searchable. For a bulk import, choose a hosted embedder (`./scripts/setup-models.sh --embedding openai`) or a GPU ([Choosing models](#choosing-models)) before you load the data. It comes from Hugging Face; when Hugging Face fails, or stays under 500 KiB/s for a minute, the download continues from ModelScope. If neither is reachable where you are, `MIRABASE_EMBED_MODEL_URL` in `.env` names another copy of the same file; the checksum is checked either way. On the one-machine stack, after you change these lines by hand, apply them with `./scripts/self-host.sh up` rather than `docker compose up`: it also tells the download step which embedder is configured. On a machine without the memory for it, `MIRABASE_EMBEDDING=hash` is the offline choice: nothing is downloaded, and search ranks by shared words rather than by meaning (the source stack, `pnpm dev:stack`, starts this way).
 
 Any other OpenAI-compatible `/embeddings` endpoint works, hosted or local (`./scripts/setup-models.sh --embedding openai` or `dashscope` writes the first two below):
 
@@ -178,10 +180,10 @@ an editor that saves every few seconds. A write's status (`GET /v2/versions/{ver
 
 **Memories next to the passages they came from.** With `MIRABASE_MEMORY_EVIDENCE=on`, a search hit or context item
 carries the memory extracted from its passage (`memory`), with the value that replaced it when a later sentence did, and
-conversations are distilled window by window. The starter turns it on; the engine, the one-machine Compose stack
-(`docker-compose.yml`) and the source stack leave it off, because distilling a long conversation window by window makes
-more model calls. To turn it on there, add `MIRABASE_MEMORY_EVIDENCE=on` to the stack's settings (the table above) and
-restart.
+conversations are distilled window by window. It is one of the [optional layers](#optional-layers) that the starter,
+the one-machine Compose stack, the Helm chart and the AWS template turn on, as Mirabase Cloud does. The engine itself
+and the source stack leave it off. Distilling a long conversation window by window makes more model calls; to go back,
+set `MIRABASE_MEMORY_EVIDENCE=off` in the stack's settings (the table above) and restart.
 
 **When a memory applies.** A memory written without `applies_when` gets its cues from the same model after it is
 published (`MIRABASE_AUTO_CUES`, on by default; it starts `MIRABASE_AUTO_CUES_DELAY_SECONDS` after the publish, 15 by
@@ -278,6 +280,48 @@ Images and audio are recognized by commands that the engine runs in its own envi
 | `node /app/dist/recognition/dashscope-cli.js ocr {input}` and `asr {input}` | DashScope, Singapore region | `DASHSCOPE_API_KEY` |
 
 The image has ffmpeg and poppler, which these commands use to decode images, split long audio and render PDF pages. Your own command works too: it prints JSON on standard output in the shapes defined in `apps/mirabase-engine/src/adapters/recognition-schemas/`, exits 75 when the provider rate-limits and 65 when the file can never be recognized.
+
+## Optional layers
+
+Seven parts of Mirabase are switches of the deployment. The engine leaves each off unless its variable is `on`. A
+self-hosted install turns them on as Mirabase Cloud runs them, so the API, the MCP tools and the console show the same
+things in both: the first six from the first start, because they need no model of their own, and the last once a
+chat model has passed its check.
+
+| Variable | What it adds | Model calls | Self-hosted default |
+|---|---|---|---|
+| `MIRABASE_KNOWLEDGE_MAP` | The knowledge layer: a map of what a Space holds, knowledge items with their evidence, table aggregates, the source dossier | None | `on` |
+| `MIRABASE_MEMORY_LINKING` | Relations between memories: related memories and the memory graph | None | `on` |
+| `MIRABASE_MEMORY_PROFILE` | The profile of a Space, a view of its memories | None | `on` |
+| `MIRABASE_EXPERIENCE` | Task records: the steps an agent took, kept as versioned files | None | `on` |
+| `MIRABASE_MEMORY_EVIDENCE` | Search hits and context items carry the memory extracted from their passage; conversations are distilled window by window | No new kind of call; more calls to the chat model on long conversations | `on` |
+| `MIRABASE_MEMORY_DREAMING` | Memory dreaming: background consolidation that proposes merges and corrections for review | None. Its model-judged stage is a separate switch, `MIRABASE_MEMORY_DREAM_D4`, which stays off ([Models](models.md)) | `on` |
+| `MIRABASE_KNOWLEDGE_TOPICS` | Topics in the knowledge map | Yes, one short call per new or changed topic | `on` after `models` has checked a chat model |
+
+Where the defaults are set, and how to change one:
+
+| Deployment | The first six | Turn one off |
+|---|---|---|
+| Starter (`compose.quickstart.yml`) | On in the Compose file | `MIRABASE_KNOWLEDGE_MAP=off` in `.env`, then `docker compose -f compose.quickstart.yml up -d --wait` |
+| One-machine stack (`scripts/self-host.sh`) | Written to `.self-host/engine.env` by the first `up` | Set the line to `off`, then `./scripts/self-host.sh up` |
+| Kubernetes (Helm chart) | `config` in `values.yaml` | `--set config.MIRABASE_KNOWLEDGE_MAP=off`, or the same key in your values file |
+| AWS template | The parameters `KnowledgeMap`, `MemoryLinking`, `MemoryProfile`, `Experience`, `MemoryEvidence`, `MemoryDreaming` | Set the parameter to `off` |
+
+`./scripts/self-host.sh models` and `./scripts/setup-models.sh` add `MIRABASE_KNOWLEDGE_TOPICS=on` to the settings
+file after a real chat model has answered the check, and restart the engine once more. With the stand-in, with no
+model, or when the check fails, it is not added; a line that already names it, set or commented out, is left as it is
+and the setup says so. On Kubernetes and AWS, add the variable yourself once the deployment has a chat model.
+
+**An install from before these defaults.** `.self-host/engine.env` is written once and is yours afterwards, so an
+existing install does not change by itself. The next `./scripts/self-host.sh up` appends the layers the file does not
+name and prints each line it added; `./scripts/self-host.sh upgrade-env` does only that, without starting anything. A
+line that names a layer is never changed, whatever its value, and a line you commented out is not added back. Run
+`./scripts/self-host.sh models` again to add the layer that calls the chat model.
+
+`GET /.well-known/mirabase` lists what a deployment runs in `features` (`experience`, `knowledge_map`,
+`knowledge_topics`, `memory_dreaming`, `memory_linking`, `memory_profile`); the console reads that list to decide which
+pages and panels to show. The Tasks page is listed only when task records are on; the Knowledge page is always listed
+and, with the layer off, names the setting to change.
 
 ## Processes
 

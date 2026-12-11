@@ -122,9 +122,13 @@ export async function runPublish(engine: Engine, job: JobRow, runId: ProcessingR
     // This entry's own `superseded_by` was decided against its previous text. It is released only when the text really
     // changed; republishing the same text keeps it. Must run before the projection intent below: the outbox upserts
     // only entries that are not superseded.
+    //
+    // The first publish has no previous text: a `superseded_by` set before it was decided against the text being
+    // published now (a memory corrected seconds after it was written, while its first version was still processing)
+    // and stays. Releasing it there brought the corrected statement back next to its replacement.
     await tx.query(
       `UPDATE entries e SET superseded_by = NULL, updated_at = now()
-        WHERE e.id = $1 AND e.superseded_by IS NOT NULL
+        WHERE e.id = $1 AND e.superseded_by IS NOT NULL AND $3::text IS NOT NULL
           AND NOT EXISTS (
             SELECT 1
               FROM (SELECT content FROM documents WHERE version_id = $2 ORDER BY created_at DESC LIMIT 1) AS cur,

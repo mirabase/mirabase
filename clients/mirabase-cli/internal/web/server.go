@@ -563,6 +563,44 @@ var agentRoles = map[string]agentRole{
 	"viewer":         {caps: []string{"knowledge:read"}, memberRole: "viewer"},
 	"editor":         {caps: []string{"knowledge:read", "knowledge:write"}, memberRole: "editor", writeMode: "direct"},
 	"editor_confirm": {caps: []string{"knowledge:read", "knowledge:write", "memory:confirm"}, memberRole: "editor", writeMode: "direct"},
+	// Writes wait for review: the membership's write mode is "proposal", so what the agent writes becomes a proposal
+	// that a person accepts or rejects.
+	"editor_review": {caps: []string{"knowledge:read", "knowledge:write"}, memberRole: "editor", writeMode: "proposal"},
+}
+
+// agentRoleNames is the sentence the refusals use.
+const agentRoleNames = "viewer, editor, editor_confirm or editor_review"
+
+// maxAgentSpaces is how many Spaces one key can be limited to (the engine's limit on allowed_space_ids).
+const maxAgentSpaces = 100
+
+// agentSpaces merges the two ways a request names Spaces (`space_id`, kept for older pages, and `space_ids`) into one
+// list without repeats, in the order given. Every id is checked before it can reach a URL path.
+func agentSpaces(spaceID string, spaceIDs []string) ([]string, error) {
+	out := make([]string, 0, len(spaceIDs)+1)
+	add := func(id string) error {
+		if !idPattern.MatchString(id) {
+			return errors.New("space_ids must hold Space ids")
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+		return nil
+	}
+	if spaceID != "" {
+		if err := add(spaceID); err != nil {
+			return nil, errors.New("space_id is not a Space id")
+		}
+	}
+	for _, id := range spaceIDs {
+		if err := add(id); err != nil {
+			return nil, err
+		}
+	}
+	if len(out) > maxAgentSpaces {
+		return nil, fmt.Errorf("a key can be limited to at most %d Spaces", maxAgentSpaces)
+	}
+	return out, nil
 }
 
 // idPattern is what an id may look like before it goes into a URL path: a Space id or reference (`col_…`, `default`,
@@ -575,14 +613,15 @@ func (s *Server) handleAgentsConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Host     string `json:"host"`
-		Project  bool   `json:"project"`
-		Tools    string `json:"tools"`
-		KeyEnv   string `json:"key_env"`
-		IssueKey bool   `json:"issue_key"`
-		SpaceID  string `json:"space_id"`
-		Role     string `json:"role"`
-		KeyName  string `json:"key_name"`
+		Host     string   `json:"host"`
+		Project  bool     `json:"project"`
+		Tools    string   `json:"tools"`
+		KeyEnv   string   `json:"key_env"`
+		IssueKey bool     `json:"issue_key"`
+		SpaceID  string   `json:"space_id"`
+		SpaceIDs []string `json:"space_ids"`
+		Role     string   `json:"role"`
+		KeyName  string   `json:"key_name"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -597,15 +636,16 @@ func (s *Server) handleAgentsConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	role, issue := agentRoles[req.Role]
 	if req.Role != "" && !issue {
-		writeJSONError(w, http.StatusBadRequest, "role must be viewer, editor or editor_confirm")
+		writeJSONError(w, http.StatusBadRequest, "role must be "+agentRoleNames)
 		return
 	}
 	if req.IssueKey && !issue {
-		writeJSONError(w, http.StatusBadRequest, "a key is only issued for a role: viewer, editor or editor_confirm")
+		writeJSONError(w, http.StatusBadRequest, "a key is only issued for a role: "+agentRoleNames)
 		return
 	}
-	if req.SpaceID != "" && !idPattern.MatchString(req.SpaceID) {
-		writeJSONError(w, http.StatusBadRequest, "space_id is not a Space id")
+	spaces, err := agentSpaces(req.SpaceID, req.SpaceIDs)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	name := strings.TrimSpace(req.KeyName)
@@ -636,7 +676,7 @@ func (s *Server) handleAgentsConnect(w http.ResponseWriter, r *http.Request) {
 	if issue {
 		if !c.HasKey() {
 			issueErr = "The dashboard has no API key, so no key was issued."
-		} else if k, err := issueScopedAgentKey(r.Context(), c, name, req.SpaceID, role); err != nil {
+		} else if k, err := issueScopedAgentKey(r.Context(), c, name, spaces, role); err != nil {
 			issueErr = err.Error()
 		} else {
 			issued = k
@@ -660,7 +700,9 @@ type issuedAgentKey struct {
 	Prefix       string   `json:"prefix,omitempty"`
 	Token        string   `json:"token"`
 	Capabilities []string `json:"capabilities"`
-	SpaceID      string   `json:"space_id,omitempty"`
+	// SpaceID is the first of SpaceIDs: pages written for one Space read it.
+	SpaceID  string   `json:"space_id,omitempty"`
+	SpaceIDs []string `json:"space_ids,omitempty"`
 }
 
 // engineFailure words a response that is not a success: the API's own code and message when the body carries them.
@@ -677,11 +719,12 @@ func engineFailure(what string, status int, body []byte) error {
 	return fmt.Errorf("%s: HTTP %d", what, status)
 }
 
-// issueScopedAgentKey makes an Agent principal, adds it to the Space (when one is given) and issues it a key, in that
-// order: the key is the only step that hands out something usable, so it comes last, and a failure before it leaves a
-// principal that nothing can act as. When the key's response cannot be used (no token in it), the key is revoked and
-// the membership removed before the error is returned, so no live credential stays behind that nobody holds.
-func issueScopedAgentKey(ctx context.Context, c *api.Client, name, spaceID string, role agentRole) (*issuedAgentKey, error) {
+// issueScopedAgentKey makes an Agent principal, adds it to each Space given and issues it a key limited to those
+// Spaces, in that order: the key is the only step that hands out something usable, so it comes last, and a failure
+// before it leaves a principal that nothing can act as. When a membership is refused, the memberships already made are
+// removed and no key is issued. When the key's response cannot be used (no token in it), the key is revoked and the
+// memberships removed before the error is returned, so no live credential stays behind that nobody holds.
+func issueScopedAgentKey(ctx context.Context, c *api.Client, name string, spaceIDs []string, role agentRole) (*issuedAgentKey, error) {
 	post := func(method, path string, payload any) (int, []byte, error) {
 		b, err := json.Marshal(payload)
 		if err != nil {
@@ -718,36 +761,50 @@ func issueScopedAgentKey(ctx context.Context, c *api.Client, name, spaceID strin
 	}
 	left := "The agent principal " + prn.ID + " was created and has no key."
 
-	memberPath := ""
-	if spaceID != "" {
-		memberPath = "/v2/spaces/" + url.PathEscape(spaceID) + "/members/" + url.PathEscape(prn.ID)
+	// The memberships made so far, newest last; removeMembers takes them back newest first.
+	var memberPaths []string
+	removeMembers := func() string {
+		if len(memberPaths) == 0 {
+			return ""
+		}
+		var failed []string
+		for i := len(memberPaths) - 1; i >= 0; i-- {
+			if err := undo(http.MethodDelete, memberPaths[i]); err != nil {
+				failed = append(failed, err.Error())
+			}
+		}
+		what := "Its Space membership"
+		verb := "was"
+		if len(memberPaths) > 1 {
+			what, verb = "Its Space memberships", "were"
+		}
+		if len(failed) > 0 {
+			return " " + what + " could not be removed (" + strings.Join(failed, "; ") + ")."
+		}
+		return " " + what + " " + verb + " removed."
+	}
+	for _, spaceID := range spaceIDs {
+		memberPath := "/v2/spaces/" + url.PathEscape(spaceID) + "/members/" + url.PathEscape(prn.ID)
 		member := map[string]any{"role": role.memberRole}
 		if role.writeMode != "" {
 			member["write_mode"] = role.writeMode
 		}
 		st, body, err := post(http.MethodPut, memberPath, member)
 		if err == nil && (st < 200 || st >= 300) {
-			err = engineFailure("add the agent to the Space", st, body)
+			err = engineFailure("add the agent to the Space "+spaceID, st, body)
 		} else if err != nil {
-			err = fmt.Errorf("add the agent to the Space: %w", err)
+			err = fmt.Errorf("add the agent to the Space %s: %w", spaceID, err)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w. %s", err, left)
+			return nil, fmt.Errorf("%w. %s%s", err, left, removeMembers())
 		}
+		memberPaths = append(memberPaths, memberPath)
 	}
-	removeMember := func() string {
-		if memberPath == "" {
-			return ""
-		}
-		if err := undo(http.MethodDelete, memberPath); err != nil {
-			return " Its Space membership could not be removed (" + err.Error() + ")."
-		}
-		return " Its Space membership was removed."
-	}
+	removeMember := removeMembers
 
 	keyReq := map[string]any{"actor_id": prn.ID, "name": name, "grant_capabilities": role.caps}
-	if spaceID != "" {
-		keyReq["allowed_space_ids"] = []string{spaceID}
+	if len(spaceIDs) > 0 {
+		keyReq["allowed_space_ids"] = spaceIDs
 	}
 	st, body, err = post(http.MethodPost, "/v2/api-keys", keyReq)
 	if err != nil {
@@ -776,13 +833,18 @@ func issueScopedAgentKey(ctx context.Context, c *api.Client, name, spaceID strin
 		return nil, fmt.Errorf("create the key: the response carries no token. %s %s%s", outcome, left, removeMember())
 	}
 
+	first := ""
+	if len(spaceIDs) > 0 {
+		first = spaceIDs[0]
+	}
 	return &issuedAgentKey{
 		AgentID:      prn.ID,
 		KeyID:        key.ID,
 		Prefix:       key.Prefix,
 		Token:        key.Token,
 		Capabilities: role.caps,
-		SpaceID:      spaceID,
+		SpaceID:      first,
+		SpaceIDs:     spaceIDs,
 	}, nil
 }
 

@@ -91,7 +91,7 @@ Mirabase used 82.4% fewer input tokens and kept 96.3% of the full-history accura
 
 The context pack answered more questions than default search with less than half the tokens. Reading the relevant files whole used fewer tokens (6,921 on the tuning set and 6,717 on the held-out set) and matched the context pack on the held-out set (22 of 22), but it requires knowing in advance which files to open and made 52 calls instead of 22.
 
-With the optional knowledge layer on (`MIRABASE_KNOWLEDGE_MAP=on` and `MIRABASE_MEMORY_EVIDENCE=on`, both off by default), a context pack that uses knowledge items cut pack tokens by 17% on the tuning set and 18% on the held-out set with no question lost (self-run, two runs, same model).
+With the optional knowledge layer on (`MIRABASE_KNOWLEDGE_MAP=on` and `MIRABASE_MEMORY_EVIDENCE=on`; a self-hosted install and Mirabase Cloud turn both on), a context pack that uses knowledge items cut pack tokens by 17% on the tuning set and 18% on the held-out set with no question lost (self-run, two runs, same model).
 
 ### MCP tool definition tokens
 

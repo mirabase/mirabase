@@ -130,6 +130,14 @@ export const DeveloperMemorySchema = z.object({
    * written directly (and account memory). Read-only, computed on read, never stored; absent when the switch is off.
    */
   origin: z.enum(["document", "conversation", "direct"]).optional(),
+  /**
+   * On a distilled fact whose Space defines its own fact types (`extraction` of the Space): the type distillation gave
+   * it and the values of that type's attributes, both checked against the Space's definitions when the fact was
+   * written (`memory-model/extraction-settings.ts`). Present only on read routes (list, by id); absent on every other
+   * memory (`withCustomTypes` in `memory-view.ts`).
+   */
+  custom_type: z.string().optional(),
+  attributes: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 }).strict()
 
 export type DeveloperMemory = Readonly<z.infer<typeof DeveloperMemorySchema>>

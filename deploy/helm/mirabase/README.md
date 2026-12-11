@@ -38,6 +38,12 @@ your own values file; the object store and vector index settings are then not ne
 
 ## Settings worth knowing
 
+- **Monitoring.** `metrics.podMonitor.enabled` and `metrics.prometheusRule.enabled` create a `PodMonitor` (bearer token
+  from the runtime Secret's `MIRABASE_API_KEY`) and a `PrometheusRule` with the alerts of
+  `deploy/monitoring/prometheus/mirabase-alerts.yaml`; both need the Prometheus Operator. With `networkPolicy.enabled`,
+  `metrics.scrapeFrom` lists the peers allowed to scrape (required then). `docs/monitoring.md` explains every alert.
+- **Backups and checks.** `scripts/self-host-k8s.sh` (`doctor`, `backup`, `restore`, `reindex`) works on a release of
+  this chart; `docs/operations.md` describes each step.
 - **Models.** The default `MIRABASE_EMBEDDING: hash` ranks search by shared words. `embeddings.enabled=true` runs a
   small embedding model in the cluster (Qwen3-Embedding-0.6B on the CPU, downloaded once, 610 MiB), or name a hosted
   embeddings endpoint in `config`. Answers and memories need a chat model (`LLM_BASE_URL`, `LLM_MODEL`, and

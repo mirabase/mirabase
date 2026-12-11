@@ -3,6 +3,7 @@ import { z } from "zod"
 import type { ExtractionResult } from "../adapters/llm.js"
 import { eventText, type RawEventLike } from "./content-attribution.js"
 import type { EvoEventTag } from "../memory-model/event-tags.js"
+import { customFieldsOf, type ExtractionType } from "../memory-model/extraction-settings.js"
 import {
   episodeRelationEvidenceKey,
   parseEpisodeRelationCandidate,
@@ -92,6 +93,13 @@ function withoutTypedDetails(fact: MemoryFactInput): MemoryFactInput {
   return { ...fact, predicate }
 }
 
+/** The two custom keys of a candidate as the model wrote them; `customFieldsOf` judges them. */
+function customCandidate(candidate: unknown): { readonly customType?: unknown; readonly attributes?: unknown } {
+  if (typeof candidate !== "object" || candidate === null) return {}
+  const fields: { readonly customType?: unknown; readonly attributes?: unknown } = candidate
+  return { customType: fields.customType, attributes: fields.attributes }
+}
+
 const FactBatchSchema = z.object({
   memoryFacts: z.array(z.unknown()),
   episodeRelations: z.array(z.unknown()).optional().default([]),
@@ -166,7 +174,12 @@ export type MalformedReplyClass = "no_json_object" | "json_syntax_possibly_trunc
 // `keepTypedDetails` is passed only by the `typed_extraction` tier, whose prompt asks for `predicate.category` and
 // `cardinality`. The default path drops them; otherwise `claims.predicate` and the claim content hash would vary with
 // whether the model adds these keys, and the same fact would count as changed.
-export function parseFacts(raw: string, options: { readonly keepTypedDetails?: boolean } = {}):
+//
+// `customTypes` is passed only when the fact's Space defines its own types (`memory-model/extraction-settings.ts`): the
+// `customType` and `attributes` a candidate carries are then judged against those definitions (`customFieldsOf`) and
+// what passes is kept on the fact. Without it both keys are dropped like any other unknown key, so a model that adds
+// them unasked changes nothing.
+export function parseFacts(raw: string, options: { readonly keepTypedDetails?: boolean; readonly customTypes?: readonly ExtractionType[] } = {}):
   | {
       readonly kind: "success"
       readonly facts: readonly MemoryFactInput[]
@@ -200,8 +213,11 @@ export function parseFacts(raw: string, options: { readonly keepTypedDetails?: b
   let droppedCount = 0
   for (const candidate of batch.data.memoryFacts) {
     const parsed = FactSchema.safeParse(candidate)
-    if (parsed.success) facts.push(options.keepTypedDetails === true ? parsed.data : withoutTypedDetails(parsed.data))
-    else droppedCount += 1
+    if (parsed.success) {
+      const fact = options.keepTypedDetails === true ? parsed.data : withoutTypedDetails(parsed.data)
+      const custom = options.customTypes === undefined ? undefined : customFieldsOf(customCandidate(candidate), options.customTypes)
+      facts.push(custom === undefined ? fact : { ...fact, ...custom })
+    } else droppedCount += 1
   }
   const factsById = new Map(facts.map((fact) => [fact.id, fact]))
   const relations: EpisodeRelationCandidate[] = []

@@ -5,6 +5,9 @@ import type { FilePayload, ParsedDocument, PdfTextExtractor } from "@mirabase/do
 import { currentJobSignal } from "../jobs/job-signal.js"
 import { DEFAULT_EXTRACTION_LIMITS, ExtractionPool, type ExtractionLimits } from "./extraction-pool.js"
 import type { ExtractionOp, ExtractionTasks } from "./extraction-tasks.js"
+// A cycle with `parsers.ts` (it imports the isolated calls below); both sides use the other only inside functions.
+import { pluginParserFor } from "./parsers.js"
+import { loadedPluginFiles } from "./registry/file-parsers.js"
 
 /**
  * The pipeline's way into the parsers of uploaded and fetched bytes: each call runs in the extraction worker pool
@@ -125,7 +128,15 @@ export async function runExtraction<K extends ExtractionOp>(
 
 // File bytes cross to the worker as a copy (structured clone); the caller keeps its own.
 export const isolatedOoxmlFile = (file: FilePayload): Promise<ParsedDocument> => runExtraction("ooxmlFile", [file])
-export const isolatedTextFile = (file: FilePayload): Promise<ParsedDocument> => runExtraction("textFile", [file])
+/**
+ * A file a plugin parser claims (`registry/file-parsers.ts`) goes to the same worker with the parser's id and the
+ * plugin files to load there. The id is decided here, on the thread that classified the file: a worker that cannot
+ * find that parser fails the parse instead of reading the file as plain text.
+ */
+export const isolatedTextFile = (file: FilePayload): Promise<ParsedDocument> => {
+  const match = pluginParserFor(file.filename, file.mime)
+  return runExtraction("textFile", match === undefined ? [file] : [file, { parser: match.id, files: loadedPluginFiles() }])
+}
 export const isolatedEbookFile = (file: FilePayload): Promise<ParsedDocument> => runExtraction("ebook", [file])
 export const isolatedEmailFile = (file: FilePayload): Promise<ParsedDocument> => runExtraction("email", [file])
 export const isolatedArticle = (html: string, url: string): ReturnType<typeof runExtraction<"article">> => runExtraction("article", [html, url])

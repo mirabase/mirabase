@@ -90,7 +90,7 @@ export function localFetch(page: LocalPage, send: typeof fetch = (...args) => fe
   }
 }
 
-/** A request to one of the serving process's own routes (`/api/status`, `/api/agent-keys`). */
+/** A request to one of the serving process's own routes (`/api/status`, `/api/agents`, `/api/agent-keys`). */
 export async function localRequest<T>(page: LocalPage, path: string, body?: unknown, send: typeof fetch = (...args) => fetch(...args)): Promise<T> {
   const response = await send(path, {
     method: body === undefined ? "GET" : "POST",
@@ -103,6 +103,30 @@ export async function localRequest<T>(page: LocalPage, path: string, body?: unkn
   return parsed as T
 }
 
+/** The role of the engine's administrators (`TENANT_ADMIN_ROLE` in the engine). */
+const TENANT_ADMIN = "tenant_admin"
+/** The capability administrative routes (request logs, issuing keys) require. */
+const MANAGE = "knowledge:manage"
+
+/**
+ * What the key `mirabase web` holds may manage, as the role the shared pages gate on. `owner` only for an administrator's
+ * key that is not narrowed: the principal has `tenant_admin`, the key names no Spaces and no metadata scope, and it may
+ * use `knowledge:manage` (request logs and key issuing need it). Any other key (an agent's, one limited to some Spaces
+ * or metadata, or one without `knowledge:manage`) is a `member`: the pages then do not offer key management, request
+ * logs or the agent form, which the engine would refuse with 403. The engine's own authorization does not depend on
+ * this.
+ */
+export function localRole(who: {
+  readonly principal: { readonly roles?: readonly string[] }
+  readonly key?: { readonly allowed_space_ids?: readonly string[]; readonly metadata_scope?: unknown }
+  readonly effective_capabilities?: readonly string[]
+}): "owner" | "member" {
+  const admin = who.principal.roles?.includes(TENANT_ADMIN) === true
+  const narrowed = who.key?.allowed_space_ids !== undefined || who.key?.metadata_scope !== undefined
+  const manages = who.effective_capabilities?.includes(MANAGE) === true
+  return admin && !narrowed && manages ? "owner" : "member"
+}
+
 /** `GET /api/status`: what the serving process is connected to. The key itself is never in it. */
 export type LocalStatus = {
   readonly connected: boolean
@@ -111,18 +135,38 @@ export type LocalStatus = {
   readonly cli_version?: string
 }
 
-/** What an agent's key may do, as the form offers it (the three recipes of the MCP guide). */
-export const AGENT_ROLES = ["viewer", "editor", "editor_confirm"] as const
+/**
+ * What an agent's key may do, as the form offers it: the three recipes of the MCP guide, and `editor_review`, where the
+ * agent's writes become proposals that a person accepts or rejects (`agentRoles` in the CLI's `internal/web`).
+ */
+export const AGENT_ROLES = ["viewer", "editor_review", "editor", "editor_confirm"] as const
 export type AgentRole = (typeof AGENT_ROLES)[number]
 
-/** `POST /api/agent-keys`: an Agent principal, its membership of one Space and a key limited to that Space. */
+/** The body of `POST /api/agent-keys`: the key is limited to exactly `space_ids`, and the agent joins each of them. */
+export type AgentKeyRequest = {
+  readonly name: string
+  readonly space_ids: readonly string[]
+  readonly role: AgentRole
+}
+
+/** `POST /api/agent-keys`: an Agent principal, its membership of each Space and a key limited to those Spaces. */
 export type IssuedAgentKey = {
   readonly agent_id: string
   readonly key_id: string
   readonly prefix?: string
   readonly token: string
   readonly capabilities: readonly string[]
+  /** The first of `space_ids`. */
   readonly space_id?: string
+  readonly space_ids?: readonly string[]
+}
+
+/** One host of `GET /api/agents`: an agent application on this computer and whether it is configured for this engine. */
+export type LocalAgentHost = {
+  readonly host: string
+  readonly name: string
+  readonly status: "connected" | "pending" | "manual" | "skipped" | "error"
+  readonly steps: readonly { readonly host: string; readonly status: string; readonly file?: string; readonly note?: string; readonly snippet?: string }[]
 }
 
 export const localPage: LocalPage = readLocalPage(

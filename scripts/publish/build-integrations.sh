@@ -113,6 +113,8 @@ pyversion=$("$python" -c 'import re, sys; v = sys.argv[1]; print(re.sub(r"-rc\.(
 for project in integrations/python/*/; do
   project=${project%/}
   case "$(basename "$project")" in _*) continue ;; esac
+  # Held back from releases: `[tool.mirabase] release = false` (scripts/publish/guard.py, `released`).
+  "$python" -I -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb")).get("tool", {}).get("mirabase", {}).get("release", True) else 1)' "$project/pyproject.toml" || continue
   src="$stage/python/$(basename "$project")"
   # The tracked files of the project except its tests, every file and directory time set to the epoch. PyPI shows the
   # README without the repository around it, so its relative links (the examples, the integrations README) become

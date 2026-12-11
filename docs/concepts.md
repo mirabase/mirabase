@@ -188,6 +188,48 @@ A write is committed before processing finishes. To wait for processing, send `P
 
 A memory is a statement with a scope, a status, and a source: an account memory, a memory written as an Entry, or a fact distilled from an Entry. A distilled fact is not an Entry, and its id is not an Entry id. For scopes, statuses, and validity, see [The memory model](https://mirabase.io/developers/memory#model).
 
+### Extraction settings
+
+A Space can carry standing instructions for memory extraction and its own memory types. Nothing is set by default, and then extraction is unchanged. Only the Space owner sets them, with `PATCH /v2/spaces/{space_id}`:
+
+```bash
+curl -X PATCH "$MIRABASE_URL/v2/spaces/$SPACE_ID" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "extraction": {
+      "instructions": "Remember medicines and doses. Ignore small talk.",
+      "types": [{
+        "name": "medication",
+        "description": "A medicine the user takes.",
+        "attributes": [
+          {"name": "dose_mg", "type": "number"},
+          {"name": "frequency", "type": "string", "enum": ["daily", "weekly"], "required": true}
+        ]
+      }]
+    }
+  }'
+```
+
+| Field | Limits |
+|---|---|
+| `instructions` | 1 to 2,000 characters and at most 800 estimated tokens. Invisible and control characters are removed. |
+| `types` | At most 20, about 1,600 tokens together. `name` matches `^[a-z][a-z0-9_]{0,39}$`; `description` is 1 to 300 characters. |
+| `types[].attributes` | At most 10 per type. `type` is `string`, `number`, `integer`, `boolean` or `date`; a `string` may list up to 20 `enum` values; `required` is optional. Nested schemas are not accepted. |
+
+- A key left out keeps what is stored; `null` clears it; `types` replaces the whole list; `"extraction": null` clears everything.
+- The settings apply to everything written to the Space, by any member. The owner reads both parts on `GET /v2/spaces/{space_id}`. Every other member reads `types` only; `instructions` are never shown to them.
+- A memory extracted with a type carries `custom_type` and `attributes` wherever the memory is returned: `GET /v2/memories`, `GET /v2/memories/{id}`, the `memory` of a search hit or a context item, the `memories` of a search with `output: "memories"`, and the MCP tools that return these. Knowledge items and the compact context text do not carry them; read the memory by its id.
+- A type the Space does not define, an undeclared attribute or a value of the wrong type is dropped; without a valid value for a required attribute the memory is kept without the type. Credential-shaped attribute values are masked like the statement.
+- The types are memory types. Entities in the knowledge layer are not classified by them.
+- Settings apply to content distilled after they are set. Existing memories change when their source gets a new version with different content, or is reprocessed (`POST /v2/entries/{id}/reprocess`). Writing the same bytes again distils nothing.
+
+What keeps the settings from changing the rules:
+
+- Before storing: text is normalised, and control and invisible characters are removed, so nothing is hidden from a person who reviews the setting. Lengths and token budgets are enforced.
+- In the request: the settings are passed to the model as quoted data after the content, never in the system prompt.
+- After the reply, in code: the output format is parsed, every memory must quote its source, and custom fields are checked against the Space's definitions.
+- Not done: the wording of `instructions` is not filtered. The owner decides what the Space remembers, for example to keep or skip a topic; the checks above bound the result, not the intent.
+
 <a id="branch"></a>
 ## Branches
 

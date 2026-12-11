@@ -1,11 +1,22 @@
+import { edition } from "#edition"
 import type { UsageFigure } from "../../api.ts"
 import { lookup, useI18n } from "../../i18n.ts"
 import { formatFigure } from "../../snippets.ts"
 
+/**
+ * The limit a figure is measured against, or `undefined` when there is none. A self-hosted engine reports a quota it
+ * does not enforce as absent or as 0; the local edition reads both as "not limited", never as a limit of zero. On
+ * Mirabase Cloud a limit of 0 is a limit.
+ */
+export function limitOf(value: number | undefined, local: boolean = edition.name === "local"): number | undefined {
+  return value === undefined || (local && value === 0) ? undefined : value
+}
+
 /** One figure of usage against its limit: the name, used / limit, and a bar when there is a limit. */
 export function Meter({ figure }: { readonly figure: UsageFigure }) {
   const { t, language } = useI18n()
-  const { limit, used, metric } = figure
+  const { used, metric } = figure
+  const limit = limitOf(figure.limit)
   const share = limit === undefined || limit === 0 ? 0 : Math.min(used / limit, 1)
   const high = share >= 0.9
   return (

@@ -1,12 +1,17 @@
 import { useCallback, useRef, useState, type FormEvent } from "react"
 
 import { ConfirmPanel, NoticeBar, useCapabilities, type Notice } from "../actions.tsx"
-import type { Api, Space } from "../api.ts"
+import { managesTeam, type Api, type Session, type Space } from "../api.ts"
 import { permissionsFor } from "../deletion.ts"
 import { lookup, useI18n } from "../i18n.ts"
+import { SpaceAccess } from "./SpaceAccess.tsx"
 import { ActionsHeader, CopyButton, ErrorNote, formatDate, ListFooter, PageHeader, useErrorText, usePagedList } from "../ui.tsx"
 
-export function Spaces({ api }: { readonly api: Api }) {
+export function Spaces({ api, session }: {
+  readonly api: Api
+  /** Whose console this is. Without it (a caller that only lists Spaces) the access action is not offered. */
+  readonly session?: Pick<Session, "role"> | undefined
+}) {
   const { t, language } = useI18n()
   const errorText = useErrorText()
   const load = useCallback((cursor?: string) => api.listSpaces(cursor), [api])
@@ -20,6 +25,10 @@ export function Spaces({ api }: { readonly api: Api }) {
   const [deleting, setDeleting] = useState<{ readonly space: Space; readonly trigger: HTMLElement | null } | undefined>(undefined)
   const [deleteError, setDeleteError] = useState("")
   const [notice, setNotice] = useState<Notice | undefined>(undefined)
+  // Who is in a Space and what they may do there (`SpaceAccess.tsx`): for those who administer the tenant. On
+  // Mirabase Cloud that is the team's Owner and Admins; a Member does not see the action.
+  const [access, setAccess] = useState<Space | undefined>(undefined)
+  const managesAccess = session !== undefined && managesTeam(session)
   const closeNotice = useCallback(() => { setNotice(undefined) }, [])
   /** 删成功了：那一行要消失，焦点交给正文，不回到它的按钮。 */
   const removed = useRef(false)
@@ -99,6 +108,9 @@ export function Spaces({ api }: { readonly api: Api }) {
           <ErrorNote>{deleteError}</ErrorNote>
         </ConfirmPanel>
       )}
+      {access !== undefined && (
+        <SpaceAccess key={access.id} api={api} space={access} capabilities={capabilities} onClose={() => { setAccess(undefined) }} />
+      )}
       {list.items.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -128,6 +140,9 @@ export function Spaces({ api }: { readonly api: Api }) {
                       const reason = permissionsFor(capabilities, space).deleteSpace
                       return (
                         <>
+                          {managesAccess && (
+                            <button type="button" className="button button-small button-quiet" onClick={() => { setAccess(space) }}>{t("spaces.access")}</button>
+                          )}
                           <button
                             type="button" className="button button-small button-quiet" disabled={reason !== undefined}
                             aria-describedby={reason === undefined ? undefined : `space-perm-${space.id}`}

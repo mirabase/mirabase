@@ -65,7 +65,7 @@ describe("generated from the contract", () => {
     const generated = readFileSync(join(developerDir, "generated", "operations.ts"), "utf8");
     const planned = Object.values(operationMeta).filter((operation) => (operation.stage as string) === "planned");
     expect([...planned.map((operation) => operation.id)].sort()).toEqual([
-      "Entries_listCopies", "Jobs_cancel", "Transfers_createFork",
+      "Entries_listCopies", "Transfers_createFork",
     ]);
     expect(generated.match(/Not live yet/g) ?? []).toHaveLength(planned.length);
   });

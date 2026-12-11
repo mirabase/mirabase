@@ -25,21 +25,10 @@
 
 先选择 Mirabase 运行在哪里，再接入 Agent 或代码。
 
-```mermaid
-flowchart TD
-    q{"在哪里运行 Mirabase？"}
-    q -- "本机（Docker）" --> local["本地入门环境"]
-    q -- "无需自建服务器" --> cloud["Mirabase Cloud"]
-    local --> p1["让 Claude Code 或 Codex<br/>帮你完成配置"]
-    local --> p2["运行安装脚本"]
-    cloud --> p3["登录 console.mirabase.io<br/>并创建 API 密钥"]
-    p1 & p2 --> model["配置模型，用于提取记忆和回答<br/>（提供商密钥或 Ollama）"]
-    model & p3 --> use["通过 MCP 接入 Agent，<br/>或使用 SDK、CLI、REST API"]
-    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
-    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
-    class local,p1,p2,model here
-    class cloud,p3 hosted
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quickstart-flow-zh-CN-dark.svg">
+  <img alt="在哪里运行 Mirabase？ 本机（Docker） → 本地入门环境: 让 Claude Code 或 Codex 帮你完成配置 / 运行安装脚本 → 配置模型，用于提取记忆和回答 （提供商密钥或 Ollama） → 通过 MCP 接入 Agent， 或使用 SDK、CLI、REST API. 无需自建服务器 → Mirabase Cloud: 登录 console.mirabase.io 并创建 API 密钥 → 通过 MCP 接入 Agent， 或使用 SDK、CLI、REST API." src="docs/assets/quickstart-flow-zh-CN-light.svg" width="560">
+</picture>
 
 | | 自托管 | Mirabase Cloud |
 | --- | --- | --- |
@@ -80,7 +69,16 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-首次启动会拉取引擎镜像（约一分钟，视网络而定），并下载一次小型嵌入模型（610 MiB），所以不配置密钥也能按语义检索。后续启动只需几秒。
+首次启动会拉取引擎镜像（约 600 MB：网络快时约一分钟，网络慢时更久），同时下载一次小型嵌入模型（610 MiB），所以不配置密钥也能按语义检索。后续启动只需几秒。安装脚本在下载前先检查 Docker、端口和磁盘空间；启动失败时会运行 `./scripts/self-host.sh doctor --starter`，指出原因和修复方法。修复后重新运行安装脚本即可，已下载的内容不会重复下载。
+
+随后在 `mirabase` 目录中连接 Agent 并打开控制台：
+
+```bash
+./scripts/self-host.sh agent --starter     # 为 Agent 签发仅限一个 Space 的专用密钥，并输出 MCP 客户端的配置命令
+./scripts/self-host.sh console --starter   # 在浏览器中打开控制台（需要安装 CLI，见下文）
+```
+
+`agent` 将密钥保存在 `~/.config/mirabase/agent.env`（仅本人可读），不会打印出来。`--read-only` 签发只读密钥，`--space ext:<仓库名>` 为 Agent 创建独立的 Space，`--name` 用于连接更多 Agent。控制台会列出每个 Agent 及其 Space 和密钥。
 
 > [!IMPORTANT]
 > **不会替你预先选定语言模型。** 入门环境（由 Agent 配置或由安装脚本安装）保存文件并记录版本，用自带的本地小型嵌入模型按语义检索。在你导出模型服务商的密钥或启动 Ollama、再运行 `./scripts/setup-models.sh` 之前，回答请求返回 `503 answer_not_configured`，也不会提取记忆（见下方的**配置模型（提取记忆和回答需要）**）。
@@ -101,7 +99,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`，连接自己的引擎时加 `MIRABASE_API_URL`（[在代码中使用](#在代码中使用)） |
 | CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 或 Linux、`MIRABASE_API_KEY`，连接自己的引擎时加 `MIRABASE_API_URL`（[CLI](docs/sdks.md#cli)） |
 
-想在浏览器里查看文件、版本和记忆，请安装 CLI，并在已加载 API 地址和密钥的 shell 中运行 `mirabase web --open`（[控制台](docs/sdks.md#the-console)）。
+想在浏览器里查看文件、版本和记忆，请安装 CLI 并运行 `./scripts/self-host.sh console --starter`，或在已加载 API 地址和密钥的 shell 中运行 `mirabase web --open`（[控制台](docs/sdks.md#the-console)）。
 
 <details><summary>配置模型（提取记忆和回答需要）</summary>
 
@@ -173,7 +171,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-从克隆的仓库启动的也是同一个已发布镜像。要运行从本地源码构建的引擎，请设置 `MIRABASE_IMAGE=mirabase-engine:local`，并在 `up` 命令后加上 `--build`。构建约需 6 到 15 分钟，视机器和网络而定。
+从克隆的仓库启动的也是同一个已发布镜像。要运行从本地源码构建的引擎，请设置 `MIRABASE_IMAGE=mirabase-engine:local`，并在 `up` 命令后加上 `--build`。构建约需 6 到 15 分钟，视机器和网络而定。发布说明中写有 “Also on Docker Hub” 时，同一个镜像（摘要相同）也可以从 Docker Hub 拉取：请设置 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…`（摘要见发布说明）。
 
 </details>
 
@@ -531,7 +529,7 @@ mirabase web --open
 1. `./scripts/self-host.sh up` 生成机密配置、启动服务栈并保存根密钥。首次启动会下载引擎镜像和 610 MiB 的嵌入模型。如需带自动 HTTPS 的域名，请在首次运行 `up` 之前把 `MIRABASE_DOMAIN` 写入 `.env`（见下方“生产环境”）。
 2. `./scripts/self-host.sh models` 配置用于提取记忆和回答的模型：请先导出一个提供商密钥（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 等）或启动 Ollama。脚本在改动任何配置前都会先询问；不配置模型也能按语义检索。
 3. `eval "$(./scripts/self-host.sh client-env)"` 把 API 地址和根密钥加载到当前 shell，供 CLI 和 SDK 使用。根密钥拥有全部权限：只在这个 shell 中管理 Mirabase，并为每个 Agent 签发单独的密钥（见下方“生产环境”）。
-4. `mirabase web --open` 在运行它的机器上启动控制台（`http://127.0.0.1:4011`）并在浏览器中打开：查看文件及其版本、记忆及其来源、Agent 针对某个问题会收到什么、密钥和处理队列。请先安装 CLI：`brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli`。如果引擎部署在服务器上，请在自己的电脑上用服务器的 API 地址和一把密钥运行它。
+4. `mirabase web --open` 在运行它的机器上启动控制台（`http://127.0.0.1:4011`）并在浏览器中打开：查看文件及其版本、记忆及其来源、Agent 针对某个问题会收到什么、已连接的 Agent 及其 Space、密钥、成员和处理队列。请先安装 CLI：`brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli`。如果引擎部署在服务器上，请在自己的电脑上用服务器的 API 地址和一把密钥运行它。
 
 只是试用？[快速开始](#快速开始)中的入门环境一条命令即可启动，但不适合存放真实数据。`./scripts/self-host.sh doctor` 可随时检查前置条件、容器和模型（[自托管](docs/self-hosting.md#docker-compose-one-machine)）。
 
@@ -631,7 +629,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 <details><summary>目前缺少的内容</summary>
 
-- **自托管部署的控制台刚刚加入。** `mirabase web` 在本机提供 Mirabase Cloud 的控制台，不含账户、团队和计费（[控制台](docs/sdks.md#the-console)）。已发布的 CLI 已包含它，无论通过 Homebrew、npm 还是发布页的压缩包安装。从源码构建但未带控制台构建产物的二进制文件（直接执行 `go build` 或 `go install`）会改为提供一个较小的仪表盘。
+- **自托管部署的控制台刚刚加入。** `mirabase web` 在本机提供 Mirabase Cloud 的控制台，包括已连接的 Agent、API 密钥、Space 访问权限、成员和审阅，不含登录和计费（[控制台](docs/sdks.md#the-console)）。已发布的 CLI 已包含它，无论通过 Homebrew、npm 还是发布页的压缩包安装。从源码构建但未带控制台构建产物的二进制文件（直接执行 `go build` 或 `go install`）会改为提供一个较小的仪表盘。
 - **Kubernetes 和 AWS 没有备份命令。** `./scripts/self-host.sh backup`、`restore` 和 `doctor` 覆盖入门环境与单机部署。Kubernetes 和 AWS 请用云服务商的快照备份（见[自托管文档](docs/self-hosting.md#backups)）。
 - **未经测试的部署目标。** CI 仅用 `values-minimal.yaml` 在 kind 集群上安装 Helm chart，其他取值（例如带对象存储和向量索引的默认配置）尚未在集群上运行。Windows 上只有一份外部的入门环境运行报告，维护者和 CI 都没有运行过。
 - **已公布的基准评测为早期测量结果。** [docs/benchmarks.md](docs/benchmarks.md) 中的数据尚未满足 [docs/measuring.md](docs/measuring.md) 中的所有规则：LoCoMo 运行结果没有留出集划分，且评测脚本和逐题输出尚未放入本仓库。按这些规则重新运行的结果将替换这些数据。

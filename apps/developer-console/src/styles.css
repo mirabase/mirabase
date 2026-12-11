@@ -1843,3 +1843,30 @@ th.num .th-sort { flex-direction: row-reverse; }
 
 .split-main.is-dropping { position: relative; outline: 1px dashed var(--ink); outline-offset: 4px; }
 .drop-hint { position: sticky; top: 0; z-index: 5; margin: 0; padding: 8px 12px; border: 1px solid var(--ink); background: var(--bg); font: 500 0.75rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: 0.03em; pointer-events: none; }
+
+/* Connected agents that use API keys (pages/AgentKeys.tsx): the diagram beside what is configured on this computer,
+   and the lists of the detail panel. */
+.ak-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 260px); gap: 24px; align-items: start; }
+@media (max-width: 900px) { .ak-split { grid-template-columns: minmax(0, 1fr); } }
+.ak-hosts { padding-left: 16px; border-left: 1px dashed var(--line-strong); font-size: 0.8125rem; line-height: 1.6; }
+@media (max-width: 900px) { .ak-hosts { padding: 12px 0 0; border-left: 0; border-top: 1px dashed var(--line-strong); } }
+.ak-hosts ul { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.ak-hosts li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.ak-hosts li[data-status="connected"] .ak-host-name { font-weight: 500; }
+.ak-hosts details { flex-basis: 100%; }
+.ak-hosts summary { cursor: pointer; color: var(--muted); font-size: 0.75rem; }
+.ak-spaces, .ak-keys, .ak-failures { display: flex; flex-direction: column; gap: 4px; }
+.ak-spaces li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.ak-spaces .badge { margin-left: 8px; }
+.ak-keys .badge { margin-left: 6px; }
+.ak-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.ak-add p { flex-basis: 100%; }
+.ak-failures { margin-top: 4px; list-style: disc; padding-left: 1.25rem; }
+
+/* Reviews: the count of open proposals beside the sidebar link, and a proposal's difference from its base version. */
+.sidebar-count { margin-left: auto; padding: 0 6px; border: 1px solid var(--line-strong); font: 500 0.6875rem/1.5 var(--mono); }
+.review-diff { max-height: 480px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--line); font: 0.75rem/1.6 var(--mono); white-space: pre; }
+.review-diff > span { display: block; }
+.review-diff > span[data-line="added"] { background: var(--chip); }
+.review-diff > span[data-line="removed"] { color: var(--danger); background: var(--danger-wash); }
+.review-diff > span[data-line="hunk"] { color: var(--muted); }

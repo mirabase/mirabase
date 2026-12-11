@@ -213,6 +213,19 @@ services:
       # Search hits and context items carry the memory extracted from their passage (`memory`), with the value that
       # replaced it when a later sentence did. Off in the engine by default; the starter turns it on.
       MIRABASE_MEMORY_EVIDENCE: ${MIRABASE_MEMORY_EVIDENCE:-on}
+      # The other optional layers Mirabase Cloud runs: the knowledge map, relations between memories, the profile of a
+      # Space and task records. None makes a model call. Set one to `off` in `.env` to turn it off
+      # (docs/configuration.md, "Optional layers").
+      MIRABASE_KNOWLEDGE_MAP: ${MIRABASE_KNOWLEDGE_MAP:-on}
+      MIRABASE_MEMORY_LINKING: ${MIRABASE_MEMORY_LINKING:-on}
+      MIRABASE_MEMORY_PROFILE: ${MIRABASE_MEMORY_PROFILE:-on}
+      MIRABASE_EXPERIENCE: ${MIRABASE_EXPERIENCE:-on}
+      # Memory dreaming: background consolidation that proposes merges and corrections for review, with no model call
+      # (its model-judged stage, MIRABASE_MEMORY_DREAM_D4, stays off).
+      MIRABASE_MEMORY_DREAMING: ${MIRABASE_MEMORY_DREAMING:-on}
+      # Topics in the knowledge map call the chat model: ./scripts/setup-models.sh turns them on in `.env` once a chat
+      # model has passed its check.
+      MIRABASE_KNOWLEDGE_TOPICS: ${MIRABASE_KNOWLEDGE_TOPICS:-off}
       # The model that answers, extracts memories and writes summaries. None by default: ./scripts/setup-models.sh
       # writes these to `.env` for the provider you choose (or for the stand-in, when you ask for it by name).
       LLM_BASE_URL: ${LLM_BASE_URL:-}

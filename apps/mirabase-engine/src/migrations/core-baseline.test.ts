@@ -8,6 +8,9 @@ import type { Db } from "../db/db-contract.js"
 import { openRawTestDb } from "../testing/pg-test-db.js"
 import { CORE_BASELINE_CHECKSUM, CORE_BASELINE_MIGRATION, CORE_BASELINE_SQL, CORE_BASELINE_TABLES } from "./core-baseline.js"
 import { BRANCH_NODE_OCCURRED_AT_CHECKSUM } from "./core-branch-node-occurred-at.js"
+import { EXTRACTION_SETTINGS_CHECKSUM } from "./core-extraction-settings.js"
+import { HISTORY_RETENTION_CHECKSUM } from "./core-history-retention.js"
+import { JOB_RUN_RETENTION_CHECKSUM } from "./core-job-run-retention.js"
 import { CUE_JOB_STAGE_CHECKSUM } from "./core-cue-job-stage.js"
 import { MEMORY_CUE_EMBEDDINGS_CHECKSUM } from "./core-memory-cue-embeddings.js"
 import type { SchemaEdition } from "./edition.js"
@@ -74,6 +77,9 @@ test("the core track and its released checksums are pinned", () => {
     [2, "memory-cue-embeddings", "c5ddeb688cd77a103bcd84cde305e8c393dc57d121aadd8f3f1cad57ffd672b6", true],
     [3, "cue-job-stage", "b2908e23ab5ef744e5b50f3daeb38d05d340f7c1455388dfd185ec37a8a34b99", false],
     [4, "branch-node-occurred-at", "3b87f8641c188a7df0cad56d93d612a17fa2ab9cfddc65bbf9a02e68fbc5e964", true],
+    [5, "extraction-settings", "ba1a9168f48ac8dc53eb4ae78ff01052ff473caec51acefcad387d9ff8cf73ef", true],
+    [6, "history-retention", "7c1c996d14101eaeac7560564c910aa3d5d66095f4f13d64e675d224d166ac34", true],
+    [7, "job-run-retention", "d4c128e1200b4d8217f10a63995f724bbfdece37ac31c72a5c8b143fabee7195", false],
   ])
   expect(migrationChecksum(CORE_BASELINE_SQL)).toBe(CORE_BASELINE_CHECKSUM)
   expect(OPEN_EDITION.tracks.map((track) => track.track)).toEqual([CORE_TRACK])
@@ -83,7 +89,7 @@ test("the core track and its released checksums are pinned", () => {
 
 test("an empty schema is installed from the baseline and the core migrations after it, and running again does nothing", async () => {
   const db = await emptyDb()
-  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 4, applied: 4, adopted: 0, skipped: 0 })
+  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 7, applied: 7, adopted: 0, skipped: 0 })
   expect(await ledger(db)).toEqual([
     { track: "core", version: 1, name: "baseline", checksum: CORE_BASELINE_CHECKSUM, application: "applied", backward_compatible: false },
     {
@@ -92,6 +98,9 @@ test("an empty schema is installed from the baseline and the core migrations aft
     },
     { track: "core", version: 3, name: "cue-job-stage", checksum: CUE_JOB_STAGE_CHECKSUM, application: "applied", backward_compatible: false },
     { track: "core", version: 4, name: "branch-node-occurred-at", checksum: BRANCH_NODE_OCCURRED_AT_CHECKSUM, application: "applied", backward_compatible: true },
+    { track: "core", version: 5, name: "extraction-settings", checksum: EXTRACTION_SETTINGS_CHECKSUM, application: "applied", backward_compatible: true },
+    { track: "core", version: 6, name: "history-retention", checksum: HISTORY_RETENTION_CHECKSUM, application: "applied", backward_compatible: true },
+    { track: "core", version: 7, name: "job-run-retention", checksum: JOB_RUN_RETENTION_CHECKSUM, application: "applied", backward_compatible: false },
   ])
 
   const present = await tables(db)
@@ -115,9 +124,9 @@ test("an empty schema is installed from the baseline and the core migrations aft
 
   await assertSchemaIsCurrent(db, OPEN_EDITION)
   const before = await tables(db)
-  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 4, applied: 0, adopted: 0, skipped: 4 })
-  expect(await runMigrations(db, OPEN_EDITION, "rolling")).toEqual({ latestVersion: 4, applied: 0, adopted: 0, skipped: 4 })
-  expect(await runMigrations(db, OPEN_EDITION, "rolling-plan")).toEqual({ latestVersion: 4, applied: 0, adopted: 0, skipped: 4, planned: [] })
+  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 7, applied: 0, adopted: 0, skipped: 7 })
+  expect(await runMigrations(db, OPEN_EDITION, "rolling")).toEqual({ latestVersion: 7, applied: 0, adopted: 0, skipped: 7 })
+  expect(await runMigrations(db, OPEN_EDITION, "rolling-plan")).toEqual({ latestVersion: 7, applied: 0, adopted: 0, skipped: 7, planned: [] })
   expect(await tables(db)).toEqual(before)
 }, 120_000)
 
@@ -179,7 +188,7 @@ test("a new database gets its ledger and the first migration of every track in o
   expect(await ledgerExists(db)).toBe(false)
   expect(await tables(db)).toEqual([])
 
-  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 4, applied: 4, adopted: 0, skipped: 0 })
+  expect(await runMigrations(db, OPEN_EDITION)).toEqual({ latestVersion: 7, applied: 7, adopted: 0, skipped: 0 })
 }, 120_000)
 
 test("a ledger without rows is refused: no run leaves one, and its schema cannot be told from another build's", async () => {

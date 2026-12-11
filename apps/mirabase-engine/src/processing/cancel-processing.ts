@@ -5,6 +5,7 @@ import { recordProcessingEvent } from "../change-feed/feed.js"
 import { settleFreshText } from "../fresh-text/buffer.js"
 import { fallBackFromUnusableLatest } from "./fallback-latest.js"
 import type { JobStage } from "../jobs/types.js"
+import { isMainChainStage } from "../jobs/main-chain.js"
 
 /**
  * Stops all in-flight processing of a version (public `POST /v1/jobs/{job_id}/cancel`).
@@ -21,6 +22,12 @@ import type { JobStage } from "../jobs/types.js"
  * in accepted or processing forever. The public `error_code` is then `cancelled`, and `reprocess` with `retry_failed`
  * can start over. A version already in a terminal state (published, no_recallable_content, failed) is left alone and
  * reported as `already_finished`.
+ *
+ * `sideStagesOfFinished` (only `POST /v2/jobs/{job_id}/cancel` sets it): for a version already in a terminal state, its
+ * side stages that are queued or running are stopped too, and the outcome is `side_stages_cancelled`. These are the
+ * stages that call a model after publish (summary, classification, memory, cues); the caller asked to stop and should not
+ * keep paying for them. Parked `not_configured` side stages cost nothing and are left alone. The version itself is not
+ * touched. `/v1` keeps the old behaviour: there a finished version's side stages run on.
  *
  * Maintenance jobs (projection, cleanup, purge) are excluded: they keep the index and deletions consistent, and
  * stopping them would leave partial state.
@@ -42,7 +49,7 @@ export const CANCELLABLE_JOB_STAGES: readonly JobStage[] = [
 export const CANCELLED_VERSION_ERROR = "cancelled: processing was cancelled"
 
 export type VersionCancellation = {
-  readonly outcome: "cancelled" | "already_finished"
+  readonly outcome: "cancelled" | "already_finished" | "side_stages_cancelled"
   readonly versionStatus: string
 }
 
@@ -50,14 +57,14 @@ const IN_FLIGHT_VERSION_STATUSES = new Set(["accepted", "processing", "indexed"]
 
 export async function cancelVersionProcessing(
   tx: Transaction,
-  input: { readonly tenant: string; readonly entryId: string; readonly versionId: string },
+  input: { readonly tenant: string; readonly entryId: string; readonly versionId: string; readonly sideStagesOfFinished?: boolean },
 ): Promise<VersionCancellation> {
   await guardTenantLifecycleWrite(tx, input.tenant)
   // Lock order: jobs first, then the version. A worker commit goes through `commitFencedJob`, which locks its jobs row
   // `FOR UPDATE` (`assertActiveLease`) before writing versions and entries. The opposite order here would deadlock with
   // a publish that is committing.
-  const jobs = await tx.query<{ readonly id: string; readonly status: string }>(
-    `SELECT id, status FROM jobs
+  const jobs = await tx.query<{ readonly id: string; readonly status: string; readonly stage: string }>(
+    `SELECT id, status, stage FROM jobs
       WHERE tenant = $1 AND version_id = $2 AND stage = ANY($3::text[])
         AND status IN ('queued', 'running', 'not_configured')
       ORDER BY id
@@ -71,15 +78,14 @@ export async function cancelVersionProcessing(
   const status = version.rows[0]?.status ?? "failed"
   // A version already in a terminal state has nothing to stop, and no job is touched: cancelling its queued side stages
   // would silently leave the entry without a summary or classification.
-  if (!IN_FLIGHT_VERSION_STATUSES.has(status)) return { outcome: "already_finished", versionStatus: status }
-  for (const job of jobs.rows) {
-    await tx.query(
-      job.status === "running"
-        ? "UPDATE jobs SET cancel_requested_at = now(), updated_at = now() WHERE id = $1"
-        : "UPDATE jobs SET status = 'cancelled', cancel_requested_at = now(), updated_at = now() WHERE id = $1",
-      [job.id],
-    )
+  if (!IN_FLIGHT_VERSION_STATUSES.has(status)) {
+    if (input.sideStagesOfFinished !== true) return { outcome: "already_finished", versionStatus: status }
+    const side = jobs.rows.filter((job) => !isMainChainStage(job.stage) && job.status !== "not_configured")
+    if (side.length === 0) return { outcome: "already_finished", versionStatus: status }
+    for (const job of side) await stopJob(tx, job)
+    return { outcome: "side_stages_cancelled", versionStatus: status }
   }
+  for (const job of jobs.rows) await stopJob(tx, job)
   await tx.query(
     "UPDATE versions SET status = 'failed', error = $2, updated_at = now() WHERE id = $1",
     [input.versionId, CANCELLED_VERSION_ERROR],
@@ -96,4 +102,14 @@ export async function cancelVersionProcessing(
   await settleFreshText(tx, input)
   recordProcessingEvent(tx, { entryId: input.entryId, versionId: input.versionId, op: "processing_failed", detail: { state: "failed", error_code: "cancelled" } })
   return { outcome: "cancelled", versionStatus: "failed" }
+}
+
+/** A queued (or parked) job is cancelled at once; a running one gets the request and its lease fence stops the commit. */
+async function stopJob(tx: Transaction, job: { readonly id: string; readonly status: string }): Promise<void> {
+  await tx.query(
+    job.status === "running"
+      ? "UPDATE jobs SET cancel_requested_at = now(), updated_at = now() WHERE id = $1"
+      : "UPDATE jobs SET status = 'cancelled', cancel_requested_at = now(), updated_at = now() WHERE id = $1",
+    [job.id],
+  )
 }

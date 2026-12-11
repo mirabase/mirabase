@@ -32,9 +32,26 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-- The first start pulls the published engine image (about a minute, depending on the network) and downloads the embedding model once (610 MiB); later starts take seconds. To run the engine built from your checkout, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build` to the `up` line; the build takes 6 to 15 minutes. The repository's install script replaces the clone and the start with one command: see the [README](../README.md#quickstart).
+- The first start pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one) and downloads the embedding model once (610 MiB); later starts take seconds. To run the engine built from your checkout, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build` to the `up` line; the build takes 6 to 15 minutes. The repository's install script replaces the clone and the start with one command: see the [README](../README.md#quickstart).
 - The `eval` line sets `MIRABASE_API_URL` (`http://127.0.0.1:4010`) and `MIRABASE_API_KEY`. That key is the root key: it can do everything, including issuing keys, so keep it to your own shell.
 - The starter is for trying Mirabase, not for real data: it uses fixed database passwords and plain HTTP, and listens on `127.0.0.1` only. See [Starter](self-hosting.md#starter).
+
+<a id="console"></a>
+## Connect an agent and open the console
+
+From the checkout, give an agent its own key and open the console in your browser:
+
+<!-- code: Connect an agent and open the console -->
+
+```bash
+./scripts/self-host.sh agent --starter     # the agent's own key for one Space, and the MCP lines for your client
+./scripts/self-host.sh console --starter   # the console at http://127.0.0.1:4011 (needs the CLI, below)
+```
+
+- `agent` creates a principal for the agent, makes it a member of one Space, and issues it a key limited to that Space. It keeps the key in `~/.config/mirabase/agent.env`, readable only by you, and never prints it. `--read-only` issues a key that only reads, `--space ext:<repository>` gives the agent a Space of its own, and `--name` connects another agent. On the one-machine stack, leave out `--starter`.
+- `console` runs `mirabase web --open` with the deployment's address and root key. Install the CLI first: `brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli`. Anywhere else, `mirabase web --open` in a shell where `MIRABASE_API_URL` and `MIRABASE_API_KEY` are set opens the same console.
+- The local console has the control pages of Mirabase Cloud: **Connected agents** (each agent with its Spaces, its role and write mode in each, and its keys; make an agent read-only, require review of its writes, add or remove a Space, disconnect it, or connect a new one), **API keys** (what each key may do, and the Spaces and metadata scope it is limited to), **Spaces** with their access, **Members** and **Reviews**, as well as Files, Knowledge, Memory, Context, Usage, Request logs and Processing. Only sign-in and billing stay on Mirabase Cloud. See [The console](sdks.md#the-console) and [See and change what an agent reaches](mcp.md#see-and-change-what-an-agent-reaches).
+- The pages follow the key the console holds. With the root key every page is listed; with an agent's key, or a key limited to some Spaces, the console leaves out the pages that issue keys or change access, because the engine would refuse those requests.
 
 <a id="deploy"></a>
 ## Choose a deployment
@@ -56,11 +73,12 @@ Search by meaning needs no key: the starter and the one-machine stack run a smal
 
 ```bash
 export OPENAI_API_KEY=...   # or ANTHROPIC_API_KEY, GEMINI_API_KEY, DASHSCOPE_API_KEY, OPENROUTER_API_KEY,
-                            # MISTRAL_API_KEY, GROQ_API_KEY, DEEPSEEK_API_KEY; skip this line for a local Ollama
+                            # MISTRAL_API_KEY, GROQ_API_KEY, DEEPSEEK_API_KEY; skip this line for Ollama or LM Studio
 ./scripts/setup-models.sh   # writes the settings, restarts the engine, and checks each model with a live call
 ```
 
-- `./scripts/setup-models.sh` looks for a provider key in your shell or an Ollama on this machine, shows what it will write and asks first, then restarts the engine and calls each model once. `--check` runs the check alone.
+- `./scripts/setup-models.sh` looks for a provider key in your shell, or an Ollama or LM Studio server on this machine, shows what it will write and asks first, then restarts the engine and calls each model once. `--check` runs the check alone.
+- A model on your own hardware: `./scripts/setup-models.sh --provider ollama` or `--provider lmstudio`. The script also sets `LLM_MAX_INFLIGHT`, the number of requests the model server handles at once. See [Use a local model](local-models.md).
 - Any other OpenAI-compatible service: `./scripts/setup-models.sh --provider custom --llm-base-url URL --llm-model NAME --llm-api-key-env VAR`, or set `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, and `LLM_PROTOCOL` (`openai`, `anthropic`, or `gemini`) by hand. See [Models](configuration.md#models).
 - Built-in adapters cover OpenAI-compatible services (including Ollama and llama.cpp), Anthropic, Gemini, TEI, DashScope, and Jina. Only a service none of them covers needs a [provider plugin](https://mirabase.io/developers/build#provider-plugins); see [docs/providers.md](providers.md).
 - The DashScope preset calls only the Singapore (international) region. With a key for the mainland China region, point the preset at the mainland endpoint and leave OCR and transcription off: `./scripts/setup-models.sh --provider dashscope --llm-base-url https://dashscope.aliyuncs.com/compatible-mode/v1 --ocr off --transcription off`. See [DashScope keys from mainland China](configuration.md#dashscope-keys-from-mainland-china).
@@ -90,7 +108,7 @@ npx @mirabase/mcp install --api-url "$MIRABASE_API_URL" --key-env AGENT_KEY   # 
 - Give each agent its own key from your server, limited to what it needs, never the root key. [Give the agent its own key](mcp.md#give-the-agent-its-own-key) has the commands; [Set up an Agent](https://mirabase.io/developers/permissions#agents) has the same calls.
 - A self-hosted engine accepts API keys only. MCP clients send the key in a header; the open-source engine does not offer MCP sign-in (OAuth).
 - The examples in these docs use `https://api.mirabase.io`; replace it with your server's address. A running server describes its own API at `GET /v2/openapi.yaml`, which can be newer than this reference. See [Versions](https://mirabase.io/developers/conventions#versioning).
-- The console, sign-up, teams, and billing exist only on Mirabase Cloud; a self-hosted server answers those operations with `404`. See [editions.md](editions.md).
+- Sign-up, sign-in, and billing exist only on Mirabase Cloud; a self-hosted server answers those operations with `404`. The console runs on your machine with `mirabase web` ([Connect an agent and open the console](#console)). See [editions.md](editions.md).
 
 <a id="move"></a>
 ## Move between Mirabase Cloud and your server

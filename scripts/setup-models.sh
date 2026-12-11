@@ -727,7 +727,7 @@ if [ "$STACK" = starter ] && [ "$PROVIDER" != none ] && [ "$PROVIDER" != stand-i
 # of the file is kept as it is.
 umask 077
 # The file as it is now, kept until the new settings pass their check: a failed check puts it back.
-BACKUP="" HAD_FILE=no EMBED_BACKUP=""
+BACKUP="" HAD_FILE=no EMBED_BACKUP="" LAYERS_BACKUP=""
 if [ -f "$FILE" ]; then
   HAD_FILE=yes
   BACKUP=$(mktemp "$FILE.previous.XXXXXX")
@@ -758,6 +758,7 @@ finish() {
   fi
   [ -z "$BACKUP" ] || rm -f "$BACKUP"
   [ -z "$EMBED_BACKUP" ] || rm -f "$EMBED_BACKUP"
+  [ -z "$LAYERS_BACKUP" ] || rm -f "$LAYERS_BACKUP"
   exit "$rc"
 }
 trap finish EXIT
@@ -811,6 +812,42 @@ if [ "$rc" -ne 0 ] && [ "$ROLLBACK" = yes ]; then
 fi
 if [ "$rc" -ne 0 ]; then say "the new settings stay in $FILE_NAME although a model failed its check (--no-rollback)"; fi
 PENDING=no
+
+# ---- the layers that call the chat model ------------------------------------------------------------------------------
+#
+# Knowledge topics run on Mirabase Cloud and call the chat model, so they are turned on only here: after a real chat
+# model has passed the check above. (Memory dreaming makes no model call by itself and is on from the first start.) A
+# line of the file that names one, set or commented out, is the operator's and stays as it is. When the engine does not
+# start with them, the file goes back to the checked settings.
+if [ "$rc" -eq 0 ] && [ "$PROVIDER" != none ] && [ "$PROVIDER" != stand-in ]; then
+  added=""
+  kept=""
+  for name in MIRABASE_KNOWLEDGE_TOPICS; do
+    if grep -Eq "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?$name=" "$FILE"; then kept="$kept $name"; else added="$added $name"; fi
+  done
+  if [ -n "$kept" ]; then
+    say "left as set in $FILE_NAME (a line names it, set or commented out):$kept"
+  fi
+  if [ -n "$added" ]; then
+    LAYERS_BACKUP=$(mktemp "$FILE.checked.XXXXXX")
+    cp -p "$FILE" "$LAYERS_BACKUP"
+    {
+      echo "# Layers that call the chat model, as on Mirabase Cloud; added by scripts/setup-models.sh after the model passed"
+      echo "# its check. Set one to off to turn it off (docs/configuration.md, \"Optional layers\")."
+      for name in $added; do echo "$name=on"; done
+    } >>"$FILE"
+    echo
+    say "$LLM_MODEL passed its check: turning on what calls it, as on Mirabase Cloud (set one to off in $FILE_NAME to turn it off):"
+    for name in $added; do echo "  $name=on"; done
+    if compose up -d --wait; then
+      rm -f "$LAYERS_BACKUP"
+    else
+      mv -f "$LAYERS_BACKUP" "$FILE"
+      say "the engine did not start with them; $FILE_NAME is back to the checked settings. Restarting with those"
+      compose up -d --wait || rc=$?
+    fi
+  fi
+fi
 if [ "$rc" -eq 0 ] && [ "$REAL_MODEL" = yes ]; then
   REDISTILL=(compose exec -T engine node dist/starter/main.js redistill)
   pending=$("${REDISTILL[@]}" --dry-run 2>/dev/null || true)

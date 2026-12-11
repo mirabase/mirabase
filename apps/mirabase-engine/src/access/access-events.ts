@@ -82,6 +82,7 @@ export type GovernanceAction =
   | "entry.trash"
   | "export.create"
   | "import.create"
+  | "job.cancel"
   | "memory.correct"
   | "memory.dream.start"
   | "memory.dream.undo"

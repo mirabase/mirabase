@@ -25,21 +25,10 @@
 
 Mirabase を動かす場所を選び、エージェントかコードを接続します。
 
-```mermaid
-flowchart TD
-    q{"Mirabase をどこで動かす？"}
-    q -- "自分のマシン（Docker）" --> local["ローカルのスターター"]
-    q -- "サーバーを運用しない" --> cloud["Mirabase Cloud"]
-    local --> p1["Claude Code または Codex に<br/>セットアップを任せる"]
-    local --> p2["インストーラーを実行する"]
-    cloud --> p3["console.mirabase.io にログインし<br/>API キーを作成する"]
-    p1 & p2 --> model["メモリと回答のためにモデルを設定<br/>（プロバイダーのキーまたは Ollama）"]
-    model & p3 --> use["MCP でエージェントを接続、<br/>または SDK・CLI・REST API を使う"]
-    classDef here fill:#eef4ff,stroke:#3b6fd8,color:#0f1f3d
-    classDef hosted fill:#eef8f1,stroke:#2f8a57,color:#0f2a19
-    class local,p1,p2,model here
-    class cloud,p3 hosted
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quickstart-flow-ja-dark.svg">
+  <img alt="Mirabase をどこで動かす？ 自分のマシン（Docker） → ローカルのスターター: Claude Code または Codex に セットアップを任せる / インストーラーを実行する → メモリと回答のためにモデルを設定 （プロバイダーのキーまたは Ollama） → MCP でエージェントを接続、 または SDK・CLI・REST API を使う. サーバーを運用しない → Mirabase Cloud: console.mirabase.io にログインし API キーを作成する → MCP でエージェントを接続、 または SDK・CLI・REST API を使う." src="docs/assets/quickstart-flow-ja-light.svg" width="560">
+</picture>
 
 | | セルフホスト | Mirabase Cloud |
 | --- | --- | --- |
@@ -86,7 +75,16 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-初回起動時にはエンジンイメージを取得し（ネットワークにより約 1 分）、小さな埋め込みモデル（610 MiB）を一度だけダウンロードするので、キーなしで意味による検索ができます。2 回目以降の起動は数秒です。
+初回起動時にはエンジンイメージを取得し（約 600 MB：高速な回線なら約 1 分、遅い回線ではそれ以上）、小さな埋め込みモデル（610 MiB）を一度だけダウンロードするので、キーなしで意味による検索ができます。2 回目以降の起動は数秒です。インストーラーは何かをダウンロードする前に Docker、ポート、空きディスクを確認します。起動に失敗した場合は `./scripts/self-host.sh doctor --starter` を実行し、原因と対処を示します。対処したらインストーラーを再実行してください。ダウンロード済みのものはそのまま使われます。
+
+続いて、`mirabase` ディレクトリでエージェントを接続し、コンソールを開きます。
+
+```bash
+./scripts/self-host.sh agent --starter     # エージェント専用の 1 つの Space 用キーと、クライアント用の MCP 設定行
+./scripts/self-host.sh console --starter   # ブラウザでコンソールを開く（CLI が必要、下記参照）
+```
+
+`agent` はキーを自分だけが読める `~/.config/mirabase/agent.env` に保存し、画面には表示しません。`--read-only` は読み取り専用のキーを発行し、`--space ext:<リポジトリ名>` はエージェント専用の Space を作り、`--name` で別のエージェントを接続します。コンソールには、各エージェントとその Space、キーが表示されます。
 
 > [!IMPORTANT]
 > **言語モデルはあらかじめ選ばれていません。** スターター（エージェントまたはインストーラーでセットアップしたもの）はファイルを保存してバージョン管理し、小さなローカル埋め込みモデルで意味による検索を行います。プロバイダーのキーを export するか Ollama を起動し、そのうえで `./scripts/setup-models.sh` を実行するまでは、回答のリクエストには `503 answer_not_configured` が返り、メモリは抽出されません（下の**メモリと回答のためのモデル設定**）。
@@ -107,7 +105,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`。自分のエンジンには `MIRABASE_API_URL` も設定（[コードから使う](#コードから使う)） |
 | CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS または Linux、`MIRABASE_API_KEY`。自分のエンジンには `MIRABASE_API_URL` も設定（[CLI](docs/sdks.md#cli)） |
 
-ファイル、バージョン、メモリをブラウザで見るには、CLI をインストールし、API のアドレスとキーを読み込んだシェルで `mirabase web --open` を実行します（[コンソール](docs/sdks.md#the-console)）。
+ファイル、バージョン、メモリをブラウザで見るには、CLI をインストールし、単一マシン構成のチェックアウトで `./scripts/self-host.sh console`（スターターでは `--starter` を付ける）を実行するか、API のアドレスとキーを読み込んだシェルで `mirabase web --open` を実行します（[コンソール](docs/sdks.md#the-console)）。
 
 <details><summary>メモリと回答のためのモデル設定</summary>
 
@@ -181,7 +179,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-クローンから起動した場合も、同じ公開済みイメージが使われます。チェックアウトからビルドしたエンジンを動かすには、`MIRABASE_IMAGE=mirabase-engine:local` を設定し、`up` の行に `--build` を付けてください。ビルドにはマシンとネットワークにより約 6〜15 分かかります。
+クローンから起動した場合も、同じ公開済みイメージが使われます。チェックアウトからビルドしたエンジンを動かすには、`MIRABASE_IMAGE=mirabase-engine:local` を設定し、`up` の行に `--build` を付けてください。ビルドにはマシンとネットワークにより約 6〜15 分かかります。リリースノートに「Also on Docker Hub」とある場合は、同じイメージを同じダイジェストで Docker Hub からも取得できます。`MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` を設定してください（ダイジェストはリリースノートにあります）。
 
 </details>
 
@@ -539,7 +537,7 @@ mirabase web --open
 1. `./scripts/self-host.sh up` はシークレットを生成し、スタックを起動して、ルートキーを保存します。初回はエンジンのイメージと 610 MiB の埋め込みモデルをダウンロードします。自動 HTTPS 付きのドメインを使う場合は、この最初の `up` の前に `MIRABASE_DOMAIN` を `.env` に書いてください（下の「本番運用」を参照）。
 2. `./scripts/self-host.sh models` はメモリと回答のためのモデルを設定します。先にプロバイダーのキー（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY` など）をエクスポートするか、Ollama を起動してください。変更する前に必ず確認を求めます。意味による検索はモデルなしでも使えます。
 3. `eval "$(./scripts/self-host.sh client-env)"` は API のアドレスとルートキーをこのシェルに読み込み、CLI と SDK から使えるようにします。ルートキーはすべての操作ができるため、このシェルは Mirabase の管理に使い、エージェントにはそれぞれ専用のキーを渡してください（下の「本番運用」を参照）。
-4. `mirabase web --open` は、実行したマシンの `http://127.0.0.1:4011` でコンソールを起動し、ブラウザで開きます。ファイルとそのバージョン、メモリとその出典、ある質問に対してエージェントが受け取る内容、キー、処理キューを確認できます。先に CLI をインストールしてください：`brew install mirabase/tap/mirabase` または `npm install -g @mirabase/cli`。エンジンがサーバー上にある場合は、サーバーの API アドレスとキーを使って自分のコンピューターで実行します。
+4. `mirabase web --open` は、実行したマシンの `http://127.0.0.1:4011` でコンソールを起動し、ブラウザで開きます。ファイルとそのバージョン、メモリとその出典、ある質問に対してエージェントが受け取る内容、接続済みのエージェントとその Space、キー、メンバー、処理キューを確認できます。先に CLI をインストールしてください：`brew install mirabase/tap/mirabase` または `npm install -g @mirabase/cli`。エンジンがサーバー上にある場合は、サーバーの API アドレスとキーを使って自分のコンピューターで実行します。
 
 試すだけなら、[クイックスタート](#クイックスタート)のスターターが 1 コマンドで起動しますが、本番データ向けではありません。`./scripts/self-host.sh doctor` で前提条件、コンテナ、モデルをいつでも確認できます（[セルフホスト](docs/self-hosting.md#docker-compose-one-machine)）。
 
@@ -639,7 +637,7 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 <details><summary>現時点で足りないもの</summary>
 
-- **セルフホスト環境向けのコンソールは追加されたばかりです。** `mirabase web` は、Mirabase Cloud のコンソールをアカウント、チーム、課金の機能なしでお使いのマシン上で提供します（[コンソール](docs/sdks.md#the-console)）。リリース済みの CLI には、Homebrew、npm、リリースのアーカイブのどれでインストールしても含まれています。コンソールのバンドルなしでソースからビルドしたバイナリ（`go build` や `go install` をそのまま実行した場合）は、代わりに小さなダッシュボードを提供します。
+- **セルフホスト環境向けのコンソールは追加されたばかりです。** `mirabase web` は、Mirabase Cloud のコンソールを、接続済みのエージェント、API キー、Space のアクセス権、メンバー、レビューを含め、サインインと課金の機能なしでお使いのマシン上で提供します（[コンソール](docs/sdks.md#the-console)）。リリース済みの CLI には、Homebrew、npm、リリースのアーカイブのどれでインストールしても含まれています。コンソールのバンドルなしでソースからビルドしたバイナリ（`go build` や `go install` をそのまま実行した場合）は、代わりに小さなダッシュボードを提供します。
 - **Kubernetes と AWS にはバックアップ用のコマンドがありません。** `./scripts/self-host.sh backup`、`restore`、`doctor` はスターターと単一マシン構成に対応しています。Kubernetes と AWS では、クラウドのスナップショットでバックアップしてください（[セルフホスティング](docs/self-hosting.md#backups)）。
 - **未テストのデプロイ先。** CI は Helm チャートを `values-minimal.yaml` のみで kind クラスタにインストールします。それ以外の値（オブジェクトストレージとベクトルインデックスを使うデフォルト構成など）はクラスタ上でまだ実行されていません。Windows はスターターについて外部からの報告が 1 件あるだけで、メンテナーも CI も実行していません。
 - **公開中のベンチマークは以前の計測結果です。** [docs/benchmarks.md](docs/benchmarks.md) に記載された数値は、[docs/measuring.md](docs/measuring.md) のすべてのルールをまだ満たしていません。LoCoMo の実行にはホールドアウト分割がなく、評価ハーネスと各問の出力もまだこのリポジトリに含まれていません。これらのルールに沿った再実行の結果で置き換えます。

@@ -1308,9 +1308,11 @@ class Jobs(Resource):
             delay = min(delay * 1.5, 5.0)
 
     def cancel(self, job_id: str, *, options: RequestOptions | None = None) -> types.Job:
-        """Not live yet (x-mirabase-stage: planned): calls fail, and the operation may change before it ships.
+        """Stop a job and return it as read afterwards. Safe to repeat: a finished job comes back unchanged.
 
-        Stops a tree job between chunks."""
+        A queued job ends at once; a running tree job stops before its next chunk, so poll it (``wait``). A
+        cancelled job ends ``failed`` with ``error.code == "cancelled"`` (a side stage of processing reports
+        ``cancelled``). Work already done stays done. Needs ``knowledge:write``."""
         return self._ops.jobs_cancel(job_id=job_id, options=options)
 
 

@@ -73,7 +73,12 @@ def integrations() -> tuple[list[str], list[str]]:
     pypi = [
         tomllib.loads(path.read_text())["project"]["name"]
         for path in sorted(pathlib.Path("integrations/python").glob("*/pyproject.toml"))
+        # `[tool.mirabase] release = false` holds a package back from releases (guard.py, `released`).
         if not path.parent.name.startswith("_")
+        and tomllib.loads(path.read_text())
+        .get("tool", {})
+        .get("mirabase", {})
+        .get("release", True)
     ]
     return npm, pypi
 

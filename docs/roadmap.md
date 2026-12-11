@@ -47,18 +47,20 @@ The release workflow publishes these from each release tag ([releasing.md](relea
 
 ## Mid term
 
-- **A plugin SDK.** The provider plugin interfaces (`MIRABASE_PROVIDER_PLUGINS`, gathered today in one source module,
-  `apps/mirabase-engine/src/adapters/registry/plugin-api.ts`) published as a versioned package, so a plugin no longer
-  copies the types and knows when they change.
+- **A plugin SDK on npm.** The plugin interfaces (`MIRABASE_PROVIDER_PLUGINS`) are a package of their own in this
+  repository, `@mirabase/plugin-api` (`packages/plugin-api`), with a check command and a project template
+  ([Package a plugin](develop.md#package-a-plugin)). Publishing it as a versioned package, so a plugin installs the
+  types and knows when they change, is the remaining step.
 - **A cleaner engine layering.** Port interfaces moved out of `adapters/` next to the code that uses them, and the
   engine's dependency container split by layer, so that the upward dependencies listed in
   `scripts/architecture/engine-upward-edges.json` go to zero and the modules stop forming one cycle
   ([Architecture](architecture.md#layers-and-the-dependency-rule)).
-- **Named extension points.** Registries for file types (parsers), chunkers and memory kinds, and for retrieval sources,
-  vector indexes and object stores, as documented interfaces, each with a loading convention and start and stop hooks,
-  so they can live in their own packages.
-- **Processing hooks.** Calls before ingest and after retrieval, for example to redact or tag content, or to filter
-  results. Today retrieval profiles and filters cover thresholds and scoping ([providers.md](providers.md#hooks)).
+- **More named extension points.** File parsers are a plugin registry today
+  ([develop.md](develop.md#add-a-file-parser)). Next: registries for chunkers and memory kinds, and for retrieval
+  sources, vector indexes and object stores, as documented interfaces, each with a loading convention and start and
+  stop hooks, so they can live in their own packages.
+- **More hook points.** `beforeIngest` and `afterRetrieve` exist today ([providers.md](providers.md#hooks)). Next: the
+  same hooks on search results and file reads, and tagging content on the way in.
 - **The API and the engine as separate containers, with one configuration.** The HTTP API in its own container in front
   of the engine, both read from one configuration file, so each part can be deployed and scaled on its own.
 - **The console in the engine image**, so that the starter and the Compose stack serve it without the CLI. Today

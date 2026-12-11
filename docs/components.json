@@ -100,6 +100,8 @@
         "apps/mirabase-engine/src/adapters",
         "apps/mirabase-engine/src/migrations",
         "packages/database",
+        "packages/plugin-api",
+        "templates/create-mirabase-plugin",
         "schema"
       ],
       "labels": ["area/engine"],
@@ -171,7 +173,7 @@
       },
       "code": ["integrations/js", "integrations/python", "integrations/migrate", "examples"],
       "labels": ["area/integrations", "area/examples"],
-      "docs": "docs/sdks.md#framework-integrations",
+      "docs": "docs/integrations.md",
       "availability": "both"
     },
     {

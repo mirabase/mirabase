@@ -31,6 +31,8 @@ Metadata:
         Parameters: [EngineImage, MigrateImage, CpuArchitecture, ApiDesiredCount, WorkerDesiredCount, PublicBaseUrl, VectorIndexUrl, VectorIndexApiKeySecretArn]
       - Label: { default: Models }
         Parameters: [EmbeddingUrl, EmbeddingModel, EmbeddingApiKeySecretArn, LlmBaseUrl, LlmModel, LlmProtocol, LlmApiKeySecretArn]
+      - Label: { default: Optional layers }
+        Parameters: [KnowledgeMap, MemoryLinking, MemoryProfile, Experience, MemoryEvidence, MemoryDreaming]
       - Label: { default: Database }
         Parameters: [DbInstanceClass, DbAllocatedStorage, DbMultiAz, DatabaseCaVersion]
       - Label: { default: Originals }
@@ -141,6 +143,42 @@ Parameters:
     Default: ""
     AllowedPattern: '^$|^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:\d{12}:secret:.+$'
     Description: ARN of a Secrets Manager secret whose value is the API key of LlmBaseUrl, if it needs one.
+  KnowledgeMap:
+    Type: String
+    Default: "on"
+    AllowedValues: ["on", "off"]
+    Description: >-
+      The knowledge layer: a map of what each Space holds and knowledge items with their evidence. On, as Mirabase
+      Cloud runs it; no model call.
+  MemoryLinking:
+    Type: String
+    Default: "on"
+    AllowedValues: ["on", "off"]
+    Description: Relations between memories (related memories and the memory graph). On, as Mirabase Cloud runs it; no model call.
+  MemoryProfile:
+    Type: String
+    Default: "on"
+    AllowedValues: ["on", "off"]
+    Description: The profile of a Space, a view of its memories. On, as Mirabase Cloud runs it; no model call.
+  Experience:
+    Type: String
+    Default: "on"
+    AllowedValues: ["on", "off"]
+    Description: Task records, the steps an agent took, kept as versioned files. On, as Mirabase Cloud runs it; no model call.
+  MemoryEvidence:
+    Type: String
+    Default: "on"
+    AllowedValues: ["on", "off"]
+    Description: >-
+      Search hits and context items carry the memory extracted from their passage, and conversations are distilled
+      window by window (more calls to the chat model on long conversations). On, as Mirabase Cloud runs it.
+  MemoryDreaming:
+    Type: String
+    Default: "on"
+    AllowedValues: ["on", "off"]
+    Description: >-
+      Memory dreaming: background consolidation that proposes merges and corrections for review. On, as Mirabase Cloud
+      runs it; no model call (its model-judged stage, MIRABASE_MEMORY_DREAM_D4, stays off).
   DbInstanceClass:
     Type: String
     Default: db.t4g.medium
@@ -806,6 +844,12 @@ Resources:
             - { Name: MIRABASE_ORPHAN_UPLOAD_CLEANUP_INTERVAL_SECONDS, Value: "3600" }
             - { Name: MIRABASE_ORPHAN_UPLOAD_CLEANUP_BATCH_SIZE, Value: "100" }
             - { Name: MIRABASE_IDEMPOTENCY_SWEEP_BATCH_SIZE, Value: "100" }
+            - { Name: MIRABASE_KNOWLEDGE_MAP, Value: !Ref KnowledgeMap }
+            - { Name: MIRABASE_MEMORY_LINKING, Value: !Ref MemoryLinking }
+            - { Name: MIRABASE_MEMORY_PROFILE, Value: !Ref MemoryProfile }
+            - { Name: MIRABASE_EXPERIENCE, Value: !Ref Experience }
+            - { Name: MIRABASE_MEMORY_EVIDENCE, Value: !Ref MemoryEvidence }
+            - { Name: MIRABASE_MEMORY_DREAMING, Value: !Ref MemoryDreaming }
           Secrets:
             - { Name: RDS_CA_PEM, ValueFrom: !Ref DatabaseCaSecret }
             - { Name: MIRABASE_DATABASE_URL, ValueFrom: !Sub "${RuntimeSecret}:MIRABASE_DATABASE_URL::" }
@@ -877,6 +921,12 @@ Resources:
             - { Name: MIRABASE_ORPHAN_UPLOAD_CLEANUP_INTERVAL_SECONDS, Value: "3600" }
             - { Name: MIRABASE_ORPHAN_UPLOAD_CLEANUP_BATCH_SIZE, Value: "100" }
             - { Name: MIRABASE_IDEMPOTENCY_SWEEP_BATCH_SIZE, Value: "100" }
+            - { Name: MIRABASE_KNOWLEDGE_MAP, Value: !Ref KnowledgeMap }
+            - { Name: MIRABASE_MEMORY_LINKING, Value: !Ref MemoryLinking }
+            - { Name: MIRABASE_MEMORY_PROFILE, Value: !Ref MemoryProfile }
+            - { Name: MIRABASE_EXPERIENCE, Value: !Ref Experience }
+            - { Name: MIRABASE_MEMORY_EVIDENCE, Value: !Ref MemoryEvidence }
+            - { Name: MIRABASE_MEMORY_DREAMING, Value: !Ref MemoryDreaming }
           Secrets:
             - { Name: RDS_CA_PEM, ValueFrom: !Ref DatabaseCaSecret }
             - { Name: MIRABASE_DATABASE_URL, ValueFrom: !Sub "${RuntimeSecret}:MIRABASE_DATABASE_URL::" }

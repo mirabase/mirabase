@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-# spec sha256 4bc2c6509f1d7d91aa26266b7e246da0b40cbf8f5722e9f8d6ec6e0db92702bd
+# spec sha256 c040b1139d0f97605657f78e871f5c87c4f3f5cef92e4ffbe0340503213d2f70
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "ForgetRequests_undo": {"id": "ForgetRequests_undo", "method": "POST", "path": "/v2/forget-requests/{request_id}/undo", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Identity_whoami": {"id": "Identity_whoami", "method": "GET", "path": "/v2/whoami", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Ingest_ingest": {"id": "Ingest_ingest", "method": "POST", "path": "/v2/spaces/{space_id}/ingest", "stage": "live", "idempotency_key": True, "body_kind": "json", "response_kind": "json"},
-    "Jobs_cancel": {"id": "Jobs_cancel", "method": "POST", "path": "/v2/jobs/{job_id}/cancel", "stage": "planned", "idempotency_key": True, "body_kind": "none", "response_kind": "json"},
+    "Jobs_cancel": {"id": "Jobs_cancel", "method": "POST", "path": "/v2/jobs/{job_id}/cancel", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Jobs_read": {"id": "Jobs_read", "method": "GET", "path": "/v2/jobs/{job_id}", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Knowledge_aggregate": {"id": "Knowledge_aggregate", "method": "POST", "path": "/v2/spaces/{space_id}/knowledge/tables/{entry_id}/aggregate", "stage": "live", "idempotency_key": False, "body_kind": "json", "response_kind": "json"},
     "Knowledge_entities": {"id": "Knowledge_entities", "method": "GET", "path": "/v2/spaces/{space_id}/knowledge/entities", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
@@ -720,14 +720,12 @@ class DeveloperOperations:
         """
         return self._send(OPERATIONS["Ingest_ingest"], path_params={"space_id": space_id}, query={}, headers={"Idempotency-Key": idempotency_key, "Prefer": prefer}, body=body, options=options)
 
-    def jobs_cancel(self, *, job_id: types.Id, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.Job:
-        """Not live yet (x-mirabase-stage: planned): calls fail, and the operation may change before it ships.
-        
-        Planned: stop a tree job between chunks. Whether completed chunks stay or are undone is not decided yet.
+    def jobs_cancel(self, *, job_id: types.Id, options: RequestOptions | None = None) -> types.Job:
+        """Stop a job and return it as `GET /v2/jobs/{job_id}` reads it afterwards. Calling it again, or on a job that already finished, returns the job unchanged, so a retry needs no `Idempotency-Key`. A processing job: queued stages of its version stop, a running stage stops at its next check, and an unfinished version ends `failed` with `error.code: cancelled` (`POST /v2/entries/{entry_id}/reprocess` starts it again); a version that already finished stays as it is, but its summary, classification, memory, and cue steps still queued or running stop (a side-stage job then reads `cancelled`). A `cleanup`, `purge`, or `projection` job returns 409 `conflict`. A tree job (`tjb_`): a queued one ends `failed` with `error.code: cancelled` at once; a running one stops before its next chunk, so the response may still say `running` and you poll the job; while a chunk is committing the request can return 409 `space_busy` with `Retry-After`, and a retry goes through. Chunks already done stay done, as when the job fails for another reason. A dream (`drm_`) returns 409 `conflict`; undo it with `POST /v2/memory/dreams/{dream_id}/undo`. A job you cannot read is 404; a viewer gets 403, and a member with a write root gets 403 `outside_write_root` for an Entry outside it. Needs `knowledge:write`.
         
         `POST /v2/jobs/{job_id}/cancel`
         """
-        return self._send(OPERATIONS["Jobs_cancel"], path_params={"job_id": job_id}, query={}, headers={"Idempotency-Key": idempotency_key}, options=options)
+        return self._send(OPERATIONS["Jobs_cancel"], path_params={"job_id": job_id}, query={}, headers={}, options=options)
 
     def jobs_read(self, *, job_id: types.Id, options: RequestOptions | None = None) -> types.Job:
         """Read a job's status, progress, and result: a processing job from `ingest`, `reprocess`, or a purge, a tree job, or a dream. A tree job (`tjb_`) reports `progress` and `result` as it goes. A failed tree job keeps what it already did: a delete restores with `result.delete_batch_id`, a merge continues with another merge. On deployments with memory dreaming enabled, a dream (`drm_`) has `stage: memory.dream` and no `result`; its report is `GET /v2/memory/dreams/{dream_id}`. Needs `knowledge:read`.
@@ -1378,7 +1376,7 @@ class DeveloperOperations:
         return self._send(OPERATIONS["Spaces_setMember"], path_params={"space_id": space_id, "principal_id": principal_id}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
 
     def spaces_update(self, *, space_id: types.SpaceRef, body: types.UpdateSpaceRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.Space:
-        """Change a Space's name, description, or `external_id`; send at least one, and pass `null` to clear `description` or `external_id`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.
+        """Change a Space's name, description, `external_id`, or extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.
         
         `PATCH /v2/spaces/{space_id}`
         """

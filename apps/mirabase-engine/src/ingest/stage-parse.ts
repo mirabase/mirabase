@@ -37,6 +37,7 @@ import { LineageStateError } from "../processing/lineage-types.js"
 import { isCitationReferenceText, isMirabaseAnswerSelfReference } from "../processing/source-quality.js"
 import { durableIndexEligible } from "../authority/tier-policy.js"
 import { scheduleProjectionRemoval } from "../search-projection/refresh.js"
+import { applyBeforeIngest, HOOK_TITLE_SOURCE } from "./before-ingest.js"
 import { captureText, loadCapture, type LoadedCapture } from "./capture-source.js"
 import { insertJob } from "./enqueue.js"
 import type { JobRow } from "./job-row.js"
@@ -375,6 +376,8 @@ export function resolveDocumentTitle(
   provenance: Record<string, unknown>,
   parsed: ParsedDocument,
 ): string | null {
+  // A `beforeIngest` hook gave the title (`before-ingest.ts`): it replaces the caller's and the parser's, blank included.
+  if (parsed.meta?.["title_source"] === HOOK_TITLE_SOURCE) return parsed.title === undefined || parsed.title.trim() === "" ? null : parsed.title
   const raw = provenance["title"]
   const declared = typeof raw === "string" && raw.trim() !== "" ? raw.trim() : undefined
   const guessed = parsed.title?.trim() === "" ? undefined : parsed.title
@@ -437,6 +440,9 @@ export async function runParse(engine: Engine, job: JobRow, runId: ProcessingRun
       `capture missing for version ${job.version_id}`,
     )
   }
+  // The deployment's `beforeIngest` hooks see the text here: after parsing and cleaning, before the document row or
+  // anything derived from it exists. A rejection or a failing hook throws, and nothing of this version is stored.
+  parsed = await applyBeforeIngest(job, capture, parsed, resolveDocumentTitle(capture.provenance, parsed))
   const documentId = newId("doc")
   const entryResult = await engine.db.query<{
     readonly tier: "knowledge" | "memory" | "footprint"

@@ -111,8 +111,8 @@ func (s *Server) handleConsole(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// handleAgentKeys issues a key for one agent, limited to one Space: an Agent principal with the role's capabilities,
-// its membership of the Space, then the key (issueScopedAgentKey, which takes back what it made when a step fails).
+// handleAgentKeys issues a key for one agent, limited to the Spaces chosen (`space_ids`, or the older `space_id`): an
+// Agent principal with the role's capabilities, its membership of each Space, then the key (issueScopedAgentKey, which takes back what it made when a step fails).
 // The console's "Connect an agent" form calls it; the key is in the response once and is not kept here.
 func (s *Server) handleAgentKeys(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -120,20 +120,26 @@ func (s *Server) handleAgentKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name    string `json:"name"`
-		SpaceID string `json:"space_id"`
-		Role    string `json:"role"`
+		Name     string   `json:"name"`
+		SpaceID  string   `json:"space_id"`
+		SpaceIDs []string `json:"space_ids"`
+		Role     string   `json:"role"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
 	role, ok := agentRoles[req.Role]
 	if !ok {
-		writeJSONError(w, http.StatusBadRequest, "role must be viewer, editor or editor_confirm")
+		writeJSONError(w, http.StatusBadRequest, "role must be "+agentRoleNames)
 		return
 	}
-	if !idPattern.MatchString(req.SpaceID) {
-		writeJSONError(w, http.StatusBadRequest, "space_id must be the id of the Space the key is limited to")
+	spaces, err := agentSpaces(req.SpaceID, req.SpaceIDs)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(spaces) == 0 {
+		writeJSONError(w, http.StatusBadRequest, "space_ids must name at least one Space the key is limited to")
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -146,7 +152,7 @@ func (s *Server) handleAgentKeys(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnauthorized, "No API key is set, so no key was issued. Set MIRABASE_API_KEY and start mirabase web again.")
 		return
 	}
-	issued, err := issueScopedAgentKey(r.Context(), c, name, req.SpaceID, role)
+	issued, err := issueScopedAgentKey(r.Context(), c, name, spaces, role)
 	if err != nil {
 		writeJSONError(w, http.StatusBadGateway, err.Error())
 		return

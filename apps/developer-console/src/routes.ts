@@ -4,6 +4,10 @@
  * The data pages follow the chain the service builds: files are stored, knowledge is
  * extracted from them, memories are distilled from both, and context is what an agent receives. Task records come
  * after context: they are what an agent did with it, and they exist only where the deployment has `experience`.
+ *
+ * Both editions share every page here except four: Team, Billing and Connected apps are Mirabase Cloud's
+ * (`edition/hosted.tsx`), and the processing queue is the local edition's (`edition/local.tsx`). `edition.hasRoute`
+ * says which of them an edition has.
  */
 import type { MessageKey } from "./i18n.ts"
 import { EXPERIENCE_FEATURE } from "./knowledge-api.ts"
@@ -19,7 +23,10 @@ export const ROUTES = [
   { path: "/tasks", label: "nav.tasks", group: "nav.data" },
   { path: "/keys", label: "nav.keys", group: "nav.manage" },
   { path: "/spaces", label: "nav.spaces", group: "nav.manage" },
+  // Only in the hosted edition (`edition.hasRoute`), like Billing and Connected apps below.
   { path: "/team", label: "nav.team", group: "nav.manage" },
+  // File changes proposed by agents that write in proposal mode, waiting for a decision (`pages/Reviews.tsx`).
+  { path: "/reviews", label: "nav.reviews", group: "nav.manage" },
   { path: "/usage", label: "nav.usage", group: "nav.manage" },
   // Only where the deployment sells tokens (`GET /v2/billing/balance` is not 404), see `Shell`.
   { path: "/billing", label: "nav.billing", group: "nav.manage" },

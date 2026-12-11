@@ -52,14 +52,27 @@ export async function setSpaceExternalId(tx: Transaction, tenant: string, spaceI
   }
 }
 
-/** Returns the `external_id` of each of these Spaces. Spaces without one are absent from the map. */
-export async function readSpaceExternalIds(db: Queryable, tenant: string, spaceIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+/**
+ * What only `/v2` shows of a Space: its `external_id` and its extraction settings as stored (`extraction_settings`, core
+ * migration `extraction-settings`; `space-extraction.ts` turns them into the response shape).
+ */
+export type SpaceExtras = { readonly externalId?: string; readonly extraction?: unknown }
+
+/**
+ * Returns the `/v2`-only columns of each of these Spaces in one statement. Spaces that have neither are absent from the
+ * map.
+ */
+export async function readSpaceExtras(db: Queryable, tenant: string, spaceIds: readonly string[]): Promise<ReadonlyMap<string, SpaceExtras>> {
   if (spaceIds.length === 0) return new Map()
-  const rows = (await db.query<{ readonly id: string; readonly external_id: string }>(
-    "SELECT id, external_id FROM collections WHERE tenant = $1 AND id = ANY($2::text[]) AND external_id IS NOT NULL",
+  const rows = (await db.query<{ readonly id: string; readonly external_id: string | null; readonly extraction_settings: unknown }>(
+    `SELECT id, external_id, extraction_settings FROM collections
+      WHERE tenant = $1 AND id = ANY($2::text[]) AND (external_id IS NOT NULL OR extraction_settings IS NOT NULL)`,
     [tenant, [...spaceIds]],
   )).rows
-  return new Map(rows.map((row) => [row.id, row.external_id]))
+  return new Map(rows.map((row) => [row.id, {
+    ...(row.external_id === null ? {} : { externalId: row.external_id }),
+    ...(row.extraction_settings === null ? {} : { extraction: row.extraction_settings }),
+  }]))
 }
 
 /**

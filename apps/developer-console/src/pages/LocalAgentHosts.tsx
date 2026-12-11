@@ -1,0 +1,49 @@
+import { useEffect, useState } from "react"
+
+import { localPage, localRequest, type LocalAgentHost } from "../edition/local-transport.ts"
+import { useI18n } from "../i18n.ts"
+import { CodeBlock } from "../ui.tsx"
+
+/**
+ * "Configured on this computer" (local edition only): the agent applications `mirabase web` knows how to configure, and
+ * whether each one's configuration points at this engine (`GET /api/agents`, a dry run that writes nothing). Read-only.
+ * A host that is not configured shows the snippet to add by hand, the same one `mirabase connect` prints.
+ */
+export function LocalAgentHosts() {
+  const { t } = useI18n()
+  const [hosts, setHosts] = useState<readonly LocalAgentHost[] | undefined>(undefined)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let live = true
+    localRequest<{ readonly data: readonly LocalAgentHost[] }>(localPage, "/api/agents")
+      .then((found) => { if (live) setHosts(found.data) }, () => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [])
+  return (
+    <aside className="ak-hosts" aria-labelledby="ak-hosts-title">
+      <h3 id="ak-hosts-title" className="section-title">{t("agentKeys.hosts.title")}</h3>
+      {failed && <p className="small muted">{t("agentKeys.hosts.failed")}</p>}
+      {hosts !== undefined && (
+        <ul>
+          {hosts.map((host) => {
+            const snippet = host.steps.find((step) => step.snippet !== undefined && step.snippet !== "")?.snippet
+            const note = host.steps.find((step) => step.note !== undefined && step.note !== "")?.note
+            return (
+              <li key={host.host} data-status={host.status}>
+                <span className="ak-host-name">{host.name}</span>
+                <span className="small muted">{t(`agentKeys.hosts.${host.status}`)}</span>
+                {host.status !== "connected" && snippet !== undefined && (
+                  <details>
+                    <summary>{t("agentKeys.hosts.snippet")}</summary>
+                    <CodeBlock code={snippet} label={host.name} wrap />
+                  </details>
+                )}
+                {host.status === "error" && note !== undefined && <p className="small muted">{note}</p>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </aside>
+  )
+}

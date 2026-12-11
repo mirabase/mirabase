@@ -224,6 +224,9 @@ const RoutedMemorySchema = z.object({
   valid_from: z.string().optional(),
   valid_to: z.string().optional(),
   replaced_by: z.object({ id: z.string(), text: z.string() }).strict().optional(),
+  /** On a memory with a custom type of its Space: as on `GET /v2/memories` (`readConfirmedFactMemories`). */
+  custom_type: z.string().optional(),
+  attributes: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
   /** Context items with `selected_by: "knowledge"` only: files and independent sources stating this statement. */
   sources: z.object({ files: z.number().int().min(1), independent: z.number().int().min(1) }).strict().optional(),
 }).strict()

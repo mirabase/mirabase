@@ -87,8 +87,18 @@ def integration_packages() -> tuple[list[pathlib.Path], list[pathlib.Path]]:
     npm = [path.parent for path in sorted(base.glob("js/*/package.json")) if not path.parent.name.startswith("_")]
     npm += [base / name for name in ("mcp", "migrate") if (base / name / "package.json").is_file()]
     npm = [folder for folder in npm if not json.loads((folder / "package.json").read_text(encoding="utf-8")).get("private")]
-    python = [path.parent for path in sorted(base.glob("python/*/pyproject.toml")) if not path.parent.name.startswith("_")]
+    python = [
+        path.parent
+        for path in sorted(base.glob("python/*/pyproject.toml"))
+        if not path.parent.name.startswith("_") and released(path)
+    ]
     return npm, python
+
+
+def released(pyproject: pathlib.Path) -> bool:
+    """False for a Python integration held back from releases: `[tool.mirabase] release = false` in its pyproject. CI
+    still tests it; the release does not build, check or upload it."""
+    return tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {}).get("mirabase", {}).get("release", True)
 
 
 def integration_versions(version: str, pyver: str) -> list[str]:

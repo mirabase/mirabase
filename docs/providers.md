@@ -195,9 +195,18 @@ Rules:
   be taken, and an id registered twice fails startup naming both plugins.
 - A plugin runs inside the engine with the engine's permissions and sees what is sent to it. Load only code you wrote
   or reviewed. The hosted service loads no plugins.
-- Types: `apps/mirabase-engine/src/adapters/registry/plugin-api.ts` gathers the plugin interface in one module (the
-  plugin and registration types, the eight port interfaces and the conformance kit). The engine package does not
-  export it yet, so a TypeScript plugin built outside a checkout copies the types or writes plain JavaScript.
+- Types: the package `@mirabase/plugin-api` (`packages/plugin-api`) is the plugin interface on its own, with no
+  dependencies: the plugin and registration types, the eight port interfaces, MCP tools, file parsers, processing
+  hooks, the conformance kit and the `mirabase-plugin check` command. The engine re-exports it from
+  `apps/mirabase-engine/src/adapters/registry/plugin-api.ts`. A plugin needs it only for development (types in JSDoc
+  or TypeScript, and the check); nothing is imported from it at run time.
+- `mirabase-plugin check plugin.mjs` applies the rules above without an engine, and the registration rules of parsers
+  and hooks below (except that a parser cannot claim a built-in format, which only the engine knows); `--conformance`
+  also runs the kit below on every provider and every hook point. A parser's output needs a sample file, so the command
+  does not run it. `templates/create-mirabase-plugin` scaffolds a plugin project with both wired up. See
+  [Package a plugin](develop.md#package-a-plugin).
+- Besides the eight model ports, a plugin can register file parsers (`api.parser`) and processing hooks
+  (`api.hooks`); see [File parsers](#file-parsers) and [Hooks](#hooks).
 - A complete plugin that needs no network is `apps/mirabase-engine/src/adapters/fixtures/example-embedding-plugin.mjs`;
   `apps/mirabase-engine/src/adapters/registry/plugin-api.test.ts` loads it the way a deployment does and runs the
   conformance kit on it.
@@ -223,13 +232,12 @@ Rules:
 
 ### Conformance kit
 
-`adapters/registry/conformance.ts` checks those contracts and returns a report; it does not depend on a test
-framework. The engine package does not export it yet, so the import below works from a file next to it in a checkout
-(`apps/mirabase-engine/src/adapters/registry/`); `myReranker` is the object your factory returns:
+The conformance kit of `@mirabase/plugin-api` checks those contracts and returns a report; it does not depend on a
+test framework. `myReranker` is the object your factory returns:
 
 ```ts
 import assert from "node:assert/strict"
-import { checkRerankProvider } from "./conformance.js"
+import { checkRerankProvider } from "@mirabase/plugin-api"
 const report = await checkRerankProvider(myReranker, { expectRelevantFirst: true })
 assert.ok(report.ok, JSON.stringify(report.checks))
 ```
@@ -237,6 +245,57 @@ assert.ok(report.ok, JSON.stringify(report.checks))
 The kit exports `checkEmbeddingProvider`, `checkRerankProvider`, `checkJsonChatProvider`, `checkAnswerProvider`,
 `checkOcrProvider`, `checkAsrProvider` and `checkWebSearchProvider`. Some checks send real requests: run them against a local server or a
 stub, not a paid API. `conformance.test.ts` runs the kit against every built-in adapter behind a local stub server.
+For OCR and transcription the package checks the shape of the output; the engine's own
+`adapters/registry/conformance.ts` wraps the two checks with its stricter schemas (sizes, languages).
+
+## MCP tools from a plugin
+
+`api.mcpTool.register(tool)` adds a tool to `/mcp`, after the built-in ones. The definition has the fields of a
+built-in tool (`name`, `title`, `description`, `behavior`, `requiredCapability`, `lane`, `run`), with `inputSchema` as
+JSON Schema.
+
+```js
+api.mcpTool.register({
+  name: "acme.entries.recent",
+  title: "List recent entries",
+  description: "Lists the titles of the entries of a Space, newest first.",
+  behavior: { readOnly: true, destructive: false, idempotent: true, openWorld: false },
+  requiredCapability: "knowledge:read",
+  lane: "read",
+  inputSchema: { type: "object", properties: { space_id: { type: "string" } }, required: ["space_id"], additionalProperties: false },
+  async run({ forward }, input) {
+    const listed = await forward({ method: "GET", path: `/v2/entries?space_id=${encodeURIComponent(input.space_id)}` })
+    return listed.ok ? { ok: true, body: { titles: listed.body.data.map((entry) => entry.title) } } : listed
+  },
+})
+```
+
+Rules:
+
+- `run(context, input)` receives `{ forward, signal }` only: no database handle, no engine object, no credential.
+  `forward({ method, path, body?, contentType?, idempotencyKey?, headers? })` sends one request to the public `/v2` API
+  as the caller of the tool and resolves to `{ ok: true, body }` or `{ ok: false, status, error }`. The inner request
+  authenticates the caller again (the key is verified again; a signed-in connection's identity is handed over in
+  process), so capabilities, key narrowing, Space access, read and write scopes, rate limits, quotas and audit are those
+  of the REST route. A tool cannot read or change what its caller could not with the same key.
+- `forward` throws for a path that does not start with `/v2/` or has dot segments, and for any header other than
+  `if-match`, `if-none-match` and `prefer`. `Authorization` cannot be set.
+- A caller without `requiredCapability` does not see the tool and gets `403 forbidden` calling it. Arguments are
+  validated against `inputSchema` before `run`. An error thrown by `run` is a JSON-RPC internal error; its message
+  goes to the engine's log, not to the client.
+- Names are dot-separated lowercase with your own prefix; `mira.` and `mirabase.` are reserved, and a name registered
+  twice fails startup.
+- Budget: 500 tokens for one tool's listing, 2,500 for all plugin tools together, at most 16 tools, descriptions of at
+  most 300 characters. The count is of the listing of the newest protocol, so a declared `outputSchema` is in it. One
+  call forwards at most 16 requests. Tools are registered inside `register(api)`; a later `api.mcpTool.register`
+  throws. `behavior` is a client hint and is not enforced. With `MIRABASE_DEVELOPER_API` off the tools are not served
+  and startup logs `providers.plugin_mcp_tools_not_served`. The engine counts with its tokenizer at startup and refuses to start over the budget, naming
+  the tool. This budget is separate from the one of the built-in tools.
+- Plugin tools are listed on `/mcp` and `/mcp/full` for every toolset selection, not on `/mcp/lean`, and not for a key
+  with a metadata scope. They are not part of the published API description.
+- The complete example is `apps/mirabase-engine/src/adapters/fixtures/example-mcp-tool-plugin.mjs`. The permission
+  tests are `apps/mirabase-engine/src/developer-api/mcp-plugin-tools.test.ts` (real routes and keys) and
+  `apps/mirabase-engine/src/cloud-api/mcp/plugin-tools.test.ts`.
 
 ## Retrieval settings and profiles
 
@@ -265,7 +324,109 @@ drops a profile's `min_score`). Without `profile`, the Spaces' common default ap
 Profiles change widths and selection only (the `RecallPolicy` fields); they cannot change authorization or the order
 of the pipeline. Widths are capped at 100. A malformed file fails startup.
 
+## File parsers
+
+A plugin can add a parser for a text-like file type: `api.parser.register(id, { extensions?, mediaTypes?, parse })`.
+A complete one is `apps/mirabase-engine/src/adapters/fixtures/example-ics-parser-plugin.mjs`.
+
+- **Claims.** Extensions are lower case with the dot (`.ics`); media types are exact (`text/calendar`), no wildcards
+  and not `application/octet-stream`. A matching extension wins over a matching media type. Built-in formats cannot be
+  claimed, and a claim two parsers share fails startup naming both plugins. A file whose name has a built-in
+  extension is never matched by its declared media type (`pluginParserFor`): `scan.pdf` sent as `text/calendar` is
+  read as a PDF.
+- **What "built-in" means.** The formats a built-in parser gives structure to (PDF, Office, ebooks, email, images,
+  audio, video, HTML, MHTML, SVG, CSV/TSV, subtitles, XMind) and the plain text names `.txt`, `.text`, `.md`,
+  `.markdown`, `text/plain`, `text/markdown` (`builtInFormatOf`). Other names the engine reads as plain text only by
+  default (`.json`, `.xml`, `.yaml`, `.py`, `.log`, `application/json`, `text/xml`) can be claimed; the plugin then
+  reads those files instead of the plain-text reader.
+- **`parse(file)`** gets `{ filename, mime, bytes }` (`bytes` is a `Uint8Array`: decode it with `TextDecoder` and do
+  not rely on Node `Buffer` methods; the conformance kit passes a plain `Uint8Array`) and returns `{ content, format?, title?, meta?,
+  noRecallableContent? }`, or a promise of it. `format` is `text` (default) or `markdown`. `meta` is JSON of at most
+  64 KiB and is stored under `parser_meta`; the document's own `parser` field is `plugin:<id>`. Empty content is
+  "nothing to recall", with `noRecallableContent` as the reason. Content over the parse limit fails with
+  `document_too_large`.
+- **Isolation.** The parser runs in the extraction worker thread, with the built-in parsers' time and memory budget
+  (`extraction_timeout`, `document_too_large`). The worker loads the plugin file itself, so a parser must come from a
+  file named in `MIRABASE_PROVIDER_PLUGINS`; one registered in memory fails the file with `parser_plugin_failed`.
+- **Failure.** A parser that throws, or returns the wrong shape, fails the version permanently with
+  `parser_plugin_failed`. Only the first line of its message is stored. The file is not read as plain text instead.
+  This holds while the plugin is loaded: the claim is looked up again when the file is parsed, so a claimed file
+  processed after its plugin was removed from `MIRABASE_PROVIDER_PLUGINS` is read as plain text.
+- **Load cost.** A worker thread loads every file in `MIRABASE_PROVIDER_PLUGINS`, not only the one with the parser,
+  the first time it parses a claimed file, and that time counts against the file's parse budget. Keep top-level code
+  in plugin files light.
+- **Not changed.** The stored original is the uploaded bytes. Formats that are not text (images, audio, archives)
+  are not open to parser plugins.
+
+`checkFileParser(id, parser, { sample })` in the conformance kit checks the claims, the output shape and that two
+runs on the same bytes agree; on damaged bytes a parser may throw an `Error` or return output the engine refuses, both
+of which fail the file. `@mirabase/plugin-api` has it, structurally, without an engine; the engine's own
+(`adapters/registry/conformance.ts`) also refuses built-in formats and runs the output through the parse stage.
+
 ## Hooks
 
-Pre-ingest and post-retrieval hooks are not available. Retrieval profiles and filters (above) cover thresholds,
-per-entry caps and metadata rules without running your code.
+A plugin can run code at two points: `api.hooks.register(id, { beforeIngest?, afterRetrieve? })`. A complete one is
+`apps/mirabase-engine/src/adapters/fixtures/example-pii-redaction-plugin.mjs`. Hooks run in registration order, each
+on what the one before returned. Retrieval profiles and filters (above) still cover thresholds, per-entry caps and
+metadata rules without running your code.
+
+**`beforeIngest(input, { signal })`** runs in the parse stage, on the parsed text of each version, before the chunks,
+vectors, summaries or memories derived from that version exist (memories written directly are another path, see "Not
+covered yet"). `input` is `{ tenant, entry_id, version_id, source: { kind, filename?,
+media_type? }, title?, text, format }` and is frozen. It returns:
+
+- nothing, or `{ action: "accept" }`: keep the text;
+- `{ action: "replace", text, title? }`: store and index this text instead. It must not be blank or over the parse
+  limit. Position data (pages, anchors, audio segments) and table structure of the version are dropped, and the
+  document's metadata lists the hooks that changed it (`ingest_hooks`).
+  - `title` replaces the document's title, which is indexed with the text; one line, cut at 500 characters, blank
+    for none. `input.title` is the title the document would get: the caller's, else the parser's (an email's subject,
+    a PDF's title). A title the hook does not return is kept as it is, so a redacting hook should return it.
+  - Metadata the parser copied out of the file is dropped with any change: an email's `from`, `to`, `messageId` and
+    `attachments`, an ebook's title and authors, a plugin parser's `parser_meta`. The file name, media type and what
+    the engine measured (language, duration) stay;
+- `{ action: "reject", reason }`: the version fails permanently with `ingest_rejected`. A one-line reason of plain
+  words is shown on `/v2`; anything else is replaced by a fixed sentence.
+
+While a `beforeIngest` hook is registered, a file or text written to a Space is not searchable until the hook has seen
+it (the fresh-text buffer is off).
+
+**`afterRetrieve(input, { signal })`** runs at the end of context routing (`POST /v2/retrieval/context`), after the
+permission re-check. `input` is `{ tenant, space_ids, task, results }`; each result is `{ id, kind, text, title?, entry_id?,
+version_id?, space_id?, path?, url? }` with ids `r1…rN` (`kind` is `passage` or `memory`). It returns nothing (keep
+all) or an array of `{ id, text? }` for the results to keep.
+
+- Only `id` and `text` are read. Every other field of a result stays the engine's, so a hook cannot re-point a result
+  at another file.
+- An id it was not given, or an id twice, fails the request. A hook cannot add a result.
+- Citation ids do not change. Token counts are recounted; a rewrite that outgrows the budget costs results from the
+  end. `route.rules_fired` gains `hooks:after_retrieve:dropped:N`, `rewritten:N` or `trimmed:N`.
+
+**Both fail closed.** A hook that throws, exceeds its time limit (30 s before ingest, 2 s after retrieval) or answers
+outside the contract fails the step with `hook_failed`: the ingest job retries and then fails without indexing the
+version; the retrieval request returns a 500 without content. The hook's own error message is not stored or returned.
+
+**Covered.** The context pack, and `POST /v2/retrieval/answer`, whose evidence is a context pack.
+
+**Not covered yet.**
+
+- `afterRetrieve` does not run on `POST /v2/retrieval/search`, file reads or the `/v1` routes. It rewrites a
+  result's `text` only: the title, path and URL of a kept result are returned as stored. Drop the result to withhold
+  them.
+- `beforeIngest` does not change the stored original, or the title and path the caller declared on the entry (the
+  document's indexed title is the hook's when it returns one).
+- **Account memories.** A memory written with `POST /v2/memories`, and a correction of one, is active in the same
+  transaction that stores it (`memory-store/service.ts`), before the parse stage. The hook later sees the memory's
+  source text and can reject that version, but the memory statement is already served. Do not rely on `beforeIngest`
+  to keep content out of memories written this way; `afterRetrieve` still sees them in a context pack (`kind:
+  "memory"`).
+- **Lifecycle imports.** `/v1/lifecycle/imports` restores documents as they were exported; no hook runs.
+- **Content from before the hook.** Reprocessing does not parse a version again when its parse inputs are unchanged,
+  and an index rebuild reuses the stored document, so installing a hook does not redact what is already stored. Only
+  versions parsed after the hook was installed have been through it; `afterRetrieve` covers the rest in context packs.
+
+Use `redact_secrets` on ingest for credentials in conversation text.
+
+`checkBeforeIngestHook(id, hooks, { texts? })` and `checkAfterRetrieveHook(id, hooks, { results? })` in the
+conformance kit check that decisions are within the contract and repeatable, and that the hook adds no result. Both are
+in `@mirabase/plugin-api`, and `mirabase-plugin check --conformance` runs them on every hook a plugin registers.

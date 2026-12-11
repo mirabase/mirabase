@@ -1156,8 +1156,10 @@ export class JobsResource {
   }
 
   /**
-   * Not live yet (x-mirabase-stage: planned): calls fail, and the operation may change before it ships.
-   * Stops a tree job between chunks.
+   * Stops a job and returns it as read afterwards. Safe to repeat: a finished job comes back unchanged. A queued job
+   * ends at once; a running tree job stops before its next chunk, so poll it (`wait`). A cancelled job ends `failed`
+   * with `error.code: "cancelled"` (a side stage of processing reports `cancelled`). Work already done stays done.
+   * Needs `knowledge:write`.
    */
   cancel(jobId: string, options?: RequestOptions): Promise<Job> {
     return this.context.ops.jobsCancel({ pathParams: { job_id: jobId } }, options);

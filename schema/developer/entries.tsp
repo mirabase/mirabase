@@ -966,7 +966,9 @@ namespace MirabaseDev {
   /**
    * Where a job is. `queued`: waiting to start. `running`: in progress. `succeeded`: done; a processing job succeeds
    * only once its version is `published` or `no_recallable_content`. `failed`: done without success; `error` says why.
-   * `cancelled`: the service stopped a processing job before it finished; tree jobs and dreams never report it.
+   * `cancelled`: a side stage of a processing job (summary, classification, memory) was stopped before it finished;
+   * tree jobs and dreams never report it. A cancelled main chain or tree job reports `failed` with `error.code`
+   * `cancelled` (`POST /v2/jobs/{job_id}/cancel`).
    */
   union DevJobStatus {
     "queued",
@@ -1457,10 +1459,11 @@ namespace MirabaseDev {
 
     @post
     @route("/v2/jobs/{job_id}/cancel")
-    @extension("x-mirabase-stage", "planned")
-    @doc("Planned: stop a tree job between chunks. Whether completed chunks stay or are undone is not decided yet.")
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "knowledge:write")
+    @doc("Stop a job and return it as `GET /v2/jobs/{job_id}` reads it afterwards. Calling it again, or on a job that already finished, returns the job unchanged, so a retry needs no `Idempotency-Key`. A processing job: queued stages of its version stop, a running stage stops at its next check, and an unfinished version ends `failed` with `error.code: cancelled` (`POST /v2/entries/{entry_id}/reprocess` starts it again); a version that already finished stays as it is, but its summary, classification, memory, and cue steps still queued or running stop (a side-stage job then reads `cancelled`). A `cleanup`, `purge`, or `projection` job returns 409 `conflict`. A tree job (`tjb_`): a queued one ends `failed` with `error.code: cancelled` at once; a running one stops before its next chunk, so the response may still say `running` and you poll the job; while a chunk is committing the request can return 409 `space_busy` with `Retry-After`, and a retry goes through. Chunks already done stay done, as when the job fails for another reason. A dream (`drm_`) returns 409 `conflict`; undo it with `POST /v2/memory/dreams/{dream_id}/undo`. A job you cannot read is 404; a viewer gets 403, and a member with a write root gets 403 `outside_write_root` for an Entry outside it. Needs `knowledge:write`.")
     @summary("Cancel a job")
-    cancel(@path job_id: DevId, ...DevWriteHeaders):
+    cancel(@path job_id: DevId, ...DevRequestHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevJob; } | DevWriteErrors;
   }
 }

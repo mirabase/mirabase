@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useState } from "react"
 
 import { edition } from "#edition"
-import { isAwaitingApproval, type Api, type ApiKey, type IssuedKey, type Session, type Space } from "../api.ts"
+import { isAwaitingApproval, managesTeam, type Api, type ApiKey, type IssuedKey, type Session, type Space } from "../api.ts"
 import { useI18n, type Translate } from "../i18n.ts"
-import { ActionsHeader, capabilityNames, ConfirmButton, ErrorNote, formatDate, formatDateTime, formatDay, ListFooter, PageHeader, useErrorText, usePagedList } from "../ui.tsx"
+import { ActionsHeader, capabilityNames, ConfirmButton, ErrorNote, formatDate, formatDateTime, formatDay, ListFooter, PageHeader, Rich, useErrorText, usePagedList } from "../ui.tsx"
 import { scopeLines } from "../metadata-scope.ts"
 import { KeyForm, TokenReveal } from "./KeyPanels.tsx"
 import { KeyDetail, statusOf } from "./KeyScope.tsx"
@@ -157,7 +157,25 @@ export function KeyTable({ keys, spaces = [], openId, rotatingId, locked = false
   )
 }
 
+/**
+ * API keys. Listing, issuing, rotating and revoking keys is an administrator's: for anyone else (a Member on Mirabase
+ * Cloud, where the sidebar does not list this page; locally, a key that is narrowed or belongs to an agent) the page
+ * says so and offers none of it, since the engine would refuse each request with 403.
+ */
 export function Keys({ api, session }: { readonly api: Api; readonly session: Session }) {
+  const { t } = useI18n()
+  if (!managesTeam(session)) {
+    return (
+      <>
+        <PageHeader title={t("keys.title")} />
+        <p className="note"><Rich text={t(edition.name === "local" ? "keys.adminOnly.local" : "keys.adminOnly")} /></p>
+      </>
+    )
+  }
+  return <ManagedKeys api={api} session={session} />
+}
+
+function ManagedKeys({ api, session }: { readonly api: Api; readonly session: Session }) {
   const { t } = useI18n()
   const errorText = useErrorText()
   const load = useCallback((cursor?: string) => api.listKeys(cursor), [api])

@@ -10,6 +10,8 @@ export type AuthConfig = {
   readonly signup_enabled: boolean
   readonly terms_version: string
   readonly turnstile_site_key?: string
+  /** Present, and `true`, only when the deployment has switched on password sign-in for its reviewer account. */
+  readonly reviewer_login?: boolean
 }
 
 export type TeamRole = "owner" | "admin" | "member"
@@ -468,7 +470,13 @@ export type { OnboardingState, OnboardingStep } from "./onboarding.ts"
 /** 会话这次能做什么：主体的能力和 Key 的交集。会话没有 Key，就是主体自己的能力。 */
 export type Whoami = {
   readonly tenant_id: string
-  readonly principal: { readonly id: string }
+  readonly principal: { readonly id: string; readonly roles?: readonly string[] }
+  /** The key the request came with; absent for a console session. Narrowed keys name their Spaces or metadata scope. */
+  readonly key?: {
+    readonly capabilities: readonly Capability[]
+    readonly allowed_space_ids?: readonly string[]
+    readonly metadata_scope?: MetadataScope
+  }
   readonly effective_capabilities: readonly Capability[]
 }
 
@@ -722,6 +730,7 @@ export function createApi(
     verifyCode: (email: string, code: string, invitation?: string) => signIn<Session>("/v2/auth/email/verify", {
       email, code, ...(invitation === undefined ? {} : { invitation }),
     }),
+    reviewerSignIn: (email: string, password: string) => signIn<Session>("/v2/auth/reviewer/login", { email, password }),
     claimInvitation: (token: string) => json<InvitationSummary>("/v2/auth/invitations/claim", { method: "POST", body: { token } }),
     acceptInvitation: (token: string) => json<Session>("/v2/auth/invitations/accept", { method: "POST", body: { token } }),
     acceptTerms: (version: string) => json<Session>("/v2/auth/terms", { method: "POST", body: { version } }),

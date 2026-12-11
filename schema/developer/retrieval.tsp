@@ -696,6 +696,15 @@ namespace MirabaseDev {
     replaced_by?: DevReplacingMemory;
 
     /**
+     * On a memory that fits a fact type its Space defines (`extraction.types` of the Space): the name of that type, as
+     * on `GET /v2/memories/{memory_id}`. Absent otherwise.
+     */
+    custom_type?: string;
+
+    /** With `custom_type`: the values of the attributes that type declares, by attribute name. Absent when there are none. */
+    attributes?: Record<string | float64 | boolean>;
+
+    /**
      * Only on a context item with `selected_by: "knowledge"`: how many files you can read state this statement, and how
      * many independent sources they are, as the knowledge layer counts them.
      */
@@ -1240,6 +1249,15 @@ namespace MirabaseDev {
 
     /** The current value of the same attribute. Present exactly when a newer value ended this one. */
     replaced_by?: DevReplacingMemory;
+
+    /**
+     * On an extracted memory that fits a fact type its Space defines (`extraction.types` of the Space): the name of
+     * that type, as on `GET /v2/memories/{memory_id}`. Absent otherwise.
+     */
+    custom_type?: string;
+
+    /** With `custom_type`: the values of the attributes that type declares, by attribute name. Absent when there are none. */
+    attributes?: Record<string | float64 | boolean>;
   }
 
   model DevAnswerTurn {

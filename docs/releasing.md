@@ -12,6 +12,7 @@ After `verify`, two lines run side by side. The image does not wait for the pack
 | `verify` | nothing | The tag's version is in every package manifest (the integrations' too, whose SDK range must take the SDK of this release), `apps/mirabase-engine/src/version.ts`, `sdk/src/developer/version.ts`, `sdk-python` (`X.Y.ZrcN` spelling), `sdk-go/version.go`, the API document (`schema/developer.tsp`, `schema/package.json`), the MCP Registry entry (`server.json`), the chart's `appVersion`, the AWS template's default image and the engine image of the two Compose files (built from the checkout, or this release's image by tag); the README files and `docs/sdks.md` name no release candidate but this one, and no `@next` in a final release; `CHANGELOG.md` has a dated entry with "Breaking changes" and "Migrations", and `sdk-go/CHANGELOG.md` a heading `## X.Y.Z`; the CLI's GoReleaser configuration is valid (`goreleaser check`); the commit is on `main` and the CI workflow has passed on it |
 | **Image line** | | |
 | `image` ([`release-image.yml`](../.github/workflows/release-image.yml)) | `ghcr.io/<owner>/mirabase-engine:X.Y.Z` (and `X.Y`, `latest` for final versions), for amd64 and arm64 | Each platform is built on a runner of that platform by a job that can only read the repository (`check`): scanned layer by layer for secrets (`release-scan.sh --image`), scanned by Trivy (a fixable critical or high vulnerability stops the release), and started with the README quickstart, all before anything is pushed. A second job (`index`), the first with write access to the registry, pushes exactly those bytes by digest, joins them into one index, and signs and attests the index. Both platforms then pull the index by digest without logging in and run the quickstart. Only after that do the tags appear. An existing `X.Y.Z` is never replaced |
+| `dockerhub` (in `release-image.yml`) | the same digest and tags as `docker.io/<namespace>/mirabase-engine` (namespace: the variable `DOCKERHUB_NAMESPACE`, `mirabase` when unset) | Off until the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` exist (One-time setup, step 12); then it runs after the tags. It copies the signed index from ghcr.io by digest (no rebuild), checks that every tag resolves to that digest, signs it there, reads it logged out and verifies the signature. An existing `X.Y.Z` that points elsewhere is never replaced. A failure here does not fail the release: see [Docker Hub](#docker-hub) |
 | `chart` | the Helm chart `oci://ghcr.io/<owner>/charts/mirabase`, version `X.Y.Z`, signed | Runs after the image has its tags; the chart's default image is that tag. A chart version already in the registry is kept. The published chart must render for someone who is not logged in |
 | `install-script` | nothing | Runs after the image has its tags, for release candidates too: the tag's `scripts/install.sh` the way a user runs it, logged out of ghcr.io and with `MIRABASE_IMAGE` unset, then the quickstart smoke test on what it installed. It fails when the script does not print "Using the published engine image", meaning it built the engine from the download instead of pulling the tagged image (the package is still private: One-time setup, step 9). While it is red or skipped, `install-notes` leaves out the installer line |
 | **Package line** | | |
@@ -47,6 +48,7 @@ when its version is named (`--version X.Y.Z-rc.N`).
 | --- | --- | --- |
 | Source, tags, release notes, CLI archives | `github.com/mirabase/mirabase` | `release.yml` on a `vX.Y.Z` tag |
 | Engine image | `ghcr.io/mirabase/mirabase-engine` | `release-image.yml`, on every release tag |
+| Engine image, second registry | `docker.io/mirabase/mirabase-engine` (Docker Hub), same digest | `release-image.yml`, job `dockerhub`, once its secrets exist |
 | Helm chart | `oci://ghcr.io/mirabase/charts/mirabase` | `release.yml`, after the image |
 | TypeScript SDK | `@mirabase/sdk` on npm, in the `mirabase` organization | Trusted publishing (OIDC) from `release.yml`, with provenance |
 | Python SDK | `mirabase` on PyPI, owned by the project's PyPI organization | Trusted publishing (OIDC) from `release.yml` |
@@ -56,7 +58,8 @@ when its version is named (`--version X.Y.Z-rc.N`).
 | Python integrations | `mirabase-langchain`, `mirabase-langgraph`, `mirabase-llamaindex`, `mirabase-crewai` and `mirabase-openai-agents` on PyPI | Trusted publishing (OIDC) from `release.yml` |
 
 The publishing accounts are owned by the project's organizations, with two-factor authentication; no workflow holds a
-registry token. The publishing workflow is switched on (the repository variable `MIRABASE_RELEASE` is `enabled`); each
+registry token, except the Docker Hub copy: Docker Hub takes no OIDC identity from GitHub, so the `dockerhub` job logs
+in with an access token (One-time setup, step 12) and pushes nothing but copies of the signed ghcr.io digest. The publishing workflow is switched on (the repository variable `MIRABASE_RELEASE` is `enabled`); each
 publishing job waits for approval in its environment. Every npm and PyPI package in the table except
 `mirabase-openai-agents` was first published by hand (`@mirabase/sdk` and `mirabase` at 0.4.0, the CLI, its platform
 packages and the integrations at 0.11.0-rc.1), so a trusted publisher that has not yet published through the workflow
@@ -375,3 +378,33 @@ Done once by an owner of the GitHub organization and of the PyPI and npm project
     its `Authorization` header) before turning it on, because what a release publishes there stays listed under that
     version. Run "mcp-registry" by hand (Actions → mcp-registry → Run workflow, with the version) once Mirabase Cloud
     runs a final version, then check https://registry.modelcontextprotocol.io/v0/servers?search=mirabase.
+12. **Docker Hub** (optional, a second place to pull the engine image from): an organization (namespace) on Docker Hub,
+    by default `mirabase`; a public repository `mirabase-engine` in it (create it by hand as Public before the first
+    copy, so it is never created private); an access token with Read & Write on that repository (an organization
+    access token, or a personal access token of a member who can push to it). Then the repository secrets
+    `DOCKERHUB_USERNAME` (the organization name for an organization token, otherwise the member's user name) and
+    `DOCKERHUB_TOKEN`, and the repository variable `DOCKERHUB_NAMESPACE` if the namespace is not `mirabase`. Without
+    both secrets the `dockerhub` job skips every step and passes.
+
+## Docker Hub
+
+The `dockerhub` job copies a release to Docker Hub only after ghcr.io has its tags, and does not fail the release when
+it fails (every step after the first has `continue-on-error`, so the job and the release pass): ghcr.io stays the reference, and the notes mention Docker Hub only when every check of
+the job passed. To copy a version by hand (one that came out before the job existed, or one whose job failed), with
+Docker logged in to Docker Hub and `cosign` installed:
+
+```sh
+SRC=ghcr.io/mirabase/mirabase-engine
+DST=docker.io/mirabase/mirabase-engine
+VERSION=X.Y.Z
+DIGEST=sha256:…   # from the release notes
+docker buildx imagetools create -t "$DST:$VERSION" "$SRC@$DIGEST"
+docker buildx imagetools inspect "$DST:$VERSION" --format '{{json .Manifest}}' | jq -r .digest   # must print $DIGEST
+# The workflow's signature on ghcr.io, copied unchanged (--prefer-index=false keeps the single manifest as it is)
+SIG="${DIGEST/:/-}.sig"
+docker buildx imagetools create --prefer-index=false -t "$DST:$SIG" "$SRC:$SIG"
+```
+
+Repeat the first `create` line for `X.Y` and `latest` when ghcr.io gives those tags the same digest. With the
+signature copied, the `cosign verify` command of the release notes works with the Docker Hub name, and
+`gh attestation verify oci://$DST@$DIGEST --repo mirabase/mirabase` works on either name.

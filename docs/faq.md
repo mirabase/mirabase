@@ -74,7 +74,7 @@ TypeScript (`@mirabase/sdk`), Python (`mirabase`) and Go, plus a Go CLI that mou
 
 ### Which agent frameworks are supported?
 
-In TypeScript: the Vercel AI SDK, LangChain.js, LangGraph.js, the OpenAI Agents SDK and Mastra. In Python: LangChain, LangGraph, LlamaIndex, the OpenAI Agents SDK and CrewAI. See [integrations](../integrations/README.md).
+In TypeScript: the Vercel AI SDK, LangChain.js, LangGraph.js, the OpenAI Agents SDK and Mastra. In Python: LangChain, LangGraph, LlamaIndex, the OpenAI Agents SDK, CrewAI and Google ADK (not on PyPI yet). See [Framework integrations](integrations.md).
 
 ### Can I move from Mem0, Zep or Letta?
 

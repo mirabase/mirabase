@@ -24,8 +24,13 @@ build it from this checkout (see "Develop").
 | [OpenAI Agents SDK (Python)](python/openai-agents/) | `mirabase-openai-agents` | Strict tools; `SessionABC` on Mirabase conversations | `openai-agents` 0.25.0 |
 | [Mastra](js/mastra/) | `@mirabase/mastra` | Tools; memory processor (input: context, output: store the turn) | `@mastra/core` 1.83.0 |
 | [CrewAI](python/crewai/) | `mirabase-crewai` | Tools; `Knowledge` searched in Mirabase (no local vector store or embedder); unified `Memory` on Mirabase | `crewai` 1.15.41, 1.15.44 |
+| [Google ADK](python/google-adk/) | `mirabase-google-adk` | Memory service (`BaseMemoryService`: sessions stored as conversations, memories searched by meaning, one Space per app and user); tools | `google-adk` 2.16.0 |
 | [MCP install](mcp/) | `@mirabase/mcp` | Installer that adds Mirabase to the hosts found on a machine; copy-paste configs and install links for Claude Code, Codex, Cursor, Windsurf, VS Code and Claude Desktop (`/mcp/lean` by default) | formats checked 2026-11-26 |
 | [Import from Mem0, Zep, Letta](migrate/) | `@mirabase/migrate` | Command that reads an export file from disk and writes memories, conversations and files to Mirabase; dry run by default, safe to run again | shapes read 2026-11-26 |
+
+**Held back from releases:** `mirabase-google-adk`. CI tests it with the others, but its `pyproject.toml` has
+`[tool.mirabase] release = false`, so the release workflow does not build, check or upload it. Delete that table to
+release it with the next version.
 
 Not built, and why:
 

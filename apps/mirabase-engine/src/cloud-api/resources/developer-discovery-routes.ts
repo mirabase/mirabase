@@ -119,7 +119,7 @@ written in that language whatever language the messages are in; without it they 
 `,
   searchMemories: `\`output: "memories"\` on \`search\` answers with memory statements instead of passages: \`data\` is empty and
 \`memories\` lists \`{id, kind, text, entry_id, path | url, occurred_at, modified_at}\` (plus \`valid_to\` and \`replaced_by\` on a
-replaced value), each memory and each sentence once, best first, at most \`limit\`. It is the same search with the same
+replaced value, and \`custom_type\` and \`attributes\` on a memory of a type its Space defines), each memory and each sentence once, best first, at most \`limit\`. It is the same search with the same
 options; a passage gives the confirmed memories distilled from it, a hit that is a written memory (with
 \`include: ["memory"]\`) gives that memory, and a passage nothing was distilled from gives nothing. Use it when a few facts
 are enough: it costs a fraction of the tokens.
@@ -712,7 +712,8 @@ usual. Several operations over the limit are 422 with \`field: "Prefer"\`. Poll 
 nodes at a time and are not atomic, so a failed delete leaves a half-deleted tree that \`result.delete_batch_id\`
 restores. Each chunk checks permissions again: a revoked key, a removed membership or a changed \`write_root\` stops
 the job. A Space runs at most 4 jobs that change the tree at a time and 4 exports on top of those, the next is 429 \`too_many_jobs\`. Finished jobs stay readable for
-7 days. Cancelling a job is not available yet.
+7 days. \`POST /v2/jobs/{id}/cancel\` stops a job: a queued one at once, a running one before its next chunk (poll it);
+chunks already done stay done, and it ends \`failed\` with \`error.code: cancelled\`. A finished job comes back unchanged.
 
 ## Files
 
@@ -1334,6 +1335,7 @@ ${LLMS_TXT_ADDED_1125.entryCardRoute}- PATCH /v2/entries/{entry_id}/versions/{ve
 - POST /v2/entries/{entry_id}/restore
 - GET /v2/jobs/{job_id}
 - GET /v2/jobs/{job_id}/content-url
+- POST /v2/jobs/{job_id}/cancel
 - GET /v2/versions/{version_id}/status
 - POST /v2/versions/batch-status
 - POST /v2/spaces/{space_id}/exports
@@ -1382,7 +1384,7 @@ export const LLMS_TXT_EVIDENCE = `
 ## Memories on retrieval hits
 
 On this deployment a hit of \`POST /v2/retrieval/search\` and an item of \`POST /v2/retrieval/context\` may carry
-\`memory: {id, kind, text, valid_from?, valid_to?, replaced_by?}\`: the confirmed memory that was distilled from that
+\`memory: {id, kind, text, valid_from?, valid_to?, replaced_by?, custom_type?, attributes?}\`: the confirmed memory that was distilled from that
 passage. The passage is the evidence, \`memory.text\` is the statement; \`memory.id\` is the id of
 \`GET /v2/memories/{memory_id}\` (it contains \`:\`, percent-encode it in a path). At most one per file in a response,
 and in a context pack it counts toward \`tokens_used\`.

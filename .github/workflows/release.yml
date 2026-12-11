@@ -940,6 +940,8 @@ jobs:
       version: ${{ needs.verify.outputs.version }}
     secrets:
       MIRABASE_RELEASE_SCAN_RULES: ${{ secrets.MIRABASE_RELEASE_SCAN_RULES }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     permissions:
       contents: read
       packages: write
@@ -1050,6 +1052,7 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository_owner }}/mirabase-engine
           VERSION: ${{ needs.verify.outputs.version }}
           DIGEST: ${{ needs.image.outputs.digest }}
+          HUB_IMAGE: ${{ needs.image.outputs.dockerhub }}
           CHART_RESULT: ${{ needs.chart.result }}
         run: |
           gh release view "$GITHUB_REF_NAME" --json body --jq .body >notes.md
@@ -1066,6 +1069,10 @@ jobs:
               printf '  --certificate-oidc-issuer https://token.actions.githubusercontent.com\n'
               printf 'gh attestation verify oci://%s@%s --repo %s\n%s\n' "$IMAGE" "$DIGEST" "$GITHUB_REPOSITORY" "$fence"
             } >>notes.md
+          fi
+          # Docker Hub serves the same digest, signed by the same workflow; the lines above verify it with that name too.
+          if [ -n "$HUB_IMAGE" ] && ! grep -qF "$HUB_IMAGE:$VERSION@$DIGEST" notes.md; then
+            printf '\nAlso on Docker Hub, same digest:\n\n%s\n%s:%s@%s\n%s\n' "$fence" "$HUB_IMAGE" "$VERSION" "$DIGEST" "$fence" >>notes.md
           fi
           if [ "$CHART_RESULT" = success ] && ! grep -qF "charts/mirabase --version $VERSION" notes.md; then
             printf '\n## Helm chart\n\n%s\nhelm install mirabase oci://ghcr.io/%s/charts/mirabase --version %s -f values.yaml\n%s\n' \

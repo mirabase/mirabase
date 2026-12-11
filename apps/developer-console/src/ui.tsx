@@ -15,6 +15,19 @@ export function docsUrl(language: Language, path = ""): string {
   return `${DOCS_ORIGIN}${language === "zh" ? "/zh" : ""}/developers${path}`
 }
 
+/**
+ * A reference page of the open-source repository's `docs/`, such as `configuration.md#optional-layers`. The developer
+ * docs on mirabase.io link the same files for settings of a self-hosted engine; they have no page of their own for
+ * them (and `/docs/*` on mirabase.io is only a redirect to the docs home, which drops the page).
+ *
+ * `main`, not the running engine's release tag: the settings these links name (the optional layers) first appear after
+ * 0.11.3, so no released tag has the section yet, and the local console does not know the engine's version (only the
+ * CLI's). The public `main` has the section once the repository's next public sync carries it.
+ */
+export function repoDocUrl(file: string): string {
+  return `https://github.com/mirabase/mirabase/blob/main/docs/${file}`
+}
+
 /** 文案里用反引号包起来的片段渲染成行内代码，其余原样。 */
 export function Rich({ text }: { readonly text: string }) {
   // 片段作为位置参数传进去：它们是一段固定文案切出来的，不是会增删的列表，用不着 key。

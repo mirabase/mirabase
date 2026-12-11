@@ -50,6 +50,10 @@
 !packages/evidence/tsconfig.json
 !packages/evidence/README.md
 !packages/evidence/src
+!packages/plugin-api/package.json
+!packages/plugin-api/tsconfig.json
+!packages/plugin-api/README.md
+!packages/plugin-api/src
 
 # Engine sources. Compilation happens in the image; no build output comes from the host.
 !apps/mirabase-engine/src

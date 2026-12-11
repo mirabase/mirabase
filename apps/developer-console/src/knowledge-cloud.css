@@ -1,0 +1,78 @@
+/* Knowledge: the topic map (`knowledge-cloud.tsx`), a contour map in the console's own lines. The shore of an island is
+   the dashed hairline of the page's rules; the rings inside are solid hairlines, quieter toward the shore; each band is
+   a flat step of ink darker toward the summit. One ink, no hues; the accent blue marks hover, focus and selection. */
+.kc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.kc-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.kc-legend { min-height: 32px; display: inline-flex; align-items: center; }
+.kc-canvas { position: relative; width: 100%; min-width: 0; border-bottom: 1px dashed var(--line-strong); }
+.kc-map { display: block; width: 100%; height: 100%; }
+
+.kc-island { cursor: pointer; outline: none; transition: opacity 140ms ease-out; }
+.kc-map.has-active .kc-island:not(.is-active, .is-selected) { opacity: 0.55; }
+/* Bands: every ring inside the shore lays one more flat step of ink over what is under it. The shore's own band is paper. */
+.kc-band { fill: var(--ink); fill-opacity: 0.028; stroke: none; }
+.kc-hit { fill: transparent; fill-opacity: 1; }
+.kc-island.is-active .kc-band-summit, .kc-island.is-selected .kc-band-summit, .kc-island:focus-visible .kc-band-summit { fill: var(--accent-fill); fill-opacity: 0.1; }
+
+/* Lines: 1px. `--kc-i` is the ring (0 = shore), `--kc-n` how many: the innermost is the strongest, all of them quiet. */
+.kc-ring { fill: none; stroke: var(--ink); stroke-width: 1; stroke-opacity: calc(0.16 + 0.3 * var(--kc-i, 1) / max(1, var(--kc-n, 2) - 1)); pointer-events: none; vector-effect: non-scaling-stroke; }
+.kc-shore { stroke: var(--line-strong); stroke-opacity: 1; stroke-dasharray: 3 5; }
+.kc-island.is-active .kc-ring, .kc-island.is-selected .kc-ring, .kc-island:focus-visible .kc-ring { stroke: var(--accent-fill); stroke-opacity: calc(0.5 + 0.5 * var(--kc-i, 1) / max(1, var(--kc-n, 2) - 1)); }
+.kc-island.is-selected .kc-shore { stroke-dasharray: none; }
+.kc-focus { fill: none; stroke: none; pointer-events: none; }
+.kc-island:focus-visible .kc-focus { stroke: var(--accent-fill); stroke-width: 2; }
+
+.kc-cross { fill: none; stroke: var(--ink); stroke-width: 1; stroke-opacity: 0.3; pointer-events: none; shape-rendering: crispEdges; }
+.kc-peak { stroke-opacity: 0.6; }
+.kc-island.is-active .kc-peak, .kc-island.is-selected .kc-peak { stroke: var(--accent-fill); stroke-opacity: 1; }
+
+.kc-routes { pointer-events: none; }
+.kc-route { fill: none; stroke: var(--ink); stroke-opacity: 0.3; stroke-width: 1; stroke-dasharray: 2 6; }
+.kc-route.is-on { stroke: var(--accent-fill); stroke-opacity: 1; }
+
+/* First paint: the rings arrive from the shore inward, one step each. Stepped, not eased. */
+@keyframes kc-arrive { from { visibility: hidden; } to { visibility: visible; } }
+.kc-island .kc-ring { animation: kc-arrive calc(var(--kc-i, 0) * 70ms) steps(1, end) both; }
+
+.kc-labels { pointer-events: none; }
+.kc-name { fill: var(--ink); font-family: var(--mono); font-weight: 500; letter-spacing: 0.1em; text-anchor: middle; }
+.kc-count { fill: var(--muted); font-family: var(--mono); letter-spacing: 0.02em; text-anchor: middle; }
+.kc-label { transition: opacity 140ms ease-out; }
+.kc-map.has-active .kc-label:not(.is-active, .is-selected) { opacity: 0.55; }
+.kc-label.is-selected .kc-name, .kc-label.is-active .kc-name { fill: var(--accent); }
+
+.kc-tip {
+  position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; max-width: min(280px, calc(100% - 24px)); padding: 8px 10px;
+  transform: translate(var(--kc-shift, -50%), -100%);
+  border: 1px solid var(--ink); background: var(--surface); color: var(--ink); font-size: 0.75rem; line-height: 1.4; pointer-events: none; overflow-wrap: anywhere;
+}
+.kc-tip.is-below { transform: translate(var(--kc-shift, -50%), 0); }
+.kc-tip b { font-weight: 500; }
+.kc-tip span { color: var(--muted); }
+
+.kc-detail { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.kc-detail:empty { display: none; }
+.kc-detail .kn-topics { align-self: stretch; grid-template-columns: minmax(0, 1fr); border-top: 0; }
+.kc-detail .kn-topic { border-bottom: 0; padding-bottom: 8px; }
+/* The selected topic's facts: the page's own fact list, full width under the card. */
+.kc-detail .kn-topic-facts { align-self: stretch; }
+.kc-detail-list { margin-top: 16px; }
+.kn-topic-facts > .kn-topic-facts-title { margin: 8px 0 0; font-weight: 500; }
+
+.kc-swatch { flex: none; }
+.kc-swatch .kc-ring { stroke-opacity: 0.75; }
+.kc-swatch .kc-shore { stroke: var(--ink); stroke-opacity: 0.4; stroke-dasharray: none; }
+/* Narrow: the list follows the section's own rule, as it did before there was a map. */
+.kc.is-narrow > .kn-topics { margin-top: -12px; border-top: 0; }
+
+.kc-skeleton { display: flex; align-items: center; justify-content: center; height: clamp(400px, 34vw, 560px); }
+.kc-skeleton svg { width: min(100%, 720px); height: 100%; }
+.kc-skeleton path { fill: none; stroke: var(--ink); stroke-opacity: 0.14; stroke-width: 1; stroke-dasharray: 3 5; vector-effect: non-scaling-stroke; }
+
+@media (prefers-reduced-motion: reduce) { .kc-island, .kc-label { transition: none; } .kc-island .kc-ring { animation: none; } }
+@media (forced-colors: active) {
+  .kc-band { fill: none; }
+  .kc-ring, .kc-shore, .kc-route, .kc-cross { stroke: CanvasText; stroke-opacity: 1; }
+  .kc-island.is-active .kc-ring, .kc-island.is-selected .kc-ring, .kc-island:focus-visible .kc-ring, .kc-island:focus-visible .kc-focus, .kc-route.is-on { stroke: Highlight; }
+  .kc-name, .kc-count { fill: CanvasText; }
+}

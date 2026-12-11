@@ -50,7 +50,7 @@ docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.j
 
 `scripts/install.sh` does the clone and the `up` without Git: `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` downloads the latest release into `./mirabase` (`MIRABASE_DIR`, `MIRABASE_VERSION` choose another place or release), pulls the release's published engine image, starts the starter and prints the `eval` and demo lines. It checks Docker and Compose first, does not use `sudo`, and refuses a directory that holds something else. Run it again in the same place to start the install, or with a newer `MIRABASE_VERSION` to [upgrade](#upgrading) it.
 
-The first `up` pulls the published engine image (about a minute, depending on the network) and downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. To run the engine built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build`: the build downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network ([Sizing](#sizing)). Later starts take about 15 seconds. The demo writes a file, edits it, shows its history, its memories and a cited answer, and ends with this line:
+The first `up` pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one) and downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. To run the engine built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build`: the build downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network ([Sizing](#sizing)). Later starts take about 15 seconds. The demo writes a file, edits it, shows its history, its memories and a cited answer, and ends with this line:
 
 ```text
 Done. The file, its versions and its memories stay in the Space "Starter demo" (…).
@@ -147,7 +147,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 
 Run the `eval` line in every shell that runs a client. **Without `MIRABASE_API_URL` the SDKs and the CLI send requests, with your key, to Mirabase Cloud (`https://api.mirabase.io`)**, which refuses the key with `401`; the error then says that the address was the default. The last command answers with the tenant (`my-org`, or `MIRABASE_TENANT` when you set it) and the key's capabilities. `MIRABASE_API_KEY` in your shell is the tenant's root key from `.self-host/root-key.json`. The variable of the same name in `.self-host/engine.env` is a different secret: the operator key that protects `/metrics`, which `/v2` and `/mcp` do not accept.
 
-The first `up` pulls the published engine image (about a minute, depending on the network) and downloads the embedding model once (610 MiB). Run it in the background from a coding agent and poll; a timeout is not a failure. With the image on the machine, `up` takes about half a minute.
+The first `up` pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one) and downloads the embedding model once (610 MiB). Run it in the background from a coding agent and poll; a timeout is not a failure. With the image on the machine, `up` takes about half a minute.
 
 `up` ends by saying what is configured, from a live check inside the engine:
 
@@ -178,7 +178,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 - **Configuration** is `.self-host/engine.env`, written once and then yours to edit; run `docker compose up -d --wait` after a change (`./scripts/self-host.sh up` after a change to the embedding settings: it copies the two that the model download step reads into `.self-host/embed.env`). `./scripts/self-host.sh models` writes the model settings at its end. Without an LLM, files, versions, branches and search by meaning work; answers and memory distillation do not.
 - **Embedding model.** `init` configures the bundled model (Qwen3-Embedding-0.6B, 1024 dimensions, on the CPU). To use a hosted one instead, decide **before you load data**: `./scripts/self-host.sh models --embedding openai` (or `dashscope`), or the lines in [Configuration](configuration.md#by-hand). **A model with another vector size fails at startup** until you also set `MIRABASE_EMBED_DIM` and new names in `MIRABASE_QDRANT_COLLECTION` and `MIRABASE_QDRANT_CENTROID_COLLECTION`: the existing collections were created for 1024 dimensions. `MIRABASE_EMBEDDING=hash` in `.env` before the first `init` chooses the offline embedder and skips the download.
 - **Defaults you can change in `.env`**: container logs are capped at 5 files of 20 MB per service, and each service has a memory limit: `MIRABASE_ENGINE_MEMORY` (4g), `MIRABASE_PG_MEMORY` (2g), `MIRABASE_QDRANT_MEMORY` (2g), `MIRABASE_EMBED_MEMORY` (2g), `MIRABASE_OBJECTS_MEMORY` (1g). A container that reaches its limit is restarted instead of taking the machine down; raise the limit when `docker compose ps` shows restarts.
-- **The engine image** is `MIRABASE_IMAGE` in `.env`. Unset, the Compose files start their own default: the published image of the release, pinned by digest. To run an image built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and start with `docker compose up -d --build --wait`. To run another published version, set `MIRABASE_IMAGE=ghcr.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (the digest from its release notes).
+- **The engine image** is `MIRABASE_IMAGE` in `.env`. Unset, the Compose files start their own default: the published image of the release, pinned by digest. To run an image built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and start with `docker compose up -d --build --wait`. To run another published version, set `MIRABASE_IMAGE=ghcr.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (the digest from its release notes). When a release's notes say "Also on Docker Hub", the same tag and digest can be pulled as `docker.io/mirabase/mirabase-engine`; otherwise pull from ghcr.io.
 - **TLS proxy ports**: `MIRABASE_HTTP_PORT` and `MIRABASE_HTTPS_PORT` in `.env` (80 and 443) are the host ports of the proxy below. Let's Encrypt must still reach ports 80 and 443 from the internet, so change them only when a router or firewall forwards those two ports to the new ones.
 - **Model servers on this machine** (Ollama, LM Studio, a local embedding server) are `http://host.docker.internal:<port>` from the engine. On Docker Desktop that reaches a server listening on `127.0.0.1`. **On Linux it does not**: the name is the address of Docker's bridge (usually `172.17.0.1`; `docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'` prints it), and a server that listens on `127.0.0.1` only, as Ollama does by default, refuses the connection. Make the server listen on that address: for Ollama set `OLLAMA_HOST=172.17.0.1` in its service (`systemctl edit ollama`, `Environment="OLLAMA_HOST=172.17.0.1"`, then `systemctl restart ollama`) and run `OLLAMA_HOST=172.17.0.1 ./scripts/self-host.sh models`. Do not use `0.0.0.0` unless a firewall closes the port to your network: Ollama has no authentication. `setup-models.sh` checks from inside the engine's container that it can reach Ollama before it writes anything. Ollama also needs a context of 16384 tokens or more, which is not its default on most machines: [Ollama](configuration.md#ollama) has the settings, and `setup-models.sh` checks it with one prompt of about 6,000 tokens.
 - **Root key file.** `.self-host/root-key.json` is the key as `bootstrap` printed it; `up` copies the address and the token into `.self-host/client.env` (rewritten on every `up`) for `client-env`. Both are readable only by you.
@@ -240,10 +240,10 @@ flowchart TB
   classDef accent fill:#e3e7ee,stroke:#27486f,stroke-width:2px,color:#141414
 ```
 
-Each release publishes the image as `ghcr.io/mirabase/mirabase-engine` (amd64 and arm64, signed; tags `X.Y.Z`, `X.Y`, `latest`); deploy by digest (on Compose, with `MIRABASE_IMAGE`: see "The engine image" above). The Helm chart and the AWS template name that image by default; to run an image you built, push it to a registry of your own and name it in the image settings below.
+Each release publishes the image as `ghcr.io/mirabase/mirabase-engine` (amd64 and arm64, signed; tags `X.Y.Z`, `X.Y`, `latest`), and, for clusters and networks that pull from Docker Hub, can copy the same digest under the same tags to `docker.io/mirabase/mirabase-engine`: the release notes say "Also on Docker Hub" when it did, and until then pull from ghcr.io. Deploy by digest (on Compose, with `MIRABASE_IMAGE`: see "The engine image" above). The Helm chart and the AWS template name that image by default; to run an image you built, push it to a registry of your own and name it in the image settings below.
 The image is published by `.github/workflows/release-image.yml` as part of a release.
 
-A self-hosted engine has no sign-up, accounts or billing; you manage access with API keys. For a console in the browser (files and their versions, memories and their sources, keys, the queue), run `mirabase web` on your machine ([docs/sdks.md, "The console"](sdks.md#the-console)). See [Open source and Mirabase Cloud](editions.md).
+A self-hosted engine has no sign-up, accounts or billing; you manage access with API keys. For a console in the browser (files and their versions, memories and their sources, agents, Spaces and keys, the queue), run `./scripts/self-host.sh console` in the checkout of the one-machine stack (`--starter` for the starter): it starts `mirabase web --open` with the deployment's address and root key, and needs the `mirabase` CLI (`brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli`). Anywhere else, run `mirabase web` in a shell that has `MIRABASE_API_URL` and `MIRABASE_API_KEY` ([docs/sdks.md, "The console"](sdks.md#the-console)). `./scripts/self-host.sh agent` connects an agent: its own key, limited to one Space, kept in `~/.config/mirabase/` ([MCP](mcp.md#give-the-agent-its-own-key)). A self-hosted install runs the optional layers Mirabase Cloud runs, so the console shows the same pages and panels ([Optional layers](configuration.md#optional-layers)). See [Open source and Mirabase Cloud](editions.md).
 
 ## Requirements
 
@@ -776,13 +776,19 @@ Request logs of the API are also kept in the database for
   in it (files, versions, memories, vectors and originals, the rest in the background). The text of search queries is
   kept in retrieval traces for `MIRABASE_DEVELOPER_TRACE_QUERY_RETENTION_DAYS` (the request log retention by default)
   and then cleared.
+- **History retention.** Finished job runs (each attempt of a background job) and retrieval traces are deleted after
+  `MIRABASE_HISTORY_RETENTION_DAYS` (default 90, 7 to 3650). A worker process deletes them in batches once an
+  hour, oldest first; the job itself, and a trace still cited by a stored artifact, stay. An invalid value stops
+  the worker at startup. It comes with two migrations: core/6 (`history-retention`, indexes and a column) is backward
+  compatible; core/7 (`job-run-retention`, which lets the sweep delete old job runs) is not, so the upgrade that
+  carries it is done with the engine stopped: stop the engine processes, migrate, then start the new version.
 - **Stored content and agents.** Files, saved pages and conversations in a Space can carry instructions aimed at the
   agents that read them, and what they say can become memory. [Security model](security-model.md) lists what the
   engine labels and checks, what it leaves to you, and the key and Space settings to use.
 
 ## Backups
 
-Back up PostgreSQL and the object store from the same point in time: on a single node, stop the engine processes while you take both. With `MIRABASE_CAPTURE_ORIGIN_STORE=l0` (the default) the originals of texts, URLs and conversations are on the engine's disk, under `MIRABASE_STORAGE_ROOT` (`/var/lib/mirabase` in the image): back that directory up at the same time. The vector index is derived data; a documented rebuild procedure is not available yet, so back it up as well. Keep `MIRABASE_OBJECT_STORE_KEY_SECRET` with your backups: object names are derived from it.
+Back up PostgreSQL and the object store from the same point in time: on a single node, stop the engine processes while you take both. With `MIRABASE_CAPTURE_ORIGIN_STORE=l0` (the default) the originals of texts, URLs and conversations are on the engine's disk, under `MIRABASE_STORAGE_ROOT` (`/var/lib/mirabase` in the image): back that directory up at the same time. The vector index is derived data: it is not part of a backup, and is rebuilt from the database after a restore ([Rebuild the vector index](operations.md#rebuild-the-vector-index)). Keep `MIRABASE_OBJECT_STORE_KEY_SECRET` with your backups: object names are derived from it.
 
 ### Starter and one-machine Compose
 
@@ -810,13 +816,22 @@ Files written after the backup are gone after a restore. Every volume is restore
 
 ### Kubernetes and AWS
 
-Use the snapshots of the services you run: the database (RDS snapshots or point-in-time recovery on AWS), the bucket (versioning, which the AWS template turns on), and the vector index. Keep the Secrets with them: `MIRABASE_OBJECT_STORE_KEY_SECRET` and `MIRABASE_ACCOUNT_MEMORY_KEY_SECRET` must be the ones the data was written with. To restore, scale the API and workers to zero, restore the database, the bucket and the vector index from the same point in time, then scale up again and check `/ready`.
+`scripts/self-host-k8s.sh` and `scripts/self-host-aws.sh` check, back up and restore those deployments, and rebuild the vector index after a restore; [Operations](operations.md) describes each step.
+
+```bash
+./scripts/self-host-k8s.sh backup -n mirabase                         # dump the database (engine stopped), copy the Secrets
+./scripts/self-host-k8s.sh restore backup/mirabase-k8s-… --yes        # restore in one transaction, then rebuild the index
+./scripts/self-host-aws.sh backup --stack mirabase                    # a manual database snapshot
+./scripts/self-host-aws.sh restore --stack mirabase --snapshot ID --yes   # swap in a restored database; nothing is deleted
+```
+
+Version the bucket (the AWS template does) and keep its history at least as long as your oldest backup: neither script copies the object store. Keep the Secrets with the backups: `MIRABASE_OBJECT_STORE_KEY_SECRET` and `MIRABASE_ACCOUNT_MEMORY_KEY_SECRET` must be the ones the data was written with.
 
 ## Upgrading
 
 1. Read the release's `CHANGELOG.md` entry, in particular "Breaking changes" and "Migrations".
 2. Pull the new image (or build it from the release tag).
-3. Stop the engine processes and take a [backup](#backups): the database, the object store, the vector index and the secrets. Keep it until the upgrade is verified.
+3. Stop the engine processes and take a [backup](#backups): the database, the object store and the secrets. Keep it until the upgrade is verified.
 4. Run the new version's migrations with the new image (`node dist/migrate.js`).
 5. Start the engine processes on the new image and check `/ready` before sending traffic.
 
@@ -826,6 +841,7 @@ On the starter and the one-machine Compose stack those steps are a few commands.
 ./scripts/self-host.sh backup                 # step 3 (add --starter for the starter)
 git fetch --tags && git checkout vX.Y.Z       # the Compose files and scripts of that release, which name its image
 ./scripts/self-host.sh init                   # one-machine stack: writes the files in .self-host/ a release adds, changes none
+./scripts/self-host.sh upgrade-env            # one-machine stack: adds the optional layers engine.env does not name; a line you set stays
 docker compose pull engine && docker compose up -d --wait     # steps 2, 4 and 5: the `migrate` service runs before the engine starts
 ./scripts/self-host.sh doctor
 ```

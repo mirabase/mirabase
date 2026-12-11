@@ -188,11 +188,13 @@ func TestAgentKeysIssuesAScopedKeyAndValidatesFirst(t *testing.T) {
 	srv := newConsoleServer(t, api.New(upstream.URL, "mb_live_root_token_0123456789"))
 
 	for name, body := range map[string]string{
-		"an unknown role": `{"name":"a","space_id":"col_1","role":"owner"}`,
-		"no role":         `{"name":"a","space_id":"col_1"}`,
-		"no Space":        `{"name":"a","role":"viewer"}`,
-		"a path as Space": `{"name":"a","space_id":"../x","role":"viewer"}`,
-		"no name":         `{"name":"  ","space_id":"col_1","role":"viewer"}`,
+		"an unknown role":  `{"name":"a","space_id":"col_1","role":"owner"}`,
+		"no role":          `{"name":"a","space_id":"col_1"}`,
+		"no Space":         `{"name":"a","role":"viewer"}`,
+		"a path as Space":  `{"name":"a","space_id":"../x","role":"viewer"}`,
+		"an empty list":    `{"name":"a","space_ids":[],"role":"viewer"}`,
+		"a path in a list": `{"name":"a","space_ids":["col_1","a/b"],"role":"editor_review"}`,
+		"no name":          `{"name":"  ","space_id":"col_1","role":"viewer"}`,
 	} {
 		if rec := request(srv, http.MethodPost, "/api/agent-keys", body, nil); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: status=%d, want 400", name, rec.Code)
@@ -219,6 +221,23 @@ func TestAgentKeysIssuesAScopedKeyAndValidatesFirst(t *testing.T) {
 	calls := f.calls
 	if len(calls) != 3 || !strings.HasPrefix(calls[0], "POST /v2/principals") || !strings.HasPrefix(calls[1], "PUT /v2/spaces/col_1/members/") || !strings.HasPrefix(calls[2], "POST /v2/api-keys") {
 		t.Fatalf("calls = %v", calls)
+	}
+
+	// Several Spaces in review mode: one proposal membership each and a key limited to the same list.
+	f.calls = nil
+	rec = request(srv, http.MethodPost, "/api/agent-keys", `{"name":"reviewed","space_ids":["col_1","col_2"],"role":"editor_review"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("issue for two Spaces: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	out = issuedAgentKey{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || strings.Join(out.SpaceIDs, ",") != "col_1,col_2" {
+		t.Fatalf("issue for two Spaces: %v %+v", err, out)
+	}
+	if got, _ := json.Marshal(f.bodies["PUT /v2/spaces/col_2/members/prn_1"]); string(got) != `{"role":"editor","write_mode":"proposal"}` {
+		t.Fatalf("membership body = %s", got)
+	}
+	if got, _ := json.Marshal(f.bodies["POST /v2/api-keys"]["allowed_space_ids"]); string(got) != `["col_1","col_2"]` {
+		t.Fatalf("allowed_space_ids = %s", got)
 	}
 
 	// Without a key nothing is attempted.

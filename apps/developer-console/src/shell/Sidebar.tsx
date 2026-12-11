@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import type { Session } from "../api.ts"
 import { useI18n } from "../i18n.ts"
 import { browserStorage } from "../mcp-toolsets.ts"
+import { useOpenReviews } from "../review-count.ts"
 import { GROUPS, ROUTES, type RoutePath } from "../routes.ts"
 import { SectionIcon } from "../ui.tsx"
 import {
@@ -125,6 +126,8 @@ export function Sidebar({ shell, routes, route, go, session, onSignOut, navRef }
 }) {
   const { t } = useI18n()
   const asideRef = useRef<HTMLElement>(null)
+  // Open proposals, once they have been read (`review-count.ts`); no number before that.
+  const openReviews = useOpenReviews()
   const drawerOpen = shell.mode === "drawer" && shell.open
   // Opened: focus goes to the page being shown, so the arrow keys and Tab start from where the person is.
   useEffect(() => {
@@ -173,7 +176,10 @@ export function Sidebar({ shell, routes, route, go, session, onSignOut, navRef }
                   shell.navigated()
                 }}
               >
-                {t(item.label)}
+                {t(edition.navLabels?.[item.path] ?? item.label)}
+                {item.path === "/reviews" && openReviews !== undefined && openReviews > 0 && (
+                  <span className="sidebar-count" aria-label={t("nav.reviewsOpen", { n: openReviews })}>{openReviews}</span>
+                )}
               </a>
             ))}
           </div>

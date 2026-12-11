@@ -588,14 +588,14 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 	case call == "POST /v2/principals":
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"id":"prn_1","kind":"agent"}`))
-	case call == "PUT /v2/spaces/col_1/members/prn_1":
+	case strings.HasPrefix(call, "PUT /v2/spaces/col_") && strings.HasSuffix(call, "/members/prn_1"):
 		_, _ = w.Write([]byte(`{"principal_id":"prn_1","role":"editor","write_mode":"direct"}`))
 	case call == "POST /v2/api-keys":
 		w.WriteHeader(f.keyCode)
 		_, _ = w.Write([]byte(f.keyBody))
 	case strings.HasPrefix(call, "DELETE /v2/api-keys/"):
 		_, _ = w.Write([]byte(`{"id":"key_1","revoked_at":"2026-12-09T00:00:00Z"}`))
-	case call == "DELETE /v2/spaces/col_1/members/prn_1":
+	case strings.HasPrefix(call, "DELETE /v2/spaces/col_") && strings.HasSuffix(call, "/members/prn_1"):
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -685,6 +685,70 @@ func TestKeyIssuanceStopsBeforeTheKeyWhenAnEarlierStepFails(t *testing.T) {
 	}
 }
 
+func TestReviewRoleWritesAProposalMembership(t *testing.T) {
+	f := &fakeEngine{keyCode: 201, keyBody: `{"id":"key_1","prefix":"mb_live_agentkey","token":"mb_live_agentkey_secret_01"}`}
+	code, out := issueThroughDashboard(t, f, `{"host":"cursor","role":"editor_review","space_id":"col_1"}`)
+	if code != http.StatusOK || out["issue_err"] != "" {
+		t.Fatalf("status=%d out=%v", code, out)
+	}
+	checks := map[string]string{
+		"POST /v2/principals":                `{"grant_capabilities":["knowledge:read","knowledge:write"],"kind":"agent"}`,
+		"PUT /v2/spaces/col_1/members/prn_1": `{"role":"editor","write_mode":"proposal"}`,
+	}
+	for call, wantBody := range checks {
+		got, _ := json.Marshal(f.bodies[call])
+		if string(got) != wantBody {
+			t.Errorf("%s body = %s, want %s", call, got, wantBody)
+		}
+	}
+}
+
+func TestKeyIssuanceForSeveralSpaces(t *testing.T) {
+	// One membership per Space, and a key limited to exactly those Spaces. `space_id` and a repeat are merged in.
+	f := &fakeEngine{keyCode: 201, keyBody: `{"id":"key_1","prefix":"mb_live_agentkey","token":"mb_live_agentkey_secret_01"}`}
+	code, out := issueThroughDashboard(t, f, `{"host":"cursor","role":"editor_review","space_ids":["col_a","col_b","col_a"]}`)
+	if code != http.StatusOK || out["issue_err"] != "" {
+		t.Fatalf("status=%d out=%v", code, out)
+	}
+	want := "POST /v2/principals, PUT /v2/spaces/col_a/members/prn_1, PUT /v2/spaces/col_b/members/prn_1, POST /v2/api-keys"
+	if strings.Join(f.calls, ", ") != want {
+		t.Fatalf("calls = %v", f.calls)
+	}
+	got, _ := json.Marshal(f.bodies["POST /v2/api-keys"])
+	if string(got) != `{"actor_id":"prn_1","allowed_space_ids":["col_a","col_b"],"grant_capabilities":["knowledge:read","knowledge:write"],"name":"cursor-agent"}` {
+		t.Fatalf("key body = %s", got)
+	}
+	issued, _ := out["issued_key"].(map[string]any)
+	ids, _ := json.Marshal(issued["space_ids"])
+	if string(ids) != `["col_a","col_b"]` || issued["space_id"] != "col_a" {
+		t.Fatalf("issued_key = %v", issued)
+	}
+
+	// The second membership is refused: the first is removed again and no key is issued.
+	f = &fakeEngine{keyCode: 201, keyBody: `{"id":"key_1","token":"t"}`, failPath: "PUT /v2/spaces/col_b/"}
+	_, out = issueThroughDashboard(t, f, `{"host":"cursor","role":"editor","space_ids":["col_a","col_b"]}`)
+	want = "POST /v2/principals, PUT /v2/spaces/col_a/members/prn_1, PUT /v2/spaces/col_b/members/prn_1, DELETE /v2/spaces/col_a/members/prn_1"
+	if strings.Join(f.calls, ", ") != want {
+		t.Fatalf("calls = %v", f.calls)
+	}
+	msg, _ := out["issue_err"].(string)
+	if out["issued_key"] != nil || !strings.Contains(msg, "col_b") || !strings.Contains(msg, "Its Space membership was removed") {
+		t.Fatalf("out = %v", out)
+	}
+
+	// The key is refused after two memberships: both are removed, newest first.
+	f = &fakeEngine{keyCode: 409, keyBody: `{"error":{"code":"tenant_limit_reached","message":"too many keys"}}`}
+	_, out = issueThroughDashboard(t, f, `{"host":"cursor","role":"editor","space_ids":["col_a","col_b"]}`)
+	want = "POST /v2/principals, PUT /v2/spaces/col_a/members/prn_1, PUT /v2/spaces/col_b/members/prn_1, POST /v2/api-keys, " +
+		"DELETE /v2/spaces/col_b/members/prn_1, DELETE /v2/spaces/col_a/members/prn_1"
+	if strings.Join(f.calls, ", ") != want {
+		t.Fatalf("calls = %v", f.calls)
+	}
+	if msg, _ := out["issue_err"].(string); !strings.Contains(msg, "Its Space memberships were removed") {
+		t.Fatalf("issue_err = %q", msg)
+	}
+}
+
 func TestConnectRefusesWhatItDoesNotKnow(t *testing.T) {
 	cases := []struct{ name, body string }{
 		{"an unknown host", `{"host":"../../etc"}`},
@@ -696,6 +760,8 @@ func TestConnectRefusesWhatItDoesNotKnow(t *testing.T) {
 		{"a Space id of dots", `{"host":"cursor","role":"viewer","space_id":".."}`},
 		{"a Space id with a query", `{"host":"cursor","role":"viewer","space_id":"col_1?x=1"}`},
 		{"a Space id with a space", `{"host":"cursor","role":"viewer","space_id":"col 1"}`},
+		{"a Space list with a path", `{"host":"cursor","role":"viewer","space_ids":["col_1","../api-keys"]}`},
+		{"a review role in capitals", `{"host":"cursor","role":"Editor_Review","space_id":"col_1"}`},
 		{"a key name that is too long", `{"host":"cursor","role":"viewer","space_id":"col_1","key_name":"` + strings.Repeat("n", 257) + `"}`},
 		{"unknown tools", `{"host":"cursor","tools":"everything"}`},
 		{"a key variable that is not a name", `{"host":"cursor","key_env":"A B"}`},
