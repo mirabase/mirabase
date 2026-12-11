@@ -76,6 +76,13 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 The first start pulls the engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one) and downloads a small embedding model once (610 MiB) at the same time, so search ranks by meaning without a key. Later starts take seconds. Before it downloads anything, the installer checks Docker, the port and the free disk; if the start fails, it runs `./scripts/self-host.sh doctor --starter`, which names the cause and the fix. Run the installer again after a fix: what is downloaded is kept.
 
+The engine image is also on Docker Hub, with the same digest: [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine). To run the starter with that image, run this in the `mirabase` directory:
+
+```bash
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3' >> .env
+docker compose -f compose.quickstart.yml up -d --wait
+```
+
 Then connect an agent and open the console, from the `mirabase` directory:
 
 ```bash
@@ -178,7 +185,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-The clone starts the same published image. To run the engine built from your checkout, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build` to the `up` line; the build takes about 6 to 15 minutes, depending on the machine and the network. When a release's notes say "Also on Docker Hub", the same image, with the same digest, can be pulled from there: set `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (the digest from the release notes).
+The clone starts the same published image. To run the engine built from your checkout, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build` to the `up` line; the build takes about 6 to 15 minutes, depending on the machine and the network. To pull the image from Docker Hub instead, set `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3` (as shown above).
 
 </details>
 

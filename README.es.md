@@ -78,6 +78,13 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 El primer inicio descarga la imagen del motor (unos 600 MB: un minuto con una conexión rápida, más con una lenta) y, una sola vez, un pequeño modelo de embeddings (610 MiB), de modo que la búsqueda ordena por significado sin ninguna clave. Los inicios posteriores tardan segundos. Antes de descargar nada, el instalador comprueba Docker, el puerto y el disco libre; si el arranque falla, ejecuta `./scripts/self-host.sh doctor --starter`, que indica la causa y la solución. Vuelve a ejecutar el instalador después de corregirlo: lo descargado se conserva.
 
+La imagen del motor también está en Docker Hub, con el mismo digest: [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine). Para iniciar el starter con esa imagen, ejecuta lo siguiente en el directorio `mirabase`:
+
+```bash
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3' >> .env
+docker compose -f compose.quickstart.yml up -d --wait
+```
+
 Después conecta un agente y abre la consola, desde el directorio `mirabase`:
 
 ```bash
@@ -180,7 +187,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-El clon inicia la misma imagen publicada. Para ejecutar el motor compilado desde tu copia local, define `MIRABASE_IMAGE=mirabase-engine:local` y añade `--build` a la línea `up`; la compilación tarda unos 6 a 15 minutos, según la máquina y la red. Cuando las notas de la versión dicen «Also on Docker Hub», la misma imagen, con el mismo digest, también se puede descargar de Docker Hub: define `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (el digest de las notas de la versión).
+El clon inicia la misma imagen publicada. Para ejecutar el motor compilado desde tu copia local, define `MIRABASE_IMAGE=mirabase-engine:local` y añade `--build` a la línea `up`; la compilación tarda unos 6 a 15 minutos, según la máquina y la red. Para descargar la imagen desde Docker Hub en su lugar, define `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3` (como se muestra arriba).
 
 </details>
 

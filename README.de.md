@@ -79,6 +79,13 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 Der erste Start lädt das Engine-Image (etwa 600 MB: bei einer schnellen Verbindung eine Minute, bei einer langsamen länger) und einmalig ein kleines Embedding-Modell (610 MiB), sodass die Suche ohne Schlüssel nach Bedeutung sortiert. Spätere Starts dauern Sekunden. Bevor es etwas herunterlädt, prüft das Installationsskript Docker, den Port und den freien Speicherplatz; schlägt der Start fehl, führt es `./scripts/self-host.sh doctor --starter` aus, das Ursache und Abhilfe nennt. Führe das Skript nach der Behebung erneut aus: Bereits Heruntergeladenes bleibt erhalten.
 
+Das Engine-Image liegt mit demselben Digest auch auf Docker Hub: [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine). Um den Starter mit diesem Image zu starten, führe im Verzeichnis `mirabase` Folgendes aus:
+
+```bash
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3' >> .env
+docker compose -f compose.quickstart.yml up -d --wait
+```
+
 Verbinde dann einen Agenten und öffne die Konsole, im Verzeichnis `mirabase`:
 
 ```bash
@@ -181,7 +188,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-Auch der Klon startet das veröffentlichte Image. Um die aus deinem Checkout gebaute Engine auszuführen, setze `MIRABASE_IMAGE=mirabase-engine:local` und hänge `--build` an die `up`-Zeile an; der Build dauert etwa 6 bis 15 Minuten, je nach Rechner und Netzwerk. Steht in den Release Notes „Also on Docker Hub“, lässt sich dasselbe Image mit demselben Digest auch von Docker Hub laden: setze `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (den Digest aus den Release Notes).
+Auch der Klon startet das veröffentlichte Image. Um die aus deinem Checkout gebaute Engine auszuführen, setze `MIRABASE_IMAGE=mirabase-engine:local` und hänge `--build` an die `up`-Zeile an; der Build dauert etwa 6 bis 15 Minuten, je nach Rechner und Netzwerk. Um das Image stattdessen von Docker Hub zu laden, setze `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3` (wie oben gezeigt).
 
 </details>
 

@@ -71,6 +71,13 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 首次启动会拉取引擎镜像（约 600 MB：网络快时约一分钟，网络慢时更久），同时下载一次小型嵌入模型（610 MiB），所以不配置密钥也能按语义检索。后续启动只需几秒。安装脚本在下载前先检查 Docker、端口和磁盘空间；启动失败时会运行 `./scripts/self-host.sh doctor --starter`，指出原因和修复方法。修复后重新运行安装脚本即可，已下载的内容不会重复下载。
 
+引擎镜像在 Docker Hub 上也有一份，摘要相同：[`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine)。要用这份镜像启动 starter，请在 `mirabase` 目录中运行：
+
+```bash
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3' >> .env
+docker compose -f compose.quickstart.yml up -d --wait
+```
+
 随后在 `mirabase` 目录中连接 Agent 并打开控制台：
 
 ```bash
@@ -171,7 +178,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-从克隆的仓库启动的也是同一个已发布镜像。要运行从本地源码构建的引擎，请设置 `MIRABASE_IMAGE=mirabase-engine:local`，并在 `up` 命令后加上 `--build`。构建约需 6 到 15 分钟，视机器和网络而定。发布说明中写有 “Also on Docker Hub” 时，同一个镜像（摘要相同）也可以从 Docker Hub 拉取：请设置 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…`（摘要见发布说明）。
+从克隆的仓库启动的也是同一个已发布镜像。要运行从本地源码构建的引擎，请设置 `MIRABASE_IMAGE=mirabase-engine:local`，并在 `up` 命令后加上 `--build`。构建约需 6 到 15 分钟，视机器和网络而定。要改从 Docker Hub 拉取镜像，请设置 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3`（做法见上文）。
 
 </details>
 

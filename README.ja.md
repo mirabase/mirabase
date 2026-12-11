@@ -77,6 +77,13 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 初回起動時にはエンジンイメージを取得し（約 600 MB：高速な回線なら約 1 分、遅い回線ではそれ以上）、小さな埋め込みモデル（610 MiB）を一度だけダウンロードするので、キーなしで意味による検索ができます。2 回目以降の起動は数秒です。インストーラーは何かをダウンロードする前に Docker、ポート、空きディスクを確認します。起動に失敗した場合は `./scripts/self-host.sh doctor --starter` を実行し、原因と対処を示します。対処したらインストーラーを再実行してください。ダウンロード済みのものはそのまま使われます。
 
+エンジンイメージは同じダイジェストで Docker Hub にも公開されています：[`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine)。このイメージでスターターを起動するには、`mirabase` ディレクトリで次を実行してください。
+
+```bash
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3' >> .env
+docker compose -f compose.quickstart.yml up -d --wait
+```
+
 続いて、`mirabase` ディレクトリでエージェントを接続し、コンソールを開きます。
 
 ```bash
@@ -179,7 +186,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-クローンから起動した場合も、同じ公開済みイメージが使われます。チェックアウトからビルドしたエンジンを動かすには、`MIRABASE_IMAGE=mirabase-engine:local` を設定し、`up` の行に `--build` を付けてください。ビルドにはマシンとネットワークにより約 6〜15 分かかります。リリースノートに「Also on Docker Hub」とある場合は、同じイメージを同じダイジェストで Docker Hub からも取得できます。`MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` を設定してください（ダイジェストはリリースノートにあります）。
+クローンから起動した場合も、同じ公開済みイメージが使われます。チェックアウトからビルドしたエンジンを動かすには、`MIRABASE_IMAGE=mirabase-engine:local` を設定し、`up` の行に `--build` を付けてください。ビルドにはマシンとネットワークにより約 6〜15 分かかります。代わりに Docker Hub からイメージを取得するには、`MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3` を設定してください（手順は上記のとおりです）。
 
 </details>
 

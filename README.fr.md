@@ -77,6 +77,13 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 Le premier démarrage récupère l'image du moteur (environ une minute, selon le réseau) et télécharge une seule fois un petit modèle d'embeddings (610 Mio), si bien que la recherche classe par le sens sans aucune clé. Les démarrages suivants prennent quelques secondes. Avant de télécharger quoi que ce soit, l'installateur vérifie Docker, le port et l'espace disque libre ; si le démarrage échoue, il lance `./scripts/self-host.sh doctor --starter`, qui indique la cause et la correction. Relancez l'installateur après la correction : ce qui est déjà téléchargé est conservé.
 
+L'image du moteur est aussi sur Docker Hub, avec le même digest : [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine). Pour démarrer le starter avec cette image, exécutez ce qui suit dans le répertoire `mirabase` :
+
+```bash
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3' >> .env
+docker compose -f compose.quickstart.yml up -d --wait
+```
+
 Connectez ensuite un agent et ouvrez la console, depuis le répertoire `mirabase` :
 
 ```bash
@@ -179,7 +186,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-Le clone démarre la même image publiée. Pour exécuter le moteur construit à partir de votre dépôt cloné, définissez `MIRABASE_IMAGE=mirabase-engine:local` et ajoutez `--build` à la ligne `up` ; la construction prend environ 6 à 15 minutes, selon la machine et le réseau. Quand les notes de version indiquent « Also on Docker Hub », la même image, avec le même digest, peut aussi être récupérée sur Docker Hub : définissez `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…` (le digest des notes de version).
+Le clone démarre la même image publiée. Pour exécuter le moteur construit à partir de votre dépôt cloné, définissez `MIRABASE_IMAGE=mirabase-engine:local` et ajoutez `--build` à la ligne `up` ; la construction prend environ 6 à 15 minutes, selon la machine et le réseau. Pour récupérer plutôt l'image depuis Docker Hub, définissez `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3` (comme indiqué plus haut).
 
 </details>
 

@@ -75,6 +75,13 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 처음 실행할 때 엔진 이미지를 가져오고(약 600 MB: 빠른 연결에서는 약 1분, 느린 연결에서는 더 오래 걸림) 작은 임베딩 모델(610 MiB)을 한 번 내려받으므로 키 없이도 의미 기반 검색이 됩니다. 이후 실행은 몇 초면 됩니다. 설치 스크립트는 무엇이든 내려받기 전에 Docker, 포트, 여유 디스크를 확인합니다. 시작에 실패하면 `./scripts/self-host.sh doctor --starter`를 실행해 원인과 해결 방법을 알려 줍니다. 문제를 고친 뒤 설치 스크립트를 다시 실행하세요. 이미 내려받은 것은 그대로 유지됩니다.
 
+엔진 이미지는 같은 다이제스트로 Docker Hub에도 있습니다: [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine). 이 이미지로 스타터를 시작하려면 `mirabase` 디렉터리에서 다음을 실행하세요.
+
+```bash
+echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3' >> .env
+docker compose -f compose.quickstart.yml up -d --wait
+```
+
 이어서 `mirabase` 디렉터리에서 에이전트를 연결하고 콘솔을 엽니다.
 
 ```bash
@@ -176,7 +183,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-클론에서 시작해도 같은 게시된 이미지를 사용합니다. 현재 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸립니다. 릴리스 노트에 "Also on Docker Hub"가 있으면 같은 이미지를 같은 다이제스트로 Docker Hub에서도 받을 수 있습니다. 그곳에서 받으려면 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z@sha256:…`을 설정하세요(다이제스트는 릴리스 노트에 있습니다).
+클론에서 시작해도 같은 게시된 이미지를 사용합니다. 현재 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸립니다. 대신 Docker Hub에서 이미지를 받으려면 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.3`을 설정하세요(방법은 위와 같습니다).
 
 </details>
 
