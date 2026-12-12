@@ -649,7 +649,7 @@ Consulta [docs/sdks.md](docs/sdks.md) para compilar los SDK y la CLI desde esta 
 
 <details><summary>Instalar la CLI</summary>
 
-La CLI `mirabase` monta y sincroniza un Space, y `mirabase web` sirve la consola en tu máquina ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` y un montaje escriben en una rama: main, y la búsqueda en main, muestran los cambios cuando fusionas la rama con `mirabase branch merge`. En macOS y Linux se instala con Homebrew o con npm:
+La CLI `mirabase` monta y sincroniza un Space, y `mirabase web` sirve la consola en tu máquina ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` y un montaje escriben en una rama; los cambios aparecen en main y en la búsqueda en main después de fusionar esa rama con `mirabase branch merge`. En macOS y Linux se instala con Homebrew o con npm:
 
 ```bash
 brew install mirabase/tap/mirabase

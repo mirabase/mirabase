@@ -130,7 +130,7 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # API URL 
 
 ### Mirabase Cloud を使う
 
-[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) は、同じエンジンと API をホスト型サービスとして提供します。[console.mirabase.io](https://console.mirabase.io) に GitHub またはメールで届くコードでサインインして API キーを作成します。MCP クライアントは `https://api.mirabase.io/mcp` に接続します。詳しくは [Mirabase Cloud](#mirabase-cloud) を参照してください。
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) は、同じエンジンと API をホスト型サービスとして提供します。[console.mirabase.io](https://console.mirabase.io) に GitHub アカウント、またはメールで届くコードでサインインし、API キーを作成します。MCP クライアントは `https://api.mirabase.io/mcp` に接続します。詳しくは [Mirabase Cloud](#mirabase-cloud) を参照してください。
 
 ### エージェントまたはコードを接続する
 
@@ -618,7 +618,7 @@ mirabase web --open
 
 ## Mirabase Cloud
 
-Mirabase Cloud は、同じエンジンと API をホスト型サービスとして [mirabase.io](https://mirabase.io) で提供しています。[console.mirabase.io](https://console.mirabase.io) に GitHub またはメールで届くコードでサインインして API キーを作成します。API は `https://api.mirabase.io` にあり、MCP クライアントは `https://api.mirabase.io/mcp` に接続します。
+Mirabase Cloud は、同じエンジンと API をホスト型サービスとして [mirabase.io](https://mirabase.io) で提供しています。[console.mirabase.io](https://console.mirabase.io) に GitHub アカウント、またはメールで届くコードでサインインし、API キーを作成します。API は `https://api.mirabase.io` にあり、MCP クライアントは `https://api.mirabase.io/mcp` に接続します。
 
 <details><summary>既定のアドレス、テレメトリ、データの移行</summary>
 
@@ -648,7 +648,7 @@ Mirabase Cloud は、同じエンジンと API をホスト型サービスとし
 
 <details><summary>CLI をインストールする</summary>
 
-`mirabase` CLI は Space のマウントと同期を行い、`mirabase web` はお使いのマシン上でコンソールを提供します（[docs/sdks.md](docs/sdks.md#cli)）。`mirabase sync` とマウントはブランチに書き込みます。main と main の検索に変更が現れるのは、`mirabase branch merge` でブランチをマージした後です。macOS と Linux では Homebrew か npm でインストールできます。
+`mirabase` CLI は Space のマウントと同期を行い、`mirabase web` はお使いのマシン上でコンソールを提供します（[docs/sdks.md](docs/sdks.md#cli)）。`mirabase sync` とマウントはブランチに書き込みます。変更が main と main での検索結果に反映されるのは、`mirabase branch merge` でそのブランチをマージした後です。macOS と Linux では Homebrew か npm でインストールできます。
 
 ```bash
 brew install mirabase/tap/mirabase

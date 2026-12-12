@@ -128,7 +128,7 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # API URL�
 
 ### Mirabase Cloud 사용하기
 
-[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)는 같은 엔진과 API를 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub 또는 이메일로 받은 코드로 로그인하고 API 키를 만드세요. MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다. 자세한 내용은 [Mirabase Cloud](#mirabase-cloud)를 참고하세요.
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)는 같은 엔진과 API를 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub 계정 또는 이메일로 받은 코드로 로그인하고 API 키를 만드세요. MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다. 자세한 내용은 [Mirabase Cloud](#mirabase-cloud)를 참고하세요.
 
 ### 에이전트나 코드 연결하기
 
@@ -615,7 +615,7 @@ mirabase web --open
 
 ## Mirabase Cloud
 
-Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에서 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub 또는 이메일로 받은 코드로 로그인하고 API 키를 만드세요. API 주소는 `https://api.mirabase.io`이고, MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다.
+Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에서 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub 계정 또는 이메일로 받은 코드로 로그인하고 API 키를 만드세요. API 주소는 `https://api.mirabase.io`이고, MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다.
 
 <details><summary>기본 주소, 텔레메트리, 데이터 이전</summary>
 

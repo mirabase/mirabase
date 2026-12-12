@@ -650,7 +650,7 @@ Wie du SDKs und CLI aus diesem Checkout baust, steht in [docs/sdks.md](docs/sdks
 
 <details><summary>CLI installieren</summary>
 
-Die `mirabase`-CLI bindet einen Space ein und synchronisiert ihn, und `mirabase web` stellt die Konsole auf dem eigenen Rechner bereit ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` und eine Einbindung schreiben in einen Branch: Main und die Suche auf Main zeigen die Änderungen erst, nachdem du ihn mit `mirabase branch merge` zusammengeführt hast. Unter macOS und Linux lässt sie sich mit Homebrew oder npm installieren:
+Die `mirabase`-CLI bindet einen Space ein und synchronisiert ihn, und `mirabase web` stellt die Konsole auf dem eigenen Rechner bereit ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` und ein eingebundener Space schreiben in einen Branch: Auf main und in der Suche auf main erscheinen die Änderungen erst, nachdem du den Branch mit `mirabase branch merge` zusammengeführt hast. Unter macOS und Linux lässt sich die CLI mit Homebrew oder npm installieren:
 
 ```bash
 brew install mirabase/tap/mirabase

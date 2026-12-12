@@ -194,6 +194,8 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 
 记忆是一条有范围、状态和来源的陈述：账户记忆、以 Entry 写入的记忆，或从 Entry 提炼出的事实。提炼出的事实不是 Entry，它的 id 也不是 Entry id；范围、状态和有效期见 [记忆模型](https://mirabase.io/zh/developers/memory#model)。
 
+写入记忆时不会与已有的记忆比对。两条互相矛盾的记忆（例如先要简短的英文回复、后要详细的中文回复）都会生效，也都可能进入上下文。要替换一条记忆，请用 `POST /v2/memories/{memory_id}/correct` 更正它：旧的陈述不再生效，由新的陈述取代。
+
 ### 提炼设置
 
 为 Space 设置长期提炼指引和自定义记忆类型。默认为空，提炼行为不变。仅 Space 所有者可设置，使用 `PATCH /v2/spaces/{space_id}` 的 `extraction` 字段：

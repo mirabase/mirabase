@@ -647,7 +647,7 @@ See [docs/sdks.md](docs/sdks.md) to build the SDKs and CLI from this checkout, a
 
 <details><summary>Install the CLI</summary>
 
-The `mirabase` CLI mounts and syncs a Space, and `mirabase web` serves the console on your machine ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` and a mount write to a branch: main, and search on main, show the changes after you merge it with `mirabase branch merge`. Install it with Homebrew or npm, on macOS and Linux:
+The `mirabase` CLI mounts and syncs a Space, and `mirabase web` serves the console on your machine ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` and a mount write to a branch, not to main: the changes appear on main, and in search on main, after you merge that branch with `mirabase branch merge`. Install the CLI with Homebrew or npm, on macOS and Linux:
 
 ```bash
 brew install mirabase/tap/mirabase

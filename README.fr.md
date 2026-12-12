@@ -50,7 +50,7 @@ Choisissez où faire tourner Mirabase, puis connectez votre agent ou votre code.
 
 | | Auto-hébergement | Mirabase Cloud |
 | --- | --- | --- |
-| Pour commencer | [Laisser votre agent faire l'installation](#laisser-votre-agent-faire-linstallation), ou [lancer le script d'installation](#lancer-le-script-dinstallation) | [Se connecter avec GitHub ou par e-mail](https://console.mirabase.io) et créer une clé d'API ([détails](#utiliser-mirabase-cloud)) |
+| Pour commencer | [Laisser votre agent faire l'installation](#laisser-votre-agent-faire-linstallation), ou [lancer le script d'installation](#lancer-le-script-dinstallation) | [Se connecter avec GitHub ou par e-mail](https://console.mirabase.io) et créer une clé API ([détails](#utiliser-mirabase-cloud)) |
 | Prérequis | Docker avec 6 Gio de mémoire et 12 Go d'espace disque libre | Un compte GitHub ou une adresse e-mail |
 | Modèles | La recherche fonctionne tout de suite. Les mémoires et les réponses nécessitent un modèle que vous configurez : une clé de fournisseur ou Ollama | Inclus |
 | Adresse de l'API | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
@@ -648,7 +648,7 @@ Voir [docs/sdks.md](docs/sdks.md) pour compiler les SDK et la CLI depuis ce dép
 
 <details><summary>Installer la CLI</summary>
 
-La CLI `mirabase` monte et synchronise un Space, et `mirabase web` sert la console sur votre machine ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` et un montage écrivent dans une branche : main, et la recherche sur main, montrent les changements une fois la branche fusionnée avec `mirabase branch merge`. Sous macOS et Linux, elle s'installe avec Homebrew ou npm :
+La CLI `mirabase` monte et synchronise un Space, et `mirabase web` sert la console sur votre machine ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` et un montage écrivent dans une branche ; les modifications apparaissent dans main et dans la recherche sur main une fois cette branche fusionnée avec `mirabase branch merge`. Sous macOS et Linux, installez la CLI avec Homebrew ou npm :
 
 ```bash
 brew install mirabase/tap/mirabase

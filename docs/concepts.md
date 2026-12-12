@@ -190,6 +190,8 @@ A write is committed before processing finishes. To wait for processing, send `P
 
 A memory is a statement with a scope, a status, and a source: an account memory, a memory written as an Entry, or a fact distilled from an Entry. A distilled fact is not an Entry, and its id is not an Entry id. For scopes, statuses, and validity, see [The memory model](https://mirabase.io/developers/memory#model).
 
+Writing a memory does not compare it with the memories already there. Two memories that contradict each other (a short English reply, then a long Chinese one) are both in effect, and both can reach context. To replace a memory, correct it with `POST /v2/memories/{memory_id}/correct`: the old statement stops being in effect and the new one takes its place.
+
 ### Extraction settings
 
 A Space can carry standing instructions for memory extraction and its own memory types. Nothing is set by default, and then extraction is unchanged. Only the Space owner sets them, with `PATCH /v2/spaces/{space_id}`:
