@@ -334,7 +334,7 @@ Stop the starter with `docker compose -f compose.quickstart.yml down` (add `-v` 
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.3` | [Go SDK](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.4` | [Go SDK](docs/sdks.md#go) |
 | CLI (macOS, Linux) | `brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 The clients read the address and key from `MIRABASE_API_URL` and `MIRABASE_API_KEY`, which the `eval` line in the [Quickstart](#quickstart) loads for the starter. Without `MIRABASE_API_URL` they connect to Mirabase Cloud, which needs a Mirabase Cloud key.

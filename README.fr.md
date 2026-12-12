@@ -335,7 +335,7 @@ Arrêtez le starter avec `docker compose -f compose.quickstart.yml down` (ajoute
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [SDK TypeScript](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [SDK Python](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.3` | [SDK Go](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.4` | [SDK Go](docs/sdks.md#go) |
 | CLI (macOS, Linux) | `brew install mirabase/tap/mirabase` ou `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 Les clients lisent l'adresse et la clé dans `MIRABASE_API_URL` et `MIRABASE_API_KEY` ; la ligne `eval` du [Démarrage rapide](#démarrage-rapide) les charge pour le starter. Sans `MIRABASE_API_URL`, ils se connectent à Mirabase Cloud et ont besoin d'une clé Mirabase Cloud.

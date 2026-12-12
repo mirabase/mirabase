@@ -327,7 +327,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.3` | [Go SDK](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.4` | [Go SDK](docs/sdks.md#go) |
 | CLI（macOS、Linux） | `brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 客户端从 `MIRABASE_API_URL` 和 `MIRABASE_API_KEY` 读取地址和密钥，[快速开始](#快速开始)中的 `eval` 命令会为入门环境加载这两个变量。未设置 `MIRABASE_API_URL` 时，客户端连接 Mirabase Cloud，此时需要 Mirabase Cloud 密钥。

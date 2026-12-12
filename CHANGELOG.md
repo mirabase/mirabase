@@ -23,6 +23,16 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+## [0.11.4] - 2026-12-12
+
+The all-in-one image also starts as an ordinary user, the integrations move to tar 8, and the engine gains a
+lifecycle registry, governance commands, lineage columns and storage reconciliation (with the migrations below).
+
+### Breaking changes
+
+Upgrading from 0.11.3 needs downtime: migrations core/7 and core/8 are not backward compatible. Stop the engine
+processes, run `node dist/migrate.js`, then start 0.11.4. Before core/8, run its read-only check (see Migrations).
+
 ### Migrations
 
 Migration core/5 (`extraction-settings`) adds a nullable `extraction_settings` column to `collections` and nullable `custom_type` and `custom_attributes` columns to `facts`. It is backward compatible: a rolling upgrade works, and `node dist/migrate.js` runs it.
@@ -38,6 +48,8 @@ Migrations core/9 (`capture-size-columns`: nullable `size_bytes` and `media_type
 Migration core/12 (`storage-usage-drift`) adds a table, `storage_usage_drift`, where the storage reconciliation records the differences it finds. It is backward compatible: a rolling upgrade works.
 
 Migration core/13 (`x6-lineage`) adds nullable columns: `document_hash`, `observation_id`, `span_method` and `run_id` to `memory_provenance`, and `processor_components` to `processing_runs`. It is backward compatible: a rolling upgrade works. Rows written before it keep NULLs, which every reader treats as before; `pnpm -C apps/mirabase-engine provenance-reconcile --tenant <id>` fills the provenance columns of older rows (dry-run unless `--apply`).
+
+Migration core/14 (`memory-transitions`) adds a table, `memory_transitions`, that records when a memory changes state, for reads at a point in time. It is backward compatible: a rolling upgrade works.
 
 ### Added
 

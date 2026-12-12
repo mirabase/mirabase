@@ -332,7 +332,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.3` | [Go SDK](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.4` | [Go SDK](docs/sdks.md#go) |
 | CLI(macOS, Linux) | `brew install mirabase/tap/mirabase` 또는 `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 클라이언트는 `MIRABASE_API_URL`과 `MIRABASE_API_KEY`에서 주소와 키를 읽습니다. 스타터의 값은 [빠른 시작](#빠른-시작)의 `eval` 줄로 불러옵니다. `MIRABASE_API_URL`이 없으면 Mirabase Cloud에 연결하며, 이때 Mirabase Cloud 키가 필요합니다.
