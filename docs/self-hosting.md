@@ -116,7 +116,7 @@ Starter data does not carry over as it is. The two stacks keep originals in diff
    archive=$(curl -fsS -X PUT "$MIRABASE_API_URL/v2/spaces/default/files?path=/transfer/export.tar" -H "$auth" \
      -H "Content-Type: application/x-tar" --data-binary @export.tar | jq -r .entry.id)
    ```
-4. Import it to the same paths and wait for the job. Check its `result` (`created`, `failed`, and `failures` by member index), then move `/transfer/export.tar` to the trash.
+4. Import it to the same paths and wait for the job. Check its `result` (`created`, `failed`, and `failures` by member index), then move `/transfer/export.tar` to the trash. The archive holds each file under `files/` at its full path in the Space, also when you exported only a folder (`path` on the export), and the import's `path` is put in front of each of those paths: import at `/` to restore the files at their paths. Importing an export of `/notes` at `/archive` writes `/archive/notes/…`.
    ```bash
    job=$(curl -fsS -X POST "$MIRABASE_API_URL/v2/spaces/default/imports" -H "$auth" -H "Content-Type: application/json" \
      -d "{\"source_entry_id\": \"$archive\", \"path\": \"/\"}" | jq -r .job_id)

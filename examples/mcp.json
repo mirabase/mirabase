@@ -3,7 +3,7 @@
     "mirabase": {
       "type": "http",
       "url": "http://127.0.0.1:4010/mcp",
-      "headers": { "Authorization": "Bearer ${MIRABASE_API_KEY}" }
+      "headers": { "Authorization": "Bearer ${AGENT_KEY}" }
     }
   }
 }

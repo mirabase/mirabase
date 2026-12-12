@@ -50,8 +50,8 @@ Mirabase を動かす場所を選び、エージェントかコードを接続�
 
 | | セルフホスト | Mirabase Cloud |
 | --- | --- | --- |
-| 始め方 | [エージェントにセットアップを任せる](#エージェントにセットアップを任せる)か、[インストーラーを実行する](#インストーラーを実行する) | [GitHub でログイン](https://console.mirabase.io)し、API キーを作成する（[詳細](#mirabase-cloud-を使う)） |
-| 必要なもの | メモリ 6 GiB と空きディスク 12 GB を使える Docker | GitHub アカウント |
+| 始め方 | [エージェントにセットアップを任せる](#エージェントにセットアップを任せる)か、[インストーラーを実行する](#インストーラーを実行する) | [GitHub またはメールでログイン](https://console.mirabase.io)し、API キーを作成する（[詳細](#mirabase-cloud-を使う)） |
+| 必要なもの | メモリ 6 GiB と空きディスク 12 GB を使える Docker | GitHub アカウントまたはメールアドレス |
 | モデル | 検索はすぐに使えます。メモリの抽出と回答には、自分で設定するモデル（プロバイダーのキーまたは Ollama）が必要です | 含まれています |
 | API のアドレス | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
 | 向いている用途 | 自分のマシンで Mirabase を試す。本番のデータは[デプロイ](#デプロイ)を参照 | サーバーを運用せずに Mirabase を使う |
@@ -130,7 +130,7 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # API URL 
 
 ### Mirabase Cloud を使う
 
-[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) は、同じエンジンと API をホスト型サービスとして提供します。[console.mirabase.io](https://console.mirabase.io) に GitHub でサインインして API キーを作成します。MCP クライアントは `https://api.mirabase.io/mcp` に接続します。詳しくは [Mirabase Cloud](#mirabase-cloud) を参照してください。
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) は、同じエンジンと API をホスト型サービスとして提供します。[console.mirabase.io](https://console.mirabase.io) に GitHub またはメールで届くコードでサインインして API キーを作成します。MCP クライアントは `https://api.mirabase.io/mcp` に接続します。詳しくは [Mirabase Cloud](#mirabase-cloud) を参照してください。
 
 ### エージェントまたはコードを接続する
 
@@ -618,7 +618,7 @@ mirabase web --open
 
 ## Mirabase Cloud
 
-Mirabase Cloud は、同じエンジンと API をホスト型サービスとして [mirabase.io](https://mirabase.io) で提供しています。[console.mirabase.io](https://console.mirabase.io) に GitHub でサインインして API キーを作成します。API は `https://api.mirabase.io` にあり、MCP クライアントは `https://api.mirabase.io/mcp` に接続します。
+Mirabase Cloud は、同じエンジンと API をホスト型サービスとして [mirabase.io](https://mirabase.io) で提供しています。[console.mirabase.io](https://console.mirabase.io) に GitHub またはメールで届くコードでサインインして API キーを作成します。API は `https://api.mirabase.io` にあり、MCP クライアントは `https://api.mirabase.io/mcp` に接続します。
 
 <details><summary>既定のアドレス、テレメトリ、データの移行</summary>
 
@@ -648,7 +648,7 @@ Mirabase Cloud は、同じエンジンと API をホスト型サービスとし
 
 <details><summary>CLI をインストールする</summary>
 
-`mirabase` CLI は Space のマウントと同期を行い、`mirabase web` はお使いのマシン上でコンソールを提供します（[docs/sdks.md](docs/sdks.md#cli)）。macOS と Linux では Homebrew か npm でインストールできます。
+`mirabase` CLI は Space のマウントと同期を行い、`mirabase web` はお使いのマシン上でコンソールを提供します（[docs/sdks.md](docs/sdks.md#cli)）。`mirabase sync` とマウントはブランチに書き込みます。main と main の検索に変更が現れるのは、`mirabase branch merge` でブランチをマージした後です。macOS と Linux では Homebrew か npm でインストールできます。
 
 ```bash
 brew install mirabase/tap/mirabase

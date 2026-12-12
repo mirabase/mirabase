@@ -8,25 +8,24 @@ EMBED_ALIAS=qwen3-embedding-0.6b
 OLLAMA_ADDRESS=127.0.0.1:11434
 
 start_bundled_embeddings() {
-  install -d -o node -g node -m 0750 "$DATA/models" "$DATA/ollama"
-  ln -sfn "$DATA/models" /models
-  MODEL_FILE=$MODEL_FILE MODEL_SOURCES=$MODEL_SOURCES MODEL_SHA256=$MODEL_SHA256 MODEL_BYTES=$MODEL_BYTES \
-    MODEL_URL=${MIRABASE_EMBED_MODEL_URL:-} FETCH_ALWAYS=1 \
-    su-exec node sh "$HERE/fetch-model.sh" >&2
+  mkdirs node 0750 "$DATA/models" "$DATA/ollama"
+  MODEL_DIR=$DATA/models MODEL_FILE=$MODEL_FILE MODEL_SOURCES=$MODEL_SOURCES MODEL_SHA256=$MODEL_SHA256 \
+    MODEL_BYTES=$MODEL_BYTES MODEL_URL=${MIRABASE_EMBED_MODEL_URL:-} FETCH_ALWAYS=1 \
+    run_as node sh "$HERE/fetch-model.sh" >&2
   OLLAMA_HOST=$OLLAMA_ADDRESS OLLAMA_MODELS=$DATA/ollama HOME=$DATA/ollama \
-    su-exec node ollama serve > "$DATA/ollama.log" 2>&1 &
+    run_as node ollama serve > "$DATA/ollama.log" 2>&1 &
   # shellcheck disable=SC2034 # read by start.sh, which sources this file
   ollama_pid=$!
   i=0
-  until OLLAMA_HOST=$OLLAMA_ADDRESS su-exec node ollama list > /dev/null 2>&1; do
+  until OLLAMA_HOST=$OLLAMA_ADDRESS run_as node ollama list > /dev/null 2>&1; do
     i=$((i + 1))
     [ "$i" -ge 60 ] && { log "the embedding model server did not start (see $DATA/ollama.log)"; exit 1; }
     sleep 1
   done
-  if ! OLLAMA_HOST=$OLLAMA_ADDRESS su-exec node ollama show "$EMBED_ALIAS" > /dev/null 2>&1; then
+  if ! OLLAMA_HOST=$OLLAMA_ADDRESS run_as node ollama show "$EMBED_ALIAS" > /dev/null 2>&1; then
     # shellcheck disable=SC2016 # expanded by the inner shell
-    su-exec node sh -c 'printf "FROM %s\n" "$1" > "$2"' sh "$DATA/models/$MODEL_FILE" "$DATA/ollama/Modelfile"
-    OLLAMA_HOST=$OLLAMA_ADDRESS HOME=$DATA/ollama su-exec node ollama create "$EMBED_ALIAS" -f "$DATA/ollama/Modelfile" > /dev/null 2>&1 \
+    run_as node sh -c 'printf "FROM %s\n" "$1" > "$2"' sh "$DATA/models/$MODEL_FILE" "$DATA/ollama/Modelfile"
+    OLLAMA_HOST=$OLLAMA_ADDRESS HOME=$DATA/ollama run_as node ollama create "$EMBED_ALIAS" -f "$DATA/ollama/Modelfile" > /dev/null 2>&1 \
       || { log "could not load the embedding model into Ollama (see $DATA/ollama.log)"; exit 1; }
   fi
   export MIRABASE_EMBEDDING=local

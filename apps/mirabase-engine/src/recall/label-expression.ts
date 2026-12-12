@@ -10,7 +10,7 @@
  *
  * Metadata lives in `entries.labels`, one `key=value` string per value. Range comparison reads the part after `=`:
  * - Numbers: plain decimals such as `-12` and `3.5` (no scientific notation, no `NaN`); other values are not compared.
- * - Dates: `YYYY-MM-DD` or an ISO 8601 instant; a value without a time zone is read as UTC,
+ * - Dates: `YYYY-MM-DD` or an ISO 8601 instant (`2026-11-17T08:00:00Z`); a value without a time zone is read as UTC,
  *   and unparsable values are not compared.
  * When a key has several values, one value inside the range is a match, as with `metadata`.
  *

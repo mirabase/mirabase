@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -66,6 +66,7 @@ describe("the write entrance of facts", () => {
 
   test("the listed direct writes keep away from a fact's status, except account memory", () => {
     for (const [file] of Object.entries(DIRECT_FACT_WRITES)) {
+      if (!existsSync(join(SRC, file))) continue // not in the open build
       const source = read(file)
       expect(/\bINSERT\s+INTO\s+facts\b/i.test(source) || /\bUPDATE\s+facts\b/i.test(source), file).toBe(true)
       if (file.startsWith("memory-store/") || file === "memory/facts.ts") continue
@@ -81,6 +82,7 @@ describe("the write entrance of facts", () => {
   test("every caller of ingestFacts is a known write path, so a new one is looked at", () => {
     const callers = files.filter((file) => file !== "memory/facts.ts" && /\bingestFacts\(/.test(read(file))).toSorted()
     // Each of these is gated by `ingestFacts`; the list is here so that a new write path shows up in review.
+    // The open build ships only some of them (the App line and the consolidation passes it alone runs stay inside).
     expect(callers).toEqual([
       "app/routes/fact-routes.ts",
       "cloud-api/forget-requests.ts",
@@ -92,6 +94,6 @@ describe("the write entrance of facts", () => {
       "consolidation/entry-distillation.ts",
       "consolidation/reflect.ts",
       "consolidation/source-profile-distill.ts",
-    ])
+    ].filter((file) => existsSync(join(SRC, file))))
   })
 })

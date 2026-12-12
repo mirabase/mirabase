@@ -68,7 +68,7 @@ Install it one of these ways:
 
 There is no Windows build; on Windows, `npx @mirabase/mcp install` connects agent hosts, and the SDKs work.
 
-It reads `MIRABASE_API_KEY` (required, except for `connect` and `completion`), `MIRABASE_API_URL` (Mirabase Cloud unless set), `MIRABASE_SPACE` and `MIRABASE_STATE_DIR`. With the engine's address and key loaded as above, sync a directory with the `default` Space. `sync` needs nothing else: it pulls the Space, then watches the directory and pushes your changes (`--once` stops after the first pass). It pushes to a branch, which it opens unless you pass `--branch`; the changes reach main when you merge that branch (below):
+It reads `MIRABASE_API_KEY` (required, except for `connect` and `completion`), `MIRABASE_API_URL` (Mirabase Cloud unless set), `MIRABASE_SPACE` and `MIRABASE_STATE_DIR`. With the engine's address and key loaded as above, sync a directory with the `default` Space. `sync` needs nothing else: it pulls the Space, then watches the directory and pushes your changes (`--once` stops after the first pass). It pushes to a branch, which it opens unless you pass `--branch`; the changes reach main when you merge that branch (below). Until then, reads and search on main, `context` and `answer` do not see them:
 
 ```bash
 mirabase sync ~/mirabase --space default
@@ -108,6 +108,8 @@ In the checkout of a one-machine stack no variable is needed. `./scripts/self-ho
 | Processing | The queue, and per Space how many files are queued, searchable, indexed or failed |
 
 These are the pages of the Mirabase Cloud console, from the same code. Billing needs accounts and is not part of the local console; Members takes the place of Team, and Connected agents lists the agents that use API keys, without the sign-in connections of Mirabase Cloud.
+
+The local console writes files with the key it holds: on the Files page, upload files, create a folder or edit a text file. The Mirabase Cloud console signs in with a session instead, and a console session cannot write files: write them with an API key, through the SDKs, the CLI, MCP or the REST API.
 
 What the console offers follows the key `mirabase web` holds. With an administrator key that is not narrowed (the root key, or a key whose principal has `tenant_admin`, that has `knowledge:manage`, and that is not limited to Spaces or to a metadata scope), every page is listed. With any other key, such as an agent's key, a key limited to some Spaces or a key without `knowledge:manage`, the console does not list Quickstart, API keys, Members, Connected agents and Request logs, and does not offer to issue keys or to connect an agent: the engine would refuse those requests with `403`. The engine decides what a key may do; the console only leaves out what would fail.
 

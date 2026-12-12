@@ -50,8 +50,8 @@ Choose where Mirabase runs, then connect your agent or your code.
 
 | | Self-host | Mirabase Cloud |
 | --- | --- | --- |
-| How to start | [Let your agent set it up](#let-your-agent-set-it-up), or [run the installer](#run-the-installer) | [Sign in with GitHub](https://console.mirabase.io) and create an API key ([details](#use-mirabase-cloud)) |
-| Needs | Docker with 6 GiB of memory and 12 GB of free disk | A GitHub account |
+| How to start | [Let your agent set it up](#let-your-agent-set-it-up), or [run the installer](#run-the-installer) | [Sign in with GitHub or email](https://console.mirabase.io) and create an API key ([details](#use-mirabase-cloud)) |
+| Needs | Docker with 6 GiB of memory and 12 GB of free disk | A GitHub account or an email address |
 | Models | Search works at once. Memories and answers need a model you set up: a provider key or Ollama | Included |
 | API address | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
 | Good for | Trying Mirabase on your machine; for real data, see [Deploy](#deploy) | Using Mirabase without running a server |
@@ -129,7 +129,7 @@ The first start downloads the embedding model (610 MiB) into the volume. No lang
 
 ### Use Mirabase Cloud
 
-[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) runs the same engine and API as a hosted service. Sign in with GitHub at [console.mirabase.io](https://console.mirabase.io) and create an API key. MCP clients connect to `https://api.mirabase.io/mcp`; see [Mirabase Cloud](#mirabase-cloud).
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) runs the same engine and API as a hosted service. Sign in at [console.mirabase.io](https://console.mirabase.io) with GitHub or with a code sent to your email, and create an API key. MCP clients connect to `https://api.mirabase.io/mcp`; see [Mirabase Cloud](#mirabase-cloud).
 
 ### Connect your agent or your code
 
@@ -617,7 +617,7 @@ All four deployment options use the same image and migrations, differing only in
 
 ## Mirabase Cloud
 
-Mirabase Cloud runs the same engine and API as a hosted service at [mirabase.io](https://mirabase.io). Sign in with GitHub at [console.mirabase.io](https://console.mirabase.io) and create an API key; the API is at `https://api.mirabase.io`, and MCP clients connect to `https://api.mirabase.io/mcp`.
+Mirabase Cloud runs the same engine and API as a hosted service at [mirabase.io](https://mirabase.io). Sign in at [console.mirabase.io](https://console.mirabase.io) with GitHub or with a code sent to your email, and create an API key; the API is at `https://api.mirabase.io`, and MCP clients connect to `https://api.mirabase.io/mcp`.
 
 <details><summary>Default address, telemetry and moving data</summary>
 
@@ -647,7 +647,7 @@ See [docs/sdks.md](docs/sdks.md) to build the SDKs and CLI from this checkout, a
 
 <details><summary>Install the CLI</summary>
 
-The `mirabase` CLI mounts and syncs a Space, and `mirabase web` serves the console on your machine ([docs/sdks.md](docs/sdks.md#cli)). Install it with Homebrew or npm, on macOS and Linux:
+The `mirabase` CLI mounts and syncs a Space, and `mirabase web` serves the console on your machine ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` and a mount write to a branch: main, and search on main, show the changes after you merge it with `mirabase branch merge`. Install it with Homebrew or npm, on macOS and Linux:
 
 ```bash
 brew install mirabase/tap/mirabase

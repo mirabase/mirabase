@@ -50,8 +50,8 @@ Wähle, wo Mirabase läuft, und verbinde dann deinen Agenten oder deinen Code.
 
 | | Selbst hosten | Mirabase Cloud |
 | --- | --- | --- |
-| So startest du | [Vom Agenten einrichten lassen](#vom-agenten-einrichten-lassen) oder [das Installationsskript ausführen](#installationsskript-ausführen) | [Mit GitHub anmelden](https://console.mirabase.io) und einen API-Schlüssel erstellen ([Details](#mirabase-cloud-verwenden)) |
-| Voraussetzungen | Docker mit 6 GiB Arbeitsspeicher und 12 GB freiem Speicherplatz | Ein GitHub-Konto |
+| So startest du | [Vom Agenten einrichten lassen](#vom-agenten-einrichten-lassen) oder [das Installationsskript ausführen](#installationsskript-ausführen) | [Mit GitHub oder E-Mail anmelden](https://console.mirabase.io) und einen API-Schlüssel erstellen ([Details](#mirabase-cloud-verwenden)) |
+| Voraussetzungen | Docker mit 6 GiB Arbeitsspeicher und 12 GB freiem Speicherplatz | Ein GitHub-Konto oder eine E-Mail-Adresse |
 | Modelle | Die Suche funktioniert sofort. Erinnerungen und Antworten brauchen ein Modell, das du selbst einrichtest: einen Anbieterschlüssel oder Ollama | Enthalten |
 | API-Adresse | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
 | Geeignet für | Mirabase auf deinem Rechner ausprobieren; für echte Daten siehe [Deployment](#deployment) | Mirabase ohne eigenen Server nutzen |
@@ -132,7 +132,7 @@ Beim ersten Start wird das Embedding-Modell (610 MiB) in das Volume heruntergela
 
 ### Mirabase Cloud verwenden
 
-[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) stellt dieselbe Engine und API als gehosteten Dienst bereit. Melde dich mit GitHub auf [console.mirabase.io](https://console.mirabase.io) an und erstelle einen API-Schlüssel. MCP-Clients verbinden sich mit `https://api.mirabase.io/mcp`; siehe [Mirabase Cloud](#mirabase-cloud).
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) stellt dieselbe Engine und API als gehosteten Dienst bereit. Melde dich auf [console.mirabase.io](https://console.mirabase.io) mit GitHub oder mit einem per E-Mail gesendeten Code an und erstelle einen API-Schlüssel. MCP-Clients verbinden sich mit `https://api.mirabase.io/mcp`; siehe [Mirabase Cloud](#mirabase-cloud).
 
 ### Agenten oder Code verbinden
 
@@ -620,7 +620,7 @@ Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie untersc
 
 ## Mirabase Cloud
 
-Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mirabase.io](https://mirabase.io). Melde dich mit GitHub auf [console.mirabase.io](https://console.mirabase.io) an und erstelle einen API-Schlüssel; die API liegt unter `https://api.mirabase.io`, und MCP-Clients verbinden sich mit `https://api.mirabase.io/mcp`.
+Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mirabase.io](https://mirabase.io). Melde dich auf [console.mirabase.io](https://console.mirabase.io) mit GitHub oder mit einem per E-Mail gesendeten Code an und erstelle einen API-Schlüssel; die API liegt unter `https://api.mirabase.io`, und MCP-Clients verbinden sich mit `https://api.mirabase.io/mcp`.
 
 <details><summary>Standardadresse, Telemetrie und Datenumzug</summary>
 
@@ -650,7 +650,7 @@ Wie du SDKs und CLI aus diesem Checkout baust, steht in [docs/sdks.md](docs/sdks
 
 <details><summary>CLI installieren</summary>
 
-Die `mirabase`-CLI bindet einen Space ein und synchronisiert ihn, und `mirabase web` stellt die Konsole auf dem eigenen Rechner bereit ([docs/sdks.md](docs/sdks.md#cli)). Unter macOS und Linux lässt sie sich mit Homebrew oder npm installieren:
+Die `mirabase`-CLI bindet einen Space ein und synchronisiert ihn, und `mirabase web` stellt die Konsole auf dem eigenen Rechner bereit ([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync` und eine Einbindung schreiben in einen Branch: Main und die Suche auf Main zeigen die Änderungen erst, nachdem du ihn mit `mirabase branch merge` zusammengeführt hast. Unter macOS und Linux lässt sie sich mit Homebrew oder npm installieren:
 
 ```bash
 brew install mirabase/tap/mirabase

@@ -26,6 +26,8 @@ Entry
 
 Space 是权限和路径的边界。每个账户有一个默认 Space，也可以用 `POST /v2/spaces` 创建更多 Space。成员、角色和文件树都按 Space 划分。
 
+凡是填 Space id 的地方都可以写 `default`：调用方看得到自己的默认 Space 时，它指那个 Space；否则调用方只能看到一个 Space 时（例如只限定一个 Space 的 Key，或只加入了一个 Space 的 Agent），`default` 就是那个 Space；其余情况返回 404 `not_found`，这时要传 Space id。
+
 一个账户可以有多个 Space（上限为 `tenant_spaces`，见 [限流与限额](https://mirabase.io/zh/developers/conventions#rate-limits)），因此可以为每个最终用户或每个项目分别创建一个。使用 `DELETE /v2/spaces/{space_id}` 删除 Space 会移除其中的全部数据且不可撤销。删除默认 Space 会返回 409 `default_space_protected`。
 
 <!-- switch:hosted -->
@@ -185,7 +187,7 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 | `indexed` | 处理完成 | 全文检索、向量检索和重排检索 |
 | `failed` | 处理失败，字节仍可读 | 读取原件，或调用 `reprocess` |
 
-写入在处理完成之前就已提交。需要等待处理完成时，在写入请求中传入 `Prefer: wait=N`（见 `PUT /v2/spaces/{space_id}/files`）。
+写入在处理完成之前就已提交。需要等待处理完成时，在写入请求中传入 `Prefer: wait=N`（见 `PUT /v2/spaces/{space_id}/files`）。`N` 最多 10 秒；对话 `ingest` 带 `for=memories` 时最多 30 秒；超出返回 `422 validation_error`（见 [Waiting for processing](../api.md#waiting-for-processing)）。
 
 <a id="memory"></a>
 ## 记忆

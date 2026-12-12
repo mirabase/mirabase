@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import { edition } from "#edition"
 import type { Api, Limit, Space, UsageFigure, UsageHistoryGroup, UsageHistoryRow } from "../api.ts"
+import { readBilling } from "../billing-gate.ts"
 import { lookup, useI18n } from "../i18n.ts"
 import { keptRead, keptWrite } from "../kept.ts"
 import { formatFigure } from "../snippets.ts"
@@ -169,11 +170,11 @@ export function Usage({ api, manages }: {
     // A self-hosted engine has neither milestones nor a balance: nothing to ask, and no plan to write.
     if (local) return
     let current = true
-    void Promise.allSettled([api.onboarding(), api.billingBalance()]).then(([onboarding, balance]) => {
+    void Promise.all([api.onboarding().catch(() => undefined), readBilling(api)]).then(([onboarding, billing]) => {
       if (!current) return
       const next: UsageHead = {
-        plan: onboarding.status === "fulfilled" ? onboarding.value.plan : undefined,
-        prepaid: balance.status === "fulfilled" && balance.value.billing === "prepaid",
+        plan: onboarding?.plan,
+        prepaid: billing.state === "ok" && billing.balance.billing === "prepaid",
       }
       keptWrite(HEAD_KEY, next)
       setHead(next)

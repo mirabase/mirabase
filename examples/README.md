@@ -14,7 +14,9 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 To work on Mirabase itself, use the source stack instead (`pnpm install`, then `pnpm dev:stack` and `eval "$(scripts/dev/stack.sh env)"`, on `http://127.0.0.1:4379`); [Projects](#projects) lists the `.env.dev` step it needs first.
 
 The projects' `.env.example` files point at the starter (`http://127.0.0.1:4010`); with the source stack, change
-`MIRABASE_API_URL` to `http://127.0.0.1:4379`.
+`MIRABASE_API_URL` to `http://127.0.0.1:4379`. If the starter runs on another port (`MIRABASE_PORT`) or under another
+Compose project name (`docker compose -p <name>`), put the address the `eval` line set (`echo "$MIRABASE_API_URL"`) in `MIRABASE_API_URL` of each
+project's `.env`, and pass the same `-p <name>` to every `docker compose` command on this page.
 
 ## Quickstart scripts
 
@@ -23,7 +25,7 @@ The projects' `.env.example` files point at the starter (`http://127.0.0.1:4010`
 | `quickstart.sh` | The whole quickstart with curl and jq: versions, diff, revert, a branch merged into main, search, answer (`bash examples/quickstart.sh`; without an LLM the answer step prints `answer_not_configured`) |
 | `quickstart.mjs` | Write, conditional edit, revert and search with the TypeScript SDK (`npm install --prefix examples --no-save --no-package-lock @mirabase/sdk`, then `node examples/quickstart.mjs`; without that package it uses the SDK built from this checkout) |
 | `quickstart.py` | The same with the Python SDK (`pip install mirabase && python3 examples/quickstart.py`) |
-| `mcp.json` | An MCP client configuration for the starter (`http://127.0.0.1:4010`; use `4379` for the source stack) |
+| `mcp.json` | An MCP client configuration for the starter (`http://127.0.0.1:4010`; use `4379` for the source stack). It reads the agent's own key from `AGENT_KEY`, never the root key: `./scripts/self-host.sh agent --starter` issues one ([MCP](../docs/mcp.md#give-the-agent-its-own-key)) |
 
 ## Projects
 
@@ -63,7 +65,8 @@ If you already have a `.env.dev`, the first line leaves it alone: add the lines 
 to it yourself, or keep your own model settings.
 
 Then in each example: `cp .env.example .env`, put in `MIRABASE_API_URL` and `MIRABASE_API_KEY` from your shell, and
-run its command.
+run its command. `mcp-setup` configures MCP clients, so it takes the agent's own key in `AGENT_KEY` instead of the root
+key.
 Each example works in a Space of its own, so your default Space stays as it was (the MCP smoke test writes one file
 to the default Space). The Python examples need [uv](https://docs.astral.sh/uv/).
 

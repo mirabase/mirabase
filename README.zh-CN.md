@@ -50,8 +50,8 @@
 
 | | 自托管 | Mirabase Cloud |
 | --- | --- | --- |
-| 怎么开始 | [让 Agent 帮你完成配置](#让-agent-帮你完成配置)，或[运行安装脚本](#运行安装脚本) | [用 GitHub 登录](https://console.mirabase.io)，创建 API 密钥（[详情](#使用-mirabase-cloud)） |
-| 需要 | 为 Docker 分配 6 GiB 内存，留出 12 GB 可用磁盘 | GitHub 账号 |
+| 怎么开始 | [让 Agent 帮你完成配置](#让-agent-帮你完成配置)，或[运行安装脚本](#运行安装脚本) | [用 GitHub 或邮箱登录](https://console.mirabase.io)，创建 API 密钥（[详情](#使用-mirabase-cloud)） |
+| 需要 | 为 Docker 分配 6 GiB 内存，留出 12 GB 可用磁盘 | GitHub 账号或邮箱 |
 | 模型 | 检索可直接使用。提取记忆和回答需要你自己配置模型：提供商密钥或 Ollama | 已包含 |
 | API 地址 | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
 | 适合 | 在本机试用 Mirabase。真实数据请看[部署](#部署) | 不自建服务器，直接使用 |
@@ -124,7 +124,7 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # 加载 A
 
 ### 使用 Mirabase Cloud
 
-[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) 以托管服务的形式提供相同的引擎和 API。在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 登录并创建 API 密钥。MCP 客户端连接 `https://api.mirabase.io/mcp`，详见 [Mirabase Cloud](#mirabase-cloud)。
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss) 以托管服务的形式提供相同的引擎和 API。在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 或邮箱验证码登录并创建 API 密钥。MCP 客户端连接 `https://api.mirabase.io/mcp`，详见 [Mirabase Cloud](#mirabase-cloud)。
 
 ### 接入 Agent 或代码
 
@@ -610,7 +610,7 @@ mirabase web --open
 
 ## Mirabase Cloud
 
-Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式提供相同的引擎和 API。在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 登录并创建 API 密钥。API 地址为 `https://api.mirabase.io`，MCP 客户端则连接 `https://api.mirabase.io/mcp`。
+Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式提供相同的引擎和 API。在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 或邮箱验证码登录并创建 API 密钥。API 地址为 `https://api.mirabase.io`，MCP 客户端则连接 `https://api.mirabase.io/mcp`。
 
 <details><summary>默认地址、遥测与数据迁移</summary>
 
@@ -640,7 +640,7 @@ Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式�
 
 <details><summary>安装 CLI</summary>
 
-`mirabase` CLI 可以挂载和同步 Space，`mirabase web` 则在本机提供控制台（[docs/sdks.md](docs/sdks.md#cli)）。在 macOS 和 Linux 上可用 Homebrew 或 npm 安装：
+`mirabase` CLI 可以挂载和同步 Space，`mirabase web` 则在本机提供控制台（[docs/sdks.md](docs/sdks.md#cli)）。`mirabase sync` 和挂载写入的是分支：用 `mirabase branch merge` 合并分支之后，main 和 main 上的检索才看得到这些改动。在 macOS 和 Linux 上可用 Homebrew 或 npm 安装：
 
 ```bash
 brew install mirabase/tap/mirabase

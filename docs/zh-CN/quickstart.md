@@ -50,13 +50,14 @@ flowchart TB
 | 托管版 · SDK | `npm install @mirabase/sdk` 或 `pip install mirabase` | `https://api.mirabase.io` | 在应用代码中调用，不运维服务器 |
 | 托管版 · MCP | `npx @mirabase/mcp install` | `https://api.mirabase.io/mcp` | 在 Claude Code、Codex、Cursor 等 Agent 中使用 |
 | 自部署 · 安装脚本 | `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh \| sh` | `http://127.0.0.1:4010` | 数据留在本机；需要 Docker |
-| 自部署 · 容器镜像 | 在克隆的仓库中运行 `docker compose -f compose.quickstart.yml up -d --wait` | `http://127.0.0.1:4010` | 修改代码，或用 Kubernetes、AWS 部署，见 [部署方式](self-hosting-overview.md#deploy) |
+| 自部署 · 容器镜像 | 在克隆的仓库中运行 `docker compose -f compose.quickstart.yml up -d --wait` | `http://127.0.0.1:4010` | 在一台机器上从克隆的仓库试用，例如修改代码 |
+| 自部署 · 服务器或集群 | 单台服务器上的 Docker Compose、Helm Chart 或 AWS 模板 | 你的服务器地址 | 存放真实数据的部署，见 [部署方式](self-hosting-overview.md#deploy) |
 | 两者通用 · CLI | `brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli` | `MIRABASE_API_URL` | 在终端中读取、同步文件；默认连接托管版 |
 
 <!-- switch:hosted -->
 **托管版（Mirabase Cloud）**
 
-1. 在 [控制台](https://console.mirabase.io) 用 GitHub 登录，创建 API Key，存入 `MIRABASE_API_KEY`。
+1. 在 [控制台](https://console.mirabase.io) 用 GitHub 或邮箱验证码登录，创建 API Key，存入 `MIRABASE_API_KEY`。
 2. 安装 SDK 或连接 MCP。默认地址就是托管版，无需设置。
 
 <!-- switch:self-hosted -->
@@ -78,10 +79,10 @@ flowchart TB
 <!-- switch:hosted -->
 **托管版（Mirabase Cloud）**
 
-**创建账户和 API Key。** 打开 [控制台](https://console.mirabase.io)，登录并接受条款，然后在 API Key 页面创建一个 Key。控制台仅显示一次密钥明文，需要立即保存。首次登录会自动创建你的账户和默认 Space。
+**创建账户和 API Key。** 打开 [控制台](https://console.mirabase.io)，登录并接受条款，然后在 API Key 页面创建一个 Key。控制台仅显示一次密钥明文，需要立即保存。首次登录会自动创建你的账户和默认 Space。控制台可以查看文件和记忆、管理 Key 和访问权限，但控制台会话不能写入文件：写入文件请用 API Key，通过 SDK、CLI、MCP 或 REST API。
 
 > [!NOTE]
-> 注册为自助开通：使用 GitHub 登录后，账户当场开通，使用 `free` 套餐（1 GiB 存储，每月 1 万次写入和 100 万模型 token，读请求每分钟 120 次、写请求每分钟 60 次，均为整个账户合计）。目前仅支持 GitHub 登录。注册受容量限制：每日新账户配额用尽或注册暂时关闭时，无法创建新账户，控制台会显示原因。
+> 注册为自助开通：使用 GitHub 或发到邮箱的一次性验证码登录后，账户当场开通，使用 `free` 套餐（1 GiB 存储，每月 1 万次写入和 100 万模型 token，读请求每分钟 120 次、写请求每分钟 60 次，均为整个账户合计）。无需审批。注册受容量限制：每日新账户配额用尽或注册暂时关闭时，无法创建新账户，控制台会显示原因。
 
 <!-- switch:self-hosted -->
 **自部署**
@@ -198,7 +199,7 @@ print(me["effective_capabilities"])
 <a id="write-file"></a>
 ## 第 1 步：写入文件
 
-`PUT /v2/spaces/{space_id}/files` 的请求体就是文件内容，无需预先创建上级目录。`default` 表示你的默认 Space。响应返回时写入已提交，立即可读。示例让响应最多等待 10 秒，直到文件完成索引，后两步即可使用它；等待超时不是错误，写入照常提交。
+`PUT /v2/spaces/{space_id}/files` 的请求体就是文件内容，无需预先创建上级目录。`default` 表示你的默认 Space（Key 只限定一个 Space 时，`default` 就是那个 Space）。响应返回时写入已提交，立即可读。示例让响应最多等待 10 秒，直到文件完成索引，后两步即可使用它；等待超时不是错误，写入照常提交。
 
 <!-- code: 写入 /notes/launch.md -->
 

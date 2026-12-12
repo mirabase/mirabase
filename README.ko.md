@@ -50,8 +50,8 @@ Mirabase를 어디서 실행할지 고른 뒤 에이전트나 코드를 연결�
 
 | | 셀프 호스팅 | Mirabase Cloud |
 | --- | --- | --- |
-| 시작 방법 | [에이전트에게 설정 맡기기](#에이전트에게-설정-맡기기) 또는 [설치 스크립트 실행하기](#설치-스크립트-실행하기) | [GitHub로 로그인](https://console.mirabase.io)하고 API 키 만들기([자세히](#mirabase-cloud-사용하기)) |
-| 필요한 것 | 메모리 6 GiB와 여유 디스크 12 GB를 갖춘 Docker | GitHub 계정 |
+| 시작 방법 | [에이전트에게 설정 맡기기](#에이전트에게-설정-맡기기) 또는 [설치 스크립트 실행하기](#설치-스크립트-실행하기) | [GitHub 또는 이메일로 로그인](https://console.mirabase.io)하고 API 키 만들기([자세히](#mirabase-cloud-사용하기)) |
+| 필요한 것 | 메모리 6 GiB와 여유 디스크 12 GB를 갖춘 Docker | GitHub 계정 또는 이메일 주소 |
 | 모델 | 검색은 바로 동작합니다. 메모리 추출과 답변에는 직접 설정하는 모델(제공업체 키 또는 Ollama)이 필요합니다 | 포함 |
 | API 주소 | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
 | 적합한 용도 | 내 머신에서 Mirabase 시험해 보기; 실제 데이터는 [배포](#배포) 참고 | 서버를 운영하지 않고 Mirabase 사용하기 |
@@ -128,7 +128,7 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # API URL�
 
 ### Mirabase Cloud 사용하기
 
-[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)는 같은 엔진과 API를 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub로 로그인하고 API 키를 만드세요. MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다. 자세한 내용은 [Mirabase Cloud](#mirabase-cloud)를 참고하세요.
+[Mirabase Cloud](https://mirabase.io/?utm_source=github&utm_medium=readme&utm_campaign=oss)는 같은 엔진과 API를 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub 또는 이메일로 받은 코드로 로그인하고 API 키를 만드세요. MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다. 자세한 내용은 [Mirabase Cloud](#mirabase-cloud)를 참고하세요.
 
 ### 에이전트나 코드 연결하기
 
@@ -615,7 +615,7 @@ mirabase web --open
 
 ## Mirabase Cloud
 
-Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에서 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub로 로그인하고 API 키를 만드세요. API 주소는 `https://api.mirabase.io`이고, MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다.
+Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에서 호스팅 서비스로 제공합니다. [console.mirabase.io](https://console.mirabase.io)에서 GitHub 또는 이메일로 받은 코드로 로그인하고 API 키를 만드세요. API 주소는 `https://api.mirabase.io`이고, MCP 클라이언트는 `https://api.mirabase.io/mcp`에 연결합니다.
 
 <details><summary>기본 주소, 텔레메트리, 데이터 이전</summary>
 
@@ -645,7 +645,7 @@ Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에�
 
 <details><summary>CLI 설치하기</summary>
 
-`mirabase` CLI는 Space를 마운트하고 동기화하며, `mirabase web`은 사용자의 컴퓨터에서 콘솔을 제공합니다([docs/sdks.md](docs/sdks.md#cli)). macOS와 Linux에서는 Homebrew나 npm으로 설치합니다.
+`mirabase` CLI는 Space를 마운트하고 동기화하며, `mirabase web`은 사용자의 컴퓨터에서 콘솔을 제공합니다([docs/sdks.md](docs/sdks.md#cli)). `mirabase sync`와 마운트는 브랜치에 씁니다. main과 main 검색에는 `mirabase branch merge`로 브랜치를 병합한 뒤에 변경이 나타납니다. macOS와 Linux에서는 Homebrew나 npm으로 설치합니다.
 
 ```bash
 brew install mirabase/tap/mirabase

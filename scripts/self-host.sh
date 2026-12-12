@@ -20,7 +20,12 @@
 #                                        # (--name NAME, --space SPACE, --read-only)
 #
 # `doctor`, `backup`, `restore`, `console` and `agent` take `--starter` to act on the starter (compose.quickstart.yml)
-# instead.
+# instead. Every command also takes these two options (setup-models.sh reads the same project name and port):
+#   -p, --project-name NAME   the Compose project, when the stack runs under another name than mirabase (the starter:
+#                             mirabase-quickstart); as `docker compose -p NAME`, and COMPOSE_PROJECT_NAME in the shell
+#                             or in .env works too
+#   --port PORT               the API port published on this machine, as MIRABASE_PORT in the shell or in .env; `agent`
+#                             and `console` then use http://127.0.0.1:PORT
 #
 # `init` never overwrites an existing file: the secrets must stay the same for the life of the data. In particular
 # MIRABASE_OBJECT_STORE_KEY_SECRET derives object names, so a new one would orphan every stored file. Model settings
@@ -689,8 +694,10 @@ load_root_key() {
   case "$lines" in
     *MIRABASE_API_KEY=*) eval "$lines" ;;
     *) die "no root key to read: is the $([ "$STACK" = starter ] && echo starter || echo stack) running? \
-'./scripts/self-host.sh doctor$([ "$STACK" = starter ] && echo " --starter")' says what is wrong" ;;
+'./scripts/self-host.sh doctor$([ "$STACK" = starter ] && echo " --starter")$OPTIONS_TEXT' says what is wrong" ;;
   esac
+  # --port names the published port: it wins over the address the stack reports.
+  [ -z "$PORT_ARG" ] || MIRABASE_API_URL="http://127.0.0.1:$PORT_ARG"
 }
 
 CLI_INSTALL="'brew install mirabase/tap/mirabase' or 'npm install -g @mirabase/cli'"
@@ -739,7 +746,7 @@ agent() {
       --name) i=$((i + 1)); name=${ARGS[$i]:-} ;;
       --space) i=$((i + 1)); space=${ARGS[$i]:-} ;;
       --read-only) access="read" ;;
-      *) die "usage: scripts/self-host.sh agent [--starter] [--name NAME] [--space SPACE] [--read-only]" ;;
+      *) die "usage: scripts/self-host.sh agent [--starter] [-p NAME] [--port PORT] [--name NAME] [--space SPACE] [--read-only]" ;;
     esac
     i=$((i + 1))
   done
@@ -1268,10 +1275,23 @@ COMMAND=${1:-}
 [ $# -eq 0 ] || shift
 ARGS=()
 DOCTOR_DEEP=no
-for arg in "$@"; do
-  if [ "$arg" = --starter ]; then STACK=starter
-  elif [ "$COMMAND" = doctor ] && [ "$arg" = --deep ]; then DOCTOR_DEEP=yes
-  else ARGS+=("$arg"); fi
+PORT_ARG=""
+OPTIONS_TEXT=""   # -p and --port as given, for the commands this script suggests
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --starter) STACK=starter; shift ;;
+    -p|--project-name)
+      [ -n "${2:-}" ] || die "$1 takes the Compose project's name"
+      export COMPOSE_PROJECT_NAME=$2; OPTIONS_TEXT="$OPTIONS_TEXT -p $2"; shift 2 ;;
+    --port)
+      case "${2:-}" in ''|*[!0-9]*) die "--port takes a port number, not '${2:-}'" ;; esac
+      [ "$2" -ge 1 ] && [ "$2" -le 65535 ] || die "--port takes a port number from 1 to 65535, not '$2'"
+      PORT_ARG=$2; export MIRABASE_PORT=$2; SHELL_PORT=$2; API_PORT=$2; OPTIONS_TEXT="$OPTIONS_TEXT --port $2"; shift 2 ;;
+    *)
+      if [ "$COMMAND" = doctor ] && [ "$1" = --deep ]; then DOCTOR_DEEP=yes
+      else ARGS+=("$1"); fi
+      shift ;;
+  esac
 done
 
 case "$COMMAND" in
@@ -1288,6 +1308,6 @@ case "$COMMAND" in
   console) console ${ARGS[@]+"${ARGS[@]}"} ;;
   agent) agent ;;
   upgrade-env) upgrade_env ;;
-  -h|--help|"") sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|"") sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "usage: scripts/self-host.sh [up|console|agent|models|doctor|backup|restore|reindex|init|upgrade-env|rotate-certs|env|client-env]" ;;
 esac

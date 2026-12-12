@@ -48,6 +48,15 @@ export function handlerRouteOf(context: Context): string | undefined {
   return undefined
 }
 
+/**
+ * Whether the request carried a bearer credential at all; only the kind is logged, never the value. The ops alarm on
+ * 401s leaves out credential-less MCP calls (`credentials: "none"`): an MCP client's first request carries nothing on
+ * purpose and starts OAuth on the 401, so directory probes would otherwise page the operator.
+ */
+export function requestCredentials(authorization: string | undefined): "bearer" | "none" {
+  return authorization !== undefined && authorization.trim() !== "" ? "bearer" : "none"
+}
+
 export function requestObservability(
   tenant: string,
   meter?: RequestMeter,
@@ -117,6 +126,7 @@ export function requestObservability(
       route,
       method: context.req.method,
       status,
+      credentials: requestCredentials(context.req.header("authorization")),
       duration_ms: Math.round(durationMs),
       ...(phaseFields === undefined ? {} : { phases: phaseFields }),
       ...(cfRay !== undefined && CF_RAY.test(cfRay) ? { cf_ray: cfRay } : {}),

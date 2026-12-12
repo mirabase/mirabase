@@ -19,7 +19,7 @@ How to authenticate `/v2` requests, handle errors and retry writes safely. The d
 | Knowledge (optional) | `/v2/spaces/{id}/knowledge`, `.../knowledge/items`, `/v2/knowledge/items/{id}` | A map of what a Space holds, knowledge items with their evidence, table aggregates. Served with `MIRABASE_KNOWLEDGE_MAP=on` | Knowledge |
 | Principals and keys | `/v2/principals`, `/v2/api-keys`, `/v2/whoami` | People and agents, and their keys | Principals, API keys, Identity |
 | Changes and webhooks | `.../changes`, `.../activity`, `.../webhooks`, `/v2/webhooks` | What changed, and signed notifications of it | Changes, Webhooks |
-| Exports and imports | `.../exports`, `.../imports` | A Space's files as an archive, and back: files at their paths, latest version only. Memories, content without a path (texts, conversations) and version history stay behind; moving between deployments: [Self-hosting](self-hosting.md#from-the-starter-to-the-one-machine-stack) | Transfers |
+| Exports and imports | `.../exports`, `.../imports` | A Space's files as an archive, and back: files at their full paths, latest version only; an import puts its `path` in front of each archived path, so import at `/` to keep the paths. Memories, content without a path (texts, conversations) and version history stay behind; moving between deployments: [Self-hosting](self-hosting.md#from-the-starter-to-the-one-machine-stack) | Transfers |
 | Operations | `/v2/audit/events`, `/v2/request-logs`, `/v2/usage`, `/v2/limits`, `/v2/queue` | Who did what, recent requests, usage against the deployment's limits, the processing queue | Audit, Request logs, Usage |
 
 ## Authentication
@@ -45,6 +45,22 @@ Errors share one envelope:
 - A write that meets an Entry still held by background processing (a correction seconds after a conversation was stored, an edit right after a write) is retried by the server for up to 600 ms. If the Entry is still held, the response is `409 space_busy` with `Retry-After: 1` and `remediation.action: "wait_and_retry"`: nothing was written, so send the same request again.
 - `POST /v2/jobs/{job_id}/cancel` stops a job and returns it. It is safe to repeat: a finished job comes back unchanged. A queued job ends at once; a running tree job stops before its next chunk, so poll `GET /v2/jobs/{job_id}`; while a chunk is committing the call can return `409 space_busy` with `Retry-After`, so retry it. For a version that already finished, its summary, classification, memory, and cue steps still queued or running stop too; the version itself stays as it is. A cancelled job ends `failed` with `error.code: "cancelled"`, and work already done stays done. Maintenance jobs (`cleanup`, `purge`, `projection`) and dreams return `409 conflict`. It needs `knowledge:write`.
 - Every response carries `X-Request-Id`.
+
+## Waiting for processing
+
+A write returns once it is committed; processing continues in the background. To hold the response until the new version is searchable, send `Prefer: wait=N` on the write, for example `PUT` or `PATCH` of a file, or `ingest`:
+
+- `N` is 0 to 10 seconds. With `for=memories` on a conversation `ingest` (`Prefer: wait=N; for=memories`), it is up to 30 seconds and waits until memories are distilled.
+- A larger `N`, or one that is not a whole number, is `422 validation_error` on these requests. Upload completion, batch writes, reverts and reprocessing ignore such a value and do not wait.
+- A wait that runs out is not an error: the write is committed either way.
+
+A request is validated before the resource it names is looked up, so a malformed request is `422` even for a Space you cannot see; a well-formed request for a Space you cannot see is `404`, the same as for one that does not exist.
+
+`info.version` in `/v2/openapi.yaml` is the version of the `/v2` contract (2.x). The server's release is `service_version` in `GET /.well-known/mirabase`.
+
+## Retrieval request fields
+
+The three retrieval calls name their input differently: `POST /v2/retrieval/search` takes `query`, `POST /v2/retrieval/context` takes `task`, and `POST /v2/retrieval/answer` takes `question`. Another name is `422 validation_error`.
 
 ## Pagination
 

@@ -52,7 +52,7 @@ No. The engine does not send usage data to us or to anyone else. See [Open sourc
 
 ### What is the difference between this repository and Mirabase Cloud?
 
-This repository is the complete engine. Mirabase Cloud is the hosted service at [mirabase.io](https://mirabase.io): it runs the same engine and API and adds a web console, sign-in, teams and billing, and runs scaling, backups and upgrades for you. See [Open source and Mirabase Cloud](editions.md).
+This repository is the complete engine. Mirabase Cloud is the hosted service at [mirabase.io](https://mirabase.io): it runs the same engine and API and adds sign-in, teams and billing, and runs scaling, backups and upgrades for you. The console is in both: a self-hosted engine has it on your machine with `mirabase web`. See [Open source and Mirabase Cloud](editions.md).
 
 ### Can I move between Mirabase Cloud and a self-hosted engine?
 

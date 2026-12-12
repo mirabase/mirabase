@@ -1,11 +1,12 @@
 // Writes the MCP config for Claude Code (.mcp.json), Cursor (.cursor/mcp.json) and VS Code (.vscode/mcp.json) in
 // this folder, for the API in MIRABASE_API_URL, and prints the one-click links. No file contains the key: Claude
-// Code and Cursor read MIRABASE_API_KEY from your environment, VS Code asks for it once.
+// Code and Cursor read the agent's own key from AGENT_KEY in your environment, VS Code asks for it once. AGENT_KEY,
+// not MIRABASE_API_KEY: a shell that holds the root key in MIRABASE_API_KEY must not hand it to a client.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { installAssets } from "@mirabase/mcp";
 
 const url = `${(process.env.MIRABASE_API_URL ?? "https://api.mirabase.io").replace(/\/$/u, "")}/mcp`;
-const assets = installAssets({ url });
+const assets = installAssets({ url, keyEnv: "AGENT_KEY" });
 const write = (path, value) => {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
   console.log(`wrote ${path}`);

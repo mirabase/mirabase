@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs once before the `embeddings` service of compose.quickstart.yml and docker-compose.yml, and before the model
 # server of the Helm chart (`embeddings.enabled`), in the curl image: downloads the bundled embedding model into the
-# `models` volume and checks its SHA-256. A file that is already there and matches is kept, so later starts need no
-# network; an interrupted download continues where it stopped.
+# `models` volume (/models, or MODEL_DIR) and checks its SHA-256. A file that is already there and matches is kept,
+# so later starts need no network; an interrupted download continues where it stopped.
 #
 # The bundled model is used only when the engine is configured for it (MIRABASE_EMBEDDING=local with
 # MIRABASE_EMBED_URL on the `embeddings` service). With any other embedding setting nothing is downloaded and the
@@ -18,7 +18,7 @@
 # the file into the volume yourself.
 set -eu
 
-dir=/models
+dir=${MODEL_DIR:-/models}
 file="$dir/$MODEL_FILE"
 
 if [ "${FETCH_ALWAYS:-}" = 1 ]; then

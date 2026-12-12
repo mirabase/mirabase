@@ -33,7 +33,7 @@ const EARLIEST_MOMENT_MS = Date.UTC(2000, 0, 1)
 /** Clock skew allowed between the caller and this server before a moment counts as the future. */
 const FUTURE_TOLERANCE_MS = 5_000
 
-/** An RFC 3339 instant with an offset, not in the future. */
+/** An RFC 3339 instant with an offset (`2026-11-20T08:00:00Z`), not in the future. */
 export function parseAsOf(raw: string, field = "as_of", contract: AsOfContract = AS_OF_CONTRACT_DEFAULT): AsOf {
   if (!AsOfSchema.safeParse(raw).success) {
     throw new EngineError("validation_error", 422, "as_of must be an RFC 3339 time with an offset, such as 2026-11-20T08:00:00Z", field)

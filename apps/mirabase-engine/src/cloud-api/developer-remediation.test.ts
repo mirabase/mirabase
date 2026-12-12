@@ -12,6 +12,15 @@ describe("401 messages for a credential of the wrong kind", () => {
     expect(message).toContain(".self-host/root-key.json")
   })
 
+  test("the hosted build names no self-host variable or /metrics: there is no operator secret a caller could hold", () => {
+    const message = unauthorizedMessage("Bearer 9f2c4e1a7b3d5f60a1c2e3f4b5d6a7c8e9f0a1b2c3d4e5f6", undefined, { hosted: true })
+    expect(message).toBe("the bearer token is not a Mirabase API key (API keys start with mb_live_); create a key in the console and send it as Authorization: Bearer <API key>")
+    expect(message).not.toContain("MIRABASE_API_KEY")
+    expect(message).not.toContain("/metrics")
+    expect(message).not.toContain("root-key.json")
+    expect(unauthorizedMessage("Bearer mb_live_mistyped", undefined, { hosted: true })).toBe("the API key is not valid: it may be mistyped, expired or revoked")
+  })
+
   test("/v2 with an API key or an OIDC token that does not verify keeps the plain message", () => {
     expect(unauthorizedMessage("Bearer mb_live_mistyped", undefined)).toBe("the API key is not valid: it may be mistyped, expired or revoked")
     expect(unauthorizedMessage("bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1In0.c2ln", undefined)).toMatch(/^the API key is not valid/u)

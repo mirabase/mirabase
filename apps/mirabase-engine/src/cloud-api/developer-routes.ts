@@ -167,7 +167,7 @@ export function registerDeveloperRoutes(
       applyContentSandbox(context.res.headers)
     })
     // Errors from every layer below pass through it.
-    app.use(surface, developerErrorRemediation())
+    app.use(surface, developerErrorRemediation({ hosted: hosted !== undefined }))
     // MCP OAuth (hosted, when enabled): a 401 on `/mcp*` carries the address of the protected resource metadata; `/v2`
     // rejects `mbat_` tokens.
     if (mcpOAuth !== undefined) app.use(surface, surface === "/v2/*" ? mcpOAuth.rejectOnRest() : mcpOAuth.challenge(surface))

@@ -50,13 +50,14 @@ flowchart TB
 | Hosted · SDK | `npm install @mirabase/sdk` or `pip install mirabase` | `https://api.mirabase.io` | Calling from application code, with no servers to run |
 | Hosted · MCP | `npx @mirabase/mcp install` | `https://api.mirabase.io/mcp` | Agents such as Claude Code, Codex, and Cursor |
 | Self-hosted · Install script | `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh \| sh` | `http://127.0.0.1:4010` | Data that stays on your machine; needs Docker |
-| Self-hosted · Container image | In a clone of the repository, `docker compose -f compose.quickstart.yml up -d --wait` | `http://127.0.0.1:4010` | Changing the code, or deploying on Kubernetes or AWS: see [Deployments](self-hosting-overview.md#deploy) |
+| Self-hosted · Container image | In a clone of the repository, `docker compose -f compose.quickstart.yml up -d --wait` | `http://127.0.0.1:4010` | Trying it on one machine from a clone of the repository, for example to change the code |
+| Self-hosted · Server or cluster | Docker Compose on one server, the Helm chart or the AWS template | Your server's address | A deployment that keeps real data: see [Deployments](self-hosting-overview.md#deploy) |
 | Both · CLI | `brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli` | `MIRABASE_API_URL` | Reading and syncing files from a terminal; hosted by default |
 
 <!-- switch:hosted -->
 **Hosted (Mirabase Cloud)**
 
-1. Sign in to the [console](https://console.mirabase.io) with GitHub, create an API key, and store it in `MIRABASE_API_KEY`.
+1. Sign in to the [console](https://console.mirabase.io) with GitHub or with a code sent to your email, create an API key, and store it in `MIRABASE_API_KEY`.
 2. Install an SDK or connect MCP. The default address is the hosted one, so there is nothing to set.
 
 <!-- switch:self-hosted -->
@@ -78,10 +79,10 @@ Steps 1 to 4 below use the hosted address in their examples. Where a step differ
 <!-- switch:hosted -->
 **Hosted (Mirabase Cloud)**
 
-**Create an account and an API key.** Open the [console](https://console.mirabase.io), sign in, accept the terms, and create a key on the API keys page. The console displays the secret only once, so store it immediately. Your first sign-in creates your account and a default Space.
+**Create an account and an API key.** Open the [console](https://console.mirabase.io), sign in, accept the terms, and create a key on the API keys page. The console displays the secret only once, so store it immediately. Your first sign-in creates your account and a default Space. The console reads files and memories and manages keys and access, but a console session cannot write files: write them with the API key, through the SDKs, the CLI, MCP or the REST API.
 
 > [!NOTE]
-> Sign-up is self-serve: sign in with GitHub, and your account is active immediately on the `free` plan (1 GiB of storage, 10,000 writes and 1,000,000 model tokens per month, and 120 read and 60 write requests per minute, account-wide). GitHub is the only sign-in method for now. Sign-ups are capacity-limited: if daily capacity is reached or sign-up is temporarily closed, new accounts cannot be created, and the console shows why.
+> Sign-up is self-serve: sign in with GitHub or with a one-time code sent to your email address, and your account is active immediately on the `free` plan (1 GiB of storage, 10,000 writes and 1,000,000 model tokens per month, and 120 read and 60 write requests per minute, account-wide). There is no approval step. Sign-ups are capacity-limited: if daily capacity is reached or sign-up is temporarily closed, new accounts cannot be created, and the console shows why.
 
 <!-- switch:self-hosted -->
 **Self-hosted**
@@ -198,7 +199,7 @@ print(me["effective_capabilities"])
 <a id="write-file"></a>
 ## Step 1: Write a file
 
-The body of `PUT /v2/spaces/{space_id}/files` is the file content. You do not need to create parent directories first, and `default` refers to your default Space. When the response returns, the write is committed and readable. The example waits up to 10 seconds for indexing to finish, so the next two steps can use the file. A timeout is not an error: the write is committed either way.
+The body of `PUT /v2/spaces/{space_id}/files` is the file content. You do not need to create parent directories first, and `default` refers to your default Space (with a key limited to one Space, `default` is that Space). When the response returns, the write is committed and readable. The example waits up to 10 seconds for indexing to finish, so the next two steps can use the file. A timeout is not an error: the write is committed either way.
 
 <!-- code: Write /notes/launch.md -->
 

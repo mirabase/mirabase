@@ -16,8 +16,9 @@ fits into a token budget.
 
 It is one TypeScript service, the **engine** (`apps/mirabase-engine`), exposing a REST API under `/v2` and an MCP
 server at `/mcp`, plus SDKs (TypeScript, Python, Go), a Go CLI and framework integrations. License:
-Apache-2.0. Mirabase Cloud, the hosted service, runs the same engine and adds a console, teams and billing that are
-not in this repository (see [The hosted seam](#the-hosted-seam)).
+Apache-2.0. Mirabase Cloud, the hosted service, runs the same engine and adds sign-in, teams and billing that are
+not in this repository (see [The hosted seam](#the-hosted-seam)); a self-hosted engine has its own console
+(`mirabase web`).
 
 ## If you were asked to set Mirabase up for someone
 

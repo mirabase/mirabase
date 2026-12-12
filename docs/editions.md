@@ -7,13 +7,13 @@ This repository is the complete Mirabase engine. Mirabase Cloud is the hosted se
 flowchart LR
   U["`**Client**
   API key`"] --> C["`**Mirabase Cloud**
-  console, teams, billing`"] --> E["`**Same engine**
+  sign-in, teams, billing`"] --> E["`**Same engine**
   scaled for you`"]:::accent --> S[("`**Managed storage**
   backups, upgrades`")]
   classDef accent fill:#e3e7ee,stroke:#27486f,stroke-width:2px,color:#141414
 ```
 
-Mirabase Cloud adds a console, teams and billing around the same engine, and runs scaling, backups and upgrades for you.
+Mirabase Cloud adds sign-in, teams and billing around the same engine, and runs scaling, backups and upgrades for you. The console is in both: a self-hosted engine has it on your machine with `mirabase web`, without sign-in and billing.
 
 ## What this repository includes
 
@@ -31,7 +31,7 @@ A self-hosted deployment has no storage or monthly-write quota unless you set on
 
 | Hosted-only | What you use instead when self-hosting |
 |---|---|
-| Sign-in, sign-up and account approval; the console's billing and sign-in connection pages | API keys. Create the first one with the bootstrap command, then use `POST /v2/api-keys`. `mirabase web` serves the same console on your machine with every page that needs no account: Connected agents (each agent with its Spaces and keys), API keys, Spaces and their access, Members, Reviews, Quickstart, Knowledge, Usage and Tasks ([the console](sdks.md#the-console)). |
+| Sign-in and sign-up; the console's billing and sign-in connection pages | API keys. Create the first one with the bootstrap command, then use `POST /v2/api-keys`. `mirabase web` serves the same console on your machine with every page that needs no account: Connected agents (each agent with its Spaces and keys), API keys, Spaces and their access, Members, Reviews, Quickstart, Knowledge, Usage and Tasks ([the console](sdks.md#the-console)). |
 | Teams and invitations | Principals and scoped keys in one tenant, managed on the console's Members page ([Members, Space access and reviews](access-and-reviews.md)) |
 | Billing, prepaid tokens and usage controls | Not needed. Use the deployment limits and your model provider's own limits. |
 | Operator tools for many tenants | `/metrics`, logs and each tenant's `GET /v2/queue` ([Queue operations](queue-operations.md)) |

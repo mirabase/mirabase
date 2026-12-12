@@ -25,6 +25,8 @@ Entry
 
 A Space is the boundary for permissions and paths. Every account has a default Space, and `POST /v2/spaces` creates more. Members, roles, and the file tree are all per Space.
 
+Wherever a Space id goes, `default` names the caller's own default Space when the caller can see it. Otherwise, when the caller can see exactly one Space, such as a key limited to one Space or an agent that is a member of one Space, `default` is that Space. Otherwise the request returns 404 `not_found`: pass a Space id.
+
 An account can hold many Spaces (up to `tenant_spaces`, see [Rate limits and quotas](https://mirabase.io/developers/conventions#rate-limits)), so you can give each end user or each project its own. Deleting a Space with `DELETE /v2/spaces/{space_id}` removes all data in it and cannot be undone. Deleting the default Space returns 409 `default_space_protected`.
 
 <!-- switch:hosted -->
@@ -182,7 +184,7 @@ Knowledge is not a separate resource. It is the processing state of an Entry. Af
 | `indexed` | Processing finished | Full-text, vector, and reranked search |
 | `failed` | Processing failed; the bytes remain readable | Read the original, or call `reprocess` |
 
-A write is committed before processing finishes. To wait for processing, send `Prefer: wait=N` on the write request (see `PUT /v2/spaces/{space_id}/files`).
+A write is committed before processing finishes. To wait for processing, send `Prefer: wait=N` on the write request (see `PUT /v2/spaces/{space_id}/files`). `N` is at most 10 seconds, or 30 with `for=memories` on a conversation `ingest`; a larger value is `422 validation_error` ([Waiting for processing](api.md#waiting-for-processing)).
 
 ## Memory
 

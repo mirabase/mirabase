@@ -140,6 +140,11 @@ Migration core/13 (`x6-lineage`) adds nullable columns: `document_hash`, `observ
 
 ### Changed
 
+- The all-in-one image (`mirabase/mirabase`) also starts as an ordinary user, for example `docker run --user 1000` or a
+  host that never runs containers as root. Started as root it behaves as before; started as another user it runs
+  PostgreSQL, the embedding model and the engine as that user and keeps the database socket under the data folder.
+  `fetch-model.sh` takes the model folder from `MODEL_DIR` (default `/models`).
+- The integration packages resolve `tar` 8.1.2 instead of 7.x, which clears the advisories reported against tar 7.
 - A memory's source quote is located inside the distillation window it came from, so a sentence that appears twice in
   a document is anchored where it was quoted rather than at its first occurrence. Quote text has one home
   (`observations`); provenance rows name it and the document their byte range belongs to.

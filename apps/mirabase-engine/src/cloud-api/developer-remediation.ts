@@ -378,9 +378,15 @@ function bearerToken(authorization: string | undefined): string {
  *
  * A token that is neither an API key nor an OIDC token is most often the server's own `MIRABASE_API_KEY`: on a server
  * you run that variable is the operator secret for `/metrics`, while the SDKs and the CLI read the same name as the
- * API key. The message names that mix-up, since "not valid" sends people looking for a typo.
+ * API key. The message names that mix-up, since "not valid" sends people looking for a typo. Mirabase Cloud has no
+ * operator secret a caller could hold, so the hosted build (`hosted: true`) says where keys come from instead
+ *.
  */
-export function unauthorizedMessage(authorization: string | undefined, apiKeyHeader: string | undefined): string {
+export function unauthorizedMessage(
+  authorization: string | undefined,
+  apiKeyHeader: string | undefined,
+  options: { readonly hosted?: boolean } = {},
+): string {
   const value = authorization?.trim() ?? ""
   if (value === "") {
     return apiKeyHeader === undefined
@@ -393,6 +399,10 @@ export function unauthorizedMessage(authorization: string | undefined, apiKeyHea
     return "the access token is not valid: it may be expired or revoked; reconnect the MCP client to sign in again"
   }
   if (!token.startsWith(API_KEY_TOKEN_PREFIX) && !JWT_SHAPE.test(token)) {
+    if (options.hosted === true) {
+      return `the bearer token is not a Mirabase API key (API keys start with ${API_KEY_TOKEN_PREFIX}); create a key in the `
+        + "console and send it as Authorization: Bearer <API key>"
+    }
     return `the bearer token is not a Mirabase API key (API keys start with ${API_KEY_TOKEN_PREFIX}). On a server you run, `
       + "MIRABASE_API_KEY in its environment is the operator secret for /metrics, not an API key: send the key bootstrap "
       + "printed (.self-host/root-key.json with Docker Compose)"
@@ -423,7 +433,7 @@ function bearerChallengeFor(authorization: string | undefined): string {
  * Must be the first middleware on `/v2`. Unrecognized responses pass through as is; the error path never creates new
  * errors.
  */
-export function developerErrorRemediation(): MiddlewareHandler<CloudHonoEnv> {
+export function developerErrorRemediation(options: { readonly hosted?: boolean } = {}): MiddlewareHandler<CloudHonoEnv> {
   return async (context, next) => {
     await next()
     const response = context.res
@@ -455,7 +465,7 @@ export function developerErrorRemediation(): MiddlewareHandler<CloudHonoEnv> {
       headers.set("www-authenticate", bearerChallengeFor(context.req.header("authorization")))
     }
     const unauthenticated = code === "unauthorized" && message === GENERIC_UNAUTHORIZED
-      ? { message: unauthorizedMessage(context.req.header("authorization"), context.req.header("x-api-key")) }
+      ? { message: unauthorizedMessage(context.req.header("authorization"), context.req.header("x-api-key"), { hosted: options.hosted === true }) }
       : {}
     const capability = code === "forbidden" && context.error instanceof AuthBoundaryError ? context.error.requiredCapability : undefined
     const missing = capability === undefined ? {} : {

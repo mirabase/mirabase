@@ -86,6 +86,21 @@ function parseListQuery(raw: RawQuery, spaceId: string | undefined, env: Engine[
 const MEMORY_KIND = /^[a-z][a-z0-9_]{0,63}$/u
 
 /**
+ * `DELETE /v2/memories/{id}` reads its mode from the query string only. A `mode` sent in a JSON body used to be ignored,
+ * so `{"mode":"erase"}` silently forgot (restorably) instead of erasing. It is rejected
+ * instead of honoured, so that one request has one meaning on every version.
+ */
+function assertNoBodyMode(body: unknown): void {
+  if (typeof body !== "object" || body === null || Array.isArray(body) || !Object.hasOwn(body, "mode")) return
+  throw new EngineError(
+    "validation_error",
+    422,
+    "mode is not read from the request body; send it as a query parameter: DELETE /v2/memories/{memory_id}?mode=erase or ?mode=forget",
+    "mode",
+  )
+}
+
+/**
  * Marks shared by list and read-by-id when dreaming is enabled: effective `dormant`, `last_served_at` and visible `open`
  * proposals. One statement each for the whole page.
  */
@@ -216,9 +231,11 @@ function registerMemoryWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServi
   })
 
   app.delete("/v2/memories/:memory_id", async (context) => {
-    const auth = await authenticateCloudRequest(context, authServices)
+    const body = await readCloudJson(context, { allowEmpty: true })
+    const auth = await authenticateCloudRequest(context, authServices, body)
     const memoryId = memoryIdOf(context)
     requireWriteCapability(auth, memoryId)
+    assertNoBodyMode(body)
     const raw = context.req.queries()
     assertOnlyQuery(raw, ["mode"])
     const mode = enumQuery(raw, "mode", FORGET_MODES) ?? "forget"

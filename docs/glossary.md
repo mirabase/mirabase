@@ -17,7 +17,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Citation | A reference in an answer or context pack to a passage. It names the entry, the version and the location. |
 | Context pack | `POST /v2/retrieval/context`. Evidence for a task, packed to fit a token budget (2,500 tokens by default), ready to put in a prompt: the best items whole, further ones as excerpts, the rest as pointers. See [Architecture](architecture.md#the-context-compiler). |
 | Conversation | A batch of chat messages sent with `ingest` (`kind: conversation`). Memories are distilled from it. |
-| Default Space | The Space every tenant has. Its id alias is `default`. |
+| Default Space | The Space every tenant has. Its id alias is `default`; for a caller limited to one Space, such as a key limited to one Space, `default` is that Space. |
 | Dense search | Search that compares embeddings, so it finds passages with similar meaning even when the words differ. |
 | Diff | The difference between two versions of a file, or between a branch and main. |
 | Distillation | The background step that extracts memories from files and conversations. Needs an LLM. |

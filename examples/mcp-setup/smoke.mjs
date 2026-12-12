@@ -1,8 +1,9 @@
 // Checks that the MCP server the configs point at works with your key, the way a client uses it: initialize,
 // list the tools, write a file, read it back (same version as REST), and ask a question that cites it.
+// The key is the agent's own key in AGENT_KEY, the one the client configs use; never the root key.
 const base = (process.env.MIRABASE_API_URL ?? "https://api.mirabase.io").replace(/\/$/u, "");
-const key = process.env.MIRABASE_API_KEY;
-if (!key) throw new Error("Set MIRABASE_API_KEY (see .env.example).");
+const key = process.env.AGENT_KEY;
+if (!key) throw new Error("Set AGENT_KEY to the agent's own key (see .env.example).");
 const started = Date.now();
 const step = (label) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)}s] ${label}`);
 let id = 0;
@@ -39,7 +40,7 @@ const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabiliti
 step(`initialize: ${init.serverInfo?.name} ${init.serverInfo?.version}, protocol ${init.protocolVersion}`);
 const { tools } = await rpc("tools/list", {});
 step(`tools/list: ${tools.length} tools (${tools.map((t) => t.name).filter((n) => /files|answer|search/u.test(n)).join(", ")})`);
-for (const name of ["mira.files.write", "mira.files.read", "mira.answer", "mira.search"]) {
+for (const name of ["mira.files.write", "mira.files.read", "mira.search", "mira.whoami"]) {
   if (!tools.some((t) => t.name === name)) throw new Error(`missing tool ${name}`);
 }
 const path = "/mcp-smoke/decision.md";
@@ -55,7 +56,14 @@ const rest = await fetch(`${base}/v2/spaces/default/files?path=${encodeURICompon
 const restVersion = rest.headers.get("mirabase-version-id");
 if (!JSON.stringify(read).includes(restVersion)) throw new Error(`MCP and REST disagree on the version (${restVersion})`);
 step(`REST HEAD sees the same version ${restVersion}`);
-const answer = await tool("mira.answer", { question: "When is the team standup?" });
-step(`mira.answer: ${JSON.stringify(answer).slice(0, 240)}`);
-if (!JSON.stringify(answer).includes(path)) throw new Error("the answer does not cite the file");
+// `mira.answer` needs `knowledge:answer`, which an agent's key has only when it was issued with it (docs/mcp.md).
+const whoami = await tool("mira.whoami", {});
+if (whoami.effective_capabilities?.includes("knowledge:answer")) {
+  if (!tools.some((t) => t.name === "mira.answer")) throw new Error("missing tool mira.answer");
+  const answer = await tool("mira.answer", { question: "When is the team standup?" });
+  step(`mira.answer: ${JSON.stringify(answer).slice(0, 240)}`);
+  if (!JSON.stringify(answer).includes(path)) throw new Error("the answer does not cite the file");
+} else {
+  step("mira.answer: skipped, the key does not have knowledge:answer");
+}
 step("smoke passed");

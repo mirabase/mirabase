@@ -10,6 +10,10 @@
 #
 # Everything is kept under $MIRABASE_STORAGE_ROOT (/var/lib/mirabase, the image's volume): the database, the files,
 # the model and the database passwords, which are generated on the first start.
+#
+# Started as root (the default), it runs PostgreSQL as `postgres` and everything else as `node`. Started as another
+# user (`docker run --user 1000`, or a platform that never runs containers as root), every process runs as that user,
+# which must be able to write $MIRABASE_STORAGE_ROOT; the image's volume belongs to `node` (1000).
 set -eu
 
 DATA=${MIRABASE_STORAGE_ROOT:-/var/lib/mirabase}
@@ -21,19 +25,35 @@ MODE=${1:-serve}
 
 log() { echo "mirabase: $*" >&2; }
 
+# run_as USER COMMAND…: as USER when started as root, else as the current user.
+# mkdirs OWNER MODE DIR…: creates the folders, owned by OWNER when started as root.
+if [ "$(id -u)" = 0 ]; then
+  run_as() { u=$1; shift; su-exec "$u" "$@"; }
+  mkdirs() { o=$1; m=$2; shift 2; install -d -o "$o" -g "$o" -m "$m" "$@"; }
+else
+  run_as() { shift; "$@"; }
+  mkdirs() { m=$2; shift 2; install -d -m "$m" "$@"; }
+fi
+
 case "$MODE" in
   serve | mcp-stdio) ;;
-  env) exec su-exec node node /app/dist/starter/main.js env ;;
+  env)
+    [ "$(id -u)" = 0 ] && exec su-exec node node /app/dist/starter/main.js env
+    exec node /app/dist/starter/main.js env
+    ;;
   *) log "unknown command \"$MODE\"; expected serve, mcp-stdio or env"; exit 2 ;;
 esac
 
 # 0711: the engine (node) owns the volume; PostgreSQL (postgres) may pass through it to its own folder only.
-install -d -o node -g node -m 0711 "$DATA"
-install -d -o postgres -g postgres -m 0700 "$PGROOT"
-install -d -o root -g root -m 0700 "$STATE"
-install -d -o postgres -g postgres -m 0755 /run/postgresql
+mkdirs node 0711 "$DATA"
+mkdirs postgres 0700 "$PGROOT"
+mkdirs root 0700 "$STATE"
+# PostgreSQL's socket folder: the usual one as root, one in the volume otherwise (/run is root's).
+if [ "$(id -u)" = 0 ]; then PGSOCKET=/run/postgresql; else PGSOCKET=$PGROOT/run; fi
+mkdirs postgres 0755 "$PGSOCKET"
+export PGHOST="$PGSOCKET"
 
-# Database passwords: random, written once, readable by root only.
+# Database passwords: random, written once, readable only by the user that started the container.
 if [ ! -s "$STATE/db.env" ]; then
   (
     umask 077
@@ -49,16 +69,16 @@ fi
 # to run as a superuser.
 fresh=0
 if [ ! -s "$PGDATA/PG_VERSION" ]; then
-  su-exec postgres initdb -D "$PGDATA" -U postgres -E UTF8 --locale=C --auth-local=trust --auth-host=scram-sha-256 \
+  run_as postgres initdb -D "$PGDATA" -U postgres -E UTF8 --locale=C --auth-local=trust --auth-host=scram-sha-256 \
     > "$PGROOT/init.log" 2>&1 || { log "could not create the database:"; cat "$PGROOT/init.log" >&2; exit 1; }
   fresh=1
 fi
-su-exec postgres pg_ctl -D "$PGDATA" -l "$PGROOT/postgres.log" -w -t 60 \
-  -o "-c listen_addresses=127.0.0.1 -c port=5432" start > /dev/null \
+run_as postgres pg_ctl -D "$PGDATA" -l "$PGROOT/postgres.log" -w -t 60 \
+  -o "-c listen_addresses=127.0.0.1 -c port=5432 -c unix_socket_directories=$PGSOCKET" start > /dev/null \
   || { log "PostgreSQL did not start:"; tail -20 "$PGROOT/postgres.log" >&2; exit 1; }
 if [ "$fresh" = 1 ]; then
-  su-exec postgres createdb -U postgres mirabase
-  su-exec postgres env POSTGRES_USER=postgres POSTGRES_DB=mirabase \
+  run_as postgres createdb -U postgres mirabase
+  run_as postgres env POSTGRES_USER=postgres POSTGRES_DB=mirabase \
     MIRABASE_OWNER_PASSWORD="$OWNER_PASSWORD" MIRABASE_RUNTIME_PASSWORD="$RUNTIME_PASSWORD" \
     sh "$HERE/01-roles.sh" > /dev/null
   log "created the database in $PGDATA"
@@ -106,12 +126,12 @@ engine_pid=""
 stop() {
   [ -n "$engine_pid" ] && kill -TERM "$engine_pid" 2> /dev/null && wait "$engine_pid" 2> /dev/null
   [ -n "$ollama_pid" ] && kill -TERM "$ollama_pid" 2> /dev/null
-  su-exec postgres pg_ctl -D "$PGDATA" -m fast -w stop > /dev/null 2>&1 || true
+  run_as postgres pg_ctl -D "$PGDATA" -m fast -w stop > /dev/null 2>&1 || true
 }
 trap 'stop; exit 0' TERM INT
 
 if [ "$MODE" = serve ]; then
-  su-exec node node /app/dist/starter/main.js serve &
+  run_as node node /app/dist/starter/main.js serve &
   engine_pid=$!
   "$HERE/notice.sh" &
   wait "$engine_pid" || status=$?
@@ -120,7 +140,7 @@ if [ "$MODE" = serve ]; then
 fi
 
 # mcp-stdio: the engine's own output goes to standard error, so that standard output carries MCP messages only.
-su-exec node node /app/dist/starter/main.js serve 1>&2 &
+run_as node node /app/dist/starter/main.js serve 1>&2 &
 engine_pid=$!
 i=0
 until node -e "fetch('http://127.0.0.1:${MIRABASE_PORT:-4010}/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"; do
@@ -132,6 +152,6 @@ until node -e "fetch('http://127.0.0.1:${MIRABASE_PORT:-4010}/ready').then((r) =
   fi
   sleep 1
 done
-su-exec node node "$HERE/mcp-stdio-bridge.mjs" || status=$?
+run_as node node "$HERE/mcp-stdio-bridge.mjs" || status=$?
 stop
 exit "${status:-0}"

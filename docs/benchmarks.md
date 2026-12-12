@@ -95,7 +95,7 @@ With the optional knowledge layer on (`MIRABASE_KNOWLEDGE_MAP=on` and `MIRABASE_
 
 ### MCP tool definition tokens
 
-The `tools/list` response body a client receives, counted with the `cl100k` tokenizer: a default deployment of this repository (Docker Compose starter), a root key, protocol version 2025-06-18.
+The `tools/list` response body a client receives, counted with the `cl100k` tokenizer: the Docker Compose starter of this repository with every optional layer off, a root key, protocol version 2025-06-18. These counts are for that configuration, not a fixed size of the tool list.
 
 | Endpoint | Tools | Tokens | Source |
 | --- | --- | --- | --- |
@@ -103,7 +103,7 @@ The `tools/list` response body a client receives, counted with the `cl100k` toke
 | `/mcp?toolsets=core,memory` | 19 | 5,034 | self-run, 2026-12-04 |
 | `/mcp/lean` | 6 | 2,162 | self-run, 2026-12-04 |
 
-The optional tools (dreaming, memory linking, the profile and the knowledge layer) add up to 7 more to `/mcp` when they are on.
+The optional tools (dreaming, memory linking, the profile and the knowledge layer) add up to 7 more to `/mcp`, and some of them to `/mcp?toolsets=core,memory`, when they are on. The starter and the one-machine stack turn these layers on by default ([Optional layers](configuration.md#optional-layers)), so `tools/list` on a fresh install is longer than this table; `/mcp/lean` stays the same.
 
 ### Caveats (and rules from docs/measuring.md it misses)
 

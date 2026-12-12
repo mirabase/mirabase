@@ -16960,7 +16960,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -17010,7 +17010,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -17204,7 +17204,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -21006,7 +21006,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -21425,7 +21425,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -26718,7 +26718,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -26922,7 +26922,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -27276,7 +27276,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -32401,7 +32401,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -32464,7 +32464,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -33290,7 +33290,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -34184,7 +34184,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;
@@ -39602,7 +39602,7 @@ export interface operations {
                     /**
                      * @description With `as_of`: the moment read at, in UTC. File and Entry reads and the read of one memory always send it; the
                      *     tree, the memory list, `search`, `context` and `answer` (the stream too) send it when the deployment runs the
-                     * `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339,
+                     *     `2026-12` contract of reads at a moment. Only on successful responses. RFC 3339 (`2026-11-20T08:00:00.000Z`),
                      *     not an HTTP date.
                      */
                     "Mirabase-As-Of"?: string;

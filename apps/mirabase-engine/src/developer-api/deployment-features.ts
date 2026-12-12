@@ -1,4 +1,4 @@
-import { mcpOAuthEnabled, memoryDreamingEnabled } from "./config.js"
+import { developerBillingEnabled, mcpOAuthEnabled, memoryDreamingEnabled } from "./config.js"
 import { experienceEnabled } from "./experience-config.js"
 import { knowledgeMapEnabled } from "./knowledge-map-config.js"
 import { knowledgeTopicsEnabled } from "./knowledge-topics-config.js"
@@ -16,6 +16,9 @@ type Env = Readonly<Record<string, string | undefined>>
  * use, so the document cannot disagree with the route table.
  */
 const FEATURE_CHECKS = [
+  // Prepaid tokens (`MIRABASE_DEVELOPER_BILLING`): the `/v2/billing` routes exist. The console reads it instead of probing
+  // `/v2/billing/balance`, which is 404 on a deployment that does not sell tokens.
+  ["billing", developerBillingEnabled],
   ["experience", experienceEnabled],
   ["knowledge_map", knowledgeMapEnabled],
   ["knowledge_topics", knowledgeTopicsEnabled],
