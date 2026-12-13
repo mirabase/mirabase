@@ -97,6 +97,7 @@ test.each([
   "The Director owns contract L-77.", "Ada Lee reports to The New Manager.", "He is part of the Support Unit.",
   "Under Legal is part of the Risk Division.", "We are members of the Engineering Department.",
   "请高山向周立汇报。", "王琳也负责合同 J-88。", "蒋方汇报给陈宁了。", "乔安在该部门工作。",
+  "吴欣现就职于财务部。", "陆启明现隶属于安全组。",
   "来自财务部的团队隶属于公司总部。", "管理部下设了检查组。", "行政处向李杰汇报。",
   "Employee: Jane Ray\nManager: By Ken Wu", "员工：李婷\n所属部门：原先的办公室",
 ])("role names and sentence fragments cannot become entities in %s", (content) => {
@@ -107,6 +108,11 @@ test("keeps supported names and current rows following a sample section", () => 
   const text = "# Template\n\nMia Bell owns contract H1.\n\n## Example\n\n姓名：齐慧\n所属部门：采购部\n"
     + "# Staff\n\n姓名：梁和煦\n所在部门：计划部\n直属领导：冯丽\n\nEmployee: Asha Wren\nDirect supervisor: Anna Soto"
   expect(read(text).entities.map((entity) => entity.displayName).toSorted()).toEqual(["梁和煦", "计划部", "冯丽", "Anna Soto", "Asha Wren"].toSorted())
+})
+
+test("a labeled name can end with a character that would be ambiguous in running prose", () => {
+  const names = read("姓名：陈德现\n所属部门：财务部").entities.map((entity) => entity.displayName)
+  expect(names).toEqual(expect.arrayContaining(["陈德现", "财务部"]))
 })
 
 test("near-matches with long runs of spaces or repeated connectives do not produce partial names", () => {

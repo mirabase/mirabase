@@ -18,6 +18,9 @@ export function person(field: Field): boolean {
   if (text.length < 2 || fragment(text) || UNKNOWN.test(text) || UNCERTAIN.test(text) || ROLE.test(text) || /的|汇报|负责|隶属|归属|属于|合同|部门|^(?:他们|我们|你们|本人|对方|双方|他人|此人|某人|某某|大家|对接人|联系人|经办人|实习生|管理层|负责人|所有人|某员工)$/u.test(text)) return false
   // A single embedded 和 is also a common given-name character in labeled personnel records.
   if (/[和与及]./u.test(text) && (field.prose || !/^\p{Script=Han}和\p{Script=Han}$/u.test(text))) return false
+  // In prose a trailing 现 may be the first word of the predicate ("currently"). Do not guess at
+  // the boundary if removing it would also leave a possible name. A labeled name is unambiguous.
+  if (field.prose && /^\p{Script=Han}{2,3}现$/u.test(text)) return false
   return /^(?:\p{Script=Han}{2,4}|(?:\p{Lu}['’])?\p{Lu}\p{Ll}+(?:[-'’ ](?:\p{Lu}['’])?\p{Lu}\p{Ll}+){0,3})$/u.test(text)
 }
 
