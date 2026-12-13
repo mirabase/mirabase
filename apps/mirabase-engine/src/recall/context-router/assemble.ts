@@ -12,7 +12,7 @@ import type { EvidenceLedger } from "../evidence-ledger.js"
 import { freshHitPacked, type FreshTextHit } from "../fresh-text.js"
 import type { ChunkHit } from "../chunk-hit.js"
 import { compactItemBlock, compactMemoryBlock, compactTaskMemoryBlock, renderCompactContext } from "./compact-render.js"
-import { needTerms } from "./coverage.js"
+import { needTerms, reserveNeedEvidence, uncoveredNeeds, type CoverageNeed } from "./coverage.js"
 import { asCardOrPointer, gradeDetail, markSuperseded, normalized, pointerCount, pointerSlots, WHOLE_TEXT, withoutRepeats, type EntryCard } from "./graded-detail.js"
 import { chooseByOrigin, ITEM_ORIGIN, originOf, type ItemOrigin, type ItemOriginMode, type WithItemOrigin } from "./item-origin.js"
 import { CONTEXT_SOURCES, ITEM_ORDER, reflowBudgets, type ContextPlan, type ContextSource, type SourceDemand, type SourceTable } from "./plan.js"
@@ -203,6 +203,8 @@ export type AssembleInput = {
   readonly packId: string
   /** Authorized hits, including table projections. */
   readonly hits: readonly ChunkHit[]
+  /** Independent reranked needs or clauses, for allocating full passages within the knowledge budget. */
+  readonly coverageNeeds?: readonly CoverageNeed[]
   /** Chunks from task retrieval: `knowledge` and task-matched memories come only from these. */
   readonly taskChunkIds: ReadonlySet<string>
   /** Chunks nominated by path or by changes. They did not pass the selection floor and are judged by score here. */
@@ -640,8 +642,10 @@ function routedItemOf(
     ...(hit?.context?.memoryKind == null ? {} : { memory_kind: hit.context.memoryKind }),
     ...(change === undefined ? {} : { change }),
     ...(memory === undefined ? {} : { memory }),
+    // The entry map cannot distinguish passages from two needs in the same file.
     detail: "full", selected_by: fact?.knowledge === true ? "knowledge"
-      : placed.length > 0 && showsPlacedChunk(item, placed, mode) ? "position" : reasonOf(input, source, hit),
+      : placed.length > 0 && showsPlacedChunk(item, placed, mode) ? "position"
+        : reasonOf(input, source, hit, origin?.chunkIds.length === 1 ? origin.chunkIds[0] : undefined),
     ...(origin === undefined ? {} : { [ITEM_ORIGIN]: origin }),
   }
 }
@@ -650,10 +654,10 @@ const DEFAULT_REASON: Readonly<Record<ContextSource, string>> = {
   memory: "task", agent_profile: "agent_profile", skills: "skill_index", files: "named_file", changes: "recent_change", knowledge: "task",
 }
 
-function reasonOf(input: AssembleInput, source: ContextSource, hit: ChunkHit | undefined): string {
+function reasonOf(input: AssembleInput, source: ContextSource, hit: ChunkHit | undefined, chunkId = hit?.chunk_id): string {
   if (hit !== undefined && "wholeTableEntries" in input && (input as Assembling).wholeTableEntries.has(hit.entry_id)) return "whole_table"
   if (source === "changes") return "recent_change"
-  return (hit === undefined ? undefined : input.selectedBy?.get(hit.chunk_id)) ?? DEFAULT_REASON[source]
+  return (chunkId === undefined ? undefined : input.selectedBy?.get(chunkId)) ?? DEFAULT_REASON[source]
 }
 
 /**
@@ -1283,6 +1287,28 @@ function entityRules(items: readonly RoutedItem[], entities: EntityChoice): read
 }
 
 export function assembleContextPack(given: AssembleInput): RoutedContext {
+  const first = assembleOnce(given)
+  const needs = given.coverageNeeds
+  // Preserve explicit placement, temporal order, conflict pairs and whole sheets. A second local pack must improve
+  // full-passage coverage without losing a previously supported need, even one covered by a pointer.
+  if (needs === undefined || needs.length < 2 || given.plan.time !== "none" || (given.wholeSheets?.length ?? 0) > 0
+      || (given.ledger?.conflictPairs?.length ?? 0) > 0
+      || (given.selectedBy !== undefined && [...given.selectedBy.values()].includes("position"))) return first
+  const full = first.items.filter((item) => item.detail === "full")
+  // Only packSource's passages have chunk origins. Fresh text, computed tables, and entity cards
+  // have already taken their room before these passages compete for the remaining slots.
+  const slots = full.filter((item) => item.source === "knowledge" && originOf(item) !== undefined).length
+  if (slots < 2) return first
+  const missing = uncoveredNeeds(needs, full)
+  if (!missing.some((index) => needs[index]?.hits.some((hit) => given.taskChunkIds.has(hit.chunk_id)))) return first
+  const trial = assembleOnce(given, slots)
+  const remaining = uncoveredNeeds(needs, trial.items.filter((item) => item.detail === "full"))
+  if (remaining.length >= missing.length || remaining.some((index) => !missing.includes(index))) return first
+  const gaps = uncoveredNeeds(needs, first.items)
+  return uncoveredNeeds(needs, trial.items).every((index) => gaps.includes(index)) ? trial : first
+}
+
+function assembleOnce(given: AssembleInput, reserveSlots?: number): RoutedContext {
   const computed = chooseComputed(given)
   const entities = chooseEntityCards(given, computed.tokens)
   // What leads each source: aggregates, and in the knowledge source the entity cards after them.
@@ -1302,7 +1328,18 @@ export function assembleContextPack(given: AssembleInput): RoutedContext {
     if (source === "skills") continue
     const taken = lead[source] + (source === "memory" ? viewTokens : source === "knowledge" ? fresh.kept.reduce((total, item) => total + itemTokens(plan, item), 0) : 0)
     const hits = source === "knowledge" ? withSpilledNamedHits(input, split, packs.files) : split.hits[source]
-    packs[source] = packSource(input, source, hits, caps[source] - taken)
+    const offered = source === "knowledge" && reserveSlots !== undefined
+      ? reserveNeedEvidence(hits, input.coverageNeeds ?? [], reserveSlots, input.pinnedChunkIds) : hits
+    const pack = packSource(input, source, offered, caps[source] - taken)
+    if (offered === hits) packs[source] = pack
+    else {
+      const kept = new Set(offered.map((hit) => hit.chunk_id))
+      const dropped = hits.filter((hit) => !kept.has(hit.chunk_id))
+      packs[source] = {
+        ...pack, omitted: pack.omitted + dropped.length,
+        maxOmittedScore: Math.max(pack.maxOmittedScore ?? -Infinity, ...dropped.map((hit) => hit.score)),
+      }
+    }
   }
 
   const perSource = emptySources<SlicedItem[]>(() => [])

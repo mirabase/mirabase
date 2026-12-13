@@ -9,7 +9,7 @@ import type { MemoryContextSection } from "../../contracts/memory-context-contra
 import type { EntryPath } from "../../paths/resolve.js"
 import type { FreshTextHit } from "../fresh-text.js"
 import type { ChunkHit } from "../chunk-hit.js"
-import { assembleContextPack, concentratedEntry, CONCENTRATED_HITS, type AssembleInput } from "./assemble.js"
+import { assembleContextPack, concentratedEntry, CONCENTRATED_HITS, type AssembleInput, type RoutedItem } from "./assemble.js"
 import { renderCompactContext } from "./compact-render.js"
 import { CONTEXT_PURPOSES, CONTEXT_SOURCES, CONTEXT_TIERS, planContext, type ContextPlanInput } from "./plan.js"
 import { randomOf, seeded } from "../../testing/seeded-random.js"
@@ -819,5 +819,68 @@ describe("per-entry share when the task's hits concentrate in one entry", () => 
         for (const source of result.route.sources) expect(source.used, `${source.source} at ${String(budget)}`).toBeLessThanOrEqual(source.budget)
       }
     }
+  })
+})
+
+describe("full evidence for independent task needs", () => {
+  const task = "Diagnose the login failure. Check cookie expiry. 核对回滚指令。"
+  const login = hit("login", "Login fails when signature verification uses an old signing key.", { score: 0.99 })
+  const cookie = hit("cookie", "The session cookie expiry is eight hours after sign-in.", { score: 0.61 })
+  const rollback = hit("rollback", "回滚指令为恢复上一个签名密钥，再重启网关。", { score: 0.52 })
+  const related = Array.from({ length: 12 }, (_, index) => hit(`extra-${String(index)}`,
+    `Login failure report number ${String(index)}. The monitor recorded an invalid signature during deployment.`, { score: 0.98 - index * 0.02 }))
+  const hits = [login, ...related, cookie, rollback]
+  const coverageNeeds = [
+    { query: "login failure", hits: [login, ...related.slice(0, 1)] },
+    { query: "cookie expiry", hits: [cookie] },
+    { query: "回滚指令", hits: [rollback] },
+  ]
+  // Check literal gold passages in the returned body independently of the router's coverage heuristic.
+  const gold = (response: ReturnType<typeof assemble>) => [login, cookie, rollback].filter((evidence) =>
+    response.items.some((item) => item.detail === "full" && item.text.includes(evidence.text))).length
+
+  test.each([
+    ["standard", "json", 1_200, 1], ["standard", "compact", 500, 1],
+    ["deep", "json", 1_300, 2], ["deep", "compact", 900, 1], ["deep", "json", 1_800, 3],
+  ] as const)("%s %s at %i tokens: one full passage per need before repeated matches", (tier, metering, budgetTokens, before) => {
+    const input = { plan: plan({ task, tier, metering, budgetTokens }), task, hits }
+    const baseline = assemble(input)
+    const result = assemble({ ...input, coverageNeeds })
+    expect([gold(baseline), gold(result)]).toEqual([before, 3])
+    if (before === 3) expect(result).toEqual(baseline)
+    expect(result.items[0]?.text).toBe(login.text)
+    expect(result.tokens_used).toBeLessThanOrEqual(budgetTokens)
+    expect(result.route.sources.every((source) => source.used <= source.budget)).toBe(true)
+    expect(assemble({ ...input, coverageNeeds })).toEqual(result)
+  })
+
+  test("a fixed fresh-buffer item consumes a full slot without taking part in the ranking", () => {
+    const fresh: FreshTextHit = {
+      entryId: "ent-new", versionId: "ver-new", spaceId: "col-a", sourceType: "file", title: "new.md", text: "Latest status.",
+      score: 1, ftsMatch: true, ftsStrong: true, freshness: "pending_index",
+    }
+    const input = { plan: plan({ task, budgetTokens: 500, metering: "compact" }), task, hits: [login, ...related.slice(0, 1), cookie], fresh: [fresh] }
+    expect(gold(assemble(input))).toBe(1)
+    const result = assemble({ ...input, coverageNeeds: coverageNeeds.slice(0, 2) })
+    expect(result.items.filter((item) => item.detail === "full").map((item) => item.text)).toEqual([fresh.text, login.text, cookie.text])
+    expect(result.tokens_used).toBeLessThanOrEqual(500)
+  })
+
+  test("the trial cannot admit excluded evidence, displace the only proof of another need, or override time order", () => {
+    const input = { plan: plan({ task, budgetTokens: 1_200 }), task, hits }
+    const taskChunkIds = new Set(hits.slice(0, -2).map((candidate) => candidate.chunk_id))
+    expect(assemble({ ...input, taskChunkIds, coverageNeeds })).toEqual(assemble({ ...input, taskChunkIds }))
+    const asOf = { ...input, plan: plan({ task, budgetTokens: 1_200, atMoment: true }) }
+    expect(assemble({ ...asOf, coverageNeeds })).toEqual(assemble(asOf))
+    const masked = { ...input, maskItems: (items: readonly RoutedItem[]) =>
+      items.filter((item) => item.entry_id !== cookie.entry_id && item.entry_id !== rollback.entry_id) }
+    expect(assemble({ ...masked, coverageNeeds })).toEqual(assemble(masked))
+    // Trading one lexically supported need for two reranked ones would improve the count and still lose evidence.
+    const proof = hit("proof", "Partner deadline is Monday.", { score: 0.97 })
+    const crowded = { plan: plan({ task, budgetTokens: 500, metering: "compact" }), task, hits: [...hits, proof] }
+    const baseline = assemble(crowded)
+    expect(baseline.items.find((item) => item.text === proof.text)?.detail).toBe("full")
+    expect(gold(assemble({ ...crowded, coverageNeeds }))).toBe(3)
+    expect(assemble({ ...crowded, coverageNeeds: [...coverageNeeds, { query: "partner deadline", hits: [] }] })).toEqual(baseline)
   })
 })
