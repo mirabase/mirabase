@@ -83,12 +83,13 @@ func (r *rig) assertNoKeyOnDisk() {
 }
 
 // The shapes written here are the ones integrations/mcp generates into hosts/: a change there must be made here too.
+// hosts/ is generated with --key-env AGENT_KEY (integrations/mcp `pnpm hosts`, as in docs/mcp.md and examples/mcp-setup),
+// so the entries are built here with the same key env; the default (MIRABASE_API_KEY) is covered by the tests below.
 func TestShapesMatchTheTypeScriptInstaller(t *testing.T) {
 	hosts := "../../../../integrations/mcp/hosts"
 	if _, err := os.Stat(hosts); err != nil {
 		t.Skip("integrations/mcp/hosts not found: the test runs outside the repository")
 	}
-	// The checked-in host examples use AGENT_KEY explicitly.
 	r, err := resolve(Options{APIURL: "https://api.mirabase.io", KeyEnv: "AGENT_KEY"})
 	if err != nil {
 		t.Fatal(err)
