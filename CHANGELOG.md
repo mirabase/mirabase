@@ -106,6 +106,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
     fits the request, even beyond its source's share; `route.rules_fired` then includes `table:whole_for_aggregate`.
   - A question about the current state ("who owns it now") over a long document packs the best matching part and the
     last part of the document, so a later correction or update in the same document is in reach.
+- Typed knowledge claims check each validity bound as an ISO date or a timestamp with a time zone. Identity
+  properties follow the same normalization rules whether supplied as typed strings or plain text.
 - New Qdrant collections are created with int8 scalar quantization: an int8 copy of the dense vectors stays in RAM,
   the original vectors and the sparse index go to disk, and every vector search rescores the top candidates with the
   originals (`MIRABASE_QDRANT_OVERSAMPLING`, default 2), so scores stay exact cosine similarities. No migration.

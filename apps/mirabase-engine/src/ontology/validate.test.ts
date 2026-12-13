@@ -40,6 +40,24 @@ describe("the core ontology", () => {
 })
 
 describe("per-claim rules", () => {
+  test.each([
+    [person("p"), "email", " Kai@Example.org ", "kai@example.org"],
+    [contract("c"), "contract_no", " ab 007 ", "AB007"],
+    [company("a"), "credit_code", "91310000ma1fl 0000x", "91310000MA1FL0000X"],
+    [person("p"), "employee_id", " e001 ", "e001"],
+  ] as const)("validates raw and structured identity values alike for %s %s", (subject, predicate, text, canonical) => {
+    const raw = validateClaim({ subject, predicate, value: text })
+    const structured = validateClaim({ subject, predicate, value: { type: "string", text } })
+    expect(raw).toMatchObject({ status: "valid", claim: { value: { text: canonical } } })
+    expect(structured).toEqual(raw)
+  })
+
+  test("compares valid business times across offsets and accepts a leap day", () => {
+    const claim = { subject: person("p"), predicate: "reports_to", object: person("m") }
+    expect(validateClaim({ ...claim, validFrom: "2024-02-29", validTo: "2024-03-01T07:00:00+08:00" }).status).toBe("valid")
+    expect(validateClaim({ ...claim, validFrom: "2024-02-29", validTo: "2024-02-29T06:00:00+08:00" }).status).toBe("invalid")
+  })
+
   test("a valid property claim is normalized, with canonical keys", () => {
     const check = validateClaim({ subject: contract("c1"), predicate: "amount", value: "人民币壹佰万元整", qualifiers: { kind: "总价" } })
     expect(check.status).toBe("valid")
@@ -71,6 +89,10 @@ describe("per-claim rules", () => {
     ["undeclared qualifier", { subject: contract("c"), predicate: "expiry_date", value: "2025-01-01", qualifiers: { mood: "x" } }, "enum"],
     ["missing category", { subject: person("p"), predicate: "responsible_for", object: contract("c") }, "enum"],
     ["window", { subject: person("p"), predicate: "title", value: "经理", validFrom: "2025-02-01", validTo: "2025-01-01" }, "datatype"],
+    ["structured email", { subject: person("p"), predicate: "email", value: { type: "string", text: "missing-at" } }, "datatype"],
+    ["invalid start", { subject: person("p"), predicate: "reports_to", object: person("m"), validFrom: "2025-02-29" }, "datatype"],
+    ["invalid end", { subject: person("p"), predicate: "reports_to", object: person("m"), validTo: "next Tuesday" }, "datatype"],
+    ["invalid timestamp", { subject: person("p"), predicate: "reports_to", object: person("m"), validTo: "2025-03-01T25:00:00Z" }, "datatype"],
   ])("%s", (_name, draft, rule) => {
     const check = validateClaim(draft)
     expect(check.status).toBe("invalid")

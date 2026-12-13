@@ -1,3 +1,5 @@
+import { z } from "zod"
+
 import { CORE_ONTOLOGY, isSubtypeOf, ontologyType, predicateFor } from "./core-ontology.js"
 import type { IdentityKeyKind, Ontology, OntologyPredicate, OntologyProperty, Qualifier } from "./model.js"
 import {
@@ -101,7 +103,8 @@ function parsePropertyValue(property: OntologyProperty, raw: string | Normalized
     if (!isNormalizedValue(raw)) return undefined
     if (raw.type !== property.datatype) return undefined
     if (raw.type === "enum") return parseEnum(raw.value, property.enumValues ?? [], property.enumAliases)
-    if (raw.type === "string") return property.format === undefined || property.format.test(normalizeText(raw.text)) ? parseString(raw.text) : undefined
+    // A typed string still needs the property's identity rules, just like text from a document.
+    if (raw.type === "string") return parsePropertyValue(property, raw.text)
     return raw
   }
   switch (property.datatype) {
@@ -146,6 +149,9 @@ export function normalizeIdentityKey(kind: IdentityKeyKind, raw: string): string
     case "department_code": return text
   }
 }
+
+// A malformed bound would turn comparisons in windowsOverlap into comparisons with NaN.
+const businessTime = z.union([z.iso.date(), z.iso.datetime({ offset: true })])
 
 /** The per-claim rules: domain/range, datatype, enum. */
 export function validateClaim(draft: ClaimDraft, ontology: Ontology = CORE_ONTOLOGY): ClaimCheck {
@@ -195,7 +201,11 @@ export function validateClaim(draft: ClaimDraft, ontology: Ontology = CORE_ONTOL
   if (predicate.kind === "relation" && predicate.cardinality === "inverse_single" && predicate.singlePer !== undefined && qualifiers[predicate.singlePer] === undefined) {
     fail("enum", `${predicate.name} needs the qualifier ${predicate.singlePer}`)
   }
-  if (draft.validFrom !== undefined && draft.validTo !== undefined && Date.parse(draft.validTo) < Date.parse(draft.validFrom)) {
+  if (draft.validFrom !== undefined && !businessTime.safeParse(draft.validFrom).success) {
+    fail("datatype", "valid_from must be an ISO date or timestamp with a time zone")
+  } else if (draft.validTo !== undefined && !businessTime.safeParse(draft.validTo).success) {
+    fail("datatype", "valid_to must be an ISO date or timestamp with a time zone")
+  } else if (draft.validFrom !== undefined && draft.validTo !== undefined && Date.parse(draft.validTo) < Date.parse(draft.validFrom)) {
     fail("datatype", "valid_to is before valid_from")
   }
   if (violations.length > 0) return { status: "invalid", violations }

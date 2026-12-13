@@ -281,6 +281,11 @@ Images and audio are recognized by commands that the engine runs in its own envi
 
 The image has ffmpeg and poppler, which these commands use to decode images, split long audio and render PDF pages. Your own command works too: it prints JSON on standard output in the shapes defined in `apps/mirabase-engine/src/adapters/recognition-schemas/`, exits 75 when the provider rate-limits and 65 when the file can never be recognized.
 
+**Typed knowledge.** With the Developer API and knowledge map enabled, `MIRABASE_KNOWLEDGE_ONTOLOGY=on` lets the
+context compiler read existing entity cards. The extraction worker does not yet populate these tables, so
+`shadow` currently behaves like `off`. The claim validator normalizes typed identifiers the same way as text and
+checks each validity bound independently. Use an ISO calendar date or a timestamp with a time zone.
+
 ## Optional layers
 
 Seven parts of Mirabase are switches of the deployment. The engine leaves each off unless its variable is `on`. A
