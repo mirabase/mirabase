@@ -313,6 +313,8 @@ The built-in extractor recognizes explicit English and Chinese fields and a limi
 such as "Alice Chen reports to Bob Li." Separate field records with a blank line. Contracts, dates, amounts,
 parties, owners, employees, reporting lines and departments are supported. A recognized field must pass the
 type and identity checks. Use ISO calendar dates or timestamps with a time zone for validity bounds.
+The validator accepts years 0001–9999 both as written and in UTC, offsets up to ±15:59, and precision
+through milliseconds. It rejects finer nonzero fractions so that card reads preserve the original window.
 Unverified claims keep their source spans and versions. Check them against the original before acting.
 
 For example, `Employee: Alice Chen | Manager: Bob Li` and `Alice Chen reports to Bob Li.` produce the

@@ -58,6 +58,25 @@ describe("per-claim rules", () => {
     expect(validateClaim({ ...claim, validFrom: "2024-02-29", validTo: "2024-02-29T06:00:00+08:00" }).status).toBe("invalid")
   })
 
+  test.each([
+    "0000-01-01", "2024-01-01T12:00:00+16:00", "2024-01-01T12:00:00-20:00",
+    "2024-01-01T12:00:00.000001Z", "2024-01-01T12:00:00.1234+02:00",
+    "0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00",
+  ])("rejects a bound that cannot round-trip through the store and card: %s", (bound) => {
+    const draft = { subject: person("p"), predicate: "title", value: "Director" }
+    expect(validateClaim({ ...draft, validFrom: bound }).status).toBe("invalid")
+    expect(validateClaim({ ...draft, validTo: bound }).status).toBe("invalid")
+  })
+
+  test("millisecond windows remain distinct across offsets and trailing zeroes", () => {
+    const draft = { subject: person("p"), predicate: "title", value: "Director" }
+    const start = "2024-01-01T12:00:00.123000+02:00"
+    const end = "2024-01-01T10:00:00.124Z"
+    expect(validateClaim({ ...draft, validFrom: start, validTo: end }).status).toBe("valid")
+    expect(validateClaim({ ...draft, validFrom: end, validTo: start }).status).toBe("invalid")
+    expect(validateEntry([{ ...draft, validTo: end }, { ...draft, value: "Manager", validFrom: start }]).rejected).toHaveLength(2)
+  })
+
   test("a valid property claim is normalized, with canonical keys", () => {
     const check = validateClaim({ subject: contract("c1"), predicate: "amount", value: "人民币壹佰万元整", qualifiers: { kind: "总价" } })
     expect(check.status).toBe("valid")

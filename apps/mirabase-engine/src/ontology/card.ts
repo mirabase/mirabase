@@ -81,7 +81,8 @@ type ClaimRow = {
   readonly extractor_kind: string
 }
 
-const ISO = (column: string): string => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`
+// Preserve sub-second windows while keeping the original wire format for whole seconds.
+const ISO = (column: string): string => `replace(to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '.000Z', 'Z')`
 
 /**
  * The usable claims whose subject or object is one of `members` (or, with `objectsOnly`, whose object is one of them),

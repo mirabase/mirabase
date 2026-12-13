@@ -150,8 +150,14 @@ export function normalizeIdentityKey(kind: IdentityKeyKind, raw: string): string
   }
 }
 
-// A malformed bound would turn comparisons in windowsOverlap into comparisons with NaN.
-const businessTime = z.union([z.iso.date(), z.iso.datetime({ offset: true })])
+// PostgreSQL accepts offsets through 15:59 and has no year zero. The card renders four UTC year digits,
+// and both cardinality and current-value selection compare milliseconds. Never silently truncate a bound.
+const businessTime = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).refine((text) => {
+  if (text.startsWith("0000-") || /[+-](?:1[6-9]|2\d):\d{2}$/u.test(text)) return false
+  if (/\.\d{3}\d*[1-9]/u.test(text)) return false
+  const year = new Date(text).getUTCFullYear()
+  return year >= 1 && year <= 9999
+})
 
 /** The per-claim rules: domain/range, datatype, enum. */
 export function validateClaim(draft: ClaimDraft, ontology: Ontology = CORE_ONTOLOGY): ClaimCheck {
@@ -202,9 +208,9 @@ export function validateClaim(draft: ClaimDraft, ontology: Ontology = CORE_ONTOL
     fail("enum", `${predicate.name} needs the qualifier ${predicate.singlePer}`)
   }
   if (draft.validFrom !== undefined && !businessTime.safeParse(draft.validFrom).success) {
-    fail("datatype", "valid_from must be an ISO date or timestamp with a time zone")
+    fail("datatype", "valid_from must be an ISO date or zoned timestamp representable in UTC years 0001–9999 at millisecond precision")
   } else if (draft.validTo !== undefined && !businessTime.safeParse(draft.validTo).success) {
-    fail("datatype", "valid_to must be an ISO date or timestamp with a time zone")
+    fail("datatype", "valid_to must be an ISO date or zoned timestamp representable in UTC years 0001–9999 at millisecond precision")
   } else if (draft.validFrom !== undefined && draft.validTo !== undefined && Date.parse(draft.validTo) < Date.parse(draft.validFrom)) {
     fail("datatype", "valid_to is before valid_from")
   }
