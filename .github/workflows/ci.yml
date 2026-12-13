@@ -85,7 +85,14 @@ jobs:
           cache: pnpm
       # Media and image tests in the unit tier run the real ffmpeg and ffprobe; the runner image does not ship them.
       - name: Media tools used by some engine tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils
+        run: &install-media |
+          # Both packages come from Ubuntu. Isolate this install from unrelated vendor feeds on hosted runners.
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          if [[ ! -s "$sources" ]]; then sources=/etc/apt/sources.list; fi
+          [[ -s "$sources" ]] || { echo "::error::Missing Ubuntu package sources"; exit 1; }
+          apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_options[@]}" update --error-on=any
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends ffmpeg poppler-utils
       - run: pnpm install --frozen-lockfile
       - name: Domain packages
         run: pnpm test:packages
@@ -346,7 +353,7 @@ jobs:
           docker compose -f docker-compose.object-store-test.yml up -d --wait objects
           docker compose -f docker-compose.object-store-test.yml run --rm bucket
       - name: Media tools used by some engine tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils
+        run: *install-media
       - run: pnpm install --frozen-lockfile
       - name: Engine tests on real services (shard ${{ matrix.shard }} of 4)
         run: pnpm --filter @mirabase/engine test --retry=2 --shard=${{ matrix.shard }}/4
