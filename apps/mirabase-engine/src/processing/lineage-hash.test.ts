@@ -1,6 +1,7 @@
 import { expect, test } from "vitest"
 
-import { hashBytes, hashParts, stableArtifactId, stableDerivationId, stableRunId } from "./lineage-hash.js"
+import { hashBytes, hashParts } from "../processing-contracts/hashing.js"
+import { stableArtifactId, stableDerivationId, stableRunId } from "./lineage-hash.js"
 
 // The output of `hashParts` is the id of artifacts, runs and derivations. If it changes, existing lineage breaks
 // silently: old rows stay, new rows get new ids, ON CONFLICT does not fire and a parallel graph grows. These byte-exact

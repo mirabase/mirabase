@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import type { CapabilitySlot } from "../processing-contracts.js"
+export { JobNotConfiguredError } from "../processing-contracts/not-configured.js"
 
 // `classify`, `summarize`, `distill` and `cue` are side stages after publish. They do not advance the content status,
 // and their failure does not affect retrieval of the entry (see `applyTerminalFailure` in jobs/transitions.ts).
@@ -63,13 +63,5 @@ export class JobCancellationError extends Error {
 
   constructor(readonly jobId: string) {
     super(`job ${jobId} cancellation was requested`)
-  }
-}
-
-export class JobNotConfiguredError extends Error {
-  override readonly name = "JobNotConfiguredError"
-
-  constructor(readonly slot: CapabilitySlot) {
-    super(`job capability ${slot} is not configured`)
   }
 }
