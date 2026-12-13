@@ -323,7 +323,30 @@ and checks the evidence spans. Run it with the command below. Its score measures
 It cannot estimate accuracy on a new customer's records.
 
 ```sh
-pnpm --filter @mirabase/engine exec vitest run --config vitest.unit.config.ts src/ontology/extract-relations.test.ts
+pnpm --filter @mirabase/engine exec vitest run --config vitest.unit.config.ts src/ontology/extract
+```
+
+For a separate evaluation, save a UTF-8 JSON array like this in `cases.json` outside version control.
+Label every directed relation in scope, with empty lists for negative examples. The four predicates are
+`reports_to`, `member_of`, `part_of` and `responsible_for`. Use the exact entity display names. This
+comparison does not score qualifiers, dates, entity resolution across records or evidence spans.
+
+```json
+[
+  {"lang":"en","text":"Lee Chan reports to Ava Song.","triples":[["Lee Chan","reports_to","Ava Song"]],"predicted":[]},
+  {"lang":"zh","text":"周明不负责合同 A-2。","triples":[],"predicted":[]}
+]
+```
+
+Run the first two commands to score the current build. To compare another extractor, record its outputs
+in each row's `predicted` array and use the last command. Both modes run locally and report micro precision,
+recall and F1 overall and by language. Counts use unique directed triples per document. A zero denominator
+returns `null`. Freeze the labels before comparing systems and reserve fresh documents for final testing.
+
+```sh
+pnpm --filter @mirabase/engine build
+node scripts/quality/ontology-relations.mjs cases.json
+node scripts/quality/ontology-relations.mjs cases.json --recorded
 ```
 
 - The worker processes project files, notes and web documents. Private memory, task records and documents

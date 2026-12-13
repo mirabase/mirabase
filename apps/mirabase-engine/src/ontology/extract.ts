@@ -1,5 +1,6 @@
 import { storedClaimOf, type EntryKnowledgeInput, type EvidenceInput, type LocalEntityInput, type StoredClaimInput } from "./claims-store.js"
 import { explicitRecords, type Field, type RecordFields } from "./extract-records.js"
+import { named, NUMBER, person, UNCERTAIN, unitName } from "./extract-prose.js"
 import { localKey, nameKey } from "./local-key.js"
 import type { IdentityKeyKind } from "./model.js"
 import { identityKeyOf, normalizeIdentityKey, validateEntry, type ClaimDraft, type EntityRef } from "./validate.js"
@@ -40,24 +41,6 @@ function relation(subject: Node, predicate: string, object: Node, qualifiers: Re
   }
 }
 
-// The core accepts free text as some identity keys. Automatic extraction requires explicit, bounded shapes.
-const NUMBER = /^(?=[A-Za-z0-9._/-]*[0-9])[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*$/u
-const EMAIL = /^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z]{2,}$/iu
-const UNKNOWN = /不|没|并非|暂|未|原来|过去|之前|是否|假如|待定|待确认|拟|将|曾经|曾任|曾$|^若|假设|预计|可能|也许|示例|例如|据说|应该|或|取消|无人|无需|谁|待分配|尚无|待安排/u
-const UNCERTAIN = /\b(?:or|and|not|no|none|never|unknown|unassigned|vacant|tbd|pending|if|maybe|formerly|example|possibly|proposed|will|would|should|could)\b/iu
-const ROLE = /(?:部|组|中心|部门|公司|团队|经理|主管|总监|负责人)$|\b(?:He|She|We|They|You|Owner|Manager|Nobody|Department|Team|Company|Lead|Director)\b/u
-
-function person(field: Field): boolean {
-  const text = field.value.text
-  if (text.length < 2 || UNKNOWN.test(text) || UNCERTAIN.test(text) || ROLE.test(text) || /[和与].|^(?:他们|我们|本人|对方|双方|他人|此人|相关人员)$/u.test(text)) return false
-  return /^(?:\p{Script=Han}{2,4}|(?:\p{Lu}['’])?\p{Lu}\p{Ll}+(?:[-'’ ](?:\p{Lu}['’])?\p{Lu}\p{Ll}+){0,3})$/u.test(text)
-}
-
-function named(field: Field | undefined): field is Field {
-  return field !== undefined && !UNKNOWN.test(field.value.text) && !UNCERTAIN.test(field.value.text)
-    && /^[\p{L}][\p{L}\p{N} &().（）-]{1,79}$/u.test(field.value.text)
-}
-
 function contract(row: RecordFields, number: Field): Fact[] {
   if (!NUMBER.test(number.value.text)) return []
   const title = row.get("title")
@@ -72,7 +55,7 @@ function contract(row: RecordFields, number: Field): Fact[] {
     if (field.prose === true && parseDate(field.value.text) === undefined) return []
     facts.push(property(subject, predicate, field))
   }
-  for (const category of ["renewal", "execution", "owner"] as const) {
+  for (const category of ["renewal", "execution", "contact", "owner"] as const) {
     const field = row.get(category)
     if (field === undefined) continue
     if (person(field)) facts.push(relation(plain("Person", field), "responsible_for", subject, { category: category === "owner" ? "other" : category }))
@@ -86,6 +69,8 @@ function contract(row: RecordFields, number: Field): Fact[] {
   }
   return facts
 }
+
+const EMAIL = /^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z]{2,}$/iu
 
 function employee(row: RecordFields, name: Field): Fact[] {
   if (!person(name)) return []
@@ -102,22 +87,20 @@ function employee(row: RecordFields, name: Field): Fact[] {
   if (manager !== undefined && person(manager) && nameKey(name.value.text) !== nameKey(manager.value.text)) {
     facts.push(relation(subject, "reports_to", plain("Person", manager)))
   }
-  if (named(department)) facts.push(relation(subject, "member_of", plain("Department", department)))
+  if (unitName(department)) facts.push(relation(subject, "member_of", plain("Department", department)))
   if (facts.length > 0 && name.prose !== true) facts.unshift(property(subject, "name", name))
   return facts
 }
 
 function department(row: RecordFields, name: Field): Fact[] {
-  if (!named(name)) return []
+  if (!unitName(name)) return []
   const code = row.get("department_code"), parent = row.get("parent")
-  // A generic "is part of" also describes locations and products. Require organizational evidence.
-  if (parent?.prose && /^[A-Z]/u.test(name.value.text) && !/\b(?:Department|Division|Office|Group|Desk|Unit|Section)\b/u.test(name.value.text + " " + parent.value.text)) return []
   if (code !== undefined && (UNCERTAIN.test(code.value.text) || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/u.test(code.value.text))) return []
   const subject = code === undefined ? plain("Department", name) : keyed("Department", name, code, "department_code")
   if (subject === undefined) return []
   const facts: Fact[] = []
   if (code !== undefined) facts.push(property(subject, "department_code", code))
-  if (named(parent) && nameKey(parent.value.text) !== nameKey(name.value.text)) {
+  if (unitName(parent) && nameKey(parent.value.text) !== nameKey(name.value.text)) {
     facts.push(relation(subject, "part_of", plain("Department", parent)))
   }
   if (facts.length > 0) facts.unshift(property(subject, "name", name))

@@ -2,13 +2,12 @@ import { afterEach, assert, expect, test } from "vitest"
 
 import { DeveloperContextResponseSchema, type DeveloperContextResponse } from "../cloud-api/resources/developer-retrieval-contract.js"
 import { processUntilIdle } from "../ingest.js"
-import { textParsers } from "../ingest/distill-test-support.js"
 import { readEntryKnowledgeRows } from "../ontology/claims-store.js"
 import { quoteHash } from "../ontology/ids.js"
-import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
-import { createApiKeyFixture, keyHeaders, type ApiKeyFixture } from "./api-key-test-support.js"
-import { FILE_ENV, FILES, fileClient, fileUrl, type FileWriteBody } from "./file-test-support.js"
+import { keyHeaders, type ApiKeyFixture } from "./api-key-test-support.js"
+import { FILES, fileClient, fileUrl, type FileWriteBody } from "./file-test-support.js"
 import type { KnowledgeOntologyMode } from "./knowledge-ontology-config.js"
+import { openReadWorld } from "./read-root-test-support.js"
 import { TREE_SPACE, TREE_TENANT } from "./tree-test-support.js"
 
 // All typed rows come from the ordinary write and worker path. No planner supplies the names or the answers.
@@ -24,14 +23,10 @@ afterEach(async () => {
 })
 
 async function open(mode: KnowledgeOntologyMode) {
-  const env = { ...FILE_ENV, MIRABASE_KNOWLEDGE_MAP: "on", MIRABASE_KNOWLEDGE_ONTOLOGY: mode, MIRABASE_CONTEXT_ENTITY_BUDGET_MS: "2000" }
-  const fixture = await createApiKeyFixture({
-    engineEnv: env, parsers: textParsers(), searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
+  const { fixture, app, files, admin: owner, carol } = await openReadWorld({
+    env: { MIRABASE_KNOWLEDGE_MAP: "on", MIRABASE_KNOWLEDGE_ONTOLOGY: mode, MIRABASE_CONTEXT_ENTITY_BUDGET_MS: "2000" },
   })
   opened = fixture
-  const app = fixture.appWithEnv(env)
-  const owner = await fixture.seedKey({ principalId: "principal-alice" })
-  const files = fileClient(app, () => owner.token)
   const write = async (path: string, text: string) => {
     const receipt = await files.write(path, text)
     await processUntilIdle(fixture.engine)
@@ -44,7 +39,7 @@ async function open(mode: KnowledgeOntologyMode) {
     expect(response.status, await response.clone().text()).toBe(200)
     return DeveloperContextResponseSchema.parse(await response.json())
   }
-  return { app, fixture, owner, files, write, context }
+  return { app, fixture, owner, carol, files, write, context }
 }
 
 test.each(["off", "shadow"] as const)("%s never serves entity cards and only shadow stores the extracted claims", async (mode) => {
@@ -142,7 +137,7 @@ test("memory_exclude immediately hides an existing card and re-enabling extracts
 })
 
 test("a private document with the same contract number contributes no claim or conflict to a narrowed key", async () => {
-  const { fixture, app, owner, write, context } = await open("on")
+  const { fixture, app, owner, carol, write, context } = await open("on")
   await write(PATH, CONTRACT)
   const response = await app.request("/v2/spaces", { method: "POST", headers: keyHeaders(owner.token), body: JSON.stringify({ name: "private" }) })
   expect(response.status, await response.clone().text()).toBe(201)
@@ -159,6 +154,10 @@ test("a private document with the same contract number contributes no claim or c
   expect(visible?.text).toContain("2029-09-01")
   const [both] = cards(await context(TASK))
   for (const part of ["2026-06-30", "2029-09-01", "[conflict]"]) expect(both?.text).toContain(part)
+  // The editor belongs to the first Space but can only read /team, outside both contract paths.
+  const editor = await context(TASK, carol.token)
+  expect(cards(editor)).toEqual([])
+  expect(JSON.stringify(editor)).not.toMatch(/2026-06-30|2029-09-01|王强|张伟|private\.md|purchase\.md/u)
 })
 
 test("an English reporting relationship is grounded in the directory and disappears on trash", async () => {

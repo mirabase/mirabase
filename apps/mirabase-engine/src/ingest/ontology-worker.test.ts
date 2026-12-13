@@ -1,16 +1,15 @@
 import { runInTenantScope } from "@mirabase/database"
 import { afterEach, assert, expect, test } from "vitest"
 
-import { createApiKeyFixture, keyHeaders, type ApiKeyFixture } from "../developer-api/api-key-test-support.js"
-import { FILE_ENV, fileClient, type FileWriteBody } from "../developer-api/file-test-support.js"
+import { keyHeaders, type ApiKeyFixture } from "../developer-api/api-key-test-support.js"
+import { FILE_ENV, type FileWriteBody } from "../developer-api/file-test-support.js"
+import { openReadWorld } from "../developer-api/read-root-test-support.js"
 import { TREE_TENANT } from "../developer-api/tree-test-support.js"
 import { enqueueJob, processOneJob, processUntilIdle } from "../ingest.js"
 import { claimNextJob, commitFencedJob, createWorkerId } from "../jobs/fencing.js"
 import { JobLeaseLostError } from "../jobs/types.js"
 import { readEntryKnowledgeRows } from "../ontology/claims-store.js"
 import { visibleEntityIds } from "../ontology/identity-store.js"
-import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
-import { textParsers } from "./distill-test-support.js"
 import { refreshEntryKnowledge } from "./ontology-worker.js"
 
 const ENV = { ...FILE_ENV, MIRABASE_KNOWLEDGE_MAP: "on", MIRABASE_KNOWLEDGE_ONTOLOGY: "shadow" }
@@ -24,14 +23,9 @@ afterEach(async () => {
 })
 
 async function open() {
-  const fixture = await createApiKeyFixture({
-    engineEnv: ENV, parsers: textParsers(), searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
-  })
+  const { fixture, app, admin: owner, files } = await openReadWorld({ env: ENV })
   opened = fixture
   const { admin, engine } = fixture
-  const owner = await fixture.seedKey({ principalId: "principal-alice" })
-  const app = fixture.appWithEnv(ENV)
-  const files = fileClient(app, () => owner.token)
   const write = async (content: string) => {
     const receipt = await files.write(PATH, content)
     await processUntilIdle(engine)

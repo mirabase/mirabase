@@ -1,3 +1,4 @@
+import { relationRecords } from "./extract-prose.js"
 import { nameKey } from "./local-key.js"
 
 /** A slice of the parsed document. Offsets are in the original string, before trimming or normalizing names. */
@@ -10,18 +11,22 @@ const LABELS = {
   effective_date: ["生效日期", "effective date"],
   expiry_date: ["到期日", "到期日期", "合同到期日", "expiry date", "expiration date"],
   amount: ["合同总价", "合同总额", "total amount", "contract total"],
-  owner: ["合同负责人", "负责人", "contract owner", "person responsible", "responsible person"],
+  owner: ["合同负责人", "负责人", "contract owner", "owner", "person responsible", "responsible person"],
   renewal: ["续签负责人", "续约负责人", "renewal owner"],
   execution: ["经办人", "execution owner"],
+  contact: ["对接人", "联系人", "point of contact", "contract contact"],
   party_a: ["甲方", "party a"],
   party_b: ["乙方", "party b"],
   person: ["员工姓名", "姓名", "员工", "employee", "employee name", "name"],
   employee_id: ["工号", "员工编号", "employee id"],
   email: ["邮箱", "电子邮箱", "email"],
-  manager: ["直属上级", "直属主管", "直属经理", "汇报给", "manager", "direct manager", "line manager", "reports to"],
-  department: ["所属部门", "所在部门", "部门", "部门名称", "department", "department name"],
+  manager: [
+    "直线经理", "直线上级", "直属上级", "直属主管", "直属经理", "直属领导", "直接上级", "直接主管", "汇报给",
+    "manager", "direct manager", "line manager", "supervisor", "direct supervisor", "reports to",
+  ],
+  department: ["所属部门", "所在部门", "部门", "部门名称", "department", "department name", "unit", "organizational unit"],
   department_code: ["部门编码", "部门编号", "department code"],
-  parent: ["上级部门", "parent department"],
+  parent: ["上级部门", "上级单位", "parent department", "parent unit"],
 } as const
 type Tag = keyof typeof LABELS
 const tags = new Map<string, Tag>()
@@ -33,33 +38,15 @@ export type RecordFields = ReadonlyMap<Tag, Field>
 /** Anchored clauses only. A capture is a complete field, never a search for a name or date inside an assertion. */
 const CLAUSES: readonly (readonly [RegExp, readonly Tag[]])[] = [
   [/^contract\s+([\w./-]+)\s+expires on\s+(.+)$/diu, ["contract_no", "expiry_date"]],
-  [/^(?:((?:采购|销售|服务|租赁)合同)|合同)\s*([\w./-]+)\s*于\s*(.+?)到期$/du, ["title", "contract_no", "expiry_date"]],
+  [/^(?:((?:采购|销售|服务|租赁)合同)|合同)\s*([\w./-]+)\s*于(.+)到期$/du, ["title", "contract_no", "expiry_date"]],
   [/^(?:((?:采购|销售|服务|租赁)合同)|合同)\s*([\w./-]+)\s*到期日(?:期)?为\s*(.+)$/du, ["title", "contract_no", "expiry_date"]],
-  [/^(.+?)\s+is responsible for (?:the )?renewal of contract\s+([\w./-]+)$/diu, ["renewal", "contract_no"]],
-  [/^(.+?)\s*负责续(?:签|约)合同\s*([\w./-]+)$/du, ["renewal", "contract_no"]],
-  [/^合同\s*([\w./-]+)\s*的?续(?:签|约)负责人(?:为|是)\s*(.+)$/du, ["contract_no", "renewal"]],
-  [/^(.+?)\s+is responsible for contract\s+([\w./-]+)$/diu, ["owner", "contract_no"]],
-  [/^(.+?)\s*负责合同\s*([\w./-]+)$/du, ["owner", "contract_no"]],
-  [/^合同\s*([\w./-]+)\s*由(.+?)负责$/du, ["contract_no", "owner"]],
-  [/^(?:as of (?:today|now|this morning),\s*)?(.+?)\s+(?:now\s+)?reports (?:directly )?to\s+(.+)$/diu, ["person", "manager"]],
-  [/^(.+?)\s*汇报给\s*(.+)$/du, ["person", "manager"]],
-  [/^(.+?)\s*(?:直接)?向\s*(.+?)\s*汇报$/du, ["person", "manager"]],
-  [/^(.+?)的直属(?:经理|上级|主管)(?:是|为)(.+)$/du, ["person", "manager"]],
-  // Preserve Department in a proper name. A lowercase "department" is a descriptor.
-  [/^(.+?)\s+(?:is a member of|belongs to|works in) (?:the )?(.+ Department)$/du, ["person", "department"]],
-  [/^(.+?)\s+(?:is a member of|belongs to|works in) (?:the )?(.+) department$/diu, ["person", "department"]],
-  [/^(?:The )?([A-Z][A-Za-z &-]*) is part of (?:the )?([A-Z][A-Za-z &-]*)$/du, ["department", "parent"]],
-  [/^(?:现在|目前)?(.+?(?:部|组|中心|部门))\s*(?:目前|现在)?(?:隶属于?|归属|属于)\s*(.+?(?:部|组|中心|部门))$/du, ["department", "parent"]],
-  [/^(.+?)\s*(?:隶属于?|属于)\s*(.+?(?:部|组|中心|部门))$/du, ["person", "department"]],
-  [/^(.+?)是(.+?(?:部|组|中心|部门))的(?:成员|一员)$/du, ["person", "department"]],
-  [/^(.+?)在(.+?(?:部|组|中心|部门))工作$/du, ["person", "department"]],
 ]
 
 function trim(text: string, start: number): Span {
   return { text: text.trim(), start: start + text.length - text.trimStart().length }
 }
 
-function prose(source: Span): RecordFields | undefined {
+function prose(source: Span): readonly RecordFields[] {
   const text = source.text.replace(/[。.]$/u, "")
   for (const [pattern, fields] of CLAUSES) {
     const match = pattern.exec(text)
@@ -69,33 +56,27 @@ function prose(source: Span): RecordFields | undefined {
       const pos = match.indices?.[index + 1]
       if (pos !== undefined) row.set(tag, { source, value: trim(text.slice(...pos), source.start + pos[0]), prose: true })
     })
-    return row
+    return [row]
   }
-  return undefined
+  return relationRecords(source, source)
 }
 
 // Keep quotations and examples opaque. Only split at sentence boundaries between statements.
 // Never drop a conditional prefix at an ordinary comma.
 function sentences(line: Span): readonly RecordFields[] {
-  if (/(?:^|\s)\x27|["“”「」‘’«»\x60]|^>/u.test(line.text)) return []
+  if (/(?:^|\s)\x27|["“”「」‘«»\x60]|’(?!\p{L})|^>/u.test(line.text)) return []
   const out: RecordFields[] = []
   let start = 0
   const take = (end: number): void => {
     const source = trim(line.text.slice(start, end), line.start + start)
-    // Only break a comma list when every clause states its own organizational relationship.
-    if (/^(?:根据最新(?:分工|组织架构|名册)|最新(?:员工名册|组织架构)显示)，/u.test(source.text)) {
-      // Preserve the full attribution as evidence even though only its current assertion supplies the fields.
-      const at = source.text.indexOf("，") + 1
-      const facts = prose(trim(source.text.slice(at), source.start + at))
-      if (facts !== undefined) out.push(new Map([...facts].map(([tag, field]) => [tag, { ...field, source }])))
-    } else if (source.text.includes("，")) {
-      const clauses = [...source.text.matchAll(/[^，]+/gu)].map((match) => prose(trim(match[0], source.start + match.index)))
-      if (clauses.length > 1 && clauses.every((clause): clause is RecordFields => clause?.has("parent") === true)) {
-        out.push(...clauses)
-      }
-    } else {
-      const facts = prose(source)
-      if (facts !== undefined) out.push(facts)
+    // Keep current attributions in evidence, including the names' original offsets.
+    const prefix = /^(?:根据最新(?:分工|组织架构|名册)|最新(?:员工名册|组织架构)显示)，/u.exec(source.text)?.[0]
+    const records = prefix === undefined ? prose(source) : relationRecords(source, trim(source.text.slice(prefix.length), source.start + prefix.length))
+    if (records.length > 0) out.push(...records)
+    else if (/[,，;；]/u.test(source.text)) {
+      // Only break a compound sentence when every clause states its own relationship, never an "if" prefix.
+      const clauses = [...source.text.matchAll(/[^，,;；]+/gu)].map((match) => prose(trim(match[0], source.start + match.index)))
+      if (clauses.length > 1 && clauses.every((clause) => clause.length > 0)) out.push(...clauses.flat())
     }
     start = end
   }
@@ -148,6 +129,7 @@ export function explicitRecords(content: string): readonly RecordFields[] {
   }
   let offset = 0, count = 0
   let fence: string | undefined
+  let sampleHeading: number | undefined
   for (const raw of content.split("\n")) {
     const line = trim(raw, offset)
     offset += raw.length + 1
@@ -160,10 +142,18 @@ export function explicitRecords(content: string): readonly RecordFields[] {
     if (line.text.length === 0) { flush(); illustrative = false; continue }
     if (/^(?: {4}|\t)/u.test(raw)) { flush(); continue }
     if (line.text.length > MAX_LINE) return []
+    // In Markdown a heading covers blank lines and nested sections up to its next peer.
+    const level = /^(#{1,6})\s/u.exec(line.text)?.[1]?.length
+    if (sampleHeading !== undefined) {
+      if (level === undefined || level > sampleHeading) continue
+      sampleHeading = undefined
+      illustrative = false
+    }
     // A sample label on the preceding line applies to the same block of fields. Do not turn the
     // contents of forms, placeholders or exercises into relationships.
     if (/(?:^|[\s#(])(?:hypothetical|example|sample|fictitious|suppose|scenario|imagine|placeholder|template)\b|示例|举例|假设|假如|例句|占位符|虚构|模板/iu.test(line.text)) {
       illustrative = true
+      sampleHeading = level
       flush()
     }
     if (illustrative) continue
