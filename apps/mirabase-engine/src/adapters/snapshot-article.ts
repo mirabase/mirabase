@@ -19,14 +19,13 @@ function firstElementBody(html: string, name: string): string | undefined {
 }
 const DROP_SELF_CLOSING_TAGS = /<\/?(?:script|style|noscript|template|iframe|frame|frameset|object|embed|applet|form|input|button|textarea|select|option|svg|math)\b[^>]*>/gi
 
+const ENTITIES: Readonly<Record<string, string>> = {
+  "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'",
+}
+
 function decodeEntities(value: string): string {
-  return value
-    .replaceAll("&nbsp;", " ")
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'")
+  // Decode once, preserving literally quoted entities such as &amp;lt; in code examples.
+  return value.replace(/&(?:nbsp|amp|lt|gt|quot|#39);/gu, (match) => ENTITIES[match] ?? match)
 }
 
 export function removeUnsafeContent(html: string): string {

@@ -1,10 +1,17 @@
 import { afterAll, expect, test } from "vitest"
 
 import { configureExtraction } from "../adapters/extraction.js"
+import { extractReadableArticle } from "../adapters/snapshot-article.js"
 import { DEFAULT_SNAPSHOT_LIMITS, type SnapshotTransport } from "../adapters/snapshot.js"
 import { extractUrlSnapshot, resolveDomAnchor } from "./url-snapshot.js"
 
 afterAll(async () => { await configureExtraction(undefined) })
+
+test("reading a snapshot decodes HTML entities exactly once, including its citation title", () => {
+  const article = extractReadableArticle("<title>&amp;lt;tag&amp;gt;</title><article>&lt;tag&gt; &amp;#39; &quot; &#39; &amp;amp;</article>")
+  expect(article.title).toBe("&lt;tag&gt;")
+  expect(article.text).toBe(`<tag> &#39; " ' &amp;`)
+})
 
 test("snapshot rendering keeps the selected article and its version-bound anchor after isolated extraction", async () => {
   const page = "<title>Release &amp; dates</title><body>Outside<article><p>更新</p><style>hidden</style></article></body>"

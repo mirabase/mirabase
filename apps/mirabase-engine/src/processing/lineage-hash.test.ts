@@ -30,6 +30,16 @@ test("hashParts frames multi-byte values by byte length", () => {
   expect(hashParts(["中文", "tail"])).toBe("20fb7878a5813402fbbc64770e46c0218d201248078d3e2e650a321122e37ae1")
 })
 
+test("streaming one or more complete frames preserves the exact UTF-8 digest across the buffer boundary", () => {
+  for (const length of [8185, 8186, 8187, 16384]) {
+    const text = "a".repeat(length)
+    const framed = `${length}:${text};`
+    expect(hashParts([text])).toBe(hashBytes(framed))
+    expect(hashParts([`${text}🧩`])).toBe(hashBytes(`${length + 4}:${text}🧩;`))
+    expect(hashParts([text, "🧩", text, "尾"])).toBe(hashBytes(`${framed}4:🧩;${framed}3:尾;`))
+  }
+})
+
 // A 1024-dimension vector crosses the internal flush threshold; batching must not change the digest. The values are
 // exact binary fractions: Math.sin's last bit differs between x86-64 and arm64 builds of Node, which made the golden
 // digest depend on the machine that computed it.
