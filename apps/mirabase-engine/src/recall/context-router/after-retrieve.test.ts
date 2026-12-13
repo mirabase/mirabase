@@ -133,6 +133,22 @@ describe("afterRetrieve on a finished pack", () => {
     expect(hooked?.context.memory_for_task).toBeUndefined()
   })
 
+  test.each(["view", "task"] as const)("an oversized rewritten %s memory cannot exceed the JSON budget or evict the passage", async (kind) => {
+    const items = [item(1, "Launch today.")]
+    const context = { ...pack(items, { [kind]: [section("Brief.", "mem-1")] }), budget_tokens: 500 }
+    expect(context.tokens_used).toBeLessThan(context.budget_tokens)
+    register({ afterRetrieve: ({ results }) => results.map(({ id, text, kind }) => ({
+      id, text: kind === "memory" ? "long ".repeat(800) : text,
+    })) })
+    const result = (await apply(context))?.context
+    expect(result?.items).toEqual(items)
+    expect(result?.memory_view).toBeUndefined()
+    expect(result?.memory_view_etag).toBeUndefined()
+    expect(result?.memory_for_task).toBeUndefined()
+    expect(result?.route.sources.find(({ source }) => source === "memory")?.used).toBe(0)
+    expect(result?.tokens_used).toBeLessThanOrEqual(context.budget_tokens)
+  })
+
   test("compact rewrites count resolved dates and an oversized memory cannot displace all evidence", async () => {
     const plan = { metering: "compact", compactView: contextPromptView({}) } as const
     const context = packMeasures.whole({

@@ -144,8 +144,8 @@ export async function applyAfterRetrieveHooks(input: {
   let hooked = build(items, trimmed)
   const limit = plan.metering === "compact" ? context.budget_tokens : Math.max(context.budget_tokens, context.tokens_used)
   // A rewritten memory block can exceed the entire prompt budget even with no passages. Drop it with its ETag first.
-  const omitMemory = plan.metering === "compact" && hooked.tokens_used > limit
-    && viewAfter.length + taskAfter.length > 0 && build([], 0).tokens_used > limit
+  const omitMemory = hooked.tokens_used > limit && viewAfter.length + taskAfter.length > 0
+    && build([], items.length).tokens_used > limit
   if (omitMemory) {
     trimmed += viewAfter.length + taskAfter.length
     hooked = build(items, trimmed, false)

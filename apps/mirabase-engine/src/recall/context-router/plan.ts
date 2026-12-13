@@ -314,7 +314,25 @@ const TOKEN_SEPARATOR = /[\s"'`“”‘’「」『』《》（）()[\]{}<>,，
 const ASCII_PATH_RUN = /[A-Za-z0-9_\-./]+/gu
 // An ASCII path against Han text can include a leading slash. Require a directory so 项目/README.md stays relative.
 const INLINE_PATH = /^\p{Script=Han}+(\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+)\p{Script=Han}*$/u
+// When the path itself contains Han characters, use an adjacent instruction to distinguish it from a relative path.
+const INSTRUCTION_PATH = /^\p{Script=Han}*(?:看(?:一下|下)?|读(?:取)?|检查|核对|参考|总结|分析|比较|对比|打开|修复|修改|对照|更新|查阅|查找|审查|解释|使用)(\/(?!\/).+)$/u
 const FILE_NAME = /^.+\.[A-Za-z0-9]{1,10}$/u
+const QUOTED_PATH = /"\/[^"\r\n]*"|'\/[^'\r\n]*'|`\/[^`\r\n]*`|“\/[^”\r\n]*”|‘\/[^’\r\n]*’|「\/[^」\r\n]*」|『\/[^』\r\n]*』|《\/[^》\r\n]*》/gu
+
+/** Split prose around quoted paths, keeping spaces in their directory and file names and preserving task order. */
+function* fileTokens(task: string): Iterable<string> {
+  // A conjunction can separate two file paths without spaces, as in "/a/one.md和/b/two.md".
+  const split = (text: string) => text.replace(/(\.[A-Za-z0-9]{1,10})(?:和|与|以及)(?=\/)/gu, "$1 ").split(TOKEN_SEPARATOR)
+  let start = 0
+  for (const match of task.matchAll(QUOTED_PATH)) {
+    const path = match[0].slice(1, -1)
+    if (!FILE_NAME.test(path.slice(path.lastIndexOf("/") + 1))) continue
+    yield* split(task.slice(start, match.index))
+    yield path
+    start = match.index + match[0].length
+  }
+  yield* split(task.slice(start))
+}
 
 /** Only a literal, absolute file path in the task pins a directory. Planner suggestions stay bare names. */
 export function fileNamesIn(task: string, keepPaths = false): readonly string[] {
@@ -330,12 +348,10 @@ export function fileNamesIn(task: string, keepPaths = false): readonly string[] 
     if (key !== "" && !key.includes("/")) keys.add(key)
   }
   const fragments: string[] = []
-  // A conjunction can separate two file paths without spaces, as in "/a/one.md和/b/two.md".
-  const tokens = task.replace(/(\.[A-Za-z0-9]{1,10})(?:和|与|以及)(?=\/)/gu, "$1 ")
-  for (const token of tokens.split(TOKEN_SEPARATOR)) {
+  for (const token of fileTokens(task)) {
     // A URL loses its scheme at the colon. Its path does not name a local file.
     if (token.startsWith("//")) continue
-    const absolute = token.startsWith("/") ? token : INLINE_PATH.exec(token)?.[1]
+    const absolute = token.startsWith("/") ? token : INLINE_PATH.exec(token)?.[1] ?? INSTRUCTION_PATH.exec(token)?.[1]
     if (keepPaths && absolute !== undefined) {
       const path = absolute.replace(/(?<!\.)\.+$/u, "").replace(/(\.[A-Za-z0-9]{1,10})\p{Script=Han}+$/u, "$1")
       if (FILE_NAME.test(path.slice(path.lastIndexOf("/") + 1))) {
@@ -361,8 +377,11 @@ function withPlannedFiles(ruleFiles: readonly string[], suggestions: readonly st
   for (const path of ruleFiles) {
     if (!path.startsWith("/")) continue
     const leaf = path.slice(path.lastIndexOf("/") + 1)
-    covered.add(leaf)
-    covered.add(leaf.slice(0, leaf.indexOf(".")))
+    // A planner can echo a quoted leaf without the quotes, so "annual report.md" also yields "report.md".
+    for (const alias of [leaf, ...fileNamesIn(leaf)]) {
+      covered.add(alias)
+      covered.add(alias.split(".")[0] ?? alias)
+    }
   }
   return [...new Set([...ruleFiles, ...suggestions.filter((name) => !covered.has(name))])].slice(0, MAX_NAMED_FILES)
 }
