@@ -10,16 +10,16 @@ const LABELS = {
   effective_date: ["生效日期", "effective date"],
   expiry_date: ["到期日", "到期日期", "合同到期日", "expiry date", "expiration date"],
   amount: ["合同总价", "合同总额", "total amount", "contract total"],
-  owner: ["合同负责人", "负责人", "contract owner", "person responsible"],
+  owner: ["合同负责人", "负责人", "contract owner", "person responsible", "responsible person"],
   renewal: ["续签负责人", "续约负责人", "renewal owner"],
   execution: ["经办人", "execution owner"],
   party_a: ["甲方", "party a"],
   party_b: ["乙方", "party b"],
-  person: ["员工姓名", "姓名", "员工", "employee", "employee name"],
+  person: ["员工姓名", "姓名", "员工", "employee", "employee name", "name"],
   employee_id: ["工号", "员工编号", "employee id"],
   email: ["邮箱", "电子邮箱", "email"],
-  manager: ["直属上级", "直属主管", "汇报给", "manager", "direct manager", "reports to"],
-  department: ["所属部门", "部门", "部门名称", "department", "department name"],
+  manager: ["直属上级", "直属主管", "直属经理", "汇报给", "manager", "direct manager", "line manager", "reports to"],
+  department: ["所属部门", "所在部门", "部门", "部门名称", "department", "department name"],
   department_code: ["部门编码", "部门编号", "department code"],
   parent: ["上级部门", "parent department"],
 } as const
@@ -41,16 +41,17 @@ const CLAUSES: readonly (readonly [RegExp, readonly Tag[]])[] = [
   [/^(.+?)\s+is responsible for contract\s+([\w./-]+)$/diu, ["owner", "contract_no"]],
   [/^(.+?)\s*负责合同\s*([\w./-]+)$/du, ["owner", "contract_no"]],
   [/^合同\s*([\w./-]+)\s*由(.+?)负责$/du, ["contract_no", "owner"]],
-  [/^(.+?)\s+(?:now\s+)?reports (?:directly )?to\s+(.+)$/diu, ["person", "manager"]],
+  [/^(?:as of (?:today|now|this morning),\s*)?(.+?)\s+(?:now\s+)?reports (?:directly )?to\s+(.+)$/diu, ["person", "manager"]],
   [/^(.+?)\s*汇报给\s*(.+)$/du, ["person", "manager"]],
   [/^(.+?)\s*(?:直接)?向\s*(.+?)\s*汇报$/du, ["person", "manager"]],
+  [/^(.+?)的直属(?:经理|上级|主管)(?:是|为)(.+)$/du, ["person", "manager"]],
   // Preserve Department in a proper name. A lowercase "department" is a descriptor.
-  [/^(.+?)\s+(?:is a member of|belongs to) (?:the )?(.+ Department)$/du, ["person", "department"]],
+  [/^(.+?)\s+(?:is a member of|belongs to|works in) (?:the )?(.+ Department)$/du, ["person", "department"]],
   [/^(.+?)\s+(?:is a member of|belongs to|works in) (?:the )?(.+) department$/diu, ["person", "department"]],
   [/^(?:The )?([A-Z][A-Za-z &-]*) is part of (?:the )?([A-Z][A-Za-z &-]*)$/du, ["department", "parent"]],
-  [/^(?:现在|目前)?(.+?(?:部|组|中心|部门))\s*(?:隶属于|归属|属于)\s*(.+?(?:部|组|中心|部门))$/du, ["department", "parent"]],
-  [/^(.+?)\s*(?:隶属于|属于)\s*(.+?(?:部|组|中心|部门))$/du, ["person", "department"]],
-  [/^(.+?)是(.+?(?:部|组|中心|部门))的成员$/du, ["person", "department"]],
+  [/^(?:现在|目前)?(.+?(?:部|组|中心|部门))\s*(?:目前|现在)?(?:隶属于?|归属|属于)\s*(.+?(?:部|组|中心|部门))$/du, ["department", "parent"]],
+  [/^(.+?)\s*(?:隶属于?|属于)\s*(.+?(?:部|组|中心|部门))$/du, ["person", "department"]],
+  [/^(.+?)是(.+?(?:部|组|中心|部门))的(?:成员|一员)$/du, ["person", "department"]],
   [/^(.+?)在(.+?(?:部|组|中心|部门))工作$/du, ["person", "department"]],
 ]
 
@@ -77,13 +78,17 @@ function prose(source: Span): RecordFields | undefined {
 // Never drop a conditional prefix at an ordinary comma.
 function sentences(line: Span): readonly RecordFields[] {
   if (/(?:^|\s)\x27|["“”「」‘’«»\x60]|^>/u.test(line.text)) return []
-  if (/\b(?:hypothetical|example|suppose|scenario|imagine)\b|示例|举例|假设|假如|例句/iu.test(line.text)) return []
   const out: RecordFields[] = []
   let start = 0
   const take = (end: number): void => {
     const source = trim(line.text.slice(start, end), line.start + start)
     // Only break a comma list when every clause states its own organizational relationship.
-    if (source.text.includes("，")) {
+    if (/^(?:根据最新(?:分工|组织架构|名册)|最新(?:员工名册|组织架构)显示)，/u.test(source.text)) {
+      // Preserve the full attribution as evidence even though only its current assertion supplies the fields.
+      const at = source.text.indexOf("，") + 1
+      const facts = prose(trim(source.text.slice(at), source.start + at))
+      if (facts !== undefined) out.push(new Map([...facts].map(([tag, field]) => [tag, { ...field, source }])))
+    } else if (source.text.includes("，")) {
       const clauses = [...source.text.matchAll(/[^，]+/gu)].map((match) => prose(trim(match[0], source.start + match.index)))
       if (clauses.length > 1 && clauses.every((clause): clause is RecordFields => clause?.has("parent") === true)) {
         out.push(...clauses)
@@ -99,6 +104,30 @@ function sentences(line: Span): readonly RecordFields[] {
   return out
 }
 
+function labeledFields(line: Span): [Tag, Field][] {
+  const fields: [Tag, Field][] = []
+  // Tabs and list delimiters separate fields. A comma only does so before another label, never inside a
+  // date or money value. Split the original text, retaining UTF-16 offsets for repeated strings and CRLF.
+  let start = 0
+  for (const marker of line.text.matchAll(/[;；|｜\t\u3000]|[,，](?=\s*\p{L}[\p{L} .]{0,29}[:：])|$/gu)) {
+    const source = trim(line.text.slice(start, marker.index), line.start + start)
+    start = marker.index + marker[0].length
+    if (!source.text) continue
+    const separator = source.text.search(/[:：]/u)
+    const tag = separator > 0 ? tags.get(nameKey(source.text.slice(0, separator).replace(/^[-*]\s+/u, ""))) : undefined
+    if (tag === undefined) {
+      const number = /^contract (?:no\.?|number|id)\s+([\w./-]+)$/diu.exec(source.text)
+      const at = number?.indices?.[1]?.[0]
+      if (at === undefined) return []
+      fields.push(["contract_no", { source, value: trim(source.text.slice(at), source.start + at) }])
+    } else {
+      const value = trim(source.text.slice(separator + 1), source.start + separator + 1)
+      fields.push([tag, { source, value }])
+    }
+  }
+  return fields
+}
+
 // Bound both parsing and downstream work (including pairwise checks and evidence inserts). Never publish a prefix
 // of an over-budget document: the missing records could contradict the ones read so far.
 export const EXPLICIT_MAX_CONTENT = 128 * 1024
@@ -110,7 +139,7 @@ export function explicitRecords(content: string): readonly RecordFields[] {
   if (content.length > EXPLICIT_MAX_CONTENT || content.includes("\0")) return []
   const out: RecordFields[] = []
   let block = new Map<Tag, Field>()
-  let duplicate = false, standalone = false
+  let duplicate = false, standalone = false, illustrative = false
   const flush = (): void => {
     if (block.size > 0 && !duplicate) out.push(block)
     block = new Map()
@@ -128,17 +157,17 @@ export function explicitRecords(content: string): readonly RecordFields[] {
     }
     const marker = /^(?:`{3,}|~{3,})/u.exec(line.text)
     if (marker !== null) { flush(); fence = marker[0]; continue }
-    if (line.text.length === 0 || /^(?: {4}|\t)/u.test(raw)) { flush(); continue }
+    if (line.text.length === 0) { flush(); illustrative = false; continue }
+    if (/^(?: {4}|\t)/u.test(raw)) { flush(); continue }
     if (line.text.length > MAX_LINE) return []
-    const fields: [Tag, Field][] = []
-    for (const part of line.text.matchAll(/[^;；|｜]+/gu)) {
-      const source = trim(part[0], line.start + part.index)
-      const separator = source.text.search(/[:：]/u)
-      const tag = separator > 0 ? tags.get(nameKey(source.text.slice(0, separator).replace(/^[-*]\s+/u, ""))) : undefined
-      if (tag === undefined) { fields.length = 0; break }
-      const value = trim(source.text.slice(separator + 1), source.start + separator + 1)
-      fields.push([tag, { source, value }])
+    // A sample label on the preceding line applies to the same block of fields. Do not turn the
+    // contents of forms, placeholders or exercises into relationships.
+    if (/(?:^|[\s#(])(?:hypothetical|example|sample|fictitious|suppose|scenario|imagine|placeholder|template)\b|示例|举例|假设|假如|例句|占位符|虚构|模板/iu.test(line.text)) {
+      illustrative = true
+      flush()
     }
+    if (illustrative) continue
+    const fields = labeledFields(line)
     if (fields.length === 0) {
       flush()
       for (const sentence of sentences(line)) {

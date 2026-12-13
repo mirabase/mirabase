@@ -103,3 +103,18 @@ test("directed claims must have literal source evidence and keep their subject a
     expect(score.hits).toBeGreaterThanOrEqual(21)
   }
 })
+
+test("separate examples from current directory records and preserve exact names", () => {
+  const content = "For the sample form, use a fictitious entry.\nName: Sara Dewitt\nDepartment: Legal\n\n"
+    + "Name: Maeve O'Dell\nDepartment: Sales Operations\nLine manager: Tomás Vidal"
+  const result = extractEntryKnowledge({ tenant: "test", entryId: "e", versionId: "v1", spaceId: "s", content })
+  expect(result.entities.map((node) => node.displayName).toSorted()).toEqual(["Maeve O'Dell", "Sales Operations", "Tomás Vidal"])
+  expect(result.claims.map((claim) => claim.predicate).toSorted()).toEqual(["member_of", "name", "reports_to"])
+})
+
+test("an execution contact, an unqualified owner and a renewal owner keep distinct categories", () => {
+  const content = "合同编号：XY-019，负责人：张伟\n经办人：季如心\n续签负责人：林宁"
+  const result = extractEntryKnowledge({ tenant: "test", entryId: "e", versionId: "v1", spaceId: "s", content })
+  const roles = result.claims.filter((claim) => claim.predicate === "responsible_for")
+  expect(roles.map((claim) => claim.qualifierKey).toSorted()).toEqual(["category=execution", "category=other", "category=renewal"])
+})

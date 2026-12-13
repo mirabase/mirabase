@@ -49,8 +49,8 @@ const ROLE = /(?:部|组|中心|部门|公司|团队|经理|主管|总监|负责
 
 function person(field: Field): boolean {
   const text = field.value.text
-  if (UNKNOWN.test(text) || UNCERTAIN.test(text) || ROLE.test(text) || /[和与].|^(?:他们|我们|本人|对方|双方|他人|此人|相关人员)$/u.test(text)) return false
-  return /^(?:\p{Script=Han}{2,4}|[A-Z][a-z]+(?:[-' ][A-Z][a-z]+){0,3})$/u.test(text)
+  if (text.length < 2 || UNKNOWN.test(text) || UNCERTAIN.test(text) || ROLE.test(text) || /[和与].|^(?:他们|我们|本人|对方|双方|他人|此人|相关人员)$/u.test(text)) return false
+  return /^(?:\p{Script=Han}{2,4}|(?:\p{Lu}['’])?\p{Lu}\p{Ll}+(?:[-'’ ](?:\p{Lu}['’])?\p{Lu}\p{Ll}+){0,3})$/u.test(text)
 }
 
 function named(field: Field | undefined): field is Field {

@@ -315,6 +315,17 @@ parties, owners, employees, reporting lines and departments are supported. A rec
 type and identity checks. Use ISO calendar dates or timestamps with a time zone for validity bounds.
 Unverified claims keep their source spans and versions. Check them against the original before acting.
 
+For example, `Employee: Alice Chen | Manager: Bob Li` and `Alice Chen reports to Bob Li.` produce the
+same directed reporting relationship. A contract's execution contact (`经办人`), renewal owner and
+unspecified owner carry different responsibility categories. Keep the category when evaluating a relation.
+The regression suite compares literal subject, predicate and object across 60 synthetic development cases
+and checks the evidence spans. Run it with the command below. Its score measures those patterns only.
+It cannot estimate accuracy on a new customer's records.
+
+```sh
+pnpm --filter @mirabase/engine exec vitest run --config vitest.unit.config.ts src/ontology/extract-relations.test.ts
+```
+
 - The worker processes project files, notes and web documents. Private memory, task records and documents
   excluded from memory processing do not supply typed facts. Manual and other extractors' records are left intact.
 - This extractor makes no model calls. It skips ambiguous records and code fences. It declines a document over
