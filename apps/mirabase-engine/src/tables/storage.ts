@@ -3,12 +3,12 @@ import type { ParsedDocument, TableGrid } from "@mirabase/document-parsing"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { requireExternalObjects } from "../entries/external-objects.js"
-import type { JobLease } from "../jobs/types.js"
+import type { JobLeaseIdentity } from "../processing-contracts/job-lease.js"
 import type { ProcessingRunId } from "../processing-contracts.js"
 import { hashBytes } from "../processing-contracts/hashing.js"
 import { findArtifact, recordArtifact, recordDerivation } from "../processing/lineage.js"
 import { TableGridSchema, TableMetadataSchema, type TableSheet } from "./model.js"
-import { assertActiveLease } from "../jobs/lease-guard.js"
+import { assertActiveLease } from "../db/job-lease-guard.js"
 
 export const TABLE_GRID_MEDIA_TYPE = "application/vnd.mirabase.table-grid+json"
 export const tableGridObjectId = (versionId: string, runId: string, index: number): string => `table-grid-${versionId}-${runId}-${index}`
@@ -17,7 +17,7 @@ export const tableGridKey = (versionId: string, runId: string, index: number): s
 /** Persist the exact sidecar targets BEFORE PUT. A crash or lease loss leaves a purgeable
  * intent, never an unregistered object. The version document is still committed only by
  * the parse fence; reads cannot observe these intents as a table. */
-export async function prepareTableGrids(engine: Engine, job: JobLease, runId: ProcessingRunId, parsed: ParsedDocument): Promise<ParsedDocument> {
+export async function prepareTableGrids(engine: Engine, job: JobLeaseIdentity, runId: ProcessingRunId, parsed: ParsedDocument): Promise<ParsedDocument> {
   if (parsed.tableGrids === undefined) return parsed
   const table = TableMetadataSchema.parse(parsed.meta?.["table"])
   const objects = engine.captureOriginStore === "object" ? requireExternalObjects(engine) : undefined
@@ -46,7 +46,7 @@ export async function prepareTableGrids(engine: Engine, job: JobLease, runId: Pr
 export async function storeTableGrids(
   engine: Engine,
   tx: Transaction,
-  job: Pick<JobLease, "tenant" | "entryId" | "versionId">,
+  job: Pick<JobLeaseIdentity, "tenant" | "entryId" | "versionId">,
   runId: ProcessingRunId,
   captureId: string,
   parsed: ParsedDocument,

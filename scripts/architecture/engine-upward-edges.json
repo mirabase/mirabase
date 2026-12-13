@@ -33,11 +33,7 @@
     "entries -> processing",
     "hosted-seam -> (engine)",
     "hosted-seam -> lifecycle",
-    "lifecycle -> consolidation",
     "lifecycle -> dreaming",
-    "lifecycle -> ingest",
-    "memory -> consolidation",
-    "memory-store -> consolidation",
     "object-store -> access",
     "object-store -> entries",
     "object-store -> recognition",
@@ -50,9 +46,7 @@
     "search-projection -> jobs",
     "search-projection -> recall",
     "starter -> (composition)",
-    "tables -> jobs",
     "tables -> processing",
-    "tenancy -> consolidation",
     "tenancy -> ingest"
   ]
 }

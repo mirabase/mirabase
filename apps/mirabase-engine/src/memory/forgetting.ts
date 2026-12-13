@@ -1,7 +1,7 @@
 import type { Db } from "@mirabase/database"
 import { runAcrossAllTenants } from "@mirabase/database"
 
-import { CANDIDATE_REVIEW_STATE, DISTILLED_FACT_ID_PREFIX } from "../consolidation/entry-distillation.js"
+import { CANDIDATE_REVIEW_STATE, DISTILLED_FACT_ID_PREFIX } from "../memory-model/distilled-facts.js"
 import { maySleepSql } from "../memory-model/layers.js"
 
 /**
