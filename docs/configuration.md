@@ -281,10 +281,48 @@ Images and audio are recognized by commands that the engine runs in its own envi
 
 The image has ffmpeg and poppler, which these commands use to decode images, split long audio and render PDF pages. Your own command works too: it prints JSON on standard output in the shapes defined in `apps/mirabase-engine/src/adapters/recognition-schemas/`, exits 75 when the provider rate-limits and 65 when the file can never be recognized.
 
-**Typed knowledge.** With the Developer API and knowledge map enabled, `MIRABASE_KNOWLEDGE_ONTOLOGY=on` lets the
-context compiler read existing entity cards. The extraction worker does not yet populate these tables, so
-`shadow` currently behaves like `off`. The claim validator normalizes typed identifiers the same way as text and
-checks each validity bound independently. Use an ISO calendar date or a timestamp with a time zone.
+### Typed knowledge
+
+Set `MIRABASE_DEVELOPER_API=on` and `MIRABASE_KNOWLEDGE_MAP=on` on both the API and the worker. Set
+`MIRABASE_KNOWLEDGE_ONTOLOGY` to the same mode on both and restart them.
+
+| Mode | Extract on processing | Offer entity cards to the context compiler |
+| --- | --- | --- |
+| `off` (default) | No | No |
+| `shadow` | Yes | No |
+| `on` | Yes | Yes, within the caller's scope |
+
+To try it in `on` mode, write this text to a project file such as `/contracts/purchase.md` and let the
+worker finish processing it. Use a key that can read that file.
+
+```text
+合同编号：CY-001
+合同名称：采购合同
+到期日：2026-06-30
+续签负责人：张伟
+```
+
+Send this body to `POST /v2/retrieval/context`. Look for `selected_by: "knowledge_entity"` and the
+source version in the returned items. The regular passage search can also return the file in all three modes.
+
+```json
+{"task":"采购合同 CY-001 什么时候到期？谁负责续签？","tier":"standard","render":"compact"}
+```
+
+The built-in extractor recognizes explicit English and Chinese fields and a limited set of full sentences
+such as "Alice Chen reports to Bob Li." Separate field records with a blank line. Contracts, dates, amounts,
+parties, owners, employees, reporting lines and departments are supported. A recognized field must pass the
+type and identity checks. Use ISO calendar dates or timestamps with a time zone for validity bounds.
+Unverified claims keep their source spans and versions. Check them against the original before acting.
+
+- The worker processes project files, notes and web documents. Private memory, task records and documents
+  excluded from memory processing do not supply typed facts. Manual and other extractors' records are left intact.
+- This extractor makes no model calls. It skips ambiguous records and code fences. It declines a document over
+  131,072 UTF-16 code units, a non-code line over 512 units or more than 256 recognized fields. Free-form prose
+  outside the supported patterns may yield no cards. The full document remains available to ordinary search.
+- Switching modes does not backfill or erase stored records. To process an older entry, use the existing
+  `POST /v2/entries/{entry_id}/reprocess` operation. This creates a new version and runs normal processing,
+  including any configured model calls and their costs. To stop serving and extracting cards, switch to `off`.
 
 ## Optional layers
 
