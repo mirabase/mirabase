@@ -43,13 +43,13 @@ function relation(subject: Node, predicate: string, object: Node, qualifiers: Re
 // The core accepts free text as some identity keys. Automatic extraction requires explicit, bounded shapes.
 const NUMBER = /^(?=[A-Za-z0-9._/-]*[0-9])[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*$/u
 const EMAIL = /^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z]{2,}$/iu
-const UNKNOWN = /不|没|并非|暂|未|待定|待确认|拟|将|曾经|曾任|曾$|^若|假设|预计|可能|也许|示例|例如|据说|应该|或|取消|无人|无需|谁|待分配|尚无|待安排/u
+const UNKNOWN = /不|没|并非|暂|未|原来|过去|之前|是否|假如|待定|待确认|拟|将|曾经|曾任|曾$|^若|假设|预计|可能|也许|示例|例如|据说|应该|或|取消|无人|无需|谁|待分配|尚无|待安排/u
 const UNCERTAIN = /\b(?:or|and|not|no|none|never|unknown|unassigned|vacant|tbd|pending|if|maybe|formerly|example|possibly|proposed|will|would|should|could)\b/iu
-const ROLE = /(?:部|组|公司|团队|经理|主管|总监|负责人)$|\b(?:He|She|We|They|You|Owner|Manager|Nobody|Department|Team|Company|Lead|Director)\b/u
+const ROLE = /(?:部|组|中心|部门|公司|团队|经理|主管|总监|负责人)$|\b(?:He|She|We|They|You|Owner|Manager|Nobody|Department|Team|Company|Lead|Director)\b/u
 
 function person(field: Field): boolean {
   const text = field.value.text
-  if (UNKNOWN.test(text) || UNCERTAIN.test(text) || ROLE.test(text) || /[和与]|^(?:他们|我们|本人|对方|双方|他人|此人|相关人员)$/u.test(text)) return false
+  if (UNKNOWN.test(text) || UNCERTAIN.test(text) || ROLE.test(text) || /[和与].|^(?:他们|我们|本人|对方|双方|他人|此人|相关人员)$/u.test(text)) return false
   return /^(?:\p{Script=Han}{2,4}|[A-Z][a-z]+(?:[-' ][A-Z][a-z]+){0,3})$/u.test(text)
 }
 
@@ -72,10 +72,10 @@ function contract(row: RecordFields, number: Field): Fact[] {
     if (field.prose === true && parseDate(field.value.text) === undefined) return []
     facts.push(property(subject, predicate, field))
   }
-  for (const category of ["renewal", "execution"] as const) {
+  for (const category of ["renewal", "execution", "owner"] as const) {
     const field = row.get(category)
     if (field === undefined) continue
-    if (person(field)) facts.push(relation(plain("Person", field), "responsible_for", subject, { category }))
+    if (person(field)) facts.push(relation(plain("Person", field), "responsible_for", subject, { category: category === "owner" ? "other" : category }))
     else if (field.prose === true) return []
   }
   for (const role of ["party_a", "party_b"] as const) {
@@ -110,6 +110,8 @@ function employee(row: RecordFields, name: Field): Fact[] {
 function department(row: RecordFields, name: Field): Fact[] {
   if (!named(name)) return []
   const code = row.get("department_code"), parent = row.get("parent")
+  // A generic "is part of" also describes locations and products. Require organizational evidence.
+  if (parent?.prose && /^[A-Z]/u.test(name.value.text) && !/\b(?:Department|Division|Office|Group|Desk|Unit|Section)\b/u.test(name.value.text + " " + parent.value.text)) return []
   if (code !== undefined && (UNCERTAIN.test(code.value.text) || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/u.test(code.value.text))) return []
   const subject = code === undefined ? plain("Department", name) : keyed("Department", name, code, "department_code")
   if (subject === undefined) return []

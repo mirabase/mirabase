@@ -10,6 +10,7 @@ const LABELS = {
   effective_date: ["生效日期", "effective date"],
   expiry_date: ["到期日", "到期日期", "合同到期日", "expiry date", "expiration date"],
   amount: ["合同总价", "合同总额", "total amount", "contract total"],
+  owner: ["合同负责人", "负责人", "contract owner", "person responsible"],
   renewal: ["续签负责人", "续约负责人", "renewal owner"],
   execution: ["经办人", "execution owner"],
   party_a: ["甲方", "party a"],
@@ -17,7 +18,7 @@ const LABELS = {
   person: ["员工姓名", "姓名", "员工", "employee", "employee name"],
   employee_id: ["工号", "员工编号", "employee id"],
   email: ["邮箱", "电子邮箱", "email"],
-  manager: ["直属上级", "汇报给", "manager", "reports to"],
+  manager: ["直属上级", "直属主管", "汇报给", "manager", "direct manager", "reports to"],
   department: ["所属部门", "部门", "部门名称", "department", "department name"],
   department_code: ["部门编码", "部门编号", "department code"],
   parent: ["上级部门", "parent department"],
@@ -37,10 +38,20 @@ const CLAUSES: readonly (readonly [RegExp, readonly Tag[]])[] = [
   [/^(.+?)\s+is responsible for (?:the )?renewal of contract\s+([\w./-]+)$/diu, ["renewal", "contract_no"]],
   [/^(.+?)\s*负责续(?:签|约)合同\s*([\w./-]+)$/du, ["renewal", "contract_no"]],
   [/^合同\s*([\w./-]+)\s*的?续(?:签|约)负责人(?:为|是)\s*(.+)$/du, ["contract_no", "renewal"]],
-  [/^(.+?)\s+reports to\s+(.+)$/diu, ["person", "manager"]],
+  [/^(.+?)\s+is responsible for contract\s+([\w./-]+)$/diu, ["owner", "contract_no"]],
+  [/^(.+?)\s*负责合同\s*([\w./-]+)$/du, ["owner", "contract_no"]],
+  [/^合同\s*([\w./-]+)\s*由(.+?)负责$/du, ["contract_no", "owner"]],
+  [/^(.+?)\s+(?:now\s+)?reports (?:directly )?to\s+(.+)$/diu, ["person", "manager"]],
   [/^(.+?)\s*汇报给\s*(.+)$/du, ["person", "manager"]],
-  [/^(.+?)\s+is a member of (?:the )?(.+) department$/diu, ["person", "department"]],
-  [/^(.+?)\s*隶属于\s*(.+部(?:门)?)$/du, ["person", "department"]],
+  [/^(.+?)\s*(?:直接)?向\s*(.+?)\s*汇报$/du, ["person", "manager"]],
+  // Preserve Department in a proper name. A lowercase "department" is a descriptor.
+  [/^(.+?)\s+(?:is a member of|belongs to) (?:the )?(.+ Department)$/du, ["person", "department"]],
+  [/^(.+?)\s+(?:is a member of|belongs to|works in) (?:the )?(.+) department$/diu, ["person", "department"]],
+  [/^(?:The )?([A-Z][A-Za-z &-]*) is part of (?:the )?([A-Z][A-Za-z &-]*)$/du, ["department", "parent"]],
+  [/^(?:现在|目前)?(.+?(?:部|组|中心|部门))\s*(?:隶属于|归属|属于)\s*(.+?(?:部|组|中心|部门))$/du, ["department", "parent"]],
+  [/^(.+?)\s*(?:隶属于|属于)\s*(.+?(?:部|组|中心|部门))$/du, ["person", "department"]],
+  [/^(.+?)是(.+?(?:部|组|中心|部门))的成员$/du, ["person", "department"]],
+  [/^(.+?)在(.+?(?:部|组|中心|部门))工作$/du, ["person", "department"]],
 ]
 
 function trim(text: string, start: number): Span {
@@ -62,6 +73,32 @@ function prose(source: Span): RecordFields | undefined {
   return undefined
 }
 
+// Keep quotations and examples opaque. Only split at sentence boundaries between statements.
+// Never drop a conditional prefix at an ordinary comma.
+function sentences(line: Span): readonly RecordFields[] {
+  if (/(?:^|\s)\x27|["“”「」‘’«»\x60]|^>/u.test(line.text)) return []
+  if (/\b(?:hypothetical|example|suppose|scenario|imagine)\b|示例|举例|假设|假如|例句/iu.test(line.text)) return []
+  const out: RecordFields[] = []
+  let start = 0
+  const take = (end: number): void => {
+    const source = trim(line.text.slice(start, end), line.start + start)
+    // Only break a comma list when every clause states its own organizational relationship.
+    if (source.text.includes("，")) {
+      const clauses = [...source.text.matchAll(/[^，]+/gu)].map((match) => prose(trim(match[0], source.start + match.index)))
+      if (clauses.length > 1 && clauses.every((clause): clause is RecordFields => clause?.has("parent") === true)) {
+        out.push(...clauses)
+      }
+    } else {
+      const facts = prose(source)
+      if (facts !== undefined) out.push(facts)
+    }
+    start = end
+  }
+  for (const boundary of line.text.matchAll(/[。！？]|[.!?](?=\s)/gu)) take(boundary.index + 1)
+  if (start < line.text.length) take(line.text.length)
+  return out
+}
+
 // Bound both parsing and downstream work (including pairwise checks and evidence inserts). Never publish a prefix
 // of an over-budget document: the missing records could contradict the ones read so far.
 export const EXPLICIT_MAX_CONTENT = 128 * 1024
@@ -73,11 +110,12 @@ export function explicitRecords(content: string): readonly RecordFields[] {
   if (content.length > EXPLICIT_MAX_CONTENT || content.includes("\0")) return []
   const out: RecordFields[] = []
   let block = new Map<Tag, Field>()
-  let duplicate = false
+  let duplicate = false, standalone = false
   const flush = (): void => {
     if (block.size > 0 && !duplicate) out.push(block)
     block = new Map()
     duplicate = false
+    standalone = false
   }
   let offset = 0, count = 0
   let fence: string | undefined
@@ -93,7 +131,7 @@ export function explicitRecords(content: string): readonly RecordFields[] {
     if (line.text.length === 0 || /^(?: {4}|\t)/u.test(raw)) { flush(); continue }
     if (line.text.length > MAX_LINE) return []
     const fields: [Tag, Field][] = []
-    for (const part of line.text.matchAll(/[^;；]+/gu)) {
+    for (const part of line.text.matchAll(/[^;；|｜]+/gu)) {
       const source = trim(part[0], line.start + part.index)
       const separator = source.text.search(/[:：]/u)
       const tag = separator > 0 ? tags.get(nameKey(source.text.slice(0, separator).replace(/^[-*]\s+/u, ""))) : undefined
@@ -103,9 +141,15 @@ export function explicitRecords(content: string): readonly RecordFields[] {
     }
     if (fields.length === 0) {
       flush()
-      const sentence = prose(line)
-      if (sentence !== undefined) { out.push(sentence); count += sentence.size }
+      for (const sentence of sentences(line)) {
+        out.push(sentence)
+        count += sentence.size
+      }
     } else {
+      // Adjacent rows with matching columns are independent. A duplicated key in a multi-line record
+      // remains ambiguous and invalidates the block.
+      if (standalone && fields.length === block.size && fields.every(([key]) => block.has(key))) flush()
+      standalone = block.size === 0 && fields.length > 1
       for (const [tag, field] of fields) {
         if (block.has(tag)) duplicate = true
         block.set(tag, field)
