@@ -88,7 +88,8 @@ func TestShapesMatchTheTypeScriptInstaller(t *testing.T) {
 	if _, err := os.Stat(hosts); err != nil {
 		t.Skip("integrations/mcp/hosts not found: the test runs outside the repository")
 	}
-	r, err := resolve(Options{APIURL: "https://api.mirabase.io"})
+	// The checked-in host examples use AGENT_KEY explicitly.
+	r, err := resolve(Options{APIURL: "https://api.mirabase.io", KeyEnv: "AGENT_KEY"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,13 @@ func TestCursorKeepsEverythingElseAndIsIdempotent(t *testing.T) {
 	file := filepath.Join(r.env.Home, ".cursor", "mcp.json")
 	os.MkdirAll(filepath.Dir(file), 0o755)
 	before := "{\n    \"zeta\": {\"keep\": [1, 2]},\n    \"mcpServers\": {\n        \"other\": {\"url\": \"https://other.example\"}\n    },\n    \"alpha\": true\n}\n"
-	os.WriteFile(file, []byte(before), 0o640)
+	if err := os.WriteFile(file, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Set the mode after creation so the process umask cannot change the fixture.
+	if err := os.Chmod(file, 0o640); err != nil {
+		t.Fatal(err)
+	}
 
 	if s := r.one(Options{Host: "cursor", DryRun: true}); s.Status != WouldWrite || readFile(t, file) != before {
 		t.Fatalf("dry run: %+v", s)
