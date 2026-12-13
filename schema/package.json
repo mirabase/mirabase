@@ -16,7 +16,7 @@
     "@typespec/openapi": "1.13.0",
     "@typespec/openapi3": "1.13.0",
     "@typespec/rest": "0.76.0",
-    "yaml": "2.9.0"
+    "yaml": "2.9.1"
   },
   "overrides": {
     "fast-uri@3": "^3.1.9",
