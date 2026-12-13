@@ -96,6 +96,16 @@ describe("file names in the task", () => {
     ["看一下 src/App.tsx 和 README.md", ["app.tsx", "readme.md"]],
     ["修复src/foo.ts的报错", ["foo.ts"]],
     ["《项目周报.md》写好了吗", ["项目周报.md"]],
+    ["查看《/项目/README.md》和 /Project/README.md.", ["/项目/readme.md", "/project/readme.md"]],
+    ["请参考/a/README.md并总结", ["/a/readme.md"]],
+    ["对比 /a/one.md和/b/two.md", ["/a/one.md", "/b/two.md"]],
+    ["比较/a/one.md与/b/two.md以及/c/three.md", ["/a/one.md", "/b/two.md", "/c/three.md"]],
+    ["/项目/README.md的要求", ["/项目/readme.md"]],
+    ["项目/README.md", ["readme.md"]],
+    ["Open /docs/A／B.md", []],
+    ["Open /README.md and README.md", ["/readme.md", "readme.md"]],
+    ["Open /Docs/FILE.md and /ＤＯＣＳ/File.md", ["/docs/file.md"]],
+    ["Read https://example.org/project/README.md and /../invalid.md", []],
     ["打开 /docs/plan", ["plan"]],
     ["没有任何文件", []],
   ] as const)("%s", (task, names) => {
@@ -105,6 +115,11 @@ describe("file names in the task", () => {
   test("keeps at most 16 named files", () => {
     const task = Array.from({ length: 40 }, (_, index) => `f${String(index)}.md`).join(" ")
     expect(plan({ task }).namedFiles).toHaveLength(16)
+  })
+
+  test("a planner repeating a path's leaf or stem cannot broaden the literal request", () => {
+    const planned = { kind: "debugging" as const, weights: {}, needSources: [], files: ["readme.md", "readme", "other.ts", "other.ts"] }
+    expect(plan({ task: "Open /Project/README.md", planned }).namedFiles).toEqual(["/project/readme.md", "other.ts"])
   })
 })
 

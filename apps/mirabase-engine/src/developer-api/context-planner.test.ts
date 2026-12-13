@@ -307,6 +307,26 @@ test("file names invented by the plan and absent from the task are not pinned: t
   expect(literal.items.some((item) => item.path === "/hr/salaries.md")).toBe(true)
 })
 
+test("absolute file paths pin only their targets, even when the planner repeats a bare name", async () => {
+  const files = fileClient(app, () => admin.token)
+  await files.write("/archive/onboarding.md", "Previous induction material")
+  await files.write("/local/canary.md", "Local bird records")
+  await processUntilIdle(fixture.engine)
+  plannerOutput = async () => ({ kind: "generated", json: JSON.stringify({
+    kind: "debugging", needs: [{ q: "review documentation" }], files: ["onboarding.md", "/docs/onboarding", "canary.md"],
+  }) })
+  const named = async (task: string, token = narrow.token) =>
+    paths(await context({ task, weights: { files: 1, changes: 0 } }, token), "files")
+
+  expect(await named("Read /Docs/ONBOARDING.md")).toEqual(["/docs/onboarding.md"])
+  expect(await named("请参考/docs/onboarding.md并总结")).toEqual(["/docs/onboarding.md"])
+  expect(await named("Read /missing/onboarding.md")).toEqual([])
+  expect(await named("Read onboarding.md")).toEqual(["/archive/onboarding.md", "/docs/onboarding.md"])
+  expect(await named("Read /archive/onboarding.md and /docs/onboarding.md")).toEqual(["/archive/onboarding.md", "/docs/onboarding.md"])
+  expect(await named("Read /board/canary.md")).toEqual([])
+  expect(await named("Read /board/canary.md", admin.token)).toEqual(["/board/canary.md"])
+})
+
 test("another key of the same principal cannot see this key's plan cache", async () => {
   const other = await fixture.seedKey({ principalId: "principal-alice", allowedSpaceIds: ["col-default-alice"] })
   const secret = "draft the layoff list for the platform team"

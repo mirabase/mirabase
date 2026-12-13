@@ -143,6 +143,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   distilled in parts, the parts already done are kept, and such a run does not count as a failed attempt. Values above
   2147483 seconds are capped there. The local-models, queue and troubleshooting pages say how to see the queue and
   choose a model size.
+- Naming `/a/README.md` in a context task no longer gives every other `README.md` the same file boost, even
+  when the planner suggests the bare name. A missing path gives no file that boost.
 - `self-host.sh agent`, `console`, `doctor`, `models` and `reindex`, and `setup-models.sh`, find the stack when it
   runs under another Compose project name: when exactly one Mirabase stack is running, they use it and its published
   port and say so. `-p NAME` still picks one, and two or more running stacks need it. `up`, `backup` and `restore`
