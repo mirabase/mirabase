@@ -1,19 +1,19 @@
+import type { Queryable } from "@mirabase/database"
 import { expect, test } from "vitest"
 
 import { ENTITY_FACT_SCAN } from "../cloud-api/knowledge-entities.js"
 import { processUntilIdle } from "../ingest.js"
-import { textParsers } from "../ingest/distill-test-support.js"
-import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
-import { createApiKeyFixture, keyHeaders, type ApiKeyFixture } from "./api-key-test-support.js"
-import { FILE_ENV, fileClient } from "./file-test-support.js"
+import { keyHeaders } from "./api-key-test-support.js"
+import { fileClient } from "./file-test-support.js"
+import { openReadWorld } from "./read-root-test-support.js"
 import { TREE_SPACE, TREE_TENANT } from "./tree-test-support.js"
 
 const ENTITY = "ent_0123456789abcdef0123456789abcdef"
 
 // One open claim and observation per fact. Seed in bulk so the regression exercises the real cap without
 // thousands of worker jobs. The first spelling seen in the tenant must never name another Space's result.
-async function seed(fixture: ApiKeyFixture, entry: string, count: number, name: string, seen: string) {
-  await fixture.admin.query(
+async function seed(db: Queryable, entry: string, count: number, name: string, seen: string) {
+  await db.query(
     `WITH batch AS (
        SELECT 'distill:' || $2 || ':' || i AS id FROM generate_series(1, $3::int) AS i
      ), facts_written AS (
@@ -41,13 +41,10 @@ async function seed(fixture: ApiKeyFixture, entry: string, count: number, name: 
 }
 
 test("out-of-scope facts cannot crowd a visible entity out of detail, including when a key narrows the Space", async () => {
-  const env = { ...FILE_ENV, MIRABASE_KNOWLEDGE_MAP: "on", MIRABASE_AUTO_DISTILL: "off" }
-  const fixture = await createApiKeyFixture({
-    engineEnv: env, parsers: textParsers(), searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
+  const { app, fixture, admin: owner, carol } = await openReadWorld({
+    env: { MIRABASE_KNOWLEDGE_MAP: "on", MIRABASE_AUTO_DISTILL: "off" },
   })
   try {
-    const app = fixture.appWithEnv(env)
-    const owner = await fixture.seedKey({ principalId: "principal-alice" })
     const other = await app.request("/v2/spaces", { method: "POST", headers: keyHeaders(owner.token), body: JSON.stringify({ name: "other" }) })
     expect(other.status, await other.clone().text()).toBe(201)
     const write = async (space: string) => {
@@ -62,8 +59,8 @@ test("out-of-scope facts cannot crowd a visible entity out of detail, including 
       `INSERT INTO canonical_entities (id, tenant, entity_type, display_name, normalized_name, normalizer_version)
        VALUES ($1, $2, 'term', 'ORION', 'orion', 'test')`, [ENTITY, TREE_TENANT],
     )
-    await seed(fixture, hidden.entry, ENTITY_FACT_SCAN, "ORION", "2025-01-01T00:00:00Z")
-    await seed(fixture, visible.entry, 1, "Orion", "2026-01-01T00:00:00Z")
+    await seed(fixture.admin, hidden.entry, ENTITY_FACT_SCAN, "ORION", "2025-01-01T00:00:00Z")
+    await seed(fixture.admin, visible.entry, 1, "Orion", "2026-01-01T00:00:00Z")
     // The visibility join can see more than one capture of the same version. Its fact still counts once.
     await fixture.admin.query(
       `INSERT INTO captures (id, version_id, kind, l0_path)
@@ -84,6 +81,8 @@ test("out-of-scope facts cannot crowd a visible entity out of detail, including 
     expect(await detail(owner.token, "?limit=1")).toMatchObject({
       fact_count: ENTITY_FACT_SCAN, facts: [{ space_id: visible.space, text: "Orion" }],
     })
+    // Carol can only read /team in the first Space. Neither /orion.md is in her read root.
+    expect((await app.request(`/v2/knowledge/entities/${ENTITY}`, { headers: keyHeaders(carol.token) })).status).toBe(404)
     // The mention still exists, but the current entry no longer vouches for this fact.
     await fixture.admin.query("UPDATE entry_distillations SET fact_ids = '{}' WHERE entry_id = $1", [visible.entry])
     expect((await app.request(`/v2/knowledge/entities/${ENTITY}`, { headers: keyHeaders(key.token) })).status).toBe(404)
