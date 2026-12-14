@@ -1184,8 +1184,8 @@ const MAX_CUT_POINTERS = 5
 function finishItems(
   input: Assembling, split: Partition, ordered: readonly RoutedItem[], fits: (items: readonly RoutedItem[], source: ContextSource) => boolean,
 ): RoutedItem[] {
-  const unique = withoutRepeats(ordered).items
-  const marked = input.plan.time === "current" ? markSuperseded(unique, input.task, needTerms(input.task)) : unique
+  const { items: unique, freshCopyDates } = withoutRepeats(ordered)
+  const marked = input.plan.time === "current" ? markSuperseded(unique, input.task, needTerms(input.task), freshCopyDates) : unique
   if (input.plan.detail === "full") return renumbered(marked.map((item) => ({ ...item, detail: "full" as const })))
   // Cards only when requested (`detail: "card"`); under `graded` the map is not read, so the pack is unchanged.
   const cards = input.plan.detail === "card" ? input.cards : undefined
