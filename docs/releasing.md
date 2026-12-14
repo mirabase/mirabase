@@ -34,7 +34,7 @@ After `verify`, two lines run side by side. The image does not wait for the pack
 | `integrations-check` | nothing | Installs each built package the way its users will, with the SDK of this release and its framework from PyPI or npm, imports it and runs its commands (`scripts/publish/check-integrations.sh`); `twine check --strict` on the Python files. A job of its own because what it downloads is not pinned. Code in a job can replace the run's artifacts, so every job that takes the built files (the SDK's, the integrations', the image files) first checks them against the SHA-256 the job that built them gave as an output |
 | `pypi-integrations`, `npm-integrations` | the five Python integrations on PyPI, the seven TypeScript ones on npm (with provenance) | Trusted publishing in the `pypi` and `npm` environments. They start when `integrations-check` passed and both SDK jobs are done, or were skipped because the SDK files are already out (a re-run), so the SDK is on the registry before anything that requires it; both ask for approval together. `go-sdk` and `cli` do not wait for them |
 | **Last** | | |
-| `image-notes` | the image digest, the command that verifies its signature, and the chart, in the release notes | Runs when both lines have ended, so it never edits the release while it is being published |
+| `image-notes` | the image digest, the command that verifies its signature, and the chart, in the release notes | Runs when both lines have ended, so it never edits the notes while GoReleaser is adding the archives to the draft (`cli`). Publishing (`cli-bundle`) changes only the draft flag, so the two may run at the same time |
 | `install-notes` | "Install this version" in the release notes: a line for each package, Go tag, CLI channel and the installer | Each line is checked first (npm, PyPI, the tags, the release's files, the `install-script` and `homebrew-verify` jobs); a registry that answers anything but found or not found stops the job. A re-run replaces the section |
 | `all-in-one-notes` | the all-in-one image's digest, a `docker run` line and the command that verifies its signature, in the release notes | Runs after `install-notes` and only when `image-all-in-one` passed, so the other notes never wait for it |
 
@@ -191,6 +191,20 @@ A release published while the repository has immutable releases on also carries 
      the version. Once `homebrew-verify` has passed, add its Homebrew line to "Install this version".
    - Start the Announcements discussion from the release's Edit page.
    - Check that `releases/latest` leads to the release (see `cli-latest` in the table above).
+
+   **The Homebrew window.** For a final version, `cli` pushes the cask while the release is still a draft, so
+   `brew install mirabase/tap/mirabase` fails to download the new version until `cli-bundle` has published it. If
+   `cli-attest` or `cli-bundle` cannot pass soon, do one of these:
+   - Fix the cause and "Re-run failed jobs"; `cli-bundle` publishes the release when it passes.
+   - Publish the draft by hand from its Edit page, with "Set as the latest release". The release then has no
+     provenance, and once releases are immutable it never gets any: nothing can be attached after publication.
+   - Revert the tap's commit for this version in `mirabase/homebrew-tap`, so the cask installs the previous version
+     until the release is out; revert that revert once `cli-bundle` has published it.
+
+   **A retry that refuses a different bundle.** `cli-bundle` never replaces a bundle already on the release. If a
+   re-run stops on "A different mirabase_X.Y.Z.sigstore.json (or .intoto.jsonl) is already on the release" while the
+   release is still a draft, delete `mirabase_X.Y.Z.sigstore.json` and `mirabase_X.Y.Z.intoto.jsonl` from the draft
+   (Edit, then the delete button next to each file) and "Re-run failed jobs".
 4. **After the image is out** (the `image` job is green and the release notes show the digest), point the Compose files
    at it in a follow-up change to `main`, pinned by digest:
    ```sh

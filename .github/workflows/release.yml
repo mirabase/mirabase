@@ -53,7 +53,8 @@
 #   image-notes    adds the image digest and the chart to the release notes
 #   install-notes  adds "Install this version": a line for each package, tag and archive that is out
 #   all-in-one-notes   adds the all-in-one image, once it is out (after install-notes, so they never edit the notes at once)
-#   announce       for a final version, a discussion in the Announcements category linked to the release (after cli)
+#   announce       for a final version, a discussion in the Announcements category linked to the release (after
+#                  cli-bundle, which publishes it)
 #
 # Nothing runs until the repository variable MIRABASE_RELEASE is "enabled". The one-time setup (environments and their
 # reviewers, the trusted publishers on PyPI and npm, the first version of a new npm package published by hand,
@@ -1204,7 +1205,8 @@ jobs:
           grep -q "image: ghcr.io/$GITHUB_REPOSITORY_OWNER/mirabase-engine:$VERSION\$" rendered.yaml \
             || { echo "the published chart does not default to the image of $VERSION" >&2; exit 1; }
 
-  # After both lines, so that it never edits the release while GoReleaser is publishing it. Runs when the image is
+  # After both lines, so that it never edits the notes while GoReleaser is adding the archives to the draft (cli).
+  # Publishing (cli-bundle) changes only the draft flag, so the two may run at the same time. Runs when the image is
   # out even if a package job failed or is still waiting to be re-run: the draft then already names the image.
   image-notes:
     needs: [verify, notes, cli, image, chart]
@@ -1253,7 +1255,7 @@ jobs:
   # line; after "Re-run failed jobs" this runs again and replaces the section.
   install-notes:
     needs:
-      [verify, notes, pypi, npm, go-sdk, cli, cli-npm, pypi-integrations, npm-integrations, install-script, homebrew-verify, image-notes]
+      [verify, notes, pypi, npm, go-sdk, cli, cli-bundle, cli-npm, pypi-integrations, npm-integrations, install-script, homebrew-verify, image-notes]
     if: ${{ !cancelled() && needs.notes.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
