@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mirabase is an open-source, self-hostable file system, knowledge base and long-term memory for AI agents.** Claude Code, Codex and other clients share a Space over MCP or the REST API, each with its own permissions.
+**Mirabase is everything you need to give your agents better context: one open-source engine for versioned files, a knowledge base, long-term memory, and the Context Compiler—coherent across your agent network.** Claude Code, Codex and other clients share a Space over MCP or the REST API, each with its own permissions.
 
 [Try it locally](#run-it-in-one-container) · [Connect an agent](#connect-your-agent-or-your-code) · [Deploy on a server](#deploy) · [See how we measure it](docs/benchmarks.md)
 

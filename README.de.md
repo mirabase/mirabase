@@ -104,7 +104,7 @@
 
 <p align="center"><a href="https://mirabase.io">Website</a> · <a href="https://mirabase.io/developers">Dokumentation</a> · <a href="https://mirabase.io/roadmap">Roadmap</a> · <a href="https://mirabase.io/roadmap/overview">Engineering-Überblick</a></p>
 
-**Mirabase ist die quelloffene Agentic Dropbox: eine einzige Engine, die KI-Agenten ein Dateisystem, eine Wissensbasis und ein Langzeitgedächtnis gibt.**
+**Mirabase bietet alles, was du brauchst, um deinen Agenten besseren Kontext zu geben: eine einzige quelloffene Engine für versionierte Dateien, eine Wissensbasis, ein Langzeitgedächtnis und den Context Compiler.**
 
 **Das Problem: Kontextfragmentierung.** Der Kontext eines Agenten ist über Dateien, Wissen und Gedächtnis sowie über die Agenten verstreut, die sich die Arbeit teilen; jeder Teil liegt in einem eigenen Speicher und veraltet mit der Zeit. Mirabase verwaltet den Kontext an einem Ort außerhalb der Agenten: Dateien, Wissen und Gedächtnis bauen auf denselben Daten auf, und Claude Code, Codex und jeder andere MCP-Client lesen und schreiben im selben Space. Wenn du den Agenten wechselst oder Arbeit übergibst, beginnt der nächste mit denselben Dateien, demselben Wissen und demselben Gedächtnis.
 

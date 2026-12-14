@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mirabase 是可自托管的开源 AI Agent 文件系统、知识库和长期记忆服务。** Claude Code、Codex 和其他客户端通过 MCP 或 REST API 共享同一个 Space，按各自的权限读取资料。
+**Mirabase 提供让 Agent 获得更好 Context 所需的一切：一套开源引擎，融合版本化文件系统、知识库、长期记忆与 Context Compiler，为多 Agent 协作提供全局默契。** Claude Code、Codex 和其他客户端通过 MCP 或 REST API 共享同一个 Space，按各自的权限读取资料。
 
 [本机试用](#在单个容器中运行) · [接入 Agent](#接入-agent-或代码) · [部署到服务器](#部署) · [查看评测方法](docs/benchmarks.md)
 
@@ -377,10 +377,10 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [其他起步方式](#其他起步方式)
 - **了解**
   - [工作原理](#工作原理)
-    - [带版本的文件](#1-带版本的文件)
-    - [提取的知识](#2-提取的知识)
-    - [可溯源的记忆](#3-可溯源的记忆)
-    - [上下文编译器](#上下文编译器)
+    - [文件系统](#1-文件系统)
+    - [知识库](#2-知识库)
+    - [长期记忆](#3-长期记忆)
+    - [Context Compiler](#context-compiler)
     - [为什么以文件为核心](#为什么以文件为核心)
   - [多个 Agent 共用一个 Space](#多个-agent-共用一个-space)
   - [为什么选择 Mirabase](#为什么选择-mirabase)
@@ -519,9 +519,9 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
   <img alt="Space 的三层结构与上下文编译器：Agent 写入文件和对话，它们先存为带版本的文件，再经解析和索引形成知识，并提炼为引用文件版本和原句的记忆。上下文编译器从这三层中取材，在 token 预算内为每个任务返回一份带引用的上下文包。" src="docs/assets/layers-light.svg" width="680">
 </picture>
 
-一个 Space 在同一份数据上构建了三层结构，每一层都建立在上一层之上。上下文编译器读取这三层，为每个任务返回一份带引用的上下文包。
+一个 Space 在同一份数据上构建了三层结构，每一层都建立在上一层之上。Context Compiler 读取这三层，为每个任务返回一份带引用的上下文包。
 
-### 1. 带版本的文件
+### 1. 文件系统
 
 <img alt="短片：三个 Agent 共用一个 Space，各自持有自己的密钥和角色。编码 Agent 直接写代码，研究 Agent 对计划的修改需要等待审批，每次变更都进入变更流，并有一个文件被回退到较早的版本。" src="docs/assets/films/01-file-system.gif" width="820">
 
@@ -533,7 +533,7 @@ Agent 按路径写入文件。每次变更都会生成一个不可变版本，Sp
 
 </details>
 
-### 2. 提取的知识
+### 2. 知识库
 
 <img alt="短片：可选的知识地图按主题归类 Space 中的事实，把提到相同人物和公司的文件关联起来，标出一份重复文件和一份已被取代的合同，不用模型就对表格的一列求和，并返回一条引用 launch.md 第 2 版的事实。" src="docs/assets/films/02-knowledge-base.gif" width="820">
 
@@ -545,7 +545,7 @@ Agent 按路径写入文件。每次变更都会生成一个不可变版本，Sp
 
 </details>
 
-### 3. 可溯源的记忆
+### 3. 长期记忆
 
 <img alt="短片：聊天内容变成引用出处的记忆。从柏林搬到里斯本之后，关于柏林的记忆保留在历史记录中，读取时返回里斯本。要求忘记一个电话号码会将它隐藏，并且可以撤销。新会话会用上已保存的偏好。" src="docs/assets/films/03-memory.gif" width="820">
 
@@ -557,7 +557,7 @@ Agent 按路径写入文件。每次变更都会生成一个不可变版本，Sp
 
 </details>
 
-### 上下文编译器
+### Context Compiler
 
 <img alt="短片：一个任务的上下文超出 4,000 token 的预算，POST /v2/retrieval/context 在预算内编译出一份带引用的上下文包。在 LoCoMo 上由 Claude Haiku 作答时，每个问题输入 5,510 个 token，放入整个对话则需要 31,299 个，准确率为 82.92%（整个对话为 86.10%）。" src="docs/assets/films/04-context-compiler.gif" width="820">
 

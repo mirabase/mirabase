@@ -104,7 +104,7 @@
 
 <p align="center"><a href="https://mirabase.io">Site web</a> · <a href="https://mirabase.io/developers">Documentation</a> · <a href="https://mirabase.io/roadmap">Feuille de route</a> · <a href="https://mirabase.io/roadmap/overview">Vue d'ensemble technique</a></p>
 
-**Mirabase est l'Agentic Dropbox open source : un moteur unique qui donne aux agents IA un système de fichiers, une base de connaissances et une mémoire à long terme.**
+**Mirabase réunit tout ce dont vous avez besoin pour donner un meilleur contexte à vos agents : un moteur unique open source pour des fichiers versionnés, une base de connaissances, une mémoire à long terme et le Context Compiler.**
 
 **Le problème : la fragmentation du contexte.** Le contexte d'un agent est dispersé entre les fichiers, les connaissances et la mémoire, ainsi qu'entre les agents qui se partagent le travail ; chaque élément réside dans son propre stockage et devient peu à peu obsolète. Mirabase gère le contexte en un seul endroit, en dehors des agents : les fichiers, les connaissances et la mémoire reposent sur les mêmes données, et Claude Code, Codex et tout autre client MCP lisent et écrivent dans le même Space. Quand vous changez d'agent ou passez le relais, l'agent suivant part des mêmes fichiers, connaissances et mémoire.
 

@@ -104,7 +104,7 @@
 
 <p align="center"><a href="https://mirabase.io">웹사이트</a> · <a href="https://mirabase.io/developers">문서</a> · <a href="https://mirabase.io/roadmap">로드맵</a> · <a href="https://mirabase.io/roadmap/overview">엔지니어링 개요</a></p>
 
-**Mirabase는 오픈 소스 Agentic Dropbox입니다. AI 에이전트에게 파일 시스템, 지식 베이스, 장기 메모리를 제공하는 하나의 엔진입니다.**
+**Mirabase는 에이전트에게 더 나은 컨텍스트를 제공하는 데 필요한 모든 것을 갖춘 오픈 소스 엔진입니다. 버전 관리되는 파일 시스템, 지식 베이스, 장기 메모리, 그리고 Context Compiler를 하나의 엔진으로 제공합니다.**
 
 **문제: 컨텍스트 파편화.** 에이전트의 컨텍스트는 파일, 지식, 메모리에 흩어져 있고, 작업을 분담하는 에이전트들 사이에도 분산되어 있습니다. 각 부분이 저마다의 저장소에 놓여 시간이 지나면서 최신 상태와 어긋납니다. Mirabase는 에이전트 바깥의 한곳에서 컨텍스트를 관리합니다. 파일, 지식, 메모리를 같은 데이터 위에 구축하고 Claude Code, Codex 및 기타 MCP 클라이언트가 같은 Space를 읽고 씁니다. 에이전트를 바꾸거나 작업을 넘겨도 다음 에이전트는 같은 파일, 지식, 메모리에서 시작합니다.
 
