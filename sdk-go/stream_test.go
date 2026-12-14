@@ -111,6 +111,30 @@ func TestAnswerStreamErrorEvent(t *testing.T) {
 	}
 }
 
+func TestAnswerStreamBatchedEvents(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("POST", "/v2/retrieval/answer", sse(
+		"event: delta\ndata: {\"text\":\"We\"}\n\n"+
+			"event: delta\ndata: {\"text\":\" ship\"}\n\n"+
+			"event: replace\ndata: {}\n\n"+
+			"event: final\ndata: "+finalJSON+"\n\n",
+	))
+	c, _ := newTestClient(t, f)
+	stream, err := c.AnswerStream(context.Background(), "q", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for _, want := range []string{"We", "We ship", ""} {
+		if !stream.Next() || stream.Text() != want || stream.Final() != nil {
+			t.Fatalf("want draft %q, got %q, final %v, err %v", want, stream.Text(), stream.Final(), stream.Err())
+		}
+	}
+	if !stream.Next() || stream.Final() == nil || stream.Text() != "We ship on Friday [c1]." {
+		t.Fatalf("final %v text %q err %v", stream.Final(), stream.Text(), stream.Err())
+	}
+}
+
 func TestAnswerStreamErrorEventWithoutStatusIsServerError(t *testing.T) {
 	f := newFakeServer(t)
 	f.route("POST", "/v2/retrieval/answer", sse("event: error\ndata: {\"error\":{\"code\":\"model_failed\",\"message\":\"boom\"}}\n\n"))
@@ -157,6 +181,9 @@ func TestAnswerStreamJSONFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if stream.Final() != nil || stream.Text() != "" {
+		t.Fatal("answer visible before the final event")
+	}
 	answer, err := stream.FinalAnswer()
 	if err != nil || answer.PackID != "pk_1" || stream.Text() != answer.Answer {
 		t.Fatalf("%v %+v", err, answer)
@@ -186,7 +213,7 @@ func TestAnswerStreamIdleTimeout(t *testing.T) {
 
 func TestAnswerStreamCloseStopsReading(t *testing.T) {
 	f := newFakeServer(t)
-	f.route("POST", "/v2/retrieval/answer", sse("event: delta\ndata: {\"text\":\"a\"}\n\n", "event: delta\ndata: {\"text\":\"b\"}\n\n"))
+	f.route("POST", "/v2/retrieval/answer", sse("event: delta\ndata: {\"text\":\"a\"}\n\nevent: delta\ndata: {\"text\":\"b\"}\n\n"))
 	c, _ := newTestClient(t, f)
 	stream, err := c.AnswerStream(context.Background(), "q", nil)
 	if err != nil {

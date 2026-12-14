@@ -93,10 +93,9 @@ func (c *Client) AnswerStream(ctx context.Context, question string, params *Answ
 		if err != nil {
 			return nil, s.ended(err)
 		}
-		if err := s.finish(whole); err != nil {
+		if err := s.queueFinal(whole); err != nil {
 			return nil, err
 		}
-		s.queue = append(s.queue, AnswerEvent{Type: AnswerEventFinal, Answer: s.final})
 	}
 	return s, nil
 }
@@ -129,21 +128,27 @@ func (s *AnswerStream) Close() error {
 
 // Next reads the next event; false at the end of the stream or on an error (see Err).
 func (s *AnswerStream) Next() bool {
-	for {
-		if len(s.queue) > 0 {
-			s.event, s.queue = s.queue[0], s.queue[1:]
-			if s.event.Type == AnswerEventFinal {
-				s.Close()
-			}
-			return true
-		}
-		if s.done || s.err != nil {
-			return false
-		}
-		if !s.read() && len(s.queue) == 0 {
-			return false
+	for !s.done && len(s.queue) == 0 && s.err == nil {
+		if !s.read() {
+			break
 		}
 	}
+	if s.done || len(s.queue) == 0 {
+		return false
+	}
+	s.event, s.queue = s.queue[0], s.queue[1:]
+	switch s.event.Type {
+	case AnswerEventDelta:
+		s.text.WriteString(s.event.Text)
+	case AnswerEventReplace:
+		s.text.Reset()
+	case AnswerEventFinal:
+		s.final = s.event.Answer
+		s.text.Reset()
+		s.text.WriteString(s.final.Answer)
+		s.Close()
+	}
+	return true
 }
 
 // Events ranges over the events; the error, if any, comes last. Breaking out of the loop closes the stream.
@@ -192,7 +197,7 @@ func (s *AnswerStream) read() bool {
 			if !s.handle(ev) {
 				return false
 			}
-			if s.final != nil {
+			if ev.name == "final" {
 				return true
 			}
 		}
@@ -236,17 +241,14 @@ func (s *AnswerStream) handle(ev sseEvent) bool {
 			s.fail(s.ended(err))
 			return false
 		}
-		s.text.WriteString(delta.Text)
 		s.queue = append(s.queue, AnswerEvent{Type: AnswerEventDelta, Text: delta.Text})
 	case "replace":
-		s.text.Reset()
 		s.queue = append(s.queue, AnswerEvent{Type: AnswerEventReplace})
 	case "final":
-		if err := s.finish([]byte(data)); err != nil {
+		if err := s.queueFinal([]byte(data)); err != nil {
 			s.fail(err)
 			return false
 		}
-		s.queue = append(s.queue, AnswerEvent{Type: AnswerEventFinal, Answer: s.final})
 	case "error":
 		var envelope struct {
 			Error struct {
@@ -266,15 +268,13 @@ func (s *AnswerStream) handle(ev sseEvent) bool {
 	return true
 }
 
-func (s *AnswerStream) finish(data []byte) error {
+func (s *AnswerStream) queueFinal(data []byte) error {
 	answer := &Answer{}
 	if err := json.Unmarshal(data, answer); err != nil {
 		return s.ended(err)
 	}
 	answer.Meta = s.meta
-	s.final = answer
-	s.text.Reset()
-	s.text.WriteString(answer.Answer)
+	s.queue = append(s.queue, AnswerEvent{Type: AnswerEventFinal, Answer: answer})
 	return nil
 }
 
@@ -282,7 +282,8 @@ func (s *AnswerStream) fail(err error) {
 	if s.err == nil {
 		s.err = err
 	}
-	s.Close()
+	// Deliver events that preceded the error in this read.
+	s.res.release()
 }
 
 func (s *AnswerStream) ended(cause error) *Error {
