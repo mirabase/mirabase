@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { cloudInputString } from "./contracts/cloud-input-string.js"
 
-import type { EvidenceLedger, UndeterminedReason } from "./recall/evidence-ledger.js"
+import type { EvidenceLedger, UndeterminedReason } from "./contracts/evidence-ledger-types.js"
 
 // Zod mirror of schema/*.tsp in the mirabase repo. The playground facade
 // forwards /v1/* verbatim, so field names here are the public contract.

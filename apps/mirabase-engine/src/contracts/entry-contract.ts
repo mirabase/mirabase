@@ -12,7 +12,7 @@ import {
 
 import { CONTENT_MAX_CHARS } from "../contract.js"
 import { cloudInputString } from "./cloud-input-string.js"
-import { snapshotHtmlInput } from "../adapters/styled-snapshot.js"
+import { snapshotHtmlInput } from "./snapshot-html-input.js"
 import {
   AcceptedStateSchema,
   ProcessingStageSchema,
