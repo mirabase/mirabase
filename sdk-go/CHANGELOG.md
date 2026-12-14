@@ -6,7 +6,7 @@ All notable changes to the Mirabase Go SDK. The version follows the TypeScript a
 
 - `Memories.Restore` brings back a forgotten memory and what was forgotten with it (`MemoryRestoreReceipt`).
 - `AnswerStream` no longer shows later text or the final answer before you read the corresponding event.
-  Closing the stream skips any remaining buffered events.
+  Errors follow earlier events in the same read. Closing or canceling the stream skips remaining buffered events.
 
 ## 0.11.4
 

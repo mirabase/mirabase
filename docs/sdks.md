@@ -58,7 +58,7 @@ The full guide is [sdk-python/README.md](../sdk-python/README.md).
 
 Source in `sdk-go/`; Go 1.23 or newer, standard library only. It covers files, Spaces, entries, retrieval, conversations and memories, but not yet branches or proposals. Installation and the list of what it covers are in [sdk-go/README.md](../sdk-go/README.md).
 
-When you [stream an answer](../sdk-go/README.md#streaming-answers), each successful `Next()` updates `Text()` through that event. `Final()` stays nil until you read the final event. Calling `Close()` stops iteration, even if more events have arrived.
+When you [stream an answer](../sdk-go/README.md#streaming-answers), each successful `Next()` updates `Text()` through that event. `Final()` stays nil until you read the final event. If a read also returns an error, `Next()` delivers the preceding events before `Err()` reports the error. Calling `Close()` stops iteration. Canceling the request context discards buffered events and reports the context error on the next read.
 
 ## CLI
 

@@ -68,6 +68,9 @@ type AnswerStream struct {
 	done   bool
 	once   sync.Once
 	ctx    context.Context
+
+	// A read can return data and an error. Publish the error only after delivering every preceding event.
+	pendingErr error
 }
 
 // AnswerStream sends the question and returns the open stream once the service has started answering. Retrieval
@@ -128,12 +131,20 @@ func (s *AnswerStream) Close() error {
 
 // Next reads the next event; false at the end of the stream or on an error (see Err).
 func (s *AnswerStream) Next() bool {
-	for !s.done && len(s.queue) == 0 && s.err == nil {
+	for !s.done && len(s.queue) == 0 && s.pendingErr == nil && s.ctx.Err() == nil {
 		if !s.read() {
 			break
 		}
 	}
-	if s.done || len(s.queue) == 0 {
+	if s.done {
+		return false
+	}
+	if err := s.ctx.Err(); err != nil || len(s.queue) == 0 {
+		s.err = err
+		if err == nil {
+			s.err = s.pendingErr
+		}
+		s.Close()
 		return false
 	}
 	s.event, s.queue = s.queue[0], s.queue[1:]
@@ -279,10 +290,7 @@ func (s *AnswerStream) queueFinal(data []byte) error {
 }
 
 func (s *AnswerStream) fail(err error) {
-	if s.err == nil {
-		s.err = err
-	}
-	// Deliver events that preceded the error in this read.
+	s.pendingErr = err
 	s.res.release()
 }
 

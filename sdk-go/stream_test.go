@@ -3,9 +3,11 @@ package mirabase
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -132,6 +134,56 @@ func TestAnswerStreamBatchedEvents(t *testing.T) {
 	}
 	if !stream.Next() || stream.Final() == nil || stream.Text() != "We ship on Friday [c1]." {
 		t.Fatalf("final %v text %q err %v", stream.Final(), stream.Text(), stream.Err())
+	}
+}
+
+type streamTransport struct{ body io.Reader }
+
+func (rt streamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+		Body: io.NopCloser(rt.body), Request: req,
+	}, nil
+}
+
+func TestAnswerStreamBatchedTermination(t *testing.T) {
+	const delta = "event: delta\ndata: {\"text\":\"draft\"}\n\n"
+	const failure = "event: error\ndata: {\"error\":{\"status\":500,\"code\":\"model_failed\"}}\n\n"
+	for _, tt := range []struct {
+		name, suffix, action string
+		want                 error
+	}{
+		{"early EOF", "", "drain", ErrConnection},
+		{"error event", failure, "drain", ErrServer},
+		{"close before error", failure, "close", nil},
+		{"cancel before final", "event: final\ndata: " + finalJSON + "\n\n", "cancel", context.Canceled},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := iotest.DataErrReader(strings.NewReader(delta + tt.suffix))
+			c, err := NewClient(WithAPIKey(testKey), WithHTTPClient(&http.Client{Transport: streamTransport{body}}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			stream, err := c.AnswerStream(ctx, "q", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stream.Close()
+			if !stream.Next() || stream.Text() != "draft" || stream.Err() != nil {
+				t.Fatalf("draft %q, err %v", stream.Text(), stream.Err())
+			}
+			switch tt.action {
+			case "close":
+				stream.Close()
+			case "cancel":
+				cancel()
+			}
+			if stream.Next() || !errors.Is(stream.Err(), tt.want) || stream.Final() != nil || stream.Text() != "draft" {
+				t.Fatalf("text %q, final %v, err %v", stream.Text(), stream.Final(), stream.Err())
+			}
+		})
 	}
 }
 
