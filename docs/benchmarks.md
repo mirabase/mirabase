@@ -114,13 +114,21 @@ The optional tools (dreaming, memory linking, the profile and the knowledge laye
 
 ## Context packing regression fixtures
 
-Run the comparison on the same checkout with no network or models. Both arms use the same authorized candidates,
-scores, per-need matches, source limits and tokenizer. The first pack uses rank order alone. The second gives the
-packer the per-need matches. A pass requires the literal answer span to appear in a full item. The test also checks
-all visible item text, including pointers, and recounts the rendered budget.
+How much of the evidence an agent needs fits in a fixed token budget? These six cases measure one aspect of
+**context utility**. For example, to diagnose duplicate webhooks, an agent needs both the cause and the fix.
+The first row counts how many of those two facts the agent gets in 500 tokens.
+
+Both runs use the same authorized candidates, scores, source limits and tokenizer. The first packs by rank.
+The second also tells the packer which passages match each need. A fact counts once if its literal answer
+appears in a full passage. The test checks the same counts across all visible text, including pointers, and
+recounts the tokens in the rendered pack.
+
+With [dependencies installed](../CONTRIBUTING.md), run these commands from the repository root.
+The unit test runs without a database, network or model. All six cases should pass.
 
 ```sh
-pnpm --filter @mirabase/engine exec vitest run src/recall/context-router/evidence-quality.test.ts
+pnpm --filter "@mirabase/engine^..." build
+pnpm --filter @mirabase/engine exec vitest run --config vitest.unit.config.ts src/recall/context-router/evidence-quality.test.ts --reporter=verbose
 ```
 
 | Standard task | Render | Budget | Rank alone | With per-need matches |
