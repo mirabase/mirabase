@@ -1,5 +1,5 @@
 import { DiarizationSchema } from "../processing-contracts/diarization.js"
-import { PublicTableMetadataSchema } from "../tables/model.js"
+import { PublicTableMetadataSchema } from "./table-model.js"
 import { z } from "zod"
 import { EvidenceLocatorSchema } from "@mirabase/evidence"
 import { ReadAnchorSchema, ReadWindowSchema } from "./read-anchor-contract.js"

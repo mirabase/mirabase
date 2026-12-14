@@ -1,6 +1,12 @@
-import { DREAM_JUDGE_SYSTEM_PROMPT, dreamPromptTokens } from "../dreaming/d4-prompt.js"
-import { DREAM_JUDGE_PROMPT_VERSION, NOOP_DREAM_JUDGE, NO_DREAM_USAGE, type DreamJudge, type DreamJudgeResult, type DreamUsage } from "../dreaming/d4-judge.js"
+import { DREAM_JUDGE_SYSTEM_PROMPT } from "../prompts/dream-judge.js"
+import { DREAM_JUDGE_PROMPT_VERSION, NOOP_DREAM_JUDGE, NO_DREAM_USAGE, type DreamJudge, type DreamJudgeResult, type DreamUsage } from "../processing-contracts/dream-judge.js"
 import { countContextTokens } from "./context-tokenizer.js"
+
+const SYSTEM_PROMPT_TOKENS = countContextTokens(DREAM_JUDGE_SYSTEM_PROMPT)
+
+function dreamPromptTokens(prompt: string): number {
+  return SYSTEM_PROMPT_TOKENS + countContextTokens(prompt)
+}
 import {
   createJsonExtractorFromEnv, isFactExtractorConfigured, ProviderCallsAbortedError, type FactExtractor, type LlmTelemetryOptions,
   type ProviderCall,
