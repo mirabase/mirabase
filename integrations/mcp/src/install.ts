@@ -197,8 +197,8 @@ export function editCordisPatch(text: string | undefined, name: string, insert: 
   const stop = start < 0 ? -1 : lines.findIndex((line, index) => index > start && line.trimEnd() === end);
   if (start >= 0 && stop < 0) return undefined;
   const outside = start < 0 ? lines : [...lines.slice(0, start), ...lines.slice(stop + 1)];
-  const ownId = new RegExp(`^\\s*(?:-\\s+)?id:\\s*["']?${name.replace(/[.-]/gu, "\\$&")}["']?\\s*(?:#.*)?$`, "u");
-  if (outside.some((line) => ownId.test(line))) return undefined;
+  // The id is read with a fixed pattern and compared as a string, so no character of the name acts as a pattern.
+  if (outside.some((line) => /^\s*(?:-\s+)?id:\s*["']?([^"'\s#]+)["']?\s*(?:#.*)?$/u.exec(line)?.[1] === name)) return undefined;
   const content = outside.filter((line) => line.trim() !== "" && !line.trimStart().startsWith("#"));
   if (content.length > 0 && !/^-(\s|$)/u.test(content[0] as string)) return undefined;
   if (start >= 0) {

@@ -265,6 +265,13 @@ describe("DeepSeek Harness", () => {
     // Another server whose id only starts the same is someone else's; comments alone are an empty list.
     expect(editCordisPatch("- id: mirabase-dev\n  disabled: true\n", "mirabase", insert)).toBe(`- id: mirabase-dev\n  disabled: true\n\n${begin}\n${insert}${end}\n`);
     expect(editCordisPatch("# nothing yet\n", "mirabase", insert)).toBe(`# nothing yet\n\n${begin}\n${insert}${end}\n`);
+    // The name is compared as text: a regex metacharacter or a backslash in it matches only itself.
+    const odd = (name: string, text: string) => editCordisPatch(text, name, insert);
+    expect(odd("a+b", "- id: aab\n")).toBe(`- id: aab\n\n${cordisMarkers("a+b").begin}\n${insert}${cordisMarkers("a+b").end}\n`);
+    expect(odd("a.b", "- id: axb\n")).toBeDefined();
+    expect(odd("a\\b", "- id: ab\n")).toBeDefined();
+    expect(odd("a\\b", "- id: a\\b\n")).toBeUndefined();
+    expect(odd("a+b", "- id: a+b\n")).toBeUndefined();
     expect(editCordisPatch(undefined, "mirabase", insert)).toBe(`${begin}\n${insert}${end}\n`);
 
     const before = "[]\n";
