@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
 <p align="center"><img alt="Mirabase 콘솔의 메모리 그래프: 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="docs/assets/films/console-graph.gif" width="820"></p>
-<p align="center"><sub>로컬 콘솔(`mirabase web`)의 메모리 그래프. 가상의 팀을 예로 든 샘플 데이터입니다.</sub></p>
+<p align="center"><sub>로컬 콘솔(<code>mirabase web</code>)의 메모리 그래프. 가상의 팀을 예로 든 샘플 데이터입니다.</sub></p>
 
 <!-- badges:start -->
 <p align="center">
@@ -765,7 +765,7 @@ API, MCP 서버, 스킬, 변경 피드와 웹훅, 또는 플러그인(모델 제
 
 <details><summary>확장 지점과 레시피</summary>
 
-Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET /v2/openapi.yaml`과 에이전트용 `GET /llms.txt`로 설명), MCP 서버(`/mcp`, 툴셋과 `/mcp/lean`의 더 작은 인터페이스), Space에 저장하는 스킬, Claude Code 플러그인([mirabase/skills](https://github.com/mirabase/skills), 설정은 [docs/mcp.md](docs/mcp.md#claude-code)), 변경 피드와 웹훅, 모델 제공자·파일 파서·처리 훅 플러그인([docs/providers.md](docs/providers.md)). 방법과 아직 확장할 수 없는 부분은 [docs/architecture.md](docs/architecture.md#extending-mirabase)에 있습니다.
+Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET /v2/openapi.yaml`과 에이전트용 `GET /llms.txt`로 설명), MCP 서버(`/mcp`, 툴셋과 `/mcp/lean`의 더 작은 인터페이스), Space에 저장하는 스킬, Claude Code 플러그인([mirabase/skills](https://github.com/mirabase/skills), 설정은 [docs/mcp.md](docs/mcp.md#claude-code)), 변경 피드와 웹훅, 모델 제공자 플러그인([docs/providers.md](docs/providers.md)), 파일 파서·처리 훅 플러그인. 방법과 아직 확장할 수 없는 부분은 [docs/architecture.md](docs/architecture.md#extending-mirabase)에 있습니다.
 
 </details>
 

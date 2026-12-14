@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
 <p align="center"><img alt="Le graphe des mémoires de la console Mirabase : d'abord la carte entière, puis le pointeur se place sur la mémoire « The Tern launch is on March 18. » et ses trois fichiers sources s'allument, la vue zoome autour d'elle, sa fiche s'ouvre en listant ces sources, et la vue revient à la carte entière." src="docs/assets/films/console-graph.gif" width="820"></p>
-<p align="center"><sub>Le graphe des mémoires dans la console locale (`mirabase web`), avec les données d'exemple d'une équipe fictive.</sub></p>
+<p align="center"><sub>Le graphe des mémoires dans la console locale (<code>mirabase web</code>), avec les données d'exemple d'une équipe fictive.</sub></p>
 
 <!-- badges:start -->
 <p align="center">
@@ -768,7 +768,7 @@ Vous pouvez aussi télécharger l'archive correspondant à votre plateforme depu
 
 <details><summary>Points d'extension et recettes</summary>
 
-Mirabase peut être étendu par l'API HTTP (`/v2`, décrite par `GET /v2/openapi.yaml` et, pour les agents, par `GET /llms.txt`), le serveur MCP (`/mcp`, avec des jeux d'outils et une surface réduite sur `/mcp/lean`), des skills stockées dans un Space, le plugin Claude Code ([mirabase/skills](https://github.com/mirabase/skills), configuration dans [docs/mcp.md](docs/mcp.md#claude-code)), le flux de changements et les webhooks, ainsi que des plugins de fournisseurs de modèles, d'analyseurs de fichiers et de hooks de traitement ([docs/providers.md](docs/providers.md)). [docs/architecture.md](docs/architecture.md#extending-mirabase) donne les recettes et indique ce qui n'est pas encore extensible.
+Mirabase peut être étendu par l'API HTTP (`/v2`, décrite par `GET /v2/openapi.yaml` et, pour les agents, par `GET /llms.txt`), le serveur MCP (`/mcp`, avec des jeux d'outils et une surface réduite sur `/mcp/lean`), des skills stockées dans un Space, le plugin Claude Code ([mirabase/skills](https://github.com/mirabase/skills), configuration dans [docs/mcp.md](docs/mcp.md#claude-code)), le flux de changements et les webhooks, ainsi que des plugins de fournisseurs de modèles ([docs/providers.md](docs/providers.md)), d'analyseurs de fichiers et de hooks de traitement. [docs/architecture.md](docs/architecture.md#extending-mirabase) donne les recettes et indique ce qui n'est pas encore extensible.
 
 </details>
 
