@@ -1,5 +1,8 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
+<p align="center"><img alt="Mirabase コンソールのメモリグラフ。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph.gif" width="820"></p>
+<p align="center"><sub>ローカルのコンソール（`mirabase web`）のメモリグラフ。サンプルデータは架空のチームのものです。</sub></p>
+
 <!-- badges:start -->
 <p align="center">
   <a href="https://github.com/mirabase/mirabase/releases/latest"><img src="https://img.shields.io/github/v/release/mirabase/mirabase" alt="最新リリース"></a>

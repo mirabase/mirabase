@@ -1,5 +1,8 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
+<p align="center"><img alt="Le graphe des mémoires de la console Mirabase : d'abord la carte entière, puis le pointeur se place sur la mémoire « The Tern launch is on March 18. » et ses trois fichiers sources s'allument, la vue zoome autour d'elle, sa fiche s'ouvre en listant ces sources, et la vue revient à la carte entière." src="docs/assets/films/console-graph.gif" width="820"></p>
+<p align="center"><sub>Le graphe des mémoires dans la console locale (`mirabase web`), avec les données d'exemple d'une équipe fictive.</sub></p>
+
 <!-- badges:start -->
 <p align="center">
   <a href="https://github.com/mirabase/mirabase/releases/latest"><img src="https://img.shields.io/github/v/release/mirabase/mirabase" alt="Dernière version"></a>

@@ -1,5 +1,8 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
+<p align="center"><img alt="Mirabase 콘솔의 메모리 그래프: 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="docs/assets/films/console-graph.gif" width="820"></p>
+<p align="center"><sub>로컬 콘솔(`mirabase web`)의 메모리 그래프. 가상의 팀을 예로 든 샘플 데이터입니다.</sub></p>
+
 <!-- badges:start -->
 <p align="center">
   <a href="https://github.com/mirabase/mirabase/releases/latest"><img src="https://img.shields.io/github/v/release/mirabase/mirabase" alt="최신 릴리스"></a>

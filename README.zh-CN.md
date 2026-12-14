@@ -4,6 +4,9 @@
 
 [本机试用](#在单个容器中运行) · [接入 Agent](#接入-agent-或代码) · [部署到服务器](#部署) · [查看评测方法](docs/benchmarks.md)
 
+<p align="center"><img alt="Mirabase 控制台的记忆图谱：先显示整张图，然后指针移到记忆“The Tern launch is on March 18.”上，它的三个来源文件随之高亮；视图围绕它放大，卡片打开并列出这些来源，最后视图缩小回整张图。" src="docs/assets/films/console-graph.gif" width="820"></p>
+<p align="center"><sub>本地控制台（`mirabase web`）中的记忆图谱，示例数据来自一个虚构的团队。</sub></p>
+
 <!-- badges:start -->
 <p align="center">
   <a href="https://github.com/mirabase/mirabase/releases/latest"><img src="https://img.shields.io/github/v/release/mirabase/mirabase" alt="最新版本"></a>
