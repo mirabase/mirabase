@@ -180,6 +180,32 @@ describe("answer.stream", () => {
     expect(await rejection(stream.finalAnswer())).toBeInstanceOf(MirabaseConfigError);
   });
 
+  test("close() discards buffered events and keeps the last draft", async () => {
+    const stream = client({ fetch: async () => new Response(WHOLE, { headers: SSE }) }).answer.stream("q");
+    const seen: string[] = [];
+    for await (const item of stream) {
+      seen.push(item.type);
+      if (item.type === "delta") stream.close();
+    }
+    expect(seen).toEqual(["start", "delta"]);
+    expect(stream.text).toBe("We ship ");
+    await expect(stream.finalAnswer()).rejects.toMatchObject({ code: "stream_closed" });
+  });
+
+  test.each([
+    ["buffered events", WHOLE],
+    ["end of input", START],
+  ])("aborting before %s rejects with the caller's reason", async (_case, body) => {
+    const controller = new AbortController();
+    const mb = client({ fetch: async () => new Response(body, { headers: SSE }) });
+    const stream = mb.answer.stream("q", { signal: controller.signal });
+    const events = stream[Symbol.asyncIterator]();
+    expect(await events.next()).toMatchObject({ value: { type: "start" } });
+    controller.abort(new Error("caller gave up"));
+    await expect(events.next()).rejects.toBe(controller.signal.reason);
+    expect(stream.text).toBe("");
+  });
+
   test("close() and the caller's signal stop a stream that is waiting for data", async () => {
     server.route("POST", ANSWER, { headers: SSE, chunks: [START], keepOpen: true });
     const stream = client().answer.stream("q");

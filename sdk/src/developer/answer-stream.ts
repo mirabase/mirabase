@@ -195,6 +195,8 @@ export function createAnswerStream(
     const decoder = new TextDecoder();
     const parser = new SseParser();
     for (;;) {
+      if (closed) return;
+      callerSignal?.throwIfAborted();
       let chunk: ReadableStreamReadResult<Uint8Array>;
       let idle: ReturnType<typeof setTimeout> | undefined;
       let silent = false;
@@ -232,6 +234,8 @@ export function createAnswerStream(
         throw ended(error);
       }
       for (const [name, raw] of completed) {
+        if (closed) return;
+        callerSignal?.throwIfAborted();
         // Ignore event names this version does not know: the service may add more.
         if (!KNOWN_EVENTS.has(name)) continue;
         const data = parse(raw === "" ? "{}" : raw);
