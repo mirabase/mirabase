@@ -1,11 +1,11 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mirabase 提供让 Agent 获得更好 Context 所需的一切：一套开源引擎，融合版本化文件系统、知识库、长期记忆与 Context Compiler，为多 Agent 协作提供全局默契。** Claude Code、Codex 和其他客户端通过 MCP 或 REST API 共享同一个 Space，按各自的权限读取资料。
+**Mirabase 提供让 Agent 获得更好 Context 所需的一切：一套开源引擎，融合版本化文件系统、知识库、长期记忆与 Context Compiler，为多 Agent 协作提供全局默契。** Claude Code、Codex 和其他客户端通过 MCP 或 REST API 共享同一个 Space，按各自的权限读写资料。
 
 [本机试用](#在单个容器中运行) · [接入 Agent](#接入-agent-或代码) · [部署到服务器](#部署) · [查看评测方法](docs/benchmarks.md)
 
 <p align="center"><img alt="Mirabase 控制台的记忆图谱：先显示整张图，然后指针移到记忆“The Tern launch is on March 18.”上，它的三个来源文件随之高亮；视图围绕它放大，卡片打开并列出这些来源，最后视图缩小回整张图。" src="docs/assets/films/console-graph.gif" width="820"></p>
-<p align="center"><sub>本地控制台（`mirabase web`）中的记忆图谱，示例数据来自一个虚构的团队。</sub></p>
+<p align="center"><sub>本地控制台（<code>mirabase web</code>）中的记忆图谱，示例数据来自一个虚构的团队。</sub></p>
 
 <!-- badges:start -->
 <p align="center">
@@ -117,9 +117,9 @@
 - **文件系统。** Agent 通过 REST 或 MCP 写入文件和对话，每次改动都会生成一个可对比、可回滚的版本。
 - **知识库。** 每个版本都会被解析并建立索引，写入后即可按语义检索。
 - **长期记忆。** 从文件和对话中提炼的记忆都注明来源的文件版本和原句，文件改动后，记忆也会随之更新。你直接写入的记忆可以附带来源。
-- **Context Compiler。** 单次调用即可在 Token Budget 内返回任务所需的段落和记忆，并逐条标注出处：在一项 LoCoMo 评测中，输入 Token 比全量对话少 82%，准确率达到后者的 96%（[基准评测](#基准评测)）。
+- **Context Compiler。** 单次调用即可在 token 预算内返回任务所需的段落和记忆，并逐条标注出处：在一项 LoCoMo 评测中，输入 token 比全量对话少 82%，准确率达到后者的 96%（[基准评测](#基准评测)）。
 
-<img alt="短片：在“Memory and”和“for agents.”之间，蓝色的词依次换成 files、versions、branches、permissions、Spaces 和 knowledge，最后停在 more。随后架构图在四个标题下逐层点亮：Files first（带版本的文件）、Indexed history（提取的知识）、Cited memory（可溯源的记忆）和 Compiled to fit（上下文编译器）。一个箭头从编译器指回“Your agent or app”，表示编译器在 token 预算内为每个任务返回一份上下文包，每一项都带引用。结尾是“Optimal context for your agents.”和 mirabase.io。" src="docs/assets/films/00-layers-compiler.gif" width="820">
+<img alt="短片：在“Memory and”和“for agents.”之间，蓝色的词依次换成 files、versions、branches、permissions、Spaces 和 knowledge，最后停在 more。随后架构图在四个标题下逐层点亮：Files first（文件系统）、Indexed history（知识库）、Cited memory（长期记忆）和 Compiled to fit（Context Compiler）。一个箭头从编译器指回“Your agent or app”，表示编译器在 token 预算内为每个任务返回一份上下文包，每一项都带引用。结尾是“Optimal context for your agents.”和 mirabase.io。" src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 ## 快速开始
 
@@ -392,12 +392,12 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [多个 Agent 共用一个 Space](#多个-agent-共用一个-space)
   - [为什么选择 Mirabase](#为什么选择-mirabase)
   - [基准评测](#基准评测)
-  - [尚未提供](#尚未提供)
 - **部署与扩展**
   - [部署](#部署)
   - [Mirabase Cloud](#mirabase-cloud)
   - [集成](#集成)
   - [扩展 Mirabase](#扩展-mirabase)
+  - [尚未提供](#尚未提供)
 - **参与**
   - [路线图与功能请求](#路线图与功能请求)
   - [参与贡献](#参与贡献)
@@ -639,18 +639,18 @@ Mirabase 以源文件为唯一可信来源，版本、检索段落和记忆都�
 
 ## 基准评测
 
-LoCoMo 上的两项测量：当前 API 与把整个对话交给模型相比的输入 token 和准确率（见页首图表）；旧版 v1 API 与 MemOS、Mem0 的准确率对比：82.21%、80.76% 和 64.20%。
+LoCoMo 上的两项测量：当前 API 与把整个对话交给模型相比的输入 token 和准确率（图表见[效果演示](#效果演示)）；旧版 v1 API 与 MemOS、Mem0 的准确率对比：82.21%、80.76% 和 64.20%。
 
 <details><summary>输入 token</summary>
 
-与将整个对话提供给模型相比，Mirabase 使用的输入 token 减少 82%，同时保留 96% 的准确率（LoCoMo，Claude Haiku 作答，图表见本 README 开头）。
+与将整个对话提供给模型相比，Mirabase 使用的输入 token 减少 82%，同时保留 96% 的准确率（LoCoMo，Claude Haiku 作答，图表见[效果演示](#效果演示)）。
 
 | 配置（LoCoMo，Claude Haiku 作答） | 准确率 | 每个问题的输入 token 数 |
 | --- | --- | --- |
 | 将整个对话放入提示词 | 86.10% | 31,299 |
 | Mirabase 上下文（深度层级，4,000 token 预算） | 82.92% | 5,510 |
 
-输入 token 统计的是完整的回答提示词：指令、问题和上下文。token 对比在本仓库的 `/v2` API 上运行（2026-12-02），第一张表（1,540 题）则在更早的 v1 API 上运行。LoCoMo 没有留出集划分，且评测脚本和逐题输出尚未放入本仓库（[设置与注意事项](docs/benchmarks.md)）。
+输入 token 统计的是完整的回答提示词：指令、问题和上下文。token 对比在本仓库的 `/v2` API 上运行（2026-12-02），下方与 MemOS、Mem0 的准确率对比（1,540 题）则在更早的 v1 API 上运行。LoCoMo 没有留出集划分，且评测脚本和逐题输出尚未放入本仓库（[设置与注意事项](docs/benchmarks.md)）。
 
 </details>
 
@@ -782,7 +782,7 @@ npm install -g @mirabase/cli
 
 <details><summary>扩展方式与示例</summary>
 
-Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GET /v2/openapi.yaml`，面向 Agent 的说明见 `GET /llms.txt`）、MCP 服务（`/mcp`，支持工具集过滤，`/mcp/lean` 提供更精简的接口面）、存放在 Space 中的 skills、Claude Code 插件（[mirabase/skills](https://github.com/mirabase/skills)，配置见 [docs/mcp.md](docs/mcp.md#claude-code)）、变更流与 Webhook，以及模型服务商、文件解析器和处理钩子插件（[docs/providers.md](docs/providers.md)）。具体做法和目前还不能扩展的部分见 [docs/architecture.md](docs/architecture.md#extending-mirabase)。
+Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GET /v2/openapi.yaml`，面向 Agent 的说明见 `GET /llms.txt`）、MCP 服务（`/mcp`，支持工具集过滤，`/mcp/lean` 提供更精简的接口面）、存放在 Space 中的 skills、Claude Code 插件（[mirabase/skills](https://github.com/mirabase/skills)，配置见 [docs/mcp.md](docs/mcp.md#claude-code)）、变更流与 Webhook，以及模型服务商插件（[docs/providers.md](docs/providers.md)）、文件解析器插件和处理钩子插件。具体做法和目前还不能扩展的部分见 [docs/architecture.md](docs/architecture.md#extending-mirabase)。
 
 </details>
 
