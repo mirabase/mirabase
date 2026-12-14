@@ -170,6 +170,56 @@ describe("answer.stream", () => {
     expect(await collect(client().answer.stream("q"))).toEqual([{ type: "final", answer: FINAL }]);
   });
 
+  test("aborting a JSON fallback at the headers preserves the caller's reason", async () => {
+    server.route("POST", ANSWER, { json: FINAL });
+    const caller = new AbortController();
+    const stream = client().answer.stream("q", {
+      signal: caller.signal,
+      onResponse: () => caller.abort(new Error("caller gave up")),
+    });
+    expect(await rejection(collect(stream))).toBe(caller.signal.reason);
+    expect(stream.text).toBe("");
+  });
+
+  test("a close during open releases a response that arrives later", async () => {
+    let released = false;
+    const body = new ReadableStream<Uint8Array>({ cancel() { released = true; } });
+    const mb = client({ fetch: async () => new Response(body, { headers: SSE }) });
+    const stream = mb.answer.stream("q", { onResponse: () => stream.close() });
+    expect(await collect(stream)).toEqual([]);
+    expect(released).toBe(true);
+  });
+
+  test.each(["close", "abort"])("%s while reading a JSON fallback discards the answer", async (action) => {
+    const caller = new AbortController();
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (action === "close") stream.close();
+        else caller.abort(new Error("caller gave up"));
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(FINAL)));
+        controller.close();
+      },
+    }, { highWaterMark: 0 });
+    const mb = client({ fetch: async () => new Response(body, { headers: { "content-type": "application/json" } }) });
+    const stream = mb.answer.stream("q", { signal: caller.signal });
+    if (action === "close") expect(await collect(stream)).toEqual([]);
+    else expect(await rejection(collect(stream))).toBe(caller.signal.reason);
+    expect(stream.text).toBe("");
+  });
+
+  test("an abort during the last read wins over end of input", async () => {
+    const caller = new AbortController();
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        caller.abort(new Error("caller gave up"));
+        controller.close();
+      },
+    }, { highWaterMark: 0 });
+    const mb = client({ fetch: async () => new Response(body, { headers: SSE }) });
+    const stream = mb.answer.stream("q", { signal: caller.signal });
+    expect(await rejection(collect(stream))).toBe(caller.signal.reason);
+  });
+
   test("leaving the loop early closes the connection", async () => {
     server.route("POST", ANSWER, { headers: SSE, chunks: [START, event(2, "delta", { text: "a" })], keepOpen: true });
     const stream = client().answer.stream("q");
