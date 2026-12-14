@@ -112,6 +112,13 @@ Suppose your team changes the release date in `launch.md` from Friday to Monday.
 
 In a [LoCoMo evaluation](#benchmarks) with Claude Haiku, the context compiler reduced average input per question from 31,299 to 5,510 tokens. Accuracy went from 86.10% to 82.92% on the same 1,540 non-adversarial questions.
 
+**The problem: split systems and drifting context.** Files, search indexes, memory stores, and each agent's notes are kept apart. When a source file changes, the memories built from it are not updated, and agents in the same network act on different facts. Mirabase ties one context layer to the source: files, knowledge, and memory are built on the same data, and memories update in the background after files change, once a language model is connected, so Claude Code, Codex, and any other MCP client read and write the same Space. When you switch agents or hand work over, the next one starts from the same files, knowledge, and memory.
+
+- **File system.** Agents write files and conversations over REST or MCP; every change is a version you can diff and revert.
+- **Knowledge base.** Every version is parsed and indexed, so search by meaning works at once.
+- **Long-term memory.** Memories extracted from files and conversations cite the version and sentence they came from, and follow the file when it changes. Memories you write directly can carry sources.
+- **Context Compiler.** One call returns the passages and memories a task needs, with their sources, within a token budget: in a LoCoMo test, 82% fewer input tokens than full-context, at 96% of its accuracy ([Benchmarks](#benchmarks)).
+
 <img alt="Film: a blue word between 'Memory and' and 'for agents.' cycles through files, versions, branches, permissions, Spaces and knowledge, then settles on more. The architecture diagram then lights up one part at a time under four captions: Files first (Versioned files), Indexed history (Extracted knowledge), Cited memory (Memory with provenance) and Compiled to fit (Context compiler). An arrow back to 'Your agent or app' shows the compiler returning one context pack per task within a token budget, with every item cited. It ends on 'Optimal context for your agents.' and mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 ## Quickstart

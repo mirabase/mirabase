@@ -112,6 +112,13 @@
 
 [LoCoMo 评测](#基准评测)中，Claude Haiku 使用上下文编译器后，每题平均输入从 31,299 降到 5,510 个 token，准确率从 86.10% 变为 82.92%。两组都使用了 1,540 道非对抗问题。
 
+**要解决的问题：系统割裂与记忆失步。** 文件、检索索引、记忆库与各 Agent 笔记彼此孤立；源文件更新后，派生记忆不更新，同一网络内的 Agent 按冲突事实各自行动。Mirabase 将统一的 Context 层与源头绑定：文件、知识、记忆建在同一份数据上，文件变化后，记忆会在后台更新（需接入语言模型），Claude Code、Codex 和其他 MCP 客户端读写同一个 Space。切换 Agent 或交接工作时，接手的 Agent 从同一份文件、知识和记忆开始。
+
+- **文件系统。** Agent 通过 REST 或 MCP 写入文件和对话，每次改动都会生成一个可对比、可回滚的版本。
+- **知识库。** 每个版本都会被解析并建立索引，写入后即可按语义检索。
+- **长期记忆。** 从文件和对话中提炼的记忆都注明来源的文件版本和原句，文件改动后，记忆也会随之更新。你直接写入的记忆可以附带来源。
+- **Context Compiler。** 单次调用即可在 Token Budget 内返回任务所需的段落和记忆，并逐条标注出处：在一项 LoCoMo 评测中，输入 Token 比全量对话少 82%，准确率达到后者的 96%（[基准评测](#基准评测)）。
+
 <img alt="短片：在“Memory and”和“for agents.”之间，蓝色的词依次换成 files、versions、branches、permissions、Spaces 和 knowledge，最后停在 more。随后架构图在四个标题下逐层点亮：Files first（带版本的文件）、Indexed history（提取的知识）、Cited memory（可溯源的记忆）和 Compiled to fit（上下文编译器）。一个箭头从编译器指回“Your agent or app”，表示编译器在 token 预算内为每个任务返回一份上下文包，每一项都带引用。结尾是“Optimal context for your agents.”和 mirabase.io。" src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 ## 快速开始
