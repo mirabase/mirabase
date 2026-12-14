@@ -30,16 +30,10 @@ export function normalized(text: string): string {
 /**
  * Drops an item whose text repeats an earlier one: the same content at two paths (a copied file), the same passage
  * reached twice, or a memory item restating the memory already attached to an earlier passage. The kept item gets a
- * `duplicate` flag naming the dropped entries. For fresh excerpts, keep the latest date of any dropped copy in
- * the same Space alongside the result. That date belongs to the copy and must never appear on the kept citation.
+ * `duplicate` flag naming the dropped entries, unless it already has one. Returns the kept items and how many went.
  */
-export function withoutRepeats(items: readonly RoutedItem[]): {
-  readonly items: readonly RoutedItem[]
-  readonly dropped: number
-  readonly freshCopyDates: ReadonlyMap<string, string>
-} {
+export function withoutRepeats(items: readonly RoutedItem[]): { readonly items: readonly RoutedItem[]; readonly dropped: number } {
   const seen = new Map<string, number>()
-  const freshCopyDates = new Map<string, string>()
   const kept: RoutedItem[] = []
   const attached = new Set(items.flatMap((item) => item.memory === undefined ? [] : [normalized(item.memory.text)]))
   let dropped = 0
@@ -58,10 +52,6 @@ export function withoutRepeats(items: readonly RoutedItem[]): {
     dropped += 1
     const target = kept[first]
     if (target === undefined || target.entry_id === item.entry_id) continue
-    if (target.freshness === "pending_index" && item.freshness === "pending_index" && target.space_id === item.space_id) {
-      const date = itemDate(item)
-      if (date !== undefined && date > (freshCopyDates.get(target.citation_id) ?? "")) freshCopyDates.set(target.citation_id, date)
-    }
     const existing = target.flags?.find((flag) => flag.type === "duplicate")
     if (existing !== undefined && existing.type === "duplicate") {
       if (!existing.duplicate_of.includes(item.entry_id) && existing.duplicate_of.length < MAX_DUPLICATE_OF) {
@@ -71,7 +61,7 @@ export function withoutRepeats(items: readonly RoutedItem[]): {
       kept[first] = { ...target, flags: [...(target.flags ?? []), { type: "duplicate", duplicate_of: [item.entry_id] }] }
     }
   }
-  return { items: kept, dropped, freshCopyDates }
+  return { items: kept, dropped }
 }
 
 /** The date an item reflects: the source's own time, else the date stated in the content. Write times do not count. */
@@ -106,7 +96,7 @@ export function statedValues(sentence: string): ReadonlySet<string> {
  * only marks, it never removes.
  */
 export function markSuperseded(
-  items: readonly RoutedItem[], task: string, terms: readonly string[], freshCopyDates?: ReadonlyMap<string, string>,
+  items: readonly RoutedItem[], task: string, terms: readonly string[], fresh: readonly RoutedItem[] = [],
 ): readonly RoutedItem[] {
   if (terms.length === 0) return items
   const need = Math.min(2, terms.length)
@@ -122,11 +112,14 @@ export function markSuperseded(
     .toSorted((left, right) => (left.date === right.date ? 0 : (left.date ?? "") < (right.date ?? "") ? 1 : -1))[0]
   if (reference?.date === undefined) return items
   const referenceDate = reference.date
+  // The budget or deduplication may have removed a dated copy of a pending excerpt. It can rule out a stale
+  // mark in the same Space, but cannot supply a citation or transfer its date to the retained file.
+  const copyKey = (item: RoutedItem) => JSON.stringify([item.space_id, normalized(item.text)])
+  const copiesAtLeastAsRecent = new Set(fresh.filter((item) => (itemDate(item) ?? "") >= referenceDate).map(copyKey))
   return facts.map(({ item, graded, date, topic, values }) => {
     if (!graded || item === reference.item || values.size === 0 || topic.size < need) return item
-    // The competing value must also be newer than any copy we dropped. A dropped copy cannot itself be cited.
-    const copyDate = freshCopyDates?.get(item.citation_id)
-    if ((date !== undefined && date >= referenceDate) || (copyDate !== undefined && copyDate >= referenceDate)) return item
+    if (date !== undefined && date >= referenceDate) return item
+    if (item.freshness === "pending_index" && copiesAtLeastAsRecent.has(copyKey(item))) return item
     if ([...topic].filter((term) => reference.topic.has(term)).length < need) return item
     if ([...values].some((value) => reference.values.has(value))) return item
     return { ...item, newer_source: reference.item.citation_id }

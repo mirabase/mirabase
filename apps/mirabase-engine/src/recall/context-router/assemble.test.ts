@@ -182,6 +182,29 @@ describe("source partition", () => {
     checkCopy(undefined, true)
   })
 
+  test("a fresh copy cut by the budget can also rule out a stale mark", () => {
+    const task = "What is the current cache TTL?"
+    const fresh = ["oct", "copy120", "nov", "copy60"].map((id): FreshTextHit => ({
+      entryId: id, versionId: id, spaceId: "col-a", sourceType: "file", title: id,
+      text: `The cache TTL is ${id === "oct" || id === "copy60" ? "60" : "120"} seconds.`,
+      score: 1, ftsMatch: true, ftsStrong: true, freshness: "pending_index",
+    }))
+    const modified_at = "2025-12-01T00:00:00Z"
+    const pack = assemble({
+      task, fresh, plan: plan({ task, metering: "json", budgetTokens: 500 }),
+      times: new Map([
+        ["oct", { occurred_at: "2025-10-01T00:00:00Z", modified_at }],
+        ["nov", { occurred_at: "2025-11-01T00:00:00Z", modified_at }],
+      ]),
+    })
+    const copy = pack.items.find((item) => item.entry_id === "copy120")
+    expect(pack.items.map((item) => item.entry_id)).toContain("oct")
+    expect(copy).toBeDefined()
+    expect(copy?.flags).toBeUndefined()
+    expect(copy?.newer_source).toBeUndefined()
+    expect(countContextTokens(bodyOf(pack))).toBeLessThanOrEqual(500)
+  })
+
   test("an entry with a latest version in the fresh buffer displaces its previous version from the index", () => {
     const fresh: FreshTextHit = {
       entryId: "ent-a", versionId: "ver-new", spaceId: "col-a", sourceType: "file", title: "a.md", text: "第二版", score: 1,
