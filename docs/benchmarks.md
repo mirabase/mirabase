@@ -114,14 +114,15 @@ The optional tools (dreaming, memory linking, the profile and the knowledge laye
 
 ## Context packing regression fixtures
 
-How much of the evidence an agent needs fits in a fixed token budget? These six cases measure one aspect of
-**context utility**. For example, to diagnose duplicate webhooks, an agent needs both the cause and the fix.
-The first row counts how many of those two facts the agent gets in 500 tokens.
+These [six synthetic cases](../apps/mirabase-engine/src/recall/context-router/evidence-quality.test.ts)
+check which expected strings fit in a context pack. Both runs start with the same authorized passages,
+scores, source limits and tokenizer. The second run also receives a hand-written list of matching passages
+for each part of the question.
 
-Both runs use the same authorized candidates, scores, source limits and tokenizer. The first packs by rank.
-The second also tells the packer which passages match each need. A fact counts once if its literal answer
-appears in a full passage. The test checks the same counts across all visible text, including pointers, and
-recounts the tokens in the rendered pack.
+For the webhook example, the expected strings are `five-second timeout` and `unique constraint on delivery_id`.
+With a 500-token budget, the first pack contains one of the two strings (1/2) and the second contains both
+(2/2). Each string counts once if it appears in a full passage. The test repeats the count across all visible
+text, including pointers, and checks that each rendered pack fits its budget.
 
 With [dependencies installed](../CONTRIBUTING.md), run these commands from the repository root.
 The unit test runs without a database, network or model. All six cases should pass.
@@ -131,7 +132,7 @@ pnpm --filter "@mirabase/engine^..." build
 pnpm --filter @mirabase/engine exec vitest run --config vitest.unit.config.ts src/recall/context-router/evidence-quality.test.ts --reporter=verbose
 ```
 
-| Standard task | Render | Budget | Rank alone | With per-need matches |
+| Standard task | Render | Budget | Default packing | With supplied matches |
 | --- | --- | ---: | ---: | ---: |
 | Diagnose a webhook | compact | 500 | 1/2 | 2/2 |
 | Compare shipping quotes | JSON | 850 | 1/2 | 2/2 |
@@ -140,6 +141,7 @@ pnpm --filter @mirabase/engine exec vitest run --config vitest.unit.config.ts sr
 | Current cache setting and owner | compact | 750 | 2/2 | 2/2 |
 | Returns and a missing refund deadline | JSON | 1,000 | 1/2 | 1/2 |
 
-The last three outputs must be identical across arms. The refund deadline never appears among the candidates.
-These six synthetic development cases isolate packing. They have no held-out split, retrieval run, answering model,
-latency measure or independent judge. They cannot estimate the change in LoCoMo answer accuracy.
+The last three cases must give identical packs in both runs. The refund deadline never appears among the
+candidates. These fixtures have no held-out split, retrieval run, answering model, latency measure or
+independent judge. The counts cannot tell us whether an agent completes the task or how LoCoMo answer
+accuracy changes.
