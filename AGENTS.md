@@ -359,6 +359,9 @@ Hosted-only code is not in this repository. Do not add code that assumes it, and
 `pnpm check:boundaries` fails when an open entry point reaches hosted-only code, and configuring a hosted-only
 feature (for example `MIRABASE_DEVELOPER_BILLING=on`) stops the open build at startup with a message.
 
+A downstream repository built on this one may keep extra agent instructions in `private/AGENTS.md`; when that file
+exists, read it as well.
+
 Some comments mention *the App* (Mirabase's own apps, which use the hosted service) or *evo* (an older name for the
 API those apps call). Their code is not in this repository either: such a comment explains why the open code behaves
 as it does, and the behaviour it describes is all you need.
