@@ -218,7 +218,7 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`，连接自己的引擎时加 `MIRABASE_API_URL`（[在代码中使用](#在代码中使用)） |
 | CLI | `brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 或 Linux、`MIRABASE_API_KEY`，连接自己的引擎时加 `MIRABASE_API_URL`（[CLI](docs/sdks.md#cli)） |
 
-想在浏览器里查看文件、版本和记忆，请安装 CLI 并运行 `./scripts/self-host.sh console --starter`，或在已加载 API 地址和密钥的 shell 中运行 `mirabase web --open`（[控制台](docs/sdks.md#the-console)）。
+想在浏览器里查看文件、版本和记忆，请安装 CLI，然后在单机服务栈的检出目录中运行 `./scripts/self-host.sh console`（入门环境加 `--starter`），或在已加载 API 地址和密钥的 shell 中运行 `mirabase web --open`（[控制台](docs/sdks.md#the-console)）。
 
 <details><summary>配置模型（提取记忆和回答需要）</summary>
 
@@ -244,7 +244,7 @@ Mirabase 使用哪些模型、哪些是可选的，以及各组件安装在何�
 切勿将根密钥写入客户端配置，也不要完整打印任何密钥。
 ```
 
-如需手动配置：引擎在 `$MIRABASE_API_URL/mcp` 提供 MCP 端点。切勿在长期运行的客户端中配置根密钥，因为它拥有租户的全部权限，包括签发新密钥。请为每个 Agent 分配独立的密钥，并把权限限定在它需要的 Space 和目录范围内。具体做法是：用根密钥创建一个 Agent 主体，签发一个密钥（`actor_id` 设为该主体，`allowed_space_ids` 列出它可以访问的 Space），再把该 Agent 设为每个 Space 的成员。访问权限由主体和密钥两者的 `grant_capabilities` 共同决定：只读需要 `knowledge:read` 加 `viewer` 角色，写入需要 `knowledge:write` 加 `editor` 角色，回答需要 `knowledge:answer`，插件和项目记忆需要 `memory:confirm`。具体命令见 [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)。在 Mirabase Cloud 上，请在控制台中创建 Agent 的密钥。将 Agent 的密钥存入 `AGENT_KEY` 后，即可将该服务添加到你的客户端：
+一条命令：`./scripts/self-host.sh agent --starter`（见上文）。如需手动配置：引擎在 `$MIRABASE_API_URL/mcp` 提供 MCP 端点。切勿在长期运行的客户端中配置根密钥，因为它拥有租户的全部权限，包括签发新密钥。请为每个 Agent 分配独立的密钥，并把权限限定在它需要的 Space 和目录范围内。具体做法是：用根密钥创建一个 Agent 主体，签发一个密钥（`actor_id` 设为该主体，`allowed_space_ids` 列出它可以访问的 Space），再把该 Agent 设为每个 Space 的成员。访问权限由主体和密钥两者的 `grant_capabilities` 共同决定：只读需要 `knowledge:read` 加 `viewer` 角色，写入需要 `knowledge:write` 加 `editor` 角色，回答需要 `knowledge:answer`，插件和项目记忆需要 `memory:confirm`。具体命令见 [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)。在 Mirabase Cloud 上，请在控制台中创建 Agent 的密钥。将 Agent 的密钥存入 `AGENT_KEY` 后，即可将该服务添加到你的客户端：
 
 **Claude Code**
 
@@ -618,7 +618,7 @@ Mirabase 以源文件为唯一可信来源，版本、检索段落和记忆都�
 
 ## 为什么选择 Mirabase
 
-有了 Mirabase，就不必再把记忆服务、文件存储和 RAG 流水线拼接在一起（[与同类产品对比](https://mirabase.io/compare)）。
+有了 Mirabase，就不必再把记忆服务、文件存储和 RAG 流水线拼接在一起（[与同类产品对比](https://mirabase.io/zh/compare)）。
 
 <details><summary>选择 Mirabase 的五个理由</summary>
 
@@ -749,7 +749,7 @@ Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式�
 | Agent 客户端 | `/mcp` 处的 MCP 服务，面向 Claude Code、Codex、Cursor、Windsurf、VS Code 和 Claude Desktop 的配置与安装器（[integrations/mcp](integrations/mcp/)），以及包含 skills 和 hooks 的 Agent 插件（[mirabase/skills](https://github.com/mirabase/skills)） |
 | SDK | TypeScript（`@mirabase/sdk`）、Python（`mirabase`）、Go，以及用于挂载和同步 Space 的 Go CLI（[docs/sdks.md](docs/sdks.md#cli)） |
 | TypeScript 框架 | Vercel AI SDK、LangChain.js、LangGraph.js、OpenAI Agents SDK、Mastra |
-| Python 框架 | LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、CrewAI |
+| Python 框架 | LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、CrewAI、Google ADK |
 | 示例 | 与文件对话、分支审阅、按用户隔离的记忆、研究助手、编码 Agent 记忆（[examples](examples/README.md)） |
 
 从本地源码构建 SDK 和 CLI 的步骤见 [docs/sdks.md](docs/sdks.md)，框架适配器见 [integrations/README.md](integrations/README.md)。
@@ -771,11 +771,11 @@ npm install -g @mirabase/cli
 
 ## 扩展 Mirabase
 
-可以通过 API、MCP 服务、skills、变更流与 Webhook，或模型服务商插件来扩展 Mirabase。如果要修改代码本身，或者添加 skill、模型服务商、MCP 工具或文件解析器，请从 [docs/develop.md](docs/develop.md) 开始。
+可以通过 API、MCP 服务、skills、变更流与 Webhook，或插件（模型服务商、文件解析器或处理钩子）来扩展 Mirabase。如果要修改代码本身，或者添加 skill、模型服务商、MCP 工具、文件解析器或处理钩子，请从 [docs/develop.md](docs/develop.md) 开始。
 
 <details><summary>扩展方式与示例</summary>
 
-Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GET /v2/openapi.yaml`，面向 Agent 的说明见 `GET /llms.txt`）、MCP 服务（`/mcp`，支持工具集过滤，`/mcp/lean` 提供更精简的接口面）、存放在 Space 中的 skills、Claude Code 插件（[mirabase/skills](https://github.com/mirabase/skills)，配置见 [docs/mcp.md](docs/mcp.md#claude-code)）、变更流与 Webhook，以及模型服务商插件（[docs/providers.md](docs/providers.md)）。具体做法和目前还不能扩展的部分见 [docs/architecture.md](docs/architecture.md#extending-mirabase)。
+Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GET /v2/openapi.yaml`，面向 Agent 的说明见 `GET /llms.txt`）、MCP 服务（`/mcp`，支持工具集过滤，`/mcp/lean` 提供更精简的接口面）、存放在 Space 中的 skills、Claude Code 插件（[mirabase/skills](https://github.com/mirabase/skills)，配置见 [docs/mcp.md](docs/mcp.md#claude-code)）、变更流与 Webhook，以及模型服务商、文件解析器和处理钩子插件（[docs/providers.md](docs/providers.md)）。具体做法和目前还不能扩展的部分见 [docs/architecture.md](docs/architecture.md#extending-mirabase)。
 
 </details>
 
@@ -796,7 +796,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 ## 路线图与功能请求
 
-[工程总览](https://mirabase.io/zh/roadmap/overview)列出每个组件的代码位置、指南和后续计划。接下来做什么，欢迎告诉我们。公开路线图 [mirabase.io/roadmap](https://mirabase.io/roadmap) 列出正在进行和已经计划的工作。那里的投票功能即将开放，在此之前，请在 [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) 中为想法点赞或发起新想法。已经确定的方向见 [docs/roadmap.md](docs/roadmap.md)。
+[工程总览](https://mirabase.io/zh/roadmap/overview)列出每个组件的代码位置、指南和后续计划。接下来做什么，欢迎告诉我们。公开路线图 [mirabase.io/zh/roadmap](https://mirabase.io/zh/roadmap) 列出正在进行和已经计划的工作。那里的投票功能即将开放，在此之前，请在 [Discussions > Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) 中为想法点赞或发起新想法。已经确定的方向见 [docs/roadmap.md](docs/roadmap.md)。
 
 <details><summary>提交功能请求或提出变更</summary>
 

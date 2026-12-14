@@ -169,7 +169,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-Le premier démarrage récupère l'image du moteur (environ une minute, selon le réseau) et télécharge une seule fois un petit modèle d'embeddings (610 Mio), si bien que la recherche classe par le sens sans aucune clé. Les démarrages suivants prennent quelques secondes. Avant de télécharger quoi que ce soit, l'installateur vérifie Docker, le port et l'espace disque libre ; si le démarrage échoue, il lance `./scripts/self-host.sh doctor --starter`, qui indique la cause et la correction. Relancez l'installateur après la correction : ce qui est déjà téléchargé est conservé.
+Le premier démarrage récupère l'image du moteur (environ 600 Mo à télécharger : une minute avec une connexion rapide, davantage avec une connexion lente) et télécharge une seule fois un petit modèle d'embeddings (610 Mio), si bien que la recherche classe par le sens sans aucune clé. Les démarrages suivants prennent quelques secondes. Avant de télécharger quoi que ce soit, l'installateur vérifie Docker, le port et l'espace disque libre ; si le démarrage échoue, il lance `./scripts/self-host.sh doctor --starter`, qui indique la cause et la correction. Relancez l'installateur après la correction : ce qui est déjà téléchargé est conservé.
 
 L'image du moteur est aussi sur Docker Hub : [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine), mais seulement pour les versions dont les notes indiquent « Also on Docker Hub » ; elle peut donc avoir une version de retard sur ghcr.io. Pour démarrer le starter avec la dernière version disponible là-bas, exécutez ce qui suit dans le répertoire `mirabase` :
 
@@ -202,7 +202,7 @@ docker logs -f mirabase                                               # attendre
 eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # charge l'URL et la clé de l'API
 ```
 
-Le premier démarrage télécharge le modèle d'embeddings (610 MiB) dans le volume. Aucun modèle de langage n'est connecté ; les réponses et les mémoires restent donc désactivées tant que vous n'en configurez pas un. Cette image est destinée à essayer Mirabase : pour des données réelles, utilisez votre propre service d'embeddings et votre propre modèle de langage, et exécutez la base de données séparément ([Déploiement](#déploiement)).
+Le premier démarrage télécharge le modèle d'embeddings (610 Mio) dans le volume. Aucun modèle de langage n'est connecté ; les réponses et les mémoires restent donc désactivées tant que vous n'en configurez pas un. Cette image est destinée à essayer Mirabase : pour des données réelles, utilisez votre propre service d'embeddings et votre propre modèle de langage, et exécutez la base de données séparément ([Déploiement](#déploiement)).
 
 ### Utiliser Mirabase Cloud
 
@@ -246,7 +246,7 @@ connectez le client au serveur MCP local avec cette clé. Ne mettez jamais la cl
 une configuration de client et n'affichez pas les clés en entier.
 ```
 
-Pour le faire à la main : le moteur expose un endpoint MCP à l'adresse `$MIRABASE_API_URL/mcp`. Ne mettez jamais la clé racine dans un client persistant : elle dispose de tous les privilèges du locataire, y compris la création de clés. Attribuez à chaque agent sa propre clé limitée aux Spaces et dossiers dont il a besoin : avec la clé racine, créez un principal d'agent, émettez une clé dont l'`actor_id` est ce principal et dont `allowed_space_ids` liste ses Spaces, puis faites de l'agent un membre de chaque Space. L'accès est défini par `grant_capabilities`, à la fois sur le principal et sur la clé : `knowledge:read` avec le rôle `viewer` pour la lecture seule, `knowledge:write` avec le rôle `editor` pour l'écriture, `knowledge:answer` pour les réponses et `memory:confirm` pour le plugin et la mémoire de projet. [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key) donne les commandes. Sur Mirabase Cloud, créez la clé de l'agent dans la console. Avec la clé de l'agent dans `AGENT_KEY`, ajoutez le serveur à votre client :
+En une commande : `./scripts/self-host.sh agent --starter` (ci-dessus). Pour le faire à la main : le moteur expose un endpoint MCP à l'adresse `$MIRABASE_API_URL/mcp`. Ne mettez jamais la clé racine dans un client persistant : elle dispose de tous les privilèges du locataire, y compris la création de clés. Attribuez à chaque agent sa propre clé limitée aux Spaces et dossiers dont il a besoin : avec la clé racine, créez un principal d'agent, émettez une clé dont l'`actor_id` est ce principal et dont `allowed_space_ids` liste ses Spaces, puis faites de l'agent un membre de chaque Space. L'accès est défini par `grant_capabilities`, à la fois sur le principal et sur la clé : `knowledge:read` avec le rôle `viewer` pour la lecture seule, `knowledge:write` avec le rôle `editor` pour l'écriture, `knowledge:answer` pour les réponses et `memory:confirm` pour le plugin et la mémoire de projet. [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key) donne les commandes. Sur Mirabase Cloud, créez la clé de l'agent dans la console. Avec la clé de l'agent dans `AGENT_KEY`, ajoutez le serveur à votre client :
 
 **Claude Code**
 
@@ -675,7 +675,7 @@ eval "$(./scripts/self-host.sh client-env)"
 mirabase web --open
 ```
 
-1. `./scripts/self-host.sh up` génère les secrets, démarre la pile et enregistre la clé racine. Le premier démarrage télécharge l'image du moteur et un modèle d'embeddings de 610 MiB. Pour un domaine avec HTTPS automatique, mettez `MIRABASE_DOMAIN` dans `.env` avant ce premier `up` (voir Production plus bas).
+1. `./scripts/self-host.sh up` génère les secrets, démarre la pile et enregistre la clé racine. Le premier démarrage télécharge l'image du moteur et un modèle d'embeddings de 610 Mio. Pour un domaine avec HTTPS automatique, mettez `MIRABASE_DOMAIN` dans `.env` avant ce premier `up` (voir Production plus bas).
 2. `./scripts/self-host.sh models` configure un modèle pour les mémoires et les réponses : exportez d'abord une clé de fournisseur (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) ou lancez Ollama. Il demande avant de modifier quoi que ce soit ; la recherche par le sens fonctionne sans.
 3. `eval "$(./scripts/self-host.sh client-env)"` charge l'adresse de l'API et la clé racine dans ce shell, pour la CLI et les SDK. La clé racine peut tout faire : administrez Mirabase depuis ce shell et donnez à chaque agent sa propre clé (voir Production plus bas).
 4. `mirabase web --open` sert la console sur `http://127.0.0.1:4011` sur la machine où vous le lancez et l'ouvre dans le navigateur : les fichiers et leurs versions, les mémoires et leurs sources, ce qu'un agent reçoit pour une question, les agents connectés avec leurs Spaces, les clés, les membres et la file de traitement. Installez d'abord la CLI : `brew install mirabase/tap/mirabase` ou `npm install -g @mirabase/cli`. Si le moteur tourne sur un serveur, lancez-le sur votre propre ordinateur avec l'adresse de l'API du serveur et une clé.
@@ -742,7 +742,7 @@ MCP pour les agents de code, des SDK TypeScript, Python et Go, une CLI et des ad
 | Clients d'agents | Serveur MCP sur `/mcp` ; configurations et installateur pour Claude Code, Codex, Cursor, Windsurf, VS Code et Claude Desktop ([integrations/mcp](integrations/mcp/)) ; plugin d'agent avec skills et hooks ([mirabase/skills](https://github.com/mirabase/skills)) |
 | SDK | TypeScript (`@mirabase/sdk`), Python (`mirabase`), Go et une CLI Go qui monte et synchronise un Space ([docs/sdks.md](docs/sdks.md#cli)) |
 | Frameworks TypeScript | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
-| Frameworks Python | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI |
+| Frameworks Python | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |
 | Exemples | Discussion avec vos fichiers, revue de branche, mémoire par utilisateur, assistant de recherche, mémoire pour un agent de code ([exemples](examples/README.md)) |
 
 Voir [docs/sdks.md](docs/sdks.md) pour compiler les SDK et la CLI depuis ce dépôt cloné, et [integrations/README.md](integrations/README.md) pour les adaptateurs de frameworks.
@@ -764,11 +764,11 @@ Vous pouvez aussi télécharger l'archive correspondant à votre plateforme depu
 
 ## Étendre Mirabase
 
-Étendez Mirabase par l'API, le serveur MCP, les skills, le flux de changements et les webhooks, ou un plugin de fournisseur de modèles. Pour travailler sur le code lui-même, ou ajouter une skill, un fournisseur de modèles, un outil MCP ou un analyseur de fichiers, commencez par [docs/develop.md](docs/develop.md).
+Étendez Mirabase par l'API, le serveur MCP, les skills, le flux de changements et les webhooks, ou un plugin : fournisseur de modèles, analyseur de fichiers ou hook de traitement. Pour travailler sur le code lui-même, ou ajouter une skill, un fournisseur de modèles, un outil MCP, un analyseur de fichiers ou un hook de traitement, commencez par [docs/develop.md](docs/develop.md).
 
 <details><summary>Points d'extension et recettes</summary>
 
-Mirabase peut être étendu par l'API HTTP (`/v2`, décrite par `GET /v2/openapi.yaml` et, pour les agents, par `GET /llms.txt`), le serveur MCP (`/mcp`, avec des jeux d'outils et une surface réduite sur `/mcp/lean`), des skills stockées dans un Space, le plugin Claude Code ([mirabase/skills](https://github.com/mirabase/skills), configuration dans [docs/mcp.md](docs/mcp.md#claude-code)), le flux de changements et les webhooks, ainsi que des plugins de fournisseurs de modèles ([docs/providers.md](docs/providers.md)). [docs/architecture.md](docs/architecture.md#extending-mirabase) donne les recettes et indique ce qui n'est pas encore extensible.
+Mirabase peut être étendu par l'API HTTP (`/v2`, décrite par `GET /v2/openapi.yaml` et, pour les agents, par `GET /llms.txt`), le serveur MCP (`/mcp`, avec des jeux d'outils et une surface réduite sur `/mcp/lean`), des skills stockées dans un Space, le plugin Claude Code ([mirabase/skills](https://github.com/mirabase/skills), configuration dans [docs/mcp.md](docs/mcp.md#claude-code)), le flux de changements et les webhooks, ainsi que des plugins de fournisseurs de modèles, d'analyseurs de fichiers et de hooks de traitement ([docs/providers.md](docs/providers.md)). [docs/architecture.md](docs/architecture.md#extending-mirabase) donne les recettes et indique ce qui n'est pas encore extensible.
 
 </details>
 

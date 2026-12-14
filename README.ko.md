@@ -243,7 +243,7 @@ AGENTS.md의 "If you were asked to set Mirabase up for someone" 섹션 4단계�
 루트 키는 절대 클라이언트 설정에 넣지 말고, 키 전체를 출력하지도 마세요.
 ```
 
-직접 설정하려면 다음과 같이 합니다. 엔진은 `$MIRABASE_API_URL/mcp`에서 MCP 엔드포인트를 제공합니다. 루트 키는 키 발급을 포함한 테넌트 전체 권한을 가지므로 장기 실행 클라이언트에 넣으면 안 됩니다. 각 에이전트에는 필요한 Space와 폴더로만 범위가 제한된 전용 키를 발급하세요. 루트 키로 에이전트 주체(principal)를 만들고, `actor_id`가 그 주체이며 `allowed_space_ids`에 해당 Space가 나열된 키를 발급한 다음, 에이전트를 각 Space의 멤버로 추가합니다. 접근 권한은 주체와 키 양쪽의 `grant_capabilities`로 정합니다. 읽기만 하려면 `viewer` 역할과 `knowledge:read`, 쓰려면 `editor` 역할과 `knowledge:write`, 답변에는 `knowledge:answer`, 플러그인과 프로젝트 메모리에는 `memory:confirm`이 필요합니다. 명령은 [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)에 있습니다. Mirabase Cloud에서는 콘솔에서 에이전트 키를 만드세요. 에이전트 키를 `AGENT_KEY`에 설정한 뒤 클라이언트에 서버를 추가하세요.
+명령 하나로 설정하려면 `./scripts/self-host.sh agent --starter`(위 참고)를 실행하세요. 직접 설정하려면 다음과 같이 합니다. 엔진은 `$MIRABASE_API_URL/mcp`에서 MCP 엔드포인트를 제공합니다. 루트 키는 키 발급을 포함한 테넌트 전체 권한을 가지므로 장기 실행 클라이언트에 넣으면 안 됩니다. 각 에이전트에는 필요한 Space와 폴더로만 범위가 제한된 전용 키를 발급하세요. 루트 키로 에이전트 주체(principal)를 만들고, `actor_id`가 그 주체이며 `allowed_space_ids`에 해당 Space가 나열된 키를 발급한 다음, 에이전트를 각 Space의 멤버로 추가합니다. 접근 권한은 주체와 키 양쪽의 `grant_capabilities`로 정합니다. 읽기만 하려면 `viewer` 역할과 `knowledge:read`, 쓰려면 `editor` 역할과 `knowledge:write`, 답변에는 `knowledge:answer`, 플러그인과 프로젝트 메모리에는 `memory:confirm`이 필요합니다. 명령은 [docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)에 있습니다. Mirabase Cloud에서는 콘솔에서 에이전트 키를 만드세요. 에이전트 키를 `AGENT_KEY`에 설정한 뒤 클라이언트에 서버를 추가하세요.
 
 **Claude Code**
 
@@ -739,7 +739,7 @@ Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에�
 | 에이전트 클라이언트 | `/mcp`의 MCP 서버, Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop용 설정과 설치 스크립트([integrations/mcp](integrations/mcp/)), 스킬과 훅이 포함된 에이전트 플러그인([mirabase/skills](https://github.com/mirabase/skills)) |
 | SDK | TypeScript(`@mirabase/sdk`), Python(`mirabase`), Go 및 Space를 마운트하고 동기화하는 Go CLI([docs/sdks.md](docs/sdks.md#cli)) |
 | TypeScript 프레임워크 | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
-| Python 프레임워크 | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI |
+| Python 프레임워크 | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |
 | 예제 | 파일 기반 채팅, 브랜치 리뷰, 사용자별 메모리, 리서치 어시스턴트, 코딩 에이전트용 메모리([예제](examples/README.md)) |
 
 현재 체크아웃에서 SDK와 CLI를 빌드하는 방법은 [docs/sdks.md](docs/sdks.md)를, 프레임워크 어댑터는 [integrations/README.md](integrations/README.md)를 참고하세요.
@@ -761,11 +761,11 @@ npm install -g @mirabase/cli
 
 ## Mirabase 확장하기
 
-API, MCP 서버, 스킬, 변경 피드와 웹훅, 또는 모델 제공자 플러그인으로 Mirabase를 확장할 수 있습니다. 코드 자체를 수정하거나 스킬, 모델 제공자, MCP 도구, 파일 파서를 추가하려면 [docs/develop.md](docs/develop.md)부터 시작하세요.
+API, MCP 서버, 스킬, 변경 피드와 웹훅, 또는 플러그인(모델 제공자, 파일 파서, 처리 훅)으로 Mirabase를 확장할 수 있습니다. 코드 자체를 수정하거나 스킬, 모델 제공자, MCP 도구, 파일 파서, 처리 훅을 추가하려면 [docs/develop.md](docs/develop.md)부터 시작하세요.
 
 <details><summary>확장 지점과 레시피</summary>
 
-Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET /v2/openapi.yaml`과 에이전트용 `GET /llms.txt`로 설명), MCP 서버(`/mcp`, 툴셋과 `/mcp/lean`의 더 작은 인터페이스), Space에 저장하는 스킬, Claude Code 플러그인([mirabase/skills](https://github.com/mirabase/skills), 설정은 [docs/mcp.md](docs/mcp.md#claude-code)), 변경 피드와 웹훅, 모델 제공자 플러그인([docs/providers.md](docs/providers.md)). 방법과 아직 확장할 수 없는 부분은 [docs/architecture.md](docs/architecture.md#extending-mirabase)에 있습니다.
+Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET /v2/openapi.yaml`과 에이전트용 `GET /llms.txt`로 설명), MCP 서버(`/mcp`, 툴셋과 `/mcp/lean`의 더 작은 인터페이스), Space에 저장하는 스킬, Claude Code 플러그인([mirabase/skills](https://github.com/mirabase/skills), 설정은 [docs/mcp.md](docs/mcp.md#claude-code)), 변경 피드와 웹훅, 모델 제공자·파일 파서·처리 훅 플러그인([docs/providers.md](docs/providers.md)). 방법과 아직 확장할 수 없는 부분은 [docs/architecture.md](docs/architecture.md#extending-mirabase)에 있습니다.
 
 </details>
 
