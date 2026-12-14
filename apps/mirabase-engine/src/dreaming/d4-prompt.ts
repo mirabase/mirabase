@@ -1,4 +1,5 @@
 import { countContextTokens } from "../adapters/context-tokenizer.js"
+import { dreamPromptTokens } from "../adapters/dream-judge.js"
 import type { MemoryLayer } from "../memory-model/layers.js"
 import { DREAM_JUDGE_SYSTEM_PROMPT } from "../prompts/dream-judge.js"
 
@@ -11,7 +12,7 @@ import { DREAM_JUDGE_SYSTEM_PROMPT } from "../prompts/dream-judge.js"
 export const D4_PROMPT_TOKEN_LIMIT = 4000
 export const D4_QUOTE_WINDOW_CHARS = 400
 
-export { DREAM_JUDGE_SYSTEM_PROMPT }
+export { DREAM_JUDGE_SYSTEM_PROMPT, dreamPromptTokens }
 
 export type D4PromptMember = {
   readonly id: string
@@ -22,16 +23,6 @@ export type D4PromptMember = {
   /** Time of the source entry, UTC text. */
   readonly sourceTime: string
   readonly windows: readonly string[]
-}
-
-const SYSTEM_PROMPT_TOKENS = countContextTokens(DREAM_JUDGE_SYSTEM_PROMPT)
-
-/**
- * Tokens sent to the model for a group (system plus user prompt, counted by `countContextTokens`). The cost gate and
- * the usage ledger both use it so their units agree.
- */
-export function dreamPromptTokens(prompt: string): number {
-  return SYSTEM_PROMPT_TOKENS + countContextTokens(prompt)
 }
 
 /** Builds the user prompt of a group. Returns undefined above 4000 tokens; the group is then not sent to the model. */

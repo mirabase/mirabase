@@ -13,7 +13,7 @@ export const NATIVE_NOTE_MAX_IMAGE_BYTES = 10 * 1024 * 1024
 export const NATIVE_NOTE_MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024
 export const NATIVE_NOTE_MAX_IMAGE_PIXELS = 16_000_000
 
-const NATIVE_NOTE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
+export const NATIVE_NOTE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
 
 export const NativeNoteImageMetadataSchema = z.object({
   asset_id: z.string().regex(NATIVE_NOTE_ID),

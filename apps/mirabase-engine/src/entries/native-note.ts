@@ -3,6 +3,7 @@ import { spawn } from "node:child_process"
 import { z } from "zod"
 import {
 	NATIVE_NOTE_FORMAT,
+	NATIVE_NOTE_ID,
 	NATIVE_NOTE_MAX_BYTES,
 	NATIVE_NOTE_MAX_IMAGE_BYTES,
 	NATIVE_NOTE_MAX_IMAGE_PIXELS,
@@ -29,10 +30,9 @@ export {
 	type NativeNoteMetadata,
 }
 const MAX_TOTAL_PIXELS = 64_000_000
-const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
 const ImageWire = z
 	.object({
-		asset_id: z.string().regex(ID),
+		asset_id: z.string().regex(NATIVE_NOTE_ID),
 		file_name: z
 			.string()
 			.min(1)
@@ -49,7 +49,7 @@ const ImageWire = z
 const Wire = z
 	.object({
 		format: z.literal(NATIVE_NOTE_FORMAT),
-		draft_id: z.string().regex(ID),
+		draft_id: z.string().regex(NATIVE_NOTE_ID),
 		text: z.string().max(200_000),
 		images: z.array(ImageWire).min(1).max(20),
 	})
