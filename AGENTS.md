@@ -362,3 +362,17 @@ feature (for example `MIRABASE_DEVELOPER_BILLING=on`) stops the open build at st
 Some comments mention *the App* (Mirabase's own apps, which use the hosted service) or *evo* (an older name for the
 API those apps call). Their code is not in this repository either: such a comment explains why the open code behaves
 as it does, and the behaviour it describes is all you need.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as GitHub issues in `mirabase/mirabase` (`gh` CLI); PRs are not a triage surface. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Canonical roles mapped to `.github/labels.yml` (`triage`, `needs-info`, `wontfix`, `type/bug`, `type/feature`, plus `ready-for-agent`/`ready-for-human` notes). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout: `GLOSSARY.md` + `docs/adr/` at the repo root (alongside the existing public `docs/glossary.md`). See `docs/agents/domain.md`.
