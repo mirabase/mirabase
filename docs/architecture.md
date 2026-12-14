@@ -43,7 +43,7 @@ There is no separate message broker: jobs are rows in the main database. Workers
 - **Edit.** Each quote is looked for in the new version. A quote that is still there moves to the new version without a model call; one that is gone marks its row stale, and the memory stays in use until the next extraction replaces it in the same transaction, so readers never see a gap; if no replacement comes, the grace period below retires it. Each file follows only its own edits: when the same content is stored in two files (a PDF and a Markdown copy of it, say), editing one leaves the other and its memories as they were, so the two can be reported as conflicting (a date, for example) until the other copy is edited or deleted; only files with identical bytes are marked `duplicate`.
 - **Delete, restore.** Deleting the file suspends its memories (hidden from every read, nothing removed). Restoring it brings the same memories back, with the same ids, without a model call.
 - **Purge.** Purging the file removes its provenance rows. A memory only this file supported is deleted; one another file still supports stays, without this source.
-- **Forgetting.** A sweep runs in the background (every minute; the two reporting rules every hour) and never calls a model. A row that stayed stale past the grace period (`MIRABASE_MEMORY_STALE_GRACE_MINUTES`, 6 hours by default) retires its memory, keeping it as history. A memory whose sources are all gone is reported, and deleted only with `MIRABASE_MEMORY_FORGETTING=apply`. A memory nobody has used for a long time is reported only, and only with `MIRABASE_MEMORY_FORGET_UNUSED=report`; it is never deleted for that reason. A memory forgotten through the API (`DELETE /v2/memories/{memory_id}`) is hidden at once and can be restored for 30 days (`MIRABASE_DEVELOPER_FORGOTTEN_RETENTION_DAYS`); the same sweep erases it once that time is over.
+- **Forgetting.** A sweep runs in the background (every minute; the two reporting rules every hour) and never calls a model. A row that stayed stale past the grace period (`MIRABASE_MEMORY_STALE_GRACE_MINUTES`, 6 hours by default) retires its memory, keeping it as history. A memory whose sources are all gone is reported, and deleted only with `MIRABASE_MEMORY_FORGETTING=apply`. A memory nobody has used for a long time is reported only, and only with `MIRABASE_MEMORY_FORGET_UNUSED=report`; it is never deleted for that reason. A memory forgotten through the API (`DELETE /v2/memories/{memory_id}`) is hidden at once and can be restored for 30 days (`MIRABASE_DEVELOPER_FORGOTTEN_RETENTION_DAYS`); the sweep checks that the original forget is still due in the erase transaction. A restore cancels that erase, and forgetting the same memory again starts a new retention period.
 
 ### A search or an answer
 
@@ -86,6 +86,12 @@ flowchart TB
 
 Candidates are only leads: before anything is returned, each one is checked again in the main database for access and for being the current version. A file merged from a branch is cited at its previous version until the merged version is indexed (usually seconds); `files.stat(...).knowledgeState === "indexed"` tells you when. Every citation in an answer names a path, a version and a position; citations without a supporting passage are removed, and an answer left with none abstains. A search returns the ranked hits, and a context request the packed context.
 
+Entity detail reads group repeated mentions and apply the caller's current entry and Space permissions before
+selecting up to 5,000 facts by newest mention. Mentions outside the selected Spaces cannot displace a visible
+fact. The stale-memory sweep similarly checks the support of each individual fact before limiting its batch.
+It checks support and the grace period again under the entry lock before retiring a memory. Retirement and
+permanent erasure remain separate operations.
+
 ### An agent on a branch
 
 ```mermaid
@@ -120,6 +126,8 @@ The agent's changes stay on the branch and main does not change. When the agent'
 - **Sources.** Knowledge passages, memories, files the task names, recent changes, skills (`/.mirabase/skills/<name>/SKILL.md`, by name and description) and, for an agent's key, that agent's profile. Each source gets a share of the budget that depends on the kind of task; the response says which rules applied.
 - **One check for everything.** Every candidate, whatever its source, goes through the same authorisation check against the main database before it is packed: the caller's capabilities, Spaces, directory and tag limits, and whether the item is still the current version (or was current at `as_of`).
 - **Tiers.** `tier` chooses how hard the search works: `fast` uses lexical search only and calls no model, `standard` (the default) adds dense search and reranking, and `deep` considers twice as many candidates.
+- **Compact token count.** The compiler budgets the prompt as the agent sees it, including date annotations, credential masking and redactions requested by the user. It measures the pack again after retrieval hooks change the text. Date annotations apply only to prompt text. JSON evidence retains the source wording under the configured masking rules.
+- **Tasks with several questions.** When separate needs or clauses have reranked hits, the compiler can try a second local packing under the same budget. It keeps the alternative only if more needs get full passages and previously supported needs remain supported. Pinned passages, position requests, ordering by time, explicit conflict pairs and whole sheets retain their priority. A different chunk of the same file can fill a gap. Coverage is checked against the delivered evidence after trimming, masking and retrieval hooks.
 - **Detail by rank.** With `render: "compact"` (`detail: "graded"`) the best items are given whole: 4 on `fast`, 3 on `standard`, 6 on `deep`. The budget sets how many items get content: one for every 625 tokens, at most 6 in total, and never fewer than the tier's whole items (so `deep` has no room for more). Items beyond the whole ones come as focused excerpts: the paragraphs that match the task, or the memory attached to the item, with one paragraph on each side. An item with no matching paragraph is given whole. The rest are one-line pointers (path or entry id and version) that the caller can read on demand: at most 6, or 2 when the pack holds excerpts. At the default budget a `standard` pack is three whole items, one excerpt and two pointers. JSON and `render: "text"` give every item in full (`detail: "full"`), and so does the pack an answer is written from. Items with the same bytes as another file in the Space are marked `duplicate`.
 - **Older values are marked.** Three kinds of item carry a marker in the pack, to help the model avoid presenting an old value as the current one: an item from a version that is no longer current, a memory that was replaced (shown with the current value next to it) and, when the task asks for the current state, an item that a newer source contradicts. A memory is replaced when its file is edited, or when a later conversation gives a new value for the same single-valued attribute. Memories from two different files that disagree are both kept as current: a newer file does not replace what an older file states.
 - **Knowledge items (optional).** With the knowledge layer on (`MIRABASE_KNOWLEDGE_MAP=on` and `MIRABASE_MEMORY_EVIDENCE=on`; a self-hosted install and Mirabase Cloud turn both on), a passage whose content a document fact already covers is packed as that fact with its quoted sentence. With the knowledge layer on, sums, counts and averages over a stored table are computed by the engine, not by the model.
@@ -128,6 +136,12 @@ The agent's changes stay on the branch and main does not change. When the agent'
 - **Sources in the pack.** Every item carries its entry and version, and its path when it has one, so an answer written from the pack cites path and version.
 
 `search` returns ranked passages without packing, and `answer` writes from a context pack; both use the same candidate search and checks.
+
+When typed entity cards are enabled, name and identity reads share the list of up to 128 visible entities for a
+single request. Larger sets use the full access predicate on each lookup. The small-set path rechecks the original
+entries, versions and Spaces before returning cards or counts. The compiler checks cited versions again before
+delivery. Deleted, superseded and memory-excluded entries cannot supply cards. Expired requests start no further
+statements, and an in-flight query holds its concurrency slot until it finishes.
 
 ## Code map
 
@@ -192,6 +206,17 @@ Two things a contributor should know before relying on the picture above:
   who may. Most write their own audit rows; the few that leave it to the caller (inserting a key or a principal,
   changing a principal's role or capabilities) are listed in `governance/README.md`. A route file does not import them
   directly.
+
+For example, a new parser can read its cancellation signal from `processing-contracts/job-signal.ts` without
+importing the jobs runner. Metadata validation and retrieval share `contracts/candidate-filter.ts`. Keep the
+translation to SQL or a vector backend in the implementation. Shared memory layer definitions live in
+`memory-model/layers.ts`, so editing a memory does not need to import the dreaming pipeline for its types.
+Use `pnpm check:boundaries` when moving a contract and remove the superseded edge from the registry.
+
+Write single-fact projections through `memory/semantic-kernel.ts` and `memory/claim-links.ts` in the caller's
+transaction. The multi-entry backfill belongs in `consolidation/`. Ingestion and cleanup share the same persisted
+keys in `processing-contracts/derived-keys.ts` and snapshot locators in `entries/snapshot-locators.ts`. A change to
+a persisted key must account for existing data and its cleanup path.
 
 ### Where to put new code
 

@@ -76,6 +76,7 @@ import { nextMonthStart } from "../developer-api/plans.js"
 import { freePlanTenantSql } from "../jobs/plan-sql.js"
 import { planPolicy, type DistillLimits } from "../hosted-seam/plan-policy.js"
 import type { JobRow } from "./job-row.js"
+import { refreshEntryKnowledge } from "./ontology-worker.js"
 import {
   acquireStagePacingLock,
   deferWhileSoftDeleted,
@@ -463,7 +464,7 @@ export function documentMemory(env: EnvMap, row: { readonly source_type: string;
  * `dated`: the writer gave the document a date of its own (`occurred_at`), which `rawEvent` sends as capturedAt. Without
  * it capturedAt is only the storage time, and relative times must not be resolved against it.
  */
-function documentMemoryInput(row: Pick<DistillTargetRow, "content" | "occurred_at">): { readonly language?: string; readonly dated?: true } {
+export function documentMemoryInput(row: Pick<DistillTargetRow, "content" | "occurred_at">): { readonly language?: string; readonly dated?: true } {
   const language = documentLanguage(row.content ?? "")
   return { ...(language === undefined ? {} : { language }), ...(row.occurred_at === null ? {} : { dated: true as const }) }
 }
@@ -650,6 +651,10 @@ export async function applyMemoryExclude(
     return
   }
   if (input.versionId === null) return
+  // Re-inclusion does not publish. Refresh the current text under the entry lock without rerunning supersession.
+  await refreshEntryKnowledge(tx, engine, {
+    tenant: input.tenant, entryId: input.entryId, versionId: input.versionId,
+  })
   await scheduleIfEnabled(tx, engine, {
     tenant: input.tenant,
     entryId: input.entryId,

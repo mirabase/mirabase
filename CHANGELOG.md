@@ -38,6 +38,10 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Added
 
+- Automatic extraction of explicit contract and organization facts from English and Chinese project documents.
+  Set `MIRABASE_KNOWLEDGE_ONTOLOGY=shadow` to store them, or `on` to also serve entity cards. The default is `off`.
+- More efficient entity card lookups through batched identity reads and request-local visibility checks.
+  Superseded and memory-excluded documents stop supplying cards immediately.
 - `display_name` on principals: set it with `POST /v2/principals` or `PATCH /v2/principals/{principal_id}` (1 to 64
   characters, `null` clears it). `GET /v2/whoami` adds `display_name` and `key_name`; the actors of
   `GET /v2/spaces/{space_id}/activity` carry `display_name`; change events carry `actor_display_name`.
@@ -46,6 +50,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   `GET /v2/spaces/{space_id}/activity`.
 - `require_if_match_for_agents` on a Space (false by default; the owner sets it with `PATCH /v2/spaces/{space_id}`):
   an agent that overwrites an existing file without `If-Match` gets `428 precondition_required`.
+- CLI releases attach a Sigstore bundle for the archive checksums. Verify a downloaded archive using
+  the [release instructions](docs/releasing.md). CI exercises path round trips with Go fuzz tests.
 - `conflicts` on `GET /v2/spaces/{space_id}/activity`, overall and per actor: requests answered `412` or `428` in the
   period, from the request log. An actor whose writes all failed is listed with `change_count: 0`.
 - MCP: `mira_read` of a file by path returns `version_id` and `etag`; `mira_save` with kind `file` takes `if_match`.
@@ -81,6 +87,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   the trash and restore it (`GET /v2/entries?trashed=true`, `POST /v2/entries/{entry_id}/restore`). The Python
   install lines say to create a virtual environment where pip refuses to install outside one (PEP 668). The list of
   good first issues drops the ones already done.
+- Extracted shared candidate filters, cancellation signals, provider errors and memory layer definitions from
+  pipeline modules. Startup checks now live in bootstrap, removing its dependency cycle with operations.
 - `MIRABASE_DB_JIT` defaults to `off`: the API's and the worker's database connections send `jit=off` unless it is
   set to `on`. Before, an unset variable left PostgreSQL's own default (JIT on), and a context request on a local stack took
   2.8 s instead of 0.5 s (compiling its statements), with the same pack. Migrations are not affected.
@@ -90,6 +98,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   codes are unchanged.
 - `mirabase sync --help` and `mirabase mount --help` say that the directory is the root of the Space and that main
   changes only after `mirabase branch merge`.
+- The deep model check uses the document window prompt for Developer API deployments and warns if no extracted
+  memory cites the sample event with a matching quote. The check makes the same number of model calls.
 - Parser version 3 → 4 (`PARSER_VERSION` in `@mirabase/document-parsing`). In a PDF's text layer, Kangxi radical and
   CJK radical supplement code points are folded to the unified ideographs (`⾦额` becomes `金额`), so keyword and vector
   search match them. A PDF metadata title that is the file name of another format (`q4-review.html`, `notes.md`) gives
@@ -106,6 +116,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
     fits the request, even beyond its source's share; `route.rules_fired` then includes `table:whole_for_aggregate`.
   - A question about the current state ("who owns it now") over a long document packs the best matching part and the
     last part of the document, so a later correction or update in the same document is in reach.
+- Typed knowledge claims check each validity bound as an ISO date or a timestamp with a time zone. Identity
+  properties follow the same normalization rules whether supplied as typed strings or plain text.
 - New Qdrant collections are created with int8 scalar quantization: an int8 copy of the dense vectors stays in RAM,
   the original vectors and the sparse index go to disk, and every vector search rescores the top candidates with the
   originals (`MIRABASE_QDRANT_OVERSAMPLING`, default 2), so scores stay exact cosine similarities. No migration.
@@ -117,24 +129,36 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Fixed
 
+- Multi-part tasks can reserve room for distinct evidence in the knowledge budget. Coverage and selection
+  reasons now distinguish passages within a file and reflect what survives the final retrieval hooks.
+- Compact context packs account for date annotations, evidence masking and edits by retrieval hooks before
+  reporting `tokens_used` and deciding what fits in the requested budget.
 - All-in-one image: `docker stop` stops the engine, the model server and PostgreSQL in that order and exits 0. Before,
   the engine never received the stop signal, the container exited 143, and PostgreSQL ran crash recovery on the next
   start. `mcp-stdio` exits 0 after the client closes standard input and stops on `docker stop` while a client is
   connected.
+- Inaccessible facts no longer crowd a readable fact out of an entity's details. A full batch of memories
+  with other live sources no longer delays retirement of stale memories behind it.
 - All-in-one image: a stop or failure during the first start no longer leaves a volume whose database is never set
   up. A volume whose setup did not finish is set up again on the next start, but only when its database holds no
   tables; otherwise the container stops with a message and changes nothing. Any failed start shuts PostgreSQL down
   cleanly, and a failed model download says which setting to change.
 - The 0.11.4 all-in-one image was not published: the release scan flagged the database addresses in `start.sh`, which
   are built from passwords generated on the first start. It ships with this release.
+- A branch merge applies a change to `occurred_at` even when the content is identical, so time filters see the
+  correction. It keeps the version id and checks the usual conflicts and ownership.
 - Console, Memory page: a search narrows the tab counts, the graph and the table together, so they agree with the
   "N matching" label, and the graph keeps the names of the matching memories and their sources. Before, the label
   counted matches while the counts and the table still showed every memory, and the graph showed no names at all.
+- Overlapping extraction windows keep facts that differ by a sign, currency or other meaningful punctuation
+  separate. A relation to one of those facts keeps the right endpoint.
 - Console, Files page: when every source is indexed and only background steps are still running, the progress line
   says "2 of 2 sources indexed · background processing still running for 2", plus the number of failed sources if
   any, instead of "Processing 2 of 2 sources" with Queued 0 and Ready 0 beside rows that read Indexed. That bucket is labelled
   "Indexed, finishing" when other sources are still queued.
 - Console, memory graph: a Space whose memories have no source file no longer shows "Indexed 0/0".
+- A pending retention sweep leaves restored memories alone. Forgetting one again starts a fresh retention period,
+  even if a worker already selected it for erasure.
 - One memory distillation can no longer hold its place in the queue for hours. With a slow local model, a run could
   last over an hour while other files waited, because each model call kept streaming and no limit covered the whole
   run. A run now stops after `MIRABASE_DISTILL_JOB_TIMEOUT_SECONDS` (default 1800, 0 turns it off), frees its place
@@ -143,6 +167,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   distilled in parts, the parts already done are kept, and such a run does not count as a failed attempt. Values above
   2147483 seconds are capped there. The local-models, queue and troubleshooting pages say how to see the queue and
   choose a model size.
+- Naming `/a/README.md` in a context task no longer gives every other `README.md` the same file boost, even
+  when the planner suggests the bare name. A missing path gives no file that boost.
 - `self-host.sh agent`, `console`, `doctor`, `models` and `reindex`, and `setup-models.sh`, find the stack when it
   runs under another Compose project name: when exactly one Mirabase stack is running, they use it and its published
   port and say so. `-p NAME` still picks one, and two or more running stacks need it. `up`, `backup` and `restore`
@@ -152,6 +178,9 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Upgrade notes
 
+- Helm upgrades now run the rolling migration check by default. If a migration requires downtime, back up first,
+  stop all API and worker replicas and use `--set migrations.upgradeMode=stopped` for that upgrade only. Fresh
+  installs still run the full migration command.
 - `MIRABASE_DB_JIT` now defaults to `off`. To keep JIT on, set `MIRABASE_DB_JIT=on`.
 - Vector collections that already exist keep their layout, and each engine process logs
   `search_projection.collection_storage_outdated` once per collection at start until you convert them with

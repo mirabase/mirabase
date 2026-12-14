@@ -41,6 +41,7 @@ Errors share one envelope:
 - Reads of a file return an `ETag` (the version id in quotes). Send it back as `If-Match` on a write to make the write conditional; a mismatch is `412 precondition_failed`. `If-Match: *` requires the file to exist; `If-None-Match: *` creates only.
 - A Space can require agents to send `If-Match` when they overwrite a file: see [Several agents in one Space](#several-agents-in-one-space). Without it such a write is `428 precondition_required`.
 - On writes that declare the `Idempotency-Key` header, sending the same `Idempotency-Key` again with the same principal, API key and input replays the original result for 24 hours; the same `Idempotency-Key` with different input gets `409 conflict`. Merging a branch requires an `Idempotency-Key` and a `message` in the body (1 to 1000 characters, recorded on every version the merge writes to main); without either it is `422 validation_error`.
+- A branch merge that changes only a file's `occurred_at` updates the file and its time filters while keeping the version id. Omitting the time preserves the value on main. A content proposal cannot change another owner's file attributes.
 - `search`, `context` and `answer` read the header too, bound to the input: a retry with the same key and input is charged once where requests are metered, and an answer is replayed for 24 hours while everything it cited is still visible. For retrieval, different input is a new request, not a `409`.
 - Authenticated `/v2` responses carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until the bucket is full again); a `429 rate_limited` names the limit that was hit in `limit` (`request_rate` or `concurrency`); `ingest_backlog` and `quota_exceeded` are separate codes.
 - A write that meets an Entry still held by background processing (a correction seconds after a conversation was stored, an edit right after a write) is retried by the server for up to 600 ms. If the Entry is still held, the response is `409 space_busy` with `Retry-After: 1` and `remediation.action: "wait_and_retry"`: nothing was written, so send the same request again.
@@ -71,6 +72,8 @@ A request is validated before the resource it names is looked up, so a malformed
 ## Retrieval request fields
 
 The three retrieval calls name their input differently: `POST /v2/retrieval/search` takes `query`, `POST /v2/retrieval/context` takes `task`, and `POST /v2/retrieval/answer` takes `question`. Another name is `422 validation_error`.
+
+When a context task names an absolute file path such as `/a/README.md`, only that path in the selected Spaces gets the named-file boost. A bare `README.md` can match several directories. Other retrieval sources can still return relevant passages. Use the request scope and key permissions to limit access.
 
 ## Pagination
 
