@@ -87,7 +87,7 @@ export async function sweepExpiredTraceQueries(
  * migration.
  */
 async function sweepExpiredTraceAnswers(
-  engine: { readonly db: Db; readonly env: Readonly<Record<string, string | undefined>> },
+  engine: { readonly db: Db },
   input: { readonly days: number; readonly signal?: AbortSignal },
 ): Promise<number> {
   let cleared = 0

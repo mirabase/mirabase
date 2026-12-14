@@ -1,4 +1,7 @@
 import type { MemoryContextSection } from "../../contracts/memory-context-contract.js"
+import { foldRepeatedTurnStamps } from "../../conversations/turn-stamps.js"
+
+export { foldRepeatedTurnStamps }
 
 /**
  * The compact text form of a context pack (`render: "compact"`): the same items laid out as prompt text with the fewest
@@ -64,9 +67,6 @@ function minute(value: string): string {
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime()) ? value : `${parsed.toISOString().slice(0, 16).replace("T", " ")}Z`
 }
-
-import { foldRepeatedTurnStamps } from "../../conversations/turn-stamps.js"
-export { foldRepeatedTurnStamps }
 
 /** The same format as `TURN_STAMP`, capturing the day and the minute, anywhere a line starts. */
 const TURN_STAMP_MINUTE = /^\[(\d{4}-\d{2}-\d{2}) \((?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\) (\d{2}:\d{2})\] /gmu
