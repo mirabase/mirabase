@@ -21,7 +21,6 @@
     "search-projection -> (engine)",
     "search-projection -> ingest",
     "search-projection -> jobs",
-    "search-projection -> recall",
     "starter -> (composition)",
     "tables -> processing",
     "tenancy -> ingest"
