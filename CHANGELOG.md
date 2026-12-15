@@ -148,8 +148,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   cannot hide the messages after it.
 - `GET /v2/openapi.yaml` answers 200 again. The developer document was regenerated with the TypeSpec upgrade, but the
   digests the engine checks it against were not, so the route answered 503 `spec_unavailable`. The engine now pins
-  `6df9243051dafc38073962660451b556561768344ef821f6eba15b53e4f13b82` (developer document, reported in
-  `/.well-known/mirabase`) and `4817e57cb4271bacac23d029f9152c42b69c107b24a15283a293d15b33d2265b` (the document the route
+  `975d6d07704ae7ff8e996850130079f3e064710e30906cbbc5c3069c15ed30bc` (developer document, reported in
+  `/.well-known/mirabase`) and `7965a1ab4f7d8d191d821a57355d760a8301242b1e4d3590da9fc6440fd5ea76` (the document the route
   serves), and a test pins both to the committed files. The CLI's generated API types follow the same document
   (`actor_display_name` on branch changes).
 - In the developer and object-store test stacks, HTTPS health checks no longer leave defunct `ssl_client`
