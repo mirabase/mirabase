@@ -3,8 +3,48 @@ import { parseTextFile } from "../adapters/parsers.js"
 import { tableChunks } from "./chunks.js"
 import { narrowTableLocator, tableSnippet, wholeSheetSnippet } from "./locator.js"
 import { readTableWindow } from "./read.js"
-import { TableMetadataSchema } from "./model.js"
+import type { TableCell, TableRow } from "@mirabase/document-parsing"
+import { describeSheet, TableMetadataSchema } from "./model.js"
 import { EvidenceLocatorSchema, locatorsFor } from "@mirabase/evidence"
+
+test("describing a wide text sheet reads column numbers a bounded number of times per cell", () => {
+  const width = 128
+  let reads = 0
+  const row = (number: number): TableRow => [number, Array.from({ length: width }, (_, index): TableCell => {
+    const value = number === 1 ? (index === 0 ? "service" : `field${index}`) : "blue"
+    const cell: TableCell = [index + 1, value, value, "string"]
+    // Count input reads so a busy test runner cannot change the result.
+    Object.defineProperty(cell, 0, { get() { reads++; return index + 1 } })
+    return cell
+  })]
+  const rows = Array.from({ length: 12 }, (_, index) => row(index + 1))
+  const sheet = describeSheet({ sheet: null, rows }, 0)
+  expect(sheet.header_row).toBe(1)
+  expect(sheet.columns.at(-1)?.name).toBe("field127")
+  expect(reads).toBeLessThan(width * rows.length * 16)
+})
+
+test("sparse rows keep their physical columns and the first label at each address", () => {
+  const sheet = describeSheet({ sheet: null, rows: [
+    [3, [[3, "owner", "owner", "string"], [1, "service", "service", "string"], [3, "team", "team", "string"]]],
+    [7, [[3, "search", "search", "string"], [1, "checkout", "checkout", "string"]]],
+  ] }, 0)
+  expect(sheet).toMatchObject({ header_row: 3, row_count: 7, column_count: 3 })
+  expect(sheet.columns.map((column) => column.name)).toEqual(["service", "B", "owner"])
+})
+
+test("header detection checks 50 data rows for value shapes and 200 for repeated labels", () => {
+  const header = (labels: string, data: string, count: number, last: string) => {
+    const bytes = Buffer.from([labels, ...Array<string>(count).fill(data), last].join("\n"))
+    const parsed = parseTextFile({ filename: "records.csv", mime: "text/csv", bytes })
+    return TableMetadataSchema.parse(parsed.meta?.["table"]).sheets[0]?.header_row
+  }
+  expect(header("alpha,beta", "a@example.org,plain", 49, "unknown,plain")).toBeNull()
+  expect(header("alpha,beta", "a@example.org,plain", 50, "unknown,plain")).toBe(1)
+  expect(header("service,owner", "owner,checkout", 199, "ＳＥＲＶＩＣＥ,lin")).toBeNull()
+  expect(header("service,owner", "owner,checkout", 200, "ＳＥＲＶＩＣＥ,lin")).toBe(1)
+  expect(header("service,,owner", "checkout,,lin", 3, "login,extra,ao")).toBeNull()
+})
 
 function sales() {
   const parsed = parseTextFile({ filename: "sales.csv", mime: "text/csv", bytes: Buffer.from("地区,销售额,备注\n北京,1234,热销\n上海,456,待补") })
@@ -13,7 +53,7 @@ function sales() {
   return { parsed, sheet, grid, window: { sheet: null, sheet_index: 0, row_start: 2, row_end: 3, col_start: 1, col_end: 3 } }
 }
 test.each([
-  ["B3", "B3", undefined], ["销售!B3", "B3", undefined], ["第 3 行的销售额", "B3", undefined],
+  ["B3", "B3", undefined], ["销售!B3", "B3", undefined], ["(_销售!B3_)", "B3", undefined], ["第 3 行的销售额", "B3", undefined],
   ["row 3 销售额", "B3", undefined], ["行 3 销售额", "B3", undefined], ["北京的销售额是多少", "B2", undefined],
   ["第 3 行", "A3", { start: "A3", end: "C3" }], ["不相关", "A2", { start: "A2", end: "C3" }],
 ])("deterministic narrowing: %s", (query, a1, range) => {
@@ -25,6 +65,35 @@ test.each([
   expect(EvidenceLocatorSchema.parse(locator)).toEqual(locator)
   expect(tableSnippet(sheet, grid, locator).split("\n").length).toBeLessThanOrEqual(5)
 })
+test.each([
+  ["B2B owner", "B3", "Bao"],
+  ["Who is the B2C owner?", "B4", "Carla"],
+  ["A2_test owner", "B5", "Dan"],
+  ["team_B2 owner", "B6", "Eli"],
+  ["B2C owner in $B$3", "B3", "Bao"],
+  ["请读B2单元格", "B2", "Alice"],
+  ["_'North America'!B3_", "B3", "Bao"],
+  ["Read _B3_", "B3", "Bao"],
+  ["Read __B4__", "B4", "Carla"],
+  ["Read $B3$", "B3", "Bao"],
+  ["'North America'!$b$4", "B4", "Carla"],
+  ["'Other Sheet'!B2 B2B owner", "B3", "Bao"],
+  ["'Other Sheet'!$B4$ B2B owner", "B3", "Bao"],
+  ["B2!B3B B2C owner", "B4", "Carla"],
+  ["'North America'!__B4__", "B4", "Carla"],
+])("narrowing distinguishes identifiers from cell addresses: %s", (query, a1, owner) => {
+  const bytes = Buffer.from("segment,owner\nconsumer,Alice\nB2B,Bao\nB2C,Carla\nA2_test,Dan\nteam_B2,Eli")
+  const parsed = parseTextFile({ filename: "teams.csv", mime: "text/csv", bytes })
+  const sheet = TableMetadataSchema.parse(parsed.meta?.["table"]).sheets[0]!
+  const grid = parsed.tableGrids![0]!
+  sheet.name = "North America"
+  grid.sheet = sheet.name
+  const window = { sheet: sheet.name, sheet_index: 0, row_start: 2, row_end: 6, col_start: 1, col_end: 2 }
+  const locator = narrowTableLocator(query, sheet, grid, window)
+  expect(locator.a1).toBe(a1)
+  expect(tableSnippet(sheet, grid, locator)).toContain(owner)
+})
+
 test("undeclared table cells fall back to a sheet heading even if text-offset is accepted", () => {
   const { sheet, grid, window } = sales()
   sheet.name = "销售"
