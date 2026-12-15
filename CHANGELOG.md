@@ -148,8 +148,12 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   `/.well-known/mirabase`) and `4817e57cb4271bacac23d029f9152c42b69c107b24a15283a293d15b33d2265b` (the document the route
   serves), and a test pins both to the committed files. The CLI's generated API types follow the same document
   (`actor_display_name` on branch changes).
+- In the developer and object-store test stacks, HTTPS health checks no longer leave defunct `ssl_client`
+  processes in the SeaweedFS container.
 - Multi-part tasks can reserve room for distinct evidence in the knowledge budget. Coverage and selection
   reasons now distinguish passages within a file and reflect what survives the final retrieval hooks.
+- In a compact context pack, an old value’s `newer_source` now points to the newer evidence even when
+  the compiler removes duplicate passages and adds a pointer to another file.
 - Compact context packs account for date annotations, evidence masking and edits by retrieval hooks before
   reporting `tokens_used` and deciding what fits in the requested budget.
 - All-in-one image: `docker stop` stops the engine, the model server and PostgreSQL in that order and exits 0. Before,
@@ -180,6 +184,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 - Console, memory graph: a Space whose memories have no source file no longer shows "Indexed 0/0".
 - A pending retention sweep leaves restored memories alone. Forgetting one again starts a fresh retention period,
   even if a worker already selected it for erasure.
+- Before indexing, a context pack could mark a value as outdated when it kept an undated copy and dropped
+  a newer one. For current-state questions the compiler now checks the dates of matching copies in the same Space.
 - One memory distillation can no longer hold its place in the queue for hours. With a slow local model, a run could
   last over an hour while other files waited, because each model call kept streaming and no limit covered the whole
   run. A run now stops after `MIRABASE_DISTILL_JOB_TIMEOUT_SECONDS` (default 1800, 0 turns it off), frees its place
