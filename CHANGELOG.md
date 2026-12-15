@@ -146,6 +146,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   focused excerpt. Undated messages keep their original wording. Timestamps inside fenced examples stay literal
   and no longer set the event time shown to the answer model. A fence that is never closed is read as text, so it
   cannot hide the messages after it.
+- `@mirabase/migrate` keeps the source session when a Zep `items` page names its thread or a later row
+  identifies the Zep thread or Letta agent. Long UTF-8 IDs no longer make the extra metadata invalid.
 - `GET /v2/openapi.yaml` answers 200 again. The developer document was regenerated with the TypeSpec upgrade, but the
   digests the engine checks it against were not, so the route answered 503 `spec_unavailable`. The engine now pins
   `975d6d07704ae7ff8e996850130079f3e064710e30906cbbc5c3069c15ed30bc` (developer document, reported in
@@ -160,6 +162,9 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   the compiler removes duplicate passages and adds a pointer to another file.
 - Compact context packs account for date annotations, evidence masking and edits by retrieval hooks before
   reporting `tokens_used` and deciding what fits in the requested budget.
+- Mounted files keep pending writes retryable after a local journal error, including a full disk during an
+  editor's rename. A read on an old handle returns cached bytes of its original version or `ESTALE` if that version
+  is no longer available.
 - All-in-one image: `docker stop` stops the engine, the model server and PostgreSQL in that order and exits 0. Before,
   the engine never received the stop signal, the container exited 143, and PostgreSQL ran crash recovery on the next
   start. `mcp-stdio` exits 0 after the client closes standard input and stops on `docker stop` while a client is
@@ -206,12 +211,16 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   choose a model size.
 - Naming `/a/README.md` in a context task no longer gives every other `README.md` the same file boost, even
   when the planner suggests the bare name. A missing path gives no file that boost.
+- Kubernetes offline backups and restores now verify that all API and worker pods have stopped. If a replacement
+  may be incomplete, restore leaves the engine stopped and reports the recovery backup and replica counts.
 - `self-host.sh agent`, `console`, `doctor`, `models` and `reindex`, and `setup-models.sh`, find the stack when it
   runs under another Compose project name: when exactly one Mirabase stack is running, they use it and its published
   port and say so. `-p NAME` still picks one, and two or more running stacks need it. `up`, `backup` and `restore`
   never guess, and `models` and `setup-models.sh` do not take over a starter started from another checkout: they would
   restart it with this checkout's settings and files, so they stop and ask for `-p NAME`. `setup-models.sh` also keeps
   the API port the running engine publishes when neither the shell nor `.env` sets `MIRABASE_PORT`.
+- The Python SDK reads every requested byte of a seekable binary stream before uploading it. An early end
+  raises `EOFError` so a truncated write cannot be reported as successful.
 - Request logs show requests from the Go SDK as the `go` client: `detectClient` now recognises its User-Agent,
   `mirabase-go/<version>`, as well as `Go-http-client/`.
 - In the Go SDK, `AnswerStream.Text()` and `Final()` now reflect the event returned by `Next()` even when several
