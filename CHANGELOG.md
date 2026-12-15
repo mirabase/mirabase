@@ -142,6 +142,10 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Fixed
 
+- Relative dates in rendered context and answer evidence stay with their own message, even across gaps in a
+  focused excerpt. Undated messages keep their original wording. Timestamps inside fenced examples stay literal
+  and no longer set the event time shown to the answer model. A fence that is never closed is read as text, so it
+  cannot hide the messages after it.
 - `GET /v2/openapi.yaml` answers 200 again. The developer document was regenerated with the TypeSpec upgrade, but the
   digests the engine checks it against were not, so the route answered 503 `spec_unavailable`. The engine now pins
   `6df9243051dafc38073962660451b556561768344ef821f6eba15b53e4f13b82` (developer document, reported in
@@ -160,6 +164,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   the engine never received the stop signal, the container exited 143, and PostgreSQL ran crash recovery on the next
   start. `mcp-stdio` exits 0 after the client closes standard input and stops on `docker stop` while a client is
   connected.
+- Table evidence no longer treats the `B2` in `B2B` or `team_B2` as a cell address. This could return a different
+  row from the one the question named.
 - Inaccessible facts no longer crowd a readable fact out of an entity's details. A full batch of memories
   with other live sources no longer delays retirement of stale memories behind it.
 - All-in-one image: a stop or failure during the first start no longer leaves a volume whose database is never set
@@ -168,6 +174,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   cleanly, and a failed model download says which setting to change.
 - The 0.11.4 all-in-one image was not published: the release scan flagged the database addresses in `start.sh`, which
   are built from passwords generated on the first start. It ships with this release.
+- The TypeScript SDK stops delivering buffered answer events when you call `stream.close()` or abort the request.
+  Previously, `mb.answer.stream()` could still deliver the final answer after cancellation.
 - A branch merge applies a change to `occurred_at` even when the content is identical, so time filters see the
   correction. It keeps the version id and checks the usual conflicts and ownership.
 - The Space change feed records one update for changes to an entry’s time, metadata or memory exclusion,
@@ -206,6 +214,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   the API port the running engine publishes when neither the shell nor `.env` sets `MIRABASE_PORT`.
 - Request logs show requests from the Go SDK as the `go` client: `detectClient` now recognises its User-Agent,
   `mirabase-go/<version>`, as well as `Go-http-client/`.
+- In the Go SDK, `AnswerStream.Text()` and `Final()` now reflect the event returned by `Next()` even when several
+  events arrive together. Errors follow earlier events. Closing or canceling the stream stops buffered events.
 
 ### Upgrade notes
 
