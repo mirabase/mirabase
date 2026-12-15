@@ -29,7 +29,10 @@ await mb.files.write("/notes/plan.md", "# Plan\n\nWe ship on Friday.\n");
 const hits = await mb.search("when do we ship?");
 ```
 
-The full guide, including streaming answers, conversations and memory, is [sdk/README.md](../sdk/README.md).
+When [streaming an answer](../sdk/README.md#streaming-an-answer), call `stream.close()` to end the loop and discard
+buffered events. Aborting the caller's `signal` rejects the pending or next read with `signal.reason`.
+Both actions discard an undelivered answer even if the server returns a single JSON response.
+The [TypeScript guide](../sdk/README.md) also covers conversations and memory.
 
 ## Python
 
@@ -57,6 +60,8 @@ The full guide is [sdk-python/README.md](../sdk-python/README.md).
 ## Go
 
 Source in `sdk-go/`; Go 1.23 or newer, standard library only. It covers files, Spaces, entries, retrieval, conversations and memories, but not yet branches or proposals. Installation and the list of what it covers are in [sdk-go/README.md](../sdk-go/README.md).
+
+When you [stream an answer](../sdk-go/README.md#streaming-answers), each successful `Next()` updates `Text()` through that event. `Final()` stays nil until you read the final event. If a read also returns an error, `Next()` delivers the preceding events before `Err()` reports the error. Calling `Close()` stops iteration. Canceling the request context discards buffered events and reports the context error on the next read.
 
 ## CLI
 
