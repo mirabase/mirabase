@@ -146,6 +146,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   focused excerpt. Undated messages keep their original wording. Timestamps inside fenced examples stay literal
   and no longer set the event time shown to the answer model. A fence that is never closed is read as text, so it
   cannot hide the messages after it.
+- `@mirabase/migrate` keeps the source session when a Zep `items` page names its thread or a later row
+  identifies the Zep thread or Letta agent. Long UTF-8 IDs no longer make the extra metadata invalid.
 - `GET /v2/openapi.yaml` answers 200 again. The developer document was regenerated with the TypeSpec upgrade, but the
   digests the engine checks it against were not, so the route answered 503 `spec_unavailable`. The engine now pins
   `6df9243051dafc38073962660451b556561768344ef821f6eba15b53e4f13b82` (developer document, reported in
@@ -211,6 +213,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   never guess, and `models` and `setup-models.sh` do not take over a starter started from another checkout: they would
   restart it with this checkout's settings and files, so they stop and ask for `-p NAME`. `setup-models.sh` also keeps
   the API port the running engine publishes when neither the shell nor `.env` sets `MIRABASE_PORT`.
+- The Python SDK reads every requested byte of a seekable binary stream before uploading it. An early end
+  raises `EOFError` so a truncated write cannot be reported as successful.
 - Request logs show requests from the Go SDK as the `go` client: `detectClient` now recognises its User-Agent,
   `mirabase-go/<version>`, as well as `Go-http-client/`.
 - In the Go SDK, `AnswerStream.Text()` and `Final()` now reflect the event returned by `Next()` even when several
