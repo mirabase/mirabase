@@ -1,5 +1,5 @@
 import { MAX_DUPLICATE_OF } from "../../contracts/context-contract.js"
-import { fenceMarker, TURN_STAMP } from "../../conversations/turn-stamps.js"
+import { fenceLines, fenceMarker, TURN_STAMP } from "../../conversations/turn-stamps.js"
 import { COMPUTED_TABLE_MARKER } from "../../tables/aggregate.js"
 import { focusScores, focusTerms } from "../passage-focus.js"
 import type { RoutedItem } from "./assemble.js"
@@ -285,16 +285,18 @@ function wordsOf(text: string): readonly string[] {
 
 /**
  * For each paragraph inside a fenced code block that blank lines split into several paragraphs: the first and last
- * paragraph of that block. A fence left open runs to the end of the text.
+ * paragraph of that block. A fence that is never closed is text (`fenceLines`).
  */
 function fenceSpans(paragraphs: readonly string[]): ReadonlyMap<number, readonly [number, number]> {
   const spans = new Map<number, readonly [number, number]>()
+  const marks = fenceLines(paragraphs.flatMap((paragraph) => paragraph.split("\n")))
   let opened: string | undefined
   let first = 0
+  let line = 0
   paragraphs.forEach((paragraph, index) => {
     if (opened === undefined) first = index
-    for (const line of paragraph.split("\n")) {
-      const marker = fenceMarker(line, opened)
+    for (const end = line + paragraph.split("\n").length; line < end; line += 1) {
+      const marker = marks[line]
       if (marker !== undefined) opened = opened === undefined ? marker : undefined
     }
     // A paragraph that closes one block and opens another joins the two spans.

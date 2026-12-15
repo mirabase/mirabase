@@ -256,6 +256,14 @@ describe("focused excerpts (full items the budget bought beyond the tier's own c
       [...first, "…", `${later}\n${last.join("\n\n")}`].join("\n\n"))
   })
 
+  test("a code fence that is never closed does not hide a later message head", () => {
+    const first = [`${stamp}Tomas: I joined a sailing class.`, "Try this:\n```js\nsail()"]
+    const later = "[2024-04-02 (Tue) 09:10] "
+    const last = ["Back home.", "I visited the lighthouse yesterday.", "It was lovely."]
+    const text = [...first, `${later}Priya: Long story.`, ...last].join("\n\n")
+    expect(focusedExcerpt(text, "sailing lighthouse", title)).toBe([...first, "…", later + last.join("\n\n")].join("\n\n"))
+  })
+
   test("a stamp inside an omitted code sample does not start a new message", () => {
     const first = [`${stamp}Tomas: I joined a sailing class.`, "Here is an example."]
     const last = ["Back home.", "I visited the lighthouse yesterday.", "It was lovely."]

@@ -36,6 +36,14 @@ describe("annotateRelativeDates", () => {
     expect(annotateRelativeDates(text)).toBe(`${text} (= 2025-03-02 Sun)`)
   })
 
+  test.each([
+    ["a fence that is never closed", "[2025-03-03 (Mon) 09:00] user: Try this:\n```js\nrun()"],
+    ["a closing fence cut from its opening", "```\n[2025-03-03 (Mon) 09:00] user: Ordered"],
+  ])("%s does not hide the messages after it", (_, before) => {
+    const after = "[2025-03-09 (Sun) 11:00] user: Paid yesterday"
+    expect(annotateRelativeDates(`${before}\n\n${after}`)).toBe(`${before}\n\n${after} (= 2025-03-08 Sat)`)
+  })
+
   test("Chinese day words, calendar-week weekdays and counts", () => {
     const text = "[2025-03-15 (Sat) 08:00] user: 前天拿到驾照，昨晚吃了饭，上周三去了医院，3天前下了雨，上个月搬家，去年去了成都。"
     const out = annotateRelativeDates(text)
@@ -67,6 +75,7 @@ describe("annotateRelativeDates", () => {
     expect(firstTurnTime(log)).toBeUndefined()
     expect(firstTurnTime(`${log}\n\n${message}`)).toBe("2024-04-02T09:10:00.000Z")
     expect(firstTurnTime(log.replace("[message time unknown]", "[2025-03-03 (Mon) 11:00]"))).toBe("2025-03-03T11:00:00.000Z")
+    expect(firstTurnTime(`[message time unknown] a: \`\`\`\nx\n\n${message}`)).toBe("2024-04-02T09:10:00.000Z")
   })
 
   test("firstTurnTime reads the first stamp", () => {

@@ -14,11 +14,48 @@ export function fenceMarker(line: string, opening?: string): string | undefined 
   return marker?.startsWith(opening) && line.trim() === marker ? marker : undefined
 }
 
+/**
+ * The marker each line opens or closes a fence with, else undefined. An opening line counts only when a closing line
+ * for it follows: a fence left open, or a closing line whose opening was cut off, is text and cannot hide the messages
+ * after it.
+ */
+export function fenceLines(lines: readonly string[]): readonly (string | undefined)[] {
+  const closers = new Map<string, readonly number[]>()
+  const closerAfter = (opening: string, at: number): number | undefined => {
+    let found = closers.get(opening)
+    if (found === undefined) {
+      found = lines.flatMap((line, index) => fenceMarker(line, opening) === undefined ? [] : [index])
+      closers.set(opening, found)
+    }
+    let low = 0
+    let high = found.length
+    while (low < high) {
+      const mid = (low + high) >>> 1
+      if ((found[mid] ?? Infinity) <= at) low = mid + 1
+      else high = mid
+    }
+    return found[low]
+  }
+  const marks: (string | undefined)[] = lines.map(() => undefined)
+  for (let at = 0; at < lines.length; at += 1) {
+    const opening = fenceMarker(lines[at] ?? "")
+    const close = opening === undefined ? undefined : closerAfter(opening, at)
+    if (opening === undefined || close === undefined) continue
+    marks[at] = opening
+    marks[close] = opening
+    at = close
+  }
+  return marks
+}
+
 /** Fenced examples keep their text and cannot set the time of the surrounding conversation. */
 export function mapLinesOutsideFences(text: string, transform: (line: string) => string): string {
+  const marks = fenceLines(text.match(/[^\r\n]+/gu) ?? [])
   let fence: string | undefined
+  let index = 0
   return text.replace(/[^\r\n]+/gu, (line) => {
-    const marker = fenceMarker(line, fence)
+    const marker = marks[index]
+    index += 1
     if (marker === undefined) return fence === undefined ? transform(line) : line
     fence = fence === undefined ? marker : undefined
     // A message can open with a fence. Its time still belongs to the conversation.

@@ -16,7 +16,7 @@
  * is added in parentheses after it.
  */
 
-import { fenceMarker, mapLinesOutsideFences } from "../conversations/turn-stamps.js"
+import { fenceLines, mapLinesOutsideFences } from "../conversations/turn-stamps.js"
 
 const DAY_MS = 86_400_000
 const WEEKDAYS_EN = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const
@@ -211,13 +211,15 @@ export function annotateRelativeDates(text: string): string {
 
 /** The first dated message outside sample output. The message itself may open a fence. */
 export function firstTurnTime(text: string): string | undefined {
+  const lines = text.split("\n", 400)
+  const marks = fenceLines(lines)
   let fence: string | undefined
-  for (const line of text.split("\n", 400)) {
+  for (const [index, line] of lines.entries()) {
     if (fence === undefined) {
       const stamped = stampDate(line)
       if (stamped !== undefined) return stamped.toISOString()
     }
-    const marker = fenceMarker(line, fence)
+    const marker = marks[index]
     if (marker !== undefined) fence = fence === undefined ? marker : undefined
   }
   return undefined
