@@ -148,14 +148,20 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   `/.well-known/mirabase`) and `4817e57cb4271bacac23d029f9152c42b69c107b24a15283a293d15b33d2265b` (the document the route
   serves), and a test pins both to the committed files. The CLI's generated API types follow the same document
   (`actor_display_name` on branch changes).
+- In the developer and object-store test stacks, HTTPS health checks no longer leave defunct `ssl_client`
+  processes in the SeaweedFS container.
 - Multi-part tasks can reserve room for distinct evidence in the knowledge budget. Coverage and selection
   reasons now distinguish passages within a file and reflect what survives the final retrieval hooks.
+- In a compact context pack, an old value’s `newer_source` now points to the newer evidence even when
+  the compiler removes duplicate passages and adds a pointer to another file.
 - Compact context packs account for date annotations, evidence masking and edits by retrieval hooks before
   reporting `tokens_used` and deciding what fits in the requested budget.
 - All-in-one image: `docker stop` stops the engine, the model server and PostgreSQL in that order and exits 0. Before,
   the engine never received the stop signal, the container exited 143, and PostgreSQL ran crash recovery on the next
   start. `mcp-stdio` exits 0 after the client closes standard input and stops on `docker stop` while a client is
   connected.
+- Table evidence no longer treats the `B2` in `B2B` or `team_B2` as a cell address. This could return a different
+  row from the one the question named.
 - Inaccessible facts no longer crowd a readable fact out of an entity's details. A full batch of memories
   with other live sources no longer delays retirement of stale memories behind it.
 - All-in-one image: a stop or failure during the first start no longer leaves a volume whose database is never set
@@ -164,6 +170,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   cleanly, and a failed model download says which setting to change.
 - The 0.11.4 all-in-one image was not published: the release scan flagged the database addresses in `start.sh`, which
   are built from passwords generated on the first start. It ships with this release.
+- The TypeScript SDK stops delivering buffered answer events when you call `stream.close()` or abort the request.
+  Previously, `mb.answer.stream()` could still deliver the final answer after cancellation.
 - A branch merge applies a change to `occurred_at` even when the content is identical, so time filters see the
   correction. It keeps the version id and checks the usual conflicts and ownership.
 - Console, Memory page: a search narrows the tab counts, the graph and the table together, so they agree with the
@@ -178,6 +186,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 - Console, memory graph: a Space whose memories have no source file no longer shows "Indexed 0/0".
 - A pending retention sweep leaves restored memories alone. Forgetting one again starts a fresh retention period,
   even if a worker already selected it for erasure.
+- Before indexing, a context pack could mark a value as outdated when it kept an undated copy and dropped
+  a newer one. For current-state questions the compiler now checks the dates of matching copies in the same Space.
 - One memory distillation can no longer hold its place in the queue for hours. With a slow local model, a run could
   last over an hour while other files waited, because each model call kept streaming and no limit covered the whole
   run. A run now stops after `MIRABASE_DISTILL_JOB_TIMEOUT_SECONDS` (default 1800, 0 turns it off), frees its place
