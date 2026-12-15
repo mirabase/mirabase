@@ -150,6 +150,61 @@ describe("source partition", () => {
     expect(assemble({ hits: [hit("a", "预算资源")], paths: new Map([["ent-a", { path: "/team/tasks/x.md", underSystemRoot: false }]]) }).items).toHaveLength(1)
   })
 
+  test.each(["compact", "json"] as const)("a dropped fresh copy can rule out a stale mark but cannot supply a citation (%s)", (metering) => {
+    const task = "What is the current cache TTL?"
+    function checkCopy(date: string | undefined, superseded: boolean, space = "col-a") {
+      const fresh = ["copy", "oct", "dated"].map((id): FreshTextHit => ({
+        entryId: id, versionId: id, spaceId: id === "dated" ? space : "col-a", sourceType: "file", title: id,
+        text: `The cache TTL is ${id === "oct" ? "60" : "120"} seconds.`, score: 1, ftsMatch: true, ftsStrong: true, freshness: "pending_index",
+      }))
+      const modified_at = "2025-12-01T00:00:00Z"
+      const result = assemble({
+        task, fresh, plan: plan({ task, metering, budgetTokens: 1_800, allowedSpaces: ["col-a", "col-b"] }),
+        times: new Map([
+          ["oct", { occurred_at: "2025-10-01T00:00:00Z", modified_at }],
+          ["dated", { ...(date === undefined ? {} : { occurred_at: date }), modified_at }],
+        ]),
+      })
+      const pack = DeveloperContextResponseSchema.parse({ pack_id: PACK_ID, ...result })
+      expect(pack.items).toHaveLength(2)
+      const copy = pack.items.find((item) => item.entry_id === "copy")
+      expect(copy).toMatchObject({ flags: [{ type: "duplicate", duplicate_of: ["dated"] }] })
+      expect(copy?.occurred_at).toBeUndefined()
+      const october = pack.items.find((item) => item.entry_id === "oct")
+      expect(october).toBeDefined()
+      expect(october?.newer_source).toBeUndefined()
+      expect(copy?.newer_source).toBe(superseded ? october?.citation_id : undefined)
+    }
+    checkCopy("2025-11-01T00:00:00Z", false)
+    checkCopy("2025-10-01T00:00:00Z", false)
+    checkCopy("2025-09-01T00:00:00Z", true)
+    checkCopy("2025-11-01T00:00:00Z", true, "col-b")
+    checkCopy(undefined, true)
+  })
+
+  test("a fresh copy cut by the budget can also rule out a stale mark", () => {
+    const task = "What is the current cache TTL?"
+    const fresh = ["oct", "copy120", "nov", "copy60"].map((id): FreshTextHit => ({
+      entryId: id, versionId: id, spaceId: "col-a", sourceType: "file", title: id,
+      text: `The cache TTL is ${id === "oct" || id === "copy60" ? "60" : "120"} seconds.`,
+      score: 1, ftsMatch: true, ftsStrong: true, freshness: "pending_index",
+    }))
+    const modified_at = "2025-12-01T00:00:00Z"
+    const pack = assemble({
+      task, fresh, plan: plan({ task, metering: "json", budgetTokens: 500 }),
+      times: new Map([
+        ["oct", { occurred_at: "2025-10-01T00:00:00Z", modified_at }],
+        ["nov", { occurred_at: "2025-11-01T00:00:00Z", modified_at }],
+      ]),
+    })
+    const copy = pack.items.find((item) => item.entry_id === "copy120")
+    expect(pack.items.map((item) => item.entry_id)).toContain("oct")
+    expect(copy).toBeDefined()
+    expect(copy?.flags).toBeUndefined()
+    expect(copy?.newer_source).toBeUndefined()
+    expect(countContextTokens(bodyOf(pack))).toBeLessThanOrEqual(500)
+  })
+
   test("an entry with a latest version in the fresh buffer displaces its previous version from the index", () => {
     const fresh: FreshTextHit = {
       entryId: "ent-a", versionId: "ver-new", spaceId: "col-a", sourceType: "file", title: "a.md", text: "第二版", score: 1,
@@ -157,6 +212,25 @@ describe("source partition", () => {
     }
     const result = assemble({ hits: [hit("a", "第一版")], fresh: [fresh] })
     expect(result.items.map((item) => [item.version_id, item.freshness])).toEqual([["ver-new", "pending_index"]])
+  })
+
+  test("a pointer added after deduplication cannot replace the newer source of an old value", () => {
+    const task = "What is the current cache TTL?"
+    const fresh = (id: string, ttl: number): FreshTextHit => ({
+      entryId: id, versionId: id, spaceId: "col-a", sourceType: "file", title: id,
+      text: `The cache TTL is ${String(ttl)} seconds.`, score: 1, ftsMatch: true, ftsStrong: true, freshness: "pending_index",
+    })
+    const now = "2026-11-01T00:00:00Z"
+    const result = assemble({
+      task, plan: plan({ task, metering: "compact", budgetTokens: 500 }),
+      fresh: [fresh("old", 60), fresh("copy", 60), fresh("current", 120)],
+      times: new Map([["current", { occurred_at: now, modified_at: now }]]),
+      hits: [hit("guide", "Cache configuration for nodes " + Array.from({ length: 200 }, (_, index) => index).join(","))],
+    })
+    expect(result.items.find((item) => item.entry_id === "ent-guide")?.detail).toBe("pointer")
+    expect(countContextTokens(renderCompactContext(result))).toBeLessThanOrEqual(500)
+    const newer = result.items.find((item) => item.entry_id === "old")?.newer_source
+    expect(result.items.find((item) => item.citation_id === newer)?.entry_id).toBe("current")
   })
 
   test("a fresh hit without lexical coverage does not pass the floor", () => {
