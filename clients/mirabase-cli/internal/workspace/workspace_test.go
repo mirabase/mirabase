@@ -3,6 +3,7 @@ package workspace_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,10 +11,12 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/cache"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/workspace"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/test/fakeserver"
 )
@@ -274,5 +277,65 @@ func TestSamePathOnTwoMachinesDoesNotCollide(t *testing.T) {
 	drain(t, w)
 	if got := r.read(t, "/race.txt"); got != "from-b" {
 		t.Fatal(got)
+	}
+}
+
+func TestReadPinsRemoteVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		size       int
+		cacheFirst bool
+	}{
+		{"uncached", 3, false},
+		{"cached", 3, true},
+		{"chunked", workspace.LazyThreshold + 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			ctx := context.Background()
+			put := func(content string) {
+				t.Helper()
+				if _, err := r.c.PutFile(ctx, "s", r.branch, "/a.txt", strings.NewReader(content), int64(len(content)), api.PutOptions{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put("abc" + strings.Repeat("x", tc.size-3))
+			w := r.open(t)
+			defer w.Close()
+			open := func() *workspace.File {
+				t.Helper()
+				f, err := w.Open(ctx, "/a.txt", os.O_RDONLY)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return f
+			}
+			read := func(f *workspace.File, off int64, want string, wantErr error) {
+				t.Helper()
+				b := make([]byte, 3)
+				n, err := f.ReadAt(ctx, b, off)
+				if string(b[:n]) != want || !errors.Is(err, wantErr) {
+					t.Fatalf("read at %d: got %q, %v; want %q, %v", off, b[:n], err, want, wantErr)
+				}
+			}
+			f := open()
+			defer f.Close()
+			if tc.cacheFirst {
+				read(f, 0, "abc", nil)
+			}
+			put("defghi")
+			if tc.cacheFirst {
+				read(f, 0, "abc", nil)
+			} else {
+				read(f, 0, "", syscall.ESTALE)
+			}
+			if tc.size > workspace.LazyThreshold {
+				read(f, cache.ChunkSize, "", syscall.ESTALE)
+			}
+			next := open()
+			defer next.Close()
+			read(next, 0, "def", nil)
+			read(next, 3, "ghi", nil)
+		})
 	}
 }

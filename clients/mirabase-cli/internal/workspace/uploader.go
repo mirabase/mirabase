@@ -52,21 +52,23 @@ func (w *Workspace) pendingLocked(p string) bool {
 	return false
 }
 
-func (w *Workspace) cancelQueuedLocked(i int) {
+func (w *Workspace) cancelQueuedLocked(i int) error {
 	q := w.queue[i]
 	if err := w.j.Cancel(q.Seq); err != nil {
-		logx.Printf("writing the journal failed: %v", err)
+		// The journal will still replay this write. Keep it queued and pinned so a retry can cancel it.
+		return err
 	}
 	if q.SHA256 != "" {
 		w.store.Unpin(q.SHA256)
 	}
 	w.queue = append(w.queue[:i:i], w.queue[i+1:]...)
+	return nil
 }
 
 // coalesceLocked merges op with writes that have not started uploading. An editor saves by writing a temporary file and
 // renaming it over the target; without merging, the temporary file would be uploaded too. It returns the operations to
 // enqueue, possibly none.
-func (w *Workspace) coalesceLocked(op *journal.Op) []*journal.Op {
+func (w *Workspace) coalesceLocked(op *journal.Op) ([]*journal.Op, error) {
 	switch op.Kind {
 	case journal.OpPut, journal.OpSymlink:
 		for i := len(w.queue) - 1; i >= 0; i-- {
@@ -78,7 +80,9 @@ func (w *Workspace) coalesceLocked(op *journal.Op) []*journal.Op {
 				if q.Kind != journal.OpChmod {
 					op.Created = op.Created || q.Created
 				}
-				w.cancelQueuedLocked(i)
+				if err := w.cancelQueuedLocked(i); err != nil {
+					return nil, err
+				}
 				continue
 			}
 			if opTouches(q.Op, op.Path) {
@@ -94,12 +98,13 @@ func (w *Workspace) coalesceLocked(op *journal.Op) []*journal.Op {
 			}
 			if q.Path == op.Path && (q.Kind == journal.OpPut || q.Kind == journal.OpSymlink ||
 				q.Kind == journal.OpChmod || q.Kind == journal.OpMkdir) {
+				if err := w.cancelQueuedLocked(i); err != nil {
+					return nil, err
+				}
 				if q.Kind == journal.OpChmod {
-					w.cancelQueuedLocked(i)
 					continue
 				}
 				created = q.Created
-				w.cancelQueuedLocked(i)
 				break
 			}
 			if opTouches(q.Op, op.Path) {
@@ -107,7 +112,7 @@ func (w *Workspace) coalesceLocked(op *journal.Op) []*journal.Op {
 			}
 		}
 		if created {
-			return nil
+			return nil, nil
 		}
 	case journal.OpChmod:
 		for i := len(w.queue) - 1; i >= 0; i-- {
@@ -118,8 +123,7 @@ func (w *Workspace) coalesceLocked(op *journal.Op) []*journal.Op {
 			if q.Path == op.Path && q.Kind == journal.OpPut {
 				next := *q.Op
 				next.Mode = op.Mode
-				w.cancelQueuedLocked(i)
-				return []*journal.Op{&next}
+				return []*journal.Op{&next}, w.cancelQueuedLocked(i)
 			}
 			if opTouches(q.Op, op.Path) {
 				break
@@ -135,26 +139,27 @@ func (w *Workspace) coalesceLocked(op *journal.Op) []*journal.Op {
 				next := *q.Op
 				next.Path, next.To = op.To, ""
 				next.Created = !op.Replace
-				wasCreated := q.Created
-				w.cancelQueuedLocked(i)
-				if wasCreated {
-					return []*journal.Op{&next}
+				if q.Created {
+					return []*journal.Op{&next}, w.cancelQueuedLocked(i)
 				}
-				return []*journal.Op{{Kind: journal.OpDelete, Path: op.Path}, &next}
+				return []*journal.Op{{Kind: journal.OpDelete, Path: op.Path}, &next}, w.cancelQueuedLocked(i)
 			}
 			if opTouches(q.Op, op.Path) || opTouches(q.Op, op.To) {
 				break
 			}
 		}
 	}
-	return []*journal.Op{op}
+	return []*journal.Op{op}, nil
 }
 
 // enqueueLocked coalesces, journals, updates the in-memory tree and wakes the uploader. If journalling fails the tree
 // is left unchanged and the error goes back to the writer.
 func (w *Workspace) enqueueLocked(op *journal.Op) error {
 	applied := *op
-	ops := w.coalesceLocked(op)
+	ops, err := w.coalesceLocked(op)
+	if err != nil {
+		return fmt.Errorf("write journal: %w", err)
+	}
 	now := time.Now()
 	for _, o := range ops {
 		o.Seq = 0
