@@ -142,6 +142,12 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Fixed
 
+- Relative dates in rendered context and answer evidence stay with their own message, even across gaps in a
+  focused excerpt. Undated messages keep their original wording. Timestamps inside fenced examples stay literal
+  and no longer set the event time shown to the answer model. A fence that is never closed is read as text, so it
+  cannot hide the messages after it.
+- `@mirabase/migrate` keeps the source session when a Zep `items` page names its thread or a later row
+  identifies the Zep thread or Letta agent. Long UTF-8 IDs no longer make the extra metadata invalid.
 - `GET /v2/openapi.yaml` answers 200 again. The developer document was regenerated with the TypeSpec upgrade, but the
   digests the engine checks it against were not, so the route answered 503 `spec_unavailable`. The engine now pins
   `6df9243051dafc38073962660451b556561768344ef821f6eba15b53e4f13b82` (developer document, reported in
@@ -160,10 +166,15 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   the compiler removes duplicate passages and adds a pointer to another file.
 - Compact context packs account for date annotations, evidence masking and edits by retrieval hooks before
   reporting `tokens_used` and deciding what fits in the requested budget.
+- Mounted files keep pending writes retryable after a local journal error, including a full disk during an
+  editor's rename. A read on an old handle returns cached bytes of its original version or `ESTALE` if that version
+  is no longer available.
 - All-in-one image: `docker stop` stops the engine, the model server and PostgreSQL in that order and exits 0. Before,
   the engine never received the stop signal, the container exited 143, and PostgreSQL ran crash recovery on the next
   start. `mcp-stdio` exits 0 after the client closes standard input and stops on `docker stop` while a client is
   connected.
+- Table evidence no longer treats the `B2` in `B2B` or `team_B2` as a cell address. This could return a different
+  row from the one the question named.
 - Inaccessible facts no longer crowd a readable fact out of an entity's details. A full batch of memories
   with other live sources no longer delays retirement of stale memories behind it.
 - All-in-one image: a stop or failure during the first start no longer leaves a volume whose database is never set
@@ -172,6 +183,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   cleanly, and a failed model download says which setting to change.
 - The 0.11.4 all-in-one image was not published: the release scan flagged the database addresses in `start.sh`, which
   are built from passwords generated on the first start. It ships with this release.
+- The TypeScript SDK stops delivering buffered answer events when you call `stream.close()` or abort the request.
+  Previously, `mb.answer.stream()` could still deliver the final answer after cancellation.
 - A branch merge applies a change to `occurred_at` even when the content is identical, so time filters see the
   correction. It keeps the version id and checks the usual conflicts and ownership.
 - Console, Memory page: a search narrows the tab counts, the graph and the table together, so they agree with the
@@ -186,6 +199,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 - Console, memory graph: a Space whose memories have no source file no longer shows "Indexed 0/0".
 - A pending retention sweep leaves restored memories alone. Forgetting one again starts a fresh retention period,
   even if a worker already selected it for erasure.
+- Before indexing, a context pack could mark a value as outdated when it kept an undated copy and dropped
+  a newer one. For current-state questions the compiler now checks the dates of matching copies in the same Space.
 - One memory distillation can no longer hold its place in the queue for hours. With a slow local model, a run could
   last over an hour while other files waited, because each model call kept streaming and no limit covered the whole
   run. A run now stops after `MIRABASE_DISTILL_JOB_TIMEOUT_SECONDS` (default 1800, 0 turns it off), frees its place
@@ -202,8 +217,12 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   never guess, and `models` and `setup-models.sh` do not take over a starter started from another checkout: they would
   restart it with this checkout's settings and files, so they stop and ask for `-p NAME`. `setup-models.sh` also keeps
   the API port the running engine publishes when neither the shell nor `.env` sets `MIRABASE_PORT`.
+- The Python SDK reads every requested byte of a seekable binary stream before uploading it. An early end
+  raises `EOFError` so a truncated write cannot be reported as successful.
 - Request logs show requests from the Go SDK as the `go` client: `detectClient` now recognises its User-Agent,
   `mirabase-go/<version>`, as well as `Go-http-client/`.
+- In the Go SDK, `AnswerStream.Text()` and `Final()` now reflect the event returned by `Next()` even when several
+  events arrive together. Errors follow earlier events. Closing or canceling the stream stops buffered events.
 
 ### Upgrade notes
 
