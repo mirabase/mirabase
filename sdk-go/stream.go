@@ -94,6 +94,9 @@ func (c *Client) AnswerStream(ctx context.Context, question string, params *Answ
 		whole, err := io.ReadAll(io.LimitReader(res.stream, sseMaxEvent+1))
 		res.release()
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			return nil, s.ended(err)
 		}
 		if err := s.queueFinal(whole); err != nil {

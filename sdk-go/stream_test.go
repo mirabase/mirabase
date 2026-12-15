@@ -242,6 +242,51 @@ func TestAnswerStreamJSONFallback(t *testing.T) {
 	}
 }
 
+// cancelBody blocks every read until the request's context ends, as an HTTP body does when the caller cancels.
+type cancelBody struct {
+	ctx     context.Context
+	reading chan struct{}
+}
+
+func (b cancelBody) Read([]byte) (int, error) {
+	select {
+	case b.reading <- struct{}{}:
+	default:
+	}
+	<-b.ctx.Done()
+	return 0, b.ctx.Err()
+}
+
+func (cancelBody) Close() error { return nil }
+
+type jsonCancelTransport struct{ reading chan struct{} }
+
+func (rt jsonCancelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: cancelBody{ctx: req.Context(), reading: rt.reading}, Request: req,
+	}, nil
+}
+
+func TestAnswerStreamJSONFallbackCancelReportsTheContextError(t *testing.T) {
+	reading := make(chan struct{}, 1)
+	c, err := NewClient(WithAPIKey(testKey), WithHTTPClient(&http.Client{Transport: jsonCancelTransport{reading}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-reading
+		cancel()
+	}()
+	stream, err := c.AnswerStream(ctx, "q", nil)
+	var apiErr *Error
+	if stream != nil || !errors.Is(err, context.Canceled) || errors.As(err, &apiErr) {
+		t.Fatalf("stream %v, err %v", stream, err)
+	}
+}
+
 func TestAnswerStreamIdleTimeout(t *testing.T) {
 	f := newFakeServer(t)
 	f.route("POST", "/v2/retrieval/answer", func(w http.ResponseWriter, _ *recorded) {
