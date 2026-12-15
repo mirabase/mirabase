@@ -282,7 +282,7 @@ export async function updateEntryCommand(
       ...(memoryExclude === undefined ? {} : { memoryExclude }),
       ...(replaced === undefined ? {} : { labels: replaced }),
       ...(occurredAt === undefined ? {} : { occurredAt }),
-    })
+    }, retitle ? "with-version" : {})
     if (retitle) {
       await chargeWrite(tx, context.limits, auth, current.space_id)
       await appendReplay(tx, scoped, locked, {
