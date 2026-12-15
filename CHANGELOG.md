@@ -172,6 +172,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   correction. It keeps the version id and checks the usual conflicts and ownership.
 - The Space change feed records one update for changes to an entry’s time, metadata or memory exclusion,
   including same-content writes and time-only branch merges. Unchanged attributes produce no extra event.
+  Such an `update` carries the entry's unchanged `version_id`, so consumers must not skip an `update` for a version
+  they already have.
 - Console, Memory page: a search narrows the tab counts, the graph and the table together, so they agree with the
   "N matching" label, and the graph keeps the names of the matching memories and their sources. Before, the label
   counted matches while the counts and the table still showed every memory, and the graph showed no names at all.

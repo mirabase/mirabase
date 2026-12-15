@@ -15,9 +15,11 @@ import { MetadataSchema, metadataLabels, type EntryMetadata } from "../entries/e
  * Three entry attributes that do not follow versions: when the source occurred, the caller's metadata, and whether the
  * entry takes part in memory distillation.
  *
- * All three write paths accept them (`ingest`, file writes, `PATCH /v2/entries/{id}`) and store the same columns, so
- * the domain writer compares and records them together. Metadata and occurrence time are retrieval filters, so a change triggers one
- * reprojection; a change of `memory_exclude` cleans up existing distilled facts.
+ * All three write paths accept them (`ingest`, file writes, `PATCH /v2/entries/{id}`) and store the same columns.
+ * `storeEntryAttributes` (`entries/entry-attributes.ts`) compares and writes them, and records one `update` change
+ * event for a standalone change (a version write emits its own). Here, `applyEntryAttributes` adds the side effects:
+ * metadata and occurrence time are retrieval filters, so a change triggers one reprojection; a change of
+ * `memory_exclude` cleans up existing distilled facts.
  * Only what is given changes: overwriting an existing file does not clear its metadata.
  */
 export { stampNewEntry, type EntryAttributes } from "../entries/entry-attributes.js"
