@@ -10,7 +10,7 @@ import {
   type AuditEvent, type Entry, type KnowledgeState, type Memory, type MemoryStatus, type Snapshot, type Stats, type TreeItem,
 } from "./space-data.ts"
 import { tallyOf, type Tally } from "./tally.ts"
-import { formatDateTime, useErrorText } from "./ui.tsx"
+import { formatDateTime, StateBlock, useErrorText } from "./ui.tsx"
 import { keptRead, keptWrite } from "./kept.ts"
 import { currentSpaceOf, loadSpaces, onSpaceAccountChange, setCurrentSpace, spaceState, spaceStoreOwner, useSpaces } from "./space-store.ts"
 
@@ -53,14 +53,15 @@ export type Board = {
 /** 看板要的东西一次读齐：Space、Key、最近的审计记录，再读选中那个 Space 的文件、解析状态和记忆。 */
 /**
  * Key 的列表和审计只认团队的 Owner 和 Admin，普通成员读是 403 `forbidden`。看板对他照常显示文件和记忆，
- * 这两样按“没有”算，不让整块看板因此报错。
+ * 这两样按“没有”算，不让整块看板因此报错。其他失败（5xx、429、断网）也不拖垮看板：这一样读不到（`undefined`），
+ * 看板留着上一次读到的，文件和记忆照常读。
  */
-async function adminOnly<T>(load: Promise<Page<T>>): Promise<Page<T>> {
+async function adminOnly<T>(load: Promise<Page<T>>): Promise<Page<T> | undefined> {
   try {
     return await load
   } catch (caught) {
     if (caught instanceof ApiError && caught.status === 403 && caught.code === "forbidden") return { data: [] }
-    throw caught
+    return undefined
   }
 }
 
@@ -130,12 +131,14 @@ export function useBoard(api: Api): Board {
     try {
       const [spaceList, keyPage, eventPage] = await Promise.all([loadSpaces(api, { force: options.force === true }), adminOnly(api.listKeys()), adminOnly(api.auditEvents())])
       if (mine !== generation.current) return
-      const liveKeys = keyPage.data.filter((key) => key.revoked_at === undefined)
-      const allKeys = keyPage.next_cursor === undefined
-      setKeys(liveKeys)
-      setKeysComplete(allKeys)
-      setEvents(eventPage.data)
-      keptExtras = { owner: spaceStoreOwner(), events: eventPage.data, keys: liveKeys, keysComplete: allKeys }
+      if (keyPage !== undefined && eventPage !== undefined) {
+        const liveKeys = keyPage.data.filter((key) => key.revoked_at === undefined)
+        const allKeys = keyPage.next_cursor === undefined
+        setKeys(liveKeys)
+        setKeysComplete(allKeys)
+        setEvents(eventPage.data)
+        keptExtras = { owner: spaceStoreOwner(), events: eventPage.data, keys: liveKeys, keysComplete: allKeys }
+      }
       const space = currentSpaceOf(spaceList, target)
       setSpaceId(space?.id)
       if (space === undefined) {
@@ -492,10 +495,19 @@ export function Detail({ board, selection, onSelect, action, footer }: {
   )
 }
 
-/** 数据面读不到、还在加载、出错，三种情况共用一处说明。 */
+/** 数据面读不到、还在加载、出错，三种情况共用一处说明。出错时带重试：只能刷新整个浏览器太重了。 */
 export function BoardNotice({ board }: { readonly board: Board }) {
   const { t } = useI18n()
-  if (board.error !== "") return <p className="note note-error" role="alert">{board.error}</p>
+  if (board.error !== "") {
+    return (
+      <StateBlock
+        tone="error" title={t("board.error.title")}
+        action={<button type="button" className="button button-primary" onClick={board.reload}>{t("common.retry")}</button>}
+      >
+        {board.error}
+      </StateBlock>
+    )
+  }
   if (board.denied) return <p className="note note-warning" role="status">{t("board.denied")}</p>
   return null
 }

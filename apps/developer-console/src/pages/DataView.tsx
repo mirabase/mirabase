@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { edition } from "#edition"
+import { SpaceNotice } from "../space-notice.tsx"
+import { useSpaces } from "../space-store.ts"
 import { ConfirmPanel, DataActionsContext, NoticeBar, ProgressNote, useCapabilities, type Notice } from "../actions.tsx"
 import { SNAPSHOT_BATCH, type Api, type ListKind } from "../api.ts"
 import { BoardNotice, Detail, kindLabel, StateMeter, StatusChip, useBoard, type Board, type Selection } from "../board.tsx"
@@ -639,6 +641,9 @@ export function LensBody({ lens, board, selection, onSelect, withTable = false }
   const { t } = useI18n()
   const { snapshot } = board
   if (board.loading) return <p className="muted board-empty" role="status">{t("common.loading")}</p>
+  // A failed read is drawn by `BoardNotice` with its retry, an account without a Space by `SpaceNotice`: an empty Space
+  // beside either would say the files are gone, or invite an upload that has nowhere to go.
+  if ((board.error !== "" || board.space === undefined) && snapshot.entries.length === 0 && snapshot.memories.length === 0) return null
   if (snapshot.entries.length === 0 && snapshot.memories.length === 0) return <LensEmpty lens={lens} denied={board.denied} />
   if (lens === "files") return <FilesTable board={board} selection={selection} onSelect={onSelect} />
   return <MemoryGraph board={board} selection={selection} onSelect={onSelect} withTable={withTable} />
@@ -842,6 +847,7 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
   const { l } = useLayerText()
   const features = useFeatures(api)
   const board = useBoard(api)
+  const shared = useSpaces(api)
   // `?select=memory:<id>` (or `file:<id>`) opens that record's card: links from the Overview's activity and graph land
   // here, and the card that is open stays in the address, so Back returns to it.
   const [selection, setSelectionState] = useState<Selection | undefined>(() => parseRecordParam(readParam("select")))
@@ -925,6 +931,7 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
           : undefined}
       />
       <BoardNotice board={board} />
+      {!board.loading && board.error === "" && <SpaceNotice api={api} shared={shared} />}
       {filesLens && (
         <div className="segments view-tabs" role="tablist" aria-label={t("files.views")}>
           {(["files", "trash"] as const).map((item) => (
