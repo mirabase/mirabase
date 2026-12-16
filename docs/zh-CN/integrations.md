@@ -49,13 +49,22 @@ pip install mirabase-crewai
 - TypeScript 包需要 Node.js 22 或更新版本。Python 包需要 Python 3.11 或更新版本，`mirabase-crewai` 需要 3.11 至 3.13。
 - `mirabase-google-adk` 与其他包一起测试，但暂不随版本发布；从 [integrations/python/google-adk](../../integrations/python/google-adk/README.md) 构建。
 
-同一目录还有两个工具。`@mirabase/mcp` 把 Mirabase 添加到本机的 Agent 客户端，见 [本机的所有客户端](../mcp.md#all-clients-on-this-machine)。`@mirabase/migrate` 读取你从其他记忆服务导出并保存在本地的 JSON 文件，把其中的记忆、对话和文本写入 Mirabase：默认只列出计划、不发送任何内容，重复运行不会重复写入。用 `npx @mirabase/migrate <来源> <文件.json>` 运行，需要 Node.js 22 或更新版本；支持的文件格式见 [integrations/migrate](../../integrations/migrate/README.md)。
+同一目录还有两个工具。`@mirabase/mcp` 把 Mirabase 添加到本机的 Agent 客户端，见 [本机的所有客户端](../mcp.md#all-clients-on-this-machine)。
+
+`@mirabase/migrate` 从本地导出的 JSON 文件中导入记忆、对话和文本。使用 Node.js 22 或更新版本，
+运行 `npx @mirabase/migrate <来源> <文件.json>` 可在本机预览计划，不会发送数据。加上 `--apply` 后，
+命令会在本地保存进度，下次运行时跳过已完成的项目。如果无法保存进度，导入会停止。
+参见[支持的文件格式和恢复导入的方法](../../integrations/migrate/README.md)。
+
+请将每份导出文件保存为 UTF-8 编码的 JSON。只要有一份文件的 UTF-8 编码或 JSON 语法有误，命令行工具就会指出文件名并停止，不会发送任何数据。
 
 Zep 和 Letta 消息列表优先使用导出数据里的线程或智能体 ID。如果之前按文件名导入过会话，请先核对旧会话，再决定是否按更正后的 ID 重新导入。
 
 ## 连接
 
 所有示例都从 `MIRABASE_API_KEY` 读取 Key。
+
+在脚本里调用 `@mirabase/migrate` 时，如果 `--api-url`、`--state` 等可选参数的值为空，请省略该参数。命令遇到空白值会在发送数据前停止。
 
 <!-- switch:hosted -->
 **托管（Mirabase Cloud）**
@@ -205,3 +214,4 @@ result = Runner.run_sync(agent, "What did we decide?", session=MirabaseSession(m
 - [SDK](../sdks.md)：集成所基于的客户端。
 - [MCP](../mcp.md)：不使用框架时，让 Agent 通过 MCP 使用同样的工具。
 - [核心概念](concepts.md)：Space、文件、版本和记忆。
+- 用 `--json` [预览记忆迁移](../../integrations/migrate/README.md)。在 `summary.owners` 核对每位用户计划写入的条数，在 `summary.skipped` 核对跳过的条数，包括 Mem0 图关系。
