@@ -228,6 +228,50 @@ test("the browser's Back and Forward ask first too: No restores the address and 
   }
 })
 
+test("refusing Forward leaves the history as it was: no extra entry, and Forward then Yes still lands where it pointed", async () => {
+  let dirty = false
+  const unsaved = await server.ssrLoadModule("/src/unsaved.ts") as typeof import("./unsaved.ts")
+  function Page() {
+    unsaved.useUnsavedWork(dirty, "unsaved text")
+    return null
+  }
+  history.replaceState(null, "", "/files")
+  const stop = nav.watchHistory()
+  let heard = 0
+  const hear = () => { heard += 1 }
+  try {
+    nav.navigateTo("/memory")
+    history.back()
+    await historySettled()
+    assert.equal(location.pathname, "/files")
+    const length = history.length
+    dirty = true
+    await mount("en", createElement(Page))
+    window.addEventListener("popstate", hear)
+    const asked = answerConfirm(false)
+    history.forward()
+    await historySettled()
+    assert.equal(asked.length, 1)
+    assert.equal(location.pathname, "/files", "the address went back to the page that is still there")
+    assert.equal(history.length, length, "refusing added no history entry")
+    assert.equal(heard, 0, "the page never heard of the refused move, nor of the way back")
+    const again = answerConfirm(true)
+    history.forward()
+    await historySettled()
+    assert.equal(again.length, 1)
+    assert.equal(location.pathname, "/memory", "Forward still points where it did")
+    assert.equal(history.length, length)
+  } finally {
+    window.removeEventListener("popstate", hear)
+    stop()
+  }
+})
+
+/** Back, Forward and `history.go` finish later, as in a browser. */
+async function historySettled(): Promise<void> {
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30) }) })
+}
+
 test("a link to the page you are on is not a way out: it does not ask, even with unsaved text", async () => {
   const host = await openEditor(() => undefined)
   await type(host.querySelector("textarea") as unknown as HTMLTextAreaElement, "changed")

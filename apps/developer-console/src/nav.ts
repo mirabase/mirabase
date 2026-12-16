@@ -21,13 +21,28 @@ export function revealCurrent(nav: HTMLElement): void {
   })
 }
 
-/** The address the console last accepted: where it goes back to when the browser's Back or Forward is refused. */
-let accepted = { path: "", full: "" }
+/**
+ * The address the console last accepted: where it goes back to when the browser's Back or Forward is refused. `index`
+ * is its place in the tab's history, kept in `history.state` by `pushAddress`, so a refusal can step back to it.
+ */
+let accepted: { path: string; full: string; index: number | undefined } = { path: "", full: "", index: undefined }
 let announcing = false
+/** Set while the console steps back to the accepted entry after a refusal: that step's `popstate` is its own. */
+let restoring = false
+
+function indexOf(state: unknown): number | undefined {
+  const index = (state as { idx?: unknown } | null)?.idx
+  return typeof index === "number" ? index : undefined
+}
+
+/** Adds a history entry for the console's own move, numbered one after the current entry. */
+export function pushAddress(href: string): void {
+  history.pushState({ idx: (indexOf(history.state) ?? 0) + 1 }, "", href)
+}
 
 /** Remembers the address as the page the console is showing (also after a parameter was written in place). */
 export function acceptAddress(): void {
-  accepted = { path: location.pathname, full: `${location.pathname}${location.search}` }
+  accepted = { path: location.pathname, full: `${location.pathname}${location.search}`, index: indexOf(history.state) }
 }
 
 /** Tells the console that the address changed: the router and the pages read it again. For the console's own moves only. */
@@ -46,12 +61,26 @@ export function announceNavigation(): void {
  * back to the page that is still there and nothing else hears of it. Heard first (capture). Returns the stop function.
  */
 export function watchHistory(): () => void {
+  if (history.state === null) history.replaceState({ idx: 0 }, "", `${location.pathname}${location.search}${location.hash}`)
   acceptAddress()
+  restoring = false
   const onPop = (event: Event) => {
     if (announcing) return
+    if (restoring) {
+      restoring = false
+      event.stopImmediatePropagation()
+      return
+    }
     if (location.pathname !== accepted.path && leaveBlocked()) {
       event.stopImmediatePropagation()
-      history.pushState(null, "", accepted.full)
+      const here = indexOf(history.state)
+      // Step back over exactly the entries the browser moved, so Back and Forward still point where they did.
+      if (accepted.index !== undefined && here !== undefined && here !== accepted.index) {
+        restoring = true
+        history.go(accepted.index - here)
+      } else {
+        pushAddress(accepted.full)
+      }
       return
     }
     acceptAddress()
@@ -67,7 +96,7 @@ export function watchHistory(): () => void {
  */
 export function navigateTo(href: string): boolean {
   if (new URL(href, location.href).pathname !== location.pathname && leaveBlocked()) return false
-  history.pushState(null, "", href)
+  pushAddress(href)
   announceNavigation()
   return true
 }

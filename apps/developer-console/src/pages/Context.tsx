@@ -85,7 +85,7 @@ export function InspectResult({ pack, onTrace }: { readonly pack: ContextPack; r
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || onTrace === undefined) return
             event.preventDefault()
-            history.replaceState(null, "", trace)
+            history.replaceState(history.state, "", trace)
             onTrace()
           }}
         >
