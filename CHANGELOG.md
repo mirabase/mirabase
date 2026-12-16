@@ -72,6 +72,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   `mirabase connect deepseek-harness` add it to `~/.dsh/cordis.patch.yml` between marker comments, which every dsh
   profile reads. The key comes from the environment or `~/.dsh/.env`, never from the file. The skills install into
   `~/.agents/skills`; the plugin's hooks do not run in dsh. See [DeepSeek Harness](docs/mcp.md#deepseek-harness).
+- `plans` on the billing price sheet (`GET /v2/billing/balance`, Mirabase Cloud only): the monthly subscription plans
+  on sale, each with `id`, `tokens_per_month`, `price_minor`, `currency` and `interval` (`month`).
 
 ### Changed
 
@@ -140,26 +142,46 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   button switches between dark and light and remembers the choice; the memory graph and the footer redraw in the new
   colours.
 
+### Deprecated
+
+- `packs` on the billing price sheet: token packs are no longer sold, so Mirabase Cloud returns it empty. Read
+  `plans`.
+
 ### Fixed
 
+- One-machine stack (`docker-compose.yml`): every file write could fail with `500 internal_error` on a disk with less
+  than about 90 GB free. The object store (SeaweedFS) used 30 GB volumes and allowed free disk ÷ 30 GB of them, and
+  its own metadata took them about a minute after the first start; a write after that found no volume
+  (`failed to find writable volumes` in `docker compose logs objects`). It now uses 1 GiB volumes. A stack in that
+  state recovers once the object store restarts with the new setting (`docker compose up -d --wait`); stored files
+  are kept.
 - Relative dates in rendered context and answer evidence stay with their own message, even across gaps in a
   focused excerpt. Undated messages keep their original wording. Timestamps inside fenced examples stay literal
   and no longer set the event time shown to the answer model. A fence that is never closed is read as text, so it
   cannot hide the messages after it.
+- `@mirabase/migrate` keeps the source session when a Zep `items` page names its thread or a later row
+  identifies the Zep thread or Letta agent. Long UTF-8 IDs no longer make the extra metadata invalid.
 - `GET /v2/openapi.yaml` answers 200 again. The developer document was regenerated with the TypeSpec upgrade, but the
   digests the engine checks it against were not, so the route answered 503 `spec_unavailable`. The engine now pins
-  `6df9243051dafc38073962660451b556561768344ef821f6eba15b53e4f13b82` (developer document, reported in
-  `/.well-known/mirabase`) and `4817e57cb4271bacac23d029f9152c42b69c107b24a15283a293d15b33d2265b` (the document the route
+  `975d6d07704ae7ff8e996850130079f3e064710e30906cbbc5c3069c15ed30bc` (developer document, reported in
+  `/.well-known/mirabase`) and `7965a1ab4f7d8d191d821a57355d760a8301242b1e4d3590da9fc6440fd5ea76` (the document the route
   serves), and a test pins both to the committed files. The CLI's generated API types follow the same document
   (`actor_display_name` on branch changes).
 - In the developer and object-store test stacks, HTTPS health checks no longer leave defunct `ssl_client`
   processes in the SeaweedFS container.
+- File batches bind the idempotency key before the first write. A different batch reusing that key now
+  conflicts before it can write any files. During a rolling upgrade, route batches and retries to upgraded
+  instances to avoid retry errors on older ones. After a rollback, resend unfinished batches with a new key.
+  See [API](docs/api.md).
 - Multi-part tasks can reserve room for distinct evidence in the knowledge budget. Coverage and selection
   reasons now distinguish passages within a file and reflect what survives the final retrieval hooks.
 - In a compact context pack, an old value’s `newer_source` now points to the newer evidence even when
   the compiler removes duplicate passages and adds a pointer to another file.
 - Compact context packs account for date annotations, evidence masking and edits by retrieval hooks before
   reporting `tokens_used` and deciding what fits in the requested budget.
+- Mounted files keep pending writes retryable after a local journal error, including a full disk during an
+  editor's rename. A read on an old handle returns cached bytes of its original version or `ESTALE` if that version
+  is no longer available.
 - All-in-one image: `docker stop` stops the engine, the model server and PostgreSQL in that order and exits 0. Before,
   the engine never received the stop signal, the container exited 143, and PostgreSQL ran crash recovery on the next
   start. `mcp-stdio` exits 0 after the client closes standard input and stops on `docker stop` while a client is
@@ -178,11 +200,17 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   Previously, `mb.answer.stream()` could still deliver the final answer after cancellation.
 - A branch merge applies a change to `occurred_at` even when the content is identical, so time filters see the
   correction. It keeps the version id and checks the usual conflicts and ownership.
+- The Space change feed records one update for changes to an entry’s time, metadata or memory exclusion,
+  including same-content writes and time-only branch merges. Unchanged attributes produce no extra event.
+  Such an `update` carries the entry's unchanged `version_id`, so consumers must not skip an `update` for a version
+  they already have.
 - Console, Memory page: a search narrows the tab counts, the graph and the table together, so they agree with the
   "N matching" label, and the graph keeps the names of the matching memories and their sources. Before, the label
   counted matches while the counts and the table still showed every memory, and the graph showed no names at all.
 - Overlapping extraction windows keep facts that differ by a sign, currency or other meaningful punctuation
   separate. A relation to one of those facts keeps the right endpoint.
+- Cancelling an unfinished version now catches the next processing job even if a worker finishes the previous
+  step during cancellation. A queued publish cannot make a cancelled version searchable.
 - Console, Files page: when every source is indexed and only background steps are still running, the progress line
   says "2 of 2 sources indexed · background processing still running for 2", plus the number of failed sources if
   any, instead of "Processing 2 of 2 sources" with Queued 0 and Ready 0 beside rows that read Indexed. That bucket is labelled
@@ -202,6 +230,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   choose a model size.
 - Naming `/a/README.md` in a context task no longer gives every other `README.md` the same file boost, even
   when the planner suggests the bare name. A missing path gives no file that boost.
+- Kubernetes offline backups and restores now verify that all API and worker pods have stopped. If a replacement
+  may be incomplete, restore leaves the engine stopped and reports the recovery backup and replica counts.
 - `self-host.sh agent`, `console`, `doctor`, `models` and `reindex`, and `setup-models.sh`, find the stack when it
   runs under another Compose project name: when exactly one Mirabase stack is running, they use it and its published
   port and say so. `-p NAME` still picks one, and two or more running stacks need it. `up`, `backup` and `restore`
