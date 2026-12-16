@@ -27,6 +27,8 @@ import { formatBytes } from "./snippets.ts"
 import { ErrorNote, formatDateTime, useErrorText } from "./ui.tsx"
 import type { Transport } from "./upload.ts"
 
+const numberLocale = (language: string): string => (language === "zh" ? "zh-CN" : "en-US")
+
 const FAMILY: Readonly<Partial<Record<PreviewKind, string>>> = { image: "image/", pdf: "application/pdf", audio: "audio/", video: "video/" }
 
 /** Why a read failed, in words, with the way out: retry, wait for processing, or close. */
@@ -57,7 +59,7 @@ function ExtractedText({ transport, entry, version, onGone }: {
   readonly version: string | undefined
   readonly onGone: () => void
 }) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const [data, setData] = useState<{ readonly text: string; readonly shown: number; readonly total: number; readonly next?: number } | undefined>(undefined)
   const [error, setError] = useState<unknown>(undefined)
   const [busy, setBusy] = useState(false)
@@ -98,7 +100,7 @@ function ExtractedText({ transport, entry, version, onGone }: {
     <div className="stack">
       <pre className="md-pre preview-text" tabIndex={0}>{data.text}</pre>
       <div className="row">
-        <span className="small muted" role="status">{t("preview.window", { shown: data.shown.toLocaleString("en-US"), total: data.total.toLocaleString("en-US") })}</span>
+        <span className="small muted" role="status">{t("preview.window", { shown: data.shown.toLocaleString(numberLocale(language)), total: data.total.toLocaleString(numberLocale(language)) })}</span>
         {data.next !== undefined && <button type="button" className="button button-small button-quiet" disabled={busy} onClick={() => { void more() }}>{t("preview.more")}</button>}
       </div>
     </div>
@@ -351,7 +353,7 @@ export function FilePreview({ api, entry, version, onVersion, onClose }: {
   const download = async () => {
     setNote("")
     const size = entry.file?.size ?? 0
-    const tooLarge = () => { setNote(t("preview.tooLarge", { size: formatBytes(size), limit: formatBytes(PREVIEW_DOWNLOAD_MAX_BYTES) })) }
+    const tooLarge = () => { setNote(t("preview.downloadTooLarge", { size: formatBytes(size), limit: formatBytes(PREVIEW_DOWNLOAD_MAX_BYTES) })) }
     if (size > PREVIEW_DOWNLOAD_MAX_BYTES) { tooLarge(); return }
     try {
       const cached = read.current?.key === readKey ? read.current.bytes : undefined
