@@ -145,14 +145,14 @@ const VERSIONS = [
 type Call = { readonly method: string; readonly path: string; readonly search: string }
 
 /** One Space with `docs`; `answer` sees the content, versions and diff reads first and may answer them. */
-function backend(answer: (url: URL) => Response | undefined = () => undefined, options: { readonly dossier?: boolean } = {}) {
+function backend(answer: (url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined, options: { readonly dossier?: boolean } = {}) {
   const calls: Call[] = []
   const docs = Object.values(DOCS)
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input))
     const method = (init?.method ?? "GET").toUpperCase()
     calls.push({ method, path: url.pathname, search: url.search })
-    const own = answer(url)
+    const own = await answer(url)
     if (own !== undefined) return own
     const route = `${method} ${url.pathname}`
     if (route === "GET /v2/spaces") return json({ data: [SPACE] })
@@ -265,6 +265,37 @@ test("A 3 MiB text file is read as extracted text in windows; Show more asks fro
   assert.ok(calls.some((call) => call.search.includes("offset=100000")))
   assert.match(text(host), /150,000 of 150,000 characters shown/u)
   assert.equal(hasButton(host, "Show more"), false)
+})
+
+test("A Show more still in flight when processing moves on does not overwrite the reloaded window", async () => {
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  let reads = 0
+  const { api } = backend(async (url) => {
+    if (url.searchParams.get("view") !== "text") return undefined
+    if (Number(url.searchParams.get("offset")) > 0) {
+      await gate
+      return textWindow(url, "stale tail", { offset: 100000, returned_chars: 10, total_chars: 100010, truncated: false })
+    }
+    reads += 1
+    return reads === 1
+      ? textWindow(url, "old window ", { offset: 0, returned_chars: 100000, total_chars: 150000, truncated: true, next_offset: 100000 })
+      : textWindow(url, "fresh window", { offset: 0, returned_chars: 12, total_chars: 12, truncated: false })
+  })
+  const doc = DOCS.bigtxt as Doc
+  const host = await showFile(doc, api)
+  await until("first window", () => text(host).includes("old window"))
+  await click(button(host, "Show more"))
+  await act(async () => {
+    root?.render(withLanguage("en", createElement(pages.FilePreview, {
+      api, entry: entryFor({ ...doc, state: "readable" }), version: undefined, onVersion: () => undefined, onClose: () => undefined,
+    })))
+  })
+  await until("reloaded window", () => text(host).includes("fresh window"))
+  await act(async () => { release(); await pause(100) })
+  assert.ok(text(host).includes("fresh window"))
+  assert.equal(text(host).includes("stale tail"), false)
+  assert.equal(text(host).includes("old window"), false)
 })
 
 test("PDF: a titled frame on a blob, a link that opens it in a tab, and its text on request", async () => {

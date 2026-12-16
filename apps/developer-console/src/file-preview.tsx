@@ -62,29 +62,33 @@ function ExtractedText({ transport, entry, version, onGone }: {
   const [error, setError] = useState<unknown>(undefined)
   const [busy, setBusy] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const alive = useRef(true)
+  const current = useRef<AbortController | undefined>(undefined)
   useEffect(() => {
     const controller = new AbortController()
-    alive.current = true
+    current.current = controller
     setData(undefined)
     setError(undefined)
+    setBusy(false)
     readTextWindow(transport, entry.id, version, 0, controller.signal).then(
       (window) => { if (!controller.signal.aborted) setData(window) },
       (caught: unknown) => { if (!controller.signal.aborted) setError(caught) },
     )
-    return () => { alive.current = false; controller.abort() }
+    return () => { controller.abort() }
     // The state is read again when processing moves on: a file that was not ready then may be now.
   }, [transport, entry.id, entry.knowledge.state, version, attempt])
   const more = async () => {
-    if (data?.next === undefined || busy) return
+    const signal = current.current?.signal
+    if (data?.next === undefined || busy || signal === undefined) return
     setBusy(true)
     try {
-      const window: TextWindow = await readTextWindow(transport, entry.id, version, data.next)
-      if (alive.current) setData({ text: data.text + window.text, shown: data.shown + window.shown, total: window.total, ...(window.next === undefined ? {} : { next: window.next }) })
+      const window: TextWindow = await readTextWindow(transport, entry.id, version, data.next, signal)
+      if (!signal.aborted) {
+        setData((now) => now && { text: now.text + window.text, shown: now.shown + window.shown, total: window.total, ...(window.next === undefined ? {} : { next: window.next }) })
+      }
     } catch (caught) {
-      if (alive.current) setError(caught)
+      if (!signal.aborted) setError(caught)
     } finally {
-      if (alive.current) setBusy(false)
+      if (!signal.aborted) setBusy(false)
     }
   }
   if (error !== undefined) return <ReadError error={error} retry={() => { setAttempt((current) => current + 1) }} onGone={onGone} />
