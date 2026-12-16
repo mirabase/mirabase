@@ -49,13 +49,22 @@ pip install mirabase-crewai
 - The TypeScript packages need Node.js 22 or newer. The Python packages need Python 3.11 or newer, and `mirabase-crewai` needs 3.11 to 3.13.
 - `mirabase-google-adk` is tested with the others but held back from releases; build it from [integrations/python/google-adk](../integrations/python/google-adk/README.md).
 
-Two more tools are in the same folder. `@mirabase/mcp` adds Mirabase to the agent hosts on a machine; see [All clients on this machine](mcp.md#all-clients-on-this-machine). `@mirabase/migrate` reads JSON files you exported from another memory service and saved on disk, and writes their memories, conversations and texts to Mirabase: by default it only prints the plan and sends nothing, and running it again does not write anything twice. Run it with `npx @mirabase/migrate <source> <file.json>`; it needs Node.js 22 or newer, and [integrations/migrate](../integrations/migrate/README.md) lists the file formats it reads.
+Two more tools are in the same folder. `@mirabase/mcp` adds Mirabase to the agent hosts on a machine. See [All clients on this machine](mcp.md#all-clients-on-this-machine).
+
+`@mirabase/migrate` imports memories, conversations and texts from local JSON exports. With Node.js 22 or newer, run
+`npx @mirabase/migrate <source> <file.json>` to preview the plan without sending any data. With `--apply`, the command
+saves progress locally so it can skip completed items on the next run. If it cannot save progress, it stops.
+See [the supported formats and how to resume an import](../integrations/migrate/README.md).
+
+Save each export as UTF-8 JSON. If any file contains invalid UTF-8 or JSON syntax, the CLI names the file and stops before sending any data.
 
 Zep and Letta message lists use the thread or agent ID when available. If you previously imported a conversation under a file name, check that session before importing it again under the corrected ID.
 
 ## Connect
 
 Every example reads the key from `MIRABASE_API_KEY`.
+
+When scripting `@mirabase/migrate`, omit optional flags such as `--api-url` and `--state` if their values are empty. The command rejects blank values before sending data.
 
 <!-- switch:hosted -->
 **Hosted (Mirabase Cloud)**
@@ -205,3 +214,4 @@ result = Runner.run_sync(agent, "What did we decide?", session=MirabaseSession(m
 - [SDKs](sdks.md): the clients the integrations build on.
 - [MCP](mcp.md): the same tools for an agent, without a framework.
 - [Concepts](concepts.md): Spaces, files, versions and memory.
+- [Preview a memory import](../integrations/migrate/README.md) with `--json`. Check `summary.owners` for planned items per owner and `summary.skipped` for excluded items, including Mem0 graph relations.
