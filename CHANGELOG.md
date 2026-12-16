@@ -151,24 +151,41 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 - `@mirabase/migrate` stops before writing when two Letta blocks in the same import would write different
   contents to the same file. Previously the second write replaced the first and both counted as successful.
+- One-machine stack (`docker-compose.yml`): every file write could fail with `500 internal_error` on a disk with less
+  than about 90 GB free. The object store (SeaweedFS) used 30 GB volumes and allowed free disk ÷ 30 GB of them, and
+  its own metadata took them about a minute after the first start; a write after that found no volume
+  (`failed to find writable volumes` in `docker compose logs objects`). It now uses 1 GiB volumes. A stack in that
+  state recovers once the object store restarts with the new setting (`docker compose up -d --wait`); stored files
+  are kept.
 - Relative dates in rendered context and answer evidence stay with their own message, even across gaps in a
   focused excerpt. Undated messages keep their original wording. Timestamps inside fenced examples stay literal
   and no longer set the event time shown to the answer model. A fence that is never closed is read as text, so it
   cannot hide the messages after it.
+- `@mirabase/migrate` checks the state file before sending data and stops if it cannot save progress. It no
+  longer overwrites an unrelated file named after the state file with a `.tmp` suffix. Invalid UTF-8 or JSON
+  syntax in a state file stops the import and leaves the file untouched.
 - `@mirabase/migrate` keeps the source session when a Zep `items` page names its thread or a later row
   identifies the Zep thread or Letta agent. Long UTF-8 IDs no longer make the extra metadata invalid.
+- `@mirabase/migrate` now rejects invalid UTF-8 in JSON exports before writing any items. It accepts a leading
+  UTF-8 byte order mark and reports JSON syntax errors without printing excerpts from the export.
 - `GET /v2/openapi.yaml` answers 200 again. The developer document was regenerated with the TypeSpec upgrade, but the
   digests the engine checks it against were not, so the route answered 503 `spec_unavailable`. The engine now pins
   `975d6d07704ae7ff8e996850130079f3e064710e30906cbbc5c3069c15ed30bc` (developer document, reported in
   `/.well-known/mirabase`) and `7965a1ab4f7d8d191d821a57355d760a8301242b1e4d3590da9fc6440fd5ea76` (the document the route
   serves), and a test pins both to the committed files. The CLI's generated API types follow the same document
   (`actor_display_name` on branch changes).
+- `@mirabase/migrate` reports numeric totals for all owner IDs, including `constructor` and `__proto__`,
+  and counts skipped entries in Mem0 `relations` arrays across files.
 - In the developer and object-store test stacks, HTTPS health checks no longer leave defunct `ssl_client`
   processes in the SeaweedFS container.
+- `@mirabase/migrate` rejects blank option values and a misplaced `-h` before it sends data. Previously
+  `--state ""` could fail to save progress after the import had already written items.
 - File batches bind the idempotency key before the first write. A different batch reusing that key now
   conflicts before it can write any files. During a rolling upgrade, route batches and retries to upgraded
   instances to avoid retry errors on older ones. After a rollback, resend unfinished batches with a new key.
   See [API](docs/api.md).
+- `@mirabase/migrate` skips expired memories when Mem0's TypeScript SDK exports the expiration date
+  in `metadata.expiration_date`. Memories remain eligible through that day in UTC.
 - Multi-part tasks can reserve room for distinct evidence in the knowledge budget. Coverage and selection
   reasons now distinguish passages within a file and reflect what survives the final retrieval hooks.
 - In a compact context pack, an old value’s `newer_source` now points to the newer evidence even when
