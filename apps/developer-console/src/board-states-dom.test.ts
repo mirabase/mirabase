@@ -94,6 +94,7 @@ type Options = {
   /** Answers per route, first match wins; a number is the status of an error reply. Read once per request. */
   readonly failing?: { [route: string]: number }
   readonly spacesFailOnce?: boolean
+  readonly client?: typeof createApi
 }
 
 function fakeBackend(options: Options = {}) {
@@ -118,7 +119,7 @@ function fakeBackend(options: Options = {}) {
     if (/^GET \/v2\/entries\/[^/]+\/processing$/u.test(route)) return json({ entry_id: "ent_a", version_id: "v", status: "published", knowledge_state: "indexed" })
     return json({ error: { code: "not_found", message: route } }, 404)
   }
-  return { api: createApi("https://api.test", fetchImpl), requests, failing }
+  return { api: (options.client ?? createApi)("https://api.test", fetchImpl), requests, failing }
 }
 
 test("one failing audit or key read does not stop the Files page from reading the files", async () => {
@@ -126,6 +127,27 @@ test("one failing audit or key read does not stop the Files page from reading th
   const host = await mount("en", pages.DataView, { api, lens: "files" })
   await until("files table", () => host.querySelector('input[aria-label="Select a.md"]') !== null)
   assert.equal(host.querySelector('[role="alert"]'), null)
+})
+
+test("a failed key or audit read is said, not drawn as no keys and no activity", async () => {
+  const { api } = fakeBackend({ failing: { "GET /v2/api-keys": 500 } })
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("files table", () => host.querySelector('input[aria-label="Select a.md"]') !== null)
+  assert.match(text(host), /Keys and recent activity could not be read/u)
+  const healthy = fakeBackend()
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+  resetSpaceStore()
+  const again = await mount("en", pages.DataView, { api: healthy.api, lens: "files" })
+  await until("files table", () => again.querySelector('input[aria-label="Select a.md"]') !== null)
+  assert.doesNotMatch(text(again), /could not be read/u)
+})
+
+test("an expired session on the key read is an error, not an empty list", async () => {
+  // The page tells `ApiError` apart with `instanceof`, so the client has to come from the same module graph as the page.
+  const { createApi: pageApi } = await server.ssrLoadModule("/src/api.ts") as { createApi: typeof createApi }
+  const { api } = fakeBackend({ failing: { "GET /v2/api-keys": 401 }, client: pageApi })
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("error", () => host.querySelector('[role="alert"]') !== null)
 })
 
 test("a failed read of the files says so with a Try again button instead of drawing an empty Space", async () => {

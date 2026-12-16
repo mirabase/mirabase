@@ -7,6 +7,7 @@ import FooterDither from "./FooterDither.tsx"
 import { ConsoleLockup } from "./product-lockup.tsx"
 import { PANEL_ICONS, pixelIconPath, sectionIconPath, type PanelIconName, type SectionIconName } from "./section-icons.ts"
 import { privacyUrlFor } from "./signup-agreement.ts"
+import { leaveBlocked } from "./unsaved.ts"
 
 const PRIVACY_URL_CONFIGURED = import.meta.env.VITE_MIRABASE_PRIVACY_URL as string | undefined
 const DOCS_ORIGIN = (import.meta.env.VITE_MIRABASE_DOCS_ORIGIN as string | undefined ?? "https://mirabase.io").replace(/(?<!\/)\/+$/u, "")
@@ -498,6 +499,7 @@ export function Topbar({ nav, command }: { readonly nav?: TopbarNav | undefined;
         onClick={(event) => {
           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
           event.preventDefault()
+          if (leaveBlocked()) return
           if (location.pathname !== "/" || location.search !== "") history.pushState(null, "", "/")
           dispatchEvent(new PopStateEvent("popstate"))
           scrollTo(0, 0)

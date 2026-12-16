@@ -225,3 +225,20 @@ test("the memory card of the Memory page carries the actions; a card without a p
   await act(async () => { root?.render(withLanguage("en", createElement(Detail, { board, selection, onSelect: () => undefined }))) })
   assert.equal(buttons(host, "Confirm").length, 0)
 })
+
+test("Esc in the Correct field closes only the form: the card stays open and the typed text is dropped", async () => {
+  const { api } = fakeBackend()
+  const board = { api, space: SPACE, snapshot: { tree: [], entries: [], memories: [memory("mem_1", "confirmed")], more: {}, truncated: false }, refreshMemories: () => undefined }
+  const host = document.getElementById("root") as unknown as HTMLElement
+  root = createRoot(host)
+  const selected: unknown[] = []
+  await act(async () => { root?.render(withLanguage("en", createElement(Detail, { board, selection: { kind: "memory", id: "mem_1" }, onSelect: (value: unknown) => { selected.push(value) }, notify: () => undefined }))) })
+  await click(button(host, "Correct"))
+  const field = host.querySelector("textarea") as unknown as HTMLTextAreaElement
+  assert.ok(field)
+  const event = new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+  await act(async () => { field.dispatchEvent(event as unknown as Event) })
+  assert.deepEqual(selected, [], "the card was not closed")
+  assert.equal(host.querySelector("textarea"), null, "the form closed")
+  assert.equal(buttons(host, "Correct").length, 1)
+})

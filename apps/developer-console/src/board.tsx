@@ -33,6 +33,8 @@ export type Board = {
   readonly keys: readonly ApiKey[]
   /** The first page was the whole key list: `keys` is every live key, not the first of more. */
   readonly keysComplete: boolean
+  /** The last read of the keys or the audit events failed (not a 403): `keys` and `events` are what was read before, or empty. */
+  readonly extrasUnread: boolean
   readonly loading: boolean
   readonly error: string
   /** 服务端还不让登录会话读数据面：三种视图都是空的，要说清楚原因，而不是显示“没有文件”。 */
@@ -54,14 +56,16 @@ export type Board = {
 /** 看板要的东西一次读齐：Space、Key、最近的审计记录，再读选中那个 Space 的文件、解析状态和记忆。 */
 /**
  * Key 的列表和审计只认团队的 Owner 和 Admin，普通成员读是 403 `forbidden`。看板对他照常显示文件和记忆，
- * 这两样按“没有”算，不让整块看板因此报错。其他失败（5xx、429、断网）也不拖垮看板：这一样读不到（`undefined`），
- * 看板留着上一次读到的，文件和记忆照常读。
+ * 这两样按“没有”算，不让整块看板因此报错。会话失效（401）照常报错。其他失败（5xx、429、断网）也不拖垮看板：这一样读不到
+ * （`undefined`），看板留着上一次读到的，文件和记忆照常读，并用 `extrasUnread` 说明这两样没读到，不当作“没有”。
  */
 async function adminOnly<T>(load: Promise<Page<T>>): Promise<Page<T> | undefined> {
   try {
     return await load
   } catch (caught) {
     if (caught instanceof ApiError && caught.status === 403 && caught.code === "forbidden") return { data: [] }
+    // A lost session (401) is the session layer's to answer, as for every other read.
+    if (caught instanceof ApiError && caught.status === 401) throw caught
     return undefined
   }
 }
@@ -95,6 +99,7 @@ export function useBoard(api: Api): Board {
   const [events, setEvents] = useState<readonly AuditEvent[]>(() => extrasOf()?.events ?? [])
   const [keys, setKeys] = useState<readonly ApiKey[]>(() => extrasOf()?.keys ?? [])
   const [keysComplete, setKeysComplete] = useState(() => extrasOf()?.keysComplete ?? true)
+  const [extrasUnread, setExtrasUnread] = useState(false)
   const [loading, setLoading] = useState(() => kept === undefined)
   const [error, setError] = useState("")
   const [denied, setDenied] = useState(false)
@@ -132,6 +137,7 @@ export function useBoard(api: Api): Board {
     try {
       const [spaceList, keyPage, eventPage] = await Promise.all([loadSpaces(api, { force: options.force === true }), adminOnly(api.listKeys()), adminOnly(api.auditEvents())])
       if (mine !== generation.current) return
+      setExtrasUnread(keyPage === undefined || eventPage === undefined)
       if (keyPage !== undefined && eventPage !== undefined) {
         const liveKeys = keyPage.data.filter((key) => key.revoked_at === undefined)
         const allKeys = keyPage.next_cursor === undefined
@@ -250,6 +256,7 @@ export function useBoard(api: Api): Board {
     liveKeys: keys.length,
     keys,
     keysComplete,
+    extrasUnread,
     loading,
     error,
     denied,
@@ -558,6 +565,7 @@ export function BoardNotice({ board }: { readonly board: Board }) {
     )
   }
   if (board.denied) return <p className="note note-warning" role="status">{t("board.denied")}</p>
+  if (board.extrasUnread) return <p className="note note-warning" role="status">{t("board.extrasUnread")}</p>
   return null
 }
 

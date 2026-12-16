@@ -27,6 +27,7 @@ for (const name of DOM_GLOBALS) {
 Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true })
 // `navigateTo` changes page with a bare `dispatchEvent(new PopStateEvent(...))`.
 Object.defineProperty(globalThis, "dispatchEvent", { value: window.dispatchEvent.bind(window), configurable: true })
+Object.defineProperty(globalThis, "scrollTo", { value: () => undefined, configurable: true, writable: true })
 Object.defineProperty(globalThis, "PopStateEvent", { value: (window as unknown as Record<string, unknown>)["PopStateEvent"], configurable: true })
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -36,6 +37,7 @@ let i18n: I18n
 let writes: Writes
 let nav: typeof import("./nav.ts")
 let CONFIRM_GUARD_MS = 350
+let ui: typeof import("./ui.tsx")
 
 before(async () => {
   ;({ createRoot } = await import("react-dom/client"))
@@ -43,7 +45,8 @@ before(async () => {
   i18n = await server.ssrLoadModule("/src/i18n.ts") as I18n
   writes = await server.ssrLoadModule("/src/file-writes.tsx") as Writes
   nav = await server.ssrLoadModule("/src/nav.ts") as typeof import("./nav.ts")
-  ;({ CONFIRM_GUARD_MS } = await server.ssrLoadModule("/src/ui.tsx") as { CONFIRM_GUARD_MS: number })
+  ui = await server.ssrLoadModule("/src/ui.tsx") as typeof import("./ui.tsx")
+  CONFIRM_GUARD_MS = ui.CONFIRM_GUARD_MS
 })
 after(async () => {
   await server.close()
@@ -174,4 +177,23 @@ test("with nothing to lose, changing page does not ask", async () => {
   nav.navigateTo("/keys")
   assert.equal(asked.length, 0)
   assert.equal(location.pathname, "/keys")
+})
+
+test("the logo asks first too: No keeps the page, Yes goes to the overview", async () => {
+  const unsaved = await server.ssrLoadModule("/src/unsaved.ts") as typeof import("./unsaved.ts")
+  function Page() {
+    unsaved.useUnsavedWork(true, "unsaved text")
+    return createElement(ui.Topbar)
+  }
+  const bar = await mount("en", createElement(Page))
+  history.pushState(null, "", "/files")
+  const brand = bar.querySelector("a.brand") as unknown as HTMLAnchorElement
+  assert.ok(brand)
+  const asked = answerConfirm(false)
+  await click(brand)
+  assert.equal(asked.length, 1)
+  assert.equal(location.pathname, "/files", "the logo did not leave the page")
+  answerConfirm(true)
+  await click(brand)
+  assert.equal(location.pathname, "/")
 })

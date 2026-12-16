@@ -96,7 +96,11 @@ export function MemoryActions({ api, space, memory, onChanged, onSelect, notify 
         {forgetReason !== undefined && forgetReason !== confirmReason && <p id={`${reasonId}-forget`} className="muted small">{t(forgetReason)}</p>}
       </div>
       {mode === "correct" && (
-        <form className="stack" onSubmit={(event) => { event.preventDefault(); void correct() }}>
+        <form
+          className="stack" onSubmit={(event) => { event.preventDefault(); void correct() }}
+          // Esc closes one layer: here the form. Marked handled so the card behind it stays open (`Detail`).
+          onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setMode("idle"); setText(memory.text) } }}
+        >
           <label className="field">
             <span className="visually-hidden">{t("memory.correct.label")}</span>
             <textarea ref={field} value={text} rows={4} disabled={busy} aria-label={t("memory.correct.label")} onChange={(event) => { setText(event.target.value) }} />
