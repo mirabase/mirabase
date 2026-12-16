@@ -21,12 +21,53 @@ export function revealCurrent(nav: HTMLElement): void {
   })
 }
 
+/** The address the console last accepted: where it goes back to when the browser's Back or Forward is refused. */
+let accepted = { path: "", full: "" }
+let announcing = false
+
+/** Remembers the address as the page the console is showing (also after a parameter was written in place). */
+export function acceptAddress(): void {
+  accepted = { path: location.pathname, full: `${location.pathname}${location.search}` }
+}
+
+/** Tells the console that the address changed: the router and the pages read it again. For the console's own moves only. */
+export function announceNavigation(): void {
+  acceptAddress()
+  announcing = true
+  try {
+    dispatchEvent(new PopStateEvent("popstate"))
+  } finally {
+    announcing = false
+  }
+}
+
+/**
+ * Asks before the browser's own Back and Forward leave a page that holds work (`unsaved.ts`); on No the address goes
+ * back to the page that is still there and nothing else hears of it. Heard first (capture). Returns the stop function.
+ */
+export function watchHistory(): () => void {
+  acceptAddress()
+  const onPop = (event: Event) => {
+    if (announcing) return
+    if (location.pathname !== accepted.path && leaveBlocked()) {
+      event.stopImmediatePropagation()
+      history.pushState(null, "", accepted.full)
+      return
+    }
+    acceptAddress()
+  }
+  window.addEventListener("popstate", onPop, true)
+  return () => { window.removeEventListener("popstate", onPop, true) }
+}
+
 /**
  * 在控制台里换页，不重新加载：改地址栏，再发一个 `popstate`，`App` 的路由照它切页。
- * 链接本身仍是 `<a href>`，中键、新标签页打开照常。
+ * 链接本身仍是 `<a href>`，中键、新标签页打开照常。换的只是同一页的地址（`/files` 到 `/files?select=…`）时页面不会丢
+ * 东西，也就不问。返回 false 表示用户留在了原处。
  */
-export function navigateTo(href: string): void {
-  if (leaveBlocked()) return
+export function navigateTo(href: string): boolean {
+  if (new URL(href, location.href).pathname !== location.pathname && leaveBlocked()) return false
   history.pushState(null, "", href)
-  dispatchEvent(new PopStateEvent("popstate"))
+  announceNavigation()
+  return true
 }

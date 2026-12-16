@@ -4,7 +4,7 @@ import { edition } from "#edition"
 import { SpaceNotice } from "../space-notice.tsx"
 import { useSpaces } from "../space-store.ts"
 import { ConfirmPanel, DataActionsContext, NoticeBar, ProgressNote, useCapabilities, type Notice } from "../actions.tsx"
-import { SNAPSHOT_BATCH, type Api, type ListKind } from "../api.ts"
+import { ApiError, SNAPSHOT_BATCH, type Api, type ListKind } from "../api.ts"
 import { BoardNotice, Detail, kindLabel, StateMeter, StatusChip, useBoard, type Board, type Selection } from "../board.tsx"
 import {
   PartialDeletion, permissionsFor, planDelete, runDelete, runUndo, toggleSelection,
@@ -25,9 +25,9 @@ import { tallyOf, tallyText, type Tally } from "../tally.ts"
 import { formatDateTime, PageHeader, useErrorText } from "../ui.tsx"
 import { parseRecordParam, readParam, recordHref, recordParam, writeParam } from "../overview-model.ts"
 import { navigateTo } from "../nav.ts"
-import { FilePreview } from "../file-preview.tsx"
+import { FilePreview, ReadError } from "../file-preview.tsx"
 import { Trash } from "./Trash.tsx"
-import { ChainButton } from "./SourceChain.tsx"
+import { ChainButton, useChain } from "./SourceChain.tsx"
 import { ProfilePanel, RelatedMemoriesPanel } from "./MemoryPanels.tsx"
 import { Forgotten } from "./Forgotten.tsx"
 import { MemoryLife } from "../layers/MemoryLife.tsx"
@@ -834,21 +834,33 @@ async function readRecord(api: Api, selection: Selection): Promise<Selection> {
  * address drops the parameter, as for any other missing record.
  */
 function useRecordLookup(
-  api: Api, board: Board, selection: Selection | undefined,
+  api: Api, board: Board, selection: Selection | undefined, keepOnError: boolean,
   attach: (next: Selection) => void, clear: (next: Selection | undefined) => void,
-): void {
+): { readonly failure: unknown; readonly retry: () => void } {
   const pending = selection !== undefined && !board.loading && !boardHolds(board, selection)
   const kind = selection?.kind
   const id = selection?.id
+  const [failure, setFailure] = useState<unknown>(undefined)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    setFailure(undefined)
     if (!pending || kind === undefined || id === undefined) return
     let live = true
     readRecord(api, { kind, id }).then(
       (found) => { if (live) attach(found) },
-      () => { if (live) clear(undefined) },
+      (caught: unknown) => {
+        if (!live) return
+        // Not there, or not for this session: the address drops it. Anything else (a network failure) may pass: while
+        // a preview waits for it, the selection stays so that Try again can read it.
+        const missing = caught instanceof ApiError && (caught.status === 404 || caught.status === 403)
+        if (keepOnError && !missing) setFailure(caught)
+        else clear(undefined)
+      },
     )
     return () => { live = false }
-  }, [api, pending, kind, id, attach, clear])
+  }, [api, pending, kind, id, attach, clear, keepOnError, attempt])
+  const retry = useCallback(() => { setAttempt((count) => count + 1) }, [])
+  return { failure, retry }
 }
 
 export function DataView({ api, lens }: { readonly api: Api; readonly lens: DataLens }) {
@@ -877,7 +889,18 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
       writeParam("version", undefined)
     }
   }, [])
-  useRecordLookup(api, board, selection, setSelectionState, setSelection)
+  // The address drives the page: a link to this page with other parameters (Open in Files, the sidebar's own entry), and
+  // the browser's Back and Forward, change what is selected and previewed without a new page.
+  useEffect(() => {
+    const follow = () => {
+      const next = parseRecordParam(readParam("select"))
+      setSelectionState((current) => (current !== undefined && next?.kind === current.kind && next.id === current.id ? current : next))
+      setPreviewing(readParam("preview") === "1")
+      setVersionState(readParam("version") ?? undefined)
+    }
+    window.addEventListener("popstate", follow)
+    return () => { window.removeEventListener("popstate", follow) }
+  }, [])
   const [tab, setTab] = useState<FilesTab>("files")
   // `?tab=lifecycle` (or `forgotten`) opens that tab: links from the overview and the docs can point at it.
   const [memoryTab, setMemoryTab] = useState<MemoryTab>(() => {
@@ -937,7 +960,10 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
   const edit = useMemo(() => (edition.fileWrites ? { reason: (path: string) => writeReason(true, capabilities, board.space, path), open: editEntry, editable: isEditable } : undefined), [capabilities, board.space, editEntry])
   const filesLens = lens === "files"
   // Reading a file: from the Files page it replaces the list; the Memory page has no room for it and goes there.
+  const chain = useChain()
   const openPreview = useCallback((entry: Entry, at?: string) => {
+    // The Source chain drawer belongs to the card the preview replaces; its Esc and focus return would have no card left.
+    chain.close()
     if (!filesLens) {
       navigateTo(`${recordHref({ kind: "file", id: entry.id })}&preview=1${at === undefined ? "" : `&version=${encodeURIComponent(at)}`}`)
       return
@@ -948,13 +974,14 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
     setVersionState(at)
     writeParam("preview", "1")
     writeParam("version", at)
-  }, [filesLens])
+  }, [filesLens, chain])
   const preview = useMemo(() => (edition.fileReads ? { open: openPreview } : undefined), [openPreview])
   const actions = useMemo(() => ({
     api, permissions, deleteEntry: flow.askEntry, onReprocessed: progress.kick, ...(edit === undefined ? {} : { edit }), ...(preview === undefined ? {} : { preview }),
   }), [api, permissions, flow.askEntry, progress.kick, edit, preview])
   const selectedEntry = selection?.kind === "file" ? board.snapshot.entries.find((item) => item.id === selection.id) ?? selection.entry : undefined
   const previewOpen = filesLens && edition.fileReads && previewing && selection?.kind === "file"
+  const lookup = useRecordLookup(api, board, selection, previewOpen, setSelectionState, setSelection)
   // Closing the preview returns to the row it was opened from (or, when that row is not drawn, the card's Preview button).
   const restoreFocus = useRef<string | undefined>(undefined)
   const closePreview = useCallback(() => {
@@ -971,6 +998,18 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
     const row = [...document.querySelectorAll<HTMLElement>("[data-entry-id]")].find((item) => item.getAttribute("data-entry-id") === id)
     ;(row ?? document.querySelector<HTMLElement>("[data-preview-open]"))?.focus()
   }, [previewOpen])
+  // Esc closes the preview wherever focus is (the page after a click on the text, the placeholder while it loads), unless a
+  // layer opened over it (a dialog, picker or the drawer) took the key.
+  useEffect(() => {
+    if (!previewOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="listbox"], [role="combobox"]') !== null) return
+      closePreview()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => { window.removeEventListener("keydown", onKey) }
+  }, [previewOpen, closePreview])
   const showTrash = filesLens && tab === "trash"
   const memoryLens = lens === "memory"
   const showForgotten = memoryLens && memoryTab === "forgotten"
@@ -1044,7 +1083,14 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
               )}
               {/* Drawn from the first frame (the edition decides it, not a response): disabled until the Space is known. */}
               {previewOpen && (selectedEntry === undefined
-                ? <p className="muted small" role="status">{t("common.loading")}</p>
+                ? (
+                  <div className="row">
+                    {lookup.failure === undefined
+                      ? <p className="muted small" role="status">{t("common.loading")}</p>
+                      : <ReadError error={lookup.failure} retry={lookup.retry} onGone={closePreview} />}
+                    <button type="button" className="button button-small button-quiet" onClick={closePreview}>{t("preview.back")}</button>
+                  </div>
+                )
                 : <FilePreview api={api} entry={selectedEntry} version={version} onVersion={setVersion} onClose={closePreview} />)}
               {filesLens && !previewOpen && (writing === undefined || writing === "folder") && (
                 <WriteBar

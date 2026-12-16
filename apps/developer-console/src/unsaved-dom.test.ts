@@ -197,3 +197,43 @@ test("the logo asks first too: No keeps the page, Yes goes to the overview", asy
   await click(brand)
   assert.equal(location.pathname, "/")
 })
+
+test("the browser's Back and Forward ask first too: No restores the address and the page never hears of it", async () => {
+  const unsaved = await server.ssrLoadModule("/src/unsaved.ts") as typeof import("./unsaved.ts")
+  function Page() {
+    unsaved.useUnsavedWork(true, "unsaved text")
+    return null
+  }
+  await mount("en", createElement(Page))
+  history.replaceState(null, "", "/files")
+  const stop = nav.watchHistory()
+  let heard = 0
+  const hear = () => { heard += 1 }
+  window.addEventListener("popstate", hear)
+  try {
+    history.pushState(null, "", "/memory")
+    const asked = answerConfirm(false)
+    window.dispatchEvent(new window.PopStateEvent("popstate"))
+    assert.equal(asked.length, 1)
+    assert.equal(location.pathname, "/files", "the address went back to the page that is still there")
+    assert.equal(heard, 0)
+    answerConfirm(true)
+    history.pushState(null, "", "/memory")
+    window.dispatchEvent(new window.PopStateEvent("popstate"))
+    assert.equal(location.pathname, "/memory")
+    assert.equal(heard, 1)
+  } finally {
+    window.removeEventListener("popstate", hear)
+    stop()
+  }
+})
+
+test("a link to the page you are on is not a way out: it does not ask, even with unsaved text", async () => {
+  const host = await openEditor(() => undefined)
+  await type(host.querySelector("textarea") as unknown as HTMLTextAreaElement, "changed")
+  history.replaceState(null, "", "/files")
+  const asked = answerConfirm(false)
+  nav.navigateTo("/files?select=file%3Aent_md&preview=1")
+  assert.equal(asked.length, 0)
+  assert.equal(location.search, "?select=file%3Aent_md&preview=1")
+})

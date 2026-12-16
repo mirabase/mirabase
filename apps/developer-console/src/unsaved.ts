@@ -4,7 +4,7 @@ import { useEffect } from "react"
  * Work the console would lose if the page were left: uploads still going, text typed in the editor and not saved. A
  * piece of work registers while it exists (`useUnsavedWork`); the browser asks before the tab closes (`beforeunload`),
  * and a change of page inside the console asks through `leaveBlocked`. Every in-console page change must call it
- * before it moves the address. The browser's own Back and Forward buttons are not asked.
+ * before it moves the address. The browser's own Back and Forward buttons are asked through `watchHistory` (`nav.ts`).
  */
 const held = new Set<{ readonly message: string }>()
 

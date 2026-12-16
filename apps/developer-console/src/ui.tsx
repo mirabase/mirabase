@@ -7,6 +7,7 @@ import FooterDither from "./FooterDither.tsx"
 import { ConsoleLockup } from "./product-lockup.tsx"
 import { PANEL_ICONS, pixelIconPath, sectionIconPath, type PanelIconName, type SectionIconName } from "./section-icons.ts"
 import { privacyUrlFor } from "./signup-agreement.ts"
+import { announceNavigation } from "./nav.ts"
 import { leaveBlocked } from "./unsaved.ts"
 
 const PRIVACY_URL_CONFIGURED = import.meta.env.VITE_MIRABASE_PRIVACY_URL as string | undefined
@@ -501,7 +502,7 @@ export function Topbar({ nav, command }: { readonly nav?: TopbarNav | undefined;
           event.preventDefault()
           if (leaveBlocked()) return
           if (location.pathname !== "/" || location.search !== "") history.pushState(null, "", "/")
-          dispatchEvent(new PopStateEvent("popstate"))
+          announceNavigation()
           scrollTo(0, 0)
         }}
       >
