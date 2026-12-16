@@ -72,6 +72,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   `mirabase connect deepseek-harness` add it to `~/.dsh/cordis.patch.yml` between marker comments, which every dsh
   profile reads. The key comes from the environment or `~/.dsh/.env`, never from the file. The skills install into
   `~/.agents/skills`; the plugin's hooks do not run in dsh. See [DeepSeek Harness](docs/mcp.md#deepseek-harness).
+- `plans` on the billing price sheet (`GET /v2/billing/balance`, Mirabase Cloud only): the monthly subscription plans
+  on sale, each with `id`, `tokens_per_month`, `price_minor`, `currency` and `interval` (`month`).
 
 ### Changed
 
@@ -140,12 +142,26 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   button switches between dark and light and remembers the choice; the memory graph and the footer redraw in the new
   colours.
 
+### Deprecated
+
+- `packs` on the billing price sheet: token packs are no longer sold, so Mirabase Cloud returns it empty. Read
+  `plans`.
+
 ### Fixed
 
+- One-machine stack (`docker-compose.yml`): every file write could fail with `500 internal_error` on a disk with less
+  than about 90 GB free. The object store (SeaweedFS) used 30 GB volumes and allowed free disk ÷ 30 GB of them, and
+  its own metadata took them about a minute after the first start; a write after that found no volume
+  (`failed to find writable volumes` in `docker compose logs objects`). It now uses 1 GiB volumes. A stack in that
+  state recovers once the object store restarts with the new setting (`docker compose up -d --wait`); stored files
+  are kept.
 - Relative dates in rendered context and answer evidence stay with their own message, even across gaps in a
   focused excerpt. Undated messages keep their original wording. Timestamps inside fenced examples stay literal
   and no longer set the event time shown to the answer model. A fence that is never closed is read as text, so it
   cannot hide the messages after it.
+- `@mirabase/migrate` checks the state file before sending data and stops if it cannot save progress. It no
+  longer overwrites an unrelated file named after the state file with a `.tmp` suffix. Invalid UTF-8 or JSON
+  syntax in a state file stops the import and leaves the file untouched.
 - `@mirabase/migrate` keeps the source session when a Zep `items` page names its thread or a later row
   identifies the Zep thread or Letta agent. Long UTF-8 IDs no longer make the extra metadata invalid.
 - `@mirabase/migrate` now rejects invalid UTF-8 in JSON exports before writing any items. It accepts a leading
