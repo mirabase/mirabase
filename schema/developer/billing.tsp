@@ -16,6 +16,17 @@ namespace MirabaseDev {
     currency: string;
   }
 
+  /** A monthly subscription plan: how many tokens each month, for how much (in the smallest currency unit, cents for USD). */
+  model DevSubscriptionPlan {
+    /** `starter`, `builder` or `scale`. */
+    id: string;
+
+    tokens_per_month: int64;
+    price_minor: int64;
+    currency: string;
+    interval: "month";
+  }
+
   /** A flat charge per request, on top of model work. */
   model DevRequestCharge {
     /** `write`, `search`, `context.fast`, `context.standard`, `context.deep` or `answer`. */
@@ -36,11 +47,18 @@ namespace MirabaseDev {
     per_unit?: Record<int64>;
   }
 
-  /** What things cost, in tokens. The same for every account on prepaid tokens. */
+  /** What things cost, in tokens, and the plans on sale. The same for every account on prepaid tokens. */
   model DevPriceSheet {
     version: string;
     unit: "token";
+
+    /** The monthly plans on sale, cheapest first. Empty on a deployment that sells none. */
+    plans: DevSubscriptionPlan[];
+
+    /** Token packs are no longer sold: empty. Read `plans`. */
+    #deprecated "Token packs are no longer sold; read `plans`."
     packs: DevTokenPack[];
+
     /** Given once per account, on its first billable request. */
     signup_grant: {
       tokens: int64;
@@ -107,21 +125,26 @@ namespace MirabaseDev {
   @example(#{
     billing: "prepaid",
     plan: "free",
-    tokens: 99812345,
+    tokens: 149812345,
     purchased_tokens: 0,
-    grant_tokens: 99812345,
+    grant_tokens: 149812345,
     held_tokens: 54000,
-    available_tokens: 99758345,
+    available_tokens: 149758345,
     debt_tokens: 0,
     writes_blocked: false,
     tier: "grant",
     low_balance: false,
-    next_expiry: #{ at: utcDateTime.fromISO("2027-02-28T03:00:00Z"), tokens: 99812345 },
+    next_expiry: #{ at: utcDateTime.fromISO("2027-02-28T03:00:00Z"), tokens: 149812345 },
     price_sheet: #{
-      version: "2026-12-09.1",
+      version: "2026-12-16.1",
       unit: "token",
-      packs: #[#{ id: "starter", tokens: 100000000, price_minor: 1000, currency: "USD" }],
-      signup_grant: #{ tokens: 100000000, valid_days: 90 },
+      plans: #[
+        #{ id: "starter", tokens_per_month: 190000000, price_minor: 1900, currency: "USD", interval: "month" },
+        #{ id: "builder", tokens_per_month: 1000000000, price_minor: 8000, currency: "USD", interval: "month" },
+        #{ id: "scale", tokens_per_month: 5000000000, price_minor: 35000, currency: "USD", interval: "month" }
+      ],
+      packs: #[],
+      signup_grant: #{ tokens: 150000000, valid_days: 90 },
       monthly_grant: #{ tokens: 20000000 },
       purchased_valid_days: 365,
       requests: #[#{ operation: "search", tokens: 500 }],

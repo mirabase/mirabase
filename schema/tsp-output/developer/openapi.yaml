@@ -40356,28 +40356,40 @@ components:
       examples:
         - billing: prepaid
           plan: free
-          tokens: 99812345
+          tokens: 149812345
           purchased_tokens: 0
-          grant_tokens: 99812345
+          grant_tokens: 149812345
           held_tokens: 54000
-          available_tokens: 99758345
+          available_tokens: 149758345
           debt_tokens: 0
           writes_blocked: false
           tier: grant
           low_balance: false
           next_expiry:
             at: 2027-02-28T03:00:00Z
-            tokens: 99812345
+            tokens: 149812345
           price_sheet:
-            version: 2026-12-09.1
+            version: 2026-12-16.1
             unit: token
-            packs:
+            plans:
               - id: starter
-                tokens: 100000000
-                price_minor: 1000
+                tokens_per_month: 190000000
+                price_minor: 1900
                 currency: USD
+                interval: month
+              - id: builder
+                tokens_per_month: 1000000000
+                price_minor: 8000
+                currency: USD
+                interval: month
+              - id: scale
+                tokens_per_month: 5000000000
+                price_minor: 35000
+                currency: USD
+                interval: month
+            packs: []
             signup_grant:
-              tokens: 100000000
+              tokens: 150000000
               valid_days: 90
             monthly_grant:
               tokens: 20000000
@@ -41005,8 +41017,9 @@ components:
         - processed
         - processing_failed
       description: |-
-        What changed. `create`: a new Entry. `update`: a new version, or a return to the previous version after an edit
-        failed processing. `move`: a new path; `path` is the new one. `delete`: moved to the trash or erased. `restore`:
+        What changed. `create`: a new Entry. `update`: a new version, a return to the previous version after an edit
+        failed processing, or a change to only the file's attributes (occurrence time, metadata, memory exclusion), which
+        keeps the same `version_id`: do not drop an `update` because you already have that `version_id`. `move`: a new path; `path` is the new one. `delete`: moved to the trash or erased. `restore`:
         brought back from the trash.
 
         Processing events, only where the deployment enables them and only when asked for (`ops` on `changes`, or a
@@ -49162,6 +49175,7 @@ components:
       required:
         - version
         - unit
+        - plans
         - packs
         - signup_grant
         - monthly_grant
@@ -49176,10 +49190,17 @@ components:
           type: string
           enum:
             - token
+        plans:
+          type: array
+          items:
+            $ref: "#/components/schemas/DevSubscriptionPlan"
+          description: The monthly plans on sale, cheapest first. Empty on a deployment that sells none.
         packs:
           type: array
           items:
             $ref: "#/components/schemas/DevTokenPack"
+          description: "Token packs are no longer sold: empty. Read `plans`."
+          deprecated: true
         signup_grant:
           type: object
           properties:
@@ -49230,7 +49251,7 @@ components:
           required:
             - free_bytes
             - tokens_per_gib_day
-      description: What things cost, in tokens. The same for every account on prepaid tokens.
+      description: What things cost, in tokens, and the plans on sale. The same for every account on prepaid tokens.
     DevPrincipal:
       type: object
       required:
@@ -49595,6 +49616,7 @@ components:
       required:
         - version
         - unit
+        - plans
         - packs
         - signup_grant
         - monthly_grant
@@ -49610,10 +49632,17 @@ components:
           type: string
           enum:
             - token
+        plans:
+          type: array
+          items:
+            $ref: "#/components/schemas/DevSubscriptionPlan"
+          description: The monthly plans on sale, cheapest first. Empty on a deployment that sells none.
         packs:
           type: array
           items:
             $ref: "#/components/schemas/DevTokenPack"
+          description: "Token packs are no longer sold: empty. Read `plans`."
+          deprecated: true
         signup_grant:
           type: object
           properties:
@@ -51206,6 +51235,31 @@ components:
           description: |-
             Default: `agent` for an Agent key (its own private memory), `project` otherwise. Only an Agent key has an `agent`
             scope; anyone else naming it returns 422.
+    DevSubscriptionPlan:
+      type: object
+      required:
+        - id
+        - tokens_per_month
+        - price_minor
+        - currency
+        - interval
+      properties:
+        id:
+          type: string
+          description: "`starter`, `builder` or `scale`."
+        tokens_per_month:
+          type: integer
+          format: int64
+        price_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        interval:
+          type: string
+          enum:
+            - month
+      description: "A monthly subscription plan: how many tokens each month, for how much (in the smallest currency unit, cents for USD)."
     DevTableContent:
       type: object
       required:
