@@ -29,6 +29,11 @@ function ownerOf(row: Fields): string | undefined {
 }
 
 function expired(row: Fields, today: string): boolean {
+  // Mem0's TypeScript getAll keeps expiration_date in metadata. Its Python get_all promotes it to the row.
+  if (!("expiration_date" in row) && isObject(row.metadata)) {
+    const nested = text(row.metadata.expiration_date);
+    return nested?.length === 10 && nested < today && instant(nested)?.slice(0, 10) === nested;
+  }
   const date = text(row.expiration_date);
   return date !== undefined && date.slice(0, 10) < today;
 }
@@ -54,7 +59,10 @@ export function planMem0(root: unknown, options: { now?: Date } = {}): Plan {
     items.push(statement("mem0", id, body.trim(), { owner: ownerOf(row), memoryKind: memoryKind(row), occurredAt: instant(row.created_at), label: "Mem0 memory" }));
   });
   const notes: string[] = [];
-  if (isObject(root) && root.relations !== undefined && root.relations !== null) notes.push("Graph relations in the file were not imported.");
+  if (isObject(root) && root.relations !== undefined && root.relations !== null) {
+    if (Array.isArray(root.relations)) skipped.add("graph_relation", root.relations.length);
+    notes.push("Graph relations in the file were not imported.");
+  }
   if (isObject(root) && typeof root.next === "string" && root.next !== "") notes.push("The file is one page of a longer list (`next` is set): export the other pages too.");
   return { source: "mem0", items: unique(items, skipped), skipped: skipped.list(), notes };
 }
