@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { ApiError, MEMORY_COUNT_PAGES, type Api, type ApiKey, type ListKind, type OnboardingState, type Page, type Space } from "./api.ts"
 import { lookup, useI18n, type Language, type MessageKey } from "./i18n.ts"
@@ -359,6 +359,22 @@ function PathText({ path }: { readonly path: string }) {
   return <span className="path-text"><span className="path-dir">{path.slice(0, cut)}</span>{path.slice(cut)}</span>
 }
 
+const FLOATING_CARD = "(max-width: 1199px)"
+
+/** The card floats over the page below 1200px: it is then a dialog (not modal) for a screen reader. */
+function useFloatingCard(): boolean {
+  const [floating, setFloating] = useState(() => typeof matchMedia === "function" && matchMedia(FLOATING_CARD).matches)
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return
+    const query = matchMedia(FLOATING_CARD)
+    const update = () => { setFloating(query.matches) }
+    update()
+    query.addEventListener("change", update)
+    return () => { query.removeEventListener("change", update) }
+  }, [])
+  return floating
+}
+
 /**
  * 选中一个文件或一条记忆时浮在右边的一张卡：它是什么、处在什么状态、连着谁。连着的东西都能点过去。
  * 没选东西时不占地方：列表、卡片墙和脑图都用满整个宽度。Esc 关掉。
@@ -375,12 +391,41 @@ export function Detail({ board, selection, onSelect, action, footer }: {
   const { t, language } = useI18n()
   const { snapshot } = board
   const open = selection !== undefined
+  // Esc closes one layer: a palette, picker or drawer above the card answers it first and marks it handled.
   useEffect(() => {
     if (!open) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onSelect(undefined) }
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) onSelect(undefined) }
     window.addEventListener("keydown", onKey)
     return () => { window.removeEventListener("keydown", onKey) }
   }, [open, onSelect])
+  // The card is after the whole table in the page: it takes focus when it opens (and for the next record opened from
+  // inside it) and gives it back to what opened it when it closes.
+  const title = useRef<HTMLHeadingElement>(null)
+  const titleId = useId()
+  const focusedFor = useRef<string | undefined>(undefined)
+  const opener = useRef<HTMLElement | null>(null)
+  const recordKey = selection === undefined ? undefined : `${selection.kind}:${selection.id}`
+  useEffect(() => {
+    if (recordKey === undefined) {
+      focusedFor.current = undefined
+      return
+    }
+    if (title.current === null || focusedFor.current === recordKey) return
+    if (focusedFor.current === undefined) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    focusedFor.current = recordKey
+    title.current.focus({ preventScroll: true })
+    title.current.scrollIntoView?.({ block: "nearest" })
+  })
+  useEffect(() => {
+    if (!open) return
+    return () => {
+      const back = opener.current
+      opener.current = null
+      if (back?.isConnected === true && back !== document.body) back.focus()
+    }
+  }, [open])
+  const floating = useFloatingCard()
+  const cardProps = floating ? { role: "dialog", "aria-modal": false, "aria-labelledby": titleId } as const : {}
   if (selection === undefined) return null
 
   const close = <button type="button" className="detail-close" onClick={() => { onSelect(undefined) }} aria-label={t("detail.close")}>×</button>
@@ -392,9 +437,9 @@ export function Detail({ board, selection, onSelect, action, footer }: {
     const modality = modalityOf(entry)
     const parsed = parsedSummary(entry.knowledge.parsed, modality, t)
     return (
-      <aside className="detail" aria-label={t("detail.file")}>
+      <aside className="detail" aria-label={t("detail.file")} {...cardProps}>
         <header><p className="detail-kind"><ModalityIcon modality={modality} />{t(`modality.${modality}`)}</p>{close}</header>
-        <h3>{entry.title}</h3>
+        <h3 ref={title} id={titleId} tabIndex={-1}>{entry.title}</h3>
         <dl>
           <dt>ID</dt><dd><CopyId id={entry.id} /></dd>
           {entry.file !== null && <><dt>{t("detail.path")}</dt><dd><code>{entry.file.path}</code></dd></>}
@@ -448,9 +493,9 @@ export function Detail({ board, selection, onSelect, action, footer }: {
   const older = (memory.supersedes === undefined ? undefined : snapshot.memories.find((item) => item.id === memory.supersedes))
     ?? snapshot.memories.find((item) => item.replaced_by?.id === memory.id)
   return (
-    <aside className="detail" aria-label={t("detail.memory")}>
+    <aside className="detail" aria-label={t("detail.memory")} {...cardProps}>
       <header><p className="detail-kind">{t("detail.memory")}</p>{close}</header>
-      <h3>{memory.text}</h3>
+      <h3 ref={title} id={titleId} tabIndex={-1}>{memory.text}</h3>
       <dl>
         <dt>ID</dt><dd><CopyId id={memory.id} /></dd>
         <dt>{t("detail.kind")}</dt><dd>{kindLabel(memory.kind, language)}</dd>
