@@ -151,6 +151,7 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 - `@mirabase/migrate` stops before writing when two Letta blocks in the same import would write different
   contents to the same file. Previously the second write replaced the first and both counted as successful.
+- Request logs for replayed answers now link to the original retrieval trace for both JSON and streaming responses.
 - One-machine stack (`docker-compose.yml`): every file write could fail with `500 internal_error` on a disk with less
   than about 90 GB free. The object store (SeaweedFS) used 30 GB volumes and allowed free disk ÷ 30 GB of them, and
   its own metadata took them about a minute after the first start; a write after that found no volume
@@ -217,6 +218,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   including same-content writes and time-only branch merges. Unchanged attributes produce no extra event.
   Such an `update` carries the entry's unchanged `version_id`, so consumers must not skip an `update` for a version
   they already have.
+- Switching requests with **View trace** open in the console now shows only the selected request’s trace.
+  An error or a late response from the previous request could hide or replace it.
 - Console, Memory page: a search narrows the tab counts, the graph and the table together, so they agree with the
   "N matching" label, and the graph keeps the names of the matching memories and their sources. Before, the label
   counted matches while the counts and the table still showed every memory, and the graph showed no names at all.
