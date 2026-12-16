@@ -248,7 +248,7 @@ describe("the command", () => {
   });
 
   test("conflicting Letta files stop the entire import before any request or progress update", async () => {
-    const files = ["team helper", "team-helper"].map((name, index) => {
+    const files = ["Team Helper", "team-helper"].map((name, index) => {
       const file = join(dir, `agent-${String(index)}.af`);
       const block = { label: "persona", value: `Private note ${String(index)}` };
       writeFileSync(file, JSON.stringify({ agents: [{ name, core_memory: [block] }] }));

@@ -193,6 +193,13 @@ describe("Letta", () => {
     expect(plan({ label: "preferences", value: "Second note" }).items).toHaveLength(2);
   });
 
+  test("labels that differ only in case are the same file, as the engine resolves paths", () => {
+    const block = { label: "Persona", value: "First note" };
+    const plan = (other: typeof block) => planLetta({ name: "helper", core_memory: [block, other] });
+    expect(() => plan({ label: "persona", value: "Second note" })).toThrow(/same file/u);
+    expect(() => plan({ label: "ＰＥＲＳＯＮＡ", value: "Second note" })).toThrow(/same file/u);
+  });
+
   test("archival passages become memories; deleted ones are left out", () => {
     const plan = planLetta(fixture("letta-passages.json"));
     expect(plan.items).toMatchObject([{ type: "memory", text: "Nora's favourite restaurant is Casa Verde." }]);
