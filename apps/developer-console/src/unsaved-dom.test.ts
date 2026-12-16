@@ -1,0 +1,177 @@
+import assert from "node:assert/strict"
+import { after, before, beforeEach, test } from "node:test"
+import { act, createElement, type Context, type ReactNode } from "react"
+import type { Root } from "react-dom/client"
+import { Window } from "happy-dom"
+import { createServer, type ViteDevServer } from "vite"
+
+import type { Transport } from "./upload.ts"
+
+// Work that would be lost on leaving: a queue of uploads still going and text typed in the editor and not saved. The
+// browser is asked before the tab closes (`beforeunload`), the console before it changes page, and the editor's Close
+// button asks before it throws the text away. Same environment as `file-writes-dom.test.ts`.
+
+type I18n = typeof import("./i18n.ts")
+type Language = import("./i18n.ts").Language
+type Writes = typeof import("./file-writes.tsx")
+
+const window = new Window({ url: "https://console.test/files", width: 1280, height: 900 })
+const DOM_GLOBALS = [
+  "window", "document", "location", "history", "sessionStorage", "localStorage", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame",
+  "Node", "Element", "HTMLElement", "HTMLButtonElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLIFrameElement", "Text", "Event",
+  "KeyboardEvent", "MouseEvent", "FocusEvent", "InputEvent", "MutationObserver",
+] as const
+for (const name of DOM_GLOBALS) {
+  Object.defineProperty(globalThis, name, { value: (window as unknown as Record<string, unknown>)[name], configurable: true, writable: true })
+}
+Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true })
+// `navigateTo` changes page with a bare `dispatchEvent(new PopStateEvent(...))`.
+Object.defineProperty(globalThis, "dispatchEvent", { value: window.dispatchEvent.bind(window), configurable: true })
+Object.defineProperty(globalThis, "PopStateEvent", { value: (window as unknown as Record<string, unknown>)["PopStateEvent"], configurable: true })
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+let server: ViteDevServer
+let createRoot: typeof import("react-dom/client").createRoot
+let i18n: I18n
+let writes: Writes
+let nav: typeof import("./nav.ts")
+let CONFIRM_GUARD_MS = 350
+
+before(async () => {
+  ;({ createRoot } = await import("react-dom/client"))
+  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "silent", optimizeDeps: { noDiscovery: true }, cacheDir: "node_modules/.vite/test-unsaved-dom" })
+  i18n = await server.ssrLoadModule("/src/i18n.ts") as I18n
+  writes = await server.ssrLoadModule("/src/file-writes.tsx") as Writes
+  nav = await server.ssrLoadModule("/src/nav.ts") as typeof import("./nav.ts")
+  ;({ CONFIRM_GUARD_MS } = await server.ssrLoadModule("/src/ui.tsx") as { CONFIRM_GUARD_MS: number })
+})
+after(async () => {
+  await server.close()
+  await window.happyDOM.close()
+})
+
+let root: Root | undefined
+beforeEach(() => {
+  if (root !== undefined) act(() => { root?.unmount() })
+  root = undefined
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+})
+
+function withLanguage(language: Language, node: ReactNode): ReactNode {
+  const context = i18n.LanguageContext as Context<{ language: Language; t: import("./i18n.ts").Translate; toggle: () => void }>
+  return createElement(context.Provider, { value: { language, t: i18n.translator(language), toggle: () => undefined } }, node)
+}
+async function mount(language: Language, node: ReactNode): Promise<HTMLElement> {
+  const host = document.getElementById("root") as unknown as HTMLElement
+  root = createRoot(host)
+  await act(async () => { root?.render(withLanguage(language, node)) })
+  return host
+}
+const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms) })
+function button(host: HTMLElement, label: string): HTMLButtonElement {
+  const found = [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === label)
+  assert.ok(found, `no button "${label}"`)
+  return found as unknown as HTMLButtonElement
+}
+async function click(target: HTMLElement): Promise<void> {
+  await act(async () => { target.click() })
+}
+async function type(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, value)
+    field.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+/** Fires `beforeunload` the way the browser does and says whether the page asked to stay. */
+function unloadAsks(): boolean {
+  const event = new window.Event("beforeunload", { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
+function answerConfirm(answer: boolean): string[] {
+  const asked: string[] = []
+  ;(window as unknown as { confirm: (message: string) => boolean }).confirm = (message) => { asked.push(message); return answer }
+  return asked
+}
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } })
+const editorTransport = (): Transport => ({
+  baseUrl: "https://api.test",
+  fetch: async () => new Response("# Notes\n", { headers: { "content-type": "text/plain; charset=utf-8", etag: '"ver_1"', "x-mirabase-upstream-type": "text/markdown" } }),
+})
+
+async function openEditor(onClose: () => void): Promise<HTMLElement> {
+  const host = await mount("en", createElement(writes.TextEditor, {
+    transport: editorTransport(), spaceId: "spc_1", target: { kind: "edit", path: "/notes/a.md" }, onSaved: () => undefined, onClose,
+  }))
+  for (let i = 0; i < 40 && (host.querySelector("textarea") as unknown as HTMLTextAreaElement | null)?.value !== "# Notes\n"; i += 1) await act(async () => { await pause(25) })
+  return host
+}
+
+test("the browser is asked before the tab closes only while the editor holds text that was not saved", async () => {
+  const host = await openEditor(() => undefined)
+  assert.equal(unloadAsks(), false, "nothing typed yet")
+  await type(host.querySelector("textarea") as unknown as HTMLTextAreaElement, "# Notes\nmore\n")
+  assert.equal(unloadAsks(), true)
+  act(() => { root?.unmount() })
+  root = undefined
+  assert.equal(unloadAsks(), false, "the editor is gone, so is the question")
+})
+
+test("Close asks before it throws away unsaved text: Discard changes closes, anything else keeps the editor", async () => {
+  let closed = 0
+  const host = await openEditor(() => { closed += 1 })
+  await click(button(host, "Close"))
+  assert.equal(closed, 1, "a clean editor closes at once")
+
+  const dirty = await openEditor(() => { closed += 1 })
+  await type(dirty.querySelector("textarea") as unknown as HTMLTextAreaElement, "changed")
+  await click(button(dirty, "Close"))
+  assert.equal(closed, 1, "the first click only asks")
+  assert.ok(button(dirty, "Discard changes"))
+  await pause(CONFIRM_GUARD_MS + 20)
+  await click(button(dirty, "Discard changes"))
+  assert.equal(closed, 2)
+})
+
+function UploadQueue({ transport }: { readonly transport: Transport }) {
+  const uploads = writes.useUploads(transport, () => undefined)
+  return createElement("button", { type: "button", onClick: () => { uploads.add([new File(["x"], "a.md")], "spc_1", "/") } }, "queue")
+}
+
+test("the browser is asked while uploads are queued or sending, and not once they have finished", async () => {
+  let finish: (() => void) | undefined
+  const transport: Transport = {
+    baseUrl: "https://api.test",
+    fetch: () => new Promise<Response>((resolve) => { finish = () => { resolve(json({ entry: { id: "ent_1" }, version_id: "ver", version_created: true }, 201)) } }),
+  }
+  const host = await mount("en", createElement(UploadQueue, { transport }))
+  assert.equal(unloadAsks(), false)
+  await click(button(host, "queue"))
+  await act(async () => { await pause(20) })
+  assert.equal(unloadAsks(), true, "the file is on its way")
+  await act(async () => { finish?.(); await pause(50) })
+  assert.equal(unloadAsks(), false, "written")
+})
+
+test("changing page inside the console asks first when work would be lost, and stays put on No", async () => {
+  const host = await openEditor(() => undefined)
+  const here = location.pathname
+  await type(host.querySelector("textarea") as unknown as HTMLTextAreaElement, "changed")
+  const asked = answerConfirm(false)
+  nav.navigateTo("/memory")
+  assert.equal(asked.length, 1)
+  assert.match(asked[0] ?? "", /unsaved|lose/iu)
+  assert.equal(location.pathname, here, "the address did not change")
+  answerConfirm(true)
+  nav.navigateTo("/memory")
+  assert.equal(location.pathname, "/memory")
+})
+
+test("with nothing to lose, changing page does not ask", async () => {
+  const asked = answerConfirm(false)
+  nav.navigateTo("/keys")
+  assert.equal(asked.length, 0)
+  assert.equal(location.pathname, "/keys")
+})

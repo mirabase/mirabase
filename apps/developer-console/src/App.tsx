@@ -22,6 +22,7 @@ import { Spaces } from "./pages/Spaces.tsx"
 import { Tasks } from "./pages/Tasks.tsx"
 import { Usage } from "./pages/Usage.tsx"
 import { Topbar } from "./ui.tsx"
+import { leaveBlocked } from "./unsaved.ts"
 import { CommandPalette } from "./shell/CommandPalette.tsx"
 import { NAV_TOGGLE_ID, Sidebar, SIDEBAR_ID, useNavShell } from "./shell/Sidebar.tsx"
 
@@ -57,6 +58,7 @@ function useRoute(): readonly [RoutePath, (path: RoutePath) => void] {
     return () => { removeEventListener("popstate", sync) }
   }, [])
   const go = useCallback((path: RoutePath) => {
+    if (leaveBlocked()) return
     history.pushState(null, "", path)
     setRoute(path)
     scrollTo(0, 0)
@@ -87,6 +89,7 @@ function Shell({ session, onSignOut, onSession, onClosed }: ShellProps) {
   const nav = useRef<HTMLElement>(null)
   // 页面里的链接（请求日志里的“在测试台中打开”）带查询串，走这一条：地址栏换掉，再让路由按 popstate 同步。
   const navigate = useCallback((path: string) => {
+    if (leaveBlocked()) return
     history.pushState(null, "", path)
     dispatchEvent(new PopStateEvent("popstate"))
     scrollTo(0, 0)

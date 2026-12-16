@@ -1,3 +1,5 @@
+import { leaveBlocked } from "./unsaved.ts"
+
 /**
  * 窄屏上导航是横着滑的一行。当前页那一项要看得见：算出把它放到正中时这一行该滑到哪里。
  * `linkStart` 是这一项左边到这一行内容起点的距离（已经加上当前滑动量）。
@@ -24,6 +26,7 @@ export function revealCurrent(nav: HTMLElement): void {
  * 链接本身仍是 `<a href>`，中键、新标签页打开照常。
  */
 export function navigateTo(href: string): void {
+  if (leaveBlocked()) return
   history.pushState(null, "", href)
   dispatchEvent(new PopStateEvent("popstate"))
 }
