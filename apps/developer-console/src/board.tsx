@@ -2,7 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 
 import { ApiError, MEMORY_COUNT_PAGES, type Api, type ApiKey, type ListKind, type OnboardingState, type Page, type Space } from "./api.ts"
 import { lookup, useI18n, type Language, type MessageKey } from "./i18n.ts"
-import { FileActions } from "./actions.tsx"
+import { FileActions, type Notice } from "./actions.tsx"
+import { MemoryActions } from "./memory-actions.tsx"
 import { formatBytes } from "./snippets.ts"
 import { ModalityIcon, parsedSummary } from "./pages/DataView.tsx"
 import {
@@ -379,7 +380,7 @@ function useFloatingCard(): boolean {
  * 选中一个文件或一条记忆时浮在右边的一张卡：它是什么、处在什么状态、连着谁。连着的东西都能点过去。
  * 没选东西时不占地方：列表、卡片墙和脑图都用满整个宽度。Esc 关掉。
  */
-export function Detail({ board, selection, onSelect, action, footer }: {
+export function Detail({ board, selection, onSelect, action, footer, notify }: {
   readonly board: Board
   readonly selection: Selection | undefined
   readonly onSelect: (selection: Selection | undefined) => void
@@ -387,6 +388,8 @@ export function Detail({ board, selection, onSelect, action, footer }: {
   readonly action?: ReactNode
   /** Shown at the end of the card: related memories. */
   readonly footer?: ReactNode
+  /** Where the result of a memory action is announced (with its undo). Without it the card offers no memory actions. */
+  readonly notify?: (notice: Notice) => void
 }) {
   const { t, language } = useI18n()
   const { snapshot } = board
@@ -504,6 +507,7 @@ export function Detail({ board, selection, onSelect, action, footer }: {
         {memory.valid_to !== undefined && <><dt>{t("detail.validTo")}</dt><dd>{formatDateTime(memory.valid_to, language)}</dd></>}
         <dt>{t("detail.updated")}</dt><dd>{formatDateTime(memory.updated_at, language)}</dd>
       </dl>
+      {notify !== undefined && <MemoryActions api={board.api} space={board.space} memory={memory} onChanged={board.refreshMemories} onSelect={onSelect} notify={notify} />}
       {action}
       {memory.replaced_by !== undefined && (
         <>

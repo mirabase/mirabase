@@ -1050,7 +1050,7 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
                 onOpen={(id) => { const memory = board.snapshot.memories.find((item) => item.id === id); setSelection({ kind: "memory", id, ...(memory === undefined ? {} : { memory }) }) }}
               />
             )}
-            <Detail board={board} selection={selection} onSelect={setSelection} action={<><DetailChain board={board} selection={selection} />{selection?.kind === "file" && <FileHistory api={api} entryId={selection.id} />}</>} footer={<DetailRelated api={api} board={board} selection={selection} onSelect={setSelection} />} />
+            <Detail board={board} selection={selection} onSelect={setSelection} notify={setNotice} action={<><DetailChain board={board} selection={selection} />{selection?.kind === "file" && <FileHistory api={api} entryId={selection.id} />}</>} footer={<DetailRelated api={api} board={board} selection={selection} onSelect={setSelection} />} />
           </div>
         )}
       <NoticeBar notice={notice} onClose={closeNotice} />
