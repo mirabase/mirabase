@@ -16,7 +16,7 @@ function refusal(status: number, error: Record<string, unknown>, headers: Record
   })
 }
 
-function app(respond: (read: () => Promise<unknown>) => Response): Hono<CloudHonoEnv> {
+function app(respond: (read: () => Promise<unknown>) => Response | Promise<Response>): Hono<CloudHonoEnv> {
   const hono = new Hono<CloudHonoEnv>()
   hono.use("/mcp/lean", mcpLimitsAsToolResults(undefined))
   hono.post("/mcp/lean", (context) => respond(() => context.req.json()))

@@ -74,7 +74,7 @@ describe("agent guide", () => {
       missHint({ items: 0, processing: 0, blocked_by_balance: 3 }, ["fast"], undefined),
       makeHint("read_only", { say: readOnlySteps("claude-ai", undefined) }),
       errorHint({ code: "balance_insufficient", message: "Out of balance.", cap: "balance" }, {}),
-    ].map(JSON.stringify).join("\n")
+    ].map((hint) => JSON.stringify(hint)).join("\n")
     expect(hints).not.toMatch(/https?:|billing|UTC|"link"/iu)
     expect(readOnlySteps("terminal", undefined).en).toContain("API keys")
     expect(guideLink(undefined, "billing")).toBeUndefined()
@@ -147,7 +147,7 @@ describe("agent guide", () => {
       capabilities: ["knowledge:read", "knowledge:write", "memory:candidate", "memory:confirm"], api_key: { key_id: "key_guide" },
     } as AuthContext
     const lanes = { servesReads: true, servesWrites: true }
-    const full = await developerMcpInstructions(lanes, {})(auth)
+    const full = await developerMcpInstructions(lanes, { memoryDreaming: false })(auth)
     const lean = leanMcpInstructions(auth)
     const search = availableLeanMcpTools(auth, lanes).find((tool) => tool.name === "mira_search")?.description ?? ""
     for (const text of [full, lean, search]) {
