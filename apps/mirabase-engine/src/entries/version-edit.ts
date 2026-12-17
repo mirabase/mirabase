@@ -14,6 +14,11 @@ import { z } from "zod"
  *   branch merge. `bytes_changed` is not measured (it would need the previous bytes read back); `previous_size_bytes`
  *   is the size recorded on the previous version when it has one.
  *
+ * - `lines_added` / `lines_removed`: on every kind, for a text file (`cloud-api/text-original.ts`) of at most 1 MiB on
+ *   both sides: the lines a unified diff against the previous version marks `+` and `-` (`branches/unified-diff.ts`,
+ *   `lineChanges`); a `create` counts against nothing. No model is called. Absent for binary files, larger files, and
+ *   versions written before the counts were recorded.
+ *
  * An accepted proposal carries the record of the proposed version. Import and Space fork copy provenance as stored, so
  * the record travels with the version.
  */
@@ -27,6 +32,8 @@ export const VersionEditSchema = z.object({
   bytes_changed: z.number().int().nonnegative().optional(),
   size_bytes: z.number().int().nonnegative().optional(),
   previous_size_bytes: z.number().int().nonnegative().optional(),
+  lines_added: z.number().int().nonnegative().optional(),
+  lines_removed: z.number().int().nonnegative().optional(),
 }).strict()
 
 export type VersionEdit = Readonly<z.infer<typeof VersionEditSchema>>
@@ -60,6 +67,13 @@ export async function rewriteEdit(db: Queryable, sizeBytes: number | undefined, 
     ...(sizeBytes === undefined ? {} : { size_bytes: sizeBytes }),
     ...(previous === undefined ? {} : { previous_size_bytes: previous }),
   }
+}
+
+/** Line counts of a text version (`lines_added`, `lines_removed`), or nothing when they were not measured. */
+export type VersionLineChanges = { readonly added: number; readonly removed: number } | undefined
+
+export function withLineChanges(edit: VersionEdit, lines: VersionLineChanges): VersionEdit {
+  return lines === undefined ? edit : { ...edit, lines_added: lines.added, lines_removed: lines.removed }
 }
 
 /** A `create` record: the whole content is new. */

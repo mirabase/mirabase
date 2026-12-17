@@ -14,6 +14,7 @@ import { assertEmbedderReadyForEntry, assertEmbedderReadyForWrite } from "./embe
 import {
   inputHash,
   versionMetadataProvenance,
+  versionWriterOfMetadata,
   type DurableWriteLedger,
   type VersionWriteMetadata,
 } from "./entry-create.js"
@@ -403,6 +404,7 @@ async function writeEntryUpdate(
         version: prepared,
         ...(checkboxOnly ? { sourceReplayVersionId: baseVersionId } : {}),
         authorship: versionAuthorship(authority?.actor, metadata?.authorRef),
+        ...versionWriterOfMetadata(metadata),
         ...(metadata?.sources === undefined ? {} : { sources: metadata.sources }),
         ...(authority === undefined ? {} : { sourceActor: authority.actor }),
         provenance: {

@@ -349,10 +349,13 @@ namespace MirabaseDev {
     /** The version this one replaced. Absent on the first version. */
     updated_from?: DevId;
 
-    /** The note its author attached, like a commit message. */
+    /**
+     * The note attached to the version, like a commit message: sent by the writer with the write (`message` on
+     * `PUT` / `PATCH files`), or added later by the Space's owner.
+     */
     message?: string;
 
-    /** Who wrote it. */
+    /** The agent principal that wrote it, for versions written by an agent. */
     author_principal_id?: DevId;
 
     /** When it was written. For a file this is the modification time of that content. */
@@ -363,6 +366,47 @@ namespace MirabaseDev {
      * 2026-12-04; absent on versions written before.
      */
     edit?: DevVersionEdit;
+
+    /**
+     * Who wrote the version: the connection it came through and its display name, frozen when the version was written.
+     * `null` on versions written before writers were recorded, or without a request (background work): the writer is
+     * not recorded, and nothing is inferred.
+     */
+    written_by: DevVersionWrittenBy | null;
+
+    /**
+     * The version the writer said it read: `If-Match` when it named a version, else `base_version_id` of the write.
+     * Recorded, not enforced. Absent when the write named none.
+     */
+    base_version_id?: DevId;
+
+    /**
+     * `true` when `base_version_id` was not the version this one replaced: the write overwrote a newer version than the
+     * one its writer read. Compare the two with `diff`.
+     */
+    stale_base?: true;
+  }
+
+  /**
+   * Who wrote a version. Everyone who can read the Space sees `writer_name` and the id of an OAuth or delegation
+   * connection. The key, the client and its version are shown only to a `tenant_admin` with `knowledge:manage` and a
+   * key without Space or metadata restrictions, as in the request log.
+   */
+  model DevVersionWrittenBy {
+    /**
+     * The connection's display name when the version was written: the name of its key (an MCP connection such as
+     * "Claude"), else the name the MCP client gave in `initialize`. `null` when there was neither, such as a person
+     * writing in a session.
+     */
+    writer_name: string | null;
+
+    /** The connection: an MCP OAuth or delegation grant, or, for an admin, the key. */
+    connection_id?: DevId;
+
+    key_id?: DevId;
+    client?: string;
+    client_name?: string;
+    client_version?: string;
   }
 
   /**
@@ -395,6 +439,15 @@ namespace MirabaseDev {
 
     /** Size of the previous version's original, in bytes, when it was recorded. `patch` and `rewrite` only. */
     previous_size_bytes?: int64;
+
+    /**
+     * Lines a unified diff against the previous version marks as added (`create`: every line). Text files of at most
+     * 1 MiB on both sides only; recorded since 2026-12-17.
+     */
+    lines_added?: int64;
+
+    /** Lines a unified diff against the previous version marks as removed. As `lines_added`. */
+    lines_removed?: int64;
   }
 
   /** What a diff compared: the original bytes of two text files, or the text processing extracted from anything else. */

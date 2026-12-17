@@ -202,7 +202,7 @@ function versionKind(row: VersionRow): Pick<LineageVersion, "kind" | "proposal_i
 }
 
 /** Whether the caller sees who wrote each version: the same rule as the request log (`developer-request-log-routes.ts`). */
-function seesWriters(auth: AuthContext): boolean {
+export function seesWriters(auth: AuthContext): boolean {
   return auth.roles.includes(TENANT_ADMIN_ROLE) && auth.capabilities.includes("knowledge:manage") && !authContentNarrowed(auth)
 }
 

@@ -219,7 +219,7 @@ function registerEntryReads(
     const { limit, cursor } = parseDeveloperPage(context.req.queries())
     const page = await listVisibleVersions(engine.db, auth, entryIdOf(context), { limit, ...(cursor === undefined ? {} : { cursor }) })
     return context.json({
-      data: await developerVersions(engine.db, page.data),
+      data: await developerVersions(engine.db, auth, page.data),
       ...(page.next_cursor === undefined ? {} : { next_cursor: page.next_cursor }),
     })
   })
@@ -229,7 +229,7 @@ function registerEntryReads(
     requireCapability(auth, "knowledge:read")
     const version = await readVisibleVersion(engine.db, auth, entryIdOf(context), versionIdOf(context))
     if (version === undefined) throw versionNotFound()
-    return context.json((await developerVersions(engine.db, [version]))[0])
+    return context.json((await developerVersions(engine.db, auth, [version]))[0])
   })
 
   app.get("/v2/entries/:entry_id/diff", async (context) => {
@@ -362,7 +362,7 @@ function registerEntryWrites(
     const versionId = versionIdOf(context)
     const version = await withSpaceWriteSlot(commands.limiter, auth, visible.spaceId, () => retryWhileRowBusy(() =>
       updateVersionMetadata(engine, auth, entryId, versionId, input, (work) => inWriteRoot(engine, auth, { entryId, spaceId: visible.spaceId }, work))))
-    return context.json((await developerVersions(engine.db, [version]))[0])
+    return context.json((await developerVersions(engine.db, auth, [version]))[0])
   })
 
   app.post("/v2/entries/:entry_id/revert", async (context) => {

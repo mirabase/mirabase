@@ -17,7 +17,7 @@ import type { LineageDb } from "../processing/lineage-types.js"
 import { assertNever } from "../processing-contracts.js"
 import { decodeNativeNote, NATIVE_NOTE_MEDIA_TYPE } from "./native-note.js"
 import { normalizedContentHash, type VersionAuthorship } from "./version-metadata.js"
-import { writeAttributionColumns } from "../observability/provider-calls.js"
+import { writeAttributionColumns, writerAttributionColumns } from "../observability/provider-calls.js"
 import { createHash } from "node:crypto"
 import { snapshotHtmlInput } from "../adapters/styled-snapshot.js"
 
@@ -107,6 +107,10 @@ type PreparedVersionCommit = {
   readonly authorship?: VersionAuthorship
   readonly indexState?: "indexed" | "held"
   readonly restoredFrom?: string
+  /** The writer's change message (`version-writer.ts`, `parseVersionMessage`), stored with `message_by = 'agent'`. */
+  readonly message?: string
+  /** The version the writer said it read (`version-writer.ts`): recorded, not checked. */
+  readonly baseVersionId?: string
 }
 
 function localOrigin(l0Path: string): CaptureOrigin {
@@ -361,16 +365,22 @@ export async function writePreparedVersion(
   const { capture } = commit.version
   // Who wrote it (migration 0140): the key and client of the request, or in a job the key of the request that enqueued
   // it. `actor_kind` / `actor_ref` keep their meaning (an agent's grant or principal); these columns are set for every
-  // credential, and are NULL when the write has no request behind it.
+  // credential, and are NULL when the write has no request behind it. The writer (migration `version-writer`,
+  // `version-writer.ts`): principal, connection, and the display name frozen now, the key's name (RLS keeps the lookup
+  // in the tenant) else the MCP client's name.
   await db.query(`INSERT INTO versions (id, entry_id, status, actor_kind, actor_ref,
     parent_version_ids, content_sha256, original_sha256, restored_from, index_state,
-    key_id, client, client_name, client_version)
-    VALUES ($1, $2, 'accepted', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`, [
+    key_id, client, client_name, client_version,
+    principal_id, connection_id, writer_name, base_version_id, message, message_by)
+    VALUES ($1, $2, 'accepted', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+      $14, $15, COALESCE((SELECT name FROM api_keys WHERE id = $10), $16), $17, $18::text, CASE WHEN $18::text IS NULL THEN NULL ELSE 'agent' END)`, [
     commit.version.id, commit.entryId, commit.authorship?.kind ?? "user", commit.authorship?.ref ?? null,
     typeof commit.provenance["updated_from"] === "string" ? [commit.provenance["updated_from"]] : [],
     commit.version.contentSha256 ?? null, capture.kind === "file" ? capture.contentHash ?? null : null,
     commit.restoredFrom ?? null, commit.indexState ?? "indexed",
     ...writeAttributionColumns(),
+    ...writerAttributionColumns(),
+    commit.baseVersionId ?? null, commit.message ?? null,
   ])
   // Exactly one of the two columns is non-null; `captures_origin_ck` (migration 0030) enforces it.
   const origin = capture.origin

@@ -36,7 +36,33 @@ of 412 and 428 answers enter them).
 
 Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledge (entities with their names, identity keys and mentions; the owner's identity decisions; claims with their evidence; table mappings; ontology tasks; a per-Space daily token counter). It changes no existing table and is backward compatible: a rolling upgrade works, and `node dist/migrate.js` runs it. Nothing stores data in these tables unless typed knowledge is turned on; existing entity ids keep working unchanged.
 
+Core migration 17 `version-writer` adds four nullable columns to `versions` (`principal_id`, `connection_id`,
+`writer_name`, `base_version_id`) and lets `versions.message_by` be `agent`. It is not backward compatible: an engine
+from before it rejects `message_by = 'agent'`, so stop the old engines and run `node dist/migrate.js` (a downtime
+upgrade, not `migrate-rolling.js`). Adding the columns changes only the catalog; the widened check is validated in a
+second transaction that does not block writes. Nothing is backfilled: versions written before it read as "writer not
+recorded".
+
 ### Added
+- Who wrote each version, on what base, and why. Every new version records its principal, the connection it came
+  through (the MCP OAuth grant, else the delegation grant, else the key) and that connection's name frozen at write
+  time (the key's name, else the name the MCP client gave in `initialize`), on every write path: `/v2` file and entry
+  writes, ingest, tree operations and their jobs, and the MCP tools, `mira_save` included. The versions lists
+  (`GET /v2/entries/{id}/versions`, `GET /v2/spaces/{id}/files/versions`) and the file write receipt carry `written_by`:
+  `writer_name` and an OAuth or delegation `connection_id` for anyone who reads the Space; `key_id`, `client`,
+  `client_name` and `client_version` for a tenant admin only, by the request log's rule. Versions written before show
+  `written_by: null`.
+- `PUT` and `PATCH /v2/spaces/{id}/files` take `?message=`: one line of 1 to 120 characters, trimmed, stored as the
+  version's message (`message_by = 'agent'`). `PUT` takes `?base_version_id=`, the version the writer read; `If-Match`
+  naming a version counts as the base too. The base is recorded, never enforced: when it is not the version the write
+  replaced, the version and the receipt say `stale_base: true`. An `If-Match` and a `base_version_id` naming different
+  versions return 422.
+- `edit` of a version records `lines_added` and `lines_removed` for text files of at most 1 MiB on both sides, counted
+  on the server from a line diff (no model call); binary and larger files keep their sizes only.
+- `mira_save` on `/mcp/lean` takes `message` and `base_version_id` for kind `file`. Its reply names the new version,
+  the version it replaced, the base, `+added/-removed` lines and the writer, and says plainly when the save replaced a
+  version the agent had not read; `structuredContent` carries `previous_version_id`, `base_version_id`, `stale_base`,
+  `edit` and `written_by`. `mira_history` lists each version's writer and line counts, or "writer not recorded".
 
 - Agent guidance on the MCP surfaces (`/mcp/lean`, `/mcp/full`, and `/mcp` where it serves them). One guide in the
   engine (`docs/agent-guide.json` is its JSON export, checked by a test) now writes the handshake, so the lean and the
@@ -124,6 +150,11 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Changed
 
+- The lean MCP tool list grew on purpose from about 2,195 to about 2,250 tokens (budget 2,260) for `mira_save`'s
+  `message` and `base_version_id`. A `mira_history` version line now reads `- <id> <time> by <writer>, +a/-b lines,
+  based on <version>: <message>`; the message used to follow the time after a space.
+- The README no longer says every version records who wrote it, or that activity groups changes by agent: versions
+  record their writer from this release on, and activity groups by principal.
 - The MCP instruction budgets grew on purpose: the lean handshake from 220 to about 260 tokens and the full one from
   about 600 to about 750 (`token-budget.test.ts` states the limits). The text now carries the guide's first line, the
   recall condition, the save policy and the short citation rule. `mira.conversation.ingest` is described as something

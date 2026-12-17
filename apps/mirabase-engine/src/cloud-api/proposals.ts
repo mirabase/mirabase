@@ -439,7 +439,7 @@ async function approveLocked(
     },
     authorship: { kind: proposal.actor_kind, ref: proposal.actor_ref },
   })
-  // `message_by` is the closed set `user`/`pi`; the message is written by the reviewer, not the agent.
+  // `message_by` is the closed set `user`/`pi`/`agent`; the message is written by the reviewer, not the agent.
   if (message !== undefined) await tx.query("UPDATE versions SET message = $1, message_by = 'user' WHERE id = $2", [message, replay.prepared.id])
   await enqueuePreparedVersion(tx, { tenant: auth.tenant_id, entryId: entry.id, prepared: replay.prepared })
   return replay.prepared.id

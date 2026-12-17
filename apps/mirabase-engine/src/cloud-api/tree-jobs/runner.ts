@@ -142,6 +142,8 @@ async function runJob(
         tenant: job.tenant,
         principalId: job.principal_id,
         ...(job.key_id === null ? {} : { apiKeyId: job.key_id }),
+        // The versions it writes name the key as their connection: the job keeps the key, not an OAuth grant.
+        ...(job.key_id === null ? {} : { connectionId: job.key_id }),
         spaceId: job.space_id,
         // A job started through MCP keeps that fact: `documentReview` makes its documents candidates,
         // as the synchronous request would have.

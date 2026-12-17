@@ -358,10 +358,12 @@ describe("reads", () => {
     const second = await files.write("/a.md", "two")
     const other = await files.write("/b.md", "other")
     const page = await json<{ data: readonly Json[]; next_cursor?: string }>(await get(`/v2/entries/${first.entry.id}/versions?limit=1`))
-    // `edit`: the second PUT replaced the 3-byte file with 3 bytes.
+    // `edit`: the second PUT replaced the 3-byte file with 3 bytes, one line for another. `written_by`: the key, which
+    // a tenant admin sees by id.
     expect(page.data).toEqual([{
       id: second.version_id, entry_id: first.entry.id, status: "accepted", updated_from: first.version_id, created_at: expect.any(String),
-      edit: { kind: "rewrite", size_bytes: 3, previous_size_bytes: 3 },
+      edit: { kind: "rewrite", size_bytes: 3, previous_size_bytes: 3, lines_added: 1, lines_removed: 1 },
+      written_by: expect.objectContaining({ writer_name: "test key", connection_id: admin.id, key_id: admin.id }),
     }])
     const rest = await json<{ data: readonly Json[]; next_cursor?: string }>(await get(`/v2/entries/${first.entry.id}/versions?limit=1&cursor=${page.next_cursor ?? ""}`))
     expect(rest.data.map((version) => version["id"])).toEqual([first.version_id])

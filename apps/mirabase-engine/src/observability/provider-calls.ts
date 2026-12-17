@@ -333,6 +333,11 @@ export type RequestAttribution = {
   tenant?: string
   apiKeyId?: string
   principalId?: string
+  /**
+   * The connection a write came through (migration `version-writer`): the MCP OAuth grant, else the delegation grant,
+   * else the key (`entries/version-writer.ts`, `writerConnectionId`). In a job, the key that started it.
+   */
+  connectionId?: string
   route?: string
   /** The request counts toward the hourly request totals (developer API only). */
   metered?: boolean
@@ -398,6 +403,7 @@ export function noteRequestAttribution(fields: Omit<RequestAttribution, "metered
   if (fields.tenant !== undefined && SAFE_ATTRIBUTION_ID.test(fields.tenant)) slot.tenant = fields.tenant
   if (fields.apiKeyId !== undefined && SAFE_ATTRIBUTION_ID.test(fields.apiKeyId)) slot.apiKeyId = fields.apiKeyId
   if (fields.principalId !== undefined && SAFE_ATTRIBUTION_ID.test(fields.principalId)) slot.principalId = fields.principalId
+  if (fields.connectionId !== undefined && SAFE_ATTRIBUTION_ID.test(fields.connectionId)) slot.connectionId = fields.connectionId
   if (fields.route !== undefined && SAFE_ROUTE.test(fields.route)) slot.route = fields.route
   if (fields.metered === true) slot.metered = true
 }
@@ -427,6 +433,16 @@ export function noteRequestClient(client: { readonly client: string; readonly na
 export function writeAttributionColumns(): readonly [string | null, string | null, string | null, string | null] {
   const slot = attributionStorage.getStore()
   return [slot?.apiKeyId ?? null, slot?.client ?? null, slot?.clientName ?? null, slot?.clientVersion ?? null]
+}
+
+/**
+ * Who wrote a version written now (migration `version-writer`): `principal_id`, `connection_id` and the MCP client's
+ * name, the last as the fallback of the writer's display name when no key names the connection. All NULL outside a
+ * request or job.
+ */
+export function writerAttributionColumns(): readonly [string | null, string | null, string | null] {
+  const slot = attributionStorage.getStore()
+  return [slot?.principalId ?? null, slot?.connectionId ?? null, slot?.clientName ?? null]
 }
 
 /**

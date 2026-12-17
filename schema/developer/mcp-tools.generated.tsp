@@ -2505,6 +2505,14 @@ namespace MirabaseDev {
             description: "For kind file: version_id from mira_read; replaces only that version (else 412).",
             type: "string",
           },
+          base_version_id: #{
+            description: "For kind file, instead of if_match: the version_id you read. Not enforced; the reply flags a newer file.",
+            type: "string",
+          },
+          message: #{
+            description: "For kind file: why, one line, kept with the version.",
+            type: "string",
+          },
         },
         required: #["kind"],
         additionalProperties: false,

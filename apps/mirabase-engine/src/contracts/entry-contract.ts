@@ -247,7 +247,7 @@ export const VersionSchema = z.object({
   actor_kind: z.enum(["user", "pi", "agent", "import", "system"]).optional(),
   actor_ref: z.string().optional(),
   message: z.string().refine(value => [...value].length <= 120).optional(),
-  message_by: z.enum(["user", "pi"]).optional(),
+  message_by: z.enum(["user", "pi", "agent"]).optional(),
   parent_version_ids: z.array(z.string()).optional(),
   checkpoint: z.boolean().optional(),
   content_sha256: z.string().optional(),

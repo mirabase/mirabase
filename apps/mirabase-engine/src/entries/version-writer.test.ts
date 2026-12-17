@@ -1,0 +1,70 @@
+import { expect, test } from "vitest"
+
+import { PrincipalIdSchema, TenantIdSchema, type AuthContext } from "../access/auth/model.js"
+import { EngineError } from "../engine-error.js"
+import { parseVersionMessage, versionWriterFacts, writerConnectionId, type VersionWriterRow } from "./version-writer.js"
+
+// Who wrote a version, as stored on its row and as read back: the connection, the display name frozen at write time,
+// and the base version the writer said it read.
+
+const base: AuthContext = {
+  principal_id: PrincipalIdSchema.parse("prn_owner"), tenant_id: TenantIdSchema.parse("ten_a"), roles: [], entitlements: [], capabilities: [],
+}
+
+test("the connection of a write is the OAuth grant, else the delegation grant, else the key; a session has none", () => {
+  const key = { key_id: "key_1" }
+  const oauth = { ...key, oauth: { grant_id: "ogr_1", resource: "https://x/mcp", scopes: [], toolset: "lean" as const } }
+  const delegation = { marker: "v1" as const, grant_id: "grant_9", grant_version: 1, actions: [], space_ids: [], jti: "j", client_id: "c" }
+  expect(writerConnectionId({ ...base, api_key: oauth })).toBe("ogr_1")
+  expect(writerConnectionId({ ...base, delegation })).toBe("grant_9")
+  expect(writerConnectionId({ ...base, api_key: key })).toBe("key_1")
+  expect(writerConnectionId(base)).toBeUndefined()
+})
+
+test("a change message is trimmed, at most 120 characters, one line; empty means none", () => {
+  expect(parseVersionMessage(undefined, "message")).toBeUndefined()
+  expect(parseVersionMessage("  Fix the rollback step  ", "message")).toBe("Fix the rollback step")
+  expect(parseVersionMessage("改".repeat(120), "message")).toBe("改".repeat(120))
+  for (const bad of ["", "   ", "x".repeat(121), "two\nlines", "tab\tin", "nul\u0000"]) {
+    const error = (() => { try { parseVersionMessage(bad, "message") } catch (caught) { return caught } return undefined })()
+    expect(error, JSON.stringify(bad)).toBeInstanceOf(EngineError)
+    expect(error).toMatchObject({ code: "validation_error", status: 422, field: "message" })
+  }
+})
+
+const row = (fields: Partial<VersionWriterRow>): VersionWriterRow => ({
+  id: "ver_2", principal_id: null, connection_id: null, writer_name: null, key_id: null, client: null, client_name: null,
+  client_version: null, base_version_id: null, parent_version_id: null, ...fields,
+})
+
+test("a version from before writers were recorded reads as not recorded: written_by null, nothing invented", () => {
+  // The key and client columns are older than the writer columns; without the writer columns it is still not recorded.
+  const old = row({ key_id: "key_1", client: "mcp", client_name: "claude-ai", parent_version_id: "ver_1" })
+  expect(versionWriterFacts(old, { admin: true })).toEqual({ written_by: null })
+  expect(versionWriterFacts(old, { admin: false })).toEqual({ written_by: null })
+})
+
+test("anyone who reads the Space sees the writer's name and a grant; the key and client version only an admin", () => {
+  const oauth = row({ principal_id: "prn_owner", connection_id: "ogr_1", writer_name: "Claude", key_id: "key_1", client: "mcp", client_name: "claude-ai", client_version: "1.2.0" })
+  expect(versionWriterFacts(oauth, { admin: false })).toEqual({ written_by: { writer_name: "Claude", connection_id: "ogr_1" } })
+  expect(versionWriterFacts(oauth, { admin: true })).toEqual({ written_by: {
+    writer_name: "Claude", connection_id: "ogr_1", key_id: "key_1", client: "mcp", client_name: "claude-ai", client_version: "1.2.0",
+  } })
+  // A static key is its own connection: its id is the key id, which only an admin sees.
+  const keyed = row({ principal_id: "prn_owner", connection_id: "key_1", writer_name: "build bot", key_id: "key_1", client: "curl" })
+  expect(versionWriterFacts(keyed, { admin: false })).toEqual({ written_by: { writer_name: "build bot" } })
+  expect(versionWriterFacts(keyed, { admin: true })).toEqual({ written_by: { writer_name: "build bot", connection_id: "key_1", key_id: "key_1", client: "curl" } })
+  // A person in a session: the principal is recorded, there is no name to show.
+  expect(versionWriterFacts(row({ principal_id: "prn_owner", client: "console" }), { admin: false })).toEqual({ written_by: { writer_name: null } })
+})
+
+test("the base version is reported, and flagged when it was not the version the write replaced", () => {
+  const written = { principal_id: "prn_owner", connection_id: "key_1", writer_name: "w", key_id: "key_1" }
+  expect(versionWriterFacts(row({ ...written, base_version_id: "ver_1", parent_version_id: "ver_1" }), { admin: false }))
+    .toEqual({ written_by: { writer_name: "w" }, base_version_id: "ver_1" })
+  expect(versionWriterFacts(row({ ...written, base_version_id: "ver_0", parent_version_id: "ver_1" }), { admin: false }))
+    .toEqual({ written_by: { writer_name: "w" }, base_version_id: "ver_0", stale_base: true })
+  // A first version replaced nothing, so a declared base cannot be stale.
+  expect(versionWriterFacts(row({ ...written, base_version_id: "ver_0" }), { admin: false }))
+    .toEqual({ written_by: { writer_name: "w" }, base_version_id: "ver_0" })
+})
