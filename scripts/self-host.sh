@@ -584,7 +584,10 @@ up() {
   image=$(engine_image)
   # An image built here records the commit it is built from, so that its banner and `doctor` tell it from a release
   # (a release says the same version number); Compose cannot read git.
-  if [ -z "${MIRABASE_SOURCE_REVISION:-}" ] && command -v git >/dev/null 2>&1; then
+  # Only for an image built here, and only when $ROOT is itself the top of a git checkout (a tarball or an install
+  # copy inside some other repository must not record that repository's commit).
+  if [ "$image" = mirabase-engine:local ] && [ -z "${MIRABASE_SOURCE_REVISION:-}" ] && command -v git >/dev/null 2>&1 \
+    && [ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null </dev/null)" = "$(cd "$ROOT" && pwd -P)" ]; then
     MIRABASE_SOURCE_REVISION=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null </dev/null) || MIRABASE_SOURCE_REVISION=""
     export MIRABASE_SOURCE_REVISION
   fi

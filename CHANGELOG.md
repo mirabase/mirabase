@@ -166,9 +166,11 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   on a 401 says that the key and the port belong to different stacks.
 - `./scripts/self-host.sh backup`: the backup folder and the archives in it belong to the user who ran the command (the
   invoking user under `sudo`), not to root, so that they can be read and copied without `sudo`.
-- `./scripts/self-host.sh up` passes the checkout's commit to the engine image it builds
-  (`MIRABASE_SOURCE_REVISION`), so the engine's banner reads `0.11.4 (commit 6611b1f…; built from this checkout)`
-  instead of "commit not recorded", and a build from source can be told from the release of the same version number.
+- `./scripts/self-host.sh up` passes the checkout's commit to the engine image it builds from that checkout
+  (`MIRABASE_SOURCE_REVISION`; not for a pulled image, and not when the directory is not itself a git checkout), so the
+  engine's banner reads `0.11.4 (commit 6611b1f…; built from this checkout)` instead of "commit not recorded", and a build from source can be told from the release of the same version number.
+  The starter's own `docker compose -f compose.quickstart.yml up -d --build` still says "commit not recorded" unless
+  you set `MIRABASE_SOURCE_REVISION` yourself.
   `mirabase version` of a CLI built in a checkout already says `dev`.
 - The all-in-one image now stops within Docker's timeout: `docker stop` no longer ends with exit code 137. After the
   stop signal the workers had 25 seconds to finish running jobs, longer than the 10 seconds `docker stop` waits, so the
