@@ -118,3 +118,20 @@ test("a tile never says its steps were compared with the vendor's pages until a 
   const api = await mount("en", Connect, { apiUrl: "https://api.mirabase.io", mode: "cloud", initial: "api" })
   assert.doesNotMatch(api.textContent ?? "", /compared with/u)
 })
+
+test("the host picker uses the caller's address everywhere, and leaves out the command where the caller prints its own", async () => {
+  const own = "https://api.mirabase.io/mcp/toolsets/tls_1"
+  const host = await mount("en", Connect, { apiUrl: "https://api.mirabase.io", mode: "cloud", url: own, initial: "claude-code", hideCommandFor: ["claude-code"] })
+  const card = host.querySelector(".connect-card") as unknown as HTMLElement
+  assert.ok(card)
+  assert.match(card.textContent ?? "", /mcp\/toolsets\/tls_1/u)
+  assert.doesNotMatch(card.textContent ?? "", /claude mcp add/u, "the command block is the caller's")
+  const cursor = [...host.querySelectorAll(".connect-tile")].find((tile) => /Cursor/u.test(tile.textContent ?? "")) as unknown as HTMLElement
+  await act(async () => { cursor.click() })
+  const link = host.querySelector(".connect-card a.button") as unknown as HTMLAnchorElement
+  assert.ok(link)
+  assert.deepEqual(JSON.parse(atob(new URL(link.getAttribute("href") ?? "").searchParams.get("config") ?? "")), { url: own })
+  const codex = [...host.querySelectorAll(".connect-tile")].find((tile) => /Codex/u.test(tile.textContent ?? "")) as unknown as HTMLElement
+  await act(async () => { codex.click() })
+  assert.match(host.querySelector(".connect-card")?.textContent ?? "", /codex mcp add mirabase --url https:\/\/api\.mirabase\.io\/mcp\/toolsets\/tls_1/u, "other tools keep their command")
+})

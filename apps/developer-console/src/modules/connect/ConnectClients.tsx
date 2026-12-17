@@ -7,20 +7,25 @@ import { CodeBlock, repoDocUrl } from "../../ui.tsx"
 /**
  * "Where do you use AI?": a tile per host and, for the chosen one, the address to copy, how it signs in, what it needs,
  * numbered steps, a command or a one-click link. Both editions draw it from `connect-clients.ts`. A wrapper that wants to know the
- * chosen tool (to remember a connection started from the console) passes `onChoose`.
+ * chosen tool (to remember a connection started from the console) passes `onChoose`; one with an address of its own (a
+ * chosen toolset) passes `url`, and one that prints its own command for some tools names them in `hideCommandFor`.
  */
-export function ConnectClients({ apiUrl, mode, initial, onChoose }: {
+export function ConnectClients({ apiUrl, mode, initial, onChoose, url, hideCommandFor }: {
   readonly apiUrl: string
   readonly mode: ConnectMode
   readonly initial?: ConnectClientId | undefined
   readonly onChoose?: ((id: ConnectClientId) => void) | undefined
+  /** The MCP address to show instead of the API origin's own, in the address, the steps, the command and the links. */
+  readonly url?: string | undefined
+  /** Tools whose command block the caller prints itself. */
+  readonly hideCommandFor?: readonly ConnectClientId[] | undefined
 }) {
   const { t, language } = useI18n()
   const [chosen, setChosen] = useState<ConnectClientId | undefined>(initial)
   // A tool named after the picker was drawn (the address is read once the page is shown) opens that tile.
   useEffect(() => { if (initial !== undefined) setChosen(initial) }, [initial])
   const client = chosen === undefined ? undefined : connectClient(chosen)
-  const guide = client === undefined ? undefined : connectGuide(client, { apiUrl, mode })
+  const guide = client === undefined ? undefined : connectGuide(client, { apiUrl, mode, url })
   return (
     <section className="connect-clients stack" data-module="connect" aria-labelledby="connect-title">
       <h2 id="connect-title" className="section-title">{t("connect.title")}</h2>
@@ -48,7 +53,7 @@ export function ConnectClients({ apiUrl, mode, initial, onChoose }: {
           <ol className="connect-steps">
             {guide.steps.map((step) => <li key={step.en}>{step[language]}</li>)}
           </ol>
-          {guide.command !== undefined && <CodeBlock code={guide.command} label={client.name[language]} />}
+          {guide.command !== undefined && hideCommandFor?.includes(client.id) !== true && <CodeBlock code={guide.command} label={client.name[language]} />}
           {guide.link !== undefined && <a className="button button-primary" href={guide.link.href} target="_blank" rel="noreferrer noopener">{guide.link.label[language]}</a>}
           <p className="muted small">
             {client.checkedOn === undefined ? t("connect.unchecked") : t("connect.checked", { name: client.name[language], date: client.checkedOn })}{" "}

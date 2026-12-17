@@ -95,3 +95,26 @@ test("the chooser in the README and the table in docs/mcp.md carry the keyless l
     assert.ok(text.includes(vscodeInstallLink(API)), `${file}: VS Code link`)
   }
 })
+
+test("a caller's own address (a chosen toolset) replaces the card's address, the one-click links and the command", () => {
+  const own = "https://api.mirabase.io/mcp/toolsets/tls_1"
+  for (const mode of ["cloud", "self-hosted"] as const) {
+    for (const client of CONNECT_CLIENTS) {
+      const guide = connectGuide(client, { apiUrl: API, mode, url: own })
+      assert.equal(guide.url, own, `${client.id} ${mode}`)
+      if (guide.command !== undefined) {
+        assert.ok(guide.command.includes(own), `${client.id} ${mode}: ${guide.command}`)
+        assert.ok(!guide.command.includes(`${API}/mcp `), `${client.id} ${mode}: no default address left`)
+      }
+    }
+  }
+  const cursor = connectGuide(connectClient("cursor"), { apiUrl: API, mode: "cloud", url: own }).link
+  assert.ok(cursor)
+  assert.deepEqual(JSON.parse(atob(new URL(cursor.href).searchParams.get("config") ?? "")), { url: own })
+  const vscode = connectGuide(connectClient("vscode"), { apiUrl: API, mode: "cloud", url: own }).link
+  assert.ok(vscode)
+  assert.deepEqual(JSON.parse(new URL(vscode.href).searchParams.get("config") ?? ""), { type: "http", url: own })
+  assert.equal(connectGuide(connectClient("cursor"), { apiUrl: API, mode: "self-hosted", url: own }).link, undefined, "still keyless: Cloud only")
+  // Without one, nothing changes.
+  assert.equal(connectGuide(connectClient("cursor"), { apiUrl: API, mode: "cloud" }).link?.href, cursorInstallLink(API))
+})

@@ -126,6 +126,9 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   steps for Claude, ChatGPT, Claude Code, Cursor, VS Code and Codex, and "Try saying" lines from the agent guide.
 - Product events `first_mcp_write`, `first_mcp_recall` and `example_loaded`.
 - `docs/mcp.md` has a "Pick your AI tool" table, and the README Quickstart opens with a three-way chooser.
+- Developer console: the host picker takes an MCP address of the caller's own (`url`, for example a chosen toolset), used
+  by the card's address, the steps, the command and the one-click Cursor and VS Code links, and can leave out the command
+  block for the tools whose command the caller prints itself (`hideCommandFor`).
 
 ### Changed
 

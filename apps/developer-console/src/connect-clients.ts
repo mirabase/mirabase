@@ -37,8 +37,8 @@ export type ConnectClient = {
   readonly steps: (url: string, mode: ConnectMode) => readonly Bilingual[]
   /** A command to paste. */
   readonly command?: (url: string, mode: ConnectMode) => string | undefined
-  /** A one-click install link; keyless, so Cloud only. */
-  readonly link?: (apiUrl: string) => { readonly href: string; readonly label: Bilingual } | undefined
+  /** A one-click install link to an MCP address; keyless, so Cloud only. */
+  readonly link?: (url: string) => { readonly href: string; readonly label: Bilingual } | undefined
 }
 
 /** The MCP address of an API origin. */
@@ -46,16 +46,26 @@ export function mcpAddress(apiUrl: string): string {
   return `${apiUrl.replace(/\/+$/u, "")}/mcp`
 }
 
-/** The keyless Cursor install link: its `config` is the base64 of `{"url": <address>}`. */
-export function cursorInstallLink(apiUrl: string): string {
-  const config = btoa(JSON.stringify({ url: mcpAddress(apiUrl) }))
+/** The keyless Cursor install link to an MCP address: its `config` is the base64 of `{"url": <address>}`. */
+function cursorLinkTo(address: string): string {
+  const config = btoa(JSON.stringify({ url: address }))
   return `https://cursor.com/en/install-mcp?name=mirabase&config=${config}`
 }
 
-/** The keyless VS Code install link: its `config` is the URL-encoded JSON of the server entry. */
-export function vscodeInstallLink(apiUrl: string): string {
-  const config = encodeURIComponent(JSON.stringify({ type: "http", url: mcpAddress(apiUrl) }))
+/** The keyless VS Code install link to an MCP address: its `config` is the URL-encoded JSON of the server entry. */
+function vscodeLinkTo(address: string): string {
+  const config = encodeURIComponent(JSON.stringify({ type: "http", url: address }))
   return `https://insiders.vscode.dev/redirect/mcp/install?name=mirabase&config=${config}`
+}
+
+/** The keyless Cursor install link of an API origin's MCP address. */
+export function cursorInstallLink(apiUrl: string): string {
+  return cursorLinkTo(mcpAddress(apiUrl))
+}
+
+/** The keyless VS Code install link of an API origin's MCP address. */
+export function vscodeInstallLink(apiUrl: string): string {
+  return vscodeLinkTo(mcpAddress(apiUrl))
 }
 
 const KEY_STEP: Bilingual = {
@@ -134,7 +144,7 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     requirements: [{ en: "If you add it by hand, add the entry under mcpServers in ~/.cursor/mcp.json and keep your other servers.", zh: "手动添加时，把这一项加到 ~/.cursor/mcp.json 的 mcpServers 下，保留其他服务。" }],
     returnsTo: ["cursor"],
     manualCheck: true,
-    link: (apiUrl) => ({ href: cursorInstallLink(apiUrl), label: { en: "Add to Cursor", zh: "添加到 Cursor" } }),
+    link: (url) => ({ href: cursorLinkTo(url), label: { en: "Add to Cursor", zh: "添加到 Cursor" } }),
     steps: (url, mode) => mode === "cloud"
       ? [
         { en: "Use the add button below, or add this entry by hand and restart Cursor.", zh: "点下面的添加按钮，或手动加这一项并重启 Cursor。" },
@@ -154,7 +164,7 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     requirements: [{ en: "An editor with MCP support.", zh: "需要支持 MCP 的版本。" }],
     returnsTo: ["vscode"],
     manualCheck: true,
-    link: (apiUrl) => ({ href: vscodeInstallLink(apiUrl), label: { en: "Add to VS Code", zh: "添加到 VS Code" } }),
+    link: (url) => ({ href: vscodeLinkTo(url), label: { en: "Add to VS Code", zh: "添加到 VS Code" } }),
     steps: (url, mode) => mode === "cloud"
       ? [
         { en: "Use the add button below.", zh: "点下面的添加按钮。" },
@@ -228,16 +238,17 @@ export type ConnectGuide = {
 
 /**
  * What a card shows for one host. The address is `/mcp`; Claude's web connector on a self-hosted engine, which sends the
- * key as a header, gets the lean address the docs name.
+ * key as a header, gets the lean address the docs name. A caller with an address of its own (a chosen toolset) passes
+ * `url`, and the steps, the command and the one-click link all use it.
  */
-export function connectGuide(client: ConnectClient, input: { readonly apiUrl: string; readonly mode: ConnectMode }): ConnectGuide {
+export function connectGuide(client: ConnectClient, input: { readonly apiUrl: string; readonly mode: ConnectMode; readonly url?: string | undefined }): ConnectGuide {
   const base = mcpAddress(input.apiUrl)
-  const url = client.id === "claude" && input.mode === "self-hosted" ? `${base}/lean` : base
+  const url = input.url ?? (client.id === "claude" && input.mode === "self-hosted" ? `${base}/lean` : base)
   return {
     url,
     auth: client.auth[input.mode],
     steps: client.steps(url, input.mode),
     command: client.command?.(url, input.mode),
-    link: input.mode === "cloud" ? client.link?.(input.apiUrl) : undefined,
+    link: input.mode === "cloud" ? client.link?.(url) : undefined,
   }
 }
