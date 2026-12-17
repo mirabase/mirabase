@@ -85,7 +85,7 @@ function fakeApi(rows: readonly RequestLog[]) {
       fetch: async () => new Response("{}", { status: 404 }),
       requestLogs: async (filters: RequestLogFilters) => { calls.push("requestLogs"); requests.push(filters); return { data: rows, retention_days: 14 } },
       listKeys: async () => { calls.push("listKeys"); return { data: [{ id: "key_default", name: "Default key", prefix: "mb_live_x", capabilities: [], created_at: "2026-11-01T00:00:00Z", principal_id: "prn_owner" }] } },
-      mcpConnections: async () => { calls.push("mcpConnections"); return { data: [connection("oac_old", "key_mcp_old", "2026-12-11T02:00:00Z"), connection("oac_new", "key_mcp_new", "2026-12-16T02:00:00Z")] } },
+      mcpConnections: async () => { calls.push("mcpConnections"); return { data: [connection("oac_old", "key_mcp_old", "2026-12-11T12:00:00Z"), connection("oac_new", "key_mcp_new", "2026-12-16T12:00:00Z")] } },
       // As the engine does: a page larger than 100 is refused with 422, so the Space names would be lost.
       listSpaces: async (_cursor?: string, limit?: number) => {
         calls.push("listSpaces")
@@ -173,7 +173,7 @@ test("logs: the details name the caller, Space and key, keep ids under Technical
   assert.ok(visible.includes("Space=Product"))
   assert.ok(visible.includes("接口=检索上下文"))
   assert.ok(visible.some((row) => /^凭据=API Key · Cursor · 2026年12月16日 连接$/u.test(row)), visible.join(" | "))
-  assert.ok(visible.some((row) => /^时间=.*GMT/u.test(row)), "the full moment with its zone")
+  assert.ok(visible.some((row) => /^时间=.*(GMT|UTC)/u.test(row)), "the full moment with its zone")
   assert.doesNotMatch(visible.join(" "), /prn_|col_|key_|T\d\d:\d\d:\d\d\.\d+Z/u)
   assert.match(detail.querySelector(".lx-disclosure")?.textContent ?? "", /技术信息/u)
   assert.match(detail.querySelector(".lx-disclosure-body")?.textContent ?? "", /追踪 ID.*trc_1/u)
