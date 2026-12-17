@@ -58,6 +58,8 @@ On the one-machine Compose stack the operator secret is `MIRABASE_API_KEY` in `.
 - On `SIGTERM` a worker stops claiming and lets running jobs finish for `MIRABASE_WORKER_DRAIN_SECONDS` (25 by default);
   jobs still running are handed back without counting an attempt. The Compose files give the engine 40 seconds to stop
   (`stop_grace_period`); keep it above the drain time if you raise that, and do the same in your own orchestrator.
+  The all-in-one image sets the drain time to 2 seconds so that `docker stop` (10 seconds) exits 0; override it with
+  `docker run -e` and keep it below the stop timeout.
 - A model provider that rate-limits does not burn attempts: the job waits as the provider asks, up to 30 rounds.
 
 ## When work does not move
@@ -66,7 +68,7 @@ On the one-machine Compose stack the operator secret is `MIRABASE_API_KEY` in `.
 |---|---|---|
 | `due` grows, nothing `running`, `mirabase_queue_workers{kind="processes"}` is 0 | No process has the worker role, or it does not start | `docker compose logs engine`: the start banner prints `role:` and `workers:`. With `MIRABASE_ROLE` set, at least one process needs `worker`. |
 | One stage is `running` for a long time | Long audio or video transcription can take hours | Wait; it is not stopped automatically. If it is hung, restart the worker: the job goes back to the queue. |
-| A `distill` job is `running` for a long time and other `distill` jobs stay `queued` | The model is slow, and the engine distills as many files at once as `LLM_MAX_INFLIGHT` allows (one with the Ollama preset) | A run stops after `MIRABASE_DISTILL_JOB_TIMEOUT_SECONDS` (30 minutes) with the code `distill_deadline_exceeded` and is tried again later, so the next file starts. To go faster, use a smaller or faster model ([Local models](local-models.md#how-many-requests-at-once)). |
+| A `distill` job is `running` for a long time and other `distill` jobs stay `queued` | The model is slow, and the engine distills as many files at once as `LLM_MAX_INFLIGHT` allows (one with the Ollama preset) | A run stops after `MIRABASE_DISTILL_JOB_TIMEOUT_SECONDS` (30 minutes) with the code `distill_deadline_exceeded` and is tried again later, behind the files waiting in its Space, so the next file starts. To go faster, use a smaller or faster model ([Local models](local-models.md#how-many-requests-at-once)). |
 | Many jobs in `delayed` for the enrichment stages | Memory distillation waits `MIRABASE_AUTO_DISTILL_DELAY_SECONDS` after a write, and is rate limited per tenant | Expected. See [When memories appear](configuration.md#models). |
 | A version is `failed` | `GET /v2/versions/{version_id}/status` has the code (`document_too_large`, `extraction_timeout`, `model_failed`, …) | Fix the cause (a model key, a larger limit), then `POST /v2/entries/{entry_id}/reprocess` with an `Idempotency-Key`. It runs again from the failed step. |
 | Memories missing for conversations stored without an LLM | Distillation was skipped (`memory.state: skipped`, `model_not_configured`) | Configure an LLM, restart, then reprocess each Entry. Sending the conversation again creates a second Entry. |
