@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { MEMORY_PROPOSAL_AUTHORIZATION } from "../authority/tier-policy.js"
 import { withEngineTenant } from "../engine.js"
 import { createEntry } from "../entries/entry-create.js"
+import { retryFailedStage } from "../entries/entry-retry.js"
 import { processUntilIdle } from "../ingest.js"
 import { processOneJob } from "../ingest/worker.js"
 import { cancelVersionProcessing } from "../processing/cancel-processing.js"
@@ -178,11 +179,16 @@ describe("processing jobs", () => {
     // runs through parse and publish when its version is processed; tier identity is immutable, so the row is
     // rewritten with the trigger off.
     await world.fixture.admin.exec("ALTER TABLE entries DISABLE TRIGGER entries_tier_identity_immutable")
-    const footprint = await world.fixture.admin.query(
-      `UPDATE entries SET tier = 'footprint', write_intent = 'session', memory_confirmed = FALSE
-        WHERE id = (SELECT entry_id FROM versions WHERE id = $1) RETURNING id`, [versionId],
-    )
-    await world.fixture.admin.exec("ALTER TABLE entries ENABLE TRIGGER entries_tier_identity_immutable")
+    let footprint: { readonly rows: readonly unknown[] }
+    try {
+      footprint = await world.fixture.admin.query(
+        `UPDATE entries SET tier = 'footprint', write_intent = 'session', memory_confirmed = FALSE
+          WHERE id = (SELECT entry_id FROM versions WHERE id = $1) RETURNING id`, [versionId],
+      )
+    } finally {
+      // Re-enabled even if the update fails, so the rest of the suite schema keeps the trigger.
+      await world.fixture.admin.exec("ALTER TABLE entries ENABLE TRIGGER entries_tier_identity_immutable")
+    }
     expect(footprint.rows).toHaveLength(1)
     await processUntilIdle(world.fixture.engine)
     expect(await publication(versionId)).toEqual(PUBLISHED)
@@ -209,6 +215,49 @@ describe("processing jobs", () => {
       "SELECT status, error_code FROM processing_runs WHERE version_id = $1 AND operation = 'publish'", [versionId],
     )
     expect(runs.rows).toEqual([{ status: "cancelled", error_code: "VERSION_NOT_PUBLISHABLE" }])
+  })
+
+  test("a stale publish cannot publish a knowledge version that was never indexed", async () => {
+    const jobId = await ingestText("This version has not been indexed yet.")
+    expect(await processOneJob(world.fixture.engine)).toBe(true)
+    const versionId = (await world.fixture.admin.query<{ version_id: string }>(
+      "SELECT version_id FROM jobs WHERE id = $1", [jobId],
+    )).rows[0]!.version_id
+    // Parse is done and the index is queued; a publish reaches the worker first.
+    const early = await world.fixture.admin.query(
+      `UPDATE jobs SET stage = 'publish' WHERE version_id = $1 AND stage = 'index' AND status = 'queued' RETURNING id`,
+      [versionId],
+    )
+    expect(early.rows).toHaveLength(1)
+    await processUntilIdle(world.fixture.engine)
+    expect(await publication(versionId)).toMatchObject({ status: "processing", current: false })
+    const entry = await world.fixture.admin.query(
+      "SELECT current_version_id FROM entries WHERE id = (SELECT entry_id FROM versions WHERE id = $1)", [versionId],
+    )
+    expect(entry.rows).toEqual([{ current_version_id: null }])
+    const runs = await world.fixture.admin.query(
+      "SELECT status, error_code FROM processing_runs WHERE version_id = $1 AND operation = 'publish'", [versionId],
+    )
+    expect(runs.rows).toEqual([{ status: "cancelled", error_code: "VERSION_NOT_PUBLISHABLE" }])
+  })
+
+  test("retry_failed publishes an unconfirmed memory whose publish failed", async () => {
+    const versionId = await proposeMemory("The team ships on Thursdays.")
+    expect(await processOneJob(world.fixture.engine)).toBe(true)
+    const entryId = (await world.fixture.admin.query<{ entry_id: string }>(
+      "SELECT entry_id FROM versions WHERE id = $1", [versionId],
+    )).rows[0]!.entry_id
+    const failed = await world.fixture.admin.query(
+      "UPDATE jobs SET status = 'failed' WHERE version_id = $1 AND stage = 'publish' AND status = 'queued' RETURNING id",
+      [versionId],
+    )
+    expect(failed.rows).toHaveLength(1)
+    await world.fixture.admin.query("UPDATE versions SET status = 'failed' WHERE id = $1", [versionId])
+    // retry_failed resumes at the failed stage, with the version status the main chain has before that stage.
+    await withEngineTenant(world.fixture.engine, TREE_TENANT).db.transaction((tx) =>
+      retryFailedStage(tx, TREE_TENANT, entryId, versionId))
+    await processUntilIdle(world.fixture.engine)
+    expect(await publication(versionId)).toEqual(PUBLISHED)
   })
 
   test("a job that already finished is returned unchanged and its version is left alone", async () => {

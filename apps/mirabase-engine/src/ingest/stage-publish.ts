@@ -81,7 +81,9 @@ export async function runPublish(engine: Engine, job: JobRow, runId: ProcessingR
     // A stale queued publish cannot undo cancellation. A published ancestor can legitimately be published
     // again when a newer write is cancelled (processing/fallback-latest.ts). Tiers that are not durably indexed
     // (unconfirmed memories, footprints) go from parse straight to publish, so their version is still
-    // processing here. Tier identity is immutable, so the entry is read without a lock before the version.
+    // processing here; a retry of their failed publish sets it to indexed (STAGE_ENTRY_STATUS in
+    // jobs/main-chain.ts). Tier and memory_confirmed are immutable (trigger entries_tier_identity_immutable), and
+    // this transaction already holds the entry row lock taken by entryRetiredForProcessing.
     const identity = await tx.query<{ readonly tier: ProcessingTier; readonly memory_confirmed: boolean }>(
       "SELECT tier, memory_confirmed FROM entries WHERE id = $1",
       [job.entry_id],
@@ -89,7 +91,7 @@ export async function runPublish(engine: Engine, job: JobRow, runId: ProcessingR
     const entry = identity.rows[0]
     const publishable = entry === undefined || durableIndexEligible(entry.tier, entry.memory_confirmed)
       ? ["indexed", "published"]
-      : ["processing", "published"]
+      : ["processing", "indexed", "published"]
     const published = await tx.query(
       `UPDATE versions SET status = 'published', published_at = now(), updated_at = now()
         WHERE id = $1 AND status = ANY($2::text[]) RETURNING id`,
