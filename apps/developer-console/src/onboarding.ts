@@ -25,7 +25,10 @@ export function isServerStep(step: OnboardingStep): step is ServerStep {
   return step !== "process"
 }
 
-export type Milestone = "key_created" | "first_request" | "first_write" | "first_search" | "first_answer" | "first_mcp_connection"
+export type Milestone =
+  | "key_created" | "first_request" | "first_write" | "first_search" | "first_answer" | "first_mcp_connection"
+  /** An AI tool saved something / found something through MCP (the hosted edition records them). */
+  | "first_mcp_write" | "first_mcp_recall"
 
 export type OnboardingState = {
   readonly plan: "free" | "standard" | "legacy"
@@ -67,7 +70,8 @@ export function reachedAt(state: OnboardingState | undefined, step: ServerStep):
 export function progressOf(input: { readonly state: OnboardingState | undefined; readonly liveKeys: number; readonly processed?: boolean }): Progress {
   const done = (step: ServerStep): boolean => reachedAt(input.state, step) !== undefined
   return {
-    key: done("key") || input.liveKeys > 0,
+    // A connection made by signing in (OAuth) has no key: it counts as the key step, so nobody who connected is told to create one.
+    key: done("key") || input.liveKeys > 0 || done("agent"),
     call: done("call"),
     write: done("write"),
     process: input.processed === true,
@@ -148,3 +152,37 @@ export function createViewLog(send: (step: ServerStep) => Promise<unknown>): (st
     send(step).catch(() => undefined)
   }
 }
+
+// ---- 按结果分三步的引导 ----
+
+/**
+ * The first-run guide by outcome, not by mechanism: connect an AI tool, add something to remember, ask and see the source.
+ * Any order. Each step is ticked by a fact the server reported (the hosted edition supplies the milestones of
+ * `GET /v2/onboarding`) or, where there is no such report (a self-hosted console), by `derived`: what the console can see
+ * itself. Never by the person ticking a box.
+ */
+export type GuideStep = "connect" | "add" | "ask"
+export const GUIDE_STEPS: readonly GuideStep[] = ["connect", "add", "ask"]
+
+export type GuideProgress = Readonly<Record<GuideStep, boolean>>
+
+/** What a console without milestones can see itself. Absent means unknown, which is not done. */
+export type GuideDerived = { readonly connected?: boolean; readonly added?: boolean; readonly asked?: boolean }
+
+export function guideProgressOf(input: { readonly state: OnboardingState | undefined; readonly derived?: GuideDerived | undefined }): GuideProgress {
+  const { state, derived } = input
+  const reached = (milestone: Milestone): boolean => state?.milestones[milestone] !== undefined
+  return {
+    connect: reached("first_mcp_connection") || derived?.connected === true,
+    add: reached("first_write") || derived?.added === true,
+    // A cited answer, an AI tool that found something, or (where no model can answer) a search.
+    ask: reached("first_answer") || reached("first_mcp_recall") || (state?.answer_available === false && reached("first_search")) || derived?.asked === true,
+  }
+}
+
+export function nextGuideStep(progress: GuideProgress): GuideStep | undefined {
+  return GUIDE_STEPS.find((step) => !progress[step])
+}
+
+/** The step of the six-step wizard the hosted edition still draws, until it drives `GUIDE_STEPS` itself. */
+export const LEGACY_STEP_OF: Readonly<Record<GuideStep, OnboardingStep>> = { connect: "agent", add: "write", ask: "ask" }

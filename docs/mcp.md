@@ -4,6 +4,21 @@ Connect AI agents to Mirabase over the Model Context Protocol. The engine serves
 
 Give each agent its own key, limited to what it needs (see [Access control](concepts.md#access)).
 
+## Pick your AI tool
+
+Mirabase Cloud signs in with your account, so most tools need no key. A self-hosted engine has no sign-in: the tool sends an agent key. The console's connect panel shows the same steps for each tool.
+
+| Tool | Mirabase Cloud | Self-hosted engine | What it needs |
+|------|----------------|--------------------|---------------|
+| Claude (web and desktop) | Add a custom connector with `https://api.mirabase.io/mcp`; no key | The engine's public `https` address plus `/mcp/lean`, with the agent key | The free plan allows one custom connector; on Team or Enterprise an Owner adds it |
+| ChatGPT | Developer mode, a connector with `https://api.mirabase.io/mcp` and OAuth | Not supported (it cannot send a key) | Developer mode is not on every plan |
+| Claude Code | `claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp`, then `/mcp` and Authenticate | The same command with `--header "Authorization: Bearer $MIRABASE_API_KEY"` | `--scope user`, or it exists only in the current project |
+| Cursor, VS Code | The one-click buttons in the [README](../README.md) | An `mcpServers` entry with an `Authorization` header | Keep your other servers when you edit the file by hand |
+| Codex | An agent key, `codex mcp add mirabase --url … --bearer-token-env-var MIRABASE_API_KEY` | The same | Put the `export` line in your shell profile |
+| Anything else | The address `https://api.mirabase.io/mcp` | The address and the header | A client that speaks MCP over HTTP |
+
+The menus of each tool change; the sections below have the details and the current wording.
+
 ## Give the agent its own key
 
 On the starter and the one-machine Compose stack, one command does everything this section describes, with `curl` and `jq`: it creates the agent, issues its key limited to one Space, makes it a member, keeps the key in `~/.config/mirabase/agent.env` (mode 600, never printed) and prints the lines that add the server to Claude Code, Codex and the other clients:

@@ -1,0 +1,109 @@
+import assert from "node:assert/strict"
+import { act, createElement, type ComponentType, type Context, type ReactNode } from "react"
+import type { Root } from "react-dom/client"
+import { after, before, beforeEach, test } from "node:test"
+import { Window } from "happy-dom"
+import { createServer, type ViteDevServer } from "vite"
+
+// The checklist, "Try saying" and the host picker: what they draw, in both languages.
+
+type Language = import("./i18n.ts").Language
+type Props = Readonly<Record<string, unknown>>
+
+const window = new Window({ url: "https://console.test/", width: 1280, height: 900 })
+const DOM_GLOBALS = [
+  "window", "document", "location", "sessionStorage", "localStorage", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame",
+  "Node", "Element", "HTMLElement", "HTMLButtonElement", "HTMLInputElement", "Text", "Event", "KeyboardEvent", "MouseEvent", "FocusEvent", "InputEvent", "MutationObserver",
+] as const
+for (const name of DOM_GLOBALS) {
+  Object.defineProperty(globalThis, name, { value: (window as unknown as Record<string, unknown>)[name], configurable: true, writable: true })
+}
+Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true })
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+let server: ViteDevServer
+let createRoot: typeof import("react-dom/client").createRoot
+let i18n: typeof import("./i18n.ts")
+let Checklist: ComponentType<Props>
+let TrySaying: ComponentType<Props>
+let Connect: ComponentType<Props>
+
+before(async () => {
+  ;({ createRoot } = await import("react-dom/client"))
+  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "silent", optimizeDeps: { noDiscovery: true }, cacheDir: "node_modules/.vite/test-guide-dom" })
+  i18n = await server.ssrLoadModule("/src/i18n.ts") as typeof import("./i18n.ts")
+  Checklist = (await server.ssrLoadModule("/src/modules/checklist/Checklist.tsx") as { ChecklistModule: unknown }).ChecklistModule as ComponentType<Props>
+  TrySaying = (await server.ssrLoadModule("/src/components/TrySaying.tsx") as { TrySaying: unknown }).TrySaying as ComponentType<Props>
+  Connect = (await server.ssrLoadModule("/src/modules/connect/ConnectClients.tsx") as { ConnectClients: unknown }).ConnectClients as ComponentType<Props>
+})
+after(async () => {
+  await server.close()
+  await window.happyDOM.close()
+})
+
+let root: Root | undefined
+beforeEach(() => {
+  if (root !== undefined) act(() => { root?.unmount() })
+  root = undefined
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+})
+
+function withLanguage(language: Language, node: ReactNode): ReactNode {
+  const context = i18n.LanguageContext as Context<{ language: Language; t: import("./i18n.ts").Translate; toggle: () => void }>
+  return createElement(context.Provider, { value: { language, t: i18n.translator(language), toggle: () => undefined } }, node)
+}
+async function mount(language: Language, component: ComponentType<Props>, props: Props): Promise<HTMLElement> {
+  const host = document.getElementById("root") as unknown as HTMLElement
+  root = createRoot(host)
+  await act(async () => { root?.render(withLanguage(language, createElement(component, props))) })
+  return host
+}
+
+test("the checklist has three outcome rows, the product sentence and Hide; Try saying only once connected", async () => {
+  const hidden: string[] = []
+  const host = await mount("en", Checklist, {
+    guide: { connect: false, add: false, ask: false }, upNext: "connect", doneCount: 0, empty: true, onStep: () => undefined, onHide: () => { hidden.push("x") },
+  })
+  assert.equal(host.querySelectorAll("ol li").length, 3)
+  assert.match(host.textContent ?? "", /Connect your AI tool/u)
+  assert.match(host.textContent ?? "", /Add something to remember/u)
+  assert.match(host.textContent ?? "", /Ask and see the source/u)
+  assert.match(host.textContent ?? "", /0 of 3 done/u)
+  assert.equal(host.querySelector(".try-saying"), null)
+  const hide = [...host.querySelectorAll("button")].find((button) => /Hide checklist/u.test(button.textContent ?? ""))
+  assert.ok(hide)
+  await act(async () => { (hide as unknown as HTMLElement).click() })
+  assert.equal(hidden.length, 1)
+})
+
+test("a connected checklist shows the lines to say, and the done line at 3 of 3", async () => {
+  const host = await mount("zh", Checklist, {
+    guide: { connect: true, add: true, ask: true }, upNext: undefined, doneCount: 3, empty: false, onStep: () => undefined, onHide: () => undefined,
+  })
+  assert.ok(host.querySelector(".try-saying"))
+  assert.match(host.textContent ?? "", /都好了/u)
+  assert.match(host.textContent ?? "", /已完成 3\/3/u)
+})
+
+test("Try saying on an empty library offers fewer lines than a full one", async () => {
+  const emptyHost = await mount("en", TrySaying, { empty: true })
+  const emptyCount = emptyHost.querySelectorAll("li").length
+  act(() => { root?.unmount() })
+  document.body.innerHTML = '<main id="main"><div id="root"></div></main>'
+  const fullHost = await mount("en", TrySaying, { empty: false })
+  assert.ok(emptyCount > 0)
+  assert.ok(fullHost.querySelectorAll("li").length > emptyCount)
+})
+
+test("the host picker shows every tile and, once one is chosen, its steps and address", async () => {
+  const seen: string[] = []
+  const host = await mount("en", Connect, { apiUrl: "https://api.mirabase.io", mode: "cloud", onChoose: (id: string) => { seen.push(id) } })
+  const tiles = [...host.querySelectorAll(".connect-tile")] as unknown as HTMLElement[]
+  assert.equal(tiles.length, 8)
+  assert.equal(host.querySelector(".connect-card"), null)
+  const code = tiles.find((tile) => /Claude Code/u.test(tile.textContent ?? ""))
+  assert.ok(code)
+  await act(async () => { code.click() })
+  assert.deepEqual(seen, ["claude-code"])
+  assert.match(host.textContent ?? "", /claude mcp add --transport http --scope user mirabase https:\/\/api\.mirabase\.io\/mcp/u)
+})

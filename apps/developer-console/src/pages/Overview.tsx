@@ -3,8 +3,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { edition } from "#edition"
 import { managesTeam, type Api, type Session } from "../api.ts"
 import { BoardNotice, useBoard, useOnboarding, type Board } from "../board.tsx"
+import { publishGuide, readGuideHidden, rememberGuideHidden, useGuideStatus } from "../guide-store.ts"
 import { useI18n } from "../i18n.ts"
-import { nextStep, progressOf, STEPS, type OnboardingStep } from "../onboarding.ts"
+import { browserStorage } from "../mcp-toolsets.ts"
+import { GUIDE_STEPS, guideProgressOf, LEGACY_STEP_OF, nextGuideStep, nextStep, progressOf, type GuideStep, type OnboardingStep } from "../onboarding.ts"
 import { activityFeed, indexStatusOf, indexTone, nextActionOf, pendingStateOf, type IndexStatus, type NextAction } from "../overview-model.ts"
 import { factsOf, processingComplete, total } from "../processing.ts"
 import { useProcessing } from "../progress.tsx"
@@ -14,6 +16,8 @@ import { ACTIVITY_ROWS } from "../modules/activity/ActivityModule.tsx"
 import { chainCells, useContextRequests, useKnowledgeMap } from "../modules/chain/chain-data.ts"
 import { readOnboarded, rememberOnboarded } from "../modules/checklist/Checklist.tsx"
 import { AppLink } from "../modules/kit/AppLink.tsx"
+import { readAsked, rememberAsked } from "../modules/ask/ask-model.ts"
+import { navigateTo } from "../nav.ts"
 import { arrangeModules } from "../modules/layout.ts"
 import { ModuleLayout } from "../modules/ModuleLayout.tsx"
 import { OVERVIEW_MODULES, OVERVIEW_PLACEMENT, type OverviewContext } from "../modules/overview/registry.tsx"
@@ -81,8 +85,10 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   const manages = managesTeam(session)
   // The first-use checklist and its dialog are the edition's: one without accounts has neither, and reads no milestones.
   const Wizard = edition.Onboarding
-  const guided = manages && Wizard !== undefined
-  const onboarding = useOnboarding(api, guided)
+  // The get-started guide is for whoever sets things up, in either edition. Where there are accounts the server's
+  // milestones tick it; where there are none the console derives the steps from what the Space holds.
+  const guided = manages
+  const onboarding = useOnboarding(api, manages && Wizard !== undefined)
   const [wizard, setWizard] = useState<OnboardingStep | undefined>(undefined)
 
   // 处理进度：一进来就问服务端要总数（看板只加载了前 300 个），还在处理时接着轮询。
@@ -116,7 +122,15 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   // 第 1、2、3、5、6 步看服务端的里程碑（读不到时第一步看 Key 列表）；第 4 步看处理是不是全部做完了。
   const processed = processing.checked && processingComplete(processing.summary)
   const progress = progressOf({ state: onboarding.state, liveKeys: board.liveKeys, processed })
-  const started = progress.write || total(processing.summary.counts) > 0
+  const storage = browserStorage()
+  const [askedHere, setAskedHere] = useState(() => readAsked(storage, session.principal_id))
+  const holdsContent = board.snapshot.entries.length > 0 || board.snapshot.memories.length > 0
+  const guideProgress = guideProgressOf({
+    state: Wizard === undefined ? undefined : onboarding.state,
+    derived: Wizard === undefined ? { connected: board.liveKeys > 0, added: holdsContent, asked: askedHere } : undefined,
+  })
+  const guideNext = nextGuideStep(guideProgress)
+  const guideDone = GUIDE_STEPS.filter((step) => guideProgress[step]).length
   // 清单显不显示只在读完的时候定；之后看板重读（刷新、轮询）期间沿用上一次的结论，不让清单闪一下消失再出现。
   const checklistSettled = guided && onboarding.loaded && !board.loading
   const everSettled = useRef(false)
@@ -133,6 +147,27 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   // 清单：读完之后才知道显不显示。读的时候先占位，除非上次来时已经全部做完（记在本机，只管占位）。
   const checklistKnown = guided && (everSettled.current || (onboarding.loaded && !loading))
   const [onboarded] = useState(() => readOnboarded(session.principal_id))
+  // "Hide checklist" is per person and kept on this device; the sidebar badge and the quick-jump action share it.
+  const [hidden, setHidden] = useState(() => readGuideHidden(storage, session.principal_id))
+  const published = useGuideStatus()
+  useEffect(() => {
+    if (published?.principalId === session.principal_id && published.hidden !== hidden) setHidden(published.hidden)
+  }, [published, hidden, session.principal_id])
+  useEffect(() => {
+    if (guided && checklistKnown) publishGuide({ principalId: session.principal_id, done: guideDone, total: GUIDE_STEPS.length, hidden })
+  }, [guided, checklistKnown, guideDone, hidden, session.principal_id])
+  const hideGuide = () => {
+    rememberGuideHidden(storage, session.principal_id, true)
+    publishGuide({ principalId: session.principal_id, done: guideDone, total: GUIDE_STEPS.length, hidden: true })
+    setHidden(true)
+  }
+  // Someone who finished the guide on an earlier visit does not get the checklist back: hide it once.
+  const autoHidden = useRef(false)
+  useEffect(() => {
+    if (autoHidden.current || !checklistKnown || guideNext !== undefined || !onboarded || hidden) return
+    autoHidden.current = true
+    hideGuide()
+  }, [checklistKnown, guideNext, onboarded, hidden, storage])
   useEffect(() => {
     if (checklistKnown && processing.checked) rememberOnboarded(session.principal_id, upNext === undefined)
   }, [checklistKnown, processing.checked, upNext, session.principal_id])
@@ -164,7 +199,26 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   const action = nextActionOf(status, pendingStateOf(board.snapshot.entries), edition.fileWrites)
   // 能上传的版本（本地 `mirabase web`）空 Space 链到文件页去上传；Cloud 的会话写不了文件（见引擎的 `session-gate.ts`），
   // “添加来源”打开用 Key 写第一个文件的那一步。普通成员没有引导。
-  const addSource = guided ? () => { setWizard("write") } : undefined
+  const addSource = guided && Wizard !== undefined ? () => { setWizard("write") } : undefined
+  // A step of the guide: the hosted edition opens its dialog at the matching step; this edition's own console goes to the
+  // place that does it (the connect panel above, the Files page, the question box).
+  const openGuideStep = (step: GuideStep) => {
+    if (Wizard !== undefined) { setWizard(LEGACY_STEP_OF[step]); return }
+    if (step === "add" || (step === "ask" && !holdsContent)) { navigateTo("/files"); return }
+    const target = document.querySelector<HTMLElement>(step === "ask" ? '[data-module="ask"] input' : '[data-module="agent"]')
+    target?.scrollIntoView({ block: "center" })
+    if (step === "ask") target?.focus()
+  }
+  // `/?start=add` (from an empty page) and friends open the step they name, once.
+  useEffect(() => {
+    if (!shown || !guided) return
+    const wanted = new URLSearchParams(location.search).get("start")
+    if (wanted === null) return
+    const step = GUIDE_STEPS.find((item) => item === wanted) ?? "add"
+    history.replaceState(history.state, "", location.pathname)
+    openGuideStep(step)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, guided])
   const feed = useMemo(
     () => activityFeed(board.events, board.snapshot.entries, board.snapshot.memories, ACTIVITY_ROWS),
     [board.events, board.snapshot.entries, board.snapshot.memories],
@@ -172,9 +226,13 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
 
   const context: OverviewContext = {
     api, session, demo, board, manages, loading, failed, noSpace, empty, hasData, shown, accountShown,
-    checklist: { upNext, progress, started, doneCount: STEPS.filter((step) => progress[step]).length },
+    guide: {
+      progress: guideProgress, upNext: guideNext, doneCount: guideDone, hidden,
+      onHide: hideGuide,
+      onAsked: () => { rememberAsked(storage, session.principal_id); setAskedHere(true); onboarding.reload() },
+    },
     cells: chainCells({ t, loading, facts, map, mapPending, board, requests }),
-    feed, addSource, openStep: setWizard, tick,
+    feed, addSource, openStep: openGuideStep, tick,
   }
   const arrangement = arrangeModules(OVERVIEW_PLACEMENT, OVERVIEW_MODULES, context)
 
