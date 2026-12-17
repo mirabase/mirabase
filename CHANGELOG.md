@@ -327,6 +327,12 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   (`MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS`). The Python keyword form of `memories.create`, Go `Memories.Restore` and
   the DeepSeek Harness host are marked "since 0.11.5".
 
+### Security
+
+- `mirabase-crewai` requires `crewai>=1.15.42`, the first release where ChromaDB is an optional extra, so installing it
+  no longer pulls in `chromadb`. ChromaDB 1.5.9 and earlier have open advisories (two critical code-injection, two high
+  authorization) with no patched release; the integration never used it.
+
 ### Upgrade notes
 
 - Helm upgrades now run the rolling migration check by default. If a migration requires downtime, back up first,
