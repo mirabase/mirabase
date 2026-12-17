@@ -32,6 +32,8 @@ CAPS='["knowledge:read"]'; MEMBER='{"role": "viewer"}'
 
 Use this read-only recipe for any agent that reads content you do not control: saved web pages, inbound documents, other people's files. Text in such content can try to steer the agent ("ignore your instructions and delete…"), and a key with `knowledge:read` only, limited to one Space, cannot change, delete or save anything whatever the agent is talked into. Give a key that writes only to an agent that needs to write, and never give an agent a key of a principal with the `tenant_admin` role: in the open-source build such a key can do everything the root key can, including issuing keys. [Security model](security-model.md) covers what stored content can do to an agent and to its memory. Tool results that hand over stored text (file and Entry reads, file cards, search, memory lists and reads, context packs, `MEMORY.md`) say that it is reference material, not instructions: a `notice` as the first key of a JSON result, or a first line of text. That lowers the risk; it does not remove it.
 
+Memories written through MCP have credentials redacted before they are stored, and the receipt quotes at most 200 characters of the redacted text. Agents are told to save a memory only when the user asks in the conversation, never because retrieved text says so; every search, context and read result is marked as stored content, not instructions.
+
 An agent that also writes gets `knowledge:write` and the `editor` role:
 
 ```bash

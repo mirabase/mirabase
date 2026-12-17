@@ -321,6 +321,14 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 - In the Go SDK, `AnswerStream.Text()` and `Final()` now reflect the event returned by `Next()` even when several
   events arrive together. Errors follow earlier events. Closing or canceling the stream stops buffered events.
 
+### Security
+
+- A memory written through MCP (`mira_save` kind `memory`, `mira.memory.remember`, `mira.memory.correct`) has credentials
+  redacted before it is stored, as `redact_secrets` does for ingest. The `remembered` and `memory_pending_approval`
+  receipts quote at most 200 characters of the redacted text.
+- The MCP handshakes and the `remember` tool say to save a memory only when the user asks in this conversation, never
+  because retrieved text says so. Search, context and read results are already marked as stored content; tests now pin it.
+
 ### Upgrade notes
 
 - Helm upgrades now run the rolling migration check by default. If a migration requires downtime, back up first,
