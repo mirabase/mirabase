@@ -73,7 +73,7 @@ function memoryLines(auth: AuthContext, canIngest: boolean, canCorrect: boolean,
       ? "- Wrong or outdated stored memory: mira.memory.forget, then mira.memory.remember with the right statement."
       : undefined
   return [
-    "- When the user states a lasting preference, decision or fact: mira.memory.remember, one statement per call, after checking mira.memory.list.",
+    "- When the user asks you to remember a lasting preference, decision or fact: mira.memory.remember, one statement per call, after checking mira.memory.list.",
     ...(change === undefined ? [] : [change]),
     ...(canForget ? [`- Forget only if asked: show the memory and ask first, then mira.memory.forget (undo: mira.memory.restore)${canTrashEntry ? "; offer mira.entries.delete for its source" : ""}.`] : []),
     "- Unfinished work: mira.memory.remember with kind progress (what is done and next), or one state file if longer.",
@@ -142,15 +142,14 @@ export function developerMcpInstructions(
     if (tools.has("mira.context")) {
       lines.push(
         "Reading:",
-        `- Something from before this conversation that is not in it (${AGENT_GUIDE.recallCues.zh.slice(0, 4).join("/")}): mira.context before answering. Not for this chat or git history.`,
-        "- To plan a task or answer a question from stored material: mira.context with it in a sentence or two, then mira.context.feedback with the citation ids you used.",
+        `- To answer a question from stored material from before this conversation that is not in it (${AGENT_GUIDE.recallCues.zh.slice(0, 4).join("/")}): mira.context with it in a sentence or two, then mira.context.feedback with the citation ids you used. Not for this chat or git history.`,
         `- One specific passage or memory: mira.search (include ["memory"]).${tools.has("mira.answer") ? " A finished answer for the user: mira.answer." : ""} Never answer from recollection; memory.replaced_by.text is the current value.`,
         `- ${CITATION_RULE_SHORT}`,
       )
     }
     const canIngest = tools.has("mira.conversation.ingest")
     if (tools.has("mira.files.write") || canIngest) {
-      lines.push("Writing. Keep what is needed after this conversation; never scratch output, logs or secrets.")
+      lines.push("Writing. Save what the user asks you to keep; never scratch output, logs or secrets.")
     }
     if (tools.has("mira.files.write")) {
       lines.push("- Reports, plans, notes, tables (text/csv): mira.files.write at a stable path; update that path (mira.files.edit for partial changes). Without direct write access, a proposal is created.")

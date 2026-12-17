@@ -14,7 +14,7 @@ import { EngineError } from "../../engine-error.js"
 import { DeveloperApiConfigurationError, MCP_DEFAULT_TOOLSETS_ENV } from "../../developer-api/config.js"
 import { MIRABASE_DEVELOPER_MCP_PROTOCOL_VERSIONS } from "../../version.js"
 import {
-  developerScopeDenied, developerToolInvalidParams, developerToolResponse, developerToolSuccess, requestDeveloperResource,
+  developerScopeDenied, developerToolInvalidParams, developerToolResponse, developerToolSuccess, hintEnvOf, requestDeveloperResource,
   requestDeveloperText, withStructuredContent, type DeveloperResourceRequest,
 } from "./developer-bridge.js"
 import {
@@ -25,9 +25,10 @@ import { READ_DEFAULT_MAX_CHARS, windowContent } from "../../contracts/read-wind
 import { MAX_APPLICABILITY_CUE_CHARS, MAX_APPLICABILITY_CUES } from "../../memory-model/applicability-cues.js"
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
 import {
-  escapeHintLines, gettingStartedHint, makeHint, missHint, recordLink, withHintLine, type Hint, type TryNeeds,
+  escapeHintLines, forAgentCompactText, makeHint, missHint, recordLink, withHintLine, type Hint, type TryNeeds,
 } from "./agent-guide.js"
-import type { HintEnv } from "./error-hints.js"
+import { gettingStartedFor, type HintEnv } from "./error-hints.js"
+import { oauthGrantOf } from "./oauth-scopes.js"
 import { getMcpPrompt, listMcpPrompts } from "./prompts.js"
 import { isSafePathSegment, pathSegment, UNSAFE_SEGMENT_MESSAGE, UnsafePathSegmentError } from "./path-segment.js"
 import { withRetrievalSlot } from "./retrieval-slot.js"
@@ -465,8 +466,8 @@ function memoryReceipt(context: DeveloperToolContext, response: JsonRpcResponse,
   const id = body?.["id"]
   if (typeof id !== "string") return response
   const state = body?.["state"] ?? body?.["status"]
-  if (state === "candidate" || state === "pending") return withJsonHint(response, makeHint("memory_pending_approval", { data: { kept } }))
   const link = recordLink(context.guide, { kind: "memory", id })
+  if (state === "candidate" || state === "pending") return withJsonHint(response, makeHint("memory_pending_approval", { ...(link === undefined ? {} : { link }), data: { kept } }))
   return withJsonHint(response, makeHint("remembered", { ...(link === undefined ? {} : { link }), data: { kept } }))
 }
 
@@ -496,7 +497,9 @@ async function whoami(context: DeveloperToolContext): Promise<JsonRpcResponse> {
   if (context.libraryCounts === undefined) return response
   const { total } = await context.libraryCounts(context.auth)
   const empty = total.items === 0 && total.processing === 0 && total.blocked_by_balance === 0
-  return withJsonHint(response, gettingStartedHint(verbsOf(context.auth), empty, context.guide))
+  const blocked = oauthGrantOf(context.auth)?.writes_blocked
+  const canWrite = hasCapability(context.auth, "knowledge:write") && blocked === undefined
+  return withJsonHint(response, gettingStartedFor(verbsOf(context.auth), empty, hintEnvOf(context), canWrite, blocked))
 }
 
 /**
@@ -592,6 +595,7 @@ const ContextPackSchema = z.object({
   pending_processing: z.object({ entries: z.number() }).loose().optional(),
   as_of: z.object({ time: z.string(), not_searchable: z.object({ count: z.number() }).loose() }).loose().optional(),
   items: z.array(z.object({ citation_id: z.string(), entry_id: z.string(), path: z.string().optional() }).loose()).optional(),
+  memory_for_task: z.object({ sections: z.array(z.unknown()).optional() }).loose().optional(),
   memory_view_etag: z.string().optional(),
 }).loose()
 
@@ -626,11 +630,13 @@ async function contextPack(
   if (parsed === undefined || !parsed.success || parsed.data.rendered === undefined) return withStoredContentNotice(developerToolResponse(context, result))
   const { rendered, ...pack } = parsed.data
   const pending = pack.pending_processing
-  const nothing = (pack.items ?? []).length === 0 && !/^(Memory|Facts?):/mu.test(rendered.text)
+  // A miss is decided from what the query found (passages, memories for this task), never from the rendered text: the
+  // standing memory view is the same for every query, and "Memory for this task:" is a hit.
+  const nothing = (pack.items ?? []).length === 0 && (pack.memory_for_task?.sections ?? []).length === 0
   const miss = nothing ? await emptyResultHint(context, input.space_ids, input.tier === "fast" ? "fast" : "standard") : undefined
   const body = [
     // Stored text is data: a stored line that imitates a hint is rewritten, and only the server's own hint line leads.
-    escapeHintLines(rendered.text.trimEnd()),
+    escapeHintLines(forAgentCompactText(rendered.text.trimEnd())),
     "",
     ...entryIdLines(pack.items ?? []),
     ...(pack.memory_view_etag === undefined ? [] : [`memory_view_etag: ${pack.memory_view_etag}`]),
@@ -1017,7 +1023,7 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
   }),
   developerTool({
     name: "mira.context", title: "Build task context", behavior: READS, group: "core",
-    description: "Builds token-budgeted context for a task or question: call it before planning and to answer from stored material. Lists memories under Memory:, passages as [c1] with path or entry_id (a Fact: line under a passage is the statement extracted from it), and pack_id for mira.context.feedback.",
+    description: "Builds token-budgeted context to answer from stored material that is from before this conversation. Lists memories under Memory:, passages as [c1] with path or entry_id (a Fact: line under a passage is the statement extracted from it), and pack_id for mira.context.feedback.",
     output: {
       type: "object",
       properties: {

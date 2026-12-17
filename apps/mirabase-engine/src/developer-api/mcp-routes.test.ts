@@ -423,7 +423,8 @@ describe("instructions for agents", () => {
     // Live user simulation 2026-11-29: 0 of 12 agents chose mira.context or mira.answer for a question, and both
     // forget runs erased without asking because only the skill said to confirm.
     const text = await instructionsOf(admin.token)
-    expect(text).toContain("answer a question from stored material: mira.context")
+    expect(text).toContain("answer a question from stored material from before this conversation")
+    expect(text).toContain("mira.context with it in a sentence or two")
     expect(text).toContain("A finished answer for the user: mira.answer.")
     expect(text).toContain("show the memory and ask first, then mira.memory.forget")
     expect(text).toContain("offer mira.entries.delete for its source")

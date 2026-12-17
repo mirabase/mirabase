@@ -1,7 +1,7 @@
 import { mcpSessionClient } from "../../request-logs/client.js"
 import {
-  guideLink, makeHint, mcpHostOf, missingCapabilitySteps, readOnlySteps, sayFor, SPEND_CAP_SAY_ZH,
-  type AgentGuideEdition, type Hint, type McpHost,
+  gettingStartedHint, guideLink, makeHint, mcpHostOf, missingCapabilitySteps, readOnlySteps, sayFor, SPEND_CAP_SAY_ZH,
+  type AgentGuideEdition, type Hint, type McpHost, type Say, type TryNeeds,
 } from "./agent-guide.js"
 
 /**
@@ -56,11 +56,41 @@ export function errorHint(error: HintedError, env: HintEnv): Hint | undefined {
   return undefined
 }
 
+/** Why an OAuth connection that holds the write scope still cannot write (`writes_blocked` of the grant). */
+export type WritesBlocked = "connection_read_only" | "account_writes_disabled"
+
+const CONNECTION_READ_ONLY_STEPS: Say = {
+  en: "In the Mirabase console, open Connected agents, choose this connection and click Allow writes.",
+  zh: "请在 Mirabase 控制台的「已连接的 Agent」里选中这个连接，点「允许写入」。",
+}
+const ACCOUNT_WRITES_DISABLED_STEPS: Say = {
+  en: "An Owner or Admin can turn on Allow MCP writes under Connected agents in the Mirabase console.",
+  zh: "请账户的所有者或管理员在 Mirabase 控制台的「已连接的 Agent」里打开「允许 MCP 写入」。",
+}
+
 /**
- * The connection cannot write: a viewer key, or an OAuth connection the user set to read only. The steps are numbered and
- * specific to the host; an edition without a console names the page by its label.
+ * Writes are blocked for a connection that was granted `mcp:write`: reconnecting does not help. The connection's own switch
+ * is turned on in the console (Connected agents); the account's switch only by an Owner or Admin.
  */
-export function readOnlyHint(env: HintEnv): Hint {
+export function writesBlockedHint(reason: WritesBlocked, env: HintEnv): Hint {
+  const link = guideLink(env.guide, "connections")
+  const connection = reason === "connection_read_only"
+  const steps = connection ? CONNECTION_READ_ONLY_STEPS : ACCOUNT_WRITES_DISABLED_STEPS
+  const code = connection ? "read_only" : "writes_disabled"
+  const base = sayFor(code, { steps: "{steps}" })
+  return makeHint(code, {
+    say: { en: base.en.replace("{steps}", steps.en), zh: base.zh.replace("{steps}", steps.zh) },
+    ...(link === undefined ? {} : { link }), data: { reason },
+  })
+}
+
+/**
+ * The connection cannot write: a viewer key, or an OAuth connection that was not granted write access. The steps are
+ * numbered and specific to the host; an edition without a console names the page by its label. A grant whose writes are
+ * blocked has its own hint (`writesBlockedHint`), which is where `blocked` leads.
+ */
+export function readOnlyHint(env: HintEnv, blocked?: WritesBlocked): Hint {
+  if (blocked !== undefined) return writesBlockedHint(blocked, env)
   const steps = readOnlySteps(env.host ?? "unknown", env.guide)
   const base = sayFor("read_only", { steps: "{steps}" })
   const link = guideLink(env.guide, env.host === "terminal" ? "keys" : "connections")
@@ -79,4 +109,15 @@ export function missingCapabilityHint(scope: string, env: HintEnv): Hint {
     say: { en: base.en.replace("{steps}", steps.en), zh: base.zh.replace("{steps}", steps.zh) },
     ...(link === undefined ? {} : { link }), data: { scope },
   })
+}
+
+/**
+ * The `getting_started` hint of a connection that can write, and for one that cannot, the hint that says why not: a grant
+ * whose writes are blocked names the switch to turn on (`writesBlockedHint`), any other read-only connection the steps to
+ * connect again with saving allowed (`readOnlyHint`).
+ */
+export function gettingStartedFor(verbs: ReadonlySet<TryNeeds>, empty: boolean, env: HintEnv, canWrite: boolean, blocked?: WritesBlocked): Hint {
+  if (canWrite) return gettingStartedHint(verbs, empty, env.guide)
+  const hint = blocked === undefined ? readOnlyHint(env) : writesBlockedHint(blocked, env)
+  return gettingStartedHint(verbs, empty, env.guide, hint.code === "writes_disabled" ? "writes_disabled" : "read_only", hint.say)
 }

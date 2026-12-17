@@ -5,7 +5,7 @@ import type { AgentGuideEdition } from "./agent-guide.js"
 import { developerToolFailure } from "./developer-bridge.js"
 import { rpcSuccess, type JsonRpcId } from "./protocol.js"
 
-/** A `tools/call` body is small; one that claims more is never read here, and its 429 or 402 stays an HTTP error. */
+/** A `tools/call` body is small; one that is larger, or declares more, is never read here, and its 429 or 402 stays an HTTP error. */
 const MAX_CALL_BODY_BYTES = 1_000_000
 
 /**
@@ -13,8 +13,12 @@ const MAX_CALL_BODY_BYTES = 1_000_000
  * tool result: HTTP 200, `isError: true`, the envelope in `_meta` and the `hint` as the first line of the text. Most MCP
  * clients show the model nothing of an HTTP error, so the agent would not learn that it should wait, or that the account
  * has reached a cap and a retry cannot help. `initialize`, `tools/list` and batches keep their HTTP status: a transport
- * and a session must see the real error. The request body is read only after the refusal, and only when it is small: a
- * refusal comes before any layer reads it.
+ * and a session must see the real error. The request body is read only after the refusal, through a stream capped at
+ * `MAX_CALL_BODY_BYTES` (a missing, false or oversized `Content-Length` cannot make it buffer more), and only if no layer
+ * has read it: a refusal by the rate limit comes before any layer does, so this is where that 429 becomes a tool result.
+ * A 402 raised inside a tool call (the spend caps are checked by the `/v2` route the tool forwards to) is already a tool
+ * result by the time it gets here (`toolFailure` in `developer-bridge.ts`); this layer converts a 402 only when a layer in
+ * front of the handler refuses before the body is read, and otherwise leaves the HTTP 402.
  *
  * Mounted outside the error remediation, so it sees the envelope with `remediation`, `limit` and `cap`.
  */
@@ -23,7 +27,8 @@ export function mcpLimitsAsToolResults(guide: AgentGuideEdition | undefined): Mi
     await next()
     const response = context.res
     if ((response.status !== 429 && response.status !== 402) || context.req.method !== "POST") return
-    if (Number(context.req.header("content-length") ?? 0) > MAX_CALL_BODY_BYTES) return
+    const declared = context.req.header("content-length")
+    if (declared !== undefined && !(Number(declared) <= MAX_CALL_BODY_BYTES)) return
     const id = await toolCallId(context.req.raw)
     if (id === undefined) return
     const envelope: unknown = await response.clone().json().catch(() => undefined)
@@ -39,10 +44,38 @@ export function mcpLimitsAsToolResults(guide: AgentGuideEdition | undefined): Mi
   }
 }
 
+/** The text of the request body, read from a clone and only up to `MAX_CALL_BODY_BYTES`; nothing for a larger or already-read body. */
+async function boundedBodyText(request: Request): Promise<string | undefined> {
+  if (request.bodyUsed) return undefined
+  const stream = request.clone().body
+  if (stream === null) return undefined
+  const reader = stream.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > MAX_CALL_BODY_BYTES) {
+        // Not awaited: a clone is one branch of a tee, and cancelling it settles only when the other branch is cancelled too.
+        void reader.cancel().catch(() => undefined)
+        return undefined
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks))
+}
+
 /** The JSON-RPC id of a request that is exactly one `tools/call`; nothing for anything else, including a body already read. */
 async function toolCallId(request: Request): Promise<JsonRpcId | undefined> {
   try {
-    const body: unknown = await request.clone().json()
+    const raw = await boundedBodyText(request)
+    if (raw === undefined) return undefined
+    const body: unknown = JSON.parse(raw)
     if (body === null || typeof body !== "object" || Array.isArray(body)) return undefined
     const { method, id } = body as { readonly method?: unknown; readonly id?: unknown }
     return method === "tools/call" && (typeof id === "string" || typeof id === "number") ? id : undefined

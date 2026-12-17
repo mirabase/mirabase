@@ -5,7 +5,7 @@ import { runWithInternalCloudAuth } from "../../access/auth/internal-request-con
 import { currentContext } from "../../observability/context.js"
 import { newId } from "../../ids.js"
 import { MCP_TRANSPORT_HEADER } from "./client-identity.js"
-import { renderHintLine, type Hint } from "./agent-guide.js"
+import { escapeHintLines, renderHintLine, type Hint } from "./agent-guide.js"
 import { errorHint, hostOfRequest, missingCapabilityHint, readOnlyHint, type HintEnv } from "./error-hints.js"
 import { developerErrorType, remediationFor } from "../developer-remediation.js"
 import { MCP_WRITE_CAPABILITIES, oauthGrantOf, scopeForCapability, stepUpScopes } from "./oauth-scopes.js"
@@ -141,7 +141,7 @@ export function developerScopeDenied(id: JsonRpcId, capability: Capability, auth
         ? "This connection is read only: the user can allow writes for it in the Mirabase console (Connected agents)."
         : "MCP writes are turned off for this account: an Owner or Admin can turn them on in the Mirabase console.",
       remediation: { action: "ask_user_to_allow_writes", doc_url: remediationFor("insufficient_scope")?.doc_url ?? "" },
-    }, readOnlyHint(env))
+    }, readOnlyHint(env, grant.writes_blocked))
   }
   const scope = scopeForCapability(capability)
   if (scope === undefined || grant.scopes.includes(scope)) return developerCapabilityDenied(id, capability, env)
@@ -211,7 +211,8 @@ export function withStructuredContent(response: JsonRpcResponse): JsonRpcRespons
  * a tool without `outputSchema` need not send `structuredContent`.
  */
 export function developerToolSuccess(id: JsonRpcId, body: unknown): JsonRpcResponse {
-  return rpcSuccess(id, { content: [{ type: "text", text: JSON.stringify(body) }], isError: false })
+  // Names, paths and file text in the body were written by other people: one that carries the hint prefix is rewritten.
+  return rpcSuccess(id, { content: [{ type: "text", text: escapeHintLines(JSON.stringify(body)) }], isError: false })
 }
 
 function internalFailure(context: CloudMcpResourceContext): JsonRpcResponse {

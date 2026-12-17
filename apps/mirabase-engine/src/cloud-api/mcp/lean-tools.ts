@@ -9,10 +9,10 @@ import {
   developerScopeDenied, developerToolInvalidParams, hintEnvOf, requestDeveloperResource, requestDeveloperText, type DeveloperResourceRequest,
 } from "./developer-bridge.js"
 import {
-  AGENT_GUIDE, CITATION_RULE_SHORT, escapeHintLines, gettingStartedHint, makeHint, missHint, recordLink, renderHintLine,
+  AGENT_GUIDE, CITATION_RULE_SHORT, escapeHintLines, forAgentCompactText, guideLink, makeHint, missHint, recordLink, renderHintLine,
   type Hint, type LibraryCounts, type TryNeeds,
 } from "./agent-guide.js"
-import { readOnlyHint } from "./error-hints.js"
+import { gettingStartedFor, type WritesBlocked } from "./error-hints.js"
 import {
   ADDS, compactInputSchema, invalidParams, READS, REMOVES, RESERVED_METADATA_KEYS_NOTE, servesLane, spacePath, STORED_CONTENT_NOTICE,
   type DeveloperMcpTool, type DeveloperToolBehavior, type DeveloperToolContext, type OutputSchema,
@@ -200,11 +200,15 @@ function searchBody(input: z.output<typeof SEARCH>, tier: SearchTier): string {
   })
 }
 
-/** Whether a retrieval pack has anything in it a person would call a result. */
+/**
+ * Whether a retrieval pack has anything the query found: passages, or memories for this task. The memory view (the standing
+ * profile) is the same whatever is asked, so it never makes a miss a hit: a user with one confirmed memory still has to be
+ * told that a search found nothing, and a miss still escalates.
+ */
 function packIsEmpty(body: Record<string, unknown>): boolean {
   const items = Array.isArray(body["items"]) ? body["items"] : []
-  const sectionsOf = (block: unknown): readonly unknown[] => { const sections = record(block)?.["sections"]; return Array.isArray(sections) ? sections : [] }
-  return items.length === 0 && sectionsOf(body["memory_view"]).length === 0 && sectionsOf(body["memory_for_task"]).length === 0
+  const sections = record(body["memory_for_task"])?.["sections"]
+  return items.length === 0 && (!Array.isArray(sections) || sections.length === 0)
 }
 
 /**
@@ -231,7 +235,7 @@ async function search(context: DeveloperToolContext, input: z.output<typeof SEAR
   }
   const items = (Array.isArray(body["items"]) ? body["items"] : []).map(record).filter((item) => item !== undefined).map(searchItem)
   // Stored text is data: a stored line that imitates a hint is rewritten before the agent reads it.
-  const rendered = escapeHintLines(text(record(body["rendered"])?.["text"]) ?? "")
+  const rendered = escapeHintLines(forAgentCompactText(text(record(body["rendered"])?.["text"]) ?? ""))
   // Most clients pass only the text to the model, so the text says how to re-read each source: by path when there is
   // one, otherwise by id.
   const refs = items.map((item) => `[${String(item["citation"])}] ${text(item["path"]) ?? text(item["uri"]) ?? ""}`)
@@ -502,7 +506,11 @@ function receiptHint(context: DeveloperToolContext, structured: Readonly<Record<
     const link = typeof structured["memory_id"] === "string" ? recordLink(context.guide, { kind: "memory", id: structured["memory_id"] }) : undefined
     return makeHint("remembered", { ...(link === undefined ? {} : { link }), data: { kept } })
   }
-  if (structured["saved_as"] === "memory") return makeHint("memory_pending_approval", { data: { kept } })
+  if (structured["saved_as"] === "memory") {
+    // A candidate from ingest has no memory id yet: the link is the Memory page, where it is listed as unconfirmed.
+    const link = guideLink(context.guide, "memory")
+    return makeHint("memory_pending_approval", { ...(link === undefined ? {} : { link }), data: { kept } })
+  }
   if (structured["saved_as"] === "file" && typeof structured["entry_id"] === "string") {
     const link = recordLink(context.guide, { kind: "file", id: structured["entry_id"] })
     return makeHint("saved_file", { ...(link === undefined ? {} : { link }), data: { path: structured["path"] } })
@@ -572,11 +580,17 @@ async function listSpaces(context: DeveloperToolContext, input: z.output<typeof 
   // Item counts per Space, and in all: they tell an empty library from one that is still being processed, which the
   // `getting_started` hint (or `read_only`, on a connection that cannot write) is decided from.
   const counted = context.libraryCounts === undefined || spaces.length === 0 ? undefined : await context.libraryCounts(context.auth, spaces.map((space) => String(space.id)))
-  const withCounts = spaces.map((space) => ({ ...space, ...(counted === undefined ? {} : { counts: counted.bySpace.get(String(space.id)) ?? { items: 0, processing: 0, blocked_by_balance: 0 } }) }))
-  const lines = withCounts.map((space) => `- ${String(space.name)} (${String(space.id)})${space.is_default ? " [default]" : ""}: ${String(space.access_role)}${space.writable_tools.length === 0 ? ", read only" : ""}${space.counts === undefined ? "" : `, ${String(space.counts.items)} items${space.counts.processing + space.counts.blocked_by_balance === 0 ? "" : ` (+${String(space.counts.processing + space.counts.blocked_by_balance)} not yet searchable)`}`}`)
+  // A Space's name and external id are written by its members: they are stored text, so they cannot carry a hint or a line break.
+  const withCounts = spaces.map((space) => ({
+    ...space, name: escapeHintLines(String(space.name)),
+    ...(space.external_id === undefined ? {} : { external_id: escapeHintLines(String(space.external_id)) }),
+    ...(counted === undefined ? {} : { counts: counted.bySpace.get(String(space.id)) ?? { items: 0, processing: 0, blocked_by_balance: 0 } }),
+  }))
+  const lines = withCounts.map((space) => `- ${oneLine(space.name)} (${String(space.id)})${space.is_default ? " [default]" : ""}: ${String(space.access_role)}${space.writable_tools.length === 0 ? ", read only" : ""}${space.counts === undefined ? "" : `, ${String(space.counts.items)} items${space.counts.processing + space.counts.blocked_by_balance === 0 ? "" : ` (+${String(space.counts.processing + space.counts.blocked_by_balance)} not yet searchable)`}`}`)
   if (blocked === "connection_read_only") lines.push("This connection is set to read only in the console.")
   if (blocked === "account_writes_disabled") lines.push("MCP writes are turned off for this account in the console.")
-  const hint = counted === undefined ? undefined : leanGettingStarted(context, counted.total, writable.length > 0 && blocked === undefined)
+  // The positioning and the example sentences belong to a call that asks what Mirabase is, not to one that looks up a Space by name.
+  const hint = counted === undefined || input.query !== undefined ? undefined : leanGettingStarted(context, counted.total, writable.length > 0 && blocked === undefined, blocked)
   return {
     ok: true,
     text: [...(hint === undefined ? [] : [renderHintLine(hint)]), spaces.length === 0 ? "No Spaces." : lines.join("\n")].join("\n"),
@@ -585,11 +599,15 @@ async function listSpaces(context: DeveloperToolContext, input: z.output<typeof 
 }
 
 /** What this connection can do, and the hint that says so: `getting_started`, or `read_only` when it cannot save. */
-function leanGettingStarted(context: DeveloperToolContext, counts: LibraryCounts, canWrite: boolean): Hint {
+function leanGettingStarted(context: DeveloperToolContext, counts: LibraryCounts, canWrite: boolean, blocked?: WritesBlocked): Hint {
   const verbs = new Set<TryNeeds>(["search", "list", ...(canWrite ? ["remember", "save"] as const : [])])
   const empty = counts.items === 0 && counts.processing === 0 && counts.blocked_by_balance === 0
-  if (canWrite) return gettingStartedHint(verbs, empty, context.guide)
-  return gettingStartedHint(verbs, empty, context.guide, "read_only", readOnlyHint(hintEnvOf(context)).say)
+  return gettingStartedFor(verbs, empty, hintEnvOf(context), canWrite, blocked)
+}
+
+/** A stored name on one line: line breaks and control characters become spaces. */
+function oneLine(value: string): string {
+  return value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
 }
 
 const ARRAY_OF_OBJECTS = { type: "array", items: OBJECT } as const
@@ -654,7 +672,7 @@ async function history(context: DeveloperToolContext, input: z.output<typeof HIS
 export const LEAN_MCP_TOOLS: readonly DeveloperMcpTool<LeanMcpToolName>[] = [
   leanTool({
     name: "mira_search", title: "Search memory and files", behavior: READS,
-    description: "Finds what is stored about something (memories, files, notes, conversations), ranked and cut to a token budget, with [c1]-style citations. Call it before you answer from what was said, decided or stored earlier, and before you plan a task. To read more, call mira_read with the path or uri.",
+    description: "Finds what is stored about something (memories, files, notes, conversations), ranked and cut to a token budget, with a path or uri per hit. Call it when the user refers to something from before this conversation that is not in it. To read more, call mira_read with the path or uri.",
     requiredCapability: "knowledge:read", lane: "read",
     input: SEARCH,
     output: { type: "object", properties: { pack_id: STRING, items: ARRAY_OF_OBJECTS, memories: ARRAY_OF_OBJECTS, partial: BOOLEAN, pending_processing: OBJECT }, required: ["pack_id", "items", "memories", "partial"] },
@@ -690,7 +708,7 @@ export const LEAN_MCP_TOOLS: readonly DeveloperMcpTool<LeanMcpToolName>[] = [
   }),
   leanTool({
     name: "mira_list_spaces", title: "List Spaces", behavior: READS,
-    description: "Lists the Spaces this connection may use, with your role, item counts and which tools can write there, and a getting_started hint. Call it when the user names a project or Space, or asks what Mirabase does.",
+    description: "Lists the Spaces this connection may use, with your role, item counts and which tools can write there. Without query it adds a getting_started hint: call it when asked what Mirabase does. With query it finds a named Space.",
     requiredCapability: "knowledge:read", lane: "read",
     input: LIST_SPACES,
     output: { type: "object", properties: { spaces: ARRAY_OF_OBJECTS, truncated: BOOLEAN, writes_blocked: STRING }, required: ["spaces", "truncated"] },

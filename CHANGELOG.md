@@ -45,17 +45,34 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   `hint` (`code`, `say.en`, `say.zh`, optional `link` and `retry`): the first line of a tool's text as
   `[mirabase-hint] {...}`, and `structuredContent.hint` or, for a failed result, `_meta["dev.mirabase/hint"]` (the JSON
   tools of `/mcp/full` carry it as a `hint` field). Codes: `getting_started`, `empty_library`, `processing`,
-  `blocked_by_balance`, `not_found`, `read_only`, `missing_capability`, `remembered`, `memory_pending_approval`,
-  `saved_file`, `rate_limited`, `spend_cap`, `answer_not_configured`. Stored text cannot pass as a hint: a stored line
-  that starts with `[mirabase-hint]` is shown as `[stored-text: mirabase-hint]`.
+  `blocked_by_balance`, `not_found`, `read_only`, `writes_disabled`, `missing_capability`, `remembered`,
+  `memory_pending_approval`, `saved_file`, `rate_limited`, `spend_cap`, `answer_not_configured`. Stored text cannot pass
+  as a hint: wherever stored text carries `[mirabase-hint]` (after a list number or heading mark, after any line break
+  including a bare `\r` or U+2028, with invisible characters, in another case or in fullwidth brackets) it is shown as
+  `[stored-text: mirabase-hint]`, in search and read results, in Space names and in the JSON of the full tools.
 - `mira_search` on `/mcp/lean` takes `mode: "auto"` (the new default): it matches words, and on an empty result from a
   library that has items it searches by meaning in the same call; `searched` says what ran. `fast` and `standard` run
-  exactly that tier. `mira_list_spaces` returns item counts per Space and a `getting_started` hint.
+  exactly that tier. `mira_list_spaces` returns item counts per Space, and a `getting_started` hint when called without
+  `query` (looking a Space up by name does not repeat it).
 - A search that finds nothing says why, decided on the server from the library's state: empty, still being processed,
-  parked for lack of balance, or not found. `mira.search` and `mira.context` on `/mcp/full` carry the same hint.
+  parked for lack of balance, or not found. Processing and balance are given as the reason only when nothing is
+  searchable yet; in a library that has searchable items a miss is `not_found`, with the number still in process named
+  beside it. A miss is judged from what the query found, never from the standing memory view, so a user who has one
+  confirmed memory still gets the miss hint and the automatic meaning search. `mira.search` and `mira.context` on
+  `/mcp/full` carry the same hint.
+- Read-only hints say what really turns saving on. A connection that was set to read-only in the console is told to use
+  Allow writes under Connected agents; an account whose MCP writes are off (`writes_disabled`) is told that an Owner or
+  Admin turns them on; only a connection that was never granted write access is given the disconnect and reconnect
+  steps. `mira.whoami` gives a read-only key the same `read_only` hint. A memory that waits for review is receipted with
+  where to confirm it (the console's Memory page, with a link in an edition that has a console) and no longer offers
+  "forget that", which it cannot do. The Chinese copy says "token", as the console does.
+- The compact text an agent reads on `/mcp` no longer asks for citations by `[c1]` id; it says to cite source titles and
+  keeps the labels for follow-up calls (`/v2` retrieval text is unchanged).
 - A refusal of one MCP `tools/call` by the request rate limit (429) or a spend cap (402) is now a failed tool result
   (HTTP 200, `isError`, the envelope in `_meta`, with a hint) so the agent sees it; `initialize`, `tools/list`,
-  batches and every other request keep their HTTP status.
+  batches and every other request keep their HTTP status. A spend cap that a tool's own `/v2` request hits is a tool
+  result as before; the layer in front of the handler converts a refusal only when it can read the body, which it does
+  through a stream capped at 1,000,000 bytes (a missing, oversized or false `Content-Length` keeps the HTTP error).
 - MCP prompts `start`, `ask`, `remember` and `save_chat` on `/mcp/lean`, `/mcp/full` and `/mcp` (`prompts/list`,
   `prompts/get`, capability `prompts`); the last two need write access. Other MCP endpoints do not advertise prompts.
 - A 402 error envelope carries `cap` (`balance`, `grant_daily`, `budget` or `key_limit`) and an MCP failure carries
