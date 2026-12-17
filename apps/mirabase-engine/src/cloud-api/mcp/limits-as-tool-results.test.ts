@@ -79,6 +79,15 @@ describe("a refused tools/call", () => {
     expect(pulled).toBeLessThan(total)
   })
 
+  test("a body that stalls is not waited for: the 429 stays HTTP within the read deadline", async () => {
+    const limited = app(() => refusal(429, { code: "rate_limited" }))
+    const body = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode(CALL.slice(0, 10))) } })
+    const started = Date.now()
+    const response = await limited.request("/mcp/lean", { method: "POST", body, duplex: "half" } as RequestInit)
+    expect(response.status).toBe(429)
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+
   test("a small chunked body that is one tools/call is still converted", async () => {
     const limited = app(() => refusal(429, { code: "rate_limited" }, { "retry-after": "3" }))
     const bytes = new TextEncoder().encode(CALL)

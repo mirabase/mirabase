@@ -473,7 +473,8 @@ export function redactedMemoryText(text: string): string {
 /** What a receipt quotes of a memory: the text redacted first (so a cut cannot split a secret), then capped. */
 export function keptPreview(text: string): string {
   const redacted = redactedMemoryText(text)
-  return redacted.length <= KEPT_PREVIEW_CHARS ? redacted : `${redacted.slice(0, KEPT_PREVIEW_CHARS - 1)}…`
+  // The quote is stored text inside a hint line: a marker in it is rewritten.
+  return escapeHintLines(redacted.length <= KEPT_PREVIEW_CHARS ? redacted : `${redacted.slice(0, KEPT_PREVIEW_CHARS - 1)}…`)
 }
 
 function memoryReceipt(context: DeveloperToolContext, response: JsonRpcResponse, kept: string): JsonRpcResponse {

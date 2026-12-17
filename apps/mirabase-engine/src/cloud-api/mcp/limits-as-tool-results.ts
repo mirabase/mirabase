@@ -7,6 +7,8 @@ import { rpcSuccess, type JsonRpcId } from "./protocol.js"
 
 /** A `tools/call` body is small; one that is larger, or declares more, is never read here, and its 429 or 402 stays an HTTP error. */
 const MAX_CALL_BODY_BYTES = 1_000_000
+/** How long the refused request's body may take to arrive; a slower upload keeps the plain HTTP error rather than holding the reply. */
+const BODY_READ_DEADLINE_MS = 250
 
 /**
  * On the MCP paths, a 429 (request rate) or 402 (spend cap) that refuses a single `tools/call` is answered as a failed
@@ -44,7 +46,7 @@ export function mcpLimitsAsToolResults(guide: AgentGuideEdition | undefined): Mi
   }
 }
 
-/** The text of the request body, read from a clone and only up to `MAX_CALL_BODY_BYTES`; nothing for a larger or already-read body. */
+/** The text of the request body, read from a clone within `BODY_READ_DEADLINE_MS` and only up to `MAX_CALL_BODY_BYTES`; nothing for a larger, slower or already-read body. */
 async function boundedBodyText(request: Request): Promise<string | undefined> {
   if (request.bodyUsed) return undefined
   const stream = request.clone().body
@@ -52,9 +54,16 @@ async function boundedBodyText(request: Request): Promise<string | undefined> {
   const reader = stream.getReader()
   const chunks: Uint8Array[] = []
   let size = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<undefined>((resolve) => { timer = setTimeout(() => { resolve(undefined) }, BODY_READ_DEADLINE_MS) })
   try {
     for (;;) {
-      const { done, value } = await reader.read()
+      const next = await Promise.race([reader.read(), expired])
+      if (next === undefined) {
+        void reader.cancel().catch(() => undefined)
+        return undefined
+      }
+      const { done, value } = next
       if (done) break
       size += value.byteLength
       if (size > MAX_CALL_BODY_BYTES) {
@@ -65,6 +74,7 @@ async function boundedBodyText(request: Request): Promise<string | undefined> {
       chunks.push(value)
     }
   } finally {
+    clearTimeout(timer)
     reader.releaseLock()
   }
   return new TextDecoder().decode(Buffer.concat(chunks))

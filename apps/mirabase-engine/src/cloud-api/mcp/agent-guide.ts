@@ -152,7 +152,8 @@ export function makeHint(code: HintCode, extra: Omit<Hint, "code" | "say"> & { r
 
 /** The one-line form of a hint: first line of a tool's text. JSON keeps user text from ending the line. */
 export function renderHintLine(hint: Hint): string {
-  return `${HINT_PREFIX} ${JSON.stringify(hint)}`
+  // JSON.stringify leaves U+2028 and U+2029 raw, and a reader may take them for line breaks: the hint stays one line.
+  return `${HINT_PREFIX} ${JSON.stringify(hint).replace(/\u2028/gu, "\\u2028").replace(/\u2029/gu, "\\u2029")}`
 }
 
 /** A `[mirabase-hint]` marker in any spacing, case, or bracket width (NFKC folds the fullwidth brackets). */

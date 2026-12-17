@@ -238,7 +238,7 @@ async function search(context: DeveloperToolContext, input: z.output<typeof SEAR
   const rendered = escapeHintLines(forAgentCompactText(text(record(body["rendered"])?.["text"]) ?? ""))
   // Most clients pass only the text to the model, so the text says how to re-read each source: by path when there is
   // one, otherwise by id.
-  const refs = items.map((item) => `[${String(item["citation"])}] ${text(item["path"]) ?? text(item["uri"]) ?? ""}`)
+  const refs = items.map((item) => `[${String(item["citation"])}] ${escapeHintLines(text(item["path"]) ?? text(item["uri"]) ?? "")}`)
   const pending = record(body["pending_processing"])
   // Ids of the memory view and of the memories for this task (confirmed memories), which forget needs. The compact text
   // has no ids, so they are listed on a separate line in text order (the view, then the task's block), only for
@@ -636,10 +636,10 @@ async function history(context: DeveloperToolContext, input: z.output<typeof HIS
     const meta = await call(context, { method: "GET", path: files("files", { path: input.path, view: "meta" }) })
     if (!meta.ok) return meta
     const etag = text(record(meta.body["file"])?.["etag"])
-    const lines = versions.map((version) => `- ${String(version["id"])} ${String(version["created_at"] ?? "")}${typeof version["message"] === "string" ? ` ${version["message"]}` : ""}`)
+    const lines = versions.map((version) => `- ${String(version["id"])} ${String(version["created_at"] ?? "")}${typeof version["message"] === "string" ? ` ${escapeHintLines(version["message"])}` : ""}`)
     return {
       ok: true,
-      text: versions.length === 0 ? "No versions." : [`Versions of ${input.path}, newest first${etag === undefined ? "" : ` (etag ${etag})`}:`, ...lines].join("\n"),
+      text: versions.length === 0 ? "No versions." : [`Versions of ${escapeHintLines(input.path)}, newest first${etag === undefined ? "" : ` (etag ${etag})`}:`, ...lines].join("\n"),
       structured: { path: input.path, versions, ...(etag === undefined ? {} : { etag }) },
     }
   }
@@ -650,7 +650,7 @@ async function history(context: DeveloperToolContext, input: z.output<typeof HIS
     const diff = text(result.body["unified_diff"])
     return {
       ok: true,
-      text: result.body["identical"] === true ? "The two versions are identical." : diff ?? `No line diff (${String(result.body["diff_omitted"] ?? "unavailable")}).`,
+      text: result.body["identical"] === true ? "The two versions are identical." : diff === undefined ? `No line diff (${String(result.body["diff_omitted"] ?? "unavailable")}).` : escapeHintLines(diff),
       structured: { path: input.path, ...result.body },
     }
   }
