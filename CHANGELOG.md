@@ -209,8 +209,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   `/?start=<tool>` open that dialog on its connect step with the tool already chosen (the dialog receives `initialTool`),
   instead of scrolling to the inline host picker.
 - MCP and developer console: one first-run script. The agent guide's try-asking lines (`docs/agent-guide.json`) start
-  with a save an empty library can use ("Save to Mirabase: our team ships releases on Fridays.") and the question that
-  finds it once kept ("What day do we ship releases? Check Mirabase."), in English and Chinese, so the `getting_started`
+  with a test-note save an empty library can use ("Save a test note to Mirabase: Quokka ships Friday.") and the question
+  that finds it once kept ("When does Quokka ship? Check Mirabase."), in English and Chinese, so the `getting_started`
   hint and the console's "Try saying" suggest the same first sentences.
 
 ### Deprecated
