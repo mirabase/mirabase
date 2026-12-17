@@ -155,6 +155,10 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Fixed
 
+- `./scripts/self-host.sh up` passes the checkout's commit to the engine image it builds
+  (`MIRABASE_SOURCE_REVISION`), so the engine's banner reads `0.11.4 (commit 6611b1f…; built from this checkout)`
+  instead of "commit not recorded", and a build from source can be told from the release of the same version number.
+  `mirabase version` of a CLI built in a checkout already says `dev`.
 - The all-in-one image now stops within Docker's timeout: `docker stop` no longer ends with exit code 137. After the
   stop signal the workers had 25 seconds to finish running jobs, longer than the 10 seconds `docker stop` waits, so the
   container was killed with PostgreSQL still running. The image now sets `MIRABASE_WORKER_DRAIN_SECONDS=2` (override it

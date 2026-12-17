@@ -580,6 +580,12 @@ up() {
   cloud_layers
   local image
   image=$(engine_image)
+  # An image built here records the commit it is built from, so that its banner and `doctor` tell it from a release
+  # (a release says the same version number); Compose cannot read git.
+  if [ -z "${MIRABASE_SOURCE_REVISION:-}" ] && command -v git >/dev/null 2>&1; then
+    MIRABASE_SOURCE_REVISION=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null </dev/null) || MIRABASE_SOURCE_REVISION=""
+    export MIRABASE_SOURCE_REVISION
+  fi
   if docker image inspect "$image" >/dev/null 2>&1; then
     say "starting the stack"
   elif [ "$image" = mirabase-engine:local ]; then
