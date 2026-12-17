@@ -49,7 +49,7 @@ export type OverviewContext = {
   readonly accountShown: boolean
   /** The edition has a get-started guide for this person: an Owner or Admin where there are accounts. */
   readonly guided: boolean
-  /** A tile of the host picker that `?start=<tile>` named. */
+  /** A tile of the host picker that `?start=<tile>` named (an Owner's or Admin's connect intent). */
   readonly connectInitial: ConnectClientId | undefined
   /** The get-started guide: a team Owner or Admin has it (a Member has no setup steps). */
   readonly guide: {
@@ -117,9 +117,10 @@ function OverviewPending() {
 
 export const OVERVIEW_MODULES: Readonly<Partial<Record<OverviewModuleId, ModuleDef<OverviewContext, ReactNode>>>> = {
   // Where there is no guide (a Member, an edition without accounts) the connect panel is the front door while the Space is
-  // empty, and the host picker is drawn where this edition has no flow of its own. Afterwards it lives in Quickstart.
+  // empty, and the host picker is drawn where this edition has no flow of its own. Afterwards it lives in Quickstart, and
+  // comes back here for a connect intent (`?start=<tool>`), such as adding a second tool.
   agent: {
-    shown: (c) => c.accountShown && hasSpace(c) && !c.guided && c.empty,
+    shown: (c) => c.accountShown && hasSpace(c) && !c.guided && (c.empty || c.connectInitial !== undefined),
     render: (c) => (
       <>
         {edition.Onboarding === undefined && c.manages && <ConnectClients apiUrl={edition.apiUrl} mode="self-hosted" initial={c.connectInitial} />}

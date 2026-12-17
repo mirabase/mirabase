@@ -94,6 +94,7 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   const guided = manages && Wizard !== undefined
   const onboarding = useOnboarding(api, guided)
   const [wizard, setWizard] = useState<OnboardingStep | undefined>(undefined)
+  const [wizardTool, setWizardTool] = useState<ConnectClientId | undefined>(undefined)
 
   // 处理进度：一进来就问服务端要总数（看板只加载了前 300 个），还在处理时接着轮询。
   // An empty Space of someone who can add content is waiting for its first one: read it slowly (visible tab only) so it
@@ -197,24 +198,32 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   const addSource = guided && Wizard !== undefined ? () => { setWizard("write") } : undefined
   // A step of the guide: bring the block that does it into view (the host picker, the lines to say to the AI tool, the
   // question box). Adding content from an empty page (`/?start=add`) opens the dialog's write step instead: this
-  // edition's console cannot upload, and that step is the way to put the first file in with a key.
-  const openGuideStep = (step: GuideStep, fromEmptyPage = false) => {
+  // edition's console cannot upload, and that step is the way to put the first file in with a key. Where the edition
+  // supplies its own onboarding dialog, connecting a tool happens there: its connect step opens, on the tool if one was named.
+  const openGuideStep = (step: GuideStep, fromEmptyPage = false, tool?: ConnectClientId) => {
     if (step === "add" && fromEmptyPage && addSource !== undefined) { addSource(); return }
+    if (step === "connect" && guided) {
+      setWizardTool(tool)
+      setWizard("agent")
+      return
+    }
     const target = document.querySelector<HTMLElement>(guideTargetOf(step, { connected: guideProgress.connect, holdsContent }))
     target?.scrollIntoView({ block: "center" })
     if (target?.matches("input") === true) target.focus()
   }
   // `/?start`, `/?start=<step>` and `/?start=<tile>` (from an empty page or the sign-up) open what they name, once. The
-  // address is cleaned for everyone, including a Member, who has no guide.
+  // address is cleaned for everyone, including a Member, who has no guide. Without a guide, a tile named there is a
+  // connect intent: the host picker shows on that tool even in a Space with content and a tool connected already.
   const [connectInitial, setConnectInitial] = useState<ConnectClientId | undefined>(undefined)
   useEffect(() => {
     if (!shown) return
     const wanted = new URLSearchParams(location.search).get("start")
     if (wanted === null) return
     history.replaceState(history.state, "", location.pathname)
-    if (!guided) return
-    setConnectInitial(parseConnectClient(wanted))
-    openGuideStep(startStepOf(wanted, guideNext), true)
+    if (!manages) return
+    const tool = parseConnectClient(wanted)
+    setConnectInitial(tool)
+    if (guided) openGuideStep(startStepOf(wanted, guideNext), true, tool)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, guided])
   // The checklist ticks without a refresh: while a step is open, the milestones are read again every few seconds (not
@@ -288,7 +297,8 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
       {wizard !== undefined && Wizard !== undefined && (
         <Wizard
           api={api} session={session} board={board} onboarding={onboarding} progress={progress} processing={processing}
-          step={wizard} onStep={setWizard} onClose={() => { setWizard(undefined); onboarding.reload() }}
+          step={wizard} onStep={setWizard} initialTool={wizardTool}
+          onClose={() => { setWizard(undefined); setWizardTool(undefined); onboarding.reload() }}
         />
       )}
     </div>

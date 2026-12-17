@@ -201,6 +201,9 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   state, an empty Space re-reads every 10 seconds while the tab is visible, and the connect snippets use
   `--scope user`, name their environment variables (the agent key's `AGENT_KEY`, not the root key's
   `MIRABASE_API_KEY`, on a self-hosted engine) and say what to do after a restart before it happens.
+- Developer console: in an edition that supplies its own onboarding dialog, the checklist's connect row, `/?start` and
+  `/?start=<tool>` open that dialog on its connect step with the tool already chosen (the dialog receives `initialTool`),
+  instead of scrolling to the inline host picker.
 
 ### Deprecated
 
@@ -209,6 +212,9 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Fixed
 
+- Developer console: `/?start=<tool>` (for example from a page that asks you to connect a second AI tool) opens the host
+  picker on that tool even when the Space has content and a tool is connected already; it used to be dropped. A tool
+  named after the picker was drawn now opens its tile.
 - Console: the theme you pick is remembered after a reload. The script that applies it before the first paint was inline
   and the console's Content-Security-Policy blocks inline script; it is now a file of its own (`theme-init.js`), so the
   policy is unchanged.

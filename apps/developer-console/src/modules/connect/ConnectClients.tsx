@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { connectClient, connectGuide, CONNECT_CLIENTS, type ConnectClientId, type ConnectMode } from "../../connect-clients.ts"
 import { useI18n } from "../../i18n.ts"
@@ -17,6 +17,8 @@ export function ConnectClients({ apiUrl, mode, initial, onChoose }: {
 }) {
   const { t, language } = useI18n()
   const [chosen, setChosen] = useState<ConnectClientId | undefined>(initial)
+  // A tool named after the picker was drawn (the address is read once the page is shown) opens that tile.
+  useEffect(() => { if (initial !== undefined) setChosen(initial) }, [initial])
   const client = chosen === undefined ? undefined : connectClient(chosen)
   const guide = client === undefined ? undefined : connectGuide(client, { apiUrl, mode })
   return (

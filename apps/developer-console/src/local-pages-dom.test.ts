@@ -450,3 +450,101 @@ test("a bare /?start on the local console is removed from the address and opens 
   assert.equal(location.pathname, "/")
   assert.equal(location.search, "")
 })
+
+const FILE = {
+  id: "ent_local01", space_id: SPACE, title: "plan.md", created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
+  file: { path: "/plan.md", size: 1200, media_type: "text/markdown" }, knowledge: { state: "indexed" },
+}
+const READY = { queued: 0, processing: 0, searchable: 0, ready: 1, failed: 0 }
+const AGENT_KEY = { id: "key_agent", name: "cursor", prefix: "mb_agent", capabilities: ["knowledge:read", "knowledge:write"], created_at: "2026-12-01T00:00:00Z" }
+
+test("an edition that supplies its own onboarding dialog gets ?start=<tool>: the dialog opens on its connect step with the tool", async () => {
+  routes = {
+    "GET /v2/onboarding": () => json(200, { plan: "free", signup_mode: "instant", answer_available: true, milestones: {} }),
+  }
+  history.replaceState(null, "", "/?start=claude")
+  const loaded = await load()
+  const seen: { step: unknown; tool: unknown }[] = []
+  function Dialog(props: Props) {
+    seen.push({ step: props["step"], tool: props["initialTool"] })
+    return createElement("div", { "data-fake-onboarding": String(props["step"]), "data-tool": String(props["initialTool"] ?? "") })
+  }
+  const writable = loaded.edition as { Onboarding: unknown }
+  writable.Onboarding = Dialog
+  try {
+    const { Overview } = await server.ssrLoadModule("/src/pages/Overview.tsx") as { Overview: ComponentType<Props> }
+    const host = await mountPage(loaded, Overview, { api: engineApi(loaded), session: OWNER, demo: false })
+    await until("the edition's dialog", () => host.querySelector("[data-fake-onboarding]") !== null)
+    const dialog = host.querySelector("[data-fake-onboarding]") as unknown as HTMLElement
+    assert.equal(dialog.getAttribute("data-fake-onboarding"), "agent")
+    assert.equal(dialog.getAttribute("data-tool"), "claude")
+    assert.equal(location.search, "")
+  } finally {
+    writable.Onboarding = undefined
+  }
+})
+
+test("the checklist's connect row opens an edition's dialog on its connect step, without a tool", async () => {
+  routes = {
+    "GET /v2/onboarding": () => json(200, { plan: "free", signup_mode: "instant", answer_available: true, milestones: {} }),
+  }
+  history.replaceState(null, "", "/")
+  const loaded = await load()
+  function Dialog(props: Props) {
+    return createElement("div", { "data-fake-onboarding": String(props["step"]), "data-tool": String(props["initialTool"] ?? "") })
+  }
+  const writable = loaded.edition as { Onboarding: unknown }
+  writable.Onboarding = Dialog
+  try {
+    const { Overview } = await server.ssrLoadModule("/src/pages/Overview.tsx") as { Overview: ComponentType<Props> }
+    const host = await mountPage(loaded, Overview, { api: engineApi(loaded), session: OWNER, demo: false })
+    await until("the checklist", () => host.querySelector(".onboard") !== null)
+    assert.equal(host.querySelector("[data-fake-onboarding]"), null)
+    const row = [...host.querySelectorAll(".onboard button")].find((button) => /Connect your AI tool/u.test(button.textContent ?? "")) as unknown as HTMLElement | undefined
+    assert.ok(row, "the connect row")
+    await act(async () => { row.click() })
+    const dialog = host.querySelector("[data-fake-onboarding]") as unknown as HTMLElement
+    assert.ok(dialog, "the dialog opened")
+    assert.equal(dialog.getAttribute("data-fake-onboarding"), "agent")
+    assert.equal(dialog.getAttribute("data-tool"), "")
+  } finally {
+    writable.Onboarding = undefined
+  }
+})
+
+test("without such a dialog, ?start=<tool> shows the host picker on that tool even when the Space has content and an agent is connected", async () => {
+  localStorage.clear()
+  routes = {
+    "GET /v2/entries": () => json(200, { data: [FILE] }),
+    [`GET /v2/spaces/${SPACE}/processing`]: () => json(200, { space_id: SPACE, counts: READY, memory: { pending: 0 }, failures: [] }),
+    "GET /v2/api-keys": () => json(200, { data: [AGENT_KEY] }),
+  }
+  const { host } = await openConsole("/?start=cursor")
+  await until("the host picker", () => host.querySelector("main .connect-clients") !== null)
+  const card = host.querySelector("main .connect-card") as unknown as HTMLElement | null
+  assert.ok(card, "a tile is open")
+  assert.equal(card.getAttribute("data-client"), "cursor")
+  const pressed = host.querySelector('main .connect-tile[aria-pressed="true"]')
+  assert.match(pressed?.textContent ?? "", /Cursor/u)
+  assert.equal(location.search, "")
+})
+
+test("without such a dialog and without a connect intent, a Space with content shows no host picker", async () => {
+  localStorage.clear()
+  routes = {
+    "GET /v2/entries": () => json(200, { data: [FILE] }),
+    [`GET /v2/spaces/${SPACE}/processing`]: () => json(200, { space_id: SPACE, counts: READY, memory: { pending: 0 }, failures: [] }),
+  }
+  const { host } = await openConsole("/")
+  await until("the Space's content", () => host.querySelector("main [data-module='graph'], main .graph, main [data-module='chain']") !== null || /plan\.md/u.test(textOf(host)))
+  await act(async () => { await pause(100) })
+  assert.equal(host.querySelector("main .connect-clients"), null)
+})
+
+test("on an empty Space, ?start=<tool> opens the host picker on that tool", async () => {
+  localStorage.clear()
+  routes = {}
+  const { host } = await openConsole("/?start=codex")
+  await until("the host picker", () => host.querySelector("main .connect-clients") !== null)
+  await until("the Codex card", () => host.querySelector("main .connect-card")?.getAttribute("data-client") === "codex")
+})
