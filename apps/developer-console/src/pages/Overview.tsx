@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { edition } from "#edition"
 import { managesTeam, type Api, type Session } from "../api.ts"
 import { BoardNotice, useBoard, useOnboarding, type Board } from "../board.tsx"
-import { publishGuide, readGuideHidden, rememberGuideHidden, useGuideStatus } from "../guide-store.ts"
+import { guideChoiceMade, publishGuide, readGuideHidden, rememberGuideHidden, useGuideStatus } from "../guide-store.ts"
 import { useI18n } from "../i18n.ts"
 import { browserStorage } from "../mcp-toolsets.ts"
 import { parseConnectClient, type ConnectClientId } from "../connect-clients.ts"
@@ -157,13 +157,15 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
     publishGuide({ principalId: session.principal_id, done: guideDone, total: GUIDE_STEPS.length, hidden: true })
     setHidden(true)
   }
-  // Someone who finished the guide on an earlier visit does not get the checklist back: hide it once.
+  // Someone who finished the guide on an earlier visit does not get the checklist back: hide it once. Not after they
+  // asked for it back (the quick-jump action) or hid it themselves: their own choice stands.
   const autoHidden = useRef(false)
   useEffect(() => {
     if (autoHidden.current || !checklistKnown || guideNext !== undefined || !onboarded || hidden) return
+    if (guideChoiceMade(storage, session.principal_id)) return
     autoHidden.current = true
     hideGuide()
-  }, [checklistKnown, guideNext, onboarded, hidden, storage])
+  }, [checklistKnown, guideNext, onboarded, hidden, storage, session.principal_id])
   useEffect(() => {
     if (checklistKnown && processing.checked) rememberOnboarded(session.principal_id, upNext === undefined)
   }, [checklistKnown, processing.checked, upNext, session.principal_id])

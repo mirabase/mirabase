@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { guideBadge, guideStatus, publishGuide, readGuideHidden, rememberGuideHidden, setGuideHidden } from "./guide-store.ts"
+import { guideBadge, guideChoiceMade, guideStatus, publishGuide, readGuideHidden, rememberGuideHidden, setGuideHidden } from "./guide-store.ts"
 
 function memory(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
   const data = new Map<string, string>()
@@ -16,6 +16,18 @@ test("hiding the checklist is remembered per person", () => {
   assert.equal(readGuideHidden(storage, "prn_b"), false, "another person on the same browser still sees it")
   rememberGuideHidden(storage, "prn_a", false)
   assert.equal(readGuideHidden(storage, "prn_a"), false)
+})
+
+test("showing the checklist again is kept as a choice, told apart from never having chosen", () => {
+  const storage = memory()
+  assert.equal(guideChoiceMade(storage, "prn_a"), false)
+  rememberGuideHidden(storage, "prn_a", true)
+  assert.equal(guideChoiceMade(storage, "prn_a"), true)
+  rememberGuideHidden(storage, "prn_a", false)
+  assert.equal(readGuideHidden(storage, "prn_a"), false)
+  assert.equal(guideChoiceMade(storage, "prn_a"), true, "shown on purpose")
+  assert.equal(guideChoiceMade(storage, "prn_b"), false)
+  assert.equal(guideChoiceMade(undefined, "prn_a"), false)
 })
 
 test("storage that throws or is missing reads as not hidden", () => {

@@ -548,3 +548,78 @@ test("on an empty Space, ?start=<tool> opens the host picker on that tool", asyn
   await until("the host picker", () => host.querySelector("main .connect-clients") !== null)
   await until("the Codex card", () => host.querySelector("main .connect-card")?.getAttribute("data-client") === "codex")
 })
+
+// The guided Overview (an edition that supplies its own onboarding dialog, faked here): Hide, the quick-jump action that
+// shows the checklist again, and the milestones read again while a step is open.
+const UNFINISHED = { plan: "free", signup_mode: "instant", answer_available: true, milestones: {} }
+const FINISHED = {
+  ...UNFINISHED,
+  milestones: { first_mcp_connection: "2026-12-01T00:00:00Z", first_write: "2026-12-01T00:00:00Z", first_answer: "2026-12-01T00:00:00Z" },
+}
+type GuideStore = typeof import("./guide-store.ts")
+
+async function withGuidedOverview(run: (overview: (session?: Props) => Promise<HTMLElement>, store: GuideStore) => Promise<void>): Promise<void> {
+  history.replaceState(null, "", "/")
+  const loaded = await load()
+  const writable = loaded.edition as { Onboarding: unknown }
+  writable.Onboarding = function Dialog() { return null }
+  try {
+    const { Overview } = await server.ssrLoadModule("/src/pages/Overview.tsx") as { Overview: ComponentType<Props> }
+    const store = await server.ssrLoadModule("/src/guide-store.ts") as GuideStore
+    const overview = async (session: Props = OWNER): Promise<HTMLElement> => {
+      if (root !== undefined) act(() => { root?.unmount() })
+      root = undefined
+      document.body.innerHTML = '<div id="root"></div>'
+      return mountPage(loaded, Overview, { api: engineApi(loaded), session, demo: false })
+    }
+    await run(overview, store)
+  } finally {
+    writable.Onboarding = undefined
+  }
+}
+/** Waits for the Overview to have decided about the checklist (its blocks are drawn) and lets its effects run. */
+async function settled(host: HTMLElement): Promise<void> {
+  await until("the Overview's blocks", () => host.querySelector(".overview-pending") === null && host.querySelector("main h1, h1") !== null)
+  await act(async () => { await pause(300) })
+}
+
+test("Hide checklist is kept per person: it stays hidden for them on the next visit, and another person still sees it", async () => {
+  routes = { "GET /v2/onboarding": () => json(200, UNFINISHED) }
+  await withGuidedOverview(async (overview) => {
+    let host = await overview()
+    await until("the checklist", () => host.querySelector(".onboard") !== null)
+    const hide = [...host.querySelectorAll(".onboard button")].find((button) => /Hide checklist/u.test(button.textContent ?? "")) as unknown as HTMLElement | undefined
+    assert.ok(hide, "the Hide button")
+    await act(async () => { hide.click() })
+    assert.equal(host.querySelector(".onboard"), null)
+    assert.equal(localStorage.getItem("mirabase-console-guide-hidden:prn_root"), "1")
+    host = await overview()
+    await settled(host)
+    assert.equal(host.querySelector(".onboard"), null, "hidden again on the next visit")
+    host = await overview({ ...OWNER, principal_id: "prn_other" })
+    await until("another person's checklist", () => host.querySelector(".onboard") !== null)
+  })
+})
+
+test("someone who finished the guide on an earlier visit gets the checklist back from the quick-jump action, on any page", async () => {
+  routes = { "GET /v2/onboarding": () => json(200, FINISHED) }
+  localStorage.setItem("mirabase-console-onboarded:prn_root", "1")
+  await withGuidedOverview(async (overview, store) => {
+    let host = await overview()
+    await settled(host)
+    assert.equal(host.querySelector(".onboard"), null, "finished on an earlier visit: hidden once")
+    assert.equal(localStorage.getItem("mirabase-console-guide-hidden:prn_root"), "1")
+    // The quick-jump action from another page: show the checklist, then open the Overview, which mounts afresh.
+    act(() => { root?.unmount() })
+    root = undefined
+    store.setGuideHidden(localStorage as unknown as Storage, false)
+    host = await overview()
+    await until("the checklist", () => host.querySelector(".onboard") !== null)
+    await act(async () => { await pause(300) })
+    assert.ok(host.querySelector(".onboard") !== null, "it stays")
+    assert.notEqual(localStorage.getItem("mirabase-console-guide-hidden:prn_root"), "1")
+    host = await overview()
+    await settled(host)
+    assert.ok(host.querySelector(".onboard") !== null, "and is not hidden again on the next visit")
+  })
+})

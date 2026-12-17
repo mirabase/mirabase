@@ -13,11 +13,17 @@ export function readGuideHidden(storage: Store | undefined, principalId: string)
   try { return storage?.getItem(hiddenKey(principalId)) === "1" } catch { return false }
 }
 
+/**
+ * Kept as a choice either way: "0" is "show it", so a person who finished the guide and asked for the checklist back is
+ * told apart from one who never chose (`guideChoiceMade`), whose finished checklist the Overview hides once.
+ */
 export function rememberGuideHidden(storage: Store | undefined, principalId: string, hidden: boolean): void {
-  try {
-    if (hidden) storage?.setItem(hiddenKey(principalId), "1")
-    else storage?.removeItem(hiddenKey(principalId))
-  } catch { /* 记不住只是下次打开时清单又出现 */ }
+  try { storage?.setItem(hiddenKey(principalId), hidden ? "1" : "0") } catch { /* 记不住只是下次打开时清单又出现 */ }
+}
+
+/** Whether this person ever hid or showed the checklist themselves. */
+export function guideChoiceMade(storage: Store | undefined, principalId: string): boolean {
+  try { return (storage?.getItem(hiddenKey(principalId)) ?? null) !== null } catch { return false }
 }
 
 export type GuideStatus = {
