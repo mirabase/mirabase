@@ -95,6 +95,25 @@ test("Try saying on an empty library offers fewer lines than a full one", async 
   assert.ok(fullHost.querySelectorAll("li").length > emptyCount)
 })
 
+test("Try saying on an empty library never names a number of lines other than the ones it shows", async () => {
+  const COUNTS: Readonly<Record<Language, readonly (readonly [RegExp, number])[]>> = {
+    en: [[/\bone\b/iu, 1], [/\btwo\b/iu, 2], [/\bthree\b/iu, 3], [/\bfour\b/iu, 4], [/\bfive\b/iu, 5]],
+    zh: [[/一句/u, 1], [/[两二]句/u, 2], [/三句/u, 3], [/四句/u, 4], [/五句/u, 5]],
+  }
+  for (const language of ["en", "zh"] as const) {
+    document.body.innerHTML = '<main id="main"><div id="root"></div></main>'
+    const host = await mount(language, TrySaying, { empty: true })
+    const shown = host.querySelectorAll("li").length
+    const lead = host.querySelector(".try-saying > p")?.textContent ?? ""
+    assert.ok(lead !== "", language)
+    for (const [word, n] of COUNTS[language]) {
+      if (word.test(lead)) assert.equal(n, shown, `${language}: "${lead}" above ${shown} lines`)
+    }
+    act(() => { root?.unmount() })
+    root = undefined
+  }
+})
+
 test("the host picker shows every tile and, once one is chosen, its steps and address", async () => {
   const seen: string[] = []
   const host = await mount("en", Connect, { apiUrl: "https://api.mirabase.io", mode: "cloud", onChoose: (id: string) => { seen.push(id) } })

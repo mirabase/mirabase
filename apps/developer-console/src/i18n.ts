@@ -1846,7 +1846,7 @@ const en = {
   "connect.tiles": "AI tools",
   "try.title": "Try saying",
   "try.lead": "Say one of these to your AI tool.",
-  "try.empty": "Nothing is saved yet, so start with these two.",
+  "try.empty": "Nothing is saved yet, so start with these.",
   "try.copy": "Copy",
 } as const
 
@@ -3695,7 +3695,7 @@ const zh: Readonly<Record<MessageKey, string>> = {
   "connect.tiles": "AI 工具",
   "try.title": "试着这样说",
   "try.lead": "对你的 AI 工具说其中一句。",
-  "try.empty": "还没有存入内容，先从这两句开始。",
+  "try.empty": "还没有存入内容，先从这几句开始。",
   "try.copy": "复制",
 }
 
