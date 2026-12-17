@@ -97,7 +97,7 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
       ? [
         { en: "Open Claude's connector settings and add a custom connector.", zh: "打开 Claude 的连接器设置，添加自定义连接器。" },
         { en: `Name it Mirabase and paste ${url}. Leave the advanced settings empty: you don't need a key.`, zh: `名称填 Mirabase，粘贴 ${url}。高级设置留空，不需要 Key。` },
-        { en: "Connect it. You come back here to approve; tick Save, or Claude can search but can't remember anything.", zh: "点连接，会跳回这里让你批准；勾上“保存”，否则 Claude 只能检索，记不住内容。" },
+        { en: "Connect it, then approve on the Mirabase page that opens; tick Save, or Claude can search but can't remember anything.", zh: "点连接，在打开的 Mirabase 页面上批准；勾上“保存”，否则 Claude 只能检索，记不住内容。" },
       ]
       : [
         { en: `Add a custom connector with ${url} (your engine's public https address plus /mcp/lean).`, zh: `添加自定义连接器，地址填 ${url}（你的引擎公网 https 地址加 /mcp/lean）。` },
@@ -119,7 +119,7 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
       ? [
         { en: "Turn on developer mode in ChatGPT's settings, if your plan has it.", zh: "如果你的套餐有，先在 ChatGPT 设置里开启开发者模式。" },
         { en: `Add a new connector with the address ${url} and OAuth as the sign-in method.`, zh: `新建连接器，地址填 ${url}，认证方式选 OAuth。` },
-        { en: "Connect it and approve here.", zh: "点连接，回到这里批准。" },
+        { en: "Connect it and approve on the Mirabase page that opens.", zh: "点连接，在打开的 Mirabase 页面上批准。" },
       ]
       : [{ en: "Use the REST API, an SDK, or a client that sends request headers.", zh: "请改用 REST API、SDK 或能发请求头的客户端。" }],
   },
@@ -157,7 +157,7 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
       ? [
         { en: "Use the add button below, or add this entry by hand and restart Cursor.", zh: "点下面的添加按钮，或手动加这一项并重启 Cursor。" },
         { en: `The entry is {"mcpServers": {"mirabase": {"url": "${url}"}}}.`, zh: `这一项是 {"mcpServers": {"mirabase": {"url": "${url}"}}}。` },
-        { en: "Sign in when Cursor asks, and approve here.", zh: "Cursor 提示登录时登录，并回到这里批准。" },
+        { en: "Sign in when Cursor asks, and approve in the browser that opens.", zh: "Cursor 提示登录时登录，并在打开的浏览器里批准。" },
       ]
       : [
         KEY_STEP,
@@ -177,7 +177,7 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
       ? [
         { en: "Use the add button below.", zh: "点下面的添加按钮。" },
         { en: `Or add a server named mirabase of type http with the address ${url} to your MCP settings.`, zh: `或在 MCP 设置里添加名为 mirabase、类型为 http、地址为 ${url} 的服务。` },
-        { en: "Sign in when asked, and approve here.", zh: "提示登录时登录，并回到这里批准。" },
+        { en: "Sign in when asked, and approve in the browser that opens.", zh: "提示登录时登录，并在打开的浏览器里批准。" },
       ]
       : [KEY_STEP, { en: `Add a server named mirabase of type http with the address ${url} and an Authorization: Bearer header.`, zh: `添加名为 mirabase、类型为 http、地址为 ${url} 并带 Authorization: Bearer 请求头的服务。` }],
   },
@@ -206,7 +206,7 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     steps: (url, mode) => mode === "cloud"
       ? [
         { en: `Add an MCP server with the address ${url} (Streamable HTTP). No key or header is needed.`, zh: `添加 MCP 服务，地址 ${url}（Streamable HTTP）。不需要 Key 或请求头。` },
-        { en: "Sign in when the client asks, and approve here.", zh: "客户端要求登录时登录，并回到这里批准。" },
+        { en: "Sign in when the client asks, and approve in the browser that opens.", zh: "客户端要求登录时登录，并在打开的浏览器里批准。" },
       ]
       : [KEY_STEP, { en: `Add an MCP server with the address ${url} (Streamable HTTP) and the header Authorization: Bearer <the key>.`, zh: `添加 MCP 服务，地址 ${url}（Streamable HTTP），请求头 Authorization: Bearer <Key>。` }],
   },

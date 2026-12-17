@@ -683,6 +683,7 @@ test("the local console pointed at Mirabase Cloud shows the Cloud steps in its h
     const card = textOf(host.querySelector("main .connect-card") as unknown as HTMLElement)
     assert.match(card, /https:\/\/api\.mirabase\.io\/mcp/u)
     assert.doesNotMatch(card, /\/mcp\/lean/u, "Cloud signs in; no key address")
+    assert.match(card, /approve on the Mirabase page that opens/u, "approval is on Cloud, not on this local page")
     const chatgpt = [...host.querySelectorAll("main .connect-tile")].find((tile) => /ChatGPT/u.test(tile.textContent ?? "")) as unknown as HTMLElement
     await act(async () => { chatgpt.click() })
     assert.doesNotMatch(textOf(host.querySelector("main .connect-card") as unknown as HTMLElement), /Can't connect to this deployment/u)

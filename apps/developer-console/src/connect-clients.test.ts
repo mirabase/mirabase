@@ -28,6 +28,20 @@ test("every tile of the picker has a client, with English and Chinese steps in b
   }
 })
 
+test("the Cloud steps say where to approve without pointing at this page: a local console pointed at Cloud is not where approval happens", () => {
+  for (const client of CONNECT_CLIENTS) {
+    for (const step of connectGuide(client, { apiUrl: API, mode: "cloud" }).steps) {
+      assert.doesNotMatch(step.en, /\bhere\b/iu, `${client.id}: ${step.en}`)
+      assert.doesNotMatch(step.zh, /这里/u, `${client.id}: ${step.zh}`)
+    }
+  }
+  for (const id of ["claude", "chatgpt", "cursor", "vscode", "other"] as const) {
+    const steps = connectGuide(connectClient(id), { apiUrl: API, mode: "cloud" }).steps
+    assert.ok(steps.some((step) => /approve (?:on the Mirabase page|in the browser) that opens/u.test(step.en)), `${id} says where to approve`)
+    assert.ok(steps.some((step) => /在打开的(?: Mirabase 页面上|浏览器里)批准/u.test(step.zh)), `${id} 说在哪批准`)
+  }
+})
+
 test("the Claude Code command adds the server for the user, not for one project", () => {
   const command = connectGuide(connectClient("claude-code"), { apiUrl: API, mode: "cloud" }).command
   assert.ok(command?.includes("--scope user"))
