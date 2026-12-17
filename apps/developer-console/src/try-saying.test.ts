@@ -40,3 +40,14 @@ test("every line is in English and Chinese, and names Mirabase when it saves", (
     }
   }
 })
+
+test("the console suggests the same first sentences as the server's getting-started hint: the save, then the find", () => {
+  // The server's filter (`tryAsking` in the engine's agent guide) for a connection that can do everything.
+  const server = (empty: boolean) => guide.tryAsking.filter((line) => !empty || line.when === "any")
+  for (const empty of [true, false]) assert.deepEqual(tryLines({ empty, canWrite: true }), server(empty))
+  assert.equal(tryLines({ empty: true, canWrite: true })[0]?.en, "Save to Mirabase: our team ships releases on Fridays.")
+  assert.deepEqual(tryLines({ empty: false, canWrite: true }).slice(0, 2).map((line) => [line.needs, line.en]), [
+    ["save", "Save to Mirabase: our team ships releases on Fridays."],
+    ["search", "What day do we ship releases? Check Mirabase."],
+  ])
+})

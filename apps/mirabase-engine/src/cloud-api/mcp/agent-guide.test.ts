@@ -168,6 +168,18 @@ describe("agent guide", () => {
     expect(empty.length).toBeGreaterThan(0)
   })
 
+  test("the first-run script leads: a save an empty library can use, then the question that finds it", () => {
+    const save = { en: "Save to Mirabase: our team ships releases on Fridays.", zh: "存到 Mirabase：我们团队每周五发版。" }
+    const find = { en: "What day do we ship releases? Check Mirabase.", zh: "我们哪天发版？查一下 Mirabase。" }
+    const first = (empty: boolean) => (gettingStartedHint(ALL, empty, undefined).data?.["try_asking"] ?? []) as readonly unknown[]
+    expect(first(true)[0]).toEqual(save)
+    expect(first(false).slice(0, 2)).toEqual([save, find])
+    expect(tryAsking(new Set<TryNeeds>(["save"]), true)).toContainEqual(save)
+    expect(tryAsking(new Set<TryNeeds>(["search"]), false)[0]).toEqual(find)
+    expect(tryAsking(new Set<TryNeeds>(["search"]), true)).not.toContainEqual(find)
+    expect(tryAsking(new Set<TryNeeds>(["remember", "search", "list"]), false)).not.toContainEqual(save)
+  })
+
   test("each real error code gets one hint decided here: the server's own sentence for caps, a bounded wait for the rate limit", () => {
     const cases = [
       { code: "balance_insufficient", cap: "balance" }, { code: "balance_insufficient", cap: "grant_daily" },
