@@ -169,8 +169,9 @@ describe("agent guide", () => {
   })
 
   test("the first-run script leads: a save an empty library can use, then the question that finds it", () => {
-    const save = { en: "Save to Mirabase: our team ships releases on Fridays.", zh: "存到 Mirabase：我们团队每周五发版。" }
-    const find = { en: "What day do we ship releases? Check Mirabase.", zh: "我们哪天发版？查一下 Mirabase。" }
+    // The sample save says it is a test note, so nobody takes it for their own fact later; it is the console's sample note.
+    const save = { en: "Save to Mirabase as a test note: we ship the Quokka release on Friday.", zh: "作为测试笔记存到 Mirabase：我们周五发布 Quokka 版本。" }
+    const find = { en: "When do we ship the Quokka release? Check Mirabase.", zh: "Quokka 版本哪天发布？查一下 Mirabase。" }
     const first = (empty: boolean) => (gettingStartedHint(ALL, empty, undefined).data?.["try_asking"] ?? []) as readonly unknown[]
     expect(first(true)[0]).toEqual(save)
     expect(first(false).slice(0, 2)).toEqual([save, find])

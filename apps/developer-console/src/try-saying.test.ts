@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
 import { TRY_EMPTY_FOLLOWUP, TRY_LINES, tryLines } from "./components/try-saying.ts"
+import { firstRunSnippets } from "./snippets.ts"
 
 const guide = JSON.parse(readFileSync(new URL("../../../docs/agent-guide.json", import.meta.url), "utf8")) as {
   tryAsking: { needs: string; when: string; en: string; zh: string }[]
@@ -45,9 +46,18 @@ test("the console suggests the same first sentences as the server's getting-star
   // The server's filter (`tryAsking` in the engine's agent guide) for a connection that can do everything.
   const server = (empty: boolean) => guide.tryAsking.filter((line) => !empty || line.when === "any")
   for (const empty of [true, false]) assert.deepEqual(tryLines({ empty, canWrite: true }), server(empty))
-  assert.equal(tryLines({ empty: true, canWrite: true })[0]?.en, "Save to Mirabase: our team ships releases on Fridays.")
+  assert.equal(tryLines({ empty: true, canWrite: true })[0]?.en, "Save to Mirabase as a test note: we ship the Quokka release on Friday.")
   assert.deepEqual(tryLines({ empty: false, canWrite: true }).slice(0, 2).map((line) => [line.needs, line.en]), [
-    ["save", "Save to Mirabase: our team ships releases on Fridays."],
-    ["search", "What day do we ship releases? Check Mirabase."],
+    ["save", "Save to Mirabase as a test note: we ship the Quokka release on Friday."],
+    ["search", "When do we ship the Quokka release? Check Mirabase."],
   ])
+})
+
+test("the sample save is marked as a test note and is the same sample the console's first-run snippets write", () => {
+  const [save] = tryLines({ empty: true, canWrite: true })
+  assert.match(save?.en ?? "", /test note/u)
+  assert.match(save?.zh ?? "", /测试笔记/u)
+  const { write } = firstRunSnippets({ apiUrl: "https://api.mirabase.io", spaceId: "spc_1" })
+  assert.match(write.typescript, /Quokka release on Friday/u)
+  assert.match(save?.en ?? "", /Quokka release on Friday/u)
 })

@@ -56,10 +56,11 @@ export const AGENT_GUIDE = {
   recallCues: RECALL_CUES,
   recallRule: "Look in Mirabase only for something from before this conversation that is not already in it. Not for this chat, git history or the host's own chat history.",
   // The first-run script leads, the same everywhere (the getting-started hint, the console): a save an empty library
-  // can use, then the question that finds it once it is kept.
+  // can use, then the question that finds it once it is kept. The save says it is a test note, so it is never later
+  // taken for the person's own fact, and it is the sample note the console's first-run snippets write.
   tryAsking: [
-    { needs: "save", when: "any", en: "Save to Mirabase: our team ships releases on Fridays.", zh: "存到 Mirabase：我们团队每周五发版。" },
-    { needs: "search", when: "nonempty", en: "What day do we ship releases? Check Mirabase.", zh: "我们哪天发版？查一下 Mirabase。" },
+    { needs: "save", when: "any", en: "Save to Mirabase as a test note: we ship the Quokka release on Friday.", zh: "作为测试笔记存到 Mirabase：我们周五发布 Quokka 版本。" },
+    { needs: "search", when: "nonempty", en: "When do we ship the Quokka release? Check Mirabase.", zh: "Quokka 版本哪天发布？查一下 Mirabase。" },
     { needs: "remember", when: "any", en: "Remember in Mirabase that I prefer short answers.", zh: "在 Mirabase 里记住我喜欢简短的回答。" },
     { needs: "save", when: "any", en: "Save this conversation's conclusion to Mirabase.", zh: "把这次讨论的结论存进 Mirabase。" },
     { needs: "search", when: "nonempty", en: "What did we decide about the launch date?", zh: "我们之前定的发布日期是哪天？" },
