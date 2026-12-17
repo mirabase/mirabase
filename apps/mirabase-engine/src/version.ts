@@ -1,5 +1,5 @@
 /** Kept in one module so every protocol surface reports the package release version. */
-export const MIRABASE_ENGINE_VERSION = "0.11.4" as const
+export const MIRABASE_ENGINE_VERSION = "0.11.5" as const
 
 /** REST contract negotiation is independent from the package release number. */
 export const MIRABASE_CONTRACT_VERSION = "1.0" as const

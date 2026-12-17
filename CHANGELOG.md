@@ -23,6 +23,11 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+## [0.11.5] - 2026-12-17
+
+The self-hosted console reads files, the engine gains agent coordination and typed knowledge (off by default), and the
+all-in-one image is published again: the 0.11.4 one never was.
+
 ### Breaking changes
 
 None.
