@@ -78,6 +78,7 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 - A 402 error envelope carries `cap` (`balance`, `grant_daily`, `budget` or `key_limit`) and an MCP failure carries
   `retry_after_seconds` from `Retry-After`. Both are additive.
 - `mira.answer` is neither listed nor mentioned on a deployment with no answer model.
+- The self-hosted console shows the engine's and the CLI's version at the bottom of the sidebar.
 - The self-hosted console can now read a file: the Files page has a Preview button (also a double click, or Enter on
   the selected row) that shows text, Markdown, pictures, PDF, audio and video in place of the list, and the extracted
   text of anything else, a window at a time. The preview is read-only, picks a version, compares it with the one
@@ -165,9 +166,9 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 - Parser version 3 → 4 (`PARSER_VERSION` in `@mirabase/document-parsing`). In a PDF's text layer, Kangxi radical and
   CJK radical supplement code points are folded to the unified ideographs (`⾦额` becomes `金额`), so keyword and vector
   search match them. A PDF metadata title that is the file name of another format (`q4-review.html`, `notes.md`) gives
-  way to the first line. Only PDF output changes, but every Entry parsed with version 3 is now stale:
-  `pnpm -C apps/mirabase-engine reprocess-stale` lists them, and `--apply` reparses and reindexes them. Without it,
-  existing PDFs keep their old text until they are written again.
+  way to the first line. Only PDF output changes, but every Entry parsed with version 3 is now stale: existing PDFs keep
+  their old text until they are written again or reprocessed with `POST /v2/entries/{entry_id}/reprocess` (see
+  [Upgrading](docs/self-hosting.md#upgrading)).
 - MCP: a `401` for a request without `Authorization` on the MCP paths, when MCP OAuth is on, says to sign in through
   the MCP client (it starts OAuth from the `WWW-Authenticate` header) or to send an API key. `/v2` is unchanged.
 - Context packs (`POST /v2/retrieval/context` and `/v2/retrieval/answer`):
@@ -199,6 +200,41 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Fixed
 
+- Console: the theme you pick is remembered after a reload. The script that applies it before the first paint was inline
+  and the console's Content-Security-Policy blocks inline script; it is now a file of its own (`theme-init.js`), so the
+  policy is unchanged.
+- Console: the Processing page says the queue's waits as a duration (`1 h 29 min`, not `5,360 s`) and explains what
+  Oldest wait and Estimated time mean.
+- Console: with a search on the Memory page, the list footer says how many memories match of all of them ("Showing 1 of
+  11 memories") instead of repeating the unfiltered total.
+- `mirabase web` on a binary built without the console tells you how to build it in (`node scripts/build-console.mjs`
+  before `go build`), and the CLI README says that `go install` has no console.
+- `./scripts/self-host.sh agent` and `console` (with `--starter`) say which Compose project, address and key they use,
+  and why (named with `-p`, the default name, or the only project running). When several Mirabase projects run and none
+  is named they list them and ask for `-p NAME` instead of taking one; the message no longer calls a project "the one
+  Mirabase stack running" while others run elsewhere.
+- `./scripts/self-host.sh agent`: a root key that the server refuses now says so ("the root key of the starter's Compose
+  project 'X' was refused by http://127.0.0.1:PORT (HTTP 401)") and points to `-p` and `--port`, instead of
+  "there is no Space named 'default'".
+- `./scripts/self-host.sh doctor` names the Compose project and where the root key comes from in its root key line, and
+  on a 401 says that the key and the port belong to different stacks.
+- `./scripts/self-host.sh backup`: the backup folder and the archives in it belong to the user who ran the command (the
+  invoking user under `sudo`), not to root, so that they can be read and copied without `sudo`.
+- `./scripts/self-host.sh up` passes the checkout's commit to the engine image it builds from that checkout
+  (`MIRABASE_SOURCE_REVISION`; not for a pulled image, and not when the directory is not itself a git checkout), so the
+  engine's banner reads `0.11.4 (commit 6611b1f…; built from this checkout)` instead of "commit not recorded", and a build from source can be told from the release of the same version number.
+  The starter's own `docker compose -f compose.quickstart.yml up -d --build` still says "commit not recorded" unless
+  you set `MIRABASE_SOURCE_REVISION` yourself.
+  `mirabase version` of a CLI built in a checkout already says `dev`.
+- The all-in-one image now stops within Docker's timeout: `docker stop` no longer ends with exit code 137. After the
+  stop signal the workers had 25 seconds to finish running jobs, longer than the 10 seconds `docker stop` waits, so the
+  container was killed with PostgreSQL still running. The image now sets `MIRABASE_WORKER_DRAIN_SECONDS=2` (override it
+  with `docker run -e`); jobs still running go back on the queue and run again at the next start. The release smoke
+  test stops the container with `docker stop -t 10` after some writes and requires exit code 0.
+- A long file whose distillation was stopped by `MIRABASE_DISTILL_JOB_TIMEOUT_SECONDS` (or that gave its place back
+  after a batch of model calls) no longer starts again one second later ahead of the files waiting in its Space. It
+  now goes to the back of that Space's queue and continues from the parts it already has, so small files written
+  after it are distilled in between.
 - Console: the memory card can confirm or reject a candidate, correct a memory and forget it (the notice restores it),
   where the session may. A failed read of Files or Memory shows a Try again button instead of an empty Space, and one
   failing key or audit read no longer stops the files from loading. Knowledge, Tasks, Context and Files say when the
@@ -320,6 +356,20 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   `mirabase-go/<version>`, as well as `Go-http-client/`.
 - In the Go SDK, `AnswerStream.Text()` and `Final()` now reflect the event returned by `Next()` even when several
   events arrive together. Errors follow earlier events. Closing or canceling the stream stops buffered events.
+- Documentation: the one-container section of the seven READMEs says why it names `mirabase/mirabase:0.11.3` (0.11.4
+  came without an all-in-one image, and the release notes of a release that has one say so), shows the demo command in
+  every language, and stops the container with `docker stop -t 90 mirabase`: Docker's default 10 seconds ends in exit
+  code 137 and PostgreSQL crash recovery at the next start. Self-hosting says what the all-in-one section of the
+  release notes holds.
+- Documentation: the examples and the Python integration pages that run `pip install` say to use a virtual
+  environment first (Debian, Ubuntu and Homebrew Python refuse it otherwise, PEP 668).
+- Documentation: [Upgrading](docs/self-hosting.md#upgrading) covers moving from a release to a build of `main` (point
+  `MIRABASE_IMAGE` at the image you built, or the stack keeps running the release) and reprocessing files stored before
+  a parser change. [API](docs/api.md#what-a-search-returns-and-what-an-answer-can-be) and the SDK READMEs say that a
+  memory created directly is not in a default search (`include: ["memory"]`), that `searchable` is not `indexed`, and
+  that an answer can be HTTP 200 with `status: "abstained"`, for example `deadline_exceeded` on a slow local model
+  (`MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS`). The Python keyword form of `memories.create`, Go `Memories.Restore` and
+  the DeepSeek Harness host are marked "since 0.11.5".
 
 ### Security
 
@@ -341,6 +391,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   old layout for new collections too and stops the message.
 - During a rolling upgrade, send `display_name` only once every replica runs this version: an older replica refuses
   the field (422), also when it replays an idempotent retry.
+- Parser version 4 changes how PDFs are read, and an upgrade does not reprocess stored files: reprocess the PDFs you
+  want to read with the new parser with `POST /v2/entries/{entry_id}/reprocess`.
 
 ## [0.11.4] - 2026-12-12
 
