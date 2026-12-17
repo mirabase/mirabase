@@ -25,7 +25,7 @@ export function GetStartedEmpty({ lead, manages = true, uploads = edition.fileWr
     <div className="board-empty lens-empty get-started-empty">
       <p className="lens-lead">{t("empty.title")}</p>
       {lead !== undefined && <p className="muted">{lead}</p>}
-      <p className="muted">{t(manages ? (uploads ? "empty.uploadNote" : "empty.cloudNote") : "empty.member")}</p>
+      <p className="muted">{t(manages ? (uploads ? (here === "files" ? "empty.uploadNote" : "empty.uploadNoteElsewhere") : "empty.cloudNote") : "empty.member")}</p>
       {manages && (onboarding || here === "other") && (
         <div className="row">
           <AppLink href={onboarding ? "/?start=add" : "/files"} className="button button-primary">{t("empty.add")}</AppLink>

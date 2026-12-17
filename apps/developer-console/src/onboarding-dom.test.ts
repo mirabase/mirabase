@@ -178,9 +178,20 @@ test("on Memory and Knowledge an edition without its own onboarding links to Fil
 })
 
 test("where the console uploads, the empty state says so instead", async () => {
-  const host = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true })
+  const host = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true, here: "files" })
   assert.match(host.textContent ?? "", /Upload files here/u)
   assert.doesNotMatch(host.textContent ?? "", /not available yet/u)
+})
+
+test("on a page without the upload bar, the empty state says where uploading is, not \"here\"", async () => {
+  const en = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true, onboarding: false, here: "other" })
+  assert.doesNotMatch(en.textContent ?? "", /Upload files here/u)
+  assert.match(en.textContent ?? "", /on the Files page/u)
+  act(() => { root?.unmount() })
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+  const zh = await mount("zh", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true, onboarding: false, here: "other" })
+  assert.doesNotMatch(zh.textContent ?? "", /在这里上传/u)
+  assert.match(zh.textContent ?? "", /文件页/u)
 })
 
 test("a Member is told whom to ask and gets no button", async () => {
