@@ -155,6 +155,11 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Fixed
 
+- The all-in-one image now stops within Docker's timeout: `docker stop` no longer ends with exit code 137. After the
+  stop signal the workers had 25 seconds to finish running jobs, longer than the 10 seconds `docker stop` waits, so the
+  container was killed with PostgreSQL still running. The image now sets `MIRABASE_WORKER_DRAIN_SECONDS=2` (override it
+  with `docker run -e`); jobs still running go back on the queue and run again at the next start. The release smoke
+  test stops the container with `docker stop -t 10` after some writes and requires exit code 0.
 - Console: the memory card can confirm or reject a candidate, correct a memory and forget it (the notice restores it),
   where the session may. A failed read of Files or Memory shows a Try again button instead of an empty Space, and one
   failing key or audit read no longer stops the files from loading. Knowledge, Tasks, Context and Files say when the
