@@ -38,10 +38,18 @@ export async function createChangeProposal(tx: Transaction, engine: Engine, inpu
   readonly documentReview?: "confirmed" | "candidate"
   /** `/v2` only: how the proposed bytes were written (`version-edit.ts`), carried to the version accepting it. */
   readonly edit?: VersionEdit
+  /**
+   * `/v2` only: the proposer's change message and the version it said it read (`version-writer.ts`), kept on the held
+   * version and carried to the version accepting it.
+   */
+  readonly message?: string
+  readonly declaredBaseVersionId?: string
 }): Promise<ChangeProposal> {
   const author = versionAuthorship(input.actor)
   await writePreparedVersion(tx, engine, { entryId: input.entryId, version: input.prepared,
     authorship: author, indexState: "held",
+    ...(input.message === undefined ? {} : { message: input.message }),
+    ...(input.declaredBaseVersionId === undefined ? {} : { baseVersionId: input.declaredBaseVersionId }),
     ...(input.sources === undefined ? {} : { sources: input.sources }),
     ...(input.actor === undefined ? {} : { sourceActor: input.actor }),
     provenance: {

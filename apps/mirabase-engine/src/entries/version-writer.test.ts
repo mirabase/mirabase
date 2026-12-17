@@ -21,11 +21,19 @@ test("the connection of a write is the OAuth grant, else the delegation grant, e
   expect(writerConnectionId(base)).toBeUndefined()
 })
 
-test("a change message is trimmed, at most 120 characters, one line; empty means none", () => {
+test("a change message is trimmed, at most 120 characters, one line of visible text; empty means none", () => {
   expect(parseVersionMessage(undefined, "message")).toBeUndefined()
   expect(parseVersionMessage("  Fix the rollback step  ", "message")).toBe("Fix the rollback step")
   expect(parseVersionMessage("改".repeat(120), "message")).toBe("改".repeat(120))
-  for (const bad of ["", "   ", "x".repeat(121), "two\nlines", "tab\tin", "nul\u0000"]) {
+  // Counted in code points: 120 characters outside the BMP are 240 UTF-16 units.
+  expect(parseVersionMessage("😀".repeat(120), "message")).toBe("😀".repeat(120))
+  // Joiners inside emoji and words are text; they are allowed.
+  expect(parseVersionMessage("Ship 👩\u200D💻 notes, \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", "message")).toBeDefined()
+  const invisible = [
+    "line\u2028separator", "para\u2029separator", "evil\u202Etxt.exe", "isolate\u2066x\u2069", "zero\u200Bwidth", "mark\u200F",
+    "b\uFEFFom", "tag\u{E0041}\u{E0042}",
+  ]
+  for (const bad of ["", "   ", "x".repeat(121), "😀".repeat(121), "two\nlines", "tab\tin", "nul\u0000", ...invisible]) {
     const error = (() => { try { parseVersionMessage(bad, "message") } catch (caught) { return caught } return undefined })()
     expect(error, JSON.stringify(bad)).toBeInstanceOf(EngineError)
     expect(error).toMatchObject({ code: "validation_error", status: 422, field: "message" })

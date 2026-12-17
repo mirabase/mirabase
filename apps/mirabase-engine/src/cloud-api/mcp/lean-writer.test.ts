@@ -110,6 +110,16 @@ describe("mira_save kind file: the receipt", () => {
     const both = await run("mira_save", { kind: "file", path: "/plan.md", content: "x", if_match: "ver_2", base_version_id: "ver_1" }, context(() => ({})))
     expect(both._meta?.["dev.mirabase/error"]).toMatchObject({ code: "validation_error", field: "base_version_id" })
   })
+
+  test("a message is up to 120 characters counted in code points, as the server counts them, not in UTF-16 units", async () => {
+    const sent: Sent[] = []
+    const astral = "😀".repeat(120)
+    const saved = await run("mira_save", { kind: "file", path: "/plan.md", content: "x", message: astral }, context(() => receipt({}), sent))
+    expect(saved.isError).toBeFalsy()
+    expect(new URL(`http://x${sent.find((request) => request.method === "PUT")?.path ?? ""}`).searchParams.get("message")).toBe(astral)
+    const tooLong = await run("mira_save", { kind: "file", path: "/plan.md", content: "x", message: "😀".repeat(121) }, context(() => receipt({})))
+    expect(tooLong.isError).toBe(true)
+  })
 })
 
 describe("mira_history: one line per version with its writer", () => {

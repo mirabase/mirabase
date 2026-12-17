@@ -29,6 +29,7 @@ import { wakeTreeJobRunner } from "../tree-jobs/wakeup.js"
 import { assertIngestCapacity, assertTenantUsageRoom, chargeSpaceUsage, releaseStoredBytes } from "../usage-counters.js"
 import { branchWriteTransaction, notifyBranchChange, openBranchWrite, type BranchSession } from "./session.js"
 import { requestViaMcp } from "../document-review.js"
+import { writerConnectionId } from "../../entries/version-writer.js"
 import { applyEntryAttributes, normalizedInstant } from "../entry-attributes.js"
 
 /**
@@ -695,7 +696,7 @@ async function enqueueMerge(
   await assertIngestCapacity(tx, limits, auth.tenant_id)
   return insertTreeJob(tx, {
     tenantId: scope.tenantId, spaceId: scope.spaceId, kind: "merge", principalId: auth.principal_id, keyId: auth.api_key?.key_id,
-    branchId: branch.id, totalCount: nodes.length, viaMcp: requestViaMcp(auth),
+    connectionId: writerConnectionId(auth), branchId: branch.id, totalCount: nodes.length, viaMcp: requestViaMcp(auth),
     request: {
       message: command.request.message, on_conflict: command.request.on_conflict, proposal: command.proposal === true,
       ...(command.request.paths === undefined ? {} : { paths: command.request.paths }),

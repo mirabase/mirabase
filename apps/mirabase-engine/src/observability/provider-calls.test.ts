@@ -109,7 +109,7 @@ test("cost attribution: a request opens a slot that auth fills with key, princip
   expect([a, b]).toEqual(["key_a", "key_b"])
 })
 
-test("writer attribution: a version row takes the principal, the connection and the client name of its request", async () => {
+test("writer attribution: a version row takes the principal and the connection of its request, never the client name it declares", async () => {
   const slot: RequestAttribution = {}
   const columns = await runWithRequestAttribution(slot, async () => {
     noteRequestAttribution({ tenant: "tenant-a", apiKeyId: "key_1", principalId: "prn_1", connectionId: "ogr_1" })
@@ -117,7 +117,8 @@ test("writer attribution: a version row takes the principal, the connection and 
     await Promise.resolve()
     return writerAttributionColumns()
   })
-  expect(columns).toEqual(["prn_1", "ogr_1", "claude-ai"])
+  // The client name is the caller's own claim (`Mcp-Session-Id`), so it is no writer name (`entries/version-writer.ts`).
+  expect(columns).toEqual(["prn_1", "ogr_1"])
   expect(slot).toMatchObject({ connectionId: "ogr_1" })
 
   // A connection id is stored, so one that does not look like an id is dropped, as for the key.
@@ -126,7 +127,7 @@ test("writer attribution: a version row takes the principal, the connection and 
   expect(hostile).toEqual({})
 
   // No request behind the write (a startup task, an operator command): nothing is recorded.
-  expect(writerAttributionColumns()).toEqual([null, null, null])
+  expect(writerAttributionColumns()).toEqual([null, null])
 })
 
 test("elapsed time is rounded to whole milliseconds and never negative", () => {

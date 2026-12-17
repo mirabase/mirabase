@@ -14,10 +14,12 @@ import { z } from "zod"
  *   branch merge. `bytes_changed` is not measured (it would need the previous bytes read back); `previous_size_bytes`
  *   is the size recorded on the previous version when it has one.
  *
- * - `lines_added` / `lines_removed`: on every kind, for a text file (`cloud-api/text-original.ts`) of at most 1 MiB on
- *   both sides: the lines a unified diff against the previous version marks `+` and `-` (`branches/unified-diff.ts`,
- *   `lineChanges`); a `create` counts against nothing. No model is called. Absent for binary files, larger files, and
- *   versions written before the counts were recorded.
+ * - `lines_added` / `lines_removed`: on versions written with their bytes in the request through `cloud-api/file-write.ts`
+ *   (`PUT` and `PATCH files`, `files/batch`, `mira_save`, a tree import) and on the version accepting such a proposal,
+ *   for a text file (`cloud-api/text-original.ts`) of at most 1 MiB on both sides: the lines a unified diff against the
+ *   previous version marks `+` and `-` (`branches/unified-diff.ts`, `lineChanges`); a `create` counts against nothing.
+ *   No model is called. Absent for binary files, larger files, a diff over the budget of `lineChanges`, uploads,
+ *   reverts, entry and ingest writes, and versions written before the counts were recorded.
  *
  * An accepted proposal carries the record of the proposed version. Import and Space fork copy provenance as stored, so
  * the record travels with the version.

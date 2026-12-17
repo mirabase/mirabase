@@ -29,11 +29,17 @@ test("a new file is all added lines, and a missing trailing newline is not a cha
   expect(lineChanges("a\nb", "a\nb\n")).toEqual({ added: 0, removed: 0 })
 })
 
-test("over the diff budget the changed block between the common head and tail is counted whole", () => {
+test("over the diff budget there are no counts: the whole changed block would overstate a few scattered edits", () => {
   const before = Array.from({ length: 6000 }, (_, index) => `old ${String(index)}`).join("\n")
   const after = Array.from({ length: 6000 }, (_, index) => `new ${String(index)}`).join("\n")
-  // Every line differs: the edit distance is beyond the budget, so the counts are the two blocks.
-  expect(lineChanges(`head\n${before}\ntail\n`, `head\n${after}\ntail\n`)).toEqual({ added: 6000, removed: 6000 })
+  expect(lineChanges(`head\n${before}\ntail\n`, `head\n${after}\ntail\n`)).toBeUndefined()
+  // 1,100 single-line edits spread over 20,000 lines: the edit distance is over the cap, and the block between the first
+  // and the last edit is nearly the whole file.
+  const lines = Array.from({ length: 20_000 }, (_, index) => `line ${String(index)}`)
+  const edited = lines.map((line, index) => index % 18 === 0 ? `${line} edited` : line)
+  expect(lineChanges(lines.join("\n"), edited.join("\n"))).toBeUndefined()
+  // Only added (or only removed) lines are exact at any size: no edit distance is needed.
   const long = Array.from({ length: MAX_DIFF_LINES + 1 }, (_, index) => String(index)).join("\n")
   expect(lineChanges(long, `${long}\nmore`)).toEqual({ added: 1, removed: 0 })
+  expect(lineChanges("", long)).toEqual({ added: MAX_DIFF_LINES + 1, removed: 0 })
 })

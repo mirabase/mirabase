@@ -394,9 +394,10 @@ namespace MirabaseDev {
    */
   model DevVersionWrittenBy {
     /**
-     * The connection's display name when the version was written: the name of its key (an MCP connection such as
-     * "Claude"), else the name the MCP client gave in `initialize`. `null` when there was neither, such as a person
-     * writing in a session.
+     * The connection's display name when the version was written: the name of its key, such as "Claude" for an MCP
+     * connection or the name given to an agent's own key. `null` when the write came through no key, such as a person
+     * writing in a session. Never taken from what the client says about itself. An approved proposal keeps its
+     * proposer's.
      */
     writer_name: string | null;
 
@@ -441,8 +442,10 @@ namespace MirabaseDev {
     previous_size_bytes?: int64;
 
     /**
-     * Lines a unified diff against the previous version marks as added (`create`: every line). Text files of at most
-     * 1 MiB on both sides only; recorded since 2026-12-17.
+     * Lines a unified diff against the previous version marks as added (`create`: every line). Recorded since
+     * 2026-12-17 for text files of at most 1 MiB on both sides written with `PUT` or `PATCH files` (and `files/batch`,
+     * `mira_save`, a tree import), and for the approval of such a proposal. Absent for uploads, reverts, entry and
+     * ingest writes, and when the two texts differ in too many places to count within the diff budget.
      */
     lines_added?: int64;
 

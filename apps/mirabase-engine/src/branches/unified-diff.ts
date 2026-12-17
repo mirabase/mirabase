@@ -147,10 +147,11 @@ function editDistance(a: readonly string[], b: readonly string[]): number | unde
 /**
  * The lines a unified diff of the two texts marks with `+` and `-`, without building it: the counts a new version
  * records (`entries/version-edit.ts`). Within the same budget as `unifiedDiff` the counts are those of a shortest
- * diff; beyond it (more than `MAX_DIFF_LINES` changed lines, or an edit distance over the cap) the whole block between
- * the common head and tail counts as removed and added, which is still a diff of the two texts, only not the shortest.
+ * diff. Beyond it (more than `MAX_DIFF_LINES` changed lines, or an edit distance over the cap) there are no counts:
+ * the whole block between the first and the last change would be the only figure, and a few scattered edits in a long
+ * file would read as a rewrite of all of it. Lines only added or only removed are counted exactly at any size.
  */
-export function lineChanges(before: string, after: string): { readonly added: number; readonly removed: number } {
+export function lineChanges(before: string, after: string): { readonly added: number; readonly removed: number } | undefined {
   const a = splitLines(before)
   const b = splitLines(after)
   let head = 0
@@ -161,9 +162,9 @@ export function lineChanges(before: string, after: string): { readonly added: nu
   const addedBlock = b.slice(head, b.length - tail)
   const whole = { added: addedBlock.length, removed: removedBlock.length }
   if (removedBlock.length === 0 || addedBlock.length === 0) return whole
-  if (removedBlock.length > MAX_DIFF_LINES || addedBlock.length > MAX_DIFF_LINES) return whole
+  if (removedBlock.length > MAX_DIFF_LINES || addedBlock.length > MAX_DIFF_LINES) return undefined
   const distance = editDistance(removedBlock, addedBlock)
-  if (distance === undefined) return whole
+  if (distance === undefined) return undefined
   // A shortest script of `distance` steps: additions minus removals is the change in length.
   const grown = addedBlock.length - removedBlock.length
   return { added: (distance + grown) / 2, removed: (distance - grown) / 2 }

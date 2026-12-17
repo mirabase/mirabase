@@ -11,11 +11,14 @@ import { EngineError } from "../engine-error.js"
  * - `principal_id`: the principal of the credential. An MCP OAuth connection or a delegation acts as its owner, so this
  *   is the owner; the connection tells the writers apart.
  * - `connection_id`: what the write came through: the MCP OAuth grant, else the delegation grant, else the key. A
- *   person in a session has none. A background job knows only the key that started it.
+ *   person in a session has none. A tree job keeps the connection of the request that started it.
  * - `writer_name`: the display name frozen at write time: the name of the key (an OAuth connection is a key with its
- *   own name), else the name the MCP client gave in `initialize`. Renaming the key later does not change history.
+ *   own name). Renaming the key later does not change history. Nothing the caller sends becomes the name: a delegation
+ *   or a person in a session has no key and so no name (the MCP client's name, from the caller's own `Mcp-Session-Id`,
+ *   stays in `client_name` for admins). An accepted proposal keeps the proposer's writer (`cloud-api/proposals.ts`).
  * - `base_version_id`: the version the writer said it read: `If-Match` when it names a version, else
- *   `base_version_id`. It is recorded, not enforced (`If-Match` is the precondition that refuses).
+ *   `base_version_id`, which must be a version of the file. It is recorded, not enforced (`If-Match` is the
+ *   precondition that refuses).
  *
  * All four are NULL on versions written before the migration, and on versions with no request behind them; such a
  * version reads as "writer not recorded" (`written_by: null`). Nothing is backfilled or inferred.
@@ -27,12 +30,17 @@ export function writerConnectionId(auth: AuthContext): string | undefined {
   return auth.api_key?.oauth?.grant_id ?? auth.delegation?.grant_id ?? auth.api_key?.key_id
 }
 
-const CONTROL = /\p{Cc}/u
+/**
+ * What a message may not contain: control characters, line and paragraph separators, and invisible format characters
+ * (bidirectional overrides and isolates, zero-width spaces, tag characters), which could reorder or hide text where the
+ * message is shown. The zero-width joiner and non-joiner stay allowed: emoji sequences and several scripts need them.
+ */
+const NOT_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200C\u200D])\p{Cf}/u
 
 /**
  * A change message sent with a write (`message`): trimmed, 1 to 120 characters (code points, as the column's check
- * counts), one line. Stored on the version with `message_by = 'agent'`: written by the writer with the version, as
- * opposed to a note the Space owner adds later (`user`).
+ * counts), one line of visible text. Stored on the version with `message_by` NULL: written by the writer with the
+ * version (the writer columns say who), as opposed to a note the Space owner adds later (`user`).
  */
 export function parseVersionMessage(raw: string | undefined, field: string): string | undefined {
   if (raw === undefined) return undefined
@@ -41,7 +49,9 @@ export function parseVersionMessage(raw: string | undefined, field: string): str
   if ([...message].length > VERSION_MESSAGE_MAX_CHARS) {
     throw new EngineError("validation_error", 422, `message is at most ${String(VERSION_MESSAGE_MAX_CHARS)} characters`, field)
   }
-  if (CONTROL.test(message)) throw new EngineError("validation_error", 422, "message is one line of text, without control characters", field)
+  if (NOT_ONE_LINE.test(message)) {
+    throw new EngineError("validation_error", 422, "message is one line of text, without control or invisible formatting characters", field)
+  }
   return message
 }
 

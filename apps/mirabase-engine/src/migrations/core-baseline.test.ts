@@ -99,7 +99,7 @@ test("the core track and its released checksums are pinned", () => {
     [14, "memory-transitions", "f0a2eda8ec3143b44852fec90eee290c592a9189ff63b7ca2e4e5e4ca18ea50a", true],
     [15, "agent-coordination", "1fd21fb14729229183dba6a4d9837f30bdeb7e291b5df581dd667c2b22337875", true],
     [16, "knowledge-ontology", "a78929dcf9fad652b12a70a68b05ca2d2974cf8de6d6c462e1d4b1d07b972009", true],
-    [17, "version-writer", "daa00292b7fefa5d03ad9780bc3a6ff2d618e8c5fa49e166856759c3eb82f7e4", false],
+    [17, "version-writer", "40cb741118d81db42960723ed94f5158e107daf2c632cd74ac1b20ef9d238930", true],
   ])
   expect(migrationChecksum(CORE_BASELINE_SQL)).toBe(CORE_BASELINE_CHECKSUM)
   expect(OPEN_EDITION.tracks.map((track) => track.track)).toEqual([CORE_TRACK])
@@ -130,7 +130,7 @@ test("an empty schema is installed from the baseline and the core migrations aft
     { track: "core", version: 14, name: "memory-transitions", checksum: MEMORY_TRANSITIONS_CHECKSUM, application: "applied", backward_compatible: true },
     { track: "core", version: 15, name: "agent-coordination", checksum: AGENT_COORDINATION_CHECKSUM, application: "applied", backward_compatible: true },
     { track: "core", version: 16, name: "knowledge-ontology", checksum: KNOWLEDGE_ONTOLOGY_CHECKSUM, application: "applied", backward_compatible: true },
-    { track: "core", version: 17, name: "version-writer", checksum: VERSION_WRITER_CHECKSUM, application: "applied", backward_compatible: false },
+    { track: "core", version: 17, name: "version-writer", checksum: VERSION_WRITER_CHECKSUM, application: "applied", backward_compatible: true },
   ])
 
   const present = await tables(db)

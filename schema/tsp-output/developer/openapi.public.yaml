@@ -23896,8 +23896,9 @@ paths:
           in: query
           required: false
           description: |-
-            Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. Main only:
-            with `branch` it returns 422.
+            Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. A write
+            that becomes a proposal keeps it for the approved version, unless the reviewer writes one. Main only: with
+            `branch` it returns 422.
           schema:
             type: string
             minLength: 1
@@ -23908,8 +23909,9 @@ paths:
           required: false
           description: |-
             The version you read before writing, when you do not send `If-Match`. Recorded on the new version, never
-            enforced: if the file has changed since, the write still succeeds and reports `stale_base: true`. With an
-            `If-Match` naming another version it returns 422. Main only: with `branch` it returns 422.
+            enforced: if the file has changed since, the write still succeeds and reports `stale_base: true`. It must be a
+            version of this file, else 422. With an `If-Match` naming another version it returns 422. Main only: with
+            `branch` it returns 422.
           schema:
             $ref: "#/components/schemas/DevId"
           explode: false
@@ -24337,8 +24339,9 @@ paths:
           in: query
           required: false
           description: |-
-            Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. Main only:
-            with `branch` it returns 422.
+            Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. A write
+            that becomes a proposal keeps it for the approved version, unless the reviewer writes one. Main only: with
+            `branch` it returns 422.
           schema:
             type: string
             minLength: 1
@@ -49153,8 +49156,10 @@ components:
           type: integer
           format: int64
           description: |-
-            Lines a unified diff against the previous version marks as added (`create`: every line). Text files of at most
-            1 MiB on both sides only; recorded since 2026-12-17.
+            Lines a unified diff against the previous version marks as added (`create`: every line). Recorded since
+            2026-12-17 for text files of at most 1 MiB on both sides written with `PUT` or `PATCH files` (and `files/batch`,
+            `mira_save`, a tree import), and for the approval of such a proposal. Absent for uploads, reverts, entry and
+            ingest writes, and when the two texts differ in too many places to count within the diff budget.
         lines_removed:
           type: integer
           format: int64
@@ -49222,9 +49227,10 @@ components:
             - type: string
             - type: "null"
           description: |-
-            The connection's display name when the version was written: the name of its key (an MCP connection such as
-            "Claude"), else the name the MCP client gave in `initialize`. `null` when there was neither, such as a person
-            writing in a session.
+            The connection's display name when the version was written: the name of its key, such as "Claude" for an MCP
+            connection or the name given to an agent's own key. `null` when the write came through no key, such as a person
+            writing in a session. Never taken from what the client says about itself. An approved proposal keeps its
+            proposer's.
         connection_id:
           $ref: "#/components/schemas/DevId"
           description: "The connection: an MCP OAuth or delegation grant, or, for an admin, the key."

@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 
 import { cloudHeaders } from "../cloud-api/test-fixture.js"
+import { runTreeJobs } from "../cloud-api/tree-jobs/index.js"
 import { keyHeaders } from "./api-key-test-support.js"
 import { fileUrl, type FileWriteBody } from "./file-test-support.js"
-import { failure, ok, openProposalWorld, send, SPACE, type ProposalWorld } from "./proposal-test-support.js"
+import { decide, failure, ok, openProposalWorld, PREFER, send, SPACE, uploadBig, type ProposalWorld } from "./proposal-test-support.js"
 
 // Who wrote each version, on what base, and what changed: the writer columns of `versions` (migration
 // `version-writer`), filled from the request on every write path, and read back on the versions list, the write receipt
@@ -67,13 +68,38 @@ describe("every write path records the writer", () => {
     for (const id of [created.version_id, patched.version_id, ingested.version_id, copied]) expect(await row(id), id).toMatchObject(keyed)
     expect(await row(String(saved.structured["version_id"]))).toMatchObject({ ...keyed, client_name: "claude-ai" })
 
-    // No key: a person in a session through MCP. The principal is recorded and the name is the MCP client's.
+    // No key: a person in a session. The principal is recorded; there is no connection and so no name. The MCP client's
+    // name comes from a header the caller writes (`Mcp-Session-Id`), so it is kept for admins as the client, never shown
+    // to readers as the writer: anyone could send "claude" there.
     const session = await world.app.request(fileUrl("/w/session.md"), {
       method: "PUT", body: "by session\n",
-      headers: { ...cloudHeaders("alice"), "content-type": "text/markdown", "x-mirabase-via": "mcp", "mcp-session-id": `ms1_${"b".repeat(24)}_cursor_0.9` },
+      headers: { ...cloudHeaders("alice"), "content-type": "text/markdown", "x-mirabase-via": "mcp", "mcp-session-id": `ms1_${"b".repeat(24)}_claude_0.9` },
     })
     const bySession = await ok<Receipt>(session, 201)
-    expect(await row(bySession.version_id)).toMatchObject({ principal_id: "principal-alice", connection_id: null, key_id: null, writer_name: "cursor" })
+    expect(await row(bySession.version_id)).toMatchObject({ principal_id: "principal-alice", connection_id: null, key_id: null, writer_name: null, client_name: "claude" })
+    expect((await versions("/w/session.md", world.viewer.token))[0]?.written_by).toEqual({ writer_name: null })
+    // A key's writer name is the key's, whatever MCP client name the request declares.
+    const forged = await lean("mira_save", { kind: "file", path: "/w/forged.md", content: "x\n" }, { "mcp-session-id": `ms1_${"c".repeat(24)}_cursor_1.0` })
+    expect(await row(String(forged.structured["version_id"]))).toMatchObject({ writer_name: "Claude", client_name: "cursor" })
+  })
+})
+
+describe("a tree job", () => {
+  test("keeps the connection of the request that started it, and writes its versions under it", async () => {
+    // Over the 200-node limit of a request, so the copy runs as a job.
+    await ok<Receipt>(await put("/j/src.md", "job\n"), 201)
+    const mkdirs = Array.from({ length: 200 }, (_, index) => ({ op: "mkdir", path: `/j/d${String(index).padStart(3, "0")}` }))
+    await ok(await send(world, "POST", `${SPACE}/tree/operations`, { operations: mkdirs }))
+    const started = await send(world, "POST", `${SPACE}/tree/operations`, { operations: [{ op: "copy", from: "/j", to: "/k" }] },
+      world.owner.token, { prefer: "respond-async" })
+    const { job_id: jobId } = await ok<{ job_id: string }>(started, 202)
+    const stored = (await world.fixture.admin.query<{ connection_id: string | null }>("SELECT connection_id FROM tree_jobs WHERE id = $1", [jobId])).rows[0]
+    expect(stored?.connection_id).toBe(world.owner.id)
+    // An MCP OAuth connection is a grant on top of its key (`auth.api_key.oauth`); the job keeps the grant.
+    await world.fixture.admin.query("UPDATE tree_jobs SET connection_id = 'ogr_job_grant' WHERE id = $1", [jobId])
+    expect(await runTreeJobs(world.fixture.engine)).toBe(1)
+    const copied = (await versions("/k/src.md"))[0]?.id ?? ""
+    expect(await row(copied)).toMatchObject({ principal_id: "principal-alice", connection_id: "ogr_job_grant", key_id: world.owner.id, writer_name: "Claude" })
   })
 })
 
@@ -101,11 +127,13 @@ describe("the versions list says who wrote each version", () => {
 
 describe("a change message", () => {
   test("PUT and PATCH take a trimmed message of at most 120 characters, stored as the agent's; a longer one is refused", async () => {
+    // `message_by` stays NULL: the writer columns say who wrote the message with the version; `user` is a note the
+    // Space owner adds later.
     const written = await ok<Receipt>(await put("/m/a.md", "x\n", "&message=%20Move%20the%20launch%20%20"), 201)
-    expect(await row(written.version_id)).toMatchObject({ message: "Move the launch", message_by: "agent" })
+    expect(await row(written.version_id)).toMatchObject({ message: "Move the launch", message_by: null })
     const patched = await ok<Receipt>(await patch("/m/a.md", [{ old_text: "x", new_text: "y" }], "&message=Rename%20x"))
     expect((await versions("/m/a.md")).map((version) => version.message)).toEqual(["Rename x", "Move the launch"])
-    expect(await row(patched.version_id)).toMatchObject({ message: "Rename x", message_by: "agent" })
+    expect(await row(patched.version_id)).toMatchObject({ message: "Rename x", message_by: null })
 
     const tooLong = await failure(await put("/m/a.md", "z\n", `&message=${"m".repeat(121)}`))
     expect(tooLong).toMatchObject({ status: 422, code: "validation_error", field: "message" })
@@ -134,6 +162,55 @@ describe("the base version", () => {
 
     const both = await failure(await put("/b/a.md", "four\n", `&base_version_id=${v1.version_id}`, { "if-match": `"${v3.version_id}"` }))
     expect(both).toMatchObject({ status: 422, code: "validation_error", field: "base_version_id" })
+  })
+
+  test("a base_version_id that is not a version of the file is refused, so stale_base always names a real older version", async () => {
+    const own = await ok<Receipt>(await put("/b/own.md", "one\n"), 201)
+    const other = await ok<Receipt>(await put("/b/other.md", "other\n"), 201)
+    for (const base of ["ver_from_somewhere_else", other.version_id]) {
+      const refused = await failure(await put("/b/own.md", "two\n", `&base_version_id=${base}`))
+      expect(refused, base).toMatchObject({ status: 422, code: "validation_error", field: "base_version_id" })
+    }
+    // A new file has no version to be based on.
+    const created = await failure(await put("/b/new.md", "new\n", `&base_version_id=${own.version_id}`))
+    expect(created).toMatchObject({ status: 422, code: "validation_error", field: "base_version_id" })
+    expect((await versions("/b/own.md")).map((version) => version.id)).toEqual([own.version_id])
+  })
+})
+
+describe("a proposal keeps its writer", () => {
+  test("the held version records the proposer's message and base; approval copies the proposer's writer, not the reviewer's", async () => {
+    await world.fixture.admin.query("UPDATE api_keys SET name = 'Grok' WHERE id = $1", [world.author.id])
+    const v1 = await ok<Receipt>(await put("/p/theirs.md", "one\n"), 201)
+    const proposed = await ok<{ proposal_id: string; proposed_version_id: string }>(
+      await put("/p/theirs.md", "two\n", `&message=Grok%20reason&base_version_id=${v1.version_id}`, PREFER, world.author.token), 202)
+    const proposer = { principal_id: "principal-carol", connection_id: world.author.id, writer_name: "Grok", key_id: world.author.id }
+    expect(await row(proposed.proposed_version_id)).toMatchObject({ ...proposer, message: "Grok reason", message_by: null, base_version_id: v1.version_id })
+
+    const approved = await ok<{ approved_version_id: string }>(await decide(world, proposed.proposal_id, "approve", world.owner.token))
+    expect(await row(approved.approved_version_id)).toMatchObject({ ...proposer, message: "Grok reason", message_by: null, base_version_id: v1.version_id })
+    const listed = (await versions("/p/theirs.md", world.viewer.token))[0]
+    expect(listed).toMatchObject({ id: approved.approved_version_id, message: "Grok reason", written_by: { writer_name: "Grok" }, base_version_id: v1.version_id })
+    expect(listed).not.toHaveProperty("stale_base")
+
+    // A reviewer's message replaces the proposer's, as the reviewer's note; the writer is still the proposer.
+    const again = await ok<{ proposal_id: string }>(await put("/p/theirs.md", "three\n", "&message=Grok%20again", PREFER, world.author.token), 202)
+    const noted = await ok<{ approved_version_id: string }>(await decide(world, again.proposal_id, "approve", world.owner.token, { message: "Checked" }))
+    expect(await row(noted.approved_version_id)).toMatchObject({ ...proposer, message: "Checked", message_by: "user", base_version_id: null })
+  })
+})
+
+describe("an upload's completion", () => {
+  test("replayed, it returns the same receipt as the first completion: how, by whom and on what base", async () => {
+    const upload = await uploadBig(world, "/u/big.pdf", world.owner.token)
+    const complete = () => send(world, "POST", `/v2/uploads/${upload.id}/complete`, { parts: upload.parts })
+    const first = await ok<Receipt>(await complete())
+    expect(first.written_by).toMatchObject({ writer_name: "Claude", connection_id: world.owner.id, key_id: world.owner.id })
+    expect(first.edit).toMatchObject({ kind: "create" })
+    const replayed = await ok<Receipt>(await complete())
+    const facts = ({ version_id, previous_version_id, version_created, edit, written_by, base_version_id, stale_base }: Receipt) =>
+      ({ version_id, previous_version_id, version_created, edit, written_by, base_version_id, stale_base })
+    expect(facts(replayed)).toEqual(facts(first))
   })
 })
 

@@ -747,15 +747,17 @@ namespace MirabaseDev {
       @query memory_exclude?: boolean,
 
       /**
-       * Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. Main only:
-       * with `branch` it returns 422.
+       * Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. A write
+       * that becomes a proposal keeps it for the approved version, unless the reviewer writes one. Main only: with
+       * `branch` it returns 422.
        */
       @query @minLength(1) @maxLength(120) message?: string,
 
       /**
        * The version you read before writing, when you do not send `If-Match`. Recorded on the new version, never
-       * enforced: if the file has changed since, the write still succeeds and reports `stale_base: true`. With an
-       * `If-Match` naming another version it returns 422. Main only: with `branch` it returns 422.
+       * enforced: if the file has changed since, the write still succeeds and reports `stale_base: true`. It must be a
+       * version of this file, else 422. With an `If-Match` naming another version it returns 422. Main only: with
+       * `branch` it returns 422.
        */
       @query base_version_id?: DevId,
 
@@ -787,8 +789,9 @@ namespace MirabaseDev {
       @query @minLength(1) @maxLength(256) session_id?: string,
 
       /**
-       * Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. Main only:
-       * with `branch` it returns 422.
+       * Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. A write
+       * that becomes a proposal keeps it for the approved version, unless the reviewer writes one. Main only: with
+       * `branch` it returns 422.
        */
       @query @minLength(1) @maxLength(120) message?: string,
       @body body: DevFilePatchRequest,

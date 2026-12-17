@@ -436,13 +436,13 @@ export function writeAttributionColumns(): readonly [string | null, string | nul
 }
 
 /**
- * Who wrote a version written now (migration `version-writer`): `principal_id`, `connection_id` and the MCP client's
- * name, the last as the fallback of the writer's display name when no key names the connection. All NULL outside a
- * request or job.
+ * Who wrote a version written now (migration `version-writer`): `principal_id` and `connection_id`, both from the
+ * verified credential. The writer's display name is read from the key on the server (`entries/entry-version.ts`), never
+ * from the MCP client's name: that comes from a header the caller writes. Both NULL outside a request or job.
  */
-export function writerAttributionColumns(): readonly [string | null, string | null, string | null] {
+export function writerAttributionColumns(): readonly [string | null, string | null] {
   const slot = attributionStorage.getStore()
-  return [slot?.principalId ?? null, slot?.connectionId ?? null, slot?.clientName ?? null]
+  return [slot?.principalId ?? null, slot?.connectionId ?? null]
 }
 
 /**
