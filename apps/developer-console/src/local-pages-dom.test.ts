@@ -623,3 +623,30 @@ test("someone who finished the guide on an earlier visit gets the checklist back
     assert.ok(host.querySelector(".onboard") !== null, "and is not hidden again on the next visit")
   })
 })
+
+test("while a step is open the Overview reads the milestones again, not while the tab is hidden, and stops once every step is done", { timeout: 40_000 }, async () => {
+  let reads = 0
+  routes = { "GET /v2/onboarding": () => { reads += 1; return json(200, reads >= 2 ? FINISHED : UNFINISHED) } }
+  const hidden = Object.getOwnPropertyDescriptor(document, "hidden")
+  try {
+    await withGuidedOverview(async (overview) => {
+      const host = await overview()
+      await until("the checklist", () => host.querySelector(".onboard") !== null)
+      assert.match(host.querySelector(".onboard-count")?.textContent ?? "", /0 of 3/u)
+      // The tab goes to the background before the first read again is due.
+      Object.defineProperty(document, "hidden", { value: true, configurable: true })
+      const first = reads
+      await act(async () => { await pause(5_600) })
+      assert.equal(reads, first, "a hidden tab reads nothing")
+      Object.defineProperty(document, "hidden", { value: false, configurable: true })
+      for (let i = 0; i < 120 && !/3 of 3/u.test(host.querySelector(".onboard-count")?.textContent ?? ""); i += 1) await act(async () => { await pause(100) })
+      assert.match(host.querySelector(".onboard-count")?.textContent ?? "", /3 of 3/u, "ticked without a refresh")
+      const done = reads
+      await act(async () => { await pause(5_600) })
+      assert.equal(reads, done, "no more reads once every step is done")
+    })
+  } finally {
+    if (hidden === undefined) Reflect.deleteProperty(document, "hidden")
+    else Object.defineProperty(document, "hidden", hidden)
+  }
+})
