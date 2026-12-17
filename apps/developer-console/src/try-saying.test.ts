@@ -46,10 +46,10 @@ test("the console suggests the same first sentences as the server's getting-star
   // The server's filter (`tryAsking` in the engine's agent guide) for a connection that can do everything.
   const server = (empty: boolean) => guide.tryAsking.filter((line) => !empty || line.when === "any")
   for (const empty of [true, false]) assert.deepEqual(tryLines({ empty, canWrite: true }), server(empty))
-  assert.equal(tryLines({ empty: true, canWrite: true })[0]?.en, "Save to Mirabase as a test note: we ship the Quokka release on Friday.")
+  assert.equal(tryLines({ empty: true, canWrite: true })[0]?.en, "Save a test note to Mirabase: Quokka ships Friday.")
   assert.deepEqual(tryLines({ empty: false, canWrite: true }).slice(0, 2).map((line) => [line.needs, line.en]), [
-    ["save", "Save to Mirabase as a test note: we ship the Quokka release on Friday."],
-    ["search", "When do we ship the Quokka release? Check Mirabase."],
+    ["save", "Save a test note to Mirabase: Quokka ships Friday."],
+    ["search", "When does Quokka ship? Check Mirabase."],
   ])
 })
 
@@ -59,5 +59,5 @@ test("the sample save is marked as a test note and is the same sample the consol
   assert.match(save?.zh ?? "", /测试笔记/u)
   const { write } = firstRunSnippets({ apiUrl: "https://api.mirabase.io", spaceId: "spc_1" })
   assert.match(write.typescript, /Quokka release on Friday/u)
-  assert.match(save?.en ?? "", /Quokka release on Friday/u)
+  assert.match(save?.en ?? "", /Quokka ships Friday/u)
 })

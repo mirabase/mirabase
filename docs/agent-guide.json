@@ -24,14 +24,14 @@
     {
       "needs": "save",
       "when": "any",
-      "en": "Save to Mirabase as a test note: we ship the Quokka release on Friday.",
-      "zh": "作为测试笔记存到 Mirabase：我们周五发布 Quokka 版本。"
+      "en": "Save a test note to Mirabase: Quokka ships Friday.",
+      "zh": "存一条测试笔记到 Mirabase：Quokka 周五发布。"
     },
     {
       "needs": "search",
       "when": "nonempty",
-      "en": "When do we ship the Quokka release? Check Mirabase.",
-      "zh": "Quokka 版本哪天发布？查一下 Mirabase。"
+      "en": "When does Quokka ship? Check Mirabase.",
+      "zh": "Quokka 哪天发布？查一下 Mirabase。"
     },
     {
       "needs": "remember",
