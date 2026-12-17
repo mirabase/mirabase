@@ -6,8 +6,8 @@ import { CodeBlock, repoDocUrl } from "../../ui.tsx"
 
 /**
  * "Where do you use AI?": a tile per host and, for the chosen one, the address to copy, how it signs in, what it needs,
- * numbered steps, a command or a one-click link. Both editions draw it from `connect-clients.ts`. The hosted wizard passes
- * `onChoose` to remember a connection started from the console.
+ * numbered steps, a command or a one-click link. Both editions draw it from `connect-clients.ts`. A wrapper that wants to know the
+ * chosen tool (to remember a connection started from the console) passes `onChoose`.
  */
 export function ConnectClients({ apiUrl, mode, initial, onChoose }: {
   readonly apiUrl: string
@@ -49,7 +49,7 @@ export function ConnectClients({ apiUrl, mode, initial, onChoose }: {
           {guide.command !== undefined && <CodeBlock code={guide.command} label={client.name[language]} />}
           {guide.link !== undefined && <a className="button button-primary" href={guide.link.href} target="_blank" rel="noreferrer noopener">{guide.link.label[language]}</a>}
           <p className="muted small">
-            {t("connect.checked", { name: client.name.en, date: client.checkedOn })}{" "}
+            {client.checkedOn === undefined ? t("connect.unchecked") : t("connect.checked", { name: client.name[language], date: client.checkedOn })}{" "}
             <a href={repoDocUrl("mcp.md")} target="_blank" rel="noreferrer noopener">{t("connect.guide")}</a>
           </p>
         </div>

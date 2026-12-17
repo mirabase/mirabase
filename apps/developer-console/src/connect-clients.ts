@@ -1,11 +1,12 @@
 /**
  * Where people use AI, and how each one connects to Mirabase: one table both editions read (the host picker in the
- * console, the first-run wizard of the hosted edition). Per host: the MCP address, how it signs in, what it needs, the
+ * console, an edition's own first-run flow). Per host: the MCP address, how it signs in, what it needs, the
  * steps, a deep link where the host has one, and where the sign-in returns to.
  *
  * Nothing here claims what a vendor's own screens say beyond what `docs/mcp.md` (Hosted chat apps) and the README state.
- * Menu labels are kept generic and each host carries `checkedOn`, the day its steps were last compared with the vendor's
- * pages; a person has to compare them again before a release (`manualCheck`).
+ * Menu labels are kept generic. `checkedOn` is the day a person compared a host's steps with the vendor's pages; it is set
+ * only after that was done, and the console says nothing about a comparison without it. Hosts whose menus still wait for
+ * that comparison carry `manualCheck`.
  */
 
 export type Bilingual = { readonly en: string; readonly zh: string }
@@ -29,8 +30,8 @@ export type ConnectClient = {
    * `loopback` (a local port) or the host's own address scheme.
    */
   readonly returnsTo: readonly string[]
-  /** The day the steps were last compared with the vendor's pages. */
-  readonly checkedOn: string
+  /** The day a person compared the steps with the vendor's pages; unset until then (and for tiles that name no vendor). */
+  readonly checkedOn?: string
   /** Menu labels are not verified against the vendor's current screens: a person compares them before release. */
   readonly manualCheck: boolean
   readonly steps: (url: string, mode: ConnectMode) => readonly Bilingual[]
@@ -61,7 +62,6 @@ const KEY_STEP: Bilingual = {
   en: "Make an agent key in the console (API keys) with the access the tool needs, and keep it out of chats and shared files.",
   zh: "在控制台（API Key）里建一把 Agent 用的 Key，权限只给这个工具要用的，不要放进聊天或共享文件。",
 }
-const CHECKED = "2026-12-17"
 
 export const CONNECT_CLIENTS: readonly ConnectClient[] = [
   {
@@ -74,7 +74,6 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
       { en: "Claude connects from Anthropic's servers, so a self-hosted engine must be on a public https address.", zh: "Claude 从 Anthropic 的服务器发起连接，自托管的引擎必须有公网 https 地址。" },
     ],
     returnsTo: ["claude.ai"],
-    checkedOn: CHECKED,
     manualCheck: true,
     steps: (url, mode) => mode === "cloud"
       ? [
@@ -97,7 +96,6 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
       { en: "ChatGPT signs in with OAuth and cannot send an API key, so it cannot connect to a self-hosted engine.", zh: "ChatGPT 只能用 OAuth 登录、不能发送 API Key，所以连不上自托管的引擎。" },
     ],
     returnsTo: ["chatgpt.com"],
-    checkedOn: CHECKED,
     manualCheck: true,
     steps: (url, mode) => mode === "cloud"
       ? [
@@ -114,18 +112,17 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     auth: { cloud: "oauth", "self-hosted": "key" },
     requirements: [{ en: "Add it for your user (--scope user), or it exists only in the current project.", zh: "加到用户范围（--scope user），否则只在当前项目里有。" }],
     returnsTo: ["loopback"],
-    checkedOn: CHECKED,
     manualCheck: false,
     command: (url, mode) => mode === "cloud"
       ? `claude mcp add --transport http --scope user mirabase ${url}`
-      : `claude mcp add --transport http --scope user mirabase ${url} --header "Authorization: Bearer $MIRABASE_API_KEY"`,
+      : `claude mcp add --transport http --scope user mirabase ${url} --header "Authorization: Bearer $AGENT_KEY"`,
     steps: (_url, mode) => mode === "cloud"
       ? [
         { en: "Run the command in a terminal.", zh: "在终端运行下面的命令。" },
         { en: "Start Claude Code, type /mcp, choose mirabase, then Authenticate. Approve in the browser that opens.", zh: "启动 Claude Code，输入 /mcp，选 mirabase，再点 Authenticate；在打开的浏览器里批准。" },
       ]
       : [
-        { en: "Export the agent key as MIRABASE_API_KEY, then run the command.", zh: "先把 Agent Key 导出为 MIRABASE_API_KEY，再运行下面的命令。" },
+        { en: "Export the agent key as AGENT_KEY, then run the command.", zh: "先把 Agent Key 导出为 AGENT_KEY，再运行下面的命令。" },
         { en: "Start Claude Code and type /mcp to check that mirabase is connected.", zh: "启动 Claude Code，输入 /mcp 确认 mirabase 已连接。" },
       ],
   },
@@ -136,7 +133,6 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     auth: { cloud: "oauth", "self-hosted": "key" },
     requirements: [{ en: "If you add it by hand, add the entry under mcpServers in ~/.cursor/mcp.json and keep your other servers.", zh: "手动添加时，把这一项加到 ~/.cursor/mcp.json 的 mcpServers 下，保留其他服务。" }],
     returnsTo: ["cursor"],
-    checkedOn: CHECKED,
     manualCheck: true,
     link: (apiUrl) => ({ href: cursorInstallLink(apiUrl), label: { en: "Add to Cursor", zh: "添加到 Cursor" } }),
     steps: (url, mode) => mode === "cloud"
@@ -157,7 +153,6 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     auth: { cloud: "oauth", "self-hosted": "key" },
     requirements: [{ en: "An editor with MCP support.", zh: "需要支持 MCP 的版本。" }],
     returnsTo: ["vscode"],
-    checkedOn: CHECKED,
     manualCheck: true,
     link: (apiUrl) => ({ href: vscodeInstallLink(apiUrl), label: { en: "Add to VS Code", zh: "添加到 VS Code" } }),
     steps: (url, mode) => mode === "cloud"
@@ -175,9 +170,8 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     auth: { cloud: "key", "self-hosted": "key" },
     requirements: [{ en: "Uses an API key. The export line has to be in your shell profile, or a new terminal has no key.", zh: "使用 API Key。export 那一行要写进 shell 配置，新开的终端才有这把 Key。" }],
     returnsTo: [],
-    checkedOn: CHECKED,
     manualCheck: false,
-    command: (url) => `export MIRABASE_API_KEY='<your agent key>'\ncodex mcp add mirabase --url ${url} \\\n  --bearer-token-env-var MIRABASE_API_KEY\n# Add the export line to ~/.zshrc (or ~/.bashrc) so new terminals have the key.`,
+    command: (url) => `export AGENT_KEY='<your agent key>'\ncodex mcp add mirabase --url ${url} \\\n  --bearer-token-env-var AGENT_KEY\n# Add the export line to ~/.zshrc (or ~/.bashrc) so new terminals have the key.`,
     steps: () => [
       KEY_STEP,
       { en: "Run the commands, and add the export line to ~/.zshrc (or ~/.bashrc).", zh: "运行下面的命令，并把 export 那一行加进 ~/.zshrc（或 ~/.bashrc）。" },
@@ -190,7 +184,6 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     auth: { cloud: "oauth", "self-hosted": "key" },
     requirements: [{ en: "A client that signs in with OAuth (Cloud), or one that can send an Authorization header.", zh: "能用 OAuth 登录的客户端（Cloud），或能发 Authorization 请求头的客户端。" }],
     returnsTo: [],
-    checkedOn: CHECKED,
     manualCheck: false,
     steps: (url, mode) => mode === "cloud"
       ? [
@@ -206,7 +199,6 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     auth: { cloud: "key", "self-hosted": "key" },
     requirements: [{ en: "An API key that can read and write.", zh: "一把能读写的 API Key。" }],
     returnsTo: [],
-    checkedOn: CHECKED,
     manualCheck: false,
     steps: () => [
       { en: "Make an API key in the console (API keys).", zh: "在控制台（API Key）里建一把 Key。" },

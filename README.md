@@ -125,7 +125,7 @@ In a [LoCoMo evaluation](#benchmarks) with Claude Haiku, the Context Compiler re
 
 Where do you want to start?
 
-- **In your AI tool, nothing to install.** Connect Claude, ChatGPT, Cursor, Claude Code or Codex to Mirabase Cloud: [pick your tool](docs/mcp.md#pick-your-ai-tool). The Cursor and VS Code buttons near the top of this page add it in one click.
+- **In your AI tool, nothing to install.** Connect Claude, ChatGPT, Cursor, Claude Code or Codex to Mirabase Cloud: [pick your tool](docs/mcp.md#pick-your-ai-tool). For Cursor or VS Code, one click adds it: [Cursor](https://cursor.com/en/install-mcp?name=mirabase&config=eyJ1cmwiOiJodHRwczovL2FwaS5taXJhYmFzZS5pby9tY3AifQ==), [VS Code](https://insiders.vscode.dev/redirect/mcp/install?name=mirabase&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapi.mirabase.io%2Fmcp%22%7D).
 - **In code, with a Cloud key.** Use the [REST API or an SDK](docs/sdks.md).
 - **On your own machine.** Run it yourself, below.
 

@@ -13,7 +13,7 @@ test("every tile of the picker has a client, with English and Chinese steps in b
   for (const client of CONNECT_CLIENTS) {
     assert.ok(client.name.en !== "" && client.name.zh !== "", client.id)
     assert.ok(client.hint.en !== "" && client.hint.zh !== "", client.id)
-    assert.match(client.checkedOn, /^\d{4}-\d{2}-\d{2}$/u, client.id)
+    if (client.checkedOn !== undefined) assert.match(client.checkedOn, /^\d{4}-\d{2}-\d{2}$/u, client.id)
     for (const mode of ["cloud", "self-hosted"] as const) {
       const guide = connectGuide(client, { apiUrl: API, mode })
       assert.ok(guide.steps.length > 0, `${client.id} ${mode}`)
@@ -30,7 +30,7 @@ test("the Claude Code command adds the server for the user, not for one project"
   assert.ok(!command?.includes("Bearer"), "Cloud signs in; no key in the command")
   const selfHosted = connectGuide(connectClient("claude-code"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command
   assert.ok(selfHosted?.includes("--scope user"))
-  assert.ok(selfHosted?.includes("$MIRABASE_API_KEY"))
+  assert.ok(selfHosted?.includes("$AGENT_KEY"))
 })
 
 test("the Cursor and VS Code install links carry exactly the Cloud address and no key", () => {
@@ -66,4 +66,32 @@ test("a ?connect value names a tile, or none", () => {
   assert.equal(parseConnectClient("pick"), undefined)
   assert.equal(parseConnectClient(null), undefined)
   assert.equal(parseConnectClient("bogus"), undefined)
+})
+
+test("no tile claims a comparison with the vendor's pages that a person has not made", () => {
+  // `manualCheck` is the list still waiting for that comparison (listed in the release notes); a date is set only after it.
+  for (const client of CONNECT_CLIENTS) {
+    if (client.manualCheck) assert.equal(client.checkedOn, undefined, `${client.id} has no verified date yet`)
+  }
+  for (const id of ["other", "api"] as const) assert.equal(connectClient(id).checkedOn, undefined, "not a vendor's page")
+  assert.deepEqual(CONNECT_CLIENTS.filter((client) => client.manualCheck).map((client) => client.id), ["claude", "chatgpt", "cursor", "vscode"])
+})
+
+test("no self-hosted command or step puts the deployment's root-key variable into a client", () => {
+  for (const client of CONNECT_CLIENTS) {
+    const guide = connectGuide(client, { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" })
+    const text = [guide.command ?? "", ...guide.steps.flatMap((step) => [step.en, step.zh])].join("\n")
+    assert.ok(!text.includes("MIRABASE_API_KEY"), `${client.id} must use the agent key's own variable`)
+  }
+  const code = connectGuide(connectClient("claude-code"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command
+  assert.ok(code?.includes("$AGENT_KEY"))
+  assert.ok(connectGuide(connectClient("codex"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command?.includes("--bearer-token-env-var AGENT_KEY"))
+})
+
+test("the chooser in the README and the table in docs/mcp.md carry the keyless links themselves", () => {
+  for (const file of ["../../../README.md", "../../../docs/mcp.md"]) {
+    const text = readFileSync(new URL(file, import.meta.url), "utf8")
+    assert.ok(text.includes(cursorInstallLink(API)), `${file}: Cursor link`)
+    assert.ok(text.includes(vscodeInstallLink(API)), `${file}: VS Code link`)
+  }
 })

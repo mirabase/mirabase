@@ -156,11 +156,23 @@ test("something that is not a file (text, a row) is left alone when writes are o
 })
 
 test("the shared empty state says Cloud has no browser upload, and offers the one action", async () => {
-  const host = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: false })
+  const host = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: false, wizard: true })
   assert.match(host.textContent ?? "", /Uploading in the browser is not available yet/u)
   const action = host.querySelector("a.button-primary") as unknown as HTMLAnchorElement
   assert.equal(action.getAttribute("href"), "/?start=add")
   assert.equal(action.textContent, "Add your first content")
+})
+
+test("the empty Files page of an edition without its own onboarding has no button that comes back to it", async () => {
+  // Files: the upload bar sits right above the empty state, so there is no second button that could loop.
+  const files = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true, wizard: false, here: "files" })
+  assert.equal(files.querySelector("a, button"), null)
+})
+
+test("on Memory and Knowledge an edition without its own onboarding links to Files", async () => {
+  // Memory and Knowledge: the content goes in on the Files page, so link there (not to "/?start=add", which comes back).
+  const other = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true, wizard: false, here: "other" })
+  assert.equal(other.querySelector("a.button-primary")?.getAttribute("href"), "/files")
 })
 
 test("where the console uploads, the empty state says so instead", async () => {

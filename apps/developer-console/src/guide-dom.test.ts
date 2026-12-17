@@ -107,3 +107,14 @@ test("the host picker shows every tile and, once one is chosen, its steps and ad
   assert.deepEqual(seen, ["claude-code"])
   assert.match(host.textContent ?? "", /claude mcp add --transport http --scope user mirabase https:\/\/api\.mirabase\.io\/mcp/u)
 })
+
+test("a tile never says its steps were compared with the vendor's pages until a person has done it", async () => {
+  const host = await mount("zh", Connect, { apiUrl: "https://api.mirabase.io", mode: "cloud", initial: "claude" })
+  assert.ok(host.querySelector(".connect-card"))
+  assert.doesNotMatch(host.textContent ?? "", /对照过/u)
+  assert.match(host.textContent ?? "", /菜单会变/u)
+  act(() => { root?.unmount() })
+  document.body.innerHTML = '<main id="main"><div id="root"></div></main>'
+  const api = await mount("en", Connect, { apiUrl: "https://api.mirabase.io", mode: "cloud", initial: "api" })
+  assert.doesNotMatch(api.textContent ?? "", /compared with/u)
+})

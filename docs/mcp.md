@@ -12,9 +12,9 @@ Mirabase Cloud signs in with your account, so most tools need no key. A self-hos
 |------|----------------|--------------------|---------------|
 | Claude (web and desktop) | Add a custom connector with `https://api.mirabase.io/mcp`; no key | The engine's public `https` address plus `/mcp/lean`, with the agent key | The free plan allows one custom connector; on Team or Enterprise an Owner adds it |
 | ChatGPT | Developer mode, a connector with `https://api.mirabase.io/mcp` and OAuth | Not supported (it cannot send a key) | Developer mode is not on every plan |
-| Claude Code | `claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp`, then `/mcp` and Authenticate | The same command with `--header "Authorization: Bearer $MIRABASE_API_KEY"` | `--scope user`, or it exists only in the current project |
-| Cursor, VS Code | The one-click buttons in the [README](../README.md) | An `mcpServers` entry with an `Authorization` header | Keep your other servers when you edit the file by hand |
-| Codex | An agent key, `codex mcp add mirabase --url … --bearer-token-env-var MIRABASE_API_KEY` | The same | Put the `export` line in your shell profile |
+| Claude Code | `claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp`, then `/mcp` and Authenticate | The same command with `--header "Authorization: Bearer $AGENT_KEY"`, after exporting the agent key as `AGENT_KEY` (see [Give the agent its own key](#give-the-agent-its-own-key)) | `--scope user`, or it exists only in the current project |
+| Cursor, VS Code | One-click: [Cursor](https://cursor.com/en/install-mcp?name=mirabase&config=eyJ1cmwiOiJodHRwczovL2FwaS5taXJhYmFzZS5pby9tY3AifQ==), [VS Code](https://insiders.vscode.dev/redirect/mcp/install?name=mirabase&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapi.mirabase.io%2Fmcp%22%7D) | An `mcpServers` entry with an `Authorization` header | Keep your other servers when you edit the file by hand |
+| Codex | An agent key, `codex mcp add mirabase --url … --bearer-token-env-var AGENT_KEY` | The same, with the agent key (not the root key) exported as `AGENT_KEY` | Put the `export` line in your shell profile |
 | Anything else | The address `https://api.mirabase.io/mcp` | The address and the header | A client that speaks MCP over HTTP |
 
 The menus of each tool change; the sections below have the details and the current wording.

@@ -643,7 +643,7 @@ export function MemoryGraph({ board, selection, onSelect, withTable = false }: {
 function LensEmpty({ lens, denied, manages }: { readonly lens: DataLens; readonly denied: boolean; readonly manages: boolean }) {
   const { t } = useI18n()
   if (denied) return <p className="muted board-empty">{t("board.denied.short")}</p>
-  return <GetStartedEmpty lead={t(lens === "files" ? "files.purpose" : "memory.purpose")} manages={manages} />
+  return <GetStartedEmpty lead={t(lens === "files" ? "files.purpose" : "memory.purpose")} manages={manages} here={lens === "files" ? "files" : "other"} />
 }
 
 /** 三种看法各自的主体：概览页的三个标签和三个单独的页面都用它。 */
