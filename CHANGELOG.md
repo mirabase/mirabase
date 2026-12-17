@@ -155,6 +155,17 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Fixed
 
+- `./scripts/self-host.sh agent` and `console` (with `--starter`) say which Compose project, address and key they use,
+  and why (named with `-p`, the default name, or the only project running). When several Mirabase projects run and none
+  is named they list them and ask for `-p NAME` instead of taking one; the message no longer calls a project "the one
+  Mirabase stack running" while others run elsewhere.
+- `./scripts/self-host.sh agent`: a root key that the server refuses now says so ("the root key of the starter's Compose
+  project 'X' was refused by http://127.0.0.1:PORT (HTTP 401)") and points to `-p` and `--port`, instead of
+  "there is no Space named 'default'".
+- `./scripts/self-host.sh doctor` names the Compose project and where the root key comes from in its root key line, and
+  on a 401 says that the key and the port belong to different stacks.
+- `./scripts/self-host.sh backup`: the backup folder and the archives in it belong to the user who ran the command (the
+  invoking user under `sudo`), not to root, so that they can be read and copied without `sudo`.
 - `./scripts/self-host.sh up` passes the checkout's commit to the engine image it builds
   (`MIRABASE_SOURCE_REVISION`), so the engine's banner reads `0.11.4 (commit 6611b1f…; built from this checkout)`
   instead of "commit not recorded", and a build from source can be told from the release of the same version number.
