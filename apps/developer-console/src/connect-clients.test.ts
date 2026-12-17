@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
 import {
-  CONNECT_CLIENT_IDS, CONNECT_CLIENTS, connectClient, connectGuide, cursorInstallLink, mcpAddress, parseConnectClient, vscodeInstallLink,
+  CONNECT_CLIENT_IDS, CONNECT_CLIENTS, connectClient, connectGuide, connectModeOf, cursorInstallLink, mcpAddress, parseConnectClient, vscodeInstallLink,
 } from "./connect-clients.ts"
 
 const API = "https://api.mirabase.io"
@@ -117,4 +117,13 @@ test("a caller's own address (a chosen toolset) replaces the card's address, the
   assert.equal(connectGuide(connectClient("cursor"), { apiUrl: API, mode: "self-hosted", url: own }).link, undefined, "still keyless: Cloud only")
   // Without one, nothing changes.
   assert.equal(connectGuide(connectClient("cursor"), { apiUrl: API, mode: "cloud" }).link?.href, cursorInstallLink(API))
+})
+
+test("the mode follows the engine's address: Mirabase Cloud signs in, any other engine is self-hosted", () => {
+  assert.equal(connectModeOf("https://api.mirabase.io"), "cloud")
+  assert.equal(connectModeOf("https://api.mirabase.io/"), "cloud")
+  assert.equal(connectModeOf("http://127.0.0.1:4010"), "self-hosted")
+  assert.equal(connectModeOf("https://mirabase.example.com"), "self-hosted")
+  assert.equal(connectModeOf("https://api.mirabase.io.example.com"), "self-hosted")
+  assert.equal(connectModeOf("not a url"), "self-hosted")
 })

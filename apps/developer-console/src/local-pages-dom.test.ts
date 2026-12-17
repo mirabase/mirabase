@@ -650,3 +650,21 @@ test("while a step is open the Overview reads the milestones again, not while th
     else Object.defineProperty(document, "hidden", hidden)
   }
 })
+
+test("the local console pointed at Mirabase Cloud shows the Cloud steps in its host picker", async () => {
+  const meta = document.head.querySelector('meta[name="mirabase-api-url"]') as unknown as HTMLMetaElement
+  meta.setAttribute("content", "https://api.mirabase.io")
+  try {
+    routes = {}
+    const { host } = await openConsole("/?start=claude")
+    await until("the Claude card", () => host.querySelector("main .connect-card")?.getAttribute("data-client") === "claude")
+    const card = textOf(host.querySelector("main .connect-card") as unknown as HTMLElement)
+    assert.match(card, /https:\/\/api\.mirabase\.io\/mcp/u)
+    assert.doesNotMatch(card, /\/mcp\/lean/u, "Cloud signs in; no key address")
+    const chatgpt = [...host.querySelectorAll("main .connect-tile")].find((tile) => /ChatGPT/u.test(tile.textContent ?? "")) as unknown as HTMLElement
+    await act(async () => { chatgpt.click() })
+    assert.doesNotMatch(textOf(host.querySelector("main .connect-card") as unknown as HTMLElement), /Can't connect to this deployment/u)
+  } finally {
+    meta.setAttribute("content", ENGINE)
+  }
+})

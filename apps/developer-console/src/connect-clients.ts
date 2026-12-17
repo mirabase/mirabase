@@ -17,6 +17,14 @@ export const CONNECT_CLIENT_IDS: readonly ConnectClientId[] = ["claude", "chatgp
 export type ConnectMode = "cloud" | "self-hosted"
 export type ConnectAuth = "oauth" | "key" | "unsupported"
 
+/** Mirabase Cloud's API host; the console a CLI serves can point at it with a Cloud key, or at any self-hosted engine. */
+const CLOUD_API_HOST = "api.mirabase.io"
+
+/** The mode for an engine's address: Mirabase Cloud's API signs in, any other engine is self-hosted. */
+export function connectModeOf(apiUrl: string): ConnectMode {
+  try { return new URL(apiUrl).hostname === CLOUD_API_HOST ? "cloud" : "self-hosted" } catch { return "self-hosted" }
+}
+
 export type ConnectClient = {
   readonly id: ConnectClientId
   readonly name: Bilingual

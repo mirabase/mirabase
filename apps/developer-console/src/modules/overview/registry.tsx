@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import { edition } from "#edition"
 import type { Api, Session } from "../../api.ts"
 import type { Board } from "../../board.tsx"
-import type { ConnectClientId } from "../../connect-clients.ts"
+import { connectModeOf, type ConnectClientId } from "../../connect-clients.ts"
 import type { GuideProgress, GuideStep } from "../../onboarding.ts"
 import type { FeedItem } from "../../overview-model.ts"
 import { Skeleton } from "../../ui.tsx"
@@ -123,7 +123,7 @@ export const OVERVIEW_MODULES: Readonly<Partial<Record<OverviewModuleId, ModuleD
     shown: (c) => c.accountShown && hasSpace(c) && !c.guided && (c.empty || c.connectInitial !== undefined),
     render: (c) => (
       <>
-        {edition.Onboarding === undefined && c.manages && <ConnectClients apiUrl={edition.apiUrl} mode="self-hosted" initial={c.connectInitial} />}
+        {edition.Onboarding === undefined && c.manages && <ConnectClients apiUrl={edition.apiUrl} mode={connectModeOf(edition.apiUrl)} initial={c.connectInitial} />}
         <edition.AgentConnect api={c.api} session={c.session} allowKey={c.manages && !c.demo} />
       </>
     ),
