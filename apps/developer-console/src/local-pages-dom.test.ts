@@ -624,6 +624,28 @@ test("someone who finished the guide on an earlier visit gets the checklist back
   })
 })
 
+test("asking for the checklist while it already shows is not a choice: once finished, it is still hidden once on a later visit", async () => {
+  routes = { "GET /v2/onboarding": () => json(200, UNFINISHED) }
+  await withGuidedOverview(async (overview, store) => {
+    let host = await overview()
+    await until("the checklist", () => host.querySelector(".onboard") !== null)
+    await settled(host)
+    // The quick-jump action while the checklist is on screen.
+    store.setGuideHidden(localStorage as unknown as Storage, false)
+    assert.equal(localStorage.getItem("mirabase-console-guide-hidden:prn_root"), null, "nothing to remember: it was showing")
+    // They finish the guide; on this visit the checklist stays (3 of 3).
+    routes = { "GET /v2/onboarding": () => json(200, FINISHED) }
+    host = await overview()
+    await settled(host)
+    assert.ok(host.querySelector(".onboard") !== null, "finished on this visit: still shown")
+    // The next visit hides the finished checklist once.
+    host = await overview()
+    await settled(host)
+    assert.equal(host.querySelector(".onboard"), null, "finished on an earlier visit: hidden once")
+    assert.equal(localStorage.getItem("mirabase-console-guide-hidden:prn_root"), "1")
+  })
+})
+
 test("while a step is open the Overview reads the milestones again, not while the tab is hidden, and stops once every step is done", { timeout: 40_000 }, async () => {
   let reads = 0
   routes = { "GET /v2/onboarding": () => { reads += 1; return json(200, reads >= 2 ? FINISHED : UNFINISHED) } }

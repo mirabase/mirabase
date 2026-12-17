@@ -57,9 +57,13 @@ export function useGuideStatus(): GuideStatus | undefined {
   return useSyncExternalStore(subscribe, guideStatus, () => undefined)
 }
 
-/** Hides or shows the checklist for the person the guide was published for, and tells everyone who shows it. */
+/**
+ * Hides or shows the checklist for the person the guide was published for, and tells everyone who shows it. Asking for
+ * what is already so is no choice and writes nothing: "show" on a checklist on screen would otherwise stop the Overview
+ * from hiding it once when it is finished.
+ */
 export function setGuideHidden(storage: Store | undefined, hidden: boolean): void {
-  if (status === undefined) return
+  if (status === undefined || status.hidden === hidden) return
   rememberGuideHidden(storage, status.principalId, hidden)
   publishGuide({ ...status, hidden })
 }

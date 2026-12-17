@@ -54,3 +54,13 @@ test("showing the checklist again (the quick-jump action) clears the hidden mark
   publishGuide(undefined)
   assert.equal(guideStatus(), undefined)
 })
+
+test("showing the checklist while it already shows records no choice", () => {
+  const storage = memory()
+  publishGuide({ principalId: "prn_a", done: 1, total: 3, hidden: false })
+  setGuideHidden(storage, false)
+  assert.equal(guideChoiceMade(storage, "prn_a"), false)
+  assert.equal(guideStatus()?.hidden, false)
+  publishGuide(undefined)
+  assert.equal(guideStatus(), undefined)
+})
