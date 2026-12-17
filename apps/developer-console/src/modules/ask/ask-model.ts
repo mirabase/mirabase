@@ -9,7 +9,7 @@ import type { ResultHit } from "../../observe/types.ts"
  */
 export type AskOutcome =
   | { readonly kind: "answer"; readonly text: string; readonly citations: readonly ResultHit[] }
-  | { readonly kind: "abstained" }
+  | { readonly kind: "abstained"; readonly reason: string | undefined }
   | { readonly kind: "passages"; readonly hits: readonly ResultHit[] }
 
 type Transport = { readonly baseUrl: string; readonly fetch: typeof fetch }
@@ -20,7 +20,7 @@ export async function askSpace(api: Transport, input: { readonly spaceId: string
     const { body } = await runRetrieval(api.baseUrl, "/v2/retrieval/answer", { question: input.question, space_ids: [input.spaceId] }, options)
     const text = typeof body["answer"] === "string" ? body["answer"] : ""
     const citations = Array.isArray(body["citations"]) ? body["citations"] as readonly ResultHit[] : []
-    if (body["status"] === "abstained" || text.trim() === "") return { kind: "abstained" }
+    if (body["status"] === "abstained" || text.trim() === "") return { kind: "abstained", reason: typeof body["reason"] === "string" ? body["reason"] : undefined }
     return { kind: "answer", text, citations }
   } catch (caught) {
     if (!(caught instanceof ApiError) || caught.code !== "answer_not_configured") throw caught
@@ -32,15 +32,4 @@ export async function askSpace(api: Transport, input: { readonly spaceId: string
 /** How many distinct files an answer rests on. */
 export function sourceCount(citations: readonly Pick<ResultHit, "entry_id">[]): number {
   return new Set(citations.map((citation) => citation.entry_id)).size
-}
-
-/** Per person: the console remembers that this person has asked a question here (a self-hosted console has no milestone). */
-export const askedKey = (principalId: string): string => `mirabase-console-asked:${principalId}`
-
-type Store = Pick<Storage, "getItem" | "setItem">
-export function readAsked(storage: Store | undefined, principalId: string): boolean {
-  try { return storage?.getItem(askedKey(principalId)) === "1" } catch { return false }
-}
-export function rememberAsked(storage: Store | undefined, principalId: string): void {
-  try { storage?.setItem(askedKey(principalId), "1") } catch { /* 记不住只是下次清单里这一步不会自己打勾 */ }
 }

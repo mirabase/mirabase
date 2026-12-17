@@ -6,7 +6,9 @@ import { BoardNotice, useBoard, useOnboarding, type Board } from "../board.tsx"
 import { publishGuide, readGuideHidden, rememberGuideHidden, useGuideStatus } from "../guide-store.ts"
 import { useI18n } from "../i18n.ts"
 import { browserStorage } from "../mcp-toolsets.ts"
-import { GUIDE_STEPS, guideProgressOf, LEGACY_STEP_OF, nextGuideStep, nextStep, progressOf, type GuideStep, type OnboardingStep } from "../onboarding.ts"
+import { parseConnectClient, type ConnectClientId } from "../connect-clients.ts"
+import { useFirstContentNote } from "../first-content.ts"
+import { GUIDE_STEPS, guideProgressOf, guideTargetOf, nextGuideStep, progressOf, startStepOf, watchMilestone, type GuideStep, type OnboardingStep } from "../onboarding.ts"
 import { activityFeed, indexStatusOf, indexTone, nextActionOf, pendingStateOf, type IndexStatus, type NextAction } from "../overview-model.ts"
 import { factsOf, processingComplete, total } from "../processing.ts"
 import { useProcessing } from "../progress.tsx"
@@ -16,8 +18,6 @@ import { ACTIVITY_ROWS } from "../modules/activity/ActivityModule.tsx"
 import { chainCells, useContextRequests, useKnowledgeMap } from "../modules/chain/chain-data.ts"
 import { readOnboarded, rememberOnboarded } from "../modules/checklist/Checklist.tsx"
 import { AppLink } from "../modules/kit/AppLink.tsx"
-import { readAsked, rememberAsked } from "../modules/ask/ask-model.ts"
-import { navigateTo } from "../nav.ts"
 import { arrangeModules } from "../modules/layout.ts"
 import { ModuleLayout } from "../modules/ModuleLayout.tsx"
 import { OVERVIEW_MODULES, OVERVIEW_PLACEMENT, type OverviewContext } from "../modules/overview/registry.tsx"
@@ -25,6 +25,9 @@ import { OVERVIEW_MODULES, OVERVIEW_PLACEMENT, type OverviewContext } from "../m
 export { ChainStrip, type ChainCell } from "../modules/chain/ChainStrip.tsx"
 
 type T = ReturnType<typeof useI18n>["t"]
+
+/** How often the milestones are read while a step of the guide is open. */
+const GUIDE_POLL_MS = 5_000
 
 /** How long the "first file arrived" line stays. */
 const FIRST_CONTENT_NOTE_MS = 10_000
@@ -85,10 +88,11 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   const manages = managesTeam(session)
   // The first-use checklist and its dialog are the edition's: one without accounts has neither, and reads no milestones.
   const Wizard = edition.Onboarding
-  // The get-started guide is for whoever sets things up, in either edition. Where there are accounts the server's
-  // milestones tick it; where there are none the console derives the steps from what the Space holds.
-  const guided = manages
-  const onboarding = useOnboarding(api, manages && Wizard !== undefined)
+  // The get-started guide is for whoever sets things up where there are accounts: the server's milestones tick it, and
+  // nothing else does. An edition without accounts has no checklist (it has the shared empty states, the host picker and
+  // the question box), so a key that exists is never mistaken for an AI tool that connected.
+  const guided = manages && Wizard !== undefined
+  const onboarding = useOnboarding(api, guided)
   const [wizard, setWizard] = useState<OnboardingStep | undefined>(undefined)
 
   // 处理进度：一进来就问服务端要总数（看板只加载了前 300 个），还在处理时接着轮询。
@@ -106,38 +110,29 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
     board.refreshMemories()
   }, [settled, board])
   // The first content arrived while this page waited for it: one line, so the extraction that follows is not a surprise.
-  const [firstArrived, setFirstArrived] = useState(false)
   const arrivedTotal = total(processing.summary.counts)
-  useEffect(() => {
-    if (!awaitingFirst || arrivedTotal === 0 || !processing.checked) return
-    setFirstArrived(true)
-    const timer = setTimeout(() => { setFirstArrived(false) }, FIRST_CONTENT_NOTE_MS)
-    return () => { clearTimeout(timer) }
-  }, [awaitingFirst, arrivedTotal, processing.checked])
+  const firstArrived = useFirstContentNote(awaitingFirst, arrivedTotal > 0 && processing.checked, board.space?.id ?? "", FIRST_CONTENT_NOTE_MS)
   const facts = factsOf(processing.summary)
   const { map, pending: mapPending } = useKnowledgeMap(api, board.space?.id, features)
   const [tick, setTick] = useState(0)
   const requests = useContextRequests(api, manages, tick)
 
+  // The six-step list is only for the dialog an edition draws; the get-started guide has three steps of its own.
   // 第 1、2、3、5、6 步看服务端的里程碑（读不到时第一步看 Key 列表）；第 4 步看处理是不是全部做完了。
   const processed = processing.checked && processingComplete(processing.summary)
   const progress = progressOf({ state: onboarding.state, liveKeys: board.liveKeys, processed })
   const storage = browserStorage()
-  const [askedHere, setAskedHere] = useState(() => readAsked(storage, session.principal_id))
   const holdsContent = board.snapshot.entries.length > 0 || board.snapshot.memories.length > 0
-  const guideProgress = guideProgressOf({
-    state: Wizard === undefined ? undefined : onboarding.state,
-    derived: Wizard === undefined ? { connected: board.liveKeys > 0, added: holdsContent, asked: askedHere } : undefined,
-  })
+  const guideProgress = guideProgressOf({ state: onboarding.state })
   const guideNext = nextGuideStep(guideProgress)
   const guideDone = GUIDE_STEPS.filter((step) => guideProgress[step]).length
   // 清单显不显示只在读完的时候定；之后看板重读（刷新、轮询）期间沿用上一次的结论，不让清单闪一下消失再出现。
   const checklistSettled = guided && onboarding.loaded && !board.loading
   const everSettled = useRef(false)
-  const lastNext = useRef<OnboardingStep | undefined>(undefined)
+  const lastNext = useRef<GuideStep | undefined>(undefined)
   if (checklistSettled) {
     everSettled.current = true
-    lastNext.current = nextStep(progress)
+    lastNext.current = guideNext
   }
   const upNext = everSettled.current ? lastNext.current : undefined
 
@@ -200,36 +195,52 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   // 能上传的版本（本地 `mirabase web`）空 Space 链到文件页去上传；Cloud 的会话写不了文件（见引擎的 `session-gate.ts`），
   // “添加来源”打开用 Key 写第一个文件的那一步。普通成员没有引导。
   const addSource = guided && Wizard !== undefined ? () => { setWizard("write") } : undefined
-  // A step of the guide: the hosted edition opens its dialog at the matching step; this edition's own console goes to the
-  // place that does it (the connect panel above, the Files page, the question box).
-  const openGuideStep = (step: GuideStep) => {
-    if (Wizard !== undefined) { setWizard(LEGACY_STEP_OF[step]); return }
-    if (step === "add" || (step === "ask" && !holdsContent)) { navigateTo("/files"); return }
-    const target = document.querySelector<HTMLElement>(step === "ask" ? '[data-module="ask"] input' : '[data-module="agent"]')
+  // A step of the guide: bring the block that does it into view (the host picker, the lines to say to the AI tool, the
+  // question box). Adding content from an empty page (`/?start=add`) opens the dialog's write step instead: this
+  // edition's console cannot upload, and that step is the way to put the first file in with a key.
+  const openGuideStep = (step: GuideStep, fromEmptyPage = false) => {
+    if (step === "add" && fromEmptyPage && addSource !== undefined) { addSource(); return }
+    const target = document.querySelector<HTMLElement>(guideTargetOf(step, { connected: guideProgress.connect, holdsContent }))
     target?.scrollIntoView({ block: "center" })
-    if (step === "ask") target?.focus()
+    if (target?.matches("input") === true) target.focus()
   }
-  // `/?start=add` (from an empty page) and friends open the step they name, once.
+  // `/?start`, `/?start=<step>` and `/?start=<tile>` (from an empty page or the sign-up) open what they name, once. The
+  // address is cleaned for everyone, including a Member, who has no guide.
+  const [connectInitial, setConnectInitial] = useState<ConnectClientId | undefined>(undefined)
   useEffect(() => {
-    if (!shown || !guided) return
+    if (!shown) return
     const wanted = new URLSearchParams(location.search).get("start")
     if (wanted === null) return
-    const step = GUIDE_STEPS.find((item) => item === wanted) ?? "add"
     history.replaceState(history.state, "", location.pathname)
-    openGuideStep(step)
+    if (!guided) return
+    setConnectInitial(parseConnectClient(wanted))
+    openGuideStep(startStepOf(wanted, guideNext), true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, guided])
+  // The checklist ticks without a refresh: while a step is open, the milestones are read again every few seconds (not
+  // while the tab is hidden), so a tool that connected or a file an AI tool saved shows here as it happens.
+  const guideOpen = guided && onboarding.loaded && guideNext !== undefined
+  useEffect(() => {
+    if (!guideOpen) return
+    return watchMilestone({
+      load: () => api.onboarding(),
+      done: (state) => nextGuideStep(guideProgressOf({ state })) === undefined,
+      onState: onboarding.update,
+      hidden: () => document.hidden,
+      intervalMs: GUIDE_POLL_MS,
+    })
+  }, [guideOpen, api, onboarding.update])
   const feed = useMemo(
     () => activityFeed(board.events, board.snapshot.entries, board.snapshot.memories, ACTIVITY_ROWS),
     [board.events, board.snapshot.entries, board.snapshot.memories],
   )
 
   const context: OverviewContext = {
-    api, session, demo, board, manages, loading, failed, noSpace, empty, hasData, shown, accountShown,
+    api, session, demo, board, manages, loading, failed, noSpace, empty, hasData, shown, accountShown, guided, connectInitial,
     guide: {
       progress: guideProgress, upNext: guideNext, doneCount: guideDone, hidden,
       onHide: hideGuide,
-      onAsked: () => { rememberAsked(storage, session.principal_id); setAskedHere(true); onboarding.reload() },
+      onAsked: onboarding.reload,
     },
     cells: chainCells({ t, loading, facts, map, mapPending, board, requests }),
     feed, addSource, openStep: openGuideStep, tick,

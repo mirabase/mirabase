@@ -20,7 +20,7 @@ export function ConnectClients({ apiUrl, mode, initial, onChoose }: {
   const client = chosen === undefined ? undefined : connectClient(chosen)
   const guide = client === undefined ? undefined : connectGuide(client, { apiUrl, mode })
   return (
-    <section className="connect-clients stack" aria-labelledby="connect-title">
+    <section className="connect-clients stack" data-module="connect" aria-labelledby="connect-title">
       <h2 id="connect-title" className="section-title">{t("connect.title")}</h2>
       <p className="muted">{t("connect.lead")}</p>
       <div className="connect-tiles" role="group" aria-label={t("connect.tiles")}>

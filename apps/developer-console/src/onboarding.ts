@@ -9,6 +9,7 @@
  * 照样能走，只是写明回答会缺什么。
  */
 
+import { parseConnectClient } from "./connect-clients.ts"
 import type { MessageKey } from "./i18n.ts"
 
 export type OnboardingStep = "key" | "call" | "write" | "process" | "ask" | "agent"
@@ -27,7 +28,7 @@ export function isServerStep(step: OnboardingStep): step is ServerStep {
 
 export type Milestone =
   | "key_created" | "first_request" | "first_write" | "first_search" | "first_answer" | "first_mcp_connection"
-  /** An AI tool saved something / found something through MCP (the hosted edition records them). */
+  /** An AI tool saved something / found something through MCP (an edition that records them). */
   | "first_mcp_write" | "first_mcp_recall"
 
 export type OnboardingState = {
@@ -157,26 +158,22 @@ export function createViewLog(send: (step: ServerStep) => Promise<unknown>): (st
 
 /**
  * The first-run guide by outcome, not by mechanism: connect an AI tool, add something to remember, ask and see the source.
- * Any order. Each step is ticked by a fact the server reported (the hosted edition supplies the milestones of
- * `GET /v2/onboarding`) or, where there is no such report (a self-hosted console), by `derived`: what the console can see
- * itself. Never by the person ticking a box.
+ * Any order. Each step is ticked by a fact the server reported (the milestones of `GET /v2/onboarding`), never by
+ * the person ticking a box and never by something the console assumes.
  */
 export type GuideStep = "connect" | "add" | "ask"
 export const GUIDE_STEPS: readonly GuideStep[] = ["connect", "add", "ask"]
 
 export type GuideProgress = Readonly<Record<GuideStep, boolean>>
 
-/** What a console without milestones can see itself. Absent means unknown, which is not done. */
-export type GuideDerived = { readonly connected?: boolean; readonly added?: boolean; readonly asked?: boolean }
-
-export function guideProgressOf(input: { readonly state: OnboardingState | undefined; readonly derived?: GuideDerived | undefined }): GuideProgress {
-  const { state, derived } = input
+export function guideProgressOf(input: { readonly state: OnboardingState | undefined }): GuideProgress {
+  const { state } = input
   const reached = (milestone: Milestone): boolean => state?.milestones[milestone] !== undefined
   return {
-    connect: reached("first_mcp_connection") || derived?.connected === true,
-    add: reached("first_write") || derived?.added === true,
+    connect: reached("first_mcp_connection"),
+    add: reached("first_write"),
     // A cited answer, an AI tool that found something, or (where no model can answer) a search.
-    ask: reached("first_answer") || reached("first_mcp_recall") || (state?.answer_available === false && reached("first_search")) || derived?.asked === true,
+    ask: reached("first_answer") || reached("first_mcp_recall") || (state?.answer_available === false && reached("first_search")),
   }
 }
 
@@ -184,5 +181,18 @@ export function nextGuideStep(progress: GuideProgress): GuideStep | undefined {
   return GUIDE_STEPS.find((step) => !progress[step])
 }
 
-/** The step of the six-step wizard the hosted edition still draws, until it drives `GUIDE_STEPS` itself. */
-export const LEGACY_STEP_OF: Readonly<Record<GuideStep, OnboardingStep>> = { connect: "agent", add: "write", ask: "ask" }
+/** A `?start` value: a step, a tile of the host picker (or `pick`) which is the connect step, or nothing: the first step not done. */
+export function startStepOf(wanted: string, next: GuideStep | undefined): GuideStep {
+  const step = GUIDE_STEPS.find((item) => item === wanted)
+  if (step !== undefined) return step
+  if (wanted === "pick" || parseConnectClient(wanted) !== undefined) return "connect"
+  return next ?? "connect"
+}
+
+/** Where a step of the guide is done on the Overview: a CSS selector for the block to bring into view. */
+export function guideTargetOf(step: GuideStep, seen: { readonly connected: boolean; readonly holdsContent: boolean }): string {
+  const connect = '[data-module="connect"]'
+  if (step === "connect" || !seen.connected) return connect
+  if (step === "ask" && seen.holdsContent) return '[data-module="ask"] input'
+  return ".try-saying"
+}

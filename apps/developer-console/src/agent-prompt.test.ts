@@ -57,3 +57,17 @@ test("两份提示都以“告诉我三件现在就能对你说的话，并和�
     assert.ok(zh.trimEnd().endsWith(FIRST_USE_ZH), kind)
   }
 })
+
+test("the restart steps are said before the restart, because the new session no longer has the prompt", () => {
+  for (const kind of ["oauth", "key"] as const) {
+    const en = agentPrompt(kind, { apiUrl: API, language: "en", token: TOKEN })
+    const zh = agentPrompt(kind, { apiUrl: API, language: "zh", token: TOKEN })
+    assert.match(en, /before you ask me to restart, tell me/iu, kind)
+    assert.match(en, /claude --continue/u, kind)
+    assert.match(zh, /请求我重启之前，先告诉我/u, kind)
+    assert.match(zh, /claude --continue/u, kind)
+    assert.doesNotMatch(en, /after the restart ask me/iu, kind)
+  }
+  const oauth = agentPrompt("oauth", { apiUrl: API, language: "en" })
+  assert.match(oauth, /type \/mcp, choose mirabase, choose Authenticate/u)
+})

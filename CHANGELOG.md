@@ -121,8 +121,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   `~/.agents/skills`; the plugin's hooks do not run in dsh. See [DeepSeek Harness](docs/mcp.md#deepseek-harness).
 - `plans` on the billing price sheet (`GET /v2/billing/balance`, Mirabase Cloud only): the monthly subscription plans
   on sale, each with `id`, `tokens_per_month`, `price_minor`, `currency` and `interval` (`month`).
-- Developer console: a three-step get-started checklist (connect your AI tool, add something to remember, ask and see
-  the source) ticked by what the server saw, a question box that answers with its sources, a host picker with the
+- Developer console: where there are accounts, a three-step get-started checklist (connect your AI tool, add something
+  to remember, ask and see the source) ticked by what the server saw and kept current while it is open, a question box that answers with its sources, a host picker with the
   steps for Claude, ChatGPT, Claude Code, Cursor, VS Code and Codex, and "Try saying" lines from the agent guide.
 - Product events `first_mcp_write`, `first_mcp_recall` and `example_loaded`.
 - `docs/mcp.md` has a "Pick your AI tool" table, and the README Quickstart opens with a three-way chooser.
@@ -199,7 +199,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
   colours.
 - Developer console: one product sentence on sign-in and the Overview, a purpose line on each data page, one empty
   state, an empty Space re-reads every 10 seconds while the tab is visible, and the connect snippets use
-  `--scope user`, name their environment variables and say when to restart.
+  `--scope user`, name their environment variables (the agent key's `AGENT_KEY`, not the root key's
+  `MIRABASE_API_KEY`, on a self-hosted engine) and say what to do after a restart before it happens.
 
 ### Deprecated
 

@@ -9,15 +9,15 @@ import { AppLink } from "./AppLink.tsx"
  *
  * `uploads` is whether this console uploads files itself (`edition.fileWrites`); Mirabase Cloud's session cannot.
  *
- * The action depends on the edition. One that supplies its own onboarding (`wizard`) opens it at "add content". One
+ * The action depends on the edition. One that supplies its own onboarding (`onboarding`) opens it at "add content". One
  * without it adds content on the Files page: there (`here="files"`) the upload bar is right above this block, so there
  * is no second button, and on Memory and Knowledge the button goes to Files. Never a link back to the page it is on.
  */
-export function GetStartedEmpty({ lead, manages = true, uploads = edition.fileWrites, wizard = edition.Onboarding !== undefined, here = "other" }: {
+export function GetStartedEmpty({ lead, manages = true, uploads = edition.fileWrites, onboarding = edition.Onboarding !== undefined, here = "other" }: {
   readonly lead?: string | undefined
   readonly manages?: boolean
   readonly uploads?: boolean
-  readonly wizard?: boolean
+  readonly onboarding?: boolean
   readonly here?: "files" | "other"
 }) {
   const { t } = useI18n()
@@ -26,9 +26,9 @@ export function GetStartedEmpty({ lead, manages = true, uploads = edition.fileWr
       <p className="lens-lead">{t("empty.title")}</p>
       {lead !== undefined && <p className="muted">{lead}</p>}
       <p className="muted">{t(manages ? (uploads ? "empty.uploadNote" : "empty.cloudNote") : "empty.member")}</p>
-      {manages && (wizard || here === "other") && (
+      {manages && (onboarding || here === "other") && (
         <div className="row">
-          <AppLink href={wizard ? "/?start=add" : "/files"} className="button button-primary">{t("empty.add")}</AppLink>
+          <AppLink href={onboarding ? "/?start=add" : "/files"} className="button button-primary">{t("empty.add")}</AppLink>
         </div>
       )}
     </div>

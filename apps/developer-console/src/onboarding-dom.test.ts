@@ -28,6 +28,7 @@ let i18n: I18n
 let progress: typeof import("./progress.tsx")
 let writes: typeof import("./file-writes.tsx")
 let empty: typeof import("./modules/kit/GetStartedEmpty.tsx")
+let note: typeof import("./first-content.ts")
 
 before(async () => {
   ;({ createRoot } = await import("react-dom/client"))
@@ -35,6 +36,7 @@ before(async () => {
   i18n = await server.ssrLoadModule("/src/i18n.ts") as I18n
   progress = await server.ssrLoadModule("/src/progress.tsx") as typeof import("./progress.tsx")
   empty = await server.ssrLoadModule("/src/modules/kit/GetStartedEmpty.tsx") as typeof import("./modules/kit/GetStartedEmpty.tsx")
+  note = await server.ssrLoadModule("/src/first-content.ts") as typeof import("./first-content.ts")
   writes = await server.ssrLoadModule("/src/file-writes.tsx") as typeof import("./file-writes.tsx")
 })
 after(async () => {
@@ -156,7 +158,7 @@ test("something that is not a file (text, a row) is left alone when writes are o
 })
 
 test("the shared empty state says Cloud has no browser upload, and offers the one action", async () => {
-  const host = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: false, wizard: true })
+  const host = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: false, onboarding: true })
   assert.match(host.textContent ?? "", /Uploading in the browser is not available yet/u)
   const action = host.querySelector("a.button-primary") as unknown as HTMLAnchorElement
   assert.equal(action.getAttribute("href"), "/?start=add")
@@ -165,13 +167,13 @@ test("the shared empty state says Cloud has no browser upload, and offers the on
 
 test("the empty Files page of an edition without its own onboarding has no button that comes back to it", async () => {
   // Files: the upload bar sits right above the empty state, so there is no second button that could loop.
-  const files = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true, wizard: false, here: "files" })
+  const files = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true, onboarding: false, here: "files" })
   assert.equal(files.querySelector("a, button"), null)
 })
 
 test("on Memory and Knowledge an edition without its own onboarding links to Files", async () => {
   // Memory and Knowledge: the content goes in on the Files page, so link there (not to "/?start=add", which comes back).
-  const other = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true, wizard: false, here: "other" })
+  const other = await mount("en", empty.GetStartedEmpty as unknown as ComponentType<Props>, { uploads: true, onboarding: false, here: "other" })
   assert.equal(other.querySelector("a.button-primary")?.getAttribute("href"), "/files")
 })
 
@@ -193,4 +195,35 @@ test("the sign-in page and the Overview say the same product sentence", () => {
     assert.ok(t("login.subtitle").startsWith(t("product.sentence")), language)
     assert.ok(t("login.subtitle").endsWith(t("login.firstSignIn")), language)
   }
+})
+
+function NoteProbe({ waiting, arrived, scope }: { readonly waiting: boolean; readonly arrived: boolean; readonly scope: string }) {
+  const shown = note.useFirstContentNote(waiting, arrived, scope, 60)
+  return createElement("p", { id: "note" }, shown ? "arrived" : "")
+}
+const noteText = () => document.getElementById("note")?.textContent
+async function rerender(props: Props): Promise<void> {
+  await act(async () => { root?.render(withLanguage("en", createElement(NoteProbe as unknown as ComponentType<Props>, props))) })
+}
+
+test("the first-content line shows when waiting ends because content arrived, even in one batched update, then goes away", async () => {
+  await mount("en", NoteProbe as unknown as ComponentType<Props>, { waiting: true, arrived: false, scope: "spc_1" })
+  assert.equal(noteText(), "")
+  // The poll merges the entries (waiting ends) and the counts in the same tick.
+  await rerender({ waiting: false, arrived: true, scope: "spc_1" })
+  assert.equal(noteText(), "arrived")
+  await wait(120)
+  assert.equal(noteText(), "")
+})
+
+test("the first-content line does not show for a Space that was never waited on, or when waiting ends without content", async () => {
+  await mount("en", NoteProbe as unknown as ComponentType<Props>, { waiting: false, arrived: true, scope: "spc_1" })
+  assert.equal(noteText(), "")
+  await rerender({ waiting: true, arrived: false, scope: "spc_1" })
+  await rerender({ waiting: false, arrived: false, scope: "spc_1" })
+  assert.equal(noteText(), "")
+  // Opening another Space that already has content is not an arrival.
+  await rerender({ waiting: true, arrived: false, scope: "spc_1" })
+  await rerender({ waiting: false, arrived: true, scope: "spc_2" })
+  assert.equal(noteText(), "")
 })

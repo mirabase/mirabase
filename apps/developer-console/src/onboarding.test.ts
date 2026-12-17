@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
-  GUIDE_STEPS, guideProgressOf, nextGuideStep, nextStep, progressOf, STEPS,
+  GUIDE_STEPS, guideProgressOf, guideTargetOf, nextGuideStep, nextStep, progressOf, startStepOf, STEPS,
   type Milestone, type OnboardingState,
 } from "./onboarding.ts"
 
@@ -48,10 +48,22 @@ test("no milestones can be read (a Member, an old deployment): nothing is ticked
   assert.deepEqual(guideProgressOf({ state: undefined }), { connect: false, add: false, ask: false })
 })
 
-test("a self-hosted console derives the steps from what it can see", () => {
-  assert.deepEqual(guideProgressOf({ state: undefined, derived: { connected: true, added: true, asked: false } }), { connect: true, add: true, ask: false })
-  // A milestone and a derived fact both count.
-  assert.equal(guideProgressOf({ state: state(["first_answer"]), derived: { added: true } }).ask, true)
+test("?start names a step, a tile or nothing: nothing and unknown values lead to the first step not done", () => {
+  assert.equal(startStepOf("ask", "connect"), "ask")
+  assert.equal(startStepOf("add", undefined), "add")
+  assert.equal(startStepOf("", "add"), "add", "a bare ?start")
+  assert.equal(startStepOf("", undefined), "connect", "everything done: the connect panel is the one place left to look at")
+  assert.equal(startStepOf("bogus", "ask"), "ask")
+  assert.equal(startStepOf("pick", "add"), "connect", "the host picker is the connect step")
+  assert.equal(startStepOf("claude", "ask"), "connect", "a tile is the connect step")
+})
+
+test("a step leads to the place that does it: the host picker, the lines to say to the AI tool, the question box", () => {
+  assert.equal(guideTargetOf("connect", { connected: false, holdsContent: false }), '[data-module="connect"]')
+  assert.equal(guideTargetOf("add", { connected: true, holdsContent: false }), ".try-saying")
+  assert.equal(guideTargetOf("add", { connected: false, holdsContent: false }), '[data-module="connect"]')
+  assert.equal(guideTargetOf("ask", { connected: true, holdsContent: true }), '[data-module="ask"] input')
+  assert.equal(guideTargetOf("ask", { connected: true, holdsContent: false }), ".try-saying")
 })
 
 test("an account that connected through OAuth and never made a key completes connect and is not told to create a key", () => {
@@ -63,7 +75,7 @@ test("an account that connected through OAuth and never made a key completes con
   assert.notEqual(nextStep(legacy), "key")
 })
 
-test("the legacy checklist still works for the hosted wizard", () => {
+test("the six-step checklist still works for an edition that draws it", () => {
   assert.equal(STEPS.length, 6)
   const progress = progressOf({ state: state(["key_created", "first_request"]), liveKeys: 1 })
   assert.deepEqual(progress, { key: true, call: true, write: false, process: false, ask: false, agent: false })

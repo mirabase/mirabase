@@ -41,7 +41,7 @@ export function agentPrompt(kind: AgentPromptKind, { apiUrl, language, token }: 
 
 1. 添加一个名为 mirabase 的 MCP 服务：地址 ${url}，传输方式 Streamable HTTP。不需要 API Key，也不要添加请求头。在 Claude Code 里加到用户范围（--scope user），这样在每个项目里都能用。
 2. 客户端要求登录时，打开登录页，让我在 Mirabase 控制台登录并批准。
-3. 如果新工具要重启后才能用，先提示我重启，重启后从第 4 步继续。在 Claude Code 里，重启后让我输入 /mcp，选 mirabase，再点 Authenticate。
+3. 如果新工具要重启后才能用，请求我重启之前，先告诉我重启后要做什么：用 claude --continue 接着这次对话，输入 /mcp，选 mirabase，再点 Authenticate，然后对你说“继续”，你就从第 4 步接着做。新会话里没有这份提示，所以这些要在重启前说清楚。
 4. 调用 mira.whoami 确认连接；如果没有这个工具，调用 mira_list_spaces。告诉我连接是否成功、能用哪些 Space。
 
 ${FIRST_USE_ZH}`
@@ -49,7 +49,7 @@ ${FIRST_USE_ZH}`
 
 1. Add an MCP server named mirabase: URL ${url}, transport Streamable HTTP. No API key or request header is needed. In Claude Code, add it for the user (--scope user) so it works in every project.
 2. When your client asks to sign in, open the sign-in page so I can sign in to the Mirabase console and approve.
-3. If the new tools need a restart, ask me to restart, then continue from step 4. In Claude Code, after the restart ask me to type /mcp, pick mirabase and choose Authenticate.
+3. If the new tools need a restart: before you ask me to restart, tell me what to do afterwards. In Claude Code that is to resume this conversation with claude --continue, type /mcp, choose mirabase, choose Authenticate, and say "continue" so you pick up at step 4. A new session does not have this prompt, so say it before the restart.
 4. Call mira.whoami to confirm the connection; if that tool is not listed, call mira_list_spaces. Tell me whether it worked and which Spaces you can use.
 
 ${FIRST_USE_EN}`
@@ -60,7 +60,7 @@ ${FIRST_USE_EN}`
 
 1. 添加一个名为 mirabase 的 MCP 服务：地址 ${url}，传输方式 Streamable HTTP，请求头 Authorization: Bearer ${token}
 2. 这个 Key 只写进你的 MCP 配置。不要在回复、日志或其他文件里打印、回显或复述它。
-3. 如果新工具要重启后才能用，先提示我重启，重启后从第 4 步继续。
+3. 如果新工具要重启后才能用，请求我重启之前，先告诉我重启后要做什么：用 claude --continue 接着这次对话，然后对你说“继续”，你就从第 4 步接着做。新会话里没有这份提示，所以这些要在重启前说清楚。
 4. 调用 mira.whoami 确认连接，告诉我连接是否成功、这个 Key 有哪些能力。
 
 ${FIRST_USE_ZH}`
@@ -68,7 +68,7 @@ ${FIRST_USE_ZH}`
 
 1. Add an MCP server named mirabase: URL ${url}, transport Streamable HTTP, request header Authorization: Bearer ${token}
 2. Store this key only in your MCP configuration. Never print, echo or repeat it in replies, logs or other files.
-3. If the new tools need a restart, ask me to restart, then continue from step 4.
+3. If the new tools need a restart: before you ask me to restart, tell me what to do afterwards. In Claude Code that is to resume this conversation with claude --continue and say "continue" so you pick up at step 4. A new session does not have this prompt, so say it before the restart.
 4. Call mira.whoami to confirm the connection. Tell me whether it worked and which capabilities the key has.
 
 ${FIRST_USE_EN}`

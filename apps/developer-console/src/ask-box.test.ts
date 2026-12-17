@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { ApiError } from "./api.ts"
-import { askSpace, readAsked, rememberAsked, sourceCount } from "./modules/ask/ask-model.ts"
+import { askSpace, sourceCount } from "./modules/ask/ask-model.ts"
 
 type Handler = (path: string, body: Record<string, unknown>) => { status?: number; body: unknown }
 
@@ -32,7 +32,7 @@ test("an answer comes with the sources it cites, asked in the chosen Space", asy
 
 test("an abstention is not an answer", async () => {
   const { api } = transport(() => ({ body: { status: "abstained", reason: "no_evidence", answer: "", citations: [] } }))
-  assert.deepEqual(await askSpace(api, { spaceId: "spc_1", question: "?" }), { kind: "abstained" })
+  assert.deepEqual(await askSpace(api, { spaceId: "spc_1", question: "?" }), { kind: "abstained", reason: "no_evidence" })
 })
 
 test("without an answer model the question falls back to a search and returns the top passages", async () => {
@@ -53,13 +53,4 @@ test("any other failure is raised, not turned into a search", async () => {
 
 test("sources are counted by file, not by passage", () => {
   assert.equal(sourceCount([{ entry_id: "a" }, { entry_id: "a" }, { entry_id: "b" }]), 2)
-})
-
-test("that this person asked a question is remembered per person", () => {
-  const data = new Map<string, string>()
-  const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) } }
-  assert.equal(readAsked(storage, "prn_a"), false)
-  rememberAsked(storage, "prn_a")
-  assert.equal(readAsked(storage, "prn_a"), true)
-  assert.equal(readAsked(storage, "prn_b"), false)
 })

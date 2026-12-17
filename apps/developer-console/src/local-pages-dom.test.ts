@@ -419,3 +419,34 @@ test("the Keys page itself offers nothing to a Member, and says which key to sta
   })()
   assert.match(textOf(zh), /当前 Key 无权管理 API Key。/u)
 })
+
+test("the local Overview has no checklist and no step ticked by the console's own key; the connect panel stays", async () => {
+  localStorage.clear()
+  routes = { "GET /v2/api-keys": () => json(200, { data: [{ id: "key_root", name: "root", prefix: "mb_root", capabilities: ["knowledge:read"], created_at: "2026-12-01T00:00:00Z" }] }) }
+  const { host } = await openConsole("/")
+  await until("the connect panel", () => host.querySelector("main form.agent-connect") !== null)
+  assert.ok(host.querySelector("main .onboard") === null, `an edition without accounts has no checklist: ${(host.querySelector("main .onboard")?.outerHTML ?? "").slice(0, 300)}`)
+  assert.ok(!/Connect your AI tool/u.test(textOf(host)), "no step 1")
+  assert.ok(host.querySelector("main .connect-clients") !== null, "the host picker is the front door")
+  assert.ok(!/MIRABASE_API_KEY/u.test(textOf(host)), "the root key's variable is not offered to an agent")
+})
+
+test("the empty Files page of the local console has no button that returns to it", async () => {
+  localStorage.clear()
+  routes = {}
+  const { host } = await openConsole("/files")
+  await until("the empty state", () => host.querySelector(".get-started-empty") !== null)
+  const empty = host.querySelector(".get-started-empty") as unknown as HTMLElement
+  assert.equal(empty.querySelector("a, button"), null)
+  assert.ok([...host.querySelectorAll("main button")].some((button) => button.textContent?.trim() === "Upload files"), "the upload bar is right above")
+})
+
+test("a bare /?start on the local console is removed from the address and opens nothing", async () => {
+  localStorage.clear()
+  routes = {}
+  const { host } = await openConsole("/?start")
+  await until("the Overview", () => host.querySelector("main h1") !== null)
+  await new Promise((resolve) => { setTimeout(resolve, 50) })
+  assert.equal(location.pathname, "/")
+  assert.equal(location.search, "")
+})

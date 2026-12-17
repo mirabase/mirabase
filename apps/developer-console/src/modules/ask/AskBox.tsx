@@ -59,7 +59,8 @@ export function AskBox({ api, spaceId, onAsked }: { readonly api: Api; readonly 
       const result = await askSpace(api, { spaceId, question: trimmed, signal: current.signal })
       if (current.signal.aborted) return
       setOutcome(result)
-      onAsked?.()
+      // Only an answer with its sources, or (where no model can answer) the passages that were found, is a first ask.
+      if (result.kind !== "abstained") onAsked?.()
     } catch (caught) {
       if (!current.signal.aborted) setError(errorText(caught))
     } finally {
@@ -97,7 +98,7 @@ export function AskBox({ api, spaceId, onAsked }: { readonly api: Api; readonly 
             <p className="muted small">{t("ask.basedOn", { n: sourceCount(outcome.citations) })}</p>
           </>
         )}
-        {outcome?.kind === "abstained" && <p className="note small" role="status">{t("ask.abstain")}</p>}
+        {outcome?.kind === "abstained" && <p className="note small" role="status">{t(outcome.reason === "deadline_exceeded" ? "ask.timeout" : "ask.abstain")}</p>}
         {outcome?.kind === "passages" && (
           <>
             <p className="muted small">{t("ask.searchOnly")}</p>

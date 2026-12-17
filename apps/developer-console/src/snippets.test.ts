@@ -5,7 +5,7 @@ import { firstRunSnippets, LAUNCH_NOTE_PATH, quickstartSteps } from "./snippets.
 
 const INPUT = { apiUrl: "https://api.mirabase.io", spaceId: "spc_1", token: "mb_live_TESTONLY_not_a_real_key" } as const
 
-test("hosted Claude Code command is added for the user, not for the current project", () => {
+test("the Claude Code command is added for the user, not for the current project", () => {
   const { claude } = firstRunSnippets(INPUT).agent
   assert.match(claude, /claude mcp add --transport http --scope user mirabase /u)
 })
