@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import { edition } from "#edition"
 import type { Api, Session } from "../../api.ts"
 import type { Board } from "../../board.tsx"
-import type { progressOf, OnboardingStep } from "../../onboarding.ts"
+import type { OnboardingStep, Progress } from "../../onboarding.ts"
 import type { FeedItem } from "../../overview-model.ts"
 import { Skeleton } from "../../ui.tsx"
 import { AccessModule } from "../access/AccessModule.tsx"
@@ -45,17 +45,25 @@ export type OverviewContext = {
    */
   readonly accountShown: boolean
   readonly checklist: {
+    /** The checklist is drawn: the edition has one, this person did not hide it, and (for an Owner or Admin) a step is left. */
+    readonly available: boolean
+    /** The steps this role works through (a Member's start at "Retrieve context"). */
+    readonly steps: readonly OnboardingStep[]
+    /** `undefined` for a Member: the milestones are an Owner's or Admin's. */
+    readonly progress: Progress | undefined
     /** `undefined`: nothing left to do, or not known yet. */
     readonly upNext: OnboardingStep | undefined
-    readonly progress: ReturnType<typeof progressOf>
-    readonly started: boolean
     readonly doneCount: number
+    /** The processing line under "Write a file". */
+    readonly writeStatus: ReactNode
+    readonly onHide: () => void
   }
   readonly cells: readonly ChainCell[]
   readonly feed: readonly FeedItem[]
-  /** Opens the step that writes the first file; `undefined` for a Member, who has no setup steps. */
-  readonly addSource: (() => void) | undefined
-  readonly openStep: (step: OnboardingStep) => void
+  /** Key names by key id, for recent activity. */
+  readonly keyNames: ReadonlyMap<string, string>
+  /** Opens the setup dialog at a step; `undefined` for a Member and in an edition without one. */
+  readonly openStep: ((step: OnboardingStep) => void) | undefined
   /** Goes up by one on Refresh: modules that read on their own read again. */
   readonly tick: number
 }
@@ -102,25 +110,30 @@ function OverviewPending() {
 }
 
 export const OVERVIEW_MODULES: Readonly<Partial<Record<OverviewModuleId, ModuleDef<OverviewContext, ReactNode>>>> = {
-  // 还在上手（空的 Space、清单没做完）时首页给“接入 Agent”；上手之后在快速开始里。
+  // An Owner or Admin gets the connect panel when connecting an agent is the next step; a Member, who has no setup
+  // dialog, gets the sign-in prompt (drawn only where MCP sign-in is on).
   agent: {
-    shown: (c) => c.accountShown && hasSpace(c) && (c.empty || c.checklist.upNext !== undefined),
+    // In an edition without a checklist (local) the panel shows while the Space is empty, as the way to start.
+    shown: (c) => c.accountShown && hasSpace(c) && (!c.manages || (edition.Onboarding === undefined ? c.empty : c.checklist.upNext === "agent")),
     render: (c) => <edition.AgentConnect api={c.api} session={c.session} allowKey={c.manages && !c.demo} />,
   },
   "empty-space": {
     shown: (c) => c.shown && c.empty,
-    render: (c) => <EmptySpaceModule onAdd={c.addSource} manages={c.manages} />,
+    render: (c) => (
+      <EmptySpaceModule
+        manages={c.manages} keyReady={c.checklist.progress?.key === true}
+        onWrite={c.openStep === undefined ? undefined : () => { c.openStep?.("write") }}
+      />
+    ),
   },
   checklist: {
-    shown: (c) => c.accountShown && c.checklist.upNext !== undefined && !c.failed,
-    render: (c) => c.checklist.upNext === undefined
-      ? null
-      : (
-        <ChecklistModule
-          progress={c.checklist.progress} started={c.checklist.started} upNext={c.checklist.upNext} doneCount={c.checklist.doneCount}
-          collapsible={c.hasData} onStep={c.openStep}
-        />
-      ),
+    shown: (c) => c.accountShown && c.checklist.available && !c.failed,
+    render: (c) => (
+      <ChecklistModule
+        steps={c.checklist.steps} progress={c.checklist.progress} upNext={c.checklist.upNext} collapsible={c.hasData}
+        writeStatus={c.checklist.writeStatus} onStep={c.openStep} onHide={c.checklist.onHide}
+      />
+    ),
   },
   // The one placeholder for the Space's own modules (chain, graph, the empty Space) until they can be drawn together.
   pending: { shown: (c) => !c.shown && hasSpace(c), render: () => <OverviewPending /> },
@@ -130,7 +143,7 @@ export const OVERVIEW_MODULES: Readonly<Partial<Record<OverviewModuleId, ModuleD
   // holds its room in its own loading state, so the rail beside it does not move across the page and back.
   activity: {
     shown: (c) => c.accountShown && c.manages && hasSpace(c),
-    render: (c) => <ActivityModule loading={c.loading || !c.shown} feed={c.feed} withAction={c.hasData} />,
+    render: (c) => <ActivityModule loading={c.loading || !c.shown} feed={c.feed} withAction={c.hasData} keyNames={c.keyNames} />,
   },
   // As before, not while the Space on the page is read again; it does stay while another Space loads (`!c.shown`).
   access: { shown: (c) => c.accountShown && !c.manages && !c.failed && (!c.loading || !c.shown), render: () => <AccessModule /> },
