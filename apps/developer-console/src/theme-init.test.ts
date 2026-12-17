@@ -7,9 +7,9 @@ const page = readFileSync(new URL("../index.html", import.meta.url), "utf8")
 const init = readFileSync(new URL("../public/theme-init.js", import.meta.url), "utf8")
 
 test("the page has no inline script: the console's CSP allows script from its own files only", () => {
-  const scripts = [...page.matchAll(/<script\b([^>]*)>/gu)].map((match) => match[1] ?? "")
+  const scripts = [...page.matchAll(/<script\b([^>]*)>/giu)].map((match) => match[1] ?? "")
   assert.ok(scripts.length > 0)
-  for (const attributes of scripts) assert.match(attributes, /\bsrc="/u)
+  for (const attributes of scripts) assert.match(attributes, /\bsrc="/iu)
 })
 
 test("the saved theme is applied by a file of its own that loads before the first paint", () => {
