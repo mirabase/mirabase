@@ -38,6 +38,29 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Added
 
+- Agent guidance on the MCP surfaces (`/mcp/lean`, `/mcp/full`, and `/mcp` where it serves them). One guide in the
+  engine (`docs/agent-guide.json` is its JSON export, checked by a test) now writes the handshake, so the lean and the
+  full instructions say the same things: what Mirabase is, to look in it only for what is from before the conversation,
+  one save policy, to follow only `hint` fields, and one citation rule. The server tells the agent what to say with a
+  `hint` (`code`, `say.en`, `say.zh`, optional `link` and `retry`): the first line of a tool's text as
+  `[mirabase-hint] {...}`, and `structuredContent.hint` or, for a failed result, `_meta["dev.mirabase/hint"]` (the JSON
+  tools of `/mcp/full` carry it as a `hint` field). Codes: `getting_started`, `empty_library`, `processing`,
+  `blocked_by_balance`, `not_found`, `read_only`, `missing_capability`, `remembered`, `memory_pending_approval`,
+  `saved_file`, `rate_limited`, `spend_cap`, `answer_not_configured`. Stored text cannot pass as a hint: a stored line
+  that starts with `[mirabase-hint]` is shown as `[stored-text: mirabase-hint]`.
+- `mira_search` on `/mcp/lean` takes `mode: "auto"` (the new default): it matches words, and on an empty result from a
+  library that has items it searches by meaning in the same call; `searched` says what ran. `fast` and `standard` run
+  exactly that tier. `mira_list_spaces` returns item counts per Space and a `getting_started` hint.
+- A search that finds nothing says why, decided on the server from the library's state: empty, still being processed,
+  parked for lack of balance, or not found. `mira.search` and `mira.context` on `/mcp/full` carry the same hint.
+- A refusal of one MCP `tools/call` by the request rate limit (429) or a spend cap (402) is now a failed tool result
+  (HTTP 200, `isError`, the envelope in `_meta`, with a hint) so the agent sees it; `initialize`, `tools/list`,
+  batches and every other request keep their HTTP status.
+- MCP prompts `start`, `ask`, `remember` and `save_chat` on `/mcp/lean`, `/mcp/full` and `/mcp` (`prompts/list`,
+  `prompts/get`, capability `prompts`); the last two need write access. Other MCP endpoints do not advertise prompts.
+- A 402 error envelope carries `cap` (`balance`, `grant_daily`, `budget` or `key_limit`) and an MCP failure carries
+  `retry_after_seconds` from `Retry-After`. Both are additive.
+- `mira.answer` is neither listed nor mentioned on a deployment with no answer model.
 - The self-hosted console can now read a file: the Files page has a Preview button (also a double click, or Enter on
   the selected row) that shows text, Markdown, pictures, PDF, audio and video in place of the list, and the extracted
   text of anything else, a window at a time. The preview is read-only, picks a version, compares it with the one
@@ -83,6 +106,10 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 
 ### Changed
 
+- The MCP instruction budgets grew on purpose: the lean handshake from 220 to about 260 tokens and the full one from
+  about 600 to about 750 (`token-budget.test.ts` states the limits). The text now carries the guide's first line, the
+  recall condition, the save policy and the short citation rule. `mira.conversation.ingest` is described as something
+  to run when the user asks or has turned auto-save on, not at the end of every task.
 - `./scripts/self-host.sh up` and `doctor` name the Compose project when `COMPOSE_PROJECT_NAME` comes from the shell,
   and a migration refused with `28P01` (wrong password, usually another stack's database volume) says which project
   was used and how to switch (`unset COMPOSE_PROJECT_NAME` or `-p`).

@@ -24,6 +24,11 @@ import {
 import { READ_DEFAULT_MAX_CHARS, windowContent } from "../../contracts/read-window.js"
 import { MAX_APPLICABILITY_CUE_CHARS, MAX_APPLICABILITY_CUES } from "../../memory-model/applicability-cues.js"
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
+import {
+  escapeHintLines, gettingStartedHint, makeHint, missHint, recordLink, withHintLine, type Hint, type TryNeeds,
+} from "./agent-guide.js"
+import type { HintEnv } from "./error-hints.js"
+import { getMcpPrompt, listMcpPrompts } from "./prompts.js"
 import { isSafePathSegment, pathSegment, UNSAFE_SEGMENT_MESSAGE, UnsafePathSegmentError } from "./path-segment.js"
 import { withRetrievalSlot } from "./retrieval-slot.js"
 import { pluginDeveloperMcpTools } from "./plugin-tools.js"
@@ -120,6 +125,8 @@ export type DeveloperMcpFeatures = {
   readonly resources?: boolean
   /** Answers `initialize` with a session id that names the client (`MIRABASE_MCP_CLIENT_SESSIONS`, on by default). */
   readonly clientSessions?: boolean
+  /** This deployment has no answer model (`answerer.configured` is false): `mira.answer` is neither listed nor mentioned. */
+  readonly answerUnavailable?: boolean
   /**
    * The toolsets `/mcp` lists to a static key that sends no `?toolsets=` (`MIRABASE_MCP_DEFAULT_TOOLSETS`); every
    * toolset when absent. Checked by `developerDefaultToolsets`.
@@ -418,6 +425,93 @@ function writeHeaders(input: {
   }
 }
 
+/** Adds `hint` to the JSON object a tool returned as text; any other result is returned unchanged. */
+function withJsonHint(response: JsonRpcResponse, hint: Hint | undefined): JsonRpcResponse {
+  if (hint === undefined || !("result" in response)) return response
+  const result = response.result as { readonly content?: readonly { readonly type?: string; readonly text?: string }[]; readonly isError?: boolean }
+  const text = result.content?.[0]?.text
+  if (result.isError !== false || result.content?.length !== 1 || text === undefined) return response
+  const body = parseJsonText(text)
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return response
+  return developerToolSuccess(response.id, { ...body, hint })
+}
+
+/** The miss hint of a `mira.search` result with no passages and no memories; nothing for a result that has some. */
+async function searchMissHint(context: DeveloperToolContext, response: JsonRpcResponse, spaceIds: readonly string[] | undefined): Promise<Hint | undefined> {
+  if (!("result" in response)) return undefined
+  const text = (response.result as { readonly content?: readonly { readonly text?: string }[] }).content?.[0]?.text
+  const body = text === undefined ? undefined : parseJsonText(text) as { readonly data?: unknown; readonly memories?: unknown } | undefined
+  const none = (value: unknown): boolean => !Array.isArray(value) || value.length === 0
+  if (body === undefined || body === null || typeof body !== "object" || !none(body.data) || !none(body.memories)) return undefined
+  return emptyResultHint(context, spaceIds, "standard")
+}
+
+function jsonBodyOf(response: JsonRpcResponse): Record<string, unknown> | undefined {
+  if (!("result" in response)) return undefined
+  const result = response.result as { readonly content?: readonly { readonly text?: string }[]; readonly isError?: boolean }
+  const text = result.content?.[0]?.text
+  if (result.isError !== false || text === undefined) return undefined
+  const body = parseJsonText(text)
+  return body !== null && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : undefined
+}
+
+/**
+ * The receipt of `mira.memory.remember` as a hint: the chat verbs first, a link that opens the memory where the edition has
+ * a console, and the user's own text only as the quoted `kept` field. A memory that waits for review says it applies after
+ * the user's OK.
+ */
+function memoryReceipt(context: DeveloperToolContext, response: JsonRpcResponse, kept: string): JsonRpcResponse {
+  const body = jsonBodyOf(response)
+  const id = body?.["id"]
+  if (typeof id !== "string") return response
+  const state = body?.["state"] ?? body?.["status"]
+  if (state === "candidate" || state === "pending") return withJsonHint(response, makeHint("memory_pending_approval", { data: { kept } }))
+  const link = recordLink(context.guide, { kind: "memory", id })
+  return withJsonHint(response, makeHint("remembered", { ...(link === undefined ? {} : { link }), data: { kept } }))
+}
+
+/** The receipt of `mira.files.write`: linked by the Entry's id, never by its path. A proposal is not saved yet and gets none. */
+function fileReceipt(context: DeveloperToolContext, response: JsonRpcResponse, path: string): JsonRpcResponse {
+  const body = jsonBodyOf(response)
+  if (body === undefined || body["applied"] === false) return response
+  const entry = body["entry"]
+  const id = entry !== null && typeof entry === "object" ? (entry as { readonly id?: unknown }).id : undefined
+  if (typeof id !== "string") return response
+  const link = recordLink(context.guide, { kind: "file", id })
+  return withJsonHint(response, makeHint("saved_file", { ...(link === undefined ? {} : { link }), data: { path } }))
+}
+
+/** What this key can do, for the example sentences of `getting_started`. */
+function verbsOf(auth: AuthContext): ReadonlySet<TryNeeds> {
+  const verbs = new Set<TryNeeds>()
+  if (hasCapability(auth, "knowledge:read")) { verbs.add("search"); verbs.add("list") }
+  if (hasCapability(auth, "knowledge:write")) verbs.add("save")
+  if (hasCapability(auth, "knowledge:write") && (hasCapability(auth, "memory:candidate") || hasCapability(auth, "memory:confirm"))) verbs.add("remember")
+  return verbs
+}
+
+/** `mira.whoami`: who this key is, and `getting_started` (or `read_only` for a key that cannot write) with example sentences. */
+async function whoami(context: DeveloperToolContext): Promise<JsonRpcResponse> {
+  const response = await forward(context, { method: "GET", path: "/v2/whoami" })
+  if (context.libraryCounts === undefined) return response
+  const { total } = await context.libraryCounts(context.auth)
+  const empty = total.items === 0 && total.processing === 0 && total.blocked_by_balance === 0
+  return withJsonHint(response, gettingStartedHint(verbsOf(context.auth), empty, context.guide))
+}
+
+/**
+ * Why a retrieval found nothing, as a hint: an empty library, content still being processed, content parked for balance,
+ * or a miss. Nothing is escalated here (the full list names `tier`); only the first three are decided from counts.
+ * `spaceIds` that name a Space by `default` or `ext:` are not ids, so the counts then cover every Space the key can read.
+ */
+async function emptyResultHint(context: DeveloperToolContext, spaceIds: readonly string[] | undefined, searched: "fast" | "standard"): Promise<Hint | undefined> {
+  if (context.libraryCounts === undefined) return undefined
+  const ids = spaceIds?.filter((id) => id !== "default" && !id.startsWith("ext:"))
+  const named = ids !== undefined && spaceIds !== undefined && ids.length === spaceIds.length ? ids : undefined
+  const counts = (await context.libraryCounts(context.auth, named)).total
+  return missHint(counts, [searched], context.guide)
+}
+
 export async function forward(context: DeveloperToolContext, request: DeveloperResourceRequest): Promise<JsonRpcResponse> {
   return developerToolResponse(context, await requestDeveloperResource(context, request))
 }
@@ -519,7 +613,10 @@ function entryIdLines(items: readonly { readonly citation_id: string; readonly e
  * itself, with every id, time and locator, is `structuredContent`, for clients that read it. `render: "json"` returns
  * the JSON as the text instead, as before 2026-11-25, with `notice` first: that JSON has no `COMPACT_HEADER` line.
  */
-async function contextPack(context: DeveloperToolContext, input: { readonly render?: "compact" | "json" | undefined }, protocol: McpProtocolFeatures): Promise<JsonRpcResponse> {
+async function contextPack(
+  context: DeveloperToolContext, input: { readonly render?: "compact" | "json" | undefined; readonly space_ids?: readonly string[] | undefined; readonly tier?: string | undefined },
+  protocol: McpProtocolFeatures,
+): Promise<JsonRpcResponse> {
   const render = input.render ?? "compact"
   const result = await withRetrievalSlot(() => requestDeveloperResource(context, {
     method: "POST", path: "/v2/retrieval/context", body: JSON.stringify({ ...input, render }),
@@ -529,8 +626,11 @@ async function contextPack(context: DeveloperToolContext, input: { readonly rend
   if (parsed === undefined || !parsed.success || parsed.data.rendered === undefined) return withStoredContentNotice(developerToolResponse(context, result))
   const { rendered, ...pack } = parsed.data
   const pending = pack.pending_processing
-  const text = [
-    rendered.text.trimEnd(),
+  const nothing = (pack.items ?? []).length === 0 && !/^(Memory|Facts?):/mu.test(rendered.text)
+  const miss = nothing ? await emptyResultHint(context, input.space_ids, input.tier === "fast" ? "fast" : "standard") : undefined
+  const body = [
+    // Stored text is data: a stored line that imitates a hint is rewritten, and only the server's own hint line leads.
+    escapeHintLines(rendered.text.trimEnd()),
     "",
     ...entryIdLines(pack.items ?? []),
     ...(pack.memory_view_etag === undefined ? [] : [`memory_view_etag: ${pack.memory_view_etag}`]),
@@ -541,9 +641,10 @@ async function contextPack(context: DeveloperToolContext, input: { readonly rend
       `As of ${pack.as_of.time}.${pack.as_of.not_searchable.count === 0 ? "" : ` ${String(pack.as_of.not_searchable.count)} items changed since and are not in this pack: read them with mira.files.read and as_of.`}`,
     ]),
   ].join("\n")
+  const text = miss === undefined ? body : withHintLine(miss, body)
   return rpcSuccess(context.id, {
     content: [{ type: "text", text }],
-    ...(protocol.structuredOutput ? { structuredContent: pack } : {}),
+    ...(protocol.structuredOutput ? { structuredContent: miss === undefined ? pack : { ...pack, hint: miss } } : {}),
     isError: false,
   })
 }
@@ -797,7 +898,7 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
     },
     requiredCapability: "knowledge:read", lane: "read",
     input: z.object({}).strict(),
-    run: (context) => forward(context, { method: "GET", path: "/v2/whoami" }),
+    run: (context) => whoami(context),
   }),
   developerTool({
     name: "mira.files.list", title: "List files", behavior: READS, group: "core",
@@ -855,11 +956,11 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
       wait_seconds: Wait,
       idempotency_key: IdempotencyKey,
     }).strict(),
-    run: async (context, input) => withIndexingNote(await forward(context, {
+    run: async (context, input) => fileReceipt(context, withIndexingNote(await forward(context, {
       method: "PUT", path: filePath(input.space_id, input.path, input.session_id, input.branch), body: input.content,
       headers: { "content-type": input.media_type ?? "text/markdown", ...writeHeaders(input) },
       ...idempotency(input.idempotency_key),
-    }), FILE_CHECK),
+    }), FILE_CHECK), input.path),
   }),
   developerTool({
     name: "mira.files.edit", title: "Edit file", behavior: ADDS, group: "core",
@@ -909,7 +1010,10 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
       filter: RetrievalFilter,
       ...RETRIEVAL_CLOCK,
     }).strict(),
-    run: async (context, input) => withStoredContentNotice(await forwardRetrieval(context, "/v2/retrieval/search", input)),
+    run: async (context, input) => {
+      const response = withStoredContentNotice(await forwardRetrieval(context, "/v2/retrieval/search", input))
+      return withJsonHint(response, await searchMissHint(context, response, input.space_ids))
+    },
   }),
   developerTool({
     name: "mira.context", title: "Build task context", behavior: READS, group: "core",
@@ -995,13 +1099,13 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
       applies_when: z.array(z.string().min(1).max(MAX_APPLICABILITY_CUE_CHARS)).max(MAX_APPLICABILITY_CUES).optional().describe("When it matters, e.g. \"book a restaurant\"."),
       idempotency_key: IdempotencyKey,
     }).strict(),
-    run: (context, { idempotency_key: idempotencyKey, space_id: spaceId, ...memory }) => forward(context, {
+    run: async (context, { idempotency_key: idempotencyKey, space_id: spaceId, ...memory }) => memoryReceipt(context, await forward(context, {
       method: "POST", path: "/v2/memories",
       // Account memory belongs to no Space. A given `space_id` is forwarded unchanged so that `/v2` rejects it, instead
       // of being dropped silently here.
       body: JSON.stringify({ ...memory, ...(memory.scope === "account" ? (spaceId === undefined ? {} : { space_id: spaceId }) : { space_id: spaceId ?? "default" }) }),
       ...idempotency(idempotencyKey),
-    }),
+    }), memory.text),
   }),
   developerTool({
     name: "mira.memory.forget", title: "Forget memory", behavior: REMOVES, group: "memory",
@@ -1595,6 +1699,8 @@ export function availableDeveloperMcpTools(
     .filter((candidate) => toolsets === undefined || candidate.group === undefined || toolsets.includes(candidate.group))
     .filter((candidate) => servesLane(lanes, candidate.lane))
     .filter((candidate) => hasCapability(auth, candidate.requiredCapability))
+    // Without an answer model the tool could only answer 503 `answer_not_configured`: do not invite the call.
+    .filter((candidate) => features.answerUnavailable !== true || candidate.name !== "mira.answer")
     // A key with a metadata scope is shown only the tools that work; see `METADATA_SCOPE_MCP_TOOLS`. Unlisted tools can
     // still be called and return the route's 403.
     .filter((candidate) => !scoped || METADATA_SCOPE_MCP_TOOLS.includes(candidate.name))
@@ -1687,13 +1793,14 @@ export function requestedToolsets(source: Request, features: Pick<DeveloperMcpFe
   return accepted.filter((name) => names.includes(name))
 }
 
-export function developerToolCatalog(features: DeveloperMcpFeatures, toolsets?: readonly DeveloperMcpToolset[]): McpToolCatalog<string> {
+export function developerToolCatalog(features: DeveloperMcpFeatures, toolsets?: readonly DeveloperMcpToolset[], env: HintEnv = {}): McpToolCatalog<string> {
   return {
     list: (auth, lanes, protocolVersion) => availableDeveloperMcpTools(auth, lanes, features, protocolVersion, toolsets),
     definition: (name, lanes) => developerMcpTool(name, lanes, features),
     // Delegation tokens are rejected at the transport, so every identity that reaches this point is one `/v2` accepts.
     allows: () => true,
-    capabilityDenied: developerScopeDenied,
+    capabilityDenied: (id, capability, auth) => developerScopeDenied(id, capability, auth, env),
     negotiation: DEVELOPER_MCP_NEGOTIATION,
+    prompts: { list: listMcpPrompts, get: (auth, name, args) => getMcpPrompt(auth, "full", name, args) },
   }
 }

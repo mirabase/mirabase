@@ -2303,9 +2303,9 @@ namespace MirabaseDev {
             additionalProperties: false,
           },
           mode: #{
-            description: "fast (the default) matches words and calls no model; standard adds semantic search and reranking.",
+            description: "auto (default): words, then meaning on a miss when available. fast: words only, no model. standard: meaning.",
             type: "string",
-            `enum`: #["fast", "standard"],
+            `enum`: #["auto", "fast", "standard"],
           },
           budget_tokens: #{
             description: "Size of the returned text in tokens, 500 to 8000. Defaults to 2000.",
@@ -2584,7 +2584,7 @@ namespace MirabaseDev {
     #{
       name: "mira_list_spaces",
       title: "List Spaces",
-      description: "Lists the Spaces this connection may use, with your role in each and which tools can write there. Call it when the user names a project or Space, or after a not_found you did not expect.",
+      description: "Lists the Spaces this connection may use, with your role, item counts and which tools can write there, and a getting_started hint. Call it when the user names a project or Space, or asks what Mirabase does.",
       annotations: #{
         title: "List Spaces",
         readOnlyHint: true,
