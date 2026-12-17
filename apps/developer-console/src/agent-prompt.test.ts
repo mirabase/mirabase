@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { agentMcpUrl, agentPrompt } from "./agent-prompt.ts"
+import { agentMcpUrl, agentPrompt, FIRST_USE_EN, FIRST_USE_ZH } from "./agent-prompt.ts"
 
 const API = "https://api.mirabase.io"
 const TOKEN = "mb_live_TESTONLY_not_a_real_key"
@@ -37,4 +37,23 @@ test("带 Key 的那份：Key 只出现在请求头里一次，并叫 Agent 不�
 test("带 Key 的那份没有 Key 就不出", () => {
   assert.throws(() => agentPrompt("key", { apiUrl: API, language: "en" }))
   assert.throws(() => agentPrompt("key", { apiUrl: API, language: "en", token: "" }))
+})
+
+test("登录的那份：说明重启和 /mcp → Authenticate，并以一次可以重复的试用结尾", () => {
+  const oauth = { en: agentPrompt("oauth", { apiUrl: API, language: "en" }), zh: agentPrompt("oauth", { apiUrl: API, language: "zh" }) }
+  assert.match(oauth.en, /restart/iu)
+  assert.match(oauth.en, /\/mcp/u)
+  assert.match(oauth.en, /Authenticate/u)
+  assert.match(oauth.zh, /重启/u)
+  assert.match(oauth.zh, /\/mcp/u)
+  assert.match(oauth.zh, /Authenticate/u)
+})
+
+test("两份提示都以“告诉我三件现在就能对你说的话，并和我做第一件”结尾", () => {
+  for (const kind of ["oauth", "key"] as const) {
+    const en = agentPrompt(kind, { apiUrl: API, language: "en", token: TOKEN })
+    const zh = agentPrompt(kind, { apiUrl: API, language: "zh", token: TOKEN })
+    assert.ok(en.trimEnd().endsWith(FIRST_USE_EN), kind)
+    assert.ok(zh.trimEnd().endsWith(FIRST_USE_ZH), kind)
+  }
 })

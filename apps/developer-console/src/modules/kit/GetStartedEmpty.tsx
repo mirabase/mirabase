@@ -1,0 +1,30 @@
+import { edition } from "#edition"
+import { useI18n } from "../../i18n.ts"
+import { AppLink } from "./AppLink.tsx"
+
+/**
+ * The one empty state of the data pages (Files, Knowledge, Memory): what this page will hold, how content gets in on this
+ * edition, and the one action. It replaces three dead ends (a link to Quickstart, a disabled upload, a pointer back to
+ * Files). A Member cannot connect a tool or add content, so they are told whom to ask.
+ *
+ * `uploads` is whether this console uploads files itself (`edition.fileWrites`); Mirabase Cloud's session cannot.
+ */
+export function GetStartedEmpty({ lead, manages = true, uploads = edition.fileWrites }: {
+  readonly lead?: string | undefined
+  readonly manages?: boolean
+  readonly uploads?: boolean
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="board-empty lens-empty get-started-empty">
+      <p className="lens-lead">{t("empty.title")}</p>
+      {lead !== undefined && <p className="muted">{lead}</p>}
+      <p className="muted">{t(manages ? (uploads ? "empty.uploadNote" : "empty.cloudNote") : "empty.member")}</p>
+      {manages && (
+        <div className="row">
+          <AppLink href="/?start=add" className="button button-primary">{t("empty.add")}</AppLink>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -22,6 +22,9 @@ export { ChainStrip, type ChainCell } from "../modules/chain/ChainStrip.tsx"
 
 type T = ReturnType<typeof useI18n>["t"]
 
+/** How long the "first file arrived" line stays. */
+const FIRST_CONTENT_NOTE_MS = 10_000
+
 /** The Overview header beside the Space: how much of it is indexed, and the one action that status leads to. */
 function IndexLine({ status, known, action, onAdd }: {
   readonly status: IndexStatus
@@ -83,7 +86,11 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
   const [wizard, setWizard] = useState<OnboardingStep | undefined>(undefined)
 
   // 处理进度：一进来就问服务端要总数（看板只加载了前 300 个），还在处理时接着轮询。
-  const processing = useProcessing(api, board)
+  // An empty Space of someone who can add content is waiting for its first one: read it slowly (visible tab only) so it
+  // shows without a manual refresh.
+  const awaitingFirst = manages && !board.loading && board.error === "" && board.space !== undefined
+    && board.snapshot.entries.length === 0 && board.snapshot.memories.length === 0
+  const processing = useProcessing(api, board, { awaitingFirst })
   // 处理的数变了，记忆多半也变了：记忆的条数跟着重读一次（只读记忆，不重读整个看板）。
   const settled = processing.summary.counts.ready + processing.summary.counts.failed + processing.summary.counts.searchable
   const lastSettled = useRef(settled)
@@ -92,6 +99,15 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
     lastSettled.current = settled
     board.refreshMemories()
   }, [settled, board])
+  // The first content arrived while this page waited for it: one line, so the extraction that follows is not a surprise.
+  const [firstArrived, setFirstArrived] = useState(false)
+  const arrivedTotal = total(processing.summary.counts)
+  useEffect(() => {
+    if (!awaitingFirst || arrivedTotal === 0 || !processing.checked) return
+    setFirstArrived(true)
+    const timer = setTimeout(() => { setFirstArrived(false) }, FIRST_CONTENT_NOTE_MS)
+    return () => { clearTimeout(timer) }
+  }, [awaitingFirst, arrivedTotal, processing.checked])
   const facts = factsOf(processing.summary)
   const { map, pending: mapPending } = useKnowledgeMap(api, board.space?.id, features)
   const [tick, setTick] = useState(0)
@@ -167,6 +183,7 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
       <header className="page-header page-header-compact">
         <div className="page-heading">
           <h1>{t("overview.title")}</h1>
+          <p className="lead overview-lead">{t("product.sentence")}</p>
           <div className="overview-meta">
             {spaceMeta(board, loading, t)}
             {!failed && !noSpace && board.space !== undefined && (
@@ -180,6 +197,7 @@ export function Overview({ api, session, demo, features }: { readonly api: Api; 
       </header>
       {loading && <p className="visually-hidden" role="status">{t("overview.loading")}</p>}
       {demo && <p className="note note-warning" role="status">{t("overview.demo")}</p>}
+      {firstArrived && <p className="note" role="status">{t("overview.firstContent")}</p>}
       {failed
         ? (
           <StateBlock
