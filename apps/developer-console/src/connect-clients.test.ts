@@ -8,6 +8,11 @@ import {
 
 const API = "https://api.mirabase.io"
 
+/** Whether a list holds this exact item: a whole-element comparison, never a substring check. */
+function hasItem(items: readonly string[], item: string): boolean {
+  return items.some((each) => each === item)
+}
+
 /** A shell command's arguments: split on whitespace, with surrounding quotes stripped. */
 function argsOf(command: string | undefined): readonly string[] {
   return (command ?? "").split(/\s+/u).filter((arg) => arg !== "").map((arg) => arg.replace(/^(["'])(.*)\1$/u, "$2"))
@@ -50,7 +55,7 @@ test("the Cloud steps say where to approve without pointing at this page: a loca
 test("the Claude Code command adds the server for the user, not for one project", () => {
   const command = connectGuide(connectClient("claude-code"), { apiUrl: API, mode: "cloud" }).command
   assert.ok(command?.includes("--scope user"))
-  assert.ok(argsOf(command).includes("https://api.mirabase.io/mcp"))
+  assert.ok(hasItem(argsOf(command), "https://api.mirabase.io/mcp"))
   assert.ok(!command?.includes("Bearer"), "Cloud signs in; no key in the command")
   const selfHosted = connectGuide(connectClient("claude-code"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command
   assert.ok(selfHosted?.includes("--scope user"))
@@ -69,7 +74,7 @@ test("the Cursor and VS Code install links carry exactly the Cloud address and n
 
 test("the README's Cursor link is the one the table builds", () => {
   const readme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8")
-  assert.ok(linksOf(readme).includes(cursorInstallLink(API)))
+  assert.ok(hasItem(linksOf(readme), cursorInstallLink(API)))
 })
 
 test("the addresses: one per host and mode, a trailing slash is not doubled", () => {
@@ -115,8 +120,8 @@ test("no self-hosted command or step puts the deployment's root-key variable int
 test("the chooser in the README and the table in docs/mcp.md carry the keyless links themselves", () => {
   for (const file of ["../../../README.md", "../../../docs/mcp.md"]) {
     const text = readFileSync(new URL(file, import.meta.url), "utf8")
-    assert.ok(linksOf(text).includes(cursorInstallLink(API)), `${file}: Cursor link`)
-    assert.ok(linksOf(text).includes(vscodeInstallLink(API)), `${file}: VS Code link`)
+    assert.ok(hasItem(linksOf(text), cursorInstallLink(API)), `${file}: Cursor link`)
+    assert.ok(hasItem(linksOf(text), vscodeInstallLink(API)), `${file}: VS Code link`)
   }
 })
 
@@ -127,8 +132,8 @@ test("a caller's own address (a chosen toolset) replaces the card's address, the
       const guide = connectGuide(client, { apiUrl: API, mode, url: own })
       assert.equal(guide.url, own, `${client.id} ${mode}`)
       if (guide.command !== undefined) {
-        assert.ok(argsOf(guide.command).includes(own), `${client.id} ${mode}: ${guide.command}`)
-        assert.ok(!argsOf(guide.command).includes(`${API}/mcp`), `${client.id} ${mode}: no default address left`)
+        assert.ok(hasItem(argsOf(guide.command), own), `${client.id} ${mode}: ${guide.command}`)
+        assert.ok(!hasItem(argsOf(guide.command), `${API}/mcp`), `${client.id} ${mode}: no default address left`)
       }
     }
   }
