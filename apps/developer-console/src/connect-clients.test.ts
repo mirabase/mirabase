@@ -8,6 +8,11 @@ import {
 
 const API = "https://api.mirabase.io"
 
+/** A shell command's arguments: split on whitespace, with surrounding quotes stripped. */
+function argsOf(command: string | undefined): readonly string[] {
+  return (command ?? "").split(/\s+/u).filter((arg) => arg !== "").map((arg) => arg.replace(/^(["'])(.*)\1$/u, "$2"))
+}
+
 test("every tile of the picker has a client, with English and Chinese steps in both modes", () => {
   assert.deepEqual(CONNECT_CLIENTS.map((client) => client.id), [...CONNECT_CLIENT_IDS])
   for (const client of CONNECT_CLIENTS) {
@@ -26,7 +31,7 @@ test("every tile of the picker has a client, with English and Chinese steps in b
 test("the Claude Code command adds the server for the user, not for one project", () => {
   const command = connectGuide(connectClient("claude-code"), { apiUrl: API, mode: "cloud" }).command
   assert.ok(command?.includes("--scope user"))
-  assert.ok(command?.includes("https://api.mirabase.io/mcp"))
+  assert.ok(argsOf(command).includes("https://api.mirabase.io/mcp"))
   assert.ok(!command?.includes("Bearer"), "Cloud signs in; no key in the command")
   const selfHosted = connectGuide(connectClient("claude-code"), { apiUrl: "http://127.0.0.1:4379", mode: "self-hosted" }).command
   assert.ok(selfHosted?.includes("--scope user"))
@@ -103,8 +108,8 @@ test("a caller's own address (a chosen toolset) replaces the card's address, the
       const guide = connectGuide(client, { apiUrl: API, mode, url: own })
       assert.equal(guide.url, own, `${client.id} ${mode}`)
       if (guide.command !== undefined) {
-        assert.ok(guide.command.includes(own), `${client.id} ${mode}: ${guide.command}`)
-        assert.ok(!guide.command.includes(`${API}/mcp `), `${client.id} ${mode}: no default address left`)
+        assert.ok(argsOf(guide.command).includes(own), `${client.id} ${mode}: ${guide.command}`)
+        assert.ok(!argsOf(guide.command).includes(`${API}/mcp`), `${client.id} ${mode}: no default address left`)
       }
     }
   }

@@ -6,6 +6,11 @@ import { agentMcpUrl, agentPrompt, FIRST_USE_EN, FIRST_USE_ZH } from "./agent-pr
 const API = "https://api.mirabase.io"
 const TOKEN = "mb_live_TESTONLY_not_a_real_key"
 
+/** A prompt's words: split on whitespace and commas (ASCII and full-width), so an address is one whole word. */
+function wordsOf(prompt: string): readonly string[] {
+  return prompt.split(/[\s,，]+/u).filter((word) => word !== "")
+}
+
 test("MCP 地址是接口地址加 /mcp，末尾的斜杠不重复", () => {
   assert.equal(agentMcpUrl(API), "https://api.mirabase.io/mcp")
   assert.equal(agentMcpUrl(`${API}/`), "https://api.mirabase.io/mcp")
@@ -14,7 +19,7 @@ test("MCP 地址是接口地址加 /mcp，末尾的斜杠不重复", () => {
 test("登录的那份：只有地址和传输方式，不带 Key、不带请求头，说明登录和确认的工具", () => {
   for (const language of ["en", "zh"] as const) {
     const prompt = agentPrompt("oauth", { apiUrl: API, language })
-    assert.ok(prompt.includes("https://api.mirabase.io/mcp"), language)
+    assert.ok(wordsOf(prompt).includes("https://api.mirabase.io/mcp"), language)
     assert.ok(prompt.includes("Streamable HTTP"), language)
     assert.ok(prompt.includes("mira.whoami"), language)
     assert.ok(prompt.includes("mira_list_spaces"), language)
@@ -29,7 +34,7 @@ test("带 Key 的那份：Key 只出现在请求头里一次，并叫 Agent 不�
     const prompt = agentPrompt("key", { apiUrl: API, language, token: TOKEN })
     assert.equal(prompt.split(TOKEN).length - 1, 1, language)
     assert.ok(prompt.includes(`Authorization: Bearer ${TOKEN}`), language)
-    assert.ok(prompt.includes("https://api.mirabase.io/mcp"), language)
+    assert.ok(wordsOf(prompt).includes("https://api.mirabase.io/mcp"), language)
     assert.match(prompt, language === "en" ? /Never print, echo or repeat it/u : /不要在回复、日志或其他文件里打印、回显或复述它/u)
   }
 })
