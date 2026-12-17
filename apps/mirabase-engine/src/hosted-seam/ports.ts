@@ -38,10 +38,9 @@ export const PRODUCT_EVENTS = [
   "first_search",
   "first_answer_succeeded",
   "first_mcp_connection",
-  // An AI tool saved something / found something through MCP, and an example loaded by the person.
+  // Reserved for an edition that records the onboarding milestones: an AI tool saved / found something through MCP.
   "first_mcp_write",
   "first_mcp_recall",
-  "example_loaded",
   "client_identified",
   "onboarding_step_viewed",
   "quota_hit",

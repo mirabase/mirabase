@@ -124,7 +124,8 @@ Core migration 16 `knowledge-ontology` creates ten new tables for typed knowledg
 - Developer console: where there are accounts, a three-step get-started checklist (connect your AI tool, add something
   to remember, ask and see the source) ticked by what the server saw and kept current while it is open, a question box that answers with its sources, a host picker with the
   steps for Claude, ChatGPT, Claude Code, Cursor, VS Code and Codex, and "Try saying" lines from the agent guide.
-- Product events `first_mcp_write`, `first_mcp_recall` and `example_loaded`.
+- Product event names `first_mcp_write` and `first_mcp_recall`, reserved for an edition that records onboarding
+  milestones. The open build records neither.
 - `docs/mcp.md` has a "Pick your AI tool" table, and the README Quickstart opens with a three-way chooser.
 - Developer console: the host picker takes an MCP address of the caller's own (`url`, for example a chosen toolset), used
   by the card's address, the steps, the command and the one-click Cursor and VS Code links, and can leave out the command
