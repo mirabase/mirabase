@@ -13,6 +13,11 @@ function argsOf(command: string | undefined): readonly string[] {
   return (command ?? "").split(/\s+/u).filter((arg) => arg !== "").map((arg) => arg.replace(/^(["'])(.*)\1$/u, "$2"))
 }
 
+/** A Markdown or HTML document's link targets: `[text](target)` and `href="target"`, with `&amp;` read as `&`. */
+function linksOf(text: string): readonly string[] {
+  return [...text.matchAll(/\]\(([^)\s]+)\)|href="([^"]+)"/gu)].map((match) => (match[1] ?? match[2] ?? "").replaceAll("&amp;", "&"))
+}
+
 test("every tile of the picker has a client, with English and Chinese steps in both modes", () => {
   assert.deepEqual(CONNECT_CLIENTS.map((client) => client.id), [...CONNECT_CLIENT_IDS])
   for (const client of CONNECT_CLIENTS) {
@@ -64,7 +69,7 @@ test("the Cursor and VS Code install links carry exactly the Cloud address and n
 
 test("the README's Cursor link is the one the table builds", () => {
   const readme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8")
-  assert.ok(readme.includes(cursorInstallLink(API).replaceAll("&", "&amp;")))
+  assert.ok(linksOf(readme).includes(cursorInstallLink(API)))
 })
 
 test("the addresses: one per host and mode, a trailing slash is not doubled", () => {
@@ -110,8 +115,8 @@ test("no self-hosted command or step puts the deployment's root-key variable int
 test("the chooser in the README and the table in docs/mcp.md carry the keyless links themselves", () => {
   for (const file of ["../../../README.md", "../../../docs/mcp.md"]) {
     const text = readFileSync(new URL(file, import.meta.url), "utf8")
-    assert.ok(text.includes(cursorInstallLink(API)), `${file}: Cursor link`)
-    assert.ok(text.includes(vscodeInstallLink(API)), `${file}: VS Code link`)
+    assert.ok(linksOf(text).includes(cursorInstallLink(API)), `${file}: Cursor link`)
+    assert.ok(linksOf(text).includes(vscodeInstallLink(API)), `${file}: VS Code link`)
   }
 })
 
