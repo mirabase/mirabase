@@ -23,12 +23,16 @@ import { mcpAddress, type ConnectClient, type ConnectMode } from "./connect-clie
 export const AGENT_ROLES = ["viewer", "editor_review", "editor", "editor_confirm"] as const
 export type AgentRole = (typeof AGENT_ROLES)[number]
 
-/** The capabilities each role grants: the same lists as `agentRoles` in the CLI's `internal/web`. */
+/**
+ * The capabilities each role grants to a key `issueAgentKey` makes for the person. The writing roles carry
+ * `memory:candidate`: without it (or `memory:confirm`) the MCP server does not offer `remember`, and the form promises
+ * that an editor can propose memories.
+ */
 export const ROLE_CAPABILITIES: Readonly<Record<AgentRole, readonly Capability[]>> = {
   viewer: ["knowledge:read"],
-  editor_review: ["knowledge:read", "knowledge:write"],
-  editor: ["knowledge:read", "knowledge:write"],
-  editor_confirm: ["knowledge:read", "knowledge:write", "memory:confirm"],
+  editor_review: ["knowledge:read", "knowledge:write", "memory:candidate"],
+  editor: ["knowledge:read", "knowledge:write", "memory:candidate"],
+  editor_confirm: ["knowledge:read", "knowledge:write", "memory:candidate", "memory:confirm"],
 }
 
 /** The body of `POST /api/agent-keys` and `POST /v2/agent-keys`: the key is limited to exactly `space_ids`. */
@@ -117,11 +121,13 @@ export class AgentKeysUnavailable extends Error {
 
 /**
  * Whether a refusal of `POST /v2/agent-keys` means this caller cannot use the route at all: the engine does not serve it
- * (404, 405), or it takes API keys only and this is a console session (403 `api_key_required`).
+ * (404 without a `field`, 405), or it takes API keys only and this is a console session (403 `api_key_required`). A 404
+ * that names a field (a Space that does not exist) is the route's own answer and is shown as it is.
  */
 function routeMissing(caught: unknown): boolean {
   if (!(caught instanceof ApiError)) return false
-  return caught.status === 404 || caught.status === 405 || (caught.status === 403 && caught.code === "api_key_required")
+  return (caught.status === 404 && caught.field === undefined) || caught.status === 405
+    || (caught.status === 403 && caught.code === "api_key_required")
 }
 
 /**

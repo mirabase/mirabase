@@ -40,11 +40,11 @@ test("the Space search matches name or id, case ignored", () => {
   assert.deepEqual(filterSpaces(spaces, "COL_B").map((space) => space.id), ["col_b"])
 })
 
-test("the roles grant what the CLI's agent-keys recipe grants", () => {
+test("a person's key for an agent: the writing roles can propose memories, so the MCP server offers remember", () => {
   assert.deepEqual(ROLE_CAPABILITIES.viewer, ["knowledge:read"])
-  assert.deepEqual(ROLE_CAPABILITIES.editor, ["knowledge:read", "knowledge:write"])
-  assert.deepEqual(ROLE_CAPABILITIES.editor_review, ["knowledge:read", "knowledge:write"])
-  assert.deepEqual(ROLE_CAPABILITIES.editor_confirm, ["knowledge:read", "knowledge:write", "memory:confirm"])
+  assert.deepEqual(ROLE_CAPABILITIES.editor, ["knowledge:read", "knowledge:write", "memory:candidate"])
+  assert.deepEqual(ROLE_CAPABILITIES.editor_review, ["knowledge:read", "knowledge:write", "memory:candidate"])
+  assert.deepEqual(ROLE_CAPABILITIES.editor_confirm, ["knowledge:read", "knowledge:write", "memory:candidate", "memory:confirm"])
 })
 
 const REQUEST: AgentKeyRequest = { name: "cursor-2026-12-18", space_ids: ["col_a"], role: "editor" }
@@ -69,7 +69,7 @@ test("without the route (404): a key of the person, limited to the Spaces and th
   const issued = await issueAgentKey(api, { principalId: "prn_me", request: REQUEST, allSpaces: false, expiresInDays: 90, now })
   assert.deepEqual(issued, { name: REQUEST.name, token: "mb_live_p", keyId: "key_p", personal: true })
   assert.deepEqual(keys[0], {
-    actor_id: "prn_me", name: REQUEST.name, grant_capabilities: ["knowledge:read", "knowledge:write"], allowed_space_ids: ["col_a"],
+    actor_id: "prn_me", name: REQUEST.name, grant_capabilities: ["knowledge:read", "knowledge:write", "memory:candidate"], allowed_space_ids: ["col_a"],
     expires_at: "2027-03-18T00:00:00.000Z",
   })
   await issueAgentKey(api, { principalId: "prn_me", request: REQUEST, allSpaces: true })
@@ -85,6 +85,15 @@ test("a session the route does not take (403 api_key_required) gets the person's
     createKey: async (input: NewKey) => ({ id: "key_p", name: input.name, prefix: "mb", capabilities: input.grant_capabilities, created_at: "", token: "mb_live_p" }),
   }, { principalId: "prn_me", request: REQUEST, allSpaces: false })
   assert.equal(issued.personal, true)
+})
+
+test("a 404 that names a field is the route's answer, not a missing route: no key of the person is made", async () => {
+  let made = 0
+  await assert.rejects(issueAgentKey({
+    createAgentKey: async () => { throw new ApiError(404, "not_found", "space not found", "space_ids") },
+    createKey: async () => { made += 1; throw new Error("not called") },
+  }, { principalId: "prn_me", request: REQUEST, allSpaces: false }), /space not found/u)
+  assert.equal(made, 0)
 })
 
 test("any other refusal of the route is the answer: no key of the person is made", async () => {

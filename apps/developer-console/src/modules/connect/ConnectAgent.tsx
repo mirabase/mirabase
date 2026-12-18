@@ -53,7 +53,7 @@ export function ConnectAgent(props: ConnectAgentProps) {
   const [clientId, setClientId] = useState<ConnectClientId | undefined>(initialClient === "api" ? undefined : initialClient)
   const [chosenMethod, setChosenMethod] = useState<ConnectMethod | undefined>(undefined)
   const [issued, setIssued] = useState<{ readonly key: IssuedForAgent; readonly client: ConnectClient } | undefined>(undefined)
-  const [finished, setFinished] = useState<string | undefined>(undefined)
+  const [finished, setFinished] = useState<IssuedForAgent | undefined>(undefined)
   const [taken, setTaken] = useState<readonly string[]>([])
   const [error, setError] = useState("")
 
@@ -120,7 +120,7 @@ export function ConnectAgent(props: ConnectAgentProps) {
             </>
           )}
           <div className="row">
-            <button type="button" className="button button-primary" onClick={() => { setIssued(undefined); setClientId(undefined); setChosenMethod(undefined); setFinished(issued.key.name) }}>
+            <button type="button" className="button button-primary" onClick={() => { setIssued(undefined); setClientId(undefined); setChosenMethod(undefined); setFinished(issued.key) }}>
               {t("common.done")}
             </button>
             <button type="button" className="button button-quiet" onClick={restart}>{t("connectAgent.another")}</button>
@@ -134,7 +134,7 @@ export function ConnectAgent(props: ConnectAgentProps) {
     <section className="panel stack agent-connect" aria-labelledby={`${id}-title`} data-module="connect" data-client={clientId}>
       {head}
       {finished !== undefined && client === undefined && (
-        <p className="note small" role="status">{t("connectAgent.connected", { name: finished })}</p>
+        <p className="note small" role="status">{t(finished.personal ? "connectAgent.connectedPersonal" : "connectAgent.connected", { name: finished.name })}</p>
       )}
       <ol className="connect-flow">
         <li>
