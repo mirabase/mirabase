@@ -13,6 +13,7 @@
  * answers 404; a console session it does not take, 403 `api_key_required`), the console issues a key to the
  * signed-in person instead (`issueAgentKey`).
  */
+import { agentKeyName, markedAgentKeyName } from "./agents-model.ts"
 import { ApiError, type Api, type Capability, type IssuedKey, type Space } from "./api.ts"
 import { mcpAddress, type ConnectClient, type ConnectMode } from "./connect-clients.ts"
 
@@ -96,16 +97,16 @@ export function agentAddress(apiUrl: string, client: ConnectClient, method: Conn
 }
 
 /**
- * The name a new key is offered under: the client's id and the day, so the Connected agents page tells two agents
- * apart. A name already in use (a key that exists, or one this flow made) is given the next number
- * (`cursor-2026-12-18-2`).
+ * The name a new key is offered under: the agent mark both editions give agent keys (`agentKeyName`), the client's id
+ * and the day, so the Connected agents page recognises the key and tells two agents apart. A name already in use (a
+ * key that exists, or one this flow made) is given the next number (`Agent · cursor · 2026-12-18 (2)`).
  */
 export function suggestKeyName(clientId: string, now: Date, taken: readonly string[] = []): string {
-  const base = `${clientId}-${now.toISOString().slice(0, 10)}`
+  const base = agentKeyName(now.toISOString().slice(0, 10), clientId)
   if (!taken.includes(base)) return base
   let n = 2
-  while (taken.includes(`${base}-${n}`)) n += 1
-  return `${base}-${n}`
+  while (taken.includes(`${base} (${n})`)) n += 1
+  return `${base} (${n})`
 }
 
 /** How many pages of `GET /v2/api-keys` `keyNames` reads at most. */
@@ -174,13 +175,15 @@ export async function issueAgentKey(
   }
   if (request.role === "editor_review") throw new AgentKeysUnavailable("review")
   const now = input.now ?? new Date()
+  // A person's key is an agent's only by its name: it carries the agent mark, so Connected agents lists it.
+  const name = markedAgentKeyName(request.name)
   const issued: IssuedKey = await api.createKey({
     actor_id: input.principalId,
-    name: request.name,
+    name,
     grant_capabilities: ROLE_CAPABILITIES[request.role],
     allowed_space_ids: request.space_ids,
     ...(input.expiresInDays === undefined ? {} : { expires_at: new Date(now.getTime() + input.expiresInDays * 86_400_000).toISOString() }),
   })
   if (issued.token === undefined) throw new Error("The key was created, but its value is not in the response. Revoke it on the API keys page and create another.")
-  return { name: request.name, token: issued.token, keyId: issued.id, personal: true }
+  return { name, token: issued.token, keyId: issued.id, personal: true }
 }

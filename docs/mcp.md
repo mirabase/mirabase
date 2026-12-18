@@ -161,8 +161,8 @@ curl -fsS -X DELETE "$MIRABASE_API_URL/v2/spaces/$SPACE_ID/members/$AGENT_ID" -H
 
 | Access | Capabilities | Role in each Space | Write mode |
 |---|---|---|---|
-| Read only | `knowledge:read` | `viewer` | not applicable |
-| Read and write with review | `knowledge:read`, `knowledge:write`, `memory:candidate` | `editor` | `proposal` |
+| Read-only | `knowledge:read` | `viewer` | not applicable |
+| Writes need review | `knowledge:read`, `knowledge:write`, `memory:candidate` | `editor` | `proposal` |
 | Read and write | `knowledge:read`, `knowledge:write`, `memory:candidate` | `editor` | `direct` |
 | Read, write and confirm memories | `knowledge:read`, `knowledge:write`, `memory:candidate`, `memory:confirm` | `editor` | `direct` |
 

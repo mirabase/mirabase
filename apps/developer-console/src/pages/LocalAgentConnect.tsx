@@ -16,7 +16,7 @@ import { useSpaces } from "../space-store.ts"
  * Mirabase Cloud also offers OAuth, which needs no key here. Nothing is drawn when neither is possible: a self-hosted
  * engine and a key `mirabase web` holds that cannot issue keys (`allowKey` false: `localRole`).
  */
-export function LocalAgentConnect({ api, allowKey, onIssued, initialClient }: AgentConnectProps) {
+export function LocalAgentConnect({ api, allowKey, onIssued, initialClient, heading }: AgentConnectProps) {
   const { spaces, current } = useSpaces(api)
   const mode = connectModeOf(localPage.apiUrl)
   const issue = useCallback(async (request: AgentKeyRequest): Promise<IssuedForAgent> => {
@@ -29,6 +29,7 @@ export function LocalAgentConnect({ api, allowKey, onIssued, initialClient }: Ag
     <ConnectAgent
       apiUrl={localPage.apiUrl} mode={mode} signIn={mode === "cloud"} allowKey={allowKey} spaces={spaces}
       currentSpaceId={current?.id} issue={issue} loadKeyNames={loadKeyNames} onIssued={onIssued} initialClient={initialClient}
+      heading={heading}
     />
   )
 }

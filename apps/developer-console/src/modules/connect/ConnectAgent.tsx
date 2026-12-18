@@ -36,6 +36,8 @@ export type ConnectAgentProps = {
   readonly initialClient?: ConnectClientId | undefined
   /** The account waits for approval: the key exists but is refused until then. */
   readonly awaitingApproval?: boolean | undefined
+  /** `false`: the flow sits under a heading that already says "Connect an agent" (Quickstart's step 4). */
+  readonly heading?: boolean | undefined
 }
 
 const PROMPT_CLIENTS: ReadonlySet<ConnectClientId> = new Set(["claude-code", "codex", "cursor", "vscode", "windsurf", "other"])
@@ -51,7 +53,7 @@ const PROMPT_CLIENTS: ReadonlySet<ConnectClientId> = new Set(["claude-code", "co
  * its next step (copy the prompt, create the key, done); the chosen client and method are outlined.
  */
 export function ConnectAgent(props: ConnectAgentProps) {
-  const { apiUrl, mode, signIn, allowKey, spaces, currentSpaceId, issue, onIssued, initialClient, loadKeyNames, awaitingApproval = false } = props
+  const { apiUrl, mode, signIn, allowKey, spaces, currentSpaceId, issue, onIssued, initialClient, loadKeyNames, awaitingApproval = false, heading = true } = props
   const { t, language } = useI18n()
   const errorText = useErrorText()
   const id = useId()
@@ -98,16 +100,19 @@ export function ConnectAgent(props: ConnectAgentProps) {
     setError("")
   }
 
+  // Under Quickstart's step heading (`heading` false) the flow has no heading of its own, only a label.
+  const labelled = heading ? { "aria-labelledby": `${id}-title` } : { "aria-label": t("connectAgent.title") }
+  const copyFirst = oauthHere && client === undefined && issued === undefined
   const head = (
     <>
-      <div className="agent-connect-head">
-        <h2 id={`${id}-title`} className="section-title">{t("connectAgent.title")}</h2>
-        {oauthHere && client === undefined && issued === undefined && (
-          <CopyButton value={agentPrompt("install", { apiUrl, language })} label={t("connectAgent.copyPrompt")} primary />
-        )}
-      </div>
+      {(heading || copyFirst) && (
+        <div className="agent-connect-head">
+          {heading && <h2 id={`${id}-title`} className="section-title">{t("connectAgent.title")}</h2>}
+          {copyFirst && <CopyButton value={agentPrompt("install", { apiUrl, language })} label={t("connectAgent.copyPrompt")} primary />}
+        </div>
+      )}
       <p className="muted">{t(oauthHere ? "connectAgent.lead" : "connectAgent.leadKey")}</p>
-      {oauthHere && client === undefined && issued === undefined && <p className="small muted">{t("connectAgent.copyPromptHint")}</p>}
+      {copyFirst && <p className="small muted">{t("connectAgent.copyPromptHint")}</p>}
     </>
   )
 
@@ -115,7 +120,7 @@ export function ConnectAgent(props: ConnectAgentProps) {
     const url = agentAddress(apiUrl, issued.client, "key")
     const setup = agentSetup(issued.client.id, { url, token: issued.key.token, name: issued.key.name })
     return (
-      <section className="panel stack agent-connect" aria-labelledby={`${id}-title`}>
+      <section className="panel stack agent-connect" {...labelled}>
         {head}
         <RevealPanel title={t("connectAgent.keyTitle", { name: issued.key.name })}>
           <p className="muted">{t("keys.tokenBody")}</p>
@@ -146,7 +151,7 @@ export function ConnectAgent(props: ConnectAgentProps) {
   }
 
   return (
-    <section className="panel stack agent-connect" aria-labelledby={`${id}-title`} data-module="connect" data-client={clientId}>
+    <section className="panel stack agent-connect" {...labelled} data-module="connect" data-client={clientId}>
       {head}
       {finished !== undefined && client === undefined && (
         <p className="note small" role="status">{t(finished.personal ? "connectAgent.connectedPersonal" : "connectAgent.connected", { name: finished.name })}</p>

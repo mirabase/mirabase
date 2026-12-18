@@ -128,7 +128,7 @@ test("the key path: a suggested name, the current Space, search with many Spaces
   await click(tile(host, /^Claude Code/u))
   await click(byText(host, /^API key/u))
   const name = host.querySelector(".agent-connect-key input:not([type])") as unknown as HTMLInputElement
-  assert.match(name.value, /^claude-code-\d{4}-\d{2}-\d{2}$/u)
+  assert.match(name.value, /^Agent · claude-code · \d{4}-\d{2}-\d{2}$/u)
   assert.ok(host.querySelector(".agent-connect-key input[type='search']"), "nine Spaces: a search field")
   const ticked = [...host.querySelectorAll(".space-pick input:checked")].map((input) => input.parentElement?.textContent)
   assert.deepEqual(ticked, ["Product"])
@@ -144,11 +144,11 @@ test("the key path: a suggested name, the current Space, search with many Spaces
   assert.match(filled(host)[0]?.textContent ?? "", /^Done$/u)
   await click(byText(host, /^Done$/u))
   assert.doesNotMatch(host.textContent ?? "", new RegExp(TOKEN, "u"), "the key is gone once done")
-  assert.match(host.textContent ?? "", /Key created for claude-code-/u)
+  assert.match(host.textContent ?? "", /Key created for Agent · claude-code · /u)
   // The same client again gets the next name, not the same one.
   await click(tile(host, /^Claude Code/u))
   await click(byText(host, /^API key/u))
-  assert.match((host.querySelector(".agent-connect-key input:not([type])") as unknown as HTMLInputElement).value, /-2$/u)
+  assert.match((host.querySelector(".agent-connect-key input:not([type])") as unknown as HTMLInputElement).value, / \(2\)$/u)
 })
 
 test("the key form waits for the Spaces and the names in use, then offers a name no key has", async () => {
@@ -162,11 +162,11 @@ test("the key form waits for the Spaces and the names in use, then offers a name
   assert.ok(host.querySelector(".page-pending"))
   assert.equal(reads, 1)
   const today = new Date().toISOString().slice(0, 10)
-  await act(async () => { release([`codex-${today}`]) })
+  await act(async () => { release([`Agent · codex · ${today}`]) })
   assert.equal(host.querySelector("form.agent-connect-key"), null, "the Spaces are still being read")
   await act(async () => { root?.render(withLanguage("en", createElement(ConnectAgent, cloudProps([], { loadKeyNames })))) })
   const name = host.querySelector(".agent-connect-key input:not([type])") as unknown as HTMLInputElement
-  assert.equal(name.value, `codex-${today}-2`)
+  assert.equal(name.value, `Agent · codex · ${today} (2)`)
   assert.equal(reads, 1, "the names are read once")
 })
 
@@ -175,7 +175,7 @@ test("a Codex key: the setup names a variable after the agent", async () => {
   await click(tile(host, /^Codex/u))
   await click(byText(host, /^API key/u))
   await act(async () => { (host.querySelector("form.agent-connect-key") as unknown as HTMLFormElement).requestSubmit() })
-  assert.match(host.textContent ?? "", /--bearer-token-env-var MIRABASE_KEY_CODEX_\d{4}_\d{2}_\d{2}/u)
+  assert.match(host.textContent ?? "", /--bearer-token-env-var MIRABASE_KEY_AGENT_CODEX_\d{4}_\d{2}_\d{2}/u)
 })
 
 test("Connect another agent starts over at the client, with nothing chosen", async () => {
@@ -194,11 +194,11 @@ test("an engine that cannot make a console key's writes wait for review: the cho
   const host = await mount(cloudProps([], { issue: async () => { throw new AgentKeysUnavailable("review") } }))
   await click(tile(host, /^Cursor/u))
   await click(byText(host, /^API key/u))
-  const review = [...host.querySelectorAll(".agent-connect-key input[type='radio']")].find((input) => /with review/u.test(input.parentElement?.textContent ?? "")) as unknown as HTMLInputElement
+  const review = [...host.querySelectorAll(".agent-connect-key input[type='radio']")].find((input) => /Writes need review/u.test(input.parentElement?.textContent ?? "")) as unknown as HTMLInputElement
   await act(async () => { review.click() })
   await act(async () => { (host.querySelector("form.agent-connect-key") as unknown as HTMLFormElement).requestSubmit() })
   assert.match(host.textContent ?? "", /cannot make the writes of a console key wait for review/u)
-  assert.ok(![...host.querySelectorAll(".agent-connect-key label")].some((label) => /with review/u.test(label.textContent ?? "")))
+  assert.ok(![...host.querySelectorAll(".agent-connect-key label")].some((label) => /Writes need review/u.test(label.textContent ?? "")))
 })
 
 test("Chinese: the steps and the method names", async () => {
