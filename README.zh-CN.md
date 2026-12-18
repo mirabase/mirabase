@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mirabase 是面向 AI Agent 的开源上下文系统，提供让 Agent 获得更好 Context 所需的一切。** Context Compiler 从版本化文件、知识库和长期记忆中，为每个任务编译一份带引用、符合 token 预算的上下文包，为多 Agent 协作提供全局默契。Claude Code、Codex 和其他客户端通过 MCP 或 REST API 共享同一个 Space，按各自的权限读写资料。
+**Mirabase 是面向 AI Agent 的开源上下文系统，提供让 Agent 获得更好 Context 所需的一切。** Context Compiler 从版本化文件、知识库和长期记忆中，为每个任务编译一份带引用、符合 token 预算的上下文包，并在整个 Agent 网络中保持一致。Claude Code、Codex 和其他客户端通过 MCP 或 REST API 共享同一个 Space，按各自的权限读写资料。
 
-**输入 token 减少 82%，准确率达到全量上下文的 96%。** 在 Claude Haiku 作答的 1,540 道非对抗 [LoCoMo](#基准评测) 题目上，Mirabase 上下文包每题平均输入 token 减少 82%（5,510 对 31,299），准确率达到全量上下文的 96%（82.92% 对 86.10%）。在留出的项目问题集上，上下文包用 8,829 个 token 答对全部 22 题，前 20 段落检索用 18,856 个 token 答对 18 题。在 EverOS 评测框架的 LoCoMo 测试中，Mirabase 得分 82.21%，高于 EverMemOS 论文报告的 MemOS（80.76%）和 Mem0（64.20%）。
+**输入 token 减少 82%，准确率达到全量上下文的 96%。** 在 Claude Haiku 作答的 1,540 道非对抗 [LoCoMo](#基准评测) 题目上，Mirabase 上下文包每题平均输入 token 减少 82%（5,510 对 31,299），准确率达到全量上下文的 96%（82.92% 对 86.10%）。在留出的合成项目问题集上，上下文包共用 8,829 个 token 答对全部 22 题，前 20 段落检索用 18,856 个 token 答对 18 题。在 EverOS 评测框架的 LoCoMo 测试中，Mirabase（v1 API，由 Mirabase 运行）得分 82.21%，高于 EverMemOS 论文（arXiv 2601.02163，表 1）报告的 MemOS（80.76%）和 Mem0（64.20%）。
 
 [本机运行](#在单个容器中运行) · [接入 Agent](#接入-agent-或代码) · [自托管部署](#部署) · [查看基准评测](docs/benchmarks.md)
 
@@ -113,8 +113,8 @@
 
 **统一的 Context 层，与源头绑定。** Mirabase 把文件、知识、记忆建在同一份数据上，文件变化后，记忆会在后台更新（需接入语言模型），Claude Code、Codex 和其他 MCP 客户端读写同一个 Space。切换 Agent 或交接工作时，接手的 Agent 从同一份文件、知识和记忆开始。没有这一层时，文件、检索索引、记忆库与各 Agent 笔记彼此孤立：源文件更新后，派生记忆不更新，同一网络内的 Agent 按冲突事实各自行动。
 
-- **文件系统。** 每次写入都会生成不可变版本，支持差异对比、版本回退和分支协作；Agent 通过 REST 或 MCP 写入文件和对话。
-- **知识库。** Mirabase 解析文件的每个版本（包括表格），建立全文检索与语义检索索引，写入后即可检索。
+- **文件系统。** 每次改动都会生成不可变版本，支持差异对比、版本回退和分支协作；Agent 通过 REST 或 MCP 写入文件和对话。
+- **知识库。** 写入 main 的文本在下一次请求时即可按词检索；随后后台任务解析文件的每个版本（包括表格），建立全文检索与语义检索索引。
 - **长期记忆。** 每条从文件和对话中提取的记忆都引用来源版本和原句，并随文件改动而更新；被替换的事实保留在历史记录中。直接写入的记忆也可以附带来源。
 - **Context Compiler。** 一次调用即可在任务的 token 预算内返回带引用的段落和记忆：在 1,540 道 LoCoMo 题目上，输入 token 比全量上下文减少 82%，准确率达到全量上下文的 96%（[基准评测](#基准评测)）。
 
@@ -170,7 +170,7 @@ Agent 会为你的 MCP 客户端创建独立的限权密钥。重启客户端或
 npx @mirabase/migrate mem0 memories.json           # 全部记忆，按用户或 Agent 归属
 npx @mirabase/migrate zep thread.json edges.json   # 对话及其时间，以及仍然成立的事实
 npx @mirabase/migrate letta agent.af               # 记忆块存为文件，另有对话和归档段落
-npx @mirabase/migrate hindsight bank.zip           # 每份文档的原文，按 bank 归属
+npx @mirabase/migrate hindsight bank.zip           # 每份文档的原文，按 bank 归属（--facts：改为把其中的事实导入为记忆）
 ```
 
 **迁入 Mirabase 后：** 导入的文档和对话成为版本化文件，从中提取的每条记忆都引用所依据的文件版本和原句，并随文件修改而更新。需要 Node.js 22 或更高版本。参见[各来源保留的内容与恢复导入的方法](integrations/migrate/)，或查看[文档](https://mirabase.io/zh/developers/integrations)。
@@ -181,7 +181,7 @@ npx @mirabase/migrate hindsight bank.zip           # 每份文档的原文，按
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-安装脚本将当前发布版本下载到 `./mirabase`，拉取已发布的引擎镜像并启动入门环境：引擎、数据库和一个小型嵌入模型。它不使用 `sudo`。安装结束前会询问由哪个模型回答问题和提取记忆（shell 中的提供商密钥、Ollama，或暂不选择），也可以稍后接入；按语义检索从一开始就可用。想先看脚本内容，可以打开 [`scripts/install.sh`](scripts/install.sh)。
+安装脚本将当前发布版本下载到 `./mirabase`，拉取已发布的引擎镜像并启动入门环境：引擎、数据库和一个小型嵌入模型。它不使用 `sudo`。安装结束前会询问由哪个模型回答问题和提取记忆（shell 中的提供商密钥、Ollama、用于演示的替身，或暂不选择），也可以稍后接入；文件、版本、按语义检索和上下文包从一开始就可用。想先看脚本内容，可以打开 [`scripts/install.sh`](scripts/install.sh)。
 
 安装结束后会输出接下来要运行的命令。这些命令把 API URL 和密钥加载到当前 shell，然后运行演示程序（写入、编辑、版本差异和检索）：
 
@@ -212,7 +212,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 > [!IMPORTANT]
 > **不接入语言模型，可以使用哪些功能？** 入门环境（由 Agent 配置或由安装脚本安装）支持文件存储、版本管理、本地语义检索（自带小型嵌入模型）和上下文包。导出模型服务商的密钥或启动 Ollama，再运行 `./scripts/setup-models.sh`，即可启用记忆提取和带引用的回答（见下方的**配置模型（提取记忆和回答需要）**）；配置前，回答请求返回 `503 answer_not_configured`。
 >
-> **从本地验证到生产部署。** 快速入门栈默认绑定 `127.0.0.1`，用于本地验证。用于生产环境时，执行 `./scripts/self-host.sh up` 即可一键启动带自动 TLS、自动生成的机密配置、向量索引与对象存储的完整生产服务栈（见[部署](#部署)）。`env` 命令给出的 `MIRABASE_API_KEY` 是根密钥：切勿交给任何 Agent，也不要在这个 shell 里启动编码 Agent。
+> **从本地验证到生产部署。** 快速入门栈默认绑定 `127.0.0.1`，用于本地验证；它的数据库密码是固定的，请勿导入真实数据。用于生产环境时，执行 `./scripts/self-host.sh up` 即可一键启动带自动 TLS、自动生成的机密配置、向量索引与对象存储的完整生产服务栈（见[部署](#部署)）。`env` 命令给出的 `MIRABASE_API_KEY` 是根密钥：切勿交给任何 Agent，也不要在这个 shell 里启动编码 Agent。
 
 ### 在单个容器中运行
 
@@ -542,7 +542,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | 跟随更完整的演练 | [docs/walkthrough.md](docs/walkthrough.md)：写入文件、安全地编辑、查看历史、在分支上工作、检索、提问 |
 | 部署到自己的基础设施 | [自托管](docs/self-hosting.md) |
 | 从 Mem0、Zep、Letta 或 Hindsight 迁移 | [每个来源一条命令](#migrate)，使用 [@mirabase/migrate](integrations/migrate/)：导入磁盘上的导出文件，保留记忆、对话和文档原文 |
-| 在 Mirabase Cloud 与自己的服务器之间迁移 | 代码可以原样使用；文件通过 Space 导出和导入迁移，目标部署用自己的模型从文件重建记忆（[迁移范围](docs/editions.md#moving-data-between-deployments)） |
+| 在 Mirabase Cloud 与自己的服务器之间迁移 | 代码可以原样使用；每个文件的最新版本通过 Space 导出和导入迁移，目标部署用自己的模型从这些文件重建记忆；历史版本、审核记录和遗忘操作留在源部署（[迁移范围](docs/editions.md#moving-data-between-deployments)） |
 
 ## 工作原理
 
@@ -573,7 +573,7 @@ Agent 按路径写入文件。每次变更都会生成一个不可变版本，�
 
 <details><summary>短片内容</summary>
 
-在短片中，知识地图（入门环境、单机服务栈、Helm chart 和云部署模板默认开启）按主题归类 Space 中的事实（需接入对话模型），把提到相同人物和公司的文件关联起来，标出一份重复文件和一份已被取代的合同，并且不用模型就对表格的一列求和。
+在短片中，知识地图（Mirabase Cloud、单容器、入门环境、单机服务栈、Helm chart 和云部署模板均默认开启）借助对话模型按主题归类 Space 中的事实（主题功能由 `./scripts/setup-models.sh` 开启），把提到相同人物和公司的文件关联起来，标出一份重复文件和一份已被取代的合同，并且不用模型就对表格的一列求和。
 
 </details>
 
@@ -665,7 +665,7 @@ Mirabase 以源文件为准，版本、检索段落和记忆都由它派生，�
 
 ## 基准评测
 
-Mirabase 用更少的 token 给 Agent 提供任务所需的内容。在 1,540 道 LoCoMo 题目上，它的上下文包将每题平均输入从 31,299 个 token 降至 5,510 个，减少 82%，准确率达到全量上下文的 96%。在留出的项目问题集上，上下文包用 8,829 个 token 答对全部 22 题，前 20 段落检索用 18,856 个 token 答对 18 题。每项结果的设置与方法说明见 [docs/benchmarks.md](docs/benchmarks.md)。
+Mirabase 用更少的 token 给 Agent 提供任务所需的内容。在 1,540 道 LoCoMo 题目上，它的上下文包将每题平均输入从 31,299 个 token 降至 5,510 个，减少 82%，准确率达到全量上下文的 96%。在留出的合成项目问题集上，上下文包共用 8,829 个 token 答对全部 22 题，前 20 段落检索用 18,856 个 token 答对 18 题。每项结果的设置与方法说明见 [docs/benchmarks.md](docs/benchmarks.md)。
 
 ### Mirabase 在 LoCoMo 上能节省多少输入 token？
 
@@ -701,11 +701,11 @@ Mirabase 用更少的 token 给 Agent 提供任务所需的内容。在 1,540 �
 
 ## 部署
 
-**自托管要单独安装数据库和向量索引吗？** 不需要。Docker 方案会启动所需的全部服务，云部署模板在你的自有云账号中创建这些服务，Mirabase Cloud 的存储由服务方管理。
+**自托管要单独安装数据库和向量索引吗？** 使用 Docker、云部署模板或 Mirabase Cloud 时不需要。Docker 方案会启动所需的全部服务；云部署模板在你的自有云账号中创建托管数据库，未添加向量索引时向量也存放在其中；Mirabase Cloud 的存储由服务方管理。在 Kubernetes 上需要接入你自己的数据库。
 
 | 部署方式 | 主数据库 | 向量检索 | 文件原件 |
 | --- | --- | --- | --- |
-| [单容器](#在单个容器中运行)或 [Compose 入门环境](compose.quickstart.yml) | 本机自带 | 引擎读取主数据库中的向量做精确检索，无需独立向量索引 | 本地数据卷 |
+| [单容器](#在单个容器中运行)或 [Compose 入门环境](compose.quickstart.yml) | 本机自带 | 引擎对主数据库中的向量做精确稠密检索，默认每个检索范围不超过 50,000 个分块；更大规模的部署可加装向量索引 | 本地数据卷 |
 | [完整单机 Compose](docker-compose.yml) | 本机容器 | 同机向量索引容器 | 同机对象存储 |
 | [自有云账号部署](docs/self-hosting.md#aws) | 模板创建托管数据库 | 默认使用主数据库中的向量，也可通过 `VectorIndexUrl` 接入已有的向量索引 | 对象存储 |
 | [Kubernetes](docs/self-hosting.md#kubernetes) | 自备 | 默认自备向量索引，精简配置使用主数据库 | 对象存储或持久卷 |
@@ -745,7 +745,7 @@ mirabase web --open
 | 适用场景 | 试用和开发 | 团队与内部应用的单机生产部署 | 有平台团队的企业 | 希望部署在自有云账号的团队 |
 | 运行组件 | 引擎、数据库和一个小型嵌入模型，原件存本地卷，检索在库内完成 | 引擎、数据库、向量索引、对象存储、可选 TLS 代理 | API 和 worker 副本，接入自有的托管数据库和存储 | 托管容器服务、托管数据库、对象存储、负载均衡器 |
 | 启动方式 | [一条命令，或从克隆的仓库执行三条命令](#快速开始) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine)（或依次执行 `init`、`docker compose up -d --wait`、`docker compose run --rm -T bootstrap`） | [创建两个 Secret，再执行 `helm install`](docs/self-hosting.md#kubernetes) | [部署堆栈，再运行三项一次性任务](docs/self-hosting.md#aws) |
-| 模型 | 本地小型嵌入模型，回答模型用 `./scripts/setup-models.sh` 选定 | 本地小型嵌入模型，对话模型用 `./scripts/self-host.sh models` 添加 | 在 `config` 中填写的端点，用于语义检索和记忆；部署后即可按词检索 | 以堆栈参数填写的端点，用于语义检索和记忆；部署后即可按词检索 |
+| 模型 | 本地小型嵌入模型，回答模型用 `./scripts/setup-models.sh` 选定 | 本地小型嵌入模型，对话模型用 `./scripts/self-host.sh models` 添加 | 在 `config` 中填写的端点，用于语义检索和记忆；也可用 chart 自带的嵌入模型（`embeddings.enabled=true`）做语义检索；部署后即可按词检索 | 以堆栈参数填写的端点，用于语义检索和记忆；部署后即可按词检索 |
 | 扩展方式 | 单进程，每个检索范围支持约 50,000 个分块的稠密检索，超出后转为文本检索 | 单机，可按负载增加 worker 进程 | API 与 worker 独立扩缩容 | 配置 `VectorIndexUrl` 时与 Kubernetes 相同，未配置时与入门环境相同（每个范围约 50,000 个分块的稠密检索） |
 | 指南 | [入门环境](docs/self-hosting.md#starter) | [Docker Compose](docs/self-hosting.md#docker-compose-one-machine) | [Kubernetes](docs/self-hosting.md#kubernetes) | [自有云账号](docs/self-hosting.md#aws) |
 
@@ -770,7 +770,7 @@ Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式�
 
 - 除非你指定其他地址，SDK、CLI 和 MCP 安装器都会连接 `https://api.mirabase.io`。
 - **自托管不设配额。** 除非你自己设置，自托管部署不限制存储量和每月写入次数，引擎也不发送使用遥测数据。自托管版与托管版的差异见 [docs/editions.md](docs/editions.md)。
-- 代码可以原样在两者之间迁移。文件通过 Space 导出和导入迁移，目标部署用自己的模型从文件重建记忆（[迁移范围](docs/editions.md#moving-data-between-deployments)）。
+- 代码可以原样在两者之间迁移。每个文件的最新版本通过 Space 导出和导入迁移，目标部署用自己的模型从这些文件重建记忆；历史版本、审核记录和遗忘操作留在源部署（[迁移范围](docs/editions.md#moving-data-between-deployments)）。
 
 </details>
 

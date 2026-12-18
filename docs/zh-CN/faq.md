@@ -32,7 +32,7 @@ Mirabase 提供为 Agent 准备更好上下文所需的一切：一个开源的�
 
 ### 可以自托管 Mirabase 吗？
 
-可以，有四种方式，使用同一个镜像和同一套迁移：用于试用的入门环境、单机上的 Docker Compose、使用 Helm chart 的 Kubernetes，以及 AWS 模板。自托管部署没有存储或每月写入配额，除非你自行设置。见[自托管](../self-hosting.md)。
+可以，有四种方式，使用同一个镜像和同一套迁移：用于试用的入门环境、单机上的 Docker Compose、使用 Helm chart 的 Kubernetes，以及在你自有云账号中部署的云模板。自托管部署没有存储或每月写入配额，除非你自行设置。见[自托管](../self-hosting.md)。
 
 ### 试用需要准备什么？
 
@@ -40,11 +40,11 @@ Git 和带 Compose 的 Docker，6 GiB 内存和 12 GB 可用磁盘空间。不�
 
 ### Mirabase 需要模型 API Key 吗？
 
-运行不需要。存储、版本管理和检索文件都不依赖它。在入门环境和单机部署上，检索使用小型本地嵌入模型按语义排序；Helm chart 和 AWS 模板在你填写嵌入端点之前按词匹配排序。提取记忆和生成回答需要对话模型，系统不会替你选定：接入之前，回答返回 `503 answer_not_configured`，也不会产生记忆。接入方法：导出一个服务商的 Key 或运行 Ollama，然后运行 `./scripts/setup-models.sh`。想在没有模型的情况下查看完整流程，可以用 `./scripts/setup-models.sh --provider stand-in` 接入一个原样引用句子的替身，它不是语言模型。见[配置](../configuration.md#models)。
+运行不需要。存储、版本管理和检索文件都不依赖它。在入门环境和单机部署上，检索使用小型本地嵌入模型按语义排序；Helm chart 和云部署模板在你填写嵌入端点之前按词匹配排序。提取记忆和生成回答需要对话模型，系统不会替你选定：接入之前，回答返回 `503 answer_not_configured`，也不会产生记忆。接入方法：导出一个服务商的 Key 或运行 Ollama，然后运行 `./scripts/setup-models.sh`。想在没有模型的情况下查看完整流程，可以用 `./scripts/setup-models.sh --provider stand-in` 接入一个原样引用句子的替身，它不是语言模型。见[配置](../configuration.md#models)。
 
 ### Mirabase 由哪些组件构成？
 
-一个引擎进程（Node.js），提供 API、MCP 服务器并执行后台任务；PostgreSQL 保存文件、版本、分块、记忆和任务队列。原始文件存放在对象存储或本地目录中，稠密向量存放在向量索引中，入门环境则存放在 PostgreSQL 中。没有独立的消息中间件。见[架构](../architecture.md)。
+一个引擎进程（Node.js），提供 API、MCP 服务器并执行后台任务；主数据库保存文件、版本、分块、记忆和任务队列。原始文件存放在对象存储或本地目录中，稠密向量存放在向量索引中，入门环境则存放在主数据库中。没有独立的消息中间件。见[架构](../architecture.md)。
 
 ### 引擎会发送遥测数据吗？
 
@@ -76,9 +76,9 @@ TypeScript（`@mirabase/sdk`）、Python（`mirabase`）和 Go，另有一个可
 
 TypeScript：Vercel AI SDK、LangChain.js、LangGraph.js、OpenAI Agents SDK 和 Mastra。Python：LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、CrewAI 和 Google ADK（尚未发布到 PyPI）。见[框架集成](integrations.md)。
 
-### 可以从 Mem0、Zep 或 Letta 迁移过来吗？
+### 可以从 Mem0、Zep、Letta 或 Hindsight 迁移过来吗？
 
-可以。[`@mirabase/migrate`](../../integrations/migrate/) 导入你从这些服务导出的记忆和对话。它读取你磁盘上的 JSON 文件，不调用对方的服务；不加 `--apply` 时只打印导入计划，不写入任何内容。
+可以，每个来源一条命令。[`@mirabase/migrate`](../../integrations/migrate/) 导入你从这些服务导出的记忆、对话和文档。它读取你磁盘上的导出文件，从不调用对方的服务；不加 `--apply` 时只打印导入计划，不写入任何内容。
 
 ### Agent 可以存储哪些类型的文件？
 
@@ -96,4 +96,4 @@ Agent 按路径写入文件，每次写入都保留一个版本。Mirabase 解�
 
 ### Mirabase 可以用于生产环境吗？
 
-**可以。** Mirabase 引擎已在 Mirabase Cloud 生产环境及日活数十万至百万级的多 Agent 业务场景中全天候稳定运行。引擎内置租户级数据库行级安全隔离（Force RLS）、Agent 级限权密钥与目录边界、条件写入（`If-Match`）、24 小时幂等键重放、后台索引期间零中断版本切换，以及保留 365 天的审计日志。版本演进与兼容性承诺详见[版本与兼容性](../versioning.md)。
+**可以。** Mirabase Cloud 在生产环境中运行这一引擎；Mirabase 之外的团队，包括日活数十万的消费级 AI 平台，也已在多 Agent 工作流中运行它。引擎在每张租户表上强制启用行级安全（Force RLS），为每个 Agent 提供限权密钥和目录边界，支持条件写入（`If-Match`）和 24 小时内重放写入的幂等键；新版本建立索引期间，检索继续读取文件的上一个版本；治理与访问审计日志保留 365 天。版本为 0.x 期间，弃用与兼容规则见[版本与兼容性](../versioning.md)。

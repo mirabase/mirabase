@@ -122,8 +122,8 @@ Afterwards:
   ([docs/configuration.md](docs/configuration.md#models)). Never ask the user to paste a key into the conversation.
   Always pass `-f compose.quickstart.yml` to Compose: without it, Compose uses `docker-compose.yml`, which is a
   different deployment.
-- The starter runs on `127.0.0.1` for local evaluation; keep it there. For production, with automatic TLS, generated
-  secrets, a vector index and an object store, run `./scripts/self-host.sh up` (docs/self-hosting.md).
+- The starter is for local evaluation on `127.0.0.1`, with evaluation data; keep it there. For real data, with automatic
+  TLS, generated secrets, a vector index and an object store, run `./scripts/self-host.sh up` (docs/self-hosting.md).
 - `docker compose -f compose.quickstart.yml down` stops the starter and keeps its data;
   `docker compose -f compose.quickstart.yml down -v` deletes the data and the key too.
 
