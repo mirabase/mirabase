@@ -143,9 +143,8 @@ export async function chargeSpaceUsage(
       [tenantId, spaceId, metric, amount, limit],
     )
   if (charged.rows.length === 0) throw quotaExceeded("Space", metric)
-  // Each counted write charges a fixed number of tokens (`REQUEST_CHARGES.write` in `billing/pricing.ts`) in the same
-  // transaction as the count: a rollback also undoes the charge, and an insufficient balance fails the whole write with
-  // 402, with no credit. Storage is not charged here: the billing port is told how much this write added
+  // Each counted write is charged through the billing port (`chargeWrites`) in the same transaction as the count: a
+  // rollback also undoes the charge, and an insufficient balance fails the whole write with 402, with no credit. Storage is not charged here: the billing port is told how much this write added
   // (`assertStorageGrowthCovered`) and may refuse it; what stored bytes cost over time is the billing code's own.
   if (prepaid && metric === "writes") await requireHostedPorts("prepaid tokens (MIRABASE_DEVELOPER_BILLING)").billing.chargeWrites(tx, tenantId, amount, spaceId)
   if (prepaid && metric === "storage_bytes" && amount > 0) await requireHostedPorts("prepaid tokens (MIRABASE_DEVELOPER_BILLING)").billing.assertStorageGrowthCovered(tx, tenantId, amount)
