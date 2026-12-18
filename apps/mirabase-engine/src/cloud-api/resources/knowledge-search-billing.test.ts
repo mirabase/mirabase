@@ -10,6 +10,7 @@ import { knowledgeSemanticItems } from "./knowledge-search.js"
 
 // A semantic search over knowledge items embeds the query before the flat search charge is taken, so with prepaid tokens
 // an account with nothing to spend is refused before any work: nothing else on the request or the engine is touched.
+// The request is validated first, so a malformed one is 422 whatever the balance.
 
 const INPUT = { spaceId: "col_1", query: "budget", types: ["passage"] as const, limit: 5, budget: 1_000 }
 
@@ -36,4 +37,12 @@ test("an account that can spend goes on to the search", async () => {
   // The search itself then reads the request, which this context does not have: the check ran first and let it through.
   await expect(knowledgeSemanticItems(context, untouched, {} as AuthContext, INPUT)).rejects.toThrow()
   expect(checked).toBe(1)
+})
+
+test("a malformed request is refused with 422 before the balance is checked", async () => {
+  let checked = 0
+  const context = contextWith({ requireSpendable: async () => { checked += 1 } })
+  await expect(knowledgeSemanticItems(context, untouched, {} as AuthContext, { ...INPUT, query: "   " }))
+    .rejects.toMatchObject({ code: "validation_error", status: 422 })
+  expect(checked).toBe(0)
 })

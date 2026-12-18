@@ -45,11 +45,12 @@ export async function knowledgeSemanticItems(
   input: { readonly spaceId: string; readonly query: string; readonly types: readonly SearchItem["type"][]; readonly limit: number; readonly budget: number },
 ): Promise<Response> {
   if (input.types.includes("attention")) throw new EngineError("validation_error", 422, "query does not apply to type=attention", "type")
-  // A semantic search embeds the query before the flat charge is taken: with prepaid tokens, an account with nothing to
-  // spend is refused first. Without prepaid tokens there is no handle and nothing changes.
-  await context.get("billing")?.requireSpendable()
   const raw = { query: input.query, space_ids: [input.spaceId], limit: Math.min(SEARCH_LIMIT, Math.max(input.limit * 2, 10)) }
   const search = parseCloudInput(DeveloperSearchRequestSchema, raw)
+  // A semantic search embeds the query before the flat charge is taken: with prepaid tokens, an account with nothing to
+  // spend is refused before any work (a malformed request is still 422, not 402). Without prepaid tokens there is no
+  // handle and nothing changes.
+  await context.get("billing")?.requireSpendable()
   const retryKey = billableReadRetryKey(context, auth, "search", raw)
   const lease = await waitForDeveloperRetrievalLease(engine.env, auth, context.req.raw.signal, context.get("developerPlanLimits"))
   let found: ReturnType<typeof DeveloperSearchResponseSchema.parse>

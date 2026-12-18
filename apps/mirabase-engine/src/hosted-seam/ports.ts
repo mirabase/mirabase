@@ -39,6 +39,11 @@ export type IndexedTextRecord = {
   readonly versionId: string
   /** The version's document text, counted with the context tokenizer (`adapters/context-tokenizer.ts`). */
   readonly textTokens: number
+  /**
+   * The target version of an explicit reprocess (a `reprocess_requests` row) reuses nothing and reports no carried
+   * text, even when its text is unchanged: the text really is embedded again. A meter that waives reprocesses checks
+   * `reprocess_requests` itself.
+   */
   readonly carried: CarriedIndexText
 }
 
@@ -179,7 +184,8 @@ export type HostedPorts = {
     /**
      * Index metering: inside the commit that puts a version's chunks in the index (the index stage, `ingest/stage-index.ts`),
      * records the text tokens it indexed and how many of them were carried over from versions already in the index.
-     * A throw rolls the commit back and the job is retried.
+     * A throw rolls the commit back and the job is retried. It is called for every account's index commits while
+     * `MIRABASE_DEVELOPER_BILLING=on`, whatever the plan: the port decides whether the account's plan is metered.
      */
     readonly recordIndexedText: (tx: Transaction, input: IndexedTextRecord) => Promise<void>
     readonly assertKeyMayIssueKeys: (q: Queryable, tenant: string, keyId: string) => Promise<void>

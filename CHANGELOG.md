@@ -34,7 +34,8 @@ Template for each release. Keep the headings in this order and leave out the emp
     identical bytes), as an `IndexedTextRecord` with a `CarriedIndexText`. A throw rolls the commit back and the job
     is retried.
   - `RequestBilling.requireSpendable()`: refuses a request with 402 `balance_insufficient` before billable work when
-    the account has nothing to spend. A knowledge search with a query calls it before embedding the query.
+    the account has nothing to spend. A knowledge search with a query calls it after validating the request (a
+    malformed one is still 422) and before embedding the query.
   - `HostedExtension.llmsTxtBilling`: the extension that installs the billing routes can supply its own `/llms.txt`
     section on prepaid tokens in place of the generic one.
   - `useHostedPortsForTest(ports)`: swaps the installed ports for one test and returns the function that restores
@@ -43,7 +44,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 ### Changed
 
 - Hosted seam: `billing.assertStorageGrowthCovered(tx, tenant, addedBytes)` receives the bytes the write added instead
-  of the account's limits, so the port decides from the growth itself.
+  of the account's limits, so the port decides from the growth itself. It is called only on a metered plan, only when
+  the write added bytes, and inside the write: a refusal rolls the usage counter back.
 
 ### Security
 
