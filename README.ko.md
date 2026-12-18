@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mirabase는 AI 에이전트를 위한 오픈 소스 컨텍스트 시스템입니다. 에이전트에게 더 나은 컨텍스트를 제공하는 데 필요한 모든 것을 갖추고 있습니다.** Context Compiler는 버전 관리되는 파일, 검색 가능한 지식, 장기 메모리를 작업마다 출처가 달린 컨텍스트 팩 하나로 토큰 예산 안에서 만들고, 에이전트 네트워크 전체에서 일관되게 유지합니다. Claude Code, Codex 등의 클라이언트는 MCP 또는 REST API로 하나의 Space를 공유하며, 각자 자신의 권한을 가집니다.
+**Mirabase는 AI 에이전트를 위한 오픈 소스 컨텍스트 시스템입니다. 에이전트에게 더 나은 컨텍스트를 제공하는 데 필요한 모든 것을 갖추고 있습니다.** Context Compiler는 버전 관리되는 파일, 검색 가능한 지식, 장기 메모리를 작업마다 출처가 달린 컨텍스트 팩 하나로 토큰 예산 안에서 만들고, 에이전트 네트워크 전체에서 일관되게 유지합니다. Claude Code, Codex, Cursor 등의 MCP 클라이언트는 하나의 Space를 공유하고, 애플리케이션은 REST API나 TypeScript, Python, Go SDK로 접근하며, 각자 자신의 권한을 가집니다. Mirabase는 Apache-2.0 라이선스입니다. 직접 호스팅하거나, 같은 엔진과 API로 운영되는 [Mirabase Cloud](https://mirabase.io)를 사용할 수 있습니다.
 
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Mirabase가 전하는 메리 크리스마스" width="360"></a></p>
 
@@ -234,7 +234,7 @@ docker logs -f mirabase                                               # "Mirabas
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
 
-이 예시는 올인원 이미지 `0.11.3`을 사용합니다. 이미지를 게시하는 릴리스는 릴리스 노트에 그 사실("All-in-one image")을 밝히며, 그때 이 줄도 그 버전으로 바뀝니다.
+이 예시는 올인원 이미지 `0.11.3`을 사용합니다. Docker Hub의 올인원 이미지 중 가장 최신이며, 엔진의 더 새로운 릴리스는 [릴리스 페이지](https://github.com/mirabase/mirabase/releases/latest)에 있습니다. 이미지를 게시하는 릴리스는 릴리스 노트에 그 사실("All-in-one image")을 밝히며, 그때 이 줄도 그 버전으로 바뀝니다.
 
 첫 시작 때 임베딩 모델(610 MiB)이 볼륨에 내려받아집니다. 데모는 `/demo/launch.md`를 쓰고 수정하며, 4단계에서 수정된 버전과 "We ship the Quokka release on Monday."를 보여 줍니다. 언어 모델을 연결하면 메모리와 답변 단계도 실행됩니다.
 
@@ -553,7 +553,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | 더 긴 단계별 안내 따라 하기 | [docs/walkthrough.md](docs/walkthrough.md): 파일 작성, 안전한 수정, 이력 조회, 브랜치 작업, 검색, 질문 |
 | 직접 운영하는 인프라에서 실행하기 | [셀프 호스팅](docs/self-hosting.md) |
 | Mem0, Zep, Letta, Hindsight에서 옮겨 오기 | [@mirabase/migrate](integrations/migrate/)로 [원본마다 명령 하나](#migrate). 디스크에 있는 내보내기 파일을 가져오고 메모리, 대화, 원본 문서를 보존합니다 |
-| Mirabase Cloud와 내 서버 사이에서 옮기기 | 코드는 그대로 옮겨집니다. 각 파일의 최신 버전은 Space 내보내기와 가져오기로 옮기며, 대상 쪽이 자체 모델로 그로부터 메모리를 다시 구축합니다. 이전 버전, 검토, 잊기는 원래 쪽에 남습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments)) |
+| Mirabase Cloud와 내 서버 사이에서 옮기기 | 코드는 그대로 옮겨집니다. 각 파일의 최신 버전은 Space 내보내기와 가져오기로 옮기며, 대상 쪽이 자체 모델로 그로부터 메모리를 다시 구축합니다([옮겨지는 것과 남는 것](docs/editions.md#moving-data-between-deployments)) |
 
 ## 동작 방식
 
@@ -652,7 +652,7 @@ Mirabase는 원본 파일을 기준으로 삼고 그로부터 버전, 검색 구
 
 <details><summary>클라이언트별 차이</summary>
 
-`npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness(0.11.5부터)의 설정을 씁니다. Claude Code는 플러그인의 훅을 기본으로 실행하고, `assign --codex`(아래)는 Codex 체크아웃에 같은 훅을 넣어 주므로 인계, 편집 리스, 대화 저장이 둘 다에서 작동합니다. 훅이 없으면 Codex는 MCP로 연결해 `AGENTS.md`의 한 섹션을 읽습니다. Cursor와 그 밖의 MCP 전용 클라이언트는 대화 저장, 인계, 편집 리스 없이 전체 도구를 사용합니다.
+`npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness(0.11.5부터)의 설정을 씁니다. Claude Code는 플러그인의 훅을 기본으로 실행하고, `assign --codex`(아래)는 Codex 체크아웃에 같은 훅을 넣어 주므로 인계, 편집 리스, 대화 저장이 둘 다에서 작동합니다. 훅이 없으면 Codex는 MCP로 연결해 `AGENTS.md`의 한 섹션을 읽습니다. Cursor와 그 밖의 MCP 클라이언트는 파일, 검색, 메모리, 컨텍스트 팩을 위한 전체 도구를 사용합니다. Claude Code와 Codex의 훅은 여기에 대화 저장, 인계, 편집 리스를 더합니다.
 
 `mirabase-team init`은 역할(lead, worker, reviewer, reader)마다 에이전트를 하나씩 만들고, 각각 자체 키와 표시 이름을 가집니다. worker는 다른 에이전트의 파일을 제안을 통해 변경하고, reader는 읽기만 합니다. `assign --codex`는 Codex 체크아웃에 같은 훅을 설정합니다. 인계 기록과 편집 임대가 작동하고, 대화도 Claude Code처럼 Space에 저장됩니다. 명령은 [mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)에 있습니다.
 
@@ -674,6 +674,7 @@ Mirabase는 원본 파일을 기준으로 삼고 그로부터 버전, 검색 구
 
 </details>
 
+<a id="benchmarks"></a>
 ## 벤치마크
 
 Mirabase는 작업에 필요한 것을 더 적은 토큰으로 에이전트에게 줍니다. LoCoMo 질문 1,540개에서 컨텍스트 팩은 전체 대화보다 입력 토큰을 82% 적게 썼고(질문당 31,299개 대신 5,510개) 전체 컨텍스트 정확도의 96%를 유지했습니다. 합성 프로젝트 홀드아웃 질문 세트에서는 컨텍스트 팩이 총 8,829 토큰으로 22문항 중 22문항을 맞혔고, 상위 20개 구절 검색은 18,856 토큰으로 22문항 중 18문항을 맞혔습니다. 모든 결과의 설정과 방법론: [docs/benchmarks.md](docs/benchmarks.md).
@@ -696,11 +697,11 @@ Mirabase는 작업에 필요한 것을 더 적은 토큰으로 에이전트에�
 | Mirabase 컨텍스트 팩, 질문당 호출 한 번 | 22 / 22 | 8,829 |
 | 기본 검색(상위 20개 구절) | 18 / 22 | 18,856 |
 
-**지식 층을 켜면 컨텍스트 팩은 토큰을 18% 더 줄였고 여전히 22문항 중 22문항을 맞혔습니다.** 설정: Mirabase가 2026-12-02에 이 저장소의 빌드로 실행했습니다. Claude Haiku 5.5가 추출, 답변, 채점을 맡았고, 임베딩과 리랭킹은 단어 기반 대체물이었으며, 평가 코드는 이 저장소에 포함되지 않습니다. 관련 파일을 통째로 읽는 방식은 파일 목록을 미리 알아야 하고 22번이 아닌 52번의 호출이 필요했으며, 역시 22문항 중 22문항을 더 적은 토큰으로 맞혔습니다([자세히](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
+**지식 층을 켜면 컨텍스트 팩은 토큰을 18% 더 줄였고 여전히 22문항 중 22문항을 맞혔습니다.** 임베딩과 리랭킹이 단어 기반 대체물이었는데도 컨텍스트 팩은 22문항 중 22문항을 맞혔습니다. 설정: Mirabase가 2026-12-02에 이 저장소의 빌드로 실행했고, Claude Haiku 5.5가 추출, 답변, 채점을 맡았습니다([설정과 방법론](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)). 관련 파일을 통째로 읽는 방식도 22문항 중 22문항을 맞혔지만(6,717 토큰), 에이전트가 어떤 파일을 열어야 하는지 미리 알 때만 쓸 수 있고, 컨텍스트 팩이 22번 호출할 때 52번 호출했습니다.
 
-### LoCoMo에서 MemOS, Mem0과의 정확도 비교
+### LoCoMo에서 Mirabase의 정확도는 MemOS, Mem0과 비교해 어떤가요?
 
-같은 평가 프레임워크와 같은 답변 모델에서 Mirabase는 82.21%를 기록해 MemOS(80.76%)와 Mem0(64.20%)를 앞섰습니다.
+EverOS 평가 프레임워크의 LoCoMo 1,540문항에서 모든 시스템에 같은 답변 모델을 사용했을 때, Mirabase(v1 API, Mirabase가 실행)는 82.21%를 기록해 EverMemOS 논문(arXiv 2601.02163, 표 1)이 보고한 MemOS의 80.76%와 Mem0의 64.20%를 앞섰습니다.
 
 | 시스템(LoCoMo, 1,540문항) | 정확도 | 실행 주체 |
 | --- | --- | --- |
@@ -708,13 +709,22 @@ Mirabase는 작업에 필요한 것을 더 적은 토큰으로 에이전트에�
 | MemOS | 80.76% | EverMemOS 논문(arXiv 2601.02163, 표 1) |
 | Mem0 | 64.20% | EverMemOS 논문(arXiv 2601.02163, 표 1) |
 
-세 시스템 모두 EverOS 평가 프레임워크에서 동일한 답변 모델인 gpt-4.1-mini로 실행되었으며, gpt-4o-mini로 채점되었습니다(MemOS와 Mem0은 논문에 보고된 대로 추가 채점 모델 두 개와 평균을 냈습니다). Mirabase는 이 저장소의 `/v2` API가 아니라 구버전 v1 API에서 실행했습니다. LoCoMo에는 홀드아웃 분할이 없습니다([방법론 참고 사항](docs/benchmarks.md#locomo-everos-framework)).
+세 시스템 모두 EverOS 평가 프레임워크에서 동일한 답변 모델인 gpt-4.1-mini로 실행되었으며, gpt-4o-mini로 채점되었습니다(MemOS와 Mem0은 논문에 보고된 대로 추가 채점 모델 두 개와 평균을 냈습니다). Mirabase의 점수는 이 저장소 `/v2` API의 이전 세대인 v1 API에서 나온 것입니다. LoCoMo에는 홀드아웃 분할이 없습니다([방법론 참고 사항](docs/benchmarks.md#locomo-everos-framework)).
 
+<a id="faq"></a>
 ## 자주 묻는 질문
 
 ### Mirabase는 Mem0, Zep, Letta, Hindsight와 무엇이 다른가요?
 
-Mirabase는 메모리와 함께 그 출처도 보관합니다. 하나의 Apache-2.0 엔진에 버전 관리되는 파일, 지식 베이스, 장기 메모리, Context Compiler가 들어 있어, 추출된 각 메모리는 근거가 된 파일 버전과 문장을 인용하고 파일이 바뀌면 그에 맞춰 바뀝니다. [mirabase.io/compare의 비교](https://mirabase.io/compare)는 파일과 메모리에 관한 일곱 가지 기능을 각 벤더의 공개 문서와 대조해 확인합니다(2026-11-26 기준). 경로 기반 파일 접근, 버전 기록과 롤백, 메모리 출처, 버전과 구절 수준의 출처, 원본 변경 전파, 되돌릴 수 있는 삭제, 범위가 지정된 권한입니다. Mirabase는 일곱 가지 모두 "Yes"이고, Hindsight는 세 가지, Zep은 두 가지, Letta는 한 가지, Mem0은 0가지입니다. 일대일 비교: Mirabase와 [Mem0](https://mirabase.io/compare/mem0), [Zep](https://mirabase.io/compare/zep), [Letta](https://mirabase.io/compare/letta), [Hindsight](https://mirabase.io/compare/hindsight).
+Mirabase는 메모리와 함께 그 출처도 보관합니다. 하나의 Apache-2.0 엔진에 버전 관리되는 파일, 지식 베이스, 장기 메모리, Context Compiler가 들어 있어, 추출된 각 메모리는 근거가 된 파일 버전과 문장을 인용하고 파일이 바뀌면 그에 맞춰 바뀝니다. [mirabase.io/compare의 비교](https://mirabase.io/compare)는 파일과 메모리에 관한 일곱 가지 기능을 각 벤더의 공개 문서와 대조해 확인합니다(2026-11-26 기준). 경로 기반 파일 접근, 버전 기록과 롤백, 메모리 출처, 버전과 구절 수준의 출처, 원본 변경 전파, 되돌릴 수 있는 삭제, 범위가 지정된 권한입니다. Mirabase는 일곱 가지 모두 "Yes"입니다.
+
+| 시스템 | "Yes"로 표시된 기능 | 일대일 비교 |
+| --- | --- | --- |
+| **Mirabase** | **7 / 7** | [전체 비교](https://mirabase.io/compare) |
+| Hindsight | 3 / 7 | [Mirabase와 Hindsight](https://mirabase.io/compare/hindsight) |
+| Zep | 2 / 7 | [Mirabase와 Zep](https://mirabase.io/compare/zep) |
+| Letta | 1 / 7 | [Mirabase와 Letta](https://mirabase.io/compare/letta) |
+| Mem0 | 0 / 7 | [Mirabase와 Mem0](https://mirabase.io/compare/mem0) |
 
 ### Mem0, Zep, Letta, Hindsight의 데이터를 가져올 수 있나요?
 
@@ -738,10 +748,11 @@ Mirabase는 오픈 소스 엔진이고, Mirabase Cloud는 같은 엔진과 API�
 
 ### 어떤 에이전트와 프레임워크에서 쓸 수 있나요?
 
-MCP 클라이언트와 HTTP 클라이언트라면 무엇이든 쓸 수 있습니다. `npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness의 설정을 작성합니다. TypeScript, Python, Go SDK와 LangChain, LangGraph, LlamaIndex, CrewAI, Mastra, OpenAI Agents SDK, Vercel AI SDK 연동도 있습니다([연동](#연동)).
+MCP 클라이언트와 HTTP 클라이언트라면 무엇이든 쓸 수 있습니다. `npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness의 설정을 작성합니다. TypeScript, Python, Go SDK와 LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, OpenAI Agents SDK, Vercel AI SDK 연동도 있습니다([연동](#연동)).
 
 더 많은 답변: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
 
+<a id="deploy"></a>
 ## 배포
 
 **데이터베이스나 벡터 인덱스를 설치해야 하나요?** Docker, 클라우드 템플릿, Mirabase Cloud에서는 필요 없습니다. 두 Docker 구성은 필요한 서비스를 직접 시작합니다. 클라우드 템플릿은 자체 클라우드 계정에 관리형 데이터베이스를 만들고, 벡터 인덱스를 추가하지 않는 한 벡터도 그 안에 저장합니다. [Mirabase Cloud](docs/editions.md)는 스토리지를 대신 관리합니다. Kubernetes에서는 직접 준비한 데이터베이스를 연결합니다.
@@ -815,10 +826,11 @@ Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에�
 
 - SDK, CLI, MCP 설치 스크립트는 다른 주소를 지정하지 않으면 `https://api.mirabase.io`에 연결합니다.
 - **셀프 호스팅에는 할당량이 없습니다.** 셀프 호스팅 배포에는 직접 정하지 않는 한 스토리지나 월간 쓰기 할당량이 없고, 엔진은 사용 텔레메트리를 보내지 않습니다. 셀프 호스팅과 호스팅 서비스의 차이는 [docs/editions.md](docs/editions.md)에 있습니다.
-- 코드는 둘 사이에서 그대로 옮겨집니다. 각 파일의 최신 버전은 Space 내보내기와 가져오기로 옮겨지며, 대상 쪽이 자체 모델로 그로부터 메모리를 다시 구축합니다. 이전 버전, 검토, 잊기는 원래 쪽에 남습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments)).
+- 코드는 둘 사이에서 그대로 옮겨집니다. 각 파일의 최신 버전은 Space 내보내기와 가져오기로 옮겨지며, 대상 쪽이 자체 모델로 그로부터 메모리를 다시 구축합니다([옮겨지는 것과 남는 것](docs/editions.md#moving-data-between-deployments)).
 
 </details>
 
+<a id="integrations"></a>
 ## 연동
 
 **어떤 도구와 프레임워크가 Mirabase에 연결되나요?** 코딩 에이전트는 MCP로 연결하고, 애플리케이션은 TypeScript, Python, Go SDK를 쓰며, CLI는 Space를 마운트하고 동기화하고, 어댑터는 TypeScript와 Python의 에이전트 프레임워크를 지원합니다.
@@ -878,7 +890,7 @@ Pull Request를 환영합니다. [CONTRIBUTING.md](CONTRIBUTING.md)부터 읽어
 
 <details><summary>기여를 검토하는 방식과 시작하는 방법</summary>
 
-풀 리퀘스트를 환영합니다. 승인된 풀 리퀘스트는 메인테이너가 반영하고, 기여자를 공동 작성자로 기록한 뒤 `landed` 레이블을 붙여 닫습니다([main에 반영되는 방식](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). [CONTRIBUTING.md](CONTRIBUTING.md)에서 [도움이 가장 필요한 곳](CONTRIBUTING.md#where-help-is-most-wanted), 받지 않는 변경, 설정 방법, 실행할 테스트, 변경 검토 방식을 확인하세요. [triage.md](docs/community/triage.md)에는 이슈와 풀 리퀘스트에 얼마나 빨리 답하는지 나와 있습니다. Claude Code나 Codex를 쓴다면 [AGENTS.md](AGENTS.md)를 읽습니다. 만들고 싶은 것을 말하면 이 저장소의 구조, 명령, 규칙을 바탕으로 작업을 시작합니다.
+승인된 풀 리퀘스트는 모두 `main`에 반영되며, 해당 커밋의 `Co-authored-by` 줄에 기여자가 기록되고 다음 버전의 릴리스 노트에도 실립니다. 그 뒤 풀 리퀘스트에는 `landed` 레이블이 붙고 해당 커밋 링크와 함께 닫힙니다([main에 반영되는 방식](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). [CONTRIBUTING.md](CONTRIBUTING.md)에서 [도움이 가장 필요한 곳](CONTRIBUTING.md#where-help-is-most-wanted), 받지 않는 변경, 설정 방법, 실행할 테스트, 변경 검토 방식을 확인하세요. [triage.md](docs/community/triage.md)에는 이슈와 풀 리퀘스트에 얼마나 빨리 답하는지 나와 있습니다. Claude Code나 Codex를 쓴다면 [AGENTS.md](AGENTS.md)를 읽습니다. 만들고 싶은 것을 말하면 이 저장소의 구조, 명령, 규칙을 바탕으로 작업을 시작합니다.
 
 </details>
 

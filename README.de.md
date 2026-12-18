@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten: alles, was du brauchst, um deinen Agenten besseren Kontext zu geben.** Sein Context Compiler macht aus versionierten Dateien, durchsuchbarem Wissen und Langzeitgedächtnis pro Aufgabe ein Kontextpaket mit Quellenangaben, innerhalb eines Token-Budgets und stimmig über dein ganzes Agenten-Netzwerk. Claude Code, Codex und andere Clients teilen sich einen Space über MCP oder die REST-API, jeder mit eigenen Berechtigungen.
+**Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten: alles, was du brauchst, um deinen Agenten besseren Kontext zu geben.** Sein Context Compiler macht aus versionierten Dateien, durchsuchbarem Wissen und Langzeitgedächtnis pro Aufgabe ein Kontextpaket mit Quellenangaben, innerhalb eines Token-Budgets und stimmig über dein ganzes Agenten-Netzwerk. Claude Code, Codex, Cursor und jeder andere MCP-Client teilen sich einen Space, und Anwendungen erreichen ihn über die REST-API oder die SDKs für TypeScript, Python und Go, jeder mit eigenen Berechtigungen. Mirabase steht unter Apache-2.0: Betreibe es selbst oder nutze [Mirabase Cloud](https://mirabase.io), das dieselbe Engine und dieselbe API ausführt.
 
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Frohe Weihnachten von Mirabase" width="360"></a></p>
 
@@ -238,7 +238,7 @@ docker logs -f mirabase                                               # auf "Mir
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
 
-Dieses Beispiel verwendet das All-in-one-Image `0.11.3`. Ein Release, das das Image veröffentlicht, sagt es in seinen Release Notes („All-in-one image“), und diese Zeile wechselt dann auf seine Version.
+Dieses Beispiel verwendet das All-in-one-Image `0.11.3`, das neueste auf Docker Hub; neuere Engine-Releases stehen auf der [Release-Seite](https://github.com/mirabase/mirabase/releases/latest). Ein Release, das das Image veröffentlicht, sagt es in seinen Release Notes („All-in-one image“), und diese Zeile wechselt dann auf seine Version.
 
 Beim ersten Start wird das Embedding-Modell (610 MiB) in das Volume heruntergeladen. Die Demo schreibt und bearbeitet `/demo/launch.md`; in Schritt 4 erscheinen die bearbeitete Version und „We ship the Quokka release on Monday.“ Binde ein Sprachmodell an, damit auch die Schritte für Erinnerungen und Antworten laufen.
 
@@ -558,7 +558,7 @@ Die Request-Bodys unterscheiden sich je nach Operation: Die Suche nimmt `query`,
 | Einer längeren Schritt-für-Schritt-Anleitung folgen | [docs/walkthrough.md](docs/walkthrough.md): eine Datei schreiben, sie sicher bearbeiten, ihre Historie lesen, auf einem Branch arbeiten, suchen, eine Frage stellen |
 | Mirabase auf eigener Infrastruktur betreiben | [Self-Hosting](docs/self-hosting.md) |
 | Von Mem0, Zep, Letta oder Hindsight umziehen | [Ein Befehl pro Quelle](#migrate) mit [@mirabase/migrate](integrations/migrate/): Er importiert den Export auf deiner Festplatte und behält Erinnerungen, Gespräche und Originaldokumente |
-| Zwischen Mirabase Cloud und dem eigenen Server umziehen | Code zieht unverändert um; die neueste Version jeder Datei zieht per Space-Export und -Import um, und das Ziel baut daraus mit seinen eigenen Modellen die Erinnerungen neu auf; frühere Versionen, Prüfungen und Vergessen bleiben in der Quelle ([was umzieht](docs/editions.md#moving-data-between-deployments)) |
+| Zwischen Mirabase Cloud und dem eigenen Server umziehen | Code zieht unverändert um; die neueste Version jeder Datei zieht per Space-Export und -Import um, und das Ziel baut daraus mit seinen eigenen Modellen die Erinnerungen neu auf ([was umzieht und was bleibt](docs/editions.md#moving-data-between-deployments)) |
 
 ## Funktionsweise
 
@@ -657,7 +657,7 @@ Informationen zum Lebenszyklus einer Erinnerung vom Schreiben bis zum Vergessen,
 
 <details><summary>Unterschiede zwischen Clients</summary>
 
-`npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop und DeepSeek Harness (ab 0.11.5). Claude Code führt die Hooks des Plugins standardmäßig aus, und `assign --codex` (unten) gibt einem Codex-Checkout dieselben Hooks, sodass Übergaben, Bearbeitungs-Leases und das Speichern von Gesprächen in beiden funktionieren. Ohne die Hooks verbindet sich Codex über MCP und liest einen Abschnitt in `AGENTS.md`; Cursor und andere reine MCP-Clients erhalten den vollen Tool-Satz, ohne Speichern von Gesprächen, Übergaben oder Bearbeitungs-Leases.
+`npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop und DeepSeek Harness (ab 0.11.5). Claude Code führt die Hooks des Plugins standardmäßig aus, und `assign --codex` (unten) gibt einem Codex-Checkout dieselben Hooks, sodass Übergaben, Bearbeitungs-Leases und das Speichern von Gesprächen in beiden funktionieren. Ohne die Hooks verbindet sich Codex über MCP und liest einen Abschnitt in `AGENTS.md`. Cursor und andere MCP-Clients erhalten den vollen Tool-Satz für Dateien, Suche, Gedächtnis und Kontextpakete; die Hooks in Claude Code und Codex ergänzen das Speichern von Gesprächen, Übergaben und Bearbeitungs-Leases.
 
 `mirabase-team init` legt pro Rolle (lead, worker, reviewer, reader) einen Agenten an, jeden mit eigenem Schlüssel und Anzeigenamen; der worker ändert Dateien anderer Agenten über Vorschläge, und der reader liest nur. `assign --codex` gibt einem Codex-Checkout dieselben Hooks: Seine Übergaben und Bearbeitungs-Leases funktionieren, und seine Gespräche werden wie bei Claude Code im Space gespeichert. Die Befehle stehen in [mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project).
 
@@ -701,11 +701,11 @@ Bei 22 zurückgehaltenen Fragen zu einem synthetischen Projektkorpus beantwortet
 | Mirabase-Kontextpaket, ein Aufruf pro Frage | 22 / 22 | 8.829 |
 | Standardsuche (die 20 besten Passagen) | 18 / 22 | 18.856 |
 
-**Mit aktivierter Wissensschicht brauchten die Kontextpakete weitere 18% weniger Tokens und beantworteten weiterhin 22 von 22.** Aufbau: Mirabase hat den Test am 2026-12-02 mit einem Build dieses Repositorys ausgeführt; Claude Haiku 5.5 extrahiert, antwortet und bewertet; Embeddings und Reranking waren wortbasierte Platzhalter; der Evaluationscode ist nicht Teil dieses Repositorys. Das vollständige Lesen der relevanten Dateien setzt voraus, dass die Dateiliste vorab bekannt ist, und brauchte 52 statt 22 Aufrufe; es beantwortete ebenfalls 22 von 22, mit weniger Tokens ([Details](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
+**Mit aktivierter Wissensschicht brauchten die Kontextpakete weitere 18% weniger Tokens und beantworteten weiterhin 22 von 22.** Die Kontextpakete erreichten 22 von 22, obwohl Embeddings und Reranking nur wortbasierte Platzhalter waren. Aufbau: Mirabase hat den Test am 2026-12-02 mit einem Build dieses Repositorys ausgeführt; Claude Haiku 5.5 extrahiert, antwortet und bewertet ([Einstellungen und Methodik](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)). Das vollständige Lesen der relevanten Dateien beantwortete ebenfalls 22 von 22 (6.717 Tokens), funktioniert aber nur, wenn der Agent vorab weiß, welche Dateien er öffnen muss, und brauchte 52 Aufrufe, wo die Kontextpakete 22 brauchten.
 
-### Genauigkeit im Vergleich zu MemOS und Mem0 auf LoCoMo
+### Wie genau ist Mirabase auf LoCoMo im Vergleich zu MemOS und Mem0?
 
-Im selben Evaluierungs-Framework und mit demselben antwortenden Modell erreichte Mirabase 82,21% und lag damit vor MemOS (80,76%) und Mem0 (64,20%).
+Im Evaluations-Framework EverOS, auf 1.540 LoCoMo-Fragen und mit demselben Antwortmodell für jedes System, erreichte Mirabase (v1-API, von Mirabase ausgeführt) 82,21% und lag damit über den 80,76% für MemOS und den 64,20% für Mem0, die das EverMemOS-Paper (arXiv 2601.02163, Tabelle 1) angibt.
 
 | System (LoCoMo, 1.540 Fragen) | Genauigkeit | Ausgeführt von |
 | --- | --- | --- |
@@ -713,13 +713,22 @@ Im selben Evaluierungs-Framework und mit demselben antwortenden Modell erreichte
 | MemOS | 80,76% | EverMemOS-Paper (arXiv 2601.02163, Tabelle 1) |
 | Mem0 | 64,20% | EverMemOS-Paper (arXiv 2601.02163, Tabelle 1) |
 
-Alle drei liefen im Evaluations-Framework EverOS mit demselben Antwortmodell, gpt-4.1-mini, und wurden von gpt-4o-mini bewertet (bei MemOS und Mem0 gemittelt mit zwei weiteren Bewertungsmodellen, wie im Paper angegeben). Mirabase lief auf der älteren v1-API, nicht auf der `/v2`-API in diesem Repository. LoCoMo hat keinen Held-out-Split ([Hinweise zur Methodik](docs/benchmarks.md#locomo-everos-framework)).
+Alle drei liefen im Evaluations-Framework EverOS mit demselben Antwortmodell, gpt-4.1-mini, und wurden von gpt-4o-mini bewertet (bei MemOS und Mem0 gemittelt mit zwei weiteren Bewertungsmodellen, wie im Paper angegeben). Der Mirabase-Wert stammt von der v1-API, der Generation vor der `/v2`-API in diesem Repository. LoCoMo hat keinen Held-out-Split ([Hinweise zur Methodik](docs/benchmarks.md#locomo-everos-framework)).
 
+<a id="faq"></a>
 ## Häufige Fragen
 
 ### Worin unterscheidet sich Mirabase von Mem0, Zep, Letta und Hindsight?
 
-Mirabase bewahrt neben der Erinnerung auch die Quelle: Eine Apache-2.0-Engine enthält versionierte Dateien, eine Wissensbasis, ein Langzeitgedächtnis und den Context Compiler, sodass jede extrahierte Erinnerung die Dateiversion und den Satz nennt, aus dem sie stammt, und der Datei folgt, wenn sie sich ändert. Der [Vergleich auf mirabase.io/compare](https://mirabase.io/compare) prüft sieben Datei- und Gedächtnisfähigkeiten anhand der öffentlichen Dokumentation jedes Anbieters (Stand 2026-11-26): pfadbasierter Dateizugriff, Versionsverlauf und Rollback, Herkunft von Erinnerungen, Herkunft auf Versions- und Passagenebene, Weitergabe von Quelländerungen, Vergessen mit Rückgängig-Funktion und eingegrenzte Berechtigungen. Mirabase ist bei allen sieben mit „Ja“ markiert; Hindsight bei drei, Zep bei zwei, Letta bei einer und Mem0 bei keiner. Im direkten Vergleich: Mirabase und [Mem0](https://mirabase.io/compare/mem0), [Zep](https://mirabase.io/compare/zep), [Letta](https://mirabase.io/compare/letta) und [Hindsight](https://mirabase.io/compare/hindsight).
+Mirabase bewahrt neben der Erinnerung auch die Quelle: Eine Apache-2.0-Engine enthält versionierte Dateien, eine Wissensbasis, ein Langzeitgedächtnis und den Context Compiler, sodass jede extrahierte Erinnerung die Dateiversion und den Satz nennt, aus dem sie stammt, und der Datei folgt, wenn sie sich ändert. Der [Vergleich auf mirabase.io/compare](https://mirabase.io/compare) prüft sieben Datei- und Gedächtnisfähigkeiten anhand der öffentlichen Dokumentation jedes Anbieters (Stand 2026-11-26): pfadbasierter Dateizugriff, Versionsverlauf und Rollback, Herkunft von Erinnerungen, Herkunft auf Versions- und Passagenebene, Weitergabe von Quelländerungen, Vergessen mit Rückgängig-Funktion und eingegrenzte Berechtigungen. Mirabase ist bei allen sieben mit „Ja“ markiert.
+
+| System | Mit „Ja“ markierte Fähigkeiten | Im direkten Vergleich |
+| --- | --- | --- |
+| **Mirabase** | **7 / 7** | [Gesamter Vergleich](https://mirabase.io/compare) |
+| Hindsight | 3 / 7 | [Mirabase und Hindsight](https://mirabase.io/compare/hindsight) |
+| Zep | 2 / 7 | [Mirabase und Zep](https://mirabase.io/compare/zep) |
+| Letta | 1 / 7 | [Mirabase und Letta](https://mirabase.io/compare/letta) |
+| Mem0 | 0 / 7 | [Mirabase und Mem0](https://mirabase.io/compare/mem0) |
 
 ### Kann ich meine Daten aus Mem0, Zep, Letta oder Hindsight mitbringen?
 
@@ -743,10 +752,11 @@ Mirabase ist die quelloffene Engine; Mirabase Cloud ist der gehostete Dienst unt
 
 ### Welche Agenten und Frameworks funktionieren mit Mirabase?
 
-Jeder MCP-Client und jeder HTTP-Client. `npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop und DeepSeek Harness; dazu kommen SDKs für TypeScript, Python und Go sowie Integrationen für LangChain, LangGraph, LlamaIndex, CrewAI, Mastra, das OpenAI Agents SDK und das Vercel AI SDK ([Integrationen](#integrationen)).
+Jeder MCP-Client und jeder HTTP-Client. `npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop und DeepSeek Harness; dazu kommen SDKs für TypeScript, Python und Go sowie Integrationen für LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, das OpenAI Agents SDK und das Vercel AI SDK ([Integrationen](#integrationen)).
 
 Weitere Antworten: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
 
+<a id="deploy"></a>
 ## Deployment
 
 **Muss ich eine Datenbank oder einen Vektorindex installieren?** Nicht mit Docker, der Cloud-Vorlage oder Mirabase Cloud. Beide Docker-Varianten starten die Dienste, die sie brauchen; die Cloud-Vorlage legt in deinem eigenen Cloud-Konto eine verwaltete Datenbank an und speichert die Vektoren darin, solange du keinen Vektorindex hinzufügst; [Mirabase Cloud](docs/editions.md) verwaltet den Speicher für dich. Auf Kubernetes bindest du deine eigene Datenbank an.
@@ -820,10 +830,11 @@ Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mir
 
 - Die SDKs, die CLI und der MCP-Installer verbinden sich mit `https://api.mirabase.io`, solange du keine andere Adresse angibst.
 - **Keine Kontingente beim Self-Hosting.** Ein selbst gehostetes Deployment hat kein Speicher- und kein monatliches Schreibkontingent, solange du keines festlegst, und die Engine sendet keine Nutzungstelemetrie. Die Unterschiede zwischen Self-Hosting und dem gehosteten Dienst beschreibt [docs/editions.md](docs/editions.md).
-- Code zieht unverändert zwischen beiden um. Die neueste Version jeder Datei zieht per Space-Export und -Import um, und das Ziel baut daraus mit seinen eigenen Modellen die Erinnerungen neu auf; frühere Versionen, Prüfungen und Vergessen bleiben in der Quelle ([was umzieht](docs/editions.md#moving-data-between-deployments)).
+- Code zieht unverändert zwischen beiden um. Die neueste Version jeder Datei zieht per Space-Export und -Import um, und das Ziel baut daraus mit seinen eigenen Modellen die Erinnerungen neu auf ([was umzieht und was bleibt](docs/editions.md#moving-data-between-deployments)).
 
 </details>
 
+<a id="integrations"></a>
 ## Integrationen
 
 **Welche Tools und Frameworks lassen sich mit Mirabase verbinden?** Coding-Agenten verbinden sich über MCP, Anwendungen nutzen das SDK für TypeScript, Python oder Go, die CLI bindet einen Space ein und synchronisiert ihn, und Adapter decken Agenten-Frameworks in TypeScript und Python ab.
@@ -883,7 +894,7 @@ Pull Requests sind willkommen: Beginne mit [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <details><summary>Wie Beiträge geprüft werden und wo du anfangen kannst</summary>
 
-Pull Requests sind willkommen. Ein Maintainer übernimmt jeden genehmigten Pull Request, nennt dich als Co-Autor und schließt ihn mit dem Label `landed` ([wie er auf main gelangt](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). In [CONTRIBUTING.md](CONTRIBUTING.md) findest du, [wo Hilfe am meisten gebraucht wird](CONTRIBUTING.md#where-help-is-most-wanted), was wir nicht annehmen, die Einrichtung, auszuführende Tests und den Review-Ablauf; [triage.md](docs/community/triage.md) sagt, wie schnell Issues und Pull Requests eine Antwort bekommen. Wenn du Claude Code oder Codex nutzt, liest es [AGENTS.md](AGENTS.md): Sag ihm, was du bauen willst, und es beginnt mit dem Aufbau, den Befehlen und den Regeln dieses Repositorys.
+Jeder genehmigte Pull Request landet auf `main`, in einem Commit, der dich mit einer `Co-authored-by`-Zeile nennt, und die Release Notes der nächsten Version führen dich auf; der Pull Request erhält dann das Label `landed` und wird mit einem Link auf diesen Commit geschlossen ([wie er auf main gelangt](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). In [CONTRIBUTING.md](CONTRIBUTING.md) findest du, [wo Hilfe am meisten gebraucht wird](CONTRIBUTING.md#where-help-is-most-wanted), was wir nicht annehmen, die Einrichtung, auszuführende Tests und den Review-Ablauf; [triage.md](docs/community/triage.md) sagt, wie schnell Issues und Pull Requests eine Antwort bekommen. Wenn du Claude Code oder Codex nutzt, liest es [AGENTS.md](AGENTS.md): Sag ihm, was du bauen willst, und es beginnt mit dem Aufbau, den Befehlen und den Regeln dieses Repositorys.
 
 </details>
 

@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mirabase は AI エージェントのためのオープンソースのコンテキストシステムです。エージェントにより良いコンテキストを与えるために必要なすべてを備えています。** Context Compiler は、バージョン管理されたファイル、検索可能なナレッジ、長期メモリから、タスクごとに出典付きのコンテキストパックを 1 つ、トークン予算内で生成し、エージェントのネットワーク全体で一貫させます。Claude Code、Codex などのクライアントは MCP または REST API で 1 つの Space を共有し、それぞれが自分の権限を持ちます。
+**Mirabase は AI エージェントのためのオープンソースのコンテキストシステムです。エージェントにより良いコンテキストを与えるために必要なすべてを備えています。** Context Compiler は、バージョン管理されたファイル、検索可能なナレッジ、長期メモリから、タスクごとに出典付きのコンテキストパックを 1 つ、トークン予算内で生成し、エージェントのネットワーク全体で一貫させます。Claude Code、Codex、Cursor などの MCP クライアントは 1 つの Space を共有し、アプリケーションは REST API または TypeScript、Python、Go の SDK からアクセスします。それぞれが自分の権限を持ちます。Mirabase のライセンスは Apache-2.0 です。セルフホストすることも、同じエンジンと API で動く [Mirabase Cloud](https://mirabase.io) を使うこともできます。
 
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Mirabase からメリークリスマス" width="360"></a></p>
 
@@ -236,7 +236,7 @@ docker logs -f mirabase                                               # "Mirabas
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
 
-この例ではオールインワンイメージ `0.11.3` を使います。イメージを公開するリリースはリリースノートにその旨（「All-in-one image」）を記載し、そのときこの行はそのバージョンに更新されます。
+この例ではオールインワンイメージ `0.11.3` を使います。Docker Hub にあるオールインワンイメージではこれが最新で、エンジンのより新しいリリースは[リリースページ](https://github.com/mirabase/mirabase/releases/latest)にあります。イメージを公開するリリースはリリースノートにその旨（「All-in-one image」）を記載し、そのときこの行はそのバージョンに更新されます。
 
 初回起動時に埋め込みモデル（610 MiB）がボリュームにダウンロードされます。デモは `/demo/launch.md` を書き込んで編集し、ステップ 4 で編集後のバージョンと「We ship the Quokka release on Monday.」を表示します。言語モデルを接続すると、メモリと回答のステップも実行されます。
 
@@ -426,7 +426,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
     - [バージョン管理されたファイル](#1-バージョン管理されたファイル)
     - [抽出されたナレッジ](#2-抽出されたナレッジ)
     - [来歴付きメモリ](#3-来歴付きメモリ)
-    - [Context Compiler](#Context Compiler)
+    - [Context Compiler](#context-compiler)
     - [なぜファイル中心なのか](#なぜファイル中心なのか)
   - [複数のエージェントで Space を共有する](#複数のエージェントで-space-を共有する)
   - [Mirabase を選ぶ理由](#mirabase-を選ぶ理由)
@@ -556,7 +556,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | より詳しいウォークスルーをたどる | [docs/walkthrough.md](docs/walkthrough.md)：ファイルの書き込み、安全な編集、履歴の参照、ブランチでの作業、検索、質問 |
 | 自分のインフラで動かす | [セルフホスティング](docs/self-hosting.md) |
 | Mem0、Zep、Letta、Hindsight から移行する | [@mirabase/migrate](integrations/migrate/) による[移行元ごとにコマンド 1 つ](#migrate)。ディスク上のエクスポートをインポートし、メモリ、会話、元のドキュメントを保持します |
-| Mirabase Cloud と自分のサーバーの間で移行する | コードはそのまま移せます。各ファイルの最新バージョンを Space のエクスポートとインポートで移し、移行先が自分のモデルでそこからメモリを再構築します。以前のバージョン、レビュー、忘却は移行元に残ります（[移行されるもの](docs/editions.md#moving-data-between-deployments)） |
+| Mirabase Cloud と自分のサーバーの間で移行する | コードはそのまま移せます。各ファイルの最新バージョンを Space のエクスポートとインポートで移し、移行先が自分のモデルでそこからメモリを再構築します（[移行されるものと残るもの](docs/editions.md#moving-data-between-deployments)） |
 
 ## 仕組み
 
@@ -655,7 +655,7 @@ Mirabase はソースファイルを正として扱い、そこからバージ�
 
 <details><summary>クライアントごとの違い</summary>
 
-`npx @mirabase/mcp install` は Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness（0.11.5 以降）の設定を書き込みます。Claude Code はプラグインのフックをデフォルトで実行し、`assign --codex`（下記）で Codex のチェックアウトにも同じフックを入れられるため、引き継ぎ、編集リース、会話の保存が両方で使えます。フックがない場合、Codex は MCP で接続し `AGENTS.md` のセクションを読みます。Cursor など MCP のみのクライアントは、会話の保存、引き継ぎ、編集リースなしで、すべてのツールを使えます。
+`npx @mirabase/mcp install` は Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness（0.11.5 以降）の設定を書き込みます。Claude Code はプラグインのフックをデフォルトで実行し、`assign --codex`（下記）で Codex のチェックアウトにも同じフックを入れられるため、引き継ぎ、編集リース、会話の保存が両方で使えます。フックがない場合、Codex は MCP で接続し `AGENTS.md` のセクションを読みます。Cursor などの MCP クライアントは、ファイル、検索、メモリ、コンテキストパックのすべてのツールを使えます。Claude Code と Codex のフックは、そこに会話の保存、引き継ぎ、編集リースを加えます。
 
 `mirabase-team init` はロール（lead、worker、reviewer、reader）ごとにエージェントを 1 つ作成し、それぞれに専用のキーと表示名を持たせます。worker は他のエージェントのファイルを提案を通じて変更し、reader は読み取りのみ行います。`assign --codex` は Codex のチェックアウトに同じフックを設定します。引き継ぎメモと編集リースが有効になり、会話も Claude Code と同じように Space に保存されます。コマンドは [mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project) にあります。
 
@@ -677,6 +677,7 @@ Mirabase はソースファイルを正として扱い、そこからバージ�
 
 </details>
 
+<a id="benchmarks"></a>
 ## ベンチマーク
 
 Mirabase は、タスクに必要なものをより少ないトークンでエージェントに渡します。LoCoMo の 1,540 問で、コンテキストパックは会話全体と比べて入力トークンを 82% 削減し（質問あたり 31,299 に対して 5,510）、全文コンテキストの正解率の 96% を維持しました。合成プロジェクトのホールドアウト質問セットでは、コンテキストパックが 合計 8,829 トークンで 22 問中 22 問に正答し、上位 20 パッセージの検索は 18,856 トークンで 22 問中 18 問でした。各結果の設定と手法：[docs/benchmarks.md](docs/benchmarks.md)。
@@ -699,11 +700,11 @@ Mirabase は、タスクに必要なものをより少ないトークンでエ�
 | Mirabase コンテキストパック、質問ごとに 1 回の呼び出し | 22 / 22 | 8,829 |
 | 既定の検索（上位 20 パッセージ） | 18 / 22 | 18,856 |
 
-**ナレッジ層を有効にすると、コンテキストパックはトークン数をさらに 18% 減らし、引き続き 22 問中 22 問に正答しました。** 条件：Mirabase が 2026-12-02 にこのリポジトリのビルドで実行。Claude Haiku 5.5 が抽出、回答、判定を担当。埋め込みとリランキングは単語ベースの代替。評価コードはこのリポジトリには含まれていません。関連ファイルを丸ごと読む方法は、ファイルの一覧を事前に知っている必要があり、呼び出しは 22 回ではなく 52 回でした。この方法も 22 問中 22 問に正答し、トークン数はより少なくなりました（[詳細](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)）。
+**ナレッジ層を有効にすると、コンテキストパックはトークン数をさらに 18% 減らし、引き続き 22 問中 22 問に正答しました。** 埋め込みとリランキングが単語ベースの代替であっても、コンテキストパックは 22 問中 22 問に正答しました。条件：Mirabase が 2026-12-02 にこのリポジトリのビルドで実行し、Claude Haiku 5.5 が抽出、回答、判定を担当しました（[設定と手法](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)）。関連ファイルを丸ごと読む方法も 22 問中 22 問に正答しました（6,717 トークン）が、どのファイルを開くかをエージェントが事前に知っている場合にしか使えず、呼び出しはコンテキストパックの 22 回に対して 52 回でした。
 
-### LoCoMo での MemOS、Mem0 との正解率比較
+### LoCoMo での Mirabase の正解率は MemOS、Mem0 と比べてどうですか？
 
-同じ評価フレームワーク、同じ回答モデルで、Mirabase は 82.21% を記録し、MemOS（80.76%）と Mem0（64.20%）を上回りました。
+EverOS 評価フレームワークの LoCoMo 1,540 問で、すべてのシステムに同じ回答モデルを使った結果、Mirabase（v1 API、Mirabase が実行）は 82.21% を記録し、EverMemOS 論文（arXiv 2601.02163、表 1）が報告する MemOS の 80.76% と Mem0 の 64.20% を上回りました。
 
 | システム（LoCoMo、1,540 問） | 正解率 | 実行者 |
 | --- | --- | --- |
@@ -711,13 +712,22 @@ Mirabase は、タスクに必要なものをより少ないトークンでエ�
 | MemOS | 80.76% | EverMemOS 論文（arXiv 2601.02163、表 1） |
 | Mem0 | 64.20% | EverMemOS 論文（arXiv 2601.02163、表 1） |
 
-3 つとも EverOS 評価フレームワーク上で同じ回答モデル（gpt-4.1-mini）を使って実行され、gpt-4o-mini によって判定されました（MemOS と Mem0 については、論文の報告どおり、さらに 2 つの判定モデルとの平均）。Mirabase は、このリポジトリの `/v2` API ではなく旧 v1 API で実行しました。LoCoMo にはホールドアウト分割がありません（[手法に関する注記](docs/benchmarks.md#locomo-everos-framework)）。
+3 つとも EverOS 評価フレームワーク上で同じ回答モデル（gpt-4.1-mini）を使って実行され、gpt-4o-mini によって判定されました（MemOS と Mem0 については、論文の報告どおり、さらに 2 つの判定モデルとの平均）。Mirabase のスコアは、このリポジトリの `/v2` API の前の世代である v1 API によるものです。LoCoMo にはホールドアウト分割がありません（[手法に関する注記](docs/benchmarks.md#locomo-everos-framework)）。
 
+<a id="faq"></a>
 ## よくある質問
 
 ### Mirabase は Mem0、Zep、Letta、Hindsight と何が違うのか？
 
-Mirabase はメモリだけでなくその出典も保持します。1 つの Apache-2.0 エンジンに、バージョン管理されたファイル、ナレッジベース、長期メモリ、Context Compiler が入っているため、抽出された各メモリは根拠となるファイルのバージョンと文を引用し、ファイルが変わると追従します。[mirabase.io/compare の比較](https://mirabase.io/compare)では、ファイルとメモリに関する 7 つの機能を各ベンダーの公開ドキュメントに照らして確認しています（2026-11-26 時点）。パスによるファイルアクセス、バージョン履歴とロールバック、メモリの来歴、バージョンとパッセージ単位の来歴、ソース変更の伝播、取り消し可能な忘却、スコープ付き権限の 7 つです。Mirabase は 7 つすべてが「Yes」で、Hindsight は 3 つ、Zep は 2 つ、Letta は 1 つ、Mem0 は 0 です。個別の比較：Mirabase と [Mem0](https://mirabase.io/compare/mem0)、[Zep](https://mirabase.io/compare/zep)、[Letta](https://mirabase.io/compare/letta)、[Hindsight](https://mirabase.io/compare/hindsight)。
+Mirabase はメモリだけでなくその出典も保持します。1 つの Apache-2.0 エンジンに、バージョン管理されたファイル、ナレッジベース、長期メモリ、Context Compiler が入っているため、抽出された各メモリは根拠となるファイルのバージョンと文を引用し、ファイルが変わると追従します。[mirabase.io/compare の比較](https://mirabase.io/compare)では、ファイルとメモリに関する 7 つの機能を各ベンダーの公開ドキュメントに照らして確認しています（2026-11-26 時点）。パスによるファイルアクセス、バージョン履歴とロールバック、メモリの来歴、バージョンとパッセージ単位の来歴、ソース変更の伝播、取り消し可能な忘却、スコープ付き権限の 7 つです。Mirabase は 7 つすべてが「Yes」です。
+
+| システム | 「Yes」の機能数 | 個別の比較 |
+| --- | --- | --- |
+| **Mirabase** | **7 / 7** | [比較表の全体](https://mirabase.io/compare) |
+| Hindsight | 3 / 7 | [Mirabase と Hindsight](https://mirabase.io/compare/hindsight) |
+| Zep | 2 / 7 | [Mirabase と Zep](https://mirabase.io/compare/zep) |
+| Letta | 1 / 7 | [Mirabase と Letta](https://mirabase.io/compare/letta) |
+| Mem0 | 0 / 7 | [Mirabase と Mem0](https://mirabase.io/compare/mem0) |
 
 ### Mem0、Zep、Letta、Hindsight のデータを持ち込めるか？
 
@@ -741,10 +751,11 @@ Mirabase はオープンソースのエンジンで、Mirabase Cloud は同じ�
 
 ### どのエージェントやフレームワークで使えるか？
 
-MCP クライアントと HTTP クライアントならどれでも使えます。`npx @mirabase/mcp install` は Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness の設定を書き込みます。TypeScript、Python、Go の SDK と、LangChain、LangGraph、LlamaIndex、CrewAI、Mastra、OpenAI Agents SDK、Vercel AI SDK のインテグレーションもあります（[インテグレーション](#インテグレーション)）。
+MCP クライアントと HTTP クライアントならどれでも使えます。`npx @mirabase/mcp install` は Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness の設定を書き込みます。TypeScript、Python、Go の SDK と、LangChain、LangGraph、LlamaIndex、CrewAI、Google ADK、Mastra、OpenAI Agents SDK、Vercel AI SDK のインテグレーションもあります（[インテグレーション](#インテグレーション)）。
 
 その他の回答：[docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq)。
 
+<a id="deploy"></a>
 ## デプロイ
 
 **データベースやベクトルインデックスをインストールする必要はありますか？** Docker、クラウドテンプレート、Mirabase Cloud では不要です。2 つの Docker 構成は必要なサービスを自動で起動します。クラウドテンプレートは自社のクラウドアカウントにマネージドデータベースを作成し、ベクトルインデックスを追加しない限りベクトルもそこに保存します。[Mirabase Cloud](docs/editions.md) ではストレージの管理も任せられます。Kubernetes では自前のデータベースを接続します。
@@ -818,10 +829,11 @@ Mirabase Cloud は、同じエンジンと API をホスト型サービスとし
 
 - SDK、CLI、MCP インストーラーは、別のアドレスを指定しない限り `https://api.mirabase.io` に接続します。
 - **セルフホストなら割り当て制限なし。** セルフホストのデプロイには、自分で設定しない限りストレージや月間書き込みの割り当て制限がなく、エンジンは利用状況のテレメトリを送信しません。セルフホストとホスト型サービスの違いは [docs/editions.md](docs/editions.md) で説明しています。
-- コードは両者の間でそのまま移せます。各ファイルの最新バージョンが Space のエクスポートとインポートで移り、移行先が自分のモデルでそこからメモリを再構築します。以前のバージョン、レビュー、忘却は移行元に残ります（[移行されるもの](docs/editions.md#moving-data-between-deployments)）。
+- コードは両者の間でそのまま移せます。各ファイルの最新バージョンが Space のエクスポートとインポートで移り、移行先が自分のモデルでそこからメモリを再構築します（[移行されるものと残るもの](docs/editions.md#moving-data-between-deployments)）。
 
 </details>
 
+<a id="integrations"></a>
 ## インテグレーション
 
 **どのツールやフレームワークが Mirabase に接続できますか？** コーディングエージェントは MCP で接続し、アプリケーションは TypeScript、Python、Go の SDK を使い、CLI は Space をマウントして同期します。アダプターは TypeScript と Python のエージェントフレームワークに対応しています。
@@ -881,7 +893,7 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 <details><summary>コントリビューションのレビュー方法と始め方</summary>
 
-プルリクエストを歓迎します。承認されたプルリクエストはメンテナーが取り込み、あなたを共同作成者として記載したうえで `landed` ラベルを付けてクローズします（[main に入るまでの流れ](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)）。[CONTRIBUTING.md](CONTRIBUTING.md) では、[特に助けが必要な分野](CONTRIBUTING.md#where-help-is-most-wanted)、受け付けない変更、セットアップ、実行すべきテスト、変更のレビュー方法を説明しています。[triage.md](docs/community/triage.md) には、Issue とプルリクエストに返答するまでの目安があります。Claude Code や Codex を使う場合、これらは [AGENTS.md](AGENTS.md) を読みます。作りたいものを伝えれば、このリポジトリの構成、コマンド、ルールを踏まえて作業を始めます。
+承認されたプルリクエストはすべて `main` に入り、そのコミットには `Co-authored-by` 行であなたの名前が記載され、次のバージョンのリリースノートにも掲載されます。その後、プルリクエストには `landed` ラベルが付き、そのコミットへのリンクとともにクローズされます（[main に入るまでの流れ](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)）。[CONTRIBUTING.md](CONTRIBUTING.md) では、[特に助けが必要な分野](CONTRIBUTING.md#where-help-is-most-wanted)、受け付けない変更、セットアップ、実行すべきテスト、変更のレビュー方法を説明しています。[triage.md](docs/community/triage.md) には、Issue とプルリクエストに返答するまでの目安があります。Claude Code や Codex を使う場合、これらは [AGENTS.md](AGENTS.md) を読みます。作りたいものを伝えれば、このリポジトリの構成、コマンド、ルールを踏まえて作業を始めます。
 
 </details>
 

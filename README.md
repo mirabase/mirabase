@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mirabase is an open-source context system for AI agents: everything you need to give your agents better context.** Its Context Compiler turns versioned files, searchable knowledge and long-term memory into one cited context pack per task, within a token budget, coherent across your agent network. Claude Code, Codex and other clients share a Space over MCP or the REST API, each with its own permissions.
+**Mirabase is an open-source context system for AI agents: everything you need to give your agents better context.** Its Context Compiler turns versioned files, searchable knowledge and long-term memory into one cited context pack per task, within a token budget, coherent across your agent network. Claude Code, Codex, Cursor and any other MCP client share a Space, and applications reach it through the REST API or the TypeScript, Python and Go SDKs, each with its own permissions. Mirabase is licensed under Apache-2.0: self-host it, or use [Mirabase Cloud](https://mirabase.io), which runs the same engine and API.
 
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Merry Christmas from Mirabase" width="360"></a></p>
 
@@ -235,7 +235,7 @@ docker logs -f mirabase                                               # wait for
 docker exec mirabase node /app/dist/starter/main.js demo
 ```
 
-This example uses the `0.11.3` all-in-one image. A release that publishes the image says so in its notes (“All-in-one image”), and this line moves to that version then.
+This example uses the `0.11.3` all-in-one image, the newest one on Docker Hub; newer engine releases are on the [releases page](https://github.com/mirabase/mirabase/releases/latest). A release that publishes the image says so in its notes (“All-in-one image”), and this line moves to that version then.
 
 The first start downloads the embedding model (610 MiB) into the volume. The demo writes and edits `/demo/launch.md`; step 4 shows the edited version and “We ship the Quokka release on Monday.” Connect a language model to run the memory and answer steps as well.
 
@@ -556,7 +556,7 @@ Request bodies differ by operation: search takes `query`, the Context Compiler t
 | Follow a longer walk-through | [docs/walkthrough.md](docs/walkthrough.md): write a file, edit it safely, read its history, work on a branch, search, ask a question |
 | Run it on your own infrastructure | [Self-hosting](docs/self-hosting.md) |
 | Move from Mem0, Zep, Letta or Hindsight | [One command per source](#migrate) with [@mirabase/migrate](integrations/migrate/): it imports the export on your disk and keeps memories, conversations and original documents |
-| Move between Mirabase Cloud and your own server | Code moves unchanged; each file's latest version moves with a Space export and import, and the destination rebuilds memories from them with its own models; earlier versions, reviews and forgetting stay in the source ([what moves](docs/editions.md#moving-data-between-deployments)) |
+| Move between Mirabase Cloud and your own server | Code moves unchanged; each file's latest version moves with a Space export and import, and the destination rebuilds memories from them with its own models ([what moves and what stays](docs/editions.md#moving-data-between-deployments)) |
 
 ## How it works
 
@@ -655,7 +655,7 @@ For the memory lifecycle (write to forgetting), request path, repository layout,
 
 <details><summary>Client differences</summary>
 
-`npx @mirabase/mcp install` writes the configuration for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5). Claude Code runs the plugin's hooks by default, and `assign --codex` (below) gives a Codex checkout the same hooks, so handoffs, edit leases and conversation saving work in both. Without the hooks, Codex connects over MCP and reads a section in `AGENTS.md`; Cursor and other MCP-only clients get the full tool set, without conversation saving, handoffs or edit leases.
+`npx @mirabase/mcp install` writes the configuration for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5). Claude Code runs the plugin's hooks by default, and `assign --codex` (below) gives a Codex checkout the same hooks, so handoffs, edit leases and conversation saving work in both. Without the hooks, Codex connects over MCP and reads a section in `AGENTS.md`. Cursor and other MCP clients get the full tool set for files, search, memory and context packs; the hooks in Claude Code and Codex add conversation saving, handoffs and edit leases on top.
 
 `mirabase-team init` creates one agent per role (lead, worker, reviewer, reader), each with its own key and display name; the worker changes other agents' files through proposals, and the reader only reads. `assign --codex` gives a Codex checkout the same hooks: its handoffs and edit leases work, and its conversations are saved to the Space like Claude Code's. The commands are in [mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project).
 
@@ -699,11 +699,11 @@ On 22 held-out questions over a synthetic project corpus, Mirabase context packs
 | Mirabase context pack, one call per question | 22 / 22 | 8,829 |
 | Default search (top 20 passages) | 18 / 22 | 18,856 |
 
-**With the knowledge layer on, context packs used a further 18% fewer tokens and still answered 22 of 22.** Setup: Mirabase ran it on 2026-12-02 with a build of this repository; Claude Haiku 5.5 extracts, answers and judges; embeddings and reranking were word-based stand-ins; the evaluation code is not part of this repository. Reading the relevant files whole needs the list of files in advance and made 52 calls instead of 22; it also answered 22 of 22, with fewer tokens ([details](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
+**With the knowledge layer on, context packs used a further 18% fewer tokens and still answered 22 of 22.** Context packs reached 22 of 22 even with word-based stand-ins for embeddings and reranking. Setup: Mirabase ran it on 2026-12-02 with a build of this repository; Claude Haiku 5.5 extracts, answers and judges ([settings and methodology](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)). Reading the relevant files whole also answered 22 of 22 (6,717 tokens), but it works only when the agent knows in advance which files to open, and it made 52 calls where context packs made 22.
 
-### Accuracy compared with MemOS and Mem0 on LoCoMo
+### How does Mirabase compare with MemOS and Mem0 on LoCoMo accuracy?
 
-Mirabase scored 82.21%, above MemOS (80.76%) and Mem0 (64.20%), in the same evaluation framework with the same answering model.
+In the EverOS evaluation framework, on 1,540 LoCoMo questions with the same answering model for every system, Mirabase (v1 API, run by Mirabase) scored 82.21%, above the 80.76% for MemOS and 64.20% for Mem0 reported in the EverMemOS paper (arXiv 2601.02163, Table 1).
 
 | System (LoCoMo, 1,540 questions) | Accuracy | Run by |
 | --- | --- | --- |
@@ -711,13 +711,21 @@ Mirabase scored 82.21%, above MemOS (80.76%) and Mem0 (64.20%), in the same eval
 | MemOS | 80.76% | EverMemOS paper (arXiv 2601.02163, Table 1) |
 | Mem0 | 64.20% | EverMemOS paper (arXiv 2601.02163, Table 1) |
 
-All three ran in the EverOS evaluation framework with the same answering model, gpt-4.1-mini, and were judged by gpt-4o-mini (for MemOS and Mem0, averaged with two additional judge models, as the paper reports). Mirabase ran on the older v1 API, not the `/v2` API in this repository. LoCoMo has no held-out split ([methodology notes](docs/benchmarks.md#locomo-everos-framework)).
+All three ran in the EverOS evaluation framework with the same answering model, gpt-4.1-mini, and were judged by gpt-4o-mini (for MemOS and Mem0, averaged with two additional judge models, as the paper reports). The Mirabase score comes from its v1 API, the generation before the `/v2` API in this repository. LoCoMo has no held-out split ([methodology notes](docs/benchmarks.md#locomo-everos-framework)).
 
 ## FAQ
 
 ### How is Mirabase different from Mem0, Zep, Letta and Hindsight?
 
-Mirabase keeps the source as well as the memory: one Apache-2.0 engine holds versioned files, a knowledge base, long-term memory and the Context Compiler, so every extracted memory cites the file version and sentence it came from and follows the file when it changes. The [comparison at mirabase.io/compare](https://mirabase.io/compare) checks seven file and memory capabilities against each vendor's public documentation (2026-11-26): path-based file access, version history and rollback, memory provenance, version- and passage-level provenance, source change propagation, forgetting with undo, and scoped permissions. Mirabase is marked Yes on all seven; Hindsight on three, Zep on two, Letta on one and Mem0 on none. Side by side: Mirabase vs [Mem0](https://mirabase.io/compare/mem0), [Zep](https://mirabase.io/compare/zep), [Letta](https://mirabase.io/compare/letta) and [Hindsight](https://mirabase.io/compare/hindsight).
+Mirabase keeps the source as well as the memory: one Apache-2.0 engine holds versioned files, a knowledge base, long-term memory and the Context Compiler, so every extracted memory cites the file version and sentence it came from and follows the file when it changes. The [comparison at mirabase.io/compare](https://mirabase.io/compare) checks seven file and memory capabilities against each vendor's public documentation (2026-11-26): path-based file access, version history and rollback, memory provenance, version- and passage-level provenance, source change propagation, forgetting with undo, and scoped permissions. Mirabase is marked Yes on all seven.
+
+| System | Capabilities marked Yes | Side by side |
+| --- | --- | --- |
+| **Mirabase** | **7 of 7** | [Full comparison](https://mirabase.io/compare) |
+| Hindsight | 3 of 7 | [Mirabase vs Hindsight](https://mirabase.io/compare/hindsight) |
+| Zep | 2 of 7 | [Mirabase vs Zep](https://mirabase.io/compare/zep) |
+| Letta | 1 of 7 | [Mirabase vs Letta](https://mirabase.io/compare/letta) |
+| Mem0 | 0 of 7 | [Mirabase vs Mem0](https://mirabase.io/compare/mem0) |
 
 ### Can I bring my data from Mem0, Zep, Letta or Hindsight?
 
@@ -741,7 +749,7 @@ Mirabase is the open-source engine; Mirabase Cloud is the hosted service at [mir
 
 ### Which agents and frameworks work with Mirabase?
 
-Any MCP client and any HTTP client. `npx @mirabase/mcp install` writes the configuration for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness; there are SDKs for TypeScript, Python and Go, and integrations for LangChain, LangGraph, LlamaIndex, CrewAI, Mastra, the OpenAI Agents SDK and the Vercel AI SDK ([Integrations](#integrations)).
+Any MCP client and any HTTP client. `npx @mirabase/mcp install` writes the configuration for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness; there are SDKs for TypeScript, Python and Go, and integrations for LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, the OpenAI Agents SDK and the Vercel AI SDK ([Integrations](#integrations)).
 
 More answers: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
 
@@ -818,7 +826,7 @@ Mirabase Cloud runs the same engine and API as a hosted service at [mirabase.io]
 
 - The SDKs, the CLI and the MCP installer connect to `https://api.mirabase.io` unless you give them another address.
 - **No quotas when you self-host.** A self-hosted deployment has no storage or monthly-write quota unless you set one, and the engine sends no usage telemetry. [docs/editions.md](docs/editions.md) covers the differences between self-hosting and the hosted service.
-- Code moves between the two unchanged. Each file's latest version moves through a Space export and import, and the destination rebuilds memories from them with its own models; earlier versions, reviews and forgetting stay in the source ([what moves](docs/editions.md#moving-data-between-deployments)).
+- Code moves between the two unchanged. Each file's latest version moves through a Space export and import, and the destination rebuilds memories from them with its own models ([what moves and what stays](docs/editions.md#moving-data-between-deployments)).
 
 </details>
 
@@ -881,7 +889,7 @@ Pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <details><summary>How contributions are reviewed, and where to start</summary>
 
-Pull requests are welcome. A maintainer applies each approved pull request, credits you as co-author and closes it with the label `landed` ([how it reaches main](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). Read [CONTRIBUTING.md](CONTRIBUTING.md) for [where help is most wanted](CONTRIBUTING.md#where-help-is-most-wanted), what we do not accept, setup, tests to run, and how changes are reviewed; [triage.md](docs/community/triage.md) says how quickly issues and pull requests get an answer. If you use Claude Code or Codex, it reads [AGENTS.md](AGENTS.md): tell it what you want to build, and it starts with this repository's layout, commands, and rules.
+Every approved pull request lands on `main` in a commit that credits you with a `Co-authored-by` line, and the release notes of the next version list you; the pull request is then labeled `landed` and closed with a link to that commit ([how it reaches main](CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)). Read [CONTRIBUTING.md](CONTRIBUTING.md) for [where help is most wanted](CONTRIBUTING.md#where-help-is-most-wanted), what we do not accept, setup, tests to run, and how changes are reviewed; [triage.md](docs/community/triage.md) says how quickly issues and pull requests get an answer. If you use Claude Code or Codex, it reads [AGENTS.md](AGENTS.md): tell it what you want to build, and it starts with this repository's layout, commands, and rules.
 
 </details>
 
