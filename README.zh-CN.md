@@ -2,6 +2,8 @@
 
 **Mirabase 是面向 AI Agent 的开源上下文系统，提供让 Agent 获得更好 Context 所需的一切。** Context Compiler 从版本化文件、知识库和长期记忆中，为每个任务编译一份带引用、符合 token 预算的上下文包，并在整个 Agent 网络中保持一致。Claude Code、Codex 和其他客户端通过 MCP 或 REST API 共享同一个 Space，按各自的权限读写资料。
 
+<p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Mirabase 祝你圣诞快乐" width="360"></a></p>
+
 **输入 token 减少 82%，准确率达到全量上下文的 96%。** 在 Claude Haiku 作答的 1,540 道非对抗 [LoCoMo](#基准评测) 题目上，Mirabase 上下文包每题平均输入 token 减少 82%（5,510 对 31,299），准确率达到全量上下文的 96%（82.92% 对 86.10%）。在留出的合成项目问题集上，上下文包共用 8,829 个 token 答对全部 22 题，前 20 段落检索用 18,856 个 token 答对 18 题。在 EverOS 评测框架的 LoCoMo 测试中，Mirabase（v1 API，由 Mirabase 运行）得分 82.21%，高于 EverMemOS 论文（arXiv 2601.02163，表 1）报告的 MemOS（80.76%）和 Mem0（64.20%）。
 
 [本机运行](#在单个容器中运行) · [接入 Agent](#接入-agent-或代码) · [自托管部署](#部署) · [查看基准评测](docs/benchmarks.md)
@@ -107,7 +109,11 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-<p align="center"><a href="https://mirabase.io/zh">官网</a> · <a href="https://mirabase.io/zh/developers">文档</a> · <a href="https://mirabase.io/zh/roadmap">路线图</a> · <a href="https://mirabase.io/zh/roadmap/overview">工程总览</a></p>
+<p align="center"><a href="https://mirabase.io/zh">官网</a> · <a href="https://mirabase.io/zh/developers">文档</a> · <a href="https://mirabase.io/zh/compare">产品对比</a> · <a href="https://mirabase.io/zh/pricing">定价</a> · <a href="https://mirabase.io/zh/roadmap">路线图</a> · <a href="https://mirabase.io/zh/roadmap/overview">工程总览</a></p>
+
+## Mirabase 是什么？
+
+Mirabase 是面向 AI Agent 的开源上下文系统，采用 Apache-2.0 许可证：一个引擎在同一份数据上提供版本化文件系统、知识库和长期记忆，Context Compiler 为每个任务编译一份带引用、符合 token 预算的上下文包。可以自托管，也可以使用 Mirabase Cloud，即 [mirabase.io](https://mirabase.io/zh) 上的托管服务，引擎和 API 完全相同。[文档](https://mirabase.io/zh/developers) · [产品对比](https://mirabase.io/zh/compare) · [定价](https://mirabase.io/zh/pricing) · [常见问题](#常见问题)
 
 **文件改动后，多个 Agent 如何同步上下文？** 例如，团队把 `launch.md` 中的发布日期从周五改到周一。接手的 Agent 可以在当前版本中核对“周一”、查看版本差异，再通过 `POST /v2/retrieval/context` 在指定的 token 预算内获取带引用的上下文。接入语言模型后，Mirabase 在后台提取记忆，记录每条记忆对应的文件版本和原句，并在文件改动后更新受影响的记忆。
 
@@ -162,9 +168,9 @@
 Agent 会为你的 MCP 客户端创建独立的限权密钥。重启客户端或打开新会话即可加载 Mirabase。
 
 <a id="migrate"></a>
-### 从 Mem0、Zep、Letta 或 Hindsight 迁移
+### 如何从 Mem0、Zep、Letta 或 Hindsight 迁移？
 
-把数据一起带过来。`@mirabase/migrate` 在写入前预览磁盘上的导出文件，加上 `--apply` 即可导入。无需连接原服务，也无需原服务的凭据；重复运行会跳过已导入的内容。
+每个来源一条命令，即可把 Mem0、Zep、Letta 或 Hindsight 中的数据迁入 Mirabase，记忆、对话和原始文档都会保留。`@mirabase/migrate` 在写入前预览磁盘上的导出文件，加上 `--apply` 即可导入。无需连接原服务，也无需原服务的凭据；重复运行会跳过已导入的内容。
 
 ```bash
 npx @mirabase/migrate mem0 memories.json           # 全部记忆，按用户或 Agent 归属
@@ -418,6 +424,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [多个 Agent 共用一个 Space](#多个-agent-共用一个-space)
   - [为什么选择 Mirabase](#为什么选择-mirabase)
   - [基准评测](#基准评测)
+  - [常见问题](#常见问题)
 - **部署与扩展**
   - [部署](#部署)
   - [Mirabase Cloud](#mirabase-cloud)
@@ -512,7 +519,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
   -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-检索响应会返回 `/notes/plan.md` 以及写入时生成的 `version_id`。`POST /v2/retrieval/context` 调用的是上下文编译器：它接收 `task`（检索接收 `query`），在 `budget_tokens` 之内为这个任务返回一个上下文包，其中 `rendered.text` 可以直接放进提示词，`items` 注明引用的文件和版本。
+检索响应会返回 `/notes/plan.md` 以及写入时生成的 `version_id`。`POST /v2/retrieval/context` 调用的是 Context Compiler：它接收 `task`（检索接收 `query`），在 `budget_tokens` 之内为这个任务返回一个上下文包，其中 `rendered.text` 可以直接放进提示词，`items` 注明引用的文件和版本。
 
 </details>
 
@@ -530,7 +537,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 
 在入门环境中，API 位于 `http://127.0.0.1:4010`（可通过 `MIRABASE_PORT` 修改），因此前两项分别是 `$MIRABASE_API_URL/llms.txt` 和 `$MIRABASE_API_URL/v2/openapi.yaml`。
 
-不同操作的请求体各不相同：检索接收 `query`，上下文编译器接收 `task`，回答接收 `question`。回答需要 `knowledge:answer` 能力和一个模型。合并分支需要 `Idempotency-Key` 请求头，请求体里还要有 `message`（[docs/api.md](docs/api.md#concurrency-and-retries)）。`DELETE /v2/memories/{memory_id}` 以可撤销的方式遗忘一条记忆：默认 30 天内可用 `POST /v2/memories/{memory_id}/restore` 恢复。`DELETE /v2/memories/{memory_id}?mode=erase` 则将其永久清除。字段名请以 OpenAPI 文档为准，不要根据其他操作推测。
+不同操作的请求体各不相同：检索接收 `query`，Context Compiler 接收 `task`，回答接收 `question`。回答需要 `knowledge:answer` 能力和一个模型。合并分支需要 `Idempotency-Key` 请求头，请求体里还要有 `message`（[docs/api.md](docs/api.md#concurrency-and-retries)）。`DELETE /v2/memories/{memory_id}` 以可撤销的方式遗忘一条记忆：默认 30 天内可用 `POST /v2/memories/{memory_id}/restore` 恢复。`DELETE /v2/memories/{memory_id}?mode=erase` 则将其永久清除。字段名请以 OpenAPI 文档为准，不要根据其他操作推测。
 
 </details>
 
@@ -548,7 +555,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Space 的三层结构与上下文编译器：Agent 写入文件和对话，它们先存为带版本的文件，再经解析和索引形成知识，并提炼为引用文件版本和原句的记忆。上下文编译器从这三层中取材，在 token 预算内为每个任务返回一份带引用的上下文包。" src="docs/assets/layers-light.svg" width="680">
+  <img alt="Space 的三层结构与 Context Compiler：Agent 写入文件和对话，它们先存为带版本的文件，再经解析和索引形成知识，并提炼为引用文件版本和原句的记忆。Context Compiler 从这三层中取材，在 token 预算内为每个任务返回一份带引用的上下文包。" src="docs/assets/layers-light.svg" width="680">
 </picture>
 
 **Mirabase 如何将文件转化为 Agent 上下文？** 一个 Space 在同一份源数据上构建版本化文件、知识索引和长期记忆三个相互关联的层次。Context Compiler 读取这三层，为每个任务返回一份带引用的上下文包。
@@ -699,6 +706,38 @@ Mirabase 用更少的 token 给 Agent 提供任务所需的内容。在 1,540 �
 
 三个系统均在 EverOS 评测框架中运行，使用相同的回答模型 gpt-4.1-mini，并由 gpt-4o-mini 评判（MemOS 和 Mem0 按论文所述，与另外两个评判模型取平均）。Mirabase 运行在旧版 v1 API 上，而不是本仓库的 `/v2` API。LoCoMo 没有留出集划分（[方法说明](docs/benchmarks.md#locomo-everos-framework)）。
 
+## 常见问题
+
+### Mirabase 与 Mem0、Zep、Letta、Hindsight 有什么不同？
+
+Mirabase 在保存记忆的同时保存来源：一个 Apache-2.0 引擎包含版本化文件、知识库、长期记忆和 Context Compiler，提取出的每条记忆都引用所依据的文件版本和原句，并随文件修改而更新。[mirabase.io/zh/compare 上的对比](https://mirabase.io/zh/compare)依据各厂商的公开文档（核对日期 2026-11-26）核对七项文件与记忆能力：路径读写、版本历史与回滚、记忆溯源、版本与片段级溯源、来源变更同步、遗忘与撤销、范围权限。Mirabase 七项均为“有”；Hindsight 为三项，Zep 两项，Letta 一项，Mem0 零项。逐项对比：Mirabase 与 [Mem0](https://mirabase.io/zh/compare/mem0)、[Zep](https://mirabase.io/zh/compare/zep)、[Letta](https://mirabase.io/zh/compare/letta)、[Hindsight](https://mirabase.io/zh/compare/hindsight)。
+
+### 能把 Mem0、Zep、Letta 或 Hindsight 中的数据迁移过来吗？
+
+可以：`npx @mirabase/migrate` 每个来源一条命令，导入从 Mem0、Zep、Letta 或 Hindsight 导出的数据，记忆、对话和原始文档都会保留。它只读取磁盘上的导出文件，不需要原服务的凭据，加上 `--apply` 之前不写入任何内容（[迁移方法](#migrate)）。
+
+### Mirabase 的基准评测结果如何？
+
+在 Claude Haiku 作答的 1,540 道非对抗 [LoCoMo](#基准评测) 题目上，Mirabase 上下文包每题平均输入 token 减少 82%（5,510 对 31,299），准确率达到全量上下文的 96%（82.92% 对 86.10%）。在留出的合成项目问题集上，上下文包共用 8,829 个 token 答对全部 22 题，前 20 段落检索用 18,856 个 token 答对 18 题。在 EverOS 评测框架的 LoCoMo 测试中，Mirabase（v1 API，由 Mirabase 运行）得分 82.21%，高于 EverMemOS 论文（arXiv 2601.02163，表 1）报告的 MemOS（80.76%）和 Mem0（64.20%）。设置与方法见[基准评测](#基准评测)。
+
+### Mirabase 如何收费？
+
+Mirabase 引擎免费：以 Apache-2.0 开源，自托管部署除非你自己设置，否则不限制存储量和每月写入次数。Mirabase Cloud 提供免费套餐：1 GiB 存储、每月 10,000 次写入和 1,000 万模型 token，注册无需绑卡（[定价](https://mirabase.io/zh/pricing)）。
+
+### 可以自托管 Mirabase 吗？
+
+可以：完整的引擎就在本仓库中，采用 Apache-2.0 许可证，不发送使用遥测数据。可以在单个容器中运行，在单机上用 Docker Compose 运行，用 Helm chart 部署到 Kubernetes，或用模板部署到自己的云账户，使用的都是同一个镜像（[部署](#部署)、[自托管](docs/self-hosting.md)）。
+
+### Mirabase 和 Mirabase Cloud 有什么区别？
+
+Mirabase 是开源引擎；Mirabase Cloud 是 [mirabase.io](https://mirabase.io/zh) 上的托管服务，运行相同的引擎和 API，代码无需修改即可在两者之间迁移（[Mirabase Cloud](#mirabase-cloud)、[版本差异](docs/editions.md)）。
+
+### 哪些 Agent 和框架可以使用 Mirabase？
+
+任何 MCP 客户端和 HTTP 客户端都可以。`npx @mirabase/mcp install` 为 Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop 和 DeepSeek Harness 写入配置；另有 TypeScript、Python 和 Go SDK，以及 LangChain、LangGraph、LlamaIndex、CrewAI、Mastra、OpenAI Agents SDK 和 Vercel AI SDK 的集成（[集成](#集成)）。
+
+更多解答：[docs/zh-CN/faq.md](docs/zh-CN/faq.md) · [mirabase.io/zh/faq](https://mirabase.io/zh/faq)。
+
 ## 部署
 
 **自托管要单独安装数据库和向量索引吗？** 使用 Docker、云部署模板或 Mirabase Cloud 时不需要。Docker 方案会启动所需的全部服务；云部署模板在你的自有云账号中创建托管数据库，未添加向量索引时向量也存放在其中；Mirabase Cloud 的存储由服务方管理。在 Kubernetes 上需要接入你自己的数据库。
@@ -765,6 +804,8 @@ mirabase web --open
 ## Mirabase Cloud
 
 Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式提供相同的引擎和 API。在 [console.mirabase.io](https://console.mirabase.io) 用 GitHub 或邮箱验证码登录并创建 API 密钥。API 地址为 `https://api.mirabase.io`，MCP 客户端则连接 `https://api.mirabase.io/mcp`。
+
+**Mirabase Cloud 如何收费？** 免费套餐包含 1 GiB 存储、每月 10,000 次写入和 1,000 万模型 token，注册无需绑卡：[定价](https://mirabase.io/zh/pricing)。
 
 <details><summary>默认地址、遥测与数据迁移</summary>
 

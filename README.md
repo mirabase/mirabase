@@ -2,6 +2,8 @@
 
 **Mirabase is an open-source context system for AI agents: everything you need to give your agents better context.** Its Context Compiler turns versioned files, searchable knowledge and long-term memory into one cited context pack per task, within a token budget, coherent across your agent network. Claude Code, Codex and other clients share a Space over MCP or the REST API, each with its own permissions.
 
+<p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Merry Christmas from Mirabase" width="360"></a></p>
+
 **82% fewer input tokens, 96% of full-context accuracy.** On 1,540 non-adversarial [LoCoMo](#benchmarks) questions with Claude Haiku answering, Mirabase context packs used 82% fewer input tokens per question (5,510 instead of 31,299) and kept 96% of full-context accuracy (82.92% against 86.10%). On a held-out synthetic project set, they answered 22 of 22 questions with 8,829 tokens in total, where top-20 passage search answered 18 of 22 with 18,856. In the EverOS evaluation framework, Mirabase (v1 API, run by Mirabase) scored 82.21% on LoCoMo, above the 80.76% for MemOS and 64.20% for Mem0 reported in the EverMemOS paper (arXiv 2601.02163, Table 1).
 
 [Run it locally](#run-it-in-one-container) · [Connect an agent](#connect-your-agent-or-your-code) · [Self-host Mirabase](#deploy) · [See the benchmarks](docs/benchmarks.md)
@@ -107,7 +109,11 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-<p align="center"><a href="https://mirabase.io">Website</a> · <a href="https://mirabase.io/developers">Docs</a> · <a href="https://mirabase.io/roadmap">Roadmap</a> · <a href="https://mirabase.io/roadmap/overview">Engineering Overview</a></p>
+<p align="center"><a href="https://mirabase.io">Website</a> · <a href="https://mirabase.io/developers">Docs</a> · <a href="https://mirabase.io/compare">Compare</a> · <a href="https://mirabase.io/pricing">Pricing</a> · <a href="https://mirabase.io/roadmap">Roadmap</a> · <a href="https://mirabase.io/roadmap/overview">Engineering Overview</a></p>
+
+## What is Mirabase?
+
+Mirabase is an open-source context system for AI agents, licensed under Apache-2.0: one engine keeps a versioned file system, a knowledge base and long-term memory on the same data, and its Context Compiler returns one cited context pack per task within a token budget. Self-host it, or use Mirabase Cloud, the hosted service at [mirabase.io](https://mirabase.io) that runs the same engine and API. [Docs](https://mirabase.io/developers) · [Compare](https://mirabase.io/compare) · [Pricing](https://mirabase.io/pricing) · [FAQ](#faq)
 
 **How do agents stay in sync when a file changes?** Suppose your team changes the release date in `launch.md` from Friday to Monday. The next agent finds Monday in the current version, inspects the diff and calls `POST /v2/retrieval/context` for cited passages within a token budget. With a language model connected, Mirabase extracts memories in the background, each linked to the source version and sentence, and updates them when the file changes.
 
@@ -167,9 +173,9 @@ Explain each step; if a command fails, stop and explain why.
 The agent creates a dedicated, limited key for your MCP client. Restart the client, or start a new session, to load Mirabase.
 
 <a id="migrate"></a>
-### Coming from Mem0, Zep, Letta or Hindsight?
+### How do I migrate from Mem0, Zep, Letta or Hindsight?
 
-Bring your data with you. `@mirabase/migrate` previews the export on your disk before it writes anything; add `--apply` to import it. It needs no connection to the other service and none of its credentials, and running it again skips what it has already imported.
+One command per source moves your data from Mem0, Zep, Letta or Hindsight into Mirabase and keeps memories, conversations and original documents. `@mirabase/migrate` previews the export on your disk before it writes anything; add `--apply` to import it. It needs no connection to the other service and none of its credentials, and running it again skips what it has already imported.
 
 ```bash
 npx @mirabase/migrate mem0 memories.json           # every memory, under its user or agent
@@ -425,6 +431,7 @@ Stop the starter with `docker compose -f compose.quickstart.yml down` (add `-v` 
   - [Share a Space across agents](#share-a-space-across-agents)
   - [Why Mirabase](#why-mirabase)
   - [Benchmarks](#benchmarks)
+  - [FAQ](#faq)
 - **Deploy and extend**
   - [Deploy](#deploy)
   - [Mirabase Cloud](#mirabase-cloud)
@@ -706,6 +713,38 @@ Mirabase scored 82.21%, above MemOS (80.76%) and Mem0 (64.20%), in the same eval
 
 All three ran in the EverOS evaluation framework with the same answering model, gpt-4.1-mini, and were judged by gpt-4o-mini (for MemOS and Mem0, averaged with two additional judge models, as the paper reports). Mirabase ran on the older v1 API, not the `/v2` API in this repository. LoCoMo has no held-out split ([methodology notes](docs/benchmarks.md#locomo-everos-framework)).
 
+## FAQ
+
+### How is Mirabase different from Mem0, Zep, Letta and Hindsight?
+
+Mirabase keeps the source as well as the memory: one Apache-2.0 engine holds versioned files, a knowledge base, long-term memory and the Context Compiler, so every extracted memory cites the file version and sentence it came from and follows the file when it changes. The [comparison at mirabase.io/compare](https://mirabase.io/compare) checks seven file and memory capabilities against each vendor's public documentation (2026-11-26): path-based file access, version history and rollback, memory provenance, version- and passage-level provenance, source change propagation, forgetting with undo, and scoped permissions. Mirabase is marked Yes on all seven; Hindsight on three, Zep on two, Letta on one and Mem0 on none. Side by side: Mirabase vs [Mem0](https://mirabase.io/compare/mem0), [Zep](https://mirabase.io/compare/zep), [Letta](https://mirabase.io/compare/letta) and [Hindsight](https://mirabase.io/compare/hindsight).
+
+### Can I bring my data from Mem0, Zep, Letta or Hindsight?
+
+Yes: `npx @mirabase/migrate` imports an export from Mem0, Zep, Letta or Hindsight with one command per source, and keeps memories, conversations and original documents. It reads the export on your disk, needs no credentials for the other service, and writes nothing until you add `--apply` ([how to migrate](#migrate)).
+
+### How does Mirabase perform on benchmarks?
+
+On 1,540 non-adversarial [LoCoMo](#benchmarks) questions with Claude Haiku answering, Mirabase context packs used 82% fewer input tokens per question (5,510 instead of 31,299) and kept 96% of full-context accuracy (82.92% against 86.10%). On a held-out synthetic project set, they answered 22 of 22 questions with 8,829 tokens in total, where top-20 passage search answered 18 of 22 with 18,856. In the EverOS evaluation framework, Mirabase (v1 API, run by Mirabase) scored 82.21% on LoCoMo, above the 80.76% for MemOS and 64.20% for Mem0 reported in the EverMemOS paper (arXiv 2601.02163, Table 1). Settings and methodology: [Benchmarks](#benchmarks).
+
+### How much does Mirabase cost?
+
+The Mirabase engine is free: it is open source under Apache-2.0, and a self-hosted deployment has no storage or monthly-write quota unless you set one. Mirabase Cloud has a free plan with 1 GiB of storage, 10,000 writes and 10 million model tokens a month, and sign-up needs no card ([Pricing](https://mirabase.io/pricing)).
+
+### Can I self-host Mirabase?
+
+Yes: the complete engine is in this repository under Apache-2.0, and it sends no usage telemetry. Run it in one container, with Docker Compose on one machine, on Kubernetes with the Helm chart, or in your own cloud account from a template, all with the same image ([Deploy](#deploy), [Self-hosting](docs/self-hosting.md)).
+
+### What is the difference between Mirabase and Mirabase Cloud?
+
+Mirabase is the open-source engine; Mirabase Cloud is the hosted service at [mirabase.io](https://mirabase.io) that runs the same engine and API, so your code moves between the two unchanged ([Mirabase Cloud](#mirabase-cloud), [editions](docs/editions.md)).
+
+### Which agents and frameworks work with Mirabase?
+
+Any MCP client and any HTTP client. `npx @mirabase/mcp install` writes the configuration for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness; there are SDKs for TypeScript, Python and Go, and integrations for LangChain, LangGraph, LlamaIndex, CrewAI, Mastra, the OpenAI Agents SDK and the Vercel AI SDK ([Integrations](#integrations)).
+
+More answers: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
+
 ## Deploy
 
 **Do I need to install a database or a vector index?** Not with Docker, the cloud template or Mirabase Cloud. Both Docker setups start the services they need; the cloud template creates a managed database in your own cloud account and keeps vectors in it unless you add a vector index; [Mirabase Cloud](docs/editions.md) manages storage for you. On Kubernetes you connect your own database.
@@ -772,6 +811,8 @@ All four deployment options use the same image and migrations, differing only in
 ## Mirabase Cloud
 
 Mirabase Cloud runs the same engine and API as a hosted service at [mirabase.io](https://mirabase.io). Sign in at [console.mirabase.io](https://console.mirabase.io) with GitHub or with a code sent to your email, and create an API key; the API is at `https://api.mirabase.io`, and MCP clients connect to `https://api.mirabase.io/mcp`.
+
+**How much does Mirabase Cloud cost?** The free plan includes 1 GiB of storage, 10,000 writes and 10 million model tokens a month, and sign-up needs no card: [Pricing](https://mirabase.io/pricing).
 
 <details><summary>Default address, telemetry and moving data</summary>
 

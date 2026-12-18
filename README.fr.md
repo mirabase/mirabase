@@ -2,6 +2,8 @@
 
 **Mirabase est un système de contexte open source pour les agents IA : tout ce dont vous avez besoin pour donner un meilleur contexte à vos agents.** Son Context Compiler transforme des fichiers versionnés, des connaissances interrogeables et une mémoire à long terme en un pack de contexte sourcé par tâche, dans la limite d'un budget de tokens et cohérent dans tout votre réseau d'agents. Claude Code, Codex et les autres clients partagent un Space via MCP ou l'API REST, chacun avec ses propres permissions.
 
+<p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Joyeux Noël de la part de Mirabase" width="360"></a></p>
+
 **82 % de tokens d'entrée en moins, 96 % de l'exactitude du contexte complet.** Sur 1 540 questions non adverses de [LoCoMo](#benchmarks), avec Claude Haiku pour répondre, les packs de contexte de Mirabase ont utilisé 82 % de tokens d'entrée en moins par question (5 510 au lieu de 31 299) et conservé 96 % de l'exactitude du contexte complet (82,92 % contre 86,10 %). Sur un jeu de questions mis de côté portant sur un projet synthétique, ils ont répondu à 22 questions sur 22 avec 8 829 tokens au total, là où la recherche des 20 meilleurs passages en a réussi 18 sur 22 avec 18 856. Dans le framework d'évaluation EverOS, Mirabase (API v1, exécuté par Mirabase) a obtenu 82,21 % sur LoCoMo, au-dessus des 80,76 % de MemOS et des 64,20 % de Mem0 que rapporte l'article EverMemOS (arXiv 2601.02163, tableau 1).
 
 [Lancer en local](#lancer-dans-un-seul-conteneur) · [Connecter un agent](#connecter-votre-agent-ou-votre-code) · [Auto-héberger Mirabase](#déploiement) · [Voir les benchmarks](docs/benchmarks.md)
@@ -107,7 +109,11 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-<p align="center"><a href="https://mirabase.io">Site web</a> · <a href="https://mirabase.io/developers">Documentation</a> · <a href="https://mirabase.io/roadmap">Feuille de route</a> · <a href="https://mirabase.io/roadmap/overview">Vue d'ensemble technique</a></p>
+<p align="center"><a href="https://mirabase.io">Site web</a> · <a href="https://mirabase.io/developers">Documentation</a> · <a href="https://mirabase.io/compare">Comparatif</a> · <a href="https://mirabase.io/pricing">Tarifs</a> · <a href="https://mirabase.io/roadmap">Feuille de route</a> · <a href="https://mirabase.io/roadmap/overview">Vue d'ensemble technique</a></p>
+
+## Qu'est-ce que Mirabase ?
+
+Mirabase est un système de contexte open source pour les agents IA, sous licence Apache-2.0 : un seul moteur maintient un système de fichiers versionné, une base de connaissances et une mémoire à long terme sur les mêmes données, et son Context Compiler renvoie un pack de contexte sourcé par tâche, dans la limite d'un budget de tokens. Hébergez-le vous-même ou utilisez Mirabase Cloud, le service hébergé sur [mirabase.io](https://mirabase.io), avec le même moteur et la même API. [Documentation](https://mirabase.io/developers) · [Comparatif](https://mirabase.io/compare) · [Tarifs](https://mirabase.io/pricing) · [Questions fréquentes](#questions-fréquentes)
 
 **Comment les agents restent-ils synchronisés quand un fichier change ?** Supposons que votre équipe déplace la date de sortie dans `launch.md` du vendredi au lundi. L'agent suivant trouve lundi dans la version actuelle, consulte le diff et appelle `POST /v2/retrieval/context` pour obtenir des passages sourcés dans la limite d'un budget de tokens. Avec un modèle de langage connecté, Mirabase extrait des mémoires en arrière-plan, chacune reliée à la version et à la phrase sources, et les met à jour quand le fichier change.
 
@@ -116,9 +122,9 @@
 - **Fichiers versionnés.** Chaque modification crée une version immuable que les agents peuvent comparer et restaurer, sur main ou sur une branche ; les fichiers et les conversations arrivent via REST ou MCP.
 - **Connaissances extraites.** Un texte écrit sur main est interrogeable par ses mots dès la requête suivante ; les workers analysent et indexent ensuite chaque version de fichier, tableaux compris, pour la recherche plein texte et sémantique.
 - **Mémoire avec provenance.** Chaque mémoire extraite des fichiers et des conversations cite sa version et sa phrase sources et suit le fichier quand il change ; les faits remplacés restent dans l'historique. Les mémoires que vous écrivez directement peuvent aussi porter des sources.
-- **Compilateur de contexte.** Un seul appel renvoie les passages sourcés et les mémoires dont une tâche a besoin, dans la limite de son budget de tokens : sur 1 540 questions LoCoMo, 82 % de tokens d'entrée en moins que le contexte complet, pour 96 % de son exactitude ([Benchmarks](#benchmarks)).
+- **Context Compiler.** Un seul appel renvoie les passages sourcés et les mémoires dont une tâche a besoin, dans la limite de son budget de tokens : sur 1 540 questions LoCoMo, 82 % de tokens d'entrée en moins que le contexte complet, pour 96 % de son exactitude ([Benchmarks](#benchmarks)).
 
-<img alt="Film : entre « Memory and » et « for agents. », un mot en bleu passe par files, versions, branches, permissions, Spaces et knowledge, puis s'arrête sur more. Le schéma d'architecture s'allume ensuite partie par partie sous quatre titres : Files first (Fichiers versionnés), Indexed history (Connaissances extraites), Cited memory (Mémoire avec provenance) et Compiled to fit (Compilateur de contexte). Une flèche de retour vers « Your agent or app » indique que le compilateur renvoie un pack de contexte par tâche dans la limite d'un budget de tokens, avec une source pour chaque élément. Le film se termine sur « Optimal context for your agents. » et mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
+<img alt="Film : entre « Memory and » et « for agents. », un mot en bleu passe par files, versions, branches, permissions, Spaces et knowledge, puis s'arrête sur more. Le schéma d'architecture s'allume ensuite partie par partie sous quatre titres : Files first (Fichiers versionnés), Indexed history (Connaissances extraites), Cited memory (Mémoire avec provenance) et Compiled to fit (Context Compiler). Une flèche de retour vers « Your agent or app » indique que le compilateur renvoie un pack de contexte par tâche dans la limite d'un budget de tokens, avec une source pour chaque élément. Le film se termine sur « Optimal context for your agents. » et mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 ## Démarrage rapide
 
@@ -168,9 +174,9 @@ Expliquez chaque étape ; si une commande échoue, arrêtez-vous et expliquez po
 L'agent crée une clé dédiée et limitée pour votre client MCP. Redémarrez le client, ou ouvrez une nouvelle session, pour charger Mirabase.
 
 <a id="migrate"></a>
-### Vous venez de Mem0, Zep, Letta ou Hindsight ?
+### Comment migrer depuis Mem0, Zep, Letta ou Hindsight ?
 
-Emportez vos données. `@mirabase/migrate` prévisualise l'export présent sur votre disque avant d'écrire quoi que ce soit ; ajoutez `--apply` pour l'importer. Il n'a besoin d'aucune connexion à l'autre service ni d'aucun de ses identifiants, et une nouvelle exécution ignore ce qui a déjà été importé.
+Une commande par source transfère vos données de Mem0, Zep, Letta ou Hindsight vers Mirabase et conserve les mémoires, les conversations et les documents d'origine. `@mirabase/migrate` prévisualise l'export présent sur votre disque avant d'écrire quoi que ce soit ; ajoutez `--apply` pour l'importer. Il n'a besoin d'aucune connexion à l'autre service ni d'aucun de ses identifiants, et une nouvelle exécution ignore ce qui a déjà été importé.
 
 ```bash
 npx @mirabase/migrate mem0 memories.json           # chaque mémoire, sous son utilisateur ou son agent
@@ -420,11 +426,12 @@ Arrêtez le starter avec `docker compose -f compose.quickstart.yml down` (ajoute
     - [Fichiers versionnés](#1-fichiers-versionnés)
     - [Connaissances extraites](#2-connaissances-extraites)
     - [Mémoire avec provenance](#3-mémoire-avec-provenance)
-    - [Compilateur de contexte](#compilateur-de-contexte)
+    - [Context Compiler](#context-compiler)
     - [Pourquoi tout repose sur les fichiers](#pourquoi-tout-repose-sur-les-fichiers)
   - [Partager un Space entre agents](#partager-un-space-entre-agents)
   - [Pourquoi Mirabase](#pourquoi-mirabase)
   - [Benchmarks](#benchmarks)
+  - [Questions fréquentes](#questions-fréquentes)
 - **Déployer et étendre**
   - [Déploiement](#déploiement)
   - [Mirabase Cloud](#mirabase-cloud)
@@ -519,7 +526,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
   -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-La réponse de recherche renvoie `/notes/plan.md` avec le `version_id` issu de l'écriture. Le dernier appel est le compilateur de contexte : il prend `task` (la recherche prend `query`) et renvoie un pack pour cette tâche dans la limite de `budget_tokens`, avec `rendered.text` prêt à placer dans un prompt et des `items` qui citent le fichier et la version.
+La réponse de recherche renvoie `/notes/plan.md` avec le `version_id` issu de l'écriture. Le dernier appel est le Context Compiler : il prend `task` (la recherche prend `query`) et renvoie un pack pour cette tâche dans la limite de `budget_tokens`, avec `rendered.text` prêt à placer dans un prompt et des `items` qui citent le fichier et la version.
 
 </details>
 
@@ -537,7 +544,7 @@ Toutes les autres opérations (mémoires, réponses, branches, clés), avec leur
 
 Sur le starter, l'API se trouve à l'adresse `http://127.0.0.1:4010` (`MIRABASE_PORT` la modifie) ; les deux premières sources sont donc `$MIRABASE_API_URL/llms.txt` et `$MIRABASE_API_URL/v2/openapi.yaml`.
 
-Les corps de requête diffèrent selon l'opération : la recherche prend `query`, le compilateur de contexte prend `task` et les réponses prennent `question`. Les réponses nécessitent la capacité `knowledge:answer` et un modèle. La fusion d'une branche requiert un en-tête `Idempotency-Key` et un `message` dans le corps ([docs/api.md](docs/api.md#concurrency-and-retries)). `DELETE /v2/memories/{memory_id}` oublie une mémoire de façon réversible : `POST /v2/memories/{memory_id}/restore` la rétablit, par défaut sous 30 jours. `DELETE /v2/memories/{memory_id}?mode=erase` l'efface définitivement. Vérifiez les noms de champs dans le document OpenAPI plutôt que de les déduire d'une autre opération.
+Les corps de requête diffèrent selon l'opération : la recherche prend `query`, le Context Compiler prend `task` et les réponses prennent `question`. Les réponses nécessitent la capacité `knowledge:answer` et un modèle. La fusion d'une branche requiert un en-tête `Idempotency-Key` et un `message` dans le corps ([docs/api.md](docs/api.md#concurrency-and-retries)). `DELETE /v2/memories/{memory_id}` oublie une mémoire de façon réversible : `POST /v2/memories/{memory_id}/restore` la rétablit, par défaut sous 30 jours. `DELETE /v2/memories/{memory_id}?mode=erase` l'efface définitivement. Vérifiez les noms de champs dans le document OpenAPI plutôt que de les déduire d'une autre opération.
 
 </details>
 
@@ -555,7 +562,7 @@ Les corps de requête diffèrent selon l'opération : la recherche prend `query`
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Les trois couches d'un Space et le compilateur de contexte : un agent écrit des fichiers et des conversations ; ils sont stockés en fichiers versionnés, analysés et indexés en connaissances, puis transformés en mémoires qui citent une version de fichier et une phrase ; le compilateur de contexte puise dans les trois couches et renvoie un pack de contexte sourcé par tâche dans la limite d'un budget de tokens." src="docs/assets/layers-light.svg" width="680">
+  <img alt="Les trois couches d'un Space et le Context Compiler : un agent écrit des fichiers et des conversations ; ils sont stockés en fichiers versionnés, analysés et indexés en connaissances, puis transformés en mémoires qui citent une version de fichier et une phrase ; le Context Compiler puise dans les trois couches et renvoie un pack de contexte sourcé par tâche dans la limite d'un budget de tokens." src="docs/assets/layers-light.svg" width="680">
 </picture>
 
 **Comment Mirabase transforme-t-il des fichiers en contexte pour les agents ?** Un Space construit trois couches reliées à partir des mêmes données sources : des fichiers versionnés, des connaissances indexées et une mémoire à long terme. Le Context Compiler lit les trois et renvoie un pack de contexte sourcé par tâche.
@@ -596,7 +603,7 @@ Dans le film, des lignes de chat deviennent des mémoires qui citent leur source
 
 </details>
 
-### Compilateur de contexte
+### Context Compiler
 
 <img alt="Film : une tâche a plus de contexte que son budget de 4 000 tokens, et POST /v2/retrieval/context compile un pack de contexte sourcé qui y tient. Sur LoCoMo (réponses par Claude Haiku), 5 510 tokens d'entrée par question au lieu de 31 299 pour toute la conversation, avec 82,92 % d'exactitude contre 86,10 %." src="docs/assets/films/04-context-compiler.gif" width="820">
 
@@ -706,6 +713,38 @@ Dans le même cadre d'évaluation et avec le même modèle de réponse, Mirabase
 
 Les trois ont été exécutés dans le framework d'évaluation EverOS avec le même modèle de réponse, gpt-4.1-mini, et ont été jugés par gpt-4o-mini (pour MemOS et Mem0, en faisant la moyenne avec deux autres modèles juges, comme l'indique l'article). Mirabase a tourné sur l'ancienne API v1, et non sur l'API `/v2` de ce dépôt. LoCoMo ne comporte pas de jeu réservé ([notes méthodologiques](docs/benchmarks.md#locomo-everos-framework)).
 
+## Questions fréquentes
+
+### En quoi Mirabase diffère-t-il de Mem0, Zep, Letta et Hindsight ?
+
+Mirabase conserve la source en plus de la mémoire : un seul moteur Apache-2.0 réunit des fichiers versionnés, une base de connaissances, une mémoire à long terme et le Context Compiler, si bien que chaque mémoire extraite cite la version du fichier et la phrase dont elle provient, et suit le fichier quand il change. Le [comparatif de mirabase.io/compare](https://mirabase.io/compare) vérifie sept capacités de fichiers et de mémoire dans la documentation publique de chaque éditeur (2026-11-26) : accès aux fichiers par chemin, historique des versions et retour arrière, provenance des mémoires, provenance au niveau de la version et du passage, propagation des changements de la source, oubli avec annulation et permissions délimitées. Mirabase est noté « Oui » sur les sept ; Hindsight sur trois, Zep sur deux, Letta sur une et Mem0 sur aucune. Face à face : Mirabase et [Mem0](https://mirabase.io/compare/mem0), [Zep](https://mirabase.io/compare/zep), [Letta](https://mirabase.io/compare/letta) et [Hindsight](https://mirabase.io/compare/hindsight).
+
+### Puis-je apporter mes données de Mem0, Zep, Letta ou Hindsight ?
+
+Oui : `npx @mirabase/migrate` importe un export de Mem0, Zep, Letta ou Hindsight avec une commande par source et conserve les mémoires, les conversations et les documents d'origine. Il lit l'export présent sur votre disque, n'a besoin d'aucun identifiant de l'autre service et n'écrit rien tant que vous n'ajoutez pas `--apply` ([comment migrer](#migrate)).
+
+### Quels résultats Mirabase obtient-il sur les benchmarks ?
+
+Sur 1 540 questions non adverses de [LoCoMo](#benchmarks), avec Claude Haiku pour répondre, les packs de contexte de Mirabase ont utilisé 82 % de tokens d'entrée en moins par question (5 510 au lieu de 31 299) et conservé 96 % de l'exactitude du contexte complet (82,92 % contre 86,10 %). Sur un jeu de questions mis de côté portant sur un projet synthétique, ils ont répondu à 22 questions sur 22 avec 8 829 tokens au total, là où la recherche des 20 meilleurs passages en a réussi 18 sur 22 avec 18 856. Dans le framework d'évaluation EverOS, Mirabase (API v1, exécuté par Mirabase) a obtenu 82,21 % sur LoCoMo, au-dessus des 80,76 % de MemOS et des 64,20 % de Mem0 que rapporte l'article EverMemOS (arXiv 2601.02163, tableau 1). Paramètres et méthodologie : [Benchmarks](#benchmarks).
+
+### Combien coûte Mirabase ?
+
+Le moteur Mirabase est gratuit : il est open source sous Apache-2.0, et un déploiement auto-hébergé n'a ni quota de stockage ni quota d'écritures mensuelles, sauf si vous en définissez un. Mirabase Cloud propose une offre gratuite avec 1 GiB de stockage, 10 000 écritures et 10 millions de tokens de modèle par mois, et l'inscription ne demande pas de carte ([Tarifs](https://mirabase.io/pricing)).
+
+### Puis-je auto-héberger Mirabase ?
+
+Oui : le moteur complet se trouve dans ce dépôt sous Apache-2.0 et n'envoie aucune télémétrie d'usage. Lancez-le dans un seul conteneur, avec Docker Compose sur une machine, sur Kubernetes avec le chart Helm ou dans votre propre compte cloud à partir d'un modèle, toujours avec la même image ([Déploiement](#déploiement), [Auto-hébergement](docs/self-hosting.md)).
+
+### Quelle est la différence entre Mirabase et Mirabase Cloud ?
+
+Mirabase est le moteur open source ; Mirabase Cloud est le service hébergé sur [mirabase.io](https://mirabase.io) qui exécute le même moteur et la même API, si bien que votre code passe de l'un à l'autre sans modification ([Mirabase Cloud](#mirabase-cloud), [éditions](docs/editions.md)).
+
+### Quels agents et frameworks fonctionnent avec Mirabase ?
+
+Tout client MCP et tout client HTTP. `npx @mirabase/mcp install` écrit la configuration pour Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop et DeepSeek Harness ; il existe des SDK pour TypeScript, Python et Go, ainsi que des intégrations pour LangChain, LangGraph, LlamaIndex, CrewAI, Mastra, l'OpenAI Agents SDK et le Vercel AI SDK ([Intégrations](#intégrations)).
+
+Plus de réponses : [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
+
 ## Déploiement
 
 **Dois-je installer une base de données ou un index vectoriel ?** Pas avec Docker, le modèle cloud ou Mirabase Cloud. Les deux configurations Docker démarrent les services dont elles ont besoin ; le modèle cloud crée une base de données gérée dans votre propre compte cloud et y conserve les vecteurs, sauf si vous ajoutez un index vectoriel ; [Mirabase Cloud](docs/editions.md) gère le stockage pour vous. Sur Kubernetes, vous connectez votre propre base de données.
@@ -772,6 +811,8 @@ Les quatre options de déploiement utilisent la même image et les mêmes migrat
 ## Mirabase Cloud
 
 Mirabase Cloud exécute le même moteur et la même API en tant que service hébergé sur [mirabase.io](https://mirabase.io). Connectez-vous sur [console.mirabase.io](https://console.mirabase.io) avec GitHub ou avec un code reçu par e-mail, et créez une clé API ; l'API se trouve à l'adresse `https://api.mirabase.io`, et les clients MCP se connectent à `https://api.mirabase.io/mcp`.
+
+**Combien coûte Mirabase Cloud ?** L'offre gratuite comprend 1 GiB de stockage, 10 000 écritures et 10 millions de tokens de modèle par mois, et l'inscription ne demande pas de carte : [Tarifs](https://mirabase.io/pricing).
 
 <details><summary>Adresse par défaut, télémétrie et migration des données</summary>
 

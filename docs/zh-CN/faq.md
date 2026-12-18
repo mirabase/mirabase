@@ -6,7 +6,7 @@
 
 ### Mirabase 是什么？
 
-Mirabase 提供为 Agent 准备更好上下文所需的一切：一个开源的上下文引擎，让 AI Agent 共享版本化文件、知识库、长期记忆和 Context Compiler。Agent 通过 REST 或 MCP 写入文件和对话。Mirabase 为每次写入保留版本，解析并索引内容以供检索，提取出引用具体文件版本和原句的记忆，并在 token 预算内编译出任务所需的上下文。见[核心概念](concepts.md)。
+Mirabase 提供为 Agent 准备更好上下文所需的一切：一个面向 AI Agent 的开源上下文系统，让它们共享版本化文件、知识库、长期记忆和 Context Compiler。Agent 通过 REST 或 MCP 写入文件和对话。Mirabase 为每次写入保留版本，解析并索引内容以供检索，提取出引用具体文件版本和原句的记忆，并在 token 预算内编译出任务所需的上下文。见[核心概念](concepts.md)。
 
 ### Mirabase 与面向 Agent 的记忆层有什么不同？
 

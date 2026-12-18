@@ -2,6 +2,8 @@
 
 **Mirabase は AI エージェントのためのオープンソースのコンテキストシステムです。エージェントにより良いコンテキストを与えるために必要なすべてを備えています。** Context Compiler は、バージョン管理されたファイル、検索可能なナレッジ、長期メモリから、タスクごとに出典付きのコンテキストパックを 1 つ、トークン予算内で生成し、エージェントのネットワーク全体で一貫させます。Claude Code、Codex などのクライアントは MCP または REST API で 1 つの Space を共有し、それぞれが自分の権限を持ちます。
 
+<p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Mirabase からメリークリスマス" width="360"></a></p>
+
 **入力トークン 82% 削減、全文コンテキストの 96% の正解率。** Claude Haiku が回答する [LoCoMo](#ベンチマーク) の非敵対的な 1,540 問で、Mirabase のコンテキストパックは質問あたりの入力トークンを 82% 削減し（31,299 に対して 5,510）、全文コンテキストの正解率の 96% を維持しました（86.10% に対して 82.92%）。合成プロジェクトのホールドアウト質問セットでは 合計 8,829 トークンで 22 問中 22 問に正答し、上位 20 パッセージの検索は 18,856 トークンで 22 問中 18 問でした。EverOS 評価フレームワークでは、Mirabase（v1 API、Mirabase が実行）は LoCoMo で 82.21% を記録し、EverMemOS 論文（arXiv 2601.02163、表 1）が報告する MemOS の 80.76%、Mem0 の 64.20% を上回りました。
 
 [ローカルで実行する](#1つのコンテナで実行する) · [エージェントを接続する](#エージェントまたはコードを接続する) · [Mirabase をセルフホストする](#デプロイ) · [ベンチマークを見る](docs/benchmarks.md)
@@ -107,7 +109,11 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
 
-<p align="center"><a href="https://mirabase.io">ウェブサイト</a> · <a href="https://mirabase.io/developers">ドキュメント</a> · <a href="https://mirabase.io/roadmap">ロードマップ</a> · <a href="https://mirabase.io/roadmap/overview">エンジニアリング概要</a></p>
+<p align="center"><a href="https://mirabase.io">ウェブサイト</a> · <a href="https://mirabase.io/developers">ドキュメント</a> · <a href="https://mirabase.io/compare">比較</a> · <a href="https://mirabase.io/pricing">料金</a> · <a href="https://mirabase.io/roadmap">ロードマップ</a> · <a href="https://mirabase.io/roadmap/overview">エンジニアリング概要</a></p>
+
+## Mirabase とは？
+
+Mirabase は、Apache-2.0 ライセンスで公開されている AI エージェントのためのオープンソースのコンテキストシステムです。1 つのエンジンが、バージョン管理されたファイルシステム、ナレッジベース、長期メモリを同じデータの上で保ち、Context Compiler がタスクごとに出典付きのコンテキストパックを 1 つ、トークン予算内で返します。セルフホストすることも、同じエンジンと API を [mirabase.io](https://mirabase.io) でホスト型サービスとして提供する Mirabase Cloud を使うこともできます。[ドキュメント](https://mirabase.io/developers) · [比較](https://mirabase.io/compare) · [料金](https://mirabase.io/pricing) · [よくある質問](#よくある質問)
 
 **ファイルが変わったとき、エージェントはどうやって同期を保つのか？** チームが `launch.md` のリリース日を金曜から月曜に変えたとします。次のエージェントは現在のバージョンで月曜を見つけ、差分を確認し、`POST /v2/retrieval/context` を呼び出してトークン予算内の出典付きパッセージを受け取ります。言語モデルを接続すると、Mirabase はバックグラウンドでメモリを抽出し、それぞれをソースのバージョンと文に結び付け、ファイルが変わると更新します。
 
@@ -116,9 +122,9 @@
 - **バージョン管理されたファイル。** 変更のたびに不変のバージョンが作られ、エージェントは main でもブランチでも差分比較や巻き戻しができます。ファイルと会話は REST または MCP で届きます。
 - **抽出されたナレッジ。** main に書き込んだテキストは次のリクエストから単語で検索できます。その後ワーカーがファイルの各バージョンを表も含めて解析し、全文検索とセマンティック検索のためにインデックス化します。
 - **来歴付きメモリ。** ファイルと会話から抽出された各メモリは、ソースのバージョンと文を引用し、ファイルが変わると追従します。置き換えられた事実は履歴に残ります。直接書き込むメモリにもソースを付けられます。
-- **コンテキストコンパイラ。** 1 回の呼び出しで、タスクに必要な出典付きのパッセージとメモリをトークン予算内で返します。LoCoMo の 1,540 問では、全文コンテキストと比べて入力トークンが 82% 少なく、正解率はその 96% でした（[ベンチマーク](#ベンチマーク)）。
+- **Context Compiler。** 1 回の呼び出しで、タスクに必要な出典付きのパッセージとメモリをトークン予算内で返します。LoCoMo の 1,540 問では、全文コンテキストと比べて入力トークンが 82% 少なく、正解率はその 96% でした（[ベンチマーク](#ベンチマーク)）。
 
-<img alt="動画：「Memory and」と「for agents.」の間の青い単語が files、versions、branches、permissions、Spaces、knowledge と順に切り替わり、最後に more で止まります。続いて、4 つの見出しに合わせてアーキテクチャ図の各部分が順に点灯します。Files first（バージョン管理されたファイル）、Indexed history（抽出されたナレッジ）、Cited memory（来歴付きメモリ）、Compiled to fit（コンテキストコンパイラ）の順です。コンパイラから「Your agent or app」に戻る矢印は、タスクごとにトークン予算内のコンテキストパックが 1 つ返され、すべての項目に出典が付くことを示します。最後に「Optimal context for your agents.」と mirabase.io が表示されます。" src="docs/assets/films/00-layers-compiler.gif" width="820">
+<img alt="動画：「Memory and」と「for agents.」の間の青い単語が files、versions、branches、permissions、Spaces、knowledge と順に切り替わり、最後に more で止まります。続いて、4 つの見出しに合わせてアーキテクチャ図の各部分が順に点灯します。Files first（バージョン管理されたファイル）、Indexed history（抽出されたナレッジ）、Cited memory（来歴付きメモリ）、Compiled to fit（Context Compiler）の順です。コンパイラから「Your agent or app」に戻る矢印は、タスクごとにトークン予算内のコンテキストパックが 1 つ返され、すべての項目に出典が付くことを示します。最後に「Optimal context for your agents.」と mirabase.io が表示されます。" src="docs/assets/films/00-layers-compiler.gif" width="820">
 
 ## クイックスタート
 
@@ -168,9 +174,9 @@ Docker Compose でスタータースタックを起動し、デモを実行し�
 エージェントは MCP クライアント用に、権限を絞った専用のキーを作成します。Mirabase を読み込むには、クライアントを再起動するか新しいセッションを始めてください。
 
 <a id="migrate"></a>
-### Mem0、Zep、Letta、Hindsight から移行する
+### Mem0、Zep、Letta、Hindsight から移行するには？
 
-データはそのまま持ってこられます。`@mirabase/migrate` は何かを書き込む前にディスク上のエクスポートをプレビューし、`--apply` を付けるとインポートします。移行元のサービスへの接続もその認証情報も不要で、再実行するとインポート済みのものはスキップされます。
+移行元ごとにコマンド 1 つで、Mem0、Zep、Letta、Hindsight のデータを Mirabase に移行でき、メモリ、会話、元のドキュメントが保持されます。`@mirabase/migrate` は何かを書き込む前にディスク上のエクスポートをプレビューし、`--apply` を付けるとインポートします。移行元のサービスへの接続もその認証情報も不要で、再実行するとインポート済みのものはスキップされます。
 
 ```bash
 npx @mirabase/migrate mem0 memories.json           # すべてのメモリ。ユーザーまたはエージェントごとに整理
@@ -420,11 +426,12 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
     - [バージョン管理されたファイル](#1-バージョン管理されたファイル)
     - [抽出されたナレッジ](#2-抽出されたナレッジ)
     - [来歴付きメモリ](#3-来歴付きメモリ)
-    - [コンテキストコンパイラ](#コンテキストコンパイラ)
+    - [Context Compiler](#Context Compiler)
     - [なぜファイル中心なのか](#なぜファイル中心なのか)
   - [複数のエージェントで Space を共有する](#複数のエージェントで-space-を共有する)
   - [Mirabase を選ぶ理由](#mirabase-を選ぶ理由)
   - [ベンチマーク](#ベンチマーク)
+  - [よくある質問](#よくある質問)
 - **デプロイと拡張**
   - [デプロイ](#デプロイ)
   - [Mirabase Cloud](#mirabase-cloud)
@@ -519,7 +526,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
   -d '{"task": "when do we ship, and who owns the launch?", "budget_tokens": 2000}'
 ```
 
-検索レスポンスには、`/notes/plan.md` と書き込み時の `version_id` が返ります。最後の呼び出しはコンテキストコンパイラです。`task` を受け取り（検索は `query` を受け取ります）、`budget_tokens` 以内でそのタスク用のパックを 1 つ返します。`rendered.text` はそのままプロンプトに入れられ、`items` はファイルとバージョンを引用します。
+検索レスポンスには、`/notes/plan.md` と書き込み時の `version_id` が返ります。最後の呼び出しは Context Compiler です。`task` を受け取り（検索は `query` を受け取ります）、`budget_tokens` 以内でそのタスク用のパックを 1 つ返します。`rendered.text` はそのままプロンプトに入れられ、`items` はファイルとバージョンを引用します。
 
 </details>
 
@@ -537,7 +544,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 
 スターターでは API は `http://127.0.0.1:4010` にあり（`MIRABASE_PORT` で変更できます）、最初の 2 つは `$MIRABASE_API_URL/llms.txt` と `$MIRABASE_API_URL/v2/openapi.yaml` です。
 
-リクエストボディは操作ごとに異なります。検索は `query`、コンテキストコンパイラは `task`、回答は `question` を受け取ります。回答には `knowledge:answer` ケイパビリティとモデルが必要です。ブランチのマージには `Idempotency-Key` ヘッダーと、ボディの `message` が必要です（[docs/api.md](docs/api.md#concurrency-and-retries)）。`DELETE /v2/memories/{memory_id}` は取り消し可能な形でメモリを忘却し、`POST /v2/memories/{memory_id}/restore` でデフォルトでは 30 日以内に復元できます。`DELETE /v2/memories/{memory_id}?mode=erase` はメモリを完全に消去します。フィールド名は別の操作から推測せず、OpenAPI ドキュメントで確認してください。
+リクエストボディは操作ごとに異なります。検索は `query`、Context Compiler は `task`、回答は `question` を受け取ります。回答には `knowledge:answer` ケイパビリティとモデルが必要です。ブランチのマージには `Idempotency-Key` ヘッダーと、ボディの `message` が必要です（[docs/api.md](docs/api.md#concurrency-and-retries)）。`DELETE /v2/memories/{memory_id}` は取り消し可能な形でメモリを忘却し、`POST /v2/memories/{memory_id}/restore` でデフォルトでは 30 日以内に復元できます。`DELETE /v2/memories/{memory_id}?mode=erase` はメモリを完全に消去します。フィールド名は別の操作から推測せず、OpenAPI ドキュメントで確認してください。
 
 </details>
 
@@ -555,7 +562,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/layers-dark.svg">
-  <img alt="Space の 3 つの層とコンテキストコンパイラ: エージェントがファイルや会話を書き込むと、バージョン管理されたファイルとして保存され、解析・インデックス化されてナレッジとなり、ファイルバージョンと文を引用するメモリへと変換されます。コンテキストコンパイラはこれら 3 つすべてを参照し、タスクごとにトークン予算内で引用付きのコンテキストパックを 1 つ返します。" src="docs/assets/layers-light.svg" width="680">
+  <img alt="Space の 3 つの層と Context Compiler: エージェントがファイルや会話を書き込むと、バージョン管理されたファイルとして保存され、解析・インデックス化されてナレッジとなり、ファイルバージョンと文を引用するメモリへと変換されます。Context Compiler はこれら 3 つすべてを参照し、タスクごとにトークン予算内で引用付きのコンテキストパックを 1 つ返します。" src="docs/assets/layers-light.svg" width="680">
 </picture>
 
 **Mirabase はファイルをどのようにエージェントのコンテキストに変えるのか？** Space は同じソースデータから、互いにつながった 3 つの層（バージョン管理されたファイル、インデックス化されたナレッジ、長期メモリ）を構築します。Context Compiler は 3 つの層すべてを横断して読み、タスクごとに出典付きのコンテキストパックを 1 つ返します。
@@ -596,7 +603,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 
 </details>
 
-### コンテキストコンパイラ
+### Context Compiler
 
 <img alt="動画：タスクのコンテキストが 4,000 トークンの予算を超えており、POST /v2/retrieval/context がその予算内に収まる引用付きコンテキストパックを組み立てます。LoCoMo で Claude Haiku が回答した場合、質問あたりの入力は会話全体の 31,299 トークンに対して 5,510 トークン、正解率は 86.10% に対して 82.92% です。" src="docs/assets/films/04-context-compiler.gif" width="820">
 
@@ -706,6 +713,38 @@ Mirabase は、タスクに必要なものをより少ないトークンでエ�
 
 3 つとも EverOS 評価フレームワーク上で同じ回答モデル（gpt-4.1-mini）を使って実行され、gpt-4o-mini によって判定されました（MemOS と Mem0 については、論文の報告どおり、さらに 2 つの判定モデルとの平均）。Mirabase は、このリポジトリの `/v2` API ではなく旧 v1 API で実行しました。LoCoMo にはホールドアウト分割がありません（[手法に関する注記](docs/benchmarks.md#locomo-everos-framework)）。
 
+## よくある質問
+
+### Mirabase は Mem0、Zep、Letta、Hindsight と何が違うのか？
+
+Mirabase はメモリだけでなくその出典も保持します。1 つの Apache-2.0 エンジンに、バージョン管理されたファイル、ナレッジベース、長期メモリ、Context Compiler が入っているため、抽出された各メモリは根拠となるファイルのバージョンと文を引用し、ファイルが変わると追従します。[mirabase.io/compare の比較](https://mirabase.io/compare)では、ファイルとメモリに関する 7 つの機能を各ベンダーの公開ドキュメントに照らして確認しています（2026-11-26 時点）。パスによるファイルアクセス、バージョン履歴とロールバック、メモリの来歴、バージョンとパッセージ単位の来歴、ソース変更の伝播、取り消し可能な忘却、スコープ付き権限の 7 つです。Mirabase は 7 つすべてが「Yes」で、Hindsight は 3 つ、Zep は 2 つ、Letta は 1 つ、Mem0 は 0 です。個別の比較：Mirabase と [Mem0](https://mirabase.io/compare/mem0)、[Zep](https://mirabase.io/compare/zep)、[Letta](https://mirabase.io/compare/letta)、[Hindsight](https://mirabase.io/compare/hindsight)。
+
+### Mem0、Zep、Letta、Hindsight のデータを持ち込めるか？
+
+はい。`npx @mirabase/migrate` は、Mem0、Zep、Letta、Hindsight のエクスポートを移行元ごとにコマンド 1 つでインポートし、メモリ、会話、元のドキュメントを保持します。ディスク上のエクスポートを読み込むだけで、移行元サービスの認証情報は不要です。`--apply` を付けるまで何も書き込みません（[移行方法](#migrate)）。
+
+### Mirabase のベンチマーク結果は？
+
+Claude Haiku が回答する [LoCoMo](#ベンチマーク) の非敵対的な 1,540 問で、Mirabase のコンテキストパックは質問あたりの入力トークンを 82% 削減し（31,299 に対して 5,510）、全文コンテキストの正解率の 96% を維持しました（86.10% に対して 82.92%）。合成プロジェクトのホールドアウト質問セットでは 合計 8,829 トークンで 22 問中 22 問に正答し、上位 20 パッセージの検索は 18,856 トークンで 22 問中 18 問でした。EverOS 評価フレームワークでは、Mirabase（v1 API、Mirabase が実行）は LoCoMo で 82.21% を記録し、EverMemOS 論文（arXiv 2601.02163、表 1）が報告する MemOS の 80.76%、Mem0 の 64.20% を上回りました。設定と方法は[ベンチマーク](#ベンチマーク)を参照してください。
+
+### Mirabase の料金は？
+
+Mirabase のエンジンは無料です。Apache-2.0 のオープンソースで、セルフホストのデプロイには、自分で設定しない限りストレージや月間書き込みの割り当て制限がありません。Mirabase Cloud には無料プランがあり、ストレージ 1 GiB、月 10,000 回の書き込み、月 1,000 万モデルトークンを利用でき、登録にカードは不要です（[料金](https://mirabase.io/pricing)）。
+
+### Mirabase はセルフホストできるか？
+
+はい。エンジン全体がこのリポジトリに Apache-2.0 で公開されており、利用状況のテレメトリは送信しません。1 つのコンテナ、1 台のマシン上の Docker Compose、Helm チャートによる Kubernetes、テンプレートによる自分のクラウドアカウントのいずれでも、同じイメージで動かせます（[デプロイ](#デプロイ)、[セルフホスト](docs/self-hosting.md)）。
+
+### Mirabase と Mirabase Cloud の違いは？
+
+Mirabase はオープンソースのエンジンで、Mirabase Cloud は同じエンジンと API を [mirabase.io](https://mirabase.io) で提供するホスト型サービスです。そのため、コードは変更なしで両者の間を移せます（[Mirabase Cloud](#mirabase-cloud)、[エディションの違い](docs/editions.md)）。
+
+### どのエージェントやフレームワークで使えるか？
+
+MCP クライアントと HTTP クライアントならどれでも使えます。`npx @mirabase/mcp install` は Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness の設定を書き込みます。TypeScript、Python、Go の SDK と、LangChain、LangGraph、LlamaIndex、CrewAI、Mastra、OpenAI Agents SDK、Vercel AI SDK のインテグレーションもあります（[インテグレーション](#インテグレーション)）。
+
+その他の回答：[docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq)。
+
 ## デプロイ
 
 **データベースやベクトルインデックスをインストールする必要はありますか？** Docker、クラウドテンプレート、Mirabase Cloud では不要です。2 つの Docker 構成は必要なサービスを自動で起動します。クラウドテンプレートは自社のクラウドアカウントにマネージドデータベースを作成し、ベクトルインデックスを追加しない限りベクトルもそこに保存します。[Mirabase Cloud](docs/editions.md) ではストレージの管理も任せられます。Kubernetes では自前のデータベースを接続します。
@@ -772,6 +811,8 @@ mirabase web --open
 ## Mirabase Cloud
 
 Mirabase Cloud は、同じエンジンと API をホスト型サービスとして [mirabase.io](https://mirabase.io) で提供しています。[console.mirabase.io](https://console.mirabase.io) に GitHub アカウント、またはメールで届くコードでサインインし、API キーを作成します。API は `https://api.mirabase.io` にあり、MCP クライアントは `https://api.mirabase.io/mcp` に接続します。
+
+**Mirabase Cloud の料金は？** 無料プランにはストレージ 1 GiB、月 10,000 回の書き込み、月 1,000 万モデルトークンが含まれ、登録にカードは不要です：[料金](https://mirabase.io/pricing)。
 
 <details><summary>既定のアドレス、テレメトリ、データの移行</summary>
 
