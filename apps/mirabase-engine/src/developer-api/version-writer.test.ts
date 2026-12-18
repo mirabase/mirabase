@@ -1,10 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
+import { z } from "zod"
 
-import { cloudHeaders } from "../cloud-api/test-fixture.js"
+import { resolveAuthContext } from "../access/auth/context.js"
+import { scopeEngine } from "../access/tenant-scope.js"
+import { KNOWLEDGE_APPEND_AUTHORIZATION } from "../authority/tier-policy.js"
+import { cloudHeaders, createCloudTestAuthServices } from "../cloud-api/test-fixture.js"
+import { entryWriteActor } from "../entries/authorized-entry-writes.js"
+import { createEntryWithAuthority } from "../entries/entry-create.js"
+import { updateEntryWithAuthority } from "../entries/entries.js"
 import { runTreeJobs } from "../cloud-api/tree-jobs/index.js"
 import { keyHeaders } from "./api-key-test-support.js"
 import { fileUrl, type FileWriteBody } from "./file-test-support.js"
 import { decide, failure, ok, openProposalWorld, PREFER, send, SPACE, uploadBig, type ProposalWorld } from "./proposal-test-support.js"
+import { TREE_SPACE } from "./tree-test-support.js"
 
 // Who wrote each version, on what base, and what changed: the writer columns of `versions` (migration
 // `version-writer`), filled from the request on every write path, and read back on the versions list, the write receipt
@@ -15,6 +23,15 @@ type Edit = { readonly kind: string; readonly lines_added?: number; readonly lin
 type Version = { readonly id: string; readonly message?: string; readonly written_by: WrittenBy | null; readonly base_version_id?: string; readonly stale_base?: true; readonly edit?: Edit }
 type Receipt = FileWriteBody & { readonly written_by?: WrittenBy | null; readonly base_version_id?: string; readonly stale_base?: true; readonly edit?: Edit }
 type Row = { readonly principal_id: string | null; readonly connection_id: string | null; readonly writer_name: string | null; readonly key_id: string | null; readonly client_name: string | null; readonly base_version_id: string | null; readonly message: string | null; readonly message_by: string | null }
+
+/** `provenance.edit` as the previous release reads it (`entries/version-edit.ts` before line counts): strict. */
+const PREVIOUS_RELEASE_EDIT = z.object({
+  kind: z.enum(["create", "patch", "rewrite"]),
+  edits: z.number().int().nonnegative().optional(),
+  bytes_changed: z.number().int().nonnegative().optional(),
+  size_bytes: z.number().int().nonnegative().optional(),
+  previous_size_bytes: z.number().int().nonnegative().optional(),
+}).strict()
 
 let world: ProposalWorld
 
@@ -32,6 +49,12 @@ async function row(versionId: string): Promise<Row> {
   )).rows[0]
   if (found === undefined) throw new Error(`no version ${versionId}`)
   return found
+}
+
+async function provenance(versionId: string): Promise<Record<string, unknown>> {
+  return (await world.fixture.admin.query<{ provenance: Record<string, unknown> }>(
+    "SELECT provenance FROM captures WHERE version_id = $1", [versionId],
+  )).rows[0]?.provenance ?? {}
 }
 
 function put(path: string, body: string, query = "", headers: Readonly<Record<string, string>> = {}, token = world.owner.token): Promise<Response> {
@@ -191,12 +214,54 @@ describe("a proposal keeps its writer", () => {
     expect(await row(approved.approved_version_id)).toMatchObject({ ...proposer, message: "Grok reason", message_by: null, base_version_id: v1.version_id })
     const listed = (await versions("/p/theirs.md", world.viewer.token))[0]
     expect(listed).toMatchObject({ id: approved.approved_version_id, message: "Grok reason", written_by: { writer_name: "Grok" }, base_version_id: v1.version_id })
+    // The line counts of the proposed bytes hold for the accepted version too.
+    expect(listed?.edit).toMatchObject({ kind: "rewrite", lines_added: 1, lines_removed: 1 })
     expect(listed).not.toHaveProperty("stale_base")
 
     // A reviewer's message replaces the proposer's, as the reviewer's note; the writer is still the proposer.
     const again = await ok<{ proposal_id: string }>(await put("/p/theirs.md", "three\n", "&message=Grok%20again", PREFER, world.author.token), 202)
     const noted = await ok<{ approved_version_id: string }>(await decide(world, again.proposal_id, "approve", world.owner.token, { message: "Checked" }))
     expect(await row(noted.approved_version_id)).toMatchObject({ ...proposer, message: "Checked", message_by: "user", base_version_id: null })
+  })
+
+  test("approval copies who wrote the held version's message with it: an owner's note stays the owner's", async () => {
+    await ok<Receipt>(await put("/p/noted.md", "one\n"), 201)
+    const proposed = await ok<{ proposal_id: string; proposed_version_id: string }>(
+      await put("/p/noted.md", "two\n", "&message=Grok%20reason", PREFER, world.author.token), 202)
+    // The Space owner notes the held version before approving it.
+    await world.fixture.admin.query("UPDATE versions SET message = 'Owner note', message_by = 'user' WHERE id = $1", [proposed.proposed_version_id])
+    const approved = await ok<{ approved_version_id: string }>(await decide(world, proposed.proposal_id, "approve", world.owner.token))
+    expect(await row(approved.approved_version_id)).toMatchObject({ writer_name: "Grok", message: "Owner note", message_by: "user" })
+  })
+})
+
+describe("a delegated task check", () => {
+  // A delegation may tick the boxes of the owner's note directly (`task-checkbox.ts`); the version is labelled as a task
+  // check unless the writer sent its own message. `/v2` file writes make `file` entries, which are never task checks, so
+  // the entry write is called directly, as the bridge of `/mcp` does under a verified delegation.
+  test("keeps the writer's message; without one it is labelled as a task check", async () => {
+    const session = await resolveAuthContext({ authorization: "Bearer alice" }, createCloudTestAuthServices())
+    const delegated = { ...session, delegation: {
+      marker: "v1" as const, grant_id: "grant-tasks", grant_version: 1, actions: ["read", "write"] as const,
+      space_ids: [TREE_SPACE], jti: "jti-tasks", client_id: "task-agent",
+    } }
+    const note = await createEntryWithAuthority(scopeEngine(world.fixture.engine, session), {
+      request: { input: { kind: "content", content: "- [ ] milk\n- [ ] bread\n" }, source: { source_type: "note", collection_id: TREE_SPACE }, options: { dedupe: false } },
+      actor: entryWriteActor(session), authorization: KNOWLEDGE_APPEND_AUTHORIZATION,
+    })
+    const tick = async (base: string, content: string, message?: string): Promise<string> => {
+      const receipt = await updateEntryWithAuthority(scopeEngine(world.fixture.engine, delegated), {
+        actor: entryWriteActor(delegated), entryId: note.entry_id, authorization: KNOWLEDGE_APPEND_AUTHORIZATION,
+        ...(message === undefined ? {} : { metadata: { message } }),
+        request: { operation: "replace", base_version_id: base, input: { kind: "content", content } },
+      })
+      expect(receipt?.checkbox_only).toBe(true)
+      return receipt?.version_id ?? ""
+    }
+    const ticked = await tick(note.version_id, "- [x] milk\n- [ ] bread\n", "Bought milk")
+    expect(await row(ticked)).toMatchObject({ message: "Bought milk", message_by: null })
+    const unlabelled = await tick(ticked, "- [x] milk\n- [x] bread\n")
+    expect(await row(unlabelled)).toMatchObject({ message: "勾选待办" })
   })
 })
 
@@ -224,6 +289,13 @@ describe("diff stats on every new version", () => {
     expect(patched.edit).toMatchObject({ kind: "patch", edits: 1, lines_added: 0, lines_removed: 1 })
     const listed = new Map((await versions("/d/plan.md")).map((version) => [version.id, version.edit]))
     for (const receipt of [created, rewritten, patched]) expect(listed.get(receipt.version_id)).toEqual(receipt.edit)
+    // Stored beside the edit record, not in it: the previous release parses `edit` strictly and would drop a record with
+    // keys it does not know. It still reads every record this engine writes.
+    for (const receipt of [created, rewritten, patched]) {
+      const stored = await provenance(receipt.version_id)
+      expect(PREVIOUS_RELEASE_EDIT.safeParse(stored["edit"]).success, JSON.stringify(stored["edit"])).toBe(true)
+      expect(stored["edit_lines"]).toEqual({ added: receipt.edit?.lines_added, removed: receipt.edit?.lines_removed })
+    }
 
     await ok(await put("/d/blob.bin", "\u0000\u0001\u0002", "", { "content-type": "application/octet-stream" }), 201)
     const binary = await ok<Receipt>(await put("/d/blob.bin", "\u0000\u0001\u0002\u0003", "", { "content-type": "application/octet-stream" }))

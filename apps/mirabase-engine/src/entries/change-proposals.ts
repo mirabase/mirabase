@@ -1,5 +1,5 @@
 import type { GeneratedSource } from "./generated-sources.js"
-import type { VersionEdit } from "./version-edit.js"
+import { editProvenance, type VersionEdit } from "./version-edit.js"
 import { z } from "zod"
 import type { Transaction } from "@mirabase/database"
 import type { Engine } from "../engine.js"
@@ -55,7 +55,7 @@ export async function createChangeProposal(tx: Transaction, engine: Engine, inpu
     provenance: {
       updated_from: input.baseVersionId, title: input.title, operation: "replace", proposal: true,
       ...(input.documentReview === undefined ? {} : { documentReview: input.documentReview }),
-      ...(input.edit === undefined ? {} : { edit: input.edit }),
+      ...(input.edit === undefined ? {} : editProvenance(input.edit)),
     },
   })
   const row = (await tx.query<ProposalRow>(`INSERT INTO change_proposals

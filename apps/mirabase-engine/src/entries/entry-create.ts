@@ -1,5 +1,5 @@
 import { authorizeGeneratedSources, sameGeneratedSources, type GeneratedSource } from "./generated-sources.js"
-import type { VersionEdit } from "./version-edit.js"
+import { editProvenance, type VersionEdit } from "./version-edit.js"
 import { beginIdempotentCommand, completeIdempotentCommand } from "../requests/idempotency.js"
 import { engineInTransaction } from "../access/tenant-scope.js"
 import { updateEntryWithAuthority } from "./entries.js"
@@ -170,10 +170,10 @@ export function versionWriterOfMetadata(
 
 export function versionMetadataProvenance(
   metadata: VersionWriteMetadata | undefined,
-): Pick<VersionWriteMetadata, "title" | "operation" | "reason" | "actor" | "duplicateResolution" | "conversationReview" | "conversationRoles" | "conversationAuthor" | "conversationDirectives" | "conversationWriter" | "memoryInstructions" | "memoryOutputLanguage" | "memoryFactKind" | "appliesWhen" | "lineage" | "sessionId" | "documentReview" | "edit"> {
+): Pick<VersionWriteMetadata, "title" | "operation" | "reason" | "actor" | "duplicateResolution" | "conversationReview" | "conversationRoles" | "conversationAuthor" | "conversationDirectives" | "conversationWriter" | "memoryInstructions" | "memoryOutputLanguage" | "memoryFactKind" | "appliesWhen" | "lineage" | "sessionId" | "documentReview"> & Partial<ReturnType<typeof editProvenance>> {
   if (metadata === undefined) return {}
   return {
-    ...(metadata.edit === undefined ? {} : { edit: metadata.edit }),
+    ...(metadata.edit === undefined ? {} : editProvenance(metadata.edit)),
     ...(metadata.lineage === undefined ? {} : { lineage: metadata.lineage }),
     ...(metadata.sessionId === undefined ? {} : { sessionId: metadata.sessionId }),
     ...(metadata.conversationReview === undefined ? {} : { conversationReview: metadata.conversationReview }),

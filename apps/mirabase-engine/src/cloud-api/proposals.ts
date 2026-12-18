@@ -1,5 +1,5 @@
 import type { Queryable, Transaction } from "@mirabase/database"
-import { versionEditOf, type VersionEdit } from "../entries/version-edit.js"
+import { editProvenance, versionEditOf, type VersionEdit } from "../entries/version-edit.js"
 import { z } from "zod"
 
 import { authWriteIdentity } from "../authority/write-authority.js"
@@ -432,11 +432,11 @@ async function approveLocked(
   const { actor: _actor, checkbox_only: _checkbox, proposal: _proposal, ...provenance } = replayProvenance(replay.provenance)
   // The proposal was computed against the base, which acceptance requires to still be the latest version: the record of
   // how the proposed bytes were written holds for the accepted version too.
-  const edit = versionEditOf(replay.provenance["edit"])
+  const edit = versionEditOf(replay.provenance["edit"], replay.provenance["edit_lines"])
   await writePreparedVersion(tx, scoped, {
     entryId: entry.id, version: replay.prepared, sourceReplayVersionId: proposal.proposed_version_id,
     provenance: {
-      ...provenance, ...(edit === undefined ? {} : { edit }),
+      ...provenance, ...(edit === undefined ? {} : editProvenance(edit)),
       updated_from: latest, operation: "replace", accepted_proposal_id: proposal.id, written_at: new Date().toISOString(),
       documentReview: acceptedReview(replay.provenance, input.reviewerReview),
     },

@@ -50,14 +50,17 @@ recorded".
   The name is only ever a key's name, never what the client says about itself (the MCP client name of
   `Mcp-Session-Id` stays an admin-only `client_name`): a person writing in a session, or a delegation, has no name. A
   tree job keeps the connection of the request that started it, and an approved proposal keeps its proposer's writer,
-  message and base instead of the reviewer's. The versions lists (`GET /v2/entries/{id}/versions`,
+  message (with who wrote it: an owner's note on the held version stays the owner's) and base instead of the
+  reviewer's. The versions lists (`GET /v2/entries/{id}/versions`,
   `GET /v2/spaces/{id}/files/versions`) and the file write receipt, the replay of an upload's completion included, carry
   `written_by`: `writer_name` and an OAuth or delegation `connection_id` for anyone who reads the Space; `key_id`,
   `client`, `client_name` and `client_version` for a tenant admin only, by the request log's rule. Lineage and the
   source dossier do not show `writer_name` to readers yet. Versions written before show `written_by: null`.
 - `PUT` and `PATCH /v2/spaces/{id}/files` take `?message=`: one line of 1 to 120 characters, trimmed, without control,
-  line-separator or invisible formatting characters (bidirectional overrides, zero-width spaces), stored as the
-  version's message. A write that becomes a proposal keeps it for the approved version unless the reviewer writes one.
+  line-separator or invisible formatting characters (bidirectional overrides, zero-width spaces, tag characters outside
+  a subdivision flag), stored as the version's message. Direction marks, the soft hyphen and subdivision flags are
+  allowed; a message that shows nothing (only fillers such as U+3164, blank Braille cells or other ignorable
+  characters) is refused. A write that becomes a proposal keeps it for the approved version unless the reviewer writes one.
   `PUT` takes `?base_version_id=`, the version the writer read, which must be a version of that file (else 422);
   `If-Match` naming a version counts as the base too. The base is recorded, never enforced: when it is not the version
   the write replaced, the version and the receipt say `stale_base: true`. An `If-Match` and a `base_version_id` naming
@@ -66,7 +69,9 @@ recorded".
   `mira_save` and a tree import) writes a text file of at most 1 MiB on both sides, and on the approval of such a
   proposal, counted on the server from a line diff (no model call). Uploads, reverts, entry and ingest writes record no
   line counts, nor does a change too scattered to count within the diff budget; binary and larger files keep their
-  sizes only. The previous text is read before the write takes the Space lock.
+  sizes only. The previous text is read before the write takes the Space lock. The counts are stored beside the edit
+  record (`provenance.edit_lines`), not in it, so an engine of the previous release still reads the record during a
+  rolling upgrade.
 - `mira_save` on `/mcp/lean` takes `message` and `base_version_id` for kind `file`. Its reply names the new version,
   the version it replaced, the base, `+added/-removed` lines and the writer, and says plainly when the save replaced a
   version the agent had not read; `structuredContent` carries `previous_version_id`, `base_version_id`, `stale_base`,

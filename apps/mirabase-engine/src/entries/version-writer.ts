@@ -32,15 +32,29 @@ export function writerConnectionId(auth: AuthContext): string | undefined {
 
 /**
  * What a message may not contain: control characters, line and paragraph separators, and invisible format characters
- * (bidirectional overrides and isolates, zero-width spaces, tag characters), which could reorder or hide text where the
- * message is shown. The zero-width joiner and non-joiner stay allowed: emoji sequences and several scripts need them.
+ * (bidirectional embeddings, overrides and isolates, zero-width spaces, tag characters), which could reorder or hide
+ * text where the message is shown. Format characters that text needs stay allowed: the zero-width joiner and non-joiner
+ * (emoji sequences, several scripts), the direction marks (LRM, RLM, ALM), which only set the direction of neutral
+ * characters, and the soft hyphen.
  */
-const NOT_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200C\u200D])\p{Cf}/u
+const NOT_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u00AD\u061C\u200C-\u200F])\p{Cf}/u
+
+/**
+ * A subdivision flag (England, Scotland, Wales): the black flag, tag digits and lowercase tag letters, the cancel tag.
+ * The only use of tag characters a message keeps; they are checked with the flag taken out.
+ */
+const SUBDIVISION_FLAG = /\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]+\u{E007F}/gu
+
+/**
+ * Text that renders as nothing: white space, default-ignorable characters (fillers such as U+3164 and U+FFA0, the
+ * grapheme joiner U+034F, variation selectors, direction marks, the soft hyphen) and the blank Braille cell U+2800.
+ */
+const BLANK = /^[\p{White_Space}\p{Default_Ignorable_Code_Point}\u2800]*$/u
 
 /**
  * A change message sent with a write (`message`): trimmed, 1 to 120 characters (code points, as the column's check
- * counts), one line of visible text. Stored on the version with `message_by` NULL: written by the writer with the
- * version (the writer columns say who), as opposed to a note the Space owner adds later (`user`).
+ * counts), one line of text that shows something. Stored on the version with `message_by` NULL: written by the writer
+ * with the version (the writer columns say who), as opposed to a note the Space owner adds later (`user`).
  */
 export function parseVersionMessage(raw: string | undefined, field: string): string | undefined {
   if (raw === undefined) return undefined
@@ -49,9 +63,10 @@ export function parseVersionMessage(raw: string | undefined, field: string): str
   if ([...message].length > VERSION_MESSAGE_MAX_CHARS) {
     throw new EngineError("validation_error", 422, `message is at most ${String(VERSION_MESSAGE_MAX_CHARS)} characters`, field)
   }
-  if (NOT_ONE_LINE.test(message)) {
+  if (NOT_ONE_LINE.test(message.replace(SUBDIVISION_FLAG, "\u{1F3F4}"))) {
     throw new EngineError("validation_error", 422, "message is one line of text, without control or invisible formatting characters", field)
   }
+  if (BLANK.test(message)) throw new EngineError("validation_error", 422, "message shows no text; leave it out to send none", field)
   return message
 }
 

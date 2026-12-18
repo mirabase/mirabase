@@ -124,33 +124,35 @@ type PreparedVersionCommit = {
 type WriterColumns = readonly [
   keyId: string | null, client: string | null, clientName: string | null, clientVersion: string | null,
   principalId: string | null, connectionId: string | null, writerName: string | null, baseVersionId: string | null, message: string | null,
+  messageBy: string | null,
 ]
 
 /**
  * The writer columns of a new version. From the request: its key and client (migration 0140), principal and connection,
  * and the key's name looked up when the statement runs (`NAME_OF_KEY`). From a held version: all of them as stored,
- * the name included, which was frozen when the proposer wrote it.
+ * the name included, which was frozen when the proposer wrote it, and its message with `message_by`, so a note the
+ * owner wrote on the held version stays the owner's.
  */
 async function writerColumns(db: LineageDb, commit: PreparedVersionCommit): Promise<{ readonly columns: WriterColumns; readonly frozenName: boolean }> {
   if (commit.writerOfVersionId === undefined) {
     return {
-      columns: [...writeAttributionColumns(), ...writerAttributionColumns(), null, commit.baseVersionId ?? null, commit.message ?? null],
+      columns: [...writeAttributionColumns(), ...writerAttributionColumns(), null, commit.baseVersionId ?? null, commit.message ?? null, null],
       frozenName: false,
     }
   }
   const held = (await db.query<{
     readonly key_id: string | null; readonly client: string | null; readonly client_name: string | null; readonly client_version: string | null
     readonly principal_id: string | null; readonly connection_id: string | null; readonly writer_name: string | null
-    readonly base_version_id: string | null; readonly message: string | null
+    readonly base_version_id: string | null; readonly message: string | null; readonly message_by: string | null
   }>(
-    `SELECT key_id, client, client_name, client_version, principal_id, connection_id, writer_name, base_version_id, message
+    `SELECT key_id, client, client_name, client_version, principal_id, connection_id, writer_name, base_version_id, message, message_by
        FROM versions WHERE id = $1 AND entry_id = $2`,
     [commit.writerOfVersionId, commit.entryId],
   )).rows[0]
   if (held === undefined) throw new EngineError("internal_error", 500, "the held version of the proposal is missing")
   return {
     columns: [held.key_id, held.client, held.client_name, held.client_version, held.principal_id, held.connection_id, held.writer_name,
-      held.base_version_id, held.message],
+      held.base_version_id, held.message, held.message_by],
     frozenName: true,
   }
 }
@@ -415,9 +417,9 @@ export async function writePreparedVersion(
   await db.query(`INSERT INTO versions (id, entry_id, status, actor_kind, actor_ref,
     parent_version_ids, content_sha256, original_sha256, restored_from, index_state,
     key_id, client, client_name, client_version,
-    principal_id, connection_id, writer_name, base_version_id, message)
+    principal_id, connection_id, writer_name, base_version_id, message, message_by)
     VALUES ($1, $2, 'accepted', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-      CASE WHEN $19::boolean THEN $16::text ELSE (SELECT name FROM api_keys WHERE id = $10) END, $17, $18)`, [
+      CASE WHEN $20::boolean THEN $16::text ELSE (SELECT name FROM api_keys WHERE id = $10) END, $17, $18, $19)`, [
     commit.version.id, commit.entryId, commit.authorship?.kind ?? "user", commit.authorship?.ref ?? null,
     typeof commit.provenance["updated_from"] === "string" ? [commit.provenance["updated_from"]] : [],
     commit.version.contentSha256 ?? null, capture.kind === "file" ? capture.contentHash ?? null : null,
