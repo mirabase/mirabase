@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { after, before, beforeEach, test } from "node:test"
-import { act, createElement, type ComponentType, type Context, type ReactNode } from "react"
+import { act, createElement, lazy, Suspense, type ComponentType, type Context, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { Window } from "happy-dom"
 import { createServer, type ViteDevServer } from "vite"
@@ -561,6 +561,27 @@ test("the memory list reads its next page when its foot scrolls into view: once 
     assert.equal(observers.filter((observer) => !observer.disconnected).length, 0)
   } finally {
     ;(globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = saved
+  }
+})
+
+test("a page whose chunk cannot be read shows a reload notice instead of a blank console", async () => {
+  const { PageBoundary } = await server.ssrLoadModule("/src/page-boundary.tsx") as typeof import("./page-boundary.tsx")
+  const quiet = console.error
+  console.error = () => undefined
+  try {
+    for (const [language, title, button] of [["en", "This page could not be loaded.", "Reload page"], ["zh", "此页面未能加载。", "重新加载页面"]] as const) {
+      // What a tab opened before an update gets for a page chunk the new build no longer has.
+      const Missing = lazy(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module: /assets/Keys-old.js")))
+      const Page = () => createElement(PageBoundary, null, createElement(Suspense, { fallback: null }, createElement(Missing)))
+      const host = await mount(language, Page, {})
+      await until("the reload notice", () => (host.textContent ?? "").includes(title))
+      assert.equal(host.querySelector('[role="alert"]') !== null, true, "the notice is announced")
+      assert.equal(buttons(host, button).length, 1)
+      act(() => { root?.unmount() })
+      root = undefined
+    }
+  } finally {
+    console.error = quiet
   }
 })
 

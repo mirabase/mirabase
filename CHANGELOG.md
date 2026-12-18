@@ -111,7 +111,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   shows its counts as a lower bound ("100+").
 - The console loads each page, and the Source chain drawer, when it is first opened: the script the first screen loads
   went from 1,221 kB to 586 kB (363 kB to 181 kB compressed). CI fails when it grows past its budget
-  (`apps/developer-console/scripts/bundle-budget.mjs`).
+  (`apps/developer-console/scripts/bundle-budget.mjs`). A page that cannot be read, for example in a tab opened before
+  the console was updated, shows a notice with a button that reloads the page instead of a blank console.
 - `mirabase web` lets the browser keep the console's content-hashed files (`/assets/`) for a year instead of reading
   them again on every page load; the page itself is still never cached.
 

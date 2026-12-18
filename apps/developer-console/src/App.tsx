@@ -11,12 +11,14 @@ import { useOpenReviewsLoader } from "./review-count.ts"
 import { bindSpaceStore, loadSpaces, spaceStoreOwner } from "./space-store.ts"
 import { PageHeader, PagePending, Rich, StateBlock, Topbar, usePageTitle } from "./ui.tsx"
 import { NextLink } from "./modules/kit/AppLink.tsx"
+import { PageBoundary } from "./page-boundary.tsx"
 import { CommandPalette } from "./shell/CommandPalette.tsx"
 import { NAV_TOGGLE_ID, Sidebar, SIDEBAR_ID, useNavShell } from "./shell/Sidebar.tsx"
 
 // Every page is its own chunk, read when it is first opened: the first screen (sign-in, or the page the address names)
 // does not wait for the graph, the Markdown renderer or the pages it does not show. `scripts/bundle-budget.mjs` keeps
-// the script the first screen needs under its budget.
+// the script the first screen needs under its budget. A chunk that cannot be read (a tab opened before an update, a
+// dropped connection) shows `PageBoundary` instead of a blank console.
 const DataView = lazy(() => import("./pages/DataView.tsx").then((module) => ({ default: module.DataView })))
 const Keys = lazy(() => import("./pages/Keys.tsx").then((module) => ({ default: module.Keys })))
 const Knowledge = lazy(() => import("./pages/Knowledge.tsx").then((module) => ({ default: module.Knowledge })))
@@ -182,10 +184,12 @@ function Shell({ session, onSignOut, onSession, onClosed }: ShellProps) {
         {shell.mode === "drawer" && shell.open && <div className="nav-scrim" aria-hidden="true" onClick={shell.dismiss} />}
         <main className={route !== undefined && WIDE.has(route) ? "content content-wide" : "content"} id="main" tabIndex={-1} inert={shell.mode === "drawer" && shell.open}>
           {/* 换页时整块淡入一次；key 让它跟着路由重新进场。来源链抽屉在页里打开，换页时关上。 */}
+          <PageBoundary>
           <Suspense fallback={<div className="page"><PagePending /></div>}>
           <ChainHost api={api} resetKey={pageKey}>
           <div className="page" key={pageKey}>
             {isAwaitingApproval(session) && <p className="note note-warning" role="status">{t("approval.pending")}</p>}
+            <PageBoundary>
             <Suspense fallback={<PagePending />}>
               {route === "/" && <Overview api={api} session={session} demo={edition.demo} features={features} />}
               {(route === "/files" || route === "/memory") && <DataView api={api} session={session} lens={route === "/files" ? "files" : "memory"} />}
@@ -201,10 +205,12 @@ function Shell({ session, onSignOut, onSession, onClosed }: ShellProps) {
               {route === "/tasks" && routeShown(route, features) && <Tasks api={api} />}
               {route !== undefined && <edition.Page api={api} route={route} session={session} features={features} navigate={navigate} onSignOut={onSignOut} onSession={onSession} onClosed={onClosed} />}
             </Suspense>
+            </PageBoundary>
             {blocked !== undefined && <BlockedPage state={blocked} label={current === undefined ? undefined : t(edition.navLabels?.[current] ?? routeEntry(current).label)} route={current} team={session.team_name} />}
           </div>
           </ChainHost>
           </Suspense>
+          </PageBoundary>
         </main>
       </div>
       <CommandPalette
