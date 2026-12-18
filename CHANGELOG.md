@@ -23,10 +23,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
-## [0.11.5] - 2026-12-17
+## [0.11.5] - 2026-12-19
 
-The self-hosted console reads files, the engine gains agent coordination and typed knowledge (off by default), and the
-all-in-one image is published again: the 0.11.4 one never was.
+The self-hosted console reads files, agents connect with OAuth or their own key and keys can be shown again, every
+version and change records who wrote it, the engine gains agent coordination and typed knowledge (off by default), and
+`@mirabase/migrate` imports from Hindsight. This release ships the packages (npm, PyPI, Go, the CLI and Homebrew); the
+engine and all-in-one images for this code ship with 0.11.6, and a checkout of this tag builds the engine image from
+source.
 
 ### Breaking changes
 
