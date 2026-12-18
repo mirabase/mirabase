@@ -109,6 +109,13 @@ describe("with the seal ring configured", () => {
     expect(await failure(await reveal(issued.id))).toMatchObject({ status: 409, code: "api_key_not_live" })
   })
 
+  test("an expired key is not shown, although its sealed copy is still stored", async () => {
+    const issued = await issue("expiring", { expires_at: "2099-01-01T00:00:00Z" })
+    await fixture.admin.query("UPDATE api_keys SET expires_at = now() - interval '1 minute' WHERE id = $1", [issued.id])
+    expect(await ok<IssuedKey>(await send("GET", `/v2/api-keys/${issued.id}`))).toMatchObject({ revealable: false, reveal_unavailable: "not_live" })
+    expect(await failure(await reveal(issued.id))).toMatchObject({ status: 409, code: "api_key_not_live" })
+  })
+
   test("rotation revokes the old key's sealed copy and seals the new one", async () => {
     const issued = await issue("rotating")
     const rotated = await ok<IssuedKey>(await send("POST", `/v2/api-keys/${issued.id}/rotate`))
