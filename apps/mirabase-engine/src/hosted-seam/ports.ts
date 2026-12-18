@@ -188,8 +188,8 @@ export type HostedPorts = {
     ) => Promise<void>
     readonly readKeyTokenFigures: (q: Queryable, tenant: string, keyIds: readonly string[]) => Promise<ReadonlyMap<string, KeyTokenFigures>>
     /**
-     * The prepaid branch of `assertModelBudgetRoom`: 402 when the balance, the key's limit, the budget or (for an account
-     * with only grant tokens) the daily grant cap (one of the hosted `planFigures`) has no room.
+     * The prepaid branch of `assertModelBudgetRoom`: 402 when the balance, the key's limit, the budget or a limit the
+     * port reads from its `planFigures` has no room.
      */
     readonly assertModelRoom: (db: Queryable, tenantId: string, limits: Pick<DeveloperApiLimits, "planFigures">) => Promise<void>
     readonly createModelCallGate: (db: Db, limits: Pick<DeveloperApiLimits, "planFigures">) => ProviderSpendGate
