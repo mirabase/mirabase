@@ -611,7 +611,7 @@ type ExtraPass = { readonly query: string; readonly evidence?: EvidenceRead; rea
  * Most candidates a clause or need pass sends to the reranker. A need pass merges at most `MAX_HITS_PER_NEED` hits and a
  * clause pass shares the pack with the whole task, so their best fused candidates are enough; each pass sending the
  * full pool made four calls of up to 60 texts at once, and rerank time grows with what is sent. The whole-task pass and
- * the `deep` coverage round keep their pools.
+ * the `deep` coverage round keep their pools, and a retrieval profile's `rerank_pool` applies to every pass.
  */
 const EXTRA_PASS_RERANK_POOL = 20
 
@@ -831,12 +831,14 @@ export async function routeContext(
   const baseBudget = request.rerankBudget === true ? contextRerankBudgetMs(engine.env, engine.reranker) : undefined
   const rerankBudgetMs = baseBudget === undefined ? undefined : tier === "deep" ? baseBudget * 2 : baseBudget
   const budget = createRerankBudget(rerankBudgetMs, signal)
+  // A retrieval profile that sets `rerank_pool` sets it for every pass; otherwise clause and need passes send fewer.
+  const extraPassPool = knobs?.rerankPool ?? Math.min(count, EXTRA_PASS_RERANK_POOL)
   const selectPass = (pass: ExtraPass, found: TaskCandidates, index: string, round: RerankBudget, wider?: { readonly pool: number; readonly count: number }) => selectAuthorizedRecallHits({
     engine, traceId, query: pass.query, candidates: found.refs, boundary,
     // Passes with a planned time window carry their own selection inputs (in-window boost); clause passes have
     // candidates only.
     ...(pass.evidence === undefined ? {} : found.selection),
-    rerankPool: wider?.pool ?? Math.min(pool, EXTRA_PASS_RERANK_POOL), rerankTopN: (size) => size, rerankMinScore, topK: wider?.count ?? count, maxChunksPerEntry: perEntry,
+    rerankPool: wider?.pool ?? extraPassPool, rerankTopN: (size) => size, rerankMinScore, topK: wider?.count ?? count, maxChunksPerEntry: perEntry,
     ...(found.fusion === undefined ? {} : { readableFusion: found.fusion }),
     rerankBudget: round,
     ...cancellation,

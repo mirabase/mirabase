@@ -1,5 +1,6 @@
 import type { RecallRerankOutcome, RecallSelectionFunnel, RecallStageTimings } from "@mirabase/retrieval-policy"
 import { normalizeForMatch } from "@mirabase/lexical"
+import { raceWithAbort } from "../adapters/abort.js"
 import { developerApiEnabled } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
 import { log } from "../observability/logger.js"
@@ -357,14 +358,18 @@ export async function selectAuthorizedRecallHits(input: RecallSelectionInput): P
       input.explain?.pool(pool.length)
       rerankTopN = input.rerankTopN(pool.length)
       const topN = rerankTopN
-      const order = await observeRecallStage(input.stageTimings, "rerank", () => timeRecallStage("rerank", () =>
-        engine.reranker.rerank(
+      // Under a budget the call is also raced against it, so a reranker that ignores its signal (a plugin) is still
+      // cut off at the deadline.
+      const rerankSignal = input.rerankBudget?.start() ?? input.signal
+      const order = await observeRecallStage(input.stageTimings, "rerank", () => timeRecallStage("rerank", () => {
+        const call = engine.reranker.rerank(
           input.query,
           pool.map((hit, index) => ({ index, text: hit.text })),
           topN,
-          input.rerankBudget?.start() ?? input.signal,
-        ),
-      ), input.signal)
+          rerankSignal,
+        )
+        return input.rerankBudget === undefined ? call : raceWithAbort(call, rerankSignal)
+      }), input.signal)
       rerankReturnedCount = order.length
       const reranked = order
         .map(({ index, score }) => {
