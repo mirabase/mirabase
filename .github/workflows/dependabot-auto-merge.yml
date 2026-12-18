@@ -3,9 +3,11 @@
 # For a Dependabot pull request whose highest update is a patch version (dependabot/fetch-metadata; a grouped pull
 # request counts as its largest update), this turns on auto-merge (squash) and approves the pull request as the
 # repository's GitHub App. GitHub then merges it when every required check of the `main` ruleset passes and the
-# required approval is there. Minor and major updates, and any pull request that changes the review client
-# (scripts/review-bot/), wait for a maintainer. The review client is checked by the files the pull request changes, not
-# by its group: a security update is not put in the version-update groups of .github/dependabot.yml.
+# required approval is there. Minor and major updates, any pull request that changes the review client
+# (scripts/review-bot/), and any pull request that changes .github/ (the actions the workflows run, with the
+# repository's secrets) wait for a maintainer. Both are checked by the files the pull request changes, not by its group
+# or ecosystem: a security update is not put in the version-update groups of .github/dependabot.yml. The App is not
+# given the Workflows permission either, and GitHub refuses a merge of workflow changes by a token without it.
 #
 # Both steps run as the App, not with the workflow token: a merge made with the workflow token starts no workflow, so
 # `main` would get no CI run for the merged commit, and a release needs one (release.yml, `verify`).
@@ -54,10 +56,10 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
-          if printf '%s\n' "$files" | grep -q '^scripts/review-bot/'; then
-            echo "review-client=true" >> "$GITHUB_OUTPUT"
+          if printf '%s\n' "$files" | grep -qE '^(scripts/review-bot/|\.github/)'; then
+            echo "maintainer-only=true" >> "$GITHUB_OUTPUT"
           else
-            echo "review-client=false" >> "$GITHUB_OUTPUT"
+            echo "maintainer-only=false" >> "$GITHUB_OUTPUT"
           fi
       - name: The App is not set up
         if: env.APP_CONFIGURED != 'true'
@@ -67,7 +69,7 @@ jobs:
         if: >-
           env.APP_CONFIGURED == 'true' &&
           steps.meta.outputs.update-type == 'version-update:semver-patch' && steps.meta.outputs.dependency-group != 'review-client' &&
-          steps.files.outputs.review-client == 'false'
+          steps.files.outputs.maintainer-only == 'false'
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ secrets.REVIEW_APP_ID }}
