@@ -776,6 +776,28 @@ test("Files page: the preview keeps the card beside it, without its Preview butt
   assert.equal(new URLSearchParams(location.search).get("select"), "file:ent_md")
 })
 
+test("Files page: a related file opened from the card beside a preview of an old version is read at its own current version", async () => {
+  // One memory cites both files, so the card of ent_md lists ent_report as related.
+  const shared = { ...memoryOf("mem_both", "ent_md"), sources: [{ entry_id: "ent_md" }, { entry_id: "ent_report" }] }
+  const { api, calls } = backend((url) => (url.pathname === "/v2/memories" ? json({ data: [shared] }) : undefined)
+    ?? contentOf(url, url.pathname.includes("ent_md") ? "text/markdown" : "text/plain", "words"), { dossier: true })
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
+  await click(FILE_ROW(host, "ent_md"))
+  await click(button(host, "Preview"))
+  await until("history", () => host.querySelectorAll(".detail .fh-steps li").length === 2)
+  const views = [...host.querySelectorAll(".detail .fh-steps button")].filter((item) => item.textContent === "View")
+  await click(views[1] as Element)
+  await until("old version", () => calls.some((call) => call.path.includes("ent_md") && call.search.includes("version=ver_old")))
+  await until("related", () => [...host.querySelectorAll(".detail .detail-list button")].some((item) => item.textContent === "/notes/report.txt"))
+  await click([...host.querySelectorAll(".detail .detail-list button")].find((item) => item.textContent === "/notes/report.txt") as Element)
+  await until("the other file", () => calls.some((call) => call.path.includes("ent_report") && call.path.endsWith("/content")))
+  const reads = calls.filter((call) => call.path.includes("ent_report") && call.path.endsWith("/content"))
+  assert.equal(reads.some((call) => call.search.includes("version=")), false, "no version of the file previewed before")
+  assert.equal(new URLSearchParams(location.search).get("version"), null)
+  assert.equal(new URLSearchParams(location.search).get("select"), "file:ent_report")
+})
+
 test("Files page: Esc with the card beside the preview closes only the preview, and the card stays", async () => {
   const { api } = backend((url) => contentOf(url, "text/markdown", "# Hello\n"), { dossier: true })
   const host = await mount("en", pages.DataView, { api, lens: "files" })

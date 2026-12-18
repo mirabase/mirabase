@@ -1269,13 +1269,22 @@ export function DataView({ api, lens, session }: { readonly api: Api; readonly l
     setVersionState(next)
     writeParam("version", next)
   }, [])
+  // What is selected now, for `setSelection`: a version picked for one file is not asked of another.
+  const selected = useRef(selection)
+  useEffect(() => { selected.current = selection }, [selection])
   const setSelection = useCallback((next: Selection | undefined) => {
+    const otherFile = next?.kind === "file" && (selected.current?.kind !== "file" || selected.current.id !== next.id)
+    selected.current = next
     setSelectionState(next)
     writeParam("select", next === undefined ? undefined : recordParam(next))
     if (next?.kind !== "file") {
       setPreviewing(false)
       setVersionState(undefined)
       writeParam("preview", undefined)
+      writeParam("version", undefined)
+    } else if (otherFile) {
+      // A file opened from the card beside a preview (a related file) is previewed at its own current version.
+      setVersionState(undefined)
       writeParam("version", undefined)
     }
   }, [])
