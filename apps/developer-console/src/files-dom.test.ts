@@ -518,6 +518,52 @@ test("a memory's sources: a read under way when the card is mounted again still 
   assert.equal(reads, 3, "the failed id was read again")
 })
 
+test("the memory list reads its next page when its foot scrolls into view: once per arrival, not while a page loads or after a failed read", async () => {
+  const loads: string[] = []
+  const observers: { readonly callback: (entries: readonly { readonly isIntersecting: boolean }[]) => void; disconnected: boolean }[] = []
+  const saved = (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver
+  ;(globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = class {
+    readonly entry: (typeof observers)[number]
+    constructor(callback: (entries: readonly { readonly isIntersecting: boolean }[]) => void) {
+      this.entry = { callback, disconnected: false }
+      observers.push(this.entry)
+    }
+    observe() { /* the test calls the callback itself */ }
+    disconnect() { this.entry.disconnected = true }
+  }
+  try {
+    const fakeBoard = (loadingMore: string | undefined, error = "") => ({
+      snapshot: { more: { memories: "cursor_1" } }, loadingMore, error, loadMore: (kind: string) => { loads.push(kind) },
+    })
+    const scrolled = async (intersecting: boolean) => {
+      const live = observers.filter((observer) => !observer.disconnected)
+      assert.equal(live.length, 1, "one observer for the foot")
+      await act(async () => { live[0]?.callback([{ isIntersecting: intersecting }]) })
+    }
+    const host = await mount("en", data.ListFoot, { text: "100+ memories", board: fakeBoard(undefined), kind: "memories", auto: true })
+    assert.match(host.textContent ?? "", /Lists load 100 items at a time/u)
+    await scrolled(false)
+    assert.deepEqual(loads, [], "out of view: nothing is read")
+    await scrolled(true)
+    assert.deepEqual(loads, ["memories"])
+    act(() => { root?.unmount() })
+    assert.equal(observers.every((observer) => observer.disconnected), true, "the observer stops with the list")
+    await mount("en", data.ListFoot, { text: "100+ memories", board: fakeBoard("memories"), kind: "memories", auto: true })
+    await scrolled(true)
+    assert.deepEqual(loads, ["memories"], "a page that is loading is not asked for again")
+    act(() => { root?.unmount() })
+    await mount("en", data.ListFoot, { text: "100+ memories", board: fakeBoard(undefined, "The next page could not be read."), kind: "memories", auto: true })
+    await scrolled(true)
+    assert.deepEqual(loads, ["memories"], "after a failed read only Load more reads again")
+    act(() => { root?.unmount() })
+    // The file list keeps its button only.
+    await mount("en", data.ListFoot, { text: "100 files", board: { ...fakeBoard(undefined), snapshot: { more: { entries: "cursor_1" } } }, kind: "entries" })
+    assert.equal(observers.filter((observer) => !observer.disconnected).length, 0)
+  } finally {
+    ;(globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = saved
+  }
+})
+
 test("list feet: while the next batch loads, Load more keeps its label, is disabled and marked busy (files-loadmore-label)", async () => {
   const loads: string[] = []
   const fakeBoard = (loadingMore: string | undefined) => ({
