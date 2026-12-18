@@ -71,9 +71,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The MCP Registry entry (`server.json`) no longer requires the `Authorization` header: clients that support MCP
   authorization sign in with OAuth, and a key stays optional.
 - The README files and the self-hosting pages clone the newest release whose image is published
-  (`git clone --branch v0.11.4 --depth 1 …`) instead of `main`, which names the next release's image and builds it from
-  the source for 6 to 15 minutes until that release is out. `scripts/publish/pin-image.sh` moves these lines when it
-  pins a final release's image.
+  (`git clone --branch vX.Y.Z --depth 1 …`) instead of `main`: while a release is being published, `main` names an
+  image that does not exist yet, and Compose builds it from the source for 6 to 15 minutes.
+  `scripts/publish/pin-image.sh` moves these lines when it pins a final release's image.
 
 ### Fixed
 

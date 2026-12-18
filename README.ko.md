@@ -310,7 +310,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-클론하는 것은 릴리스 태그이므로 스타터는 그 릴리스의 게시된 이미지를 받습니다. 코드를 수정하려면 `main`을 클론하세요(`--branch`와 `--depth` 없이). `main`은 다음 릴리스의 이미지를 가리키는데, 그 이미지는 해당 릴리스와 함께 게시되므로 그전까지 Compose가 체크아웃에서 엔진을 빌드합니다(`MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙인 것과 같습니다). 빌드는 머신과 네트워크에 따라 약 6~15분 걸리고 12 GB 디스크와 6 GiB 메모리가 필요합니다. 대신 Docker Hub에서 이미지를 받으려면 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.4`을 설정하세요(방법은 위와 같습니다). [Docker Hub에 더 새로운 버전이 있으면](https://hub.docker.com/r/mirabase/mirabase-engine/tags) 그 버전을 쓰세요.
+클론하는 것은 릴리스 태그이므로 스타터는 그 릴리스의 게시된 이미지를 받습니다. 코드를 수정하려면 대신 `main`을 클론하세요(`--branch`와 `--depth` 없이). `main`도 보통은 최신 릴리스의 게시된 이미지를 가리킵니다. 다만 새 릴리스를 게시하는 동안에는 아직 없는 그 릴리스의 이미지를 가리키므로 Compose가 체크아웃에서 엔진을 빌드합니다. 체크아웃에서 빌드한 엔진을 실행하려면 `MIRABASE_IMAGE=mirabase-engine:local`을 설정하고 `up` 명령에 `--build`를 붙이세요. 빌드는 머신과 네트워크에 따라 약 6~15분 걸리고 12 GB 디스크와 6 GiB 메모리가 필요합니다. 대신 Docker Hub에서 이미지를 받으려면 `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.4`을 설정하세요(방법은 위와 같습니다). [Docker Hub에 더 새로운 버전이 있으면](https://hub.docker.com/r/mirabase/mirabase-engine/tags) 그 버전을 쓰세요.
 
 </details>
 

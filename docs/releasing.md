@@ -231,8 +231,8 @@ A release published while the repository has immutable releases on also carries 
    moves them. It never fails on Docker Hub.
    For a final version, the same command moves the clone lines of the README files and `docs/`
    (`git clone --branch vX.Y.Z --depth 1 …`) to this release. They name the newest release whose image is published,
-   and only this step moves them: a clone of `main`, or of a tag whose image is not out, builds the engine from the
-   source, which takes 6 to 15 minutes.
+   and only this step moves them: a clone of a tag whose image is not out, or of `main` between step 1 and this step,
+   builds the engine from the source, which takes 6 to 15 minutes.
    The same command also moves the default engine of the all-in-one image (`ARG ENGINE_IMAGE` in
    `deploy/all-in-one/Dockerfile`), so that a build from `main` without arguments starts from this release. Then the
    `docker run` line under "Run it in one container" in the README files (all seven languages): it names the Docker
