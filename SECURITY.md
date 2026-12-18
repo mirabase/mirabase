@@ -63,6 +63,7 @@ Out of scope: vulnerabilities in third-party dependencies with no demonstrated i
 ## Hardening notes for self-hosting
 
 - Keep every secret in the engine's environment in a secret store, never in a committed file: `MIRABASE_API_KEY`, the database URLs, the object-store credentials and `MIRABASE_OBJECT_STORE_KEY_SECRET`, `MIRABASE_ACCOUNT_MEMORY_KEY_SECRET`, the vector index API key and model keys.
+- `MIRABASE_API_KEY_SEAL_KEYS` is off by default. With it set, the engine keeps an encrypted copy of each new API key so that an administrator can show it again ([MCP, "Show a key again"](docs/mcp.md#show-a-key-again)). Anyone who holds both the database and this key ring can read every live key that has a copy, so keep the ring outside the database host's backups, never reuse the webhook secret key for it, and leave it unset if you do not need keys shown again. Issue keys with `"revealable": false` when they should never be shown again; showing a key needs an administrator key, is audited and is limited per hour.
 - The engine refuses to run as a database superuser or a role that bypasses row-level security; keep it that way.
 - Give each agent its own principal and key, limited to the Spaces and capabilities it needs; set a directory limit (`read_root`, `write_root`) on the principal's Space membership.
 - Put TLS in front of the engine; it does not terminate TLS itself.

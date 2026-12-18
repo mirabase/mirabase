@@ -69,6 +69,19 @@ export type KeyTokenFigures = {
   readonly token_usage: { readonly month_tokens: number; readonly total_tokens: number }
 }
 
+/**
+ * Who asks to see an API key again (`POST /v2/api-keys/{id}/reveal`), for the recent sign-in check. Identifiers only:
+ * the check reads whatever it keeps about sign-ins itself.
+ */
+export type KeyRevealRequester = {
+  readonly tenantId: string
+  readonly principalId: string
+  /** The key the request was made with. Absent for a console session or an OIDC token. */
+  readonly keyId?: string | undefined
+  /** The console session the request came in on. Absent for requests made with a key or an OIDC token. */
+  readonly consoleSessionId?: string | undefined
+}
+
 /** One run of the hosted billing chores on the worker's retention timer, with its operator channel bound. */
 export type BillingSweepRunner = (engine: Engine, signal: AbortSignal) => Promise<void>
 
@@ -118,6 +131,14 @@ export type HostedPorts = {
    * The open build has no template: it sends the notification as plain text, as written.
    */
   readonly operatorEmail?: (message: OperatorEmailMessage) => OperatorEmailMessage & { readonly html: string }
+  /**
+   * Showing an API key again needs a recent sign-in: the check throws (an `EngineError`) to refuse, and resolves to
+   * allow. It runs inside the reveal transaction, after the authority checks and before anything is decrypted. Open:
+   * absent, so no check beyond the caller's own credential.
+   */
+  readonly keyReveal?: {
+    readonly assertRecentSignIn: (q: Queryable, requester: KeyRevealRequester) => Promise<void>
+  }
   /** Prepaid tokens and usage control. Only reached when `MIRABASE_DEVELOPER_BILLING=on`. */
   readonly billing: {
     readonly chargeWrites: (tx: Transaction, tenant: string, writes: number, spaceId?: string) => Promise<void>
@@ -152,7 +173,7 @@ type RequiredKeys<T> = { [K in keyof T]-?: undefined extends T[K] ? never : K }[
 
 /**
  * Every port a hosted build must provide: a function, or a group of functions. Optional ports (`operatorEmail`,
- * `retention.sweepMcpOAuth`) are not listed. The type makes the list exhaustive: a new required port that is not added
+ * `retention.sweepMcpOAuth`, `keyReveal`) are not listed. The type makes the list exhaustive: a new required port that is not added
  * here does not compile.
  */
 type HostedPortChecklist = {
@@ -258,4 +279,12 @@ export async function runShrinkingRequest<T>(tenant: string, run: () => Promise<
 
 export function outsideShrinking<T>(run: () => T): T {
   return installed === undefined ? run() : installed.shrinking.outside(run)
+}
+
+/**
+ * The recent sign-in check before an API key is shown again (`keyReveal`). The open build installs none: the credential
+ * the request carries, with the authority checks of the reveal itself, is the whole check.
+ */
+export async function assertRecentSignInForKeyReveal(q: Queryable, requester: KeyRevealRequester): Promise<void> {
+  await installed?.keyReveal?.assertRecentSignIn(q, requester)
 }

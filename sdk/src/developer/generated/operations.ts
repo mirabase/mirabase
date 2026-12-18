@@ -1,5 +1,5 @@
 // Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
-// spec sha256 e41e03eeaae775495e5026529a0152b517277d7f1580ea73b76cef5fdc5846a1
+// spec sha256 87b53affe8f8881ca8ef9c2e3e872e5e7967be0308d63e52bdacebf46aed735a
 // overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 import type { RawResponse, RequestOptions, SendOperation } from "../http.js";
 import type { components, operations as Ops } from "./schema.js";
@@ -8,6 +8,7 @@ export const operationMeta = {
   ApiKeys_create: {"id":"ApiKeys_create","method":"POST","path":"/v2/api-keys","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
   ApiKeys_list: {"id":"ApiKeys_list","method":"GET","path":"/v2/api-keys","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   ApiKeys_read: {"id":"ApiKeys_read","method":"GET","path":"/v2/api-keys/{key_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
+  ApiKeys_reveal: {"id":"ApiKeys_reveal","method":"POST","path":"/v2/api-keys/{key_id}/reveal","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   ApiKeys_revoke: {"id":"ApiKeys_revoke","method":"DELETE","path":"/v2/api-keys/{key_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   ApiKeys_rotate: {"id":"ApiKeys_rotate","method":"POST","path":"/v2/api-keys/{key_id}/rotate","stage":"live","idempotencyKey":true,"bodyKind":"none","responseKind":"json"},
   Audit_events: {"id":"Audit_events","method":"GET","path":"/v2/audit/events","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
@@ -552,6 +553,7 @@ export type RetrievalExplainFlag = components["schemas"]["DevRetrievalExplainFla
 export type RetrievalFilter = components["schemas"]["DevRetrievalFilter"];
 export type RetrievalKnobs = components["schemas"]["DevRetrievalKnobs"];
 export type RetrievalTrace = components["schemas"]["DevRetrievalTrace"];
+export type RevealedApiKey = components["schemas"]["DevRevealedApiKey"];
 export type RevertRequest = components["schemas"]["DevRevertRequest"];
 export type ReviewMemoryRequest = components["schemas"]["DevReviewMemoryRequest"];
 export type RollbackRequest = components["schemas"]["DevRollbackRequest"];
@@ -681,11 +683,19 @@ export class DeveloperOperations {
   }
 
   /**
-   * Read one key's record, without its secret; the token is returned only once, when the key is issued or rotated. Requires `tenant_admin` and a key without Space restrictions. An id this tenant does not have returns 404 `not_found`. Needs no capability.
+   * Read one key's record, without its secret; the token is returned when the key is issued or rotated, and by `POST /v2/api-keys/{key_id}/reveal` while `revealable` is true. Requires `tenant_admin` and a key without Space restrictions. An id this tenant does not have returns 404 `not_found`. Needs no capability.
    * `GET /v2/api-keys/{key_id}`
    */
   apiKeysRead(input: { pathParams: NonNullable<Ops["ApiKeys_read"]["parameters"]["path"]>; headers?: NonNullable<Ops["ApiKeys_read"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["ApiKeys_read"]["responses"][200]["content"]["application/json"]> {
     return this.send(operationMeta.ApiKeys_read, input, options) as Promise<Ops["ApiKeys_read"]["responses"][200]["content"]["application/json"]>;
+  }
+
+  /**
+   * Return a live key's token again, so the same key can be added to another client. Needs the authority to rotate the key: the `tenant_admin` role, a calling key without Space restrictions that is not narrower than the key it shows when that key belongs to another principal, and, in an account with a team, the same ownership rules as rotation. An MCP connection or a delegated token cannot call it (403 `forbidden`). The key must have `revealable: true`: a key issued with `revealable: false`, or before the deployment kept keys for showing again, returns 409 `key_not_revealable`; a revoked or expired key returns 409 `api_key_not_live`; the key of an MCP connection returns 409 `managed_key`; a deployment that keeps no keys for showing again returns 503 `key_reveal_unavailable`. A deployment may require a recent sign-in (403 `recent_sign_in_required`). At most 10 reveals per hour by one principal and 30 per hour in one account (429 `key_reveal_limit_reached` with `Retry-After`). Every reveal is written to the audit log as `api_key.reveal`. The response is never cached. Needs the `tenant_admin` role and no capability.
+   * `POST /v2/api-keys/{key_id}/reveal`
+   */
+  apiKeysReveal(input: { pathParams: NonNullable<Ops["ApiKeys_reveal"]["parameters"]["path"]>; headers?: NonNullable<Ops["ApiKeys_reveal"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["ApiKeys_reveal"]["responses"][200]["content"]["application/json"]> {
+    return this.send(operationMeta.ApiKeys_reveal, input, options) as Promise<Ops["ApiKeys_reveal"]["responses"][200]["content"]["application/json"]>;
   }
 
   /**
