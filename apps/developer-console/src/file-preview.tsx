@@ -8,7 +8,7 @@
  * Nothing here writes HTML: text goes in as React text nodes, Markdown through `<Markdown>`. A Blob is made only for the
  * types of `blobTypeOf`, and its URL is revoked when the file, the version or the page goes away.
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { ApiError, type Api } from "./api.ts"
 import { StateMeter } from "./board.tsx"
@@ -36,8 +36,14 @@ const numberLocale = (language: string): string => (language === "zh" ? "zh-CN" 
 
 const FAMILY: Readonly<Partial<Record<PreviewKind, string>>> = { image: "image/", pdf: "application/pdf", audio: "audio/", video: "video/" }
 
-// The Office viewer and its library load only when a Word, PowerPoint or Excel file is opened.
-const OfficeView = lazy(() => import("./office/OfficeView.tsx").then((module) => ({ default: module.OfficeView })))
+type OfficeViewer = typeof import("./office/OfficeView.tsx").OfficeView
+
+/**
+ * The Office viewer and its library load only when a Word, PowerPoint or Excel file is opened. When its code cannot be
+ * loaded (an asset gone after an upgrade while the page was open, a dropped connection), the file's text is shown
+ * instead of the error reaching the page. `load` is a seam for tests.
+ */
+export const officeViewLoader = { load: (): Promise<OfficeViewer> => import("./office/OfficeView.tsx").then((module) => module.OfficeView) }
 
 const notAvailable = (caught: unknown): boolean => caught instanceof ApiError && caught.status === 422 && caught.code === "view_not_available"
 
@@ -273,8 +279,19 @@ function OfficeBody({ transport, entry, version, format, name, onGone, onBytes }
   const [failed, setFailed] = useState(false)
   const [error, setError] = useState<unknown>(undefined)
   const [attempt, setAttempt] = useState(0)
+  const [OfficeView, setOfficeView] = useState<OfficeViewer | undefined>(undefined)
   const listedType = entry.file?.media_type ?? ""
   const onFailed = useCallback(() => { setFailed(true) }, [])
+  const wanted = original !== undefined
+  useEffect(() => {
+    if (!wanted || OfficeView !== undefined) return
+    let live = true
+    officeViewLoader.load().then(
+      (loaded) => { if (live) setOfficeView(() => loaded) },
+      () => { if (live) setFailed(true) },
+    )
+    return () => { live = false }
+  }, [wanted, OfficeView])
   useEffect(() => {
     const controller = new AbortController()
     setOriginal(undefined)
@@ -298,12 +315,10 @@ function OfficeBody({ transport, entry, version, format, name, onGone, onBytes }
   const text = <ExtractedText transport={transport} entry={entry} version={version} onGone={onGone} />
   if (error !== undefined) return <ReadError error={error} retry={() => { setAttempt((current) => current + 1) }} onGone={onGone} />
   if (failed) return <div className="stack"><p className="note small" role="status">{t("preview.office.failed")}</p>{text}</div>
-  if (original === undefined) return <p className="muted small" role="status">{t("common.loading")}</p>
+  if (original === undefined || OfficeView === undefined) return <p className="muted small" role="status">{t("common.loading")}</p>
   return (
     <div className="stack">
-      <Suspense fallback={<p className="muted small" role="status">{t("common.loading")}</p>}>
-        <OfficeView format={format} bytes={original} name={name} onFailed={onFailed} />
-      </Suspense>
+      <OfficeView format={format} bytes={original} name={name} onFailed={onFailed} />
       {format === "xlsx" && <Toggle label={t("preview.cells")}><EngineTableBody transport={transport} entry={entry} version={version} onGone={onGone} /></Toggle>}
       <Toggle label={t("preview.extracted")}>{text}</Toggle>
     </div>

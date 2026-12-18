@@ -504,6 +504,21 @@ test("An Office file that cannot be drawn shows its text, and one over 50 MiB is
   assert.equal(opened.length, 1, "not opened")
 })
 
+test("An Office viewer whose code cannot be loaded (a stale asset after an upgrade, a dropped connection) shows the text, not a blank page", async () => {
+  const opened = fakeOffice(1)
+  const module = await server.ssrLoadModule("/src/file-preview.tsx") as typeof import("./file-preview.tsx")
+  const load = module.officeViewLoader.load
+  module.officeViewLoader.load = () => Promise.reject(new TypeError("Failed to fetch dynamically imported module"))
+  try {
+    const { api } = backend((url) => contentOf(url, "application/octet-stream", new Uint8Array([80, 75])) ?? textWindow(url, "the words inside"))
+    const host = await showFile(DOCS.docx as Doc, api)
+    await until("fallback", () => text(host).includes("could not be drawn here") && text(host).includes("the words inside"))
+    assert.equal(opened.length, 0)
+  } finally {
+    module.officeViewLoader.load = load
+  }
+})
+
 test("A viewer still opening when the preview closes is taken down once it opens", async () => {
   let finish: () => void = () => undefined
   let destroyed = 0
