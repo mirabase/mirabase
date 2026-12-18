@@ -658,7 +658,7 @@ Mirabase takes the place of a memory service, file storage and a RAG pipeline wi
 
 ## Benchmarks
 
-Mirabase gives an agent what a task needs in fewer tokens. On LoCoMo, its context uses 82% fewer input tokens than the whole conversation and keeps 96% of the accuracy. On a held-out project set, one context-pack call answered all 22 questions with less than half the tokens of default search. Settings and methodology notes for every result: [docs/benchmarks.md](docs/benchmarks.md).
+Mirabase gives an agent what a task needs in fewer tokens. On LoCoMo, its context uses 82% fewer input tokens than the whole conversation and keeps 96% of the accuracy. On a held-out project set, one context-pack call per question answered all 22 questions with less than half the tokens of default search. Settings and methodology notes for every result: [docs/benchmarks.md](docs/benchmarks.md).
 
 ### Input tokens on LoCoMo
 
