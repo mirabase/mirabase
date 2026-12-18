@@ -215,7 +215,9 @@ test("Files: a Space with only links and conversations shows the files empty sta
   assert.match(block, /^No files in this Space/u)
   assert.equal(host.querySelector(".files-write-note"), null, "the empty state says how files are written: not twice")
   assert.match(block, /2 links and conversations are listed on the Knowledge page\./u)
-  assert.match(block, /Open Quickstart →/u)
+  // The next step is the upload bar right above (this console uploads files): no link away, no second button.
+  assert.match(block, /Upload files here, or write them from a connected agent or with an API key\./u)
+  assert.equal(host.querySelector(".state-block a, .state-block button"), null)
   assert.doesNotMatch(text(host), /Nothing matches/u)
 })
 

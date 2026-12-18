@@ -2,7 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "react"
 
 import { readTheme, toggleTheme } from "../color-scheme.ts"
 import { edition } from "#edition"
+import { guideStatus, setGuideHidden } from "../guide-store.ts"
 import { LANGUAGE_SWITCH_SHOWN, translator, useI18n } from "../i18n.ts"
+import { browserStorage } from "../mcp-toolsets.ts"
 import type { ROUTES, RoutePath } from "../routes.ts"
 import { docsUrl, siteUrl } from "../ui.tsx"
 import { showSetupChecklist } from "../modules/checklist/Checklist.tsx"
@@ -89,13 +91,15 @@ export function CommandPalette({ open, onClose, routes, current, go, apple, canT
       { id: "action:glossary", group: actionsGroup, label: t("cmd.glossary"), meta: "↗", keywords: "glossary terms definitions words 术语 定义", run: open(docsUrl(language, "/glossary")) },
       { id: "action:support", group: actionsGroup, label: t("cmd.support"), meta: "↗", keywords: "support contact help email 支持 联系 帮助", run: open(docsUrl(language, "/contact")) },
       { id: "action:website", group: actionsGroup, label: t("site.website"), meta: "↗", keywords: "website home mirabase.io 官网", run: open(siteUrl(language)) },
-      // Brings back the Overview's setup checklist after "Hide checklist" (only in an edition that has one).
-      ...(edition.Onboarding !== undefined ? [{
+      // Brings back the Overview's get-started checklist after "Hide checklist": in an edition that draws one, or once the
+      // Overview has published a guide for this person. Both ways of hiding it are undone.
+      ...(edition.Onboarding !== undefined || guideStatus() !== undefined ? [{
         id: "action:checklist",
         group: actionsGroup,
         label: t("onboard.showChecklist"),
-        keywords: "setup checklist get started onboarding 上手 清单 引导",
+        keywords: "setup checklist get started guide onboarding 上手 开始使用 清单 引导",
         run: () => {
+          setGuideHidden(browserStorage(), false)
           showSetupChecklist()
           onClose()
           if (current !== "/") go("/")

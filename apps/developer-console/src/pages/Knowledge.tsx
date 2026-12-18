@@ -17,7 +17,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { edition } from "#edition"
-import { ApiError, type Api } from "../api.ts"
+import { ApiError, managesTeam, type Api, type Session } from "../api.ts"
 import { kindLabel } from "../board.tsx"
 import { lookup, useI18n, type MessageKey, type Translate } from "../i18n.ts"
 import {
@@ -34,6 +34,7 @@ import {
 } from "../knowledge-model.ts"
 import { NextLink } from "../modules/kit/AppLink.tsx"
 import { navigateTo } from "../nav.ts"
+import { GetStartedEmpty } from "../modules/kit/GetStartedEmpty.tsx"
 import { canReprocess, failureReasonText, FILE_STATE_LABEL, processingSummaryText } from "../processing.ts"
 import { CopyButton, ErrorNote, ErrorState, formatDateTime, formatTimestamp, PageHeader, repoDocUrl, Rich, Skeleton, StateBlock, Time, useErrorText, useOverflowMark } from "../ui.tsx"
 import { useFeatures } from "../features.ts"
@@ -594,21 +595,12 @@ function FactCards({ client, map }: { readonly client: KnowledgeApi; readonly ma
 }
 
 /**
- * The only thing a Space without sources shows: what is the case and how files arrive. On Mirabase
- * Cloud the console cannot write files, so it names the API and Quickstart; where it can, it links to Files.
+ * The only thing a Space without sources shows: the shared get-started state. It says what is the case, how content
+ * gets in on this edition and names the one action; a Member is told whom to ask.
  */
-export function EmptySpace() {
+export function EmptySpace({ manages = true }: { readonly manages?: boolean }) {
   const { t } = useI18n()
-  return (
-    <StateBlock
-      title={t("empty.files.title")}
-      action={edition.fileWrites
-        ? <><NextLink href="/files">{t("empty.uploadFiles")}</NextLink><NextLink href="/quickstart">{t("kn.empty.connect")}</NextLink></>
-        : <NextLink href="/quickstart">{t("kn.empty.quickstart")}</NextLink>}
-    >
-      {t(edition.fileWrites ? "empty.files.bodyUpload" : "empty.files.body")}
-    </StateBlock>
-  )
+  return <GetStartedEmpty title={t("empty.files.title")} manages={manages} />
 }
 
 // ---- tables ----
@@ -1008,7 +1000,9 @@ function Section({ id, title, count, children }: { readonly id: string; readonly
  * Tables, Needs attention. A Space without sources shows its empty state only. Rendered on its own in
  * the tests.
  */
-export function KnowledgeBody({ client, map, processing, topics = false, linking = false, entities, mapError }: {
+export function KnowledgeBody({ client, map, processing, topics = false, linking = false, entities, mapError, manages = true }: {
+  /** A Member cannot connect a tool or add content: the empty state tells them whom to ask. */
+  readonly manages?: boolean
   readonly client: KnowledgeApi
   /** `undefined` where the map is not read: in session mode, where the deployment has no knowledge map, or when it failed. */
   readonly map: KnowledgeMap | undefined
@@ -1037,7 +1031,7 @@ export function KnowledgeBody({ client, map, processing, topics = false, linking
   if (!hasSources) {
     return (
       <>
-        <EmptySpace />
+        <EmptySpace manages={manages} />
         {offNote}
       </>
     )
@@ -1119,7 +1113,8 @@ function KnowledgePending({ topics }: { readonly topics: boolean }) {
   )
 }
 
-export function Knowledge({ api }: { readonly api: Api }) {
+export function Knowledge({ api, session }: { readonly api: Api; readonly session?: Session | undefined }) {
+  const manages = session === undefined || managesTeam(session)
   const { t } = useI18n()
   const client = useMemo(() => knowledgeApi(api), [api])
   const features = useFeatures(api)
@@ -1167,7 +1162,7 @@ export function Knowledge({ api }: { readonly api: Api }) {
           {settled && (
             <KnowledgeBody
               client={client} map={map} processing={processing} topics={features?.has(KNOWLEDGE_TOPICS_FEATURE) === true}
-              linking={features?.has(MEMORY_LINKING_FEATURE) === true} mapError={mapError}
+              linking={features?.has(MEMORY_LINKING_FEATURE) === true} mapError={mapError} manages={manages}
               entities={map === undefined ? undefined : <KnowledgeEntities client={client} spaceId={spaceId} read={entities} />}
             />
           )}

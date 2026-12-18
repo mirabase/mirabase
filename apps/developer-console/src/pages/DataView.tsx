@@ -4,7 +4,7 @@ import { edition } from "#edition"
 import { SpaceNotice } from "../space-notice.tsx"
 import { spaceStoreOwner, useSpaces } from "../space-store.ts"
 import { ConfirmPanel, DataActionsContext, NoticeBar, ProgressNote, useCapabilities, type Notice } from "../actions.tsx"
-import { ApiError, SNAPSHOT_BATCH, type Api, type ListKind } from "../api.ts"
+import { ApiError, managesTeam, SNAPSHOT_BATCH, type Api, type ListKind, type Session } from "../api.ts"
 import {
   BoardNotice, Detail, kindLabel, LIFE_HINT, LIFE_LABEL, memoryNeighbours, StateMeter, StatusChip, useBoard, type Board, type Selection,
 } from "../board.tsx"
@@ -28,7 +28,8 @@ import { ErrorState, IconButton, PageHeader, RefreshMark, Skeleton, StateBlock, 
 import { lifeStateOf, type LifeState } from "../layers/memory-life.ts"
 import { isSystemFolderName, isSystemPath } from "../layers/file-history.ts"
 import { NextLink } from "../modules/kit/AppLink.tsx"
-import { parseRecordParam, readParam, recordHref, recordParam, writeParam } from "../overview-model.ts"
+import { GetStartedEmpty } from "../modules/kit/GetStartedEmpty.tsx"
+import { extractingFiles, parseRecordParam, readParam, recordHref, recordParam, writeParam } from "../overview-model.ts"
 import { navigateTo } from "../nav.ts"
 import { FilePreview, ReadError } from "../file-preview.tsx"
 import { Trash } from "./Trash.tsx"
@@ -594,16 +595,18 @@ export function FilesTableSkeleton() {
 
 /**
  * The Files page of a Space with no files and no folders (it may still hold links and conversations, which the Knowledge
- * page lists): what is the case, how files arrive, the next step. A denied read says only that.
+ * page lists): the shared get-started state, which says how content gets in on this edition and names the one action. A
+ * Member is told whom to ask. A denied read says only that.
  */
-export function FilesEmpty({ denied, nonFile }: { readonly denied: boolean; readonly nonFile: Tally }) {
+export function FilesEmpty({ denied, nonFile, manages = true }: { readonly denied: boolean; readonly nonFile: Tally; readonly manages?: boolean }) {
   const { t } = useI18n()
   if (denied) return <p className="muted board-empty">{t("board.denied.short")}</p>
   return (
-    <StateBlock title={t("empty.files.title")} action={<NextLink href="/quickstart">{t("empty.openQuickstart")}</NextLink>}>
-      {t(edition.fileWrites ? "empty.files.bodyUpload" : "empty.files.body")}
-      {nonFile.n > 0 && <><br /><span className="muted">{t("files.nonFileElsewhere", { n: tallyText(nonFile) })}</span></>}
-    </StateBlock>
+    <GetStartedEmpty
+      title={t("empty.files.title")}
+      lead={nonFile.n > 0 ? t("files.nonFileElsewhere", { n: tallyText(nonFile) }) : undefined}
+      manages={manages} here="files"
+    />
   )
 }
 
@@ -978,23 +981,20 @@ function PagePendingRows() {
 }
 
 /**
- * A Space with no memories: what is the case, how memories arrive, one named next step. With files but no
- * memories yet, the step is the Files page; with nothing, uploading (where the console can write files) or the
- * Quickstart (Mirabase Cloud: files are written through the API).
+ * A Space with no memories. With files but no memories yet: what is the case (memories are being extracted from N
+ * files, when some are readable), and the Files page as the next step. With no content at all: the shared get-started
+ * state, which says how content gets in on this edition and names the one action; a Member is told whom to ask.
  */
-function MemoryEmpty({ hasFiles }: { readonly hasFiles: boolean }) {
+function MemoryEmpty({ hasFiles, extracting, manages }: { readonly hasFiles: boolean; readonly extracting: number | undefined; readonly manages: boolean }) {
   const { t } = useI18n()
   if (hasFiles) {
-    return <StateBlock title={t("empty.memory.title")} action={<NextLink href="/files">{t("memory.empty.openFiles")}</NextLink>}>{t("memory.empty.files")}</StateBlock>
+    return (
+      <StateBlock title={t("empty.memory.title")} action={<NextLink href="/files">{t("memory.empty.openFiles")}</NextLink>}>
+        {extracting === undefined ? t("memory.empty.files") : t("memories.extracting", { n: extracting })}
+      </StateBlock>
+    )
   }
-  return (
-    <StateBlock
-      title={t("empty.memory.title")}
-      action={edition.fileWrites ? <NextLink href="/files">{t("empty.uploadFiles")}</NextLink> : <NextLink href="/quickstart">{t("empty.openQuickstart")}</NextLink>}
-    >
-      {t("empty.memory.body")}
-    </StateBlock>
-  )
+  return <GetStartedEmpty title={t("empty.memory.title")} lead={t("empty.memory.body")} manages={manages} />
 }
 
 /**
@@ -1007,8 +1007,10 @@ export function boardReadFailed(board: Pick<Board, "error" | "loading" | "snapsh
 }
 
 /** 三种看法各自的主体：概览页的三个标签和三个单独的页面都用它。 */
-export function LensBody({ lens, board, selection, onSelect }: {
+export function LensBody({ lens, board, selection, onSelect, manages = true }: {
   readonly lens: DataLens
+  /** A Member cannot connect a tool or add content: the empty state tells them whom to ask. */
+  readonly manages?: boolean
   readonly board: Board
   readonly selection: Selection | undefined
   readonly onSelect: (selection: Selection | undefined) => void
@@ -1022,11 +1024,11 @@ export function LensBody({ lens, board, selection, onSelect }: {
   if (lens === "memory") {
     // The chips, the search box and the graph frame are drawn from the first frame; only the numbers wait.
     if (board.denied) return <p className="muted board-empty">{t("board.denied.short")}</p>
-    if (!board.loading && snapshot.memories.length === 0 && snapshot.more.memories === undefined) return <MemoryEmpty hasFiles={snapshot.entries.length > 0} />
+    if (!board.loading && snapshot.memories.length === 0 && snapshot.more.memories === undefined) return <MemoryEmpty hasFiles={snapshot.entries.length > 0} extracting={extractingFiles(snapshot.entries, 0)} manages={manages} />
     return <MemoryGraph board={board} selection={selection} onSelect={onSelect} loading={board.loading} />
   }
   if (board.loading) return <FilesTableSkeleton />
-  if (board.denied || !hasFiles(snapshot)) return <FilesEmpty denied={board.denied} nonFile={tallyOf(nonFileCount(snapshot.entries), snapshot.more.entries === undefined)} />
+  if (board.denied || !hasFiles(snapshot)) return <FilesEmpty denied={board.denied} nonFile={tallyOf(nonFileCount(snapshot.entries), snapshot.more.entries === undefined)} manages={manages} />
   return <FilesTable board={board} selection={selection} onSelect={onSelect} />
 }
 
@@ -1250,7 +1252,8 @@ function useRecordLookup(
   return { failure, retry }
 }
 
-export function DataView({ api, lens }: { readonly api: Api; readonly lens: DataLens }) {
+export function DataView({ api, lens, session }: { readonly api: Api; readonly lens: DataLens; readonly session?: Session | undefined }) {
+  const manages = session === undefined || managesTeam(session)
   const { t } = useI18n()
   const { l } = useLayerText()
   const features = useFeatures(api)
@@ -1372,7 +1375,8 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
     }
     uploads.add(files, spaceIdNow, into)
   }
-  const drop = useDropZone(lens === "files" && tab === "files" && writing === undefined && edition.fileWrites, folder, queueFiles)
+  const dropArea = lens === "files" && tab === "files" && writing === undefined
+  const drop = useDropZone(dropArea && edition.fileWrites, folder, queueFiles, dropArea ? () => { setDropNote(t("files.dropOff")) } : undefined)
   const editEntry = useCallback((entry: Entry) => {
     if (entry.file === null) return
     setWriting({ kind: "edit", path: entry.file.path })
@@ -1592,7 +1596,7 @@ export function DataView({ api, lens }: { readonly api: Api; readonly lens: Data
                   : (
                     <>
                       {filesLens && flow.panel}
-                      <LensBody lens={lens} board={board} selection={selection} onSelect={setSelection} />
+                      <LensBody lens={lens} board={board} selection={selection} onSelect={setSelection} manages={manages} />
                     </>
                   )}
             </div>

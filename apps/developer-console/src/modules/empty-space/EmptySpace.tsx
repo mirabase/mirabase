@@ -5,8 +5,8 @@ import { ModuleFrame } from "../kit/ModuleFrame.tsx"
 
 /**
  * The empty Space: what happens to files once they are written, drawn rather than described, one short line per layer
- * (Files, Knowledge, Memory, Context). It has no solid button: the checklist above holds the page's one primary action
- * (the first unfinished step). Once a key exists it offers the next step by name ("Write a file →"), and Quickstart as a
+ * (Files, Knowledge, Memory, Context). It has no solid button: where there is a get-started guide, the checklist above
+ * holds the page's one primary action (the first unfinished step). Once a key exists it offers the next step by name ("Write a file →"), and Quickstart as a
  * named link. Where the console uploads files itself (the local edition) it links to the Files page instead.
  */
 export function EmptySpaceModule({ manages, keyReady, onWrite }: {

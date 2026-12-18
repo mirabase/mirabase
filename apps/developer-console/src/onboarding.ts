@@ -9,6 +9,7 @@
  */
 
 import type { Capability, NewKey } from "./api.ts"
+import { parseConnectClient } from "./connect-clients.ts"
 import type { MessageKey } from "./i18n.ts"
 
 export type OnboardingStep = "key" | "write" | "context" | "agent"
@@ -28,7 +29,10 @@ export function serverStepOf(step: OnboardingStep): ServerStep {
   return step === "context" ? "ask" : step
 }
 
-export type Milestone = "key_created" | "first_request" | "first_write" | "first_search" | "first_answer" | "first_mcp_connection"
+export type Milestone =
+  | "key_created" | "first_request" | "first_write" | "first_search" | "first_answer" | "first_mcp_connection"
+  /** An AI tool saved something / found something through MCP (an edition that records them). */
+  | "first_mcp_write" | "first_mcp_recall"
 
 export type OnboardingState = {
   readonly plan: "free" | "standard" | "legacy"
@@ -73,7 +77,8 @@ export type Observed = {
 export function progressOf(input: { readonly state: OnboardingState | undefined } & Observed): Progress {
   const done = (step: OnboardingStep): boolean => reachedAt(input.state, step) !== undefined
   return {
-    key: done("key") || input.liveKeys > 0,
+    // A connection made by signing in (OAuth) has no key: it counts as the key step, so nobody who connected is told to create one.
+    key: done("key") || input.liveKeys > 0 || done("agent"),
     write: done("write") || (input.files ?? 0) > 0,
     context: done("context") || (input.contextRequests ?? 0) > 0,
     agent: done("agent") || input.agentConnected === true,
@@ -87,14 +92,6 @@ export function nextStep(progress: Progress): OnboardingStep | undefined {
 /** How many of the four steps are done. */
 export function doneCount(progress: Progress): number {
   return STEPS.filter((step) => progress[step]).length
-}
-
-/**
- * The steps a role works through. A Member cannot create API keys (an Owner or Admin does), so their list starts at
- * "Retrieve context"; the checklist says who creates keys instead.
- */
-export function stepsFor(manages: boolean): readonly OnboardingStep[] {
-  return manages ? STEPS : STEPS.filter((step) => step === "context" || step === "agent")
 }
 
 /**
@@ -190,4 +187,47 @@ export function createViewLog(send: (step: ServerStep) => Promise<unknown>): (st
     seen.add(step)
     send(serverStepOf(step)).catch(() => undefined)
   }
+}
+
+// ---- The first-run guide in three steps, by outcome ----
+
+/**
+ * The first-run guide by outcome, not by mechanism: connect an AI tool, add something to remember, ask and see the source.
+ * Any order. Each step is ticked by a fact the server reported (the milestones of `GET /v2/onboarding`), never by
+ * the person ticking a box and never by something the console assumes.
+ */
+export type GuideStep = "connect" | "add" | "ask"
+export const GUIDE_STEPS: readonly GuideStep[] = ["connect", "add", "ask"]
+
+export type GuideProgress = Readonly<Record<GuideStep, boolean>>
+
+export function guideProgressOf(input: { readonly state: OnboardingState | undefined }): GuideProgress {
+  const { state } = input
+  const reached = (milestone: Milestone): boolean => state?.milestones[milestone] !== undefined
+  return {
+    connect: reached("first_mcp_connection"),
+    add: reached("first_write"),
+    // A cited answer, an AI tool that found something, or (where no model can answer) a search.
+    ask: reached("first_answer") || reached("first_mcp_recall") || (state?.answer_available === false && reached("first_search")),
+  }
+}
+
+export function nextGuideStep(progress: GuideProgress): GuideStep | undefined {
+  return GUIDE_STEPS.find((step) => !progress[step])
+}
+
+/** A `?start` value: a step, a tile of the host picker (or `pick`) which is the connect step, or nothing: the first step not done. */
+export function startStepOf(wanted: string, next: GuideStep | undefined): GuideStep {
+  const step = GUIDE_STEPS.find((item) => item === wanted)
+  if (step !== undefined) return step
+  if (wanted === "pick" || parseConnectClient(wanted) !== undefined) return "connect"
+  return next ?? "connect"
+}
+
+/** Where a step of the guide is done on the Overview: a CSS selector for the block to bring into view. */
+export function guideTargetOf(step: GuideStep, seen: { readonly connected: boolean; readonly holdsContent: boolean }): string {
+  const connect = '[data-module="connect"]'
+  if (step === "connect" || !seen.connected) return connect
+  if (step === "ask" && seen.holdsContent) return '[data-module="ask"] input'
+  return ".try-saying"
 }

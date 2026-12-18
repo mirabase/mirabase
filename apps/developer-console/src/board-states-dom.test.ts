@@ -154,7 +154,7 @@ test("a failed read of the files says so with a Retry button instead of drawing 
   const { api, failing, requests } = fakeBackend({ failing: { "GET /v2/entries": 502 } })
   const host = await mount("en", pages.DataView, { api, lens: "files" })
   await until("error", () => host.querySelector('[role="alert"]') !== null)
-  assert.equal(host.querySelector(".lens-empty"), null, "no empty-Space prompt beside an error")
+  assert.equal(host.querySelector(".lens-empty, .get-started-empty"), null, "no empty-Space prompt beside an error")
   assert.doesNotMatch(text(host), /Upload source files/u)
   const before = requests.filter((route) => route === "GET /v2/entries").length
   delete failing["GET /v2/entries"]

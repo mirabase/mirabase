@@ -635,7 +635,7 @@ export function GraphView({ graph, selected, matches, onSelect, onClear, viewKey
                 {lateLaying && <p className="graph-loading-text muted">{t("graph.loading")}</p>}
               </div>
             )}
-            {!laying && graph.nodes.length === 0 && <div className="graph-empty muted">{empty ?? t("graph.empty")}</div>}
+            {!laying && graph.nodes.length === 0 && <div className="graph-empty muted" role="status">{empty ?? t("graph.empty")}</div>}
           </div>
         </div>
       </div>

@@ -1,5 +1,6 @@
-/* The get-started checklist: the header says how far along and what is next; the four steps in a row, each two lines
-   (number + state, step name), then the step's status line or its named link into the console. */
+/* The get-started checklist: the header says how far along and what is next; three steps in a row (a Member's two),
+   each with its number and state, its name and one line of what it does, then the step's status line or its named link
+   into the console. */
 .onboard { display: flex; flex-direction: column; gap: 0; }
 /* Progress beside the title: on the right when the steps are open, after the title when the checklist is one line. */
 .onboard-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
@@ -8,7 +9,7 @@
 .onboard .module-title { white-space: nowrap; }
 .onboard-count { color: var(--muted); font: 500 0.6875rem/1.4 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
 .onboard-body { display: flex; flex-direction: column; gap: 0; border-bottom: 1px dashed var(--line-strong); }
-.onboard ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-width: 0; }
+.onboard ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; }
 .onboard ol[data-steps="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .onboard li { display: flex; flex-direction: column; min-width: 0; }
 .onboard li + li { border-left: 1px dashed var(--line-strong); }
@@ -22,7 +23,8 @@ button.onboard-head:focus-visible { outline: 2px solid var(--accent-fill); outli
 button.onboard-head:active { background: var(--sunken); }
 .onboard-step { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
 .onboard-number { color: var(--muted); font: 400 12px/1 var(--pixel); }
-.onboard-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onboard-name { color: var(--ink); font-weight: 500; }
+.onboard-body-line { font-weight: 400; }
 .onboard li.is-done .onboard-head { color: var(--ink); }
 .onboard li.is-next .onboard-head { color: var(--ink); font-weight: 500; }
 /* The step's status line (processing under "Write a file") and its named link into the console. */
@@ -36,7 +38,7 @@ button.onboard-head:active { background: var(--sunken); }
 .onboard.is-loading .onboard-body .skeleton { flex: 1; height: 40px; }
 @media (hover: hover) and (pointer: fine) { button.onboard-head:hover { background: var(--sunken); } }
 
-/* The checklist as one line: title, four pips, the count, the next step, then Show steps and Hide checklist. */
+/* The checklist as one line: title, three pips, the count, the next step, then Show steps and Hide checklist. */
 .onboard.is-line .module-head { padding-block: 4px 8px; }
 .onboard-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
 .onboard-toggle, .onboard-hide { padding: 0; font-size: 0.8125rem; white-space: nowrap; }
@@ -51,20 +53,38 @@ button.onboard-head:active { background: var(--sunken); }
 :where(.onboard:not(.is-line)) .module-action { margin-left: 8px; }
 .onboard-body[hidden] { display: none; }
 
-/* Two steps to a row on a narrower checklist; one step to a row on a phone. */
-@container module (max-width: 879.98px) {
-  .onboard ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .onboard li:nth-child(2n + 1) { border-left: 0; }
-  .onboard li:nth-child(n + 3) { border-top: 1px dashed var(--line-strong); }
-  .onboard.is-loading .onboard-body { min-height: 131px; align-items: flex-start; padding-top: 12px; }
-}
+/* One step to a row on a phone: number, name and state on one line (the state on the right), what it does below. */
 @container module (max-width: 639.98px) {
   .onboard ol, .onboard ol[data-steps] { grid-template-columns: minmax(0, 1fr); }
   .onboard li:nth-child(n + 2) { border-top: 1px dashed var(--line-strong); border-left: 0; }
-  .onboard-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px; }
+  .onboard-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; min-height: 48px; padding: 8px 16px; }
   .onboard-step { display: contents; }
-  .onboard-name { order: 1; }
+  .onboard-name { order: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .onboard-step .status-label { order: 2; }
+  .onboard-body-line { order: 3; grid-column: 1 / -1; }
   .onboard.is-loading .onboard-body { min-height: 197px; }
   .onboard .module-action { flex-basis: 100%; order: 5; margin-left: 0; }
 }
+
+/* "Try saying": the lines to say to a connected AI tool, one per row with its copy button. */
+.try-saying { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; }
+.try-title { margin: 0; font-size: 0.875rem; }
+.try-lines { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.try-lines li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px dashed var(--line-strong); }
+.try-lines q { min-width: 0; overflow-wrap: anywhere; quotes: none; }
+
+/* Ask your Space. */
+.ask-form { display: flex; gap: 8px; }
+.ask-input { flex: 1; min-width: 0; }
+.ask-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ask-result { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.ask-sources { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ask-passage { margin: 0; padding: 8px 12px; border-left: 2px solid var(--line-strong); }
+
+/* "Select an agent": a tile per host, then the chosen host's card. */
+.connect-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.connect-tile { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px dashed var(--line-strong); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.connect-tile[aria-pressed="true"] { border-style: solid; border-color: var(--ink); }
+.connect-tile:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 2px; }
+.connect-tile-name { font-weight: 500; }
+.connect-sub { margin: 0; font-size: 0.875rem; }

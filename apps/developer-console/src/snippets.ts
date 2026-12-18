@@ -23,6 +23,15 @@ export type QuickstartSteps = {
 
 const AUTH = `-H "Authorization: Bearer $MIRABASE_API_KEY"`
 
+/**
+ * The first note every first-run snippet writes: a few facts a question can be asked about (when a release ships, who
+ * owns the checklist), so extracting memories and answering have something to show. The same note as the starter demo's.
+ */
+export const LAUNCH_NOTE_PATH = "/notes/launch.md"
+const LAUNCH_NOTE = "# Launch plan\n\nWe ship the Quokka release on Friday.\nTina owns the launch checklist.\n"
+const LAUNCH_QUESTION = "When do we ship the Quokka release?"
+const LAUNCH_SEARCH = "Quokka release"
+
 /** 单引号里只有一种字符要转义。Space id 和地址来自服务端，也不假设它们干净。 */
 function quoted(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`
@@ -34,11 +43,11 @@ function shellWord(value: string): string {
 }
 
 export function quickstartSteps({ apiUrl, spaceId, token }: QuickstartInput): QuickstartSteps {
-  const file = `${apiUrl}/v2/spaces/${encodeURIComponent(spaceId)}/files?path=%2Fhello.md`
-  const search = JSON.stringify({ query: "Hello from Mirabase", space_ids: [spaceId] })
+  const file = `${apiUrl}/v2/spaces/${encodeURIComponent(spaceId)}/files?path=${encodeURIComponent(LAUNCH_NOTE_PATH)}`
+  const search = JSON.stringify({ query: LAUNCH_SEARCH, space_ids: [spaceId] })
   return {
     setup: `export MIRABASE_API_KEY=${token === undefined ? "<your API key>" : quoted(token)}`,
-    write: `curl -X PUT ${quoted(file)} \\\n  ${AUTH} \\\n  -H 'Content-Type: text/markdown' \\\n  --data-binary '# Hello from Mirabase'`,
+    write: `curl -X PUT ${quoted(file)} \\\n  ${AUTH} \\\n  -H 'Content-Type: text/markdown' \\\n  --data-binary ${quoted(LAUNCH_NOTE)}`,
     read: `curl ${quoted(file)} \\\n  ${AUTH}`,
     search: `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/search`)} \\\n  ${AUTH} \\\n  -H 'Content-Type: application/json' \\\n  -d ${quoted(search)}`,
     context: `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/context`)} \\\n  ${AUTH} \\\n  -H 'Content-Type: application/json' \\\n  -d ${quoted(contextBody(spaceId))}`,
@@ -47,7 +56,7 @@ export function quickstartSteps({ apiUrl, spaceId, token }: QuickstartInput): Qu
 
 /** The body of the context call that step 03 makes, in Quickstart and in the setup dialog alike. */
 function contextBody(spaceId: string): string {
-  return JSON.stringify({ task: QUESTION, space_ids: [spaceId] })
+  return JSON.stringify({ task: LAUNCH_QUESTION, space_ids: [spaceId] })
 }
 
 export function formatBytes(bytes: number): string {
@@ -85,9 +94,6 @@ export type FirstRunSnippets = {
   readonly agent: Readonly<Record<AgentClient, string>>
 }
 
-const QUESTION = "What does the hello file say?"
-const HELLO = "# Hello from Mirabase\n\nThis Space was set up from the console.\n"
-
 /**
  * TypeScript 和 Python 里的字符串字面量。JSON 的双引号字符串在两种语言里都合法（这里只有 ASCII 和常见转义）。
  */
@@ -123,7 +129,7 @@ function exportLine(token: string | undefined): string {
 
 export function firstRunSnippets({ apiUrl, spaceId, token, tools = "full" }: FirstRunInput): FirstRunSnippets {
   const space = encodeURIComponent(spaceId)
-  const file = `${apiUrl}/v2/spaces/${space}/files?path=%2Fhello.md`
+  const file = `${apiUrl}/v2/spaces/${space}/files?path=${encodeURIComponent(LAUNCH_NOTE_PATH)}`
   const mcp = mcpUrl(apiUrl, tools)
   const bearer = `Bearer ${token ?? "<your API key>"}`
   const curl = (lines: readonly string[]): string => `${exportLine(token)}\n${lines.join(" \\\n  ")}`
@@ -134,38 +140,40 @@ export function firstRunSnippets({ apiUrl, spaceId, token, tools = "full" }: Fir
       python: `${pyClient(apiUrl, token)}\n\nprint(mb.whoami())`,
     },
     write: {
-      curl: curl([`curl -X PUT ${quoted(file)}`, AUTH, "-H 'Content-Type: text/markdown'", `--data-binary ${quoted("# Hello from Mirabase")}`]),
-      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nawait mb.files.write("/hello.md", ${literal(HELLO)})`,
-      python: `${pyClient(apiUrl, token, spaceId)}\n\nmb.files.write("/hello.md", ${literal(HELLO)})`,
+      curl: curl([`curl -X PUT ${quoted(file)}`, AUTH, "-H 'Content-Type: text/markdown'", `--data-binary ${quoted(LAUNCH_NOTE)}`]),
+      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nawait mb.files.write(${literal(LAUNCH_NOTE_PATH)}, ${literal(LAUNCH_NOTE)})`,
+      python: `${pyClient(apiUrl, token, spaceId)}\n\nmb.files.write(${literal(LAUNCH_NOTE_PATH)}, ${literal(LAUNCH_NOTE)})`,
     },
     answer: {
       curl: curl([
         `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/answer`)}`, AUTH, "-H 'Content-Type: application/json'",
-        `-d ${quoted(JSON.stringify({ question: QUESTION, space_ids: [spaceId] }))}`,
+        `-d ${quoted(JSON.stringify({ question: LAUNCH_QUESTION, space_ids: [spaceId] }))}`,
       ]),
-      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst answer = await mb.answer(${literal(QUESTION)})\nconsole.log(answer.status, answer.answer, answer.citations)`,
-      python: `${pyClient(apiUrl, token, spaceId)}\n\nanswer = mb.answer(${literal(QUESTION)})\nprint(answer["status"], answer["answer"], answer["citations"])`,
+      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst answer = await mb.answer(${literal(LAUNCH_QUESTION)})\nconsole.log(answer.status, answer.answer, answer.citations)`,
+      python: `${pyClient(apiUrl, token, spaceId)}\n\nanswer = mb.answer(${literal(LAUNCH_QUESTION)})\nprint(answer["status"], answer["answer"], answer["citations"])`,
     },
     search: {
       curl: curl([
         `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/search`)}`, AUTH, "-H 'Content-Type: application/json'",
-        `-d ${quoted(JSON.stringify({ query: "Hello from Mirabase", space_ids: [spaceId] }))}`,
+        `-d ${quoted(JSON.stringify({ query: LAUNCH_SEARCH, space_ids: [spaceId] }))}`,
       ]),
-      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst hits = await mb.search("Hello from Mirabase")\nconsole.log(hits)`,
-      python: `${pyClient(apiUrl, token, spaceId)}\n\nhits = mb.search("Hello from Mirabase")\nprint(hits)`,
+      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst hits = await mb.search(${literal(LAUNCH_SEARCH)})\nconsole.log(hits)`,
+      python: `${pyClient(apiUrl, token, spaceId)}\n\nhits = mb.search(${literal(LAUNCH_SEARCH)})\nprint(hits)`,
     },
     context: {
       curl: curl([
         `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/context`)}`, AUTH, "-H 'Content-Type: application/json'",
         `-d ${quoted(contextBody(spaceId))}`,
       ]),
-      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst pack = await mb.context(${literal(QUESTION)})\nconsole.log(pack)`,
-      python: `${pyClient(apiUrl, token, spaceId)}\n\npack = mb.context(${literal(QUESTION)})\nprint(pack)`,
+      typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst pack = await mb.context(${literal(LAUNCH_QUESTION)})\nconsole.log(pack)`,
+      python: `${pyClient(apiUrl, token, spaceId)}\n\npack = mb.context(${literal(LAUNCH_QUESTION)})\nprint(pack)`,
     },
     agent: {
-      claude: `${exportLine(token)}\nclaude mcp add --transport http mirabase ${shellWord(mcp)} \\\n  --header "Authorization: Bearer $MIRABASE_API_KEY"`,
+      // `--scope user`: without it the server is added to the current project only and is missing everywhere else.
+      claude: `${exportLine(token)}\nclaude mcp add --transport http --scope user mirabase ${shellWord(mcp)} \\\n  --header "Authorization: Bearer $MIRABASE_API_KEY"`,
       cursor: JSON.stringify({ mcpServers: { mirabase: { url: mcp, headers: { Authorization: bearer } } } }, null, 2),
-      codex: `${exportLine(token)}\ncodex mcp add mirabase --url ${shellWord(mcp)} \\\n  --bearer-token-env-var MIRABASE_API_KEY`,
+      // The variable lives in this shell only: the export line goes into the shell profile too, or a new terminal has no key.
+      codex: `${exportLine(token)}\ncodex mcp add mirabase --url ${shellWord(mcp)} \\\n  --bearer-token-env-var MIRABASE_API_KEY\n# Add the export line to ~/.zshrc (or ~/.bashrc) so new terminals have the key.`,
       generic: JSON.stringify({ mcpServers: { mirabase: { type: "http", url: mcp, headers: { Authorization: bearer } } } }, null, 2),
     },
   }

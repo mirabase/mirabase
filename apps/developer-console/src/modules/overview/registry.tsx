@@ -3,14 +3,17 @@ import type { ReactNode } from "react"
 import { edition } from "#edition"
 import type { Api, Session } from "../../api.ts"
 import type { Board } from "../../board.tsx"
-import type { OnboardingStep, Progress } from "../../onboarding.ts"
+import { connectModeOf, type ConnectClientId } from "../../connect-clients.ts"
+import type { GuideProgress, GuideStep } from "../../onboarding.ts"
 import type { FeedItem } from "../../overview-model.ts"
 import { Skeleton } from "../../ui.tsx"
+import { AskBox } from "../ask/AskBox.tsx"
 import { AccessModule } from "../access/AccessModule.tsx"
 import { ActivityModule } from "../activity/ActivityModule.tsx"
 import { ChainModule } from "../chain/ChainStrip.tsx"
 import type { ChainCell } from "../chain/ChainStrip.tsx"
 import { ChecklistModule } from "../checklist/Checklist.tsx"
+import { ConnectClients } from "../connect/ConnectClients.tsx"
 import { EmptySpaceModule } from "../empty-space/EmptySpace.tsx"
 import { GraphModule } from "../graph/GraphModule.tsx"
 import { KeysModule } from "../keys/KeysModule.tsx"
@@ -44,26 +47,33 @@ export type OverviewContext = {
    * checklist, the rail), stay while another Space loads.
    */
   readonly accountShown: boolean
-  readonly checklist: {
-    /** The checklist is drawn: the edition has one, this person did not hide it, and (for an Owner or Admin) a step is left. */
-    readonly available: boolean
-    /** The steps this role works through (a Member's start at "Retrieve context"). */
-    readonly steps: readonly OnboardingStep[]
-    /** `undefined` for a Member: the milestones are an Owner's or Admin's. */
-    readonly progress: Progress | undefined
-    /** `undefined`: nothing left to do, or not known yet. */
-    readonly upNext: OnboardingStep | undefined
+  /** The edition has a get-started guide for this person: an Owner or Admin where there are accounts. */
+  readonly guided: boolean
+  /** A tile of the host picker that `?start=<tile>` named (an Owner's or Admin's connect intent). */
+  readonly connectInitial: ConnectClientId | undefined
+  /** The get-started guide: a team Owner or Admin has it (a Member has no setup steps). */
+  readonly guide: {
+    readonly progress: GuideProgress
+    /** `undefined`: nothing left to do. */
+    readonly upNext: GuideStep | undefined
     readonly doneCount: number
-    /** The processing line under "Write a file". */
-    readonly writeStatus: ReactNode
+    /** This person hid the checklist (or finished it on an earlier visit). */
+    readonly hidden: boolean
+    /** The processing line under "Write a file", once the Space holds files. */
+    readonly addStatus: ReactNode
     readonly onHide: () => void
+    /** An answer was asked for here: the server's milestones are read again. */
+    readonly onAsked: () => void
   }
   readonly cells: readonly ChainCell[]
   readonly feed: readonly FeedItem[]
   /** Key names by key id, for recent activity. */
   readonly keyNames: ReadonlyMap<string, string>
-  /** Opens the setup dialog at a step; `undefined` for a Member and in an edition without one. */
-  readonly openStep: ((step: OnboardingStep) => void) | undefined
+  /** An API key exists, so a file can be written with it. */
+  readonly keyReady: boolean
+  /** Opens the setup step that writes the first file; `undefined` for a Member and in an edition without a setup dialog. */
+  readonly addSource: (() => void) | undefined
+  readonly openStep: (step: GuideStep) => void
   /** Goes up by one on Refresh: modules that read on their own read again. */
   readonly tick: number
 }
@@ -80,6 +90,8 @@ export const OVERVIEW_PLACEMENT = {
   agent: { region: "top", order: 10 },
   "empty-space": { region: "top", order: 20 },
   checklist: { region: "top", order: 30 },
+  connect: { region: "top", order: 31 },
+  ask: { region: "top", order: 32 },
   pending: { region: "top", order: 35 },
   chain: { region: "top", order: 40 },
   graph: { region: "top", order: 50 },
@@ -96,6 +108,9 @@ export type OverviewModuleId = keyof typeof OVERVIEW_PLACEMENT
 /** The board was read and has a Space: the modules that show what is in it can draw. */
 const hasSpace = (context: OverviewContext): boolean => !context.failed && !context.noSpace
 
+/** A Member where the edition has accounts (its own onboarding): no milestones, but the steps they can do themselves. */
+const memberGuide = (context: OverviewContext): boolean => !context.manages && edition.Onboarding !== undefined
+
 /** Before the first reveal: one quiet placeholder where the Space's blocks will go, so nothing arrives piece by piece. */
 function OverviewPending() {
   return (
@@ -110,30 +125,52 @@ function OverviewPending() {
 }
 
 export const OVERVIEW_MODULES: Readonly<Partial<Record<OverviewModuleId, ModuleDef<OverviewContext, ReactNode>>>> = {
-  // An Owner or Admin gets the connect panel when connecting an agent is the next step; a Member, who has no setup
-  // dialog, gets the sign-in prompt (drawn only where MCP sign-in is on).
+  // Where there is no guide (a Member, an edition without accounts) the connect panel is the front door while the Space is
+  // empty, and the host picker is drawn where this edition has no flow of its own. Afterwards it lives in Quickstart, and
+  // comes back here for a connect intent (`?start=<tool>`), such as adding a second tool. A Member always gets the
+  // sign-in prompt (drawn only where MCP sign-in is on).
   agent: {
-    // In an edition without a checklist (local) the panel shows while the Space is empty, as the way to start.
-    shown: (c) => c.accountShown && hasSpace(c) && (!c.manages || (edition.Onboarding === undefined ? c.empty : c.checklist.upNext === "agent")),
-    render: (c) => <edition.AgentConnect api={c.api} session={c.session} allowKey={c.manages && !c.demo} />,
+    shown: (c) => c.accountShown && hasSpace(c) && !c.guided && (!c.manages || c.empty || c.connectInitial !== undefined),
+    render: (c) => (
+      <>
+        {edition.Onboarding === undefined && c.manages && <ConnectClients apiUrl={edition.apiUrl} mode={connectModeOf(edition.apiUrl)} initial={c.connectInitial} />}
+        <edition.AgentConnect api={c.api} session={c.session} allowKey={c.manages && !c.demo} />
+      </>
+    ),
   },
   "empty-space": {
     shown: (c) => c.shown && c.empty,
     render: (c) => (
-      <EmptySpaceModule
-        manages={c.manages} keyReady={c.checklist.progress?.key === true}
-        onWrite={c.openStep === undefined ? undefined : () => { c.openStep?.("write") }}
-      />
+      <EmptySpaceModule manages={c.manages} keyReady={c.keyReady} onWrite={c.addSource} />
     ),
   },
+  // The guide for an Owner or Admin; a Member's checklist (the steps they can do themselves, as named links) wherever
+  // the edition has accounts. Once the Space has data it folds to one line.
   checklist: {
-    shown: (c) => c.accountShown && c.checklist.available && !c.failed,
+    shown: (c) => c.accountShown && (c.guided || memberGuide(c)) && !c.guide.hidden && !c.failed && !c.noSpace,
+    render: (c) => c.guided
+      ? (
+        <ChecklistModule
+          guide={c.guide.progress} upNext={c.guide.upNext} doneCount={c.guide.doneCount} empty={c.empty} collapsible={c.hasData}
+          addStatus={c.guide.addStatus} onStep={c.openStep} onHide={c.guide.onHide}
+        />
+      )
+      : <ChecklistModule guide={undefined} upNext={undefined} doneCount={0} empty={c.empty} onStep={undefined} onHide={c.guide.onHide} />,
+  },
+  // Step 1 of the guide, under the checklist: the host picker, and the connect panel as the way for a tool that cannot sign in.
+  connect: {
+    shown: (c) => c.accountShown && hasSpace(c) && c.guided && (c.empty || !c.guide.progress.connect),
     render: (c) => (
-      <ChecklistModule
-        steps={c.checklist.steps} progress={c.checklist.progress} upNext={c.checklist.upNext} collapsible={c.hasData}
-        writeStatus={c.checklist.writeStatus} onStep={c.openStep} onHide={c.checklist.onHide}
-      />
+      <>
+        <ConnectClients apiUrl={edition.apiUrl} mode="cloud" initial={c.connectInitial} />
+        <edition.AgentConnect api={c.api} session={c.session} allowKey={c.manages && !c.demo} />
+      </>
     ),
+  },
+  // Ask the Space: once there is something in it to ask about.
+  ask: {
+    shown: (c) => c.shown && c.hasData && c.board.space !== undefined && !c.demo,
+    render: (c) => c.board.space === undefined ? null : <AskBox api={c.api} spaceId={c.board.space.id} onAsked={c.guide.onAsked} />,
   },
   // The one placeholder for the Space's own modules (chain, graph, the empty Space) until they can be drawn together.
   pending: { shown: (c) => !c.shown && hasSpace(c), render: () => <OverviewPending /> },

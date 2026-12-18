@@ -374,13 +374,15 @@ export function DocsLink({ path, children, className = "text-link" }: { readonly
  * The header of every signed-in page: the title, the Space it shows (Space-scoped pages), one line saying what the
  * page is for, ending in a link to its docs, and the page's actions on the right. Title, line and docs come from the
  * page's entry in `routes.ts`; `title` and `subtitle` override them only where an edition words the page differently
- * (the local edition's Members). The action slot is always drawn, so the content below does not move when an action
- * appears.
+ * (the local edition's Members). `intro` is one sentence said before that line, in the same paragraph: the Overview puts
+ * the product sentence there, the one the sign-in page says. The action slot is always drawn, so the content below does
+ * not move when an action appears.
  */
-export function PageHeader({ route, title, subtitle, space, action }: {
+export function PageHeader({ route, title, subtitle, intro, space, action }: {
   readonly route?: RoutePath | undefined
   readonly title?: string | undefined
   readonly subtitle?: string | undefined
+  readonly intro?: string | undefined
   /** The Space meta row (`SpaceMeta` in `picker.tsx`), under the title. */
   readonly space?: ReactNode
   readonly action?: ReactNode
@@ -397,6 +399,7 @@ export function PageHeader({ route, title, subtitle, space, action }: {
         {space !== undefined && space !== null && space !== false && <div className="page-meta-row">{space}</div>}
         {lead !== undefined && (
           <p className="lead">
+            {intro !== undefined && <>{intro}{language === "zh" ? "" : " "}</>}
             {lead}
             {docs !== undefined && <>{language === "zh" ? "" : " "}<DocsLink path={docs}>{t("common.readDocs")}</DocsLink></>}
           </p>
@@ -450,14 +453,16 @@ export function PagePending({ rows = 3 }: { readonly rows?: number }) {
  * 状态块：空、出错、权限受限共用。标题说发生了什么，正文说下一步能做什么，动作放右边（窄屏在下面）。
  * 出错用 `role="alert"`，其余是 `role="status"`。
  */
-export function StateBlock({ tone = "empty", title, children, action }: {
+export function StateBlock({ tone = "empty", title, children, action, className }: {
   readonly tone?: "empty" | "error" | "limited"
   readonly title: string
   readonly children?: ReactNode
   readonly action?: ReactNode
+  /** An extra class for a state block with its own role on a page (for example `get-started-empty`). */
+  readonly className?: string
 }) {
   return (
-    <div className="state-block" data-tone={tone} role={tone === "error" ? "alert" : "status"}>
+    <div className={className === undefined ? "state-block" : `state-block ${className}`} data-tone={tone} role={tone === "error" ? "alert" : "status"}>
       <i aria-hidden="true" />
       <div className="state-text">
         <p className="state-title">{title}</p>
