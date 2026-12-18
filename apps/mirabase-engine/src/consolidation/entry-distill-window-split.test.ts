@@ -268,6 +268,24 @@ describe("distillEntryWindows splits a window whose reply stops at the output ca
     expect(again.kind === "extracted" && again.usage === undefined).toBe(true)
   })
 
+  test("a run that sends one piece again keeps the saved replies of pieces it has not reached yet", async () => {
+    const content = conversation(Array.from({ length: 10 }, () => 1_400))
+    const runs = distillWindowRuns(input(), content)
+    const { engine, meta } = memoryEngine()
+    expect((await distillEntryWindows(engine, stubModel(4_000), ENTRY, runs)).kind).toBe("extracted")
+    const [metaKey, raw] = [...meta.entries()][0] ?? ["", "{}"]
+    const saved = JSON.parse(raw) as Record<string, string>
+    const keys = Object.keys(saved)
+    // Saved in the order sent: the first window's split marker, then its first half.
+    expect(saved[keys[0] ?? ""]).toBe("split")
+    const { [keys[1] ?? ""]: _dropped, ...rest } = saved
+    meta.set(metaKey, JSON.stringify(rest))
+    const again = stubModel(4_000)
+    expect((await distillEntryWindows(engine, again, ENTRY, runs)).kind).toBe("extracted")
+    expect(again.sent).toHaveLength(1)
+    expect(Object.keys(JSON.parse(meta.get(metaKey) ?? "{}") as Record<string, string>).sort()).toEqual([...keys].sort())
+  })
+
   test("a split window among others: window order and the dedup of overlapping messages are those of unsplit windows", async () => {
     // Messages of 1,400 characters: windows of four messages overlapping by one.
     const content = conversation(Array.from({ length: 10 }, () => 1_400))

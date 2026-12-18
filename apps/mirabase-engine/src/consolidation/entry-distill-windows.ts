@@ -172,10 +172,13 @@ export function distillWindowRuns(input: EntryDistillationInput, content: string
 
 /**
  * Smallest piece a window is split into after its reply stopped at the output cap (`splitDistillWindowRun`): a window
- * is split only when both halves can be at least this long, so a 6,000-character window is split at most twice (into
- * pieces of about 3,000, then about 1,500 characters) and costs at most 7 calls. The facts in 1,000 characters of text
- * fit the default output cap many times over; a reply that still stops at the cap for a piece this small is spent on
- * reasoning or repeats itself, which a smaller input does not fix, so the window fails there as it did before splitting.
+ * is split only when both halves can be at least this long. Cut near its middle, a 6,000-character window is split
+ * twice (into pieces of about 3,000, then about 1,500 characters) and costs 7 calls; a cut that falls off the middle (a
+ * message header, which may lie anywhere in the middle half) can leave a larger piece to split again, but every piece
+ * is about this long or more, so a window never ends in more than about 6 pieces (11 calls). The facts in 1,000
+ * characters of text fit the default output cap many times over; a reply that still stops at the cap for a piece this
+ * small is spent on reasoning or repeats itself, which a smaller input does not fix, so the window fails there as it
+ * did before splitting.
  */
 export const DISTILL_WINDOW_MIN_SPLIT_CHARS = 1_000
 
@@ -514,11 +517,17 @@ export async function distillEntryWindows(
 ): Promise<WindowedDistillationAttempt> {
   const stored = await readWindowReplies(engine, entryId)
   const keyed = runs.map((run) => ({ run, key: replyKey(engine, entryId, run) }))
-  // The replies of this set of windows; pieces of a split window join when they are reached.
-  const replies = new Map(keyed.flatMap(({ key }) => {
+  // The replies of this set of windows, with those of the pieces of a window saved as split: each save writes this whole
+  // map, so a piece saved by an earlier run must be in it before the first save, not only once it is reached.
+  const replies = new Map<string, string>()
+  const keep = (run: DistillWindowRun, key: string): void => {
     const reply = stored.get(key)
-    return reply === undefined ? [] : [[key, reply] as const]
-  }))
+    if (reply === undefined) return
+    replies.set(key, reply)
+    if (reply !== SPLIT_REPLY) return
+    for (const half of splitDistillWindowRun(run) ?? []) keep(half, replyKey(engine, entryId, half))
+  }
+  for (const { run, key } of keyed) keep(run, key)
   const pieces: (readonly DistilledPiece[] | undefined)[] = keyed.map(() => undefined)
   let usage: ModelUsage | undefined
   let calls = 0
@@ -538,20 +547,16 @@ export async function distillEntryWindows(
   }
   // Undefined when the run stops (a failure, `maxCalls`, an abort) before this window or piece is done.
   const distillRun = async (run: DistillWindowRun, key: string): Promise<readonly DistilledPiece[] | undefined> => {
-    const reply = replies.get(key) ?? stored.get(key)
+    const reply = replies.get(key)
     if (reply === SPLIT_REPLY) {
       const halves = splitDistillWindowRun(run)
-      if (halves !== undefined) {
-        replies.set(key, reply)
-        return distillHalves(halves)
-      }
+      if (halves !== undefined) return distillHalves(halves)
     } else if (reply !== undefined) {
       const reused = entryDistillationReplyBatch(entryId, run.input, reply)
-      if (reused !== undefined) {
-        replies.set(key, reply)
-        return [{ run, batch: reused }]
-      }
+      if (reused !== undefined) return [{ run, batch: reused }]
     }
+    // Another lane failed: like a new window, the next half of a split one is not sent.
+    if (stopped !== undefined) return undefined
     if (maxCalls !== undefined && calls >= maxCalls) {
       partial = true
       return undefined
