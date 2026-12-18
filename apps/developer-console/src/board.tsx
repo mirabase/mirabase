@@ -12,8 +12,9 @@ import {
   appendUnique, duplicateGroups, EMPTY_SNAPSHOT, isLiveMemory, mergeEntries, modalityOf, sourceIds, statsOf,
   type AuditEvent, type Entry, type KnowledgeState, type Memory, type Snapshot, type Stats, type TreeItem,
 } from "./space-data.ts"
+import { recordHref } from "./overview-model.ts"
 import { tallyOf, type Tally } from "./tally.ts"
-import { CodeBlock, DocsLink, errorCodeOf, StateBlock, Time, useErrorText } from "./ui.tsx"
+import { CodeBlock, CopyButton, DocsLink, errorCodeOf, StateBlock, Time, useErrorText } from "./ui.tsx"
 import { lifeColor, lifeCounts, lifeStateOf, LIFE_SWATCH, type LifeState } from "./layers/memory-life.ts"
 import { keptRead, keptWrite } from "./kept.ts"
 import { currentSpaceOf, loadSpaces, onSpaceAccountChange, setCurrentSpace, spaceState, spaceStoreOwner, useSpaces } from "./space-store.ts"
@@ -471,6 +472,12 @@ function CopyId({ id, label }: { readonly id: string; readonly label?: string })
   )
 }
 
+/** The address that opens this file's card, to share: the Files page with the file selected. */
+function linkTo(entryId: string): string {
+  const href = recordHref({ kind: "file", id: entryId })
+  return typeof location === "undefined" ? href : new URL(href, location.href).href
+}
+
 function entryName(entry: Entry): string {
   return entry.file?.path ?? entry.title
 }
@@ -659,7 +666,7 @@ function FileDetail({ board, selection, onSelect, close, heading, card, action, 
         <dt>{t("detail.modified")}</dt><dd><Time value={entry.file?.modified_at ?? entry.updated_at} /></dd>
         {entry.access !== undefined && <><dt>{t("spaces.role")}</dt><dd>{lookup(language, `spaces.role.${entry.access.role}`, entry.access.role)}</dd></>}
         <dt>{t(entry.file === null ? "detail.sourceId" : "files.id")}</dt>
-        <dd><CopyId id={entry.id} label={t(entry.file === null ? "detail.copySourceId" : "files.copyId")} /></dd>
+        <dd><CopyId id={entry.id} label={t(entry.file === null ? "detail.copySourceId" : "files.copyId")} /> <CopyButton value={linkTo(entry.id)} label={t("detail.copyLink")} /></dd>
       </dl>
       {failed && (
         <p className="note note-error small">

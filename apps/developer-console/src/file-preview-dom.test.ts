@@ -729,6 +729,24 @@ test("The card names the file's summary, source, creation, one modification time
   assert.notEqual(formatDateTime("2026-12-02T09:30:00Z", "en"), formatDateTime("2026-12-05T11:00:00Z", "en"))
 })
 
+test("The card copies a link that opens this file's card", async () => {
+  const written: string[] = []
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: async (value: string) => { written.push(value) } }, configurable: true })
+  try {
+    const { api } = backend()
+    const host = await mount("en", pages.DataView, { api, lens: "files" })
+    await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
+    await click(FILE_ROW(host, "ent_md"))
+    await click(button(host.querySelector(".detail") as unknown as HTMLElement, "Copy link"))
+    assert.deepEqual(written, ["https://console.test/files?select=file%3Aent_md"])
+    await until("copied", () => text(host.querySelector(".detail") as Element).includes("Copied"))
+  } finally {
+    if (clipboard === undefined) Reflect.deleteProperty(navigator, "clipboard")
+    else Object.defineProperty(navigator, "clipboard", clipboard)
+  }
+})
+
 test("The card counts the file's memories by asking for them by file, not from the memories loaded for the Space", async () => {
   const { api, calls } = backend((url) => url.pathname === "/v2/memories" && url.searchParams.get("entry_id") === "ent_md"
     ? json({ data: [memoryOf("mem_1", "ent_md"), memoryOf("mem_2", "ent_md")], next_cursor: "c2" })
