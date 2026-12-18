@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -215,6 +215,19 @@ describe("install with the key written into the files", () => {
     expect(JSON.stringify(steps)).not.toContain(KEY);
   });
 
+  test.skipIf(process.platform === "win32")("a file that gets the key, and its backup, are readable by their owner only", () => {
+    seed(file(".cursor", "mcp.json"), '{"mcpServers":{"mirabase":{"url":"https://old.example.com/mcp","headers":{"Authorization":"Bearer old"}}}}');
+    chmodSync(file(".cursor", "mcp.json"), 0o644);
+    install(environment, { key: KEY, hosts: ["cursor"] });
+    expect(statSync(file(".cursor", "mcp.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(file(".cursor", "mcp.json.mirabase-backup")).mode & 0o777).toBe(0o600);
+    // Without the key the mode of the file is kept.
+    seed(file(".codex", "config.toml"), "");
+    chmodSync(file(".codex", "config.toml"), 0o644);
+    install(environment, { hosts: ["codex"] });
+    expect(statSync(file(".codex", "config.toml")).mode & 0o777).toBe(0o644);
+  });
+
   test("a file it cannot edit gets the snippet with the variable, not the key", () => {
     seed(file(".cursor", "mcp.json"), "{ // mine\n}");
     const [step] = install(environment, { key: KEY });
@@ -249,6 +262,20 @@ describe("the key check and the sign-in probe", () => {
     });
     expect(failed).toMatchObject({ ok: false, reason: "unreachable" });
     expect(JSON.stringify(failed)).not.toContain(KEY);
+  });
+
+  test("whoami: the key never goes over plain http to another machine, nor follows a redirect", async () => {
+    const seen: (string | undefined)[] = [];
+    const fetcher: Fetch = async (_url, init) => {
+      seen.push(init?.redirect);
+      return { status: 200, json: async () => ({ key_name: "agent\u001b]0;title\u0007", key: { allowed_space_ids: ["a\u001b[2J"] } }) };
+    };
+    await expect(checkKey({ apiUrl: "http://api.example.com" }, KEY, fetcher)).rejects.toThrow(/https/u);
+    await expect(checkKey({ url: "https://api.example.com/mcp", apiUrl: "http://api.example.com" }, KEY, fetcher)).rejects.toThrow(/https/u);
+    expect(seen).toEqual([]);
+    // Names from the server reach the terminal without control characters.
+    expect(await checkKey({ apiUrl: "https://api.example.com" }, KEY, fetcher)).toMatchObject({ ok: true, keyName: "agent]0;title", spaces: ["a[2J"] });
+    expect(seen).toEqual(["error"]);
   });
 
   test("Mirabase Cloud offers sign-in without asking; another server is asked for its metadata", async () => {

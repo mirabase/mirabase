@@ -43,7 +43,7 @@ It then shows the plan, asks once before writing, and for Claude Code offers to 
 | Cursor | `url` in `~/.cursor/mcp.json`; then Settings, Tools & MCP, Connect | `url` and an `Authorization` header with `${env:MIRABASE_API_KEY}` |
 | Windsurf | `serverUrl`; then Authenticate in Cascade's MCP servers | `serverUrl` and the header |
 | VS Code | `type` and `url`; VS Code asks to sign in when the server starts | the header with `${input:mirabase-api-key}`: VS Code asks for the key once and keeps it as a secret |
-| Claude Desktop, claude.ai | a custom connector with the address (Settings, Connectors); the config file is not changed | `mcp-remote` in `claude_desktop_config.json`, with a placeholder to replace |
+| Claude Desktop, claude.ai | a custom connector with the address (Customize, Connectors); the config file is not changed | `mcp-remote` in `claude_desktop_config.json`, with a placeholder to replace |
 | ChatGPT | a connector in developer mode, with the address and OAuth | not supported (it sends no key) |
 | DeepSeek Harness | not supported | the entry in `~/.dsh/cordis.patch.yml` |
 

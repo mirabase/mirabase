@@ -5,7 +5,10 @@
  */
 import { apiBase, DEFAULT_API_URL, type McpLinkOptions, mcpUrl } from "./index.js";
 
-export type Fetch = (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{
+export type Fetch = (
+  input: string,
+  init?: { headers?: Record<string, string>; signal?: AbortSignal; redirect?: "error" },
+) => Promise<{
   readonly status: number;
   json(): Promise<unknown>;
 }>;
@@ -27,20 +30,38 @@ export type KeyCheck =
   /** `refused`: the server answered and did not accept the key. `unreachable`: no answer. */
   | { readonly ok: false; readonly reason: "refused" | "unreachable"; readonly detail: string };
 
+/** A string from the server, without control characters, so it cannot move the cursor or recolour the terminal. */
 function text(value: unknown): string | undefined {
-  return typeof value === "string" && value !== "" ? value : undefined;
+  if (typeof value !== "string") return undefined;
+  const clean = value.replace(/[\u0000-\u001f\u007f-\u009f]/gu, "");
+  return clean === "" ? undefined : clean;
 }
 
 function texts(value: unknown): string[] | undefined {
-  return Array.isArray(value) && value.every((item) => typeof item === "string") ? (value as string[]) : undefined;
+  if (!Array.isArray(value)) return undefined;
+  const items = value.map(text);
+  return items.every((item) => item !== undefined) ? (items as string[]) : undefined;
+}
+
+/** A key goes over `https`, or over `http` only to this machine. */
+function secureBase(base: string): boolean {
+  const { protocol, hostname } = new URL(base);
+  return protocol === "https:" || (protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(hostname));
 }
 
 /** Asks the server who the key is. The key is sent in the `Authorization` header of that one request only. */
 export async function checkKey(options: McpLinkOptions, key: string, fetcher: Fetch = fetch as Fetch): Promise<KeyCheck> {
-  const url = `${apiBase(options)}/v2/whoami`;
+  const base = apiBase(options);
+  if (!secureBase(base)) throw new Error(`The API address must be https (or http on this machine), so the key is not sent in the clear: ${base}`);
+  const url = `${base}/v2/whoami`;
   let response: Awaited<ReturnType<Fetch>>;
   try {
-    response = await fetcher(url, { headers: { Authorization: `Bearer ${key}`, Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    // No redirect is followed: the key goes to this address and nowhere else.
+    response = await fetcher(url, {
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: "error",
+    });
   } catch (error) {
     // The message of a network error names the host, never the header.
     return { ok: false, reason: "unreachable", detail: `${url}: ${error instanceof Error ? error.message : "no answer"}` };

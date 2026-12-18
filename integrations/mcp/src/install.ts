@@ -16,7 +16,7 @@
  *   kept with `existing: "keep"`; `existing` on a step says there was one.
  * - Running it again changes nothing.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import {
@@ -245,12 +245,18 @@ function read(file: string): string | undefined {
   return existsSync(file) ? readFileSync(file, "utf8") : undefined;
 }
 
-function write(file: string, text: string, before: string | undefined): void {
+/** `secret`: the text holds a key, so the file (and its backup, which may hold an older one) is readable by its owner only. */
+function write(file: string, text: string, before: string | undefined, secret = false): void {
   mkdirSync(dirname(file), { recursive: true });
-  if (before !== undefined) copyFileSync(file, `${file}.mirabase-backup`);
+  const backup = `${file}.mirabase-backup`;
+  if (before !== undefined) {
+    copyFileSync(file, backup);
+    if (secret) chmodSync(backup, statSync(backup).mode & 0o600);
+  }
   // Written beside the file and moved into place, so a host reading it never sees half a file.
   const temporary = `${file}.mirabase-${String(process.pid)}.tmp`;
-  writeFileSync(temporary, text, { mode: before === undefined ? 0o600 : statSync(file).mode & 0o777 });
+  const mode = before === undefined ? 0o600 : statSync(file).mode & (secret ? 0o600 : 0o777);
+  writeFileSync(temporary, text, { mode });
   renameSync(temporary, file);
 }
 
@@ -281,7 +287,7 @@ function apply(host: Host, file: string, next: string | undefined, snippet: stri
   if (before === next) return { host, status: "unchanged", file, ...extra({ ...more, existing: false }) };
   if (more.existing === true && options.existing === "keep") return { host, status: "skipped", file, note: KEPT, existing: true };
   if (options.dryRun === true) return { host, status: "would-write", file, ...extra(more) };
-  write(file, next, before);
+  write(file, next, before, options.key !== undefined);
   return { host, status: "written", file, ...extra(more) };
 }
 
@@ -368,7 +374,7 @@ function desktopStep(file: string, options: InstallOptions): InstallStep {
       note: there
         ? `Claude Desktop signs in through a custom connector, not its config file. Once the connector works, remove the ${name} entry from ${file}, or the tools are listed twice.`
         : "Claude Desktop signs in through a custom connector, not its config file.",
-      next: `Open Settings, Connectors, select Add custom connector with the URL ${url}, then select Connect.`,
+      next: `Open Customize, Connectors, select Add custom connector with the URL ${url}, then select Connect.`,
     };
   }
   const entry = claudeDesktopConfig(options).mcpServers[name] as { env: { AUTH_HEADER: string } } & Json;

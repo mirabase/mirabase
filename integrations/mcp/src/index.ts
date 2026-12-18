@@ -317,7 +317,7 @@ export function connectorSteps(options?: McpLinkOptions): { url: string; claude:
   return {
     url,
     claude: [
-      "Open Settings, Connectors (claude.ai/customize/connectors), then select Add custom connector.",
+      "Open Customize, Connectors (claude.ai/customize/connectors), then select Add and Add custom connector.",
       `Enter the name Mirabase and the URL ${url}, then select Add.`,
       "Select Connect and approve the connection in the browser.",
     ],
