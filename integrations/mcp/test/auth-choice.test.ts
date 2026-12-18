@@ -48,6 +48,12 @@ function seed(path: string, text: string): void {
   writeFileSync(path, text);
 }
 const VSCODE = ["Library", "Application Support", "Code", "User", "mcp.json"];
+// The command below runs on this machine's platform with neither XDG_CONFIG_HOME nor APPDATA set, so VS Code's user file
+// is where that platform keeps it, not the macOS path the in-process tests pin with `platform: "darwin"`.
+const VSCODE_HERE =
+  process.platform === "darwin" ? VSCODE
+  : process.platform === "win32" ? ["AppData", "Roaming", "Code", "User", "mcp.json"]
+  : [".config", "Code", "User", "mcp.json"];
 const DESKTOP = ["Library", "Application Support", "Claude", "claude_desktop_config.json"];
 
 function tomlJson(path: string): unknown {
@@ -502,7 +508,7 @@ describe("the command without a terminal", () => {
     const { code, out } = await run(["install", "--auth", "oauth", "--hosts", "cursor,vscode", "--yes"]);
     expect(code).toBe(0);
     expect(json(file(".cursor", "mcp.json")).mcpServers.mirabase).toEqual({ url: "https://api.mirabase.io/mcp/lean" });
-    expect(json(file(...VSCODE)).servers.mirabase).toEqual({ type: "http", url: "https://api.mirabase.io/mcp/lean" });
+    expect(json(file(...VSCODE_HERE)).servers.mirabase).toEqual({ type: "http", url: "https://api.mirabase.io/mcp/lean" });
     expect(out).toContain("Sign in:");
   });
 
