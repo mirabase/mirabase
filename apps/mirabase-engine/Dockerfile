@@ -188,7 +188,8 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # has 1.37.0-r31 (CVE-2026-140044). The base image's digest carries r30 on both. Move the aarch64 pin to the x86_64 one
 # once Alpine publishes it, and an unknown architecture fails the build instead of installing an unpinned busybox.
 # Until then the arm64 vulnerability scan accepts the busybox, sqlite-libs and cups-libs findings that x86_64 has fixed,
-# until 2026-12-31 only (.github/trivy/arm64-alpine-lag.yaml; delete it when these pins move).
+# through 2026-12-30 only, expiring 2026-12-31 00:00 UTC (.github/trivy/arm64-alpine-lag.yaml; delete it when these
+# pins move).
 # scripts/quality/dockerfile-pins.mjs fails when one of these packages has no exact revision.
 RUN case "$(apk --print-arch)" in \
       x86_64) apk add --no-cache busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 ssl_client=1.37.0-r34 ;; \
