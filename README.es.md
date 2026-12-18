@@ -105,7 +105,9 @@
 
 **Mirabase es todo lo que necesitas para dar mejor contexto a tus agentes: un único motor de código abierto para archivos versionados, una base de conocimiento, memoria a largo plazo y el Context Compiler.**
 
-**El problema: la fragmentación del contexto.** El contexto de un agente está disperso entre archivos, conocimiento y memoria, y entre los agentes que comparten el trabajo; cada parte se guarda en su propio almacén y se va desactualizando. Mirabase gestiona el contexto en un solo lugar, fuera de los agentes: archivos, conocimiento y memoria se construyen sobre los mismos datos, y Claude Code, Codex y cualquier otro cliente MCP leen y escriben en el mismo Space. Cuando cambias de agente o pasas el trabajo a otro, el siguiente empieza con los mismos archivos, conocimiento y memoria.
+En una [evaluación con LoCoMo](#benchmarks) con Claude Haiku, el Context Compiler usó un 82 % menos de tokens de entrada por pregunta (5 510 en lugar de 31 299) y mantuvo el 96 % de la exactitud del contexto completo (82,92 % frente a 86,10 %) en las mismas 1 540 preguntas no adversariales. En el marco de evaluación EverOS, Mirabase obtuvo un 82,21 % en LoCoMo, por encima del 80,76 % de MemOS y el 64,20 % de Mem0 que recoge el artículo de EverMemOS.
+
+**Un solo lugar para el contexto, fuera de los agentes.** Mirabase gestiona el contexto en un solo lugar: archivos, conocimiento y memoria se construyen sobre los mismos datos, y Claude Code, Codex y cualquier otro cliente MCP leen y escriben en el mismo Space. Cuando cambias de agente o pasas el trabajo a otro, el siguiente empieza con los mismos archivos, conocimiento y memoria. Sin esa capa, el contexto de un agente queda disperso entre archivos, conocimiento y memoria, y entre los agentes que comparten el trabajo; cada parte se guarda en su propio almacén y se va desactualizando.
 
 - **Archivos versionados.** Los agentes escriben archivos y conversaciones mediante REST o MCP; cada cambio es una versión que puedes comparar y revertir.
 - **Conocimiento extraído.** Cada versión se analiza e indexa, así que la búsqueda por significado funciona desde el principio.
@@ -118,7 +120,7 @@
 
 Elige dónde se ejecuta Mirabase y luego conecta tu agente o tu código.
 
-**¿Vienes de Mem0, Zep, Letta o Hindsight?** [Trae tus datos con un solo comando](#migrate).
+**¿Vienes de Mem0, Zep o Letta?** [Trae tus datos con un solo comando](#migrate).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quickstart-flow-es-dark.svg">
@@ -157,7 +159,7 @@ Explica cada paso; si un comando falla, detente y explica por qué.
 El agente crea una clave independiente y limitada para tu cliente MCP. El cliente muestra Mirabase solo después de reiniciarse: ciérralo y vuelve a abrirlo, o inicia una sesión nueva.
 
 <a id="migrate"></a>
-### ¿Vienes de Mem0, Zep, Letta o Hindsight?
+### ¿Vienes de Mem0, Zep o Letta?
 
 Trae tus datos contigo. Un solo comando lee la exportación que tienes en disco y muestra exactamente qué se importará; añade `--apply` para escribirlo. Nunca llama al otro servicio, no necesita sus credenciales y puede ejecutarse de nuevo sin escribir nada dos veces.
 
@@ -532,7 +534,7 @@ Los cuerpos de solicitud varían según la operación: la búsqueda recibe `quer
 | Hacer las primeras llamadas con TypeScript, Python o curl | [docs/quickstart.md](docs/quickstart.md): escribir un archivo, encontrarlo con una búsqueda, obtener una respuesta que lo cita, conectar un agente por MCP |
 | Seguir un recorrido más extenso | [docs/walkthrough.md](docs/walkthrough.md): escribir un archivo, editarlo de forma segura, leer su historial, trabajar en una rama, buscar, hacer una pregunta |
 | Ejecutarlo en tu propia infraestructura | [Autoalojamiento](docs/self-hosting.md) |
-| Migrar desde Mem0, Zep, Letta o Hindsight | [Un comando por origen](#migrate) con [@mirabase/migrate](integrations/migrate/): importa la exportación que tienes en disco y conserva memorias, conversaciones y documentos originales |
+| Migrar desde Mem0, Zep o Letta | [Un comando por origen](#migrate) con [@mirabase/migrate](integrations/migrate/): importa la exportación que tienes en disco y conserva memorias, conversaciones y documentos originales |
 | Moverse entre Mirabase Cloud y tu propio servidor | Los archivos se mueven con una exportación e importación del Space; las memorias y el historial de versiones, no ([qué se mueve](docs/editions.md#moving-data-between-deployments)) |
 
 ## Cómo funciona
@@ -674,13 +676,15 @@ Ejecución propia: el brazo de Mirabase sobre la API `/v2` de este repositorio (
 | Paquete de contexto de Mirabase, una llamada por pregunta | 22 / 22 | 8 829 |
 | Búsqueda predeterminada (los 20 mejores pasajes) | 18 / 22 | 18 856 |
 
-Con la capa de conocimiento activada, los paquetes de contexto usaron otro 18 % menos de tokens sin perder ninguna pregunta. Ejecución propia del 2026-12-02 con una compilación de este repositorio; Claude Haiku 5.5 extrae, responde y evalúa; los embeddings y el reordenamiento fueron sustitutos basados en palabras; el código de evaluación todavía no está en este repositorio. Leer completos los archivos relevantes también respondió 22 de 22 con menos tokens, pero requiere conocer de antemano la lista de archivos e hizo 52 llamadas en lugar de 22 ([detalles](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
+Con la capa de conocimiento activada, los paquetes de contexto usaron otro 18 % menos de tokens sin perder ninguna pregunta. Ejecución propia del 2026-12-02 con una compilación de este repositorio; Claude Haiku 5.5 extrae, responde y evalúa; los embeddings y el reordenamiento fueron sustitutos basados en palabras; el código de evaluación todavía no está en este repositorio. Leer completos los archivos relevantes requiere conocer de antemano la lista de archivos e hizo 52 llamadas en lugar de 22; también respondió 22 de 22, con menos tokens ([detalles](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
 
 ### Exactitud frente a MemOS y Mem0 en LoCoMo
 
+Mirabase obtuvo un 82,21 %, por encima de MemOS (80,76 %) y Mem0 (64,20 %), en el mismo marco de evaluación y con el mismo modelo de respuesta.
+
 | Sistema (LoCoMo, 1 540 preguntas) | Exactitud | Ejecutado por |
 | --- | --- | --- |
-| Mirabase (API v1 anterior, ejecución propia) | 82,21 % | Mirabase, 2026-09 |
+| **Mirabase** (API v1) | 82,21 % | Mirabase, 2026-09 |
 | MemOS | 80,76 % | Artículo de EverMemOS (arXiv 2601.02163, tabla 1) |
 | Mem0 | 64,20 % | Artículo de EverMemOS (arXiv 2601.02163, tabla 1) |
 

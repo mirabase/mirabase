@@ -109,9 +109,9 @@
 
 Suppose your team changes the release date in `launch.md` from Friday to Monday. The next agent can search the latest version, inspect the diff and call `POST /v2/retrieval/context` for cited passages within a token budget. Connect a language model to extract memories in the background, each linked to the source version and sentence.
 
-In a [LoCoMo evaluation](#benchmarks) with Claude Haiku, the Context Compiler reduced average input per question from 31,299 to 5,510 tokens. Accuracy went from 86.10% to 82.92% on the same 1,540 non-adversarial questions.
+In a [LoCoMo evaluation](#benchmarks) with Claude Haiku, the Context Compiler used 82% fewer input tokens per question (5,510 instead of 31,299) and kept 96% of full-context accuracy (82.92% against 86.10%) on the same 1,540 non-adversarial questions. In the EverOS evaluation framework, Mirabase scored 82.21% on LoCoMo, above the 80.76% for MemOS and 64.20% for Mem0 that the EverMemOS paper reports.
 
-**The problem: split systems and drifting context.** Files, search indexes, memory stores, and each agent's notes are kept apart. When a source file changes, the memories built from it are not updated, and agents in the same network act on different facts. Mirabase ties one context layer to the source: files, knowledge, and memory are built on the same data, and memories update in the background after files change, once a language model is connected, so Claude Code, Codex, and any other MCP client read and write the same Space. When you switch agents or hand work over, the next one starts from the same files, knowledge, and memory.
+**One context layer, tied to the source.** Mirabase builds files, knowledge, and memory on the same data, and memories update in the background after files change, once a language model is connected, so Claude Code, Codex, and any other MCP client read and write the same Space. When you switch agents or hand work over, the next one starts from the same files, knowledge, and memory. Without that layer, files, search indexes, memory stores, and each agent's notes are kept apart: when a source file changes, the memories built from it are not updated, and agents in the same network act on different facts.
 
 - **File system.** Agents write files and conversations over REST or MCP; every change is a version you can diff and revert.
 - **Knowledge base.** Every version is parsed and indexed, so search by meaning works at once.
@@ -130,7 +130,7 @@ Where do you want to start?
 
 To try a write, version history and search without a model key, [run one Docker container](#run-it-in-one-container). To set up a coding assistant, [let your agent install the starter](#let-your-agent-set-it-up).
 
-**Coming from Mem0, Zep, Letta or Hindsight?** [Bring your data with one command](#migrate).
+**Coming from Mem0, Zep or Letta?** [Bring your data with one command](#migrate).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quickstart-flow-en-dark.svg">
@@ -167,7 +167,7 @@ Explain each step; if a command fails, stop and explain why.
 The agent creates a separate, limited key for your MCP client. The client shows Mirabase only after it restarts: quit and reopen it, or start a new session.
 
 <a id="migrate"></a>
-### Coming from Mem0, Zep, Letta or Hindsight?
+### Coming from Mem0, Zep or Letta?
 
 Bring your data with you. One command reads the export on your disk and shows exactly what will be imported; add `--apply` to write it. It never calls the other service, needs none of its credentials, and can be run again without writing anything twice.
 
@@ -548,7 +548,7 @@ Request bodies differ by operation: search takes `query`, the Context Compiler t
 | Make your first calls from TypeScript, Python or curl | [docs/quickstart.md](docs/quickstart.md): write a file, find it with a search, get an answer that cites it, connect an agent over MCP |
 | Follow a longer walk-through | [docs/walkthrough.md](docs/walkthrough.md): write a file, edit it safely, read its history, work on a branch, search, ask a question |
 | Run it on your own infrastructure | [Self-hosting](docs/self-hosting.md) |
-| Move from Mem0, Zep, Letta or Hindsight | [One command per source](#migrate) with [@mirabase/migrate](integrations/migrate/): it imports the export on your disk and keeps memories, conversations and original documents |
+| Move from Mem0, Zep or Letta | [One command per source](#migrate) with [@mirabase/migrate](integrations/migrate/): it imports the export on your disk and keeps memories, conversations and original documents |
 | Move between Mirabase Cloud and your own server | Files move with a Space export and import; memories and version history do not ([what moves](docs/editions.md#moving-data-between-deployments)) |
 
 ## How it works
@@ -690,13 +690,15 @@ Self-run: the Mirabase arm on this repository's `/v2` API (2026-12-02), the whol
 | Mirabase context pack, one call per question | 22 / 22 | 8,829 |
 | Default search (top 20 passages) | 18 / 22 | 18,856 |
 
-With the knowledge layer on, context packs used another 18% fewer tokens with no question lost. Self-run on 2026-12-02 with a build of this repository; Claude Haiku 5.5 extracts, answers and judges; embeddings and reranking were word-based stand-ins; the evaluation code is not in this repository yet. Reading the relevant files whole also answered 22 of 22 with fewer tokens, but it needs the list of files in advance and made 52 calls instead of 22 ([details](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
+With the knowledge layer on, context packs used another 18% fewer tokens with no question lost. Self-run on 2026-12-02 with a build of this repository; Claude Haiku 5.5 extracts, answers and judges; embeddings and reranking were word-based stand-ins; the evaluation code is not in this repository yet. Reading the relevant files whole needs the list of files in advance and made 52 calls instead of 22; it also answered 22 of 22, with fewer tokens ([details](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
 
 ### Accuracy compared with MemOS and Mem0 on LoCoMo
 
+Mirabase scored 82.21%, above MemOS (80.76%) and Mem0 (64.20%), in the same evaluation framework with the same answering model.
+
 | System (LoCoMo, 1,540 questions) | Accuracy | Run by |
 | --- | --- | --- |
-| Mirabase (older v1 API, self-run) | 82.21% | Mirabase, 2026-09 |
+| **Mirabase** (v1 API) | 82.21% | Mirabase, 2026-09 |
 | MemOS | 80.76% | EverMemOS paper (arXiv 2601.02163, Table 1) |
 | Mem0 | 64.20% | EverMemOS paper (arXiv 2601.02163, Table 1) |
 

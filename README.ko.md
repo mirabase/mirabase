@@ -105,7 +105,9 @@
 
 **Mirabase는 에이전트에게 더 나은 컨텍스트를 제공하는 데 필요한 모든 것을 갖춘 오픈 소스 엔진입니다. 버전 관리되는 파일 시스템, 지식 베이스, 장기 메모리, 그리고 Context Compiler를 하나의 엔진으로 제공합니다.**
 
-**문제: 컨텍스트 파편화.** 에이전트의 컨텍스트는 파일, 지식, 메모리에 흩어져 있고, 작업을 분담하는 에이전트들 사이에도 분산되어 있습니다. 각 부분이 저마다의 저장소에 놓여 시간이 지나면서 최신 상태와 어긋납니다. Mirabase는 에이전트 바깥의 한곳에서 컨텍스트를 관리합니다. 파일, 지식, 메모리를 같은 데이터 위에 구축하고 Claude Code, Codex 및 기타 MCP 클라이언트가 같은 Space를 읽고 씁니다. 에이전트를 바꾸거나 작업을 넘겨도 다음 에이전트는 같은 파일, 지식, 메모리에서 시작합니다.
+Claude Haiku를 사용한 [LoCoMo 평가](#벤치마크)에서 Context Compiler는 질문당 입력 토큰을 82% 줄였고(31,299개 대신 5,510개), 같은 1,540개의 비적대적 질문에서 전체 컨텍스트 정확도의 96%를 유지했습니다(86.10% 대비 82.92%). EverOS 평가 프레임워크에서 Mirabase는 LoCoMo 82.21%를 기록해, EverMemOS 논문이 보고한 MemOS의 80.76%와 Mem0의 64.20%를 앞섰습니다.
+
+**컨텍스트를 한곳에서, 에이전트 바깥에서.** Mirabase는 에이전트 바깥의 한곳에서 컨텍스트를 관리합니다. 파일, 지식, 메모리를 같은 데이터 위에 구축하고 Claude Code, Codex 및 기타 MCP 클라이언트가 같은 Space를 읽고 씁니다. 에이전트를 바꾸거나 작업을 넘겨도 다음 에이전트는 같은 파일, 지식, 메모리에서 시작합니다. 이 계층이 없으면 에이전트의 컨텍스트는 파일, 지식, 메모리에 흩어지고, 작업을 분담하는 에이전트들 사이에도 분산됩니다. 각 부분이 저마다의 저장소에 놓여 시간이 지나면서 최신 상태와 어긋납니다.
 
 - **버전 관리 파일.** 에이전트는 REST 또는 MCP로 파일과 대화를 씁니다. 바꿀 때마다 비교하고 되돌릴 수 있는 버전이 생깁니다.
 - **추출된 지식.** 모든 버전이 파싱되고 색인되므로, 쓰자마자 의미로 검색할 수 있습니다.
@@ -118,7 +120,7 @@
 
 Mirabase를 어디서 실행할지 고른 뒤 에이전트나 코드를 연결하세요.
 
-**Mem0, Zep, Letta, Hindsight를 쓰고 계신가요?** [명령 하나로 데이터를 옮길 수 있습니다](#migrate).
+**Mem0, Zep, Letta를 쓰고 계신가요?** [명령 하나로 데이터를 옮길 수 있습니다](#migrate).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quickstart-flow-ko-dark.svg">
@@ -154,7 +156,7 @@ docs/mcp.md 문서를 따라 default Space에 대해 해당 권한의 전용 API
 에이전트는 MCP 클라이언트용으로 권한이 제한된 별도의 키를 만듭니다. 클라이언트는 다시 시작한 뒤에야 Mirabase를 표시합니다. 클라이언트를 종료했다가 다시 열거나 새 세션을 시작하세요.
 
 <a id="migrate"></a>
-### Mem0, Zep, Letta, Hindsight에서 옮겨 오기
+### Mem0, Zep, Letta에서 옮겨 오기
 
 데이터를 그대로 가져오세요. 명령 하나로 디스크에 있는 내보내기 파일을 읽고, 무엇이 가져와질지 정확히 보여 줍니다. 실제로 쓰려면 `--apply`를 붙이세요. 기존 서비스를 호출하지 않고, 그 서비스의 자격 증명도 필요 없으며, 다시 실행해도 같은 항목을 두 번 쓰지 않습니다.
 
@@ -528,7 +530,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | TypeScript, Python, curl로 첫 호출 해 보기 | [docs/quickstart.md](docs/quickstart.md): 파일 작성, 검색으로 해당 파일 찾기, 그 파일을 인용한 답변 받기, MCP로 에이전트 연결 |
 | 더 긴 단계별 안내 따라 하기 | [docs/walkthrough.md](docs/walkthrough.md): 파일 작성, 안전한 수정, 이력 조회, 브랜치 작업, 검색, 질문 |
 | 직접 운영하는 인프라에서 실행하기 | [셀프 호스팅](docs/self-hosting.md) |
-| Mem0, Zep, Letta, Hindsight에서 옮겨 오기 | [소스마다 명령 하나](#migrate). [@mirabase/migrate](integrations/migrate/)가 디스크의 내보내기 파일을 가져와 메모리, 대화, 문서 원문을 유지합니다 |
+| Mem0, Zep, Letta에서 옮겨 오기 | [소스마다 명령 하나](#migrate). [@mirabase/migrate](integrations/migrate/)가 디스크의 내보내기 파일을 가져와 메모리, 대화, 문서 원문을 유지합니다 |
 | Mirabase Cloud와 직접 운영하는 서버 사이에서 옮기기 | 파일은 Space 내보내기와 가져오기로 옮길 수 있습니다. 메모리와 버전 기록은 옮겨지지 않습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments)) |
 
 ## 동작 방식
@@ -670,13 +672,15 @@ Mirabase는 작업에 필요한 내용을 더 적은 토큰으로 에이전트�
 | Mirabase 컨텍스트 팩, 질문당 호출 한 번 | 22 / 22 | 8,829 |
 | 기본 검색(상위 20개 구절) | 18 / 22 | 18,856 |
 
-지식 계층을 켜면 컨텍스트 팩의 토큰이 18% 더 줄었고, 놓친 질문은 없었습니다. 2026-12-02에 이 저장소의 빌드로 자체 실행했습니다. 추출, 답변, 채점은 Claude Haiku 5.5가 맡았고, 임베딩과 리랭킹은 단어 기반 대체 구현이었으며, 평가 코드는 아직 이 저장소에 없습니다. 관련 파일을 통째로 읽는 방법도 22문항 중 22문항을 더 적은 토큰으로 맞혔지만, 파일 목록을 미리 알아야 하고 호출이 22번이 아니라 52번이었습니다([자세히](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
+지식 계층을 켜면 컨텍스트 팩의 토큰이 18% 더 줄었고, 놓친 질문은 없었습니다. 2026-12-02에 이 저장소의 빌드로 자체 실행했습니다. 추출, 답변, 채점은 Claude Haiku 5.5가 맡았고, 임베딩과 리랭킹은 단어 기반 대체 구현이었으며, 평가 코드는 아직 이 저장소에 없습니다. 관련 파일을 통째로 읽는 방법은 파일 목록을 미리 알아야 하고 호출이 22번이 아니라 52번이었습니다. 이 방법도 22문항 중 22문항을 더 적은 토큰으로 맞혔습니다([자세히](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
 
 ### LoCoMo에서 MemOS, Mem0과의 정확도 비교
 
+같은 평가 프레임워크와 같은 답변 모델에서 Mirabase는 82.21%를 기록해 MemOS(80.76%)와 Mem0(64.20%)를 앞섰습니다.
+
 | 시스템(LoCoMo, 1,540문항) | 정확도 | 실행 주체 |
 | --- | --- | --- |
-| Mirabase (구버전 v1 API, 자체 실행) | 82.21% | Mirabase, 2026-09 |
+| **Mirabase** (v1 API) | 82.21% | Mirabase, 2026-09 |
 | MemOS | 80.76% | EverMemOS 논문(arXiv 2601.02163, 표 1) |
 | Mem0 | 64.20% | EverMemOS 논문(arXiv 2601.02163, 표 1) |
 

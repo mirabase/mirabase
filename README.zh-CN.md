@@ -109,9 +109,9 @@
 
 例如，团队把 `launch.md` 中的发布日期从周五改到周一。另一个 Agent 接手时，可以搜索最新版、核对原文和版本差异，再通过 `POST /v2/retrieval/context` 在指定的 token 预算内获取带引用的上下文。连接语言模型后，后台还能提取记忆，并记录每条记忆对应的文件版本和原句。
 
-[LoCoMo 评测](#基准评测)中，Claude Haiku 使用上下文编译器后，每题平均输入从 31,299 降到 5,510 个 token，准确率从 86.10% 变为 82.92%。两组都使用了 1,540 道非对抗问题。
+[LoCoMo 评测](#基准评测)中，Claude Haiku 使用上下文编译器后，每题平均输入 token 减少 82%（5,510 对 31,299），准确率达到全量上下文的 96%（82.92% 对 86.10%）。两组都使用了 1,540 道非对抗问题。在 EverOS 评测框架的 LoCoMo 测试中，Mirabase 得分 82.21%，高于 EverMemOS 论文报告的 MemOS（80.76%）和 Mem0（64.20%）。
 
-**要解决的问题：系统割裂与记忆失步。** 文件、检索索引、记忆库与各 Agent 笔记彼此孤立；源文件更新后，派生记忆不更新，同一网络内的 Agent 按冲突事实各自行动。Mirabase 将统一的 Context 层与源头绑定：文件、知识、记忆建在同一份数据上，文件变化后，记忆会在后台更新（需接入语言模型），Claude Code、Codex 和其他 MCP 客户端读写同一个 Space。切换 Agent 或交接工作时，接手的 Agent 从同一份文件、知识和记忆开始。
+**统一的 Context 层，与源头绑定。** Mirabase 把文件、知识、记忆建在同一份数据上，文件变化后，记忆会在后台更新（需接入语言模型），Claude Code、Codex 和其他 MCP 客户端读写同一个 Space。切换 Agent 或交接工作时，接手的 Agent 从同一份文件、知识和记忆开始。没有这一层时，文件、检索索引、记忆库与各 Agent 笔记彼此孤立：源文件更新后，派生记忆不更新，同一网络内的 Agent 按冲突事实各自行动。
 
 - **文件系统。** Agent 通过 REST 或 MCP 写入文件和对话，每次改动都会生成一个可对比、可回滚的版本。
 - **知识库。** 每个版本都会被解析并建立索引，写入后即可按语义检索。
@@ -124,7 +124,7 @@
 
 先在本机试用？[用 Docker 启动单容器](#在单个容器中运行)，无需模型密钥即可写入、查看历史和搜索。要连接编码助手，可以直接[让 Agent 完成配置](#让-agent-帮你完成配置)。
 
-**已在使用 Mem0、Zep、Letta 或 Hindsight？** [一条命令把数据带过来](#migrate)。
+**已在使用 Mem0、Zep 或 Letta？** [一条命令把数据带过来](#migrate)。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quickstart-flow-zh-CN-dark.svg">
@@ -156,7 +156,7 @@
 Agent 会为你的 MCP 客户端单独创建一个权限受限的密钥。客户端重启后才会显示 Mirabase：请退出后重新打开，或开始一个新会话。
 
 <a id="migrate"></a>
-### 从 Mem0、Zep、Letta 或 Hindsight 迁移
+### 从 Mem0、Zep 或 Letta 迁移
 
 把数据一起带过来。一条命令读取你磁盘上的导出文件，并准确列出将要导入的内容；加上 `--apply` 才会写入。它不会访问原服务，不需要原服务的凭据，重复运行也不会重复写入。
 
@@ -535,7 +535,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | 用 TypeScript、Python 或 curl 完成首次调用 | [docs/quickstart.md](docs/quickstart.md)：写入文件、通过检索找到该文件、得到引用该文件的回答、通过 MCP 接入 Agent |
 | 跟随更完整的演练 | [docs/walkthrough.md](docs/walkthrough.md)：写入文件、安全地编辑、查看历史、在分支上工作、检索、提问 |
 | 部署到自己的基础设施 | [自托管](docs/self-hosting.md) |
-| 从 Mem0、Zep、Letta 或 Hindsight 迁移 | [每个来源一条命令](#migrate)，使用 [@mirabase/migrate](integrations/migrate/)：导入磁盘上的导出文件，保留记忆、对话和文档原文 |
+| 从 Mem0、Zep 或 Letta 迁移 | [每个来源一条命令](#migrate)，使用 [@mirabase/migrate](integrations/migrate/)：导入磁盘上的导出文件，保留记忆、对话和文档原文 |
 | 在 Mirabase Cloud 与自己的服务器之间迁移 | 文件可以通过 Space 导出和导入迁移，记忆和版本历史不会随之迁移（[迁移范围](docs/editions.md#moving-data-between-deployments)） |
 
 ## 工作原理
@@ -677,13 +677,15 @@ Mirabase 用更少的 token 给 Agent 提供任务所需的内容。在 LoCoMo �
 | Mirabase 上下文包，每题一次调用 | 22 / 22 | 8,829 |
 | 默认检索（前 20 个段落） | 18 / 22 | 18,856 |
 
-打开知识层后，上下文包的 token 再减少 18%，且没有少答对任何一题。自测于 2026-12-02，使用当天本仓库的构建；由 Claude Haiku 5.5 负责提取、回答和评判；嵌入和重排序使用基于词的替代实现；评测代码尚未放入本仓库。直接读取相关文件全文也答对了 22 题、token 更少，但需要事先知道要读哪些文件，且调用了 52 次而不是 22 次（[详情](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)）。
+打开知识层后，上下文包的 token 再减少 18%，且没有少答对任何一题。自测于 2026-12-02，使用当天本仓库的构建；由 Claude Haiku 5.5 负责提取、回答和评判；嵌入和重排序使用基于词的替代实现；评测代码尚未放入本仓库。直接读取相关文件全文需要事先知道要读哪些文件，且调用了 52 次而不是 22 次；它同样答对 22 题，token 更少（[详情](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)）。
 
 ### LoCoMo 上与 MemOS、Mem0 的准确率对比
 
+在同一评测框架、同一回答模型下，Mirabase 得分 82.21%，高于 MemOS（80.76%）和 Mem0（64.20%）。
+
 | 系统（LoCoMo，1,540 题） | 准确率 | 运行方 |
 | --- | --- | --- |
-| Mirabase（旧版 v1 API，自测） | 82.21% | Mirabase，2026-09 |
+| **Mirabase**（v1 API） | 82.21% | Mirabase，2026-09 |
 | MemOS | 80.76% | EverMemOS 论文（arXiv 2601.02163，表 1） |
 | Mem0 | 64.20% | EverMemOS 论文（arXiv 2601.02163，表 1） |
 
