@@ -308,6 +308,10 @@ recorded".
   on from the halves already distilled. Each half is one more model call and counts toward the run's call budget. When
   even the smallest piece is cut off, or a short text's single prompt is, the job fails with the code
   `distill_truncated` instead of `job_failed`.
+- `mirabase web` and the console: a key issued for an agent with write access ("Read and write with review", "Read
+  and write", "Read, write and confirm memories") now carries `memory:candidate`, so the MCP server offers
+  `mira.memory.remember` to it, as the access choice says. Keys issued before keep their capabilities; issue a new one
+  to get it.
 - A branch merge whose `message` was over 120 characters failed with a database error once it reached the version; it is
   now 422 `validation_error` on `message` before anything is written, as is an approval message or an owner's note that
   breaks the version message rule. The MCP merge and review tools refuse such a message before they send it.

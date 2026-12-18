@@ -193,12 +193,25 @@ export function firstRunSnippets({ apiUrl, spaceId, token, tools = "full", auth 
 export type AgentSetup = { readonly kind: "command" | "config"; readonly code: string }
 
 /**
+ * The environment variable that holds one agent's key for Codex: `MIRABASE_KEY_` and the agent's name in capitals, with
+ * anything other than a letter or a digit as `_`, so a second agent's export line does not replace the first one's.
+ * `MIRABASE_AGENT_KEY` when there is no name or nothing of it is left.
+ */
+export function agentKeyVariable(name: string | undefined): string {
+  const part = (name ?? "").toUpperCase().replace(/[^A-Z0-9]+/gu, "_").replace(/^_+|_+$/gu, "").slice(0, 48).replace(/_+$/u, "")
+  return part === "" ? "MIRABASE_AGENT_KEY" : `MIRABASE_KEY_${part}`
+}
+
+/**
  * The setup of one agent client for an MCP address, in the form that client reads. Without `token` it signs in
  * (OAuth): the address alone, no header. With `token` the key goes in the client's own place for a header (Codex reads
- * it from an environment variable, so the export line comes first). Claude and ChatGPT are set up in their own
- * settings pages, so they have none.
+ * it from an environment variable named after the agent, `agentKeyVariable`, so the export line comes first). Claude
+ * and ChatGPT are set up in their own settings pages, so they have none.
  */
-export function agentSetup(client: string, { url, token }: { readonly url: string; readonly token?: string | undefined }): AgentSetup | undefined {
+export function agentSetup(
+  client: string,
+  { url, token, name }: { readonly url: string; readonly token?: string | undefined; readonly name?: string | undefined },
+): AgentSetup | undefined {
   const header = token === undefined ? undefined : { Authorization: `Bearer ${token}` }
   const entry = (fields: Readonly<Record<string, unknown>>): string => JSON.stringify(fields, null, 2)
   switch (client) {
@@ -212,7 +225,7 @@ export function agentSetup(client: string, { url, token }: { readonly url: strin
         kind: "command",
         code: token === undefined
           ? `codex mcp add mirabase --url ${shellWord(url)}\ncodex mcp login mirabase`
-          : `export MIRABASE_AGENT_KEY=${quoted(token)}\ncodex mcp add mirabase --url ${shellWord(url)} \\\n  --bearer-token-env-var MIRABASE_AGENT_KEY\n# Add the export line to ~/.zshrc (or ~/.bashrc) so new terminals have the key.`,
+          : `export ${agentKeyVariable(name)}=${quoted(token)}\ncodex mcp add mirabase --url ${shellWord(url)} \\\n  --bearer-token-env-var ${agentKeyVariable(name)}\n# Add the export line to ~/.zshrc (or ~/.bashrc) so new terminals have the key.`,
       }
     case "cursor":
       return { kind: "config", code: entry({ mcpServers: { mirabase: { url, ...(header === undefined ? {} : { headers: header }) } } }) }

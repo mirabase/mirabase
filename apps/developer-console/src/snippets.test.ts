@@ -73,3 +73,17 @@ test("the OAuth variants carry the address alone: no key, no header, no variable
   assert.deepEqual(JSON.parse(agentSetup("vscode", { url: "https://x.test/mcp", token: "t" })?.code ?? ""), { servers: { mirabase: { type: "http", url: "https://x.test/mcp", headers: { Authorization: "Bearer t" } } } })
   assert.match(agentSetup("codex", { url: "https://x.test/mcp" })?.code ?? "", /codex mcp login mirabase/u)
 })
+
+test("a Codex key lives in a variable named after its agent, so a second agent does not replace the first one's export", async () => {
+  const { agentKeyVariable, agentSetup } = await import("./snippets.ts")
+  assert.equal(agentKeyVariable("codex-2026-12-18"), "MIRABASE_KEY_CODEX_2026_12_18")
+  assert.equal(agentKeyVariable("  laptop agent #2 "), "MIRABASE_KEY_LAPTOP_AGENT_2")
+  assert.equal(agentKeyVariable("代理"), "MIRABASE_AGENT_KEY", "nothing of the name is left")
+  assert.equal(agentKeyVariable(undefined), "MIRABASE_AGENT_KEY")
+  assert.ok(agentKeyVariable("x".repeat(300)).length <= "MIRABASE_KEY_".length + 48)
+  const first = agentSetup("codex", { url: "https://x.test/mcp", token: "t1", name: "codex-2026-12-18" })?.code ?? ""
+  const second = agentSetup("codex", { url: "https://x.test/mcp", token: "t2", name: "codex-2026-12-18-2" })?.code ?? ""
+  assert.match(first, /^export MIRABASE_KEY_CODEX_2026_12_18='t1'$/mu)
+  assert.match(first, /--bearer-token-env-var MIRABASE_KEY_CODEX_2026_12_18$/mu)
+  assert.match(second, /--bearer-token-env-var MIRABASE_KEY_CODEX_2026_12_18_2$/mu)
+})

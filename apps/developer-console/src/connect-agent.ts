@@ -97,7 +97,8 @@ export function agentAddress(apiUrl: string, client: ConnectClient, method: Conn
 
 /**
  * The name a new key is offered under: the client's id and the day, so the Connected agents page tells two agents
- * apart. A name this flow already used is given the next number (`cursor-2026-12-18-2`).
+ * apart. A name already in use (a key that exists, or one this flow made) is given the next number
+ * (`cursor-2026-12-18-2`).
  */
 export function suggestKeyName(clientId: string, now: Date, taken: readonly string[] = []): string {
   const base = `${clientId}-${now.toISOString().slice(0, 10)}`
@@ -105,6 +106,29 @@ export function suggestKeyName(clientId: string, now: Date, taken: readonly stri
   let n = 2
   while (taken.includes(`${base}-${n}`)) n += 1
   return `${base}-${n}`
+}
+
+/** How many pages of `GET /v2/api-keys` `keyNames` reads at most. */
+const KEY_NAME_PAGES = 5
+
+/**
+ * The names of the keys that exist, for `suggestKeyName`: up to five pages of the key list. A session that may not list
+ * keys gets none; the offer is then only checked against the names this flow made.
+ */
+export async function keyNames(api: Pick<Api, "listKeys">): Promise<readonly string[]> {
+  const names: string[] = []
+  let cursor: string | undefined
+  try {
+    for (let page = 0; page < KEY_NAME_PAGES; page += 1) {
+      const result = await api.listKeys(cursor)
+      names.push(...result.data.map((key) => key.name))
+      cursor = result.next_cursor
+      if (cursor === undefined) break
+    }
+  } catch {
+    // The names only improve the offer; a refusal leaves the ones read so far.
+  }
+  return names
 }
 
 /** The Spaces whose name or id holds the query, case ignored; an empty query keeps them all. */
@@ -133,12 +157,13 @@ function routeMissing(caught: unknown): boolean {
 /**
  * Issues a key for one agent through the API. `POST /v2/agent-keys` first; where this caller cannot use it
  * (`routeMissing`), a key of the signed-in person with the role's capabilities, limited to the chosen Spaces, and
- * `expiresInDays` when given. A person's key cannot make writes wait for review (that is a membership's write mode),
+ * `expiresInDays` when given. "All Spaces" in the form sends every Space that exists now, so both kinds of key reach
+ * the same Spaces; neither reaches a Space created later. A person's key cannot make writes wait for review (that is a membership's write mode),
  * so `editor_review` is refused there with `AgentKeysUnavailable` and nothing is created.
  */
 export async function issueAgentKey(
   api: Pick<Api, "createAgentKey" | "createKey">,
-  input: { readonly principalId: string; readonly request: AgentKeyRequest; readonly allSpaces: boolean; readonly expiresInDays?: number | undefined; readonly now?: Date },
+  input: { readonly principalId: string; readonly request: AgentKeyRequest; readonly expiresInDays?: number | undefined; readonly now?: Date },
 ): Promise<IssuedForAgent> {
   const { request } = input
   try {
@@ -153,7 +178,7 @@ export async function issueAgentKey(
     actor_id: input.principalId,
     name: request.name,
     grant_capabilities: ROLE_CAPABILITIES[request.role],
-    ...(input.allSpaces ? {} : { allowed_space_ids: request.space_ids }),
+    allowed_space_ids: request.space_ids,
     ...(input.expiresInDays === undefined ? {} : { expires_at: new Date(now.getTime() + input.expiresInDays * 86_400_000).toISOString() }),
   })
   if (issued.token === undefined) throw new Error("The key was created, but its value is not in the response. Revoke it on the API keys page and create another.")

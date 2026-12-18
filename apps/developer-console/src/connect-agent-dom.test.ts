@@ -71,12 +71,12 @@ const click = async (element: HTMLElement | undefined) => {
 const filled = (host: HTMLElement) => [...host.querySelectorAll(".button-primary")].filter((item) => item.closest("[hidden]") === null)
 const tile = (host: HTMLElement, name: RegExp) => [...host.querySelectorAll(".connect-flow > li:first-child .connect-tile")].find((item) => name.test(item.textContent ?? "")) as unknown as HTMLElement | undefined
 
-type Issued = { request: { name: string; space_ids: readonly string[]; role: string }; allSpaces: boolean }
+type Issued = { request: { name: string; space_ids: readonly string[]; role: string } }
 function cloudProps(issuedLog: Issued[], extra: Props = {}): Props {
   return {
     apiUrl: "https://api.mirabase.io", mode: "cloud", signIn: true, allowKey: true, spaces: SPACES, currentSpaceId: "col_0",
-    issue: async (request: Issued["request"], allSpaces: boolean) => {
-      issuedLog.push({ request, allSpaces })
+    issue: async (request: Issued["request"]) => {
+      issuedLog.push({ request })
       return { name: request.name, token: TOKEN, keyId: "key_1", personal: false }
     },
     ...extra,
@@ -136,7 +136,6 @@ test("the key path: a suggested name, the current Space, search with many Spaces
   await act(async () => { (host.querySelector("form.agent-connect-key") as unknown as HTMLFormElement).requestSubmit() })
   assert.deepEqual(issuedLog.map((item) => item.request.space_ids), [["col_0"]])
   assert.equal(issuedLog[0]?.request.role, "editor")
-  assert.equal(issuedLog[0]?.allSpaces, false)
   assert.equal(reloads, 1)
   const text = host.textContent ?? ""
   assert.match(text, new RegExp(`--header 'Authorization: Bearer ${TOKEN}'`, "u"))
@@ -150,6 +149,33 @@ test("the key path: a suggested name, the current Space, search with many Spaces
   await click(tile(host, /^Claude Code/u))
   await click(byText(host, /^API key/u))
   assert.match((host.querySelector(".agent-connect-key input:not([type])") as unknown as HTMLInputElement).value, /-2$/u)
+})
+
+test("the key form waits for the Spaces and the names in use, then offers a name no key has", async () => {
+  let release: (names: readonly string[]) => void = () => undefined
+  let reads = 0
+  const loadKeyNames = () => { reads += 1; return new Promise<readonly string[]>((resolve) => { release = resolve }) }
+  const host = await mount(cloudProps([], { spaces: undefined, loadKeyNames }))
+  await click(tile(host, /^Codex/u))
+  await click(byText(host, /^API key/u))
+  assert.equal(host.querySelector("form.agent-connect-key"), null, "no form before the Spaces and names are known")
+  assert.ok(host.querySelector(".page-pending"))
+  assert.equal(reads, 1)
+  const today = new Date().toISOString().slice(0, 10)
+  await act(async () => { release([`codex-${today}`]) })
+  assert.equal(host.querySelector("form.agent-connect-key"), null, "the Spaces are still being read")
+  await act(async () => { root?.render(withLanguage("en", createElement(ConnectAgent, cloudProps([], { loadKeyNames })))) })
+  const name = host.querySelector(".agent-connect-key input:not([type])") as unknown as HTMLInputElement
+  assert.equal(name.value, `codex-${today}-2`)
+  assert.equal(reads, 1, "the names are read once")
+})
+
+test("a Codex key: the setup names a variable after the agent", async () => {
+  const host = await mount(cloudProps([]))
+  await click(tile(host, /^Codex/u))
+  await click(byText(host, /^API key/u))
+  await act(async () => { (host.querySelector("form.agent-connect-key") as unknown as HTMLFormElement).requestSubmit() })
+  assert.match(host.textContent ?? "", /--bearer-token-env-var MIRABASE_KEY_CODEX_\d{4}_\d{2}_\d{2}/u)
 })
 
 test("Connect another agent starts over at the client, with nothing chosen", async () => {

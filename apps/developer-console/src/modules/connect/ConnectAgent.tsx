@@ -9,7 +9,7 @@ import {
 import { AGENT_CLIENT_IDS, connectClient, connectGuide, type ConnectClient, type ConnectClientId, type ConnectMode } from "../../connect-clients.ts"
 import { useI18n } from "../../i18n.ts"
 import { agentSetup } from "../../snippets.ts"
-import { CodeBlock, CopyButton, ErrorNote, RevealPanel, useErrorText } from "../../ui.tsx"
+import { CodeBlock, CopyButton, ErrorNote, PagePending, RevealPanel, useErrorText } from "../../ui.tsx"
 
 export type ConnectAgentProps = {
   /** The API origin, without a trailing slash. */
@@ -23,8 +23,13 @@ export type ConnectAgentProps = {
   readonly spaces: readonly Space[] | undefined
   /** The Space ticked before the person ticks any. */
   readonly currentSpaceId?: string | undefined
-  /** Issues the key. `allSpaces`: the person chose "All Spaces" rather than listing them. */
-  readonly issue: (request: AgentKeyRequest, allSpaces: boolean) => Promise<IssuedForAgent>
+  /** Issues the key. "All Spaces" sends every Space that exists now in `space_ids`. */
+  readonly issue: (request: AgentKeyRequest) => Promise<IssuedForAgent>
+  /**
+   * Reads the names of the keys that exist (`keyNames`), so the name offered for a new key is not one in use. Read once,
+   * when the key form is first chosen; the form is drawn after it. Absent: only the names this flow made are checked.
+   */
+  readonly loadKeyNames?: (() => Promise<readonly string[]>) | undefined
   /** Called after a key was issued, so a list of keys beside the flow can be read again. */
   readonly onIssued?: (() => void) | undefined
   /** The client a connect intent named (`/?start=<tool>`). */
@@ -46,7 +51,7 @@ const PROMPT_CLIENTS: ReadonlySet<ConnectClientId> = new Set(["claude-code", "co
  * its next step (copy the prompt, create the key, done); the chosen client and method are outlined.
  */
 export function ConnectAgent(props: ConnectAgentProps) {
-  const { apiUrl, mode, signIn, allowKey, spaces, currentSpaceId, issue, onIssued, initialClient, awaitingApproval = false } = props
+  const { apiUrl, mode, signIn, allowKey, spaces, currentSpaceId, issue, onIssued, initialClient, loadKeyNames, awaitingApproval = false } = props
   const { t, language } = useI18n()
   const errorText = useErrorText()
   const id = useId()
@@ -55,6 +60,7 @@ export function ConnectAgent(props: ConnectAgentProps) {
   const [issued, setIssued] = useState<{ readonly key: IssuedForAgent; readonly client: ConnectClient } | undefined>(undefined)
   const [finished, setFinished] = useState<IssuedForAgent | undefined>(undefined)
   const [taken, setTaken] = useState<readonly string[]>([])
+  const [existing, setExisting] = useState<readonly string[] | undefined>(loadKeyNames === undefined ? [] : undefined)
   const [error, setError] = useState("")
 
   // A client named after the flow was drawn (the address is read once the page is shown) opens that client.
@@ -69,6 +75,15 @@ export function ConnectAgent(props: ConnectAgentProps) {
   const method = methods === undefined ? undefined
     : chosenMethod !== undefined && methods[chosenMethod] ? chosenMethod : methods.preferred
   const oauthHere = mode === "cloud" && signIn
+  const keyChosen = client !== undefined && method === "key"
+
+  // The names of the keys that exist are read once, when the key form is first chosen; a failure leaves none.
+  useEffect(() => {
+    if (!keyChosen || loadKeyNames === undefined || existing !== undefined) return
+    let live = true
+    loadKeyNames().then((names) => { if (live) setExisting(names) }, () => { if (live) setExisting([]) })
+    return () => { live = false }
+  }, [keyChosen, loadKeyNames, existing])
 
   const chooseClient = (next: ConnectClientId) => {
     setClientId(next)
@@ -98,7 +113,7 @@ export function ConnectAgent(props: ConnectAgentProps) {
 
   if (issued !== undefined) {
     const url = agentAddress(apiUrl, issued.client, "key")
-    const setup = agentSetup(issued.client.id, { url, token: issued.key.token })
+    const setup = agentSetup(issued.client.id, { url, token: issued.key.token, name: issued.key.name })
     return (
       <section className="panel stack agent-connect" aria-labelledby={`${id}-title`}>
         {head}
@@ -178,12 +193,14 @@ export function ConnectAgent(props: ConnectAgentProps) {
         {client !== undefined && method === "key" && (
           <li>
             <h3 className="connect-sub">{t("connectAgent.step.key")}</h3>
+            {/* Drawn once the Spaces and the names in use are known, so nothing in it changes after it appears. */}
+            {spaces === undefined || existing === undefined ? <PagePending rows={2} /> : (
             <KeyForm
-              key={client.id} client={client} spaces={spaces} currentSpaceId={currentSpaceId} taken={taken}
-              onIssue={async (request, allSpaces) => {
+              key={client.id} client={client} spaces={spaces} currentSpaceId={currentSpaceId} taken={[...existing, ...taken]}
+              onIssue={async (request) => {
                 setError("")
                 try {
-                  const key = await issue(request, allSpaces)
+                  const key = await issue(request)
                   setTaken((now) => [...now, request.name])
                   setIssued({ key, client })
                   onIssued?.()
@@ -194,6 +211,7 @@ export function ConnectAgent(props: ConnectAgentProps) {
                 }
               }}
             />
+            )}
             <ErrorNote>{error}</ErrorNote>
           </li>
         )}
@@ -248,10 +266,10 @@ function OAuthSetup({ client, apiUrl }: { readonly client: ConnectClient; readon
  */
 function KeyForm({ client, spaces, currentSpaceId, taken, onIssue }: {
   readonly client: ConnectClient
-  readonly spaces: readonly Space[] | undefined
+  readonly spaces: readonly Space[]
   readonly currentSpaceId: string | undefined
   readonly taken: readonly string[]
-  readonly onIssue: (request: AgentKeyRequest, allSpaces: boolean) => Promise<boolean | "review">
+  readonly onIssue: (request: AgentKeyRequest) => Promise<boolean | "review">
 }) {
   const { t } = useI18n()
   const id = useId()
@@ -263,7 +281,7 @@ function KeyForm({ client, spaces, currentSpaceId, taken, onIssue }: {
   const [noReview, setNoReview] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const all = spaces ?? []
+  const all = spaces
   const first = all.find((space) => space.id === currentSpaceId)?.id ?? all.find((space) => space.is_default)?.id ?? all[0]?.id
   const chosen: readonly string[] = everySpace ? all.map((space) => space.id) : picked ?? (first === undefined ? [] : [first])
   const tooMany = chosen.length > MAX_KEY_SPACES
@@ -276,7 +294,7 @@ function KeyForm({ client, spaces, currentSpaceId, taken, onIssue }: {
     event.preventDefault()
     if (!ready) return
     setBusy(true)
-    const outcome = await onIssue({ name: name.trim(), space_ids: chosen, role }, everySpace)
+    const outcome = await onIssue({ name: name.trim(), space_ids: chosen, role })
     if (outcome === "review") {
       setNoReview(true)
       setRole("editor")
@@ -315,7 +333,7 @@ function KeyForm({ client, spaces, currentSpaceId, taken, onIssue }: {
           </div>
         )}
         {!everySpace && all.length > 0 && shown.length === 0 && <p className="small muted">{t("connectAgent.noMatch")}</p>}
-        {spaces !== undefined && all.length === 0 && <p className="muted">{t("connectAgent.noSpace")}</p>}
+        {all.length === 0 && <p className="muted">{t("connectAgent.noSpace")}</p>}
         {tooMany && <p className="field-error" role="alert">{t("connectAgent.tooMany", { max: MAX_KEY_SPACES })}</p>}
       </fieldset>
       <fieldset className="field">

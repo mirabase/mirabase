@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import { ApiError, type NewKey } from "./api.ts"
 import {
-  agentAddress, AgentKeysUnavailable, filterSpaces, issueAgentKey, methodsFor, ROLE_CAPABILITIES, suggestKeyName, type AgentKeyRequest,
+  agentAddress, AgentKeysUnavailable, filterSpaces, issueAgentKey, keyNames, methodsFor, ROLE_CAPABILITIES, suggestKeyName, type AgentKeyRequest,
 } from "./connect-agent.ts"
 import { connectClient } from "./connect-clients.ts"
 
@@ -54,28 +54,29 @@ test("the agent-keys route first: its key is the agent's own", async () => {
   const issued = await issueAgentKey({
     createAgentKey: async (input) => { sent.push(input); return { agent_id: "prn_a", key_id: "key_a", token: "mb_live_a", capabilities: ["knowledge:read"] } },
     createKey: async () => { throw new Error("not called") },
-  }, { principalId: "prn_me", request: REQUEST, allSpaces: false })
+  }, { principalId: "prn_me", request: REQUEST })
   assert.deepEqual(sent, [REQUEST])
   assert.deepEqual(issued, { name: REQUEST.name, token: "mb_live_a", keyId: "key_a", personal: false })
 })
 
-test("without the route (404): a key of the person, limited to the Spaces and the role's capabilities; all Spaces sends no limit", async () => {
+test("without the route (404): a key of the person, limited to the listed Spaces and the role's capabilities", async () => {
   const keys: NewKey[] = []
   const api = {
     createAgentKey: async () => { throw new ApiError(404, "not_found", "not found") },
     createKey: async (input: NewKey) => { keys.push(input); return { id: "key_p", name: input.name, prefix: "mb", capabilities: input.grant_capabilities, created_at: "", token: "mb_live_p" } },
   }
   const now = new Date("2026-12-18T00:00:00Z")
-  const issued = await issueAgentKey(api, { principalId: "prn_me", request: REQUEST, allSpaces: false, expiresInDays: 90, now })
+  const issued = await issueAgentKey(api, { principalId: "prn_me", request: REQUEST, expiresInDays: 90, now })
   assert.deepEqual(issued, { name: REQUEST.name, token: "mb_live_p", keyId: "key_p", personal: true })
   assert.deepEqual(keys[0], {
     actor_id: "prn_me", name: REQUEST.name, grant_capabilities: ["knowledge:read", "knowledge:write", "memory:candidate"], allowed_space_ids: ["col_a"],
     expires_at: "2027-03-18T00:00:00.000Z",
   })
-  await issueAgentKey(api, { principalId: "prn_me", request: REQUEST, allSpaces: true })
-  assert.equal(keys[1]?.allowed_space_ids, undefined)
+  // "All Spaces" sends every Space that exists now, and the key is limited to them like the agent-keys route's.
+  await issueAgentKey(api, { principalId: "prn_me", request: { ...REQUEST, space_ids: ["col_a", "col_b"] } })
+  assert.deepEqual(keys[1]?.allowed_space_ids, ["col_a", "col_b"])
   assert.equal(keys[1]?.expires_at, undefined)
-  await assert.rejects(issueAgentKey(api, { principalId: "prn_me", request: { ...REQUEST, role: "editor_review" }, allSpaces: false }), AgentKeysUnavailable)
+  await assert.rejects(issueAgentKey(api, { principalId: "prn_me", request: { ...REQUEST, role: "editor_review" } }), AgentKeysUnavailable)
   assert.equal(keys.length, 2, "nothing is made for a choice a person's key cannot keep")
 })
 
@@ -83,7 +84,7 @@ test("a session the route does not take (403 api_key_required) gets the person's
   const issued = await issueAgentKey({
     createAgentKey: async () => { throw new ApiError(403, "api_key_required", "key only") },
     createKey: async (input: NewKey) => ({ id: "key_p", name: input.name, prefix: "mb", capabilities: input.grant_capabilities, created_at: "", token: "mb_live_p" }),
-  }, { principalId: "prn_me", request: REQUEST, allSpaces: false })
+  }, { principalId: "prn_me", request: REQUEST })
   assert.equal(issued.personal, true)
 })
 
@@ -92,7 +93,7 @@ test("a 404 that names a field is the route's answer, not a missing route: no ke
   await assert.rejects(issueAgentKey({
     createAgentKey: async () => { throw new ApiError(404, "not_found", "space not found", "space_ids") },
     createKey: async () => { made += 1; throw new Error("not called") },
-  }, { principalId: "prn_me", request: REQUEST, allSpaces: false }), /space not found/u)
+  }, { principalId: "prn_me", request: REQUEST }), /space not found/u)
   assert.equal(made, 0)
 })
 
@@ -101,6 +102,22 @@ test("any other refusal of the route is the answer: no key of the person is made
   await assert.rejects(issueAgentKey({
     createAgentKey: async () => { throw new ApiError(403, "forbidden", "no") },
     createKey: async () => { made += 1; throw new Error("not called") },
-  }, { principalId: "prn_me", request: REQUEST, allSpaces: false }), /no/u)
+  }, { principalId: "prn_me", request: REQUEST }), /no/u)
   assert.equal(made, 0)
+})
+
+test("the names of the keys that exist: every page up to five, and none when the list is refused", async () => {
+  const pages: Record<string, { data: { name: string }[]; next_cursor?: string }> = {
+    first: { data: [{ name: "cursor-2026-12-18" }], next_cursor: "c2" },
+    c2: { data: [{ name: "codex-2026-12-18" }] },
+  }
+  const seen: (string | undefined)[] = []
+  const api = { listKeys: async (cursor?: string) => { seen.push(cursor); return pages[cursor ?? "first"] as never } }
+  assert.deepEqual(await keyNames(api), ["cursor-2026-12-18", "codex-2026-12-18"])
+  assert.deepEqual(seen, [undefined, "c2"])
+  let calls = 0
+  const endless = { listKeys: async () => { calls += 1; return { data: [{ name: `k${calls}` }], next_cursor: "more" } as never } }
+  assert.equal((await keyNames(endless)).length, 5)
+  assert.equal(calls, 5)
+  assert.deepEqual(await keyNames({ listKeys: async () => { throw new ApiError(403, "forbidden", "no") } }), [])
 })

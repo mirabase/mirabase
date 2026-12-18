@@ -3,10 +3,13 @@
  * as the site's "Give your agent the prompt" (`agentPrompt()` in the site's `src/lib/foundation-landing.ts`).
  *
  * Three forms:
- * - `install` (the one the console copies first): the agent runs the installer of `@mirabase/mcp`, which asks which
- *   clients to set up and how each signs in, OAuth or an API key. The agent asks the person first and answers the
- *   installer with that choice; when its shell cannot answer prompts, it hands the command to the person. With
- *   `method: "oauth"` the person has already chosen sign-in in the console, and the prompt says so instead of asking.
+ * - `install` (the one the console copies first): the agent runs the installer of `@mirabase/mcp`. The agent asks the
+ *   person how to sign in first and passes the choice as `--auth`, so the installer does not ask again. An agent's
+ *   shell is usually not a terminal, and there the installer only prints its plan unless it is given `--yes`: with
+ *   OAuth the agent adds `--yes` itself (nothing secret is involved); with an API key it hands the command to the
+ *   person, because the installer takes the key from hidden input or a variable the client must also see. With
+ *   `method: "oauth"` the person has already chosen sign-in in the console: the command carries `--auth oauth` and the
+ *   prompt does not ask.
  * - `oauth` (default): for clients that can sign in (ChatGPT, Claude, Cursor, Claude Code and other MCP clients with
  *   OAuth). No key: the client finds the authorization server from the 401 of `/mcp` and the person approves in the
  *   console. A signed-in client on `/mcp` gets the lean tools (`mira_search`, `mira_list_spaces`, …), which do not
@@ -42,12 +45,16 @@ export type AgentPromptInput = {
   readonly method?: "oauth" | undefined
 }
 
-/** The installer command for an API origin and, when the installer knows it, one client. */
-export function installCommand(apiUrl: string, client?: string): string {
+/**
+ * The installer command for an API origin, the sign-in method when it is known (`--auth`, which skips the installer's
+ * question) and, when the installer knows it, one client.
+ */
+export function installCommand(apiUrl: string, client?: string, auth?: "oauth" | "key"): string {
   let end = apiUrl.length
   while (end > 0 && apiUrl[end - 1] === "/") end -= 1
   const origin = apiUrl.slice(0, end)
   const parts = [INSTALL_COMMAND]
+  if (auth !== undefined) parts.push(`--auth ${auth}`)
   if (client !== undefined && INSTALL_HOSTS.has(client)) parts.push(`--host ${client}`)
   if (origin !== DEFAULT_INSTALL_API) parts.push(`--api-url ${origin}`)
   return parts.join(" ")
@@ -60,7 +67,8 @@ export function agentMcpUrl(apiUrl: string): string {
 }
 
 function installPrompt({ apiUrl, language, client, method }: AgentPromptInput): string {
-  const command = installCommand(apiUrl, client)
+  const oauthCommand = installCommand(apiUrl, client, "oauth")
+  const keyCommand = installCommand(apiUrl, client, "key")
   const url = agentMcpUrl(apiUrl)
   const oauthOnly = method === "oauth"
   const zh = language === "zh"
@@ -72,8 +80,10 @@ function installPrompt({ apiUrl, language, client, method }: AgentPromptInput): 
    - OAuth（推荐）：我在浏览器里登录 Mirabase 控制台并批准，不保存任何 Key。
    - API Key：我在 Mirabase 控制台的“接入 Agent”里为你创建一个 Key 并发给你。`,
       oauthOnly
-        ? `在终端运行 ${command}。这是交互式安装程序：问到登录方式时选 OAuth。如果你的终端无法回答这些问题，请让我在自己的终端里运行这条命令。`
-        : `在终端运行 ${command}。这是交互式安装程序：它会询问要设置哪些客户端、每个客户端用 OAuth 还是 API Key 登录，按我的选择回答。如果你的终端无法回答这些问题，请让我在自己的终端里运行这条命令。`,
+        ? `在终端运行 ${oauthCommand}。如果你的终端无法回答安装程序的问题（它只列出计划、什么都不写），在命令末尾加上 --yes 再运行一次。`
+        : `按我的选择运行安装程序：
+   - OAuth：在终端运行 ${oauthCommand}。如果你的终端无法回答安装程序的问题（它只列出计划、什么都不写），在命令末尾加上 --yes 再运行一次。
+   - API Key：安装程序要在终端里隐藏输入 Key，所以请让我在自己的终端里运行 ${keyCommand}，不要把 Key 写进你运行的命令。`,
       oauthOnly
         ? `安装程序不可用时，手动添加名为 mirabase 的 MCP 服务：地址 ${url}，传输方式 Streamable HTTP，不加请求头。`
         : `安装程序不可用时，手动添加名为 mirabase 的 MCP 服务：地址 ${url}，传输方式 Streamable HTTP；用 OAuth 时不加请求头，用 API Key 时加请求头 Authorization: Bearer 和 Key。`,
@@ -87,8 +97,10 @@ function installPrompt({ apiUrl, language, client, method }: AgentPromptInput): 
    - OAuth (recommended): I sign in to the Mirabase console in the browser and approve. No key is stored.
    - API key: I create a key for you under Connect an agent in the Mirabase console and give it to you.`,
       oauthOnly
-        ? `Run ${command} in a terminal. The installer is interactive: when it asks how to sign in, choose OAuth. If your terminal cannot answer its questions, ask me to run the command in my own terminal.`
-        : `Run ${command} in a terminal. The installer is interactive: it asks which clients to set up and whether each signs in with OAuth or an API key. Answer with my choice. If your terminal cannot answer its questions, ask me to run the command in my own terminal.`,
+        ? `Run ${oauthCommand} in a terminal. If your shell cannot answer the installer's questions (it then only prints its plan and writes nothing), run it again with --yes added at the end.`
+        : `Run the installer for my choice:
+   - OAuth: run ${oauthCommand} in a terminal. If your shell cannot answer the installer's questions (it then only prints its plan and writes nothing), run it again with --yes added at the end.
+   - API key: the installer asks for the key with the input hidden, so ask me to run ${keyCommand} in my own terminal. Never put the key in a command you run.`,
       oauthOnly
         ? `If the installer is not available, add an MCP server named mirabase by hand: URL ${url}, transport Streamable HTTP, no request header.`
         : `If the installer is not available, add an MCP server named mirabase by hand: URL ${url}, transport Streamable HTTP; with OAuth no request header, with an API key the header Authorization: Bearer and the key.`,

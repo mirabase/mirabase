@@ -96,8 +96,24 @@ test("the installer prompt: the interactive command, the choice of OAuth or an A
   assert.match(agentPrompt("install", { apiUrl: API, language: "en" }), /Ask me how you should sign in/u)
   const chosen = agentPrompt("install", { apiUrl: API, language: "en", client: "cursor", method: "oauth" })
   assert.doesNotMatch(chosen, /Ask me how you should sign in/u)
-  assert.match(chosen, /npx -y @mirabase\/mcp install --host cursor/u)
+  assert.match(chosen, /npx -y @mirabase\/mcp install --auth oauth --host cursor/u)
   assert.equal(installCommand("http://127.0.0.1:4010/", "claude"), "npx -y @mirabase/mcp install --api-url http://127.0.0.1:4010", "a client the installer does not know is left out")
+  assert.equal(installCommand(API, "codex", "key"), "npx -y @mirabase/mcp install --auth key --host codex")
+})
+
+test("the installer prompt passes the choice as --auth, adds --yes only for OAuth, and hands the key command to the person", () => {
+  for (const language of ["en", "zh"] as const) {
+    const asks = agentPrompt("install", { apiUrl: API, language })
+    assert.ok(asks.includes("npx -y @mirabase/mcp install --auth oauth"), language)
+    assert.ok(asks.includes("npx -y @mirabase/mcp install --auth key"), language)
+    assert.ok(asks.includes("--yes"), language)
+    const keyLine = asks.split("\n").find((line) => line.includes("--auth key")) ?? ""
+    assert.ok(!keyLine.includes("--yes"), `${language}: the key line does not tell the agent to write on its own`)
+    const chosen = agentPrompt("install", { apiUrl: API, language, method: "oauth" })
+    assert.ok(chosen.includes("npx -y @mirabase/mcp install --auth oauth"), language)
+    assert.ok(chosen.includes("--yes"), language)
+    assert.ok(!chosen.includes("--auth key"), language)
+  }
 })
 
 test("the installer prompt after OAuth was chosen says nothing about keys or headers, and its restart step points at the check", () => {
