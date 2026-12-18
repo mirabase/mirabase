@@ -51,7 +51,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Console file preview: Word, PowerPoint and Excel files (`.docx`, `.pptx`, `.xlsx`, up to 50 MiB) are drawn in the
   browser from their original, with page, slide or sheet navigation and zoom, by `@silurus/ooxml` 0.86.0 (MIT), loaded
   only when such a file is opened; where one cannot be drawn its extracted text is shown. CSV and TSV files show as a
-  table (the first 2,000 rows; over 1 MiB, the engine's `view=table`), with their source a click away, and a spreadsheet's
+  table (the first 2,000 rows and 200 columns, 200,000 cells at most, and it says what was left out; over 1 MiB, the
+  engine's `view=table`), with their source a click away, and a spreadsheet's
   cells are offered as text. A picture's "Recognized text" now reads `view=recognized`, falling back to the extracted
   text.
 

@@ -185,6 +185,7 @@ function TextBody({ transport, entry, version, kind, onFallback, onGone, onBytes
         <>
           <TableGrid columns={table.header} rows={table.rows} label={path.split("/").pop() ?? entry.title} />
           {table.truncated && <p className="small muted" role="status">{t("preview.rows", { shown: table.rows.length.toLocaleString(numberLocale(language)), total: table.total.toLocaleString(numberLocale(language)) })}</p>}
+          {table.columns > table.header.length && <p className="small muted" role="status">{t("preview.columns", { shown: table.header.length.toLocaleString(numberLocale(language)), total: table.columns.toLocaleString(numberLocale(language)) })}</p>}
         </>
       )}
       {(kind === "text" || !rendered) && <pre className="md-pre preview-text" tabIndex={0}>{text}</pre>}

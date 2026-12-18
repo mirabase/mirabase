@@ -391,6 +391,16 @@ test("CSV: a table of text cells with a header row; Source shows the file as wri
   assert.equal(host.querySelector("pre.preview-text")?.textContent, source)
 })
 
+test("A CSV with a very wide header draws only the first columns and says how many there are", async () => {
+  const source = `${Array.from({ length: 5000 }, (_, index) => `c${String(index)}`).join(",")}\n1,2\n`
+  const { api } = backend((url) => contentOf(url, "text/csv", source))
+  const host = await showFile(DOCS.csv as Doc, api)
+  await until("table", () => host.querySelector(".table-grid table") !== null)
+  assert.equal(host.querySelectorAll(".table-grid thead th").length, 201, "the index column and the first 200 columns")
+  assert.equal(host.querySelectorAll(".table-grid tbody td").length, 200)
+  assert.match(text(host), /Showing the first 200 of 5,000 columns\./u)
+})
+
 test("A CSV over 1 MiB shows the engine's first rows and says how many there are; without a table view, its text", async () => {
   const { api, calls } = backend((url) => url.searchParams.get("view") === "table"
     ? json({ entry_id: "ent_bigcsv", version_id: "v", view: "table", table: { columns: ["a", "b"], rows: [["1", "2"], ["3", "4"]], row_count: 90000 } })
