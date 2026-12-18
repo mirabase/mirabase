@@ -171,10 +171,10 @@ The agent creates a separate, limited key for your MCP client. The client shows 
 Bring your data with you. One command reads the export on your disk and shows exactly what will be imported; add `--apply` to write it. It never calls the other service, needs none of its credentials, and can be run again without writing anything twice.
 
 ```bash
-npx @mirabase/migrate mem0 memories.json    # every memory, under its user or agent
-npx @mirabase/migrate zep thread.json       # conversations with their times, and the facts that still hold
-npx @mirabase/migrate letta agent.af        # memory blocks as files, the conversation, archival passages
-npx @mirabase/migrate hindsight bank.zip    # the original text of every document, under its bank
+npx @mirabase/migrate mem0 memories.json           # every memory, under its user or agent
+npx @mirabase/migrate zep thread.json edges.json   # conversations with their times, and the facts that still hold
+npx @mirabase/migrate letta agent.af               # memory blocks as files, the conversation, archival passages
+npx @mirabase/migrate hindsight bank.zip           # the original text of every document, under its bank
 ```
 
 In Mirabase your data is more than a list of memories. Documents and conversations become versioned files, and every memory extracted from them cites the file version and sentence it came from and follows the file when it changes. Needs Node.js 22 or later; the Hindsight reader ships with the next release. See [what each source keeps and how to resume an import](integrations/migrate/), or the [docs](https://mirabase.io/developers/integrations).

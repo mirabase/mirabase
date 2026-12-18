@@ -253,6 +253,8 @@ export function planHindsight(root: unknown, options: HindsightOptions = {}): Pl
       const original = originalOf(part);
       if (original === undefined) skipped.add("document_without_text");
       else items.push(documentItem(bank, part, original.body));
+    } else if (isObject(part) && "bank" in part && ("directives" in part || "mental_models" in part)) {
+      throw new Error("This is Hindsight's template export, which carries a bank's configuration and no data. Export the bank or its documents as a transfer archive (.zip).");
     } else {
       throw new Error("Not a Hindsight export: expected a transfer archive (.zip), a memory list page ({ items, total, limit, offset }) or a document with original_text.");
     }

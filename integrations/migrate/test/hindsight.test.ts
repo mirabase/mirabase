@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -54,6 +55,9 @@ describe("the ZIP reader", () => {
     // A bomb: declares 4 bytes, inflates to a megabyte. Inflation stops at the declared size.
     const bomb = ZipArchive.open(write("bomb.zip", zip([{ name: "bomb", data: "0".repeat(1024 * 1024), declaredSize: 4 }])));
     expect(() => bomb.read("bomb")).toThrow(/larger than it declares/u);
+    // Packed bytes out of proportion to the declared size are refused before they are read into memory.
+    const packed = ZipArchive.open(write("packed.zip", zip([{ name: "packed", data: randomBytes(64 * 1024), declaredSize: 4 }])));
+    expect(() => packed.read("packed")).toThrow(/larger than it declares/u);
   });
 
   test("refuses what is not a ZIP, a duplicate name and an encrypted entry", () => {
@@ -177,6 +181,7 @@ describe("Hindsight memory list pages and documents", () => {
     expect(plan.items).toMatchObject([{ type: "text", owner: "support-team", title: "handbook/returns", text: "Returns are accepted within 30 days with a receipt.", occurredAt: "2026-09-12T08:00:00.000Z" }]);
     expect(() => planHindsight({ items: [{ id: "session_1", bank_id: "b", text_length: 5420 }], total: 1, limit: 100, offset: 0 })).toThrow(/document list, which carries no text/u);
     expect(() => planHindsight({ results: [] })).toThrow(/Not a Hindsight export/u);
+    expect(() => planHindsight({ version: "1", bank: { name: "support" }, mental_models: [], directives: [] })).toThrow(/template export, which carries a bank's configuration and no data/u);
     expect(() => planHindsight([])).toThrow(/empty/u);
     expect(() => planHindsight({ items: [{ id: 1 }], total: 1, limit: 1, offset: 0 })).toThrow(/each item needs id and text/u);
   });
@@ -232,6 +237,9 @@ describe("the command with Hindsight files", () => {
 
   test("the dry run reads an archive offline, without a key, and writes no state", async () => {
     write("bank.zip", hindsightArchive(bank(), NEVER_OPENED));
+    // Even with a key and a reachable server, a dry run sends nothing.
+    expect((await run(["hindsight", "bank.zip"], env())).status).toBe(0);
+    expect(requests).toEqual([]);
     const { status, stdout } = await run(["hindsight", "bank.zip"], offline());
     expect(status).toBe(0);
     expect(stdout).toContain("2 items from 1 file (hindsight)");

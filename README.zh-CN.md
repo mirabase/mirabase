@@ -160,10 +160,10 @@ Agent 会为你的 MCP 客户端单独创建一个权限受限的密钥。客户
 把数据一起带过来。一条命令读取你磁盘上的导出文件，并准确列出将要导入的内容；加上 `--apply` 才会写入。它不会访问原服务，不需要原服务的凭据，重复运行也不会重复写入。
 
 ```bash
-npx @mirabase/migrate mem0 memories.json    # 全部记忆，按用户或 Agent 归属
-npx @mirabase/migrate zep thread.json       # 对话及其时间，以及仍然成立的事实
-npx @mirabase/migrate letta agent.af        # 记忆块存为文件，另有对话和归档段落
-npx @mirabase/migrate hindsight bank.zip    # 每份文档的原文，按 bank 归属
+npx @mirabase/migrate mem0 memories.json           # 全部记忆，按用户或 Agent 归属
+npx @mirabase/migrate zep thread.json edges.json   # 对话及其时间，以及仍然成立的事实
+npx @mirabase/migrate letta agent.af               # 记忆块存为文件，另有对话和归档段落
+npx @mirabase/migrate hindsight bank.zip           # 每份文档的原文，按 bank 归属
 ```
 
 到了 Mirabase，数据不再只是一份记忆列表：文档和对话成为带版本的文件，从中提取的每条记忆都标注所依据的文件版本和原句，文件修改后记忆随之更新。需要 Node.js 22 或更高版本；Hindsight 导入随下一个版本发布。参见[各来源保留的内容与恢复导入的方法](integrations/migrate/)，或查看[文档](https://mirabase.io/zh/developers/integrations)。

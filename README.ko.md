@@ -158,10 +158,10 @@ docs/mcp.md 문서를 따라 default Space에 대해 해당 권한의 전용 API
 데이터를 그대로 가져오세요. 명령 하나로 디스크에 있는 내보내기 파일을 읽고, 무엇이 가져와질지 정확히 보여 줍니다. 실제로 쓰려면 `--apply`를 붙이세요. 기존 서비스를 호출하지 않고, 그 서비스의 자격 증명도 필요 없으며, 다시 실행해도 같은 항목을 두 번 쓰지 않습니다.
 
 ```bash
-npx @mirabase/migrate mem0 memories.json    # 모든 메모리, 사용자 또는 에이전트별로 정리
-npx @mirabase/migrate zep thread.json       # 대화와 그 시각, 지금도 유효한 사실
-npx @mirabase/migrate letta agent.af        # 메모리 블록은 파일로, 대화와 아카이브 구절도 함께
-npx @mirabase/migrate hindsight bank.zip    # 모든 문서의 원문, 뱅크별로 정리
+npx @mirabase/migrate mem0 memories.json           # 모든 메모리, 사용자 또는 에이전트별로 정리
+npx @mirabase/migrate zep thread.json edges.json   # 대화와 그 시각, 지금도 유효한 사실
+npx @mirabase/migrate letta agent.af               # 메모리 블록은 파일로, 대화와 아카이브 구절도 함께
+npx @mirabase/migrate hindsight bank.zip           # 모든 문서의 원문, 뱅크별로 정리
 ```
 
 Mirabase에서는 데이터가 메모리 목록 그 이상이 됩니다. 문서와 대화는 버전이 관리되는 파일이 되고, 거기서 추출된 모든 메모리는 근거가 된 파일 버전과 문장을 기록하며 파일이 바뀌면 함께 갱신됩니다. Node.js 22 이상이 필요하며, Hindsight 가져오기는 다음 릴리스에 포함됩니다. [소스별로 유지되는 내용과 가져오기를 이어서 하는 방법](integrations/migrate/) 또는 [문서](https://mirabase.io/developers/integrations)를 참고하세요.

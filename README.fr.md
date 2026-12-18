@@ -160,10 +160,10 @@ L'agent crée une clé distincte et limitée pour votre client MCP. Le client n'
 Emportez vos données. Une seule commande lit l'export présent sur votre disque et montre exactement ce qui sera importé ; ajoutez `--apply` pour l'écrire. Elle n'appelle jamais l'autre service, n'a besoin d'aucun de ses identifiants et peut être relancée sans rien écrire deux fois.
 
 ```bash
-npx @mirabase/migrate mem0 memories.json    # chaque mémoire, sous son utilisateur ou son agent
-npx @mirabase/migrate zep thread.json       # les conversations avec leurs dates et les faits encore valides
-npx @mirabase/migrate letta agent.af        # les blocs mémoire en fichiers, la conversation, les passages archivés
-npx @mirabase/migrate hindsight bank.zip    # le texte original de chaque document, sous sa banque
+npx @mirabase/migrate mem0 memories.json           # chaque mémoire, sous son utilisateur ou son agent
+npx @mirabase/migrate zep thread.json edges.json   # les conversations avec leurs dates et les faits encore valides
+npx @mirabase/migrate letta agent.af               # les blocs mémoire en fichiers, la conversation, les passages archivés
+npx @mirabase/migrate hindsight bank.zip           # le texte original de chaque document, sous sa banque
 ```
 
 Dans Mirabase, vos données sont plus qu'une liste de mémoires. Les documents et les conversations deviennent des fichiers versionnés, et chaque mémoire qui en est extraite cite la version du fichier et la phrase dont elle provient, puis suit le fichier quand il change. Nécessite Node.js 22 ou une version ultérieure ; l'import Hindsight arrive avec la prochaine version. Voir [ce qui est conservé pour chaque source et comment reprendre un import](integrations/migrate/), ou la [documentation](https://mirabase.io/developers/integrations).

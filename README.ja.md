@@ -160,10 +160,10 @@ Docker Compose でスタータースタックを起動し、デモを実行し�
 データはそのまま持ってこられます。コマンド 1 つでディスク上のエクスポートを読み込み、インポートされる内容を正確に表示します。書き込むには `--apply` を付けます。移行元のサービスには一切アクセスせず、その認証情報も不要です。再実行しても同じものが二重に書き込まれることはありません。
 
 ```bash
-npx @mirabase/migrate mem0 memories.json    # すべてのメモリ。ユーザーまたはエージェントごとに整理
-npx @mirabase/migrate zep thread.json       # 会話とその時刻、現在も有効な事実
-npx @mirabase/migrate letta agent.af        # メモリブロックはファイルに。会話とアーカイブのパッセージも
-npx @mirabase/migrate hindsight bank.zip    # 各ドキュメントの原文。バンクごとに整理
+npx @mirabase/migrate mem0 memories.json           # すべてのメモリ。ユーザーまたはエージェントごとに整理
+npx @mirabase/migrate zep thread.json edges.json   # 会話とその時刻、現在も有効な事実
+npx @mirabase/migrate letta agent.af               # メモリブロックはファイルに。会話とアーカイブのパッセージも
+npx @mirabase/migrate hindsight bank.zip           # 各ドキュメントの原文。バンクごとに整理
 ```
 
 Mirabase では、データは単なるメモリの一覧ではなくなります。ドキュメントと会話はバージョン管理されたファイルになり、そこから抽出されるメモリには、根拠となるファイルのバージョンと文が必ず記録され、ファイルが変わればメモリも追従します。Node.js 22 以降が必要です。Hindsight のインポートは次のリリースに含まれます。[移行元ごとに引き継がれる内容とインポートの再開方法](integrations/migrate/)、または[ドキュメント](https://mirabase.io/developers/integrations)をご覧ください。

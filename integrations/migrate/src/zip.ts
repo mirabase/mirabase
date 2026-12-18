@@ -106,6 +106,8 @@ export class ZipArchive {
     if (entry.size > limit) throw new Error(`${name} declares ${String(entry.size)} bytes, over the limit of ${String(limit)}.`);
     if (this.inflated + entry.size > this.limits.maxTotalBytes) throw new Error(`The archive inflates to more than the limit of ${String(this.limits.maxTotalBytes)} bytes.`);
     if (entry.method === 0 && entry.compressedSize !== entry.size) throw new Error(`${name} is damaged: its sizes disagree.`);
+    // Deflate adds a few bytes per 64 KiB at worst, so packed bytes far beyond the declared size are not read into memory.
+    if (entry.compressedSize > entry.size + Math.ceil(entry.size / 1024) + 1024) throw new Error(`${name} is damaged or larger than it declares.`);
 
     const header = slice(this.fd, this.fileSize, entry.offset, 30);
     if (header.readUInt32LE(0) !== LOCAL) throw new Error(`${name} is damaged: its header is missing.`);

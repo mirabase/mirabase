@@ -18,11 +18,9 @@ nothing, and needs no API key. Add `--apply` to import.
 | Letta | The agent file (`.af`), archival passages, message lists | `npx @mirabase/migrate letta agent.af` | Memory blocks as files, the conversation, passages as memories |
 | Hindsight | The transfer archive (`.zip`) of a bank or of its documents | `npx @mirabase/migrate hindsight bank.zip` | The original text of every document, under its bank |
 
-After the import Mirabase extracts knowledge and memories from what arrived, and each memory cites the file version
-and sentence it came from. Imported documents and conversations keep a version history from then on, and the
+After the import Mirabase extracts knowledge and memories from what arrived, and each memory it extracts cites the
+file version and sentence it came from. Imported documents and conversations keep a version history from then on, and the
 memories built from them follow later edits.
-
-Check the users and skipped rows in the plan, then write. For example, a Mem0 memory list saved as `memories.json`:
 
 Check the users and skipped rows in the plan. Set `MIRABASE_API_KEY` for the destination. The default is
 Mirabase Cloud. For a self-hosted instance, also set `MIRABASE_API_URL` to its API address before you write.
@@ -76,7 +74,7 @@ the TypeScript SDK's `getAll()` for a valid `YYYY-MM-DD` date. It counts past da
 This check runs at import time. It does not remove memories already in Mirabase.
 
 Left out, and counted in the report: expired or replaced Mem0 rows and graph relations; Zep facts with `invalid_at`
-or `expired_at`, episodes that are thread messages, nodes; Hindsight's derived material ([above](#hindsight)); Letta system prompts, tool calls and results, reasoning,
+or `expired_at`, episodes that are thread messages, nodes; Hindsight's derived material ([below](#hindsight)); Letta system prompts, tool calls and results, reasoning,
 heartbeat and login events, tools, sources and MCP servers. Only what the user and the assistant said is kept from
 conversations. A Mirabase memory has no date of its own, so a memory's original `created_at` is not carried over;
 conversations and texts keep their times.
