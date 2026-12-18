@@ -24,10 +24,16 @@ LABEL org.opencontainers.image.title="mirabase" \
       org.opencontainers.image.licenses="Apache-2.0 AND MIT AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MPL-2.0 AND OFL-1.1 AND PostgreSQL AND curl"
 
 USER root
-# sqlite-libs 3.54.1-r1 fixes CVE-2026-119373, -119374, -119379 and -119586 in the 3.53.4-r0 that the 0.11.4 engine
-# image carries (a dependency of python3, gpg and nss). Drop this line once the engine image pins it.
-RUN apk add --no-cache \
-      sqlite-libs=3.54.1-r1 \
+# sqlite-libs 3.54.1-r1 fixes CVE-2026-119371 to -119379, -119591 and -119586 in the 3.53.4-r0 that the 0.11.4 engine
+# image carries (a dependency of python3, gpg and nss). It is pinned per architecture because Alpine has published it
+# for x86_64 only; aarch64 still has 3.53.4-r0, the newest revision there. Move the aarch64 pin to 3.54.1-r1 once
+# Alpine publishes it, and drop these pins once the engine image carries it. An unknown architecture fails the build.
+RUN case "$(apk --print-arch)" in \
+      x86_64) apk add --no-cache sqlite-libs=3.54.1-r1 ;; \
+      aarch64) apk add --no-cache sqlite-libs=3.53.4-r0 ;; \
+      *) echo "no sqlite-libs pin for $(apk --print-arch)" >&2; exit 1 ;; \
+    esac \
+    && apk add --no-cache \
       postgresql17=17.12-r0 \
       postgresql17-client=17.12-r0 \
       postgresql17-contrib=17.12-r0 \
