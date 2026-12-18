@@ -58,7 +58,10 @@ test("the OAuth variants carry the address alone: no key, no header, no variable
   const { agent } = firstRunSnippets({ apiUrl: INPUT.apiUrl, spaceId: "spc_1", auth: "oauth" })
   for (const [client, text] of Object.entries(agent)) {
     assert.doesNotMatch(text, /Bearer|Authorization|MIRABASE_API_KEY|--header/u, client)
-    assert.ok(text.includes("https://api.mirabase.io/mcp"), client)
+    // Every address in the snippet, parsed whole: the MCP endpoint and nothing else.
+    const urls = (text.match(/https?:\/\/[^\s"'`\\)]+/gu) ?? []).map((url) => new URL(url))
+    assert.ok(urls.length > 0, client)
+    for (const url of urls) assert.deepEqual([url.origin, url.pathname], ["https://api.mirabase.io", "/mcp"], client)
   }
   for (const client of ["claude-code", "codex", "cursor", "vscode", "windsurf", "other"]) {
     const oauth = agentSetup(client, { url: "https://api.mirabase.io/mcp" })
