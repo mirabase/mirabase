@@ -48,6 +48,27 @@ A release image is published only if a vulnerability scan of both platforms find
 a release; we track them and rebuild in the next patch release. Every image is signed and has a provenance attestation
 and an SBOM; [docs/self-hosting.md](docs/self-hosting.md#verify-a-release) shows how to verify them.
 
+### Temporary exception for arm64 (until 2026-12-31)
+
+Alpine v3.23 has published fixes for busybox, sqlite and cups for x86_64, but its aarch64 package index has not been
+updated since 2026-12-15. The linux/arm64 images therefore carry the newest revisions that exist for aarch64, and until
+**2026-12-31** their scan accepts these findings, in exactly these packages and revisions (approved by the project lead
+on 2026-12-19):
+
+| Package (aarch64) | CVEs | Fixed in (x86_64) |
+|---|---|---|
+| busybox, busybox-binsh, ssl_client 1.37.0-r31 | CVE-2026-124747 (heap overflow in wget's FTP resume), CVE-2026-38754 (heap overflow, denial of service) | 1.37.0-r34, 1.37.0-r32 |
+| sqlite-libs 3.53.4-r0 | CVE-2026-119373, CVE-2026-119374, CVE-2026-119379, CVE-2026-119586 | 3.54.1 |
+| cups-libs 2.4.18-r0 | CVE-2026-55453 | 2.4.20-r0 |
+
+The images do not run busybox `wget` (health checks and scripts use Node's `fetch` or `curl`), do not open SQLite
+databases (sqlite-libs is a dependency of LibreOffice and poppler) and configure no printer (cups-libs is linked by
+LibreOffice). The amd64 images are fully patched and scanned with no exception. The list is
+[.github/trivy/arm64-alpine-lag.yaml](.github/trivy/arm64-alpine-lag.yaml), passed to Trivy only for arm64; each entry
+expires on 2026-12-31, after which the scan fails on these findings again and `pnpm lint` fails until the file is
+removed. Once Alpine publishes the aarch64 revisions, the next release moves the arm64 images to them and removes the
+exception.
+
 ## Supported versions
 
 Mirabase is pre-1.0. Security fixes go into the latest release only: run the latest release and apply migrations as described in [docs/self-hosting.md](docs/self-hosting.md#upgrading). The 0.4.0 packages on npm and PyPI predate this repository and receive no fixes.
