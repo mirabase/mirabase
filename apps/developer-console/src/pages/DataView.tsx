@@ -1417,9 +1417,18 @@ export function DataView({ api, lens, session }: { readonly api: Api; readonly l
   const previewOpen = filesLens && edition.fileReads && previewing && selection?.kind === "file"
   // The file's card beside its preview: shown where it docks in a column of its own (1200px and wider), hidden where it
   // would float over the text, and toggled from the preview's header either way.
+  // Decided again each time a preview opens: hiding the card once does not hide it for every later preview.
   const [cardBeside, setCardBeside] = useState(() => !cardFloats())
+  useEffect(() => { if (previewOpen) setCardBeside(!cardFloats()) }, [previewOpen])
   const previewDetails = useMemo(() => ({ shown: cardBeside, toggle: () => { setCardBeside((shown) => !shown) } }), [cardBeside])
-  const hideCard = useMemo(() => ({ onHide: () => { setCardBeside(false) } }), [])
+  // Hiding the card from inside it (its close, or Esc where it floats) leaves focus on the preview's Details, which
+  // shows it again, rather than on the page.
+  const hideCard = useMemo(() => ({
+    onHide: () => {
+      document.querySelector<HTMLElement>("[data-preview-details]")?.focus()
+      setCardBeside(false)
+    },
+  }), [])
   const lookup = useRecordLookup(api, board, selection, previewOpen, setSelectionState, setSelection)
   // Closing the preview returns to the row it was opened from (or, when that row is not drawn, the card's Preview button).
   const restoreFocus = useRef<string | undefined>(undefined)

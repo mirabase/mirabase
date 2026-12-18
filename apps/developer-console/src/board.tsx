@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react"
 
 import { ApiError, MEMORY_COUNT_PAGES, type Api, type ApiKey, type ListKind, type OnboardingState, type Page, type Space } from "./api.ts"
 import { lookup, useI18n, type Language, type MessageKey } from "./i18n.ts"
@@ -607,7 +607,7 @@ function ReadThroughApi({ apiUrl, spaceId, path }: { readonly apiUrl: string; re
  * ID last; a failure says why in one red note; then its sources, actions, the memories extracted from it (asked by
  * file, "N+" when there are more) and the files related to it.
  */
-function FileDetail({ board, selection, onSelect, close, heading, card, action, confirm, footer, asked, inPreview }: {
+function FileDetail({ board, selection, onSelect, close, heading, card, action, confirm, footer, asked, inPreview, onKeyDown }: {
   readonly board: Board
   readonly selection: Selection
   readonly onSelect: (selection: Selection | undefined) => void
@@ -622,6 +622,8 @@ function FileDetail({ board, selection, onSelect, close, heading, card, action, 
   readonly asked: { readonly memories: readonly Memory[]; readonly more: boolean } | undefined
   /** The card is beside the preview of this file: it offers no Preview button. */
   readonly inPreview: boolean
+  /** Keys pressed in the card: Esc hides a card that floats beside a preview (`Detail`). */
+  readonly onKeyDown?: ((event: ReactKeyboardEvent<HTMLElement>) => void) | undefined
 }) {
   const { t, language } = useI18n()
   const actions = useContext(DataActionsContext)
@@ -642,7 +644,7 @@ function FileDetail({ board, selection, onSelect, close, heading, card, action, 
   const code = processing?.error?.code ?? entry.knowledge.error?.code
   const zero: MessageKey = failed ? "detail.memoriesFailed" : stage === "ready" ? "detail.noMemories" : "detail.memoriesPending"
   return (
-    <aside className="detail" aria-label={t("detail.file")} {...card}>
+    <aside className="detail" aria-label={t("detail.file")} {...card} onKeyDown={onKeyDown}>
       <header><p className="detail-kind"><ModalityIcon modality={modality} />{t(`kind.${modality}`)}</p>{close}</header>
       <h3 ref={heading.ref} id={heading.id} tabIndex={-1}>{entry.title}</h3>
       {entry.summary !== undefined && entry.summary !== "" && <p className="detail-summary">{entry.summary}</p>}
@@ -756,11 +758,20 @@ export function Detail({ board, selection, onSelect, action, confirm, footer, no
   }, [open, besidePreview])
   const floating = useFloatingCard()
   const cardProps: CardProps = floating ? { role: "dialog", "aria-modal": false, "aria-labelledby": titleId } : {}
+  // Beside a preview, a card that floats over it is a layer of its own: Esc inside it hides it, and the preview stays.
+  // Only for keys pressed in the card itself, not in a drawer drawn elsewhere from it.
+  const hideOnEscape = beside !== undefined && floating
+    ? (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return
+      event.preventDefault()
+      beside.onHide()
+    }
+    : undefined
   if (selection === undefined) return null
 
   // Close is a text button (only Refresh is icon-only); Escape still closes the card. Beside a preview it only hides the card.
   const close = <button type="button" className="button button-small button-quiet detail-close" onClick={() => { if (beside === undefined) onSelect(undefined); else beside.onHide() }}>{t("common.close")}</button>
-  if (selection.kind === "file") return <FileDetail board={board} selection={selection} onSelect={onSelect} close={close} heading={{ ref: title, id: titleId }} card={cardProps} action={action} confirm={confirm} footer={footer} asked={asked} inPreview={besidePreview} />
+  if (selection.kind === "file") return <FileDetail board={board} selection={selection} onSelect={onSelect} close={close} heading={{ ref: title, id: titleId }} card={cardProps} action={action} confirm={confirm} footer={footer} asked={asked} inPreview={besidePreview} onKeyDown={hideOnEscape} />
 
   const memory = snapshot.memories.find((item) => item.id === selection.id) ?? selection.memory
   if (memory === undefined) return null

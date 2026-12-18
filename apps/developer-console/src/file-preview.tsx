@@ -542,7 +542,7 @@ export function FilePreview({ api, entry, version, onVersion, onClose, details }
       <header className="editor-head preview-head">
         <h2 id={titleId} ref={heading} tabIndex={-1} aria-label={t("preview.title", { name })}>{name}</h2>
         <StateMeter state={entry.knowledge.state} />
-        {details !== undefined && <button type="button" className="chip-toggle" aria-pressed={details.shown} onClick={details.toggle}>{t("preview.details")}</button>}
+        {details !== undefined && <button type="button" className="chip-toggle" aria-pressed={details.shown} onClick={details.toggle} data-preview-details="">{t("preview.details")}</button>}
         <button type="button" className="button button-small button-quiet" onClick={onClose}>{t("preview.back")}</button>
       </header>
       {entry.knowledge.state === "failed" && entry.knowledge.error !== undefined && (

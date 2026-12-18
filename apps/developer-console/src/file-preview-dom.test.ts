@@ -828,6 +828,55 @@ test("Files page: Esc with the card beside the preview closes only the preview, 
   assert.equal(new URLSearchParams(location.search).get("select"), "file:ent_md")
 })
 
+test("Files page: the card's close beside the preview moves focus to Details, and the next preview shows the card again", async () => {
+  const { api } = backend((url) => contentOf(url, "text/markdown", "# Hello\n"), { dossier: true })
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
+  await click(FILE_ROW(host, "ent_md"))
+  await click(button(host, "Preview"))
+  await until("preview", () => host.querySelector(".preview .md") !== null)
+  const close = button(host.querySelector(".detail") as HTMLElement, "Close")
+  await act(async () => { close.focus() })
+  await click(close)
+  assert.ok(host.querySelector(".detail") === null)
+  assert.ok(focused() === button(host, "Details"), `focus does not drop to the page (it is on ${focused()?.tagName ?? "nothing"})`)
+
+  await click(button(host, "Back to files"))
+  await until("list", () => host.querySelector(".preview") === null)
+  await click(FILE_ROW(host, "ent_md"))
+  await click(button(host, "Preview"))
+  await until("preview again", () => host.querySelector(".preview .md") !== null)
+  assert.ok(host.querySelector(".split > .detail"), "hiding the card once does not hide it for every later preview")
+  assert.equal(button(host, "Details").getAttribute("aria-pressed"), "true")
+})
+
+test("Files page: below 1200px the card beside the preview starts hidden, floats as a dialog when shown, and Esc inside it hides it", async () => {
+  const floats = (query: string) => ({ matches: query.includes("max-width: 1199px"), addEventListener: () => undefined, removeEventListener: () => undefined })
+  Object.defineProperty(globalThis, "matchMedia", { value: floats, configurable: true, writable: true })
+  try {
+    const { api } = backend((url) => contentOf(url, "text/markdown", "# Hello\n"), { dossier: true })
+    const host = await mount("en", pages.DataView, { api, lens: "files" })
+    await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
+    await click(FILE_ROW(host, "ent_md"))
+    await click(button(host, "Preview"))
+    await until("preview", () => host.querySelector(".preview .md") !== null)
+    assert.ok(host.querySelector(".detail") === null, "it would float over the text")
+    await click(button(host, "Details"))
+    const card = host.querySelector('.detail[role="dialog"]')
+    assert.ok(card, "shown, as a dialog")
+    const inCard = card.querySelector("button") as unknown as HTMLElement
+    await act(async () => { inCard.focus() })
+    await key(inCard, "Escape")
+    assert.ok(host.querySelector(".detail") === null, "Esc in the card hides it")
+    assert.ok(host.querySelector(".preview"), "and leaves the preview open")
+    assert.ok(focused() === button(host, "Details"), `focus is on ${focused()?.tagName ?? "nothing"}`)
+    await key(focused(), "Escape")
+    await until("closed", () => host.querySelector(".preview") === null)
+  } finally {
+    Reflect.deleteProperty(globalThis, "matchMedia")
+  }
+})
+
 test("Files page: the card's version list has a View button that opens that version", async () => {
   const { api, calls } = backend((url) => contentOf(url, "text/markdown", "# V\n"), { dossier: true })
   const host = await mount("en", pages.DataView, { api, lens: "files" })
