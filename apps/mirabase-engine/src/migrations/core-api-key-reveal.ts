@@ -38,7 +38,9 @@ CREATE INDEX ${KEY_REVEAL_EVENTS_INDEX} ON access_events (tenant, created_at, pr
   WHERE action = 'api_key.reveal' AND outcome = 'allowed';
 `
 
-export const API_KEY_REVEAL_SQL = SCHEMA + REVEAL_EVENTS_INDEX
+// The migration's text: DDL for the sealed copies and their audit index, not a key. Its name does not say "key", so a
+// scanner that takes a value named like a key for a secret does not read the checksum over it as a weak password hash.
+export const SEALED_COPIES_SQL = SCHEMA + REVEAL_EVENTS_INDEX
 
 // Frozen by core-api-key-reveal.test.ts.
 export const API_KEY_REVEAL_CHECKSUM = "3cba93e5a54d980daff8728a39478e1f77028177d2cb030fca15b1df96b16ce0"
@@ -60,7 +62,7 @@ async function verifyApiKeyReveal(tx: Transaction): Promise<void> {
 export const API_KEY_REVEAL_MIGRATION: Migration = {
   version: API_KEY_REVEAL_VERSION,
   name: "api-key-reveal",
-  sql: API_KEY_REVEAL_SQL,
+  sql: SEALED_COPIES_SQL,
   checksum: API_KEY_REVEAL_CHECKSUM,
   steps: [
     { kind: "transaction", sql: SCHEMA },

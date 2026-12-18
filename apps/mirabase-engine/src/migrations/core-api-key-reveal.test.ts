@@ -5,19 +5,19 @@ import { backwardCompatibilityViolations } from "./backward-compatibility.js"
 import { CORE_MIGRATIONS } from "./open-registry.js"
 import { migrationChecksum } from "./runner.js"
 import {
-  API_KEY_REVEAL_CHECKSUM, API_KEY_REVEAL_MIGRATION, API_KEY_REVEAL_SQL, API_KEY_REVEAL_VERSION, KEY_REVEAL_EVENTS_INDEX,
+  API_KEY_REVEAL_CHECKSUM, API_KEY_REVEAL_MIGRATION, SEALED_COPIES_SQL, API_KEY_REVEAL_VERSION, KEY_REVEAL_EVENTS_INDEX,
 } from "./core-api-key-reveal.js"
 
 test("core/18 `api-key-reveal` is frozen, registered in order and backward compatible: nullable columns and a concurrent index", () => {
   expect(API_KEY_REVEAL_VERSION).toBe(18)
-  expect(migrationChecksum(API_KEY_REVEAL_SQL)).toBe(API_KEY_REVEAL_CHECKSUM)
+  expect(migrationChecksum(SEALED_COPIES_SQL)).toBe(API_KEY_REVEAL_CHECKSUM)
   expect(CORE_MIGRATIONS[API_KEY_REVEAL_VERSION - 1]).toBe(API_KEY_REVEAL_MIGRATION)
   // An engine from before neither reads nor writes the columns and has no reveal route, so it keeps serving during a
   // rolling upgrade (`migrate-rolling.js`) and after a rollback.
   expect(API_KEY_REVEAL_MIGRATION.backwardCompatible).toBe(true)
   expect(backwardCompatibilityViolations(API_KEY_REVEAL_MIGRATION)).toEqual([])
   // No data is written: keys from before keep NULL and cannot be shown again.
-  expect(API_KEY_REVEAL_SQL).not.toMatch(/UPDATE|INSERT|DEFAULT|CONSTRAINT/iu)
+  expect(SEALED_COPIES_SQL).not.toMatch(/UPDATE|INSERT|DEFAULT|CONSTRAINT/iu)
 })
 
 test("the reveal columns are nullable and the reveal audit rows have their own partial index", async () => {
