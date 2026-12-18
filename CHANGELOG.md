@@ -56,6 +56,12 @@ recorded".
   `--auth` it behaves as before and says how to choose. `mirabase-mcp links --auth oauth` and `oauthInstallAssets()`
   give the snippets without a key; with sign-in, `--tools full` is `/mcp/full`. Docs: `docs/mcp.md` ("All clients on
   this machine", several agents) and `integrations/mcp/README.md`.
+- Console: "Connect an agent" is one flow on the Overview, Quickstart, API keys and Connected agents. Choose the client
+  (Claude, ChatGPT, Claude Code, Cursor, VS Code, Codex, Windsurf or another MCP client), then how it signs in: OAuth,
+  where the engine has MCP sign-in, or an API key made for this agent alone, with its own name, Spaces and access. A key
+  is shown with the client's setup and a prompt that carries it; "Connect another agent" starts over for the next one.
+  The copied agent prompt now asks the agent to run `npx -y @mirabase/mcp install`, which lets the person choose OAuth
+  or an API key. Codex and Windsurf have OAuth steps; the config snippets have keyless variants for every client.
 - Who wrote each version, on what base, and why. Every new version written through `/v2` (file and entry writes,
   ingest, tree operations and their jobs) and the MCP tools records its principal, the connection it came through (the
   MCP OAuth grant, else the delegation grant, else the key) and the name of the connection's key, frozen at write time.

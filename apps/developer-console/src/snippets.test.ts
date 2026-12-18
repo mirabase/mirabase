@@ -52,3 +52,24 @@ test("the quickstart page writes the same note", () => {
   assert.ok(steps.write.includes("Quokka"))
   assert.ok(steps.search.includes("Quokka"))
 })
+
+test("the OAuth variants carry the address alone: no key, no header, no variable", async () => {
+  const { agentSetup } = await import("./snippets.ts")
+  const { agent } = firstRunSnippets({ apiUrl: INPUT.apiUrl, spaceId: "spc_1", auth: "oauth" })
+  for (const [client, text] of Object.entries(agent)) {
+    assert.doesNotMatch(text, /Bearer|Authorization|MIRABASE_API_KEY|--header/u, client)
+    assert.ok(text.includes("https://api.mirabase.io/mcp"), client)
+  }
+  for (const client of ["claude-code", "codex", "cursor", "vscode", "windsurf", "other"]) {
+    const oauth = agentSetup(client, { url: "https://api.mirabase.io/mcp" })
+    assert.ok(oauth !== undefined, client)
+    assert.doesNotMatch(oauth.code, /Bearer|Authorization/u, client)
+    const key = agentSetup(client, { url: "https://api.mirabase.io/mcp", token: INPUT.token })
+    assert.ok(key?.code.includes(INPUT.token), client)
+    assert.equal((key?.code ?? "").split(INPUT.token).length - 1, 1, `${client}: the key once`)
+  }
+  assert.equal(agentSetup("claude", { url: "https://api.mirabase.io/mcp" }), undefined, "set up in Claude's own settings")
+  assert.deepEqual(JSON.parse(agentSetup("windsurf", { url: "https://x.test/mcp" })?.code ?? ""), { mcpServers: { mirabase: { serverUrl: "https://x.test/mcp" } } })
+  assert.deepEqual(JSON.parse(agentSetup("vscode", { url: "https://x.test/mcp", token: "t" })?.code ?? ""), { servers: { mirabase: { type: "http", url: "https://x.test/mcp", headers: { Authorization: "Bearer t" } } } })
+  assert.match(agentSetup("codex", { url: "https://x.test/mcp" })?.code ?? "", /codex mcp login mirabase/u)
+})
