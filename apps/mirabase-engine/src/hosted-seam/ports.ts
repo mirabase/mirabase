@@ -21,6 +21,27 @@ import type { ProviderSpendGate } from "../observability/provider-calls.js"
  * Every port is read at call time, never at module load: modules are evaluated before `app.ts` installs the ports.
  */
 
+/**
+ * Of a version's indexed text tokens, those whose chunks reused vectors already in the account's index instead of being
+ * embedded for it: from other versions of the same entry (`fromSameEntry`) or from the versions with identical bytes
+ * named in `fromVersionIds`. A meter can treat that text as already indexed rather than as new.
+ */
+export type CarriedIndexText = {
+  readonly textTokens: number
+  readonly fromSameEntry: boolean
+  readonly fromVersionIds: readonly string[]
+}
+
+/** What one index commit put in the index (`billing.recordIndexedText`). */
+export type IndexedTextRecord = {
+  readonly tenant: string
+  readonly entryId: string
+  readonly versionId: string
+  /** The version's document text, counted with the context tokenizer (`adapters/context-tokenizer.ts`). */
+  readonly textTokens: number
+  readonly carried: CarriedIndexText
+}
+
 /** An operator notification on its way to the email channel. */
 export type OperatorEmailMessage = { readonly to: string; readonly subject: string; readonly text: string }
 
@@ -149,9 +170,18 @@ export type HostedPorts = {
   /** Prepaid tokens and usage control. Only reached when `MIRABASE_DEVELOPER_BILLING=on`. */
   readonly billing: {
     readonly chargeWrites: (tx: Transaction, tenant: string, writes: number, spaceId?: string) => Promise<void>
-    /** `limits` carries the free storage allowance (`planFigures`, read by the hosted plan policy). */
-    readonly assertStorageGrowthCovered: (tx: Transaction, tenant: string, limits: Pick<DeveloperApiLimits, "planFigures">) => Promise<void>
+    /**
+     * Inside the write that grew the account's `storage_bytes`, before it commits: throws to refuse the growth.
+     * `addedBytes` is what this write added (always positive).
+     */
+    readonly assertStorageGrowthCovered: (tx: Transaction, tenant: string, addedBytes: number) => Promise<void>
     readonly assertWriteBalance: (db: Queryable, tenant: string, writes: number) => Promise<void>
+    /**
+     * Index metering: inside the commit that puts a version's chunks in the index (the index stage, `ingest/stage-index.ts`),
+     * records the text tokens it indexed and how many of them were carried over from versions already in the index.
+     * A throw rolls the commit back and the job is retried.
+     */
+    readonly recordIndexedText: (tx: Transaction, input: IndexedTextRecord) => Promise<void>
     readonly assertKeyMayIssueKeys: (q: Queryable, tenant: string, keyId: string) => Promise<void>
     readonly carryKeyLimitOnRotation: (
       tx: Transaction, tenant: string, input: { readonly fromKeyId: string; readonly toKeyId: string; readonly actor: string },
@@ -206,6 +236,7 @@ const HOSTED_PORT_CHECKLIST: HostedPortChecklist = {
     chargeWrites: true,
     assertStorageGrowthCovered: true,
     assertWriteBalance: true,
+    recordIndexedText: true,
     assertKeyMayIssueKeys: true,
     carryKeyLimitOnRotation: true,
     readKeyTokenFigures: true,
@@ -257,6 +288,16 @@ export function assertHostedPortsInstalled(entry: string): HostedPorts {
   const missing = missingHostedPorts(installed)
   if (missing.length > 0) throw new Error(`${entry}: hosted ports are incomplete: ${missing.join(", ")} not provided`)
   return installed
+}
+
+/**
+ * Swaps the installed ports for one test of a build that has them; call the returned function to put the previous ones
+ * back. Unlike `installHostedPorts` it checks nothing, so a test can pass only the ports its code path reaches.
+ */
+export function useHostedPortsForTest(ports: HostedPorts | undefined): () => void {
+  const previous = installed
+  installed = ports
+  return () => { installed = previous }
 }
 
 /** The hosted ports, or `undefined` in the open build. */
