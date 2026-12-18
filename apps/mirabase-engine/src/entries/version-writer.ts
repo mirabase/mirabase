@@ -40,10 +40,11 @@ export function writerConnectionId(auth: AuthContext): string | undefined {
 const NOT_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u00AD\u061C\u200C-\u200F])\p{Cf}/u
 
 /**
- * A subdivision flag (England, Scotland, Wales): the black flag, tag digits and lowercase tag letters, the cancel tag.
- * The only use of tag characters a message keeps; they are checked with the flag taken out.
+ * The three subdivision flags emoji has (England, Scotland, Wales): the black flag, the tag letters of gbeng, gbsct or
+ * gbwls, the cancel tag. The only use of tag characters a message keeps; they are checked with the flag taken out. Only
+ * these exact sequences: any other tag run would show as a plain black flag while carrying text a reader cannot see.
  */
-const SUBDIVISION_FLAG = /\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]+\u{E007F}/gu
+const SUBDIVISION_FLAG = /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu
 
 /**
  * Text that renders as nothing: white space, default-ignorable characters (fillers such as U+3164 and U+FFA0, the

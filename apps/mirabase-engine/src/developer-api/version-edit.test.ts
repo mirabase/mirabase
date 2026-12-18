@@ -64,6 +64,8 @@ describe("edit on versions", () => {
     expect(one.edit).toEqual(edits.get(patched.version_id))
     const lineage = await lineageOf(created.entry.id)
     expect(lineage.map((version) => [version.kind, version.edit?.kind])).toEqual([["revert", "rewrite"], ["edit", "patch"], ["edit", "rewrite"], ["create", "create"]])
+    // The whole record, line counts included.
+    expect(new Map(lineage.map((version) => [version.version_id, version.edit]))).toEqual(edits)
     const dossier = await ok<{ stored_by: { data: readonly { version_id: string; edit?: Edit }[] } }>(await knowledge.request(
       `/v2/entries/${created.entry.id}/dossier`, { headers: { authorization: `Bearer ${world.owner.token}` } },
     ))

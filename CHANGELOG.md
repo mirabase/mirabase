@@ -58,8 +58,8 @@ recorded".
   source dossier do not show `writer_name` to readers yet. Versions written before show `written_by: null`.
 - `PUT` and `PATCH /v2/spaces/{id}/files` take `?message=`: one line of 1 to 120 characters, trimmed, without control,
   line-separator or invisible formatting characters (bidirectional overrides, zero-width spaces, tag characters outside
-  a subdivision flag), stored as the version's message. Direction marks, the soft hyphen and subdivision flags are
-  allowed; a message that shows nothing (only fillers such as U+3164, blank Braille cells or other ignorable
+  the England, Scotland and Wales flags), stored as the version's message. Direction marks, the soft hyphen and those
+  three flags are allowed; a message that shows nothing (only fillers such as U+3164, blank Braille cells or other ignorable
   characters) is refused. A write that becomes a proposal keeps it for the approved version unless the reviewer writes one.
   `PUT` takes `?base_version_id=`, the version the writer read, which must be a version of that file (else 422);
   `If-Match` naming a version counts as the base too. The base is recorded, never enforced: when it is not the version
@@ -71,7 +71,7 @@ recorded".
   line counts, nor does a change too scattered to count within the diff budget; binary and larger files keep their
   sizes only. The previous text is read before the write takes the Space lock. The counts are stored beside the edit
   record (`provenance.edit_lines`), not in it, so an engine of the previous release still reads the record during a
-  rolling upgrade.
+  rolling upgrade. A revert that such an engine runs in that window shows the line counts of the version it restores.
 - `mira_save` on `/mcp/lean` takes `message` and `base_version_id` for kind `file`. Its reply names the new version,
   the version it replaced, the base, `+added/-removed` lines and the writer, and says plainly when the save replaced a
   version the agent had not read; `structuredContent` carries `previous_version_id`, `base_version_id`, `stale_base`,

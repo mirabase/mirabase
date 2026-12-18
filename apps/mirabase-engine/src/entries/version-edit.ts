@@ -22,7 +22,10 @@ import { z } from "zod"
  *   reverts, entry and ingest writes, and versions written before the counts were recorded. Stored beside the record,
  *   in `captures.provenance.edit_lines` (`{ added, removed }`), not in it: an engine of the previous release parses
  *   `provenance.edit` strictly (`StoredVersionEditSchema`) and would drop the whole record over keys it does not know.
- *   `editProvenance` writes the two keys and `versionEditOf` reads them back into one record.
+ *   `editProvenance` writes the two keys and `versionEditOf` reads them back into one record. Known gap, accepted: a
+ *   revert run by an engine of the previous release during a rolling upgrade copies `edit_lines` of the version it
+ *   restores (that engine does not know the key) beside its own `rewrite` record, so that revert reads with the
+ *   restored version's line counts.
  *
  * An accepted proposal carries the record of the proposed version. Import and Space fork copy provenance as stored, so
  * the record travels with the version.
