@@ -338,7 +338,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-Auch der Klon startet das veröffentlichte Image. Um die aus deinem Checkout gebaute Engine auszuführen, setze `MIRABASE_IMAGE=mirabase-engine:local` und ergänze `--build` in der `up`-Zeile; rechne je nach Rechner und Netzwerk mit 6 bis 15 Minuten für den Build. Um das Image stattdessen von Docker Hub zu holen, setze `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.4` (wie oben gezeigt) oder eine neuere Version, wenn [Docker Hub eine listet](https://hub.docker.com/r/mirabase/mirabase-engine/tags).
+Der Klon ist der Release-Tag, also lädt der Starter das veröffentlichte Image dieses Releases. Um den Code zu ändern, klone stattdessen `main` (ohne `--branch` und `--depth`). `main` nennt in der Regel ebenfalls das veröffentlichte Image des neuesten Releases; während ein neues Release veröffentlicht wird, nennt es das Image dieses Releases, bevor es existiert, und Compose baut die Engine dann aus dem Checkout. Um die aus deinem Checkout gebaute Engine zu starten, setze `MIRABASE_IMAGE=mirabase-engine:local` und ergänze `--build` in der `up`-Zeile. Der Build dauert etwa 6 bis 15 Minuten, je nach Rechner und Netzwerk, und braucht 12 GB Speicherplatz und 6 GiB Arbeitsspeicher. Um das Image stattdessen von Docker Hub zu laden, setze `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.4` (wie oben gezeigt) oder eine neuere Version, falls [Docker Hub eine listet](https://hub.docker.com/r/mirabase/mirabase-engine/tags).
 
 </details>
 

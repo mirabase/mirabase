@@ -336,7 +336,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-クローンから起動した場合も、同じ公開済みイメージが使われます。チェックアウトからビルドしたエンジンを実行するには、`MIRABASE_IMAGE=mirabase-engine:local` を設定し、`up` の行に `--build` を追加します。ビルドにはマシンとネットワークに応じて 6〜15 分ほどかかります。代わりに Docker Hub からイメージを取得するには、`MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.4`（上記のとおり）を設定するか、[Docker Hub に掲載されていれば](https://hub.docker.com/r/mirabase/mirabase-engine/tags)より新しいバージョンを設定します。
+クローンするのはリリースのタグなので、スターターはそのリリースの公開済みイメージを取得します。コードを変更するには、代わりに `main` をクローンしてください（`--branch` と `--depth` を付けません）。`main` も通常は最新リリースの公開済みイメージを指定します。ただし新しいリリースの公開中は、まだ存在しないそのリリースのイメージを指定するため、Compose はチェックアウトからエンジンをビルドします。チェックアウトからビルドしたエンジンを動かすには、`MIRABASE_IMAGE=mirabase-engine:local` を設定し、`up` の行に `--build` を付けてください。ビルドにはマシンとネットワークにより約 6〜15 分かかり、12 GB のディスクと 6 GiB のメモリが必要です。代わりに Docker Hub からイメージを取得するには、`MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.4` を設定してください（手順は上記のとおりです）。[Docker Hub に新しいバージョンがあれば](https://hub.docker.com/r/mirabase/mirabase-engine/tags)、そちらを指定してください。
 
 </details>
 

@@ -337,7 +337,7 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
-El clon también inicia la imagen publicada. Para ejecutar el motor compilado desde tu copia, define `MIRABASE_IMAGE=mirabase-engine:local` y añade `--build` a la línea `up`; calcula de 6 a 15 minutos para la compilación, según la máquina y la red. Para obtener la imagen de Docker Hub, define `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.4` (como se muestra arriba), o una versión posterior si [Docker Hub la lista](https://hub.docker.com/r/mirabase/mirabase-engine/tags).
+El clon es la etiqueta de la versión, así que el entorno inicial descarga la imagen publicada de esa versión. Para modificar el código, clona `main` en su lugar (sin `--branch` ni `--depth`). `main` también suele nombrar la imagen publicada de la última versión; mientras se publica una versión nueva, nombra la imagen de esa versión antes de que exista, y Compose compila entonces el motor desde tu copia local. Para ejecutar el motor compilado desde tu copia local, define `MIRABASE_IMAGE=mirabase-engine:local` y añade `--build` a la línea `up`. La compilación tarda unos 6 a 15 minutos, según la máquina y la red, y necesita 12 GB de disco y 6 GiB de memoria. Para descargar la imagen desde Docker Hub en su lugar, define `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.4` (como se muestra arriba), o una versión posterior si [Docker Hub la lista](https://hub.docker.com/r/mirabase/mirabase-engine/tags).
 
 </details>
 
