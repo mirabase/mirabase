@@ -40,6 +40,14 @@ Template for each release. Keep the headings in this order and leave out the emp
     section on prepaid tokens in place of the generic one.
   - `useHostedPortsForTest(ports)`: swaps the installed ports for one test and returns the function that restores
     them.
+- Console file card: it stays beside the file preview (on screens 1200px and wider; a Details button in the preview
+  shows or hides it), and its version list switches the preview's version in place. Each version names who wrote it: the
+  connection's name from `GET /v2/entries/{id}/versions` (`written_by`, where the engine records it), else the key's name
+  the dossier gives an admin, with the client and its version for an admin; otherwise "Writer not shown". No model is
+  shown, since the engine does not record one. The card also shows the file's summary, source type, creation time and
+  the reader's role, counts the memories distilled from the file by asking for them by file
+  (`GET /v2/memories?entry_id=`, "N+" when there are more), and says how processing of the current version ended
+  (searchable, nothing to search in it, or set aside) and why no facts were taken from it.
 
 ### Changed
 

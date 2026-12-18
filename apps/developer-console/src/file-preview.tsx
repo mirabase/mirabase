@@ -20,7 +20,7 @@ import {
 } from "./file-read.ts"
 import { lookup, useI18n } from "./i18n.ts"
 import { useFileHistory } from "./layers/FileHistory.tsx"
-import { historySteps, type HistoryVersion } from "./layers/file-history.ts"
+import { historySteps, writerOf, type HistoryStep, type HistoryVersion } from "./layers/file-history.ts"
 import { useLayerText } from "./layers/strings.ts"
 import { Markdown } from "./observe/Markdown.tsx"
 import type { Entry } from "./space-data.ts"
@@ -317,19 +317,21 @@ function saveBytes(bytes: Uint8Array<ArrayBuffer>, name: string): void {
   setTimeout(() => { URL.revokeObjectURL(url) }, 1000)
 }
 
-export function FilePreview({ api, entry, version, onVersion, onClose }: {
+export function FilePreview({ api, entry, version, onVersion, onClose, details }: {
   readonly api: Api
   readonly entry: Entry
   /** The version shown; the current one when absent. */
   readonly version: string | undefined
   readonly onVersion: (version: string | undefined) => void
   readonly onClose: () => void
+  /** The file's card beside the preview, and the header button that shows or hides it. */
+  readonly details?: { readonly shown: boolean; readonly toggle: () => void }
 }) {
   const { t, language } = useI18n()
   const { l } = useLayerText()
   const errorText = useErrorText()
   const transport = useMemo((): Transport => ({ baseUrl: api.baseUrl, fetch: api.fetch }), [api])
-  const history = useFileHistory(api, entry.id)
+  const history = useFileHistory(api, entry.id, true)
   const [compare, setCompare] = useState(false)
   const [note, setNote] = useState("")
   const heading = useRef<HTMLHeadingElement>(null)
@@ -347,7 +349,7 @@ export function FilePreview({ api, entry, version, onVersion, onClose }: {
   const latest = versions?.[0]?.version_id
   const selected = version ?? latest
   const previous = versions === undefined || selected === undefined ? undefined : previousVersionOf(versions, selected)
-  const changed = useMemo(() => new Map(historySteps(versions ?? []).map((step) => [step.version.version_id, step.changed] as const)), [versions])
+  const steps = useMemo(() => new Map<string, HistoryStep>(historySteps(versions ?? []).map((step) => [step.version.version_id, step] as const)), [versions])
   const pair = compare && previous !== undefined && selected !== undefined ? { from: previous, to: selected } : undefined
   const onBytes = useCallback((bytes: Uint8Array<ArrayBuffer>) => { read.current = { key: readKey, bytes } }, [readKey])
 
@@ -373,6 +375,7 @@ export function FilePreview({ api, entry, version, onVersion, onClose }: {
       <header className="editor-head preview-head">
         <h2 id={titleId} ref={heading} tabIndex={-1} aria-label={t("preview.title", { name })}>{name}</h2>
         <StateMeter state={entry.knowledge.state} />
+        {details !== undefined && <button type="button" className="chip-toggle" aria-pressed={details.shown} onClick={details.toggle}>{t("preview.details")}</button>}
         <button type="button" className="button button-small button-quiet" onClick={onClose}>{t("preview.back")}</button>
       </header>
       {entry.knowledge.state === "failed" && entry.knowledge.error !== undefined && (
@@ -389,11 +392,13 @@ export function FilePreview({ api, entry, version, onVersion, onClose }: {
                 onChange={(event) => { onVersion(event.target.value === latest ? undefined : event.target.value) }}
               >
                 {versions.map((item, index) => {
-                  const share = changed.get(item.version_id)
-                  const label = index === 0
-                    ? `${t("preview.current")} · ${formatDateTime(item.written_at, language)}`
-                    : [formatDateTime(item.written_at, language), l(`fh.op.${item.operation}` as "fh.op.create"), share === undefined ? undefined : `${share < 0.01 ? "<1" : String(Math.round(share * 100))}%`]
-                      .filter((part) => part !== undefined).join(" · ")
+                  const step = steps.get(item.version_id)
+                  const share = step?.changed
+                  const who = step === undefined ? undefined : writerOf(step) ?? l("fh.unattributed")
+                  const label = (index === 0
+                    ? [`${t("preview.current")} · ${formatDateTime(item.written_at, language)}`, who]
+                    : [formatDateTime(item.written_at, language), l(`fh.op.${item.operation}` as "fh.op.create"), share === undefined ? undefined : `${share < 0.01 ? "<1" : String(Math.round(share * 100))}%`, who])
+                    .filter((part) => part !== undefined).join(" · ")
                   return <option key={item.version_id} value={item.version_id}>{label}</option>
                 })}
               </select>

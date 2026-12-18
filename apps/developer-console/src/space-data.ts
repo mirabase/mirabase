@@ -38,14 +38,31 @@ export type Entry = {
   readonly id: string
   readonly space_id: string
   readonly title: string
+  /** `file`, `note` (ingested text), `web` (an ingested URL), `agent-conversation`; others may come. */
   readonly source_type?: string
   readonly url?: string
   readonly created_at: string
   readonly updated_at: string
+  /** A short summary of the current text, once the engine has written one (the two Entry read routes only). */
+  readonly summary?: string
+  /** The newest version; `knowledge.indexed_version_id` is the one search uses, which lags while a new one is processed. */
+  readonly latest_version_id?: string
+  /** The caller's role on this Entry's Space and what it may do here. */
+  readonly access?: { readonly role: "owner" | "editor" | "viewer"; readonly capabilities: readonly string[] }
   /** `modified_at`：现在这一版写入的时间（接口的 `file.modified_at`）。 */
   readonly file: { readonly path: string; readonly size: number; readonly media_type: string; readonly modified_at?: string } | null
   /** `error`：处理失败的原因，只在 state 是 failed 时有（接口的 `knowledge.error`）。 */
-  readonly knowledge: { readonly state: KnowledgeState; readonly parsed?: Parsed; readonly error?: { readonly code: string; readonly message: string } }
+  readonly knowledge: {
+    readonly state: KnowledgeState
+    readonly indexed_version_id?: string
+    readonly parsed?: Parsed
+    readonly error?: { readonly code: string; readonly message: string }
+  }
+}
+
+/** When a file last changed: when its current version was written, else when the Entry last changed. One time everywhere. */
+export function modifiedAtOf(entry: Pick<Entry, "file" | "updated_at">): string {
+  return entry.file?.modified_at ?? entry.updated_at
 }
 
 export type MemoryStatus = "candidate" | "confirmed" | "rejected" | "superseded"

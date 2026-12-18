@@ -6,7 +6,7 @@ import { spaceStoreOwner, useSpaces } from "../space-store.ts"
 import { ConfirmPanel, DataActionsContext, NoticeBar, ProgressNote, useCapabilities, type Notice } from "../actions.tsx"
 import { ApiError, managesTeam, SNAPSHOT_BATCH, type Api, type ListKind, type Session } from "../api.ts"
 import {
-  BoardNotice, Detail, kindLabel, LIFE_HINT, LIFE_LABEL, memoryNeighbours, StateMeter, StatusChip, useBoard, type Board, type Selection,
+  BoardNotice, cardFloats, Detail, kindLabel, LIFE_HINT, LIFE_LABEL, memoryNeighbours, StateMeter, StatusChip, useBoard, type Board, type Selection,
 } from "../board.tsx"
 import {
   PartialDeletion, permissionsFor, planDelete, runDelete, runUndo, toggleSelection,
@@ -1406,6 +1406,11 @@ export function DataView({ api, lens, session }: { readonly api: Api; readonly l
   }), [api, permissions, flow.askEntry, progress.kick, edit, preview])
   const selectedEntry = selection?.kind === "file" ? board.snapshot.entries.find((item) => item.id === selection.id) ?? selection.entry : undefined
   const previewOpen = filesLens && edition.fileReads && previewing && selection?.kind === "file"
+  // The file's card beside its preview: shown where it docks in a column of its own (1200px and wider), hidden where it
+  // would float over the text, and toggled from the preview's header either way.
+  const [cardBeside, setCardBeside] = useState(() => !cardFloats())
+  const previewDetails = useMemo(() => ({ shown: cardBeside, toggle: () => { setCardBeside((shown) => !shown) } }), [cardBeside])
+  const hideCard = useMemo(() => ({ onHide: () => { setCardBeside(false) } }), [])
   const lookup = useRecordLookup(api, board, selection, previewOpen, setSelectionState, setSelection)
   // Closing the preview returns to the row it was opened from (or, when that row is not drawn, the card's Preview button).
   const restoreFocus = useRef<string | undefined>(undefined)
@@ -1537,7 +1542,7 @@ export function DataView({ api, lens, session }: { readonly api: Api; readonly l
                     <button type="button" className="button button-small button-quiet" onClick={closePreview}>{t("preview.back")}</button>
                   </div>
                 )
-                : <FilePreview api={api} entry={selectedEntry} version={version} onVersion={setVersion} onClose={closePreview} />)}
+                : <FilePreview api={api} entry={selectedEntry} version={version} onVersion={setVersion} onClose={closePreview} details={previewDetails} />)}
               {/* Drawn from the first frame (the edition decides it, not a response): disabled until the Space is known. Mirabase
                   Cloud writes files with an API key only, so it gets one line with the next step instead. */}
               {filesLens && !previewOpen && !edition.fileWrites && (board.loading || board.denied || hasFiles(board.snapshot)) && (
@@ -1606,10 +1611,10 @@ export function DataView({ api, lens, session }: { readonly api: Api; readonly l
                 onOpen={(id) => { const memory = board.snapshot.memories.find((item) => item.id === id); setSelection({ kind: "memory", id, ...(memory === undefined ? {} : { memory }) }) }}
               />
             )}
-            {!previewOpen && (
+            {(!previewOpen || cardBeside) && (
               <Detail
-                board={board} selection={selection} onSelect={setSelection} confirm={flow.cardPanel} notify={setNotice}
-                action={<><DetailChain board={board} selection={selection} />{selection?.kind === "file" && <FileHistory api={api} entryId={selection.id} {...(preview === undefined || selectedEntry === undefined ? {} : { onOpenVersion: (versionId: string) => { openPreview(selectedEntry, versionId) } })} />}</>}
+                board={board} selection={selection} onSelect={setSelection} confirm={flow.cardPanel} notify={setNotice} {...(previewOpen ? { beside: hideCard } : {})}
+                action={<><DetailChain board={board} selection={selection} />{selection?.kind === "file" && <FileHistory api={api} entryId={selection.id} versionsReadable={edition.fileReads} {...(preview === undefined || selectedEntry === undefined ? {} : { onOpenVersion: (versionId: string) => { openPreview(selectedEntry, versionId) } })} />}</>}
                 footer={<DetailRelated api={api} board={board} selection={selection} onSelect={setSelection} />}
               />
             )}

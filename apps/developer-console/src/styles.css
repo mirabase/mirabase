@@ -851,6 +851,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 @keyframes detail-in { from { opacity: 0; transform: translateX(12px); } }
 .detail header { display: flex; align-items: center; justify-content: space-between; }
 .detail-kind { color: var(--muted); font-size: 0.75rem; }
+.detail-summary { margin: -4px 0 0; color: var(--muted); overflow-wrap: anywhere; }
 .detail-close { flex: none; }
 .detail h3 { font-size: 0.9375rem; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
 .detail h4 { margin: 4px 0 0; padding-top: 12px; border-top: 1px dashed var(--line-strong); color: var(--muted); font-size: 0.75rem; font-weight: 400; }

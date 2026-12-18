@@ -116,7 +116,11 @@ const bytes = (value: string) => new TextEncoder().encode(value)
 
 const SPACE: Space = { id: "spc_1", name: "Notes", is_default: true, access_role: "owner", created_at: "2026-11-01T00:00:00Z" }
 const STAMP = "2026-12-03T08:00:00Z"
-type Doc = { readonly id: string; readonly path: string; readonly type: string; readonly size: number; readonly state?: string; readonly error?: { code: string; message: string } }
+type Doc = {
+  readonly id: string; readonly path: string; readonly type: string; readonly size: number; readonly state?: string; readonly error?: { code: string; message: string }
+  /** More of the Entry as the engine reads it (summary, access, file.modified_at, …). */
+  readonly extra?: Readonly<Record<string, unknown>>; readonly modified?: string
+}
 const DOCS: Record<string, Doc> = {
   md: { id: "ent_md", path: "/notes/readme.md", type: "text/markdown", size: 300 },
   html: { id: "ent_html", path: "/notes/page.html", type: "text/html", size: 120 },
@@ -128,11 +132,17 @@ const DOCS: Record<string, Doc> = {
   mp3: { id: "ent_mp3", path: "/notes/talk.mp3", type: "audio/mpeg", size: 4096 },
   mp4: { id: "ent_mp4", path: "/notes/clip.mp4", type: "video/mp4", size: 4096 },
   docx: { id: "ent_docx", path: "/notes/plan.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 4096, state: "readable" },
+  report: {
+    id: "ent_report", path: "/notes/report.txt", type: "text/plain", size: 900, modified: "2026-12-02T09:30:00Z",
+    extra: { created_at: "2026-11-20T10:00:00Z", updated_at: "2026-12-05T11:00:00Z", summary: "Quarterly numbers, by region.", source_type: "file", access: { role: "editor", capabilities: [] } },
+  },
   bad: { id: "ent_bad", path: "/notes/broken.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 4096, state: "failed", error: { code: "parse_failed", message: "could not parse" } },
 }
 const entryOf = (doc: Doc) => ({
   id: doc.id, space_id: SPACE.id, title: doc.path.split("/").at(-1), created_at: STAMP, updated_at: STAMP,
-  file: { path: doc.path, size: doc.size, media_type: doc.type }, knowledge: { state: doc.state ?? "indexed", ...(doc.error === undefined ? {} : { error: doc.error }) },
+  file: { path: doc.path, size: doc.size, media_type: doc.type, ...(doc.modified === undefined ? {} : { modified_at: doc.modified }) },
+  knowledge: { state: doc.state ?? "indexed", ...(doc.error === undefined ? {} : { error: doc.error }) },
+  ...doc.extra,
 })
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } })
@@ -405,6 +415,21 @@ test("Versions: picking the old one reads it by version; Compare reads the diff 
   assert.equal(button(host, "Compare with previous").getAttribute("aria-pressed"), "true")
 })
 
+test("Versions name who wrote them: the connection from the version list, joined to the dossier; the writer is not invented", async () => {
+  const listed = [
+    { ...VERSIONS[0], written_by: { writer_name: "Claude", client_name: "claude-code", client_version: "2.3.1" } },
+    { ...VERSIONS[1], written_by: null },
+  ]
+  const { api, calls } = backend((url) => url.pathname.endsWith("/versions") ? json({ data: listed }) : contentOf(url, "text/plain", "x"), { dossier: true })
+  const host = await showFile(DOCS.html as Doc, api)
+  await until("versions", () => host.querySelector("select") !== null)
+  const options = [...(host.querySelector("select") as unknown as HTMLSelectElement).options].map((item) => item.textContent ?? "")
+  assert.match(options[0] ?? "", /^Current · .+ · Claude · claude-code 2\.3\.1$/u)
+  assert.match(options[1] ?? "", /Created · Writer not shown$/u)
+  assert.ok(calls.some((call) => call.path.endsWith("/dossier")))
+  assert.ok(calls.some((call) => call.path.endsWith("/versions")), "the version list is read beside the dossier for its writers")
+})
+
 test("A diff of identical versions, and one that is too large, say so", async () => {
   for (const [answer, expected] of [[{ identical: true }, /identical to the previous/u], [{ identical: false, diff_omitted: "too_large" }, /too large to compare/u]] as const) {
     const { api } = backend((url) => url.pathname.endsWith("/diff") ? json(answer) : contentOf(url, "text/plain", "x"), { dossier: true })
@@ -434,7 +459,7 @@ test("Files page: the Preview button opens it in place of the list and writes pr
   assert.ok(host.querySelector(".detail"))
   await click(button(host, "Preview"))
   await until("preview", () => host.querySelector(".preview .md") !== null)
-  assert.equal(host.querySelector(".detail"), null, "the card does not cover the text")
+  assert.ok(host.querySelector(".split > .detail"), "the card stays beside the text")
   assert.equal(host.querySelector("table"), null, "the list is replaced")
   assert.equal(new URLSearchParams(location.search).get("preview"), "1")
   assert.equal(new URLSearchParams(location.search).get("select"), "file:ent_md")
@@ -474,6 +499,115 @@ test("Files page: a link with preview and version opens that version; closing dr
   assert.equal((host.querySelector(".preview select") as unknown as HTMLSelectElement | null)?.value, "ver_old")
   await click(button(host, "Back to files"))
   assert.equal(new URLSearchParams(location.search).get("version"), null)
+})
+
+test("Files page: each version in the card says who wrote it without being opened", async () => {
+  const listed = [{ ...VERSIONS[0], written_by: { writer_name: "Cursor" } }, { ...VERSIONS[1], written_by: null }]
+  const { api } = backend((url) => url.pathname.endsWith("/versions") ? json({ data: listed }) : undefined, { dossier: true })
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
+  await click(FILE_ROW(host, "ent_md"))
+  await until("writers", () => host.querySelectorAll(".fh-by").length === 2)
+  assert.deepEqual([...host.querySelectorAll(".fh-by")].map((item) => item.textContent), ["Written by Cursor", "Writer not shown"])
+  assert.equal([...host.querySelectorAll(".fh-by")].every((item) => item.closest("[hidden]") === null), true, "shown, not folded away")
+})
+
+// ---- the card: what the file is, one modification time, its memories asked by file, and how processing ended ----
+
+const memoryOf = (id: string, entryId: string) => ({ id, entry_id: entryId, kind: "fact", status: "confirmed", text: `memory ${id}`, pinned: false, created_at: STAMP, updated_at: STAMP })
+
+test("The card names the file's summary, source, creation, one modification time and the reader's role", async () => {
+  const { api } = backend()
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("rows", () => host.querySelector('tr[data-entry-id="ent_report"]') !== null)
+  await click(FILE_ROW(host, "ent_report"))
+  const card = host.querySelector(".detail") as Element
+  assert.equal(card.querySelector(".detail-summary")?.textContent, "Quarterly numbers, by region.")
+  const facts = Object.fromEntries([...card.querySelectorAll("dt")].map((term) => [term.textContent, term.nextElementSibling?.textContent ?? ""]))
+  assert.equal(facts["Source type"], "File")
+  assert.equal(facts["Your role"], "Space editor")
+  const { formatDateTime } = await server.ssrLoadModule("/src/ui.tsx") as typeof import("./ui.tsx")
+  assert.equal(facts.Created, formatDateTime("2026-11-20T10:00:00Z", "en"))
+  // Modified is when the current version was written (file.modified_at), as in the list, not the Entry's updated_at.
+  assert.equal(facts.Modified, formatDateTime("2026-12-02T09:30:00Z", "en"))
+  assert.notEqual(formatDateTime("2026-12-02T09:30:00Z", "en"), formatDateTime("2026-12-05T11:00:00Z", "en"))
+})
+
+test("The card counts the file's memories by asking for them by file, not from the memories loaded for the Space", async () => {
+  const { api, calls } = backend((url) => url.pathname === "/v2/memories" && url.searchParams.get("entry_id") === "ent_md"
+    ? json({ data: [memoryOf("mem_1", "ent_md"), memoryOf("mem_2", "ent_md")], next_cursor: "c2" })
+    : undefined)
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
+  await click(FILE_ROW(host, "ent_md"))
+  await until("count", () => text(host.querySelector(".detail") as Element).includes("Memories extracted (2+)"))
+  // Each memory's text follows its life mark.
+  const listed = [...host.querySelectorAll(".detail .detail-list button")]
+  assert.deepEqual(listed.map((item) => item.lastChild?.textContent), ["memory mem_1", "memory mem_2"])
+  assert.ok(calls.some((call) => call.path === "/v2/memories" && call.search.includes("entry_id=ent_md")))
+  await click(listed[1] as Element)
+  await until("memory card", () => text(host.querySelector(".detail") as Element).includes("memory mem_2"))
+  assert.equal(new URLSearchParams(location.search).get("select"), "memory:mem_2")
+})
+
+test("The card says how processing of the current version ended, and why no facts were taken from it", async () => {
+  const { api } = backend((url) => url.pathname.endsWith("/processing")
+    ? json({ entry_id: "ent_md", version_id: "ver_new", status: "no_recallable_content", knowledge_state: "indexed", memory: { state: "skipped", reason: "memory_excluded" } })
+    : undefined)
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
+  await click(FILE_ROW(host, "ent_md"))
+  await until("result", () => text(host.querySelector(".detail") as Element).includes("Result: Done, with nothing to search in it"))
+  assert.match(text(host.querySelector(".detail") as Element), /Fact extraction skipped: excluded from memory by the writer/u)
+})
+
+// ---- the card beside the preview ----
+
+test("Files page: the preview keeps the card beside it, without its Preview button; Details hides and shows it; its View switches the version in place", async () => {
+  const { api, calls } = backend((url) => contentOf(url, "text/markdown", `# at ${url.searchParams.get("version") ?? "current"}\n`), { dossier: true })
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
+  await click(FILE_ROW(host, "ent_md"))
+  await click(button(host, "Preview"))
+  await until("preview", () => host.querySelector(".preview .md") !== null)
+  const card = host.querySelector(".split > .detail")
+  assert.ok(card, "the card stays, beside the preview")
+  assert.ok([...card.querySelectorAll("code")].some((item) => item.textContent === "ent_md"))
+  assert.equal([...card.querySelectorAll("button")].some((item) => item.textContent === "Preview"), false, "no Preview button on the card of the file previewed")
+  assert.equal(focused()?.tagName, "H2", "the preview's heading has focus, not the card's")
+  assert.equal(button(host, "Details").getAttribute("aria-pressed"), "true")
+
+  await until("history", () => card.querySelectorAll(".fh-steps li").length === 2)
+  const views = [...card.querySelectorAll(".fh-steps button")].filter((item) => item.textContent === "View")
+  await click(views[1] as Element)
+  await until("old version", () => calls.some((call) => call.search.includes("version=ver_old") && call.search.includes("view=raw")))
+  assert.equal((host.querySelector(".preview select") as unknown as HTMLSelectElement).value, "ver_old")
+  assert.ok(host.querySelector(".preview"), "still the preview")
+
+  await click(button(host, "Details"))
+  assert.equal(host.querySelector(".detail"), null)
+  assert.equal(button(host, "Details").getAttribute("aria-pressed"), "false")
+  await click(button(host, "Details"))
+  assert.ok(host.querySelector(".detail"))
+  await click(button(host.querySelector(".detail") as HTMLElement, "Close"))
+  assert.equal(host.querySelector(".detail"), null, "the card's close hides it")
+  assert.ok(host.querySelector(".preview"), "and leaves the preview open")
+  assert.equal(new URLSearchParams(location.search).get("select"), "file:ent_md")
+})
+
+test("Files page: Esc with the card beside the preview closes only the preview, and the card stays", async () => {
+  const { api } = backend((url) => contentOf(url, "text/markdown", "# Hello\n"), { dossier: true })
+  const host = await mount("en", pages.DataView, { api, lens: "files" })
+  await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
+  await click(FILE_ROW(host, "ent_md"))
+  await click(button(host, "Preview"))
+  await until("preview", () => host.querySelector(".preview .md") !== null)
+  const inCard = host.querySelector(".detail button") as unknown as HTMLElement
+  await act(async () => { inCard.focus() })
+  await key(inCard, "Escape")
+  await until("closed", () => host.querySelector(".preview") === null)
+  assert.ok(host.querySelector(".detail"))
+  assert.equal(new URLSearchParams(location.search).get("select"), "file:ent_md")
 })
 
 test("Files page: the card's version list has a View button that opens that version", async () => {
