@@ -224,7 +224,7 @@ class Mirabase:
         ``wait_seconds`` holds the call up to that many seconds until search finds what was stored, so a ``recall``
         right after it can use it: for a sentence the SDK polls the memory's processing (``entries.wait_until``), and
         a memory is found once it is indexed, usually a few seconds after the write; for messages it is the service's
-        ``Prefer: wait`` (at most 10). The write is committed either way; a sentence's result then has
+        ``Prefer: wait`` (whole seconds, at most 10). The write is committed either way; a sentence's result then has
         ``searchable``, ``False`` when the time ran out."""
         space = one_space(space, space_id)
         return _simple.remember(

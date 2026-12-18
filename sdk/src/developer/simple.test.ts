@@ -152,6 +152,11 @@ describe("remember with waitSeconds", () => {
     await mb.remember([{ role: "user", content: "hi" }], { waitSeconds: 10, waitForMemoriesSeconds: 20 });
     expect(server.to("POST", INGEST)[1]?.headers.prefer).toBe("wait=20; for=memories");
   });
+
+  test("for messages it is sent as the whole seconds, up to 10, that Prefer: wait accepts", async () => {
+    for (const waitSeconds of [30, 2.5, 0, -1]) await mb.remember([{ role: "user", content: "hi" }], { waitSeconds });
+    expect(server.to("POST", INGEST).map((request) => request.headers.prefer)).toEqual(["wait=10", "wait=3", "wait=0", "wait=0"]);
+  });
 });
 
 describe("recall", () => {

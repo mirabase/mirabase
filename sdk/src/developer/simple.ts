@@ -34,8 +34,9 @@ export interface RememberOptions extends SpaceOption {
   /**
    * Hold the call up to this many seconds until search finds what was stored, so a `recall` right after it can use
    * it. For one sentence the SDK polls the memory's processing (`mb.entries.waitUntil`); a memory is found by `recall`
-   * once it is indexed, usually a few seconds after the write. For messages it is the service's `Prefer: wait`, at
-   * most 10. The write is committed either way: running out of time only means `searchable` is false.
+   * once it is indexed, usually a few seconds after the write. For messages it is the service's `Prefer: wait`, in
+   * whole seconds and at most 10. The write is committed either way: running out of time only means `searchable` is
+   * false.
    */
   readonly waitSeconds?: number | undefined;
 }
@@ -94,6 +95,17 @@ const RECALL_BUDGET_TOKENS = 2500;
 const QUERY_MAX = 1000;
 /** The first poll of a memory's processing after this long; later polls back off (`pollProcessing`). */
 const REMEMBER_POLL_MS = 500;
+/** The longest `Prefer: wait` the service accepts on a conversation write without `for=memories`. */
+const PREFER_WAIT_MAX_SECONDS = 10;
+
+/**
+ * `waitSeconds` as the service's `Prefer: wait`, which takes whole seconds up to 10 and answers 400 to anything else:
+ * rounded up, and capped, so the value a sentence accepts does not refuse the write of messages.
+ */
+function preferWaitSeconds(waitSeconds: number): number {
+  if (!(waitSeconds > 0)) return 0;
+  return waitSeconds >= PREFER_WAIT_MAX_SECONDS ? PREFER_WAIT_MAX_SECONDS : Math.ceil(waitSeconds);
+}
 
 export async function remember(
   backend: Backend,
@@ -124,7 +136,7 @@ export async function remember(
     ...request,
     sessionId: session,
     redactSecrets: redactSecrets ?? true,
-    ...defined({ space, waitForMemoriesSeconds, waitSeconds }),
+    ...defined({ space, waitForMemoriesSeconds, waitSeconds: waitSeconds === undefined ? undefined : preferWaitSeconds(waitSeconds) }),
   };
   const receipt = await backend.conversations.add(input, add);
   return { kind: "conversation", id: receipt.entry_id, sessionId: session, receipt };
@@ -140,7 +152,7 @@ async function searchableWithin(backend: Backend, entryId: string, waitSeconds: 
     const status = await backend.entries.waitUntil(entryId, {
       ...defined({ signal: request.signal, timeoutMs: request.timeoutMs, maxRetries: request.maxRetries, onResponse: request.onResponse }),
       until: "searchable",
-      waitTimeoutMs: Math.max(0, waitSeconds) * 1000,
+      waitTimeoutMs: waitSeconds > 0 ? waitSeconds * 1000 : 0,
       pollIntervalMs: REMEMBER_POLL_MS,
     });
     return status.stage !== "failed";

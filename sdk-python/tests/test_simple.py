@@ -142,6 +142,14 @@ class Simple(unittest.TestCase):
         self.mb.remember([{"role": "user", "content": "hi"}], wait_seconds=10, wait_for_memories=20)
         self.assertEqual(self.server.to("POST", INGEST)[1].headers.get("Prefer"), "wait=20; for=memories")
 
+    def test_wait_seconds_on_messages_is_sent_as_the_whole_seconds_up_to_10_that_prefer_wait_accepts(self) -> None:
+        for wait_seconds in (30, 2.5, 0, -1):
+            self.mb.remember([{"role": "user", "content": "hi"}], wait_seconds=wait_seconds)
+        self.assertEqual(
+            [request.headers.get("Prefer") for request in self.server.to("POST", INGEST)],
+            ["wait=10", "wait=3", "wait=0", "wait=0"],
+        )
+
     def test_the_async_client_passes_wait_seconds(self) -> None:
         processing = "/v2/entries/ent_mem/processing"
         self.server.queue("POST", MEMORIES, {"status": 201, "json": {**MEMORY, "entry_id": "ent_mem"}})

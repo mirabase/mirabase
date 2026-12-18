@@ -6,6 +6,7 @@ Each is one request to an operation that also has a full method (``memories.crea
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal, Sequence, TypedDict
@@ -23,6 +24,16 @@ _RECALL_BUDGET_TOKENS = 2500
 _QUERY_MAX = 1000
 # The first poll of a memory's processing after this many seconds; later polls back off (``_poll_processing``).
 _REMEMBER_POLL_SECONDS = 0.5
+# The longest ``Prefer: wait`` the service accepts on a conversation write without ``for=memories``.
+_PREFER_WAIT_MAX_SECONDS = 10
+
+
+def _prefer_wait_seconds(wait_seconds: float) -> int:
+    """``wait_seconds`` as the service's ``Prefer: wait``, which takes whole seconds up to 10 and answers 400 to
+    anything else: rounded up, and capped, so the value a sentence accepts does not refuse the write of messages."""
+    if not wait_seconds > 0:
+        return 0
+    return _PREFER_WAIT_MAX_SECONDS if wait_seconds >= _PREFER_WAIT_MAX_SECONDS else math.ceil(wait_seconds)
 
 
 class Remembered(TypedDict, total=False):
@@ -97,7 +108,7 @@ def remember(
         session_id=session,
         space=space,
         redact_secrets=redact_secrets,
-        wait=None if wait_seconds is None else int(wait_seconds),
+        wait=None if wait_seconds is None else _prefer_wait_seconds(wait_seconds),
         wait_for_memories=wait_for_memories,
         idempotency_key=idempotency_key,
         options=options,
@@ -114,7 +125,7 @@ def _searchable_within(mb: "Mirabase", entry_id: str, wait_seconds: float, optio
     )
     try:
         status = mb.entries.wait_until(
-            entry_id, until="searchable", timeout=max(0.0, wait_seconds), poll_interval=_REMEMBER_POLL_SECONDS,
+            entry_id, until="searchable", timeout=wait_seconds if wait_seconds > 0 else 0.0, poll_interval=_REMEMBER_POLL_SECONDS,
             options=read,
         )
     except MirabaseError as error:

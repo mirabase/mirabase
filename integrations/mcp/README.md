@@ -169,7 +169,7 @@ console.log(signIn.connector.claude);                  // the steps for a custom
 Notes:
 
 - A web page can link `vscode:` and `cursor://` URLs directly, and this package generates those. GitHub Markdown does
-  not render `vscode:` links, so [docs/mcp.md](../../docs/mcp.md#connect-a-client) and the console link VS Code's
+  not render `vscode:` links, so [docs/mcp.md](../../docs/mcp.md#pick-your-ai-tool) and the console link VS Code's
   redirect page instead, `https://insiders.vscode.dev/redirect/mcp/install?name=mirabase&config=<URL-encoded JSON>`,
   which opens the same install in VS Code. That page is not described in VS Code's docs, so this package does not
   generate it.

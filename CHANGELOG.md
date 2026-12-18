@@ -73,8 +73,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `remember` in the TypeScript and Python SDKs takes `waitSeconds` (`wait_seconds`): it holds the call until search
   finds what was stored, so the quick start's `recall` right after it returns the new memory. For one sentence the SDK
   polls the memory's processing (a memory is found once it is indexed, usually a few seconds after the write);
-  for messages it is the service's `Prefer: wait`. The write is committed either way; a sentence's result has
-  `searchable`, false when the time ran out. Without the option nothing changes. The SDK quick starts use it.
+  for messages it is the service's `Prefer: wait`, rounded up to whole seconds and capped at 10. The write is
+  committed either way; a sentence's result has `searchable`, false when the time ran out. Without the option nothing changes. The SDK quick starts use it.
 
 ### Changed
 
