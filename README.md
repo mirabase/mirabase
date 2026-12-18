@@ -761,7 +761,7 @@ All four deployment options use the same image and migrations, differing only in
 | macOS, Apple silicon and Intel | Yes | Docker Desktop, OrbStack or Colima. The CLI installs with Homebrew or npm and is built for both. Maintainers run the starter and Compose on Apple silicon |
 | Linux x86-64 and arm64 | Yes | Signed multi-arch engine images (amd64 and arm64) with an SBOM. CI runs the quickstart on x86-64 for every change, and on both x86-64 and arm64 for every release |
 | Windows 11 | Through WSL 2 | Supported via WSL 2 with Docker Desktop integration (or PowerShell for the starter stack: [docs/configuration.md](docs/configuration.md#windows-without-wsl)) |
-| Kubernetes 1.28 or later | Helm chart | Official Helm chart, CI-verified on a live Kubernetes cluster on every release |
+| Kubernetes 1.28 or later | Helm chart | Official Helm chart, published as an OCI artifact with every release. On every chart change, CI installs it on a Kubernetes cluster, opens a tenant, writes, searches and upgrades, and validates the manifests against the Kubernetes 1.28 schemas. The maintainers have also run it on a live cluster |
 
 </details>
 

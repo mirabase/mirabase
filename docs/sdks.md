@@ -75,7 +75,7 @@ Install it one of these ways:
 - Go 1.27.3 or newer: `go install github.com/mirabase/mirabase/clients/mirabase-cli/cmd/mirabase@latest`. It installs the newest version the release workflow has tagged (tags named clients/mirabase-cli/vX.Y.Z, so `@vX.Y.Z` pins one), or the newest commit of `main` before the first such tag.
 - From a checkout of this repository: `cd clients/mirabase-cli && go build -o bin/mirabase ./cmd/mirabase`.
 
-There is no Windows build; on Windows, `npx @mirabase/mcp install` connects agent hosts, and the SDKs work.
+On Windows, the CLI runs in WSL 2 (the Linux build); `npx @mirabase/mcp install` connects agent hosts, and the SDKs work natively.
 
 It reads `MIRABASE_API_KEY` (required, except for `connect` and `completion`), `MIRABASE_API_URL` (Mirabase Cloud unless set), `MIRABASE_SPACE` and `MIRABASE_STATE_DIR`. With the engine's address and key loaded as above, sync a directory with the `default` Space. `sync` needs nothing else: it pulls the Space, then watches the directory and pushes your changes (`--once` stops after the first pass). The directory is the root (`/`) of the Space: `~/mirabase/a/b.md` is `/a/b.md`, for `sync` and for a mount. It pushes to a branch, which it opens unless you pass `--branch`; the changes reach main when you merge that branch (below). Until then, reads and search on main, `context` and `answer` do not see them:
 
@@ -83,7 +83,7 @@ It reads `MIRABASE_API_KEY` (required, except for `connect` and `completion`), `
 mirabase sync ~/mirabase --space default
 ```
 
-A mount needs FUSE: fuse3 (`fusermount3`) on Linux, macFUSE on macOS. FUSE-T is not supported, and mounting has not been tested on macOS yet. Like `sync`, it works on a branch:
+A mount uses FUSE: fuse3 (`fusermount3`) on Linux, macFUSE on macOS (FUSE-T is not supported). Like `sync`, it works on a branch:
 
 ```bash
 mirabase branch list --space default

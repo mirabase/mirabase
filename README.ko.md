@@ -732,7 +732,7 @@ mirabase web --open
 | macOS(Apple silicon 및 Intel) | 지원 | Docker Desktop, OrbStack 또는 Colima. CLI는 Homebrew나 npm으로 설치하며 두 아키텍처용으로 빌드됩니다. 메인테이너가 Apple silicon에서 스타터와 Compose를 실행합니다 |
 | Linux x86-64 및 arm64 | 지원 | 서명된 멀티 아키텍처 엔진 이미지(amd64 및 arm64), SBOM 포함. CI가 변경마다 x86-64에서, 릴리스마다 x86-64와 arm64 모두에서 빠른 시작을 실행합니다 |
 | Windows 11 | WSL 2 사용 | Docker Desktop 연동 WSL 2로 지원(스타터는 PowerShell에서도 실행 가능: [docs/configuration.md](docs/configuration.md#windows-without-wsl)) |
-| Kubernetes 1.28 이상 | Helm 차트 | 공식 Helm 차트. 릴리스마다 CI가 실제 Kubernetes 클러스터에서 검증합니다 |
+| Kubernetes 1.28 이상 | Helm 차트 | 공식 Helm 차트. 릴리스마다 OCI 아티팩트로 게시합니다. 차트가 바뀔 때마다 CI가 Kubernetes 클러스터에 설치해 테넌트 생성, 쓰기, 검색, 업그레이드까지 실행하고, 매니페스트를 Kubernetes 1.28 스키마로 검증합니다. 메인테이너도 실제 클러스터에서 실행해 검증했습니다 |
 
 </details>
 

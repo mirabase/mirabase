@@ -735,7 +735,7 @@ Les quatre options utilisent la même image et les mêmes migrations ; elles dif
 | macOS, Apple Silicon et Intel | Oui | Docker Desktop, OrbStack ou Colima. La CLI s'installe avec Homebrew ou npm et est compilée pour les deux architectures. Les mainteneurs exécutent le starter et Compose sur Apple Silicon |
 | Linux x86-64 et arm64 | Oui | Images multi-architectures du moteur signées (amd64 et arm64), avec SBOM. La CI exécute le démarrage rapide sur x86-64 à chaque modification, et sur x86-64 et arm64 à chaque version |
 | Windows 11 | Via WSL 2 | Pris en charge via WSL 2 avec l'intégration Docker Desktop (ou PowerShell pour le starter : [docs/configuration.md](docs/configuration.md#windows-without-wsl)) |
-| Kubernetes 1.28 ou ultérieur | Chart Helm | Chart Helm officiel, vérifié par la CI sur un cluster Kubernetes réel à chaque version |
+| Kubernetes 1.28 ou ultérieur | Chart Helm | Chart Helm officiel, publié comme artefact OCI à chaque version. À chaque modification du chart, la CI l'installe sur un cluster Kubernetes, ouvre un tenant, écrit, recherche et le met à jour, et valide les manifestes avec les schémas de Kubernetes 1.28. Les mainteneurs l'ont aussi fait tourner sur un cluster réel |
 
 </details>
 

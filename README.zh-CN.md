@@ -748,7 +748,7 @@ mirabase web --open
 | macOS（Apple Silicon 与 Intel） | 支持 | Docker Desktop、OrbStack 或 Colima。CLI 可通过 Homebrew 或 npm 安装，两种架构均有构建。维护者在 Apple Silicon 上运行入门环境与 Compose |
 | Linux x86-64 与 arm64 | 支持 | 带签名的多架构引擎镜像（amd64 与 arm64），附 SBOM。CI 在每次变更时于 x86-64 上运行快速开始，每次发布时在 x86-64 与 arm64 上都运行 |
 | Windows 11 | 通过 WSL 2 | 通过 WSL 2 配合 Docker Desktop 集成提供支持（入门环境也可在 PowerShell 中运行：[docs/configuration.md](docs/configuration.md#windows-without-wsl)） |
-| Kubernetes 1.28 及以上 | Helm chart | 官方 Helm chart，每次发布均由 CI 在真实运行的 Kubernetes 集群上验证 |
+| Kubernetes 1.28 及以上 | Helm chart | 官方 Helm chart，随每个版本以 OCI 制品发布。chart 每次改动，CI 都会把它安装到 Kubernetes 集群上，开通租户、写入、检索并升级，同时按 Kubernetes 1.28 的结构定义校验清单。维护者也已在真实的 Kubernetes 集群上运行过 |
 
 </details>
 
