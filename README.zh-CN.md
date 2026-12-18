@@ -286,7 +286,7 @@ codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGEN
 
 - 使用安装脚本需要 `curl` 和 `tar`，从克隆的仓库启动则需要 Git
 - Docker Engine 20.10 及以上、Compose 2.24 及以上（macOS 可用 Docker Desktop、OrbStack 或 Colima，Linux 请安装 `docker-ce` 和 `docker-compose-plugin`），为 Docker 分配 6 GiB 内存，并留出 12 GB 可用磁盘
-- 兼容 Bash 的 shell（Windows 请使用集成 Docker Desktop 的 WSL 2，并在 WSL 内用 WSL 自带的 `git` 克隆，见[需要准备什么](docs/self-hosting.md#what-you-need)，尚未实测）。不用 WSL 时，入门环境也可以在 PowerShell 中运行，但本 README 中的 `git clone`、`eval` 和 `curl` 命令是 Bash 写法，对应的 PowerShell 命令见[不用 WSL 的 Windows](docs/configuration.md#windows-without-wsl)
+- 兼容 Bash 的 shell（Windows 请使用集成 Docker Desktop 的 WSL 2，并在 WSL 内用 WSL 自带的 `git` 克隆，见[需要准备什么](docs/self-hosting.md#what-you-need)）。不用 WSL 时，入门环境也可以在 PowerShell 中运行，但本 README 中的 `git clone`、`eval` 和 `curl` 命令是 Bash 写法，对应的 PowerShell 命令见[不用 WSL 的 Windows](docs/configuration.md#windows-without-wsl)
 - 执行 [docs/mcp.md](docs/mcp.md) 中密钥命令所需的 `jq`
 - 运行时无需模型 API 密钥，也无需在本地安装 Node.js：入门环境在 Docker 中运行，自带一个本地小型嵌入模型，因此文件、版本和检索立即可用。回答问题和提取记忆需要一个由你选定的语言模型（见上方提示）。[在代码中使用](#在代码中使用)一节的示例需要 Node.js 24 和 pnpm，或 Python、Go。完整清单见[需要准备什么](docs/self-hosting.md#what-you-need)，`./scripts/self-host.sh doctor --starter` 会逐项检查
 

@@ -92,7 +92,7 @@ It can try: text in a file, a saved page or a conversation can contain instructi
 
 ### How does Mirabase score on benchmarks?
 
-[Benchmarks](benchmarks.md) has the published numbers with their settings and caveats: answer accuracy on a long-conversation memory benchmark, and the input tokens a compiled context uses compared with putting the whole conversation in the prompt. They are earlier measurements; [Measuring quality](measuring.md) has the rules new runs follow.
+[Benchmarks](benchmarks.md) has the published numbers with their settings and caveats: answer accuracy on a long-conversation memory benchmark, and the input tokens a compiled context uses compared with putting the whole conversation in the prompt. [Measuring quality](measuring.md) has the rules new runs follow.
 
 ### Is Mirabase production-ready?
 
