@@ -747,9 +747,10 @@ namespace MirabaseDev {
       @query memory_exclude?: boolean,
 
       /**
-       * Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. A write
-       * that becomes a proposal keeps it for the approved version, unless the reviewer writes one. Main only: with
-       * `branch` it returns 422.
+       * Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. Stored
+       * normalized (NFC, each run of spaces one space, trimmed); invisible characters only where the text needs them,
+       * else 422. A write that becomes a proposal keeps it for the approved version, unless the reviewer writes one.
+       * Main only: with `branch` it returns 422.
        */
       @query @minLength(1) @maxLength(120) message?: string,
 
@@ -789,9 +790,10 @@ namespace MirabaseDev {
       @query @minLength(1) @maxLength(256) session_id?: string,
 
       /**
-       * Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. A write
-       * that becomes a proposal keeps it for the approved version, unless the reviewer writes one. Main only: with
-       * `branch` it returns 422.
+       * Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. Stored
+       * normalized (NFC, each run of spaces one space, trimmed); invisible characters only where the text needs them,
+       * else 422. A write that becomes a proposal keeps it for the approved version, unless the reviewer writes one.
+       * Main only: with `branch` it returns 422.
        */
       @query @minLength(1) @maxLength(120) message?: string,
       @body body: DevFilePatchRequest,

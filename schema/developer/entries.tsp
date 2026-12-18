@@ -745,7 +745,11 @@ namespace MirabaseDev {
   }
 
   model DevUpdateVersionMessageRequest {
-    /** The version's new message, at most 120 characters. */
+    /**
+     * The version's new message: one line of 1 to 120 characters. Stored normalized (NFC, each run of spaces one space,
+     * trimmed); invisible characters only where the text needs them, else 422.
+     */
+    @minLength(1)
     @maxLength(120)
     message: string;
   }

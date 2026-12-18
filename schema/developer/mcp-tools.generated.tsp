@@ -1682,7 +1682,7 @@ namespace MirabaseDev {
             maximum: 365,
           },
           message: #{
-            description: "merge: recorded on each written version.",
+            description: "merge: one line, at most 120 characters, recorded on each written version.",
             type: "string",
           },
           paths: #{
@@ -1783,7 +1783,7 @@ namespace MirabaseDev {
             description: "approve, reject or withdraw.",
           },
           message: #{
-            description: "approve: recorded on new version.",
+            description: "approve: one line, at most 120 characters, recorded on new version.",
             type: "string",
           },
           idempotency_key: #{

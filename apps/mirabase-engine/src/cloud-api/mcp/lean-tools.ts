@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { hasCapability, type AuthContext, type Capability } from "../../access/auth/index.js"
 import { RetrievalFilterSchema, MetadataSchema } from "../../entries/entry-metadata.js"
-import { VERSION_MESSAGE_MAX_CHARS, versionMessageProblem } from "../../entries/version-writer.js"
+import { VersionMessageArgumentSchema } from "../../entries/version-writer.js"
 import { AGENT_NOTE_SESSION_PREFIX } from "../conversation-batch.js"
 import type { CloudApiLanes } from "../lanes.js"
 import {
@@ -391,15 +391,9 @@ const SAVE = z.object({
   wait: z.enum(["searchable", "processed"]).optional().describe("Hold the reply up to 10 seconds until the content is searchable, or fully processed. The save is committed either way."),
   if_match: z.string().min(1).max(256).optional().describe("For kind file: version_id from mira_read; replaces only that version (else 412)."),
   base_version_id: z.string().min(1).max(128).optional().describe("For kind file, instead of if_match: the version_id you read. Not enforced; the reply flags a newer file."),
-  // Checked by the server's own rule (`versionMessageProblem`: length in code points, invisible characters only inside
-  // emoji sequences and words), so a message the server would refuse is refused here; `maxLength` counts code points too.
-  message: z.string().min(1)
-    .superRefine((value, ctx) => {
-      const problem = versionMessageProblem(value.trim())
-      if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem })
-    })
-    .meta({ maxLength: VERSION_MESSAGE_MAX_CHARS })
-    .optional().describe("For kind file: why, one line, kept with the version."),
+  // Checked by the server's own rule (`versionMessageProblem`, on the normalized text), so a message the server would
+  // refuse is refused here.
+  message: VersionMessageArgumentSchema.optional().describe("For kind file: why, one line, kept with the version."),
 }).strict()
 
 /** `if_match` as an If-Match header: an etag as given (quoted, weak or `*`), a bare version id quoted. */

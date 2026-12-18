@@ -56,15 +56,24 @@ recorded".
   `written_by`: `writer_name` and an OAuth or delegation `connection_id` for anyone who reads the Space; `key_id`,
   `client`, `client_name` and `client_version` for a tenant admin only, by the request log's rule. Lineage and the
   source dossier do not show `writer_name` to readers yet. Versions written before show `written_by: null`.
-- `PUT` and `PATCH /v2/spaces/{id}/files` take `?message=`: one line of 1 to 120 characters, trimmed, without control or
-  line-separator characters, stored as the version's message. Invisible characters (format and default-ignorable
-  characters, variation selectors, tag characters, skin tones and the keycap mark) are refused except where text needs
-  them: a zero-width joiner between two emoji, one VS15 or VS16 right after a character with an emoji or text
-  presentation, a zero-width non-joiner or soft hyphen between two letters, a skin tone after an emoji that takes one,
-  a keycap (digit, `#` or `*`, VS16, U+20E3), the England, Scotland and Wales flags, and at most two direction marks
-  (LRM, RLM, ALM) in all. A message that shows nothing once those are left aside (only white space, blank Braille cells
-  or such characters) is refused. `mira_save` checks `message` by the same rule before it writes. A write that becomes
-  a proposal keeps it for the approved version unless the reviewer writes one.
+- `PUT` and `PATCH /v2/spaces/{id}/files` take `?message=`, stored as the version's message. A version message must not
+  carry text or instructions that a person reading it cannot see but a model can read, so it is normalized, then
+  checked, and the normalized text is stored: NFC, and every run of space characters (the no-break, thin, hair, em,
+  ideographic and Ogham spaces and the others, and the blank Braille cell U+2800, anywhere in the text) becomes one
+  plain space, then the ends are trimmed. What remains must be one line of 1 to 120 characters, without control or
+  line-separator characters, private use, unassigned or noncharacter code points, or U+FFFC and U+FFFD, and must not
+  start with a combining mark or stack more than four on one character. Invisible characters (format and
+  default-ignorable characters, variation selectors, tag characters, skin tones and the keycap mark) are refused except
+  where text needs them: a zero-width joiner between two emoji or after a virama in a Brahmic script; a zero-width
+  non-joiner between two letters of a script that uses it (Arabic and Persian, Syriac, Thaana, N'Ko, Hebrew, the Indic
+  and other Brahmic scripts); VS15 or VS16 once right after an emoji pictograph (not a regional indicator or a skin
+  tone), and on a digit, `#` or `*` only VS16 followed by the keycap mark U+20E3; a skin tone after an emoji that takes
+  one; the England, Scotland and Wales flags; at most two soft hyphens, each between two letters; and at most two
+  direction marks (LRM, RLM, ALM) in all. A message that shows nothing once those are left aside is refused.
+  `mira_save` checks `message` by the same rule before it writes. A write that becomes a proposal keeps it for the
+  approved version unless the reviewer writes one. Accepted, and documented rather than chased: a channel of about one
+  bit per word gap or per letter that any text has (the choice of words, a non-joiner where a script uses one, one
+  optional selector, soft hyphen or mark), a few dozen bits in 120 characters.
   `PUT` takes `?base_version_id=`, the version the writer read, which must be a version of that file (else 422);
   `If-Match` naming a version counts as the base too. The base is recorded, never enforced: when it is not the version
   the write replaced, the version and the receipt say `stale_base: true`. An `If-Match` and a `base_version_id` naming
@@ -167,6 +176,12 @@ recorded".
 
 ### Changed
 
+- A branch merge's `message` (`POST /v2/spaces/{id}/branches/{branch}/merge`, `mira.branches.change` action `merge`), a
+  reviewer's approval message (`POST /v2/proposals/{id}/approve`, `mira.proposals.review`) and the owner's note on a
+  version (`PATCH /v2/entries/{id}/versions/{version_id}/message`) follow the version message rule of `?message=`: they
+  are normalized and checked the same way, and the normalized text is stored. An empty message, or one that is only
+  spaces, is now 422 on approval and on the owner's note too. The merge message is 1 to 120 characters, as the version
+  column holds (it was documented as up to 1000).
 - The lean MCP tool list grew on purpose from about 2,195 to about 2,250 tokens (budget 2,260) for `mira_save`'s
   `message` and `base_version_id`. A `mira_history` version line now reads `- <id> <time> by <writer>, +a/-b lines,
   based on <version>: <message>`; the message used to follow the time after a space.
@@ -248,6 +263,9 @@ recorded".
 
 ### Fixed
 
+- A branch merge whose `message` was over 120 characters failed with a database error once it reached the version; it is
+  now 422 `validation_error` on `message` before anything is written, as is an approval message or an owner's note that
+  breaks the version message rule. The MCP merge and review tools refuse such a message before they send it.
 - Console: the theme you pick is remembered after a reload. The script that applies it before the first paint was inline
   and the console's Content-Security-Policy blocks inline script; it is now a file of its own (`theme-init.js`), so the
   policy is unchanged.

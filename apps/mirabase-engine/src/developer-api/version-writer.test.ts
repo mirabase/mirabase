@@ -170,6 +170,35 @@ describe("a change message", () => {
     const same = await ok<Receipt>(await put("/m/a.md", "y\n", "&message=noop"))
     expect(same.version_created).toBe(false)
   })
+
+  test("is stored normalized (NFC, one plain space between words); selectors on digits, regional indicators or skin tones are refused", async () => {
+    const message = (raw: string): string => `&message=${encodeURIComponent(raw)}`
+    // A space and a no-break space alternating, thin spaces and a blank Braille cell carry nothing once normalized.
+    const spaced = await ok<Receipt>(await put("/m/n.md", "1\n", message("a b\u00A0c d\u00A0e\u2009f\u2800g Cafe\u0301"), {}), 201)
+    expect(await row(spaced.version_id)).toMatchObject({ message: "a b c d e f g Café", message_by: null })
+    const longRaw = await ok<Receipt>(await put("/m/n.md", "2\n", message(`${"x".repeat(60)}${"\u00A0".repeat(10)}${"y".repeat(59)}`)))
+    expect(await row(longRaw.version_id)).toMatchObject({ message: `${"x".repeat(60)} ${"y".repeat(59)}` })
+    for (const bad of ["Step 1\uFE0F", "Go \u{1F1FA}\u{1F1F8}\uFE0F", "Thanks 👍\u{1F3FD}\uFE0F", "x\u0301\u0302\u0303\u0304\u0305", "Fix \uE000", "Fix \uFFFD"]) {
+      expect(await failure(await put("/m/n.md", "3\n", message(bad))), JSON.stringify(bad)).toMatchObject({ status: 422, code: "validation_error", field: "message" })
+    }
+    for (const fine of ["Done 😀\uFE0F", "©\uFE0F 2026"]) {
+      const written = await ok<Receipt>(await put("/m/n.md", `${fine}\n`, message(fine)))
+      expect(await row(written.version_id), JSON.stringify(fine)).toMatchObject({ message: fine })
+    }
+  })
+})
+
+describe("a reviewer's approval message", () => {
+  test("is checked and normalized like a write's: hidden text and more than 120 characters are 422 on message, nothing approved", async () => {
+    await ok<Receipt>(await put("/p/review.md", "one\n"), 201)
+    const proposed = await ok<{ proposal_id: string }>(await put("/p/review.md", "two\n", "", PREFER, world.author.token), 202)
+    for (const bad of [`Fix typo 😀${"\uFE00".repeat(20)}`, "Step 1\uFE0F", "x".repeat(121), `Fix${"\u200D\u200C".repeat(16)}`, "\u00A0", ""]) {
+      const refused = await failure(await decide(world, proposed.proposal_id, "approve", world.owner.token, { message: bad }))
+      expect(refused, JSON.stringify(bad)).toMatchObject({ status: 422, code: "validation_error", field: "message" })
+    }
+    const approved = await ok<{ approved_version_id: string }>(await decide(world, proposed.proposal_id, "approve", world.owner.token, { message: "Checked\u00A0\u00A0by\u2009me" }))
+    expect(await row(approved.approved_version_id)).toMatchObject({ message: "Checked by me", message_by: "user" })
+  })
 })
 
 describe("the base version", () => {

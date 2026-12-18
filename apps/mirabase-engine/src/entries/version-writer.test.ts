@@ -2,7 +2,7 @@ import { expect, test } from "vitest"
 
 import { PrincipalIdSchema, TenantIdSchema, type AuthContext } from "../access/auth/model.js"
 import { EngineError } from "../engine-error.js"
-import { parseVersionMessage, versionWriterFacts, writerConnectionId, type VersionWriterRow } from "./version-writer.js"
+import { normalizeVersionMessage, parseVersionMessage, versionWriterFacts, writerConnectionId, type VersionWriterRow } from "./version-writer.js"
 
 // Who wrote a version, as stored on its row and as read back: the connection, the display name frozen at write time,
 // and the base version the writer said it read.
@@ -87,6 +87,83 @@ test("an invisible character is taken only where text needs it: emoji sequences,
     expect(refusal(bad), JSON.stringify(bad)).toBeInstanceOf(EngineError)
     expect(refusal(bad)).toMatchObject({ code: "validation_error", status: 422, field: "message" })
   }
+})
+
+/** Asserts that every message in `messages` is refused with a 422 on `message`. */
+function expectRefused(messages: readonly string[]): void {
+  for (const bad of messages) {
+    expect(refusal(bad), JSON.stringify(bad)).toBeInstanceOf(EngineError)
+    expect(refusal(bad), JSON.stringify(bad)).toMatchObject({ code: "validation_error", status: 422, field: "message" })
+  }
+}
+
+test("a message is normalized, then checked, and the normalized text is what is stored: NFC, one plain space between words", () => {
+  // NFC: a letter and its combining accent are stored as the precomposed letter.
+  expect(parseVersionMessage("Cafe\u0301 menu", "message")).toBe("Café menu")
+  // Every run of space characters is one U+0020 and the ends are trimmed: which space stood in a gap cannot carry a bit.
+  for (const [raw, stored] of [
+    // The probes: a space and a no-break space alternating, thin and hair spaces, a blank Braille cell inside the text.
+    ["a b\u00A0c d\u00A0e f\u00A0g", "a b c d e f g"],
+    ["Fix \u00A0 \u00A0 the \u00A0typo", "Fix the typo"],
+    ["Fix\u2009the\u200Atypo", "Fix the typo"],
+    ["Fix\u2800the\u2800\u2800typo", "Fix the typo"],
+    ["Fix\u2003the\u3000typo\u1680now\u202Fand\u205Fthen\u2002done", "Fix the typo now and then done"],
+    ["\u2800\u00A0Fix the typo\u3000\u2800", "Fix the typo"],
+  ] as const) expect(parseVersionMessage(raw, "message"), JSON.stringify(raw)).toBe(stored)
+  // The limit counts the normalized text: 129 characters with a run of ten spaces store as 120.
+  expect(parseVersionMessage(`${"x".repeat(60)}${" ".repeat(10)}${"y".repeat(59)}`, "message")).toBe(`${"x".repeat(60)} ${"y".repeat(59)}`)
+  expect(normalizeVersionMessage(" Café\u00A0\u00A0menu ")).toBe(normalizeVersionMessage(normalizeVersionMessage("Cafe\u0301 \u2009menu")))
+  // Blank once normalized: nothing but spaces and blank Braille cells.
+  expectRefused(["\u00A0\u2009\u2800", "\u3000"])
+})
+
+test("at most four combining marks on one character, and a message does not start with one", () => {
+  for (const fine of [
+    "Tiếng Việt", "x\u0301\u0302\u0303\u0304", "क\u094Dषत\u094Dरिय",
+    "བས\u0F92\u0FB2\u0F74བས", "a \u0301 b",
+  ]) expect(parseVersionMessage(fine, "message"), JSON.stringify(fine)).toBe(fine.normalize("NFC"))
+  expectRefused([
+    "x\u0301\u0302\u0303\u0304\u0305", `Fix z${"\u0300\u0301\u0302\u0303\u0304\u0305\u0306\u0307".repeat(4)}`,
+    "\u0301Fix", " \u0301Fix", "\u094Dक",
+  ])
+})
+
+test("a presentation selector only after an emoji pictograph; on a digit, # or * only as VS16 and a keycap", () => {
+  for (const fine of [
+    "Done 😀\uFE0F", "Plain ❤\uFE0E", "©\uFE0F 2026", "®\uFE0E", "Step 1\uFE0F\u20E3", "#\uFE0F\u20E3 and *\uFE0F\u20E3",
+  ]) expect(parseVersionMessage(fine, "message"), JSON.stringify(fine)).toBe(fine)
+  expectRefused([
+    // A digit, # or * with a selector and no keycap, or with the text selector.
+    "Step 1\uFE0F", "Step 1\uFE0E", "Step 1\uFE0E\u20E3", "#\uFE0F", "*\uFE0E", "Fix 0\uFE0F1\uFE0F",
+    // After a regional indicator or a skin tone, after a letter, twice.
+    "Go \u{1F1FA}\u{1F1F8}\uFE0F", "Go \u{1F1FA}\uFE0F\u{1F1F8}", "Thanks 👍\u{1F3FD}\uFE0F", "Thanks 👍\uFE0F\u{1F3FD}", "A\uFE0F",
+    "©\uFE0F\uFE0F", "😀\uFE0E\uFE0F",
+  ])
+})
+
+test("a non-joiner only after a letter of a script that uses it, a joiner also after a virama; two soft hyphens, between letters", () => {
+  for (const fine of [
+    // Persian, Hebrew, Syriac and Devanagari with a non-joiner between letters.
+    "می\u200Cخواهم", "א\u200Cב", "ܐ\u200Cܒ", "क\u094D\u200Cष",
+    // A joiner after a virama: Devanagari half form, Sinhala yansaya, a Malayalam chillu at the end of a word.
+    "क\u094D\u200Dष", "ක\u0DCA\u200Dය", "ന\u0D4D\u200D ക",
+    "Donau\u00ADdampf\u00ADschiff",
+  ]) expect(parseVersionMessage(fine, "message"), JSON.stringify(fine)).toBe(fine)
+  expectRefused([
+    // A non-joiner in a script that does not use it, at the end, before a letter of another script.
+    "Auf\u200Clage", "中\u200C文", "می\u200C", "می\u200Cx",
+    // A joiner without a virama before it, two of them.
+    "a\u200Db", "क\u200Dष", "ه\u200Dه", "क\u094D\u200D\u200Dष",
+    // A third soft hyphen, a soft hyphen next to a space.
+    "Do\u00ADnau\u00ADdampf\u00ADschiff", "Fix\u00AD typo",
+  ])
+})
+
+test("private use, unassigned and noncharacter code points, lone surrogates and replacement characters are refused", () => {
+  expectRefused([
+    "Fix \uE000", "Fix \u{F0000}", "Fix \u{10FFFD}", "Fix \uFDD0", "Fix \uFFFE", "Fix \u{1FFFF}", "Fix \u{10FFFF}",
+    "Fix \u0378", "Fix \uFFFC", "Fix \uFFFD", "Fix \uD800 typo", "Fix \uDC00",
+  ])
 })
 
 const row = (fields: Partial<VersionWriterRow>): VersionWriterRow => ({

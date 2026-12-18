@@ -611,6 +611,11 @@ describe("titles and version notes", () => {
     const url = `/v2/entries/${write.entry.id}/versions/${write.version_id}/message`
     expect(await json(await send("PATCH", url, { message: "发布前的版本" }))).toMatchObject({ id: write.version_id, message: "发布前的版本" })
     await expectError(await send("PATCH", url, { message: "字".repeat(121) }), 422, "validation_error", "message")
+    // Checked and normalized like a change message: hidden text is 422, odd spaces are stored as one plain space.
+    for (const bad of [`Fix typo 😀${"\uFE00".repeat(20)}`, "Step 1\uFE0F", `Fix${"\u200D\u200C".repeat(16)}`, "Fix \uE000", "two\nlines", "\u00A0\u2800"]) {
+      await expectError(await send("PATCH", url, { message: bad }), 422, "validation_error", "message")
+    }
+    expect(await json(await send("PATCH", url, { message: "\u00A0Ship\u00A0\u00A0the\u2009draft\u2800" }))).toMatchObject({ id: write.version_id, message: "Ship the draft" })
     await fixture.admin.query("INSERT INTO space_acl (tenant, space_id, principal_id, role) VALUES ($1, $2, 'principal-carol', 'editor')", [TREE_TENANT, TREE_SPACE])
     const editor = await fixture.seedKey({ principalId: "principal-carol" })
     await expectError(await send("PATCH", url, { message: "x" }, {}, editor.token), 403, "forbidden")

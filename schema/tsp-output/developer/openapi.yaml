@@ -1982,7 +1982,7 @@ paths:
                 minimum: 1
                 maximum: 365
               message:
-                description: "merge: recorded on each written version."
+                description: "merge: one line, at most 120 characters, recorded on each written version."
                 type: string
               paths:
                 description: "merge: only these paths; omit for whole branch."
@@ -2076,7 +2076,7 @@ paths:
                   - withdraw
                 description: approve, reject or withdraw.
               message:
-                description: "approve: recorded on new version."
+                description: "approve: one line, at most 120 characters, recorded on new version."
                 type: string
               idempotency_key:
                 description: Reuse only to retry this exact call (24 h).
@@ -26136,9 +26136,10 @@ paths:
           in: query
           required: false
           description: |-
-            Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. A write
-            that becomes a proposal keeps it for the approved version, unless the reviewer writes one. Main only: with
-            `branch` it returns 422.
+            Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. Stored
+            normalized (NFC, each run of spaces one space, trimmed); invisible characters only where the text needs them,
+            else 422. A write that becomes a proposal keeps it for the approved version, unless the reviewer writes one.
+            Main only: with `branch` it returns 422.
           schema:
             type: string
             minLength: 1
@@ -26579,9 +26580,10 @@ paths:
           in: query
           required: false
           description: |-
-            Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. A write
-            that becomes a proposal keeps it for the approved version, unless the reviewer writes one. Main only: with
-            `branch` it returns 422.
+            Why you changed the file, one line of 1 to 120 characters, stored with the version as its `message`. Stored
+            normalized (NFC, each run of spaces one space, trimmed); invisible characters only where the text needs them,
+            else 422. A write that becomes a proposal keeps it for the approved version, unless the reviewer writes one.
+            Main only: with `branch` it returns 422.
           schema:
             type: string
             minLength: 1
@@ -40053,8 +40055,11 @@ components:
       properties:
         message:
           type: string
+          minLength: 1
           maxLength: 120
-          description: Becomes the new version's `message`. At most 120 characters.
+          description: |-
+            Becomes the new version's `message`: one line of 1 to 120 characters. Stored normalized (NFC, each run of spaces
+            one space, trimmed); invisible characters only where the text needs them, else 422.
     DevArchive:
       type: object
       required:
@@ -48982,8 +48987,11 @@ components:
         message:
           type: string
           minLength: 1
-          maxLength: 1000
-          description: 1 to 1000 characters. Recorded as the message of every version the merge writes to main.
+          maxLength: 120
+          description: |-
+            One line of 1 to 120 characters, recorded as the message of every version the merge writes to main. Stored
+            normalized (NFC, each run of spaces one space, trimmed); invisible characters only where the text needs them,
+            else 422.
         paths:
           type: array
           items:
@@ -52356,8 +52364,11 @@ components:
       properties:
         message:
           type: string
+          minLength: 1
           maxLength: 120
-          description: The version's new message, at most 120 characters.
+          description: |-
+            The version's new message: one line of 1 to 120 characters. Stored normalized (NFC, each run of spaces one space,
+            trimmed); invisible characters only where the text needs them, else 422.
     DevUpdateWebhookRequest:
       type: object
       properties:
