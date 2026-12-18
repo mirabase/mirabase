@@ -160,6 +160,12 @@ describe("a change message", () => {
 
     const tooLong = await failure(await put("/m/a.md", "z\n", `&message=${"m".repeat(121)}`))
     expect(tooLong).toMatchObject({ status: 422, code: "validation_error", field: "message" })
+    // Invisible characters only where text needs them: an emoji sequence is kept, hidden selectors or joiners are not.
+    for (const hidden of [`Fix typo 😀${"\uFE00".repeat(20)}`, `Fix${"\u200D\u200C".repeat(16)}`]) {
+      expect(await failure(await put("/m/a.md", "z\n", `&message=${encodeURIComponent(hidden)}`))).toMatchObject({ status: 422, code: "validation_error", field: "message" })
+    }
+    const emoji = await ok<Receipt>(await put("/m/b.md", "w\n", `&message=${encodeURIComponent("Pair with 👩\u200D💻")}`), 201)
+    expect(await row(emoji.version_id)).toMatchObject({ message: "Pair with 👩\u200D💻" })
     // An unchanged file writes no version, so its message is not stored anywhere.
     const same = await ok<Receipt>(await put("/m/a.md", "y\n", "&message=noop"))
     expect(same.version_created).toBe(false)

@@ -120,6 +120,22 @@ describe("mira_save kind file: the receipt", () => {
     const tooLong = await run("mira_save", { kind: "file", path: "/plan.md", content: "x", message: "😀".repeat(121) }, context(() => receipt({})))
     expect(tooLong.isError).toBe(true)
   })
+
+  test("a message the server would refuse is refused before the write, by the same rule; one it takes is sent", async () => {
+    for (const fine of ["Pair with 👩\u200D💻", "Thanks 👍\u{1F3FD}", "Step 1\uFE0F\u20E3", "می\u200Cخواهم", "Donau\u00ADdampf\u00ADschiff"]) {
+      const sent: Sent[] = []
+      const saved = await run("mira_save", { kind: "file", path: "/plan.md", content: "x", message: fine }, context(() => receipt({}), sent))
+      expect(saved.isError, JSON.stringify(fine)).toBeFalsy()
+      expect(new URL(`http://x${sent.find((request) => request.method === "PUT")?.path ?? ""}`).searchParams.get("message")).toBe(fine)
+    }
+    for (const bad of [`Fix typo 😀${"\uFE00".repeat(20)}`, `Fix${"\u200D\u200C".repeat(16)}`, `Fix typo${"\u200E\u200F".repeat(4)}`, "\u200F", "   "]) {
+      const sent: Sent[] = []
+      const refused = await run("mira_save", { kind: "file", path: "/plan.md", content: "x", message: bad }, context(() => receipt({}), sent))
+      expect(refused.isError, JSON.stringify(bad)).toBe(true)
+      expect(refused._meta?.["dev.mirabase/error"]).toMatchObject({ code: "validation_error", field: "message" })
+      expect(sent.filter((request) => request.method === "PUT")).toEqual([])
+    }
+  })
 })
 
 describe("mira_history: one line per version with its writer", () => {

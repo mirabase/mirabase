@@ -56,11 +56,15 @@ recorded".
   `written_by`: `writer_name` and an OAuth or delegation `connection_id` for anyone who reads the Space; `key_id`,
   `client`, `client_name` and `client_version` for a tenant admin only, by the request log's rule. Lineage and the
   source dossier do not show `writer_name` to readers yet. Versions written before show `written_by: null`.
-- `PUT` and `PATCH /v2/spaces/{id}/files` take `?message=`: one line of 1 to 120 characters, trimmed, without control,
-  line-separator or invisible formatting characters (bidirectional overrides, zero-width spaces, tag characters outside
-  the England, Scotland and Wales flags), stored as the version's message. Direction marks, the soft hyphen and those
-  three flags are allowed; a message that shows nothing (only fillers such as U+3164, blank Braille cells or other ignorable
-  characters) is refused. A write that becomes a proposal keeps it for the approved version unless the reviewer writes one.
+- `PUT` and `PATCH /v2/spaces/{id}/files` take `?message=`: one line of 1 to 120 characters, trimmed, without control or
+  line-separator characters, stored as the version's message. Invisible characters (format and default-ignorable
+  characters, variation selectors, tag characters, skin tones and the keycap mark) are refused except where text needs
+  them: a zero-width joiner between two emoji, one VS15 or VS16 right after a character with an emoji or text
+  presentation, a zero-width non-joiner or soft hyphen between two letters, a skin tone after an emoji that takes one,
+  a keycap (digit, `#` or `*`, VS16, U+20E3), the England, Scotland and Wales flags, and at most two direction marks
+  (LRM, RLM, ALM) in all. A message that shows nothing once those are left aside (only white space, blank Braille cells
+  or such characters) is refused. `mira_save` checks `message` by the same rule before it writes. A write that becomes
+  a proposal keeps it for the approved version unless the reviewer writes one.
   `PUT` takes `?base_version_id=`, the version the writer read, which must be a version of that file (else 422);
   `If-Match` naming a version counts as the base too. The base is recorded, never enforced: when it is not the version
   the write replaced, the version and the receipt say `stale_base: true`. An `If-Match` and a `base_version_id` naming

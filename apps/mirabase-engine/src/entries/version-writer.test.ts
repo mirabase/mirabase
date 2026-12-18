@@ -57,6 +57,38 @@ test("a change message is trimmed, at most 120 characters, one line of visible t
   }
 })
 
+/** The error `parseVersionMessage` throws for `raw`, or undefined when it takes it. */
+const refusal = (raw: string): unknown => { try { parseVersionMessage(raw, "message") } catch (caught) { return caught } return undefined }
+
+test("an invisible character is taken only where text needs it: emoji sequences, joiners in words, two direction marks", () => {
+  for (const fine of [
+    "Pair with 👩\u200D💻", "Love it ❤\uFE0F", "Plain ❤\uFE0E heart", "Thanks 👍\u{1F3FD}", "Step 1\uFE0F\u20E3 then #\uFE0F\u20E3 and *\uFE0F\u20E3",
+    "Go \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}!", "Coder 👩\u{1F3FD}\u200D💻", "Fire ❤\uFE0F\u200D🔥", "Pride 🏳\uFE0F\u200D⚧\uFE0F",
+    // Persian with a zero-width non-joiner between letters; Arabic and Hebrew with one right-to-left mark.
+    "می\u200Cخواهم", "مرحبا \u200Fv2", "שלום \u200Fv2",
+    // A soft hyphen inside a word; a non-joiner after a virama (a combining mark on a letter).
+    "Donau\u00ADdampf\u00ADschiff", "क्\u200Cष",
+  ]) expect(parseVersionMessage(fine, "message"), JSON.stringify(fine)).toBe(fine)
+
+  const selectors = (count: number): string => Array.from({ length: count }, (_, index) =>
+    String.fromCodePoint(index % 2 === 0 ? 0xfe00 + (index % 16) : 0xe0100 + index)).join("")
+  const joiners = (count: number): string => Array.from({ length: count }, (_, index) => (index % 2 === 0 ? "\u200D" : "\u200C")).join("")
+  for (const bad of [
+    // Hidden text in variation selectors, after an emoji or after a letter.
+    `Fix typo 😀${selectors(20)}`, `Fix typo ${selectors(15)}`, "Fix typo 😀\uFE0F\uFE0F", "Fix typo 😀\uFE00", "Fix typo\uFE0F", "Fix typo \u{E0100}",
+    // A binary channel in joiners and direction marks.
+    `Fix${joiners(32)}`, "Fix\u200D", "a\u200Db", "😀\u200D", "\u200D😀", "x\u200C", "\u200Cx", "a\u200C\u200Cb", "a\u00AD\u00ADb", "1\u00AD2",
+    `Fix typo${"\u200E\u200F".repeat(8)}`, "Fix \u200E typo \u200F again \u200E", "\u061C\u061C\u061Cx",
+    // Skin tones and keycaps out of place.
+    "Fix \u{1F3FB}", "Fix x\u{1F3FD}", "👍\u{1F3FB}\u{1F3FC}", "a\uFE0F\u20E3", "1\u20E3", "x\u20E3",
+    // Other invisible characters, wherever they are.
+    "Fix\u034Ftypo", "Fix\u2060typo", "Fix\u180Etypo", "Fix\u3164typo", "Fix\u{1D173}typo",
+  ]) {
+    expect(refusal(bad), JSON.stringify(bad)).toBeInstanceOf(EngineError)
+    expect(refusal(bad)).toMatchObject({ code: "validation_error", status: 422, field: "message" })
+  }
+})
+
 const row = (fields: Partial<VersionWriterRow>): VersionWriterRow => ({
   id: "ver_2", principal_id: null, connection_id: null, writer_name: null, key_id: null, client: null, client_name: null,
   client_version: null, base_version_id: null, parent_version_id: null, ...fields,

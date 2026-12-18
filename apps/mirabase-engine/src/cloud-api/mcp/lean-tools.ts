@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { hasCapability, type AuthContext, type Capability } from "../../access/auth/index.js"
 import { RetrievalFilterSchema, MetadataSchema } from "../../entries/entry-metadata.js"
-import { VERSION_MESSAGE_MAX_CHARS } from "../../entries/version-writer.js"
+import { VERSION_MESSAGE_MAX_CHARS, versionMessageProblem } from "../../entries/version-writer.js"
 import { AGENT_NOTE_SESSION_PREFIX } from "../conversation-batch.js"
 import type { CloudApiLanes } from "../lanes.js"
 import {
@@ -391,9 +391,13 @@ const SAVE = z.object({
   wait: z.enum(["searchable", "processed"]).optional().describe("Hold the reply up to 10 seconds until the content is searchable, or fully processed. The save is committed either way."),
   if_match: z.string().min(1).max(256).optional().describe("For kind file: version_id from mira_read; replaces only that version (else 412)."),
   base_version_id: z.string().min(1).max(128).optional().describe("For kind file, instead of if_match: the version_id you read. Not enforced; the reply flags a newer file."),
-  // Counted in code points, as `parseVersionMessage` counts them; `maxLength` in the published schema counts the same.
+  // Checked by the server's own rule (`versionMessageProblem`: length in code points, invisible characters only inside
+  // emoji sequences and words), so a message the server would refuse is refused here; `maxLength` counts code points too.
   message: z.string().min(1)
-    .refine((value) => [...value].length <= VERSION_MESSAGE_MAX_CHARS, `at most ${String(VERSION_MESSAGE_MAX_CHARS)} characters`)
+    .superRefine((value, ctx) => {
+      const problem = versionMessageProblem(value.trim())
+      if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem })
+    })
     .meta({ maxLength: VERSION_MESSAGE_MAX_CHARS })
     .optional().describe("For kind file: why, one line, kept with the version."),
 }).strict()
