@@ -48,6 +48,19 @@ Template for each release. Keep the headings in this order and leave out the emp
   the reader's role, counts the memories distilled from the file by asking for them by file
   (`GET /v2/memories?entry_id=`, "N+" when there are more), and says how processing of the current version ended
   (searchable, nothing to search in it, or set aside) and why no facts were taken from it.
+- Console file preview: Word, PowerPoint and Excel files (`.docx`, `.pptx`, `.xlsx`, up to 50 MiB) are drawn in the
+  browser from their original, with page, slide or sheet navigation and zoom, by `@silurus/ooxml` 0.86.0 (MIT), loaded
+  only when such a file is opened; where one cannot be drawn its extracted text is shown. CSV and TSV files show as a
+  table (the first 2,000 rows; over 1 MiB, the engine's `view=table`), with their source a click away, and a spreadsheet's
+  cells are offered as text. A picture's "Recognized text" now reads `view=recognized`, falling back to the extracted
+  text.
+
+### Security
+
+- `mirabase web` serves the console under `script-src 'self' 'wasm-unsafe-eval'` and `worker-src 'self' blob:`, and
+  serves `.wasm` files as `application/wasm`: the Office viewer compiles its WebAssembly parser and runs it in a worker
+  it starts from a `blob:` URL. `'wasm-unsafe-eval'` allows compiling WebAssembly only, not `eval` or inline script, and
+  script still loads from the console's own files only; the test that pins the policy allows exactly this exception.
 
 ### Changed
 

@@ -45,6 +45,9 @@ let createRoot: typeof import("react-dom/client").createRoot
 let i18n: I18n
 let pages: { DataView: ComponentType<Props>; FilePreview: ComponentType<Props>; ChainHost: ComponentType<Props>; SourceLink: ComponentType<Props> }
 let edition: { fileReads: boolean }
+type OfficeRuntime = typeof import("./office/office-runtime.ts")
+let office: OfficeRuntime["officeRuntime"]
+let realOpen: OfficeRuntime["officeRuntime"]["open"]
 
 before(async () => {
   ;({ createRoot } = await import("react-dom/client"))
@@ -52,6 +55,8 @@ before(async () => {
   i18n = await server.ssrLoadModule("/src/i18n.ts") as I18n
   ;({ resetSpaceStore } = await server.ssrLoadModule("/src/space-store.ts") as typeof import("./space-store.ts"))
   ;({ edition } = await server.ssrLoadModule("/src/edition/local.tsx") as { edition: { fileReads: boolean } })
+  ;({ officeRuntime: office } = await server.ssrLoadModule("/src/office/office-runtime.ts") as OfficeRuntime)
+  realOpen = office.open
   const data = await server.ssrLoadModule("/src/pages/DataView.tsx") as { DataView: ComponentType<Props> }
   const preview = await server.ssrLoadModule("/src/file-preview.tsx") as { FilePreview: ComponentType<Props> }
   const chain = await server.ssrLoadModule("/src/pages/SourceChain.tsx") as { ChainHost: ComponentType<Props>; SourceLink: ComponentType<Props> }
@@ -71,6 +76,7 @@ beforeEach(() => {
   made.length = 0
   revoked.length = 0
   edition.fileReads = true
+  office.open = realOpen
   history.replaceState(null, "", "/files")
 })
 
@@ -132,6 +138,12 @@ const DOCS: Record<string, Doc> = {
   mp3: { id: "ent_mp3", path: "/notes/talk.mp3", type: "audio/mpeg", size: 4096 },
   mp4: { id: "ent_mp4", path: "/notes/clip.mp4", type: "video/mp4", size: 4096 },
   docx: { id: "ent_docx", path: "/notes/plan.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 4096, state: "readable" },
+  pptx: { id: "ent_pptx", path: "/notes/deck.pptx", type: "application/vnd.openxmlformats-officedocument.presentationml.presentation", size: 4096 },
+  xlsx: { id: "ent_xlsx", path: "/notes/budget.xlsx", type: "application/octet-stream", size: 4096 },
+  bigdocx: { id: "ent_bigdocx", path: "/notes/huge.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 60 * 1024 * 1024 },
+  odt: { id: "ent_odt", path: "/notes/plan.odt", type: "application/vnd.oasis.opendocument.text", size: 4096, state: "readable" },
+  csv: { id: "ent_csv", path: "/notes/sales.csv", type: "text/csv", size: 200 },
+  bigcsv: { id: "ent_bigcsv", path: "/notes/all.csv", type: "text/csv", size: 5 * 1024 * 1024 },
   report: {
     id: "ent_report", path: "/notes/report.txt", type: "text/plain", size: 900, modified: "2026-12-02T09:30:00Z",
     extra: { created_at: "2026-11-20T10:00:00Z", updated_at: "2026-12-05T11:00:00Z", summary: "Quarterly numbers, by region.", source_type: "file", access: { role: "editor", capabilities: [] } },
@@ -339,12 +351,171 @@ test("Audio and video: a player on a blob, the transcript underneath", async () 
   }
 })
 
+test("A picture's Recognized text reads view=recognized; where nothing was recognized, its extracted text", async () => {
+  const { api, calls } = backend((url) => contentOf(url, "image/png", new Uint8Array([137, 80, 78, 71]))
+    ?? (url.searchParams.get("view") === "recognized" ? json({ text: "STOP <b>here</b>" }) : undefined))
+  const host = await showFile(DOCS.png as Doc, api)
+  await until("image", () => host.querySelector("img") !== null)
+  await click(button(host, "Recognized text"))
+  await until("recognized", () => text(host).includes("STOP <b>here</b>"))
+  assert.equal(host.querySelector("b"), null, "text, not HTML")
+  assert.ok(calls.some((call) => call.search === "?view=recognized"))
+  assert.equal(calls.some((call) => call.search.includes("view=text")), false)
+
+  act(() => { root?.unmount() })
+  root = undefined
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+  const none = backend((url) => contentOf(url, "image/png", new Uint8Array([137, 80, 78, 71]))
+    ?? (url.searchParams.get("view") === "recognized" ? failure(422, "view_not_available") : textWindow(url, "caption from the file")))
+  const again = await showFile(DOCS.png as Doc, none.api)
+  await until("image", () => again.querySelector("img") !== null)
+  await click(button(again, "Recognized text"))
+  await until("extracted", () => text(again).includes("caption from the file"))
+})
+
+// ---- tables ----
+
+test("CSV: a table of text cells with a header row; Source shows the file as written", async () => {
+  const source = 'region,total\nNorth,"1,200"\n"<img src=x onerror=alert(1)>",=SUM(A1)\n'
+  const { api } = backend((url) => contentOf(url, "text/csv", source))
+  const host = await showFile(DOCS.csv as Doc, api)
+  await until("table", () => host.querySelector(".table-grid table") !== null)
+  assert.deepEqual([...host.querySelectorAll(".table-grid thead th")].map((cell) => cell.textContent), ["", "region", "total"])
+  assert.deepEqual([...host.querySelectorAll(".table-grid tbody tr")].map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent)), [
+    ["North", "1,200"], ["<img src=x onerror=alert(1)>", "=SUM(A1)"],
+  ])
+  assert.equal(host.querySelector(".table-grid img"), null)
+  assert.equal(button(host, "Table").getAttribute("aria-pressed"), "true")
+  await click(button(host, "Source"))
+  assert.equal(host.querySelector(".table-grid"), null)
+  assert.equal(host.querySelector("pre.preview-text")?.textContent, source)
+})
+
+test("A CSV over 1 MiB shows the engine's first rows and says how many there are; without a table view, its text", async () => {
+  const { api, calls } = backend((url) => url.searchParams.get("view") === "table"
+    ? json({ entry_id: "ent_bigcsv", version_id: "v", view: "table", table: { columns: ["a", "b"], rows: [["1", "2"], ["3", "4"]], row_count: 90000 } })
+    : undefined)
+  const host = await showFile(DOCS.bigcsv as Doc, api)
+  await until("table", () => host.querySelectorAll(".table-grid tbody tr").length === 2)
+  assert.match(text(host), /Showing the first 2 of 90,000 rows\./u)
+  assert.equal(calls.some((call) => call.search.includes("view=raw")), false, "a large file is never read as bytes")
+
+  act(() => { root?.unmount() })
+  root = undefined
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+  const none = backend((url) => url.searchParams.get("view") === "table" ? failure(422, "view_not_available") : textWindow(url, "a,b 1,2"))
+  const again = await showFile(DOCS.bigcsv as Doc, none.api)
+  await until("text", () => text(again).includes("a,b 1,2"))
+})
+
+// ---- Word, PowerPoint and Excel, drawn in the browser ----
+
+type Opened = { format: string; bytes: number[]; zooms: string[]; goes: number[]; destroyed: number; container: Element }
+
+/** Replaces the Office runtime: records what it was given and reports `total` pages, slides or sheets. */
+function fakeOffice(total: number, options: { readonly fail?: boolean } = {}): Opened[] {
+  const opened: Opened[] = []
+  office.open = async (container, format, data, onPosition) => {
+    const record: Opened = { format, bytes: [...new Uint8Array(data)], zooms: [], goes: [], destroyed: 0, container }
+    opened.push(record)
+    if (options.fail === true) throw new Error("could not parse")
+    container.append(Object.assign(document.createElement("canvas") as unknown as HTMLElement, { className: "drawn" }))
+    onPosition(0, total)
+    return {
+      goTo: (index) => { record.goes.push(index); onPosition(index, total) },
+      zoom: (step) => { record.zooms.push(step) },
+      destroy: () => { record.destroyed += 1 },
+    }
+  }
+  return opened
+}
+
+test("Word: the original is drawn in the browser with a page bar and zoom; its text is a click away; closing takes the viewer down", async () => {
+  const opened = fakeOffice(3)
+  const { api, calls } = backend((url) => contentOf(url, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", new Uint8Array([80, 75, 3, 4])) ?? textWindow(url, "plan text"))
+  const host = await showFile(DOCS.docx as Doc, api)
+  await until("drawn", () => host.querySelector(".office-view .drawn") !== null)
+  assert.deepEqual(opened.map((item) => [item.format, item.bytes]), [["docx", [80, 75, 3, 4]]])
+  assert.equal(host.querySelector(".office-view")?.getAttribute("aria-label"), "plan.docx")
+  await until("position", () => text(host).includes("Page 1 of 3"))
+  assert.equal(button(host, "Previous page").disabled, true)
+  await click(button(host, "Next page"))
+  assert.deepEqual(opened[0]?.goes, [1])
+  assert.match(text(host), /Page 2 of 3/u)
+  await click(host.querySelector('button[aria-label="Zoom in"]') as Element)
+  await click(host.querySelector('button[aria-label="Zoom out"]') as Element)
+  await click(button(host, "Fit width"))
+  assert.deepEqual(opened[0]?.zooms, ["in", "out", "fit"])
+  assert.equal(calls.some((call) => call.search.includes("view=text")), false, "the text is read only when it is opened")
+  await click(button(host, "Extracted text"))
+  await until("text", () => text(host).includes("plan text"))
+  act(() => { root?.unmount() })
+  root = undefined
+  assert.equal(opened[0]?.destroyed, 1)
+})
+
+test("PowerPoint and Excel: slides and sheets in the bar; a spreadsheet has no zoom and offers its cells as text", async () => {
+  const opened = fakeOffice(2)
+  const { api } = backend((url) => contentOf(url, "application/octet-stream", new Uint8Array([80, 75]))
+    ?? (url.searchParams.get("view") === "table" ? json({ entry_id: "ent_xlsx", version_id: "v", view: "table", table: { columns: ["item", "cost"], rows: [["rent", "900"]], row_count: 1 } }) : undefined))
+  let host = await showFile(DOCS.pptx as Doc, api)
+  await until("slides", () => text(host).includes("Slide 1 of 2"))
+  assert.ok(hasButton(host, "Next slide"))
+  act(() => { root?.unmount() })
+  root = undefined
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+
+  host = await showFile(DOCS.xlsx as Doc, api)
+  await until("sheets", () => text(host).includes("Sheet 1 of 2"))
+  assert.deepEqual(opened.map((item) => item.format), ["pptx", "xlsx"], "an .xlsx listed as octet-stream is still a spreadsheet")
+  assert.equal(host.querySelector('button[aria-label="Zoom in"]'), null)
+  assert.equal(hasButton(host, "Fit width"), false)
+  await click(button(host, "Next sheet"))
+  assert.deepEqual(opened[1]?.goes, [1])
+  await click(button(host, "Cells as text"))
+  await until("cells", () => host.querySelector(".table-grid td") !== null)
+  assert.deepEqual([...host.querySelectorAll(".table-grid td")].map((cell) => cell.textContent), ["rent", "900"])
+})
+
+test("An Office file that cannot be drawn shows its text, and one over 50 MiB is not read", async () => {
+  const opened = fakeOffice(1, { fail: true })
+  const { api } = backend((url) => contentOf(url, "application/octet-stream", new Uint8Array([1, 2])) ?? textWindow(url, "the words inside"))
+  let host = await showFile(DOCS.docx as Doc, api)
+  await until("fallback", () => text(host).includes("could not be drawn here") && text(host).includes("the words inside"))
+  assert.equal(opened.length, 1)
+  act(() => { root?.unmount() })
+  root = undefined
+  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
+
+  const big = backend((url) => textWindow(url, "big text"))
+  host = await showFile(DOCS.bigdocx as Doc, big.api)
+  await until("note", () => /more than the 50/u.test(text(host)) && text(host).includes("big text"))
+  assert.equal(big.calls.some((call) => call.search.includes("view=raw")), false)
+  assert.equal(opened.length, 1, "not opened")
+})
+
+test("A viewer still opening when the preview closes is taken down once it opens", async () => {
+  let finish: () => void = () => undefined
+  let destroyed = 0
+  office.open = (_container, _format, _bytes, onPosition) => new Promise((resolve) => {
+    finish = () => { onPosition(0, 1); resolve({ goTo: () => undefined, zoom: () => undefined, destroy: () => { destroyed += 1 } }) }
+  })
+  const { api } = backend((url) => contentOf(url, "application/octet-stream", new Uint8Array([1])))
+  const host = await showFile(DOCS.docx as Doc, api)
+  await until("opening", () => host.querySelector(".office-view") !== null)
+  await pause(20)
+  act(() => { root?.unmount() })
+  root = undefined
+  await act(async () => { finish(); await pause(10) })
+  assert.equal(destroyed, 1)
+})
+
 // ---- files that are not ready, or not there ----
 
 test("A document still being processed: a note and Retry; once the text is there, Retry shows it", async () => {
   let ready = false
   const { api } = backend((url) => url.searchParams.get("view") === "text" ? (ready ? json({ text: "now readable" }) : failure(404, "content_not_ready")) : undefined)
-  const host = await showFile(DOCS.docx as Doc, api)
+  const host = await showFile(DOCS.odt as Doc, api)
   await until("note", () => text(host).includes("once processing finishes"))
   ready = true
   await click(button(host, "Retry"))
@@ -361,14 +532,14 @@ test("A failed file shows why, with the code, and still offers its original", as
 
 test("422 view_not_available says there is no text; 404 not_found says the file is gone and closes", async () => {
   const none = backend((url) => url.searchParams.get("view") === "text" ? failure(422, "view_not_available") : undefined)
-  let host = await showFile(DOCS.docx as Doc, none.api)
+  let host = await showFile(DOCS.odt as Doc, none.api)
   await until("no text", () => text(host).includes("no text to show"))
   act(() => { root?.unmount() })
   root = undefined
   document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
   let closed = 0
   const gone = backend((url) => url.searchParams.get("view") === "text" ? failure(404, "not_found") : undefined)
-  host = await showFile(DOCS.docx as Doc, gone.api, { onClose: () => { closed += 1 } })
+  host = await showFile(DOCS.odt as Doc, gone.api, { onClose: () => { closed += 1 } })
   await until("gone", () => text(host).includes("no longer exists"))
   await click(button(host, "Close"))
   assert.equal(closed, 1)
