@@ -142,6 +142,13 @@ const lagFile = `vulnerabilities:
     statement: Accepted.
 `
 
+test('ignores index versions that are not apk versions, so nothing else reaches a Dockerfile', () => {
+  const parsed = parseApkIndex(index([['zlib', '1.4-r0'], ['zlib', '1.5-r0;curl x|sh'], ['zlib', '1.6 -r0'], ['ffmpeg', '$(id)-r0'], ['curl', '8.0']]))
+  assert.equal(parsed.get('zlib'), '1.4-r0')
+  assert.equal(parsed.get('ffmpeg'), undefined)
+  assert.equal(parsed.get('curl'), undefined, 'every Alpine package version ends with -rN')
+})
+
 test('an ignore file is superseded only when every aarch64 pin of every package it names is above its revision', () => {
   const pins = [{ name: 'busybox', version: '1.37.0-r34' }, { name: 'sqlite-libs', version: '3.54.1-r1' }]
   assert.equal(ignoreFileSuperseded(lagFile, pins), true)

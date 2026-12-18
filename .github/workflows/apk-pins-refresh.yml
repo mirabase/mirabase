@@ -6,8 +6,9 @@ name: Alpine package pins
 # (image-cold-build.yml, 04:17 UTC), this reads the x86_64 and aarch64 package indexes and opens one pull request that
 # moves the pins of apps/mirabase-engine/Dockerfile and deploy/all-in-one/Dockerfile to the revisions Alpine serves
 # (scripts/quality/apk-pins-refresh.mjs says how). When the aarch64 pins move above the revisions that an arm64
-# vulnerability-scan exception in .github/trivy/ accepts, the same pull request removes that exception and its
-# `trivy_ignorefile` matrix entries.
+# vulnerability-scan exception in .github/trivy/ accepts, the pull request body says so; the exception and its
+# `trivy_ignorefile` matrix entries are removed by a maintainer (`--remove-ignore-files`), because a token that changes
+# .github/workflows/ needs the Workflows permission, which the App is not given.
 #
 # The pull request is the App's (the repository review App, docs/review-bot.md): its commit is authored, committed and
 # signed off by the App's bot user, so the DCO check passes, and, unlike one opened with the workflow token, it starts

@@ -3,7 +3,9 @@
 # For a Dependabot pull request whose highest update is a patch version (dependabot/fetch-metadata; a grouped pull
 # request counts as its largest update), this turns on auto-merge (squash) and approves the pull request as the
 # repository's GitHub App. GitHub then merges it when every required check of the `main` ruleset passes and the
-# required approval is there. Minor and major updates, and the review client's group, wait for a maintainer.
+# required approval is there. Minor and major updates, and any pull request that changes the review client
+# (scripts/review-bot/), wait for a maintainer. The review client is checked by the files the pull request changes, not
+# by its group: a security update is not put in the version-update groups of .github/dependabot.yml.
 #
 # Both steps run as the App, not with the workflow token: a merge made with the workflow token starts no workflow, so
 # `main` would get no CI run for the merged commit, and a release needs one (release.yml, `verify`).
@@ -45,6 +47,18 @@ jobs:
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ github.token }}
+      - name: Read the changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
+          if printf '%s\n' "$files" | grep -q '^scripts/review-bot/'; then
+            echo "review-client=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "review-client=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: The App is not set up
         if: env.APP_CONFIGURED != 'true'
         run: echo "::notice::REVIEW_APP_ID and REVIEW_APP_PRIVATE_KEY are not Dependabot secrets (docs/review-bot.md, \"Dependency maintenance\"); this pull request waits for a maintainer."
@@ -52,7 +66,8 @@ jobs:
         id: app
         if: >-
           env.APP_CONFIGURED == 'true' &&
-          steps.meta.outputs.update-type == 'version-update:semver-patch' && steps.meta.outputs.dependency-group != 'review-client'
+          steps.meta.outputs.update-type == 'version-update:semver-patch' && steps.meta.outputs.dependency-group != 'review-client' &&
+          steps.files.outputs.review-client == 'false'
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ secrets.REVIEW_APP_ID }}

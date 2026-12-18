@@ -7,7 +7,7 @@
 # Merging: every pull request runs the required checks of CI. .github/workflows/dependabot-auto-merge.yml approves and
 # turns on auto-merge for patch updates only (by the highest update in the pull request, as reported by
 # dependabot/fetch-metadata); anything larger waits for a maintainer. The review client
-# (/scripts/review-bot/cli) is never merged automatically: its group is excluded there.
+# (/scripts/review-bot/cli) is never merged automatically: a pull request that changes it is excluded there.
 #
 # Security updates are not configured in this file but in the repository's settings (Settings -> Security -> Advanced
 # Security; docs/releasing.md, "One-time setup", step 3). When that setting is on, they open pull requests whatever the

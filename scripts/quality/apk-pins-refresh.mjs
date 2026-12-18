@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Moves the Alpine package pins of the runtime images to the revisions Alpine serves today, for each architecture.
 //
-//   node scripts/quality/apk-pins-refresh.mjs [--write] [--index-dir DIR] [--summary FILE]
+//   node scripts/quality/apk-pins-refresh.mjs [--write [--remove-ignore-files]] [--index-dir DIR] [--summary FILE]
 //
 // Alpine keeps only the newest revision of a package in a stable branch, so a pinned revision that it has superseded
 // fails a build without cache ("unable to select packages"; .github/workflows/image-cold-build.yml), and the image keeps
@@ -18,9 +18,14 @@
 // scripts/quality/dockerfile-pins.mjs checks (`apkPackages`), and the result must pass that check before it is written.
 //
 // When every aarch64 pin of every package named in an ignore file of .github/trivy/ is above the revision the file
-// accepts, the exception no longer matches anything: the file is deleted, with its `trivy_ignorefile` matrix entries (and
-// the comment above each) in .github/workflows/. The comments above the pins and SECURITY.md are not rewritten; the
-// summary says what to update by hand.
+// accepts, the exception no longer matches anything, and the summary says so. With --remove-ignore-files (and --write)
+// the file is deleted, with its `trivy_ignorefile` matrix entries (and the comment above each) in .github/workflows/.
+// The scheduled workflow does not pass it: a GitHub App token that changes .github/workflows/ needs the Workflows
+// permission, which the App is not given, so a maintainer runs it. The comments above the pins and SECURITY.md are not
+// rewritten; the summary says what to update by hand.
+//
+// A version read from an index is used only when it has the form of an apk version (digits, letters, `.`, `_`, `~`,
+// `+`, then `-rN`), so nothing else can be written into a Dockerfile.
 //
 // Without --write nothing changes on disk. --index-dir reads `<branch>-<repo>-<arch>.APKINDEX` files (for example
 // v3.23-main-aarch64.APKINDEX) instead of downloading the indexes. --summary writes a Markdown report (the pull
@@ -37,6 +42,7 @@ export const ARCHES = ['x86_64', 'aarch64']
 const REPOS = ['main', 'community']
 const MIRROR = 'https://dl-cdn.alpinelinux.org/alpine'
 
+const APK_VERSION = /^[0-9][0-9A-Za-z._~+]*-r\d+$/u
 const PRE = ['alpha', 'beta', 'pre', 'rc']
 const POST = ['cvs', 'svn', 'git', 'hg', 'p']
 
@@ -74,7 +80,7 @@ export function parseApkIndex(text, into = new Map()) {
   for (const record of text.split(/\n\s*\n/u)) {
     const name = /^P:(.+)$/mu.exec(record)?.[1]
     const version = /^V:(.+)$/mu.exec(record)?.[1]
-    if (name === undefined || version === undefined) continue
+    if (name === undefined || version === undefined || !APK_VERSION.test(version)) continue
     const known = into.get(name)
     if (known === undefined || compareApkVersions(version, known) > 0) into.set(name, version)
   }
@@ -229,7 +235,7 @@ async function fetchIndexes(branch, indexDir) {
   return latest
 }
 
-function summary({ branch, changes, problems, removed }) {
+function summary({ branch, changes, problems, removed, superseded }) {
   const out = [`Alpine ${branch} package revisions served today, read from the x86_64 and aarch64 indexes (main and community).`, '']
   if (changes.length > 0) {
     out.push('| File | Package | Architecture | From | To |', '|---|---|---|---|---|')
@@ -239,6 +245,11 @@ function summary({ branch, changes, problems, removed }) {
   if (removed.length > 0) {
     out.push('Every aarch64 pin is now above the revisions these vulnerability-scan exceptions accepted, so they match nothing and are removed, with their `trivy_ignorefile` matrix entries:', '')
     for (const file of removed) out.push(`- \`${file}\``)
+    out.push('')
+  }
+  if (superseded.length > 0) {
+    out.push('Every aarch64 pin is now above the revisions these vulnerability-scan exceptions accept, so they match nothing. Once this is merged, remove them with their `trivy_ignorefile` matrix entries (`node scripts/quality/apk-pins-refresh.mjs --write --remove-ignore-files`), together with the temporary exception in SECURITY.md:', '')
+    for (const file of superseded) out.push(`- \`${file}\``)
     out.push('')
   }
   if (problems.length > 0) {
@@ -258,6 +269,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
   const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
   const write = args.includes('--write')
+  const removeIgnoreFiles = write && args.includes('--remove-ignore-files')
   const root = fileURLToPath(new URL('../..', import.meta.url))
   const texts = Object.fromEntries(DOCKERFILES.map((file) => [file, readFileSync(join(root, file), 'utf8')]))
   const branch = alpineBranch(texts[DOCKERFILES[0]])
@@ -273,13 +285,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (write && result.text !== texts[file]) writeFileSync(join(root, file), result.text)
   }
   const removed = []
+  const superseded = []
   const trivyDir = join(root, '.github/trivy')
   const workflowDir = join(root, '.github/workflows')
   for (const name of existsSync(trivyDir) ? readdirSync(trivyDir).filter((f) => /\.ya?ml$/u.test(f)).sort() : []) {
     const path = `.github/trivy/${name}`
     if (!ignoreFileSuperseded(readFileSync(join(root, path), 'utf8'), aarch64Pins)) continue
+    if (!removeIgnoreFiles) {
+      superseded.push(path)
+      continue
+    }
     removed.push(path)
-    if (!write) continue
     rmSync(join(root, path))
     for (const workflow of readdirSync(workflowDir).filter((f) => /\.ya?ml$/u.test(f))) {
       const before = readFileSync(join(workflowDir, workflow), 'utf8')
@@ -288,9 +304,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
   }
   for (const change of changes) console.log(`${change.file}: ${change.name} ${change.from} -> ${change.to} (${change.arch})`)
-  for (const path of removed) console.log(`${path}: superseded by the aarch64 pins${write ? '; removed with its matrix entries' : ''}`)
+  for (const path of removed) console.log(`${path}: superseded by the aarch64 pins; removed with its matrix entries`)
+  for (const path of superseded) console.log(`${path}: superseded by the aarch64 pins; remove it with --write --remove-ignore-files`)
   for (const problem of problems) console.warn(`needs a hand edit: ${problem}`)
-  if (changes.length === 0 && removed.length === 0) console.log(`apk pins: every pin is the revision Alpine ${branch} serves`)
+  if (changes.length === 0 && removed.length === 0 && superseded.length === 0) console.log(`apk pins: every pin is the revision Alpine ${branch} serves`)
   const summaryFile = option('--summary')
-  if (summaryFile !== undefined) writeFileSync(summaryFile, summary({ branch, changes, problems, removed }))
+  if (summaryFile !== undefined) writeFileSync(summaryFile, summary({ branch, changes, problems, removed, superseded }))
 }
