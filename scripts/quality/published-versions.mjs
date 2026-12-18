@@ -45,7 +45,7 @@ export function compareVersions(a, b) {
  */
 export function defaultEngineImages(files) {
   const images = []
-  const escaped = ENGINE.replace(/[./]/gu, '\\$&')
+  const escaped = ENGINE.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&')
   const reference = new RegExp(`${escaped}:([0-9][0-9A-Za-z.-]*)(?:@(sha256:[0-9a-f]{64}))?`, 'gu')
   for (const [file, text] of Object.entries(files)) {
     if (file.endsWith('Chart.yaml')) {
