@@ -1,12 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 
+import { PrincipalIdSchema, TenantIdSchema, type AuthContext } from "../access/auth/index.js"
 import { KEY_REVEALS_PER_PRINCIPAL_PER_HOUR, KEY_REVEALS_PER_TENANT_PER_HOUR } from "../cloud-api/api-key-reveal.js"
-import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
+import { revealApiKey } from "../cloud-api/api-key-service.js"
+import { cloudHeaders } from "../cloud-api/test-fixture.js"
+import { ALL_CAPABILITIES, createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { FILE_ENV } from "./file-test-support.js"
 
 // `POST /v2/api-keys/{id}/reveal`: a key issued with the seal ring configured can be shown again, with the authority of
 // rotation, an audit row, and hourly limits. Keys issued without a sealed copy, opted out, revoked or of an MCP
-// connection cannot.
+// connection cannot. On this deployment (no console sessions, no OIDC configured) a person reveals with the root key the
+// operator was given; `seedKey` writes keys as the bootstrap command does, without `issued_by_key_id`. Keys issued
+// through the API, such as agents' keys, cannot reveal.
 
 const SEAL_KEY = Buffer.alloc(32, 7).toString("base64")
 const ENV = { ...FILE_ENV, MIRABASE_API_KEY_SEAL_KEYS: `k1:${SEAL_KEY}` }
@@ -135,7 +140,7 @@ describe("with the seal ring configured", () => {
     expect((await failure(await reveal(target.id, bound.token))).status).toBe(403)
     // A key narrower than the key it would show (fewer capabilities, the same principal): the token would widen it.
     const wide = await issue("wide", { grant_capabilities: ["knowledge:read", "knowledge:write"] })
-    const narrow = await issue("narrow")
+    const narrow = await fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read"] })
     expect(await failure(await reveal(wide.id, narrow.token))).toMatchObject({ status: 403, code: "forbidden" })
     // Another tenant's key does not exist for this caller.
     const other = await fixture.seedKey({ principalId: "principal-bob", tenant: "tenant-beta" })
@@ -145,6 +150,97 @@ describe("with the seal ring configured", () => {
     )
     expect(denied.rows.length).toBeGreaterThanOrEqual(3)
     await clearReveals()
+  })
+
+  test("a key issued through the API cannot show keys, even one with every capability of an Owner", async () => {
+    // What the console issues when it connects an agent: the person's own key, all capabilities, no Space restriction.
+    const agent = await issue("agent on a laptop", { grant_capabilities: [...ALL_CAPABILITIES] })
+    const sibling = await issue("agent on a workstation")
+    const refused = await failure(await reveal(sibling.id, agent.token))
+    expect(refused).toMatchObject({ status: 403, code: "forbidden" })
+    // Not even itself: it has its own token already, and a yes here would tell an agent which keys it could read.
+    expect((await failure(await reveal(agent.id, agent.token))).status).toBe(403)
+    const audit = await fixture.admin.query<{ readonly key_id: string; readonly outcome: string }>(
+      "SELECT key_id, outcome FROM access_events WHERE action = 'api_key.reveal' AND resource_id = $1", [sibling.id],
+    )
+    expect(audit.rows).toEqual([{ key_id: agent.id, outcome: "denied" }])
+    // The root key still can.
+    expect((await ok<IssuedKey>(await reveal(sibling.id))).token).toBe(sibling.token)
+    await clearReveals()
+  })
+
+  test("a person signed in with OIDC can show a key, without a key of their own", async () => {
+    const issued = await issue("for the OIDC caller")
+    const response = await app.request(`/v2/api-keys/${issued.id}/reveal`, { method: "POST", headers: cloudHeaders("alice") })
+    expect((await ok<IssuedKey>(response)).token).toBe(issued.token)
+    await clearReveals()
+  })
+
+  test("an MCP connection or a delegated token cannot show keys", async () => {
+    const issued = await issue("asked for by an MCP client")
+    const base: AuthContext = {
+      principal_id: PrincipalIdSchema.parse("principal-alice"),
+      tenant_id: TenantIdSchema.parse("tenant-acme"),
+      roles: ["tenant_admin"],
+      entitlements: [],
+      capabilities: [...ALL_CAPABILITIES],
+    }
+    const oauth: AuthContext = {
+      ...base,
+      api_key: { key_id: admin.id, oauth: { grant_id: "grant-1", resource: "http://localhost/mcp", scopes: ["mcp:read"], toolset: "lean" } },
+    }
+    await expect(revealApiKey(fixture.engine, oauth, issued.id)).rejects.toMatchObject({ code: "forbidden", status: 403 })
+    const delegated = { ...base, delegation: {} } as unknown as AuthContext
+    await expect(revealApiKey(fixture.engine, delegated, issued.id)).rejects.toMatchObject({ code: "forbidden", status: 403 })
+    const allowed = await fixture.admin.query("SELECT 1 FROM access_events WHERE action = 'api_key.reveal' AND outcome = 'allowed'")
+    expect(allowed.rows).toEqual([])
+  })
+
+  test("the key of an MCP connection has no token to show", async () => {
+    const managed = await fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read"] })
+    await fixture.admin.query("UPDATE api_keys SET prefix = 'mcp_oauth' WHERE id = $1", [managed.id])
+    expect(await failure(await reveal(managed.id))).toMatchObject({ status: 409, code: "managed_key" })
+    expect(await ok<IssuedKey>(await send("GET", `/v2/api-keys/${managed.id}`))).toMatchObject({ revealable: false, reveal_unavailable: "managed" })
+  })
+
+  test("a key without a usable copy is refused with 409 before the hourly limit is counted", async () => {
+    await clearReveals()
+    const old = await fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read"] })
+    await fixture.admin.query(
+      `INSERT INTO access_events (id, tenant, principal_id, action, resource_kind, resource_id, outcome)
+       SELECT 'acc_full_' || n, 'tenant-acme', 'principal-alice', 'api_key.reveal', 'api_key', $1, 'allowed'
+         FROM generate_series(1, $2::int) AS n`,
+      [old.id, KEY_REVEALS_PER_PRINCIPAL_PER_HOUR],
+    )
+    expect(await failure(await reveal(old.id))).toMatchObject({ status: 409, code: "key_not_revealable", action: "rotate_key" })
+    await clearReveals()
+  })
+
+  test("two reveals at once with one left: one is shown, the other is 429", async () => {
+    await clearReveals()
+    const issued = await issue("raced")
+    await fixture.admin.query(
+      `INSERT INTO access_events (id, tenant, principal_id, action, resource_kind, resource_id, outcome)
+       SELECT 'acc_race_' || n, 'tenant-acme', 'principal-alice', 'api_key.reveal', 'api_key', $1, 'allowed'
+         FROM generate_series(1, $2::int) AS n`,
+      [issued.id, KEY_REVEALS_PER_PRINCIPAL_PER_HOUR - 1],
+    )
+    const statuses = (await Promise.all([reveal(issued.id), reveal(issued.id)])).map((response) => response.status)
+    expect(statuses.sort()).toEqual([200, 429])
+    await clearReveals()
+  })
+
+  test("the retention sweep deletes the sealed copies of expired keys only", async () => {
+    const { sweepExpiredSealedTokens } = await import("../lifecycle/sealed-token-retention.js")
+    const expiring = await issue("expired copy", { expires_at: "2099-01-01T00:00:00Z" })
+    const live = await issue("live copy")
+    await fixture.admin.query("UPDATE api_keys SET expires_at = now() - interval '1 minute' WHERE id = $1", [expiring.id])
+    expect(await sweepExpiredSealedTokens(fixture.engine)).toBeGreaterThanOrEqual(1)
+    const stored = await fixture.admin.query<{ readonly id: string; readonly sealed: boolean }>(
+      "SELECT id, token_sealed IS NOT NULL AND token_seal_kid IS NOT NULL AS sealed FROM api_keys WHERE id = ANY($1::text[]) ORDER BY id = $2",
+      [[expiring.id, live.id], expiring.id],
+    )
+    expect(stored.rows).toEqual([{ id: live.id, sealed: true }, { id: expiring.id, sealed: false }])
   })
 
   test("a principal shows keys at most 10 times an hour, then 429 with Retry-After", async () => {

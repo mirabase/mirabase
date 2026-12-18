@@ -4511,7 +4511,7 @@ paths:
     post:
       operationId: ApiKeys_reveal
       summary: Show a key again
-      description: "Return a live key's token again, so the same key can be added to another client. Needs the authority to rotate the key: the `tenant_admin` role, a calling key without Space restrictions that is not narrower than the key it shows when that key belongs to another principal, and, in an account with a team, the same ownership rules as rotation. An MCP connection or a delegated token cannot call it (403 `forbidden`). The key must have `revealable: true`: a key issued with `revealable: false`, or before the deployment kept keys for showing again, returns 409 `key_not_revealable`; a revoked or expired key returns 409 `api_key_not_live`; the key of an MCP connection returns 409 `managed_key`; a deployment that keeps no keys for showing again returns 503 `key_reveal_unavailable`. A deployment may require a recent sign-in (403 `recent_sign_in_required`). At most 10 reveals per hour by one principal and 30 per hour in one account (429 `key_reveal_limit_reached` with `Retry-After`). Every reveal is written to the audit log as `api_key.reveal`. The response is never cached. Needs the `tenant_admin` role and no capability."
+      description: "Return a live key's token again, so the same key can be added to another client. Needs a person: a console session or an OIDC sign-in. A request made with an API key is refused (403 `forbidden`), except, on a deployment with neither console sign-in nor OIDC, the root key issued by the operator's bootstrap or recovery command; keys issued through the API, such as agents' keys, never can. An MCP connection or a delegated token cannot call it either. The caller also needs the authority to rotate the key: the `tenant_admin` role and, in an account with a team, the same ownership rules as rotation; a calling key must have no Space restrictions and capabilities that include the shown key's, and a restricted calling key may only show keys of its own principal. The key must have `revealable: true`: a key issued with `revealable: false`, or before the deployment kept keys for showing again, returns 409 `key_not_revealable`; a revoked or expired key returns 409 `api_key_not_live`; the key of an MCP connection returns 409 `managed_key`; a deployment that keeps no keys for showing again returns 503 `key_reveal_unavailable`. A deployment may require a recent sign-in (403 `recent_sign_in_required`). At most 10 reveals per hour by one principal and 30 per hour in one account (429 `key_reveal_limit_reached` with `Retry-After`). Every reveal is written to the audit log as `api_key.reveal`. The response is never cached. Needs the `tenant_admin` role and no capability."
       parameters:
         - name: key_id
           in: path
@@ -40280,7 +40280,9 @@ components:
           description: "On deployments that sell prepaid tokens, for accounts on them: tokens charged to the key."
         revealable:
           type: boolean
-          description: Whether `POST /v2/api-keys/{key_id}/reveal` can return this key's token again.
+          description: |-
+            Whether `POST /v2/api-keys/{key_id}/reveal` can return this key's token again. It describes the key, not the
+            caller: the reveal still needs the caller's authority, and may be refused with 403.
         reveal_unavailable:
           type: string
           enum:
@@ -46370,7 +46372,9 @@ components:
           description: "On deployments that sell prepaid tokens, for accounts on them: tokens charged to the key."
         revealable:
           type: boolean
-          description: Whether `POST /v2/api-keys/{key_id}/reveal` can return this key's token again.
+          description: |-
+            Whether `POST /v2/api-keys/{key_id}/reveal` can return this key's token again. It describes the key, not the
+            caller: the reveal still needs the caller's authority, and may be refused with 403.
         reveal_unavailable:
           type: string
           enum:
@@ -50703,7 +50707,9 @@ components:
           description: "On deployments that sell prepaid tokens, for accounts on them: tokens charged to the key."
         revealable:
           type: boolean
-          description: Whether `POST /v2/api-keys/{key_id}/reveal` can return this key's token again.
+          description: |-
+            Whether `POST /v2/api-keys/{key_id}/reveal` can return this key's token again. It describes the key, not the
+            caller: the reveal still needs the caller's authority, and may be refused with 403.
         reveal_unavailable:
           type: string
           enum:

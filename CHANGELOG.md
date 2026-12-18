@@ -72,13 +72,17 @@ columns. Nothing is backfilled, so keys issued before it cannot be shown again.
 - API keys can be shown again (`POST /v2/api-keys/{key_id}/reveal`), so connecting a second agent or machine does not
   need a new key. Off unless `MIRABASE_API_KEY_SEAL_KEYS` is set: the engine then keeps an AES-256-GCM copy of each new
   key's token, bound to the account, the key's id and the seal key's id, and a revocation deletes it. Showing a key
-  needs the authority that rotating it needs, never works with an MCP OAuth or delegation credential, is recorded as
-  `api_key.reveal`, and is limited to 10 an hour per principal and 30 an hour per account (`429
+  needs a person (a console session or an OIDC sign-in; on a deployment without either, the operator's root key, never
+  a key issued through the API such as an agent's), the authority that rotating it needs, never works with an MCP
+  OAuth or delegation credential, is recorded as `api_key.reveal`, and is limited to 10 an hour per principal and 30 an hour per account (`429
   key_reveal_limit_reached` with `Retry-After`). The key view carries `revealable` and `reveal_unavailable`
   (`managed`, `not_live`, `not_configured`, `opted_out`, `not_sealed`, `seal_key_retired`); `POST /v2/api-keys` takes
   `"revealable": false` for a key that must never be shown again, and rotation keeps that choice. Keys issued before
-  the variable was set are rotated to become revealable. The console's Keys page has Show key (hidden again after 60
-  seconds) and Reissue for keys without a copy. New error codes: `key_reveal_unavailable` (503),
+  the variable was set are rotated to become revealable. `scripts/self-host.sh up` and the starter generate a ring on
+  their first start unless the variable is set (empty keeps it off); sealed copies of expired keys are deleted by the
+  retention sweep. The console's Keys page has Show key (hidden again after 60
+  seconds) and Reissue for keys without a copy, and the Agents page shows an agent's key again to connect it on another
+  machine. `GET /.well-known/mirabase` lists `key_reveal` in `features` when the deployment keeps copies. New error codes: `key_reveal_unavailable` (503),
   `key_not_revealable` (409), `key_reveal_limit_reached` (429), `recent_sign_in_required` (403, for deployments that
   require a recent sign-in before a key is shown). SDKs: `keys.reveal(keyId)`.
 - Who wrote each version, on what base, and why. Every new version written through `/v2` (file and entry writes,

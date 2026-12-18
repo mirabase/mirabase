@@ -3,7 +3,7 @@ import { z } from "zod"
 import type { Transaction } from "@mirabase/database"
 
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
-import { assertRecentSignInForKeyReveal, requireHostedPorts } from "../hosted-seam/ports.js"
+import { assertRecentSignInForKeyReveal, keyRevealSeam, requireHostedPorts } from "../hosted-seam/ports.js"
 import type { DeveloperApiLimits } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
@@ -20,6 +20,8 @@ import { unauthorized } from "../access/auth/errors.js"
 import { auditGovernanceAttempt, recordGovernanceEvent } from "../access/access-events.js"
 import { assertNotSpaceBoundKey } from "./delegation-bounds.js"
 import {
+  assertCredentialMayShowKeys,
+  assertSealedCopyUsable,
   keyNotRevealable,
   keyRevealUnavailable,
   openSealedToken,
@@ -598,13 +600,15 @@ export type RevealApiKeyOptions = {
 
 /**
  * Shows a live key's token again, from the copy sealed when it was issued or rotated. The authority is rotation's: the
- * same issuer, on the same key, could rotate it and read the new token, so a reveal grants nothing a rotation would not;
- * it only keeps the clients that already hold the key working.
+ * same issuer, on the same key, could rotate it and read the new token. On top of that it needs a person
+ * (`assertCredentialMayShowKeys`): a console session or an OIDC sign-in, or on a deployment without either the root key
+ * the operator was given. A rotation is visible, because the old key stops working, and a reveal is not, so an agent's
+ * key, which can often rotate keys, cannot show them.
  *
- * Refused on top of that: a request made with an MCP connection or a delegated token (an agent never reads keys), a
- * key restricted to Spaces, and (with prepaid tokens) a key with a token limit. The recent sign-in check of the
- * deployment runs next (`hosted-seam/ports.ts` `keyReveal`; none in the open build), then the hourly limits
- * (`takeKeyReveal`). Every reveal is audited `api_key.reveal`, and denied attempts too.
+ * Refused as well: a request made with an MCP connection or a delegated token, a key restricted to Spaces, and (with
+ * prepaid tokens) a key with a token limit. The recent sign-in check of the deployment runs next (`hosted-seam/ports.ts`
+ * `keyReveal`; none in the open build, required in the hosted build), then the hourly limits (`takeKeyReveal`). Every
+ * reveal is audited `api_key.reveal`, and denied attempts too.
  */
 export async function revealApiKey(
   engine: Engine,
@@ -614,9 +618,11 @@ export async function revealApiKey(
 ): Promise<IssuedApiKey> {
   const scoped = scopeEngine(engine, issuer)
   // Checked before the audit wrapper: on a deployment without the feature nothing is attempted, and a 503 would be
-  // recorded as a failed attempt naming whatever id the caller sent.
+  // recorded as a failed attempt naming whatever id the caller sent. A hosted build that keeps sealed copies but has no
+  // recent sign-in check refuses too, rather than show keys on a long-lived session alone.
   const ring = scoped.apiKeySeal
-  if (ring === undefined) throw keyRevealUnavailable()
+  const seam = keyRevealSeam()
+  if (ring === undefined || (seam.hosted && seam.check === undefined)) throw keyRevealUnavailable()
   const attempt = { action: "api_key.reveal", resourceKind: "api_key", resourceId: keyId } as const
   return auditGovernanceAttempt(scoped, issuer, attempt, async () => {
     if (issuer.api_key?.oauth !== undefined || issuer.delegation !== undefined) {
@@ -626,6 +632,7 @@ export async function revealApiKey(
     return scoped.db.transaction(async (tx) => {
       await guardTenantLifecycleWrite(tx, issuer.tenant_id)
       const { current, grantable, keyNarrowed, target } = await lockKeyGovernance(tx, issuer, "show API keys", keyId)
+      await assertCredentialMayShowKeys(tx, scoped.env, issuer)
       if (current === undefined || target === undefined) throw new EngineError("not_found", 404, "API key not found", "key_id")
       if (!current.live) {
         throw new EngineError("api_key_not_live", 409, "A revoked or expired API key cannot be shown again", "key_id")
@@ -641,6 +648,7 @@ export async function revealApiKey(
       await assertPrincipalAuthority(tx, issuer, target, "act_as")
       assertKeyWithinReach(effectiveCapabilities(current, target), grantable)
       if (current.reveal_opt_out === true) throw keyNotRevealable("opted_out")
+      assertSealedCopyUsable(current, ring)
       await assertRecentSignInForKeyReveal(tx, {
         tenantId: issuer.tenant_id,
         principalId: issuer.principal_id,

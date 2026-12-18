@@ -133,8 +133,15 @@ export type HostedPorts = {
   readonly operatorEmail?: (message: OperatorEmailMessage) => OperatorEmailMessage & { readonly html: string }
   /**
    * Showing an API key again needs a recent sign-in: the check throws (an `EngineError`) to refuse, and resolves to
-   * allow. It runs inside the reveal transaction, after the authority checks and before anything is decrypted. Open:
-   * absent, so no check beyond the caller's own credential.
+   * allow. It runs inside the reveal transaction, after the authority checks and before anything is counted or
+   * decrypted. Requests made with an API key never reach it in a hosted build (`assertCredentialMayShowKeys`): it sees a
+   * console session or an OIDC token. Open: absent, so no check beyond the caller's own credential.
+   *
+   * Optional in the type so that a hosted build that keeps no sealed copies needs none, but a hosted build with
+   * `MIRABASE_API_KEY_SEAL_KEYS` set must provide it: the server entry refuses to start without it
+   * (`assertHostedKeyRevealReady`), and reveal answers 503 if it is missing. The console session gate must also let
+   * `POST /v2/api-keys/:key_id/reveal` through, with the same Origin check as rotation, or the console's "Show key"
+   * signs the person out.
    */
   readonly keyReveal?: {
     readonly assertRecentSignIn: (q: Queryable, requester: KeyRevealRequester) => Promise<void>
@@ -282,9 +289,32 @@ export function outsideShrinking<T>(run: () => T): T {
 }
 
 /**
+ * For a hosted server entry, before it starts: a deployment that keeps sealed copies of API keys
+ * (`MIRABASE_API_KEY_SEAL_KEYS`) has a recent sign-in check for showing them (`keyReveal`). Without one a console
+ * session alone, however old, could show every key of the account.
+ */
+export function assertHostedKeyRevealReady(
+  entry: string,
+  sealRingConfigured: boolean,
+  seam: ReturnType<typeof keyRevealSeam> = keyRevealSeam(),
+): void {
+  if (!seam.hosted || !sealRingConfigured || seam.check !== undefined) return
+  throw new Error(`${entry}: MIRABASE_API_KEY_SEAL_KEYS is set, but the hosted ports provide no keyReveal check: provide one, or unset the variable`)
+}
+
+/**
+ * What showing an API key again depends on in this build: whether it is the hosted build (requests made with an API key
+ * then never show keys, since console sessions exist) and its recent sign-in check, if any. The open build: not hosted,
+ * no check.
+ */
+export function keyRevealSeam(): { readonly hosted: boolean; readonly check: HostedPorts["keyReveal"] } {
+  return { hosted: installed !== undefined, check: installed?.keyReveal }
+}
+
+/**
  * The recent sign-in check before an API key is shown again (`keyReveal`). The open build installs none: the credential
  * the request carries, with the authority checks of the reveal itself, is the whole check.
  */
 export async function assertRecentSignInForKeyReveal(q: Queryable, requester: KeyRevealRequester): Promise<void> {
-  await installed?.keyReveal?.assertRecentSignIn(q, requester)
+  await keyRevealSeam().check?.assertRecentSignIn(q, requester)
 }

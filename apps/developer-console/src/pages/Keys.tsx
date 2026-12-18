@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 
 import { edition } from "#edition"
-import { isAwaitingApproval, managesTeam, type Api, type ApiKey, type IssuedKey, type Session, type Space } from "../api.ts"
+import { isAwaitingApproval, KEY_REVEAL_FEATURE, managesTeam, type Api, type ApiKey, type IssuedKey, type Session, type Space } from "../api.ts"
 import { useI18n } from "../i18n.ts"
 import { keyActions, type Directory, type KeyActions } from "../key-owners.ts"
 import { scopeLines, scopeText } from "../metadata-scope.ts"
@@ -25,9 +25,12 @@ export function needsReissue(key: ApiKey): boolean {
   return key.reveal_unavailable === "not_sealed" || key.reveal_unavailable === "seal_key_retired"
 }
 
-/** The deployment keeps copies of keys to show again: some listed key has one, or could get one by rotation. */
-export function revealOffered(keys: readonly ApiKey[]): boolean {
-  return keys.some((key) => key.revealable === true || key.reveal_unavailable === "opted_out" || needsReissue(key))
+/**
+ * The deployment keeps copies of keys to show again: its discovery document says so (`key_reveal`), or, for an engine
+ * from before that entry, some listed key has a copy or could get one by rotation.
+ */
+export function revealOffered(keys: readonly ApiKey[], advertised = false): boolean {
+  return advertised || keys.some((key) => key.revealable === true || key.reveal_unavailable === "opted_out" || needsReissue(key))
 }
 
 async function allSpaces(api: Api): Promise<readonly Space[]> {
@@ -292,6 +295,11 @@ function ManagedKeys({ api, session }: { readonly api: Api; readonly session: Se
   const sorted = useMemo(() => sortKeys(list.items), [list.items])
   const inactive = sorted.filter((key) => statusOf(key) !== "active").length
   const shown = showInactive ? sorted : sorted.filter((key) => statusOf(key) === "active")
+  /** `key_reveal` in the discovery document: known before the first key exists. */
+  const [revealAdvertised, setRevealAdvertised] = useState(false)
+  useEffect(() => {
+    api.features().then((features) => { setRevealAdvertised(features.has(KEY_REVEAL_FEATURE)) }, () => { setRevealAdvertised(false) })
+  }, [api])
 
   /** 做成了回 `true`；失败时把原因写在页面上，回 `false`。 */
   const act = async (action: () => Promise<void>): Promise<boolean> => {
@@ -379,7 +387,7 @@ function ManagedKeys({ api, session }: { readonly api: Api; readonly session: Se
           principalId={editing.kind === "narrow" ? editing.key.principal_id ?? session.principal_id : session.principal_id}
           spaces={spaces}
           base={editing.kind === "narrow" ? editing.key : undefined}
-          revealOffered={revealOffered(list.items)}
+          revealOffered={revealOffered(list.items, revealAdvertised)}
           onCreated={created}
           onCancel={() => {
             const back = editing.kind === "narrow" ? `key-narrow-${editing.key.id}` : "keys-new"

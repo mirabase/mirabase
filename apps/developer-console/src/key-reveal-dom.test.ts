@@ -39,9 +39,11 @@ type Sent = { readonly method: string; readonly path: string; readonly body?: un
 let sent: Sent[] = []
 let keys: readonly Record<string, unknown>[] = KEYS
 let revealAnswer: () => Response = () => json(200, { ...KEYS[0], token: TOKEN })
+let features: readonly string[] = []
 
 function engine(method: string, path: string, body: unknown): Response {
   if (method === "GET" && path === "/v2/api-keys") return json(200, { data: keys })
+  if (method === "GET" && path === "/.well-known/mirabase") return json(200, { service: "mirabase-service", features })
   if (method === "POST" && path === "/v2/api-keys/key_shown/reveal") return revealAnswer()
   if (method === "POST" && path === "/v2/api-keys") {
     const input = body as { name: string; grant_capabilities: string[]; revealable?: boolean }
@@ -89,6 +91,7 @@ beforeEach(() => {
   document.body.innerHTML = '<main id="main"><div id="root"></div></main>'
   sent = []
   keys = KEYS
+  features = []
   revealAnswer = () => json(200, { ...KEYS[0], token: TOKEN })
 })
 
@@ -239,4 +242,12 @@ test("on a deployment that keeps no copies the form offers no such option, and t
   assert.doesNotMatch(textOf(host), /Cannot be shown again/u)
   await click(buttonIn(host, "New key"))
   assert.doesNotMatch(textOf(host.querySelector("form.panel:not(.agent-connect)")), /Show this key only when it is issued/u)
+})
+
+test("a deployment that says it keeps copies offers the option for its very first key", async () => {
+  keys = []
+  features = ["key_reveal"]
+  const host = await mountKeys()
+  await click(buttonIn(host, "New key"))
+  assert.match(textOf(host.querySelector("form.panel:not(.agent-connect)")), /Show this key only when it is issued/u)
 })

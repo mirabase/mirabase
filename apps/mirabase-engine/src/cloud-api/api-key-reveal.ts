@@ -5,14 +5,53 @@ import type { Transaction } from "@mirabase/database"
 import { hashApiKeyToken, type AuthContext } from "../access/auth/index.js"
 import { acquireAdvisoryXactLock } from "../db/advisory-lock.js"
 import { EngineError } from "../engine-error.js"
+import { keyRevealSeam } from "../hosted-seam/ports.js"
 import { log } from "../observability/logger.js"
 import type { ApiKeySealRing } from "../security/api-key-seal.js"
+import { declaresCloudOidc } from "./runtime-config.js"
 
 /**
  * Showing an API key again (`POST /v2/api-keys/{id}/reveal`): the errors, the hourly limits and the opening of the
  * sealed token. The authority checks are those of rotation and live in `api-key-service.ts` (`revealApiKey`), which
  * calls these in its transaction.
  */
+
+/**
+ * Whether a request made with an API key may show keys at all. A key is a bearer credential that agents, scripts and CI
+ * jobs hold, and a key of a person with all capabilities and no Space restriction (what the console issues when it
+ * connects an agent) has the authority of rotation over every key of the account. Rotation is visible (the old key
+ * stops working) and issuing leaves `issued_by_key_id`; a reveal leaves only an audit row, and the tokens it read
+ * outlive the key that read them. So showing a key needs a person: a console session or an OIDC sign-in.
+ *
+ * One exception keeps a deployment without sign-in usable: there the console runs behind `mirabase web`, which sends
+ * the key the operator configured, normally the root key that the bootstrap command (or the starter) printed. On a
+ * deployment that has neither console sessions (the hosted build) nor OIDC, every key issued through the API records
+ * the key that issued it, so a key with no `issued_by_key_id` was issued by the operator's command (bootstrap or
+ * recovery, with the owner database connection). Such a key may show keys; keys issued from it, such as the agents'
+ * keys the console creates, may not.
+ *
+ * Runs in the reveal transaction after the calling key's row is locked. Throws 403 `forbidden`.
+ */
+export async function assertCredentialMayShowKeys(
+  tx: Transaction,
+  env: Readonly<Record<string, string | undefined>>,
+  issuer: AuthContext,
+): Promise<void> {
+  const keyId = issuer.api_key?.key_id
+  if (keyId === undefined) return
+  if (keyRevealSeam().hosted || declaresCloudOidc(env)) {
+    throw new EngineError("forbidden", 403, "A request made with an API key cannot show API keys: sign in to the console to show one")
+  }
+  const row = (await tx.query<{ readonly issued_by_key_id: string | null }>(
+    "SELECT issued_by_key_id FROM api_keys WHERE tenant = $1 AND id = $2", [issuer.tenant_id, keyId],
+  )).rows[0]
+  if (row === undefined || row.issued_by_key_id !== null) {
+    throw new EngineError(
+      "forbidden", 403,
+      "Only the root key issued by the operator can show API keys: a key issued through the API, such as an agent's key, cannot",
+    )
+  }
+}
 
 /** Successful reveals one principal may make in an hour, across its keys and sessions. */
 export const KEY_REVEALS_PER_PRINCIPAL_PER_HOUR = 10
@@ -119,6 +158,16 @@ export async function takeKeyReveal(tx: Transaction, auth: AuthContext): Promise
   if (row.tenant >= KEY_REVEALS_PER_TENANT_PER_HOUR) {
     throw new KeyRevealLimitError(Math.max(1, row.tenant_wait ?? 1), KEY_REVEALS_PER_TENANT_PER_HOUR, "account")
   }
+}
+
+/**
+ * Refuses, before anything is counted or decrypted, a live key whose sealed copy is missing or was sealed by a ring key
+ * that is no longer configured: a caller at the hourly limit learns what to do (rotate) rather than to wait.
+ */
+export function assertSealedCopyUsable(key: { readonly token_seal_kid?: string | null | undefined }, ring: ApiKeySealRing): void {
+  const kid = key.token_seal_kid ?? null
+  if (kid === null) throw keyNotRevealable("not_sealed")
+  if (!ring.opens(kid)) throw keyNotRevealable("seal_key_retired")
 }
 
 /**

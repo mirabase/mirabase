@@ -670,6 +670,9 @@ async function readFeatures(baseUrl: string, fetchImpl: typeof fetch): Promise<R
  */
 export const MCP_SIGN_IN_FEATURE = "mcp_oauth"
 
+/** The deployment keeps sealed copies of keys, so they can be shown again (`MIRABASE_API_KEY_SEAL_KEYS`). */
+export const KEY_REVEAL_FEATURE = "key_reveal"
+
 export type Api = ReturnType<typeof createApi>
 
 /**

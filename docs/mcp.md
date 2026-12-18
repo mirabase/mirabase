@@ -122,19 +122,20 @@ A revoked key is refused with 401 from the next request on. `POST /v2/api-keys/{
 
 #### Show a key again
 
-To connect a second agent or a second machine with a key you already issued, show the key again instead of issuing a new one. The engine can do this only when `MIRABASE_API_KEY_SEAL_KEYS` is set: it then keeps a copy of each new key's token, encrypted with AES-256-GCM under that key ring and bound to the account and the key's id, next to the hash it checks requests against.
+To connect a second agent or a second machine with a key you already issued, show the key again instead of issuing a new one. The engine can do this only when `MIRABASE_API_KEY_SEAL_KEYS` is set: it then keeps a copy of each new key's token, encrypted with AES-256-GCM under that key ring and bound to the account and the key's id, next to the hash it checks requests against. `./scripts/self-host.sh up` and the starter (Compose quickstart and the all-in-one image) generate a ring on their first start; on Mirabase Cloud it is on.
 
 ```bash
-curl -fsS -X POST "$MIRABASE_API_URL/v2/api-keys/<key id>/reveal" -H "$AUTH" | jq -r .token
+curl -fsS -X POST "$MIRABASE_API_URL/v2/api-keys/<key id>/reveal" -H "Authorization: Bearer $ROOT_KEY" | jq -r .token
 ```
 
-- It needs the authority that rotating the key needs: an administrator key (`tenant_admin`, not limited to Spaces) whose own capabilities include the key's. A key never shows a key that could do more than it can. Keys signed in through an MCP connection cannot show keys.
+- Showing a key needs a person, not an agent. On Mirabase Cloud that is the console (Show key on the Keys page); a request made with an API key is refused. On a self-hosted engine without OIDC sign-in, it is the root key the bootstrap command or the starter printed, which `mirabase web` uses for its console. Keys issued through the API, such as the agents' keys the console creates, cannot show keys, whatever their capabilities: an agent can often rotate keys, but a rotation is visible and a reveal is not.
+- The caller also needs the authority that rotating the key needs: `tenant_admin`, no Space restriction, and capabilities that include the key's. A key never shows a key that could do more than it can. MCP connections and delegated tokens cannot show keys.
 - Each call is recorded as the audit event `api_key.reveal` (`GET /v2/audit/events`). A principal can show keys 10 times an hour and an account 30 times an hour; beyond that the answer is `429 key_reveal_limit_reached` with `Retry-After`.
 - The response is `Cache-Control: private, no-store`. Treat the token as you would a new one.
 - `GET /v2/api-keys` says which keys can be shown (`revealable`), and why not when they cannot (`reveal_unavailable`). Keys issued before the variable was set, or with `"revealable": false`, have no copy: rotate them to get one that can be shown. Revoking a key deletes its copy.
 - Without the variable, `revealable` is `false` for every key and the route answers `503 key_reveal_unavailable`.
 
-Generate the key ring with `printf 'k1:%s\n' "$(openssl rand -base64 32)"`. Keep it in your secret store with the other engine secrets, and never use the value of `MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY` for it. To replace a seal key, put the new one first (`k2:…,k1:…`): new keys are sealed with the first, older copies still open with theirs. Removing a seal key makes the keys sealed with it impossible to show again (`seal_key_retired`); they keep working, and rotating them seals the new key with the current one.
+To turn it off, set `MIRABASE_API_KEY_SEAL_KEYS=` (empty) in the engine's environment before the first start; `self-host.sh` also leaves it off when `MIRABASE_KEY_REVEAL=off` is set the first time it runs. To set it yourself, generate the key ring with `printf 'k1:%s\n' "$(openssl rand -base64 32)"`. Keep it in your secret store with the other engine secrets, and never use the value of `MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY` for it. To replace a seal key, put the new one first (`k2:…,k1:…`): new keys are sealed with the first, older copies still open with theirs. Removing a seal key makes the keys sealed with it impossible to show again (`seal_key_retired`); they keep working, and rotating them seals the new key with the current one.
 
 A key that leaked may have issued others and acted with them: [Troubleshooting, "A key leaked"](troubleshooting.md#a-key-leaked) has the rest of the steps, and [secret-scanning](secret-scanning/) has rules that find Mirabase keys in a repository or before a commit.
 
