@@ -695,6 +695,16 @@ test("Spaces: each row says how many files the Space holds and how much it store
   const row = (name: string) => [...host.querySelectorAll("tbody tr")].find((each) => each.querySelector(".space-open")?.textContent === name) as unknown as HTMLElement
   const cells = (name: string) => [...row(name).querySelectorAll("td.num")].map((cell) => cell.textContent)
   assert.deepEqual(cells("Handbook"), ["1,206", "3.0 MiB"])
-  assert.deepEqual(cells("Alpha"), ["—", "—"])
+  // Its file count could not be read: a dash. Usage was read to the end and has no figure for it: it stores nothing.
+  assert.deepEqual(cells("Alpha"), ["—", "0 B"])
   assert.deepEqual(asked.sort(), ["spc_1", "spc_3"])
+})
+
+test("Spaces: storage is a dash when usage cannot be read, and for a Space missing from a usage list that was cut short", async () => {
+  const { storageOf } = await server.ssrLoadModule("/src/space-figures.ts") as typeof import("./space-figures.ts")
+  const read = { bySpace: new Map([["spc_1", 2048]]), complete: false }
+  assert.equal(storageOf(read, "spc_1"), 2048)
+  assert.equal(storageOf(read, "spc_3"), undefined)
+  assert.equal(storageOf({ ...read, complete: true }, "spc_3"), 0)
+  assert.equal(storageOf(undefined, "spc_1"), undefined)
 })

@@ -31,7 +31,14 @@ export function storageBySpace(pages: readonly Pick<UsagePage, "data">[]): Reado
   return found
 }
 
-async function readStorage(api: Pick<Api, "usage">, signal: { readonly stopped: boolean }): Promise<ReadonlyMap<string, number> | undefined> {
+/**
+ * The storage figures read, and whether every page was read. The engine keeps a counter only for a Space that has
+ * stored something, so when the whole list was read, a Space without a figure stores nothing (0 bytes); when the list
+ * was cut short, its figure is unknown.
+ */
+export type StorageRead = { readonly bySpace: ReadonlyMap<string, number>; readonly complete: boolean }
+
+async function readStorage(api: Pick<Api, "usage">, signal: { readonly stopped: boolean }): Promise<StorageRead | undefined> {
   const pages: UsagePage[] = []
   let cursor: string | undefined
   try {
@@ -43,7 +50,13 @@ async function readStorage(api: Pick<Api, "usage">, signal: { readonly stopped: 
   } catch {
     return undefined
   }
-  return storageBySpace(pages)
+  return { bySpace: storageBySpace(pages), complete: cursor === undefined }
+}
+
+/** The bytes a Space stores: its figure, 0 when the whole list was read and it has none, else unknown. */
+export function storageOf(read: StorageRead | undefined, spaceId: string): number | undefined {
+  if (read === undefined) return undefined
+  return read.bySpace.get(spaceId) ?? (read.complete ? 0 : undefined)
 }
 
 async function readFiles(api: Pick<Api, "spaceProcessing">, spaceIds: readonly string[], signal: { readonly stopped: boolean }): Promise<ReadonlyMap<string, number>> {
@@ -75,7 +88,7 @@ export function useSpaceFigures(api: Pick<Api, "usage" | "spaceProcessing">, spa
     void Promise.all([readStorage(api, signal), readFiles(api, ids, signal)]).then(([storage, files]) => {
       if (signal.stopped) return
       const map = new Map<string, SpaceFigures>(ids.map((id) => {
-        const bytes = storage?.get(id)
+        const bytes = storageOf(storage, id)
         const count = files.get(id)
         return [id, { ...(count === undefined ? {} : { files: count }), ...(bytes === undefined ? {} : { storageBytes: bytes }) }]
       }))
