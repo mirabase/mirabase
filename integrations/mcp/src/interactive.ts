@@ -148,6 +148,45 @@ export interface Session {
   readonly fetcher?: Fetch | undefined;
 }
 
+/** What a hidden answer has collected so far, and where it is inside a terminal escape sequence. */
+export interface SecretInput {
+  value: string;
+  escape: "none" | "esc" | "csi" | "ss3";
+}
+
+/**
+ * Line editing for a hidden answer, one chunk of raw terminal input at a time: Enter ends it, Ctrl-C and Ctrl-D cancel
+ * it, Backspace and Ctrl-U edit it. Escape sequences (arrow keys, function keys, the markers of a bracketed paste) and
+ * other control characters are dropped whole, so none of their printable bytes end up in the answer.
+ */
+export function secretKeys(state: SecretInput, chunk: string): "more" | "enter" | "cancel" {
+  for (const character of chunk) {
+    if (state.escape === "esc") {
+      state.escape = character === "[" ? "csi" : character === "O" ? "ss3" : "none";
+      continue;
+    }
+    if (state.escape === "csi") {
+      // Parameter and intermediate bytes run until a final byte from @ to ~.
+      if (character >= "@" && character <= "~") state.escape = "none";
+      continue;
+    }
+    if (state.escape === "ss3") {
+      state.escape = "none";
+      continue;
+    }
+    if (character === "\r" || character === "\n") return "enter";
+    if (character === "\u0003" || character === "\u0004") return "cancel";
+    if (character === "\u001b") state.escape = "esc";
+    else if (character === "\u009b") state.escape = "csi";
+    else if (character === "\u007f" || character === "\b") state.value = state.value.slice(0, -1);
+    else if (character === "\u0015") state.value = "";
+    else if (character >= " " && !(character >= "\u0080" && character <= "\u009f")) state.value += character;
+  }
+  // A terminal sends a key's whole sequence at once, so an Escape at the end of a chunk was the Escape key itself.
+  if (state.escape === "esc") state.escape = "none";
+  return "more";
+}
+
 /** Hosts that read the key from a file this installer writes, and so could get the key itself. */
 const FILE_KEY_HOSTS: readonly Host[] = ["codex", "cursor", "windsurf", "claude-desktop", "deepseek-harness"];
 
@@ -256,6 +295,12 @@ export async function interactiveInstall(session: Session): Promise<number> {
   for (const step of plan) prompter.print(describeStep(step));
   prompter.print("");
 
+  // A dry run ends with the plan: the questions below only matter for a run that writes.
+  if (given.dryRun === true) {
+    prompter.print("Dry run: nothing was written.");
+    return 0;
+  }
+
   // An entry that is already there and differs: the person decides, per application.
   const kept = new Set<Host>();
   for (const step of plan) {
@@ -264,10 +309,6 @@ export async function interactiveInstall(session: Session): Promise<number> {
   }
   const chosen = hosts.filter((host) => !kept.has(host));
   const pending = plan.some((step) => !kept.has(step.host) && step.status === "would-write");
-  if (given.dryRun === true) {
-    prompter.print("Dry run: nothing was written.");
-    return 0;
-  }
   if (pending && !(await confirm(prompter, "Write these changes?", true))) {
     prompter.print("Nothing was written.");
     return 0;
@@ -288,7 +329,9 @@ export async function interactiveInstall(session: Session): Promise<number> {
       prompter.print(`\n${hostName(step.host)}: ${program} was not found on the PATH. Run the command above once it is installed.`);
       continue;
     }
-    const where = auth === "key" ? " Claude Code keeps the key in ~/.claude.json." : "";
+    // The key goes on the command line, as it does in the command shown: `claude mcp add` takes the header only as an
+    // argument, so other users of this computer can see it in the process list while the command runs.
+    const where = auth === "key" ? " The key is passed on its command line, and Claude Code keeps it in ~/.claude.json." : "";
     if (!(await confirm(prompter, `\nRun the ${hostName(step.host)} command now?${where}`, true))) continue;
     let failed = false;
     for (const argv of step.commands) {

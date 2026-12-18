@@ -25,7 +25,7 @@ import {
   windsurfServer,
 } from "../src/index.js";
 import { type InstallEnvironment, install } from "../src/install.js";
-import { interactiveInstall, type Prompter, type Runner } from "../src/interactive.js";
+import { interactiveInstall, type Prompter, type Runner, type SecretInput, secretKeys } from "../src/interactive.js";
 
 // Sign in with OAuth, or use an API key: what each host gets, and the installer's conversation. Every test works in a
 // temporary home directory; the only server is a stand-in on loopback.
@@ -407,7 +407,7 @@ describe("the conversation", () => {
     const { runner, ran } = fakeRunner(["claude"]);
     await interactiveInstall({ environment: { ...environment, env: { MIRABASE_API_KEY: KEY } }, options: {}, prompter: terminal.prompter, runner, fetcher: accepts });
     expect(ran).toEqual([["claude", "mcp", "add", "--transport", "http", "--scope", "user", "mirabase", "https://api.mirabase.io/mcp/lean", "--header", `Authorization: Bearer ${KEY}`]]);
-    expect(terminal.text()).toContain("Claude Code keeps the key in ~/.claude.json");
+    expect(terminal.text()).toContain("The key is passed on its command line, and Claude Code keeps it in ~/.claude.json");
     expect(terminal.text()).not.toContain(KEY);
   });
 
@@ -429,6 +429,40 @@ describe("the conversation", () => {
     expect(terminal.text()).toContain("Enter numbers from 1 to 7");
     expect(terminal.text()).toContain("Dry run: nothing was written.");
     expect(existsSync(file(".cursor"))).toBe(false);
+  });
+
+  test("a dry run shows the plan without asking about entries that are already there", async () => {
+    seed(file(".codex", "config.toml"), '[mcp_servers.mirabase]\nurl = "https://old.example/mcp"\n');
+    const before = readFileSync(file(".codex", "config.toml"), "utf8");
+    // Only the sign-in method is asked: the hosts come from the command line.
+    const terminal = scripted([""]);
+    expect(await interactiveInstall({ environment, options: { dryRun: true, hosts: ["codex"] }, prompter: terminal.prompter, runner: fakeRunner().runner })).toBe(0);
+    expect(terminal.text()).toContain("(replaces the current entry)");
+    expect(terminal.questions.some((question) => question.includes("Replace it?"))).toBe(false);
+    expect(readFileSync(file(".codex", "config.toml"), "utf8")).toBe(before);
+  });
+});
+
+describe("the hidden key prompt", () => {
+  const typed = (...chunks: string[]) => {
+    const state: SecretInput = { value: "", escape: "none" };
+    const events = chunks.map((chunk) => secretKeys(state, chunk));
+    return { value: state.value, events };
+  };
+
+  test("arrow keys, function keys and paste markers leave nothing in the answer", () => {
+    expect(typed("mb_", "\u001b[A", "\u001b[D", "\u001bOP", "\u001b[15~", "key").value).toBe("mb_key");
+    expect(typed("\u001b[200~mb_pasted\u001b[201~").value).toBe("mb_pasted");
+    expect(typed("\u009b1;5Cmb_x").value).toBe("mb_x");
+  });
+
+  test("a lone Escape does not swallow the next key; editing keys and the ends work", () => {
+    expect(typed("ab", "\u001b", "c").value).toBe("abc");
+    expect(typed("abc\u007f\bd").value).toBe("ad");
+    expect(typed("wrong\u0015right").value).toBe("right");
+    expect(typed("a\u0007\u0085b").value).toBe("ab");
+    expect(typed("abc", "\r").events).toEqual(["more", "enter"]);
+    expect(typed("abc\u0003").events).toEqual(["cancel"]);
   });
 });
 

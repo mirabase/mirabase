@@ -38,7 +38,7 @@ It then shows the plan, asks once before writing, and for Claude Code offers to 
 
 | Application | Sign in with OAuth | API key |
 | --- | --- | --- |
-| Claude Code | `claude mcp add --transport http --scope user mirabase <url>`; then `/mcp`, select `mirabase`, Authenticate | the same command with `--header "Authorization: Bearer $MIRABASE_API_KEY"` (Claude Code keeps the key in `~/.claude.json`) |
+| Claude Code | `claude mcp add --transport http --scope user mirabase <url>`; then `/mcp`, select `mirabase`, Authenticate | the same command with `--header "Authorization: Bearer $MIRABASE_API_KEY"` (Claude Code keeps the key in `~/.claude.json`; while the command runs, other users of the computer can see the key in the process list) |
 | Codex | `url` and `oauth_resource` in `~/.codex/config.toml`; then `codex mcp login mirabase` | `url` and `bearer_token_env_var` |
 | Cursor | `url` in `~/.cursor/mcp.json`; then Settings, Tools & MCP, Connect | `url` and an `Authorization` header with `${env:MIRABASE_API_KEY}` |
 | Windsurf | `serverUrl`; then Authenticate in Cascade's MCP servers | `serverUrl` and the header |

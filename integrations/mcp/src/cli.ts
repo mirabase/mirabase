@@ -21,7 +21,7 @@ import { createInterface } from "node:readline/promises";
 import { checkKey, describeKey, offersSignIn } from "./auth.js";
 import { apiBase, type Auth, AUTHS, HOSTS, type Host, installAssets, type McpLinkOptions, oauthInstallAssets, writeConfigs } from "./index.js";
 import { detectHosts, type InstallEnvironment, type InstallOptions, install } from "./install.js";
-import { closingLines, describeStep, interactiveInstall, type Prompter, type Runner } from "./interactive.js";
+import { closingLines, describeStep, interactiveInstall, type Prompter, type Runner, type SecretInput, secretKeys } from "./interactive.js";
 
 const USAGE = `Usage:
   mirabase-mcp install [--auth oauth|key] [--hosts <a,b>] [--yes] [--dry-run] [--project] [--tools lean|full]
@@ -122,7 +122,7 @@ function secret(question: string): Promise<string> {
   const { stdin, stdout } = process;
   stdout.write(question);
   return new Promise((resolve, reject) => {
-    let value = "";
+    const state: SecretInput = { value: "", escape: "none" };
     const raw = stdin.isRaw;
     const done = () => {
       stdin.off("data", onData);
@@ -131,20 +131,13 @@ function secret(question: string): Promise<string> {
       stdout.write("\n");
     };
     const onData = (chunk: Buffer | string) => {
-      for (const character of String(chunk)) {
-        if (character === "\r" || character === "\n") {
-          done();
-          resolve(value);
-          return;
-        }
-        if (character === "\u0003" || character === "\u0004") {
-          done();
-          reject(new Cancelled());
-          return;
-        }
-        if (character === "\u007f" || character === "\b") value = value.slice(0, -1);
-        else if (character === "\u0015") value = "";
-        else if (character >= " ") value += character;
+      const event = secretKeys(state, String(chunk));
+      if (event === "enter") {
+        done();
+        resolve(state.value);
+      } else if (event === "cancel") {
+        done();
+        reject(new Cancelled());
       }
     };
     stdin.setRawMode(true);
