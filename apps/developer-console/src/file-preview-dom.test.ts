@@ -771,7 +771,7 @@ test("The card says how processing of the current version ended, and why no fact
   const host = await mount("en", pages.DataView, { api, lens: "files" })
   await until("rows", () => host.querySelector('tr[data-entry-id="ent_md"]') !== null)
   await click(FILE_ROW(host, "ent_md"))
-  await until("result", () => text(host.querySelector(".detail") as Element).includes("Result: Done, with nothing to search in it"))
+  await until("result", () => text(host.querySelector(".detail") as Element).includes("Result: Completed. No searchable content."))
   assert.match(text(host.querySelector(".detail") as Element), /Fact extraction skipped: excluded from memory by the writer/u)
 })
 

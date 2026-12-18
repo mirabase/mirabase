@@ -193,7 +193,6 @@ const ENRICHMENT_STEPS = ["relations", "classification", "summary", "memory"] as
 
 /** How processing of the current version ended, where the Status row alone does not say it (a failure is said in its own note). */
 const RESULT_LABEL: Readonly<Partial<Record<EntryProcessing["status"], MessageKey>>> = {
-  published: "processing.result.published",
   no_recallable_content: "processing.result.no_recallable_content",
   discarded: "processing.result.discarded",
 }

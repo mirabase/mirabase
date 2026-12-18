@@ -4,8 +4,9 @@
  * bundle does not carry it; its WASM files are separate assets fetched when a document is first opened.
  *
  * The bytes are the original the console read (`view=raw`); nothing leaves the browser. Web fonts are not fetched
- * (`useGoogleFonts: false`), and the archive limits are set here rather than left to the library's defaults. Links in a
- * document open in a new tab, limited by the library to http, https, mailto and tel, without an opener.
+ * (`useGoogleFonts: false`), and the archive limits and a time limit for each request to the parser's worker are set
+ * here rather than left to the library's defaults. Links in a document open in a new tab, limited by the library to
+ * http, https, mailto and tel, without an opener.
  *
  * `officeRuntime.open` is a seam for tests: the DOM tests replace it, since happy-dom has no canvas or WASM.
  */
@@ -30,7 +31,13 @@ const MIB = 1024 * 1024
 /** What one archive may hold once inflated: a guard against a zip bomb, set explicitly. */
 export const OFFICE_RESOURCE_LIMITS = { maxArchiveEntryBytes: 128 * MIB, maxTotalInflatedBytes: 256 * MIB, maxArchiveEntries: 4096 } as const
 
-const LOAD = { useGoogleFonts: false, resourceLimits: OFFICE_RESOURCE_LIMITS } as const
+/**
+ * How long one request to the parser's worker may take. The library sets no limit by default, so a file that hangs the
+ * parser would leave the preview loading forever; past this the load fails and the file's extracted text is shown.
+ */
+export const OFFICE_WORKER_TIMEOUT_MS = 30_000
+
+const LOAD = { useGoogleFonts: false, resourceLimits: OFFICE_RESOURCE_LIMITS, workerTimeoutMs: OFFICE_WORKER_TIMEOUT_MS } as const
 const SCROLL = { ...LOAD, background: "transparent", gap: 24, paddingTop: 24, enableTextSelection: true, refitOnResize: true } as const
 
 type Loadable = { load: (source: ArrayBuffer) => Promise<void>; destroy: () => void }

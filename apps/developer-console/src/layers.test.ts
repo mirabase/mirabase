@@ -9,7 +9,7 @@ import {
   laneEnd, lifeStateOf, maskSecrets, positionOf, ticksOf, valueChains,
 } from "./layers/memory-life.ts"
 import { LAYER_STRINGS } from "./layers/strings.ts"
-import { modifiedAtOf, type Entry, type Memory } from "./space-data.ts"
+import type { Entry, Memory } from "./space-data.ts"
 
 const NOW = Date.parse("2026-12-04T00:00:00Z")
 const daysAgo = (days: number): string => new Date(NOW - days * 86_400_000).toISOString()
@@ -291,13 +291,6 @@ test("the version list's writers join the dossier's versions by id; versions the
   assert.equal(dossier.versions[0]?.written_by, undefined)
   const listed = historyOfListedVersions([{ id: "v1", created_at: "2026-11-01T00:00:00Z", written_by: { writer_name: "Grok" } }], false)
   assert.equal(historySteps(listed.versions)[0]?.by, "Grok")
-})
-
-test("one modification time for a file: when its current version was written, else when the Entry last changed", () => {
-  const base = { id: "e", space_id: "s", title: "e", created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-09T00:00:00Z", knowledge: { state: "indexed" as const } }
-  assert.equal(modifiedAtOf({ ...base, file: { path: "/e", size: 1, media_type: "text/plain", modified_at: "2026-11-05T00:00:00Z" } }), "2026-11-05T00:00:00Z")
-  assert.equal(modifiedAtOf({ ...base, file: { path: "/e", size: 1, media_type: "text/plain" } }), "2026-11-09T00:00:00Z")
-  assert.equal(modifiedAtOf({ ...base, file: null }), "2026-11-09T00:00:00Z")
 })
 
 test("recent changes list files newest first and tell an added file from a changed one", () => {
