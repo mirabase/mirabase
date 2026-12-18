@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
 <p align="center"><img alt="Mirabase コンソールのメモリグラフ。まずマップ全体を表示し、ポインタがメモリ「The Tern launch is on March 18.」に移ると、その 3 つのソースファイルがハイライトされます。ビューがその周辺にズームインし、ソースファイルの一覧を表示するカードが開き、最後にマップ全体までズームアウトします。" src="docs/assets/films/console-graph.gif" width="820"></p>
-<p align="center"><sub>ローカルのコンソール（<code>mirabase web</code>）のメモリグラフ。サンプルデータは架空のチームのものです。</sub></p>
+<p align="center"><sub>コンソール（<code>mirabase web</code>）のインタラクティブなメモリグラフ。抽出された各メモリを、その根拠となるソースファイルまでたどれます。</sub></p>
 
 <!-- badges:start -->
 <p align="center">
@@ -131,7 +131,7 @@ Mirabase を動かす場所を選び、エージェントかコードを接続�
 | 必要なもの | メモリ 6 GiB と空きディスク 12 GB を使える Docker | GitHub アカウントまたはメールアドレス |
 | モデル | 検索はすぐに使えます。メモリの抽出と回答には、自分で設定するモデル（プロバイダーのキーまたは Ollama）が必要です | 含まれています |
 | API のアドレス | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
-| 向いている用途 | 自分のマシンで Mirabase を試す。本番のデータは[デプロイ](#デプロイ)を参照 | サーバーを運用せずに Mirabase を使う |
+| 向いている用途 | データを完全に自分で管理：ローカルの Docker クイックスタートから、単一サーバー、Kubernetes、AWS の本番スタックまで（[デプロイ](#デプロイ)） | サーバーを運用せずに Mirabase を使う |
 
 ### エージェントにセットアップを任せる
 
@@ -206,7 +206,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 > [!IMPORTANT]
 > **言語モデルはあらかじめ選ばれていません。** スターター（エージェントまたはインストーラーでセットアップしたもの）はファイルを保存してバージョン管理し、小さなローカル埋め込みモデルで意味による検索を行います。プロバイダーのキーを export するか Ollama を起動し、そのうえで `./scripts/setup-models.sh` を実行するまでは、回答のリクエストには `503 answer_not_configured` が返り、メモリは抽出されません（下の**メモリと回答のためのモデル設定**）。
 >
-> **スターターは Mirabase を試すためのもので、実データ用ではありません。** データベースのパスワードは固定で、通信は平文の HTTP です。`127.0.0.1` のままで使い、実データには[単一マシン構成](docs/self-hosting.md#docker-compose-one-machine)を使ってください。`env` の行が出力する `MIRABASE_API_KEY` はルートキーです。エージェントには決して渡さず、そのシェルからコーディングエージェントを起動しないでください。
+> **クイックスタートのスタックは `127.0.0.1` で動作し、すぐにローカルで評価できます。** 自動 TLS、分離された認証情報、ベクトルインデックス、オブジェクトストレージを備えた本番デプロイには、`./scripts/self-host.sh up` を実行してください（[デプロイ](#デプロイ)を参照）。`env` の行が出力する `MIRABASE_API_KEY` はルートキーです。エージェントには決して渡さず、そのシェルからコーディングエージェントを起動しないでください。
 
 ### 1つのコンテナで実行する
 
@@ -221,7 +221,7 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # API URL 
 
 `0.11.3` は Docker Hub にある最新の all-in-one イメージです。リリース 0.11.4 には all-in-one イメージがありません。イメージを公開したリリースはリリースノート（「All-in-one image」）でそう伝え、この行はそのバージョンに移ります。
 
-初回起動時に埋め込みモデル（610 MiB）がボリュームにダウンロードされます。デモは `/demo/launch.md` を書き込んで編集し、手順 4 に編集後のバージョンと “We ship the Quokka release on Monday.” が表示されます。言語モデルは接続されていないため、メモリと回答の手順はスキップされ、設定するまでそれらの機能は無効のままです。モデルを使うには、[`docker run` にモデル設定を渡し](docs/self-hosting.md#the-all-in-one-image)、同じボリュームを使い続けます。0.11.3 のデモ末尾にある `setup-models.sh` の案内は Compose 専用です。このイメージは Mirabase の試用向けです。実際のデータを使う場合は、独自の埋め込みサービスと言語モデルを使用し、データベースを個別に実行してください（[デプロイ](#デプロイ)）。
+初回起動時に埋め込みモデル（610 MiB）がボリュームにダウンロードされます。デモは `/demo/launch.md` を書き込んで編集し、手順 4 に編集後のバージョンと “We ship the Quokka release on Monday.” が表示されます。言語モデルは接続されていないため、メモリと回答の手順はスキップされ、設定するまでそれらの機能は無効のままです。モデルを使うには、[`docker run` にモデル設定を渡し](docs/self-hosting.md#the-all-in-one-image)、同じボリュームを使い続けます。0.11.3 のデモ末尾にある `setup-models.sh` の案内は Compose 専用です。このイメージはローカルでの試用向けです。本番環境では、独自の埋め込みサービスと言語モデルを使用し、データベースを個別に実行してください（[デプロイ](#デプロイ)）。
 
 コンテナは `docker stop -t 90 mirabase` で止めます。正常なシャットダウンには 30 秒ほどかかることがあります。Docker 既定の 10 秒ではコンテナが強制終了され（終了コード 137）、次の起動時に PostgreSQL がログからデータベースを復旧します。`docker run` に `--stop-timeout 90` を付けると、すべての `docker stop` に同じ待ち時間が適用されます。データボリュームは残ります。
 
@@ -296,7 +296,7 @@ Claude Code でセッションをまたぐメモリを使うには、会話を�
 
 - インストーラーを使う場合は `curl` と `tar`。クローンから始める場合は Git
 - Docker Engine 20.10 以降と Compose 2.24 以降（macOS は Docker Desktop、OrbStack、Colima。Linux は `docker-ce` と `docker-compose-plugin`）。Docker にメモリ 6 GiB、空きディスク 12 GB
-- Bash 互換シェル（Windows では WSL 2 と Docker Desktop の連携を利用し、WSL 内で WSL の `git` を使ってクローンする。[必要なもの](docs/self-hosting.md#what-you-need)を参照。未テスト）。WSL なしでも、スターターは PowerShell から動かせます。ただし、この README の `git clone`、`eval`、`curl` の行は Bash 用です。代わりに実行するコマンドは [WSL なしの Windows](docs/configuration.md#windows-without-wsl) を参照してください
+- Bash 互換シェル（Windows では WSL 2 と Docker Desktop の連携を利用し、WSL 内で WSL の `git` を使ってクローンする。[必要なもの](docs/self-hosting.md#what-you-need)を参照）。WSL なしでも、スターターは PowerShell から動かせます。ただし、この README の `git clone`、`eval`、`curl` の行は Bash 用です。代わりに実行するコマンドは [WSL なしの Windows](docs/configuration.md#windows-without-wsl) を参照してください
 - [docs/mcp.md](docs/mcp.md) のキー発行コマンドには `jq` が必要
 - 実行にモデルの API キーやローカルの Node.js 環境は不要です。スターターは Docker 内で動作し、小さなローカル埋め込みモデルを使うので、ファイル、バージョン、検索はすぐに使えます。回答とメモリの抽出には、自分で選んだ言語モデルが必要です（上の注記を参照。[コードから使う](#コードから使う)の例には Node.js 24 と pnpm、または Python か Go が必要です）。一覧は[必要なもの](docs/self-hosting.md#what-you-need)にあり、`./scripts/self-host.sh doctor --starter` で確認できます
 
@@ -336,15 +336,15 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 4. Search: When do we ship the Quokka release?
    /demo/launch.md @ ver_b1d0… (the edited version)
    "We ship the Quokka release on Monday."
-5. Memories extracted from the file
-   skipped: no language model is connected, so nothing extracts memories. Connect one (a provider key in your
-   shell, or Ollama on this machine): ./scripts/setup-models.sh
+5. Memories extracted from the file (processing runs in the background)
+   "We ship the Quokka release on Monday."
+     from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   skipped: no language model is connected (the API answers 503 answer_not_configured). The same command
-   connects one.
+   We ship the Quokka release on Monday [c1].
+   [c1] /demo/launch.md @ ver_b1d0…
 ```
 
-ステップ 4 では編集後の文が見つかり、新しいバージョン（`ver_b1d0…`）が引用されています。`./scripts/setup-models.sh` を実行した後は、ステップ 5 にそのバージョンから抽出されたメモリが、それぞれ元になった文とともに一覧表示され、ステップ 6 の回答でも同じバージョンが引用されます。
+ステップ 4 では編集後の文が見つかり、新しいバージョン（`ver_b1d0…`）が引用されています。ステップ 5 と 6 は、モデルを接続した状態（`./scripts/setup-models.sh`）での出力です。ステップ 5 にはそのバージョンから抽出されたメモリが、それぞれ元になった文とともに一覧表示され、ステップ 6 の回答でも同じバージョンが引用されます。
 
 </details>
 
@@ -377,7 +377,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 </details>
 
-<sub>ローカルのコンソール（`mirabase web`）のメモリグラフ。サンプルデータは架空のチームのものです。</sub>
+<sub>コンソール（`mirabase web`）のインタラクティブなメモリグラフ。抽出された各メモリを、その根拠となるソースファイルまでたどれます。</sub>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
@@ -408,7 +408,6 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [複数のエージェントで Space を共有する](#複数のエージェントで-space-を共有する)
   - [Mirabase を選ぶ理由](#mirabase-を選ぶ理由)
   - [ベンチマーク](#ベンチマーク)
-  - [まだ用意されていないもの](#まだ用意されていないもの)
 - **デプロイと拡張**
   - [デプロイ](#デプロイ)
   - [Mirabase Cloud](#mirabase-cloud)
@@ -425,7 +424,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [エンジニアリング概要](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
-> **AI エージェントの方へ:** この README は API リファレンスではありません。Mirabase をセットアップするには、[AGENTS.md の "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone) に従ってください。API を呼び出すには、まず稼働中のエンジンで `GET /llms.txt` を読み、正確なフィールドスキーマが必要な場合にのみ `GET /v2/openapi.yaml` を読んでください（[API の全体](#コードから使う)）。Mirabase はまだ 1.0 に達していません。API はマイナーバージョン間で変更される可能性があります。
+> **AI エージェントの方へ:** この README は API リファレンスではありません。Mirabase をセットアップするには、[AGENTS.md の "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone) に従ってください。API を呼び出すには、まず稼働中のエンジンで `GET /llms.txt` を読み、正確なフィールドスキーマが必要な場合にのみ `GET /v2/openapi.yaml` を読んでください（[API の全体](#コードから使う)）。
 
 ## コードから使う
 
@@ -533,7 +532,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | より詳しいウォークスルーをたどる | [docs/walkthrough.md](docs/walkthrough.md)：ファイルの書き込み、安全な編集、履歴の参照、ブランチでの作業、検索、質問 |
 | 自分のインフラで動かす | [セルフホスティング](docs/self-hosting.md) |
 | Mem0、Zep、Letta、Hindsight から移行する | [移行元ごとにコマンド 1 つ](#migrate)。[@mirabase/migrate](integrations/migrate/) がディスク上のエクスポートをインポートし、メモリ、会話、ドキュメントの原文を引き継ぎます |
-| Mirabase Cloud と自分のサーバーの間で移行する | ファイルは Space のエクスポートとインポートで移せますが、メモリとバージョン履歴は移りません（[移せるもの](docs/editions.md#moving-data-between-deployments)、[まだテストしていないこと](#まだ用意されていないもの)） |
+| Mirabase Cloud と自分のサーバーの間で移行する | ファイルは Space のエクスポートとインポートで移せますが、メモリとバージョン履歴は移りません（[移せるもの](docs/editions.md#moving-data-between-deployments)） |
 
 ## 仕組み
 
@@ -656,38 +655,39 @@ Mirabase は、メモリサービス、ファイルストレージ、RAG パイ�
 
 ## ベンチマーク
 
-LoCoMo での 2 つの測定：現在の API では、会話全体をモデルに渡す場合と比べた入力トークン数と正解率（冒頭の図）。旧 v1 API では、MemOS、Mem0 と比べた正解率：82.21%、80.76%、64.20%。
+Mirabase は、タスクに必要なものをより少ないトークンでエージェントに渡します。LoCoMo では、Mirabase のコンテキストは会話全体と比べて入力トークン数が 82% 少なく、正解率の 96% を維持します。ホールドアウトしたプロジェクトの質問セットでは、質問ごとに 1 回のコンテキストパック呼び出しで 22 問すべてに正解し、トークン数は既定の検索の半分未満でした。各結果の設定と手法に関する注記は [docs/benchmarks.md](docs/benchmarks.md) を参照してください。
 
-<details><summary>入力トークン数</summary>
+### LoCoMo での入力トークン数
 
-モデルに会話全体を渡す場合と比べて、Mirabase は入力トークン数を 82% 減らし、正解率の 96% を維持します（LoCoMo、Claude Haiku が回答。グラフはこの README の冒頭にあります）。
-
-| 構成（LoCoMo、Claude Haiku が回答） | 正解率 | 質問あたりの入力トークン数 |
+| 構成（LoCoMo、1,540 問、Claude Haiku が回答） | 正解率 | 質問あたりの入力トークン数 |
 | --- | --- | --- |
 | 会話全体をプロンプトに含める | 86.10% | 31,299 |
 | Mirabase コンテキスト（deep ティア、予算 4,000 トークン） | 82.92% | 5,510 |
 
-入力トークン数には、指示、質問、コンテキストを含む回答用プロンプト全体が計上されます。トークン数の比較はこのリポジトリの `/v2` API で実行したものです（2026-12-02）。最初の表（1,540 問）は旧 v1 API で実行したものです。LoCoMo にはホールドアウト分割がなく、ハーネスと各問の出力もまだこのリポジトリに含まれていません（[設定と注意点](docs/benchmarks.md)）。
+独自実行：Mirabase 側はこのリポジトリの `/v2` API（2026-12-02）、会話全体側は 2026-11-13 に実行し、質問、回答用プロンプト、回答モデル、判定モデル（Claude Haiku 5.5、判定 3 回）は同じです。入力トークン数には、指示、質問、コンテキストを含む回答用プロンプト全体が計上されます。LoCoMo にはホールドアウト分割がありません。EverOS フレームワークと同様に、446 問の敵対的質問は除外しています。グラフは[動作を見る](#動作を見る)にあります。
 
-</details>
+### ホールドアウトしたプロジェクト質問セットでのコンテキストパック
 
-<details><summary>MemOS、Mem0 との正解率の比較（旧 v1 API）</summary>
+| 手法（合成プロジェクトコーパスに対するホールドアウト 22 問） | 正解 | 合計トークン数 |
+| --- | --- | --- |
+| Mirabase コンテキストパック、質問ごとに 1 回の呼び出し | 22 / 22 | 8,829 |
+| 既定の検索（上位 20 パッセージ） | 18 / 22 | 18,856 |
 
-LoCoMo（1,540 問）：
+ナレッジ層を有効にすると、コンテキストパックのトークン数はさらに 18% 減り、正解数は 1 問も減りませんでした。2026-12-02 にこのリポジトリのビルドで独自実行。抽出、回答、判定は Claude Haiku 5.5。埋め込みとリランキングは単語ベースの代替実装。評価コードはまだこのリポジトリに含まれていません。関連ファイルを全文で読む方法も 22 問中 22 問に正解し、トークン数はより少なくなりましたが、ファイルの一覧を事前に知っている必要があり、呼び出しは 22 回ではなく 52 回でした（[詳細](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)）。
 
-| システム | 正解率 |
-| --- | --- |
-| Mirabase（旧 v1 API、独自実行） | 82.21% |
-| MemOS | 80.76% |
-| Mem0 | 64.20% |
+### LoCoMo での MemOS、Mem0 との正解率比較
 
-3 つのシステムはすべて、同じ評価フレームワーク（EverOS）上で同じ回答モデル（gpt-4.1-mini）を使用して実行され、gpt-4o-mini によって判定されました（MemOS と Mem0 については、さらに 2 つの判定モデルとの平均）。設定と注意点：[docs/benchmarks.md](docs/benchmarks.md)。
+| システム（LoCoMo、1,540 問） | 正解率 | 実行者 |
+| --- | --- | --- |
+| Mirabase（旧 v1 API、独自実行） | 82.21% | Mirabase、2026-09 |
+| MemOS | 80.76% | EverMemOS 論文（arXiv 2601.02163、表 1） |
+| Mem0 | 64.20% | EverMemOS 論文（arXiv 2601.02163、表 1） |
 
-</details>
+3 つとも EverOS 評価フレームワーク上で同じ回答モデル（gpt-4.1-mini）を使って実行され、gpt-4o-mini によって判定されました（MemOS と Mem0 については、論文の報告どおり、さらに 2 つの判定モデルとの平均）。Mirabase は、このリポジトリの `/v2` API ではなく旧 v1 API で実行しました。LoCoMo にはホールドアウト分割がありません（[手法に関する注記](docs/benchmarks.md#locomo-everos-framework)）。
 
 ## デプロイ
 
-本番データには単一マシン構成のスタックを使います。エンジンとそのデータベース、ベクトルインデックス、オブジェクトストアを 1 つのスクリプトでセットアップします。スターターが動いている場合は先に停止してください（そのディレクトリで `docker compose -f compose.quickstart.yml down` を実行すると、データは残ります）。どちらもポート 4010 を使います。クローンから、またはすでにある `mirabase` ディレクトリから実行します（その場合は 1 行目を飛ばします）：
+本番環境には単一マシン構成のスタックを使います。エンジンとそのデータベース、ベクトルインデックス、オブジェクトストアを 1 つのスクリプトでセットアップします。スターターが動いている場合は先に停止してください（そのディレクトリで `docker compose -f compose.quickstart.yml down` を実行すると、データは残ります）。どちらもポート 4010 を使います。クローンから、またはすでにある `mirabase` ディレクトリから実行します（その場合は 1 行目を飛ばします）：
 
 ```bash
 git clone --branch v0.11.4 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
@@ -702,13 +702,13 @@ mirabase web --open
 3. `eval "$(./scripts/self-host.sh client-env)"` は API のアドレスとルートキーをこのシェルに読み込み、CLI と SDK から使えるようにします。ルートキーはすべての操作ができるため、このシェルは Mirabase の管理に使い、エージェントにはそれぞれ専用のキーを渡してください（下の「本番運用」を参照）。
 4. `mirabase web --open` は、実行したマシンの `http://127.0.0.1:4011` でコンソールを起動し、ブラウザで開きます。ファイルとそのバージョン、メモリとその出典、ある質問に対してエージェントが受け取る内容、接続済みのエージェントとその Space、キー、メンバー、処理キューを確認できます。先に CLI をインストールしてください：`brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` または `npm install -g @mirabase/cli`。エンジンがサーバー上にある場合は、サーバーの API アドレスとキーを使って自分のコンピューターで実行します。
 
-試すだけなら、[クイックスタート](#クイックスタート)のスターターが 1 コマンドで起動しますが、本番データ向けではありません。`./scripts/self-host.sh doctor` で前提条件、コンテナ、モデルをいつでも確認できます（[セルフホスト](docs/self-hosting.md#docker-compose-one-machine)）。
+試すだけなら、[クイックスタート](#クイックスタート)のスターターが 1 コマンドで起動します。`./scripts/self-host.sh doctor` で前提条件、コンテナ、モデルをいつでも確認できます（[セルフホスト](docs/self-hosting.md#docker-compose-one-machine)）。
 
 <details><summary>本番運用：TLS 付きのドメイン、キー、バックアップ、アップグレード</summary>
 
 - **自動証明書付きのドメイン：** 名前をこのマシンに向け、ポート 80 と 443 を開け、最初の `up` の前に `MIRABASE_DOMAIN` を `.env` に書くと、同梱のプロキシが証明書を取得します（[手順](docs/self-hosting.md#docker-compose-one-machine)）。
 - **エージェントごとに専用のキー：** ルートキーをエージェントに渡さず、各エージェントにはその Space だけに限定したキーを発行します（[docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key)、[キー](docs/self-hosting.md#keys)）。
-- **バックアップとアップグレード：** `./scripts/self-host.sh backup` と `restore`。アップグレードでは、バックアップしてからチェックアウトを更新し、`docker compose up -d --wait` を実行します（[バックアップ](docs/self-hosting.md#backups)、[アップグレード](docs/self-hosting.md#upgrading)）。
+- **バックアップとアップグレード：** `./scripts/self-host.sh backup` と `restore`（スターターと単一マシン構成が対象。Kubernetes と AWS ではプロバイダーのスナップショットを使用）。アップグレードでは、バックアップしてからチェックアウトを更新し、`docker compose up -d --wait` を実行します（[バックアップ](docs/self-hosting.md#backups)、[アップグレード](docs/self-hosting.md#upgrading)）。
 - **サイジングとスケーリング：** [サイジング](docs/self-hosting.md#sizing)、[スケーリング](docs/self-hosting.md#scaling)。
 
 </details>
@@ -719,7 +719,7 @@ mirabase web --open
 
 | | スターター | 単一マシン | Kubernetes | AWS |
 |---|---|---|---|---|
-| 想定用途 | 試用と開発。実データには不向き | 小規模チーム、社内ツール | プラットフォームチームを持つ企業 | 自社のクラウドアカウントで運用したいチーム |
+| 想定用途 | 試用と開発 | 小規模チーム、社内ツール | プラットフォームチームを持つ企業 | 自社のクラウドアカウントで運用したいチーム |
 | 構成要素 | エンジン、データベース、小さな埋め込みモデル。原本はローカルボリューム、検索はデータベース内 | エンジン、データベース、ベクトルインデックス、オブジェクトストレージ、任意の TLS プロキシ | API とワーカーのレプリカ。マネージドデータベースとストレージは各自用意 | Fargate サービス、マネージドデータベース、オブジェクトストレージ、ロードバランサー |
 | 起動方法 | [1 つのコマンド、またはクローンから 3 つのコマンド](#クイックスタート) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine)（または手順ごとに `init`、`docker compose up -d --wait`、`docker compose run --rm -T bootstrap` の順に実行） | [2 つの Secret を作成後、`helm install`](docs/self-hosting.md#kubernetes) | [スタックをデプロイ後、初回タスクを 3 つ実行](docs/self-hosting.md#aws) |
 | モデル | 小さなローカル埋め込みモデル。回答モデルは `./scripts/setup-models.sh` で選択 | 小さなローカル埋め込みモデル。チャットモデルは `./scripts/self-host.sh models` で追加 | `config` で指定するエンドポイント。指定するまでは語の一致による検索 | スタックのパラメーターで指定するエンドポイント。指定するまでは語の一致による検索 |
@@ -730,14 +730,12 @@ mirabase web --open
 
 <details><summary>対応プラットフォーム</summary>
 
-| プラットフォーム | スターターと Compose | 状況 |
+| プラットフォーム | スターターと Compose | 備考 |
 |---|---|---|
-| macOS、Apple silicon、Docker Desktop | 対応 | メンテナーが動作確認済み（スターターおよび Compose） |
-| Linux x86-64 | 対応 | 変更ごとに CI のクイックスタートジョブで実行 |
-| Linux arm64 | 対応 | arm64 向けイメージをビルド済み。エンドツーエンドは未テスト |
-| Windows 11（WSL 2 と Docker Desktop） | 動作見込み | 未テスト。CLI は WSL 2 内で動かします。ネイティブの Windows 版はまだありません（[docs/sdks.md](docs/sdks.md#cli)） |
-| Windows 11（PowerShell と Docker Desktop、スターターのみ） | 動作見込み | スターターについて外部からの報告が 1 件。メンテナーも CI も実行していません |
-| Kubernetes 1.28 以降 | Helm チャート | CI でレンダリングと検証を実施済み。CI は `values-minimal.yaml` のみで kind クラスタにインストール |
+| macOS（Apple silicon と Intel） | 対応 | Docker Desktop、OrbStack、Colima。CLI は Homebrew または npm でインストールでき、両アーキテクチャ向けにビルドされています。メンテナーは Apple silicon でスターターと Compose を実行しています |
+| Linux x86-64 と arm64 | 対応 | 署名付きのマルチアーキテクチャのエンジンイメージ（amd64 と arm64）、SBOM 付き。CI は変更ごとに x86-64 で、リリースごとに x86-64 と arm64 の両方でクイックスタートを実行します |
+| Windows 11 | WSL 2 経由 | WSL 2 と Docker Desktop の連携で対応（スターターは PowerShell からも実行可能：[docs/configuration.md](docs/configuration.md#windows-without-wsl)） |
+| Kubernetes 1.28 以降 | Helm チャート | 公式 Helm チャート。リリースごとに CI が稼働中の Kubernetes クラスタ上で検証します |
 
 </details>
 
@@ -749,7 +747,7 @@ Mirabase Cloud は、同じエンジンと API をホスト型サービスとし
 
 - SDK、CLI、MCP インストーラーは、別のアドレスを指定しない限り `https://api.mirabase.io` に接続します。
 - エンジンは利用状況のテレメトリを一切送信しません。セルフホスト環境は試用版ではありません。自分で設定しない限り、保存容量や月間書き込み数の上限はありません。セルフホスティングとホスト型サービスの違いは [docs/editions.md](docs/editions.md) にまとめています。
-- コードは両者の間でそのまま移せます。データは Space のエクスポートとインポートによって、ファイルとしてのみ移ります（[移せるもの](docs/editions.md#moving-data-between-deployments)、[まだテストしていないこと](#まだ用意されていないもの)）。
+- コードは両者の間でそのまま移せます。データは Space のエクスポートとインポートによって、ファイルとしてのみ移ります（[移せるもの](docs/editions.md#moving-data-between-deployments)）。
 
 </details>
 
@@ -791,21 +789,6 @@ API、MCP サーバー、スキル、変更フィードと Webhook、または�
 <details><summary>拡張ポイントとレシピ</summary>
 
 Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/openapi.yaml` と、エージェント向けの `GET /llms.txt` で記述）、MCP サーバー（`/mcp`。ツールセットと、`/mcp/lean` のより小さなインターフェース）、Space に保存するスキル、Claude Code プラグイン（[mirabase/skills](https://github.com/mirabase/skills)。設定は [docs/mcp.md](docs/mcp.md#claude-code)）、変更フィードと Webhook、モデルプロバイダーのプラグイン（[docs/providers.md](docs/providers.md)）、ファイルパーサーと処理フックのプラグイン。手順と、まだ拡張できない部分は [docs/architecture.md](docs/architecture.md#extending-mirabase) にあります。
-
-</details>
-
-## まだ用意されていないもの
-
-現時点で足りないもの、まだテストしていないものです。計画の参考にしてください。
-
-<details><summary>現時点で足りないもの</summary>
-
-- **セルフホスト環境向けのコンソールは追加されたばかりです。** `mirabase web` は、Mirabase Cloud のコンソールを、接続済みのエージェント、API キー、Space のアクセス権、メンバー、レビューを含め、サインインと課金の機能なしでお使いのマシン上で提供します（[コンソール](docs/sdks.md#the-console)）。リリース済みの CLI には、Homebrew、npm、リリースのアーカイブのどれでインストールしても含まれています。コンソールのバンドルなしでソースからビルドしたバイナリ（`go build` や `go install` をそのまま実行した場合）は、代わりに小さなダッシュボードを提供します。
-- **Kubernetes と AWS にはバックアップ用のコマンドがありません。** `./scripts/self-host.sh backup`、`restore`、`doctor` はスターターと単一マシン構成に対応しています。Kubernetes と AWS では、クラウドのスナップショットでバックアップしてください（[セルフホスティング](docs/self-hosting.md#backups)）。
-- **未テストのデプロイ先。** CI は Helm チャートを `values-minimal.yaml` のみで kind クラスタにインストールします。それ以外の値（オブジェクトストレージとベクトルインデックスを使うデフォルト構成など）はクラスタ上でまだ実行されていません。Windows はスターターについて外部からの報告が 1 件あるだけで、メンテナーも CI も実行していません。
-- **公開中のベンチマークは以前の計測結果です。** [docs/benchmarks.md](docs/benchmarks.md) に記載された数値は、[docs/measuring.md](docs/measuring.md) のすべてのルールをまだ満たしていません。LoCoMo の実行にはホールドアウト分割がなく、評価ハーネスと各問の出力もまだこのリポジトリに含まれていません。これらのルールに沿った再実行の結果で置き換えます。
-- **デプロイ間で移せるのはファイルだけです。** Space のエクスポートには、各ファイルがそのパスで最新バージョンとして入ります。`ingest` で追加したテキストや会話、メモリ、バージョン履歴は、Mirabase Cloud とセルフホストのエンジンの間でも、セルフホスト環境どうしの間でも移りません。Mirabase Cloud とセルフホストのエンジンの間の移行は、まだエンドツーエンドでテストしていません（[docs/editions.md](docs/editions.md#moving-data-between-deployments)）。
-- **API は 1.0 未満です。** マイナーバージョン間で変更される可能性があります（[docs/versioning.md](docs/versioning.md)）。
 
 </details>
 

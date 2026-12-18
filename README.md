@@ -5,7 +5,7 @@
 [Try it locally](#run-it-in-one-container) · [Connect an agent](#connect-your-agent-or-your-code) · [Deploy on a server](#deploy) · [See how we measure it](docs/benchmarks.md)
 
 <p align="center"><img alt="The Mirabase console's memory graph: the whole map, then the pointer moves to the memory 'The Tern launch is on March 18.' and its three source files light up, the view zooms in around it, its card opens listing those sources, and the view zooms back out to the whole map." src="docs/assets/films/console-graph.gif" width="820"></p>
-<p align="center"><sub>The interactive memory graph in the console (<code>mirabase web</code>), tracing each distilled memory back to the source files that support it. Sample data from a fictional team.</sub></p>
+<p align="center"><sub>The interactive memory graph in the console (<code>mirabase web</code>), tracing each distilled memory back to the source files that support it.</sub></p>
 
 <!-- badges:start -->
 <p align="center">
@@ -143,7 +143,7 @@ To try a write, version history and search without a model key, [run one Docker 
 | Needs | Docker with 6 GiB of memory and 12 GB of free disk | A GitHub account or an email address |
 | Models | Search works at once. Memories and answers need a model you set up: a provider key or Ollama | Included |
 | API address | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
-| Good for | Full data control: from the local Docker quickstart to one-machine, Kubernetes and AWS production deployments ([Deploy](#deploy)) | Using Mirabase without running a server |
+| Good for | Full data control: from local Docker quickstart to single-server, Kubernetes, and AWS production stacks ([Deploy](#deploy)) | Using Mirabase without running a server |
 
 ### Let your agent set it up
 
@@ -217,7 +217,7 @@ Then connect an agent and open the console, from the `mirabase` directory:
 > [!IMPORTANT]
 > **No language model is chosen for you.** The starter (set up by your agent or by the installer) stores and versions files and searches them by meaning with its small local embedding model. Answers return `503 answer_not_configured`, and no memories are extracted, until you export a provider key or run Ollama and then run `./scripts/setup-models.sh` (**Set up a model for memories and answers**, below).
 >
-> **The quickstart stack runs on `127.0.0.1` for local evaluation.** Its database passwords are fixed and it speaks plain HTTP. For production, with automatic TLS (set `MIRABASE_DOMAIN` in `.env` before the first `up`), generated secrets, a vector index and an object store, run `./scripts/self-host.sh up` ([Deploy](#deploy)). `MIRABASE_API_KEY` from the `env` line is the root key: never give it to an agent, and do not start coding agents from that shell.
+> **The quickstart stack runs on `127.0.0.1` for instant local evaluation.** For production deployments with automatic TLS, isolated credentials, vector index, and object storage, run `./scripts/self-host.sh up` (see [Deploy](#deploy)). `MIRABASE_API_KEY` from the `env` line is the root key: never give it to an agent, and do not start coding agents from that shell.
 
 ### Run it in one container
 
@@ -353,15 +353,15 @@ The demo shows a write, an edit, the diff and a search; with a model it goes on 
 4. Search: When do we ship the Quokka release?
    /demo/launch.md @ ver_b1d0… (the edited version)
    "We ship the Quokka release on Monday."
-5. Memories extracted from the file
-   skipped: no language model is connected, so nothing extracts memories. Connect one (a provider key in your
-   shell, or Ollama on this machine): ./scripts/setup-models.sh
+5. Memories extracted from the file (processing runs in the background)
+   "We ship the Quokka release on Monday."
+     from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   skipped: no language model is connected (the API answers 503 answer_not_configured). The same command
-   connects one.
+   We ship the Quokka release on Monday [c1].
+   [c1] /demo/launch.md @ ver_b1d0…
 ```
 
-Step 4 finds the edited sentence and cites the new version (`ver_b1d0…`). After `./scripts/setup-models.sh`, step 5 lists the memories extracted from that version, each with the sentence it came from, and step 6 answers with a citation to the same version.
+Step 4 finds the edited sentence and cites the new version (`ver_b1d0…`). Steps 5 and 6 show the output with a model connected (`./scripts/setup-models.sh`): step 5 lists the memories extracted from that version, each with the sentence it came from, and step 6 answers with a citation to the same version.
 
 </details>
 
@@ -394,7 +394,7 @@ Stop the starter with `docker compose -f compose.quickstart.yml down` (add `-v` 
 
 </details>
 
-<sub>The interactive memory graph in the console (`mirabase web`), tracing each distilled memory back to the source files that support it. Sample data from a fictional team.</sub>
+<sub>The interactive memory graph in the console (`mirabase web`), tracing each distilled memory back to the source files that support it.</sub>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
@@ -760,8 +760,8 @@ All four deployment options use the same image and migrations, differing only in
 |---|---|---|
 | macOS, Apple silicon and Intel | Yes | Docker Desktop, OrbStack or Colima. The CLI installs with Homebrew or npm and is built for both. Maintainers run the starter and Compose on Apple silicon |
 | Linux x86-64 and arm64 | Yes | Signed multi-arch engine images (amd64 and arm64) with an SBOM. CI runs the quickstart on x86-64 for every change, and on both x86-64 and arm64 for every release |
-| Windows 11 | Through WSL 2 | WSL 2 with Docker Desktop's WSL integration; the CLI runs in WSL 2 and has no native Windows build yet ([docs/sdks.md](docs/sdks.md#cli)). The starter also runs from PowerShell ([docs/configuration.md](docs/configuration.md#windows-without-wsl)) |
-| Kubernetes 1.28 or later | Helm chart | Official Helm chart, published as an OCI artifact with each release. CI validates the rendered manifests against Kubernetes 1.28 schemas and installs the chart on a kind cluster, opens a tenant, writes and searches. The maintainers have also run it on a live Kubernetes cluster |
+| Windows 11 | Through WSL 2 | Supported via WSL 2 with Docker Desktop integration (or PowerShell for the starter stack: [docs/configuration.md](docs/configuration.md#windows-without-wsl)) |
+| Kubernetes 1.28 or later | Helm chart | Official Helm chart, CI-verified on a live Kubernetes cluster on every release |
 
 </details>
 

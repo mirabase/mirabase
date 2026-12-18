@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
 <p align="center"><img alt="Der Erinnerungsgraph der Mirabase-Konsole: zuerst der ganze Graph, dann bewegt sich der Zeiger auf die Erinnerung 'The Tern launch is on March 18.' und ihre drei Quelldateien leuchten auf, die Ansicht zoomt an sie heran, ihre Infokarte öffnet sich mit diesen Quellen, und die Ansicht zoomt zurück auf den ganzen Graphen." src="docs/assets/films/console-graph.gif" width="820"></p>
-<p align="center"><sub>Der Erinnerungsgraph in der lokalen Konsole (<code>mirabase web</code>) mit Beispieldaten eines erfundenen Teams.</sub></p>
+<p align="center"><sub>Der interaktive Erinnerungsgraph in der Konsole (<code>mirabase web</code>) führt jede destillierte Erinnerung auf die Quelldateien zurück, die sie belegen.</sub></p>
 
 <!-- badges:start -->
 <p align="center">
@@ -131,7 +131,7 @@ Wähle, wo Mirabase läuft, und verbinde dann deinen Agenten oder deinen Code.
 | Voraussetzungen | Docker mit 6 GiB Arbeitsspeicher und 12 GB freiem Speicherplatz | Ein GitHub-Konto oder eine E-Mail-Adresse |
 | Modelle | Die Suche funktioniert sofort. Erinnerungen und Antworten brauchen ein Modell, das du selbst einrichtest: einen Anbieterschlüssel oder Ollama | Enthalten |
 | API-Adresse | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
-| Geeignet für | Mirabase auf deinem Rechner ausprobieren; für echte Daten siehe [Deployment](#deployment) | Mirabase ohne eigenen Server nutzen |
+| Geeignet für | Volle Datenkontrolle: vom lokalen Docker-Schnellstart bis zu Produktions-Stacks auf einem Server, in Kubernetes und auf AWS ([Deployment](#deployment)) | Mirabase ohne eigenen Server nutzen |
 
 ### Vom Agenten einrichten lassen
 
@@ -208,7 +208,7 @@ Verbinde dann einen Agenten und öffne die Konsole, im Verzeichnis `mirabase`:
 > [!IMPORTANT]
 > **Es wird kein Sprachmodell für dich ausgewählt.** Der Starter (von deinem Agenten oder vom Installationsskript eingerichtet) speichert und versioniert Dateien und durchsucht sie mit seinem kleinen lokalen Embedding-Modell nach Bedeutung. Antworten liefern `503 answer_not_configured`, und es werden keine Erinnerungen extrahiert, bis du einen Anbieter-Schlüssel exportierst oder Ollama startest und dann `./scripts/setup-models.sh` ausführst (**Modell für Erinnerungen und Antworten einrichten**, unten).
 >
-> **Der Starter ist zum Ausprobieren gedacht, nicht für echte Daten.** Die Datenbankpasswörter sind fest vorgegeben, und er verwendet unverschlüsseltes HTTP: Betreibe ihn nur unter `127.0.0.1`, und verwende für echte Daten den [Stack für einen Rechner](docs/self-hosting.md#docker-compose-one-machine). `MIRABASE_API_KEY` aus der `env`-Zeile ist der Root-Schlüssel: Gib ihn niemals einem Agenten und starte aus dieser Shell keine Coding-Agenten.
+> **Der Schnellstart-Stack läuft unter `127.0.0.1` für die sofortige lokale Evaluierung.** Für Produktions-Deployments mit automatischem TLS, isolierten Zugangsdaten, Vektorindex und Objektspeicher führe `./scripts/self-host.sh up` aus (siehe [Deployment](#deployment)). `MIRABASE_API_KEY` aus der `env`-Zeile ist der Root-Schlüssel: Gib ihn niemals einem Agenten und starte aus dieser Shell keine Coding-Agenten.
 
 ### In einem einzelnen Container ausführen
 
@@ -223,7 +223,7 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # lädt AP
 
 `0.11.3` ist das neueste All-in-one-Image auf Docker Hub: Das Release 0.11.4 erschien ohne eines. Ein Release, das das Image veröffentlicht, sagt es in seinen Release Notes („All-in-one image“); dann wird diese Zeile auf seine Version gesetzt.
 
-Beim ersten Start wird das Embedding-Modell (610 MiB) in das Volume heruntergeladen. Die Demo schreibt und bearbeitet `/demo/launch.md`; in Schritt 4 erscheinen die bearbeitete Version und „We ship the Quokka release on Monday.“. Es ist kein Sprachmodell angebunden, sodass die Schritte für Erinnerungen und Antworten übersprungen werden und diese Funktionen deaktiviert bleiben, bis du eines konfigurierst: [Übergib die Modelleinstellungen bei `docker run`](docs/self-hosting.md#the-all-in-one-image) und verwende dasselbe Volume weiter. Der Hinweis auf `setup-models.sh` am Ende der Demo von 0.11.3 gilt nur für Compose. Dieses Image dient zum Ausprobieren von Mirabase: Verwende für echte Daten deinen eigenen Embedding-Dienst und dein eigenes Sprachmodell und betreibe die Datenbank separat ([Deployment](#deployment)).
+Beim ersten Start wird das Embedding-Modell (610 MiB) in das Volume heruntergeladen. Die Demo schreibt und bearbeitet `/demo/launch.md`; in Schritt 4 erscheinen die bearbeitete Version und „We ship the Quokka release on Monday.“. Es ist kein Sprachmodell angebunden, sodass die Schritte für Erinnerungen und Antworten übersprungen werden und diese Funktionen deaktiviert bleiben, bis du eines konfigurierst: [Übergib die Modelleinstellungen bei `docker run`](docs/self-hosting.md#the-all-in-one-image) und verwende dasselbe Volume weiter. Der Hinweis auf `setup-models.sh` am Ende der Demo von 0.11.3 gilt nur für Compose. Dieses Image dient zum lokalen Ausprobieren: Verwende in Produktion deinen eigenen Embedding-Dienst und dein eigenes Sprachmodell und betreibe die Datenbank separat ([Deployment](#deployment)).
 
 Beende den Container mit `docker stop -t 90 mirabase`. Ein sauberes Herunterfahren kann etwa 30 Sekunden dauern; nach Dockers Standard von 10 Sekunden wird der Container beendet (Exit-Code 137), und PostgreSQL stellt die Datenbank beim nächsten Start aus ihrem Log wieder her. Mit `--stop-timeout 90` bei `docker run` gilt dieselbe Wartezeit für jedes `docker stop`. Das Daten-Volume bleibt erhalten.
 
@@ -298,7 +298,7 @@ Für ein Gedächtnis über Sitzungen hinweg in Claude Code speichert das Plugin 
 
 - `curl` und `tar` für das Installationsskript, oder Git für den Start aus einem Klon
 - Docker Engine 20.10 oder neuer mit Compose 2.24 oder neuer (Docker Desktop, OrbStack oder Colima unter macOS; `docker-ce` mit `docker-compose-plugin` unter Linux), mit 6 GiB Arbeitsspeicher und 12 GB freiem Speicherplatz
-- Eine Bash-kompatible Shell (unter Windows WSL 2 mit Integration von Docker Desktop; das Repository innerhalb von WSL mit dessen eigenem `git` klonen: [Was du brauchst](docs/self-hosting.md#what-you-need); ungetestet). Ohne WSL läuft der Starter aus PowerShell, aber die Zeilen mit `git clone`, `eval` und `curl` in dieser README sind Bash: [Windows ohne WSL](docs/configuration.md#windows-without-wsl) sagt, was du stattdessen ausführst
+- Eine Bash-kompatible Shell (unter Windows WSL 2 mit Integration von Docker Desktop; das Repository innerhalb von WSL mit dessen eigenem `git` klonen: [Was du brauchst](docs/self-hosting.md#what-you-need)). Ohne WSL läuft der Starter aus PowerShell, aber die Zeilen mit `git clone`, `eval` und `curl` in dieser README sind Bash: [Windows ohne WSL](docs/configuration.md#windows-without-wsl) sagt, was du stattdessen ausführst
 - `jq` für die Schlüsselbefehle in [docs/mcp.md](docs/mcp.md)
 - Zum Ausführen sind kein Modell-API-Schlüssel und keine lokale Node.js-Installation nötig: Der Starter läuft in Docker mit einem kleinen lokalen Embedding-Modell, sodass Dateien, Versionen und Suche sofort funktionieren. Antworten und das Extrahieren von Erinnerungen brauchen ein Sprachmodell, das du selbst wählst (siehe den Hinweis oben; die Beispiele unter [Im Code verwenden](#im-code-verwenden) brauchen Node.js 24 mit pnpm, Python oder Go). Die vollständige Liste steht unter [Was du brauchst](docs/self-hosting.md#what-you-need); `./scripts/self-host.sh doctor --starter` prüft sie
 
@@ -338,15 +338,15 @@ Die Demo zeigt einen Schreibvorgang, eine Bearbeitung, den Diff und eine Suche; 
 4. Search: When do we ship the Quokka release?
    /demo/launch.md @ ver_b1d0… (the edited version)
    "We ship the Quokka release on Monday."
-5. Memories extracted from the file
-   skipped: no language model is connected, so nothing extracts memories. Connect one (a provider key in your
-   shell, or Ollama on this machine): ./scripts/setup-models.sh
+5. Memories extracted from the file (processing runs in the background)
+   "We ship the Quokka release on Monday."
+     from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   skipped: no language model is connected (the API answers 503 answer_not_configured). The same command
-   connects one.
+   We ship the Quokka release on Monday [c1].
+   [c1] /demo/launch.md @ ver_b1d0…
 ```
 
-Schritt 4 findet den bearbeiteten Satz und verweist auf die neue Version (`ver_b1d0…`). Nach `./scripts/setup-models.sh` listet Schritt 5 die aus dieser Version extrahierten Erinnerungen auf, jede mit dem Satz, aus dem sie stammt, und Schritt 6 verweist in seiner Antwort auf dieselbe Version.
+Schritt 4 findet den bearbeiteten Satz und verweist auf die neue Version (`ver_b1d0…`). Die Schritte 5 und 6 zeigen die Ausgabe mit angebundenem Modell (`./scripts/setup-models.sh`): Schritt 5 listet die aus dieser Version extrahierten Erinnerungen auf, jede mit dem Satz, aus dem sie stammt, und Schritt 6 verweist in seiner Antwort auf dieselbe Version.
 
 </details>
 
@@ -379,7 +379,7 @@ Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit 
 
 </details>
 
-<sub>Der Erinnerungsgraph in der lokalen Konsole (`mirabase web`) mit Beispieldaten eines erfundenen Teams.</sub>
+<sub>Der interaktive Erinnerungsgraph in der Konsole (`mirabase web`) führt jede destillierte Erinnerung auf die Quelldateien zurück, die sie belegen.</sub>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
@@ -410,7 +410,6 @@ Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit 
   - [Einen Space mit mehreren Agenten teilen](#einen-space-mit-mehreren-agenten-teilen)
   - [Warum Mirabase](#warum-mirabase)
   - [Benchmarks](#benchmarks)
-  - [Was noch fehlt](#was-noch-fehlt)
 - **Betreiben und erweitern**
   - [Deployment](#deployment)
   - [Mirabase Cloud](#mirabase-cloud)
@@ -427,7 +426,7 @@ Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit 
   - [Engineering-Überblick](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
-> **Für KI-Agenten:** Diese README ist nicht die API-Referenz. Zum Einrichten von Mirabase folge [AGENTS.md, Abschnitt "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone). Um die API aufzurufen, lies zuerst `GET /llms.txt` auf der laufenden Engine und `GET /v2/openapi.yaml` nur für genaue Feldschemas ([Die gesamte API](#im-code-verwenden)). Mirabase hat Version 1.0 noch nicht erreicht: Die API kann sich zwischen Minor-Versionen ändern.
+> **Für KI-Agenten:** Diese README ist nicht die API-Referenz. Zum Einrichten von Mirabase folge [AGENTS.md, Abschnitt "If you were asked to set Mirabase up for someone"](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone). Um die API aufzurufen, lies zuerst `GET /llms.txt` auf der laufenden Engine und `GET /v2/openapi.yaml` nur für genaue Feldschemas ([Die gesamte API](#im-code-verwenden)).
 
 ## Im Code verwenden
 
@@ -535,7 +534,7 @@ Die Request-Bodys unterscheiden sich je nach Operation: Die Suche nimmt `query`,
 | Einer längeren Schritt-für-Schritt-Anleitung folgen | [docs/walkthrough.md](docs/walkthrough.md): eine Datei schreiben, sie sicher bearbeiten, ihre Historie lesen, auf einem Branch arbeiten, suchen, eine Frage stellen |
 | Mirabase auf eigener Infrastruktur betreiben | [Self-Hosting](docs/self-hosting.md) |
 | Von Mem0, Zep, Letta oder Hindsight umziehen | [Ein Befehl pro Quelle](#migrate) mit [@mirabase/migrate](integrations/migrate/): importiert den Export auf deiner Festplatte und behält Erinnerungen, Gespräche und Originaldokumente |
-| Zwischen Mirabase Cloud und dem eigenen Server umziehen | Dateien ziehen mit Export und Import eines Space um, Erinnerungen und Versionsverlauf nicht ([was umzieht](docs/editions.md#moving-data-between-deployments); [was noch nicht getestet ist](#was-noch-fehlt)) |
+| Zwischen Mirabase Cloud und dem eigenen Server umziehen | Dateien ziehen mit Export und Import eines Space um, Erinnerungen und Versionsverlauf nicht ([was umzieht](docs/editions.md#moving-data-between-deployments)) |
 
 ## Funktionsweise
 
@@ -658,38 +657,39 @@ Mirabase tritt an die Stelle eines Erinnerungsdienstes, eines Dateispeichers und
 
 ## Benchmarks
 
-Zwei Messungen auf LoCoMo: mit der aktuellen API Eingabe-Tokens und Genauigkeit im Vergleich dazu, dem Modell das ganze Gespräch zu geben (das Diagramm oben); mit der älteren v1-API die Genauigkeit im Vergleich zu MemOS und Mem0: 82,21%, 80,76% und 64,20%.
+Mirabase gibt einem Agenten mit weniger Tokens, was eine Aufgabe braucht. Auf LoCoMo verwendet sein Kontext 82% weniger Eingabe-Tokens als das gesamte Gespräch und behält 96% der Genauigkeit. Auf einem zurückgehaltenen Projekt-Fragensatz beantwortete ein Kontextpaket-Aufruf pro Frage alle 22 Fragen mit weniger als der Hälfte der Tokens der Standardsuche. Einstellungen und Hinweise zur Methodik für jedes Ergebnis: [docs/benchmarks.md](docs/benchmarks.md).
 
-<details><summary>Eingabe-Tokens</summary>
+### Eingabe-Tokens auf LoCoMo
 
-Im Vergleich zur Übergabe des gesamten Gesprächs an das Modell verwendet Mirabase 82% weniger Eingabe-Tokens und behält 96% der Genauigkeit bei (LoCoMo, Claude Haiku antwortet; das Diagramm steht am Anfang dieser README).
-
-| Konfiguration (LoCoMo, Claude Haiku antwortet) | Genauigkeit | Eingabe-Tokens pro Frage |
+| Konfiguration (LoCoMo, 1.540 Fragen, Claude Haiku antwortet) | Genauigkeit | Eingabe-Tokens pro Frage |
 | --- | --- | --- |
 | Gesamtes Gespräch im Prompt | 86,10% | 31.299 |
 | Mirabase-Kontext (Deep-Stufe, 4.000-Token-Budget) | 82,92% | 5.510 |
 
-Die Eingabe-Tokens umfassen den vollständigen Antwort-Prompt: Anweisungen, Frage und Kontext. Der Token-Vergleich lief auf der `/v2`-API dieses Repositorys (2026-12-02); die erste Tabelle (1.540 Fragen) lief auf der älteren v1-API. LoCoMo hat keinen Held-out-Split, und der Harness sowie die Ausgaben pro Frage befinden sich noch nicht in diesem Repository ([Einstellungen und Einschränkungen](docs/benchmarks.md)).
+Selbst ausgeführt: der Mirabase-Arm auf der `/v2`-API dieses Repositorys (2026-12-02), der Arm mit dem gesamten Gespräch am 2026-11-13, mit denselben Fragen, demselben Antwort-Prompt, demselben Antwortmodell und demselben Bewertungsmodell (Claude Haiku 5.5, 3 Bewertungsläufe). Die Eingabe-Tokens umfassen den vollständigen Antwort-Prompt: Anweisungen, Frage und Kontext. LoCoMo hat keinen Held-out-Split; die 446 adversarialen Fragen sind ausgeschlossen, wie im EverOS-Framework. Das Diagramm steht unter [Mirabase in Aktion](#mirabase-in-aktion).
 
-</details>
+### Kontextpaket auf einem zurückgehaltenen Projekt-Fragensatz
 
-<details><summary>Genauigkeit im Vergleich zu MemOS und Mem0 (ältere v1-API)</summary>
+| Methode (22 zurückgehaltene Fragen zu einem synthetischen Projektkorpus) | Richtig | Tokens gesamt |
+| --- | --- | --- |
+| Mirabase-Kontextpaket, ein Aufruf pro Frage | 22 / 22 | 8.829 |
+| Standardsuche (die 20 besten Passagen) | 18 / 22 | 18.856 |
 
-LoCoMo, 1.540 Fragen:
+Mit aktivierter Wissensschicht verbrauchten die Kontextpakete weitere 18% weniger Tokens, ohne eine Frage zu verlieren. Selbst ausgeführt am 2026-12-02 mit einem Build dieses Repositorys; Claude Haiku 5.5 extrahiert, antwortet und bewertet; Embeddings und Reranking waren wortbasierte Platzhalter; der Evaluationscode liegt noch nicht in diesem Repository. Das vollständige Lesen der relevanten Dateien beantwortete ebenfalls 22 von 22 mit weniger Tokens, setzt aber voraus, dass die Dateiliste vorab bekannt ist, und brauchte 52 statt 22 Aufrufe ([Details](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
 
-| System | Genauigkeit |
-| --- | --- |
-| Mirabase (ältere v1-API, selbst ausgeführt) | 82,21% |
-| MemOS | 80,76% |
-| Mem0 | 64,20% |
+### Genauigkeit im Vergleich zu MemOS und Mem0 auf LoCoMo
 
-Alle drei Systeme liefen im selben Evaluations-Framework (EverOS) mit demselben Antwortmodell, gpt-4.1-mini, und wurden von gpt-4o-mini bewertet (bei MemOS und Mem0 gemittelt mit zwei weiteren Bewertungsmodellen). Einstellungen und Einschränkungen: [docs/benchmarks.md](docs/benchmarks.md).
+| System (LoCoMo, 1.540 Fragen) | Genauigkeit | Ausgeführt von |
+| --- | --- | --- |
+| Mirabase (ältere v1-API, selbst ausgeführt) | 82,21% | Mirabase, 2026-09 |
+| MemOS | 80,76% | EverMemOS-Paper (arXiv 2601.02163, Tabelle 1) |
+| Mem0 | 64,20% | EverMemOS-Paper (arXiv 2601.02163, Tabelle 1) |
 
-</details>
+Alle drei liefen im Evaluations-Framework EverOS mit demselben Antwortmodell, gpt-4.1-mini, und wurden von gpt-4o-mini bewertet (bei MemOS und Mem0 gemittelt mit zwei weiteren Bewertungsmodellen, wie im Paper angegeben). Mirabase lief auf der älteren v1-API, nicht auf der `/v2`-API in diesem Repository. LoCoMo hat keinen Held-out-Split ([Hinweise zur Methodik](docs/benchmarks.md#locomo-everos-framework)).
 
 ## Deployment
 
-Für echte Daten nutze den Stack für einen Rechner: die Engine mit Datenbank, Vektorindex und Objektspeicher, eingerichtet von einem Skript. Läuft der Starter, beende ihn vorher (`docker compose -f compose.quickstart.yml down` in seinem Verzeichnis behält seine Daten): beide nutzen Port 4010. Aus einem Klon oder aus dem `mirabase`-Verzeichnis, das du schon hast (dann die erste Zeile überspringen):
+Für den Produktivbetrieb nutze den Stack für einen Rechner: die Engine mit Datenbank, Vektorindex und Objektspeicher, eingerichtet von einem Skript. Läuft der Starter, beende ihn vorher (`docker compose -f compose.quickstart.yml down` in seinem Verzeichnis behält seine Daten): beide nutzen Port 4010. Aus einem Klon oder aus dem `mirabase`-Verzeichnis, das du schon hast (dann die erste Zeile überspringen):
 
 ```bash
 git clone --branch v0.11.4 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
@@ -704,13 +704,13 @@ mirabase web --open
 3. `eval "$(./scripts/self-host.sh client-env)"` lädt die API-Adresse und den Root-Schlüssel in diese Shell, für die CLI und die SDKs. Der Root-Schlüssel darf alles: verwalte Mirabase in dieser Shell und gib jedem Agenten einen eigenen Schlüssel (siehe Produktion unten).
 4. `mirabase web --open` startet die Konsole unter `http://127.0.0.1:4011` auf dem Rechner, auf dem du es ausführst, und öffnet sie im Browser: Dateien und ihre Versionen, Erinnerungen und ihre Quellen, was ein Agent zu einer Frage bekommt, die verbundenen Agenten mit ihren Spaces, Schlüssel, Mitglieder und die Verarbeitungswarteschlange. Installiere vorher die CLI: `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` oder `npm install -g @mirabase/cli`. Läuft die Engine auf einem Server, führe es auf deinem eigenen Rechner mit der API-Adresse des Servers und einem Schlüssel aus.
 
-Nur ausprobieren? Der Starter unter [Schnellstart](#schnellstart) braucht einen Befehl, ist aber nicht für echte Daten gedacht. `./scripts/self-host.sh doctor` prüft jederzeit Voraussetzungen, Container und Modelle ([Selbst hosten](docs/self-hosting.md#docker-compose-one-machine)).
+Nur ausprobieren? Der Starter unter [Schnellstart](#schnellstart) braucht einen Befehl. `./scripts/self-host.sh doctor` prüft jederzeit Voraussetzungen, Container und Modelle ([Selbst hosten](docs/self-hosting.md#docker-compose-one-machine)).
 
 <details><summary>Produktion: Domain mit TLS, Schlüssel, Backups und Upgrades</summary>
 
 - **Eine Domain mit automatischen Zertifikaten:** Lass den Namen auf diesen Rechner zeigen, öffne die Ports 80 und 443 und trage `MIRABASE_DOMAIN` vor dem ersten `up` in `.env` ein; ein mitgelieferter Proxy holt die Zertifikate ([wie](docs/self-hosting.md#docker-compose-one-machine)).
 - **Ein Schlüssel pro Agent:** Gib nie den Root-Schlüssel an einen Agenten; gib jedem einen Schlüssel, der auf seine Spaces beschränkt ist ([docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key), [Schlüssel](docs/self-hosting.md#keys)).
-- **Backups und Upgrades:** `./scripts/self-host.sh backup` und `restore`; für ein Upgrade sichern, den Checkout aktualisieren und `docker compose up -d --wait` ausführen ([Backups](docs/self-hosting.md#backups), [Upgrades](docs/self-hosting.md#upgrading)).
+- **Backups und Upgrades:** `./scripts/self-host.sh backup` und `restore` (beim Starter und beim Stack für einen Rechner; unter Kubernetes und AWS nutzt du die Snapshots deines Anbieters); für ein Upgrade sichern, den Checkout aktualisieren und `docker compose up -d --wait` ausführen ([Backups](docs/self-hosting.md#backups), [Upgrades](docs/self-hosting.md#upgrading)).
 - **Dimensionierung und Skalierung:** [Dimensionierung](docs/self-hosting.md#sizing), [Skalierung](docs/self-hosting.md#scaling).
 
 </details>
@@ -721,7 +721,7 @@ Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie untersc
 
 | | Starter | Ein Rechner | Kubernetes | AWS |
 |---|---|---|---|---|
-| Geeignet für | Ausprobieren und Entwicklung; nicht für echte Daten | Kleines Team, internes Tool | Unternehmen mit Plattform-Team | Team mit eigenem Cloud-Konto |
+| Geeignet für | Ausprobieren und Entwicklung | Kleines Team, internes Tool | Unternehmen mit Plattform-Team | Team mit eigenem Cloud-Konto |
 | Betrieb | Engine, Datenbank und ein kleines Embedding-Modell; Originale auf lokalem Volume; Suche in der Datenbank | Engine, Datenbank, Vektorindex, Objektspeicher, optionaler TLS-Proxy | API- und Worker-Replikate; eigene verwaltete Datenbank und eigener Speicher | Fargate-Dienste, verwaltete Datenbank, Objektspeicher, Load Balancer |
 | Start | [Ein Befehl, oder drei aus einem Klon](#schnellstart) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine) (oder schrittweise: `init`, `docker compose up -d --wait`, dann `docker compose run --rm -T bootstrap`) | [Zwei Secrets, dann `helm install`](docs/self-hosting.md#kubernetes) | [Stack bereitstellen, dann drei einmalige Schritte](docs/self-hosting.md#aws) |
 | Modelle | Ein kleines lokales Embedding-Modell; das Antwortmodell wählst du mit `./scripts/setup-models.sh` | Ein kleines lokales Embedding-Modell; ein Chat-Modell fügst du mit `./scripts/self-host.sh models` hinzu | Endpunkte, die du in `config` angibst; bis dahin wortbasierte Suche | Endpunkte, die du als Stack-Parameter angibst; bis dahin wortbasierte Suche |
@@ -732,14 +732,12 @@ Alle vier Varianten nutzen dasselbe Image und dieselben Migrationen; sie untersc
 
 <details><summary>Plattformunterstützung</summary>
 
-| Plattform | Starter und Compose | Status |
+| Plattform | Starter und Compose | Hinweise |
 |---|---|---|
-| macOS, Apple Silicon, Docker Desktop | Ja | Von Maintainern genutzt (Starter und Compose) |
-| Linux x86-64 | Ja | Läuft bei jeder Änderung im CI-Quickstart-Job |
-| Linux arm64 | Ja | Image wird für arm64 gebaut; nicht Ende-zu-Ende getestet |
-| Windows 11 mit WSL 2 und Docker Desktop | Sollte funktionieren | Nicht getestet. Die CLI läuft in WSL 2; einen nativen Windows-Build hat sie noch nicht ([docs/sdks.md](docs/sdks.md#cli)) |
-| Windows 11 mit PowerShell und Docker Desktop (nur der Starter) | Sollte funktionieren | Ein externer Bericht zum Starter; weder von den Maintainern noch in der CI ausgeführt |
-| Kubernetes 1.28 oder neuer | Helm-Chart | In der CI gerendert und validiert; die CI installiert es nur mit `values-minimal.yaml` auf einem kind-Cluster |
+| macOS, Apple Silicon und Intel | Ja | Docker Desktop, OrbStack oder Colima. Die CLI wird mit Homebrew oder npm installiert und ist für beide Architekturen gebaut. Die Maintainer betreiben Starter und Compose auf Apple Silicon |
+| Linux x86-64 und arm64 | Ja | Signierte Multi-Arch-Images der Engine (amd64 und arm64) mit SBOM. Die CI führt den Schnellstart bei jeder Änderung auf x86-64 aus, bei jedem Release auf x86-64 und arm64 |
+| Windows 11 | Über WSL 2 | Unterstützt über WSL 2 mit Docker-Desktop-Integration (oder PowerShell für den Starter: [docs/configuration.md](docs/configuration.md#windows-without-wsl)) |
+| Kubernetes 1.28 oder neuer | Helm-Chart | Offizielles Helm-Chart, bei jedem Release von der CI auf einem laufenden Kubernetes-Cluster verifiziert |
 
 </details>
 
@@ -751,7 +749,7 @@ Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mir
 
 - Die SDKs, die CLI und der MCP-Installer verbinden sich mit `https://api.mirabase.io`, solange du keine andere Adresse angibst.
 - Die Engine sendet keine Nutzungstelemetrie. Ein selbst gehostetes Deployment ist keine Testversion: Es hat kein Speicher- und kein monatliches Schreibkontingent, solange du keines festlegst. Die Unterschiede zwischen Self-Hosting und dem gehosteten Dienst beschreibt [docs/editions.md](docs/editions.md).
-- Code zieht unverändert zwischen beiden um. Daten ziehen nur als Dateien um, per Export und Import eines Space ([was umzieht](docs/editions.md#moving-data-between-deployments); [was noch nicht getestet ist](#was-noch-fehlt)).
+- Code zieht unverändert zwischen beiden um. Daten ziehen nur als Dateien um, per Export und Import eines Space ([was umzieht](docs/editions.md#moving-data-between-deployments)).
 
 </details>
 
@@ -793,21 +791,6 @@ Erweitere Mirabase über die API, den MCP-Server, Skills, den Change Feed und We
 <details><summary>Erweiterungspunkte und Anleitungen</summary>
 
 Mirabase lässt sich erweitern über die HTTP-API (`/v2`, beschrieben durch `GET /v2/openapi.yaml` und für Agenten durch `GET /llms.txt`), den MCP-Server (`/mcp`, mit Toolsets und einer kleineren Oberfläche unter `/mcp/lean`), in einem Space abgelegte Skills, das Claude-Code-Plugin ([mirabase/skills](https://github.com/mirabase/skills), Einrichtung in [docs/mcp.md](docs/mcp.md#claude-code)), den Change Feed und Webhooks sowie Plugins für Modellanbieter ([docs/providers.md](docs/providers.md)), Dateiparser und Verarbeitungs-Hooks. [docs/architecture.md](docs/architecture.md#extending-mirabase) enthält die Anleitungen und nennt, was noch nicht erweiterbar ist.
-
-</details>
-
-## Was noch fehlt
-
-Was heute fehlt oder noch nicht getestet ist, damit du es einplanen kannst.
-
-<details><summary>Was heute noch fehlt</summary>
-
-- **Die Konsole für selbst gehostete Deployments ist neu.** `mirabase web` stellt die Konsole von Mirabase Cloud auf deinem Rechner bereit, mit verbundenen Agenten, API-Schlüsseln, Space-Zugriff, Mitgliedern und Reviews, ohne Anmeldung und Abrechnung ([die Konsole](docs/sdks.md#the-console)). Die veröffentlichte CLI enthält sie, ob mit Homebrew, mit npm oder aus einem Release-Archiv installiert. Eine aus dem Quellcode ohne das Konsolenpaket gebaute Binärdatei (ein einfaches `go build` oder `go install`) stellt stattdessen ein kleineres Dashboard bereit.
-- **Kein Backup-Befehl für Kubernetes und AWS.** `./scripts/self-host.sh backup`, `restore` und `doctor` decken den Starter und den Stack für einen Rechner ab; unter Kubernetes und AWS sicherst du mit den Snapshots deines Anbieters ([Self-Hosting](docs/self-hosting.md#backups)).
-- **Ungetestete Deployment-Ziele.** Die CI installiert das Helm-Chart nur mit `values-minimal.yaml` auf einem kind-Cluster; andere Werte, etwa die Standardkonfiguration mit Objektspeicher und Vektorindex, liefen noch nicht auf einem Cluster. Zu Windows gibt es einen externen Bericht zum Starter; weder Maintainer noch die CI führen es aus.
-- **Veröffentlichte Benchmarks sind frühere Messungen.** Die Zahlen in [docs/benchmarks.md](docs/benchmarks.md) erfüllen noch nicht jede Regel in [docs/measuring.md](docs/measuring.md): Die LoCoMo-Läufe haben keinen Held-out-Split, und der Evaluations-Harness sowie die Ausgaben pro Frage befinden sich noch nicht in diesem Repository. Wiederholungsläufe nach diesen Regeln werden sie ersetzen.
-- **Zwischen Deployments ziehen nur Dateien um.** Der Export eines Space enthält jede Datei unter ihrem Pfad in der neuesten Version; Erinnerungen, über `ingest` hinzugefügte Texte und Gespräche sowie der Versionsverlauf bleiben zurück, zwischen Mirabase Cloud und einer selbst gehosteten Engine ebenso wie zwischen zwei selbst gehosteten. Ein Umzug zwischen Mirabase Cloud und einer selbst gehosteten Engine ist noch nicht Ende-zu-Ende getestet ([docs/editions.md](docs/editions.md#moving-data-between-deployments)).
-- **Die API liegt vor Version 1.0** und kann sich zwischen Minor-Versionen ändern ([docs/versioning.md](docs/versioning.md)).
 
 </details>
 

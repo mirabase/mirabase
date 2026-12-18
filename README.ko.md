@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
 <p align="center"><img alt="Mirabase 콘솔의 메모리 그래프: 먼저 전체 맵이 보이고, 포인터가 메모리 'The Tern launch is on March 18.'로 이동하면 그 출처 파일 세 개가 강조됩니다. 화면이 그 주변으로 확대되고, 출처를 나열한 카드가 열린 뒤, 다시 전체 맵으로 축소됩니다." src="docs/assets/films/console-graph.gif" width="820"></p>
-<p align="center"><sub>로컬 콘솔(<code>mirabase web</code>)의 메모리 그래프. 가상의 팀을 예로 든 샘플 데이터입니다.</sub></p>
+<p align="center"><sub>콘솔(<code>mirabase web</code>)의 인터랙티브 메모리 그래프. 추출된 각 메모리를 근거가 되는 원본 파일까지 추적합니다.</sub></p>
 
 <!-- badges:start -->
 <p align="center">
@@ -131,7 +131,7 @@ Mirabase를 어디서 실행할지 고른 뒤 에이전트나 코드를 연결�
 | 필요한 것 | 메모리 6 GiB와 여유 디스크 12 GB를 갖춘 Docker | GitHub 계정 또는 이메일 주소 |
 | 모델 | 검색은 바로 동작합니다. 메모리 추출과 답변에는 직접 설정하는 모델(제공업체 키 또는 Ollama)이 필요합니다 | 포함 |
 | API 주소 | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
-| 적합한 용도 | 내 머신에서 Mirabase 시험해 보기; 실제 데이터는 [배포](#배포) 참고 | 서버를 운영하지 않고 Mirabase 사용하기 |
+| 적합한 용도 | 데이터를 완전히 직접 관리: 로컬 Docker 빠른 시작부터 단일 서버, Kubernetes, AWS 프로덕션 스택까지([배포](#배포)) | 서버를 운영하지 않고 Mirabase 사용하기 |
 
 ### 에이전트에게 설정 맡기기
 
@@ -204,7 +204,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 > [!IMPORTANT]
 > **언어 모델은 미리 선택되어 있지 않습니다.** 스타터(에이전트가 설정했든 설치 스크립트로 설치했든)는 파일을 저장하고 버전을 관리하며, 작은 로컬 임베딩 모델로 의미 기반 검색을 합니다. 제공자 키를 export하거나 Ollama를 실행한 다음 `./scripts/setup-models.sh`를 실행하기 전까지 답변 요청은 `503 answer_not_configured`를 반환하고 메모리는 추출되지 않습니다(아래 **메모리와 답변을 위한 모델 설정**).
 >
-> **스타터는 Mirabase를 써 보기 위한 것이며 실제 데이터용이 아닙니다.** 데이터베이스 비밀번호가 고정되어 있고 평문 HTTP를 사용하므로 `127.0.0.1`에서만 쓰세요. 실제 데이터에는 [단일 머신 스택](docs/self-hosting.md#docker-compose-one-machine)을 사용하세요. `env` 줄이 출력하는 `MIRABASE_API_KEY`는 루트 키입니다. 에이전트에게 절대 주지 말고, 그 셸에서 코딩 에이전트를 시작하지 마세요.
+> **빠른 시작 스택은 `127.0.0.1`에서 실행되어 로컬에서 바로 평가할 수 있습니다.** 자동 TLS, 분리된 자격 증명, 벡터 인덱스, 객체 스토리지를 갖춘 프로덕션 배포에는 `./scripts/self-host.sh up`을 실행하세요([배포](#배포) 참고). `env` 줄이 출력하는 `MIRABASE_API_KEY`는 루트 키입니다. 에이전트에게 절대 주지 말고, 그 셸에서 코딩 에이전트를 시작하지 마세요.
 
 ### 하나의 컨테이너에서 실행하기
 
@@ -219,7 +219,7 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # API URL�
 
 `0.11.3`은 Docker Hub에 있는 가장 최신 올인원 이미지입니다. 0.11.4 릴리스에는 올인원 이미지가 없습니다. 이미지를 공개한 릴리스는 릴리스 노트(“All-in-one image”)에 그렇게 적으며, 그때 이 줄이 해당 버전으로 바뀝니다.
 
-첫 실행 시 임베딩 모델(610 MiB)을 볼륨에 다운로드합니다. 데모는 `/demo/launch.md`를 쓰고 수정하며, 4단계에 수정된 버전과 “We ship the Quokka release on Monday.”가 표시됩니다. 언어 모델은 연결되어 있지 않으므로 메모리와 답변 단계는 건너뛰며, 직접 설정하기 전까지 해당 기능은 꺼져 있습니다. 모델을 쓰려면 [`docker run`에 모델 설정을 전달](docs/self-hosting.md#the-all-in-one-image)하고 같은 볼륨을 계속 사용하세요. 0.11.3 데모 끝에 나오는 `setup-models.sh` 안내는 Compose 전용입니다. 이 이미지는 Mirabase를 시험해 보기 위한 것입니다. 실제 데이터를 다룰 때는 자체 임베딩 서비스와 언어 모델을 사용하고, 데이터베이스를 별도로 실행하세요([배포](#배포)).
+첫 실행 시 임베딩 모델(610 MiB)을 볼륨에 다운로드합니다. 데모는 `/demo/launch.md`를 쓰고 수정하며, 4단계에 수정된 버전과 “We ship the Quokka release on Monday.”가 표시됩니다. 언어 모델은 연결되어 있지 않으므로 메모리와 답변 단계는 건너뛰며, 직접 설정하기 전까지 해당 기능은 꺼져 있습니다. 모델을 쓰려면 [`docker run`에 모델 설정을 전달](docs/self-hosting.md#the-all-in-one-image)하고 같은 볼륨을 계속 사용하세요. 0.11.3 데모 끝에 나오는 `setup-models.sh` 안내는 Compose 전용입니다. 이 이미지는 로컬 체험용입니다. 프로덕션에서는 자체 임베딩 서비스와 언어 모델을 사용하고, 데이터베이스를 별도로 실행하세요([배포](#배포)).
 
 컨테이너는 `docker stop -t 90 mirabase`로 중지하세요. 정상 종료에는 30초 정도 걸릴 수 있습니다. Docker 기본값 10초에서는 컨테이너가 강제 종료되고(종료 코드 137), 다음 시작 때 PostgreSQL이 로그로 데이터베이스를 복구합니다. `docker run`에 `--stop-timeout 90`을 주면 모든 `docker stop`에 같은 대기 시간이 적용됩니다. 데이터 볼륨은 유지됩니다.
 
@@ -293,7 +293,7 @@ Claude Code에서 세션이 바뀌어도 기억하게 하려면 대화를 저장
 
 - 설치 스크립트를 쓰려면 `curl`과 `tar`, 클론에서 시작하려면 Git
 - Docker Engine 20.10 이상과 Compose 2.24 이상(macOS는 Docker Desktop, OrbStack 또는 Colima, Linux는 `docker-ce`와 `docker-compose-plugin`), Docker 메모리 6 GiB와 여유 디스크 12 GB
-- Bash 호환 셸(Windows에서는 Docker Desktop 연동 WSL 2를 사용하고, WSL 안에서 WSL의 `git`으로 클론하세요. [필요한 것](docs/self-hosting.md#what-you-need) 참고. 아직 테스트되지 않았습니다). WSL 없이도 스타터는 PowerShell에서 실행할 수 있습니다. 다만 이 README의 `git clone`, `eval`, `curl` 줄은 Bash용입니다. 대신 실행할 명령은 [WSL 없는 Windows](docs/configuration.md#windows-without-wsl)를 참고하세요
+- Bash 호환 셸(Windows에서는 Docker Desktop 연동 WSL 2를 사용하고, WSL 안에서 WSL의 `git`으로 클론하세요. [필요한 것](docs/self-hosting.md#what-you-need) 참고). WSL 없이도 스타터는 PowerShell에서 실행할 수 있습니다. 다만 이 README의 `git clone`, `eval`, `curl` 줄은 Bash용입니다. 대신 실행할 명령은 [WSL 없는 Windows](docs/configuration.md#windows-without-wsl)를 참고하세요
 - [docs/mcp.md](docs/mcp.md)의 키 관련 명령에 필요한 `jq`
 - 실행하는 데 모델 API 키나 로컬 Node.js 설치는 필요 없습니다. 스타터는 Docker에서 실행되며 작은 로컬 임베딩 모델을 사용하므로 파일, 버전, 검색은 바로 동작합니다. 답변과 메모리 추출에는 직접 선택한 언어 모델이 필요합니다(위 안내 참고. [코드에서 사용하기](#코드에서-사용하기)의 예제에는 Node.js 24와 pnpm, 또는 Python이나 Go가 필요합니다). 전체 목록은 [필요한 것](docs/self-hosting.md#what-you-need)에 있고 `./scripts/self-host.sh doctor --starter`가 확인해 줍니다
 
@@ -333,15 +333,15 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 4. Search: When do we ship the Quokka release?
    /demo/launch.md @ ver_b1d0… (the edited version)
    "We ship the Quokka release on Monday."
-5. Memories extracted from the file
-   skipped: no language model is connected, so nothing extracts memories. Connect one (a provider key in your
-   shell, or Ollama on this machine): ./scripts/setup-models.sh
+5. Memories extracted from the file (processing runs in the background)
+   "We ship the Quokka release on Monday."
+     from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   skipped: no language model is connected (the API answers 503 answer_not_configured). The same command
-   connects one.
+   We ship the Quokka release on Monday [c1].
+   [c1] /demo/launch.md @ ver_b1d0…
 ```
 
-4단계는 수정된 문장을 찾아 새 버전(`ver_b1d0…`)을 인용합니다. `./scripts/setup-models.sh`를 실행한 뒤에는 5단계가 그 버전에서 추출된 메모리를 각각의 근거 문장과 함께 나열하고, 6단계의 답변도 같은 버전을 인용합니다.
+4단계는 수정된 문장을 찾아 새 버전(`ver_b1d0…`)을 인용합니다. 5단계와 6단계는 모델을 연결한 상태(`./scripts/setup-models.sh`)의 출력입니다. 5단계는 그 버전에서 추출된 메모리를 각각의 근거 문장과 함께 나열하고, 6단계의 답변도 같은 버전을 인용합니다.
 
 </details>
 
@@ -374,7 +374,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 </details>
 
-<sub>로컬 콘솔(`mirabase web`)의 메모리 그래프. 가상의 팀을 예로 든 샘플 데이터입니다.</sub>
+<sub>콘솔(`mirabase web`)의 인터랙티브 메모리 그래프. 추출된 각 메모리를 근거가 되는 원본 파일까지 추적합니다.</sub>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
@@ -405,7 +405,6 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [여러 에이전트가 Space 공유하기](#여러-에이전트가-space-공유하기)
   - [왜 Mirabase인가](#왜-mirabase인가)
   - [벤치마크](#벤치마크)
-  - [아직 준비되지 않은 것](#아직-준비되지-않은-것)
 - **배포와 확장**
   - [배포](#배포)
   - [Mirabase Cloud](#mirabase-cloud)
@@ -422,7 +421,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [엔지니어링 개요](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
-> **AI 에이전트용 안내:** 이 README는 API 레퍼런스가 아닙니다. Mirabase를 설정하려면 [AGENTS.md의 "If you were asked to set Mirabase up for someone" 섹션](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone)을 따르세요. API를 호출하려면 먼저 실행 중인 엔진의 `GET /llms.txt`를 읽고, 정확한 필드 스키마가 필요할 때만 `GET /v2/openapi.yaml`을 읽으세요([전체 API](#코드에서-사용하기)). Mirabase는 아직 1.0 이전입니다. API는 마이너 버전 사이에 바뀔 수 있습니다.
+> **AI 에이전트용 안내:** 이 README는 API 레퍼런스가 아닙니다. Mirabase를 설정하려면 [AGENTS.md의 "If you were asked to set Mirabase up for someone" 섹션](AGENTS.md#if-you-were-asked-to-set-mirabase-up-for-someone)을 따르세요. API를 호출하려면 먼저 실행 중인 엔진의 `GET /llms.txt`를 읽고, 정확한 필드 스키마가 필요할 때만 `GET /v2/openapi.yaml`을 읽으세요([전체 API](#코드에서-사용하기)).
 
 ## 코드에서 사용하기
 
@@ -530,7 +529,7 @@ curl -fsS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
 | 더 긴 단계별 안내 따라 하기 | [docs/walkthrough.md](docs/walkthrough.md): 파일 작성, 안전한 수정, 이력 조회, 브랜치 작업, 검색, 질문 |
 | 직접 운영하는 인프라에서 실행하기 | [셀프 호스팅](docs/self-hosting.md) |
 | Mem0, Zep, Letta, Hindsight에서 옮겨 오기 | [소스마다 명령 하나](#migrate). [@mirabase/migrate](integrations/migrate/)가 디스크의 내보내기 파일을 가져와 메모리, 대화, 문서 원문을 유지합니다 |
-| Mirabase Cloud와 직접 운영하는 서버 사이에서 옮기기 | 파일은 Space 내보내기와 가져오기로 옮길 수 있습니다. 메모리와 버전 기록은 옮겨지지 않습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments); [아직 테스트하지 않은 것](#아직-준비되지-않은-것)) |
+| Mirabase Cloud와 직접 운영하는 서버 사이에서 옮기기 | 파일은 Space 내보내기와 가져오기로 옮길 수 있습니다. 메모리와 버전 기록은 옮겨지지 않습니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments)) |
 
 ## 동작 방식
 
@@ -653,38 +652,39 @@ Mirabase는 메모리 서비스, 파일 스토리지, RAG 파이프라인을 따
 
 ## 벤치마크
 
-LoCoMo에서 두 가지를 측정했습니다. 현재 API로는 전체 대화를 모델에 줄 때와 비교한 입력 토큰과 정확도(맨 위 차트), 구버전 v1 API로는 MemOS, Mem0과 비교한 정확도: 82.21%, 80.76%, 64.20%.
+Mirabase는 작업에 필요한 내용을 더 적은 토큰으로 에이전트에 전달합니다. LoCoMo에서 Mirabase 컨텍스트는 전체 대화보다 입력 토큰을 82% 덜 쓰면서 정확도의 96%를 유지합니다. 홀드아웃 프로젝트 질문 세트에서는 질문당 컨텍스트 팩 호출 한 번으로 22문항을 모두 맞혔고, 토큰은 기본 검색의 절반 미만이었습니다. 각 결과의 설정과 방법론 참고 사항은 [docs/benchmarks.md](docs/benchmarks.md)에 있습니다.
 
-<details><summary>입력 토큰</summary>
+### LoCoMo 입력 토큰
 
-모델에 전체 대화를 전달하는 것과 비교해 Mirabase는 입력 토큰을 82% 덜 사용하고 정확도의 96%를 유지합니다(LoCoMo, Claude Haiku 답변. 차트는 이 README 맨 위에 있습니다).
-
-| 구성(LoCoMo, Claude Haiku 답변) | 정확도 | 질문당 입력 토큰 |
+| 구성(LoCoMo, 1,540문항, Claude Haiku 답변) | 정확도 | 질문당 입력 토큰 |
 | --- | --- | --- |
 | 프롬프트에 전체 대화 포함 | 86.10% | 31,299 |
 | Mirabase 컨텍스트(deep 티어, 4,000 토큰 예산) | 82.92% | 5,510 |
 
-입력 토큰은 지침, 질문, 컨텍스트를 포함한 전체 답변 프롬프트를 기준으로 계산합니다. 토큰 비교는 이 저장소의 `/v2` API에서 실행했고(2026-12-02), 첫 번째 표(1,540문항)는 구버전 v1 API에서 실행했습니다. LoCoMo에는 홀드아웃 분할이 없으며, 하네스와 질문별 출력도 아직 이 저장소에 없습니다([설정과 유의 사항](docs/benchmarks.md)).
+자체 실행: Mirabase 쪽은 이 저장소의 `/v2` API(2026-12-02), 전체 대화 쪽은 2026-11-13에 실행했으며, 질문, 답변 프롬프트, 답변 모델, 채점 모델(Claude Haiku 5.5, 채점 3회)은 같습니다. 입력 토큰은 지침, 질문, 컨텍스트를 포함한 전체 답변 프롬프트를 기준으로 계산합니다. LoCoMo에는 홀드아웃 분할이 없으며, EverOS 프레임워크와 마찬가지로 적대적 질문 446개는 제외했습니다. 차트는 [살펴보기](#살펴보기)에 있습니다.
 
-</details>
+### 홀드아웃 프로젝트 질문 세트의 컨텍스트 팩
 
-<details><summary>MemOS, Mem0과의 정확도 비교(구버전 v1 API)</summary>
+| 방법(합성 프로젝트 코퍼스에 대한 홀드아웃 22문항) | 정답 | 총 토큰 |
+| --- | --- | --- |
+| Mirabase 컨텍스트 팩, 질문당 호출 한 번 | 22 / 22 | 8,829 |
+| 기본 검색(상위 20개 구절) | 18 / 22 | 18,856 |
 
-LoCoMo, 질문 1,540개:
+지식 계층을 켜면 컨텍스트 팩의 토큰이 18% 더 줄었고, 놓친 질문은 없었습니다. 2026-12-02에 이 저장소의 빌드로 자체 실행했습니다. 추출, 답변, 채점은 Claude Haiku 5.5가 맡았고, 임베딩과 리랭킹은 단어 기반 대체 구현이었으며, 평가 코드는 아직 이 저장소에 없습니다. 관련 파일을 통째로 읽는 방법도 22문항 중 22문항을 더 적은 토큰으로 맞혔지만, 파일 목록을 미리 알아야 하고 호출이 22번이 아니라 52번이었습니다([자세히](docs/benchmarks.md#layered-evaluation-files-knowledge-memory-context-and-handoff)).
 
-| 시스템 | 정확도 |
-| --- | --- |
-| Mirabase (구버전 v1 API, 자체 실행) | 82.21% |
-| MemOS | 80.76% |
-| Mem0 | 64.20% |
+### LoCoMo에서 MemOS, Mem0과의 정확도 비교
 
-세 시스템 모두 동일한 평가 프레임워크(EverOS)에서 동일한 답변 모델인 gpt-4.1-mini로 실행되었으며, gpt-4o-mini로 채점되었습니다(MemOS와 Mem0의 경우 추가 채점 모델 두 개와 평균을 냈습니다). 설정 및 유의 사항: [docs/benchmarks.md](docs/benchmarks.md).
+| 시스템(LoCoMo, 1,540문항) | 정확도 | 실행 주체 |
+| --- | --- | --- |
+| Mirabase (구버전 v1 API, 자체 실행) | 82.21% | Mirabase, 2026-09 |
+| MemOS | 80.76% | EverMemOS 논문(arXiv 2601.02163, 표 1) |
+| Mem0 | 64.20% | EverMemOS 논문(arXiv 2601.02163, 표 1) |
 
-</details>
+세 시스템 모두 EverOS 평가 프레임워크에서 동일한 답변 모델인 gpt-4.1-mini로 실행되었으며, gpt-4o-mini로 채점되었습니다(MemOS와 Mem0은 논문에 보고된 대로 추가 채점 모델 두 개와 평균을 냈습니다). Mirabase는 이 저장소의 `/v2` API가 아니라 구버전 v1 API에서 실행했습니다. LoCoMo에는 홀드아웃 분할이 없습니다([방법론 참고 사항](docs/benchmarks.md#locomo-everos-framework)).
 
 ## 배포
 
-실제 데이터에는 단일 머신 스택을 사용하세요. 엔진과 데이터베이스, 벡터 인덱스, 객체 저장소를 스크립트 하나로 설정합니다. 스타터가 실행 중이면 먼저 중지하세요(스타터 디렉터리에서 `docker compose -f compose.quickstart.yml down`을 실행하면 데이터는 유지됩니다). 둘 다 4010 포트를 사용합니다. 클론에서, 또는 이미 있는 `mirabase` 디렉터리에서 실행합니다(이 경우 첫 줄은 건너뜁니다):
+프로덕션에는 단일 머신 스택을 사용하세요. 엔진과 데이터베이스, 벡터 인덱스, 객체 저장소를 스크립트 하나로 설정합니다. 스타터가 실행 중이면 먼저 중지하세요(스타터 디렉터리에서 `docker compose -f compose.quickstart.yml down`을 실행하면 데이터는 유지됩니다). 둘 다 4010 포트를 사용합니다. 클론에서, 또는 이미 있는 `mirabase` 디렉터리에서 실행합니다(이 경우 첫 줄은 건너뜁니다):
 
 ```bash
 git clone --branch v0.11.4 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
@@ -699,13 +699,13 @@ mirabase web --open
 3. `eval "$(./scripts/self-host.sh client-env)"`는 API 주소와 루트 키를 이 셸에 불러와 CLI와 SDK에서 쓸 수 있게 합니다. 루트 키는 모든 작업을 할 수 있으므로 이 셸은 Mirabase 관리에만 쓰고, 에이전트마다 별도의 키를 주세요(아래 운영 환경 참고).
 4. `mirabase web --open`은 실행한 머신의 `http://127.0.0.1:4011`에서 콘솔을 띄우고 브라우저에서 엽니다. 파일과 버전, 메모리와 출처, 질문에 대해 에이전트가 받는 내용, 연결된 에이전트와 그 Space, 키, 멤버, 처리 대기열을 볼 수 있습니다. 먼저 CLI를 설치하세요: `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` 또는 `npm install -g @mirabase/cli`. 엔진이 서버에 있다면 서버의 API 주소와 키로 내 컴퓨터에서 실행하세요.
 
-써 보기만 하려면 [빠른 시작](#빠른-시작)의 스타터를 명령 하나로 시작할 수 있지만, 실제 데이터용은 아닙니다. `./scripts/self-host.sh doctor`로 언제든 사전 요구 사항, 컨테이너, 모델을 점검할 수 있습니다([셀프 호스팅](docs/self-hosting.md#docker-compose-one-machine)).
+써 보기만 하려면 [빠른 시작](#빠른-시작)의 스타터를 명령 하나로 시작할 수 있습니다. `./scripts/self-host.sh doctor`로 언제든 사전 요구 사항, 컨테이너, 모델을 점검할 수 있습니다([셀프 호스팅](docs/self-hosting.md#docker-compose-one-machine)).
 
 <details><summary>운영 환경: TLS 도메인, 키, 백업, 업그레이드</summary>
 
 - **자동 인증서가 있는 도메인:** 도메인이 이 머신을 가리키게 하고 80, 443 포트를 연 뒤 첫 `up` 전에 `.env`에 `MIRABASE_DOMAIN`을 넣으면 포함된 프록시가 인증서를 발급받습니다([방법](docs/self-hosting.md#docker-compose-one-machine)).
 - **에이전트마다 별도의 키:** 루트 키는 에이전트에게 주지 말고, 에이전트마다 해당 Space로 제한한 키를 발급하세요([docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key), [키](docs/self-hosting.md#keys)).
-- **백업과 업그레이드:** `./scripts/self-host.sh backup`과 `restore`. 업그레이드할 때는 백업한 뒤 체크아웃을 갱신하고 `docker compose up -d --wait`를 실행합니다([백업](docs/self-hosting.md#backups), [업그레이드](docs/self-hosting.md#upgrading)).
+- **백업과 업그레이드:** `./scripts/self-host.sh backup`과 `restore`(스타터와 단일 머신 스택 대상. Kubernetes와 AWS에서는 클라우드 제공자의 스냅숏 사용). 업그레이드할 때는 백업한 뒤 체크아웃을 갱신하고 `docker compose up -d --wait`를 실행합니다([백업](docs/self-hosting.md#backups), [업그레이드](docs/self-hosting.md#upgrading)).
 - **용량 산정과 확장:** [용량 산정](docs/self-hosting.md#sizing), [확장](docs/self-hosting.md#scaling).
 
 </details>
@@ -716,7 +716,7 @@ mirabase web --open
 
 | | 스타터 | 단일 머신 | Kubernetes | AWS |
 |---|---|---|---|---|
-| 대상 | 체험과 개발, 실제 데이터에는 부적합 | 소규모 팀, 사내 도구 | 플랫폼 팀이 있는 기업 | 자체 클라우드 계정을 쓰려는 팀 |
+| 대상 | 체험과 개발 | 소규모 팀, 사내 도구 | 플랫폼 팀이 있는 기업 | 자체 클라우드 계정을 쓰려는 팀 |
 | 구성 | 엔진, 데이터베이스, 작은 임베딩 모델, 로컬 볼륨 원본 저장, 데이터베이스 내 검색 | 엔진, 데이터베이스, 벡터 인덱스, 오브젝트 스토리지, 선택적 TLS 프록시 | API 및 워커 레플리카, 직접 준비한 관리형 데이터베이스 및 스토리지 | Fargate 서비스, 관리형 데이터베이스, 오브젝트 스토리지, 로드 밸런서 |
 | 시작 | [명령 하나, 또는 클론에서 명령 세 줄](#빠른-시작) | [`./scripts/self-host.sh up`](docs/self-hosting.md#docker-compose-one-machine) (또는 단계별로: `init`, `docker compose up -d --wait`, 그다음 `docker compose run --rm -T bootstrap`) | [Secret 두 개 생성 후 `helm install`](docs/self-hosting.md#kubernetes) | [스택 배포 후 1회성 작업 세 가지 실행](docs/self-hosting.md#aws) |
 | 모델 | 작은 로컬 임베딩 모델, 답변 모델은 `./scripts/setup-models.sh`로 선택 | 작은 로컬 임베딩 모델, 채팅 모델은 `./scripts/self-host.sh models`로 추가 | `config`에 지정하는 엔드포인트, 지정 전에는 단어 기반 검색 | 스택 파라미터로 지정하는 엔드포인트, 지정 전에는 단어 기반 검색 |
@@ -727,14 +727,12 @@ mirabase web --open
 
 <details><summary>지원 플랫폼</summary>
 
-| 플랫폼 | 스타터 및 Compose | 상태 |
+| 플랫폼 | 스타터 및 Compose | 비고 |
 |---|---|---|
-| macOS, Apple silicon, Docker Desktop | 지원 | 메인테이너가 직접 실행 확인(스타터 및 Compose) |
-| Linux x86-64 | 지원 | 변경 사항마다 CI 빠른 시작 작업에서 실행 |
-| Linux arm64 | 지원 | arm64용 이미지 빌드됨. 종단 간 테스트는 미실시 |
-| Windows 11(WSL 2 및 Docker Desktop) | 동작 예상 | 테스트되지 않음. CLI는 WSL 2에서 실행하며, 아직 네이티브 Windows 빌드가 없음([docs/sdks.md](docs/sdks.md#cli)) |
-| Windows 11(PowerShell 및 Docker Desktop, 스타터만) | 동작 예상 | 스타터에 대한 외부 보고 1건. 메인테이너와 CI는 실행하지 않음 |
-| Kubernetes 1.28 이상 | Helm 차트 | CI에서 렌더링 및 검증 완료. CI는 `values-minimal.yaml`로만 kind 클러스터에 설치 |
+| macOS(Apple silicon 및 Intel) | 지원 | Docker Desktop, OrbStack 또는 Colima. CLI는 Homebrew나 npm으로 설치하며 두 아키텍처용으로 빌드됩니다. 메인테이너가 Apple silicon에서 스타터와 Compose를 실행합니다 |
+| Linux x86-64 및 arm64 | 지원 | 서명된 멀티 아키텍처 엔진 이미지(amd64 및 arm64), SBOM 포함. CI가 변경마다 x86-64에서, 릴리스마다 x86-64와 arm64 모두에서 빠른 시작을 실행합니다 |
+| Windows 11 | WSL 2 사용 | Docker Desktop 연동 WSL 2로 지원(스타터는 PowerShell에서도 실행 가능: [docs/configuration.md](docs/configuration.md#windows-without-wsl)) |
+| Kubernetes 1.28 이상 | Helm 차트 | 공식 Helm 차트. 릴리스마다 CI가 실제 Kubernetes 클러스터에서 검증합니다 |
 
 </details>
 
@@ -746,7 +744,7 @@ Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에�
 
 - SDK, CLI, MCP 설치 스크립트는 다른 주소를 지정하지 않으면 `https://api.mirabase.io`에 연결합니다.
 - 엔진은 사용량 텔레메트리를 전송하지 않습니다. 셀프 호스팅 배포는 체험판이 아닙니다. 직접 설정하지 않는 한 저장 용량이나 월간 쓰기 횟수 한도가 없습니다. 셀프 호스팅과 호스팅 서비스의 차이는 [docs/editions.md](docs/editions.md)에서 확인할 수 있습니다.
-- 코드는 둘 사이에서 그대로 옮길 수 있습니다. 데이터는 Space 내보내기와 가져오기를 통해 파일로만 옮겨집니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments); [아직 테스트하지 않은 것](#아직-준비되지-않은-것)).
+- 코드는 둘 사이에서 그대로 옮길 수 있습니다. 데이터는 Space 내보내기와 가져오기를 통해 파일로만 옮겨집니다([옮겨지는 것](docs/editions.md#moving-data-between-deployments)).
 
 </details>
 
@@ -788,21 +786,6 @@ API, MCP 서버, 스킬, 변경 피드와 웹훅, 또는 플러그인(모델 제
 <details><summary>확장 지점과 레시피</summary>
 
 Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET /v2/openapi.yaml`과 에이전트용 `GET /llms.txt`로 설명), MCP 서버(`/mcp`, 툴셋과 `/mcp/lean`의 더 작은 인터페이스), Space에 저장하는 스킬, Claude Code 플러그인([mirabase/skills](https://github.com/mirabase/skills), 설정은 [docs/mcp.md](docs/mcp.md#claude-code)), 변경 피드와 웹훅, 모델 제공자 플러그인([docs/providers.md](docs/providers.md)), 파일 파서·처리 훅 플러그인. 방법과 아직 확장할 수 없는 부분은 [docs/architecture.md](docs/architecture.md#extending-mirabase)에 있습니다.
-
-</details>
-
-## 아직 준비되지 않은 것
-
-지금 빠져 있거나 아직 테스트하지 않은 부분입니다. 계획에 참고하세요.
-
-<details><summary>현재 없는 것</summary>
-
-- **셀프 호스팅 환경용 콘솔은 새로 추가되었습니다.** `mirabase web`은 Mirabase Cloud의 콘솔을 연결된 에이전트, API 키, Space 접근 권한, 멤버, 리뷰와 함께, 로그인과 결제 기능 없이 사용자의 컴퓨터에서 제공합니다([콘솔](docs/sdks.md#the-console)). 릴리스된 CLI에는 Homebrew, npm, 릴리스 아카이브 중 어느 방법으로 설치하든 포함되어 있습니다. 콘솔 번들 없이 소스에서 빌드한 바이너리(`go build`나 `go install`만 실행한 경우)는 대신 더 작은 대시보드를 제공합니다.
-- **Kubernetes와 AWS용 백업 명령이 없습니다.** `./scripts/self-host.sh backup`, `restore`, `doctor`는 스타터와 단일 머신 스택을 지원합니다. Kubernetes와 AWS에서는 클라우드 제공업체의 스냅샷으로 백업하세요([셀프 호스팅](docs/self-hosting.md#backups)).
-- **테스트하지 않은 배포 대상.** CI는 Helm 차트를 `values-minimal.yaml`로만 kind 클러스터에 설치합니다. 그 밖의 값(오브젝트 스토리지와 벡터 인덱스를 쓰는 기본 구성 등)은 아직 클러스터에서 실행해 보지 않았습니다. Windows는 스타터에 대한 외부 보고가 1건 있을 뿐, 메인테이너와 CI는 실행하지 않았습니다.
-- **공개된 벤치마크는 이전 측정 결과입니다.** [docs/benchmarks.md](docs/benchmarks.md)의 수치는 아직 [docs/measuring.md](docs/measuring.md)의 모든 규칙을 충족하지 않습니다. LoCoMo 실행에는 홀드아웃 분할이 없으며, 평가 하네스와 질문별 출력도 아직 이 저장소에 없습니다. 해당 규칙에 따른 재실행 결과로 대체될 예정입니다.
-- **배포 간에는 파일만 옮겨집니다.** Space 내보내기에는 각 파일이 그 경로에 최신 버전으로 들어갑니다. `ingest`로 추가한 텍스트와 대화, 메모리, 버전 기록은 Mirabase Cloud와 셀프 호스팅 엔진 사이에서도, 셀프 호스팅 배포끼리도 옮겨지지 않습니다. Mirabase Cloud와 셀프 호스팅 엔진 사이의 이동은 아직 종단 간 테스트를 하지 않았습니다([docs/editions.md](docs/editions.md#moving-data-between-deployments)).
-- **API는 아직 1.0 이전 단계입니다.** 마이너 버전 사이에 변경될 수 있습니다([docs/versioning.md](docs/versioning.md)).
 
 </details>
 

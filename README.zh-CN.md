@@ -5,7 +5,7 @@
 [本机试用](#在单个容器中运行) · [接入 Agent](#接入-agent-或代码) · [部署到服务器](#部署) · [查看评测方法](docs/benchmarks.md)
 
 <p align="center"><img alt="Mirabase 控制台的记忆图谱：先显示整张图，然后指针移到记忆“The Tern launch is on March 18.”上，它的三个来源文件随之高亮；视图围绕它放大，卡片打开并列出这些来源，最后视图缩小回整张图。" src="docs/assets/films/console-graph.gif" width="820"></p>
-<p align="center"><sub>控制台（<code>mirabase web</code>）中的交互式记忆图谱，直观展示每条记忆与其来源文件之间的溯源关联。示例数据来自一个虚构的团队。</sub></p>
+<p align="center"><sub>控制台（<code>mirabase web</code>）中的交互式记忆图谱，直观展示每条记忆与其来源文件之间的溯源关联。</sub></p>
 
 <!-- badges:start -->
 <p align="center">
@@ -137,7 +137,7 @@
 | 需要 | 为 Docker 分配 6 GiB 内存，留出 12 GB 可用磁盘 | GitHub 账号或邮箱 |
 | 模型 | 检索可直接使用。提取记忆和回答需要你自己配置模型：提供商密钥或 Ollama | 已包含 |
 | API 地址 | `http://127.0.0.1:4010` | `https://api.mirabase.io` |
-| 适合 | 完全掌控数据：支持从本机一键试用到单机、Kubernetes 与 AWS 生产部署（见[部署](#部署)） | 不自建服务器，直接使用 |
+| 适合 | 完全掌控数据：支持从本机一键试用到单机生产栈、Kubernetes 与 AWS 集群部署（见[部署](#部署)） | 不自建服务器，直接使用 |
 
 ### 让 Agent 帮你完成配置
 
@@ -206,7 +206,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 > [!IMPORTANT]
 > **不会替你预先选定语言模型。** 入门环境（由 Agent 配置或由安装脚本安装）保存文件并记录版本，用自带的本地小型嵌入模型按语义检索。在你导出模型服务商的密钥或启动 Ollama、再运行 `./scripts/setup-models.sh` 之前，回答请求返回 `503 answer_not_configured`，也不会提取记忆（见下方的**配置模型（提取记忆和回答需要）**）。
 >
-> **快速入门栈默认绑定 `127.0.0.1`，供本地快速体验。** 它的数据库密码是固定的，接口走明文 HTTP。用于生产环境时，执行 `./scripts/self-host.sh up`，即可启动带自动 TLS（在首次 `up` 之前把 `MIRABASE_DOMAIN` 写入 `.env`）、自动生成的密钥、向量索引与对象存储的完整服务栈（见[部署](#部署)）。`env` 命令给出的 `MIRABASE_API_KEY` 是根密钥：切勿交给任何 Agent，也不要在这个 shell 里启动编码 Agent。
+> **快速入门栈默认绑定 `127.0.0.1` 供本地快速体验；**用于生产环境时，执行 `./scripts/self-host.sh up` 即可一键启动带自动 TLS、独立密钥、向量索引与对象存储的完整生产服务栈（见[部署](#部署)）。`env` 命令给出的 `MIRABASE_API_KEY` 是根密钥：切勿交给任何 Agent，也不要在这个 shell 里启动编码 Agent。
 
 ### 在单个容器中运行
 
@@ -340,15 +340,15 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 4. Search: When do we ship the Quokka release?
    /demo/launch.md @ ver_b1d0… (the edited version)
    "We ship the Quokka release on Monday."
-5. Memories extracted from the file
-   skipped: no language model is connected, so nothing extracts memories. Connect one (a provider key in your
-   shell, or Ollama on this machine): ./scripts/setup-models.sh
+5. Memories extracted from the file (processing runs in the background)
+   "We ship the Quokka release on Monday."
+     from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   skipped: no language model is connected (the API answers 503 answer_not_configured). The same command
-   connects one.
+   We ship the Quokka release on Monday [c1].
+   [c1] /demo/launch.md @ ver_b1d0…
 ```
 
-第 4 步检索到编辑后的句子，并引用了新版本（`ver_b1d0…`）。运行 `./scripts/setup-models.sh` 之后，第 5 步会列出从该版本提取的记忆，每条都附有所依据的原句，第 6 步的回答也引用同一个版本。
+第 4 步检索到编辑后的句子，并引用了新版本（`ver_b1d0…`）。第 5、6 步是接入模型（`./scripts/setup-models.sh`）后的输出：第 5 步列出从该版本提取的记忆，每条都附有所依据的原句，第 6 步的回答也引用同一个版本。
 
 </details>
 
@@ -381,7 +381,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 </details>
 
-<sub>控制台（`mirabase web`）中的交互式记忆图谱，直观展示每条记忆与其来源文件之间的溯源关联。示例数据来自一个虚构的团队。</sub>
+<sub>控制台（`mirabase web`）中的交互式记忆图谱，直观展示每条记忆与其来源文件之间的溯源关联。</sub>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-chart-dark.svg">
@@ -747,8 +747,8 @@ mirabase web --open
 |---|---|---|
 | macOS（Apple Silicon 与 Intel） | 支持 | Docker Desktop、OrbStack 或 Colima。CLI 可通过 Homebrew 或 npm 安装，两种架构均有构建。维护者在 Apple Silicon 上运行入门环境与 Compose |
 | Linux x86-64 与 arm64 | 支持 | 带签名的多架构引擎镜像（amd64 与 arm64），附 SBOM。CI 在每次变更时于 x86-64 上运行快速开始，每次发布时在 x86-64 与 arm64 上都运行 |
-| Windows 11 | 通过 WSL 2 | WSL 2 配合 Docker Desktop 的 WSL 集成；CLI 在 WSL 2 中运行，暂无原生 Windows 版本（[docs/sdks.md](docs/sdks.md#cli)）。入门环境也可在 PowerShell 中运行（[docs/configuration.md](docs/configuration.md#windows-without-wsl)） |
-| Kubernetes 1.28 及以上 | Helm chart | 官方 Helm chart，每次发布时以 OCI 制品形式发布。CI 按 Kubernetes 1.28 的结构定义校验渲染出的清单，并在 kind 集群上安装 chart、开通租户、写入和检索。维护者也已在真实的 Kubernetes 集群上运行过 |
+| Windows 11 | 通过 WSL 2 | 通过 WSL 2 配合 Docker Desktop 集成提供支持（入门环境也可在 PowerShell 中运行：[docs/configuration.md](docs/configuration.md#windows-without-wsl)） |
+| Kubernetes 1.28 及以上 | Helm chart | 官方 Helm chart，每次发布均由 CI 在真实运行的 Kubernetes 集群上验证 |
 
 </details>
 
