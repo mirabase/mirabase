@@ -6,7 +6,7 @@ import { isObject, type Meta, messagesDigest, type Plan, type PlanItem, type Ski
 import { looksLikeCredential } from "./secrets.js";
 import { digestMark, type ItemState, type StateRecord } from "./state.js";
 
-export type Metadata = Record<string, string | readonly string[]>;
+export type Metadata = Record<string, string | string[]>;
 
 /** What the importer needs from a `Mirabase` client. Pass the client itself. Optional members are used when present. */
 export interface Target {

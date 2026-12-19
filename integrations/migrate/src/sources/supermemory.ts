@@ -80,8 +80,9 @@ export function planSupermemory(root: unknown, options: { now?: Date | undefined
   }
   if (Array.isArray(holder.chunks)) skipped.add("chunk", holder.chunks.length);
   const pagination = isObject(holder.pagination) ? holder.pagination : undefined;
-  if (pagination?.hasMore === true || (typeof pagination?.currentPage === "number" && typeof pagination.totalPages === "number" && pagination.currentPage < pagination.totalPages)) {
-    notes.push("The file is one page of a longer list (`pagination` says there is more): export the other pages too.");
+  const nextCursor = typeof pagination?.nextCursor === "string" && pagination.nextCursor !== "";
+  if (nextCursor || pagination?.hasMore === true || (typeof pagination?.currentPage === "number" && typeof pagination.totalPages === "number" && pagination.currentPage < pagination.totalPages)) {
+    notes.push("The file is one page of a longer list (its `pagination` says there is more): export the other pages too.");
   }
   return finish("supermemory", items, skipped, notes);
 }

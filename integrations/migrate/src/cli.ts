@@ -240,7 +240,7 @@ function needKey(): void {
 async function client(api: string): Promise<Target> {
   // Loaded only when something is to be written, so reading a file needs neither the SDK nor a key.
   const { Mirabase } = await import("@mirabase/sdk");
-  return new Mirabase({ baseUrl: api, maxRetries: 5, maxRetryAfterMs: 600_000 }) as unknown as Target;
+  return new Mirabase({ baseUrl: api, maxRetries: 5, maxRetryAfterMs: 600_000 });
 }
 
 function apiOf(values: Map<string, string>): string {

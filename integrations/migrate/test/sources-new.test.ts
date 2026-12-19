@@ -18,6 +18,7 @@ import {
   planClaudeBundle,
   planInputs,
   planMemosFolder,
+  planSupermemory,
   provenance,
   pullMem0,
   readExport,
@@ -510,6 +511,12 @@ describe("Supermemory", () => {
     expect(plan.items[2]?.meta).toMatchObject({ source_kind: "inferred" });
     expect(plan.items[3]).toMatchObject({ owner: "elif", occurredAt: "2026-08-20T00:00:00.000Z", meta: { source_url: "https://example.com/offsite" } });
     expect(skippedOf(plan)).toEqual({ not_latest: 1, expired: 1 });
+  });
+
+  test("a page whose pagination carries a nextCursor is reported as one page of a longer list", () => {
+    const page = { memories: [{ id: "sm-9", memory: "Elif bikes to work", namespace: "elif" }], pagination: { nextCursor: "abc" } };
+    expect(planSupermemory(page).notes.join(" ")).toContain("one page of a longer list");
+    expect(planSupermemory({ ...page, pagination: {} }).notes.join(" ")).not.toContain("one page of a longer list");
   });
 });
 
