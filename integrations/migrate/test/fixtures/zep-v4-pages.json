@@ -1,0 +1,73 @@
+[
+  {
+    "items": [
+      {
+        "uuid": "u-uuid-1",
+        "user_id": "ravi",
+        "first_name": "Ravi"
+      }
+    ],
+    "next_cursor": null,
+    "total_size": 1
+  },
+  {
+    "items": [
+      {
+        "uuid": "t-uuid-1",
+        "thread_id": "coach",
+        "user_id": "ravi"
+      }
+    ],
+    "next_cursor": null,
+    "total_size": 1
+  },
+  {
+    "items": [
+      {
+        "uuid": "node-9",
+        "name": "Ravi",
+        "summary": "Runner",
+        "labels": [
+          "Person"
+        ]
+      }
+    ],
+    "total_size": 1
+  },
+  {
+    "thread_id": "coach",
+    "items": [
+      {
+        "uuid": "m-1",
+        "role": "user",
+        "role_type": "user",
+        "content": "Plan my week.",
+        "created_at": "2026-07-10T08:00:00Z",
+        "reference_time": "2026-07-09T08:00:00Z"
+      },
+      {
+        "uuid": "m-2",
+        "role": "coach",
+        "role_type": "assistant",
+        "content": "Three easy runs and one long run.",
+        "created_at": "2026-07-10T08:00:04Z"
+      }
+    ],
+    "total_size": 2
+  },
+  {
+    "items": [
+      {
+        "uuid": "edge-7",
+        "name": "TRAINS_FOR",
+        "fact": "Ravi trains for a marathon in October",
+        "user_uuid": "u-uuid-1",
+        "created_at": "2026-07-10T08:01:00Z",
+        "episodes": [
+          "ep-1"
+        ]
+      }
+    ],
+    "total_size": 1
+  }
+]
