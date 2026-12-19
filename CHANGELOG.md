@@ -30,6 +30,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
   version on Docker Hub.
 
+### Fixed
+
+- Python SDK: the answer stream stops reading a server-sent event at 16 MiB and raises `MirabaseConnectionError`
+  ("server-sent event exceeds the size limit") instead of buffering it without bound.
+
 ## [0.11.8] - 2026-12-19
 
 This release adds sources to `@mirabase/migrate` and puts the console in three languages. `npx @mirabase/migrate`
