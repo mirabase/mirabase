@@ -18,7 +18,7 @@ import { planLetta, planLettaFolder } from "./sources/letta.js";
 import { planMem0 } from "./sources/mem0.js";
 import { planMemos, planMemosFolder } from "./sources/memos.js";
 import { planSupermemory } from "./sources/supermemory.js";
-import { planGraphiti, planZep, zepOwnerMap } from "./sources/zep.js";
+import { planGraphiti, planZep, planZepFiles, zepOwnerMap } from "./sources/zep.js";
 
 export type { Meta, PageCount, Plan, PlanItem, PlanMessage, Skipped, Source } from "./plan.js";
 export { contentKey, digestOf, identityKey, keyOf, MEMORY_MAX_CHARACTERS, MESSAGES_PER_BATCH, pageNotes } from "./plan.js";
@@ -50,7 +50,7 @@ export {
   verify,
   withOwner,
 } from "./run.js";
-export { type Destination, DestinationMismatchError, normaliseApi, readState, type StateHeader, StateLog, type StateRecord, writeState } from "./state.js";
+export { defaultStateFile, type Destination, DestinationMismatchError, isStateFile, normaliseApi, readState, STATE_SUFFIX, type StateHeader, StateLog, type StateRecord, writeState } from "./state.js";
 export { isJsonLines, parseJsonBytes, readExport, readJson, readJsonLines, splitTopLevelArray } from "./files.js";
 export { type Bundle, expandInputs, fileBundle, type Input, looksLikeZip, openArchive, openFolder } from "./inputs.js";
 export { classify, type Detection, detectAll, detectSource } from "./detect.js";
@@ -81,6 +81,7 @@ export {
   planMemosFolder,
   planSupermemory,
   planZep,
+  planZepFiles,
   zepOwnerMap,
 };
 

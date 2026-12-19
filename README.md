@@ -154,25 +154,25 @@ To try a write, version history and search without a model key, [run one Docker 
 <a id="migrate"></a>
 ### Migrate from Mem0, Zep, Letta, Hindsight and more
 
-`@mirabase/migrate` reads the export on your disk, shows exactly what it will write, and imports it when you add `--apply`. It detects the format, keeps each end user in their own Space, carries source ids, categories and original times onto every item, and reads a sample back from Mirabase when it finishes.
+`@mirabase/migrate` reads the export on your disk. It never contacts the other service or asks for its credentials. It shows exactly what it will write, and imports it when you add `--apply`. It never mixes two end users in one Space (`--space-per-user` gives each their own), carries source ids, categories and original times onto every item, and reads a sample back from Mirabase when it finishes.
 
 ```bash
-npx @mirabase/migrate memories.json            # detects the source and prints the plan; nothing is sent
-npx @mirabase/migrate memories.json --apply    # imports it into the account of MIRABASE_API_KEY
+npx @mirabase/migrate mem0 memories.json            # prints the plan; nothing is sent
+npx @mirabase/migrate mem0 memories.json --apply    # imports it into the account of MIRABASE_API_KEY
 ```
 
-| From | You bring | Mirabase keeps |
-| --- | --- | --- |
-| Mem0 (Platform or open source) | memory lists, vector-store dumps | every memory under its user, agent, app or run, with categories and dates |
-| Zep, Graphiti | threads, facts, episodes | conversations with their times, current facts as memories, documents as text |
-| Letta | memory directory, agent backup or agent file | memory files as files with their folders, conversations, archival passages |
-| Hindsight | bank archive, pages | original documents, sessions as conversations, pages as files |
-| MemOS, LangGraph and LangMem stores | memory dumps, store rows | memories, preferences, structured profiles as files |
-| Supermemory, Cognee | saved lists, export folders | current memories, documents, episodes as conversations |
-| ChatGPT, Claude | your data export | every conversation with its dates, custom instructions, project documents |
-| Anything else | JSON Lines | memories, conversations and documents (`generic`) |
+| From | You bring | Command | Mirabase keeps |
+| --- | --- | --- | --- |
+| Mem0 (Platform or open source) | memory lists, vector-store dumps | `npx @mirabase/migrate mem0 memories.json` | every memory under its user, agent, app or run, with categories and dates |
+| Zep, Graphiti | threads, facts, episodes | `npx @mirabase/migrate zep thread.json edges.json` | conversations with their times, current facts as memories, documents as text |
+| Letta | memory directory, agent backup or agent file | `npx @mirabase/migrate letta agent.af` | memory files as files with their folders, conversations, archival passages |
+| Hindsight | bank archive, pages | `npx @mirabase/migrate hindsight bank.zip` | original documents, sessions as conversations, pages as files |
+| MemOS, LangGraph and LangMem stores | memory dumps, store rows | `npx @mirabase/migrate memos textual_memory.json` | memories, preferences, structured profiles as files |
+| Supermemory, Cognee | saved lists, export folders | `npx @mirabase/migrate cognee ./export` | current memories, documents, episodes as conversations |
+| ChatGPT, Claude | your data export | `npx @mirabase/migrate chatgpt export.zip` | every conversation with its dates, custom instructions, project documents |
+| Anything else | JSON Lines | `npx @mirabase/migrate generic export.jsonl` | memories, conversations and documents |
 
-Run it again whenever the source has grown: new memories and new messages are added, an edited memory is corrected in place, and nothing is written twice. **What you gain in Mirabase:** imported documents and conversations become versioned files, and every memory distilled from them cites the file version and sentence it came from and follows the file when it changes. Node.js 22 or later. [Formats, export steps and options](integrations/migrate/).
+Run it again whenever the source has grown: new memories and messages are added, memories edited in the source (rows that carry an id) are corrected in place, and nothing is written twice. **What you gain in Mirabase:** imported documents and conversations become versioned files, and every memory distilled from them cites the file version and sentence it came from and follows the file when it changes. Node.js 22 or later. [Formats, export steps and options](integrations/migrate/) · [docs](https://mirabase.io/developers/integrations)
 
 ### Let your agent set it up
 
@@ -752,7 +752,7 @@ Mirabase keeps the source as well as the memory: one Apache-2.0 engine holds ver
 
 ### Can I bring my data from Mem0, Zep, Letta, Hindsight or another memory system?
 
-Yes: one command, for Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph stores, Supermemory, Cognee and ChatGPT or Claude exports, and for anything else in a documented JSON Lines format. `npx @mirabase/migrate <export>` detects the format, prints what it will write, and imports it when you add `--apply`; running it again adds only what is new ([how to migrate](#migrate)).
+Yes: one command, for Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph stores, Supermemory, Cognee and ChatGPT or Claude exports, and for anything else in a documented JSON Lines format. `npx @mirabase/migrate <source> <export>` reads the export on your disk, never contacts the other service, prints what it will write, and imports it when you add `--apply`; running it again adds only what is new ([how to migrate](#migrate)).
 
 ### How does Mirabase perform on benchmarks?
 

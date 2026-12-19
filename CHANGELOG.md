@@ -54,10 +54,15 @@ Template for each release. Keep the headings in this order and leave out the emp
   placement it was written for; importing into another destination with the same log is refused. State files of
   0.11.7 are upgraded in place, and a `.v1.bak` copy is kept.
 - `@mirabase/migrate`: running an import again adds only new messages to a conversation that grew and corrects a
-  memory edited in the source in place, instead of writing it a second time. Rows without an id are recognised by
+  memory edited in the source in place (one with an id in the source), instead of writing it a second time. Rows without an id are recognised by
   their content, so reordering an export writes nothing new.
 - `@mirabase/migrate`: Letta agents are named after the agent instead of the renumbered `agent-0`, and filed as
   their own owner.
+- `@mirabase/migrate`: of two copies of an item with different content (an older and a newer export), the one the
+  source changed last is kept, whatever order the files are named in. Files whose names become the same path once
+  made safe, or differ only in case, each get a path of their own instead of overwriting each other.
+- `@mirabase/migrate`: Zep pages of one thread saved in several files become one conversation, and rows that name
+  their user, thread or graph only by uuid (v4) are filed under their owner.
 - `@mirabase/migrate`: memories and files that look like a credential are not sent unless `--no-redact-secrets` is
   passed; the plan lists them.
 - `@mirabase/migrate`: a rate limit is waited out and the same item retried; a used-up quota, a lost connection and
@@ -76,6 +81,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate`: ZIP entries named with Windows separators were refused.
 - `@mirabase/migrate`: counts of one were worded as plurals ("1 items").
 - `@mirabase/migrate`: errors were printed as text under `--json`; they are now `{"error":{"message":…}}`.
+- `@mirabase/migrate`: a glob such as `*.json` run again picked up the import's own log as an export. The log is now
+  `<first input>.mirabase-import.state` (an existing `.mirabase-import.json` log is still used), and logs among the
+  inputs are passed over.
 
 ## [0.11.7] - 2026-12-19
 

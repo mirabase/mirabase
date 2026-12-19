@@ -2,9 +2,13 @@
  * Cognee: what its migration export writes, in either of its two formats.
  *
  * - Open Memory Protocol (a folder with `manifest.json` carrying `protocol_version` and `memories.jsonl`, or the
- *   inline single JSON file): one text Entry per memory, with its title, body, time and tags. Memories named in
- *   `tombstones.jsonl`, and those another memory supersedes (`links` with `rel: "supersedes"`), are left out.
- * - COGX record archive (a folder or ZIP with `manifest.json` carrying `cogx_version`): `memories.jsonl` become
+ *   inline single JSON file): one text Entry per memory, with its title, body, time and tags. This is also what a
+ *   COGX 1.0 bundle (`format="cogx"`, whose manifest carries both `protocol_version` and `cogx_version: "1.0"`)
+ *   holds; the graph it adds under `cognee/graph/` is derived and counted. Memories named in `tombstones.jsonl` are
+ *   left out, and so are revisions a later one supersedes (`links` with `rel: "supersedes"`: with a `rev`, that
+ *   revision of the target; without one, the target as a whole).
+ * - COGX 0.x record archive (a folder or ZIP whose `manifest.json` carries `cogx_version` and no
+ *   `protocol_version`): `memories.jsonl` become
  *   memories, `episodes.jsonl` conversations, `facts.jsonl` memories (facts no longer true are left out unless
  *   `includeHistory`), `documents.jsonl` text Entries and `memory_blocks.jsonl` files. Entities and raw graph
  *   nodes are derived and counted.
@@ -42,14 +46,27 @@ function rows(value: unknown): Fields[] {
 
 /** Open Memory Protocol: memories, tombstones and the memories others supersede. */
 function planOmp(memories: readonly unknown[], tombstones: readonly unknown[], skipped: SkipLog, items: PlanItem[]): void {
+  const pair = (id: string, rev: string) => `${id}\u0000${rev}`;
   const retired = new Set<string>();
+  const retiredRevisions = new Set<string>();
   for (const tombstone of rows(tombstones)) {
     const id = text(tombstone.identifier);
-    if (id !== undefined && text(tombstone.rev) === undefined) retired.add(id);
+    const rev = text(tombstone.rev);
+    if (id === undefined) continue;
+    if (rev === undefined) retired.add(id);
+    else retiredRevisions.add(pair(id, rev));
   }
+  // Every revision names the revisions it replaces as `{ rel: "supersedes", target: <its own identifier>, rev }`:
+  // that retires those revisions, not the memory. A link without `rev` from another memory retires the target.
   const superseded = new Set<string>();
+  const supersededRevisions = new Set<string>();
   for (const memory of rows(memories)) {
-    for (const link of rows(memory.links)) if (link.rel === "supersedes" && typeof link.target === "string") superseded.add(link.target);
+    for (const link of rows(memory.links)) {
+      if (link.rel !== "supersedes" || typeof link.target !== "string") continue;
+      const rev = text(link.rev);
+      if (rev !== undefined) supersededRevisions.add(pair(link.target, rev));
+      else if (link.target !== text(memory.identifier)) superseded.add(link.target);
+    }
   }
   for (const memory of memories) {
     if (!isObject(memory)) {
@@ -57,11 +74,12 @@ function planOmp(memories: readonly unknown[], tombstones: readonly unknown[], s
       continue;
     }
     const id = text(memory.identifier);
-    if (id !== undefined && retired.has(id)) {
+    const rev = text(memory.rev);
+    if (id !== undefined && (retired.has(id) || (rev !== undefined && retiredRevisions.has(pair(id, rev))))) {
       skipped.add("tombstone");
       continue;
     }
-    if (id !== undefined && superseded.has(id)) {
+    if (id !== undefined && (superseded.has(id) || (rev !== undefined && supersededRevisions.has(pair(id, rev))))) {
       skipped.add("superseded");
       continue;
     }
@@ -175,7 +193,8 @@ export function planCogneeFolder(bundle: Bundle, options: CogneeOptions = {}): P
     const value = readBundleJson(bundle, name);
     return Array.isArray(value) ? value : [value];
   };
-  if (manifest.cogx_version !== undefined) {
+  // A COGX 1.0 bundle carries protocol_version as well as cogx_version: it is read as Open Memory Protocol.
+  if (manifest.protocol_version === undefined && manifest.cogx_version !== undefined) {
     for (const name of names) {
       const kind = COGX_FILES[entryBase(name)];
       if (kind !== undefined) planCogx(kind, read(name), options, skipped, items);
@@ -189,6 +208,12 @@ export function planCogneeFolder(bundle: Bundle, options: CogneeOptions = {}): P
       return chosen.flatMap(read);
     };
     planOmp(of("memories", "memories.jsonl"), of("tombstones", "tombstones.jsonl"), skipped, items);
+    // The graph a COGX 1.0 bundle adds is derived from the memories: counted from the manifest, never imported.
+    for (const entry of rows(manifest["cognee.files"])) {
+      const path = typeof entry.path === "string" ? `${folder}${entry.path}` : undefined;
+      const count = typeof entry.count === "number" && Number.isInteger(entry.count) && entry.count > 0 ? entry.count : path !== undefined && names.includes(path) ? read(path).length : 0;
+      skipped.add("cognee_graph", count);
+    }
   } else {
     throw new Error(`${bundle.path}: manifest.json names neither protocol_version nor cogx_version.`);
   }

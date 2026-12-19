@@ -7,12 +7,42 @@
  * the old file is kept beside it as `<file>.v1.bak`.
  */
 import { randomUUID } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { isObject, type PlanItem } from "./plan.js";
 
 export const STATE_VERSION = 2;
+
+/** The log's default name is the first input's with this added: no export glob (`*.json`, `*.jsonl`) matches it. */
+export const STATE_SUFFIX = ".mirabase-import.state";
+/** The name earlier builds gave the log; still found and used when it is the one that exists. */
+export const LEGACY_STATE_SUFFIX = ".mirabase-import.json";
+
+/** The log of an import whose first input is `firstPath`: the existing one, else a new one with {@link STATE_SUFFIX}. */
+export function defaultStateFile(firstPath: string): string {
+  const current = `${firstPath}${STATE_SUFFIX}`;
+  const legacy = `${firstPath}${LEGACY_STATE_SUFFIX}`;
+  return !existsSync(current) && existsSync(legacy) ? legacy : current;
+}
+
+/** True for an import log (by its name, or by its header line), which a glob of export files can pick up. */
+export function isStateFile(path: string): boolean {
+  if (path.endsWith(STATE_SUFFIX) || path.endsWith(LEGACY_STATE_SUFFIX) || path.endsWith(`${LEGACY_STATE_SUFFIX}.v1.bak`)) return true;
+  let head = "";
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const buffer = Buffer.alloc(512);
+      head = buffer.subarray(0, readSync(fd, buffer, 0, 512, 0)).toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+  return /^\s*\{\s*"mirabase_migrate_state"\s*:/u.test(head);
+}
 
 export interface Destination {
   /** The API's origin and path, normalised. */

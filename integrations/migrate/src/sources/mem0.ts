@@ -193,5 +193,9 @@ export function planMem0(root: unknown, options: Mem0Options = {}): Plan {
     return { ...finish("mem0", items, skipped, notes), pages: [{ scope: "mem0", what: "memories", total: root.count, rows: found.list.length }] };
   }
   if (isObject(root) && typeof root.next === "string" && root.next !== "") notes.push("The file is one page of a longer list (`next` is set): export the other pages too.");
+  // A Qdrant scroll sets next_page_offset while more points remain.
+  if (isObject(root) && isObject(root.result) && root.result.next_page_offset !== undefined && root.result.next_page_offset !== null) {
+    notes.push("The file is one page of a longer Qdrant scroll (`next_page_offset` is set): scroll again from that offset and pass every page.");
+  }
   return finish("mem0", items, skipped, notes);
 }

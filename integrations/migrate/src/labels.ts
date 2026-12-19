@@ -16,12 +16,17 @@ export const SOURCE_LABELS: Record<Source, string> = {
   generic: "Generic",
 };
 
+/** Codes for settings rather than data: the plan lists them apart, as never opened. */
+export const SETTINGS_REASONS = new Set(["directive", "webhook", "operation", "bank_configuration", "settings_file", "binary_cache"]);
+
 export function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
 }
 
 const LABELS: Record<string, string> = {
   duplicate: "repeated in the export",
+  superseded_copy: "older copies of an item that a newer copy in the export replaces",
+  conflicting_copy: "copies of an item that differ from an earlier copy, with no date to tell which is newer (the first is kept)",
   empty: "records without text",
   not_an_object: "not records",
   expired: "expired in the source",
@@ -58,17 +63,19 @@ const LABELS: Record<string, string> = {
   agent_file_skills: "skills",
   fact_no_longer_valid: "facts the source marked as no longer true",
   episode_of_a_thread_message: "episodes that repeat thread messages (the thread is imported)",
-  graph_node: "graph nodes (derived summaries)",
-  zep_derived_summary: "derived summaries (nodes, observations, thread summaries)",
+  graph_node: "graph nodes (Mirabase derives its own)",
+  cognee_graph: "graph facts, entities and nodes (Mirabase derives its own)",
+  zep_derived_summary: "summaries (Mirabase derives its own)",
   zep_user_record: "user records",
+  zep_graph_record: "graph records",
   empty_thread: "threads without messages",
   fact_triple: "fact-triple episodes (the facts are imported)",
   original_document: "original documents (--facts imports the facts instead)",
   extracted_fact: "facts extracted by the source (the original text is imported instead)",
   document_without_text: "documents without text",
-  observation: "observations (derived)",
-  mental_model: "mental models",
-  knowledge_page: "knowledge pages",
+  observation: "observations (Mirabase derives its own)",
+  mental_model: "mental models (Mirabase derives its own)",
+  knowledge_page: "knowledge pages (Mirabase derives its own)",
   directive: "directives",
   webhook: "webhooks",
   attachment: "attachments",
@@ -77,8 +84,10 @@ const LABELS: Record<string, string> = {
   bank_configuration: "bank configuration",
   history_file: "history files",
   session_document: "documents that repeat a session (the session is imported)",
-  settings_file: "settings and account files (never opened)",
-  binary_cache: "model caches and weights (never opened)",
+  saved_turn: "session turns already in the saved session document (the document is imported)",
+  message_role_dropped: "session turns the source deleted after saving them (the saved document is imported)",
+  settings_file: "settings and account files",
+  binary_cache: "model caches and weights",
   working_memory: "working memory (short-lived)",
   outer_memory: "outer memory (retrieved from elsewhere)",
   context_memory: "context entries (short-lived)",
@@ -91,7 +100,6 @@ const LABELS: Record<string, string> = {
   forgotten: "forgotten in the source",
   superseded: "superseded in the source",
   tombstone: "deleted in the source",
-  not_confirmed: "records of a shape this importer does not read yet",
   unknown_row: "records of an unknown shape",
   zep_thread_record: "thread records (their messages are imported)",
   message_tool_call: "tool calls",

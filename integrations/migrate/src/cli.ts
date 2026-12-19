@@ -11,7 +11,7 @@ import { createInterface } from "node:readline/promises";
 
 import { detectAll, detectSource } from "./detect.js";
 import { expandInputs, type Input } from "./inputs.js";
-import { plural, SOURCE_LABELS, skipLabel } from "./labels.js";
+import { plural, SETTINGS_REASONS, SOURCE_LABELS, skipLabel } from "./labels.js";
 import { planInputs } from "./load.js";
 import type { Plan, PlanItem, Source } from "./plan.js";
 import { pullMem0 } from "./pull/mem0.js";
@@ -31,10 +31,13 @@ import {
   undoPlan,
   withOwner,
 } from "./run.js";
-import { DestinationMismatchError, normaliseApi, StateLog } from "./state.js";
+import { DestinationMismatchError, defaultStateFile, isStateFile, normaliseApi, StateLog } from "./state.js";
 
 const SOURCES: readonly Source[] = ["mem0", "zep", "graphiti", "letta", "hindsight", "chatgpt", "claude", "langgraph", "memos", "supermemory", "cognee", "generic"];
 const DEFAULT_API = "https://api.mirabase.io";
+/** Mirabase Cloud's free plan: write requests a minute and writes a month. */
+const FREE_WRITES_PER_MINUTE = 60;
+const FREE_WRITES_PER_MONTH = 10_000;
 
 const USAGE = `Usage:
   mirabase-migrate [<source>] <path>... [--apply | --dry-run] [--yes]
@@ -47,11 +50,13 @@ const USAGE = `Usage:
 Sources: ${SOURCES.join(", ")}. Leave the source out and it is detected from the files.
 Paths are JSON or JSON Lines files, folders and ZIP archives, as each source's export writes them.
 
-Without --apply nothing is sent anywhere and no key is needed; the plan is printed. With --apply the items are written
+Without --apply nothing is sent anywhere and no key is needed; the plan is printed. --dry-run never writes, whatever
+else is given. With --apply (or --yes) the items are written
 to the Mirabase account of MIRABASE_API_KEY (MIRABASE_API_URL or --api-url for a self-hosted engine). Import never
 contacts the other product.
 
-Exit codes: 0 done, 1 some items failed or the run stopped early, 2 usage or input error, 130 interrupted.
+Exit codes: 0 done, 1 some items failed or the run stopped early, 2 usage, input or destination error (nothing was
+sent), 130 interrupted.
 Formats, export steps and options: https://github.com/mirabase/mirabase/tree/main/integrations/migrate`;
 
 const VALUE_FLAGS = new Set(["--space", "--space-prefix", "--state", "--api-url", "--bank", "--owner", "--name", "--owner-from-tag", "--show", "--out", "--source-url"]);
@@ -72,6 +77,9 @@ const SWITCHES = new Set([
 ]);
 
 class UsageError extends Error {}
+
+/** Set once writing to Mirabase may have begun, so an error after it is not reported as "nothing was sent". */
+let writing = false;
 
 function parse(args: readonly string[]) {
   const positional: string[] = [];
@@ -136,25 +144,42 @@ function printPlan(plan: Plan, options: { detected?: string | undefined; files: 
   const { byType } = summary;
   if (options.detected !== undefined) console.log(`Detected: ${options.detected}.`);
   console.log(`Read ${plural(summary.read, "record", "records")} from ${plural(options.files, "input", "inputs")} (${SOURCE_LABELS[plan.source]}):`);
-  console.log(
-    `  ${[plural(byType.memory, "memory", "memories"), plural(byType.conversation, "conversation batch", "conversation batches"), plural(byType.text, "text", "texts"), plural(byType.file, "file", "files")].join(" · ")}`,
-  );
+  const counts = [
+    [byType.memory, "memory", "memories"],
+    [summary.conversations, "conversation", "conversations"],
+    [byType.text, "text", "texts"],
+    [byType.file, "file", "files"],
+  ] as const;
+  const shown = counts.filter(([count]) => count > 0).map(([count, one, many]) => plural(count, one, many));
+  console.log(`  ${shown.length === 0 ? "Nothing to write" : shown.join(" · ")}`);
   const owners = Object.entries(summary.owners).filter(([owner]) => owner !== "");
   if (owners.length > 0) {
     console.log(`  ${plural(owners.length, "user", "users")}: ${owners.slice(0, 5).map(([owner, count]) => `${owner} (${number(count)})`).join(", ")}${owners.length > 5 ? ", ..." : ""}`);
   }
   console.log(`  ${destinationLine(plan, options.placement, options.api)}`);
-  if (summary.skipped.length > 0) {
+  const data = summary.skipped.filter(({ reason }) => !SETTINGS_REASONS.has(reason));
+  const settings = summary.skipped.filter(({ reason }) => SETTINGS_REASONS.has(reason));
+  if (data.length > 0) {
     console.log("  Left out:");
-    for (const { reason, count } of summary.skipped) console.log(`    ${skipLabel(reason)}: ${number(count)}`);
+    for (const { reason, count } of data) console.log(`    ${skipLabel(reason)}: ${number(count)}`);
+  }
+  if (settings.length > 0) {
+    console.log("  Settings, not data (never opened):");
+    for (const { reason, count } of settings) console.log(`    ${skipLabel(reason)}: ${number(count)}`);
   }
   if (summary.withheld.length > 0) console.log(`    Held back as possible credentials: ${summary.withheld.slice(0, 10).join(", ")}${summary.withheld.length > 10 ? ", ... (--json lists all)" : ""}`);
   for (const note of [...summary.notes, ...ownerNotes(plan, options.placement)]) console.log(`  Note: ${note}`);
   const estimate = estimateRequests(plan, { provenance: options.provenance });
-  const minutes = Math.max(1, Math.ceil(estimate.requests / 60));
-  console.log(
-    `  About ${plural(estimate.requests, "write request", "write requests")} (${plural(estimate.items, "item", "items")}, ${plural(estimate.provenance, "provenance update", "provenance updates")}). Mirabase Cloud's free plan allows 60 write requests a minute and 10,000 writes a month: about ${plural(minutes, "minute", "minutes")}${estimate.requests > 10_000 ? ", and more than a free month's writes" : ""}.`,
-  );
+  const parts = [plural(estimate.items, "item", "items"), ...(estimate.provenance > 0 ? [plural(estimate.provenance, "provenance update", "provenance updates")] : [])];
+  console.log(`  About ${plural(estimate.requests, "write request", "write requests")} (${parts.join(", ")}).`);
+  // Only Mirabase Cloud has these limits; a self-hosted engine sets its own.
+  if (originOf(options.api) === DEFAULT_API) {
+    const minutes = Math.max(1, Math.ceil(estimate.requests / FREE_WRITES_PER_MINUTE));
+    console.log(`  On Mirabase Cloud's free plan (${String(FREE_WRITES_PER_MINUTE)} writes a minute) this takes about ${plural(minutes, "minute", "minutes")}.`);
+    if (estimate.requests > FREE_WRITES_PER_MONTH) {
+      console.log(`  This is more than the free plan's ${number(FREE_WRITES_PER_MONTH)} writes a month. The import stops cleanly at the quota; run the same command again to continue.`);
+    }
+  }
   if (options.show > 0) {
     console.log("  First items:");
     for (const item of plan.items.slice(0, options.show)) console.log(`    ${item.type.padEnd(12)} ${(item.owner ?? "-").padEnd(16)} ${preview(item)}`);
@@ -280,6 +305,7 @@ async function undoCommand(args: readonly string[]): Promise<number> {
   }
   needKey();
   const target = await client(api);
+  writing = true;
   const report = await undoImport(target, log.records(), {
     apiOrigin: originOf(api),
     onWait: (message) => process.stderr.write(`${message}\n`),
@@ -333,7 +359,13 @@ async function main(args: readonly string[]): Promise<number> {
   if (!named && first !== undefined && !existsSync(first) && !/[*?/\\.]/u.test(first)) {
     throw new UsageError(`Unknown source: ${first}. Name the source first (${SOURCES.join(", ")}), or name the export and let its format be detected.`);
   }
-  const inputs = expandInputs(paths);
+  // A glob such as *.json also matches the import's own log, which sits next to the export: it is passed over.
+  const inputs = expandInputs(paths).filter((input) => {
+    if (input.kind !== "file" || !isStateFile(input.path)) return true;
+    if (!switches.has("--json")) console.error(`Passed over ${input.path}: it is an import log, not an export.`);
+    return false;
+  });
+  if (inputs.length === 0) throw new UsageError("Name the export to import: the paths name only import logs.");
   let source: Source;
   let detected: string | undefined;
   if (named) source = first as Source;
@@ -375,9 +407,11 @@ async function main(args: readonly string[]): Promise<number> {
   const provenance = !switches.has("--no-provenance");
 
   if (!asJson) printPlan(current, { detected, files: inputs.length, placement, api, provenance, show });
-  let apply = switches.has("--apply") || switches.has("--yes");
-  if (!apply && !switches.has("--dry-run") && !asJson && problem === undefined && current.items.length > 0 && process.stdin.isTTY === true && process.stdout.isTTY === true) {
-    apply = await ask(`\nImport these ${number(current.items.length)} items now? [y/N] `);
+  // --dry-run wins over everything: a dry run never writes, with --yes or without.
+  const dryRun = switches.has("--dry-run");
+  let apply = !dryRun && (switches.has("--apply") || switches.has("--yes"));
+  if (!apply && !dryRun && !asJson && problem === undefined && current.items.length > 0 && process.stdin.isTTY === true && process.stdout.isTTY === true) {
+    apply = await ask(`\nImport ${plural(current.items.length, "item", "items")} now? [y/N] `);
   }
   if (!apply) {
     if (asJson) {
@@ -397,7 +431,7 @@ async function main(args: readonly string[]): Promise<number> {
   if (problem !== undefined) throw new UsageError(problem);
   needKey();
   const firstPath = (inputs[0] as Input).path.replace(/[/\\]+$/u, "");
-  const stateFile = values.get("--state") ?? `${firstPath}.mirabase-import.json`;
+  const stateFile = values.get("--state") ?? defaultStateFile(firstPath);
   const placementName = placement.space !== undefined ? `space:${placement.space}` : placement.spacePerOwner === true ? `per-owner:${placement.spacePrefix ?? ""}` : "default";
   const state = StateLog.open(stateFile, { source, destination: { api: normaliseApi(api), placement: placementName } });
   const target = await client(api);
@@ -422,6 +456,7 @@ async function main(args: readonly string[]): Promise<number> {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   let report: Report;
+  writing = true;
   try {
     report = await applyPlan(target, current, {
       ...placement,
@@ -451,8 +486,11 @@ main(process.argv.slice(2)).then(
   },
   (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    if (asJson) console.log(JSON.stringify({ error: { message } }));
-    else console.error(message);
-    process.exitCode = error instanceof DestinationMismatchError || error instanceof PreflightError || error instanceof UsageError ? 2 : 2;
+    // Before the first write (usage, input, destination): nothing was sent. After it: what was written is kept.
+    const beforeWriting = !writing || error instanceof DestinationMismatchError || error instanceof PreflightError || error instanceof UsageError;
+    const shown = beforeWriting ? message : `Stopped: ${message.replace(/\.?\s*$/u, ".")} Items written so far are kept; run the same command again to continue.`;
+    if (asJson) console.log(JSON.stringify({ error: { message: shown } }));
+    else console.error(shown);
+    process.exitCode = beforeWriting ? 2 : 1;
   },
 );

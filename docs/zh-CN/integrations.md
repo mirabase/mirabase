@@ -53,8 +53,8 @@ pip install mirabase-crewai
 
 `@mirabase/migrate` 把 Mem0、Zep、Graphiti、Letta、Hindsight、MemOS、LangGraph 和 LangMem 存储、Supermemory、Cognee 以及
 ChatGPT 或 Claude 账户导出中的记忆、对话和文档迁入 Mirabase；其他系统可使用文档规定的 JSON Lines 格式。它读取磁盘上的
-JSON 和 JSON Lines 文件、目录以及 ZIP 压缩包。使用 Node.js 22 或更新版本，运行 `npx @mirabase/migrate <导出文件>` 会自动识别格式并打印导入计划，
-不发送任何数据；加上 `--apply` 后执行导入。命令记录已写入的内容，来源数据增加后再次运行只追加新的记忆和消息，并就地更正来源中修改过的记忆。
+JSON 和 JSON Lines 文件、目录以及 ZIP 压缩包，从不连接原服务。使用 Node.js 22 或更新版本，运行 `npx @mirabase/migrate <来源> <导出文件>` 会打印导入计划，
+不发送任何数据；加上 `--apply` 后执行导入。命令记录已写入的内容，来源数据增加后再次运行只追加新的记忆和消息，并就地更正来源中修改过的记忆（带 ID 的记录）。
 可以为每位终端用户建立独立的 Space（`--space-per-user`），每一项都记录来源 ID、分类和原始时间。
 参见[格式、导出步骤与选项](../../integrations/migrate/README.md)。
 

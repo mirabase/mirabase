@@ -152,6 +152,8 @@ function planConversations(root: unknown, items: PlanItem[], skipped: SkipLog): 
 }
 
 function planProjects(root: unknown, items: PlanItem[], skipped: SkipLog): void {
+  // Claude allows two projects with one name: the second gets a folder of its own, named with its uuid.
+  const folders = new Map<string, string | undefined>();
   for (const project of Array.isArray(root) ? root : [root]) {
     if (!isObject(project)) {
       skipped.add("not_an_object");
@@ -161,7 +163,11 @@ function planProjects(root: unknown, items: PlanItem[], skipped: SkipLog): void 
       skipped.add("starter_project");
       continue;
     }
-    const name = segment(text(project.name) ?? text(project.uuid) ?? "project");
+    const plain = segment(text(project.name) ?? text(project.uuid) ?? "project");
+    const uuid = text(project.uuid);
+    const taken = [...folders.entries()].some(([folder, owner]) => folder.toLowerCase() === plain.toLowerCase() && owner !== uuid);
+    const name = taken ? `${plain}-${segment(uuid ?? String(folders.size)).slice(0, 8)}` : plain;
+    folders.set(name, uuid);
     const meta = compact({ source_kind: "project", source_created_at: instant(project.created_at) });
     const instructions = text(project.prompt_template);
     if (instructions !== undefined) {

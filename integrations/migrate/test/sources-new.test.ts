@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,7 @@ import {
   splitTopLevelArray,
   summarize,
 } from "../src/index.js";
-import { folderZip, hindsightArchive } from "./zip-fixture.js";
+import { folderZip, hindsightArchive, zip } from "./zip-fixture.js";
 
 const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const at = (name: string) => join(fixtures, name);
@@ -225,16 +225,53 @@ describe("Zep and Graphiti, fixed", () => {
     expect(reconciled(plan)).toBe(true);
   });
 
-  test("v4 pages: users and threads name the owner of messages and facts that carry only a uuid", () => {
+  test("v4 pages: users, threads and graphs name the owner of rows that carry only a uuid", () => {
+    // Shapes of Zep's v4 schemas: a thread names its user by user_uuid, a message its thread by thread_uuid, an edge
+    // of a standalone graph its graph by graph_uuid.
     const plan = load("zep", ["zep-v4-pages.json"]);
     expect(plan.items.map((item) => [item.type, item.owner])).toEqual([
       ["conversation", "ravi"],
       ["memory", "ravi"],
+      ["memory", "graph:team-handbook"],
+      ["conversation", "ravi"],
     ]);
-    // reference_time wins over created_at; a role that is not one of the five is kept from role_type.
-    expect(plan.items[0]).toMatchObject({ messages: [{ timestamp: "2026-07-09T08:00:00.000Z" }, { role: "assistant" }] });
-    expect(plan.items[1]?.meta).toMatchObject({ source_kind: "TRAINS_FOR", source_episodes: ["ep-1"] });
-    expect(skippedOf(plan)).toEqual({ zep_user_record: 1, zep_thread_record: 1, zep_derived_summary: 1 });
+    // reference_time wins over created_at; the display name in `name` is kept as a speaker.
+    expect(plan.items[0]).toMatchObject({ sessionId: "zep-coach", messages: [{ timestamp: "2026-07-09T08:00:00.000Z" }, { role: "assistant" }], meta: { source_speakers: ["Ravi", "Coach"] } });
+    expect(plan.items[1]?.meta).toMatchObject({ source_kind: "TRAINS_FOR", source_episodes: ["ep-1"], source_attr_distance_km: "42" });
+    // A message episode of a thread repeats it; one added to the graph directly is kept.
+    expect(plan.items[3]).toMatchObject({ sessionId: "zep-graph-ravi", messages: [{ role: "Ravi", content: "I switched to the night shift." }] });
+    expect(skippedOf(plan)).toEqual({ zep_user_record: 1, zep_thread_record: 1, zep_graph_record: 1, zep_derived_summary: 1, episode_of_a_thread_message: 1 });
+    expect(plan.notes.join(" ")).not.toContain("no user");
+  });
+
+  test("Zep v3 recipe files: edges with their episodes, owners from the file names, pages of one thread put together", () => {
+    const edge = { uuid: "e1", name: "LIVES_IN", fact: "Nora lives in Ghent", episodes: ["ep1"], attributes: { since: "2025" }, created_at: "2026-02-01T00:00:01Z" };
+    const page = (uuid: string, content: string, at: string) => ({ messages: [{ uuid, role: "user", name: "Nora", content, created_at: at }], row_count: 1, total_count: 2, user_id: "nora" });
+    const plan = load("zep", [
+      write("edges-nora-0.json", JSON.stringify([edge])),
+      write("thread-t-b-1.json", JSON.stringify(page("m2", "I bought a bike.", "2026-02-02T00:00:00Z"))),
+      write("thread-t-b-0.json", JSON.stringify(page("m1", "I moved to Ghent.", "2026-02-01T00:00:00Z"))),
+    ]);
+    expect(plan.items).toMatchObject([
+      { type: "memory", owner: "nora", text: "Nora lives in Ghent", meta: { source_attr_since: "2025" } },
+      { type: "conversation", owner: "nora", sessionId: "zep-t-b", messages: [{ content: "I moved to Ghent." }, { content: "I bought a bike." }] },
+    ]);
+    expect(plan.notes.join(" ")).not.toContain("of 2 messages");
+    // A wrapped page names its thread itself.
+    const wrapped = load("zep", [write("p.json", JSON.stringify({ thread_id: "t-c", ...page("m3", "Hi", "2026-02-03T00:00:00Z") }))]);
+    expect(wrapped.items).toMatchObject([{ sessionId: "zep-t-c" }]);
+  });
+
+  test("a flat list of messages from two threads gives two conversations", () => {
+    const rows = [
+      { uuid: "a1", thread_id: "t-alice", role: "user", content: "Alice here", created_at: "2026-01-01T00:00:00Z" },
+      { uuid: "b1", thread_id: "t-bob", role: "user", content: "Bob here", created_at: "2026-01-02T00:00:00Z" },
+    ];
+    const plan = load("zep", [write("rows.json", JSON.stringify(rows))]);
+    expect(plan.items).toMatchObject([
+      { sessionId: "zep-t-alice", messages: [{ content: "Alice here" }] },
+      { sessionId: "zep-t-bob", messages: [{ content: "Bob here" }] },
+    ]);
   });
 
   test("a thread page with fewer messages than its total says so", () => {
@@ -340,7 +377,7 @@ describe("Hindsight, fixed", () => {
 
   test("--bank with an archive is refused; a manifest without a document count is not checked", () => {
     const bank = write("bank.zip", hindsightArchive(fixture("hindsight-bank.json")));
-    expect(() => planInputs("hindsight", expandInputs([bank]), { bank: "other" })).toThrow("--bank applies to memory list pages; an archive names its own bank.");
+    expect(() => planInputs("hindsight", expandInputs([bank]), { bank: "other" })).toThrow("--bank applies to memory list pages and pages bundles; an archive names its own bank.");
     const loose = fixture("hindsight-bank.json");
     delete loose.manifest.document_count;
     const plan = planInputs("hindsight", expandInputs([write("loose.zip", hindsightArchive(loose))]));
@@ -597,6 +634,212 @@ describe("labels", () => {
   });
 });
 
+describe("exports with colliding names, shared ids and revisions", () => {
+  test("two users who share a session id get a conversation each", () => {
+    const rows = [
+      { role: "user", content: "I am Alice", session_id: "1", user_id: "alice" },
+      { role: "user", content: "I am Bob", session_id: "1", user_id: "bob" },
+    ];
+    const plan = load("generic", [write("sess.jsonl", rows.map((row) => JSON.stringify(row)).join("\n"))]);
+    expect(plan.items).toMatchObject([
+      { owner: "alice", sessionId: "generic-alice-1", messages: [{ content: "I am Alice" }] },
+      { owner: "bob", sessionId: "generic-bob-1", messages: [{ content: "I am Bob" }] },
+    ]);
+    // A session id only one user has keeps its plain name.
+    expect(load("generic", [write("one.jsonl", JSON.stringify(rows[0]))]).items).toMatchObject([{ sessionId: "generic-1" }]);
+  });
+
+  test("files whose names collide once made safe, or differ only in case, are all kept", () => {
+    const folder = join(dir, "notes");
+    mkdirSync(folder);
+    for (const [name, body] of [
+      ["a b.md", "one"],
+      ["a-b.md", "two"],
+      ["a?b.md", "three"],
+    ]) {
+      try {
+        writeFileSync(join(folder, name as string), body as string);
+      } catch {
+        // A file system that refuses `?` in a name.
+      }
+    }
+    const plan = load("generic", [folder]);
+    const paths = plan.items.map((item) => (item.type === "file" ? item.path : ""));
+    expect(new Set(paths).size).toBe(plan.items.length);
+    expect(plan.items.length).toBe(readdirSync(folder).length);
+    expect(skippedOf(plan).duplicate).toBeUndefined();
+    expect(plan.notes.join(" ")).toContain("given its own");
+
+    // The engine resolves Notes.md and notes.md to one file.
+    const cased = load("generic", [
+      write(
+        "case.zip",
+        zip([
+          { name: "Notes.md", data: "upper" },
+          { name: "notes.md", data: "lower" },
+        ]),
+      ),
+    ]);
+    expect(cased.items.map((item) => (item.type === "file" ? item.path : ""))).toEqual(["/imports/case/Notes.md", expect.stringMatching(/^\/imports\/case\/notes-[0-9a-f]{8}\.md$/u)]);
+  });
+
+  test("two Claude projects with one name keep their own folders", () => {
+    const projects = [
+      { uuid: "p-1aaaaaaa", name: "Work", prompt_template: "Always answer in German.", docs: [{ uuid: "d1", filename: "plan.md", content: "Q1 plan" }] },
+      { uuid: "p-2bbbbbbb", name: "Work", prompt_template: "Use metric units.", docs: [{ uuid: "d2", filename: "plan.md", content: "Wedding plan" }] },
+    ];
+    const folder = join(dir, "claude-export");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "projects.json"), JSON.stringify(projects));
+    const plan = load("claude", [folder]);
+    expect(plan.items.map((item) => (item.type === "file" ? item.path : ""))).toEqual([
+      "/imports/claude/projects/Work/instructions.md",
+      "/imports/claude/projects/Work/plan.md",
+      "/imports/claude/projects/Work-p-2bbbbb/instructions.md",
+      "/imports/claude/projects/Work-p-2bbbbb/plan.md",
+    ]);
+  });
+});
+
+describe("formats as their makers write them", () => {
+  test("a Cognee COGX 1.0 bundle is read as Open Memory Protocol; its graph is counted, not imported", () => {
+    const folder = join(dir, "cogx10");
+    mkdirSync(join(folder, "cognee", "graph"), { recursive: true });
+    writeFileSync(
+      join(folder, "manifest.json"),
+      JSON.stringify({
+        protocol_version: "0.6",
+        cogx_version: "1.0",
+        files: [
+          { path: "memories.jsonl", kind: "memories", count: 2 },
+          { path: "tombstones.jsonl", kind: "tombstones", count: 0 },
+        ],
+        "cognee.files": [{ path: "cognee/graph/facts.jsonl", kind: "fact", count: 1 }],
+      }),
+    );
+    writeFileSync(
+      join(folder, "memories.jsonl"),
+      [
+        // Edited once: the current revision names the one it replaces.
+        { identifier: "m-1", rev: "r2", ancestors: ["r1"], title: "Kettle", body: "Warranty until 2029.", links: [{ rel: "supersedes", target: "m-1", rev: "r1" }] },
+        { identifier: "m-2", rev: "r1", title: "Offsite", body: "Offsite in Bursa." },
+      ]
+        .map((row) => JSON.stringify(row))
+        .join("\n"),
+    );
+    writeFileSync(join(folder, "tombstones.jsonl"), "");
+    writeFileSync(join(folder, "cognee", "graph", "facts.jsonl"), JSON.stringify({ kind: "fact", external_id: "f-1", fact_text: "Kettle HAS_WARRANTY 2029" }));
+    const plan = load("cognee", [folder]);
+    expect(plan.items.map((item) => (item.type === "text" ? item.text : item.type))).toEqual(["Warranty until 2029.", "Offsite in Bursa."]);
+    expect(skippedOf(plan)).toEqual({ cognee_graph: 1 });
+  });
+
+  test("an OMP revision another revision supersedes is left out, the current one is kept", () => {
+    const folder = join(dir, "omp");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "manifest.json"), JSON.stringify({ protocol_version: "0.6" }));
+    writeFileSync(
+      join(folder, "memories.jsonl"),
+      [
+        { identifier: "m-1", rev: "r1", body: "Old wording" },
+        { identifier: "m-1", rev: "r2", body: "New wording", links: [{ rel: "supersedes", target: "m-1", rev: "r1" }] },
+        { identifier: "m-3", rev: "r1", body: "Merged in", links: [{ rel: "supersedes", target: "m-4" }] },
+        { identifier: "m-4", rev: "r1", body: "Merged away" },
+      ]
+        .map((row) => JSON.stringify(row))
+        .join("\n"),
+    );
+    const plan = load("cognee", [folder]);
+    expect(plan.items.map((item) => (item.type === "text" ? item.text : ""))).toEqual(["New wording", "Merged in"]);
+    expect(skippedOf(plan)).toEqual({ superseded: 2 });
+  });
+
+  test("a MemOS Cloud get/memory response: events, skills, tools and profiles by their own fields", () => {
+    const data = {
+      memory_detail_list: [
+        { id: "m1", memory_key: "Home city", memory_value: "Lives in Izmir", memory_type: "LongTermMemory", create_time: 1733000000000, status: "activated", update_time: 1733000000000 },
+        { id: "m2", memory_key: "Draft", memory_value: "Drafting a reply", memory_type: "WorkingMemory", create_time: 1733000000000, status: "activated" },
+      ],
+      preference_detail_list: [{ id: "p1", preference_type: "explicit_preference", preference: "Prefers short answers", create_time: 1733000000000, status: "activated" }],
+      profile_detail_list: [{ id: "pr1", properties: { name: "Yusuf", job: "Teacher" }, status: "activated", created_at: "2026-01-01T00:00:00Z" }],
+      event_detail_list: [{ id: "e1", event_key: "Moved house", event_value: "Moved from Ankara to Izmir", event_type: "life", create_time: 1733000000000, event_time: "2025-11-01" }],
+      tool_memory_detail_list: [{ id: "t1", tool_type: "ToolTrajectoryMemory", tool_value: "Call weather with the city name", create_time: 1733000000000 }],
+      skill_detail_list: [{ id: "s1", skill_value: "Writes formal letters", skill_type: "writing", create_time: 1733000000000 }],
+      total: 7,
+      size: 10,
+      current: 1,
+      pages: 2,
+    };
+    const plan = load("memos", [write("memos.json", JSON.stringify({ code: 200, data }))]);
+    expect(plan.items.map((item) => (item.type === "text" ? `${item.title}: ${item.text}` : item.type === "memory" ? item.text : item.type))).toEqual([
+      "Home city: Lives in Izmir",
+      "Prefers short answers",
+      "name: Yusuf",
+      "job: Teacher",
+      "Moved house: Moved from Ankara to Izmir",
+      "MemOS skill: writing: Writes formal letters",
+      "MemOS tool memory: ToolTrajectoryMemory: Call weather with the city name",
+    ]);
+    expect(plan.items[4]).toMatchObject({ occurredAt: "2025-11-01T00:00:00.000Z" });
+    expect(plan.items[1]).toMatchObject({ memoryKind: "preference", occurredAt: "2024-11-30T20:53:20.000Z" });
+    expect(skippedOf(plan)).toEqual({ working_memory: 1 });
+    expect(plan.notes.join(" ")).toContain("page 1 of 2");
+  });
+
+  test("a MemOS preference memory dump ({ <collection>: [{ id, payload }] })", () => {
+    const dump = { explicit_preference: [{ id: "11111111-1111-4111-8111-111111111111", payload: { memory: "Prefers tea", user_id: "yusuf", preference_type: "explicit_preference" } }] };
+    const plan = load("memos", [write("textual_memory.json", JSON.stringify(dump))]);
+    expect(plan.items).toMatchObject([{ type: "memory", text: "Prefers tea", memoryKind: "preference", owner: "yusuf" }]);
+  });
+
+  test("a Hindsight session whose saved turns were dropped keeps its saved document and the turns after it", () => {
+    const sessions = [
+      { name: "data/sessions.json", data: JSON.stringify([{ session_id: "s-1", title: "Refund call", document_id: "ticket-4812", saved_seq: 2, last_seq: 3, message_count: 3 }]) },
+      {
+        name: "data/session_turns.json",
+        data: JSON.stringify([
+          { session_id: "s-1", seq: 1, role: "dropped", message_id: "t-1" },
+          { session_id: "s-1", seq: 2, role: "dropped", message_id: "t-2" },
+          { session_id: "s-1", seq: 3, role: "user", text: "Thanks!", message_id: "t-3", created_at: "2026-10-04T14:32:00Z" },
+        ]),
+      },
+    ];
+    const plan = planInputs("hindsight", expandInputs([write("bank.zip", hindsightArchive(fixture("hindsight-bank.json"), sessions))]));
+    expect(plan.items.filter((item) => item.type === "text").map((item) => item.sourceId)).toContain("ticket-4812");
+    expect(plan.items.find((item) => item.type === "conversation")).toMatchObject({ messages: [{ content: "Thanks!" }] });
+    expect(skippedOf(plan).session_document).toBeUndefined();
+    expect(skippedOf(plan)).toMatchObject({ message_role_dropped: 2 });
+  });
+
+  test("a Hindsight pages bundle passed with an archive is filed under the archive's bank", () => {
+    const pages = write("pages.json", JSON.stringify({ files: [{ path: "people/ravi.md", content: "# Ravi" }] }));
+    const plan = planInputs("hindsight", expandInputs([write("bank.zip", hindsightArchive(fixture("hindsight-bank.json"))), pages]));
+    expect(plan.items.find((item) => item.type === "file")).toMatchObject({ path: "/imports/hindsight/support-team/pages/people/ravi.md", owner: "support-team" });
+    expect(new Set(plan.items.map((item) => item.owner))).toEqual(new Set(["support-team"]));
+  });
+
+  test("Supermemory v5 memories keep their system times and metadata; a v3 document list is read as documents", () => {
+    const v5 = planSupermemory({
+      memories: [{ id: "sm-1", memory: "Prefers window seats", metadata: { src: "chat" }, isStatic: true, isLatest: true, isForgotten: false, version: 1, system: { createdAt: "2026-09-02T00:00:00Z", updatedAt: "2026-09-03T00:00:00Z" } }],
+    });
+    expect(v5.items).toMatchObject([{ occurredAt: "2026-09-02T00:00:00.000Z", meta: { supermemory_src: "chat", source_updated_at: "2026-09-03T00:00:00.000Z" } }]);
+    const v3 = planSupermemory({
+      memories: [
+        { id: "doc-1", title: "Offsite", type: "webpage", status: "done", url: "https://example.com/offsite", content: "Offsite in Bursa.", containerTags: ["elif"] },
+        { id: "doc-2", title: "No body", type: "text", status: "done", containerTags: ["elif"] },
+      ],
+    });
+    expect(v3.items).toMatchObject([{ type: "text", title: "Offsite", meta: { source_url: "https://example.com/offsite", source_kind: "webpage" } }]);
+    expect(skippedOf(v3)).toEqual({ document_without_text: 1 });
+    expect(v3.notes.join(" ")).toContain("without their content");
+  });
+
+  test("a Qdrant scroll page that is not the last says so", () => {
+    const plan = load("mem0", [write("qd.json", JSON.stringify({ result: { points: [{ id: "p1", payload: { data: "Likes tea", user_id: "u1" } }], next_page_offset: "b" } }))]);
+    expect(plan.notes.join(" ")).toContain("next_page_offset");
+  });
+});
+
 describe("pull mem0", () => {
   const KEY = "m0-test-0000000000000000000000000000";
   const pages: Record<string, unknown> = {
@@ -645,12 +888,20 @@ describe("pull mem0", () => {
     // The pulled file plans like any other Mem0 list.
     const plan = planInputs("mem0", expandInputs([out]));
     expect(plan.items.map((item) => item.owner)).toEqual(["nora", "nora", "nora", "agent:helpdesk"]);
-    await expect(pullMem0({ key: KEY, out, fetch, sleep: async () => undefined })).rejects.toThrow(/EEXIST/u);
+    await expect(pullMem0({ key: KEY, out, fetch, sleep: async () => undefined })).rejects.toThrow(/exists already/u);
   });
 
   test("a next page on another host is refused", async () => {
     const { fetch } = fake((key) => (key === "GET /v1/entities/" ? new Response(JSON.stringify({ next: "https://evil.example/v1/entities/?page=2", results: [] }), { status: 200 }) : undefined));
     await expect(pullMem0({ key: KEY, out: join(dir, "x.jsonl"), fetch, sleep: async () => undefined })).rejects.toThrow(/another host \(https:\/\/evil\.example\)/u);
+  });
+
+  test("a pull that fails part way leaves no file an import could take for the whole list", async () => {
+    const { fetch } = fake((key) => (key.includes("agent_id") ? new Response("{}", { status: 500 }) : undefined));
+    const out = join(dir, "pulled.jsonl");
+    await expect(pullMem0({ key: KEY, out, fetch, sleep: async () => undefined })).rejects.toThrow(/500/u);
+    expect(existsSync(out)).toBe(false);
+    expect(existsSync(`${out}.partial`)).toBe(false);
   });
 
   test("a rate limit is waited out; a refused key stops with method, path and status only", async () => {

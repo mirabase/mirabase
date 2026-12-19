@@ -14,7 +14,9 @@
  * is opened, and nothing in an archive is ever run.
  *
  * Sessions (`data/sessions.json` and `data/session_turns.json`) become conversations, and the document a session
- * saves into is then left out so the session is imported once. A pages bundle (`{ files: [{ path, content }] }`,
+ * saves into is then left out so the session is imported once. That holds only when the turns are all there: a
+ * session with `drop_saved_turns`, or one whose saved turns were expired, keeps only stubs (role `dropped`) or no
+ * rows for them, and its document is then imported with the turns after `saved_seq`. A pages bundle (`{ files: [{ path, content }] }`,
  * from the pages export) becomes files under `/imports/hindsight/<bank>/pages/`.
  *
  * Shapes follow Hindsight's transfer schema and OpenAPI document (github.com/hindsightai/hindsight, read
@@ -195,9 +197,30 @@ function planSessions(bank: string, root: HindsightArchive, options: HindsightOp
       continue;
     }
     const document = text(session.document_id);
-    if (document !== undefined) saved.add(document);
-    const rows = (turns.get(id) ?? []).sort((left, right) => (typeof left.seq === "number" ? left.seq : 0) - (typeof right.seq === "number" ? right.seq : 0));
+    const all = (turns.get(id) ?? []).sort((left, right) => (typeof left.seq === "number" ? left.seq : 0) - (typeof right.seq === "number" ? right.seq : 0));
     turns.delete(id);
+    // The turns stand in for the saved document only when none was dropped or expired: numbered from 1, no stubs,
+    // as many as the session counts.
+    const seqs = all.map((row) => row.seq).filter((seq): seq is number => typeof seq === "number");
+    const dropped = all.filter((row) => row.role === "dropped").length;
+    const lastSeq = typeof session.last_seq === "number" ? session.last_seq : undefined;
+    const counted = typeof session.message_count === "number" ? session.message_count : undefined;
+    const complete =
+      dropped === 0 &&
+      (seqs.length === 0 || seqs[0] === 1) &&
+      (lastSeq === undefined || seqs.length === 0 || seqs[seqs.length - 1] === lastSeq) &&
+      (lastSeq !== undefined ? all.length >= lastSeq : counted === undefined || all.length >= counted);
+    const savedSeq = typeof session.saved_seq === "number" ? session.saved_seq : 0;
+    let rows = all;
+    if (document !== undefined) {
+      if (complete) saved.add(document);
+      else {
+        // The document holds what was saved; the turns add what came after it.
+        rows = all.filter((row) => typeof row.seq !== "number" || row.seq > savedSeq);
+        skipped.add("message_role_dropped", dropped);
+        if (all.length - rows.length - dropped > 0) skipped.add("saved_turn", all.length - rows.length - dropped);
+      }
+    }
     const messages: PlanMessage[] = [];
     for (const row of rows) {
       const role = text(row.role);
@@ -216,7 +239,7 @@ function planSessions(bank: string, root: HindsightArchive, options: HindsightOp
       messages.push({ role, content: body, ...(timestamp === undefined ? {} : { timestamp }), ...(messageId === undefined ? {} : { id: messageId }) });
     }
     if (messages.length === 0) {
-      skipped.add("empty_thread");
+      if (complete || document === undefined) skipped.add("empty_thread");
       continue;
     }
     items.push(...conversation("hindsight", `hindsight-${bank}-${id}`, messages, { owner: ownerOf(bank, session, options), title: text(session.title) ?? `Hindsight session ${id}` }));
@@ -312,7 +335,7 @@ function planArchive(root: HindsightArchive, options: HindsightOptions, items: P
   );
   if (fromChunks > 0) notes.push(`${plural(fromChunks, "document had", "documents had")} no original text and ${fromChunks === 1 ? "was" : "were"} rebuilt from its stored chunks.`);
   if (items.length === 0 && documents.length === 0 && manifest.document_count !== undefined) notes.push("The archive carries no documents. Export the bank with its data, not its configuration alone.");
-  notes.push("Bank configuration, directives, webhooks, tools and prompts in the archive were not opened and are never run. Embeddings, attachments and history are not imported.");
+  notes.push("Bank configuration, directives, webhooks, tools and prompts in the archive were not opened and are never run. Mirabase builds its own embeddings; attachments and history are not imported.");
 }
 
 function planPages(pages: readonly (Fields & { items: unknown[] })[], options: HindsightOptions, items: PlanItem[], skipped: SkipLog, notes: string[]): void {

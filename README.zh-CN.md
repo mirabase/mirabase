@@ -154,25 +154,25 @@ Mirabase 是面向 AI Agent 的开源上下文系统，采用 Apache-2.0 许可�
 <a id="migrate"></a>
 ### 从 Mem0、Zep、Letta、Hindsight 等系统迁移
 
-`@mirabase/migrate` 读取磁盘上的导出文件，先列出将要写入的全部内容，加上 `--apply` 后执行导入。它自动识别导出格式，为每位终端用户保留独立的 Space，并在每一项上记录来源 ID、分类和原始时间；导入完成后从 Mirabase 抽样读回核对。
+`@mirabase/migrate` 只读取磁盘上的导出文件，从不连接原服务，也不需要原服务的凭据。它先列出将要写入的全部内容，加上 `--apply` 后执行导入。它不会把不同终端用户的数据混入同一个 Space（`--space-per-user` 为每位用户建立独立 Space），在每一项上记录来源 ID、分类和原始时间，导入完成后从 Mirabase 抽样读回核对。
 
 ```bash
-npx @mirabase/migrate memories.json            # 识别来源并打印导入计划，不发送任何数据
-npx @mirabase/migrate memories.json --apply    # 导入到 MIRABASE_API_KEY 所属的账户
+npx @mirabase/migrate mem0 memories.json            # 打印导入计划，不发送任何数据
+npx @mirabase/migrate mem0 memories.json --apply    # 导入到 MIRABASE_API_KEY 所属的账户
 ```
 
-| 来源 | 提供的数据 | Mirabase 保留的内容 |
-| --- | --- | --- |
-| Mem0（Platform 或开源版） | 记忆列表、向量库导出 | 全部记忆，按用户、Agent、应用或运行归属，保留分类和日期 |
-| Zep、Graphiti | 线程、事实、片段 | 对话及其时间，当前有效的事实存为记忆，文档存为文本 |
-| Letta | 记忆目录、Agent 备份或 Agent 文件 | 记忆文件按原目录存为文件，另有对话和归档段落 |
-| Hindsight | bank 迁移包、页面 | 原始文档，会话存为对话，页面存为文件 |
-| MemOS、LangGraph 和 LangMem 存储 | 记忆导出、存储行 | 记忆、偏好，结构化档案存为文件 |
-| Supermemory、Cognee | 保存的列表、导出目录 | 当前记忆、文档，片段存为对话 |
-| ChatGPT、Claude | 账户数据导出 | 每段对话及其日期、自定义指令、项目文档 |
-| 其他系统 | JSON Lines | 记忆、对话和文档（`generic`） |
+| 来源 | 提供的数据 | 命令 | Mirabase 保留的内容 |
+| --- | --- | --- | --- |
+| Mem0（Platform 或开源版） | 记忆列表、向量库导出 | `npx @mirabase/migrate mem0 memories.json` | 全部记忆，按用户、Agent、应用或运行归属，保留分类和日期 |
+| Zep、Graphiti | 线程、事实、片段 | `npx @mirabase/migrate zep thread.json edges.json` | 对话及其时间，当前有效的事实存为记忆，文档存为文本 |
+| Letta | 记忆目录、Agent 备份或 Agent 文件 | `npx @mirabase/migrate letta agent.af` | 记忆文件按原目录存为文件，另有对话和归档段落 |
+| Hindsight | bank 迁移包、页面 | `npx @mirabase/migrate hindsight bank.zip` | 原始文档，会话存为对话，页面存为文件 |
+| MemOS、LangGraph 和 LangMem 存储 | 记忆导出、存储行 | `npx @mirabase/migrate memos textual_memory.json` | 记忆、偏好，结构化档案存为文件 |
+| Supermemory、Cognee | 保存的列表、导出目录 | `npx @mirabase/migrate cognee ./export` | 当前记忆、文档，片段存为对话 |
+| ChatGPT、Claude | 账户数据导出 | `npx @mirabase/migrate chatgpt export.zip` | 每段对话及其日期、自定义指令、项目文档 |
+| 其他系统 | JSON Lines | `npx @mirabase/migrate generic export.jsonl` | 记忆、对话和文档 |
 
-来源数据增加后可随时再次运行：新增的记忆和消息会被追加，来源中修改过的记忆会就地更正，任何内容都不会重复写入。**迁入 Mirabase 后：** 导入的文档和对话成为版本化文件，从中提炼的每条记忆都引用所依据的文件版本和原句，并随文件修改而更新。需要 Node.js 22 或更高版本。参见[格式、导出步骤与选项](integrations/migrate/)。
+来源数据增加后可随时再次运行：新增的记忆和消息会被追加，来源中修改过的记忆（带 ID 的记录）会就地更正，任何内容都不会重复写入。**迁入 Mirabase 后：** 导入的文档和对话成为版本化文件，从中提炼的每条记忆都引用所依据的文件版本和原句，并随文件修改而更新。需要 Node.js 22 或更高版本。[格式、导出步骤与选项](integrations/migrate/) · [文档](https://mirabase.io/developers/integrations)
 
 ### 让 Agent 帮你完成配置
 
@@ -747,7 +747,7 @@ Mirabase 在保存记忆的同时保存来源：一个 Apache-2.0 引擎包含�
 
 ### 能把 Mem0、Zep、Letta、Hindsight 或其他记忆系统中的数据迁移过来吗？
 
-可以：一条命令即可完成，支持 Mem0、Zep、Graphiti、Letta、Hindsight、MemOS、LangGraph 存储、Supermemory、Cognee 以及 ChatGPT 或 Claude 的账户导出，其他系统可使用文档规定的 JSON Lines 格式。`npx @mirabase/migrate <导出文件>` 自动识别格式并打印将要写入的内容，加上 `--apply` 后执行导入；再次运行只追加新增的内容（[迁移方法](#migrate)）。
+可以：一条命令即可完成，支持 Mem0、Zep、Graphiti、Letta、Hindsight、MemOS、LangGraph 存储、Supermemory、Cognee 以及 ChatGPT 或 Claude 的账户导出，其他系统可使用文档规定的 JSON Lines 格式。`npx @mirabase/migrate <来源> <导出文件>` 只读取磁盘上的导出文件、从不连接原服务，打印将要写入的内容，加上 `--apply` 后执行导入；再次运行只追加新增的内容（[迁移方法](#migrate)）。
 
 ### Mirabase 的基准评测结果如何？
 

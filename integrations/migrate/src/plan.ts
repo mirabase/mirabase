@@ -208,7 +208,8 @@ export interface StatementOptions {
 export function statement(source: Source, id: string | undefined, body: string, options: StatementOptions): PlanItem {
   const isMemory = Array.from(body).length <= MEMORY_MAX_CHARACTERS;
   const type = isMemory ? "memory" : "text";
-  const key = id === undefined ? contentKey(source, type, body, options.owner) : identityKey(source, type, id);
+  // Keyed by the source id alone, not by what it became: a memory that grows past the limit is still the same item.
+  const key = id === undefined ? contentKey(source, type, body, options.owner) : identityKey(source, "statement", id);
   const aliasId = id ?? options.legacyId;
   const base = {
     key,
@@ -300,27 +301,119 @@ export function conversation(
   return items;
 }
 
-/** The same item read twice (two files that overlap, a list that repeats a row) is planned once. */
+/** When the source says an item last changed: its update time, else when it happened, else when it was made. */
+function timeOf(item: PlanItem): string | undefined {
+  const meta = item.meta ?? {};
+  const updated = meta.source_updated_at;
+  const created = meta.source_created_at;
+  return (typeof updated === "string" ? updated : undefined) ?? item.occurredAt ?? (typeof created === "string" ? created : undefined);
+}
+
+/**
+ * The same item read twice (two files that overlap, a list that repeats a row) is planned once. When the two copies
+ * differ, the one the source changed last is kept, whatever order the files were named in; without dates to tell,
+ * the first is kept and counted as such.
+ */
 export function unique(items: readonly PlanItem[], skipped: SkipLog): PlanItem[] {
-  const seen = new Set<string>();
+  const at = new Map<string, number>();
   const kept: PlanItem[] = [];
   for (const item of items) {
-    const identity = item.type === "memory" ? `memory\u0000${item.owner ?? ""}\u0000${item.text.trim()}` : item.key;
-    if (seen.has(identity) || (item.type === "memory" && seen.has(item.key))) {
+    const byText = item.type === "memory" ? `memory\u0000${item.owner ?? ""}\u0000${item.text.trim()}` : undefined;
+    const index = at.get(item.key) ?? (byText === undefined ? undefined : at.get(byText));
+    if (index === undefined) {
+      at.set(item.key, kept.length);
+      if (byText !== undefined) at.set(byText, kept.length);
+      kept.push(item);
+      continue;
+    }
+    const other = kept[index] as PlanItem;
+    if (other.key !== item.key || other.digest === item.digest) {
       skipped.add("duplicate");
       continue;
     }
-    seen.add(identity);
-    if (item.type === "memory") seen.add(item.key);
-    kept.push(item);
+    const mine = timeOf(item);
+    const theirs = timeOf(other);
+    if (mine === undefined || theirs === undefined || mine === theirs) {
+      skipped.add("conflicting_copy");
+      continue;
+    }
+    skipped.add("superseded_copy");
+    if (mine > theirs) {
+      kept[index] = item;
+      if (byText !== undefined) at.set(byText, index);
+    }
   }
   return kept;
 }
 
-/** The finished plan of one reader: duplicates removed, and every record accounted for. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
+
+/** Unicode case folding as the engine does it (`ı` is left alone). */
+function caseFold(value: string): string {
+  let folded = "";
+  for (const codePoint of value) folded += codePoint === "ı" ? codePoint : codePoint.toUpperCase().toLowerCase();
+  return folded;
+}
+
+/** The key the engine resolves a path by: `/Team/Persona.md` and `/team/persona.md` are one file. */
+export function pathKey(path: string): string {
+  const once = caseFold(path.normalize("NFKC")).normalize("NFKC");
+  return caseFold(once).normalize("NFKC").replace(INVISIBLE, "");
+}
+
+/** `a/b.md` with `-tag` before its extension: `a/b-tag.md`. */
+function withSuffix(path: string, tag: string): string {
+  const slash = path.lastIndexOf("/");
+  const dot = path.lastIndexOf(".");
+  return dot > slash + 1 ? `${path.slice(0, dot)}-${tag}${path.slice(dot)}` : `${path}-${tag}`;
+}
+
+/**
+ * Different source files whose names become the same Mirabase path once made safe (`a b.md` and `a-b.md`), or that
+ * differ only in case, would overwrite each other. Every one after the first gets a short, stable tag made from its
+ * source id, so each is kept.
+ */
+export function separateFiles(source: Source, items: readonly PlanItem[]): { items: PlanItem[]; renamed: string[] } {
+  const taken = new Map<string, PlanItem & { type: "file" }>();
+  const renamed: string[] = [];
+  const out: PlanItem[] = [];
+  for (const item of items) {
+    if (item.type !== "file") {
+      out.push(item);
+      continue;
+    }
+    const first = taken.get(pathKey(item.path));
+    if (first === undefined || (first.sourceId === item.sourceId && first.text === item.text)) {
+      if (first === undefined) taken.set(pathKey(item.path), item);
+      out.push(item);
+      continue;
+    }
+    const tag = digestOf(item.sourceId ?? item.text).slice(0, 8);
+    let path = withSuffix(item.path, tag);
+    for (let n = 2; taken.has(pathKey(path)); n += 1) path = withSuffix(item.path, `${tag}-${String(n)}`);
+    // No alias: version 0.11.7 wrote this file over the first one, so it is written again under its own name.
+    const { aliases: _aliases, ...rest } = item;
+    const moved: PlanItem & { type: "file" } = { ...rest, path, key: identityKey(source, "file", path) };
+    taken.set(pathKey(path), moved);
+    renamed.push(`${item.sourceId ?? item.path} → ${path}`);
+    out.push(moved);
+  }
+  return { items: out, renamed };
+}
+
+/** The note for files that were given a distinct name. */
+export function renamedNote(renamed: readonly string[]): string {
+  const shown = renamed.slice(0, 3).join(", ");
+  const many = renamed.length !== 1;
+  return `${renamed.length.toLocaleString("en-US")} ${many ? "files have names" : "file has a name"} that another file also takes once made safe for a path, so ${many ? "each was" : "it was"} given its own: ${shown}${renamed.length > 3 ? ", ..." : ""}.`;
+}
+
+/** The finished plan of one reader: colliding file names separated, duplicates removed, every record accounted for. */
 export function finish(source: Source, items: readonly PlanItem[], skipped: SkipLog, notes: readonly string[]): Plan {
-  const kept = unique(items, skipped);
-  return { source, read: kept.length + skipped.total(), items: kept, skipped: skipped.list(), notes: [...new Set(notes)] };
+  const separated = separateFiles(source, items);
+  const kept = unique(separated.items, skipped);
+  const extra = separated.renamed.length === 0 ? [] : [renamedNote(separated.renamed)];
+  return { source, read: kept.length + skipped.total(), items: kept, skipped: skipped.list(), notes: [...new Set([...notes, ...extra])] };
 }
 
 /** A path segment made safe for a Mirabase file path. */

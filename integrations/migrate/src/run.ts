@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 
 import { SOURCE_LABELS } from "./labels.js";
-import { isObject, type Meta, messagesDigest, type Plan, type PlanItem, type Skipped, type Source } from "./plan.js";
+import { isObject, type Meta, messagesDigest, pathKey, type Plan, type PlanItem, renamedNote, separateFiles, SkipLog, type Skipped, type Source, unique } from "./plan.js";
 import { looksLikeCredential } from "./secrets.js";
 import { digestMark, type ItemState, type StateRecord } from "./state.js";
 
@@ -90,6 +90,8 @@ export interface Summary {
   readonly read: number;
   readonly total: number;
   readonly byType: Record<PlanItem["type"], number>;
+  /** Conversations, counted once however many batches a long one is sent in. */
+  readonly conversations: number;
   /** Owner (`""` for none) to the number of items filed under it. */
   readonly owners: Record<string, number>;
   readonly skipped: Plan["skipped"];
@@ -142,8 +144,10 @@ export interface Report {
 export function summarize(plan: Plan): Summary {
   const byType: Summary["byType"] = { memory: 0, text: 0, conversation: 0, file: 0 };
   const owners = new Map<string, number>();
+  const conversations = new Set<string>();
   for (const item of plan.items) {
     byType[item.type] += 1;
+    if (item.type === "conversation") conversations.add(`${item.owner ?? ""}\u0000${item.sessionId}`);
     const owner = item.owner ?? "";
     owners.set(owner, (owners.get(owner) ?? 0) + 1);
   }
@@ -152,26 +156,12 @@ export function summarize(plan: Plan): Summary {
     read: plan.read,
     total: plan.items.length,
     byType,
+    conversations: conversations.size,
     owners: Object.fromEntries(owners),
     skipped: plan.skipped,
     notes: plan.notes,
     withheld: plan.withheld ?? [],
   };
-}
-
-const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
-
-/** Unicode case folding as the engine does it (`ı` is left alone; see apps/mirabase-engine/src/paths/normalize.ts). */
-function caseFold(value: string): string {
-  let folded = "";
-  for (const codePoint of value) folded += codePoint === "ı" ? codePoint : codePoint.toUpperCase().toLowerCase();
-  return folded;
-}
-
-/** The key the engine resolves a path by (its `nameKey`): `/Team/Persona.md` and `/team/persona.md` are one file. */
-function pathKey(path: string): string {
-  const once = caseFold(path.normalize("NFKC")).normalize("NFKC");
-  return caseFold(once).normalize("NFKC").replace(INVISIBLE, "");
 }
 
 /** A file write replaces the current contents even if the two writes have different idempotency keys. */
@@ -191,31 +181,27 @@ export function checkBlockPaths(items: readonly PlanItem[]): void {
 export function mergePlans(plans: readonly Plan[]): Plan {
   const first = plans[0];
   if (first === undefined) throw new Error("No file to import.");
-  const seen = new Set<string>();
-  const items: PlanItem[] = [];
-  const skipped = new Map<string, number>();
+  if (plans.length === 1) return first;
+  const skipped = new SkipLog();
   let read = 0;
   for (const plan of plans) {
     read += plan.read;
-    for (const item of plan.items) {
-      if (seen.has(item.key)) skipped.set("duplicate", (skipped.get("duplicate") ?? 0) + 1);
-      else {
-        seen.add(item.key);
-        items.push(item);
-      }
-    }
-    for (const { reason, count } of plan.skipped) skipped.set(reason, (skipped.get(reason) ?? 0) + count);
+    for (const { reason, count } of plan.skipped) skipped.add(reason, count);
   }
-  if (plans.length > 1) checkBlockPaths(items);
+  // The same rules as within one file: names that collide are separated, and of two copies the newer one is kept.
+  const separated = separateFiles(first.source, plans.flatMap((plan) => plan.items));
+  const items = unique(separated.items, skipped);
+  checkBlockPaths(items);
   const withheld = plans.flatMap((plan) => plan.withheld ?? []);
   const pages = plans.flatMap((plan) => plan.pages ?? []);
+  const notes = [...plans.flatMap((plan) => plan.notes), ...(separated.renamed.length === 0 ? [] : [renamedNote(separated.renamed)])];
   return {
     ...(pages.length === 0 ? {} : { pages }),
     source: first.source,
     read,
     items,
-    skipped: [...skipped].map(([reason, count]) => ({ reason, count })),
-    notes: [...new Set(plans.flatMap((plan) => plan.notes))],
+    skipped: skipped.list(),
+    notes: [...new Set(notes)],
     ...(withheld.length === 0 ? {} : { withheld }),
   };
 }
@@ -259,10 +245,13 @@ export function placementProblem(plan: Plan, placement: Placement): string | und
 /** What the user should know about items that carry no owner. */
 export function ownerNotes(plan: Plan, placement: Placement): string[] {
   if (placement.space !== undefined) return [];
+  // A personal data export (ChatGPT, Claude) belongs to one person and names no user.
+  if (plan.source === "chatgpt" || plan.source === "claude") return [];
   const ownerless = plan.items.filter((item) => item.owner === undefined).length;
   if (ownerless === 0) return [];
-  const noun = ownerless === 1 ? "item carries" : "items carry";
-  return [`${ownerless.toLocaleString("en-US")} ${noun} no user id and go to the default Space. Pass --owner <id> to file them under one user.`];
+  const all = ownerless === plan.items.length;
+  const what = all ? "These items name no user and go" : `${ownerless.toLocaleString("en-US")} ${ownerless === 1 ? "item names no user and goes" : "items name no user and go"}`;
+  return [`${what} into the default Space (pass --owner <id> to file ${ownerless === 1 ? "it" : "them"} under one user).`];
 }
 
 /** Write requests the plan needs: one per item, and one more per memory for its provenance. */
@@ -496,6 +485,9 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
   let alreadyDone = 0;
   let provenancePending = 0;
   let changedWithoutId = 0;
+  let grewIntoText = 0;
+  let grewKept = 0;
+  let shrankIntoMemory = 0;
   const failed: Failure[] = [];
   const leftOut = new Map<string, number>();
   const withheld: string[] = [];
@@ -546,12 +538,15 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     const entry = field(result, "entry_id");
     const created = Date.parse(field(result, "created_at") ?? "");
     const pre = !correcting && Number.isFinite(created) && created < runStart - 5000;
-    let patched = false;
+    // A memory that was already there before the import is the user's own: its metadata and time are left as they are.
+    let patched = pre;
     let stop: Stop | undefined;
-    try {
-      patched = await patch(destination, item, entry);
-    } catch (error) {
-      stop = error as Stop;
+    if (!pre) {
+      try {
+        patched = await patch(destination, item, entry);
+      } catch (error) {
+        stop = error as Stop;
+      }
     }
     ledger.record({ ...base(item, destination), ...(id === undefined ? {} : { id }), ...(entry === undefined ? {} : { e: entry }), p: patched ? 1 : 0, ...(pre ? { pre: 1 as const } : {}) });
     if (!patched) provenancePending += 1;
@@ -585,17 +580,32 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     try {
       if (state === "done") {
         counted = "done";
-        if (record?.p === 0 && item.type === "memory") {
+        if (record?.p === 0 && record.pre !== 1 && item.type === "memory") {
           if (await patch(destination, item, record.e)) ledger.record({ ...record, p: 1 });
           else provenancePending += 1;
         }
       } else if (item.type === "memory") {
-        const correcting = state === "changed" && record?.id !== undefined && destination.target.memories.correct !== undefined;
-        if (state === "changed" && !correcting) changedWithoutId += 1;
-        counted = correcting ? "updated" : "written";
+        // A text in the source that is now short enough to be a memory: the memory is written, the old text goes to the trash.
+        const shrank = state === "changed" && record?.t === "text";
+        const correcting = !shrank && state === "changed" && record?.id !== undefined && destination.target.memories.correct !== undefined;
+        if (state === "changed" && !correcting && !shrank) changedWithoutId += 1;
+        counted = correcting || shrank ? "updated" : "written";
         await writeMemory(item, destination, record, correcting);
+        if (shrank) {
+          shrankIntoMemory += 1;
+          const remove = destination.target.entries.delete;
+          if (record?.e !== undefined && remove !== undefined) {
+            try {
+              await run.attempt(() => remove.call(destination.target.entries, record.e as string));
+            } catch (error) {
+              if (error instanceof Stop) throw error;
+            }
+          }
+        }
       } else if (item.type === "text") {
-        if (state === "changed") {
+        // A memory in the source that grew past 2,000 characters: it becomes a text, and the old memory is forgotten.
+        const grew = state === "changed" && record?.t === "memory";
+        if (state === "changed" && !grew) {
           counted = "left";
           leave("changed_text");
         } else {
@@ -615,6 +625,20 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
           const entry = entryIdOf(result);
           ledger.record({ ...base(item, destination), ...(entry === undefined ? {} : { e: entry }) });
           if (entry !== undefined) samples.push({ target: destination.target, kind: "entry", id: entry });
+          if (grew) {
+            counted = "updated";
+            grewIntoText += 1;
+            const forget = destination.target.memories.forget;
+            if (record?.id === undefined || record.pre === 1 || forget === undefined) grewKept += 1;
+            else {
+              try {
+                await run.attempt(() => forget.call(destination.target.memories, record.id as string));
+              } catch (error) {
+                if (error instanceof Stop) throw error;
+                grewKept += 1;
+              }
+            }
+          }
         }
       } else if (item.type === "conversation") {
         let messages = item.messages;
@@ -708,6 +732,14 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
   const notes: string[] = [];
   if (changedWithoutId > 0) {
     notes.push(`${changedWithoutId.toLocaleString("en-US")} ${changedWithoutId === 1 ? "memory" : "memories"} changed in the source; the earlier wording imported by 0.11.7 is still in Mirabase.`);
+  }
+  if (grewIntoText > 0) {
+    notes.push(
+      `${grewIntoText.toLocaleString("en-US")} ${grewIntoText === 1 ? "memory" : "memories"} grew past 2,000 characters in the source and ${grewIntoText === 1 ? "is" : "are"} now ${grewIntoText === 1 ? "a text" : "texts"}; the earlier ${grewIntoText === 1 ? "memory was" : "memories were"} forgotten (restorable)${grewKept > 0 ? `, except ${grewKept.toLocaleString("en-US")} that could not be and ${grewKept === 1 ? "is" : "are"} still in Mirabase` : ""}.`,
+    );
+  }
+  if (shrankIntoMemory > 0) {
+    notes.push(`${shrankIntoMemory.toLocaleString("en-US")} ${shrankIntoMemory === 1 ? "text is" : "texts are"} now short enough to be ${shrankIntoMemory === 1 ? "a memory" : "memories"}; the earlier ${shrankIntoMemory === 1 ? "text was" : "texts were"} moved to the trash.`);
   }
   const report: Report = {
     written,

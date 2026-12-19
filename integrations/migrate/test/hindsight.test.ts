@@ -250,13 +250,13 @@ describe("the command with Hindsight files", () => {
     const { status, stdout } = await run(["hindsight", "bank.zip"], offline());
     expect(status).toBe(0);
     expect(stdout).toContain("Read 27 records from 1 input (Hindsight)");
-    expect(stdout).toContain("0 memories · 0 conversation batches · 2 texts · 0 files");
+    expect(stdout).toContain("  2 texts\n");
     expect(stdout).toContain(`${skipLabel("extracted_fact")}: 4`);
     expect(stdout).toContain(`${skipLabel("webhook")}: 1`);
     expect(stdout).toContain("Into: the default Space of https://api.mirabase.io");
     expect(stdout).toContain("Nothing was sent");
     expect(requests).toEqual([]);
-    expect(existsSync(join(dir, "bank.zip.mirabase-import.json"))).toBe(false);
+    expect(existsSync(join(dir, "bank.zip.mirabase-import.state"))).toBe(false);
   });
 
   test("--apply writes the originals once; running it again writes nothing", async () => {

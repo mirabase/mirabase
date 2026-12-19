@@ -1,7 +1,9 @@
 /**
- * MemOS: `textual_memory.json` (what a MemCube's textual memory dumps: `{ nodes, edges }`, or a list of
- * `{ id, memory, metadata }`), a MemCube dump folder, and saved MemOS Cloud responses (`memory_detail_list`,
- * `preference_detail_list`, `event_detail_list`, `skill_detail_list`, `tool_memory_detail_list`).
+ * MemOS: `textual_memory.json` (what a MemCube's textual memory dumps: `{ nodes, edges }`, a list of
+ * `{ id, memory, metadata }`, or, for preference memory, `{ <collection>: [{ id, payload }] }`), a MemCube dump folder,
+ * and saved MemOS Cloud `get/memory` responses (`memory_detail_list`, `preference_detail_list`,
+ * `profile_detail_list`, `event_detail_list`, `skill_detail_list`, `tool_memory_detail_list`; field names as in
+ * MemOS's Get Memory reference, read 2026-12-19).
  *
  * By `metadata.memory_type`: long-term and user memories become memories, preference memories become preference
  * memories, tool, skill and raw-file memories become text Entries. Working memory, outer memory and context entries
@@ -24,7 +26,26 @@ function nodesOf(root: unknown): unknown[] | undefined {
   return undefined;
 }
 
-function node(row: Fields, items: PlanItem[], skipped: SkipLog): void {
+/** A vector-store row (`{ id, payload }`, as preference memory dumps it) as a node: the payload's text and fields. */
+function hoist(row: Fields): Fields {
+  if (!isObject(row.payload) || typeof row.memory === "string") return row;
+  const payload = row.payload;
+  const metadata = isObject(payload.metadata) ? payload.metadata : payload;
+  return { id: row.id, memory: payload.memory ?? payload.preference ?? payload.content, metadata: { memory_type: "PreferenceMemory", ...metadata } };
+}
+
+/** A preference memory dump: an object whose every value is a list of `{ id, payload }` or `{ id, memory }` rows. */
+function preferenceCollections(root: unknown): unknown[] | undefined {
+  if (!isObject(root)) return undefined;
+  const lists = Object.values(root);
+  if (lists.length === 0 || !lists.every(Array.isArray)) return undefined;
+  const rows = (lists as unknown[][]).flat();
+  const shaped = (row: unknown) => isObject(row) && (typeof row.id === "string" || typeof row.id === "number") && (isObject(row.payload) || typeof row.memory === "string");
+  return rows.length > 0 && rows.every(shaped) ? rows : undefined;
+}
+
+function node(raw: Fields, items: PlanItem[], skipped: SkipLog): void {
+  const row = hoist(raw);
   const metadata = isObject(row.metadata) ? row.metadata : {};
   const body = text(row.memory);
   if (body === undefined) return skipped.add("empty");
@@ -33,7 +54,7 @@ function node(row: Fields, items: PlanItem[], skipped: SkipLog): void {
   const type = text(metadata.memory_type) ?? "LongTermMemory";
   const leftOut = LEFT_OUT[type];
   if (leftOut !== undefined) return skipped.add(leftOut);
-  const id = text(row.id);
+  const id = typeof row.id === "number" ? String(row.id) : text(row.id);
   const owner = text(metadata.user_id);
   const occurredAt = instant(metadata.created_at);
   const meta = compact({
@@ -53,7 +74,7 @@ function node(row: Fields, items: PlanItem[], skipped: SkipLog): void {
   items.push(statement("memos", id, body.trim(), { owner, memoryKind: preference ? "preference" : "decision", occurredAt, label: "MemOS memory", meta }));
 }
 
-function cloud(root: Fields, items: PlanItem[], skipped: SkipLog): boolean {
+function cloud(root: Fields, items: PlanItem[], skipped: SkipLog, notes: string[]): boolean {
   const data = isObject(root.data) ? root.data : root;
   let read = false;
   const list = (name: string): Fields[] => {
@@ -67,6 +88,16 @@ function cloud(root: Fields, items: PlanItem[], skipped: SkipLog): boolean {
   };
   const idOf = (row: Fields) => text(row.id) ?? text(row.memory_id);
   const ownerOf = (row: Fields) => text(row.user_id);
+  const timesOf = (row: Fields) => {
+    const created = instant(row.create_time) ?? instant(row.created_at);
+    return { created, meta: { source_created_at: created, source_updated_at: instant(row.update_time) ?? instant(row.updated_at) } };
+  };
+  const archived = (row: Fields) => {
+    const status = text(row.status);
+    if (status === undefined || status === "activated") return false;
+    skipped.add("archived");
+    return true;
+  };
   for (const row of list("memory_detail_list")) {
     const key = text(row.memory_key);
     const value = text(row.memory_value) ?? text(row.memory);
@@ -74,8 +105,24 @@ function cloud(root: Fields, items: PlanItem[], skipped: SkipLog): boolean {
       skipped.add("empty");
       continue;
     }
+    if (archived(row)) continue;
+    // Working memory is short-lived, as in a MemCube dump.
+    const type = text(row.memory_type);
+    const leftOut = type === undefined ? undefined : LEFT_OUT[type];
+    if (leftOut !== undefined) {
+      skipped.add(leftOut);
+      continue;
+    }
     const body = key === undefined ? value : `${key}: ${value}`;
-    items.push(statement("memos", idOf(row), body.trim(), { owner: ownerOf(row), occurredAt: instant(row.create_time) ?? instant(row.created_at), label: "MemOS memory", meta: compact({ source_kind: "memory", source_categories: strings(row.tags) }) }));
+    const { created, meta } = timesOf(row);
+    items.push(
+      statement("memos", idOf(row), body.trim(), {
+        owner: ownerOf(row),
+        occurredAt: created,
+        label: "MemOS memory",
+        meta: compact({ source_kind: type ?? "memory", source_categories: strings(row.tags), source_session: text(row.conversation_id), ...meta }),
+      }),
+    );
   }
   for (const row of list("preference_detail_list")) {
     const body = text(row.preference) ?? text(row.memory_value) ?? text(row.memory) ?? text(row.content);
@@ -83,25 +130,83 @@ function cloud(root: Fields, items: PlanItem[], skipped: SkipLog): boolean {
       skipped.add("empty");
       continue;
     }
-    items.push(statement("memos", idOf(row), body.trim(), { owner: ownerOf(row), memoryKind: "preference", label: "MemOS preference", meta: { source_kind: "preference" } }));
+    if (archived(row)) continue;
+    const { created, meta } = timesOf(row);
+    items.push(
+      statement("memos", idOf(row), body.trim(), {
+        owner: ownerOf(row),
+        memoryKind: "preference",
+        occurredAt: created,
+        label: "MemOS preference",
+        meta: compact({ source_kind: text(row.preference_type) ?? "preference", source_session: text(row.conversation_id), ...meta }),
+      }),
+    );
+  }
+  for (const row of list("profile_detail_list")) {
+    // A profile is a set of named properties: one memory each (`name: Yusuf`).
+    const properties = isObject(row.properties) ? Object.entries(row.properties) : [];
+    const lines = properties.flatMap(([name, value]) => (typeof value === "string" && value.trim() !== "" ? [`${name}: ${value}`] : typeof value === "number" || typeof value === "boolean" ? [`${name}: ${String(value)}`] : []));
+    if (lines.length === 0) {
+      skipped.add("empty");
+      continue;
+    }
+    if (archived(row)) continue;
+    const { created, meta } = timesOf(row);
+    const id = idOf(row);
+    for (const [index, line] of lines.entries()) {
+      items.push(
+        statement("memos", id === undefined ? undefined : `${id}#${(properties[index] as [string, unknown])[0]}`, line, {
+          owner: ownerOf(row),
+          memoryKind: "preference",
+          occurredAt: created,
+          label: "MemOS profile",
+          sourceId: id,
+          meta: compact({ source_kind: "profile", ...meta }),
+        }),
+      );
+    }
   }
   for (const row of list("event_detail_list")) {
-    const body = text(row.memory_value) ?? text(row.memory) ?? text(row.content);
+    const body = text(row.event_value) ?? text(row.memory_value) ?? text(row.memory) ?? text(row.content);
     if (body === undefined) {
       skipped.add("empty");
       continue;
     }
-    items.push(textItem("memos", idOf(row), text(row.memory_key) ?? "MemOS event", body, { owner: ownerOf(row), occurredAt: instant(row.event_time) ?? instant(row.create_time), meta: { source_kind: "event" } }));
+    if (archived(row)) continue;
+    const { created, meta } = timesOf(row);
+    items.push(
+      textItem("memos", idOf(row), text(row.event_key) ?? text(row.memory_key) ?? "MemOS event", body, {
+        owner: ownerOf(row),
+        occurredAt: instant(row.event_time) ?? created,
+        meta: compact({ source_kind: text(row.event_type) ?? "event", source_location: text(row.event_location), source_session: text(row.conversation_id), ...meta }),
+      }),
+    );
   }
-  for (const name of ["skill_detail_list", "tool_memory_detail_list"]) {
+  for (const [name, field, title] of [
+    ["skill_detail_list", "skill_value", "MemOS skill"],
+    ["tool_memory_detail_list", "tool_value", "MemOS tool memory"],
+  ] as const) {
     for (const row of list(name)) {
-      const body = text(row.memory_value) ?? text(row.memory) ?? text(row.content);
+      const body = text(row[field]) ?? text(row.memory_value) ?? text(row.memory) ?? text(row.content);
       if (body === undefined) {
         skipped.add("empty");
         continue;
       }
-      items.push(textItem("memos", idOf(row), text(row.memory_key) ?? (name === "skill_detail_list" ? "MemOS skill" : "MemOS tool memory"), body, { owner: ownerOf(row), meta: { source_kind: name.replace("_detail_list", "") } }));
+      if (archived(row)) continue;
+      const { created, meta } = timesOf(row);
+      const kind = name === "skill_detail_list" ? text(row.skill_type) : text(row.tool_type);
+      items.push(
+        textItem("memos", idOf(row), text(row.memory_key) ?? (kind === undefined ? title : `${title}: ${kind}`), body, {
+          owner: ownerOf(row),
+          occurredAt: created,
+          meta: compact({ source_kind: kind ?? name.replace("_detail_list", ""), source_url: text(row.skill_url), source_categories: strings(row.tags), ...meta }),
+        }),
+      );
     }
+  }
+  // get/memory pages each category by `page` and `size` (10 by default, at most 50).
+  if (typeof data.current === "number" && typeof data.pages === "number" && data.current < data.pages) {
+    notes.push(`The file is page ${String(data.current)} of ${String(data.pages)} of a longer list: save the other pages too (raise \`page\` until it reaches \`pages\`).`);
   }
   return read;
 }
@@ -109,17 +214,18 @@ function cloud(root: Fields, items: PlanItem[], skipped: SkipLog): boolean {
 export function planMemos(root: unknown): Plan {
   const skipped = new SkipLog();
   const items: PlanItem[] = [];
-  const nodes = nodesOf(root);
+  const notes: string[] = [];
+  const nodes = nodesOf(root) ?? preferenceCollections(root);
   if (nodes !== undefined) {
     for (const row of nodes) {
       if (!isObject(row)) skipped.add("not_an_object");
       else node(row, items, skipped);
     }
     if (isObject(root) && Array.isArray(root.edges) && root.edges.length > 0) skipped.add("graph_relation", root.edges.length);
-  } else if (!(isObject(root) && cloud(root, items, skipped))) {
-    throw new Error("Not a MemOS export: expected textual_memory.json ({ nodes, edges }) or a saved MemOS Cloud response.");
+  } else if (!(isObject(root) && cloud(root, items, skipped, notes))) {
+    throw new Error("Not a MemOS export: expected textual_memory.json ({ nodes, edges }, or a preference memory's collections) or a saved MemOS Cloud response.");
   }
-  return finish("memos", items, skipped, []);
+  return finish("memos", items, skipped, notes);
 }
 
 /** A MemCube dump folder: only `textual_memory.json` is opened. */

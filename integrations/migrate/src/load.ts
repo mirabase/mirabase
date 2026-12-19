@@ -4,7 +4,7 @@ import { basename, extname } from "node:path";
 import { readExport } from "./files.js";
 import { entryBase, fileBundle, type Input, openArchive, openFolder } from "./inputs.js";
 import { mergePlans } from "./run.js";
-import { pageNotes, type Plan, type Source } from "./plan.js";
+import { isObject, pageNotes, type Plan, type Source } from "./plan.js";
 import { planChatgpt, planChatgptBundle, planChatgptText } from "./sources/chatgpt.js";
 import { planClaude, planClaudeBundle } from "./sources/claude.js";
 import { planCognee, planCogneeFolder } from "./sources/cognee.js";
@@ -15,7 +15,7 @@ import { lettaAgents, planLetta, planLettaFolder } from "./sources/letta.js";
 import { planMem0 } from "./sources/mem0.js";
 import { planMemos, planMemosFolder } from "./sources/memos.js";
 import { planSupermemory } from "./sources/supermemory.js";
-import { planZep, zepOwnerMap } from "./sources/zep.js";
+import { planZepFiles, zepOwnerMap } from "./sources/zep.js";
 import { readFileSync } from "node:fs";
 
 export interface LoadOptions {
@@ -53,22 +53,31 @@ function refuseFolder(source: Source, input: Input): void {
 
 function planHindsightInputs(inputs: readonly Input[], options: LoadOptions): Plan[] {
   const plans: Plan[] = [];
-  const loose: unknown[] = [];
+  const loose: { input: Input; root: unknown }[] = [];
+  const banks = new Set<string>();
   const common = { facts: options.facts, ownerFromTag: options.ownerFromTag };
   for (const input of inputs) {
     refuseFolder("hindsight", input);
     if (input.kind === "zip") {
-      if (options.bank !== undefined) throw new Error("--bank applies to memory list pages; an archive names its own bank.");
-      plans.push(named(input.path, () => planHindsight(readHindsightArchive(input.path), common)));
+      const archive = named(input.path, () => readHindsightArchive(input.path));
+      const bank = isObject(archive.manifest) && typeof archive.manifest.source_bank_id === "string" ? archive.manifest.source_bank_id : undefined;
+      if (bank !== undefined) banks.add(bank);
+      plans.push(named(input.path, () => planHindsight(archive, common)));
       continue;
     }
-    const root = named(input.path, () => readExport(input.path));
-    // Read once alone, so that a file of the wrong shape is named.
-    named(input.path, () => planHindsight(root, { ...common, bank: options.bank, name: stem(input.path), requireCompleteList: false }));
-    if (Array.isArray(root)) loose.push(...root);
-    else loose.push(root);
+    loose.push({ input, root: named(input.path, () => readExport(input.path)) });
   }
-  if (loose.length > 0) plans.push(planHindsight(loose, { ...common, bank: options.bank, name: inputs.length === 1 ? stem((inputs[0] as Input).path) : undefined }));
+  if (options.bank !== undefined && loose.length === 0) throw new Error("--bank applies to memory list pages and pages bundles; an archive names its own bank.");
+  // A pages bundle or a memory list names no bank: with one archive beside it, it is that archive's bank.
+  const bank = options.bank ?? (banks.size === 1 ? [...banks][0] : undefined);
+  const roots: unknown[] = [];
+  for (const { input, root } of loose) {
+    // Read once alone, so that a file of the wrong shape is named.
+    named(input.path, () => planHindsight(root, { ...common, bank, name: stem(input.path), requireCompleteList: false }));
+    if (Array.isArray(root)) roots.push(...root);
+    else roots.push(root);
+  }
+  if (roots.length > 0) plans.push(planHindsight(roots, { ...common, bank, name: loose.length === 1 ? stem((loose[0] as { input: Input }).input.path) : undefined }));
   return plans;
 }
 
@@ -150,9 +159,8 @@ export function planInputs(source: Source, inputs: readonly Input[], options: Lo
     for (const input of inputs) refuseFolder(source, input);
     const roots = inputs.map((input) => named(input.path, () => readExport(input.path)));
     const owners = zepOwnerMap(roots);
-    plans = roots.map((root, index) =>
-      named((inputs[index] as Input).path, () => planZep(root, { name: stem((inputs[index] as Input).path), flavour: source, owners, includeHistory: options.includeHistory })),
-    );
+    // Read together, so pages of one thread saved in several files become one conversation.
+    plans = [planZepFiles(roots.map((root, index) => ({ root, name: stem((inputs[index] as Input).path), path: (inputs[index] as Input).path })), { flavour: source, owners, includeHistory: options.includeHistory })];
   } else plans = inputs.map((input) => named(input.path, () => planOne(source, input, options)));
   const merged = mergePlans(plans);
   const notes = pageNotes(merged.pages ?? []);

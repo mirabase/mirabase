@@ -2,7 +2,7 @@
  * The generic format: the way in from any system without its own reader. A JSON array or JSON Lines, one row each:
  *
  * - a message: `{ role, content, session_id, user_id?, timestamp? | created_at?, id? }`. Messages are grouped into
- *   conversations by `session_id`, in file order.
+ *   conversations by user and `session_id`, in file order: two users who share a session id get two conversations.
  * - a memory: `{ text | memory | content, id?, user_id? | owner?, kind?, tags? | categories?, created_at?, metadata? }`.
  *   `kind` is `preference`, `decision` or `progress`; a memory over 2,000 characters becomes a text Entry.
  * - a document: `{ type: "document", title?, text, id?, user_id?, created_at?, metadata? }`, a text Entry.
@@ -67,7 +67,7 @@ function idOf(row: Fields): string | undefined {
 export function planGeneric(root: unknown, options: { name?: string | undefined } = {}): Plan {
   const skipped = new SkipLog();
   const items: PlanItem[] = [];
-  const sessions = new Map<string, { owner: string | undefined; messages: PlanMessage[] }>();
+  const sessions = new Map<string, { session: string; owner: string | undefined; messages: PlanMessage[] }>();
   rowsOf(root).forEach((row, index) => {
     if (!isObject(row)) return skipped.add("not_an_object");
     const role = text(row.role);
@@ -75,11 +75,14 @@ export function planGeneric(root: unknown, options: { name?: string | undefined 
       const content = text(row.content);
       if (content === undefined) return skipped.add("empty");
       const session = text(row.session_id) ?? text(row.conversation_id) ?? options.name ?? "default";
-      const entry = sessions.get(session) ?? { owner: ownerOf(row), messages: [] };
+      const owner = ownerOf(row);
+      // Keyed by the user as well: a session id such as "1" is not unique across users.
+      const group = `${owner ?? ""}\u0000${session}`;
+      const entry = sessions.get(group) ?? { session, owner, messages: [] };
       const timestamp = instant(row.timestamp) ?? instant(row.created_at);
       const id = idOf(row);
       entry.messages.push({ role, content, ...(timestamp === undefined ? {} : { timestamp }), ...(id === undefined ? {} : { id }) });
-      sessions.set(session, entry);
+      sessions.set(group, entry);
       return;
     }
     if (row.type === "document") {
@@ -103,8 +106,12 @@ export function planGeneric(root: unknown, options: { name?: string | undefined 
       }),
     );
   });
-  for (const [session, { owner, messages }] of sessions) {
-    items.push(...conversation("generic", `generic-${session}`, messages, { owner, title: `Conversation ${session}` }));
+  const owners = new Map<string, number>();
+  for (const { session } of sessions.values()) owners.set(session, (owners.get(session) ?? 0) + 1);
+  for (const { session, owner, messages } of sessions.values()) {
+    // A session id that only one user has keeps its plain name, as earlier versions wrote it.
+    const shared = (owners.get(session) ?? 0) > 1 && owner !== undefined;
+    items.push(...conversation("generic", shared ? `generic-${owner}-${session}` : `generic-${session}`, messages, { owner, title: `Conversation ${session}` }));
   }
   return finish("generic", items, skipped, []);
 }

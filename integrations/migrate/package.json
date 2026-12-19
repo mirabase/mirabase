@@ -29,6 +29,8 @@
   "keywords": [
     "mirabase",
     "migrate",
+    "migration",
+    "memory-migration",
     "import",
     "agent-memory",
     "ai-agents",

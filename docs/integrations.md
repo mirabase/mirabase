@@ -54,9 +54,10 @@ Two more tools are in the same folder. `@mirabase/mcp` adds Mirabase to the agen
 `@mirabase/migrate` moves memories, conversations and documents into Mirabase from Mem0, Zep, Graphiti, Letta,
 Hindsight, MemOS, LangGraph and LangMem stores, Supermemory, Cognee, and ChatGPT or Claude exports, and from any other
 system through a documented JSON Lines format. It reads JSON and JSON Lines files, folders and ZIP archives on your
-disk. With Node.js 22 or newer, `npx @mirabase/migrate <export>` detects the format and prints the plan without
-sending any data; `--apply` imports it. The command keeps a log of what it wrote, so running it again after the source
-has grown adds only new memories and messages and corrects memories edited in the source. Each end user can get a
+disk and never contacts the other service. With Node.js 22 or newer, `npx @mirabase/migrate <source> <export>` prints
+the plan without sending any data; `--apply` imports it. The command keeps a log of what it wrote, so running it again
+after the source has grown adds only new memories and messages and corrects memories edited in the source (rows that
+carry an id). Each end user can get a
 Space of their own (`--space-per-user`), and every item carries its source id, categories and original time. See
 [the formats, export steps and options](../integrations/migrate/README.md).
 

@@ -121,8 +121,12 @@ describe("placement", () => {
 
   test("items with no user id are named, and --owner files them under one user", () => {
     const plan = planGeneric([{ text: "Prefers tea" }, { text: "Lives in Oslo" }]);
-    expect(ownerNotes(plan, {})).toEqual(["2 items carry no user id and go to the default Space. Pass --owner <id> to file them under one user."]);
-    expect(ownerNotes(planGeneric([{ text: "Prefers tea" }]), {})[0]).toMatch(/^1 item carries no user id/u);
+    expect(ownerNotes(plan, {})).toEqual(["These items name no user and go into the default Space (pass --owner <id> to file them under one user)."]);
+    expect(ownerNotes(planGeneric([{ text: "Prefers tea" }, { text: "Lives in Oslo", user_id: "ana" }]), {})[0]).toBe(
+      "1 item names no user and goes into the default Space (pass --owner <id> to file it under one user).",
+    );
+    // A personal data export names no user, and needs no note about it.
+    expect(ownerNotes({ ...plan, source: "chatgpt" }, {})).toEqual([]);
     expect(ownerNotes(plan, { space: "spc_1" })).toEqual([]);
     const owned = withOwner(plan, "nora");
     expect(owned.items.map((item) => item.owner)).toEqual(["nora", "nora"]);
@@ -529,6 +533,53 @@ describe("the state file", () => {
     expect(third.calls).toEqual([]);
   });
 
+  test("a memory that existed before the import keeps its own metadata and time", async () => {
+    const state = ledger();
+    const old = recorder(undefined, { createdAt: "2025-01-01T00:00:00Z" });
+    const report = await applyPlan(old.target, planGeneric([{ id: "m-1", text: "Likes tea", created_at: "2020-05-05T00:00:00Z" }]), { state });
+    expect(old.calls.map((call) => call.method)).toEqual(["memories.create"]);
+    expect(report.provenancePending).toBe(0);
+    // Nothing is owed on the next run either.
+    const again = recorder(undefined, { createdAt: "2025-01-01T00:00:00Z" });
+    await applyPlan(again.target, planGeneric([{ id: "m-1", text: "Likes tea", created_at: "2020-05-05T00:00:00Z" }]), { state });
+    expect(again.calls).toEqual([]);
+  });
+
+  test("a memory that grows past 2,000 characters becomes a text, and the old memory is forgotten", async () => {
+    const state = ledger();
+    const short = "a".repeat(1990);
+    const long = "a".repeat(2100);
+    await applyPlan(recorder().target, planMem0([{ id: "m-1", memory: short, user_id: "nora" }]), { state, provenance: false });
+    const grown = recorder();
+    const report = await applyPlan(grown.target, planMem0([{ id: "m-1", memory: long, user_id: "nora" }]), { state, provenance: false });
+    expect(grown.calls.map((call) => [call.method, call.args[0]])).toEqual([
+      ["entries.ingest", expect.objectContaining({ text: long })],
+      ["memories.forget", "mem_1"],
+    ]);
+    expect(report).toMatchObject({ written: 0, updated: 1 });
+    expect(report.notes.join(" ")).toContain("grew past 2,000 characters");
+    // And back: the text goes to the trash and a memory is written.
+    const shrunk = recorder();
+    await applyPlan(shrunk.target, planMem0([{ id: "m-1", memory: "Short again", user_id: "nora" }]), { state, provenance: false });
+    expect(shrunk.calls.map((call) => call.method)).toEqual(["memories.create", "entries.delete"]);
+  });
+
+  test("of two copies of an item in several files, the newer one is kept whatever the order", () => {
+    const old = planMem0([{ id: "m1", memory: "Lives in Berlin", user_id: "u1", updated_at: "2026-01-01T00:00:00Z" }]);
+    const fresh = planMem0([{ id: "m1", memory: "Moved to Zurich", user_id: "u1", updated_at: "2026-12-01T00:00:00Z" }]);
+    for (const plan of [mergePlans([old, fresh]), mergePlans([fresh, old])]) {
+      expect(plan.items.map((item) => (item.type === "memory" ? item.text : ""))).toEqual(["Moved to Zurich"]);
+      expect(plan.skipped).toEqual([{ reason: "superseded_copy", count: 1 }]);
+    }
+    // Without dates the first is kept, and counted apart from plain repeats.
+    const undated = planGeneric([
+      { id: "d", text: "A" },
+      { id: "d", text: "B" },
+    ]);
+    expect(undated.items.map((item) => (item.type === "memory" ? item.text : ""))).toEqual(["A"]);
+    expect(undated.skipped).toEqual([{ reason: "conflicting_copy", count: 1 }]);
+  });
+
   test("a memory that existed before the import is marked, and undo leaves it", async () => {
     const file = join(tmp(), "state.json");
     const state = ledger(file);
@@ -659,16 +710,41 @@ describe("the command", () => {
   test("without --apply it prints the plan, sends nothing and needs no key", async () => {
     const { stdout: out } = await run(["mem0", join(dir, "mem0-list.json")], offline());
     expect(out).toContain("Read 7 records from 1 input (Mem0):");
-    expect(out).toContain("4 memories · 0 conversation batches · 0 texts · 0 files");
+    expect(out).toContain("  4 memories\n");
     expect(out).toContain("3 users: nora (2), omar (1), agent:helpdesk (1)");
     expect(out).toContain("Into: the default Space of https://api.mirabase.io");
     expect(out).toContain("expired in the source: 1");
     expect(out).toContain("replaced by a newer memory in the source: 1");
-    expect(out).toContain("About 8 write requests (4 items, 4 provenance updates). Mirabase Cloud's free plan allows 60 write requests a minute and 10,000 writes a month: about 1 minute.");
+    expect(out).toContain("About 8 write requests (4 items, 4 provenance updates).");
+    expect(out).toContain("On Mirabase Cloud's free plan (60 writes a minute) this takes about 1 minute.");
     expect(out).toContain("--space-per-user");
     expect(out).toContain("Nothing was sent. Add --apply to import.");
     expect(requests).toEqual([]);
-    expect(existsSync(join(dir, "mem0-list.json.mirabase-import.json"))).toBe(false);
+    expect(existsSync(join(dir, "mem0-list.json.mirabase-import.state"))).toBe(false);
+  });
+
+  test("a self-hosted engine is not told about Mirabase Cloud's limits", async () => {
+    const { stdout: out } = await run(["mem0", "mem0-array.json"], { ...offline(), MIRABASE_API_URL: "http://127.0.0.1:4010" });
+    expect(out).toContain("About 3 write requests (2 items, 1 provenance update).");
+    expect(out).not.toContain("free plan");
+  });
+
+  test("--dry-run never writes, with --yes or without", async () => {
+    const result = await run(["mem0", "mem0-array.json", "--dry-run", "--yes"], env());
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Nothing was sent.");
+    expect(requests).toEqual([]);
+    expect(existsSync(join(dir, "mem0-array.json.mirabase-import.state"))).toBe(false);
+  });
+
+  test("a glob run again passes over the import's own log", async () => {
+    const first = await run(["mem0", "mem0-a*.json", "--apply"], env());
+    expect(first.status).toBe(0);
+    expect(existsSync(join(dir, "mem0-array.json.mirabase-import.state"))).toBe(true);
+    const again = await run(["mem0", "mem0-a*", "--apply"], env());
+    expect(again.status).toBe(0);
+    expect(again.stderr).toContain("Passed over mem0-array.json.mirabase-import.state: it is an import log, not an export.");
+    expect(again.stdout).toContain("already imported 2");
   });
 
   test("the source is detected when it is not named", async () => {
@@ -779,8 +855,8 @@ describe("the command", () => {
     expect(result.stdout).toContain("Read 2 · written 1 · updated 0 · already imported 0 · left out 1 · failed 0");
     expect(result.stdout).toContain("Spaces: default (1)");
     expect(result.stdout).toContain("Verified: 1 of 1 sampled memories and 0 of 0 sampled Entries read back from Mirabase.");
-    expect(result.stdout).toContain("State: rows.json.mirabase-import.json. Run the same command again to continue, or after the source has grown.");
-    expect(result.stdout).toContain("Undo: mirabase-migrate undo --state rows.json.mirabase-import.json");
+    expect(result.stdout).toContain("State: rows.json.mirabase-import.state. Run the same command again to continue, or after the source has grown.");
+    expect(result.stdout).toContain("Undo: mirabase-migrate undo --state rows.json.mirabase-import.state");
   });
 
   test("a second destination with the same state file is refused", async () => {
@@ -798,7 +874,7 @@ describe("the command", () => {
     const file = join(dir, "mem0-array.json");
     await run(["mem0", file, "--apply"], env());
     requests.length = 0;
-    const state = `${file}.mirabase-import.json`;
+    const state = `${file}.mirabase-import.state`;
     const dry = await run(["undo", "--state", state], env());
     expect(dry.stdout).toContain("1 memory would be forgotten (restorable), 1 Entry moved to the trash.");
     expect(requests).toEqual([]);
@@ -821,7 +897,7 @@ describe("the command", () => {
     expect(result.stderr).not.toContain("Q7PRIVATE");
     expect(result.stdout).toBe("");
     expect(requests).toEqual([]);
-    expect(existsSync(`${first}.mirabase-import.json`)).toBe(false);
+    expect(existsSync(`${first}.mirabase-import.state`)).toBe(false);
   });
 
   test("a UTF-8 byte order mark and a literal replacement character are valid input", async () => {

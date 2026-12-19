@@ -4,9 +4,10 @@
  * by a model and can be incomplete, while its list endpoints return every memory.
  *
  * The key is read by the caller from `MEM0_API_KEY` and is never printed or written. Every `next` link must stay on
- * the origin the pull started from.
+ * the origin the pull started from. The list is written to `<out>.partial` and appears under `out` only when every
+ * entity and every page was read, so a file under that name is always complete.
  */
-import { closeSync, openSync, writeSync } from "node:fs";
+import { closeSync, existsSync, linkSync, openSync, rmSync, writeSync } from "node:fs";
 
 import { isObject } from "../plan.js";
 import { type FetchDeps, fetchJson, PullError } from "./http.js";
@@ -54,9 +55,12 @@ export async function pullMem0(options: PullMem0Options): Promise<PullMem0Result
   const log = options.log ?? (() => undefined);
 
   // Refuses to overwrite, before anything is fetched.
-  const fd = openSync(options.out, "wx", 0o600);
+  if (existsSync(options.out)) throw new PullError(`${options.out} exists already. Name another file with --out.`);
+  const partial = `${options.out}.partial`;
+  const fd = openSync(partial, "w", 0o600);
   let memories = 0;
   let entities = 0;
+  let complete = false;
   try {
     await fetchJson(at("/v1/ping/"), { method: "GET", headers }, options);
     const list: { type: string; id: string }[] = [];
@@ -98,8 +102,17 @@ export async function pullMem0(options: PullMem0Options): Promise<PullMem0Result
       }
       log(`  ${entity.type} ${entity.id}: ${String(received)}${count === undefined ? "" : `/${String(count)}`}`);
     }
+    complete = true;
   } finally {
     closeSync(fd);
+    // An incomplete list is never left where an import would read it as the whole.
+    if (complete) {
+      try {
+        linkSync(partial, options.out);
+      } finally {
+        rmSync(partial, { force: true });
+      }
+    } else rmSync(partial, { force: true });
   }
   log(`Saved ${String(memories)} memories of ${String(entities)} entities to ${options.out}.`);
   log(`Next: mirabase-migrate mem0 ${options.out}`);
