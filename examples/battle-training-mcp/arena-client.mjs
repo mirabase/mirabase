@@ -5,6 +5,8 @@
 
 export const DEFAULT_ARENA_MCP_URL = "https://api.battle.training/mcp";
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
+/** Mirabase's MCP tool that creates or replaces a text file in the key's Space (a new version each time). */
+export const MIRABASE_WRITE_TOOL = "mira.files.write";
 
 /**
  * Parse a Streamable HTTP MCP response body (JSON or SSE `data:` frames).
@@ -145,10 +147,13 @@ export async function saveLessonToMirabase({ mirabaseUrl, agentKey, path, lesson
   const client = new StreamableMcpClient(endpoint, { token: agentKey, fetchImpl });
   await client.initialize("battle-training-memory-sync");
   const tools = await client.listTools();
-  const writeTool = tools.find((t) => /write|upsert|put|save|note/iu.test(t.name));
-  if (!writeTool) {
+  if (!tools.some((t) => t.name === MIRABASE_WRITE_TOOL)) {
     return { saved: false, reason: "no_write_tool_found", availableTools: tools.map((t) => t.name) };
   }
-  const result = await client.callTool(writeTool.name, { path, content: lessonSummary });
-  return { saved: true, tool: writeTool.name, result };
+  const result = await client.callTool(MIRABASE_WRITE_TOOL, { path, content: lessonSummary });
+  if (result?.isError) {
+    const text = (result.content ?? []).map((part) => part?.text ?? "").join(" ").trim();
+    return { saved: false, reason: "tool_error", tool: MIRABASE_WRITE_TOOL, message: text.slice(0, 300) };
+  }
+  return { saved: true, tool: MIRABASE_WRITE_TOOL, result };
 }

@@ -8,7 +8,7 @@ import {
   saveLessonToMirabase,
 } from "./arena-client.mjs";
 
-function startMockMcpServer({ sse = false, tools = [] } = {}) {
+function startMockMcpServer({ sse = false, tools = [], toolError = "" } = {}) {
   const recordedCalls = [];
   const server = http.createServer((req, res) => {
     let raw = "";
@@ -24,7 +24,9 @@ function startMockMcpServer({ sse = false, tools = [] } = {}) {
       } else if (msg.method === "tools/list") {
         result = { tools };
       } else if (msg.method === "tools/call") {
-        result = { content: [{ type: "text", text: JSON.stringify({ ok: true, tool: msg.params.name }) }] };
+        result = toolError
+          ? { isError: true, content: [{ type: "text", text: toolError }] }
+          : { content: [{ type: "text", text: JSON.stringify({ ok: true, tool: msg.params.name }) }] };
       }
       const payload = JSON.stringify({ jsonrpc: "2.0", id: msg.id, result });
       if (sse) {
@@ -90,7 +92,7 @@ test("buildMatchLesson compares bot rating against house-starter baseline", () =
 test("saveLessonToMirabase writes match lesson via Mirabase MCP write tool", async () => {
   const mock = await startMockMcpServer({
     sse: false,
-    tools: [{ name: "write_file", description: "Write file to Mirabase Space" }],
+    tools: [{ name: "mira.files.write", description: "Write file" }],
   });
   const baseUrl = mock.url.replace(/\/mcp$/u, "");
   try {
@@ -101,10 +103,30 @@ test("saveLessonToMirabase writes match lesson via Mirabase MCP write tool", asy
       lessonSummary: "Focus fire improved win rate vs house-starter",
     });
     assert.equal(res.saved, true);
-    assert.equal(res.tool, "write_file");
+    assert.equal(res.tool, "mira.files.write");
     const call = mock.recordedCalls.find((c) => c.method === "tools/call");
     assert.equal(call.auth, "Bearer test-agent-key");
     assert.equal(call.params.arguments.path, "/tactics/lesson-1.md");
+  } finally {
+    mock.server.close();
+  }
+});
+
+test("saveLessonToMirabase reports a tool error instead of claiming the lesson was saved", async () => {
+  const mock = await startMockMcpServer({
+    tools: [{ name: "mira.files.write", description: "Write file" }],
+    toolError: "403 insufficient_capability: knowledge:write",
+  });
+  try {
+    const res = await saveLessonToMirabase({
+      mirabaseUrl: mock.url.replace(/\/mcp$/u, ""),
+      agentKey: "read-only-key",
+      path: "/tactics/lesson.md",
+      lessonSummary: "x",
+    });
+    assert.equal(res.saved, false);
+    assert.equal(res.reason, "tool_error");
+    assert.match(res.message, /insufficient_capability/u);
   } finally {
     mock.server.close();
   }
