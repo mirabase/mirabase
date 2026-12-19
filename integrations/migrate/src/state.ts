@@ -96,10 +96,17 @@ export class DestinationMismatchError extends Error {
 export function normaliseApi(url: string): string {
   try {
     const parsed = new URL(url);
-    return `${parsed.origin}${parsed.pathname.replace(/\/+$/u, "")}`;
+    return `${parsed.origin}${trimTrailingSlashes(parsed.pathname)}`;
   } catch {
-    return url.replace(/\/+$/u, "");
+    return trimTrailingSlashes(url);
   }
+}
+
+/** Drops trailing `/` in one linear pass (a `/\/+$/` regex backtracks on long runs of `/`). */
+function trimTrailingSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 47) end -= 1;
+  return text.slice(0, end);
 }
 
 export function digestMark(digest: string): string {
