@@ -439,11 +439,14 @@ const zh: Readonly<Record<LayerKey, string>> = {
   "kr.count": "来源最多的 {n} 条事实（共 {total} 条）",
 }
 
-const dictionaries: Readonly<Record<Language, Readonly<Record<LayerKey, string>>>> = { en, zh }
+// ES_DICTIONARY_PLACEHOLDER
+const es: Readonly<Record<LayerKey, string>> = { ...en }
+
+const dictionaries: Readonly<Record<Language, Readonly<Record<LayerKey, string>>>> = { en, zh, es }
 
 export type LayerTranslate = (key: LayerKey, values?: Readonly<Record<string, string | number>>) => string
 
-/** `{n|one|other}` picks the English word by `n`, as in `i18n.ts`. */
+/** `{n|one|other}` picks the word by `n` (English and Spanish), as in `i18n.ts`. */
 function plural(text: string, name: string, value: string): string {
   return text.replace(new RegExp(`\\{${name}\\|([^|}]*)\\|([^}]*)\\}`, "gu"), (_all, one: string, other: string) => (value === "1" ? one : other))
 }
@@ -466,4 +469,4 @@ export function useLayerText(): { readonly l: LayerTranslate; readonly language:
   return { l: layerTranslator(language), language, lookupL }
 }
 
-export const LAYER_STRINGS = { en, zh }
+export const LAYER_STRINGS = { en, zh, es }

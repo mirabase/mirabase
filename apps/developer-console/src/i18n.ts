@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react"
 
-export type Language = "zh" | "en"
+export type Language = "en" | "zh" | "es"
 
 const en = {
   "brand.product": "Mirabase",
@@ -12,7 +12,7 @@ const en = {
   "nav.usage": "Usage",
   "nav.logs": "Request logs",
   "nav.signout": "Sign out",
-  "nav.language": "中文",
+  "nav.languageMenu": "Language",
   "nav.themeLight": "Switch to light mode",
   "nav.themeDark": "Switch to dark mode",
   "cmd.open": "Jump to a page",
@@ -2471,7 +2471,7 @@ const zh: Readonly<Record<MessageKey, string>> = {
   "nav.usage": "用量",
   "nav.logs": "请求日志",
   "nav.signout": "退出登录",
-  "nav.language": "English",
+  "nav.languageMenu": "语言",
   "nav.themeLight": "切换到浅色模式",
   "nav.themeDark": "切换到深色模式",
   "cmd.open": "跳转到页面",
@@ -4917,11 +4917,17 @@ const zh: Readonly<Record<MessageKey, string>> = {
   "consent.noSpaces": "此账号还没有 Space。",
 }
 
-const messages: Readonly<Record<Language, Readonly<Record<MessageKey, string>>>> = { en, zh }
+// ES_DICTIONARY_PLACEHOLDER
+const es: Readonly<Record<MessageKey, string>> = { ...en }
+
+const messages: Readonly<Record<Language, Readonly<Record<MessageKey, string>>>> = { en, zh, es }
+
+/** The message tables, for the tests that compare the languages. */
+export const MESSAGES = messages
 
 export type Translate = (key: MessageKey, values?: Readonly<Record<string, string | number>>) => string
 
-/** 英文的 `{n|file|files}`：`n` 是 1 时取前一个词，否则取后一个。中文不用。 */
+/** `{n|file|files}`: the first word when `n` is 1, else the second (English and Spanish; Chinese has no plural). */
 export function pluralize(text: string, name: string, value: string): string {
   const open = `{${name}|`
   let out = text
@@ -4952,35 +4958,106 @@ export function lookup(language: Language, key: string, fallback: string): strin
 const STORAGE_KEY = "mirabase-console-language"
 
 /**
- * Owner (mirabase.io: 「页面暂时隐藏中文选项」, console: 「这里怎么还是中文」「一并修改」): the console is English
- * only for now. While false, the language globe is hidden and every visitor gets English, whatever the browser
- * language or an earlier choice. The Chinese messages stay; set it back to true to offer them again.
+ * The console is written in the languages of mirabase.io: English, 中文 and Español, listed in that order by the globe
+ * in the top bar and by the command palette. Every message table (`i18n.ts`, `layers/strings.ts`,
+ * `observe/strings.ts`) has all three, with the same keys and placeholders (`i18n-parity.test.ts`).
  */
-export const LANGUAGE_SWITCH_SHOWN: boolean = false
+export const LANGUAGES: readonly Language[] = ["en", "zh", "es"]
 
+/** Each language by its own name, as the language menu lists it. */
+export const LANGUAGE_NAMES: Readonly<Record<Language, string>> = { en: "English", zh: "中文", es: "Español" }
+
+/** The `lang` attribute of a language: on `<html>`, and on text written in a language other than the page's. */
+export function htmlLang(language: Language): string {
+  return language === "zh" ? "zh-CN" : language
+}
+
+/** The locale `Intl` formats numbers and dates with in a language. */
+export function localeOf(language: Language): string {
+  return language === "zh" ? "zh-CN" : language === "es" ? "es-ES" : "en-US"
+}
+
+/** A count as the language writes it: `12,345` in English and Chinese, `12.345` in Spanish. */
+export function formatNumber(value: number, language: Language): string {
+  return value.toLocaleString(localeOf(language))
+}
+
+/**
+ * What goes between two sentences, or a sentence and a link, set side by side: a space, except in Chinese, whose full
+ * stop needs none.
+ */
+export function sentenceGap(language: Language): string {
+  return language === "zh" ? "" : " "
+}
+
+/** A list of names in running text: `a, b, c`, or `a、b、c` in Chinese. */
+export function joinNames(names: readonly string[], language: Language): string {
+  return names.join(language === "zh" ? "、" : ", ")
+}
+
+/** A language a tag names (`es`, `es-419`, `zh-Hant`, `EN`), or `undefined` for one the console is not written in. */
+export function languageOfTag(tag: string | null | undefined): Language | undefined {
+  const base = (tag ?? "").trim().toLowerCase().split(/[-_]/u)[0]
+  return LANGUAGES.find((language) => language === base)
+}
+
+/**
+ * The language to start in: `?lang=en|zh|es` in the address, then the choice stored earlier, then the browser's
+ * language (`zh*` is Chinese, `es*` Spanish, anything else English).
+ */
+export function chooseLanguage({ param, stored, browser }: {
+  readonly param?: string | null | undefined
+  readonly stored?: string | null | undefined
+  readonly browser?: string | null | undefined
+}): Language {
+  const fromParam = languageOfTag(param)
+  if (fromParam !== undefined) return fromParam
+  if (stored === "en" || stored === "zh" || stored === "es") return stored
+  return languageOfTag(browser) ?? "en"
+}
+
+/**
+ * The language the console opens in (`chooseLanguage`). A `lang` parameter in the address is remembered as the
+ * choice and then taken out of the address, so a link shared from here does not carry it.
+ */
 export function initialLanguage(): Language {
-  if (!LANGUAGE_SWITCH_SHOWN) return "en"
+  let param: string | null = null
   try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored === "zh" || stored === "en") return stored
+    const url = new URL(location.href)
+    param = url.searchParams.get("lang")
+    if (url.searchParams.has("lang")) {
+      url.searchParams.delete("lang")
+      history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`)
+    }
   } catch {
-    // 存储被禁用时按浏览器语言。
+    // No address to read (tests, an unusual embedding): the stored choice and the browser decide.
   }
-  return navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en"
+  const fromParam = languageOfTag(param)
+  if (fromParam !== undefined) {
+    rememberLanguage(fromParam)
+    return fromParam
+  }
+  let stored: string | null = null
+  try {
+    stored = localStorage.getItem(STORAGE_KEY)
+  } catch {
+    // Storage is disabled: the browser's language decides.
+  }
+  return chooseLanguage({ stored, browser: typeof navigator === "undefined" ? undefined : navigator.language })
 }
 
 export function rememberLanguage(language: Language): void {
   try {
     localStorage.setItem(STORAGE_KEY, language)
   } catch {
-    // 只是便利，存不下不影响使用。
+    // Only a convenience: the console works without it.
   }
 }
 
-export const LanguageContext = createContext<{ readonly language: Language; readonly t: Translate; readonly toggle: () => void }>({
+export const LanguageContext = createContext<{ readonly language: Language; readonly t: Translate; readonly setLanguage: (language: Language) => void }>({
   language: "en",
   t: translator("en"),
-  toggle: () => undefined,
+  setLanguage: () => undefined,
 })
 
 export function useI18n() {

@@ -9,7 +9,18 @@
  * that comparison carry `manualCheck`.
  */
 
-export type Bilingual = { readonly en: string; readonly zh: string }
+import type { Language } from "./i18n.ts"
+
+/**
+ * A host's text in the console's languages. Spanish is optional: until a line has it, a Spanish console shows the
+ * English line (`localText`).
+ */
+export type LocalText = { readonly en: string; readonly zh: string; readonly es?: string }
+
+/** A host's text in a language, English where the line has no Spanish yet. */
+export function localText(text: LocalText, language: Language): string {
+  return text[language] ?? text.en
+}
 export type ConnectClientId = "claude" | "chatgpt" | "claude-code" | "cursor" | "vscode" | "codex" | "windsurf" | "other" | "api"
 export const CONNECT_CLIENT_IDS: readonly ConnectClientId[] = ["claude", "chatgpt", "claude-code", "cursor", "vscode", "codex", "windsurf", "other", "api"]
 /** The clients an agent runs in: every tile but `api`, which is for an application of your own. */
@@ -29,12 +40,12 @@ export function connectModeOf(apiUrl: string): ConnectMode {
 
 export type ConnectClient = {
   readonly id: ConnectClientId
-  readonly name: Bilingual
+  readonly name: LocalText
   /** The line under the tile's name. */
-  readonly hint: Bilingual
+  readonly hint: LocalText
   readonly auth: Readonly<Record<ConnectMode, ConnectAuth>>
   /** What the host itself needs (a plan, a mode), said honestly. */
-  readonly requirements: readonly Bilingual[]
+  readonly requirements: readonly LocalText[]
   /**
    * Where the sign-in comes back to, for the consent page to check a console-started connection against: a host name,
    * `loopback` (a local port) or the host's own address scheme.
@@ -44,16 +55,16 @@ export type ConnectClient = {
   readonly checkedOn?: string
   /** Menu labels are not verified against the vendor's current screens: a person compares them before release. */
   readonly manualCheck: boolean
-  readonly steps: (url: string, mode: ConnectMode) => readonly Bilingual[]
+  readonly steps: (url: string, mode: ConnectMode) => readonly LocalText[]
   /**
    * The steps once the console has made a key for this client: where the setup with the key goes, and how to check it.
    * Absent where the client cannot send a key (ChatGPT).
    */
-  readonly keySteps?: (url: string) => readonly Bilingual[]
+  readonly keySteps?: (url: string) => readonly LocalText[]
   /** A command to paste. */
   readonly command?: (url: string, mode: ConnectMode) => string | undefined
   /** A one-click install link to an MCP address; keyless, so Cloud only. */
-  readonly link?: (url: string) => { readonly href: string; readonly label: Bilingual } | undefined
+  readonly link?: (url: string) => { readonly href: string; readonly label: LocalText } | undefined
 }
 
 /** The MCP address of an API origin. */
@@ -83,7 +94,7 @@ export function vscodeInstallLink(apiUrl: string): string {
   return vscodeLinkTo(mcpAddress(apiUrl))
 }
 
-const KEY_STEP: Bilingual = {
+const KEY_STEP: LocalText = {
   en: "Make an agent key in the console (API keys) with the access the tool needs, and keep it out of chats and shared files.",
   zh: "在控制台（API Key）里建一把 Agent 用的 Key，权限只给这个工具要用的，不要放进聊天或共享文件。",
 }
@@ -299,9 +310,9 @@ export function parseConnectClient(value: string | null | undefined): ConnectCli
 export type ConnectGuide = {
   readonly url: string
   readonly auth: ConnectAuth
-  readonly steps: readonly Bilingual[]
+  readonly steps: readonly LocalText[]
   readonly command: string | undefined
-  readonly link: { readonly href: string; readonly label: Bilingual } | undefined
+  readonly link: { readonly href: string; readonly label: LocalText } | undefined
 }
 
 /**

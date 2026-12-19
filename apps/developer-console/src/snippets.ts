@@ -1,4 +1,5 @@
 import { mcpUrl, type McpToolChoice } from "./mcp-toolsets.ts"
+import { localeOf, type Language as UiLanguage } from "./i18n.ts"
 
 export type QuickstartInput = {
   readonly apiUrl: string
@@ -76,8 +77,8 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit] ?? "TiB"}`
 }
 
-export function formatFigure(metric: string, value: number): string {
-  return metric.endsWith("bytes") ? formatBytes(value) : value.toLocaleString("en-US")
+export function formatFigure(metric: string, value: number, language: UiLanguage): string {
+  return metric.endsWith("bytes") ? formatBytes(value) : value.toLocaleString(localeOf(language))
 }
 
 export const DEFAULT_API_URL = "https://api.mirabase.io"

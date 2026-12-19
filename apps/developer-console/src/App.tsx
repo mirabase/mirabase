@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { edition } from "#edition"
 import { isAwaitingApproval, managesTeam } from "./api.ts"
 import type { ShellProps } from "./edition/types.ts"
-import { initialLanguage, LanguageContext, rememberLanguage, translator, useI18n, type Language } from "./i18n.ts"
+import { htmlLang, initialLanguage, LanguageContext, rememberLanguage, translator, useI18n, type Language } from "./i18n.ts"
 import { navigateTo, revealCurrent, watchHistory } from "./nav.ts"
 import { knownRoute, routeEntry, routeShown, ROUTES, WIDE, type RoutePath } from "./routes.ts"
 import { prefetchFeatures, prefetchMcpSignIn, useFeatures } from "./features.ts"
@@ -231,13 +231,12 @@ export function App() {
   const [language, setLanguage] = useState<Language>(initialLanguage)
   // The tab's title is set per screen (`usePageTitle`): the page, sign-in, terms, consent.
   useEffect(() => {
-    document.documentElement.lang = language === "zh" ? "zh-CN" : "en"
+    document.documentElement.lang = htmlLang(language)
   }, [language])
   const value = useMemo(() => ({
     language,
     t: translator(language),
-    toggle: () => {
-      const next = language === "zh" ? "en" : "zh"
+    setLanguage: (next: Language) => {
       rememberLanguage(next)
       setLanguage(next)
     },

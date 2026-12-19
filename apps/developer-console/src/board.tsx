@@ -623,7 +623,7 @@ function FileDetail({ board, selection, onSelect, close, heading, card, action, 
   const cited = asked?.memories ?? snapshot.memories.filter((memory) => sourceIds(memory).includes(entry.id))
   const citedMore = asked === undefined ? snapshot.more.memories !== undefined : asked.more
   const modality = modalityOf(entry)
-  const parsed = parsedSummary(entry.knowledge.parsed, modality, t)
+  const parsed = parsedSummary(entry.knowledge.parsed, modality, t, language)
   const stage = stageOf(entry.knowledge.state, processing)
   const failed = stage === "failed"
   // The latest version failed while an earlier one is still indexed: search keeps using that one.

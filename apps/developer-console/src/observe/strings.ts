@@ -517,7 +517,10 @@ const zh: Readonly<Record<ObserveKey, string>> = {
   "logs.client.unknown": "未知",
 }
 
-const dictionaries: Readonly<Record<Language, Readonly<Record<ObserveKey, string>>>> = { en, zh }
+// ES_DICTIONARY_PLACEHOLDER
+const es: Readonly<Record<ObserveKey, string>> = { ...en }
+
+const dictionaries: Readonly<Record<Language, Readonly<Record<ObserveKey, string>>>> = { en, zh, es }
 
 export type ObserveTranslate = (key: ObserveKey, values?: Readonly<Record<string, string | number>>) => string
 
@@ -540,4 +543,4 @@ export function useObserveText(): { readonly o: ObserveTranslate; readonly langu
   return { o: observeTranslator(language), language, lookupO }
 }
 
-export const OBSERVE_STRINGS = { en, zh }
+export const OBSERVE_STRINGS = { en, zh, es }
