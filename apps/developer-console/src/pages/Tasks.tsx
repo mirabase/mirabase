@@ -39,7 +39,7 @@ export function taskRows(entries: readonly Entry[]): readonly TaskRow[] {
 }
 
 export function TaskTable({ rows }: { readonly rows: readonly TaskRow[] }) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const chain = useChain()
   const scroll = useOverflowMark()
   return (
@@ -57,7 +57,7 @@ export function TaskTable({ rows }: { readonly rows: readonly TaskRow[] }) {
                   <code>{row.id}</code>
                 </button>
               </td>
-              <td className="num small nowrap tasks-size">{row.entry.file === null ? "" : formatBytes(row.entry.file.size)}</td>
+              <td className="num small nowrap tasks-size">{row.entry.file === null ? "" : formatBytes(row.entry.file.size, language)}</td>
               <td className="small nowrap muted"><Time value={row.written} /></td>
             </tr>
           ))}

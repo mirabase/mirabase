@@ -514,7 +514,7 @@ export function FilesTable({ board, selection, onSelect, onOpen, picked, onPick,
                           </span>
                         </td>
                         <td className="col-kind" />
-                        <td className="small nowrap muted num col-size" data-label={headerText("col.size")}>{stat === undefined ? "" : formatBytes(stat.size)}</td>
+                        <td className="small nowrap muted num col-size" data-label={headerText("col.size")}>{stat === undefined ? "" : formatBytes(stat.size, language)}</td>
                         <td className="small nowrap cell-badge">{stat !== undefined && stat.failed > 0 && <span className="dir-failed">{t("files.failedIn", { n: stat.failed })}</span>}</td>
                         <td className="col-time" />
                       </tr>
@@ -531,7 +531,7 @@ export function FilesTable({ board, selection, onSelect, onOpen, picked, onPick,
                         </span>
                       </td>
                       <td className="small nowrap muted col-kind" data-label={headerText("col.kind")}>{t(`kind.${row.modality}`)}</td>
-                      <td className="small nowrap num col-size" data-label={headerText("col.size")}>{formatBytes(row.size)}</td>
+                      <td className="small nowrap num col-size" data-label={headerText("col.size")}>{formatBytes(row.size, language)}</td>
                       <td className="small nowrap cell-badge" data-label={headerText("col.state")}><StateMeter state={row.state} /></td>
                       <td className="small nowrap muted col-time" data-label={headerText("col.modified")}><Time value={row.modified} /></td>
                     </tr>
@@ -546,7 +546,7 @@ export function FilesTable({ board, selection, onSelect, onOpen, picked, onPick,
         : finder === undefined
           ? (
             <ListFoot
-              text={t(complete ? "files.total" : "files.loaded", { n: shown.length.toLocaleString(localeOf(language)), size: formatBytes(total) })}
+              text={t(complete ? "files.total" : "files.loaded", { n: shown.length.toLocaleString(localeOf(language)), size: formatBytes(total, language) })}
               board={board} kind="entries"
             />
           )

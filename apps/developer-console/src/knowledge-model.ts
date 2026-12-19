@@ -2,7 +2,7 @@
  * Pure rules for the Knowledge page: counting honestly, keeping a fact's dates apart, grouping an Inspect result,
  * summarising the Space's processing, and reading a dossier. No requests, no React.
  */
-import { localeOf, type Language } from "./i18n.ts"
+import { formatDecimal, localeOf, type Language } from "./i18n.ts"
 import {
   COUNT_CAP,
   type AggregateRequest, type AttentionKind, type ColumnType, type ContextItem, type ContextPack, type Coverage, type DossierJob,
@@ -244,10 +244,10 @@ export function processingTotal(processing: SpaceProcessing): number {
 
 // ---- dossier ----
 
-/** `340 ms`, `2.4 s`, `1 min 12 s`. */
-export function formatDuration(ms: number): string {
+/** `340 ms`, `2.4 s` (`2,4 s` in Spanish), `1 min 12 s`. */
+export function formatDuration(ms: number, language: Language): string {
   if (ms < 1000) return `${String(Math.max(0, Math.round(ms)))} ms`
-  if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`
+  if (ms < 60_000) return `${formatDecimal(ms / 1000, ms < 10_000 ? 1 : 0, language)} s`
   const seconds = Math.round(ms / 1000)
   return `${String(Math.floor(seconds / 60))} min ${String(seconds % 60)} s`
 }

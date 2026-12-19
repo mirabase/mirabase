@@ -51,11 +51,16 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="outside"></div><div id="root"></div>'
 })
 
-/** A provider that switches like the console's (`App.tsx`), recording each choice. */
+/**
+ * A provider that switches like the console's (`App.tsx`), recording each choice: a language is shown once its
+ * messages are here (`languageSwitcher`), which in these tests is at once unless a test forgets one.
+ */
+let reader: ((language: Language) => Promise<boolean>) | undefined
 function Switching({ start, chosen, children }: { readonly start: Language; readonly chosen: Language[]; readonly children: ReactNode }) {
   const [language, setLanguage] = useState<Language>(start)
+  const [choose] = useState(() => i18n.languageSwitcher(setLanguage, (next) => (reader ?? i18n.loadLanguage)(next)))
   const context = i18n.LanguageContext as Context<{ language: Language; t: import("./i18n.ts").Translate; setLanguage: (language: Language) => void }>
-  const value = { language, t: i18n.translator(language), setLanguage: (next: Language) => { chosen.push(next); setLanguage(next) } }
+  const value = { language, t: i18n.translator(language), setLanguage: (next: Language) => { chosen.push(next); choose(next) } }
   return createElement(context.Provider, { value }, children)
 }
 
@@ -93,16 +98,68 @@ test("the globe opens a menu of the three languages, each in its own language, t
 test("choosing a language switches the console and closes the menu; the current one changes nothing", async () => {
   const chosen: Language[] = []
   const host = await mount("en", createElement(ui.Topbar), chosen)
+  const english = globe(host).getAttribute("aria-label")
   await act(async () => { globe(host).click() })
   await act(async () => { items(host)[0]?.click() })
-  assert.deepEqual(chosen, [], "English was already the language")
+  assert.equal(globe(host).getAttribute("aria-label"), english, "English was already the language")
   assert.equal(items(host).length, 0)
   await act(async () => { globe(host).click() })
   await act(async () => { items(host)[2]?.click() })
-  assert.deepEqual(chosen, ["es"])
+  assert.deepEqual(chosen, ["en", "es"])
   assert.equal(items(host).length, 0)
   assert.equal(document.activeElement, globe(host), "focus goes back to the globe")
   assert.equal(globe(host).getAttribute("aria-label"), i18n.translator("es")("nav.languageMenu"))
+})
+
+test("a language whose messages are still to be read: one press closes the menu, the console stays as it was, then switches whole", async () => {
+  const chosen: Language[] = []
+  let arrive: (ready: boolean) => void = () => undefined
+  i18n.forgetLanguage("es")
+  reader = (language) => new Promise<boolean>((resolve) => { arrive = (ready) => { void (ready ? i18n.loadLanguage(language) : Promise.resolve(false)).then(resolve) } })
+  try {
+    const host = await mount("en", createElement(ui.Topbar), chosen)
+    const english = globe(host).getAttribute("aria-label")
+    await act(async () => { globe(host).click() })
+    await act(async () => { items(host)[2]?.click() })
+    assert.deepEqual(chosen, ["es"])
+    assert.equal(items(host).length, 0, "the menu closes on the press")
+    assert.equal(document.activeElement, globe(host))
+    assert.equal(globe(host).getAttribute("aria-label"), english, "English until the Spanish messages are here")
+    // The globe still answers while the file is on its way.
+    await act(async () => { globe(host).click() })
+    assert.deepEqual(items(host).map((item) => item.getAttribute("aria-checked")), ["true", "false", "false"])
+    await key(items(host)[0] as HTMLElement, "Escape")
+    await act(async () => { arrive(true); await new Promise((resolve) => setTimeout(resolve, 0)) })
+    assert.equal(globe(host).getAttribute("aria-label"), i18n.translator("es")("nav.languageMenu"), "no second press")
+    await act(async () => { globe(host).click() })
+    assert.deepEqual(items(host).map((item) => item.getAttribute("aria-checked")), ["false", "false", "true"])
+  } finally {
+    reader = undefined
+    await i18n.loadLanguage("es")
+  }
+})
+
+test("choosing the current language again takes back a choice whose messages are still being read", async () => {
+  const chosen: Language[] = []
+  let arrive: (ready: boolean) => void = () => undefined
+  i18n.forgetLanguage("es")
+  reader = (language) => new Promise<boolean>((resolve) => { arrive = (ready) => { void (ready ? i18n.loadLanguage(language) : Promise.resolve(false)).then(resolve) } })
+  try {
+    const host = await mount("en", createElement(ui.Topbar), chosen)
+    const english = globe(host).getAttribute("aria-label")
+    await act(async () => { globe(host).click() })
+    await act(async () => { items(host)[2]?.click() })
+    await act(async () => { globe(host).click() })
+    await act(async () => { items(host)[0]?.click() })
+    assert.deepEqual(chosen, ["es", "en"])
+    await act(async () => { arrive(true); await new Promise((resolve) => setTimeout(resolve, 0)) })
+    assert.equal(globe(host).getAttribute("aria-label"), english, "Spanish arrived after English was chosen and is not shown")
+    await act(async () => { globe(host).click() })
+    assert.deepEqual(items(host).map((item) => item.getAttribute("aria-checked")), ["true", "false", "false"])
+  } finally {
+    reader = undefined
+    await i18n.loadLanguage("es")
+  }
 })
 
 test("the keyboard: arrows open and move (wrapping), Home and End jump, the focused language chooses, Escape closes", async () => {

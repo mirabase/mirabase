@@ -681,9 +681,11 @@ export function LanguageMenu() {
     setFocusAt(undefined)
     if (refocus) button.current?.focus()
   }
+  // The current language is passed on too: it takes back a choice whose messages are still being read
+  // (`languageSwitcher`), so the console does not change after the person chose to stay.
   const choose = (next: Language) => {
     close(true)
-    if (next !== language) setLanguage(next)
+    setLanguage(next)
   }
   const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = items.current.findIndex((item) => item === document.activeElement)

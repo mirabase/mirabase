@@ -80,7 +80,7 @@ export function Meta({ meta }: { readonly meta: DossierData["metadata"] }) {
       <dl className="kn-d-dl">
         {/* The media type only in the tooltip: the kind says it in words. */}
         <dt>{t("kn.d.type")}</dt><dd title={meta.media_type}>{t(`kind.${kind}`)}</dd>
-        {meta.size_bytes !== undefined && <><dt>{t("kn.d.size")}</dt><dd>{formatBytes(meta.size_bytes)}</dd></>}
+        {meta.size_bytes !== undefined && <><dt>{t("kn.d.size")}</dt><dd>{formatBytes(meta.size_bytes, language)}</dd></>}
         {meta.url !== undefined && <><dt>{t("files.url")}</dt><dd><code className="kn-break">{meta.url}</code></dd></>}
         {meta.occurred_at !== undefined && <><dt>{t("kn.d.occurred")}</dt><dd>{formatPlainDate(meta.occurred_at.slice(0, 10), language)}</dd></>}
         <dt>{t("kn.d.labels")}</dt>
@@ -120,7 +120,7 @@ function Job({ job, errors = true }: { readonly job: DossierJob; readonly errors
         <p className="kn-d-line">
           <span>{stage}</span>
           <span className="kn-d-status">{t(`kn.job.${job.status}`)}</span>
-          {job.elapsed_ms !== undefined && <span className="small muted">{formatDuration(job.elapsed_ms)}</span>}
+          {job.elapsed_ms !== undefined && <span className="small muted">{formatDuration(job.elapsed_ms, language)}</span>}
           {job.attempts > 1 && <span className="small muted">{t("kn.d.attempts", { n: job.attempts })}</span>}
         </p>
         {processors.length > 0 && (

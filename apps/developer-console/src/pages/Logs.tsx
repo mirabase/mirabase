@@ -142,7 +142,7 @@ function Detail({ api, log, names, onClose, navigate }: {
     [o("logs.route"), names.endpoint(log.route) ?? <code>{log.route}</code>],
     [o("logs.status"), <span className={`status status-${statusTone(log.status)}`}><span className="pixel" aria-hidden="true" />{log.status}</span>],
     ...(log.error_code === undefined ? [] : [[o("logs.errorCode"), <code>{log.error_code}</code>] as const]),
-    [o("logs.latency"), formatLatency(log.duration_ms)],
+    [o("logs.latency"), formatLatency(log.duration_ms, language)],
     [o("logs.auth"), credential],
     [o("logs.caller"), names.caller(log)],
     ...(log.space_id === undefined ? [] : [[o("logs.space"), names.space(log.space_id)] as const]),
@@ -412,7 +412,7 @@ function LogsView({ api, session, navigate }: { readonly api: Api; readonly sess
                         {log.error_code !== undefined && <span className="small muted logs-code"> {log.error_code}</span>}
                       </td>
                       <td className="logs-route" title={log.route}>{endpoint ?? <code>{log.route}</code>}</td>
-                      <td className="nowrap num-col logs-latency">{formatLatency(log.duration_ms)}</td>
+                      <td className="nowrap num-col logs-latency">{formatLatency(log.duration_ms, language)}</td>
                       <td className="small logs-key" title={log.auth === "api_key" ? names.key(log) : undefined}>
                         {log.auth === "api_key" ? names.key(log) : o(`logs.auth.${log.auth}` as ObserveKey)}
                       </td>

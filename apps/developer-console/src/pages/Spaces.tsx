@@ -254,7 +254,7 @@ export function Spaces({ api, session }: {
                     </td>
                     <td className="cell-badge">{lookup(language, `spaces.role.${space.access_role}`, space.access_role)}</td>
                     <td className="num nowrap" data-label={t("spaces.files")}>{figure(figures?.get(space.id)?.files, (n) => n.toLocaleString(localeOf(language)))}</td>
-                    <td className="num nowrap" data-label={t("spaces.storage")}>{figure(figures?.get(space.id)?.storageBytes, formatBytes)}</td>
+                    <td className="num nowrap" data-label={t("spaces.storage")}>{figure(figures?.get(space.id)?.storageBytes, (n) => formatBytes(n, language))}</td>
                     <td className="nowrap" data-label={t("common.created")}>
                       <time dateTime={space.created_at} title={formatTimestamp(space.created_at, language)}>{formatDate(space.created_at, language)}</time>
                     </td>

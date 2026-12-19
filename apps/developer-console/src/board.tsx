@@ -640,7 +640,7 @@ function FileDetail({ board, selection, onSelect, close, heading, card, action, 
         {entry.url !== undefined && <><dt>{t("files.url")}</dt><dd><code>{entry.url}</code></dd></>}
         {entry.source_type !== undefined && <><dt>{t("detail.sourceType")}</dt><dd>{lookup(language, `sourceType.${entry.source_type}`, entry.source_type)}</dd></>}
         <dt>{t("detail.state")}</dt><dd><StateMeter state={entry.knowledge.state} stage={stage} /></dd>
-        {entry.file !== null && <><dt>{t("detail.size")}</dt><dd>{formatBytes(entry.file.size)}</dd></>}
+        {entry.file !== null && <><dt>{t("detail.size")}</dt><dd>{formatBytes(entry.file.size, language)}</dd></>}
         {parsed !== "" && <><dt>{t("detail.parsed")}</dt><dd>{parsed}</dd></>}
         <dt>{t("detail.created")}</dt><dd><Time value={entry.created_at} /></dd>
         <dt>{t("detail.modified")}</dt><dd><Time value={entry.file?.modified_at ?? entry.updated_at} /></dd>

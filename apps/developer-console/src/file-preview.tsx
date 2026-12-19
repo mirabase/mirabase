@@ -407,7 +407,7 @@ function ContentBody({ transport, entry, version, onGone, onBytes }: {
   readonly onGone: () => void
   readonly onBytes: (bytes: Uint8Array<ArrayBuffer>) => void
 }) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const [fallback, setFallback] = useState(false)
   const useExtracted = useCallback(() => { setFallback(true) }, [])
   const name = entry.file?.path.split("/").pop() ?? entry.title
@@ -430,7 +430,7 @@ function ContentBody({ transport, entry, version, onGone, onBytes }: {
     return <div className="stack">{drawable && <p className="note small" role="status">{t("preview.unsupported")}</p>}{text}</div>
   }
   if (size > limit) {
-    return <div className="stack"><p className="note small" role="status">{t("preview.tooLarge", { size: formatBytes(size), limit: formatBytes(limit) })}</p>{text}</div>
+    return <div className="stack"><p className="note small" role="status">{t("preview.tooLarge", { size: formatBytes(size, language), limit: formatBytes(limit, language) })}</p>{text}</div>
   }
   if (kind === "office") {
     const format = officeFormatOf(entry.file?.media_type ?? "", entry.file?.path ?? "") ?? "docx"
@@ -522,7 +522,7 @@ export function FilePreview({ api, entry, version, onVersion, onClose, details }
   const download = async () => {
     setNote("")
     const size = entry.file?.size ?? 0
-    const tooLarge = () => { setNote(t("preview.downloadTooLarge", { size: formatBytes(size), limit: formatBytes(PREVIEW_DOWNLOAD_MAX_BYTES) })) }
+    const tooLarge = () => { setNote(t("preview.downloadTooLarge", { size: formatBytes(size, language), limit: formatBytes(PREVIEW_DOWNLOAD_MAX_BYTES, language) })) }
     if (size > PREVIEW_DOWNLOAD_MAX_BYTES) { tooLarge(); return }
     try {
       const cached = read.current?.key === readKey ? read.current.bytes : undefined

@@ -14,13 +14,9 @@ export type TryLine = { readonly needs: string; readonly when: string } & LocalT
 export const TRY_LINES: readonly TryLine[] = guide.tryAsking
 export const TRY_EMPTY_FOLLOWUP: LocalText = guide.emptyFollowup
 
-/**
- * A line in the interface language. The guide is written in English and Chinese; a line with no Spanish (`es`) is
- * shown in English to a Spanish console, marked as English (`lang`).
- */
+/** A line in the interface language (the guide has each in English, Chinese and Spanish), with its `lang`. */
 export function tryText(line: LocalText, language: Language): { readonly text: string; readonly lang: string } {
-  const text = localText(line, language)
-  return { text, lang: text === line[language] ? htmlLang(language) : "en" }
+  return { text: localText(line, language), lang: htmlLang(language) }
 }
 
 const WRITES: ReadonlySet<string> = new Set(["remember", "save"])

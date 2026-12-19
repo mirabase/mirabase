@@ -1,20 +1,55 @@
 // The console's three languages: every message table has English, Chinese and Spanish with the same keys, no empty
 // text, and the same placeholders per key (a variable English only counts by may be left out); the language the console opens in; the locale numbers and dates use.
+// English is the table in each module; Chinese and Spanish are read here from `locales/<language>.json`, as written.
 import assert from "node:assert/strict"
+import { readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
 
 import {
   chooseLanguage, formatNumber, htmlLang, initialLanguage, joinNames, LANGUAGE_NAMES, LANGUAGES, languageOfTag, localeOf,
-  MESSAGES, sentenceGap,
+  MESSAGES, sentenceGap, type LocaleFile,
 } from "./i18n.ts"
-import { LAYER_STRINGS } from "./layers/strings.ts"
-import { OBSERVE_STRINGS } from "./observe/strings.ts"
+import { LAYER_STRINGS, layerTranslator } from "./layers/strings.ts"
+import { OBSERVE_STRINGS, observeTranslator } from "./observe/strings.ts"
+import { pluralize, translator, type Language } from "./i18n.ts"
 
-const TABLES: readonly { readonly name: string; readonly table: Readonly<Record<string, Readonly<Record<string, string>>>> }[] = [
-  { name: "i18n.ts", table: MESSAGES },
-  { name: "layers/strings.ts", table: LAYER_STRINGS },
-  { name: "observe/strings.ts", table: OBSERVE_STRINGS },
-]
+const SECTIONS = ["i18n", "layers", "observe"] as const
+const OTHERS = LANGUAGES.filter((language) => language !== "en")
+
+/** A language's file as it is on disk. */
+function localeFile(language: string): LocaleFile {
+  return JSON.parse(readFileSync(new URL(`./locales/${language}.json`, import.meta.url), "utf8")) as LocaleFile
+}
+const FILES = new Map(OTHERS.map((language) => [language, localeFile(language)] as const))
+
+const TABLES: readonly { readonly name: string; readonly table: Readonly<Record<string, Readonly<Record<string, string>>>> }[] = ([
+  { name: "i18n.ts", section: "i18n", english: MESSAGES.en },
+  { name: "layers/strings.ts", section: "layers", english: LAYER_STRINGS.en },
+  { name: "observe/strings.ts", section: "observe", english: OBSERVE_STRINGS.en },
+] as const).map(({ name, section, english }) => ({
+  name,
+  table: { en: english, ...Object.fromEntries(OTHERS.map((language) => [language, FILES.get(language)?.[section] ?? {}])) },
+}))
+
+test("locales/ has one file per language other than English: the three tables, every value a text", () => {
+  const names = readdirSync(new URL("./locales/", import.meta.url)).filter((name) => name.endsWith(".json")).sort()
+  assert.deepEqual(names, OTHERS.map((language) => `${language}.json`).sort())
+  for (const [language, file] of FILES) {
+    assert.deepEqual(Object.keys(file), SECTIONS, `${language}.json: its tables, in this order`)
+    for (const section of SECTIONS) {
+      const notText = Object.entries(file[section]).filter(([, text]) => typeof text !== "string").map(([key]) => key)
+      assert.deepEqual(notText, [], `${language}.json ${section}: values that are not text`)
+    }
+  }
+})
+
+test("the tables the modules serve are the files, table for table", () => {
+  for (const [language, file] of FILES) {
+    assert.deepEqual(MESSAGES[language], file.i18n)
+    assert.deepEqual(LAYER_STRINGS[language], file.layers)
+    assert.deepEqual(OBSERVE_STRINGS[language], file.observe)
+  }
+})
 
 /** The variables a text fills in: `{name}` and the counted `{n|one|other}`, by name only, each once. */
 function placeholders(text: string): readonly string[] {
@@ -83,6 +118,45 @@ test("the placeholder check reads plain and counted variables by name", () => {
   assert.equal(placeholderMismatch("Restore {n|it|them}", "可恢复"), undefined, "a count used only for the plural may go")
   assert.equal(placeholderMismatch("{n} in {space}", "{n}"), "missing {space}, unknown {}")
   assert.equal(placeholderMismatch("{n} files", "{count} archivos"), "missing {n}, unknown {count}")
+})
+
+test("every text is filled in whole in every language: a count of 1 and of 2 leave no variable or counted form behind", () => {
+  type Fill = (key: string, values: Readonly<Record<string, string>>) => string
+  const fillers: readonly { readonly name: string; readonly english: Readonly<Record<string, string>>; readonly of: (language: Language) => Fill }[] = [
+    { name: "i18n.ts", english: MESSAGES.en, of: (language) => translator(language) as Fill },
+    { name: "layers/strings.ts", english: LAYER_STRINGS.en, of: (language) => layerTranslator(language) as Fill },
+    { name: "observe/strings.ts", english: OBSERVE_STRINGS.en, of: (language) => observeTranslator(language) as Fill },
+  ]
+  for (const { name, english, of } of fillers) {
+    for (const language of LANGUAGES) {
+      const fill = of(language)
+      const left = Object.keys(english).flatMap((key) => ["1", "2"].flatMap((count) => {
+        const text = fill(key, Object.fromEntries(placeholders(english[key] ?? "").map((variable) => [variable, count])))
+        return /\{\w+[|}]/u.test(text) ? [`${key} (${count}): ${text}`] : []
+      }))
+      assert.deepEqual(left, [], `${name}, ${language}: text with a variable left in it`)
+    }
+  }
+  // Two counted forms on one variable, and counted forms on two variables, as Spanish agreement needs.
+  const spanish = "{n} {n|archivo|archivos} {n|borrado|borrados} en {m} {m|carpeta|carpetas}"
+  const filled = (n: string, m: string) => pluralize(pluralize(spanish, "n", n), "m", m).replaceAll("{n}", n).replaceAll("{m}", m)
+  assert.equal(filled("1", "2"), "1 archivo borrado en 2 carpetas")
+  assert.equal(filled("1.234", "1"), "1.234 archivos borrados en 1 carpeta")
+})
+
+test("the texts filled in by hand have no counted form: a routing rule and a selection reason only write their variables out", () => {
+  const byHand = [
+    ...TABLES.filter(({ name }) => name === "i18n.ts").map(({ table }) => ({ table, prefix: "kn.by." })),
+    ...TABLES.filter(({ name }) => name === "layers/strings.ts").map(({ table }) => ({ table, prefix: "cx.rule." })),
+  ]
+  assert.equal(byHand.length, 2)
+  for (const { table, prefix } of byHand) {
+    for (const language of LANGUAGES) {
+      const texts = Object.entries(table[language] ?? {}).filter(([key]) => key.startsWith(prefix))
+      assert.ok(texts.length > 0, `${language}: ${prefix}*`)
+      assert.deepEqual(texts.filter(([, text]) => /\{\w+\|/u.test(text)).map(([key]) => key), [], `${language}: ${prefix}* with a counted form (\`ruleLabel\`, \`selectionLabel\` do not read one)`)
+    }
+  }
 })
 
 test("a language tag names the console's language by its base: zh-TW is Chinese, es-419 Spanish, fr none", () => {
