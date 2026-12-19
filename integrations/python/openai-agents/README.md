@@ -68,5 +68,8 @@ back from Mirabase:
 
 ```sh
 pip install mirabase-openai-agents
-MIRABASE_API_KEY=... MIRABASE_SPACE_ID=... python examples/session_memory.py
+export MIRABASE_API_KEY=...   # and MIRABASE_API_URL for a local engine
+python examples/session_memory.py
 ```
+
+Set `MIRABASE_SPACE_ID` to use a Space you already have; without it, the example makes one for the demo.
