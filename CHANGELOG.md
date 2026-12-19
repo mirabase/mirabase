@@ -30,6 +30,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
   version on Docker Hub.
 
+### Fixed
+
+- Python SDK: `AsyncMirabase.remember`, `recall`, `forget` and `whoami` take the same typed parameters and return the
+  same types as their `Mirabase` twins, so async callers get the same autocompletion and type checking.
+
 ## [0.11.8] - 2026-12-19
 
 This release adds sources to `@mirabase/migrate` and puts the console in three languages. `npx @mirabase/migrate`
