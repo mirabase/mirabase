@@ -11,12 +11,17 @@
  */
 
 import { safeErrorText } from "../observability/redaction.js"
-import { checkModels, formatModelRows } from "./models-check.js"
+import { MODELS_CHECK_USAGE, checkModels, formatModelRows, parseModelsCheckArgs } from "./models-check.js"
 
 try {
-  const rows = await checkModels(process.env, {}, { deep: process.argv.includes("--deep") })
-  console.log(process.argv.includes("--json") ? JSON.stringify(rows) : formatModelRows(rows))
-  if (rows.some((row) => row.status === "failed")) process.exitCode = 1
+  const args = parseModelsCheckArgs(process.argv.slice(2))
+  if (args.help) {
+    console.log(MODELS_CHECK_USAGE)
+  } else {
+    const rows = await checkModels(process.env, {}, { deep: args.deep })
+    console.log(args.json ? JSON.stringify(rows) : formatModelRows(rows))
+    if (rows.some((row) => row.status === "failed")) process.exitCode = 1
+  }
 } catch (error) {
   console.error("models check failed:", safeErrorText(error))
   process.exitCode = 1
