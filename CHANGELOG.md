@@ -34,6 +34,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - Python SDK: `AsyncMirabase.remember`, `recall`, `forget` and `whoami` take the same typed parameters and return the
   same types as their `Mirabase` twins, so async callers get the same autocompletion and type checking.
+- The TypeScript and Python SDKs refuse an empty, whitespace-only or non-string Space id in `space()` and the
+  `space`/`spaceId` (`space`/`space_id` in Python) client options before sending a request, with
+  `MirabaseConfigError` (`invalid_space_id`). An invalid id used to fall back to the default Space or be sent as is.
 
 ## [0.11.8] - 2026-12-19
 
