@@ -6,7 +6,7 @@ import type { ChatMessage, LlmEndpoint } from "../adapters/llm-protocol.js"
 import { promptEvent } from "../ingest/distill-test-support.js"
 import { SINGLE_PASS_CHAR_LIMIT } from "../ingest/stage-summarize.js"
 import { DEVELOPER_FACT_EXTRACTION_SYSTEM_PROMPT, DOCUMENT_DATE_ANCHORS, FACT_EXTRACTION_SYSTEM_PROMPT } from "../prompts/fact-extraction.js"
-import { checkModels, formatModelRows, type ModelRow, type ModelsCheckChat } from "./models-check.js"
+import { checkModels, formatModelRows, parseModelsCheckArgs, type ModelRow, type ModelsCheckChat } from "./models-check.js"
 import { OCR_TEST_TEXT, ocrTestImage } from "./models-check-ocr.js"
 import { DEEP_CHECK_SAMPLE } from "./models-check-sample.js"
 
@@ -36,6 +36,20 @@ function recordingChat(reply: (call: Sent) => ChatOnceResult = () => ({ ok: true
 const llmRows = (rows: readonly ModelRow[]) => rows.filter((row) => row.slot === "llm" || row.slot === "llm-fallback")
 const base = { MIRABASE_RERANK: "none" }
 const main = { LLM_BASE_URL: "https://llm.example/v1", LLM_MODEL: "some-model", LLM_API_KEY: "secret-value" }
+
+describe("parseModelsCheckArgs", () => {
+  test("accepts the check flags and a leading --", () => {
+    expect(parseModelsCheckArgs([])).toStrictEqual({ deep: false, json: false, help: false })
+    expect(parseModelsCheckArgs(["--", "--deep", "--json"])).toStrictEqual({ deep: true, json: true, help: false })
+    expect(parseModelsCheckArgs(["--help"])).toStrictEqual({ deep: false, json: false, help: true })
+    expect(parseModelsCheckArgs(["-h"])).toStrictEqual({ deep: false, json: false, help: true })
+  })
+
+  test("rejects an unknown option with the accepted ones in the message", () => {
+    expect(() => parseModelsCheckArgs(["--Deep"])).toThrow("models-check accepts only --deep, --json and --help, not --Deep")
+    expect(() => parseModelsCheckArgs(["--jsno"])).toThrow("--deep, --json and --help")
+  })
+})
 
 describe("checkModels", () => {
   test("reports one endpoint for every stage that uses it, and the slots that are off", async () => {

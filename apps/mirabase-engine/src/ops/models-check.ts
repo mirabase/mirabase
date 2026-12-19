@@ -39,6 +39,36 @@ import { checkOcr, type OcrReader } from "./models-check-ocr.js"
 
 type EnvMap = Readonly<Record<string, string | undefined>>
 
+export type ModelsCheckArgs = {
+  readonly deep: boolean
+  readonly json: boolean
+  readonly help: boolean
+}
+
+/** What `models-check-cli --help` prints. */
+export const MODELS_CHECK_USAGE = `Checks the models this engine is configured with, from inside its environment:
+
+  node dist/ops/models-check-cli.js           # a table, one line per model slot and generation endpoint
+  node dist/ops/models-check-cli.js --deep    # also a summary and a distillation of a fixed sample, and OCR
+  node dist/ops/models-check-cli.js --json    # the same rows as one JSON line
+
+Exit code 1 when a configured model fails a call; a slot that is off, and a warning, are not failures.`
+
+/** `--deep`, `--json` and `--help`/`-h`; a leading `--` is ignored and anything else is an error. */
+export function parseModelsCheckArgs(argv: readonly string[]): ModelsCheckArgs {
+  let deep = false
+  let json = false
+  let help = false
+  for (const arg of argv) {
+    if (arg === "--") continue
+    if (arg === "--deep") { deep = true; continue }
+    if (arg === "--json") { json = true; continue }
+    if (arg === "--help" || arg === "-h") { help = true; continue }
+    throw new Error(`models-check accepts only --deep, --json and --help, not ${arg}`)
+  }
+  return { deep, json, help }
+}
+
 export type ModelSlot =
   | "embeddings" | "llm" | "llm-fallback" | "deep-summary" | "deep-distill" | "reranker" | "ocr" | "transcription"
 /**
