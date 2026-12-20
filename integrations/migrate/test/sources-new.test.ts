@@ -102,6 +102,8 @@ describe("auto-detection", () => {
     "mem0-qdrant-scroll.json": "mem0",
     "mem0-v3-page.json": "mem0",
     "memos-cube": "memos",
+    "memos-flat.json": "memos",
+    "memos-general.json": "memos",
     "supermemory-v3.json": "supermemory",
     "supermemory-v5-documents.json": "supermemory",
     "supermemory-v5-memories.json": "supermemory",
@@ -780,6 +782,108 @@ describe("MemOS", () => {
     ]);
     expect(plan.items[0]).toMatchObject({ owner: "yusuf", meta: { source_session: "s-1", source_categories: ["home"] }, occurredAt: "2026-04-01T00:00:00.000Z" });
     expect(skippedOf(plan)).toMatchObject({ working_memory: 1, archived: 1, binary_cache: 1, settings_file: 1 });
+    expect(reconciled(plan)).toBe(true);
+  });
+
+  test("general-backend { id, vector, payload } rows become decision unless preference_type/preference is set; deleted counts separately and vector/embedding/history/sources stay out", () => {
+    const plan = load("memos", ["memos-general.json"]);
+    expect(plan.items.map((item) => [item.sourceId, item.type, item.type === "memory" ? item.memoryKind : "", item.type === "memory" ? item.text : ""])).toEqual([
+      ["gen-1", "memory", "decision", "Deniz runs PostgreSQL for primary storage"],
+      ["gen-2", "memory", "preference", "Deniz prefers concise release notes"],
+      ["gen-3", "memory", "preference", "Deniz prefers morning standups"],
+    ]);
+    expect(plan.items[0]).toMatchObject({
+      owner: "deniz",
+      occurredAt: "2026-04-10T09:00:00.000Z",
+      meta: {
+        source_kind: "LongTermMemory",
+        source_session: "s-10",
+        source_categories: ["infra"],
+        source_created_at: "2026-04-10T09:00:00.000Z",
+        source_updated_at: "2026-04-11T10:00:00.000Z",
+      },
+    });
+    expect(skippedOf(plan)).toEqual({ archived: 1, deleted: 1 });
+    expect(skipLabel("archived")).toBe("archived in the source");
+    expect(skipLabel("deleted")).toBe("deleted in the source");
+    expect(reconciled(plan)).toBe(true);
+
+    const serialized = JSON.stringify(plan.items);
+    for (const forbidden of ["vector", "embedding", "history", "sources", "0.125", "0.912", "SENTINEL_HISTORY_ENTRY", "SENTINEL_SOURCE_QUOTE"]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    expect(plan.notes.join(" ")).toMatch(/vectors, embeddings, history and sources/u);
+  });
+
+  test("flat list without memory_type plans plain rows as decision and separates deleted from archived", () => {
+    const plan = load("memos", ["memos-flat.json"]);
+    expect(plan.items.map((item) => [item.sourceId, item.type, item.type === "memory" ? item.memoryKind : ""])).toEqual([
+      ["flat-1", "memory", "decision"],
+      ["flat-2", "memory", "preference"],
+    ]);
+    expect(plan.items[0]).toMatchObject({
+      owner: "deniz",
+      occurredAt: "2026-04-12T08:30:00.000Z",
+      meta: { source_kind: "LongTermMemory", source_session: "s-20", source_categories: ["ops"] },
+    });
+    expect(skippedOf(plan)).toEqual({ archived: 1, deleted: 1 });
+    expect(plan.notes).toEqual([]);
+    expect(reconciled(plan)).toBe(true);
+  });
+
+  test("preference collection dump marks payload rows as preference even without preference_type", () => {
+    const dump = {
+      explicit_preference: [
+        { id: "pref-1", vector: [0.3, -0.4], payload: { memory: "Prefers tea over coffee", metadata: { user_id: "deniz", status: "activated" } } },
+      ],
+    };
+    const path = write("memos-prefs.json", JSON.stringify(dump));
+    expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "memos", confidence: "sure" });
+    const plan = planInputs("memos", expandInputs([path]), { now });
+    expect(plan.items).toMatchObject([{ type: "memory", sourceId: "pref-1", text: "Prefers tea over coffee", memoryKind: "preference", owner: "deniz" }]);
+    expect(JSON.stringify(plan.items)).not.toContain("vector");
+    expect(plan.notes.join(" ")).toContain("vectors");
+    expect(reconciled(plan)).toBe(true);
+  });
+
+  test("tree export with metadata.embedding, history and sources strips them and notes they were left behind", () => {
+    const tree = {
+      nodes: [
+        {
+          id: "t1",
+          memory: "Deniz leads the database team",
+          metadata: {
+            memory_type: "LongTermMemory",
+            user_id: "deniz",
+            status: "activated",
+            embedding: [0.77, -0.88],
+            history: [{ event: "UPDATE", previous: "TREE_HISTORY_SENTINEL" }],
+            sources: [{ id: "src-9", snippet: "TREE_SOURCE_SENTINEL" }],
+          },
+        },
+      ],
+      edges: [],
+    };
+    const plan = planInputs("memos", expandInputs([write("tree.json", JSON.stringify(tree))]), { now });
+    expect(plan.items).toMatchObject([{ type: "memory", sourceId: "t1", memoryKind: "decision", text: "Deniz leads the database team" }]);
+    const serialized = JSON.stringify(plan.items);
+    for (const forbidden of ["embedding", "history", "sources", "0.77", "TREE_HISTORY_SENTINEL", "TREE_SOURCE_SENTINEL"]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    expect(plan.notes.join(" ")).toMatch(/embeddings, history and sources/u);
+  });
+
+  test("MemOS Cloud responses count deleted separately from archived", () => {
+    const data = {
+      memory_detail_list: [
+        { id: "m1", memory_key: "City", memory_value: "Lives in Izmir", memory_type: "LongTermMemory", create_time: 1733000000000, status: "activated" },
+        { id: "m2", memory_key: "Old", memory_value: "Lived in Ankara", memory_type: "LongTermMemory", create_time: 1733000000000, status: "archived" },
+        { id: "m3", memory_key: "Removed", memory_value: "Deleted note", memory_type: "LongTermMemory", create_time: 1733000000000, status: "deleted" },
+      ],
+    };
+    const plan = planInputs("memos", expandInputs([write("memos-cloud.json", JSON.stringify({ code: 200, data }))]), { now });
+    expect(plan.items).toHaveLength(1);
+    expect(skippedOf(plan)).toEqual({ archived: 1, deleted: 1 });
     expect(reconciled(plan)).toBe(true);
   });
 });
