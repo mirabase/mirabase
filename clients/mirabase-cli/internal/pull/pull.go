@@ -284,18 +284,29 @@ func Run(ctx context.Context, c *api.Client, o Options) (Result, error) {
 			}
 		})
 	}
-	for _, j := range files {
+	var unsent []job
+	for i, j := range files {
 		if ctx.Err() != nil {
-			res.Failed++
-			if prev, known := old.Files[j.rel]; known {
-				next.Files[j.rel] = prev
-			}
-			continue
+			unsent = files[i:]
+			break
 		}
-		queue <- j
+		select {
+		case queue <- j:
+		case <-ctx.Done():
+			unsent = files[i:]
+		}
+		if len(unsent) > 0 {
+			break
+		}
 	}
 	close(queue)
 	wg.Wait()
+	for _, j := range unsent {
+		res.Failed++
+		if prev, known := old.Files[j.rel]; known {
+			next.Files[j.rel] = prev
+		}
+	}
 
 	listed := map[string]bool{}
 	for _, j := range files {

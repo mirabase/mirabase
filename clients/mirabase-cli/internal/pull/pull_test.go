@@ -3,6 +3,7 @@ package pull
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -443,5 +444,39 @@ func TestPullLogsEscapeControlCharacters(t *testing.T) {
 		Log: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }})
 	if len(logs) != 1 || strings.Contains(logs[0], "\x1b") || !strings.Contains(logs[0], `\x1b[2Jname`) {
 		t.Fatalf("%q", logs)
+	}
+}
+
+func TestPullCancelDuringConcurrentDownloadDoesNotRace(t *testing.T) {
+	r := setup(t)
+	const count = 40
+	for i := range count {
+		r.put(t, fmt.Sprintf("/f%02d.md", i), fmt.Sprintf("v1 %d", i), "text/markdown")
+	}
+	dir := t.TempDir()
+	if res := r.pull(t, Options{Dir: dir, Jobs: 4}); res.Downloaded != count {
+		t.Fatalf("initial pull: %+v", res)
+	}
+	// Update all files so the second run downloads them concurrently while holding old.Files entries.
+	for i := range count {
+		r.put(t, fmt.Sprintf("/f%02d.md", i), fmt.Sprintf("v2 %d", i), "text/markdown")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.mu.Lock()
+	r.reads = map[string]int{}
+	r.onRead = func(n int) {
+		if n >= 2 {
+			cancel()
+		}
+	}
+	r.mu.Unlock()
+
+	res, err := Run(ctx, r.c, Options{Space: "s", Dir: dir, Jobs: 4})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got err=%v, want context.Canceled (res=%+v)", err, res)
+	}
+	if res.Downloaded+res.Failed != count {
+		t.Fatalf("accounted %d != %d (%+v)", res.Downloaded+res.Failed, count, res)
 	}
 }
