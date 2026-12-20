@@ -19,7 +19,6 @@ export const STATE_SUFFIX = ".mirabase-import.state";
 /** The name earlier builds gave the log; still found and used when it is the one that exists. */
 export const LEGACY_STATE_SUFFIX = ".mirabase-import.json";
 
-/** The log of an import whose first input is `firstPath`: the existing one, else a new one with {@link STATE_SUFFIX}. */
 function isDirectoryPath(targetPath: string): boolean {
   try {
     return statSync(targetPath).isDirectory();
@@ -28,6 +27,7 @@ function isDirectoryPath(targetPath: string): boolean {
   }
 }
 
+/** The log of an import whose first input is `firstPath`: the existing one, else a new one with {@link STATE_SUFFIX}. */
 export function defaultStateFile(firstPath: string): string {
   const abs = resolve(firstPath);
   const formatStatePath = (target: string): string =>

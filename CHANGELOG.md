@@ -42,7 +42,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
-- `@mirabase/migrate`: importing `.`, `./`, `..`, or a path with a trailing slash now uses the folder's real name and writes the default state file beside the folder instead of inside it; files imported earlier under `/imports/unnamed/` are written once more under the folder's real name.
+- `@mirabase/migrate`: importing `.`, `./` or `..` now uses the folder's real name (not `unnamed`) and writes the default state file beside the folder, so `.` and the full path share one log; a log an earlier run wrote inside the folder is still found. The first run after upgrading imports such a folder once more under its real name, and for sources that name a session or owner after the folder (such as `letta`) that includes its conversations; run `mirabase-migrate undo` on the old log first to avoid a second copy.
 - Python SDK: `as_of`, `reference_time`, `since` and `until` accept an aware `datetime` in their type hints, as they
   already did at run time, so type checkers no longer reject the documented use.
 - Python SDK: `files.write()` and `files.edit()` with `wait_seconds` now preserve `RequestOptions.on_response`,
