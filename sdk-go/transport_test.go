@@ -3,6 +3,7 @@ package mirabase
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -63,6 +64,17 @@ func TestRetryAfterHTTPDate(t *testing.T) {
 	}
 	if d, ok := parseRetryAfter(" 1.5 ", now); !ok || d != 1500*time.Millisecond {
 		t.Fatalf("got %v %v", d, ok)
+	}
+	for _, bad := range []string{"Inf", "Infinity", "NaN", "0x1p10", "1_000", ".5", "5.", "+2", "-2", "1e2"} {
+		if d, ok := parseRetryAfter(bad, now); ok {
+			t.Fatalf("parseRetryAfter(%q) = (%v, true), want false", bad, d)
+		}
+	}
+	for _, huge := range []string{"9999999999999", strings.Repeat("9", 400)} {
+		d, ok := parseRetryAfter(huge, now)
+		if !ok || d != time.Duration(math.MaxInt64) {
+			t.Fatalf("parseRetryAfter(%q) = (%v, %v), want (%v, true)", huge, d, ok, time.Duration(math.MaxInt64))
+		}
 	}
 }
 
