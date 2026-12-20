@@ -45,9 +45,12 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - Go SDK: a base URL whose host is a link-local IPv6 address with a zone ID, such as `http://[fe80::1%25en0]`, is
   refused like the same address without the zone, as the Python and TypeScript SDKs already do.
+- Go SDK: `Space` reads `extraction` and `require_if_match_for_agents`, so a value set with `Spaces.Update` can be read back from `Update` and `Get`.
 - `@mirabase/migrate`: importing `.`, `./` or `..` now uses the folder's real name (not `unnamed`) and writes the default state file beside the folder, so `.` and the full path share one log; a log an earlier run wrote inside the folder is still found. The first run after upgrading imports such a folder once more under its real name, and for sources that name a session or owner after the folder (such as `letta`) that includes its conversations; run `mirabase-migrate undo` on the old log first to avoid a second copy.
 - TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
   send the refreshed `required_headers` when re-signing an expired part URL after HTTP 403.
+- Python SDK: the generated low-level methods now type `format: date-time` parameters as `str | datetime | None`, so
+  `mypy src/mirabase` no longer reports `expected "str | None"` at the hand-written wrappers (#291).
 - Python SDK: `as_of`, `reference_time`, `since` and `until` accept an aware `datetime` in their type hints, as they
   already did at run time, so type checkers no longer reject the documented use.
 - Python SDK: `files.write()` and `files.edit()` with `wait_seconds` now preserve `RequestOptions.on_response`,
@@ -57,6 +60,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Go SDK: `Files.Upload` now rejects negative sizes, nil readers, truncated sources, and out-of-range upload part
   numbers instead of panicking on slice allocation, and sends the refreshed `required_headers` when re-signing an
   expired part URL after HTTP 403.
+- The battle.training MCP example reads current ratings in `--live` mode and skips the write when a rating is missing.
 - TypeScript SDK: a per-request `headers` option can no longer replace `Authorization`; the base URL refuses
   `[::ffff:0.0.0.0]` and a bare trailing `?` or `#`.
 - Go SDK: a base URL that ends in a bare `#` is refused, like other fragments; before, it was accepted.
