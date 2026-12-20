@@ -449,12 +449,12 @@ func TestPullLogsEscapeControlCharacters(t *testing.T) {
 
 func TestPullCancelDuringConcurrentDownloadDoesNotRace(t *testing.T) {
 	r := setup(t)
-	const count = 40
+	const count = 80
 	for i := range count {
 		r.put(t, fmt.Sprintf("/f%02d.md", i), fmt.Sprintf("v1 %d", i), "text/markdown")
 	}
 	dir := t.TempDir()
-	if res := r.pull(t, Options{Dir: dir, Jobs: 4}); res.Downloaded != count {
+	if res := r.pull(t, Options{Dir: dir, Jobs: 8}); res.Downloaded != count {
 		t.Fatalf("initial pull: %+v", res)
 	}
 	// Update all files so the second run downloads them concurrently while holding old.Files entries.
@@ -463,20 +463,36 @@ func TestPullCancelDuringConcurrentDownloadDoesNotRace(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	gate := make(chan struct{})
+	var closeGate sync.Once
+	var inFlight atomic.Int64
 	r.mu.Lock()
 	r.reads = map[string]int{}
-	r.onRead = func(n int) {
-		if n >= 2 {
+	r.onRead = func(_ int) {
+		if inFlight.Add(1) >= 4 {
 			cancel()
+			closeGate.Do(func() { close(gate) })
 		}
+		<-gate
 	}
 	r.mu.Unlock()
 
-	res, err := Run(ctx, r.c, Options{Space: "s", Dir: dir, Jobs: 4})
+	res, err := Run(ctx, r.c, Options{Space: "s", Dir: dir, Jobs: 8})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got err=%v, want context.Canceled (res=%+v)", err, res)
 	}
 	if res.Downloaded+res.Failed != count {
 		t.Fatalf("accounted %d != %d (%+v)", res.Downloaded+res.Failed, count, res)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ManifestName))
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+	var m manifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("unmarshal manifest: %v", err)
+	}
+	if len(m.Files) != count {
+		t.Fatalf("manifest has %d files, want %d (unsent entries must be preserved)", len(m.Files), count)
 	}
 }

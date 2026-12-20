@@ -285,6 +285,7 @@ func Run(ctx context.Context, c *api.Client, o Options) (Result, error) {
 		})
 	}
 	var unsent []job
+dispatch:
 	for i, j := range files {
 		if ctx.Err() != nil {
 			unsent = files[i:]
@@ -294,13 +295,12 @@ func Run(ctx context.Context, c *api.Client, o Options) (Result, error) {
 		case queue <- j:
 		case <-ctx.Done():
 			unsent = files[i:]
-		}
-		if len(unsent) > 0 {
-			break
+			break dispatch
 		}
 	}
 	close(queue)
 	wg.Wait()
+	// Count unsent files after workers exit so res and next.Files are never touched concurrently.
 	for _, j := range unsent {
 		res.Failed++
 		if prev, known := old.Files[j.rel]; known {
