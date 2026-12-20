@@ -34,6 +34,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Go SDK: `Files.Upload` now rejects negative sizes, nil readers, truncated sources, and out-of-range upload part
+  numbers instead of panicking on slice allocation, and sends the refreshed `required_headers` when re-signing an
+  expired part URL after HTTP 403.
 - `models-check-cli.js` now prints usage for `--help` or `-h` and rejects unknown arguments before making any
   billable model calls.
 - Python SDK: the answer stream stops reading a server-sent event at 16 MiB and raises `MirabaseConnectionError`
