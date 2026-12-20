@@ -156,6 +156,8 @@ func (t *transport) backoff(attempt int) time.Duration {
 	return time.Duration(t.jitter() * ceiling)
 }
 
+// isDecimalSeconds matches plain decimal digits with an optional fractional part (\d+(\.\d+)?),
+// matching the TypeScript and Python SDKs.
 func isDecimalSeconds(s string) bool {
 	if s == "" {
 		return false

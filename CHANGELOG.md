@@ -34,6 +34,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Go SDK: `Retry-After` is read as seconds only when it is plain digits with an optional fraction (`5`, `1.5`), matching
+  the TypeScript and Python SDKs; `.5`, `5.`, `Inf`, `0x1p10` and `1_000` are ignored, and values too large for
+  `time.Duration` saturate to the largest duration instead of wrapping negative.
 - `models-check-cli.js` now prints usage for `--help` or `-h` and rejects unknown arguments before making any
   billable model calls.
 - Python SDK: the answer stream stops reading a server-sent event at 16 MiB and raises `MirabaseConnectionError`
