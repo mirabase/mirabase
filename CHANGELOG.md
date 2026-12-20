@@ -23,6 +23,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Added
+
+- Go SDK: `VerifyWebhookSignature` and `ParseWebhook` check the `Mirabase-Signature` header (HMAC-SHA256, a five-minute tolerance, key rotation, an empty secret fails closed), so a Go service no longer writes the check itself.
+
 ### Changed
 
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
@@ -36,6 +40,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - CLI: `mirabase pull` interrupted with Ctrl-C no longer crashes with `concurrent map writes`; files it had not reached
   are counted as failed and keep their manifest entries.
+- TypeScript SDK: `Paginator.toArray(limit)` with a zero or negative limit returns `[]` without fetching a page, instead of treating a negative limit as an unlimited list.
 - `models-check-cli.js` now prints usage for `--help` or `-h` and rejects unknown arguments before making any
   billable model calls.
 - Python SDK: the answer stream stops reading a server-sent event at 16 MiB and raises `MirabaseConnectionError`
@@ -48,6 +53,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 - CLI: an error from a response that carries no request id, such as a proxy's plain-text error page, no longer ends
   in an empty `(request )`. The CLI trims white space around `MIRABASE_API_KEY` and `MIRABASE_API_URL`, as the Go SDK
   does, so a key or address pasted with a trailing line break works, `drain` included.
+
+### Security
+
+- Webhook verification in the TypeScript and Python SDKs and the engine's reference verifier rejects an empty secret,
+  so a receiver whose secret is unset no longer accepts payloads signed with an empty key. In TypeScript the verifiers
+  return `false` instead of throwing; Standard Webhooks secrets that decode to no bytes, such as a bare `whsec_`, are
+  rejected too.
 
 ## [0.11.8] - 2026-12-19
 

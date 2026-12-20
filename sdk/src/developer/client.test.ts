@@ -430,6 +430,13 @@ describe("pagination", () => {
     expect(server.to("GET", "/v2/principals")).toHaveLength(1);
   });
 
+  test("a zero or negative limit returns no items without fetching a page", async () => {
+    server.route("GET", "/v2/principals", { json: { data: [{ id: "1" }], next_cursor: "more" } });
+    await expect(client().principals.list().toArray(0)).resolves.toEqual([]);
+    await expect(client().principals.list().toArray(-1)).resolves.toEqual([]);
+    expect(server.to("GET", "/v2/principals")).toHaveLength(0);
+  });
+
   test("usage gathers all pages and keeps the totals from the first", async () => {
     server
       .queue("GET", "/v2/usage", {
@@ -682,6 +689,17 @@ describe("not live yet", () => {
     expect(await verifyWebhookSignature({ ...base, header: `t=1700000000,v1=${"0".repeat(64)},${header.split(",")[1]}` })).toBe(true);
     expect((await parseWebhook(base)).type).toBe("space.changes");
     await expect(parseWebhook({ ...base, secret: "whsec_other" })).rejects.toThrow(/signature/u);
+  });
+
+  test("an empty webhook secret never verifies, and does not throw", async () => {
+    // HMAC-SHA256("", "1700000000." + body): what anyone can sign when the receiver's secret is unset.
+    const body = '{"type":"space.changes"}';
+    const header = "t=1700000000,v1=994fdaa5b27d996bae6cdf8283469e732cc52c0815fa10a9556b132223fe5b82";
+    const base = { secret: "", header, body, nowSeconds: 1_700_000_100 };
+    expect(await verifyWebhookSignature(base)).toBe(false);
+    await expect(parseWebhook(base)).rejects.toThrow(/signature/u);
+    const good = "t=1700000000,v1=c61dd2e85730e87bcc01da4f3def4257fa40c61c6e792a34051971ee140f7579";
+    expect(await verifyWebhookSignature({ ...base, secret: "whsec_test", header: good })).toBe(true);
   });
 
   test("snapshots: create, list, read and delete; snapshot reads pass the ref through", async () => {
