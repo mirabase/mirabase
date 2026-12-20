@@ -43,6 +43,7 @@ integrations they use are in [integrations/](../integrations/README.md).
 | [coding-agent-memory](coding-agent-memory/) | Node, TypeScript SDK | Project memory for a coding agent: decision records as versioned files, pinned preferences, a cited "why did we choose X?" | `pnpm start` |
 | [sandcastle-memory](sandcastle-memory/) | Node, `@ai-hero/sandcastle`, TypeScript SDK | Persistent project memory for sandboxed AFK Sandcastle runs: fail-open brief injection, HTTP `/mcp/lean` configs for Codex/OpenCode/Claude Code, structured ADR + commit capture | `pnpm start` |
 | [battle-training-mcp](battle-training-mcp/) | Node, MCP (Streamable HTTP) | An agent reads a remote MCP server and keeps what it learned as a versioned file in its Space | `pnpm test` |
+| [health-vietnam-mcp](health-vietnam-mcp/) | Node, MCP (Streamable HTTP) | An agent queries Health Vietnam's zero-auth clinical reference MCP and stores non-PHI notes in its Space | `node --test` |
 
 From the repository root, once, in this order:
 
