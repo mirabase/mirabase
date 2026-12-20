@@ -42,7 +42,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
-- The battle.training MCP example reads current ratings in `--live` mode and skips the write when a rating is missing.
+- TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
+  send the refreshed `required_headers` when re-signing an expired part URL after HTTP 403.
 - Python SDK: `as_of`, `reference_time`, `since` and `until` accept an aware `datetime` in their type hints, as they
   already did at run time, so type checkers no longer reject the documented use.
 - Python SDK: `files.write()` and `files.edit()` with `wait_seconds` now preserve `RequestOptions.on_response`,
@@ -52,6 +53,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Go SDK: `Files.Upload` now rejects negative sizes, nil readers, truncated sources, and out-of-range upload part
   numbers instead of panicking on slice allocation, and sends the refreshed `required_headers` when re-signing an
   expired part URL after HTTP 403.
+- The battle.training MCP example reads current ratings in `--live` mode and skips the write when a rating is missing.
 - TypeScript SDK: a per-request `headers` option can no longer replace `Authorization`; the base URL refuses
   `[::ffff:0.0.0.0]` and a bare trailing `?` or `#`.
 - Python SDK: per-request `headers` can no longer replace or duplicate `Authorization` (header names are matched
