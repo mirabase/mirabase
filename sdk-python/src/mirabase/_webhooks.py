@@ -89,7 +89,7 @@ def verify_standard_webhook(
         return None
 
     message_id, timestamp, signatures = header("webhook-id"), header("webhook-timestamp"), header("webhook-signature")
-    if message_id is None or timestamp is None or signatures is None or _TIMESTAMP.fullmatch(timestamp) is None:
+    if not message_id or timestamp is None or signatures is None or _TIMESTAMP.fullmatch(timestamp) is None:
         return False
     if not _is_within_tolerance(timestamp, tolerance_seconds=tolerance_seconds, now_seconds=now_seconds):
         return False
@@ -143,6 +143,15 @@ def _parse_signature_header(header: str) -> tuple[str | None, list[str]]:
     return timestamps[0], signatures
 
 
+def _is_finite_number(value: int | float) -> bool:
+    """Reports whether value is a finite real number excluding booleans."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    return math.isfinite(value)
+
+
 def _is_within_tolerance(
     timestamp: str,
     *,
@@ -150,15 +159,9 @@ def _is_within_tolerance(
     now_seconds: int | float | None,
 ) -> bool:
     """Reports whether the timestamp falls within a finite, non-negative tolerance of now."""
-    if isinstance(tolerance_seconds, bool) or not isinstance(tolerance_seconds, (int, float)):
-        return False
-    if isinstance(tolerance_seconds, float) and not math.isfinite(tolerance_seconds):
-        return False
-    if tolerance_seconds < 0:
+    if not _is_finite_number(tolerance_seconds) or tolerance_seconds < 0:
         return False
     now = int(time.time()) if now_seconds is None else now_seconds
-    if isinstance(now, bool) or not isinstance(now, (int, float)):
-        return False
-    if isinstance(now, float) and not math.isfinite(now):
+    if not _is_finite_number(now):
         return False
     return abs(now - int(timestamp)) <= tolerance_seconds

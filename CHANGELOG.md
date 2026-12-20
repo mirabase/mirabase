@@ -49,7 +49,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
-- Python SDK: `verify_webhook_signature` now requires exactly one `t=` timestamp, and both `verify_webhook_signature` and `verify_standard_webhook` reject negative or non-finite `tolerance_seconds` and non-finite `now_seconds`.
+- Python SDK: `verify_webhook_signature` now rejects duplicate `t=` timestamps, `verify_standard_webhook` rejects an
+  empty `webhook-id`, and both reject `NaN` or infinite `tolerance_seconds` and a `NaN` `now_seconds`.
 - CLI: `MIRABASE_API_URL` refuses query strings, fragments, link-local and unspecified addresses, and treats numeric
   IPv4 forms (`134744072`, `127.1`) as the addresses they are.
 - CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
