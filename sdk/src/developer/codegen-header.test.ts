@@ -23,3 +23,13 @@ describe("generated file headers", () => {
     });
   }
 });
+
+describe("developer codegen source", () => {
+  test("only names scripts that sdk/package.json defines", () => {
+    const source = readFileSync(join(sdkDir, "scripts/developer-codegen.mjs"), "utf8");
+    expect(source).not.toContain("codegen:developer");
+    for (const match of source.matchAll(/pnpm -C sdk ([a-z][a-z0-9:-]*)/g)) {
+      expect(scripts[match[1]], `${match[1]} is not a script in sdk/package.json`).toBeDefined();
+    }
+  });
+});
