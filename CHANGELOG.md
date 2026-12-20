@@ -34,6 +34,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The starter's `node dist/starter/main.js help` (also `-h` and `--help`) lists its four commands, `serve`, `env`, `demo` and `redistill`, and exits 0; before, it was refused as an unknown command with exit code 2.
 - Go SDK: `VerifyWebhookSignature` and `ParseWebhook` check the `Mirabase-Signature` header (HMAC-SHA256, a five-minute tolerance, key rotation, an empty secret fails closed), so a Go service no longer writes the check itself.
 - Go SDK: `Spaces.Update` renames a Space or changes its description, external id, extraction settings or `RequireIfMatchForAgents` (`PATCH /v2/spaces/{space_id}`), as the TypeScript and Python SDKs already do.
+- Go SDK: `SearchParams.Output` (`"memories"` returns the memory statements the hits stand for, in `SearchResult.Memories`) and `Weights` on `ContextParams` and `AnswerParams`, as the TypeScript and Python SDKs have them.
 - Go SDK: `Files.Versions(path, params)` lists a file's versions by path (`GET /v2/spaces/{space_id}/files/versions`), newest first, as the TypeScript SDK's `files.versions` does.
 
 ### Changed
@@ -50,6 +51,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - Go SDK: `Pager.From(cursor)` now seeds the starting cursor in its visited-cursor set so a server repeating or
   cycling back to the starting cursor stops with `pagination_cursor_repeated` instead of fetching that page twice.
+- Go SDK: the list of date-time request fields now matches the specification and the TypeScript and Python SDKs (no
+  change to requests sent today).
 - Go SDK: a base URL whose host is a link-local IPv6 address with a zone ID, such as `http://[fe80::1%25en0]`, is
   refused like the same address without the zone, as the Python and TypeScript SDKs already do.
 - Go SDK: `Space` reads `extraction` and `require_if_match_for_agents`, so a value set with `Spaces.Update` can be read back from `Update` and `Get`.
