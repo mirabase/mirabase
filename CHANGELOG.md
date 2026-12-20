@@ -42,6 +42,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- `@mirabase/migrate`: importing `.`, `./`, `..`, or a path with a trailing slash now uses the folder's real name and writes the default state file beside the folder instead of inside it; files imported earlier under `/imports/unnamed/` are written once more under the folder's real name.
 - Python SDK: `as_of`, `reference_time`, `since` and `until` accept an aware `datetime` in their type hints, as they
   already did at run time, so type checkers no longer reject the documented use.
 - Python SDK: `files.write()` and `files.edit()` with `wait_seconds` now preserve `RequestOptions.on_response`,
