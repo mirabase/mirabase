@@ -46,12 +46,13 @@ describe("HttpClient header and base URL guards", () => {
   });
 
   test.each([
-    "https://[::ffff:0.0.0.0]",
-    "https://[::ffff:0:0]",
-    "https://api.mirabase.io?",
-    "https://api.mirabase.io#",
-    "https://api.mirabase.io?#",
-  ])("usableBaseUrl rejects %s", (url) => {
+    ["https://[::ffff:0.0.0.0]", /unspecified/u],
+    ["https://[::ffff:0:0]", /unspecified/u],
+    ["https://api.mirabase.io?", /query or fragment/u],
+    ["https://api.mirabase.io#", /query or fragment/u],
+    ["https://api.mirabase.io?#", /query or fragment/u],
+  ])("usableBaseUrl rejects %s", (url, reason) => {
     expect(() => usableBaseUrl(url)).toThrow(MirabaseConfigError);
+    expect(() => usableBaseUrl(url)).toThrow(reason);
   });
 });

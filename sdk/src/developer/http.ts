@@ -42,6 +42,7 @@ export interface RequestOptions {
   /** Per attempt. Defaults to the client's `timeoutMs`. */
   readonly timeoutMs?: number | undefined;
   readonly maxRetries?: number | undefined;
+  /** Extra headers for this call, such as `Prefer`. They cannot replace `Authorization`. */
   readonly headers?: Readonly<Record<string, string>> | undefined;
   /**
    * Overrides the generated key of a write, or of a `search`, `context` or `answer`, for a retry that spans processes.
@@ -394,7 +395,6 @@ function forbiddenHost(host: string): boolean {
       /^fe[89ab][0-9a-f]?:/.test(v6) ||
       v6.startsWith("::ffff:169.254.") ||
       v6.startsWith("::ffff:a9fe:") ||
-      v6 === "::ffff:0.0.0.0" ||
       v6 === "::ffff:0:0"
     );
   }
@@ -584,7 +584,7 @@ export class HttpClient {
       if (value !== undefined) headers[name.toLowerCase()] = String(value);
     }
     for (const [name, value] of Object.entries(options?.headers ?? {})) {
-      const lower = name.toLowerCase();
+      const lower = name.trim().toLowerCase();
       if (lower === "authorization") continue;
       headers[lower] = value;
     }
