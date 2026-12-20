@@ -34,6 +34,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Python SDK: `files.write()` and `files.edit()` with `wait_seconds` now preserve `RequestOptions.on_response`,
+  `FileStat` treats non-numeric `Content-Length` headers as `None` instead of raising `ValueError`, `occurred_at`
+  rejects datetimes whose `utcoffset()` is `None`, and multipart uploads validate `part_size` and part numbers and
+  use refreshed `required_headers` after HTTP 403.
 - `models-check-cli.js` now prints usage for `--help` or `-h` and rejects unknown arguments before making any
   billable model calls.
 - Python SDK: the answer stream stops reading a server-sent event at 16 MiB and raises `MirabaseConnectionError`
