@@ -80,6 +80,7 @@ class RequestOptions:
 
     timeout: float | None = None
     max_retries: int | None = None
+    # Extra headers for this call, such as Prefer. Cannot replace Authorization.
     headers: Mapping[str, str] = field(default_factory=dict)
     # Overrides the generated key, for a retry that spans processes.
     idempotency_key: str | None = None
@@ -533,7 +534,7 @@ class HttpClient:
                 _set_header(merged, name, str(value))
         if options is not None:
             for name, value in options.headers.items():
-                if name.lower() == "authorization":
+                if name.strip().lower() == "authorization":
                     continue
                 _set_header(merged, name, value)
         if operation["body_kind"] == "json":
@@ -541,7 +542,7 @@ class HttpClient:
         if operation["body_kind"] == "bytes":
             # Otherwise urllib adds application/x-www-form-urlencoded.
             _set_header(merged, "Content-Type", content_type or "application/octet-stream")
-        if operation["idempotency_key"] and not any(key.lower() == "idempotency-key" for key in merged):
+        if operation["idempotency_key"] and not any(key.strip().lower() == "idempotency-key" for key in merged):
             key = options.idempotency_key if options is not None else None
             merged["Idempotency-Key"] = key or str(uuid.uuid4())
         return merged
@@ -682,8 +683,8 @@ class HttpClient:
 
 
 def _set_header(merged: dict[str, str], name: str, value: str) -> None:
-    lower = name.lower()
-    for existing in [key for key in merged if key.lower() == lower]:
+    lower = name.strip().lower()
+    for existing in [key for key in merged if key.strip().lower() == lower]:
         del merged[existing]
     merged[name] = value
 

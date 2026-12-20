@@ -39,6 +39,8 @@ class HttpEdgeCasesTest(unittest.TestCase):
                 headers={
                     "Authorization": "Bearer stolen",
                     "authorization": "Bearer stolen-lower",
+                    "Authorization ": "Bearer stolen-padded",
+                    "Authorization\t": "Bearer stolen-tab",
                     "X-Trace": "1",
                 }
             )
@@ -46,6 +48,32 @@ class HttpEdgeCasesTest(unittest.TestCase):
         req = self.server.to("GET", "/v2/whoami")[0]
         self.assertEqual(req.headers.get_all("Authorization"), ["Bearer mb_live_secret"])
         self.assertEqual(req.headers.get("X-Trace"), "1")
+
+    def test_bytes_upload_and_case_differing_headers_are_not_duplicated(self) -> None:
+        self.server.route(
+            "PUT",
+            "/v2/spaces/spc_1/files",
+            {"status": 201, "json": {"entry": {"id": "ent_1"}, "version_id": "ver_1", "version_created": True}},
+        )
+        client = self.client()
+        self.addCleanup(client.close)
+
+        client.files.write(
+            "/a.bin",
+            b"hello",
+            space="spc_1",
+            content_type="application/octet-stream",
+            if_match="v0",
+            options=RequestOptions(
+                headers={
+                    "content-type": "text/plain",
+                    "if-match": "v1",
+                }
+            ),
+        )
+        req = self.server.to("PUT", "/v2/spaces/spc_1/files")[0]
+        self.assertEqual(req.headers.get_all("Content-Type"), ["application/octet-stream"])
+        self.assertEqual(req.headers.get_all("If-Match"), ["v1"])
 
     def test_lowercase_idempotency_key_and_content_type_are_not_duplicated(self) -> None:
         self.server.route(
@@ -84,10 +112,12 @@ class HttpEdgeCasesTest(unittest.TestCase):
     def test_paginator_to_list_negative_limit_returns_empty_without_fetching(self) -> None:
         calls = 0
 
-        def fetch(_cursor: str | None) -> dict[str, object]:
+        def fetch(cursor: str | None) -> dict[str, object]:
             nonlocal calls
             calls += 1
-            return {"data": [{"id": "1"}, {"id": "2"}], "next_cursor": "c2"}
+            if cursor is None:
+                return {"data": [{"id": "1"}, {"id": "2"}], "next_cursor": "c2"}
+            return {"data": [{"id": "3"}], "next_cursor": None}
 
         paginator: Paginator[dict[str, str]] = Paginator(fetch)
         self.assertEqual(paginator.to_list(-1), [])

@@ -34,6 +34,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Python SDK: per-request `headers` can no longer replace or duplicate `Authorization` (header names are matched
+  case-insensitively with whitespace trimmed); lowercase `Idempotency-Key` or `Content-Type` headers are no longer sent
+  twice; `error_from_body` tolerates a non-mapping `remediation` field; `Paginator.to_list()` with a limit of 0 or less
+  returns `[]` without fetching.
 - `models-check-cli.js` now prints usage for `--help` or `-h` and rejects unknown arguments before making any
   billable model calls.
 - Python SDK: the answer stream stops reading a server-sent event at 16 MiB and raises `MirabaseConnectionError`
