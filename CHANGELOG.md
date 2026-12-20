@@ -49,6 +49,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- TypeScript SDK: `tree.snapshot()` and `usage()` now stop with `pagination_cursor_repeated` if the server repeats a page cursor.
 - CLI: `MIRABASE_API_URL` refuses query strings, fragments, link-local and unspecified addresses, and treats numeric
   IPv4 forms (`134744072`, `127.1`) as the addresses they are.
 - CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
