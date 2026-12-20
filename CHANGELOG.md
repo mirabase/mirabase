@@ -23,6 +23,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Added
+
+- Go SDK: `VerifyWebhookSignature` and `ParseWebhook` check the `Mirabase-Signature` header (HMAC-SHA256, a five-minute tolerance, key rotation, an empty secret fails closed), so a Go service no longer writes the check itself.
+
 ### Changed
 
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
@@ -36,6 +40,18 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - TypeScript SDK: a per-request `headers` option can no longer replace `Authorization`; the base URL refuses
   `[::ffff:0.0.0.0]` and a bare trailing `?` or `#`.
+- Python SDK: per-request `headers` can no longer replace or duplicate `Authorization` (header names are matched
+  case-insensitively with whitespace trimmed); lowercase `Idempotency-Key` or `Content-Type` headers are no longer sent
+  twice; `error_from_body` tolerates a non-mapping `remediation` field; `Paginator.to_list()` with a limit of 0 or less
+  returns `[]` without fetching.
+- Go SDK: `AnswerStream` delivers a final event whose stream ends in a lone `\r` line ending (`...\r\r`) instead of
+  failing with `stream_ended`.
+- Go SDK: `Retry-After` is read as seconds only when it is plain digits with an optional fraction (`5`, `1.5`), matching
+  the TypeScript and Python SDKs; `.5`, `5.`, `Inf`, `0x1p10` and `1_000` are ignored, and values too large for
+  `time.Duration` saturate to the largest duration instead of wrapping negative.
+- CLI: `mirabase pull` interrupted with Ctrl-C no longer crashes with `concurrent map writes`; files it had not reached
+  are counted as failed and keep their manifest entries.
+- TypeScript SDK: `Paginator.toArray(limit)` with a zero or negative limit returns `[]` without fetching a page, instead of treating a negative limit as an unlimited list.
 - `models-check-cli.js` now prints usage for `--help` or `-h` and rejects unknown arguments before making any
   billable model calls.
 - Python SDK: the answer stream stops reading a server-sent event at 16 MiB and raises `MirabaseConnectionError`
@@ -48,6 +64,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 - CLI: an error from a response that carries no request id, such as a proxy's plain-text error page, no longer ends
   in an empty `(request )`. The CLI trims white space around `MIRABASE_API_KEY` and `MIRABASE_API_URL`, as the Go SDK
   does, so a key or address pasted with a trailing line break works, `drain` included.
+
+### Security
+
+- Webhook verification in the TypeScript and Python SDKs and the engine's reference verifier rejects an empty secret,
+  so a receiver whose secret is unset no longer accepts payloads signed with an empty key. In TypeScript the verifiers
+  return `false` instead of throwing; Standard Webhooks secrets that decode to no bytes, such as a bare `whsec_`, are
+  rejected too.
 
 ## [0.11.8] - 2026-12-19
 
