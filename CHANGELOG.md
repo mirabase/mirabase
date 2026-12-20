@@ -42,6 +42,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- The battle.training MCP example reads current ratings in `--live` mode and skips the write when a rating is missing.
 - Python SDK: `as_of`, `reference_time`, `since` and `until` accept an aware `datetime` in their type hints, as they
   already did at run time, so type checkers no longer reject the documented use.
 - Python SDK: `files.write()` and `files.edit()` with `wait_seconds` now preserve `RequestOptions.on_response`,
