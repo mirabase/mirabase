@@ -90,6 +90,7 @@ class WebhookSignatureGuards(unittest.TestCase):
             math.inf,
             -math.inf,
             Decimal("NaN"),
+            Decimal("sNaN"),
             Decimal("Infinity"),
             Decimal("-Infinity"),
             -1,
@@ -111,6 +112,7 @@ class WebhookSignatureGuards(unittest.TestCase):
             math.inf,
             -math.inf,
             Decimal("NaN"),
+            Decimal("sNaN"),
             Decimal("Infinity"),
             Decimal("-Infinity"),
         ):
@@ -165,7 +167,9 @@ class WebhookSignatureGuards(unittest.TestCase):
                 **base,
             )
         )
-        self.assertTrue(verify_webhook_signature(tolerance_seconds=10**400, now_seconds=TIMESTAMP + 100, **base))
+        for tolerance in (10**400, Fraction(10**400), Decimal("1e400")):
+            with self.subTest(tolerance=tolerance):
+                self.assertTrue(verify_webhook_signature(tolerance_seconds=tolerance, now_seconds=TIMESTAMP + 301, **base))
         self.assertFalse(verify_webhook_signature(now_seconds=10**400, **base))
 
     def test_verify_webhook_signature_preserves_zero_boundary_and_future_rejection(self) -> None:
@@ -194,6 +198,7 @@ class StandardWebhookGuards(unittest.TestCase):
             math.inf,
             -math.inf,
             Decimal("NaN"),
+            Decimal("sNaN"),
             Decimal("Infinity"),
             Decimal("-Infinity"),
             -1,
@@ -216,6 +221,7 @@ class StandardWebhookGuards(unittest.TestCase):
             math.inf,
             -math.inf,
             Decimal("NaN"),
+            Decimal("sNaN"),
             Decimal("Infinity"),
             Decimal("-Infinity"),
         ):
@@ -274,7 +280,9 @@ class StandardWebhookGuards(unittest.TestCase):
                 **base,
             )
         )
-        self.assertTrue(verify_standard_webhook(tolerance_seconds=10**400, now_seconds=TIMESTAMP + 100, **base))
+        for tolerance in (10**400, Fraction(10**400), Decimal("1e400")):
+            with self.subTest(tolerance=tolerance):
+                self.assertTrue(verify_standard_webhook(tolerance_seconds=tolerance, now_seconds=TIMESTAMP + 301, **base))
         self.assertFalse(verify_standard_webhook(now_seconds=10**400, **base))
 
     def test_verify_standard_webhook_rejects_empty_webhook_id(self) -> None:

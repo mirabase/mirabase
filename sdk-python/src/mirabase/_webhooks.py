@@ -15,6 +15,8 @@ import json
 import math
 import re
 import time
+from decimal import Decimal
+from numbers import Rational
 
 from ._generated import types
 
@@ -147,8 +149,10 @@ def _is_finite_number(value: int | float) -> bool:
     """Reports whether value is a finite real number excluding booleans."""
     if isinstance(value, bool):
         return False
-    if isinstance(value, int):
+    if isinstance(value, Rational):
         return True
+    if isinstance(value, Decimal):
+        return value.is_finite()
     return math.isfinite(value)
 
 
