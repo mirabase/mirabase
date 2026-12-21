@@ -58,10 +58,15 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
+  mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
+  inside a file that ends in an unclosed multiline string, array, or inline table, leaving such a file unchanged.
 - CLI: `MIRABASE_API_URL` refuses query strings, fragments, link-local and unspecified addresses, and treats numeric
   IPv4 forms (`134744072`, `127.1`) as the addresses they are.
 - CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
   negative or malformed values, and saturates overflowing durations.
+- CLI: tree, directory and branch listings (sync, mount, `ls`, `pull`, `branch`, `git`) stop with
+  `pagination_cursor_repeated` when the server repeats a `next_cursor`, instead of looping forever.
 - Python SDK: `Paginator.to_list()` and `take()` return `[]` without fetching for a `NaN` or below-1 limit and round
   a fractional limit down, instead of reading extra items or every page.
 - Go SDK: `Pager.From(cursor)` now seeds the starting cursor in its visited-cursor set so a server repeating or
@@ -124,6 +129,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Security
 
+- CLI: `mirabase git restore` now confines overlay writes, deletes, and symlinks inside the working tree via `os.Root`,
+  refuses overlay paths whose parent is a symlink, and rejects empty, root (`.`), absolute, and `.git` overlay paths so
+  a manifest cannot overwrite `.git` metadata or escape through a symlink parent; `mirabase git save` skips paths with
+  a case-insensitive `.git` segment to match.
 - Webhook verification in the TypeScript and Python SDKs and the engine's reference verifier rejects an empty secret,
   so a receiver whose secret is unset no longer accepts payloads signed with an empty key. In TypeScript the verifiers
   return `false` instead of throwing; Standard Webhooks secrets that decode to no bytes, such as a bare `whsec_`, are
