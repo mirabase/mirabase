@@ -36,12 +36,21 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Go SDK: `Spaces.Update` renames a Space or changes its description, external id, extraction settings or `RequireIfMatchForAgents` (`PATCH /v2/spaces/{space_id}`), as the TypeScript and Python SDKs already do.
 - Go SDK: `SearchParams.Output` (`"memories"` returns the memory statements the hits stand for, in `SearchResult.Memories`) and `Weights` on `ContextParams` and `AnswerParams`, as the TypeScript and Python SDKs have them.
 - Go SDK: `Files.Versions(path, params)` lists a file's versions by path (`GET /v2/spaces/{space_id}/files/versions`), newest first, as the TypeScript SDK's `files.versions` does.
+- `@mirabase/migrate`: a `claude-code` source. `npx @mirabase/migrate claude-code ./my-project ~/.claude/projects/<project>/memory`
+  imports a project's `CLAUDE.md` (or `AGENTS.md`), `CLAUDE.local.md` and `.claude/rules/`, and its auto-memory folder,
+  as files under `/imports/claude-code/<project>/`. Only those paths are opened: `settings.json`, credentials and
+  session transcripts are never read, and `@` imports are listed, not followed. Symbolic links are followed only to
+  a Markdown file inside the folder that was named; the others, and links to the project folder, are listed as left out. `--name` names the project. A
+  project that has both `CLAUDE.md` and `.claude/CLAUDE.md` stops the run before anything is sent.
+- `@mirabase/migrate` recognises a Claude Code project folder (one with a `CLAUDE.md`, `CLAUDE.local.md`,
+  `.claude/CLAUDE.md` or a rule in `.claude/rules/` at its root) without being told the source.
 
 ### Changed
 
 - Migrate: folder imports (`markdown` and `generic`) now skip hidden dot-folders such as `.obsidian/` and `.trash/` and count them as left out (`hidden_folder`).
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
   `AsyncMirabase.space_id()` is now a coroutine: `await mb.space_id()`. Before, it returned the id without `await`.
+- `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.
 - Console: the agent prompts run the installer of 0.11.8, `npx -y @mirabase/mcp@0.11.8 install` (it was 0.11.7).
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
@@ -58,6 +67,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   negative or malformed values, and saturates overflowing durations.
 - CLI: tree, directory and branch listings (sync, mount, `ls`, `pull`, `branch`, `git`) stop with
   `pagination_cursor_repeated` when the server repeats a `next_cursor`, instead of looping forever.
+- CLI: `mirabase git save` on an unchanged detached `HEAD` whose commit is not on any ref no longer uploads the history again; only new commits are bundled (#322).
 - Python SDK: `Paginator.to_list()` and `take()` return `[]` without fetching for a `NaN` or below-1 limit and round
   a fractional limit down, instead of reading extra items or every page.
 - Go SDK: `Pager.From(cursor)` now seeds the starting cursor in its visited-cursor set so a server repeating or
@@ -70,6 +80,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate`: importing `.`, `./` or `..` now uses the folder's real name (not `unnamed`) and writes the default state file beside the folder, so `.` and the full path share one log; a log an earlier run wrote inside the folder is still found. The first run after upgrading imports such a folder once more under its real name, and for sources that name a session or owner after the folder (such as `letta`) that includes its conversations; run `mirabase-migrate undo` on the old log first to avoid a second copy.
 - TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
   send the refreshed `required_headers` when re-signing an expired part URL after HTTP 403.
+- TypeScript SDK: `verifyWebhookSignature` now rejects more than one `t=`, trailing data after a timestamp or
+  signature, and a `NaN` or infinite `toleranceSeconds` or a `NaN` `nowSeconds` (which skipped the freshness check),
+  matching Go and the engine; `verifyStandardWebhook` applies the same trailing-token and freshness guards and rejects
+  an empty `webhook-id`, matching the Standard Webhooks reference libraries.
 - Python SDK: the generated low-level methods now type `format: date-time` parameters as `str | datetime | None`, so
   `mypy src/mirabase` no longer reports `expected "str | None"` at the hand-written wrappers (#291).
 - Python SDK: `as_of`, `reference_time`, `since` and `until` accept an aware `datetime` in their type hints, as they
