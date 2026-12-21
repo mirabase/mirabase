@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 
@@ -5,8 +6,41 @@ from fake_server import api_error
 from fakes import answer, body, client_for, context_pack, hit
 from llama_index.core.query_engine import RetrieverQueryEngine
 from llama_index.core.schema import MetadataMode
+from llama_index.core.tools import FunctionTool
 
-from mirabase_llamaindex import MirabaseQueryEngine, MirabaseReader, MirabaseRetriever
+from mirabase_llamaindex import MirabaseQueryEngine, MirabaseReader, MirabaseRetriever, mirabase_tools
+
+
+def test_agent_tools_call_the_api_and_return_citations(server):
+    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [c1]", [hit(1, "We ship on Friday.")])})
+    tools = mirabase_tools(client_for(server))
+    assert all(isinstance(tool, FunctionTool) for tool in tools)
+    assert [tool.metadata.name for tool in tools] == [
+        "mirabase_search",
+        "mirabase_answer",
+        "mirabase_read_file",
+        "mirabase_write_file",
+        "mirabase_list_files",
+    ]
+    schema = tools[0].metadata.get_parameters_dict()
+    assert set(schema["properties"]) == {"query", "limit", "path"}
+    assert schema["required"] == ["query"]
+    result = json.loads(tools[1].call(question="When do we ship?").content)
+    assert result["answer"] == "Friday [c1]"
+    assert result["citations"][0]["path"] == "/notes/1.md"
+
+
+def test_agent_tools_filter_writes_and_select_by_name(server):
+    mb = client_for(server)
+    tools = mirabase_tools(mb, read_only=True)
+    assert [tool.metadata.name for tool in tools] == [
+        "mirabase_search",
+        "mirabase_answer",
+        "mirabase_read_file",
+        "mirabase_list_files",
+    ]
+    selected = mirabase_tools(mb, include=["mirabase_list_files"])
+    assert [tool.metadata.name for tool in selected] == ["mirabase_list_files"]
 
 
 def test_retriever_returns_scored_cited_nodes(server):
