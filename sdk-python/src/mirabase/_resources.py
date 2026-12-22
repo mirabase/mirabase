@@ -13,12 +13,25 @@ from ._http import Paginator, RequestOptions
 from ._memory_graph import memory_graph
 from ._resource import ClientContext, Resource, lazy, one_space
 
-# An Entry by id, or by the path of its file: ``{"path": "/a.md"}``.
+# An Entry by id, or by the path of its file: ``{"path": "/a.md"}``, with ``space`` (or ``space_id``) for a Space other
+# than the client's.
 EntryRef = str | Mapping[str, str]
 
 
 def _repeatable(options: RequestOptions | None) -> RequestOptions:
     return replace(options or RequestOptions(), repeatable=True)
+
+
+def _repeated_cursor() -> MirabaseError:
+    # A cursor the list already gave would read the same pages again, forever. Same code and wording as
+    # ``Paginator.pages()`` in ``_http.py``.
+    return MirabaseError(
+        status=0,
+        code="pagination_cursor_repeated",
+        message="The list returned a next_cursor it had already returned; "
+        "stopped instead of reading the same pages again.",
+        retryable=False,
+    )
 
 
 _Status = TypeVar("_Status")
@@ -61,9 +74,8 @@ class _ByEntry(Resource):
     def _entry_id(self, entry: EntryRef, options: RequestOptions | None = None) -> str:
         if isinstance(entry, str):
             return entry
-        response = self._ops.files_head(
-            space_id=self._space(entry.get("space")), path=entry["path"], options=options
-        )
+        space = self._space(one_space(entry.get("space"), entry.get("space_id")))
+        response = self._ops.files_head(space_id=space, path=entry["path"], options=options)
         return response.headers.get("Mirabase-Entry-Id", "")
 
 
@@ -480,7 +492,11 @@ class Tree(Resource):
         first = self._page(path, recursive, None, None, branch, space, options, snapshot)
         nodes = list(first["data"])
         cursor = first.get("next_cursor")
+        seen: set[str] = set()
         while cursor is not None:
+            if cursor in seen:
+                raise _repeated_cursor()
+            seen.add(cursor)
             page = self._page(path, recursive, None, cursor, branch, space, options, snapshot)
             nodes.extend(page["data"])
             cursor = page.get("next_cursor")
@@ -1333,6 +1349,7 @@ class Usage(Resource):
         data: list[types.SpaceUsageFigure] = []
         result: dict[str, Any] = {"data": data}
         cursor: str | None = None
+        seen: set[str] = set()
         while True:
             page = self._ops.usage_usage(cursor=cursor, options=options)
             data.extend(page["data"])
@@ -1341,6 +1358,9 @@ class Usage(Resource):
             cursor = page.get("next_cursor")
             if cursor is None:
                 return result
+            if cursor in seen:
+                raise _repeated_cursor()
+            seen.add(cursor)
 
     def limits(self, *, options: RequestOptions | None = None) -> types.Limits:
         """The limits this deployment actually enforces."""
