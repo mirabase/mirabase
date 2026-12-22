@@ -963,6 +963,48 @@ describe("full evidence for independent task needs", () => {
     expect([gold(assemble(input)), gold(result)]).toEqual([1, 3])
     expect(result.items.some((item) => item.entry_id === "ent-extra-0" && item.detail === "full")).toBe(true)
     expect(result.tokens_used).toBeLessThanOrEqual(500)
+    // The trade needs the fast tier, another purpose than an audit, and a hit that the task itself found.
+    const kept = [
+      { ...input, plan: plan({ task, tier: "standard", metering: "compact", budgetTokens: 500 }) },
+      { ...input, plan: plan({ task, tier: "fast", metering: "compact", budgetTokens: 500, purpose: "audit" }) },
+      { ...input, selectedBy: new Map(recent.map((candidate) => [candidate.chunk_id, "changes"])) },
+    ]
+    for (const other of kept) expect(assemble({ ...other, coverageNeeds })).toEqual(assemble(other))
+  })
+
+  test("a recent file that the task names keeps the slot it has in knowledge", () => {
+    const line = "The monitor recorded an invalid signature during deployment. "
+    const named = hit("named", `Login failure handbook. ${line.repeat(40)}`, { score: 0.985 })
+    const long = related.map((candidate) => ({ ...candidate, text: `${candidate.text} ${line.repeat(20)}` }))
+    const recent = [login, named, ...long, cookie].map((candidate) => ({ ...candidate, ftsMatch: true }))
+    const input = {
+      task, hits: recent, rerankApplied: false, namedEntryIds: new Set([named.entry_id]),
+      plan: plan({ task, tier: "fast", budgetTokens: 2_500, weights: { files: 0.02, knowledge: 1, memory: 0, agent_profile: 0, skills: 0, changes: 0 } }),
+      pinnedChunkIds: new Set(recent.map((candidate) => candidate.chunk_id)), selectedBy: new Map(recent.map((candidate) => [candidate.chunk_id, "task"])),
+      changes: new Map(recent.map((candidate) => [candidate.entry_id, { op: "update", at: "2026-11-06T00:00:00Z" }] as const)),
+      coverageNeeds: coverageNeeds.slice(0, 2),
+    }
+    const full = assemble(input).items.filter((item) => item.detail === "full")
+    expect(full.map((item) => [item.source, item.entry_id])).toEqual(expect.arrayContaining([["knowledge", named.entry_id], ["knowledge", cookie.entry_id]]))
+  })
+
+  test("the trial does not cut a chunk out of a passage it is joined to", () => {
+    const answer = "We usually acknowledge a report within a few working days. "
+    const content = `${answer}A login failure is fixed in the next patch release.`
+    const part = (id: string, charStart: number, charEnd: number, score: number): ChunkHit => ({
+      ...hit(id, content.slice(charStart, charEnd), { score, ftsMatch: true, locator: { modality: null, dom: null, region: null, page: null, startMs: null, endMs: null, charStart, charEnd } }),
+      entry_id: "ent-policy", version_id: "ver-policy",
+      context: { content, meta: {}, currentVersionId: "ver-policy", supersededBy: null, canonicalUrl: null, folderIds: [], grantId: null },
+    })
+    const leader = part("policy-2", answer.length, content.length, 0.99)
+    const result = assemble({
+      task, plan: plan({ task, tier: "fast", metering: "compact", budgetTokens: 2500 }), rerankApplied: false,
+      hits: [leader, ...related.slice(0, 4), part("policy-1", 0, answer.length, 0.62), cookie].map((candidate) => ({ ...candidate, ftsMatch: true })),
+      coverageNeeds: [{ query: "login failure", hits: [leader] }, { query: "cookie expiry", hits: [cookie] }],
+    })
+    const full = result.items.filter((item) => item.detail === "full").map((item) => item.text).join("\n")
+    expect(full).toContain(cookie.text)
+    expect(full).toContain(answer.trim())
   })
 
   test("a fixed fresh-buffer item consumes a full slot without taking part in the ranking", () => {

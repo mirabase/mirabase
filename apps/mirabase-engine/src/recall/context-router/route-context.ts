@@ -6,7 +6,7 @@ import { resolveRecallPolicy, type RecallPolicy } from "@mirabase/retrieval-poli
 import { AGENT_ROLE, type AuthContext } from "../../access/auth/model.js"
 import type { MemoryContextResponse, MemoryContextSection } from "../../contracts/memory-context-contract.js"
 import { embedQueryShared, QUERY_EMBED_SLOW, queryEmbeddingPartition, queryEmbedWaitMs, withinQueryEmbedWait } from "../query-embedding-cache.js"
-import { buildCloudRetrievalFilter, collectCloudCandidates } from "../retrieval-candidates.js"
+import { buildCloudRetrievalFilter, collectCloudCandidates, runBranch } from "../retrieval-candidates.js"
 import { tableEvidenceForContextRoute, tableEvidenceProjections, type TableEvidence } from "../table-evidence.js"
 import { spaceAccessMode } from "../../access/space-access.js"
 import { countContextTokens } from "../../adapters/context-tokenizer.js"
@@ -24,7 +24,7 @@ import { readEntryDuplicates } from "../entry-duplicates.js"
 import { aggregateIntent, aggregateText, COMPUTED_TABLE_MARKER } from "../../tables/aggregate.js"
 import { mergeHitExplains, type ExplainOrigin, type ExplainPlan, type ExplainRecorder, type HitExplain } from "../retrieval-explain.js"
 import { carriedFactMemories } from "../carried-facts.js"
-import { interleaveClauseHits, taskClauses } from "./task-clauses.js"
+import { interleaveClauseHits, lexicalClauses, taskClauses } from "./task-clauses.js"
 import { lexicalCandidates } from "./lexical-needs.js"
 import { taskLexicalCoverage } from "./task-coverage.js"
 import { contextPassages, firstSentence } from "../context-passages.js"
@@ -53,7 +53,7 @@ import type { CandidateFilter } from "../recall-scope.js"
 import type { ContextReadSelection } from "../context-scope.js"
 import type { ChunkHit } from "../chunk-hit.js"
 import { assembleContextPack, type AssembleInput, type ComputedTableOption, type MemoryViewInput, type PackMetering, type RoutedContext, type RoutedFactMemory, type RoutedItem, type WholeSheetOption } from "./assemble.js"
-import { contextTierDeadlineMs, CONTEXT_SOURCES, planContext, type ContextPlan, type ContextPlanInput } from "./plan.js"
+import { contextTierDeadlineMs, CONTEXT_SOURCES, planContext, type ContextPlan, type ContextPlanInput, type ContextTier } from "./plan.js"
 import { lexicalNeeds, showsHit, uncoveredNeeds, type CoverageNeed } from "./coverage.js"
 import { contextEntryShareLiftEnabled } from "./entry-share-lift.js"
 import { knowledgeHits, type KnowledgeFactReader, type KnowledgeMark } from "./knowledge-facts.js"
@@ -430,6 +430,7 @@ async function taskCandidates(options: {
   readonly traceId: string
   readonly task: string
   readonly lexicalClauses?: readonly string[]
+  readonly startedAt: number
   readonly filter: CandidateFilter
   readonly selection: ContextReadSelection
   readonly evidence?: EvidenceRead
@@ -444,14 +445,26 @@ async function taskCandidates(options: {
   if (!plan.semantic) {
     // Without a model, lexical coverage is the only floor: a whole question and a sentence with two subjects are also
     // measured per clause (`task-coverage.ts`).
-    const refs = await lexicalCandidates(task, options.lexicalClauses ?? [], policy.candidatesPerBranch, (query, limit, matched) =>
-      ftsBranch(engine, query, filter, limit, undefined, selection, query !== task, taskLexicalCoverage(query), (id, words, strength) => {
+    let degraded = false
+    const refs = await lexicalCandidates(task, options.lexicalClauses ?? [], plan.candidateCount, async (query, limit, matched) => {
+      const work = () => ftsBranch(engine, query, filter, limit, undefined, selection, query !== task, taskLexicalCoverage(query), (id, words, strength) => {
         matched(id, words)
         explain?.lexical(id, words, strength)
-      }, options.authority), signal)
+      }, options.authority)
+      if (query === task) return work()
+      // A lookup for one clause is optional, like a branch of the other tiers: without it the response is partial. It
+      // scans the same Spaces again, which can take as long as the first read did.
+      if (timeLeft("fast", options.startedAt) < MIN_TIME_LEFT) {
+        degraded = true
+        return []
+      }
+      const found = await runBranch({ branch: "fts", traceId, work, ...(signal === undefined ? {} : { signal }) })
+      degraded ||= found.failed
+      return found.hits
+    }, signal)
     explain?.branch("lexical", refs)
     explain?.fused(refs)
-    return { refs, degraded: false, selection: {} }
+    return { refs, degraded, selection: {} }
   }
   const cancellation = signal === undefined ? {} : { signal }
   const [collected, recent] = await Promise.all([
@@ -621,10 +634,11 @@ type ExtraPass = { readonly query: string; readonly evidence?: EvidenceRead; rea
 const EXTRA_PASS_RERANK_POOL = 20
 
 /**
- * The `deep` coverage check runs only when more than this fraction of the time remains: a fill pass costs embedding,
- * candidates, reranking and another packing.
+ * Optional work runs only when more than this fraction of the tier's time remains: the coverage check of `deep` (a fill
+ * pass costs embedding, candidates, reranking and another packing) and the lookups of `fast`.
  */
-const COVERAGE_MIN_TIME_LEFT = 0.5
+const MIN_TIME_LEFT = 0.5
+const timeLeft = (tier: ContextTier, startedAt: number): number => 1 - (Date.now() - startedAt) / contextTierDeadlineMs(tier)
 /** Maximum hits merged from the fill pass of one unsupported need. */
 const COVERAGE_HITS_PER_GAP = 2
 
@@ -685,7 +699,7 @@ export async function routeContext(
   const cancellation = signal === undefined ? {} : { signal }
   const embeddingPartition = queryEmbeddingPartition(auth)
   const gatherPass = (query: string, evidence?: EvidenceRead, wider?: RecallPolicy): Promise<TaskCandidates> => taskCandidates({
-    engine, plan: rulePlan, policy: wider ?? policy, traceId, task: query, filter, selection, authority: candidateAuthority, embeddingPartition, ...cancellation,
+    engine, plan: rulePlan, policy: wider ?? policy, traceId, startedAt, task: query, filter, selection, authority: candidateAuthority, embeddingPartition, ...cancellation,
     ...(evidence === undefined ? {} : { evidence }),
     ...(explain === undefined ? {} : { explain }),
   })
@@ -717,7 +731,7 @@ export async function routeContext(
   // A clause that only names a place in a document ("小说第二段") is not retrieved on its own: the place is resolved
   // against the target document after selection (`positionPass`).
   const positional = rulePlan.sources.has("knowledge") && request.asOf === undefined ? positionalReference(task) : undefined
-  const allClauses = !rulePlan.semantic || rerankOn ? taskClauses(task) : []
+  const allClauses = !rulePlan.semantic ? lexicalClauses(task) : rerankOn ? taskClauses(task) : []
   const ruleClauses = positional === undefined ? allClauses : allClauses.filter((clause) => !namesOnlyAPlace(clause))
   // On fast the clauses only guide the lexical window and the local packing trial.
   const earlyClauses = rulePlan.semantic && planning === undefined ? ruleClauses : []
@@ -756,7 +770,7 @@ export async function routeContext(
   const [gathered, named, changes, skills, profiles, fresh, standing, ...earlyGathered] = await Promise.all([
     taskCandidates({
       engine, plan: rulePlan, policy, traceId, task, filter, selection, authority: candidateAuthority, embeddingPartition,
-      lexicalClauses: ruleClauses,
+      lexicalClauses: ruleClauses, startedAt,
       ...(request.evidence === undefined ? {} : { evidence: request.evidence }),
       ...cancellation,
       ...(explain === undefined ? {} : { explain }),
@@ -952,9 +966,8 @@ export async function routeContext(
   let skipped = false
   if (gaps !== undefined) {
     const gapRule = `coverage:gaps:${String(gaps.length)}`
-    const timeLeft = 1 - (Date.now() - startedAt) / contextTierDeadlineMs("deep")
     if (gaps.length === 0) finished = finished.repack([gapRule])
-    else if (timeLeft < COVERAGE_MIN_TIME_LEFT) {
+    else if (timeLeft("deep", startedAt) < MIN_TIME_LEFT) {
       skipped = true
       finished = finished.repack([gapRule, "coverage:skipped:deadline"])
     } else {

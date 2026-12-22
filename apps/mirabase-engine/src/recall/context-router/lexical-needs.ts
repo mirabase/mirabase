@@ -1,18 +1,19 @@
 import { lexicalQuery } from "@mirabase/lexical"
 
-import { isStrongLexicalMatch, type CandidateRef } from "../recall-candidates.js"
+import type { CandidateRef } from "../recall-candidates.js"
+import { answersQuestion } from "./coverage.js"
 import { MAX_TASK_CLAUSES } from "./task-clauses.js"
-import { taskLexicalCoverage } from "./task-coverage.js"
 
 /** All reads use the same authorized FTS branch. The callback records matched lexemes, never document text. */
 type Read = (query: string, limit: number, matched: (id: string, terms: readonly string[]) => void) => Promise<readonly CandidateRef[]>
 
-/** A short follow-up can contribute one lead per missing clause. The final candidate limit never increases. */
+/** A short follow-up can contribute one lead per missing clause. */
 const LOOKUP_LIMIT = 4
 
 /**
  * Many reports on one subject can take every lexical slot before packing sees a single hit for the other
- * subjects. Only search a missing clause if the first window was full. Never relax an explicit phrase.
+ * subjects. Only search a missing clause if the first window was full, at most three of them. Never relax an explicit
+ * phrase. The first `limit` refs are the candidates; hits that gave up their place to a lead follow behind them.
  */
 export async function lexicalCandidates(
   task: string, clauses: readonly string[], limit: number, read: Read, signal?: AbortSignal,
@@ -24,18 +25,23 @@ export async function lexicalCandidates(
   if (first.length < limit || head === undefined) return first
   signal?.throwIfAborted()
 
-  const leads = await Promise.all(clauses.slice(0, MAX_TASK_CLAUSES).map(async (query) => {
+  let lookups = 0
+  const leads = await Promise.all(clauses.map(async (query) => {
     const { terms } = lexicalQuery(query, undefined, { dropStopwords: true })
-    const covers = taskLexicalCoverage(query)
-    const useful = (ref: CandidateRef, matched: readonly string[]) => ref.ftsMatch === true && (
-      isStrongLexicalMatch({ phrase: false, terms, matched: terms.filter((term) => matched.includes(term)) }) || covers(matched))
+    const answers = answersQuestion(query, terms)
+    const useful = (ref: CandidateRef, matched: readonly string[]) => ref.ftsMatch === true
+      && answers(terms.filter((term) => matched.includes(term)))
     const present = first.find((ref) => useful(ref, matches.get(ref.chunkId) ?? []))
-    if (present !== undefined) return present
+    if (present !== undefined || ++lookups > MAX_TASK_CLAUSES) return present
     const extra = new Map<string, readonly string[]>()
     const refs = await read(query, Math.min(limit, LOOKUP_LIMIT), (id, words) => extra.set(id, words))
     return refs.find((ref) => useful(ref, extra.get(ref.chunkId) ?? []))
   }))
   signal?.throwIfAborted()
+  // The whole task can leave a hit in the window below its lexical floor. The lookup that found it judged it by its own
+  // clause.
+  const leadIds = new Set(leads.map((lead) => lead?.chunkId))
+  const window = first.map((ref) => leadIds.has(ref.chunkId) ? { ...ref, ftsMatch: true } : ref)
   const protectedIds = new Set([head.chunkId])
   // When a profile allows very few candidates, keep existing representatives before adding any new ones.
   const existing = new Set(first.map((ref) => ref.chunkId))
@@ -48,9 +54,9 @@ export async function lexicalCandidates(
     protectedIds.add(lead.chunkId)
     additions.push(lead)
   }
-  if (additions.length === 0) return first
-  // Release only tail positions. Preserve the best existing hit for every clause, even at the bottom.
-  let room = limit - protectedIds.size
-  const retained = first.filter((ref) => protectedIds.has(ref.chunkId) || room-- > 0)
-  return [...retained, ...additions]
+  // The window is ordered by matched words, but the pack ranks by score: the lowest scores give up their place, not the
+  // end of the window. Behind the limit they keep their lexical match, which a named file or a recent change needs.
+  const spare = window.filter((ref) => !protectedIds.has(ref.chunkId)).toSorted((left, right) => right.score - left.score)
+  const released = spare.slice(limit - protectedIds.size)
+  return [...window.filter((ref) => !released.includes(ref)), ...additions, ...released]
 }

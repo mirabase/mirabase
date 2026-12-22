@@ -8,16 +8,16 @@ const alert = "paging threshold"
 const clauses = [launch, owner, alert]
 const task = clauses.join("? ")
 
-type Match = readonly [id: string, words: string]
+type Match = readonly [id: string, words: string, score?: number]
 
 function fixture(first: readonly Match[], extra: Readonly<Record<string, readonly Match[]>> = {}) {
   const reads: [string, number][] = []
   const read: Parameters<typeof lexicalCandidates>[3] = async (query, limit, matched) => {
     reads.push([query, limit])
     const rows = reads.length === 1 ? first : extra[query] ?? []
-    return rows.slice(0, limit).map(([chunkId, words]) => {
+    return rows.slice(0, limit).map(([chunkId, words, score]) => {
       matched(chunkId, words.split(" "))
-      return { chunkId, entryId: chunkId, ftsMatch: true, score: 0.7 }
+      return { chunkId, entryId: chunkId, ftsMatch: true, score: score ?? 0.7 }
     })
   }
   return { read, reads }
@@ -27,7 +27,7 @@ test("recover a missing clause without evicting another clause's only lead at th
   const { read, reads } = fixture([["top", launch], ["again", launch], ["last", owner]], { [alert]: [["irrelevant", "paging"], ["page", alert]] })
   const found = await lexicalCandidates(task, clauses, 3, read)
   expect(reads).toEqual([[task, 3], [alert, 3]])
-  expect(found.map((ref) => ref.chunkId)).toEqual(["top", "last", "page"])
+  expect(found.map((ref) => ref.chunkId)).toEqual(["top", "last", "page", "again"])
 })
 
 test("a shared supplementary hit enters once and follow-up reads stay small", async () => {
@@ -35,7 +35,7 @@ test("a shared supplementary hit enters once and follow-up reads stay small", as
   const { read, reads } = fixture(first, { [owner]: [["both", owner]], [alert]: [["both", alert]] })
   const found = await lexicalCandidates(task, clauses, first.length, read)
   expect(reads).toEqual([[task, 12], [owner, 4], [alert, 4]])
-  expect(found).toHaveLength(12)
+  expect(found.slice(0, 12).filter((ref) => ref.chunkId === "both")).toHaveLength(1)
   expect(found.filter((ref) => ref.chunkId === "both")).toHaveLength(1)
   expect(found[0]?.score).toBe(0.7)
 })
@@ -66,4 +66,42 @@ test("a tight candidate cap keeps the only lead for a later clause", async () =>
   const { read } = fixture([["top", launch], ["last", alert]], { [owner]: [["owner", owner]] })
   const found = await lexicalCandidates(task, clauses, 2, read)
   expect(found.map((ref) => ref.chunkId)).toEqual(["top", "last"])
+})
+
+test("an open window starts no lookup, even for a clause without evidence", async () => {
+  const { read, reads } = fixture([["a", launch], ["b", owner]])
+  await lexicalCandidates(task, clauses, 4, read)
+  expect(reads).toEqual([[task, 4]])
+})
+
+test("the first hit stays when it supports no single clause", async () => {
+  const { read } = fixture([["mixed", "launch rollback paging"], ["a", launch], ["b", launch]], { [owner]: [["owner", owner]], [alert]: [["alert", alert]] })
+  const found = await lexicalCandidates(task, clauses, 3, read)
+  expect(found.slice(0, 3).map((ref) => ref.chunkId)).toEqual(["mixed", "a", "owner"])
+})
+
+test("the lowest score is released, not the end of the window, and stays behind the limit", async () => {
+  const { read } = fixture([["a", launch, 0.4], ["b", launch, 0.3], ["best", launch, 0.9]], { [owner]: [["owner", owner]] })
+  const found = await lexicalCandidates(`${launch}? ${owner}`, [launch, owner], 3, read)
+  expect(found.map((ref) => ref.chunkId)).toEqual(["a", "best", "owner", "b"])
+})
+
+test("a fourth clause keeps the hit it has, and only three clauses are looked up", async () => {
+  const vendor = "cooling vendor contract", hotel = "offsite hotel booking"
+  const { read, reads } = fixture([["top", launch], ["again", launch], ["vendor", vendor]])
+  const found = await lexicalCandidates(task, [launch, owner, alert, hotel, "invoice export auditor", vendor], 3, read)
+  expect(reads.map(([query]) => query)).toEqual([task, owner, alert, hotel])
+  expect(found.map((ref) => ref.chunkId)).toEqual(["top", "again", "vendor"])
+})
+
+test("a hit below the floor of the whole task takes the match of the lookup that found it", async () => {
+  let reads = 0
+  const found = await lexicalCandidates("Quokka 区域上线日期是哪天？API 阈值是多少？", ["Quokka 区域上线日期是哪天", "API 阈值是多少"], 2, async (_query, _limit, matched) => {
+    reads += 1
+    matched("limit", ["阈值"])
+    if (reads === 2) return [{ chunkId: "limit", entryId: "limit", ftsMatch: true, score: 0.2 }]
+    matched("report", ["quokka", "区域", "域上", "上线", "线日", "日期"])
+    return [{ chunkId: "report", entryId: "report", ftsMatch: true, score: 0.7 }, { chunkId: "limit", entryId: "limit", ftsMatch: false, score: 0.2 }]
+  })
+  expect(found.map((ref) => [ref.chunkId, ref.ftsMatch])).toEqual([["report", true], ["limit", true]])
 })

@@ -1344,7 +1344,7 @@ function assembleOnce(given: AssembleInput, reserveSlots?: number): RoutedContex
     const taken = lead[source] + (source === "memory" ? viewTokens : source === "knowledge" ? fresh.kept.reduce((total, item) => total + itemTokens(plan, item), 0) : 0)
     const hits = source === "knowledge" ? withSpilledNamedHits(input, split, packs.files) : split.hits[source]
     const offered = source === "knowledge" && reserveSlots !== undefined
-      ? reserveNeedEvidence(hits, input.coverageNeeds ?? [], reserveSlots, protectedForTrial(input, hits)) : hits
+      ? reserveNeedEvidence(hits, input.coverageNeeds ?? [], reserveSlots, protectedForTrial(input, hits), plan.tier === "fast") : hits
     const pack = packSource(input, source, offered, caps[source] - taken)
     if (offered === hits) packs[source] = pack
     else {
