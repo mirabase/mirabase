@@ -61,6 +61,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 ### Fixed
 
 - Webhooks: added shared test vectors under `sdk/test-vectors/webhooks/` across the TypeScript, Python and Go SDKs and the engine. TypeScript now rejects `U+FEFF` padding, headers over 1024 characters, leading-zero timestamps, and unpadded or whitespace-containing Standard Webhooks secrets; Python and Go now reject bare `t` tokens, `U+0085` padding, headers over 1024 characters, and leading-zero timestamps; the engine now rejects `U+FEFF` padding and whitespace around `=`.
+- TypeScript SDK: `tree.snapshot()` and `usage()` now stop with `pagination_cursor_repeated` if the server repeats a page cursor.
 - CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
   mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
   inside a file that ends in an unclosed multiline string, array, or inline table, leaving such a file unchanged.
@@ -81,6 +82,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   `next_cursor`, instead of following it forever.
 - Python SDK: `Paginator.to_list()` and `take()` return `[]` without fetching for a `NaN` or below-1 limit and round
   a fractional limit down, instead of reading extra items or every page.
+- CLI: `branch` and `git` check the whole command line before reading `MIRABASE_API_KEY`, so a command line that cannot run exits with 2 even without a key; `branch`, `git` and `drain` refuse extra operands, `branch merge` checks `--on-conflict` on the client (an empty value, which the server took as `abort`, is now refused), `unmount --help` and `-h` print its usage, and `ls` with two paths names the extra path.
 - Go SDK: `Pager.From(cursor)` now seeds the starting cursor in its visited-cursor set so a server repeating or
   cycling back to the starting cursor stops with `pagination_cursor_repeated` instead of fetching that page twice.
 - Go SDK: the list of date-time request fields now matches the specification and the TypeScript and Python SDKs (no
