@@ -66,6 +66,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
 - MCP: a Gemini CLI host guide and copy-paste `settings.json` under `integrations/mcp/hosts/gemini-cli/`.
+- MCP: a goose host guide and copy-paste `config.yaml` under `integrations/mcp/hosts/goose/`.
 - `@mirabase/migrate`: `markdown` source (also accepted as `obsidian`) for Markdown folders and Obsidian vaults
   (`npx @mirabase/migrate markdown <folder>`), with automatic detection of `.obsidian/` vaults and Markdown folders with
   attachments. An `.obsidian/` folder inside another dot-folder, such as `.trash/`, does not mark a vault. An empty
@@ -273,6 +274,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   link's target, such as an ignored `.env` or files outside the repository, and stored them under the folder's old
   paths. Those paths are now saved as deleted, which is how Git sees them, and `mirabase git restore` puts the symlink
   in the folder's place instead of failing with `directory not empty`.
+- CLI: `mirabase git save` no longer saves Git stashes, with or without `--include-ignored`, and logs that it left them
+  out. `git stash -u` keeps an untracked `.env` in `refs/stash`, and the history bundle carried it to the server. A
+  restore of a new checkpoint therefore has no stashes; stashes in earlier checkpoints stay there and still restore.
+  The bundle also no longer takes commits that only the detached `HEAD` of another linked worktree holds.
 - CLI: `mirabase git restore` now confines overlay writes, deletes, and symlinks inside the working tree via `os.Root`,
   refuses overlay paths whose parent is a symlink, and rejects empty, root (`.`), absolute, and `.git` overlay paths so
   a manifest cannot overwrite `.git` metadata or escape through a symlink parent; `mirabase git save` skips paths with
@@ -281,6 +286,12 @@ Template for each release. Keep the headings in this order and leave out the emp
   so a receiver whose secret is unset no longer accepts payloads signed with an empty key. In TypeScript the verifiers
   return `false` instead of throwing; Standard Webhooks secrets that decode to no bytes, such as a bare `whsec_`, are
   rejected too.
+- The engine and all-in-one images run Node.js 24.24.0 (they ran 24.19.0). This brings in the Node.js security releases
+  24.22.1, 24.22.3 and 24.24.0, mostly fixes in TLS, HTTP and HTTP/2. The images stay on Alpine 3.23. They no longer
+  carry npm, corepack and yarn in a lower layer: only the node binary and its entry point are taken from the Node image.
+  An image built `FROM` the engine image therefore no longer finds Node's C headers, the `NODE_VERSION` and
+  `YARN_VERSION` variables, or the `nodejs` command that the amd64 image had.
+  Pull the new image to get this: no setting changes and no data is migrated for it.
 - CLI: when no `mirabase mount` or `mirabase sync` is running for a workspace, `mirabase drain` checks
   `MIRABASE_API_URL` (or the address saved with the workspace) as the other commands do, so it refuses a plain-http
   address on a public host, a link-local address, or a query or a fragment instead of sending the key and the queued

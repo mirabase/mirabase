@@ -9,8 +9,8 @@ and extracted memories name the source they came from.
 
 This package connects your agent hosts to the Mirabase MCP server. `npx @mirabase/mcp install` finds the applications on
 your computer and lets each one sign in with OAuth or use an API key; there are also one-click install links and
-copy-paste configs for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness (`dsh`) and
-Gemini CLI. Once connected, an agent can save notes, files and memories in your Spaces and find them again in a later
+copy-paste configs for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness (`dsh`), Gemini
+CLI and goose. Once connected, an agent can save notes, files and memories in your Spaces and find them again in a later
 session, or from another application, with their source.
 
 **What you need.** An account on the [console](https://console.mirabase.io) (sign in with GitHub or a code sent to your
@@ -145,6 +145,7 @@ files under `hosts/` and the documentation name it `AGENT_KEY`, so that a shell 
 | [VS Code](hosts/vscode/) | `install-link.txt`, `add.sh`, `mcp.json` | VS Code with MCP servers (agent mode) | VS Code MCP configuration reference |
 | [DeepSeek Harness](hosts/deepseek-harness/) (since 0.11.5) | `mirabase.cordis.yml` | DeepSeek Harness (`dsh`), started from a shell that has the key variable (or with it in `~/.dsh/.env`) | dsh's MCP client README and memory-server guide, plus `dsh --dump-config` and a headless session on the [tested dsh version](../../docs/mcp.md#deepseek-harness) |
 | [Gemini CLI](hosts/gemini-cli/) | `settings.json` | Gemini CLI, started from a shell that has the key variable | Gemini CLI MCP server and configuration documentation |
+| [goose](hosts/goose/) | `config.yaml` | goose, started from a shell that has the key variable | goose configuration documentation, and a session on goose 1.64.0 |
 | [Claude Desktop](hosts/claude-desktop/) | `claude_desktop_config.json` | Claude Desktop, and Node.js for `npx`, which downloads `mcp-remote` from npm on first start | the `mcp-remote` README (pinned to 0.16.6) |
 | Claude on the web ([claude.ai](https://claude.ai/customize/connectors)) | None: add a custom connector with the address; sign in on Mirabase Cloud, or use the key for a self-hosted server ([docs/mcp.md](../../docs/mcp.md#hosted-chat-apps)) | Mirabase Cloud, or a server on a public `https` address: the connector connects from Anthropic's servers | claude.com/docs/connectors/custom/add-unlisted (read, not yet tried end to end) |
 
