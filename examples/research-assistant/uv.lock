@@ -1052,7 +1052,7 @@ requires-dist = [
 dev = [
     { name = "llama-index-core", specifier = "==0.14.26" },
     { name = "pytest", specifier = "==9.2.0" },
-    { name = "ruff", specifier = "==0.17.5" },
+    { name = "ruff", specifier = "==0.17.8" },
 ]
 
 [[package]]

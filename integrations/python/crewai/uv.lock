@@ -940,7 +940,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "crewai", specifier = ">=1.15.54,<2" },
+    { name = "crewai", specifier = ">=1.15.42,<2" },
     { name = "jinja2", specifier = ">=3.1.4,<4" },
     { name = "mirabase", editable = "../../../sdk-python" },
 ]

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling==1.33.0"]
+requires = ["hatchling==1.27.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -14,7 +14,7 @@ authors = [{ name = "Mirabase" }]
 requires-python = ">=3.11"
 # `BaseStore` lives in langgraph-checkpoint (the package LangGraph's own stores build on); `validate_op_namespace`
 # arrived in 4.3.2.
-dependencies = ["mirabase>=0.11.8,<0.12", "langgraph-checkpoint>=4.4.1,<5"]
+dependencies = ["mirabase>=0.11.8,<0.12", "langgraph-checkpoint>=4.3.2,<5"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
