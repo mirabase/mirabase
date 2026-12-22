@@ -72,7 +72,8 @@ import type {
 import { MirabaseError } from "./errors.js";
 import type { RequestOptions } from "./http.js";
 import { type DossierOptions, entryDossier } from "./knowledge-map.js";
-import { Paginator } from "./pagination.js";
+import { Paginator, recordCursor } from "./pagination.js";
+import type { TextWindowOptions } from "./files.js";
 
 /** An Entry by id, or by the path of its file. */
 export type EntryRef = string | ({ readonly path: string } & SpaceAlias);
@@ -102,6 +103,13 @@ function pageQuery(limit: number | undefined, cursor: string | undefined) {
 function withoutLimit(options: ListOptions | undefined): RequestOptions {
   const { limit: _limit, ...rest } = options ?? {};
   return rest;
+}
+
+/** Options of `mb.entries.content`. */
+export interface EntryContentOptions extends RequestOptions {
+  readonly version?: string;
+  /** An earlier moment, however old: the version the Entry had then. Not with `version`. */
+  readonly asOf?: string | Date;
 }
 
 export class EntriesResource {
@@ -179,20 +187,37 @@ export class EntriesResource {
     );
   }
 
-  /** Same views as `mb.files.read`, by id. The default raw view is on `mb.raw.entriesContent`. */
+  /**
+   * Same views as `mb.files.read`, by id. The default raw view is on `mb.raw.entriesContent`. With `view: "text"`,
+   * `offset` and `maxChars` read a window of a long text: one that does not reach the end has
+   * `content_window.truncated` and a `content_window.next_offset`. `maxChars` is 1 to 100,000 (16,000 when only
+   * `offset` is given).
+   */
   async content(
     entry: EntryRef,
-    options: RequestOptions & {
-      readonly view: "text" | "table" | "recognized";
-      readonly version?: string;
-      /** An earlier moment, however old: the version the Entry had then. Not with `version`. */
-      readonly asOf?: string | Date;
-    },
+    options: EntryContentOptions & TextWindowOptions & { readonly view: "text" },
+  ): Promise<EntryContent>;
+  async content(
+    entry: EntryRef,
+    options: EntryContentOptions & { readonly view: "text" | "table" | "recognized" },
+  ): Promise<EntryContent>;
+  async content(
+    entry: EntryRef,
+    options: EntryContentOptions & TextWindowOptions & { readonly view: "text" | "table" | "recognized" },
   ): Promise<EntryContent> {
     const entry_id = await entryIdOf(this.context, entry, options);
-    const { view, version, asOf, ...rest } = options;
+    const { view, version, asOf, offset, maxChars, ...rest } = options;
     const response = await this.context.ops.entriesContent(
-      { pathParams: { entry_id }, query: defined({ view, version, as_of: asOf instanceof Date ? asOf.toISOString() : asOf }) },
+      {
+        pathParams: { entry_id },
+        query: defined({
+          view,
+          version,
+          as_of: asOf instanceof Date ? asOf.toISOString() : asOf,
+          offset,
+          max_chars: maxChars,
+        }),
+      },
       rest,
     );
     return JSON.parse(new TextDecoder().decode(await response.bytes())) as EntryContent;
@@ -507,7 +532,9 @@ export function createTree(context: ClientContext): TreeResource {
     snapshot: async (path?: string, options?: TreeListOptions) => {
       const first = await pageOf(path, options);
       const nodes = [...first.data];
+      const seen = new Set<string>();
       for (let cursor = first.next_cursor; cursor !== undefined; ) {
+        recordCursor(seen, cursor);
         const page = await pageOf(path, options, cursor);
         nodes.push(...page.data);
         cursor = page.next_cursor;
@@ -1199,6 +1226,7 @@ export interface UsageResource {
 export function createUsage(context: ClientContext): UsageResource {
   const summary = async (options?: RequestOptions): Promise<UsageSummary> => {
     const data: SpaceUsageFigure[] = [];
+    const seen = new Set<string>();
     let totals: UsageFigure[] | undefined;
     let cursor: string | undefined;
     do {
@@ -1206,6 +1234,7 @@ export function createUsage(context: ClientContext): UsageResource {
       data.push(...page.data);
       totals ??= page.tenant_totals;
       cursor = page.next_cursor;
+      recordCursor(seen, cursor);
     } while (cursor !== undefined);
     return totals === undefined ? { data } : { data, tenant_totals: totals };
   };

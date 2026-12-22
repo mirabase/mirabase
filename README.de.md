@@ -2,6 +2,8 @@
 
 **Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten: alles, was du brauchst, um deinen Agenten besseren Kontext zu geben.** Sein Context Compiler macht aus versionierten Dateien, durchsuchbarem Wissen und Langzeitgedächtnis pro Aufgabe ein Kontextpaket mit Quellenangaben, innerhalb eines Token-Budgets und stimmig über dein ganzes Agenten-Netzwerk. Claude Code, Codex, Cursor und jeder andere MCP-Client teilen sich einen Space, und Anwendungen erreichen ihn über die REST-API oder die SDKs für TypeScript, Python und Go, jeder mit eigenen Berechtigungen. Mirabase steht unter Apache-2.0: Betreibe es selbst oder nutze [Mirabase Cloud](https://mirabase.io), das dieselbe Engine und dieselbe API ausführt.
 
+Claude Code verschiebt in `launch.md` den Veröffentlichungstermin von Freitag auf Montag. Sobald Mirabase die Änderung indexiert hat, fragst du Codex in einem neuen Chat nach dem Termin. Codex kann **Montag** nennen und die genaue Dateiversion als Quelle angeben, ohne den bisherigen Chat zu kennen. [Probiere die Übergabe mit Docker Compose aus](docs/mcp.md#pick-up-the-starter-demo).
+
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Frohe Weihnachten von Mirabase" width="360"></a></p>
 
 **82% weniger Eingabe-Tokens, 96% der Genauigkeit des vollständigen Kontexts.** Bei 1.540 nicht-adversarialen [LoCoMo](#benchmarks)-Fragen, beantwortet von Claude Haiku, brauchten die Kontextpakete von Mirabase 82% weniger Eingabe-Tokens pro Frage (5.510 statt 31.299) und hielten 96% der Genauigkeit des vollständigen Kontexts (82,92% gegenüber 86,10%). Auf einem zurückgehaltenen synthetischen Projekt-Fragensatz beantworteten die Kontextpakete von Mirabase alle 22 von 22 Fragen mit insgesamt 8.829 Tokens, während die Suche nach den 20 besten Passagen 18 von 22 mit 18.856 beantwortete. Im EverOS-Evaluierungs-Framework erreichte Mirabase auf 1.540 LoCoMo-Fragen mit demselben Antwortmodell für jedes System (gpt-4.1-mini) 82,21% und lag damit über den 80,76% für MemOS und den 64,20% für Mem0, die das EverMemOS-Paper (arXiv 2601.02163, Tabelle 1) angibt.
@@ -124,9 +126,25 @@ Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten unter der Apache-2.0
 - **Langzeitgedächtnis.** Jede aus Dateien und Gesprächen extrahierte Erinnerung nennt ihre Quellversion und ihren Quellsatz und folgt der Datei, wenn sie sich ändert; überholte Fakten bleiben in der Historie. Auch Erinnerungen, die du direkt schreibst, können Quellen mitführen.
 - **Context Compiler.** Ein Aufruf liefert die belegten Passagen und Erinnerungen, die eine Aufgabe braucht, innerhalb ihres Token-Budgets: bei 1.540 LoCoMo-Fragen 82% weniger Eingabe-Tokens als der vollständige Kontext, bei 96% seiner Genauigkeit ([Benchmarks](#benchmarks)).
 
-**Wie schneidet Mirabase im Vergleich zu anderen Gedächtnissystemen ab?** Bei den sieben Datei- und Gedächtnisfähigkeiten, die [mirabase.io/compare](https://mirabase.io/compare) anhand der öffentlichen Dokumentation jedes Anbieters prüft, unterstützt Mirabase alle sieben; Hindsight unterstützt drei, Zep zwei, Letta eine und Mem0 keine ([Häufige Fragen](#faq)).
+**Wie schneidet Mirabase im Vergleich zu anderen Gedächtnissystemen ab?** Bei den sieben Datei- und Gedächtnisfähigkeiten, die [mirabase.io/compare](https://mirabase.io/compare) anhand der öffentlichen Dokumentation jedes Anbieters prüft, unterstützt Mirabase alle sieben; die Dokumentation von OpenViking beschreibt vier vollständig, die von Hindsight drei, die von Zep zwei, die von Letta eine und die von Mem0 keine ([Häufige Fragen](#faq)).
 
 <img alt="Film: Zwischen 'Memory and' und 'for agents.' erscheinen nacheinander in Blau files, versions, branches, permissions, Spaces und knowledge; am Ende bleibt more stehen. Danach leuchtet das Architekturdiagramm unter vier Überschriften Teil für Teil auf: Files first (Dateisystem), Indexed history (Wissensbasis), Cited memory (Langzeitgedächtnis) und Compiled to fit (Context Compiler). Ein Pfeil führt vom Compiler zurück zu 'Your agent or app': Der Compiler liefert pro Aufgabe ein Kontextpaket innerhalb eines Token-Budgets und gibt für jeden Eintrag die Quelle an. Zum Schluss erscheinen 'Optimal context for your agents.' und mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
+
+<a id="which-tools-does-mirabase-work-with"></a>
+## Mit welchen Tools funktioniert Mirabase?
+
+Mirabase lässt sich an die Agenten, Chat-Apps, Arbeitsumgebungen und Frameworks anbinden, die du schon nutzt. Jedes davon verbindet sich über MCP, die CLI oder ein SDK-Paket, und alle können mit demselben Space aus Dateien, Wissen und Gedächtnis arbeiten.
+
+| Tool | Was Mirabase leistet | Einrichtung |
+| --- | --- | --- |
+| Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness | Gibt jedem verbundenen Agenten MCP-Tools für Dateien, Suche, Gedächtnis und Kontextpakete | `npx @mirabase/mcp install` ([alle Clients](docs/mcp.md#all-clients-on-this-machine)) |
+| Gemini CLI, goose | Gibt dem Agenten MCP-Tools für Dateien, Suche, Gedächtnis und Kontextpakete | Konfiguration einfügen: [Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
+| Claude, ChatGPT | Holt deinen Space aus Mirabase Cloud über einen Connector, bei dem du dich anmeldest, in den Chat | `https://api.mirabase.io/mcp` als Connector hinzufügen ([gehostete Chat-Apps](docs/mcp.md#hosted-chat-apps)) |
+| Orca | Gibt den Agenten, die Orca auf einem Host ausführt, einen gemeinsamen Mirabase-Server | Custom server mit der `/mcp`-Adresse und einem `Authorization`-Header ([Orca](docs/mcp.md#orca)) |
+| Multica | Verbindet jeden Multica-Agenten mit einem eigenen Schlüssel, sodass seine Schreibvorgänge seinen eigenen Namen tragen | Der MCP-Tab des Agenten ([Multica](docs/mcp.md#multica)) |
+| Obsidian | Importiert die Notizen, Anhänge und Canvases deines Vaults als versionierte Dateien, die Agenten durchsuchen | `mirabase sync <vault> --space <id> --once`, dann den ausgegebenen Branch zusammenführen ([Obsidian](docs/sdks.md#import-an-obsidian-vault)) |
+| Claude Code und Codex über mehrere Git-Worktrees | Koordiniert parallele Sitzungen mit Übergaben, Bearbeitungs-Leases und einem Schlüssel pro Rolle | `/mirabase:team-init` in Claude Code, dann `/mirabase:team-assign` für jeden weiteren Worktree, mit `--codex` für Codex ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)) |
+| LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, Mastra, CrewAI, Vercel AI SDK | Ergänzt je nach Framework Mirabase-Tools, Retriever oder Memory-Stores | Pakete auf npm und PyPI ([Integrationen](integrations/README.md#integrations)) |
 
 ## Schnellstart
 
@@ -182,21 +200,27 @@ Führe es erneut aus, sobald die Quelle gewachsen ist: Neue Erinnerungen und Nac
 Öffne deinen Coding-Agenten in einem leeren Verzeichnis und füge diesen Prompt ein. Jeder Agent, der Shell-Befehle ausführen kann, eignet sich: Claude Code, Codex, Cursor, Gemini CLI und andere.
 
 ```text
-Führe git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git aus,
-wechsle in das neue Verzeichnis mirabase und
-lies AGENTS.md. Richte Mirabase auf diesem Rechner so ein, wie im Abschnitt
-"If you were asked to set Mirabase up for someone" beschrieben: Prüfe die Voraussetzungen,
-starte den Starter-Stack mit Docker Compose, führe die Demo aus und lade API-URL und
-Schlüssel.
-Frage mich danach, welchen MCP-Client ich verwende und ob der Agent nur lesen oder auch
-schreiben darf. Erstelle gemäß docs/mcp.md einen eigenen API-Schlüssel mit diesem Zugriff
-für den Standard-Space und verbinde meinen Client damit mit dem lokalen MCP-Server.
-Installiere für diesen Client auch die offiziellen Skills aus mirabase/skills, sofern ich
-nicht nur die Tools verlange; schalte bei einem Nur-Lese-Schlüssel das Speichern der
-Gespräche aus. Prüfe danach, ob der Client den Server auflistet.
-Schreibe niemals den Root-Schlüssel in eine Client-Konfiguration und gib Schlüssel nicht
-vollständig aus.
-Erkläre jeden Schritt; wenn ein Befehl fehlschlägt, halte an und erkläre, warum.
+git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+Wechsle in das Verzeichnis mirabase. Folge den ersten beiden Schritten im Abschnitt
+„If you were asked to set Mirabase up for someone“ in AGENTS.md. Prüfe die Voraussetzungen,
+starte den Starter-Stack mit Docker Compose und führe die Demo aus. Notiere die Versions-ID
+nach der Änderung. Überspringe den Export des Root-Schlüssels.
+Frage mich nach meinem MCP-Client und ob ich die Demo fortsetzen oder ein Projekt beginnen will.
+Führe für die Demo diese Befehle aus und verwende diese Schlüsseldatei anstelle von agent.env:
+./scripts/self-host.sh agent --starter --read-only --space ext:starter-demo --name demo-reader
+. ~/.config/mirabase/agent-demo-reader.env
+Frage mich bei einem eigenen Projekt nach Schreibrechten. Erzeuge mit
+./scripts/self-host.sh agent --starter einen eigenen Schlüssel für den Space default.
+Füge für reinen Lesezugriff --read-only hinzu. Lade den Schlüssel mit . ~/.config/mirabase/agent.env
+Verbinde den Client wie in docs/mcp.md beschrieben mit dem gewählten Schlüssel mit dem lokalen
+MCP-Server. Installiere die offiziellen Skills aus mirabase/skills, sofern ich nicht nur die
+Tools möchte. Schalte bei reinem Lesezugriff das Speichern von Gesprächen aus. Prüfe, ob der
+Client den Server auflistet. Erkläre, wie ich den Client mit der gewählten Schlüsseldatei neu
+starte. Gib mir für die Demo diesen Aufruf von mira.context für einen neuen Chat:
+{"task":"When do we ship the Quokka release?","space_ids":["ext:starter-demo"],"tier":"fast","render":"json","budget_tokens":2000}
+Prüfe den Termin, nenne /demo/launch.md als Quelle, vergleiche version_id mit der Versions-ID
+nach der Änderung und zeige tokens_used an. Speichere den Root-Schlüssel nie im Client und
+gib Schlüssel nie vollständig aus. Erkläre jeden Schritt. Halte bei Fehlern an und nenne den Grund.
 ```
 
 Der Agent erstellt für deinen MCP-Client einen eigenen Schlüssel mit genau dem Zugriff, den du gewählt hast. Starte den Client neu oder beginne eine neue Sitzung, um Mirabase zu laden.
@@ -276,6 +300,8 @@ Die Clients funktionieren mit einer selbst gehosteten Engine und mit Mirabase Cl
 | Mirabase Cloud MCP | `npx @mirabase/mcp install` | Node.js 22+. Fragt, welche Agenten verbunden werden sollen und ob sie sich per OAuth anmelden oder einen API-Schlüssel verwenden ([Details](docs/mcp.md#all-clients-on-this-machine)) |
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`, für deine eigene Engine zusätzlich `MIRABASE_API_URL` ([Im Code verwenden](#im-code-verwenden)) |
 | CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS oder Linux; `MIRABASE_API_KEY`, für deine eigene Engine zusätzlich `MIRABASE_API_URL` ([CLI](docs/sdks.md#cli)) |
+
+**Eine Seite pro Agent** (auf Englisch), mit den Schritten, einer Prüfung und den häufigen Fehlern: [Claude Code](docs/integrations/claude-code.md) · [Codex](docs/integrations/codex.md) · [Cursor](docs/integrations/cursor.md) · [VS Code](docs/integrations/vscode.md) · [Windsurf](docs/integrations/windsurf.md) · [Claude Desktop](docs/integrations/claude-desktop.md) · [Gemini CLI](docs/integrations/gemini-cli.md) · [DeepSeek Harness](docs/integrations/deepseek-harness.md).
 
 Um Dateien, Versionen und Erinnerungen im Browser anzusehen, installiere die CLI und führe `./scripts/self-host.sh console` im Checkout eines Stacks für einen Rechner aus (`--starter` für den Starter), oder `mirabase web --open` in der Shell, in die du API-Adresse und Schlüssel geladen hast ([die Konsole](docs/sdks.md#the-console)).
 
@@ -427,6 +453,7 @@ Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit 
 ## Inhalt
 
 - **Loslegen**
+  - [Mit deinen Tools nutzen](#which-tools-does-mirabase-work-with)
   - [Schnellstart](#schnellstart)
     - [Von einem anderen Gedächtnissystem migrieren](#migrate)
     - [Vom Agenten einrichten lassen](#vom-agenten-einrichten-lassen)
@@ -745,17 +772,20 @@ Alle drei liefen im Evaluations-Framework EverOS mit demselben Antwortmodell, gp
 <a id="faq"></a>
 ## Häufige Fragen
 
-### Worin unterscheidet sich Mirabase von Mem0, Zep, Letta und Hindsight?
+### Worin unterscheidet sich Mirabase von Mem0, Zep, Letta, Hindsight und OpenViking?
 
-Mirabase bewahrt neben der Erinnerung auch die Quelle: Eine Apache-2.0-Engine enthält versionierte Dateien, eine Wissensbasis, ein Langzeitgedächtnis und den Context Compiler, sodass jede extrahierte Erinnerung die Dateiversion und den Satz nennt, aus dem sie stammt, und der Datei folgt, wenn sie sich ändert. Der [Vergleich auf mirabase.io/compare](https://mirabase.io/compare) prüft sieben Datei- und Gedächtnisfähigkeiten anhand der öffentlichen Dokumentation jedes Anbieters (Stand 2026-11-26): pfadbasierter Dateizugriff, Versionsverlauf und Rollback, Herkunft von Erinnerungen, Herkunft auf Versions- und Passagenebene, Weitergabe von Quelländerungen, Vergessen mit Rückgängig-Funktion und eingegrenzte Berechtigungen. Mirabase unterstützt alle sieben; kein anderes System im Vergleich unterstützt mehr als drei.
+Mirabase bewahrt neben der Erinnerung auch die Quelle: Eine Apache-2.0-Engine enthält versionierte Dateien, eine Wissensbasis, ein Langzeitgedächtnis und den Context Compiler, sodass jede extrahierte Erinnerung die Dateiversion und den Satz nennt, aus dem sie stammt, und der Datei folgt, wenn sie sich ändert. Der [Vergleich auf mirabase.io/compare](https://mirabase.io/compare) prüft sieben Datei- und Gedächtnisfähigkeiten anhand der öffentlichen Dokumentation jedes Anbieters (Stand 2026-11-26): pfadbasierter Dateizugriff, Versionsverlauf und Rollback, Herkunft von Erinnerungen, Herkunft auf Versions- und Passagenebene, Weitergabe von Quelländerungen, Vergessen mit Rückgängig-Funktion und eingegrenzte Berechtigungen. Mirabase unterstützt alle sieben; bei keinem anderen System im Vergleich sind mehr als vier vollständig dokumentiert (OpenViking geprüft am 2026-12-22).
 
-| System | Unterstützte Fähigkeiten | Im direkten Vergleich |
+| System | Vollständig dokumentierte Fähigkeiten | Im direkten Vergleich |
 | --- | --- | --- |
 | **Mirabase** | **7 / 7** | [Gesamter Vergleich](https://mirabase.io/compare) |
+| OpenViking | 4 / 7 | [Mirabase und OpenViking](https://mirabase.io/compare/openviking) |
 | Hindsight | 3 / 7 | [Mirabase und Hindsight](https://mirabase.io/compare/hindsight) |
 | Zep | 2 / 7 | [Mirabase und Zep](https://mirabase.io/compare/zep) |
 | Letta | 1 / 7 | [Mirabase und Letta](https://mirabase.io/compare/letta) |
 | Mem0 | 0 / 7 | [Mirabase und Mem0](https://mirabase.io/compare/mem0) |
+
+Lizenzen und was jedes Open-Source-System speichert: [docs/comparison.md](docs/comparison.md) (auf Englisch).
 
 ### Kann ich meine Daten aus Mem0, Zep, Letta, Hindsight oder einem anderen Gedächtnissystem mitbringen?
 
@@ -779,7 +809,7 @@ Mirabase ist die quelloffene Engine; Mirabase Cloud ist der gehostete Dienst unt
 
 ### Welche Agenten und Frameworks funktionieren mit Mirabase?
 
-Jeder MCP-Client und jeder HTTP-Client. `npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop und DeepSeek Harness; dazu kommen SDKs für TypeScript, Python und Go sowie Integrationen für LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, das OpenAI Agents SDK und das Vercel AI SDK ([Integrationen](#integrationen)).
+Jeder MCP-Client und jeder HTTP-Client. `npx @mirabase/mcp install` schreibt die Konfiguration für Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop und DeepSeek Harness; dazu kommen SDKs für TypeScript, Python und Go sowie Integrationen für LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, das OpenAI Agents SDK und das Vercel AI SDK ([Integrationen](#integrationen)). · [Mit deinen Tools nutzen](#which-tools-does-mirabase-work-with)
 
 Weitere Antworten: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
 
@@ -916,6 +946,8 @@ Der [Engineering-Überblick](https://mirabase.io/roadmap/overview) ordnet jede K
 </details>
 
 ## Mitwirken
+
+Jeder kann ein Issue eröffnen, ohne vorher zu fragen: [einen Fehler melden](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml), [eine Funktion vorschlagen](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml), [um die Anbindung eines Tools bitten](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml), [einen Anwendungsfall teilen](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), [auf unklare Dokumentation hinweisen](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml) oder [ein Issue ohne Vorlage eröffnen](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE).
 
 Pull Requests sind willkommen: Beginne mit [CONTRIBUTING.md](CONTRIBUTING.md).
 

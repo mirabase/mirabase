@@ -164,17 +164,26 @@ export function summarize(plan: Plan): Summary {
   };
 }
 
+export interface BlockPathOptions {
+  /** What the user can do about it; ends the message. */
+  readonly remedy?: string | undefined;
+  /** Also refuse two different source files with the same text: each source file must keep a path of its own. */
+  readonly strict?: boolean | undefined;
+}
+
 /** A file write replaces the current contents even if the two writes have different idempotency keys. */
-export function checkBlockPaths(items: readonly PlanItem[]): void {
-  const files = new Map<string, string>();
+export function checkBlockPaths(items: readonly PlanItem[], options: BlockPathOptions = {}): void {
+  const files = new Map<string, { text: string; sourceId: string | undefined }>();
   for (const item of items) {
     if (item.type !== "file") continue;
     const key = pathKey(item.path);
     const previous = files.get(key);
-    if (previous !== undefined && previous !== item.text) {
-      throw new Error(`Two items would write different contents to the same file (${item.path}). Rename an agent or block label in a copy of the export.`);
+    if (previous !== undefined && (options.strict === true ? previous.sourceId !== item.sourceId : previous.text !== item.text)) {
+      const sources = previous.sourceId !== undefined && item.sourceId !== undefined ? `: ${previous.sourceId} and ${item.sourceId}` : "";
+      const same = options.strict === true ? "" : "different contents ";
+      throw new Error(`Two items would write ${same}to the same file (${item.path}${sources}). ${options.remedy ?? "Rename an agent or block label in a copy of the export."}`);
     }
-    files.set(key, item.text);
+    files.set(key, { text: item.text, sourceId: item.sourceId });
   }
 }
 
@@ -301,9 +310,9 @@ export function provenance(item: PlanItem, source: Source | string): Record<stri
   return out;
 }
 
-/** The idempotency key of one write: a changed item, or the tail of a grown conversation, gets its own. */
-export function idempotencyKeyOf(source: string, key: string, digest: string, start?: number): string {
-  const parts = [key, digest, ...(start === undefined ? [] : [String(start)])];
+/** The idempotency key of one write, including the previous digest for a changed item and the start of a conversation tail. */
+export function idempotencyKeyOf(source: string, key: string, digest: string, start?: number, previousDigest?: string): string {
+  const parts = [key, digest, ...(start === undefined ? [] : [String(start)]), ...(previousDigest === undefined ? [] : ["previous", previousDigest])];
   return `migrate-${source}-${createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 40)}`;
 }
 
@@ -527,8 +536,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     ...(item.sourceId === undefined ? {} : { sid: item.sourceId }),
   });
 
-  const writeMemory = async (item: PlanItem & { type: "memory" }, destination: Destination, record: StateRecord | undefined, correcting: boolean): Promise<void> => {
-    const idempotencyKey = idempotencyKeyOf(plan.source, item.key, item.digest);
+  const writeMemory = async (item: PlanItem & { type: "memory" }, destination: Destination, record: StateRecord | undefined, correcting: boolean, idempotencyKey: string): Promise<void> => {
     const memories = destination.target.memories;
     const result =
       correcting && record?.id !== undefined && memories.correct !== undefined
@@ -575,6 +583,8 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     }
     const state = ledger.has(item);
     const record = ledger.recordOf(item);
+    // A revert must not replay the original write, but retrying the same change must keep its key.
+    const keyFor = (start?: number) => idempotencyKeyOf(plan.source, item.key, item.digest, start, state === "changed" ? record?.d : undefined);
     const destination = destinationOf(item.owner);
     let counted: "written" | "updated" | "done" | "left" = "written";
     try {
@@ -590,7 +600,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
         const correcting = !shrank && state === "changed" && record?.id !== undefined && destination.target.memories.correct !== undefined;
         if (state === "changed" && !correcting && !shrank) changedWithoutId += 1;
         counted = correcting || shrank ? "updated" : "written";
-        await writeMemory(item, destination, record, correcting);
+        await writeMemory(item, destination, record, correcting, keyFor());
         if (shrank) {
           shrankIntoMemory += 1;
           const remove = destination.target.entries.delete;
@@ -619,7 +629,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
                 redact_secrets: redact,
                 ...(item.occurredAt === undefined ? {} : { occurred_at: item.occurredAt }),
               },
-              { idempotencyKey: idempotencyKeyOf(plan.source, item.key, item.digest) },
+              { idempotencyKey: keyFor() },
             ),
           );
           const entry = entryIdOf(result);
@@ -662,7 +672,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
                 sessionId: item.sessionId,
                 metadata: provenance(item, plan.source),
                 redactSecrets: redact,
-                idempotencyKey: idempotencyKeyOf(plan.source, item.key, item.digest, start),
+                idempotencyKey: keyFor(start),
                 ...(item.title === undefined ? {} : { title: item.title }),
               },
             ),
@@ -674,7 +684,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
       } else {
         const result = await run.attempt(() =>
           destination.target.files.write(item.path, item.text, {
-            idempotencyKey: idempotencyKeyOf(plan.source, item.key, item.digest),
+            idempotencyKey: keyFor(),
             metadata: provenance(item, plan.source),
             ...(item.occurredAt === undefined ? {} : { occurredAt: item.occurredAt }),
           }),
@@ -811,16 +821,47 @@ export interface UndoReport {
   readonly stopped?: string;
 }
 
-/** What undo would do with the records of a state file. */
+/** The memory or Entry a record names in Mirabase (ids are unique across Spaces), or undefined when it names none. */
+function undoTarget(record: StateRecord): string | undefined {
+  if (record.t === "memory") return record.id === undefined ? undefined : `memory\u0000${record.id}`;
+  return record.e === undefined ? undefined : `entry\u0000${record.e}`;
+}
+
+/** The records of a state file by the memory or Entry they name, in file order. */
+function byTarget(records: Iterable<StateRecord>): { groups: Map<string, StateRecord[]>; unnamed: StateRecord[] } {
+  const groups = new Map<string, StateRecord[]>();
+  const unnamed: StateRecord[] = [];
+  for (const record of records) {
+    const target = undoTarget(record);
+    if (target === undefined) unnamed.push(record);
+    else {
+      const group = groups.get(target);
+      if (group === undefined) groups.set(target, [record]);
+      else group.push(record);
+    }
+  }
+  return { groups, unnamed };
+}
+
+/**
+ * What undo would do with the records of a state file: each memory and Entry once, even when several records name it
+ * (a file written under both `generic` and `markdown` keeps a record under each). A memory is left alone only when
+ * every record of it says it existed before the import. A caller that carries out the plan itself must mark as undone
+ * every record that names the same memory or Entry id, as {@link undoImport} does, or the next undo tries it again.
+ */
 export function undoPlan(records: Iterable<StateRecord>): { memories: StateRecord[]; entries: StateRecord[]; preexisting: number } {
   const memories: StateRecord[] = [];
   const entries: StateRecord[] = [];
-  let preexisting = 0;
-  for (const record of records) {
-    if (record.t === "memory") {
-      if (record.pre === 1) preexisting += 1;
-      else if (record.id !== undefined) memories.push(record);
-    } else if (record.e !== undefined) entries.push(record);
+  const { groups, unnamed } = byTarget(records);
+  let preexisting = unnamed.filter((record) => record.t === "memory" && record.pre === 1).length;
+  for (const group of groups.values()) {
+    const first = group[0] as StateRecord;
+    if (first.t !== "memory") entries.push(first);
+    else {
+      const ours = group.find((record) => record.pre !== 1);
+      if (ours === undefined) preexisting += 1;
+      else memories.push(ours);
+    }
   }
   return { memories, entries, preexisting };
 }
@@ -834,7 +875,10 @@ export async function undoImport(
   records: Iterable<StateRecord>,
   options: Pick<ApplyOptions, "sleep" | "apiOrigin" | "onWait" | "signal"> & { onUndone: (key: string) => void },
 ): Promise<UndoReport> {
-  const { memories, entries, preexisting } = undoPlan(records);
+  const all = [...records];
+  const { memories, entries, preexisting } = undoPlan(all);
+  // Every record that names the same memory or Entry is marked undone with it.
+  const { groups } = byTarget(all);
   const run = runner(options);
   let forgotten = 0;
   let deleted = 0;
@@ -871,6 +915,8 @@ export async function undoImport(
     }
     if (record.t === "memory") forgotten += 1;
     else deleted += 1;
+    // The record undo acted on goes last: if the run stops in between, the next undo still finds it.
+    for (const named of groups.get(undoTarget(record) as string) ?? []) if (named !== record) options.onUndone(named.k);
     options.onUndone(record.k);
   }
   return { forgotten, deleted, keptPreexisting: preexisting, failed };

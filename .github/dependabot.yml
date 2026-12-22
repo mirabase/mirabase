@@ -1,8 +1,9 @@
 # Dependency update proposals, once a week on Monday at 03:00 (Asia/Shanghai), one grouped pull request per ecosystem
 # for minor and patch versions. A new major version gets a pull request of its own.
 #
-# Cooldown: Dependabot proposes a version only once it has been published for 3 days (14 for a new major), so a release
-# that is pulled or compromised within days of publication is not proposed.
+# Cooldown: Dependabot proposes a version only once it has been published for 3 days (14 for a new major of an npm, uv or
+# Go package), so a release that is pulled or compromised within days of publication is not proposed. The github-actions,
+# docker and docker-compose ecosystems do not accept `semver-major-days`: with it, Dependabot rejects the whole file.
 #
 # Merging: every pull request runs the required checks of CI. .github/workflows/dependabot-auto-merge.yml approves and
 # turns on auto-merge for patch updates only (by the highest update in the pull request, as reported by
@@ -32,7 +33,6 @@ updates:
       timezone: Asia/Shanghai
     cooldown:
       default-days: 3
-      semver-major-days: 14
     open-pull-requests-limit: 5
     groups:
       actions:
@@ -88,10 +88,10 @@ updates:
       prefix: ci
     labels: ["type/chore"]
 
-  # The Python integrations, published to PyPI with every release, and the two Python examples: one uv project and
-  # lockfile each.
+  # The Python integrations and the two Python examples use one uv project and lockfile each.
   - package-ecosystem: uv
     directories:
+      - /integrations/dify
       - /integrations/python/crewai
       - /integrations/python/google-adk
       - /integrations/python/langchain
@@ -137,10 +137,11 @@ updates:
     labels: ["type/chore"]
 
   # The base images of the engine image (by tag and digest; Dependabot keeps the tag's variant suffix, such as
-  # -alpine3.23, and moves the digest with it). The build stage and the runtime stage run the same Node version
+  # -alpine3.24, and moves the digest with it). The build stage and the runtime stage run the same Node version
   # (scripts/quality/node-security-pin.mjs checks), so both are in one group. Node stays on its 24 line (package.json
-  # `engines`). The all-in-one image's base is the engine image of the same release, which
-  # scripts/publish/pin-image.sh moves.
+  # `engines`). Alpine stays on its release line (only the digest moves): every apk pin moves with the release, by hand,
+  # and the engine's Dockerfile says why it is not the newest one. The all-in-one image's base is the engine image of the
+  # same release, which scripts/publish/pin-image.sh moves.
   - package-ecosystem: docker
     directories: [/apps/mirabase-engine, /deploy/all-in-one]
     schedule:
@@ -150,7 +151,6 @@ updates:
       timezone: Asia/Shanghai
     cooldown:
       default-days: 3
-      semver-major-days: 14
     open-pull-requests-limit: 2
     groups:
       base-images:
@@ -158,6 +158,8 @@ updates:
     ignore:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
+      - dependency-name: alpine
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: ghcr.io/mirabase/mirabase-engine
     commit-message:
       prefix: build
@@ -174,7 +176,6 @@ updates:
       timezone: Asia/Shanghai
     cooldown:
       default-days: 3
-      semver-major-days: 14
     open-pull-requests-limit: 1
     groups:
       compose-images:

@@ -2,6 +2,8 @@
 
 **Mirabase는 AI 에이전트를 위한 오픈 소스 컨텍스트 시스템입니다. 에이전트에게 더 나은 컨텍스트를 제공하는 데 필요한 모든 것을 갖추고 있습니다.** Context Compiler는 버전 관리되는 파일, 검색 가능한 지식, 장기 메모리를 작업마다 출처가 달린 컨텍스트 팩 하나로 토큰 예산 안에서 만들고, 에이전트 네트워크 전체에서 일관되게 유지합니다. Claude Code, Codex, Cursor 등의 MCP 클라이언트는 하나의 Space를 공유하고, 애플리케이션은 REST API나 TypeScript, Python, Go SDK로 접근하며, 각자 자신의 권한을 가집니다. Mirabase는 Apache-2.0 라이선스입니다. 직접 호스팅하거나, 같은 엔진과 API로 운영되는 [Mirabase Cloud](https://mirabase.io)를 사용할 수 있습니다.
 
+Claude Code가 `launch.md`에서 출시일을 금요일에서 월요일로 변경합니다. Mirabase가 변경 사항을 색인한 뒤 새 채팅에서 Codex에 출시일을 물어보세요. Codex는 이전 대화를 읽지 않고도 **월요일**이라고 답하고 근거가 된 파일 버전을 제시할 수 있습니다. [Docker Compose로 인수인계 체험하기](docs/mcp.md#pick-up-the-starter-demo).
+
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Mirabase가 전하는 메리 크리스마스" width="360"></a></p>
 
 **입력 토큰 82% 절감, 전체 컨텍스트 정확도의 96%.** Claude Haiku가 답변한 [LoCoMo](#벤치마크)의 비적대적 질문 1,540개에서 Mirabase 컨텍스트 팩은 질문당 입력 토큰을 82% 줄였고(31,299개 대신 5,510개), 전체 컨텍스트 정확도의 96%를 유지했습니다(86.10% 대비 82.92%). 합성 프로젝트 홀드아웃 질문 세트에서는 Mirabase 컨텍스트 팩이 총 8,829 토큰으로 22문항을 모두 맞혔고, 상위 20개 구절 검색은 18,856 토큰으로 22문항 중 18문항을 맞혔습니다. EverOS 평가 프레임워크의 LoCoMo 1,540문항에서 모든 시스템에 같은 답변 모델(gpt-4.1-mini)을 사용했을 때 Mirabase는 82.21%를 기록해, EverMemOS 논문(arXiv 2601.02163, 표 1)이 보고한 MemOS 80.76%와 Mem0 64.20%를 앞섰습니다.
@@ -124,9 +126,25 @@ Mirabase는 Apache-2.0 라이선스로 공개된, AI 에이전트를 위한 오�
 - **장기 메모리.** 파일과 대화에서 추출한 각 메모리는 출처 버전과 문장을 인용하고 파일이 바뀌면 그에 맞춰 바뀝니다. 대체된 사실은 기록에 남습니다. 직접 쓰는 메모리에도 출처를 붙일 수 있습니다.
 - **Context Compiler.** 한 번의 호출로 작업에 필요한 출처가 달린 구절과 메모리를 토큰 예산 안에서 돌려줍니다. LoCoMo 질문 1,540개에서 전체 컨텍스트보다 입력 토큰이 82% 적었고, 정확도는 그 96%였습니다([벤치마크](#벤치마크)).
 
-**Mirabase는 다른 메모리 시스템과 비교해 어떤가요?** [mirabase.io/compare](https://mirabase.io/compare)가 각 벤더의 공개 문서와 대조해 확인하는 파일과 메모리 기능 일곱 가지 가운데 Mirabase는 일곱 가지를 모두 지원합니다. Hindsight는 세 가지, Zep은 두 가지, Letta는 한 가지를 지원하고 Mem0은 지원하는 항목이 없습니다([자주 묻는 질문](#faq)).
+**Mirabase는 다른 메모리 시스템과 비교해 어떤가요?** [mirabase.io/compare](https://mirabase.io/compare)가 각 벤더의 공개 문서와 대조해 확인하는 파일과 메모리 기능 일곱 가지 가운데 Mirabase는 일곱 가지를 모두 지원합니다. 공개 문서에 온전히 설명된 항목은 OpenViking이 네 가지, Hindsight가 세 가지, Zep이 두 가지, Letta가 한 가지이고 Mem0은 없습니다([자주 묻는 질문](#faq)).
 
 <img alt="영상: 'Memory and'와 'for agents.' 사이의 파란색 단어가 files, versions, branches, permissions, Spaces, knowledge로 차례로 바뀌고 마지막에 more에서 멈춥니다. 이어서 네 개의 제목에 맞춰 아키텍처 다이어그램의 각 부분이 차례로 강조됩니다. Files first(파일 시스템), Indexed history(지식 베이스), Cited memory(장기 메모리), Compiled to fit(Context Compiler) 순입니다. 컴파일러에서 'Your agent or app'으로 돌아가는 화살표는 작업마다 토큰 예산 안에서 컨텍스트 팩 하나가 반환되고, 팩의 모든 항목에 출처가 표시된다는 뜻입니다. 마지막에 'Optimal context for your agents.'와 mirabase.io가 나옵니다." src="docs/assets/films/00-layers-compiler.gif" width="820">
+
+<a id="which-tools-does-mirabase-work-with"></a>
+## Mirabase는 어떤 도구와 함께 쓸 수 있나요?
+
+Mirabase는 이미 쓰고 있는 에이전트, 채팅 앱, 워크스페이스, 프레임워크에 연결됩니다. 각 도구는 MCP, CLI 또는 SDK 패키지로 연결되며, 모두 파일, 지식, 메모리가 담긴 같은 Space에서 작업할 수 있습니다.
+
+| 도구 | Mirabase가 하는 일 | 설정 |
+| --- | --- | --- |
+| Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness | 연결된 각 에이전트에 파일, 검색, 메모리, 컨텍스트 팩을 위한 MCP 도구를 제공합니다 | `npx @mirabase/mcp install` ([모든 클라이언트](docs/mcp.md#all-clients-on-this-machine)) |
+| Gemini CLI, goose | 에이전트에 파일, 검색, 메모리, 컨텍스트 팩을 위한 MCP 도구를 제공합니다 | 설정 붙여넣기: [Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
+| Claude, ChatGPT | 로그인해서 쓰는 커넥터로 Mirabase Cloud의 Space를 채팅에 가져옵니다 | `https://api.mirabase.io/mcp`를 커넥터로 추가 ([호스팅 채팅 앱](docs/mcp.md#hosted-chat-apps)) |
+| Orca | Orca가 한 호스트에서 실행하는 에이전트들에게 공유 Mirabase 서버 하나를 제공합니다 | `/mcp` 주소와 `Authorization` 헤더로 사용자 지정 서버 추가 ([Orca](docs/mcp.md#orca)) |
+| Multica | Multica 에이전트마다 자체 키로 연결해, 각 에이전트의 쓰기에 그 에이전트의 이름이 남습니다 | 에이전트의 MCP 탭 ([Multica](docs/mcp.md#multica)) |
+| Obsidian | 볼트의 노트, 첨부 파일, 캔버스를 에이전트가 검색하는 버전 관리 파일로 가져옵니다 | `mirabase sync <vault> --space <id> --once` 실행 후 출력된 브랜치를 병합 ([Obsidian](docs/sdks.md#import-an-obsidian-vault)) |
+| 여러 git worktree에서 실행하는 Claude Code와 Codex | 인계, 파일 편집 임대, 역할별 키로 병렬 세션을 조율합니다 | Claude Code에서 `/mirabase:team-init` 실행 후 다른 worktree마다 `/mirabase:team-assign` 실행, Codex는 `--codex` 추가 ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)) |
+| LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, Mastra, CrewAI, Vercel AI SDK | 프레임워크에 따라 Mirabase 도구, 리트리버 또는 메모리 스토어를 추가합니다 | npm 및 PyPI 패키지 ([연동](integrations/README.md#integrations)) |
 
 ## 빠른 시작
 
@@ -182,17 +200,25 @@ npx @mirabase/migrate mem0 memories.json --apply    # MIRABASE_API_KEY의 계정
 빈 디렉터리에서 코딩 에이전트를 열고 아래 프롬프트를 붙여 넣으세요. 셸 명령을 실행할 수 있는 에이전트라면 Claude Code, Codex, Cursor, Gemini CLI 등 무엇이든 됩니다.
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git 을 실행하고
-새로 생성된 mirabase 디렉터리로 이동한 뒤
-AGENTS.md 파일을 읽으세요. 해당 문서의 "If you were asked to set Mirabase up for someone" 섹션에
-설명된 대로 이 머신에 Mirabase를 설정하세요. 사전 요구 사항을 확인하고, Docker Compose로
-스타터 스택을 시작하고, 데모를 실행한 뒤 API URL과 키를 불러오세요.
-그다음 어떤 MCP 클라이언트를 사용하는지, 에이전트가 읽기만 할 수 있는지 쓰기도 할 수 있는지 물어보세요.
-docs/mcp.md 문서를 따라 default Space에 대해 해당 권한의 전용 API 키를 만들고, 그 키로 제 클라이언트를
-로컬 MCP 서버에 연결하세요. 제가 도구만 요청하지 않는 한 그 클라이언트에 mirabase/skills의 공식 스킬도
-설치하세요. 읽기 전용 키라면 대화 저장을 끄세요. 그다음 클라이언트의 서버 목록에 이 서버가 표시되는지 확인하세요.
-루트 키는 절대 클라이언트 설정에 넣지 말고, 키 전체를 출력하지도 마세요.
-각 단계를 설명하고, 명령이 실패하면 중단한 뒤 원인을 설명하세요.
+git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+mirabase 디렉터리로 이동하고 AGENTS.md의 "If you were asked to set Mirabase up for someone"
+섹션에서 1단계와 2단계를 따르세요. 사전 요구 사항을 확인하고 Docker Compose로 스타터 스택을 시작한 뒤
+데모를 실행하세요. 수정 후의 버전 ID를 기록하세요. 루트 키를 내보내는 단계는 건너뛰세요.
+어떤 MCP 클라이언트를 사용하는지, 데모를 이어서 할지 제 프로젝트를 시작할지 물어보세요.
+데모라면 다음 명령을 실행하고 이후에도 agent.env 대신 이 키 파일을 사용하세요.
+./scripts/self-host.sh agent --starter --read-only --space ext:starter-demo --name demo-reader
+. ~/.config/mirabase/agent-demo-reader.env
+제 프로젝트라면 쓰기를 허용할지 먼저 물어보세요. ./scripts/self-host.sh agent --starter 명령으로
+default Space 전용 키를 별도로 만들고 읽기 전용일 때는 --read-only 옵션을 추가하세요.
+. ~/.config/mirabase/agent.env 명령으로 프로젝트 키를 불러오세요.
+docs/mcp.md에 따라 선택한 키로 클라이언트를 로컬 MCP 서버에 연결하세요.
+제가 도구만 요청하지 않는 한 mirabase/skills의 공식 스킬도 설치하세요. 읽기 전용 키라면 대화 저장을 끄세요.
+클라이언트에 서버가 표시되는지 확인하고 선택한 키 파일을 불러와 클라이언트를 다시 시작하는 방법을 알려주세요.
+데모라면 새 채팅에서 mira.context를 호출할 수 있도록 다음 인수를 알려주세요.
+{"task":"When do we ship the Quokka release?","space_ids":["ext:starter-demo"],"tier":"fast","render":"json","budget_tokens":2000}
+출시일을 확인하고 /demo/launch.md를 출처로 인용하세요. version_id를 수정 후의 버전 ID와 비교하고
+tokens_used를 표시하세요. 루트 키를 클라이언트에 설정하거나 키 전체를 출력하지 마세요.
+각 단계를 설명하고 명령이 실패하면 중단한 뒤 원인을 설명하세요.
 ```
 
 에이전트가 MCP 클라이언트용으로, 선택한 접근 권한 그대로의 전용 키를 만듭니다. Mirabase를 불러오려면 클라이언트를 다시 시작하거나 새 세션을 여세요.
@@ -272,6 +298,8 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"
 | Mirabase Cloud MCP | `npx @mirabase/mcp install` | Node.js 22 이상. 어떤 에이전트를 연결할지, OAuth로 로그인할지 API 키를 사용할지 묻습니다([자세히](docs/mcp.md#all-clients-on-this-machine)) |
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([코드에서 사용하기](#코드에서-사용하기)) |
 | CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 또는 Linux, `MIRABASE_API_KEY`. 직접 운영하는 엔진에는 `MIRABASE_API_URL`도 설정([CLI](docs/sdks.md#cli)) |
+
+**에이전트별 안내 페이지**(영어)에 설정 단계, 확인 방법, 흔한 실수를 정리했습니다: [Claude Code](docs/integrations/claude-code.md) · [Codex](docs/integrations/codex.md) · [Cursor](docs/integrations/cursor.md) · [VS Code](docs/integrations/vscode.md) · [Windsurf](docs/integrations/windsurf.md) · [Claude Desktop](docs/integrations/claude-desktop.md) · [Gemini CLI](docs/integrations/gemini-cli.md) · [DeepSeek Harness](docs/integrations/deepseek-harness.md).
 
 파일, 버전, 메모리를 브라우저에서 보려면 CLI를 설치하고, 단일 머신 스택의 체크아웃에서 `./scripts/self-host.sh console`(스타터는 `--starter`)을 실행하거나, API 주소와 키를 불러온 셸에서 `mirabase web --open`을 실행하세요([콘솔](docs/sdks.md#the-console)).
 
@@ -422,6 +450,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 ## 목차
 
 - **시작하기**
+  - [내 도구와 함께 쓰기](#which-tools-does-mirabase-work-with)
   - [빠른 시작](#빠른-시작)
     - [다른 메모리 시스템에서 옮겨 오기](#migrate)
     - [에이전트에게 설정 맡기기](#에이전트에게-설정-맡기기)
@@ -741,17 +770,20 @@ EverOS 평가 프레임워크의 LoCoMo 1,540문항에서 모든 시스템에 �
 <a id="faq"></a>
 ## 자주 묻는 질문
 
-### Mirabase는 Mem0, Zep, Letta, Hindsight와 무엇이 다른가요?
+### Mirabase는 Mem0, Zep, Letta, Hindsight, OpenViking과 무엇이 다른가요?
 
-Mirabase는 메모리와 함께 그 출처도 보관합니다. 하나의 Apache-2.0 엔진에 버전 관리되는 파일, 지식 베이스, 장기 메모리, Context Compiler가 들어 있어, 추출된 각 메모리는 근거가 된 파일 버전과 문장을 인용하고 파일이 바뀌면 그에 맞춰 바뀝니다. [mirabase.io/compare의 비교](https://mirabase.io/compare)는 파일과 메모리에 관한 일곱 가지 기능을 각 벤더의 공개 문서와 대조해 확인합니다(2026-11-26 기준). 경로 기반 파일 접근, 버전 기록과 롤백, 메모리 출처, 버전과 구절 수준의 출처, 원본 변경 전파, 되돌릴 수 있는 삭제, 범위가 지정된 권한입니다. Mirabase는 일곱 가지를 모두 지원하며, 비교 대상인 다른 시스템은 많아야 세 가지를 지원합니다.
+Mirabase는 메모리와 함께 그 출처도 보관합니다. 하나의 Apache-2.0 엔진에 버전 관리되는 파일, 지식 베이스, 장기 메모리, Context Compiler가 들어 있어, 추출된 각 메모리는 근거가 된 파일 버전과 문장을 인용하고 파일이 바뀌면 그에 맞춰 바뀝니다. [mirabase.io/compare의 비교](https://mirabase.io/compare)는 파일과 메모리에 관한 일곱 가지 기능을 각 벤더의 공개 문서와 대조해 확인합니다(2026-11-26 기준). 경로 기반 파일 접근, 버전 기록과 롤백, 메모리 출처, 버전과 구절 수준의 출처, 원본 변경 전파, 되돌릴 수 있는 삭제, 범위가 지정된 권한입니다. Mirabase는 일곱 가지를 모두 지원하며, 비교 대상인 다른 시스템의 공개 문서에 온전히 설명된 항목은 많아야 네 가지입니다(OpenViking은 2026-12-22에 확인).
 
-| 시스템 | 지원하는 기능 | 일대일 비교 |
+| 시스템 | 문서에 온전히 설명된 기능 | 일대일 비교 |
 | --- | --- | --- |
 | **Mirabase** | **7 / 7** | [전체 비교](https://mirabase.io/compare) |
+| OpenViking | 4 / 7 | [Mirabase와 OpenViking](https://mirabase.io/compare/openviking) |
 | Hindsight | 3 / 7 | [Mirabase와 Hindsight](https://mirabase.io/compare/hindsight) |
 | Zep | 2 / 7 | [Mirabase와 Zep](https://mirabase.io/compare/zep) |
 | Letta | 1 / 7 | [Mirabase와 Letta](https://mirabase.io/compare/letta) |
 | Mem0 | 0 / 7 | [Mirabase와 Mem0](https://mirabase.io/compare/mem0) |
+
+각 오픈 소스 시스템의 라이선스와 저장 내용은 [docs/comparison.md](docs/comparison.md)(영어)에 있습니다.
 
 ### Mem0, Zep, Letta, Hindsight나 다른 메모리 시스템의 데이터를 가져올 수 있나요?
 
@@ -775,7 +807,7 @@ Mirabase는 오픈 소스 엔진이고, Mirabase Cloud는 같은 엔진과 API�
 
 ### 어떤 에이전트와 프레임워크에서 쓸 수 있나요?
 
-MCP 클라이언트와 HTTP 클라이언트라면 무엇이든 쓸 수 있습니다. `npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness의 설정을 작성합니다. TypeScript, Python, Go SDK와 LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, OpenAI Agents SDK, Vercel AI SDK 연동도 있습니다([연동](#연동)).
+MCP 클라이언트와 HTTP 클라이언트라면 무엇이든 쓸 수 있습니다. `npx @mirabase/mcp install`은 Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness의 설정을 작성합니다. TypeScript, Python, Go SDK와 LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, OpenAI Agents SDK, Vercel AI SDK 연동도 있습니다([연동](#연동)). · [내 도구와 함께 쓰기](#which-tools-does-mirabase-work-with)
 
 더 많은 답변: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
 
@@ -912,6 +944,8 @@ Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET
 </details>
 
 ## 기여하기
+
+누구나 미리 묻지 않고 이슈를 열 수 있습니다: [버그 제보](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml), [기능 요청](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml), [도구 연결 요청](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml), [활용 사례 공유](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), [불분명한 문서 알리기](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml), [빈 이슈 작성](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE).
 
 Pull Request를 환영합니다. [CONTRIBUTING.md](CONTRIBUTING.md)부터 읽어 주세요.
 

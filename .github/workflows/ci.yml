@@ -31,7 +31,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Biome, workspace versions, module boundaries, expiry of vulnerability-scan exceptions
+      - name: Biome, workspace versions, module boundaries
         run: pnpm lint
       - name: Quality check tests
         run: node --test scripts/quality/*.test.mjs
@@ -176,6 +176,29 @@ jobs:
         env:
           UV_LOCKED: "1" # a uv.lock that no longer matches its pyproject.toml fails instead of being resolved again
         run: pnpm test:python && pnpm lint:python
+      - name: Test the Dify plugin on its runtime Python
+        working-directory: integrations/dify
+        run: |
+          uv run --python 3.12 --locked ruff check .
+          uv run --python 3.12 --locked ruff format --check .
+          uv run --python 3.12 --locked pytest -q
+      - name: Package the Dify plugin
+        env:
+          DIFY_CLI_VERSION: "0.6.17"
+          DIFY_CLI_SHA256: bde32d4cc8fccd44b516012596b074f1d93dafdf883458db83b7ffd1fbe6697d
+        run: |
+          cli="$RUNNER_TEMP/dify"
+          curl --fail --silent --show-error --location --retry 3 --output "$cli" \
+            "https://github.com/langgenius/dify-plugin-daemon/releases/download/$DIFY_CLI_VERSION/dify-plugin-linux-amd64"
+          printf '%s  %s\n' "$DIFY_CLI_SHA256" "$cli" | sha256sum --check --strict -
+          chmod +x "$cli"
+          "$cli" plugin package integrations/dify --output_path "$RUNNER_TEMP/mirabase.difypkg"
+      - name: Upload the Dify plugin package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mirabase-dify
+          path: ${{ runner.temp }}/mirabase.difypkg
+          if-no-files-found: error
 
   # The examples install the integrations the way a user would: the SDK packed from this checkout and the built
   # integration packages (examples/scripts/setup.mjs). examples/pnpm-lock.yaml is not committed (.gitignore), so their
@@ -195,6 +218,10 @@ jobs:
         with:
           version: "0.11.7"
       - run: pnpm install --frozen-lockfile
+      - name: Offline examples
+        run: |
+          node --test examples/timneh-preview/preview.test.mjs
+          python3 -m unittest discover -s examples/session-handoff
       - name: Pack the SDK, build the integrations, install the examples
         run: node examples/scripts/setup.mjs
       - name: TypeScript examples
@@ -204,6 +231,7 @@ jobs:
           pnpm -C examples/sandcastle-memory test
           pnpm -C examples/battle-training-mcp test
           pnpm -C examples/mcp-setup test
+          pnpm -C examples/propose-and-approve test
       - name: Python examples install from their lockfiles
         run: |
           (cd examples/core-loop && uv sync --locked)
@@ -271,11 +299,34 @@ jobs:
         working-directory: sdk-go
         run: go test -run='^$' -fuzz='^FuzzEncodeComponent$' -fuzztime=2000x -parallel=1 .
 
+  # Whether the change can affect the macOS job below: macOS runners are few, so a pull request asks for one only when it
+  # changes a file that job reads (the script lists them). A push to main and any doubt run it.
+  cli-release-changed:
+    name: Does the change need the macOS build of the CLI?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2 # the merge of the pull request and its two parents
+          persist-credentials: false
+      - id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/quality/cli-release-needed.mjs >>"$GITHUB_OUTPUT"
+
   # GoReleaser with the release's configuration, without uploading anything, on macOS: the before hooks run the CLI's
   # tests there (release.yml runs them in its job cli-build instead), and the darwin binary in the archive runs, which
   # no other job does. The cask it writes is checked with brew style.
+  # Skipped only when the job above says so: without its answer (it failed, or was cancelled for want of a runner) this
+  # one runs. cancelled() is about the whole run, not about one job it needs.
   cli-release:
     name: CLI release build (GoReleaser snapshot, macOS)
+    needs: cli-release-changed
+    if: ${{ !cancelled() && needs.cli-release-changed.outputs.run != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -504,15 +555,18 @@ jobs:
 
   # A dry run of the all-in-one image when a change touches deploy/all-in-one/: the build and the checks of its release
   # job (release-image-all-in-one.yml, `check`: secret scan of every layer, Trivy, deploy/all-in-one/smoke.sh), on
-  # amd64, with nothing pushed. Built on the Dockerfile's default engine (the last published one, by digest). Without
-  # this, the first build of a change to that image is the release's, after the images are approved. Other changes
-  # skip every step and pass; image-cold-build.yml builds it every night anyway.
+  # amd64, with nothing pushed. Built on the engine image of the same commit, as a release does: the Dockerfile's default
+  # engine is the last published one, which can be on an older Alpine release than the pins. The engine's Dockerfile
+  # counts as a change too, because its base decides which revisions can be installed. Without this, the first build of
+  # a change to that image is the release's, after the images are approved. Other changes skip every step and pass;
+  # image-cold-build.yml builds it every night anyway.
   all-in-one:
     name: All-in-one image dry run (when deploy/all-in-one changes)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       LOCAL: mirabase-all-in-one:ci
+      ENGINE: mirabase-engine:ci
       # The version and amd64 checksum of release-image-all-in-one.yml; move them together.
       TRIVY_VERSION: 0.77.0
       TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
@@ -531,6 +585,7 @@ jobs:
           run=true
           if [ "$EVENT" != workflow_dispatch ] && [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] \
             && git fetch --no-tags --depth=1 origin "$BASE" && git diff --quiet "$BASE" HEAD -- deploy/all-in-one deploy/quickstart/initdb \
+              apps/mirabase-engine/Dockerfile \
               scripts/publish/release-scan.sh scripts/publish/release-scan-allowlist.tsv scripts/publish/install-scanners.sh \
               .github/workflows/ci.yml; then
             run=false
@@ -539,18 +594,26 @@ jobs:
           echo "the image, its scanners or this workflow changed, or no base to compare with: $run"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: steps.changed.outputs.run == 'true'
-      - name: Build (loaded locally, not pushed)
+      - name: Build the engine image of this commit (loaded locally, not pushed)
         if: steps.changed.outputs.run == 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          file: deploy/all-in-one/Dockerfile
+          file: apps/mirabase-engine/Dockerfile
           platforms: linux/amd64
           load: true
           push: false
-          tags: ${{ env.LOCAL }}
+          tags: ${{ env.ENGINE }}
+          cache-from: type=gha
           provenance: false
           sbom: false
+      # The `default` builder is the Docker daemon's own, so FROM can name the engine image the step above loaded there;
+      # the builder set up above runs in a container of its own and cannot see it.
+      - name: Build the all-in-one image on it (loaded locally, not pushed)
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          docker buildx build --builder default --load --provenance=false --sbom=false \
+            -f deploy/all-in-one/Dockerfile --build-arg ENGINE_IMAGE="$ENGINE" -t "$LOCAL" .
       - name: Install the release scanners (pinned, checksum verified)
         if: steps.changed.outputs.run == 'true'
         run: |
@@ -650,7 +713,7 @@ jobs:
           echo "vector leg: the answer at rank $answer, the note sharing the question's words at rank $other; first result overall: $(jq -r '.data[0].path // "-"' result.json)"
       # The starter chooses no answer model by itself: the demo above ran without one. Asked for by name, the stand-in
       # runs the two steps that need a model, and the demo says on each of them that it is not a language model.
-      - name: Without a model the demo says so; the stand-in runs the whole loop when asked for by name
+      - name: Show the context pack without a model and label stand-in results
         env:
           MIRABASE_IMAGE: mirabase-engine:ci
         run: |
@@ -658,7 +721,8 @@ jobs:
           C=(docker compose -f compose.quickstart.yml)
           "${C[@]}" exec -T engine node dist/starter/main.js demo | tee demo-none.txt
           grep -q '^4\. Search: ' demo-none.txt
-          grep -q 'skipped: no language model is connected' demo-none.txt
+          grep -q '^5\. Context for your agent' demo-none.txt
+          grep -Eq '[1-9][0-9]* of 2000 tokens used' demo-none.txt
           ! grep -qi 'stand-in' demo-none.txt
           ./scripts/setup-models.sh --stack starter --provider stand-in --yes
           "${C[@]}" exec -T engine node dist/starter/main.js demo | tee demo-stand-in.txt

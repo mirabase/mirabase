@@ -135,7 +135,8 @@ function isRuntimeFault(error: unknown): boolean {
 
 /**
  * An error line. Give it `error` (the caught value) to have the sentence chosen here, with the API's code at the end
- * when the sentence is only the status's ("Error code: quota_kind"); or give it text as children.
+ * when the sentence is only the status's ("Error code: quota_kind"); or give it text as children. With both, the text
+ * goes first: it names what failed, and the error says why.
  */
 export function ErrorNote({ children, error }: { readonly children?: ReactNode; readonly error?: unknown }) {
   const { t, language } = useI18n()
@@ -143,6 +144,7 @@ export function ErrorNote({ children, error }: { readonly children?: ReactNode; 
     const code = errorCodeOf(error, language)
     return (
       <p className="note note-error" role="alert">
+        {children !== undefined && children !== null && children !== false && children !== "" && <>{children}{sentenceGap(language)}</>}
         {typeof error === "string" ? error : errorText(error, language)}
         {code !== undefined && <> <span className="error-code">{t("error.codeLine", { code })}</span></>}
       </p>
@@ -387,9 +389,9 @@ export function DocsLink({ path, children, className = "text-link" }: { readonly
  * The header of every signed-in page: the title, the Space it shows (Space-scoped pages), one line saying what the
  * page is for, ending in a link to its docs, and the page's actions on the right. Title, line and docs come from the
  * page's entry in `routes.ts`; `title` and `subtitle` override them only where an edition words the page differently
- * (the local edition's Members). `intro` is one sentence said before that line, in the same paragraph: the Overview puts
- * the product sentence there, the one the sign-in page says. The action slot is always drawn, so the content below does
- * not move when an action appears.
+ * (the local edition's Members) or the line does not hold yet (the Overview of an empty Space). `intro` is one sentence
+ * said before that line, in the same paragraph: the Overview puts the product sentence there, the one the sign-in page
+ * says. The action slot is always drawn, so the content below does not move when an action appears.
  */
 export function PageHeader({ route, title, subtitle, intro, space, action }: {
   readonly route?: RoutePath | undefined

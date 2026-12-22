@@ -29,6 +29,9 @@ await mb.files.write("/notes/plan.md", "# Plan\n\nWe ship on Friday.\n");
 const hits = await mb.search("when do we ship?");
 ```
 
+If the server repeats a `next_cursor` during a list, `mb.tree.snapshot()` or `mb.usage()`, the SDK stops
+with `pagination_cursor_repeated` instead of requesting the same page again.
+
 When [streaming an answer](../sdk/README.md#streaming-an-answer), call `stream.close()` to end the loop and discard
 buffered events. Aborting the caller's `signal` rejects the pending or next read with `signal.reason`.
 Both actions discard an undelivered answer even if the server returns a single JSON response.
@@ -100,7 +103,7 @@ In the checkout of a one-machine stack no variable is needed. `./scripts/self-ho
 
 | Page | What it shows |
 |---|---|
-| Overview | What is stored and connected in a Space: files, searchable sources, memories, context requests |
+| Overview | What is stored and connected in a Space: files, searchable sources, memories, context requests. In an empty Space it is where you start: write a memory or upload files and ask a question about them, or copy one prompt that connects an agent. When you come back, it lists what agents did and which files and memories were added since your last visit |
 | Quickstart | Create a key, then write, read and search a file with commands that carry your engine's address |
 | Files | The tree of a Space, each file's processing state, versions and differences, the memories made from it, trash |
 | Knowledge | Facts, tables and topics extracted from the files of a Space, each with its source. Needs the knowledge layer (`MIRABASE_KNOWLEDGE_MAP=on`, see [Configuration](configuration.md)); with the layer off, the page names the setting |
@@ -156,6 +159,35 @@ attachments/raw/
 ```
 
 The file itself is synced, so every machine that syncs the Space follows the same rules. Two files with the same bytes at two paths are two files; `sync` does not merge them.
+
+### Import an Obsidian vault
+
+The Mirabase CLI imports an Obsidian vault's notes, attachments and canvases into a Space with `mirabase sync`, keeping their folder paths. No Obsidian plugin is needed. Obsidian's settings (`.obsidian/`) and trash (`.trash/`) stay on your machine ([What sync leaves out](#what-sync-leaves-out)); if you renamed Obsidian's configuration folder, add its name to `.mirabaseignore` before the first sync.
+
+Give the vault a Space of its own: the folder becomes the root of the Space, and `sync` also downloads what the Space already holds. Create one on the console's Spaces page and use the id from its **Copy Space ID** button in place of `ext:obsidian-vault` below, or create it with a key that has `knowledge:manage`:
+
+```bash
+curl -fsS -X PUT "${MIRABASE_API_URL:-https://api.mirabase.io}/v2/spaces/ext:obsidian-vault" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" \
+  -H "Content-Type: application/json" -d '{"name": "Obsidian vault"}' > /dev/null
+```
+
+Then upload the vault and publish it:
+
+```bash
+mirabase sync ~/path/to/Vault --space ext:obsidian-vault --once
+mirabase branch merge <branch> --message "Import Obsidian vault" --space ext:obsidian-vault
+```
+
+`mirabase sync --once` uploads the files that pass the sync filters to a branch, then prints a summary and the merge command for that branch. The merge publishes the notes to main, where agents find them in search and context packs once they are indexed. One merge command takes up to 1,000 files and folders. For a larger vault, merge folder by folder with `--paths "/Folder"` (repeat `--paths` for more files or folders), or [run the merge as a job](https://mirabase.io/developers/branches#async-merge), which takes up to 10,000. The CLI also keeps a read-only `.mirabase/memory/MEMORY.md` in the vault folder and never uploads it.
+
+A merged branch takes no more writes. To bring in later changes, open a new branch, with a new name each time, and sync to it:
+
+```bash
+mirabase branch create vault-update --space ext:obsidian-vault
+mirabase sync ~/path/to/Vault --space ext:obsidian-vault --branch vault-update --once
+mirabase branch merge vault-update --message "Update Obsidian vault" --space ext:obsidian-vault
+```
 
 ## Agent plugin
 

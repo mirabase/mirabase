@@ -2,6 +2,8 @@
 
 **Mirabase は AI エージェントのためのオープンソースのコンテキストシステムです。エージェントにより良いコンテキストを与えるために必要なすべてを備えています。** Context Compiler は、バージョン管理されたファイル、検索可能なナレッジ、長期メモリから、タスクごとに出典付きのコンテキストパックを 1 つ、トークン予算内で生成し、エージェントのネットワーク全体で一貫させます。Claude Code、Codex、Cursor などの MCP クライアントは 1 つの Space を共有し、アプリケーションは REST API または TypeScript、Python、Go の SDK からアクセスします。それぞれが自分の権限を持ちます。Mirabase のライセンスは Apache-2.0 です。セルフホストすることも、同じエンジンと API で動く [Mirabase Cloud](https://mirabase.io) を使うこともできます。
 
+Claude Code が `launch.md` のリリース日を金曜日から月曜日に変更します。Mirabase が変更をインデックスに反映したら、新しいチャットで Codex にリリース日を聞いてみてください。Codex は前の会話を読まなくても、「**月曜日**」と答え、根拠となるファイルのバージョンを示せます。[Docker Compose で引き継ぎを試す](docs/mcp.md#pick-up-the-starter-demo)。
+
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Mirabase からメリークリスマス" width="360"></a></p>
 
 **入力トークン 82% 削減、全文コンテキストの 96% の正解率。** Claude Haiku が回答する [LoCoMo](#ベンチマーク) の非敵対的な 1,540 問で、Mirabase のコンテキストパックは質問あたりの入力トークンを 82% 削減し（31,299 に対して 5,510）、全文コンテキストの正解率の 96% を維持しました（86.10% に対して 82.92%）。合成プロジェクトのホールドアウト質問セットでは、Mirabase のコンテキストパックが合計 8,829 トークンで 22 問すべてに正答し、上位 20 パッセージの検索は 18,856 トークンで 22 問中 18 問でした。EverOS 評価フレームワークの LoCoMo 1,540 問で、すべてのシステムに同じ回答モデル（gpt-4.1-mini）を使った結果、Mirabase は 82.21% を記録し、EverMemOS 論文（arXiv 2601.02163、表 1）が報告する MemOS の 80.76%、Mem0 の 64.20% を上回りました。
@@ -124,9 +126,25 @@ Mirabase は、Apache-2.0 ライセンスで公開されている AI エージ�
 - **長期メモリ。** ファイルと会話から抽出された各メモリは、ソースのバージョンと文を引用し、ファイルが変わると追従します。置き換えられた事実は履歴に残ります。直接書き込むメモリにもソースを付けられます。
 - **Context Compiler。** 1 回の呼び出しで、タスクに必要な出典付きのパッセージとメモリをトークン予算内で返します。LoCoMo の 1,540 問では、全文コンテキストと比べて入力トークンが 82% 少なく、正解率はその 96% でした（[ベンチマーク](#ベンチマーク)）。
 
-**Mirabase はほかのメモリシステムと比べてどうですか？** [mirabase.io/compare](https://mirabase.io/compare) が各ベンダーの公開ドキュメントに照らして確認しているファイルとメモリの 7 つの機能のうち、Mirabase は 7 つすべてに対応しています。Hindsight は 3 つ、Zep は 2 つ、Letta は 1 つ、Mem0 は 0 です（[よくある質問](#faq)）。
+**Mirabase はほかのメモリシステムと比べてどうですか？** [mirabase.io/compare](https://mirabase.io/compare) が各ベンダーの公開ドキュメントに照らして確認しているファイルとメモリの 7 つの機能のうち、Mirabase は 7 つすべてに対応しています。公開ドキュメントに完全な記載があるのは、OpenViking が 4 つ、Hindsight が 3 つ、Zep が 2 つ、Letta が 1 つで、Mem0 は 0 です（[よくある質問](#faq)）。
 
 <img alt="動画：「Memory and」と「for agents.」の間の青い単語が files、versions、branches、permissions、Spaces、knowledge と順に切り替わり、最後に more で止まります。続いて、4 つの見出しに合わせてアーキテクチャ図の各部分が順に点灯します。Files first（ファイルシステム）、Indexed history（ナレッジベース）、Cited memory（長期メモリ）、Compiled to fit（Context Compiler）の順です。コンパイラから「Your agent or app」に戻る矢印は、タスクごとにトークン予算内のコンテキストパックが 1 つ返され、すべての項目に出典が付くことを示します。最後に「Optimal context for your agents.」と mirabase.io が表示されます。" src="docs/assets/films/00-layers-compiler.gif" width="820">
+
+<a id="which-tools-does-mirabase-work-with"></a>
+## Mirabase はどのツールと連携できますか？
+
+Mirabase は、すでにお使いのエージェント、チャットアプリ、ワークスペース、フレームワークに組み込めます。それぞれ MCP、CLI、または SDK パッケージで接続し、どれもファイル、ナレッジ、メモリをまとめた同じ Space から作業できます。
+
+| ツール | Mirabase がすること | セットアップ |
+| --- | --- | --- |
+| Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness | 接続した各エージェントに、ファイル、検索、メモリ、コンテキストパックの MCP ツールを提供します | `npx @mirabase/mcp install`（[すべてのクライアント](docs/mcp.md#all-clients-on-this-machine)） |
+| Gemini CLI、goose | エージェントに、ファイル、検索、メモリ、コンテキストパックの MCP ツールを提供します | 設定を貼り付けます：[Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
+| Claude、ChatGPT | サインインして使うコネクタを通じて、Mirabase Cloud の Space をチャットに持ち込みます | `https://api.mirabase.io/mcp` をコネクタとして追加（[ホスト型チャットアプリ](docs/mcp.md#hosted-chat-apps)） |
+| Orca | Orca が 1 つのホストで動かすエージェントに、共有の Mirabase サーバーを 1 つ提供します | `/mcp` のアドレスと `Authorization` ヘッダーを指定したカスタムサーバー（[Orca](docs/mcp.md#orca)） |
+| Multica | Multica の各エージェントをそれぞれ専用のキーで接続するので、書き込みにはそのエージェント自身の名前が記録されます | エージェントの MCP タブ（[Multica](docs/mcp.md#multica)） |
+| Obsidian | Vault のノート、添付ファイル、キャンバスを、エージェントが検索できるバージョン管理されたファイルとして取り込みます | `mirabase sync <vault> --space <id> --once` を実行し、表示されたブランチをマージ（[Obsidian](docs/sdks.md#import-an-obsidian-vault)） |
+| git worktree をまたぐ Claude Code と Codex | 引き継ぎメモ、ファイルの編集リース、ロールごとのキーで並行セッションを調整します | Claude Code で `/mirabase:team-init` を実行し、ほかの各 worktree には `/mirabase:team-assign` を実行（Codex は `--codex` を付ける）（[mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)） |
+| LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、Mastra、CrewAI、Vercel AI SDK | フレームワークに応じて、Mirabase のツール、リトリーバー、またはメモリストアを追加します | npm と PyPI のパッケージ（[インテグレーション](integrations/README.md#integrations)） |
 
 ## クイックスタート
 
@@ -182,19 +200,26 @@ npx @mirabase/migrate mem0 memories.json --apply    # MIRABASE_API_KEY のアカ
 空のディレクトリでコーディングエージェントを開き、次のプロンプトを貼り付けてください。シェルコマンドを実行できるエージェントならどれでも使えます（Claude Code、Codex、Cursor、Gemini CLI など）。
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git を実行して
-新しい mirabase ディレクトリに移動し、
-AGENTS.md を読んでください。その中の "If you were asked to set Mirabase up for someone"
-セクションの手順に従って、このマシンに Mirabase をセットアップしてください。前提条件を確認し、
-Docker Compose でスタータースタックを起動し、デモを実行して、API URL とキーを読み込みます。
-その後、どの MCP クライアントを使っているかと、エージェントに読み取りのみを許可するか書き込みも
-許可するかを尋ねてください。docs/mcp.md に従い、default Space に対してそのアクセス権限を持つ
-専用 API キーを作成し、そのキーで私のクライアントをローカルの MCP サーバーに接続してください。
-私がツールのみを求めない限り、そのクライアントに mirabase/skills の公式スキルもインストールして
-ください。読み取り専用キーの場合は、会話の保存をオフにしてください。
-その後、クライアントのサーバー一覧に MCP サーバーが表示されることを確認してください。ルートキーは決して
-クライアント設定に含めず、キーの全文は出力しないでください。
-各ステップを説明し、コマンドが失敗した場合は停止して理由を説明してください。
+git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+mirabase ディレクトリに移動し、AGENTS.md の「If you were asked to set Mirabase up for someone」
+の手順 1 と 2 に従ってください。前提条件を確認し、Docker Compose でスターターを起動してデモを実行し、
+編集後のバージョン ID を控えてください。ルートキーのエクスポートは省略してください。
+使用する MCP クライアントと、デモを引き継ぐか自分のプロジェクトを始めるかを私に確認してください。
+デモの場合は次のコマンドを実行し、以降も agent.env の代わりにこのキーファイルを使ってください。
+./scripts/self-host.sh agent --starter --read-only --space ext:starter-demo --name demo-reader
+. ~/.config/mirabase/agent-demo-reader.env
+自分のプロジェクトの場合は、書き込みを許可するか私に確認してください。
+./scripts/self-host.sh agent --starter で default Space 用のキーを別途作成してください。
+読み取り専用の場合は --read-only を付けてください。キーの読み込みには . ~/.config/mirabase/agent.env を使います。
+docs/mcp.md に従い、選んだキーでクライアントをローカルの MCP サーバーに接続してください。
+ツールだけを希望しない限り、mirabase/skills の公式スキルもインストールしてください。
+読み取り専用の場合は会話の保存をオフにしてください。クライアントにサーバーが表示されることを確認し、
+選んだキーファイルで再起動する方法を教えてください。デモの場合は、新しいチャットで
+mira.context を呼び出すために次の引数を私に渡してください。
+{"task":"When do we ship the Quokka release?","space_ids":["ext:starter-demo"],"tier":"fast","render":"json","budget_tokens":2000}
+リリース日を確認し、出典として /demo/launch.md を示し、version_id を編集後のバージョン ID と照合して
+tokens_used を表示してください。クライアントにルートキーを設定したり、キーの全文を表示したりしないでください。
+各手順を説明し、コマンドが失敗した場合は停止して理由を説明してください。
 ```
 
 エージェントは MCP クライアント用に、選択したとおりのアクセス権を持つ専用のキーを作成します。Mirabase を読み込むには、クライアントを再起動するか新しいセッションを始めてください。
@@ -274,6 +299,8 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"
 | Mirabase Cloud の MCP | `npx @mirabase/mcp install` | Node.js 22 以降。接続するエージェントと、OAuth でサインインするか API キーを使うかを尋ねます（[詳細](docs/mcp.md#all-clients-on-this-machine)） |
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`。自分のエンジンには `MIRABASE_API_URL` も設定（[コードから使う](#コードから使う)） |
 | CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS または Linux、`MIRABASE_API_KEY`。自分のエンジンには `MIRABASE_API_URL` も設定（[CLI](docs/sdks.md#cli)） |
+
+**エージェントごとのページ**（英語）に、手順、確認方法、よくある間違いをまとめています：[Claude Code](docs/integrations/claude-code.md) · [Codex](docs/integrations/codex.md) · [Cursor](docs/integrations/cursor.md) · [VS Code](docs/integrations/vscode.md) · [Windsurf](docs/integrations/windsurf.md) · [Claude Desktop](docs/integrations/claude-desktop.md) · [Gemini CLI](docs/integrations/gemini-cli.md) · [DeepSeek Harness](docs/integrations/deepseek-harness.md)。
 
 ファイル、バージョン、メモリをブラウザで見るには、CLI をインストールし、単一マシン構成のチェックアウトで `./scripts/self-host.sh console`（スターターでは `--starter` を付ける）を実行するか、API のアドレスとキーを読み込んだシェルで `mirabase web --open` を実行します（[コンソール](docs/sdks.md#the-console)）。
 
@@ -425,6 +452,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 ## 目次
 
 - **はじめる**
+  - [ツールと組み合わせて使う](#which-tools-does-mirabase-work-with)
   - [クイックスタート](#クイックスタート)
     - [ほかのメモリシステムから移行する](#migrate)
     - [エージェントにセットアップを任せる](#エージェントにセットアップを任せる)
@@ -744,17 +772,20 @@ EverOS 評価フレームワークの LoCoMo 1,540 問で、すべてのシス�
 <a id="faq"></a>
 ## よくある質問
 
-### Mirabase は Mem0、Zep、Letta、Hindsight と何が違うのか？
+### Mirabase は Mem0、Zep、Letta、Hindsight、OpenViking と何が違うのか？
 
-Mirabase はメモリだけでなくその出典も保持します。1 つの Apache-2.0 エンジンに、バージョン管理されたファイル、ナレッジベース、長期メモリ、Context Compiler が入っているため、抽出された各メモリは根拠となるファイルのバージョンと文を引用し、ファイルが変わると追従します。[mirabase.io/compare の比較](https://mirabase.io/compare)では、ファイルとメモリに関する 7 つの機能を各ベンダーの公開ドキュメントに照らして確認しています（2026-11-26 時点）。パスによるファイルアクセス、バージョン履歴とロールバック、メモリの来歴、バージョンとパッセージ単位の来歴、ソース変更の伝播、取り消し可能な忘却、スコープ付き権限の 7 つです。Mirabase は 7 つすべてに対応しており、比較対象のほかのシステムは最大でも 3 つです。
+Mirabase はメモリだけでなくその出典も保持します。1 つの Apache-2.0 エンジンに、バージョン管理されたファイル、ナレッジベース、長期メモリ、Context Compiler が入っているため、抽出された各メモリは根拠となるファイルのバージョンと文を引用し、ファイルが変わると追従します。[mirabase.io/compare の比較](https://mirabase.io/compare)では、ファイルとメモリに関する 7 つの機能を各ベンダーの公開ドキュメントに照らして確認しています（2026-11-26 時点）。パスによるファイルアクセス、バージョン履歴とロールバック、メモリの来歴、バージョンとパッセージ単位の来歴、ソース変更の伝播、取り消し可能な忘却、スコープ付き権限の 7 つです。Mirabase は 7 つすべてに対応しており、比較対象のほかのシステムで公開ドキュメントに完全な記載があるのは最大でも 4 つです（OpenViking は 2026-12-22 に確認）。
 
-| システム | 対応している機能数 | 個別の比較 |
+| システム | ドキュメントに完全な記載のある機能数 | 個別の比較 |
 | --- | --- | --- |
 | **Mirabase** | **7 / 7** | [比較表の全体](https://mirabase.io/compare) |
+| OpenViking | 4 / 7 | [Mirabase と OpenViking](https://mirabase.io/compare/openviking) |
 | Hindsight | 3 / 7 | [Mirabase と Hindsight](https://mirabase.io/compare/hindsight) |
 | Zep | 2 / 7 | [Mirabase と Zep](https://mirabase.io/compare/zep) |
 | Letta | 1 / 7 | [Mirabase と Letta](https://mirabase.io/compare/letta) |
 | Mem0 | 0 / 7 | [Mirabase と Mem0](https://mirabase.io/compare/mem0) |
+
+各オープンソースシステムのライセンスと保存内容は [docs/comparison.md](docs/comparison.md)（英語）にあります。
 
 ### Mem0、Zep、Letta、Hindsight、そのほかのメモリシステムのデータを持ち込めるか？
 
@@ -778,7 +809,7 @@ Mirabase はオープンソースのエンジンで、Mirabase Cloud は同じ�
 
 ### どのエージェントやフレームワークで使えるか？
 
-MCP クライアントと HTTP クライアントならどれでも使えます。`npx @mirabase/mcp install` は Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness の設定を書き込みます。TypeScript、Python、Go の SDK と、LangChain、LangGraph、LlamaIndex、CrewAI、Google ADK、Mastra、OpenAI Agents SDK、Vercel AI SDK のインテグレーションもあります（[インテグレーション](#インテグレーション)）。
+MCP クライアントと HTTP クライアントならどれでも使えます。`npx @mirabase/mcp install` は Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness の設定を書き込みます。TypeScript、Python、Go の SDK と、LangChain、LangGraph、LlamaIndex、CrewAI、Google ADK、Mastra、OpenAI Agents SDK、Vercel AI SDK のインテグレーションもあります（[インテグレーション](#インテグレーション)）。 · [ツールと組み合わせて使う](#which-tools-does-mirabase-work-with)
 
 その他の回答：[docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq)。
 
@@ -915,6 +946,8 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 </details>
 
 ## コントリビュート
+
+Issue は事前の確認なしに誰でも作成できます: [バグを報告する](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml)、[機能をリクエストする](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml)、[ツールとの接続をリクエストする](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml)、[使用例を共有する](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml)、[わかりにくいドキュメントを知らせる](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml)、[テンプレートなしで Issue を作成する](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE)。
 
 プルリクエストを歓迎します。まず [CONTRIBUTING.md](CONTRIBUTING.md) をお読みください。
 

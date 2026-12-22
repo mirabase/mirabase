@@ -307,7 +307,8 @@ Two ways to try the pipeline before a final version, from the cheapest:
 - **Dry run of the image** (publishes nothing, needs no setup, any branch): Actions → `release-image` → "Run
   workflow". It builds both platforms on their own runners, runs both scans and the quickstart on each, and stops
   before the first push. Actions → `release-image-all-in-one` → "Run workflow" does the same for the all-in-one
-  image, built on the Dockerfile's default engine (the last published one).
+  image, built on the Dockerfile's default engine (the last published one). While that default is 0.11.8 or older, its
+  secret scan fails on files of the Node image in the engine's lower layers; run `image-cold-build` instead.
 - **A release candidate** (`vX.Y.Z-rc.N`, the whole pipeline): the tree must carry `X.Y.Z-rc.N` in every file `verify`
   checks and `CHANGELOG.md` an entry `## [X.Y.Z-rc.N] - YYYY-MM-DD`. Everything is published for real, under
   pre-release names: npm `next`, a PyPI pre-release, a GitHub pre-release, the image tag `X.Y.Z-rc.N` alone, the chart
@@ -525,6 +526,19 @@ all-in-one image, use `SRC=ghcr.io/mirabase/mirabase` and `DST=docker.io/mirabas
 section in the release notes. With the
 signature copied, the `cosign verify` command of the release notes works with the Docker Hub name, and
 `gh attestation verify oci://$DST@$DIGEST --repo mirabase/mirabase` works on either name.
+
+## Texts of the registry pages
+
+npm and PyPI show each package's README and metadata, so those pages change with a release. Three texts live outside a
+package, in [docs/registry/](registry/), and are pasted by hand when they change:
+
+| File | Where it goes |
+|---|---|
+| [`dockerhub-mirabase.md`](registry/dockerhub-mirabase.md) | Docker Hub, `mirabase/mirabase`: the comment on the first line is the short description (100 characters at most), the rest is the overview |
+| [`dockerhub-mirabase-engine.md`](registry/dockerhub-mirabase-engine.md) | Docker Hub, `mirabase/mirabase-engine`: the same |
+| [`homebrew-tap.md`](registry/homebrew-tap.md) | `README.md` of `mirabase/homebrew-tap` |
+
+They are read away from this repository, so every link in them is a full address.
 
 ## Updating tools used in CI and publishing
 

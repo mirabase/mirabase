@@ -1,11 +1,12 @@
 /**
  * Which product an export came from, from its shape: the entry names of a folder or archive, and at most the first
- * 256 KiB of a file. Nothing is planned or sent; a wrong guess only means the reader refuses the file.
+ * 256 KiB of a file. Nothing is planned or sent here. Naming the source in the command skips this guess.
  */
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, type Dirent, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 import { isJsonLines, parseJsonLinesBytes, splitTopLevelArray } from "./files.js";
-import { entryBase, type Input, openArchive, openFolder } from "./inputs.js";
+import { entryBase, hiddenFolderOf, type Input, openArchive, openFolderSkippingHidden } from "./inputs.js";
 import { type Fields, isObject, type Source } from "./plan.js";
 import { isInHiddenFolder } from "./sources/generic.js";
 
@@ -66,6 +67,12 @@ function sample(name: string, head: Buffer, complete: boolean): unknown {
 }
 
 const has = (row: Fields, ...names: string[]) => names.every((name) => row[name] !== undefined && row[name] !== null);
+/** Statuses typical of MemOS. `archived` or `deleted` alone could be anyone's metadata. */
+const MEMOS_STATUSES = new Set(["activated", "resolving"]);
+
+function isMemosPayloadRow(row: Fields): boolean {
+  return isObject(row.payload) && (typeof row.payload.memory === "string" || typeof row.payload.preference === "string");
+}
 
 function classifyRows(list: readonly unknown[]): Detection | undefined {
   const rows = list.filter(isObject).slice(0, 50);
@@ -81,12 +88,27 @@ function classifyRows(list: readonly unknown[]): Detection | undefined {
   if (any((row) => typeof row.fact === "string" && (has(row, "source_node_uuid") || has(row, "valid_at") || has(row, "uuid")))) return sure("zep", "Zep facts");
   if (any((row) => typeof row.role_type === "string" || (typeof row.thread_id === "string" && typeof row.content === "string"))) return sure("zep", "Zep messages");
   if (any((row) => isObject(row.payload) && typeof row.payload.data === "string")) return sure("mem0", "Mem0 vector store rows");
+  if (any(isMemosPayloadRow)) return sure("memos", "MemOS textual memory");
   if (any((row) => row.type === "document" || (typeof row.role === "string" && typeof row.content === "string" && typeof row.session_id === "string" && row.role_type === undefined))) {
     return guess("generic", "rows in the generic format");
   }
   if (any((row) => typeof row.memory === "string" && isObject(row.metadata) && typeof row.metadata.memory_type === "string")) return sure("memos", "MemOS textual memory");
-  if (any((row) => typeof row.memory === "string" && (has(row, "user_id") || has(row, "agent_id") || has(row, "hash") || Array.isArray(row.categories)))) return sure("mem0", "Mem0 memory list");
+  if (any((row) => typeof row.memory === "string" && (has(row, "user_id") || has(row, "agent_id") || has(row, "run_id") || has(row, "app_id") || has(row, "hash") || Array.isArray(row.categories)))) return sure("mem0", "Mem0 memory list");
+  // Before the MemOS metadata rule: a Supermemory row can carry `metadata.user_id` too.
   if (any((row) => typeof row.isStatic === "boolean" || typeof row.isLatest === "boolean")) return sure("supermemory", "Supermemory memories");
+  if (
+    any(
+      (row) =>
+        typeof row.memory === "string" &&
+        isObject(row.metadata) &&
+        (typeof row.metadata.preference_type === "string" ||
+          typeof row.metadata.user_id === "string" ||
+          (typeof row.metadata.status === "string" && MEMOS_STATUSES.has(row.metadata.status)) ||
+          Array.isArray(row.metadata.embedding)),
+    )
+  ) {
+    return sure("memos", "MemOS textual memory");
+  }
   if (any((row) => typeof row.fact_type === "string" && typeof row.text === "string")) return sure("hindsight", "Hindsight memory list");
   if (any((row) => typeof row.fact === "string")) return guess("zep", "Zep facts");
   if (any((row) => typeof row.memory === "string")) return guess("mem0", "Mem0 memory list");
@@ -136,6 +158,10 @@ export function classify(root: unknown): Detection | undefined {
       if (found !== undefined) return found;
     }
   }
+  const values = Object.values(root);
+  if (values.length > 0 && values.every(Array.isArray) && values.some((list) => list.some((row) => isObject(row) && isMemosPayloadRow(row)))) {
+    return sure("memos", "MemOS preference memory");
+  }
   if (typeof root.role === "string" || typeof root.text === "string") return classifyRows([root]);
   return undefined;
 }
@@ -147,6 +173,8 @@ function classifyText(head: string): Detection | undefined {
   if (contains("chat_messages")) return sure("claude", "Claude conversations");
   if (contains("agents", "blocks")) return sure("letta", "Letta agent file");
   if (contains("result", "points", "payload")) return sure("mem0", "Mem0 vector store dump (Qdrant)");
+  // Before the Mem0 list: these rows can carry `user_id` too. Mem0's own vector rows keep the text under `data`.
+  if (contains("vector", "payload") && /"memory"\s*:/u.test(head) && !/"data"\s*:/u.test(head)) return sure("memos", "MemOS textual memory");
   if (contains("memory", "user_id") || contains("memory", "hash")) return sure("mem0", "Mem0 memory list");
   if (contains("fact", "source_node_uuid")) return sure("zep", "Zep facts");
   if (contains("nodes", "memory_type")) return sure("memos", "MemOS textual memory");
@@ -160,13 +188,25 @@ function isIgnoredForDetection(name: string): boolean {
   return base.startsWith(".") || IGNORED_OS_FILES.has(base);
 }
 
-function classifyNames(names: readonly string[], read: (name: string) => Buffer | undefined, kind: "zip" | "dir"): Detection | undefined {
-  if (names.some((name) => /(?:^|\/)\.obsidian\//u.test(name))) return sure("markdown", "Obsidian vault");
+/**
+ * `hidden`: dot-folders the bundle passed over without listing them. An `.obsidian/` folder marks a vault only when no
+ * folder above it is hidden: `.trash/Old/.obsidian/` is a vault that was thrown away, not the one being imported.
+ */
+function classifyNames(names: readonly string[], hidden: readonly string[], read: (name: string) => Buffer | undefined, kind: "zip" | "dir"): Detection | undefined {
+  const outermostHidden = [...hidden, ...names.map(hiddenFolderOf).filter((folder) => folder !== undefined)];
+  if (outermostHidden.some((folder) => entryBase(folder) === ".obsidian")) return sure("markdown", "Obsidian vault");
   const visible = names.filter((name) => !isInHiddenFolder(name));
   const bases = new Set(visible.map(entryBase));
   const set = new Set(visible);
   if (kind === "zip" && set.has("manifest.json") && visible.some((name) => name.startsWith("documents/"))) return sure("hindsight", "Hindsight bank archive");
   if (set.has("manifest.json") && set.has("agent.json")) return sure("letta", "Letta agent backup");
+  // Before the Letta rule: a Claude Code project's memory folder holds a MEMORY.md too. Only the markers at the root of
+  // the folder count: a CLAUDE.md deeper down is just a file of a notes folder, and a `.claude` that holds only settings
+  // (Claude Code writes `.claude/settings.local.json` into any folder where a permission is approved) is not a project.
+  const isClaudeCodeMarker = (name: string) => name === "CLAUDE.md" || name === "CLAUDE.local.md" || name === ".claude/CLAUDE.md" || /^\.claude\/rules\/.*\.md$/iu.test(name);
+  if (kind === "dir" && names.some(isClaudeCodeMarker)) {
+    return sure("claude-code", "Claude Code project folder (only CLAUDE.md, rules and memory are read; name `markdown` to import every Markdown file)");
+  }
   if (bases.has("MEMORY.md") || bases.has("memory.md")) return sure("letta", "Letta memory folder");
   if (bases.has("textual_memory.json")) return sure("memos", "MemOS MemCube dump");
   const conversations = visible.find((name) => entryBase(name) === "conversations.json" || entryBase(name) === "conversations-000.json");
@@ -200,6 +240,34 @@ function classifyNames(names: readonly string[], read: (name: string) => Buffer 
   return undefined;
 }
 
+/**
+ * `.claude/CLAUDE.md` and the files below `.claude/rules/`, by name: a Claude Code project may have no other marker.
+ * Nothing else in `.claude/` is listed further. Links are passed over, as in the rest of the folder, and a folder that
+ * cannot be read holds nothing.
+ */
+function claudeFolderNames(root: string): string[] {
+  const names: string[] = [];
+  const entriesOf = (folder: string): Dirent[] => {
+    try {
+      return readdirSync(join(root, folder), { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  };
+  const walk = (folder: string) => {
+    for (const entry of entriesOf(folder)) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      if (entry.isDirectory()) walk(`${folder}/${entry.name}`);
+      else if (entry.isFile()) names.push(`${folder}/${entry.name}`);
+    }
+  };
+  for (const entry of entriesOf(".claude")) {
+    if (entry.name === "CLAUDE.md" && entry.isFile()) names.push(".claude/CLAUDE.md");
+    else if (entry.name === "rules" && entry.isDirectory()) walk(".claude/rules");
+  }
+  return names;
+}
+
 export function detectSource(input: Input, head?: Buffer): Detection | undefined {
   if (input.kind === "file") {
     const size = statSync(input.path).size;
@@ -211,10 +279,13 @@ export function detectSource(input: Input, head?: Buffer): Detection | undefined
     const found = parsed === undefined ? undefined : classify(parsed);
     return found ?? classifyText(new TextDecoder("utf-8").decode(bytes));
   }
-  const bundle = input.kind === "zip" ? openArchive(input.path) : openFolder(input.path);
+  // A folder's dot-folders are not read, except for the Claude Code files a `.claude/` at its root may hold.
+  const bundle = input.kind === "zip" ? openArchive(input.path) : openFolderSkippingHidden(input.path);
   try {
+    const hidden = bundle.hiddenFolders?.() ?? [];
     return classifyNames(
-      bundle.names(),
+      hidden.includes(".claude") ? [...bundle.names(), ...claudeFolderNames(input.path)] : bundle.names(),
+      hidden,
       (name) => {
         try {
           return input.kind === "dir" ? readHead(`${input.path}/${name}`) : bundle.read(name, 512 * 1024 * 1024).subarray(0, HEAD_BYTES);
@@ -235,6 +306,21 @@ export function detectAll(inputs: readonly Input[]): { detection: Detection } | 
   const unknown = found.find((entry) => entry.detection === undefined);
   if (unknown !== undefined) return { problem: `${unknown.input.path}: the format was not recognised.` };
   const sources = new Set(found.map((entry) => entry.detection?.source));
+  if (sources.size === 2 && sources.has("markdown") && sources.has("generic")) {
+    // Both read a folder of Markdown and text files the same way (only the source name in the state file differs, and
+    // each recognises the other's records), so a Markdown folder and a folder of text files go together. The markdown
+    // reader also reads a single .md file; the generic reader also reads rows files.
+    const bundles = (source: Source) => found.every((entry) => entry.detection?.source !== source || entry.input.kind !== "file");
+    const chosen: Source | undefined = bundles("generic") ? "markdown" : bundles("markdown") ? "generic" : undefined;
+    if (chosen !== undefined) {
+      const of = found.filter((entry) => entry.detection?.source === chosen).map((entry) => entry.detection as Detection);
+      const picked = of.find((detection) => detection.confidence === "sure") ?? (of[0] as Detection);
+      // Name what each input looked like, and which reader reads them all.
+      const whats = [...new Set(found.map((entry) => (entry.detection as Detection).what))];
+      const listed = whats.length > 2 ? `${whats.slice(0, -1).join(", ")} and ${whats.at(-1)}` : whats.join(" and ");
+      return { detection: { ...picked, what: `${listed}, read as ${chosen}` } };
+    }
+  }
   if (sources.size > 1) {
     return { problem: `The inputs come from different products (${found.map((entry) => `${entry.input.path}: ${entry.detection?.what ?? "?"}`).join("; ")}). Import them one source at a time.` };
   }

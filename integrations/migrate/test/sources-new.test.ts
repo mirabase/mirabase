@@ -1,11 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, test } from "vitest";
 
 import {
   type Bundle,
+  type Detection,
+  detectAll,
   detectSource,
   expandInputs,
   idempotencyKeyOf,
@@ -27,7 +29,9 @@ import {
   skipLabel,
   splitTopLevelArray,
   summarize,
+  withOwner,
 } from "../src/index.js";
+import { openFolderSkippingHidden } from "../src/inputs.js";
 import { folderZip, hindsightArchive, zip } from "./zip-fixture.js";
 
 const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
@@ -36,7 +40,7 @@ const fixture = (name: string): any => JSON.parse(readFileSync(at(name), "utf8")
 const now = new Date("2026-11-26T00:00:00Z");
 const skippedOf = (plan: Plan) => Object.fromEntries(plan.skipped.map(({ reason, count }) => [reason, count]));
 const load = (source: Source, names: string[], options: Parameters<typeof planInputs>[2] = {}) =>
-  planInputs(source, expandInputs(names.map((name) => (name.startsWith("/") ? name : at(name)))), { now, ...options });
+  planInputs(source, expandInputs(names.map((name) => (isAbsolute(name) ? name : at(name)))), { now, ...options });
 const reconciled = (plan: Plan) => plan.read === plan.items.length + plan.skipped.reduce((sum, entry) => sum + entry.count, 0);
 
 let dir: string;
@@ -73,11 +77,13 @@ describe("auto-detection", () => {
     "chatgpt-export": "chatgpt",
     "chatgpt-saved-memories.txt": "chatgpt",
     "chatgpt-sharded": "chatgpt",
+    "claude-code": "claude-code",
     "claude-export": "claude",
     "cognee-cogx": "cognee",
     "cognee-omp": "cognee",
     "generic.jsonl": "generic",
     "graphiti-dump.jsonl": "graphiti",
+    "graphiti-rest": "graphiti",
     "hindsight-bank.json": "hindsight",
     "hindsight-document.json": "hindsight",
     "hindsight-memories-page-1.json": "hindsight",
@@ -102,6 +108,8 @@ describe("auto-detection", () => {
     "mem0-qdrant-scroll.json": "mem0",
     "mem0-v3-page.json": "mem0",
     "memos-cube": "memos",
+    "memos-flat.json": "memos",
+    "memos-general.json": "memos",
     "supermemory-v3.json": "supermemory",
     "supermemory-v5-documents.json": "supermemory",
     "supermemory-v5-memories.json": "supermemory",
@@ -113,10 +121,13 @@ describe("auto-detection", () => {
     "zep-v4-pages.json": "zep",
   };
 
+  // A fixture that holds several inputs is detected from the one that carries the markers.
+  const within: Record<string, string> = { "claude-code": "claude-code/my-project", "graphiti-rest": "graphiti-rest/household-episodes.json" };
+
   test("every fixture, old and new, is recognised", () => {
     expect(readdirSync(fixtures).sort()).toEqual(Object.keys(expected).sort());
     for (const [name, source] of Object.entries(expected)) {
-      const [input] = expandInputs([at(name)]);
+      const [input] = expandInputs([at(within[name] ?? name)]);
       expect([name, detectSource(input as never)?.source]).toEqual([name, source]);
     }
   });
@@ -135,6 +146,63 @@ describe("auto-detection", () => {
     const path = write("big.json", JSON.stringify(rows));
     expect(statSync(path).size).toBeGreaterThan(256 * 1024);
     expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "mem0" });
+  });
+
+  test("Supermemory markers win over MemOS metadata, so an outdated row is still left out", () => {
+    const row = { id: "s1", memory: "Tea", isStatic: true, metadata: { user_id: "u" } };
+    expect(detectSource({ path: write("static.json", JSON.stringify([row])), kind: "file" })).toMatchObject({ source: "supermemory" });
+
+    const versions = [
+      { id: "s2", memory: "Lives in Oslo", isLatest: false, metadata: { user_id: "u" } },
+      { id: "s3", memory: "Lives in Bergen", isLatest: true, metadata: { user_id: "u" } },
+    ];
+    const [input] = expandInputs([write("versions.json", JSON.stringify(versions))]);
+    const found = detectSource(input as never);
+    expect(found).toMatchObject({ source: "supermemory" });
+    const plan = planInputs((found as Detection).source, [input as never], { now });
+    expect(plan.items.map((item) => item.sourceId)).toEqual(["s3"]);
+    expect(reconciled(plan)).toBe(true);
+  });
+
+  test("a flat MemOS row is recognised by metadata.user_id alone", () => {
+    const path = write("flat.json", JSON.stringify([{ id: "f1", memory: "Tea", metadata: { user_id: "deniz" } }]));
+    expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "memos", confidence: "sure" });
+  });
+
+  test("a large MemOS preference dump is recognised from its text, also when its rows have user_id", () => {
+    const rows = Array.from({ length: 2000 }, (_, index) => ({
+      id: `p${String(index)}`,
+      vector: [0.1, 0.2],
+      payload: { memory: `Preference number ${String(index)} with some padding text`, user_id: "deniz", metadata: { user_id: "deniz" } },
+    }));
+    const path = write("big-preferences.json", JSON.stringify({ explicit_preference: rows }));
+    expect(statSync(path).size).toBeGreaterThan(256 * 1024);
+    expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "memos" });
+  });
+
+  test("Mem0 rows that resemble MemOS rows stay Mem0", () => {
+    for (const extra of [{ category: "memory" }, { memory: "long-term" }]) {
+      const rows = Array.from({ length: 3000 }, (_, index) => ({
+        id: `m${String(index)}`,
+        vector: [0.1, 0.2],
+        payload: { data: `Memory number ${String(index)} with some padding text`, user_id: "nora", hash: "h", ...extra },
+      }));
+      const big = write("big-points.json", JSON.stringify({ points: rows }));
+      expect(statSync(big).size).toBeGreaterThan(256 * 1024);
+      expect(detectSource({ path: big, kind: "file" })).toMatchObject({ source: "mem0" });
+    }
+
+    const own = write("own-status.json", JSON.stringify([{ id: "1", memory: "Tea", metadata: { status: "archived" } }]));
+    expect(detectSource({ path: own, kind: "file" })).toMatchObject({ source: "mem0" });
+    for (const owner of [{ run_id: "r" }, { app_id: "a" }]) {
+      const scoped = write("scoped.json", JSON.stringify([{ id: "1", memory: "Tea", ...owner, metadata: { user_id: "u" } }]));
+      expect(detectSource({ path: scoped, kind: "file" })).toMatchObject({ source: "mem0" });
+    }
+  });
+
+  test("a flat MemOS row is recognised by an activated status alone", () => {
+    const path = write("status.json", JSON.stringify([{ id: "f1", memory: "Tea", metadata: { status: "activated" } }]));
+    expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "memos", confidence: "sure" });
   });
 
   test("something unknown is not guessed", () => {
@@ -307,6 +375,106 @@ describe("Zep and Graphiti, fixed", () => {
       sourceId: "edge-2",
     });
   });
+
+  test("Graphiti REST responses: facts take their owner from the file name, message episodes become a conversation", () => {
+    // POST /search or /get-memory saved as <group_id>.json; GET /episodes/{group_id} as a list. The facts name no
+    // group, so the file name does; the episodes name theirs.
+    const plan = load("graphiti", ["graphiti-rest/household.json", "graphiti-rest/household-episodes.json"]);
+    expect(plan.source).toBe("graphiti");
+    expect(plan.items.map((item) => [item.type, item.owner])).toEqual([
+      ["memory", "household"],
+      ["text", "household"],
+      ["text", "household"],
+      ["conversation", "household"],
+    ]);
+    expect(plan.items[0]).toMatchObject({
+      text: "The household needs a new kettle",
+      sourceId: "fact-1",
+      occurredAt: "2026-05-01T09:00:00.000Z",
+      meta: { source_kind: "NEEDS", source_episodes: ["ep-1"] },
+    });
+    // Text and JSON episodes are dated by valid_at, not created_at.
+    expect(plan.items[1]).toMatchObject({ title: "Graphiti episode: warranty note", occurredAt: "2026-05-02T00:00:00.000Z", meta: { source_kind: "text" } });
+    expect(plan.items[2]).toMatchObject({ title: "Graphiti episode: order record", text: '{"item": "kettle", "colour": "blue"}', meta: { source_kind: "json" } });
+    expect(plan.items[3]).toMatchObject({
+      sessionId: "graphiti-household",
+      messages: [
+        { role: "Lena", content: "We need a new kettle.", timestamp: "2026-05-01T09:00:00.000Z" },
+        { role: "assistant", content: "The blue one is on sale.", timestamp: "2026-05-01T09:00:10.000Z" },
+        // POST /messages writes speakers as `name(role)` or `(role)`: the name, or the role alone, is kept.
+        { role: "Lena", content: "The kettle is leaking.", timestamp: "2026-05-05T09:00:00.000Z" },
+        { role: "assistant", content: "I will order a replacement.", timestamp: "2026-05-05T09:00:10.000Z" },
+      ],
+    });
+    // The invalidated fact is left out, and kept as a dated text with --include-history, under the same owner.
+    expect(skippedOf(plan)).toEqual({ fact_no_longer_valid: 1 });
+    expect(reconciled(plan)).toBe(true);
+    const history = load("graphiti", ["graphiti-rest/household.json"], { includeHistory: true });
+    expect(history.items.find((item) => item.type === "text")).toMatchObject({
+      title: "Earlier fact (ended 2026-05-03)",
+      text: "The household owns a red kettle",
+      owner: "household",
+      sourceId: "fact-2",
+    });
+  });
+
+  test("Graphiti REST facts without a group need --owner, and are refused without it", () => {
+    const facts = JSON.stringify({ facts: [{ uuid: "f1", name: "NEEDS", fact: "The household needs a new kettle", valid_at: "2026-05-01T09:00:00Z", invalid_at: null, episodes: [] }] });
+    // Neither the rows nor the generic file name give a group: a clear error naming both ways to give one.
+    expect(() => load("graphiti", [write("facts.json", facts)])).toThrow(/save the response as `<group_id>\.json`, or pass `--owner <group_id>`/u);
+    // --owner files them, and a -facts ending in the file name does too.
+    expect(load("graphiti", [write("facts.json", facts)], { owner: "household" }).items.map((item) => item.owner)).toEqual(["household"]);
+    expect(load("graphiti", [write("household-facts.json", facts)]).items.map((item) => item.owner)).toEqual(["household"]);
+    // A row's own group_id wins, an empty response is an empty plan, and a fact left out as no longer
+    // valid needs no owner unless it is kept with --include-history.
+    const grouped = JSON.stringify({ facts: [{ uuid: "f1", group_id: "studio", name: "NEEDS", fact: "The studio needs a lamp", episodes: [] }] });
+    expect(load("graphiti", [write("facts.json", grouped)]).items.map((item) => item.owner)).toEqual(["studio"]);
+    expect(load("graphiti", [write("facts.json", '{"facts": []}')]).items).toEqual([]);
+    const ended = JSON.stringify({ facts: [{ uuid: "f2", name: "OWNS", fact: "The household owns a red kettle", invalid_at: "2026-05-03T00:00:00Z", episodes: [] }] });
+    expect(load("graphiti", [write("facts.json", ended)]).items).toEqual([]);
+    expect(() => load("graphiti", [write("facts.json", ended)], { includeHistory: true })).toThrow(/--owner <group_id>/u);
+    // Zep facts without a user are unchanged: ownerless, for --owner to file.
+    const zep = load("zep", [write("facts.json", facts)]);
+    expect(zep.items.map((item) => item.owner)).toEqual([undefined]);
+    expect(withOwner(zep, "household").items.map((item) => item.owner)).toEqual(["household"]);
+    // The file name files only REST facts with no `group_id` key. An empty `group_id` is Graphiti's default
+    // group: ownerless (the default Space), in a dump row and in a REST response alike, whatever the file is
+    // called; an episode with no `group_id` is ownerless too, not filed under the file name.
+    const defaultFact = JSON.stringify({ uuid: "f3", group_id: "", name: "NEEDS", fact: "The household needs a new kettle", episodes: [] });
+    expect(load("graphiti", [write("facts.jsonl", defaultFact)]).items.map((item) => item.owner)).toEqual([undefined]);
+    expect(load("graphiti", [write("household.json", JSON.stringify({ facts: [JSON.parse(defaultFact)] }))]).items.map((item) => item.owner)).toEqual([undefined]);
+    const defaultChat = JSON.stringify({ uuid: "ep-2", group_id: "", source: "message", content: "Lena: We need a new kettle.", valid_at: "2026-05-01T09:00:00Z" });
+    const kitchen = load("graphiti", [write("kitchen.jsonl", defaultChat)]).items[0];
+    expect(kitchen).toMatchObject({ type: "conversation", sessionId: "graphiti-default" });
+    expect(kitchen?.owner).toBeUndefined();
+    const episodes = JSON.stringify([{ uuid: "ep-1", source: "text", content: "Kettle warranty runs until 2028.", valid_at: "2026-05-02T00:00:00Z" }]);
+    expect(load("graphiti", [write("studio-episodes.json", episodes)]).items.map((item) => item.owner)).toEqual([undefined]);
+  });
+
+  test("Graphiti REST rows that cannot be read are counted, never guessed", () => {
+    const plan = load("graphiti", [
+      write(
+        "household.json",
+        JSON.stringify({
+          facts: [
+            { uuid: "f1", name: "NEEDS" },
+            { uuid: "f2", name: "OWNS", fact: "The household owns a red kettle", invalid_at: "not-a-date", episodes: ["ep-1"] },
+            null,
+          ],
+        }),
+      ),
+      write("household-episodes.json", JSON.stringify([{ uuid: "ep-1", group_id: "household", source: "text", valid_at: "2026-05-02T00:00:00Z" }])),
+    ]);
+    expect(plan.items).toEqual([]);
+    expect(skippedOf(plan)).toEqual({ unknown_row: 2, fact_no_longer_valid: 1, empty: 1 });
+    expect(reconciled(plan)).toBe(true);
+    expect(() => load("graphiti", [write("household.json", '{"hello": "world"}')])).toThrow(/Not a Graphiti response/u);
+    // A `(system)` message is an instruction to a model, not something a person or agent said: left out, and counted.
+    const chat = (uuid: string, content: string) => ({ uuid, group_id: "household", source: "message", content, valid_at: "2026-05-01T09:00:00Z" });
+    const spoken = load("graphiti", [write("chat-episodes.json", JSON.stringify([chat("ep-2", "(system): Be brief."), chat("ep-3", "Lena(user): We need a new kettle.")]))]);
+    expect(spoken.items).toMatchObject([{ messages: [{ role: "Lena", content: "We need a new kettle." }] }]);
+    expect(skippedOf(spoken)).toEqual({ message_role_system: 1 });
+  });
 });
 
 describe("Letta, fixed", () => {
@@ -463,6 +631,128 @@ describe("Markdown and Obsidian vaults", () => {
       expect(skippedOf(plan)).toEqual({ hidden_folder: 3 });
       expect(reconciled(plan)).toBe(true);
     }
+  });
+
+  test("the Markdown and text folder reader and detection never open dot-folders, and other readers still list them", () => {
+    const folder = join(dir, "locked-vault");
+    mkdirSync(join(folder, ".obsidian"), { recursive: true });
+    mkdirSync(join(folder, "notes", ".drafts"), { recursive: true });
+    mkdirSync(join(folder, ".private"));
+    writeFileSync(join(folder, ".obsidian", "app.json"), "{}");
+    writeFileSync(join(folder, "notes", ".drafts", "draft.md"), "# Draft\n");
+    writeFileSync(join(folder, "notes", "kept.md"), "# Kept\n");
+    const listed = openFolder(folder);
+    expect(listed.names()).toEqual([".obsidian/app.json", "notes/.drafts/draft.md", "notes/kept.md"]);
+    const skipping = openFolderSkippingHidden(folder);
+    expect(skipping.names()).toEqual(["notes/kept.md"]);
+    expect(skipping.hiddenFolders?.()).toEqual([".obsidian", ".private", "notes/.drafts"]);
+    // A dot-folder that cannot be read stops neither detection nor the import.
+    chmodSync(join(folder, ".private"), 0o000);
+    try {
+      // Windows has no such permission, and root reads it anyway.
+      if (process.platform !== "win32" && process.getuid?.() !== 0) expect(() => openFolder(folder)).toThrow(/EACCES/u);
+      expect(detectSource({ path: folder, kind: "dir" })).toEqual({ source: "markdown", confidence: "sure", what: "Obsidian vault" });
+      for (const source of ["markdown", "generic"] as const) {
+        const plan = planInputs(source, expandInputs([folder]));
+        expect(plan.items.map((item) => (item.type === "file" ? item.path : ""))).toEqual(["/imports/locked-vault/notes/kept.md"]);
+        expect(skippedOf(plan)).toEqual({ hidden_folder: 3 });
+        expect(reconciled(plan)).toBe(true);
+      }
+    } finally {
+      chmodSync(join(folder, ".private"), 0o755);
+    }
+  });
+
+  test(".obsidian/ marks a vault only when no folder above it is hidden", () => {
+    const chatgpt = join(dir, "chatgpt-export");
+    mkdirSync(join(chatgpt, ".trash", "Old", ".obsidian"), { recursive: true });
+    writeFileSync(join(chatgpt, "conversations.json"), '[{"mapping":{}}]');
+    writeFileSync(join(chatgpt, ".trash", "Old", ".obsidian", "app.json"), "{}");
+    expect(detectSource({ path: chatgpt, kind: "dir" })).toEqual({ source: "chatgpt", confidence: "sure", what: "ChatGPT data export" });
+    const chatgptZip = write(
+      "chatgpt-trash.zip",
+      zip([
+        { name: "conversations.json", data: '[{"mapping":{}}]' },
+        { name: ".trash/Old/.obsidian/app.json", data: "{}" },
+      ]),
+    );
+    expect(detectSource({ path: chatgptZip, kind: "zip" })).toEqual({ source: "chatgpt", confidence: "sure", what: "ChatGPT data export" });
+    // A vault zipped with its folder: `.obsidian/` sits under a visible folder.
+    const vaultZip = write(
+      "vault-in-folder.zip",
+      zip([
+        { name: "Vault/.obsidian/app.json", data: "{}" },
+        { name: "Vault/note.md", data: "# Note\n" },
+        { name: "Vault/agents/memory.md", data: "# Agent memory\n" },
+      ]),
+    );
+    expect(detectSource({ path: vaultZip, kind: "zip" })).toEqual({ source: "markdown", confidence: "sure", what: "Obsidian vault" });
+    // On disk a dot-folder is not opened, so an empty `.obsidian/` marks a vault and counts as one hidden folder. A zip
+    // keeps no empty folders, so there an empty `.obsidian/` does neither.
+    const bare = join(dir, "bare-vault");
+    mkdirSync(join(bare, ".obsidian"), { recursive: true });
+    mkdirSync(join(bare, "notes"));
+    writeFileSync(join(bare, "notes", "n.md"), "# N\n");
+    expect(detectSource({ path: bare, kind: "dir" })).toEqual({ source: "markdown", confidence: "sure", what: "Obsidian vault" });
+    expect(skippedOf(planInputs("markdown", expandInputs([bare])))).toEqual({ hidden_folder: 1 });
+    // One hidden folder however its entries are spelled.
+    const spelled = write(
+      "trash-spellings.zip",
+      zip([
+        { name: "notes/.trash/a.md", data: "# A\n" },
+        { name: "notes/./.trash/b.md", data: "# B\n" },
+        { name: "notes/kept.md", data: "# Kept\n" },
+      ]),
+    );
+    expect(skippedOf(planInputs("markdown", expandInputs([spelled])))).toEqual({ hidden_folder: 1 });
+  });
+
+  test("a Markdown folder goes with a folder of text files, or with rows files, in either order", () => {
+    const notes = join(dir, "Notes");
+    const transcripts = join(dir, "Transcripts");
+    mkdirSync(notes);
+    mkdirSync(transcripts);
+    writeFileSync(join(notes, "a.md"), "# A\n");
+    writeFileSync(join(transcripts, "t.txt"), "Transcript\n");
+    const rows = write("rows.json", JSON.stringify([{ id: "r1", text: "Likes tea" }]));
+    const note = write("note.md", "# Single note\n");
+    expect(detectSource({ path: notes, kind: "dir" })?.source).toBe("markdown");
+    expect(detectSource({ path: transcripts, kind: "dir" })?.source).toBe("generic");
+    expect(detectSource({ path: rows, kind: "file" })?.source).toBe("generic");
+
+    for (const paths of [
+      [notes, transcripts],
+      [transcripts, notes],
+      [note, transcripts],
+    ]) {
+      const found = detectAll(expandInputs(paths));
+      const whats = paths.map((path) => (path === note ? "Markdown file" : path === notes ? "Markdown folder" : "folder of text files"));
+      expect(found).toEqual({ detection: { source: "markdown", confidence: "guess", what: `${whats.join(" and ")}, read as markdown` } });
+    }
+    // Three or more kinds are listed with commas and a final "and".
+    const vault = join(dir, "Vault");
+    mkdirSync(join(vault, ".obsidian"), { recursive: true });
+    writeFileSync(join(vault, ".obsidian", "app.json"), "{}");
+    writeFileSync(join(vault, "v.md"), "# V\n");
+    expect(detectAll(expandInputs([vault, notes, transcripts]))).toEqual({
+      detection: { source: "markdown", confidence: "sure", what: "Obsidian vault, Markdown folder and folder of text files, read as markdown" },
+    });
+    const together = planInputs("markdown", expandInputs([transcripts, notes]));
+    expect(together.items.map((item) => (item.type === "file" ? item.path : ""))).toEqual(["/imports/Transcripts/t.txt", "/imports/Notes/a.md"]);
+
+    // The generic reader reads rows files and folders alike, as before the markdown source.
+    for (const paths of [
+      [notes, rows],
+      [rows, notes],
+    ]) {
+      const found = detectAll(expandInputs(paths));
+      expect("detection" in found && found.detection).toMatchObject({ source: "generic", what: paths[0] === notes ? "Markdown folder and rows in the generic format, read as generic" : "rows in the generic format and Markdown folder, read as generic" });
+      const plan = planInputs("generic", expandInputs(paths));
+      expect(plan.items.map((item) => item.type).sort()).toEqual(["file", "memory"]);
+    }
+
+    // A single .md file is read by the markdown reader only, and a rows file by the generic reader only.
+    expect(detectAll(expandInputs([note, rows]))).toEqual({ problem: expect.stringContaining("different products") });
   });
 
   test(".obsidian/ wins over filename rules, and filename rules ignore hidden dot-folders", () => {
@@ -780,6 +1070,108 @@ describe("MemOS", () => {
     ]);
     expect(plan.items[0]).toMatchObject({ owner: "yusuf", meta: { source_session: "s-1", source_categories: ["home"] }, occurredAt: "2026-04-01T00:00:00.000Z" });
     expect(skippedOf(plan)).toMatchObject({ working_memory: 1, archived: 1, binary_cache: 1, settings_file: 1 });
+    expect(reconciled(plan)).toBe(true);
+  });
+
+  test("general-backend { id, vector, payload } rows become decision unless preference_type/preference is set; deleted counts separately and vector/embedding/history/sources stay out", () => {
+    const plan = load("memos", ["memos-general.json"]);
+    expect(plan.items.map((item) => [item.sourceId, item.type, item.type === "memory" ? item.memoryKind : "", item.type === "memory" ? item.text : ""])).toEqual([
+      ["gen-1", "memory", "decision", "Deniz runs PostgreSQL for primary storage"],
+      ["gen-2", "memory", "preference", "Deniz prefers concise release notes"],
+      ["gen-3", "memory", "preference", "Deniz prefers morning standups"],
+    ]);
+    expect(plan.items[0]).toMatchObject({
+      owner: "deniz",
+      occurredAt: "2026-04-10T09:00:00.000Z",
+      meta: {
+        source_kind: "LongTermMemory",
+        source_session: "s-10",
+        source_categories: ["infra"],
+        source_created_at: "2026-04-10T09:00:00.000Z",
+        source_updated_at: "2026-04-11T10:00:00.000Z",
+      },
+    });
+    expect(skippedOf(plan)).toEqual({ archived: 1, deleted: 1 });
+    expect(skipLabel("archived")).toBe("archived in the source");
+    expect(skipLabel("deleted")).toBe("deleted in the source");
+    expect(reconciled(plan)).toBe(true);
+
+    const serialized = JSON.stringify(plan.items);
+    for (const forbidden of ["vector", "embedding", "history", "sources", "0.125", "0.912", "SENTINEL_HISTORY_ENTRY", "SENTINEL_SOURCE_QUOTE"]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    expect(plan.notes.join(" ")).toMatch(/vectors, embeddings, history and sources/u);
+  });
+
+  test("flat list without memory_type plans plain rows as decision and separates deleted from archived", () => {
+    const plan = load("memos", ["memos-flat.json"]);
+    expect(plan.items.map((item) => [item.sourceId, item.type, item.type === "memory" ? item.memoryKind : ""])).toEqual([
+      ["flat-1", "memory", "decision"],
+      ["flat-2", "memory", "preference"],
+    ]);
+    expect(plan.items[0]).toMatchObject({
+      owner: "deniz",
+      occurredAt: "2026-04-12T08:30:00.000Z",
+      meta: { source_kind: "LongTermMemory", source_session: "s-20", source_categories: ["ops"] },
+    });
+    expect(skippedOf(plan)).toEqual({ archived: 1, deleted: 1 });
+    expect(plan.notes).toEqual([]);
+    expect(reconciled(plan)).toBe(true);
+  });
+
+  test("preference collection dump marks payload rows as preference even without preference_type", () => {
+    const dump = {
+      explicit_preference: [
+        { id: "pref-1", vector: [0.3, -0.4], payload: { memory: "Prefers tea over coffee", metadata: { user_id: "deniz", status: "activated" } } },
+      ],
+    };
+    const path = write("memos-prefs.json", JSON.stringify(dump));
+    expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "memos", confidence: "sure" });
+    const plan = planInputs("memos", expandInputs([path]), { now });
+    expect(plan.items).toMatchObject([{ type: "memory", sourceId: "pref-1", text: "Prefers tea over coffee", memoryKind: "preference", owner: "deniz" }]);
+    expect(JSON.stringify(plan.items)).not.toContain("vector");
+    expect(plan.notes.join(" ")).toContain("vectors");
+    expect(reconciled(plan)).toBe(true);
+  });
+
+  test("tree export with metadata.embedding, history and sources strips them and notes they were left behind", () => {
+    const tree = {
+      nodes: [
+        {
+          id: "t1",
+          memory: "Deniz leads the database team",
+          metadata: {
+            memory_type: "LongTermMemory",
+            user_id: "deniz",
+            status: "activated",
+            embedding: [0.77, -0.88],
+            history: [{ event: "UPDATE", previous: "TREE_HISTORY_SENTINEL" }],
+            sources: [{ id: "src-9", snippet: "TREE_SOURCE_SENTINEL" }],
+          },
+        },
+      ],
+      edges: [],
+    };
+    const plan = planInputs("memos", expandInputs([write("tree.json", JSON.stringify(tree))]), { now });
+    expect(plan.items).toMatchObject([{ type: "memory", sourceId: "t1", memoryKind: "decision", text: "Deniz leads the database team" }]);
+    const serialized = JSON.stringify(plan.items);
+    for (const forbidden of ["embedding", "history", "sources", "0.77", "TREE_HISTORY_SENTINEL", "TREE_SOURCE_SENTINEL"]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    expect(plan.notes.join(" ")).toMatch(/embeddings, history and sources/u);
+  });
+
+  test("MemOS Cloud responses count deleted separately from archived", () => {
+    const data = {
+      memory_detail_list: [
+        { id: "m1", memory_key: "City", memory_value: "Lives in Izmir", memory_type: "LongTermMemory", create_time: 1733000000000, status: "activated" },
+        { id: "m2", memory_key: "Old", memory_value: "Lived in Ankara", memory_type: "LongTermMemory", create_time: 1733000000000, status: "archived" },
+        { id: "m3", memory_key: "Removed", memory_value: "Deleted note", memory_type: "LongTermMemory", create_time: 1733000000000, status: "deleted" },
+      ],
+    };
+    const plan = planInputs("memos", expandInputs([write("memos-cloud.json", JSON.stringify({ code: 200, data }))]), { now });
+    expect(plan.items).toHaveLength(1);
+    expect(skippedOf(plan)).toEqual({ archived: 1, deleted: 1 });
     expect(reconciled(plan)).toBe(true);
   });
 });
@@ -1135,7 +1527,7 @@ describe("pull mem0", () => {
       ["m3", { type: "user", id: "nora" }],
       ["m4", { type: "agent", id: "helpdesk" }],
     ]);
-    expect(statSync(out).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(out).mode & 0o777).toBe(0o600);
     expect(lines).toContain("  user nora: 3/3");
     expect(lines.at(-1)).toBe(`Next: mirabase-migrate mem0 ${out}`);
     expect(`${readFileSync(out, "utf8")}${lines.join("\n")}`).not.toContain(KEY);

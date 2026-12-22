@@ -52,11 +52,19 @@ docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.j
 
 `scripts/install.sh` does the clone and the `up` without Git: `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh` downloads the latest release into `./mirabase` (`MIRABASE_DIR`, `MIRABASE_VERSION` choose another place or release), pulls the release's published engine image, starts the starter and prints the `eval` and demo lines. It checks Docker and Compose first, does not use `sudo`, and refuses a directory that holds something else. Run it again in the same place to start the install, or with a newer `MIRABASE_VERSION` to [upgrade](#upgrading) it.
 
-The first `up` pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one) and downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. To run the engine built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build`: the build downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network ([Sizing](#sizing)). Later starts take about 15 seconds. The demo writes a file, edits it, shows its history, its memories and a cited answer, and ends with this line:
+The first `up` pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one) and downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. To run the engine built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build`: the build downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network ([Sizing](#sizing)). Later starts take about 15 seconds. The demo writes a file, edits it, shows its history and searches for the edited text. What follows depends on the [language model](#a-model-for-answers-and-memories); the starter connects none by default:
 
-```text
-Done. The file, its versions and its memories stay in the Space "Starter demo" (…).
-```
+- **Without a model**, it prints the context pack for your agent, with the citation and the token count, then this line and the command that connects a model. The published 0.11.8 image does not print the pack; it says that the memory and answer steps were skipped.
+
+  ```text
+  Done. The file and its versions stay in the Space "Starter demo" (…).
+  ```
+
+- **With a model**, it shows the memories extracted from the file and a cited answer, and ends with this line:
+
+  ```text
+  Done. The file, its versions and its memories stay in the Space "Starter demo" (…).
+  ```
 
 The start banner (`docker compose -f compose.quickstart.yml logs engine`) says which models are on, and `./scripts/self-host.sh doctor --starter` checks the prerequisites, the containers and each model with a live call. If `up` fails, read its last lines first: `port is already allocated` means another program, often the one-machine stack, holds port 4010; stop it, or put `MIRABASE_PORT=4020` in `.env` and run `up` again. If the engine started but a later command fails, `docker compose -f compose.quickstart.yml logs engine` shows why. The [quickstart](quickstart.md) walks through the same loop with `curl`.
 
@@ -553,6 +561,8 @@ cosign verify ghcr.io/mirabase/charts/mirabase:X.Y.Z \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+With cosign 3, add `--new-bundle-format=false` to the `cosign verify` commands for the images. The release workflow signs in the format cosign 2 uses. Cosign 3 falls back to it only when it finds no newer bundle; on ghcr.io it finds the images' provenance attestation and reports `no matching signatures exist`. The chart verifies with or without the option. The check is the same: certificate, workflow and transparency log.
+
 The all-in-one image (`ghcr.io/mirabase/mirabase`, also `docker.io/mirabase/mirabase`) is signed by its own workflow, `release-image-all-in-one.yml`. Its digest is not in the release notes from the start: the `all-in-one-notes` job adds an "All-in-one image" section (the digest, a `docker run` line and these commands) only after the image has been built, tested and published, and "Also on Docker Hub" under it only when the copy to Docker Hub passed its checks. A release whose notes have no such section has no all-in-one image from the release workflow (0.11.4 is one); use the version the [README](../README.md#run-it-in-one-container) names. For a release that has one, take the digest from that section:
 
 ```bash
@@ -916,5 +926,7 @@ A starter installed with `scripts/install.sh` is not a Git clone. Run the instal
 A release whose migrations are all marked compatible can be migrated while the previous version runs. Its changelog says so under "Migrations". Still stop the engine for the backup in step 3; then start the previous version again and run `node dist/migrate-rolling.js` instead of `migrate.js` in step 4.
 
 0.11.5 is not such a release: core migration 20 `memory-change-events` changes two CHECK constraints and is not backward compatible, so the upgrade to 0.11.5 is a stop-the-world upgrade. 0.11.5 published no engine image, so with the published images this is the upgrade from 0.11.4 or earlier to 0.11.6 or later, the first published image with this migration. Keep every engine process stopped from step 3 until step 5; `node dist/migrate-rolling.js` refuses the release and changes nothing. With the Helm chart, add `--set migrations.upgradeMode=stopped` to that upgrade (see [Kubernetes](#kubernetes)); on [AWS](#aws), use the first form of the upgrade, with the desired counts at zero. An engine from before 0.11.5 refuses to start on the migrated database. The migration also builds an index on `space_change_events`, which reads that table once: allow for that in the downtime on a large change feed.
+
+From 0.12.0 on, a worker takes only the kinds of jobs (stages) it knows. When a later release adds a stage and runs next to 0.12.0 during a rolling upgrade, its new jobs wait for its own workers and the older workers go on with theirs. A worker from before 0.12.0 fails on such a job again and again, which slows down its queue, so an upgrade from an earlier release to one that adds a stage stays a stop-the-world upgrade. Whether a release can be rolled out at all still depends on its migrations, as above.
 
 Rolling back after migrations is not supported unless the release says so; restore the backup instead.

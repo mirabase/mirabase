@@ -36,7 +36,7 @@ import type {
   ReclaimResult,
 } from "./fencing.js"
 import { MAX_EDIT_JOB_ATTEMPTS, MAX_JOB_ATTEMPTS, MAX_RATE_LIMITED_CLAIMS } from "./fencing.js"
-import { JobStageSchema, type JobLease, type JobStage } from "./types.js"
+import { JobStageSchema, KNOWN_STAGES_SQL, type JobLease, type JobStage } from "./types.js"
 import { errorCodeOf, errorColumnsSql } from "../processing-contracts/error-code.js"
 
 const JobStatusSchema = z.object({ status: z.string() }).strict()
@@ -331,12 +331,21 @@ export async function failLeasedJob(db: Db, lease: JobLease, error: Error): Prom
 }
 
 /**
- * Self-describing string that `blockLeasedJob` writes to `versions.error`. The machine prefix `not_configured:` lets
- * the existing prefix extraction (`errorCode()` in entry-store.ts and job-routes.ts) produce
- * `error_code:"not_configured"`; the rest is for people. It carries no slot: `jobs.error` (`not_configured:<slot>`) and
- * `processing_runs.error_code` (`NOT_CONFIGURED:<slot>`) already record it.
+ * The slotless `versions.error` that `blockLeasedJob` wrote before it named the step. Versions stored with it keep
+ * reading as `error_code:"not_configured"` with the generic message (`developer-failure.ts` finds no slot in it).
+ * `reconcileNotConfiguredVersions` still writes it: the legacy rows it repairs need not carry a slot.
  */
 export const NOT_CONFIGURED_VERSION_ERROR = "not_configured: the required recognition capability is not enabled in this deployment"
+
+/**
+ * Self-describing string that `blockLeasedJob` writes to `versions.error`. The machine prefix `not_configured:` lets
+ * the existing prefix extraction (`errorCodeOf`) produce `error_code:"not_configured"`, and the slot after it, the same
+ * `not_configured:<slot>` as `jobs.error`, lets `GET /v2/versions/{id}/status` (`write-status.ts`,
+ * `developer-failure.ts`) name the missing step; the rest is for people.
+ */
+export function notConfiguredVersionError(slot: CapabilitySlot): string {
+  return `not_configured:${slot}: the required capability is not enabled in this deployment`
+}
 
 export async function blockLeasedJob(
   db: Db,
@@ -367,7 +376,7 @@ export async function blockLeasedJob(
     await finishLeaseRun(tx, lease, { status: "not_configured", errorCode: `NOT_CONFIGURED:${slot}` })
     // The version is ended in the same transaction, as in `failLeasedJob`. Otherwise it would stay in `processing`
     // forever and `retryEntry` would refuse it as not failed.
-    deadLettered = await applyTerminalFailure(tx, lease, NOT_CONFIGURED_VERSION_ERROR, editing)
+    deadLettered = await applyTerminalFailure(tx, lease, notConfiguredVersionError(slot), editing)
     return true
   })
   if (deadLettered) projectionOutboxDead.inc()
@@ -510,8 +519,7 @@ async function reclaimExpiredJobsScoped(db: Db): Promise<ReclaimResult> {
     const active = await lockActiveJobTenants(tx, candidates.rows.map((row) => row.tenant))
     const { jobs, skipped } = await lockExpiredReclaimCandidates(tx, active)
     let failed = 0
-    let requeued = 0
-    let cancelled = 0
+    let { requeued, cancelled } = await releaseUnknownStageLeases(tx, active)
     for (const value of jobs) {
       // One savepoint per job. With one transaction for the whole batch, a single job that throws here would roll back
       // the batch and hit the next round again, so no expired job would ever be reclaimed. That job now rolls back to
@@ -568,6 +576,59 @@ type ReclaimOutcome =
   | { readonly kind: "cancelled" }
   | { readonly kind: "failed"; readonly stage: JobStage; readonly died: boolean }
   | { readonly kind: "requeued"; readonly stage: JobStage }
+
+/**
+ * How long an expired job of a stage this release does not know is left to newer workers, which reclaim within a minute.
+ * They count the attempt, so a job that keeps killing them fails after `MAX_JOB_ATTEMPTS` as any other does.
+ */
+const UNKNOWN_STAGE_GRACE_MINUTES = 5
+
+/**
+ * Gives jobs of a stage this release does not know back to the queue when their lease expired and no newer worker took
+ * them back: the upgrade that queued them was rolled back. Only the lease is dealt with; what a failure of that stage
+ * means is unknown here, so no attempt is spent. Left as `running`, each row would take one place of its tenant's running
+ * limit for good.
+ */
+async function releaseUnknownStageLeases(
+  tx: Parameters<typeof assertActiveLease>[0],
+  tenants: readonly string[],
+): Promise<{ readonly requeued: number; readonly cancelled: number }> {
+  const released = (await tx.query<{ readonly id: string; readonly lease_token: string; readonly status: string }>(
+    `WITH expired AS MATERIALIZED (
+       SELECT id, lease_token FROM jobs
+        WHERE status = 'running' AND tenant = ANY($1::text[]) AND stage NOT IN (${KNOWN_STAGES_SQL})
+          AND lease_token IS NOT NULL AND lease_expires_at <= now() - make_interval(mins => $2)
+        ORDER BY lease_expires_at, id LIMIT 100 FOR UPDATE SKIP LOCKED
+     )
+     UPDATE jobs
+        SET status = CASE WHEN jobs.cancel_requested_at IS NOT NULL THEN 'cancelled' ELSE 'queued' END,
+            run_after = now(),
+            worker_id = NULL,
+            lease_token = NULL,
+            heartbeat_at = NULL,
+            lease_expires_at = NULL,
+            updated_at = now()
+       FROM expired WHERE jobs.id = expired.id
+     RETURNING jobs.id, expired.lease_token, jobs.status`,
+    [tenants, UNKNOWN_STAGE_GRACE_MINUTES],
+  )).rows
+  if (released.length === 0) return { requeued: 0, cancelled: 0 }
+  await tx.query(
+    `UPDATE job_runs SET status = 'abandoned', error_code = 'LEASE_EXPIRED', finished_at = now()
+      WHERE lease_token = ANY($1::text[]) AND status = 'running'`,
+    [released.map((row) => row.lease_token)],
+  )
+  const cancelled = released.filter((row) => row.status === "cancelled").map((row) => row.id)
+  await tx.query(
+    `UPDATE processing_runs
+        SET status = CASE WHEN job_id = ANY($2::text[]) THEN 'cancelled' ELSE 'failed' END,
+            error_code = CASE WHEN job_id = ANY($2::text[]) THEN 'JOB_CANCELLED' ELSE 'LEASE_EXPIRED' END,
+            finished_at = now()
+      WHERE job_id = ANY($1::text[]) AND status = 'running'`,
+    [released.map((row) => row.id), cancelled],
+  )
+  return { requeued: released.length - cancelled.length, cancelled: cancelled.length }
+}
 
 async function reclaimOne(tx: Parameters<typeof assertActiveLease>[0], value: Record<string, unknown>): Promise<ReclaimOutcome> {
   const job = ExpiredJobSchema.parse(value)

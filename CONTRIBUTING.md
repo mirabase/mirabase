@@ -4,10 +4,14 @@ Thank you for helping. This guide covers how to report problems, how to propose 
 
 ## Ways to help
 
-- **Report a bug.** [Open a bug report](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml) with the smallest steps that reproduce it.
-- **Ask for a feature.** [Open a feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml). Describe the problem first, then the API you would like.
+Anyone with a GitHub account can open an issue. You do not need to ask first, be a contributor or have a fix. If no form fits, [open a blank issue](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE).
+
+- **Report a bug.** [Open a bug report](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml): what happened, and how to see it again if you can.
+- **Ask for a feature.** [Open a feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml). The problem is enough to start with; add the API you would like if you have one in mind.
+- **Ask us to connect a tool.** [Name the agent, app or framework](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml) and what it should do with Mirabase.
+- **Share a use case.** [Tell us what you use Mirabase for](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), or show something you built, and what got in the way.
 - **Pick up a first task.** [docs/community/good-first-issues.md](docs/community/good-first-issues.md) lists small, well-described tasks for new contributors; issues labeled [`help wanted`](https://github.com/mirabase/mirabase/labels/help%20wanted) are larger. See [Your first contribution](#your-first-contribution).
-- **Fix the docs.** Small fixes can go straight to a pull request.
+- **Fix the docs.** Small fixes can go straight to a pull request. If something is unclear, [say so](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml).
 - **Ask a question.** Use [Discussions](https://github.com/mirabase/mirabase/discussions). [SUPPORT.md](SUPPORT.md) lists where each kind of question goes.
 - **Report a vulnerability.** Follow [SECURITY.md](SECURITY.md). Do not open a public issue.
 
@@ -55,7 +59,6 @@ If you are not sure, ask in the issue or in [Ideas](https://github.com/mirabase/
 ## Claiming an issue
 
 - **To claim**, comment on the issue, for example "I'd like to work on this". A maintainer assigns it to you and adds the `claimed` label. If someone is already assigned, ask them in the issue before starting.
-- **One at a time.** Claim one `good first issue` at a time, so others get a chance too.
 - **Show progress.** A comment, a pushed commit or a draft pull request counts. If there is no progress for **7 days**, a maintainer may unassign the issue and remove `claimed`, so someone else can take it. You can always claim it again later, and you are welcome to say "I can't finish this" at any time.
 - **Without a claim** you can still send a pull request; if two arrive for the same issue, the claimed one is reviewed first.
 
@@ -64,12 +67,22 @@ If you are not sure, ask in the issue or in [Ideas](https://github.com/mirabase/
 We welcome pull requests. To make sure your time is well spent:
 
 1. For anything larger than a small fix, open an issue first and wait for a maintainer to agree on the approach (the issue gets the `accepted` label).
-2. Keep one change per pull request, with tests. Public behaviour changes need docs and a `CHANGELOG.md` entry.
+2. Keep one change per pull request, with tests ([What we check before merging](#what-we-check-before-merging)). Public behaviour changes need docs and a `CHANGELOG.md` entry.
 3. Sign off every commit (see [Commits](#commits)).
 4. CI must be green. The pull request template lists what to check before you ask for review.
 5. Changes to the public API or the data model follow the `rfc` process in [GOVERNANCE.md](GOVERNANCE.md).
 
 By contributing, you agree that your contribution is licensed under the [Apache License 2.0](LICENSE).
+
+### What we check before merging
+
+We want your pull request merged. These are the points a review looks at, so you can check them before you ask:
+
+- **One change per pull request.** The title says what it does. An unrelated fix goes in its own pull request; open as many as you like.
+- **A test that fails without the change.** A bug fix or a behaviour change comes with a test that fails without the change and passes with it. Reviewers check this by reverting the change and running the test. If no test can show the change, say why in the pull request.
+- **The same behaviour in every SDK.** Where the TypeScript, Python and Go SDKs have the same function, it behaves the same in all three. If you change it in one, check the other two and bring any that differ in line in the same pull request. If you cannot, say so, and a maintainer can help with the other languages.
+- **Text that is literally true.** What the pull request adds to `CHANGELOG.md`, the docs, the README files and help text is true of the code as it is, and says no more than the change does. Breaking changes go under "Breaking changes".
+- **What blocks a merge.** Confirmed bugs, regressions and security issues are fixed before merging. Nits and pre-existing issues that a review finds can be follow-ups; they do not hold up your pull request.
 
 ### Who reviews
 
