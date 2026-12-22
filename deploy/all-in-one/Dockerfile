@@ -56,11 +56,13 @@ RUN case "$(apk --print-arch)" in \
       curl=8.23.0-r0 \
     && rm -rf /var/cache/apk/*
 
-# libdvdcss must not come in with a package update or a change of the Alpine release (the engine's Dockerfile says why).
+# libdvdcss must not come in with a package update or a change of the Alpine release (the engine's Dockerfile says why,
+# and why this does not call apk).
 RUN set -eu; \
-    packages=" $(apk info | tr '\n' ' ') "; \
-    case "$packages" in *" ffmpeg "*) ;; *) echo "cannot read the list of installed packages" >&2; exit 1 ;; esac; \
-    case "$packages" in *" libdvdcss "*) echo "libdvdcss is installed; this image must not redistribute it" >&2; exit 1 ;; esac
+    grep -qx P:ffmpeg /lib/apk/db/installed || { echo "cannot read the list of installed packages" >&2; exit 1; }; \
+    if grep -qx P:libdvdcss /lib/apk/db/installed; then \
+      echo "libdvdcss is installed; this image must not redistribute it" >&2; exit 1; \
+    fi
 
 COPY deploy/all-in-one/start.sh deploy/all-in-one/notice.sh deploy/all-in-one/embeddings.sh \
      deploy/all-in-one/mcp-stdio-bridge.mjs deploy/quickstart/initdb/01-roles.sh deploy/embeddings/fetch-model.sh \

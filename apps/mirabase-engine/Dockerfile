@@ -223,11 +223,13 @@ RUN case "$(apk --print-arch)" in \
       font-noto-cjk=0_git20220127-r1 \
     && rm -rf /var/log/apk.log /var/cache/apk/*
 
-# libdvdcss must not come in with a package update or a change of the Alpine release (see the base above).
+# libdvdcss must not come in with a package update or a change of the Alpine release (see the base above). This reads
+# apk's database, because `apk info` would download the package index into this layer.
 RUN set -eu; \
-    packages=" $(apk info | tr '\n' ' ') "; \
-    case "$packages" in *" ffmpeg "*) ;; *) echo "cannot read the list of installed packages" >&2; exit 1 ;; esac; \
-    case "$packages" in *" libdvdcss "*) echo "libdvdcss is installed; this image must not redistribute it" >&2; exit 1 ;; esac
+    grep -qx P:ffmpeg /lib/apk/db/installed || { echo "cannot read the list of installed packages" >&2; exit 1; }; \
+    if grep -qx P:libdvdcss /lib/apk/db/installed; then \
+      echo "libdvdcss is installed; this image must not redistribute it" >&2; exit 1; \
+    fi
 
 # `NODE_ENV=production` is also the engine's production mode marker: when Qdrant is selected, the key and both
 # collection names must be configured explicitly (`search-projection/qdrant/config.ts`). Otherwise it only affects
