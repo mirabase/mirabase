@@ -15,8 +15,8 @@ import type { MemoryEntry, MemoryStore } from "@open-multi-agent/core";
  */
 const SUFFIX = ".mht";
 /**
- * For every request. Before a retry, the SDK waits as long as the service asks (a second when the Space is busy) or a
- * random time that grows to 8 seconds, about 20 seconds in all.
+ * Before each retry, the SDK waits as long as the service asks (a second when the Space is busy), or a random time that
+ * grows to 8 seconds: about 20 seconds in all.
  */
 const REQUEST = { maxRetries: 8 };
 /** How often a write starts again because another writer changed the entry first. */
@@ -28,7 +28,10 @@ const DELETES_AT_ONCE = 200;
 export interface MirabaseStoreOptions {
   /** The Mirabase client. The store lives in the client's Space: pin it with `mb.space(id)`. */
   readonly client: Mirabase;
-  /** The directory that holds the entries. Default `/open-multi-agent`. Stores with different roots are separate. */
+  /**
+   * The directory that holds the entries. Default `/open-multi-agent`. Stores with different roots are separate, but
+   * Mirabase compares names without case: `/Run` and `/run` are one root.
+   */
   readonly root?: string;
 }
 
@@ -38,10 +41,13 @@ interface Stored {
   readonly entry: MemoryEntry;
 }
 
-/** Only a 404 about the path means that there is no entry. A wrong Space, or a key without access to it, is an error. */
+/**
+ * A 404 about the path means that there is no entry, and so does one about the version: somebody deleted the file while
+ * it was read. A wrong Space, or a key without access to it, is an error.
+ */
 function ifAbsent<T>(fallback: T): (error: MirabaseError) => T {
   return (error) => {
-    if (error.code === "not_found" && error.field?.endsWith("path")) return fallback;
+    if (error.code === "not_found" && (error.field?.endsWith("path") || error.field === "version")) return fallback;
     throw error;
   };
 }
@@ -51,12 +57,15 @@ function ifAbsent<T>(fallback: T): (error: MirabaseError) => T {
  *
  * `compareAndSet` is atomic across all processes and machines that use the Space: a write names the version it read,
  * and Mirabase refuses it when the file has changed since. A write whose answer was lost is sent again with the same
- * idempotency key, so it is applied once and the caller gets its true result.
+ * idempotency key, so it is applied once and the caller gets its true result. That holds for entries up to 16 MiB. A
+ * larger one is uploaded in parts: when the connection breaks while Mirabase puts them together, `compareAndSet` can
+ * return false although the value was stored.
  *
  * Cost in requests: `get` 1; `set`, `setWithExpiry` and `compareAndSet` 2, plus 2 for each time another writer was
  * first; `delete` 1; `list` 1 per 100 entries, plus 1 for each entry that changed since this store last listed.
  *
- * Mirabase keeps the earlier versions of every entry, does not extract memories from entries, and does not search them.
+ * Mirabase keeps the earlier versions of every entry and extracts no memories from entries. Search finds an entry only
+ * until Mirabase has processed its file, usually a few seconds after the write.
  */
 export class MirabaseStore implements MemoryStore {
   readonly root: string;
@@ -90,7 +99,7 @@ export class MirabaseStore implements MemoryStore {
     value: string,
     metadata?: Record<string, unknown>,
   ): Promise<boolean> {
-    return this.#write({ key, value, metadata }, expectedValue);
+    return this.#write({ key, value, metadata }, (stored) => stored === expectedValue);
   }
 
   /** Every entry, oldest first. */
@@ -130,22 +139,30 @@ export class MirabaseStore implements MemoryStore {
 
   async #files() {
     const nodes = await this.#client.tree(this.root, { ...REQUEST, limit: 100 }).toArray().catch(ifAbsent([]));
-    return nodes.filter(({ path }) => path.endsWith(SUFFIX));
+    return nodes.filter(({ kind, path }) => kind === "file" && path.endsWith(SUFFIX));
   }
 
   async #read(path: string): Promise<Stored | undefined> {
     const file = await this.#client.files.read(path, REQUEST).catch(ifAbsent(undefined));
     if (file === undefined) return undefined;
-    const entry = JSON.parse(file.text());
+    let entry: MemoryEntry;
+    try {
+      entry = JSON.parse(file.text());
+    } catch (cause) {
+      throw new Error(`${path} does not hold an entry of this store. Restore or delete the file`, { cause });
+    }
     return { etag: file.etag, entry: { ...entry, createdAt: new Date(entry.createdAt) } };
   }
 
-  /** Writes the entry. With `expected`, writes nothing and returns false when the stored value is another one. */
-  async #write(entry: Omit<MemoryEntry, "createdAt">, expected?: string | null): Promise<boolean> {
+  /** Writes the entry. When `accepts` refuses the stored value (null: no entry), writes nothing and returns false. */
+  async #write(
+    entry: { key: string; value: string; metadata: MemoryEntry["metadata"]; expiresAtTurn?: number },
+    accepts = (_stored: string | null) => true,
+  ): Promise<boolean> {
     const path = this.#path(entry.key);
     for (let round = 1; round <= ROUNDS; round += 1) {
       const current = await this.#read(path);
-      if (expected !== undefined && expected !== (current?.entry.value ?? null)) return false;
+      if (!accepts(current?.entry.value ?? null)) return false;
       const createdAt = current?.entry.createdAt ?? new Date();
       try {
         await this.#client.files.write(path, JSON.stringify({ ...entry, createdAt }), {

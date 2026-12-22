@@ -78,8 +78,9 @@ pnpm -C examples/open-multi-agent test
 `test:engine` runs the same cases on an engine: Open Multi-Agent's own
 [contract tests](test/memory-store-contract.ts) for a `MemoryStore`, and unusual keys and values. It adds a race between
 two processes for 200 keys, two reviewers who decide at the same moment, answers that are lost on the way, and this
-example. The tests work in a Space that they delete at the end. They send more requests in a minute than the starter
-allows, so raise its [limits](../../docs/configuration.md#limits) first:
+example. The tests work in a Space that they delete at the end; the run of the example stays in
+`example-open-multi-agent`. They send more requests in a minute than the starter allows, so raise its
+[limits](../../docs/configuration.md#limits) first:
 
 ```sh
 printf 'MIRABASE_DEVELOPER_READ_RPM=60000\nMIRABASE_DEVELOPER_WRITE_RPM=60000\n' >> .env

@@ -17,16 +17,14 @@ const request = await until(async () => {
 if (request.content.kind !== "tool_call") throw new Error(`Unexpected request: ${request.content.kind}`);
 say("reviewer", `reads the request: ${request.content.toolName} ${JSON.stringify(request.content.input)}`);
 
+const terminal = createInterface({ input: process.stdin, output: process.stdout });
 let answer = process.argv[3];
-if (answer === undefined) {
-  const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  answer = await terminal.question("approve or reject? ");
-  terminal.close();
-}
+while (answer !== "approve" && answer !== "reject") answer = await terminal.question("approve or reject? ");
+terminal.close();
 const { decision } = await decideApproval(store, {
   requestId: request.id,
   requestHash: request.requestHash,
-  decision: answer === "approve" ? "approve" : "reject",
+  decision: answer,
   reviewer: { id: "release-manager" },
 });
 say("reviewer", decision);

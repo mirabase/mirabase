@@ -44,14 +44,17 @@ const team = orchestrator.createTeam("release", {
 });
 
 await until(async () => (await store.list()).find(({ key }) => key.startsWith("researcher/")));
-const suspended = await orchestrator.runTasks(
-  team,
-  [{ title: "Release note", description: "Write and publish the release note.", assignee: "writer", memoryScope: "all" }],
-  { checkpoint: { runId: run } },
-);
-const request = suspended.pendingApprovals?.[0];
-if (request === undefined) throw new Error(`The run should have been suspended, but it is ${suspended.status?.code}.`);
 
-await until(async () => (await getApprovalRecord(store, request.id))?.decision);
-const finished = await orchestrator.restore(team, { checkpoint: { runId: run } });
-say("writer", `finished: ${finished.agentResults.get("writer")?.output}`);
+/** Starts the run, or continues it from its checkpoint: after a decision, and after a restart of this process. */
+const work = () =>
+  orchestrator.restore(
+    team,
+    [{ title: "Release note", description: "Write and publish the release note.", assignee: "writer", memoryScope: "all" }],
+    { checkpoint: { runId: run } },
+  );
+let result = await work();
+while (result.pendingApprovals?.length) {
+  for (const { id } of result.pendingApprovals) await until(async () => (await getApprovalRecord(store, id))?.decision);
+  result = await work();
+}
+say("writer", `finished: ${result.agentResults.get("writer")?.output}`);

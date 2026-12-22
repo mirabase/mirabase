@@ -133,7 +133,7 @@ export function storeCases(name: string, connect: Connect): void {
 
   test(`${name}: a store below another one's root is separate`, async () => {
     const outer = await create();
-    const inner = new MirabaseStore({ client: connect(), root: `${root}/inner` });
+    const inner = new MirabaseStore({ client: connect(), root: `${root}/inner.mht` });
     await outer.set("key", "outer");
     await inner.set("key", "inner");
     expect((await outer.list()).map(({ value }) => value)).toEqual(["outer"]);

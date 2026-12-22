@@ -2,8 +2,6 @@
 import { execFile, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -15,7 +13,7 @@ import { MirabaseStore } from "../mirabase-store.ts";
 import { type Connect, storeCases } from "./cases.ts";
 import type { Item, Outcome } from "./race.ts";
 
-vi.setConfig({ testTimeout: 120_000 });
+vi.setConfig({ testTimeout: 300_000, hookTimeout: 300_000 });
 
 const owner = new Mirabase();
 const space = await owner.spaces.create({ name: "Test: Open Multi-Agent store" });
@@ -94,40 +92,18 @@ describe("two processes", () => {
 });
 
 describe("an answer that is lost after the write was applied", () => {
-  /** All but the headers of one connection, and of a body that `fetch` has already decoded. */
-  const passOn = (headers: Iterable<[string, string]>) =>
-    Object.fromEntries([...headers].filter(([name]) => !/^(host|connection|content-(length|encoding)|transfer-encoding)$/u.test(name)));
-
-  /**
-   * Gives `use` a store behind a proxy. The proxy passes the first write on and waits until the engine has applied it.
-   * Then it lets `meanwhile` run, and closes the connection instead of answering.
-   */
+  /** Gives `use` a store whose first write is applied, but whose answer never arrives. `meanwhile` runs in between. */
   async function lossy(root: string, meanwhile: () => Promise<unknown>, use: (store: MirabaseStore) => Promise<void>) {
     let lost = false;
-    const proxy = createServer(async (request, response) => {
-      const answer = await fetch(new URL(request.url!, process.env.MIRABASE_API_URL), {
-        method: request.method!,
-        headers: passOn(Object.entries(request.headers) as [string, string][]),
-        ...(request.method === "GET" ? {} : { body: Buffer.concat(await request.toArray()) }),
-      });
-      const body = Buffer.from(await answer.arrayBuffer());
-      if (request.method === "GET" || lost) {
-        response.writeHead(answer.status, passOn(answer.headers)).end(body);
-        return;
-      }
+    const unreliable = connect((send) => async (url, init) => {
+      const answer = await send(url, init);
+      if (lost || init?.method === "GET") return answer;
       lost = true;
       await meanwhile();
-      request.socket.destroy();
-    }).listen(0, "127.0.0.1");
-    await once(proxy, "listening");
-    const { port } = proxy.address() as AddressInfo;
-    try {
-      await use(new MirabaseStore({ client: new Mirabase({ baseUrl: `http://127.0.0.1:${port}`, spaceId: space.id }), root }));
-      expect(lost).toBe(true);
-    } finally {
-      proxy.close();
-      proxy.closeAllConnections();
-    }
+      throw new TypeError("fetch failed");
+    });
+    await use(new MirabaseStore({ client: unreliable, root }));
+    expect(lost).toBe(true);
   }
 
   test("compareAndSet still says true, also when the entry has changed again since", async () => {

@@ -207,7 +207,8 @@ import { Mirabase } from "@mirabase/sdk";
 import { OpenMultiAgent } from "@open-multi-agent/core";
 import { MirabaseStore } from "./mirabase-store.ts"; // the file to copy
 
-const store = new MirabaseStore({ client: await new Mirabase().spaceFor("release-team") });
+const client = await new Mirabase().spaceFor("release-team");
+const store = new MirabaseStore({ client, root: "/release-2.4" });
 const orchestrator = new OpenMultiAgent();
 const team = orchestrator.createTeam("release", { name: "release", agents, sharedMemoryStore: store });
 await orchestrator.runTasks(team, tasks, { checkpoint: { runId: "release-2.4" } });

@@ -53,6 +53,32 @@ describe("limits", () => {
   });
 });
 
+test("an entry that another process deletes while it is read is absent", async () => {
+  await new MirabaseStore({ client: connect(), root: "/deleted" }).set("key", "value");
+  // Mirabase still finds the path, and then no longer the version it led to.
+  const client = connect((send) => async (url, init) => {
+    if (!String(url).includes("/files?")) return send(url, init);
+    const error = { code: "not_found", field: "version", status: 404, message: "Version not found", retryable: false };
+    return Response.json({ error }, { status: 404 });
+  });
+  const store = new MirabaseStore({ client, root: "/deleted" });
+  expect(await store.get("key")).toBeNull();
+  expect(await store.list()).toEqual([]);
+  expect(await store.compareAndSet("key", "value", "new")).toBe(false);
+});
+
+test("compareAndSet without an expected value writes nothing", async () => {
+  const store = new MirabaseStore({ client: connect(), root: "/no-expected-value" });
+  await store.set("key", "theirs");
+  expect(await store.compareAndSet("key", undefined as unknown as null, "mine")).toBe(false);
+  expect((await store.get("key"))?.value).toBe("theirs");
+});
+
+test("a file that holds no entry is named in the error", async () => {
+  await connect().files.write("/damaged/by-hand.mht", "{", { createOnly: true });
+  await expect(new MirabaseStore({ client: connect(), root: "/damaged" }).list()).rejects.toThrow("/damaged/by-hand.mht");
+});
+
 test("the root is an absolute path", () => {
   for (const root of ["", "/", "relative", "/a/"]) expect(() => new MirabaseStore({ client: connect(), root })).toThrow("root must");
 });
