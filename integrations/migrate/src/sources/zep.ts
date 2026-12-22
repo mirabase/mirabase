@@ -14,9 +14,12 @@
  *   `graph_uuid` land under the user's id (or `graph:<graph id>`).
  * - Nodes, observations and thread summaries are derived data and are counted, not imported.
  *
- * Graphiti (`flavour: "graphiti"`) is read by the same code from a dump of its graph (see the README for the
- * queries): every row's `group_id` is its owner, message episodes become one conversation per group ordered by
- * time, and text episodes become text Entries.
+ * Graphiti (`flavour: "graphiti"`) is read by the same code, from a dump of its graph (see the README for the
+ * queries) or from its REST server's responses (`{ facts }` from `POST /search` or `/get-memory`, the episode list
+ * from `GET /episodes/{group_id}`): every row's `group_id` is its owner, message episodes become one conversation
+ * per group ordered by time, and text and JSON episodes become text Entries. REST facts carry no `group_id`, so a
+ * facts file is named for its group (`<group_id>.json`) or `--owner <group_id>` names it; with neither, the facts
+ * are refused rather than filed under no group.
  */
 import {
   compact,
@@ -57,6 +60,8 @@ export interface ZepOptions {
   readonly owners?: ZepOwnerMap | undefined;
   /** Keep facts the source marked as no longer true, as dated text Entries. */
   readonly includeHistory?: boolean | undefined;
+  /** `--owner`: Graphiti facts that name no group (and whose file name gives none) are filed under this group. */
+  readonly owner?: string | undefined;
 }
 
 type Kind = "edge" | "message" | "episode" | "thread" | "user" | "graph" | "derived" | "legacy_fact" | "unknown";
@@ -64,6 +69,8 @@ type Kind = "edge" | "message" | "episode" | "thread" | "user" | "graph" | "deri
 function kindOf(row: unknown): Kind {
   if (!isObject(row)) return "unknown";
   if (typeof row.fact === "string") return "edge";
+  // An episode whose content is missing is still an episode: it is counted as empty, not refused with its file.
+  if (row.source === "message" || row.source === "text" || row.source === "json" || row.source === "fact_triple") return "episode";
   if (typeof row.content === "string") {
     if (typeof row.source === "string") return "episode";
     if (typeof row.role === "string" || typeof row.role_type === "string") return "message";
@@ -151,6 +158,23 @@ function threadIdOfName(name: string | undefined): string | undefined {
  */
 function edgeOwnerOfName(name: string | undefined): string | undefined {
   return name === undefined ? undefined : /^edges-(.+)-\d+$/u.exec(name)?.[1];
+}
+
+/** File names that say what a Graphiti REST response holds, not which group it belongs to. */
+const GRAPHITI_GENERIC_NAMES = new Set(["facts", "fact", "episodes", "episode", "edges", "edge", "entities", "entity", "graphiti", "search", "get-memory", "memory", "memories", "dump", "graphiti-dump", "export", "data", "rows", "list", "response", "results"]);
+
+/**
+ * The group a Graphiti REST file belongs to, from its name: the README's recipe saves a facts response as
+ * `<group_id>.json` (a `-facts` or `-episodes` ending is allowed), because the facts themselves name no group. A
+ * generic name (`facts.json`) names no group either; those facts need `--owner`, and are refused without it.
+ */
+const GRAPHITI_FACT_NEEDS_OWNER =
+  "These Graphiti facts name no group, and the file name gives none either: save the response as `<group_id>.json`, or pass `--owner <group_id>`.";
+
+function graphitiOwnerOfName(name: string | undefined): string | undefined {
+  if (name === undefined) return undefined;
+  const group = name.replace(/-(?:facts|episodes)$/iu, "");
+  return group === "" || GRAPHITI_GENERIC_NAMES.has(group.toLowerCase()) ? undefined : group;
 }
 
 /** Flat string, number and boolean attributes of an edge, as `source_attr_<name>` provenance. */
@@ -250,7 +274,7 @@ class Reader {
       const body = text(row.fact) ?? text(row.content);
       if (body === undefined) return this.skipped.add("empty");
       const id = text(row.uuid);
-      const factOwner = this.ownerOf(row) ?? owner;
+      const factOwner = this.ownerOf(row) ?? owner ?? (this.source === "graphiti" ? this.options.owner : undefined);
       const subject = text(row.source_name) ?? text(row.source_node_name) ?? this.nodeNames.get(text(row.source_node_uuid) ?? "");
       const object = text(row.target_name) ?? text(row.target_node_name) ?? this.nodeNames.get(text(row.target_node_uuid) ?? "");
       const meta = compact({
@@ -264,6 +288,7 @@ class Reader {
       const ended = instant(row.invalid_at) ?? instant(row.expired_at);
       if (ended !== undefined || text(row.invalid_at) !== undefined || text(row.expired_at) !== undefined) {
         if (this.options.includeHistory !== true) return this.skipped.add("fact_no_longer_valid");
+        if (this.source === "graphiti" && factOwner === undefined) throw new Error(GRAPHITI_FACT_NEEDS_OWNER);
         const date = (ended ?? "").slice(0, 10);
         this.items.push(
           textItem(this.source, id === undefined ? undefined : `history\u0000${id}`, `Earlier fact (ended ${date === "" ? "unknown date" : date})`, body.trim(), {
@@ -275,6 +300,7 @@ class Reader {
         );
         return;
       }
+      if (this.source === "graphiti" && factOwner === undefined) throw new Error(GRAPHITI_FACT_NEEDS_OWNER);
       this.items.push(
         statement(this.source, id, body.trim(), {
           owner: factOwner,
@@ -296,7 +322,7 @@ class Reader {
         // In Zep a message episode of a thread repeats the thread, which is imported. One added to a graph directly
         // (graph.add with type "message") exists nowhere else, and is kept like a Graphiti chat.
         if (this.source !== "graphiti" && (text(row.thread_id) !== undefined || text(row.thread_uuid) !== undefined)) return this.skipped.add("episode_of_a_thread_message");
-        const group = this.source === "graphiti" ? (text(row.group_id) ?? "default") : (this.ownerOf(row) ?? owner ?? "default");
+        const group = this.source === "graphiti" ? (text(row.group_id) ?? owner ?? "default") : (this.ownerOf(row) ?? owner ?? "default");
         const chat = chats.get(group) ?? { owner: this.ownerOf(row) ?? owner, rows: [] };
         chat.rows.push(row);
         chats.set(group, chat);
@@ -430,12 +456,12 @@ class Reader {
       return;
     }
     if (Array.isArray(root)) {
-      if (root.length > 0 && root.every((row) => kindOf(row) === "unknown")) throw new Error("Not a Zep list: expected messages, graph edges or episodes.");
-      this.list({}, root, threadIdOfName(name), edgeOwnerOfName(name));
+      if (root.length > 0 && root.every((row) => kindOf(row) === "unknown")) throw new Error(`Not a ${this.source === "graphiti" ? "Graphiti" : "Zep"} list: expected messages, graph edges or episodes.`);
+      this.list({}, root, threadIdOfName(name), edgeOwnerOfName(name) ?? (this.source === "graphiti" ? graphitiOwnerOfName(name) : undefined));
       return;
     }
-    if (!isObject(root)) throw new Error("Not a Zep response: expected a JSON object or array.");
-    const owner = this.ownerOf(root);
+    if (!isObject(root)) throw new Error(`Not a ${this.source === "graphiti" ? "Graphiti" : "Zep"} response: expected a JSON object or array.`);
+    const owner = this.ownerOf(root) ?? (this.source === "graphiti" ? graphitiOwnerOfName(name) : undefined);
     let read = false;
     if (Array.isArray(root.nodes)) {
       for (const node of root.nodes) if (isObject(node) && text(node.uuid) !== undefined && text(node.name) !== undefined) this.nodeNames.set(node.uuid as string, node.name as string);
@@ -505,7 +531,7 @@ class Reader {
         this.skipped.add(kind === "user" ? "zep_user_record" : kind === "thread" ? "zep_thread_record" : kind === "graph" ? "zep_graph_record" : "zep_derived_summary");
         return;
       }
-      throw new Error("Not a Zep response: expected `messages`, `items`, `threads`, `edges`, `facts` or `episodes`.");
+      throw new Error(`Not a ${this.source === "graphiti" ? "Graphiti" : "Zep"} response: expected \`messages\`, \`items\`, \`threads\`, \`edges\`, \`facts\` or \`episodes\`.`);
     }
     if (typeof root.next_cursor === "string" && root.next_cursor !== "") {
       this.notes.push("The file is one page of a longer list (`next_cursor` is set): export the other pages too.");
