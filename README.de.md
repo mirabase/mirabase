@@ -917,7 +917,7 @@ Der [Engineering-Überblick](https://mirabase.io/roadmap/overview) ordnet jede K
 
 ## Mitwirken
 
-Jeder kann ein Issue eröffnen, ohne vorher zu fragen: [einen Fehler melden](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml), [eine Funktion vorschlagen](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml), [die Anbindung eines Tools wünschen](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml), [einen Anwendungsfall teilen](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), [auf unklare Dokumentation hinweisen](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml) oder [ein leeres Issue schreiben](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE).
+Jeder kann ein Issue eröffnen, ohne vorher zu fragen: [einen Fehler melden](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml), [eine Funktion vorschlagen](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml), [um die Anbindung eines Tools bitten](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml), [einen Anwendungsfall teilen](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), [auf unklare Dokumentation hinweisen](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml) oder [ein Issue ohne Vorlage eröffnen](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE).
 
 Pull Requests sind willkommen: Beginne mit [CONTRIBUTING.md](CONTRIBUTING.md).
 

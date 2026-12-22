@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a problem. The first two fields are enough; the others help us fix it sooner.
+        Thanks for taking the time to report a problem. Only "What happened" and "Steps to reproduce" are required; the rest helps us fix it sooner.
         Do not report security vulnerabilities here; follow SECURITY.md instead.
   - type: textarea
     id: what
