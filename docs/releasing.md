@@ -292,10 +292,12 @@ Use this when `main` holds work that has to wait for the next minor version, and
 release then has only the fixes.
 
 A vulnerability that is not public yet does not go to `main` first: fix it in the private fork of its advisory
-([SECURITY.md](../SECURITY.md#how-a-fix-is-released)) and publish the fix with the release. Push the release branch before
-you create the fork. GitHub runs no CI there, so run the checks on your machine. It merges all open pull requests of an
-advisory at once and only when none has a conflict: open one for `main` and one for the release branch, and add the
-`CHANGELOG.md` entries afterwards.
+([SECURITY.md](../SECURITY.md#how-a-fix-is-released)) and publish the fix with the release. Do steps 1 to 3
+without it and push the release branch before you create the fork. GitHub runs no CI there, so run the checks on your
+machine. It merges all open pull requests of an advisory at once and only when none has a conflict: open exactly one for
+`main` (GitHub blocks the merge when there are two) and one for the release branch. The merge makes the fix public while
+CI, the approvals and the release still lie ahead, so merge only when you can go straight on: add the `CHANGELOG.md`
+entries, then do steps 4 to 6.
 
 1. Create the branch from the last release and pick the fixes from `main`, the oldest first:
    ```sh
@@ -303,14 +305,18 @@ advisory at once and only when none has a conflict: open one for `main` and one 
    git cherry-pick -x <commit>
    ```
    Also pick the follow-up change of vA.B.C (its step 4): the tag is older than it, so its README files and the
-   all-in-one Dockerfile still name the release before. Leave out every fix that would stop something users do today. A
+   all-in-one Dockerfile still name the release before. A release runs the workflow and the scripts of the tagged commit,
+   and those of v0.11.8 and older accept only commits of `main`: on a branch from one of them, also pick the change that
+   added `scripts/publish/release-commit.sh` ([#461](https://github.com/mirabase/mirabase/pull/461)). Leave out every fix that would stop something users do today. A
    fix with a migration goes out only together with every earlier unreleased migration on `main`, under the same numbers
    ([Numbering](../apps/mirabase-engine/src/migrations/README.md#numbering)); otherwise it waits for the next minor
    version. Give each pick only its own changelog entry: Git may merge entries of other changes into `CHANGELOG.md`.
    When the author of a fix is not a maintainer, end the message of the pick with a `Co-authored-by` line for them: the
    release notes list the contributors from those lines.
-2. The daily jobs that renew the Alpine and Node.js pins look only at `main`. Run
-   `node scripts/quality/apk-pins-refresh.mjs` and `node scripts/quality/node-security-pin.mjs` on the branch too.
+2. The daily jobs that watch the Alpine and Node.js pins look only at `main`. On the branch, run
+   `node scripts/quality/apk-pins-refresh.mjs --write`, which moves the Alpine pins, and
+   `node scripts/quality/node-security-pin.mjs`, which only checks: when it names a newer Node.js security release, move
+   every `node:` base to it, by tag and digest, or pick the change that did so on `main`.
 3. Do steps 0 and 1 of [Every release](#every-release) on the branch, then push it.
 4. A push to a release branch starts no CI. Start it by hand, with the builds of the images and the test of the chart:
    ```sh
@@ -318,16 +324,28 @@ advisory at once and only when none has a conflict: open one for `main` and one 
      gh workflow run $workflow --ref release/X.Y.Z
    done
    ```
+   Wait until all four have passed: `preflight.sh` and `verify` look only at `ci.yml`. If the branch has
+   `rolling-upgrade.yml` and a fix touches migrations, jobs or ingest, start that one too.
 5. Have a second person read `git diff vA.B.C release/X.Y.Z`.
 6. Go on with step 2 of [Every release](#every-release) and tag the tip of the branch. `preflight.sh` and `verify`
    accept that commit and no other commit of the branch. Then push nothing more to the branch, and do not delete it,
    until the release run has ended: `verify` compares the tag with the tip every time it runs, and GitHub lets the
-   workflow token push the Go tags only while the workflow files of the tagged commit are on a branch.
+   workflow token push the Go tags only while the workflow files of the tagged commit are on a branch. If GitHub refuses
+   them all the same (the job `go-sdk` fails in its step "Tag"), push both yourself, then use "Re-run failed jobs"; the
+   job accepts tags that already point at this commit:
+   ```sh
+   for tag in sdk-go/vX.Y.Z clients/mirabase-cli/vX.Y.Z; do
+     git push origin "vX.Y.Z^{commit}:refs/tags/$tag"
+   done
+   ```
 7. The follow-up change of step 4 goes to `main`. In the same change, copy the dated section of `CHANGELOG.md` and the
    `## X.Y.Z` entry of `sdk-go/CHANGELOG.md` to `main`, and remove from "Unreleased" what this release shipped. Also set
    `version` and `appVersion` in `deploy/helm/mirabase/Chart.yaml` and the default image in `deploy/aws/mirabase.yaml`
    to X.Y.Z: in a normal release step 1 moves them on `main`, and `pin-image.sh` does not, so a checkout of `main`
-   would go on installing the engine without the fixes.
+   would go on installing the engine without the fixes. Then read what `git grep -nF A.B.C -- '*.md'` still finds: the
+   `go get` lines (the README files in every language, `docs/sdks.md`, `sdk-go/README.md`) and the two versions in
+   `docs/self-hosting.md` move to X.Y.Z, and a sentence about what the published A.B.C image lacks names X.Y.Z when that
+   image lacks it too.
 
 Publish the fix release before the next version from `main`: npm's `latest`, the Homebrew cask and `releases/latest`
 (the version `scripts/install.sh` installs) name the final version that was published last, even when its number is

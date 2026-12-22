@@ -9,10 +9,13 @@
 set -euo pipefail
 
 tag=$1 commit=$2 repository=$3
-version=${tag#v}
-branch="release/${version%%-*}"
+if ! [[ $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[0-9]+)?$ ]]; then
+  echo "$tag is not vX.Y.Z or vX.Y.Z-rc.N" >&2
+  exit 1
+fi
+branch="release/${BASH_REMATCH[1]}"
 
-status=$(gh api "repos/$repository/compare/main...$commit" --jq .status 2>/dev/null) || status=
+status=$(gh api "repos/$repository/compare/main...$commit" --jq .status) || status=
 case "$status" in
   identical | behind)
     echo "$commit is on main"
@@ -20,7 +23,7 @@ case "$status" in
     ;;
 esac
 
-tip=$(gh api "repos/$repository/git/ref/heads/$branch" --jq .object.sha 2>/dev/null) || tip=
+tip=$(gh api "repos/$repository/git/ref/heads/$branch" --jq .object.sha) || tip=
 if [ -n "$tip" ] && [ "$tip" = "$commit" ]; then
   echo "$commit is the tip of $branch"
   exit 0

@@ -136,7 +136,7 @@ jobs:
                 exit 1
               fi
               if [ "$all" -eq 0 ]; then
-                echo "ci.yml has not started a run for $GITHUB_SHA yet; waiting"
+                echo "ci.yml has not started a run for $GITHUB_SHA yet; waiting (a push to a release branch starts none: start it by hand, docs/releasing.md)"
               else
                 echo "ci.yml on $GITHUB_SHA: $going of $all run(s) still going; waiting"
               fi

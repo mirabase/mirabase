@@ -64,3 +64,49 @@ test('both places that decide ask the script, and nothing on the line softens it
     assert.doesNotMatch(text, /compare\/main/u, file)
   }
 })
+
+test('a tag of another form is refused before GitHub is asked', (t) => {
+  for (const tag of ['v0.11', '0.11.9', 'v0.11.9-beta.1', 'v0.11.9#x', 'v0.11.9/../0.11.8']) {
+    assert.equal(mayRelease(t, tag, { status: 'identical', branches: { 'release/0.11.9': COMMIT } }), false, tag)
+  }
+})
+
+test('a run of a pull request is no proof for the tagged commit', () => {
+  const filterOf = (file, line) => line.exec(readFileSync(join(root, file), 'utf8'))[1]
+  const counts = filterOf('.github/workflows/release.yml', /^ {10}counts='(.+)'$/mu)
+  const newest = filterOf('scripts/publish/preflight.sh', /^ {2}--jq '(.+)'\); then$/mu)
+  const jq = (filter, ...runs) => {
+    const workflow_runs = runs.map(([event, conclusion]) => ({ event, status: 'completed', conclusion, html_url: 'url' }))
+    const { status, stdout, stderr } = spawnSync('jq', ['-r', filter], { input: JSON.stringify({ workflow_runs }), encoding: 'utf8' })
+    assert.equal(status, 0, stderr)
+    return stdout.trim()
+  }
+  const pull = ['pull_request', 'success']
+  const byHand = ['workflow_dispatch', 'failure']
+  assert.equal(jq(counts, pull), '0\t0\t0')
+  assert.equal(jq(counts, pull, byHand), '0\t0\t1')
+  assert.equal(jq(newest, pull), '')
+  assert.equal(jq(newest, pull, byHand), 'completed failure url')
+})
+
+test('the changelog entry of a release has a date', () => {
+  // guard.py on this tree, with every version taken as right and only the heading of the entry changed.
+  const ask = (heading) => spawnSync('python3', ['-I', '-c', `
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("guard", sys.argv[1])
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+texts = {"CHANGELOG.md": sys.argv[2] + "\\n### Breaking changes\\n### Migrations\\n", "sdk-go/CHANGELOG.md": "## 9.9.9\\n"}
+guard.read = texts.__getitem__
+guard.find = lambda pattern, path: "9.9.9"
+guard.integration_versions = guard.stale_install_text = lambda *_: []
+guard.versions("v9.9.9")
+`, join(root, 'scripts/publish/guard.py'), heading], { encoding: 'utf8' })
+  const dated = ask('## [9.9.9] - 2026-12-24')
+  assert.equal(dated.status, 0, dated.stderr)
+  for (const heading of ['## [9.9.9] - YYYY-MM-DD', '## [9.9.9] - Unreleased', '## [9.9.9]']) {
+    const { status, stderr } = ask(heading)
+    assert.equal(status, 1)
+    assert.match(stderr, /has no release date/u)
+  }
+})

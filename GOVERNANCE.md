@@ -16,7 +16,7 @@ How decisions about Mirabase are made. Mirabase is maintained by the Mirabase te
 
 ## Releases
 
-Maintainers cut releases from `main`, or from a branch `release/X.Y.Z` when a fix cannot wait for the work on `main` ([docs/releasing.md](docs/releasing.md#a-fix-release-from-its-own-branch)). Every release has a `CHANGELOG.md` entry; security fixes follow [SECURITY.md](SECURITY.md).
+Maintainers cut releases from `main`. Every release has a `CHANGELOG.md` entry; security fixes follow [SECURITY.md](SECURITY.md).
 
 ## Changes to this document
 
