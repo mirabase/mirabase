@@ -52,12 +52,23 @@ const CASES = [
   ["the host files the CLI's tests compare", ['integrations/mcp/hosts/cursor/mcp.json'], true],
   ['the document the console imports', ['docs/agent-guide.json'], true],
   ['the workflow', ['.github/workflows/ci.yml'], true],
+  ['how files are checked out', ['.gitattributes'], true],
+  ['the package.json above the console', ['package.json'], true],
+  ['this decision', ['scripts/quality/cli-release-needed.mjs'], true],
+  ['a new Go workspace at the root', ['go.work'], true],
+  ["a Go workspace's checksums at the root", ['go.work.sum'], true],
+  ['a new Go workspace above the CLI', ['clients/go.work'], true],
+  ["a Go workspace's checksums above the CLI", ['clients/go.work.sum'], true],
+  ['a new PostCSS configuration at the root', ['postcss.config.mjs'], true],
+  ['a new .postcssrc at the root', ['.postcssrc'], true],
+  ['a new PostCSS configuration above the console', ['apps/postcss.config.js'], true],
+  ['a new .postcssrc above the console', ['apps/.postcssrc.json'], true],
   ['documentation and one file of the CLI', ['docs/mcp.md', 'README.md', 'clients/mirabase-cli/go.mod'], true],
   ['documentation only', ['docs/mcp.md', 'README.md', 'CHANGELOG.md'], false],
   ['the Python SDK only', ['sdk-python/mirabase/client.py', 'sdk-python/pyproject.toml'], false],
   ['the engine and the TypeScript lockfile', ['apps/mirabase-engine/src/server.ts', 'pnpm-lock.yaml'], false],
   ['another workflow', ['.github/workflows/stale.yml'], false],
-  ['names that only start like a path of the job', ['clients/mirabase-cli-notes.md', 'docs/agent-guide.json.md', 'integrations/mcp/package.json'], false],
+  ['names that only start like a path of the job', ['clients/mirabase-cli-notes.md', 'docs/agent-guide.json.md', 'integrations/mcp/package.json', 'sdk/package.json', 'docs/postcss.config.md'], false],
 ]
 for (const [name, files, expected] of CASES) {
   test(`${expected ? 'runs' : 'skips'}: ${name}`, (t) => {
@@ -91,6 +102,13 @@ test('runs on every other event and whenever the merge cannot be read', (t) => {
   assert.equal(decide({ event, headSha, git: ([command]) => (command === 'diff' ? '' : `a b ${headSha}\n`) }).run, true)
 })
 
+test('a file name with a line break stays on the one line of the reason', () => {
+  const name = 'clients/mirabase-cli/a\n::error::b'
+  const { run, reason } = decide({ event: 'pull_request', headSha: 'c', git: ([command]) => (command === 'diff' ? `${name}\0` : 'a b c\n') })
+  assert.equal(run, true)
+  assert.ok(reason.includes(JSON.stringify(name)) && !reason.includes('\n'), reason)
+})
+
 // Files outside PATHS that the CLI or the console names, and why a change to them cannot change the macOS job.
 const NOT_READ = {
   'apps/mirabase-engine/src/cloud-api/developer-remediation.ts': 'read by the tests of the console, which the job does not run',
@@ -118,9 +136,9 @@ test('PATHS holds every file that the CLI and the console name', () => {
   assert.deepEqual([...outside.keys()].sort(), Object.keys(NOT_READ).sort(), `named by ${[...new Set(outside.values())].join(', ')}`)
 })
 
-test('every path exists, but for a Go workspace, which would change the build', () => {
-  const missing = PATHS.filter((path) => !existsSync(join(root, path)))
-  assert.deepEqual(missing, ['go.work', 'go.work.sum'])
+test('every path exists, but for the configuration files that would change the build if they were added', () => {
+  const missing = PATHS.filter((path) => path.endsWith('*') || !existsSync(join(root, path)))
+  assert.deepEqual(missing, ['go.work', 'go.work.sum', 'clients/go.work', 'clients/go.work.sum', 'postcss.config.*', '.postcssrc*', 'apps/postcss.config.*', 'apps/.postcssrc*'])
 })
 
 test('ci.yml runs the macOS job unless the decision is exactly false', () => {

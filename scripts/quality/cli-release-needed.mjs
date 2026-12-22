@@ -13,7 +13,8 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 /**
- * Everything of the repository that the job reads, a folder with its trailing slash. A checkout of only these files
+ * Everything of the repository that the job reads: a folder with its trailing slash, or a file, where a final `*`
+ * stands for the rest of its path. A checkout of only these files
  * runs the same tests and builds the same snapshot. cli-release-needed.test.mjs fails when the CLI or the console
  * names a file outside them.
  */
@@ -23,10 +24,16 @@ export const PATHS = [
   'docs/agent-guide.json', // imported by the console (src/components/try-saying.ts)
   'integrations/mcp/hosts/', // compared with what the CLI writes, by its tests (internal/connect/connect_test.go)
   '.gitattributes', // how the files above are checked out
-  // npm and Go also look in the folders above the one they run in.
+  // npm, Go and Vite also look in the folders above the one they run in. Only the first of these exists today.
   'package.json',
   'go.work',
   'go.work.sum',
+  'clients/go.work',
+  'clients/go.work.sum',
+  'postcss.config.*',
+  '.postcssrc*',
+  'apps/postcss.config.*',
+  'apps/.postcssrc*',
   // The job itself, and this decision.
   '.github/workflows/ci.yml',
   'scripts/quality/cli-release-needed.mjs',
@@ -34,7 +41,11 @@ export const PATHS = [
 
 /** The files of `files` (paths from the repository root) that the job reads. */
 export function filesOfJob(files) {
-  return files.filter((file) => PATHS.some((path) => (path.endsWith('/') ? file.startsWith(path) : file === path)))
+  const reads = (path, file) => {
+    if (path.endsWith('*')) return file.startsWith(path.slice(0, -1))
+    return path.endsWith('/') ? file.startsWith(path) : file === path
+  }
+  return files.filter((file) => PATHS.some((path) => reads(path, file)))
 }
 
 /**
@@ -52,7 +63,8 @@ export function decide({ event, headSha, git }) {
     const changed = git(['diff', '--name-only', '--no-renames', '-z', parents[0], 'HEAD']).split('\0').filter(Boolean)
     if (changed.length === 0) return { run: true, reason: 'git lists no changed file' }
     const found = filesOfJob(changed)
-    if (found.length > 0) return { run: true, reason: `the job reads ${found.length} of the ${changed.length} changed files, ${found[0]} among them` }
+    // Quoted: a name can hold a line break, and a log line that starts with `::` is a command to the runner.
+    if (found.length > 0) return { run: true, reason: `the job reads ${found.length} of the ${changed.length} changed files, ${JSON.stringify(found[0])} among them` }
     return { run: false, reason: `the job reads none of the ${changed.length} changed files` }
   } catch (error) {
     return { run: true, reason: `git failed: ${error instanceof Error ? error.message : String(error)}` }

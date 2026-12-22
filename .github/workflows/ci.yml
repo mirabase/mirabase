@@ -293,7 +293,8 @@ jobs:
   # GoReleaser with the release's configuration, without uploading anything, on macOS: the before hooks run the CLI's
   # tests there (release.yml runs them in its job cli-build instead), and the darwin binary in the archive runs, which
   # no other job does. The cask it writes is checked with brew style.
-  # Skipped only when the job above says so: without its answer (it failed, or gave none) this one runs.
+  # Skipped only when the job above says so: without its answer (it failed, or was cancelled for want of a runner) this
+  # one runs. cancelled() is about the whole run, not about one job it needs.
   cli-release:
     name: CLI release build (GoReleaser snapshot, macOS)
     needs: cli-release-changed
