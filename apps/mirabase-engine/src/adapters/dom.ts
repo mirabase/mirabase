@@ -105,13 +105,14 @@ function isBodyContent(node: PageNode): boolean {
  * a <style> or a <title> stands in between.
  */
 function isFramed(document: Page["document"]): boolean {
-  const contentOf = (parent: Page["document"] | Element): readonly PageNode[] => [...parent.childNodes].filter(isBodyContent)
   const root = document.documentElement
-  if (root === null || contentOf(document).length !== 1 || tagOf(root) !== "HTML") return false
-  const inside = contentOf(root)
-  const head = inside.length === 2 && tagOf(inside[0]!) === "HEAD" ? inside[0] as Element : undefined
-  const body = inside[head === undefined ? 0 : 1]
-  return body !== undefined && tagOf(body) === "BODY" && [...root.children][inside.length - 1] === body && (head === undefined || contentOf(head).length === 0)
+  if (root === null || tagOf(root) !== "HTML") return false
+  const [first, second] = [...root.children]
+  const head = first !== undefined && tagOf(first) === "HEAD" ? first : undefined
+  const body = head === undefined ? first : second
+  if (body === undefined || tagOf(body) !== "BODY") return false
+  const outside: readonly PageNode[] = [...document.childNodes, ...root.childNodes, ...(head?.childNodes ?? [])]
+  return !outside.some((node) => node !== root && node !== head && node !== body && isBodyContent(node))
 }
 
 const BEFORE_DOCTYPE = /(?:\s|<\?[^>]*>)*/uy
@@ -137,7 +138,9 @@ function withoutDtdSubset(html: string): string {
   if (!DOCTYPE_WITH_SUBSET.test(html)) return html
   const open = DOCTYPE_WITH_SUBSET.lastIndex - 1
   SUBSET_END.lastIndex = open
-  return SUBSET_END.test(html) ? `${html.slice(0, open)}>${html.slice(SUBSET_END.lastIndex)}` : html
+  // A tag before the "]>" means that the subset has no end, and the "]>" is text of the page.
+  if (!SUBSET_END.test(html) || /<[a-z]/iu.test(html.slice(open, SUBSET_END.lastIndex))) return html
+  return `${html.slice(0, open)}>${html.slice(SUBSET_END.lastIndex)}`
 }
 
 /**
@@ -157,11 +160,13 @@ export function parsePage(html: string): Page {
   if (!isFramed(document)) frame(document)
   for (const note of document.querySelectorAll("noframes")) note.remove()
   const { head } = document
+  let titled = head.querySelector("title") !== null
   for (const title of document.querySelectorAll("title")) {
     // The title of an inline SVG belongs to the picture.
     if (head.contains(title) || title.closest("svg,template,noscript") !== null) continue
     title.remove()
-    if (head.querySelector("title") === null) head.append(title)
+    if (!titled) head.append(title)
+    titled = true
   }
   return page
 }

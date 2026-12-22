@@ -60,6 +60,8 @@ describe("HTML files", () => {
     ["a <style> between </head> and <body>", "<!DOCTYPE html><html><head><title>Report</title></head><style>p{margin:0}</style><body><p>Dear all,</p><p>the report is due on Friday.</p></body></html>"],
     ["a <script> before the <head>", "<html><script>var a = 1</script><head><title>Report</title></head><body><p>Dear all,</p><p>the report is due on Friday.</p></body></html>"],
     ["a <title> in the <body>", "<html><head></head><body><title>Report</title><p>Dear all,</p><p>the report is due on Friday.</p></body></html>"],
+    ["a <style> before and a picture after the <body>", "<html><style>p{margin:0}</style><body><p>Dear all,</p><p>the report is due on Friday.</p></body><img src=\"a.gif\"></html>"],
+    ["text after the <body> of a page without <head>", "<html><meta charset=\"utf-8\"><title>Report</title><body>Dear all,</body><p>the report is due on Friday.</p><div></div></html>"],
     ["a <noframes> note", "<html><body><p>Dear all,</p><p>the report is due on Friday.</p><noframes><p>Your browser has no frames.</p></noframes></body></html>"],
   ])("a short page or HTML mail with %s keeps its text", async (_name, html) => {
     const text = "Dear all,\nthe report is due on Friday."
@@ -111,6 +113,11 @@ describe("HTML files", () => {
     expect(extractArticle(`${start}${order}`, "https://example.com/")?.title).toBe("Status")
   })
 
+  test("many <title> tags in the <body> do not slow down a page with many tags in the <head>", () => {
+    const page = `<html><head>${"<meta>".repeat(30_000)}</head><body>${"<title></title>".repeat(30_000)}<p>Dear all,</p></body></html>`
+    expect(htmlFile(page).content).toBe("Dear all,")
+  }, 10_000)
+
   test("the title of an inline SVG stays in the text", () => {
     expect(htmlFile("<p>Dear all,</p><svg><title>Up arrow</title></svg>").content).toBe("Dear all,\nUp arrow")
   })
@@ -141,6 +148,7 @@ describe("HTML files", () => {
   test("text that looks like the end of a DTD subset stays", () => {
     expect(htmlFile("<!DOCTYPE html>\nContinue? [y/n]>\n<p>Yes, please.</p>").content).toBe("Continue? [y/n]>\nYes, please.")
     expect(htmlFile("<!DOCTYPE html [ Dear all,<br>the report is due on Friday.").content).toContain("the report is due on Friday.")
+    expect(htmlFile("<!DOCTYPE html [<!ENTITY a \"b\">\n<p>Dear all,</p><p>Is a[0]> b?</p>").content).toContain("Dear all,\nIs a[0]> b?")
   })
 
   test("the note for browsers without frames is not text", () => {
