@@ -262,9 +262,10 @@ npx @mirabase/migrate graphiti episodes.jsonl facts.jsonl entities.jsonl --space
 The queries name each property; they leave embeddings out.
 
 Or save what the Graphiti REST server returns, one group at a time: `POST /search` or `POST /get-memory` for the
-facts, `GET /episodes/<group_id>?last_n=<n>` for the episodes. Facts name no group, so save a facts response as
-`<group_id>.json` and the file name files them under that group (or save it as `facts.json` and pass
-`--owner <group_id>`; with neither, the facts are refused rather than filed under no group);
+facts, `GET /episodes/<group_id>?last_n=<n>` for the episodes. Facts carry no `group_id`, so save a facts
+response as `<group_id>.json` and the file name files them under that group (or save it as `facts.json` and pass
+`--owner <group_id>`; with neither, the facts are refused rather than filed under no group). A row whose
+`group_id` is empty names Graphiti's default group and goes to the default Space, whatever the file is called;
 episodes name their own group. Message episodes become one conversation per group, text and JSON episodes become
 texts, and facts the source marked as no longer true are left out (`--include-history` keeps them as dated texts).
 Search returns the facts that match a query, so for everything in the graph the Cypher queries above are the
