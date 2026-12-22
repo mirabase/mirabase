@@ -38,5 +38,25 @@
     "source_description": "order record",
     "uuid": "ep-4",
     "valid_at": "2026-05-04T00:00:00Z"
+  },
+  {
+    "content": "Lena(user): The kettle is leaking.",
+    "created_at": "2026-05-05T09:00:01Z",
+    "group_id": "household",
+    "name": "chat-3",
+    "source": "message",
+    "source_description": "chat",
+    "uuid": "ep-5",
+    "valid_at": "2026-05-05T09:00:00Z"
+  },
+  {
+    "content": "(assistant): I will order a replacement.",
+    "created_at": "2026-05-05T09:00:11Z",
+    "group_id": "household",
+    "name": "chat-4",
+    "source": "message",
+    "source_description": "chat",
+    "uuid": "ep-6",
+    "valid_at": "2026-05-05T09:00:10Z"
   }
 ]
