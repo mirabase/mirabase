@@ -1,5 +1,5 @@
 // Generated: do not edit. Regenerate with pnpm -C sdk codegen
-// spec sha256 ef801246bde8072f5a9d4cbb3ae591b57b0ea24c0e22b33c6056ab75ad31af65
+// spec sha256 0f82b2e8e05e27648cc3ad56d73670ed6b8cb524295349a017b0d88f67974005
 // overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 import type { RawResponse, RequestOptions, SendOperation } from "../http.js";
 import type { components, operations as Ops } from "./schema.js";

@@ -55,6 +55,10 @@ Template for each release. Keep the headings in this order and leave out the emp
     from an unset environment variable; that gives the unpinned client `WithSpace("")` used to give. Call
     `Client.Space` only with an id. Python: omit `space` instead of passing `""`. TypeScript wrappers: omit `space`
     instead of passing `""`.
+- API document: the plan ids on the billing price sheet (`plans[].id` in `GET /v2/billing/prices` and
+  `GET /v2/billing/balance`, Mirabase Cloud only) are now `pro`, `growth` and `business` instead of `starter`, `builder`
+  and `scale`. Code that compares these ids needs the new values; the field is still a string. Paid plans had not opened
+  when the ids changed, so no account was on an old one.
 
 ### Added
 
@@ -154,6 +158,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   console `mirabase web` serves sends its own that way.
 - Console, on a phone: a page's button (Refresh, New key, New Space) is on the title's row when it fits there. It took a
   row of its own under the description.
+- API document: `packs` on the billing price sheet is no longer deprecated. It lists the one-time top-ups on sale, and
+  is empty on a deployment that sells none.
 
 ### Fixed
 
