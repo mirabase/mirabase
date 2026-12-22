@@ -291,6 +291,12 @@ again, and a job that runs again skips what it already published (except `cli`, 
 Use this when `main` holds work that has to wait for the next minor version, and a security or bug fix cannot wait. The
 release then has only the fixes.
 
+A vulnerability that is not public yet does not go to `main` first: fix it in the private fork of its advisory
+([SECURITY.md](../SECURITY.md#how-a-fix-is-released)) and publish the fix with the release. Push the release branch before
+you create the fork. GitHub runs no CI there, so run the checks on your machine. It merges all open pull requests of an
+advisory at once and only when none has a conflict: open one for `main` and one for the release branch, and add the
+`CHANGELOG.md` entries afterwards.
+
 1. Create the branch from the last release and pick the fixes from `main`, the oldest first:
    ```sh
    git switch -c release/X.Y.Z vA.B.C
