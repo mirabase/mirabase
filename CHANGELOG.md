@@ -37,6 +37,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Go SDK: `Spaces.Update` renames a Space or changes its description, external id, extraction settings or `RequireIfMatchForAgents` (`PATCH /v2/spaces/{space_id}`), as the TypeScript and Python SDKs already do.
 - Go SDK: `SearchParams.Output` (`"memories"` returns the memory statements the hits stand for, in `SearchResult.Memories`) and `Weights` on `ContextParams` and `AnswerParams`, as the TypeScript and Python SDKs have them.
 - Go SDK: `Files.Versions(path, params)` lists a file's versions by path (`GET /v2/spaces/{space_id}/files/versions`), newest first, as the TypeScript SDK's `files.versions` does.
+- Go SDK: the short path `Client.Remember`, `RememberMessages`, `Recall` and `Forget` stores and recalls memory in one line each, with the defaults of `remember`, `recall` and `forget` in the TypeScript and Python SDKs (their options to wait for search and for memories are not ported yet).
 - `@mirabase/migrate`: a `claude-code` source. `npx @mirabase/migrate claude-code ./my-project ~/.claude/projects/<project>/memory`
   imports a project's `CLAUDE.md` (or `AGENTS.md`), `CLAUDE.local.md` and `.claude/rules/`, and its auto-memory folder,
   as files under `/imports/claude-code/<project>/`. Only those paths are opened: `settings.json`, credentials and
@@ -55,6 +56,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   cask is the matching page on mirabase.io, and every PyPI package has the same set of project links.
 - The LangChain, LlamaIndex, CrewAI, OpenAI Agents, Vercel AI and Mastra README examples store something first, so they
   return a result in an empty Space.
+- Go SDK: `Search`, `Context`, `Answer` and `AnswerStream` send an empty, non-nil `Spaces` as `space_ids: []`, as the TypeScript and Python SDKs do, so the service answers 422. Before, an empty slice read the pinned Space or every Space; leave `Spaces` nil, or set `AllSpaces`, for those.
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
 - Migrate: folder imports (`markdown` and `generic`) now skip hidden dot-folders such as `.obsidian/` and `.trash/` and count them as left out (`hidden_folder`).
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
@@ -70,6 +72,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
+- TypeScript SDK: `tree.snapshot()` and `usage()` now stop with `pagination_cursor_repeated` if the server repeats a page cursor.
 - CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
   mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
   inside a file that ends in an unclosed multiline string, array, or inline table, leaving such a file unchanged.
@@ -83,6 +86,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   IPv4 forms (`134744072`, `127.1`) as the addresses they are.
 - CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
   negative or malformed values, and saturates overflowing durations.
+- CLI and Go SDK: a `Retry-After` above 60 s is no longer slept through by `pull` (the error is returned, as in the
+  SDKs) or by the upload queue (it tries again after 60 s); JSON reads wait out `Retry-After`; numeric loopback
+  shorthand such as `http://127.1` is sent to `127.0.0.1`, which the cgo-free release builds can reach.
 - CLI: tree, directory and branch listings (sync, mount, `ls`, `pull`, `branch`, `git`) stop with
   `pagination_cursor_repeated` when the server repeats a `next_cursor`, instead of looping forever.
 - CLI: `mirabase git save` on an unchanged detached `HEAD` whose commit is not on any ref no longer uploads the history again; only new commits are bundled (#322).
@@ -169,6 +175,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   so a receiver whose secret is unset no longer accepts payloads signed with an empty key. In TypeScript the verifiers
   return `false` instead of throwing; Standard Webhooks secrets that decode to no bytes, such as a bare `whsec_`, are
   rejected too.
+- The arm64 images install busybox, busybox-binsh and ssl_client 1.37.0-r34, sqlite-libs 3.54.1-r1 and cups-libs
+  2.4.21-r0, now that Alpine v3.23 publishes them for aarch64, and the temporary arm64 scan exception for their older
+  revisions is removed: both platforms are scanned with no exception.
 
 ## [0.11.8] - 2026-12-19
 
@@ -463,7 +472,7 @@ upgrade works.
   Alpine v3.23's aarch64 index has not been updated since 2026-12-15). The amd64 images have no fixable critical or high
   findings and are scanned with no exception. Each accepted finding is limited to its package, revision and
   architecture, the exception expires by itself, and `pnpm lint` fails once it has expired until it is removed.
-  [SECURITY.md](SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
+  [SECURITY.md](https://github.com/mirabase/mirabase/blob/v0.11.8/SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
   accepted.
 
 ## [0.11.5] - 2026-12-19
