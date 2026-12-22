@@ -126,9 +126,25 @@ Mirabase 是面向 AI Agent 的开源上下文系统，采用 Apache-2.0 许可�
 - **长期记忆。** 每条从文件和对话中提取的记忆都引用来源版本和原句，并随文件改动而更新；被替换的事实保留在历史记录中。直接写入的记忆也可以附带来源。
 - **Context Compiler。** 一次调用即可在任务的 token 预算内返回带引用的段落和记忆：在 1,540 道 LoCoMo 题目上，输入 token 比全量上下文减少 82%，准确率达到全量上下文的 96%（[基准评测](#基准评测)）。
 
-**Mirabase 与其他记忆系统相比如何？** [mirabase.io/zh/compare](https://mirabase.io/zh/compare) 依据各厂商的公开文档核对七项文件与记忆能力，Mirabase 七项全部支持；Hindsight 支持三项，Zep 两项，Letta 一项，Mem0 零项（[常见问题](#常见问题)）。
+**Mirabase 与其他记忆系统相比如何？** [mirabase.io/zh/compare](https://mirabase.io/zh/compare) 依据各厂商的公开文档核对七项文件与记忆能力，Mirabase 七项全部支持；其他系统的公开文档中，OpenViking 完整记载了四项，Hindsight 三项，Zep 两项，Letta 一项，Mem0 没有一项完整记载（[常见问题](#常见问题)）。
 
 <img alt="短片：在“Memory and”和“for agents.”之间，蓝色的词依次换成 files、versions、branches、permissions、Spaces 和 knowledge，随后定格在 more。随后架构图在四个标题下逐层点亮：Files first（文件系统）、Indexed history（知识库）、Cited memory（长期记忆）和 Compiled to fit（Context Compiler）。一个箭头从编译器指回“Your agent or app”，表示编译器在 token 预算内为每个任务返回一份上下文包，每一项都带引用。结尾是“Optimal context for your agents.”和 mirabase.io。" src="docs/assets/films/00-layers-compiler.gif" width="820">
+
+<a id="which-tools-does-mirabase-work-with"></a>
+## Mirabase 可以和哪些工具配合使用？
+
+Mirabase 可以接入你已经在用的 Agent、聊天应用、工作区和框架。每种工具通过 MCP、CLI 或 SDK 包连接，都可以基于同一个 Space 中的文件、知识和记忆工作。
+
+| 工具 | Mirabase 的作用 | 配置方式 |
+| --- | --- | --- |
+| Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness | 为每个已连接的 Agent 提供文件、检索、记忆和上下文包的 MCP 工具 | `npx @mirabase/mcp install`（[所有客户端](docs/mcp.md#all-clients-on-this-machine)） |
+| Gemini CLI、goose | 为 Agent 提供文件、检索、记忆和上下文包的 MCP 工具 | 粘贴现成配置：[Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
+| Claude、ChatGPT | 通过你登录的连接器，把 Mirabase Cloud 上的 Space 带进对话 | 将 `https://api.mirabase.io/mcp` 添加为连接器（[托管聊天应用](docs/mcp.md#hosted-chat-apps)） |
+| Orca | 让 Orca 在同一台主机上运行的 Agent 共用一个 Mirabase 服务 | 添加自定义服务器，填写 `/mcp` 地址和 `Authorization` 请求头（[Orca](docs/mcp.md#orca)） |
+| Multica | 为每个 Multica Agent 连接各自的密钥，它的写入记录它自己的名称 | 在该 Agent 的 MCP 标签页中添加（[Multica](docs/mcp.md#multica)） |
+| Obsidian | 将仓库中的笔记、附件和白板导入为带版本的文件，供 Agent 检索 | `mirabase sync <vault> --space <id> --once`，再合并它输出的分支（[Obsidian](docs/sdks.md#import-an-obsidian-vault)） |
+| 跨多个 git worktree 的 Claude Code 和 Codex | 通过交接记录、文件编辑租约和每个角色一个密钥协调并行会话 | 在 Claude Code 中运行 `/mirabase:team-init`，再为其他每个 worktree 运行 `/mirabase:team-assign`，Codex 加 `--codex`（[mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)） |
+| LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、Mastra、CrewAI、Vercel AI SDK | 视框架提供 Mirabase 工具、检索器或记忆存储 | npm 和 PyPI 包（[集成](integrations/README.md#integrations)） |
 
 ## 快速开始
 
@@ -280,6 +296,8 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"
 | SDK | `npm install @mirabase/sdk` · `pip install mirabase` | `MIRABASE_API_KEY`，连接自己的引擎时加 `MIRABASE_API_URL`（[在代码中使用](#在代码中使用)） |
 | CLI | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` · `npm install -g @mirabase/cli` | macOS 或 Linux、`MIRABASE_API_KEY`，连接自己的引擎时加 `MIRABASE_API_URL`（[CLI](docs/sdks.md#cli)） |
 
+**各 Agent 的接入指南**（英文），包含步骤、验证方法和常见错误：[Claude Code](docs/integrations/claude-code.md) · [Codex](docs/integrations/codex.md) · [Cursor](docs/integrations/cursor.md) · [VS Code](docs/integrations/vscode.md) · [Windsurf](docs/integrations/windsurf.md) · [Claude Desktop](docs/integrations/claude-desktop.md) · [Gemini CLI](docs/integrations/gemini-cli.md) · [DeepSeek Harness](docs/integrations/deepseek-harness.md)。
+
 想在浏览器里查看文件、版本和记忆，请安装 CLI，然后在单机服务栈的检出目录中运行 `./scripts/self-host.sh console`（入门环境加 `--starter`），或在已加载 API 地址和密钥的 shell 中运行 `mirabase web --open`（[控制台](docs/sdks.md#the-console)）。
 
 <details><summary>配置模型（提取记忆和回答需要）</summary>
@@ -428,6 +446,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 ## 目录
 
 - **上手**
+  - [配合你的工具使用](#which-tools-does-mirabase-work-with)
   - [快速开始](#快速开始)
     - [从其他记忆系统迁移](#migrate)
     - [让 Agent 帮你完成配置](#让-agent-帮你完成配置)
@@ -748,17 +767,20 @@ Mirabase 用更少的 token 给 Agent 提供任务所需的内容。在 1,540 �
 <a id="faq"></a>
 ## 常见问题
 
-### Mirabase 与 Mem0、Zep、Letta、Hindsight 有什么不同？
+### Mirabase 与 Mem0、Zep、Letta、Hindsight、OpenViking 有什么不同？
 
-Mirabase 在保存记忆的同时保存来源：一个 Apache-2.0 引擎包含版本化文件、知识库、长期记忆和 Context Compiler，提取出的每条记忆都引用所依据的文件版本和原句，并随文件修改而更新。[mirabase.io/zh/compare 上的对比](https://mirabase.io/zh/compare)依据各厂商的公开文档（核对日期 2026-11-26）核对七项文件与记忆能力：路径读写、版本历史与回滚、记忆溯源、版本与片段级溯源、来源变更同步、遗忘与撤销、范围权限。Mirabase 七项全部支持；对比中的其他系统最多支持三项。
+Mirabase 在保存记忆的同时保存来源：一个 Apache-2.0 引擎包含版本化文件、知识库、长期记忆和 Context Compiler，提取出的每条记忆都引用所依据的文件版本和原句，并随文件修改而更新。[mirabase.io/zh/compare 上的对比](https://mirabase.io/zh/compare)依据各厂商的公开文档（核对日期 2026-11-26）核对七项文件与记忆能力：路径读写、版本历史与回滚、记忆溯源、版本与片段级溯源、来源变更同步、遗忘与撤销、范围权限。Mirabase 七项全部支持；对比中的其他系统，公开文档最多完整记载四项（OpenViking 的核对日期为 2026-12-22）。
 
-| 系统 | 支持的能力项 | 逐项对比 |
+| 系统 | 文档完整记载的能力项 | 逐项对比 |
 | --- | --- | --- |
 | **Mirabase** | **7 / 7** | [完整对比表](https://mirabase.io/zh/compare) |
+| OpenViking | 4 / 7 | [Mirabase 与 OpenViking](https://mirabase.io/zh/compare/openviking) |
 | Hindsight | 3 / 7 | [Mirabase 与 Hindsight](https://mirabase.io/zh/compare/hindsight) |
 | Zep | 2 / 7 | [Mirabase 与 Zep](https://mirabase.io/zh/compare/zep) |
 | Letta | 1 / 7 | [Mirabase 与 Letta](https://mirabase.io/zh/compare/letta) |
 | Mem0 | 0 / 7 | [Mirabase 与 Mem0](https://mirabase.io/zh/compare/mem0) |
+
+各开源系统的许可证和存储内容见 [docs/comparison.md](docs/comparison.md)（英文）。
 
 ### 能把 Mem0、Zep、Letta、Hindsight 或其他记忆系统中的数据迁移过来吗？
 
@@ -782,7 +804,7 @@ Mirabase 是开源引擎；Mirabase Cloud 是 [mirabase.io](https://mirabase.io/
 
 ### 哪些 Agent 和框架可以使用 Mirabase？
 
-任何 MCP 客户端和 HTTP 客户端都可以。`npx @mirabase/mcp install` 为 Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop 和 DeepSeek Harness 写入配置；另有 TypeScript、Python 和 Go SDK，以及 LangChain、LangGraph、LlamaIndex、CrewAI、Google ADK、Mastra、OpenAI Agents SDK 和 Vercel AI SDK 的集成（[集成](#集成)）。
+任何 MCP 客户端和 HTTP 客户端都可以。`npx @mirabase/mcp install` 为 Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop 和 DeepSeek Harness 写入配置；另有 TypeScript、Python 和 Go SDK，以及 LangChain、LangGraph、LlamaIndex、CrewAI、Google ADK、Mastra、OpenAI Agents SDK 和 Vercel AI SDK 的集成（[集成](#集成)）。 · [配合你的工具使用](#which-tools-does-mirabase-work-with)
 
 更多解答：[docs/zh-CN/faq.md](docs/zh-CN/faq.md) · [mirabase.io/zh/faq](https://mirabase.io/zh/faq)。
 
