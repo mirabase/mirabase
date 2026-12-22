@@ -53,9 +53,12 @@ test('nothing else may', (t) => {
   assert.equal(mayRelease(t, 'v0.11.9', {}), false)
 })
 
-test('both places that decide ask the script', () => {
-  const ask = /scripts\/publish\/release-commit\.sh "\$(?:GITHUB_REF_NAME|TAG)" "\$(?:GITHUB_SHA|SHA)" "\$(?:GITHUB_REPOSITORY|REPOSITORY)"/u
-  for (const file of ['.github/workflows/release.yml', 'scripts/publish/preflight.sh']) {
+test('both places that decide ask the script, and nothing on the line softens its answer', () => {
+  const asks = {
+    '.github/workflows/release.yml': /^ {8}run: scripts\/publish\/release-commit\.sh "\$GITHUB_REF_NAME" "\$GITHUB_SHA" "\$GITHUB_REPOSITORY"$/mu,
+    'scripts/publish/preflight.sh': /^if where=\$\(scripts\/publish\/release-commit\.sh "\$TAG" "\$SHA" "\$REPOSITORY" 2>&1\); then$/mu,
+  }
+  for (const [file, ask] of Object.entries(asks)) {
     const text = readFileSync(join(root, file), 'utf8')
     assert.match(text, ask, file)
     assert.doesNotMatch(text, /compare\/main/u, file)

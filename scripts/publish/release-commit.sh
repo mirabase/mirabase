@@ -26,5 +26,5 @@ if [ -n "$tip" ] && [ "$tip" = "$commit" ]; then
   exit 0
 fi
 
-echo "$commit is neither on main (${status:-not on $repository, or GitHub did not answer}) nor the tip of $branch (${tip:-no such branch})" >&2
+echo "$commit is neither on main (${status:-not on $repository, or GitHub did not answer}) nor the tip of $branch (${tip:-no such branch, or GitHub did not answer})" >&2
 exit 1

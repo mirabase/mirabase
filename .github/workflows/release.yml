@@ -106,7 +106,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/publish/release-commit.sh "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_REPOSITORY"
-      # The release runs only the SDK tests itself; everything else was tested by ci.yml when the commit reached main.
+      # The release runs only the SDK tests itself; everything else was tested by ci.yml: on main when the commit got
+      # there, on a release branch by the run started by hand (docs/releasing.md).
       # A tag pushed right after its commit reached main finds CI still running (0.11.5 was stopped here at once), so
       # this waits for it: up to 45 minutes while a ci.yml run of the commit is queued or in progress, or none has
       # started yet. It stops at once when every run of the commit has ended and none passed: fix the cause or re-run
@@ -120,8 +121,9 @@ jobs:
         run: |
           deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
           runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100"
+          # A run of a pull request does not count: it tested the merge with the base branch, not this commit.
           # passed, still going, all: three numbers on one line
-          counts='[([.workflow_runs[] | select(.conclusion == "success")] | length), ([.workflow_runs[] | select(.status != "completed")] | length), (.workflow_runs | length)] | @tsv'
+          counts='[.workflow_runs[] | select(.event != "pull_request")] | [(map(select(.conclusion == "success")) | length), (map(select(.status != "completed")) | length), length] | @tsv'
           while :; do
             if line=$(gh api "$runs" --jq "$counts"); then
               read -r passed going all <<<"$line"

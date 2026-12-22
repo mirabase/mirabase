@@ -50,13 +50,14 @@ fi
 if where=$(scripts/publish/release-commit.sh "$TAG" "$SHA" "$REPOSITORY" 2>&1); then
   echo "  $where"
 else
-  refuse "$where: push it first"
+  refuse "$where; push it first, or tag the tip of its branch"
 fi
 
 echo "3. CI"
-# The newest run first; a re-run keeps its run id and shows the state of its latest attempt.
-if run=$(gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=1" \
-  --jq '.workflow_runs[0] | select(.) | "\(.status) \(.conclusion // "-") \(.html_url)"'); then
+# The newest run first, without the runs of pull requests: they tested the merge with the base branch, not this commit.
+# A re-run keeps its run id and shows the state of its latest attempt.
+if run=$(gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=100" \
+  --jq '[.workflow_runs[] | select(.event != "pull_request")][0] | select(.) | "\(.status) \(.conclusion // "-") \(.html_url)"'); then
   read -r run_status run_conclusion run_url <<<"${run:-none - -}"
 else
   run_status=unreadable run_conclusion=- run_url=-
