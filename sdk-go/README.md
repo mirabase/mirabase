@@ -66,6 +66,22 @@ right after a write. And `Answer` returns without an error and with `Status == "
 example `Reason == "deadline_exceeded"` after 20 seconds on a slow local model: read `Status` every time. A server you
 run gets more time with `MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS` ([API, what a search returns](../docs/api.md#what-a-search-returns-and-what-an-answer-can-be)).
 
+A search can answer with the memory statements its hits stand for instead of the passages, at a fraction of the
+tokens, and `Context` and `Answer` take a weight from 0 to 1 per source (0 turns a source off):
+
+```go
+res, err := mb.Search(ctx, "who owns the checklist", &mirabase.SearchParams{Output: "memories"})
+if err != nil {
+	return err
+}
+for _, m := range res.Memories {
+	fmt.Println(m.Text, "from", m.Path)
+}
+pack, err := mb.Context(ctx, "plan the launch", &mirabase.ContextParams{
+	Weights: &mirabase.ContextWeights{Memory: mirabase.Float(0.8), Changes: mirabase.Float(0)},
+})
+```
+
 A complete program is in [examples/quickstart](examples/quickstart/main.go). Run it from this directory with
 `MIRABASE_API_KEY` set (and `MIRABASE_API_URL` for a local or self-hosted server): `go run ./examples/quickstart`.
 
@@ -93,13 +109,13 @@ The client is safe for concurrent use. Printing it (`%v`, `%+v`, `%#v`) or encod
 
 | Area | Methods |
 | --- | --- |
-| Files | `Files.Write`, `WriteString`, `Upload` (streamed from an `io.ReaderAt`, up to the server's per-file limit, 100 MiB by default), `Read`, `ReadIfChanged`, `ReadText`, `Stat`, `Delete`; `Tree.List` |
+| Files | `Files.Write`, `WriteString`, `Upload` (streamed from an `io.ReaderAt`, up to the server's per-file limit, 100 MiB by default), `Read`, `ReadIfChanged`, `ReadText`, `Stat`, `Delete`, `Versions`; `Tree.List` |
 | Spaces | `Spaces.List`, `Get`, `Default`, `Create`, `Update`, `Ensure`, `FindByExternalID`, `Delete`; `Client.Space`, `SpaceFor`, `SpaceID` |
 | Entries | `Entries.List`, `Get`, `Delete`, `Restore` (out of the trash); `ListVersions`, `Revert` (an older version becomes the latest, as a new version) |
 | Retrieval | `Search`, `Context`, `ContextFeedback`, `Answer`, `AnswerStream` |
 | Memory | `Conversations.Add` (chat history in, memories out); `Memories.List`, `Create`, `Get`, `Forget`, `Restore` (bring a forgotten memory back; since 0.11.5) |
 | Account | `Whoami`; `Keys.List`, `Get`; `Usage.Summary`, `Limits`; `Billing.Balance`, `Ledger` (Mirabase Cloud only: a self-hosted server answers 404) |
-| Jobs | `Jobs.Get`, `Wait` (follow `IngestReceipt.JobID` until the content is indexed) |
+| Jobs | `Jobs.Get`, `Wait` (follow `IngestReceipt.JobID` until the content is indexed), `Cancel` (stop a running job; safe to repeat) |
 
 Writes larger than 16 MiB (`MaxPutBytes`) switch to the multipart upload flow on their own: the parts go straight to
 object storage on short-lived signed URLs that never carry your API key.
