@@ -76,6 +76,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   IPv4 forms (`134744072`, `127.1`) as the addresses they are.
 - CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
   negative or malformed values, and saturates overflowing durations.
+- CLI and Go SDK: a `Retry-After` above 60 s is no longer slept through by `pull` (the error is returned, as in the
+  SDKs) or by the upload queue (it tries again after 60 s); JSON reads wait out `Retry-After`; numeric loopback
+  shorthand such as `http://127.1` is sent to `127.0.0.1`, which the cgo-free release builds can reach.
 - CLI: tree, directory and branch listings (sync, mount, `ls`, `pull`, `branch`, `git`) stop with
   `pagination_cursor_repeated` when the server repeats a `next_cursor`, instead of looping forever.
 - CLI: `mirabase git save` on an unchanged detached `HEAD` whose commit is not on any ref no longer uploads the history again; only new commits are bundled (#322).
@@ -172,6 +175,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   `saved: false` with `reason: "proposal"`.
 - Examples `mcp-setup` and `quickstart.sh`: the smoke test and the script send the key only to an https address or to
   plain http on `localhost`, `127.0.0.0/8` or `[::1]`, and the smoke test follows no redirect with it.
+- The arm64 images install busybox, busybox-binsh and ssl_client 1.37.0-r34, sqlite-libs 3.54.1-r1 and cups-libs
+  2.4.21-r0, now that Alpine v3.23 publishes them for aarch64, and the temporary arm64 scan exception for their older
+  revisions is removed: both platforms are scanned with no exception.
 
 ## [0.11.8] - 2026-12-19
 
@@ -466,7 +472,7 @@ upgrade works.
   Alpine v3.23's aarch64 index has not been updated since 2026-12-15). The amd64 images have no fixable critical or high
   findings and are scanned with no exception. Each accepted finding is limited to its package, revision and
   architecture, the exception expires by itself, and `pnpm lint` fails once it has expired until it is removed.
-  [SECURITY.md](SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
+  [SECURITY.md](https://github.com/mirabase/mirabase/blob/v0.11.8/SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
   accepted.
 
 ## [0.11.5] - 2026-12-19
