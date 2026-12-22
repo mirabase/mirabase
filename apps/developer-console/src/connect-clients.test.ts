@@ -129,18 +129,21 @@ test("ChatGPT adds a custom MCP server: no step or hint asks for developer mode 
   assert.ok(chatgpt.requirements.some((item) => /an admin decides who may add/u.test(item.en)))
 })
 
-test("Claude's steps name the box of the approval page that lets it save, as that page calls it", () => {
-  const last = connectGuide(connectClient("claude"), { apiUrl: API, mode: "cloud" }).steps.at(-1)
-  assert.ok(last)
-  for (const language of LANGUAGES) {
-    const box = translator(language)("consent.scope.write.title")
-    assert.ok(last[language].includes(box), `${language}: ${box}`)
+test("every client that signs in names the box of the approval page that lets it save, as that page calls it, right after the approval", () => {
+  for (const client of CONNECT_CLIENTS.filter((item) => item.auth.cloud === "oauth")) {
+    const steps = connectGuide(client, { apiUrl: API, mode: "cloud" }).steps
+    const approval = steps.findIndex((step) => /approve (?:on the Mirabase page|in the browser) that opens/iu.test(step.en))
+    assert.ok(approval >= 0, client.id)
+    for (const language of LANGUAGES) {
+      const box = translator(language)("consent.scope.write.title")
+      assert.ok(steps[approval + 1]?.[language].includes(box), `${client.id} ${language}: ${box}`)
+    }
   }
 })
 
 test("Cursor signs in, and shows its servers, under Customize and MCPs", () => {
   const cursor = connectClient("cursor")
-  assert.match(connectGuide(cursor, { apiUrl: API, mode: "cloud" }).steps.at(-1)?.en ?? "", /Customize in the sidebar, select MCPs, then Sign In next to mirabase/u)
+  assert.ok(connectGuide(cursor, { apiUrl: API, mode: "cloud" }).steps.some((step) => /Customize in the sidebar, select MCPs, then Sign In next to mirabase/u.test(step.en)))
   assert.match(cursor.keySteps?.(`${API}/mcp`).at(-1)?.en ?? "", /Customize in the sidebar, select MCPs/u)
 })
 

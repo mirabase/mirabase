@@ -97,6 +97,13 @@ const KEY_STEP: LocalText = {
   es: "Crea una clave de agente en la consola (API keys) con el acceso que necesita la herramienta, y no la pongas en chats ni archivos compartidos.",
 }
 
+/** The step after the approval, for every client that signs in: without Write the agent reads and saves nothing. */
+const GRANT_STEP: LocalText = {
+  en: "On that page, choose the Spaces and make sure Write is ticked, or the agent can search but cannot save anything.",
+  zh: "在该页面选择 Space，并确认已勾选“写入”，否则 Agent 只能检索，不能保存内容。",
+  es: "En esa página, elige los Spaces y comprueba que Escritura esté marcada, o el agente podrá buscar, pero no guardar nada.",
+}
+
 export const CONNECT_CLIENTS: readonly ConnectClient[] = [
   {
     id: "claude",
@@ -111,10 +118,11 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     manualCheck: true,
     steps: (url, mode) => mode === "cloud"
       ? [
-        { en: "Open https://claude.ai/customize/connectors, select Add, then Add custom connector.", zh: "打开 https://claude.ai/customize/connectors，点 Add，再选 Add custom connector。", es: "Abre https://claude.ai/customize/connectors, selecciona Add y luego Add custom connector." },
-        { en: `Enter the address ${url} (and the name Mirabase if it asks for one), then select Continue. No API key is needed.`, zh: `填入地址 ${url}（要求填写名称时填 Mirabase），再点 Continue。不需要 API Key。`, es: `Escribe la dirección ${url} (y el nombre Mirabase si lo pide) y selecciona Continue. No hace falta ninguna API key.` },
-        { en: "Keep the sign-in choice marked Detected and select Add.", zh: "保留标为 Detected 的登录方式，再点 Add。", es: "Deja la opción de inicio de sesión marcada como Detected y selecciona Add." },
-        { en: "Select Connect, then approve on the Mirabase page that opens; choose the Spaces and make sure Write is ticked, or Claude can search but cannot save anything.", zh: "点 Connect，在打开的 Mirabase 页面上批准；选择 Space，并确认已勾选“写入”，否则 Claude 只能检索，记不住内容。", es: "Selecciona Connect y aprueba en la página de Mirabase que se abre; elige los Spaces y comprueba que Escritura esté marcada, o Claude podrá buscar, pero no guardar nada." },
+        { en: "Open https://claude.ai/customize/connectors, select Add, then Add custom connector.", zh: "打开 https://claude.ai/customize/connectors，点击 Add，再选 Add custom connector。", es: "Abre https://claude.ai/customize/connectors, selecciona Add y luego Add custom connector." },
+        { en: `Enter the address ${url} (and the name Mirabase if it asks for one), then select Continue. No API key is needed.`, zh: `填入地址 ${url}（要求填写名称时填 Mirabase），再点击 Continue。不需要 API Key。`, es: `Escribe la dirección ${url} (y el nombre Mirabase si lo pide) y selecciona Continue. No hace falta ninguna API key.` },
+        { en: "Keep the sign-in choice marked Detected and select Add.", zh: "保留标为 Detected 的登录方式，再点击 Add。", es: "Deja la opción de inicio de sesión marcada como Detected y selecciona Add." },
+        { en: "Select Connect, then approve on the Mirabase page that opens.", zh: "点击 Connect，并在打开的 Mirabase 页面上批准。", es: "Selecciona Connect y aprueba en la página de Mirabase que se abre." },
+        GRANT_STEP,
       ]
       : [
         { en: `Add a custom connector with ${url} (your engine's public https address plus /mcp/lean).`, zh: `添加自定义连接器，地址填 ${url}（你的引擎公网 https 地址加 /mcp/lean）。`, es: `Añade un conector personalizado con ${url} (la dirección https pública de tu motor más /mcp/lean).` },
@@ -138,9 +146,10 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     manualCheck: true,
     steps: (url, mode) => mode === "cloud"
       ? [
-        { en: "Open https://chatgpt.com/plugins, select the plus button, then Add custom MCP server.", zh: "打开 https://chatgpt.com/plugins，点加号，再选 Add custom MCP server。", es: "Abre https://chatgpt.com/plugins, selecciona el botón del signo más y luego Add custom MCP server." },
+        { en: "Open https://chatgpt.com/plugins, select the plus button, then Add custom MCP server.", zh: "打开 https://chatgpt.com/plugins，点击加号，再选 Add custom MCP server。", es: "Abre https://chatgpt.com/plugins, selecciona el botón del signo más y luego Add custom MCP server." },
         { en: `Enter the name Mirabase and, under Connection, the address ${url}. Choose OAuth as the sign-in method.`, zh: `名称填 Mirabase，在 Connection 下填入地址 ${url}，认证方式选 OAuth。`, es: `Escribe el nombre Mirabase y, en Connection, la dirección ${url}. Elige OAuth como método de inicio de sesión.` },
-        { en: "Select I understand and want to continue, then Create as a plugin, and approve on the Mirabase page that opens.", zh: "勾选 I understand and want to continue，再点 Create as a plugin，并在打开的 Mirabase 页面上批准。", es: "Selecciona I understand and want to continue y luego Create as a plugin, y aprueba en la página de Mirabase que se abre." },
+        { en: "Select I understand and want to continue, then Create as a plugin, and approve on the Mirabase page that opens.", zh: "勾选 I understand and want to continue，再点击 Create as a plugin，并在打开的 Mirabase 页面上批准。", es: "Selecciona I understand and want to continue y luego Create as a plugin, y aprueba en la página de Mirabase que se abre." },
+        GRANT_STEP,
         { en: "Install the plugin, start a new conversation, type @ and choose Mirabase.", zh: "安装这个插件，新建对话，输入 @ 并选择 Mirabase。", es: "Instala el plugin, empieza una conversación nueva, escribe @ y elige Mirabase." },
       ]
       : [{ en: "Use the REST API, an SDK, or a client that sends request headers.", zh: "请改用 REST API、SDK 或能发请求头的客户端。", es: "Usa la API REST, un SDK o un cliente que envíe encabezados de solicitud." }],
@@ -159,7 +168,8 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     steps: (_url, mode) => mode === "cloud"
       ? [
         { en: "Run the command in a terminal.", zh: "在终端运行下面的命令。", es: "Ejecuta el comando en una terminal." },
-        { en: "Start Claude Code, type /mcp, choose mirabase, then Authenticate. Approve in the browser that opens.", zh: "启动 Claude Code，输入 /mcp，选 mirabase，再点 Authenticate；在打开的浏览器里批准。", es: "Inicia Claude Code, escribe /mcp, elige mirabase y luego Authenticate. Aprueba en el navegador que se abre." },
+        { en: "Start Claude Code, type /mcp, choose mirabase, then Authenticate. Approve in the browser that opens.", zh: "启动 Claude Code，输入 /mcp，选 mirabase，再点击 Authenticate；在打开的浏览器里批准。", es: "Inicia Claude Code, escribe /mcp, elige mirabase y luego Authenticate. Aprueba en el navegador que se abre." },
+        GRANT_STEP,
       ]
       : [
         { en: "Export the agent key as AGENT_KEY, then run the command.", zh: "先把 Agent Key 导出为 AGENT_KEY，再运行下面的命令。", es: "Exporta la clave de agente como AGENT_KEY y luego ejecuta el comando." },
@@ -181,9 +191,10 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     link: (url) => ({ href: cursorLinkTo(url), label: { en: "Add to Cursor", zh: "添加到 Cursor", es: "Añadir a Cursor" } }),
     steps: (url, mode) => mode === "cloud"
       ? [
-        { en: "Use the add button below, or add this entry by hand and restart Cursor.", zh: "点下面的添加按钮，或手动加这一项并重启 Cursor。", es: "Usa el botón de añadir de abajo, o añade esta entrada a mano y reinicia Cursor." },
+        { en: "Use the add button below, or add this entry by hand and restart Cursor.", zh: "点击下面的添加按钮，或手动加这一项并重启 Cursor。", es: "Usa el botón de añadir de abajo, o añade esta entrada a mano y reinicia Cursor." },
         { en: `The entry is {"mcpServers": {"mirabase": {"url": "${url}"}}}.`, zh: `这一项是 {"mcpServers": {"mirabase": {"url": "${url}"}}}。`, es: `La entrada es {"mcpServers": {"mirabase": {"url": "${url}"}}}.` },
-        { en: "Open Customize in the sidebar, select MCPs, then Sign In next to mirabase, and approve in the browser that opens.", zh: "在侧边栏打开 Customize，选择 MCPs，点 mirabase 旁的 Sign In，并在打开的浏览器里批准。", es: "Abre Customize en la barra lateral, selecciona MCPs y luego Sign In junto a mirabase, y aprueba en el navegador que se abre." },
+        { en: "Open Customize in the sidebar, select MCPs, then Sign In next to mirabase, and approve in the browser that opens.", zh: "在侧边栏打开 Customize，选择 MCPs，点击 mirabase 旁的 Sign In，并在打开的浏览器里批准。", es: "Abre Customize en la barra lateral, selecciona MCPs y luego Sign In junto a mirabase, y aprueba en el navegador que se abre." },
+        GRANT_STEP,
       ]
       : [
         KEY_STEP,
@@ -205,9 +216,10 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     link: (url) => ({ href: vscodeLinkTo(url), label: { en: "Add to VS Code", zh: "添加到 VS Code", es: "Añadir a VS Code" } }),
     steps: (url, mode) => mode === "cloud"
       ? [
-        { en: "Use the add button below.", zh: "点下面的添加按钮。", es: "Usa el botón de añadir de abajo." },
+        { en: "Use the add button below. If VS Code says later that the entry needs an update, select Review Migrations.", zh: "点击下面的添加按钮。如果 VS Code 之后提示这一项需要更新，选择 Review Migrations。", es: "Usa el botón de añadir de abajo. Si VS Code avisa después de que la entrada necesita una actualización, selecciona Review Migrations." },
         { en: `Or add {"mcpServers": {"mirabase": {"type": "http", "url": "${url}"}}} to ~/.copilot/mcp-config.json and keep your other servers.`, zh: `或把 {"mcpServers": {"mirabase": {"type": "http", "url": "${url}"}}} 加到 ~/.copilot/mcp-config.json，保留其他服务。`, es: `O añade {"mcpServers": {"mirabase": {"type": "http", "url": "${url}"}}} a ~/.copilot/mcp-config.json y conserva tus otros servidores.` },
         { en: "Run Chat: Open Customizations, select MCP Servers, open the menu next to mirabase, select Authenticate, and approve in the browser that opens.", zh: "运行 Chat: Open Customizations，选择 MCP Servers，打开 mirabase 旁的菜单，选择 Authenticate，并在打开的浏览器里批准。", es: "Ejecuta Chat: Open Customizations, selecciona MCP Servers, abre el menú junto a mirabase, elige Authenticate y aprueba en el navegador que se abre." },
+        GRANT_STEP,
       ]
       : [KEY_STEP, { en: `Add a server named mirabase of type http with the address ${url} and an Authorization: Bearer header under mcpServers in ~/.copilot/mcp-config.json, and keep your other servers.`, zh: `在 ~/.copilot/mcp-config.json 的 mcpServers 下添加名为 mirabase、类型为 http、地址为 ${url} 并带 Authorization: Bearer 请求头的服务，保留其他服务。`, es: `Añade en mcpServers de ~/.copilot/mcp-config.json un servidor llamado mirabase de tipo http con la dirección ${url} y un encabezado Authorization: Bearer, y conserva tus otros servidores.` }],
     keySteps: () => [
@@ -229,7 +241,9 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     steps: (_url, mode) => mode === "cloud"
       ? [
         { en: "Run the command in a terminal. Codex adds the server and opens the sign-in page.", zh: "在终端运行下面的命令。Codex 会添加服务并打开登录页。", es: "Ejecuta el comando en una terminal. Codex añade el servidor y abre la página de inicio de sesión." },
-        { en: "Approve in the browser that opens. If the sign-in does not finish, run codex mcp login mirabase.", zh: "在打开的浏览器里批准。如果登录没有完成，运行 codex mcp login mirabase。", es: "Aprueba en el navegador que se abre. Si el inicio de sesión no termina, ejecuta codex mcp login mirabase." },
+        { en: "Approve in the browser that opens.", zh: "在打开的浏览器里批准。", es: "Aprueba en el navegador que se abre." },
+        GRANT_STEP,
+        { en: "If the sign-in does not finish, run codex mcp login mirabase.", zh: "如果登录没有完成，运行 codex mcp login mirabase。", es: "Si el inicio de sesión no termina, ejecuta codex mcp login mirabase." },
       ]
       : [
         KEY_STEP,
@@ -251,7 +265,8 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
     steps: (url, mode) => mode === "cloud"
       ? [
         { en: `Add {"mcpServers": {"mirabase": {"url": "${url}"}}} to ~/.config/devin/mcp_config.json and keep your other servers.`, zh: `把 {"mcpServers": {"mirabase": {"url": "${url}"}}} 加到 ~/.config/devin/mcp_config.json，保留其他服务。`, es: `Añade {"mcpServers": {"mirabase": {"url": "${url}"}}} a ~/.config/devin/mcp_config.json y conserva tus otros servidores.` },
-        { en: "Open Customize in the Agents window, select MCPs, then This computer, and refresh the list. Select Authenticate next to mirabase, and approve in the browser that opens.", zh: "在 Agents 窗口打开 Customize，选择 MCPs，再选 This computer，刷新列表。点 mirabase 旁的 Authenticate，并在打开的浏览器里批准。", es: "Abre Customize en la ventana Agents, selecciona MCPs y luego This computer, y actualiza la lista. Selecciona Authenticate junto a mirabase y aprueba en el navegador que se abre." },
+        { en: "Open Customize in the Agents window, select MCPs, then This computer, and refresh the list. Select Authenticate next to mirabase, and approve in the browser that opens.", zh: "在 Agents 窗口打开 Customize，选择 MCPs，再选 This computer，刷新列表。点击 mirabase 旁的 Authenticate，并在打开的浏览器里批准。", es: "Abre Customize en la ventana Agents, selecciona MCPs y luego This computer, y actualiza la lista. Selecciona Authenticate junto a mirabase y aprueba en el navegador que se abre." },
+        GRANT_STEP,
       ]
       : [
         KEY_STEP,
@@ -275,6 +290,7 @@ export const CONNECT_CLIENTS: readonly ConnectClient[] = [
       ? [
         { en: `Add an MCP server with the address ${url} (Streamable HTTP). No key or header is needed.`, zh: `添加 MCP 服务，地址 ${url}（Streamable HTTP）。不需要 Key 或请求头。`, es: `Añade un servidor MCP con la dirección ${url} (Streamable HTTP). No hace falta clave ni encabezado.` },
         { en: "Sign in when the client asks, and approve in the browser that opens.", zh: "客户端要求登录时登录，并在打开的浏览器里批准。", es: "Inicia sesión cuando el cliente lo pida y aprueba en el navegador que se abre." },
+        GRANT_STEP,
       ]
       : [KEY_STEP, { en: `Add an MCP server with the address ${url} (Streamable HTTP) and the header Authorization: Bearer <the key>.`, zh: `添加 MCP 服务，地址 ${url}（Streamable HTTP），请求头 Authorization: Bearer <Key>。`, es: `Añade un servidor MCP con la dirección ${url} (Streamable HTTP) y el encabezado Authorization: Bearer <la clave>.` }],
     keySteps: (url) => [
