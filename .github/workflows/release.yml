@@ -1,7 +1,8 @@
-# One release, from one tag. Pushing vX.Y.Z (or vX.Y.Z-rc.N) on main runs:
+# One release, from one tag. Pushing vX.Y.Z (or vX.Y.Z-rc.N) on main, or on the branch release/X.Y.Z, runs:
 #
-#   verify     the tagged commit is on main and CI passed on it (it waits up to 45 minutes for a CI run that is still
-#              going); the tag names the version in every package; CHANGELOG.md has the entry
+#   verify     the tagged commit is on main, or the tip of release/X.Y.Z for a fix release, and CI passed on it (it
+#              waits up to 45 minutes for a CI run that is still going); the tag names the version in every package;
+#              CHANGELOG.md has the entry
 #
 # then two lines side by side. The image line waits for nothing; every job that publishes a package waits for `image`,
 # so a release whose image fails a check publishes no package at all, and never leaves npm, PyPI, the Go proxy and
@@ -101,15 +102,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: The tagged commit is on main
+      - name: The tagged commit is on main, or the tip of this version's release branch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
-          if [ "$status" != "identical" ] && [ "$status" != "behind" ]; then
-            echo "$GITHUB_REF_NAME points at a commit that is not on main ($status)" >&2
-            exit 1
-          fi
+        run: scripts/publish/release-commit.sh "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_REPOSITORY"
       # The release runs only the SDK tests itself; everything else was tested by ci.yml when the commit reached main.
       # A tag pushed right after its commit reached main finds CI still running (0.11.5 was stopped here at once), so
       # this waits for it: up to 45 minutes while a ci.yml run of the commit is queued or in progress, or none has

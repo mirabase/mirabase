@@ -1,7 +1,9 @@
 # Releasing
 
 One version number covers the engine, the API document, the TypeScript, Python and Go SDKs, the integration packages
-(`integrations/`), the CLI, the engine image, the all-in-one image and the Helm chart. A release is one tag, `vX.Y.Z` (or `vX.Y.Z-rc.N`), on a commit of `main`. Pushing it runs
+(`integrations/`), the CLI, the engine image, the all-in-one image and the Helm chart. A release is one tag, `vX.Y.Z`
+(or `vX.Y.Z-rc.N`), on a commit of `main`, or on the tip of `release/X.Y.Z` for
+[a fix release from its own branch](#a-fix-release-from-its-own-branch). Pushing it runs
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). Apart from the first version of a new npm package
 (One-time setup, step 5), no one uploads anything by hand, and no workflow holds a long-lived registry token.
 
@@ -174,10 +176,10 @@ A release published while the repository has immutable releases on also carries 
    git tag -s vX.Y.Z -m "Mirabase X.Y.Z" && git push origin vX.Y.Z
    ```
    A tag can never move, so the preflight checks first what `verify` checks: `guard.py versions --tag`, that the
-   commit is on `main`, and that the latest `ci.yml` run for it has completed and passed; it refuses while that run
-   is queued, in progress, failed or cancelled (0.11.2 was lost to a tag pushed while CI was still running). It also
-   warns, without refusing, when the all-in-one package cannot be pulled logged out (One-time setup, step 9). It
-   needs `gh` logged in and changes nothing.
+   commit is on `main` (or is the tip of `release/X.Y.Z`), and that the latest `ci.yml` run for it has completed and
+   passed; it refuses while that run is queued, in progress, failed or cancelled (0.11.2 was lost to a tag pushed while
+   CI was still running). It also warns, without refusing, when the all-in-one package cannot be pulled logged out
+   (One-time setup, step 9). It needs `gh` logged in and changes nothing.
    **First release:** just before the tag, recreate every npm trusted publisher that has not published yet (One-time
    setup, step 5), so that each has the full 48 hours; then tag and approve within them.
 3. The image line asks first, in the `images` environment, after every scan and both quickstart runs have passed;
@@ -284,6 +286,34 @@ packages. Image tags of a vulnerable version stay (deployments pinned to them mu
 move to the fixed version with its release. A run that failed part-way can be re-run: jobs that passed do not run
 again, and a job that runs again skips what it already published (except `cli`, see step 3).
 
+### A fix release from its own branch
+
+Use this when `main` holds work that has to wait for the next minor version, and a security or bug fix cannot wait. The
+release then has only the fixes.
+
+1. Create the branch from the last release and pick the fixes from `main`, the oldest first:
+   ```sh
+   git switch -c release/X.Y.Z vA.B.C
+   git cherry-pick -x <commit>
+   ```
+   Leave out every fix that would stop something users do today. Give each pick only its own changelog entry: Git may
+   merge entries of other changes into `CHANGELOG.md`.
+2. The daily jobs that renew the Alpine and Node.js pins look only at `main`. Run
+   `node scripts/quality/apk-pins-refresh.mjs` and `node scripts/quality/node-security-pin.mjs` on the branch too.
+3. Do steps 0 and 1 of [Every release](#every-release) on the branch, then push it.
+4. A push to a release branch starts no CI. Start it by hand, together with the builds of the images:
+   ```sh
+   for workflow in ci.yml image-cold-build.yml release-image.yml; do gh workflow run $workflow --ref release/X.Y.Z; done
+   ```
+5. Have a second person read `git diff vA.B.C release/X.Y.Z`.
+6. Go on with step 2 of [Every release](#every-release) and tag the tip of the branch. `preflight.sh` and `verify`
+   accept that commit and no other commit of the branch.
+7. The follow-up change of step 4 goes to `main`. In the same change, copy the dated changelog section to `main` and
+   remove from "Unreleased" what this release shipped.
+
+Publish the fix release before the next version from `main`: npm's `latest`, the Homebrew cask and `releases/latest`
+name the final version that was published last, even when its number is lower.
+
 ### Model presets
 
 `deploy/models/presets.json` records two dates. `checked_at` is the day every model name was last looked up on the
@@ -384,8 +414,9 @@ Done once by an owner of the GitHub organization and of the PyPI and npm project
    - Tags `v*`, `sdk-go/*` and `clients/mirabase-cli/*`: nobody updates or deletes them, and only maintainers create
      `v*`. `sdk-go/*` and `clients/mirabase-cli/*` have no creation rule: the release creates them with the workflow
      token, and a repository ruleset does not accept the GitHub Actions app as a bypass actor.
-   - Branch `main`: changes arrive by pull request, the `CI` checks are required, no force pushes, no deletion. The
-     release only tags commits of `main`, so this is what a second person has reviewed.
+   - Branch `main`: changes arrive by pull request, the `CI` checks are required, no force pushes, no deletion. A
+     normal release only tags commits of `main`, so this is what a second person has reviewed.
+   - Branches `release/*`: only maintainers create and push them, no force pushes, no deletion.
    - **Private vulnerability reporting**: turn it on (Settings → Security → Advanced Security) in `mirabase/mirabase`
      and in `mirabase/skills`. [SECURITY.md](../SECURITY.md) sends reporters there.
    - **Code scanning and security updates**: turn on CodeQL default setup and Dependabot security updates (Settings →

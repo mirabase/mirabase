@@ -8,7 +8,8 @@
 # same things first, so the tag goes out only on a commit that can be released:
 #
 #   1. `guard.py versions --tag vX.Y.Z`: every package, document and changelog carries the tag's version.
-#   2. HEAD is on the repository's main (pushed), as `verify` requires.
+#   2. HEAD is on the repository's main (pushed), or the tip of release/X.Y.Z for a fix release, as `verify` requires
+#      (release-commit.sh).
 #   3. The latest ci.yml run for HEAD's commit has completed and succeeded. Queued, in progress, failed or cancelled:
 #      refused, with the run's address. Re-run a run that failed for a reason outside the commit, then try again.
 #   4. A warning only: whether the all-in-one image (ghcr.io/<owner>/mirabase) can be pulled without logging in. The
@@ -42,16 +43,15 @@ if ! python3 -I scripts/publish/guard.py versions --tag "$TAG" >/dev/null; then
   refuse "guard.py versions --tag $TAG failed (above): set the version everywhere first (step 1)"
 fi
 
-echo "2. On main"
+echo "2. On main, or the tip of the release branch"
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "  note: the working tree has uncommitted changes; the tag takes HEAD as committed"
 fi
-status=$(gh api "repos/$REPOSITORY/compare/main...$SHA" --jq .status 2>/dev/null) || status=
-case "$status" in
-  identical | behind) ;;
-  "") refuse "$SHA is not on $REPOSITORY (push it to main first)" ;;
-  *) refuse "$SHA is not on main ($status)" ;;
-esac
+if where=$(scripts/publish/release-commit.sh "$TAG" "$SHA" "$REPOSITORY" 2>&1); then
+  echo "  $where"
+else
+  refuse "$where: push it first"
+fi
 
 echo "3. CI"
 # The newest run first; a re-run keeps its run id and shows the state of its latest attempt.
@@ -64,7 +64,7 @@ fi
 case "$run_status/$run_conclusion" in
   unreadable/*) refuse "could not read the ci.yml runs of $REPOSITORY (is gh logged in?)" ;;
   completed/success) echo "  ci.yml passed: $run_url" ;;
-  none/*) refuse "ci.yml has no run for $SHA yet; push the commit to main and wait for it" ;;
+  none/*) refuse "ci.yml has no run for $SHA yet; push the commit to main and wait for it, or start CI on the release branch by hand" ;;
   completed/*) refuse "ci.yml finished with '$run_conclusion': $run_url (fix it, or re-run it if the cause is outside the commit)" ;;
   *) refuse "ci.yml is still '$run_status': $run_url (wait until it has passed)" ;;
 esac
