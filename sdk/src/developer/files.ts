@@ -58,11 +58,14 @@ export interface FileWriteOptions extends SpaceOption, BranchOption {
    * conversation with. Recorded on the version and shown by `lineage`. Main only.
    */
   readonly sessionId?: string;
-  /** Why the file changed, stored as the version's message. Sent only when given. Not with a file large enough to go through uploads. */
+  /**
+   * Why the file changed, 1 to 120 characters, stored as the version's message. Main only. Not with a file large
+   * enough to go through uploads.
+   */
   readonly message?: string;
   /**
    * The version this write was based on, recorded with the write. It is not enforced: the reply carries `stale_base`
-   * when the file has moved on. Sent only when given. Not with a file large enough to go through uploads.
+   * when the file has moved on. Main only. Not with a file large enough to go through uploads.
    */
   readonly baseVersionId?: string;
   /**

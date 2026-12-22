@@ -163,8 +163,8 @@ class Files(Resource):
         """Create or replace a file. A body over 16 MiB goes through multipart upload on its own.
         ``message`` is why the file changed, stored as the version's message; ``base_version_id`` is the version
         this write was based on, recorded but not enforced (the reply carries ``stale_base`` when the file moved on).
-        Both are sent only when given. A body over 16 MiB with either one raises ``MirabaseConfigError`` before
-        anything is sent, because the multipart completion cannot carry them.
+        Both are for main only (422 with ``branch``). A body over 16 MiB with either one raises
+        ``MirabaseConfigError`` before anything is sent, because the multipart completion cannot carry them.
 
         ``content`` is text, bytes, a ``pathlib.Path`` or a seekable binary file; the last two stay on
         disk. ``wait_seconds`` holds the response up to 10 seconds for indexing, with
