@@ -101,8 +101,14 @@
     return data;
   }
 
-  function postJson(url, body, method = "POST") {
-    return apiJson(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  function postJson(url, body, method = "POST", headers = {}) {
+    return apiJson(url, { method, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+  }
+
+  // retrieve asks for citation ids that name their source: f1 a file passage, k1 knowledge, m1 a memory. An older
+  // engine ignores the preference and answers c1.
+  function retrieve(operation, body) {
+    return postJson(`/api/mirabase/v2/retrieval/${operation}`, body, "POST", { Prefer: "citations=source" });
   }
 
   // listAll follows next_cursor through a paginated list and returns the items, at most MAX_PAGES pages of them.
@@ -696,7 +702,7 @@
     const badge = (text) => meta.replaceChildren(el("span", { class: "mono-badge", text }));
     try {
       if (mode === "search") {
-        const data = await postJson("/api/mirabase/v2/retrieval/search", { space_ids: [spaceId], query, limit: 8 });
+        const data = await retrieve("search", { space_ids: [spaceId], query, limit: 8 });
         badge(`${Math.round(performance.now() - t0)} ms`);
         const hits = data.data || [];
         out.replaceChildren(
@@ -710,12 +716,12 @@
             : [el("div", { class: "muted", text: "No results." })]),
         );
       } else if (mode === "context") {
-        const data = await postJson("/api/mirabase/v2/retrieval/context", { space_ids: [spaceId], task: query, budget_tokens: budget, render: "compact" });
+        const data = await retrieve("context", { space_ids: [spaceId], task: query, budget_tokens: budget, render: "compact" });
         badge(`${Math.round(performance.now() - t0)} ms, ${data.tokens_used} of ${data.budget_tokens} tokens`);
         const text = data.rendered && typeof data.rendered.text === "string" ? data.rendered.text : JSON.stringify(data.items || [], null, 2);
         out.replaceChildren(resultCard([`${(data.items || []).length} items`], text));
       } else {
-        const data = await postJson("/api/mirabase/v2/retrieval/answer", { space_ids: [spaceId], question: query, budget_tokens: budget });
+        const data = await retrieve("answer", { space_ids: [spaceId], question: query, budget_tokens: budget });
         badge(`${Math.round(performance.now() - t0)} ms`);
         const citations = data.citations || [];
         const head = [data.reason ? `${data.status} (${data.reason})` : String(data.status), `${citations.length} citations`];

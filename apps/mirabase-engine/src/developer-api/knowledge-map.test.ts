@@ -521,6 +521,23 @@ describe("agents", () => {
     expect((await send(at, "GET", `${ITEMS}?query=x&type=attention`)).status).toBe(422)
   })
 
+  test("items?query= names the source in a passage's id when asked to: f1, not c1", async () => {
+    const at = await open()
+    await write(at, "/notes/review.md", "# Review\n\nThe team reviewed dashboards and alerts without changing any setting.\n")
+    const passages = async (headers: Readonly<Record<string, string>>) => {
+      const response = await send(at, "GET", `${ITEMS}?query=${encodeURIComponent("the team reviewed dashboards")}`, undefined, undefined, headers)
+      const { data } = await ok<{ data: { type: string; citation_id?: string }[] }>(response)
+      return { ids: data.flatMap((item) => item.type === "passage" ? [item.citation_id ?? ""] : []), headers: response.headers }
+    }
+    const [named, old] = [await passages({ prefer: "citations=source" }), await passages({})]
+    expect(old.ids.length).toBeGreaterThan(0)
+    expect(old.ids.every((id) => /^c[1-9]\d*$/u.test(id))).toBe(true)
+    expect(named.ids).toEqual(old.ids.map((id) => id.replace("c", "f")))
+    expect(named.headers.get("preference-applied")).toBe("citations=source")
+    expect(named.headers.get("deprecation")).toBeNull()
+    expect(old.headers.get("deprecation")).not.toBeNull()
+  })
+
   test("agent usefulness: parameter questions answered from knowledge items with fewer tokens than reading the files or raw search", async () => {
     const at = await open()
     const filler = (topic: string): string => Array.from({ length: 12 }, (_, index) => `${topic} background paragraph ${String(index)}: the team reviewed dashboards, alerts and the on-call rota without changing any setting.`).join("\n")

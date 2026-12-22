@@ -165,6 +165,34 @@ namespace MirabaseDev {
     @header("Prefer") prefer?: string;
   }
 
+  model DevPreferCitationsHeader {
+    /**
+     * `citations=source`: write citation ids by source. The letter says what an item is and each letter counts from 1
+     * in the order of the response: `f1` a passage of something stored (a file, note, saved page, conversation, table,
+     * recent change or skill), `k1` knowledge extracted from it (a fact or an entity), `m1` a memory. `x1` is reserved
+     * for material that is not stored. In a rendered context pack the lines of `memory_view` and then of
+     * `memory_for_task` take the first `m` numbers, so a memory item may start at `m3`. A number is also left out when
+     * the stored text, the question or the history says that label in brackets itself, as the unit `[m2]` does, so an
+     * item's label stands for that item only; the memory lines keep the number of their position.
+     * `citations=sequence`: `c1`, `c2`, ... whatever the source; deprecated, and the default until 0.13.0. Read ids
+     * from the response instead of building them. Servers before 0.12.0 ignore this preference and answer `c1`. Other
+     * preferences are ignored.
+     */
+    @header("Prefer") prefer?: string;
+  }
+
+  // Headers of a response with citation ids. An alias, not a model: a header-only model is emitted as an empty schema.
+  alias DevCitationHeaders = {
+    /** `citations=source` or `citations=sequence` when the request asked for that form and got it. */
+    @header("Preference-Applied") preferenceApplied?: string;
+
+    /** On a response with `c1`, `c2`, ... ids: when that form was deprecated, as `@` and a Unix time (RFC 9745). */
+    @header("Deprecation") deprecation?: string;
+
+    /** On a response with `c1`, `c2`, ... ids: the form is answered at least until this HTTP date (RFC 8594). */
+    @header("Sunset") sunset?: string;
+  };
+
   /** The answer when a request became a job. */
   model DevJobAcceptedHeaders {
     /** `/v2/jobs/{job_id}`: poll it until `status` is `succeeded` or `failed`. */

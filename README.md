@@ -375,8 +375,8 @@ The demo shows a write, an edit, the diff and a search; with a model it goes on 
    "We ship the Quokka release on Monday."
      from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   We ship the Quokka release on Monday [c1].
-   [c1] /demo/launch.md @ ver_b1d0…
+   We ship the Quokka release on Monday [f1].
+   [f1] /demo/launch.md @ ver_b1d0…
 ```
 
 Step 4 finds the edited sentence and cites the new version (`ver_b1d0…`). Steps 5 and 6 show the output with a model connected (`./scripts/setup-models.sh`): step 5 lists the memories extracted from that version, each with the sentence it came from, and step 6 answers with a citation to the same version.

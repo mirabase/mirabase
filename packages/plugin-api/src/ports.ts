@@ -41,7 +41,10 @@ export interface RerankProvider {
 /** One piece of evidence given to the answer model. */
 export type AnswerContext = {
   readonly index: number
-  /** Citation label such as `c1`. When present, cite as `[c1]`; otherwise as `[index]`. */
+  /**
+   * Citation label, such as `f1` (a file passage), `k1` (knowledge) or `m1` (a memory); `c1` for a caller that did not
+   * ask for labels by source. When present, cite it as given, in brackets: `[f1]`; otherwise as `[index]`.
+   */
   readonly label?: string
   readonly title: string
   readonly text: string
@@ -64,7 +67,7 @@ export type AnswerHistoryTurn = { readonly role: "user" | "assistant"; readonly 
 export type UntrustedPageContext = { readonly text: string; readonly title?: string | undefined }
 
 export type AnswerOptions = {
-  /** `labeled`: evidence carries labels and the answer cites them as `[c1]`. */
+  /** `labeled`: evidence carries labels and the answer cites them as given, such as `[f1]`. */
   readonly citationMode?: "labeled"
   /** `developer`: the request comes from `POST /v2/retrieval/answer`. */
   readonly promptProfile?: "developer"

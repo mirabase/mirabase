@@ -368,8 +368,8 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
    "We ship the Quokka release on Monday."
      from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   We ship the Quokka release on Monday [c1].
-   [c1] /demo/launch.md @ ver_b1d0…
+   We ship the Quokka release on Monday [f1].
+   [f1] /demo/launch.md @ ver_b1d0…
 ```
 
 第 4 步检索到编辑后的句子，并引用了新版本（`ver_b1d0…`）。第 5、6 步是接入模型（`./scripts/setup-models.sh`）后的输出：第 5 步列出从该版本提取的记忆，每条都附有所依据的原句，第 6 步的回答也引用同一个版本。

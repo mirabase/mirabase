@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest"
 import {
   clampAnswerHistory,
   createLabeledCitationStream,
+  labelsQuotedIn,
   renumberAnswerCitations,
   sanitizeLabeledAnswer,
   type LabeledCitationSet,
@@ -98,10 +99,52 @@ describe("sanitizeLabeledAnswer (cloud answer path)", () => {
     })
     expect(out).toEqual({ text: "网上的资料显示后台约几十秒会被挂起，你的笔记也提到[c1]。", cited: ["c4", "c1"], strayRemoved: 0 })
   })
+
+  test("without labels by source, a letter other than c is text, as before", () => {
+    expect(sanitizeLabeledAnswer("按 [f1] 键，看 [k2] 与 [m3][x1]，见[c1]。", labels)).toEqual({ text: "按 [f1] 键，看 [k2] 与 [m3][x1]，见[c1]。", cited: ["c1"], strayRemoved: 0 })
+  })
+})
+
+describe("sanitizeLabeledAnswer with labels by source", () => {
+  const labels: LabeledCitationSet = { known: new Set(["f1", "f2", "k1", "m3"]), form: "source" }
+
+  test("keeps the labels of this turn; a right number with a wrong letter, the old form and a bare number are stray", () => {
+    expect(sanitizeLabeledAnswer("周五发布[f1]，负责人是 Tina [k1][m3]。", labels)).toEqual({
+      text: "周五发布[f1]，负责人是 Tina [k1][m3]。", cited: ["f1", "k1", "m3"], strayRemoved: 0,
+    })
+    expect(sanitizeLabeledAnswer("A [k2], B [m1], D [c1], E [1], F [f9].", labels)).toEqual({ text: "A, B, D, E, F.", cited: [], strayRemoved: 5 })
+  })
+
+  test("full-width and list forms become [f1][k1], and what is not of this turn drops out of a list", () => {
+    expect(sanitizeLabeledAnswer("见【f1】，也见 [f1, k1]，还有 ［m3；m9］。", labels)).toEqual({
+      text: "见[f1]，也见 [f1][k1]，还有 [m3]。", cited: ["f1", "k1", "m3"], strayRemoved: 1,
+    })
+  })
+
+  test("text the model copied from what it read is kept in parentheses and is no citation; a label it made up goes", () => {
+    const read = { ...labels, quoted: labelsQuotedIn(["机房面积 [m2] 为 45，风量 [m9] 为 9。", "Press [f5], see ［k7；k8］. [c1] [12]"]) }
+    expect([...read.quoted]).toEqual(["m2", "m9", "f5", "k7", "k8"])
+    expect(sanitizeLabeledAnswer("机房面积 [m2] 为 45，风量 [m9] 为 9 [f1]。", read)).toEqual({ text: "机房面积 (m2) 为 45，风量 (m9) 为 9 [f1]。", cited: ["f1"], strayRemoved: 0 })
+    expect(sanitizeLabeledAnswer("Press 【f5】 [k9], see [k7, k8] [c1].", read)).toEqual({ text: "Press (f5), see (k7, k8).", cited: [], strayRemoved: 2 })
+    // Never a Markdown link: `[f1](m2)` would be one.
+    expect(sanitizeLabeledAnswer("Area[f1][m2], [f2, m2].", read).text).toBe("Area[f1] (m2), [f2] (m2).")
+    // Both are ordinary text: no source of this turn is external.
+    expect(sanitizeLabeledAnswer("setup[x64].exe runs on [x86] too [f1].", labels)).toEqual({ text: "setup[x64].exe runs on [x86] too [f1].", cited: ["f1"], strayRemoved: 0 })
+  })
+
+  test("code and links stay code and links", () => {
+    expect(sanitizeLabeledAnswer("Use `keys[f1]` and [f1](https://example.test) [k1].", labels)).toEqual({ text: "Use `keys[f1]` and [f1](https://example.test) [k1].", cited: ["k1"], strayRemoved: 0 })
+    expect(sanitizeLabeledAnswer("```\n[f1] = 2\n```\nDone [m3].", labels).cited).toEqual(["m3"])
+  })
+
+  test("external labels count as cited and are not shown", () => {
+    expect(sanitizeLabeledAnswer("网上说[x1]，笔记说[f1]。", { known: new Set(["f1", "x1"]), hidden: new Set(["x1"]), form: "source" }))
+      .toEqual({ text: "网上说，笔记说[f1]。", cited: ["x1", "f1"], strayRemoved: 0 })
+  })
 })
 
 describe("createLabeledCitationStream (stream deltas and the final frame share one sanitizer)", () => {
-  const labels: LabeledCitationSet = { known: new Set(["c1", "c2"]), hidden: new Set(["c2"]) }
+  const legacy: LabeledCitationSet = { known: new Set(["c1", "c2"]), hidden: new Set(["c2"]) }
   const samples = [
     "延迟降到 0.6 秒 [1]。推送更省电[c1]，网上也这么说[c2]。",
     "结论见 [c1, c9]，再看【3】。",
@@ -110,7 +153,15 @@ describe("createLabeledCitationStream (stream deltas and the final frame share o
     "末尾的编号[1]",
   ]
 
-  function streamed(text: string, cuts: readonly number[]): { readonly chunks: readonly string[]; readonly joined: string } {
+  const bySource: LabeledCitationSet = { known: new Set(["f1", "k12", "m3", "x1"]), hidden: new Set(["x1"]), form: "source", quoted: new Set(["m2"]) }
+  const samplesBySource = [
+    "周五发布[f1]，负责人 Tina [k12]，偏好短回答 [m3] 。网上也说[x1]。",
+    "See [f1, k9] and 【m3】, not [c1], [k1] or [2].",
+    "Code `rows[f1]` stays [f1].\n```\n[k12]\n```\nlink [f1](https://example.test) end [k12]",
+    "Area[f1][m2] is 45 [f1, m2], press [f5].",
+  ]
+
+  function streamed(text: string, cuts: readonly number[], labels: LabeledCitationSet = legacy): { readonly chunks: readonly string[]; readonly joined: string } {
     const chunks: string[] = []
     const stream = createLabeledCitationStream(labels, (chunk) => chunks.push(chunk))
     let start = 0
@@ -123,12 +174,12 @@ describe("createLabeledCitationStream (stream deltas and the final frame share o
   }
 
   test("under any split, the streamed text equals the sanitized final text", () => {
-    for (const text of samples) {
+    for (const [text, labels] of [...samples.map((sample) => [sample, legacy] as const), ...samplesBySource.map((sample) => [sample, bySource] as const)]) {
       const expected = sanitizeLabeledAnswer(text, labels).text
       for (let first = 1; first < text.length; first += 1) {
-        expect(streamed(text, [first]).joined, `${text} @${first}`).toBe(expected)
+        expect(streamed(text, [first], labels).joined, `${text} @${first}`).toBe(expected)
         for (let second = first + 1; second < text.length; second += 3) {
-          expect(streamed(text, [first, second]).joined, `${text} @${first},${second}`).toBe(expected)
+          expect(streamed(text, [first, second], labels).joined, `${text} @${first},${second}`).toBe(expected)
         }
       }
     }
@@ -139,6 +190,15 @@ describe("createLabeledCitationStream (stream deltas and the final frame share o
     const { chunks } = streamed(text, Array.from({ length: text.length - 1 }, (_u, index) => index + 1))
     expect(chunks.some((chunk) => chunk.includes("[1") || chunk.includes("c2"))).toBe(false)
     expect(chunks.length).toBeGreaterThan(5)
+  })
+
+  test("a label by source split over two chunks is one label, and a stray or external one never shows in a delta", () => {
+    expect(streamed("Friday [k12].", ["Friday [k1".length], bySource).joined).toBe("Friday [k12].")
+    expect(streamed("Friday [k1].", ["Friday [k".length], bySource).joined).toBe("Friday.")
+    const text = "周五[k1]，网上也说[x1]，见 [f1] 。"
+    const { chunks, joined } = streamed(text, Array.from({ length: text.length - 1 }, (_u, index) => index + 1), bySource)
+    expect(joined).toBe("周五，网上也说，见 [f1] 。")
+    expect(chunks.filter((chunk) => /\[(?!f1\])/u.test(chunk))).toEqual([])
   })
 })
 

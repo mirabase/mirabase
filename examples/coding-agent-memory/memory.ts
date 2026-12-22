@@ -93,8 +93,8 @@ switch (command) {
   case "why": {
     const why = await project.why(text);
     console.log(why.text);
-    for (const [index, citation] of why.citations.entries()) {
-      console.log(`  [${index + 1}] ${citation.path} @ ${citation.versionId}`);
+    for (const citation of why.citations) {
+      console.log(`  [${citation.id}] ${citation.path} @ ${citation.versionId}`);
     }
     break;
   }

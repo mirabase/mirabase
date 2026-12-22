@@ -8,7 +8,7 @@ export { ABSTAIN_ANSWER, DEVELOPER_ABSTAIN_SENTINEL } from "../prompts/abstain.j
 const ABSTAIN_GUIDANCE = "可以先收藏相关内容、换个问法，或开启联网搜索。"
 const REFUSAL = new RegExp(`(?:知识库里)?${ABSTAIN_MARKER}`, "g")
 const APOLOGY = /^(?:很抱歉|抱歉|对不起|不好意思)/u
-const CITATION_MARKER = /\[(?:c?\d{1,4})\]|【\d{1,3}】|［\d{1,3}］/g
+const CITATION_MARKER = /\[(?:[cfkmx]?\d{1,4})\]|【\d{1,3}】|［\d{1,3}］/g
 const PUNCTUATION_OR_SPACE = /[\s\p{P}]/gu
 
 export function isAbstainAnswer(text: string): boolean {

@@ -19,7 +19,7 @@ def test_retriever_returns_scored_cited_nodes(server):
     assert nodes[0].node.metadata["version_id"] == "ver_1"
     # The model sees the path and the citation id, not the internal ids.
     llm_view = nodes[0].node.get_content(metadata_mode=MetadataMode.LLM)
-    assert "citation_id: c1" in llm_view and "ver_1" not in llm_view
+    assert "citation_id: f1" in llm_view and "ver_1" not in llm_view
     assert body(server.to("POST", "/v2/retrieval/search")[0]) == {"query": "when do we ship?", "limit": 3}
 
 
@@ -34,14 +34,14 @@ def test_retriever_context_mode(server):
 def test_query_engine_answers_with_citations_and_abstains(server):
     mb = client_for(server)
     server.queue(
-        "POST", "/v2/retrieval/answer", {"json": answer("We ship on Friday [c1].", [hit(1, "We ship on Friday.")])}
+        "POST", "/v2/retrieval/answer", {"json": answer("We ship on Friday [f1].", [hit(1, "We ship on Friday.")])}
     )
     server.queue("POST", "/v2/retrieval/answer", {"json": answer("", [])})
     engine = MirabaseQueryEngine(client=mb, filter={"metadata": {"kind": "plan"}})
     response = engine.query("When do we ship?")
     assert body(server.to("POST", "/v2/retrieval/answer")[0])["filter"] == {"metadata": {"kind": "plan"}}
-    assert str(response) == "We ship on Friday [c1]."
-    assert response.source_nodes[0].node.metadata["citation_id"] == "c1"
+    assert str(response) == "We ship on Friday [f1]."
+    assert response.source_nodes[0].node.metadata["citation_id"] == "f1"
     assert response.metadata["status"] == "answered"
     abstained = engine.query("What is the capital of Mars?")
     assert abstained.metadata == {"status": "abstained", "pack_id": "trc_pack", "reason": "insufficient_evidence"}
@@ -53,11 +53,11 @@ def test_a_query_or_question_longer_than_the_service_takes_is_cut_to_its_end(ser
     mb = client_for(server)
     server.route("POST", "/v2/retrieval/search", {"json": {"data": [hit(1, "We ship on Friday.")]}})
     server.route("POST", "/v2/retrieval/context", {"json": context_pack([hit(2, "Ada is vegetarian.")])})
-    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [c1].", [hit(1, "We ship on Friday.")])})
+    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [f1].", [hit(1, "We ship on Friday.")])})
     long = "Here is the whole thread. " * 80 + "  When do we ship? "
     assert len(MirabaseRetriever(mb).retrieve(long)) == 1
     assert len(MirabaseRetriever(mb, mode="context").retrieve(long)) == 1
-    assert str(MirabaseQueryEngine(client=mb).query("字" * 5000 + " When do we ship?")) == "Friday [c1]."
+    assert str(MirabaseQueryEngine(client=mb).query("字" * 5000 + " When do we ship?")) == "Friday [f1]."
     query = body(server.to("POST", "/v2/retrieval/search")[0])["query"]
     task = body(server.to("POST", "/v2/retrieval/context")[0])["task"]
     question = body(server.to("POST", "/v2/retrieval/answer")[0])["question"]

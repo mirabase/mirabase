@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Literal, Sequence, cast, overload
 
+from ._citations import prefer_source_citations
 from ._errors import MirabaseConfigError
 from ._generated import types
 from ._generated.operations import OPERATIONS
@@ -19,11 +20,12 @@ def _repeatable(options: RequestOptions | None) -> RequestOptions:
 
 
 def _keyed(options: RequestOptions | None) -> RequestOptions:
-    """One ``Idempotency-Key`` per call, sent on every retry: the service charges a billable read (search, context,
+    """The headers of a billable read. Citation ids are asked for by source (``Prefer: citations=source``), and there is
+    one ``Idempotency-Key`` per call, sent on every retry: the service charges a billable read (search, context,
     answer) once for a key, API key, operation and body seen in the last 24 hours. A caller's own key, or header,
     wins."""
     base = options or RequestOptions()
-    headers = dict(base.headers)
+    headers = prefer_source_citations(base.headers)
     if not any(name.lower() == "idempotency-key" for name in headers):
         headers["Idempotency-Key"] = base.idempotency_key or str(uuid.uuid4())
     return replace(base, repeatable=True, headers=headers)
@@ -289,7 +291,7 @@ class Context(Resource):
     def feedback(
         self, pack_id: str, used_citation_ids: Sequence[str], *, options: RequestOptions | None = None
     ) -> None:
-        """Report which citations of a pack were actually used."""
+        """Report which citations of a pack were actually used, by the ``citation_id`` the pack gave them."""
         self._ops.retrieval_context_feedback(
             pack_id=pack_id, body={"used_citation_ids": list(used_citation_ids)}, options=_repeatable(options)
         )
@@ -323,7 +325,8 @@ class Answer(Resource):
         stream: bool | None = None,
         options: RequestOptions | None = None,
     ) -> types.Answer:
-        """Answer a question from the evidence ``context`` would pick, citing it as ``[cN]``.
+        """Answer a question from the evidence ``context`` would pick, citing each source by its ``citation_id``:
+        ``[f1]`` a file passage, ``[k1]`` knowledge, ``[m1]`` a memory (``[c1]`` from an older service).
 
         ``citations`` lists only what the answer cites. Needs ``knowledge:answer``. Retried like a read: the call
         carries one ``Idempotency-Key`` on every attempt (``RequestOptions(idempotency_key=...)`` chooses it), and the

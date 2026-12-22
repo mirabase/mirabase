@@ -19,6 +19,7 @@
  * `GET /v2/entries?state=failed` (failed sources), `POST /v2/retrieval/context` (Inspect).
  */
 import { ApiError, type Api } from "./api.ts"
+import { SOURCE_CITATIONS } from "./observe/playground-api.ts"
 import type { Entry, Memory } from "./space-data.ts"
 
 /**
@@ -607,13 +608,13 @@ export type EntityDetail = KnowledgeEntity & { readonly facts: readonly EntityFa
 
 /** Requests for the Knowledge page, over the console's own transport (the session cookie; the demo fetch in demo mode). */
 export function knowledgeApi(api: Pick<Api, "baseUrl" | "fetch">) {
-  const call = async <T>(path: string, init: { readonly method?: string; readonly body?: unknown } = {}): Promise<T> => {
+  const call = async <T>(path: string, init: { readonly method?: string; readonly body?: unknown; readonly headers?: Readonly<Record<string, string>> } = {}): Promise<T> => {
     let response: Response
     try {
       response = await api.fetch(`${api.baseUrl}${path}`, {
         method: init.method ?? "GET",
         credentials: "include",
-        ...(init.body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(init.body) }),
+        ...(init.body === undefined ? {} : { headers: { "content-type": "application/json", ...init.headers }, body: JSON.stringify(init.body) }),
       })
     } catch {
       throw new ApiError(0, "network_error", "could not reach the API")
@@ -638,7 +639,7 @@ export function knowledgeApi(api: Pick<Api, "baseUrl" | "fetch">) {
     processing: (spaceId: string) => call<SpaceProcessing>(`${space(spaceId)}/processing`),
     failed: (spaceId: string, cursor?: string) => call<{ readonly data: readonly FailedSource[]; readonly next_cursor?: string }>(
       `/v2/entries?space_id=${encodeURIComponent(spaceId)}&state=failed&limit=${String(PAGE_LIMIT)}${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}`),
-    inspect: (request: InspectRequest) => call<ContextPack>("/v2/retrieval/context", { method: "POST", body: inspectBody(request) }),
+    inspect: (request: InspectRequest) => call<ContextPack>("/v2/retrieval/context", { method: "POST", body: inspectBody(request), headers: SOURCE_CITATIONS }),
     /** The memories distilled from one source (`GET /v2/memories?entry_id=`, session-readable). */
     memoriesOf: (entryId: string) => call<{ readonly data: readonly Memory[]; readonly next_cursor?: string }>(`/v2/memories?entry_id=${encodeURIComponent(entryId)}&limit=${String(PAGE_LIMIT)}`),
     /** `memory_profile`: the standing memories about the person a Space is about, in sections. */

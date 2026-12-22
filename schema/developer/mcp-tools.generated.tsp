@@ -488,7 +488,7 @@ namespace MirabaseDev {
     #{
       name: "mira.context",
       title: "Build task context",
-      description: "Builds token-budgeted context to answer from stored material that is from before this conversation. Lists memories under Memory:, passages as [c1] with path or entry_id (a Fact: line under a passage is the statement extracted from it), and pack_id for mira.context.feedback.",
+      description: "Builds token-budgeted context to answer from stored material that is from before this conversation. Lists memories [m1], passages [f1], knowledge [k1] with path or entry_id (a Fact: line is the statement drawn from it), and pack_id for mira.context.feedback.",
       annotations: #{
         title: "Build task context",
         readOnlyHint: true,
@@ -625,9 +625,9 @@ namespace MirabaseDev {
             type: "array",
             items: #{
               type: "string",
-              pattern: "^c[1-9][0-9]*$",
+              pattern: "^[cfkmx][1-9][0-9]*$",
             },
-            description: "Used citation ids from pack, e.g. c1.",
+            description: "Used citation ids from pack, e.g. f1.",
           },
         },
         required: #["pack_id", "used_citation_ids"],
@@ -1061,7 +1061,7 @@ namespace MirabaseDev {
     #{
       name: "mira.answer",
       title: "Answer with citations",
-      description: "Answers from stored content with [c1]-style citations when the user wants a finished answer; to answer yourself, use mira.context. status abstained means nothing stored answers it: say so. Takes several seconds.",
+      description: "Answers from stored content with [f1]-style citations when the user wants a finished answer; to answer yourself, use mira.context. status abstained means nothing stored answers it: say so. Takes several seconds.",
       annotations: #{
         title: "Answer with citations",
         readOnlyHint: true,

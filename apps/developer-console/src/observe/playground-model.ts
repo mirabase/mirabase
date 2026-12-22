@@ -242,21 +242,6 @@ export function highlight(text: string, terms: readonly string[]): readonly Segm
   return segments
 }
 
-export type AnswerPart = { readonly kind: "text"; readonly text: string } | { readonly kind: "cite"; readonly id: string }
-
-/** 回答正文拆成文字和引用号，引用号画成能点的链接。 */
-export function answerParts(answer: string): readonly AnswerPart[] {
-  const parts: AnswerPart[] = []
-  let last = 0
-  for (const match of answer.matchAll(/\[(c[1-9]\d*)\]/gu)) {
-    if (match.index > last) parts.push({ kind: "text", text: answer.slice(last, match.index) })
-    parts.push({ kind: "cite", id: match[1]! })
-    last = match.index + match[0].length
-  }
-  if (last < answer.length) parts.push({ kind: "text", text: answer.slice(last) })
-  return parts
-}
-
 /** 原文里引文所在的位置：先找整段，找不到找第一行（引文可能被收窄成几行），都找不到就没有。 */
 export function quoteSpan(content: string, quote: string): readonly [number, number] | undefined {
   const exact = quote.trim()

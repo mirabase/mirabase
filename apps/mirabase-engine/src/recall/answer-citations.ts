@@ -1,4 +1,5 @@
 import type { RecallHistoryTurn } from "../contract.js"
+import type { CitationForm } from "../contracts/citation-ids.js"
 
 // Citation markers in answers.
 //
@@ -9,6 +10,10 @@ import type { RecallHistoryTurn } from "../contract.js"
 // Cloud answer path (the `/v1` answer route and `/v2` answers): evidence carries a citation label (c1, c2, ...) and the
 // model writes [cN]. Labels are fixed for the turn and never renumbered. Only [cN] for this turn's library evidence
 // reaches the user; every other marker is removed. See `sanitizeLabeledAnswer` and `createLabeledCitationStream`.
+//
+// A request that asks for labels by source (`contracts/citation-ids.ts`) gets f1, k1 and m1 instead of c1. The rules are
+// the same, with one more: `[m2]` is also a unit and `[f1]` a key, so a label the model copied from what it read is kept
+// as text, in parentheses (`LabeledCitationSet.quoted`).
 //
 // Both paths skip code: `rows[2]` in inline code or a code block is a subscript, not a citation.
 
@@ -139,6 +144,10 @@ export function renumberAnswerCitations(input: {
 export type LabeledCitationSet = {
   readonly known: ReadonlySet<string>
   readonly hidden?: ReadonlySet<string>
+  /** The form of the labels: which letters make a bracketed number a marker. `sequence` when omitted. */
+  readonly form?: CitationForm
+  /** Labels by source only: what the text the model read says in brackets itself (`labelsQuotedIn`); never one of `known`. */
+  readonly quoted?: ReadonlySet<string>
 }
 
 export type SanitizedAnswer = {
@@ -155,20 +164,45 @@ export type SanitizedAnswer = {
 
 // A marker: leading whitespace, a bracket pair (half-width, `【】` or `［］`) and one or more numbers. cN has at most four
 // digits and a bare number at most three (years are not markers). List forms such as [c1, c3] also match.
-const ANY_MARKER =
-  /(?<![ \t])([ \t]*)(\[|【|［)[ \t]*((?:c\d{1,4}|\d{1,3})(?:[ \t]*[,，、;；][ \t]*(?:c\d{1,4}|\d{1,3}))*)[ \t]*(\]|】|］)/g
+// In answers labelled by source f1, k1 and m1 count, and c1, which is then always stray; x1 only in a turn with external
+// sources, because `[x64]` and `[x86]` are ordinary text.
+function markerPattern(letters: string): RegExp {
+  const label = `(?:[${letters}]\\d{1,4}|\\d{1,3})`
+  return new RegExp(`(?<![ \\t])([ \\t]*)(\\[|【|［)[ \\t]*(${label}(?:[ \\t]*[,，、;；][ \\t]*${label})*)[ \\t]*(\\]|】|］)`, "g")
+}
+const SEQUENCE_MARKER = markerPattern("c")
+const SOURCE_MARKER = markerPattern("cfkm")
+const SOURCE_OR_EXTERNAL_MARKER = markerPattern("cfkmx")
 const CLOSING: Readonly<Record<string, string>> = { "[": "]", "【": "】", "［": "］" }
 const MARKER_TOKEN_SEPARATOR = /(?<![ \t])[ \t]*[,，、;；][ \t]*/
+
+function markerOf(labels: LabeledCitationSet): RegExp {
+  if (labels.form !== "source") return SEQUENCE_MARKER
+  return [...labels.known].some((label) => label.startsWith("x")) ? SOURCE_OR_EXTERNAL_MARKER : SOURCE_MARKER
+}
+
+/**
+ * The labels by source that `texts` contain themselves, in any bracket form: the unit `[m2]`, the key `[f5]`, the marks
+ * of an answer that was stored. No item shown next to these texts gets such a label, so a label in brackets always means
+ * one thing.
+ */
+export function labelsQuotedIn(texts: readonly string[]): ReadonlySet<string> {
+  return new Set(texts.flatMap((text) => [...text.matchAll(SOURCE_MARKER)])
+    .flatMap((match) => (match[3] ?? "").split(MARKER_TOKEN_SEPARATOR))
+    .filter((token) => /^[fkm]/u.test(token)))
+}
 
 /**
  * Sanitizes citations for the cloud answer path.
  *
  * - cN of this turn's library evidence is kept; full-width and list forms are normalized to `[c1][c3]`, the only form
  *   clients accept.
- * - Unknown cN and bare numbers in any bracket style are removed, not rewritten to [c1]: a bare number may come from
+ * - Unknown labels and bare numbers in any bracket style are removed, not rewritten to [c1]: a bare number may come from
  *   web results or from a source's own references, and guessing by position would cite the wrong source.
  * - `hidden` labels (external sources) count as cited but are removed from the text: they are not in the contract's
  *   evidence, so clients cannot open them.
+ * - `quoted` labels are the user's own text: `[m2]` becomes `(m2)`, so nothing is lost and every `[f1]`, `[k1]` or `[m1]`
+ *   left in the prose is one of the answer's citations.
  * - A removed marker takes its preceding space with it.
  * - Square brackets in code and Markdown link text `[1](…)` are left alone.
  */
@@ -177,22 +211,28 @@ export function sanitizeLabeledAnswer(answer: string, labels: LabeledCitationSet
   const cited: string[] = []
   let strayRemoved = 0
   const text = answer.replace(
-    ANY_MARKER,
+    markerOf(labels),
     (whole: string, space: string, open: string, inner: string, close: string, offset: number) => {
       const markerStart = offset + space.length
       if (inside(code, markerStart)) return whole
       if (CLOSING[open] !== close) return whole
       if (open === "[" && answer[offset + whole.length] === "(") return whole
       const kept: string[] = []
+      const copied: string[] = []
       for (const token of inner.split(MARKER_TOKEN_SEPARATOR)) {
         if (!labels.known.has(token)) {
-          strayRemoved += 1
+          if (labels.quoted?.has(token) === true) copied.push(token)
+          else strayRemoved += 1
           continue
         }
         if (!cited.includes(token)) cited.push(token)
         if (labels.hidden?.has(token) !== true && !kept.includes(token)) kept.push(token)
       }
-      return kept.length === 0 ? "" : space + kept.map((label) => `[${label}]`).join("")
+      const marks = kept.map((label) => `[${label}]`).join("")
+      if (copied.length === 0) return marks === "" ? "" : space + marks
+      // Directly after a bracket, Markdown would read `[f1](m2)` as a link.
+      const gap = marks !== "" ? " " : space === "" && /[\]】］]/u.test(answer[offset - 1] ?? "") ? " " : ""
+      return `${space}${marks}${gap}(${copied.join(", ")})`
     },
   )
   return { text, cited, strayRemoved }

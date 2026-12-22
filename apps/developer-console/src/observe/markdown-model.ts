@@ -6,7 +6,7 @@ import { Lexer, type Token, type Tokens } from "marked"
  * - 源文里的 HTML（块级、行内）一律当文字显示；
  * - 链接只认 http、https、mailto，别的（javascript:、data:、相对地址、锚点）只留文字；
  * - 图片不加载，画成指向原地址的链接（地址不安全时只留替代文字）；
- * - 回答里的引用号 `[cN]` 在文字节点里拆出来，列表、表格、强调里都一样。
+ * - 回答里的引用号 `[f1]` 在文字节点里拆出来，列表、表格、强调里都一样。
  * 纯函数，不碰 DOM，`markdown.test.ts` 直接测。
  */
 
@@ -35,8 +35,11 @@ export type MdBlock =
   | { readonly kind: "hr" }
 
 export type MdOptions = {
-  /** 把 `[cN]` 拆成引用节点。命中的原文不拆，原样是文字。 */
-  readonly citations?: boolean
+  /**
+   * 把 `[f1]` 拆成引用节点。给出这次响应的引用号时只拆这些：`[m2]` 可能是单位、`[f5]` 可能是按键，不在里面就是文字。
+   * `true`：流式回答还不知道有哪些号，形状对的都拆。命中的原文不拆，原样是文字。
+   */
+  readonly citations?: true | ReadonlySet<string>
 }
 
 const SAFE_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:", "mailto:"])
@@ -69,13 +72,27 @@ export function decodeEntities(text: string): string {
   })
 }
 
-const CITE = /\[(c[1-9]\d*)\]/gu
+/** 引用号：`f1` 文件、`k1` 知识、`m1` 记忆；旧服务只有 `c1`。 */
+const CITATION = "[cfkm][1-9]\\d*"
+const CITE = new RegExp(`\\[(${CITATION})\\]`, "gu")
+const ONLY_CITE = new RegExp(`^\\[(${CITATION})\\]$`, "u")
+const CITE_AND_SPACE = new RegExp(`\\s*\\[(${CITATION})\\]`, "gu")
+
+/** 去掉这次响应的引用号和它前面的空白，只留句子。 */
+export function withoutCitations(text: string, ids: ReadonlySet<string>): string {
+  return text.replaceAll(CITE_AND_SPACE, (whole, id: string) => ids.has(id) ? "" : whole)
+}
+
+function isCitation(id: string | undefined, options: MdOptions): id is string {
+  return id !== undefined && options.citations !== undefined && (options.citations === true || options.citations.has(id))
+}
 
 function textWithCitations(text: string, options: MdOptions): MdInline[] {
-  if (options.citations !== true) return text === "" ? [] : [{ kind: "text", text }]
+  if (options.citations === undefined) return text === "" ? [] : [{ kind: "text", text }]
   const parts: MdInline[] = []
   let last = 0
   for (const match of text.matchAll(CITE)) {
+    if (!isCitation(match[1], options)) continue
     if (match.index > last) parts.push({ kind: "text", text: text.slice(last, match.index) })
     parts.push({ kind: "cite", id: match[1]! })
     last = match.index + match[0].length
@@ -84,7 +101,7 @@ function textWithCitations(text: string, options: MdOptions): MdInline[] {
   return parts
 }
 
-/** 相邻的文字合成一段：`[c1]` 可能被拆在几个文字词元里（比如 `\[` 转义之后），合起来再找引用号。 */
+/** 相邻的文字合成一段：`[f1]` 可能被拆在几个文字词元里（比如 `\[` 转义之后），合起来再找引用号。 */
 function mergeText(nodes: readonly MdInline[], options: MdOptions): MdInline[] {
   const merged: MdInline[] = []
   let pending = ""
@@ -126,8 +143,8 @@ function inlineToken(token: Token, options: MdOptions): MdInline[] {
     case "html": return [{ kind: "text", text: token.raw }]
     case "link": {
       const link = token as Tokens.Link
-      // `[c1]: https://…` 这样的定义会让 `[c1]` 变成引用式链接；在回答里它仍是引用号。
-      if (options.citations === true && /^\[c[1-9]\d*\]$/u.test(link.raw)) return [{ kind: "text", text: link.raw }]
+      // `[f1]: https://…` 这样的定义会让 `[f1]` 变成引用式链接；在回答里它仍是引用号。
+      if (isCitation(ONLY_CITE.exec(link.raw)?.[1], options)) return [{ kind: "text", text: link.raw }]
       const href = safeHref(link.href)
       const children = inlineOf(link.tokens, options)
       if (href === undefined) return children.length > 0 ? children : [{ kind: "text", text: link.text }]
@@ -243,7 +260,7 @@ function isTableDelimiter(line: string): boolean {
  * 流式回答还在路上时，把末尾那一截“再来几个字意思就会变”的内容先扣住，等它完整了再画，免得画面来回跳：
  * - 没写完的最后一行如果是表格行或代码围栏（以 `|`、`` ` ``、`~` 开头）；
  * - 末尾几行都是 `|` 开头、还没等到分隔行（`|---|`）的表头；
- * - 没写完的引用号（`[c`、`[c1`）和链接（`[文字`、`[文字](https://exa`）；
+ * - 没写完的引用号（`[f`、`[f1`）和链接（`[文字`、`[文字](https://exa`）；
  * - 最后一行里落单的 `**` 或反引号（加粗、行内代码只来了开头）。
  * 只看末尾，已经稳定的部分一个字都不动；回答结束后用完整原文渲染。
  */
@@ -270,7 +287,7 @@ export function stableStreamingText(text: string): string {
   if (!insideFence) {
     // 末尾没收尾的 `[…`、`[…]`、`[…](…`：可能是引用号，也可能是链接，等它写完。写完的引用号不扣。
     const open = /!?\[[^[\]\n]*(\](\([^()\n]*)?)?$/u.exec(line)
-    if (open !== null && !/^\[c[1-9]\d*\]$/u.test(open[0])) line = line.slice(0, open.index)
+    if (open !== null && !ONLY_CITE.test(open[0])) line = line.slice(0, open.index)
     if ((line.match(/`/gu)?.length ?? 0) % 2 === 1) line = line.slice(0, line.lastIndexOf("`"))
     if ((line.match(/\*\*/gu)?.length ?? 0) % 2 === 1) line = line.slice(0, line.lastIndexOf("**"))
   }

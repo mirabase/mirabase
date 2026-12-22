@@ -28,6 +28,8 @@ export type QuickstartSteps = {
 }
 
 const AUTH = `-H "Authorization: Bearer $MIRABASE_API_KEY"`
+/** 引用号写明来源（`f1` 文件、`k1` 知识、`m1` 记忆）；不带这个头时服务回 `c1`。 */
+const PREFER = "-H 'Prefer: citations=source'"
 
 /**
  * The first note every first-run snippet writes: a few facts a question can be asked about (when a release ships, who
@@ -55,8 +57,8 @@ export function quickstartSteps({ apiUrl, spaceId, token }: QuickstartInput): Qu
     setup: `export MIRABASE_API_KEY=${token === undefined ? "<your API key>" : quoted(token)}`,
     write: `curl -X PUT ${quoted(file)} \\\n  ${AUTH} \\\n  -H 'Content-Type: text/markdown' \\\n  --data-binary ${quoted(LAUNCH_NOTE)}`,
     read: `curl ${quoted(file)} \\\n  ${AUTH}`,
-    search: `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/search`)} \\\n  ${AUTH} \\\n  -H 'Content-Type: application/json' \\\n  -d ${quoted(search)}`,
-    context: `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/context`)} \\\n  ${AUTH} \\\n  -H 'Content-Type: application/json' \\\n  -d ${quoted(contextBody(spaceId))}`,
+    search: `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/search`)} \\\n  ${AUTH} \\\n  -H 'Content-Type: application/json' \\\n  ${PREFER} \\\n  -d ${quoted(search)}`,
+    context: `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/context`)} \\\n  ${AUTH} \\\n  -H 'Content-Type: application/json' \\\n  ${PREFER} \\\n  -d ${quoted(contextBody(spaceId))}`,
   }
 }
 
@@ -153,7 +155,7 @@ export function firstRunSnippets({ apiUrl, spaceId, token, tools = "full", auth 
     },
     answer: {
       curl: curl([
-        `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/answer`)}`, AUTH, "-H 'Content-Type: application/json'",
+        `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/answer`)}`, AUTH, "-H 'Content-Type: application/json'", PREFER,
         `-d ${quoted(JSON.stringify({ question: LAUNCH_QUESTION, space_ids: [spaceId] }))}`,
       ]),
       typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst answer = await mb.answer(${literal(LAUNCH_QUESTION)})\nconsole.log(answer.status, answer.answer, answer.citations)`,
@@ -161,7 +163,7 @@ export function firstRunSnippets({ apiUrl, spaceId, token, tools = "full", auth 
     },
     search: {
       curl: curl([
-        `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/search`)}`, AUTH, "-H 'Content-Type: application/json'",
+        `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/search`)}`, AUTH, "-H 'Content-Type: application/json'", PREFER,
         `-d ${quoted(JSON.stringify({ query: LAUNCH_SEARCH, space_ids: [spaceId] }))}`,
       ]),
       typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst hits = await mb.search(${literal(LAUNCH_SEARCH)})\nconsole.log(hits)`,
@@ -169,7 +171,7 @@ export function firstRunSnippets({ apiUrl, spaceId, token, tools = "full", auth 
     },
     context: {
       curl: curl([
-        `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/context`)}`, AUTH, "-H 'Content-Type: application/json'",
+        `curl -X POST ${quoted(`${apiUrl}/v2/retrieval/context`)}`, AUTH, "-H 'Content-Type: application/json'", PREFER,
         `-d ${quoted(contextBody(spaceId))}`,
       ]),
       typescript: `${tsClient(apiUrl, token, spaceId)}\n\nconst pack = await mb.context(${literal(LAUNCH_QUESTION)})\nconsole.log(pack)`,

@@ -45,9 +45,11 @@ curl -sf -X POST "$BRANCHES/$BRANCH_ID/merge" "${AUTH[@]}" -H "Idempotency-Key: 
 
 echo "6. search"
 curl -sf -X POST "$MIRABASE_API_URL/v2/retrieval/search" "${AUTH[@]}" -H "Content-Type: application/json" \
+  -H "Prefer: citations=source" \
   -d '{"query": "who owns the checklist"}' | jq -c '[.data[:3][] | {path, version_id}]'
 
 echo "7. answer (needs an LLM; 503 answer_not_configured without one)"
 curl -s -X POST "$MIRABASE_API_URL/v2/retrieval/answer" "${AUTH[@]}" -H "Content-Type: application/json" \
+  -H "Prefer: citations=source" \
   -d '{"question": "When is the launch, and who owns the checklist?"}' \
   | jq -c 'if .error then {error: .error.code} else {status, answer, citations: [.citations[] | {path, version_id}]} end'

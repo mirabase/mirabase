@@ -61,7 +61,7 @@ class RecallCitation(TypedDict, total=False):
 class Recalled(TypedDict):
     """``text`` is ready for a system prompt: the context inside ``<mirabase_context>`` tags, with every ``<`` of
     the stored content escaped so nothing in it can close the block; empty when nothing was found. ``citations``
-    are the sources it cites as ``[c1]``, ``[c2]``; ``tokens`` is what the service measured ``text`` at; ``pack``
+    are the sources it cites as ``[f1]``, ``[k1]``; ``tokens`` is what the service measured ``text`` at; ``pack``
     is the whole context pack."""
 
     text: str

@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -47,6 +48,9 @@ type request struct {
 	contentType string
 	// repeatable marks an operation safe to repeat although it takes no Idempotency-Key.
 	repeatable bool
+	// sourceCitations asks for citation ids that name their source (f1, k1, m1). A service that does not know the
+	// preference ignores it and answers with c1, c2.
+	sourceCitations bool
 	// notModifiedOK treats 304 as an answer (conditional reads).
 	notModifiedOK bool
 }
@@ -86,6 +90,18 @@ func WithHeader(name, value string) RequestOption {
 		}
 		c.header.Set(name, value)
 	}
+}
+
+// choosesCitations tells whether the caller's own Prefer already says which citation ids it wants.
+func choosesCitations(prefer []string) bool {
+	for _, value := range prefer {
+		for _, preference := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ';' }) {
+			if name, _, _ := strings.Cut(preference, "="); strings.EqualFold(strings.TrimSpace(name), "citations") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // response is a finished attempt: the body read in full, or (stream) left open for the caller.
@@ -311,6 +327,9 @@ func (t *transport) do(ctx context.Context, r *request, opts []RequestOption, st
 			continue
 		}
 		header[http.CanonicalHeaderKey(name)] = values
+	}
+	if r.sourceCitations && !choosesCitations(header.Values("Prefer")) {
+		header.Set("Prefer", strings.Join(append(slices.Clone(header.Values("Prefer")), "citations=source"), ", "))
 	}
 	if r.body != nil {
 		ct := r.contentType

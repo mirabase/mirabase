@@ -26,7 +26,7 @@ class ScriptedLLM(BaseLLM):
 
 def test_tools_validate_and_call_the_api(server):
     mb = client_for(server)
-    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [c1]", [hit(1, "We ship on Friday.")])})
+    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [f1]", [hit(1, "We ship on Friday.")])})
     tools = mirabase_tools(mb)
     assert [tool.name for tool in tools] == [
         "mirabase_search",

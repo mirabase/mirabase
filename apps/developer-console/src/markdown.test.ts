@@ -5,7 +5,7 @@ import { createElement, type ComponentType, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { createServer, type ViteDevServer } from "vite"
 
-import { decodeEntities, parseMarkdown, safeHref, stableStreamingText } from "./observe/markdown-model.ts"
+import { decodeEntities, parseMarkdown, safeHref, stableStreamingText, withoutCitations } from "./observe/markdown-model.ts"
 
 // 检索测试台的 Markdown：回答和命中原文都按 Markdown 画，引用号在任何位置都还是能点的链接，
 // 流式到一半不出半张表、半个代码块，源文里的 HTML、脚本地址、图片都不会变成元素。
@@ -14,6 +14,7 @@ import { decodeEntities, parseMarkdown, safeHref, stableStreamingText } from "./
 type MarkdownProps = {
   readonly text: string
   readonly renderCite?: ((id: string, key: number) => ReactNode) | undefined
+  readonly citeIds?: ReadonlySet<string>
   readonly terms?: readonly string[]
   readonly streaming?: boolean
   readonly className?: string
@@ -76,6 +77,21 @@ test("引用号在列表、嵌套列表、表格、强调、标题、引用块�
   // 连写和带定义的引用号也一样。
   const tight = parseMarkdown("见[c1][c2]。\n\n[c1]: https://example.com", { citations: true })
   assert.deepEqual(tight, [{ kind: "paragraph", children: [{ kind: "text", text: "见" }, { kind: "cite", id: "c1" }, { kind: "cite", id: "c2" }, { kind: "text", text: "。" }] }])
+})
+
+test("引用号按来源写（f1、k1、m1）也能点；不是这次响应的号，比如单位 [m2]、按键 [f5]，就是文字", () => {
+  const citeIds = new Set(["f1", "k1", "m1"])
+  const answer = "机房 [m2] 为 45 [f1]，按 [f5] 刷新，装 [x64] 版 [k1][m1]。"
+  const out = html(answer, { citeIds })
+  for (const id of citeIds) assert.ok(out.includes(CITE(id)), id)
+  assert.equal(out.match(/pg-cite-link/gu)?.length, 3)
+  assert.ok(out.includes("机房 [m2] 为 45") && out.includes("按 [f5] 刷新，装 [x64] 版"))
+  // 旧服务回 c1，原文里的 [f5] 仍是文字。
+  const old = html("按 [f5] 刷新 [c1]。", { citeIds: new Set(["c1"]) })
+  assert.ok(old.includes(CITE("c1")) && old.includes("按 [f5] 刷新"))
+  // 流式还不知道有哪些号：形状对的先画成引用。
+  assert.ok(html("周五 [f1] 装 [x64]", { streaming: true }).includes(CITE("f1")))
+  assert.equal(withoutCitations(answer, citeIds), "机房 [m2] 为 45，按 [f5] 刷新，装 [x64] 版。")
 })
 
 test("流式：末尾没写完的表格、代码围栏、引用号、加粗、行内代码先扣住", () => {

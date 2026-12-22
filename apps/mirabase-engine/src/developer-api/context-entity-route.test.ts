@@ -166,6 +166,16 @@ describe("entity route through POST /v2/retrieval/context", () => {
     const knowledge = pack.items.filter((item) => item.selected_by !== "named_file")
     expect(knowledge.slice(0, 2).every((item) => item.selected_by === "knowledge_entity")).toBe(true)
 
+    // Asked to name the source, a card is `k<n>`: what the file says about the entity, not the file's own passage.
+    const response = await at.app.request("/v2/retrieval/context", {
+      method: "POST", headers: keyHeaders(at.admin.token, { prefer: "citations=source" }), body: JSON.stringify({ task: TASK, tier: "standard", render: "compact" }),
+    })
+    expect(response.status).toBe(200)
+    const named = await response.json() as Pack
+    expect(cardsOf(named).map((card) => card.citation_id)).toEqual(["k1", "k2"])
+    expect(named.items.find((item) => item.selected_by === "task")?.citation_id ?? "f1").toMatch(/^f/u)
+    expect(named.rendered?.text).toMatch(/\[k1\][^\n]*\(/u)
+
     const compact = await context(at, { task: TASK, render: "compact" })
     expect(compact.rendered?.text).toContain("[unverified]")
     expect(compact.rendered?.text).toContain("采购合同 (contract)")

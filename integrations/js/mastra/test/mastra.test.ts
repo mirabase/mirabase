@@ -39,11 +39,11 @@ function replying(text: string): never {
 
 describe("mirabaseTools", () => {
   test("each tool validates its input and calls the API", async () => {
-    server.route("POST", "/v2/retrieval/answer", { json: answer("Friday [c1]", [hit(1, "We ship on Friday.")]) });
+    server.route("POST", "/v2/retrieval/answer", { json: answer("Friday [f1]", [hit(1, "We ship on Friday.")]) });
     const tools = mirabaseTools({ client });
     expect(Object.keys(tools)).toEqual(["mirabase_search", "mirabase_answer", "mirabase_read_file", "mirabase_write_file", "mirabase_list_files"]);
     const result = await tools.mirabase_answer!.execute!({ question: "When?" }, {} as never);
-    expect(result).toMatchObject({ status: "answered", citations: [{ citation_id: "c1", path: "/notes/1.md" }] });
+    expect(result).toMatchObject({ status: "answered", citations: [{ citation_id: "f1", path: "/notes/1.md" }] });
   });
 });
 
@@ -55,7 +55,7 @@ describe("MirabaseMemoryProcessor", () => {
   });
 
   test("an agent gets the context as a system message, and the turn is stored", async () => {
-    const model = replying("Lentil soup [c1].") as MockLanguageModelV3;
+    const model = replying("Lentil soup [f1].") as MockLanguageModelV3;
     const memory = mirabaseMemory({ client, sessionId: "chat-1" });
     const agent = new Agent({
       id: "cook",
@@ -66,7 +66,7 @@ describe("MirabaseMemoryProcessor", () => {
       outputProcessors: [memory],
     });
     const result = await agent.generate("What should Ada eat?");
-    expect(result.text).toBe("Lentil soup [c1].");
+    expect(result.text).toBe("Lentil soup [f1].");
     const prompt = JSON.stringify(model.doGenerateCalls[0]?.prompt ?? model.doStreamCalls[0]?.prompt);
     expect(prompt).toContain("<mirabase_context>");
     expect(prompt).toContain("Ada is vegetarian.");

@@ -17,7 +17,7 @@ import { mirabaseAnswerModel } from "../src/index.js";
 let server: FakeDeveloperServer;
 let client: Awaited<ReturnType<typeof startFake>>["client"];
 const sse = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
-const final = answer("Friday [c1].", [hit(1, "We ship on Friday.")]);
+const final = answer("Friday [f1].", [hit(1, "We ship on Friday.")]);
 
 beforeEach(async () => {
   ({ server, client } = await startFake());
@@ -62,7 +62,7 @@ test("the limits this test holds the model to are the specification's", () => {
 test("every question of a thirty-question chat is one the service takes, with the most recent turns as history", async () => {
   for (let questions = 1; questions <= 30; questions += 1) {
     const result = await generateText({ model: mirabaseAnswerModel({ client }), messages: chat(questions) });
-    expect(result.text, `question ${questions}`).toBe("Friday [c1].");
+    expect(result.text, `question ${questions}`).toBe("Friday [f1].");
     const body = sent().at(-1)!;
     expect(body.question).toBe(`Question ${questions}?`);
     const earlier = chat(questions).slice(0, -1);
@@ -77,7 +77,7 @@ test("every question of a thirty-question chat is one the service takes, with th
 test("a question after a long answer is one the service takes: the long turn is cut to its beginning and marked", async () => {
   const long = "The plan has many steps. ".repeat(200); // 5,000 characters, an ordinary long answer
   const result = await generateText({ model: mirabaseAnswerModel({ client }), messages: chat(3, (index) => (index === 1 ? long : "Short.")) });
-  expect(result.text).toBe("Friday [c1].");
+  expect(result.text).toBe("Friday [f1].");
   expect(result.warnings ?? []).toEqual([]);
   const [first, cut, ...rest] = sent()[0]?.history ?? [];
   expect(first).toEqual({ role: "user", content: "Question 1?" });
@@ -98,7 +98,7 @@ test("a long turn of characters outside the basic plane is cut by code points, n
 test("a question longer than the service takes is cut to its end, and the call says so in a warning", async () => {
   const asked = `${"Background that goes on. ".repeat(250)}So when do we ship?`; // 6,269 characters
   const result = await generateText({ model: mirabaseAnswerModel({ client }), messages: [{ role: "user", content: asked }] });
-  expect(result.text).toBe("Friday [c1].");
+  expect(result.text).toBe("Friday [f1].");
   const question = sent()[0]?.question ?? "";
   expect(points(question)).toBeLessThanOrEqual(4000);
   expect(points(question)).toBeGreaterThan(3990);
@@ -125,11 +125,11 @@ test("a streamed chat as the example app sends it keeps answering past the seven
     ui.push({ id: `a${ui.length}`, role: "assistant", parts: [{ type: "text", text: answerText }] });
     return answerText;
   };
-  for (let question = 1; question <= 9; question += 1) expect(await ask(`Question ${question}?`)).toBe("Friday [c1].");
+  for (let question = 1; question <= 9; question += 1) expect(await ask(`Question ${question}?`)).toBe("Friday [f1].");
   // The page holds one long assistant message, as after a long answer or a pasted document.
   ui.push({ id: "u-long", role: "user", parts: [{ type: "text", text: "Summarise the handbook." }] });
   ui.push({ id: "a-long", role: "assistant", parts: [{ type: "text", text: "A long summary. ".repeat(400) }] });
-  expect(await ask("And the short version?")).toBe("Friday [c1].");
+  expect(await ask("And the short version?")).toBe("Friday [f1].");
   expect(sent()).toHaveLength(10);
   expect(sent().every((body) => (body.history ?? []).length <= 10)).toBe(true);
 });

@@ -309,7 +309,7 @@ type ContextPack struct {
 	Meta ResponseMeta `json:"-"`
 }
 
-// AnswerCitation is one source an answer cites as [cN].
+// AnswerCitation is one source an answer cites, such as [f1].
 type AnswerCitation struct {
 	CitationID string          `json:"citation_id"`
 	EntryID    string          `json:"entry_id"`

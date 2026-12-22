@@ -373,8 +373,8 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
    "We ship the Quokka release on Monday."
      from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   We ship the Quokka release on Monday [c1].
-   [c1] /demo/launch.md @ ver_b1d0…
+   We ship the Quokka release on Monday [f1].
+   [f1] /demo/launch.md @ ver_b1d0…
 ```
 
 4단계는 수정된 문장을 찾아 새 버전(`ver_b1d0…`)을 인용합니다. 5단계와 6단계는 모델을 연결한 상태(`./scripts/setup-models.sh`)의 출력입니다. 5단계는 그 버전에서 추출된 메모리를 각각의 근거 문장과 함께 나열하고, 6단계의 답변도 같은 버전을 인용합니다.

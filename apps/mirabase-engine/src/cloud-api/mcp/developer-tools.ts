@@ -7,6 +7,7 @@ import { CONTEXT_PURPOSES, CONTEXT_SOURCES, CONTEXT_TIERS } from "../../recall/c
 import { hasCapability, type AuthContext, type Capability } from "../../access/auth/index.js"
 import { MetadataSchema, RetrievalFilterSchema } from "../../entries/entry-metadata.js"
 import { VersionMessageArgumentSchema } from "../../entries/version-writer.js"
+import { PREFER_SOURCE_CITATIONS } from "../citation-preference.js"
 import { redactContentSecrets } from "../content-secrets.js"
 import { FilePatchRequestSchema } from "../file-edits.js"
 import type { CloudApiLanes } from "../lanes.js"
@@ -23,6 +24,7 @@ import {
   mcpProtocolFeatures, rpcError, rpcSuccess, type JsonRpcId, type JsonRpcResponse, type McpProtocolFeatures, type McpProtocolNegotiation, type McpServerDisplay,
   type McpToolCatalog,
 } from "./protocol.js"
+import { CITATION_ID } from "../../contracts/citation-ids.js"
 import { READ_DEFAULT_MAX_CHARS, windowContent } from "../../contracts/read-window.js"
 import { MAX_APPLICABILITY_CUE_CHARS, MAX_APPLICABILITY_CUES } from "../../memory-model/applicability-cues.js"
 import type { CloudMcpResourceContext } from "./resource-bridge.js"
@@ -602,7 +604,7 @@ export const ENTRY_CHECK = "To check, poll GET /v2/entries/{entry_id}/processing
  * model.
  */
 export async function forwardRetrieval(context: DeveloperToolContext, path: string, body: unknown): Promise<JsonRpcResponse> {
-  const result = await withRetrievalSlot(() => requestDeveloperResource(context, { method: "POST", path, body: JSON.stringify(body) }))
+  const result = await withRetrievalSlot(() => requestDeveloperResource(context, { method: "POST", path, body: JSON.stringify(body), headers: PREFER_SOURCE_CITATIONS }))
   return developerToolResponse(context, result)
 }
 
@@ -640,7 +642,7 @@ async function contextPack(
 ): Promise<JsonRpcResponse> {
   const render = input.render ?? "compact"
   const result = await withRetrievalSlot(() => requestDeveloperResource(context, {
-    method: "POST", path: "/v2/retrieval/context", body: JSON.stringify({ ...input, render }),
+    method: "POST", path: "/v2/retrieval/context", body: JSON.stringify({ ...input, render }), headers: PREFER_SOURCE_CITATIONS,
   }))
   if (!result.ok) return developerToolResponse(context, result)
   const parsed = render === "json" ? undefined : ContextPackSchema.safeParse(result.body)
@@ -1040,7 +1042,7 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
   }),
   developerTool({
     name: "mira.context", title: "Build task context", behavior: READS, group: "core",
-    description: "Builds token-budgeted context to answer from stored material that is from before this conversation. Lists memories under Memory:, passages as [c1] with path or entry_id (a Fact: line under a passage is the statement extracted from it), and pack_id for mira.context.feedback.",
+    description: "Builds token-budgeted context to answer from stored material that is from before this conversation. Lists memories [m1], passages [f1], knowledge [k1] with path or entry_id (a Fact: line is the statement drawn from it), and pack_id for mira.context.feedback.",
     output: {
       type: "object",
       properties: {
@@ -1071,7 +1073,7 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
     requiredCapability: "knowledge:read", lane: "read",
     input: z.object({
       pack_id: Id.describe("pack_id from mira.context."),
-      used_citation_ids: z.array(z.string().regex(/^c[1-9][0-9]*$/u)).min(1).max(MAX_FEEDBACK_CITATIONS).describe("Used citation ids from pack, e.g. c1."),
+      used_citation_ids: z.array(z.string().regex(CITATION_ID)).min(1).max(MAX_FEEDBACK_CITATIONS).describe("Used citation ids from pack, e.g. f1."),
     }).strict(),
     run: (context, input) => forward(context, {
       method: "POST", path: `/v2/retrieval/context/${pathSegment(input.pack_id)}/feedback`,
@@ -1215,7 +1217,7 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
   }),
   developerTool({
     name: "mira.answer", title: "Answer with citations", behavior: READS, group: "answer",
-    description: "Answers from stored content with [c1]-style citations when the user wants a finished answer; to answer yourself, use mira.context. status abstained means nothing stored answers it: say so. Takes several seconds.",
+    description: "Answers from stored content with [f1]-style citations when the user wants a finished answer; to answer yourself, use mira.context. status abstained means nothing stored answers it: say so. Takes several seconds.",
     output: {
       type: "object",
       properties: {
@@ -1240,7 +1242,7 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
       filter: RetrievalFilter,
       ...RETRIEVAL_CLOCK,
     }).strict(),
-    run: (context, input) => forward(context, { method: "POST", path: "/v2/retrieval/answer", body: JSON.stringify(input) }),
+    run: (context, input) => forward(context, { method: "POST", path: "/v2/retrieval/answer", body: JSON.stringify(input), headers: PREFER_SOURCE_CITATIONS }),
   }),
   developerTool({
     name: "mira.memory.correct", title: "Correct memory", behavior: ADDS, group: "memory",
@@ -1610,7 +1612,7 @@ async function knowledgeSearch(
   const suffix = query.size === 0 ? "" : `?${query.toString()}`
   const path = `/v2/spaces/${pathSegment(input.space_id ?? "default")}/knowledge/items${suffix}`
   // A semantic search holds a retrieval slot, like mira.search.
-  const request = () => requestDeveloperResource(context, { method: "GET", path })
+  const request = () => requestDeveloperResource(context, { method: "GET", path, headers: PREFER_SOURCE_CITATIONS })
   return developerToolResponse(context, input.query === undefined ? await request() : await withRetrievalSlot(request))
 }
 

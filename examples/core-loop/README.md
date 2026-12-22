@@ -28,11 +28,11 @@ Both print the context pack and the answer with the file it cites:
 
 ```text
 Context for "Book a hotel for the Berlin trip within policy.": 538 tokens
-  [c1] Conversation core-loop-demo: [message time unknown] user: I'm going to Berlin for the trade fair on 12 March. ...
-  [c2] /handbook/travel.md: # Travel policy
+  [f1] Conversation core-loop-demo: [message time unknown] user: I'm going to Berlin for the trade fair on 12 March. ...
+  [f2] /handbook/travel.md: # Travel policy
 
-answered: Hotels up to 180 euros a night are approved automatically. [c2]
-  [c2] /handbook/travel.md
+answered: Hotels up to 180 euros a night are approved automatically. [f2]
+  [f2] /handbook/travel.md
 ```
 
 On the local stack the answer comes from the examples' stub model, which quotes the best matching sentence; it is

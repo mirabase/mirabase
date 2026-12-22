@@ -63,7 +63,8 @@ function splitToken(token: string): { readonly name: string; readonly value: str
   return { name, value }
 }
 
-function preferenceTokens(raw: string): readonly { readonly name: string; readonly value: string | undefined; readonly params: readonly { readonly name: string; readonly value: string | undefined }[] }[] {
+/** The preferences of a `Prefer` header, each with its value and parameters. */
+export function preferenceTokens(raw: string): readonly { readonly name: string; readonly value: string | undefined; readonly params: readonly { readonly name: string; readonly value: string | undefined }[] }[] {
   return raw.split(",").map((preference) => {
     const [token = "", ...params] = preference.split(";")
     return { ...splitToken(token), params: params.map(splitToken) }

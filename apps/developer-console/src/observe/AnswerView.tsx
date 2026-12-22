@@ -1,5 +1,6 @@
 import { useObserveText } from "./strings.ts"
 import { Markdown } from "./Markdown.tsx"
+import { withoutCitations } from "./markdown-model.ts"
 import type { ExplainSummary } from "./types.ts"
 
 /**
@@ -18,7 +19,7 @@ export function AnswerView({ text, streaming, citations, sentences, onCite }: {
   return (
     <section className="panel stack pg-answer" aria-live="polite">
       <h2>{o("pg.answer")}</h2>
-      <Markdown text={text} streaming={streaming} className="pg-answer-text" renderCite={(id, key) => (
+      <Markdown text={text} streaming={streaming} className="pg-answer-text" citeIds={streaming ? undefined : citations} renderCite={(id, key) => (
         <a key={key} href={`#hit-${id}`} className={`pg-cite-link${citations.has(id) ? "" : " is-unknown"}`}
           onClick={(event) => { event.preventDefault(); onCite(id) }}>[{id}]</a>
       )} />
@@ -30,7 +31,7 @@ export function AnswerView({ text, streaming, citations, sentences, onCite }: {
             <tbody>
               {sentences.map((sentence, index) => (
                 <tr key={index}>
-                  <td className="prose-cell">{sentence.text.replaceAll(/\s*\[c[1-9]\d*\]/gu, "")}</td>
+                  <td className="prose-cell">{withoutCitations(sentence.text, citations)}</td>
                   <td className="nowrap">{sentence.citation_ids.map((id) => (
                     <a key={id} href={`#hit-${id}`} className="pg-cite-link" onClick={(event) => { event.preventDefault(); onCite(id) }}>{id}</a>
                   ))}</td>

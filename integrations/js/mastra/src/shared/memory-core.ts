@@ -39,7 +39,7 @@ export interface MemoryOptions {
   readonly onError?: ((error: unknown, stage: MemoryStage) => void) | undefined;
 }
 
-/** What recall found: the block to put in front of the model, and the citation ids it carries. */
+/** What recall found: the block to put in front of the model, and the labels a reply may cite from it. */
 export interface Recalled {
   readonly block: string;
   readonly citationIds: readonly string[];
@@ -51,24 +51,44 @@ export const NOTHING: Recalled = { block: "", citationIds: [], packId: undefined
 const ANGLE = /[<＜﹤]/gu;
 
 /** The `<mirabase_context>` block for a pack, or nothing when the pack is empty. */
-export function contextBlock(pack: ContextResponse): Recalled {
+export function contextBlock(pack: ContextResponse, asked = ""): Recalled {
   const empty = pack.items.length === 0 && (pack.memory_view?.sections ?? []).length === 0
     && (pack.memory_for_task?.sections ?? []).length === 0;
   const text = pack.rendered?.text.trim() ?? "";
   if (empty || text === "") return NOTHING;
   return {
     block: `<mirabase_context>\n${text.replace(ANGLE, "&lt;")}\n</mirabase_context>`,
-    citationIds: pack.items.map((item) => item.citation_id),
+    citationIds: citationLabels(pack, asked),
     packId: pack.pack_id,
   };
 }
 
-/** Removes the marks of these citations (`[c1]`, `[c1, c2]`) and the space before them; other text is untouched. */
+const LABEL = /[cfkmtx]\d+/gu;
+const MARK = /\[\s*[cfkmtx]\d+(?:\s*[,;]\s*[cfkmtx]\d+)*\s*\]/gu;
+const MARKS = new RegExp(String.raw`(?<![ \t])[ \t]*(?<![\p{L}\p{N}_\]])((?:${MARK.source})+)`, "gu");
+
+/**
+ * Every label a model may cite from a pack: its items (`f1` a file passage, `k1` knowledge, `m1` a memory; `c1` from a
+ * service before 0.12.0) and the memory lines, which have a label in the text but no item. They are `m1`, `m2`, ...
+ * through the memory view and the memories for the task; an older service labels the latter `t1`, `t2`, .... A memory
+ * line's label is left out when the stored text or `asked` says it in brackets itself: `[m2]` is then a unit.
+ */
+export function citationLabels(pack: Pick<ContextResponse, "items" | "memory_view" | "memory_for_task">, asked = ""): string[] {
+  const view = pack.memory_view?.sections?.length ?? 0;
+  const forTask = pack.memory_for_task?.sections?.length ?? 0;
+  const numbered = (letter: string, count: number) => Array.from({ length: count }, (_, index) => `${letter}${index + 1}`);
+  const said = JSON.stringify([pack.items, pack.memory_view?.sections, pack.memory_for_task?.sections, asked]);
+  const quoted = new Set((said.match(MARK) ?? []).flatMap((mark) => mark.match(LABEL) ?? []));
+  const lines = [...numbered("m", view + forTask), ...numbered("t", forTask)].filter((id) => !quoted.has(id));
+  return [...new Set([...pack.items.map((item) => item.citation_id), ...lines])];
+}
+
+/** Removes the marks of these citations (`[f1]`, `[k1, m2]`) and the space before them; other text is untouched. */
 export function withoutCitationMarks(text: string, citationIds: readonly string[]): string {
   if (citationIds.length === 0) return text;
   const known = new Set(citationIds);
-  return text.replace(/(?<![ \t])[ \t]*(?<![\p{L}\p{N}_\]])((?:\[\s*c\d+(?:\s*[,;]\s*c\d+)*\s*\])+)/gu, (whole, marks: string) =>
-    (marks.match(/c\d+/gu) ?? []).every((id) => known.has(id)) ? "" : whole,
+  return text.replace(MARKS, (whole, marks: string) =>
+    (marks.match(LABEL) ?? []).every((id) => known.has(id)) ? "" : whole,
   );
 }
 
@@ -118,7 +138,7 @@ export class MemoryCore {
         ...(this.#options.recallSpaces === undefined ? {} : { spaces: this.#options.recallSpaces }),
       });
       this.failures = 0;
-      return contextBlock(pack);
+      return contextBlock(pack, task);
     } catch (error) {
       this.failures += 1;
       if (this.failures >= 3) {

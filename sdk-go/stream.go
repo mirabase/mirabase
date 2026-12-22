@@ -83,7 +83,7 @@ func (c *Client) AnswerStream(ctx context.Context, question string, params *Answ
 	if err != nil {
 		return nil, configError("invalid_request_body", "The request body could not be encoded: "+err.Error(), "fix_request")
 	}
-	res, err := c.t.do(ctx, &request{op: opAnswer, body: data}, opts, true)
+	res, err := c.t.do(ctx, &request{op: opAnswer, body: data, sourceCitations: true}, opts, true)
 	if err != nil {
 		return nil, err
 	}

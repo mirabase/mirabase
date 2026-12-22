@@ -75,7 +75,7 @@ export interface Recalled {
    * escaped so nothing in it can close the block. Empty when nothing was found.
    */
   readonly text: string;
-  /** The sources `text` cites as `[c1]`, `[c2]`. */
+  /** The sources `text` cites as `[f1]` (a file passage), `[k1]` (knowledge), `[m1]` (a memory). */
   readonly citations: readonly RecallCitation[];
   /** Tokens `text` was measured at by the service. */
   readonly tokens: number;

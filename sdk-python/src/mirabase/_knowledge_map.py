@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Literal
 
+from ._citations import prefer_source_citations
 from ._generated import types
 from ._http import RequestOptions
 from ._resource import Resource, one_space
@@ -52,6 +54,10 @@ class Knowledge(Resource):
         items are found by meaning: one search (charged and limited like ``mb.search``), not paged. Page a literal list
         with ``next_cursor``."""
         space = one_space(space, space_id)
+        if query is not None:
+            # A passage found by meaning carries a ``citation_id``.
+            base = options or RequestOptions()
+            options = replace(base, headers=prefer_source_citations(base.headers))
         return self._ops.knowledge_items(
             space_id=self._space(space),
             type=type,

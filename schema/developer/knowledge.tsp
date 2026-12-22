@@ -349,6 +349,8 @@ namespace MirabaseDev {
     path?: string;
     url?: string;
     text: string;
+
+    /** The id of the hit, as in `POST /v2/retrieval/search`. */
     citation_id: string;
   }
 
@@ -1113,7 +1115,7 @@ namespace MirabaseDev {
       budget_tokens?: int32,
 
       ...DevBillableReadHeaders,
-    ): { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevKnowledgeItemPage; } | DevRetrievalErrors;
+    ): { @statusCode _: 200; ...DevRateLimitHeaders; ...DevCitationHeaders; @body body: DevKnowledgeItemPage; } | DevRetrievalErrors;
 
     @get
     @route("/v2/knowledge/items/{item_id}")

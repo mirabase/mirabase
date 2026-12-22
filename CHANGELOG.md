@@ -48,9 +48,16 @@ Template for each release. Keep the headings in this order and leave out the emp
     from an unset environment variable; that gives the unpinned client `WithSpace("")` used to give. Call
     `Client.Space` only with an id. Python: omit `space` instead of passing `""`. TypeScript wrappers: omit `space`
     instead of passing `""`.
+- Citation ids in the SDKs, the framework integrations and the MCP tools are `f1`, `k1` and `m1` instead of `c1`, `c2`: these clients now ask for ids that name their source (see Added). Code that takes `citation_id` from the response and looks for it in brackets in the text needs no change. Code that matches `c` and a number must accept `[fkm]` too, or keep the old ids with the header `Prefer: citations=sequence` (`headers` in the request options of TypeScript and Python, `WithHeader` in Go). REST clients that send no such header see no change.
+  Upgrade the SDK and an integration package together: an integration of 0.11 does not take the new marks out of the replies it stores. Its version range already refuses an SDK of 0.12.
 
 ### Added
 
+- Citation ids that name their source: `f1` a passage of a file or other Entry, `k1` knowledge extracted from them (a fact or an entity), `m1` a memory, each letter counted from 1. Send `Prefer: citations=source` with search, context, answer and the knowledge items search; the response says `Preference-Applied: citations=source`. A request without the header is answered with `c1` as before.
+  - No item gets a label that the stored text, the question or the history says in brackets itself, such as the unit `[m2]`, so numbers can have gaps. A label the model copied from that text is written `(m2)` in the answer.
+  - Context feedback also accepts the `c<n>` an item would have had, and the labels of the pack's memory lines. Packs and answers made before the upgrade keep their ids.
+  - The size of a pack does not change.
+  - During a rolling upgrade a replica of 0.11 answers 422 to feedback with `f1`, `k1` or, for an item, `m1`. Send it again once the upgrade is done, or report the `c<n>` of the item's position.
 - Dify plugin scaffold with credential validation, file search and cited answers. Search and Answer prompt for a Space ID when the key has no default Space ([guide](docs/integrations/dify.md)).
 - TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
@@ -83,6 +90,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
+- The MCP tools, the console and the CLI's web page show citation ids that name their source (`[f1]`, `[k1]`, `[m1]`) instead of `[c1]`. `mira.context.feedback` accepts both. An MCP client that keeps the tool list of an earlier version refuses `f1` in feedback until it lists the tools again.
+- Answers: marks of either form are taken out of earlier assistant turns before the model reads them, so a label of one turn cannot come back in the next.
 - `CONTRIBUTING.md` lists what a review checks before merging a pull request, and `AGENTS.md` sums it up for coding
   agents. The rule that a person claims one `good first issue` at a time is gone. The pull request template asks for
   one change per pull request, a test that fails without the change, and the same behaviour in the TypeScript, Python
@@ -97,6 +106,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
   version on Docker Hub.
+
+### Deprecated
+
+- Citation ids `c1`, `c2`, ... on `/v2/retrieval/search`, `context`, `answer` and the knowledge items search. A response with them carries `Deprecation` and `Sunset` (30 June 2027). In 0.13.0 a request without `Prefer` gets the ids that name their source; `Prefer: citations=sequence` keeps `c1` at least until the `Sunset` date. See [docs/versioning.md](docs/versioning.md#deprecated-now).
 
 ### Fixed
 

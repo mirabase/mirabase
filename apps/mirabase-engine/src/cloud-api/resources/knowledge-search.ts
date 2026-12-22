@@ -9,6 +9,7 @@ import type { Engine } from "../../engine.js"
 import { EngineError } from "../../engine-error.js"
 import { parseCloudInput, type CloudHonoEnv } from "../http.js"
 import { listKnowledgeItems, readKnowledgeTables, withFactDetails, type FactGroup, type KnowledgeItem } from "../knowledge-view.js"
+import { requestedCitationForm, setCitationFormHeaders } from "../citation-preference.js"
 import { noteRequestTrace } from "../request-logs/middleware.js"
 import { billableReadRetryKey, chargeAndReport } from "../request-charge.js"
 import { DeveloperSearchRequestSchema, DeveloperSearchResponseSchema } from "./developer-retrieval-contract.js"
@@ -52,10 +53,12 @@ export async function knowledgeSemanticItems(
   // handle and nothing changes.
   await context.get("billing")?.requireSpendable()
   const retryKey = billableReadRetryKey(context, auth, "search", raw)
+  const citations = requestedCitationForm(context.req.header("prefer"))
   const lease = await waitForDeveloperRetrievalLease(engine.env, auth, context.req.raw.signal, context.get("developerPlanLimits"))
   let found: ReturnType<typeof DeveloperSearchResponseSchema.parse>
   try {
     const { response } = await runSearch({
+      citations,
       engine: scopeEngine(engine, auth), auth, input: search, path: undefined, lease, startedAtMs: Date.now(),
       signal: context.req.raw.signal, memoriesAlongside: true,
     })
@@ -122,6 +125,7 @@ export async function knowledgeSemanticItems(
   const usage = await chargeAndReport(context, "search", { retryKey })
   // Fact items carry memory text: credentials masked as in answers. Passages are file text, as in `POST /v2/retrieval/search`.
   const mask = answerMasksSecrets(engine.env)
+  setCitationFormHeaders(context, citations)
   return context.json({
     data: fitted.kept.map((item) => item.type === "fact" ? maskedMemoryJson(item, mask) : item), truncated: fitted.cut, tokens: fitted.tokens, trace_id: found.trace_id,
     ...(found.partial === true ? { partial: true } : {}),

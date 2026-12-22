@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen
-# spec sha256 ef801246bde8072f5a9d4cbb3ae591b57b0ea24c0e22b33c6056ab75ad31af65
+# spec sha256 578c2f05f2446f692548bffbfb17053c3ad698f2ce994e362c3e3e139b767585
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -796,7 +796,7 @@ class DeveloperOperations:
         """
         return self._send(OPERATIONS["Knowledge_get"], path_params={"item_id": item_id}, query={"view": view, "window": window, "budget_tokens": budget_tokens}, headers={}, options=options)
 
-    def knowledge_items(self, *, space_id: types.SpaceRef, type: str | None = None, q: str | None = None, query: str | None = None, figures: bool | None = None, kind: str | None = None, topic: str | None = None, sort: Literal["sources", "recent"] | None = None, cursor: types.Cursor | None = None, limit: int | None = None, budget_tokens: int | None = None, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.KnowledgeItemPage:
+    def knowledge_items(self, *, space_id: types.SpaceRef, type: str | None = None, q: str | None = None, query: str | None = None, figures: bool | None = None, kind: str | None = None, topic: str | None = None, sort: Literal["sources", "recent"] | None = None, cursor: types.Cursor | None = None, limit: int | None = None, budget_tokens: int | None = None, prefer: str | None = None, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.KnowledgeItemPage:
         """Knowledge items of a Space. `type=fact` (default) lists document facts, each one statement merged across the files
         that state it, with how many files and independent sources state it, a quote and its dates; `table` lists tables;
         `attention` lists documents that need attention (`attention:<kind>` one kind). `q` matches words literally;
@@ -812,7 +812,7 @@ class DeveloperOperations:
         
         `GET /v2/spaces/{space_id}/knowledge/items`
         """
-        return self._send(OPERATIONS["Knowledge_items"], path_params={"space_id": space_id}, query={"type": type, "q": q, "query": query, "figures": figures, "kind": kind, "topic": topic, "sort": sort, "cursor": cursor, "limit": limit, "budget_tokens": budget_tokens}, headers={"Idempotency-Key": idempotency_key}, options=options)
+        return self._send(OPERATIONS["Knowledge_items"], path_params={"space_id": space_id}, query={"type": type, "q": q, "query": query, "figures": figures, "kind": kind, "topic": topic, "sort": sort, "cursor": cursor, "limit": limit, "budget_tokens": budget_tokens}, headers={"Prefer": prefer, "Idempotency-Key": idempotency_key}, options=options)
 
     def knowledge_map(self, *, space_id: types.SpaceRef, view: Literal["compact", "full"] | None = None, budget_tokens: int | None = None, if_none_match: str | None = None, options: RequestOptions | None = None) -> types.KnowledgeMap:
         """The knowledge map of a Space: its sources (files and independent sources), document facts, tables with their
@@ -1242,19 +1242,19 @@ class DeveloperOperations:
         """
         return self._send(OPERATIONS["RequestLogs_trace"], path_params={"trace_id": trace_id}, query={}, headers={}, options=options)
 
-    def retrieval_answer(self, *, body: types.AnswerRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.Answer:
-        """Answer a question from the evidence `context` would pick, citing it as `[cN]`. Needs `knowledge:read` and `knowledge:answer`. The model is told when each passage was written and, when known, the date its content is from (`occurred_at`, else `stated_date`); for a question about the present state ("now", "currently", or the same in Chinese), passages on the same topic are ordered newest first. With `stream: true`, the 200 response is `text/event-stream`: `x-mirabase-sse-events` on this operation names the model of each event's `data`, and `stream` on the request describes the order. A generated client keeps the JSON type for the call without `stream`. Up to `answer_concurrency` answers (at `GET /v2/limits`, 3 by default) run at a time per principal, across all of its keys; another waits up to 10 seconds, then returns 429 `rate_limited` with `limit: "concurrency"`. 502 `model_failed` and 503 `answer_unavailable` are worth retrying later. 503 `answer_not_configured` means this deployment has no answer model, so a retry does not help: build the context and run your own model.
+    def retrieval_answer(self, *, body: types.AnswerRequest, prefer: str | None = None, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.Answer:
+        """Answer a question from the evidence `context` would pick, citing it by id, as `[f1]`. Needs `knowledge:read` and `knowledge:answer`. The model is told when each passage was written and, when known, the date its content is from (`occurred_at`, else `stated_date`); for a question about the present state ("now", "currently", or the same in Chinese), passages on the same topic are ordered newest first. With `stream: true`, the 200 response is `text/event-stream`: `x-mirabase-sse-events` on this operation names the model of each event's `data`, and `stream` on the request describes the order. A generated client keeps the JSON type for the call without `stream`. Up to `answer_concurrency` answers (at `GET /v2/limits`, 3 by default) run at a time per principal, across all of its keys; another waits up to 10 seconds, then returns 429 `rate_limited` with `limit: "concurrency"`. 502 `model_failed` and 503 `answer_unavailable` are worth retrying later. 503 `answer_not_configured` means this deployment has no answer model, so a retry does not help: build the context and run your own model.
         
         `POST /v2/retrieval/answer`
         """
-        return self._send(OPERATIONS["Retrieval_answer"], path_params={}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
+        return self._send(OPERATIONS["Retrieval_answer"], path_params={}, query={}, headers={"Prefer": prefer, "Idempotency-Key": idempotency_key}, body=body, options=options)
 
-    def retrieval_build_context(self, *, body: types.ContextRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.ContextResponse:
+    def retrieval_build_context(self, *, body: types.ContextRequest, prefer: str | None = None, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.ContextResponse:
         """The service picks and budgets sources for a task. The result explains its choices in `route`. Shares the per-principal concurrency limit described on `search`. When the task asks for a sum, a count, an average, or the largest or smallest value over a table you can read, the service computes it over the whole table by fixed rules, without a model, for up to 3 tables. The result is an item of its own, placed first in its source and citing the table's Entry and version, and `route.rules_fired` includes `table_aggregate:computed`. The service computes only when it understands every word of the task and the table suits the calculation; otherwise it records `table_aggregate:not_computed:<reason>` and still returns the rows as evidence. Rows, cells, and time per request are capped, and past a cap nothing is computed. `answer` uses the same item. Needs `knowledge:read`.
         
         `POST /v2/retrieval/context`
         """
-        return self._send(OPERATIONS["Retrieval_buildContext"], path_params={}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
+        return self._send(OPERATIONS["Retrieval_buildContext"], path_params={}, query={}, headers={"Prefer": prefer, "Idempotency-Key": idempotency_key}, body=body, options=options)
 
     def retrieval_context_feedback(self, *, pack_id: types.Id, body: types.ContextFeedbackRequest, options: RequestOptions | None = None) -> None:
         """Report which items of a pack were used. A citation that is not in the pack returns 422 `unknown_citation`. Needs `knowledge:read`.
@@ -1263,12 +1263,12 @@ class DeveloperOperations:
         """
         return self._send(OPERATIONS["Retrieval_contextFeedback"], path_params={"pack_id": pack_id}, query={}, headers={}, body=body, options=options)
 
-    def retrieval_search(self, *, body: types.SearchRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.SearchResponse:
+    def retrieval_search(self, *, body: types.SearchRequest, prefer: str | None = None, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.SearchResponse:
         """Search for `query` in the sources you choose. A write is searchable lexically on the next request. Besides the request rate, each principal has a limit on how many searches and context calls run at once (`retrieval_concurrency`, or `agent_retrieval_concurrency` for an Agent, at `GET /v2/limits`). A call over the limit waits on the server for a free slot, up to five seconds by default, and returns 429 `rate_limited` with `limit: "concurrency"` only when none frees up in that time; then retry after `Retry-After`. The account-wide total (`tenant_retrieval_concurrency`) does not queue: a call over it returns 429 at once. Needs `knowledge:read`.
         
         `POST /v2/retrieval/search`
         """
-        return self._send(OPERATIONS["Retrieval_search"], path_params={}, query={}, headers={"Idempotency-Key": idempotency_key}, body=body, options=options)
+        return self._send(OPERATIONS["Retrieval_search"], path_params={}, query={}, headers={"Prefer": prefer, "Idempotency-Key": idempotency_key}, body=body, options=options)
 
     def snapshots_create(self, *, space_id: types.SpaceRef, body: types.CreateSnapshotRequest, idempotency_key: types.IdempotencyKey | None = None, options: RequestOptions | None = None) -> types.Snapshot:
         """Take a snapshot of the whole Space. Needs `knowledge:write` and editor; an Agent's `write_mode` does not apply,

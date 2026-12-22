@@ -5,12 +5,12 @@ behaviour you want; the agent picks the `mira.*` tools itself. Replace the parts
 
 ## Find and cite
 
-1. **Answer from my files.** "Using Mirabase, answer: <question>. Use mira.answer, quote the answer with its [cN]
+1. **Answer from my files.** "Using Mirabase, answer: <question>. Use mira.answer, quote the answer with its [f1]
    citations, and list each cited file path with its version_id. If the status is abstained, say so; do not guess."
 2. **Search before you write.** "Search Mirabase for everything about <topic> (mira.search, up to 10 passages). Group
    what you find by file path and tell me which files are worth reading in full."
 3. **Context for this task.** "Before you start on <task>, call mira.context with the task and a 4000-token budget.
-   Work from that pack, and when you use a passage, cite it as [cN]."
+   Work from that pack, and when you use a passage, cite it as [f1]."
 
 ## Keep files up to date
 
@@ -37,7 +37,7 @@ behaviour you want; the agent picks the `mira.*` tools itself. Replace the parts
 ```markdown
 ## Mirabase
 - Look things up in Mirabase (mira.answer, mira.search) before asking me about project history or decisions.
-- Cite Mirabase sources as [cN] with their file path.
+- Cite Mirabase sources as [f1] with their file path.
 - Edit Mirabase files with mira.files.edit and if_match; never overwrite a file you have not read.
 - Never store credentials in Mirabase; pass redact_secrets: true when saving conversations.
 ```

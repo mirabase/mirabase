@@ -3,13 +3,23 @@ import { expect, test } from "vitest"
 import { answerSentences, createExplainRecorder, mergeHitExplains } from "./retrieval-explain.js"
 
 test("maps citations per sentence: a trailing citation belongs to its sentence and a decimal point does not split", () => {
-  expect(answerSentences("线上是 5c9c20b4。[c1] 之前是 ee417259。[c2][c3]\nVersion 3.5 shipped. [c1] Done")).toEqual([
+  expect(answerSentences("线上是 5c9c20b4。[c1] 之前是 ee417259。[c2][c3]\nVersion 3.5 shipped. [c1] Done", new Set(["c1", "c2", "c3"]))).toEqual([
     { text: "线上是 5c9c20b4。[c1]", citation_ids: ["c1"] },
     { text: "之前是 ee417259。[c2][c3]", citation_ids: ["c2", "c3"] },
     { text: "Version 3.5 shipped. [c1]", citation_ids: ["c1"] },
     { text: "Done", citation_ids: [] },
   ])
-  expect(answerSentences("")).toEqual([])
+  expect(answerSentences("", new Set())).toEqual([])
+})
+
+test("maps citations by source per sentence; a mark that is no label of the answer is text of the next sentence", () => {
+  const known = new Set(["f1", "k1", "m2"])
+  expect(answerSentences("It ships Friday. [f1] Tina owns it. [k1][m2]", known)).toEqual([
+    { text: "It ships Friday. [f1]", citation_ids: ["f1"] }, { text: "Tina owns it. [k1][m2]", citation_ids: ["k1", "m2"] },
+  ])
+  expect(answerSentences("Runs on ARM. [x64] is next. [f1] Use `rows[f9]`.", known)).toEqual([
+    { text: "Runs on ARM.", citation_ids: [] }, { text: "[x64] is next. [f1]", citation_ids: ["f1"] }, { text: "Use `rows[f9]`.", citation_ids: [] },
+  ])
 })
 
 test("recorder: best branch rank wins, the whole-question rerank beats sub-questions, strongest lexical match wins", () => {

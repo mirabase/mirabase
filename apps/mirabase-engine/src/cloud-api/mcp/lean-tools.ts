@@ -5,6 +5,7 @@ import { hasCapability, type AuthContext, type Capability } from "../../access/a
 import { RetrievalFilterSchema, MetadataSchema } from "../../entries/entry-metadata.js"
 import { VersionMessageArgumentSchema } from "../../entries/version-writer.js"
 import { AGENT_NOTE_SESSION_PREFIX } from "../conversation-batch.js"
+import { PREFER_SOURCE_CITATIONS } from "../citation-preference.js"
 import type { CloudApiLanes } from "../lanes.js"
 import {
   developerScopeDenied, developerToolInvalidParams, hintEnvOf, requestDeveloperResource, requestDeveloperText, type DeveloperResourceRequest,
@@ -21,6 +22,7 @@ import {
 import { oauthGrantOf } from "./oauth-scopes.js"
 import { isSafePathSegment, pathSegment, UNSAFE_SEGMENT_MESSAGE } from "./path-segment.js"
 import { rpcError, rpcSuccess, type JsonRpcResponse, type McpProtocolFeatures } from "./protocol.js"
+import { CITATION_ID } from "../../contracts/citation-ids.js"
 import { READ_DEFAULT_MAX_CHARS, windowContent } from "../../contracts/read-window.js"
 
 /**
@@ -31,7 +33,7 @@ import { READ_DEFAULT_MAX_CHARS, windowContent } from "../../contracts/read-wind
  * Names use underscores, which every function-calling client accepts, and a `mira_` prefix, because some clients do not
  * namespace tools by server. The dotted names of the full list stay for clients that are already configured. All five
  * have `annotations` and `outputSchema`. On protocol 2025-06-18 and later a successful result carries
- * `structuredContent`, and the text copy is written for the model (retrieval is compact text with `[cN]` markers, not
+ * `structuredContent`, and the text copy is written for the model (retrieval is compact text with `[f1]` markers, not
  * JSON). Failed results have the same shape as in the full list: `isError`, one sentence and
  * `_meta["dev.mirabase/error"]`, without `structuredContent`.
  */
@@ -221,13 +223,13 @@ function packIsEmpty(body: Record<string, unknown>): boolean {
 async function search(context: DeveloperToolContext, input: z.output<typeof SEARCH>): Promise<LeanOutcome> {
   const mode = input.mode ?? "auto"
   const first: SearchTier = mode === "standard" ? "standard" : "fast"
-  const initial = await call(context, { method: "POST", path: "/v2/retrieval/context", body: searchBody(input, first) })
+  const initial = await call(context, { method: "POST", path: "/v2/retrieval/context", body: searchBody(input, first), headers: PREFER_SOURCE_CITATIONS })
   if (!initial.ok) return initial
   let body = initial.body
   const searched: SearchTier[] = [first]
   const counts = packIsEmpty(body) ? await libraryCountsFor(context, input.space) : undefined
   if (mode === "auto" && counts !== undefined && counts.items > 0) {
-    const second = await requestDeveloperResource(context, { method: "POST", path: "/v2/retrieval/context", body: searchBody(input, "standard") })
+    const second = await requestDeveloperResource(context, { method: "POST", path: "/v2/retrieval/context", body: searchBody(input, "standard"), headers: PREFER_SOURCE_CITATIONS })
     const upgraded = second.ok ? record(second.body) : undefined
     if (upgraded !== undefined) {
       body = upgraded
@@ -330,7 +332,7 @@ async function read(context: DeveloperToolContext, input: z.output<typeof READ>)
     return invalidCombination(context, "mira_read", "range.end_line", "end_line must not be before start_line")
   }
   if (input.cursor !== undefined && !CURSOR.test(input.cursor)) return invalidCombination(context, "mira_read", "cursor", "not a cursor from mira_read")
-  if (/^c[1-9][0-9]*$/u.test(input.ref)) {
+  if (CITATION_ID.test(input.ref)) {
     return invalidCombination(context, "mira_read", "ref", "a citation id alone is not enough: pass the uri or path listed for it")
   }
   const uri = input.ref.startsWith("mirabase://") ? parseEntryUri(input.ref) : undefined

@@ -1,3 +1,4 @@
+import { sourceCitationIds, type CitationForm } from "../contracts/citation-ids.js"
 import type { LabeledExternalSource, UntrustedPageContext } from "../adapters/llm.js"
 
 /**
@@ -5,7 +6,8 @@ import type { LabeledExternalSource, UntrustedPageContext } from "../adapters/ll
  *
  * Web results share this turn's cN labels with library evidence: the library is c1…cL and external sources continue
  * from c(L+1). The results are split per item and labeled by the server so the model cites them with the same [cN]; the
- * App's own `[1]…[5]` never reach the model.
+ * App's own `[1]…[5]` never reach the model. With labels by source they are x1, x2, …: `x` is for what is not stored,
+ * a web result, the page being viewed or the result of a connector.
  *
  * The App defines the web result format: a fixed title, one line of notice, then for each result `[i]
  * title\n网址：…\n摘要：…`, separated by blank lines. An unrecognized format becomes a single web source rather than being
@@ -46,19 +48,22 @@ function parseWebItems(text: string): readonly ParsedWebItem[] {
   return items
 }
 
-/** `firstIndex`: the number of the first external source (library evidence count + 1). */
+/** `firstIndex`: the number of the first external source (library evidence count + 1); not used with labels by source. */
 export function labelExternalSources(
   page: UntrustedPageContext | undefined,
   firstIndex: number,
+  form: CitationForm = "sequence",
 ): readonly LabeledExternalSource[] {
   if (page === undefined) return []
+  const bySource = sourceCitationIds()
+  const labelAt = (offset: number): string => form === "source" ? bySource("x") : `c${String(firstIndex + offset)}`
   if (page.title?.trim() !== WEB_SEARCH_CONTEXT_TITLE) {
-    return [{ label: `c${firstIndex}`, kind: "page", title: page.title, text: page.text }]
+    return [{ label: labelAt(0), kind: "page", title: page.title, text: page.text }]
   }
   const items = parseWebItems(page.text)
-  if (items.length === 0) return [{ label: `c${firstIndex}`, kind: "web", text: page.text }]
+  if (items.length === 0) return [{ label: labelAt(0), kind: "web", text: page.text }]
   return items.map((item, offset) => ({
-    label: `c${firstIndex + offset}`,
+    label: labelAt(offset),
     kind: "web",
     title: item.title,
     url: item.url,

@@ -146,7 +146,7 @@ when you need it. \`detail: "full"\` (the default with \`text\` and \`json\`) gi
 is there (\`selected_by\`: \`task\`, \`need:2\`, \`named_file\`, \`recent_change\`, ...). Recent changes pass the relevance
 floor like any hit (except with \`purpose: "audit"\`) and come last. When the task asks about the present ("now",
 "still"), an item stating another value than the newest dated item on its topic gets \`newer_source\` (the compact
-text says "older than [cN]"). \`answer\` stops a model that has not finished within 20 seconds and returns
+text says "older than" and its id). \`answer\` stops a model that has not finished within 20 seconds and returns
 \`status: "abstained"\`, \`reason: "deadline_exceeded"\`, \`partial: true\` and the \`evidence\` it read, without the
 per-answer charge (its model calls are charged as usual).
 
@@ -473,13 +473,13 @@ of its keys; another waits up to 20 seconds, then 429.`,
   },
   render: {
     was: `\`render: "text"\` adds \`rendered: {text, tokens}\`: the same pack laid out as text for a prompt, each source
-under its \`[cN]\` id with where it came from, its times and what to watch for. Same pack, same text.
+under its citation id with where it came from, its times and what to watch for. Same pack, same text.
 \`render: "compact"\` is the same idea in a shorter layout, and \`budget_tokens\` then counts that text instead
 of the JSON response, so the same budget holds more evidence. Use it when the text is what your model reads.
 
 `,
     now: `The response carries \`rendered: {text, tokens}\`: the pack laid out as text for a prompt, each source under its
-\`[cN]\` id with where it came from and one time. Same pack, same text. \`render\` chooses the layout and what
+citation id with where it came from and one time. Same pack, same text. \`render\` chooses the layout and what
 \`budget_tokens\` measures. \`compact\` (the default) is the shortest layout, and \`budget_tokens\` (default 2500)
 and \`tokens_used\` measure that text, which is what your model reads. \`text\` is a longer layout with both times of
 each source; \`budget_tokens\` (default 4000) then measures the JSON response. \`json\` leaves \`rendered\` out and
@@ -1148,7 +1148,7 @@ Where the deployment distills conversations with evidence, a search hit or conte
 evidence and \`memory.text\` is the statement; \`id\` is the one \`GET /v2/memories/{id}\` takes. At most one per
 file in a response, and never a candidate, rejected or superseded memory.
 
-\`POST /v2/retrieval/answer\` answers a \`{question}\` from the evidence \`context\` would pick, citing it as \`[cN]\`. It takes
+\`POST /v2/retrieval/answer\` answers a \`{question}\` from the evidence \`context\` would pick, citing it by id. It takes
 the same \`space_ids\`, \`purpose\`, \`weights\`, \`tier\` and \`budget_tokens\`, plus up to 10 \`history\` turns and an
 \`output_language\`. It needs \`knowledge:answer\` as well as \`knowledge:read\`. The response is JSON: \`status\` is
 \`answered\` or \`abstained\` (with \`reason\`: \`no_evidence\`, \`model_abstained\`, \`insufficient_evidence\`), and
@@ -1180,9 +1180,17 @@ ${LLMS_TXT_CHANGED_1125.answerSlots.now} 502 \`model_failed\` means try
 again later. 503 \`answer_not_configured\` means this deployment has no answer model: do not retry, build the pack
 with \`context\` and run your own model. If you have your own model, \`context\` is usually what you want.
 
+Send \`Prefer: citations=source\` with \`search\`, \`context\` and \`answer\`: the letter of a \`citation_id\` then names its
+source and each letter counts from 1. \`f1\` is a passage of a file or other stored Entry, \`k1\` a fact or entity from
+the knowledge layer, \`m1\` a memory; the memory lines of a rendered pack are labelled \`m1\`, \`m2\`, ... before the
+items. A number is left out when the stored text or the question says that label in brackets itself (the unit \`[m2]\`),
+so \`[m2]\` in an answer, outside code, is always a citation. The response confirms with \`Preference-Applied: citations=source\`. Without the header ids are \`c1\`, \`c2\`,
+..., a form that is deprecated and stops being the default in 0.13.0. Read ids from the response; do not build them.
+Feedback takes the ids as you got them.
+
 After using a pack, \`POST /v2/retrieval/context/{pack_id}/feedback\` with \`{used_citation_ids}\` says what
 helped. It takes references only, returns 204, and reports add up, so repeating one is safe. A citation
-that is not in the pack is 422 \`unknown_citation\`, and only the principal that built the pack can report on it.
+id that is not in the pack is 422 \`unknown_citation\`, and only the principal that built the pack can report on it.
 
 ## MCP
 

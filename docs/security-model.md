@@ -38,7 +38,7 @@ What can end up in an agent's prompt through Mirabase, who can put it there, wha
 - It cannot tell a sentence someone meant from one an attacker planted. A file stored over REST by a writer with `memory:confirm`, or an assistant message that repeats what a web page said, is distilled into memories that take effect at once.
 - `mira.memory.remember` with `memory:confirm` writes a project memory at once, also through MCP. An agent steered by content it read can write one, with cues of its choosing, and every reader of the Space gets it.
 - Skills are instructions by design. Anyone who can create files under `/.mirabase/skills/` can add one.
-- Inside a context pack, stored text is not escaped: a passage can contain lines that look like the pack's own labels (`[c2] …`, `Memory for this task:`).
+- Inside a context pack, stored text is not escaped: a passage can contain lines that look like the pack's own (`[f2] …`, `Memory for this task:`). With ids by source (`Prefer: citations=source`, which every first-party client sends), an item is never given a label that the stored text, the question or the history says in brackets, so such a line names no item; the pack's memory lines (`[m1]`, `[m2]`, ...) keep the number of their position. In an answer, a label the model copied from that text is written in parentheses, `(f2)`. With the older `c1` ids there is no such check.
 - With `MIRABASE_CONTEXT_STANDING=on` (off by default), in-effect distilled preferences, workflows, lessons, commitments and profile facts are pinned into every pack, and the answer model is told to follow them; that includes facts distilled from files and pages.
 
 ## Recommended setup

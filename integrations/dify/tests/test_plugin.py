@@ -13,7 +13,7 @@ from _shared import STORED_CONTENT_NOTICE
 
 SEARCH = "/v2/retrieval/search"
 ANSWER = "/v2/retrieval/answer"
-SOURCE = {"citation_id": "c1", "path": "/plan.md", "entry_id": "ent_a", "version_id": "ver_1"}
+SOURCE = {"citation_id": "f1", "path": "/plan.md", "entry_id": "ent_a", "version_id": "ver_1"}
 PROVIDER, Provider, TOOLS = PluginRegistration(DifyPluginEnv()).tools_mapping["mirabase"]
 
 
@@ -140,7 +140,7 @@ def test_search_and_abstention(server):
     request = json.loads(server.to("POST", SEARCH)[0].body)
     assert request == {"query": "x" * 997 + "end", "space_ids": ["spc_default"], "limit": 2}
     server.queue("POST", ANSWER, {"json": {"answer": None, "status": "abstained", "reason": "insufficient_evidence"}})
-    server.queue("POST", ANSWER, {"json": {"answer": "Friday [c1]", "status": "answered", "citations": [SOURCE]}})
+    server.queue("POST", ANSWER, {"json": {"answer": "Friday [f1]", "status": "answered", "citations": [SOURCE]}})
     abstained = invoke(server, "answer", question="x" * 5000, space="spc_team")
     assert abstained["status"] == "abstained" and abstained["citations"] == []
     request = json.loads(server.to("POST", ANSWER)[0].body)

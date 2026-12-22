@@ -39,8 +39,8 @@ afterEach(async () => {
   fixture = undefined
 })
 
-function post(opened: ApiKeyFixture, path: string, body: unknown): Promise<Response> {
-  return Promise.resolve(opened.appWithEnv(FILE_ENV).request(path, { method: "POST", headers: keyHeaders(admin.token), body: JSON.stringify(body) }))
+function post(opened: ApiKeyFixture, path: string, body: unknown, headers: Readonly<Record<string, string>> = {}): Promise<Response> {
+  return Promise.resolve(opened.appWithEnv(FILE_ENV).request(path, { method: "POST", headers: keyHeaders(admin.token, headers), body: JSON.stringify(body) }))
 }
 
 async function remember(opened: ApiKeyFixture, body: Readonly<Record<string, unknown>>): Promise<{ readonly id: string; readonly entry_id?: string }> {
@@ -78,6 +78,38 @@ test("a memory that applies comes unasked, by its cues; not for an unrelated tas
   const text = DeveloperContextResponseSchema.parse(await compact.json()).rendered?.text ?? ""
   expect(text).toContain("Memory for this task:")
   expect(text).toMatch(/\[t1\][^\n]*Severely allergic to peanuts/u)
+})
+
+test("with ids by source every memory is m<n>: one count through the view, the memories for the task and the items, also when the caller holds the view", async () => {
+  const opened = await start()
+  await remember(opened, { scope: "project", space_id: TREE_SPACE, kind: "preference", text: "Prefers window seats" })
+  await remember(opened, { scope: "account", kind: "fact", text: ALLERGY, applies_when: ["book a restaurant", "order food delivery"] })
+  await processUntilIdle(opened.engine)
+  const named = async (body: Readonly<Record<string, unknown>>): Promise<DeveloperContextResponse> => {
+    const response = await post(opened, CONTEXT, { task: DINNER, purpose: "task", ...body }, { prefer: "citations=source" })
+    expect(response.status, await response.clone().text()).toBe(200)
+    return DeveloperContextResponseSchema.parse(await response.json())
+  }
+  const first = await named({})
+  const view = first.memory_view?.sections.length ?? 0
+  expect(view).toBeGreaterThan(0)
+  expect(taskTexts(first)).toEqual([ALLERGY])
+  const line = `[m${String(view + 1)}]`
+  for (const render of ["compact", "text"]) {
+    const text = (await named({ render })).rendered?.text ?? ""
+    expect(text, render).not.toMatch(/\[[ct]\d+\]/u)
+    expect(text.split("\n").find((row) => row.includes(ALLERGY)), text).toContain(line)
+    expect(text.match(/\[m1\]/gu), text).toHaveLength(1)
+  }
+  // The caller holds the view, so its lines are not sent again; their numbers stay taken.
+  const held = await named({ have_memory_etag: first.memory_view_etag })
+  expect(held.memory_view).toBeUndefined()
+  expect(held.rendered?.text.split("\n").find((row) => row.includes(ALLERGY))).toContain(line)
+  const taken = view + taskTexts(held).length
+  for (const item of held.items.filter((candidate) => candidate.citation_id.startsWith("m"))) expect(Number(item.citation_id.slice(1))).toBeGreaterThan(taken)
+  // Feedback takes a memory line by the label the caller read.
+  const feedback = await post(opened, `/v2/retrieval/context/${held.pack_id}/feedback`, { used_citation_ids: ["m1", line.slice(1, -1)] })
+  expect(feedback.status, await feedback.clone().text()).toBeLessThan(300)
 })
 
 test("commitments are offered for the task; a memory already in the view is not given twice, sent now or held by the caller", async () => {

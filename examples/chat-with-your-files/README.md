@@ -24,7 +24,7 @@ conversation and one after a long answer. The answer endpoint takes the last ten
 | --- | --- |
 | `app/api/chat/route.ts` | `streamText({ model: mirabaseAnswerModel({ client, draft: "reasoning" }) })`, sent to the page with `toUIMessageStream({ sendSources: true })`: the draft streams as reasoning, the answer arrives as text when it is final. |
 | `app/api/files/route.ts` | Lists the Space (`mb.tree`), and adds an upload under `/uploads/` (`mb.files.write`; a second upload of the same name is a new version). |
-| `app/page.tsx` | `useChat` from `@ai-sdk/react`; renders `source-document` parts as `[cN] path @ version`. |
+| `app/page.tsx` | `useChat` from `@ai-sdk/react`; renders `source-document` parts as `[f1] path @ version`. |
 | `lib/mirabase.ts` | One Space for the app, named by `MIRABASE_SPACE_ID` (`mb.spaceFor`), so the demo stays out of your default Space. |
 | `scripts/seed.mjs` | Writes `handbook/*.md` to `/handbook/` once (`createOnly`). |
 

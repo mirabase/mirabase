@@ -353,7 +353,7 @@ chat-completions or messages response; pass `reply_text=lambda reply: ...` for a
   waits for them at exit, and `openai.mirabase.flush()` waits earlier (`background=False` stores before
   `create` returns). Errors go to `on_error(error, stage)`; without it, the first of each kind is a
   `RuntimeWarning`.
-- **Citation marks.** The context asks the model to cite sources as `[c1]`. The reply you get keeps them; the
+- **Citation marks.** The context asks the model to cite sources as `[f1]`. The reply you get keeps them; the
   stored copy does not.
 - **What has memory.** `chat.completions.create` and `messages.create`, streaming included, also on the
   clients `with_options()` and `copy()` return. These run **without memory**, and say so once through

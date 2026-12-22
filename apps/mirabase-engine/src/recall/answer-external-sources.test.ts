@@ -31,6 +31,11 @@ describe("labelExternalSources", () => {
     ])
   })
 
+  test("with labels by source, what is not stored is x1, x2, whatever the library evidence", () => {
+    expect(labelExternalSources({ title: WEB_SEARCH_CONTEXT_TITLE, text: WEB_TEXT }, 4, "source").map((source) => source.label)).toEqual(["x1", "x2"])
+    expect(labelExternalSources({ title: "某篇文章", text: "页面正文" }, 3, "source")).toMatchObject([{ label: "x1", kind: "page" }])
+  })
+
   test("any other ephemeral context such as the current page is one source with its original title", () => {
     expect(labelExternalSources({ title: "某篇文章", text: "页面正文" }, 3)).toEqual([
       { label: "c3", kind: "page", title: "某篇文章", text: "页面正文" },

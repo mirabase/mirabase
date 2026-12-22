@@ -1,4 +1,5 @@
 import { type AnswerStream, createAnswerStream } from "./answer-stream.js";
+import { preferSourceCitations } from "./citations.js";
 import { type ClientContext, type SpaceFilterOption, type SpaceOption, spaceOf, type SpaceAlias } from "./context.js";
 import { defined, requestOptions, spaceFilter } from "./context.js";
 import { MirabaseConfigError } from "./errors.js";
@@ -143,7 +144,7 @@ function splitRetrieval<T extends SpaceOption & RetrievalSpaceOptions>(
     signal,
     timeoutMs,
     maxRetries,
-    headers: { ...headers, "idempotency-key": key },
+    headers: { ...preferSourceCitations(headers), "idempotency-key": key },
     idempotencyKey,
     onResponse,
   });
@@ -194,7 +195,7 @@ export interface ContextResource {
    * sources were used and why.
    */
   (task: string, options?: ContextOptions): Promise<ContextResponse>;
-  /** Reports which citations of a pack were actually used. */
+  /** Reports which citations of a pack were actually used, by the `citation_id` the pack gave them. */
   feedback(packId: string, usedCitationIds: string[], options?: RequestOptions): Promise<void>;
 }
 
@@ -222,8 +223,9 @@ export interface AnswerOptions extends SpaceOption, RetrievalSpaceOptions, Omit<
 
 export interface AnswerResource {
   /**
-   * Answers a question from the evidence `context` would pick, citing it as `[cN]`; `citations` lists only what
-   * the answer cites. Needs `knowledge:answer`. Retried like a read: the call carries one `Idempotency-Key` on every
+   * Answers a question from the evidence `context` would pick, citing each source by its `citation_id`: `[f1]` a
+   * file passage, `[k1]` knowledge, `[m1]` a memory (`[c1]` from an older service). `citations` lists only what the
+   * answer cites. Needs `knowledge:answer`. Retried like a read: the call carries one `Idempotency-Key` on every
    * attempt (pass `idempotencyKey` to choose it), and the service does not charge a repeat of it again. When you run
    * your own model, `context` is usually what you want.
    */

@@ -7,6 +7,7 @@ import { TASK_KINDS } from "../../recall/context-router/planner.js"
 import { cloudInputString } from "../../requests/cloud-input-string.js"
 import { DeveloperRetrievalFilterSchema } from "../../entries/entry-metadata.js"
 import { RoutedContextFlagSchema } from "../../contracts/context-contract.js"
+import { CITATION_ID } from "../../contracts/citation-ids.js"
 import { isValidTimeZone } from "../../recall/answer-dates.js"
 import { OUTPUT_LANGUAGE_TAG, OUTPUT_LANGUAGE_TAG_MAX_CHARS } from "../../recall/answer-output-language.js"
 import { MemoryContextSectionSchema } from "../../contracts/memory-context-contract.js"
@@ -219,7 +220,8 @@ export function contextQueryFieldMistake(body: unknown): string | undefined {
   return "context takes `task` (search takes `query`): send the request text as \"task\""
 }
 
-const CitationId = z.string().regex(/^c[1-9][0-9]*$/u)
+/** Either form (`contracts/citation-ids.ts`): a stored answer and an old pack keep the form they were made in. */
+const CitationId = z.string().regex(CITATION_ID)
 const SELECTED_BY = new RegExp(`^(?:${SELECTION_REASONS.join("|")})(?::[1-9][0-9]?)?$`, "u")
 
 /** Same number as the CHECK on `context_pack_feedback`. */

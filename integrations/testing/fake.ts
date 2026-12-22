@@ -18,7 +18,7 @@ export const hit = (id: number, text: string, path = `/notes/${id}.md`) => ({
   title: path.split("/").at(-1) ?? path,
   text,
   score: 1 - id / 10,
-  citation_id: `c${id}`,
+  citation_id: `f${id}`,
   source_type: "file",
   path,
 });

@@ -376,8 +376,8 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
    "We ship the Quokka release on Monday."
      from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   We ship the Quokka release on Monday [c1].
-   [c1] /demo/launch.md @ ver_b1d0…
+   We ship the Quokka release on Monday [f1].
+   [f1] /demo/launch.md @ ver_b1d0…
 ```
 
 ステップ 4 では編集後の文が見つかり、新しいバージョン（`ver_b1d0…`）が引用されています。ステップ 5 と 6 は、モデルを接続した状態（`./scripts/setup-models.sh`）での出力です。ステップ 5 にはそのバージョンから抽出されたメモリが、それぞれ元になった文とともに一覧表示され、ステップ 6 の回答でも同じバージョンが引用されます。

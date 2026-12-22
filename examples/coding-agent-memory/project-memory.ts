@@ -31,6 +31,8 @@ export interface RecordedDecision {
 }
 
 export interface Citation {
+  /** The mark in the answer's text, without its brackets: `f1` a file passage, `k1` knowledge, `m1` a memory. */
+  readonly id: string;
   readonly path: string;
   readonly versionId: string;
   readonly title: string;
@@ -213,6 +215,7 @@ export class ProjectMemory {
     const answer: Answer = await this.client.answer(question, { purpose: "coding" });
     const meta = responseMeta(answer);
     const citations = answer.citations.map((citation) => ({
+      id: citation.citation_id,
       path: citation.path ?? citation.title,
       versionId: citation.version_id,
       title: citation.title,

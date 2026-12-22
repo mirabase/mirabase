@@ -9,8 +9,10 @@ import { highlight } from "./playground-model.ts"
  */
 export type MarkdownProps = {
   readonly text: string
-  /** 给了就把 `[cN]` 画成它返回的元素（回答里的引用号）；不给时引用号就是文字。 */
+  /** 给了就把 `[f1]` 画成它返回的元素（回答里的引用号）；不给时引用号就是文字。 */
   readonly renderCite?: (id: string, key: number) => ReactNode
+  /** 这次响应的引用号，只有它们会被画出来；还不知道时（流式）不给，形状对的都画。 */
+  readonly citeIds?: ReadonlySet<string> | undefined
   /** 文字里要标出来的词（命中原文的关键词高亮），代码里也标。 */
   readonly terms?: readonly string[]
   /** 回答还在流式到达：末尾没写完的结构先不画。 */
@@ -103,9 +105,9 @@ function blocks(nodes: readonly MdBlock[], render: Render): ReactNode[] {
 }
 
 /** 流式时每来一段文字都整段重解析一次：回答通常几 KB，词法分析是亚毫秒级；元素按位置做键，前面的段落不会重建。 */
-export const Markdown = memo(function Markdown({ text, renderCite, terms = [], streaming = false, className }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, renderCite, citeIds, terms = [], streaming = false, className }: MarkdownProps) {
   const source = streaming ? stableStreamingText(text) : text
-  const citations = renderCite !== undefined
-  const nodes = useMemo(() => parseMarkdown(source, { citations }), [source, citations])
+  const citations = renderCite === undefined ? undefined : citeIds ?? true
+  const nodes = useMemo(() => parseMarkdown(source, citations === undefined ? {} : { citations }), [source, citations])
   return <div className={className === undefined ? "md" : `md ${className}`}>{blocks(nodes, { cite: renderCite, terms })}</div>
 })

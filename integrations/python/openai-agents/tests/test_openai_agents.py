@@ -42,7 +42,7 @@ class ScriptedModel(Model):
 
 def test_an_agent_calls_mirabase_answer(server):
     mb = client_for(server)
-    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [c1]", [hit(1, "We ship on Friday.")])})
+    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [f1]", [hit(1, "We ship on Friday.")])})
     call = ResponseFunctionToolCall(
         id="fc_1",
         call_id="call_1",

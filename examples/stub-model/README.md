@@ -8,7 +8,7 @@ name, `./scripts/setup-models.sh --provider stand-in`, for the demo, the example
 files with it.
 
 - Mirabase answers (`POST /v2/retrieval/answer`): it quotes the evidence sentence that shares the most words with the
-  question, cited as `[cN]`. Citations, versions and streaming are real; the wording is not.
+  question, cited as `[f1]`. Citations, versions and streaming are real; the wording is not.
 - Chat with Mirabase context (the memory middleware): it quotes the best-matching sentence of the
   `<mirabase_context>` block, or says it has nothing yet.
 - Classification: a conversation is the user's own (`personal`), anything else is external material, so memories are

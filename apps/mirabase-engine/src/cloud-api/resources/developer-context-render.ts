@@ -1,4 +1,6 @@
-import { memoryCitationId, memorySourceOf, taskMemoryCitationId } from "../../recall/context-router/compact-render.js"
+import { withCitationExample } from "../../contracts/citation-ids.js"
+import type { SourceLabels } from "../../recall/context-router/citation-labels.js"
+import { memoryCitationId, memorySourceOf, taskMemoryLabel } from "../../recall/context-router/compact-render.js"
 import type { PackMetering } from "../../recall/context-router/assemble.js"
 import { annotateRelativeDates } from "../../recall/relative-dates.js"
 import { answerMasksSecrets, timeAnchorsEnabled } from "../../memory/capability-switches.js"
@@ -102,13 +104,14 @@ function memoryLines(heading: string, sections: readonly MemorySection[], label:
   ].join("\n")
 }
 
-export function renderContextText(pack: Pack): string {
+/** `labels`: given for a pack labelled by source (`citation-labels.ts`); its items already carry their new ids. */
+export function renderContextText(pack: Pack, labels?: SourceLabels): string {
   const memories = pack.memory_view?.sections ?? []
   const forTask = pack.memory_for_task?.sections ?? []
   const blocks = [
-    HEADER,
+    withCitationExample(HEADER, labels === undefined ? "sequence" : "source"),
     ...(memories.length === 0 ? [] : [memoryLines("## Memory", memories, memoryCitationId)]),
-    ...(forTask.length === 0 ? [] : [memoryLines("## Memory for this task", forTask, taskMemoryCitationId)]),
+    ...(forTask.length === 0 ? [] : [memoryLines("## Memory for this task", forTask, taskMemoryLabel(labels))]),
     ...(pack.items.length === 0 ? [] : [["## Sources", ...pack.items.map(source)].join("\n\n")]),
     ...(memories.length === 0 && forTask.length === 0 && pack.items.length === 0 ? ["Nothing relevant was found."] : []),
   ]

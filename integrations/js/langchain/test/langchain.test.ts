@@ -26,20 +26,20 @@ describe("MirabaseRetriever", () => {
     expect(docs.map((doc) => doc.pageContent)).toEqual(["We ship on Friday.", "Tina owns it."]);
     expect(docs[0]?.metadata).toMatchObject({
       source: "mirabase",
-      citation_id: "c1",
+      citation_id: "f1",
       entry_id: "ent_1",
       version_id: "ver_1",
       path: "/notes/1.md",
       space_id: "spc_default",
     });
-    expect(docs[0]?.id).toBe("ver_1#c1");
+    expect(docs[0]?.id).toBe("ver_1#f1");
     expect(json(server.to("POST", "/v2/retrieval/search")[0]!)).toEqual({ query: "when do we ship?", limit: 2, path: "/notes" });
   });
 
   test("context mode returns the pack's items", async () => {
     server.route("POST", "/v2/retrieval/context", { json: contextPack([hit(3, "Ada is vegetarian.")]) });
     const docs = await new MirabaseRetriever({ client, mode: "context", budgetTokens: 1000, spaces: "all" }).invoke("Ada");
-    expect(docs[0]?.metadata).toMatchObject({ citation_id: "c3", source_type: "knowledge" });
+    expect(docs[0]?.metadata).toMatchObject({ citation_id: "f3", source_type: "knowledge" });
     expect(json(server.to("POST", "/v2/retrieval/context")[0]!)).toEqual({ task: "Ada", budget_tokens: 1000 });
   });
 
@@ -265,12 +265,12 @@ test("no LangChain object shows the API key", () => {
 
 describe("createMirabaseTools", () => {
   test("tools return JSON for the model and the object as the artifact", async () => {
-    server.route("POST", "/v2/retrieval/answer", { json: answer("Friday [c1]", [hit(1, "We ship on Friday.")]) });
+    server.route("POST", "/v2/retrieval/answer", { json: answer("Friday [f1]", [hit(1, "We ship on Friday.")]) });
     const tools = createMirabaseTools({ client, readOnly: true });
     expect(tools.map((tool) => tool.name)).toEqual(["mirabase_search", "mirabase_answer", "mirabase_read_file", "mirabase_list_files"]);
     const answerTool = tools.find((tool) => tool.name === "mirabase_answer")!;
     const message = await answerTool.invoke({ type: "tool_call", id: "call_1", name: "mirabase_answer", args: { question: "When?" } });
-    expect(JSON.parse(message.content as string)).toMatchObject({ status: "answered", answer: "Friday [c1]" });
-    expect(message.artifact).toMatchObject({ citations: [{ citation_id: "c1", version_id: "ver_1" }] });
+    expect(JSON.parse(message.content as string)).toMatchObject({ status: "answered", answer: "Friday [f1]" });
+    expect(message.artifact).toMatchObject({ citations: [{ citation_id: "f1", version_id: "ver_1" }] });
   });
 });

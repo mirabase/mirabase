@@ -146,6 +146,7 @@ const item = (citation_id: string, source: string, selected_by: string, text: st
 test("each item is attributed to one layer by selected_by first, then source", () => {
   assert.equal(kindOf({ source: "knowledge", selected_by: "task" }), "file")
   assert.equal(kindOf({ source: "knowledge", selected_by: "knowledge" }), "fact")
+  assert.equal(kindOf({ source: "knowledge", selected_by: "knowledge_entity:1" }), "fact")
   assert.equal(kindOf({ source: "knowledge", selected_by: "computed_table" }), "table")
   assert.equal(kindOf({ source: "files", selected_by: "whole_table" }), "table")
   assert.equal(kindOf({ source: "memory", selected_by: "standing" }), "memory")

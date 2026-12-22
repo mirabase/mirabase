@@ -5,7 +5,6 @@ fields."""
 from __future__ import annotations
 
 import hashlib
-import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
@@ -169,23 +168,3 @@ class AnthropicMessages(Provider):
             return f"\n{piece}" if apart else piece
 
         return read
-
-
-# The spaces before a mark are removed with it ("Friday [c1]." becomes "Friday."); nothing else changes.
-# The spaces are matched from the start of a whitespace run (``(?<![ \t])``): otherwise a long run with no mark after it
-# is rescanned to its end from every position, which is quadratic.
-_MARKS = re.compile(r"(?<![ \t])[ \t]*(?<![\w\]])((?:\[\s*c\d+(?:\s*[,;]\s*c\d+)*\s*\])+)")
-_MARK_ID = re.compile(r"c\d+")
-
-
-def without_citation_marks(text: str, citation_ids: Sequence[str]) -> str:
-    """Remove the pack's citation marks (``[c1]``, ``[c1, c2]``) from text that is about to be stored.
-
-    The first line of the context asks the model to cite with ``[c1]``, so replies carry these marks. A mark means
-    something only within its pack: when the stored text is retrieved later, its ``[c1]`` would collide with the
-    ``[c1]`` of the new pack. Only marks that exist in this pack are removed, and one that directly follows a letter or
-    digit (``row[c1]``) is left alone."""
-    if not citation_ids:
-        return text
-    known = set(citation_ids)
-    return _MARKS.sub(lambda match: "" if all(mark in known for mark in _MARK_ID.findall(match.group(1))) else match.group(0), text)

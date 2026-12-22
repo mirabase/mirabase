@@ -335,16 +335,17 @@ export function mergeHitExplains(parts: readonly HitExplain[]): HitExplain | und
 
 /**
  * Maps each sentence of the answer to its citations. A sentence ends at `。！？!?；;` or a line break; an ASCII period must
- * be followed by whitespace, the end or a citation mark, so "3.5" is not split. A `[cN]` right after the end
- * punctuation belongs to that sentence. `Intl.Segmenter` is not used: it breaks after `[`.
+ * be followed by whitespace, the end or a citation mark, so "3.5" is not split. A label right after the end
+ * punctuation belongs to that sentence. Only the labels in `known` count: `rows[f1]` in code is text. `Intl.Segmenter` is
+ * not used: it breaks after `[`.
  */
-export function answerSentences(answer: string): readonly { readonly text: string; readonly citation_ids: readonly string[] }[] {
+export function answerSentences(answer: string, known: ReadonlySet<string>): readonly { readonly text: string; readonly citation_ids: readonly string[] }[] {
   const sentences: { text: string; citation_ids: string[] }[] = []
   let start = 0
   const push = (end: number): void => {
     const text = answer.slice(start, end).trim()
     start = end
-    if (text !== "") sentences.push({ text, citation_ids: citationIdsIn(text) })
+    if (text !== "") sentences.push({ text, citation_ids: citationIdsIn(text).filter((id) => known.has(id)) })
   }
   for (let index = 0; index < answer.length; index += 1) {
     const char = answer[index]!
@@ -352,8 +353,8 @@ export function answerSentences(answer: string): readonly { readonly text: strin
     const terminal = "。！？!?；;".includes(char) || (char === "." && /^(?:\s|\[|$)/u.test(answer.slice(index + 1, index + 2)))
     if (!terminal) continue
     // Consumes citation marks after the sentence end (spaces allowed in between).
-    const trailing = /^(?:\s*\[c[1-9]\d*\])+/u.exec(answer.slice(index + 1))
-    const end = index + 1 + (trailing?.[0].length ?? 0)
+    let end = index + 1
+    for (let mark = LEADING_MARK.exec(answer.slice(end)); mark !== null && known.has(mark[1]!); mark = LEADING_MARK.exec(answer.slice(end))) end += mark[0].length
     push(end)
     index = end - 1
   }
@@ -361,6 +362,8 @@ export function answerSentences(answer: string): readonly { readonly text: strin
   return sentences
 }
 
+const LEADING_MARK = /^\s*\[([a-z][1-9]\d*)\]/u
+
 function citationIdsIn(text: string): string[] {
-  return [...new Set([...text.matchAll(/\[(c[1-9]\d*)\]/gu)].map((match) => match[1]!))]
+  return [...new Set([...text.matchAll(/\[([a-z][1-9]\d*)\]/gu)].map((match) => match[1]!))]
 }

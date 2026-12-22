@@ -1414,7 +1414,7 @@ th.num .th-sort { flex-direction: row-reverse; }
 .kn-tag-quiet { background: transparent; border: 1px solid var(--line-strong); color: var(--muted); }
 .kn-tag-warn { background: var(--danger-wash); color: var(--danger); }
 .kn-tag-current { background: var(--ink); color: var(--bg); }
-/* A tag that quotes a citation id (`[c1]`) keeps its case. */
+/* A tag that quotes a citation id (`[f1]`) keeps its case. */
 .kn-tag-case { text-transform: none; }
 
 /* The Files page's status filter (moved there from the old knowledge wall): laid out like the type chips. */

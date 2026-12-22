@@ -41,6 +41,9 @@ export type StreamHandlers = {
   readonly onReplace: () => void
 }
 
+/** 要按来源写的引用号：`f1` 文件、`k1` 知识、`m1` 记忆。不认识这个头的旧服务照旧回 `c1`。 */
+export const SOURCE_CITATIONS = { prefer: "citations=source" } as const
+
 /**
  * 发一次检索。`stream` 的回答按事件读：`start`、`delta`、`replace`，最后一帧 `final` 就是完整的回答，`error` 抛成 `ApiError`。
  * 带 Key 时 `credentials: "omit"`：不需要会话，也不让 Cookie 跟着走。
@@ -67,6 +70,7 @@ export async function runRetrieval(
       headers: {
         ...(options.key === undefined ? {} : { authorization: `Bearer ${options.key}` }),
         "content-type": "application/json",
+        ...SOURCE_CITATIONS,
         ...(options.stream === undefined ? {} : { accept: "text/event-stream" }),
       },
       body: JSON.stringify(body),

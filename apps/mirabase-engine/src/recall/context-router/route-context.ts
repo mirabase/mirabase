@@ -4,6 +4,7 @@ import { createHash } from "node:crypto"
 import { resolveRecallPolicy, type RecallPolicy } from "@mirabase/retrieval-policy"
 
 import { AGENT_ROLE, type AuthContext } from "../../access/auth/model.js"
+import type { CitationForm } from "../../contracts/citation-ids.js"
 import type { MemoryContextResponse, MemoryContextSection } from "../../contracts/memory-context-contract.js"
 import { embedQueryShared, QUERY_EMBED_SLOW, queryEmbeddingPartition, queryEmbedWaitMs, withinQueryEmbedWait } from "../query-embedding-cache.js"
 import { buildCloudRetrievalFilter, collectCloudCandidates } from "../retrieval-candidates.js"
@@ -52,6 +53,7 @@ import type { CandidateFilter } from "../recall-scope.js"
 import type { ContextReadSelection } from "../context-scope.js"
 import type { ChunkHit } from "../chunk-hit.js"
 import { assembleContextPack, type AssembleInput, type ComputedTableOption, type MemoryViewInput, type PackMetering, type RoutedContext, type RoutedFactMemory, type RoutedItem, type WholeSheetOption } from "./assemble.js"
+import { labelledBySource, type SourceLabelled } from "./citation-labels.js"
 import { contextTierDeadlineMs, CONTEXT_SOURCES, planContext, type ContextPlan, type ContextPlanInput } from "./plan.js"
 import { showsHit, uncoveredNeeds, type CoverageNeed } from "./coverage.js"
 import { contextEntryShareLiftEnabled } from "./entry-share-lift.js"
@@ -166,6 +168,13 @@ export type ContextRouteRequest = Pick<ContextPlanInput, "task" | "purpose" | "w
    */
   readonly entityRoute?: { readonly includeUnverified: boolean; readonly config: ContextEntityRouteConfig }
   /**
+   * `source`: the finished pack's items are labelled by where they come from (`citation-labels.ts`). When omitted, the
+   * ids are `c1`, `c2`, ... as before.
+   */
+  readonly citations?: CitationForm
+  /** With `citations: "source"`: text the reader sees with the pack besides the task. No item gets a label it contains. */
+  readonly readWith?: readonly string[]
+  /**
    * Only `POST /v2/retrieval/context` passes `true`: the rerank calls of each round share the context rerank budget
    * (`contextRerankBudgetMs`, twice as long at `deep`), after which the whole-task pass keeps the fused order and the
    * pack reports `partial`. `answer` waits for the reranker: the model call dominates its time, and its evidence needs the
@@ -182,6 +191,8 @@ export type ContextRouteResult = {
   readonly plan: ContextPlan
   readonly packId: string
   readonly context: RoutedContext
+  /** Present only when the request asked for `citations: "source"`: what renderers and the trace need besides the items. */
+  readonly labelled?: Omit<SourceLabelled<RoutedItem>, "items">
   /** Checks once more that these still exist, with the same authorization; there is no second path. */
   readonly finalCheck: () => Promise<void>
   /**
@@ -623,6 +634,7 @@ const COVERAGE_MIN_TIME_LEFT = 0.5
 /** Maximum hits merged from the fill pass of one unsupported need. */
 const COVERAGE_HITS_PER_GAP = 2
 
+/** Routes one request. The labels of the items are chosen here, on the finished pack, and nowhere before. */
 export async function routeContext(
   engine: Engine,
   auth: AuthContext,
@@ -631,6 +643,34 @@ export async function routeContext(
   traceId: string,
   signal?: AbortSignal,
 ): Promise<ContextRouteResult> {
+  const { viewLines, ...result } = await routePack(engine, auth, request, allowedSpaces, traceId, signal)
+  if (request.citations !== "source") return result
+  const { context, servedFactIds, explainItems } = result
+  // The caller holds the view in this pack, or (the etag was sent without the view) in an earlier one.
+  const held = context.memory_view?.sections.length ?? (context.memory_view_etag === undefined ? 0 : viewLines)
+  const { items, ...labelled } = labelledBySource(context.items, held, context.memory_for_task?.sections.length ?? 0, [
+    request.task, JSON.stringify([context.memory_view?.sections, context.memory_for_task?.sections]), ...(request.readWith ?? []),
+  ])
+  // The matchers find an item the hooks changed by the id it had inside the pack.
+  const asPacked = <T extends object>(list: readonly T[]): readonly T[] => list.map((item) => {
+    const id = "citation_id" in item && typeof item.citation_id === "string" ? labelled.sequenceIds.get(item.citation_id) : undefined
+    return id === undefined ? item : { ...item, citation_id: id }
+  })
+  return {
+    ...result, labelled, context: { ...context, items },
+    servedFactIds: (list) => servedFactIds(asPacked(list)),
+    ...(explainItems === undefined ? {} : { explainItems: (list) => explainItems(asPacked(list)) }),
+  }
+}
+
+async function routePack(
+  engine: Engine,
+  auth: AuthContext,
+  request: ContextRouteRequest,
+  allowedSpaces: readonly string[],
+  traceId: string,
+  signal?: AbortSignal,
+): Promise<RoutedPack> {
   const startedAt = Date.now()
   const agentRef = agentMemoryRef(auth)
   const capabilities = { agentCaller: auth.roles.includes(AGENT_ROLE) && agentRef !== undefined }
@@ -1332,7 +1372,7 @@ async function finishContextPack(input: {
   const packed = (packPlan: ContextPlan): FinishedPack => {
     const context = assembleContextPack({ ...assembleInput, plan: { ...packPlan, compactView: request.compactView } })
     return {
-      plan: packPlan, packId: traceId, context,
+      plan: packPlan, packId: traceId, context, viewLines: memoryView?.sections.length ?? 0,
       finalCheck: () => confirmStillAuthorized({
         engine, auth, request, allowedSpaces, filter, authority, boundary, refs, context, fresh, memoryView, plan: packPlan,
         entitySources: entitySourcesOf(context.items, entities),
@@ -1433,8 +1473,10 @@ function withoutMaskedKnowledge(before: readonly RoutedItem[], masked: readonly 
   })
 }
 
+/** `viewLines`: sections of the memory view the caller has, sent or not (`MemoryViewInput`). */
+type RoutedPack = ContextRouteResult & { readonly viewLines: number }
 /** A finished pack, plus a function that packs the same input again with additional rules. */
-type FinishedPack = ContextRouteResult & { readonly repack: (rules: readonly string[]) => FinishedPack }
+type FinishedPack = RoutedPack & { readonly repack: (rules: readonly string[]) => FinishedPack }
 
 /**
  * Writing the trace is the last asynchronous window (same reason as in `recall-routes.ts`). Nothing is packed again

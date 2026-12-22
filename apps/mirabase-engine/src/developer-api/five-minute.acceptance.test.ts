@@ -147,7 +147,7 @@ describe("five minutes", () => {
     await processUntilIdle(fixture.engine)
     // By default the tool's text is the pack laid out for the model, ending with its pack_id.
     const text = (await callText("mira.context", { task: NEEDLE }))
-    expect(text).toContain(`[c1] ${FILE}`)
+    expect(text).toContain(`[f1] ${FILE}`)
     expect(text).toContain(NEEDLE)
     expect(text).toMatch(/\npack_id: trc_[0-9a-f]+(?:\n|$)/u)
     // `render: "json"` returns the JSON response as the text, for a caller that reads the fields.

@@ -112,7 +112,7 @@ starter commands):
 
 ```bash
 curl -sS -X POST "$MIRABASE_API_URL/v2/retrieval/context" \
-  -H "Authorization: Bearer $AGENT_KEY" -H "content-type: application/json" \
+  -H "Authorization: Bearer $AGENT_KEY" -H "content-type: application/json" -H "prefer: citations=source" \
   -d '{"task":"When do we ship the Quokka release?","space_ids":["ext:starter-demo"],"tier":"fast","render":"json"}' \
   | jq '{pack_id, items: [.items[] | {path, version_id, citation_id, text}]}'
 ```
@@ -124,7 +124,7 @@ Read `items[]` and find the item whose `path` is `/demo/launch.md` and whose `te
 {
   "path": "/demo/launch.md",
   "version_id": "<the version from step 2>",
-  "citation_id": "c1",
+  "citation_id": "f1",
   "text": "... We ship the Quokka release on Monday. ..."
 }
 ```

@@ -264,7 +264,7 @@ describe("lean toolset", () => {
     expect(items.length).toBeGreaterThan(0)
     const zebra = items.find((item) => item["path"] === "/notes/zebra.md")
     expect(zebra?.["uri"]).toMatch(/^mirabase:\/\/entries\/[^?]+\?version=/u)
-    expect(found.content[0]?.text).toContain("[c1]")
+    expect(found.content[0]?.text).toContain("[f1]")
     expect(found.content[0]?.text).toContain("/notes/zebra.md")
 
     const spaces = await ok("mira_list_spaces", {})

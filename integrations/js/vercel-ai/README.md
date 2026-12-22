@@ -77,7 +77,7 @@ model](../../../docs/security-model.md)).
 
 The memory middleware follows the SDK's `wrapOpenAI` rules: a failed or slow read (`recallTimeoutMs`, 3 s) never
 fails the call, and three failures in a row pause reading for 30 s; every `<` in stored content is escaped so it
-cannot close the context block; the stored reply has the pack's `[cN]` marks removed; `redactSecrets` is on by
+cannot close the context block; the stored reply has the pack's citation marks (`[f1]`) removed; `redactSecrets` is on by
 default. Errors go to `onError(error, stage)`. A user message longer than the 1,000 characters a context task takes is
 cut to its end for the read, and stored whole.
 

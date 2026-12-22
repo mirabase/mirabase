@@ -319,7 +319,7 @@ object; pass `{ replyText: (reply) => ... }` for another shape.
 - **It never fails your model call.** Recall waits at most `recallTimeoutMs` (3 seconds) before the model call goes ahead without context, and after three
   failed reads in a row for 30 seconds. Errors go to `onError(error, stage)`; without it, the first of each
   kind is written with `console.warn`.
-- **Citation marks.** The context asks the model to cite sources as `[c1]`. The reply you get keeps them; the
+- **Citation marks.** The context asks the model to cite sources as `[f1]`. The reply you get keeps them; the
   stored copy does not.
 - **What has memory.** `chat.completions.create` and `messages.create`, streaming included, also on the
   clients `withOptions()` returns. These run **without memory**, and say so once through `onError` (stage

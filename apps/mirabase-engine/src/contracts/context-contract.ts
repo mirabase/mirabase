@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { EvidenceLocatorSchema } from "@mirabase/evidence"
+import { CITATION_ID } from "./citation-ids.js"
 import { cloudInputString } from "./cloud-input-string.js"
 
 const Id = cloudInputString(256, "trim", "nonempty")
@@ -20,7 +21,7 @@ export type ContextRequest = z.infer<typeof ContextRequestSchema>
 export const ContextFlagSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stale") }).strict(),
   z.object({ type: z.literal("superseded") }).strict(),
-  z.object({ type: z.literal("conflict"), citation_id: z.string().regex(/^c[1-9][0-9]*$/u) }).strict(),
+  z.object({ type: z.literal("conflict"), citation_id: z.string().regex(CITATION_ID) }).strict(),
   z.object({ type: z.literal("agent_written"), grant_id: Id }).strict(),
 ])
 export type ContextFlag = z.infer<typeof ContextFlagSchema>

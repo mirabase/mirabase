@@ -38,6 +38,7 @@ describe("abstain protocol: single source of truth", () => {
 
   test("an answer abstains only when nothing but the abstain sentence, punctuation and citation markers remains", () => {
     expect(isAbstainAnswer(`${ABSTAIN_ANSWER}[1]`)).toBe(true)
+    for (const mark of ["[c1]", "[f1]", "[k2]", "[m3]", "[x1]"]) expect(isAbstainAnswer(`${ABSTAIN_ANSWER}${mark}`), mark).toBe(true)
     expect(isAbstainAnswer(`\n${ABSTAIN_ANSWER}\n`)).toBe(true)
   })
 

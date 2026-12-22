@@ -12,7 +12,8 @@ import {
   wrapAnthropic,
   wrapOpenAI,
 } from "./index.js";
-import { lastCodePoints, withoutCitationMarks } from "./llm-providers.js";
+import { withoutCitationMarks } from "./citations.js";
+import { lastCodePoints } from "./llm-providers.js";
 
 // The real `openai` and `@anthropic-ai/sdk` are not dependencies of this repository: `SdkStream` imitates the `Stream`
 // of both SDKs (event source in the own property `iterator`, private fields in the class, quiet end after abort).

@@ -122,6 +122,10 @@ func TestAssets(t *testing.T) {
 			t.Errorf("app.js contains %q: library text must only reach the page as text nodes, and nothing is kept in globals or storage", banned)
 		}
 	}
+	// Every retrieval the page makes goes through retrieve(), which asks for citation ids that name their source.
+	if calls := strings.Count(script, "/v2/retrieval/"); calls != 1 || !strings.Contains(script, `"POST", { Prefer: "citations=source" })`) {
+		t.Errorf("app.js names /v2/retrieval/ %d times: the page must ask for citations=source on each search, context and answer", calls)
+	}
 	for _, path := range []string{"/assets/", "/assets/index.html", "/assets/nope.js", "/favicon.ico"} {
 		if rec := request(srv, http.MethodGet, path, "", nil); rec.Code == http.StatusOK {
 			t.Errorf("GET %s = 200, want it refused", path)

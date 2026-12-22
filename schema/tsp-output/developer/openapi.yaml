@@ -998,7 +998,7 @@ paths:
               - partial
         - name: mira.context
           title: Build task context
-          description: "Builds token-budgeted context to answer from stored material that is from before this conversation. Lists memories under Memory:, passages as [c1] with path or entry_id (a Fact: line under a passage is the statement extracted from it), and pack_id for mira.context.feedback."
+          description: "Builds token-budgeted context to answer from stored material that is from before this conversation. Lists memories [m1], passages [f1], knowledge [k1] with path or entry_id (a Fact: line is the statement drawn from it), and pack_id for mira.context.feedback."
           annotations:
             title: Build task context
             readOnlyHint: true
@@ -1120,8 +1120,8 @@ paths:
                 type: array
                 items:
                   type: string
-                  pattern: ^c[1-9][0-9]*$
-                description: Used citation ids from pack, e.g. c1.
+                  pattern: ^[cfkmx][1-9][0-9]*$
+                description: Used citation ids from pack, e.g. f1.
             required:
               - pack_id
               - used_citation_ids
@@ -1466,7 +1466,7 @@ paths:
             additionalProperties: false
         - name: mira.answer
           title: Answer with citations
-          description: "Answers from stored content with [c1]-style citations when the user wants a finished answer; to answer yourself, use mira.context. status abstained means nothing stored answers it: say so. Takes several seconds."
+          description: "Answers from stored content with [f1]-style citations when the user wants a finished answer; to answer yourself, use mira.context. status abstained means nothing stored answers it: say so. Takes several seconds."
           annotations:
             title: Answer with citations
             readOnlyHint: true
@@ -19678,10 +19678,11 @@ paths:
     post:
       operationId: Retrieval_answer
       summary: Answer with citations
-      description: "Answer a question from the evidence `context` would pick, citing it as `[cN]`. Needs `knowledge:read` and `knowledge:answer`. The model is told when each passage was written and, when known, the date its content is from (`occurred_at`, else `stated_date`); for a question about the present state (\"now\", \"currently\", or the same in Chinese), passages on the same topic are ordered newest first. With `stream: true`, the 200 response is `text/event-stream`: `x-mirabase-sse-events` on this operation names the model of each event's `data`, and `stream` on the request describes the order. A generated client keeps the JSON type for the call without `stream`. Up to `answer_concurrency` answers (at `GET /v2/limits`, 3 by default) run at a time per principal, across all of its keys; another waits up to 10 seconds, then returns 429 `rate_limited` with `limit: \"concurrency\"`. 502 `model_failed` and 503 `answer_unavailable` are worth retrying later. 503 `answer_not_configured` means this deployment has no answer model, so a retry does not help: build the context and run your own model."
+      description: "Answer a question from the evidence `context` would pick, citing it by id, as `[f1]`. Needs `knowledge:read` and `knowledge:answer`. The model is told when each passage was written and, when known, the date its content is from (`occurred_at`, else `stated_date`); for a question about the present state (\"now\", \"currently\", or the same in Chinese), passages on the same topic are ordered newest first. With `stream: true`, the 200 response is `text/event-stream`: `x-mirabase-sse-events` on this operation names the model of each event's `data`, and `stream` on the request describes the order. A generated client keeps the JSON type for the call without `stream`. Up to `answer_concurrency` answers (at `GET /v2/limits`, 3 by default) run at a time per principal, across all of its keys; another waits up to 10 seconds, then returns 429 `rate_limited` with `limit: \"concurrency\"`. 502 `model_failed` and 503 `answer_unavailable` are worth retrying later. 503 `answer_not_configured` means this deployment has no answer model, so a retry does not help: build the context and run your own model."
       parameters:
         - $ref: "#/components/parameters/DevRequestHeaders.requestId"
         - $ref: "#/components/parameters/DevRequestHeaders.contractVersion"
+        - $ref: "#/components/parameters/DevPreferCitationsHeader"
         - $ref: "#/components/parameters/DevBillableReadHeaders.idempotencyKey"
       responses:
         "200":
@@ -19749,6 +19750,21 @@ paths:
                 With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
                 `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
                 `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
+            Preference-Applied:
+              required: false
+              description: "`citations=source` or `citations=sequence` when the request asked for that form and got it."
+              schema:
+                type: string
+            Deprecation:
+              required: false
+              description: "On a response with `c1`, `c2`, ... ids: when that form was deprecated, as `@` and a Unix time (RFC 9745)."
+              schema:
+                type: string
+            Sunset:
+              required: false
+              description: "On a response with `c1`, `c2`, ... ids: the form is answered at least until this HTTP date (RFC 8594)."
               schema:
                 type: string
           content:
@@ -19915,6 +19931,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/DevRequestHeaders.requestId"
         - $ref: "#/components/parameters/DevRequestHeaders.contractVersion"
+        - $ref: "#/components/parameters/DevPreferCitationsHeader"
         - $ref: "#/components/parameters/DevBillableReadHeaders.idempotencyKey"
       responses:
         "200":
@@ -19982,6 +19999,21 @@ paths:
                 With `as_of`, when the deployment runs the `2026-12` contract of reads at a moment: what each layer did, as
                 `layer=mode` pairs joined by `;` in a fixed order (`files=replay`, `passages=filter;memories=filter`). See
                 `DevAsOfMode`. Only on successful responses.
+              schema:
+                type: string
+            Preference-Applied:
+              required: false
+              description: "`citations=source` or `citations=sequence` when the request asked for that form and got it."
+              schema:
+                type: string
+            Deprecation:
+              required: false
+              description: "On a response with `c1`, `c2`, ... ids: when that form was deprecated, as `@` and a Unix time (RFC 9745)."
+              schema:
+                type: string
+            Sunset:
+              required: false
+              description: "On a response with `c1`, `c2`, ... ids: the form is answered at least until this HTTP date (RFC 8594)."
               schema:
                 type: string
           content:
@@ -20320,6 +20352,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/DevRequestHeaders.requestId"
         - $ref: "#/components/parameters/DevRequestHeaders.contractVersion"
+        - $ref: "#/components/parameters/DevPreferCitationsHeader"
         - $ref: "#/components/parameters/DevBillableReadHeaders.idempotencyKey"
       responses:
         "200":
@@ -20389,6 +20422,21 @@ paths:
                 `DevAsOfMode`. Only on successful responses.
               schema:
                 type: string
+            Preference-Applied:
+              required: false
+              description: "`citations=source` or `citations=sequence` when the request asked for that form and got it."
+              schema:
+                type: string
+            Deprecation:
+              required: false
+              description: "On a response with `c1`, `c2`, ... ids: when that form was deprecated, as `@` and a Unix time (RFC 9745)."
+              schema:
+                type: string
+            Sunset:
+              required: false
+              description: "On a response with `c1`, `c2`, ... ids: the form is answered at least until this HTTP date (RFC 8594)."
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -20404,7 +20452,7 @@ paths:
                         title: launch.md
                         text: The launch is on March 14. Tina owns the checklist.
                         score: 0.82
-                        citation_id: c1
+                        citation_id: f1
                         source_type: file
                         path: /notes/launch.md
                         modified_at: 2026-11-17T08:02:00Z
@@ -31164,6 +31212,7 @@ paths:
           explode: false
         - $ref: "#/components/parameters/DevRequestHeaders.requestId"
         - $ref: "#/components/parameters/DevRequestHeaders.contractVersion"
+        - $ref: "#/components/parameters/DevPreferCitationsHeader"
         - $ref: "#/components/parameters/DevBillableReadHeaders.idempotencyKey"
       responses:
         "200":
@@ -31215,6 +31264,21 @@ paths:
               schema:
                 type: integer
                 format: int64
+            Preference-Applied:
+              required: false
+              description: "`citations=source` or `citations=sequence` when the request asked for that form and got it."
+              schema:
+                type: string
+            Deprecation:
+              required: false
+              description: "On a response with `c1`, `c2`, ... ids: when that form was deprecated, as `@` and a Unix time (RFC 9745)."
+              schema:
+                type: string
+            Sunset:
+              required: false
+              description: "On a response with `c1`, `c2`, ... ids: the form is answered at least until this HTTP date (RFC 8594)."
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -39389,6 +39453,23 @@ components:
         ignored.
       schema:
         type: string
+    DevPreferCitationsHeader:
+      name: Prefer
+      in: header
+      required: false
+      description: |-
+        `citations=source`: write citation ids by source. The letter says what an item is and each letter counts from 1
+        in the order of the response: `f1` a passage of something stored (a file, note, saved page, conversation, table,
+        recent change or skill), `k1` knowledge extracted from it (a fact or an entity), `m1` a memory. `x1` is reserved
+        for material that is not stored. In a rendered context pack the lines of `memory_view` and then of
+        `memory_for_task` take the first `m` numbers, so a memory item may start at `m3`. A number is also left out when
+        the stored text, the question or the history says that label in brackets itself, as the unit `[m2]` does, so an
+        item's label stands for that item only; the memory lines keep the number of their position.
+        `citations=sequence`: `c1`, `c2`, ... whatever the source; deprecated, and the default until 0.13.0. Read ids
+        from the response instead of building them. Servers before 0.12.0 ignore this preference and answer `c1`. Other
+        preferences are ignored.
+      schema:
+        type: string
     DevPreferMergeHeader:
       name: Prefer
       in: header
@@ -39736,7 +39817,10 @@ components:
           description: "`answered`, or `abstained` when the evidence did not support an answer."
         answer:
           type: string
-          description: Empty when abstained. Cites evidence as `[cN]`.
+          description: |-
+            Empty when abstained. Cites evidence by its id in brackets, as `[f1]`. With `Prefer: citations=source`, every
+            `[f1]`, `[k1]` or `[m1]` in it outside code is one of `citations`: such a label quoted from stored text is
+            written in parentheses, as `(m2)`.
         reason:
           $ref: "#/components/schemas/DevAnswerAbstainReason"
           description: Present when abstained.
@@ -39781,9 +39865,9 @@ components:
             The same figures as the `Mirabase-Tokens-*` response headers. On a streamed answer, in the `final` event.
       examples:
         - status: answered
-          answer: Version 2.4 launches on Friday 21 November [c1].
+          answer: Version 2.4 launches on Friday 21 November [f1].
           citations:
-            - citation_id: c1
+            - citation_id: f1
               entry_id: ent_01JD2M8Z4K
               version_id: ver_01JD2M8Z4M
               space_id: col_01JD2M7QK3
@@ -39833,7 +39917,7 @@ components:
       properties:
         citation_id:
           type: string
-          description: Appears as `[cN]` in `answer`.
+          description: Appears in `answer` in brackets, as `[f1]`.
         entry_id:
           $ref: "#/components/schemas/DevId"
           description: The Entry the passage is from.
@@ -40149,7 +40233,7 @@ components:
       properties:
         text:
           type: string
-          description: One sentence of `answer`, with its `[cN]` marks.
+          description: One sentence of `answer`, with its citation marks.
         citation_ids:
           type: array
           items:
@@ -41612,7 +41696,8 @@ components:
           maxItems: 256
           description: |-
             `citation_id`s from the pack that you actually used. References only, no content. Reports add up: repeating one,
-            or reporting in several calls, is safe.
+            or reporting in several calls, is safe. An item of a pack labelled by source is also accepted under the `c<n>`
+            its position would have given it, and the labels of the pack's memory lines are accepted.
     DevContextFlag:
       type: object
       required:
@@ -41675,7 +41760,7 @@ components:
           description: "A passage. For `skills`, the one-line description: read the body at `path`."
         citation_id:
           type: string
-          description: Identifies this item within the pack, such as `c1`. Report the items you used by it in `feedback`.
+          description: "Identifies this item within the pack, such as `f1`, or `c1` without `Prefer: citations=source`. Report the items you used by it in `feedback`."
         source:
           $ref: "#/components/schemas/DevContextSource"
         path:
@@ -41763,7 +41848,7 @@ components:
           description: |-
             Only when the task asks about the present state ("now", "currently", "still"): the `citation_id` of the newest
             dated item on the same topic, which states a different value than this one. This item may be out of date; the
-            compact text says "older than [cN]", or "differs from newer [cN]" when this item has no date of its own.
+            compact text says "older than" or "differs from newer" and its id, the latter when this item has no date of its own.
         explain:
           $ref: "#/components/schemas/DevHitExplain"
           description: Only when the request set `explain`. Not counted in `tokens_used`.
@@ -41800,7 +41885,7 @@ components:
           type: string
           description: |-
             A first line that says this is reference material, then the memory view (when the pack has one) and
-            every item under its `[cN]` id with where it came from, its times, and what to watch for (an older
+            every item under its id in brackets, with where it came from, its times, and what to watch for (an older
             version, a value that was replaced). Same pack, same text, byte for byte. Nothing is added or left out.
         tokens:
           type: integer
@@ -47652,6 +47737,7 @@ components:
           type: string
         citation_id:
           type: string
+          description: The id of the hit, as in `POST /v2/retrieval/search`.
       description: "A passage a search by meaning found that carries no fact or table: only with `query`."
     DevKnowledgeRelatedSource:
       type: object
@@ -50932,7 +51018,9 @@ components:
           description: Comparable inside one response only.
         citation_id:
           type: string
-          description: "`c1`, `c2`, ... in the order of this response."
+          description: |-
+            `f1`, `f2`, ... for passages and `m1`, `m2`, ... for memories, in the order of this response, with
+            `Prefer: citations=source`; otherwise `c1`, `c2`, ...
         source_type:
           type: string
           description: "What kind of source it is: `file`, `note`, `web`, `agent-conversation`, or a memory type."
@@ -51265,7 +51353,7 @@ components:
               title: plan.md
               text: The launch of version 2.4 moved to Friday 21 November.
               score: 0.82
-              citation_id: c1
+              citation_id: f1
               source_type: file
               path: /notes/plan.md
               modified_at: 2026-11-17T08:02:00Z

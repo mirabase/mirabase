@@ -14,7 +14,7 @@ afterEach(async () => {
   await server.stop();
 });
 
-const final = answer("We ship on Friday [c1].", [hit(1, "We ship on Friday.", "/notes/plan.md")]);
+const final = answer("We ship on Friday [f1].", [hit(1, "We ship on Friday.", "/notes/plan.md")]);
 const sse = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 
 test("generateText answers the last user message, with history, and returns the citations as sources", async () => {
@@ -27,10 +27,10 @@ test("generateText answers the last user message, with history, and returns the 
       { role: "user", content: "When do we ship?" },
     ],
   });
-  expect(result.text).toBe("We ship on Friday [c1].");
+  expect(result.text).toBe("We ship on Friday [f1].");
   expect(result.sources[0]).toMatchObject({
     sourceType: "document",
-    id: "c1",
+    id: "f1",
     title: "/notes/plan.md",
     mediaType: "text/markdown",
     providerMetadata: { mirabase: { version_id: "ver_1", entry_id: "ent_1", path: "/notes/plan.md" } },
@@ -50,13 +50,13 @@ const streamed = (...events: string[]) => ({ headers: { "content-type": "text/ev
 const START = sse("start", { request_id: "req_1", pack_id: "trc_pack", evidence_count: 1 });
 
 test("streamText gives the final answer as the text and ends with the sources", async () => {
-  server.route("POST", "/v2/retrieval/answer", streamed(START, sse("delta", { text: "We ship " }), sse("delta", { text: "on Friday [c1]." }), sse("final", final)));
+  server.route("POST", "/v2/retrieval/answer", streamed(START, sse("delta", { text: "We ship " }), sse("delta", { text: "on Friday [f1]." }), sse("final", final)));
   const result = streamText({ model: mirabaseAnswerModel({ client }), prompt: "When do we ship?" });
   const deltas: string[] = [];
   for await (const delta of result.textStream) deltas.push(delta);
-  expect(deltas.join("")).toBe("We ship on Friday [c1].");
+  expect(deltas.join("")).toBe("We ship on Friday [f1].");
   expect(await result.reasoningText).toBeUndefined();
-  expect((await result.sources).map((source) => source.id)).toEqual(["c1"]);
+  expect((await result.sources).map((source) => source.id)).toEqual(["f1"]);
   expect(json(server.to("POST", "/v2/retrieval/answer")[0]!)).toMatchObject({ question: "When do we ship?", stream: true });
 });
 
@@ -77,13 +77,13 @@ test("a draft the service withdraws never reaches the text", async () => {
 });
 
 test('draft: "reasoning" streams the draft as reasoning while it is written, then the answer as text', async () => {
-  server.route("POST", "/v2/retrieval/answer", streamed(START, sse("delta", { text: "We ship " }), sse("delta", { text: "on Friday [c1]." }), sse("final", final)));
+  server.route("POST", "/v2/retrieval/answer", streamed(START, sse("delta", { text: "We ship " }), sse("delta", { text: "on Friday [f1]." }), sse("final", final)));
   const result = streamText({ model: mirabaseAnswerModel({ client, draft: "reasoning" }), prompt: "When do we ship?" });
   const parts: string[] = [];
   for await (const part of result.fullStream) parts.push(part.type);
   expect(parts.filter((type) => type === "reasoning-delta")).toHaveLength(2);
   expect(parts.indexOf("reasoning-end")).toBeLessThan(parts.indexOf("text-start"));
-  expect(await result.text).toBe("We ship on Friday [c1].");
+  expect(await result.text).toBe("We ship on Friday [f1].");
 });
 
 test("an abstained answer says so in the provider metadata", async () => {

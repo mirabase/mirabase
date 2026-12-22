@@ -208,10 +208,10 @@ export function checkJsonChatProvider(provider: DistillProvider | ClassifyProvid
 /**
  * Answer: the result is `generated` (with an answer), `failed` or `not_configured`; streaming deltas are strings; an
  * implementation with `configured: false` returns `not_configured`; cancellation stops the call. Whether the answer
- * cites `[c1]` depends on the prompt and is not checked here.
+ * cites `[f1]` depends on the prompt and is not checked here.
  */
 export function checkAnswerProvider(provider: AnswerModelProvider, label = "answer"): Promise<ConformanceReport> {
-  const contexts = [{ index: 1, label: "c1", title: "plan.md", text: "The launch moved to Friday 21 November." }]
+  const contexts = [{ index: 1, label: "f1", title: "plan.md", text: "The launch moved to Friday 21 November." }]
   return run("answer", label, [
     ["result", async (record) => {
       const deltas: unknown[] = []

@@ -36,7 +36,7 @@ const words = (value) => new Set((value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?
 const META = /^(时间|来源|归因|状态|可信度|Time|Source|Attribution)[：:]/u;
 const STOP = new Set("a an the and or but of to in on at for with by is are was were be i you we it my me do does what which who when where how should can".split(" "));
 
-/** The sentence of these `[cN]` blocks that shares the most words with `question`, cited, or undefined. */
+/** The sentence of these `[f1]` blocks that shares the most words with `question`, cited, or undefined. */
 function bestSentence(blocks, question) {
   const asked = [...words(question)].filter((word) => !STOP.has(word));
   let best = { score: 0, text: undefined };
@@ -57,9 +57,9 @@ function bestSentence(blocks, question) {
   return best.text;
 }
 
-/** `[cN] header` blocks in a text, each with the lines under it. */
+/** `[f1] header` blocks in a text, each with the lines under it. */
 function blocksOf(text) {
-  return [...text.matchAll(/^\[(c\d+)\][^\n]*\n([\s\S]*?)(?=^\[c\d+\]|^\S+：\s*$|^问题：|^Question:|^<\/mirabase_context>|(?![\s\S]))/gmu)].map(
+  return [...text.matchAll(/^\[([cfkmx]\d+)\][^\n]*\n([\s\S]*?)(?=^\[[cfkmx]\d+\]|^\S+：\s*$|^问题：|^Question:|^<\/mirabase_context>|(?![\s\S]))/gmu)].map(
     ([, id, body]) => [id, body],
   );
 }
@@ -200,7 +200,7 @@ function classify(prompt) {
 
 /**
  * The reply the stub gives to one chat request:
- * - a Mirabase answer request (the last message lists evidence as `[cN]` blocks and asks a question): the evidence
+ * - a Mirabase answer request (the last message lists evidence as `[f1]` blocks and asks a question): the evidence
  *   sentence that shares the most words with the question, cited;
  * - a chat request with Mirabase context (`<mirabase_context>`, from a memory integration): the same, from the
  *   context, or a plain "nothing yet" when the context does not touch the question;

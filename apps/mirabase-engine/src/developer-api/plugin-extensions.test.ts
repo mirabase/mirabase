@@ -208,6 +208,29 @@ describe("afterRetrieve in the pipeline", () => {
     expect(after.tokens_used).toBeLessThanOrEqual(after.budget_tokens)
   })
 
+  test("a rewritten pack with ids by source explains and reports the same evidence as with c1", async () => {
+    // Several passages of one file: an item whose text no longer matches is traced to its own passage only by its id.
+    const filler = (topic: string) => Array.from({ length: 60 }, (_, line) => `${topic} note ${String(line)}: nothing about it changed this week.`).join(" ")
+    await files.write("/notes/launch.md", `# Launch\n\nThe launch checklist has an owner.\n\n# Weather\n\n${filler("Weather")}\n\n# Owners\n\nWho owns the launch checklist: Ada owns the launch checklist.\n\n# Traffic\n\n${filler("Traffic")}\n`)
+    await indexedContact()
+    registerProviderPlugin({ name: "blanks", register(api) {
+      api.hooks.register("blanks", { afterRetrieve: ({ results }) => results.map((result) => ({ id: result.id, text: "[removed]" })) })
+    } })
+    const ask = async (headers: Readonly<Record<string, string>>) => {
+      const response = await app.request("/v2/retrieval/context", {
+        method: "POST", headers: keyHeaders(admin.token, headers), body: JSON.stringify({ task: "Who owns the launch checklist?", tier: "fast", explain: true }),
+      })
+      expect(response.status, await response.clone().text()).toBe(200)
+      return DeveloperContextResponseSchema.parse(await response.json())
+    }
+    const [old, named] = [await ask({}), await ask({ prefer: "citations=source" })]
+    expect(old.items.length).toBeGreaterThan(1)
+    expect(named.items.map((item) => item.citation_id)).toEqual(old.items.map((item) => item.citation_id.replace("c", "f")))
+    const rest = (pack: DeveloperContextResponse) => pack.items.map(({ citation_id: _id, ...item }) => item)
+    expect(rest(named)).toEqual(rest(old))
+    expect(new Set(old.items.map((item) => JSON.stringify(item.explain))).size, JSON.stringify(old.items)).toBeGreaterThan(1)
+  })
+
   test("an answer is written from the pack the hook returned: the model and the caller see the rewritten evidence only", async () => {
     await indexedContact()
     await load(PII)

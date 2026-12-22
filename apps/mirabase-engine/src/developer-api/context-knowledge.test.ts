@@ -46,7 +46,7 @@ const distiller: FactExtractor = {
 
 type Memory = { readonly id: string; readonly text: string; readonly sources?: { readonly files: number; readonly independent: number } }
 type Item = {
-  readonly entry_id: string; readonly version_id: string; readonly text: string; readonly path?: string
+  readonly citation_id: string; readonly entry_id: string; readonly version_id: string; readonly text: string; readonly path?: string
   readonly selected_by: string; readonly memory?: Memory
 }
 type Pack = { readonly items: readonly Item[]; readonly tokens_used: number; readonly route: { readonly rules_fired: readonly string[] }; readonly rendered?: { readonly text: string } }
@@ -110,6 +110,16 @@ describe("knowledge items in the context pack", () => {
     expect(item?.memory).toMatchObject({ text: "The cart cache TTL is 300 seconds", sources: { files: 2, independent: 1 } })
     expect(body.route.rules_fired.some((rule) => rule.startsWith("knowledge:items:"))).toBe(true)
     expect(body.rendered?.text).toContain("Fact: as quoted · in 2 files, 1 independent")
+    // Asked to name the source, the fact is `k<n>` in the item and in the text; the files next to it are `f<n>`.
+    const named = await ok<Pack>(await at.app.request(CONTEXT, {
+      method: "POST", headers: keyHeaders(at.admin.token, { prefer: "citations=source" }), body: JSON.stringify({ task: "What is the cart cache TTL?", render: "compact" }),
+    }))
+    const letters = named.items.map((candidate) => [candidate.selected_by === "knowledge", candidate.citation_id.startsWith("k")])
+    expect(letters.every(([knowledge, k]) => knowledge === k), JSON.stringify(named.items)).toBe(true)
+    expect(knowledgeItems(named)[0]?.citation_id).toBe("k1")
+    expect(named.rendered?.text).toContain("[k1]")
+    expect(named.rendered?.text).not.toMatch(/\[c\d/u)
+    expect(named.tokens_used).toBe(body.tokens_used)
     // The citation resolves: the quote stands at that version of that file.
     const read = await send(at, "GET", `${SPACE}/files?path=${encodeURIComponent(item?.path ?? "")}&version=${item?.version_id ?? ""}`)
     expect(read.status).toBe(200)

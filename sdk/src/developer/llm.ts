@@ -23,7 +23,7 @@
  *   A reply without text (a tool call only) stores nothing yet; the user message goes in with the first reply
  *   of that turn that has text. Further calls of the same turn (a tool loop) reuse the turn's context, so the
  *   prompt prefix stays the same from call to call, and do not store the user message twice.
- * - **Citation marks.** The context tells the model to cite sources as `[c1]`, so replies can carry such marks.
+ * - **Citation marks.** The context tells the model to cite sources as `[f1]`, so replies can carry such marks.
  *   You get the reply as the model wrote it. The stored copy has the marks of that pack removed: they mean
  *   nothing outside the pack they came from.
  * - **Streaming** (`stream: true`): context is added the same way. You get the provider's own stream object;
@@ -45,6 +45,7 @@
  *
  * The clients are matched by shape. This module does not import `openai` or `@anthropic-ai/sdk`.
  */
+import { citationLabels, withoutCitationMarks } from "./citations.js";
 import { requireSpaceId, type SpaceOption } from "./context.js";
 import { MirabaseConfigError, MirabaseError } from "./errors.js";
 import type { ContextResponse, ConversationMessage, IngestConversation, IngestReceipt } from "./generated/operations.js";
@@ -58,7 +59,6 @@ import {
   openai,
   type Provider,
   type Turn,
-  withoutCitationMarks,
 } from "./llm-providers.js";
 
 /** What the wrapper needs from a `Mirabase` client. Pass the client itself. */
@@ -182,8 +182,8 @@ export function withMirabase<P extends object>(params: P, call: MemoryCallOption
 }
 
 /**
- * Context fetched for one turn: the text block placed in the request (undefined when there is none) and the citation
- * ids of the pack.
+ * Context fetched for one turn: the text block placed in the request (undefined when there is none) and the labels a
+ * reply may cite from the pack.
  */
 export interface Kept {
   readonly block: string | undefined;
@@ -207,7 +207,7 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
 /** The budget sent with `render: "compact"` when none is set: the service's default for that layout. */
 const COMPACT_BUDGET_TOKENS = 2500;
 
-export function contextOf(pack: ContextResponse): Kept {
+export function contextOf(pack: ContextResponse, asked = ""): Kept {
   // The rendered text of an empty pack still has a header line and a nothing-found sentence, so emptiness is judged
   // from the pack itself.
   const empty = pack.items.length === 0 && (pack.memory_view?.sections ?? []).length === 0
@@ -216,7 +216,7 @@ export function contextOf(pack: ContextResponse): Kept {
   if (empty || text === "") return NOTHING;
   return {
     block: `<mirabase_context>\n${fenced(text)}\n</mirabase_context>`,
-    citations: pack.items.map((item) => item.citation_id),
+    citations: citationLabels(pack, asked),
   };
 }
 
@@ -318,7 +318,7 @@ class MemoryLayer {
       return NOTHING;
     }
     try {
-      const kept = contextOf(await this.readContext(lastCodePoints(turn.userText, TASK_MAX_CODE_POINTS), settings));
+      const kept = contextOf(await this.readContext(lastCodePoints(turn.userText, TASK_MAX_CODE_POINTS), settings), turn.userText);
       this.recallFailures = 0;
       remember(this.turnContext, key, kept);
       return kept;

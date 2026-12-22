@@ -114,7 +114,7 @@ function metadataOf(answer: Answer) {
 
 /**
  * Mirabase's cited answer as an AI SDK model: `generateText` and `streamText` answer the last user message from
- * the files the client can read, citing them as `[c1]`, and every citation arrives as a `source` part (path, entry
+ * the files the client can read, citing them as `[f1]`, and every citation arrives as a `source` part (path, entry
  * and version in `providerMetadata.mirabase`). It abstains when the files do not say
  * (`providerMetadata.mirabase.status === "abstained"`). No model key of your own is needed: the answer model runs
  * in Mirabase. Tools are not supported; use `mirabaseTools` with your own model for agents.

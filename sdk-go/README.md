@@ -49,7 +49,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(answer.Answer) // "We ship on Friday [c1]."
+	fmt.Println(answer.Answer) // "We ship on Friday [f1]."
 	for _, c := range answer.Citations {
 		fmt.Println(c.CitationID, c.Path, c.VersionID)
 	}
@@ -106,7 +106,7 @@ _, err = mb.RememberMessages(ctx, []mirabase.ConversationMessage{
 // its last 1,000 characters). Text is ready for a system prompt and is "" when nothing was found.
 recalled, err := mb.Recall(ctx, "When do we ship?", nil)
 fmt.Println(recalled.Text)       // <mirabase_context> ... </mirabase_context>
-fmt.Println(recalled.Citations)  // the sources it cites as [c1], [c2]
+fmt.Println(recalled.Citations)  // the sources it cites as [f1], [k1]
 
 _, err = mb.Forget(ctx, m.ID)
 ```

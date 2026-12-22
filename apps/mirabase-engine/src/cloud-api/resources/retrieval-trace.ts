@@ -10,6 +10,7 @@ import { writeAttributionColumns } from "../../observability/provider-calls.js"
 import type { AuthContext } from "../../access/auth/index.js"
 import { TRACE_COUNTS_READABLE } from "../request-logs/trace-read.js"
 import type { CloudRetrievalOutcome } from "./retrieval-service.js"
+import type { SourceLabelled } from "../../recall/context-router/citation-labels.js"
 import { contextItemOriginMode, originOf, type WithItemOrigin } from "../../recall/context-router/item-origin.js"
 
 export type CloudRetrievalTraceMode = "retrieve" | "answer"
@@ -132,15 +133,20 @@ type TracedItem = { readonly entry_id: string; readonly version_id: string; read
 /**
  * One cited item of a context trace. Unless `MIRABASE_CONTEXT_ITEM_ORIGIN=off`, an item that knows its origin
  * (`recall/context-router/item-origin.ts`) also records the chunks, the code-point offset and the facts it was packed
- * from, so `processing/trace-origin.ts` can follow it back later. The trace read (`trace-read.ts`) picks its fields by
- * name and never returns this one.
+ * from, so `processing/trace-origin.ts` can follow it back later. In a pack labelled by source an item also records the
+ * `c<n>` it would have had (`alias`), so feedback is understood in either form. The trace read (`trace-read.ts`) picks
+ * its fields by name and never returns these two.
  */
-export function contextTraceCitations(engine: Engine, items: readonly TracedItem[]): readonly Readonly<Record<string, unknown>>[] {
+export function contextTraceCitations(
+  engine: Engine, items: readonly TracedItem[], labelled?: Pick<SourceLabelled<unknown>, "sequenceIds">,
+): readonly Readonly<Record<string, unknown>>[] {
   const recordOrigin = contextItemOriginMode(engine.env) !== "off"
   return items.map((item) => {
     const origin = recordOrigin ? originOf(item) : undefined
+    const alias = labelled?.sequenceIds.get(item.citation_id)
     return {
       entry_id: item.entry_id, version_id: item.version_id, citation_id: item.citation_id, source: item.source,
+      ...(alias === undefined ? {} : { alias }),
       ...(origin === undefined ? {} : {
         origin: {
           chunk_ids: [...origin.chunkIds], fact_ids: [...origin.factIds],
@@ -149,6 +155,14 @@ export function contextTraceCitations(engine: Engine, items: readonly TracedItem
       }),
     }
   })
+}
+
+/**
+ * The memory lines a pack labelled by source shows without an item (`m1` to `m<n>`): recorded as a count, not among the
+ * citations, which are the entries a trace is found and purged by.
+ */
+export function tracedMemoryLines(labelled: Pick<SourceLabelled<unknown>, "memoryLines"> | undefined): { readonly memory_lines?: number } {
+  return labelled === undefined || labelled.memoryLines === 0 ? {} : { memory_lines: labelled.memoryLines }
 }
 
 /**

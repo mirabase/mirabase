@@ -38,7 +38,7 @@ const say = (text: string): ModelResponse["output"] => [
 
 describe("mirabaseTools", () => {
   test("an agent calls mirabase_answer and gets the cited answer back", async () => {
-    server.route("POST", "/v2/retrieval/answer", { json: answer("Friday [c1]", [hit(1, "We ship on Friday.")]) });
+    server.route("POST", "/v2/retrieval/answer", { json: answer("Friday [f1]", [hit(1, "We ship on Friday.")]) });
     const model = new ScriptedModel([
       [{ type: "function_call", callId: "call_1", name: "mirabase_answer", status: "completed", arguments: '{"question":"When do we ship?"}' }],
       say("We ship on Friday."),
@@ -49,7 +49,7 @@ describe("mirabaseTools", () => {
     const output = model.requests[1]!.input as AgentInputItem[];
     const toolOutput = output.find((item) => item.type === "function_call_result") as { output: { text?: string } | string };
     const text = typeof toolOutput.output === "string" ? toolOutput.output : (toolOutput.output.text ?? "");
-    expect(JSON.parse(text)).toMatchObject({ status: "answered", citations: [{ citation_id: "c1", path: "/notes/1.md" }] });
+    expect(JSON.parse(text)).toMatchObject({ status: "answered", citations: [{ citation_id: "f1", path: "/notes/1.md" }] });
     expect(json(server.to("POST", "/v2/retrieval/answer")[0]!)).toEqual({ question: "When do we ship?" });
   });
 

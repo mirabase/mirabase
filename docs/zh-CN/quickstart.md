@@ -275,6 +275,7 @@ print(written["version_id"], written["entry"]["knowledge"]["state"])
 curl -s -X POST https://api.mirabase.io/v2/retrieval/search \
   -H "Authorization: Bearer $MIRABASE_API_KEY" \
   -H "Content-Type: application/json" \
+  -H "Prefer: citations=source" \
   -d '{"query": "launch date"}'
 ```
 
@@ -301,7 +302,7 @@ for hit in hits:
       "title": "launch.md",
       "text": "The launch is on March 14.\nTina owns the checklist.\n",
       "score": 0.71,
-      "citation_id": "c1",
+      "citation_id": "f1",
       "source_type": "file",
       "path": "/notes/launch.md",
       "modified_at": "2026-11-26T08:30:00.000Z"
@@ -312,12 +313,12 @@ for hit in hits:
 }
 ```
 
-`score` 只能在同一次响应内比较。`partial` 为 `true` 表示结果可能不完整。更多参数见 [检索](https://mirabase.io/zh/developers/retrieval#search)。
+`citation_id` 的字母表示来源：`f` 是文件或其他 Entry 的段落，`k` 是从中抽取的知识，`m` 是记忆。SDK 会自动请求这种编号；直接调用 REST 时，像上面那样发送 `Prefer: citations=source`，否则返回旧的 `c1`、`c2`（[已弃用](../versioning.md#deprecated-now)）。`score` 只能在同一次响应内比较。`partial` 为 `true` 表示结果可能不完整。更多参数见 [检索](https://mirabase.io/zh/developers/retrieval#search)。
 
 <a id="answer"></a>
 ## 第 3 步：获取带引用的回答
 
-`POST /v2/retrieval/answer` 从文件、知识和记忆中选取证据，由模型生成回答，并在正文里用 `[cN]` 标注引用。每条引用指向一个 Entry 的具体版本：这里的 `version_id` 就是第 1 步写入的版本。证据不足时返回 `status: "abstained"` 和 `reason`，而不生成回答。
+`POST /v2/retrieval/answer` 从文件、知识和记忆中选取证据，由模型生成回答，并在正文里用带方括号的编号（如 `[f1]`）标注引用。每条引用指向一个 Entry 的具体版本：这里的 `version_id` 就是第 1 步写入的版本。证据不足时返回 `status: "abstained"` 和 `reason`，而不生成回答。
 
 <!-- code: 带引用回答 -->
 
@@ -325,6 +326,7 @@ for hit in hits:
 curl -s -X POST https://api.mirabase.io/v2/retrieval/answer \
   -H "Authorization: Bearer $MIRABASE_API_KEY" \
   -H "Content-Type: application/json" \
+  -H "Prefer: citations=source" \
   -d '{"question": "When is the launch, and who owns the checklist?"}'
 ```
 
@@ -347,10 +349,10 @@ else:
 ```json
 {
   "status": "answered",
-  "answer": "- **Launch date:** March 14 [c1]\n- **Checklist owner:** Tina [c1]",
+  "answer": "- **Launch date:** March 14 [f1]\n- **Checklist owner:** Tina [f1]",
   "citations": [
     {
-      "citation_id": "c1",
+      "citation_id": "f1",
       "entry_id": "ent_cecf61d9d54a1dbb",
       "version_id": "ver_eba2c457e8456f97",
       "space_id": "col_91f8c425c93c2f99",

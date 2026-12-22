@@ -46,7 +46,8 @@ export type Pack = { readonly items: readonly PackItem[]; readonly tokens_used: 
  * a computed table total is also known by its first words. The strip and the Inspect list both group by this.
  */
 export function kindOf(item: Pick<PackItem, "source" | "selected_by"> & { readonly text?: string }): ItemKind {
-  if (item.selected_by === "knowledge") return "fact"
+  // The same two reasons that make the server label an item `k1`: a fact, and the card of an entity.
+  if (/^knowledge(_entity)?(:|$)/u.test(item.selected_by)) return "fact"
   if (item.selected_by === "whole_table" || item.selected_by === "computed_table" || item.text?.startsWith(COMPUTED_TABLE_PREFIX) === true) return "table"
   if (item.source === "memory") return "memory"
   if (item.source === "agent_profile") return "profile"

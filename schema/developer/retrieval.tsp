@@ -549,7 +549,7 @@ namespace MirabaseDev {
   }
 
   model DevAnswerSentence {
-    /** One sentence of `answer`, with its `[cN]` marks. */
+    /** One sentence of `answer`, with its citation marks. */
     text: string;
 
     /** The citations in that sentence, in order of first mention. */
@@ -664,7 +664,7 @@ namespace MirabaseDev {
   model DevContextRendered {
     /**
      * A first line that says this is reference material, then the memory view (when the pack has one) and
-     * every item under its `[cN]` id with where it came from, its times, and what to watch for (an older
+     * every item under its id in brackets, with where it came from, its times, and what to watch for (an older
      * version, a value that was replaced). Same pack, same text, byte for byte. Nothing is added or left out.
      */
     text: string;
@@ -771,7 +771,7 @@ namespace MirabaseDev {
     /** A passage. For `skills`, the one-line description: read the body at `path`. */
     text: string;
 
-    /** Identifies this item within the pack, such as `c1`. Report the items you used by it in `feedback`. */
+    /** Identifies this item within the pack, such as `f1`, or `c1` without `Prefer: citations=source`. Report the items you used by it in `feedback`. */
     citation_id: string;
     source: DevContextSource;
     path?: DevPath;
@@ -844,7 +844,7 @@ namespace MirabaseDev {
     /**
      * Only when the task asks about the present state ("now", "currently", "still"): the `citation_id` of the newest
      * dated item on the same topic, which states a different value than this one. This item may be out of date; the
-     * compact text says "older than [cN]", or "differs from newer [cN]" when this item has no date of its own.
+     * compact text says "older than" or "differs from newer" and its id, the latter when this item has no date of its own.
      */
     newer_source?: string;
 
@@ -1039,7 +1039,8 @@ namespace MirabaseDev {
   model DevContextFeedbackRequest {
     /**
      * `citation_id`s from the pack that you actually used. References only, no content. Reports add up: repeating one,
-     * or reporting in several calls, is safe.
+     * or reporting in several calls, is safe. An item of a pack labelled by source is also accepted under the `c<n>`
+     * its position would have given it, and the labels of the pack's memory lines are accepted.
      */
     @minItems(1)
     @maxItems(256)
@@ -1139,7 +1140,10 @@ namespace MirabaseDev {
     /** Comparable inside one response only. */
     score: float64;
 
-    /** `c1`, `c2`, ... in the order of this response. */
+    /**
+     * `f1`, `f2`, ... for passages and `m1`, `m2`, ... for memories, in the order of this response, with
+     * `Prefer: citations=source`; otherwise `c1`, `c2`, ...
+     */
     citation_id: string;
 
     /** What kind of source it is: `file`, `note`, `web`, `agent-conversation`, or a memory type. */
@@ -1201,7 +1205,7 @@ namespace MirabaseDev {
         title: "plan.md",
         text: "The launch of version 2.4 moved to Friday 21 November.",
         score: 0.82,
-        citation_id: "c1",
+        citation_id: "f1",
         source_type: "file",
         path: "/notes/plan.md",
         modified_at: utcDateTime.fromISO("2026-11-17T08:02:00Z"),
@@ -1420,7 +1424,7 @@ namespace MirabaseDev {
   }
 
   model DevAnswerCitation {
-    /** Appears as `[cN]` in `answer`. */
+    /** Appears in `answer` in brackets, as `[f1]`. */
     citation_id: string;
 
     /** The Entry the passage is from. */
@@ -1517,10 +1521,10 @@ namespace MirabaseDev {
 
   @example(#{
     status: "answered",
-    answer: "Version 2.4 launches on Friday 21 November [c1].",
+    answer: "Version 2.4 launches on Friday 21 November [f1].",
     citations: #[
       #{
-        citation_id: "c1",
+        citation_id: "f1",
         entry_id: "ent_01JD2M8Z4K",
         version_id: "ver_01JD2M8Z4M",
         space_id: "col_01JD2M7QK3",
@@ -1546,7 +1550,11 @@ namespace MirabaseDev {
     /** `answered`, or `abstained` when the evidence did not support an answer. */
     status: DevAnswerStatus;
 
-    /** Empty when abstained. Cites evidence as `[cN]`. */
+    /**
+     * Empty when abstained. Cites evidence by its id in brackets, as `[f1]`. With `Prefer: citations=source`, every
+     * `[f1]`, `[k1]` or `[m1]` in it outside code is one of `citations`: such a label quoted from stored text is
+     * written in parentheses, as `(m2)`.
+     */
     answer: string;
 
     /** Present when abstained. */
@@ -1636,6 +1644,7 @@ namespace MirabaseDev {
   /** The request headers of the billable reads (search, context, answer), with `Idempotency-Key` for retries. */
   model DevBillableReadHeaders {
     ...DevRequestHeaders;
+    ...DevPreferCitationsHeader;
 
     /**
      * Send the same value on every retry of one call. Within 24 hours, the same key, API key (or principal), operation
@@ -1661,11 +1670,11 @@ namespace MirabaseDev {
     @doc("The service picks and budgets sources for a task. The result explains its choices in `route`. Shares the per-principal concurrency limit described on `search`. When the task asks for a sum, a count, an average, or the largest or smallest value over a table you can read, the service computes it over the whole table by fixed rules, without a model, for up to 3 tables. The result is an item of its own, placed first in its source and citing the table's Entry and version, and `route.rules_fired` includes `table_aggregate:computed`. The service computes only when it understands every word of the task and the table suits the calculation; otherwise it records `table_aggregate:not_computed:<reason>` and still returns the rows as evidence. Rows, cells, and time per request are capped, and past a cap nothing is computed. `answer` uses the same item. Needs `knowledge:read`.")
     @summary("Build context")
     @opExample(
-      #{ parameters: #{ body: #{ task: "Draft the launch announcement", space_ids: #["default"], budget_tokens: 2000, render: "compact" } } },
+      #{ parameters: #{ prefer: "citations=source", body: #{ task: "Draft the launch announcement", space_ids: #["default"], budget_tokens: 2000, render: "compact" } } },
       #{ title: "Build a compact context pack" }
     )
     buildContext(@body body: DevContextRequest, ...DevBillableReadHeaders):
-      { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevContextResponse; } | DevRetrievalErrors;
+      { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; ...DevCitationHeaders; @body body: DevContextResponse; } | DevRetrievalErrors;
 
     @post
     @route("/context/{pack_id}/feedback")
@@ -1683,10 +1692,10 @@ namespace MirabaseDev {
     @route("/answer")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "knowledge:read knowledge:answer")
-    @doc("Answer a question from the evidence `context` would pick, citing it as `[cN]`. Needs `knowledge:read` and `knowledge:answer`. The model is told when each passage was written and, when known, the date its content is from (`occurred_at`, else `stated_date`); for a question about the present state (\"now\", \"currently\", or the same in Chinese), passages on the same topic are ordered newest first. With `stream: true`, the 200 response is `text/event-stream`: `x-mirabase-sse-events` on this operation names the model of each event's `data`, and `stream` on the request describes the order. A generated client keeps the JSON type for the call without `stream`. Up to `answer_concurrency` answers (at `GET /v2/limits`, 3 by default) run at a time per principal, across all of its keys; another waits up to 10 seconds, then returns 429 `rate_limited` with `limit: \"concurrency\"`. 502 `model_failed` and 503 `answer_unavailable` are worth retrying later. 503 `answer_not_configured` means this deployment has no answer model, so a retry does not help: build the context and run your own model.")
+    @doc("Answer a question from the evidence `context` would pick, citing it by id, as `[f1]`. Needs `knowledge:read` and `knowledge:answer`. The model is told when each passage was written and, when known, the date its content is from (`occurred_at`, else `stated_date`); for a question about the present state (\"now\", \"currently\", or the same in Chinese), passages on the same topic are ordered newest first. With `stream: true`, the 200 response is `text/event-stream`: `x-mirabase-sse-events` on this operation names the model of each event's `data`, and `stream` on the request describes the order. A generated client keeps the JSON type for the call without `stream`. Up to `answer_concurrency` answers (at `GET /v2/limits`, 3 by default) run at a time per principal, across all of its keys; another waits up to 10 seconds, then returns 429 `rate_limited` with `limit: \"concurrency\"`. 502 `model_failed` and 503 `answer_unavailable` are worth retrying later. 503 `answer_not_configured` means this deployment has no answer model, so a retry does not help: build the context and run your own model.")
     @summary("Answer with citations")
     @opExample(
-      #{ parameters: #{ body: #{ question: "When is the launch, and who owns the checklist?", space_ids: #["default"] } } },
+      #{ parameters: #{ prefer: "citations=source", body: #{ question: "When is the launch, and who owns the checklist?", space_ids: #["default"] } } },
       #{ title: "Answer from one Space" }
     )
     @extension(
@@ -1700,11 +1709,12 @@ namespace MirabaseDev {
       }
     )
     answer(@body body: DevAnswerRequest, ...DevBillableReadHeaders):
-      | { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevAnswer; }
+      | { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; ...DevCitationHeaders; @body body: DevAnswer; }
       | {
         @statusCode _: 200;
         ...DevRateLimitHeaders;
         ...DevAsOfHeaders;
+        ...DevCitationHeaders;
         @header("Content-Type") contentType: "text/event-stream";
 
         /** With `stream: true`: server-sent events, as described on `stream` in the request. */
@@ -1721,7 +1731,7 @@ namespace MirabaseDev {
     @summary("Search")
     @opExample(
       #{
-        parameters: #{ body: #{ query: "When is the launch?", space_ids: #["default"], limit: 5 } },
+        parameters: #{ prefer: "citations=source", body: #{ query: "When is the launch?", space_ids: #["default"], limit: 5 } },
         returnType: #{
           _: 200,
           responseRequestId: "req_01JD2M7Q",
@@ -1731,6 +1741,7 @@ namespace MirabaseDev {
           tokensCharged: 0,
           tokensReserved: 0,
           tokensRemaining: 1000000,
+          preferenceApplied: "citations=source",
           body: #{
             data: #[
               #{
@@ -1740,7 +1751,7 @@ namespace MirabaseDev {
                 title: "launch.md",
                 text: "The launch is on March 14. Tina owns the checklist.",
                 score: 0.82,
-                citation_id: "c1",
+                citation_id: "f1",
                 source_type: "file",
                 path: "/notes/launch.md",
                 modified_at: utcDateTime.fromISO("2026-11-17T08:02:00Z"),
@@ -1754,6 +1765,6 @@ namespace MirabaseDev {
       #{ title: "Search one Space" }
     )
     search(@body body: DevSearchRequest, ...DevBillableReadHeaders):
-      { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; @body body: DevSearchResponse; } | DevRetrievalErrors;
+      { @statusCode _: 200; ...DevRateLimitHeaders; ...DevAsOfHeaders; ...DevCitationHeaders; @body body: DevSearchResponse; } | DevRetrievalErrors;
   }
 }

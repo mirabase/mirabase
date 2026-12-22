@@ -213,7 +213,7 @@ export class MockApi {
         version_id: hit.version?.id ?? "",
         title: hit.filePath.split("/").at(-1) ?? "",
         text: hit.version?.text ?? "",
-        citation_id: `c${index + 1}`,
+        citation_id: `f${index + 1}`,
         source: "files",
         path: hit.filePath,
       }));
@@ -255,7 +255,7 @@ export class MockApi {
               version_id: best.version?.id ?? "",
               title: best.filePath.split("/").at(-1) ?? "",
               text: best.version?.text ?? "",
-              citation_id: "c1",
+              citation_id: "f1",
               source: "files",
               path: best.filePath,
             };
@@ -263,7 +263,7 @@ export class MockApi {
       const route = { purpose: "coding", tier: "standard", rules_fired: [], sources: [], unused_tokens: 0 };
       return send(200, {
         status: item === undefined ? "abstained" : "answered",
-        answer: item === undefined ? "Nothing in this project's records answers that." : `${decision ?? item.text} [c1]`,
+        answer: item === undefined ? "Nothing in this project's records answers that." : `${decision ?? item.text} [f1]`,
         citations: item === undefined ? [] : [item],
         evidence_count: item === undefined ? 0 : 1,
         pack_id: this.id("pck"),

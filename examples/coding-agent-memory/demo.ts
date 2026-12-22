@@ -69,8 +69,8 @@ export async function runDemo({ root, repository, check = false, log = console.l
 
   const why = await project.why("Why do payment calls carry idempotency keys?");
   log(`why: ${why.text}`);
-  for (const [index, citation] of why.citations.entries()) {
-    log(`  [${index + 1}] ${citation.path} @ ${citation.versionId}`);
+  for (const citation of why.citations) {
+    log(`  [${citation.id}] ${citation.path} @ ${citation.versionId}`);
   }
   if (why.tokensCharged !== undefined) log(`tokens charged for the answer: ${why.tokensCharged}`);
   if (why.rateLimitRemaining !== undefined) log(`requests left in this minute: ${why.rateLimitRemaining}`);

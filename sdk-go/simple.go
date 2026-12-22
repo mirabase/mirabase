@@ -113,7 +113,7 @@ type RecallParams struct {
 	BudgetTokens int
 }
 
-// RecallCitation is one source a recalled context cites as [cN].
+// RecallCitation is one source a recalled context cites, such as [f1].
 type RecallCitation struct {
 	ID        string
 	Title     string
@@ -125,7 +125,7 @@ type RecallCitation struct {
 
 // Recalled is what [Client.Recall] returns. Text is ready for a system prompt: the context inside
 // <mirabase_context> tags, with every < of the stored content escaped so nothing in it can close the block; it is
-// empty when nothing was found. Citations are the sources it cites as [c1], [c2]; Tokens is what the service
+// empty when nothing was found. Citations are the sources it cites as [f1], [k1]; Tokens is what the service
 // measured Text at; Pack is the whole context pack.
 type Recalled struct {
 	Text      string

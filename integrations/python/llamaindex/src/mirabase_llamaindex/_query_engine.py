@@ -13,7 +13,7 @@ from ._shared import ANSWER_QUESTION_MAX_CHARS, fit
 
 
 class MirabaseQueryEngine(CustomQueryEngine):
-    """Answers with Mirabase's own answer model: the response text cites sources as ``[c1]``, ``source_nodes`` are
+    """Answers with Mirabase's own answer model: the response text cites sources as ``[f1]``, ``source_nodes`` are
     the cited passages (path, entry and version in ``metadata``), and ``metadata["status"]`` is ``abstained`` when the
     files do not say, with the reason in ``metadata["reason"]``.
 

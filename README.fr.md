@@ -376,8 +376,8 @@ La démo montre une écriture, une modification, le diff et une recherche ; avec
    "We ship the Quokka release on Monday."
      from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   We ship the Quokka release on Monday [c1].
-   [c1] /demo/launch.md @ ver_b1d0…
+   We ship the Quokka release on Monday [f1].
+   [f1] /demo/launch.md @ ver_b1d0…
 ```
 
 L'étape 4 trouve la phrase modifiée et cite la nouvelle version (`ver_b1d0…`). Les étapes 5 et 6 montrent la sortie avec un modèle connecté (`./scripts/setup-models.sh`) : l'étape 5 liste les mémoires extraites de cette version, chacune avec la phrase dont elle provient, et l'étape 6 répond en citant cette même version.

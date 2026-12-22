@@ -44,7 +44,7 @@ def hit(n: int, text: str, path: str | None = None) -> dict[str, Any]:
         "title": path.rsplit("/", 1)[-1],
         "text": text,
         "score": 1 - n / 10,
-        "citation_id": f"c{n}",
+        "citation_id": f"f{n}",
         "source_type": "file",
         "path": path,
     }

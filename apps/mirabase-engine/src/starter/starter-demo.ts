@@ -83,7 +83,7 @@ export async function runStarterDemo(options: DemoOptions): Promise<void> {
       return { status: response.status, body, headers: response.headers }
     }
   }
-  const json = (value: unknown) => ({ body: JSON.stringify(value), headers: { "content-type": "application/json" } })
+  const json = (value: unknown, headers: Record<string, string> = {}) => ({ body: JSON.stringify(value), headers: { "content-type": "application/json", ...headers } })
 
   out("Mirabase demo: the core loop over the REST API, in a Space named \"Starter demo\".")
   out("")
@@ -161,7 +161,7 @@ export async function runStarterDemo(options: DemoOptions): Promise<void> {
   // 6. A cited answer.
   out(standIn ? `6. Answer (by the stand-in: the best-matching sentence, quoted): ${QUESTION}` : `6. Answer: ${QUESTION}`)
   try {
-    const answer = await call("POST", "/v2/retrieval/answer", json({ question: QUESTION, space_ids: [spaceId] }))
+    const answer = await call("POST", "/v2/retrieval/answer", json({ question: QUESTION, space_ids: [spaceId] }, { prefer: "citations=source" }))
     out(`   ${String(answer.body["answer"] ?? "").trim()}`)
     for (const citation of (answer.body["citations"] as Json[] | undefined) ?? []) {
       out(`   [${String(citation["citation_id"])}] ${String(citation["path"] ?? citation["entry_id"])} @ ${String(citation["version_id"])}`)

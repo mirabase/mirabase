@@ -325,7 +325,7 @@ def test_a_runner_preloads_memories_and_stores_the_turn(server):
 def test_an_agent_calls_a_mirabase_tool(server):
     memory = served(server)
     mb = client_for(server)
-    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [c1]", [hit(1, "We ship on Friday.")])})
+    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [f1]", [hit(1, "We ship on Friday.")])})
     server.route("POST", INGEST, {"json": receipt})
     call = types.Content(
         role="model",

@@ -75,19 +75,19 @@ describe("mirabaseTools", () => {
             warnings: [],
           };
         }
-        return { content: [{ type: "text", text: "Friday [c1]" }], finishReason: finish, usage, warnings: [] };
+        return { content: [{ type: "text", text: "Friday [f1]" }], finishReason: finish, usage, warnings: [] };
       },
     });
     const result = await generateText({ model, tools: mirabaseTools({ client }), stopWhen: stepCountIs(3), prompt: "When?" });
-    expect(result.text).toBe("Friday [c1]");
+    expect(result.text).toBe("Friday [f1]");
     const output = result.steps[0]?.toolResults[0]?.output as { hits: { citation_id: string; path: string; version_id: string }[] };
-    expect(output.hits[0]).toMatchObject({ citation_id: "c1", path: "/notes/1.md", version_id: "ver_1" });
+    expect(output.hits[0]).toMatchObject({ citation_id: "f1", path: "/notes/1.md", version_id: "ver_1" });
     expect(json(server.to("POST", "/v2/retrieval/search")[0]!)).toEqual({ query: "ship date", limit: 3 });
   });
 
   test("answer, read and write run against the API; writes go to the branch", async () => {
     server
-      .route("POST", "/v2/retrieval/answer", { json: answer("Friday [c1]", [hit(1, "We ship on Friday.")]) })
+      .route("POST", "/v2/retrieval/answer", { json: answer("Friday [f1]", [hit(1, "We ship on Friday.")]) })
       .route("HEAD", "/v2/spaces/spc_default/files", {
         headers: { etag: '"ver_9"', "mirabase-version-id": "ver_9", "content-type": "text/markdown" },
       })
@@ -99,7 +99,7 @@ describe("mirabaseTools", () => {
     const options = { toolCallId: "1", messages: [], context: {} } as never;
     await expect(tools.mirabase_answer?.execute?.({ question: "When?" }, options)).resolves.toMatchObject({
       status: "answered",
-      citations: [{ citation_id: "c1", path: "/notes/1.md", version_id: "ver_1" }],
+      citations: [{ citation_id: "f1", path: "/notes/1.md", version_id: "ver_1" }],
     });
     await expect(tools.mirabase_read_file?.execute?.({ path: "/notes/plan.md", version: null }, options)).resolves.toMatchObject({
       text: "# Plan",
@@ -178,7 +178,7 @@ describe("mirabase_read_file and mirabase_list_files", () => {
     const limits = retrievalLimits();
     server
       .route("POST", "/v2/retrieval/search", { json: { data: [], trace_id: "t", partial: false } })
-      .route("POST", "/v2/retrieval/answer", { json: answer("Friday [c1]", [hit(1, "We ship on Friday.")]) });
+      .route("POST", "/v2/retrieval/answer", { json: answer("Friday [f1]", [hit(1, "We ship on Friday.")]) });
     const tools = mirabaseTools({ client });
     await tools.mirabase_search?.execute?.({ query: `${"word ".repeat(400)}ship date`, limit: null, path: null }, options);
     await tools.mirabase_answer?.execute?.({ question: `${"字".repeat(5000)} When do we ship?` }, options);
@@ -203,14 +203,14 @@ describe("mirabaseMemory", () => {
   });
 
   test("adds the context as a system message after the existing one and stores the turn without citation marks", async () => {
-    const inner = replying("Try the lentil soup [c1].");
+    const inner = replying("Try the lentil soup [f1].");
     const memory = mirabaseMemory({ client, sessionId: "chat-1" });
     const { text } = await generateText({
       model: wrapLanguageModel({ model: inner, middleware: memory }),
       system: "You are a cook.",
       prompt: "What should Ada eat?",
     });
-    expect(text).toBe("Try the lentil soup [c1].");
+    expect(text).toBe("Try the lentil soup [f1].");
     const prompt = inner.doGenerateCalls[0]!.prompt;
     expect(prompt.map((message) => message.role)).toEqual(["system", "system", "user"]);
     expect(prompt[1]!.content).toContain("<mirabase_context>");
@@ -300,7 +300,7 @@ describe("mirabaseMemory", () => {
   });
 
   test("with a tool call, every step has the context and the turn is stored once, with the answer", async () => {
-    const inner = toolLoop("Try the lentil soup [c1].");
+    const inner = toolLoop("Try the lentil soup [f1].");
     const memory = mirabaseMemory({ client, sessionId: "chat-1" });
     const result = await generateText({
       model: wrapLanguageModel({ model: inner, middleware: memory }),
@@ -308,7 +308,7 @@ describe("mirabaseMemory", () => {
       stopWhen: stepCountIs(3),
       prompt: "What should Ada eat?",
     });
-    expect(result.text).toBe("Try the lentil soup [c1].");
+    expect(result.text).toBe("Try the lentil soup [f1].");
     expect(inner.doGenerateCalls).toHaveLength(2);
     for (const call of inner.doGenerateCalls) expect(JSON.stringify(call.prompt)).toContain("<mirabase_context>");
     expect(server.to("POST", "/v2/retrieval/context")).toHaveLength(1);

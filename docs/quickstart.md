@@ -275,6 +275,7 @@ print(written["version_id"], written["entry"]["knowledge"]["state"])
 curl -s -X POST https://api.mirabase.io/v2/retrieval/search \
   -H "Authorization: Bearer $MIRABASE_API_KEY" \
   -H "Content-Type: application/json" \
+  -H "Prefer: citations=source" \
   -d '{"query": "launch date"}'
 ```
 
@@ -301,7 +302,7 @@ for hit in hits:
       "title": "launch.md",
       "text": "The launch is on March 14.\nTina owns the checklist.\n",
       "score": 0.71,
-      "citation_id": "c1",
+      "citation_id": "f1",
       "source_type": "file",
       "path": "/notes/launch.md",
       "modified_at": "2026-11-26T08:30:00.000Z"
@@ -312,12 +313,12 @@ for hit in hits:
 }
 ```
 
-`score` is comparable within one response only. `partial` is `true` when the result may be incomplete. For more parameters, see [Search](https://mirabase.io/developers/retrieval#search).
+The letter of `citation_id` names the source: `f` a passage of a file or other Entry, `k` knowledge extracted from them, `m` a memory. The SDKs ask for these ids; over REST, send `Prefer: citations=source` as above, or ids are the older `c1`, `c2` ([deprecated](versioning.md#deprecated-now)). `score` is comparable within one response only. `partial` is `true` when the result may be incomplete. For more parameters, see [Search](https://mirabase.io/developers/retrieval#search).
 
 <a id="answer"></a>
 ## Step 3: Get a cited answer
 
-`POST /v2/retrieval/answer` selects evidence from files, knowledge, and memory, generates an answer with a model, and marks inline citations as `[cN]`. Each citation points to a specific version of an Entry: here `version_id` is the version written in step 1. If the evidence is insufficient, it returns `status: "abstained"` with a `reason` and no answer.
+`POST /v2/retrieval/answer` selects evidence from files, knowledge, and memory, generates an answer with a model, and marks inline citations with their ids in brackets, as `[f1]`. Each citation points to a specific version of an Entry: here `version_id` is the version written in step 1. If the evidence is insufficient, it returns `status: "abstained"` with a `reason` and no answer.
 
 <!-- code: Answer with citations -->
 
@@ -325,6 +326,7 @@ for hit in hits:
 curl -s -X POST https://api.mirabase.io/v2/retrieval/answer \
   -H "Authorization: Bearer $MIRABASE_API_KEY" \
   -H "Content-Type: application/json" \
+  -H "Prefer: citations=source" \
   -d '{"question": "When is the launch, and who owns the checklist?"}'
 ```
 
@@ -347,10 +349,10 @@ else:
 ```json
 {
   "status": "answered",
-  "answer": "- **Launch date:** March 14 [c1]\n- **Checklist owner:** Tina [c1]",
+  "answer": "- **Launch date:** March 14 [f1]\n- **Checklist owner:** Tina [f1]",
   "citations": [
     {
-      "citation_id": "c1",
+      "citation_id": "f1",
       "entry_id": "ent_cecf61d9d54a1dbb",
       "version_id": "ver_eba2c457e8456f97",
       "space_id": "col_91f8c425c93c2f99",

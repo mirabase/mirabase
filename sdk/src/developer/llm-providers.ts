@@ -185,21 +185,3 @@ export const anthropic: Provider = {
     };
   },
 };
-
-/**
- * Removes the pack's citation marks (`[c1]`, `[c1, c2]`) from text that is about to be stored.
- *
- * The context tells the model to cite sources as `[c1]`, so replies carry these marks. They mean something only within
- * that pack: when the stored text is retrieved later, its `[c1]` would clash with the `[c1]` of the new pack. Only
- * marks present in this pack are removed, and a mark directly after a letter or digit (`row[c1]`) is left alone.
- */
-export function withoutCitationMarks(text: string, citationIds: readonly string[]): string {
-  if (citationIds.length === 0) return text;
-  const known = new Set(citationIds);
-  // Spaces before a mark are removed with it (`Friday [c1].` becomes `Friday.`); nothing else changes. The space run is
-  // matched from its start (`(?<![ \t])`): otherwise a long run of whitespace without a mark would be rescanned from
-  // every position, which is quadratic.
-  return text.replace(/(?<![ \t])[ \t]*(?<![\p{L}\p{N}_\]])((?:\[\s*c\d+(?:\s*[,;]\s*c\d+)*\s*\])+)/gu, (whole, marks: string) =>
-    (marks.match(/c\d+/gu) ?? []).every((id) => known.has(id)) ? "" : whole,
-  );
-}

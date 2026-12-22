@@ -237,7 +237,7 @@ def tool_specs(
         ),
         ToolSpec(
             "mirabase_answer",
-            "Answer a question from the user's Mirabase files, with citations. The answer cites sources as [c1]; "
+            "Answer a question from the user's Mirabase files, with citations. The answer cites sources as [f1]; "
             "status is 'abstained' when the files do not say. Prefer it for questions about the user's own material.",
             _object({"question": {"type": "string", "description": "The question, in natural language."}}),
             False,

@@ -124,6 +124,8 @@ export interface SandboxMcpConfig {
 }
 
 export interface Citation {
+  /** The mark in the answer's text, without its brackets: `f1` a file passage, `k1` knowledge, `m1` a memory. */
+  readonly id: string;
   readonly path: string;
   readonly versionId: string;
   readonly title: string;
@@ -628,6 +630,7 @@ export class SandcastleMemory {
       answered: answer.status === "answered",
       text: answer.answer,
       citations: answer.citations.map((citation) => ({
+        id: citation.citation_id,
         path: citation.path ?? citation.title,
         versionId: citation.version_id,
         title: citation.title,

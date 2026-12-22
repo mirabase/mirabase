@@ -378,8 +378,8 @@ Die Demo zeigt einen Schreibvorgang, eine Bearbeitung, den Diff und eine Suche; 
    "We ship the Quokka release on Monday."
      from /demo/launch.md @ ver_b1d0… (the edited version)
 6. Answer: When do we ship the Quokka release?
-   We ship the Quokka release on Monday [c1].
-   [c1] /demo/launch.md @ ver_b1d0…
+   We ship the Quokka release on Monday [f1].
+   [f1] /demo/launch.md @ ver_b1d0…
 ```
 
 Schritt 4 findet den bearbeiteten Satz und verweist auf die neue Version (`ver_b1d0…`). Die Schritte 5 und 6 zeigen die Ausgabe mit angebundenem Modell (`./scripts/setup-models.sh`): Schritt 5 listet die aus dieser Version extrahierten Erinnerungen auf, jede mit dem Satz, aus dem sie stammt, und Schritt 6 verweist in seiner Antwort auf dieselbe Version.

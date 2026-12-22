@@ -98,8 +98,8 @@ export async function runDemo({ root, baseUrl, repository, check = false, log = 
 
   const why = await memory.why("Why do payment retries use idempotency keys?");
   log(`why: ${why.text}`);
-  for (const [index, citation] of why.citations.entries()) {
-    log(`  [${index + 1}] ${citation.path} @ ${citation.versionId}`);
+  for (const citation of why.citations) {
+    log(`  [${citation.id}] ${citation.path} @ ${citation.versionId}`);
   }
 
   if (check) {

@@ -1,4 +1,5 @@
-import type { AnswerContext } from "../../adapters/llm.js"
+import { withoutEarlierCitations, type AnswerContext } from "../../adapters/llm.js"
+import type { CitationForm } from "../../contracts/citation-ids.js"
 import type { Engine } from "../../engine.js"
 import { EngineError } from "../../engine-error.js"
 import { newId } from "../../ids.js"
@@ -34,7 +35,7 @@ import { retrievalMoment, retrievalReferenceTime, type ANSWER_ABSTAIN_REASONS, t
 import { MAX_QUERY_CHARS } from "../../contracts/recall-contract.js"
 import type { CloudOperationLease } from "./retrieval-concurrency.js"
 import { RETRIEVAL_DEADLINE_EXCEEDED, retrievalDeadlineError, runBeforeRetrievalDeadline } from "../../recall/retrieval-deadline.js"
-import { discardCloudRetrievalTrace, persistCloudAnswerText, contextTraceCitations, persistContextTrace } from "./retrieval-trace.js"
+import { discardCloudRetrievalTrace, persistCloudAnswerText, contextTraceCitations, persistContextTrace, tracedMemoryLines } from "./retrieval-trace.js"
 import { hostedPorts } from "../../hosted-seam/ports.js"
 import { answerSentences, createExplainRecorder, type ExplainRecorder, type HitExplain } from "../../recall/retrieval-explain.js"
 
@@ -171,6 +172,7 @@ async function routeEvidence(options: {
   readonly input: DeveloperAnswerRequest
   readonly spaces: readonly string[]
   readonly knobs?: RetrievalKnobs
+  readonly citations?: CitationForm
   readonly lease: CloudOperationLease
   readonly signal: AbortSignal
 }): Promise<Routed> {
@@ -188,6 +190,9 @@ async function routeEvidence(options: {
     const routed = await routeContext(engine, auth, {
       knobs,
       task,
+      ...(options.citations === undefined ? {} : { citations: options.citations }),
+      // What the model reads with the evidence: the question (`task` may be a cut or rewritten one) and earlier turns.
+      readWith: [input.question, ...(history ?? []).map((turn) => turn.role === "assistant" ? withoutEarlierCitations(turn.content) : turn.content)],
       ...(explain === undefined ? {} : { explain }),
       // Table aggregation reads only this question: in a follow-up, `task` carries the previous question, and the two
       // filters must not be combined.
@@ -219,8 +224,9 @@ async function routeEvidence(options: {
     await persistContextTrace(engine, auth, {
       traceId,
       action: "retrieval.answer",
-      citations: contextTraceCitations(engine, context.items),
+      citations: contextTraceCitations(engine, context.items, routed.labelled),
       retrieval: {
+        ...tracedMemoryLines(routed.labelled),
         purpose: plan.purpose, tier: plan.tier, rules_fired: context.route.rules_fired, sources: context.route.sources,
         tokens_used: context.tokens_used, budget_tokens: context.budget_tokens, partial: context.partial, answer: true,
       },
@@ -255,6 +261,8 @@ export async function runDeveloperAnswer(options: {
    * omitted.
    */
   readonly knobs?: RetrievalKnobs
+  /** How the evidence is labelled, for the model and in the response; `c1`, `c2`, ... when omitted. */
+  readonly citations?: CitationForm
   readonly lease: CloudOperationLease
   readonly signal: AbortSignal
   /**
@@ -325,7 +333,7 @@ function withExplain(response: DeveloperAnswer, routed: ContextRouteResult, expl
     ...response,
     citations: response.citations.map(attach),
     ...(response.evidence === undefined ? {} : { evidence: response.evidence.map(attach) }),
-    explain: { ...explain.summary(), sentences: response.status === "answered" ? answerSentences(response.answer) : [] },
+    explain: { ...explain.summary(), sentences: response.status === "answered" ? answerSentences(response.answer, new Set(items.map((item) => item.citation_id))) : [] },
   }
 }
 
@@ -349,7 +357,11 @@ async function generate(
   // No evidence means no model call: no user data leaves the process.
   if (items.length === 0) return { status: "abstained", answer: "", reason: "no_evidence", citations: [], ...common }
   const history = clampAnswerHistory(input.history)
-  const labels = { known: new Set(items.map((item) => item.citation_id)) }
+  const form: CitationForm = routed.labelled === undefined ? "sequence" : "source"
+  const labels = {
+    known: new Set(items.map((item) => item.citation_id)), form,
+    ...(routed.labelled === undefined ? {} : { quoted: routed.labelled.quoted }),
+  }
   // The model's "today" follows the request's reference time and time zone, so relative dates are right for a caller in
   // another time zone or for an old message.
   const timeZone = resolveAnswerTimezone(input.timezone, engine.env)
@@ -357,6 +369,7 @@ async function generate(
   const outputLanguage = resolveAnswerOutputLanguage(input.output_language)
   const providerOptions = {
     citationMode: "labeled",
+    ...(form === "source" ? { citationForm: form } : {}),
     requestInfo: { today: zonedToday(retrievalReferenceTime(input), timeZone), timeZone },
     ...(outputLanguage === undefined ? {} : { outputLanguage }),
     // The short prompt and compact evidence written for this API, always (`developerAnswerPrompt`: `shared` no longer

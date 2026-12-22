@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from fake_server import api_error
 from mirabase import MirabaseConfigError, MirabaseError, wrap_anthropic, wrap_openai
-from mirabase._llm_providers import without_citation_marks
+from mirabase._citations import without_citation_marks
 from mirabase._llm_proxy import is_async_callable
 from test_llm import CONTEXT, INGEST, RECEIPT, Base, FakeAnthropic, FakeOpenAI, StubBackend, ask, chat_reply, chunk, pack
 

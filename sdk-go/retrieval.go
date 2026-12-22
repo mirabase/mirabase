@@ -105,7 +105,7 @@ func (c *Client) Search(ctx context.Context, query string, params *SearchParams,
 		body.Include = []string{"memory"}
 	}
 	out := &SearchResult{}
-	meta, err := c.t.call(ctx, &request{op: opSearch}, body, out, opts)
+	meta, err := c.t.call(ctx, &request{op: opSearch, sourceCitations: true}, body, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (c *Client) Context(ctx context.Context, task string, params *ContextParams
 		Weights        *ContextWeights `json:"weights,omitempty"`
 	}{Task: task, retrievalBody: c.retrieval(&p.RetrievalParams), Purpose: p.Purpose, BudgetTokens: p.BudgetTokens, HaveMemoryETag: p.HaveMemoryETag, Render: p.Render, Detail: p.Detail, Weights: p.Weights}
 	out := &ContextPack{}
-	meta, err := c.t.call(ctx, &request{op: opContext}, body, out, opts)
+	meta, err := c.t.call(ctx, &request{op: opContext, sourceCitations: true}, body, out, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func (c *Client) Context(ctx context.Context, task string, params *ContextParams
 	return out, nil
 }
 
-// ContextFeedback reports which citations of a context pack were actually used.
+// ContextFeedback reports which citations of a context pack were actually used, by the CitationID the pack gave them.
 func (c *Client) ContextFeedback(ctx context.Context, packID string, usedCitationIDs []string, opts ...RequestOption) (ResponseMeta, error) {
 	if usedCitationIDs == nil {
 		usedCitationIDs = []string{}
@@ -223,12 +223,13 @@ func (c *Client) answerBody(question string, params *AnswerParams) answerBody {
 	return b
 }
 
-// Answer answers a question from the evidence Context would pick, citing it as [cN]; Citations lists only what
-// the answer cites. Needs knowledge:answer. Retried like a read: every attempt carries the same Idempotency-Key
+// Answer answers a question from the evidence Context would pick, citing each source by its CitationID: [f1]
+// a file passage, [k1] knowledge, [m1] a memory ([c1] from an older service). Citations lists only what the answer
+// cites. Needs knowledge:answer. Retried like a read: every attempt carries the same Idempotency-Key
 // ([WithIdempotencyKey] chooses it), and the service does not charge a repeat of it again.
 func (c *Client) Answer(ctx context.Context, question string, params *AnswerParams, opts ...RequestOption) (*Answer, error) {
 	out := &Answer{}
-	meta, err := c.t.call(ctx, &request{op: opAnswer}, c.answerBody(question, params), out, opts)
+	meta, err := c.t.call(ctx, &request{op: opAnswer, sourceCitations: true}, c.answerBody(question, params), out, opts)
 	if err != nil {
 		return nil, err
 	}

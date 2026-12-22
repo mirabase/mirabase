@@ -145,7 +145,7 @@ export class MockApi {
         .sort((a, b) => b.score - a.score);
       const items = ranked.map((hit, index) => ({
         entry_id: hit.file.entryId, version_id: hit.version?.id ?? "", title: hit.filePath.split("/").at(-1) ?? "",
-        text: hit.version?.text ?? "", citation_id: `c${index + 1}`, source: "files", path: hit.filePath,
+        text: hit.version?.text ?? "", citation_id: `f${index + 1}`, source: "files", path: hit.filePath,
       }));
       const route = { purpose: "coding", tier: "standard", rules_fired: [], sources: [], unused_tokens: 0 };
       const usage = { tokens_charged: 42, tokens_reserved: 0, tokens_remaining: 99_958 };

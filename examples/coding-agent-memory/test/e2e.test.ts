@@ -127,7 +127,7 @@ test("memory.ts, the command an agent calls, works end to end", async () => {
   );
   assert.match(await run(["prefer", "Run the linter before every commit."]), /^remembered: mem_\d+\n$/u);
   assert.match(await run(["brief", "update", "the", "compiler", "version"]), /Run the linter before every commit\.[\s\S]*Pin the compiler/u);
-  assert.match(await run(["why", "Why", "do", "we", "pin", "compiler", "versions?"]), /\[1\] \/decisions\/0001-pin-toolchain-versions\.md @ ver_\d+/u);
+  assert.match(await run(["why", "Why", "do", "we", "pin", "compiler", "versions?"]), /\[f1\] \/decisions\/0001-pin-toolchain-versions\.md @ ver_\d+/u);
   assert.match(
     await run(["session", "s-cli"], JSON.stringify([{ role: "user", content: "Use the fake clock in tests." }])),
     /^stored as ent_\d+\n$/u,

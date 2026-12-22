@@ -17,10 +17,10 @@ def test_retriever_returns_cited_documents(server):
     )
     docs = MirabaseRetriever(client=mb, k=2, path="/notes").invoke("when do we ship?")
     assert [doc.page_content for doc in docs] == ["We ship on Friday.", "Tina owns it."]
-    assert docs[0].id == "ver_1#c1"
+    assert docs[0].id == "ver_1#f1"
     assert docs[0].metadata == {
         "source": "mirabase",
-        "citation_id": "c1",
+        "citation_id": "f1",
         "entry_id": "ent_1",
         "version_id": "ver_1",
         "space_id": "spc_default",
@@ -40,7 +40,7 @@ def test_retriever_context_mode(server):
     mb = client_for(server)
     server.route("POST", "/v2/retrieval/context", {"json": context_pack([hit(3, "Ada is vegetarian.")])})
     docs = MirabaseRetriever(client=mb, mode="context", budget_tokens=1000).invoke("Ada")
-    assert docs[0].metadata["citation_id"] == "c3"
+    assert docs[0].metadata["citation_id"] == "f3"
     assert docs[0].metadata["source"] == "mirabase"
     assert body(server.to("POST", "/v2/retrieval/context")[0]) == {"task": "Ada", "budget_tokens": 1000}
 
@@ -388,7 +388,7 @@ def test_list_files_is_truncated_only_when_there_is_more(server):
 
 def test_tools_return_content_and_artifact(server):
     mb = client_for(server)
-    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [c1]", [hit(1, "We ship on Friday.")])})
+    server.route("POST", "/v2/retrieval/answer", {"json": answer("Friday [f1]", [hit(1, "We ship on Friday.")])})
     tools = create_mirabase_tools(mb, read_only=True)
     assert [t.name for t in tools] == [
         "mirabase_search",

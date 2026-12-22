@@ -1,3 +1,4 @@
+import { preferSourceCitations } from "./citations.js";
 import { type ClientContext, type SpaceFilterOption, type SpaceOption, spaceFilter, spaceOf } from "./context.js";
 import { defined, requestOptions } from "./context.js";
 import type {
@@ -107,12 +108,14 @@ export class KnowledgeResource {
   async items(options?: KnowledgeItemsOptions): Promise<KnowledgeItemPage> {
     const { type, q, query, figures, kind, topic, sort, cursor, limit, budgetTokens, ...rest } = options ?? {};
     const space_id = await this.context.spaceId(spaceOf(rest));
+    const request = requestOptions(rest);
     return this.context.ops.knowledgeItems(
       {
         pathParams: { space_id },
         query: defined({ type, q, query, figures, kind, topic, sort, cursor, limit, budget_tokens: budgetTokens }),
       },
-      requestOptions(rest),
+      // A passage found by meaning carries a `citation_id`.
+      query === undefined ? request : { ...request, headers: preferSourceCitations(request.headers) },
     );
   }
 

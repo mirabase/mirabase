@@ -21,7 +21,7 @@ What a wrapped ``create`` does:
   A reply without text (a tool call only) stores nothing yet; the user message goes in with the first reply
   of that turn that has text. Further calls of the same turn (a tool loop) reuse the turn's context, so the
   prompt prefix stays the same from call to call, and do not store the user message twice.
-- **Citation marks.** The context tells the model to cite sources as ``[c1]``, so replies can carry such marks.
+- **Citation marks.** The context tells the model to cite sources as ``[f1]``, so replies can carry such marks.
   You get the reply as the model wrote it. The stored copy has the marks of that pack removed: they mean
   nothing outside the pack they came from.
 - **Streaming** (``stream=True``): context is added the same way. You get the provider's own stream object;
@@ -70,11 +70,12 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Literal, Mapping, NamedTuple, Sequence, TypedDict, TypeVar, Union, cast
 
 from ._async import AsyncMirabase
+from ._citations import citation_labels, without_citation_marks
 from ._client import Mirabase
 from ._errors import MirabaseConfigError, MirabaseError
 from ._generated import types
 from ._http import RequestOptions
-from ._llm_providers import AnthropicMessages, OpenAIChat, Provider, Turn, without_citation_marks
+from ._llm_providers import AnthropicMessages, OpenAIChat, Provider, Turn
 from ._llm_proxy import Facade, is_async_callable, observe_async_stream, observe_stream
 from ._llm_threads import on_thread, within
 from ._resource import one_space, require_space_id
@@ -117,8 +118,8 @@ _CALL_KEYS = frozenset(MemoryCall.__annotations__)
 
 @dataclass(frozen=True)
 class _Kept:
-    """The context fetched for one turn: the text placed in the request (None when there is none) and the citation ids
-    of that pack."""
+    """The context fetched for one turn: the text placed in the request (None when there is none) and the labels a
+    reply may cite from that pack."""
 
     block: str | None
     citations: tuple[str, ...]
@@ -130,7 +131,7 @@ _NOTHING = _Kept(None, ())
 _COMPACT_BUDGET_TOKENS = 2500
 
 
-def _context_of(pack: Mapping[str, Any]) -> _Kept:
+def _context_of(pack: Mapping[str, Any], asked: str = "") -> _Kept:
     # The text form of an empty pack still has a header line and a "nothing found" sentence, so emptiness is read from
     # the pack itself.
     items = pack.get("items") or []
@@ -141,8 +142,7 @@ def _context_of(pack: Mapping[str, Any]) -> _Kept:
     text = ((pack.get("rendered") or {}).get("text") or "").strip()
     if (not items and not sections) or not text:
         return _NOTHING
-    marks = tuple(mark for item in items if isinstance(mark := item.get("citation_id"), str))
-    return _Kept(f"<mirabase_context>\n{_fenced(text)}\n</mirabase_context>", marks)
+    return _Kept(f"<mirabase_context>\n{_fenced(text)}\n</mirabase_context>", citation_labels(pack, asked))
 
 
 # `<` and the two lookalikes a model reads as one: fullwidth `＜` and small `﹤`.
@@ -376,7 +376,7 @@ class MemoryHandle:
             options=RequestOptions(timeout=self._recall_timeout, max_retries=1),
             **body,
         )
-        return _context_of(cast(Mapping[str, Any], pack))
+        return _context_of(cast(Mapping[str, Any], pack), turn.user_text or "")
 
     def _end_recall(self, key: str, kept: _Kept, error: BaseException | None) -> _Kept:
         paused = False
