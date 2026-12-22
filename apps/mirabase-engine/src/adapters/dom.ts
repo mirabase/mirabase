@@ -99,14 +99,45 @@ function isBodyContent(node: PageNode): boolean {
   return tag === undefined ? node.nodeType === 3 && (node.textContent ?? "").trim() !== "" : !HEAD_TAGS.has(tag)
 }
 
-/** Whether the markup has <html>, an optional <head> and one <body> in order, and nothing to read outside the <body>. */
+/**
+ * Whether the markup has <html>, an optional <head> and one <body> in order, and nothing to read outside the <body>. The
+ * <body> must also be the first element after the <head>: `linkedom` looks for it only there, and gives an empty one when
+ * a <style> or a <title> stands in between.
+ */
 function isFramed(document: Page["document"]): boolean {
   const contentOf = (parent: Page["document"] | Element): readonly PageNode[] => [...parent.childNodes].filter(isBodyContent)
   const root = document.documentElement
   if (root === null || contentOf(document).length !== 1 || tagOf(root) !== "HTML") return false
   const inside = contentOf(root)
   const head = inside.length === 2 && tagOf(inside[0]!) === "HEAD" ? inside[0] as Element : undefined
-  return inside.length === (head === undefined ? 1 : 2) && tagOf(inside.at(-1)!) === "BODY" && (head === undefined || contentOf(head).length === 0)
+  const body = inside[head === undefined ? 0 : 1]
+  return body !== undefined && tagOf(body) === "BODY" && [...root.children][inside.length - 1] === body && (head === undefined || contentOf(head).length === 0)
+}
+
+const BEFORE_DOCTYPE = /(?:\s|<\?[^>]*>)*/uy
+const DOCTYPE_WITH_SUBSET = /<!DOCTYPE[^>[]*\[/iuy
+const SUBSET_END = /\]\s*>/gu
+
+/**
+ * The markup without the internal DTD subset of its DOCTYPE (`[ … ]`). The tokenizer ends a DOCTYPE at the first ">", so
+ * the rest of the subset would be read as text. White space, an XML declaration and comments may stand before a DOCTYPE.
+ */
+function withoutDtdSubset(html: string): string {
+  let at = 0
+  for (;;) {
+    BEFORE_DOCTYPE.lastIndex = at
+    BEFORE_DOCTYPE.test(html)
+    at = BEFORE_DOCTYPE.lastIndex
+    if (!html.startsWith("<!--", at)) break
+    const end = html.indexOf("-->", at + 2)
+    if (end === -1) return html
+    at = end + 3
+  }
+  DOCTYPE_WITH_SUBSET.lastIndex = at
+  if (!DOCTYPE_WITH_SUBSET.test(html)) return html
+  const open = DOCTYPE_WITH_SUBSET.lastIndex - 1
+  SUBSET_END.lastIndex = open
+  return SUBSET_END.test(html) ? `${html.slice(0, open)}>${html.slice(SUBSET_END.lastIndex)}` : html
 }
 
 /**
@@ -114,16 +145,32 @@ function isFramed(document: Page["document"]): boolean {
  * generated files often do. `linkedom` builds only the tags the markup has, so text could stand outside the <body>, or
  * inside a <head> that was never closed, where no reader of the page looks for it.
  *
- * A page that has them in order is returned as parsed. Otherwise everything is moved into one <body> in the order of the
- * markup, except what belongs into the <head>. Where a framing tag stood between two texts, a line break takes its place.
- * A <noframes> note is removed from every page: no browser shows it.
+ * A page whose tags are in order keeps the tree it was parsed into. Otherwise everything is moved into one <body> in the
+ * order of the markup, except what belongs into the <head>.
+ *
+ * Two things no browser shows as text are taken out of every page: a <noframes> note, and a <title> outside the <head>.
+ * The first <title> is the title of the page wherever it stands, so it goes into a <head> that has none.
  */
 export function parsePage(html: string): Page {
-  const page = parseHtml(html)
+  const page = parseHtml(withoutDtdSubset(html))
   const { document } = page
+  if (!isFramed(document)) frame(document)
   for (const note of document.querySelectorAll("noframes")) note.remove()
-  if (isFramed(document)) return page
+  const { head } = document
+  for (const title of document.querySelectorAll("title")) {
+    // The title of an inline SVG belongs to the picture.
+    if (head.contains(title) || title.closest("svg,template,noscript") !== null) continue
+    title.remove()
+    if (head.querySelector("title") === null) head.append(title)
+  }
+  return page
+}
 
+/**
+ * Moves the nodes of a page into one <html> with a <head> and a <body>. A line break replaces each framing tag, which may
+ * have stood between two texts.
+ */
+function frame(document: Page["document"]): void {
   const frames = new Map<string, Element>()
   const nodes: { readonly node: PageNode; readonly inHead: boolean }[] = []
   const collect = (parent: Page["document"] | Element, inHead: boolean): void => {
@@ -141,27 +188,18 @@ export function parsePage(html: string): Page {
   }
   collect(document, false)
 
-  // The tokenizer ends a DOCTYPE at the first ">". What follows of an internal DTD subset, up to "]>", is not text.
-  if (document.doctype !== null) {
-    const first = nodes.findIndex(({ node }) => node.nodeType === 1)
-    const subset = nodes.slice(0, Math.max(first, 0)).findLastIndex(({ node }) => /\]\s*>\s*$/u.test(node.textContent ?? ""))
-    nodes.splice(0, subset + 1)
-  }
-
   const [root, head, body] = ["html", "head", "body"].map((name) => frames.get(name.toUpperCase()) ?? document.createElement(name)) as [Element, Element, Element]
   for (const node of [...document.childNodes]) if (node.nodeType !== document.DOCUMENT_TYPE_NODE) node.remove()
-  for (const frame of [root, head, body]) frame.replaceChildren()
+  for (const element of [root, head, body]) element.replaceChildren()
   document.append(root)
   root.append(head, body)
   let started = false
   for (const { node, inHead } of nodes) {
     const content = isBodyContent(node)
     started ||= content
-    const tag = tagOf(node)
-    const target = !content && tag !== undefined && (inHead || !started) ? head : body
+    const target = !content && tagOf(node) !== undefined && (inHead || !started) ? head : body
     target.append(node)
   }
-  return page
 }
 
 /** An XML document from `linkedom`'s `DOMParser`, after `markupShape` has passed. DTDs and entities are the caller's to refuse. */

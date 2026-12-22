@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest"
 import { CONTENT_MAX_CHARS } from "../contract.js"
 import { PermanentProcessingError } from "../processing-contracts/permanent.js"
 import { parseEmailFile } from "./email.js"
-import { extractArticle } from "./extract-article.js"
+import { extractArticle, extractPageText } from "./extract-article.js"
 import { readArchiveParts } from "./office.js"
 import { runWithJobSignal } from "../jobs/job-signal.js"
 import {
@@ -56,6 +56,11 @@ describe("HTML files", () => {
     ["a <title> without <head>", "<!DOCTYPE html><title>Report</title><p>Dear all,</p><p>the report is due on Friday.</p>"],
     ["a <head> that is not closed", "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Report</title><p>Dear all,</p><p>the report is due on Friday.</p></html>"],
     ["a <body> after an open <head>", "<html><head><title>Report</title><body><p>Dear all,</p><p>the report is due on Friday.</p></body></html>"],
+    ["a <title> and a <meta> but no <head>", "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>Report</title><body><p>Dear all,</p><p>the report is due on Friday.</p></body></html>"],
+    ["a <style> between </head> and <body>", "<!DOCTYPE html><html><head><title>Report</title></head><style>p{margin:0}</style><body><p>Dear all,</p><p>the report is due on Friday.</p></body></html>"],
+    ["a <script> before the <head>", "<html><script>var a = 1</script><head><title>Report</title></head><body><p>Dear all,</p><p>the report is due on Friday.</p></body></html>"],
+    ["a <title> in the <body>", "<html><head></head><body><title>Report</title><p>Dear all,</p><p>the report is due on Friday.</p></body></html>"],
+    ["a <noframes> note", "<html><body><p>Dear all,</p><p>the report is due on Friday.</p><noframes><p>Your browser has no frames.</p></noframes></body></html>"],
   ])("a short page or HTML mail with %s keeps its text", async (_name, html) => {
     const text = "Dear all,\nthe report is due on Friday."
     expect(htmlFile(html).content).toBe(text)
@@ -84,12 +89,42 @@ describe("HTML files", () => {
     ["<body> without <html>", `<body>${order}</body>`],
     ["a <head> that is not closed", `<!DOCTYPE html><html><head><title>Order</title>${order}</html>`],
     ["a <body> after an open <head>", `<html><head><title>Order</title><body>${order}</body></html>`],
+    ["a <title> but no <head>", `<html><title>Order</title><body>${order}</body></html>`],
+    ["a <style> between </head> and <body>", `<html><head><title>Order</title></head><style>p{margin:0}</style><body>${order}</body></html>`],
+    ["a <title> in the <body>", `<html><head></head><body><title>Order</title>${order}</body></html>`],
   ])("a longer page or HTML mail with %s is read like a complete page", async (_name, html) => {
     const complete = `<!DOCTYPE html><html><head><title>Order</title></head><body>${order}</body></html>`
     expect(htmlFile(html).content).toBe(htmlFile(complete).content)
     const mail = await htmlMail(html)
     expect(mail).toBe(await htmlMail(complete))
     for (const detail of ["7781-A", "148.80 EUR", "14 March", "Room 4.12"]) expect(mail).toContain(detail)
+  })
+
+  test.each([
+    ["<html><title>Status</title><body>"],
+    ["<html><head></head><body><title>Status</title>"],
+    ["<title>Status</title>"],
+  ])("the <title> of a page that starts with %s is its title, not text", (start) => {
+    const text = "All systems are running. No incident was reported today."
+    expect(htmlFile(`${start}<p>${text}</p>`).content).toBe(text)
+    expect(extractPageText(`${start}<p>${text}</p>`, "https://example.com/")).toEqual({ title: "Status", text })
+    expect(extractArticle(`${start}${order}`, "https://example.com/")?.title).toBe("Status")
+  })
+
+  test("the title of an inline SVG stays in the text", () => {
+    expect(htmlFile("<p>Dear all,</p><svg><title>Up arrow</title></svg>").content).toBe("Dear all,\nUp arrow")
+  })
+
+  test("a longer page without a tag keeps its line breaks", () => {
+    const lines = ["Dear all,", ...["The parts arrive on Monday", "The report is due on Friday"].map((line) => `${line}. `.repeat(6).trim())]
+    expect(htmlFile(lines.join("\n")).content).toBe(lines.join("\n"))
+  })
+
+  test("every HTML part of a mail is read", async () => {
+    const part = (html: string) => `--b\nContent-Type: text/html; charset=utf-8\n\n${html}\n`
+    const mail = `From: a@example.com\nSubject: s\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b\n\n${part("<html><body><p>Dear all,</p></body></html>")}${part("<p>the report is due on Friday.</p>")}--b--\n`
+    const parsed = await parseEmailFile({ bytes: encoder.encode(mail), filename: "m.eml", mime: "message/rfc822" })
+    expect(parsed.content).toMatch(/Dear all,\s+the report is due on Friday\./u)
   })
 
   test("the rest of a DOCTYPE with an internal DTD subset is not text", () => {
@@ -100,12 +135,20 @@ describe("HTML files", () => {
 ]>
 <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Lab notes</title></head><body><h1>Lab notes</h1><p>The sample melts at 41 degrees.</p></body></html>`
     expect(htmlFile(html)).toMatchObject({ title: "Lab notes", content: "Lab notes\nThe sample melts at 41 degrees." })
+    expect(htmlFile(`<!-- a [draft]> --><!DOCTYPE html [<!ENTITY a "b">]>Dear all,<br>the report is due on Friday.`).content).toBe("Dear all,\nthe report is due on Friday.")
+  })
+
+  test("text that looks like the end of a DTD subset stays", () => {
+    expect(htmlFile("<!DOCTYPE html>\nContinue? [y/n]>\n<p>Yes, please.</p>").content).toBe("Continue? [y/n]>\nYes, please.")
+    expect(htmlFile("<!DOCTYPE html [ Dear all,<br>the report is due on Friday.").content).toContain("the report is due on Friday.")
   })
 
   test("the note for browsers without frames is not text", () => {
     const note = "<p>This document is designed to be viewed using the frames feature.</p>".repeat(6)
     const html = `<html><head><title>API</title></head><frameset cols="20%,80%"><frame src="a.html"><noframes>${note}</noframes></frameset></html>`
     expect(htmlFile(html).content).toBe("")
+    // Nested too deep for a DOM: a linear scan reads the text.
+    expect(htmlFile(`${"<div>".repeat(300)}<p>Dear all,</p><noframes>${note}</noframes>`).content).toBe("Dear all,")
   })
 
   // Extraction of oversized HTML is synchronous and would block the event loop.

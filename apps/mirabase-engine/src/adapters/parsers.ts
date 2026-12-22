@@ -888,8 +888,6 @@ export function htmlToPlainText(html: string): string {
     const { document } = parsePage(html)
     const { body } = document
     for (const element of body.querySelectorAll("script,style,noscript,template")) element.remove()
-    // Browsers do not show a <title> among the text. The title of an inline SVG stays.
-    for (const element of body.querySelectorAll("title")) if (element.closest("svg") === null) element.remove()
     for (const element of body.querySelectorAll(BLOCK_SELECTOR)) element.appendChild(document.createTextNode("\n"))
     text = body.textContent ?? ""
   } catch (error) {

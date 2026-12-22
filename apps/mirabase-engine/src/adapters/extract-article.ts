@@ -79,7 +79,7 @@ const BOILERPLATE_MARKERS =
 
 // Subtrees removed before the fallback merge: those that are semantically not content. Classes are not used for
 // filtering, because real content is sometimes under a class that looks like page chrome.
-const NON_CONTENT_TAGS = "script,style,noscript,noframes,template,nav,aside,footer,form,select,button,iframe,svg,dialog"
+const NON_CONTENT_TAGS = "script,style,noscript,template,nav,aside,footer,form,select,button,iframe,svg,dialog"
 const NON_CONTENT_SELECTORS = [
   '[role="navigation"]',
   '[role="banner"]',
@@ -301,7 +301,7 @@ function looksLikeArticle(markdown: string): boolean {
 function mergeProseBlocks(html: string, url: string, turndown: TurndownService): string | undefined {
   let parts: string[]
   try {
-    const { document } = parseHtml(html)
+    const { document } = parsePage(html)
     for (const element of document.querySelectorAll(NON_CONTENT_TAGS)) element.remove()
     for (const selector of NON_CONTENT_SELECTORS) {
       for (const element of document.querySelectorAll(selector)) element.remove()
