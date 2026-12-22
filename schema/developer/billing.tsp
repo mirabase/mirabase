@@ -180,18 +180,20 @@ namespace MirabaseDev {
     debt_tokens?: int64;
 
     /**
-     * True while a debt blocks the account: writes, model work and answers answer 402 `balance_insufficient`, reads go
-     * on. Unpaid storage alone blocks only after a grace period (`storage_grace_until`); any other debt blocks at once.
-     * Data is never deleted for want of payment.
+     * True while a debt blocks the account: writes, searches, context requests, answers and model work answer 402
+     * `balance_insufficient`, as they do when no tokens are left. Listing, reading, downloading, exporting and deleting
+     * stored data go on. Unpaid storage alone blocks only after a grace period (`storage_grace_until`); any other debt
+     * blocks at once. Data is never deleted for want of payment.
      */
     writes_blocked?: boolean;
 
-    /** Only unpaid storage is owed: writes stay open until then. */
+    /** Only unpaid storage is owed: the debt does not block the account until then. */
     storage_grace_until?: utcDateTime;
 
     /**
      * Sets the request rates: `paid` (purchased tokens left) the full rates, `grant` (only grant tokens) the starter
-     * rates, `empty` a low read rate; writes and model work answer 402 `balance_insufficient`. See `GET /v2/limits`.
+     * rates, `empty` (nothing to spend) a low rate for the requests that still work; the others answer 402
+     * `balance_insufficient`, as under `writes_blocked`. See `GET /v2/limits`.
      */
     tier?: "paid" | "grant" | "empty";
 

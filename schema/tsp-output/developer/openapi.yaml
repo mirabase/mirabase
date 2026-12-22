@@ -40624,13 +40624,14 @@ components:
         writes_blocked:
           type: boolean
           description: |-
-            True while a debt blocks the account: writes, model work and answers answer 402 `balance_insufficient`, reads go
-            on. Unpaid storage alone blocks only after a grace period (`storage_grace_until`); any other debt blocks at once.
-            Data is never deleted for want of payment.
+            True while a debt blocks the account: writes, searches, context requests, answers and model work answer 402
+            `balance_insufficient`, as they do when no tokens are left. Listing, reading, downloading, exporting and deleting
+            stored data go on. Unpaid storage alone blocks only after a grace period (`storage_grace_until`); any other debt
+            blocks at once. Data is never deleted for want of payment.
         storage_grace_until:
           type: string
           format: date-time
-          description: "Only unpaid storage is owed: writes stay open until then."
+          description: "Only unpaid storage is owed: the debt does not block the account until then."
         tier:
           type: string
           enum:
@@ -40639,7 +40640,8 @@ components:
             - empty
           description: |-
             Sets the request rates: `paid` (purchased tokens left) the full rates, `grant` (only grant tokens) the starter
-            rates, `empty` a low read rate; writes and model work answer 402 `balance_insufficient`. See `GET /v2/limits`.
+            rates, `empty` (nothing to spend) a low rate for the requests that still work; the others answer 402
+            `balance_insufficient`, as under `writes_blocked`. See `GET /v2/limits`.
         low_balance:
           type: boolean
         next_expiry:
@@ -44265,7 +44267,7 @@ components:
             balance_insufficient:
               status:
                 - 402
-              description: "With prepaid tokens on: the account's token balance cannot cover this write, model call, or answer. Add tokens in the console; reads of existing data keep working."
+              description: "With prepaid tokens on: the account's token balance cannot pay for this write, search, context request, answer, or model call. Add tokens in the console; listing, reading, exporting, and deleting stored data keep working."
             key_token_limit_reached:
               status:
                 - 402
