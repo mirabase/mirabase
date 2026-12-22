@@ -541,6 +541,7 @@
     "agentKeys.role.viewer": "Lector",
     "agentKeys.mode.direct": "Las escrituras se aplican directamente",
     "agentKeys.mode.proposal": "Las escrituras requieren revisión",
+  "agentKeys.mode.unknown": "No se pudo confirmar si las escrituras con esta clave necesitan revisión.",
     "agentKeys.issue.not_member": "La clave lo permite; el agente no es miembro",
     "agentKeys.issue.no_key": "Miembro; ninguna clave lo permite",
     "agentKeys.removeSpace": "Quitar",

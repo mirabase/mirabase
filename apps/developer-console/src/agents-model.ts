@@ -271,6 +271,10 @@ function spacesOf(
   return out
 }
 
+/** Whether a principal other than the console's own may make Spaces: the console lists only those it is a member of. */
+const othersMakeSpaces = (input: Pick<AgentsInput, "principals" | "self">) =>
+  input.principals?.some((item) => item.id !== input.self && item.capabilities.includes("knowledge:manage")) === true
+
 function agentOfPrincipal(principal: Principal, input: AgentsInput): Agent | undefined {
   const all = input.keys.filter((key) => key.principal_id === principal.id && key.prefix.startsWith(STATIC_KEY_PREFIX))
     .toSorted(newestFirst).map((key) => keyOf(key, principal.capabilities))
@@ -282,8 +286,9 @@ function agentOfPrincipal(principal: Principal, input: AgentsInput): Agent | und
   const reached = spaces === "all" ? [] : spaces.filter((space) => space.issue === undefined && space.role !== undefined)
   const writable = reached.filter((space) => space.role !== "viewer")
   // A Space whose members were not read may be one it writes to directly: never called read-only or reviewed on a guess.
+  // A key without a Space limit also reaches Spaces the console is not shown, those another principal made and shared.
   const unread = spaces !== "all" && (spaces.some((space) => space.issue === undefined && space.role === undefined)
-    || (live.some((key) => key.allowed_space_ids === undefined) && input.spaces.some((space) => !input.members.has(space.id))))
+    || (live.some((key) => key.allowed_space_ids === undefined) && (input.spaces.some((space) => !input.members.has(space.id)) || othersMakeSpaces(input))))
   const writesFiles = live.some((key) => canWrite(key.capabilities)) && (spaces === "all" || writable.length > 0 || unread)
   const writes = writesFiles || live.some((key) => changesOtherwise(key.capabilities))
   const client = clientOf(all, input.lastRequests)
@@ -305,14 +310,20 @@ function agentOfPrincipal(principal: Principal, input: AgentsInput): Agent | und
  * Whether a key acts as an agent; `undefined` when that is not known. It decides whether the write mode of its
  * memberships means anything: the engine holds back an agent's writes only, and gives a person's membership the write
  * mode `proposal` too, as the column's default, without applying it.
+ *
+ * Where principals cannot be read, a principal that is not one of the `people` is an agent only when no key of it, the
+ * revoked ones included, was issued with an API key (`issued_by_key_id`). The console issues such keys for agents alone,
+ * but an API key may also add a person who is not on the team list, and nothing the console can read tells the two apart.
  */
-function actsAsAgent(key: AccessKey, input: Pick<AgentsInput, "principals" | "people" | "self">): boolean | undefined {
+function actsAsAgent(key: AccessKey, input: Pick<AgentsInput, "principals" | "keys" | "people" | "self">): boolean | undefined {
   if (input.principals !== undefined) {
     const principal = input.principals.find((item) => item.id === key.principal_id)
     return principal === undefined ? undefined : principal.kind === "agent"
   }
   if (key.principal_id === input.self) return false
-  return input.people === undefined ? undefined : !input.people.has(key.principal_id)
+  if (input.people === undefined) return undefined
+  if (input.people.has(key.principal_id)) return false
+  return input.keys.some((item) => item.principal_id === key.principal_id && item.issued_by_key_id !== undefined) ? undefined : true
 }
 
 /**
@@ -335,12 +346,13 @@ function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRequest):
   const client = clientOf([view], personal === undefined ? input.lastRequests : new Map([[key.id, personal]]))
   const lastUsed = personal === undefined ? key.last_used_at : personal.created_at
   const writable = spaces === "all" ? [] : spaces.filter((space) => space.role !== "viewer")
+  const unread = spaces !== "all" && spaces.some((space) => !input.members.has(space.id))
   const live = isLive(key)
   const writesFiles = live && canWrite(view.capabilities) && (spaces === "all" || writable.length > 0)
   return {
     id: `key:${key.id}`, principal_id: key.principal_id, manageable: false,
     ...(personal === undefined ? {} : { personal: true as const }),
-    name: key.name, capabilities: [], keys: [view], spaces,
+    name: key.name, capabilities: [], keys: [view], spaces, ...(unread ? { unread: true as const } : {}),
     writes: writesFiles || (live && changesOtherwise(view.capabilities)),
     // Only an agent's, and only where every Space it can write to is known to take proposals: a person's key writes
     // directly, and an unread membership is not called reviewed.
@@ -425,6 +437,8 @@ export type AgentsProblem =
 export type AgentsRead = AgentsInput & {
   /** Spaces beyond the scan limit whose members were not read. */
   readonly spacesSkipped: number
+  /** Keys or principals were not read to the end: an agent may be missing. */
+  readonly truncated?: true
   /** Parts that could not be read, so the page can say what is missing. */
   readonly problems: readonly AgentsProblem[]
 }
@@ -446,10 +460,13 @@ export async function readAgents(
 ): Promise<AgentsRead> {
   const problems: AgentsProblem[] = []
   const report = (error: unknown) => { if (typeof console !== "undefined") console.error("[mirabase console] connected agents:", error) }
-  const keys = (await source.keys()).items
+  const { items: keys, truncated: keysCut } = await source.keys()
   let principals: readonly Principal[] | undefined
+  let principalsCut = false
   try {
-    principals = (await source.principals()).items
+    const page = await source.principals()
+    principals = page.items
+    principalsCut = page.truncated
   } catch (error) {
     // A refusal is the expected answer for a console session; anything else is worth saying.
     if (!options.isRefused(error)) {
@@ -462,7 +479,10 @@ export async function readAgents(
   const failed: string[] = []
   await Promise.all(scanned.map(async (space) => {
     try {
-      members.set(space.id, (await source.members(space.id)).items)
+      const page = await source.members(space.id)
+      // A list that was cut off does not show who is not a member, so it counts as not read.
+      if (page.truncated) throw new Error(`the members of Space ${space.id} were not read to the end`)
+      members.set(space.id, page.items)
     } catch (error) {
       report(error)
       failed.push(space.name)
@@ -494,6 +514,7 @@ export async function readAgents(
   return {
     principals, keys, spaces, members, lastRequests, agentRequests, unchecked, problems,
     spacesSkipped: Math.max(0, spaces.length - scanned.length),
+    ...(keysCut || principalsCut ? { truncated: true as const } : {}),
     ...(options.issuedBy === undefined ? {} : { issuedBy: options.issuedBy }),
     ...(options.people === undefined ? {} : { people: options.people }),
   }
@@ -831,7 +852,7 @@ export const keyAgentId = (agent: Pick<Agent, "id">) => `key:${agent.id}`
 export type ConnectionContext = {
   readonly writesEnabled: boolean
   readonly session: Pick<Session, "principal_id" | "role">
-  /** The ids of the account's Spaces; a granted Space that is not among them was deleted and is left out. */
+  /** The ids of the account's Spaces; a granted Space that is not among them is left out: deleted, or not the viewer's to see. */
   readonly spaceIds?: ReadonlySet<string> | undefined
   /** The Spaces each person is a member of, where that was read: what another person's "all" grant reaches. */
   readonly memberSpaces?: ReadonlyMap<string, readonly string[]> | undefined
@@ -848,14 +869,17 @@ export function agentOfConnection(connection: McpConnection, context: Connection
     ? connection.spaces
     : connection.spaces.filter((id) => context.spaceIds?.has(id) === true)
   const own = connection.principal_id === context.session.principal_id
+  // Another person's Spaces that the viewer is not a member of are not listed to the viewer: not read, rather than none.
+  const memberOf = context.memberSpaces?.get(connection.principal_id)
+  const unread = !own && (connection.spaces === "all" ? context.memberSpaces !== undefined && memberOf === undefined : spaces.length < connection.spaces.length)
   const reach = spaces === "all" && !own && context.memberSpaces !== undefined
-    ? context.memberSpaces.get(connection.principal_id) ?? []
+    ? memberOf ?? []
     : spaces
   return {
     id: connectionAgentId(connection), kind: "oauth", name: connection.client.name, principal_id: connection.principal_id,
     connected_by: connection.principal_id,
     status: connection.status, access: accessWord(access.state), ...(access.reason === undefined ? {} : { reason: access.reason }),
-    spaces, reach, created_at: connection.created_at,
+    spaces, reach, ...(unread ? { unread: true as const } : {}), created_at: connection.created_at,
     ...(connection.last_used_at === undefined ? {} : { last_used_at: connection.last_used_at }),
     ...(connection.revoked_at === undefined ? {} : { ended_at: connection.revoked_at }),
     twin: false, older: context.older?.has(connection.id) === true, verified: connection.client.verified,

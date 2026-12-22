@@ -116,6 +116,8 @@ export function KeyAgentDetail({ api, agent, title, reach, spaces, members, gran
           {accessText(agent, t)}
           {/* What review leaves out, in the words of the form that sets it: the agent's own files are written directly. */}
           {agent.status === "active" && agent.writes && agent.review && <div className="small muted">{t("local.agent.editor_review.hint")}</div>}
+          {agent.status === "active" && agent.writes && agent.spaces !== "all" && agent.spaces.some((space) => space.role === "editor" && space.write_mode === undefined)
+            && <div className="small muted">{t("agentKeys.mode.unknown")}</div>}
         </dd>
         {agent.manageable && (
           <>

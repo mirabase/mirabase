@@ -172,7 +172,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
   const peopleUnread = keysRead !== undefined && keysRead.principals === undefined && data.people?.complete !== true
   // "No agent" is said only of an account that was read whole.
   const complete = data.mcp.state !== "failed" && data.keys.error === undefined && !peopleUnread
-    && (keysRead === undefined || keysRead.problems.length === 0) && view.otherKeys.every((key) => key.agentUse !== "unchecked")
+    && (keysRead === undefined || (keysRead.problems.length === 0 && keysRead.truncated !== true)) && view.otherKeys.every((key) => key.agentUse !== "unchecked")
   // The same for one Space: a Member's page has no API key agents, and Spaces past the scan limit were not asked.
   const spacesComplete = manages && complete && (keysRead === undefined || keysRead.spacesSkipped === 0)
 
@@ -629,7 +629,7 @@ function ConnectionDetail({ connection, agent, access, person, newer, spaceName,
         <dd>
           {agent.spaces === "all"
             ? t(own ? "connections.allSpacesNew" : "agents.allSpacesOfPerson")
-            : agent.spaces.length === 0 ? t("agentKeys.noSpaces") : (
+            : agent.spaces.length === 0 ? t(agent.unread === true ? "agents.spacesUnread" : "agentKeys.noSpaces") : (
               <ul className="plain-list">{agent.spaces.map((id) => <li key={id}>{spaceName(id)}</li>)}</ul>
             )}
           {isActive && <div className="small muted">{t("agents.changeSpaces")}</div>}

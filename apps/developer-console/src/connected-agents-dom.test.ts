@@ -371,7 +371,16 @@ test("when the team's members cannot be read, no key is called reviewed and the 
   assert.ok(nodes(host).some((label) => /^Claude Code: Read and write · API key, Product$/u.test(label)), nodes(host).join(" | "))
   assert.match(host.querySelector(".ak-problems")?.textContent ?? "", /Team members could not be read\..*Retry/u)
   await click(host.querySelector('.ag-node[aria-label^="Claude Code"]'))
-  assert.doesNotMatch(host.querySelector(".ag-detail")?.textContent ?? "", /need review/u)
+  assert.doesNotMatch(host.querySelector(".ag-detail")?.textContent ?? "", /writes need review/iu)
+})
+
+test("a key that may be a person's is not called reviewed, and its details say that this could not be confirmed", async () => {
+  agentKey = { capabilities: ["knowledge:read", "knowledge:write"], issued_by_key_id: "key_root" }
+  agentMode = "proposal"
+  const host = await mount()
+  assert.ok(nodes(host).some((label) => /^Claude Code: Read and write · API key, Product$/u.test(label)), nodes(host).join(" | "))
+  await click(host.querySelector('.ag-node[aria-label^="Claude Code"]'))
+  assert.match(host.querySelector(".ag-detail")?.textContent ?? "", /Whether writes made with this key need review could not be confirmed\./u)
 })
 
 test("\"No agent is connected\" is said only when every read succeeded", async () => {

@@ -541,6 +541,7 @@
     "agentKeys.role.viewer": "查看者",
     "agentKeys.mode.direct": "写入直接生效",
     "agentKeys.mode.proposal": "写入需审核",
+  "agentKeys.mode.unknown": "无法确认使用此 Key 的写入是否需审核。",
     "agentKeys.issue.not_member": "Key 允许访问，但 Agent 不是成员",
     "agentKeys.issue.no_key": "是成员，但没有 Key 允许访问",
     "agentKeys.removeSpace": "移除",

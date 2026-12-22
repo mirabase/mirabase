@@ -546,6 +546,7 @@ const en = {
   "agentKeys.role.viewer": "Viewer",
   "agentKeys.mode.direct": "Writes apply directly",
   "agentKeys.mode.proposal": "Writes need review",
+  "agentKeys.mode.unknown": "Whether writes made with this key need review could not be confirmed.",
   "agentKeys.issue.not_member": "Key allows it; agent is not a member",
   "agentKeys.issue.no_key": "Member; no key allows it",
   "agentKeys.removeSpace": "Remove",
