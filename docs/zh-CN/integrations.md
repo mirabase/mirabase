@@ -214,6 +214,8 @@ End the answer with the path and the version id that mira_read shows.""")
 agent("When do we ship?")
 ```
 
+Strands 通过 MCP 连接，不需要集成包，因此下面关于 `read_only`、`branch` 和过长查询的规则对它不适用。[指南](../integrations/strands.md)介绍只读 Key，以及怎样让修改先经过审核。
+
 ## 所有集成共同遵守的规则
 
 - **记忆不会让模型调用失败。** 代你存储对话的记忆（CrewAI 记忆、LlamaIndex 记忆块、Vercel AI 记忆中间件、Mastra 记忆、Google ADK 记忆服务）写入失败只记日志，不抛出；由你直接调用的存储和会话（LangGraph 存储、OpenAI Agents 会话）照框架约定抛出错误。每轮都读取的记忆在读取失败或超时时不带上下文：LlamaIndex 记忆块、Vercel AI 记忆中间件和 Mastra 记忆每次最多读 3 秒，连续三次失败后暂停读取 30 秒；Google ADK 记忆服务的 `search_memory` 同样如此。

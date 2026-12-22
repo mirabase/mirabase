@@ -217,6 +217,8 @@ End the answer with the path and the version id that mira_read shows.""")
 agent("When do we ship?")
 ```
 
+Strands connects over MCP, without a package, so the rules below for `read_only`, `branch` and long queries do not apply to it. [The guide](integrations/strands.md) shows read-only keys and changes that wait for a review.
+
 ## Rules every integration follows
 
 - **Memory never breaks the model call.** Memory that stores turns for you (the CrewAI memory, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and the Google ADK memory service) logs a failed write instead of raising it. A store or session you call yourself (the LangGraph store, the OpenAI Agents session) raises, as its framework expects. Memory that reads on every turn returns no context when a read fails or runs out of time. CrewAI's `recall`, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and Google ADK's `search_memory` use a 3-second timeout by default and pause reads for 30 seconds after three consecutive failures.
