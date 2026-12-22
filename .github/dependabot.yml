@@ -1,9 +1,9 @@
 # Dependency update proposals, once a week on Monday at 03:00 (Asia/Shanghai), one grouped pull request per ecosystem
 # for minor and patch versions. A new major version gets a pull request of its own.
 #
-# Cooldown: Dependabot proposes a version only once it has been published for 3 days (14 for a new major), so a release
-# that is pulled or compromised within days of publication is not proposed. For actions and images it is 3 days for every
-# version: Dependabot does not accept `semver-major-days` there and rejects the whole file.
+# Cooldown: Dependabot proposes a version only once it has been published for 3 days (14 for a new major of an npm, uv or
+# Go package), so a release that is pulled or compromised within days of publication is not proposed. The github-actions,
+# docker and docker-compose ecosystems do not accept `semver-major-days`: with it, Dependabot rejects the whole file.
 #
 # Merging: every pull request runs the required checks of CI. .github/workflows/dependabot-auto-merge.yml approves and
 # turns on auto-merge for patch updates only (by the highest update in the pull request, as reported by
