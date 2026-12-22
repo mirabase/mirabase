@@ -457,7 +457,7 @@ upgrade works.
   Alpine v3.23's aarch64 index has not been updated since 2026-12-15). The amd64 images have no fixable critical or high
   findings and are scanned with no exception. Each accepted finding is limited to its package, revision and
   architecture, the exception expires by itself, and `pnpm lint` fails once it has expired until it is removed.
-  [SECURITY.md](SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
+  [SECURITY.md](https://github.com/mirabase/mirabase/blob/v0.11.8/SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
   accepted.
 
 ## [0.11.5] - 2026-12-19

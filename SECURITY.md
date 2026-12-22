@@ -48,6 +48,11 @@ A release image is published only if a vulnerability scan of both platforms find
 a release; we track them and rebuild in the next patch release. Every image is signed and has a provenance attestation
 and an SBOM; [docs/self-hosting.md](docs/self-hosting.md#verify-a-release) shows how to verify them.
 
+The linux/arm64 images of 0.11.6, 0.11.7 and 0.11.8 were published under a temporary exception for seven findings in
+busybox, sqlite-libs and cups-libs that Alpine had not yet fixed for aarch64
+([list](https://github.com/mirabase/mirabase/blob/v0.11.8/SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31)).
+Later releases are scanned with no exception on both platforms.
+
 ## Supported versions
 
 Mirabase is pre-1.0. Security fixes go into the latest release only: run the latest release and apply migrations as described in [docs/self-hosting.md](docs/self-hosting.md#upgrading). The 0.4.0 packages on npm and PyPI predate this repository and receive no fixes.
