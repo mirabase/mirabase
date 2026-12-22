@@ -149,7 +149,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   in an empty `(request )`. The CLI trims white space around `MIRABASE_API_KEY` and `MIRABASE_API_URL`, as the Go SDK
   does, so a key or address pasted with a trailing line break works, `drain` included.
 - CLI: `mirabase branch` now reports an unknown subcommand before checking required Space configuration, instead of misleadingly reporting that `--space` is required.
-- Context Compiler now separates adjacent Chinese sentences when selecting a pointer and marking an older value with `newer_source`. An unrelated number in the preceding sentence could hide a change.
+- Context Compiler now separates Chinese sentences that follow one another without a space when it selects a pointer and
+  marks an older value with `newer_source`. An unrelated number in the preceding sentence could hide a change. When the
+  selected sentence states no value, the sentences after it up to the first value are included, within the pointer's
+  160 characters.
 
 ### Security
 

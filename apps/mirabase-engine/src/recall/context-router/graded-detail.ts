@@ -129,20 +129,39 @@ export function markSuperseded(
 
 /** Splits text into sentences and lines (a table row or list item is one). */
 function sentencesOf(text: string): readonly string[] {
-  // Chinese sentences often touch. Keep the space requirement for ASCII punctuation to preserve decimals and versions.
-  return text.split(/\n+/u).flatMap((line) => line.split(/(?<=[。！？；])|(?<=[.!?;])\s+/u)).map((part) => part.trim())
+  return text.split(/\n+/u).flatMap((line) => line.split(/(?<=[.!?。！？；;])\s+/u)).map((part) => part.trim())
     .filter((part) => part !== "" && !/^[|\-\s:]+$/u.test(part))
 }
 
-/** The pointer sentence: the sentence that matches the task best, else the first that is not a heading. */
+/**
+ * Chinese sentences often touch: a boundary without whitespace after `。！？`, with their closing quotes and brackets.
+ * `；` is not one: "缓存过期时间：测试环境60秒；生产环境120秒。" names its topic once for both values. ASCII punctuation still
+ * needs a space, which keeps decimals and versions whole.
+ */
+const TOUCHING_SENTENCE = /(?![。！？”’」』）》】)\]])(?<=[。！？][”’」』）》】)\]]*)/u
+
+/**
+ * The pointer sentence: the sentence that matches the task best, else the first that is not a heading. When it states
+ * no value, the touching sentences after it are added up to the first that does ("缓存过期时间已调整。现在是120秒。"), if the
+ * result fits in a pointer. Sentences on other lines or after a space are not added: they are often about something else.
+ */
 export function pointerSentence(text: string, task: string): string {
-  const sentences = sentencesOf(text)
-  if (sentences.length === 0) return text.trim().slice(0, POINTER_CHARS)
+  const parts = sentencesOf(text).flatMap((run, runIndex) => run.split(TOUCHING_SENTENCE).map((sentence) => ({ sentence, runIndex })))
+  if (parts.length === 0) return text.trim().slice(0, POINTER_CHARS)
+  const sentences = parts.map((part) => part.sentence)
   const scores = focusScores(focusTerms(task), sentences)
   let best = sentences.findIndex((sentence) => !sentence.startsWith("#"))
   if (best < 0) best = 0
   scores.forEach((score, index) => { if (score > (scores[best] ?? 0)) best = index })
-  const sentence = (sentences[best] ?? "").replace(/^#+\s*/u, "").replace(/^[-*]\s+/u, "")
+  const plain = (value: string) => value.replace(/^#+\s*/u, "").replace(/^[-*]\s+/u, "")
+  const sentence = plain(sentences[best] ?? "")
+  if (statedValues(sentence).size === 0) {
+    const after = parts.findIndex((part, index) => index > best && statedValues(part.sentence).size > 0)
+    if (after > 0 && parts[after]?.runIndex === parts[best]?.runIndex) {
+      const joined = plain(sentences.slice(best, after + 1).join(""))
+      if (joined.length <= POINTER_CHARS) return joined
+    }
+  }
   if (sentence.length <= POINTER_CHARS) return sentence
   const cut = sentence.slice(0, POINTER_CHARS)
   const space = cut.lastIndexOf(" ")
