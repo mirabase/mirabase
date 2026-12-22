@@ -162,12 +162,14 @@ Template for each release. Keep the headings in this order and leave out the emp
   rejected too.
 - CLI: when no `mirabase mount` or `mirabase sync` is running for a workspace, `mirabase drain` checks
   `MIRABASE_API_URL` (or the address saved with the workspace) as the other commands do, so it refuses a plain-http
-  address on a public host instead of sending the key and the queued files there. `mirabase connect` applies the same
-  check and refuses an address with a query or a fragment, where the MCP path it appends would not have become part of
-  the path.
+  address on a public host, a link-local address, or a query or a fragment instead of sending the key and the queued
+  files there. `mirabase connect` applies the same check; after a query or a fragment, the MCP path it appends would not
+  have become part of the path.
 - Example `battle-training-mcp`: `saveLessonToMirabase` sends `AGENT_KEY` only to an https address or to plain http on
   `localhost`, `127.0.0.0/8` or `[::1]`, follows no redirect with it, and reports a write that became a proposal as
   `saved: false` with `reason: "proposal"`.
+- Examples `mcp-setup` and `quickstart.sh`: the smoke test and the script send the key only to an https address or to
+  plain http on `localhost`, `127.0.0.0/8` or `[::1]`, and the smoke test follows no redirect with it.
 
 ## [0.11.8] - 2026-12-19
 

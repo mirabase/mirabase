@@ -70,14 +70,11 @@ func resolve(o Options) (resolved, error) {
 	if u, err := url.Parse(strings.TrimSpace(o.APIURL)); err == nil && u.User != nil {
 		return resolved{}, errors.New("MIRABASE_API_URL must not contain a user name or password; the key stays in the environment")
 	}
-	// The rule every command applies to MIRABASE_API_URL before the key goes there (no plain http to a public host).
-	// The host is stricter below.
+	// The rule every command applies to MIRABASE_API_URL before the key goes there: no plain http to a public host, and
+	// no query or fragment, after which the MCP path appended below would not be part of the path. The host is stricter
+	// below.
 	if err := api.CheckBaseURL(o.APIURL); err != nil {
 		return resolved{}, err
-	}
-	// The MCP path is appended to the address: after a query or a fragment it would not be part of the path.
-	if strings.ContainsAny(o.APIURL, "?#") {
-		return resolved{}, errors.New("MIRABASE_API_URL must not have a query or a fragment")
 	}
 	base := strings.TrimRight(o.APIURL, "/")
 	endpoint := base + "/mcp/lean"
