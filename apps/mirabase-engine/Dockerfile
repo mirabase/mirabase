@@ -267,8 +267,10 @@ RUN set -eu; \
 ENTRYPOINT ["docker-entrypoint.sh"]
 
 # Run as non-root, as `node` (uid and gid 1000, the ids the Node image gives it, so existing volumes keep their owner).
-# The storage root must be created and chowned before switching user.
+# The storage root must be created and chowned before switching user. adduser writes the day of the build to /etc/shadow;
+# it is cleared so that the file does not depend on the date.
 RUN addgroup -g 1000 node && adduser -u 1000 -G node -s /bin/sh -D node \
+    && sed -i 's/^node:!:[0-9]*:/node:!::/' /etc/shadow \
     && install -d -o node -g node -m 0750 /var/lib/mirabase
 
 # package.json must be in the final layer: it holds `"type": "module"`, without which node reads every `.js` in dist as

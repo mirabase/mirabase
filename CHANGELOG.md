@@ -168,6 +168,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The engine and all-in-one images run Node.js 24.24.0 (they ran 24.19.0). This brings in the Node.js security releases
   24.22.1, 24.22.3 and 24.24.0, mostly fixes in TLS, HTTP and HTTP/2. The images stay on Alpine 3.23. They no longer
   carry npm, corepack and yarn in a lower layer: only the node binary and its entry point are taken from the Node image.
+  An image built `FROM` the engine image therefore no longer finds Node's C headers, the `NODE_VERSION` and
+  `YARN_VERSION` variables, or the `nodejs` command that the amd64 image had.
   Pull the new image to get this: no setting changes and no data is migrated for it.
 - The arm64 images install busybox, busybox-binsh and ssl_client 1.37.0-r34, sqlite-libs 3.54.1-r1 and cups-libs
   2.4.21-r0, now that Alpine v3.23 publishes them for aarch64, and the temporary arm64 scan exception for their older
