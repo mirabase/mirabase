@@ -1,6 +1,6 @@
 /**
  * Which product an export came from, from its shape: the entry names of a folder or archive, and at most the first
- * 256 KiB of a file. Nothing is planned or sent; a wrong guess only means the reader refuses the file.
+ * 256 KiB of a file. Nothing is planned or sent here. Naming the source in the command skips this guess.
  */
 import { closeSync, type Dirent, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -67,7 +67,8 @@ function sample(name: string, head: Buffer, complete: boolean): unknown {
 }
 
 const has = (row: Fields, ...names: string[]) => names.every((name) => row[name] !== undefined && row[name] !== null);
-const MEMOS_STATUSES = new Set(["activated", "resolving", "archived", "deleted"]);
+/** Statuses only MemOS uses: `archived` or `deleted` alone could be anyone's metadata. */
+const MEMOS_STATUSES = new Set(["activated", "resolving"]);
 
 function isMemosPayloadRow(row: Fields): boolean {
   return isObject(row.payload) && (typeof row.payload.memory === "string" || typeof row.payload.preference === "string");
@@ -92,7 +93,7 @@ function classifyRows(list: readonly unknown[]): Detection | undefined {
     return guess("generic", "rows in the generic format");
   }
   if (any((row) => typeof row.memory === "string" && isObject(row.metadata) && typeof row.metadata.memory_type === "string")) return sure("memos", "MemOS textual memory");
-  if (any((row) => typeof row.memory === "string" && (has(row, "user_id") || has(row, "agent_id") || has(row, "hash") || Array.isArray(row.categories)))) return sure("mem0", "Mem0 memory list");
+  if (any((row) => typeof row.memory === "string" && (has(row, "user_id") || has(row, "agent_id") || has(row, "run_id") || has(row, "hash") || Array.isArray(row.categories)))) return sure("mem0", "Mem0 memory list");
   // Before the MemOS metadata rule: a Supermemory row can carry `metadata.user_id` too.
   if (any((row) => typeof row.isStatic === "boolean" || typeof row.isLatest === "boolean")) return sure("supermemory", "Supermemory memories");
   if (
@@ -173,7 +174,7 @@ function classifyText(head: string): Detection | undefined {
   if (contains("agents", "blocks")) return sure("letta", "Letta agent file");
   if (contains("result", "points", "payload")) return sure("mem0", "Mem0 vector store dump (Qdrant)");
   // Before the Mem0 list: these rows can carry `user_id` too. Mem0's own vector rows keep the text under `data`.
-  if (contains("vector", "payload", "memory")) return sure("memos", "MemOS textual memory");
+  if (contains("vector", "payload") && /"memory"\s*:/u.test(head) && !/"data"\s*:/u.test(head)) return sure("memos", "MemOS textual memory");
   if (contains("memory", "user_id") || contains("memory", "hash")) return sure("mem0", "Mem0 memory list");
   if (contains("fact", "source_node_uuid")) return sure("zep", "Zep facts");
   if (contains("nodes", "memory_type")) return sure("memos", "MemOS textual memory");

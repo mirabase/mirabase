@@ -180,6 +180,29 @@ describe("auto-detection", () => {
     expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "memos" });
   });
 
+  test("Mem0 rows that resemble MemOS rows stay Mem0", () => {
+    for (const extra of [{ category: "memory" }, { memory: "long-term" }]) {
+      const rows = Array.from({ length: 3000 }, (_, index) => ({
+        id: `m${String(index)}`,
+        vector: [0.1, 0.2],
+        payload: { data: `Memory number ${String(index)} with some padding text`, user_id: "nora", hash: "h", ...extra },
+      }));
+      const big = write("big-points.json", JSON.stringify({ points: rows }));
+      expect(statSync(big).size).toBeGreaterThan(256 * 1024);
+      expect(detectSource({ path: big, kind: "file" })).toMatchObject({ source: "mem0" });
+    }
+
+    const own = write("own-status.json", JSON.stringify([{ id: "1", memory: "Tea", metadata: { status: "archived" } }]));
+    expect(detectSource({ path: own, kind: "file" })).toMatchObject({ source: "mem0" });
+    const byRun = write("run.json", JSON.stringify([{ id: "1", memory: "Tea", run_id: "r", metadata: { user_id: "u" } }]));
+    expect(detectSource({ path: byRun, kind: "file" })).toMatchObject({ source: "mem0" });
+  });
+
+  test("a flat MemOS row is recognised by an activated status alone", () => {
+    const path = write("status.json", JSON.stringify([{ id: "f1", memory: "Tea", metadata: { status: "activated" } }]));
+    expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "memos", confidence: "sure" });
+  });
+
   test("something unknown is not guessed", () => {
     expect(detectSource({ path: write("x.json", '{"hello":"world"}'), kind: "file" })).toBeUndefined();
   });
