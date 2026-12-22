@@ -138,12 +138,12 @@ Mirabase は、すでにお使いのエージェント、チャットアプリ�
 | ツール | Mirabase がすること | セットアップ |
 | --- | --- | --- |
 | Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness | 接続した各エージェントに、ファイル、検索、メモリ、コンテキストパックの MCP ツールを提供します | `npx @mirabase/mcp install`（[すべてのクライアント](docs/mcp.md#all-clients-on-this-machine)） |
-| Gemini CLI、goose | エージェントに、ファイル、検索、メモリの MCP ツールを提供します | 設定を貼り付けます：[Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
-| Claude、ChatGPT | サインインして使うコネクタを通じて、Space をチャットに持ち込みます | `https://api.mirabase.io/mcp` をコネクタとして追加（[ホスト型チャットアプリ](docs/mcp.md#hosted-chat-apps)） |
+| Gemini CLI、goose | エージェントに、ファイル、検索、メモリ、コンテキストパックの MCP ツールを提供します | 設定を貼り付けます：[Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
+| Claude、ChatGPT | サインインして使うコネクタを通じて、Mirabase Cloud の Space をチャットに持ち込みます | `https://api.mirabase.io/mcp` をコネクタとして追加（[ホスト型チャットアプリ](docs/mcp.md#hosted-chat-apps)） |
 | Orca | Orca が 1 つのホストで動かすエージェントに、共有の Mirabase サーバーを 1 つ提供します | `/mcp` のアドレスと `Authorization` ヘッダーを指定したカスタムサーバー（[Orca](docs/mcp.md#orca)） |
 | Multica | Multica の各エージェントをそれぞれ専用のキーで接続するので、書き込みにはそのエージェント自身の名前が記録されます | エージェントの MCP タブ（[Multica](docs/mcp.md#multica)） |
 | Obsidian | Vault のノート、添付ファイル、キャンバスを、エージェントが検索できるバージョン管理されたファイルとして取り込みます | `mirabase sync <vault> --space <id> --once` を実行し、表示されたブランチをマージ（[Obsidian](docs/sdks.md#import-an-obsidian-vault)） |
-| git worktree をまたぐ Claude Code と Codex | 引き継ぎメモ、ファイルの編集リース、ロールごとのキーで並行セッションを調整します | `/mirabase:team-init`（[mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)） |
+| git worktree をまたぐ Claude Code と Codex | 引き継ぎメモ、ファイルの編集リース、ロールごとのキーで並行セッションを調整します | Claude Code で `/mirabase:team-init` を実行し、ほかの各 worktree には `/mirabase:team-assign` を実行（Codex は `--codex` を付ける）（[mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)） |
 | LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、Mastra、CrewAI、Vercel AI SDK | フレームワークに応じて、Mirabase のツール、リトリーバー、またはメモリストアを追加します | npm と PyPI のパッケージ（[インテグレーション](integrations/README.md#integrations)） |
 
 ## クイックスタート

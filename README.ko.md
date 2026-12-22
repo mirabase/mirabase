@@ -138,12 +138,12 @@ Mirabase는 이미 쓰고 있는 에이전트, 채팅 앱, 워크스페이스, �
 | 도구 | Mirabase가 하는 일 | 설정 |
 | --- | --- | --- |
 | Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness | 연결된 각 에이전트에 파일, 검색, 메모리, 컨텍스트 팩을 위한 MCP 도구를 제공합니다 | `npx @mirabase/mcp install` ([모든 클라이언트](docs/mcp.md#all-clients-on-this-machine)) |
-| Gemini CLI, goose | 에이전트에 파일, 검색, 메모리를 위한 MCP 도구를 제공합니다 | 설정 붙여넣기: [Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
-| Claude, ChatGPT | 로그인해서 쓰는 커넥터로 Space를 채팅에 가져옵니다 | `https://api.mirabase.io/mcp`를 커넥터로 추가 ([호스팅 채팅 앱](docs/mcp.md#hosted-chat-apps)) |
+| Gemini CLI, goose | 에이전트에 파일, 검색, 메모리, 컨텍스트 팩을 위한 MCP 도구를 제공합니다 | 설정 붙여넣기: [Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
+| Claude, ChatGPT | 로그인해서 쓰는 커넥터로 Mirabase Cloud의 Space를 채팅에 가져옵니다 | `https://api.mirabase.io/mcp`를 커넥터로 추가 ([호스팅 채팅 앱](docs/mcp.md#hosted-chat-apps)) |
 | Orca | Orca가 한 호스트에서 실행하는 에이전트들에게 공유 Mirabase 서버 하나를 제공합니다 | `/mcp` 주소와 `Authorization` 헤더로 사용자 지정 서버 추가 ([Orca](docs/mcp.md#orca)) |
 | Multica | Multica 에이전트마다 자체 키로 연결해, 각 에이전트의 쓰기에 그 에이전트의 이름이 남습니다 | 에이전트의 MCP 탭 ([Multica](docs/mcp.md#multica)) |
 | Obsidian | 볼트의 노트, 첨부 파일, 캔버스를 에이전트가 검색하는 버전 관리 파일로 가져옵니다 | `mirabase sync <vault> --space <id> --once` 실행 후 출력된 브랜치를 병합 ([Obsidian](docs/sdks.md#import-an-obsidian-vault)) |
-| 여러 git worktree에서 실행하는 Claude Code와 Codex | 인계, 파일 편집 임대, 역할별 키로 병렬 세션을 조율합니다 | `/mirabase:team-init` ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)) |
+| 여러 git worktree에서 실행하는 Claude Code와 Codex | 인계, 파일 편집 임대, 역할별 키로 병렬 세션을 조율합니다 | Claude Code에서 `/mirabase:team-init` 실행 후 다른 worktree마다 `/mirabase:team-assign` 실행, Codex는 `--codex` 추가 ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)) |
 | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, Mastra, CrewAI, Vercel AI SDK | 프레임워크에 따라 Mirabase 도구, 리트리버 또는 메모리 스토어를 추가합니다 | npm 및 PyPI 패키지 ([연동](integrations/README.md#integrations)) |
 
 ## 빠른 시작

@@ -164,7 +164,7 @@ The file itself is synced, so every machine that syncs the Space follows the sam
 
 The Mirabase CLI imports an Obsidian vault's notes, attachments and canvases into a Space with `mirabase sync`, keeping their folder paths. No Obsidian plugin is needed. Obsidian's settings (`.obsidian/`) and trash (`.trash/`) stay on your machine ([What sync leaves out](#what-sync-leaves-out)); if you renamed Obsidian's configuration folder, add its name to `.mirabaseignore` before the first sync.
 
-Give the vault a Space of its own: the folder becomes the root of the Space, and `sync` also downloads what the Space already holds. Create one on the console's Spaces page, or with a key that has `knowledge:manage`:
+Give the vault a Space of its own: the folder becomes the root of the Space, and `sync` also downloads what the Space already holds. Create one on the console's Spaces page and use the id from its **Copy Space ID** button in place of `ext:obsidian-vault` below, or create it with a key that has `knowledge:manage`:
 
 ```bash
 curl -fsS -X PUT "${MIRABASE_API_URL:-https://api.mirabase.io}/v2/spaces/ext:obsidian-vault" \
@@ -179,7 +179,15 @@ mirabase sync ~/path/to/Vault --space ext:obsidian-vault --once
 mirabase branch merge <branch> --message "Import Obsidian vault" --space ext:obsidian-vault
 ```
 
-`mirabase sync --once` uploads the files that pass the sync filters to a branch, then prints a summary and the merge command for that branch. The merge publishes the notes to main; from then on agents find them in search and context packs. Use `--paths` to merge selected files and folders. The CLI also keeps a read-only `.mirabase/memory/MEMORY.md` in the vault folder and never uploads it.
+`mirabase sync --once` uploads the files that pass the sync filters to a branch, then prints a summary and the merge command for that branch. The merge publishes the notes to main, where agents find them in search and context packs once they are indexed. One merge command takes up to 1,000 files and folders. For a larger vault, merge folder by folder with `--paths "/Folder"` (repeat `--paths` for more files or folders), or [run the merge as a job](https://mirabase.io/developers/branches#async-merge), which takes up to 10,000. The CLI also keeps a read-only `.mirabase/memory/MEMORY.md` in the vault folder and never uploads it.
+
+A merged branch takes no more writes. To bring in later changes, open a new branch, with a new name each time, and sync to it:
+
+```bash
+mirabase branch create vault-update --space ext:obsidian-vault
+mirabase sync ~/path/to/Vault --space ext:obsidian-vault --branch vault-update --once
+mirabase branch merge vault-update --message "Update Obsidian vault" --space ext:obsidian-vault
+```
 
 ## Agent plugin
 

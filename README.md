@@ -137,12 +137,12 @@ Mirabase plugs into the agents, chat apps, workspaces and frameworks you already
 | Tool | What Mirabase does | Setup |
 | --- | --- | --- |
 | Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness | Gives each connected agent MCP tools for files, search, memory and context packs | `npx @mirabase/mcp install` ([all clients](docs/mcp.md#all-clients-on-this-machine)) |
-| Gemini CLI, goose | Gives the agent MCP tools for files, search and memory | Paste the config: [Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
-| Claude, ChatGPT | Brings your Space into the chat through a connector you sign in to | Add `https://api.mirabase.io/mcp` as a connector ([hosted chat apps](docs/mcp.md#hosted-chat-apps)) |
+| Gemini CLI, goose | Gives the agent MCP tools for files, search, memory and context packs | Paste the config: [Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
+| Claude, ChatGPT | Brings your Mirabase Cloud Space into the chat through a connector you sign in to | Add `https://api.mirabase.io/mcp` as a connector ([hosted chat apps](docs/mcp.md#hosted-chat-apps)) |
 | Orca | Gives the agents Orca runs on a host one shared Mirabase server | Custom server with the `/mcp` address and an `Authorization` header ([Orca](docs/mcp.md#orca)) |
 | Multica | Connects each Multica agent with its own key, so its writes carry its own name | The agent's MCP tab ([Multica](docs/mcp.md#multica)) |
 | Obsidian | Imports your vault's notes, attachments and canvases as versioned files that agents search | `mirabase sync <vault> --space <id> --once`, then merge the branch it prints ([Obsidian](docs/sdks.md#import-an-obsidian-vault)) |
-| Claude Code and Codex across git worktrees | Coordinates parallel sessions with handoffs, file edit leases and a key per role | `/mirabase:team-init` ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)) |
+| Claude Code and Codex across git worktrees | Coordinates parallel sessions with handoffs, file edit leases and a key per role | `/mirabase:team-init` in Claude Code, then `/mirabase:team-assign` for each other worktree, with `--codex` for Codex ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)) |
 | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, Mastra, CrewAI, Vercel AI SDK | Adds Mirabase tools, retrievers or memory stores, depending on the framework | npm and PyPI packages ([integrations](integrations/README.md#integrations)) |
 
 ## Quickstart

@@ -138,12 +138,12 @@ Mirabase 可以接入你已经在用的 Agent、聊天应用、工作区和框�
 | 工具 | Mirabase 的作用 | 配置方式 |
 | --- | --- | --- |
 | Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness | 为每个已连接的 Agent 提供文件、检索、记忆和上下文包的 MCP 工具 | `npx @mirabase/mcp install`（[所有客户端](docs/mcp.md#all-clients-on-this-machine)） |
-| Gemini CLI、goose | 为 Agent 提供文件、检索和记忆的 MCP 工具 | 粘贴现成配置：[Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
-| Claude、ChatGPT | 通过你登录的连接器，把 Space 带进对话 | 将 `https://api.mirabase.io/mcp` 添加为连接器（[托管聊天应用](docs/mcp.md#hosted-chat-apps)） |
+| Gemini CLI、goose | 为 Agent 提供文件、检索、记忆和上下文包的 MCP 工具 | 粘贴现成配置：[Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
+| Claude、ChatGPT | 通过你登录的连接器，把 Mirabase Cloud 上的 Space 带进对话 | 将 `https://api.mirabase.io/mcp` 添加为连接器（[托管聊天应用](docs/mcp.md#hosted-chat-apps)） |
 | Orca | 让 Orca 在同一台主机上运行的 Agent 共用一个 Mirabase 服务 | 添加自定义服务器，填写 `/mcp` 地址和 `Authorization` 请求头（[Orca](docs/mcp.md#orca)） |
 | Multica | 为每个 Multica Agent 连接各自的密钥，它的写入记录它自己的名称 | 在该 Agent 的 MCP 标签页中添加（[Multica](docs/mcp.md#multica)） |
 | Obsidian | 将仓库中的笔记、附件和白板导入为带版本的文件，供 Agent 检索 | `mirabase sync <vault> --space <id> --once`，再合并它输出的分支（[Obsidian](docs/sdks.md#import-an-obsidian-vault)） |
-| 跨多个 git worktree 的 Claude Code 和 Codex | 通过交接记录、文件编辑租约和每个角色一个密钥协调并行会话 | `/mirabase:team-init`（[mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)） |
+| 跨多个 git worktree 的 Claude Code 和 Codex | 通过交接记录、文件编辑租约和每个角色一个密钥协调并行会话 | 在 Claude Code 中运行 `/mirabase:team-init`，再为其他每个 worktree 运行 `/mirabase:team-assign`，Codex 加 `--codex`（[mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)） |
 | LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、Mastra、CrewAI、Vercel AI SDK | 视框架提供 Mirabase 工具、检索器或记忆存储 | npm 和 PyPI 包（[集成](integrations/README.md#integrations)） |
 
 ## 快速开始
