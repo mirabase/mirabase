@@ -40,6 +40,22 @@ describe("HTML files", () => {
     expect(parsed.content).toContain("会议纪要")
   })
 
+  test.each([
+    ["no <html> or <body>", "<div>Dear all,</div><p>the report is due on Friday.</p>"],
+    ["<html> without <body>", "<html><p>Dear all,</p><p>the report is due on Friday.</p></html>"],
+    ["<body> without <html>", "<body><p>Dear all,</p><p>the report is due on Friday.</p></body>"],
+    ["text outside every tag", "Dear all,<br>the report is due on Friday."],
+    ["no tag at all", "Dear all,\nthe report is due on Friday."],
+    ["a comment first", "<!-- a template --><p>Dear all,</p><p>the report is due on Friday.</p>"],
+    ["a <title> without <head>", "<!DOCTYPE html><title>Report</title><p>Dear all,</p><p>the report is due on Friday.</p>"],
+    ["a block before the page", "<div>Dear all,</div><html><head><title>x</title></head><body>the report is due on Friday.</body></html>"],
+  ])("a short page or HTML mail with %s keeps its text", async (_name, html) => {
+    const text = "Dear all,\nthe report is due on Friday."
+    expect(parseHtmlFile({ bytes: encoder.encode(html), filename: "a.html", mime: "text/html" }).content).toBe(text)
+    const mail = `From: a@example.com\nSubject: s\nContent-Type: text/html; charset=utf-8\n\n${html}`
+    expect((await parseEmailFile({ bytes: encoder.encode(mail), filename: "m.eml", mime: "message/rfc822" })).content).toContain(text)
+  })
+
   // Extraction of oversized HTML is synchronous and would block the event loop.
   test("HTML over the character limit is rejected permanently before extraction", () => {
     const html = `<html><body><p>${"字".repeat(CONTENT_MAX_CHARS + 1)}</p></body></html>`
