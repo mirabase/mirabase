@@ -182,6 +182,23 @@ jobs:
           uv run --python 3.12 --locked ruff check .
           uv run --python 3.12 --locked ruff format --check .
           uv run --python 3.12 --locked pytest -q
+      - name: Package the Dify plugin
+        env:
+          DIFY_CLI_VERSION: "0.6.17"
+          DIFY_CLI_SHA256: bde32d4cc8fccd44b516012596b074f1d93dafdf883458db83b7ffd1fbe6697d
+        run: |
+          cli="$RUNNER_TEMP/dify"
+          curl --fail --silent --show-error --location --retry 3 --output "$cli" \
+            "https://github.com/langgenius/dify-plugin-daemon/releases/download/$DIFY_CLI_VERSION/dify-plugin-linux-amd64"
+          printf '%s  %s\n' "$DIFY_CLI_SHA256" "$cli" | sha256sum --check --strict -
+          chmod +x "$cli"
+          "$cli" plugin package integrations/dify --output_path "$RUNNER_TEMP/mirabase.difypkg"
+      - name: Upload the Dify plugin package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mirabase-dify
+          path: ${{ runner.temp }}/mirabase.difypkg
+          if-no-files-found: error
 
   # The examples install the integrations the way a user would: the SDK packed from this checkout and the built
   # integration packages (examples/scripts/setup.mjs). examples/pnpm-lock.yaml is not committed (.gitignore), so their
@@ -202,7 +219,9 @@ jobs:
           version: "0.11.7"
       - run: pnpm install --frozen-lockfile
       - name: Offline examples
-        run: node --test examples/timneh-preview/preview.test.mjs
+        run: |
+          node --test examples/timneh-preview/preview.test.mjs
+          python3 -m unittest discover -s examples/session-handoff
       - name: Pack the SDK, build the integrations, install the examples
         run: node examples/scripts/setup.mjs
       - name: TypeScript examples
@@ -681,7 +700,7 @@ jobs:
           echo "vector leg: the answer at rank $answer, the note sharing the question's words at rank $other; first result overall: $(jq -r '.data[0].path // "-"' result.json)"
       # The starter chooses no answer model by itself: the demo above ran without one. Asked for by name, the stand-in
       # runs the two steps that need a model, and the demo says on each of them that it is not a language model.
-      - name: Without a model the demo says so; the stand-in runs the whole loop when asked for by name
+      - name: Show the context pack without a model and label stand-in results
         env:
           MIRABASE_IMAGE: mirabase-engine:ci
         run: |
@@ -689,7 +708,8 @@ jobs:
           C=(docker compose -f compose.quickstart.yml)
           "${C[@]}" exec -T engine node dist/starter/main.js demo | tee demo-none.txt
           grep -q '^4\. Search: ' demo-none.txt
-          grep -q 'skipped: no language model is connected' demo-none.txt
+          grep -q '^5\. Context for your agent' demo-none.txt
+          grep -Eq '[1-9][0-9]* of 2000 tokens used' demo-none.txt
           ! grep -qi 'stand-in' demo-none.txt
           ./scripts/setup-models.sh --stack starter --provider stand-in --yes
           "${C[@]}" exec -T engine node dist/starter/main.js demo | tee demo-stand-in.txt

@@ -25,6 +25,64 @@ npx @mirabase/mcp install
 
 The menus of each tool change; the sections below have the details and the current wording.
 
+## Pick up the starter demo
+
+Use a local checkout with [Docker Compose](self-hosting.md#what-you-need). The demo writes a Friday release plan and edits it to Monday. If you have already run it, go straight to the read-only key below.
+
+```bash
+docker compose -f compose.quickstart.yml up -d --wait
+docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js demo
+```
+
+Save the version ID from step 2. In a source build without a chat model, step 5 prints the compact context, the edited version and the token count. The published 0.11.8 image skips the model steps. Both can serve context over MCP.
+
+The file lives in `ext:starter-demo`, outside the `default` Space. Run this once from the repository root to create a read-only key for the demo.
+
+```bash
+./scripts/self-host.sh agent --starter --read-only --space ext:starter-demo --name demo-reader
+```
+
+In a new shell, load the key and check what the agent can see. This works without a chat model.
+
+```bash
+. ~/.config/mirabase/agent-demo-reader.env &&
+curl -fsS "$MIRABASE_API_URL/mcp" -H "Authorization: Bearer $AGENT_KEY" \
+  -H "Content-Type: application/json" -H "Accept: application/json" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mira.context","arguments":{
+    "task":"When do we ship the Quokka release?","space_ids":["ext:starter-demo"],
+    "tier":"fast","render":"json","budget_tokens":2000}}}' \
+  | jq -e '.result.content[0].text | fromjson |
+      {tokens_used, budget_tokens, source: (.items[] | select(.path == "/demo/launch.md") |
+        {citation_id, path, version_id, text})}'
+```
+
+Check that the passage says **Monday** and its `version_id` matches step 2 of the latest demo run. If the edit is still indexing, wait a few seconds and repeat the call. This request counts the JSON metadata, so its token count can differ from the compact text shown by a source build.
+
+[Connect your client](#connect-a-client) with this key. Use `agent-demo-reader.env` in place of `agent.env` when starting it. In a fresh chat, try this prompt.
+
+> Use `mira.context` with `space_ids: ["ext:starter-demo"]`, `tier: "fast"` and `render: "json"`. When do we ship the Quokka release? Cite the file path and version ID and report `tokens_used`.
+
+For project work, [issue a separate key](#give-the-agent-its-own-key) for the project's Space.
+
+### Pick up the demo from the all-in-one image
+
+`self-host.sh agent` works with the Compose stacks only. With the [all-in-one image](self-hosting.md#the-all-in-one-image), run the demo, load the root key and choose read-only access to the demo Space:
+
+```bash
+docker exec mirabase node /app/dist/starter/main.js demo
+eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"
+CAPS='["knowledge:read"]'; MEMBER='{"role": "viewer"}'; SPACE=ext:starter-demo
+```
+
+In the same shell, run the block in [Give the agent its own key](#give-the-agent-its-own-key) that starts with `AUTH=`. Then save the agent's key:
+
+```bash
+mkdir -p ~/.config/mirabase
+(umask 077; printf 'export MIRABASE_API_URL=%s\nexport AGENT_KEY=%s\nexport MIRABASE_CAPTURE=off\n' "$MIRABASE_API_URL" "$AGENT_KEY" > ~/.config/mirabase/agent-demo-reader.env)
+```
+
+Continue [above](#pick-up-the-starter-demo) from "In a new shell, load the key".
+
 ## Give the agent its own key
 
 On the starter and the one-machine Compose stack, one command does everything this section describes, with `curl` and `jq`: it creates the agent, issues its key limited to one Space, makes it a member, keeps the key in `~/.config/mirabase/agent.env` (mode 600, never printed) and prints the lines that add the server to Claude Code, Codex and the other clients:
@@ -199,7 +257,7 @@ With an API key, each client needs two things: the server's address and the agen
 
 - **Keys, or sign-in on Mirabase Cloud.** A self-hosted engine accepts API keys only: a client that can send an `Authorization` header connects, and a connector that offers only OAuth sign-in (it takes a URL and no request header), such as ChatGPT's, cannot. Mirabase Cloud also supports OAuth sign-in: such a connector signs in, and you approve it in the Mirabase console ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud), [Hosted chat apps](#hosted-chat-apps)).
 - **Tool names.** The commands here use `/mcp` with an API key, whose tools are named `mira.*`: the names this page, the plugin's skills and its Codex section use. A client that [signs in](#sign-in-on-mirabase-cloud) at `/mcp` gets the lean set instead; it needs `/mcp/full` for the `mira.*` tools. `/mcp/lean` is a separate set of six tools with other names (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); use it only with instructions written for those names.
-- **More clients.** [integrations/mcp](../integrations/mcp/) has a config file for each of Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5), and an [installer](#all-clients-on-this-machine) that writes them; and a copy-paste config for Gemini CLI.
+- **More clients.** [integrations/mcp](../integrations/mcp/) has a config file for each of Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5), and an [installer](#all-clients-on-this-machine) that writes them; and copy-paste configs for Gemini CLI and goose.
 
 ### Claude Code
 
@@ -338,6 +396,32 @@ file names the variable and never holds the key. Restart Gemini CLI and run `/mc
 connection: it lists the Mirabase tools when the server is connected. Gemini CLI connects MCP servers, from either file, only in a trusted folder (it asks the first time you start it in a folder), and reads the project `.gemini/settings.json` only there. On Mirabase Cloud, Gemini CLI can also sign in with OAuth: use the address `https://api.mirabase.io/mcp` with `"oauth": { "enabled": true }` and no header, or run `/mcp auth mirabase` inside Gemini CLI and approve in the Mirabase console. A client that signs in at `/mcp` gets the lean tool set; the `mira.*` tools need `https://api.mirabase.io/mcp/full`. See
 [Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud) and the
 [Gemini CLI guide](../integrations/mcp/hosts/gemini-cli/).
+
+### goose
+
+What you need: goose (checked on 1.64.0), started from a shell where `AGENT_KEY` is exported. goose calls MCP servers
+extensions and reads them from `extensions` in `~/.config/goose/config.yaml`; merge this entry into that file, keeping
+your other settings and extensions:
+
+```yaml
+extensions:
+  mirabase:
+    enabled: true
+    type: streamable_http
+    name: mirabase
+    description: Mirabase memory and files
+    uri: http://127.0.0.1:4010/mcp
+    env_keys:
+      - AGENT_KEY
+    headers:
+      Authorization: Bearer $AGENT_KEY
+    timeout: 300
+```
+
+goose expands `$AGENT_KEY` in the header because `env_keys` lists it, so the file names the variable and never holds
+the key. On `/mcp` goose shows a dotted tool name with underscores and a short hash: `mira.files.read` becomes
+`mira_files_read_<hash>`. goose runs tools without asking first by default, so give it a key limited to one Space. The
+[goose guide](../integrations/mcp/hosts/goose/) covers Mirabase Cloud, the short tool list and goose's approval modes.
 
 ### Claude Desktop
 

@@ -25,6 +25,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Breaking changes
 
+- TypeScript and Go SDKs: an answer-stream event over the size limit (16 × 1024 × 1024 UTF-16 code units in
+  TypeScript, bytes in Go) now fails with `stream_event_too_large` and is not retryable. In TypeScript it is a plain
+  `MirabaseError` (before, a retryable `MirabaseConnectionError`), and the events completed before it in the same read
+  are delivered first. In Go it was a retryable `stream_ended`; it still matches `ErrConnection`, but `IsRetryable`
+  now returns false. In both SDKs the limit now counts the line breaks between `data:` lines, so an event of many
+  empty `data:` lines no longer gets past it; it also holds for an event that arrives whole in one read, and a `data:`
+  line split across reads counts only the data it adds.
 - SDKs: an empty or whitespace-only Space id is refused in more places with `invalid_space_id` before a request is
   sent, instead of being replaced by another Space or sent as is. This extends the check on `space()` and the client
   options, listed under Fixed for TypeScript and Python.
@@ -51,11 +58,21 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- `@mirabase/migrate`: the `graphiti` source also reads the Graphiti REST server's responses (`{ facts }` from
+  `POST /search` or `/get-memory`, the episode list from `GET /episodes/{group_id}`), not only a Cypher dump of the
+  graph. A facts file saved as `<group_id>.json` files its facts under that group (they name none), or `--owner
+  <group_id>` does; message episodes become one conversation per group.
 - Dify plugin scaffold with credential validation, file search and cited answers. Search and Answer prompt for a Space ID when the key has no default Space ([guide](docs/integrations/dify.md)).
 - TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
 - MCP: a Gemini CLI host guide and copy-paste `settings.json` under `integrations/mcp/hosts/gemini-cli/`.
-- `@mirabase/migrate`: `markdown` source (also accepted as `obsidian`) for Markdown folders and Obsidian vaults (`npx @mirabase/migrate markdown <folder>`), with automatic detection of `.obsidian/` vaults and Markdown folders with attachments.
+- MCP: a goose host guide and copy-paste `config.yaml` under `integrations/mcp/hosts/goose/`.
+- `@mirabase/migrate`: `markdown` source (also accepted as `obsidian`) for Markdown folders and Obsidian vaults
+  (`npx @mirabase/migrate markdown <folder>`), with automatic detection of `.obsidian/` vaults and Markdown folders with
+  attachments. An `.obsidian/` folder inside another dot-folder, such as `.trash/`, does not mark a vault. An empty
+  `.obsidian/` marks a vault in a folder on disk but not in a zip, which keeps no empty folders. A Markdown folder or
+  file named together with a folder of `.txt` files is read with `markdown`, and a Markdown folder named together with
+  a file detected as generic rows is read with `generic`; the `Detected:` line names each kind of input.
 - `@mirabase/migrate`: the `mirabase-migrate` command accepts `langmem` as another name for `langgraph`.
 - `@mirabase/migrate`: `mirabase-migrate -v` prints the version, like `--version`.
 - MCP: `mirabase-mcp --version` prints the package version, `mirabase-mcp help` prints the usage, and the usage describes every flag.
@@ -83,16 +100,26 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
+- Migrate: folder imports (`markdown` and `generic`) and automatic detection now skip hidden dot-folders such as
+  `.obsidian/` and `.trash/` without reading them, so an unreadable one stops neither. Detection makes one exception: it
+  looks in a `.claude/` at the root of the folder for `CLAUDE.md` and `rules/`, which mark a Claude Code project. The
+  imports count each hidden folder once as left out, an empty one on disk included (`hidden_folder`, shown as "hidden
+  folders"; a dot-folder inside another counts with it). A `.git/` folder on disk is passed over without being counted,
+  as before.
 - `CONTRIBUTING.md` lists what a review checks before merging a pull request, and `AGENTS.md` sums it up for coding
   agents. The rule that a person claims one `good first issue` at a time is gone. The pull request template asks for
   one change per pull request, a test that fails without the change, and the same behaviour in the TypeScript, Python
   and Go SDKs.
+- Anyone can open a blank issue, and there are short forms for connecting a tool and for sharing a use case. The bug,
+  feature and documentation forms have fewer required fields.
 - Go SDK: `Search`, `Context`, `Answer` and `AnswerStream` send an empty, non-nil `Spaces` as `space_ids: []`, as the TypeScript and Python SDKs do, so the service answers 422. Before, an empty slice read the pinned Space or every Space; leave `Spaces` nil, or set `AllSpaces`, for those.
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
-- Migrate: folder imports (`markdown` and `generic`) now skip hidden dot-folders such as `.obsidian/` and `.trash/` and count them as left out (`hidden_folder`).
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
   `AsyncMirabase.space_id()` is now a coroutine: `await mb.space_id()`. Before, it returned the id without `await`.
 - `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.
+- The starter demo without a chat model now prints a compact context pack for the edited launch plan, its citation and
+  its token count. The setup guide shows how a new client can check that version with read-only access to the demo
+  Space, from the Compose starter and from the all-in-one image.
 - Console: the agent prompts run the installer of 0.11.8, `npx -y @mirabase/mcp@0.11.8 install` (it was 0.11.7).
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
@@ -156,6 +183,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   default Space, as a `project` memory does, instead of being sent with no Space. An `account` memory still carries
   none.
 - `@mirabase/migrate`: importing `.`, `./` or `..` now uses the folder's real name (not `unnamed`) and writes the default state file beside the folder, so `.` and the full path share one log; a log an earlier run wrote inside the folder is still found. The first run after upgrading imports such a folder once more under its real name, and for sources that name a session or owner after the folder (such as `letta`) that includes its conversations; run `mirabase-migrate undo` on the old log first to avoid a second copy.
+- `@mirabase/migrate`: `undo` forgets each memory and moves each Entry to the trash once, and counts each once, even
+  when several records of the state file name it. A memory this import made that a later run found already there is
+  no longer also counted as kept. `undoPlan()` now returns each memory and Entry once and counts `preexisting` per
+  memory, not per record; a caller that carries out the plan itself should mark as undone every record that names the
+  same id, as `undoImport()` does.
 - TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
   send the refreshed `required_headers` when re-signing an expired part URL after HTTP 403.
 - TypeScript SDK: `verifyWebhookSignature` now rejects more than one `t=`, trailing data after a timestamp or
@@ -204,8 +236,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 - TypeScript and Python SDKs: malformed `Retry-After` values such as `.5`, `5.`, `+5`, `-1`, `1.5.2` or `1,5`, and non-ASCII digits in Python, are ignored instead of being treated as a retry delay.
 - `models-check-cli.js` now prints usage for `--help` or `-h` and rejects unknown arguments before making any
   billable model calls.
-- Python SDK: the answer stream stops reading a server-sent event at 16 MiB and raises `MirabaseConnectionError`
-  ("server-sent event exceeds the size limit") instead of buffering it without bound.
+- Python SDK: the answer stream stops reading a server-sent event over 16 MiB (counted in bytes, the line breaks
+  between `data:` lines included) and raises `MirabaseError` `stream_event_too_large` ("server-sent event exceeds the
+  size limit", not retryable) instead of buffering it without bound.
 - Python SDK: `AsyncMirabase.remember`, `recall`, `forget` and `whoami` take the same typed parameters and return the
   same types as their `Mirabase` twins, so async callers get the same autocompletion and type checking.
 - The TypeScript and Python SDKs refuse an empty, whitespace-only or non-string Space id in `space()` and the
@@ -226,6 +259,16 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Security
 
+- CLI: `mirabase git save` no longer puts a `.env` or `.env.*` file, or a file that `.gitignore` ignores, into the
+  working tree changes it saves when the file is outside the index, such as one taken out with `git rm --cached`; such a
+  file was stored in the checkpoint even when the save logged `not saved`, and the restore failed with `working tree
+  hash mismatch`. The `.env` rule now ignores case (`.ENV`). `--include-ignored` still saves these files, and files in
+  the index are saved as before. A file added with `git add -f` despite `.gitignore` and not yet committed now restores
+  and verifies too.
+- CLI: `mirabase git save` no longer follows a symlink that stands where the index has a folder. It read the files of the
+  link's target, such as an ignored `.env` or files outside the repository, and stored them under the folder's old
+  paths. Those paths are now saved as deleted, which is how Git sees them, and `mirabase git restore` puts the symlink
+  in the folder's place instead of failing with `directory not empty`.
 - CLI: `mirabase git restore` now confines overlay writes, deletes, and symlinks inside the working tree via `os.Root`,
   refuses overlay paths whose parent is a symlink, and rejects empty, root (`.`), absolute, and `.git` overlay paths so
   a manifest cannot overwrite `.git` metadata or escape through a symlink parent; `mirabase git save` skips paths with
@@ -234,6 +277,16 @@ Template for each release. Keep the headings in this order and leave out the emp
   so a receiver whose secret is unset no longer accepts payloads signed with an empty key. In TypeScript the verifiers
   return `false` instead of throwing; Standard Webhooks secrets that decode to no bytes, such as a bare `whsec_`, are
   rejected too.
+- CLI: when no `mirabase mount` or `mirabase sync` is running for a workspace, `mirabase drain` checks
+  `MIRABASE_API_URL` (or the address saved with the workspace) as the other commands do, so it refuses a plain-http
+  address on a public host, a link-local address, or a query or a fragment instead of sending the key and the queued
+  files there. `mirabase connect` applies the same check; after a query or a fragment, the MCP path it appends would not
+  have become part of the path.
+- Example `battle-training-mcp`: `saveLessonToMirabase` sends `AGENT_KEY` only to an https address or to plain http on
+  `localhost`, `127.0.0.0/8` or `[::1]`, follows no redirect with it, and reports a write that became a proposal as
+  `saved: false` with `reason: "proposal"`.
+- Examples `mcp-setup` and `quickstart.sh`: the smoke test and the script send the key only to an https address or to
+  plain http on `localhost`, `127.0.0.0/8` or `[::1]`, and the smoke test follows no redirect with it.
 - TypeScript and Python SDKs: an `Authorization` header passed in an operation's input headers (`mb.raw.*({ headers })`
   in TypeScript, `client.http.send(headers=...)` in Python) is now dropped, in any case and with surrounding spaces or
   tabs, and the client's own API key is sent instead. Before, it could replace the key. The header is ignored, not
