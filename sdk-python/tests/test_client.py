@@ -129,6 +129,23 @@ class DefaultSpace(Base):
         self.assertEqual([request.query.get("session_id") for request in self.server.to("PUT", FILES)], ["sess-1", None])
         self.assertEqual(self.server.to("PATCH", FILES)[0].query["session_id"], "sess-2")
 
+    def test_write_and_edit_carry_the_message_and_base_version(self) -> None:
+        self.server.with_default_space().route("PUT", FILES, {"status": 201, "json": WROTE}).route("PATCH", FILES, {"json": WROTE})
+        mb = self.client()
+        mb.files.write("/a.md", "a", message="why", base_version_id="ver_0")
+        mb.files.write("/a.md", "a", message="")
+        mb.files.write("/a.md", "a")
+        mb.files.edit("/a.md", {"old_text": "a", "new_text": "b"}, message="fix")
+        mb.files.edit("/a.md", {"old_text": "b", "new_text": "c"})
+        puts = self.server.to("PUT", FILES)
+        self.assertEqual(
+            [(request.query.get("message"), request.query.get("base_version_id")) for request in puts],
+            [("why", "ver_0"), ("", None), (None, None)],
+        )
+        patches = self.server.to("PATCH", FILES)
+        self.assertEqual([request.query.get("message") for request in patches], ["fix", None])
+        self.assertNotIn("base_version_id", patches[0].query)
+
     def test_write_carries_occurred_at_metadata_and_memory_exclude(self) -> None:
         self.server.with_default_space().route("PUT", FILES, {"status": 201, "json": WROTE})
         mb = self.client()
@@ -530,9 +547,17 @@ class Pagination(Base):
     def test_reads_the_recent_activity_of_the_default_space(self) -> None:
         self.server.with_default_space()
         self.server.route("GET", "/v2/spaces/spc_default/activity", {"json": {"since": "2026-11-05T00:00:00.000Z", "truncated": False, "data": [{"principal_id": "prn_1", "last_changed_at": "2026-11-12T00:00:00.000Z", "change_count": 2, "files": []}]}})
-        activity = self.client().changes.activity(days=3)
+        mb = self.client()
+        activity = mb.changes.activity(days=3, actor_id="prn_1", exclude_actor="me", session_id="ses_1")
         self.assertEqual(activity["data"][0]["principal_id"], "prn_1")
-        self.assertEqual(self.server.to("GET", "/v2/spaces/spc_default/activity")[0].query["days"], "3")
+        mb.changes.activity()
+        filtered, plain = self.server.to("GET", "/v2/spaces/spc_default/activity")
+        self.assertEqual(filtered.query["days"], "3")
+        self.assertEqual(filtered.query["actor_id"], "prn_1")
+        self.assertEqual(filtered.query["exclude_actor"], "me")
+        self.assertEqual(filtered.query["session_id"], "ses_1")
+        self.assertNotIn("actor_id", plain.query)
+        self.assertNotIn("session_id", plain.query)
 
     def test_deletes_a_space_by_id(self) -> None:
         self.server.route("DELETE", "/v2/spaces/spc_old", {"json": {"space_id": "spc_old", "deleted": True, "entries": 3}})
@@ -659,6 +684,32 @@ class Files(Base):
         self.assertEqual(self.client().files.read_range("/big.bin", 100, 110), b"0123456789")
         self.assertEqual(self.server.to("GET", FILES)[0].headers["Range"], "bytes=100-109")
 
+    def test_view_and_content_ask_for_a_text_window_only_when_given(self) -> None:
+        self.server.with_default_space()
+        window = {"offset": 16000, "returned_chars": 4, "total_chars": 40000, "truncated": True, "next_offset": 16004}
+        body = {"entry_id": "ent_1", "version_id": "ver_1", "view": "text", "text": "Once", "content_window": window}
+        self.server.route("GET", FILES, {"json": body})
+        self.server.route("GET", "/v2/entries/ent_1/content", {"json": body})
+        mb = self.client()
+        self.assertEqual(mb.files.view("/talk.md", "text", offset=16000, max_chars=4)["content_window"], window)
+        mb.files.view("/talk.md", "text", branch="draft", offset=5)
+        mb.files.view("/talk.md", "text")
+        self.assertEqual(mb.entries.content("ent_1", view="text", offset=16000, max_chars=4)["content_window"], window)
+        mb.entries.content("ent_1", view="text", max_chars=100000)
+        mb.entries.content("ent_1", view="text")
+        windowed, on_branch, plain = self.server.to("GET", FILES)
+        self.assertEqual((windowed.query["offset"], windowed.query["max_chars"]), ("16000", "4"))
+        self.assertEqual((on_branch.query["branch"], on_branch.query["offset"]), ("draft", "5"))
+        self.assertNotIn("max_chars", on_branch.query)
+        self.assertNotIn("offset", plain.query)
+        self.assertNotIn("max_chars", plain.query)
+        windowed_by_id, max_only, by_id = self.server.to("GET", "/v2/entries/ent_1/content")
+        self.assertEqual((windowed_by_id.query["offset"], windowed_by_id.query["max_chars"]), ("16000", "4"))
+        self.assertEqual(max_only.query["max_chars"], "100000")
+        self.assertNotIn("offset", max_only.query)
+        self.assertNotIn("offset", by_id.query)
+        self.assertNotIn("max_chars", by_id.query)
+
     def test_versions_and_revert_by_path(self) -> None:
         self.server.with_default_space()
         self.server.queue("GET", FILES + "/versions", {"json": {"data": [{"id": "ver_2"}], "next_cursor": "c2"}})
@@ -769,6 +820,16 @@ class LargeFiles(Base):
         self.assertEqual(self.server.to("POST", "/v2/uploads/upl_1/complete"), [])
         self.assertEqual(len(self.server.to("POST", "/v2/uploads/upl_1/abort")), 1)
 
+    def test_a_large_write_refuses_message_or_base_version_before_anything_is_sent(self) -> None:
+        self.stub_upload()
+        mb = self.client()
+        with self.assertRaises(MirabaseConfigError):
+            mb.files.write("/big", self.content, content_type="application/zip", message="why")
+        with self.assertRaises(MirabaseConfigError):
+            mb.files.write("/big", self.content, content_type="application/zip", base_version_id="ver_0")
+        self.assertEqual(self.server.to("POST", UPLOADS), [])
+        self.assertEqual(self.server.to("PUT", FILES), [])
+
     def test_a_large_write_carries_its_session_id_on_the_completion(self) -> None:
         self.stub_upload()
         mb = self.client()
@@ -867,6 +928,43 @@ class Watch(Base):
         self.assertNotIn("cursor", requests[0].query)
         self.assertEqual(requests[0].query["wait"], "30")
         self.assertEqual([request.query.get("cursor") for request in requests[1:]], ["c1", "c2"])
+
+    def test_list_sends_only_the_filters_it_is_given(self) -> None:
+        self.server.queue("GET", CHANGES, page("c1"))
+        self.server.route("GET", CHANGES, page("c2"))
+        mb = self.client()
+        mb.changes.list(actor_id="me", session_id="ses_1")
+        mb.changes.list()
+        filtered, plain = self.server.to("GET", CHANGES)
+        self.assertEqual(filtered.query["actor_id"], "me")
+        self.assertEqual(filtered.query["session_id"], "ses_1")
+        self.assertNotIn("exclude_actor", filtered.query)
+        self.assertNotIn("connection_id", filtered.query)
+        self.assertNotIn("actor_id", plain.query)
+        self.assertNotIn("session_id", plain.query)
+
+    def test_filters_ride_on_every_poll(self) -> None:
+        self.server.queue("GET", CHANGES, page("c1", 1))
+        self.server.queue("GET", CHANGES, page("c2", 2))
+        stream = self.client().changes.watch(
+            actor_id="prn_1", exclude_actor="me", session_id="ses_1", connection_id="con_1"
+        )
+        self.assertEqual(self.take(stream, 2), [1, 2])
+        requests = self.server.to("GET", CHANGES)
+        self.assertEqual(len(requests), 2)
+        for request in requests:
+            self.assertEqual(request.query["actor_id"], "prn_1")
+            self.assertEqual(request.query["exclude_actor"], "me")
+            self.assertEqual(request.query["session_id"], "ses_1")
+            self.assertEqual(request.query["connection_id"], "con_1")
+
+    def test_watch_sends_no_filter_it_is_not_given(self) -> None:
+        self.server.queue("GET", CHANGES, page("c1", 1))
+        stream = self.client().changes.watch()
+        self.take(stream, 1)
+        request = self.server.to("GET", CHANGES)[0]
+        for name in ("actor_id", "exclude_actor", "session_id", "connection_id"):
+            self.assertNotIn(name, request.query)
 
     def test_resumes_after_a_drop_a_5xx_and_a_429(self) -> None:
         self.server.queue("GET", CHANGES, page("c1", 1))

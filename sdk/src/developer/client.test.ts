@@ -376,9 +376,17 @@ describe("pagination", () => {
     server.withDefaultSpace().route("GET", "/v2/spaces/spc_default/activity", {
       json: { since: "2026-11-05T00:00:00.000Z", truncated: false, data: [{ principal_id: "prn_1", last_changed_at: "2026-11-12T00:00:00.000Z", change_count: 2, files: [] }] },
     });
-    const activity = await client().changes.activity({ days: 3 });
+    const mb = client();
+    const activity = await mb.changes.activity({ days: 3, actorId: "prn_1", excludeActor: "me", sessionId: "ses_1" });
     expect(activity.data[0]?.principal_id).toBe("prn_1");
-    expect(server.to("GET", "/v2/spaces/spc_default/activity")[0]?.query.get("days")).toBe("3");
+    await mb.changes.activity();
+    const [filtered, plain] = server.to("GET", "/v2/spaces/spc_default/activity");
+    expect(filtered?.query.get("days")).toBe("3");
+    expect(filtered?.query.get("actor_id")).toBe("prn_1");
+    expect(filtered?.query.get("exclude_actor")).toBe("me");
+    expect(filtered?.query.get("session_id")).toBe("ses_1");
+    expect(plain?.query.has("actor_id")).toBe(false);
+    expect(plain?.query.has("session_id")).toBe(false);
   });
 
   test("deletes a Space by id", async () => {
@@ -619,6 +627,22 @@ describe("not live yet", () => {
     const byPath = server.to("GET", "/v2/spaces/spc_default/files/content-url")[0]?.query;
     expect([byPath?.get("path"), byPath?.get("expires_in")]).toEqual(["/a.pdf", "60"]);
     expect(server.to("GET", "/v2/entries/ent_1/content-url")[0]?.query.get("version")).toBe("ver_1");
+  });
+
+  test("entries.content asks for a window of the text only when offset or maxChars is given", async () => {
+    const window = { offset: 0, returned_chars: 4, total_chars: 9, truncated: true, next_offset: 4 };
+    server.route("GET", "/v2/entries/ent_1/content", {
+      json: { entry_id: "ent_1", version_id: "ver_1", view: "text", text: "Once", content_window: window },
+    });
+    const mb = client();
+    const content = await mb.entries.content("ent_1", { view: "text", offset: 0, maxChars: 4 });
+    expect(content.content_window).toEqual(window);
+    await mb.entries.content("ent_1", { view: "text", maxChars: 100000 });
+    await mb.entries.content("ent_1", { view: "text" });
+    const [windowed, maxOnly, plain] = server.to("GET", "/v2/entries/ent_1/content");
+    expect([windowed?.query.get("offset"), windowed?.query.get("max_chars")]).toEqual(["0", "4"]);
+    expect([maxOnly?.query.has("offset"), maxOnly?.query.get("max_chars")]).toEqual([false, "100000"]);
+    expect([plain?.query.has("offset"), plain?.query.has("max_chars")]).toEqual([false, false]);
   });
 
   test("webhooks: create, list, read, update, rotate, deliveries and delete reach their routes", async () => {
