@@ -27,6 +27,7 @@ import {
   skipLabel,
   splitTopLevelArray,
   summarize,
+  withOwner,
 } from "../src/index.js";
 import { folderZip, hindsightArchive, zip } from "./zip-fixture.js";
 
@@ -79,6 +80,7 @@ describe("auto-detection", () => {
     "cognee-omp": "cognee",
     "generic.jsonl": "generic",
     "graphiti-dump.jsonl": "graphiti",
+    "graphiti-rest": "graphiti",
     "hindsight-bank.json": "hindsight",
     "hindsight-document.json": "hindsight",
     "hindsight-memories-page-1.json": "hindsight",
@@ -115,7 +117,7 @@ describe("auto-detection", () => {
   };
 
   // A fixture that holds several inputs is detected from the one that carries the markers.
-  const within: Record<string, string> = { "claude-code": "claude-code/my-project" };
+  const within: Record<string, string> = { "claude-code": "claude-code/my-project", "graphiti-rest": "graphiti-rest/household-episodes.json" };
 
   test("every fixture, old and new, is recognised", () => {
     expect(readdirSync(fixtures).sort()).toEqual(Object.keys(expected).sort());
@@ -310,6 +312,91 @@ describe("Zep and Graphiti, fixed", () => {
       text: "The household owns a red kettle",
       sourceId: "edge-2",
     });
+  });
+
+  test("Graphiti REST responses: facts take their owner from the file name, message episodes become a conversation", () => {
+    // POST /search or /get-memory saved as <group_id>.json; GET /episodes/{group_id} as a list. The facts name no
+    // group, so the file name does; the episodes name theirs.
+    const plan = load("graphiti", ["graphiti-rest/household.json", "graphiti-rest/household-episodes.json"]);
+    expect(plan.source).toBe("graphiti");
+    expect(plan.items.map((item) => [item.type, item.owner])).toEqual([
+      ["memory", "household"],
+      ["text", "household"],
+      ["text", "household"],
+      ["conversation", "household"],
+    ]);
+    expect(plan.items[0]).toMatchObject({
+      text: "The household needs a new kettle",
+      sourceId: "fact-1",
+      occurredAt: "2026-05-01T09:00:00.000Z",
+      meta: { source_kind: "NEEDS", source_episodes: ["ep-1"] },
+    });
+    // Text and JSON episodes are dated by valid_at, not created_at.
+    expect(plan.items[1]).toMatchObject({ title: "Graphiti episode: warranty note", occurredAt: "2026-05-02T00:00:00.000Z", meta: { source_kind: "text" } });
+    expect(plan.items[2]).toMatchObject({ title: "Graphiti episode: order record", text: '{"item": "kettle", "colour": "blue"}', meta: { source_kind: "json" } });
+    expect(plan.items[3]).toMatchObject({
+      sessionId: "graphiti-household",
+      messages: [
+        { role: "Lena", content: "We need a new kettle.", timestamp: "2026-05-01T09:00:00.000Z" },
+        { role: "assistant", content: "The blue one is on sale.", timestamp: "2026-05-01T09:00:10.000Z" },
+      ],
+    });
+    // The invalidated fact is left out, and kept as a dated text with --include-history, under the same owner.
+    expect(skippedOf(plan)).toEqual({ fact_no_longer_valid: 1 });
+    expect(reconciled(plan)).toBe(true);
+    const history = load("graphiti", ["graphiti-rest/household.json"], { includeHistory: true });
+    expect(history.items.find((item) => item.type === "text")).toMatchObject({
+      title: "Earlier fact (ended 2026-05-03)",
+      text: "The household owns a red kettle",
+      owner: "household",
+      sourceId: "fact-2",
+    });
+  });
+
+  test("Graphiti REST facts without a group need --owner, and are refused without it", () => {
+    const facts = JSON.stringify({ facts: [{ uuid: "f1", name: "NEEDS", fact: "The household needs a new kettle", valid_at: "2026-05-01T09:00:00Z", invalid_at: null, episodes: [] }] });
+    // Neither the rows nor the generic file name give a group: a clear error naming both ways to give one.
+    expect(() => load("graphiti", [write("facts.json", facts)])).toThrow(/save the response as `<group_id>\.json`, or pass `--owner <group_id>`/u);
+    // --owner files them, and a -facts ending in the file name does too.
+    expect(load("graphiti", [write("facts.json", facts)], { owner: "household" }).items.map((item) => item.owner)).toEqual(["household"]);
+    expect(load("graphiti", [write("household-facts.json", facts)]).items.map((item) => item.owner)).toEqual(["household"]);
+    // A row's own group_id wins, an empty response is an empty plan, and a fact left out as no longer
+    // valid needs no owner unless it is kept with --include-history.
+    const grouped = JSON.stringify({ facts: [{ uuid: "f1", group_id: "studio", name: "NEEDS", fact: "The studio needs a lamp", episodes: [] }] });
+    expect(load("graphiti", [write("facts.json", grouped)]).items.map((item) => item.owner)).toEqual(["studio"]);
+    expect(load("graphiti", [write("facts.json", '{"facts": []}')]).items).toEqual([]);
+    const ended = JSON.stringify({ facts: [{ uuid: "f2", name: "OWNS", fact: "The household owns a red kettle", invalid_at: "2026-05-03T00:00:00Z", episodes: [] }] });
+    expect(load("graphiti", [write("facts.json", ended)]).items).toEqual([]);
+    expect(() => load("graphiti", [write("facts.json", ended)], { includeHistory: true })).toThrow(/--owner <group_id>/u);
+    // Zep facts without a user are unchanged: ownerless, for --owner to file.
+    const zep = load("zep", [write("facts.json", facts)]);
+    expect(zep.items.map((item) => item.owner)).toEqual([undefined]);
+    expect(withOwner(zep, "household").items.map((item) => item.owner)).toEqual(["household"]);
+    // Episodes that lost their group_id fall back to the file name too.
+    const episodes = JSON.stringify([{ uuid: "ep-1", source: "text", content: "Kettle warranty runs until 2028.", valid_at: "2026-05-02T00:00:00Z" }]);
+    expect(load("graphiti", [write("studio-episodes.json", episodes)]).items.map((item) => item.owner)).toEqual(["studio"]);
+    const chat = JSON.stringify([{ uuid: "ep-2", source: "message", content: "Lena: We need a new kettle.", valid_at: "2026-05-01T09:00:00Z" }]);
+    expect(load("graphiti", [write("household-episodes.json", chat)]).items[0]).toMatchObject({ type: "conversation", owner: "household", sessionId: "graphiti-household" });
+  });
+
+  test("Graphiti REST rows that cannot be read are counted, never guessed", () => {
+    const plan = load("graphiti", [
+      write(
+        "household.json",
+        JSON.stringify({
+          facts: [
+            { uuid: "f1", name: "NEEDS" },
+            { uuid: "f2", name: "OWNS", fact: "The household owns a red kettle", invalid_at: "not-a-date", episodes: ["ep-1"] },
+            null,
+          ],
+        }),
+      ),
+      write("household-episodes.json", JSON.stringify([{ uuid: "ep-1", group_id: "household", source: "text", valid_at: "2026-05-02T00:00:00Z" }])),
+    ]);
+    expect(plan.items).toEqual([]);
+    expect(skippedOf(plan)).toEqual({ unknown_row: 2, fact_no_longer_valid: 1, empty: 1 });
+    expect(reconciled(plan)).toBe(true);
+    expect(() => load("graphiti", [write("household.json", '{"hello": "world"}')])).toThrow(/Not a Graphiti response/u);
   });
 });
 
