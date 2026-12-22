@@ -67,6 +67,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Integrations: `mirabase-hermes`, a memory provider for Hermes Agent, in development and held back from releases. It
+  recalls memories with their source before a turn, and saves each turn to an outbox on disk before sending it, so
+  closing Hermes or losing the connection does not lose it (#424).
+- `@mirabase/n8n-nodes-mirabase` (`integrations/js/n8n/`, private until #226 is complete): an n8n community node with the
+  `Mirabase API` credential (tested on `GET /v2/whoami`) and the File (write, read, list, delete) and Retrieval
+  (search, context pack, answer) resources. It has no run-time dependencies and builds to CommonJS for n8n. The rest of
+  #226 follows.
 - `mirabase-llamaindex` now provides `mirabase_tools` for agents to search, answer with citations, read, write and list files.
 - `@mirabase/migrate`: the `graphiti` source also reads the Graphiti REST server's responses (`{ facts }` from
   `POST /search` or `/get-memory`, the episode list from `GET /episodes/{group_id}`), not only a Cypher dump of the
@@ -110,6 +117,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate` recognises a Claude Code project folder (one with a `CLAUDE.md`, `CLAUDE.local.md`,
   `.claude/CLAUDE.md` or a rule in `.claude/rules/` at its root) without being told the source.
 - `@mirabase/vercel-ai`: `examples/answer-with-citations.ts` answers with `generateText` and `streamText` through `mirabaseAnswerModel`, with no model key, and prints each cited path; without an answer model it says `answer_not_configured` and how to connect one.
+- From this version on, every release carries the installer: `https://github.com/mirabase/mirabase/releases/latest/download/install.sh` is the one of the newest final release, listed in its checksum file and covered by its signed build provenance. For a copy you downloaded, `gh attestation verify install.sh --repo mirabase/mirabase` checks that a workflow of this repository signed it, and `gh release verify-asset install.sh --repo mirabase/mirabase` that it is the one of the latest release. Like the script on `main`, it installs the latest release unless `MIRABASE_VERSION` is set.
 - Console: in an empty Space the Overview opens with one block to start from. Write a memory or upload files there, ask
   about them, and get an answer with its source; or copy one prompt that connects an agent and carries an API key made
   for that agent alone, limited to the Space. It shows how far processing is and says when the agent has connected.
@@ -147,6 +155,15 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
   `AsyncMirabase.space_id()` is now a coroutine: `await mb.space_id()`. Before, it returned the id without `await`.
+- Parser version 4 → 5 (`PARSER_VERSION` in `@mirabase/document-parsing`), for HTML files, HTML mail, saved web pages,
+  pages added by URL and e-books. A page that leaves out `<html>`, `<head>` or `<body>`, never closes `<head>`, or has
+  other tags between `</head>` and `<body>` keeps all its text. Before, the text of a short one could be missing, so
+  search did not find what it says, and a longer one could keep only headings and long paragraphs, or nothing: not the
+  greeting, the lists or the amounts in a table. Text before or after the page, further HTML parts of a mail and the
+  further pages of a Kindle book are kept too. A `<title>` in the body and the note in `<noframes>`, which browsers do
+  not show, are no longer part of the text. Existing files keep their old text until their content changes or they are
+  reprocessed with `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
+  [Upgrading](docs/self-hosting.md#upgrading)).
 - `mirabase-openai-agents` accepts `openai-agents` up to 0.28 (it was below 0.26).
 - `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.
 - The starter demo without a chat model now prints a compact context pack for the edited launch plan, its citation and
@@ -175,14 +192,22 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- `@mirabase/langgraph`: `examples/memory-graph.ts` failed at once with `ERR_MODULE_NOT_FOUND`, because it imported
+  `../src/index.js` and Node's type stripping does not map `.js` to `.ts`. It now imports `@mirabase/langgraph`, the
+  built package, as the Vercel AI example does.
 - A file deleted right after it was written no longer leaves a failed `index` job. The job, claimed before the delete, found
   the text already cleared, was tried three times and ended as failed, which counted as a processing failure.
+- A file restored from the trash at the moment one of its processing jobs ended could stay unprocessed for good: it was in
+  the tree but not in search, or came back without its memories. The restore's new job was dropped because the old one,
+  which had already found the file deleted, still counted as active. The restore now waits for that job to end.
 - API document, `/llms.txt`, and the README files and comments of the SDKs: they said that reads go on for an account
   with no tokens left or blocked by a debt (Mirabase Cloud only). Searches and context requests get 402
   `balance_insufficient` as well; what goes on is listing, reading, downloading, exporting and deleting stored data.
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
+- Starter: step 5 of the demo waits for the context pack to have the edited file, as step 4 does for search. It asked
+  once, so on a slow machine it could end with "The edited version is not in the pack yet".
 - Console: Connected agents lists a person's own API key once an agent has used it (the request log holds a request made
   with it over MCP), whatever the key is called; before, such a key was hidden unless its name started with "Agent · ".
   The person's other working keys are behind "Show other API keys", each with its last client, because requests from an
@@ -372,6 +397,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   An image built `FROM` the engine image therefore no longer finds Node's C headers, the `NODE_VERSION` and
   `YARN_VERSION` variables, or the `nodejs` command that the amd64 image had.
   Pull the new image to get this: no setting changes and no data is migrated for it.
+- CLI: built with Go 1.27.5 (it was 1.27.3), which has the security fixes of Go 1.27.4 and 1.27.5. Four of them are in
+  code that the CLI uses: two in the HTTP client, one in the local server of `mirabase web` and one in reading JSON.
+  Building the CLI from source now needs Go 1.27.5.
 - CLI: when no `mirabase mount` or `mirabase sync` is running for a workspace, `mirabase drain` checks
   `MIRABASE_API_URL` (or the address saved with the workspace) as the other commands do, so it refuses a plain-http
   address on a public host, a link-local address, or a query or a fragment instead of sending the key and the queued
