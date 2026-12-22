@@ -25,7 +25,7 @@
 #
 # To change a base, edit its FROM line. scripts/quality/dockerfile-pins.mjs (CI lint) fails when a FROM has no digest,
 # and when a package of the runtime stage (the last FROM) has no exact revision.
-FROM node:24.19.0-bookworm-slim@sha256:3638d9a6fe4030bd716be989438248074489337ba3275657f93595428be4fc03 AS build
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 
 # corepack takes pnpm from `packageManager` in the root package.json, the same version local runs and CI use. Do not
 # repeat the version here: two copies drift.
@@ -146,7 +146,7 @@ RUN set -eu; \
 # The Node version equals the build stage's (24.19.0): the node that runs dist is the node that compiled it, with a
 # different libc. The tag names the explicit `-alpine3.23` variant because the bare `-alpine` alias points to a
 # different tree.
-FROM node:24.19.0-alpine3.23@sha256:244cc2b53f46f9e876304391d17682b0ddae9ac33491f4857e25e35a36ba7995
+FROM node:24.23.0-alpine3.23@sha256:5628fc5dfc8988bba1d56977ef27a39c4d42e3f33f6cf59c207e19e1379c8b35
 
 LABEL org.opencontainers.image.title="mirabase-engine" \
       org.opencontainers.image.description="Mirabase engine, the open-source agentic Dropbox: a file system, a knowledge base and long-term memory for AI agents over REST and MCP. API and worker in one image." \
