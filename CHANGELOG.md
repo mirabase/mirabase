@@ -60,6 +60,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Docs: verifying a release image or chart with cosign 3 needs `--new-bundle-format=false`; the self-hosting guide and the release notes now say so.
 - CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
   mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
   inside a file that ends in an unclosed multiline string, array, or inline table, leaving such a file unchanged.
