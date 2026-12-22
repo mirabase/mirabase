@@ -11,19 +11,22 @@ type Read = (query: string, limit: number, matched: (id: string, terms: readonly
 const LOOKUP_LIMIT = 4
 
 /**
- * Many reports on one subject can take every lexical slot before packing sees a single hit for the other
- * subjects. Only search a missing clause if the first window was full, at most three of them. Never relax an explicit
- * phrase. The first `limit` refs are the candidates; hits that gave up their place to a lead follow behind them.
+ * Many reports on one subject can take every lexical slot before packing sees a single hit for the other subjects, and
+ * the first read searches only the first 32 words of a long task, about 33 Chinese characters. So a clause without a hit
+ * is searched on its own, at most three of them. Never relax an explicit phrase. The first `limit` refs are the
+ * candidates; hits that gave up their place to a lead follow behind them.
  */
 export async function lexicalCandidates(
   task: string, clauses: readonly string[], limit: number, read: Read, signal?: AbortSignal,
 ): Promise<readonly CandidateRef[]> {
-  if (clauses.length < 2 || limit < 2 || lexicalQuery(task).phrased) return read(task, limit, () => {})
+  const whole = lexicalQuery(task)
+  if (clauses.length < 2 || limit < 2 || whole.phrased) return read(task, limit, () => {})
   const matches = new Map<string, readonly string[]>()
   const first = await read(task, limit, (id, terms) => matches.set(id, terms))
-  const head = first[0]
-  if (first.length < limit || head === undefined) return first
   signal?.throwIfAborted()
+  const searched = new Set(whole.terms)
+  // A window with room holds every passage with one of the searched words: only other words can find more.
+  const canFindMore = (terms: readonly string[]): boolean => first.length >= limit || terms.some((term) => !searched.has(term))
 
   let lookups = 0
   const leads = await Promise.all(clauses.map(async (query) => {
@@ -32,7 +35,7 @@ export async function lexicalCandidates(
     const useful = (ref: CandidateRef, matched: readonly string[]) => ref.ftsMatch === true
       && answers(terms.filter((term) => matched.includes(term)))
     const present = first.find((ref) => useful(ref, matches.get(ref.chunkId) ?? []))
-    if (present !== undefined || ++lookups > MAX_TASK_CLAUSES) return present
+    if (present !== undefined || !canFindMore(terms) || ++lookups > MAX_TASK_CLAUSES) return present
     const extra = new Map<string, readonly string[]>()
     const refs = await read(query, Math.min(limit, LOOKUP_LIMIT), (id, words) => extra.set(id, words))
     return refs.find((ref) => useful(ref, extra.get(ref.chunkId) ?? []))
@@ -42,8 +45,8 @@ export async function lexicalCandidates(
   // clause.
   const leadIds = new Set(leads.map((lead) => lead?.chunkId))
   const window = first.map((ref) => leadIds.has(ref.chunkId) ? { ...ref, ftsMatch: true } : ref)
-  const protectedIds = new Set([head.chunkId])
-  // When a profile allows very few candidates, keep existing representatives before adding any new ones.
+  const protectedIds = new Set(first.slice(0, 1).map((ref) => ref.chunkId))
+  // When the window has few places, keep existing representatives before adding any new ones.
   const existing = new Set(first.map((ref) => ref.chunkId))
   for (const lead of leads) {
     if (lead !== undefined && existing.has(lead.chunkId)) protectedIds.add(lead.chunkId)

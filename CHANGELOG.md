@@ -168,9 +168,11 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
-- `fast` context requests with several questions now look for each question separately. A question that is crowded out
-  by passages about another gets a short lookup and a place in the pack, within the same token budget and without a
-  model ([worked example](docs/context-pool.md)).
+- On `fast`, a context or answer request with several questions can now find answers that passages about another
+  question crowded out, and answers to questions late in a long task: the first search reads only 32 words of a task,
+  about 33 Chinese characters. A question without a match gets a short lookup, at most three per request, and the pack
+  can make room for what it finds within the same token budget and without a model
+  ([worked example](docs/context-pool.md)).
 - A context request with several questions could lose text from a passage it delivers. To make room for another question,
   the compiler dropped single chunks, even one joined to a passage it kept. It now drops whole passages, on every tier.
 - `@mirabase/langgraph`: `examples/memory-graph.ts` failed at once with `ERR_MODULE_NOT_FOUND`, because it imported

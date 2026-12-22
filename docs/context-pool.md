@@ -74,9 +74,11 @@ const pack = await mb.context(
 
 The [Context Compiler](architecture.md#the-context-compiler) looks at the questions of a task separately. When
 many passages answer the same one, it makes room for the others within the same budget. On `fast` it does so
-without calling a model, by the words of each question. Questions that all repeat the same name, such as the
-project's, look alike there: ask them separately, or use `standard` with a [reranker](models.md#reranker), which
-scores every question on its own.
+without calling a model, by the words of each question, and looks up at most three crowded-out questions per
+request. Questions look alike there when a name they all repeat mixes letters and digits, or has two or more words
+and makes up at least half of a question's content words, as in "What is the Project Quokka quota?". Ask those
+separately, or use `standard` with a [reranker](models.md#reranker), which scores the first three questions on
+their own.
 
 ## Reproduce the checks
 

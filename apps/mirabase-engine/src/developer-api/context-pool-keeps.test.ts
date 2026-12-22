@@ -11,19 +11,20 @@ import { TREE_SPACE } from "./tree-test-support.js"
 // packing may cost a named file, the best hit, a recent change, another question's answer or the text of a long document.
 
 type LexicalRead = Parameters<typeof import("../recall/recall-candidates.js")["ftsBranch"]>
-const lexical = vi.hoisted(() => ({ reads: [] as LexicalRead[], failLookups: false, afterWhole: undefined as (() => void) | undefined }))
+const lexical = vi.hoisted(() => ({ reads: [] as LexicalRead[], failLookups: false, stallLookups: false, afterWhole: undefined as (() => void) | undefined }))
 vi.mock("../recall/recall-candidates.js", async (original) => {
   const real = await original<typeof import("../recall/recall-candidates.js")>()
   return { ...real, ftsBranch: async (...read: LexicalRead) => {
     lexical.reads.push(read)
     if (lexical.failLookups && lexical.reads.length > 1) throw new Error("statement timeout")
+    if (lexical.stallLookups && lexical.reads.length > 1) await read[0].db.query("SELECT pg_sleep(8)")
     const refs = await real.ftsBranch(...read)
     if (lexical.reads.length === 1) lexical.afterWhole?.()
     return refs
   } }
 })
 
-const SPACES = ["named", "best", "recent", "four", "small", "notes", "plan", "shared", "private"] as const
+const SPACES = ["named", "best", "recent", "four", "small", "chinese", "notes", "plan", "shared", "private"] as const
 type Space = (typeof SPACES)[number]
 const id = (space: Space): string => `col-keeps-${space}`
 
@@ -42,6 +43,8 @@ const REGIONS = [["Aveiro", "3 March"], ["Bergen", "17 April"], ["Cadiz", "22 Ma
 const reports = (count: number): Record<string, string> => Object.fromEntries(Array.from({ length: count }, (_, index) =>
   [`/region/${String(index + 1)}.md`, `The Quokka regional deployment launch date is Monday for zone ${String(index + 1)} at ${String(index + 1)} UTC. ${desk.repeat(4)}`]))
 
+const ENV = { ...FILE_ENV, MIRABASE_RETRIEVAL_PROFILES: JSON.stringify({ profiles: { narrow: { tier: "fast", candidates_per_branch: 4 } } }) }
+
 let fixture: ApiKeyFixture
 let app: ApiKeyFixture["app"]
 let token: string
@@ -49,14 +52,14 @@ let token: string
 let reader: string
 
 beforeAll(async () => {
-  fixture = await createApiKeyFixture({ engineEnv: FILE_ENV, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex() })
+  fixture = await createApiKeyFixture({ engineEnv: ENV, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex() })
   await fixture.admin.query("UPDATE principals SET roles = ARRAY['tenant_admin'] WHERE id = 'principal-alice'")
   await fixture.admin.query("UPDATE principals SET roles = ARRAY['agent'] WHERE id = 'principal-editor'")
   for (const space of SPACES) {
     await fixture.admin.query("INSERT INTO collections (id, tenant, name, owner_principal_id) VALUES ($1, 'tenant-acme', $1, 'principal-alice')", [id(space)])
   }
   token = (await fixture.seedKey({ principalId: "principal-alice" })).token
-  app = fixture.appWithEnv(FILE_ENV)
+  app = fixture.appWithEnv(ENV)
   const send = async (method: string, path: string, body: unknown, key = token): Promise<void> => {
     const response = await app.request(path, { method, headers: keyHeaders(key), body: JSON.stringify(body) })
     expect(response.status, await response.clone().text()).toBeLessThan(300)
@@ -78,6 +81,12 @@ beforeAll(async () => {
     "/licence.md": `${minutes.repeat(3)}The database licence of the archive runs out on 4 June. ${minutes.repeat(2)}`,
     "/export.md": `${minutes.repeat(3)}Omar is the auditor of the invoice export. ${minutes.repeat(2)}`,
     "/quota.md": `${desk.repeat(3)}The storage quota is 40 gigabytes for each team. ${desk.repeat(2)}`,
+  })
+  await write("chinese", {
+    "/上线.md": "华东区域的上线日期是 3 月 9 日。",
+    "/回滚.md": "回滚审批由林悦负责。",
+    "/告警.md": "接口告警的阈值是每小时 840 次错误。",
+    "/例会.md": "例会每周二举行，纪要由助理整理后发给大家。",
   })
   // By score: the two news files, the note, the licence, the export. The news holds words of both questions, but no answer.
   await write("notes", {
@@ -131,6 +140,8 @@ test.each([
   ["an answer that shares only half of the question's words", "small", 500,
     "What is the regional deployment launch date? What is the expiry date of the database licence? What is the storage quota? Who is the auditor of the invoice export?", ["Monday", "4 June", "40 gigabytes", "Omar"]],
   ["the answer to a sentence that ends with a period", "shared", 1000, `${DATE} Who owns rollback approval? Tell me the paging threshold.`, ["Monday", "Rina", "840"]],
+  // The first read searches 32 words, here up to the end of the third question.
+  ["the answer to a question at the end of a long task", "chinese", 500, "华东区域的正式上线日期是哪一天？回滚审批由哪一位同事负责？接口告警的阈值是多少？每周例会在周几举行？", ["3 月 9 日", "林悦", "840", "周二"]],
 ] as const)("fast keeps %s", async (_name, space, budget, task, facts) => {
   const { text } = await context(space, task, budget)
   for (const fact of facts) expect(text).toContain(fact)
@@ -173,6 +184,26 @@ test("a lookup that fails costs its own answer, not the request, and the respons
   expect(lexical.reads).toHaveLength(3)
   expect(text).toContain("Monday")
   expect(result.partial).toBe(true)
+})
+
+test("a lookup that hangs is ended in the database at half of the tier's time, and the response says partial", async () => {
+  lexical.stallLookups = true
+  const { result, text } = await context("shared", THREE_QUESTIONS, 500).finally(() => { lexical.stallLookups = false })
+  expect(lexical.reads).toHaveLength(3)
+  expect(text).toContain("Monday")
+  expect(result.partial).toBe(true)
+  const left = await fixture.admin.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND state = 'active' AND query = 'SELECT pg_sleep(8)'")
+  expect(left.rows).toEqual([])
+})
+
+test("a profile that keeps fewer candidates than the tier reads starts no lookup", async () => {
+  lexical.reads.length = 0
+  const response = await app.request("/v2/retrieval/context", {
+    method: "POST", headers: keyHeaders(token),
+    body: JSON.stringify({ task: THREE_QUESTIONS, space_ids: [id("shared")], budget_tokens: 500, profile: "narrow" }),
+  })
+  expect(response.status, await response.clone().text()).toBe(200)
+  expect(lexical.reads).toHaveLength(1)
 })
 
 test("a first read that takes half of the tier's time leaves none for lookups, and the response says partial", async () => {

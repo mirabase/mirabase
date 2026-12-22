@@ -74,6 +74,19 @@ test("an open window starts no lookup, even for a clause without evidence", asyn
   expect(reads).toEqual([[task, 4]])
 })
 
+test("a clause with words that the first read left out is looked up although the window has room", async () => {
+  const words = (letter: string): string => Array.from({ length: 16 }, (_, index) => `${letter}${String(index)}`).join(" ")
+  const long = `${words("a")}. ${words("b")}. ${alert}?`
+  const { read, reads } = fixture([["a", words("a")]], { [alert]: [["page", alert]] })
+  const found = await lexicalCandidates(long, [words("a"), words("b"), alert], 4, read)
+  // The first read searched all words of the second clause and found nothing: another read would not either.
+  expect(reads).toEqual([[long, 4], [alert, 4]])
+  expect(found.map((ref) => ref.chunkId)).toEqual(["a", "page"])
+
+  const none = fixture([], { [alert]: [["page", alert]] })
+  expect((await lexicalCandidates(long, [words("a"), words("b"), alert], 4, none.read)).map((ref) => ref.chunkId)).toEqual(["page"])
+})
+
 test("the first hit stays when it supports no single clause", async () => {
   const { read } = fixture([["mixed", "launch rollback paging"], ["a", launch], ["b", launch]], { [owner]: [["owner", owner]], [alert]: [["alert", alert]] })
   const found = await lexicalCandidates(task, clauses, 3, read)

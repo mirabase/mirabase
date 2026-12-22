@@ -45,7 +45,7 @@ import {
 } from "../memory-fusion-read.js"
 import { referenceCenterFor, taskMemoriesOf, taskMemoriesStillHeld, type TaskMemoryRead } from "../applicable-memory-read.js"
 import { rehydrateAuthorizedRecallCandidates, type RecallAuthorityBoundary } from "../recall-authority.js"
-import { ftsBranch, type CandidateRef } from "../recall-candidates.js"
+import { ftsBranch, type CandidateRef, type FtsEngine } from "../recall-candidates.js"
 import { selectAuthorizedRecallHits, toCandidateRef, type RecallSelection } from "../recall-selection.js"
 import { createRerankBudget, type RerankBudget } from "../rerank-budget.js"
 import { log } from "../../observability/logger.js"
@@ -446,18 +446,27 @@ async function taskCandidates(options: {
     // Without a model, lexical coverage is the only floor: a whole question and a sentence with two subjects are also
     // measured per clause (`task-coverage.ts`).
     let degraded = false
-    const refs = await lexicalCandidates(task, options.lexicalClauses ?? [], plan.candidateCount, async (query, limit, matched) => {
-      const work = () => ftsBranch(engine, query, filter, limit, undefined, selection, query !== task, taskLexicalCoverage(query), (id, words, strength) => {
+    // A profile that keeps fewer candidates than the tier reads would cut off what a lookup adds.
+    const clauses = policy.candidatesPerBranch < plan.candidateCount ? [] : options.lexicalClauses ?? []
+    const refs = await lexicalCandidates(task, clauses, plan.candidateCount, async (query, limit, matched) => {
+      const search = (source: FtsEngine) => ftsBranch(source, query, filter, limit, undefined, selection, query !== task, taskLexicalCoverage(query), (id, words, strength) => {
         matched(id, words)
         explain?.lexical(id, words, strength)
       }, options.authority)
-      if (query === task) return work()
+      if (query === task) return search(engine)
       // A lookup for one clause is optional, like a branch of the other tiers: without it the response is partial. It
-      // scans the same Spaces again, which can take as long as the first read did.
-      if (timeLeft("fast", options.startedAt) < MIN_TIME_LEFT) {
+      // scans the same Spaces again, which can take as long as the first read did, so it gets only what is left of the
+      // first half of the tier's time. PostgreSQL ends it: a query that outlives its request would keep a connection.
+      const spareMs = (): number => Math.floor((timeLeft("fast", options.startedAt) - MIN_TIME_LEFT) * contextTierDeadlineMs("fast"))
+      if (spareMs() <= 0) {
         degraded = true
         return []
       }
+      const work = () => engine.db.transaction(async (tx) => {
+        // The connection can come late, and 0 would mean no limit.
+        await tx.query(`SET LOCAL statement_timeout = ${String(Math.max(1, spareMs()))}`)
+        return await search({ db: tx, env: engine.env })
+      })
       const found = await runBranch({ branch: "fts", traceId, work, ...(signal === undefined ? {} : { signal }) })
       degraded ||= found.failed
       return found.hits
