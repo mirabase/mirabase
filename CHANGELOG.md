@@ -156,10 +156,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
-- Agent tools for LangChain, the OpenAI Agents SDK and Google ADK in Python, and for the Vercel AI SDK: a call with an
-  argument the tool does not have, or without one it needs, no longer runs. The model gets `invalid_arguments` with
-  the names to correct. Before, a `mirabase_write_file` call with `text` instead of `content` replaced the file with
-  an empty one, and a search with `folder` instead of `path` covered the whole Space.
+- Agent tools for LangChain and Google ADK in Python, the Vercel AI SDK, and the OpenAI Agents SDK in both languages:
+  a call with an argument the tool does not have, or without one it needs, no longer runs. The model gets
+  `invalid_arguments` with the names to correct. Before, a `mirabase_write_file` call with `text` instead of `content`
+  replaced the file with an empty one, and a search with `folder` instead of `path` covered the whole Space.
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.

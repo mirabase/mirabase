@@ -83,8 +83,8 @@ def _object(properties: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def argument_problem(schema: dict[str, Any], args: dict[str, Any]) -> str | None:
-    """What is wrong with the names of a call's arguments, for the model to read, or ``None``. Not every framework
+def refused_call(schema: dict[str, Any], args: dict[str, Any]) -> dict[str, str] | None:
+    """The result of a call whose argument names are wrong, for the model to read, or ``None``. Not every framework
     checks a call against the schema: a write with ``text`` instead of ``content`` would leave an empty file."""
     properties: dict[str, Any] = schema["properties"]
     unknown = [name for name in args if name not in properties]
@@ -92,13 +92,13 @@ def argument_problem(schema: dict[str, Any], args: dict[str, Any]) -> str | None
     if not unknown and not missing:
         return None
     problems = [f"unknown argument {name}" for name in unknown] + [f"missing argument {name}" for name in missing]
-    return f"Not run: {', '.join(problems)}. This tool takes {', '.join(properties)}."
+    message = f"Not run: {', '.join(problems)}. This tool takes {', '.join(properties)}."
+    return {"error": "invalid_arguments", "message": message}
 
 
 def _checked(spec: ToolSpec) -> ToolSpec:
     def run(args: dict[str, Any]) -> dict[str, Any]:
-        problem = argument_problem(spec.input_schema, args)
-        return spec.run(args) if problem is None else {"error": "invalid_arguments", "message": problem}
+        return refused_call(spec.input_schema, args) or spec.run(args)
 
     return replace(spec, run=run)
 

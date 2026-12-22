@@ -415,6 +415,20 @@ def test_a_write_with_a_wrong_argument_name_sends_nothing(server):
     assert server.requests == []
 
 
+def test_a_wrong_argument_name_is_refused_before_the_callers_space_is_looked_up(server):
+    memory = served(server, {})
+    server.requests.clear()
+    [write] = mirabase_tools(memory, include=["mirabase_write_file"])
+    call = types.FunctionCall(name="mirabase_write_file", args={"path": "/plan.md", "text": "# Plan"})
+    model = ScriptedModel(
+        replies=[types.Content(role="model", parts=[types.Part(function_call=call)]), text("model", "Done.")],
+        requests=[],
+    )
+    events = run(converse_as(LlmAgent(name="assistant", model=model, tools=[write]), memory, "u1", "Save it."))
+    assert tool_result(events)["error"] == "invalid_arguments"
+    assert server.to("PUT", ENSURE) == []
+
+
 def test_shared_module_is_in_sync():
     script = Path(__file__).resolve().parents[3] / "scripts" / "sync-shared.mjs"
     subprocess.run(["node", str(script), "--check"], check=True)
