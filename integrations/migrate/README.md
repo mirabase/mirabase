@@ -1,8 +1,16 @@
 # @mirabase/migrate
 
+[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
+[Comparisons and migration steps](https://mirabase.io/compare) · [Use cases](https://mirabase.io/use-cases)
+
 Migrate from Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph, LangMem, Supermemory, Cognee, ChatGPT,
 Claude, or Markdown folders and Obsidian vaults to Mirabase with one command: your memories, conversations and
 documents, with their owners, ids and times.
+
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
+What you import becomes versioned files, conversations and memories that every agent connected to the Space can use.
 
 Released with the SDKs, under the same version number. Apache-2.0. Node.js 22 or later.
 
@@ -40,8 +48,8 @@ to a file first.
 | LangGraph, LangMem | Store rows as JSON Lines ([SQL or Python below](#migrate-from-langgraph-and-langmem-to-mirabase)) | Memories by content; structured values such as profiles as JSON files |
 | Supermemory | Saved list responses ([loop below](#migrate-from-supermemory-to-mirabase)) | Current memories (static ones as preferences), documents as texts |
 | Cognee | The folder its migration export writes (Open Memory Protocol or COGX) | Memories, episodes as conversations, current facts, documents |
-| ChatGPT | Settings, Data controls, Export data: the `.zip`, its folder, or `conversations.json`; a pasted list of saved memories as a `.txt` file | Every conversation on the branch you last saw, with its dates; custom instructions as preferences |
-| Claude | Settings, Privacy, Export data: the `.zip`, its folder, or its JSON files | Every conversation on its newest branch, attachments' text, project documents and instructions, memory |
+| ChatGPT | Settings, Data controls, Export data: the `.zip`, its folder, or `conversations.json`; a pasted list of saved memories as a `.txt` file ([below](#migrate-from-chatgpt-to-mirabase)) | Every conversation on the branch you last saw, with its dates; custom instructions as preferences |
+| Claude | Settings, Privacy, Export data: the `.zip`, its folder, or its JSON files ([below](#migrate-from-claude-to-mirabase)) | Every conversation on its newest branch, attachments' text, project documents and instructions, memory |
 | Markdown folder or Obsidian vault | Pass the folder directly: `npx @mirabase/migrate markdown ~/Notes/MyVault` (`obsidian` also works, or omit the source for auto-detection). If a folder holds both `.obsidian/` and another product's export (such as a Letta memory folder opened in Obsidian), name that source explicitly (`letta`, `chatgpt`, `claude`). | Every `.md` and `.txt` note as a versioned file under `/imports/<folder>/`, with front matter preserved; hidden folders (`.obsidian/`, `.trash/`) are skipped |
 | Claude Code | The project folder (`./my-project`, with its `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/`) and its auto-memory folder, `~/.claude/projects/<project>/memory` ([below](#migrate-from-claude-code-to-mirabase)) | Each of those Markdown files as a file, unchanged, under `/imports/claude-code/<project>/`; settings, credentials and session transcripts are never read |
 | Anything else | JSON Lines in the [generic format](#any-other-system) | Memories, conversations and documents |
@@ -330,7 +338,7 @@ npx @mirabase/migrate langmem store.jsonl --space-per-user   # the same reader
 
 ### Migrate from MemOS to Mirabase
 
-Pass a MemCube dump folder (its `textual_memory.json`, tree or preference memory), or saved MemOS Cloud `get/memory`
+Pass a MemCube dump folder (its `textual_memory.json`: tree, general, flat or preference memory), or saved MemOS Cloud `get/memory`
 responses. That endpoint returns up to `size` (10 by default, at most 50) rows of each kind per `page`: save every
 page, raising `page` until it reaches `pages`, and pass them together. A page that is not the last is reported.
 
@@ -357,6 +365,36 @@ of each memory is imported; Cognee's graph is counted, and Mirabase derives its 
 
 ```sh
 npx @mirabase/migrate cognee ./cognee-export
+```
+
+### Migrate from ChatGPT to Mirabase
+
+Export your data in ChatGPT (Settings, Data controls, Export data) and pass the `.zip`, the unzipped folder, or its
+`conversations.json` (or `conversations-000.json` shards). Each conversation keeps the branch you last saw, and
+only what you and the assistant wrote: system and tool messages, hidden messages, reasoning, code and its output
+are left out, and citation markers are removed. Custom instructions become preference memories, and account files
+are never opened.
+
+A `.txt` file is read as a list of saved memories: one memory per non-empty line, imported as a preference, with
+list markers such as `-`, `*` and `1.` removed.
+
+```sh
+npx @mirabase/migrate ~/Downloads/<export>.zip
+npx @mirabase/migrate chatgpt saved-memories.txt
+```
+
+### Migrate from Claude to Mirabase
+
+Export your data in Claude (Settings, Privacy, Export data) and pass the `.zip`, its folder, or the JSON files in
+it. Each conversation keeps its newest branch, and only the text you and Claude wrote: reasoning, tool calls and
+their results, and prompts claude.ai injected are left out; the text extracted from an attachment becomes a text
+Entry. Each project's documents become files under `/imports/claude/projects/<name>/`, its instructions
+`instructions.md` (starter projects are left out). Memory files go under `/imports/claude/memory/`, and their
+summaries become text Entries. `users.json` and `login_history.json` are never opened.
+
+```sh
+npx @mirabase/migrate ~/Downloads/<export>.zip
+npx @mirabase/migrate claude ./claude-export     # the unzipped folder
 ```
 
 ### Migrate from Claude Code to Mirabase
