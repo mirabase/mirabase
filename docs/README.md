@@ -12,7 +12,7 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 | [Walk-through with curl](walkthrough.md) | The longer tour on the starter: write, edit and revert a file, use a branch, search, connect MCP |
 | [Concepts](concepts.md) | Spaces, Entries and versions, files, knowledge, memory, branches and access control. Also on mirabase.io. |
 | [MCP](mcp.md) | Connect Claude Code, Codex and other MCP clients. The tool list. |
-| [Framework integrations](integrations.md) | LangGraph, CrewAI, the Vercel AI SDK, LlamaIndex, Google ADK and the OpenAI Agents SDK: install, a short example and a guide for each. Also on mirabase.io. |
+| [Framework integrations](integrations.md) | LangGraph, CrewAI, the Vercel AI SDK, LlamaIndex, Google ADK, Open Multi-Agent and the OpenAI Agents SDK: install, a short example and a guide for each. Also on mirabase.io. |
 | [SDKs and CLI](sdks.md) | The TypeScript, Python and Go SDKs, the Go CLI, and where the Claude Code plugin is |
 | [REST API](api.md) | Authentication, errors, conditional writes, retries, pagination. Where the OpenAPI document is. |
 | [Members, Space access and reviews](access-and-reviews.md) | Who may use an engine, each member's role and folders in a Space, and approving the changes agents propose: the console pages and the API calls behind them |

@@ -98,6 +98,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate` recognises a Claude Code project folder (one with a `CLAUDE.md`, `CLAUDE.local.md`,
   `.claude/CLAUDE.md` or a rule in `.claude/rules/` at its root) without being told the source.
 - `@mirabase/vercel-ai`: `examples/answer-with-citations.ts` answers with `generateText` and `streamText` through `mirabaseAnswerModel`, with no model key, and prints each cited path; without an answer model it says `answer_not_configured` and how to connect one.
+- Example and guide for Open Multi-Agent: `MirabaseStore`, its `MemoryStore` in one file to copy. Agents in several processes share memory, checkpoints and approvals, and a reviewer decides from another process while the run stays up ([guide](docs/integrations/open-multi-agent.md), [example](examples/open-multi-agent/)).
 
 ### Changed
 

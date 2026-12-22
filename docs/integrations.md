@@ -21,6 +21,7 @@ Each integration is a thin package over the official SDK (`mirabase` on PyPI, `@
 | Mastra | `@mirabase/mastra` | Tools, memory processor | `@mastra/core` 1.83.0 | [Mastra](#mastra) |
 | CrewAI | `mirabase-crewai` | Tools, `Knowledge` source, crew `Memory` | `crewai` 1.15.52 | [CrewAI](integrations/crewai.md) |
 | Google ADK | `mirabase-google-adk` (not on PyPI yet: build it from the repository) | Memory service, tools | `google-adk` 2.16.0 | [Google ADK](integrations/google-adk.md) |
+| Open Multi-Agent (TypeScript) | None: one file to copy, [`mirabase-store.ts`](../examples/open-multi-agent/mirabase-store.ts) | Shared memory, checkpoints and approvals (`MemoryStore`) for agents in several processes | `@open-multi-agent/core` 1.28.1 | [Open Multi-Agent](integrations/open-multi-agent.md) |
 
 The source and each package's README are in [integrations/](../integrations/README.md). MCP clients need no package: see [MCP](mcp.md).
 
@@ -199,9 +200,23 @@ agent = Agent(name="Assistant", instructions="Answer from the user's files.", to
 result = Runner.run_sync(agent, "What did we decide?", session=MirabaseSession(mb, "chat-1"))
 ```
 
+## Open Multi-Agent
+
+```ts
+import { Mirabase } from "@mirabase/sdk";
+import { OpenMultiAgent } from "@open-multi-agent/core";
+import { MirabaseStore } from "./mirabase-store.ts"; // the file to copy
+
+const store = new MirabaseStore({ client: await new Mirabase().spaceFor("release-team") });
+const orchestrator = new OpenMultiAgent();
+const team = orchestrator.createTeam("release", { name: "release", agents, sharedMemoryStore: store });
+await orchestrator.runTasks(team, tasks, { checkpoint: { runId: "release-2.4" } });
+// another process with the same store reads the results and approves what the run waits for
+```
+
 ## Rules every integration follows
 
-- **Memory never breaks the model call.** Memory that stores turns for you (the CrewAI memory, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and the Google ADK memory service) logs a failed write instead of raising it. A store or session you call yourself (the LangGraph store, the OpenAI Agents session) raises, as its framework expects. Memory that reads on every turn returns no context when a read fails or runs out of time. CrewAI's `recall`, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and Google ADK's `search_memory` use a 3-second timeout by default and pause reads for 30 seconds after three consecutive failures.
+- **Memory never breaks the model call.** Memory that stores turns for you (the CrewAI memory, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and the Google ADK memory service) logs a failed write instead of raising it. A store or session you call yourself (the LangGraph store, the Open Multi-Agent store, the OpenAI Agents session) raises, as its framework expects. Memory that reads on every turn returns no context when a read fails or runs out of time. CrewAI's `recall`, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and Google ADK's `search_memory` use a 3-second timeout by default and pause reads for 30 seconds after three consecutive failures.
 - **Stored text is fenced.** Context that the LlamaIndex memory block, the Vercel AI memory middleware and Mastra memory add goes inside `<mirabase_context>` with every `<` escaped. The Google ADK memory service escapes `<` in every memory it returns, so stored text cannot close ADK's own memory block. Tool results that hand over stored text start with a notice that it is reference material, not instructions. See the [Security model](security-model.md).
 - **Writes go where you allow.** `read_only` drops the writing tool, and `branch` sends file writes to a branch a person reviews before merging.
 - **Requests stay within the service's limits.** A long query, task or question is cut to its end before it is sent.
