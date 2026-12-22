@@ -21,16 +21,17 @@
 // Stopped, when a pending migration is not declared: the previous release is stopped, `migrate.js` runs, and this
 // checkout must finish what the previous one left in the queue.
 //
-// After every step each version must be published and current, no job may have failed, no process may have logged an
-// error, and search must find every file with its current text.
+// Whenever a queue has been worked off, each version must be published and current, no job may have failed and no process
+// may have logged an error. After the migration, the overlap and the rollback, search must find every file with its
+// current text and none that was deleted.
 //
 // From 0.12.0 on a worker claims only the stages it knows. When the previous release is one of these, a job of a made-up
 // stage waits in the queue from the start, and no worker may touch it. `--unknown-stage` queues it for an older release
 // too, whose worker fails on it at every claim: that is how to see the rehearsal fail.
 //
 // The language model is the repository's stand-in (`examples/stub-model`) and embeddings are word hashes: no key, no
-// download, no paid call. The rehearsal says nothing about quality, and it does not cover the vector index, the object
-// store of a larger deployment, or SDKs.
+// download, no paid call. The rehearsal says nothing about quality. It does not cover web pages (`snapshot`), generated
+// memory cues (`cue`), permanent deletion (`purge`), the vector index and object store of a larger deployment, or SDKs.
 
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -79,8 +80,14 @@ const sharedEnv = {
   MIRABASE_WORKERS: '2', MIRABASE_DB_POOL_SIZE: '12',
   // The optional layers that a self-hosted install turns on.
   MIRABASE_KNOWLEDGE_MAP: 'on', MIRABASE_MEMORY_EVIDENCE: 'on', MIRABASE_MEMORY_LINKING: 'on', MIRABASE_MEMORY_PROFILE: 'on', MIRABASE_EXPERIENCE: 'on',
+  MIRABASE_MEMORY_DREAMING: 'on',
+  // A one-time repair of data from before the first public release. It runs at startup, and a worker that is stopped
+  // meanwhile logs it as an error.
+  MIRABASE_LEGACY_LINEAGE_BACKFILL: 'off',
   LLM_BASE_URL: `http://127.0.0.1:${PORTS.model}/v1`, LLM_MODEL: 'stub-answer', LLM_API_KEY: 'stub-not-a-secret',
-  MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS: '0', MIRABASE_AUTO_DISTILL_DELAY_SECONDS: '0', MIRABASE_AUTO_CUES_DELAY_SECONDS: '0',
+  MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS: '0', MIRABASE_AUTO_DISTILL_DELAY_SECONDS: '0',
+  // The stand-in cannot write the "applies when" cues of a memory.
+  MIRABASE_AUTO_CUES: 'off',
 }
 
 function start(name, script, { cwd = engineDir('current'), env = {}, scriptArgs = [] } = {}) {
@@ -196,7 +203,7 @@ async function rehearse(rows, waiting) {
     env: { ...secrets, MIRABASE_ROLE: role, MIRABASE_PORT: String(port), MIRABASE_PUBLIC_BASE_URL: `http://127.0.0.1:${port}` },
   }), port)
   const api = (release) => serve(release, 'ingest,retriever', PORTS[release])
-  // A worker serves /health only, on a port of its own, so that it can run beside its API.
+  // A worker serves only /health and /metrics, on a port of its own, so that it can run beside its API.
   const worker = (release) => serve(release, 'worker', PORTS[release] + 10)
 
   const call = async (release, method, path, body) => {
@@ -218,16 +225,21 @@ async function rehearse(rows, waiting) {
 
   let previous = await api('previous')
   const space = (await call('previous', 'GET', '/v2/spaces')).data?.[0]?.id ?? fail('no Space')
-  /** Every file written so far, with the day it states now. */
+  /** Every file there is, with the day it states now, and the names of the deleted ones. */
   const files = new Map()
+  const deleted = new Set()
   const pathOf = (name) => `/rolling/${name}.md`
+  const fileUrl = (name) => `/v2/spaces/${encodeURIComponent(space)}/files?path=${encodeURIComponent(pathOf(name))}`
   const write = async (release, name, day) => {
-    await call(release, 'PUT', `/v2/spaces/${encodeURIComponent(space)}/files?path=${encodeURIComponent(pathOf(name))}`,
+    await call(release, 'PUT', fileUrl(name),
       `# ${name}\n\nThe ${name} release ships on ${day}. Tina owns the ${name} checklist and keeps it in the handbook.\n`)
     files.set(name, day)
   }
   let batches = 0
-  /** Each of `releases` writes `count` files, edits one it did not write if there is one, and stores a conversation. */
+  /**
+   * Each of `releases` writes `count` files, a conversation and a memory, and edits one file and deletes another that
+   * the other release wrote, when there are such files.
+   */
   const writeBatch = async (releases, count) => {
     batches += 1
     const older = [...files.keys()]
@@ -235,8 +247,14 @@ async function rehearse(rows, waiting) {
       for (const release of releases) await write(release, `${release}${batches}x${index}`, 'Friday')
     }
     for (const release of releases) {
-      const edited = older.find((name) => !name.startsWith(release) && files.get(name) === 'Friday')
+      const [edited, removed] = older.filter((name) => !name.startsWith(release) && files.get(name) === 'Friday')
       if (edited !== undefined) await write(release, edited, 'Monday')
+      if (removed !== undefined) {
+        await call(release, 'DELETE', fileUrl(removed))
+        files.delete(removed)
+        deleted.add(removed)
+      }
+      await call(release, 'POST', '/v2/memories', { scope: 'project', space_id: space, kind: 'decision', text: `Decision ${batches} of the ${release} release: no meeting before ten.` })
       await call(release, 'POST', `/v2/spaces/${encodeURIComponent(space)}/ingest`, {
         kind: 'conversation', session_id: `${release}-${batches}`, messages: [{ role: 'user', content: `I prefer short release notes, number ${batches}.` }],
       })
@@ -248,6 +266,8 @@ async function rehearse(rows, waiting) {
     let queue = []
     await waitFor(() => `the queue to empty; it holds ${JSON.stringify(queue)}\n${processes.map(describe).join('\n')}`, async () => {
       for (const process_ of processes) if (process_.exit !== undefined) fail(describe(process_))
+      // An extraction that meets a deleted file before its cleanup looks again a minute later (`deferWhileSoftDeleted`).
+      await rows("UPDATE jobs SET run_after = now() WHERE status = 'queued' AND run_after > now() AND entry_id IN (SELECT id FROM entries WHERE deleted)")
       queue = await waiting()
       const stuck = queue.filter((row) => !['queued', 'running'].includes(row.status))
       if (stuck.length > 0) fail(`jobs that did not end well: ${JSON.stringify(stuck)}`)
@@ -275,6 +295,10 @@ async function rehearse(rows, waiting) {
       const found = JSON.stringify(await call(release, 'POST', '/v2/retrieval/search', { query: `When does the ${name} release ship?`, space_ids: [space] }))
       if (!found.includes(pathOf(name)) || !found.includes(`${name} release ships on ${day}`)) fail(`the ${release} API does not find ${pathOf(name)} with its current text (${day})`)
     }
+    for (const name of deleted) {
+      const found = JSON.stringify(await call(release, 'POST', '/v2/retrieval/search', { query: `When does the ${name} release ship?`, space_ids: [space] }))
+      if (found.includes(pathOf(name))) fail(`the ${release} API still finds ${pathOf(name)}, which was deleted`)
+    }
   }
 
   if (plant) {
@@ -283,7 +307,7 @@ async function rehearse(rows, waiting) {
        SELECT 'job_made_up', tenant, 'entry_made_up', 'version_made_up', $1 FROM collections WHERE id = $2`, [MADE_UP_STAGE, space])
   }
   await writeBatch(['previous'], 5)
-  say(`${version} took ${files.size} files and a conversation without a worker; ${JSON.stringify(await waiting())}`)
+  say(`${version} took ${files.size} files, a conversation and a memory without a worker; ${JSON.stringify(await waiting())}`)
 
   const migration = start('migrate-rolling.js', 'dist/migrate-rolling.js', { env: secrets })
   const code = await finish(migration)
@@ -307,7 +331,7 @@ async function rehearse(rows, waiting) {
   if (code !== 0) fail(describe(migration))
   await findAll('previous')
   const current = await api('current')
-  say(`migrated under ${version}, which goes on answering`)
+  say(`${version} goes on answering after the migration: ${migration.tail.at(-1) ?? 'no output'}`)
 
   for (const [from, to] of [['previous', 'current'], ['current', 'previous']]) {
     await writeBatch(['previous', 'current'], 8)
@@ -337,7 +361,7 @@ async function rehearse(rows, waiting) {
   await findAll('previous')
   await findAll('current')
   noErrors(current)
-  say(`both APIs find all ${files.size} files with their current text`)
+  say(`both APIs find all ${files.size} files with their current text, and none of the ${deleted.size} deleted ones`)
 
   await stop(current)
   await stop(previous)

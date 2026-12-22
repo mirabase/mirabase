@@ -20,6 +20,8 @@ on:
       - apps/mirabase-engine/src/consolidation/**
       - apps/mirabase-engine/src/lifecycle/**
       - apps/mirabase-engine/src/search-projection/**
+      - apps/mirabase-engine/src/cloud-api/entry-commands.ts
+      - apps/mirabase-engine/src/cloud-api/proposals.ts
       - scripts/compat/**
       - .github/workflows/rolling-upgrade.yml
   workflow_dispatch:
