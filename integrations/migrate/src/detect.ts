@@ -67,7 +67,7 @@ function sample(name: string, head: Buffer, complete: boolean): unknown {
 }
 
 const has = (row: Fields, ...names: string[]) => names.every((name) => row[name] !== undefined && row[name] !== null);
-/** Statuses only MemOS uses: `archived` or `deleted` alone could be anyone's metadata. */
+/** Statuses typical of MemOS. `archived` or `deleted` alone could be anyone's metadata. */
 const MEMOS_STATUSES = new Set(["activated", "resolving"]);
 
 function isMemosPayloadRow(row: Fields): boolean {
@@ -93,7 +93,7 @@ function classifyRows(list: readonly unknown[]): Detection | undefined {
     return guess("generic", "rows in the generic format");
   }
   if (any((row) => typeof row.memory === "string" && isObject(row.metadata) && typeof row.metadata.memory_type === "string")) return sure("memos", "MemOS textual memory");
-  if (any((row) => typeof row.memory === "string" && (has(row, "user_id") || has(row, "agent_id") || has(row, "run_id") || has(row, "hash") || Array.isArray(row.categories)))) return sure("mem0", "Mem0 memory list");
+  if (any((row) => typeof row.memory === "string" && (has(row, "user_id") || has(row, "agent_id") || has(row, "run_id") || has(row, "app_id") || has(row, "hash") || Array.isArray(row.categories)))) return sure("mem0", "Mem0 memory list");
   // Before the MemOS metadata rule: a Supermemory row can carry `metadata.user_id` too.
   if (any((row) => typeof row.isStatic === "boolean" || typeof row.isLatest === "boolean")) return sure("supermemory", "Supermemory memories");
   if (

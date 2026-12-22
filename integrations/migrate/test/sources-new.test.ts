@@ -194,8 +194,10 @@ describe("auto-detection", () => {
 
     const own = write("own-status.json", JSON.stringify([{ id: "1", memory: "Tea", metadata: { status: "archived" } }]));
     expect(detectSource({ path: own, kind: "file" })).toMatchObject({ source: "mem0" });
-    const byRun = write("run.json", JSON.stringify([{ id: "1", memory: "Tea", run_id: "r", metadata: { user_id: "u" } }]));
-    expect(detectSource({ path: byRun, kind: "file" })).toMatchObject({ source: "mem0" });
+    for (const owner of [{ run_id: "r" }, { app_id: "a" }]) {
+      const scoped = write("scoped.json", JSON.stringify([{ id: "1", memory: "Tea", ...owner, metadata: { user_id: "u" } }]));
+      expect(detectSource({ path: scoped, kind: "file" })).toMatchObject({ source: "mem0" });
+    }
   });
 
   test("a flat MemOS row is recognised by an activated status alone", () => {
