@@ -1,6 +1,6 @@
 // Runs the per-user-memory example offline against local 127.0.0.1 stubs (no engine, no key, no network).
 //
-//   node --test test/          (pnpm test)
+//   node --test test/isolation.test.ts          (pnpm test)
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
