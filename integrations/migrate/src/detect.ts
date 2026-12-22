@@ -93,6 +93,8 @@ function classifyRows(list: readonly unknown[]): Detection | undefined {
   }
   if (any((row) => typeof row.memory === "string" && isObject(row.metadata) && typeof row.metadata.memory_type === "string")) return sure("memos", "MemOS textual memory");
   if (any((row) => typeof row.memory === "string" && (has(row, "user_id") || has(row, "agent_id") || has(row, "hash") || Array.isArray(row.categories)))) return sure("mem0", "Mem0 memory list");
+  // Before the MemOS metadata rule: a Supermemory row can carry `metadata.user_id` too.
+  if (any((row) => typeof row.isStatic === "boolean" || typeof row.isLatest === "boolean")) return sure("supermemory", "Supermemory memories");
   if (
     any(
       (row) =>
@@ -106,7 +108,6 @@ function classifyRows(list: readonly unknown[]): Detection | undefined {
   ) {
     return sure("memos", "MemOS textual memory");
   }
-  if (any((row) => typeof row.isStatic === "boolean" || typeof row.isLatest === "boolean")) return sure("supermemory", "Supermemory memories");
   if (any((row) => typeof row.fact_type === "string" && typeof row.text === "string")) return sure("hindsight", "Hindsight memory list");
   if (any((row) => typeof row.fact === "string")) return guess("zep", "Zep facts");
   if (any((row) => typeof row.memory === "string")) return guess("mem0", "Mem0 memory list");
@@ -171,10 +172,11 @@ function classifyText(head: string): Detection | undefined {
   if (contains("chat_messages")) return sure("claude", "Claude conversations");
   if (contains("agents", "blocks")) return sure("letta", "Letta agent file");
   if (contains("result", "points", "payload")) return sure("mem0", "Mem0 vector store dump (Qdrant)");
+  // Before the Mem0 list: these rows can carry `user_id` too. Mem0's own vector rows keep the text under `data`.
+  if (contains("vector", "payload", "memory")) return sure("memos", "MemOS textual memory");
   if (contains("memory", "user_id") || contains("memory", "hash")) return sure("mem0", "Mem0 memory list");
   if (contains("fact", "source_node_uuid")) return sure("zep", "Zep facts");
   if (contains("nodes", "memory_type")) return sure("memos", "MemOS textual memory");
-  if (contains("vector", "payload", "memory")) return sure("memos", "MemOS textual memory");
   return undefined;
 }
 

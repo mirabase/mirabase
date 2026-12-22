@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 
 import {
   type Bundle,
+  type Detection,
   detectAll,
   detectSource,
   expandInputs,
@@ -145,6 +146,38 @@ describe("auto-detection", () => {
     const path = write("big.json", JSON.stringify(rows));
     expect(statSync(path).size).toBeGreaterThan(256 * 1024);
     expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "mem0" });
+  });
+
+  test("Supermemory markers win over MemOS metadata, so an outdated row is still left out", () => {
+    const row = { id: "s1", memory: "Tea", isStatic: true, metadata: { user_id: "u" } };
+    expect(detectSource({ path: write("static.json", JSON.stringify([row])), kind: "file" })).toMatchObject({ source: "supermemory" });
+
+    const versions = [
+      { id: "s2", memory: "Lives in Oslo", isLatest: false, metadata: { user_id: "u" } },
+      { id: "s3", memory: "Lives in Bergen", isLatest: true, metadata: { user_id: "u" } },
+    ];
+    const [input] = expandInputs([write("versions.json", JSON.stringify(versions))]);
+    const found = detectSource(input as never);
+    expect(found).toMatchObject({ source: "supermemory" });
+    const plan = planInputs((found as Detection).source, [input as never], { now });
+    expect(plan.items.map((item) => item.sourceId)).toEqual(["s3"]);
+    expect(reconciled(plan)).toBe(true);
+  });
+
+  test("a flat MemOS row is recognised by metadata.user_id alone", () => {
+    const path = write("flat.json", JSON.stringify([{ id: "f1", memory: "Tea", metadata: { user_id: "deniz" } }]));
+    expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "memos", confidence: "sure" });
+  });
+
+  test("a large MemOS preference dump is recognised from its text, also when its rows have user_id", () => {
+    const rows = Array.from({ length: 2000 }, (_, index) => ({
+      id: `p${String(index)}`,
+      vector: [0.1, 0.2],
+      payload: { memory: `Preference number ${String(index)} with some padding text`, user_id: "deniz", metadata: { user_id: "deniz" } },
+    }));
+    const path = write("big-preferences.json", JSON.stringify({ explicit_preference: rows }));
+    expect(statSync(path).size).toBeGreaterThan(256 * 1024);
+    expect(detectSource({ path, kind: "file" })).toMatchObject({ source: "memos" });
   });
 
   test("something unknown is not guessed", () => {
