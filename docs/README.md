@@ -10,7 +10,6 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 |---|---|
 | [Quickstart](quickstart.md) | First calls in four steps, on Mirabase Cloud or your own engine: write a file, search, get a cited answer, connect MCP. Also on mirabase.io. |
 | [Walk-through with curl](walkthrough.md) | The longer tour on the starter: write, edit and revert a file, use a branch, search, connect MCP |
-| [Cross-Space handoff](context-pool.md) | Recover three decisions and their current citations from a context pool in 500 tokens. |
 | [Concepts](concepts.md) | Spaces, Entries and versions, files, knowledge, memory, branches and access control. Also on mirabase.io. |
 | [MCP](mcp.md) | Connect Claude Code, Codex and other MCP clients. The tool list. |
 | One page per agent | [Claude Code](integrations/claude-code.md) · [Codex](integrations/codex.md) · [Cursor](integrations/cursor.md) · [VS Code](integrations/vscode.md) · [Windsurf](integrations/windsurf.md) · [Claude Desktop](integrations/claude-desktop.md) · [Gemini CLI](integrations/gemini-cli.md) · [DeepSeek Harness](integrations/deepseek-harness.md): the steps, a check and the common mistakes for each |
@@ -18,6 +17,7 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 | [SDKs and CLI](sdks.md) | The TypeScript, Python and Go SDKs, the Go CLI, and where the Claude Code plugin is |
 | [REST API](api.md) | Authentication, errors, conditional writes, retries, pagination. Where the OpenAPI document is. |
 | [Members, Space access and reviews](access-and-reviews.md) | Who may use an engine, each member's role and folders in a Space, and approving the changes agents propose: the console pages and the API calls behind them |
+| [One context from several Spaces](context-pool.md) | A shared context pool, as a worked example: one request returns three facts from two Spaces, each with its current source, in 500 tokens |
 | [Glossary](glossary.md) | The terms used across the API and these pages |
 | [Comparison](comparison.md) | Open-source memory and context systems for AI agents: licenses, what each stores, and where Mirabase fits |
 | [FAQ](faq.md) ([中文](zh-CN/faq.md)) | Short answers: what Mirabase is, self-hosting, models, MCP, SDKs, moving from another memory system |

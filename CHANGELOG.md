@@ -156,7 +156,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
-- Multi-part `fast` context requests can now recover missing evidence when one topic fills the candidate window. The [handoff example](docs/context-pool.md) checks all three cited facts across two Spaces in a 500-token budget.
+- `fast` context requests with several questions now look for each question separately. A question that is crowded out
+  by passages about another gets a short lookup and a place in the pack, within the same token budget and without a
+  model ([worked example](docs/context-pool.md)).
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.

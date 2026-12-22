@@ -4,15 +4,19 @@ A release lead has fourteen regional reports. They all give the launch date. A s
 holds the approval owner and the alert threshold. The owner changed after the first handoff. Can a new
 session get all three decisions, with their current sources, in 500 tokens?
 
-Mirabase uses the Spaces you select as a **context pool**. Each request compiles a pack for one task from
-the material the caller can read. The same project can supply different evidence to a release coordinator
-and an operations agent. You can keep documents in their original Spaces.
+Yes. The [Spaces](concepts.md#space) a key can read are a **shared context pool**: every agent draws on the
+same files, knowledge and memory, and each request gets its own [context pack](glossary.md) for one task, within
+a token budget and with a citation for every item. Documents stay in the Spaces they are in. A release
+coordinator and an operations agent can ask the same pool and get different packs, each limited to what its key
+may read.
 
 ## Run the handoff
 
-Use a local checkout with Node.js 24, pnpm and the [starter prerequisites](self-hosting.md#what-you-need).
-The example uses the source build because the 0.11.8 image predates the changes to multi-part retrieval.
-Use sample data on loopback. No chat model or provider key is required.
+You need a checkout, Node.js 24, pnpm and the [starter prerequisites](self-hosting.md#what-you-need). No chat
+model and no provider key: everything runs on your machine. The 0.11 images do not have the retrieval this
+example needs, so the third command builds the engine from your checkout, which takes 6 to 15 minutes the first
+time. If the starter already runs here, that command replaces its engine and keeps its data:
+[back up first](self-hosting.md#backups).
 
 ```bash
 pnpm install --frozen-lockfile
@@ -20,6 +24,16 @@ pnpm --filter @mirabase/sdk build
 MIRABASE_IMAGE=mirabase-engine:local docker compose -f compose.quickstart.yml up -d --build --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 node examples/context-pool.mjs
+```
+
+It ends with each fact, its citation and the version it came from:
+
+```text
+[c3] Monday  /regions/Nairobi.md @ ver_758d3caf37abcd4e
+[c2] Rina  /oncall.md @ ver_8a8665238f1ab47b
+[c1] 840  /paging.md @ ver_8bde9ecec88d2bde
+405 of 500 tokens used. Pass pack.rendered.text to the agent.
+Release Space alone confirms Monday. It has no approval owner or paging threshold.
 ```
 
 The [script](../examples/context-pool.mjs) creates two new sample Spaces per run, leaves the files there
@@ -54,15 +68,15 @@ const pack = await mb.context(
    `version_id` alongside the answer. Citation numbers can change between requests.
 3. For an edit that matters, compare `version_id` with the write receipt. A `pending_index` passage comes
    from the fresh text buffer. Indexing and memory extraction can finish at different times.
-   [Check the processing state](api.md).
+   [Wait for processing](api.md#waiting-for-processing) when the next step needs both.
 4. An absent passage can reflect scope, ranking or budget. If a decision depends on it, request that
    question separately or read the specific source. Avoid filling a missing fact from an older conversation.
 
-The [compiler](architecture.md#the-context-compiler) can try a second pack with evidence for
-other parts of the task when several passages cover the same question. Short budgets can still omit evidence. With the
-optional planner on `deep`, `explain.plan.coverage` reports gaps after the first pack and how many
-acquired supporting material in the delivered items. It estimates topical support. It cannot judge whether
-a passage entails a proposed answer.
+The [Context Compiler](architecture.md#the-context-compiler) looks at the questions of a task separately. When
+many passages answer the same one, it makes room for the others within the same budget. On `fast` it does so
+without calling a model, by the words of each question. Questions that all repeat the same name, such as the
+project's, look alike there: ask them separately, or use `standard` with a [reranker](models.md#reranker), which
+scores every question on its own.
 
 ## Reproduce the checks
 
@@ -90,8 +104,7 @@ node scripts/quality/context-pool-eval.mjs run /tmp/mirabase-sample.json > /tmp/
 Each line records a `fast` request at 500 or 1,000 tokens, the complete rendered text, cited versions,
 token count and elapsed SDK time. A fact must appear in the prompt and in an item tied to an expected
 source version, with the item's citation in the prompt. The sample tests one failure mode, many reports
-about one part of a task crowding out the others. It uses literal matches on synthetic data, calls no
-answering model and measures no answer accuracy. For a broader evaluation, use the
-[measurement protocol](measuring.md).
+about one part of a task crowding out the others. The data is synthetic, and the check is whether each fact
+reaches the prompt with its citation. For answer accuracy, use the [measurement protocol](measuring.md).
 
 Stop the starter with `docker compose -f compose.quickstart.yml down`. This retains the sample files.
