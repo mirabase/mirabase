@@ -118,7 +118,7 @@ for (const { key } of await store.list()) {
 
 If another reviewer was faster, `decideApproval` throws a `DurableApprovalError` with the code `APPROVAL_CONFLICT`, and the first decision stays. The framework's guide to [durable approvals](https://github.com/open-multi-agent/open-multi-agent/blob/main/docs/durable-approvals.md) has all the rules.
 
-To see which key wrote what and when, list the versions of the files:
+From engine 0.11.5, the versions of the files show which key wrote what, and when:
 
 ```ts
 for (const { path } of await client.tree("/release-2.4").toArray()) {
