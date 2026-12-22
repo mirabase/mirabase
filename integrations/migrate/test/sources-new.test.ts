@@ -339,6 +339,9 @@ describe("Zep and Graphiti, fixed", () => {
       messages: [
         { role: "Lena", content: "We need a new kettle.", timestamp: "2026-05-01T09:00:00.000Z" },
         { role: "assistant", content: "The blue one is on sale.", timestamp: "2026-05-01T09:00:10.000Z" },
+        // POST /messages writes speakers as `name(role)` or `(role)`: the name, or the role alone, is kept.
+        { role: "Lena", content: "The kettle is leaking.", timestamp: "2026-05-05T09:00:00.000Z" },
+        { role: "assistant", content: "I will order a replacement.", timestamp: "2026-05-05T09:00:10.000Z" },
       ],
     });
     // The invalidated fact is left out, and kept as a dated text with --include-history, under the same owner.
@@ -372,11 +375,18 @@ describe("Zep and Graphiti, fixed", () => {
     const zep = load("zep", [write("facts.json", facts)]);
     expect(zep.items.map((item) => item.owner)).toEqual([undefined]);
     expect(withOwner(zep, "household").items.map((item) => item.owner)).toEqual(["household"]);
-    // Episodes that lost their group_id fall back to the file name too.
+    // The file name files only REST facts with no `group_id` key. An empty `group_id` is Graphiti's default
+    // group: ownerless (the default Space), in a dump row and in a REST response alike, whatever the file is
+    // called; an episode with no `group_id` is ownerless too, not filed under the file name.
+    const defaultFact = JSON.stringify({ uuid: "f3", group_id: "", name: "NEEDS", fact: "The household needs a new kettle", episodes: [] });
+    expect(load("graphiti", [write("facts.jsonl", defaultFact)]).items.map((item) => item.owner)).toEqual([undefined]);
+    expect(load("graphiti", [write("household.json", JSON.stringify({ facts: [JSON.parse(defaultFact)] }))]).items.map((item) => item.owner)).toEqual([undefined]);
+    const defaultChat = JSON.stringify({ uuid: "ep-2", group_id: "", source: "message", content: "Lena: We need a new kettle.", valid_at: "2026-05-01T09:00:00Z" });
+    const kitchen = load("graphiti", [write("kitchen.jsonl", defaultChat)]).items[0];
+    expect(kitchen).toMatchObject({ type: "conversation", sessionId: "graphiti-default" });
+    expect(kitchen?.owner).toBeUndefined();
     const episodes = JSON.stringify([{ uuid: "ep-1", source: "text", content: "Kettle warranty runs until 2028.", valid_at: "2026-05-02T00:00:00Z" }]);
-    expect(load("graphiti", [write("studio-episodes.json", episodes)]).items.map((item) => item.owner)).toEqual(["studio"]);
-    const chat = JSON.stringify([{ uuid: "ep-2", source: "message", content: "Lena: We need a new kettle.", valid_at: "2026-05-01T09:00:00Z" }]);
-    expect(load("graphiti", [write("household-episodes.json", chat)]).items[0]).toMatchObject({ type: "conversation", owner: "household", sessionId: "graphiti-household" });
+    expect(load("graphiti", [write("studio-episodes.json", episodes)]).items.map((item) => item.owner)).toEqual([undefined]);
   });
 
   test("Graphiti REST rows that cannot be read are counted, never guessed", () => {
