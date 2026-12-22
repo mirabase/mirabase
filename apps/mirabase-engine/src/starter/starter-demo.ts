@@ -142,13 +142,15 @@ export async function runStarterDemo(options: DemoOptions): Promise<void> {
     const source = (body["items"] as Json[]).find((item) => item["version_id"] === v2 && item["path"] === PATH)
     const rendered = String((body["rendered"] as Json | undefined)?.["text"] ?? "")
     if (source === undefined || !rendered.includes(`[${String(source["citation_id"])}]`) || !rendered.includes(NEW_TEXT)) {
-      out("   The edited version is not in the pack yet. Check the file's indexing status.")
+      out("   The edited version is not in the pack yet. Run the demo again in a few seconds.")
     } else {
       out(rendered)
       out(`   [${String(source["citation_id"])}] ${PATH} @ ${v2}`)
       out(`   ${String(body["tokens_used"])} of ${String(body["budget_tokens"])} tokens used. Pass rendered.text to your agent.`)
     }
-    out("   Ask a new agent in the same Space with a read-only key (docs/mcp.md#pick-up-the-starter-demo).")
+    // The Compose steps use self-host.sh, which cannot reach the all-in-one container.
+    const handoff = options.form === "all-in-one" ? "pick-up-the-demo-from-the-all-in-one-image" : "pick-up-the-starter-demo"
+    out(`   Ask a new agent in the same Space with a read-only key (docs/mcp.md#${handoff}).`)
     out("")
     out(`Done. The file and its versions stay in the Space "Starter demo" (${spaceId}).`)
     out("To extract memories and generate cited answers, connect a model and run the demo again.")

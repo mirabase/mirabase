@@ -64,6 +64,25 @@ Check that the passage says **Monday** and its `version_id` matches step 2 of th
 
 For project work, [issue a separate key](#give-the-agent-its-own-key) for the project's Space.
 
+### Pick up the demo from the all-in-one image
+
+`self-host.sh agent` works with the Compose stacks only. With the [all-in-one image](self-hosting.md#the-all-in-one-image), run the demo, load the root key and choose read-only access to the demo Space:
+
+```bash
+docker exec mirabase node /app/dist/starter/main.js demo
+eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"
+CAPS='["knowledge:read"]'; MEMBER='{"role": "viewer"}'; SPACE=ext:starter-demo
+```
+
+In the same shell, run the block in [Give the agent its own key](#give-the-agent-its-own-key) that starts with `AUTH=`. Then save the agent's key:
+
+```bash
+mkdir -p ~/.config/mirabase
+(umask 077; printf 'export MIRABASE_API_URL=%s\nexport AGENT_KEY=%s\nexport MIRABASE_CAPTURE=off\n' "$MIRABASE_API_URL" "$AGENT_KEY" > ~/.config/mirabase/agent-demo-reader.env)
+```
+
+Continue [above](#pick-up-the-starter-demo) from "In a new shell, load the key".
+
 ## Give the agent its own key
 
 On the starter and the one-machine Compose stack, one command does everything this section describes, with `curl` and `jq`: it creates the agent, issues its key limited to one Space, makes it a member, keeps the key in `~/.config/mirabase/agent.env` (mode 600, never printed) and prints the lines that add the server to Claude Code, Codex and the other clients:

@@ -1,14 +1,12 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mirabase なら、ファイルの更新を反映したプロジェクトの記憶を AI エージェント間で共有できます。** Claude Code と Codex を同じ Space に接続し、それぞれに権限を設定します。
+**Mirabase は AI エージェントのためのオープンソースのコンテキストシステムです。エージェントにより良いコンテキストを与えるために必要なすべてを備えています。** Context Compiler は、バージョン管理されたファイル、検索可能なナレッジ、長期メモリから、タスクごとに出典付きのコンテキストパックを 1 つ、トークン予算内で生成し、エージェントのネットワーク全体で一貫させます。Claude Code、Codex、Cursor などの MCP クライアントは 1 つの Space を共有し、アプリケーションは REST API または TypeScript、Python、Go の SDK からアクセスします。それぞれが自分の権限を持ちます。Mirabase のライセンスは Apache-2.0 です。セルフホストすることも、同じエンジンと API で動く [Mirabase Cloud](https://mirabase.io) を使うこともできます。
 
 Claude Code が `launch.md` のリリース日を金曜日から月曜日に変更します。Mirabase が変更をインデックスに反映したら、新しいチャットで Codex にリリース日を聞いてみてください。Codex は前の会話を読まなくても、「**月曜日**」と答え、根拠となるファイルのバージョンを示せます。[Docker Compose で引き継ぎを試す](docs/mcp.md#pick-up-the-starter-demo)。
 
-オープンソースの Context Compiler は、エージェントが読める資料から必要な情報を選び、トークン予算内で出典付きのコンテキストパックを作成します。Mirabase はセルフホストでも [Mirabase Cloud](https://mirabase.io) でも利用できます。
-
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Mirabase からメリークリスマス" width="360"></a></p>
 
-**[LoCoMo](#ベンチマーク) で入力トークンを 82.4% 削減。** Claude Haiku が非敵対的な 1,540 問に回答したとき、Mirabase のコンテキストパックを使うと、1 問あたりの平均入力は 5,510 トークンで、正解率は 82.92% でした。会話履歴をすべて渡すと、平均 31,299 トークンで、正解率は 86.10% でした。
+**入力トークン 82% 削減、全文コンテキストの 96% の正解率。** Claude Haiku が回答する [LoCoMo](#ベンチマーク) の非敵対的な 1,540 問で、Mirabase のコンテキストパックは質問あたりの入力トークンを 82% 削減し（31,299 に対して 5,510）、全文コンテキストの正解率の 96% を維持しました（86.10% に対して 82.92%）。合成プロジェクトのホールドアウト質問セットでは、Mirabase のコンテキストパックが合計 8,829 トークンで 22 問すべてに正答し、上位 20 パッセージの検索は 18,856 トークンで 22 問中 18 問でした。EverOS 評価フレームワークの LoCoMo 1,540 問で、すべてのシステムに同じ回答モデル（gpt-4.1-mini）を使った結果、Mirabase は 82.21% を記録し、EverMemOS 論文（arXiv 2601.02163、表 1）が報告する MemOS の 80.76%、Mem0 の 64.20% を上回りました。
 
 [ローカルで実行する](#1つのコンテナで実行する) · [エージェントを接続する](#エージェントまたはコードを接続する) · [Mirabase をセルフホストする](#デプロイ) · [ベンチマークを見る](docs/benchmarks.md)
 

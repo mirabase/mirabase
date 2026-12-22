@@ -1,14 +1,12 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Con Mirabase, los agentes de IA comparten una memoria del proyecto que se actualiza al cambiar tus archivos.** Conecta Claude Code y Codex al mismo Space y asigna permisos a cada agente por separado.
+**Mirabase es un sistema de contexto de código abierto para agentes de IA: todo lo que necesitas para dar mejor contexto a tus agentes.** Su Context Compiler convierte archivos versionados, conocimiento buscable y memoria a largo plazo en un único paquete de contexto con citas por tarea, dentro de un presupuesto de tokens y coherente en toda tu red de agentes. Claude Code, Codex, Cursor y cualquier otro cliente MCP comparten un Space, y las aplicaciones acceden a él mediante la API REST o los SDK de TypeScript, Python y Go, cada uno con sus propios permisos. Mirabase tiene licencia Apache-2.0: alójalo tú mismo o usa [Mirabase Cloud](https://mirabase.io), que ejecuta el mismo motor y la misma API.
 
 Claude Code cambia la fecha de lanzamiento del viernes al lunes en `launch.md`. Una vez que Mirabase indexa el cambio, pregúntale a Codex en un chat nuevo cuándo es el lanzamiento. Codex puede responder **«el lunes»** y citar la versión exacta del archivo sin leer el chat anterior. [Prueba el relevo entre agentes con Docker Compose](docs/mcp.md#pick-up-the-starter-demo).
 
-El Context Compiler de código abierto selecciona los pasajes pertinentes a los que tiene acceso el agente y crea un paquete de contexto con citas dentro de tu presupuesto de tokens. Puedes alojar Mirabase en tu infraestructura o usar [Mirabase Cloud](https://mirabase.io).
-
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Feliz Navidad de parte de Mirabase" width="360"></a></p>
 
-**Un 82,4 % menos de tokens de entrada en [LoCoMo](#benchmarks).** Al responder a 1 540 preguntas no adversarias con los paquetes de contexto de Mirabase, Claude Haiku usó una media de 5 510 tokens de entrada por pregunta y acertó el 82,92 %. Con la conversación completa, usó una media de 31 299 tokens y acertó el 86,10 %.
+**Un 82 % menos de tokens de entrada, con el 96 % de la exactitud del contexto completo.** En 1 540 preguntas no adversarias de [LoCoMo](#benchmarks) respondidas por Claude Haiku, los paquetes de contexto de Mirabase usaron un 82 % menos de tokens de entrada por pregunta (5 510 en lugar de 31 299) y mantuvieron el 96 % de la exactitud del contexto completo (82,92 % frente a 86,10 %). En un conjunto de reserva sobre un proyecto sintético, los paquetes de contexto de Mirabase respondieron las 22 preguntas de 22 con 8 829 tokens en total, mientras que la búsqueda de los 20 mejores pasajes respondió 18 de 22 con 18 856. En el marco de evaluación EverOS, sobre 1 540 preguntas de LoCoMo y con el mismo modelo de respuesta para todos los sistemas (gpt-4.1-mini), Mirabase obtuvo un 82,21 %, por encima del 80,76 % de MemOS y del 64,20 % de Mem0 que recoge el artículo de EverMemOS (arXiv 2601.02163, tabla 1).
 
 [Ejecútalo en local](#ejecútalo-en-un-solo-contenedor) · [Conecta un agente](#conecta-tu-agente-o-tu-código) · [Autoaloja Mirabase](#despliegue) · [Consulta los benchmarks](docs/benchmarks.md)
 

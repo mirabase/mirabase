@@ -60,6 +60,8 @@ test("a model-free run compiles context from the edit without calling the answer
   lines.length = 0
   await run("all-in-one")
   expect(lines.join("\n")).toMatch(/3\. History of \/demo\/launch\.md: 4 versions/u)
+  // self-host.sh, which the Compose handoff uses, cannot reach the all-in-one container.
+  expect(lines.join("\n")).toContain("docs/mcp.md#pick-up-the-demo-from-the-all-in-one-image")
   expect(lines.join("\n")).toContain("same data volume")
   expect(lines.join("\n")).toContain("LLM_BASE_URL, LLM_MODEL and LLM_API_KEY set on docker run")
   expect(lines.join("\n")).not.toContain("setup-models.sh")

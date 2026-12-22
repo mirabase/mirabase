@@ -68,7 +68,7 @@ test("the model-free demo scopes context to its own Space and never presents a p
     })
   }) as typeof fetch)
 
-  expect(text).toContain("The edited version is not in the pack yet")
+  expect(text).toContain("The edited version is not in the pack yet. Run the demo again in a few seconds.")
   expect(text).not.toContain("[c1]")
   expect(text).not.toContain("Pass rendered.text")
 })

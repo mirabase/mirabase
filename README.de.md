@@ -1,14 +1,12 @@
 <p align="center"><img src="docs/assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
 
-**Mit Mirabase teilen sich KI-Agenten ein Projektgedächtnis, das Änderungen an deinen Dateien übernimmt.** Verbinde Claude Code und Codex mit demselben Space und vergib für jeden Agenten eigene Berechtigungen.
+**Mirabase ist ein quelloffenes Kontextsystem für KI-Agenten: alles, was du brauchst, um deinen Agenten besseren Kontext zu geben.** Sein Context Compiler macht aus versionierten Dateien, durchsuchbarem Wissen und Langzeitgedächtnis pro Aufgabe ein Kontextpaket mit Quellenangaben, innerhalb eines Token-Budgets und stimmig über dein ganzes Agenten-Netzwerk. Claude Code, Codex, Cursor und jeder andere MCP-Client teilen sich einen Space, und Anwendungen erreichen ihn über die REST-API oder die SDKs für TypeScript, Python und Go, jeder mit eigenen Berechtigungen. Mirabase steht unter Apache-2.0: Betreibe es selbst oder nutze [Mirabase Cloud](https://mirabase.io), das dieselbe Engine und dieselbe API ausführt.
 
 Claude Code verschiebt in `launch.md` den Veröffentlichungstermin von Freitag auf Montag. Sobald Mirabase die Änderung indexiert hat, fragst du Codex in einem neuen Chat nach dem Termin. Codex kann **Montag** nennen und die genaue Dateiversion als Quelle angeben, ohne den bisherigen Chat zu kennen. [Probiere die Übergabe mit Docker Compose aus](docs/mcp.md#pick-up-the-starter-demo).
 
-Der quelloffene Context Compiler wählt relevante Belege aus den für den Agenten zugänglichen Quellen aus und erstellt daraus ein Kontextpaket mit Quellenangaben innerhalb deines Token-Budgets. Du kannst Mirabase selbst hosten oder [Mirabase Cloud](https://mirabase.io) nutzen.
-
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Frohe Weihnachten von Mirabase" width="360"></a></p>
 
-**82,4 % weniger Eingabe-Tokens bei [LoCoMo](#benchmarks).** Bei 1.540 nicht-adversarialen Fragen benötigte Claude Haiku mit den Kontextpaketen von Mirabase im Schnitt 5.510 Eingabe-Tokens pro Frage bei 82,92 % Genauigkeit. Mit dem vollständigen Gesprächsverlauf waren es 31.299 Tokens bei 86,10 % Genauigkeit.
+**82% weniger Eingabe-Tokens, 96% der Genauigkeit des vollständigen Kontexts.** Bei 1.540 nicht-adversarialen [LoCoMo](#benchmarks)-Fragen, beantwortet von Claude Haiku, brauchten die Kontextpakete von Mirabase 82% weniger Eingabe-Tokens pro Frage (5.510 statt 31.299) und hielten 96% der Genauigkeit des vollständigen Kontexts (82,92% gegenüber 86,10%). Auf einem zurückgehaltenen synthetischen Projekt-Fragensatz beantworteten die Kontextpakete von Mirabase alle 22 von 22 Fragen mit insgesamt 8.829 Tokens, während die Suche nach den 20 besten Passagen 18 von 22 mit 18.856 beantwortete. Im EverOS-Evaluierungs-Framework erreichte Mirabase auf 1.540 LoCoMo-Fragen mit demselben Antwortmodell für jedes System (gpt-4.1-mini) 82,21% und lag damit über den 80,76% für MemOS und den 64,20% für Mem0, die das EverMemOS-Paper (arXiv 2601.02163, Tabelle 1) angibt.
 
 [Lokal ausführen](#in-einem-einzelnen-container-ausführen) · [Agenten verbinden](#agenten-oder-code-verbinden) · [Mirabase selbst hosten](#deployment) · [Benchmarks ansehen](docs/benchmarks.md)
 
