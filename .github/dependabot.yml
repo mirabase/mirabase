@@ -2,7 +2,8 @@
 # for minor and patch versions. A new major version gets a pull request of its own.
 #
 # Cooldown: Dependabot proposes a version only once it has been published for 3 days (14 for a new major), so a release
-# that is pulled or compromised within days of publication is not proposed.
+# that is pulled or compromised within days of publication is not proposed. For actions and images it is 3 days for every
+# version: Dependabot does not accept `semver-major-days` there and rejects the whole file.
 #
 # Merging: every pull request runs the required checks of CI. .github/workflows/dependabot-auto-merge.yml approves and
 # turns on auto-merge for patch updates only (by the highest update in the pull request, as reported by
@@ -32,7 +33,6 @@ updates:
       timezone: Asia/Shanghai
     cooldown:
       default-days: 3
-      semver-major-days: 14
     open-pull-requests-limit: 5
     groups:
       actions:
@@ -151,7 +151,6 @@ updates:
       timezone: Asia/Shanghai
     cooldown:
       default-days: 3
-      semver-major-days: 14
     open-pull-requests-limit: 2
     groups:
       base-images:
@@ -177,7 +176,6 @@ updates:
       timezone: Asia/Shanghai
     cooldown:
       default-days: 3
-      semver-major-days: 14
     open-pull-requests-limit: 1
     groups:
       compose-images:
