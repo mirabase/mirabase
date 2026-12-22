@@ -54,11 +54,12 @@ Template for each release. Keep the headings in this order and leave out the emp
 ### Changed
 
 - Migrate: folder imports (`markdown` and `generic`) and automatic detection now skip hidden dot-folders such as
-  `.obsidian/` and `.trash/` without reading them, so an unreadable one stops neither, and the imports count each such
-  folder once as left out, an empty one on disk included (`hidden_folder`, shown as "hidden folders"; a dot-folder
-  inside another counts with it). A `.git/` folder on disk is passed over without being counted, as before.
+  `.obsidian/` and `.trash/` without reading them, so an unreadable one stops neither. Detection makes one exception: it
+  looks in a `.claude/` at the root of the folder for `CLAUDE.md` and `rules/`, which mark a Claude Code project. The
+  imports count each hidden folder once as left out, an empty one on disk included (`hidden_folder`, shown as "hidden
+  folders"; a dot-folder inside another counts with it). A `.git/` folder on disk is passed over without being counted,
+  as before.
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
-- Migrate: folder imports (`markdown` and `generic`) now skip hidden dot-folders such as `.obsidian/` and `.trash/` and count them as left out (`hidden_folder`).
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
   `AsyncMirabase.space_id()` is now a coroutine: `await mb.space_id()`. Before, it returned the id without `await`.
 - `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.

@@ -2,7 +2,8 @@
  * Which product an export came from, from its shape: the entry names of a folder or archive, and at most the first
  * 256 KiB of a file. Nothing is planned or sent; a wrong guess only means the reader refuses the file.
  */
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, type Dirent, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 import { isJsonLines, parseJsonLinesBytes, splitTopLevelArray } from "./files.js";
 import { entryBase, hiddenFolderOf, type Input, openArchive, openFolderSkippingHidden } from "./inputs.js";
@@ -212,6 +213,34 @@ function classifyNames(names: readonly string[], hidden: readonly string[], read
   return undefined;
 }
 
+/**
+ * `.claude/CLAUDE.md` and the files below `.claude/rules/`, by name: a Claude Code project may have no other marker.
+ * Nothing else in `.claude/` is listed further. Links are passed over, as in the rest of the folder, and a folder that
+ * cannot be read holds nothing.
+ */
+function claudeFolderNames(root: string): string[] {
+  const names: string[] = [];
+  const entriesOf = (folder: string): Dirent[] => {
+    try {
+      return readdirSync(join(root, folder), { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  };
+  const walk = (folder: string) => {
+    for (const entry of entriesOf(folder)) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      if (entry.isDirectory()) walk(`${folder}/${entry.name}`);
+      else if (entry.isFile()) names.push(`${folder}/${entry.name}`);
+    }
+  };
+  for (const entry of entriesOf(".claude")) {
+    if (entry.name === "CLAUDE.md" && entry.isFile()) names.push(".claude/CLAUDE.md");
+    else if (entry.name === "rules" && entry.isDirectory()) walk(".claude/rules");
+  }
+  return names;
+}
+
 export function detectSource(input: Input, head?: Buffer): Detection | undefined {
   if (input.kind === "file") {
     const size = statSync(input.path).size;
@@ -223,12 +252,13 @@ export function detectSource(input: Input, head?: Buffer): Detection | undefined
     const found = parsed === undefined ? undefined : classify(parsed);
     return found ?? classifyText(new TextDecoder("utf-8").decode(bytes));
   }
-  // What is inside a dot-folder plays no part in detection, so a folder's dot-folders are not read.
+  // A folder's dot-folders are not read, except for the Claude Code files a `.claude/` at its root may hold.
   const bundle = input.kind === "zip" ? openArchive(input.path) : openFolderSkippingHidden(input.path);
   try {
+    const hidden = bundle.hiddenFolders?.() ?? [];
     return classifyNames(
-      bundle.names(),
-      bundle.hiddenFolders?.() ?? [],
+      hidden.includes(".claude") ? [...bundle.names(), ...claudeFolderNames(input.path)] : bundle.names(),
+      hidden,
       (name) => {
         try {
           return input.kind === "dir" ? readHead(`${input.path}/${name}`) : bundle.read(name, 512 * 1024 * 1024).subarray(0, HEAD_BYTES);
