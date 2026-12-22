@@ -416,14 +416,16 @@ export function developerVersion(
 }
 
 /**
- * A page of visible versions with each one's `edit`, writer and proposal, read in three statements. Anyone who reads the
- * Space sees the writer's name; key, client and client version only an admin (`seesWriters`).
+ * A page of visible versions with each one's `edit` and writer, read in two statements, and one more for the proposals
+ * when the page has held versions. Anyone who reads the Space sees the writer's name; key, client and client version
+ * only an admin (`seesWriters`).
  */
 export async function developerVersions(queryable: Queryable, auth: AuthContext, versions: readonly Version[]): Promise<readonly DeveloperVersion[]> {
   const ids = versions.map((version) => version.version_id)
+  const held = versions.filter((version) => version.index_state === "held").map((version) => version.version_id)
   const edits = await readVersionEdits(queryable, ids)
   const writers = await readVersionWriters(queryable, ids, { admin: seesWriters(auth) })
-  const proposals = await readVersionProposals(queryable, auth.tenant_id, ids)
+  const proposals = await readVersionProposals(queryable, auth.tenant_id, held)
   return versions.map((version) => developerVersion(
     version, edits.get(version.version_id), writers.get(version.version_id), proposals.get(version.version_id),
   ))

@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
+import { PrincipalIdSchema, TenantIdSchema, type AuthContext } from "../access/auth/model.js"
+import { developerVersions } from "../cloud-api/resources/developer-entry.js"
+import { listVisibleVersions } from "../entries/entry-store.js"
 import { processUntilIdle } from "../ingest.js"
 import { BRANCHES } from "./branch-test-support.js"
 import type { Json } from "./file-test-support.js"
 import {
   BIG, decide, failure, ok, openProposalWorld, PREFER, propose, proposalUrl, scalar, send, SPACE, uploadBig, type ProposalWorld, type Receipt,
 } from "./proposal-test-support.js"
-import { TREE_SPACE } from "./tree-test-support.js"
+import { TREE_SPACE, TREE_TENANT } from "./tree-test-support.js"
 
 // Proposals: 202 at each entry point and the cases where the preference has no effect, the visibility matrix, how the
 // version lists mark a proposed change, the version and event written by approval, 409s, the per-author cap and purge.
@@ -299,7 +302,8 @@ describe("a proposed change in the version lists", () => {
     return data
   }
 
-  test("the owner and the author see which versions are proposals and where each stands; a direct write and the version an approval wrote carry no proposal", async () => {
+  /** The owner's `/theirs.md` with one proposal in each state; `current` is the version the approval wrote. */
+  async function proposalInEveryState() {
     const theirs = await world.files.write("/theirs.md", "human text")
     const approved = await propose(world, "/theirs.md", "agent 1")
     const { approved_version_id: current } = await ok<Json>(await decide(world, approved.proposal_id, "approve", world.owner.token))
@@ -309,7 +313,11 @@ describe("a proposed change in the version lists", () => {
     await ok(await decide(world, withdrawn.proposal_id, "withdraw", world.author.token))
     const open = await propose(world, "/theirs.md", "agent 4")
     expect((await metaOf("/theirs.md")).latest_version_id).toBe(current)
+    return { theirs, current, approved, rejected, withdrawn, open }
+  }
 
+  test("the owner and the author see which versions are proposals and where each stands; a direct write and the version an approval wrote carry no proposal", async () => {
+    const { theirs, current, approved, rejected, withdrawn, open } = await proposalInEveryState()
     for (const token of [world.owner.token, world.author.token]) {
       const listed = await versionsOf(theirs.entry.id, token)
       expect(listed.map((version) => [version.id, version.proposal])).toEqual([
@@ -332,21 +340,52 @@ describe("a proposed change in the version lists", () => {
     expect(noted).toMatchObject({ message: "not now", proposal: { id: rejected.proposal_id, status: "rejected" } })
   })
 
-  test("for a viewer, another proposal-mode Agent and a reviewer who does not own the Space, the lists have neither the proposed versions nor their proposals", async () => {
-    const theirs = await world.files.write("/theirs.md", "human text")
-    const open = await propose(world, "/theirs.md", "agent 1")
-    const rejected = await propose(world, "/theirs.md", "agent 2")
-    await ok(await decide(world, rejected.proposal_id, "reject", world.owner.token))
+  test("for a viewer, another proposal-mode Agent and a reviewer who does not own the Space, the lists have neither the proposed versions nor their proposals, in any state", async () => {
+    const { theirs, current, ...proposed } = await proposalInEveryState()
     for (const token of [world.viewer.token, world.stranger.token, world.reviewer.token]) {
       const listed = await versionsOf(theirs.entry.id, token)
-      expect(listed.map((version) => version.id)).toEqual([theirs.version_id])
-      expect(listed[0]).not.toHaveProperty("proposal")
-      for (const receipt of [open, rejected]) {
+      expect(listed.map((version) => version.id)).toEqual([current, theirs.version_id])
+      for (const version of listed) expect(version).not.toHaveProperty("proposal")
+      for (const receipt of Object.values(proposed)) {
         expect(JSON.stringify(listed)).not.toContain(receipt.proposal_id)
         const url = `/v2/entries/${theirs.entry.id}/versions/${receipt.proposed_version_id}`
         expect((await send(world, "GET", url, undefined, token)).status).toBe(404)
       }
     }
+  })
+
+  test("a page reads its proposals in one statement, for the caller's tenant only, and in none without a held version; a superseded proposal is rejected, as on the proposal itself", async () => {
+    const theirs = await world.files.write("/theirs.md", "human text")
+    const superseded = await propose(world, "/theirs.md", "agent 1")
+    const open = await propose(world, "/theirs.md", "agent 2")
+    const { admin } = world.fixture
+    await admin.query("UPDATE change_proposals SET status = 'superseded' WHERE id = $1", [superseded.proposal_id])
+    expect(await proposal(superseded.proposal_id)).toMatchObject({ status: "rejected" })
+
+    const owner: AuthContext = {
+      principal_id: PrincipalIdSchema.parse("principal-alice"), tenant_id: TenantIdSchema.parse(TREE_TENANT),
+      roles: ["tenant_admin"], entitlements: [], capabilities: ["knowledge:read"],
+    }
+    const { data: page } = await listVisibleVersions(admin, owner, theirs.entry.id, { limit: 20 })
+    // `admin` reads every tenant, so only the condition in the statement can keep another tenant's proposals out.
+    async function read(auth: AuthContext, versions: typeof page) {
+      let statements = 0
+      const listed = await developerVersions({
+        query: (sql, params) => {
+          if (sql.includes("change_proposals")) statements += 1
+          return admin.query(sql, params)
+        },
+        exec: (sql) => admin.exec(sql),
+      }, auth, versions)
+      return { statements, proposals: listed.map((version) => version.proposal) }
+    }
+    expect(await read(owner, page)).toEqual({
+      statements: 1, proposals: [{ id: open.proposal_id, status: "open" }, { id: superseded.proposal_id, status: "rejected" }, undefined],
+    })
+    expect(await read(owner, page.slice(2))).toEqual({ statements: 0, proposals: [undefined] })
+    expect(await read({ ...owner, tenant_id: TenantIdSchema.parse("tenant-other") }, page)).toEqual({
+      statements: 1, proposals: [undefined, undefined, undefined],
+    })
   })
 
   test("mira_history says which versions are only proposed, and its etag is that of the current version", async () => {

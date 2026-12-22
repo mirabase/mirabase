@@ -28,9 +28,10 @@ export const VersionProposalSchema = z.object({
 export type VersionProposal = Readonly<z.infer<typeof VersionProposalSchema>>
 
 /**
- * The proposals of some versions, read by the id of the proposed version. The caller has already read these versions
+ * The proposals of some held versions, read by the id of the proposed version. The caller has already read these versions
  * through the visibility predicate (`listVisibleVersions`, `readVisibleVersion`), which shows a held version only to the
- * Space owner and to the agent that wrote it; both may read its proposal. One statement per page.
+ * Space owner and to the agent that wrote it; both may read its proposal. One statement per page, none without a held
+ * version.
  */
 export async function readVersionProposals(
   db: Queryable, tenantId: string, versionIds: readonly string[],
