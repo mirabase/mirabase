@@ -17,12 +17,17 @@
  *
  * Where principals cannot be read (a Mirabase Cloud console session), every key stands for one agent: its Spaces are
  * the key's own list, and the only action is to revoke it.
+ *
+ * A key of a person (made on the API keys page, say) stands for an agent only once an agent has used it: the request
+ * log holds a request through MCP (`AGENT_CLIENT` in `access-api.ts`) made with it. No other client kind counts, since
+ * an SDK or the CLI may be an agent or the person's own program. The person's other keys are `otherKeys`.
  */
 import type { ApiKey, Capability, McpConnection, Session, Space } from "./api.ts"
 import { connectClient, localText, parseConnectClient } from "./connect-clients.ts"
 import type { Language } from "./i18n.ts"
 import type { MetadataScope } from "./metadata-scope.ts"
-import type { AccessApi, AccessKey, LastRequest, MemberRole, Principal, SpaceMember, WriteMode } from "./access-api.ts"
+import { AGENT_CLIENT, type AccessApi, type AccessKey, type LastRequest, type MemberRole, type Principal, type SpaceMember, type WriteMode } from "./access-api.ts"
+import { isLive } from "./key-owners.ts"
 
 /**
  * The prefix of a static API key's token. Keys of MCP sign-in connections carry the prefix `mcp_oauth` instead; the
@@ -92,7 +97,7 @@ export const WRITE_CAPABILITIES: readonly Capability[] = ["knowledge:write", "kn
 export const ALLOW_WRITE_CAPABILITIES: readonly Capability[] = ["knowledge:write"]
 /** Memberships are read for at most this many Spaces; beyond it the page says the list is incomplete. */
 export const SPACE_SCAN_LIMIT = 50
-/** The last client is looked up for at most this many keys per load: each lookup is one log read. */
+/** The last client is looked up for at most this many keys per load: each lookup is one log read, or two (`readAgents`). */
 export const CLIENT_LOOKUP_LIMIT = 40
 
 export type SpaceIssue =
@@ -135,6 +140,11 @@ export type Agent = {
   readonly principal_id: string
   /** `false` where principals cannot be read: the agent can be disconnected, nothing else. */
   readonly manageable: boolean
+  /**
+   * The agent uses a person's own key. Programs that are not agents may use it too, so the page does not revoke it as
+   * the agent's: the key is managed on the API keys page.
+   */
+  readonly personal?: true
   readonly name: string
   /** The principal's capability ceiling; empty where principals cannot be read. */
   readonly capabilities: readonly Capability[]
@@ -160,11 +170,16 @@ export type AgentsInput = {
   readonly members: ReadonlyMap<string, readonly SpaceMember[]>
   /** The newest request of each key that was looked up, by key id. */
   readonly lastRequests: ReadonlyMap<string, LastRequest>
+  /** The newest request an agent made with a key, by key id: read for the keys that may be a person's (`readAgents`). */
+  readonly agentRequests?: ReadonlyMap<string, LastRequest>
+  /** Used keys for which it is not known whether an agent used them: the log was not readable, or beyond the limit. */
+  readonly unchecked?: ReadonlySet<string>
   /** Only agents with a key issued by this principal. */
   readonly issuedBy?: string
   /**
    * Principals that are people, not agents: their keys are left out where principals cannot be read (the Owner's own
-   * keys from the Keys page, a team member's personal keys), except keys issued for an agent (`isAgentKeyName`).
+   * keys from the Keys page, a team member's personal keys), except keys issued for an agent (`isAgentKeyName`) and
+   * keys an agent has used (`agentRequests`).
    * Read from `GET /v2/team/members` and the session.
    */
   readonly people?: ReadonlySet<string>
@@ -262,8 +277,12 @@ function agentOfPrincipal(principal: Principal, input: AgentsInput): Agent | und
   }
 }
 
-function agentOfKey(key: AccessKey, input: AgentsInput): Agent {
-  const view = keyOf(key, undefined)
+/**
+ * One key as an agent. `personal`: a person's key and the newest request an agent made with it, which then gives the
+ * client and the last use (the key's own last use may be a program's).
+ */
+function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRequest): Agent {
+  const view = keyOf(key, input.principals?.find((principal) => principal.id === key.principal_id)?.capabilities)
   const names = new Map(input.spaces.map((space) => [space.id, space.name]))
   const spaces: "all" | readonly AgentSpace[] = key.allowed_space_ids === undefined ? "all" : key.allowed_space_ids.map((id) => {
     const membership = input.members.get(id)?.find((item) => item.principal_id === key.principal_id)
@@ -273,29 +292,80 @@ function agentOfKey(key: AccessKey, input: AgentsInput): Agent {
       ...(membership === undefined ? {} : { role: membership.role, write_mode: membership.write_mode }),
     }
   })
-  const client = clientOf([view], input.lastRequests)
+  const client = clientOf([view], personal === undefined ? input.lastRequests : new Map([[key.id, personal]]))
+  const lastUsed = personal === undefined ? key.last_used_at : personal.created_at
   const writable = spaces === "all" ? [] : spaces.filter((space) => space.role !== "viewer")
   return {
-    id: `key:${key.id}`, principal_id: key.principal_id, manageable: false, name: key.name, capabilities: [], keys: [view], spaces,
+    id: `key:${key.id}`, principal_id: key.principal_id, manageable: false,
+    ...(personal === undefined ? {} : { personal: true as const }),
+    name: key.name, capabilities: [], keys: [view], spaces,
     writes: key.revoked_at === undefined
-      && ((canWrite(key.capabilities) && (spaces === "all" || writable.length > 0)) || changesOtherwise(key.capabilities)),
+      && ((canWrite(view.capabilities) && (spaces === "all" || writable.length > 0)) || changesOtherwise(view.capabilities)),
     review: false,
     status: key.revoked_at === undefined ? "active" : "revoked",
     ...(client === undefined ? {} : { client }),
-    ...(key.last_used_at === undefined ? {} : { last_used_at: key.last_used_at }),
+    ...(lastUsed === undefined ? {} : { last_used_at: lastUsed }),
     created_at: key.created_at,
   }
 }
 
-/** Joins what was read into the agents to draw: active ones first, each group newest first. */
+/** The static keys the caller asked for: all, or those one principal issued. */
+function staticKeys(input: AgentsInput): readonly AccessKey[] {
+  return input.keys.filter((key) => key.prefix.startsWith(STATIC_KEY_PREFIX) && (input.issuedBy === undefined || key.created_by === input.issuedBy))
+}
+
+/**
+ * Whether a key is a person's own, so that only its requests can show an agent behind it. Where principals were read,
+ * every key that is not an agent's; elsewhere a key of one of the `people` that was not issued for an agent.
+ */
+function isPersonal(key: AccessKey, input: Pick<AgentsInput, "principals" | "people">): boolean {
+  if (input.principals !== undefined) return !input.principals.some((principal) => principal.id === key.principal_id && principal.kind === "agent")
+  return input.people?.has(key.principal_id) === true && !isAgentKeyName(key.name)
+}
+
+/**
+ * Joins what was read into the agents to draw: active ones first, each group newest first. A person's key is among them
+ * only while it works (not revoked, not expired) and once an agent has used it.
+ */
 export function buildAgents(input: AgentsInput): readonly Agent[] {
-  const agents = input.principals === undefined
-    ? input.keys.filter((key) => key.prefix.startsWith(STATIC_KEY_PREFIX)
-      && (input.people?.has(key.principal_id) !== true || isAgentKeyName(key.name))
-      && (input.issuedBy === undefined || key.created_by === input.issuedBy))
-      .map((key) => agentOfKey(key, input))
-    : input.principals.filter((principal) => principal.kind === "agent").flatMap((principal) => agentOfPrincipal(principal, input) ?? [])
+  const keys = staticKeys(input)
+  const agents = [
+    ...(input.principals === undefined
+      ? keys.filter((key) => !isPersonal(key, input)).map((key) => agentOfKey(key, input))
+      : input.principals.filter((principal) => principal.kind === "agent").flatMap((principal) => agentOfPrincipal(principal, input) ?? [])),
+    ...keys.filter((key) => isPersonal(key, input) && isLive(key)).flatMap((key) => {
+      const request = input.agentRequests?.get(key.id)
+      return request === undefined ? [] : [agentOfKey(key, input, request)]
+    }),
+  ]
   return agents.toSorted((a, b) => (a.status === b.status ? newestFirst(a, b) : a.status === "active" ? -1 : 1))
+}
+
+/** A person's working key that is not listed as an agent, and what is known about it. */
+export type OtherKey = {
+  readonly id: string
+  readonly name: string
+  readonly principal_id: string
+  /** `none`: the request log holds no request an agent made with it. `unchecked`: the log could not be asked. */
+  readonly agentUse: "none" | "unchecked"
+  /** The client of its newest request, where the log still holds one. */
+  readonly client?: Agent["client"]
+  readonly last_used_at?: string
+}
+
+/** The working keys of people that `buildAgents` leaves out, the one used most recently first, never used ones last. */
+export function otherKeys(input: AgentsInput): readonly OtherKey[] {
+  return staticKeys(input)
+    .filter((key) => isPersonal(key, input) && isLive(key) && input.agentRequests?.has(key.id) !== true)
+    .toSorted((a, b) => (b.last_used_at ?? "").localeCompare(a.last_used_at ?? "") || newestFirst(a, b))
+    .map((key) => {
+      const client = clientOf([keyOf(key, undefined)], input.lastRequests)
+      return {
+        id: key.id, name: key.name, principal_id: key.principal_id, agentUse: input.unchecked?.has(key.id) === true ? "unchecked" : "none",
+        ...(client === undefined ? {} : { client }),
+        ...(key.last_used_at === undefined ? {} : { last_used_at: key.last_used_at }),
+      }
+    })
 }
 
 // ---- Reading ----
@@ -315,12 +385,16 @@ export type AgentsRead = AgentsInput & {
   readonly problems: readonly AgentsProblem[]
 }
 
-export type AgentsSource = Pick<AccessApi, "principals" | "keys" | "members" | "lastRequest">
+export type AgentsSource = Pick<AccessApi, "principals" | "keys" | "members" | "lastRequest" | "lastAgentRequest">
 
 /**
  * Reads everything the join needs. Keys are required (without them there is nothing to list, and the error is the
  * caller's to show). Principals, memberships and the last clients are each optional: a part that cannot be read is
  * left out and named in `problems`.
+ *
+ * For a working key that may be a person's, the newest request an agent made with it is read too, unless its newest
+ * request is already an agent's: the person may have used the same key with curl since. The team's people are not known
+ * here, so where principals cannot be read that is every key not issued for an agent.
  */
 export async function readAgents(
   source: AgentsSource, spaces: readonly Space[],
@@ -352,21 +426,29 @@ export async function readAgents(
   }))
   if (failed.length > 0) problems.push({ part: "members", spaces: scanned.filter((space) => failed.includes(space.name)).map((space) => space.name) })
 
+  // Keys that still work go first: past the limit it is revoked keys that lose their client.
   const used = keys.filter((key) => key.prefix.startsWith(STATIC_KEY_PREFIX) && key.last_used_at !== undefined)
-    .toSorted((a, b) => (b.last_used_at ?? "").localeCompare(a.last_used_at ?? "")).slice(0, CLIENT_LOOKUP_LIMIT)
+    .toSorted((a, b) => Number(isLive(b)) - Number(isLive(a)) || (b.last_used_at ?? "").localeCompare(a.last_used_at ?? ""))
+  const maybePersonal = (key: AccessKey) => isLive(key) && isPersonal(key, { principals, people: new Set([key.principal_id]) })
   const lastRequests = new Map<string, LastRequest>()
+  const agentRequests = new Map<string, LastRequest>()
+  const unchecked = new Set(used.slice(CLIENT_LOOKUP_LIMIT).filter(maybePersonal).map((key) => key.id))
   let clientsRefused = false
-  await Promise.all(used.map(async (key) => {
+  await Promise.all(used.slice(0, CLIENT_LOOKUP_LIMIT).map(async (key) => {
     try {
       const request = await source.lastRequest(key.id)
       if (request !== undefined) lastRequests.set(key.id, request)
+      if (!maybePersonal(key)) return
+      const agentRequest = request === undefined || request.client === AGENT_CLIENT ? request : await source.lastAgentRequest(key.id)
+      if (agentRequest !== undefined) agentRequests.set(key.id, agentRequest)
     } catch {
       clientsRefused = true
+      if (maybePersonal(key)) unchecked.add(key.id)
     }
   }))
   if (clientsRefused && lastRequests.size === 0 && used.length > 0) problems.push({ part: "clients" })
   return {
-    principals, keys, spaces, members, lastRequests, problems,
+    principals, keys, spaces, members, lastRequests, agentRequests, unchecked, problems,
     spacesSkipped: Math.max(0, spaces.length - scanned.length),
     ...(options.issuedBy === undefined ? {} : { issuedBy: options.issuedBy }),
     ...(options.people === undefined ? {} : { people: options.people }),
@@ -673,6 +755,8 @@ export type ConnectedAgent = {
   readonly id: string
   readonly kind: AgentKind
   readonly name: string
+  /** The agent's own name for itself, where `name` is that of a person's key it uses. */
+  readonly client?: string
   readonly principal_id: string
   /** Who connected it: the person who signed in (MCP), or who issued its newest key. */
   readonly connected_by: string
@@ -733,8 +817,8 @@ export function agentOfConnection(connection: McpConnection, context: Connection
 /**
  * One API key agent as a connected agent. Its Spaces are the ones it reaches (a Space with a mismatch between key and
  * membership is not reached and shows only in its details). Where the members of the Spaces were read and the agent
- * holds no Space limit but is no tenant admin (`spaces` is then a list) nothing changes; where principals could not be
- * read, a key without a Space limit reaches the Spaces its principal is a member of (`members`).
+ * holds no Space limit but is no tenant admin (`spaces` is then a list) nothing changes; for a person's key, and where
+ * principals could not be read, a key without a Space limit reaches the Spaces its principal is a member of (`members`).
  */
 export function agentOfKeyAgent(agent: Agent, members?: ReadonlyMap<string, readonly SpaceMember[]>): ConnectedAgent {
   const spaces: "all" | readonly string[] = agent.spaces === "all"
@@ -745,7 +829,9 @@ export function agentOfKeyAgent(agent: Agent, members?: ReadonlyMap<string, read
     : undefined
   const revokedAt = agent.status === "revoked" ? agent.keys.flatMap((key) => key.revoked_at ?? []).toSorted().at(-1) : undefined
   return {
-    id: keyAgentId(agent), kind: "key", name: agent.name, principal_id: agent.principal_id,
+    id: keyAgentId(agent), kind: "key", name: agent.name,
+    ...(agent.personal === true && agent.client !== undefined ? { client: agent.client.label } : {}),
+    principal_id: agent.principal_id,
     connected_by: (agent.keys.find((key) => key.revoked_at === undefined) ?? agent.keys[0])?.created_by ?? "", status: agent.status,
     access: agent.status !== "active" ? "revoked" : !agent.writes ? "read_only" : agent.review ? "review" : "read_write",
     spaces, reach: memberOf === undefined || memberOf.length === 0 ? spaces : memberOf, created_at: agent.created_at,

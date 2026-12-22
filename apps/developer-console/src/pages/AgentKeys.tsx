@@ -7,6 +7,7 @@ import {
   removeSpaceStep, reviewPlan, runSteps, type Agent, type AgentSpace, type AgentStep, type StepFailure,
 } from "../agents-model.ts"
 import type { Api, Capability, IssuedKey, Space } from "../api.ts"
+import { AGENT_CLIENT_IDS, connectClient, localText, parseConnectClient } from "../connect-clients.ts"
 import { lookup, useI18n, type Language, type Translate } from "../i18n.ts"
 import { NextLink } from "../modules/kit/AppLink.tsx"
 import { capabilityNames, ConfirmButton, CopyButton, ErrorNote, errorText, Time } from "../ui.tsx"
@@ -21,7 +22,8 @@ import { KeyForm, ShownKey, TokenReveal } from "./KeyPanels.tsx"
  * request that failed; `onChanged` reads the page again afterwards.
  *
  * Where principals cannot be read (a Mirabase Cloud console session) the agent is one key (`manageable` false): its
- * only action is to revoke it, and the key itself is managed on the API keys page.
+ * only action is to revoke it, and the key itself is managed on the API keys page. An agent that uses a person's own
+ * key (`personal`) has no action here at all: the key may serve the person's programs too.
  */
 export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, onChanged, onClose }: {
   readonly api: Api
@@ -147,7 +149,7 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
                   {" · "}{key.allowed_space_ids === undefined ? t("agentKeys.keyAllSpaces") : t("agentKeys.keySpaces", { count: key.allowed_space_ids.length })}
                   {key.metadata_scope === undefined ? "" : ` · ${t("agentKeys.keyScoped", { tags: scopeTags(key.metadata_scope) })}`}
                 </span>
-                {key.revealable === true && (
+                {key.revealable === true && agent.personal !== true && (
                   <>
                     {" "}
                     <button
@@ -210,7 +212,7 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
           <div className="row"><button type="button" className="button button-primary" onClick={() => { setIssued(undefined) }}>{t("common.done")}</button></div>
         </TokenReveal>
       )}
-      {agent.status === "active" && (
+      {agent.status === "active" && agent.personal !== true && (
         <div className="actions-row">
           {agent.manageable && (agent.writes
             ? <ConfirmButton label={t("connections.makeReadOnly")} confirmLabel={t("agentKeys.readOnlyConfirm")} disabled={busy} onConfirm={() => apply(readOnlyPlan(agent), { stopOnFailure: true })} />
@@ -234,7 +236,7 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
             <Disclosure help label={t("agentKeys.actionsHelp")} className="help-pop"><p>{t("agentKeys.actionsHint")}</p></Disclosure>
           </div>
         )
-        : <p className="small muted">{t("agentKeys.actionsHintKeys")} <NextLink href="/keys">{t("agentKeys.manageInKeys")}</NextLink></p>)}
+        : <p className="small muted">{t(agent.personal === true ? "agentKeys.personalHint" : "agentKeys.actionsHintKeys")} <NextLink href="/keys">{t("agentKeys.manageInKeys")}</NextLink></p>)}
       {error !== undefined && <ErrorNote error={error} />}
       {failures.length > 0 && (
         <div className="note note-warning" role="alert">
@@ -248,8 +250,13 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
   )
 }
 
-/** A client slug from the request logs ("mcp", "sdk-typescript") by its name; a client's own name stays as it is. */
+/**
+ * A client slug from the request logs ("mcp", "sdk-typescript") by its name, and an agent host the console knows by
+ * exactly the name it gives itself ("claude-code") by that host's name; any other client's own name stays as it is.
+ */
 export function clientLabel(client: string, language: Language): string {
+  const host = parseConnectClient(client)
+  if (host !== undefined && host !== "other" && AGENT_CLIENT_IDS.includes(host)) return localText(connectClient(host).name, language)
   return lookup(language, `agentKeys.clientName.${client}`, client)
 }
 

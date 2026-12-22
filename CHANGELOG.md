@@ -60,6 +60,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Console: Connected agents lists a person's own API key once an agent has used it (the request log holds a request made
+  with it over MCP), whatever the key is called; before, such a key was hidden unless its name started with "Agent · ".
+  The person's other working keys are behind "Show other API keys", each with its last client, because requests from an
+  SDK, the CLI or another HTTP client do not show whether an agent sent them.
 - CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
   mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
   inside a file that ends in an unclosed multiline string, array, or inline table, leaving such a file unchanged.
