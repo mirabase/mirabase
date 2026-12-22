@@ -17,9 +17,10 @@
  * Graphiti (`flavour: "graphiti"`) is read by the same code, from a dump of its graph (see the README for the
  * queries) or from its REST server's responses (`{ facts }` from `POST /search` or `/get-memory`, the episode list
  * from `GET /episodes/{group_id}`): every row's `group_id` is its owner, message episodes become one conversation
- * per group ordered by time, and text and JSON episodes become text Entries. REST facts carry no `group_id`, so a
- * facts file is named for its group (`<group_id>.json`) or `--owner <group_id>` names it; with neither, the facts
- * are refused rather than filed under no group.
+ * per group ordered by time, and text and JSON episodes become text Entries. REST facts carry no `group_id` key, so
+ * a facts file is named for its group (`<group_id>.json`) or `--owner <group_id>` names it; with neither, those
+ * facts are refused rather than filed under no group. A row whose `group_id` is the empty string names Graphiti's
+ * default group instead, and is filed ownerless (the default Space), whatever the file is called.
  */
 import {
   compact,
@@ -267,14 +268,18 @@ class Reader {
     return messages;
   }
 
-  facts(list: readonly unknown[], owner: string | undefined): void {
+  facts(list: readonly unknown[], owner: string | undefined, restFacts = false): void {
     list.forEach((raw, index) => {
       const row = typeof raw === "string" ? { fact: raw } : raw;
       if (!isObject(row)) return this.skipped.add("not_an_object");
       const body = text(row.fact) ?? text(row.content);
       if (body === undefined) return this.skipped.add("empty");
       const id = text(row.uuid);
-      const factOwner = this.ownerOf(row) ?? owner ?? (this.source === "graphiti" ? this.options.owner : undefined);
+      // Only a REST facts row with no `group_id` key at all takes the file name or `--owner` (and is refused
+      // without either); a present-but-empty `group_id` is Graphiti's default group, filed ownerless.
+      const namesGroup = this.source === "graphiti" && "group_id" in row;
+      const factOwner = namesGroup ? text(row.group_id) : (this.ownerOf(row) ?? owner ?? (restFacts ? this.options.owner : undefined));
+      const needsOwner = restFacts && !namesGroup && factOwner === undefined;
       const subject = text(row.source_name) ?? text(row.source_node_name) ?? this.nodeNames.get(text(row.source_node_uuid) ?? "");
       const object = text(row.target_name) ?? text(row.target_node_name) ?? this.nodeNames.get(text(row.target_node_uuid) ?? "");
       const meta = compact({
@@ -288,7 +293,7 @@ class Reader {
       const ended = instant(row.invalid_at) ?? instant(row.expired_at);
       if (ended !== undefined || text(row.invalid_at) !== undefined || text(row.expired_at) !== undefined) {
         if (this.options.includeHistory !== true) return this.skipped.add("fact_no_longer_valid");
-        if (this.source === "graphiti" && factOwner === undefined) throw new Error(GRAPHITI_FACT_NEEDS_OWNER);
+        if (needsOwner) throw new Error(GRAPHITI_FACT_NEEDS_OWNER);
         const date = (ended ?? "").slice(0, 10);
         this.items.push(
           textItem(this.source, id === undefined ? undefined : `history\u0000${id}`, `Earlier fact (ended ${date === "" ? "unknown date" : date})`, body.trim(), {
@@ -300,7 +305,7 @@ class Reader {
         );
         return;
       }
-      if (this.source === "graphiti" && factOwner === undefined) throw new Error(GRAPHITI_FACT_NEEDS_OWNER);
+      if (needsOwner) throw new Error(GRAPHITI_FACT_NEEDS_OWNER);
       this.items.push(
         statement(this.source, id, body.trim(), {
           owner: factOwner,
@@ -314,6 +319,8 @@ class Reader {
   }
 
   episodes(list: readonly Fields[], owner: string | undefined, edgesPresent: boolean): void {
+    // A present-but-empty `group_id` names the default group: ownerless, never the file name's group.
+    const episodeOwner = (row: Fields) => (this.source === "graphiti" && "group_id" in row ? text(row.group_id) : (this.ownerOf(row) ?? owner));
     const chats = new Map<string, { owner: string | undefined; rows: Fields[] }>();
     list.forEach((row, index) => {
       const body = text(row.content);
@@ -322,8 +329,8 @@ class Reader {
         // In Zep a message episode of a thread repeats the thread, which is imported. One added to a graph directly
         // (graph.add with type "message") exists nowhere else, and is kept like a Graphiti chat.
         if (this.source !== "graphiti" && (text(row.thread_id) !== undefined || text(row.thread_uuid) !== undefined)) return this.skipped.add("episode_of_a_thread_message");
-        const group = this.source === "graphiti" ? (text(row.group_id) ?? owner ?? "default") : (this.ownerOf(row) ?? owner ?? "default");
-        const chat = chats.get(group) ?? { owner: this.ownerOf(row) ?? owner, rows: [] };
+        const group = episodeOwner(row) ?? "default";
+        const chat = chats.get(group) ?? { owner: episodeOwner(row), rows: [] };
         chat.rows.push(row);
         chats.set(group, chat);
         return;
@@ -335,7 +342,7 @@ class Reader {
       const label = this.source === "graphiti" ? "Graphiti episode" : "Zep episode";
       this.items.push(
         textItem(this.source, id, `${label}: ${described ?? Array.from(body.trim().split("\n", 1)[0] ?? "").slice(0, 80).join("")}`, body, {
-          owner: this.ownerOf(row) ?? owner,
+          owner: episodeOwner(row),
           occurredAt,
           meta: compact({ source_kind: text(row.source), source_created_at: instant(row.created_at) }),
           legacyKey: keyOf(this.source, "text", id, body),
@@ -344,16 +351,19 @@ class Reader {
     });
     for (const [group, chat] of chats) {
       const ordered = [...chat.rows].sort((left, right) => (instant(left.valid_at) ?? instant(left.created_at) ?? "").localeCompare(instant(right.valid_at) ?? instant(right.created_at) ?? ""));
-      const messages: PlanMessage[] = ordered.map((row) => {
+      const messages: PlanMessage[] = ordered.flatMap((row) => {
         const content = row.content as string;
         const split = content.indexOf(": ");
         const head = split > 0 ? content.slice(0, split) : "";
         const usable = head !== "" && Array.from(head).length <= 128 && !/[\r\n]/u.test(head);
-        const named = usable ? head : "user";
+        // Graphiti's POST /messages writes the speaker as `name(role)`, or `(role)` with no name.
+        const typed = usable ? /^(.+?)?\((user|human|assistant|ai|system|tool|function|norole)\)$/iu.exec(head.trim()) : null;
+        if (typed !== null && (typed[2] as string).toLowerCase() === "system") return [];
+        const named = typed === null ? (usable ? head : "user") : (text(typed[1]) ?? (typed[2] as string).toLowerCase());
         const role = ROLES[named.toLowerCase()] ?? named;
         const timestamp = instant(row.valid_at) ?? instant(row.created_at);
         const id = text(row.uuid);
-        return { role, content: usable ? content.slice(split + 2) : content, ...(timestamp === undefined ? {} : { timestamp }), ...(id === undefined ? {} : { id }) };
+        return [{ role, content: usable ? content.slice(split + 2) : content, ...(timestamp === undefined ? {} : { timestamp }), ...(id === undefined ? {} : { id }) }];
       });
       if (this.source === "graphiti") this.items.push(...conversation(this.source, `graphiti-${group}`, messages, { owner: chat.owner, title: `Graphiti group ${group}` }));
       else this.items.push(...conversation(this.source, `zep-graph-${group}`, messages, { owner: chat.owner, title: `Zep graph messages ${group}` }));
@@ -457,11 +467,12 @@ class Reader {
     }
     if (Array.isArray(root)) {
       if (root.length > 0 && root.every((row) => kindOf(row) === "unknown")) throw new Error(`Not a ${this.source === "graphiti" ? "Graphiti" : "Zep"} list: expected messages, graph edges or episodes.`);
-      this.list({}, root, threadIdOfName(name), edgeOwnerOfName(name) ?? (this.source === "graphiti" ? graphitiOwnerOfName(name) : undefined));
+      this.list({}, root, threadIdOfName(name), edgeOwnerOfName(name));
       return;
     }
     if (!isObject(root)) throw new Error(`Not a ${this.source === "graphiti" ? "Graphiti" : "Zep"} response: expected a JSON object or array.`);
-    const owner = this.ownerOf(root) ?? (this.source === "graphiti" ? graphitiOwnerOfName(name) : undefined);
+    const owner = this.ownerOf(root);
+    const filenameOwner = this.source === "graphiti" ? graphitiOwnerOfName(name) : undefined;
     let read = false;
     if (Array.isArray(root.nodes)) {
       for (const node of root.nodes) if (isObject(node) && text(node.uuid) !== undefined && text(node.name) !== undefined) this.nodeNames.set(node.uuid as string, node.name as string);
@@ -488,18 +499,21 @@ class Reader {
       read = true;
       this.thread(root, root.messages, threadIdOfName(name), owner, false);
     }
-    for (const name of ["edges", "facts", "relevant_facts"]) {
-      const list = root[name];
+    for (const key of ["edges", "facts", "relevant_facts"]) {
+      const list = root[key];
       if (!Array.isArray(list)) continue;
       read = true;
-      // The oldest responses list facts as plain strings.
+      // The oldest responses list facts as plain strings. Only a Graphiti REST `{"facts": [...]}` response takes
+      // its group from the file name; every other list keeps the owner its rows name (empty: the default group).
+      const restFacts = this.source === "graphiti" && key === "facts";
       this.facts(
         list.filter((row) => {
           const keep = typeof row === "string" || isEdge(row) || kindOf(row) === "legacy_fact";
           if (!keep) this.skipped.add("unknown_row");
           return keep;
         }),
-        owner,
+        restFacts ? (owner ?? filenameOwner) : owner,
+        restFacts,
       );
     }
     if (Array.isArray(root.episodes)) {
