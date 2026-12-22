@@ -160,6 +160,12 @@ describe("install", () => {
     },
   );
 
+  test("Codex's file: a server whose quoted name only starts with ours stays", () => {
+    const table = `[mcp_servers.mirabase]\nurl = "https://m.test/mcp"\n`;
+    const other = `\n[mcp_servers."mirabase.io"]\nurl = "https://other.test/mcp"\n`;
+    expect(editToml(`[mcp_servers."mirabase"]\nurl = "https://old.test/mcp"\n${other}`, "mirabase", table)).toBe(`${table}${other}`);
+  });
+
   test("the Codex table this writes is valid TOML", () => {
     mkdirSync(file(".codex"));
     install(environment, { tools: "full" });

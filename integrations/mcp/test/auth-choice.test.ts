@@ -160,7 +160,9 @@ describe("install with sign-in", () => {
     const line = 'oauth_resource = "https://api.mirabase.io/mcp/lean"\n';
     const before = `[mcp_servers.mirabase]\nurl = "https://api.mirabase.io/mcp/lean"\n${line}# slow network\ntool_timeout_sec = 120\n\n[mcp_servers.mirabase.tools.mira_search]\napproval_mode = "approve"\n\n# work\n[mcp_servers.zed]\ncommand = "z"\n`;
     seed(path, before);
-    expect(install(environment, { auth: "oauth", existing: "keep" })).toMatchObject([{ status: "skipped" }]);
+    const [keep] = install(environment, { auth: "oauth", existing: "keep" });
+    expect(keep).toMatchObject({ status: "skipped", existing: true });
+    expect(keep?.note).toContain("Its oauth_resource line makes the sign-in fail.");
     const [step] = install(environment, { auth: "oauth" });
     expect(step).toMatchObject({ host: "codex", status: "written", existing: true });
     expect(step?.change).toContain("removes its oauth_resource line");
@@ -450,7 +452,7 @@ describe("the conversation", () => {
     // vscode, key. Enter: from the variable. Enter: replace. Enter: write.
     const terminal = scripted(["vscode", "2", "", "", ""], [KEY]);
     expect(await interactiveInstall({ environment, options: {}, prompter: terminal.prompter, runner: fakeRunner().runner, fetcher: accepts })).toBe(0);
-    expect(terminal.questions.filter((question) => question.includes("Replace it?"))).toHaveLength(1);
+    expect(terminal.questions.filter((question) => question.includes("VS Code already has an entry named mirabase. Update it?"))).toHaveLength(1);
     expect(terminal.text()).toContain(`will update (removes the mirabase entry)  ${file(...VSCODE)}`);
     expect(json(file(...VSCODE))).toEqual({ servers: {} });
     expect(json(file(".copilot", "mcp-config.json")).mcpServers.mirabase.headers.Authorization).toBe("Bearer ${MIRABASE_API_KEY}");

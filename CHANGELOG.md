@@ -197,8 +197,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   removes that line from an earlier entry and keeps your other settings in it. `install --host deepseek-harness` takes
   a key instead of skipping the client. The steps for Cursor, Claude and ChatGPT name their current pages.
 - MCP installer: the comments above the next table in Codex's `config.toml` stay, and a `mirabase` table whose header
-  has quotes or a comment is recognized. Before, those comments were deleted, and with such a header a second table was
-  added, so that Codex did not start.
+  has quotes or a comment is recognized. Before, those comments were deleted, and with such a header a second table of
+  the same name was added, which is not valid TOML.
 - CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
   mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
   inside a file that ends in an unclosed multiline string, array, or inline table, leaving such a file unchanged.

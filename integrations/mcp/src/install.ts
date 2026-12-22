@@ -221,9 +221,13 @@ function setEntry(root: Json, section: string, name: string, entry: unknown): vo
   root[section] = servers;
 }
 
-/** A table header without its spaces, quotes and trailing comment: `[mcp_servers."x"] # note` is `[mcp_servers.x]`. */
+/**
+ * A table header without its spaces, its comment and the quotes around a plain name: `[mcp_servers."x"] # note` is
+ * `[mcp_servers.x]`. `[mcp_servers."x.y"]` keeps its quotes: that is a server named `x.y`, not a sub-table of `x`.
+ */
 function bareHeader(line: string): string {
-  return /^\s*\[[^\]]*\]\s*(?:#.*)?$/u.test(line) ? line.slice(0, line.indexOf("]") + 1).replace(/[\s"']/gu, "") : line.trim();
+  if (!/^\s*\[[^\]]*\]\s*(?:#.*)?$/u.test(line)) return line.trim();
+  return line.slice(0, line.indexOf("]") + 1).replace(/(["'])([\w-]+)\1/gu, "$2").replace(/\s/gu, "");
 }
 
 /**
@@ -538,7 +542,8 @@ function codexStep(file: string, options: InstallOptions): InstallStep {
   const repaired = oauth && there ? withoutOauthResource(text, name, mcpUrl(options)) : undefined;
   const next = repaired ?? editToml(text, name, table);
   const change = repaired === undefined ? undefined : "removes its oauth_resource line, which makes the sign-in fail";
-  return apply("codex", file, next, shown, options, { ...more, existing: there && next !== text, change });
+  const step = apply("codex", file, next, shown, options, { ...more, existing: there && next !== text, change });
+  return step.status === "skipped" && change !== undefined ? { ...step, note: `${KEPT} Its oauth_resource line makes the sign-in fail.` } : step;
 }
 
 const DSH_NOTE = "dsh reads the key from the environment it starts in (or $DSH_HOME/.env). Every profile picks the server up when it next starts.";

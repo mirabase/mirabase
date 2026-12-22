@@ -337,7 +337,8 @@ export async function interactiveInstall(session: Session): Promise<number> {
   const answered = new Map<string | undefined, boolean>();
   for (const step of plan) {
     if (step.existing !== true || kept.has(step.host) || !(step.status === "would-write" || step.status === "manual")) continue;
-    const replace = answered.get(step.file) ?? (await confirm(prompter, `${hostName(step.host)} already has an entry named ${given.name ?? "mirabase"}. Replace it?`, true));
+    const verb = step.change === undefined ? "Replace" : "Update";
+    const replace = answered.get(step.file) ?? (await confirm(prompter, `${hostName(step.host)} already has an entry named ${given.name ?? "mirabase"}. ${verb} it?`, true));
     answered.set(step.file, replace);
     if (!replace) kept.add(step.host);
   }
