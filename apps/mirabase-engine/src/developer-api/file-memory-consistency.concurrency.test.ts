@@ -6,6 +6,7 @@ import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-
 import { claimNextJob, createWorkerId, releaseLeasedJob } from "../jobs/fencing.js"
 import { openSharedSchema, type SharedSchema } from "../testing/concurrency.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
+import { randomOf, seeded } from "../testing/seeded-random.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { FILE_ENV, type Json } from "./file-test-support.js"
 import { TREE_SPACE } from "./tree-test-support.js"
@@ -24,31 +25,24 @@ const ENV = {
   MIRABASE_MEMORY_EVIDENCE: "on",
 }
 const WORKERS = 3
-/** Fixed, so that a failure repeats; to look for others, run with another one: `CONSISTENCY_SEED=7`. */
-const SEED = Number(process.env["CONSISTENCY_SEED"] ?? "20261222")
+/** The writes are the same in every run; how they interleave with the workers is not. */
+const SEED = 20_261_222
+/** CI repeats a failed test. A race that shows once in a while has to count, so these run once. */
+const once = (seconds: number) => ({ retry: 0, timeout: seconds * 1_000 })
 
 let schema: SharedSchema
 let api: ApiKeyFixture
 let workers: readonly ApiKeyFixture[]
 let admin: SeededApiKey
+/** Chooses the writes. The distiller has a generator of its own, or its calls would change them. */
 let random: () => number
-
-/** A small seeded generator (mulberry32): a failing run can be repeated. */
-function seeded(seed: number): () => number {
-  let state = seed
-  return () => {
-    state = (state + 0x6d2b79f5) | 0
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296
-  }
-}
+let distillerRandom: () => number
 
 const distiller: FactExtractor = {
   configured: true,
   extractFacts: async (prompt: string): Promise<ExtractionResult> => {
     const event = promptEvent(prompt)
-    await new Promise((resolve) => setTimeout(resolve, Math.floor(random() * 12)))
+    await new Promise((resolve) => setTimeout(resolve, Math.floor(distillerRandom() * 12)))
     const facts = event.text.split("\n").flatMap((raw) => {
       const line = raw.trim()
       const subject = /^(The \w+ limit) is \d+\.$/u.exec(line)?.[1]
@@ -63,6 +57,7 @@ const distiller: FactExtractor = {
 
 beforeEach(async () => {
   random = seeded(SEED)
+  distillerRandom = seeded(SEED + 1)
   schema = await openSharedSchema()
   const open = (provision: boolean) => createApiKeyFixture({
     engineEnv: ENV, dataDir: schema.dataDir, provision, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
@@ -142,6 +137,12 @@ async function expectCurrent(names: readonly string[], expected: ReadonlyMap<str
       WHERE provenance.state = 'live' AND (entry.deleted OR provenance.version_id <> entry.current_version_id)`)
   expect(stale.rows, "sources that name a version that is no longer current, or a deleted file").toEqual([])
 
+  const leftovers = await api.admin.query(
+    `SELECT 'chunks' AS kind, chunk.entry_id FROM chunks chunk JOIN entries entry ON entry.id = chunk.entry_id WHERE entry.deleted
+      UNION SELECT 'text', version.entry_id FROM documents document JOIN versions version ON version.id = document.version_id
+        JOIN entries entry ON entry.id = version.entry_id WHERE entry.deleted`)
+  expect(leftovers.rows, "text of deleted files that cleanup left behind").toEqual([])
+
   for (const name of names) {
     const found = ((await call("POST", "/v2/retrieval/search", { query: `${name} limit`, space_ids: [TREE_SPACE] }))["data"] as readonly { readonly text?: string }[])
       .flatMap((hit) => [...(hit.text ?? "").matchAll(new RegExp(`The ${name} limit is (\\d+)\\.`, "gu"))].map((match) => Number(match[1])))
@@ -150,37 +151,41 @@ async function expectCurrent(names: readonly string[], expected: ReadonlyMap<str
   }
 }
 
-test("files overwritten 50 times each while workers extract: only the last text is in use", async () => {
+test("files overwritten 50 times each while workers extract: only the last text is in use", once(180), async () => {
   const names = ["alpha", "bravo"]
-  await whileProcessing(async () => {
-    for (let revision = 1; revision <= 50; revision += 1) {
-      for (const name of names) await write(name, revision)
-      if (revision % 7 === 0) await new Promise((resolve) => setTimeout(resolve, 20))
-    }
-  })
-  await expectCurrent(names, new Map(names.map((name) => [name, 50])))
-}, 180_000)
+  for (let last = 10; last <= 50; last += 10) {
+    await whileProcessing(async () => {
+      for (let revision = last - 9; revision <= last; revision += 1) {
+        for (const name of names) await write(name, revision)
+        if (revision % 7 === 0) await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+    })
+    await expectCurrent(names, new Map(names.map((name) => [name, last])))
+  }
+})
 
-test("files written, deleted and written again at random while workers extract: deleted text is gone, current text is in use", async () => {
+test("files written, deleted and written again at random while workers extract: deleted text is gone, current text is in use", once(180), async () => {
   const names = ["delta", "echo", "foxtrot", "golf"]
   const expected = new Map<string, number>()
-  await whileProcessing(async () => {
-    for (let step = 1; step <= 100; step += 1) {
-      const name = names[Math.floor(random() * names.length)] ?? "delta"
-      if (expected.has(name) && random() < 0.35) {
-        await remove(name)
-        expected.delete(name)
-      } else {
-        await write(name, step)
-        expected.set(name, step)
+  for (let round = 0; round < 4; round += 1) {
+    await whileProcessing(async () => {
+      for (let step = round * 25 + 1; step <= (round + 1) * 25; step += 1) {
+        const name = randomOf(random, names)
+        if (expected.has(name) && random() < 0.35) {
+          await remove(name)
+          expected.delete(name)
+        } else {
+          await write(name, step)
+          expected.set(name, step)
+        }
+        if (random() < 0.15) await new Promise((resolve) => setTimeout(resolve, Math.floor(random() * 30)))
       }
-      if (random() < 0.15) await new Promise((resolve) => setTimeout(resolve, Math.floor(random() * 30)))
-    }
-  })
-  await expectCurrent(names, expected)
-}, 180_000)
+    })
+    await expectCurrent(names, expected)
+  }
+})
 
-test("a file deleted and cleaned up while its index job runs leaves nothing failed or waiting", async () => {
+test("a file deleted and cleaned up while its index job runs leaves nothing failed or waiting", once(60), async () => {
   const [first, second] = workers
   if (first === undefined || second === undefined) throw new Error("two workers are needed")
   await write("india", 1)
@@ -196,4 +201,15 @@ test("a file deleted and cleaned up while its index job runs leaves nothing fail
   const jobs = await api.admin.query("SELECT stage, status, error FROM jobs WHERE status <> 'done' ORDER BY stage")
   expect(jobs.rows).toEqual([])
   await expectCurrent(["india"], new Map())
-}, 60_000)
+})
+
+test("a file that still exists but lost its text fails as before", once(60), async () => {
+  const [worker] = workers
+  if (worker === undefined) throw new Error("a worker is needed")
+  await write("juliet", 1)
+  await processOneJob(worker.engine)
+  await api.admin.query("DELETE FROM documents")
+  await processUntilIdle(worker.engine)
+  const jobs = await api.admin.query("SELECT stage, status, attempts, error FROM jobs WHERE status <> 'done'")
+  expect(jobs.rows).toEqual([{ stage: "index", status: "queued", attempts: 1, error: expect.stringContaining("document missing for version") as string }])
+})
