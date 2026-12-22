@@ -58,6 +58,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- `mirabase-llamaindex` now provides `mirabase_tools` for agents to search, answer with citations, read, write and list files.
 - `@mirabase/migrate`: the `graphiti` source also reads the Graphiti REST server's responses (`{ facts }` from
   `POST /search` or `/get-memory`, the episode list from `GET /episodes/{group_id}`), not only a Cypher dump of the
   graph. A facts file saved as `<group_id>.json` files its facts under that group (they name none), or `--owner
@@ -66,6 +67,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
 - MCP: a Gemini CLI host guide and copy-paste `settings.json` under `integrations/mcp/hosts/gemini-cli/`.
+- Docs: a page for each agent on your computer (Claude Code, Codex, Cursor, VS Code, Windsurf, Claude Desktop, Gemini CLI and DeepSeek Harness, under `docs/integrations/`), and a [comparison](docs/comparison.md) of open-source memory and context systems.
 - MCP: a goose host guide and copy-paste `config.yaml` under `integrations/mcp/hosts/goose/`.
 - `@mirabase/migrate`: `markdown` source (also accepted as `obsidian`) for Markdown folders and Obsidian vaults
   (`npx @mirabase/migrate markdown <folder>`), with automatic detection of `.obsidian/` vaults and Markdown folders with
@@ -97,9 +99,20 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate` recognises a Claude Code project folder (one with a `CLAUDE.md`, `CLAUDE.local.md`,
   `.claude/CLAUDE.md` or a rule in `.claude/rules/` at its root) without being told the source.
 - `@mirabase/vercel-ai`: `examples/answer-with-citations.ts` answers with `generateText` and `streamText` through `mirabaseAnswerModel`, with no model key, and prints each cited path; without an answer model it says `answer_not_configured` and how to connect one.
+- Console: in an empty Space the Overview opens with one block to start from. Write a memory or upload files there, ask
+  about them, and get an answer with its source; or copy one prompt that connects an agent and carries an API key made
+  for that agent alone, limited to the Space. It shows how far processing is and says when the agent has connected.
+- Console: the Overview lists what happened since your last visit: the agents that worked, with their requests and
+  writes, and the files and memories that were added. The time of the last visit is kept in the browser.
+- Console: an upload that meets the request rate limit (429 `rate_limited`) waits as long as the engine asks and goes on,
+  up to five times per file, instead of failing.
 
 ### Changed
 
+- Queue: a worker claims only jobs of the stages it knows. During a rolling upgrade, and after a rollback, the jobs of a
+  stage that a newer release added wait for a newer worker. If a worker dies with such a job and no newer one takes it
+  back within five minutes, it returns to the queue. Before, an older worker claimed such a job, could not read it, and
+  failed on it again at every claim, which filled the log and slowed down the rest of its queue.
 - The npm and PyPI pages of every package open with what Mirabase is, what the package adds, where to get an API key or
   run your own engine, and links to the website, the documentation, the console and use cases, and
   most of them to an example. The
@@ -131,6 +144,15 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
   version on Docker Hub.
+- Console: every page of an empty Space (Knowledge, Memory, Context, Tasks, Request logs) names the same next step, "Add
+  content", which opens the block on the Overview. Files has its upload bar.
+- Console: the connect flow with every client is no longer on the Overview of an empty Space, which offers the one-prompt
+  setup instead. It stays on Connected agents and Quickstart, and `/?start=<client>` still opens it on the Overview.
+- Console: Recent activity lists what agents and other API clients did, from the request log, named by the agent. It
+  listed audit events, most of them the console's own page views. Requests that came through the CLI are left out: the
+  console `mirabase web` serves sends its own that way.
+- Console, on a phone: a page's button (Refresh, New key, New Space) is on the title's row when it fits there. It took a
+  row of its own under the description.
 
 ### Fixed
 
@@ -186,6 +208,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   cycling back to the starting cursor stops with `pagination_cursor_repeated` instead of fetching that page twice.
 - Go SDK: the list of date-time request fields now matches the specification and the TypeScript and Python SDKs (no
   change to requests sent today).
+- `@mirabase/migrate`: MemOS general-backend `{ id, vector, payload }` rows without a `memory_type` now become `decision` memories unless `preference_type`/`preference` is set or the row came from a preference collection, deleted rows are counted separately from archived rows (`deleted`), and a plan note reports when `vector`, `embedding`, `history` or `sources` fields were left behind.
 - Go SDK: a base URL whose host is a link-local IPv6 address with a zone ID, such as `http://[fe80::1%25en0]`, is
   refused like the same address without the zone, as the Python and TypeScript SDKs already do.
 - Go SDK: `Space` reads `extraction` and `require_if_match_for_agents`, so a value set with `Spaces.Update` can be read back from `Update` and `Get`.
@@ -198,6 +221,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   no longer also counted as kept. `undoPlan()` now returns each memory and Entry once and counts `preexisting` per
   memory, not per record; a caller that carries out the plan itself should mark as undone every record that names the
   same id, as `undoImport()` does.
+- `@mirabase/migrate`: changed items include the previous recorded content digest in their Idempotency-Key, so an
+  import, edit and revert within the server's 24-hour window no longer replays the original import response.
 - TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
   send the refreshed `required_headers` when re-signing an expired part URL after HTTP 403.
 - TypeScript SDK: `verifyWebhookSignature` now rejects more than one `t=`, trailing data after a timestamp or
@@ -258,9 +283,23 @@ Template for each release. Keep the headings in this order and leave out the emp
   in an empty `(request )`. The CLI trims white space around `MIRABASE_API_KEY` and `MIRABASE_API_URL`, as the Go SDK
   does, so a key or address pasted with a trailing line break works, `drain` included.
 - CLI: `mirabase branch` now reports an unknown subcommand before checking required Space configuration, instead of misleadingly reporting that `--space` is required.
+- Context Compiler now separates Chinese sentences that follow one another without a space when it selects a pointer and
+  marks an older value with `newer_source`. An unrelated number in the preceding sentence could hide a change. When the
+  selected sentence states no value, the sentences after it up to the first value are included, or else those before it
+  back to the nearest value, within the pointer's 160 characters. Dates such as `2026年11月21日` and `11月21日` no longer
+  count as values.
 - Helm chart CI: the guard script (`deploy/helm/mirabase/ci/guards.sh`) now checks that the chart refuses
   `MIRABASE_DEVELOPER_BOOTSTRAP_DATABASE_URL` in `secret.values`, not only `MIRABASE_MIGRATION_DATABASE_URL`, so
   dropping either refusal fails CI. The chart itself is unchanged.
+- Console: a memory written as one is no longer counted as a file on the Overview and Files pages, once the file list is
+  loaded in full.
+- Console: a memory cited by an answer on the Overview opens on the Memory page; its link led to Files.
+- Console: the Overview of an empty Space no longer explains "From files to context", a section that appears with the first
+  content. The explanation appears with it.
+- Console: the sentence under "Try saying" in an empty Space is about the agent ("The agent looks it up in Mirabase
+  first"). It was the agent's own line, "I'll look it up first".
+- Console, on a phone: a memory cited by its own text and a long suggested question wrap instead of making the page wider
+  than the screen, and the next step of an empty page is under its text, which had half a line beside it.
 
 ### Security
 
