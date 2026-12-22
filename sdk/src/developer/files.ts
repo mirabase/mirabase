@@ -1,5 +1,6 @@
 import { type ClientContext, type SpaceOption, spaceOf } from "./context.js";
 import { defined, requestOptions } from "./context.js";
+import { MirabaseConfigError } from "./errors.js";
 import type {
   BranchFileDeletion,
   ContentUrl,
@@ -58,6 +59,16 @@ export interface FileWriteOptions extends SpaceOption, BranchOption {
    */
   readonly sessionId?: string;
   /**
+   * Why the file changed, 1 to 120 characters, stored as the version's message. Main only. Not with a file large
+   * enough to go through uploads.
+   */
+  readonly message?: string;
+  /**
+   * The version this write was based on, recorded with the write. It is not enforced: the reply carries `stale_base`
+   * when the file has moved on. Main only. Not with a file large enough to go through uploads.
+   */
+  readonly baseVersionId?: string;
+  /**
    * When the file's content happened, such as when a recording was captured: a `Date` or an RFC 3339
    * string with an offset. Retrieval's time filter goes by it. Only changes when sent. Main only.
    */
@@ -87,6 +98,17 @@ export interface FileReadOptions extends SpaceOption, BranchOption {
    * file's path at that moment is not on record: read it by Entry id.
    */
   readonly asOf?: string | Date;
+}
+
+/**
+ * A window of a long extracted text, for `view: "text"` only (other views answer 422). A window that does not reach
+ * the end has `content_window.truncated` and a `content_window.next_offset` to pass as the next `offset`.
+ */
+export interface TextWindowOptions {
+  /** Where the window starts: 0, a `content_window.next_offset`, or a heading's offset. */
+  readonly offset?: number;
+  /** How many characters the window holds at most: 1 to 100,000, and 16,000 when only `offset` is given. */
+  readonly maxChars?: number;
 }
 
 export interface FileStat {
@@ -152,8 +174,8 @@ export class FilesResource {
     const input: FileWriteOptions = options ?? {};
     const space_id = await this.context.spaceId(spaceOf(input));
     const {
-      contentType, ifMatch, createOnly, waitSeconds: _wait, branch, mode, sessionId, metadata, memoryExclude,
-      occurredAt: occurred, ...rest
+      contentType, ifMatch, createOnly, waitSeconds: _wait, branch, mode, sessionId, message, baseVersionId, metadata,
+      memoryExclude, occurredAt: occurred, ...rest
     } = input;
     const occurredAt = instantOf(occurred);
     const request = requestOptions(rest);
@@ -167,6 +189,14 @@ export class FilesResource {
     const size = content instanceof Blob ? content.size : undefined;
     const bytes = content instanceof Blob ? undefined : await toBytes(content);
     if ((size ?? bytes?.byteLength ?? 0) > MAX_PUT_BYTES) {
+      // The multipart completion has no query for these, so refuse rather than drop them silently.
+      if (message !== undefined || baseVersionId !== undefined) {
+        throw new MirabaseConfigError(
+          "upload_unsupported_option",
+          "`message` and `baseVersionId` are not sent with a multipart upload (a file over 16 MiB): the completion cannot carry them.",
+          "fix_request",
+        );
+      }
       const source = byteSourceOf(bytes ?? (content as Blob));
       return uploadLargeFile(this.context, space_id, path, source, {
         ...request,
@@ -191,6 +221,8 @@ export class FilesResource {
             branch,
             mode,
             session_id: sessionId,
+            message,
+            base_version_id: baseVersionId,
             occurred_at: occurredAt,
             // The body is the file's bytes, so metadata rides in the query as JSON.
             metadata: metadata === undefined ? undefined : JSON.stringify(metadata),
@@ -217,19 +249,28 @@ export class FilesResource {
   /** On a branch, only text files have this view for a path the branch changed: branches are not parsed. */
   async read(
     path: string,
-    options: FileReadOptions & { readonly view: "text"; readonly branch: string },
+    options: FileReadOptions & TextWindowOptions & { readonly view: "text"; readonly branch: string },
   ): Promise<EntryContent | BranchFileText>;
-  /** Extracted content: text, the first table, or recognized text. */
+  /** Extracted text, or a window of it with `offset` and `maxChars`. */
+  async read(
+    path: string,
+    options: FileReadOptions & TextWindowOptions & { readonly view: "text" },
+  ): Promise<EntryContent>;
+  /** Extracted content: the text, the first table, or recognized text, also for a view held in a variable. */
   async read(
     path: string,
     options: FileReadOptions & { readonly view: "text" | "table" | "recognized" },
   ): Promise<EntryContent>;
   async read(
     path: string,
-    options?: FileReadOptions & { readonly view?: "raw" | "meta" | "text" | "table" | "recognized" },
+    options?: FileReadOptions & TextWindowOptions & { readonly view?: "raw" | "meta" | "text" | "table" | "recognized" },
   ): Promise<FileContent | Entry | EntryContent | BranchFileMeta | BranchFileText> {
-    const { view, version, branch, snapshot, asOf, ...rest } = options ?? {};
-    const response = await this.fetch(path, rest, defined({ view, version, branch, snapshot, as_of: instantOf(asOf) }));
+    const { view, version, branch, snapshot, asOf, offset, maxChars, ...rest } = options ?? {};
+    const response = await this.fetch(
+      path,
+      rest,
+      defined({ view, version, branch, snapshot, as_of: instantOf(asOf), offset, max_chars: maxChars }),
+    );
     if (view === undefined || view === "raw") return new FileContent(await response.bytes(), statOf(response.headers));
     return JSON.parse(new TextDecoder().decode(await response.bytes())) as
       | Entry
@@ -389,19 +430,19 @@ export class FilesResource {
    * Exact-match edits on a UTF-8 text file. A concurrent change to the base is retried once by the
    * service unless `ifMatch` is set.
    */
-  async edit<O extends Omit<FileWriteOptions, "contentType" | "createOnly" | "mode">>(
+  async edit<O extends Omit<FileWriteOptions, "contentType" | "createOnly" | "mode" | "baseVersionId">>(
     path: string,
     edits: FileEdit | readonly FileEdit[],
     options?: O,
   ): Promise<OnBranch<O, FileWrite, BranchFileWrite>> {
     const input: FileWriteOptions = options ?? {};
     const space_id = await this.context.spaceId(spaceOf(input));
-    const { ifMatch, waitSeconds: _wait, branch, sessionId, ...rest } = input;
+    const { ifMatch, waitSeconds: _wait, branch, sessionId, message, ...rest } = input;
     const request = requestOptions(rest);
     return this.context.ops.filesPatch(
       {
         pathParams: { space_id },
-        query: { path, ...defined({ branch, session_id: sessionId }) },
+        query: { path, ...defined({ branch, session_id: sessionId, message }) },
         headers: defined({ "If-Match": ifMatch }),
         body: { edits: Array.isArray(edits) ? [...edits] : [edits as FileEdit] },
       },
