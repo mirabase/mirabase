@@ -67,6 +67,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
 - MCP: a Gemini CLI host guide and copy-paste `settings.json` under `integrations/mcp/hosts/gemini-cli/`.
+- Docs: a page for each agent on your computer (Claude Code, Codex, Cursor, VS Code, Windsurf, Claude Desktop, Gemini CLI and DeepSeek Harness, under `docs/integrations/`), and a [comparison](docs/comparison.md) of open-source memory and context systems.
 - MCP: a goose host guide and copy-paste `config.yaml` under `integrations/mcp/hosts/goose/`.
 - `@mirabase/migrate`: `markdown` source (also accepted as `obsidian`) for Markdown folders and Obsidian vaults
   (`npx @mirabase/migrate markdown <folder>`), with automatic detection of `.obsidian/` vaults and Markdown folders with
@@ -99,9 +100,20 @@ Template for each release. Keep the headings in this order and leave out the emp
   `.claude/CLAUDE.md` or a rule in `.claude/rules/` at its root) without being told the source.
 - `@mirabase/vercel-ai`: `examples/answer-with-citations.ts` answers with `generateText` and `streamText` through `mirabaseAnswerModel`, with no model key, and prints each cited path; without an answer model it says `answer_not_configured` and how to connect one.
 - Example and guide for Open Multi-Agent: `MirabaseStore`, its `MemoryStore` in one file to copy. Agents in several processes share memory, checkpoints and approvals, and a reviewer decides from another process while the run stays up ([guide](docs/integrations/open-multi-agent.md), [example](examples/open-multi-agent/)).
+- Console: in an empty Space the Overview opens with one block to start from. Write a memory or upload files there, ask
+  about them, and get an answer with its source; or copy one prompt that connects an agent and carries an API key made
+  for that agent alone, limited to the Space. It shows how far processing is and says when the agent has connected.
+- Console: the Overview lists what happened since your last visit: the agents that worked, with their requests and
+  writes, and the files and memories that were added. The time of the last visit is kept in the browser.
+- Console: an upload that meets the request rate limit (429 `rate_limited`) waits as long as the engine asks and goes on,
+  up to five times per file, instead of failing.
 
 ### Changed
 
+- Queue: a worker claims only jobs of the stages it knows. During a rolling upgrade, and after a rollback, the jobs of a
+  stage that a newer release added wait for a newer worker. If a worker dies with such a job and no newer one takes it
+  back within five minutes, it returns to the queue. Before, an older worker claimed such a job, could not read it, and
+  failed on it again at every claim, which filled the log and slowed down the rest of its queue.
 - The npm and PyPI pages of every package open with what Mirabase is, what the package adds, where to get an API key or
   run your own engine, and links to the website, the documentation, the console and use cases, and
   most of them to an example. The
@@ -125,6 +137,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
   `AsyncMirabase.space_id()` is now a coroutine: `await mb.space_id()`. Before, it returned the id without `await`.
+- `mirabase-openai-agents` accepts `openai-agents` up to 0.28 (it was below 0.26).
 - `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.
 - The starter demo without a chat model now prints a compact context pack for the edited launch plan, its citation and
   its token count. The setup guide shows how a new client can check that version with read-only access to the demo
@@ -133,9 +146,20 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
   version on Docker Hub.
+- Console: every page of an empty Space (Knowledge, Memory, Context, Tasks, Request logs) names the same next step, "Add
+  content", which opens the block on the Overview. Files has its upload bar.
+- Console: the connect flow with every client is no longer on the Overview of an empty Space, which offers the one-prompt
+  setup instead. It stays on Connected agents and Quickstart, and `/?start=<client>` still opens it on the Overview.
+- Console: Recent activity lists what agents and other API clients did, from the request log, named by the agent. It
+  listed audit events, most of them the console's own page views. Requests that came through the CLI are left out: the
+  console `mirabase web` serves sends its own that way.
+- Console, on a phone: a page's button (Refresh, New key, New Space) is on the title's row when it fits there. It took a
+  row of its own under the description.
 
 ### Fixed
 
+- A file deleted right after it was written no longer leaves a failed `index` job. The job, claimed before the delete, found
+  the text already cleared, was tried three times and ended as failed, which counted as a processing failure.
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
@@ -271,6 +295,15 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Helm chart CI: the guard script (`deploy/helm/mirabase/ci/guards.sh`) now checks that the chart refuses
   `MIRABASE_DEVELOPER_BOOTSTRAP_DATABASE_URL` in `secret.values`, not only `MIRABASE_MIGRATION_DATABASE_URL`, so
   dropping either refusal fails CI. The chart itself is unchanged.
+- Console: a memory written as one is no longer counted as a file on the Overview and Files pages, once the file list is
+  loaded in full.
+- Console: a memory cited by an answer on the Overview opens on the Memory page; its link led to Files.
+- Console: the Overview of an empty Space no longer explains "From files to context", a section that appears with the first
+  content. The explanation appears with it.
+- Console: the sentence under "Try saying" in an empty Space is about the agent ("The agent looks it up in Mirabase
+  first"). It was the agent's own line, "I'll look it up first".
+- Console, on a phone: a memory cited by its own text and a long suggested question wrap instead of making the page wider
+  than the screen, and the next step of an empty page is under its text, which had half a line beside it.
 
 ### Security
 
@@ -321,6 +354,12 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The arm64 images install busybox, busybox-binsh and ssl_client 1.37.0-r34, sqlite-libs 3.54.1-r1 and cups-libs
   2.4.21-r0, now that Alpine v3.23 publishes them for aarch64, and the temporary arm64 scan exception for their older
   revisions is removed: both platforms are scanned with no exception.
+- Engine: `hono` is 4.13.28. It fixes GHSA-mw99-gmf7-9h45: a `HEAD` request on a signed download from the local object
+  store now closes the file it opened; before, each one on a file of 64 KiB or more left it open until the engine
+  stopped. It also fixes GHSA-4g8q-x826-x59j, which did not affect the engine: no route has the shape it needs.
+- Engine: `@hono/node-server` is 2.1.13. It fixes GHSA-9p9w-j23h-x3px: a request with a crafted `Host` header could be
+  answered by another route than the one in its request line, which gets around a reverse proxy that allows or blocks
+  by path. Such a request now gets a 400.
 
 ## [0.11.8] - 2026-12-19
 
