@@ -5,7 +5,7 @@
  * `access-api.ts` and an agent's details in `pages/AgentKeys.tsx`.
  *
  * An agent is an Agent principal (`kind: "agent"`). It has no name of its own, so it carries the name of its newest
- * key that is not revoked. What it reaches is decided in three places, and the page shows all three as one answer:
+ * key that still works. What it reaches is decided in three places, and the page shows all three as one answer:
  *
  * - the principal's capabilities: the ceiling of every key it has;
  * - its Space memberships: role (`viewer`, `editor`) and write mode (`direct`, or `proposal` when writes wait for review);
@@ -154,7 +154,8 @@ export type Agent = {
   readonly writes: boolean
   /** Do all its writes wait for review (every Space it can write to is in write mode `proposal`)? */
   readonly review: boolean
-  readonly status: "active" | "revoked"
+  /** `expired`: no key works any more, and at least one ran out rather than being revoked. */
+  readonly status: "active" | "revoked" | "expired"
   /** The client named by the newest request of any of its keys; absent until a key is used. */
   readonly client?: { readonly label: string; readonly version?: string }
   readonly last_used_at?: string
@@ -214,10 +215,22 @@ function lastUsedOf(keys: readonly AgentKey[]): string | undefined {
   return keys.flatMap((key) => key.last_used_at ?? []).toSorted().at(-1)
 }
 
+/** Active while one of the keys works; with none, expired when one ran out without being revoked. */
+function statusOf(keys: readonly Pick<AgentKey, "revoked_at" | "expires_at">[]): Agent["status"] {
+  if (keys.some((key) => isLive(key))) return "active"
+  return keys.some((key) => key.revoked_at === undefined) ? "expired" : "revoked"
+}
+
 const canWrite = (capabilities: readonly Capability[]) => capabilities.includes("knowledge:write")
 /** Capabilities that change something without a Space membership in write mode: Spaces, memberships, memories. */
 const changesOtherwise = (capabilities: readonly Capability[]) =>
   WRITE_CAPABILITIES.some((capability) => capability !== "knowledge:write" && capabilities.includes(capability))
+/**
+ * Capabilities whose changes nobody reviews. `memory:candidate` is not one: a proposed memory waits until someone
+ * confirms it, and "Writes need review" of the connect form grants it.
+ */
+const changesUnreviewed = (capabilities: readonly Capability[]) =>
+  capabilities.includes("knowledge:manage") || capabilities.includes("memory:confirm")
 
 /** The Spaces of one agent: memberships cut down to what its live keys allow, with the disagreements marked. */
 function spacesOf(
@@ -253,24 +266,23 @@ function agentOfPrincipal(principal: Principal, input: AgentsInput): Agent | und
   const all = input.keys.filter((key) => key.principal_id === principal.id && key.prefix.startsWith(STATIC_KEY_PREFIX))
     .toSorted(newestFirst).map((key) => keyOf(key, principal.capabilities))
   if (input.issuedBy !== undefined && !all.some((key) => key.created_by === input.issuedBy)) return undefined
-  const live = all.filter((key) => key.revoked_at === undefined)
+  const live = all.filter((key) => isLive(key))
   const spaces = spacesOf(principal, live, input)
   // A principal with no key and no membership is what a failed "connect" leaves behind: nothing can act as it.
   if (all.length === 0 && (spaces === "all" || spaces.length === 0)) return undefined
   const reached = spaces === "all" ? [] : spaces.filter((space) => space.issue === undefined && space.role !== undefined)
   const writable = reached.filter((space) => space.role !== "viewer")
   const writesFiles = live.some((key) => canWrite(key.capabilities)) && (spaces === "all" || writable.length > 0)
-  const otherwise = live.some((key) => changesOtherwise(key.capabilities))
-  const writes = writesFiles || otherwise
+  const writes = writesFiles || live.some((key) => changesOtherwise(key.capabilities))
   const client = clientOf(all, input.lastRequests)
   const lastUsed = lastUsedOf(all)
   return {
     id: principal.id, principal_id: principal.id, manageable: true,
     name: live[0]?.name ?? all[0]?.name ?? principal.id,
     capabilities: principal.capabilities, keys: all, spaces, writes,
-    // Review covers file writes only; an agent that can also manage Spaces or confirm memories is not "under review".
-    review: writesFiles && !otherwise && spaces !== "all" && writable.every((space) => space.role === "owner" ? false : space.write_mode === "proposal"),
-    status: live.length > 0 ? "active" : "revoked",
+    // An agent that can also manage Spaces or confirm memories is not "under review": nobody reviews those changes.
+    review: writesFiles && !live.some((key) => changesUnreviewed(key.capabilities)) && spaces !== "all" && writable.every((space) => space.role === "owner" ? false : space.write_mode === "proposal"),
+    status: statusOf(all),
     ...(client === undefined ? {} : { client }),
     ...(lastUsed === undefined ? {} : { last_used_at: lastUsed }),
     created_at: principal.created_at,
@@ -295,14 +307,17 @@ function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRequest):
   const client = clientOf([view], personal === undefined ? input.lastRequests : new Map([[key.id, personal]]))
   const lastUsed = personal === undefined ? key.last_used_at : personal.created_at
   const writable = spaces === "all" ? [] : spaces.filter((space) => space.role !== "viewer")
+  const live = isLive(key)
+  const writesFiles = live && canWrite(view.capabilities) && (spaces === "all" || writable.length > 0)
   return {
     id: `key:${key.id}`, principal_id: key.principal_id, manageable: false,
     ...(personal === undefined ? {} : { personal: true as const }),
     name: key.name, capabilities: [], keys: [view], spaces,
-    writes: key.revoked_at === undefined
-      && ((canWrite(view.capabilities) && (spaces === "all" || writable.length > 0)) || changesOtherwise(view.capabilities)),
-    review: false,
-    status: key.revoked_at === undefined ? "active" : "revoked",
+    writes: writesFiles || (live && changesOtherwise(view.capabilities)),
+    // Only where every Space it can write to is known to take proposals: an unread membership is not called reviewed.
+    review: writesFiles && !changesUnreviewed(view.capabilities) && spaces !== "all"
+      && writable.every((space) => space.role === "editor" && space.write_mode === "proposal"),
+    status: statusOf([key]),
     ...(client === undefined ? {} : { client }),
     ...(lastUsed === undefined ? {} : { last_used_at: lastUsed }),
     created_at: key.created_at,
@@ -338,7 +353,7 @@ export function buildAgents(input: AgentsInput): readonly Agent[] {
       return request === undefined ? [] : [agentOfKey(key, input, request)]
     }),
   ]
-  return agents.toSorted((a, b) => (a.status === b.status ? newestFirst(a, b) : a.status === "active" ? -1 : 1))
+  return agents.toSorted((a, b) => Number(b.status === "active") - Number(a.status === "active") || newestFirst(a, b))
 }
 
 /** A person's working key that is not listed as an agent, and what is known about it. */
@@ -508,7 +523,7 @@ export function allowWritesPlan(agent: Agent, grantable: readonly Capability[]):
 export function needsWriteKey(agent: Agent): boolean {
   if (!agent.manageable || agent.status !== "active" || !canWrite(agent.capabilities)) return false
   if (memberships(agent).every((space) => space.role !== "editor")) return false
-  return agent.keys.filter((key) => key.revoked_at === undefined).every((key) => !canWrite(key.capabilities))
+  return agent.keys.filter((key) => isLive(key)).every((key) => !canWrite(key.capabilities))
 }
 
 /** Whether `allowWritesPlan` would change anything: a viewer membership to raise, or file writes to grant. */
@@ -538,7 +553,7 @@ export function removeSpaceStep(agent: Agent, spaceId: string): AgentStep {
 
 /** Whether the agent's live keys list their Spaces, so a Space added to the agent is not reached until a key allows it. */
 export function keysLimitSpaces(agent: Agent): boolean {
-  const live = agent.keys.filter((key) => key.revoked_at === undefined)
+  const live = agent.keys.filter((key) => isLive(key))
   return live.length > 0 && live.every((key) => key.allowed_space_ids !== undefined)
 }
 
@@ -560,7 +575,7 @@ export function keysLimitSpaces(agent: Agent): boolean {
  * left the form says so instead of offering an empty list.
  */
 export function newKeyBase(agent: Agent, writes: boolean): ApiKey | undefined {
-  const live = agent.keys.find((key) => key.revoked_at === undefined)
+  const live = agent.keys.find((key) => isLive(key))
   if (live === undefined || agent.spaces === "all") return undefined
   const member = agent.spaces.filter((space) => space.role !== undefined).map((space) => space.id)
   const added = writes ? ALLOW_WRITE_CAPABILITIES.filter((capability) => agent.capabilities.includes(capability) && !live.capabilities.includes(capability)) : []
@@ -737,7 +752,7 @@ export function groupBoxes<T extends { readonly id: string }>(
 export type AgentKind = "oauth" | "key"
 
 /** What an agent may do right now, in one word for the diagram, the table and the details. */
-export type AgentAccess = "read_write" | "review" | "read_only" | "revoked"
+export type AgentAccess = "read_write" | "review" | "read_only" | "revoked" | "expired"
 
 /**
  * One connected agent on the Connected agents page: an MCP sign-in connection or an agent that uses API keys, in one
@@ -760,7 +775,8 @@ export type ConnectedAgent = {
   readonly principal_id: string
   /** Who connected it: the person who signed in (MCP), or who issued its newest key. */
   readonly connected_by: string
-  readonly status: "active" | "revoked"
+  /** `expired`: an API key agent whose key ran out. */
+  readonly status: "active" | "revoked" | "expired"
   readonly access: AgentAccess
   /** Why an active MCP connection is read-only. */
   readonly reason?: ReadOnlyReason
@@ -768,7 +784,8 @@ export type ConnectedAgent = {
   readonly reach: "all" | readonly string[]
   readonly created_at: string
   readonly last_used_at?: string
-  readonly revoked_at?: string
+  /** When it lost its access: revoked, or its key ran out. */
+  readonly ended_at?: string
   readonly twin: boolean
   readonly older: boolean
   /** Whether the name was confirmed (MCP connections only; an agent with a key is named by whoever issued the key). */
@@ -809,7 +826,7 @@ export function agentOfConnection(connection: McpConnection, context: Connection
     status: connection.status, access: accessWord(access.state), ...(access.reason === undefined ? {} : { reason: access.reason }),
     spaces, reach, created_at: connection.created_at,
     ...(connection.last_used_at === undefined ? {} : { last_used_at: connection.last_used_at }),
-    ...(connection.revoked_at === undefined ? {} : { revoked_at: connection.revoked_at }),
+    ...(connection.revoked_at === undefined ? {} : { ended_at: connection.revoked_at }),
     twin: false, older: context.older?.has(connection.id) === true, verified: connection.client.verified,
   }
 }
@@ -819,24 +836,27 @@ export function agentOfConnection(connection: McpConnection, context: Connection
  * membership is not reached and shows only in its details). Where the members of the Spaces were read and the agent
  * holds no Space limit but is no tenant admin (`spaces` is then a list) nothing changes; for a person's key, and where
  * principals could not be read, a key without a Space limit reaches the Spaces its principal is a member of (`members`).
+ * Such a key of the signed-in person (`self`) reaches every Space the page lists, as that person's own MCP connection
+ * for all Spaces does (`agentOfConnection`), and is joined once, to "All Spaces".
  */
-export function agentOfKeyAgent(agent: Agent, members?: ReadonlyMap<string, readonly SpaceMember[]>): ConnectedAgent {
+export function agentOfKeyAgent(agent: Agent, members?: ReadonlyMap<string, readonly SpaceMember[]>, self?: string): ConnectedAgent {
   const spaces: "all" | readonly string[] = agent.spaces === "all"
     ? "all"
     : agent.spaces.filter((space) => space.issue === undefined).map((space) => space.id)
-  const memberOf = spaces === "all" && !agent.manageable && members !== undefined && members.size > 0
+  const memberOf = spaces === "all" && !agent.manageable && agent.principal_id !== self && members !== undefined && members.size > 0
     ? [...members].filter(([, list]) => list.some((member) => member.principal_id === agent.principal_id)).map(([id]) => id)
     : undefined
-  const revokedAt = agent.status === "revoked" ? agent.keys.flatMap((key) => key.revoked_at ?? []).toSorted().at(-1) : undefined
+  const endedAt = agent.status === "active" ? undefined
+    : agent.keys.flatMap((key) => (agent.status === "revoked" ? key.revoked_at : key.revoked_at === undefined ? key.expires_at : undefined) ?? []).toSorted().at(-1)
   return {
     id: keyAgentId(agent), kind: "key", name: agent.name,
     ...(agent.personal === true && agent.client !== undefined ? { client: agent.client.label } : {}),
     principal_id: agent.principal_id,
     connected_by: (agent.keys.find((key) => key.revoked_at === undefined) ?? agent.keys[0])?.created_by ?? "", status: agent.status,
-    access: agent.status !== "active" ? "revoked" : !agent.writes ? "read_only" : agent.review ? "review" : "read_write",
+    access: agent.status !== "active" ? agent.status : !agent.writes ? "read_only" : agent.review ? "review" : "read_write",
     spaces, reach: memberOf === undefined || memberOf.length === 0 ? spaces : memberOf, created_at: agent.created_at,
     ...(agent.last_used_at === undefined ? {} : { last_used_at: agent.last_used_at }),
-    ...(revokedAt === undefined ? {} : { revoked_at: revokedAt }),
+    ...(endedAt === undefined ? {} : { ended_at: endedAt }),
     twin: false, older: false,
   }
 }
@@ -844,7 +864,7 @@ export function agentOfKeyAgent(agent: Agent, members?: ReadonlyMap<string, read
 /**
  * Marks the active agents whose name another active agent shares (`twin`), ignoring case: two "Cursor" connections
  * are told apart by the date each connected. Active agents come first, the one used most recently first (never used:
- * newest first), then revoked ones, most recently revoked first.
+ * newest first), then revoked and expired ones, the one that ended most recently first.
  */
 export function finishAgents(agents: readonly ConnectedAgent[]): readonly ConnectedAgent[] {
   const counts = new Map<string, number>()
@@ -856,8 +876,8 @@ export function finishAgents(agents: readonly ConnectedAgent[]): readonly Connec
   return agents
     .map((agent) => (agent.status === "active" && (counts.get(agent.name.toLowerCase()) ?? 0) > 1 ? { ...agent, twin: true } : agent))
     .toSorted((a, b) => {
-      if (a.status !== b.status) return a.status === "active" ? -1 : 1
-      if (a.status !== "active") return (b.revoked_at ?? "").localeCompare(a.revoked_at ?? "") || b.created_at.localeCompare(a.created_at)
+      if ((a.status === "active") !== (b.status === "active")) return a.status === "active" ? -1 : 1
+      if (a.status !== "active") return (b.ended_at ?? "").localeCompare(a.ended_at ?? "") || b.created_at.localeCompare(a.created_at)
       return (b.last_used_at ?? "").localeCompare(a.last_used_at ?? "") || b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)
     })
 }

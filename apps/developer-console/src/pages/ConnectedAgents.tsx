@@ -25,7 +25,7 @@ import { clientLabel, KeyAgentDetail, peopleOf } from "./AgentKeys.tsx"
  *   joined once, to "All Spaces". Two agents of one name carry the date each connected.
  * - The table: the active agents by Space, each with how it signs in, its access and why it is read-only, and when it
  *   was last used ("Not used yet" when never, not the date it connected).
- * - Revoked agents are behind one link, in a table of their own.
+ * - Revoked agents, and those whose key expired, are behind one link, in a table of their own.
  * - Selecting an agent opens its details under the table: an MCP connection's (`ConnectionDetail`) or an API key
  *   agent's (`KeyAgentDetail`, `AgentKeys.tsx`), with the actions each allows; every action asks for confirmation.
  * - A person's own API key that an agent uses is an agent of the list, with the agent's name after the key's. The
@@ -162,6 +162,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
   })
   const chosen = agents.find((agent) => agent.id === selected)
   const { groups, empty } = groupBySpace(agents, data.spaces)
+  const everySpace = groups.find((group) => group.kind === "all")?.agents.length ?? 0
   const summary = writeSummary(agents)
   const mcp = data.mcp.state === "read" ? data.mcp : undefined
   const writesEnabled = mcp?.settings.mcp_writes_enabled !== false
@@ -186,7 +187,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
     if (keyAgent === undefined || keysRead === undefined) return null
     return (
       <KeyAgentDetail
-        key={agent.id} api={api} agent={keyAgent} title={agent.name} spaces={data.spaces} members={keysRead.members} grantable={grantable}
+        key={agent.id} api={api} agent={keyAgent} title={agent.name} reach={agent.reach === "all" ? undefined : agent.reach.map(spaceName)} spaces={data.spaces} members={keysRead.members} grantable={grantable}
         onChanged={load} onClose={() => { select(undefined) }}
       />
     )
@@ -198,6 +199,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
         <span className="ag-name-cell" title={agent.name}>{agent.name}</span>
         {agent.client !== undefined && <span className="muted small"> · {agentClient(agent)}</span>}
         {agent.twin && <span className="muted small ag-twin"> · {t("agents.connectedOn", { date: formatShortDate(agent.created_at, language) })}</span>}
+        {agent.status === "expired" && <span className="badge badge-revoked">{accessLabel(agent)}</span>}
         {agent.older && <span className="badge">{t("connections.older")}</span>}
       </td>
       <td className="small" data-label={t("agents.signIn")}>{kindLabel(agent)}</td>
@@ -270,7 +272,11 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
                 <tr className="ag-group">
                   <th scope="rowgroup" colSpan={showPerson ? 5 : 4}>
                     {group.kind === "all" ? t("connections.allSpacesNew") : group.kind === "none" ? t("agentKeys.noSpaces") : spaceName(group.id)}
-                    <span className="muted"> · {t("connections.spaceAgents", { count: group.agents.length })}</span>
+                    <span className="muted">
+                      {" · "}{t("connections.spaceAgents", { count: group.agents.length })}
+                      {/* The diagram counts the agents granted all Spaces in every Space: said here, so the two agree. */}
+                      {group.kind === "space" && everySpace > 0 && ` · ${t("agents.moreAllSpaces", { count: everySpace })}`}
+                    </span>
                   </th>
                 </tr>
                 {group.agents.map((agent) => row(agent, `${group.id}:${agent.id}`, (
@@ -310,14 +316,14 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
                     <th>{t("connections.app")}</th>
                     <th>{t("agents.signIn")}</th>
                     <th>{t("connections.connected")}</th>
-                    <th>{t("connections.revokedAt")}</th>
+                    <th>{t("agents.endedAt")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {revoked.map((agent) => row(agent, agent.id, (
                     <>
                       <td className="small nowrap" data-label={t("connections.connected")}><Time value={agent.created_at} /></td>
-                      <td className="small nowrap" data-label={t("connections.revokedAt")}>{agent.revoked_at === undefined ? "–" : <Time value={agent.revoked_at} />}</td>
+                      <td className="small nowrap" data-label={t("agents.endedAt")}>{agent.ended_at === undefined ? "–" : <Time value={agent.ended_at} />}</td>
                     </>
                   )))}
                 </tbody>
@@ -391,6 +397,7 @@ const ACCESS_LABEL: Readonly<Record<AgentAccess, MessageKey>> = {
   review: "agentKeys.reviewLong",
   read_only: "connections.readOnlyShort",
   revoked: "connections.revoked",
+  expired: "agents.keyExpired",
 }
 
 /** The same, short, for the line under an agent's name in the diagram. */
@@ -479,7 +486,7 @@ function buildView(data: Loaded, session: Pick<Session, "principal_id" | "role">
   }
   const agents = finishAgents([
     ...connections.map((connection) => agentOfConnection(connection, context)),
-    ...keyAgents.map((agent) => ({ ...agentOfKeyAgent(agent, read?.principals === undefined || agent.personal === true ? read?.members : undefined), name: keyAgentName(agent.name, language) })),
+    ...keyAgents.map((agent) => ({ ...agentOfKeyAgent(agent, read?.principals === undefined || agent.personal === true ? read?.members : undefined, session.principal_id), name: keyAgentName(agent.name, language) })),
   ])
   return {
     agents,

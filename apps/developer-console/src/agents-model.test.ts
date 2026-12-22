@@ -527,7 +527,7 @@ test("finishAgents: two active agents of one name are twins, whatever the case; 
     agent("mcp:old", { created_at: "2026-12-11T00:00:00Z", last_used_at: "2026-12-11T10:00:00Z" }),
     agent("mcp:new", { name: "cursor", created_at: "2026-12-16T00:00:00Z" }),
     agent("key:x", { kind: "key", name: "Claude Code", last_used_at: "2026-12-17T00:00:00Z" }),
-    agent("mcp:gone", { status: "revoked", access: "revoked", revoked_at: "2026-12-10T00:00:00Z" }),
+    agent("mcp:gone", { status: "revoked", access: "revoked", ended_at: "2026-12-10T00:00:00Z" }),
   ])
   assert.deepEqual(out.map((item) => item.id), ["key:x", "mcp:old", "mcp:new", "mcp:gone"])
   assert.deepEqual(out.map((item) => item.twin), [false, true, true, false], "a revoked agent of the same name does not make a twin")
@@ -562,4 +562,70 @@ test("a key Connect an agent issued is shown by its client's name; any other key
   assert.equal(keyAgentName("Agent · claude-code · 2026-12-18 (2)", "en"), "Claude Code (2)")
   assert.equal(keyAgentName("Agent · unknown-tool · 2026-12-18", "en"), "Agent · unknown-tool · 2026-12-18")
   assert.equal(keyAgentName("coder", "zh"), "coder")
+})
+
+/** An agent key of the hosted "Connect an agent" (`POST /v2/agent-keys`), read by a console session: no principals. */
+function hostedAgent(input: {
+  readonly capabilities: AccessKey["capabilities"]
+  readonly spaces?: readonly string[]
+  readonly members: Readonly<Record<string, SpaceMember["write_mode"] | "viewer" | "owner">>
+}): ConnectedAgent {
+  const members = new Map<string, readonly SpaceMember[]>(Object.entries(input.members).map(([id, how]) => [id, [
+    how === "viewer" || how === "owner" ? { principal_id: "prn_x", role: how, write_mode: "proposal" } : { principal_id: "prn_x", role: "editor", write_mode: how },
+  ]]))
+  const [built] = buildAgents({
+    principals: undefined, spaces: SPACES, members, lastRequests: new Map(), people: new Set(["prn_owner"]),
+    keys: [key("key_x", "prn_x", { capabilities: input.capabilities, ...(input.spaces === undefined ? {} : { allowed_space_ids: input.spaces }) })],
+  })
+  return agentOfKeyAgent(built!, members, "prn_owner")
+}
+
+test("where principals cannot be read, an agent whose every write is a proposal is under review; any direct change ends that", () => {
+  // What the connect form's "Writes need review" grants: memory:candidate too, since a proposed memory waits as well.
+  const granted = ["knowledge:read", "knowledge:write", "memory:candidate"] as const
+  const two = ["col_a", "col_b"]
+  assert.equal(hostedAgent({ capabilities: granted, spaces: ["col_a"], members: { col_a: "proposal" } }).access, "review")
+  assert.equal(hostedAgent({ capabilities: granted, spaces: two, members: { col_a: "proposal", col_b: "viewer" } }).access, "review")
+  assert.equal(hostedAgent({ capabilities: granted, spaces: two, members: { col_a: "proposal", col_b: "direct" } }).access, "read_write")
+  assert.equal(hostedAgent({ capabilities: granted, spaces: two, members: { col_a: "proposal", col_b: "owner" } }).access, "read_write")
+  assert.equal(hostedAgent({ capabilities: granted, spaces: two, members: { col_a: "proposal" } }).access, "read_write", "an unread membership is not called reviewed")
+  assert.equal(hostedAgent({ capabilities: granted, members: { col_a: "proposal" } }).access, "read_write", "no list of Spaces")
+  assert.equal(hostedAgent({ capabilities: [...granted, "memory:confirm"], spaces: ["col_a"], members: { col_a: "proposal" } }).access, "read_write")
+  assert.equal(hostedAgent({ capabilities: ["knowledge:read"], spaces: ["col_a"], members: { col_a: "proposal" } }).access, "read_only")
+})
+
+test("where principals are read, an agent that proposes files and memories is under review too", () => {
+  const capabilities = ["knowledge:read", "knowledge:write", "memory:candidate"] as const
+  const input = {
+    principals: [{ ...PRINCIPALS[1]!, capabilities }], spaces: SPACES, lastRequests: new Map(), members: new Map(Object.entries(MEMBERS)),
+    keys: [key("key_r", "prn_a", { capabilities, allowed_space_ids: ["col_a"] })],
+  }
+  assert.equal(buildAgents(input)[0]?.review, true)
+})
+
+test("one's own key without a Space limit reaches All Spaces once; another person's reaches that person's Spaces", () => {
+  const spaces = Array.from({ length: 12 }, (_, index) => space(`col_${String(index)}`, `Space ${String(index)}`))
+  const owner: SpaceMember = { principal_id: "prn_owner", role: "owner", write_mode: "direct" }
+  const members = new Map(spaces.map((item, index) => [item.id, index < 2 ? [owner, { ...owner, principal_id: "prn_chen", role: "editor" as const }] : [owner]]))
+  const request: LastRequest = { created_at: "2026-12-20T08:00:00Z", client: "mcp", client_name: "claude-code" }
+  const agents = buildAgents({
+    principals: undefined, spaces, members, lastRequests: new Map(), people: new Set(["prn_owner", "prn_chen"]),
+    keys: [key("key_own", "prn_owner", {}), key("key_theirs", "prn_chen", {})],
+    agentRequests: new Map([["key_own", request], ["key_theirs", request]]),
+  }).map((item) => agentOfKeyAgent(item, members, "prn_owner"))
+  assert.deepEqual(new Map(agents.map((item) => [item.id, item.reach])), new Map<string, unknown>([["key:key:key_own", "all"], ["key:key:key_theirs", ["col_0", "col_1"]]]))
+  assert.deepEqual(groupBySpace(agents, spaces).groups.map((group) => [group.id, group.agents.length]), [["all", 1], ["col_0", 1], ["col_1", 1]])
+})
+
+test("an agent whose key expired is no active agent, and is not called revoked", () => {
+  const ended = key("key_x", "prn_x", { allowed_space_ids: ["col_a"], expires_at: "2026-01-01T00:00:00Z" })
+  const hosted = { principals: undefined, spaces: SPACES, members: new Map(), lastRequests: new Map(), people: new Set(["prn_owner"]), keys: [ended] }
+  const [one] = finishAgents(buildAgents(hosted).map((item) => agentOfKeyAgent(item)))
+  assert.deepEqual([one?.status, one?.access, one?.ended_at], ["expired", "expired", "2026-01-01T00:00:00Z"])
+  assert.deepEqual(groupBySpace([one!], SPACES).groups, [])
+  const principals = [{ ...PRINCIPALS[1]!, id: "prn_x" }]
+  const status = (keys: readonly AccessKey[]) => buildAgents({ ...hosted, principals, keys })[0]?.status
+  assert.equal(status([ended]), "expired")
+  assert.equal(status([ended, key("key_y", "prn_x", {})]), "active", "another key of the agent still works")
+  assert.equal(status([{ ...ended, revoked_at: "2025-12-31T00:00:00Z" }]), "revoked")
 })

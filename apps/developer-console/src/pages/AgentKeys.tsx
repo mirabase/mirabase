@@ -7,7 +7,8 @@ import {
   removeSpaceStep, reviewPlan, runSteps, type Agent, type AgentSpace, type AgentStep, type StepFailure,
 } from "../agents-model.ts"
 import type { Api, Capability, IssuedKey, Space } from "../api.ts"
-import { AGENT_CLIENT_IDS, connectClient, localText, parseConnectClient } from "../connect-clients.ts"
+import { clientOfName, connectClient, localText } from "../connect-clients.ts"
+import { isLive } from "../key-owners.ts"
 import { lookup, useI18n, type Language, type Translate } from "../i18n.ts"
 import { NextLink } from "../modules/kit/AppLink.tsx"
 import { capabilityNames, ConfirmButton, CopyButton, ErrorNote, errorText, Time } from "../ui.tsx"
@@ -25,11 +26,13 @@ import { KeyForm, ShownKey, TokenReveal } from "./KeyPanels.tsx"
  * only action is to revoke it, and the key itself is managed on the API keys page. An agent that uses a person's own
  * key (`personal`) has no action here at all: the key may serve the person's programs too.
  */
-export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, onChanged, onClose }: {
+export function KeyAgentDetail({ api, agent, title, reach, spaces, members, grantable, onChanged, onClose }: {
   readonly api: Api
   readonly agent: Agent
   /** The name the page shows the agent under (its client's, for a key "Connect an agent" issued); its key keeps its own. */
   readonly title?: string
+  /** The names of the Spaces it reaches where its key has no Space limit but its principal does not reach every Space. */
+  readonly reach?: readonly string[] | undefined
   /** The account's Spaces, for names and for "Add a Space". */
   readonly spaces: readonly Space[]
   /** Spaces whose members were read: a Space beyond them is not offered, the agent may already be a member there. */
@@ -84,7 +87,7 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
   }
   /** Allow writes; when no live key of the agent can write, the engine keeps those keys read-only, so a new key follows. */
   const allowWrites = async () => {
-    const keysRead = agent.keys.filter((key) => key.revoked_at === undefined).every((key) => !key.capabilities.includes("knowledge:write"))
+    const keysRead = agent.keys.filter((key) => isLive(key)).every((key) => !key.capabilities.includes("knowledge:write"))
     if (await run(allowWritesPlan(agent, grantable)) && keysRead) {
       setIssued(undefined)
       setKeyFor({ writes: true })
@@ -98,7 +101,7 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
       <header>
         <h3>
           {title ?? agent.name}
-          {agent.status !== "active" && <span className="badge badge-revoked">{t("agentKeys.disconnected")}</span>}
+          {agent.status !== "active" && <span className="badge badge-revoked">{accessText(agent, t)}</span>}
         </h3>
         <button type="button" className="button button-quiet button-small" onClick={onClose}>{t("common.close")}</button>
       </header>
@@ -106,7 +109,8 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
         <dt>{t("agents.signIn")}</dt>
         <dd>{t("agents.kind.key")}</dd>
         <dt>{t("agentKeys.client")}</dt>
-        <dd>{agent.client === undefined ? t("agentKeys.notUsed") : `${clientLabel(agent.client.label, language)}${agent.client.version === undefined ? "" : ` ${agent.client.version}`}`}</dd>
+        {/* Used, but the request log no longer holds a request of it: the client is not known. */}
+        <dd>{agent.client === undefined ? (agent.last_used_at === undefined ? t("agentKeys.notUsed") : "–") : `${clientLabel(agent.client.label, language)}${agent.client.version === undefined ? "" : ` ${agent.client.version}`}`}</dd>
         <dt>{t("connections.access")}</dt>
         <dd>{accessText(agent, t)}</dd>
         {agent.manageable && (
@@ -117,7 +121,9 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
         )}
         <dt>{t("connections.spaces")}</dt>
         <dd>
-          {agent.spaces === "all" ? t("connections.allSpacesNew") : agent.spaces.length === 0 ? t("agentKeys.noSpaces") : (
+          {agent.spaces === "all" ? (reach === undefined ? t("connections.allSpacesNew") : (
+            <ul className="plain-list">{reach.map((name, index) => <li key={index}>{name}</li>)}</ul>
+          )) : agent.spaces.length === 0 ? t("agentKeys.noSpaces") : (
             <ul className="ak-spaces">
               {agent.spaces.map((space) => (
                 <li key={space.id} data-issue={space.issue}>
@@ -144,7 +150,7 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
             {agent.keys.map((key) => (
               <li key={key.id}>
                 {key.name}
-                {key.revoked_at !== undefined && <span className="badge badge-revoked">{t("connections.revoked")}</span>}
+                {!isLive(key) && <span className="badge badge-revoked">{t(key.revoked_at === undefined ? "keys.expired" : "connections.revoked")}</span>}
                 <span className="muted small">
                   {" · "}{key.allowed_space_ids === undefined ? t("agentKeys.keyAllSpaces") : t("agentKeys.keySpaces", { count: key.allowed_space_ids.length })}
                   {key.metadata_scope === undefined ? "" : ` · ${t("agentKeys.keyScoped", { tags: scopeTags(key.metadata_scope) })}`}
@@ -212,19 +218,20 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
           <div className="row"><button type="button" className="button button-primary" onClick={() => { setIssued(undefined) }}>{t("common.done")}</button></div>
         </TokenReveal>
       )}
-      {agent.status === "active" && agent.personal !== true && (
+      {/* An expired agent can still be revoked: that also removes its memberships. */}
+      {agent.status !== "revoked" && agent.personal !== true && (
         <div className="actions-row">
-          {agent.manageable && (agent.writes
+          {agent.status === "active" && agent.manageable && (agent.writes
             ? <ConfirmButton label={t("connections.makeReadOnly")} confirmLabel={t("agentKeys.readOnlyConfirm")} disabled={busy} onConfirm={() => apply(readOnlyPlan(agent), { stopOnFailure: true })} />
             : canAllowWrites(agent, grantable) && agent.spaces !== "all" && agent.spaces.some((space) => space.role === "viewer" || space.role === "editor")
               && <ConfirmButton label={t("connections.allowWritesOne")} confirmLabel={t("agentKeys.allowWritesConfirm")} disabled={busy} onConfirm={allowWrites} />)}
-          {agent.manageable && agent.writes && agent.spaces !== "all" && (agent.review
+          {agent.status === "active" && agent.manageable && agent.writes && agent.spaces !== "all" && (agent.review
             ? <ConfirmButton label={t("agentKeys.stopReview")} confirmLabel={t("agentKeys.stopReviewConfirm")} disabled={busy} onConfirm={() => apply(reviewPlan(agent, false))} />
             // "Writes need review" only where the edition has Reviews to decide the proposals.
             : edition.hasRoute("/reviews") && <ConfirmButton label={t("agentKeys.requireReview")} confirmLabel={t("agentKeys.requireReviewConfirm")} disabled={busy} onConfirm={() => apply(reviewPlan(agent, true))} />)}
           <ConfirmButton
             label={t("agentKeys.disconnect")} confirmLabel={t("agentKeys.disconnectConfirm")} danger disabled={busy}
-            consequence={t("connections.revokeConsequence")} onConfirm={() => apply(disconnectPlan(agent))}
+            consequence={agent.status === "active" ? t("connections.revokeConsequence") : undefined} onConfirm={() => apply(disconnectPlan(agent))}
           />
         </div>
       )}
@@ -251,12 +258,12 @@ export function KeyAgentDetail({ api, agent, title, spaces, members, grantable, 
 }
 
 /**
- * A client slug from the request logs ("mcp", "sdk-typescript") by its name, and an agent host the console knows by
- * exactly the name it gives itself ("claude-code") by that host's name; any other client's own name stays as it is.
+ * A client slug from the request logs ("mcp", "sdk-typescript") by its name, and a client the console knows by the name
+ * it gives itself ("claude-code", "codex-mcp-client") by its product's name; any other client's own name stays as it is.
  */
 export function clientLabel(client: string, language: Language): string {
-  const host = parseConnectClient(client)
-  if (host !== undefined && host !== "other" && AGENT_CLIENT_IDS.includes(host)) return localText(connectClient(host).name, language)
+  const host = clientOfName(client)
+  if (host !== undefined) return localText(connectClient(host).name, language)
   return lookup(language, `agentKeys.clientName.${client}`, client)
 }
 
@@ -266,7 +273,7 @@ function scopeTags(scope: Readonly<Record<string, string | readonly string[]>>):
 }
 
 function accessText(agent: Agent, t: Translate): string {
-  if (agent.status !== "active") return t("agentKeys.disconnected")
+  if (agent.status !== "active") return t(agent.status === "expired" ? "agents.keyExpired" : "agentKeys.disconnected")
   if (!agent.writes) return t("connections.readOnlyShort")
   return agent.review ? t("agentKeys.reviewLong") : t("connections.readWrite")
 }

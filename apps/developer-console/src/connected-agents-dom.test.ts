@@ -32,6 +32,8 @@ let writesOn: boolean
 let revoked: Set<string>
 /** Keys the owner made on the API keys page, and the requests the log holds for each key. */
 let ownKeys: readonly Readonly<Record<string, unknown>>[]
+let agentKey: Readonly<Record<string, unknown>>
+let agentMode: "direct" | "proposal"
 let logs: Readonly<Record<string, readonly { readonly created_at: string; readonly client: string; readonly client_name?: string }[]>>
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -69,7 +71,7 @@ const fake: typeof fetch = async (input, init) => {
   if (path === "/v2/api-keys") {
     return json({ data: [{
       id: "key_a", name: "Agent · claude-code · 2026-12-15", prefix: "mb_live_a1b2", capabilities: ["knowledge:read", "knowledge:write"],
-      allowed_space_ids: ["col_a"], principal_id: "prn_agent", created_by: SELF, created_at: "2026-12-15T11:00:00Z", last_used_at: "2026-12-17T16:20:00Z",
+      allowed_space_ids: ["col_a"], principal_id: "prn_agent", created_by: SELF, created_at: "2026-12-15T11:00:00Z", last_used_at: "2026-12-17T16:20:00Z", ...agentKey,
     }, ...ownKeys] })
   }
   if (path === "/v2/team/members") return json({ data: [{ principal_id: SELF, label: "owner@example.com", role: "owner" }] })
@@ -79,7 +81,7 @@ const fake: typeof fetch = async (input, init) => {
   }
   const members = /^\/v2\/spaces\/([^/]+)\/members$/u.exec(path)
   if (members !== null) {
-    return json({ data: [{ principal_id: SELF, role: "owner", write_mode: "direct" }, ...(members[1] === "col_a" ? [{ principal_id: "prn_agent", role: "editor", write_mode: "direct" }] : [])] })
+    return json({ data: [{ principal_id: SELF, role: "owner", write_mode: "direct" }, ...(members[1] === "col_a" ? [{ principal_id: "prn_agent", role: "editor", write_mode: agentMode }] : [])] })
   }
   return json({ error: { code: "not_found", message: "not found" } }, 404)
 }
@@ -113,6 +115,8 @@ beforeEach(() => {
   writesOn = true
   revoked = new Set()
   ownKeys = []
+  agentKey = {}
+  agentMode = "direct"
   logs = {}
   connects = 0
 })
@@ -167,7 +171,7 @@ test("one diagram for both kinds: the account's Spaces, All Spaces, and each act
 test("the table lists the agents by Space, with how each signs in and never a creation date as its last use", async () => {
   const host = await mount()
   const groups = [...host.querySelectorAll("table.ag-by-space tr.ag-group")].map((item) => item.textContent)
-  assert.deepEqual(groups, ["All Spaces, including new ones · 1 agent", "Product · 1 agent", "Research · 1 agent"])
+  assert.deepEqual(groups, ["All Spaces, including new ones · 1 agent", "Product · 1 agent · 1 more with all Spaces", "Research · 1 agent · 1 more with all Spaces"])
   const rows = [...host.querySelectorAll("table.ag-by-space tbody tr:not(.ag-group)")].map((item) => item.textContent ?? "")
   assert.match(rows[0] ?? "", /Cursor · connected Dec 11.*Older connection.*OAuth.*You.*Read-only.*Write access was not granted/u)
   assert.match(rows[1] ?? "", /Claude Code.*API key.*You.*Read and write/u)
@@ -215,6 +219,62 @@ test("the owner's other keys are told apart behind one link, with what the log s
   assert.match(host.querySelector(".ag-other-keys")?.textContent ?? "", /over MCP.*do not show whether an agent sent them/u)
 })
 
+test("Codex and Cursor are named by product, from the names they give themselves in MCP", async () => {
+  ownKeys = [ownKey("key_codex", "build machine", { allowed_space_ids: ["col_b"] }), ownKey("key_cursor", "desk", { allowed_space_ids: ["col_b"] })]
+  const request = { created_at: "2026-12-20T08:00:00Z", client: "mcp" }
+  logs = { key_codex: [{ ...request, client_name: "codex-mcp-client" }], key_cursor: [{ ...request, client_name: "cursor-vscode" }] }
+  const host = await mount()
+  assert.ok(nodes(host).some((label) => label.startsWith("build machine (Codex): ")), nodes(host).join(" | "))
+  assert.ok(nodes(host).some((label) => label.startsWith("desk (Cursor): ")), nodes(host).join(" | "))
+  await click([...host.querySelectorAll("table.ag-by-space tbody tr:not(.ag-group)")].find((item) => /build machine · Codex/u.test(item.textContent ?? "")))
+  assert.match(host.querySelector(".ag-detail")?.textContent ?? "", /Client\s*Codex/u)
+  assert.doesNotMatch(host.textContent ?? "", /codex-mcp-client|cursor-vscode/u)
+})
+
+test("an agent whose writes need review says so in the diagram, the table and its details", async () => {
+  agentKey = { capabilities: ["knowledge:read", "knowledge:write", "memory:candidate"] }
+  agentMode = "proposal"
+  const host = await mount()
+  assert.ok(nodes(host).some((label) => /^Claude Code: Writes need review · API key, Product$/u.test(label)), nodes(host).join(" | "))
+  assert.equal(host.querySelectorAll(".ag-edge.is-review").length, 1)
+  await click(host.querySelector('.ag-node[aria-label^="Claude Code"]'))
+  const detail = host.querySelector(".ag-detail")?.textContent ?? ""
+  assert.match(detail, /Product · Editor · Writes need review/u)
+  assert.match(detail, /Access\s*Read and write; writes need review/u)
+  assert.match(detail, /Client\s*–/u, "the log holds no request of it any more: used, so never \"Not used yet\"")
+})
+
+test("the owner's key without a Space limit is one row under All Spaces, as the owner's own connection is", async () => {
+  ownKeys = [ownKey("key_own", "my laptop")]
+  logs = { key_own: [{ created_at: "2026-12-20T08:00:00Z", client: "mcp", client_name: "claude-code" }] }
+  const host = await mount()
+  const rows = [...host.querySelectorAll("table.ag-by-space tbody tr:not(.ag-group)")].filter((item) => /my laptop/u.test(item.textContent ?? ""))
+  assert.equal(rows.length, 1)
+  assert.equal(host.querySelector("table.ag-by-space tr.ag-group")?.textContent, "All Spaces, including new ones · 2 agents")
+  assert.ok(nodes(host).some((label) => /^my laptop \(Claude Code\): Read and write · API key, All Spaces$/u.test(label)), nodes(host).join(" | "))
+  await click(rows[0])
+  assert.match(host.querySelector(".ag-detail")?.textContent ?? "", /Spaces\s*All Spaces, including new ones/u)
+})
+
+test("another person's key without a Space limit names the same Spaces in the table and in its details", async () => {
+  agentKey = { allowed_space_ids: undefined, name: "coder" }
+  const host = await mount()
+  assert.ok(nodes(host).some((label) => /^coder: Read and write · API key, Product$/u.test(label)), nodes(host).join(" | "))
+  await click(host.querySelector('.ag-node[aria-label^="coder"]'))
+  assert.match(host.querySelector(".ag-detail dl")?.textContent ?? "", /Spaces\s*ProductKeys/u)
+})
+
+test("an agent whose key expired is not drawn; it is listed with the revoked ones, as expired", async () => {
+  agentKey = { expires_at: "2026-01-01T00:00:00Z" }
+  const host = await mount()
+  assert.ok(nodes(host).every((label) => !label.startsWith("Claude Code")), nodes(host).join(" | "))
+  await click(buttonIn(host, ".ag-revoked", "Show 3 revoked or expired agents"))
+  const row = [...host.querySelectorAll('table[aria-label="Revoked and expired agents"] tbody tr')].find((item) => /API key expired/u.test(item.textContent ?? ""))
+  assert.match(row?.textContent ?? "", /Claude Code/u)
+  await click(row)
+  assert.match(host.querySelector(".ag-detail h3")?.textContent ?? "", /Claude Code\s*API key expired/u)
+})
+
 test("a Member's page reads no keys and no request log, and names no key", async () => {
   withOwnKeys()
   const host = await mount("en", "member")
@@ -224,9 +284,9 @@ test("a Member's page reads no keys and no request log, and names no key", async
 
 test("revoked agents are behind one link and open their details from there", async () => {
   const host = await mount()
-  assert.equal(host.querySelector('table[aria-label="Revoked agents"]'), null)
-  await click(buttonIn(host, ".ag-revoked", "Show 2 revoked agents"))
-  const table = host.querySelector('table[aria-label="Revoked agents"]')
+  assert.equal(host.querySelector('table[aria-label="Revoked and expired agents"]'), null)
+  await click(buttonIn(host, ".ag-revoked", "Show 2 revoked or expired agents"))
+  const table = host.querySelector('table[aria-label="Revoked and expired agents"]')
   assert.equal(table?.querySelectorAll("tbody tr").length, 2)
   await click(table?.querySelector("tbody tr"))
   assert.match(host.querySelector(".ag-detail h3")?.textContent ?? "", /Claude Code\s*Revoked/u)
@@ -248,7 +308,7 @@ test("a connection without write access offers to connect again, not Allow write
   await click(buttonIn(host, ".ag-detail", "Confirm revoke"))
   assert.deepEqual(writes(), ["DELETE /v2/oauth/connections/oac_1"])
   assert.equal(nodes(host).length, 2)
-  assert.ok(buttonIn(host, ".ag-revoked", "Show 3 revoked agents"))
+  assert.ok(buttonIn(host, ".ag-revoked", "Show 3 revoked or expired agents"))
 })
 
 test("the account switch says how many connections can write and asks before it changes every one", async () => {
@@ -274,6 +334,6 @@ test("Chinese: the same page in Chinese words", async () => {
   const host = await mount("zh")
   assert.match(host.querySelector("#agents-title")?.textContent ?? "", /按 Space 查看 Agent/u)
   assert.ok(nodes(host).some((label) => /^Cursor（12月11日 连接）|^Cursor \(12月11日 连接\)/u.test(label)), nodes(host).join(" | "))
-  assert.match(host.textContent ?? "", /显示 2 个已吊销的 Agent/u)
+  assert.match(host.textContent ?? "", /显示 2 个已吊销或已过期的 Agent/u)
   assert.match(host.textContent ?? "", /2 个 MCP 连接中有 0 个可写入。/u)
 })
