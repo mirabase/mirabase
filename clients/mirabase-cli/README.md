@@ -83,7 +83,7 @@ Usage:
   and `.env.template`) and untracked files Git ignores are left out, and each skipped secrets file that Git does not
   ignore is logged; `--include-ignored` adds them. A file taken out of the index with `git rm --cached` counts as
   untracked. Files in the index, `.env` included, are saved like any other file, and every committed copy stays in the
-  history bundle.
+  history bundle. A symlink is saved as a link and never followed.
 - **Which branch.** `git save` uses `--branch`, then `MIRABASE_BRANCH`, then the branch recorded in the repository's
   Git directory (`.git/mirabase-branch` in a normal checkout), and otherwise creates a new `git-<UTC time>` branch.
   Each successful save records the branch it used, so a later plain `git save` goes to the same branch. A save adds

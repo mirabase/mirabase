@@ -295,6 +295,7 @@ func TestIncludeIgnoredAndUnignoredEnv(t *testing.T) {
 	write(t, d, ".env", "IGNORED\n")
 	write(t, d, "sub/.env.local", "NOT_IGNORED_BUT_SECRET\n")
 	write(t, d, ".env.example", "OK\n")
+	write(t, d, "sub/.env.EXAMPLE", "NOT_THE_EXAMPLE_NAME\n")
 	id, _ := save(t, r, d, "c1", gitws.SaveOptions{})
 	dst := filepath.Join(t.TempDir(), "r")
 	if _, err := r.g.Restore(context.Background(), id, dst); err != nil {
@@ -302,6 +303,9 @@ func TestIncludeIgnoredAndUnignoredEnv(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dst, "sub/.env.local")); err == nil {
 		t.Fatal("an unignored .env.local must not be saved by default")
+	}
+	if _, err := os.Stat(filepath.Join(dst, "sub/.env.EXAMPLE")); err == nil {
+		t.Fatal(".env.EXAMPLE is not one of the exceptions and must not be saved by default")
 	}
 	if _, err := os.Stat(filepath.Join(dst, ".env.example")); err != nil {
 		t.Fatal(".env.example must be saved")
@@ -515,6 +519,77 @@ func TestTrackedSecretIsSaved(t *testing.T) {
 	}
 }
 
+// A tracked folder replaced by a symlink: Git counts the files below it as deleted. Their paths must not be followed
+// through the link, which would upload the files of the link's target.
+func TestFolderReplacedBySymlinkIsNotFollowed(t *testing.T) {
+	const secret = "API_TOKEN=beyond-symlink-secret-91c4\n"
+	for _, tc := range []struct {
+		name            string
+		outside, staged bool
+	}{
+		{name: "link to an ignored folder"},
+		{name: "link outside the repository", outside: true},
+		{name: "staged link", staged: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &recorder{h: fakeserver.New(fakeserver.Options{Key: "k"})}
+			r := newRigWith(t, rec)
+			d := repo(t)
+			write(t, d, ".gitignore", "/private/\n")
+			for _, f := range []string{"d/.env", "d/c.json", "d/sub/deep.txt"} {
+				write(t, d, f, "OLD=committed\n")
+			}
+			run(t, d, "add", "-f", ".")
+			run(t, d, "commit", "-qm", "d")
+
+			target, link := filepath.Join(d, "private"), "private"
+			if tc.outside {
+				target = filepath.Join(t.TempDir(), "private")
+				link = target
+			}
+			if err := os.Rename(filepath.Join(d, "d"), target); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(link, filepath.Join(d, "d")); err != nil {
+				t.Fatal(err)
+			}
+			if tc.staged {
+				run(t, d, "add", "-A")
+			}
+			for _, f := range []string{".env", "c.json", "sub/deep.txt"} {
+				write(t, target, f, secret)
+			}
+
+			id, st := save(t, r, d, "c", gitws.SaveOptions{})
+			if bytes.Contains(rec.body.Bytes(), []byte("beyond-symlink-secret-91c4")) {
+				t.Error("a file below the link's target reached the server")
+			}
+			ops := map[string]string{}
+			for _, e := range st.Overlay.Entries {
+				ops[e.Path] = e.Op
+			}
+			for p, want := range map[string]string{
+				"d": "symlink", "d/.env": "delete", "d/c.json": "delete", "d/sub/deep.txt": "delete",
+			} {
+				if ops[p] != want {
+					t.Errorf("%s saved as %q, want %q", p, ops[p], want)
+				}
+			}
+			dst := filepath.Join(t.TempDir(), "r")
+			if _, err := r.g.Restore(context.Background(), id, dst); err != nil {
+				t.Fatalf("restore: %v", err)
+			}
+			if got, err := os.Readlink(filepath.Join(dst, "d")); err != nil || got != link {
+				t.Fatalf("d restored as a link to %q (%v), want %q", got, err, link)
+			}
+			// The restored link points at the same outside folder, which the deletes must not reach.
+			if b, _ := os.ReadFile(filepath.Join(target, ".env")); string(b) != secret {
+				t.Fatalf("the restore changed the link's target: %q", b)
+			}
+		})
+	}
+}
+
 func TestRestoreRefusesDotGitRootAbsoluteAndSymlinkEscapes(t *testing.T) {
 	ctx := context.Background()
 
@@ -554,7 +629,21 @@ func TestRestoreRefusesDotGitRootAbsoluteAndSymlinkEscapes(t *testing.T) {
 		})
 	}
 
-	// Rejects deleting through a symlink created by the same overlay manifest.
+	// commitLink returns the state of a saved repository whose HEAD holds the symlink name -> target. Deletes run before
+	// the overlay's own symlinks are created, so only a link from HEAD is there for a delete to go through.
+	commitLink := func(t *testing.T, r *rig, name, target string) gitws.State {
+		t.Helper()
+		src := repo(t)
+		if err := os.Symlink(target, filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
+		run(t, src, "add", ".")
+		run(t, src, "commit", "-qm", "link")
+		_, st := save(t, r, src, "base", gitws.SaveOptions{})
+		return *st
+	}
+
+	// Rejects deleting through a symlink in HEAD that points outside the working tree.
 	t.Run("symlink_delete_escape", func(t *testing.T) {
 		r := newRig(t)
 		outside := t.TempDir()
@@ -562,21 +651,14 @@ func TestRestoreRefusesDotGitRootAbsoluteAndSymlinkEscapes(t *testing.T) {
 		if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		st := gitws.State{
-			Version: 1,
-			Overlay: gitws.Overlay{
-				Entries: []gitws.OverlayEntry{
-					{Path: "esc", Op: "symlink", LinkTarget: outside},
-					{Path: "esc/victim.txt", Op: "delete"},
-				},
-			},
-		}
+		st := commitLink(t, r, "esc", outside)
+		st.Overlay = gitws.Overlay{Entries: []gitws.OverlayEntry{{Path: "esc/victim.txt", Op: "delete"}}}
 		cp, err := r.api.CreateCheckpoint(ctx, "s", r.g.Branch, "symdel", st, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := r.g.Restore(ctx, cp.ID, filepath.Join(t.TempDir(), "r")); err == nil || !strings.Contains(err.Error(), "traverses symlink") {
-			t.Fatalf("deleting through an overlay symlink err = %v, want substring %q", err, "traverses symlink")
+			t.Fatalf("deleting through a symlink err = %v, want substring %q", err, "traverses symlink")
 		}
 		if _, err := os.Stat(victim); err != nil {
 			t.Fatalf("outside victim file was deleted through symlink: %v", err)
@@ -717,18 +799,11 @@ func TestRestoreRefusesDotGitRootAbsoluteAndSymlinkEscapes(t *testing.T) {
 		}
 	})
 
-	// Rejects deleting .git/index via an in-tree symlink x -> .git (using a saved commit so .git/index exists).
+	// Rejects deleting .git/index via an in-tree symlink x -> .git in HEAD.
 	t.Run("in_tree_symlink_git_index_delete", func(t *testing.T) {
 		r := newRig(t)
-		src := repo(t)
-		_, baseState := save(t, r, src, "base", gitws.SaveOptions{})
-		st := *baseState
-		st.Overlay = gitws.Overlay{
-			Entries: []gitws.OverlayEntry{
-				{Path: "x", Op: "symlink", LinkTarget: ".git"},
-				{Path: "x/index", Op: "delete"},
-			},
-		}
+		st := commitLink(t, r, "x", ".git")
+		st.Overlay = gitws.Overlay{Entries: []gitws.OverlayEntry{{Path: "x/index", Op: "delete"}}}
 		cp, err := r.api.CreateCheckpoint(ctx, "s", r.g.Branch, "symgitindex", st, "")
 		if err != nil {
 			t.Fatal(err)

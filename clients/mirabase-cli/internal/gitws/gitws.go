@@ -141,13 +141,15 @@ func StripCredentials(raw string) string {
 	return raw
 }
 
-// isSecretFile ignores case: on a case-insensitive file system .ENV is the file a loader opens as .env.
+// isSecretFile ignores case: on a case-insensitive file system .ENV is the file a loader opens as .env. The three
+// exceptions are matched exactly.
 func isSecretFile(rel string) bool {
-	base := strings.ToLower(filepath.Base(rel))
-	if base == ".env" {
+	base := filepath.Base(rel)
+	lower := strings.ToLower(base)
+	if lower == ".env" {
 		return true
 	}
-	return strings.HasPrefix(base, ".env.") && base != ".env.example" && base != ".env.sample" && base != ".env.template"
+	return strings.HasPrefix(lower, ".env.") && base != ".env.example" && base != ".env.sample" && base != ".env.template"
 }
 
 func hasDotGitSegment(rel string) bool {
@@ -212,13 +214,24 @@ func withOverlay(files []string, st *State) []string {
 	return out
 }
 
+// beyondSymlink reports whether a parent folder of rel inside dir is a symlink. Git treats such a path as deleted. The
+// system calls would follow the link and read a file that is somewhere else.
+func beyondSymlink(dir, rel string) bool {
+	for p := filepath.Dir(rel); p != "."; p = filepath.Dir(p) {
+		if fi, err := os.Lstat(filepath.Join(dir, p)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // worktreeHash is a deterministic digest of the working tree: path, type, executable bit and content.
 func worktreeHash(dir string, files []string) (string, error) {
 	sort.Strings(files)
 	h := sha256.New()
 	seen := map[string]bool{}
 	for _, rel := range files {
-		if seen[rel] {
+		if seen[rel] || beyondSymlink(dir, rel) {
 			continue
 		}
 		seen[rel] = true
@@ -552,7 +565,7 @@ func (c *Client) overlay(ctx context.Context, top, tmp string, st *State, includ
 		}
 		abs := filepath.Join(top, rel)
 		fi, err := os.Lstat(abs)
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) || beyondSymlink(top, rel) {
 			st.Overlay.Entries = append(st.Overlay.Entries, OverlayEntry{Path: rel, Op: "delete"})
 			continue
 		}
@@ -796,6 +809,8 @@ func (c *Client) applyOverlay(ctx context.Context, st *State, dir, tmp string) e
 	}
 	defer root.Close()
 
+	// Deletes run before any symlink is created: a symlink can stand where HEAD has a folder, and that folder has to be
+	// emptied and removed first.
 	for _, e := range st.Overlay.Entries {
 		rel, err := overlayRel(e.Path)
 		if err != nil {
@@ -808,6 +823,15 @@ func (c *Client) applyOverlay(ctx context.Context, st *State, dir, tmp string) e
 			if err := root.Remove(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
+			// Remove the folders this leaves empty, as Git does. Remove fails on one that still holds something.
+			for p := filepath.Dir(rel); p != "." && root.Remove(p) == nil; p = filepath.Dir(p) {
+			}
+		}
+	}
+	for _, e := range st.Overlay.Entries {
+		rel, err := overlayRel(e.Path)
+		if err != nil {
+			return err
 		}
 		if e.Op == "symlink" {
 			if err := rejectSymlinkParents(root, rel, e.Path); err != nil {
