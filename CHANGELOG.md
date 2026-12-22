@@ -105,6 +105,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   connected" is shown only when every read succeeded; otherwise the page names the part that failed and the reason. A
   Member without connections is told that agents with API keys are visible to Owners and Admins only. An agent under
   review says in its details that the files it creates are written directly. `claude-code-router` keeps its own name.
+- Docs: verifying a release image on ghcr.io with cosign 3 needs `--new-bundle-format=false`; the self-hosting guide and the release notes now say so.
 - TypeScript SDK: `tree.snapshot()` and `usage()` now stop with `pagination_cursor_repeated` if the server repeats a page cursor.
 - CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
   mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
