@@ -159,6 +159,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - A file deleted right after it was written no longer leaves a failed `index` job. The job, claimed before the delete, found
   the text already cleared, was tried three times and ended as failed, which counted as a processing failure.
+- A file restored from the trash at the moment one of its processing jobs ended could stay unprocessed for good: it was in
+  the tree but not in search, or came back without its memories. The restore's new job was dropped because the old one,
+  which had already found the file deleted, still counted as active. The restore now waits for that job to end.
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
