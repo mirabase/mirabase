@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -88,6 +89,14 @@ func TestBaseURLValidation(t *testing.T) {
 		"http://mirabase:4379":                "http://mirabase:4379",
 		"http://host.docker.internal:4379":    "http://host.docker.internal:4379",
 		"http://mb.default.svc.cluster.local": "http://mb.default.svc.cluster.local",
+		// Numeric shorthand is rewritten to the address it stands for (see TestNumericHostShorthandReachesLoopback).
+		"http://127.1:4379":      "http://127.0.0.1:4379",
+		"http://0x7f.1":          "http://127.0.0.1",
+		"http://2130706433:4379": "http://127.0.0.1:4379",
+		"http://10.1/v2":         "http://10.0.0.1",
+		// An IPv6 zone is kept, with and without a port.
+		"https://[fd00::1%25en0]:4010": "https://[fd00::1%25en0]:4010",
+		"https://[fd00::1%25en0]":      "https://[fd00::1%25en0]",
 	}
 	for in, want := range ok {
 		got, err := usableBaseURL(in, false)
@@ -101,6 +110,8 @@ func TestBaseURLValidation(t *testing.T) {
 		"http://169.254.169.254", "https://169.254.169.254", "http://2852039166", "http://0xa9.0xfe.0xa9.0xfe",
 		"http://[fe80::1]", "http://0.0.0.0:4379", "javascript:alert(1)", "https://api.mirabase.io#", "https://api.mirabase.io/#",
 		"https://api.mirabase.io?", "https://api.mirabase.io?#",
+		// A link-local IPv6 address with a zone ID is still link-local.
+		"http://[fe80::1%25en0]", "http://[fe80::1%25en0]:8080/",
 	}
 	for _, in := range bad {
 		if _, err := usableBaseURL(in, false); !errors.Is(err, ErrConfig) {
@@ -118,6 +129,41 @@ func TestBaseURLValidation(t *testing.T) {
 	}
 	if _, err := NewClient(WithAPIKey(testKey), WithBaseURL("http://api.example.com")); !errors.Is(err, ErrConfig) {
 		t.Fatalf("NewClient accepted plain http: %v", err)
+	}
+	_, plain := usableBaseURL("http://[fe80::1]", false)
+	for _, in := range []string{"http://[fe80::1%25en0]", "http://[fe80::1%25en0]:8080/"} {
+		_, err := usableBaseURL(in, false)
+		if err == nil || plain == nil || err.Error() != plain.Error() {
+			t.Fatalf("%q: %v, want the same refusal as http://[fe80::1]: %v", in, err, plain)
+		}
+		var mbErr *Error
+		if !errors.As(err, &mbErr) || mbErr.Code != CodeInvalidBaseURL {
+			t.Fatalf("%q: %v, want code %s", in, err, CodeInvalidBaseURL)
+		}
+	}
+}
+
+// Go's own resolver, the only one in a CGO_ENABLED=0 build, cannot look up `127.1`; the client sends the request to
+// the address the shorthand stands for instead.
+func TestNumericHostShorthandReachesLoopback(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("GET", "/v2/spaces/spc_1", jsonReply(200, spaceJSON))
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(f.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := net.DefaultResolver.PreferGo
+	net.DefaultResolver.PreferGo = true
+	defer func() { net.DefaultResolver.PreferGo = prev }()
+	c, err := NewClient(WithAPIKey(testKey), WithBaseURL("http://127.1:"+port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "http://127.0.0.1:" + port; c.BaseURL() != want {
+		t.Fatalf("BaseURL = %q, want %q", c.BaseURL(), want)
+	}
+	if _, err := c.Spaces.Get(context.Background(), "spc_1"); err != nil {
+		t.Fatalf("request through http://127.1: %v", err)
 	}
 }
 

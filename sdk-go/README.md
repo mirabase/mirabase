@@ -66,8 +66,61 @@ right after a write. And `Answer` returns without an error and with `Status == "
 example `Reason == "deadline_exceeded"` after 20 seconds on a slow local model: read `Status` every time. A server you
 run gets more time with `MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS` ([API, what a search returns](../docs/api.md#what-a-search-returns-and-what-an-answer-can-be)).
 
+A search can answer with the memory statements its hits stand for instead of the passages, at a fraction of the
+tokens, and `Context` and `Answer` take a weight from 0 to 1 per source (0 turns a source off):
+
+```go
+res, err := mb.Search(ctx, "who owns the checklist", &mirabase.SearchParams{Output: "memories"})
+if err != nil {
+	return err
+}
+for _, m := range res.Memories {
+	fmt.Println(m.Text, "from", m.Path)
+}
+pack, err := mb.Context(ctx, "plan the launch", &mirabase.ContextParams{
+	Weights: &mirabase.ContextWeights{Memory: mirabase.Float(0.8), Changes: mirabase.Float(0)},
+})
+```
+
 A complete program is in [examples/quickstart](examples/quickstart/main.go). Run it from this directory with
 `MIRABASE_API_KEY` set (and `MIRABASE_API_URL` for a local or self-hosted server): `go run ./examples/quickstart`.
+
+## Short path
+
+Store and recall memory in one line each, with the same defaults as `remember`, `recall` and
+`forget` in the TypeScript and Python SDKs. Each is one request to an operation that also has a full method; reach for
+that one when you need an option these leave out. Not ported yet: the TypeScript and Python options that wait until a
+remembered sentence is searchable, and that wait for memories after a batch of messages.
+
+```go
+// One sentence is one memory (kind "decision" unless RememberParams.Kind says otherwise) in the client's Space.
+m, err := mb.Remember(ctx, "Ada prefers short answers.", nil)
+
+// Chat messages are one conversation batch, with credentials redacted; a session id is made when none is given.
+_, err = mb.RememberMessages(ctx, []mirabase.ConversationMessage{
+	{Role: "user", Content: "We ship on Friday."},
+	{Role: "assistant", Content: "Noted."},
+}, &mirabase.RememberMessagesParams{SessionID: "chat-42"})
+
+// One compact context request (a 2,500-token budget unless RecallParams.BudgetTokens is set; the query is cut to
+// its last 1,000 characters). Text is ready for a system prompt and is "" when nothing was found.
+recalled, err := mb.Recall(ctx, "When do we ship?", nil)
+fmt.Println(recalled.Text)       // <mirabase_context> ... </mirabase_context>
+fmt.Println(recalled.Citations)  // the sources it cites as [c1], [c2]
+
+_, err = mb.Forget(ctx, m.ID)
+```
+
+| Method | Full method |
+| --- | --- |
+| `Remember` | `Memories.Create` |
+| `RememberMessages` | `Conversations.Add` |
+| `Recall` | `Context` with `Render: "compact"` |
+| `Forget` | `Memories.Forget` |
+
+`Recall` writes every `<` of the stored content (and its fullwidth and small lookalikes) as `&lt;`, so nothing a
+document says can close the `<mirabase_context>` block. On a pinned client (`mb.Space(id)`, `WithSpace`),
+`Remember` (project scope), `RememberMessages` and `Recall` use the pinned Space; `Forget` takes no Space.
 
 ## Client options
 
@@ -93,13 +146,13 @@ The client is safe for concurrent use. Printing it (`%v`, `%+v`, `%#v`) or encod
 
 | Area | Methods |
 | --- | --- |
-| Files | `Files.Write`, `WriteString`, `Upload` (streamed from an `io.ReaderAt`, up to the server's per-file limit, 100 MiB by default), `Read`, `ReadIfChanged`, `ReadText`, `Stat`, `Delete`; `Tree.List` |
+| Files | `Files.Write`, `WriteString`, `Upload` (streamed from an `io.ReaderAt`, up to the server's per-file limit, 100 MiB by default), `Read`, `ReadIfChanged`, `ReadText`, `Stat`, `Delete`, `Versions`; `Tree.List` |
 | Spaces | `Spaces.List`, `Get`, `Default`, `Create`, `Update`, `Ensure`, `FindByExternalID`, `Delete`; `Client.Space`, `SpaceFor`, `SpaceID` |
 | Entries | `Entries.List`, `Get`, `Delete`, `Restore` (out of the trash); `ListVersions`, `Revert` (an older version becomes the latest, as a new version) |
 | Retrieval | `Search`, `Context`, `ContextFeedback`, `Answer`, `AnswerStream` |
-| Memory | `Conversations.Add` (chat history in, memories out); `Memories.List`, `Create`, `Get`, `Forget`, `Restore` (bring a forgotten memory back; since 0.11.5) |
+| Memory | `Remember`, `RememberMessages`, `Recall`, `Forget` (the [short path](#short-path)); `Conversations.Add` (chat history in, memories out); `Memories.List`, `Create`, `Get`, `Forget`, `Restore` (bring a forgotten memory back; since 0.11.5) |
 | Account | `Whoami`; `Keys.List`, `Get`; `Usage.Summary`, `Limits`; `Billing.Balance`, `Ledger` (Mirabase Cloud only: a self-hosted server answers 404) |
-| Jobs | `Jobs.Get`, `Wait` (follow `IngestReceipt.JobID` until the content is indexed) |
+| Jobs | `Jobs.Get`, `Wait` (follow `IngestReceipt.JobID` until the content is indexed), `Cancel` (stop a running job; safe to repeat) |
 
 Writes larger than 16 MiB (`MaxPutBytes`) switch to the multipart upload flow on their own: the parts go straight to
 object storage on short-lived signed URLs that never carry your API key.

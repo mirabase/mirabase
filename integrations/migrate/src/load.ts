@@ -7,8 +7,9 @@ import { mergePlans } from "./run.js";
 import { isObject, pageNotes, type Plan, type Source } from "./plan.js";
 import { planChatgpt, planChatgptBundle, planChatgptText } from "./sources/chatgpt.js";
 import { planClaude, planClaudeBundle } from "./sources/claude.js";
+import { planClaudeCodeInputs } from "./sources/claude-code.js";
 import { planCognee, planCogneeFolder } from "./sources/cognee.js";
-import { planGeneric, planGenericFolder } from "./sources/generic.js";
+import { planGeneric, planGenericFolder, planMarkdownFolder } from "./sources/generic.js";
 import { planHindsight, readHindsightArchive } from "./sources/hindsight.js";
 import { planLanggraph } from "./sources/langgraph.js";
 import { lettaAgents, planLetta, planLettaFolder } from "./sources/letta.js";
@@ -27,13 +28,13 @@ export interface LoadOptions {
   readonly ownerFromTag?: string | undefined;
   /** Zep, Graphiti, Cognee: keep facts the source marked as no longer true, as dated text Entries. */
   readonly includeHistory?: boolean | undefined;
-  /** Letta: the agent id to use. */
+  /** Letta: the agent id to use. Claude Code: the project name (`--name`). */
   readonly agentName?: string | undefined;
   readonly now?: Date | undefined;
 }
 
 /** Sources that read folders (and archives) as well as files. */
-export const FOLDER_SOURCES = new Set<Source>(["letta", "chatgpt", "claude", "memos", "generic", "cognee"]);
+export const FOLDER_SOURCES = new Set<Source>(["letta", "chatgpt", "claude", "claude-code", "memos", "generic", "cognee", "markdown"]);
 
 function named<T>(file: string, read: () => T): T {
   try {
@@ -140,6 +141,8 @@ function planOne(source: Source, input: Input, options: LoadOptions): Plan {
     }
     case "memos":
       return input.kind === "file" ? planMemos(readExport(input.path)) : withBundle(input, planMemosFolder);
+    case "markdown":
+      return withBundle(input, planMarkdownFolder);
     case "generic":
       return input.kind === "file" ? planGeneric(readExport(input.path), { name }) : withBundle(input, planGenericFolder);
     case "cognee":
@@ -155,6 +158,7 @@ export function planInputs(source: Source, inputs: readonly Input[], options: Lo
   let plans: Plan[];
   if (source === "hindsight") plans = planHindsightInputs(inputs, options);
   else if (source === "letta") plans = planLettaInputs(inputs, options);
+  else if (source === "claude-code") plans = planClaudeCodeInputs(inputs, { name: options.agentName });
   else if (source === "zep" || source === "graphiti") {
     for (const input of inputs) refuseFolder(source, input);
     const roots = inputs.map((input) => named(input.path, () => readExport(input.path)));
