@@ -6,7 +6,7 @@
 // Alpine keeps only the newest revision of a package in a stable branch, so a pinned revision that it has superseded
 // fails a build without cache ("unable to select packages"; .github/workflows/image-cold-build.yml), and the image keeps
 // the findings that the new revision fixes. This reads the package indexes (APKINDEX) of the branch the engine's runtime
-// base names (`alpine:3.24` -> v3.24, main and community) for x86_64 and aarch64, and for every `name=revision` of an
+// base names (`alpine:3.23` -> v3.23, main and community) for x86_64 and aarch64, and for every `name=revision` of an
 // `apk add` in the runtime stage of apps/mirabase-engine/Dockerfile and deploy/all-in-one/Dockerfile:
 //
 // - inside a `case "$(apk --print-arch)" in` arm (`x86_64)` or `aarch64)`), moves the pin to that architecture's
@@ -23,7 +23,7 @@
 // `+`, then `-rN`), so nothing else can be written into a Dockerfile.
 //
 // Without --write nothing changes on disk. --index-dir reads `<branch>-<repo>-<arch>.APKINDEX` files (for example
-// v3.24-main-aarch64.APKINDEX) instead of downloading the indexes. --summary writes a Markdown report (the pull
+// v3.23-main-aarch64.APKINDEX) instead of downloading the indexes. --summary writes a Markdown report (the pull
 // request body of .github/workflows/apk-pins-refresh.yml).
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -98,7 +98,7 @@ export function apkIndexFromArchive(gzipped) {
   throw new Error('no APKINDEX in the archive')
 }
 
-/** The Alpine branch (`v3.24`) of the runtime base, the last FROM of the engine Dockerfile: `alpine:X.Y`, or an `-alpineX.Y` tag. */
+/** The Alpine branch (`v3.23`) of the runtime base, the last FROM of the engine Dockerfile: `alpine:X.Y`, or an `-alpineX.Y` tag. */
 export function alpineBranch(engineDockerfile) {
   const froms = [...engineDockerfile.matchAll(/^FROM\s+(?:--platform=\S+\s+)?(\S+)/gimu)]
   const suffix = /(?:-alpine|^(?:docker\.io\/)?(?:library\/)?alpine:)(\d+\.\d+)(?:\.\d+)?[@:\s]/u.exec(`${froms.at(-1)?.[1] ?? ''} `)

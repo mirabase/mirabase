@@ -144,24 +144,28 @@ RUN set -eu; \
 # and the guards below need.
 #
 # The Node version equals the build stage's (24.24.0): the node that runs dist is the node that compiled it, with a
-# different libc. The tag names the explicit `-alpine3.24` variant because the bare `-alpine` alias points to a
-# different tree.
+# different libc.
 #
-# Only the node binary and its entry point are taken from the Node image, onto the plain Alpine image of the same
-# release. The rest of the Node image is npm, corepack, yarn, the C headers and, in 24.24.0-alpine3.24, a cached copy of
-# Alpine's package index. The engine uses none of it, a later `rm` would leave its bytes in the image, and the release
-# scan (scripts/publish/release-scan.sh) reads every layer and takes checksums in that index for tokens.
+# Only the node binary and its entry point are taken from the Node image, onto a plain Alpine image. The rest of the
+# Node image is npm, corepack, yarn, the C headers and, in 24.24.0-alpine3.24, a cached copy of Alpine's package index.
+# The engine uses none of it, a later `rm` would leave its bytes in the image, and the release scan
+# (scripts/publish/release-scan.sh) reads every layer and takes checksums in that index for tokens.
+#
+# The base stays on Alpine 3.23 although the Node project publishes 24.24.0 for 3.24 only. On 3.24 the packages below
+# bring in libdvdcss (GPL, decrypts DVDs), which this image does not redistribute; on 3.23 they do not, and a check after
+# the install keeps it so. The binary links to musl, libstdc++ and libgcc only, and 3.23 has every symbol it needs: musl
+# resolves them all when node starts, so the `node -p` below fails the build if a later binary needs a newer Alpine.
 FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS node
 
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 
 LABEL org.opencontainers.image.title="mirabase-engine" \
       org.opencontainers.image.description="Mirabase engine, the open-source agentic Dropbox: a file system, a knowledge base and long-term memory for AI agents over REST and MCP. API and worker in one image." \
       org.opencontainers.image.url="https://mirabase.io" \
       org.opencontainers.image.documentation="https://github.com/mirabase/mirabase/blob/main/docs/self-hosting.md" \
       org.opencontainers.image.vendor="Mirabase" \
-      org.opencontainers.image.base.name="docker.io/library/alpine:3.24" \
-      org.opencontainers.image.base.digest="sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+      org.opencontainers.image.base.name="docker.io/library/alpine:3.23" \
+      org.opencontainers.image.base.digest="sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2"
 
 # ffmpeg is the pinned media preprocessor used before ASR and for video audio extraction.
 # poppler-utils renders scanned PDF pages before the approved OCR provider is called.
@@ -171,22 +175,23 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # headless-only common engine: its required Qt/GTK shared libraries remain dependencies;
 # no display server or GUI session is installed or started. The converter uses --headless.
 # The CJK font subset includes normal/bold; omit font-noto-cjk-extra (all other weights).
-# These exact revisions exist for both aarch64 and x86_64 in Alpine v3.24 (main and community).
-# The immutable Alpine base has older packages than v3.24 serves today, so these are upgraded here (CVEs from Alpine's
+# These exact revisions exist for both aarch64 and x86_64 in Alpine v3.23 (main and community).
+# The immutable Alpine base has older packages than v3.23 serves today, so these are upgraded here (CVEs from Alpine's
 # secfixes):
 # - openssl (libcrypto3, libssl3) 3.5.10-r0; the base has 3.5.9-r0, without the fixes of 3.5.9-r1 (CVE-2026-88822,
-#   CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107496) and 3.5.9-r2 (CVE-2026-107493, CVE-2026-124709).
+#   CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107496) and 3.5.10-r0 (CVE-2026-84785, CVE-2026-84786,
+#   CVE-2026-107493, CVE-2026-107494, CVE-2026-120666, CVE-2026-121482, CVE-2026-124709).
 # - zlib 1.4-r0 (CVE-2026-4738); the base has 1.3.2-r1.
-# - busybox (with busybox-binsh and ssl_client, built from it) 1.37.0-r35 (CVE-2026-140044, CVE-2026-38754,
-#   CVE-2026-38753, CVE-2025-60876, CVE-2026-124747, CVE-2026-38755); the base has r31. It is pinned per architecture,
-#   because Alpine's builders do not publish a revision for every architecture on the same day and v3.24 keeps only the
+# - busybox (with busybox-binsh and ssl_client, built from it) 1.37.0-r34 (CVE-2026-140044, CVE-2026-38754,
+#   CVE-2026-38753, CVE-2025-60876, CVE-2026-124747, CVE-2026-38755); the base has r30. It is pinned per architecture,
+#   because Alpine's builders do not publish a revision for every architecture on the same day and v3.23 keeps only the
 #   newest one. An unknown architecture fails the build instead of installing an unpinned busybox.
 # libstdc++ and libgcc are what the node binary links to (with musl).
 # pcre2 10.49-r0 fixes CVE-2026-103111; it is only a transitive dependency of the packages below, so it is pinned
-# explicitly to keep the fix in place. musl (with musl-utils) 1.2.6-r3 fixes CVE-2026-107891; the base has it already,
+# explicitly to keep the fix in place. musl (with musl-utils) 1.2.5-r24 fixes CVE-2026-107891; the base has it already,
 # and the pin keeps it.
-# Require exact v3.24 revisions so a mirror change fails the build instead of silently producing a different OS-package
-# state. Alpine drops superseded revisions from v3.24 when it ships a security update, and a cold build then fails with
+# Require exact v3.23 revisions so a mirror change fails the build instead of silently producing a different OS-package
+# state. Alpine drops superseded revisions from v3.23 when it ships a security update, and a cold build then fails with
 # "unable to select packages": scripts/quality/apk-pins-refresh.mjs moves the pins, and this comment is updated by hand.
 # Node itself is statically linked to OpenSSL 3.5.10 (`process.versions.openssl`); `ldd /usr/local/bin/node` has no
 # libssl/libcrypto edge, so the APK openssl packages do not replace Node's TLS implementation.
@@ -196,27 +201,33 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # release scan takes checksums in it for tokens.
 # scripts/quality/dockerfile-pins.mjs fails when one of these packages has no exact revision.
 RUN case "$(apk --print-arch)" in \
-      x86_64) apk add --no-cache busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 ;; \
-      aarch64) apk add --no-cache busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 ;; \
+      x86_64) apk add --no-cache busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 ssl_client=1.37.0-r34 ;; \
+      aarch64) apk add --no-cache busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 ssl_client=1.37.0-r34 ;; \
       *) echo "no busybox pin for $(apk --print-arch)" >&2; exit 1 ;; \
     esac \
     && apk add --no-cache \
-      libstdc++=15.2.0-r5 \
-      libgcc=15.2.0-r5 \
-      ffmpeg=8.1.4-r0 \
+      libstdc++=15.2.0-r2 \
+      libgcc=15.2.0-r2 \
+      ffmpeg=8.0.1-r1 \
       libcrypto3=3.5.10-r0 \
       libssl3=3.5.10-r0 \
       pcre2=10.49-r0 \
       zlib=1.4-r0 \
-      musl=1.2.6-r3 \
-      musl-utils=1.2.6-r3 \
-      poppler-utils=25.12.0-r1 \
-      libreoffice-common=25.8.7.3-r0 \
-      libreoffice-writer=25.8.7.3-r0 \
-      libreoffice-calc=25.8.7.3-r0 \
-      libreoffice-impress=25.8.7.3-r0 \
+      musl=1.2.5-r24 \
+      musl-utils=1.2.5-r24 \
+      poppler-utils=25.12.0-r0 \
+      libreoffice-common=25.8.1.1-r5 \
+      libreoffice-writer=25.8.1.1-r5 \
+      libreoffice-calc=25.8.1.1-r5 \
+      libreoffice-impress=25.8.1.1-r5 \
       font-noto-cjk=0_git20220127-r1 \
     && rm -rf /var/log/apk.log /var/cache/apk/*
+
+# libdvdcss must not come in with a package update or a change of the Alpine release (see the base above).
+RUN set -eu; \
+    packages=" $(apk info | tr '\n' ' ') "; \
+    case "$packages" in *" ffmpeg "*) ;; *) echo "cannot read the list of installed packages" >&2; exit 1 ;; esac; \
+    case "$packages" in *" libdvdcss "*) echo "libdvdcss is installed; this image must not redistribute it" >&2; exit 1 ;; esac
 
 # `NODE_ENV=production` is also the engine's production mode marker: when Qdrant is selected, the key and both
 # collection names must be configured explicitly (`search-projection/qdrant/config.ts`). Otherwise it only affects
@@ -243,8 +254,11 @@ WORKDIR /app
 # execute code with `npm i`. The entry point is the Node image's: it runs a command as given, and `node` when the first
 # argument is an option or a file.
 COPY --from=node /usr/local/bin/node /usr/local/bin/docker-entrypoint.sh /usr/local/bin/
+# Node's license and those of the libraries built into it (NOTICE names this file). It comes from the build stage, which
+# has the same Node version, because the Alpine image has it on amd64 only.
+COPY --from=build /usr/local/LICENSE /usr/local/LICENSE
 RUN set -eu; \
-    node -e 'if (process.versions.node === undefined) process.exit(1)'; \
+    node -p '"node " + process.version + " " + process.arch + ", OpenSSL " + process.versions.openssl'; \
     if command -v npm || command -v npx || command -v yarn || command -v corepack; then \
       echo "a package manager is in the image; the final layer must contain only node" >&2; exit 1; \
     fi

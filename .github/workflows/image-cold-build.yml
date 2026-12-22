@@ -1,6 +1,6 @@
 name: Image cold build
 
-# The Dockerfile pins exact Alpine package revisions, and Alpine drops a revision from v3.24 when it ships a security
+# The Dockerfile pins exact Alpine package revisions, and Alpine drops a revision from v3.23 when it ships a security
 # update. A build with a warm layer cache (CI, a maintainer's machine) still passes; a first build fails with
 # "unable to select packages". This job builds with no cache every day, so a dropped revision is caught here before
 # someone who just cloned the repository runs into it. It is not a pull request check.
