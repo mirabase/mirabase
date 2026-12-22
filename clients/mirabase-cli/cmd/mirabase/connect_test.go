@@ -100,7 +100,19 @@ func TestConnectShowsLinkTargetsAndFailures(t *testing.T) {
 	os.MkdirAll(filepath.Join(e.Home, ".config", "devin", "mcp_config.json"), 0o755)
 	out.Reset()
 	code, err := runConnect(e, connect.Options{Host: "windsurf", APIURL: "https://api.mirabase.io"}, true, connectIO{out: &out})
-	if code != 1 || err == nil || !strings.Contains(out.String(), "Windsurf: updated") || !strings.Contains(out.String(), "Windsurf: failed") {
+	if code != 1 || err == nil || !strings.Contains(out.String(), "Devin Desktop (formerly Windsurf): updated") || !strings.Contains(out.String(), "Devin Desktop (formerly Windsurf): failed") {
 		t.Fatalf("code %d, %v\n%s", code, err, out.String())
+	}
+}
+
+// VS Code reads the key from the environment, so the last line says when the variable is missing.
+func TestConnectVSCodeNamesTheMissingVariable(t *testing.T) {
+	e := connectEnv(t)
+	var out bytes.Buffer
+	if code, err := runConnect(e, connect.Options{Host: "vscode", APIURL: "http://127.0.0.1:4010", KeyEnv: "AGENT_KEY"}, true, connectIO{out: &out}); code != 0 || err != nil {
+		t.Fatalf("code %d: %v", code, err)
+	}
+	if !strings.Contains(out.String(), "VS Code: updated  "+filepath.Join(e.Home, ".copilot", "mcp-config.json")) || !strings.Contains(out.String(), "AGENT_KEY is not set in this shell") {
+		t.Fatalf("output:\n%s", out.String())
 	}
 }

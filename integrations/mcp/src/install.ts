@@ -7,13 +7,13 @@
  *   command to run, as text and as an argument list a caller may run after asking.
  * - Two ways to sign in. With `auth: "oauth"` each entry is the address alone and the host signs in through the
  *   browser; `next` on each step says where. With a key (the default) no key is written anywhere: each entry names
- *   the `MIRABASE_API_KEY` environment variable, VS Code asks for the key once, and Claude Desktop gets a placeholder
- *   to replace by hand. Only with `key` set is the key itself written into the files (never into project files and
- *   never into a reported snippet).
+ *   the `MIRABASE_API_KEY` environment variable, and Claude Desktop gets a placeholder to replace by hand. Only with
+ *   `key` set is the key itself written into the files (never into project files and never into a reported snippet).
  * - Only the `mirabase` entry is touched. Everything else in a file is kept; a file that is changed is first copied
  *   to `<file>.mirabase-backup`. A file this code cannot read as plain JSON (comments, a syntax error) is left alone
  *   and the snippet to add by hand is reported instead. An entry of that name that is already there is replaced, or
- *   kept with `existing: "keep"`; `existing` on a step says there was one.
+ *   kept with `existing: "keep"`; `existing` on a step says there was one. For VS Code the entry with a key has moved
+ *   to another file, so the one an earlier version wrote is taken out of the old file.
  * - Running it again changes nothing.
  */
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -29,20 +29,24 @@ import {
   connectorSteps,
   cursorServer,
   DEEPSEEK_HARNESS_PATCH_FILE,
+  DEFAULT_KEY_ENV,
   deepseekHarnessInsert,
   deepseekHarnessName,
+  devinServer,
   HOSTS,
   type Host,
   type McpLinkOptions,
   mcpUrl,
-  vscodeWorkspaceConfig,
+  VSCODE_KEY_INPUT,
+  vscodeConfig,
+  vscodeServer,
   windsurfServer,
 } from "./index.js";
 
 export interface InstallEnvironment {
   readonly home: string;
   readonly platform: NodeJS.Platform;
-  /** Only `APPDATA`, `XDG_CONFIG_HOME`, `CODEX_HOME` and `DSH_HOME` are read. */
+  /** Only `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `CODEX_HOME`, `COPILOT_HOME` and `DSH_HOME` are read. */
   readonly env: Readonly<Record<string, string | undefined>>;
   /** Where project files go. */
   readonly cwd: string;
@@ -51,14 +55,16 @@ export interface InstallEnvironment {
 export interface InstallOptions extends McpLinkOptions {
   /** Limit to these hosts. Default: every host found. */
   readonly hosts?: readonly Host[] | undefined;
-  /** Write project files (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.codex/config.toml`) in `cwd`. */
+  /**
+   * Write project files in `cwd`: `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml`, `.devin/mcp_config.json` and,
+   * for VS Code with sign-in, `.vscode/mcp.json`.
+   */
   readonly project?: boolean | undefined;
   /** Report what would change and write nothing. */
   readonly dryRun?: boolean | undefined;
   /**
-   * With a key: the key itself, written into each host's file in place of the variable (VS Code still asks for it and
-   * keeps it as a secret). Plain text in those files, so only on the person's explicit choice. Never in project files,
-   * never in a step's snippet.
+   * With a key: the key itself, written into each host's file in place of the variable. Plain text in those files, so
+   * only on the person's explicit choice. Never in project files, never in a step's snippet.
    */
   readonly key?: string | undefined;
   /** An entry of the same name that is already there and differs: `"replace"` it (the default) or `"keep"` it. */
@@ -96,7 +102,7 @@ const NAMES: Record<Host, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   cursor: "Cursor",
-  windsurf: "Windsurf",
+  windsurf: "Devin Desktop (formerly Windsurf)",
   vscode: "VS Code",
   "claude-desktop": "Claude Desktop",
   "deepseek-harness": "DeepSeek Harness",
@@ -105,6 +111,19 @@ const NAMES: Record<Host, string> = {
 export function hostName(host: Host): string {
   return NAMES[host];
 }
+
+/** A host by the name a person types: its id, or `devin-desktop`, Windsurf's name since June 2026. */
+export function findHost(name: string): Host | undefined {
+  return name === "devin-desktop" ? "windsurf" : HOSTS.find((host) => host === name);
+}
+
+/** What to say when sign-in was chosen, or would be offered, for hosts outside `OAUTH_HOSTS`. */
+export function keyOnlyNote(hosts: readonly Host[]): string {
+  return `This installer sets up ${hosts.map(hostName).join(", ")} with an API key only.`;
+}
+
+/** For a machine where nothing this installer sets up was found. */
+export const OTHER_HOSTS_NOTE = "For Gemini CLI and goose, copy the entry from https://github.com/mirabase/mirabase/tree/main/integrations/mcp/hosts.";
 
 function configHome(environment: InstallEnvironment): string {
   const { home, platform, env } = environment;
@@ -117,18 +136,32 @@ function configHome(environment: InstallEnvironment): string {
 export function userFiles(environment: InstallEnvironment): Record<Host, readonly string[]> {
   const { home, platform, env } = environment;
   const config = configHome(environment);
-  // Windsurf reads a build-specific file under ~/.codeium and, in current builds, a shared one under the config home.
-  const shared = platform === "win32" ? join(config, "devin") : join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "devin");
+  // Devin Desktop has its own file under the config home, and imports the one Windsurf kept under ~/.codeium.
+  const devin = platform === "win32" ? join(config, "devin") : join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "devin");
   return {
     "claude-code": [join(home, ".claude.json")],
     codex: [join(env.CODEX_HOME ?? join(home, ".codex"), "config.toml")],
     cursor: [join(home, ".cursor", "mcp.json")],
-    windsurf: [join(home, ".codeium", "windsurf", "mcp_config.json"), join(shared, "mcp_config.json")],
+    windsurf: [join(devin, "mcp_config.json"), join(home, ".codeium", "windsurf", "mcp_config.json")],
+    // The editor's own file, which also says that VS Code is here. For an entry with a key, see `copilotFile`.
     vscode: [join(config, "Code", "User", "mcp.json")],
     "claude-desktop": [join(config, "Claude", "claude_desktop_config.json")],
     // The home patch layer, read by every dsh profile.
     "deepseek-harness": [join(env.DSH_HOME ?? join(home, ".dsh"), DEEPSEEK_HARNESS_PATCH_FILE)],
   };
+}
+
+/** The file VS Code's default agent reads itself, for every project. GitHub Copilot CLI reads it too. */
+function copilotFile({ home, env }: InstallEnvironment): string {
+  return join(env.COPILOT_HOME ?? join(home, ".copilot"), "mcp-config.json");
+}
+
+/**
+ * Whether Claude Desktop keeps its data in `%LOCALAPPDATA%\Claude-Data`, as it does on Windows since version 5.1231.0
+ * (November 2026). It no longer reads its file under `%APPDATA%` then, and the folder inside has no fixed name.
+ */
+function claudeDataMoved({ home, platform, env }: InstallEnvironment): boolean {
+  return platform === "win32" && existsSync(join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Claude-Data"));
 }
 
 /** A host is taken as installed when its config file or its own config folder exists. */
@@ -137,6 +170,7 @@ export function detectHosts(environment: InstallEnvironment): Host[] {
   return HOSTS.filter((host) => {
     // Claude Code's file sits directly in the home directory, so its folder says nothing; ~/.claude is its own.
     if (host === "claude-code") return existsSync(files[host][0] as string) || existsSync(join(environment.home, ".claude"));
+    if (host === "claude-desktop" && claudeDataMoved(environment)) return true;
     return files[host].some((file) => existsSync(file) || existsSync(dirname(file)));
   });
 }
@@ -329,29 +363,62 @@ function withKey<T extends { headers?: { Authorization: string } }>(entry: T, op
   return { ...entry, headers: { ...entry.headers, Authorization: `Bearer ${options.key}` } };
 }
 
-function vscodeStep(file: string, options: InstallOptions): InstallStep {
-  const config = vscodeWorkspaceConfig(options);
+/** Takes out the prompt for the key that earlier versions declared in VS Code's file, unless a server still uses it. */
+function dropKeyInput(root: Json): void {
+  if (!Array.isArray(root.inputs) || JSON.stringify(root.servers ?? {}).includes(`\${input:${VSCODE_KEY_INPUT.id}}`)) return;
+  const inputs = (root.inputs as unknown[]).filter((item) => !(isObject(item) && item.id === VSCODE_KEY_INPUT.id));
+  if (inputs.length === root.inputs.length) return;
+  if (inputs.length > 0) root.inputs = inputs;
+  else delete root.inputs;
+}
+
+/** VS Code, with sign-in: the entry in the editor's own file. */
+function vscodeSignInStep(file: string, options: InstallOptions): InstallStep {
+  return jsonStep("vscode", file, "servers", vscodeServer(options), options, { next: SIGN_IN.vscode(options.name ?? "mirabase"), edit: dropKeyInput });
+}
+
+/**
+ * VS Code's default agent reads `file` itself and fills in `${NAME}` there. From the editor's own file (`editor`) it
+ * gets no entry that asks for its key, and from the user's one none that names a variable, so an entry with a key goes
+ * into `file`. One that an earlier version of this installer wrote into `editor` is taken out: the older agent reads
+ * both files and would list the server twice.
+ */
+function vscodeSteps(file: string, editor: string, options: InstallOptions, note: string): InstallStep[] {
   const name = options.name ?? "mirabase";
-  const input = config.inputs[0];
-  const oauth = options.auth === "oauth";
-  return jsonStep("vscode", file, "servers", config.servers[name], options, {
-    ...(oauth ? { next: SIGN_IN.vscode(name) } : { note: "VS Code asks for the key the first time the server starts, and keeps it as a secret." }),
-    edit: (root) => {
-      if (input === undefined) return;
-      const inputs = Array.isArray(root.inputs) ? (root.inputs as unknown[]) : [];
-      if (!inputs.some((item) => isObject(item) && item.id === input.id)) inputs.push(input);
-      root.inputs = inputs;
-    },
+  const before = read(editor);
+  const left = currentEntry(before, "servers", name) !== undefined;
+  if (left && options.existing === "keep") return [{ host: "vscode", status: "skipped", file: editor, note: KEPT, existing: true }];
+  const entry = vscodeConfig(options).mcpServers[name] as { headers?: { Authorization: string } };
+  const step = jsonStep("vscode", file, "mcpServers", withKey(entry, options), options, {
+    shown: entry,
+    ...(options.auth === "oauth" ? { next: SIGN_IN.vscode(name) } : { note }),
   });
+  // Without the new entry in place, the old one stays.
+  if (before === undefined || step.status === "manual" || step.status === "skipped") return [step];
+  if (!left) {
+    // A file with comments cannot be edited here; if it names the server, the person takes that entry out.
+    if (editJson(before, () => {}) !== undefined || !before.includes(JSON.stringify(name))) return [step];
+    return [step, { host: "vscode", status: "manual", file: editor, note: `This file is not plain JSON (comments or a syntax error), so it was left as it is. If it has a ${name} entry, delete it: VS Code uses the one in ${file}.` }];
+  }
+  const next = editJson(before, (root) => {
+    delete (root.servers as Json)[name];
+    dropKeyInput(root);
+  });
+  // One question per host about replacing: the step above asks it when its own file has an entry.
+  const old = { note: `The ${name} entry here is removed: VS Code uses the one in ${file}.`, existing: step.existing !== true };
+  return [step, apply("vscode", editor, next, "", { ...options, key: undefined }, old)];
 }
 
 /** Where each host signs in once its entry is there. */
 const SIGN_IN = {
   "claude-code": (name: string) => `Start Claude Code, run /mcp, select ${name}, then select Authenticate.`,
   codex: (name: string) => `Run codex mcp login ${name} to sign in.`,
-  cursor: (name: string) => `In Cursor, open Settings, Tools & MCP, and select Connect next to ${name}.`,
-  windsurf: (name: string) => `In Windsurf, open the MCP servers of Cascade and select Authenticate next to ${name}.`,
-  vscode: (name: string) => `In VS Code, run MCP: List Servers, select ${name}, then Start Server, and allow the sign-in.`,
+  cursor: (name: string) =>
+    `In Cursor, open Customize in the sidebar, select MCPs, then Sign In next to ${name}. Before Cursor 3.9: Settings, Tools & MCP, Connect.`,
+  windsurf: (name: string) =>
+    `In Devin Desktop, open Customize in the Agents window, select MCPs, then This computer, and select Authenticate next to ${name}. In an older Windsurf, do it in Cascade's list of MCP servers.`,
+  vscode: (name: string) =>
+    `In VS Code, run Chat: Open Customizations, select MCP Servers, open the menu next to ${name} and select Authenticate. In an older VS Code, run MCP: List Servers, select ${name}, then Start Server.`,
 } as const;
 
 /** What the browser shows once a host starts the sign-in. */
@@ -361,7 +428,10 @@ export const CONSENT_NOTE =
 const DESKTOP_NOTE =
   "Claude Desktop does not read your shell's environment: open the file and replace the placeholder in AUTH_HEADER with your key, then restart Claude Desktop.";
 
-function desktopStep(file: string, options: InstallOptions): InstallStep {
+const DESKTOP_MOVED_NOTE =
+  "On Windows, Claude Desktop now keeps its file in a folder this installer cannot name. In Claude Desktop, choose Edit config in Settings, Developer (newer versions: Settings, Desktop app, Extensions) to find it. Quit Claude Desktop, add this entry, replace the placeholder in AUTH_HEADER with your key, and open it again.";
+
+function desktopStep(file: string, options: InstallOptions, moved: boolean): InstallStep {
   const name = options.name ?? "mirabase";
   if (options.auth === "oauth") {
     // Its config file starts local programs only: sign-in goes through a custom connector, set up in the app and
@@ -374,10 +444,11 @@ function desktopStep(file: string, options: InstallOptions): InstallStep {
       note: there
         ? `Claude Desktop signs in through a custom connector, not its config file. Once the connector works, remove the ${name} entry from ${file}, or the tools are listed twice.`
         : "Claude Desktop signs in through a custom connector, not its config file.",
-      next: `Open Customize, Connectors, select Add custom connector with the URL ${url}, then select Connect.`,
+      next: `Open https://claude.ai/customize/connectors, select Add, then Add custom connector. Enter the URL ${url}, select Continue, then Add, then Connect.`,
     };
   }
   const entry = claudeDesktopConfig(options).mcpServers[name] as { env: { AUTH_HEADER: string } } & Json;
+  if (moved) return { host: "claude-desktop", status: "manual", note: DESKTOP_MOVED_NOTE, snippet: JSON.stringify({ mcpServers: { [name]: entry } }, null, 2) };
   // A key the person already put in is theirs: it is kept, and the rest of the entry is brought up to date.
   const before = read(file);
   let kept: string | undefined;
@@ -416,7 +487,7 @@ const DSH_NOTE = "dsh reads the key from the environment it starts in (or $DSH_H
 
 function deepseekHarnessStep(file: string, options: InstallOptions): InstallStep {
   if (options.auth === "oauth") {
-    return { host: "deepseek-harness", status: "skipped", note: "DeepSeek Harness connects with an API key only. Run again with --auth key --host deepseek-harness." };
+    return { host: "deepseek-harness", status: "skipped", note: `${keyOnlyNote(["deepseek-harness"])} Run again with --auth key --host deepseek-harness.` };
   }
   const name = deepseekHarnessName(options.name);
   const shown = deepseekHarnessInsert(options);
@@ -466,6 +537,19 @@ function claudeCodeUserStep(file: string, options: InstallOptions): InstallStep 
   return { host: "claude-code", status: "manual", snippet, commands, ...extra({ ...more, note, existing: current !== undefined }) };
 }
 
+/** When VS Code sees a variable: on macOS and Linux it asks the login shell once, when it starts. */
+function vscodeVariable({ keyEnv = DEFAULT_KEY_ENV }: InstallOptions): string {
+  return `It takes ${keyEnv} from your login shell when it starts (on Windows, from your user variables): set it there, then quit VS Code and open it again.`;
+}
+
+/** With sign-in, where to sign in. With a variable, what to do if the app does not fill it in: its docs do not say. */
+function devinHints(options: InstallOptions): { readonly next?: string; readonly note?: string } {
+  if (options.auth === "oauth") return { next: SIGN_IN.windsurf(options.name ?? "mirabase") };
+  if (options.key !== undefined) return {};
+  const instead = options.project === true ? "add the server to your own configuration instead (without --project)" : "write the key itself in its place. This file stays on your computer";
+  return { note: `If the server answers 401, the app did not fill in \${env:${options.keyEnv ?? DEFAULT_KEY_ENV}}: ${instead}.` };
+}
+
 function userSteps(host: Host, environment: InstallEnvironment, options: InstallOptions): InstallStep[] {
   const files = userFiles(environment)[host];
   const first = files[0] as string;
@@ -481,17 +565,22 @@ function userSteps(host: Host, environment: InstallEnvironment, options: Install
       return [jsonStep(host, first, "mcpServers", withKey(entry, options), options, { shown: entry, ...(oauth ? { next: SIGN_IN.cursor(name) } : {}) })];
     }
     case "windsurf": {
-      // Every location that exists is written; with none, the first.
+      // Every location that exists is written; with none, the first. The app merges its files by the server's name.
       const present = files.filter((file) => existsSync(file) || existsSync(dirname(file)));
-      const entry = windsurfServer(options);
-      return (present.length > 0 ? present : [first]).map((file) =>
-        jsonStep(host, file, "mcpServers", withKey(entry, options), options, { shown: entry, ...(oauth ? { next: SIGN_IN.windsurf(name) } : {}) }),
-      );
+      return (present.length > 0 ? present : [first]).map((file) => {
+        const entry: { headers?: { Authorization: string } } = file === first ? devinServer(options) : windsurfServer(options);
+        return jsonStep(host, file, "mcpServers", withKey(entry, options), options, { shown: entry, ...devinHints(options) });
+      });
     }
-    case "vscode":
-      return [vscodeStep(first, options)];
+    case "vscode": {
+      const file = copilotFile(environment);
+      // An entry for sign-in works from the editor's file and stays there, unless the other file already has this name.
+      if (oauth && currentEntry(read(file), "mcpServers", name) === undefined) return [vscodeSignInStep(first, options)];
+      const reads = "VS Code 1.142 or newer reads this file, and so does GitHub Copilot CLI.";
+      return vscodeSteps(file, first, options, options.key === undefined ? `${reads} ${vscodeVariable(options)}` : reads);
+    }
     case "claude-desktop":
-      return [desktopStep(first, options)];
+      return [desktopStep(first, options, claudeDataMoved(environment))];
     case "deepseek-harness":
       return [deepseekHarnessStep(first, options)];
     default:
@@ -505,13 +594,28 @@ function projectSteps(host: Host, environment: InstallEnvironment, options: Inst
   const next = (sign: string) => (options.auth === "oauth" ? { next: sign } : {});
   switch (host) {
     case "claude-code":
-      return [jsonStep(host, join(cwd, ".mcp.json"), "mcpServers", claudeCodeProjectConfig(options).mcpServers[name], options, next(SIGN_IN["claude-code"](name)))];
+      return [
+        jsonStep(host, join(cwd, ".mcp.json"), "mcpServers", claudeCodeProjectConfig(options).mcpServers[name], options, {
+          ...next(SIGN_IN["claude-code"](name)),
+          note: "Claude Code uses a repository's server only after you start claude in this folder, trust it and approve the server.",
+        }),
+      ];
     case "codex":
       return [{ ...codexStep(join(cwd, ".codex", "config.toml"), options), note: "Codex reads a project's .codex/config.toml only in a project you have marked as trusted." }];
     case "cursor":
-      return [jsonStep(host, join(cwd, ".cursor", "mcp.json"), "mcpServers", cursorServer(options), options, next(SIGN_IN.cursor(name)))];
-    case "vscode":
-      return [vscodeStep(join(cwd, ".vscode", "mcp.json"), options)];
+      return [
+        jsonStep(host, join(cwd, ".cursor", "mcp.json"), "mcpServers", cursorServer(options), options, {
+          ...next(SIGN_IN.cursor(name)),
+          note: "Cursor keeps a repository's server off until you select Enable.",
+        }),
+      ];
+    case "windsurf":
+      return [jsonStep(host, join(cwd, ".devin", "mcp_config.json"), "mcpServers", devinServer(options), options, devinHints(options))];
+    case "vscode": {
+      const editor = join(cwd, ".vscode", "mcp.json");
+      if (options.auth === "oauth") return [vscodeSignInStep(editor, options)];
+      return vscodeSteps(join(cwd, ".mcp.json"), editor, options, `VS Code 1.142 or newer reads this file, and so does Claude Code. ${vscodeVariable(options)}`);
+    }
     default:
       return [{ host, status: "skipped", note: `${NAMES[host]} has no project-level MCP file.` }];
   }
