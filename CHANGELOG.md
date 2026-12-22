@@ -98,7 +98,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate` recognises a Claude Code project folder (one with a `CLAUDE.md`, `CLAUDE.local.md`,
   `.claude/CLAUDE.md` or a rule in `.claude/rules/` at its root) without being told the source.
 - `@mirabase/vercel-ai`: `examples/answer-with-citations.ts` answers with `generateText` and `streamText` through `mirabaseAnswerModel`, with no model key, and prints each cited path; without an answer model it says `answer_not_configured` and how to connect one.
-- The installer is a file of every release: `https://github.com/mirabase/mirabase/releases/latest/download/install.sh` is the one of the newest final release, listed in its checksum file and covered by its signed build provenance (`gh attestation verify install.sh --repo mirabase/mirabase`).
+- From this version on, every release carries the installer: `https://github.com/mirabase/mirabase/releases/latest/download/install.sh` is the one of the newest final release, listed in its checksum file and covered by its signed build provenance. For a copy you downloaded, `gh attestation verify install.sh --repo mirabase/mirabase` checks that a workflow of this repository signed it, and `gh release verify-asset install.sh --repo mirabase/mirabase` that it is the one of the latest release. Like the script on `main`, it installs the latest release unless `MIRABASE_VERSION` is set.
 
 ### Changed
 
