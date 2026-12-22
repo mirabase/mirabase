@@ -3,12 +3,12 @@
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations#llamaindex) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
 [Example: a research assistant](../../../examples/research-assistant/) · [Use case: a support knowledge base](https://mirabase.io/use-cases/support-knowledge-base)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
 
-This package connects it to [LlamaIndex](https://docs.llamaindex.ai) (`llama-index-core` 0.14): a retriever, a query
-engine that answers with citations, a reader, and a long-term memory block for `Memory`.
+This package connects Mirabase to [LlamaIndex](https://docs.llamaindex.ai) (`llama-index-core` 0.14): a retriever, a
+query engine that answers with citations, a reader, and a long-term memory block for `Memory`.
 
 Status: `0.11.8`, released with the SDKs under the same version. Tested with `llama-index-core` 0.14.26 on Python 3.13. Apache-2.0.
 

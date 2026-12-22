@@ -4,14 +4,19 @@
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
 [Use cases](https://mirabase.io/use-cases) · [Examples](https://github.com/mirabase/mirabase/tree/main/examples)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
+
+Its Context Compiler turns those files, knowledge and memories into one cited context pack per task, within a token
+budget. On 1,540 non-adversarial LoCoMo questions with Claude Haiku answering, Mirabase context packs used 82% fewer
+input tokens per question (5,510 instead of 31,299) and kept 96% of full-context accuracy (82.92% against 86.10%):
+[benchmarks](https://github.com/mirabase/mirabase/blob/main/docs/benchmarks.md).
 
 This image runs a complete Mirabase in one container: the engine with its REST API and MCP server, the database, and a
-small embedding model for search by meaning. No model key is needed to start. Use it to try Mirabase and for local
-development; for data you keep, [choose a deployment](https://mirabase.io/developers/self-hosting) built on the engine image,
-[`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine).
+local embedding model for search by meaning. No model key is needed to start. Use it to try Mirabase and for local
+development. To run Mirabase for a team, [choose a deployment](https://mirabase.io/developers/self-hosting) built on the
+engine image, [`mirabase/mirabase-engine`](https://hub.docker.com/r/mirabase/mirabase-engine).
 
 ## Run it
 
@@ -54,9 +59,9 @@ included ([Configuration](https://github.com/mirabase/mirabase/blob/main/docs/co
 | `X.Y` | The newest release of that line on Docker Hub |
 | `latest` | The newest release on Docker Hub |
 
-Every tag has `linux/amd64` and `linux/arm64`. The same images, with the same digests, are on the GitHub registry as
-`ghcr.io/mirabase/mirabase`, where each release is published first. The
-[changelog](https://github.com/mirabase/mirabase/blob/main/CHANGELOG.md) says what changed in each version.
+Each of them has `linux/amd64` and `linux/arm64`; tags ending in `.sig` are signatures, not images. The same images,
+with the same digests, are on the GitHub registry as `ghcr.io/mirabase/mirabase`, where each release is published first.
+The [changelog](https://github.com/mirabase/mirabase/blob/main/CHANGELOG.md) says what changed in each version.
 
 ## Verify an image
 

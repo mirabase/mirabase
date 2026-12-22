@@ -1,14 +1,14 @@
 # @mirabase/mastra
 
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Examples](../../../examples/) · [Use case: per-user memory](https://mirabase.io/use-cases/per-user-memory)
+[Examples with the SDKs and other frameworks](../../../examples/) · [Use case: per-user memory](https://mirabase.io/use-cases/per-user-memory)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
 
-This package connects it to [Mastra](https://mastra.ai) (`@mastra/core` 1.x): tools that search, answer from, read and
-write files, and a memory processor that adds context before each model call and stores the turn after it.
+This package connects Mirabase to [Mastra](https://mastra.ai) (`@mastra/core` 1.x): tools that search, answer from, read
+and write files, and a memory processor that adds context before each model call and stores the turn after it.
 
 Status: `0.11.8`, released with the SDKs under the same version. Tested with `@mastra/core` 1.83.0. Apache-2.0.
 

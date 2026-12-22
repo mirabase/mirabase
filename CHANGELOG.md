@@ -49,9 +49,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 ### Changed
 
 - The npm and PyPI pages of every package open with what Mirabase is, what the package adds, where to get an API key or
-  run your own engine, and links to the website, the documentation, the console, examples and use cases. The npm
-  `homepage` of the integrations, `@mirabase/mcp`, `@mirabase/migrate` and the CLI, and the Homebrew cask's, is the
-  matching page on mirabase.io, and the PyPI project links are the same set in every package.
+  run your own engine, and links to the website, the documentation, the console, examples and use cases. The
+  `homepage` of the npm packages (the integrations, `@mirabase/mcp`, `@mirabase/migrate` and the CLI) and of the Homebrew
+  cask is the matching page on mirabase.io, and every PyPI package has the same set of project links.
 - The LangChain, LlamaIndex, CrewAI, OpenAI Agents, Vercel AI and Mastra README examples store something first, so they
   return a result in an empty Space.
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.

@@ -3,9 +3,9 @@
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/agents) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
 [Example: MCP setup and prompts](../../examples/mcp-setup/) · [Use case: coding agent memory](https://mirabase.io/use-cases/coding-agent-memory)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
 
 This package connects your agent hosts to the Mirabase MCP server. `npx @mirabase/mcp install` finds the applications on
 your computer and lets each one sign in with OAuth or use an API key; there are also one-click install links and

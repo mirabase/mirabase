@@ -1,14 +1,14 @@
 # @mirabase/langchain
 
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Examples](../../../examples/) · [Use case: a support knowledge base](https://mirabase.io/use-cases/support-knowledge-base)
+[Examples with the SDKs and other frameworks](../../../examples/) · [Use case: a support knowledge base](https://mirabase.io/use-cases/support-knowledge-base)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
 
-This package connects it to [LangChain.js](https://js.langchain.com) (`@langchain/core` 1.x): a retriever, a chat message
-history backed by Mirabase conversations, a document loader, and tools. The Python package is
+This package connects Mirabase to [LangChain.js](https://js.langchain.com) (`@langchain/core` 1.x): a retriever, a chat
+message history backed by Mirabase conversations, a document loader, and tools. The Python package is
 [`mirabase-langchain`](https://pypi.org/project/mirabase-langchain/).
 
 Status: `0.11.8`, released with the SDKs under the same version. Tested with `@langchain/core` 1.4.1. Apache-2.0.

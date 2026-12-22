@@ -3,9 +3,9 @@
 [Website](https://mirabase.io) · [CLI documentation](https://mirabase.io/developers/cli) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
 [Use case: coding agent memory](https://mirabase.io/use-cases/coding-agent-memory)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
 
 This tap installs `mirabase`, the command line for macOS and Linux (arm64 and x64): read a Space from a
 terminal, sync it with a local directory or mount it as a folder, work on branches, save a git repository into a Space,
@@ -28,7 +28,7 @@ Create an API key in the [console](https://console.mirabase.io) (the free plan n
 export MIRABASE_API_KEY=mb_live_...
 mirabase ls / --space default                     # the files on main
 mirabase sync ./notes --space default --once      # pull, push local changes to a branch, exit
-mirabase connect claude-code                      # add the Mirabase MCP server to an agent
+mirabase connect cursor                           # add the Mirabase MCP server to Cursor
 mirabase web --open                               # the console, on this machine
 ```
 

@@ -3,12 +3,12 @@
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations#google-adk) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
 [Use case: per-user memory](https://mirabase.io/use-cases/per-user-memory)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
 
-This package connects it to Google's [Agent Development Kit](https://google.github.io/adk-docs/) (ADK, Python): a memory
-service (`BaseMemoryService`) and the five Mirabase tools.
+This package connects Mirabase to Google's [Agent Development Kit](https://google.github.io/adk-docs/) (ADK, Python): a
+memory service (`BaseMemoryService`) and the five Mirabase tools.
 
 Status: `0.11.8`, held back from releases: CI builds and tests it with the other integrations, but the release does
 not upload it to PyPI until it is approved. Tested with `google-adk` 2.16.0 on Python 3.13. Apache-2.0.

@@ -3,9 +3,9 @@
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/cli) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
 [Skills for agents](https://mirabase.io/developers/skills) · [Use case: coding agent memory](https://mirabase.io/use-cases/coding-agent-memory)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
 
 This package is the `mirabase` command line for macOS and Linux: read a Space from a terminal, sync it with a local
 directory or mount it as a folder, work on branches, save a git repository into a Space, open the console and connect
@@ -39,7 +39,7 @@ use a key it issued.
 | `mirabase ls [path] --space <id>` | Lists a folder of the Space on main; `-R` for everything below it. A read-only key is enough |
 | `mirabase cat <path> --space <id>` | Prints a file; `--text` prints the parsed text, `--offset` and `--max-chars` a part of it |
 | `mirabase pull <dir> --space <id>` | Downloads the Space into a folder and, on later runs, only what changed. Keeps files you edited unless `--force`; deletes nothing |
-| `mirabase connect <host>` | Adds the Mirabase MCP server to Claude Code, Codex, Cursor, VS Code, Windsurf, Claude Desktop or DeepSeek Harness (since 0.11.5). Writes no key |
+| `mirabase connect <host>` | Adds the Mirabase MCP server to Codex, Cursor, VS Code, Windsurf, Claude Desktop or DeepSeek Harness (since 0.11.5); for Claude Code, prints the command to run, or writes `.mcp.json` with `--project`. Writes no key |
 | `mirabase web` | Starts the Mirabase console for the server at `MIRABASE_API_URL`, on this machine only: files and versions, memories, context, agents and keys, usage |
 | `mirabase drain [dir]` | Waits until every local write is uploaded (exit 0 all uploaded, 1 a write gave up, 2 timed out, 3 overwritten) |
 | `mirabase branch ...` | `create`, `list`, `get`, `rename`, `extend`, `diff`, `checkpoint`, `checkpoints`, `rollback`, `merge`, `abandon` |
@@ -55,7 +55,7 @@ Space and `MIRABASE_STATE_DIR` where the CLI keeps its local state.
 `mirabase web` serves the Mirabase console at `http://127.0.0.1:4011` and prints the address; `--open` also opens it in
 the browser, and `--addr` picks another port. Browse files with their versions and differences, see each memory with the
 file it came from, try what an agent receives for a question, and connect agents with keys of their own. The pages it
-offers follow what the key may do; `--classic` opens the small dashboard of earlier versions.
+offers follow what the key may do.
 
 - It listens on a loopback address only (`127.0.0.1`, `::1` or `localhost`) and refuses any other `--addr`. Only the
   page it serves can call it: other sites and other hostnames are refused.

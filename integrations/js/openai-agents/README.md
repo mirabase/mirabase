@@ -1,15 +1,15 @@
 # @mirabase/openai-agents
 
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations#openai-agents-sdk) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Examples](../../../examples/) · [Use case: per-user memory](https://mirabase.io/use-cases/per-user-memory)
+[Examples with the SDKs and other frameworks](../../../examples/) · [Use case: per-user memory](https://mirabase.io/use-cases/per-user-memory)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
 
-This package connects it to the [OpenAI Agents SDK](https://openai.github.io/openai-agents-js/) (TypeScript): tools that
-search, answer from, read and write files, and a `Session` backed by Mirabase conversations. The Python package is
-[`mirabase-openai-agents`](https://pypi.org/project/mirabase-openai-agents/).
+This package connects Mirabase to the [OpenAI Agents SDK](https://openai.github.io/openai-agents-js/) (TypeScript):
+tools that search, answer from, read and write files, and a `Session` backed by Mirabase conversations. The Python
+package is [`mirabase-openai-agents`](https://pypi.org/project/mirabase-openai-agents/).
 
 Status: `0.11.8`, released with the SDKs under the same version. Tested with `@openai/agents` 0.22.0. Apache-2.0.
 
@@ -52,7 +52,7 @@ console.log(result.finalOutput);
 ```
 
 The agent answers from the files in the user's Space and can name the path and version of each source. Use the same
-session id again and the conversation continues, also from another process; Mirabase distills memories from it in the
+session id again, in this process or another, and the conversation continues; Mirabase distills memories from it in the
 background.
 
 ## What is in it

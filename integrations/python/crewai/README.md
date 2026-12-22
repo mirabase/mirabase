@@ -3,12 +3,12 @@
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations#crewai) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
 [Example: crew memory](examples/crew_memory.py) · [Use case: knowledge shared by several agents](https://mirabase.io/use-cases/multi-agent-shared-knowledge)
 
-[Mirabase](https://mirabase.io) gives your agents precise context. It is the agentic Dropbox: files in, context out.
-Agents and people share a Space of versioned files, searchable knowledge and long-term memory, and search results,
-answers and extracted memories name the source they came from.
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
 
-This package connects it to [CrewAI](https://docs.crewai.com) (1.15): tools, knowledge searched in Mirabase, and CrewAI's
-unified `Memory` on Mirabase.
+This package connects Mirabase to [CrewAI](https://docs.crewai.com) (1.15): tools, knowledge searched in Mirabase, and
+CrewAI's unified `Memory` on Mirabase.
 
 Status: `0.11.8`, released with the SDKs under the same version. Tested with `crewai` 1.15.52 on Python 3.13;
 CrewAI needs Python < 3.14. Apache-2.0.
