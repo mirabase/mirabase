@@ -128,7 +128,7 @@ describe("an answer that is lost after the write was applied", () => {
   });
 });
 
-test("entries are not found by search, and a value that is too long to index stays", async () => {
+test("once processed, entries are not found by search, and a value that is too long to index stays", async () => {
   const store = new MirabaseStore({ client, root: "/not-indexed" });
   const processed = async () => {
     const [file] = await client.tree(store.root).toArray();

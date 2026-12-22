@@ -45,7 +45,7 @@ const team = orchestrator.createTeam("release", {
 
 await until(async () => (await store.list()).find(({ key }) => key.startsWith("researcher/")));
 
-/** Starts the run, or continues it from its checkpoint: after a decision, and after a restart of this process. */
+/** Starts the run, or continues it from its checkpoint: after a decision, or after a restart of this process. */
 const work = () =>
   orchestrator.restore(
     team,
