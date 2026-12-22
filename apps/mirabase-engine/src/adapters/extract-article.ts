@@ -1,5 +1,5 @@
 import { Readability } from "@mozilla/readability"
-import { parseHtml } from "./dom.js"
+import { parseHtml, parsePage } from "./dom.js"
 import TurndownService from "turndown"
 
 import type { ArticleBlockAnchor, BlockSource } from "./article-anchors.js"
@@ -79,7 +79,7 @@ const BOILERPLATE_MARKERS =
 
 // Subtrees removed before the fallback merge: those that are semantically not content. Classes are not used for
 // filtering, because real content is sometimes under a class that looks like page chrome.
-const NON_CONTENT_TAGS = "script,style,noscript,template,nav,aside,footer,form,select,button,iframe,svg,dialog"
+const NON_CONTENT_TAGS = "script,style,noscript,noframes,template,nav,aside,footer,form,select,button,iframe,svg,dialog"
 const NON_CONTENT_SELECTORS = [
   '[role="navigation"]',
   '[role="banner"]',
@@ -436,13 +436,15 @@ export const ARTICLE_MAX_HTML_CHARS = 4 * 1024 * 1024
 
 export function extractArticle(html: string, url: string): ExtractedArticle | undefined {
   if (html.trim() === "" || html.length > ARTICLE_MAX_HTML_CHARS) return undefined
+  // Without a single tag the line breaks are all the structure the text has, and Markdown would drop them.
+  if (!/<[a-z]/iu.test(html)) return undefined
   let articleTitle: string | undefined
   let articleContent: string | undefined
   let declaredCover: string | undefined
   let ledeHtml: readonly string[] = []
   let blockSources: ReadonlyMap<string, BlockSource> = new Map()
   try {
-    const { document } = parseHtml(html)
+    const { document } = parsePage(html)
     // Base for resolving relative links and images: inject the page URL when there is no <base>.
     if (document.querySelector("base") === null) {
       const base = document.createElement("base")
@@ -565,11 +567,7 @@ export type PageText = { readonly title?: string; readonly text: string }
 export function extractPageText(html: string, _url: string): PageText | undefined {
   if (html.trim() === "" || html.length > ARTICLE_MAX_HTML_CHARS) return undefined
   try {
-    // A fragment without <html>/<body> (some servers send a bare `<pre>…</pre>`) parses with the fragment as the root
-    // and no body; it is wrapped so the page has one.
-    const parsed = parseHtml(html)
-    const fragment = parsed.document.body === null || parsed.document.documentElement?.tagName.toUpperCase() !== "HTML"
-    const { document } = fragment ? parseHtml(`<!doctype html><html><head></head><body>${html}</body></html>`) : parsed
+    const { document } = parsePage(html)
     const title = collapsedText(
       document.querySelector('meta[property="og:title"]')?.getAttribute("content") ?? document.querySelector("title")?.textContent ?? document.querySelector("h1")?.textContent,
     )

@@ -26,6 +26,12 @@ function gbk(text: string): Uint8Array {
 }
 
 describe("HTML files", () => {
+  const htmlFile = (html: string) => parseHtmlFile({ bytes: encoder.encode(html), filename: "a.html", mime: "text/html" })
+  const htmlMail = async (html: string): Promise<string> => {
+    const mail = `From: a@example.com\nSubject: s\nContent-Type: text/html; charset=utf-8\n\n${html}`
+    return (await parseEmailFile({ bytes: encoder.encode(mail), filename: "m.eml", mime: "message/rfc822" })).content
+  }
+
   test("the encoding declared by <meta charset> takes precedence over sniffing", () => {
     const html = `<html><head><meta charset="gbk"><title>报销流程</title></head><body><p>报销流程：先填表，再找经理签字。</p></body></html>`
     const parsed = parseHtmlFile({ bytes: gbk(html), filename: "报销.html", mime: "text/html" })
@@ -48,12 +54,58 @@ describe("HTML files", () => {
     ["no tag at all", "Dear all,\nthe report is due on Friday."],
     ["a comment first", "<!-- a template --><p>Dear all,</p><p>the report is due on Friday.</p>"],
     ["a <title> without <head>", "<!DOCTYPE html><title>Report</title><p>Dear all,</p><p>the report is due on Friday.</p>"],
-    ["a block before the page", "<div>Dear all,</div><html><head><title>x</title></head><body>the report is due on Friday.</body></html>"],
+    ["a <head> that is not closed", "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Report</title><p>Dear all,</p><p>the report is due on Friday.</p></html>"],
+    ["a <body> after an open <head>", "<html><head><title>Report</title><body><p>Dear all,</p><p>the report is due on Friday.</p></body></html>"],
   ])("a short page or HTML mail with %s keeps its text", async (_name, html) => {
     const text = "Dear all,\nthe report is due on Friday."
-    expect(parseHtmlFile({ bytes: encoder.encode(html), filename: "a.html", mime: "text/html" }).content).toBe(text)
-    const mail = `From: a@example.com\nSubject: s\nContent-Type: text/html; charset=utf-8\n\n${html}`
-    expect((await parseEmailFile({ bytes: encoder.encode(mail), filename: "m.eml", mime: "message/rfc822" })).content).toContain(text)
+    expect(htmlFile(html).content).toBe(text)
+    expect(await htmlMail(html)).toContain(text)
+  })
+
+  test.each([
+    ["before the page", "Dear all,<html><head><title>x</title></head><body>the report is due on Friday.</body></html>"],
+    ["after the page", "<html><head></head><body>Dear all,</body></html>the report is due on Friday."],
+    ["in a second page", "<!DOCTYPE html><html><body>Dear all,</body></html><!DOCTYPE html><html><head><title>x</title></head><body>the report is due on Friday.</body></html>"],
+  ])("text %s is a paragraph of its own", async (_name, html) => {
+    const text = "Dear all,\n\nthe report is due on Friday."
+    expect(htmlFile(html).content).toBe(text)
+    expect(await htmlMail(html)).toContain(text)
+  })
+
+  // Above about 200 characters a page goes through article extraction, which starts from the <body>.
+  const order = `<p>Thank you for your order. We have received the payment and will send the parts to your office this week.</p>
+<div>Order number: 7781-A</div>
+<table><tr><td>Bearing 6204</td><td>12 pieces</td><td>148.80 EUR</td></tr></table>
+<p>The courier calls one hour before the delivery. If nobody is there, the parcel waits three days in the nearest shop.</p>
+<ul><li>Delivery: 14 March</li><li>Room 4.12</li></ul>`
+  test.each([
+    ["no <html> or <body>", order],
+    ["<html> without <body>", `<html><head><title>Order</title></head>${order}</html>`],
+    ["<body> without <html>", `<body>${order}</body>`],
+    ["a <head> that is not closed", `<!DOCTYPE html><html><head><title>Order</title>${order}</html>`],
+    ["a <body> after an open <head>", `<html><head><title>Order</title><body>${order}</body></html>`],
+  ])("a longer page or HTML mail with %s is read like a complete page", async (_name, html) => {
+    const complete = `<!DOCTYPE html><html><head><title>Order</title></head><body>${order}</body></html>`
+    expect(htmlFile(html).content).toBe(htmlFile(complete).content)
+    const mail = await htmlMail(html)
+    expect(mail).toBe(await htmlMail(complete))
+    for (const detail of ["7781-A", "148.80 EUR", "14 March", "Room 4.12"]) expect(mail).toContain(detail)
+  })
+
+  test("the rest of a DOCTYPE with an internal DTD subset is not text", () => {
+    const html = `<?xml version="1.0"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1 plus MathML 2.0//EN" "http://www.w3.org/Math/DTD/mathml2/xhtml-math11-f.dtd" [
+  <!ENTITY mathml "http://www.w3.org/1998/Math/MathML">
+  <!ENTITY % MATHML.prefixed "INCLUDE">
+]>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Lab notes</title></head><body><h1>Lab notes</h1><p>The sample melts at 41 degrees.</p></body></html>`
+    expect(htmlFile(html)).toMatchObject({ title: "Lab notes", content: "Lab notes\nThe sample melts at 41 degrees." })
+  })
+
+  test("the note for browsers without frames is not text", () => {
+    const note = "<p>This document is designed to be viewed using the frames feature.</p>".repeat(6)
+    const html = `<html><head><title>API</title></head><frameset cols="20%,80%"><frame src="a.html"><noframes>${note}</noframes></frameset></html>`
+    expect(htmlFile(html).content).toBe("")
   })
 
   // Extraction of oversized HTML is synchronous and would block the event loop.

@@ -136,11 +136,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
   `AsyncMirabase.space_id()` is now a coroutine: `await mb.space_id()`. Before, it returned the id without `await`.
-- Parser version 4 → 5 (`PARSER_VERSION` in `@mirabase/document-parsing`), for HTML and e-mail files. HTML mail and short
-  HTML files whose markup has no `<html>` or no `<body>` tag keep their text. Before, a mail whose only text was such
-  HTML was stored without any, so search did not find it. Existing files keep their old text until their content changes
-  or they are reprocessed with `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
-  [Upgrading](docs/self-hosting.md#upgrading)).
+- Parser version 4 → 5 (`PARSER_VERSION` in `@mirabase/document-parsing`), for HTML and e-mail files. HTML mail and HTML
+  files that leave out `<html>`, `<head>` or `<body>`, or never close `<head>`, keep all their text. Before, a short one
+  was stored without any text, so search did not find it, and a longer one kept only headings and long paragraphs, not the
+  greeting, the lists or the amounts in a table. Text before or after the page and further HTML parts of a mail are kept
+  too. A `<title>` in the body and the note in `<noframes>`, which browsers do not show, are no longer part of the text.
+  Existing files keep their old text until their content changes or they are reprocessed with
+  `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see [Upgrading](docs/self-hosting.md#upgrading)).
 - `mirabase-openai-agents` accepts `openai-agents` up to 0.28 (it was below 0.26).
 - `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.
 - The starter demo without a chat model now prints a compact context pack for the edited launch plan, its citation and

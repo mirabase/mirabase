@@ -83,6 +83,87 @@ export function parseHtml(html: string): ReturnType<typeof linkedomParseHTML> {
   return linkedomParseHTML(html)
 }
 
+type Page = ReturnType<typeof linkedomParseHTML>
+type PageNode = Page["document"]["childNodes"][number]
+
+/** The tags that only frame a page. A browser ignores a second one and reads its content where it stands. */
+const FRAME_TAGS = new Set(["HTML", "HEAD", "BODY"])
+/** What a <head> holds. None of it is text of the page, so it may also stand outside the <body>. */
+const HEAD_TAGS = new Set(["TITLE", "META", "LINK", "BASE", "STYLE", "SCRIPT", "NOSCRIPT", "TEMPLATE"])
+
+const tagOf = (node: PageNode): string | undefined => node.nodeType === 1 ? (node as Element).tagName.toUpperCase() : undefined
+
+/** An element or text that a browser puts into the <body>. */
+function isBodyContent(node: PageNode): boolean {
+  const tag = tagOf(node)
+  return tag === undefined ? node.nodeType === 3 && (node.textContent ?? "").trim() !== "" : !HEAD_TAGS.has(tag)
+}
+
+/** Whether the markup has <html>, an optional <head> and one <body> in order, and nothing to read outside the <body>. */
+function isFramed(document: Page["document"]): boolean {
+  const contentOf = (parent: Page["document"] | Element): readonly PageNode[] => [...parent.childNodes].filter(isBodyContent)
+  const root = document.documentElement
+  if (root === null || contentOf(document).length !== 1 || tagOf(root) !== "HTML") return false
+  const inside = contentOf(root)
+  const head = inside.length === 2 && tagOf(inside[0]!) === "HEAD" ? inside[0] as Element : undefined
+  return inside.length === (head === undefined ? 1 : 2) && tagOf(inside.at(-1)!) === "BODY" && (head === undefined || contentOf(head).length === 0)
+}
+
+/**
+ * `parseHtml` with the <html>, <head> and <body> that a browser adds. HTML may leave these tags out, and mail and
+ * generated files often do. `linkedom` builds only the tags the markup has, so text could stand outside the <body>, or
+ * inside a <head> that was never closed, where no reader of the page looks for it.
+ *
+ * A page that has them in order is returned as parsed. Otherwise everything is moved into one <body> in the order of the
+ * markup, except what belongs into the <head>. Where a framing tag stood between two texts, a line break takes its place.
+ * A <noframes> note is removed from every page: no browser shows it.
+ */
+export function parsePage(html: string): Page {
+  const page = parseHtml(html)
+  const { document } = page
+  for (const note of document.querySelectorAll("noframes")) note.remove()
+  if (isFramed(document)) return page
+
+  const frames = new Map<string, Element>()
+  const nodes: { readonly node: PageNode; readonly inHead: boolean }[] = []
+  const collect = (parent: Page["document"] | Element, inHead: boolean): void => {
+    for (const node of parent.childNodes) {
+      const tag = tagOf(node)
+      if (tag === undefined || !FRAME_TAGS.has(tag)) {
+        if (node.nodeType !== document.DOCUMENT_TYPE_NODE) nodes.push({ node, inHead })
+        continue
+      }
+      if (!frames.has(tag)) frames.set(tag, node as Element)
+      nodes.push({ node: document.createTextNode("\n"), inHead })
+      collect(node as Element, tag === "HEAD")
+      nodes.push({ node: document.createTextNode("\n"), inHead })
+    }
+  }
+  collect(document, false)
+
+  // The tokenizer ends a DOCTYPE at the first ">". What follows of an internal DTD subset, up to "]>", is not text.
+  if (document.doctype !== null) {
+    const first = nodes.findIndex(({ node }) => node.nodeType === 1)
+    const subset = nodes.slice(0, Math.max(first, 0)).findLastIndex(({ node }) => /\]\s*>\s*$/u.test(node.textContent ?? ""))
+    nodes.splice(0, subset + 1)
+  }
+
+  const [root, head, body] = ["html", "head", "body"].map((name) => frames.get(name.toUpperCase()) ?? document.createElement(name)) as [Element, Element, Element]
+  for (const node of [...document.childNodes]) if (node.nodeType !== document.DOCUMENT_TYPE_NODE) node.remove()
+  for (const frame of [root, head, body]) frame.replaceChildren()
+  document.append(root)
+  root.append(head, body)
+  let started = false
+  for (const { node, inHead } of nodes) {
+    const content = isBodyContent(node)
+    started ||= content
+    const tag = tagOf(node)
+    const target = !content && tag !== undefined && (inHead || !started) ? head : body
+    target.append(node)
+  }
+  return page
+}
+
 /** An XML document from `linkedom`'s `DOMParser`, after `markupShape` has passed. DTDs and entities are the caller's to refuse. */
 export function parseXml(xml: string): ReturnType<DOMParser["parseFromString"]> {
   markupShape(xml, "xml")
