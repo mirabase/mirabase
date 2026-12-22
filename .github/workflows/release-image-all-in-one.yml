@@ -141,6 +141,10 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.plan.outputs.publish == 'true'
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # cosign 3 signs in another format. docs/self-hosting.md ("Verify a release") and the release notes give the
+          # commands for this one.
+          cosign-release: v2.5.2
         if: steps.plan.outputs.publish == 'true'
       # Logged out: the engine image is public by now (release-image.yml's smoke pulled it that way), and this is the
       # image every check job below builds on.
@@ -359,6 +363,10 @@ jobs:
             || { echo "the index has no version or licence annotation" >&2; exit 1; }
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # cosign 3 signs in another format. docs/self-hosting.md ("Verify a release") and the release notes give the
+          # commands for this one.
+          cosign-release: v2.5.2
       - name: Sign the index
         env:
           DIGEST: ${{ steps.index.outputs.digest }}
@@ -521,6 +529,10 @@ jobs:
             [ "$have" = "$DIGEST" ] || { echo "$HUB_IMAGE:$tag resolves to $have, not to the signed $DIGEST" >&2; exit 1; }
           done
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # cosign 3 signs in another format. docs/self-hosting.md ("Verify a release") and the release notes give the
+          # commands for this one.
+          cosign-release: v2.5.2
         id: cosign
         if: steps.copy.outcome == 'success'
         continue-on-error: true
