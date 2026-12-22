@@ -179,8 +179,8 @@ test("a pack without the edited version is asked for again until it has it", asy
 })
 
 test("a pack that never has the edited version ends the wait and says so", async () => {
-  const { packs, text } = await demoWithPacks(Number.POSITIVE_INFINITY, 1)
-  expect(packs).toBeGreaterThanOrEqual(1)
+  const { packs, text } = await demoWithPacks(Number.POSITIVE_INFINITY, 3_000)
+  expect(packs).toBeGreaterThanOrEqual(2)
   expect(text).toContain("The edited version is not in the pack yet. Run the demo again in a few seconds.")
   expect(text).toContain("Done. The file and its versions stay in the Space")
 })
