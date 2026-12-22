@@ -1285,7 +1285,7 @@ container_network() {
 project() { if [ "$STACK" = starter ]; then echo "${COMPOSE_PROJECT_NAME:-mirabase-quickstart}"; else echo "${COMPOSE_PROJECT_NAME:-mirabase}"; fi; }
 volumes() { if [ "$STACK" = starter ]; then echo "pgdata storage"; else echo "pgdata objects qdrant storage"; fi; }
 # Mounts every data volume, so it is pinned by digest like the images of the stack.
-HELPER_IMAGE=${MIRABASE_HELPER_IMAGE:-alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2}
+HELPER_IMAGE=${MIRABASE_HELPER_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
 
 backup() {
   preflight

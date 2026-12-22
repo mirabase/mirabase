@@ -137,7 +137,7 @@ updates:
     labels: ["type/chore"]
 
   # The base images of the engine image (by tag and digest; Dependabot keeps the tag's variant suffix, such as
-  # -alpine3.23, and moves the digest with it). The build stage and the runtime stage run the same Node version
+  # -alpine3.24, and moves the digest with it). The build stage and the runtime stage run the same Node version
   # (scripts/quality/node-security-pin.mjs checks), so both are in one group. Node stays on its 24 line (package.json
   # `engines`). The all-in-one image's base is the engine image of the same release, which
   # scripts/publish/pin-image.sh moves.

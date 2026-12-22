@@ -25,7 +25,7 @@
 #
 # To change a base, edit its FROM line. scripts/quality/dockerfile-pins.mjs (CI lint) fails when a FROM has no digest,
 # and when a package of the runtime stage (the last FROM) has no exact revision.
-FROM node:24.19.0-bookworm-slim@sha256:3638d9a6fe4030bd716be989438248074489337ba3275657f93595428be4fc03 AS build
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 
 # corepack takes pnpm from `packageManager` in the root package.json, the same version local runs and CI use. Do not
 # repeat the version here: two copies drift.
@@ -143,18 +143,18 @@ RUN set -eu; \
 # bookworm-slim and distroless bases carry unfixable ones; distroless also has no shell, which the package removal and
 # the guards below need.
 #
-# The Node version equals the build stage's (24.19.0): the node that runs dist is the node that compiled it, with a
-# different libc. The tag names the explicit `-alpine3.23` variant because the bare `-alpine` alias points to a
+# The Node version equals the build stage's (24.24.0): the node that runs dist is the node that compiled it, with a
+# different libc. The tag names the explicit `-alpine3.24` variant because the bare `-alpine` alias points to a
 # different tree.
-FROM node:24.19.0-alpine3.23@sha256:244cc2b53f46f9e876304391d17682b0ddae9ac33491f4857e25e35a36ba7995
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0
 
 LABEL org.opencontainers.image.title="mirabase-engine" \
       org.opencontainers.image.description="Mirabase engine, the open-source agentic Dropbox: a file system, a knowledge base and long-term memory for AI agents over REST and MCP. API and worker in one image." \
       org.opencontainers.image.url="https://mirabase.io" \
       org.opencontainers.image.documentation="https://github.com/mirabase/mirabase/blob/main/docs/self-hosting.md" \
       org.opencontainers.image.vendor="Mirabase" \
-      org.opencontainers.image.base.name="docker.io/library/node:24.19.0-alpine3.23" \
-      org.opencontainers.image.base.digest="sha256:244cc2b53f46f9e876304391d17682b0ddae9ac33491f4857e25e35a36ba7995"
+      org.opencontainers.image.base.name="docker.io/library/node:24.24.0-alpine3.24" \
+      org.opencontainers.image.base.digest="sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0"
 
 # ffmpeg is the pinned media preprocessor used before ASR and for video audio extraction.
 # poppler-utils renders scanned PDF pages before the approved OCR provider is called.
@@ -164,47 +164,45 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # headless-only common engine: its required Qt/GTK shared libraries remain dependencies;
 # no display server or GUI session is installed or started. The converter uses --headless.
 # The CJK font subset includes normal/bold; omit font-noto-cjk-extra (all other weights).
-# These exact revisions exist for both aarch64 and x86_64 in Alpine v3.23/community.
-# The immutable Node base also predates Alpine's CVE-2026-14456 fix (openssl 3.5.8-r0). 3.5.10-r0, pinned
-# below, is the current v3.23 openssl update; it carries the fixes of 3.5.9-r1 (CVE-2026-88822, CVE-2026-88823,
-# CVE-2026-95691, CVE-2026-95692 and CVE-2026-107496, Alpine secfixes), which Alpine dropped from v3.23 together
-# with 3.5.9-r0. A cold build fails with "unable to select packages" whenever Alpine drops a pinned revision.
-# pcre2 10.49-r0 is the v3.23 revision that fixes CVE-2026-103111 (Alpine secdb); it is only a
-# transitive dependency of the packages below, so it is pinned explicitly to keep the fix in place.
-# zlib 1.4-r0 is the v3.23 security update for CVE-2026-4738 (Alpine secdb). It supersedes 1.3.2-r1, the
-# backport for CVE-2026-85091, which Alpine has dropped from v3.23; the immutable base has 1.3.2-r0.
-# Require exact v3.23 revisions so a mirror change fails the build instead of silently producing a
-# different OS-package state. Alpine drops superseded revisions from v3.23 when it ships a security
-# update, so these literals must be bumped by hand.
-# Node itself is statically linked to OpenSSL 3.5.7 (`process.versions.openssl`);
-# `ldd /usr/local/bin/node` has no libssl/libcrypto edge, so these APK 3.5.9 packages do not
-# replace Node's TLS implementation.
+# These exact revisions exist for both aarch64 and x86_64 in Alpine v3.24 (main and community).
+# The immutable Node base has older packages than v3.24 serves today, so these are upgraded here (CVEs from Alpine's
+# secfixes):
+# - openssl (libcrypto3, libssl3) 3.5.10-r0; the base has 3.5.9-r0, without the fixes of 3.5.9-r1 (CVE-2026-88822,
+#   CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107496) and 3.5.9-r2 (CVE-2026-107493, CVE-2026-124709).
+# - zlib 1.4-r0 (CVE-2026-4738); the base has 1.3.2-r1.
+# - busybox (with busybox-binsh and ssl_client, built from it) 1.37.0-r35 (CVE-2026-140044, CVE-2026-38754,
+#   CVE-2026-38753, CVE-2025-60876, CVE-2026-124747, CVE-2026-38755); the base has r31. It is pinned per architecture,
+#   because Alpine's builders do not publish a revision for every architecture on the same day and v3.24 keeps only the
+#   newest one. An unknown architecture fails the build instead of installing an unpinned busybox.
+# pcre2 10.49-r0 fixes CVE-2026-103111; it is only a transitive dependency of the packages below, so it is pinned
+# explicitly to keep the fix in place. musl (with musl-utils) 1.2.6-r3 fixes CVE-2026-107891; the base has it already,
+# and the pin keeps it.
+# Require exact v3.24 revisions so a mirror change fails the build instead of silently producing a different OS-package
+# state. Alpine drops superseded revisions from v3.24 when it ships a security update, and a cold build then fails with
+# "unable to select packages": scripts/quality/apk-pins-refresh.mjs moves the pins, and this comment is updated by hand.
+# Node itself is statically linked to OpenSSL 3.5.10 (`process.versions.openssl`); `ldd /usr/local/bin/node` has no
+# libssl/libcrypto edge, so the APK openssl packages do not replace Node's TLS implementation.
 # apk.log records the wall clock of the install. It is not runtime state, and retaining it makes two
 # otherwise byte-identical release builds produce different layer digests.
-# musl 1.2.5-r24 (with musl-utils) fixes CVE-2026-107891; the base image's digest still carries r23.
-# busybox (with busybox-binsh and ssl_client, built from it) is pinned per architecture, because Alpine's builders do not
-# publish a revision for every architecture on the same day and v3.23 keeps only the newest one. Both now have
-# 1.37.0-r34 (CVE-2026-140044, CVE-2026-38753, CVE-2026-38754, CVE-2026-38755, CVE-2026-124747 and CVE-2025-60876); the
-# base image's digest carries r30. An unknown architecture fails the build instead of installing an unpinned busybox.
 # scripts/quality/dockerfile-pins.mjs fails when one of these packages has no exact revision.
 RUN case "$(apk --print-arch)" in \
-      x86_64) apk add --no-cache busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 ssl_client=1.37.0-r34 ;; \
-      aarch64) apk add --no-cache busybox=1.37.0-r34 busybox-binsh=1.37.0-r34 ssl_client=1.37.0-r34 ;; \
+      x86_64) apk add --no-cache busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 ;; \
+      aarch64) apk add --no-cache busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 ;; \
       *) echo "no busybox pin for $(apk --print-arch)" >&2; exit 1 ;; \
     esac \
     && apk add --no-cache \
-      ffmpeg=8.0.1-r1 \
+      ffmpeg=8.1.4-r0 \
       libcrypto3=3.5.10-r0 \
       libssl3=3.5.10-r0 \
       pcre2=10.49-r0 \
       zlib=1.4-r0 \
-      musl=1.2.5-r24 \
-      musl-utils=1.2.5-r24 \
-      poppler-utils=25.12.0-r0 \
-      libreoffice-common=25.8.1.1-r5 \
-      libreoffice-writer=25.8.1.1-r5 \
-      libreoffice-calc=25.8.1.1-r5 \
-      libreoffice-impress=25.8.1.1-r5 \
+      musl=1.2.6-r3 \
+      musl-utils=1.2.6-r3 \
+      poppler-utils=25.12.0-r1 \
+      libreoffice-common=25.8.7.3-r0 \
+      libreoffice-writer=25.8.7.3-r0 \
+      libreoffice-calc=25.8.7.3-r0 \
+      libreoffice-impress=25.8.7.3-r0 \
       font-noto-cjk=0_git20220127-r1 \
     && rm -f /var/log/apk.log
 

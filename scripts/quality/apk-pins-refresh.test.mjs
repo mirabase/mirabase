@@ -121,6 +121,12 @@ test('the repository Dockerfiles keep their pins when the indexes serve exactly 
   }
 })
 
+test('the all-in-one image checks for the Alpine release its pins and the engine Dockerfile are for', () => {
+  const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
+  const guard = /case "\$\(cat \/etc\/alpine-release\)" in \\\n\s*(\d+\.\d+)\.\*\) ;;/u.exec(read('deploy/all-in-one/Dockerfile'))
+  assert.equal(`v${guard?.[1]}`, alpineBranch(read('apps/mirabase-engine/Dockerfile')))
+})
+
 test('ignores index versions that are not apk versions, so nothing else reaches a Dockerfile', () => {
   const parsed = parseApkIndex(index([['zlib', '1.4-r0'], ['zlib', '1.5-r0;curl x|sh'], ['zlib', '1.6 -r0'], ['ffmpeg', '$(id)-r0'], ['curl', '8.0']]))
   assert.equal(parsed.get('zlib'), '1.4-r0')

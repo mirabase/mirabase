@@ -19,5 +19,5 @@ The container image built from apps/mirabase-engine/Dockerfile additionally cont
   (LGPL-2.1-or-later and GPL-2.0-or-later as built by Alpine), poppler-utils (GPL-2.0-or-later),
   LibreOffice (MPL-2.0) and Noto CJK fonts (SIL Open Font License 1.1), each under its own
   license. Alpine Linux publishes each package's license, build recipe and source location
-  (https://pkgs.alpinelinux.org/packages?branch=v3.23); `apk info -L <package>` inside the
+  (https://pkgs.alpinelinux.org/packages?branch=v3.24); `apk info -L <package>` inside the
   image lists what each package installed.
