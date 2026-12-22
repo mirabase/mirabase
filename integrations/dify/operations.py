@@ -32,7 +32,8 @@ class MirabaseTool(Tool):
 
     def _invoke(self, tool_parameters: dict) -> Generator[ToolInvokeMessage, None, None]:
         params = dict(tool_parameters)
-        space = params.get("space")
+        # Ours, not an argument of the shared tool, which refuses names it does not know.
+        space = params.pop("space", None)
         if space is not None and (not isinstance(space, str) or space != space.strip()):
             raise ValueError("Supply a Space ID without surrounding whitespace.")
         if self.operation == "search":

@@ -407,6 +407,14 @@ def test_the_writing_tool_creates_the_callers_space(server):
     assert written.query["path"] == "/notes/a.md"
 
 
+def test_a_write_with_a_wrong_argument_name_sends_nothing(server):
+    [write] = mirabase_tools(client_for(server), include=["mirabase_write_file"])
+    out = run(write.run_async(args={"path": "/plan.md", "text": "# Plan"}, tool_context=None))
+    assert out["error"] == "invalid_arguments"
+    assert "unknown argument text" in out["message"] and "missing argument content" in out["message"]
+    assert server.requests == []
+
+
 def test_shared_module_is_in_sync():
     script = Path(__file__).resolve().parents[3] / "scripts" / "sync-shared.mjs"
     subprocess.run(["node", str(script), "--check"], check=True)
