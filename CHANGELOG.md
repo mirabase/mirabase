@@ -165,6 +165,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Version lists say which versions are only proposed changes. Such a version was listed before the file's current one and
+  looked like any other, also after a reviewer had rejected it. It now carries `proposal` (`id`, and `status`: `open`,
+  `approved`, `rejected` or `withdrawn`) in the versions endpoints of `/v2`, in `mira.files.history` and in the
+  TypeScript, Python and Go SDKs; `mira_history` says it in words.
 - A file deleted right after it was written no longer leaves a failed `index` job. The job, claimed before the delete, found
   the text already cleared, was tried three times and ended as failed, which counted as a processing failure.
 - API document, `/llms.txt`, and the README files and comments of the SDKs: they said that reads go on for an account

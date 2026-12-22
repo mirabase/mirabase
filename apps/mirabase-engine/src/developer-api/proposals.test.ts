@@ -8,8 +8,8 @@ import {
 } from "./proposal-test-support.js"
 import { TREE_SPACE } from "./tree-test-support.js"
 
-// Proposals: 202 at each entry point and the cases where the preference has no effect, the visibility matrix, the
-// version and event written by approval, 409s, the per-author cap and purge.
+// Proposals: 202 at each entry point and the cases where the preference has no effect, the visibility matrix, how the
+// version lists mark a proposed change, the version and event written by approval, 409s, the per-author cap and purge.
 // Concurrency is covered in `proposals.concurrency.test.ts`.
 
 let world: ProposalWorld
@@ -278,6 +278,95 @@ describe("visibility", () => {
     expect((await ok<{ data: readonly Json[] }>(await send(world, "GET", `${SPACE}/proposals?author_id=principal-agent`))).data).toEqual([])
     expect(await failure(await send(world, "GET", `${SPACE}/proposals?status=accepted`))).toMatchObject({ status: 422, field: "status" })
     expect((await send(world, "GET", `${SPACE}/proposals?principal_id=principal-carol`)).status).toBe(403)
+  })
+})
+
+describe("a proposed change in the version lists", () => {
+  type Listed = { readonly id: string; readonly proposal?: { readonly id: string; readonly status: string } } & Json
+
+  /** The versions of `/theirs.md` as the caller sees them, by path; the pages of the list by Entry add up to the same. */
+  async function versionsOf(entryId: string, token: string): Promise<readonly Listed[]> {
+    const { data } = await ok<{ data: readonly Listed[] }>(await send(world, "GET", `${SPACE}/files/versions?path=/theirs.md`, undefined, token))
+    const paged: Listed[] = []
+    let cursor: string | undefined
+    do {
+      const query = `limit=2${cursor === undefined ? "" : `&cursor=${cursor}`}`
+      const page = await ok<{ data: readonly Listed[]; next_cursor?: string }>(await send(world, "GET", `/v2/entries/${entryId}/versions?${query}`, undefined, token))
+      paged.push(...page.data)
+      cursor = page.next_cursor
+    } while (cursor !== undefined)
+    expect(paged).toEqual(data)
+    return data
+  }
+
+  test("the owner and the author see which versions are proposals and where each stands; a direct write and the version an approval wrote carry no proposal", async () => {
+    const theirs = await world.files.write("/theirs.md", "human text")
+    const approved = await propose(world, "/theirs.md", "agent 1")
+    const { approved_version_id: current } = await ok<Json>(await decide(world, approved.proposal_id, "approve", world.owner.token))
+    const rejected = await propose(world, "/theirs.md", "agent 2")
+    await ok(await decide(world, rejected.proposal_id, "reject", world.reviewer.token))
+    const withdrawn = await propose(world, "/theirs.md", "agent 3")
+    await ok(await decide(world, withdrawn.proposal_id, "withdraw", world.author.token))
+    const open = await propose(world, "/theirs.md", "agent 4")
+    expect((await metaOf("/theirs.md")).latest_version_id).toBe(current)
+
+    for (const token of [world.owner.token, world.author.token]) {
+      const listed = await versionsOf(theirs.entry.id, token)
+      expect(listed.map((version) => [version.id, version.proposal])).toEqual([
+        [open.proposed_version_id, { id: open.proposal_id, status: "open" }],
+        [withdrawn.proposed_version_id, { id: withdrawn.proposal_id, status: "withdrawn" }],
+        [rejected.proposed_version_id, { id: rejected.proposal_id, status: "rejected" }],
+        [current, undefined],
+        [approved.proposed_version_id, { id: approved.proposal_id, status: "approved" }],
+        [theirs.version_id, undefined],
+      ])
+      for (const version of listed) {
+        expect(await ok(await send(world, "GET", `/v2/entries/${theirs.entry.id}/versions/${version.id}`, undefined, token))).toEqual(version)
+        // Whoever sees the version may read the proposal it names.
+        if (version.proposal !== undefined) {
+          expect(await proposal(version.proposal.id, token)).toMatchObject({ ...version.proposal, proposed_version_id: version.id })
+        }
+      }
+    }
+    const noted = await ok(await send(world, "PATCH", `/v2/entries/${theirs.entry.id}/versions/${rejected.proposed_version_id}/message`, { message: "not now" }))
+    expect(noted).toMatchObject({ message: "not now", proposal: { id: rejected.proposal_id, status: "rejected" } })
+  })
+
+  test("for a viewer, another proposal-mode Agent and a reviewer who does not own the Space, the lists have neither the proposed versions nor their proposals", async () => {
+    const theirs = await world.files.write("/theirs.md", "human text")
+    const open = await propose(world, "/theirs.md", "agent 1")
+    const rejected = await propose(world, "/theirs.md", "agent 2")
+    await ok(await decide(world, rejected.proposal_id, "reject", world.owner.token))
+    for (const token of [world.viewer.token, world.stranger.token, world.reviewer.token]) {
+      const listed = await versionsOf(theirs.entry.id, token)
+      expect(listed.map((version) => version.id)).toEqual([theirs.version_id])
+      expect(listed[0]).not.toHaveProperty("proposal")
+      for (const receipt of [open, rejected]) {
+        expect(JSON.stringify(listed)).not.toContain(receipt.proposal_id)
+        const url = `/v2/entries/${theirs.entry.id}/versions/${receipt.proposed_version_id}`
+        expect((await send(world, "GET", url, undefined, token)).status).toBe(404)
+      }
+    }
+  })
+
+  test("mira_history says which versions are only proposed, and its etag is that of the current version", async () => {
+    const theirs = await world.files.write("/theirs.md", "human text")
+    const rejected = await propose(world, "/theirs.md", "agent 1")
+    await ok(await decide(world, rejected.proposal_id, "reject", world.owner.token))
+    const open = await propose(world, "/theirs.md", "agent 2")
+    const { result } = await ok<{ result: { content: readonly { text: string }[]; structuredContent: Json } }>(await send(world, "POST", "/mcp/lean", {
+      jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mira_history", arguments: { space: TREE_SPACE, path: "/theirs.md" } },
+    }, world.author.token, { "mcp-protocol-version": "2025-11-25" }))
+    const [head, ...lines] = result.content[0]?.text.split("\n") ?? []
+    expect(head).toBe(`Versions of /theirs.md, newest first (etag "${theirs.version_id}"):`)
+    expect(lines).toEqual([
+      expect.stringMatching(new RegExp(`^- ${open.proposed_version_id} .*, proposed, waiting for review \\(${open.proposal_id}\\)`, "u")),
+      expect.stringMatching(new RegExp(`^- ${rejected.proposed_version_id} .*, proposed, rejected \\(${rejected.proposal_id}\\)`, "u")),
+      expect.stringMatching(new RegExp(`^- ${theirs.version_id} (?!.*proposed)`, "u")),
+    ])
+    expect(result.structuredContent).toEqual({
+      path: "/theirs.md", versions: await versionsOf(theirs.entry.id, world.author.token), etag: `"${theirs.version_id}"`,
+    })
   })
 })
 
