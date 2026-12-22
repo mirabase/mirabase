@@ -358,7 +358,10 @@ class Reader {
         const usable = head !== "" && Array.from(head).length <= 128 && !/[\r\n]/u.test(head);
         // Graphiti's POST /messages writes the speaker as `name(role)`, or `(role)` with no name.
         const typed = usable ? /^(.+?)?\((user|human|assistant|ai|system|tool|function|norole)\)$/iu.exec(head.trim()) : null;
-        if (typed !== null && (typed[2] as string).toLowerCase() === "system") return [];
+        if (typed !== null && (typed[2] as string).toLowerCase() === "system") {
+          this.skipped.add("message_role_system");
+          return [];
+        }
         const named = typed === null ? (usable ? head : "user") : (text(typed[1]) ?? (typed[2] as string).toLowerCase());
         const role = ROLES[named.toLowerCase()] ?? named;
         const timestamp = instant(row.valid_at) ?? instant(row.created_at);

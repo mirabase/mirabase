@@ -407,6 +407,11 @@ describe("Zep and Graphiti, fixed", () => {
     expect(skippedOf(plan)).toEqual({ unknown_row: 2, fact_no_longer_valid: 1, empty: 1 });
     expect(reconciled(plan)).toBe(true);
     expect(() => load("graphiti", [write("household.json", '{"hello": "world"}')])).toThrow(/Not a Graphiti response/u);
+    // A `(system)` message is an instruction to a model, not something a person or agent said: left out, and counted.
+    const chat = (uuid: string, content: string) => ({ uuid, group_id: "household", source: "message", content, valid_at: "2026-05-01T09:00:00Z" });
+    const spoken = load("graphiti", [write("chat-episodes.json", JSON.stringify([chat("ep-2", "(system): Be brief."), chat("ep-3", "Lena(user): We need a new kettle.")]))]);
+    expect(spoken.items).toMatchObject([{ messages: [{ role: "Lena", content: "We need a new kettle." }] }]);
+    expect(skippedOf(spoken)).toEqual({ message_role_system: 1 });
   });
 });
 
