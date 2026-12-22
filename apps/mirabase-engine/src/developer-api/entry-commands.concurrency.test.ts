@@ -48,10 +48,42 @@ afterEach(async () => {
   await schema.dispose()
 })
 
-function post(fixture: ApiKeyFixture, path: string, body?: unknown): Promise<Response> {
+function post(fixture: ApiKeyFixture, path: string, body?: unknown, headers: Readonly<Record<string, string>> = {}): Promise<Response> {
   return Promise.resolve(fixture.appWithEnv(FILE_ENV).request(path, {
-    method: "POST", headers: keyHeaders(admin.token), ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    method: "POST", headers: keyHeaders(admin.token, headers), ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }))
+}
+
+type ReceivedUpload = { readonly path: string; readonly size: number; readonly parts: readonly { readonly part_number: number; readonly etag: string }[] }
+
+/** An upload whose parts have all arrived. `path` is its address. */
+async function receivedUpload(filePath: string, query = ""): Promise<ReceivedUpload> {
+  const size = MULTIPART_THRESHOLD_BYTES + 10
+  const bytes = Buffer.alloc(size, 3)
+  const created = await post(first, `/v2/spaces/${TREE_SPACE}/uploads${query}`, {
+    path: filePath, size, media_type: "application/pdf", checksum_sha256: createHash("sha256").update(bytes).digest("base64"),
+  })
+  expect(created.status, await created.clone().text()).toBe(201)
+  const upload = await created.json() as { readonly id: string; readonly part_size: number }
+  const session = (await poller.query<{ multipart_upload_id: string }>("SELECT multipart_upload_id FROM upload_ledger WHERE id = $1", [upload.id])).rows[0]
+  const parts = []
+  for (let index = 0; index * upload.part_size < size; index += 1) {
+    const slice = bytes.subarray(index * upload.part_size, (index + 1) * upload.part_size)
+    const { eTag } = await objectStore.putMultipartPart({ multipartUploadId: session?.multipart_upload_id ?? "", partNumber: index + 1, bytes: slice })
+    parts.push({ part_number: index + 1, etag: eTag })
+  }
+  return { path: `/v2/uploads/${upload.id}`, size, parts }
+}
+
+/** Two completions of one upload that have both read it as pending before either of them writes. */
+async function completeTwice(upload: ReceivedUpload, headers: Readonly<Record<string, string>> = {}): Promise<readonly Response[]> {
+  await holdSpaceLock()
+  const a = trackSettled(post(first, `${upload.path}/complete`, { parts: upload.parts }, headers))
+  await waitFor([leftPid])
+  const b = trackSettled(post(second, `${upload.path}/complete`, { parts: upload.parts }, headers))
+  await waitFor([leftPid, rightPid])
+  await holder.exec("COMMIT")
+  return Promise.all([a.promise, b.promise])
 }
 
 async function holdSpaceLock(): Promise<void> {
@@ -128,31 +160,58 @@ test("restore by id racing a new file for one path: the path ends with one file 
 })
 
 test("one upload completed twice at once: both get the same version, there is one version and it counts once", async () => {
-  const size = MULTIPART_THRESHOLD_BYTES + 10
-  const bytes = Buffer.alloc(size, 3)
-  const created = await post(first, `/v2/spaces/${TREE_SPACE}/uploads`, {
-    path: "/big.bin", size, media_type: "application/pdf", checksum_sha256: createHash("sha256").update(bytes).digest("base64"),
-  })
-  const upload = await created.json() as { readonly id: string; readonly part_size: number }
-  const session = (await poller.query<{ multipart_upload_id: string }>("SELECT multipart_upload_id FROM upload_ledger WHERE id = $1", [upload.id])).rows[0]
-  const parts = []
-  for (let index = 0; index * upload.part_size < size; index += 1) {
-    const slice = bytes.subarray(index * upload.part_size, (index + 1) * upload.part_size)
-    const { eTag } = await objectStore.putMultipartPart({ multipartUploadId: session?.multipart_upload_id ?? "", partNumber: index + 1, bytes: slice })
-    parts.push({ part_number: index + 1, etag: eTag })
-  }
-  await holdSpaceLock()
-  const a = trackSettled(post(first, `/v2/uploads/${upload.id}/complete`, { parts }))
-  await waitFor([leftPid])
-  const b = trackSettled(post(second, `/v2/uploads/${upload.id}/complete`, { parts }))
-  await waitFor([leftPid, rightPid])
-  await holder.exec("COMMIT")
-  const responses = await Promise.all([a.promise, b.promise])
+  const upload = await receivedUpload("/big.bin")
+  const responses = await completeTwice(upload)
   expect(responses.map((response) => response.status)).toEqual([200, 200])
   const bodies = await Promise.all(responses.map((response) => response.json() as Promise<FileWriteBody>))
   expect(bodies[0]?.version_id).toBe(bodies[1]?.version_id)
   expect((await poller.query("SELECT 1 FROM versions")).rows).toHaveLength(1)
-  expect(await storedBytes()).toBe(size)
+  expect(await storedBytes()).toBe(upload.size)
+})
+
+test("a retried completion keeps its precondition: once the first one has replaced the version it names, both get the new version", async () => {
+  const base = await left.write("/big.bin", "old")
+  const upload = await receivedUpload("/big.bin")
+  const responses = await completeTwice(upload, { "if-match": `"${base.version_id}"` })
+  expect(responses.map((response) => response.status), await responses[1]?.clone().text()).toEqual([200, 200])
+  const bodies = await Promise.all(responses.map((response) => response.json() as Promise<FileWriteBody>))
+  expect(bodies[0]?.version_id).toBe(bodies[1]?.version_id)
+  expect(bodies.map((body) => body.previous_version_id)).toEqual([base.version_id, base.version_id])
+  expect((await poller.query("SELECT 1 FROM versions")).rows).toHaveLength(2)
+})
+
+test("a retried completion on a branch that must create the file gets the receipt of the first one", async () => {
+  const branch = await (await post(first, `/v2/spaces/${TREE_SPACE}/branches`, { name: "upload" })).json() as { readonly id: string }
+  const upload = await receivedUpload("/big.bin", `?branch=${branch.id}`)
+  const responses = await completeTwice(upload, { "if-none-match": "*" })
+  expect(responses.map((response) => response.status), await responses[1]?.clone().text()).toEqual([200, 200])
+  const bodies = await Promise.all(responses.map((response) => response.json()))
+  expect(bodies[0]).toMatchObject({ branch_id: branch.id, path: "/big.bin", created: true })
+  expect(bodies[1]).toEqual(bodies[0])
+})
+
+test("a completion that another writer beat still fails its precondition, and the upload stays open for a new one", async () => {
+  const base = await left.write("/big.bin", "old")
+  const upload = await receivedUpload("/big.bin")
+  const newer = await right.write("/big.bin", "newer")
+  const refused = await post(first, `${upload.path}/complete`, { parts: upload.parts }, { "if-match": `"${base.version_id}"` })
+  expect((await errorOf(refused)).code).toBe("precondition_failed")
+  expect(refused.status).toBe(412)
+  const done = await post(first, `${upload.path}/complete`, { parts: upload.parts }, { "if-match": `"${newer.version_id}"` })
+  expect(done.status, await done.clone().text()).toBe(200)
+})
+
+test("an upload aborted while its completion waits: the completion says that the upload is no longer open", async () => {
+  const upload = await receivedUpload("/big.bin")
+  await holdSpaceLock()
+  const complete = trackSettled(post(first, `${upload.path}/complete`, { parts: upload.parts }))
+  await waitFor([leftPid])
+  expect((await post(second, `${upload.path}/abort`)).status).toBe(204)
+  await holder.exec("COMMIT")
+  const response = await complete.promise
+  expect(response.status, await response.clone().text()).toBe(409)
+  expect((await errorOf(response)).code).toBe("upload_not_open")
+  expect((await poller.query("SELECT 1 FROM versions")).rows).toHaveLength(0)
 })
 
 test("purge does not hold the path node while waiting for the Space: /v2 writes lock the Space before the node, so no cycle forms", async () => {
