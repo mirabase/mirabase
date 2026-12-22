@@ -31,7 +31,7 @@ USER root
 # (scripts/quality/apk-pins-refresh.test.mjs compares the two). An engine image on another release cannot install them.
 RUN case "$(cat /etc/alpine-release)" in \
       3.24.*) ;; \
-      *) echo "these pins are for an engine image on Alpine 3.24, and this one is on $(cat /etc/alpine-release): build apps/mirabase-engine/Dockerfile from this checkout and pass it with --build-arg ENGINE_IMAGE=..." >&2; exit 1 ;; \
+      *) echo "these pins are for an engine image on Alpine 3.24, and this one is on $(cat /etc/alpine-release): build apps/mirabase-engine/Dockerfile from this checkout and name that image in the ENGINE_IMAGE argument (see the top of this file)" >&2; exit 1 ;; \
     esac
 # Packages the engine image already has, held at these revisions so that an engine image built before an Alpine security
 # update gets it here:
