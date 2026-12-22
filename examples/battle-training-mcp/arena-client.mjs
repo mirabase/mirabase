@@ -8,18 +8,34 @@ export const MCP_PROTOCOL_VERSION = "2025-06-18";
 /** Mirabase's MCP tool that creates or replaces a text file in the key's Space (a new version each time). */
 export const MIRABASE_WRITE_TOOL = "mira.files.write";
 
+function isJsonRpcResponse(payload) {
+  return (
+    Boolean(payload) &&
+    typeof payload === "object" &&
+    !Array.isArray(payload) &&
+    Object.hasOwn(payload, "id") &&
+    !Object.hasOwn(payload, "method") &&
+    (Object.hasOwn(payload, "result") || Object.hasOwn(payload, "error"))
+  );
+}
+
 /**
  * Parse a Streamable HTTP MCP response body (JSON or SSE `data:` frames).
+ * When `expectedId` is provided, requires a matching JSON-RPC response with
+ * `result` or `error` (ignoring notifications and server requests) for both
+ * SSE and JSON bodies.
  * @param {string} bodyText
  * @param {string} contentType
+ * @param {number|string|null} [expectedId]
  * @returns {object}
  */
-export function parseMcpResponse(bodyText, contentType = "") {
+export function parseMcpResponse(bodyText, contentType = "", expectedId = null) {
   const trimmed = bodyText.trim();
   if (!trimmed) {
     throw new Error("Empty MCP response body");
   }
-  if (contentType.includes("text/event-stream") || trimmed.startsWith("event:") || trimmed.startsWith("data:")) {
+  const hasExpectedId = expectedId !== null && expectedId !== undefined;
+  if (contentType.toLowerCase().includes("text/event-stream") || trimmed.startsWith("event:") || trimmed.startsWith("data:")) {
     const dataLines = trimmed
       .split(/\r?\n/u)
       .filter((line) => line.startsWith("data:"))
@@ -28,9 +44,44 @@ export function parseMcpResponse(bodyText, contentType = "") {
     if (dataLines.length === 0) {
       throw new Error("SSE response contained no data frames");
     }
-    return JSON.parse(dataLines[dataLines.length - 1]);
+    let matched = null;
+    let lastResponse = null;
+    let lastPayload = null;
+    for (const chunk of dataLines) {
+      const parsed = JSON.parse(chunk);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        lastPayload = parsed;
+        if (isJsonRpcResponse(parsed)) {
+          lastResponse = parsed;
+          if (hasExpectedId && parsed.id === expectedId) {
+            matched = parsed;
+          }
+        }
+      }
+    }
+    if (matched !== null) return matched;
+    if (hasExpectedId) {
+      if (lastResponse !== null) {
+        throw new Error(`SSE response id mismatch: expected ${expectedId}, got ${lastResponse.id}`);
+      }
+      throw new Error(`SSE response missing matching JSON-RPC response for id ${expectedId}`);
+    }
+    if (lastResponse !== null) return lastResponse;
+    if (lastPayload === null) {
+      throw new Error("SSE response contained no JSON-RPC object frames");
+    }
+    return lastPayload;
   }
-  return JSON.parse(trimmed);
+  const parsed = JSON.parse(trimmed);
+  if (hasExpectedId) {
+    if (!isJsonRpcResponse(parsed)) {
+      throw new Error(`JSON response missing matching JSON-RPC response for id ${expectedId}`);
+    }
+    if (parsed.id !== expectedId) {
+      throw new Error(`JSON response id mismatch: expected ${expectedId}, got ${parsed.id}`);
+    }
+  }
+  return parsed;
 }
 
 /**
@@ -59,6 +110,7 @@ export class StreamableMcpClient {
       headers["mcp-session-id"] = this.sessionId;
     }
 
+    const requestId = this.nextId++;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
@@ -67,11 +119,13 @@ export class StreamableMcpClient {
         headers,
         body: JSON.stringify({
           jsonrpc: "2.0",
-          id: this.nextId++,
+          id: requestId,
           method,
           params,
         }),
         signal: controller.signal,
+        // A redirect would carry the request body, and perhaps the key, to an address nobody checked.
+        redirect: this.token ? "error" : "follow",
       });
 
       const sid = response.headers.get("mcp-session-id");
@@ -84,7 +138,7 @@ export class StreamableMcpClient {
         throw new Error(`MCP ${method} failed: HTTP ${response.status} ${text.slice(0, 200)}`);
       }
 
-      const payload = parseMcpResponse(text, response.headers.get("content-type") ?? "");
+      const payload = parseMcpResponse(text, response.headers.get("content-type") ?? "", requestId);
       if (payload.error) {
         throw new Error(`MCP ${method} error ${payload.error.code}: ${payload.error.message}`);
       }
@@ -120,10 +174,12 @@ export class StreamableMcpClient {
  */
 export function buildMatchLesson(bots, botName) {
   const list = Array.isArray(bots) ? bots : [];
-  const target = list.find((b) => String(b.name ?? "").toLowerCase() === botName.toLowerCase()) ?? null;
-  const baseline = list.find((b) => String(b.name ?? "").toLowerCase() === "house-starter") ?? null;
-  const rating = target && typeof target.rating === "number" ? target.rating : null;
-  const baselineRating = baseline && typeof baseline.rating === "number" ? baseline.rating : null;
+  const needle = String(botName ?? "").toLowerCase();
+  const handleOf = (row) => String(row?.bot ?? row?.name ?? "").toLowerCase();
+  const target = needle ? list.find((b) => handleOf(b) === needle) ?? null : null;
+  const baseline = list.find((b) => handleOf(b) === "house-starter") ?? null;
+  const rating = target && Number.isFinite(target.rating) ? target.rating : null;
+  const baselineRating = baseline && Number.isFinite(baseline.rating) ? baseline.rating : null;
   const aboveBaseline = rating !== null && baselineRating !== null ? rating > baselineRating : false;
 
   const summary = [
@@ -136,14 +192,77 @@ export function buildMatchLesson(bots, botName) {
   return { botName, rating, baselineRating, aboveBaseline, summary };
 }
 
+// The arena sends JSON in an MCP text block. A tool error can also arrive
+// in a successful HTTP response.
+async function readArenaTool(client, name, args = {}) {
+  const result = await client.callTool(name, args);
+  if (result?.isError) throw new Error(`battle.training ${name} failed`);
+  const text = result?.content?.find((part) => part.type === "text")?.text;
+  if (!text) throw new Error(`battle.training ${name} returned no data`);
+  return JSON.parse(text);
+}
+
+/** Compare the first rated competitor on the public ladder with the starter. */
+export async function loadLiveLesson(client) {
+  const { entries } = await readArenaTool(client, "get_ladder");
+  const starter = "house-starter";
+  const leader = entries?.find(
+    (row) => row.bot && !row.house && row.bot !== starter && Number.isFinite(row.rating),
+  );
+  if (!leader) throw new Error("No rated competitor on the battle.training ladder");
+
+  // The public ladder is capped. A profile also lists retired versions,
+  // whose ratings no longer represent the bot on the ladder.
+  let baseline = entries.find((row) => row.bot === starter)?.rating;
+  if (!Number.isFinite(baseline)) {
+    const profile = await readArenaTool(client, "get_bot", { name: starter });
+    baseline = profile.versions?.find((version) => version.active)?.rating;
+    if (profile.name !== starter || !Number.isFinite(baseline)) {
+      throw new Error("No active house-starter rating on battle.training");
+    }
+  }
+  return buildMatchLesson(
+    [{ name: leader.bot, rating: leader.rating }, { name: starter, rating: baseline }],
+    leader.bot,
+  );
+}
+
 /**
- * Persist a tactical lesson into a Mirabase Space via its Streamable HTTP MCP endpoint.
+ * Whether a key may be sent to `url`: https anywhere, plain http only on this machine (localhost, 127.0.0.0/8, [::1]),
+ * where nobody else can read it. For plain http this is stricter than the SDKs, which also allow a private network;
+ * unlike them, it does not refuse https to a link-local address.
+ * @param {URL} url
+ */
+function keySafeUrl(url) {
+  if (url.protocol === "https:") return true;
+  if (url.protocol !== "http:") return false;
+  const host = url.hostname;
+  return host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/u.test(host);
+}
+
+/**
+ * Persist a tactical lesson into a Mirabase Space via its Streamable HTTP MCP endpoint. `saved` is true only when the
+ * file was written: a key that may only propose changes gets `reason: "proposal"`, and the file stays unchanged until
+ * a reviewer approves.
  */
 export async function saveLessonToMirabase({ mirabaseUrl, agentKey, path, lessonSummary, fetchImpl = fetch }) {
   if (!mirabaseUrl || !agentKey) {
     return { saved: false, reason: "missing_credentials" };
   }
-  const endpoint = `${mirabaseUrl.replace(/\/$/u, "")}/mcp`;
+  // The address is checked as given, before /mcp is appended. The messages never repeat it: it may hold a secret.
+  let base;
+  try {
+    base = new URL(mirabaseUrl);
+  } catch {
+    return { saved: false, reason: "invalid_url", message: "MIRABASE_API_URL is not an address such as https://api.mirabase.io" };
+  }
+  if (base.username || base.password || /[?#]/u.test(mirabaseUrl)) {
+    return { saved: false, reason: "invalid_url", message: "MIRABASE_API_URL must not contain a user name, password, query or fragment" };
+  }
+  if (!keySafeUrl(base)) {
+    return { saved: false, reason: "insecure_url", message: "MIRABASE_API_URL must be https, or plain http on this machine (localhost, 127.0.0.0/8 or [::1])" };
+  }
+  const endpoint = `${base.origin}${base.pathname.replace(/\/$/u, "")}/mcp`;
   const client = new StreamableMcpClient(endpoint, { token: agentKey, fetchImpl });
   await client.initialize("battle-training-memory-sync");
   const tools = await client.listTools();
@@ -154,6 +273,16 @@ export async function saveLessonToMirabase({ mirabaseUrl, agentKey, path, lesson
   if (result?.isError) {
     const text = (result.content ?? []).map((part) => part?.text ?? "").join(" ").trim();
     return { saved: false, reason: "tool_error", tool: MIRABASE_WRITE_TOOL, message: text.slice(0, 300) };
+  }
+  // A write the key may not make directly becomes a proposal (`applied: false`): nothing is written yet.
+  let body;
+  try {
+    body = JSON.parse(result?.content?.find((part) => part?.type === "text")?.text ?? "");
+  } catch {
+    body = undefined;
+  }
+  if (body?.applied === false && typeof body.proposal_id === "string") {
+    return { saved: false, reason: "proposal", tool: MIRABASE_WRITE_TOOL, proposalId: body.proposal_id };
   }
   return { saved: true, tool: MIRABASE_WRITE_TOOL, result };
 }

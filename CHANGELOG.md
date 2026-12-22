@@ -23,17 +23,110 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Breaking changes
+
+- TypeScript and Go SDKs: an answer-stream event over the size limit (16 × 1024 × 1024 UTF-16 code units in
+  TypeScript, bytes in Go) now fails with `stream_event_too_large` and is not retryable. In TypeScript it is a plain
+  `MirabaseError` (before, a retryable `MirabaseConnectionError`), and the events completed before it in the same read
+  are delivered first. In Go it was a retryable `stream_ended`; it still matches `ErrConnection`, but `IsRetryable`
+  now returns false. In both SDKs the limit now counts the line breaks between `data:` lines, so an event of many
+  empty `data:` lines no longer gets past it; it also holds for an event that arrives whole in one read, and a `data:`
+  line split across reads counts only the data it adds.
+- SDKs: an empty or whitespace-only Space id is refused in more places with `invalid_space_id` before a request is
+  sent, instead of being replaced by another Space or sent as is. This extends the check on `space()` and the client
+  options, listed under Fixed for TypeScript and Python.
+  - Python: `space=""` on the methods that take only `space` (such as `entries.purge_trash`, `entries.ingest`,
+    `webhooks.create`, `branches.create` and `snapshots.create`), an Entry given as `{"path": ..., "space": ""}` and
+    `space_id("")` used the pinned Space, then the default Space. So `entries.purge_trash(space="")` purged trashed
+    Entries of a Space the call did not name. A whitespace-only id was sent as is.
+  - Python: an Entry given as `{"path": ..., "space_id": ...}` now uses that Space; the key used to be ignored.
+    `space` and `space_id` with different values raise `conflicting_space`.
+  - Python model-client wrappers: `mirabase={"space": ""}` on one call used the wrapper's Space, or the client's, as
+    if no Space was given. That call now runs without memory and reports `invalid_space_id`.
+  - TypeScript model-client wrappers: a call's `space: ""` was passed on as is, and storing the turn then failed.
+    That call now runs without memory and reports `invalid_space_id`. `wrapOpenAI`, `wrapAnthropic` and `autoMemory`
+    now throw `invalid_space_id` when given `space: ""`, as the Python wrappers already did.
+  - Go: an empty or whitespace-only id makes `WithSpace` fail `NewClient`. It makes `Client.Space` return a client
+    that sends nothing: a call that would send a request returns `CodeInvalidSpaceID`. An empty id used to give an
+    unpinned client that wrote to the default Space and read every Space the key can read. A whitespace-only one was
+    sent as is.
+  - Go: a call's `Space` field of only white space is refused. Left `""`, it still means not given.
+  - To migrate, leave the Space out when you have none. Go: leave out `WithSpace` when the value is empty, for example
+    from an unset environment variable; that gives the unpinned client `WithSpace("")` used to give. Call
+    `Client.Space` only with an id. Python: omit `space` instead of passing `""`. TypeScript wrappers: omit `space`
+    instead of passing `""`.
+
 ### Added
 
+- `@mirabase/migrate`: the `graphiti` source also reads the Graphiti REST server's responses (`{ facts }` from
+  `POST /search` or `/get-memory`, the episode list from `GET /episodes/{group_id}`), not only a Cypher dump of the
+  graph. A facts file saved as `<group_id>.json` files its facts under that group (they name none), or `--owner
+  <group_id>` does; message episodes become one conversation per group.
+- Dify plugin scaffold with credential validation, file search and cited answers. Search and Answer prompt for a Space ID when the key has no default Space ([guide](docs/integrations/dify.md)).
+- TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
+- Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
+- MCP: a Gemini CLI host guide and copy-paste `settings.json` under `integrations/mcp/hosts/gemini-cli/`.
+- MCP: a goose host guide and copy-paste `config.yaml` under `integrations/mcp/hosts/goose/`.
+- `@mirabase/migrate`: `markdown` source (also accepted as `obsidian`) for Markdown folders and Obsidian vaults
+  (`npx @mirabase/migrate markdown <folder>`), with automatic detection of `.obsidian/` vaults and Markdown folders with
+  attachments. An `.obsidian/` folder inside another dot-folder, such as `.trash/`, does not mark a vault. An empty
+  `.obsidian/` marks a vault in a folder on disk but not in a zip, which keeps no empty folders. A Markdown folder or
+  file named together with a folder of `.txt` files is read with `markdown`, and a Markdown folder named together with
+  a file detected as generic rows is read with `generic`; the `Detected:` line names each kind of input.
+- `@mirabase/migrate`: the `mirabase-migrate` command accepts `langmem` as another name for `langgraph`.
+- `@mirabase/migrate`: `mirabase-migrate -v` prints the version, like `--version`.
 - MCP: `mirabase-mcp --version` prints the package version, `mirabase-mcp help` prints the usage, and the usage describes every flag.
+- TypeScript and Python SDKs: `files.read(path, { view: "text", offset, maxChars })` and `entries.content(entry, { view: "text", offset, maxChars })` read a window of a long text, and Python's `files.view(path, "text", offset=..., max_chars=...)` and `entries.content(entry, view="text", offset=..., max_chars=...)` do the same. The reply's `content_window` gives `next_offset` for the next window; before, only `mb.raw` could ask for one.
 - CLI: `mirabase completion bash|zsh|fish` completes the agent host after `mirabase connect` (`claude-code`, `codex`, `cursor`, ...), from the same list `connect` accepts.
 - The starter's `node dist/starter/main.js help` (also `-h` and `--help`) lists its four commands, `serve`, `env`, `demo` and `redistill`, and exits 0; before, it was refused as an unknown command with exit code 2.
 - Go SDK: `VerifyWebhookSignature` and `ParseWebhook` check the `Mirabase-Signature` header (HMAC-SHA256, a five-minute tolerance, key rotation, an empty secret fails closed), so a Go service no longer writes the check itself.
+- Go SDK: `Spaces.Update` renames a Space or changes its description, external id, extraction settings or `RequireIfMatchForAgents` (`PATCH /v2/spaces/{space_id}`), as the TypeScript and Python SDKs already do.
+- Go SDK: `SearchParams.Output` (`"memories"` returns the memory statements the hits stand for, in `SearchResult.Memories`) and `Weights` on `ContextParams` and `AnswerParams`, as the TypeScript and Python SDKs have them.
+- Go SDK: `Files.Versions(path, params)` lists a file's versions by path (`GET /v2/spaces/{space_id}/files/versions`), newest first, as the TypeScript SDK's `files.versions` does.
+- TypeScript and Python SDKs: `changes.list` and `changes.watch` take the change-feed filters `actorId`/`actor_id`,
+  `excludeActor`/`exclude_actor`, `sessionId`/`session_id` and `connectionId`/`connection_id`, and `changes.activity`
+  takes the first three, so an agent can skip its own writes with `excludeActor: "me"` / `exclude_actor="me"`.
+- Examples: `examples/timneh-preview` previews one Timneh note sentence as a first `mira.files.write` offline: cancel builds no request, and a changed or inactive entry is skipped.
+- Go SDK: the short path `Client.Remember`, `RememberMessages`, `Recall` and `Forget` stores and recalls memory in one line each, with the defaults of `remember`, `recall` and `forget` in the TypeScript and Python SDKs (their options to wait for search and for memories are not ported yet).
+- `@mirabase/migrate`: a `claude-code` source. `npx @mirabase/migrate claude-code ./my-project ~/.claude/projects/<project>/memory`
+  imports a project's `CLAUDE.md` (or `AGENTS.md`), `CLAUDE.local.md` and `.claude/rules/`, and its auto-memory folder,
+  as files under `/imports/claude-code/<project>/`. Only those paths are opened: `settings.json`, credentials and
+  session transcripts are never read, and `@` imports are listed, not followed. Symbolic links are followed only to
+  a Markdown file inside the folder that was named; the others, and links to the project folder, are listed as left out. `--name` names the project. A
+  project that has both `CLAUDE.md` and `.claude/CLAUDE.md` stops the run before anything is sent.
+- `@mirabase/migrate` recognises a Claude Code project folder (one with a `CLAUDE.md`, `CLAUDE.local.md`,
+  `.claude/CLAUDE.md` or a rule in `.claude/rules/` at its root) without being told the source.
+- `@mirabase/vercel-ai`: `examples/answer-with-citations.ts` answers with `generateText` and `streamText` through `mirabaseAnswerModel`, with no model key, and prints each cited path; without an answer model it says `answer_not_configured` and how to connect one.
 
 ### Changed
 
+- The npm and PyPI pages of every package open with what Mirabase is, what the package adds, where to get an API key or
+  run your own engine, and links to the website, the documentation, the console and use cases, and
+  most of them to an example. The
+  `homepage` of the npm packages (the integrations, `@mirabase/mcp`, `@mirabase/migrate` and the CLI) and of the Homebrew
+  cask is the matching page on mirabase.io, and every PyPI package has the same set of project links.
+- The LangChain, LlamaIndex, CrewAI, OpenAI Agents, Vercel AI and Mastra README examples store something first, so they
+  return a result in an empty Space.
+- Migrate: folder imports (`markdown` and `generic`) and automatic detection now skip hidden dot-folders such as
+  `.obsidian/` and `.trash/` without reading them, so an unreadable one stops neither. Detection makes one exception: it
+  looks in a `.claude/` at the root of the folder for `CLAUDE.md` and `rules/`, which mark a Claude Code project. The
+  imports count each hidden folder once as left out, an empty one on disk included (`hidden_folder`, shown as "hidden
+  folders"; a dot-folder inside another counts with it). A `.git/` folder on disk is passed over without being counted,
+  as before.
+- `CONTRIBUTING.md` lists what a review checks before merging a pull request, and `AGENTS.md` sums it up for coding
+  agents. The rule that a person claims one `good first issue` at a time is gone. The pull request template asks for
+  one change per pull request, a test that fails without the change, and the same behaviour in the TypeScript, Python
+  and Go SDKs.
+- Anyone can open a blank issue, and there are short forms for connecting a tool and for sharing a use case. The bug,
+  feature and documentation forms have fewer required fields.
+- Go SDK: `Search`, `Context`, `Answer` and `AnswerStream` send an empty, non-nil `Spaces` as `space_ids: []`, as the TypeScript and Python SDKs do, so the service answers 422. Before, an empty slice read the pinned Space or every Space; leave `Spaces` nil, or set `AllSpaces`, for those.
+- `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
   `AsyncMirabase.space_id()` is now a coroutine: `await mb.space_id()`. Before, it returned the id without `await`.
+- `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.
+- The starter demo without a chat model now prints a compact context pack for the edited launch plan, its citation and
+  its token count. The setup guide shows how a new client can check that version with read-only access to the demo
+  Space, from the Compose starter and from the all-in-one image.
 - Console: the agent prompts run the installer of 0.11.8, `npx -y @mirabase/mcp@0.11.8 install` (it was 0.11.7).
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
@@ -41,6 +134,83 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
+  led nowhere from the registry pages.
+- The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
+- Console: Connected agents lists a person's own API key once an agent has used it (the request log holds a request made
+  with it over MCP), whatever the key is called; before, such a key was hidden unless its name started with "Agent · ".
+  The person's other working keys are behind "Show other API keys", each with its last client, because requests from an
+  SDK, the CLI or another HTTP client do not show whether an agent sent them.
+- Console: Connected agents names Codex, Cursor and the other clients it knows by product, not by the name they send over
+  MCP (`codex-mcp-client`); shows an agent whose writes all wait for review as "Writes need review" when it can also
+  propose memories, and on Mirabase Cloud too; lists your own key without a Space limit once, under "All Spaces"; no
+  longer counts an agent whose key expired as active; and gives one count of agents per Space in the diagram and the
+  table, also above the 20 agents the diagram draws.
+- Console: Connected agents no longer shows a team member's key as "Writes need review": a person's key writes directly,
+  whatever the write mode of that person's membership. If the team list cannot be read, no key is shown as reviewed; on
+  Mirabase Cloud, neither is a key issued with another API key, whose details say that review could not be confirmed. An
+  agent with a Space that could not be read is no longer called read-only or under review, and an agent in a Space you
+  are not a member of is listed under "Spaces not read" instead of "No Spaces". "No agent is
+  connected" is shown only when every read succeeded; otherwise the page names the part that failed and the reason. A
+  Member without connections is told that agents with API keys are visible to Owners and Admins only. An agent under
+  review says in its details that the files it creates are written directly. `claude-code-router` keeps its own name.
+- Docs: verifying a release image on ghcr.io with cosign 3 needs `--new-bundle-format=false`; the self-hosting guide and the release notes now say so.
+- TypeScript SDK: `tree.snapshot()` and `usage()` now stop with `pagination_cursor_repeated` if the server repeats a page cursor.
+- Webhooks: added shared test vectors under `sdk/test-vectors/webhooks/` across the TypeScript, Python and Go SDKs and the engine. TypeScript now rejects `U+FEFF` padding, headers over 1024 characters, leading-zero timestamps, and unpadded or whitespace-containing Standard Webhooks secrets; Python and Go now reject bare `t` tokens, `U+0085` padding, headers over 1024 characters, and leading-zero timestamps; the engine now rejects `U+FEFF` padding and whitespace around `=`.
+- CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
+  mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
+  inside a file that ends in an unclosed multiline string, array, or inline table, leaving such a file unchanged.
+- CLI: `.mirabaseignore` bracket classes such as `[!x]`, `[a/b]`, `[.-0]`, and POSIX classes (`[[:punct:]]`,
+  `[![:digit:]]`) no longer match `/` or split on inner `]`, unknown `[:name:]` classes drop the rule as in git, a
+  leading `]` or escaped `\]` in a class is a literal `]` instead of dropping or breaking the rule, and trailing-slash
+  directory paths are normalized consistently.
+- Engine: `GET /v2/versions/{id}/status` for a version blocked on a missing recognition step now names the step ("Text recognition for images is not set up on this deployment." or "Speech recognition is not set up on this deployment."), as the job already did, instead of the generic `not_configured` message (#336).
+- CrewAI: `MirabaseMemory.recall` now uses a 3-second timeout by default, skips retries and pauses searches for
+  30 seconds after three consecutive failures (#192).
+- CLI: `MIRABASE_API_URL` refuses query strings, fragments, link-local and unspecified addresses, and treats numeric
+  IPv4 forms (`134744072`, `127.1`) as the addresses they are.
+- CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
+  negative or malformed values, and saturates overflowing durations.
+- CLI and Go SDK: a `Retry-After` above 60 s is no longer slept through by `pull` (the error is returned, as in the
+  SDKs) or by the upload queue (it tries again after 60 s); JSON reads wait out `Retry-After`; numeric loopback
+  shorthand such as `http://127.1` is sent to `127.0.0.1`, which the cgo-free release builds can reach.
+- CLI: tree, directory and branch listings (sync, mount, `ls`, `pull`, `branch`, `git`) stop with
+  `pagination_cursor_repeated` when the server repeats a `next_cursor`, instead of looping forever.
+- CLI: `mirabase git save` on an unchanged detached `HEAD` whose commit is not on any ref no longer uploads the history again; only new commits are bundled (#322).
+- Python SDK: `tree.snapshot()` and `usage()` stop with `pagination_cursor_repeated` when the server repeats a
+  `next_cursor`, instead of following it forever.
+- Python SDK: `Paginator.to_list()` and `take()` return `[]` without fetching for a `NaN` or below-1 limit and round
+  a fractional limit down, instead of reading extra items or every page.
+- CLI: `branch` and `git` check the whole command line before reading `MIRABASE_API_KEY`, so a command line that cannot run exits with 2 even without a key; `branch`, `git` and `drain` refuse extra operands, `branch merge` checks `--on-conflict` on the client (an empty value, which the server took as `abort`, is now refused), `unmount --help` and `-h` print its usage, and `ls` with two paths names the extra path.
+- Go SDK: `Pager.From(cursor)` now seeds the starting cursor in its visited-cursor set so a server repeating or
+  cycling back to the starting cursor stops with `pagination_cursor_repeated` instead of fetching that page twice.
+- Go SDK: the list of date-time request fields now matches the specification and the TypeScript and Python SDKs (no
+  change to requests sent today).
+- Go SDK: a base URL whose host is a link-local IPv6 address with a zone ID, such as `http://[fe80::1%25en0]`, is
+  refused like the same address without the zone, as the Python and TypeScript SDKs already do.
+- Go SDK: `Space` reads `extraction` and `require_if_match_for_agents`, so a value set with `Spaces.Update` can be read back from `Update` and `Get`.
+- SDKs (TypeScript, Python, Go): an `agent` memory created without `space_id` now goes to the client's pinned or
+  default Space, as a `project` memory does, instead of being sent with no Space. An `account` memory still carries
+  none.
+- `@mirabase/migrate`: importing `.`, `./` or `..` now uses the folder's real name (not `unnamed`) and writes the default state file beside the folder, so `.` and the full path share one log; a log an earlier run wrote inside the folder is still found. The first run after upgrading imports such a folder once more under its real name, and for sources that name a session or owner after the folder (such as `letta`) that includes its conversations; run `mirabase-migrate undo` on the old log first to avoid a second copy.
+- `@mirabase/migrate`: `undo` forgets each memory and moves each Entry to the trash once, and counts each once, even
+  when several records of the state file name it. A memory this import made that a later run found already there is
+  no longer also counted as kept. `undoPlan()` now returns each memory and Entry once and counts `preexisting` per
+  memory, not per record; a caller that carries out the plan itself should mark as undone every record that names the
+  same id, as `undoImport()` does.
+- TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
+  send the refreshed `required_headers` when re-signing an expired part URL after HTTP 403.
+- TypeScript SDK: `verifyWebhookSignature` now rejects more than one `t=`, trailing data after a timestamp or
+  signature, and a `NaN` or infinite `toleranceSeconds` or a `NaN` `nowSeconds` (which skipped the freshness check),
+  matching Go and the engine; `verifyStandardWebhook` applies the same trailing-token and freshness guards and rejects
+  an empty `webhook-id`, matching the Standard Webhooks reference libraries.
+- Python SDK: the generated low-level methods now type `format: date-time` parameters as `str | datetime | None`, so
+  `mypy src/mirabase` no longer reports `expected "str | None"` at the hand-written wrappers (#291).
+- Python SDK: `as_of`, `reference_time`, `since` and `until` accept an aware `datetime` in their type hints, as they
+  already did at run time, so type checkers no longer reject the documented use.
+- Python SDK: `verify_webhook_signature` now rejects duplicate `t=` timestamps, `verify_standard_webhook` rejects an
+  empty `webhook-id`, and both reject boolean or non-finite `tolerance_seconds` and boolean or `NaN` values for
+  `now_seconds`.
 - Python SDK: `files.write()` and `files.edit()` with `wait_seconds` now preserve `RequestOptions.on_response`,
   `FileStat` treats non-numeric `Content-Length` headers as `None` instead of raising `ValueError`, `occurred_at`
   rejects datetimes whose `utcoffset()` is `None`, and multipart uploads validate `part_size` and part numbers and
@@ -48,12 +218,18 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Go SDK: `Files.Upload` now rejects negative sizes, nil readers, truncated sources, and out-of-range upload part
   numbers instead of panicking on slice allocation, and sends the refreshed `required_headers` when re-signing an
   expired part URL after HTTP 403.
+- The battle.training MCP example reads current ratings in `--live` mode and skips the write when a rating is missing.
 - TypeScript SDK: a per-request `headers` option can no longer replace `Authorization`; the base URL refuses
   `[::ffff:0.0.0.0]` and a bare trailing `?` or `#`.
+- Go SDK: a base URL that ends in a bare `#` is refused, like other fragments; before, it was accepted.
 - Python SDK: per-request `headers` can no longer replace or duplicate `Authorization` (header names are matched
   case-insensitively with whitespace trimmed); lowercase `Idempotency-Key` or `Content-Type` headers are no longer sent
   twice; `error_from_body` tolerates a non-mapping `remediation` field; `Paginator.to_list()` with a limit of 0 or less
   returns `[]` without fetching.
+- `mirabase-migrate` refuses options the chosen command does not read (`--space-prefix` without `--space-per-user`, `--out` or `--source-url` on an import, and flags `undo` and `pull` ignore) with exit 2, instead of ignoring them.
+- CLI: `ls`, `mount`, `unmount`, `branch` and `git` now exit with 2 when the command line cannot be run as
+  written (a missing argument or `--space`, an unknown `git` subcommand), as `cat` already did, instead of 1;
+  server and environment errors still exit with 1.
 - Go SDK: `AnswerStream` delivers a final event whose stream ends in a lone `\r` line ending (`...\r\r`) instead of
   failing with `stream_ended`.
 - Go SDK: `Retry-After` is read as seconds only when it is plain digits with an optional fraction (`5`, `1.5`), matching
@@ -64,11 +240,15 @@ Template for each release. Keep the headings in this order and leave out the emp
 - TypeScript and Python SDKs: the answer stream delivers a final event whose stream ends in a lone `\r` line ending
   (`...\r\r`), instead of failing with "The answer stream ended before its final event."
 - TypeScript SDK: `Paginator.toArray(limit)` with a zero or negative limit returns `[]` without fetching a page, instead of treating a negative limit as an unlimited list.
+- TypeScript SDK: `Paginator.toArray()` and `take()` return `[]` without fetching for a `NaN` or below-1 limit, round
+  a fractional limit down, and reject non-number limits (`take(undefined)`, strings, bigints) with `TypeError` instead
+  of reading every page.
 - TypeScript and Python SDKs: malformed `Retry-After` values such as `.5`, `5.`, `+5`, `-1`, `1.5.2` or `1,5`, and non-ASCII digits in Python, are ignored instead of being treated as a retry delay.
 - `models-check-cli.js` now prints usage for `--help` or `-h` and rejects unknown arguments before making any
   billable model calls.
-- Python SDK: the answer stream stops reading a server-sent event at 16 MiB and raises `MirabaseConnectionError`
-  ("server-sent event exceeds the size limit") instead of buffering it without bound.
+- Python SDK: the answer stream stops reading a server-sent event over 16 MiB (counted in bytes, the line breaks
+  between `data:` lines included) and raises `MirabaseError` `stream_event_too_large` ("server-sent event exceeds the
+  size limit", not retryable) instead of buffering it without bound.
 - Python SDK: `AsyncMirabase.remember`, `recall`, `forget` and `whoami` take the same typed parameters and return the
   same types as their `Mirabase` twins, so async callers get the same autocompletion and type checking.
 - The TypeScript and Python SDKs refuse an empty, whitespace-only or non-string Space id in `space()` and the
@@ -78,13 +258,59 @@ Template for each release. Keep the headings in this order and leave out the emp
   in an empty `(request )`. The CLI trims white space around `MIRABASE_API_KEY` and `MIRABASE_API_URL`, as the Go SDK
   does, so a key or address pasted with a trailing line break works, `drain` included.
 - CLI: `mirabase branch` now reports an unknown subcommand before checking required Space configuration, instead of misleadingly reporting that `--space` is required.
+- Helm chart CI: the guard script (`deploy/helm/mirabase/ci/guards.sh`) now checks that the chart refuses
+  `MIRABASE_DEVELOPER_BOOTSTRAP_DATABASE_URL` in `secret.values`, not only `MIRABASE_MIGRATION_DATABASE_URL`, so
+  dropping either refusal fails CI. The chart itself is unchanged.
 
 ### Security
 
+- CLI: `mirabase git save` no longer puts a `.env` or `.env.*` file, or a file that `.gitignore` ignores, into the
+  working tree changes it saves when the file is outside the index, such as one taken out with `git rm --cached`; such a
+  file was stored in the checkpoint even when the save logged `not saved`, and the restore failed with `working tree
+  hash mismatch`. The `.env` rule now ignores case (`.ENV`). `--include-ignored` still saves these files, and files in
+  the index are saved as before. A file added with `git add -f` despite `.gitignore` and not yet committed now restores
+  and verifies too.
+- CLI: `mirabase git save` no longer follows a symlink that stands where the index has a folder. It read the files of the
+  link's target, such as an ignored `.env` or files outside the repository, and stored them under the folder's old
+  paths. Those paths are now saved as deleted, which is how Git sees them, and `mirabase git restore` puts the symlink
+  in the folder's place instead of failing with `directory not empty`.
+- CLI: `mirabase git save` no longer saves Git stashes, with or without `--include-ignored`, and logs that it left them
+  out. `git stash -u` keeps an untracked `.env` in `refs/stash`, and the history bundle carried it to the server. A
+  restore of a new checkpoint therefore has no stashes; stashes in earlier checkpoints stay there and still restore.
+  The bundle also no longer takes commits that only the detached `HEAD` of another linked worktree holds.
+- CLI: `mirabase git restore` now confines overlay writes, deletes, and symlinks inside the working tree via `os.Root`,
+  refuses overlay paths whose parent is a symlink, and rejects empty, root (`.`), absolute, and `.git` overlay paths so
+  a manifest cannot overwrite `.git` metadata or escape through a symlink parent; `mirabase git save` skips paths with
+  a case-insensitive `.git` segment to match.
 - Webhook verification in the TypeScript and Python SDKs and the engine's reference verifier rejects an empty secret,
   so a receiver whose secret is unset no longer accepts payloads signed with an empty key. In TypeScript the verifiers
   return `false` instead of throwing; Standard Webhooks secrets that decode to no bytes, such as a bare `whsec_`, are
   rejected too.
+- The engine and all-in-one images run Node.js 24.24.0 (they ran 24.19.0). This brings in the Node.js security releases
+  24.22.1, 24.22.3 and 24.24.0, mostly fixes in TLS, HTTP and HTTP/2. The images stay on Alpine 3.23. They no longer
+  carry npm, corepack and yarn in a lower layer: only the node binary and its entry point are taken from the Node image.
+  An image built `FROM` the engine image therefore no longer finds Node's C headers, the `NODE_VERSION` and
+  `YARN_VERSION` variables, or the `nodejs` command that the amd64 image had.
+  Pull the new image to get this: no setting changes and no data is migrated for it.
+- CLI: when no `mirabase mount` or `mirabase sync` is running for a workspace, `mirabase drain` checks
+  `MIRABASE_API_URL` (or the address saved with the workspace) as the other commands do, so it refuses a plain-http
+  address on a public host, a link-local address, or a query or a fragment instead of sending the key and the queued
+  files there. `mirabase connect` applies the same check; after a query or a fragment, the MCP path it appends would not
+  have become part of the path.
+- Example `battle-training-mcp`: `saveLessonToMirabase` sends `AGENT_KEY` only to an https address or to plain http on
+  `localhost`, `127.0.0.0/8` or `[::1]`, follows no redirect with it, and reports a write that became a proposal as
+  `saved: false` with `reason: "proposal"`.
+- Examples `mcp-setup` and `quickstart.sh`: the smoke test and the script send the key only to an https address or to
+  plain http on `localhost`, `127.0.0.0/8` or `[::1]`, and the smoke test follows no redirect with it.
+- TypeScript and Python SDKs: an `Authorization` header passed in an operation's input headers (`mb.raw.*({ headers })`
+  in TypeScript, `client.http.send(headers=...)` in Python) is now dropped, in any case and with surrounding spaces or
+  tabs, and the client's own API key is sent instead. Before, it could replace the key. The header is ignored, not
+  rejected: code that used it to act with another key must create a second client with that key. In Python a
+  header name given as bytes, such as `b"Authorization"`, is matched too, in the input headers and in
+  `RequestOptions.headers`; before, it was sent as a second Authorization field.
+- The arm64 images install busybox, busybox-binsh and ssl_client 1.37.0-r34, sqlite-libs 3.54.1-r1 and cups-libs
+  2.4.21-r0, now that Alpine v3.23 publishes them for aarch64, and the temporary arm64 scan exception for their older
+  revisions is removed: both platforms are scanned with no exception.
 
 ## [0.11.8] - 2026-12-19
 
@@ -379,7 +605,7 @@ upgrade works.
   Alpine v3.23's aarch64 index has not been updated since 2026-12-15). The amd64 images have no fixable critical or high
   findings and are scanned with no exception. Each accepted finding is limited to its package, revision and
   architecture, the exception expires by itself, and `pnpm lint` fails once it has expired until it is removed.
-  [SECURITY.md](SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
+  [SECURITY.md](https://github.com/mirabase/mirabase/blob/v0.11.8/SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
   accepted.
 
 ## [0.11.5] - 2026-12-19

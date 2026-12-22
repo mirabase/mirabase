@@ -2,6 +2,8 @@
 
 **Mirabase は AI エージェントのためのオープンソースのコンテキストシステムです。エージェントにより良いコンテキストを与えるために必要なすべてを備えています。** Context Compiler は、バージョン管理されたファイル、検索可能なナレッジ、長期メモリから、タスクごとに出典付きのコンテキストパックを 1 つ、トークン予算内で生成し、エージェントのネットワーク全体で一貫させます。Claude Code、Codex、Cursor などの MCP クライアントは 1 つの Space を共有し、アプリケーションは REST API または TypeScript、Python、Go の SDK からアクセスします。それぞれが自分の権限を持ちます。Mirabase のライセンスは Apache-2.0 です。セルフホストすることも、同じエンジンと API で動く [Mirabase Cloud](https://mirabase.io) を使うこともできます。
 
+Claude Code が `launch.md` のリリース日を金曜日から月曜日に変更します。Mirabase が変更をインデックスに反映したら、新しいチャットで Codex にリリース日を聞いてみてください。Codex は前の会話を読まなくても、「**月曜日**」と答え、根拠となるファイルのバージョンを示せます。[Docker Compose で引き継ぎを試す](docs/mcp.md#pick-up-the-starter-demo)。
+
 <p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Mirabase からメリークリスマス" width="360"></a></p>
 
 **入力トークン 82% 削減、全文コンテキストの 96% の正解率。** Claude Haiku が回答する [LoCoMo](#ベンチマーク) の非敵対的な 1,540 問で、Mirabase のコンテキストパックは質問あたりの入力トークンを 82% 削減し（31,299 に対して 5,510）、全文コンテキストの正解率の 96% を維持しました（86.10% に対して 82.92%）。合成プロジェクトのホールドアウト質問セットでは、Mirabase のコンテキストパックが合計 8,829 トークンで 22 問すべてに正答し、上位 20 パッセージの検索は 18,856 トークンで 22 問中 18 問でした。EverOS 評価フレームワークの LoCoMo 1,540 問で、すべてのシステムに同じ回答モデル（gpt-4.1-mini）を使った結果、Mirabase は 82.21% を記録し、EverMemOS 論文（arXiv 2601.02163、表 1）が報告する MemOS の 80.76%、Mem0 の 64.20% を上回りました。
@@ -136,6 +138,7 @@ Mirabase は、すでにお使いのエージェント、チャットアプリ�
 | ツール | Mirabase がすること | セットアップ |
 | --- | --- | --- |
 | Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop、DeepSeek Harness | 接続した各エージェントに、ファイル、検索、メモリ、コンテキストパックの MCP ツールを提供します | `npx @mirabase/mcp install`（[すべてのクライアント](docs/mcp.md#all-clients-on-this-machine)） |
+| Gemini CLI、goose | エージェントに、ファイル、検索、メモリの MCP ツールを提供します | 設定を貼り付けます：[Gemini CLI](integrations/mcp/hosts/gemini-cli/README.md) · [goose](integrations/mcp/hosts/goose/README.md) |
 | Claude、ChatGPT | サインインして使うコネクタを通じて、Space をチャットに持ち込みます | `https://api.mirabase.io/mcp` をコネクタとして追加（[ホスト型チャットアプリ](docs/mcp.md#hosted-chat-apps)） |
 | Orca | Orca が 1 つのホストで動かすエージェントに、共有の Mirabase サーバーを 1 つ提供します | `/mcp` のアドレスと `Authorization` ヘッダーを指定したカスタムサーバー（[Orca](docs/mcp.md#orca)） |
 | Multica | Multica の各エージェントをそれぞれ専用のキーで接続するので、書き込みにはそのエージェント自身の名前が記録されます | エージェントの MCP タブ（[Multica](docs/mcp.md#multica)） |
@@ -197,19 +200,26 @@ npx @mirabase/migrate mem0 memories.json --apply    # MIRABASE_API_KEY のアカ
 空のディレクトリでコーディングエージェントを開き、次のプロンプトを貼り付けてください。シェルコマンドを実行できるエージェントならどれでも使えます（Claude Code、Codex、Cursor、Gemini CLI など）。
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git を実行して
-新しい mirabase ディレクトリに移動し、
-AGENTS.md を読んでください。その中の "If you were asked to set Mirabase up for someone"
-セクションの手順に従って、このマシンに Mirabase をセットアップしてください。前提条件を確認し、
-Docker Compose でスタータースタックを起動し、デモを実行して、API URL とキーを読み込みます。
-その後、どの MCP クライアントを使っているかと、エージェントに読み取りのみを許可するか書き込みも
-許可するかを尋ねてください。docs/mcp.md に従い、default Space に対してそのアクセス権限を持つ
-専用 API キーを作成し、そのキーで私のクライアントをローカルの MCP サーバーに接続してください。
-私がツールのみを求めない限り、そのクライアントに mirabase/skills の公式スキルもインストールして
-ください。読み取り専用キーの場合は、会話の保存をオフにしてください。
-その後、クライアントのサーバー一覧に MCP サーバーが表示されることを確認してください。ルートキーは決して
-クライアント設定に含めず、キーの全文は出力しないでください。
-各ステップを説明し、コマンドが失敗した場合は停止して理由を説明してください。
+git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+mirabase ディレクトリに移動し、AGENTS.md の「If you were asked to set Mirabase up for someone」
+の手順 1 と 2 に従ってください。前提条件を確認し、Docker Compose でスターターを起動してデモを実行し、
+編集後のバージョン ID を控えてください。ルートキーのエクスポートは省略してください。
+使用する MCP クライアントと、デモを引き継ぐか自分のプロジェクトを始めるかを私に確認してください。
+デモの場合は次のコマンドを実行し、以降も agent.env の代わりにこのキーファイルを使ってください。
+./scripts/self-host.sh agent --starter --read-only --space ext:starter-demo --name demo-reader
+. ~/.config/mirabase/agent-demo-reader.env
+自分のプロジェクトの場合は、書き込みを許可するか私に確認してください。
+./scripts/self-host.sh agent --starter で default Space 用のキーを別途作成してください。
+読み取り専用の場合は --read-only を付けてください。キーの読み込みには . ~/.config/mirabase/agent.env を使います。
+docs/mcp.md に従い、選んだキーでクライアントをローカルの MCP サーバーに接続してください。
+ツールだけを希望しない限り、mirabase/skills の公式スキルもインストールしてください。
+読み取り専用の場合は会話の保存をオフにしてください。クライアントにサーバーが表示されることを確認し、
+選んだキーファイルで再起動する方法を教えてください。デモの場合は、新しいチャットで
+mira.context を呼び出すために次の引数を私に渡してください。
+{"task":"When do we ship the Quokka release?","space_ids":["ext:starter-demo"],"tier":"fast","render":"json","budget_tokens":2000}
+リリース日を確認し、出典として /demo/launch.md を示し、version_id を編集後のバージョン ID と照合して
+tokens_used を表示してください。クライアントにルートキーを設定したり、キーの全文を表示したりしないでください。
+各手順を説明し、コマンドが失敗した場合は停止して理由を説明してください。
 ```
 
 エージェントは MCP クライアント用に、選択したとおりのアクセス権を持つ専用のキーを作成します。Mirabase を読み込むには、クライアントを再起動するか新しいセッションを始めてください。
@@ -931,6 +941,8 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 </details>
 
 ## コントリビュート
+
+Issue は事前の確認なしに誰でも作成できます: [バグを報告する](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml)、[機能をリクエストする](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml)、[ツールとの接続をリクエストする](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml)、[使用例を共有する](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml)、[わかりにくいドキュメントを知らせる](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml)、[テンプレートなしで Issue を作成する](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE)。
 
 プルリクエストを歓迎します。まず [CONTRIBUTING.md](CONTRIBUTING.md) をお読みください。
 

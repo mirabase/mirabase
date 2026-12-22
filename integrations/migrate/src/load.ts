@@ -2,13 +2,14 @@
 import { basename, extname } from "node:path";
 
 import { readExport } from "./files.js";
-import { entryBase, fileBundle, type Input, openArchive, openFolder } from "./inputs.js";
+import { entryBase, fileBundle, type Input, openArchive, openFolder, openFolderSkippingHidden } from "./inputs.js";
 import { mergePlans } from "./run.js";
 import { isObject, pageNotes, type Plan, type Source } from "./plan.js";
 import { planChatgpt, planChatgptBundle, planChatgptText } from "./sources/chatgpt.js";
 import { planClaude, planClaudeBundle } from "./sources/claude.js";
+import { planClaudeCodeInputs } from "./sources/claude-code.js";
 import { planCognee, planCogneeFolder } from "./sources/cognee.js";
-import { planGeneric, planGenericFolder } from "./sources/generic.js";
+import { planGeneric, planGenericFolder, planMarkdownFolder } from "./sources/generic.js";
 import { planHindsight, readHindsightArchive } from "./sources/hindsight.js";
 import { planLanggraph } from "./sources/langgraph.js";
 import { lettaAgents, planLetta, planLettaFolder } from "./sources/letta.js";
@@ -27,13 +28,15 @@ export interface LoadOptions {
   readonly ownerFromTag?: string | undefined;
   /** Zep, Graphiti, Cognee: keep facts the source marked as no longer true, as dated text Entries. */
   readonly includeHistory?: boolean | undefined;
-  /** Letta: the agent id to use. */
+  /** Letta: the agent id to use. Claude Code: the project name (`--name`). */
   readonly agentName?: string | undefined;
+  /** `--owner`: Graphiti facts that name no group (and whose file name gives none) are filed under this group. */
+  readonly owner?: string | undefined;
   readonly now?: Date | undefined;
 }
 
 /** Sources that read folders (and archives) as well as files. */
-export const FOLDER_SOURCES = new Set<Source>(["letta", "chatgpt", "claude", "memos", "generic", "cognee"]);
+export const FOLDER_SOURCES = new Set<Source>(["letta", "chatgpt", "claude", "claude-code", "memos", "generic", "cognee", "markdown"]);
 
 function named<T>(file: string, read: () => T): T {
   try {
@@ -100,12 +103,13 @@ function planLettaInputs(inputs: readonly Input[], options: LoadOptions): Plan[]
   return plans;
 }
 
-function bundleOf(input: Input) {
-  return input.kind === "dir" ? openFolder(input.path) : input.kind === "zip" ? openArchive(input.path) : fileBundle(input.path);
+/** `skipHidden`: dot-folders of a folder on disk are passed over without being read (the Markdown and text folder reader never reads them). */
+function bundleOf(input: Input, skipHidden: boolean) {
+  return input.kind === "dir" ? (skipHidden ? openFolderSkippingHidden(input.path) : openFolder(input.path)) : input.kind === "zip" ? openArchive(input.path) : fileBundle(input.path);
 }
 
-function withBundle<T>(input: Input, read: (bundle: ReturnType<typeof bundleOf>) => T): T {
-  const bundle = bundleOf(input);
+function withBundle<T>(input: Input, read: (bundle: ReturnType<typeof bundleOf>) => T, options: { skipHidden?: boolean } = {}): T {
+  const bundle = bundleOf(input, options.skipHidden === true);
   try {
     return read(bundle);
   } finally {
@@ -140,8 +144,10 @@ function planOne(source: Source, input: Input, options: LoadOptions): Plan {
     }
     case "memos":
       return input.kind === "file" ? planMemos(readExport(input.path)) : withBundle(input, planMemosFolder);
+    case "markdown":
+      return withBundle(input, planMarkdownFolder, { skipHidden: true });
     case "generic":
-      return input.kind === "file" ? planGeneric(readExport(input.path), { name }) : withBundle(input, planGenericFolder);
+      return input.kind === "file" ? planGeneric(readExport(input.path), { name }) : withBundle(input, planGenericFolder, { skipHidden: true });
     case "cognee":
       return input.kind === "file" ? planCognee(readExport(input.path), { includeHistory: options.includeHistory }) : withBundle(input, (bundle) => planCogneeFolder(bundle, { includeHistory: options.includeHistory }));
     default:
@@ -155,12 +161,13 @@ export function planInputs(source: Source, inputs: readonly Input[], options: Lo
   let plans: Plan[];
   if (source === "hindsight") plans = planHindsightInputs(inputs, options);
   else if (source === "letta") plans = planLettaInputs(inputs, options);
+  else if (source === "claude-code") plans = planClaudeCodeInputs(inputs, { name: options.agentName });
   else if (source === "zep" || source === "graphiti") {
     for (const input of inputs) refuseFolder(source, input);
     const roots = inputs.map((input) => named(input.path, () => readExport(input.path)));
     const owners = zepOwnerMap(roots);
     // Read together, so pages of one thread saved in several files become one conversation.
-    plans = [planZepFiles(roots.map((root, index) => ({ root, name: stem((inputs[index] as Input).path), path: (inputs[index] as Input).path })), { flavour: source, owners, includeHistory: options.includeHistory })];
+    plans = [planZepFiles(roots.map((root, index) => ({ root, name: stem((inputs[index] as Input).path), path: (inputs[index] as Input).path })), { flavour: source, owners, includeHistory: options.includeHistory, owner: options.owner })];
   } else plans = inputs.map((input) => named(input.path, () => planOne(source, input, options)));
   const merged = mergePlans(plans);
   const notes = pageNotes(merged.pages ?? []);

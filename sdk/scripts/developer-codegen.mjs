@@ -223,7 +223,7 @@ function renderTsOperations(operations, schemas, digests) {
     (name) => `export type ${friendly(name)} = components["schemas"][${JSON.stringify(name)}];`,
   );
 
-  return `// Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
+  return `// Generated: do not edit. Regenerate with pnpm -C sdk codegen
 // spec sha256 ${digests.spec}
 // overlay sha256 ${digests.overlay}
 import type { RawResponse, RequestOptions, SendOperation } from "../http.js";
@@ -292,6 +292,12 @@ function pyType(schema, qualifier = "") {
   }
 }
 
+/** Parameters accept a string or a datetime; the transport renders the datetime as RFC 3339. */
+function pyParameterType(schema) {
+  if (schema?.format === "date-time") return "str | datetime";
+  return pyType(schema, "types.");
+}
+
 const isIdentifier = (name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !PY_KEYWORDS.has(name);
 const pyString = (text) => JSON.stringify(text);
 
@@ -330,7 +336,7 @@ function renderPyTypes(schemas, digests) {
       blocks.push(`${pyName} = TypedDict(${pyString(pyName)}, {\n${body}\n})`);
     }
   }
-  return `# Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
+  return `# Generated: do not edit. Regenerate with pnpm -C sdk codegen
 # spec sha256 ${digests.spec}
 # overlay sha256 ${digests.overlay}
 from __future__ import annotations
@@ -365,7 +371,7 @@ function renderPyOperations(operations, digests) {
     const optional = [];
     const visible = operation.parameters.filter((parameter) => !HEADER_PARAMS_HIDDEN_FROM_PYTHON.has(parameter.name));
     for (const parameter of visible) {
-      const type = pyType(parameter.schema, "types.");
+      const type = pyParameterType(parameter.schema);
       // The transport generates `Idempotency-Key` and keeps it across retries; even where the specification marks it
       // required (branch merge), the caller does not have to pass it.
       if (parameter.required === true && parameter.name !== "Idempotency-Key") required.push(`${pyArgument(parameter)}: ${type}`);
@@ -417,12 +423,16 @@ function renderPyOperations(operations, digests) {
     ].join("\n");
   });
 
-  return `# Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer
+  const usesDateTime = operations.some((operation) =>
+    operation.parameters.some((parameter) => parameter.schema?.format === "date-time"),
+  );
+
+  return `# Generated: do not edit. Regenerate with pnpm -C sdk codegen
 # spec sha256 ${digests.spec}
 # overlay sha256 ${digests.overlay}
 from __future__ import annotations
 
-from typing import Any, Callable, Literal
+${usesDateTime ? "from datetime import datetime\n" : ""}from typing import Any, Callable, Literal
 
 from .._http import RawResponse, RequestOptions
 from . import types
@@ -469,7 +479,7 @@ function renderSchemaTs(spec, digests, workDir) {
     [join(dirname(generatorManifestPath), bin), mergedPath, "-o", outputPath, "--default-non-nullable", "false"],
     { cwd: packageDir, stdio: ["ignore", "pipe", "pipe"] },
   );
-  const header = `// Generated: do not edit. Regenerate with pnpm -C sdk codegen:developer\n// spec sha256 ${digests.spec}\n// overlay sha256 ${digests.overlay}\n`;
+  const header = `// Generated: do not edit. Regenerate with pnpm -C sdk codegen\n// spec sha256 ${digests.spec}\n// overlay sha256 ${digests.overlay}\n`;
   return header + readFileSync(outputPath, "utf8");
 }
 
@@ -522,7 +532,7 @@ function main(mode) {
       if (committed !== content) stale.push(rel);
     }
     if (stale.length > 0) {
-      throw new Error(`generated files are out of date with the specification:\n  ${stale.join("\n  ")}\nFix: pnpm -C sdk codegen:developer; do not edit them by hand.`);
+      throw new Error(`generated files are out of date with the specification:\n  ${stale.join("\n  ")}\nFix: pnpm -C sdk codegen; do not edit them by hand.`);
     }
     const planned = operations.filter((operation) => operation.stage === "planned").length;
     process.stdout.write(`developer codegen OK — ${operations.length} operations, ${planned} planned\n`);

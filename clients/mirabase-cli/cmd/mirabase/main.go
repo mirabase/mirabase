@@ -228,9 +228,16 @@ func noticeIgnored() {
 		ignore.DefaultsSummary, ignore.SecretsSummary, ignore.FileName)
 }
 
+const unmountUsage = "Usage: mirabase unmount <dir>\n\nUnmount a directory mounted with mirabase mount."
+
 func cmdUnmount(args []string) error {
+	// Only the flags ask for help: <dir> is a path, so "unmount help" unmounts ./help, as "mount help" mounts it.
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Println(unmountUsage)
+		return nil
+	}
 	if len(args) != 1 {
-		return errors.New("usage: mirabase unmount <dir>")
+		return usageError{errors.New("usage: mirabase unmount <dir>")}
 	}
 	return unmount(args[0])
 }
@@ -305,6 +312,9 @@ func cmdDrain(ctx context.Context, args []string) (int, error) {
 	ack := fs.Bool("ack", false, "clear the failure and overwrite records after reporting")
 	setUsage(fs, "Usage: mirabase drain [dir] [--timeout 5m] [--ack]\n\nWait until every local write of <dir> (or of every workspace) is uploaded.\nExit codes: 0 everything uploaded; 1 a write was abandoned or authentication was refused; 2 timed out;\n3 a write made here was overwritten by another machine, or sync kept a conflict copy.")
 	pos := parseFlags(fs, args)
+	if len(pos) > 1 {
+		return 0, usageError{fmt.Errorf("unexpected argument %q\n\nUsage: mirabase drain [dir] [--timeout 5m] [--ack]", pos[1])}
+	}
 	root, err := workspace.StateRoot()
 	if err != nil {
 		return 1, err
@@ -381,9 +391,19 @@ func clientFor(m *workspace.Meta) (*api.Client, error) {
 	if key == "" {
 		return nil, errors.New("MIRABASE_API_KEY is not set: export a key (Mirabase Cloud: https://console.mirabase.io; self-hosted: POST /v2/api-keys, see docs/mcp.md)")
 	}
-	base := api.EnvBaseURL()
+	base, saved := api.EnvBaseURL(), false
 	if base == "" {
-		base = m.APIURL
+		base, saved = m.APIURL, true
+	}
+	// The rule FromEnv applies. The saved address was checked when the workspace started, but the file can be edited
+	// by hand, so it is checked again before the key and the queued files go there.
+	if err := api.CheckBaseURL(base); err != nil {
+		if saved {
+			// drain's log line already names the directory, and MIRABASE_API_URL is unset here: name the saved address.
+			why := strings.TrimPrefix(err.Error(), "MIRABASE_API_URL ")
+			return nil, fmt.Errorf("the address saved with the workspace %s; to drain it, set MIRABASE_API_URL to the server's https address", why)
+		}
+		return nil, err
 	}
 	return api.New(base, key), nil
 }

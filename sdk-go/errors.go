@@ -41,10 +41,19 @@ const (
 	CodeInvalidBaseURL = "invalid_base_url"
 	// CodeSpaceRequired: the key has no default Space; name one.
 	CodeSpaceRequired = "space_required"
+	// CodeInvalidSpaceID: the Space id given to [WithSpace] or [Client.Space] is empty or only white space, or a call's
+	// Space field is only white space (a Space field left "" means not given).
+	CodeInvalidSpaceID = "invalid_space_id"
 	// CodeCursorRepeated: a list returned a next_cursor it had already returned.
 	CodeCursorRepeated = "pagination_cursor_repeated"
 	// CodeStreamEnded: an answer stream ended before its final event.
 	CodeStreamEnded = "stream_ended"
+	// CodeStreamEventTooLarge: an answer stream sent an event over 16 MiB; reading stopped. Matches [ErrConnection]
+	// but is not retryable.
+	CodeStreamEventTooLarge = "stream_event_too_large"
+	// CodeEmptySpaces: a Recall named an empty Space list, which would otherwise read every Space. It also matches
+	// [ErrValidation], as the service's 422 for space_ids: [] does.
+	CodeEmptySpaces = "empty_spaces"
 )
 
 // Sentinels for [errors.Is]. An [*Error] matches the sentinel of its HTTP status class.
@@ -77,8 +86,8 @@ type MergeConflict struct {
 	BranchVersionID *string `json:"branch_version_id"`
 }
 
-// Error is every failure: from the API (Status > 0) or local (Status 0: nothing sent, or no response). Branch on
-// Code or Action; Message may change.
+// Error is every failure: from the API (Status > 0) or local (Status 0: nothing sent, no response, or a streamed
+// answer the client stopped reading). Branch on Code or Action; Message may change.
 type Error struct {
 	// Status is the HTTP status, or 0 for a local failure.
 	Status int
@@ -92,7 +101,7 @@ type Error struct {
 	DocURL string
 	// RequestID identifies the request; quote it when you report a problem.
 	RequestID string
-	// Retryable is the service's own verdict; nil when it gave none.
+	// Retryable is the service's own verdict, or the SDK's for a local failure; nil when neither gave one.
 	Retryable *bool
 	// Type is the broad class: invalid_request, authentication, permission, not_found, conflict, rate_limit, server.
 	Type string
@@ -143,17 +152,27 @@ func (e *Error) Unwrap() error { return e.cause }
 func (e *Error) Is(target error) bool {
 	switch target {
 	case ErrConnection:
-		return e.Status == 0 && e.lostConnection()
+		return e.Status == 0 && e.connectionFailure()
 	case ErrConfig:
-		return e.Status == 0 && !e.lostConnection()
+		return e.Status == 0 && !e.connectionFailure()
 	case ErrServer:
 		return e.Status >= 500
+	case ErrValidation:
+		if e.Status == 0 {
+			return e.Code == CodeEmptySpaces
+		}
 	}
 	return statusSentinel(e.Status) == target && target != nil
 }
 
 func (e *Error) lostConnection() bool {
 	return e.Code == CodeConnectionError || e.Code == CodeStreamEnded
+}
+
+// connectionFailure is a local failure that matches [ErrConnection]: a lost connection, or an answer stream the client
+// stopped reading because an event passed the size limit. The latter is not retryable (see [CodeStreamEventTooLarge]).
+func (e *Error) connectionFailure() bool {
+	return e.lostConnection() || e.Code == CodeStreamEventTooLarge
 }
 
 func statusSentinel(status int) error {

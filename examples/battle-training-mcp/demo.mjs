@@ -2,6 +2,7 @@ import {
   DEFAULT_ARENA_MCP_URL,
   StreamableMcpClient,
   buildMatchLesson,
+  loadLiveLesson,
   saveLessonToMirabase,
 } from "./arena-client.mjs";
 
@@ -28,10 +29,8 @@ async function main() {
   console.log(`Connected to ${arenaUrl} (${init?.serverInfo?.name ?? "battle.training"}), tools=${tools.length}`);
   console.log("Sample tools:", tools.slice(0, 8).map((t) => t.name).join(", "));
 
-  const lesson = buildMatchLesson(
-    [{ name: "house-starter", rating: 860, sets: 100 }],
-    "house-starter",
-  );
+  const lesson = await loadLiveLesson(arena);
+  console.log("[live] Tactical memory note:", lesson.summary);
   const sync = await saveLessonToMirabase({
     mirabaseUrl: process.env.MIRABASE_API_URL,
     agentKey: process.env.AGENT_KEY,
@@ -39,6 +38,8 @@ async function main() {
     lessonSummary: `${lesson.summary}\nTools discovered: ${tools.length}`,
   });
   console.log("Mirabase sync:", JSON.stringify(sync));
+  // A refused MIRABASE_API_URL is a configuration error: exit non-zero, as an address that does not parse always did.
+  if (sync.reason === "invalid_url" || sync.reason === "insecure_url") process.exitCode = 1;
 }
 
 main().catch((err) => {

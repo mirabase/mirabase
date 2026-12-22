@@ -1,12 +1,25 @@
 # Mirabase SDK for Python
 
-One API for files, knowledge and memory. This package is the client for the Mirabase Developer API
-(`https://api.mirabase.io`, `/v2`).
+[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/sdks) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
+[API reference](https://mirabase.io/developers/api) · [Examples](https://github.com/mirabase/mirabase/tree/main/examples) · [Use cases](https://mirabase.io/use-cases) · [For agents and models](https://api.mirabase.io/llms.txt)
 
-- Docs: https://mirabase.io/developers
-- API reference: https://mirabase.io/developers/api
-- Source code and self-hosting: https://github.com/mirabase/mirabase
-- For agents and models: https://api.mirabase.io/llms.txt
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
+
+Its Context Compiler turns those files, knowledge and memories into one cited context pack per task, within a token
+budget. On 1,540 non-adversarial LoCoMo questions with Claude Haiku answering, Mirabase context packs used 82% fewer
+input tokens per question (5,510 instead of 31,299) and kept 96% of full-context accuracy (82.92% against 86.10%):
+[benchmarks](https://github.com/mirabase/mirabase/blob/main/docs/benchmarks.md).
+
+This package is the Python client for the Mirabase Developer API (`https://api.mirabase.io`, `/v2`): write and
+version files, search them, compile a context pack within a token budget, get answers with citations, keep memories,
+and give each end user a Space of their own.
+
+**Get an API key.** On Mirabase Cloud, sign in to the [console](https://console.mirabase.io), create a key on the API
+keys page and run `export MIRABASE_API_KEY=mb_live_...`; the free plan needs no card. The engine is open source
+(Apache-2.0): to [run it yourself](https://mirabase.io/developers/self-hosting), use a key it issued and set
+`MIRABASE_API_URL` to its address.
 
 ## Quick start
 
@@ -46,7 +59,7 @@ Against the starter or another self-hosted server, pass `base_url`, for example 
 
 ## Use
 
-Create a key. Against the starter, run `eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"` in a checkout of this repository: it sets `MIRABASE_API_URL` and `MIRABASE_API_KEY` in your shell. On the hosted service, create one in the console. Then:
+Against the starter, run `eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"` in a checkout of this repository: it sets `MIRABASE_API_URL` and `MIRABASE_API_KEY` in your shell. Then:
 
 ```python
 from mirabase import Mirabase
@@ -76,8 +89,9 @@ print(answer["status"], answer["answer"], answer["citations"])
 mine = mb.space("spc_123").search("when do we ship?")
 ```
 
-`space(id)` and the `space`/`space_id` client options require a non-empty string (not only whitespace); any other
-value is refused before a request with `MirabaseConfigError` (`invalid_space_id`).
+`space(id)`, the `space`/`space_id` client options and a call's `space` option (or its alias `space_id` where the call
+takes both), when given, require a non-empty string (not only whitespace); any other value is refused before a
+request with `MirabaseConfigError` (`invalid_space_id`).
 
 `AsyncMirabase` has the same methods for `asyncio`. Every operation of the API is also available as
 a method on `mb.raw`, which is not pinned: it sends what you pass.
@@ -88,7 +102,7 @@ before it is indexed: its hits carry `freshness="pending_index"` and a long file
 wait with `mb.processing.wait(receipt)` (below) instead of trusting the write response. And `mb.answer` returns
 normally with `status == "abstained"` when it has no answer, for example `reason == "deadline_exceeded"` after 20
 seconds on a slow local model: read `status` every time. A server you run gets more time with
-`MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS` ([API, what a search returns](../docs/api.md#what-a-search-returns-and-what-an-answer-can-be)).
+`MIRABASE_DEVELOPER_ANSWER_DEADLINE_MS` ([API, what a search returns](https://github.com/mirabase/mirabase/blob/main/docs/api.md#what-a-search-returns-and-what-an-answer-can-be)).
 
 `files.write` accepts seekable binary streams. It handles short reads and raises `EOFError` if the stream
 ends before its reported size.
@@ -345,6 +359,8 @@ chat-completions or messages response; pass `reply_text=lambda reply: ...` for a
 - **One Space.** Turns are stored in `space`, or in the Mirabase client's Space (the one it is pinned to, else
   your default Space), and context is read from that same Space. The wrapper reads and writes only the Space
   you select; give each end user a Space, and use scoped keys or memberships to enforce that one cannot read another's. `recall_spaces` reads from other Spaces instead, or from `"all"` the key can read.
+  An empty or whitespace-only `space` is refused with `invalid_space_id`: given to the wrapper, it raises; given to
+  one call, that call runs without memory and the error is reported.
 - **It never fails your model call.** Recall waits at most `recall_timeout` (3 seconds) before the model call goes ahead without context, and
   after three failed reads in a row, recall is skipped for 30 seconds. Turns are stored on worker threads; the interpreter
   waits for them at exit, and `openai.mirabase.flush()` waits earlier (`background=False` stores before

@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import math
 import os
 import random
 import re
@@ -529,14 +530,14 @@ class HttpClient:
             "Accept": "application/json" if operation["response_kind"] == "json" else "*/*",
             "User-Agent": USER_AGENT,
         }
+        # Neither source of caller headers can replace the key, whatever its case or surrounding whitespace.
         for name, value in headers.items():
-            if value is not None:
+            if value is not None and not _is_authorization(name):
                 _set_header(merged, name, str(value))
         if options is not None:
             for name, value in options.headers.items():
-                if name.strip().lower() == "authorization":
-                    continue
-                _set_header(merged, name, value)
+                if not _is_authorization(name):
+                    _set_header(merged, name, value)
         if operation["body_kind"] == "json":
             _set_header(merged, "Content-Type", "application/json")
         if operation["body_kind"] == "bytes":
@@ -682,6 +683,12 @@ class HttpClient:
                 count += 1
 
 
+def _is_authorization(name: str | bytes) -> bool:
+    # http.client also accepts a header name as bytes, which would otherwise slip past as a second Authorization field.
+    text = name.decode("latin-1") if isinstance(name, bytes) else name
+    return text.strip().lower() == "authorization"
+
+
 def _set_header(merged: dict[str, str], name: str, value: str) -> None:
     lower = name.strip().lower()
     for existing in [key for key in merged if key.strip().lower() == lower]:
@@ -776,15 +783,19 @@ class Paginator(Iterable[T]):
     def take(self, count: int) -> list[T]:
         """The first ``count`` items, fetching no more pages than that takes. A list method's own ``limit`` is
         the page size, not a total: this is how to ask for a total."""
-        return self.to_list(max(0, count))
+        if count is None:
+            raise TypeError("count must be a number, not None")
+        return self.to_list(count)
 
     def to_list(self, limit: int | None = None) -> list[T]:
-        """Everything, or the first ``limit`` items."""
+        """Everything, or the first ``limit`` items. ``NaN`` and limits below 1 return ``[]``; positive
+        fractional limits round down."""
         items: list[T] = []
-        if limit is not None and limit <= 0:
+        if limit is not None and not (limit >= 1):
             return items
+        cap = None if limit is None or limit == math.inf else math.floor(limit)
         for item in self:
             items.append(item)
-            if limit is not None and len(items) >= limit:
+            if cap is not None and len(items) >= cap:
                 break
         return items

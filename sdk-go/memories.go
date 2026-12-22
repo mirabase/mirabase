@@ -30,18 +30,22 @@ func (s *MemoriesService) List(params *MemoryListParams, opts ...RequestOption) 
 	if params != nil {
 		p = *params
 	}
+	space, spaceErr := s.c.spaceFilter(p.Space, p.AllSpaces)
 	query := map[string]string{
-		"limit": itoa(p.Limit), "space_id": s.c.spaceFilter(p.Space, p.AllSpaces), "scope": p.Scope,
+		"limit": itoa(p.Limit), "space_id": space, "scope": p.Scope,
 		"status": p.Status, "kind": p.Kind, "entry_id": p.EntryID, "q": p.Q,
 	}
 	return newPager(func(ctx context.Context, cursor string) (*Page[Memory], error) {
+		if spaceErr != nil {
+			return nil, spaceErr
+		}
 		return getPage[Memory](ctx, s.c.t, opMemoriesList, nil, query, cursor, opts)
 	})
 }
 
 // CreateMemoryParams describe a memory to add.
 type CreateMemoryParams struct {
-	// Scope is project, agent or account. A project memory goes in the client's Space unless SpaceID is set.
+	// Scope is project, agent or account. A project or agent memory goes in the client's Space unless SpaceID is set.
 	Scope   string `json:"scope"`
 	SpaceID string `json:"space_id,omitempty"`
 	// Kind is free text, such as preference, decision or fact.
@@ -52,7 +56,7 @@ type CreateMemoryParams struct {
 
 // Create adds a memory directly, without a conversation to distill it from.
 func (s *MemoriesService) Create(ctx context.Context, params CreateMemoryParams, opts ...RequestOption) (*Memory, error) {
-	if params.Scope == "project" && params.SpaceID == "" {
+	if (params.Scope == "project" || params.Scope == "agent") && params.SpaceID == "" {
 		id, err := s.c.spaceID(ctx, "")
 		if err != nil {
 			return nil, err

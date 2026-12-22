@@ -2,11 +2,13 @@
  * Which product an export came from, from its shape: the entry names of a folder or archive, and at most the first
  * 256 KiB of a file. Nothing is planned or sent; a wrong guess only means the reader refuses the file.
  */
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, type Dirent, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 import { isJsonLines, parseJsonLinesBytes, splitTopLevelArray } from "./files.js";
-import { entryBase, type Input, openArchive, openFolder } from "./inputs.js";
+import { entryBase, hiddenFolderOf, type Input, openArchive, openFolderSkippingHidden } from "./inputs.js";
 import { type Fields, isObject, type Source } from "./plan.js";
+import { isInHiddenFolder } from "./sources/generic.js";
 
 export interface Detection {
   readonly source: Source;
@@ -152,25 +154,91 @@ function classifyText(head: string): Detection | undefined {
   return undefined;
 }
 
-function classifyNames(names: readonly string[], read: (name: string) => Buffer | undefined, kind: "zip" | "dir"): Detection | undefined {
-  const bases = new Set(names.map(entryBase));
-  const set = new Set(names);
-  if (kind === "zip" && set.has("manifest.json") && names.some((name) => name.startsWith("documents/"))) return sure("hindsight", "Hindsight bank archive");
+const IGNORED_OS_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
+
+function isIgnoredForDetection(name: string): boolean {
+  const base = entryBase(name).toLowerCase();
+  return base.startsWith(".") || IGNORED_OS_FILES.has(base);
+}
+
+/**
+ * `hidden`: dot-folders the bundle passed over without listing them. An `.obsidian/` folder marks a vault only when no
+ * folder above it is hidden: `.trash/Old/.obsidian/` is a vault that was thrown away, not the one being imported.
+ */
+function classifyNames(names: readonly string[], hidden: readonly string[], read: (name: string) => Buffer | undefined, kind: "zip" | "dir"): Detection | undefined {
+  const outermostHidden = [...hidden, ...names.map(hiddenFolderOf).filter((folder) => folder !== undefined)];
+  if (outermostHidden.some((folder) => entryBase(folder) === ".obsidian")) return sure("markdown", "Obsidian vault");
+  const visible = names.filter((name) => !isInHiddenFolder(name));
+  const bases = new Set(visible.map(entryBase));
+  const set = new Set(visible);
+  if (kind === "zip" && set.has("manifest.json") && visible.some((name) => name.startsWith("documents/"))) return sure("hindsight", "Hindsight bank archive");
   if (set.has("manifest.json") && set.has("agent.json")) return sure("letta", "Letta agent backup");
+  // Before the Letta rule: a Claude Code project's memory folder holds a MEMORY.md too. Only the markers at the root of
+  // the folder count: a CLAUDE.md deeper down is just a file of a notes folder, and a `.claude` that holds only settings
+  // (Claude Code writes `.claude/settings.local.json` into any folder where a permission is approved) is not a project.
+  const isClaudeCodeMarker = (name: string) => name === "CLAUDE.md" || name === "CLAUDE.local.md" || name === ".claude/CLAUDE.md" || /^\.claude\/rules\/.*\.md$/iu.test(name);
+  if (kind === "dir" && names.some(isClaudeCodeMarker)) {
+    return sure("claude-code", "Claude Code project folder (only CLAUDE.md, rules and memory are read; name `markdown` to import every Markdown file)");
+  }
   if (bases.has("MEMORY.md") || bases.has("memory.md")) return sure("letta", "Letta memory folder");
   if (bases.has("textual_memory.json")) return sure("memos", "MemOS MemCube dump");
-  const conversations = names.find((name) => entryBase(name) === "conversations.json" || entryBase(name) === "conversations-000.json");
+  const conversations = visible.find((name) => entryBase(name) === "conversations.json" || entryBase(name) === "conversations-000.json");
   if (bases.has("export_manifest.json") || bases.has("chat.html") || bases.has("conversations-000.json")) return sure("chatgpt", "ChatGPT data export");
   if (conversations !== undefined) {
     const head = read(conversations)?.toString("utf8") ?? "";
     if (head.includes('"mapping"')) return sure("chatgpt", "ChatGPT data export");
     if (head.includes('"chat_messages"')) return sure("claude", "Claude data export");
   }
-  if (names.some((name) => /(?:^|\/)(?:projects|memories)\/[^/]+\.json$/u.test(name))) return sure("claude", "Claude data export");
-  const manifest = names.find((name) => entryBase(name) === "manifest.json");
-  if (manifest !== undefined && (set.has("memories.jsonl") || names.some((name) => entryBase(name) === "memories.jsonl"))) return sure("cognee", "Cognee memory export");
-  if (names.length > 0 && names.every((name) => /\.(?:md|txt)$/iu.test(name))) return guess("generic", "folder of Markdown and text files");
+  if (visible.some((name) => /(?:^|\/)(?:projects|memories)\/[^/]+\.json$/u.test(name))) return sure("claude", "Claude data export");
+  const manifest = visible.find((name) => entryBase(name) === "manifest.json");
+  if (manifest !== undefined && (set.has("memories.jsonl") || visible.some((name) => entryBase(name) === "memories.jsonl"))) return sure("cognee", "Cognee memory export");
+  const content = visible.filter((name) => !isIgnoredForDetection(name));
+  if (content.length > 0) {
+    let markdownFiles = 0;
+    let textFiles = 0;
+    for (const name of content) {
+      if (/\.md$/iu.test(name)) {
+        markdownFiles += 1;
+        textFiles += 1;
+      } else if (/\.txt$/iu.test(name)) {
+        textFiles += 1;
+      }
+    }
+    if (markdownFiles > 0 && textFiles === content.length) {
+      return guess("markdown", markdownFiles === content.length ? "Markdown folder" : "folder of Markdown and text files");
+    }
+    if (textFiles === content.length) return guess("generic", "folder of text files");
+    if (markdownFiles > 0 && markdownFiles * 2 > content.length) return guess("markdown", "Markdown folder");
+  }
   return undefined;
+}
+
+/**
+ * `.claude/CLAUDE.md` and the files below `.claude/rules/`, by name: a Claude Code project may have no other marker.
+ * Nothing else in `.claude/` is listed further. Links are passed over, as in the rest of the folder, and a folder that
+ * cannot be read holds nothing.
+ */
+function claudeFolderNames(root: string): string[] {
+  const names: string[] = [];
+  const entriesOf = (folder: string): Dirent[] => {
+    try {
+      return readdirSync(join(root, folder), { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  };
+  const walk = (folder: string) => {
+    for (const entry of entriesOf(folder)) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      if (entry.isDirectory()) walk(`${folder}/${entry.name}`);
+      else if (entry.isFile()) names.push(`${folder}/${entry.name}`);
+    }
+  };
+  for (const entry of entriesOf(".claude")) {
+    if (entry.name === "CLAUDE.md" && entry.isFile()) names.push(".claude/CLAUDE.md");
+    else if (entry.name === "rules" && entry.isDirectory()) walk(".claude/rules");
+  }
+  return names;
 }
 
 export function detectSource(input: Input, head?: Buffer): Detection | undefined {
@@ -179,14 +247,18 @@ export function detectSource(input: Input, head?: Buffer): Detection | undefined
     const bytes = head ?? readHead(input.path);
     const complete = bytes.length >= size;
     if (/\.txt$/iu.test(input.path)) return guess("chatgpt", "list of saved memories");
+    if (/\.md$/iu.test(input.path)) return guess("markdown", "Markdown file");
     const parsed = sample(input.path, bytes, complete);
     const found = parsed === undefined ? undefined : classify(parsed);
     return found ?? classifyText(new TextDecoder("utf-8").decode(bytes));
   }
-  const bundle = input.kind === "zip" ? openArchive(input.path) : openFolder(input.path);
+  // A folder's dot-folders are not read, except for the Claude Code files a `.claude/` at its root may hold.
+  const bundle = input.kind === "zip" ? openArchive(input.path) : openFolderSkippingHidden(input.path);
   try {
+    const hidden = bundle.hiddenFolders?.() ?? [];
     return classifyNames(
-      bundle.names(),
+      hidden.includes(".claude") ? [...bundle.names(), ...claudeFolderNames(input.path)] : bundle.names(),
+      hidden,
       (name) => {
         try {
           return input.kind === "dir" ? readHead(`${input.path}/${name}`) : bundle.read(name, 512 * 1024 * 1024).subarray(0, HEAD_BYTES);
@@ -207,6 +279,21 @@ export function detectAll(inputs: readonly Input[]): { detection: Detection } | 
   const unknown = found.find((entry) => entry.detection === undefined);
   if (unknown !== undefined) return { problem: `${unknown.input.path}: the format was not recognised.` };
   const sources = new Set(found.map((entry) => entry.detection?.source));
+  if (sources.size === 2 && sources.has("markdown") && sources.has("generic")) {
+    // Both read a folder of Markdown and text files the same way (only the source name in the state file differs, and
+    // each recognises the other's records), so a Markdown folder and a folder of text files go together. The markdown
+    // reader also reads a single .md file; the generic reader also reads rows files.
+    const bundles = (source: Source) => found.every((entry) => entry.detection?.source !== source || entry.input.kind !== "file");
+    const chosen: Source | undefined = bundles("generic") ? "markdown" : bundles("markdown") ? "generic" : undefined;
+    if (chosen !== undefined) {
+      const of = found.filter((entry) => entry.detection?.source === chosen).map((entry) => entry.detection as Detection);
+      const picked = of.find((detection) => detection.confidence === "sure") ?? (of[0] as Detection);
+      // Name what each input looked like, and which reader reads them all.
+      const whats = [...new Set(found.map((entry) => (entry.detection as Detection).what))];
+      const listed = whats.length > 2 ? `${whats.slice(0, -1).join(", ")} and ${whats.at(-1)}` : whats.join(" and ");
+      return { detection: { ...picked, what: `${listed}, read as ${chosen}` } };
+    }
+  }
   if (sources.size > 1) {
     return { problem: `The inputs come from different products (${found.map((entry) => `${entry.input.path}: ${entry.detection?.what ?? "?"}`).join("; ")}). Import them one source at a time.` };
   }

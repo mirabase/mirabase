@@ -1,12 +1,20 @@
 # @mirabase/mcp
 
-Connects agent hosts to the Mirabase MCP server: an interactive installer that edits the hosts' own config files and
-lets each host sign in with OAuth or use an API key, plus one-click install links and copy-paste configs for Claude
-Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness (`dsh`). No link or snippet contains a key: each names an environment variable that holds the agent's key (VS Code asks once and
-keeps it as a secret; Claude Desktop takes a placeholder you replace), so they can be published as they are. The
-files under `hosts/` and the documentation name it `AGENT_KEY`, so that a shell where the root key is loaded as
-`MIRABASE_API_KEY` does not hand that key to an agent. The installer and the functions below default to
-`MIRABASE_API_KEY`; pass `--key-env AGENT_KEY` (`keyEnv: "AGENT_KEY"` in code) to match.
+[Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/agents) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
+[Example: MCP setup and prompts](../../examples/mcp-setup/) · [Use case: coding agent memory](https://mirabase.io/use-cases/coding-agent-memory)
+
+[Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
+Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
+and extracted memories name the source they came from.
+
+This package connects your agent hosts to the Mirabase MCP server. `npx @mirabase/mcp install` finds the applications on
+your computer and lets each one sign in with OAuth or use an API key; there are also one-click install links and
+copy-paste configs for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop, DeepSeek Harness (`dsh`), Gemini
+CLI and goose. Once connected, an agent can save notes, files and memories in your Spaces and find them again in a later
+session, or from another application, with their source.
+
+**What you need.** An account on the [console](https://console.mirabase.io) (sign in with GitHub or a code sent to your
+email; the free plan needs no card), or [your own engine](https://mirabase.io/developers/self-hosting) and a key it issued.
 
 Status: `0.11.8`, released with the SDKs under the same version. Apache-2.0.
 
@@ -46,6 +54,7 @@ It then shows the plan, asks once before writing, and for Claude Code offers to 
 | Claude Desktop, claude.ai | a custom connector with the address (Customize, Connectors); the config file is not changed | `mcp-remote` in `claude_desktop_config.json`, with a placeholder to replace |
 | ChatGPT | a connector in developer mode, with the address and OAuth | not supported (it sends no key) |
 | DeepSeek Harness | not supported | the entry in `~/.dsh/cordis.patch.yml` |
+| Gemini CLI | `httpUrl` with `"oauth": { "enabled": true }`, or `/mcp auth mirabase` | `httpUrl` and an `Authorization` header with `$AGENT_KEY` |
 
 **Several agents.** With sign-in, each application signs in on its own and the console lists each connection under
 Connected agents, with its Spaces and permissions; revoking one leaves the others. With keys, give each agent its own
@@ -121,6 +130,12 @@ in the server's checkout): a self-hosted server has no OAuth sign-in, so every h
 One folder per host under [`hosts/`](hosts/), each with a short README. A test keeps the files in step with the code
 and sends each one's handshake to a stand-in MCP server.
 
+No link or snippet contains a key: each names an environment variable that holds the agent's key (VS Code asks once and
+keeps it as a secret; Claude Desktop takes a placeholder you replace), so they can be published as they are. The
+files under `hosts/` and the documentation name it `AGENT_KEY`, so that a shell where the root key is loaded as
+`MIRABASE_API_KEY` does not hand that key to an agent. The installer and the functions below default to
+`MIRABASE_API_KEY`; pass `--key-env AGENT_KEY` (`keyEnv: "AGENT_KEY"` in code) to match.
+
 | Host | Files | What you need | Checked against |
 | --- | --- | --- | --- |
 | [Claude Code](hosts/claude-code/) | `add.sh`, `.mcp.json` | Claude Code | code.claude.com/docs/en/mcp |
@@ -129,6 +144,8 @@ and sends each one's handshake to a stand-in MCP server.
 | [Windsurf](hosts/windsurf/) | `mcp_config.json` | Windsurf, started from a shell that has the key variable | Windsurf Cascade MCP documentation |
 | [VS Code](hosts/vscode/) | `install-link.txt`, `add.sh`, `mcp.json` | VS Code with MCP servers (agent mode) | VS Code MCP configuration reference |
 | [DeepSeek Harness](hosts/deepseek-harness/) (since 0.11.5) | `mirabase.cordis.yml` | DeepSeek Harness (`dsh`), started from a shell that has the key variable (or with it in `~/.dsh/.env`) | dsh's MCP client README and memory-server guide, plus `dsh --dump-config` and a headless session on the [tested dsh version](../../docs/mcp.md#deepseek-harness) |
+| [Gemini CLI](hosts/gemini-cli/) | `settings.json` | Gemini CLI, started from a shell that has the key variable | Gemini CLI MCP server and configuration documentation |
+| [goose](hosts/goose/) | `config.yaml` | goose, started from a shell that has the key variable | goose configuration documentation, and a session on goose 1.64.0 |
 | [Claude Desktop](hosts/claude-desktop/) | `claude_desktop_config.json` | Claude Desktop, and Node.js for `npx`, which downloads `mcp-remote` from npm on first start | the `mcp-remote` README (pinned to 0.16.6) |
 | Claude on the web ([claude.ai](https://claude.ai/customize/connectors)) | None: add a custom connector with the address; sign in on Mirabase Cloud, or use the key for a self-hosted server ([docs/mcp.md](../../docs/mcp.md#hosted-chat-apps)) | Mirabase Cloud, or a server on a public `https` address: the connector connects from Anthropic's servers | claude.com/docs/connectors/custom/add-unlisted (read, not yet tried end to end) |
 

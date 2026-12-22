@@ -4,7 +4,7 @@
  *
  * Without --apply it reads the export and prints what it would write: no network request is made and no key is
  * needed. With --apply it writes to the Mirabase account of MIRABASE_API_KEY. Import never contacts the other
- * product; `pull mem0` is a separate, read-only command.
+ * product; `pull mem0` is a separate, read-only command. `langmem` is accepted as another name for `langgraph`.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
@@ -15,6 +15,7 @@ import { plural, SETTINGS_REASONS, SOURCE_LABELS, skipLabel } from "./labels.js"
 import { planInputs } from "./load.js";
 import type { Plan, PlanItem, Source } from "./plan.js";
 import { pullMem0 } from "./pull/mem0.js";
+import { isMemoryFolder, MEMORY_FOLDER_NEEDS_NAME } from "./sources/claude-code.js";
 import {
   applyPlan,
   estimateRequests,
@@ -33,7 +34,12 @@ import {
 } from "./run.js";
 import { DestinationMismatchError, defaultStateFile, isStateFile, normaliseApi, StateLog } from "./state.js";
 
-const SOURCES: readonly Source[] = ["mem0", "zep", "graphiti", "letta", "hindsight", "chatgpt", "claude", "langgraph", "memos", "supermemory", "cognee", "generic"];
+const SOURCES: readonly Source[] = ["mem0", "zep", "graphiti", "letta", "hindsight", "chatgpt", "claude", "claude-code", "langgraph", "memos", "supermemory", "cognee", "markdown", "generic"];
+/** Names readers answer to besides their source name. */
+const SOURCE_ALIASES: Readonly<Record<string, Source>> = { langmem: "langgraph", obsidian: "markdown" };
+const SOURCE_LIST = SOURCES.map((source) =>
+  source === "langgraph" ? "langgraph (or langmem)" : source === "markdown" ? "markdown (or obsidian)" : source,
+).join(", ");
 const DEFAULT_API = "https://api.mirabase.io";
 /** Mirabase Cloud's free plan: write requests a minute and writes a month. */
 const FREE_WRITES_PER_MINUTE = 60;
@@ -50,11 +56,11 @@ const USAGE = `Usage:
   mirabase-migrate [<source>] <path>... [--apply | --dry-run] [--yes]
       [--space <id> | --space-per-user] [--space-prefix <p>] [--owner <id>] [--name <id>]
       [--state <file>] [--api-url <url>] [--no-redact-secrets] [--no-provenance] [--no-verify]
-      [--include-history] [--facts] [--bank <id>] [--owner-from-tag <prefix>] [--show <n>] [--json] [--version]
+      [--include-history] [--facts] [--bank <id>] [--owner-from-tag <prefix>] [--show <n>] [--json] [-v | --version]
   ${PULL_USAGE}
   ${UNDO_USAGE}
 
-Sources: ${SOURCES.join(", ")}. Leave the source out and it is detected from the files.
+Sources: ${SOURCE_LIST}. Leave the source out and it is detected from the files.
 Paths are JSON or JSON Lines files, folders and ZIP archives, as each source's export writes them.
 
 Without --apply nothing is sent anywhere and no key is needed; the plan is printed. --dry-run never writes, whatever
@@ -81,6 +87,7 @@ const SWITCHES = new Set([
   "--help",
   "-h",
   "--version",
+  "-v",
 ]);
 
 class UsageError extends Error {}
@@ -111,6 +118,20 @@ function parse(args: readonly string[]) {
     else positional.push(arg);
   }
   return { positional, values, switches };
+}
+
+/** Refuse every known flag the command does not read, instead of accepting and silently ignoring it. */
+function refuseUnusedFlags(parsed: ReturnType<typeof parse>, command: string, allowedValues: readonly string[], allowedSwitches: readonly string[]): void {
+  const values = new Set(allowedValues);
+  const switches = new Set(allowedSwitches);
+  for (const flag of parsed.values.keys()) {
+    if (!values.has(flag)) throw new UsageError(`${flag} does not apply to ${command}.`);
+  }
+  for (const flag of parsed.switches) {
+    if (switches.has(flag)) continue;
+    if (flag === "--yes" && command === "undo") throw new UsageError("--yes does not apply to undo; use --apply.");
+    throw new UsageError(`${flag} does not apply to ${command}.`);
+  }
 }
 
 function version(): string {
@@ -283,11 +304,13 @@ function apiOf(values: Map<string, string>): string {
 }
 
 async function pullCommand(args: readonly string[]): Promise<number> {
-  const { positional, values, switches } = parse(args);
+  const parsed = parse(args);
+  const { positional, values, switches } = parsed;
   if (switches.has("--help") || switches.has("-h")) {
     console.log(PULL_HELP);
     return 0;
   }
+  refuseUnusedFlags(parsed, "pull", ["--out", "--source-url"], ["--help", "-h"]);
   if (positional[0] !== "mem0" || positional.length !== 1) throw new UsageError(`Usage: ${PULL_USAGE}`);
   const out = values.get("--out");
   if (out === undefined) throw new UsageError("Name the file to save to: --out <file.jsonl>.");
@@ -298,11 +321,13 @@ async function pullCommand(args: readonly string[]): Promise<number> {
 }
 
 async function undoCommand(args: readonly string[]): Promise<number> {
-  const { positional, values, switches } = parse(args);
+  const parsed = parse(args);
+  const { positional, values, switches } = parsed;
   if (switches.has("--help") || switches.has("-h")) {
     console.log(UNDO_HELP);
     return 0;
   }
+  refuseUnusedFlags(parsed, "undo", ["--state", "--api-url"], ["--apply", "--json", "--help", "-h"]);
   if (positional.length > 0) throw new UsageError(`Usage: ${UNDO_USAGE}`);
   const file = values.get("--state");
   if (file === undefined) throw new UsageError("Name the state file of the import to undo: --state <file>.");
@@ -341,7 +366,7 @@ function plan(source: Source, inputs: readonly Input[], options: Parameters<type
   try {
     return planInputs(source, inputs, options);
   } catch (error) {
-    if (!named || !(error instanceof Error)) throw error;
+    if (!named || source === "claude-code" || !(error instanceof Error) || error.message.includes("--owner <group_id>")) throw error;
     for (const input of inputs) {
       let other: ReturnType<typeof detectSource>;
       try {
@@ -350,7 +375,9 @@ function plan(source: Source, inputs: readonly Input[], options: Parameters<type
         other = undefined;
       }
       if (other !== undefined && other.confidence === "sure" && other.source !== source) {
-        throw new Error(`${error.message}\nThis looks like a ${other.what} export. Try: mirabase-migrate ${other.source} ${input.path}`);
+        const article = /^[aeiou]/iu.test(other.what) ? "an" : "a";
+        const phrase = /(?:vault|folder|archive|export|file|backup|dump|\))$/iu.test(other.what) ? other.what : `${other.what} export`;
+        throw new Error(`${error.message}\nThis looks like ${article} ${phrase}. Try: mirabase-migrate ${other.source} ${input.path}`);
       }
     }
     throw error;
@@ -358,6 +385,11 @@ function plan(source: Source, inputs: readonly Input[], options: Parameters<type
 }
 
 async function main(args: readonly string[]): Promise<number> {
+  // A --version or -v right after a value flag is that flag's missing value, not a request for the version.
+  if (args.some((arg, index) => (arg === "--version" || arg === "-v") && !VALUE_FLAGS.has(args[index - 1] ?? ""))) {
+    console.log(`mirabase-migrate ${version()}`);
+    return 0;
+  }
   if (args[0] === "pull") return pullCommand(args.slice(1));
   if (args[0] === "undo") return undoCommand(args.slice(1));
   if (args[0] === "help") {
@@ -376,20 +408,19 @@ async function main(args: readonly string[]): Promise<number> {
     throw new UsageError("Usage: mirabase-migrate help [pull|undo]");
   }
   const { positional, values, switches } = parse(args);
-  if (switches.has("--version")) {
-    console.log(version());
-    return 0;
-  }
   if (switches.has("--help") || switches.has("-h") || args.length === 0) {
     console.log(USAGE);
     return 0;
   }
+  if (values.has("--out") || values.has("--source-url")) throw new UsageError("--out and --source-url apply to `pull mem0`, not an import.");
+  if (values.has("--space-prefix") && !switches.has("--space-per-user")) throw new UsageError("--space-prefix applies with --space-per-user only.");
   const first = positional[0];
-  const named = first !== undefined && SOURCES.includes(first as Source);
+  const alias = first !== undefined && Object.hasOwn(SOURCE_ALIASES, first) ? SOURCE_ALIASES[first] : undefined;
+  const named = first !== undefined && (SOURCES.includes(first as Source) || alias !== undefined);
   const paths = named ? positional.slice(1) : positional;
   if (paths.length === 0) throw new UsageError(named ? "Name at least one export file." : `Name the export to import. ${USAGE.split("\n", 1)[0] ?? ""}`);
   if (!named && first !== undefined && !existsSync(first) && !/[*?/\\.]/u.test(first)) {
-    throw new UsageError(`Unknown source: ${first}. Name the source first (${SOURCES.join(", ")}), or name the export and let its format be detected.`);
+    throw new UsageError(`Unknown source: ${first}. Name the source first (${SOURCE_LIST}), or name the export and let its format be detected.`);
   }
   // A glob such as *.json also matches the import's own log, which sits next to the export: it is passed over.
   const inputs = expandInputs(paths).filter((input) => {
@@ -400,17 +431,18 @@ async function main(args: readonly string[]): Promise<number> {
   if (inputs.length === 0) throw new UsageError("Name the export to import: the paths name only import logs.");
   let source: Source;
   let detected: string | undefined;
-  if (named) source = first as Source;
+  if (named) source = alias ?? (first as Source);
   else {
     const found = detectAll(inputs);
     if ("problem" in found) {
-      throw new UsageError(`${found.problem} Name the source first (${SOURCES.join(", ")}), or convert the data to the generic format (see the README).`);
+      throw new UsageError(`${found.problem} Name the source first (${SOURCE_LIST}), or convert the data to the generic format (see the README).`);
     }
     source = found.detection.source;
     detected = found.detection.what;
   }
   if (source !== "hindsight" && (switches.has("--facts") || values.has("--bank") || values.has("--owner-from-tag"))) throw new UsageError("--facts, --bank and --owner-from-tag apply to hindsight only.");
-  if (source !== "letta" && values.has("--name")) throw new UsageError("--name applies to letta only.");
+  if (source !== "letta" && source !== "claude-code" && values.has("--name")) throw new UsageError("--name applies to letta and claude-code only.");
+  if (source === "claude-code" && !values.has("--name") && inputs.every((input) => input.kind === "dir" && isMemoryFolder(input.path))) throw new UsageError(MEMORY_FOLDER_NEEDS_NAME);
   if (!["zep", "graphiti", "cognee"].includes(source) && switches.has("--include-history")) throw new UsageError("--include-history applies to zep, graphiti and cognee only.");
   if (switches.has("--apply") && switches.has("--dry-run")) throw new UsageError("Choose --apply or --dry-run, not both.");
   const show = values.has("--show") ? Number(values.get("--show")) : 0;
@@ -425,6 +457,7 @@ async function main(args: readonly string[]): Promise<number> {
       ownerFromTag: values.get("--owner-from-tag"),
       includeHistory: switches.has("--include-history"),
       agentName: values.get("--name"),
+      owner: values.get("--owner"),
     },
     named,
   );
