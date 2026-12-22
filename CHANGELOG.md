@@ -55,6 +55,10 @@ Template for each release. Keep the headings in this order and leave out the emp
     from an unset environment variable; that gives the unpinned client `WithSpace("")` used to give. Call
     `Client.Space` only with an id. Python: omit `space` instead of passing `""`. TypeScript wrappers: omit `space`
     instead of passing `""`.
+- API document: the plan ids on the billing price sheet (`plans[].id` in `GET /v2/billing/prices` and
+  `GET /v2/billing/balance`, Mirabase Cloud only) are now `pro`, `growth` and `business` instead of `starter`, `builder`
+  and `scale`. Code that compares these ids needs the new values; the field is still a string. Paid plans had not opened
+  when the ids changed, so no account was on an old one.
 
 ### Added
 
@@ -64,6 +68,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   graph. A facts file saved as `<group_id>.json` files its facts under that group (they name none), or `--owner
   <group_id>` does; message episodes become one conversation per group.
 - Dify plugin scaffold with credential validation, file search and cited answers. Search and Answer prompt for a Space ID when the key has no default Space ([guide](docs/integrations/dify.md)).
+- Docs: a guide for Strands Agents: connect over MCP with Strands' own client, cite file versions, and have a reviewer approve the agent's changes to files it did not create ([guide](docs/integrations/strands.md)).
 - TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `FileWriteParams.Message` and `BaseVersionID` are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` (only when set), as in TypeScript and Python, and `FileWrite` has the reply's `BaseVersionID` and `StaleBase`. A file over `MaxPutBytes` with either one is refused with `upload_unsupported_option` before anything is sent, by `Files.Write` and `Files.Upload`, because the multipart completion cannot carry them.
 - Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
@@ -144,6 +149,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   its token count. The setup guide shows how a new client can check that version with read-only access to the demo
   Space, from the Compose starter and from the all-in-one image.
 - Console: the agent prompts run the installer of 0.11.8, `npx -y @mirabase/mcp@0.11.8 install` (it was 0.11.7).
+- The one-machine Compose stack runs Qdrant 1.20.4 (was 1.20.3) and SeaweedFS 4.58 (was 4.57), and a newer build of the
+  PostgreSQL 17 image. The Compose files and the Helm chart download the embedding model with curl 8.24.0, and the chart
+  uses the same llama.cpp image as `compose.quickstart.yml` again.
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
   version on Docker Hub.
@@ -156,11 +164,16 @@ Template for each release. Keep the headings in this order and leave out the emp
   console `mirabase web` serves sends its own that way.
 - Console, on a phone: a page's button (Refresh, New key, New Space) is on the title's row when it fits there. It took a
   row of its own under the description.
+- API document: `packs` on the billing price sheet is no longer deprecated. It lists the one-time top-ups on sale, and
+  is empty on a deployment that sells none.
 
 ### Fixed
 
 - A file deleted right after it was written no longer leaves a failed `index` job. The job, claimed before the delete, found
   the text already cleared, was tried three times and ended as failed, which counted as a processing failure.
+- API document, `/llms.txt`, and the README files and comments of the SDKs: they said that reads go on for an account
+  with no tokens left or blocked by a debt (Mirabase Cloud only). Searches and context requests get 402
+  `balance_insufficient` as well; what goes on is listing, reading, downloading, exporting and deleting stored data.
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
@@ -249,6 +262,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   numbers instead of panicking on slice allocation, and sends the refreshed `required_headers` when re-signing an
   expired part URL after HTTP 403.
 - The battle.training MCP example reads current ratings in `--live` mode and skips the write when a rating is missing.
+- LlamaIndex and CrewAI tools: a call with an unknown argument (for example `folder` instead of `path`) now fails
+  with an error naming the argument and sends no request, instead of silently ignoring it (#441).
 - TypeScript SDK: a per-request `headers` option can no longer replace `Authorization`; the base URL refuses
   `[::ffff:0.0.0.0]` and a bare trailing `?` or `#`.
 - Go SDK: a base URL that ends in a bare `#` is refused, like other fragments; before, it was accepted.
