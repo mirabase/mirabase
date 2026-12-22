@@ -4,7 +4,7 @@ Unless a step names an example's directory, run the commands on this page from t
 
 ## Before you start
 
-Every example needs a running engine and its address and key in your shell. The [starter](../docs/self-hosting.md#starter) is the quickest:
+Except for the [offline examples](#offline-examples), each example needs a running engine and its address and key in your shell. The [starter](../docs/self-hosting.md#starter) is the quickest:
 
 ```bash
 docker compose -f compose.quickstart.yml up -d --wait
@@ -26,6 +26,15 @@ project's `.env`, and pass the same `-p <name>` to every `docker compose` comman
 | `quickstart.mjs` | Write, conditional edit, revert and search with the TypeScript SDK (`npm install --prefix examples --no-save --no-package-lock @mirabase/sdk`, then `node examples/quickstart.mjs`; without that package it uses the SDK built from this checkout) |
 | `quickstart.py` | The same with the Python SDK (`python3 -m venv .venv && . .venv/bin/activate && pip install mirabase && python3 examples/quickstart.py`; Debian, Ubuntu and Homebrew Python refuse `pip install` outside a virtual environment, PEP 668) |
 | `mcp.json` | An MCP client configuration for the starter (`http://127.0.0.1:4010`; use `4379` for the source stack). It reads the agent's own key from `AGENT_KEY`, never the root key: `./scripts/self-host.sh agent --starter` issues one ([MCP](../docs/mcp.md#give-the-agent-its-own-key)) |
+
+## Offline examples
+
+These need no engine, key or network call:
+
+| Example | Stack | Shows | One command |
+| --- | --- | --- | --- |
+| [session-handoff](session-handoff/) | Python 3.11+ | Check an agent’s decision, citation and edit against recorded reads after a handoff | `python3 examples/session-handoff/scorer.py` |
+| [timneh-preview](timneh-preview/) | Node | One Timneh note sentence as a first `mira.files.write`: cancel builds no request, and a changed or inactive entry is skipped | `node examples/timneh-preview/preview.mjs` |
 
 ## Projects
 
@@ -79,3 +88,11 @@ not. With a real model, put its variables in `.env.dev` instead (see [Configurat
 
 Ports: the examples use 3413 (chat app), 3414 (its e2e run), 3415 (memory bot over HTTP) and 4414 (stub model).
 To run `pnpm dev:stack` beside another stack, set the ports named at the top of `scripts/dev/stack.sh`.
+
+## Walkthroughs
+
+Step-by-step recipes that connect an agent to more than one MCP server.
+
+| Walkthrough | Stack | Shows |
+| --- | --- | --- |
+| [grape-handoff](grape-handoff/) | MCP (stdio and HTTP), Grape, Codex CLI | One client asks Grape for a local code excerpt and Mirabase for a versioned decision, then compares the two answers |

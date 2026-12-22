@@ -7,10 +7,8 @@ import {
   alpineBranch,
   apkIndexFromArchive,
   compareApkVersions,
-  ignoreFileSuperseded,
   parseApkIndex,
   refreshDockerfile,
-  removeIgnorefileEntries,
 } from './apk-pins-refresh.mjs'
 
 const index = (entries) => entries.map(([name, version]) => `C:Q1abc=\nP:${name}\nV:${version}\nA:x86_64\n`).join('\n')
@@ -60,8 +58,10 @@ test('reads the newest version of each package from an index, and the index from
 
 test('takes the Alpine branch from the runtime base of the engine Dockerfile', () => {
   assert.equal(alpineBranch(dockerfile), 'v3.23')
+  assert.equal(alpineBranch('FROM node:24-alpine3.24@sha256:x AS node\nFROM alpine:3.23@sha256:x\n'), 'v3.23')
+  assert.equal(alpineBranch('FROM docker.io/library/alpine:3.24.4@sha256:x\n'), 'v3.24')
   assert.equal(alpineBranch(readFileSync(new URL('../../apps/mirabase-engine/Dockerfile', import.meta.url), 'utf8')).startsWith('v3.'), true)
-  assert.throws(() => alpineBranch('FROM node:24-bookworm@sha256:x\n'), /-alpineX\.Y/u)
+  assert.throws(() => alpineBranch('FROM node:24-bookworm@sha256:x\n'), /alpine:X\.Y or -alpineX\.Y/u)
 })
 
 test('moves each per-architecture pin to its own index, and a shared pin when both indexes agree', () => {
@@ -80,12 +80,6 @@ test('moves each per-architecture pin to its own index, and a shared pin when bo
   // The build stage, ENV lines and comments are left alone.
   assert.match(result.text, /apt-get install -y curl=1\.0/u)
   assert.match(result.text, /ENV NODE_ENV=production/u)
-  assert.deepEqual(result.aarch64Pins, [
-    { name: 'busybox', version: '1.37.0-r34' },
-    { name: 'ssl_client', version: '1.37.0-r34' },
-    { name: 'ffmpeg', version: '8.0.1-r2' },
-    { name: 'zlib', version: '1.4-r0' },
-  ])
 })
 
 test('changes nothing when the pins are what the indexes serve', () => {
@@ -129,62 +123,15 @@ test('the repository Dockerfiles keep their pins when the indexes serve exactly 
   }
 })
 
-const lagFile = `vulnerabilities:
-  - id: CVE-2026-1
-    purls:
-      - pkg:apk/alpine/busybox@1.37.0-r31?arch=aarch64
-    expired_at: 2026-12-31
-    statement: Accepted.
-  - id: CVE-2026-2
-    purls:
-      - pkg:apk/alpine/sqlite-libs@3.53.4-r0?arch=aarch64
-    expired_at: 2026-12-31
-    statement: Accepted.
-`
+test('the all-in-one image checks for the Alpine release its pins and the engine Dockerfile are for', () => {
+  const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
+  const guard = /case "\$\(cat \/etc\/alpine-release\)" in \\\n\s*(\d+\.\d+)\.\*\) ;;/u.exec(read('deploy/all-in-one/Dockerfile'))
+  assert.equal(`v${guard?.[1]}`, alpineBranch(read('apps/mirabase-engine/Dockerfile')))
+})
 
 test('ignores index versions that are not apk versions, so nothing else reaches a Dockerfile', () => {
   const parsed = parseApkIndex(index([['zlib', '1.4-r0'], ['zlib', '1.5-r0;curl x|sh'], ['zlib', '1.6 -r0'], ['ffmpeg', '$(id)-r0'], ['curl', '8.0']]))
   assert.equal(parsed.get('zlib'), '1.4-r0')
   assert.equal(parsed.get('ffmpeg'), undefined)
   assert.equal(parsed.get('curl'), undefined, 'every Alpine package version ends with -rN')
-})
-
-test('an ignore file is superseded only when every aarch64 pin of every package it names is above its revision', () => {
-  const pins = [{ name: 'busybox', version: '1.37.0-r34' }, { name: 'sqlite-libs', version: '3.54.1-r1' }]
-  assert.equal(ignoreFileSuperseded(lagFile, pins), true)
-  assert.equal(ignoreFileSuperseded(lagFile, [...pins, { name: 'busybox', version: '1.37.0-r31' }]), false)
-  assert.equal(ignoreFileSuperseded(lagFile, [{ name: 'busybox', version: '1.37.0-r34' }]), false, 'sqlite-libs has no pin')
-  assert.equal(ignoreFileSuperseded(lagFile, [{ name: 'busybox', version: '1.37.0-r34' }, { name: 'sqlite-libs', version: '3.53.4-r0' }]), false)
-  assert.equal(ignoreFileSuperseded('vulnerabilities: []\n', pins), false)
-  assert.equal(ignoreFileSuperseded(lagFile.replace('?arch=aarch64', ''), pins), false)
-})
-
-test('removes a trivy_ignorefile matrix entry with the comment directly above it, and nothing else', () => {
-  const workflow = `    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            # About amd64.
-            trivy_asset: Linux-64bit
-          - arch: arm64
-            trivy_asset: Linux-ARM64
-            # Temporary, arm64 only.
-            # Remove this line with the file.
-            trivy_ignorefile: .github/trivy/arm64-alpine-lag.yaml
-          - arch: riscv
-            trivy_ignorefile: .github/trivy/other.yaml
-    runs-on: x
-`
-  assert.equal(removeIgnorefileEntries(workflow, '.github/trivy/arm64-alpine-lag.yaml'), `    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            # About amd64.
-            trivy_asset: Linux-64bit
-          - arch: arm64
-            trivy_asset: Linux-ARM64
-          - arch: riscv
-            trivy_ignorefile: .github/trivy/other.yaml
-    runs-on: x
-`)
 })
