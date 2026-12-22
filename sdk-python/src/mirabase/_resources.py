@@ -13,7 +13,8 @@ from ._http import Paginator, RequestOptions
 from ._memory_graph import memory_graph
 from ._resource import ClientContext, Resource, lazy, one_space
 
-# An Entry by id, or by the path of its file: ``{"path": "/a.md"}``.
+# An Entry by id, or by the path of its file: ``{"path": "/a.md"}``, with ``space`` (or ``space_id``) for a Space other
+# than the client's.
 EntryRef = str | Mapping[str, str]
 
 
@@ -73,9 +74,8 @@ class _ByEntry(Resource):
     def _entry_id(self, entry: EntryRef, options: RequestOptions | None = None) -> str:
         if isinstance(entry, str):
             return entry
-        response = self._ops.files_head(
-            space_id=self._space(entry.get("space")), path=entry["path"], options=options
-        )
+        space = self._space(one_space(entry.get("space"), entry.get("space_id")))
+        response = self._ops.files_head(space_id=space, path=entry["path"], options=options)
         return response.headers.get("Mirabase-Entry-Id", "")
 
 
@@ -181,12 +181,24 @@ class Entries(_ByEntry):
         view: types.ContentView,
         version: str | None = None,
         as_of: str | datetime | None = None,
+        offset: int | None = None,
+        max_chars: int | None = None,
         options: RequestOptions | None = None,
     ) -> types.EntryContent:
         """The same extracted views as ``mb.files.view``, by id. ``as_of`` (an RFC 3339 time, however old) reads
-        the version the Entry had at that moment; not with ``version``."""
+        the version the Entry had at that moment; not with ``version``.
+
+        With ``view="text"``, ``offset`` and ``max_chars`` read a window of a long text (other views answer 422).
+        A window that does not reach the end has ``content_window.truncated`` and a ``content_window.next_offset``.
+        ``max_chars`` is 1 to 100,000, and 16,000 when only ``offset`` is given."""
         response = self._ops.entries_content(
-            entry_id=self._entry_id(entry, options), view=view, version=version, as_of=as_of, options=options
+            entry_id=self._entry_id(entry, options),
+            view=view,
+            version=version,
+            as_of=as_of,
+            offset=offset,
+            max_chars=max_chars,
+            options=options,
         )
         return json.loads(response.read())
 

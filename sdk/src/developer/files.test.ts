@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { apiError, FakeDeveloperServer, sha256Base64 } from "../../test-support/fake-developer-server.js";
-import { MAX_PUT_BYTES, Mirabase, MirabaseError } from "./index.js";
+import { type ContentView, MAX_PUT_BYTES, Mirabase, MirabaseConfigError, MirabaseError } from "./index.js";
 
 const FILES = "/v2/spaces/spc_default/files";
 const UPLOADS = "/v2/spaces/spc_default/uploads";
@@ -45,6 +45,25 @@ describe("files", () => {
     expect(server.to("PATCH", FILES)[0]?.query.get("session_id")).toBe("sess-2");
   });
 
+  test("write and edit carry the message and base version as query parameters, only when given", async () => {
+    const receipt = { json: { entry: { id: "e1" }, version_id: "ver_1", version_created: true } };
+    server.route("PUT", FILES, receipt).route("PATCH", FILES, receipt);
+    await mb.files.write("/a.md", "a", { message: "why", baseVersionId: "ver_0" });
+    await mb.files.write("/a.md", "a", { message: "" });
+    await mb.files.write("/a.md", "a");
+    await mb.files.edit("/a.md", { old_text: "a", new_text: "b" }, { message: "fix" });
+    await mb.files.edit("/a.md", { old_text: "b", new_text: "c" });
+    expect(
+      server.to("PUT", FILES).map((request) => [request.query.get("message"), request.query.get("base_version_id")]),
+    ).toEqual([
+      ["why", "ver_0"],
+      ["", null],
+      [null, null],
+    ]);
+    expect(server.to("PATCH", FILES).map((request) => request.query.get("message"))).toEqual(["fix", null]);
+    expect(server.to("PATCH", FILES).every((request) => !request.query.has("base_version_id"))).toBe(true);
+  });
+
   test("write carries occurredAt, metadata and memoryExclude in the query, and only when given", async () => {
     server.route("PUT", FILES, { json: { entry: { id: "e1" }, version_id: "ver_1", version_created: true } });
     await mb.files.write("/clip.md", "a", {
@@ -66,6 +85,45 @@ describe("files", () => {
     const bytes = await mb.files.readRange("/big.bin", { start: 100, end: 110 });
     expect(new TextDecoder().decode(bytes)).toBe("0123456789");
     expect(server.to("GET", FILES)[0]?.headers["range"]).toBe("bytes=100-109");
+  });
+
+  test("read asks for a window of the text only when offset or maxChars is given", async () => {
+    const window = { offset: 16000, returned_chars: 10, total_chars: 40000, truncated: true, next_offset: 16010 };
+    server.route("GET", FILES, {
+      json: { entry_id: "ent_1", version_id: "ver_1", view: "text", text: "0123456789", content_window: window },
+    });
+    const content = await mb.files.read("/talk.md", { view: "text", offset: 16000, maxChars: 10 });
+    expect(content.content_window).toEqual(window);
+    await mb.files.read("/talk.md", { view: "text", branch: "draft", offset: 5 });
+    await mb.files.read("/talk.md", { view: "text" });
+    const [windowed, onBranch, plain] = server.to("GET", FILES);
+    expect(windowed?.query.get("offset")).toBe("16000");
+    expect(windowed?.query.get("max_chars")).toBe("10");
+    expect(onBranch?.query.get("branch")).toBe("draft");
+    expect(onBranch?.query.get("offset")).toBe("5");
+    expect(onBranch?.query.has("max_chars")).toBe(false);
+    expect(plain?.query.has("offset")).toBe(false);
+    expect(plain?.query.has("max_chars")).toBe(false);
+  });
+
+  test("offset and maxChars are typed on the text view only", () => {
+    // Never called: `pnpm --filter @mirabase/sdk typecheck` fails if a window is accepted on another view.
+    const otherViews = () => {
+      // @ts-expect-error the table view answers 422 to a window
+      void mb.files.read("/t.csv", { view: "table", offset: 0 });
+      // @ts-expect-error the recognized view answers 422 to a window
+      void mb.entries.content("ent_1", { view: "recognized", maxChars: 10 });
+    };
+    expect(typeof otherViews).toBe("function");
+  });
+
+  test("a view held in a variable still typechecks, as it did before the window options", () => {
+    // Never called: `pnpm --filter @mirabase/sdk typecheck` fails if a `ContentView` variable stops matching.
+    const anyView = (view: ContentView) => {
+      void mb.files.read("/notes/a.md", { view });
+      void mb.entries.content("ent_1", { view });
+    };
+    expect(typeof anyView).toBe("function");
   });
 
   test("versions and revert work by path", async () => {
@@ -212,6 +270,13 @@ describe("large files", () => {
     }
   }
 
+  test("a large write refuses message or baseVersionId before anything is sent", async () => {
+    await expect(mb.files.write("/big.bin", content, { message: "why" })).rejects.toBeInstanceOf(MirabaseConfigError);
+    await expect(mb.files.write("/big.bin", content, { baseVersionId: "ver_0" })).rejects.toBeInstanceOf(MirabaseConfigError);
+    expect(server.to("POST", UPLOADS)).toEqual([]);
+    expect(server.to("PUT", FILES)).toEqual([]);
+  });
+
   test("a large write carries its session id on the completion", async () => {
     stubUpload();
     await mb.files.write("/big.bin", content, { contentType: "application/zip", sessionId: "sess-big" });
@@ -330,6 +395,31 @@ describe("changes.watch", () => {
     expect(requests[0]?.query.get("wait")).toBe("30");
     expect(requests[1]?.query.get("cursor")).toBe("c1");
     expect(requests[2]?.query.get("cursor")).toBe("c2");
+    await stream.return?.();
+  });
+
+  test("list sends only the filters it is given", async () => {
+    server.queue("GET", CHANGES, page("c1")).route("GET", CHANGES, page("c2"));
+    await mb.changes.list({ actorId: "me", sessionId: "ses_1" });
+    await mb.changes.list();
+    const [filtered, plain] = server.to("GET", CHANGES);
+    expect(filtered?.query.get("actor_id")).toBe("me");
+    expect(filtered?.query.get("session_id")).toBe("ses_1");
+    expect(filtered?.query.has("exclude_actor")).toBe(false);
+    expect(filtered?.query.has("connection_id")).toBe(false);
+    expect(plain?.query.has("actor_id")).toBe(false);
+    expect(plain?.query.has("session_id")).toBe(false);
+  });
+
+  test("watch carries the filters on every poll", async () => {
+    server.queue("GET", CHANGES, page("c1", 1)).queue("GET", CHANGES, page("c2", 2));
+    const stream = mb.changes.watch({ excludeActor: "me", connectionId: "con_1" });
+    await expect(take(stream, 2)).resolves.toEqual([1, 2]);
+    for (const request of server.to("GET", CHANGES)) {
+      expect(request.query.get("exclude_actor")).toBe("me");
+      expect(request.query.get("connection_id")).toBe("con_1");
+      expect(request.query.has("actor_id")).toBe(false);
+    }
     await stream.return?.();
   });
 
