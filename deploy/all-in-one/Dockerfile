@@ -41,6 +41,7 @@ RUN case "$(cat /etc/alpine-release)" in \
 # - cups-libs 2.4.21-r0 (CVE-2026-107655, -107885, -118978), a LibreOffice dependency.
 # They are pinned per architecture because Alpine's builders do not publish a revision for every architecture on the
 # same day; both architectures now have these revisions. An unknown architecture fails the build.
+# apk-tools 3 can leave the package index in /var/cache/apk in spite of --no-cache; it is removed in the same layer.
 RUN case "$(apk --print-arch)" in \
       x86_64) apk add --no-cache sqlite-libs=3.54.1-r1 busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 \
         ssl_client=1.37.0-r35 cups-libs=2.4.21-r0 ;; \
@@ -54,7 +55,8 @@ RUN case "$(apk --print-arch)" in \
       postgresql17-contrib=17.12-r0 \
       su-exec=0.3-r0 \
       ollama=0.17.7-r1 \
-      curl=8.23.0-r0
+      curl=8.23.0-r0 \
+    && rm -rf /var/cache/apk/*
 
 COPY deploy/all-in-one/start.sh deploy/all-in-one/notice.sh deploy/all-in-one/embeddings.sh \
      deploy/all-in-one/mcp-stdio-bridge.mjs deploy/quickstart/initdb/01-roles.sh deploy/embeddings/fetch-model.sh \

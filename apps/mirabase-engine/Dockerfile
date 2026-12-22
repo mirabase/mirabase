@@ -192,6 +192,8 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # libssl/libcrypto edge, so the APK openssl packages do not replace Node's TLS implementation.
 # apk.log records the wall clock of the install. It is not runtime state, and retaining it makes two
 # otherwise byte-identical release builds produce different layer digests.
+# apk-tools 3 can leave the package index in /var/cache/apk in spite of --no-cache; it goes for the same reasons, and the
+# release scan takes checksums in it for tokens.
 # scripts/quality/dockerfile-pins.mjs fails when one of these packages has no exact revision.
 RUN case "$(apk --print-arch)" in \
       x86_64) apk add --no-cache busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 ;; \
@@ -214,7 +216,7 @@ RUN case "$(apk --print-arch)" in \
       libreoffice-calc=25.8.7.3-r0 \
       libreoffice-impress=25.8.7.3-r0 \
       font-noto-cjk=0_git20220127-r1 \
-    && rm -f /var/log/apk.log
+    && rm -rf /var/log/apk.log /var/cache/apk/*
 
 # `NODE_ENV=production` is also the engine's production mode marker: when Qdrant is selected, the key and both
 # collection names must be configured explicitly (`search-projection/qdrant/config.ts`). Otherwise it only affects
