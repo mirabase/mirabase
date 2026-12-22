@@ -10,6 +10,9 @@ How to contribute is in [CONTRIBUTING.md](../../CONTRIBUTING.md); who the mainta
 |---|---|
 | Something that does not work as documented | A [bug report](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml) |
 | A problem you want solved, or a change you would like | A [feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml), problem first. Not sure yet? Start in [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) |
+| A tool you want connected to Mirabase | An [integration request](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml) |
+| A use case, or something you built | A [use case](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), or a post in [Show and tell](https://github.com/mirabase/mirabase/discussions/categories/show-and-tell) |
+| Something no form fits | A [blank issue](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE) |
 | A question about using or deploying Mirabase | [Q&A](https://github.com/mirabase/mirabase/discussions/categories/q-a) or [Self-hosting](https://github.com/mirabase/mirabase/discussions/categories/self-hosting) |
 | A vulnerability | [SECURITY.md](../../SECURITY.md), privately. Never in a public issue |
 | A problem with your Mirabase Cloud account or bill | support@mirabase.io ([contact page](https://mirabase.io/developers/contact)). This repository covers the open-source code only |
@@ -34,7 +37,7 @@ The repository agent can post preliminary label suggestions. A maintainer gives 
 
 ## The life of an issue
 
-1. **New.** The issue form adds `triage` and a `type/*` label.
+1. **New.** The issue form adds `triage` and a `type/*` label. A blank issue starts without labels; a maintainer adds them.
 2. **Triage.** Once a week a maintainer reads every issue labeled
    [`triage`](https://github.com/mirabase/mirabase/issues?q=is%3Aopen+label%3Atriage), tries to reproduce bugs, adds
    one or more `area/*` labels (and `priority/*` when it helps order the work), removes `triage`, and does one of:
