@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { apiError, FakeDeveloperServer, sha256Base64 } from "../../test-support/fake-developer-server.js";
 import { type ContentView, MAX_PUT_BYTES, Mirabase, MirabaseConfigError, MirabaseError } from "./index.js";
 
@@ -20,7 +20,10 @@ beforeEach(async () => {
   mb = new Mirabase({ apiKey: "mb_live_test", baseUrl: server.url, sleep: async () => undefined });
 });
 
-afterEach(() => server.stop());
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await server.stop();
+});
 
 describe("files", () => {
   test("readIfChanged downloads only a new version", async () => {
@@ -351,6 +354,42 @@ describe("large files", () => {
     expect(server.to("PUT", "/store/2")).toHaveLength(2);
   });
 
+  test("a call's own retries and response hook reach every request of its upload, its headers only the first", async () => {
+    const steps = { "/v2/uploads/upl_1/parts": "Uploads_parts", "/v2/uploads/upl_1/complete": "Uploads_complete" };
+    for (const path of Object.keys(steps)) {
+      for (let attempt = 0; attempt < 5; attempt += 1) server.queue("POST", path, apiError(503, "unavailable"));
+    }
+    for (let attempt = 0; attempt < 5; attempt += 1) server.queue("PUT", "/store/2", { status: 503, text: "slow down" });
+    stubUpload();
+    const answered = new Set<string>();
+    await mb.files.write("/big.bin", content, {
+      maxRetries: 5,
+      idempotencyKey: "mine",
+      headers: { "x-first": "1" },
+      onResponse: (meta) => answered.add(meta.operation),
+    });
+    expect(server.to("PUT", "/store/2")).toHaveLength(6);
+    for (const [path, operation] of Object.entries(steps)) {
+      expect(server.to("POST", path)).toHaveLength(6);
+      expect(answered).toContain(operation);
+      expect(server.to("POST", path).filter((request) => request.headers["x-first"] ?? request.headers["idempotency-key"])).toEqual([]);
+    }
+
+    server.queue("PUT", "/store/2", { status: 503, text: "slow down" });
+    await expect(mb.files.write("/big.bin", content, { maxRetries: 0 })).rejects.toMatchObject({ status: 503 });
+    expect(server.to("PUT", "/store/2")).toHaveLength(7);
+  });
+
+  test("a call's own timeout reaches the completion, which reads the whole file on the server", async () => {
+    stubUpload();
+    const slow: typeof fetch = async (input, init) => {
+      if (String(input).endsWith("/complete")) await new Promise((resolve) => setTimeout(resolve, 300));
+      return fetch(input, init);
+    };
+    const hasty = new Mirabase({ apiKey: "mb_live_test", baseUrl: server.url, fetch: slow, timeoutMs: 100, maxRetries: 0 });
+    await expect(hasty.files.write("/big.bin", content, { timeoutMs: 30_000 })).resolves.toEqual(wrote);
+  });
+
   test("an expired URL is signed again", async () => {
     server.queue("PUT", "/store/1", { status: 403, text: "expired" });
     stubUpload();
@@ -430,10 +469,18 @@ describe("changes.watch", () => {
       .queue("GET", CHANGES, apiError(503, "unavailable"))
       .queue("GET", CHANGES, { ...apiError(429, "too_many_waiters"), headers: { "Retry-After": "1" } })
       .queue("GET", CHANGES, page("c2", 2));
-    const stream = mb.changes.watch();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const waits: number[] = [];
+    const stream = new Mirabase({
+      apiKey: "mb_live_test",
+      baseUrl: server.url,
+      sleep: async (ms) => void waits.push(ms),
+    }).changes.watch();
     await expect(take(stream, 2)).resolves.toEqual([1, 2]);
     const cursors = server.to("GET", CHANGES).map((request) => request.query.get("cursor"));
     expect(cursors).toEqual([null, "c1", "c1", "c1", "c1"]);
+    // The last one is the `Retry-After` of a second plus the backoff of the third failure in a row.
+    expect(waits).toEqual([250, 500, 2000]);
     await stream.return?.();
   });
 

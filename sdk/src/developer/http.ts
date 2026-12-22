@@ -200,6 +200,14 @@ export function backoffMs(attempt: number): number {
   return Math.random() * Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** attempt);
 }
 
+/**
+ * How long to wait before a retry. The backoff comes on top of `Retry-After`: a busy service names the same second to
+ * everyone it refuses, and without a random part they would all return at once and be refused again.
+ */
+export function retryDelayMs(attempt: number, retryAfterSeconds: number | undefined): number {
+  return (retryAfterSeconds ?? 0) * 1000 + backoffMs(attempt);
+}
+
 interface ErrorEnvelope {
   code?: string;
   type?: string;
@@ -534,7 +542,12 @@ export class HttpClient {
   };
 
   /** A presigned object-store URL: no API credential, and only the headers it was signed with. */
-  async putPart(url: string, body: Uint8Array, headers: Record<string, string>, signal?: AbortSignal): Promise<string> {
+  async putPart(
+    url: string,
+    body: Uint8Array,
+    headers: Record<string, string>,
+    options: Pick<RequestOptions, "signal" | "timeoutMs" | "maxRetries"> = {},
+  ): Promise<string> {
     const operation: OperationDescriptor = {
       id: "upload_part",
       method: "PUT",
@@ -545,7 +558,6 @@ export class HttpClient {
       responseKind: "none",
     };
     const init: RequestInit = { method: "PUT", headers, body: body as BodyInit };
-    const options: RequestOptions = signal === undefined ? {} : { signal };
     return this.withRetries(true, options, async (attemptSignal) => {
       const attempt = await this.fetchWithTimeout(url, init, attemptSignal, options, false, operation);
       try {
@@ -646,8 +658,7 @@ export class HttpClient {
         const retryAfter = error.retryAfterSeconds;
         const limit = this.config.maxRetryAfterMs ?? DEFAULT_MAX_RETRY_AFTER_MS;
         if (retryAfter !== undefined && retryAfter * 1000 > limit) throw error;
-        const delay = retryAfter === undefined ? backoffMs(count) : retryAfter * 1000;
-        await this.sleep(delay, options?.signal);
+        await this.sleep(retryDelayMs(count, retryAfter), options?.signal);
       }
     }
   }

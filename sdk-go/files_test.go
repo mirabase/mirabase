@@ -327,6 +327,46 @@ func TestUploadSendsPartsWithoutTheKey(t *testing.T) {
 	}
 }
 
+// The options of a call hold for every request of its upload; its headers and its Idempotency-Key go with the first one.
+func TestUploadKeepsTheLimitsOfTheCall(t *testing.T) {
+	const parts, store, complete = "/v2/uploads/upl_3/parts", "/store/only", "/v2/uploads/upl_3/complete"
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_3","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.route("POST", parts, jsonReply(200, `{"data":[{"part_number":1,"url":"`+f.URL+store+`"}],"received":[],"expires_at":"2026-11-22T00:00:00Z","required_headers":{"content-type":"application/octet-stream"}}`))
+	f.route("PUT", store, func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e1"`) })
+	f.route("POST", complete, func(w http.ResponseWriter, r *recorded) {
+		time.Sleep(300 * time.Millisecond)
+		jsonReply(200, writeJSON)(w, r)
+	})
+	f.route("POST", "/v2/uploads/upl_3/abort", func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+	for range 5 {
+		f.queue("POST", parts, apiError(503, "unavailable", ""))
+		f.queue("PUT", store, apiError(503, "slow_down", ""))
+		f.queue("POST", complete, apiError(503, "unavailable", ""))
+	}
+	c, _ := newTestClient(t, f, WithSpace("spc_1"), WithTimeout(100*time.Millisecond), WithMaxRetries(0))
+	upload := func(opts ...RequestOption) error {
+		_, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abc")), 3, nil, opts...)
+		return err
+	}
+	if err := upload(WithRequestMaxRetries(5), WithRequestTimeout(30*time.Second), WithIdempotencyKey("mine"), WithHeader("X-First", "1")); err != nil {
+		t.Fatal(err)
+	}
+	for method, path := range map[string]string{"PUT": store, "POST": complete} {
+		if got := len(f.to(method, path)); got != 6 {
+			t.Fatalf("%s %s: %d requests, want 6", method, path, got)
+		}
+	}
+	if got := f.to("POST", parts); len(got) != 6 || got[0].Header.Get("X-First") != "" || got[0].Header.Get("Idempotency-Key") != "" {
+		t.Fatalf("%d requests, first headers %v", len(got), got[0].Header)
+	}
+	f.queue("PUT", store, apiError(503, "slow_down", ""))
+	c, _ = newTestClient(t, f, WithSpace("spc_1"))
+	if err := upload(WithRequestMaxRetries(0)); err == nil || len(f.to("PUT", store)) != 7 {
+		t.Fatalf("err %v after %d requests, want no retry", err, len(f.to("PUT", store)))
+	}
+}
+
 func TestUploadFailureAbortsTheSession(t *testing.T) {
 	f := newFakeServer(t)
 	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_2","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))

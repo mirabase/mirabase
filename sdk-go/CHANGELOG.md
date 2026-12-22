@@ -26,6 +26,11 @@ All notable changes to the Mirabase Go SDK. The version follows the TypeScript a
   Space; leave `Spaces` nil, or set `AllSpaces`, for those.
 - `Memories.Create` puts an `agent` memory created without `SpaceID` in the client's pinned or default Space, as it
   does a `project` memory; before, it was sent with no Space. An `account` memory still carries none.
+- `WithRequestTimeout` and `WithRequestMaxRetries` given to `Files.Upload` apply to the parts and the completion too;
+  before, only the request that opens the upload used them. A short timeout now has to leave time for one part and for
+  the completion, in which the service reads the whole file.
+- After a `Retry-After` the SDK waits a random moment longer than the service asked (the backoff comes on top), so
+  clients that were refused together do not come back together.
 
 ## 0.11.8
 

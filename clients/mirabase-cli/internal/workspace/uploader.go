@@ -381,9 +381,7 @@ func (w *Workspace) uploadLoop() {
 				// not a failure.
 				backoff = time.Second
 			}
-			if wait < backoff {
-				wait = backoff
-			}
+			wait = api.Spread(max(wait, backoff))
 			if backoff *= 2; backoff > 30*time.Second {
 				backoff = 30 * time.Second
 			}

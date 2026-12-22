@@ -150,8 +150,12 @@ const recent = await mb.entries.list({ limit: 20 }).take(20);
 ## Retries, timeouts and idempotency
 
 - **Retries.** Up to `maxRetries` (default 3) on connection failures, 5xx and 429, with full-jitter exponential
-  backoff (0.5 s base, 8 s cap). A `Retry-After` from the service is honoured; one longer than `maxRetryAfterMs`
-  (default 60 s) is returned as the error instead of waited out.
+  backoff (0.5 s base, 8 s cap). After a `Retry-After` from the service the SDK waits that long plus the backoff, so
+  clients that were refused together do not come back together; one longer than `maxRetryAfterMs` (default 60 s) is
+  returned as the error instead of waited out.
+- **Large uploads.** `signal`, `timeoutMs` and `maxRetries` given to `files.write` apply to every request of the upload:
+  each part, and the completion, in which the service reads the whole file. `onResponse` is called with the service's
+  responses, not with the object store's.
 - **Only what is safe to repeat.** Reads, and calls that carry an `Idempotency-Key`, are retried. The SDK creates
   the key once per call and sends the same one on every retry: a retried write replays the first result instead of
   writing twice, and a retried `search`, `context` or `answer` is not charged again on a deployment that charges per request (the service remembers a key, with

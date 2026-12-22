@@ -227,6 +227,15 @@ Template for each release. Keep the headings in this order and leave out the emp
   IPv4 forms (`134744072`, `127.1`) as the addresses they are.
 - CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
   negative or malformed values, and saturates overflowing durations.
+- Engine: completing an upload again while the first request is still writing the file returns the first one's result.
+  It answered `412 precondition_failed`, `409` or `500` although the file was stored, so a client that repeated the
+  request after a lost connection or a timeout reported a failed upload.
+- SDKs (TypeScript, Python, Go): the timeout and the number of retries given to one `files.write` (`Files.Upload` in Go)
+  also apply to the parts and the completion of a file over 16 MiB, and in TypeScript and Python so does `onResponse` /
+  `on_response`. Before, only the request that opens the upload used them. A short timeout now has to leave time for one
+  part and for the completion, in which the service reads the whole file.
+- SDKs and CLI: before a retry they wait a random moment longer than the `Retry-After` of the service. Before, all the
+  clients that a busy service had refused came back in the same moment and were refused again.
 - CLI and Go SDK: a `Retry-After` above 60 s is no longer slept through by `pull` (the error is returned, as in the
   SDKs) or by the upload queue (it tries again after 60 s); JSON reads wait out `Retry-After`; numeric loopback
   shorthand such as `http://127.1` is sent to `127.0.0.1`, which the cgo-free release builds can reach.

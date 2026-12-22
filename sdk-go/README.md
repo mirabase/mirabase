@@ -273,8 +273,11 @@ only the error is enough to report a problem. `Action` names the next step (`top
 
 ## Retries
 
-A failed call is retried up to 3 times with full-jitter exponential backoff (0.5 s base, 8 s cap), or after the
-`Retry-After` the service sent (seconds or an HTTP date; longer than `WithMaxRetryAfter` is returned instead).
+A failed call is retried up to 3 times with full-jitter exponential backoff (0.5 s base, 8 s cap). After a
+`Retry-After` from the service (seconds or an HTTP date) the SDK waits that long plus the backoff, so clients that were
+refused together do not come back together; one longer than `WithMaxRetryAfter` is returned as the error instead.
+`WithRequestTimeout` and `WithRequestMaxRetries` given to `Files.Upload` apply to every request of the upload: each
+part, and the completion, in which the service reads the whole file.
 Only calls that cannot apply twice are retried on a connection error or a 5xx: reads, and calls that carry an
 `Idempotency-Key`. The SDK generates that key once per call and sends the same key on every attempt: a retried write
 replays the first result, and a retried `Search`, `Context` or `Answer` is not charged again (the service remembers a

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
@@ -278,15 +279,16 @@ class Retries(Base):
         super().setUp()
         self.server.with_default_space()
 
-    def test_one_key_across_attempts_and_retry_after_honoured(self) -> None:
+    def test_one_key_across_attempts_and_retry_after_plus_the_random_backoff(self) -> None:
         self.server.queue("PUT", FILES, {**api_error(503, "unavailable"), "headers": {"Retry-After": "2"}})
         self.server.queue("PUT", FILES, {**api_error(429, "rate_limited"), "headers": {"Retry-After": "1"}})
         self.server.route("PUT", FILES, {"json": WROTE})
-        self.client().files.write("/a.md", "a")
+        with mock.patch("random.random", return_value=0.5):
+            self.client().files.write("/a.md", "a")
         keys = {request.headers["Idempotency-Key"] for request in self.server.to("PUT", FILES)}
         self.assertEqual(len(self.server.to("PUT", FILES)), 3)
         self.assertEqual(len(keys), 1)
-        self.assertEqual(self.sleeps, [2.0, 1.0])
+        self.assertEqual(self.sleeps, [2.25, 1.5])
 
     def test_two_writes_two_keys_and_a_callers_key_is_used(self) -> None:
         self.server.route("PUT", FILES, {"json": WROTE})
@@ -357,7 +359,8 @@ class Retries(Base):
         soon = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=5), usegmt=True)
         self.server.queue("GET", "/v2/whoami", {**api_error(503, "unavailable"), "headers": {"Retry-After": soon}})
         self.server.route("GET", "/v2/whoami", {"json": {}})
-        self.client().whoami()
+        with mock.patch("random.random", return_value=0.0):
+            self.client().whoami()
         self.assertGreater(self.sleeps[0], 0)
         self.assertLessEqual(self.sleeps[0], 5)
 
@@ -897,6 +900,44 @@ class LargeFiles(Base):
         self.assertEqual(len(self.server.to("PUT", "/store/1")), 2)
         self.assertEqual(len(self.server.to("POST", "/v2/uploads/upl_1/parts")), 2)
 
+    def test_a_calls_own_limits_and_hook_reach_every_request_of_its_upload_and_its_headers_only_the_first(self) -> None:
+        steps = {"/v2/uploads/upl_1/parts": "Uploads_parts", "/v2/uploads/upl_1/complete": "Uploads_complete"}
+        for _ in range(5):
+            for path in steps:
+                self.server.queue("POST", path, api_error(503, "unavailable"))
+            self.server.queue("PUT", "/store/2", {"status": 503, "text": "slow"})
+        self.stub_upload()
+        answered: set[str] = set()
+        options = RequestOptions(
+            max_retries=5,
+            idempotency_key="mine",
+            headers={"X-First": "1"},
+            on_response=lambda meta: answered.add(meta.operation),
+        )
+        self.client().files.write("/big", self.content, options=options)
+        self.assertEqual(len(self.server.to("PUT", "/store/2")), 6)
+        for path, operation in steps.items():
+            sent = self.server.to("POST", path)
+            self.assertEqual(len(sent), 6)
+            self.assertIn(operation, answered)
+            self.assertEqual({request.headers["X-First"] or request.headers["Idempotency-Key"] for request in sent}, {None})
+
+        self.server.queue("PUT", "/store/2", {"status": 503, "text": "slow"})
+        with self.assertRaises(MirabaseError):
+            self.client().files.write("/big", self.content, options=RequestOptions(max_retries=0))
+        self.assertEqual(len(self.server.to("PUT", "/store/2")), 7)
+
+    def test_a_calls_own_timeout_reaches_the_completion(self) -> None:
+        self.stub_upload()
+
+        def slow(_: object) -> dict:
+            time.sleep(0.5)
+            return {"json": WROTE}
+
+        self.server.queue("POST", "/v2/uploads/upl_1/complete", slow)
+        hasty = self.client(timeout=0.2, max_retries=0)
+        self.assertEqual(hasty.files.write("/big", self.content, options=RequestOptions(timeout=30.0)), WROTE)
+
     def test_failure_abandons_the_session(self) -> None:
         self.stub_upload()
         self.server.queue("POST", "/v2/uploads/upl_1/complete", api_error(413, "too_large"))
@@ -972,9 +1013,13 @@ class Watch(Base):
         self.server.queue("GET", CHANGES, api_error(503, "unavailable"))
         self.server.queue("GET", CHANGES, {**api_error(429, "too_many_waiters"), "headers": {"Retry-After": "1"}})
         self.server.queue("GET", CHANGES, page("c2", 2))
-        self.assertEqual(self.take(self.client().changes.watch(), 2), [1, 2])
+        with mock.patch("random.random", return_value=0.5):
+            self.assertEqual(self.take(self.client().changes.watch(), 2), [1, 2])
         cursors = [request.query.get("cursor") for request in self.server.to("GET", CHANGES)]
         self.assertEqual(cursors, [None, "c1", "c1", "c1", "c1"])
+        # The poll cut off on a kept connection goes out again at once. The 503 waits the first backoff, the 429 its
+        # Retry-After of a second plus the second backoff.
+        self.assertEqual(self.sleeps, [0.25, 1.5])
 
     def test_saved_cursor_and_position(self) -> None:
         self.server.queue("GET", CHANGES, page("c8", 7)).route("GET", CHANGES, page("c9", 8))

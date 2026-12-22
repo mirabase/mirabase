@@ -174,6 +174,12 @@ def backoff(attempt: int) -> float:
     return random.random() * min(BACKOFF_CAP, BACKOFF_BASE * 2**attempt)
 
 
+def retry_delay(attempt: int, retry_after: float | None) -> float:
+    """How long to wait before a retry. The backoff comes on top of ``Retry-After``: a busy service names the same
+    second to everyone it refuses, and without a random part they would all return at once and be refused again."""
+    return (retry_after or 0.0) + backoff(attempt)
+
+
 def _should_retry(error: MirabaseError, repeatable: bool) -> bool:
     # A 429 was refused before the server did anything and is always safe to resend. Anything else is resent only when
     # the operation cannot take effect twice: retrying a DELETE that actually succeeded reports a 404 to the caller.
@@ -489,13 +495,15 @@ class HttpClient:
 
         return self._with_retries(repeatable, options, attempt)
 
-    def put_part(self, url: str, body: bytes, headers: Mapping[str, str]) -> str:
+    def put_part(
+        self, url: str, body: bytes, headers: Mapping[str, str], options: RequestOptions | None = None
+    ) -> str:
         """A presigned object-store URL: no API credential, only the headers it was signed with."""
         operation = {"id": "upload_part", "method": "PUT", "path": "<presigned>", "stage": "live"}
 
         def attempt() -> str:
             try:
-                with self._open(url, operation, dict(headers), body, None, repeatable=True) as response:
+                with self._open(url, operation, dict(headers), body, options, repeatable=True) as response:
                     response.read()
                     etag = response.headers.get("ETag")
             except MirabaseError as error:
@@ -516,7 +524,7 @@ class HttpClient:
                 )
             return etag
 
-        return self._with_retries(True, None, attempt)
+        return self._with_retries(True, options, attempt)
 
     def _headers(
         self,
@@ -679,7 +687,7 @@ class HttpClient:
                 retry_after = error.retry_after_seconds
                 if retry_after is not None and retry_after > self._max_retry_after:
                     raise
-                self.sleep(backoff(count) if retry_after is None else retry_after)
+                self.sleep(retry_delay(count, retry_after))
                 count += 1
 
 
