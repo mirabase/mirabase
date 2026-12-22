@@ -190,3 +190,232 @@ test("saveLessonToMirabase skips cleanly when credentials are omitted", async ()
   assert.equal(res.saved, false);
   assert.equal(res.reason, "missing_credentials");
 });
+
+test("saveLessonToMirabase never sends the key over plain http to another machine", async () => {
+  for (const [mirabaseUrl, reason] of [
+    ["http://kb.example.com", "insecure_url"],
+    ["http://10.0.0.5:4010", "insecure_url"],
+    ["http://169.254.169.254", "insecure_url"],
+    ["http://127.0.0.1.example.com", "insecure_url"],
+    ["ftp://127.0.0.1", "insecure_url"],
+    ["http://evil.localhost:4010", "insecure_url"],
+    ["not a url", "invalid_url"],
+    ["https://", "invalid_url"],
+    ["https://user:pw-secret@kb.example.com", "invalid_url"],
+    ["https://kb.example.com/?token=pw-secret", "invalid_url"],
+    ["https://kb.example.com#", "invalid_url"],
+  ]) {
+    const requests = [];
+    const res = await saveLessonToMirabase({
+      mirabaseUrl,
+      agentKey: "test-agent-key",
+      path: "/tactics/lesson.md",
+      lessonSummary: "x",
+      fetchImpl: async (url, init) => {
+        requests.push({ url, init });
+        throw new Error("no request should be made");
+      },
+    });
+    assert.equal(res.saved, false, mirabaseUrl);
+    assert.equal(res.reason, reason, mirabaseUrl);
+    assert.equal(requests.length, 0, mirabaseUrl);
+    assert.doesNotMatch(JSON.stringify(res), /test-agent-key|pw-secret/u);
+    if (reason === "insecure_url") {
+      // The message names exactly the hosts keySafeUrl allows, as the README does.
+      assert.match(res.message, /\(localhost, 127\.0\.0\.0\/8 or \[::1\]\)/u, mirabaseUrl);
+    }
+  }
+});
+
+test("saveLessonToMirabase accepts https anywhere and plain http on this machine", async () => {
+  for (const mirabaseUrl of [
+    "https://api.mirabase.io",
+    "http://127.0.0.1:4010",
+    "http://127.0.0.2:4010",
+    "http://localhost:4010",
+    "http://[::1]:4010",
+  ]) {
+    const requests = [];
+    await assert.rejects(
+      saveLessonToMirabase({
+        mirabaseUrl,
+        agentKey: "test-agent-key",
+        path: "/tactics/lesson.md",
+        lessonSummary: "x",
+        fetchImpl: async (url) => {
+          requests.push(url);
+          throw new Error("offline");
+        },
+      }),
+      /offline/u,
+    );
+    assert.deepEqual(requests, [`${mirabaseUrl}/mcp`], mirabaseUrl);
+  }
+});
+
+test("saveLessonToMirabase reports a write that became a proposal as not saved", async () => {
+  for (const sse of [false, true]) {
+    const mock = await startMockMcpServer({
+      sse,
+      tools: [{ name: "mira.files.write", description: "Write file" }],
+      replies: {
+        "mira.files.write": {
+          applied: false,
+          proposal_id: "prop_123",
+          proposal: { proposal_id: "prop_123", note: "Proposed, not written." },
+        },
+      },
+    });
+    try {
+      const res = await saveLessonToMirabase({
+        mirabaseUrl: mock.url.replace(/\/mcp$/u, ""),
+        agentKey: "proposal-mode-key",
+        path: "/tactics/lesson.md",
+        lessonSummary: "x",
+      });
+      assert.equal(res.saved, false, `sse=${sse}`);
+      assert.equal(res.reason, "proposal", `sse=${sse}`);
+      assert.equal(res.proposalId, "prop_123", `sse=${sse}`);
+    } finally {
+      mock.server.close();
+    }
+  }
+});
+
+test("saveLessonToMirabase does not follow a redirect with the key and the lesson", async () => {
+  const elsewhere = await startMockMcpServer({ tools: [{ name: "mira.files.write", description: "Write file" }] });
+  // The server answers initialize and tools/list itself and redirects only the tools/call that carries the lesson.
+  const seen = [];
+  const redirect = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
+    req.on("end", () => {
+      const msg = JSON.parse(raw || "{}");
+      seen.push(msg.method);
+      if (msg.method === "tools/call") {
+        res.writeHead(307, { location: elsewhere.url });
+        res.end();
+        return;
+      }
+      if (msg.id === undefined) {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+      const result =
+        msg.method === "tools/list"
+          ? { tools: [{ name: "mira.files.write", description: "Write file" }] }
+          : { protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "mirabase" } };
+      res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "sess-redirect-1" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+    });
+  });
+  await new Promise((resolve) => redirect.listen(0, "127.0.0.1", resolve));
+  try {
+    await assert.rejects(
+      saveLessonToMirabase({
+        mirabaseUrl: `http://127.0.0.1:${redirect.address().port}`,
+        agentKey: "test-agent-key",
+        path: "/tactics/lesson.md",
+        lessonSummary: "secret lesson",
+      }),
+    );
+    assert.deepEqual(seen, ["initialize", "tools/list", "tools/call"]);
+    assert.equal(elsewhere.recordedCalls.length, 0);
+  } finally {
+    redirect.close();
+    elsewhere.server.close();
+  }
+});
+
+test("parseMcpResponse matches expected SSE id and ignores trailing notifications", () => {
+  const sse = [
+    "event: message",
+    'data: {"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"get_ladder"}]}}',
+    "",
+    "event: message",
+    'data: {"jsonrpc":"2.0","method":"notifications/message","params":{"data":"ping"}}',
+    "",
+  ].join("\n");
+  const parsed = parseMcpResponse(sse, "TEXT/EVENT-STREAM", 3);
+  assert.equal(parsed.id, 3);
+  assert.deepEqual(parsed.result, { tools: [{ name: "get_ladder" }] });
+  assert.throws(
+    () => parseMcpResponse('data: {"jsonrpc":"2.0","id":9,"result":{}}\n', "text/event-stream", 3),
+    /id mismatch/i,
+  );
+  assert.throws(
+    () => parseMcpResponse('data: {"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"boom"}}\n', "text/event-stream", 9),
+    /id mismatch/i,
+  );
+  assert.throws(
+    () => parseMcpResponse(
+      'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/message","params":{"data":"ping"}}\n\n',
+      "text/event-stream",
+      3,
+    ),
+    /missing matching JSON-RPC response/i,
+  );
+  assert.throws(
+    () => parseMcpResponse(
+      'event: message\ndata: {"jsonrpc":"2.0","id":3,"method":"sampling/createMessage","params":{}}\n\n',
+      "text/event-stream",
+      3,
+    ),
+    /missing matching JSON-RPC response/i,
+  );
+  const sseWithServerRequest = [
+    "event: message",
+    'data: {"jsonrpc":"2.0","id":3,"result":{"ok":true}}',
+    "",
+    "event: message",
+    'data: {"jsonrpc":"2.0","id":3,"method":"sampling/createMessage","params":{}}',
+    "",
+  ].join("\n");
+  assert.deepEqual(parseMcpResponse(sseWithServerRequest, "text/event-stream", 3).result, { ok: true });
+});
+
+test("parseMcpResponse validates JSON response id and shape when expectedId is set", () => {
+  const ok = parseMcpResponse('{"jsonrpc":"2.0","id":4,"result":{"saved":true}}', "application/json", 4);
+  assert.deepEqual(ok.result, { saved: true });
+  const err = parseMcpResponse('{"jsonrpc":"2.0","id":4,"error":{"code":-32601,"message":"missing"}}', "application/json", 4);
+  assert.equal(err.error.code, -32601);
+  assert.throws(
+    () => parseMcpResponse('{"jsonrpc":"2.0","id":5,"result":{"saved":true}}', "application/json", 4),
+    /id mismatch/i,
+  );
+  assert.throws(
+    () => parseMcpResponse('{"jsonrpc":"2.0","method":"notifications/message","params":{}}', "application/json", 4),
+    /missing matching JSON-RPC response/i,
+  );
+  assert.throws(
+    () => parseMcpResponse('{"jsonrpc":"2.0","id":4,"method":"sampling/createMessage","params":{}}', "application/json", 4),
+    /missing matching JSON-RPC response/i,
+  );
+});
+
+test("buildMatchLesson accepts get_ladder rows using bot field and rejects non-finite ratings", () => {
+  const lesson = buildMatchLesson(
+    [
+      { bot: "driftwork-armor", rating: 1410 },
+      { bot: "house-starter", rating: 1200 },
+    ],
+    "driftwork-armor",
+  );
+  assert.equal(lesson.rating, 1410);
+  assert.equal(lesson.baselineRating, 1200);
+  assert.equal(lesson.aboveBaseline, true);
+
+  const nanLesson = buildMatchLesson(
+    [
+      { bot: "driftwork-armor", rating: Number.NaN },
+      { bot: "house-starter", rating: Number.POSITIVE_INFINITY },
+    ],
+    "driftwork-armor",
+  );
+  assert.equal(nanLesson.rating, null);
+  assert.equal(nanLesson.baselineRating, null);
+  assert.equal(nanLesson.aboveBaseline, false);
+});

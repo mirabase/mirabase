@@ -266,7 +266,7 @@ func TestCodexFileItCannotEditSafelyIsLeftAlone(t *testing.T) {
 		os.WriteFile(file, []byte(text), 0o644)
 		for _, dry := range []bool{true, false} {
 			s := r.one(Options{Host: "codex", DryRun: dry})
-			if s.Status != Manual || !strings.Contains(s.Snippet, "[mcp_servers.mirabase]\n"+codexWant) || !strings.Contains(s.Note, "by hand") || readFile(t, file) != text {
+			if s.Status != Manual || !strings.Contains(s.Snippet, "[mcp_servers.mirabase]\n"+codexWant) || s.Note != notSimpleTOML || readFile(t, file) != text {
 				t.Errorf("%s (dry=%v): %+v\n%s", name, dry, s, readFile(t, file))
 			}
 		}
@@ -492,13 +492,21 @@ func TestOptionsAreRefusedBeforeAnythingIsWritten(t *testing.T) {
 		"tools":               {Host: "cursor", APIURL: "https://api.mirabase.io", Tools: "all"},
 		"a key as --key-env":  {Host: "cursor", APIURL: "https://api.mirabase.io", KeyEnv: "mb_live_abc"},
 		"plain http, public":  {Host: "cursor", APIURL: "http://kb.example.com"},
-		"password in the URL": {Host: "cursor", APIURL: "https://user:pw@kb.example.com"},
+		"password in the URL": {Host: "cursor", APIURL: "https://user:pw@kb.example.com", KeyEnv: "AGENT_KEY"},
 		"not an address":      {Host: "cursor", APIURL: "kb.example.com"},
+		"a query":             {Host: "cursor", APIURL: "https://kb.example.com/?token=pw@"},
+		"a fragment":          {Host: "cursor", APIURL: "https://kb.example.com/#pw@"},
+		"an empty query":      {Host: "cursor", APIURL: "https://kb.example.com?"},
+		"an empty fragment":   {Host: "cursor", APIURL: "https://kb.example.com#"},
+		"plain http, private": {Host: "cursor", APIURL: "http://10.0.0.5:4010"},
 	} {
 		if _, err := Connect(r.env, o); err == nil {
 			t.Errorf("%s: accepted", name)
 		} else if strings.Contains(err.Error(), "pw@") || strings.Contains(err.Error(), "mb_live_abc") {
 			t.Errorf("%s: the message repeats a secret: %v", name, err)
+		} else if o.KeyEnv == "AGENT_KEY" && strings.Contains(err.Error(), "MIRABASE_API_KEY") {
+			// The key is read from --key-env here, so a message that sends it to MIRABASE_API_KEY would mislead.
+			t.Errorf("%s: the message names MIRABASE_API_KEY, not --key-env: %v", name, err)
 		}
 	}
 	if ents, _ := os.ReadDir(r.env.Home); len(ents) != 0 {
@@ -594,4 +602,96 @@ func TestDeepSeekHarnessFileItCannotEditSafelyIsLeftAlone(t *testing.T) {
 			t.Errorf("%q: %+v\n%s", before, s, readFile(t, file))
 		}
 	}
+}
+
+func TestEditTOMLMultilineQuoteClosersAndUnclosedState(t *testing.T) {
+	table := "[mcp_servers.mirabase]\nurl = \"https://api.mirabase.io/mcp/lean\"\nbearer_token_env_var = \"MIRABASE_API_KEY\"\n"
+
+	for name, prefix := range map[string]string{
+		"4-quote basic closer":   "arr = [\"\"\"hello\"\"\"\"]\n\n",
+		"5-quote basic closer":   "arr = [\"\"\"hello\"\"\"\"\"]\n\n",
+		"4-quote literal closer": "arr = ['''hello'''']\n\n",
+		"5-quote literal closer": "arr = ['''hello''''']\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := prefix + "[mcp_servers.mirabase]\nurl = \"https://old.example/mcp\"\n"
+			got, status := editTOML(in, table)
+			if status != tomlEdited {
+				t.Fatalf("editTOML status = %v, want tomlEdited", status)
+			}
+			want := prefix + table
+			if got != want {
+				t.Fatalf("editTOML output mismatch:\ngot:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+
+	unclosedCases := map[string]string{
+		"unclosed multiline basic":                          "note = \"\"\"unclosed\n",
+		"unclosed multiline literal":                        "note = '''unclosed\n",
+		"unclosed array":                                    "arr = [\n  \"a\",\n",
+		"unclosed inline table":                             "t = { a = 1,\n",
+		"existing mirabase table with unclosed later array": "[mcp_servers.mirabase]\nurl = \"https://old.example/mcp\"\n\n[mcp_servers.other]\ncommand = \"npx\"\nargs = [\n  \"-y\",\n",
+	}
+	for name, bad := range unclosedCases {
+		t.Run(name, func(t *testing.T) {
+			if got, status := editTOML(bad, table); status != tomlUnclosed {
+				t.Fatalf("editTOML status = %v (got:\n%s), want tomlUnclosed", status, got)
+			}
+		})
+	}
+
+	// End-to-end Connect() on an unclosed config.toml with no mirabase server leaves the file untouched
+	// and reports the dedicated unclosed-TOML note rather than claiming a mirabase server already exists.
+	r := setup(t)
+	file := filepath.Join(r.env.Home, ".codex", "config.toml")
+	os.MkdirAll(filepath.Dir(file), 0o755)
+	for name, bad := range unclosedCases {
+		t.Run("connect_"+name, func(t *testing.T) {
+			os.WriteFile(file, []byte(bad), 0o644)
+			for _, dry := range []bool{true, false} {
+				s := r.one(Options{Host: "codex", DryRun: dry})
+				if s.Status != Manual {
+					t.Fatalf("dry=%v: status = %v, want Manual", dry, s.Status)
+				}
+				if s.Note != unclosedTOML {
+					t.Fatalf("dry=%v: note = %q, want %q", dry, s.Note, unclosedTOML)
+				}
+				if !strings.Contains(s.Snippet, "[mcp_servers.mirabase]\n"+codexWant) {
+					t.Fatalf("dry=%v: snippet missing mirabase table:\n%s", dry, s.Snippet)
+				}
+				if got := readFile(t, file); got != bad {
+					t.Fatalf("dry=%v: file was modified:\n%s", dry, got)
+				}
+			}
+			if _, err := os.Stat(file + ".mirabase-backup"); err == nil {
+				t.Fatalf("a backup was written for an unchanged unclosed TOML file")
+			}
+		})
+	}
+
+	// In --project mode, a symlink pointing outside the project directory keeps its "outside this directory" note
+	// even if the target TOML file ends inside an unclosed construct.
+	t.Run("connect_project_outside_symlink_unclosed", func(t *testing.T) {
+		outsideDir := t.TempDir()
+		outsideFile := filepath.Join(outsideDir, "config.toml")
+		outsideText := "note = \"\"\"unclosed\n"
+		if err := os.WriteFile(outsideFile, []byte(outsideText), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		projFile := filepath.Join(r.env.Cwd, ".codex", "config.toml")
+		if err := os.MkdirAll(filepath.Dir(projFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outsideFile, projFile); err != nil {
+			t.Fatal(err)
+		}
+		s := r.one(Options{Host: "codex", Project: true})
+		if s.Status != Manual || !strings.Contains(s.Note, "outside this directory") {
+			t.Fatalf("expected outside-directory Manual note, got: %+v", s)
+		}
+		if got := readFile(t, outsideFile); got != outsideText {
+			t.Fatalf("outside file was modified:\n%s", got)
+		}
+	})
 }

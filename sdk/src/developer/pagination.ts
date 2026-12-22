@@ -16,9 +16,7 @@ export class Paginator<T> implements AsyncIterable<T> {
       const page = await this.fetchPage(cursor);
       yield page;
       cursor = page.next_cursor;
-      // A cursor the list already gave would read the same pages again, forever.
-      if (cursor !== undefined && seen.has(cursor)) throw repeatedCursor();
-      if (cursor !== undefined) seen.add(cursor);
+      recordCursor(seen, cursor);
     } while (cursor !== undefined);
   }
 
@@ -30,20 +28,30 @@ export class Paginator<T> implements AsyncIterable<T> {
    * The first `count` items, fetching no more pages than that takes. A list method's own `limit` is the page
    * size, not a total: this is how to ask for a total.
    */
-  take(count: number): Promise<T[]> {
-    return this.toArray(Math.max(0, count));
+  async take(count: number): Promise<T[]> {
+    if (typeof count !== "number") throw new TypeError("count must be a number");
+    return this.toArray(count);
   }
 
-  /** Everything, or the first `limit` items. */
+  /** Everything, or the first `limit` items. `NaN` and limits below 1 return `[]`; positive fractional limits round down. */
   async toArray(limit?: number): Promise<T[]> {
+    if (limit !== undefined && typeof limit !== "number") throw new TypeError("limit must be a number");
     const items: T[] = [];
-    if (limit !== undefined && limit <= 0) return items;
+    if (limit !== undefined && !(limit >= 1)) return items;
+    const max = limit === undefined ? undefined : Math.floor(limit);
     for await (const item of this) {
       items.push(item);
-      if (items.length === limit) break;
+      if (items.length === max) break;
     }
     return items;
   }
+}
+
+/** Stop before following a cursor that would fetch the same page again. */
+export function recordCursor(seen: Set<string>, cursor: string | undefined): void {
+  if (cursor === undefined) return;
+  if (seen.has(cursor)) throw repeatedCursor();
+  seen.add(cursor);
 }
 
 function repeatedCursor(): MirabaseError {
