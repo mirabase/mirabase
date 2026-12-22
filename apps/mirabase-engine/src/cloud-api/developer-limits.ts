@@ -590,8 +590,8 @@ export function developerRequestLimit(
       decision = await takeConsoleRequestDecision(limiter, { sessionId: session.sessionId, tenant: session.tenant }, rateClass)
       // Retrieval playground calls (search, context, answer), the knowledge and memory views, a file's content and the
       // difference between two versions also count against the plan's API read rate. A script can send the session
-      // cookie with the console `Origin` (most GETs are not checked for it at all), and the console bucket must not
-      // become a way around the plan limit. Other console pages are unaffected.
+      // cookie with the console `Origin`, and the console bucket must not become a way around the plan limit. Other
+      // console pages are unaffected.
       if (decision.retryAfterSeconds === undefined && isSessionPlanRead(context.req.method, context.req.path)) {
         const api = await takeRequestDecision(limiter, auth, "read", await planLimitsOnce())
         if (api.retryAfterSeconds !== undefined) decision = api
