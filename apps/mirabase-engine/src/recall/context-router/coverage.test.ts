@@ -79,4 +79,7 @@ test("the lowest competitor gives up its slot, and on fast one that answers no q
   const kept = (answersLast: boolean) => reserveNeedEvidence(hits, [answeredBy("note", "licence"), answeredBy("export")], 4, new Set(), answersLast).map((hit) => hit.chunk_id)
   expect(kept(false)).toEqual(["leader", "note", "news", "export"])
   expect(kept(true)).toEqual(["leader", "note", "licence", "export"])
+  // The leader stays, even if there is nothing else to give up.
+  const three = hits.slice(0, 3)
+  expect(reserveNeedEvidence(three, [answeredBy("note"), answeredBy("news")], 2, new Set(), true)).toEqual(three)
 })

@@ -79,12 +79,13 @@ beforeAll(async () => {
     "/export.md": `${minutes.repeat(3)}Omar is the auditor of the invoice export. ${minutes.repeat(2)}`,
     "/quota.md": `${desk.repeat(3)}The storage quota is 40 gigabytes for each team. ${desk.repeat(2)}`,
   })
+  // By score: the two news files, the note, the licence, the export. The news holds words of both questions, but no answer.
   await write("notes", {
+    "/news/1.md": `${"Database export. ".repeat(8)}${desk}`,
+    "/news/2.md": `${"Export database. ".repeat(8)}${desk}`,
     "/notes/brief.md": "When does the database licence expire? When does the database licence expire? Ask the desk.",
-    "/news/1.md": `Database export, database export, database export. ${desk}`,
-    "/news/2.md": `Export database, export database, export database. ${desk}`,
-    "/licence.md": `The database licence will expire on 4 June. ${minutes}`,
-    "/export.md": `${minutes.repeat(3)}Omar audits the invoice export every quarter. ${minutes.repeat(2)}`,
+    "/licence.md": `The database licence will expire on 4 June. ${minutes.repeat(3)}`,
+    "/export.md": "Omar audits the invoice export every quarter.",
   })
   await write("plan", {
     "/plan.md": ["# Quokka regional deployment launch\n", `The Quokka regional deployment launch has one date per region. The launch date depends on the regional deployment review. ${steps("review", 5)}\n`,
@@ -129,11 +130,16 @@ test.each([
   ["the answer to a fourth question", "four", 500, `${THREE_QUESTIONS} Which vendor supplies the cooling units?`, ["Borealis", "Rina", "840"]],
   ["an answer that shares only half of the question's words", "small", 500,
     "What is the regional deployment launch date? What is the expiry date of the database licence? What is the storage quota? Who is the auditor of the invoice export?", ["Monday", "4 June", "40 gigabytes", "Omar"]],
-  ["the answer below a note that only repeats the question", "notes", 500, "Who audits the invoice export? When does the database licence expire?", ["Omar", "4 June"]],
   ["the answer to a sentence that ends with a period", "shared", 1000, `${DATE} Who owns rollback approval? Tell me the paging threshold.`, ["Monday", "Rina", "840"]],
 ] as const)("fast keeps %s", async (_name, space, budget, task, facts) => {
   const { text } = await context(space, task, budget)
   for (const fact of facts) expect(text).toContain(fact)
+})
+
+test("an answer below a note that only repeats its question keeps its full passage while the news can give way", async () => {
+  const { result } = await context("notes", "Who audits the invoice export? When does the database licence expire?", 500)
+  const full = result.items.filter((item) => item.detail === "full").map((item) => item.path)
+  expect(full).toEqual(expect.arrayContaining(["/notes/brief.md", "/licence.md", "/export.md"]))
 })
 
 test("the second packing does not cut a long document that fits the budget", async () => {

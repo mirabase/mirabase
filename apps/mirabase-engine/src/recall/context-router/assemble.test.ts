@@ -973,19 +973,29 @@ describe("full evidence for independent task needs", () => {
   })
 
   test("a recent file that the task names keeps the slot it has in knowledge", () => {
-    const line = "The monitor recorded an invalid signature during deployment. "
-    const named = hit("named", `Login failure handbook. ${line.repeat(40)}`, { score: 0.985 })
-    const long = related.map((candidate) => ({ ...candidate, text: `${candidate.text} ${line.repeat(20)}` }))
-    const recent = [login, named, ...long, cookie].map((candidate) => ({ ...candidate, ftsMatch: true }))
+    const named = hit("named", "Login failure handbook for the desk.", { score: 0.955 })
+    const recent = [login, ...related.slice(0, 2), named, ...related.slice(2), cookie, rollback].map((candidate) => ({ ...candidate, ftsMatch: true }))
     const input = {
-      task, hits: recent, rerankApplied: false, namedEntryIds: new Set([named.entry_id]),
-      plan: plan({ task, tier: "fast", budgetTokens: 2_500, weights: { files: 0.02, knowledge: 1, memory: 0, agent_profile: 0, skills: 0, changes: 0 } }),
+      task, hits: recent, rerankApplied: false, namedEntryIds: new Set([named.entry_id]), coverageNeeds,
+      // Too little room for the file in `files`: it takes a slot in knowledge.
+      plan: plan({ task, tier: "fast", metering: "compact", budgetTokens: 500, weights: { files: 0.02, knowledge: 1, memory: 0, agent_profile: 0, skills: 0, changes: 0 } }),
       pinnedChunkIds: new Set(recent.map((candidate) => candidate.chunk_id)), selectedBy: new Map(recent.map((candidate) => [candidate.chunk_id, "task"])),
       changes: new Map(recent.map((candidate) => [candidate.entry_id, { op: "update", at: "2026-11-06T00:00:00Z" }] as const)),
-      coverageNeeds: coverageNeeds.slice(0, 2),
     }
     const full = assemble(input).items.filter((item) => item.detail === "full")
-    expect(full.map((item) => [item.source, item.entry_id])).toEqual(expect.arrayContaining([["knowledge", named.entry_id], ["knowledge", cookie.entry_id]]))
+    expect(full.map((item) => [item.source, item.entry_id])).toEqual([login, named, cookie, rollback].map((candidate) => ["knowledge", candidate.entry_id]))
+  })
+
+  test("on fast a hit that answers no question yields its slot, on the other tiers the lowest score does", () => {
+    const again = hit("again", "The login failure came back after the key was replaced.", { score: 0.95 })
+    const news = hit("news", "The gateway got a new monitor.", { score: 0.9 })
+    const late = hit("late", "A login failure also follows from a clock that runs late.", { score: 0.85 })
+    const full = (tier: "fast" | "standard", found: readonly ChunkHit[]) => assemble({
+      task, plan: plan({ task, tier, metering: "compact", budgetTokens: 1_000 }), hits: found.map((candidate) => ({ ...candidate, ftsMatch: true })), rerankApplied: tier !== "fast",
+      coverageNeeds: [{ query: "login failure", hits: [login, again, late] }, { query: "cookie expiry", hits: [cookie] }],
+    }).items.filter((item) => item.detail === "full").map((item) => item.entry_id)
+    expect(full("fast", [login, again, news, late, cookie])).toEqual([login, again, late, cookie].map((candidate) => candidate.entry_id))
+    expect(full("standard", [login, news, late, cookie])).toEqual([login, news, cookie].map((candidate) => candidate.entry_id))
   })
 
   test("the trial does not cut a chunk out of a passage it is joined to", () => {
