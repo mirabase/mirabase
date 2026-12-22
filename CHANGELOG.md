@@ -136,6 +136,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
   `AsyncMirabase.space_id()` is now a coroutine: `await mb.space_id()`. Before, it returned the id without `await`.
+- `mirabase-openai-agents` accepts `openai-agents` up to 0.28 (it was below 0.26).
 - `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.
 - The starter demo without a chat model now prints a compact context pack for the edited launch plan, its citation and
   its token count. The setup guide shows how a new client can check that version with read-only access to the demo
@@ -156,10 +157,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
-- Agent tools for LangChain and Google ADK in Python, the Vercel AI SDK, and the OpenAI Agents SDK in both languages:
-  a call with an argument the tool does not have, or without one it needs, no longer runs. The model gets
-  `invalid_arguments` with the names to correct. Before, a `mirabase_write_file` call with `text` instead of `content`
-  replaced the file with an empty one, and a search with `folder` instead of `path` covered the whole Space.
+- A file deleted right after it was written no longer leaves a failed `index` job. The job, claimed before the delete, found
+  the text already cleared, was tried three times and ended as failed, which counted as a processing failure.
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
@@ -193,6 +192,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Engine: `GET /v2/versions/{id}/status` for a version blocked on a missing recognition step now names the step ("Text recognition for images is not set up on this deployment." or "Speech recognition is not set up on this deployment."), as the job already did, instead of the generic `not_configured` message (#336).
 - CrewAI: `MirabaseMemory.recall` now uses a 3-second timeout by default, skips retries and pauses searches for
   30 seconds after three consecutive failures (#192).
+- Agent tools for LangChain and Google ADK in Python, the Vercel AI SDK, and the OpenAI Agents SDK in both languages:
+  a call with an argument the tool does not have, or without one it needs, no longer runs. The model gets
+  `invalid_arguments` with the names to correct. Before, a `mirabase_write_file` call with `text` instead of `content`
+  replaced the file with an empty one, and a search with `folder` instead of `path` covered the whole Space.
 - CLI: `MIRABASE_API_URL` refuses query strings, fragments, link-local and unspecified addresses, and treats numeric
   IPv4 forms (`134744072`, `127.1`) as the addresses they are.
 - CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
