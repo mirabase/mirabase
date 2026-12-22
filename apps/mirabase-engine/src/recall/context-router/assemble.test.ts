@@ -998,7 +998,7 @@ describe("full evidence for independent task needs", () => {
     expect(full("standard", [login, news, late, cookie])).toEqual([login, news, cookie].map((candidate) => candidate.entry_id))
   })
 
-  test("the trial does not cut a chunk out of a passage it is joined to", () => {
+  test.each(["fast", "standard", "deep"] as const)("on %s the trial does not cut a chunk out of a passage it is joined to", (tier) => {
     const answer = "We usually acknowledge a report within a few working days. "
     const content = `${answer}A login failure is fixed in the next patch release.`
     const part = (id: string, charStart: number, charEnd: number, score: number): ChunkHit => ({
@@ -1008,8 +1008,8 @@ describe("full evidence for independent task needs", () => {
     })
     const leader = part("policy-2", answer.length, content.length, 0.99)
     const result = assemble({
-      task, plan: plan({ task, tier: "fast", metering: "compact", budgetTokens: 2500 }), rerankApplied: false,
-      hits: [leader, ...related.slice(0, 4), part("policy-1", 0, answer.length, 0.62), cookie].map((candidate) => ({ ...candidate, ftsMatch: true })),
+      task, plan: plan({ task, tier, metering: "compact", budgetTokens: 2500 }), rerankApplied: tier !== "fast",
+      hits: [leader, ...related.slice(0, 6), part("policy-1", 0, answer.length, 0.62), cookie].map((candidate) => ({ ...candidate, ftsMatch: true })),
       coverageNeeds: [{ query: "login failure", hits: [leader] }, { query: "cookie expiry", hits: [cookie] }],
     })
     const full = result.items.filter((item) => item.detail === "full").map((item) => item.text).join("\n")
