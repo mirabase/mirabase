@@ -523,8 +523,7 @@ docker buildx imagetools create --prefer-index=false -t "$DST:$SIG" "$SRC:$SIG"
 Repeat the first `create` line for `X.Y` and `latest` when ghcr.io gives those tags the same digest. For the
 all-in-one image, use `SRC=ghcr.io/mirabase/mirabase` and `DST=docker.io/mirabase/mirabase`, with the digest of its
 section in the release notes. With the
-signature copied, the `cosign verify` command of the release notes works with the Docker Hub name (with cosign 3, add
-`--new-bundle-format=false`), and
+signature copied, the `cosign verify` command of the release notes works with the Docker Hub name, and
 `gh attestation verify oci://$DST@$DIGEST --repo mirabase/mirabase` works on either name.
 
 ## Updating tools used in CI and publishing
