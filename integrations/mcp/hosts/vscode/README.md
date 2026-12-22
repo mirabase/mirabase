@@ -2,7 +2,7 @@
 
 Copy [`.mcp.json`](.mcp.json) to a repository's root, or merge it into `~/.copilot/mcp-config.json` for every project (`$COPILOT_HOME/mcp-config.json` if you set that variable). Claude Code reads the same `.mcp.json`, so one file in the repository serves both; GitHub Copilot CLI reads the same `~/.copilot/mcp-config.json`. Get a key for the agent (Mirabase Cloud: in the console; a self-hosted server: as in [docs/mcp.md](../../../../docs/mcp.md#give-the-agent-its-own-key)) and set it as `AGENT_KEY`; the config names the variable, so no key is written to a file.
 
-What you need: VS Code 1.142 or newer. On macOS and Linux it takes the variable from your login shell when it starts, so set it in your shell profile; on Windows, set a user variable. Then quit VS Code and open it again. To check the connection, run "Chat: Open Customizations" and select MCP Servers.
+What you need: VS Code 1.142 or newer. On macOS and Linux it takes the variable from your login shell when it starts, so set it in your shell profile; on Windows, set a user variable. Then quit VS Code and open it again. In a remote window (SSH, WSL, a dev container) the agent runs on the remote machine: put `~/.copilot/mcp-config.json` and `AGENT_KEY` there. To check the connection, run "Chat: Open Customizations" and select MCP Servers.
 
 **Sign in on Mirabase Cloud.** Leave out the `headers` block, and no key is needed. Run "Chat: Open Customizations", select MCP Servers, open the menu next to `mirabase` and select Authenticate ([docs/mcp.md](../../../../docs/mcp.md#sign-in-on-mirabase-cloud)).
 

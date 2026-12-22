@@ -10,7 +10,7 @@
  *
  * In a terminal, `install` asks: which applications, sign in with OAuth or use an API key, the key (hidden, checked
  * with the server), and what to do with entries already there. With --yes, or without a terminal, it takes the flags;
- * without --auth it does what it always did: an entry that names the key's variable, and no network request.
+ * without --auth it writes entries that name the key's variable and makes no network request.
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants, readFileSync } from "node:fs";
@@ -47,7 +47,8 @@ it uses the flags:
   --api-url <url>   The server's API base URL (default https://api.mirabase.io).
   --url <url>       The MCP URL to use instead of the one built from --api-url and --tools.
   --name <name>     The MCP server name in the configurations (default mirabase).
-  --key-env <VAR>   The environment variable that holds the key (default MIRABASE_API_KEY).
+  --key-env <VAR>   The environment variable that holds the key (default MIRABASE_API_KEY). In a terminal, it also makes
+                    an API key the default answer to how the applications sign in.
   --write-configs <dir>  The earlier form of write-configs <dir>.
   --version         Print the version.
 Without --auth, the entries name the key's variable and nothing is sent over the network.
@@ -265,7 +266,8 @@ async function runInstall(parsed: Parsed): Promise<number> {
     console.log("\nDone:");
     for (const step of steps) console.log(describeStep(step, true));
   }
-  const manual = new Set(steps.filter((step) => step.status === "manual").map((step) => hostName(step.host)));
+  // A step that is only a sign-in stands under "Sign in" below, not above.
+  const manual = new Set(steps.filter((step) => step.status === "manual" && (step.next === undefined || step.snippet !== undefined)).map((step) => hostName(step.host)));
   if (manual.size > 0) console.log(`\nStill to do by hand, as shown above: ${[...manual].join(", ")}.`);
   for (const line of closingLines(steps, { options: chosen, keyInEnvironment: keyValue !== undefined })) console.log(line);
   return 0;

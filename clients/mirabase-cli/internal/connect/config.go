@@ -66,6 +66,8 @@ type Options struct {
 
 type resolved struct {
 	url, keyEnv string
+	// held is the Authorization value one file keeps, because the person put the key itself there; see devinKey.
+	held string
 }
 
 var keyEnvPattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
@@ -123,13 +125,21 @@ func encode(v any) json.RawMessage {
 	return bytes.TrimSpace(b.Bytes())
 }
 
+// envHeaders names the key's variable as ${env:NAME}, or keeps the value the person put in its place.
+func (r resolved) envHeaders() headers {
+	if r.held != "" {
+		return headers{r.held}
+	}
+	return headers{"Bearer ${env:" + r.keyEnv + "}"}
+}
+
 // cursorServer is Cursor's mcp.json entry: ${env:NAME} is expanded in url and headers. Devin Desktop's mcp_config.json
 // takes the same one.
 func cursorServer(r resolved) json.RawMessage {
 	return encode(struct {
 		URL     string  `json:"url"`
 		Headers headers `json:"headers"`
-	}{r.url, headers{"Bearer ${env:" + r.keyEnv + "}"}})
+	}{r.url, r.envHeaders()})
 }
 
 // windsurfServer is the entry for the file Windsurf kept under ~/.codeium, which Devin Desktop imports.
@@ -137,7 +147,7 @@ func windsurfServer(r resolved) json.RawMessage {
 	return encode(struct {
 		ServerURL string  `json:"serverUrl"`
 		Headers   headers `json:"headers"`
-	}{r.url, headers{"Bearer ${env:" + r.keyEnv + "}"}})
+	}{r.url, r.envHeaders()})
 }
 
 type httpServer struct {

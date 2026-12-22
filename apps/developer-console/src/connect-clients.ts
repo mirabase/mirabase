@@ -4,9 +4,9 @@
  * steps, a deep link where the host has one, and where the sign-in returns to.
  *
  * Nothing here claims what a vendor's own screens say beyond what `docs/mcp.md` (Hosted chat apps) and the README state.
- * Menu labels are kept generic. `checkedOn` is the day a person compared a host's steps with the vendor's pages; it is set
- * only after that was done, and the console says nothing about a comparison without it. Hosts whose menus still wait for
- * that comparison carry `manualCheck`.
+ * Menu labels are those of the vendors' English pages, as read on 2026-12-22. `checkedOn` is the day a person compared
+ * a host's steps with the vendor's pages; it is set only after that was done, and the console says nothing about a
+ * comparison without it. Hosts whose menus still wait for that comparison carry `manualCheck`.
  */
 
 import type { Language } from "./i18n.ts"

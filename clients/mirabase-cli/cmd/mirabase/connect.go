@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
@@ -119,12 +120,16 @@ func runConnect(e connect.Env, o connect.Options, yes bool, tio connectIO) (int,
 		return code, err
 	}
 	name, keyEnv := connect.HostName(o.Host), connect.KeyEnv(o)
+	readsVariable := slices.ContainsFunc(done, func(s connect.Step) bool { return !s.KeyInFile })
 	switch {
-	case o.Host == "claude-desktop":
+	case o.Host == "claude-desktop" || !readsVariable:
 		// It does not read the key from the environment; the note above says where it goes.
 		fmt.Fprintf(tio.out, "\nRestart %s so it reads the new configuration.\n", name)
 	case e.Getenv(keyEnv) == "":
 		fmt.Fprintf(tio.out, "\n%s is not set in this shell. Set %s in the environment %s starts in, then restart %s.\n", keyEnv, keyEnv, name, name)
+	case o.Host == "vscode":
+		// It takes the variable from the login shell, as the note above says, not from the shell it is opened from.
+		fmt.Fprintf(tio.out, "\nQuit %s and open it again, so it reads the new configuration.\n", name)
 	default:
 		fmt.Fprintf(tio.out, "\nRestart %s, from a shell where %s is set, so it reads the new configuration.\n", name, keyEnv)
 	}

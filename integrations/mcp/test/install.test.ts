@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,7 @@ function seed(path: string, text: string): void {
   writeFileSync(path, text);
 }
 
-/** What versions up to 0.11.8 wrote for VS Code with a key: an entry that asks for it, and the prompt it uses. */
+/** What earlier versions wrote for VS Code with a key: an entry that asks for it, and the prompt it uses. */
 const OLD_VSCODE_ENTRY = { type: "http", url: "https://api.mirabase.io/mcp/lean", headers: { Authorization: "Bearer ${input:mirabase-api-key}" } };
 const OLD_VSCODE_INPUT = { type: "promptString", id: "mirabase-api-key", description: "Mirabase API key", password: true };
 const VSCODE_ENTRY = { type: "http", url: "https://api.mirabase.io/mcp/lean", headers: { Authorization: "Bearer ${MIRABASE_API_KEY}" } };
@@ -54,6 +54,11 @@ describe("detection", () => {
     expect(userFiles({ home: "/h", platform: "linux", env: { DSH_HOME: "/d" }, cwd })["deepseek-harness"]).toEqual(["/d/cordis.patch.yml"]);
     const windows = userFiles({ home: "/h", platform: "win32", env: { APPDATA: "/a" }, cwd });
     expect(windows.windsurf).toEqual(["/a/devin/mcp_config.json", "/h/.codeium/windsurf/mcp_config.json"]);
+  });
+
+  test("Devin Desktop is found by its data folder", () => {
+    mkdirSync(file("Library", "Application Support", "Devin"), { recursive: true });
+    expect(detectHosts(environment)).toEqual(["windsurf"]);
   });
 
   test("devin-desktop is another name for windsurf", () => {
@@ -141,6 +146,20 @@ describe("install", () => {
     expect(editToml(near, "mirabase", table)).toBe(`${near}\n${table}`);
   });
 
+  test("Codex's file: comments above the next table stay", () => {
+    const table = `[mcp_servers.mirabase]\nurl = "https://m.test/mcp"\n`;
+    const next = `\n# my projects\n# (see the wiki)\n[projects."/work"]\ntrust_level = "trusted"\n`;
+    expect(editToml(`[mcp_servers.mirabase]\nurl = "https://old.test/mcp"\n${next}`, "mirabase", table)).toBe(`${table}${next}`);
+  });
+
+  test.each(['[mcp_servers."mirabase"]', "[mcp_servers.'mirabase']", "[ mcp_servers . mirabase ]", "[mcp_servers.mirabase] # shared files"])(
+    "Codex's file: %s is the table that is replaced",
+    (header) => {
+      const table = `[mcp_servers.mirabase]\nurl = "https://m.test/mcp"\n`;
+      expect(editToml(`a = 1\n\n${header}\nurl = "https://old.test/mcp"\n`, "mirabase", table)).toBe(`a = 1\n\n${table}`);
+    },
+  );
+
   test("the Codex table this writes is valid TOML", () => {
     mkdirSync(file(".codex"));
     install(environment, { tools: "full" });
@@ -190,6 +209,7 @@ describe("install", () => {
     });
     seed(editor, before);
     const plan = install(environment, { dryRun: true });
+    expect(plan[1]?.change).toBe("removes the mirabase entry");
     // One question about replacing, not one per file.
     expect(plan.map((step) => [step.host, step.status, step.existing])).toEqual([
       ["vscode", "would-write", undefined],
@@ -219,9 +239,25 @@ describe("install", () => {
     const editor = file("Library", "Application Support", "Code", "User", "mcp.json");
     const before = JSON.stringify({ servers: { mirabase: OLD_VSCODE_ENTRY }, inputs: [OLD_VSCODE_INPUT] });
     seed(editor, before);
-    expect(install(environment, { existing: "keep" })).toMatchObject([{ host: "vscode", status: "skipped", file: editor, existing: true }]);
+    const kept = install(environment, { existing: "keep" });
+    expect(kept).toMatchObject([{ host: "vscode", status: "skipped", file: editor, existing: true }]);
+    expect(kept[0]?.note).toContain("VS Code's default agent does not load it.");
     expect(readFileSync(editor, "utf8")).toBe(before);
     expect(existsSync(file(".copilot"))).toBe(false);
+    // It loads an entry with the address alone.
+    seed(editor, JSON.stringify({ servers: { mirabase: { type: "http", url: "https://api.mirabase.io/mcp/lean" } } }));
+    expect(install(environment, { existing: "keep" })[0]?.note).not.toContain("does not load it");
+  });
+
+  test.skipIf(process.platform === "win32")("VS Code: the backup of the old file is for its owner only, and the note says when it holds a key", () => {
+    const editor = file("Library", "Application Support", "Code", "User", "mcp.json");
+    seed(editor, JSON.stringify({ servers: { mirabase: { ...OLD_VSCODE_ENTRY, headers: { Authorization: "Bearer old-key" } } } }));
+    chmodSync(editor, 0o644);
+    const steps = install(environment, { key: "test-key-123" });
+    expect(statSync(`${editor}.mirabase-backup`).mode & 0o777).toBe(0o600);
+    expect(steps[1]?.note).toContain(`${editor}.mirabase-backup, still has the key`);
+    // The file itself keeps its mode.
+    expect(statSync(editor).mode & 0o777).toBe(0o644);
   });
 
   test("VS Code: an old file with comments is not edited; the person is told to delete the entry in it", () => {
@@ -246,18 +282,26 @@ describe("install", () => {
     expect(readFileSync(editor, "utf8")).toBe(old);
   });
 
-  test("VS Code with sign-in: the entry stays in the editor's file, and replaces one with a key in either file", () => {
+  // VS Code says of an entry in its own files that it needs an update to keep working.
+  test("VS Code with sign-in: the entry goes into the same file, moves there from the older one, and replaces one with a key", () => {
     const editor = file("Library", "Application Support", "Code", "User", "mcp.json");
+    const path = file(".copilot", "mcp-config.json");
     const signIn = { type: "http", url: "https://api.mirabase.io/mcp/lean" };
-    seed(editor, JSON.stringify({ servers: { mirabase: OLD_VSCODE_ENTRY }, inputs: [OLD_VSCODE_INPUT] }));
-    expect(install(environment, { auth: "oauth" })).toMatchObject([{ host: "vscode", status: "written", file: editor, existing: true }]);
-    expect(json(editor)).toEqual({ servers: { mirabase: signIn } });
-    expect(existsSync(file(".copilot"))).toBe(false);
-    // After a run with a key, the entry is in the other file; signing in replaces it there and leaves one entry.
-    install(environment);
+    seed(editor, JSON.stringify({ servers: { mirabase: signIn } }));
+    expect(install(environment, { auth: "oauth" }).map((step) => [step.status, step.file])).toEqual([
+      ["written", path],
+      ["written", editor],
+    ]);
+    expect(json(path)).toEqual({ mcpServers: { mirabase: signIn } });
     expect(json(editor)).toEqual({ servers: {} });
-    expect(install(environment, { auth: "oauth" })).toMatchObject([{ status: "written", file: file(".copilot", "mcp-config.json"), existing: true }]);
-    expect(json(file(".copilot", "mcp-config.json"))).toEqual({ mcpServers: { mirabase: signIn } });
+    expect(install(environment, { auth: "oauth" }).map((step) => step.status)).toEqual(["unchanged"]);
+    // From sign-in to a key and back: one entry, in the same file.
+    install(environment);
+    expect(json(path)).toEqual({ mcpServers: { mirabase: VSCODE_ENTRY } });
+    const [step] = install(environment, { auth: "oauth" });
+    expect(step).toMatchObject({ status: "written", file: path, existing: true });
+    expect(step?.note).not.toContain("MIRABASE_API_KEY");
+    expect(json(path)).toEqual({ mcpServers: { mirabase: signIn } });
     expect(json(editor)).toEqual({ servers: {} });
   });
 
@@ -275,6 +319,37 @@ describe("install", () => {
       [current, "unchanged"],
       [older, "unchanged"],
     ]);
+  });
+
+  test("Devin Desktop: once the app has run, its own file is written beside the older one", () => {
+    mkdirSync(file(".codeium", "windsurf"), { recursive: true });
+    mkdirSync(file("Library", "Application Support", "Devin"), { recursive: true });
+    expect(install(environment).map((step) => [step.file, step.status])).toEqual([
+      [file(".config", "devin", "mcp_config.json"), "written"],
+      [file(".codeium", "windsurf", "mcp_config.json"), "written"],
+    ]);
+  });
+
+  test("Devin Desktop: a key the person put in survives a second run, for the same server only", () => {
+    const current = file(".config", "devin", "mcp_config.json");
+    const byHand = () => writeFileSync(current, readFileSync(current, "utf8").replace("${env:MIRABASE_API_KEY}", "mine"));
+    expect(install(environment, { hosts: ["windsurf"] })[0]?.note).toContain("write the key itself in place of ${env:MIRABASE_API_KEY}");
+    byHand();
+    const [again] = install(environment);
+    expect(again).toMatchObject({ status: "unchanged", holdsKey: true });
+    expect(JSON.stringify(again)).not.toContain("mine");
+    // The rest of the entry is brought up to date.
+    expect(install(environment, { tools: "full" })[0]?.status).toBe("written");
+    expect(json(current).mcpServers.mirabase).toEqual({ url: "https://api.mirabase.io/mcp", headers: { Authorization: "Bearer mine" } });
+    // Another server, a key to write, or sign-in: the key goes.
+    install(environment, { apiUrl: "http://127.0.0.1:4010" });
+    expect(json(current).mcpServers.mirabase.headers.Authorization).toBe("Bearer ${env:MIRABASE_API_KEY}");
+    install(environment);
+    byHand();
+    install(environment, { key: "test-key-123" });
+    expect(json(current).mcpServers.mirabase.headers.Authorization).toBe("Bearer test-key-123");
+    install(environment, { auth: "oauth" });
+    expect(json(current).mcpServers.mirabase).toEqual({ url: "https://api.mirabase.io/mcp/lean" });
   });
 
   test("Devin Desktop: an older Windsurf alone keeps its file; an earlier entry in the current file gets url", () => {
@@ -361,6 +436,20 @@ describe("install", () => {
     expect(json(join(cwd, ".mcp.json")).mcpServers.mirabase).toEqual(VSCODE_ENTRY);
     expect(json(editor)).toEqual({ servers: {} });
     expect(existsSync(file(".copilot"))).toBe(false);
+  });
+
+  test("--project for VS Code with sign-in: one entry, in the file that Claude Code reads too", () => {
+    const shared = join(cwd, ".mcp.json");
+    const signIn = { type: "http", url: "https://api.mirabase.io/mcp/lean" };
+    // From a key to sign-in: the entry is replaced where it is.
+    install(environment, { project: true, hosts: ["vscode"] });
+    expect(install(environment, { project: true, hosts: ["vscode"], auth: "oauth" })).toMatchObject([{ status: "written", file: shared, existing: true }]);
+    expect(json(shared)).toEqual({ mcpServers: { mirabase: signIn } });
+    expect(existsSync(join(cwd, ".vscode"))).toBe(false);
+    // An entry that an earlier version wrote beside the shared one is taken out.
+    seed(join(cwd, ".vscode", "mcp.json"), JSON.stringify({ servers: { mirabase: signIn } }));
+    expect(install(environment, { project: true, hosts: ["claude-code", "vscode"], auth: "oauth" }).map((step) => step.status)).toEqual(["unchanged", "unchanged", "written"]);
+    expect(json(join(cwd, ".vscode", "mcp.json"))).toEqual({ servers: {} });
   });
 
   test("bad options are refused before anything is written", () => {

@@ -38,8 +38,9 @@
  *
  * Changed 2026-12-22, as documented that day:
  * - VS Code: its default agent reads `.mcp.json` in a repository and `~/.copilot/mcp-config.json` itself (`mcpServers`,
- *   `${NAME}` in header values). From the editor's own files (`.vscode/mcp.json`, the user's `mcp.json`) it gets no
- *   entry that asks for the key with `${input:id}`, and from the user's file none that names a variable at all
+ *   `${NAME}` in header values), and its documentation names these two for a new server. From the editor's own files
+ *   (`.vscode/mcp.json`, the user's `mcp.json`) it gets no entry that asks for the key with `${input:id}`, and from the
+ *   user's file none that names a variable at all; the agent those files belong to is removed in February 2027
  *   (code.visualstudio.com/docs/agents/reference/mcp-configuration; microsoft/vscode, agentHostMcpServerSupport.ts).
  * - Windsurf is Devin Desktop since June 2026: `~/.config/devin/mcp_config.json`, with the address in `url`
  *   (docs.devin.ai/cli/extensibility/mcp/configuration).
@@ -166,8 +167,8 @@ export function vscodeAddCommand(options?: McpLinkOptions): string {
 }
 
 /**
- * The prompt for the key that versions up to 0.11.8 declared in `inputs`. VS Code's default agent does not load an
- * entry that asks for its key, so nothing here writes it any more; the installer removes it.
+ * The prompt for the key that earlier versions declared in `inputs`. VS Code's default agent does not load an entry
+ * that asks for its key, so nothing here writes it any more; the installer removes it.
  */
 export const VSCODE_KEY_INPUT = { type: "promptString", id: "mirabase-api-key", description: "Mirabase API key", password: true } as const;
 

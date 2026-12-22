@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -41,6 +43,8 @@ type Step struct {
 	Note string
 	// Snippet is, for Manual, the command to run or the entry to add.
 	Snippet string
+	// KeyInFile: the entry holds a key the person put in, so the host reads no variable.
+	KeyInFile bool
 }
 
 // Pending reports whether any step would change something once confirmed.
@@ -106,6 +110,10 @@ func (e Env) userFiles(host string) []string {
 	}
 	return nil
 }
+
+// devinData is Devin Desktop's data folder, which is there once the app has run. The folder of Windsurf under ~/.codeium
+// stays in use after the update, so it does not say which of the two is here.
+func (e Env) devinData() string { return filepath.Join(e.configHome(), "Devin") }
 
 // claudeDataMoved reports whether Claude Desktop keeps its data in %LOCALAPPDATA%\Claude-Data, as it does on Windows
 // since version 5.1231.0 (November 2026). It no longer reads its file under %APPDATA% then, and the folder inside has no
@@ -390,7 +398,7 @@ func dropKeyInput(root *object) {
 	}
 }
 
-const desktopNote = "Claude Desktop does not read your shell's environment, so this is the one host where the key sits in a file: open the file, replace the placeholder in AUTH_HEADER with \"Bearer <your key>\", keep the file readable only by you, then restart Claude Desktop."
+const desktopNote = "Claude Desktop does not read your shell's environment, so this is the one host that always needs the key in a file: open the file, replace the placeholder in AUTH_HEADER with \"Bearer <your key>\", keep the file readable only by you, then restart Claude Desktop."
 
 const desktopMovedNote = "On Windows, Claude Desktop now keeps its file in a folder this command cannot name. In Claude Desktop, choose Edit config in Settings, Developer (newer versions: Settings, Desktop app, Extensions) to find it. Quit Claude Desktop, add this entry, replace the placeholder in AUTH_HEADER with \"Bearer <your key>\", and open it again."
 
@@ -460,7 +468,35 @@ func claudeCodeUserStep(r resolved) Step {
 
 // devinNote says what to do if Devin Desktop does not fill in the variable: its documentation does not say.
 func devinNote(r resolved, instead string) string {
-	return fmt.Sprintf("If the server answers 401, the app did not fill in ${env:%s}: %s.", r.keyEnv, instead)
+	return fmt.Sprintf("If the server answers 401, start Devin Desktop from a shell where %s is set. If that does not help, %s.", r.keyEnv, instead)
+}
+
+var writtenKey = regexp.MustCompile(`(?i)^Bearer\s+[^\s$]+$`)
+
+// devinKey is the Authorization value of the entry in file when that entry is for this server and holds the key itself:
+// the person put it there, as devinNote says, so it is kept. Otherwise it is "".
+func devinKey(file string, r resolved) string {
+	var cfg struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	var entry struct {
+		URL       string  `json:"url"`
+		ServerURL string  `json:"serverUrl"`
+		Headers   headers `json:"headers"`
+	}
+	text, _, err := read(file)
+	if err != nil || json.Unmarshal([]byte(text), &cfg) != nil || json.Unmarshal(cfg.MCPServers[serverName], &entry) != nil {
+		return ""
+	}
+	u, err := url.Parse(r.url)
+	if err != nil {
+		return ""
+	}
+	server := u.Scheme + "://" + u.Host + "/"
+	if !strings.HasPrefix(entry.URL, server) && !strings.HasPrefix(entry.ServerURL, server) || !writtenKey.MatchString(entry.Headers.Authorization) {
+		return ""
+	}
+	return entry.Headers.Authorization
 }
 
 func (e Env) userSteps(r resolved, o Options) ([]Step, error) {
@@ -474,10 +510,12 @@ func (e Env) userSteps(r resolved, o Options) ([]Step, error) {
 	case "cursor":
 		return one(jsonStep(o.Host, files[0], "mcpServers", cursorServer(r), o, ""))
 	case "windsurf":
-		// Every location that exists is written; with none, the first. The app merges its files by the server's name.
+		// Every location that is there is written; with none, the first. An older Windsurf alone gets no folder of Devin
+		// Desktop's: on Windows that is the app's data folder, and with one there the app does not offer to copy the
+		// person's settings from Windsurf.
 		var present []string
 		for _, f := range files {
-			if exists(f) || exists(filepath.Dir(f)) {
+			if exists(f) || exists(filepath.Dir(f)) || f == files[0] && exists(e.devinData()) {
 				present = append(present, f)
 			}
 		}
@@ -486,15 +524,20 @@ func (e Env) userSteps(r resolved, o Options) ([]Step, error) {
 		}
 		var steps []Step
 		for _, f := range present {
+			note := devinNote(r, "write the key itself in place of ${env:"+r.keyEnv+"} and keep this file readable only by you")
+			if r.held = devinKey(f, r); r.held != "" {
+				note = "The key in this file is kept."
+			}
 			entry := cursorServer(r)
 			if f != files[0] {
 				entry = windsurfServer(r)
 			}
-			s, err := jsonStep(o.Host, f, "mcpServers", entry, o, devinNote(r, "write the key itself in its place. This file stays on your computer"))
+			s, err := jsonStep(o.Host, f, "mcpServers", entry, o, note)
 			if err != nil {
 				// The other location is still written and reported.
 				s = Step{Host: o.Host, Status: Failed, File: f, Note: err.Error()}
 			}
+			s.KeyInFile = r.held != ""
 			steps = append(steps, s)
 		}
 		return steps, nil

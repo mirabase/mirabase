@@ -50,8 +50,9 @@ const LABEL: Record<InstallStep["status"], string> = {
  * snippet and note of a manual step, for a report that follows the plan that showed them.
  */
 export function describeStep(step: InstallStep, brief = false): string {
-  const replace = step.existing === true && (step.status === "would-write" || step.status === "manual") ? " (replaces the current entry)" : "";
-  const lines = [`  ${hostName(step.host)}: ${LABEL[step.status]}${replace}${step.file === undefined ? "" : `  ${step.file}`}`];
+  const change = step.change ?? (step.existing === true ? "replaces the current entry" : undefined);
+  const what = change !== undefined && (step.status === "would-write" || step.status === "manual") ? ` (${change})` : "";
+  const lines = [`  ${hostName(step.host)}: ${LABEL[step.status]}${what}${step.file === undefined ? "" : `  ${step.file}`}`];
   if (brief && step.status === "manual") return `${lines[0] ?? ""} (shown in the plan)`;
   if (step.note !== undefined) lines.push(`    ${step.note}`);
   if (step.snippet !== undefined) lines.push(...step.snippet.trimEnd().split("\n").map((line) => `      ${line}`));
@@ -83,7 +84,7 @@ export function closingLines(steps: readonly InstallStep[], closing: Closing): s
     lines.push("", CONSENT_NOTE);
     if (isCloud(options) && options.project !== true) {
       const connector = connectorSteps(options);
-      lines.push("", `Claude (web, desktop and mobile) and ChatGPT connect through a custom connector with ${connector.url}:`);
+      lines.push("", `Claude (web, desktop and mobile) and ChatGPT connect with the address ${connector.url}:`);
       lines.push("  Claude:", ...connector.claude.map((step, index) => `    ${String(index + 1)}. ${step}`));
       lines.push("  ChatGPT:", ...connector.chatgpt.map((step, index) => `    ${String(index + 1)}. ${step}`));
     }
@@ -92,7 +93,7 @@ export function closingLines(steps: readonly InstallStep[], closing: Closing): s
   }
   const keyEnv = options.keyEnv ?? "MIRABASE_API_KEY";
   // Claude Desktop reads no variable: its own step says what to do with the key.
-  const readsVariable = steps.some((step) => step.status !== "skipped" && step.host !== "claude-desktop" && closing.stored?.has(step.host) !== true);
+  const readsVariable = steps.some((step) => step.status !== "skipped" && step.host !== "claude-desktop" && step.holdsKey !== true && closing.stored?.has(step.host) !== true);
   if (options.key !== undefined) {
     lines.push("", "Restart each application so it reads the new configuration.");
   } else if (readsVariable && !closing.keyInEnvironment) {

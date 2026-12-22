@@ -33,12 +33,12 @@ In a terminal the installer asks, in this order:
      signs in on its own; the browser opens the Mirabase console, where you choose the Spaces and the permissions for
      that agent and approve. The installer then prints where each application starts the sign-in, and offers to run
      `codex mcp login mirabase` for Codex.
-   - **Use an API key.** The key comes from `MIRABASE_API_KEY` (`--key-env` names another variable) or is typed with
-     the input hidden. It is checked with `GET /v2/whoami` on the server before anything is written, and the installer
-     shows the key's name, prefix and Spaces, never the key. By default each entry names the variable and no file
-     holds the key; writing the key itself into each application's configuration file is a separate choice, made
-     after a warning that the files then hold it in plain text. A self-hosted engine accepts keys only, so the
-     installer does not offer sign-in there.
+   - **Use an API key.** The key comes from `MIRABASE_API_KEY` (`--key-env` names another variable, and makes this the
+     default answer) or is typed with the input hidden. It is checked with `GET /v2/whoami` on the server before
+     anything is written, and the installer shows the key's name, prefix and Spaces, never the key. By default each
+     entry names the variable and no file holds the key; writing the key itself into each application's configuration
+     file is a separate choice, made after a warning that the files then hold it in plain text. A self-hosted engine
+     accepts keys only, so the installer does not offer sign-in there.
 3. **What to do with an entry that is already there**: replace it or keep it, per application.
 
 It then shows the plan, asks once before writing, and for Claude Code offers to run `claude mcp add` (and
@@ -47,10 +47,10 @@ It then shows the plan, asks once before writing, and for Claude Code offers to 
 | Application | Sign in with OAuth | API key |
 | --- | --- | --- |
 | Claude Code | `claude mcp add --transport http --scope user mirabase <url>`; then `/mcp`, select `mirabase`, Authenticate | the same command with `--header "Authorization: Bearer $MIRABASE_API_KEY"` (Claude Code keeps the key in `~/.claude.json`; while the command runs, other users of the computer can see the key in the process list) |
-| Codex | `url` in `~/.codex/config.toml`; then `codex mcp login mirabase` | `url` and `bearer_token_env_var` |
+| Codex | `url` in `~/.codex/config.toml`; then `codex mcp login mirabase` (Codex 0.136 or newer) | `url` and `bearer_token_env_var` |
 | Cursor | `url` in `~/.cursor/mcp.json`; then Customize, MCPs, Sign In | `url` and an `Authorization` header with `${env:MIRABASE_API_KEY}` |
 | Devin Desktop (formerly Windsurf) | `url` in `~/.config/devin/mcp_config.json`; then Customize, MCPs, This computer, Authenticate | `url` and an `Authorization` header with `${env:MIRABASE_API_KEY}` |
-| VS Code | `type` and `url` in the user's `mcp.json`; then Chat: Open Customizations, MCP Servers, Authenticate | `type`, `url` and an `Authorization` header with `${MIRABASE_API_KEY}` in `~/.copilot/mcp-config.json` (VS Code 1.142 or newer) |
+| VS Code | `type` and `url` in `~/.copilot/mcp-config.json`; then Chat: Open Customizations, MCP Servers, Authenticate | `type`, `url` and an `Authorization` header with `${MIRABASE_API_KEY}` (VS Code 1.142 or newer) |
 | Claude Desktop, claude.ai | a custom connector with the address ([claude.ai/customize/connectors](https://claude.ai/customize/connectors)); the config file is not changed | `mcp-remote` in `claude_desktop_config.json`, with a placeholder to replace |
 | ChatGPT | a custom MCP server at [chatgpt.com/plugins](https://chatgpt.com/plugins), with the address and OAuth | not supported (it sends no key) |
 | DeepSeek Harness | not set up by the installer | the entry in `~/.dsh/cordis.patch.yml` |
@@ -77,8 +77,7 @@ npx @mirabase/mcp install --hosts cursor --auth key --key-env CURSOR_MIRABASE_KE
 | `--yes` | Write without asking. Without a terminal, nothing is written unless it is given. |
 | `--dry-run` | Show the plan and write nothing. |
 
-Without `--auth` it does what earlier versions did: entries that name `MIRABASE_API_KEY`, and no network request; it
-says how to choose.
+Without `--auth` it writes entries that name the key's variable and makes no network request; it says how to choose.
 
 ```sh
 npx @mirabase/mcp install --auth oauth --hosts claude-code,cursor --yes
@@ -100,19 +99,20 @@ node integrations/mcp/dist/cli.js install
 
 - It looks for each host's config folder under your home directory and adds a `mirabase` entry to the ones you
   choose. `--project` writes the repository files (`.mcp.json` for Claude Code and VS Code, `.cursor/mcp.json`,
-  `.codex/config.toml`, `.devin/mcp_config.json`; with sign-in, VS Code gets `.vscode/mcp.json`) in the current
-  directory instead; they never hold a key.
+  `.codex/config.toml`, `.devin/mcp_config.json`) in the current directory instead; they never hold a key.
 - The only network requests are the key check (`/v2/whoami`) and, for a server other than Mirabase Cloud, the
-  question whether it offers sign-in (its protected resource metadata). Only the `mirabase` entry is touched; a file
-  it changes is first copied to `<file>.mirabase-backup`; a file it cannot read as plain JSON is left alone and the
+  question whether it offers sign-in (its protected resource metadata). Only the `mirabase` entry is touched; when it is
+  replaced, settings you added to it are only in the backup. A file it changes is first copied to
+  `<file>.mirabase-backup`, readable by its owner only; a file it cannot read as plain JSON is left alone and the
   snippet to add by hand is printed (with the variable, never the key). Running it again changes nothing.
 - Claude Code keeps its user-level servers in a state file it rewrites itself, so the installer reads that file
   only to see whether an entry is there, and runs or prints the `claude mcp` command (or use `--project`).
-- VS Code gets an entry with a key in `~/.copilot/mcp-config.json` (`$COPILOT_HOME`), a file its default agent reads
-  itself; GitHub Copilot CLI reads it too. An entry that an earlier version of the installer wrote into the user's
-  `mcp.json` or `.vscode/mcp.json` is removed there. For VS Code 1.141 or older, see [hosts/vscode](hosts/vscode/).
+- VS Code's entry goes into `~/.copilot/mcp-config.json` (`$COPILOT_HOME`), a file its default agent reads itself;
+  GitHub Copilot CLI reads it too. A `mirabase` entry in the user's `mcp.json` or `.vscode/mcp.json`, where earlier
+  versions of the installer wrote it, is removed there. For VS Code 1.141 or older, see [hosts/vscode](hosts/vscode/).
 - Devin Desktop reads `~/.config/devin/mcp_config.json`, and Windsurf before it `~/.codeium/windsurf/mcp_config.json`.
-  The installer writes the ones whose folder is there, or the first when neither is.
+  The installer writes the first if Devin Desktop has run on this computer, and the second if its folder is there; with
+  neither, the first. A key for the same server that you wrote into one of them by hand is kept.
 - Claude Desktop on Windows keeps its file in a new folder since November 2026. When the installer finds that folder it
   prints the entry, and you add it to the file the application opens with Edit config.
 - DeepSeek Harness has no config file per project: the installer adds the entry to `~/.dsh/cordis.patch.yml`
@@ -203,9 +203,10 @@ Notes:
   generate it.
 - VS Code's install link and `code --add-mcp` write into the user's `mcp.json`. Its default agent does not load an entry
   from there that names a variable, and none that asks for the key. Use them for sign-in, and `vscode.config` with a key.
+  VS Code may offer to move such an entry to `~/.copilot/mcp-config.json`, where the installer writes it.
 - Claude Desktop's config file starts local programs only, so the entry runs `mcp-remote`, which forwards the header.
-- The VS Code user-level path the installer writes for sign-in (`<config>/Code/User/mcp.json`) is where the "MCP: Open
-  User Configuration" command opens the file; VS Code's docs name the command, not the path.
+- The user's `mcp.json` of VS Code, from which the installer takes out an earlier entry (`<config>/Code/User/mcp.json`),
+  is the file that the "MCP: Open User Configuration" command opens; VS Code's docs name the command, not the path.
 
 ## Test
 

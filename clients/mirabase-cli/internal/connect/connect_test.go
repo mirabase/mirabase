@@ -556,8 +556,51 @@ func TestDevinDesktopWritesEveryLocationThatExists(t *testing.T) {
 	if steps = r.connect(Options{Host: "windsurf"}); len(steps) != 1 || steps[0].Status != Unchanged || steps[0].File != old || exists(devin) {
 		t.Fatalf("%+v", steps)
 	}
+	// Once Devin Desktop has run, its own file is written too: Windsurf's folder stays in use after the update.
+	r.env.GOOS = "darwin"
+	os.MkdirAll(filepath.Join(r.env.Home, "Library", "Application Support", "Devin"), 0o755)
+	if steps = r.connect(Options{Host: "windsurf"}); len(steps) != 2 || steps[0].Status != Written || steps[0].File != devin || steps[1].File != old {
+		t.Fatalf("%+v", steps)
+	}
 	if HostID("devin-desktop") != "windsurf" || HostID("cursor") != "cursor" {
 		t.Fatal("devin-desktop is another name for windsurf")
+	}
+}
+
+// The note says to write the key itself into the file when the app does not fill in the variable: a later run for the
+// same server keeps it, in both files.
+func TestDevinDesktopKeepsAKeyThePersonPutIn(t *testing.T) {
+	r := setup(t)
+	devin := filepath.Join(r.env.Home, ".config", "devin", "mcp_config.json")
+	old := filepath.Join(r.env.Home, ".codeium", "windsurf", "mcp_config.json")
+	os.MkdirAll(filepath.Dir(devin), 0o755)
+	os.MkdirAll(filepath.Dir(old), 0o755)
+	for _, s := range r.connect(Options{Host: "windsurf"}) {
+		if s.Status != Written || s.KeyInFile || !strings.Contains(s.Note, "write the key itself in place of ${env:MIRABASE_API_KEY}") {
+			t.Fatalf("%+v", s)
+		}
+	}
+	for _, f := range []string{devin, old} {
+		os.WriteFile(f, []byte(strings.Replace(readFile(t, f), "${env:MIRABASE_API_KEY}", "theirs", 1)), 0o600)
+	}
+	for _, s := range r.connect(Options{Host: "windsurf"}) {
+		if s.Status != Unchanged || !s.KeyInFile || !strings.Contains(s.Note, "is kept") {
+			t.Fatalf("%+v", s)
+		}
+	}
+	// The rest of the entry is brought up to date.
+	r.connect(Options{Host: "windsurf", Tools: "full"})
+	for _, f := range []string{devin, old} {
+		if got := readFile(t, f); !strings.Contains(got, `"Bearer theirs"`) || !strings.Contains(got, `"https://api.mirabase.io/mcp"`) {
+			t.Fatal(got)
+		}
+	}
+	// Another server does not get this key.
+	r.connect(Options{Host: "windsurf", APIURL: "http://127.0.0.1:4010"})
+	for _, f := range []string{devin, old} {
+		if got := readFile(t, f); strings.Contains(got, "theirs") || !strings.Contains(got, `"Bearer ${env:MIRABASE_API_KEY}"`) {
+			t.Fatal(got)
+		}
 	}
 }
 
