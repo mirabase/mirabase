@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Rehearses a rolling upgrade: the previous release and this checkout serve one database at the same time.
+// Rehearses the upgrade from the previous release to this checkout on one database.
 //
 //   node scripts/compat/rolling-upgrade.mjs --previous <checkout of the previous release, built> \
 //     --admin-url postgres://postgres:<password>@127.0.0.1:5432/mirabase \
@@ -9,22 +9,28 @@
 // The database must be empty and hold the roles of `deploy/quickstart/initdb`; `.github/workflows/rolling-upgrade.yml`
 // has the commands that prepare it and both checkouts.
 //
-//   1. The previous release opens the database, then serves the API without workers. Files, an edit and a conversation
-//      are written through it, so their jobs wait in the queue.
-//   2. `migrate-rolling.js` of this checkout migrates the database under the running release. If it refuses, a pending
-//      migration is not declared backward compatible: the release needs a stopped upgrade, and the rehearsal ends there.
-//   3. The previous API goes on reading and writing, and this checkout's API writes too.
-//   4. A worker of the previous release processes the queue. Everything both APIs wrote must be published. Jobs of a
-//      stage it does not know must still be waiting, untouched.
-//   5. A worker of this checkout takes over, publishes one more file and must leave the queue empty, with nothing failed.
-//   6. Both APIs find every file, and the previous release starts again on the migrated database, as after a rollback.
+// The previous release opens the database and takes writes without workers, so their jobs wait. Then
+// `migrate-rolling.js` of this checkout migrates under it, and one of two rehearsals follows.
 //
-// When the previous release claims only the stages it knows (0.12.0 and later), a job of a made-up stage is queued ahead of
-// everything else, and both workers must pass it by. `--unknown-stage` queues it for an older release too, which fails on
-// it at every claim: that is how to see the rehearsal fail.
+// Rolling, when every pending migration is declared backward compatible (or none is pending):
+//   1. Handover. Both APIs write. A worker of the previous release starts and is stopped while jobs that it queued wait;
+//      a worker of this checkout finishes them. Then the other way round.
+//   2. Overlap. Workers of both releases run at the same time while both APIs write.
+//   3. Rollback. Only the previous release runs, API and worker, and processes new writes.
+//
+// Stopped, when a pending migration is not declared: the previous release is stopped, `migrate.js` runs, and this
+// checkout must finish what the previous one left in the queue.
+//
+// After every step each version must be published and current, no job may have failed, no process may have logged an
+// error, and search must find every file with its current text.
+//
+// From 0.12.0 on a worker claims only the stages it knows. When the previous release is one of these, a job of a made-up
+// stage waits in the queue from the start, and no worker may touch it. `--unknown-stage` queues it for an older release
+// too, whose worker fails on it at every claim: that is how to see the rehearsal fail.
 //
 // The language model is the repository's stand-in (`examples/stub-model`) and embeddings are word hashes: no key, no
-// download, no paid call. The rehearsal says nothing about quality.
+// download, no paid call. The rehearsal says nothing about quality, and it does not cover the vector index, the object
+// store of a larger deployment, or SDKs.
 
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -33,9 +39,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 /** A stage that no release has. */
-const UNKNOWN_STAGE = 'stage_of_a_later_release'
+const MADE_UP_STAGE = 'stage_of_a_later_release'
+/** Work after publish. A worker queues it when it publishes a version, and a loop of its own runs it. */
+const SIDE_STAGES = ['relate', 'classify', 'summarize', 'distill', 'cue']
 const PORTS = { previous: 4031, current: 4032, model: 4033 }
-const STEP_TIMEOUT_MS = 120_000
+const STEP_TIMEOUT_MS = 90_000
+const REQUEST_TIMEOUT_MS = 30_000
+/** Below the limit of the CI step, so that a hang ends with the state of the queue instead of a killed job. */
+const TOTAL_TIMEOUT_MS = 270_000
 
 const args = process.argv.slice(2)
 const option = (name, fallback) => {
@@ -66,20 +77,37 @@ const sharedEnv = {
   MIRABASE_SEARCH_PROJECTION_STORE: 'pg', MIRABASE_PG_DENSE_SEARCH: 'on', MIRABASE_EMBEDDING: 'hash',
   MIRABASE_ORPHAN_UPLOAD_CLEANUP_INTERVAL_SECONDS: '3600', MIRABASE_ORPHAN_UPLOAD_CLEANUP_BATCH_SIZE: '100', MIRABASE_IDEMPOTENCY_SWEEP_BATCH_SIZE: '100',
   MIRABASE_WORKERS: '2', MIRABASE_DB_POOL_SIZE: '12',
-  MIRABASE_KNOWLEDGE_MAP: 'on', MIRABASE_MEMORY_EVIDENCE: 'on', MIRABASE_MEMORY_LINKING: 'on',
+  // The optional layers that a self-hosted install turns on.
+  MIRABASE_KNOWLEDGE_MAP: 'on', MIRABASE_MEMORY_EVIDENCE: 'on', MIRABASE_MEMORY_LINKING: 'on', MIRABASE_MEMORY_PROFILE: 'on', MIRABASE_EXPERIENCE: 'on',
   LLM_BASE_URL: `http://127.0.0.1:${PORTS.model}/v1`, LLM_MODEL: 'stub-answer', LLM_API_KEY: 'stub-not-a-secret',
   MIRABASE_AUTO_SUMMARIZE_DELAY_SECONDS: '0', MIRABASE_AUTO_DISTILL_DELAY_SECONDS: '0', MIRABASE_AUTO_CUES_DELAY_SECONDS: '0',
 }
 
 function start(name, script, { cwd = engineDir('current'), env = {}, scriptArgs = [] } = {}) {
   const child = spawn(process.execPath, [script, ...scriptArgs], { cwd, env: { ...sharedEnv, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
-  const process_ = { name, child, log: '', exit: undefined }
-  const keep = (chunk) => { process_.log = (process_.log + String(chunk)).slice(-400_000) }
-  child.stdout.on('data', keep)
-  child.stderr.on('data', keep)
-  process_.exited = new Promise((done) => child.on('exit', (code) => { process_.exit = code ?? 1; running.delete(process_); done(process_.exit) }))
-  running.add(process_)
-  return process_
+  const started_ = { name, child, port: Number(env.MIRABASE_PORT), tail: [], errors: [], exit: undefined }
+  let rest = ''
+  const read = (chunk) => {
+    const lines = (rest + String(chunk)).split('\n')
+    rest = lines.pop() ?? ''
+    for (const line of lines) {
+      if (line.includes('"level":"error"')) started_.errors.push(line)
+      if (line.trim() !== '' && !line.includes('"level":"info"')) started_.tail.push(line)
+    }
+    started_.tail = started_.tail.slice(-20)
+  }
+  child.stdout.on('data', read)
+  child.stderr.on('data', read)
+  started_.exited = new Promise((done) => child.on('exit', (code) => { read('\n'); started_.exit = code ?? 1; running.delete(started_); done(started_.exit) }))
+  running.add(started_)
+  return started_
+}
+
+const describe = (process_) => `${process_.name}${process_.exit === undefined ? '' : ` stopped with exit code ${process_.exit}`}:\n${process_.tail.join('\n').slice(0, 3000)}`
+
+/** Every error line counts: a worker can empty its queue and still fail on one job at every claim. */
+function noErrors(process_) {
+  if (process_.errors.length > 0) fail(`${process_.name} logged ${process_.errors.length} errors; the first:\n${process_.errors[0].slice(0, 700)}`)
 }
 
 async function stop(process_) {
@@ -90,180 +118,238 @@ async function stop(process_) {
   clearTimeout(killer)
 }
 
-async function waitFor(what, check, timeoutMs = STEP_TIMEOUT_MS) {
+/** Polls until `check` returns something other than undefined or false. `what` is a text, or a function called on timeout. */
+async function waitFor(what, check, { timeoutMs = STEP_TIMEOUT_MS, everyMs = 300 } = {}) {
   const until = Date.now() + timeoutMs
   for (;;) {
     const value = await check()
     if (value !== undefined && value !== false) return value
     if (Date.now() > until) fail(`timed out after ${timeoutMs / 1000} s waiting for ${typeof what === 'function' ? what() : what}`)
-    await new Promise((next) => setTimeout(next, 500))
+    await new Promise((next) => setTimeout(next, everyMs))
   }
 }
 
+/** Runs a command to its end and returns its exit code. */
+async function finish(process_) {
+  await waitFor(() => `the end of ${describe(process_)}`, () => process_.exit !== undefined)
+  return process_.exit
+}
+
 async function healthy(process_, port) {
-  await waitFor(`${process_.name} to start`, async () => {
-    if (process_.exit !== undefined) fail(`${process_.name} stopped with exit code ${process_.exit}:\n${process_.log.split('\n').filter((line) => !line.includes('"level":"info"')).slice(-15).join('\n')}`)
-    return fetch(`http://127.0.0.1:${port}/health`).then((response) => response.status === 200, () => false)
+  await waitFor(() => `the start of ${describe(process_)}`, () => {
+    if (process_.exit !== undefined) fail(describe(process_))
+    return fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(5_000) }).then((response) => response.status === 200, () => false)
   })
+  return process_
 }
-
-const api = (release, secrets) => start(`the ${release} API`, 'dist/developer-server.js', {
-  cwd: engineDir(release),
-  env: { ...secrets, MIRABASE_ROLE: 'ingest,retriever', MIRABASE_PORT: String(PORTS[release]), MIRABASE_PUBLIC_BASE_URL: `http://127.0.0.1:${PORTS[release]}` },
-})
-// A worker serves /health only; it gets a port of its own so that it can run beside its API.
-const worker = (release, secrets) => start(`the ${release} worker`, 'dist/developer-server.js', {
-  cwd: engineDir(release),
-  env: { ...secrets, MIRABASE_ROLE: 'worker', MIRABASE_PORT: String(PORTS[release] + 10), MIRABASE_PUBLIC_BASE_URL: `http://127.0.0.1:${PORTS[release] + 10}` },
-})
-
-async function call(release, key, method, path, body, headers = {}) {
-  const text = typeof body === 'string'
-  const response = await fetch(`http://127.0.0.1:${PORTS[release]}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${key}`, ...(body === undefined ? {} : { 'content-type': text ? 'text/markdown; charset=utf-8' : 'application/json' }), ...headers },
-    ...(body === undefined ? {} : { body: text ? body : JSON.stringify(body) }),
-  })
-  const answer = await response.text()
-  if (!response.ok) fail(`${release} API: ${method} ${path} answered ${response.status}: ${answer.slice(0, 400)}`)
-  return answer === '' ? {} : JSON.parse(answer)
-}
-
-const TOPICS = ['aurora', 'basalt', 'cobalt', 'dahlia', 'ember', 'fjord', 'garnet', 'harbor', 'indigo', 'juniper']
-/** The files the previous release writes before and after the migration, this checkout's, and one after the last old worker. */
-const BY = { before: TOPICS.slice(0, 5), after: TOPICS.slice(5, 6), current: TOPICS.slice(6, 9), last: TOPICS.slice(9) }
-const pathOf = (topic) => `/rolling/${topic}.md`
-const textOf = (topic, day) => `# ${topic}\n\nThe ${topic} release ships on ${day}. Tina owns the ${topic} checklist and keeps it in the handbook.\n`
 
 async function main() {
   const database = new pg.Client({ connectionString: urls.admin })
   await database.connect()
   const rows = async (sql, params) => (await database.query(sql, params)).rows
-  const queue = () => rows(`SELECT stage, status, count(*)::int AS jobs, GREATEST(0, round(extract(epoch FROM min(run_after) - now())))::int AS due_in_seconds
-     FROM jobs WHERE status IN ('queued', 'running', 'failed') GROUP BY 1, 2 ORDER BY 1, 2`)
-
+  const waiting = () => rows(
+    `SELECT stage, status, count(*)::int AS jobs FROM jobs WHERE status NOT IN ('done', 'cancelled') AND stage <> $1
+      GROUP BY 1, 2 ORDER BY 1, 2`, [MADE_UP_STAGE])
+  const giveUp = setTimeout(() => {
+    void waiting().catch(() => 'unknown').then((queue) => {
+      console.error(`rolling upgrade rehearsal failed: still running after ${TOTAL_TIMEOUT_MS / 1000} s; the queue: ${JSON.stringify(queue)}`)
+      for (const process_ of running) process_.child.kill('SIGKILL')
+      process.exit(1)
+    })
+  }, TOTAL_TIMEOUT_MS)
   try {
-    const model = start('the stand-in model', join(checkouts.current, 'examples', 'stub-model', 'server.mjs'), {
-      env: { STUB_MODEL_PORT: String(PORTS.model), STUB_MODEL_DOCUMENTS: 'on' },
-    })
-    await waitFor('the stand-in model', () => fetch(`http://127.0.0.1:${PORTS.model}/v1/models`).then(() => true, () => model.exit !== undefined && fail(model.log)))
-
-    // The starter's first start migrates, generates the deployment's secrets and opens a tenant with a key.
-    const first = start('the previous release', 'dist/starter/main.js', {
-      cwd: engineDir('previous'), env: { MIRABASE_PORT: String(PORTS.previous), MIRABASE_PUBLIC_BASE_URL: `http://127.0.0.1:${PORTS.previous}` },
-    })
-    await healthy(first, PORTS.previous)
-    const printed = start('the key', 'dist/starter/main.js', { cwd: engineDir('previous'), scriptArgs: ['env'] })
-    await printed.exited
-    const key = /MIRABASE_API_KEY='?([^'\s]+)/u.exec(printed.log)?.[1] ?? fail(`no key in the starter's answer:\n${printed.log}`)
-    await stop(first)
-    const secrets = secretsEnv(JSON.parse(readFileSync(join(sharedEnv.MIRABASE_STORAGE_ROOT, 'starter', 'secrets.json'), 'utf8')))
-    const types = async (release) => import(join(engineDir(release), 'dist', 'jobs', 'types.js'))
-    const known = (await types('previous')).JOB_STAGES
-    const added = (await types('current')).JOB_STAGES.filter((stage) => !known.includes(stage))
-    const plantUnknown = 'KNOWN_STAGES_SQL' in await types('previous') || args.includes('--unknown-stage')
-    say(`previous release ready; stages it does not know: ${added.length === 0 ? 'none' : added.join(', ')}`)
-
-    let previous = api('previous', secrets)
-    await healthy(previous, PORTS.previous)
-    const spaceId = (await call('previous', key, 'GET', '/v2/spaces')).data?.[0]?.id ?? fail('no Space')
-    const files = `/v2/spaces/${encodeURIComponent(spaceId)}/files?path=`
-    const write = (release, topic, day, headers) => call(release, key, 'PUT', `${files}${encodeURIComponent(pathOf(topic))}`, textOf(topic, day), headers)
-    if (plantUnknown) {
-      await rows(
-        `INSERT INTO jobs (id, tenant, entry_id, version_id, stage)
-         SELECT 'job_unknown', tenant, 'entry_unknown', 'version_unknown', $1 FROM collections WHERE id = $2`, [UNKNOWN_STAGE, spaceId])
-      added.push(UNKNOWN_STAGE)
-    }
-    for (const topic of BY.before) await write('previous', topic, 'Friday')
-    await write('previous', 'aurora', 'Monday')
-    await call('previous', key, 'POST', `/v2/spaces/${encodeURIComponent(spaceId)}/ingest`, {
-      kind: 'conversation', session_id: 'rolling', messages: [{ role: 'user', content: 'I prefer short release notes.' }],
-    })
-    const waiting = (await rows("SELECT count(*)::int AS jobs FROM jobs WHERE status = 'queued'"))[0].jobs
-    if (waiting === 0) fail('nothing is waiting in the queue: the rehearsal would prove nothing')
-    say(`the previous API wrote 5 files, an edit and a conversation; ${waiting} jobs wait`)
-
-    const migration = start('the rolling migration', 'dist/migrate-rolling.js', { env: secrets })
-    const code = await migration.exited
-    if (code === 3) {
-      say(`a pending migration is not declared backward compatible: this upgrade needs a stop.\n${tail(migration)}`)
-      console.log('::notice title=Rolling upgrade::A pending migration is not backward compatible, so the next release needs a stopped upgrade. Say so under "Migrations" in the changelog.')
-      return
-    }
-    if (code !== 0) fail(`migrate-rolling.js stopped with exit code ${code}:\n${tail(migration)}`)
-    say('migrated under the running release')
-
-    for (const topic of BY.after) await write('previous', topic, 'Friday')
-    const current = api('current', secrets)
-    await healthy(current, PORTS.current)
-    for (const topic of BY.current) await write('current', topic, 'Friday')
-    await write('current', 'basalt', 'Monday')
-    say('both APIs wrote after the migration')
-
-    /** Waits until `process_` has emptied the queue of everything but `except`. */
-    const drained = async (process_, except) => {
-      let depth = []
-      let told = Date.now()
-      await waitFor(() => `${process_.name} to finish its work; the queue still holds ${JSON.stringify(depth)}\n${tail(process_)}`, async () => {
-        if (process_.exit !== undefined) fail(`${process_.name} stopped with exit code ${process_.exit}:\n${tail(process_)}`)
-        depth = await queue()
-        const failed = depth.filter((row) => row.status === 'failed')
-        if (failed.length > 0) fail(`jobs failed: ${JSON.stringify(failed)}`)
-        if (depth.every((row) => except.includes(row.stage))) return true
-        if (Date.now() - told > 15_000) {
-          told = Date.now()
-          say(`${process_.name} is still working: ${JSON.stringify(depth)}`)
-        }
-        return false
-      })
-      // A worker can get through its queue and still fail on one job at every claim: another loop holds that job for a moment.
-      const errors = process_.log.split('\n').filter((line) => line.includes('"event":"worker.loop_error"'))
-      if (errors.length > 0) fail(`${process_.name} finished its work, but its loop failed ${errors.length} times; the first:\n${errors[0].slice(0, 600)}`)
-    }
-    const oldWorker = worker('previous', secrets)
-    await drained(oldWorker, added)
-    const unpublished = await rows(
-      `SELECT node.name, version.status FROM path_nodes node JOIN entries entry ON entry.id = node.entry_id
-         JOIN versions version ON version.id = entry.latest_version_id
-        WHERE node.entry_id IS NOT NULL AND (version.status <> 'published' OR entry.current_version_id IS DISTINCT FROM entry.latest_version_id)`)
-    if (unpublished.length > 0) fail(`not published by the previous worker: ${JSON.stringify(unpublished)}`)
-    const left = await rows("SELECT stage, attempts FROM jobs WHERE status = 'queued'")
-    if (left.some((row) => !added.includes(row.stage) || row.attempts > 0)) fail(`the previous worker touched work it does not know: ${JSON.stringify(left)}`)
-    say(`the previous worker published everything both APIs wrote; left for the new worker: ${left.length}`)
-    await stop(oldWorker)
-
-    for (const topic of BY.last) await write('previous', topic, 'Friday')
-    await drained(worker('current', secrets), [UNKNOWN_STAGE])
-    const planted = (await rows('SELECT status, attempts, claim_sequence::int AS claims FROM jobs WHERE stage = $1', [UNKNOWN_STAGE]))[0]
-    if (plantUnknown && (planted?.status !== 'queued' || planted.attempts !== 0 || planted.claims !== 0)) fail(`a worker took a job of a stage it does not know: ${JSON.stringify(planted)}`)
-    say(`the new worker published the last file and left nothing${plantUnknown ? ' but the job of the made-up stage' : ''} in the queue; nothing failed`)
-
-    const find = async (release) => {
-      for (const topic of TOPICS) {
-        const day = topic === 'aurora' || topic === 'basalt' ? 'Monday' : 'Friday'
-        const found = await call(release, key, 'POST', '/v2/retrieval/search', { query: `When does the ${topic} release ship?`, space_ids: [spaceId] })
-        const text = JSON.stringify(found)
-        if (!text.includes(pathOf(topic)) || !text.includes(`${topic} release ships on ${day}`)) fail(`${release} API: ${pathOf(topic)} is not found with its current text (${day})`)
-      }
-    }
-    await find('previous')
-    await find('current')
-    say(`both APIs find all ${TOPICS.length} files with their current text`)
-
-    await stop(previous)
-    previous = api('previous', secrets)
-    await healthy(previous, PORTS.previous)
-    await find('previous')
-    say('the previous release starts again on the migrated database: a rollback works')
+    await rehearse(rows, waiting)
   } finally {
+    clearTimeout(giveUp)
     await Promise.all([...running].map(stop))
     await database.end()
     rmSync(root, { recursive: true, force: true })
   }
 }
 
-const tail = (process_) => process_.log.split('\n').filter((line) => line.trim() !== '' && !line.includes('"level":"info"')).slice(-15).join('\n')
+async function rehearse(rows, waiting) {
+  const model = start('the stand-in model', join(checkouts.current, 'examples', 'stub-model', 'server.mjs'), {
+    env: { STUB_MODEL_PORT: String(PORTS.model), STUB_MODEL_DOCUMENTS: 'on' },
+  })
+  await waitFor('the stand-in model', () => fetch(`http://127.0.0.1:${PORTS.model}/v1/models`).then(() => true, () => model.exit !== undefined && fail(describe(model))))
+
+  // The starter's first start migrates, generates the deployment's secrets and opens a tenant with a key.
+  const first = await healthy(start('the previous release', 'dist/starter/main.js', {
+    cwd: engineDir('previous'), env: { MIRABASE_PORT: String(PORTS.previous), MIRABASE_PUBLIC_BASE_URL: `http://127.0.0.1:${PORTS.previous}` },
+  }), PORTS.previous)
+  const printed = start('the key', 'dist/starter/main.js', { cwd: engineDir('previous'), scriptArgs: ['env'] })
+  await finish(printed)
+  const key = /MIRABASE_API_KEY='?([^'\s]+)/u.exec(printed.tail.join('\n'))?.[1] ?? fail(`no key in the answer of ${describe(printed)}`)
+  await stop(first)
+  const secrets = secretsEnv(JSON.parse(readFileSync(join(sharedEnv.MIRABASE_STORAGE_ROOT, 'starter', 'secrets.json'), 'utf8')))
+
+  const load = (release, file) => import(join(engineDir(release), 'dist', ...file))
+  const version = (await load('previous', ['version.js'])).MIRABASE_ENGINE_VERSION
+  const [major = 0, minor = 0] = version.split('.').map(Number)
+  const plant = major > 0 || minor >= 12 || args.includes('--unknown-stage')
+  const known = (await load('previous', ['jobs', 'types.js'])).JOB_STAGES
+  const added = (await load('current', ['jobs', 'types.js'])).JOB_STAGES.filter((stage) => !known.includes(stage))
+  say(`${version} is ready; stages this checkout adds: ${added.length === 0 ? 'none' : added.join(', ')}`)
+
+  const serve = (release, role, port) => healthy(start(`the ${role === 'worker' ? 'worker' : 'API'} of ${release === 'previous' ? version : 'this checkout'}`, 'dist/developer-server.js', {
+    cwd: engineDir(release),
+    env: { ...secrets, MIRABASE_ROLE: role, MIRABASE_PORT: String(port), MIRABASE_PUBLIC_BASE_URL: `http://127.0.0.1:${port}` },
+  }), port)
+  const api = (release) => serve(release, 'ingest,retriever', PORTS[release])
+  // A worker serves /health only, on a port of its own, so that it can run beside its API.
+  const worker = (release) => serve(release, 'worker', PORTS[release] + 10)
+
+  const call = async (release, method, path, body) => {
+    const text = typeof body === 'string'
+    const response = await fetch(`http://127.0.0.1:${PORTS[release]}${path}`, {
+      method, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: { authorization: `Bearer ${key}`, ...(body === undefined ? {} : { 'content-type': text ? 'text/markdown; charset=utf-8' : 'application/json' }) },
+      ...(body === undefined ? {} : { body: text ? body : JSON.stringify(body) }),
+    })
+    const answer = await response.text()
+    // A worker may hold the Space for a moment; the SDKs send such a request again.
+    if (response.status === 409 && answer.includes('"retryable":true')) {
+      await new Promise((next) => setTimeout(next, 100))
+      return call(release, method, path, body)
+    }
+    if (!response.ok) fail(`the ${release} API answered ${response.status} to ${method} ${path}: ${answer.slice(0, 400)}`)
+    return answer === '' ? {} : JSON.parse(answer)
+  }
+
+  let previous = await api('previous')
+  const space = (await call('previous', 'GET', '/v2/spaces')).data?.[0]?.id ?? fail('no Space')
+  /** Every file written so far, with the day it states now. */
+  const files = new Map()
+  const pathOf = (name) => `/rolling/${name}.md`
+  const write = async (release, name, day) => {
+    await call(release, 'PUT', `/v2/spaces/${encodeURIComponent(space)}/files?path=${encodeURIComponent(pathOf(name))}`,
+      `# ${name}\n\nThe ${name} release ships on ${day}. Tina owns the ${name} checklist and keeps it in the handbook.\n`)
+    files.set(name, day)
+  }
+  let batches = 0
+  /** Each of `releases` writes `count` files, edits one it did not write if there is one, and stores a conversation. */
+  const writeBatch = async (releases, count) => {
+    batches += 1
+    const older = [...files.keys()]
+    for (let index = 0; index < count; index += 1) {
+      for (const release of releases) await write(release, `${release}${batches}x${index}`, 'Friday')
+    }
+    for (const release of releases) {
+      const edited = older.find((name) => !name.startsWith(release) && files.get(name) === 'Friday')
+      if (edited !== undefined) await write(release, edited, 'Monday')
+      await call(release, 'POST', `/v2/spaces/${encodeURIComponent(space)}/ingest`, {
+        kind: 'conversation', session_id: `${release}-${batches}`, messages: [{ role: 'user', content: `I prefer short release notes, number ${batches}.` }],
+      })
+    }
+  }
+
+  /** Waits until nothing is left to do, then checks what the processes logged and what the database holds. */
+  const settled = async (processes) => {
+    let queue = []
+    await waitFor(() => `the queue to empty; it holds ${JSON.stringify(queue)}\n${processes.map(describe).join('\n')}`, async () => {
+      for (const process_ of processes) if (process_.exit !== undefined) fail(describe(process_))
+      queue = await waiting()
+      const stuck = queue.filter((row) => !['queued', 'running'].includes(row.status))
+      if (stuck.length > 0) fail(`jobs that did not end well: ${JSON.stringify(stuck)}`)
+      return queue.length === 0
+    })
+    processes.forEach(noErrors)
+    const unpublished = await rows(
+      `SELECT entry.id, entry.source_type, version.status FROM entries entry JOIN versions version ON version.id = entry.latest_version_id
+        WHERE NOT entry.deleted AND (version.status <> 'published' OR entry.current_version_id IS DISTINCT FROM entry.latest_version_id)`)
+    if (unpublished.length > 0) fail(`written, processed and still not published: ${JSON.stringify(unpublished)}`)
+    if (!plant) return
+    const planted = (await rows('SELECT status, attempts, claim_sequence::int AS claims FROM jobs WHERE stage = $1', [MADE_UP_STAGE]))[0]
+    if (planted?.status !== 'queued' || planted.attempts !== 0 || planted.claims !== 0) fail(`a worker took the job of a stage it does not know: ${JSON.stringify(planted)}`)
+  }
+
+  /** Jobs this process finished, from its own counters. */
+  const jobsRunBy = async (process_) => {
+    const response = await fetch(`http://127.0.0.1:${process_.port}/metrics`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), headers: { authorization: `Bearer ${secrets.MIRABASE_API_KEY}` } })
+    if (!response.ok) fail(`${process_.name} answered ${response.status} to /metrics`)
+    return [...(await response.text()).matchAll(/^mirabase_job_completed_total\{[^}]*\} (\d+)/gmu)].reduce((sum, match) => sum + Number(match[1]), 0)
+  }
+
+  const findAll = async (release) => {
+    for (const [name, day] of files) {
+      const found = JSON.stringify(await call(release, 'POST', '/v2/retrieval/search', { query: `When does the ${name} release ship?`, space_ids: [space] }))
+      if (!found.includes(pathOf(name)) || !found.includes(`${name} release ships on ${day}`)) fail(`the ${release} API does not find ${pathOf(name)} with its current text (${day})`)
+    }
+  }
+
+  if (plant) {
+    await rows(
+      `INSERT INTO jobs (id, tenant, entry_id, version_id, stage)
+       SELECT 'job_made_up', tenant, 'entry_made_up', 'version_made_up', $1 FROM collections WHERE id = $2`, [MADE_UP_STAGE, space])
+  }
+  await writeBatch(['previous'], 5)
+  say(`${version} took ${files.size} files and a conversation without a worker; ${JSON.stringify(await waiting())}`)
+
+  const migration = start('migrate-rolling.js', 'dist/migrate-rolling.js', { env: secrets })
+  const code = await finish(migration)
+  if (code === 3) {
+    say(`a pending migration is not declared backward compatible: this upgrade needs a stop\n${migration.tail.join('\n')}`)
+    console.log('::notice title=Rolling upgrade::A pending migration is not declared backward compatible, so the next release needs a stopped upgrade. Its changelog has to say so under "Migrations". The stopped upgrade is rehearsed instead.')
+    await stop(previous)
+    noErrors(previous)
+    const stopped = start('migrate.js', 'dist/migrate.js', { env: secrets })
+    if (await finish(stopped) !== 0) fail(describe(stopped))
+    const current = await api('current')
+    const finisher = await worker('current')
+    await settled([finisher])
+    await writeBatch(['current'], 3)
+    await settled([finisher])
+    await findAll('current')
+    noErrors(current)
+    say(`stopped upgrade: this checkout finished the queue of ${version}, and finds all ${files.size} files`)
+    return
+  }
+  if (code !== 0) fail(describe(migration))
+  await findAll('previous')
+  const current = await api('current')
+  say(`migrated under ${version}, which goes on answering`)
+
+  for (const [from, to] of [['previous', 'current'], ['current', 'previous']]) {
+    await writeBatch(['previous', 'current'], 8)
+    const leaving = await worker(from)
+    // Stopped as soon as work waits that this worker queued itself, before and after publish: the APIs queue `parse` only.
+    await waitFor(() => `work queued by ${describe(leaving)}`, async () => {
+      const own = (await waiting()).filter((row) => row.status === 'queued' && row.stage !== 'parse')
+      return own.some((row) => SIDE_STAGES.includes(row.stage)) && own.some((row) => !SIDE_STAGES.includes(row.stage))
+    }, { everyMs: 15 })
+    await stop(leaving)
+    noErrors(leaving)
+    const handed = (await waiting()).filter((row) => row.stage !== 'parse')
+    if (handed.length === 0) fail(`${leaving.name} left nothing of its own in the queue: the handover would prove nothing`)
+    const taking = await worker(to)
+    await settled([taking])
+    await stop(taking)
+    say(`handover: ${taking.name} finished what ${leaving.name} had queued (${handed.map((row) => `${row.jobs} ${row.stage}`).join(', ')})`)
+  }
+
+  const both = [await worker('previous'), await worker('current')]
+  await writeBatch(['previous', 'current'], 12)
+  await settled(both)
+  const shares = await Promise.all(both.map(async (process_) => ({ name: process_.name, jobs: await jobsRunBy(process_) })))
+  for (const share of shares) if (share.jobs === 0) fail(`${share.name} ran no job while both workers were up: the overlap proved nothing`)
+  say(`overlap: ${shares.map((share) => `${share.name} ran ${share.jobs} jobs`).join(', ')}, and the queue is empty`)
+  await Promise.all(both.map(stop))
+  await findAll('previous')
+  await findAll('current')
+  noErrors(current)
+  say(`both APIs find all ${files.size} files with their current text`)
+
+  await stop(current)
+  await stop(previous)
+  noErrors(previous)
+  previous = await api('previous')
+  await writeBatch(['previous'], 3)
+  const back = await worker('previous')
+  await settled([back])
+  await findAll('previous')
+  noErrors(previous)
+  say(`rollback: ${version} starts again on the migrated database, processes new writes and finds all ${files.size} files`)
+}
 
 /** The secrets the starter generated, as every process of a deployment gets them (`starter/starter-state.ts`). */
 function secretsEnv(stored) {

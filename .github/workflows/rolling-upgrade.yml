@@ -1,19 +1,25 @@
 name: Rolling upgrade
 
-# The previous release and this checkout serve one database at the same time (scripts/compat/rolling-upgrade.mjs): the
-# running release queues work, the database is migrated under it, both write, a worker of the old release processes what
-# it knows, and a new one finishes the rest. A pull request that would stop the old workers, fail their jobs or keep the
-# old release from starting again fails here instead of during an upgrade.
+# The previous release and this checkout share one database (scripts/compat/rolling-upgrade.mjs): the database is migrated
+# under the running release, workers of both finish what the other queued, then run at the same time, and at the end the
+# previous release runs alone again. A pull request that would make the old workers fail, or keep the old release from
+# going on after a rollback, fails here instead of during an upgrade.
 #
-# When a pending migration is not declared backward compatible, the job says so in a notice and passes: that release
-# needs a stopped upgrade, which its changelog has to say.
+# When a pending migration is not declared backward compatible, a notice says that the next release needs a stopped
+# upgrade, and that upgrade is rehearsed instead.
 
 on:
   pull_request:
+    # The schema, the queue, and the code that puts jobs into it.
     paths:
       - apps/mirabase-engine/src/migrations/**
       - apps/mirabase-engine/src/jobs/**
       - apps/mirabase-engine/src/ingest/**
+      - apps/mirabase-engine/src/entries/**
+      - apps/mirabase-engine/src/processing/**
+      - apps/mirabase-engine/src/consolidation/**
+      - apps/mirabase-engine/src/lifecycle/**
+      - apps/mirabase-engine/src/search-projection/**
       - scripts/compat/**
       - .github/workflows/rolling-upgrade.yml
   workflow_dispatch:
@@ -72,9 +78,11 @@ jobs:
           wait "$current" || { cat "$RUNNER_TEMP/current.log"; exit 1; }
           wait "$previous" || { cat "$RUNNER_TEMP/previous.log"; exit 1; }
       - name: Rehearse the upgrade
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
-          until docker exec database psql -qtA -h 127.0.0.1 -U postgres -d mirabase -c "SELECT 1 FROM pg_roles WHERE rolname = 'mirabase_runtime'" | grep -q 1; do sleep 1; done
+          ready() { docker exec database psql -qtA -h 127.0.0.1 -U postgres -d mirabase -c "SELECT 1 FROM pg_roles WHERE rolname = 'mirabase_runtime'" | grep -q 1; }
+          for _ in $(seq 60); do ready && break; sleep 1; done
+          ready || { docker logs --tail 40 database; exit 1; }
           node scripts/compat/rolling-upgrade.mjs --previous "$RUNNER_TEMP/previous" \
             --admin-url "postgres://postgres:$ADMIN_PASSWORD@127.0.0.1:5432/mirabase" \
             --owner-url "postgres://mirabase_owner:$MIRABASE_OWNER_PASSWORD@127.0.0.1:5432/mirabase" \
