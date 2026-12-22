@@ -151,8 +151,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 - CLI: `mirabase branch` now reports an unknown subcommand before checking required Space configuration, instead of misleadingly reporting that `--space` is required.
 - Context Compiler now separates Chinese sentences that follow one another without a space when it selects a pointer and
   marks an older value with `newer_source`. An unrelated number in the preceding sentence could hide a change. When the
-  selected sentence states no value, the sentences after it up to the first value are included, within the pointer's
-  160 characters.
+  selected sentence states no value, the sentences after it up to the first value are included, or else those before it
+  back to the nearest value, within the pointer's 160 characters. Dates such as `2026年11月21日` and `11月21日` no longer
+  count as values.
 
 ### Security
 

@@ -58,6 +58,9 @@ describe("markSuperseded (current-state tasks)", () => {
     const old = item("2", "缓存过期时间为300秒。", { stated_date: "2026-11-07" })
     const undated = item("3", "缓存过期时间为120秒。")
     expect(marks([newest, old, undated])).toEqual([undefined, "c1", undefined])
+    // A date in the topic sentence is not its value, and the value may also come before the topic.
+    expect(marks([{ ...newest, text: "缓存过期时间于11月21日调整。现在是120秒。" }, old, undated])).toEqual([undefined, "c1", undefined])
+    expect(marks([{ ...newest, text: "现在是120秒。缓存过期时间已调整。" }, old, undated])).toEqual([undefined, "c1", undefined])
     const graded = gradeDetail({ fullItems: 6, purpose: "task", time: "current" }, question, markSuperseded([newest, old, undated], question, terms))
     expect(graded.map((value) => [value.citation_id, value.detail])).toEqual([["c1", "full"], ["c3", "full"], ["c2", "pointer"]])
 
@@ -75,6 +78,7 @@ describe("markSuperseded (current-state tasks)", () => {
 
   test("dates, clock times and version strings are not values", () => {
     expect([...statedValues("On 2026-11-18 at 09:00 in 1.4.0 the TTL became 120 s")]).toEqual(["120"])
+    expect([...statedValues("2026年起、2026年11月、2026 年 11 月 21 日、11月21日和12月1号之后保留 7 日，3个月内共 120 次")]).toEqual(["7", "3", "120"])
   })
 })
 
@@ -144,6 +148,8 @@ test("pointer sentence: touching Chinese sentences", () => {
   expect(pointerSentence("副本数为3。缓存过期时间已调整。现在是120秒。端口为8080。", task)).toBe("缓存过期时间已调整。现在是120秒。")
   expect(pointerSentence("缓存过期时间已调整。经过压测。现在是120秒。", task)).toBe("缓存过期时间已调整。经过压测。现在是120秒。")
   expect(pointerSentence("缓存过期时间已调整。请看公告。", task)).toBe("缓存过期时间已调整。")
+  // Without a value after the topic, the nearest one before it.
+  expect(pointerSentence("副本数为3。现在是120秒。缓存过期时间已调整。", task)).toBe("现在是120秒。缓存过期时间已调整。")
   expect(pointerSentence("缓存过期时间已调整。\n副本数为3。", task)).toBe("缓存过期时间已调整。")
   // The joined text is at most 160 characters; a value that does not fit is left out, not cut.
   const filler = (length: number) => `缓存过期时间已调整。${"另".repeat(length)}120秒。`

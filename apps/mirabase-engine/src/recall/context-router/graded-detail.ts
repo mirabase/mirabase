@@ -75,9 +75,9 @@ function onTopic(text: string, terms: readonly string[]): ReadonlySet<string> {
   return new Set(terms.filter((term) => lowered.includes(term)))
 }
 
-/** Dates, times (09:00) and version strings (1.4.0) are not values of the thing asked about. */
+/** Dates (2026-11-21, 2026年11月21日, 11月21日), times (09:00) and version strings (1.4.0) are not values of the thing asked about. */
 // A version string starts where a digit run starts (`(?<!\d)`), so a long run of digits is not rescanned from each digit.
-const NOT_A_VALUE = /\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}|(?<!\d)\d+(?:\.\d+){2,}/gu
+const NOT_A_VALUE = /\d{4}-\d{2}-\d{2}|(?<!\d)\d{4} ?年(?: ?\d{1,2} ?月(?: ?\d{1,2} ?[日号])?)?|(?<!\d)\d{1,2} ?月 ?\d{1,2} ?[日号]|\d{1,2}:\d{2}|(?<!\d)\d+(?:\.\d+){2,}/gu
 const VALUE = /(?<![\w.])\d+(?:\.\d+)?(?![\w.]*\d)/gu
 
 /** The numbers a sentence states, without dates, clock times and version strings. */
@@ -142,8 +142,9 @@ const TOUCHING_SENTENCE = /(?![。！？”’」』）》】)\]])(?<=[。！？
 
 /**
  * The pointer sentence: the sentence that matches the task best, else the first that is not a heading. When it states
- * no value, the touching sentences after it are added up to the first that does ("缓存过期时间已调整。现在是120秒。"), if the
- * result fits in a pointer. Sentences on other lines or after a space are not added: they are often about something else.
+ * no value, the touching sentences after it are added up to the first that does ("缓存过期时间已调整。现在是120秒。"), or, when
+ * none after it does, those before it back to the nearest that does. The result must fit in a pointer. Sentences on
+ * other lines or after a space are not added: they are often about something else.
  */
 export function pointerSentence(text: string, task: string): string {
   const parts = sentencesOf(text).flatMap((run, runIndex) => run.split(TOUCHING_SENTENCE).map((sentence) => ({ sentence, runIndex })))
@@ -156,9 +157,11 @@ export function pointerSentence(text: string, task: string): string {
   const plain = (value: string) => value.replace(/^#+\s*/u, "").replace(/^[-*]\s+/u, "")
   const sentence = plain(sentences[best] ?? "")
   if (statedValues(sentence).size === 0) {
-    const after = parts.findIndex((part, index) => index > best && statedValues(part.sentence).size > 0)
-    if (after > 0 && parts[after]?.runIndex === parts[best]?.runIndex) {
-      const joined = plain(sentences.slice(best, after + 1).join(""))
+    const states = (part: (typeof parts)[number]) => part.runIndex === parts[best]?.runIndex && statedValues(part.sentence).size > 0
+    const after = parts.findIndex((part, index) => index > best && states(part))
+    const value = after >= 0 ? after : parts.findLastIndex((part, index) => index < best && states(part))
+    if (value >= 0) {
+      const joined = plain(sentences.slice(Math.min(best, value), Math.max(best, value) + 1).join(""))
       if (joined.length <= POINTER_CHARS) return joined
     }
   }
