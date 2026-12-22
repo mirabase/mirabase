@@ -32,10 +32,14 @@ def _args_model(spec: ToolSpec) -> type[BaseModel]:
 
 
 def _tool(spec: ToolSpec) -> FunctionTool:
-    def run(**kwargs: Any) -> str:
-        return json.dumps(spec.run(kwargs), ensure_ascii=False)
+    model = _args_model(spec)
 
-    return FunctionTool.from_defaults(fn=run, name=spec.name, description=spec.description, fn_schema=_args_model(spec))
+    def run(**kwargs: Any) -> str:
+        # LlamaIndex shows the schema to the model but does not check the arguments against it. Without this check, a
+        # write call that leaves out `content` would replace the file with an empty one.
+        return json.dumps(spec.run(model.model_validate(kwargs).model_dump()), ensure_ascii=False)
+
+    return FunctionTool.from_defaults(fn=run, name=spec.name, description=spec.description, fn_schema=model)
 
 
 def mirabase_tools(
