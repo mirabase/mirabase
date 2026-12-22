@@ -140,21 +140,28 @@ RUN set -eu; \
     done
 
 # The runtime base is alpine, not the build stage's bookworm. Its system packages have no known findings, while the
-# bookworm-slim and distroless bases carry unfixable ones; distroless also has no shell, which the package removal and
-# the guards below need.
+# bookworm-slim and distroless bases carry unfixable ones; distroless also has no shell, which the package install
+# and the guards below need.
 #
 # The Node version equals the build stage's (24.24.0): the node that runs dist is the node that compiled it, with a
 # different libc. The tag names the explicit `-alpine3.24` variant because the bare `-alpine` alias points to a
 # different tree.
-FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0
+#
+# Only the node binary and its entry point are taken from the Node image, onto the plain Alpine image of the same
+# release. The rest of the Node image is npm, corepack, yarn, the C headers and, in 24.24.0-alpine3.24, a cached copy of
+# Alpine's package index. The engine uses none of it, a later `rm` would leave its bytes in the image, and the release
+# scan (scripts/publish/release-scan.sh) reads every layer and takes checksums in that index for tokens.
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS node
+
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 LABEL org.opencontainers.image.title="mirabase-engine" \
       org.opencontainers.image.description="Mirabase engine, the open-source agentic Dropbox: a file system, a knowledge base and long-term memory for AI agents over REST and MCP. API and worker in one image." \
       org.opencontainers.image.url="https://mirabase.io" \
       org.opencontainers.image.documentation="https://github.com/mirabase/mirabase/blob/main/docs/self-hosting.md" \
       org.opencontainers.image.vendor="Mirabase" \
-      org.opencontainers.image.base.name="docker.io/library/node:24.24.0-alpine3.24" \
-      org.opencontainers.image.base.digest="sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0"
+      org.opencontainers.image.base.name="docker.io/library/alpine:3.24" \
+      org.opencontainers.image.base.digest="sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
 
 # ffmpeg is the pinned media preprocessor used before ASR and for video audio extraction.
 # poppler-utils renders scanned PDF pages before the approved OCR provider is called.
@@ -165,7 +172,7 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 # no display server or GUI session is installed or started. The converter uses --headless.
 # The CJK font subset includes normal/bold; omit font-noto-cjk-extra (all other weights).
 # These exact revisions exist for both aarch64 and x86_64 in Alpine v3.24 (main and community).
-# The immutable Node base has older packages than v3.24 serves today, so these are upgraded here (CVEs from Alpine's
+# The immutable Alpine base has older packages than v3.24 serves today, so these are upgraded here (CVEs from Alpine's
 # secfixes):
 # - openssl (libcrypto3, libssl3) 3.5.10-r0; the base has 3.5.9-r0, without the fixes of 3.5.9-r1 (CVE-2026-88822,
 #   CVE-2026-88823, CVE-2026-95691, CVE-2026-95692, CVE-2026-107496) and 3.5.9-r2 (CVE-2026-107493, CVE-2026-124709).
@@ -174,6 +181,7 @@ LABEL org.opencontainers.image.title="mirabase-engine" \
 #   CVE-2026-38753, CVE-2025-60876, CVE-2026-124747, CVE-2026-38755); the base has r31. It is pinned per architecture,
 #   because Alpine's builders do not publish a revision for every architecture on the same day and v3.24 keeps only the
 #   newest one. An unknown architecture fails the build instead of installing an unpinned busybox.
+# libstdc++ and libgcc are what the node binary links to (with musl).
 # pcre2 10.49-r0 fixes CVE-2026-103111; it is only a transitive dependency of the packages below, so it is pinned
 # explicitly to keep the fix in place. musl (with musl-utils) 1.2.6-r3 fixes CVE-2026-107891; the base has it already,
 # and the pin keeps it.
@@ -191,6 +199,8 @@ RUN case "$(apk --print-arch)" in \
       *) echo "no busybox pin for $(apk --print-arch)" >&2; exit 1 ;; \
     esac \
     && apk add --no-cache \
+      libstdc++=15.2.0-r5 \
+      libgcc=15.2.0-r5 \
       ffmpeg=8.1.4-r0 \
       libcrypto3=3.5.10-r0 \
       libssl3=3.5.10-r0 \
@@ -226,20 +236,22 @@ ENV MIRABASE_STORAGE_ROOT=/var/lib/mirabase
 
 WORKDIR /app
 
-# Remove the base image's package managers. The runtime only runs `node dist/developer-server.js` and `node dist/migrate.js`; npm,
-# npx, yarn and corepack are 19 MB of third-party JavaScript that is never executed, shows up in vulnerability reports,
-# and would let anyone who can run a command in the container download and execute code with `npm i`.
+# The image has node and no package manager: npm, npx, yarn and corepack are third-party JavaScript that is never
+# executed, shows up in vulnerability reports, and would let anyone who can run a command in the container download and
+# execute code with `npm i`. The entry point is the Node image's: it runs a command as given, and `node` when the first
+# argument is an option or a file.
+COPY --from=node /usr/local/bin/node /usr/local/bin/docker-entrypoint.sh /usr/local/bin/
 RUN set -eu; \
-    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-*; \
-    rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
-          /usr/local/bin/yarn /usr/local/bin/yarnpkg; \
+    node -e 'if (process.versions.node === undefined) process.exit(1)'; \
     if command -v npm || command -v npx || command -v yarn || command -v corepack; then \
-      echo "package managers were not fully removed; the final layer must contain only node" >&2; exit 1; \
+      echo "a package manager is in the image; the final layer must contain only node" >&2; exit 1; \
     fi
+ENTRYPOINT ["docker-entrypoint.sh"]
 
-# Run as non-root, using the base image's `node` user (uid 1000). The storage root must be created and chowned before
-# switching user.
-RUN install -d -o node -g node -m 0750 /var/lib/mirabase
+# Run as non-root, as `node` (uid and gid 1000, the ids the Node image gives it, so existing volumes keep their owner).
+# The storage root must be created and chowned before switching user.
+RUN addgroup -g 1000 node && adduser -u 1000 -G node -s /bin/sh -D node \
+    && install -d -o node -g node -m 0750 /var/lib/mirabase
 
 # package.json must be in the final layer: it holds `"type": "module"`, without which node reads every `.js` in dist as
 # CommonJS and fails on the first import.

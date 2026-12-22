@@ -58,8 +58,10 @@ test('reads the newest version of each package from an index, and the index from
 
 test('takes the Alpine branch from the runtime base of the engine Dockerfile', () => {
   assert.equal(alpineBranch(dockerfile), 'v3.23')
+  assert.equal(alpineBranch('FROM node:24-alpine3.23@sha256:x AS node\nFROM alpine:3.24@sha256:x\n'), 'v3.24')
+  assert.equal(alpineBranch('FROM docker.io/library/alpine:3.24.4@sha256:x\n'), 'v3.24')
   assert.equal(alpineBranch(readFileSync(new URL('../../apps/mirabase-engine/Dockerfile', import.meta.url), 'utf8')).startsWith('v3.'), true)
-  assert.throws(() => alpineBranch('FROM node:24-bookworm@sha256:x\n'), /-alpineX\.Y/u)
+  assert.throws(() => alpineBranch('FROM node:24-bookworm@sha256:x\n'), /alpine:X\.Y or -alpineX\.Y/u)
 })
 
 test('moves each per-architecture pin to its own index, and a shared pin when both indexes agree', () => {
@@ -125,6 +127,12 @@ test('the all-in-one image checks for the Alpine release its pins and the engine
   const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
   const guard = /case "\$\(cat \/etc\/alpine-release\)" in \\\n\s*(\d+\.\d+)\.\*\) ;;/u.exec(read('deploy/all-in-one/Dockerfile'))
   assert.equal(`v${guard?.[1]}`, alpineBranch(read('apps/mirabase-engine/Dockerfile')))
+})
+
+test('the node binary of the engine image is built for the Alpine release it runs on', () => {
+  const engine = readFileSync(new URL('../../apps/mirabase-engine/Dockerfile', import.meta.url), 'utf8')
+  const node = /^FROM node:\S+-alpine(\d+\.\d+)@\S+ AS node$/mu.exec(engine)
+  assert.equal(`v${node?.[1]}`, alpineBranch(engine))
 })
 
 test('ignores index versions that are not apk versions, so nothing else reaches a Dockerfile', () => {

@@ -99,7 +99,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The engine and all-in-one images run Node.js 24.24.0 on Alpine 3.24 (they ran 24.19.0 on Alpine 3.23). This brings
   in the Node.js security releases 24.22.1, 24.22.3 and 24.24.0, mostly fixes in TLS, HTTP and HTTP/2, and the Alpine
   security updates of the packages that read your files, ffmpeg 8.1.4 among them. LibreOffice moves to 25.8.7 and
-  poppler stays at 25.12; the all-in-one image's Ollama moves from 0.13.0 to 0.17.7. Pull the new image to get them:
+  poppler stays at 25.12; the all-in-one image's Ollama moves from 0.13.0 to 0.17.7. The images no longer carry npm,
+  corepack and yarn in a lower layer: only the node binary is taken from the Node image. Pull the new image to get this:
   no setting changes and no data is migrated for it. An all-in-one image built from a checkout needs the engine image
   built from the same checkout (`--build-arg ENGINE_IMAGE=…`) until the next release is published.
 - The arm64 images have the same busybox, sqlite-libs and cups-libs revisions as the amd64 ones, and the temporary
