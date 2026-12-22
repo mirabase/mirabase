@@ -59,8 +59,10 @@ closing Hermes or losing the connection does not lose it: what is left is sent l
 stored once. After 7 days, or beyond 1,000 turns, the oldest are dropped. Hermes tells you when turns are dropped and
 when Mirabase rejects the key.
 
-**What leaves your machine:** your message, the final reply, their time and the session id. Hermes masks secrets it
-recognises first, and Mirabase does so again. Tool calls, tool results and interrupted turns are not sent.
+**What leaves your machine:** your message (also as the search before a turn), the final reply, their time and the
+session id. Before anything is written to the outbox or sent, keys, passwords and phone numbers that Hermes's redaction
+recognises are masked, also when you turned that redaction off for your logs. Mirabase masks again what it stores. Tool
+calls, tool results and interrupted turns are not sent.
 
 **Who it listens to.** Memory is on in the CLI and the desktop app, and in direct chats with the ids in `owners`
 (`<platform>:<user id>`). For everybody else, in group chats, and in cron runs and subagents, nothing is recalled or

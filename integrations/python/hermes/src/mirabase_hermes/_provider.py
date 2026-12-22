@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.memory_provider import MemoryProvider
+from agent.redact import redact_sensitive_text
 from agent.secret_scope import get_secret
 from hermes_constants import get_hermes_home
 from mirabase import Mirabase, MirabaseError, RequestOptions
@@ -53,6 +54,12 @@ def _thread(target: Callable[[], None]) -> threading.Thread:
     except ImportError:  # Hermes 0.19 and older
         return threading.Thread(target=contextvars.copy_context().run, args=(target,), daemon=True)
     return spawn_context_thread(target, name="mirabase-outbox")
+
+
+def _masked(text: str) -> str:
+    """``text`` without the secrets Hermes recognises, for everything that is stored or sent. Hermes 0.19 hands over the
+    text as it was typed. ``force``: also when the user turned redaction off, a setting for their own logs."""
+    return redact_sensitive_text(text, force=True, redact_url_credentials=True)
 
 
 def _read_config(hermes_home: Path) -> dict[str, Any]:
@@ -168,10 +175,11 @@ class MirabaseMemoryProvider(MemoryProvider):
         self._notify(AgentNotice(text=text, level="warn"))
 
     def prefetch(self, query: str, *, session_id: str = "") -> str:
-        asked = fit(query, SEARCH_QUERY_MAX_CHARS)
-        if not self._active or not asked or time.monotonic() < self._paused_until:
+        if not self._active or not query.strip() or time.monotonic() < self._paused_until:
             return ""
         try:
+            # Masked before it is cut: half a key is not recognised.
+            asked = fit(_masked(query), SEARCH_QUERY_MAX_CHARS)
             found = self._client.search(
                 asked,
                 output="memories",
@@ -204,7 +212,7 @@ class MirabaseMemoryProvider(MemoryProvider):
         if self._outbox is None or (turn_author or {}).get("is_bot"):
             return
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        said = [("user", user_content), ("assistant", assistant_content)]
+        said = [("user", _masked(user_content)), ("assistant", _masked(assistant_content))]
         batch = {
             "messages": [{"role": role, "content": text, "timestamp": now} for role, text in said if text.strip()],
             "session_id": session_id or self._session_id,

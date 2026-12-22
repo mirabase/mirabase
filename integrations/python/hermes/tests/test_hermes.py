@@ -186,6 +186,31 @@ def test_a_message_from_another_bot_is_not_stored(server, profile):
     assert server.requests == []
 
 
+@pytest.mark.parametrize("log_redaction", [True, False])
+def test_secrets_are_masked_before_they_reach_the_outbox_or_mirabase(server, profile, monkeypatch, log_redaction):
+    # What ``security.redact_secrets`` sets. The provider itself: newer versions of Hermes mask before they call it.
+    monkeypatch.setattr("agent.redact._REDACT_ENABLED", log_redaction)
+    key, password = "sk-proj-" + "madeUpKey0123456789" * 2, "made-up-password"
+    said = f"My key is {key}, the repository https://ada:{password}@git.example.com/x"
+    server.route("POST", ingest("spc_personal"), api_error(503, "unavailable"))
+    server.route("POST", SEARCH, memories())
+    provider = MirabaseMemoryProvider()
+    provider.initialize("s1", hermes_home=str(profile.home), platform="cli")
+    provider.prefetch(said)
+    # The key lies across the point where a long question is cut.
+    provider.prefetch(said + "?" * (1000 - len(said) + said.index(key) + 12))
+    provider.sync_turn(said, f"I will use {key}.")
+    provider.shutdown()
+
+    waiting = profile.outbox().take("spc_personal")
+    assert waiting is not None and "git.example.com/x" in waiting.batch["messages"][0]["content"]
+    files = b"".join(path.read_bytes() for path in (profile.home / "mirabase").iterdir())
+    sent = b"".join(request.body for request in server.requests)
+    assert len(server.to("POST", SEARCH)) == 2 and server.to("POST", ingest("spc_personal"))
+    for secret in (key, key[12:], password):
+        assert secret.encode() not in files + sent
+
+
 def test_a_turn_survives_closing_hermes_while_mirabase_is_down(server, profile):
     replies = [api_error(503, "unavailable")]
     server.route("POST", ingest("spc_personal"), lambda _: replies[-1])
