@@ -196,7 +196,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   Desktop, with its own file; `--host windsurf` still works, and a key that you wrote into that file by hand is kept.
   Codex's sign-in entry no longer sets `oauth_resource`, which made Mirabase Cloud refuse the sign-in; the installer
   removes that line from an earlier entry and keeps your other settings in it. `install --host deepseek-harness` takes
-  a key instead of skipping the client. The steps for Cursor, Claude and ChatGPT name their current pages.
+  a key instead of skipping the client. The steps for Cursor, Claude and ChatGPT name their current pages, and the
+  console's steps for every client that signs in say to tick Write, without which an agent can search but not save.
 - MCP installer: the comments above the next table in Codex's `config.toml` stay, and a `mirabase` table whose header
   has quotes or a comment is recognized. Before, those comments were deleted, and with such a header a second table of
   the same name was added, which is not valid TOML.
