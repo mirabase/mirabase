@@ -212,7 +212,7 @@ test("a client is known by the name its product gives itself in MCP; a name more
   const names: Readonly<Record<string, string | undefined>> = {
     "codex-mcp-client": "codex", codex: "codex", "cursor-vscode": "cursor", cursor: "cursor", "claude-code": "claude-code", "Claude Code": "claude-code",
     "claude-ai": "claude", "claude-desktop": "claude", "visual-studio-code": "vscode", "visual-studio-code-insiders": "vscode", windsurf: "windsurf",
-    "openai-mcp": undefined, "github-copilot": undefined, "claude-agent-sdk": undefined, cursory: undefined, zed: undefined, other: undefined, mcp: undefined, "": undefined,
+    "openai-mcp": undefined, "github-copilot": undefined, "claude-agent-sdk": undefined, "claude-code-router": undefined, codex_cli_rs: "codex", cursory: undefined, zed: undefined, other: undefined, mcp: undefined, "": undefined,
   }
   for (const [name, client] of Object.entries(names)) assert.equal(clientOfName(name), client, name)
 })

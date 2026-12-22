@@ -139,7 +139,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
   }
 
   const { agents, active, revoked, connections, keyAgents } = view
-  const person = (principalId: string): string | undefined => principalId === session.principal_id ? t("connections.you") : data.people?.get(principalId)
+  const person = (principalId: string): string | undefined => principalId === session.principal_id ? t("connections.you") : data.people?.names.get(principalId)
   const spaceName = (id: string) => data.spaces.find((space) => space.id === id)?.name ?? t("common.unknown")
   const accessLabel = (agent: ConnectedAgent) => t(ACCESS_LABEL[agent.access])
   const kindLabel = (agent: ConnectedAgent) => t(agent.kind === "oauth" ? "agents.kind.oauth" : "agents.kind.key")
@@ -147,7 +147,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
   const twinNote = (agent: ConnectedAgent) => (agent.twin ? formatShortDate(agent.created_at, language) : undefined)
   const spacesText = (agent: ConnectedAgent) => agent.reach === "all"
     ? t("connections.allSpacesLong")
-    : agent.reach.length === 0 ? t("agentKeys.noSpaces") : joinNames(agent.reach.map(spaceName), language)
+    : agent.reach.length === 0 ? t(agent.unread === true ? "agents.spacesUnread" : "agentKeys.noSpaces") : joinNames(agent.reach.map(spaceName), language)
   const links: readonly AgentLink[] = active.slice(0, GRAPH_AGENT_LIMIT).map((agent) => {
     const twin = twinNote(agent)
     const note = [agentClient(agent) ?? [], twin ?? []].flat().join(", ")
@@ -168,6 +168,13 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
   const writesEnabled = mcp?.settings.mcp_writes_enabled !== false
   const showPerson = manages && connections.size > 0
   const keysRead = data.keys.read
+  // Who the people are is needed only to tell a person's key from an agent's, where principals cannot be read.
+  const peopleUnread = keysRead !== undefined && keysRead.principals === undefined && data.people?.complete !== true
+  // "No agent" is said only of an account that was read whole.
+  const complete = data.mcp.state !== "failed" && data.keys.error === undefined && !peopleUnread
+    && (keysRead === undefined || keysRead.problems.length === 0) && view.otherKeys.every((key) => key.agentUse !== "unchecked")
+  // The same for one Space: a Member's page has no API key agents, and Spaces past the scan limit were not asked.
+  const spacesComplete = manages && complete && (keysRead === undefined || keysRead.spacesSkipped === 0)
 
   const detail = (agent: ConnectedAgent) => {
     const connection = connections.get(agent.id)
@@ -220,7 +227,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
       <div className={aside === undefined ? undefined : "ak-split"}>
         <div>
           <AgentsGraph
-            agents={links} spaces={data.spaces.map((space) => ({ id: space.id, name: space.name }))} label={title} account={account}
+            agents={links} counted={active.map((agent) => ({ spaces: agent.reach }))} partial={!spacesComplete} spaces={data.spaces.map((space) => ({ id: space.id, name: space.name }))} label={title} account={account}
             accountTitle={accountTitle} centerNote={mcp !== undefined && !writesEnabled ? t("connections.writesOff") : undefined}
             selected={chosen?.status === "active" ? chosen.id : undefined} onSelect={select}
           />
@@ -228,20 +235,21 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
         </div>
         {aside}
       </div>
-      {active.length === 0 && (
+      {active.length === 0 && complete && (
         <StateBlock
-          title={t("agents.empty.title")}
+          title={t(manages ? "agents.empty.title" : "agents.empty.memberTitle")}
           action={onConnect === undefined
             ? <DocsLink path="/agents">{t("connections.empty.link")}</DocsLink>
             : <button type="button" className="text-link next-link link-button" onClick={onConnect}>{t("connections.empty.link")}<span aria-hidden="true"> →</span></button>}
         >
-          {t("agents.empty.body")}
+          {t(manages ? "agents.empty.body" : "agents.memberScope")}
         </StateBlock>
       )}
+      {active.length > 0 && !manages && <p className="small muted">{t("agents.memberScope")}</p>}
       {data.mcp.state === "failed" && <ErrorNote error={data.mcp.error}>{t("agents.problem.connections")}</ErrorNote>}
       {data.keys.error !== undefined && <ErrorNote error={data.keys.error}>{t("agents.problem.keys")}</ErrorNote>}
       {keysRead !== undefined && keysRead.spacesSkipped > 0 && <p className="small muted">{t("agentKeys.spacesSkipped", { count: keysRead.spacesSkipped })}</p>}
-      {keysRead !== undefined && keysRead.problems.length > 0 && (
+      {keysRead !== undefined && (keysRead.problems.length > 0 || peopleUnread) && (
         <div className="ak-problems">
           {keysRead.problems.map((problem) => (
             <p className="small muted" key={problem.part}>
@@ -252,6 +260,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
                 : t(problem.part === "principals" ? "agentKeys.problem.principals" : "agentKeys.problem.clients")}
             </p>
           ))}
+          {peopleUnread && <p className="small muted">{t("agentKeys.problem.people")}</p>}
           <button type="button" className="button button-quiet button-small" onClick={() => { void load() }}>{t("common.retry")}</button>
         </div>
       )}
@@ -271,7 +280,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
               <tbody key={group.id}>
                 <tr className="ag-group">
                   <th scope="rowgroup" colSpan={showPerson ? 5 : 4}>
-                    {group.kind === "all" ? t("connections.allSpacesNew") : group.kind === "none" ? t("agentKeys.noSpaces") : spaceName(group.id)}
+                    {group.kind === "all" ? t("connections.allSpacesNew") : group.kind === "none" ? t("agentKeys.noSpaces") : group.kind === "unread" ? t("agents.spacesUnread") : spaceName(group.id)}
                     <span className="muted">
                       {" · "}{t("connections.spaceAgents", { count: group.agents.length })}
                       {/* The diagram counts the agents granted all Spaces in every Space: said here, so the two agree. */}
@@ -296,7 +305,7 @@ export function ConnectedAgents({ api, session, manages, signIn, account, accoun
           </table>
         </div>
       )}
-      {active.length > 0 && empty.length > 0 && (
+      {active.length > 0 && empty.length > 0 && spacesComplete && (
         <p className="small muted">
           {t(groups.some((group) => group.kind === "all") ? "agents.spacesOnlyAll" : "agents.spacesWithoutAgents", { count: empty.length, names: joinNames(empty.map(spaceName), language) })}
         </p>
@@ -411,7 +420,7 @@ const REASON: Readonly<Record<ReadOnlyReason, MessageKey>> = {
 }
 
 type KeysRead = {
-  /** `undefined` when the session may not list keys (a team Member, a narrowed key) or the read failed. */
+  /** `undefined` for a team Member, whose page does not ask for keys, and when the read failed or was refused (`error`). */
   readonly read?: AgentsRead
   readonly error?: unknown
 }
@@ -423,16 +432,16 @@ type Loaded = {
   readonly spaces: readonly Space[]
   readonly keys: KeysRead
   readonly mcp: SignInRead
-  readonly people?: ReadonlyMap<string, string>
+  readonly people?: Awaited<ReturnType<typeof peopleOf>>
 }
 
-/** The API key agents, for Owner and Admin. A refusal means there is nothing to list here, and is not an error. */
+/** The API key agents, for Owner and Admin. A refusal is an error to them: the agents exist or not, the page cannot tell. */
 async function readKeyAgents(access: ReturnType<typeof createAccessApi>, spaces: readonly Space[], manages: boolean): Promise<KeysRead> {
   if (!manages) return {}
   try {
     return { read: await readAgents(access, spaces, { isRefused }) }
   } catch (error) {
-    return isRefused(error) ? {} : { error }
+    return { error }
   }
 }
 
@@ -467,7 +476,8 @@ type View = {
 function buildView(data: Loaded, session: Pick<Session, "principal_id" | "role">, language: Language): View {
   const read = data.keys.read
   const people = data.people
-  const input = read === undefined || people === undefined ? read : { ...read, people: new Set(people.keys()) }
+  const input = read === undefined ? undefined
+    : { ...read, self: session.principal_id, ...(people?.complete === true ? { people: new Set(people.names.keys()) } : {}) }
   const keyAgents = input === undefined ? [] : buildAgents(input)
   const connections = data.mcp.state === "read" ? data.mcp.connections : []
   const writesEnabled = data.mcp.state === "read" ? data.mcp.settings.mcp_writes_enabled : true

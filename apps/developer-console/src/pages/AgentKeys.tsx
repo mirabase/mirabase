@@ -112,7 +112,11 @@ export function KeyAgentDetail({ api, agent, title, reach, spaces, members, gran
         {/* Used, but the request log no longer holds a request of it: the client is not known. */}
         <dd>{agent.client === undefined ? (agent.last_used_at === undefined ? t("agentKeys.notUsed") : "–") : `${clientLabel(agent.client.label, language)}${agent.client.version === undefined ? "" : ` ${agent.client.version}`}`}</dd>
         <dt>{t("connections.access")}</dt>
-        <dd>{accessText(agent, t)}</dd>
+        <dd>
+          {accessText(agent, t)}
+          {/* What review leaves out, in the words of the form that sets it: the agent's own files are written directly. */}
+          {agent.status === "active" && agent.writes && agent.review && <div className="small muted">{t("local.agent.editor_review.hint")}</div>}
+        </dd>
         {agent.manageable && (
           <>
             <dt>{t("connections.permissions")}</dt>
@@ -123,14 +127,14 @@ export function KeyAgentDetail({ api, agent, title, reach, spaces, members, gran
         <dd>
           {agent.spaces === "all" ? (reach === undefined ? t("connections.allSpacesNew") : (
             <ul className="plain-list">{reach.map((name, index) => <li key={index}>{name}</li>)}</ul>
-          )) : agent.spaces.length === 0 ? t("agentKeys.noSpaces") : (
+          )) : agent.spaces.length === 0 ? t(agent.unread === true ? "agents.spacesUnread" : "agentKeys.noSpaces") : (
             <ul className="ak-spaces">
               {agent.spaces.map((space) => (
                 <li key={space.id} data-issue={space.issue}>
                   <span>
                     <strong>{space.name ?? t("common.unknown")}</strong>
                     {space.role !== undefined && <span className="muted"> · {t(`agentKeys.role.${space.role}`)}</span>}
-                    {space.role === "editor" && <span className="muted"> · {t(`agentKeys.mode.${space.write_mode ?? "direct"}`)}</span>}
+                    {space.role === "editor" && space.write_mode !== undefined && <span className="muted"> · {t(`agentKeys.mode.${space.write_mode}`)}</span>}
                     {space.issue !== undefined && <span className="badge badge-revoked">{t(`agentKeys.issue.${space.issue}`)}</span>}
                   </span>
                   {agent.manageable && agent.status === "active" && (space.role === "editor" || space.role === "viewer") && (
@@ -290,9 +294,10 @@ function stepText(step: AgentStep, t: Translate, spaces: readonly Space[], agent
 /**
  * The people of the account by principal: the session's own and every team member's, with the name the team list
  * gives them. Read where principals cannot be (Mirabase Cloud), so that their keys are not listed as agents, and for
- * "Connected by". A refused or failed team list leaves the session's own.
+ * "Connected by". `complete` is false when the list was refused, failed or was cut off: a principal missing from it may
+ * then be a person, and nothing may be concluded from that (`AgentsInput.people`).
  */
-export async function peopleOf(api: Api, self: string, selfLabel: string): Promise<ReadonlyMap<string, string>> {
+export async function peopleOf(api: Api, self: string, selfLabel: string): Promise<{ readonly names: ReadonlyMap<string, string>; readonly complete: boolean }> {
   const people = new Map([[self, selfLabel]])
   try {
     let cursor: string | undefined
@@ -301,10 +306,11 @@ export async function peopleOf(api: Api, self: string, selfLabel: string): Promi
       for (const member of page.data) if (member.principal_id !== self) people.set(member.principal_id, member.label)
       cursor = page.next_cursor
     } while (cursor !== undefined && people.size < 1000)
+    return { names: people, complete: cursor === undefined }
   } catch {
-    // The team list is optional here: without it, only the session's own keys are left out.
+    // The team list is optional here, but the page says that it is missing.
+    return { names: people, complete: false }
   }
-  return people
 }
 
 function AddSpace({ agent, spaces, scanned, value, busy, onChange, onAdd }: {

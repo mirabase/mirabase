@@ -111,6 +111,10 @@ export type AgentSpace = {
   /** The Space's name; absent when the Space was not among those read (deleted, or beyond the scan limit). */
   readonly name?: string
   readonly role?: MemberRole
+  /**
+   * How its writes to other members' files take effect. The write mode of a membership binds agents only, so a person's
+   * key is `direct` whatever the row says; absent where it is not known whether the key is an agent's or a person's.
+   */
   readonly write_mode?: WriteMode
   readonly issue?: SpaceIssue
 }
@@ -150,9 +154,11 @@ export type Agent = {
   readonly capabilities: readonly Capability[]
   readonly keys: readonly AgentKey[]
   readonly spaces: "all" | readonly AgentSpace[]
-  /** Can it write anywhere right now? */
+  /** Set when a Space it may reach was not read: what it can do there is not known, and `spaces` may lack it. */
+  readonly unread?: true
+  /** Can it write anywhere right now? True as well when it may write in a Space that was not read. */
   readonly writes: boolean
-  /** Do all its writes wait for review (every Space it can write to is in write mode `proposal`)? */
+  /** Do all its writes wait for review? Only for an agent, with every Space it can write to read and in write mode `proposal`. */
   readonly review: boolean
   /** `expired`: no key works any more, and at least one ran out rather than being revoked. */
   readonly status: "active" | "revoked" | "expired"
@@ -181,9 +187,12 @@ export type AgentsInput = {
    * Principals that are people, not agents: their keys are left out where principals cannot be read (the Owner's own
    * keys from the Keys page, a team member's personal keys), except keys issued for an agent (`isAgentKeyName`) and
    * keys an agent has used (`agentRequests`).
-   * Read from `GET /v2/team/members` and the session.
+   * Read from `GET /v2/team/members`. Absent unless the whole list was read: a principal missing from it is then taken
+   * for an agent, so an incomplete list must not be given.
    */
   readonly people?: ReadonlySet<string>
+  /** The signed-in person's principal: a person, whether or not the list of people was read. */
+  readonly self?: string
 }
 
 const newestFirst = (a: { readonly created_at: string; readonly id: string }, b: { readonly created_at: string; readonly id: string }) =>
@@ -272,21 +281,38 @@ function agentOfPrincipal(principal: Principal, input: AgentsInput): Agent | und
   if (all.length === 0 && (spaces === "all" || spaces.length === 0)) return undefined
   const reached = spaces === "all" ? [] : spaces.filter((space) => space.issue === undefined && space.role !== undefined)
   const writable = reached.filter((space) => space.role !== "viewer")
-  const writesFiles = live.some((key) => canWrite(key.capabilities)) && (spaces === "all" || writable.length > 0)
+  // A Space whose members were not read may be one it writes to directly: never called read-only or reviewed on a guess.
+  const unread = spaces !== "all" && (spaces.some((space) => space.issue === undefined && space.role === undefined)
+    || (live.some((key) => key.allowed_space_ids === undefined) && input.spaces.some((space) => !input.members.has(space.id))))
+  const writesFiles = live.some((key) => canWrite(key.capabilities)) && (spaces === "all" || writable.length > 0 || unread)
   const writes = writesFiles || live.some((key) => changesOtherwise(key.capabilities))
   const client = clientOf(all, input.lastRequests)
   const lastUsed = lastUsedOf(all)
   return {
     id: principal.id, principal_id: principal.id, manageable: true,
     name: live[0]?.name ?? all[0]?.name ?? principal.id,
-    capabilities: principal.capabilities, keys: all, spaces, writes,
+    capabilities: principal.capabilities, keys: all, spaces, ...(unread ? { unread: true as const } : {}), writes,
     // An agent that can also manage Spaces or confirm memories is not "under review": nobody reviews those changes.
-    review: writesFiles && !live.some((key) => changesUnreviewed(key.capabilities)) && spaces !== "all" && writable.every((space) => space.role === "owner" ? false : space.write_mode === "proposal"),
+    review: writesFiles && !unread && !live.some((key) => changesUnreviewed(key.capabilities)) && spaces !== "all" && writable.every((space) => space.role === "owner" ? false : space.write_mode === "proposal"),
     status: statusOf(all),
     ...(client === undefined ? {} : { client }),
     ...(lastUsed === undefined ? {} : { last_used_at: lastUsed }),
     created_at: principal.created_at,
   }
+}
+
+/**
+ * Whether a key acts as an agent; `undefined` when that is not known. It decides whether the write mode of its
+ * memberships means anything: the engine holds back an agent's writes only, and gives a person's membership the write
+ * mode `proposal` too, as the column's default, without applying it.
+ */
+function actsAsAgent(key: AccessKey, input: Pick<AgentsInput, "principals" | "people" | "self">): boolean | undefined {
+  if (input.principals !== undefined) {
+    const principal = input.principals.find((item) => item.id === key.principal_id)
+    return principal === undefined ? undefined : principal.kind === "agent"
+  }
+  if (key.principal_id === input.self) return false
+  return input.people === undefined ? undefined : !input.people.has(key.principal_id)
 }
 
 /**
@@ -296,12 +322,14 @@ function agentOfPrincipal(principal: Principal, input: AgentsInput): Agent | und
 function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRequest): Agent {
   const view = keyOf(key, input.principals?.find((principal) => principal.id === key.principal_id)?.capabilities)
   const names = new Map(input.spaces.map((space) => [space.id, space.name]))
+  const agent = actsAsAgent(key, input)
+  const modeOf = (membership: SpaceMember) => (agent === undefined ? {} : { write_mode: agent ? membership.write_mode : "direct" as const })
   const spaces: "all" | readonly AgentSpace[] = key.allowed_space_ids === undefined ? "all" : key.allowed_space_ids.map((id) => {
     const membership = input.members.get(id)?.find((item) => item.principal_id === key.principal_id)
     const name = names.get(id)
     return {
       id, ...(name === undefined ? {} : { name }),
-      ...(membership === undefined ? {} : { role: membership.role, write_mode: membership.write_mode }),
+      ...(membership === undefined ? {} : { role: membership.role, ...modeOf(membership) }),
     }
   })
   const client = clientOf([view], personal === undefined ? input.lastRequests : new Map([[key.id, personal]]))
@@ -314,8 +342,9 @@ function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRequest):
     ...(personal === undefined ? {} : { personal: true as const }),
     name: key.name, capabilities: [], keys: [view], spaces,
     writes: writesFiles || (live && changesOtherwise(view.capabilities)),
-    // Only where every Space it can write to is known to take proposals: an unread membership is not called reviewed.
-    review: writesFiles && !changesUnreviewed(view.capabilities) && spaces !== "all"
+    // Only an agent's, and only where every Space it can write to is known to take proposals: a person's key writes
+    // directly, and an unread membership is not called reviewed.
+    review: agent === true && writesFiles && !changesUnreviewed(view.capabilities) && spaces !== "all"
       && writable.every((space) => space.role === "editor" && space.write_mode === "proposal"),
     status: statusOf([key]),
     ...(client === undefined ? {} : { client }),
@@ -333,9 +362,9 @@ function staticKeys(input: AgentsInput): readonly AccessKey[] {
  * Whether a key is a person's own, so that only its requests can show an agent behind it. Where principals were read,
  * every key that is not an agent's; elsewhere a key of one of the `people` that was not issued for an agent.
  */
-function isPersonal(key: AccessKey, input: Pick<AgentsInput, "principals" | "people">): boolean {
+function isPersonal(key: AccessKey, input: Pick<AgentsInput, "principals" | "people" | "self">): boolean {
   if (input.principals !== undefined) return !input.principals.some((principal) => principal.id === key.principal_id && principal.kind === "agent")
-  return input.people?.has(key.principal_id) === true && !isAgentKeyName(key.name)
+  return (key.principal_id === input.self || input.people?.has(key.principal_id) === true) && !isAgentKeyName(key.name)
 }
 
 /**
@@ -782,6 +811,8 @@ export type ConnectedAgent = {
   readonly reason?: ReadOnlyReason
   readonly spaces: "all" | readonly string[]
   readonly reach: "all" | readonly string[]
+  /** It may also reach Spaces that were not read (`Agent.unread`). */
+  readonly unread?: true
   readonly created_at: string
   readonly last_used_at?: string
   /** When it lost its access: revoked, or its key ran out. */
@@ -854,7 +885,8 @@ export function agentOfKeyAgent(agent: Agent, members?: ReadonlyMap<string, read
     principal_id: agent.principal_id,
     connected_by: (agent.keys.find((key) => key.revoked_at === undefined) ?? agent.keys[0])?.created_by ?? "", status: agent.status,
     access: agent.status !== "active" ? agent.status : !agent.writes ? "read_only" : agent.review ? "review" : "read_write",
-    spaces, reach: memberOf === undefined || memberOf.length === 0 ? spaces : memberOf, created_at: agent.created_at,
+    spaces, reach: memberOf === undefined || memberOf.length === 0 ? spaces : memberOf, ...(agent.unread === true ? { unread: true as const } : {}),
+    created_at: agent.created_at,
     ...(agent.last_used_at === undefined ? {} : { last_used_at: agent.last_used_at }),
     ...(endedAt === undefined ? {} : { ended_at: endedAt }),
     twin: false, older: false,
@@ -882,17 +914,17 @@ export function finishAgents(agents: readonly ConnectedAgent[]): readonly Connec
     })
 }
 
-/** A group of the table: every Space (`"all"`), one Space, or no Space at all. */
+/** A group of the table: every Space (`"all"`), one Space, no Space at all, or none known because some were not read. */
 export type SpaceGroup = {
   readonly id: string
-  readonly kind: "all" | "space" | "none"
+  readonly kind: "all" | "space" | "none" | "unread"
   readonly agents: readonly ConnectedAgent[]
 }
 
 /**
  * The active agents by the Space they reach, in the account's order of Spaces: first the agents that reach every
  * Space, then one group per Space that some agent reaches (an agent with several Spaces is in each of their groups),
- * then the agents that reach none. `empty` lists the Spaces that no agent reaches by name (an agent granted every
+ * then the agents that reach none, those whose Spaces were not read apart. `empty` lists the Spaces that no agent reaches by name (an agent granted every
  * Space still reaches them: the page says so). A Space the agents reach that is not in `spaces` (not read) is left out
  * of the groups.
  */
@@ -912,7 +944,9 @@ export function groupBySpace(
     else groups.push({ id: space.id, kind: "space", agents: here })
   }
   const none = listed.filter((agent) => !agent.reach.some((id) => known.has(id)))
-  if (none.length > 0) groups.push({ id: "none", kind: "none", agents: none })
+  for (const [kind, here] of [["none", none.filter((agent) => agent.unread !== true)], ["unread", none.filter((agent) => agent.unread === true)]] as const) {
+    if (here.length > 0) groups.push({ id: kind, kind, agents: here })
+  }
   return { groups, empty }
 }
 

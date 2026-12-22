@@ -67,7 +67,14 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Console: Connected agents names Codex, Cursor and the other clients it knows by product, not by the name they send over
   MCP (`codex-mcp-client`); shows an agent whose writes all wait for review as "Writes need review" when it can also
   propose memories, and on Mirabase Cloud too; lists your own key without a Space limit once, under "All Spaces"; no
-  longer counts an agent whose key expired as active; and gives one count of agents per Space in the diagram and the table.
+  longer counts an agent whose key expired as active; and gives one count of agents per Space in the diagram and the
+  table, also above the 20 agents the diagram draws.
+- Console: Connected agents no longer shows a team member's key as "Writes need review": a person's key writes directly,
+  whatever the write mode of that person's membership. If the team list cannot be read, no key is shown as reviewed. An
+  agent with a Space whose members could not be read is no longer called read-only or under review. "No agent is
+  connected" is shown only when every read succeeded; otherwise the page names the part that failed and the reason. A
+  Member without connections is told that agents with API keys are visible to Owners and Admins only. An agent under
+  review says in its details that the files it creates are written directly. `claude-code-router` keeps its own name.
 - CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
   mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
   inside a file that ends in an unclosed multiline string, array, or inline table, leaving such a file unchanged.

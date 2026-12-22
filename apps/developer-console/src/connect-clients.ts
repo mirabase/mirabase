@@ -311,7 +311,8 @@ export function parseConnectClient(value: string | null | undefined): ConnectCli
  * (`MCP_CLIENT_FAMILIES`), less the names more than one product uses ("openai-mcp", "github-copilot", "claude-…").
  */
 const CLIENT_NAMES: readonly (readonly [RegExp, ConnectClientId])[] = [
-  [/^claude-code(?:-|$)/u, "claude-code"],
+  // Exact: "claude-code-router" and the like are other products.
+  [/^claude-code$/u, "claude-code"],
   [/^claude(?:-ai|-desktop)?$/u, "claude"],
   [/^cursor(?:-|$)/u, "cursor"],
   [/^(?:openai-)?codex(?:-|$)/u, "codex"],

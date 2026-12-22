@@ -7,7 +7,8 @@ import { createAccessApi, isRefused, type AccessKey, type LastRequest, type Prin
 import {
   accessOf, addSpaceStep, agentKeyName, agentKeyParts, agentOfConnection, agentOfKeyAgent, allowWritesPlan, buildAgents, canAllowWrites,
   disconnectPlan, finishAgents, groupBoxes, groupBySpace, keyAgentName, keysLimitSpaces, needsWriteKey, newKeyBase, olderConnections,
-  otherKeys, readAgents, readOnlyPlan, reviewPlan, runSteps, sortConnections, writeSummary, type Agent, type ConnectedAgent,
+  otherKeys, readAgents, readOnlyPlan, reviewPlan, runSteps, sortConnections, writeSummary, type Agent, type AgentsInput,
+  type ConnectedAgent,
 } from "./agents-model.ts"
 import type { McpConnection, Space } from "./api.ts"
 
@@ -628,4 +629,66 @@ test("an agent whose key expired is no active agent, and is not called revoked",
   assert.equal(status([ended]), "expired")
   assert.equal(status([ended, key("key_y", "prn_x", {})]), "active", "another key of the agent still works")
   assert.equal(status([{ ...ended, revoked_at: "2025-12-31T00:00:00Z" }]), "revoked")
+})
+
+// ---- Never shown as safer than it is ----
+
+const MODES = { col_a: "proposal" } as const
+/** One key of `principal`, editor in write mode `proposal` in Product: what the engine writes for a person's membership too. */
+function personKey(principal: string, extra: Partial<AccessKey>, input: Partial<AgentsInput>): Agent {
+  const members = new Map<string, readonly SpaceMember[]>([["col_a", [{ principal_id: principal, role: "editor", write_mode: "proposal" }]]])
+  const request = { created_at: "2026-12-20T08:00:00Z", client: "mcp", client_name: "codex-mcp-client" }
+  const [built] = buildAgents({
+    principals: undefined, spaces: SPACES, members, lastRequests: new Map(), agentRequests: new Map([["key_x", request]]),
+    keys: [key("key_x", principal, { capabilities: ["knowledge:read", "knowledge:write"], allowed_space_ids: ["col_a"], last_used_at: request.created_at, ...extra })],
+    ...input,
+  })
+  assert.ok(built)
+  return built
+}
+const modeOf = (agent: Agent) => (agent.spaces === "all" ? undefined : agent.spaces[0]?.write_mode)
+
+test("a person's key is never under review: the write mode of a person's membership is not applied", () => {
+  const people = new Set(["prn_owner", "prn_member"])
+  for (const [label, agent] of [
+    ["a teammate's key", personKey("prn_member", {}, { people, self: "prn_owner" })],
+    ["an Admin's own key Connect an agent issued", personKey("prn_admin", { name: "Agent · cursor · 2026-12-18" }, { people: new Set([...people, "prn_admin"]), self: "prn_admin" })],
+    ["the same key, the list of people not read", personKey("prn_admin", { name: "Agent · cursor · 2026-12-18" }, { self: "prn_admin" })],
+    ["a person's key where principals are read", personKey("prn_bob", {}, { principals: [{ id: "prn_bob", kind: "human", roles: ["member"], capabilities: ["knowledge:read", "knowledge:write"], created_at: "2026-12-01T00:00:00Z" }] })],
+  ] as const) {
+    assert.equal(agentOfKeyAgent(agent).access, "read_write", label)
+    assert.equal(modeOf(agent), "direct", label)
+  }
+})
+
+test("a key whose principal may be a person is not called reviewed, and its write mode is left out", () => {
+  const unknown = personKey("prn_x", {}, { self: "prn_owner" })
+  assert.equal(agentOfKeyAgent(unknown).access, "read_write")
+  assert.equal(modeOf(unknown), undefined)
+  const known = personKey("prn_x", {}, { people: new Set(["prn_owner"]), self: "prn_owner" })
+  assert.equal(agentOfKeyAgent(known).access, "review")
+  assert.equal(modeOf(known), "proposal")
+})
+
+test("where principals are read, a Space that was not read ends \"read-only\" and \"review\"", () => {
+  const capabilities = ["knowledge:read", "knowledge:write"] as const
+  const access = (spaces: readonly string[] | undefined, modes: Readonly<Record<string, "proposal" | "viewer">>, granted: AccessKey["capabilities"] = capabilities) => {
+    const [built] = buildAgents({
+      principals: [{ id: "prn_x", kind: "agent", roles: ["agent"], capabilities: granted, created_at: "2026-12-01T00:00:00Z" }], spaces: SPACES, lastRequests: new Map(),
+      members: new Map(Object.entries(modes).map(([id, how]) => [id, [{ principal_id: "prn_x", role: how === "viewer" ? "viewer" : "editor", write_mode: "proposal" }]] as const)),
+      keys: [key("key_x", "prn_x", { capabilities: granted, ...(spaces === undefined ? {} : { allowed_space_ids: spaces }) })],
+    })
+    return agentOfKeyAgent(built!)
+  }
+  const both = ["col_a", "col_b"]
+  assert.equal(access(["col_a"], {}).access, "read_write", "its only Space was not read")
+  assert.equal(access(both, MODES).access, "read_write", "one proposal, one not read")
+  assert.equal(access(both, { col_a: "viewer" }).access, "read_write", "one viewer, one not read")
+  assert.equal(access(undefined, {}).access, "read_write", "no Space limit, nothing read")
+  assert.equal(access(undefined, MODES).access, "read_write", "no Space limit, one not read")
+  assert.equal(access(both, {}, ["knowledge:read"]).access, "read_only", "a key without a write capability writes nowhere")
+  assert.equal(access(["col_a"], MODES).access, "review", "every Space it reaches was read")
+  assert.equal(access(["col_a"], { col_a: "viewer" }).access, "read_only")
+  const unread = access(undefined, {})
+  assert.deepEqual(groupBySpace([unread], SPACES).groups.map((group) => group.kind), ["unread"], "not listed as an agent without Spaces")
 })

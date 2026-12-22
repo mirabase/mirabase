@@ -34,6 +34,12 @@ let revoked: Set<string>
 let ownKeys: readonly Readonly<Record<string, unknown>>[]
 let agentKey: Readonly<Record<string, unknown>>
 let agentMode: "direct" | "proposal"
+/** Requests that fail, by path and query, and with which status. */
+let fail: RegExp | undefined
+let failStatus: number
+/** The owner's row of each Space's members. */
+let ownRow: Readonly<Record<string, unknown>>
+let noConnections: boolean
 let logs: Readonly<Record<string, readonly { readonly created_at: string; readonly client: string; readonly client_name?: string }[]>>
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -49,6 +55,7 @@ const fake: typeof fetch = async (input, init) => {
   const url = new URL(String(input))
   const path = url.pathname
   const method = init?.method ?? "GET"
+  if (fail?.test(url.pathname + url.search) === true) return json({ error: { code: failStatus === 403 ? "forbidden" : "internal_error", message: "boom" } }, failStatus)
   sent.push({ method, path, ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) as unknown } : {}) })
   if (path === "/v2/spaces") {
     return json({ data: [
@@ -63,7 +70,7 @@ const fake: typeof fetch = async (input, init) => {
     return json({ mcp_writes_enabled: writesOn, default_connection_token_limit: null })
   }
   if (path === "/v2/oauth/settings") return json({ mcp_writes_enabled: writesOn, default_connection_token_limit: null })
-  if (path === "/v2/oauth/connections") return json({ data: connections() })
+  if (path === "/v2/oauth/connections") return json({ data: noConnections ? [] : connections() })
   const one = /^\/v2\/oauth\/connections\/([^/]+)$/u.exec(path)
   if (one !== null && method === "DELETE") { revoked.add(one[1]!); return json(connections().find((item) => item.id === one[1])) }
   if (path === "/v2/whoami") return json({ principal_id: SELF, effective_capabilities: ["knowledge:read", "knowledge:write"] })
@@ -81,7 +88,7 @@ const fake: typeof fetch = async (input, init) => {
   }
   const members = /^\/v2\/spaces\/([^/]+)\/members$/u.exec(path)
   if (members !== null) {
-    return json({ data: [{ principal_id: SELF, role: "owner", write_mode: "direct" }, ...(members[1] === "col_a" ? [{ principal_id: "prn_agent", role: "editor", write_mode: agentMode }] : [])] })
+    return json({ data: [{ principal_id: SELF, role: "owner", write_mode: "direct", ...ownRow }, ...(members[1] === "col_a" ? [{ principal_id: "prn_agent", role: "editor", write_mode: agentMode }] : [])] })
   }
   return json({ error: { code: "not_found", message: "not found" } }, 404)
 }
@@ -117,6 +124,10 @@ beforeEach(() => {
   ownKeys = []
   agentKey = {}
   agentMode = "direct"
+  fail = undefined
+  failStatus = 500
+  ownRow = {}
+  noConnections = false
   logs = {}
   connects = 0
 })
@@ -241,6 +252,7 @@ test("an agent whose writes need review says so in the diagram, the table and it
   const detail = host.querySelector(".ag-detail")?.textContent ?? ""
   assert.match(detail, /Product · Editor · Writes need review/u)
   assert.match(detail, /Access\s*Read and write; writes need review/u)
+  assert.match(detail, /writes need review\s*Files the agent creates are written directly\. Edits to other files become proposals/u, "what review leaves out")
   assert.match(detail, /Client\s*–/u, "the log holds no request of it any more: used, so never \"Not used yet\"")
 })
 
@@ -328,6 +340,99 @@ test("a deployment without MCP sign-in draws the API key agents alone, without a
   assert.equal(host.querySelector(".ag-writes"), null)
   assert.equal(host.querySelector('[role="alert"]'), null)
   assert.deepEqual(nodes(host), ["Claude Code: Read and write · API key, Product"])
+})
+
+const EMPTY = /No agent is connected/u
+const NOT_READ = /could not be read/u
+/** No MCP connection, and the one agent's key is revoked: with everything read, there is no active agent. */
+const withoutAgents = () => {
+  noConnections = true
+  agentKey = { revoked_at: "2026-12-18T00:00:00Z" }
+}
+
+test("a person's own key whose membership says proposal writes directly, in the diagram, the table and its details", async () => {
+  noConnections = true
+  ownRow = { role: "editor", write_mode: "proposal" }
+  ownKeys = [ownKey("key_cursor", "Agent · cursor · 2026-12-18", { allowed_space_ids: ["col_b"] })]
+  const host = await mount()
+  assert.ok(nodes(host).some((label) => /^Cursor: Read and write · API key, Research$/u.test(label)), nodes(host).join(" | "))
+  assert.equal(host.querySelectorAll(".ag-edge.is-review").length, 0)
+  await click(host.querySelector('.ag-node[aria-label^="Cursor"]'))
+  const detail = host.querySelector(".ag-detail")?.textContent ?? ""
+  assert.match(detail, /Research · Editor · Writes apply directly/u)
+  assert.doesNotMatch(detail, /need review|become proposals/u)
+})
+
+test("when the team's members cannot be read, no key is called reviewed and the page says what is missing", async () => {
+  agentKey = { capabilities: ["knowledge:read", "knowledge:write"] }
+  agentMode = "proposal"
+  fail = /^\/v2\/team\/members/u
+  const host = await mount()
+  assert.ok(nodes(host).some((label) => /^Claude Code: Read and write · API key, Product$/u.test(label)), nodes(host).join(" | "))
+  assert.match(host.querySelector(".ak-problems")?.textContent ?? "", /Team members could not be read\..*Retry/u)
+  await click(host.querySelector('.ag-node[aria-label^="Claude Code"]'))
+  assert.doesNotMatch(host.querySelector(".ag-detail")?.textContent ?? "", /need review/u)
+})
+
+test("\"No agent is connected\" is said only when every read succeeded", async () => {
+  withoutAgents()
+  const host = await mount()
+  assert.match(host.textContent ?? "", EMPTY)
+  assert.doesNotMatch(host.textContent ?? "", NOT_READ)
+  assert.equal(host.querySelector(".ag-space")?.getAttribute("aria-label"), "Space Product: No agents")
+})
+for (const [label, path, told, status = 500] of [
+  ["keys", /^\/v2\/api-keys/u, /API key agents could not be read\./u],
+  ["keys, refused", /^\/v2\/api-keys/u, /API key agents could not be read\./u, 403],
+  ["MCP connections", /^\/v2\/oauth\/connections/u, /MCP connections could not be read\./u],
+  ["request logs, with only a person's used key", /^\/v2\/request-logs/u, /Request logs could not be read/u],
+  ["team members", /^\/v2\/team\/members/u, /Team members could not be read\./u],
+] as const) {
+  test(`"No agent is connected" is not said when a read failed: ${label}`, async () => {
+    withoutAgents()
+    ownKeys = [ownKey("key_script", "nightly import")]
+    fail = path
+    failStatus = status
+    const host = await mount()
+    assert.doesNotMatch(host.textContent ?? "", EMPTY)
+    assert.match(host.textContent ?? "", told)
+    assert.equal(host.querySelector(".ag-space")?.getAttribute("aria-label"), "Space Product: No agents listed", "nor of one Space")
+  })
+}
+
+test("a failed part is named, with the reason after it", async () => {
+  fail = /^\/v2\/(?:api-keys|oauth\/connections)/u
+  const host = await mount()
+  const alerts = [...host.querySelectorAll('[role="alert"]')].map((item) => item.textContent ?? "")
+  assert.equal(alerts.length, 2)
+  assert.match(alerts[0] ?? "", /^MCP connections could not be read\. \S/u)
+  assert.match(alerts[1] ?? "", /^API key agents could not be read\. \S/u)
+})
+
+test("a Member without connections is told who sees the API key agents, not that there are none", async () => {
+  noConnections = true
+  const host = await mount("en", "member")
+  assert.doesNotMatch(host.textContent ?? "", EMPTY)
+  assert.match(host.textContent ?? "", /You have not connected an agent.*Agents that use API keys are visible to Owners and Admins only\./u)
+  assert.doesNotMatch(host.querySelector(".agents-graph")?.textContent ?? "", /NO AGENTS$|No agents$/u)
+})
+
+test("above 20 agents the diagram's count of each Space is the table's, those it does not draw included", async () => {
+  noConnections = true
+  // The agent used longest ago is the one that is not drawn, and the only one with every Space.
+  ownKeys = [
+    ownKey("key_all", "Agent · codex · 2026-12-01", { last_used_at: "2026-12-01T08:00:00Z" }),
+    ...Array.from({ length: 24 }, (_, index) => ownKey(`key_${String(index)}`, "Agent · cursor · 2026-12-18", { allowed_space_ids: ["col_b"] })),
+  ]
+  const host = await mount()
+  assert.equal(nodes(host).length, 20)
+  assert.match(host.textContent ?? "", /The diagram shows 20 of 26 agents/u)
+  assert.deepEqual([...host.querySelectorAll(".ag-space")].map((item) => item.getAttribute("aria-label")), [
+    "Space All Spaces: 1 agent", "Space Product: 2 agents", "Space Research: 25 agents", "Space Support notes: 1 agent",
+  ])
+  assert.deepEqual([...host.querySelectorAll("table.ag-by-space tr.ag-group")].map((item) => item.textContent), [
+    "All Spaces, including new ones · 1 agent", "Product · 1 agent · 1 more with all Spaces", "Research · 24 agents · 1 more with all Spaces",
+  ])
 })
 
 test("Chinese: the same page in Chinese words", async () => {
