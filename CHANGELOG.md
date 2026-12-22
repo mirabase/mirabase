@@ -48,6 +48,12 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
+- The npm and PyPI pages of every package open with what Mirabase is, what the package adds, where to get an API key or
+  run your own engine, and links to the website, the documentation, the console, examples and use cases. The npm
+  `homepage` of the integrations, `@mirabase/mcp`, `@mirabase/migrate` and the CLI, and the Homebrew cask's, is the
+  matching page on mirabase.io, and the PyPI project links are the same set in every package.
+- The LangChain, LlamaIndex, CrewAI, OpenAI Agents, Vercel AI and Mastra README examples store something first, so they
+  return a result in an empty Space.
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
 - Migrate: folder imports (`markdown` and `generic`) now skip hidden dot-folders such as `.obsidian/` and `.trash/` and count them as left out (`hidden_folder`).
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
@@ -60,6 +66,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
+  led nowhere from the registry pages.
+- The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
 - CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
   mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
   inside a file that ends in an unclosed multiline string, array, or inline table, leaving such a file unchanged.
