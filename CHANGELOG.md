@@ -58,6 +58,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Integrations: `mirabase-hermes`, a memory provider for Hermes Agent, in development and held back from releases. It
+  recalls memories with their source before a turn, and saves each turn to an outbox on disk before sending it, so
+  closing Hermes or losing the connection does not lose it (#424).
 - `mirabase-llamaindex` now provides `mirabase_tools` for agents to search, answer with citations, read, write and list files.
 - `@mirabase/migrate`: the `graphiti` source also reads the Graphiti REST server's responses (`{ facts }` from
   `POST /search` or `/get-memory`, the episode list from `GET /episodes/{group_id}`), not only a Cypher dump of the

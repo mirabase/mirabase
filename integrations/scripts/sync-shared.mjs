@@ -15,7 +15,7 @@ export const COPIES = [
   ["js/_shared/limits.ts", ["js/vercel-ai", "js/langchain", "js/openai-agents", "js/mastra", "js/langgraph"].map((p) => `${p}/src/shared/limits.ts`)],
   [
     "python/_shared/_shared.py",
-    ["langchain", "llamaindex", "openai-agents", "crewai", "langgraph", "google-adk"].map(
+    ["langchain", "llamaindex", "openai-agents", "crewai", "langgraph", "google-adk", "hermes"].map(
       (p) => `python/${p}/src/mirabase_${p.replace("-", "_")}/_shared.py`,
     ).concat("dify/_shared.py"),
   ],
