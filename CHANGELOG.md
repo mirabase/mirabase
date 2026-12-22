@@ -23,8 +23,36 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Breaking changes
+
+- SDKs: an empty or whitespace-only Space id is refused in more places with `invalid_space_id` before a request is
+  sent, instead of being replaced by another Space or sent as is. This extends the check on `space()` and the client
+  options, listed under Fixed for TypeScript and Python.
+  - Python: `space=""` on the methods that take only `space` (such as `entries.purge_trash`, `entries.ingest`,
+    `webhooks.create`, `branches.create` and `snapshots.create`), an Entry given as `{"path": ..., "space": ""}` and
+    `space_id("")` used the pinned Space, then the default Space. So `entries.purge_trash(space="")` purged trashed
+    Entries of a Space the call did not name. A whitespace-only id was sent as is.
+  - Python: an Entry given as `{"path": ..., "space_id": ...}` now uses that Space; the key used to be ignored.
+    `space` and `space_id` with different values raise `conflicting_space`.
+  - Python model-client wrappers: `mirabase={"space": ""}` on one call used the wrapper's Space, or the client's, as
+    if no Space was given. That call now runs without memory and reports `invalid_space_id`.
+  - TypeScript model-client wrappers: a call's `space: ""` was passed on as is, and storing the turn then failed.
+    That call now runs without memory and reports `invalid_space_id`. `wrapOpenAI`, `wrapAnthropic` and `autoMemory`
+    now throw `invalid_space_id` when given `space: ""`, as the Python wrappers already did.
+  - Go: an empty or whitespace-only id makes `WithSpace` fail `NewClient`. It makes `Client.Space` return a client
+    that sends nothing: a call that would send a request returns `CodeInvalidSpaceID`. An empty id used to give an
+    unpinned client that wrote to the default Space and read every Space the key can read. A whitespace-only one was
+    sent as is.
+  - Go: a call's `Space` field of only white space is refused. Left `""`, it still means not given.
+  - To migrate, leave the Space out when you have none. Go: leave out `WithSpace` when the value is empty, for example
+    from an unset environment variable; that gives the unpinned client `WithSpace("")` used to give. Call
+    `Client.Space` only with an id. Python: omit `space` instead of passing `""`. TypeScript wrappers: omit `space`
+    instead of passing `""`.
+
 ### Added
 
+- Dify plugin scaffold with credential validation, file search and cited answers. Search and Answer prompt for a Space ID when the key has no default Space ([guide](docs/integrations/dify.md)).
+- TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
 - MCP: a Gemini CLI host guide and copy-paste `settings.json` under `integrations/mcp/hosts/gemini-cli/`.
 - `@mirabase/migrate`: `markdown` source (also accepted as `obsidian`) for Markdown folders and Obsidian vaults
@@ -42,6 +70,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Go SDK: `Spaces.Update` renames a Space or changes its description, external id, extraction settings or `RequireIfMatchForAgents` (`PATCH /v2/spaces/{space_id}`), as the TypeScript and Python SDKs already do.
 - Go SDK: `SearchParams.Output` (`"memories"` returns the memory statements the hits stand for, in `SearchResult.Memories`) and `Weights` on `ContextParams` and `AnswerParams`, as the TypeScript and Python SDKs have them.
 - Go SDK: `Files.Versions(path, params)` lists a file's versions by path (`GET /v2/spaces/{space_id}/files/versions`), newest first, as the TypeScript SDK's `files.versions` does.
+- Examples: `examples/timneh-preview` previews one Timneh note sentence as a first `mira.files.write` offline: cancel builds no request, and a changed or inactive entry is skipped.
 - Go SDK: the short path `Client.Remember`, `RememberMessages`, `Recall` and `Forget` stores and recalls memory in one line each, with the defaults of `remember`, `recall` and `forget` in the TypeScript and Python SDKs (their options to wait for search and for memories are not ported yet).
 - `@mirabase/migrate`: a `claude-code` source. `npx @mirabase/migrate claude-code ./my-project ~/.claude/projects/<project>/memory`
   imports a project's `CLAUDE.md` (or `AGENTS.md`), `CLAUDE.local.md` and `.claude/rules/`, and its auto-memory folder,
@@ -51,6 +80,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   project that has both `CLAUDE.md` and `.claude/CLAUDE.md` stops the run before anything is sent.
 - `@mirabase/migrate` recognises a Claude Code project folder (one with a `CLAUDE.md`, `CLAUDE.local.md`,
   `.claude/CLAUDE.md` or a rule in `.claude/rules/` at its root) without being told the source.
+- `@mirabase/vercel-ai`: `examples/answer-with-citations.ts` answers with `generateText` and `streamText` through `mirabaseAnswerModel`, with no model key, and prints each cited path; without an answer model it says `answer_not_configured` and how to connect one.
 
 ### Changed
 
@@ -60,6 +90,10 @@ Template for each release. Keep the headings in this order and leave out the emp
   imports count each hidden folder once as left out, an empty one on disk included (`hidden_folder`, shown as "hidden
   folders"; a dot-folder inside another counts with it). A `.git/` folder on disk is passed over without being counted,
   as before.
+- `CONTRIBUTING.md` lists what a review checks before merging a pull request, and `AGENTS.md` sums it up for coding
+  agents. The rule that a person claims one `good first issue` at a time is gone. The pull request template asks for
+  one change per pull request, a test that fails without the change, and the same behaviour in the TypeScript, Python
+  and Go SDKs.
 - Go SDK: `Search`, `Context`, `Answer` and `AnswerStream` send an empty, non-nil `Spaces` as `space_ids: []`, as the TypeScript and Python SDKs do, so the service answers 422. Before, an empty slice read the pinned Space or every Space; leave `Spaces` nil, or set `AllSpaces`, for those.
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
 - Python SDK: `Mirabase.space_id()` can be called without an argument, like `mb.spaceId()` in TypeScript, and
@@ -72,6 +106,24 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Console: Connected agents lists a person's own API key once an agent has used it (the request log holds a request made
+  with it over MCP), whatever the key is called; before, such a key was hidden unless its name started with "Agent · ".
+  The person's other working keys are behind "Show other API keys", each with its last client, because requests from an
+  SDK, the CLI or another HTTP client do not show whether an agent sent them.
+- Console: Connected agents names Codex, Cursor and the other clients it knows by product, not by the name they send over
+  MCP (`codex-mcp-client`); shows an agent whose writes all wait for review as "Writes need review" when it can also
+  propose memories, and on Mirabase Cloud too; lists your own key without a Space limit once, under "All Spaces"; no
+  longer counts an agent whose key expired as active; and gives one count of agents per Space in the diagram and the
+  table, also above the 20 agents the diagram draws.
+- Console: Connected agents no longer shows a team member's key as "Writes need review": a person's key writes directly,
+  whatever the write mode of that person's membership. If the team list cannot be read, no key is shown as reviewed; on
+  Mirabase Cloud, neither is a key issued with another API key, whose details say that review could not be confirmed. An
+  agent with a Space that could not be read is no longer called read-only or under review, and an agent in a Space you
+  are not a member of is listed under "Spaces not read" instead of "No Spaces". "No agent is
+  connected" is shown only when every read succeeded; otherwise the page names the part that failed and the reason. A
+  Member without connections is told that agents with API keys are visible to Owners and Admins only. An agent under
+  review says in its details that the files it creates are written directly. `claude-code-router` keeps its own name.
+- Docs: verifying a release image on ghcr.io with cosign 3 needs `--new-bundle-format=false`; the self-hosting guide and the release notes now say so.
 - TypeScript SDK: `tree.snapshot()` and `usage()` now stop with `pagination_cursor_repeated` if the server repeats a page cursor.
 - CLI: `mirabase connect` TOML editing now recognizes `""""` and `''''` multiline string closers instead of
   mis-tracking bracket depth and appending a duplicate `[mcp_servers.mirabase]` table, and no longer appends the table
@@ -86,6 +138,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   IPv4 forms (`134744072`, `127.1`) as the addresses they are.
 - CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
   negative or malformed values, and saturates overflowing durations.
+- CLI and Go SDK: a `Retry-After` above 60 s is no longer slept through by `pull` (the error is returned, as in the
+  SDKs) or by the upload queue (it tries again after 60 s); JSON reads wait out `Retry-After`; numeric loopback
+  shorthand such as `http://127.1` is sent to `127.0.0.1`, which the cgo-free release builds can reach.
 - CLI: tree, directory and branch listings (sync, mount, `ls`, `pull`, `branch`, `git`) stop with
   `pagination_cursor_repeated` when the server repeats a `next_cursor`, instead of looping forever.
 - CLI: `mirabase git save` on an unchanged detached `HEAD` whose commit is not on any ref no longer uploads the history again; only new commits are bundled (#322).
@@ -166,6 +221,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   in an empty `(request )`. The CLI trims white space around `MIRABASE_API_KEY` and `MIRABASE_API_URL`, as the Go SDK
   does, so a key or address pasted with a trailing line break works, `drain` included.
 - CLI: `mirabase branch` now reports an unknown subcommand before checking required Space configuration, instead of misleadingly reporting that `--space` is required.
+- Helm chart CI: the guard script (`deploy/helm/mirabase/ci/guards.sh`) now checks that the chart refuses
+  `MIRABASE_DEVELOPER_BOOTSTRAP_DATABASE_URL` in `secret.values`, not only `MIRABASE_MIGRATION_DATABASE_URL`, so
+  dropping either refusal fails CI. The chart itself is unchanged.
 
 ### Security
 
@@ -177,6 +235,15 @@ Template for each release. Keep the headings in this order and leave out the emp
   so a receiver whose secret is unset no longer accepts payloads signed with an empty key. In TypeScript the verifiers
   return `false` instead of throwing; Standard Webhooks secrets that decode to no bytes, such as a bare `whsec_`, are
   rejected too.
+- TypeScript and Python SDKs: an `Authorization` header passed in an operation's input headers (`mb.raw.*({ headers })`
+  in TypeScript, `client.http.send(headers=...)` in Python) is now dropped, in any case and with surrounding spaces or
+  tabs, and the client's own API key is sent instead. Before, it could replace the key. The header is ignored, not
+  rejected: code that used it to act with another key must create a second client with that key. In Python a
+  header name given as bytes, such as `b"Authorization"`, is matched too, in the input headers and in
+  `RequestOptions.headers`; before, it was sent as a second Authorization field.
+- The arm64 images install busybox, busybox-binsh and ssl_client 1.37.0-r34, sqlite-libs 3.54.1-r1 and cups-libs
+  2.4.21-r0, now that Alpine v3.23 publishes them for aarch64, and the temporary arm64 scan exception for their older
+  revisions is removed: both platforms are scanned with no exception.
 
 ## [0.11.8] - 2026-12-19
 
@@ -471,7 +538,7 @@ upgrade works.
   Alpine v3.23's aarch64 index has not been updated since 2026-12-15). The amd64 images have no fixable critical or high
   findings and are scanned with no exception. Each accepted finding is limited to its package, revision and
   architecture, the exception expires by itself, and `pnpm lint` fails once it has expired until it is removed.
-  [SECURITY.md](SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
+  [SECURITY.md](https://github.com/mirabase/mirabase/blob/v0.11.8/SECURITY.md#temporary-exception-for-arm64-expires-2026-12-31) lists the findings and why they are
   accepted.
 
 ## [0.11.5] - 2026-12-19
