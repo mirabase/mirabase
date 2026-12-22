@@ -55,6 +55,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   `POST /search` or `/get-memory`, the episode list from `GET /episodes/{group_id}`), not only a Cypher dump of the
   graph. A facts file saved as `<group_id>.json` files its facts under that group (they name none), or `--owner
   <group_id>` does; message episodes become one conversation per group.
+- TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
 - MCP: a Gemini CLI host guide and copy-paste `settings.json` under `integrations/mcp/hosts/gemini-cli/`.
 - `@mirabase/migrate`: `markdown` source (also accepted as `obsidian`) for Markdown folders and Obsidian vaults (`npx @mirabase/migrate markdown <folder>`), with automatic detection of `.obsidian/` vaults and Markdown folders with attachments.
@@ -67,6 +68,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Go SDK: `Spaces.Update` renames a Space or changes its description, external id, extraction settings or `RequireIfMatchForAgents` (`PATCH /v2/spaces/{space_id}`), as the TypeScript and Python SDKs already do.
 - Go SDK: `SearchParams.Output` (`"memories"` returns the memory statements the hits stand for, in `SearchResult.Memories`) and `Weights` on `ContextParams` and `AnswerParams`, as the TypeScript and Python SDKs have them.
 - Go SDK: `Files.Versions(path, params)` lists a file's versions by path (`GET /v2/spaces/{space_id}/files/versions`), newest first, as the TypeScript SDK's `files.versions` does.
+- Examples: `examples/timneh-preview` previews one Timneh note sentence as a first `mira.files.write` offline: cancel builds no request, and a changed or inactive entry is skipped.
 - Go SDK: the short path `Client.Remember`, `RememberMessages`, `Recall` and `Forget` stores and recalls memory in one line each, with the defaults of `remember`, `recall` and `forget` in the TypeScript and Python SDKs (their options to wait for search and for memories are not ported yet).
 - `@mirabase/migrate`: a `claude-code` source. `npx @mirabase/migrate claude-code ./my-project ~/.claude/projects/<project>/memory`
   imports a project's `CLAUDE.md` (or `AGENTS.md`), `CLAUDE.local.md` and `.claude/rules/`, and its auto-memory folder,
@@ -79,6 +81,10 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
+- `CONTRIBUTING.md` lists what a review checks before merging a pull request, and `AGENTS.md` sums it up for coding
+  agents. The rule that a person claims one `good first issue` at a time is gone. The pull request template asks for
+  one change per pull request, a test that fails without the change, and the same behaviour in the TypeScript, Python
+  and Go SDKs.
 - Go SDK: `Search`, `Context`, `Answer` and `AnswerStream` send an empty, non-nil `Spaces` as `space_ids: []`, as the TypeScript and Python SDKs do, so the service answers 422. Before, an empty slice read the pinned Space or every Space; leave `Spaces` nil, or set `AllSpaces`, for those.
 - `@mirabase/migrate`: `mirabase-migrate --version` prints `mirabase-migrate <version>` instead of the bare version.
 - Migrate: folder imports (`markdown` and `generic`) now skip hidden dot-folders such as `.obsidian/` and `.trash/` and count them as left out (`hidden_folder`).
