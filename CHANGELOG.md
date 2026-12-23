@@ -405,7 +405,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   Pull the new image to get this: no setting changes and no data is migrated for it.
 - The engine and all-in-one images carry `domutils` 4.1.2 (they carried 3.2.2 and 4.0.2), which fixes CVE-2026-145164,
   CVE-2026-145165 and four advisories of moderate severity. The engine does not call the affected functions: it reads
-  pages with `linkedom`, which uses only the tokenizer of `htmlparser2` and its own DOM functions.
+  pages with `linkedom`, which uses only the parser of `htmlparser2` and has its own DOM functions.
 - CLI: built with Go 1.27.5 (it was 1.27.3), which has the security fixes of Go 1.27.4 and 1.27.5. Four of them are in
   code that the CLI uses: two in the HTTP client, one in the local server of `mirabase web` and one in reading JSON.
   Building the CLI from source now needs Go 1.27.5.
