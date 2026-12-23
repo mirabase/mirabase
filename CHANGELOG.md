@@ -194,9 +194,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 ### Fixed
 
 - On `fast`, a context or answer request with several questions can now find answers that passages about another
-  question crowded out, and answers to questions late in a long task: the first search reads only 32 words of a task,
-  about 33 Chinese characters. A question without a match gets a short lookup, at most three per request, and the pack
-  can make room for what it finds within the same token budget and without a model
+  question crowded out, and answers to questions that the first search does not reach in a long task: it reads about
+  33 Chinese characters, or 64 different English words. A question without a match gets a short lookup, at most three
+  per request, and the pack can make room for what it finds within the same token budget and without a model
   ([worked example](docs/context-pool.md)).
 - A context request with several questions could lose text from a passage it delivers. To make room for another question,
   the compiler dropped single chunks, even one joined to a passage it kept. It now drops whole passages, on every tier.

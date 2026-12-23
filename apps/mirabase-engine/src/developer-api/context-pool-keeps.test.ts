@@ -87,6 +87,7 @@ beforeAll(async () => {
     "/回滚.md": "回滚审批由林悦负责。",
     "/告警.md": "接口告警的阈值是每小时 840 次错误。",
     "/例会.md": "例会每周二举行，纪要由助理整理后发给大家。",
+    "/cooling.md": "Borealis supplies the cooling units.",
   })
   // By score: the two news files, the note, the licence, the export. The news holds words of both questions, but no answer.
   await write("notes", {
@@ -140,8 +141,9 @@ test.each([
   ["an answer that shares only half of the question's words", "small", 500,
     "What is the regional deployment launch date? What is the expiry date of the database licence? What is the storage quota? Who is the auditor of the invoice export?", ["Monday", "4 June", "40 gigabytes", "Omar"]],
   ["the answer to a sentence that ends with a period", "shared", 1000, `${DATE} Who owns rollback approval? Tell me the paging threshold.`, ["Monday", "Rina", "840"]],
-  // The first read searches 32 words, here up to the end of the third question.
+  // The first read searches 32 pairs of Chinese characters, here up to the end of the third question.
   ["the answer to a question at the end of a long task", "chinese", 500, "华东区域的正式上线日期是哪一天？回滚审批由哪一位同事负责？接口告警的阈值是多少？每周例会在周几举行？", ["3 月 9 日", "林悦", "840", "周二"]],
+  ["the answer to an English question after a long Chinese part", "chinese", 500, "华东区域的正式上线日期是哪一天？回滚审批由哪一位同事负责？接口告警的阈值是多少？Which vendor supplies the cooling units?", ["3 月 9 日", "林悦", "840", "Borealis"]],
 ] as const)("fast keeps %s", async (_name, space, budget, task, facts) => {
   const { text } = await context(space, task, budget)
   for (const fact of facts) expect(text).toContain(fact)
@@ -194,6 +196,14 @@ test("a lookup that hangs is ended in the database at half of the tier's time, a
   expect(result.partial).toBe(true)
   const left = await fixture.admin.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND state = 'active' AND query = 'SELECT pg_sleep(8)'")
   expect(left.rows).toEqual([])
+})
+
+test("the time limit of a lookup ends with it and does not stay on the connection", async () => {
+  const limit = async (): Promise<unknown> => (await fixture.engine.db.query("SHOW statement_timeout")).rows
+  const before = await limit()
+  expect((await context("shared", THREE_QUESTIONS, 500)).result.partial).toBe(false)
+  expect(lexical.reads).toHaveLength(3)
+  expect(await limit()).toEqual(before)
 })
 
 test("a profile that keeps fewer candidates than the tier reads starts no lookup", async () => {

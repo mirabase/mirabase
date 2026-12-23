@@ -12,9 +12,9 @@ const LOOKUP_LIMIT = 4
 
 /**
  * Many reports on one subject can take every lexical slot before packing sees a single hit for the other subjects, and
- * the first read searches only the first 32 words of a long task, about 33 Chinese characters. So a clause without a hit
- * is searched on its own, at most three of them. Never relax an explicit phrase. The first `limit` refs are the
- * candidates; hits that gave up their place to a lead follow behind them.
+ * the first read searches only the start of a long task: about 33 Chinese characters, or 64 different ASCII words. So a
+ * clause without a hit is searched on its own, at most three of them. Never relax an explicit phrase. The first `limit`
+ * refs are the candidates; hits that gave up their place to a lead follow behind them.
  */
 export async function lexicalCandidates(
   task: string, clauses: readonly string[], limit: number, read: Read, signal?: AbortSignal,
@@ -24,8 +24,11 @@ export async function lexicalCandidates(
   const matches = new Map<string, readonly string[]>()
   const first = await read(task, limit, (id, terms) => matches.set(id, terms))
   signal?.throwIfAborted()
-  const searched = new Set(whole.terms)
-  // A window with room holds every passage with one of the searched words: only other words can find more.
+  // A window with room holds every passage with one of the searched words: only other words can find more. The search
+  // expression has more words than `terms`, but the lexical floor of a task with Chinese counts only `terms`: a hit
+  // below that floor may match through one of the others, and its own clause can still lift it.
+  const belowFloor = first.some((ref) => ref.ftsMatch !== true)
+  const searched = new Set(belowFloor ? whole.terms : whole.match.split(" | "))
   const canFindMore = (terms: readonly string[]): boolean => first.length >= limit || terms.some((term) => !searched.has(term))
 
   let lookups = 0

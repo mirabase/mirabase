@@ -75,7 +75,7 @@ test("an open window starts no lookup, even for a clause without evidence", asyn
 })
 
 test("a clause with words that the first read left out is looked up although the window has room", async () => {
-  const words = (letter: string): string => Array.from({ length: 16 }, (_, index) => `${letter}${String(index)}`).join(" ")
+  const words = (letter: string): string => Array.from({ length: 32 }, (_, index) => `${letter}${String(index)}`).join(" ")
   const long = `${words("a")}. ${words("b")}. ${alert}?`
   const { read, reads } = fixture([["a", words("a")]], { [alert]: [["page", alert]] })
   const found = await lexicalCandidates(long, [words("a"), words("b"), alert], 4, read)
@@ -85,6 +85,37 @@ test("a clause with words that the first read left out is looked up although the
 
   const none = fixture([], { [alert]: [["page", alert]] })
   expect((await lexicalCandidates(long, [words("a"), words("b"), alert], 4, none.read)).map((ref) => ref.chunkId)).toEqual(["page"])
+})
+
+test("one word that the first read left out is enough for a lookup", async () => {
+  const filler = Array.from({ length: 63 }, (_, index) => `w${String(index)}`).join(" ")
+  // "paging" is the 64th word and searched, "threshold" is not.
+  const { read, reads } = fixture([["a", "w0"]], { [alert]: [["page", alert]] })
+  const found = await lexicalCandidates(`${filler}. ${alert}?`, [filler, alert], 4, read)
+  expect(reads.map(([query]) => query)).toEqual([`${filler}. ${alert}?`, alert])
+  expect(found.map((ref) => ref.chunkId)).toEqual(["a", "page"])
+})
+
+test("a clause that cannot find more leaves the three lookups to the others", async () => {
+  const filler = Array.from({ length: 64 }, (_, index) => `w${String(index)}`).join(" ")
+  const { read, reads } = fixture([])
+  await lexicalCandidates(`${filler}. ${task}`, [filler, ...clauses], 4, read)
+  expect(reads.slice(1).map(([query]) => query)).toEqual(clauses)
+})
+
+test("a hit below the floor is looked up by its own clause when only the search expression holds its words", async () => {
+  // The Chinese part takes all 32 `terms`; the English words are searched, but the floor does not count them.
+  const chinese = "华东区域的正式上线日期是哪一天？回滚审批由哪一位同事负责？接口告警的阈值是多少"
+  const query = `${chinese}？${alert}?`
+  const reads: string[] = []
+  const found = await lexicalCandidates(query, [chinese, alert], 4, async (text, _limit, matched) => {
+    reads.push(text)
+    if (text === alert) matched("page", alert.split(" "))
+    return text === alert ? [{ chunkId: "page", entryId: "page", ftsMatch: true, score: 0.7 }]
+      : [{ chunkId: "page", entryId: "page", ftsMatch: false, score: 0.2 }]
+  })
+  expect(reads).toContain(alert)
+  expect(found.map((ref) => [ref.chunkId, ref.ftsMatch])).toEqual([["page", true]])
 })
 
 test("the first hit stays when it supports no single clause", async () => {
