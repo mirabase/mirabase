@@ -439,6 +439,13 @@ Template for each release. Keep the headings in this order and leave out the emp
   first"). It was the agent's own line, "I'll look it up first".
 - Console, on a phone: a memory cited by its own text and a long suggested question wrap instead of making the page wider
   than the screen, and the next step of an empty page is under its text, which had half a line beside it.
+- A renamed file is found by its new name. Search kept the name a file had when its text was written: after
+  `zebra.md` became `giraffe.md`, "giraffe" found nothing, "zebra" still found the file and showed the old name, and two
+  files that swapped names were each found by the other's. A rename now updates the title and the words in search at
+  once. With a vector index, the file's text is embedded once more in the background; a renamed or moved folder needs
+  none of this. `GET /v2/entries?q=` no longer matches a name the file had before, and a file in the trash is listed
+  under the name it was deleted with. A file renamed before this release is corrected by its next rename, its next
+  write or a reprocess.
 
 ### Security
 
