@@ -253,6 +253,52 @@ test("a failed file says why above its tabs and offers Reprocess first", async (
   assert.equal(inspector().querySelector("iframe"), null)
 })
 
+test("a file whose indexing failed says whether search still finds it, and reads the status only for such a file", async () => {
+  const banner = () => text(inspector().querySelector(".x-f-failed") as unknown as HTMLElement)
+  const unindexed = fileOf("ent_i", "/specs/notes.md", { knowledge: { state: "failed", error: { code: "embedding_unavailable", message: "x" } } })
+  const status = (searchable: boolean, state = "failed") => () => json({ entry_id: "ent_i", version_id: "v", status: "failed", knowledge_state: "failed", write_status: { version_id: "v", state, searchable, degraded: false, attempt: 1 } })
+  const open = async (routes: EngineOptions["routes"]) => {
+    kit.reset("/files?open=file:ent_i")
+    const { api, requests } = engine({ entries: [...FILES, unindexed], ...(routes === undefined ? {} : { routes }) })
+    await kit.mount("en", Files, { api, ...PAGE_PROPS })
+    await until("the banner", () => inspector().querySelector(".x-f-failed") !== null)
+    await until("the status", () => requests.includes("GET /v2/entries/ent_i/processing"))
+  }
+  await open({ "GET /v2/entries/ent_i/processing": status(true) })
+  await until("found by its words", () => /search finds it by its words only/u.test(banner()))
+  assert.match(banner(), /The embedding service did not answer or refused the request\./u)
+  assert.equal(footVerbs()[0], "Reprocess")
+  // Not found at all, processed by another client since, or a status that could not be read: the sentence that claims less.
+  for (const routes of [{ "GET /v2/entries/ent_i/processing": status(false) }, { "GET /v2/entries/ent_i/processing": status(true, "processed") }, undefined]) {
+    await open(routes)
+    await pause(50)
+    assert.match(banner(), /stored but not fully searchable/u)
+  }
+
+  kit.reset("/files?open=file:ent_x")
+  const { api, requests } = engine()
+  await kit.mount("en", Files, { api, ...PAGE_PROPS })
+  await until("the banner", () => inspector().querySelector(".x-f-failed") !== null)
+  assert.equal(requests.includes("GET /v2/entries/ent_x/processing"), false)
+})
+
+test("Reprocess on a failed file the list does not hold reads the file again: the note goes", async () => {
+  const lost = fileOf("ent_far", "/specs/far.md", { knowledge: { state: "failed", error: { code: "embedding_unavailable", message: "x" } } })
+  let queued = false
+  kit.reset("/files?open=file:ent_far")
+  const { api, requests } = engine({ routes: {
+    "GET /v2/entries/ent_far": () => json(queued ? { ...lost, knowledge: { state: "queued" } } : lost),
+    "GET /v2/entries/ent_far/dossier": () => json(dossierOf(lost)),
+    "POST /v2/entries/ent_far/reprocess": () => { queued = true; return json({ job_id: "job_1" }, 202) },
+  } })
+  await kit.mount("en", Files, { api, ...PAGE_PROPS })
+  await until("the note", () => inspector().querySelector(".x-f-failed") !== null)
+  await click(control("Reprocess", inspector()))
+  await until("the request", () => requests.includes("POST /v2/entries/ent_far/reprocess"))
+  await until("the note to go", () => inspector().querySelector(".x-f-failed") === null)
+  assert.equal(footVerbs().includes("Reprocess"), false)
+})
+
 const contentProps = (api: unknown, entry: unknown, embeds: boolean): Props => ({
   api, entry, versions: [], version: undefined, diff: false, onVersion: () => undefined, onDiff: () => undefined, at: undefined,
   mapped: false, embeds, download: undefined, keep: new URLSearchParams(), onRefused: () => undefined,

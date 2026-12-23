@@ -20,7 +20,7 @@ import { TextEditor } from "../../file-writes.tsx"
 import { useI18n, useStrings } from "../../i18n.ts"
 import { isKeyOnly, knowledgeApi, type Dossier, type ListedVersion } from "../../knowledge-api.ts"
 import { historyOfDossier, historyOfVersionList, historySteps, writerOf, type FileHistoryData } from "../../layers/file-history.ts"
-import { failureReasonText } from "../../processing.ts"
+import { failureLead, failureReasonText } from "../../processing.ts"
 import { queryText } from "../../routes.ts"
 import { notify } from "../../shell/notice-store.ts"
 import type { Entry } from "../../space-data.ts"
@@ -54,6 +54,31 @@ type VersionsRead = { readonly data?: readonly ListedVersion[]; readonly more?: 
 const NOT_READ: EntryRead = { state: "idle" }
 const NO_DOSSIER: DossierRead = { value: undefined }
 const NO_VERSIONS: VersionsRead = {}
+
+/**
+ * Why the file failed, and for a file whose indexing failed, whether search still finds it: the version's write status
+ * says so, read once for such a file. A read that fails leaves the sentence that claims less.
+ */
+function FailedNote({ api, id, code, stamp }: { readonly api: Api; readonly id: string; readonly code: string | undefined; readonly stamp: string }) {
+  const { t, language } = useI18n()
+  const [searchable, setSearchable] = useOf<boolean | undefined>(id, undefined)
+  const indexing = failureLead(code) !== undefined
+  useEffect(() => {
+    setSearchable(undefined)
+    if (!indexing) return
+    let live = true
+    // A version that is no longer failed (another client reprocessed it) is searchable in full, not by its words only.
+    api.processing(id).then((now) => { if (live && now.write_status?.state === "failed") setSearchable(now.write_status.searchable) }, () => undefined)
+    return () => { live = false }
+  }, [api, id, indexing, stamp])
+  const lead = failureLead(code, searchable)
+  return (
+    <p className="x-f-failed" role="status">
+      <span className="x-tag" data-tone="bad">{t("proc.failed")}</span>
+      <span>{lead !== undefined && <>{t(lead)} </>}{failureReasonText(code ?? "", language)}</span>
+    </p>
+  )
+}
 
 /** State that belongs to one file: another id starts from `initial` without a remount. `initial` must not change. */
 function useOf<T>(id: string, initial: T): readonly [T, (next: T | ((now: T) => T)) => void] {
@@ -93,6 +118,8 @@ type FileInspectorProps = PageProps & {
   readonly openRef: OpenRef
   /** The file as the list has it; `undefined` when the list does not hold it (a deep link). */
   readonly entry: Entry | undefined
+  /** Goes up when a verb of the page changed this file: one read by id is read again. */
+  readonly changes?: number
   /** Told the file this inspector read by id, so the page's verbs act on it. */
   readonly onEntry: (entry: Entry | undefined) => void
   readonly caps: Capabilities
@@ -124,7 +151,7 @@ export function FileInspector(p: FileInspectorProps) {
       (error: unknown) => { if (live) setRead({ state: "error", error }) },
     )
     return () => { live = false }
-  }, [api, id, listed === undefined, turn])
+  }, [api, id, listed === undefined, turn, p.changes])
   const entry = listed ?? read.entry
 
   // ---- The dossier: versions, counts, usage. One read. ----
@@ -317,12 +344,7 @@ export function FileInspector(p: FileInspectorProps) {
   return (
     <Inspector<Entry> icon={icon} title={name} crumb={crumb} meta={meta} tabs={tabs} tab={tab} verbs={verbs} onStep={p.onStep}>
       {form !== null && <div className="x-f-formbox" key={`${id}:${wanted ?? ""}`}>{form}</div>}
-      {state === "failed" && (
-        <p className="x-f-failed" role="status">
-          <span className="x-tag" data-tone="bad">{t("proc.failed")}</span>
-          <span>{failureReasonText(entry.knowledge.error?.code ?? "", language)}</span>
-        </p>
-      )}
+      {state === "failed" && <FailedNote api={api} id={id} code={entry.knowledge.error?.code} stamp={entry.updated_at} />}
       {tab === "content" && (
         <ContentTab
           key={id} api={api} entry={entry} tables={dossier.value?.processing.outputs.tables} versions={versions} reserved={history === undefined && (told?.total ?? 0) >= 2} version={openRef.version} diff={openRef.diff !== undefined} at={openRef.at} mapped={p.mapped}
