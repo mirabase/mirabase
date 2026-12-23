@@ -36,8 +36,16 @@ func TestRetryWaitCapsRetryAfter(t *testing.T) {
 		{"a backoff longer than Retry-After", err, 2 * MaxRetryAfter, 2 * MaxRetryAfter},
 		{"no Retry-After", errors.New("eof"), 300 * time.Millisecond, 300 * time.Millisecond},
 	} {
-		if wait, ok := RetryWait(c.err, c.backoff); !ok || wait < c.least || wait > c.least+c.least/2 {
-			t.Errorf("%s: %v %v, want %v to %v", c.what, wait, ok, c.least, c.least+c.least/2)
+		waits := map[time.Duration]bool{}
+		for range 20 {
+			wait, ok := RetryWait(c.err, c.backoff)
+			if !ok || wait < c.least || wait > c.least+c.least/2 {
+				t.Errorf("%s: %v %v, want %v to %v", c.what, wait, ok, c.least, c.least+c.least/2)
+			}
+			waits[wait] = true
+		}
+		if len(waits) == 1 {
+			t.Errorf("%s: 20 waits without a random part", c.what)
 		}
 	}
 }

@@ -87,7 +87,8 @@ class RequestOptions:
     idempotency_key: str | None = None
     # Marks an operation safe to repeat although it takes no Idempotency-Key.
     repeatable: bool = False
-    # Called with every HTTP response of this call, after the client's own ``on_response``.
+    # Called with every response of the service to this call, after the client's own ``on_response``. The object store's
+    # answers to the parts of a large file are not among them.
     on_response: Callable[[ResponseMeta], None] | None = None
 
 
@@ -167,6 +168,10 @@ def parse_retry_after(value: str | None) -> float | None:
         # the subtraction raises TypeError and the 429 is not reported as a rate limit error.
         moment = moment.replace(tzinfo=timezone.utc)
     return max(0.0, (moment - datetime.now(timezone.utc)).total_seconds())
+
+
+# A part goes to the object store, whose answers carry none of the service's headers.
+_UPLOAD_PART = {"id": "upload_part", "method": "PUT", "path": "<presigned>", "stage": "live"}
 
 
 def backoff(attempt: int) -> float:
@@ -499,19 +504,21 @@ class HttpClient:
         self, url: str, body: bytes, headers: Mapping[str, str], options: RequestOptions | None = None
     ) -> str:
         """A presigned object-store URL: no API credential, only the headers it was signed with."""
-        operation = {"id": "upload_part", "method": "PUT", "path": "<presigned>", "stage": "live"}
 
         def attempt() -> str:
             try:
-                with self._open(url, operation, dict(headers), body, options, repeatable=True) as response:
+                with self._open(url, _UPLOAD_PART, dict(headers), body, options, repeatable=True) as response:
                     response.read()
                     etag = response.headers.get("ETag")
             except MirabaseError as error:
+                if error.status == 0:
+                    # No answer at all: this error already says whether it was a timeout or the connection.
+                    raise
                 raise MirabaseError(
                     status=error.status,
                     code=f"upload_part_{error.status}",
                     message=f"Uploading a part failed with {error.status}.",
-                    retryable=True if error.status >= 500 or error.status == 0 else None,
+                    retryable=True if error.status >= 500 else None,
                     operation="upload_part",
                 ) from error
             if etag is None:
@@ -607,7 +614,10 @@ class HttpClient:
         return pooled
 
     def _observe(self, operation: Mapping[str, Any], status: int, headers: Any, options: RequestOptions | None) -> None:
-        """Hands each response's headers to the client's hook and the call's; a hook that raises does not fail the call."""
+        """Hands the headers of each of the service's responses to the client's hook and the call's; a hook that raises
+        does not fail the call."""
+        if operation is _UPLOAD_PART:
+            return
         hooks = [self._on_response, options.on_response if options is not None else None]
         if all(hook is None for hook in hooks):
             return

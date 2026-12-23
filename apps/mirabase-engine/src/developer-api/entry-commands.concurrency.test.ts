@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import type { Db } from "@mirabase/database"
 import { createMemoryObjectStore, type MemoryObjectStore } from "../object-store/index.js"
@@ -9,7 +9,8 @@ import { spaceWriteTransaction } from "../cloud-api/space-write-transaction.js"
 import { withEngineTenant } from "../engine.js"
 import { preparePurge } from "../lifecycle/purge-candidates.js"
 import { completeRelationalPurge } from "../lifecycle/purge-relational.js"
-import { backendPidOf, lockWaitingPids, openSharedSchema, trackSettled, waitUntil, type SharedSchema } from "../testing/concurrency.js"
+import { captureLogs } from "../observability/logger.js"
+import { afterQuery, backendPidOf, lockWaitingPids, openSharedSchema, trackSettled, waitUntil, type SharedSchema } from "../testing/concurrency.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { errorOf, FILE_ENV, fileClient, type FileClient, type FileWriteBody } from "./file-test-support.js"
 import { TREE_SPACE, TREE_TENANT } from "./tree-test-support.js"
@@ -28,12 +29,16 @@ let left: FileClient
 let right: FileClient
 let leftPid: number
 let rightPid: number
+/** The handle that every request on `second` uses, for `afterQuery`. */
+let rightDb: Db
 
 beforeEach(async () => {
   schema = await openSharedSchema()
   objectStore = createMemoryObjectStore()
   first = await createApiKeyFixture({ objectStore, engineEnv: FILE_ENV, dataDir: schema.dataDir })
-  second = await createApiKeyFixture({ objectStore, engineEnv: FILE_ENV, dataDir: schema.dataDir, provision: false })
+  second = await createApiKeyFixture({
+    objectStore, engineEnv: FILE_ENV, dataDir: schema.dataDir, provision: false, onEngine: (engine) => { rightDb = engine.db },
+  })
   admin = await first.seedKey({ principalId: "principal-alice" })
   holder = await schema.openUnscoped()
   poller = await schema.open()
@@ -44,6 +49,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await Promise.allSettled([first.close(), second.close()])
   await schema.dispose()
 })
@@ -54,7 +60,12 @@ function post(fixture: ApiKeyFixture, path: string, body?: unknown, headers: Rea
   }))
 }
 
-type ReceivedUpload = { readonly path: string; readonly size: number; readonly parts: readonly { readonly part_number: number; readonly etag: string }[] }
+type ReceivedUpload = {
+  readonly id: string
+  readonly path: string
+  readonly size: number
+  readonly parts: readonly { readonly part_number: number; readonly etag: string }[]
+}
 
 /** An upload whose parts have all arrived. `path` is its address. */
 async function receivedUpload(filePath: string, query = ""): Promise<ReceivedUpload> {
@@ -72,18 +83,37 @@ async function receivedUpload(filePath: string, query = ""): Promise<ReceivedUpl
     const { eTag } = await objectStore.putMultipartPart({ multipartUploadId: session?.multipart_upload_id ?? "", partNumber: index + 1, bytes: slice })
     parts.push({ part_number: index + 1, etag: eTag })
   }
-  return { path: `/v2/uploads/${upload.id}`, size, parts }
+  return { id: upload.id, path: `/v2/uploads/${upload.id}`, size, parts }
+}
+
+function complete(fixture: ApiKeyFixture, upload: ReceivedUpload, headers: Readonly<Record<string, string>> = {}): Promise<Response> {
+  return post(fixture, `${upload.path}/complete`, { parts: upload.parts }, headers)
+}
+
+/** The receipt of a completion that must succeed. */
+async function receiptOf(response: Response): Promise<FileWriteBody> {
+  expect(response.status, await response.clone().text()).toBe(200)
+  return await response.json() as FileWriteBody
 }
 
 /** Two completions of one upload that have both read it as pending before either of them writes. */
 async function completeTwice(upload: ReceivedUpload, headers: Readonly<Record<string, string>> = {}): Promise<readonly Response[]> {
   await holdSpaceLock()
-  const a = trackSettled(post(first, `${upload.path}/complete`, { parts: upload.parts }, headers))
+  const a = trackSettled(complete(first, upload, headers))
   await waitFor([leftPid])
-  const b = trackSettled(post(second, `${upload.path}/complete`, { parts: upload.parts }, headers))
+  const b = trackSettled(complete(second, upload, headers))
   await waitFor([leftPid, rightPid])
   await holder.exec("COMMIT")
   return Promise.all([a.promise, b.promise])
+}
+
+/** Runs `work` when the next completion is about to assemble its parts: its checks are done and nothing is written. */
+function beforeAssembly(work: () => Promise<unknown>): void {
+  const assemble = objectStore.completeMultipartUpload.bind(objectStore)
+  vi.spyOn(objectStore, "completeMultipartUpload").mockImplementationOnce(async (input) => {
+    await work()
+    return assemble(input)
+  })
 }
 
 async function holdSpaceLock(): Promise<void> {
@@ -91,8 +121,20 @@ async function holdSpaceLock(): Promise<void> {
   await holder.query("SELECT id FROM collections WHERE tenant = $1 AND id = $2 FOR UPDATE", [TREE_TENANT, TREE_SPACE])
 }
 
+/** Stands in for a worker that is committing the entry. */
+async function holdEntryLock(entryId: string): Promise<void> {
+  await holder.exec("BEGIN; SET LOCAL mirabase.tenant = '*'")
+  await holder.query("SELECT id FROM entries WHERE id = $1 FOR UPDATE", [entryId])
+}
+
 async function waitFor(pids: readonly number[]): Promise<void> {
   await waitUntil("请求停在 Space 行锁上", async () => (await lockWaitingPids(poller, pids)).length === pids.length)
+}
+
+/** Waits until the request on this connection has met the held entry row and has rolled back. */
+async function backingOff(pid: number): Promise<void> {
+  await waitUntil("a request that met the held entry row and rolled back", async () => (await poller.query<{ readonly backing_off: boolean }>(
+    "SELECT (state = 'idle' AND query ILIKE 'ROLLBACK%') AS backing_off FROM pg_stat_activity WHERE pid = $1", [pid])).rows[0]?.backing_off === true)
 }
 
 async function storedBytes(): Promise<number> {
@@ -190,28 +232,115 @@ test("a retried completion on a branch that must create the file gets the receip
   expect(bodies[1]).toEqual(bodies[0])
 })
 
-test("a completion that another writer beat still fails its precondition, and the upload stays open for a new one", async () => {
+test("a completion that another writer beat still fails its precondition, and the same upload can be completed again with the right If-Match", async () => {
   const base = await left.write("/big.bin", "old")
   const upload = await receivedUpload("/big.bin")
   const newer = await right.write("/big.bin", "newer")
-  const refused = await post(first, `${upload.path}/complete`, { parts: upload.parts }, { "if-match": `"${base.version_id}"` })
+  const refused = await complete(first, upload, { "if-match": `"${base.version_id}"` })
   expect((await errorOf(refused)).code).toBe("precondition_failed")
   expect(refused.status).toBe(412)
-  const done = await post(first, `${upload.path}/complete`, { parts: upload.parts }, { "if-match": `"${newer.version_id}"` })
+  const done = await complete(first, upload, { "if-match": `"${newer.version_id}"` })
   expect(done.status, await done.clone().text()).toBe(200)
+})
+
+test("the first completion uses up the storage quota before its repeat checks it: the repeat gets the stored version, which counts once", async () => {
+  const upload = await receivedUpload("/big.bin")
+  const env = { ...FILE_ENV, MIRABASE_DEVELOPER_TENANT_STORAGE_BYTES: String(upload.size) }
+  const completeWithQuota = (fixture: ApiKeyFixture) => Promise.resolve(fixture.appWithEnv(env).request(`${upload.path}/complete`, {
+    method: "POST", headers: keyHeaders(admin.token), body: JSON.stringify({ parts: upload.parts }),
+  }))
+  let stored = ""
+  // The repeat has read the upload as pending, as it does before it waits for a free write slot.
+  afterQuery(rightDb, "FROM upload_ledger", async () => { stored = (await receiptOf(await completeWithQuota(first))).version_id })
+  expect((await receiptOf(await completeWithQuota(second))).version_id).toBe(stored)
+  expect(await storedBytes()).toBe(upload.size)
+})
+
+test("a repeated completion that cannot lock the Space gets the stored version, because reading it needs no lock", async () => {
+  const upload = await receivedUpload("/big.bin")
+  let stored = ""
+  beforeAssembly(async () => {
+    stored = (await receiptOf(await complete(first, upload))).version_id
+    await holdSpaceLock()
+  })
+  expect((await receiptOf(await complete(second, upload))).version_id).toBe(stored)
+  await holder.exec("COMMIT")
+})
+
+test("a key limited to a Space repeats a completion while a worker holds the entry: space_busy if the worker stays, the stored version once it has committed", async () => {
+  const upload = await receivedUpload("/big.bin")
+  const limited = await first.seedKey({ principalId: "principal-alice", allowedSpaceIds: [TREE_SPACE] })
+  const headers = { authorization: `Bearer ${limited.token}` }
+  let stored = ""
+  beforeAssembly(async () => {
+    const { version_id, entry } = await receiptOf(await complete(first, upload, headers))
+    stored = version_id
+    await holdEntryLock(entry.id)
+  })
+  await expectSpaceBusy(await complete(second, upload, headers))
+  const repeat = trackSettled(complete(first, upload, headers))
+  await backingOff(leftPid)
+  expect(repeat.settled()).toBe(false)
+  await holder.exec("COMMIT")
+  expect((await receiptOf(await repeat.promise)).version_id).toBe(stored)
+})
+
+test("the ledger cannot be read after a failed completion: the first error stands, and nobody is told to start a new upload", async () => {
+  const base = await left.write("/replaced.bin", "old")
+  for (const [path, headers, error] of [
+    ["/new.bin", {}, { status: 500, code: "internal_error", retryable: true }],
+    ["/replaced.bin", { "if-match": `"${base.version_id}"` }, { status: 412, code: "precondition_failed" }],
+  ] as const) {
+    const upload = await receivedUpload(path)
+    let stored = ""
+    beforeAssembly(async () => {
+      stored = (await receiptOf(await complete(first, upload, headers))).version_id
+      afterQuery(rightDb, "FROM upload_ledger", () => Promise.reject(new Error("connection lost")))
+    })
+    expect(await errorOf(await complete(second, upload, headers))).toMatchObject(error)
+    expect((await receiptOf(await complete(second, upload, headers))).version_id).toBe(stored)
+  }
+})
+
+test("a repeated completion that meets a fault gets the stored version and the fault is logged; a repeat that is only late logs nothing", async () => {
+  const logs = captureLogs()
+  try {
+    const late = await receivedUpload("/late.bin")
+    beforeAssembly(() => complete(first, late))
+    await receiptOf(await complete(second, late))
+    const broken = await receivedUpload("/broken.bin")
+    beforeAssembly(async () => {
+      await complete(first, broken)
+      throw new TypeError("broken object store client")
+    })
+    await receiptOf(await complete(second, broken))
+    expect(logs.lines().filter((line) => line["event"] === "upload.completed_despite_error")).toEqual([
+      expect.objectContaining({ level: "warn", upload_id: broken.id, err_name: "TypeError" }),
+    ])
+  } finally {
+    logs.restore()
+  }
 })
 
 test("an upload aborted while its completion waits: the completion says that the upload is no longer open", async () => {
   const upload = await receivedUpload("/big.bin")
   await holdSpaceLock()
-  const complete = trackSettled(post(first, `${upload.path}/complete`, { parts: upload.parts }))
+  const completion = trackSettled(complete(first, upload))
   await waitFor([leftPid])
   expect((await post(second, `${upload.path}/abort`)).status).toBe(204)
   await holder.exec("COMMIT")
-  const response = await complete.promise
+  const response = await completion.promise
   expect(response.status, await response.clone().text()).toBe(409)
   expect((await errorOf(response)).code).toBe("upload_not_open")
   expect((await poller.query("SELECT 1 FROM versions")).rows).toHaveLength(0)
+})
+
+test("an upload aborted just before its parts are assembled: the completion says that the upload is no longer open", async () => {
+  const upload = await receivedUpload("/big.bin")
+  beforeAssembly(async () => { expect((await post(second, `${upload.path}/abort`)).status).toBe(204) })
+  const response = await complete(first, upload)
+  expect(response.status, await response.clone().text()).toBe(409)
+  expect((await errorOf(response)).code).toBe("upload_not_open")
 })
 
 test("purge does not hold the path node while waiting for the Space: /v2 writes lock the Space before the node, so no cycle forms", async () => {
@@ -248,15 +377,19 @@ function send(method: string, path: string, body: unknown): Promise<Response> {
   return Promise.resolve(first.appWithEnv(FILE_ENV).request(path, { method, headers: keyHeaders(admin.token), body: JSON.stringify(body) }))
 }
 
-test("the Space lock is unavailable: creating an upload, re-signing parts and changing members answer space_busy after 2 seconds without holding the connection", async () => {
+test("the Space lock is unavailable: creating an upload, re-signing parts, repeating a completion with a key limited to the Space and changing members answer space_busy after 2 seconds without holding the connection", async () => {
   const size = MULTIPART_THRESHOLD_BYTES + 10
   const body = (path: string) => ({ path, size, media_type: "application/pdf", checksum_sha256: `${"A".repeat(43)}=` })
   const uploads = `/v2/spaces/${TREE_SPACE}/uploads`
   const created = await post(first, uploads, body("/open.bin"))
   const upload = await created.json() as { readonly id: string }
+  const completed = await receivedUpload("/completed.bin")
+  await receiptOf(await complete(first, completed))
+  const limited = await first.seedKey({ principalId: "principal-alice", allowedSpaceIds: [TREE_SPACE] })
   await holdSpaceLock()
   await expectSpaceBusy(await post(first, uploads, body("/blocked.bin")))
   await expectSpaceBusy(await post(first, `/v2/uploads/${upload.id}/parts`, { part_numbers: [1] }))
+  await expectSpaceBusy(await complete(first, completed, { authorization: `Bearer ${limited.token}` }))
   await expectSpaceBusy(await send("PATCH", `/v2/spaces/${TREE_SPACE}`, { name: "改名" }))
   await expectSpaceBusy(await send("PUT", `/v2/spaces/${TREE_SPACE}/members/principal-bob`, { role: "viewer" }))
   await holder.exec("COMMIT")
@@ -265,18 +398,15 @@ test("the Space lock is unavailable: creating an upload, re-signing parts and ch
 test("metadata change, version note change, rollback and delete by id meeting a worker that holds the entry: each succeeds after the worker commits", async () => {
   const first_ = await left.write("/a.md", "one")
   const write = await left.write("/a.md", "two")
-  const backingOff = (): Promise<void> => waitUntil("请求撞过条目行锁、退回去了", async () => (await poller.query<{ readonly backing_off: boolean }>(
-    "SELECT (state = 'idle' AND query ILIKE 'ROLLBACK%') AS backing_off FROM pg_stat_activity WHERE pid = $1", [leftPid])).rows[0]?.backing_off === true)
   for (const act of [
     () => send("PATCH", `/v2/entries/${write.entry.id}`, { metadata_patch: { stage: "draft" } }),
     () => send("PATCH", `/v2/entries/${write.entry.id}/versions/${write.version_id}/message`, { message: "说明" }),
     () => send("POST", `/v2/entries/${write.entry.id}/revert`, { version_id: first_.version_id }),
     () => first.appWithEnv(FILE_ENV).request(`/v2/entries/${write.entry.id}`, { method: "DELETE", headers: keyHeaders(admin.token) }),
   ]) {
-    await holder.exec("BEGIN; SET LOCAL mirabase.tenant = '*'")
-    await holder.query("SELECT id FROM entries WHERE id = $1 FOR UPDATE", [write.entry.id])
+    await holdEntryLock(write.entry.id)
     const request = trackSettled(Promise.resolve(act()))
-    await backingOff()
+    await backingOff(leftPid)
     expect(request.settled()).toBe(false)
     await holder.exec("COMMIT")
     const response = await request.promise
@@ -302,8 +432,7 @@ test("recording last use does not block authentication: when another transaction
 
 test("a version note change meeting a worker that is committing the entry: space_busy, the same response as PUT", async () => {
   const write = await left.write("/a.md", "abc")
-  await holder.exec("BEGIN; SET LOCAL mirabase.tenant = '*'")
-  await holder.query("SELECT id FROM entries WHERE id = $1 FOR UPDATE", [write.entry.id])
+  await holdEntryLock(write.entry.id)
   await expectSpaceBusy(await send("PATCH", `/v2/entries/${write.entry.id}/versions/${write.version_id}/message`, { message: "说明" }))
   await holder.exec("COMMIT")
   expect((await send("PATCH", `/v2/entries/${write.entry.id}/versions/${write.version_id}/message`, { message: "说明" })).status).toBe(200)

@@ -338,7 +338,7 @@ func (s *FilesService) Upload(ctx context.Context, path string, r io.ReaderAt, s
 	if err != nil {
 		// Leaving the session open only costs storage until it expires, so a failed abort is not the news.
 		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		_, _ = s.c.t.do(abortCtx, &request{op: opUploadsAbort, pathParams: ids, repeatable: true}, nil, false)
+		_, _ = s.c.t.do(abortCtx, &request{op: opUploadsAbort, pathParams: ids, repeatable: true}, step, false)
 		cancel()
 		return nil, err
 	}

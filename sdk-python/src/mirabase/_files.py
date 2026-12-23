@@ -568,7 +568,7 @@ class Files(Resource):
         )
         upload_id = upload["id"]
         # The call's own limits and hook apply to every request of the upload. Its headers and its idempotency key belong
-        # to the first one alone.
+        # to the first one alone. The hook sees only the service's answers, not the object store's.
         call = options or RequestOptions()
         step = RequestOptions(
             timeout=call.timeout, max_retries=call.max_retries, on_response=call.on_response, repeatable=True
@@ -657,7 +657,7 @@ class Files(Resource):
         except Exception:
             # A failed abort only keeps the session until it expires; it is not the error to report.
             try:
-                self._ops.uploads_abort(upload_id=upload_id, options=RequestOptions(repeatable=True))
+                self._ops.uploads_abort(upload_id=upload_id, options=step)
             except MirabaseError:
                 pass
             raise

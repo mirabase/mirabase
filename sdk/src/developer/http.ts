@@ -55,7 +55,10 @@ export interface RequestOptions {
    * 404. Without it such calls are retried on 429 only.
    */
   readonly repeatable?: boolean | undefined;
-  /** Called with every HTTP response of this call, after the client's own `onResponse`. */
+  /**
+   * Called with every response of the service to this call, after the client's own `onResponse`. The object store's
+   * answers to the parts of a large file are not among them.
+   */
   readonly onResponse?: ((meta: ResponseMeta) => void) | undefined;
 }
 

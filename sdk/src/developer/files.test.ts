@@ -273,6 +273,26 @@ describe("large files", () => {
     }
   }
 
+  /**
+   * A client whose requests to `path` go through `send`. The other requests ignore their timeout, so a slow machine
+   * cannot fail them.
+   */
+  function clientWith(path: string, send: typeof fetch, timeoutMs: number): Mirabase {
+    const route: typeof fetch = (input, init) =>
+      String(input).includes(path) ? send(input, init) : fetch(input, { ...init, signal: null });
+    return new Mirabase({
+      apiKey: "mb_live_test", baseUrl: server.url, space: "spc_default", fetch: route, sleep: async () => undefined, timeoutMs,
+    });
+  }
+
+  /** Never answers, and fails as a real request does when its timeout or its caller ends it. */
+  const unanswered: typeof fetch = (_input, init) =>
+    new Promise((_resolve, reject) => {
+      const signal = init?.signal;
+      signal?.throwIfAborted();
+      signal?.addEventListener("abort", () => reject(signal.reason));
+    });
+
   test("a large write refuses message or baseVersionId before anything is sent", async () => {
     await expect(mb.files.write("/big.bin", content, { message: "why" })).rejects.toBeInstanceOf(MirabaseConfigError);
     await expect(mb.files.write("/big.bin", content, { baseVersionId: "ver_0" })).rejects.toBeInstanceOf(MirabaseConfigError);
@@ -361,6 +381,7 @@ describe("large files", () => {
     }
     for (let attempt = 0; attempt < 5; attempt += 1) server.queue("PUT", "/store/2", { status: 503, text: "slow down" });
     stubUpload();
+    // The hook sees the service's answers, not the object store's.
     const answered = new Set<string>();
     await mb.files.write("/big.bin", content, {
       maxRetries: 5,
@@ -369,9 +390,9 @@ describe("large files", () => {
       onResponse: (meta) => answered.add(meta.operation),
     });
     expect(server.to("PUT", "/store/2")).toHaveLength(6);
-    for (const [path, operation] of Object.entries(steps)) {
+    expect(answered).toEqual(new Set(["Uploads_create", ...Object.values(steps)]));
+    for (const path of Object.keys(steps)) {
       expect(server.to("POST", path)).toHaveLength(6);
-      expect(answered).toContain(operation);
       expect(server.to("POST", path).filter((request) => request.headers["x-first"] ?? request.headers["idempotency-key"])).toEqual([]);
     }
 
@@ -380,14 +401,18 @@ describe("large files", () => {
     expect(server.to("PUT", "/store/2")).toHaveLength(7);
   });
 
-  test("a call's own timeout reaches the completion, which reads the whole file on the server", async () => {
+  test.each([
+    ["each part", "/store/", "PUT <presigned>"],
+    ["the completion, in which the service reads the whole file", "/complete", "POST /v2/uploads/upl_1/complete"],
+  ])("a call's own timeout replaces the client's for %s", async (_step, path, request) => {
     stubUpload();
     const slow: typeof fetch = async (input, init) => {
-      if (String(input).endsWith("/complete")) await new Promise((resolve) => setTimeout(resolve, 300));
+      await new Promise((resolve) => setTimeout(resolve, 300));
       return fetch(input, init);
     };
-    const hasty = new Mirabase({ apiKey: "mb_live_test", baseUrl: server.url, fetch: slow, timeoutMs: 100, maxRetries: 0 });
-    await expect(hasty.files.write("/big.bin", content, { timeoutMs: 30_000 })).resolves.toEqual(wrote);
+    await expect(clientWith(path, slow, 100).files.write("/big.bin", content, { timeoutMs: 30_000 })).resolves.toEqual(wrote);
+    await expect(clientWith(path, unanswered, 30_000).files.write("/big.bin", content, { timeoutMs: 200, maxRetries: 0 }))
+      .rejects.toThrow(`${request} timed out after 0.2s.`);
   });
 
   test("an expired URL is signed again", async () => {
@@ -404,6 +429,28 @@ describe("large files", () => {
     const error = await mb.files.write("/big.bin", content).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(MirabaseError);
     expect((error as MirabaseError).code).toBe("too_large");
+    expect(server.to("POST", "/v2/uploads/upl_1/abort")).toHaveLength(1);
+  });
+
+  test("the request that abandons the session keeps the call's own timeout and retries", async () => {
+    stubUpload();
+    server.queue("POST", "/v2/uploads/upl_1/complete", apiError(413, "too_large"));
+    const send = vi.fn(unanswered);
+    await expect(clientWith("/abort", send, 30_000).files.write("/big.bin", content, { timeoutMs: 200, maxRetries: 1 }))
+      .rejects.toMatchObject({ code: "too_large" });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  test("a caller that gives up during a part ends the part, and the session is still abandoned", async () => {
+    stubUpload();
+    const caller = new AbortController();
+    const send: typeof fetch = (input, init) => {
+      if (!String(input).includes("/store/")) return fetch(input, init);
+      caller.abort(new Error("gave up"));
+      return unanswered(input, init);
+    };
+    const client = new Mirabase({ apiKey: "mb_live_test", baseUrl: server.url, fetch: send });
+    await expect(client.files.write("/big.bin", content, { signal: caller.signal })).rejects.toThrow("gave up");
     expect(server.to("POST", "/v2/uploads/upl_1/abort")).toHaveLength(1);
   });
 });

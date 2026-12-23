@@ -46,7 +46,7 @@ func (w *Workspace) feedLoop() {
 		case api.CodeOf(err) == "cursor_expired":
 			w.refreshWant.Store(true)
 		default:
-			wait := api.Spread(backoff)
+			wait := api.Spread(queueWait(backoff, err))
 			if api.CodeOf(err) != "too_many_waiters" {
 				logx.Printf("reading the change feed failed, retrying in %v: %v", wait.Round(100*time.Millisecond), err)
 			}

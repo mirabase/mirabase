@@ -8,6 +8,7 @@ import os
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from io import BytesIO
@@ -914,12 +915,17 @@ class LargeFiles(Base):
             headers={"X-First": "1"},
             on_response=lambda meta: answered.add(meta.operation),
         )
-        self.client().files.write("/big", self.content, options=options)
+        seen: set[str] = set()
+        self.client(space="spc_default", on_response=lambda meta: seen.add(meta.operation)).files.write(
+            "/big", self.content, options=options
+        )
+        # The hooks see the service's answers, not the object store's.
+        self.assertEqual(answered, {"Uploads_create", *steps.values()})
+        self.assertEqual(seen, answered)
         self.assertEqual(len(self.server.to("PUT", "/store/2")), 6)
-        for path, operation in steps.items():
+        for path in steps:
             sent = self.server.to("POST", path)
             self.assertEqual(len(sent), 6)
-            self.assertIn(operation, answered)
             self.assertEqual({request.headers["X-First"] or request.headers["Idempotency-Key"] for request in sent}, {None})
 
         self.server.queue("PUT", "/store/2", {"status": 503, "text": "slow"})
@@ -927,16 +933,65 @@ class LargeFiles(Base):
             self.client().files.write("/big", self.content, options=RequestOptions(max_retries=0))
         self.assertEqual(len(self.server.to("PUT", "/store/2")), 7)
 
-    def test_a_calls_own_timeout_reaches_the_completion(self) -> None:
+    def late(self, operation_id: str, seconds: float) -> None:
+        """The answers to one operation come after ``seconds``. The other requests get a minute whatever their timeout,
+        so a slow machine cannot fail them."""
+        send = HttpClient._open
+
+        def late_or_patient(client, url, operation, headers, data, options, **more):
+            if operation["id"] != operation_id:
+                return send(client, url, operation, headers, data, replace(options, timeout=60.0), **more)
+            return send(client, url, operation, headers, data, options, **more)
+
+        patched = mock.patch.object(HttpClient, "_open", late_or_patient)
+        patched.start()
+        self.addCleanup(patched.stop)
+        method, path, answer = {
+            "upload_part": ("PUT", "/store/1", {"headers": {"ETag": '"etag-1"'}}),
+            "Uploads_complete": ("POST", "/v2/uploads/upl_1/complete", {"json": WROTE}),
+            "Uploads_abort": ("POST", "/v2/uploads/upl_1/abort", {"status": 204}),
+        }[operation_id]
+
+        def reply(_: object) -> dict:
+            time.sleep(seconds)
+            return answer
+
+        for _ in range(4):
+            self.server.queue(method, path, reply)
+
+    def assert_the_calls_timeout_replaces_the_clients(self, operation_id: str, request: str) -> None:
+        self.PART_SIZE = 4
         self.stub_upload()
+        self.late(operation_id, 0.8)
+        hasty = self.client(space="spc_default", timeout=0.2, max_retries=0)
+        self.assertEqual(hasty.files.write("/big", b"abc", options=RequestOptions(timeout=30.0)), WROTE)
+        patient = self.client(space="spc_default", timeout=30.0)
+        with self.assertRaises(MirabaseConnectionError) as caught:
+            patient.files.write("/big", b"abc", options=RequestOptions(timeout=0.2, max_retries=0))
+        self.assertIn(f"{request} timed out after 0.2s.", str(caught.exception))
+        self.assertNotIn("sig=abc", str(caught.exception))
 
-        def slow(_: object) -> dict:
-            time.sleep(0.5)
-            return {"json": WROTE}
+    @mock.patch("mirabase._files.MAX_PUT_BYTES", 2)
+    def test_a_calls_own_timeout_replaces_the_clients_for_a_part(self) -> None:
+        self.assert_the_calls_timeout_replaces_the_clients("upload_part", "PUT <presigned>")
 
-        self.server.queue("POST", "/v2/uploads/upl_1/complete", slow)
-        hasty = self.client(timeout=0.2, max_retries=0)
-        self.assertEqual(hasty.files.write("/big", self.content, options=RequestOptions(timeout=30.0)), WROTE)
+    @mock.patch("mirabase._files.MAX_PUT_BYTES", 2)
+    def test_a_calls_own_timeout_replaces_the_clients_for_the_completion(self) -> None:
+        # The service reads the whole file in it.
+        self.assert_the_calls_timeout_replaces_the_clients("Uploads_complete", "POST /v2/uploads/upl_1/complete")
+
+    @mock.patch("mirabase._files.MAX_PUT_BYTES", 2)
+    def test_the_request_that_abandons_the_session_keeps_the_calls_own_timeout_and_retries(self) -> None:
+        self.PART_SIZE = 4
+        self.stub_upload()
+        self.server.queue("POST", "/v2/uploads/upl_1/complete", api_error(413, "too_large"))
+        self.late("Uploads_abort", 0.8)
+        with self.assertRaises(MirabaseError) as caught:
+            self.client(space="spc_default", timeout=30.0).files.write(
+                "/big", b"abc", options=RequestOptions(timeout=0.2, max_retries=1)
+            )
+        self.assertEqual(caught.exception.code, "too_large")
+        self.assertEqual(len(self.server.to("POST", "/v2/uploads/upl_1/abort")), 2)
 
     def test_failure_abandons_the_session(self) -> None:
         self.stub_upload()
