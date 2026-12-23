@@ -205,6 +205,8 @@ keep_port() {
   kept=$(dotenv_value MIRABASE_PORT)
   [ "$kept" != "$MIRABASE_PORT" ] || return 0
   if [ -z "$kept" ]; then
+    # A last line without a line end would run on into the new one.
+    if [ -n "$(tail -c 1 "$dir/.env" 2>/dev/null)" ]; then echo >>"$dir/.env"; fi
     printf 'MIRABASE_PORT=%s\n' "$MIRABASE_PORT" >>"$dir/.env"
     say "Keeping MIRABASE_PORT=$MIRABASE_PORT in $dir/.env"
     return 0
@@ -212,7 +214,13 @@ keep_port() {
   # The file can hold a provider key: the new one takes its mode (cp -p), and its place only when it is complete.
   cp -p "$dir/.env" "$dir/.env.new.$$"
   sed "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}MIRABASE_PORT[[:space:]]*=.*/MIRABASE_PORT=$MIRABASE_PORT/" "$dir/.env" >"$dir/.env.new.$$"
-  mv "$dir/.env.new.$$" "$dir/.env"
+  if [ -L "$dir/.env" ]; then
+    # A link stays one: the file it names is written.
+    cat "$dir/.env.new.$$" >"$dir/.env"
+    rm -f "$dir/.env.new.$$"
+  else
+    mv "$dir/.env.new.$$" "$dir/.env"
+  fi
   say "Keeping MIRABASE_PORT=$MIRABASE_PORT in $dir/.env (it was $kept)"
 }
 

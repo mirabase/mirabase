@@ -214,6 +214,22 @@ expect "port, other in .env" "it was 4010"
 install 0 "LLM_MODEL=mine" MIRABASE_PORT=4020
 [ "$(cat "$tmp/there/mirabase/.env")" = "LLM_MODEL=mine
 MIRABASE_PORT=4020" ] || fail "port, none in .env: .env is $(cat "$tmp/there/mirabase/.env")"
+# keep_port alone, on a `.env` whose last line has no line end, and on one that is a link to a file kept elsewhere.
+keep_port() {
+  sed -n '/^say()/p; /^dotenv_value()/,/^}/p; /^keep_port()/,/^}/p' "$here/install.sh" >"$tmp/keep_port.sh"
+  sh -euc '. "$1"; dir=$2; MIRABASE_PORT=4020; keep_port' _ "$tmp/keep_port.sh" "$1" >/dev/null || fail "keep_port $1: exited $?"
+}
+mkdir "$tmp/unended" "$tmp/linked"
+printf 'LLM_MODEL=mine' >"$tmp/unended/.env"
+keep_port "$tmp/unended"
+[ "$(cat "$tmp/unended/.env")" = "LLM_MODEL=mine
+MIRABASE_PORT=4020" ] || fail "port, last line without an end: .env is $(cat "$tmp/unended/.env")"
+echo MIRABASE_PORT=4010 >"$tmp/settings"
+ln -s ../settings "$tmp/linked/.env"
+keep_port "$tmp/linked"
+[ -L "$tmp/linked/.env" ] || fail "port, .env is a link: it was replaced by a file"
+[ "$(cat "$tmp/settings")" = MIRABASE_PORT=4020 ] || fail "port, .env is a link: the file it names is $(cat "$tmp/settings")"
+[ "$(ls -A "$tmp/linked")" = .env ] || fail "port, .env is a link: left $(ls -A "$tmp/linked")"
 
 if [ "$failures" -ne 0 ]; then echo "$failures check(s) failed" >&2; exit 1; fi
 echo "install.test.sh: all checks passed"
