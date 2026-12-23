@@ -123,7 +123,7 @@ export function keyOnlyNote(hosts: readonly Host[]): string {
 }
 
 /** For a machine where nothing this installer sets up was found. */
-export const OTHER_HOSTS_NOTE = "For Gemini CLI and goose, copy the entry from https://github.com/mirabase/mirabase/tree/main/integrations/mcp/hosts.";
+export const OTHER_HOSTS_NOTE = "For Gemini CLI, goose and OpenClaw, copy the entry from https://github.com/mirabase/mirabase/tree/main/integrations/mcp/hosts.";
 
 function configHome(environment: InstallEnvironment): string {
   const { home, platform, env } = environment;

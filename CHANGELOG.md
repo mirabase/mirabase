@@ -67,6 +67,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Docs: an OpenClaw host guide (`integrations/mcp/hosts/openclaw/`), with a copy-paste config that names the key
+  variable, a test that fails if a key is written into it, and a section in `docs/mcp.md`. It recommends a key
+  limited to one Space, since anyone who can message the agent can reach what its key reaches.
 - Integrations: `mirabase-hermes`, a memory provider for Hermes Agent, in development and held back from releases. It
   recalls memories with their source before a turn, and saves each turn to an outbox on disk before sending it, so
   closing Hermes or losing the connection does not lose it (#424).

@@ -55,6 +55,7 @@ It then shows the plan, asks once before writing, and for Claude Code offers to 
 | ChatGPT | a custom MCP server at [chatgpt.com/plugins](https://chatgpt.com/plugins), with the address and OAuth | not supported (it sends no key) |
 | DeepSeek Harness | not set up by the installer | the entry in `~/.dsh/cordis.patch.yml` |
 | Gemini CLI | `httpUrl` with `"oauth": { "enabled": true }`, or `/mcp auth mirabase` | `httpUrl` and an `Authorization` header with `$AGENT_KEY` |
+| OpenClaw | `openclaw mcp set` with `"auth": "oauth"`, then `openclaw mcp login mirabase` | `openclaw mcp set` with `transport: "streamable-http"` and an `Authorization` header with `${AGENT_KEY}` |
 
 **Several agents.** With sign-in, each application signs in on its own and the console lists each connection under
 Connected agents, with its Spaces and permissions; revoking one leaves the others. With keys, give each agent its own
@@ -156,6 +157,7 @@ code) to match.
 | [DeepSeek Harness](hosts/deepseek-harness/) (since 0.11.5) | `mirabase.cordis.yml` | DeepSeek Harness (`dsh`), started from a shell that has the key variable (or with it in `~/.dsh/.env`) | dsh's MCP client README and memory-server guide, plus `dsh --dump-config` and a headless session on the [tested dsh version](../../docs/mcp.md#deepseek-harness) |
 | [Gemini CLI](hosts/gemini-cli/) | `settings.json` | Gemini CLI, started from a shell that has the key variable | Gemini CLI MCP server and configuration documentation |
 | [goose](hosts/goose/) | `config.yaml` | goose, started from a shell that has the key variable | goose configuration documentation, and a session on goose 1.64.0 |
+| [OpenClaw](hosts/openclaw/) | `openclaw.json` | OpenClaw, with the key variable in the Gateway's environment | OpenClaw MCP transports and OAuth documentation |
 | [Claude Desktop](hosts/claude-desktop/) | `claude_desktop_config.json` | Claude Desktop, and Node.js for `npx`, which downloads `mcp-remote` from npm on first start | the `mcp-remote` README (pinned to 0.16.6) |
 | Claude on the web ([claude.ai](https://claude.ai/customize/connectors)) | None: add a custom connector with the address; sign in on Mirabase Cloud, or use the key for a self-hosted server ([docs/mcp.md](../../docs/mcp.md#hosted-chat-apps)) | Mirabase Cloud, or a server on a public `https` address: the connector connects from Anthropic's servers | claude.com/docs/connectors/custom/add-unlisted (read, not yet tried end to end) |
 
@@ -163,7 +165,7 @@ The installer itself needs Node.js 22 or newer; building it from this checkout n
 under `hosts/` point at Mirabase Cloud; each README says how to point them at a self-hosted server.
 
 Formats were read on 2026-11-17 (Cursor links), 2026-11-26 (Claude Code, Codex, Claude Desktop), 2026-12-14 (DeepSeek
-Harness), 2026-12-18 (Gemini CLI) and 2026-12-22 (Cursor, Devin Desktop, VS Code, goose).
+Harness), 2026-12-18 (Gemini CLI), 2026-12-22 (Cursor, Devin Desktop, VS Code, goose) and 2026-12-23 (OpenClaw).
 
 **Lean by default.** The configs use `https://api.mirabase.io/mcp/lean`: a short list of tools for memory and files,
 which costs an agent the fewest tokens per turn. Its six tools have their own names (`mira_search`, `mira_read`,

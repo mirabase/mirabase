@@ -1,0 +1,13 @@
+{
+  "mcp": {
+    "servers": {
+      "mirabase": {
+        "url": "https://api.mirabase.io/mcp/lean",
+        "transport": "streamable-http",
+        "headers": {
+          "Authorization": "Bearer ${AGENT_KEY}"
+        }
+      }
+    }
+  }
+}

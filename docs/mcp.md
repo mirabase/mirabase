@@ -257,7 +257,7 @@ With an API key, each client needs two things: the server's address and the agen
 
 - **Keys, or sign-in on Mirabase Cloud.** A self-hosted engine accepts API keys only: a client that can send an `Authorization` header connects, and a connector that offers only OAuth sign-in (it takes a URL and no request header), such as ChatGPT's, cannot. Mirabase Cloud also supports OAuth sign-in: such a connector signs in, and you approve it in the Mirabase console ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud), [Hosted chat apps](#hosted-chat-apps)).
 - **Tool names.** The commands here use `/mcp` with an API key, whose tools are named `mira.*`: the names this page, the plugin's skills and its Codex section use. A client that [signs in](#sign-in-on-mirabase-cloud) at `/mcp` gets the lean set instead; it needs `/mcp/full` for the `mira.*` tools. `/mcp/lean` is a separate set of six tools with other names (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); use it only with instructions written for those names.
-- **More clients.** [integrations/mcp](../integrations/mcp/) has a config file for each of Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5), and an [installer](#all-clients-on-this-machine) that writes them; and copy-paste configs for Gemini CLI and goose. Orca and Multica take the address and a header in their own settings ([Orca](#orca), [Multica](#multica)).
+- **More clients.** [integrations/mcp](../integrations/mcp/) has a config file for each of Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5), and an [installer](#all-clients-on-this-machine) that writes them; and copy-paste configs for Gemini CLI, goose and OpenClaw. Orca and Multica take the address and a header in their own settings ([Orca](#orca), [Multica](#multica)).
 
 ### Claude Code
 
@@ -463,6 +463,28 @@ goose expands `$AGENT_KEY` in the header because `env_keys` lists it, so the fil
 the key. On `/mcp` goose shows a dotted tool name with underscores and a short hash: `mira.files.read` becomes
 `mira_files_read_<hash>`. goose runs tools without asking first by default, so give it a key limited to one Space. The
 [goose guide](../integrations/mcp/hosts/goose/) covers Mirabase Cloud, the short tool list and goose's approval modes.
+
+### OpenClaw
+
+What you need: OpenClaw, with `AGENT_KEY` exported in the environment its Gateway runs in. Save the server with
+one command:
+
+```sh
+openclaw mcp set mirabase '{"url":"http://127.0.0.1:4010/mcp","transport":"streamable-http","headers":{"Authorization":"Bearer ${AGENT_KEY}"}}'
+openclaw mcp doctor
+openclaw mcp status --verbose
+```
+
+`transport` must be `"streamable-http"`: without it OpenClaw uses the older SSE transport. The header names the
+variable, `${AGENT_KEY}`, and OpenClaw fills it in from the environment, so no file holds the key; `openclaw mcp
+doctor` warns when a header holds a literal secret instead. More than one person can message the same agent, and
+everyone who can message it can reach what its key reaches, so give OpenClaw a key of its own, limited to one
+Space. On Mirabase Cloud, OpenClaw can also sign in with OAuth: save the address `https://api.mirabase.io/mcp`
+with `"auth": "oauth"` and no header, run `openclaw mcp login mirabase`, and approve in the Mirabase console; by
+default everyone who uses the agent shares that one sign-in. A client that signs in at `/mcp` gets the lean tool
+set; the `mira.*` tools need `https://api.mirabase.io/mcp/full`. See
+[Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud) and the
+[OpenClaw guide](../integrations/mcp/hosts/openclaw/).
 
 ### Claude Desktop
 
