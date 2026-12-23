@@ -33,6 +33,9 @@ const TABLE: readonly (readonly [string, string | undefined])[] = [
   ["/context?trace=trc_1", "/context?run=trc_1"],
   ["/context?q=refunds", undefined],
   ["/files?tab=trash&space=s1", "/files?space=s1&view=trash"],
+  // The links the engine hands to agents (`apps/mirabase-engine/src/contracts/console-links.ts`), letter for letter.
+  ["/files?select=file%3Aent_1", "/files?open=file:ent_1"],
+  ["/memory?select=memory%3Amem_1", "/memory?open=memory:mem_1"],
   ["/files?select=file:ent_1&space=s1", "/files?space=s1&open=file:ent_1"],
   ["/files?select=file:ent_1&preview=1", "/files?open=file:ent_1&tab=content"],
   ["/files?select=file:ent_1&preview=1&version=ver_2&x=1", "/files?version=ver_2&x=1&open=file:ent_1&tab=content"],
