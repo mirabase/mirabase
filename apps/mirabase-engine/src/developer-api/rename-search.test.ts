@@ -4,6 +4,7 @@ import { runInTenantScope } from "@mirabase/database"
 import { chunkIndexText } from "@mirabase/lexical"
 import { hookRegistry } from "../adapters/registry/hooks.js"
 import { processOneJob, processUntilIdle } from "../ingest.js"
+import { reembedStaleEmbeddings } from "../ingest/reembed.js"
 import { classifyProjectionDrift } from "../search-projection/reconciliation.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
@@ -214,6 +215,25 @@ test("the vectors follow when the embedding service comes back, and the words do
   await fixture.admin.query("UPDATE jobs SET run_after = now() WHERE status = 'queued'")
   await process()
   await expectIndexedAs(entry.id, "giraffe.md")
+})
+
+test("a new embedding model between a rename and its new vectors does not leave the vectors of another name", async () => {
+  const { entry } = await files.write("/notes/zebra.md", TEXT)
+  await process()
+  await operate(move("/notes/zebra.md", "/notes/giraffe.md"))
+  const { embedder } = fixture.engine
+  Object.assign(fixture.engine, { embedder: {
+    ...embedder, model: "next-model",
+    embed: (texts: readonly string[], kind: "document" | "query") => embedder.embed(texts.map((text) => `next ${text}`), kind),
+  } })
+  expect(await reembedStaleEmbeddings(fixture.engine)).toBe(1)
+  await operate(move("/notes/giraffe.md", "/notes/zebra.md"))
+  await process()
+  await expectIndexedAs(entry.id, "zebra.md")
+
+  await operate(move("/notes/zebra.md", "/notes/lion.md"))
+  await process()
+  await expectIndexedAs(entry.id, "lion.md")
 })
 
 test("a rename waits for a processing step that holds the file, instead of failing", async () => {
