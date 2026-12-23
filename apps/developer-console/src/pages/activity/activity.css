@@ -1,0 +1,5 @@
+/*
+ * Activity (`pages/Activity.tsx`, `pages/activity/`): the requests, the changes and the queue. Classes start with
+ * `x-act-`. Tokens of styles.css only.
+ */
+.x-act-page { min-width: 0; }

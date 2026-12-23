@@ -33,7 +33,7 @@ import { isLive } from "./key-owners.ts"
  * The prefix of a static API key's token. Keys of MCP sign-in connections carry the prefix `mcp_oauth` instead; the
  * page lists them as MCP connections (`agentOfConnection`), so they are left out here and never counted twice.
  */
-const STATIC_KEY_PREFIX = "mb_live_"
+export const STATIC_KEY_PREFIX = "mb_live_"
 /**
  * The start of the name of a key issued for an agent ("Connect an agent", `modules/connect/ConnectAgent.tsx`, and
  * "Copy prompt with key"). Where the engine cannot make an Agent principal for the key, Mirabase Cloud issues it for the
@@ -84,7 +84,7 @@ export function isAgentKeyName(name: string): boolean {
   return name.startsWith(AGENT_KEY_NAME_PREFIX)
 }
 /** The role tag of a principal that reaches every Space of the account without a membership. */
-const TENANT_ADMIN_ROLE = "tenant_admin"
+export const TENANT_ADMIN_ROLE = "tenant_admin"
 /**
  * Capabilities that change anything: writing files, managing Spaces and memberships, proposing or confirming memories.
  * An agent is made read-only by losing all of them.
@@ -330,7 +330,7 @@ function actsAsAgent(key: AccessKey, input: Pick<AgentsInput, "principals" | "ke
  * One key as an agent. `personal`: a person's key and the newest request an agent made with it, which then gives the
  * client and the last use (the key's own last use may be a program's).
  */
-function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRequest): Agent {
+export function agentOfKey(key: AccessKey, input: AgentsInput, personal?: LastRequest): Agent {
   const view = keyOf(key, input.principals?.find((principal) => principal.id === key.principal_id)?.capabilities)
   const names = new Map(input.spaces.map((space) => [space.id, space.name]))
   const agent = actsAsAgent(key, input)

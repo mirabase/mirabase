@@ -13,9 +13,10 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 
 import { ApiError, createApi, type Api, type Session } from "../api.ts"
 import { sentenceGap, useI18n } from "../i18n.ts"
+import type { AgentSourcesInput, AgentSourcesRead, ConnectPanelProps } from "../pages/agents/contract.ts"
 import { LocalAgentHosts } from "../pages/LocalAgentHosts.tsx"
 import { AuthFrame, BootShell, errorText, PageHeader, Skeleton, StateBlock, usePageTitle } from "../ui.tsx"
-import { issueLocalAgentKey, localFetch, localPage, localRequest, localRole, type LocalStatus } from "./local-transport.ts"
+import { issueLocalAgentKey, localFetch, localPage, localRequest, localRole, type LocalAgentHost, type LocalStatus } from "./local-transport.ts"
 import type { AgentConnectProps, ConsoleProps, Edition, EditionPageProps, PageFilter } from "./types.ts"
 
 // The edition's pages and its connect form are read when first drawn, like the shared pages (`App.tsx`).
@@ -23,6 +24,22 @@ const ConnectedAgents = lazy(() => import("../pages/ConnectedAgents.tsx").then((
 const Members = lazy(() => import("../pages/Members.tsx").then((module) => ({ default: module.Members })))
 const Processing = lazy(() => import("../pages/Processing.tsx").then((module) => ({ default: module.Processing })))
 const LazyAgentConnect = lazy(() => import("../pages/LocalAgentConnect.tsx").then((module) => ({ default: module.LocalAgentConnect })))
+const LazyConnectPanel = lazy(() => import("../pages/agents/LocalConnectPanel.tsx").then((module) => ({ default: module.LocalConnectPanel })))
+
+/** The panel "Connect agent" of the Agents page: read when it is first opened. */
+function LocalConnectPanel(props: ConnectPanelProps) {
+  return <Suspense fallback={<Skeleton height={160} />}><LazyConnectPanel {...props} /></Suspense>
+}
+
+/** The rows of Agents here: principals and keys, and the agents found on this computer. No `/v2/oauth` request is made. */
+async function localAgentSources(input: AgentSourcesInput): Promise<AgentSourcesRead> {
+  const { readAgentSources } = await import("../pages/agents/sources.ts")
+  return readAgentSources(input, {
+    signIn: false,
+    found: async () => (await localRequest<{ readonly data: readonly LocalAgentHost[] }>(localPage, "/api/agents")).data
+      .map(({ host, name, status }) => ({ host, name, status })),
+  })
+}
 
 /** The connect form sits inside a page: while it is read, its place is held, and the page around it stays. */
 function LocalAgentConnect(props: AgentConnectProps) {
@@ -34,14 +51,13 @@ function LocalAgentConnect(props: AgentConnectProps) {
  * queue. Tasks is listed only where the engine has task records (`routeShown`). Billing and Connected apps need the
  * account system and are not here.
  */
-const LOCAL_ROUTES: ReadonlySet<string> = new Set(["/", "/quickstart", "/files", "/knowledge", "/memory", "/context", "/keys", "/spaces", "/team", "/reviews", "/usage", "/connections", "/processing", "/logs"])
+const LOCAL_ROUTES: ReadonlySet<string> = new Set(["/", "/quickstart", "/files", "/knowledge", "/memory", "/context", "/agents", "/activity", "/keys", "/spaces", "/team", "/reviews", "/usage", "/connections", "/processing", "/logs"])
 
 /**
- * Pages a key that does not administer the engine cannot use: Quickstart, API keys, Members and Connected agents issue
- * keys and change principals and memberships, and request logs are read by administrators only. The same pages
- * Mirabase Cloud keeps from a Member.
+ * Pages a key that does not administer the engine cannot use: Agents, Quickstart, API keys, Members and Connected agents
+ * issue keys and change principals and memberships, and Activity and the request logs are read by administrators only.
  */
-const ADMIN_ONLY: ReadonlySet<string> = new Set(["/quickstart", "/keys", "/team", "/connections", "/logs"])
+const ADMIN_ONLY: ReadonlySet<string> = new Set(["/agents", "/activity", "/quickstart", "/keys", "/team", "/connections", "/logs"])
 
 type Problem = "noKey" | "badKey" | "unreachable" | "other"
 type Boot =
@@ -185,6 +201,8 @@ export const edition: Edition = {
   Onboarding: undefined,
   AgentConnect: LocalAgentConnect,
   issueAgentKey: issueLocalAgentKey,
+  agentSources: localAgentSources,
+  ConnectPanel: LocalConnectPanel,
   UsageBilling: undefined,
   // `mirabase web` forwards with its key: uploads, folders and edits go through it (`local-transport.ts`).
   fileWrites: true,

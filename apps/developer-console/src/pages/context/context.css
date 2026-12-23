@@ -1,0 +1,5 @@
+/*
+ * Context (`pages/Context.tsx`, `pages/context/`): the question and its options, the items in the order they are sent,
+ * the prompt text beside them, and a stored run. Classes start with `x-ctx-`. Tokens of styles.css only.
+ */
+.x-ctx-page { min-width: 0; }

@@ -92,7 +92,7 @@ test("the local edition has no page of the account system, and names only pages 
   const source = readFileSync(new URL("./edition/local.tsx", import.meta.url), "utf8")
   const listed = /LOCAL_ROUTES[^=]*= new Set\(\[([^\]]+)\]\)/u.exec(source)?.[1] ?? ""
   const paths = [...listed.matchAll(/"([^"]+)"/gu)].map((match) => match[1])
-  assert.deepEqual(paths, ["/", "/quickstart", "/files", "/knowledge", "/memory", "/context", "/keys", "/spaces", "/team", "/reviews", "/usage", "/connections", "/processing", "/logs"])
+  assert.deepEqual(paths, ["/", "/quickstart", "/files", "/knowledge", "/memory", "/context", "/agents", "/activity", "/keys", "/spaces", "/team", "/reviews", "/usage", "/connections", "/processing", "/logs"])
   for (const cloudOnly of ["/billing"]) assert.ok(!paths.includes(cloudOnly), cloudOnly)
   const routes = readFileSync(new URL("./routes.ts", import.meta.url), "utf8")
   for (const path of paths) assert.ok(routes.includes(`path: "${path}"`), path)

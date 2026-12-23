@@ -30,6 +30,11 @@ export type RouteEntry = {
   readonly keywords: string
   /** The page has sections in its path (`/settings/<section>`): `knownRoute` matches every address under it. */
   readonly sections?: true
+  /**
+   * The page opens at its address but is not offered: no sidebar link, no palette row (`listedRoute`). For a page that
+   * is being built while the pages it takes over still do the job.
+   */
+  readonly unlisted?: true
 }
 
 export const ROUTES = [
@@ -38,6 +43,10 @@ export const ROUTES = [
   { path: "/knowledge", label: "nav.knowledge", group: "nav.data", purpose: "page.knowledge.purpose", docs: "/concepts#knowledge", keywords: "facts tables topics entities 事实 表格 主题" },
   { path: "/memory", label: "nav.memory", group: "nav.data", purpose: "page.memory.purpose", docs: "/memory", keywords: "memories profile forget 记忆 画像 遗忘" },
   { path: "/context", label: "nav.context", group: "nav.data", purpose: "page.context.purpose", docs: "/retrieval", keywords: "retrieval search answer playground inspect 检索 搜索 回答" },
+  // The agents and API keys of the account in one list, with the panels that connect an agent and create a key.
+  { path: "/agents", label: "nav.agents", group: "nav.manage", purpose: "page.agents.purpose", docs: "/agents", keywords: "agents mcp api key connect client token agente clave conectar 连接 密钥 客户端", unlisted: true },
+  // The requests of the account, what changed in it, and the processing queue where the edition has one.
+  { path: "/activity", label: "nav.activity", group: "nav.manage", purpose: "page.activity.purpose", docs: "/errors", keywords: "activity requests logs audit changes errors trace actividad solicitudes cambios 活动 请求 日志 变更", unlisted: true },
   { path: "/quickstart", label: "nav.quickstart", group: "nav.manage", purpose: "page.quickstart.purpose", docs: "/quickstart", keywords: "start setup getting started onboarding 上手 开始" },
   // Only where the deployment has MCP OAuth (`GET /v2/oauth/settings` is not 404), see `Shell`.
   { path: "/connections", label: "nav.connections", group: "nav.manage", purpose: "page.connections.purpose", docs: "/agents", keywords: "mcp oauth agent app client connection 连接 应用" },
@@ -58,6 +67,11 @@ export const ROUTES = [
 
 export type RoutePath = (typeof ROUTES)[number]["path"]
 
+/** Whether the sidebar and the palette offer the page at all (`RouteEntry.unlisted`). */
+export function listedRoute(route: RouteEntry): boolean {
+  return route.unlisted !== true
+}
+
 /** Sidebar groups: the pages of the current Space, then the pages of the account. */
 export const GROUPS = ["nav.data", "nav.manage"] as const satisfies readonly MessageKey[]
 
@@ -71,7 +85,7 @@ export const GROUP_LABELS = { "nav.data": "nav.space", "nav.manage": "nav.accoun
 export const SPACE_ROUTES: ReadonlySet<string> = new Set(["/", "/files", "/knowledge", "/memory", "/context"])
 
 /** Pages with a list, a graph or a table wider than the text pages: the actions of a Space need the width. Leaves with the old frame. */
-export const WIDE: ReadonlySet<string> = new Set(["/", "/files", "/knowledge", "/memory", "/context", "/logs", "/spaces"])
+export const WIDE: ReadonlySet<string> = new Set(["/", "/files", "/knowledge", "/memory", "/context", "/agents", "/activity", "/logs", "/spaces"])
 
 /**
  * Old addresses that still open a page. The retrieval playground became the Context page; links from request logs
@@ -308,7 +322,7 @@ export const REDIRECTS: readonly Redirect[] = [
   } },
   { from: "/quickstart", needs: "batch2", apply: (url) => {
     if (path(url) !== "/quickstart") return false
-    url.searchParams.set("connect", url.hash === "#agent" ? "1" : "code")
+    if (!url.searchParams.has("connect")) url.searchParams.set("connect", url.hash === "#agent" ? "1" : "code")
     url.hash = ""
     return to(url, "/agents")
   } },
@@ -322,6 +336,7 @@ export const REDIRECTS: readonly Redirect[] = [
     if (path(url) !== "/logs") return false
     moveParam(url, "key", "agent")
     moveParam(url, "route", "operation")
+    moveParam(url, "code", "error")
     return to(url, "/activity")
   } },
   { from: "/playground?trace=<id>", needs: "batch2", apply: (url) => {

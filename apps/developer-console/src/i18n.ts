@@ -52,6 +52,8 @@ const en = {
   "page.knowledge.purpose": "Browse the facts, tables and topics extracted from files; select a topic to filter its facts.",
   "page.memory.purpose": "Review the memories extracted from files and conversations; select one to see its sources.",
   "page.context.purpose": "Enter a question to preview the context an agent receives, or test API requests.",
+  "page.agents.purpose": "Review the agents and API keys that can use this account, and connect another agent.",
+  "page.activity.purpose": "Inspect recent API requests and changes to the account; request and response bodies are not stored.",
   "page.keys.purpose": "Create and revoke API keys for your code and agents.",
   "page.spaces.purpose": "Create Spaces and manage who can access each one.",
   "page.team.purpose": "Invite people by link and set their roles.",
@@ -1680,6 +1682,8 @@ const en = {
   "kn.client.unknown": "Unknown",
   // The chain console: files → knowledge → memory → context, the Source chain drawer, topics, tasks, profile.
   "nav.context": "Context",
+  "nav.agents": "Agents",
+  "nav.activity": "Activity",
   "context.title": "Context",
   "ctx.tab.inspect": "Inspect context",
   "ctx.tab.retrieval": "Test requests",
@@ -2115,6 +2119,17 @@ const en = {
   "verb.reprocessSource": "Reprocess source",
   "verb.copyAsRequest": "Copy as request",
   "verb.buildRequest": "Build request",
+  "verb.openActivity": "Open in Activity",
+  "verb.copyConnect": "Copy connect command",
+  "verb.showKey": "Show key",
+  "verb.rotateKey": "Rotate",
+  "verb.replaceKey": "Replace key",
+  "verb.restrictKey": "Issue restricted key",
+  "verb.revokeAccess": "Revoke access",
+  "verb.openRun": "Open run",
+  "verb.openAgent": "Open agent",
+  "verb.filterAgent": "Filter by this agent",
+  "verb.copyRequestId": "Copy request ID",
 } as const
 
 export type MessageKey = keyof typeof en

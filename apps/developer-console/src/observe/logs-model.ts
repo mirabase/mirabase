@@ -9,7 +9,7 @@ import type { RequestLog, RequestLogFilters } from "./types.ts"
 export const RANGES = ["15m", "1h", "24h", "7d", "all"] as const
 export type Range = (typeof RANGES)[number]
 
-const RANGE_MS: Readonly<Record<Exclude<Range, "all">, number>> = {
+export const RANGE_MS: Readonly<Record<Exclude<Range, "all">, number>> = {
   "15m": 15 * 60_000, "1h": 3_600_000, "24h": 86_400_000, "7d": 7 * 86_400_000,
 }
 
@@ -106,6 +106,11 @@ const ROUTE_ALIASES: ReadonlyMap<string, string> = new Map([
 
 const oneOf = <T extends string>(list: readonly T[], value: string | null): T | undefined =>
   value !== null && (list as readonly string[]).includes(value) ? value as T : undefined
+
+/** The route of the log for an address value: the full route, or a short name such as `retrieval.context`. */
+export function logRoute(text: string): string {
+  return ROUTE_ALIASES.get(text.trim()) ?? text.trim()
+}
 
 /**
  * The filters a page address asks for (`/logs?key=key_1&range=7d`): `key`, `range`, `status` (`5xx`), `route` (full or

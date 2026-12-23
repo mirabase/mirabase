@@ -21,6 +21,7 @@ import type { ConnectClientId } from "../connect-clients.ts"
 import type { MessageKey } from "../i18n.ts"
 import type { OnboardingStep, Progress } from "../onboarding.ts"
 import type { ProcessingState } from "../progress.tsx"
+import type { AgentSources, ConnectPanelProps } from "../pages/agents/contract.ts"
 import type { RoutePath } from "../routes.ts"
 
 export type ShellProps = {
@@ -183,6 +184,18 @@ export type Edition = {
    * the steps from the account's milestones. `onDone` is called when the third step is done.
    */
   readonly HomeSetup?: ComponentType<HomeSetupProps>
+  /**
+   * The rows of the Agents page: agents that signed in, agents with keys of their own, API keys, and what was found on
+   * this computer. Unset: the shared read (`readAgentSources` in `pages/agents/sources.ts`), sign-ins included where
+   * the deployment has them.
+   */
+  readonly agentSources?: AgentSources
+  /**
+   * The panel "Connect agent" on the Agents page (`connect=` of its address). Unset: the shared panel
+   * (`pages/agents/ConnectPanel.tsx`), which signs an agent in where the deployment has that, and creates keys with
+   * `issueAgentKey`.
+   */
+  readonly ConnectPanel?: ComponentType<ConnectPanelProps>
   /** Whether the sidebar offers to sign out. */
   readonly signOut: boolean
   /** A line for the sidebar's account block when there is no account to name: the engine the console is connected to. */

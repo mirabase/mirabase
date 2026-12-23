@@ -538,6 +538,12 @@ export type ContextPack = {
     readonly unused_tokens?: number
   }
   readonly pending_processing?: unknown
+  /** The text an agent receives and its tokens; with `render: "compact"` or `"text"`. */
+  readonly rendered?: { readonly text: string; readonly tokens: number }
+  /** What was found and did not fit. `max_score` is `null` when nothing left out has a score. */
+  readonly omitted?: { readonly count: number; readonly max_score: number | null }
+  /** Set when the request asked for the state at a time (`as_of`). */
+  readonly as_of?: { readonly time: string }
 }
 
 export type InspectRequest = {

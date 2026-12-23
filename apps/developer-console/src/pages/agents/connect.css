@@ -1,0 +1,5 @@
+/*
+ * The panels "Connect agent" and "New API key" and their last step (`pages/agents/ConnectPanel.tsx`, `NewKey.tsx`,
+ * `FirstCall.tsx`). Classes start with `x-con-`. Tokens of styles.css only.
+ */
+.x-con-panel { min-width: 0; }

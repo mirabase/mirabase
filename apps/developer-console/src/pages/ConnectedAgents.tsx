@@ -13,7 +13,8 @@ import { Disclosure } from "../layers/Disclosure.tsx"
 import { NextLink } from "../modules/kit/AppLink.tsx"
 import { formatShortDate } from "../time.ts"
 import { ConfirmButton, CopyButton, DocsLink, ErrorNote, ErrorState, formatDate, Skeleton, StateBlock, Time } from "../ui.tsx"
-import { clientLabel, KeyAgentDetail, peopleOf } from "./AgentKeys.tsx"
+import { peopleOf } from "../people.ts"
+import { clientLabel, KeyAgentDetail } from "./AgentKeys.tsx"
 
 /**
  * Connected agents, in both editions: every agent that can reach this account, whatever connects it, in one diagram

@@ -5,7 +5,7 @@ import { isAwaitingApproval, managesTeam } from "./api.ts"
 import type { ShellProps } from "./edition/types.ts"
 import { htmlLang, initialLanguage, languageReady, languageSwitcher, LanguageContext, loadLanguage, rememberLanguage, stringsOf, translator, useI18n, type Language } from "./i18n.ts"
 import { navigateTo, watchHistory } from "./nav.ts"
-import { knownRoute, pageKey, pageTurn, redirectOf, routeEntry, routeShown, ROUTES, type PageTurn, type RoutePath } from "./routes.ts"
+import { knownRoute, listedRoute, pageKey, pageTurn, redirectOf, routeEntry, routeShown, ROUTES, type PageTurn, type RoutePath } from "./routes.ts"
 import { prefetchFeatures, prefetchMcpSignIn, useFeatures } from "./features.ts"
 import { useOpenReviewsLoader } from "./review-count.ts"
 import { bindSpaceStore, loadSpaces, spaceStoreOwner, useSpaces } from "./space-store.ts"
@@ -32,6 +32,8 @@ const Knowledge = lazy(() => import("./pages/Knowledge.tsx").then((module) => ({
 const Logs = lazy(() => import("./pages/Logs.tsx").then((module) => ({ default: module.Logs })))
 const Reviews = lazy(() => import("./pages/Reviews.tsx").then((module) => ({ default: module.Reviews })))
 const Context = lazy(() => import("./pages/Context.tsx").then((module) => ({ default: module.Context })))
+const Agents = lazy(() => import("./pages/Agents.tsx").then((module) => ({ default: module.Agents })))
+const Activity = lazy(() => import("./pages/Activity.tsx").then((module) => ({ default: module.Activity })))
 const Quickstart = lazy(() => import("./pages/Quickstart.tsx").then((module) => ({ default: module.Quickstart })))
 const Spaces = lazy(() => import("./pages/Spaces.tsx").then((module) => ({ default: module.Spaces })))
 const Usage = lazy(() => import("./pages/Usage.tsx").then((module) => ({ default: module.Usage })))
@@ -157,7 +159,7 @@ function Shell({ session, onSignOut, onSession, onClosed }: ShellProps) {
   // The optional features of the deployment (`features.ts`); `undefined` until the handshake document is read.
   const features = useFeatures(api)
   const visible = (path: string) => edition.hasRoute(path) && pageFilter(path, "listed") && routeShown(path, features)
-  const routes = ROUTES.filter((item) => visible(item.path))
+  const routes = ROUTES.filter((item) => listedRoute(item) && visible(item.path))
   // The sidebar's count of open proposals: read once the Spaces are known, only where Reviews is listed.
   useOpenReviewsLoader(api, visible("/reviews"))
   // A known page this session may not open, and an address with no page, are shown as such on their own address: the
@@ -199,7 +201,9 @@ function Shell({ session, onSignOut, onSession, onClosed }: ShellProps) {
           {route === "/files" && <Files {...page} />}
           {route === "/knowledge" && <Knowledge {...page} />}
           {route === "/memory" && <Memory {...page} />}
-          {route === "/context" && <Context api={api} session={session} />}
+          {route === "/context" && <Context {...page} />}
+          {route === "/agents" && <Agents {...page} />}
+          {route === "/activity" && <Activity {...page} />}
           {route === "/keys" && <Keys api={api} session={session} />}
           {route === "/spaces" && <Spaces api={api} session={session} />}
           {route === "/reviews" && <Reviews api={api} session={session} />}

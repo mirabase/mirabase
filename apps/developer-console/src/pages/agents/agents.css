@@ -1,0 +1,5 @@
+/*
+ * Agents (`pages/Agents.tsx`, `pages/agents/`): the list in its groups and the inspector. Classes start with `x-agt-`;
+ * the two panels have their own file, `connect.css`. Tokens of styles.css only.
+ */
+.x-agt-page { min-width: 0; }

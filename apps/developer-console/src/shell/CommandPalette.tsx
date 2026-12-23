@@ -116,6 +116,7 @@ const THEMES: readonly { readonly choice: ThemeChoice; readonly label: "pal.them
 
 const PAGE_ICONS: Readonly<Record<string, IconName>> = {
   "/": "home", "/files": "file", "/knowledge": "knowledge", "/memory": "memory", "/context": "context",
+  "/agents": "agent", "/activity": "activity",
   "/quickstart": "agent", "/connections": "agent", "/keys": "key", "/logs": "activity", "/processing": "activity", "/reviews": "check",
   "/spaces": "space", "/team": "person", "/usage": "settings", "/billing": "settings",
 }

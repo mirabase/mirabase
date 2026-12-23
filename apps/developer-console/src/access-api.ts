@@ -26,6 +26,8 @@ export type Principal = {
   readonly roles: readonly string[]
   readonly capabilities: readonly Capability[]
   readonly created_at: string
+  /** The name given to it; `null` when none was. Absent from an engine that has no names for principals. */
+  readonly display_name?: string | null
 }
 
 export type MemberRole = "owner" | "editor" | "viewer"
@@ -182,6 +184,9 @@ export function createAccessApi(api: Pick<Api, "baseUrl" | "fetch">) {
     /** Sets the principal's capability ceiling. Its keys use the new intersection from their next request. */
     setPrincipalCapabilities: (id: string, capabilities: readonly Capability[]) =>
       json<Principal>(`/v2/principals/${encodeURIComponent(id)}`, { method: "PATCH", body: { grant_capabilities: capabilities } }),
+    /** Names a principal; `null` takes the name away. */
+    setPrincipalName: (id: string, name: string | null) =>
+      json<Principal>(`/v2/principals/${encodeURIComponent(id)}`, { method: "PATCH", body: { display_name: name } }),
     keys: () => all<AccessKey>("/v2/api-keys"),
     members: (spaceId: string) => all<SpaceMember>(`/v2/spaces/${encodeURIComponent(spaceId)}/members`),
     setMember: (spaceId: string, principalId: string, change: MemberChange) =>

@@ -9,6 +9,10 @@ import { MESSAGES, translator, type MessageKey } from "./i18n.ts"
 import { LAYER_STRINGS } from "./layers/strings.ts"
 import { OBSERVE_STRINGS } from "./observe/strings.ts"
 import { GRAPH_STRINGS } from "./graph-strings.ts"
+import { ACTIVITY_STRINGS } from "./pages/activity/strings.ts"
+import { CONNECT_STRINGS } from "./pages/agents/connect.strings.ts"
+import { AGENTS_STRINGS } from "./pages/agents/strings.ts"
+import { CONTEXT_STRINGS } from "./pages/context/strings.ts"
 import { FILES_STRINGS } from "./pages/files/strings.ts"
 import { HOME_STRINGS } from "./pages/home/strings.ts"
 import { KNOWLEDGE_STRINGS } from "./pages/knowledge/strings.ts"
@@ -193,6 +197,7 @@ test("context retrievals are never called context requests; the local limited no
 
 type Tables = Readonly<Record<"en" | "zh" | "es", Readonly<Record<string, string>>>>
 const PAGE_TABLES: Readonly<Record<string, Tables>> = {
+  activity: ACTIVITY_STRINGS, agents: AGENTS_STRINGS, connect: CONNECT_STRINGS, context: CONTEXT_STRINGS,
   files: FILES_STRINGS, frame: FRAME_STRINGS, graph: GRAPH_STRINGS, home: HOME_STRINGS, knowledge: KNOWLEDGE_STRINGS,
   memory: MEMORY_STRINGS, palette: PALETTE_STRINGS, shared: X_STRINGS, layers: LAYER_STRINGS, observe: OBSERVE_STRINGS,
 }
