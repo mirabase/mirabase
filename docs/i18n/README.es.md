@@ -489,7 +489,7 @@ Detén el entorno inicial con `docker compose -f compose.quickstart.yml down` (a
   - [Licencia](#licencia)
 - **Más**
   - [Documentación](../README.md)
-  - [Hoja de ruta](../../ROADMAP.md)
+  - [Hoja de ruta](../roadmap.md)
   - [Visión general de ingeniería](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]

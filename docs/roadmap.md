@@ -13,7 +13,8 @@ problem you want solved; for an open question, start a discussion in
 [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).
 Changes to the public API or the data model go through the `rfc` process in [GOVERNANCE.md](../.github/GOVERNANCE.md). If you
 want to help with an item, say so in its issue or discussion; most of them have smaller pieces that make good first
-contributions.
+contributions ([Your first contribution](../CONTRIBUTING.md#your-first-contribution)). What can be extended today is in
+the [README](../README.md#extending-mirabase).
 
 ## With the first release
 

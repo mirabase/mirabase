@@ -489,7 +489,7 @@ Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit 
   - [Lizenz](#lizenz)
 - **Mehr**
   - [Dokumentation](../README.md)
-  - [Roadmap](../../ROADMAP.md)
+  - [Roadmap](../roadmap.md)
   - [Engineering-Überblick](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]

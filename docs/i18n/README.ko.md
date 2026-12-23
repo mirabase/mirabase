@@ -486,7 +486,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
   - [라이선스](#라이선스)
 - **기타**
   - [문서](../README.md)
-  - [로드맵](../../ROADMAP.md)
+  - [로드맵](../roadmap.md)
   - [엔지니어링 개요](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
