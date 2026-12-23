@@ -51,6 +51,15 @@ class Profile:
         manager.initialize_all(session_id, hermes_home=str(self.home), **session)
         return manager
 
+    def config(self) -> dict[str, Any]:
+        return json.loads((self.home / "mirabase" / "config.json").read_text())
+
+    def provider(self) -> MirabaseMemoryProvider:
+        """The provider itself, started for this profile whether or not Hermes would start it."""
+        provider = MirabaseMemoryProvider()
+        provider.initialize("s1", hermes_home=str(self.home), platform="cli")
+        return provider
+
     def outbox(self) -> Outbox:
         return Outbox(self.home / "mirabase" / "outbox.db")
 
@@ -149,6 +158,93 @@ def test_two_profiles_in_one_process_never_reach_each_others_space(server, profi
     assert [b"salary" in r.body for r in server.to("POST", ingest("spc_work"))] == [False]
     [search] = server.to("POST", SEARCH)
     assert b"spc_work" in search.body and b"spc_personal" not in search.body
+
+
+@pytest.fixture
+def unsent(server, profile) -> Profile:
+    """The profile after a session in which Mirabase was down, with it up again."""
+    replies = [api_error(503, "unavailable")]
+    server.route("POST", ingest("spc_personal"), lambda _: replies[-1])
+    provider = profile.provider()
+    provider.sync_turn("My salary is private.", "Understood.")
+    provider.shutdown()
+    assert profile.outbox().pending("spc_personal")
+    replies.append({"json": receipt})
+    server.requests.clear()
+    return profile
+
+
+def copy_of(profile: Profile, home: Path) -> Profile:
+    shutil.copytree(profile.home, home)
+    copy = Profile.__new__(Profile)
+    copy.home, copy.space = home, profile.space
+    return copy
+
+
+def use(provider: MirabaseMemoryProvider) -> None:
+    provider.prefetch("What does Ada eat?")
+    provider.sync_turn("Hello there", "Hi")
+    provider.shutdown()
+
+
+def test_the_first_use_records_the_profile_and_keeps_the_settings(profile):
+    profile.provider().shutdown()
+    assert profile.config() == {"space": "spc_personal", "owners": ["telegram:42"], "home": str(profile.home)}
+    assert MirabaseMemoryProvider().is_available()
+
+
+def test_a_copied_profile_recalls_saves_and_sends_nothing(server, unsent, tmp_path, monkeypatch):
+    # Hermes calls no hook here, as when it imports a profile.
+    copy = copy_of(unsent, tmp_path / "copy")
+    monkeypatch.setenv("HERMES_HOME", str(copy.home))
+    assert not MirabaseMemoryProvider().is_available()
+    assert str(unsent.home) in MirabaseMemoryProvider().unavailable_reason()
+    use(copy.provider())
+    assert server.requests == []
+    # The original still sends its turn.
+    unsent.provider().shutdown()
+    assert len(server.to("POST", ingest("spc_personal"))) == 1
+
+
+def test_a_copy_with_a_space_of_its_own_leaves_the_originals_turns_alone(server, unsent, tmp_path, monkeypatch):
+    server.route("POST", ingest("spc_copy"), {"json": receipt})
+    copy = copy_of(unsent, tmp_path / "copy")
+    copy.configure(space="spc_copy")
+    monkeypatch.setenv("HERMES_HOME", str(copy.home))
+    assert MirabaseMemoryProvider().is_available()
+    use(copy.provider())
+    [sent] = [request for request in server.requests if request.path.endswith("/ingest")]
+    assert sent.path == ingest("spc_copy") and b"salary" not in sent.body
+    assert not copy.outbox().pending("spc_personal") and copy.outbox().dropped() == 0
+    assert copy.config()["home"] == str(copy.home)
+
+
+def test_a_cloned_profile_starts_without_the_originals_space_and_turns(server, unsent, tmp_path, monkeypatch):
+    clone = copy_of(unsent, tmp_path / "clone")
+    MirabaseMemoryProvider().on_profile_created("clone", str(clone.home))
+    assert list((clone.home / "mirabase").iterdir()) == []
+    monkeypatch.setenv("HERMES_HOME", str(clone.home))
+    assert "Name this profile's Mirabase Space" in MirabaseMemoryProvider().unavailable_reason()
+    # Never the profile the settings belong to, whatever home the hook is given.
+    MirabaseMemoryProvider().on_profile_created("home", str(unsent.home))
+    assert unsent.config()["space"] == "spc_personal" and unsent.outbox().pending("spc_personal")
+
+
+def test_a_renamed_profile_keeps_its_memory_and_its_unsent_turns(server, unsent, monkeypatch):
+    unsent.home = unsent.home.rename(unsent.home.with_name("renamed"))
+    MirabaseMemoryProvider().on_profile_renamed("home", "renamed", str(unsent.home))
+    monkeypatch.setenv("HERMES_HOME", str(unsent.home))
+    assert MirabaseMemoryProvider().is_available()
+    unsent.provider().shutdown()
+    assert len(server.to("POST", ingest("spc_personal"))) == 1
+
+
+def test_renaming_a_copy_does_not_make_it_the_original(server, unsent, tmp_path):
+    copy = copy_of(unsent, tmp_path / "copy")
+    copy.home = copy.home.rename(tmp_path / "renamed")
+    MirabaseMemoryProvider().on_profile_renamed("copy", "renamed", str(copy.home))
+    use(copy.provider())
+    assert server.requests == []
 
 
 @pytest.mark.parametrize(
