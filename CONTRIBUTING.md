@@ -36,7 +36,7 @@ In the order it helps most right now:
 3. **Integrations and examples.** Adapters for agent frameworks (`integrations/`), guides for MCP hosts (`integrations/mcp/hosts/`), and examples of a real workflow (`examples/`). Open an issue before a new integration: say which framework and who uses it, because every integration is published and kept working with each release.
 4. **Document parsing.** Files that parse badly, with a sample you may share, and fixes in `packages/document-parsing/`. A new file type is an engine change: issue first.
 5. **SDKs and the CLI.** Clearer errors and examples, and features one SDK has and another lacks (TypeScript, Python, Go).
-6. **Docs.** The scenario guides on the roadmap, corrections, and the translated README files (de, es, fr, ja, ko, zh-CN), where a native speaker's corrections are especially welcome.
+6. **Docs.** The scenario guides on the roadmap, corrections, and the translated README files in `docs/i18n/` (de, es, fr, ja, ko, zh-CN), where a native speaker's corrections are especially welcome.
 7. **Measurements.** Running the [benchmarks](docs/benchmarks.md) on your own hardware and models, and new measurements made as [docs/measuring.md](docs/measuring.md) describes.
 
 Changes to authentication, permissions, tenancy, migrations or retrieval ranking are welcome too. Start with an issue, and expect a slower and more careful review.

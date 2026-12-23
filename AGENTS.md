@@ -144,7 +144,7 @@ integrations/              separate pnpm workspace: framework integrations (js/,
 examples/                  runnable examples, and a stand-in for a model for demos and tests (stub-model/)
 deploy/                    Helm chart (helm/), AWS template (aws/), Caddy TLS proxy (caddy/), embedding model
                            setup (embeddings/), starter database init (quickstart/)
-docs/                      user, operator and contributor documentation
+docs/                      user, operator and contributor documentation; i18n/ has the README in other languages
 scripts/                   dev stack and setup (dev/), boundary checks (architecture/), quality checks (quality/),
                            Git hooks (hooks/), release publishing (publish/)
 compose.quickstart.yml     the starter; docker-compose.yml is the one-machine deployment

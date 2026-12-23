@@ -228,7 +228,8 @@ export function checkComponents(root, { alsoIn = [] } = {}) {
 // The localized copy can change independently. The badge images, install payloads and their targets
 // should stay in sync. Perform this check offline so a registry outage cannot block a pull request.
 function checkReadmeBadges(root) {
-  const files = readdirSync(root).filter((name) => /^README(?:\.[\w-]+)?\.md$/u.test(name)).sort((a, b) => a.length - b.length)
+  const translations = readdirSync(join(root, 'docs/i18n')).filter((name) => /^README\.[\w-]+\.md$/u.test(name)).sort()
+  const files = ['README.md', ...translations.map((name) => `docs/i18n/${name}`)]
   const errors = []
   let reference
   for (const file of files) {
