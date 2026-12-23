@@ -208,7 +208,7 @@ function AgentAccess({ api, session, space, row, read, agent, onChanged }: Acces
             <span id={reviewId}>{s("others.write")}</span>
             <RadioGroup<string> labelledBy={reviewId} value={mode} disabled={!may || busy} onChange={(to) => { void run(reviewPlan(agent, to === "review")) }} options={[{ id: "direct", label: s("others.direct") }, { id: "review", label: s("others.review") }]} />
           </div>
-          <p className="x-agt-note">{t("local.agent.editor_review.hint")}</p>
+          {mode !== "" && <p className="x-agt-note">{mode === "review" ? t("local.agent.editor_review.hint") : s("others.direct.hint")}</p>}
         </>
       )}
       {ask !== undefined && <div className="x-box x-agt-ask"><ConfirmFoot text={ask.text} danger={ask.danger} onConfirm={ask.go} onCancel={() => { setAsk(undefined) }} /></div>}

@@ -26,6 +26,9 @@ export function logKeyIds(row: Pick<AgentSource, "keys" | "connection">): readon
   return row.connection === undefined ? row.keys.map((key) => key.id) : [row.connection.key_id]
 }
 
+/** The log is read for this many of an agent's keys, the newest ones: each is a request of its own. */
+export const LOG_KEYS_MAX = 10
+
 /** The row a request or an audit event of this key belongs to. */
 export function rowOfKey(rows: readonly AgentSource[], keyId: string | undefined): AgentSource | undefined {
   return keyId === undefined ? undefined : rows.find((row) => logKeyIds(row).includes(keyId))

@@ -9,12 +9,13 @@ import { tallyOf } from "../../tally.ts"
 import { reasonOfError } from "../../x/errors.ts"
 import { FilterBar } from "../../x/FilterBar.tsx"
 import { FilterPicker, type PickGroup } from "../../x/FilterPicker.tsx"
+import { cutKeys } from "../../x/key-text.ts"
 import { hrefOf, onLinkClick, setAddress, useAddress } from "../../x/open.ts"
 import { useVerbContext, verbSetOf, type VerbScope } from "../../x/registry.ts"
 import type { BoardState } from "../../x/types.ts"
 import { VerbButtons } from "../../x/VerbButtons.tsx"
 import type { AgentSource } from "../agents/contract.ts"
-import { logKeyIds, rowName, rowOfRef } from "../agents/sources.ts"
+import { LOG_KEYS_MAX, logKeyIds, rowName, rowOfRef } from "../agents/sources.ts"
 import { clientText, errorChoices, isFailed, operationChoices, operationName, reasonOf } from "./activity-model.ts"
 import { ACTIVITY_PATH, activityPatch, readActivity, SOURCES, STATUS_FILTERS, type ActivityFilters } from "./address.ts"
 import { FeedTable, type FeedColumn } from "./FeedTable.tsx"
@@ -27,6 +28,8 @@ export type RequestListProps = {
   readonly filters: ActivityFilters
   /** Id of the request open in the inspector. */
   readonly openId: string | undefined
+  /** The chosen agent has more keys than are read (`LOG_KEYS_MAX`). */
+  readonly keysCut: boolean
   readonly requests: Requests
   /** The rows to list: the loaded ones that match the text, or the ones a pasted id names. */
   readonly shown: readonly RequestLog[]
@@ -37,6 +40,8 @@ export type RequestListProps = {
   readonly sourcesError: unknown
   readonly retry: () => void
   readonly wordsOf: (log: RequestLog) => Words
+  /** The signed-in person: their own agents say "You". */
+  readonly self: string
   readonly scope: VerbScope
   readonly box: RefObject<HTMLDivElement | null>
 }
@@ -65,12 +70,12 @@ export function RequestList(p: RequestListProps) {
     return [{
       id: "agent",
       options: [
-        ...known.map((row) => ({ id: `${row.open ?? ""}:${row.id}`, label: [rowName(row, language), row.person].filter((part) => part !== undefined).join(" · ") })),
+        ...known.map((row) => ({ id: `${row.open ?? ""}:${row.id}`, label: [rowName(row, language), row.personId === p.self ? s("you") : row.person].filter((part) => part !== undefined).join(" · ") })),
         // An agent the list does not have is still the filter in force: it is shown by its id, and can be taken off.
         ...(filters.agent !== undefined && chosen === undefined ? [{ id: `${filters.agent.kind}:${filters.agent.id}`, label: filters.agent.id }] : []),
       ],
     }]
-  }, [p.sources, filters.agent, chosen, language])
+  }, [p.sources, p.self, filters.agent, chosen, language, s])
   const groups: PickGroup[] = [
     { id: "status", label: s("filter.status"), options: STATUS_FILTERS.map((id) => ({ id, label: s(`status.${id}`) })) },
     { id: "operation", label: s("filter.operation"), options: operationChoices(rows, filters.operation).map((id) => ({ id, label: operationName(id) })) },
@@ -86,7 +91,7 @@ export function RequestList(p: RequestListProps) {
   const bar = (
     <FilterBar
       field={{
-        value: filters.q, label: s("field"), onChange: (q) => { setAddress({ q: q === "" ? undefined : q }, { replace: true }) },
+        value: filters.q, label: s("field"), onChange: (q) => { setAddress({ q: q === "" ? undefined : cutKeys(q) }, { replace: true }) },
         ...(text === "" || pasted !== undefined ? {} : { note: t("x.inLoadedRows"), found: s("found", { n: p.shown.length }) }),
       }}
       left={
@@ -158,6 +163,8 @@ export function RequestList(p: RequestListProps) {
   })()
   const listing = pasted === undefined && p.blocked === undefined && requests.state === "ready"
   const notes: ReactNode[] = []
+  if (pasted?.state === "reading") notes.push(<span key="id">{s("id.reading")}</span>)
+  if (listing && p.keysCut) notes.push(<span key="keys">{s("keysCut", { n: LOG_KEYS_MAX })}</span>)
   if (listing && live.held > 0) notes.push(<span key="held">{s("live.new", { n: live.held })} <button type="button" className="x-link" onClick={() => { toTop(p.box.current); live.show() }}>{s("show")}</button></span>)
   if (listing && live.gap) notes.push(<span key="gap">{s("live.gap")} <button type="button" className="x-link" onClick={requests.reload}>{s("reload")}</button></span>)
   if (listing && live.on && live.error !== undefined) notes.push(<span key="error" className="x-act-bad">{s("live.failed", { reason: reason(live.error) })}</span>)

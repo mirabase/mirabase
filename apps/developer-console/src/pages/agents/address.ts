@@ -11,6 +11,7 @@
  */
 import { AGENT_CLIENT_IDS, parseConnectClient, type ConnectClientId } from "../../connect-clients.ts"
 import { queryText } from "../../routes.ts"
+import { cutKeys } from "../../x/key-text.ts"
 import { hrefOf, PANEL_PARAMS, readOpen, readRecord, RECORD_PARAMS, type OpenRef } from "../../x/open.ts"
 
 export const AGENTS_PATH = "/agents"
@@ -86,7 +87,7 @@ export function readAgentFilters(params: URLSearchParams): AgentFilters {
   const access = oneOf(["write", "review", "read"], params.get("access"))
   const space = params.get("space") ?? ""
   return {
-    q: params.get("q") ?? "", revoked: params.get("view") === "revoked", expiring: params.get("expiring") === "1",
+    q: cutKeys(params.get("q") ?? ""), revoked: params.get("view") === "revoked", expiring: params.get("expiring") === "1",
     ...(kind === undefined ? {} : { kind }), ...(access === undefined ? {} : { access }), ...(space === "" ? {} : { space }),
   }
 }

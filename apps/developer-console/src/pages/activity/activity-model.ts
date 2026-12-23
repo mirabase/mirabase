@@ -187,11 +187,13 @@ export function whoOf(log: RequestLog, rows: readonly AgentSource[], people: Rea
 }
 
 /** The word beside a failed request (`reason.<word>` of the strings), or the code itself where the page has none. */
-export type ReasonWord = "noAccess" | "rateLimit" | "limitReached" | "notFound" | "conflict" | "tooLarge" | "notValid" | "timedOut" | "serverError"
+export type ReasonWord = "noAccess" | "needsReview" | "unavailable" | "modelFailed" | "noModel" | "rateLimit" | "limitReached" | "notFound" | "conflict" | "tooLarge" | "notValid" | "timedOut" | "serverError"
 const REASONS: Readonly<Record<string, ReasonWord>> = {
-  forbidden: "noAccess", outside_read_root: "noAccess", outside_write_root: "noAccess", insufficient_scope: "noAccess", rate_limited: "rateLimit",
+  forbidden: "noAccess", outside_read_root: "noAccess", outside_write_root: "noAccess", insufficient_scope: "noAccess", proposal_required: "needsReview", rate_limited: "rateLimit",
   quota_exceeded: "limitReached", budget_exceeded: "limitReached", balance_insufficient: "limitReached", key_token_limit_reached: "limitReached", tenant_limit_reached: "limitReached",
   not_found: "notFound", conflict: "conflict", payload_too_large: "tooLarge", validation_error: "notValid", deadline_exceeded: "timedOut", internal_error: "serverError",
+  service_unavailable: "unavailable", table_unavailable: "unavailable", object_store_unavailable: "unavailable", original_unavailable: "unavailable",
+  model_failed: "modelFailed", answer_not_configured: "noModel", embedding_not_configured: "noModel",
 }
 export function reasonOf(log: Pick<RequestLog, "status" | "error_code">): { readonly word: ReasonWord } | { readonly code: string } | undefined {
   if (!isFailed(log)) return undefined
@@ -264,10 +266,11 @@ export const memoriesFirst = (trace: Pick<RetrievalTrace, "kind" | "summary">): 
   (trace.kind === "search" ? 0 : trace.summary.sources?.find((source) => source.source === "memory")?.picked ?? 0)
 
 /** The help for a failed request (`help.<key>`). A 429 says only what its code says: the log holds no limit and no plan. */
-export type HelpKey = "access" | "notFound" | "conflict" | "tooLarge" | "notValid" | "rate" | "quota" | "jobs" | "slow" | "timeout" | "server" | "other"
+export type HelpKey = "access" | "review" | "model" | "noModel" | "notFound" | "conflict" | "tooLarge" | "notValid" | "rate" | "quota" | "jobs" | "slow" | "timeout" | "server" | "other"
 const HELP: Readonly<Record<string, HelpKey>> = {
   rate_limited: "rate", quota_exceeded: "quota", budget_exceeded: "quota", balance_insufficient: "quota", key_token_limit_reached: "quota", tenant_limit_reached: "quota",
   too_many_jobs: "jobs", too_many_waiters: "slow", deadline_exceeded: "timeout",
+  proposal_required: "review", model_failed: "model", answer_not_configured: "noModel", embedding_not_configured: "noModel",
 }
 export function helpOf(log: Pick<RequestLog, "status" | "error_code">): HelpKey {
   const own = log.error_code === undefined ? undefined : HELP[log.error_code]

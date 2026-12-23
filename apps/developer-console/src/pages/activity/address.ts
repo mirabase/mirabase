@@ -15,6 +15,7 @@
 import { AUTHS, CLIENTS, isErrorCode, logRoute, RANGE_MS, RANGES, STATUS_CLASSES, type Range } from "../../observe/logs-model.ts"
 import type { RequestLogFilters } from "../../observe/types.ts"
 import { queryText } from "../../routes.ts"
+import { cutKeys } from "../../x/key-text.ts"
 import { hrefOf, readRecord } from "../../x/open.ts"
 
 export const ACTIVITY_PATH = "/activity"
@@ -61,7 +62,7 @@ export function readActivity(params: URLSearchParams): ActivityFilters {
   const client = oneOf(CLIENTS, params.get("client"))
   const error = params.get("error")?.trim() ?? ""
   return {
-    view: oneOf(ACTIVITY_VIEWS, params.get("view")) ?? "requests", q: params.get("q") ?? "", range: oneOf(RANGES, params.get("range")) ?? DEFAULT_RANGE,
+    view: oneOf(ACTIVITY_VIEWS, params.get("view")) ?? "requests", q: cutKeys(params.get("q") ?? ""), range: oneOf(RANGES, params.get("range")) ?? DEFAULT_RANGE,
     ...(agent === undefined ? {} : { agent }), ...(status === undefined ? {} : { status }), ...(operation === "" ? {} : { operation }),
     ...(client === undefined ? {} : { client }), ...(source === undefined ? {} : { source }), ...(isErrorCode(error) ? { error } : {}),
   }
@@ -71,7 +72,7 @@ export function readActivity(params: URLSearchParams): ActivityFilters {
 export function activityPatch(filters: Partial<ActivityFilters>): Readonly<Record<string, string | undefined>> {
   const { view, q, range, agent, status, source, operation, client, error } = filters
   return {
-    view: view === "requests" ? undefined : view, q: q === "" ? undefined : q, range: range === DEFAULT_RANGE ? undefined : range,
+    view: view === "requests" ? undefined : view, q: q === undefined || q === "" ? undefined : cutKeys(q), range: range === DEFAULT_RANGE ? undefined : range,
     agent: agent === undefined ? undefined : `${agent.kind}:${agent.id}`, status, source, operation, client, error,
   }
 }

@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { useI18n, useStrings } from "../../i18n.ts"
 import { holdPlaygroundKey } from "../../observe/playground-api.ts"
 import { TIERS, toInstant } from "../../observe/playground-model.ts"
+import { useKeys } from "../../shell/keys.ts"
 import { useSpaces } from "../../space-store.ts"
 import { formatDateTime } from "../../time.ts"
 import { isComposing } from "../../x/composing.ts"
@@ -107,6 +108,7 @@ export function Question({ api, session, space, form, onForm, running, onRun, on
   const opener = useRef<HTMLElement | null>(null)
   const [editing, setEditing] = useState<Editing | undefined>(undefined)
   useEffect(() => { if (focus) field.current?.focus() }, [focus])
+  useKeys("page", { "/": () => { field.current?.focus(); field.current?.select() } })
   const search = form.mode === "search"
   // A path is a search's option only: its line does not stay open in the other mode.
   useEffect(() => { if (!search) setEditing((now) => (now === "path" ? undefined : now)) }, [search])
@@ -151,7 +153,7 @@ export function Question({ api, session, space, form, onForm, running, onRun, on
       <form role="search" className="x-ctx-ask" onSubmit={(event) => { event.preventDefault(); run() }}>
         <i className="x-icon" data-icon="context" aria-hidden="true" />
         <input
-          ref={field} type="text" name="q" value={form.question} maxLength={1000} aria-label={s("question")} placeholder={placeholder ?? s("question.placeholder")}
+          ref={field} type="text" name="q" value={form.question} maxLength={1000} aria-label={s("question")} aria-keyshortcuts="/" placeholder={placeholder ?? s("question.placeholder")}
           autoComplete="off" enterKeyHint="go" onChange={(event) => { change({ question: event.target.value }) }}
           onKeyDown={(event) => {
             if (event.key !== "Enter") return
@@ -161,8 +163,10 @@ export function Question({ api, session, space, form, onForm, running, onRun, on
           }}
         />
         {running
-          ? <button type="button" className="x-button" onClick={onStop}>{s("stop")}</button>
-          : denied === undefined && <button type="submit" className="x-button" data-primary="true" disabled={blank}>{requests === 1 ? s("run") : s("run.many", { n: requests })}</button>}
+          // Two buttons, not one that changes its type: a browser reads the type after the click was handled, so Stop would
+          // turn into Run under the pointer and send the request again.
+          ? <button key="stop" type="button" className="x-button" onClick={(event) => { event.preventDefault(); onStop() }}>{s("stop")}</button>
+          : denied === undefined && <button key="run" type="submit" className="x-button" data-primary="true" disabled={blank}>{requests === 1 ? s("run") : s("run.many", { n: requests })}</button>}
       </form>
       {denied !== undefined && <p className="x-ctx-note">{denied}</p>}
       <div className="x-filterbar x-ctx-options">

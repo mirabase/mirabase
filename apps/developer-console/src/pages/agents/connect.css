@@ -7,6 +7,8 @@
 .x-con-text { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .x-con-hint { display: block; color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .x-con-note { padding: 10px 12px; border: 1px dashed var(--line-strong); font-size: 12.5px; }
+/* Stays in sight while the foot asks: the key may be scrolled away. */
+.x-con-leave { position: sticky; z-index: 1; top: 0; padding: 10px 12px; border: 1px dashed var(--danger); background: var(--surface); font-size: 12.5px; }
 .x-con-error { color: var(--danger); font-size: 12.5px; overflow-wrap: anywhere; }
 .x-con-panel > * + * { margin-top: 14px; }
 

@@ -12,7 +12,7 @@
 .x-agt-list tr[aria-expanded] .x-check, .x-agt-list tr[data-mark="fixed"] .x-check { visibility: hidden; }
 .x-agt-list tr[aria-expanded] .x-cell-name > .x-icon { display: none; }
 .x-agt-list [data-soon="true"] { color: var(--danger); }
-.x-agt-who { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.x-agt-who { flex: none; max-width: 50%; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 .x-agt-unread { display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 6px var(--x-pad); border-bottom: 1px dashed var(--x-hair); color: var(--danger); font-size: 12.5px; }
 .x-agt-unread > span { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .x-agt-unread > .x-link { flex: none; }

@@ -2,7 +2,7 @@
  * What "Connect agent" and "New API key" share: a numbered step, a box of code with Copy, the key while it is shown,
  * the line that waits for the first request, and the words for what a key may do.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { createAccessApi } from "../../access-api.ts"
 import type { Api, Capability, Space } from "../../api.ts"
@@ -11,14 +11,44 @@ import { POLL_INTERVAL_MS } from "../../onboarding.ts"
 import { notify } from "../../shell/notices.tsx"
 import { formatDateTime, formatTimestamp } from "../../time.ts"
 import { docsUrl } from "../../ui.tsx"
+import { useLeaveQuestion, useUnsavedWork } from "../../unsaved.ts"
 import { copyText } from "../../x/copy.ts"
 import { reasonOfError } from "../../x/errors.ts"
+import { useMayLeave } from "../../x/Inspector.tsx"
 import { CONNECT_STRINGS, type ConnectKey } from "./connect.strings.ts"
 import type { ConnectPanelProps } from "./contract.ts"
 import { lookAtKey, lookForSignIn, watchFirstRequest, type Seen, type WaitState } from "./first-request.ts"
+import { AGENTS_STRINGS } from "./strings.ts"
 import "./connect.css"
 
 type Say = (key: ConnectKey, params?: Readonly<Record<string, string | number>>) => string
+
+/** Hears every text a Copy of the panel put on the clipboard. */
+export const CopiedContext = createContext<(text: string) => void>(() => undefined)
+
+/**
+ * Holds a panel while leaving it would lose a key: one is being made, or one is on screen that is not shown again and
+ * was not copied. `again`: an Owner or Admin can show it later, so nothing is lost. `copied` hears each text copied;
+ * the key inside it counts. `release` lets the panel go: Done says that the person has the key.
+ */
+export function useKeyShownOnce({ token, again = false, making }: { readonly token: string | undefined; readonly again?: boolean | undefined; readonly making: boolean }): {
+  readonly copied: (text: string) => void; readonly release: (token: string | undefined) => void
+} {
+  const [safe, setSafe] = useState<string | undefined>(undefined)
+  // Read at once: Done closes the panel in the same step that releases it.
+  const now = useRef<string | undefined>(undefined)
+  const release = (known: string | undefined) => { now.current = known; setSafe(known) }
+  useMayLeave(() => making || (token !== undefined && !again && now.current !== token))
+  useUnsavedWork(making || (token !== undefined && !again && safe !== token))
+  return { release, copied: (text) => { if (token !== undefined && text.includes(token)) release(token) } }
+}
+
+/** Why the panel's foot asks `Keep editing | Discard`: said while the question is there. */
+export function KeyWarning() {
+  const s = useStrings(AGENTS_STRINGS)
+  const { asked } = useLeaveQuestion()
+  return asked ? <p className="x-con-leave" role="alert">{s("secret.leave")}</p> : null
+}
 
 /** A numbered step: its heading, with Copy at the right when the step is one box of code. */
 export function Step({ n, title, copy, children }: { readonly n: number; readonly title: string; readonly copy?: string | undefined; readonly children: ReactNode }) {
@@ -37,8 +67,9 @@ export function Step({ n, title, copy, children }: { readonly n: number; readonl
 export function CopyCode({ value, what }: { readonly value: string; readonly what: string }) {
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
+  const copied = useContext(CopiedContext)
   return (
-    <button type="button" className="x-con-copy" aria-label={s("copyOf", { what })} onClick={() => { void copyText(value, "text", { notify, language }) }}>
+    <button type="button" className="x-con-copy" aria-label={s("copyOf", { what })} onClick={() => { void copyText(value, "text", { notify, language }).then((done) => { if (done) copied(value) }) }}>
       <i className="x-icon" data-icon="copy" data-size="12" aria-hidden="true" />{t("common.copy")}
     </button>
   )
@@ -129,6 +160,8 @@ function Waiting({ look, onConnected, onOpenAgent }: { readonly look: () => Prom
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
   const [now, setNow] = useState<WaitState>({ state: "waiting" })
+  const [every, setEvery] = useState(POLL_INTERVAL_MS)
+  const [turn, setTurn] = useState(0)
   const connected = useRef(onConnected)
   connected.current = onConnected
   const told = useRef(false)
@@ -138,23 +171,25 @@ function Waiting({ look, onConnected, onOpenAgent }: { readonly look: () => Prom
     return watchFirstRequest({
       look,
       hidden: () => document.visibilityState === "hidden",
+      onPace: setEvery,
       onState: (next) => {
         setNow(next)
         if (!told.current && (next.state === "idle" || next.state === "seen")) { told.current = true; connected.current?.() }
       },
     })
-  }, [look])
+  }, [look, turn])
   const why = now.state === "retrying" || now.state === "never" ? reasonOfError(now.error, t, language) : ""
   const line = now.state === "seen" ? s(now.first ? "connected" : "connected.last", { time: formatDateTime(now.at, language) })
     : now.state === "idle" ? s("connected.idle")
       : now.state === "retrying" ? s("check.retry", { why })
-        : now.state === "never" ? s("check.never", { why }) : s("waiting")
-  const done = now.state === "seen" || now.state === "never"
+        : now.state === "paused" ? s("check.paused") : now.state === "never" ? s("check.never", { why }) : s("waiting")
+  const done = now.state === "seen" || now.state === "never" || now.state === "paused"
   return (
     <div className="x-con-wait" data-state={now.state} data-testid="first-request">
-      <i className="x-dot" data-tone={now.state === "seen" || now.state === "idle" ? "ok" : now.state === "never" ? undefined : now.state === "retrying" ? "bad" : "info"} aria-hidden="true" />
+      <i className="x-dot" data-tone={now.state === "seen" || now.state === "idle" ? "ok" : now.state === "never" || now.state === "paused" ? undefined : now.state === "retrying" ? "bad" : "info"} aria-hidden="true" />
       <span role="status" title={now.state === "seen" ? formatTimestamp(now.at, language) : undefined}>{line}</span>
-      {!done && <span className="x-con-every">{s("every", { n: POLL_INTERVAL_MS / 1000 })}</span>}
+      {!done && <span className="x-con-every">{s("every", { n: every / 1000 })}</span>}
+      {now.state === "paused" && <button type="button" className="x-button" onClick={() => { setTurn((last) => last + 1) }}>{s("check.again")}</button>}
       {(now.state === "seen" || now.state === "idle") && <button type="button" className="x-button" onClick={() => { onOpenAgent(now.what) }}>{s("openAgent")}</button>}
     </div>
   )

@@ -412,3 +412,121 @@ test("Chinese and Spanish draw every state without a key of the table or a brace
     }
   }
 })
+
+const NEW_TOKEN = "mb_live_brandnew_0123456789"
+/** An engine that makes a key, and a clipboard that keeps what was copied (or refuses). */
+const making = (extra: Record<string, unknown> = {}): Routes => ({ "POST /v2/api-keys": () => json({ ...key("key_new", "prn_me", { name: "fresh" }), token: NEW_TOKEN, ...extra }, 201) })
+const clipboard = (works = true) => {
+  const copied: string[] = []
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { if (!works) throw new Error("denied"); copied.push(value) } } })
+  return copied
+}
+const question = () => document.querySelector('[data-testid="leave-question"]')
+/** Opens the page and makes a key in one of the two panels. */
+async function made(panel: "new" | "connect", extra: Record<string, unknown> = {}) {
+  const create = panel === "new" ? "Create key" : "Create key and copy"
+  const opened = await open(panel === "new" ? "/agents?new=key" : "/agents?connect=code", { routes: making(extra) })
+  await until("the panel", () => document.querySelector(".x-inspector") !== null && has(create, inspector()))
+  if (panel === "new") await type(inspector().querySelector("input[maxlength]")!, "fresh")
+  await click(control(create, inspector()))
+  await until("the key", () => text(inspector()).includes(NEW_TOKEN))
+  return opened
+}
+
+for (const panel of ["new", "connect"] as const) {
+  test(`a new key that was not copied is asked about before the panel is left (${panel})`, async () => {
+    clipboard(false)
+    const { host } = await made(panel)
+    const stays = async (how: string, leave: () => Promise<unknown>) => {
+      await leave()
+      await until(`the question after ${how}`, () => question() !== null)
+      assert.match(text(inspector()), /If you leave now, the key is no longer shown\./u)
+      assert.equal(text(inspector()).includes(NEW_TOKEN), true)
+      await click(control("Keep editing", inspector()))
+      assert.equal(question(), null)
+    }
+    await stays("a row", () => click(rowOf("ci", host).querySelector("a.x-row-link")!))
+    if (panel === "new") await stays("C", () => press(document.body, "c"))
+    else {
+      // C opens the panel that is open already: nothing is left, so nothing is asked.
+      await press(document.body, "c")
+      assert.equal(question() === null && text(inspector()).includes(NEW_TOKEN), true)
+    }
+    await stays("Escape", () => press(inspector(), "Escape"))
+    const closing = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(closing as never)
+    assert.equal(closing.defaultPrevented, true, "closing the tab asks too")
+    await press(inspector(), "Escape")
+    await click(control("Discard", inspector()))
+    await until("the panel is gone", () => !text(document.body).includes(NEW_TOKEN))
+  })
+
+  test(`a copied key, a key that can be shown again, and Done ask nothing (${panel})`, async () => {
+    const copied = clipboard()
+    const { host } = await made(panel)
+    await click(control("Copy: API key", inspector()))
+    assert.equal(copied.includes(NEW_TOKEN), true)
+    await click(rowOf("ci", host).querySelector("a.x-row-link")!)
+    await until("the row", () => /Not used yet/u.test(text(document.querySelector(".x-inspector") ?? undefined)))
+    assert.equal(question(), null)
+
+    clipboard(false)
+    await made(panel)
+    await click(control("Done", inspector()))
+    await until("closed", () => !text(document.body).includes(NEW_TOKEN))
+    assert.equal(question(), null)
+
+    const again = await made(panel, { revealable: true })
+    assert.doesNotMatch(text(inspector()), /It is shown once\./u)
+    await click(rowOf("ci", again.host).querySelector("a.x-row-link")!)
+    await until("the row", () => /Not used yet/u.test(text(document.querySelector(".x-inspector") ?? undefined)))
+    assert.equal(question(), null)
+  })
+}
+
+test("leaving while a key is being rotated is asked about, and so is leaving its new secret", async () => {
+  let answer: (() => void) | undefined
+  const { host } = await open("/agents?open=key:key_ci&tab=credential&do=rotate", {
+    routes: { "POST /v2/api-keys/key_ci/rotate": () => new Promise<Response>((resolve) => { answer = () => { resolve(json({ ...key("key_ci2", "prn_me", { name: "ci" }), token: "mb_test_new_secret" })) } }) as unknown as Response },
+  })
+  await until("the question", () => /The current key stops working at once\./u.test(text(inspector())))
+  await confirm("Rotate")
+  await until("the request", () => answer !== undefined)
+  const leave = () => click(rowOf("laptop", host).querySelector("a.x-row-link")!)
+  await leave()
+  await until("the question", () => question() !== null)
+  await click(control("Keep editing", inspector()))
+  await act(async () => { answer?.() })
+  await until("the secret", () => text(inspector()).includes("mb_test_new_secret"))
+  await leave()
+  await until("the question again", () => question() !== null)
+  const closing = new Event("beforeunload", { cancelable: true })
+  window.dispatchEvent(closing as never)
+  assert.equal(closing.defaultPrevented, true)
+  await click(control("Keep editing", inspector()))
+  assert.equal(text(inspector()).includes("mb_test_new_secret"), true)
+})
+
+test("an agent with eleven keys reads the log of ten and says so", async () => {
+  const many = Array.from({ length: 11 }, (_, index) => key(`key_${String(index)}`, "prn_bot", { name: `k${String(index)}` }))
+  const { engine } = await open("/agents?open=agent:prn_bot&tab=requests", { routes: { "GET /v2/api-keys": () => json({ data: many }), "GET /v2/request-logs": (url) => json({ data: LOG.map((item) => ({ ...item, id: `${item.id}_${url.searchParams.get("key_id") ?? ""}` })), retention_days: 30 }) } })
+  await until("the rows", () => inspector().querySelector(".x-agt-request") !== null)
+  const asked = new Set(engine.requests.filter((request) => request.startsWith("GET /v2/request-logs?")).map((request) => new URLSearchParams(request.split("?")[1])).filter((query) => query.get("limit") !== "1").map((query) => query.get("key_id")))
+  assert.equal(asked.size, 10)
+  assert.match(text(inspector()), /\b10 newest keys\b/u)
+})
+
+test("a key pasted into the filter is not written into the address", async () => {
+  const { host } = await open("/agents")
+  await type(host.querySelector("input[type=search], .x-filterbar input")!, "mb_live_a1b2c3d4e5f6")
+  await until("the address", () => location.search.includes("mb_live_a1b2"))
+  assert.equal(location.href.includes("c3d4"), false)
+})
+
+test("what an agent may do with others' files: only the choice that waits for review says so", async () => {
+  const { host: _ } = await open("/agents?open=agent:prn_bot&tab=access")
+  await until("the tab", () => inspector().querySelector('[role="radio"], input[type="radio"]') !== null || /Apply at once/u.test(text(inspector())))
+  assert.doesNotMatch(text(inspector()), /Nobody reviews it first/u, "this one proposes")
+  await open("/agents?open=agent:prn_bot&tab=access", { routes: { "GET /v2/spaces/s1/members": () => json({ data: [{ ...MEMBERS["s1"]![0], write_mode: "direct" }] }), "GET /v2/spaces/s2/members": () => json({ data: [{ principal_id: "prn_bot", role: "editor", write_mode: "direct" }] }) } })
+  await until("the hint", () => /The agent can change, move and delete files that others made\. Nobody reviews it first\./u.test(text(inspector())))
+})

@@ -11,6 +11,7 @@ import type { AuditEvent } from "../../observe/types.ts"
 import { tallyOf, tallyText } from "../../tally.ts"
 import { reasonOfError } from "../../x/errors.ts"
 import { FilterBar } from "../../x/FilterBar.tsx"
+import { cutKeys } from "../../x/key-text.ts"
 import { onLinkClick, recordHref, setAddress } from "../../x/open.ts"
 import { PageBar } from "../../x/PageBar.tsx"
 import type { BoardState, IconName, PageProps } from "../../x/types.ts"
@@ -147,7 +148,7 @@ export function ChangesView({ api, session, q, sources, people }: ChangesViewPro
       <PageBar title={s("title")} count={loaded === undefined ? undefined : s("countChanges", { n: tallyText(tallyOf(events.length, loaded.next === undefined), language) })} />
       <FilterBar
         field={{
-          value: q, label: s("ch.field"), onChange: (next) => { setAddress({ q: next === "" ? undefined : next }, { replace: true }) },
+          value: q, label: s("ch.field"), onChange: (next) => { setAddress({ q: next === "" ? undefined : cutKeys(next) }, { replace: true }) },
           ...(text === "" ? {} : { note: t("x.inLoadedRows"), found: s("ch.found", { n: shown.length }) }),
         }}
         right={<ViewSwitch view="changes" />}

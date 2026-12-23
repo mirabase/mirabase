@@ -19,6 +19,8 @@ export type WaitState =
   /** This engine, or this person's role, has no answer to give: nothing is asked again. */
   | { readonly state: "never"; readonly error: unknown }
   | { readonly state: "idle"; readonly what: Found }
+  /** Nothing was seen for `STOP_AFTER_MS`: nothing is asked until the person says so. */
+  | { readonly state: "paused" }
   /** `first`: the time is the first request's. Otherwise only the newest one is known. */
   | { readonly state: "seen"; readonly what: Found; readonly at: string; readonly first: boolean }
 
@@ -28,14 +30,25 @@ export type WaitState =
  */
 export const FIRST_WITHIN_MS = 4 * POLL_INTERVAL_MS
 
+/** The wait asks often at first, then less, and stops: a panel left open must not ask the log for hours. */
+export const SLOW_AFTER_MS = 2 * 60_000
+export const STOP_AFTER_MS = 10 * 60_000
+export const SLOW_INTERVAL_MS = 10_000
+
 type Timers = { readonly set: (run: () => void, ms: number) => unknown; readonly clear: (handle: unknown) => void }
 const REFUSED: readonly number[] = [403, 404, 405]
 const REAL: Timers = { set: (run, ms) => setTimeout(run, ms), clear: (handle) => { clearTimeout(handle as ReturnType<typeof setTimeout>) } }
 
-/** Looks at once and then every `intervalMs`, until a request was seen, the engine refuses, or it is stopped. */
-export function watchFirstRequest({ look, onState, hidden = () => false, now = Date.now, intervalMs = POLL_INTERVAL_MS, timers = REAL }: {
+/**
+ * Looks at once and then every `intervalMs`, later every `SLOW_INTERVAL_MS`, until a request was seen, the engine
+ * refuses, `STOP_AFTER_MS` went by, or it is stopped. The time a tab is hidden does not count: nothing is asked then,
+ * and the person comes back to a wait that still goes on.
+ */
+export function watchFirstRequest({ look, onState, onPace, hidden = () => false, now = Date.now, intervalMs = POLL_INTERVAL_MS, timers = REAL }: {
   readonly look: () => Promise<Seen>
   readonly onState: (state: WaitState) => void
+  /** The time to the next look, each time it changes. */
+  readonly onPace?: (ms: number) => void
   readonly hidden?: () => boolean
   readonly now?: () => number
   readonly intervalMs?: number
@@ -45,10 +58,24 @@ export function watchFirstRequest({ look, onState, hidden = () => false, now = D
   let handle: unknown
   // Nothing was asked of the key before it existed: the moment the wait starts counts as a look that found nothing.
   let nothingAt = now()
-  const again = () => { if (!stopped) handle = timers.set(tick, intervalMs) }
+  let waited = 0
+  let pace = intervalMs
+  onPace?.(pace)
+  const again = () => {
+    if (stopped) return
+    if (waited >= STOP_AFTER_MS) {
+      stopped = true
+      onState({ state: "paused" })
+      return
+    }
+    const next = waited >= SLOW_AFTER_MS ? Math.max(intervalMs, SLOW_INTERVAL_MS) : intervalMs
+    if (next !== pace) { pace = next; onPace?.(pace) }
+    handle = timers.set(tick, pace)
+  }
   function tick(): void {
     if (stopped) return
-    if (hidden()) { again(); return }
+    if (hidden()) { handle = timers.set(tick, pace); return }
+    waited += pace
     look().then((seen) => {
       if (stopped) return
       if (seen?.at !== undefined) {

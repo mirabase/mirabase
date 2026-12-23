@@ -3,6 +3,7 @@
  * lead (Ask, Go to, the create rows). The reads are in `shell/palette-search.ts`, which loads with the first search.
  */
 import { placeHref, placePath, queryText, type Place } from "../routes.ts"
+import { cutKeys } from "../x/key-text.ts"
 import { fileName } from "../x/paths.ts"
 import { hrefOf, NEW_ID } from "../x/open.ts"
 import type { IconName } from "../x/types.ts"
@@ -119,8 +120,8 @@ export function pastedId(text: string): PastedId | undefined {
   if (!/^[A-Za-z]+_[A-Za-z0-9_-]{4,}$/u.test(word)) return undefined
   const found = ID_PREFIXES.find(([prefix]) => word.startsWith(prefix))
   if (found === undefined) return undefined
-  // The visible prefix of a key is its first twelve characters (`mb_live_a1b2`); the rest is the secret.
-  return { kind: found[1], id: found[1] === "key" ? word.slice(0, 12) : word }
+  // Of a key only its visible prefix.
+  return { kind: found[1], id: found[1] === "key" ? cutKeys(word) : word }
 }
 
 /** `Ask <Space>: "<q>"`: Home with the question filled in and run once. The one billed row, with the next. */

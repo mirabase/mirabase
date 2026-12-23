@@ -22,7 +22,7 @@ import { useAgentSources } from "../agents/use-agent-sources.ts"
 import { clientText, helpOf, isFailed, memoriesFirst, receivedOf, tokensOf } from "./activity-model.ts"
 import { momentText } from "./shared.tsx"
 import { ACTIVITY_STRINGS } from "./strings.ts"
-import { useRead } from "./use-read.ts"
+import { useRead, type Read } from "./use-read.ts"
 import { usePeople, useWho } from "./use-who.ts"
 import "./activity.css"
 
@@ -47,7 +47,15 @@ export function RequestInspector(p: RequestInspectorProps) {
   const caps = useCaps(api, session, space)
   const spaceId = space?.id
   const scope = useMemo<VerbScope>(() => ({ api, spaceId, caps }), [api, spaceId, caps])
-  const items = useMemo(() => (log === undefined ? NONE : [log]), [log])
+  const trace = useRead<RetrievalTrace>(log?.trace_id, () => api.retrievalTrace(log?.trace_id ?? ""))
+  const gone = trace[0].state === "gone"
+  // The log keeps the id of a trace longer than the trace: without one there is no run to open.
+  const items = useMemo(() => {
+    if (log === undefined) return NONE
+    if (!gone) return [log]
+    const { trace_id: _gone, ...rest } = log
+    return [rest]
+  }, [log, gone])
   const verbs = useVerbs("request", items, scope)
   useEffect(() => {
     if (log === undefined) return
@@ -67,7 +75,7 @@ export function RequestInspector(p: RequestInspectorProps) {
         </>
       )}
     >
-      {log !== undefined ? <Body key={log.id} {...p} log={log} />
+      {log !== undefined ? <Body key={log.id} {...p} log={log} trace={trace[0]} again={trace[1]} />
         : read.state === "gone" ? <StateBlock title={s("r.gone")} />
           : read.state === "failed" ? <StateBlock tone="error" title={s("r.failed")} action={<button type="button" className="x-button" onClick={again}>{t("common.retry")}</button>}>{reasonOfError(read.error, t, language)}</StateBlock>
             : <Skeleton height={96} />}
@@ -86,7 +94,7 @@ function Section({ title, after, children }: { readonly title: string; readonly 
 
 const TONES = 5
 
-function Body({ api, session, log, sources, sourcesRead }: RequestInspectorProps & { readonly log: RequestLog }) {
+function Body({ api, session, log, sources, sourcesRead, trace, again }: RequestInspectorProps & { readonly log: RequestLog; readonly trace: Read<RetrievalTrace>; readonly again: () => void }) {
   const s = useStrings(ACTIVITY_STRINGS)
   const { t, language } = useI18n()
   const { lookupO } = useObserveText()
@@ -95,7 +103,6 @@ function Body({ api, session, log, sources, sourcesRead }: RequestInspectorProps
   const rows = sources ?? (own.state === "ready" ? own.read.rows : NO_ROWS)
   const people = usePeople(api, session.principal_id, log.auth === "console" && log.principal_id !== session.principal_id)
   const words = useWho(session, rows, people)(log)
-  const [trace, again] = useRead<RetrievalTrace>(log.trace_id, () => api.retrievalTrace(log.trace_id ?? ""))
   const value = log.trace_id !== undefined && trace.state === "ready" ? trace.value : undefined
   const number = (n: number): string => n.toLocaleString(localeOf(language))
   const summary = value?.summary

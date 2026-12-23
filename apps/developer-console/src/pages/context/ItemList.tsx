@@ -27,6 +27,8 @@ export type ItemListProps = {
   /** The mark (`c1`, `m1`) of the marked item: its lines are marked in the prompt text. */
   readonly marked: string | undefined
   readonly onMark: (id: string | undefined) => void
+  /** The focus came to a row, by Tab or because something else gave it back: the row is marked, and nothing else moves. */
+  readonly onFocusRow: (id: string) => void
   /** Opens the details of an item over the prompt text. */
   readonly onOpen: (id: string) => void
   /** A click opens the details at once: on a phone the prompt text is out of sight. */
@@ -72,7 +74,7 @@ function Fold({ title, note, children }: { readonly title: string; readonly note
   )
 }
 
-export function ItemList({ runs, spaceId, marked, onMark, onOpen, opens = false, onRetry }: ItemListProps) {
+export function ItemList({ runs, spaceId, marked, onMark, onFocusRow, onOpen, opens = false, onRetry }: ItemListProps) {
   const { t, language } = useI18n()
   const s = useStrings(CONTEXT_STRINGS)
   const { l } = useLayerText()
@@ -113,7 +115,7 @@ export function ItemList({ runs, spaceId, marked, onMark, onOpen, opens = false,
     const href = rowHref(row, spaceId)
     return (
       <tr
-        key={row.id} {...(live ? { "data-row": row.id, tabIndex: row.id === stop ? 0 : -1, "aria-current": row.id === marked ? "true" as const : undefined, onFocus: () => { if (row.id !== marked) onMark(row.id) } } : { "data-out": "true" })}
+        key={row.id} {...(live ? { "data-row": row.id, tabIndex: row.id === stop ? 0 : -1, "aria-current": row.id === marked ? "true" as const : undefined, onFocus: () => { if (row.id !== marked) onFocusRow(row.id) } } : { "data-out": "true" })}
         onClick={live ? (event) => { if (event.target instanceof Element && event.target.closest("a") !== null) return; onMark(row.id); if (opens) onOpen(row.id) } : undefined}
       >
         <td className="x-ctx-rank">{rank}</td>

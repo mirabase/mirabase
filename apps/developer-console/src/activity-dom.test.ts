@@ -175,6 +175,43 @@ test("an id with no request says so", async () => {
   assert.equal(rowNames(host).length, 0)
 })
 
+test("while a pasted id is looked up the page says so", async () => {
+  kit.reset("/activity?q=req_ffffffff0000")
+  let answer: (() => void) | undefined
+  const engine = engineOf((url) => (url.searchParams.has("request_id") ? new Promise<Response>((resolve) => { answer = () => { resolve(page([])) } }) as unknown as Response : page([log("a", 5)])))
+  await kit.mount("en", Activity, props(engine.api))
+  const { ACTIVITY_STRINGS } = await kit.load<typeof import("./pages/activity/strings.ts")>("/src/pages/activity/strings.ts")
+  await until("the request", () => answer !== undefined)
+  await until("the words", () => text().includes(ACTIVITY_STRINGS.en["id.reading"]))
+  await act(async () => { answer?.() })
+  await until("they go", () => !text().includes(ACTIVITY_STRINGS.en["id.reading"]))
+})
+
+test("an agent with more than ten keys: ten are read, and the page says so", async () => {
+  kit.reset("/activity?agent=agent:prn_bot")
+  const many = Array.from({ length: 12 }, (_, index) => ({ ...KEYS[0], id: `key_${String(index)}` }))
+  const engine = engineOf(() => page([]), { "GET /v2/api-keys": () => page(many) })
+  await kit.mount("en", Activity, props(engine.api))
+  await until("the reads", () => new Set(reads(engine.requests).map((request) => query(request).get("key_id"))).size >= 10)
+  await pause(60)
+  assert.equal(new Set(reads(engine.requests).map((request) => query(request).get("key_id"))).size, 10)
+  assert.match(text(), /\b10\b/u)
+})
+
+test("the filter of agents calls the person in front of the screen You", async () => {
+  kit.reset("/activity")
+  const engine = engineOf(() => page([log("a", 5)]), { "GET /v2/api-keys": () => page([...KEYS, { ...KEYS[0], id: "key_2", name: "mine", principal_id: "prn_me" }]) })
+  const host = await kit.mount("en", Activity, props(engine.api))
+  await until("the row", () => rowNames(host).length === 1)
+  const button = [...host.querySelectorAll(".x-filterbar button")].find((item) => /agent/iu.test(item.textContent ?? ""))
+  assert.ok(button)
+  await click(button as unknown as HTMLElement)
+  const items = () => [...document.querySelectorAll('[role^="menuitem"], [role="option"]')].map((item) => item.textContent ?? "")
+  await until("the choices", () => items().length > 0)
+  assert.equal(items().some((item) => item.includes("You")), true, items().join(" | "))
+  assert.equal(items().some((item) => item.includes("prn_")), false)
+})
+
 test("requests a person sent from the console are listed as theirs, the page's own reads are left out", async () => {
   withConsole()
   kit.reset("/activity")
@@ -297,6 +334,7 @@ test("a trace without stages has no such heading; a trace that is gone is said; 
   await kit.mount("en", Activity, props(gone.api))
   const { ACTIVITY_STRINGS } = await kit.load<typeof import("./pages/activity/strings.ts")>("/src/pages/activity/strings.ts")
   await until("the note", () => inspector() !== null && text(inspector()!).includes(ACTIVITY_STRINGS.en["r.trace.none"]))
+  assert.equal(has("Open run", inspector()!), false, "there is no run to open")
 
   kit.reset("/activity?open=request:x")
   const other = engineOf(() => page([]), { "GET /v2/request-logs/x": () => json(log("x", 90_000, { route: "GET /v2/entries/:entry_id", status: 404, error_code: "not_found" })) })

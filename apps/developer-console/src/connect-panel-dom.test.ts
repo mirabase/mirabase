@@ -200,6 +200,22 @@ test("a new sign-in is seen, first without a request", async () => {
   assert.deepEqual(calls.opened, [{ connectionId: "con_1" }])
 })
 
+test("a hidden tab does not ask whether the first request arrived", async (t) => {
+  let seen: "visible" | "hidden" = "visible"
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen })
+  t.after(() => { seen = "visible" })
+  const { host, engine } = await open({ start: "claude-code", signIn: true })
+  await until("the first look", () => host.querySelector('[data-testid="first-request"]') !== null)
+  const looks = () => engine.requests.filter((request) => request.startsWith("GET /v2/oauth/connections")).length
+  await until("one look", () => looks() > 0)
+  seen = "hidden"
+  const before = looks()
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 3400) }) })
+  assert.equal(looks(), before)
+  seen = "visible"
+  await until("it asks again", () => looks() > before, 200)
+})
+
 test("no Space, and Spaces that could not be read, are said; nothing can be created", async () => {
   const empty = await open({ start: "cursor", spaces: [] })
   await until("the reason", () => text(empty.host).includes("Create a Space first."))

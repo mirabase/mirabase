@@ -24,7 +24,7 @@ import { hasQueue, isAtTop } from "./activity/shared.tsx"
 import { ACTIVITY_STRINGS } from "./activity/strings.ts"
 import { usePasted, useRequests } from "./activity/use-requests.ts"
 import { usePeople, useWho } from "./activity/use-who.ts"
-import { logKeyIds, rowOfRef } from "./agents/sources.ts"
+import { LOG_KEYS_MAX, logKeyIds, rowOfRef } from "./agents/sources.ts"
 import { useAgentSources } from "./agents/use-agent-sources.ts"
 import "./activity/activity.css"
 
@@ -53,7 +53,9 @@ function Board({ page, filters }: { readonly page: PageProps; readonly filters: 
   const known = sources.state === "ready" ? sources.read.rows : NO_ROWS
   const row = agent === undefined ? undefined : rowOfRef(known, agent)
   // A key that no row has (deleted, or not this list's to show) can still have requests: the log is asked for its id.
-  const keyIds = useMemo(() => (agent === undefined ? undefined : row !== undefined ? logKeyIds(row) : agent.kind === "key" ? [agent.id] : []), [agent?.kind, agent?.id, row])
+  const allKeys = useMemo(() => (agent === undefined ? undefined : row !== undefined ? logKeyIds(row) : agent.kind === "key" ? [agent.id] : []), [agent?.kind, agent?.id, row])
+  // One read per key: of an agent with many keys the newest are read, and the list says so.
+  const keyIds = useMemo(() => allKeys?.slice(0, LOG_KEYS_MAX), [allKeys])
   const blocked = agent === undefined || row !== undefined || agent.kind === "key" ? undefined : sources.state === "failed" ? "failed" as const : sources.state === "ready" ? "missing" as const : undefined
   const settled = agent === undefined || sources.state !== "reading"
 
@@ -121,8 +123,8 @@ function Board({ page, filters }: { readonly page: PageProps; readonly filters: 
         <div className="x-split-main x-act-main">
           {view === "requests" && (
             <RequestList
-              filters={filters} openId={openId} requests={requests} shown={shown} pasted={pasted} sources={known} blocked={blocked} sourcesError={sources.state === "failed" ? sources.error : undefined}
-              retry={() => { if (pasted?.state === "failed") paste.again(); else void sources.reload() }} wordsOf={wordsOf} scope={scope} box={box}
+              filters={filters} openId={openId} keysCut={(allKeys?.length ?? 0) > LOG_KEYS_MAX} requests={requests} shown={shown} pasted={pasted} sources={known} blocked={blocked} sourcesError={sources.state === "failed" ? sources.error : undefined}
+              retry={() => { if (pasted?.state === "failed") paste.again(); else void sources.reload() }} wordsOf={wordsOf} self={session.principal_id} scope={scope} box={box}
             />
           )}
           {view === "changes" && <ChangesView {...page} q={filters.q} sources={known} people={people} />}

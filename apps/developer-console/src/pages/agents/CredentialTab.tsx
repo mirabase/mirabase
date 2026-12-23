@@ -23,6 +23,7 @@ import { ShownKey, TokenReveal } from "../KeyPanels.tsx"
 import { ScopeSummary } from "../KeyScope.tsx"
 import type { AccessBlockProps } from "./AccessBlock.tsx"
 import { newKeyHref } from "./address.ts"
+import { KeyWarning } from "./connect-parts.tsx"
 import { AGENTS_STRINGS } from "./strings.ts"
 
 type Doing = { readonly what: "show" | "rotate"; readonly keyId: string }
@@ -98,8 +99,12 @@ function Keys(p: AccessBlockProps) {
   const ended = row.keys.filter((key) => !isLive(key))
   const asked: Doing | undefined = local ?? (row.kind === "key" && (ref?.do === "show" || ref?.do === "rotate") ? { what: ref.do, keyId: row.id } : undefined)
   const doing = secret === undefined && row.may.reissue ? asked : undefined
-  useMayLeave(() => secret !== undefined)
-  useUnsavedWork(secret !== undefined, s("secret.leave"))
+  // From the moment a key is rotated the old one is on its way out, and the answer is the only time the new one is shown.
+  const rotating = useRef(false)
+  const [waiting, setWaiting] = useState(false)
+  const rotate = (on: boolean) => { rotating.current = on; setWaiting(on) }
+  useMayLeave(() => rotating.current || secret !== undefined)
+  useUnsavedWork(waiting || secret !== undefined)
 
   // The list is read again only once the new secret was put away: the rotated key's row may be gone by then, and this
   // component with it. Leaving in another way reads it too.
@@ -121,12 +126,19 @@ function Keys(p: AccessBlockProps) {
   }
   const go = async ({ what, keyId }: Doing) => {
     setFailed(undefined)
+    if (what === "rotate") rotate(true)
     try {
       const issued = await (what === "show" ? api.revealKey(keyId) : api.rotateKey(keyId))
+      // Left all the same: nobody sees the new key, but the list must not go on with the old one.
+      if (!here.current) { if (what === "rotate") void changed.current(); return }
+      // Before `answered`: its own step is not a way out.
+      rotate(false)
       setSecret({ kind: what, issued })
       answered()
       if (what === "rotate") stale.current = true
     } catch (error) {
+      if (!here.current) return
+      rotate(false)
       setFailed({ keyId, text: couldNot(t(what === "show" ? "verb.showKey" : "verb.rotateKey"), error, t, language) })
       answered()
     }
@@ -144,6 +156,7 @@ function Keys(p: AccessBlockProps) {
   const start = (what: Doing["what"], key: AccessKey) => { setFailed(undefined); setLocal({ what, keyId: key.id }) }
   return (
     <>
+      {(waiting || secret !== undefined) && <KeyWarning />}
       {secret?.kind === "show" && <div className="x-agt-secret"><ShownKey shown={secret.issued} onHide={hide} /></div>}
       {secret?.kind === "rotate" && (
         <div className="x-agt-secret">

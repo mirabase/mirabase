@@ -107,7 +107,7 @@ function Workspace({ space, ...props }: PageProps & { readonly space: Space }) {
   const stored = traces.length > 0 && run === undefined && !running && failure === undefined && !stopped
 
   const show = (next: TabRun | undefined) => { latest.current = next; setRun(next) }
-  const halt = () => { stop.current?.(); stop.current = undefined; stopAnswer.current?.(); stopAnswer.current = undefined; setSince(undefined) }
+  const halt = () => { stop.current?.(); stop.current = undefined; stopAnswer.current?.(); stopAnswer.current = undefined; setSince(undefined); setAnswering((now) => (now?.state.state === "running" ? undefined : now)) }
   useEffect(() => () => { clearTimeout(timer.current); stop.current?.(); stopAnswer.current?.() }, [])
 
   // ---- the form and the address ----
@@ -366,7 +366,7 @@ function Workspace({ space, ...props }: PageProps & { readonly space: Space }) {
         {run?.budgets !== undefined && (!nothing || run.budgets.length > 1) && (
           <div className="x-ctx-body">
             <ItemList
-              runs={run.budgets} spaceId={run.spaceId} marked={marked} opens={phone} onMark={(id) => { setMarked(id); setPane("prompt") }} onOpen={(id) => { setMarked(id); setOpened(id) }}
+              runs={run.budgets} spaceId={run.spaceId} marked={marked} opens={phone} onFocusRow={setMarked} onMark={(id) => { setMarked(id); setPane("prompt") }} onOpen={(id) => { setMarked(id); setOpened(id) }}
               onRetry={running || !sameKey ? undefined : (budget) => { setSince(Date.now()); void budgets(run, [budget], heldKey(), true) }}
             />
             {main !== undefined && (

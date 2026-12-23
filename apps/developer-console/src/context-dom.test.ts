@@ -1,6 +1,7 @@
 import { click, control, has, json, key, menuItem, PAGE_PROPS, pause, SPACE, startKit, text, type, until, view, type EngineOptions, type Kit, type Language } from "./pages/files/test-kit.ts"
 
 import assert from "node:assert/strict"
+import { act } from "react"
 import { after, before, beforeEach, test } from "node:test"
 
 import { packOf } from "./pages/context/test-pack.ts"
@@ -257,6 +258,78 @@ test("Stop before the result says so; the page takes no late response", async ()
   release?.()
   await until("the words", () => text().includes("Stopped. Nothing was received."))
   await pause(30)
+  assert.equal(rows().length, 0)
+})
+
+test("Stop is a button of its own: Run is not the same element with another type", async () => {
+  const waits: (() => void)[] = []
+  const { open, sent } = setup({ routes: { [CONTEXT]: () => new Promise<Response>((resolve) => { waits.push(() => { resolve(json(packOf())) }) }) as unknown as Response } })
+  await open()
+  await type(field(), "price")
+  const run = control("Run")
+  await click(run)
+  await until("Stop", () => has("Stop"))
+  const stop = control("Stop")
+  assert.notEqual(stop as unknown, run as unknown)
+  let kept: Event | undefined
+  document.addEventListener("click", (event) => { kept = event as unknown as Event }, { once: true })
+  await click(stop)
+  assert.equal(stop.isConnected, false, "a browser that reads the type of the clicked button finds no submit button")
+  assert.equal(kept?.defaultPrevented, true)
+  assert.equal(has("Run"), true)
+  for (const go of waits) go()
+  await pause(30)
+  assert.deepEqual(sent(), [CONTEXT], "one request, not two")
+})
+
+test("Get answer stays where it is when it takes the focus from a row", async () => {
+  const { open } = setup({ routes: { "POST /v2/retrieval/answer": () => json({ status: "answered", answer: "900 a month [c1].", citations: [] }) } })
+  await open()
+  await ask("price")
+  await until("the rows", () => rows().length === 4)
+  await click(control("Answer"))
+  await act(async () => { (rows()[1] as HTMLElement).focus() })
+  assert.equal(has("Get answer (1 request)"), true, "a row that takes the focus changes no tab")
+  await click(control("Get answer (1 request)"))
+  await until("the answer", () => text().includes("900 a month"))
+})
+
+test("Stop ends an answer that is being written", async () => {
+  const { open } = setup({ routes: { "POST /v2/retrieval/answer": () => new Promise<Response>(() => undefined) as unknown as Response } })
+  await open()
+  await ask("price")
+  await until("the rows", () => rows().length === 4)
+  await click(control("Answer"))
+  await click(control("Get answer (1 request)"))
+  await until("the wait", () => text().includes("Writing the answer…"))
+  const stop = [...document.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Stop")
+  assert.ok(stop)
+  await click(stop as unknown as HTMLElement)
+  assert.equal(text().includes("Writing the answer…"), false)
+  assert.equal(rows().length, 4)
+})
+
+test("/ goes to the question and marks its text", async () => {
+  const { open } = setup()
+  await open("/context?space=col_1&q=price")
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  await key(document.body, "/")
+  assert.equal(document.activeElement === (field() as unknown as Element), true)
+  assert.equal(field().value, "price")
+})
+
+test("another account finds no run and no held key of the one before it", async () => {
+  const store = await kit.load<typeof import("./space-store.ts")>("/src/space-store.ts")
+  await kit.load("/src/pages/context/RunAsKey.tsx")
+  const { open } = setup()
+  await open()
+  await ask("price")
+  await until("the rows", () => rows().length === 4)
+  kit.unmount()
+  playground.holdPlaygroundKey("mb_live_abcdefghijkl")
+  store.resetSpaceStore()
+  assert.equal(playground.playgroundKey(), undefined)
+  await open("/context?space=col_1")
   assert.equal(rows().length, 0)
 })
 

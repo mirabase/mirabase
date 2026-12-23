@@ -477,7 +477,8 @@ test("the frame's strings: three languages with the same keys, and rail labels o
       assert.ok(strings.labelWidth(s(fixed)) <= strings.BRIEF_MAX, `${language} ${fixed}: “${s(fixed)}”`)
     }
   }
-  assert.equal(strings.briefLabel("Knowledge", "Know."), "Knowledge", "a label that fits is not shortened")
+  assert.equal(strings.briefLabel("Archivos", "Arch."), "Archivos", "a label that fits is not shortened")
+  assert.equal(strings.briefLabel("Actividad", "Activ."), "Activ.", "nine characters touch the frame around the page in view")
   assert.equal(strings.briefLabel("Connected agents", "Agents"), "Agents")
   assert.equal(strings.labelWidth("上下文"), 6)
 })

@@ -67,7 +67,8 @@ after(async () => {
 // ---- The engine: what it holds, and every call it was asked ----
 const NOW = new Date()
 const ago = (minutes: number): string => new Date(NOW.getTime() - minutes * 60_000).toISOString()
-const inDays = (days: number): string => new Date(NOW.getTime() + days * 86_400_000 + 3_600_000).toISOString()
+/** Midday of a later day: Home counts calendar days, so the hour of the run must not matter. */
+const inDays = (days: number): string => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() + days, 12).toISOString()
 
 type World = {
   entries: Record<string, unknown>[]

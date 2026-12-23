@@ -16,6 +16,7 @@ import { ConfirmFoot } from "../../x/ConfirmFoot.tsx"
 import { reasonOfError } from "../../x/errors.ts"
 import { FilterBar } from "../../x/FilterBar.tsx"
 import { FilterPicker, type PickGroup } from "../../x/FilterPicker.tsx"
+import { cutKeys } from "../../x/key-text.ts"
 import { List, type Column } from "../../x/List.tsx"
 import { hrefOf, onLinkClick, useAddress, withFilters } from "../../x/open.ts"
 import { offerVerbs, useVerbContext, useVerbs, verbSetOf, type VerbScope } from "../../x/registry.ts"
@@ -168,7 +169,7 @@ export function AgentList(p: AgentListProps) {
       : (
         <FilterBar
           field={{
-            value: filters.q, label: s("filter"), onChange: (value) => { set({ q: value === "" ? undefined : value }, { replace: true }) },
+            value: filters.q, label: s("filter"), onChange: (value) => { set({ q: value === "" ? undefined : cutKeys(value) }, { replace: true }) },
             found: filters.q === "" || read === undefined ? undefined : s("found", { n: kept.length }),
           }}
           left={groups.length === 0 ? undefined : (

@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { ApiError, type McpConnection } from "./api.ts"
-import { FIRST_WITHIN_MS, lookForSignIn, watchFirstRequest, type Seen, type WaitState } from "./pages/agents/first-request.ts"
+import { FIRST_WITHIN_MS, lookForSignIn, SLOW_AFTER_MS, SLOW_INTERVAL_MS, STOP_AFTER_MS, watchFirstRequest, type Seen, type WaitState } from "./pages/agents/first-request.ts"
 
 /** A clock and a timer that only run when the test says so. */
 function bench(looks: readonly (() => Promise<Seen>)[]) {
@@ -79,4 +79,30 @@ test("a sign-in counts when this person made it after the wait began", async () 
   assert.equal(await look(), undefined)
   assert.deepEqual(await look(), { what: { connectionId: "new" }, at: undefined })
   assert.deepEqual(await look(), { what: { connectionId: "new" }, at: "2026-12-23T10:44:00Z" })
+})
+
+test("the wait asks less after two minutes and stops after ten; hidden time does not count", async () => {
+  let time = 0
+  let asked = 0
+  let hidden = false
+  let next: (() => void) | undefined
+  let delay = 0
+  const states: WaitState[] = []
+  const paces: number[] = []
+  watchFirstRequest({
+    look: async () => { asked += 1; return undefined }, onState: (state) => { states.push(state) }, onPace: (ms) => { paces.push(ms) },
+    hidden: () => hidden, now: () => time, timers: { set: (run, ms) => { next = run; delay = ms; return 1 }, clear: () => undefined },
+  })
+  const turn = async () => { const run = next; next = undefined; time += delay; run?.(); for (let i = 0; i < 5; i += 1) await Promise.resolve() }
+  await turn()
+  hidden = true
+  const before = asked
+  for (let i = 0; i < 400; i += 1) await turn()
+  assert.equal(asked, before, "a hidden tab asks nothing")
+  assert.equal(next !== undefined, true, "and still waits")
+  hidden = false
+  for (let i = 0; i < 400 && next !== undefined; i += 1) await turn()
+  assert.deepEqual(paces, [3000, SLOW_INTERVAL_MS])
+  assert.equal(states.at(-1)?.state, "paused")
+  assert.ok(asked <= SLOW_AFTER_MS / 3000 + STOP_AFTER_MS / SLOW_INTERVAL_MS, `${String(asked)} requests`)
 })

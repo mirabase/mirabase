@@ -20,7 +20,7 @@ import { RadioGroup } from "../../x/RadioGroup.tsx"
 import { phoneNow } from "../../x/use-phone.ts"
 import { newKeyInput } from "../KeyPanels.tsx"
 import { emptyScopeRow, scopeDraft, ScopeFields, scopeOfRows, ScopeSummary, type ScopeRow } from "../KeyScope.tsx"
-import { accessText, CreatedMeta, OpenDocs, Secret } from "./connect-parts.tsx"
+import { accessText, CopiedContext, CreatedMeta, KeyWarning, OpenDocs, Secret, useKeyShownOnce } from "./connect-parts.tsx"
 import { CONNECT_STRINGS } from "./connect.strings.ts"
 import type { NewKeyProps } from "./contract.ts"
 import { FirstCall } from "./FirstCall.tsx"
@@ -113,27 +113,31 @@ function Created({ api, session, spaceId, onClose, onOpenAgent, issued, box }: N
   const reached = issued.allowed_space_ids
   const first = reached === undefined ? spaceId ?? spaces?.find((space) => space.is_default)?.id ?? spaces?.[0]?.id
     : spaceId !== undefined && reached.includes(spaceId) ? spaceId : reached[0]
+  const key = useKeyShownOnce({ token: issued.token, again: issued.revealable, making: false })
   return (
-    <Inspector
-      icon="key" title={s("newKey.title")} crumb={issued.name}
-      meta={<CreatedMeta access={accessText(s, issued.capabilities, reached, spaces)} expires={issued.expires_at === undefined ? s("expires.never") : s("expires", { date: formatDate(issued.expires_at, language) })} />}
-      foot={<div className="x-con-foot"><button type="button" className="x-button" onClick={onClose}>{t("common.done")}</button><OpenDocs path="/quickstart" /></div>}
-    >
-      {box(
-        <>
-          <Secret token={issued.token} again={issued.revealable === true} />
-          {isAwaitingApproval(session) && <p className="x-con-note">{t("approval.pending")}</p>}
-          {issued.token !== undefined && (
-            <FirstCall
-              api={api} apiUrl={api.baseUrl} spaceId={first} keyId={issued.id} token={issued.token} onOpenAgent={onOpenAgent}
-              canRead={issued.capabilities.includes("knowledge:read")}
-              // A key with a labels scope may write only what carries its labels, which the first file does not.
-              canWrite={issued.capabilities.includes("knowledge:write") && issued.metadata_scope === undefined}
-            />
-          )}
-        </>,
-      )}
-    </Inspector>
+    <CopiedContext value={key.copied}>
+      <Inspector
+        icon="key" title={s("newKey.title")} crumb={issued.name}
+        meta={<CreatedMeta access={accessText(s, issued.capabilities, reached, spaces)} expires={issued.expires_at === undefined ? s("expires.never") : s("expires", { date: formatDate(issued.expires_at, language) })} />}
+        foot={<div className="x-con-foot"><button type="button" className="x-button" onClick={() => { key.release(issued.token); onClose() }}>{t("common.done")}</button><OpenDocs path="/quickstart" /></div>}
+      >
+        {box(
+          <>
+            <KeyWarning />
+            <Secret token={issued.token} again={issued.revealable === true} />
+            {isAwaitingApproval(session) && <p className="x-con-note">{t("approval.pending")}</p>}
+            {issued.token !== undefined && (
+              <FirstCall
+                api={api} apiUrl={api.baseUrl} spaceId={first} keyId={issued.id} token={issued.token} onOpenAgent={(what) => { key.release(issued.token); onOpenAgent(what) }}
+                canRead={issued.capabilities.includes("knowledge:read")}
+                // A key with a labels scope may write only what carries its labels, which the first file does not.
+                canWrite={issued.capabilities.includes("knowledge:write") && issued.metadata_scope === undefined}
+              />
+            )}
+          </>,
+        )}
+      </Inspector>
+    </CopiedContext>
   )
 }
 
@@ -180,7 +184,8 @@ function Fields({ api, session, spaceId, formId, busy, onBusy, base, revealOffer
     setStart((now) => ({ ...now, everySpace: next.everySpace, spaceIds: next.spaceIds, dropped: next.dropped }))
     put({ everySpace: next.everySpace, spaceIds: next.spaceIds })
   }, [spaces, base, spaceId, put])
-  useMayLeave(() => !sent.current && (scoped || changed(draft, start)))
+  // Once it is sent, a key that arrives after the panel is gone would be seen by nobody.
+  useMayLeave(() => !sent.current && (busy || scoped || changed(draft, start)))
   // Opened by a button: the form is next. Opened by its address: the page keeps the focus.
   useEffect(() => {
     if (document.activeElement !== null && document.activeElement !== document.body && !phoneNow()) nameField.current?.focus()

@@ -90,6 +90,11 @@
 .x-filterbar-left > * { flex: none; }
 .x-filterbar-right { display: flex; flex: none; align-items: center; gap: 12px; }
 .x-filterbar-right:empty { display: none; }
+/* Beside an open inspector the bar is narrow: what does not fit goes to a second line, never out of sight. */
+@media (min-width: 768px) {
+  .x-filterbar:has(> .x-filterbar-left) { height: auto; min-height: 40px; }
+  .x-filterbar-left { flex-wrap: wrap; height: auto; padding: 5px 0; overflow: visible; }
+}
 .x-field { position: relative; display: inline-flex; align-items: center; gap: 8px; }
 .x-field > .x-icon { position: absolute; left: 8px; color: var(--muted); pointer-events: none; }
 .x-field > .x-kbd { position: absolute; left: 176px; pointer-events: none; }

@@ -29,7 +29,7 @@ import { Inspector } from "../../x/Inspector.tsx"
 import { useAddress } from "../../x/open.ts"
 import { RadioGroup } from "../../x/RadioGroup.tsx"
 import { connectPatch, type ConnectStart } from "./address.ts"
-import { accessText, CreatedMeta, NamedCode, OpenDocs, Secret, Step, WaitForKey, WaitForSignIn } from "./connect-parts.tsx"
+import { accessText, CopiedContext, CreatedMeta, KeyWarning, NamedCode, OpenDocs, Secret, Step, useKeyShownOnce, WaitForKey, WaitForSignIn } from "./connect-parts.tsx"
 import { CONNECT_STRINGS } from "./connect.strings.ts"
 import type { ConnectPanelOptions, ConnectPanelProps } from "./contract.ts"
 import { FirstCall } from "./FirstCall.tsx"
@@ -47,6 +47,8 @@ type Made = {
   readonly capabilities: readonly Capability[]; readonly spaceId: string; readonly expiresAt?: string | undefined
   /** It acts as the signed-in person, not as an agent of its own. */
   readonly personal: boolean
+  /** An Owner or Admin can show it again. Only `createKey` says so; without a word it is shown once. */
+  readonly revealable: boolean
 }
 
 /** A step that spells out the entry of the code box is left out where the box is drawn. */
@@ -89,6 +91,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
   const withKey = chosen === "key"
   const shown = made?.start === start ? made : undefined
   const awaiting = isAwaitingApproval(session)
+  const kept = useKeyShownOnce({ token: shown?.token, again: shown?.revealable, making: busy })
 
   // The names in use, so the new key gets a free one: read when a key is first in question, by a person who may.
   useEffect(() => {
@@ -117,18 +120,18 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
       if (start === "code") {
         const capabilities = access === "read" ? ACCESS_CAPABILITIES.read : QUICKSTART_CAPABILITIES
         const issued = await api.createKey({ actor_id: session.principal_id, name, grant_capabilities: capabilities, allowed_space_ids: [space.id], expires_at: until })
-        key = { start, name: issued.name, token: issued.token, keyId: issued.id, capabilities, spaceId: space.id, expiresAt: issued.expires_at ?? until, personal: true }
+        key = { start, name: issued.name, token: issued.token, keyId: issued.id, capabilities, spaceId: space.id, expiresAt: issued.expires_at ?? until, personal: true, revealable: issued.revealable === true }
       } else {
         const request = { name, space_ids: [space.id], role }
         const issued = await (issue?.(request) ?? issueAgentKey(api, { principalId: session.principal_id, request, expiresInDays: QUICKSTART_KEY_DAYS, now }))
         // Only a key of the person carries the 90 days; an agent's own key is made without a date.
-        key = { start, name: issued.name, token: issued.token, keyId: issued.keyId, capabilities: ROLE_CAPABILITIES[role], spaceId: space.id, personal: issued.personal, ...(issue === undefined && issued.personal ? { expiresAt: until } : {}) }
+        key = { start, name: issued.name, token: issued.token, keyId: issued.keyId, capabilities: ROLE_CAPABILITIES[role], spaceId: space.id, personal: issued.personal, revealable: false, ...(issue === undefined && issued.personal ? { expiresAt: until } : {}) }
         setTaken((all) => [...all, issued.name])
       }
       setMade(key)
       onIssued()
       const text = copy(key)
-      if (text !== undefined) void copyText(text, "text", { notify, language })
+      if (text !== undefined && await copyText(text, "text", { notify, language })) kept.release(key.token)
     } catch (caught) {
       if (caught instanceof AgentKeysUnavailable) {
         setNoReview(true)
@@ -144,56 +147,61 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
   const keyUrl = (item: ConnectClient): string => (item.id === "claude" ? agentAddress(apiUrl, item, "key") : mcpUrl(apiUrl, tools))
 
   const panel = (children: ReactNode) => <section className="x-con-panel" aria-label={s("title")} data-start={start} data-method={chosen}>{children}</section>
-  const again = () => { setMade(undefined); setLevel(undefined); setMethod(undefined); set(connectPatch("1"), { replace: true }) }
+  const again = () => { kept.release(shown?.token); setMade(undefined); setLevel(undefined); setMethod(undefined); set(connectPatch("1"), { replace: true }) }
 
   if (shown !== undefined) {
+    // A request made with the key was seen: it is in use.
+    const openAgent: typeof onOpenAgent = (what) => { kept.release(shown.token); onOpenAgent(what) }
     const setup = client === undefined || shown.token === undefined ? undefined : agentSetup(client.id, { url: keyUrl(client), token: shown.token, name: shown.name })
     const prompt = client === undefined || PROMPT_CLIENTS.has(client.id) ? promptWith(shown) : undefined
     return (
-      <Inspector
-        icon="agent" title={s("title")}
-        meta={<CreatedMeta access={accessText(s, shown.capabilities, [shown.spaceId], spaces)} expires={shown.expiresAt === undefined ? undefined : s("expires", { date: formatDate(shown.expiresAt, language) })} />}
-        foot={(
-          <div className="x-con-foot">
-            <button type="button" className="x-button" onClick={onClose}>{t("common.done")}</button>
-            <button type="button" className="x-button" onClick={again}>{s("another")}</button>
-          </div>
-        )}
-      >
-        {panel(
-          <>
-            <Secret token={shown.token} />
-            <p className="x-con-text">{s("keyName", { name: shown.name })}{shown.personal && start !== "code" && ` ${t("connectAgent.personal")}`}</p>
-            {awaiting && <p className="x-con-note">{t("approval.pending")}</p>}
-            {shown.token !== undefined && start === "code" && (
-              <FirstCall
-                api={api} apiUrl={apiUrl} spaceId={shown.spaceId} keyId={shown.keyId} token={shown.token} onOpenAgent={onOpenAgent}
-                canWrite={shown.capabilities.includes("knowledge:write")}
-              />
-            )}
-            {shown.token !== undefined && start !== "code" && (
-              <>
-                {client !== undefined && (
-                  <Step n={1} title={setup?.kind === "command" ? s("step.run") : s("step.setup", { name: localText(client.name, language) })}>
-                    <Steps steps={client.keySteps?.(keyUrl(client)) ?? []} />
-                    {setup === undefined
-                      ? <NamedCode label={s("address")} code={keyUrl(client)} />
-                      : <Setup client={client} url={keyUrl(client)} setup={setup} />}
-                    {client.id !== "claude" && <Tools value={tools} choices={mcpToolChoices(features)} onChange={setTools} />}
-                    <Requirements client={client} />
-                  </Step>
-                )}
-                {prompt !== undefined && (
-                  <PromptBox lead={s(client === undefined ? "prompt.lead" : "prompt.withKey")}>
-                    <button type="button" className="x-button" onClick={() => { void copyText(prompt, "text", { notify, language }) }}>{s("prompt.copy")}</button>
-                  </PromptBox>
-                )}
-                <Step n={client === undefined ? 1 : 2} title={s("step.first")}><WaitForKey api={api} keyId={shown.keyId} onOpenAgent={onOpenAgent} /></Step>
-              </>
-            )}
-          </>,
-        )}
-      </Inspector>
+      <CopiedContext value={kept.copied}>
+        <Inspector
+          icon="agent" title={s("title")}
+          meta={<CreatedMeta access={accessText(s, shown.capabilities, [shown.spaceId], spaces)} expires={shown.expiresAt === undefined ? undefined : s("expires", { date: formatDate(shown.expiresAt, language) })} />}
+          foot={(
+            <div className="x-con-foot">
+              <button type="button" className="x-button" onClick={() => { kept.release(shown.token); onClose() }}>{t("common.done")}</button>
+              <button type="button" className="x-button" onClick={again}>{s("another")}</button>
+            </div>
+          )}
+        >
+          {panel(
+            <>
+              <KeyWarning />
+              <Secret token={shown.token} again={shown.revealable} />
+              <p className="x-con-text">{s("keyName", { name: shown.name })}{shown.personal && start !== "code" && ` ${t("connectAgent.personal")}`}</p>
+              {awaiting && <p className="x-con-note">{t("approval.pending")}</p>}
+              {shown.token !== undefined && start === "code" && (
+                <FirstCall
+                  api={api} apiUrl={apiUrl} spaceId={shown.spaceId} keyId={shown.keyId} token={shown.token} onOpenAgent={openAgent}
+                  canWrite={shown.capabilities.includes("knowledge:write")}
+                />
+              )}
+              {shown.token !== undefined && start !== "code" && (
+                <>
+                  {client !== undefined && (
+                    <Step n={1} title={setup?.kind === "command" ? s("step.run") : s("step.setup", { name: localText(client.name, language) })}>
+                      <Steps steps={client.keySteps?.(keyUrl(client)) ?? []} />
+                      {setup === undefined
+                        ? <NamedCode label={s("address")} code={keyUrl(client)} />
+                        : <Setup client={client} url={keyUrl(client)} setup={setup} />}
+                      {client.id !== "claude" && <Tools value={tools} choices={mcpToolChoices(features)} onChange={setTools} />}
+                      <Requirements client={client} />
+                    </Step>
+                  )}
+                  {prompt !== undefined && (
+                    <PromptBox lead={s(client === undefined ? "prompt.lead" : "prompt.withKey")}>
+                      <button type="button" className="x-button" onClick={() => { void copyText(prompt, "text", { notify, language }).then((done) => { if (done) kept.copied(prompt) }) }}>{s("prompt.copy")}</button>
+                    </PromptBox>
+                  )}
+                  <Step n={client === undefined ? 1 : 2} title={s("step.first")}><WaitForKey api={api} keyId={shown.keyId} onOpenAgent={openAgent} /></Step>
+                </>
+              )}
+            </>,
+          )}
+        </Inspector>
+      </CopiedContext>
     )
   }
 

@@ -14,11 +14,8 @@ import { reasonOfError } from "../../x/errors.ts"
 import { onLinkClick } from "../../x/open.ts"
 import { activityHref, requestHref } from "../activity/address.ts"
 import { isWrite, mergeLogs, operationText, type AgentItem, type LogStream } from "./agents-view.ts"
-import { logKeyIds } from "./sources.ts"
+import { LOG_KEYS_MAX, logKeyIds } from "./sources.ts"
 import { AGENTS_STRINGS } from "./strings.ts"
-
-/** The log is read for this many of an agent's keys, the newest ones: each is a request of its own. */
-export const LOG_KEYS_MAX = 10
 
 type LogState = { readonly streams: readonly LogStream[]; readonly days: number } | undefined
 

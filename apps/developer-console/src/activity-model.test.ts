@@ -114,6 +114,12 @@ test("a failure is worded from its code, and a 429 says only what its code says"
   assert.equal(helpOf({ status: 429, error_code: "quota_exceeded" }), "quota")
   assert.equal(helpOf({ status: 429, error_code: "too_many_jobs" }), "jobs")
   assert.equal(helpOf({ status: 429, error_code: "something_new" }), "slow")
+  const said = (status: number, error_code: string) => [reasonOf({ status, error_code }), helpOf({ status, error_code })]
+  assert.deepEqual(said(403, "proposal_required"), [{ word: "needsReview" }, "review"], "a write that must be proposed is no lack of access")
+  assert.deepEqual(said(503, "answer_not_configured"), [{ word: "noModel" }, "noModel"])
+  assert.deepEqual(said(503, "embedding_not_configured"), [{ word: "noModel" }, "noModel"])
+  assert.deepEqual(said(502, "model_failed"), [{ word: "modelFailed" }, "model"])
+  for (const code of ["service_unavailable", "table_unavailable", "object_store_unavailable", "original_unavailable"]) assert.deepEqual(reasonOf({ status: 503, error_code: code }), { word: "unavailable" })
   assert.equal(helpOf({ status: 503 }), "server")
 })
 

@@ -72,8 +72,10 @@ function Received({ api, trace, spaceId }: { readonly api: Api; readonly trace: 
     for (const citation of trace.citations) if (citation.source !== "memory") counts.set(citation.entry_id, (counts.get(citation.entry_id) ?? 0) + 1)
     return [...counts]
   }, [trace])
-  // The memory view is not among the citations: the server's own count of what it picked covers both.
-  const memories = trace.summary.sources?.find((source) => source.source === "memory")?.picked ?? trace.citations.filter((citation) => citation.source === "memory").length
+  // The standing memories at the head of the text are neither among the citations nor in `picked`; only their tokens
+  // are, in `used`. So the count here can be lower than the page showed when the request was made.
+  const memory = trace.summary.sources?.find((source) => source.source === "memory")
+  const memories = memory?.picked ?? trace.citations.filter((citation) => citation.source === "memory").length
   const shown = all ? files : files.slice(0, FILES_SHOWN)
   const names = useNames(api, shown.map(([id]) => id))
   return (
@@ -96,6 +98,7 @@ function Received({ api, trace, spaceId }: { readonly api: Api; readonly trace: 
       )}
       {shown.length < files.length && <button type="button" className="x-link" onClick={() => { setAll(true) }}>{s("stored.more", { n: num(files.length - shown.length, language) })}</button>}
       {memories > 0 && <p className="x-muted">{s("stored.memories", { n: num(memories, language) })}</p>}
+      {(memory?.used ?? 0) > 0 && <p className="x-muted">{s("stored.standing")}</p>}
     </section>
   )
 }
