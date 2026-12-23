@@ -180,8 +180,14 @@ Template for each release. Keep the headings in this order and leave out the emp
   PostgreSQL 17 image. The Compose files and the Helm chart download the embedding model with curl 8.24.0, and the chart
   uses the same llama.cpp image as `compose.quickstart.yml` again.
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
-  the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
-  version on Docker Hub.
+  the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.8 too, which
+  Docker Hub serves at the same digests as ghcr.io.
+- `scripts/self-host.sh doctor --starter`: when several starters run and none is named, it lists them and asks for
+  `-p NAME`, as `agent` and `console` do. Before, it checked the default project, whose key another starter on the port
+  refuses with 401.
+- Documentation: a member with `write_mode: proposal` creates new files directly, over REST and on both MCP addresses;
+  only changes to existing files of others wait for a reviewer. The README and SDK pages say where to see which
+  functions on `main` are not released yet, and that memories update once a language model is connected.
 - Console: every page of an empty Space (Knowledge, Memory, Context, Tasks, Request logs) names the same next step, "Add
   content", which opens the block on the Overview. Files has its upload bar.
 - Console: the connect flow with every client is no longer on the Overview of an empty Space, which offers the one-prompt
@@ -193,6 +199,19 @@ Template for each release. Keep the headings in this order and leave out the emp
   row of its own under the description.
 - API document: `packs` on the billing price sheet is no longer deprecated. It lists the one-time top-ups on sale, and
   is empty on a deployment that sells none.
+- SDKs (TypeScript, Python, Go): the timeout and the number of retries given to one `files.write` (`Files.Write` and
+  `Files.Upload` in Go) now apply to every request of the upload of a file over 16 MiB: the parts, the completion and
+  the cancellation after a failure. Before, only the request that opens the upload used them. The SDKs send four parts of
+  16 MiB at a time, so on a slow connection a short timeout now has to leave time for all four, and for the completion,
+  in which the service reads the whole file. A call with a short timeout or without retries can fail where it succeeded
+  before.
+- TypeScript and Python SDKs: the `onResponse` / `on_response` of one `files.write` is now also called for the service's
+  other answers during the upload of a file over 16 MiB. In Python, the client's `on_response` is no longer called for
+  the object store's answers to the parts, as in TypeScript.
+- SDKs and CLI: after a `Retry-After`, a retried request now waits a random moment longer than the service asked, so
+  clients that were refused together do not all come back in the same moment. Waiting for processing (`wait`, `waitAll`,
+  `wait_all`) still polls after exactly `Retry-After`. In the CLI, the change feed and `git save` now wait out
+  `Retry-After` as well. `git save` returns the error if the service asks for more than 60 s.
 
 ### Fixed
 
@@ -206,6 +225,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Such a failure now has a code of its own, `embedding_unavailable` or `indexing_interrupted`, instead of `job_failed`,
   with a message that says what to do. The console shows the reason next to its Reprocess button.
 - The documentation said a file over 64 KiB is found by its first 64 KiB before it is indexed. It is not found until then.
+- On `fast`, a context or answer request with several questions can now find answers that passages about another
+  question crowded out, and answers to questions that the first search does not reach in a long task: it reads about
+  33 Chinese characters, or 64 different English words. A question without a match gets a short lookup, at most three
+  per request, and the pack can make room for what it finds within the same token budget and without a model
+  ([worked example](docs/context-pool.md)).
+- A context request with several questions could lose text from a passage it delivers. To make room for another question,
+  the compiler dropped single chunks, even one joined to a passage it kept. It now drops whole passages, on every tier.
 - Version lists say which versions are only proposed changes. The Space's owner and the agent that proposed the change
   see such a version in the list, and it looked like the file's newest version, even after a reviewer had rejected it. It
   now carries `proposal` (`id`, and `status`: `open`, `approved`, `rejected` or `withdrawn`) in the versions endpoints of
@@ -255,6 +281,16 @@ Template for each release. Keep the headings in this order and leave out the emp
   removes that line from an earlier entry and keeps your other settings in it. `install --host deepseek-harness` takes
   a key instead of skipping the client. The steps for Cursor, Claude and ChatGPT name their current pages, and the
   console's steps for every client that signs in say to tick Write, without which an agent can search but not save.
+- MCP installer and CLI (`mirabase connect`): Cursor's entry with an API key names `MIRABASE_AUTH`, a copy of
+  `MIRABASE_API_KEY`; the docs and the example use `AGENT_AUTH`, a copy of `AGENT_KEY`. Cursor's Agents Window on macOS
+  and Linux does not pass a variable to MCP servers when its name ends in `_KEY`, `_TOKEN` or `_SECRET`, so the server
+  answered `401`. Both tools print the line that sets the copy. To update an earlier entry, run either one again, set
+  `MIRABASE_AUTH`, and only then restart Cursor: without the variable, the server answers `401`. On Windows an earlier
+  entry keeps working as it is; run again there, the tools rename the variable too, so set `MIRABASE_AUTH` as a user
+  variable. A name that you give with `--key-env` is kept, with a warning. A `mirabase` entry in Cursor's file that does
+  not look like one from these tools, such as one that starts a command, is no longer replaced. The local console
+  (`mirabase web`) shows the tools' note above an entry to add by hand, and what the CLI would change in a Cursor entry
+  that is already there.
 - MCP installer: the comments above the next table in Codex's `config.toml` stay, and a `mirabase` table whose header
   has quotes or a comment is recognized. Before, those comments were deleted, and with such a header a second table of
   the same name was added, which is not valid TOML.
@@ -276,8 +312,17 @@ Template for each release. Keep the headings in this order and leave out the emp
   IPv4 forms (`134744072`, `127.1`) as the addresses they are.
 - CLI: `Retry-After` parsing trims whitespace, accepts fractional seconds (`1.5`) and HTTP-date values, ignores
   negative or malformed values, and saturates overflowing durations.
+- Engine: completing an upload again while the first request is still writing the file returns the first one's result as
+  soon as the file is stored. Until then it can answer a retryable 409 `space_busy`, 429 `rate_limited` or 503. Before, it
+  could answer `412 precondition_failed`, `429 quota_exceeded`, `409` or `500` although the file was stored, so a client
+  that repeated the request after a lost connection or a timeout could report a failed upload. A completion whose upload
+  was aborted meanwhile answers `409 upload_not_open`.
+- Engine: `/llms.txt` now says that completing a completed upload again returns the same version. It told agents to start
+  a new upload.
+- Python SDK: when a part of a large upload gets no answer, the error says why, for example that it timed out. It said
+  `Uploading a part failed with 0.`
 - CLI and Go SDK: a `Retry-After` above 60 s is no longer slept through by `pull` (the error is returned, as in the
-  SDKs) or by the upload queue (it tries again after 60 s); JSON reads wait out `Retry-After`; numeric loopback
+  SDKs) or by the upload queue (it tries again after 60 to 90 s); JSON reads wait out `Retry-After`; numeric loopback
   shorthand such as `http://127.1` is sent to `127.0.0.1`, which the cgo-free release builds can reach.
 - CLI: tree, directory and branch listings (sync, mount, `ls`, `pull`, `branch`, `git`) stop with
   `pagination_cursor_repeated` when the server repeats a `next_cursor`, instead of looping forever.
@@ -416,6 +461,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   An image built `FROM` the engine image therefore no longer finds Node's C headers, the `NODE_VERSION` and
   `YARN_VERSION` variables, or the `nodejs` command that the amd64 image had.
   Pull the new image to get this: no setting changes and no data is migrated for it.
+- The engine and all-in-one images carry `domutils` 4.1.2 (they carried 3.2.2 and 4.0.2), which fixes CVE-2026-145164,
+  CVE-2026-145165 and four advisories of moderate severity. The engine does not call the affected functions: it reads
+  pages with `linkedom`, which uses only the parser of `htmlparser2` and has its own DOM functions.
 - CLI: built with Go 1.27.5 (it was 1.27.3), which has the security fixes of Go 1.27.4 and 1.27.5. Four of them are in
   code that the CLI uses: two in the HTTP client, one in the local server of `mirabase web` and one in reading JSON.
   Building the CLI from source now needs Go 1.27.5.
