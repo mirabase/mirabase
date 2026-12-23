@@ -439,6 +439,14 @@ Template for each release. Keep the headings in this order and leave out the emp
   first"). It was the agent's own line, "I'll look it up first".
 - Console, on a phone: a memory cited by its own text and a long suggested question wrap instead of making the page wider
   than the screen, and the next step of an empty page is under its text, which had half a line beside it.
+- Framework integrations: an agent can read a file longer than 20,000 characters to its end. `mirabase_read_file`
+  stopped there with no way to go on, and an agent that wrote the text back replaced the whole file with its beginning
+  (the earlier version stayed in the history). The tool now takes `offset` and returns `next_offset`, and
+  `mirabase_write_file` replaces such a file only when the agent has read all of it or wrote it itself. For a file read
+  in parts, `etag` also says how much was shown; pass it to these tools as it is. In code that calls the SDK, use
+  `version_id`.
+- Framework integrations: `mirabase_write_file` saves `.json`, `.html` and `.csv` files with their own content type
+  instead of `text/plain`.
 
 ### Security
 
