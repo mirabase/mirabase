@@ -82,7 +82,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   `POST /search` or `/get-memory`, the episode list from `GET /episodes/{group_id}`), not only a Cypher dump of the
   graph. A facts file saved as `<group_id>.json` files its facts under that group (they name none), or `--owner
   <group_id>` does; message episodes become one conversation per group.
-- Dify plugin scaffold with credential validation, file search and cited answers. Search and Answer prompt for a Space ID when the key has no default Space ([guide](docs/integrations/dify.md)).
+- Dify plugin, on the [Dify Marketplace](https://marketplace.dify.ai/plugin/mirabase/mirabase) as version 0.1.0, with credential validation, file search and cited answers. Search and Answer prompt for a Space ID when the key has no default Space ([guide](docs/integrations/dify.md)).
 - Docs: a guide for Strands Agents: connect over MCP with Strands' own client, cite file versions, and have a reviewer approve the agent's changes to files it did not create ([guide](docs/integrations/strands.md)).
 - TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `FileWriteParams.Message` and `BaseVersionID` are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` (only when set), as in TypeScript and Python, and `FileWrite` has the reply's `BaseVersionID` and `StaleBase`. A file over `MaxPutBytes` with either one is refused with `upload_unsupported_option` before anything is sent, by `Files.Write` and `Files.Upload`, because the multipart completion cannot carry them.
@@ -168,6 +168,24 @@ Template for each release. Keep the headings in this order and leave out the emp
   not show, are no longer part of the text. Existing files keep their old text until their content changes or they are
   reprocessed with `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- Parser version 5 → 6 (`PARSER_VERSION` in `@mirabase/document-parsing`), for PDF and e-mail files. PDFs are read with
+  unpdf 3 (PDF.js 6.5): a glyph that carries its own combining mark, as in Thai, Hindi and Latin text with decomposed
+  accents, no longer puts a space or a line break inside the word. A PDF in which the data of a page is damaged was
+  refused; it is now stored with the text up to the damage, and the downgrade list names the page only when almost no
+  text of it is left. In a malformed PDF whose Chinese, Japanese or Korean font has a predefined encoding and no font
+  descriptor, the text in that font is left out, its Latin letters and digits included, as it already was when the font
+  has a descriptor; before, the Chinese, Japanese and Korean characters came out as wrong letters. E-mail is read with
+  postal-mime 4: recipients keep their order, the first of two `Subject` lines counts, an HTML body that names its
+  charset in a `<meta>` tag is read with it, a header line wrapped without indentation is kept as part of its field, a
+  multipart message without a boundary is read, and so is a message saved as UTF-16. Of a text in the charsets
+  iso-2022-kr, iso-2022-cn and hz-gb-2312, which postal-mime 4 does not decode, only the ASCII characters are readable,
+  and the downgrade list says so. A forwarded message encoded as base64 or quoted-printable is listed as an attachment
+  instead of being quoted in the text, so search no longer finds the text inside it. So is a message forwarded more
+  than 100 times over, or more than 10 times in an e-mail of about 30 MB. For e-mail text that names no charset and is
+  not UTF-8: a base64 or quoted-printable part is read as windows-1252, and when no known encoding fits an unencoded
+  message, it is still read as UTF-8 and the Entry's downgrade list now says so. Existing files keep their old text
+  until their content changes or they are reprocessed with `POST /v2/entries/{entry_id}/reprocess`, which can make
+  model calls (see [Upgrading](docs/self-hosting.md#upgrading)).
 - `mirabase-openai-agents` accepts `openai-agents` up to 0.28 (it was below 0.26).
 - `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.
 - The starter demo without a chat model now prints a compact context pack for the edited launch plan, its citation and
@@ -223,6 +241,14 @@ Template for each release. Keep the headings in this order and leave out the emp
   stopped the whole sync, and an unreadable file was skipped without a word; now the rest is synced. `sync --once` and
   `drain` print `not synced <path>: <reason>` for what was left out and exit with 1. Starting `sync` for a folder that
   is gone, as with a disk that is not mounted, deleted every file on the branch; now it downloads them again.
+- All-in-one image: PostgreSQL is told to stop in time when the engine or the model server is slow or stuck. The stop
+  waited for both without a limit, so on an overloaded machine `docker stop` could reach its 10 seconds first (exit
+  code 137, and PostgreSQL crash recovery at the next start). The engine now gets its drain time plus 3 seconds, 5 in
+  this image, and the model server no longer comes before PostgreSQL. A stop while the embedding model is being loaded
+  for the first time no longer waits for that to finish. The smoke test stops a container whose engine is frozen.
+- Documentation: memory dreaming proposes merges and corrections only with its model-judged stage, which is off by
+  default, and never compares memories written with `POST /v2/memories`. The API and configuration pages, the
+  glossary and the AWS template said that dreaming itself proposes them.
 - A text file that was found right after the write no longer disappears from search when indexing it then fails for a
   reason outside the text: the embedding service did not answer, was over its limit or refused the deployment's request,
   the worker stopped (out of memory, for one), or the search index or file store did not answer. The latest version stays
