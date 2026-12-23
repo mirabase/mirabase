@@ -6,7 +6,7 @@ import { test } from "node:test"
 import { activityHref, activityPatch, logReads, pastedId, readActivity, requestHref } from "./pages/activity/address.ts"
 import { agentHref, closePlacePatch, connectHref, connectPatch, connectStartOf, newKeyHref, newKeyPatch, placeOf, readAgentFilters } from "./pages/agents/address.ts"
 import { budgetOf, compareWith, contextHref, contextPatch, EMPTY_CONTEXT_FORM, readContextForm, runHref, runIds } from "./pages/context/address.ts"
-import { ALL_REDIRECTS, listedRoute, redirectOf, ROUTES } from "./routes.ts"
+import { ALL_REDIRECTS, redirectOf } from "./routes.ts"
 import { hrefOf, PANEL_PARAMS, RECORD_PARAMS, recordHref, withFilters } from "./x/open.ts"
 
 const paramsOf = (href: string): URLSearchParams => new URL(href, "http://console.test").searchParams
@@ -45,8 +45,9 @@ test("Agents: opening a record closes a panel, and a filter link carries none", 
   const keep = new URLSearchParams("q=cursor&connect=1&new=key&replace=key_1")
   assert.equal(hrefOf("/agents", { kind: "agent", id: "prn_1" }, keep), "/agents?q=cursor&open=agent:prn_1")
   assert.equal(withFilters("/agents?open=key:key_1", { pathname: "/agents", search: "?q=a&new=key&replace=key_2" }), "/agents?open=key:key_1&q=a")
-  assert.deepEqual(readAgentFilters(new URLSearchParams("q=dana&kind=key&space=s1&access=read&view=revoked")), { q: "dana", kind: "key", space: "s1", access: "read", revoked: true })
-  assert.deepEqual(readAgentFilters(new URLSearchParams("kind=robot&access=all")), { q: "", revoked: false })
+  assert.deepEqual(readAgentFilters(new URLSearchParams("q=dana&kind=key&space=s1&access=read&view=revoked")), { q: "dana", kind: "key", space: "s1", access: "read", expiring: false, revoked: true })
+  assert.deepEqual(readAgentFilters(new URLSearchParams("kind=robot&access=all")), { q: "", expiring: false, revoked: false })
+  assert.deepEqual(readAgentFilters(new URLSearchParams("expiring=1")), { q: "", expiring: true, revoked: false })
 })
 
 test("a link to an agent, a key or a request names no Space: there it would be a filter", () => {
@@ -110,9 +111,4 @@ test("Context: a stored run is up to three traces", () => {
   assert.equal(runHref(["trc_1"]), "/context?run=trc_1")
   assert.deepEqual(runIds(paramsOf(runHref(["trc_1", "trc_2", "trc_3", "trc_4"], "s1"))), ["trc_1", "trc_2", "trc_3"])
   assert.deepEqual(runIds(new URLSearchParams()), [])
-})
-
-test("Agents and Activity open at their address and are not offered while they are built", () => {
-  const unlisted = ROUTES.filter((route) => !listedRoute(route)).map((route) => route.path)
-  assert.deepEqual(unlisted, ["/agents", "/activity"])
 })

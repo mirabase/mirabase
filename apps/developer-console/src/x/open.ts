@@ -102,7 +102,7 @@ export function hrefOf(route: string, ref: OpenRef, keep?: URLSearchParams): str
 /** The page a record of each kind is opened on (the palette, Continue, a link from another page). */
 export const KIND_ROUTES: Readonly<Record<OpenKind, string>> = {
   file: "/files", memory: "/memory", profile: "/memory", fact: "/knowledge", table: "/knowledge",
-  agent: placeHref("agents"), key: placeHref("agents.keys"), request: placeHref("activity"),
+  agent: placeHref("agents"), key: placeHref("agents"), request: placeHref("activity"),
   space: placeHref("settings.spaces"), person: placeHref("settings.team"),
 }
 

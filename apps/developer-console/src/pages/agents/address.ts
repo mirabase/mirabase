@@ -1,7 +1,7 @@
 /**
  * The address of the Agents page:
  *
- *   /agents?q=&kind=agent|key&space=<id>&access=write|review|read&view=revoked
+ *   /agents?q=&kind=agent|key&space=<id>&access=write|review|read&expiring=1&view=revoked
  *          &open=agent:<id>|key:<id>&tab=overview|requests|writes|credential
  *          &connect=1|code|<client>
  *          &new=key[&replace=<key id> | &from=key:<key id>]
@@ -75,6 +75,8 @@ export type AgentFilters = {
   readonly access?: "write" | "review" | "read"
   /** Only what no longer works; the list leaves it out otherwise. */
   readonly revoked: boolean
+  /** Only what ends within seven days (`expiresSoon`). */
+  readonly expiring: boolean
 }
 
 const oneOf = <T extends string>(list: readonly T[], value: string | null): T | undefined => list.find((item) => item === value)
@@ -84,7 +86,7 @@ export function readAgentFilters(params: URLSearchParams): AgentFilters {
   const access = oneOf(["write", "review", "read"], params.get("access"))
   const space = params.get("space") ?? ""
   return {
-    q: params.get("q") ?? "", revoked: params.get("view") === "revoked",
+    q: params.get("q") ?? "", revoked: params.get("view") === "revoked", expiring: params.get("expiring") === "1",
     ...(kind === undefined ? {} : { kind }), ...(access === undefined ? {} : { access }), ...(space === "" ? {} : { space }),
   }
 }
