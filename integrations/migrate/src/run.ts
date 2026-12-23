@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 
 import { SOURCE_LABELS } from "./labels.js";
-import { isObject, type Meta, messagesDigest, pathKey, type Plan, type PlanItem, renamedNote, separateFiles, SkipLog, type Skipped, type Source, unique } from "./plan.js";
+import { changedLater, digestOf, isObject, type Meta, messagesDigest, pathKey, type Plan, type PlanItem, renamedNote, separateFiles, SkipLog, type Skipped, type Source, unique } from "./plan.js";
 import { looksLikeCredential } from "./secrets.js";
 import { digestMark, type ItemState, type StateRecord } from "./state.js";
 
@@ -463,6 +463,53 @@ function setLedger(done: Set<string>, onWritten: ((key: string) => void) | undef
   };
 }
 
+/** True when `record` was written for this item as it is now, or for a conversation that has only grown since. */
+function wrote(record: StateRecord, item: PlanItem): boolean {
+  if (record.d === digestMark(item.digest)) return true;
+  return item.type === "conversation" && record.n !== undefined && record.n < item.messages.length && digestMark(messagesDigest(item.messages.slice(0, record.n))) === record.d;
+}
+
+/**
+ * Gives every item a key of its own. The source's ids can repeat from user to user, so items of different owners can
+ * share a key: one of them keeps it, and the others get one made from the key and their owner. Which one keeps it
+ * is read from the log, so a later run finds each user's own record. Records from before owners were kept do not say
+ * whose they are: their Space and then their content tell, and a record that nothing ties to one user is left alone,
+ * so no user's item is ever written over another's.
+ */
+function separateOwners(items: readonly PlanItem[], ledger: Ledger, options: Placement, spaceOf: (owner: string | undefined) => string): PlanItem[] {
+  // The batches of one conversation go together: they are added to one session.
+  const groups = new Map<string, Map<string, PlanItem>>();
+  const groupOf = (item: PlanItem) => (item.type === "conversation" ? `session\u0000${item.sessionId}` : item.key);
+  for (const item of items) {
+    const group = groups.get(groupOf(item)) ?? new Map<string, PlanItem>();
+    if (!group.has(item.owner ?? "")) group.set(item.owner ?? "", item);
+    groups.set(groupOf(item), group);
+  }
+  const ownKey = (item: PlanItem) => `${item.key}-${digestOf(item.owner ?? "").slice(0, 16)}`;
+  const recordAt = (item: PlanItem, key: string) => ledger.recordOf({ ...item, key, aliases: [] });
+  const holders = new Map<string, PlanItem | undefined>();
+  for (const [name, group] of groups) {
+    const open = [...group.values()].filter((item) => recordAt(item, ownKey(item)) === undefined);
+    const first = open[0];
+    if (first === undefined) continue;
+    const latest = open.reduce((kept, item) => (changedLater(item, kept) ? item : kept));
+    const record = recordAt(first, first.key);
+    if (record === undefined) holders.set(name, latest);
+    else if (record.o !== undefined) holders.set(name, open.find((item) => item.owner === record.o) ?? open.find((item) => item.owner === undefined && wrote(record, item)));
+    else {
+      const there = open.filter((item) => record.sp === undefined || record.sp === spaceOf(item.owner));
+      holders.set(name, record.d === undefined ? latest : there.length === 1 ? there[0] : there.find((item) => wrote(record, item)));
+    }
+  }
+  return items.map((item) => {
+    const holder = holders.get(groupOf(item));
+    if (holder !== undefined && holder.owner === item.owner) return item;
+    const own = { ...item, key: ownKey(item) };
+    // In one Space, two users' conversations with one session id would run into each other.
+    return own.type === "conversation" && options.spacePerOwner !== true ? { ...own, sessionId: `${own.sessionId}-${digestOf(own.owner ?? "").slice(0, 8)}` } : own;
+  });
+}
+
 function field(value: unknown, name: string): string | undefined {
   return isObject(value) && typeof value[name] === "string" ? (value[name] as string) : undefined;
 }
@@ -534,6 +581,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     t: item.type,
     sp: destination.id,
     ...(item.sourceId === undefined ? {} : { sid: item.sourceId }),
+    ...(item.owner === undefined ? {} : { o: item.owner }),
   });
 
   const writeMemory = async (item: PlanItem & { type: "memory" }, destination: Destination, record: StateRecord | undefined, correcting: boolean, idempotencyKey: string): Promise<void> => {
@@ -567,7 +615,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     }
   };
 
-  const items = plan.items;
+  const items = separateOwners(plan.items, ledger, options, (owner) => destinationOf(owner).id);
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index] as PlanItem;
     if (options.signal?.aborted === true) {
@@ -655,8 +703,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
         let start: number | undefined;
         if (state === "changed") {
           const sent = record?.n;
-          const prefixMatches = sent !== undefined && sent < item.messages.length && digestMark(messagesDigest(item.messages.slice(0, sent))) === record?.d;
-          if (!prefixMatches) {
+          if (record === undefined || !wrote(record, item)) {
             counted = "left";
             leave("changed_conversation");
           } else {

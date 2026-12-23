@@ -121,6 +121,10 @@ log among the inputs is passed over. Run the same command again whenever the sou
 - **Rows without an id** are recognised by their content, so a reordered export writes nothing new.
 - **Two copies of one item** with different content (an older and a newer export passed together) count once: the
   copy the source changed last is kept, whatever order the files are named in.
+- **Rows of two users with one id** (each user's rows counted from 1, say) are different items, and each is written.
+  Versions up to 0.11.8 kept only one of them. Running the import again with the same log writes the missing ones and
+  passes over what is already there. If such a log is for one Space (`--space`) and both users' rows changed since, it
+  does not say whose the earlier one is: both are written new and the earlier one stays.
 
 The log is tied to the API and the placement it was written for. Importing the same export into another account,
 engine or Space with the same log is refused: use `--state <another file>`. A log written by version 0.11.7 is
