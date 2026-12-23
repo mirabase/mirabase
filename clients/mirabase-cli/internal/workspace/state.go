@@ -211,6 +211,17 @@ func loadPersisted(stateDir string) *persisted {
 	return p
 }
 
+// ResetBranchState forgets what the state directory holds about the previous branch when the directory moves to
+// another one. The numbers and hashes of the accepted writes stay: they tell sync which local files that branch has.
+func ResetBranchState(stateDir string) error {
+	p := loadPersisted(stateDir)
+	p.Cursor = ""
+	for k, rec := range p.Own {
+		p.Own[k] = &ownRecord{SHA: rec.SHA, Seq: rec.Seq, At: rec.At}
+	}
+	return savePersisted(stateDir, p)
+}
+
 func savePersisted(stateDir string, p *persisted) error {
 	b, err := json.Marshal(p)
 	if err != nil {

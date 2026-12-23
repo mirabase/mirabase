@@ -145,3 +145,64 @@ func TestSyncToANewBranchAfterTheOldOneIsGone(t *testing.T) {
 		}
 	}
 }
+
+// Switching a directory to another branch shows that branch's files. What was uploaded to the first one, also in its
+// last run, is not taken for a local change and does not go up to the second.
+func TestSyncToAnotherBranchTakesItsFiles(t *testing.T) {
+	c := fakeSpace(t)
+	shortState(t)
+	dir := t.TempDir()
+	ctx := context.Background()
+	var ids []string
+	for _, name := range []string{"one", "two"} {
+		b, err := c.CreateBranch(ctx, "s", api.CreateBranchRequest{Name: name}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, b.ID)
+	}
+	syncOnce(t, dir, "--branch", ids[0])
+	put(t, filepath.Join(dir, "readme.md"), "edited on branch one")
+	put(t, filepath.Join(dir, "added.md"), "added on branch one")
+	for i, want := range []string{"edited on branch one", "top", "edited on branch one"} {
+		code, out := syncOnce(t, dir, "--branch", ids[i%2])
+		if code != exitOK {
+			t.Fatalf("run %d: exit %d:\n%s", i, code, out)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "readme.md")); string(b) != want {
+			t.Fatalf("run %d: readme.md = %q, %v; want %q\n%s", i, b, err, want, out)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "added.md")); (err == nil) != (i != 1) {
+			t.Fatalf("run %d: added.md: %v", i, err)
+		}
+	}
+	if _, err := c.StatTree(ctx, "s", ids[1], "/added.md"); api.StatusOf(err) != http.StatusNotFound {
+		t.Fatalf("added.md on branch two: %v", err)
+	}
+}
+
+// Starting sync for a directory that is no longer there, as with a disk that is not mounted, downloads the branch again
+// and deletes nothing on it.
+func TestSyncIntoADirectoryThatIsGone(t *testing.T) {
+	c := fakeSpace(t)
+	shortState(t)
+	dir := filepath.Join(t.TempDir(), "notes")
+	b, err := c.CreateBranch(context.Background(), "s", api.CreateBranchRequest{Name: "one"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncOnce(t, dir, "--branch", b.ID)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	code, out := syncOnce(t, dir, "--branch", b.ID)
+	if code != exitOK || !strings.Contains(out, " 0 deleted, 4 downloaded") {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "readme.md")); string(got) != "top" {
+		t.Fatalf("readme.md = %q, %v", got, err)
+	}
+	if _, err := c.StatTree(context.Background(), "s", b.ID, "/readme.md"); err != nil {
+		t.Fatalf("readme.md on the branch: %v", err)
+	}
+}

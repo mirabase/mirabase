@@ -51,6 +51,9 @@ func (w *Workspace) ForgetRefused(ctx context.Context) (bool, error) {
 	if !refused || queued > 0 {
 		return !refused, nil
 	}
+	// Change events wait until the listing is in the tree: one applied before it would be undone by it.
+	w.feedMu.Lock()
+	defer w.feedMu.Unlock()
 	nodes, _, err := w.api.ListTree(ctx, w.space, w.brch)
 	if err != nil {
 		return false, err
@@ -77,8 +80,14 @@ func (w *Workspace) ForgetRefused(ctx context.Context) (bool, error) {
 	for _, n := range drop {
 		w.removeLocked(n)
 	}
-	// The cursor stays: the events since then still tell whether another machine replaced a write made here.
-	w.mergeTreeLocked(nodes)
+	// Only what the refused writes changed is taken from the listing. The change feed keeps the rest current, and the
+	// listing has no ETag for a file unchanged since main: merging it would download each of those again.
+	for i := range nodes {
+		tn := &nodes[i]
+		if n := w.lookupLocked(tn.Path); !isReserved(tn.Path) && (n == nil || !n.Remote) {
+			w.upsertLocked(tn)
+		}
+	}
 	w.refused = false
 	return true, nil
 }

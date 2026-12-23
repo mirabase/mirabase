@@ -198,8 +198,10 @@ func openState(ctx context.Context, o wsOpts) (*workspace.Meta, string, error) {
 		if err := forgetLostBranch(ctx, o, sd, m.Branch); err != nil {
 			return nil, "", err
 		}
+		if err := workspace.ResetBranchState(sd); err != nil {
+			return nil, "", err
+		}
 		m.Branch = o.branch
-		resetCursor(sd)
 	case o.branch != "":
 		m.Branch = o.branch
 	case m.Branch == "":
@@ -229,13 +231,15 @@ func forgetLostBranch(ctx context.Context, o wsOpts, sd, branch string) error {
 	case err != nil && api.StatusOf(err) != http.StatusNotFound:
 		return fmt.Errorf("read the previous branch %s: %w", branch, err)
 	}
+	return forgetManifest(sd)
+}
+
+func forgetManifest(sd string) error {
 	if err := os.Remove(filepath.Join(sd, syncer.ManifestFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
 }
-
-func resetCursor(sd string) { os.Remove(filepath.Join(sd, "state.json")) }
 
 func sanitize(s string) string {
 	return strings.Map(func(r rune) rune {
@@ -284,6 +288,7 @@ func cmdSync(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	_, statErr := os.Stat(pos[0])
 	if err := os.MkdirAll(pos[0], 0o755); err != nil {
 		return 1, err
 	}
@@ -296,6 +301,13 @@ func cmdSync(ctx context.Context, args []string) (int, error) {
 		return 1, err
 	}
 	defer w.Close()
+	if errors.Is(statErr, os.ErrNotExist) {
+		// The directory was not there, as with a disk that is not mounted. That is not a deletion of every file in it:
+		// the branch is downloaded again.
+		if err := forgetManifest(sd); err != nil {
+			return 1, err
+		}
+	}
 	noticeIgnored()
 	s := newSyncer(w, m.Dir, sd)
 	if err := w.Start(ctx); err != nil {
@@ -333,7 +345,7 @@ func cmdDrain(ctx context.Context, args []string) (int, error) {
 	fs := flag.NewFlagSet("drain", flag.ExitOnError)
 	timeout := fs.Duration("timeout", 0, "maximum wait; 0 waits forever")
 	ack := fs.Bool("ack", false, "clear the failure and overwrite records after reporting")
-	setUsage(fs, "Usage: mirabase drain [dir] [--timeout 5m] [--ack]\n\nWait until every local write of <dir> (or of every workspace) is uploaded.\nExit codes: 0 everything uploaded; 1 the server refused a write, sync could not sync a path, or\nauthentication was refused; 2 timed out; 3 a write made here was overwritten by another machine, or sync kept a\nconflict copy. sync keeps a file it could not upload and tries it again; drain names it until it is uploaded.")
+	setUsage(fs, "Usage: mirabase drain [dir] [--timeout 5m] [--ack]\n\nWait until every local write of <dir> (or of every workspace) is uploaded.\nExit codes: 0 everything uploaded; 1 the server refused a write, sync could not sync a path, or\nauthentication was refused; 2 timed out; 3 a write made here was overwritten by another machine, or sync kept a\nconflict copy. sync keeps a file it could not upload and names it here until it is uploaded; a running\nmirabase sync sends it again on drain, otherwise start sync again.")
 	pos := parseFlags(fs, args)
 	if len(pos) > 1 {
 		return 0, usageError{fmt.Errorf("unexpected argument %q\n\nUsage: mirabase drain [dir] [--timeout 5m] [--ack]", pos[1])}

@@ -589,6 +589,10 @@ func (w *Workspace) exportNode(ctx context.Context, n *Node, dst string) (sha, e
 	defer src.Close()
 	w.mu.Lock()
 	mode := n.Mode
+	if f.etag == "" && n.SHA == f.objSHA {
+		// The listing had no ETag for this file; the download brought it.
+		f.etag = n.ETag
+	}
 	w.mu.Unlock()
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(mode))
 	if err != nil {

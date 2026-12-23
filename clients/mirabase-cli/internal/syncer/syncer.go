@@ -557,7 +557,7 @@ func (s *Syncer) pullOne(ctx context.Context, n *workspace.NodeInfo, p string, e
 			if own {
 				return false, nil
 			}
-			logx.Printf("%s was deleted here but changed on the server; restored the server's version", p)
+			logx.Printf("%s was deleted here but changed on the server; restoring the server's version", p)
 		}
 		return false, s.place(ctx, n, p, have, false)
 	case have.other:
@@ -598,7 +598,9 @@ func (s *Syncer) remoteChanged(ctx context.Context, n *workspace.NodeInfo, e *en
 		return true, err
 	}
 	// Same content with a new ETag, typically our own upload.
-	e.ETag = n.ETag
+	if n.ETag != "" {
+		e.ETag = n.ETag
+	}
 	return false, nil
 }
 
@@ -750,7 +752,15 @@ func modeOf(fi os.FileInfo) uint32 {
 
 // scanLocked finds local changes and uploads them through the journal.
 func (s *Syncer) scanLocked(ctx context.Context) error {
-	seen, names := map[string]bool{}, map[string]string{}
+	seen, names, replaced := map[string]bool{}, map[string]string{}, map[string]bool{}
+	// Names whose version on the server could not be brought here.
+	held := map[string]string{}
+	for p := range s.problems {
+		held[s.key(p)] = p
+	}
+	sameName := func(p, other string) {
+		s.problem(p, fmt.Errorf("the server treats this name and %s as the same; rename one of them", pathkey.Display(other)))
+	}
 	var overDirs []func() error
 	err := filepath.WalkDir(s.dir, func(abs string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
@@ -794,16 +804,22 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 		if s.blocked(p) {
 			return skip()
 		}
+		if other, ok := held[s.key(p)]; ok {
+			// Uploading this one would replace a version that nobody here has seen.
+			sameName(p, other)
+			return skip()
+		}
 		if other := s.claim(p, abs, names); other != "" {
 			if fi, err := os.Lstat(s.abs(other)); err == nil && fi.IsDir() && d.IsDir() {
 				// The server keeps the content of both in one folder; only files can collide.
 				return nil
 			}
-			s.problem(p, fmt.Errorf("the server treats this name and %s as the same; rename one of them", pathkey.Display(other)))
+			sameName(p, other)
 			return skip()
 		}
 		if e := s.manifest[p]; e != nil && e.Kind == "dir" && !d.IsDir() {
-			// A folder became a file here. The server takes the file when the folder's own paths are deleted there.
+			// A folder became a file or link here. The server takes it when the folder's own paths are deleted there.
+			replaced[p] = true
 			overDirs = append(overDirs, func() error {
 				if n, ok := s.w.Info(p); ok && n.Kind == workspace.KindDir {
 					if err := s.w.Rmdir(n.Path); err != nil {
@@ -829,9 +845,21 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 	// Delete deepest first, one request each: a request removes at most 200 nodes, and a recursive directory delete
 	// would fail with subtree_too_large.
 	sort.Slice(gone, func(a, b int) bool { return gone[a] > gone[b] })
+	// Deleting a directory on the server takes everything in it along, also a version that could not be brought here.
+	holds := map[string]bool{}
+	for p := range s.problems {
+		for p != "/" {
+			p, _ = pathkey.Split(p)
+			holds[p] = true
+		}
+	}
 	for _, p := range gone {
-		// A path that cannot be looked at is not a deleted one.
-		if have, err := s.look(p); err != nil || have.Kind != "" {
+		if holds[p] {
+			continue
+		}
+		// A path that cannot be looked at is not a deleted one. Below a folder that became a link, the look would find
+		// what the link leads to.
+		if have, err := s.look(p); (err != nil || have.Kind != "") && !below(p, replaced) {
 			continue
 		}
 		if err := s.w.RemovePath(p); err != nil {
@@ -855,6 +883,16 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 	}
 	s.dropFailures()
 	return nil
+}
+
+// below reports whether p lies in one of dirs.
+func below(p string, dirs map[string]bool) bool {
+	for p != "/" {
+		if p, _ = pathkey.Split(p); dirs[p] {
+			return true
+		}
+	}
+	return false
 }
 
 // claim gives the server's name for p to p and returns "". When another local path has that name it returns that path.

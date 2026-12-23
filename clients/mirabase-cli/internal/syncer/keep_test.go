@@ -7,15 +7,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/syncer"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/workspace"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/test/fakeserver"
 )
 
 // writes matches every request that changes a file or the tree.
@@ -579,5 +582,189 @@ func TestIgnoredFileStaysWhenDeletedOnTheServer(t *testing.T) {
 	r.once(t)
 	if got := read(t, filepath.Join(r.dir, "private.md")); got != "mine\n" {
 		t.Fatalf("private.md = %q", got)
+	}
+}
+
+// A folder moved elsewhere with a link left in its place becomes a link on the server, although each of its old paths
+// can still be opened through the link.
+func TestFolderReplacedByALinkToIt(t *testing.T) {
+	r := newRig(t)
+	notes, moved := filepath.Join(r.dir, "notes"), filepath.Join(t.TempDir(), "notes")
+	write(t, filepath.Join(notes, "sub", "a.md"), "a\n")
+	r.once(t)
+	if err := os.Rename(notes, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, notes); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if res, _ := r.once(t); len(res.Failed)+len(res.NotSynced) != 0 {
+			t.Fatalf("run %d: %+v", i, res)
+		}
+	}
+	if n, err := r.c.StatTree(context.Background(), "s", r.branch, "/notes"); err != nil || n.Kind != "symlink" || n.LinkTarget != moved {
+		t.Fatalf("server notes: %+v, %v", n, err)
+	}
+	if got := read(t, filepath.Join(moved, "sub", "a.md")); got != "a\n" {
+		t.Fatalf("a.md = %q", got)
+	}
+}
+
+// A refusal makes sync read the tree again. A change another machine makes meanwhile still arrives.
+func TestChangeElsewhereWhileTheTreeIsReadAgain(t *testing.T) {
+	var r *rig
+	var armed atomic.Bool
+	fake := fakeserver.New(fakeserver.Options{Key: "k"})
+	r = newRigOn(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !strings.HasSuffix(req.URL.Path, "/tree") || !req.URL.Query().Has("recursive") || !armed.CompareAndSwap(true, false) {
+			fake.ServeHTTP(w, req)
+			return
+		}
+		rec := httptest.NewRecorder()
+		fake.ServeHTTP(rec, req)
+		r.putRemote(t, "/b.md", "newer\n")
+		time.Sleep(500 * time.Millisecond) // the change feed delivers it before the listing arrives
+		w.Write(rec.Body.Bytes())
+	}))
+	r.putRemote(t, "/b.md", "old\n")
+	w, s := r.start(t)
+	defer w.Close()
+	r.drain(t, w)
+	r.refuse(t, 429, "quota_exceeded", writes, 1)
+	write(t, filepath.Join(r.dir, "a.md"), "mine\n")
+	ctx := context.Background()
+	w.Drain(ctx, false)
+	armed.Store(true)
+	eventually(t, "the newer b.md", func() bool {
+		if err := s.Cycle(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return read(t, filepath.Join(r.dir, "b.md")) == "newer\n"
+	})
+	if armed.Load() {
+		t.Fatal("the tree was not read again")
+	}
+}
+
+// The listing of a branch has no ETag for a file unchanged since main. A refused write must not make sync download all
+// of those again.
+func TestRefusalDownloadsNothingAgain(t *testing.T) {
+	r := newRigOn(t, fakeserver.New(fakeserver.Options{Key: "k", MinimalMain: true}))
+	main := *r
+	main.branch = ""
+	for i := range 5 {
+		main.putRemote(t, fmt.Sprintf("/main%d.md", i), fmt.Sprintf("main %d\n", i))
+	}
+	w, s := r.start(t)
+	defer w.Close()
+	r.drain(t, w)
+	downloads := func() int { return r.requests(t)["GET /v2/spaces/s/files"] }
+	before := downloads()
+	r.refuse(t, 429, "quota_exceeded", writes, -1)
+	write(t, filepath.Join(r.dir, "new.md"), "mine\n")
+	if got := failedPaths(w.Drain(context.Background(), false)); got != "/new.md" {
+		t.Fatalf("failed = %q", got)
+	}
+	if err := s.Cycle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := downloads(); got != before {
+		t.Fatalf("%d downloads after a refused write", got-before)
+	}
+}
+
+// The listing of a branch has no ETag for a file unchanged since main. When sync ends right after its first cycle, the
+// files it downloaded are still known as downloaded, and a newer version replaces them without a conflict copy.
+func TestNewerVersionAfterAnInterruptedSync(t *testing.T) {
+	r := newRigOn(t, fakeserver.New(fakeserver.Options{Key: "k", MinimalMain: true}))
+	main := *r
+	main.branch = ""
+	main.putRemote(t, "/a.md", "old\n")
+	main.putRemote(t, "/b.md", "old\n")
+	for _, p := range []string{"a.md", "b.md"} {
+		w, _ := r.start(t)
+		w.Close()
+		r.putRemote(t, "/"+p, "newer\n")
+		if res, _ := r.once(t); len(res.Conflicts) != 0 {
+			t.Fatalf("%s: conflicts %+v", p, res.Conflicts)
+		}
+		if got := read(t, filepath.Join(r.dir, p)); got != "newer\n" {
+			t.Fatalf("%s = %q", p, got)
+		}
+	}
+}
+
+// The server's version of a name could not be brought here. Another local name that the server treats as the same one
+// must not replace it.
+func TestSecondNameWhileTheServersVersionIsNotHere(t *testing.T) {
+	t.Run("a folder is in the way", func(t *testing.T) {
+		r := newRig(t)
+		r.putRemote(t, "/d(1)", "a file\n")
+		write(t, filepath.Join(r.dir, "d(1)", "a.md"), "a\n")
+		write(t, filepath.Join(r.dir, "d（1）", "b.md"), "b\n")
+		for i := range 2 {
+			res, _ := r.once(t)
+			if got := notSynced(res); got != "/d(1),/d（1）" {
+				t.Fatalf("run %d: not synced = %q", i, got)
+			}
+			if got, _ := r.remote(t, "/d(1)"); got != "a file\n" {
+				t.Fatalf("run %d: server d(1) = %q", i, got)
+			}
+		}
+		if a, b := read(t, filepath.Join(r.dir, "d(1)", "a.md")), read(t, filepath.Join(r.dir, "d（1）", "b.md")); a != "a\n" || b != "b\n" {
+			t.Fatalf("%q and %q", a, b)
+		}
+	})
+	t.Run("the download fails", func(t *testing.T) {
+		r := newRig(t)
+		r.putRemote(t, "/plan(1).md", "server\n")
+		write(t, filepath.Join(r.dir, "plan（1）.md"), "here\n")
+		r.refuse(t, 403, "forbidden", "GET /v2/spaces/s/files", -1)
+		res, _ := r.once(t)
+		r.refuse(t, 0, "", "", 0)
+		if got := notSynced(res); got != "/plan(1).md,/plan（1）.md" {
+			t.Fatalf("not synced = %q", got)
+		}
+		if got, _ := r.remote(t, "/plan(1).md"); got != "server\n" {
+			t.Fatalf("server plan(1).md = %q", got)
+		}
+		r.once(t)
+		if a, b := read(t, filepath.Join(r.dir, "plan(1).md")), read(t, filepath.Join(r.dir, "plan（1）.md")); a != "server\n" || b != "here\n" {
+			t.Fatalf("%q and %q", a, b)
+		}
+	})
+}
+
+// A folder replaced by a file here is not deleted on the server while it holds a newer version that could not be brought
+// here.
+func TestFolderReplacedHereHoldsANewerVersion(t *testing.T) {
+	r := newRig(t)
+	x := filepath.Join(r.dir, "x")
+	write(t, filepath.Join(x, "y", "z.md"), "old\n")
+	r.once(t)
+	r.putRemote(t, "/x/y/z.md", "newer\n")
+	if err := os.RemoveAll(x); err != nil {
+		t.Fatal(err)
+	}
+	write(t, x, "a file\n")
+	for i := range 2 {
+		res, _ := r.once(t)
+		if got := notSynced(res); got != "/x,/x/y/z.md" {
+			t.Fatalf("run %d: not synced = %q", i, got)
+		}
+		if got, _ := r.remote(t, "/x/y/z.md"); got != "newer\n" {
+			t.Fatalf("run %d: server z.md = %q", i, got)
+		}
+	}
+	// Once the file is out of the way, the newer version arrives.
+	if err := os.Rename(x, filepath.Join(r.dir, "x.md")); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := r.once(t); len(res.NotSynced) != 0 {
+		t.Fatalf("%+v", res.NotSynced)
+	}
+	if got := read(t, filepath.Join(x, "y", "z.md")); got != "newer\n" {
+		t.Fatalf("z.md = %q", got)
 	}
 }
