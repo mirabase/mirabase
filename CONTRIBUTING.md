@@ -234,7 +234,7 @@ Run `pnpm check` (the linter, the type check and the engine's unit tests; no Doc
 ## Code style
 
 - TypeScript and JavaScript are checked by Biome and compiled with strict options. Go is formatted with `gofmt` and checked with `go vet`.
-- `pnpm check:boundaries` enforces the module boundaries and the engine's layers in `architecture.modules.json`: a new engine directory must be placed in a layer, and an inner layer may not start importing an outer one ([docs/architecture.md](docs/architecture.md#layers-and-the-dependency-rule)).
+- `pnpm check:boundaries` enforces the module boundaries and the engine's layers in `scripts/architecture/modules.json`: a new engine directory must be placed in a layer, and an inner layer may not start importing an outer one ([docs/architecture.md](docs/architecture.md#layers-and-the-dependency-rule)).
 - The pre-commit hook runs `./scripts/hooks/lint.sh`. Run it and `pnpm check` before you push.
 - A new endpoint or MCP tool needs its TypeSpec definition in `schema/developer/`, tests, and a `CHANGELOG.md` entry.
 - A new environment variable needs a description in `docs/environment-variables.json`. Then run `pnpm env:reference` to regenerate the reference and `.env.example`.

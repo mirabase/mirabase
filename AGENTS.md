@@ -145,10 +145,10 @@ examples/                  runnable examples, and a stand-in for a model for dem
 deploy/                    Helm chart (helm/), AWS template (aws/), Caddy TLS proxy (caddy/), embedding model
                            setup (embeddings/), starter database init (quickstart/)
 docs/                      user, operator and contributor documentation; i18n/ has the README in other languages
-scripts/                   dev stack and setup (dev/), boundary checks (architecture/), quality checks (quality/),
-                           Git hooks (hooks/), release publishing (publish/)
+scripts/                   dev and test stacks and setup (dev/), module boundaries and the engine's layers (architecture/,
+                           enforced by pnpm check:boundaries), quality checks (quality/), Git hooks (hooks/),
+                           release publishing (publish/)
 compose.quickstart.yml     the starter; docker-compose.yml is the one-machine deployment
-architecture.modules.json  module boundaries and the engine's layers, enforced by pnpm check:boundaries
 ```
 
 Inside `apps/mirabase-engine/src/`, the main directories have a short `README.md` (entry points and invariants):
@@ -224,7 +224,7 @@ and security issues are fixed before merge; nits and pre-existing issues can be 
 
 The rules below are enforced by tests or checks; the check is named so you can run it.
 
-**Layers and boundaries.** Every engine directory belongs to one layer in `architecture.modules.json`
+**Layers and boundaries.** Every engine directory belongs to one layer in `scripts/architecture/modules.json`
 (`featureReport.layers`): kernel < platform < providers < engine < domain < pipelines < delivery < composition. A new
 directory fails `pnpm check:boundaries` until it is placed. A new import from an inner layer to an outer one fails
 unless it is listed in `scripts/architecture/engine-upward-edges.json`; fix the import instead of adding to the list.
