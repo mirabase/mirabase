@@ -270,6 +270,28 @@ test("a title that is not the file's name stays: one given by an ingest hook", a
   }
 })
 
+// A name that is a web address is not used as the title (`resolveDocumentTitle`): the first line of the text is.
+const ADDRESS = "/notes/https:::example.org:pdf:2602.md"
+
+test("a file whose name was a web address is found by the name it is given", async () => {
+  const { entry } = await files.write(ADDRESS, TEXT)
+  await process()
+  await operate(move(ADDRESS, "/notes/giraffe.md"))
+  expect(await search("giraffe")).toEqual([["/notes/giraffe.md", "giraffe.md"]])
+  await process()
+  await call("POST", `/v2/entries/${entry.id}/reprocess`, {})
+  await process()
+  expect(await search("giraffe")).toEqual([["/notes/giraffe.md", "giraffe.md"]])
+  await expectIndexedAs(entry.id, "giraffe.md")
+})
+
+test("a file whose name was a web address is found by the name it is given before it is processed", async () => {
+  await files.write(ADDRESS, TEXT)
+  await operate(move(ADDRESS, "/notes/giraffe.md"))
+  await process()
+  expect(await search("giraffe")).toEqual([["/notes/giraffe.md", "giraffe.md"]])
+})
+
 test("a file renamed before its name was kept up to date is repaired by a reprocess", async () => {
   const { entry } = await files.write("/notes/zebra.md", TEXT)
   await process()

@@ -2,6 +2,7 @@ import type { Queryable, Transaction } from "@mirabase/database"
 import { chunkIndexText, ftsDocument } from "@mirabase/lexical"
 
 import { inBatches } from "../db/sql-batch.js"
+import { isUrlLikeTitle } from "./title-quality.js"
 
 /**
  * The name of a file in search. A file is indexed under its name: `documents.title` holds it, and every chunk's words
@@ -21,10 +22,23 @@ export const HOOK_TITLE_SOURCE = "ingest_hook"
 const CHUNKS_PER_STATEMENT = 500
 
 /**
- * Returns the title for a version of this entry. `title` is what the version itself says. It is replaced only when it
- * is the declared title and the entry is a file: a file is always written under its name. A title from a hook or from
- * the document stays.
+ * Whether the title of a version gives way to `name`, the name its file has now. It does when it is the name the
+ * version was written under (`declared`), and when that name was a web address: such a name is not used as the title,
+ * so the title is only a stand-in for it (`resolveDocumentTitle`). A title from a hook or from the document's own
+ * properties stays.
  */
+function titleFollowsName(input: {
+  readonly title: string
+  readonly declared: unknown
+  readonly source: unknown
+  readonly name: string
+}): boolean {
+  if (input.source === HOOK_TITLE_SOURCE || typeof input.declared !== "string") return false
+  if (input.declared.trim() === input.title.trim()) return true
+  return input.source === undefined && isUrlLikeTitle(input.declared) && !isUrlLikeTitle(input.name)
+}
+
+/** Returns the title for a version of this entry. `title` is what the version itself says. */
 export async function currentTitle(db: Queryable, input: {
   readonly tenant: string
   readonly entryId: string
@@ -32,13 +46,14 @@ export async function currentTitle(db: Queryable, input: {
   readonly provenance: Readonly<Record<string, unknown>>
   readonly meta: Readonly<Record<string, unknown>> | undefined
 }): Promise<string | null> {
-  const declared = input.provenance["title"]
-  if (input.title === null || typeof declared !== "string" || declared.trim() !== input.title.trim()) return input.title
-  if (input.meta?.["title_source"] === HOOK_TITLE_SOURCE) return input.title
+  if (input.title === null) return null
   const node = await db.query<{ readonly name: string }>(
     "SELECT name FROM path_nodes WHERE tenant = $1 AND entry_id = $2", [input.tenant, input.entryId],
   )
-  return node.rows[0]?.name ?? input.title
+  const name = node.rows[0]?.name
+  return name !== undefined && titleFollowsName({
+    title: input.title, declared: input.provenance["title"], source: input.meta?.["title_source"], name,
+  }) ? name : input.title
 }
 
 /**
@@ -55,26 +70,31 @@ export async function renameFileInSearch(tx: Transaction, input: {
   readonly from: string
   readonly to: string
 }): Promise<void> {
-  const documents = await tx.query<{ readonly id: string }>(
-    `UPDATE documents AS d
-        SET title = $3,
-            meta = CASE
-              WHEN d.meta ->> '${EMBEDDED_TITLE_KEY}' = $3 THEN d.meta - '${EMBEDDED_TITLE_KEY}'
-              WHEN d.meta ? '${EMBEDDED_TITLE_KEY}' THEN d.meta
-              ELSE COALESCE(d.meta, '{}'::jsonb) || jsonb_build_object('${EMBEDDED_TITLE_KEY}', d.title)
-            END
-       FROM entries AS e, captures AS c
-      WHERE e.tenant = $1 AND e.id = $2
-        AND d.version_id IN (e.current_version_id, e.latest_version_id) AND c.version_id = d.version_id
-        AND d.title IN ($4, btrim(c.provenance ->> 'title')) AND d.title <> $3
-        AND d.meta ->> 'title_source' IS DISTINCT FROM '${HOOK_TITLE_SOURCE}'
-      RETURNING d.id`,
-    [input.tenant, input.entryId, input.to, input.from],
+  const titled = await tx.query<{ readonly id: string; readonly title: string; readonly declared: string | null; readonly source: string | null }>(
+    `SELECT d.id, d.title, c.provenance ->> 'title' AS declared, d.meta ->> 'title_source' AS source
+       FROM entries AS e
+       JOIN documents AS d ON d.version_id IN (e.current_version_id, e.latest_version_id)
+       JOIN captures AS c ON c.version_id = d.version_id
+      WHERE e.tenant = $1 AND e.id = $2 AND d.title <> $3`,
+    [input.tenant, input.entryId, input.to],
   )
-  if (documents.rows.length > 0) {
+  const renamed = titled.rows.filter(({ title, declared, source }) => [declared, input.from].some((name) =>
+    titleFollowsName({ title, declared: name, source: source ?? undefined, name: input.to }))).map(({ id }) => id)
+  if (renamed.length > 0) {
+    await tx.query(
+      `UPDATE documents AS d
+          SET title = $2,
+              meta = CASE
+                WHEN d.meta ->> '${EMBEDDED_TITLE_KEY}' = $2 THEN d.meta - '${EMBEDDED_TITLE_KEY}'
+                WHEN d.meta ? '${EMBEDDED_TITLE_KEY}' THEN d.meta
+                ELSE COALESCE(d.meta, '{}'::jsonb) || jsonb_build_object('${EMBEDDED_TITLE_KEY}', d.title)
+              END
+        WHERE d.id = ANY($1::text[])`,
+      [renamed, input.to],
+    )
     const chunks = await tx.query<{ readonly id: string; readonly text: string }>(
       "SELECT id, text FROM chunks WHERE entry_id = $1 AND document_id = ANY($2::text[]) ORDER BY id",
-      [input.entryId, documents.rows.map((row) => row.id)],
+      [input.entryId, renamed],
     )
     for (const batch of inBatches(chunks.rows, CHUNKS_PER_STATEMENT)) {
       await tx.query(

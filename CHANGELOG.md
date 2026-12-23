@@ -443,9 +443,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   `zebra.md` became `giraffe.md`, "giraffe" found nothing, "zebra" still found the file and showed the old name, and two
   files that swapped names were each found by the other's. A rename now updates the title and the words in search at
   once. With a vector index, the file's text is embedded once more in the background; a renamed or moved folder needs
-  none of this. `GET /v2/entries?q=` no longer matches a name the file had before, and a file in the trash is listed
-  under the name it was deleted with. A file renamed before this release is corrected by its next rename, its next
-  write or a reprocess.
+  none of this. A PDF or an e-book that carries a title of its own is still searched by that title and not by its name.
+  `GET /v2/entries?q=` no longer matches a name the file had before, and a file in the trash is listed under the name it
+  was deleted with. A file renamed before this release is corrected by its next rename, its next write or a reprocess.
 
 ### Security
 
