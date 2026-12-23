@@ -410,6 +410,19 @@ def test_a_long_file_is_read_to_its_end_in_parts_and_can_then_be_written_back(se
     assert server.to("PUT", FILES)[0].headers["if-match"] == '"ver_9"'
 
 
+def test_a_whole_number_written_with_a_decimal_point_is_taken(server):
+    """A model that wrote the offset as 20000.0 was shown the first part again, each time."""
+    read, _ = file_tools(server)
+    server.route("GET", FILES, stored(LONG))
+    first = read(path="/long.md", offset=None, version=None)
+    second = read(path="/long.md", offset=20_000.0, version=first["etag"])
+    assert (second["text"], second["next_offset"]) == ("b" * 20_000, 40_000)
+    server.route("POST", "/v2/retrieval/search", {"json": {"data": []}})
+    search = next(tool for tool in create_mirabase_tools(client_for(server)) if tool.name == "mirabase_search")
+    search.invoke({"query": "plan", "limit": 3.0, "path": None})
+    assert body(server.to("POST", "/v2/retrieval/search")[0])["limit"] == 3
+
+
 def test_a_long_file_is_not_replaced_by_an_agent_that_was_shown_a_part_of_it(server):
     read, write = file_tools(server)
     server.route("GET", FILES, stored(LONG))

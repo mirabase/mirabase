@@ -60,6 +60,14 @@ def fit(text: str, limit: int) -> str:
     return text if len(text) <= limit else service_trim(text[-limit:])
 
 
+def _whole(value: Any) -> int | None:
+    """The whole number a model gave, ``None`` for anything else. Some models write 20000 as ``20000.0``, which is an
+    integer in JSON Schema."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or value % 1 != 0:
+        return None
+    return int(value)
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     name: ToolName
@@ -216,9 +224,8 @@ def tool_specs(
         }
 
     def search(args: dict[str, Any]) -> dict[str, Any]:
-        limit = args.get("limit")
-        whole = isinstance(limit, int) and not isinstance(limit, bool)
-        limit = min(max(1, limit), max_results) if whole else max_results
+        limit = _whole(args.get("limit"))
+        limit = max_results if limit is None else min(max(1, limit), max_results)
         path = _text(args.get("path"))
         query = fit(str(args.get("query") or ""), SEARCH_QUERY_MAX_CHARS)
         hits = client.search(query, limit=limit, path=path, **retrieval)
@@ -257,8 +264,7 @@ def tool_specs(
         # carries no version; its ETag comes from ``stat``, read first, so a write based on this text can fail but
         # never overwrite a newer change.
         path = str(args.get("path") or "")
-        offset = args.get("offset")
-        offset = max(0, offset) if isinstance(offset, int) and not isinstance(offset, bool) else 0
+        offset = max(0, _whole(args.get("offset")) or 0)
         version = _text(args.get("version"))
         before = _shown_part(version)
         # A path the branch changed has no versions to ask for, and its ETag is a hash: the file must still be at it.
