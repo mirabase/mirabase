@@ -215,6 +215,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- CLI: `mirabase sync` no longer overwrites or deletes local files that are not on the server. After a refused upload (a
+  quota, a size limit, a missing permission), the next sync put the server's old text over the edited file and deleted
+  a new one; now the file stays and is sent again. Of two names the server treats as one (`Plan.md` and `plan.md`), one
+  content was lost; now both stay and the second is named. The first sync into a folder with an older copy replaced the
+  server's newer text; now the server's version keeps the name and yours becomes a conflict copy. One unreadable folder
+  stopped the whole sync, and an unreadable file was skipped without a word; now the rest is synced. `sync --once` and
+  `drain` print `not synced <path>: <reason>` for what was left out and exit with 1.
 - A text file that was found right after the write no longer disappears from search when indexing it then fails for a
   reason outside the text: the embedding service did not answer, was over its limit or refused the deployment's request,
   the worker stopped (out of memory, for one), or the search index or file store did not answer. The latest version stays

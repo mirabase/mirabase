@@ -168,7 +168,9 @@ type ownRecord struct {
 	ETags     []string `json:"etags"`
 	SHA       string   `json:"sha256,omitempty"`
 	Confirmed bool     `json:"confirmed"`
-	At        int64    `json:"at"`
+	// Seq is the journal number of the last write here that the server accepted.
+	Seq uint64 `json:"seq,omitempty"`
+	At  int64  `json:"at"`
 }
 
 const maxOwnETags = 16
