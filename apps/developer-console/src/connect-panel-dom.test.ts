@@ -75,7 +75,9 @@ test("with sign-in every client gets the address alone, and the entry is not spe
     const page = text(host)
     assert.match(page, /https:\/\/api\.test\/mcp/u, start)
     const code = [...host.querySelectorAll("pre")].map((item) => item.textContent).join("\n")
-    assert.ok(code.includes("https://api.test/mcp"), start)
+    // Every address in the code is the endpoint itself, not one that only holds it.
+    const addresses = code.match(/https?:\/\/[^\s"'\\]+/gu) ?? []
+    assert.deepEqual([...new Set(addresses)], ["https://api.test/mcp"], start)
     assert.doesNotMatch(code, /Bearer|Authorization/u, start)
     assert.match(page, /You choose the Spaces when you sign in/u, start)
     assert.equal(host.querySelectorAll('select, [data-option="read"]').length, 0, `${start}: no control that would do nothing`)
