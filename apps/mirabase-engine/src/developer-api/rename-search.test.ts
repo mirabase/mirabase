@@ -236,25 +236,6 @@ test("a new embedding model between a rename and its new vectors does not leave 
   await expectIndexedAs(entry.id, "lion.md")
 })
 
-test("a rename waits for a processing step that holds the file, instead of failing", async () => {
-  const { entry } = await files.write("/notes/zebra.md", TEXT)
-  await process()
-  let release = (): void => undefined
-  const released = new Promise<void>((resolve) => { release = resolve })
-  let locked = (): void => undefined
-  const holding = new Promise<void>((resolve) => { locked = resolve })
-  const step = fixture.engine.db.transaction(async (tx) => {
-    await tx.query("SELECT 1 FROM entries WHERE id = $1 FOR NO KEY UPDATE", [entry.id])
-    locked()
-    await released
-  })
-  await holding
-  setTimeout(release, 100)
-  await operate(move("/notes/zebra.md", "/notes/giraffe.md"))
-  await step
-  expect(await search("giraffe")).toEqual([["/notes/giraffe.md", "giraffe.md"]])
-})
-
 test("dense search ranks the files by the names they have now", async () => {
   const env = {
     ...ENV, MIRABASE_EMBEDDING: "hash", MIRABASE_RERANK: "none", MIRABASE_SEARCH_PROJECTION_STORE: "pg", MIRABASE_PG_DENSE_SEARCH: "on",

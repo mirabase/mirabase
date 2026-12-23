@@ -58,12 +58,14 @@ export async function applyProjectionJob<Vectors>(engine: Engine, job: JobLease,
   const vectors = applied.kind === "applied" && work.action === "upsert" ? await renamed.embed(work.sourceVersionId) : undefined
 
   await commitFencedJob(engine.db, job, async (tx) => {
+    // First: it locks the entry, and every write that takes both locks the entry before the outbox row. When it queues a
+    // further projection, this intent is replaced and there is nothing left to mark.
+    if (vectors !== undefined) await renamed.store(tx, vectors)
     if (applied.kind === "applied") {
       await markProjectionApplied(tx, {
         workId: work.workId,
         projectionVersion: work.projectionVersion,
       })
     }
-    if (vectors !== undefined) await renamed.store(tx, vectors)
   })
 }
