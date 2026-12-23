@@ -67,6 +67,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Search hits and context items have an optional `index_failed` (only `true`, next to `freshness: "pending_index"`):
+  indexing that version failed, and it is found by its words only. `fields` on a search accepts the name, and the
+  TypeScript, Python and Go SDKs have it.
 - Integrations: `mirabase-hermes`, a memory provider for Hermes Agent, in development and held back from releases. It
   recalls memories with their source before a turn, and saves each turn to an outbox on disk before sending it, so
   closing Hermes or losing the connection does not lose it (#424).
@@ -212,6 +215,24 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- All-in-one image: PostgreSQL is told to stop in time when the engine or the model server is slow or stuck. The stop
+  waited for both without a limit, so on an overloaded machine `docker stop` could reach its 10 seconds first (exit
+  code 137, and PostgreSQL crash recovery at the next start). The engine now gets its drain time plus 3 seconds, 5 in
+  this image, and the model server no longer comes before PostgreSQL. A stop while the embedding model is being loaded
+  for the first time no longer waits for that to finish. The smoke test stops a container whose engine is frozen.
+- Documentation: memory dreaming proposes merges and corrections only with its model-judged stage, which is off by
+  default, and never compares memories written with `POST /v2/memories`. The API and configuration pages, the
+  glossary and the AWS template said that dreaming itself proposes them.
+- A text file that was found right after the write no longer disappears from search when indexing it then fails for a
+  reason outside the text: the embedding service did not answer, was over its limit or refused the deployment's request,
+  the worker stopped (out of memory, for one), or the search index or file store did not answer. The latest version stays
+  found by its words until it is reprocessed, replaced or deleted. Its status says `state: "failed"` with
+  `searchable: true`, and its hits carry `index_failed: true`. This covers what was found before the failure: text of up
+  to 64 KiB. Longer files and other formats still need a reprocess, and so do versions that failed before the upgrade.
+  At most three such files go ahead of indexed content in a search or a context pack; the others come after it.
+- Such a failure now has a code of its own, `embedding_unavailable` or `indexing_interrupted`, instead of `job_failed`,
+  with a message that says what to do. The console shows the reason next to its Reprocess button.
+- The documentation said a file over 64 KiB is found by its first 64 KiB before it is indexed. It is not found until then.
 - On `fast`, a context or answer request with several questions can now find answers that passages about another
   question crowded out, and answers to questions that the first search does not reach in a long task: it reads about
   33 Chinese characters, or 64 different English words. A question without a match gets a short lookup, at most three
@@ -235,6 +256,15 @@ Template for each release. Keep the headings in this order and leave out the emp
 - API document, `/llms.txt`, and the README files and comments of the SDKs: they said that reads go on for an account
   with no tokens left or blocked by a debt (Mirabase Cloud only). Searches and context requests get 402
   `balance_insufficient` as well; what goes on is listing, reading, downloading, exporting and deleting stored data.
+- API document: search, context, answer, context feedback, the list of knowledge items (with `query`) and the table
+  aggregate list the 402 they answer on a deployment that sells prepaid tokens. Operations that never answer 402 no
+  longer list it: those that only delete or export stored data, cancel a job or an upload, or manage keys, principals,
+  members, webhooks or billing alerts. The description of every 402 names the possible codes and says when a retry
+  helps; before, it read "Client error". In TypeScript, the exported types `operations` and `paths` gain and lose
+  `responses[402]` in the same places.
+- API document and `/llms.txt`: context feedback and table aggregates are named among the calls that are refused when no
+  tokens are left. `/llms.txt` also says which background work waits for tokens (processing of stored content) and which
+  ends as `failed` (imports, background copies and merges, memory dreams).
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
