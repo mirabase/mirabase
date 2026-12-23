@@ -706,7 +706,8 @@ describe("users whose rows share an id", () => {
     }
     return state;
   };
-  const written = (calls: readonly Call[]) => calls.map((call) => [call.space, call.method, ...(call.method === "memories.correct" ? call.args.slice(0, 2) : [(call.args[0] as { text: string }).text])]);
+  /** What was written, without the requests that only read. */
+  const written = (calls: readonly Call[]) => calls.filter((call) => !call.method.endsWith(".get")).map((call) => [call.space, call.method, ...(call.method === "memories.correct" ? call.args.slice(0, 2) : [(call.args[0] as { text: string }).text])]);
 
   test("every row is planned, and only a repeat within one user is a copy", () => {
     const plan = planGeneric([...rows, rows[3], { ...rows[0], text: "Ada eats fish." }]);
@@ -723,7 +724,7 @@ describe("users whose rows share an id", () => {
       const file = join(tmp(), "state.json");
       const first = recorder();
       expect(await applyPlan(first.target, planGeneric(rows), { ...placement, state: open(file), provenance: false })).toMatchObject({ written: 4, failed: [] });
-      expect(written(first.calls.filter((call) => call.method !== "spaces.get"))).toEqual(rows.map((row) => [spaceOf(placement, row.user_id), "memories.create", row.text]));
+      expect(written(first.calls)).toEqual(rows.map((row) => [spaceOf(placement, row.user_id), "memories.create", row.text]));
       expect(new Set(first.calls.filter((call) => call.method === "memories.create").map((call) => (call.args[1] as { idempotencyKey: string }).idempotencyKey)).size).toBe(4);
 
       const again = recorder();
@@ -733,7 +734,7 @@ describe("users whose rows share an id", () => {
       const edited = recorder();
       const plan = planGeneric([{ ...rows[2], text: "Bob is allergic to eggs." }]);
       expect(await applyPlan(edited.target, plan, { ...placement, state: open(file), provenance: false })).toMatchObject({ written: 0, updated: 1 });
-      expect(written(edited.calls.filter((call) => call.method !== "spaces.get"))).toEqual([[spaceOf(placement, "bob"), "memories.correct", "mem_3", "Bob is allergic to eggs."]]);
+      expect(written(edited.calls)).toEqual([[spaceOf(placement, "bob"), "memories.correct", "mem_3", "Bob is allergic to eggs."]]);
     }
   });
 
@@ -755,13 +756,13 @@ describe("users whose rows share an id", () => {
       earlier(placement, file);
       const run = recorder();
       expect(await applyPlan(run.target, planGeneric(rows), { ...placement, state: open(file), provenance: false })).toMatchObject({ written: 2, updated: 0, alreadyDone: 2 });
-      expect(written(run.calls.filter((call) => call.method !== "spaces.get"))).toEqual(rows.slice(2).map((row) => [spaceOf(placement, "bob"), "memories.create", row.text]));
+      expect(written(run.calls)).toEqual(rows.slice(2).map((row) => [spaceOf(placement, "bob"), "memories.create", row.text]));
       const again = recorder();
       expect(await applyPlan(again.target, planGeneric(rows), { ...placement, state: open(file), provenance: false })).toMatchObject({ written: 0, updated: 0, alreadyDone: 4 });
       // Now that Bob's rows have records of their own, the earlier ones are Ada's: an edit corrects them.
       const edited = recorder();
       await applyPlan(edited.target, planGeneric([{ ...rows[0], text: "Ada is vegan." }, ...rows.slice(1)]), { ...placement, state: open(file), provenance: false });
-      expect(written(edited.calls.filter((call) => call.method !== "spaces.get"))).toEqual([[spaceOf(placement, "ada"), "memories.correct", "mem_ada0", "Ada is vegan."]]);
+      expect(written(edited.calls)).toEqual([[spaceOf(placement, "ada"), "memories.correct", "mem_ada0", "Ada is vegan."]]);
     }
   });
 
@@ -773,6 +774,40 @@ describe("users whose rows share an id", () => {
     const both = recorder();
     const changed = [{ ...rows[0], text: "Ada is vegan." }, rows[2]];
     expect(await applyPlan(both.target, planGeneric(changed), { space: "spc_1", state: earlier({ space: "spc_1" }), provenance: false })).toMatchObject({ written: 2, updated: 0 });
+  });
+
+  test("a log from before does not name the user, so the owner written on the Entry decides whose record it is", async () => {
+    const shared = { space: "spc_1" } as const;
+    /** Every Entry of the earlier import was filed under `owner`; `null`: it cannot be read. */
+    const world = (owner: string | null) => {
+      const run = recorder();
+      const space = run.target.space;
+      const target: Target = {
+        ...run.target,
+        space: (id) => {
+          const inner = space(id);
+          const get = async () => {
+            if (owner === null) throw apiError(404);
+            return { id: "ent", metadata: { source_owner: owner } };
+          };
+          return { ...inner, entries: { ...inner.entries, get } };
+        },
+      };
+      return { target, calls: run.calls };
+    };
+    // Bob's file alone, into the Space that holds Ada's rows: his rows are new, not corrections of hers.
+    for (const owner of ["ada", null]) {
+      const alone = world(owner);
+      expect(await applyPlan(alone.target, planGeneric(rows.slice(2)), { ...shared, state: earlier(shared), provenance: false })).toMatchObject({ written: 2, updated: 0 });
+      expect(written(alone.calls)).toEqual(rows.slice(2).map((row) => ["spc_1", "memories.create", row.text]));
+    }
+    // Both users' rows changed since: Ada's memory is corrected, and Bob's row is written.
+    const both = world("ada");
+    await applyPlan(both.target, planGeneric([rows[2], { ...rows[0], text: "Ada is vegan." }]), { ...shared, state: earlier(shared), provenance: false });
+    expect(written(both.calls)).toEqual([
+      ["spc_1", "memories.create", "Bob is allergic to nuts."],
+      ["spc_1", "memories.correct", "mem_ada0", "Ada is vegan."],
+    ]);
   });
 
   test("rows that version 0.11.7 wrote for both users are not written again", async () => {

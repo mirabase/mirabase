@@ -473,10 +473,17 @@ function wrote(record: StateRecord, item: PlanItem): boolean {
  * Gives every item a key of its own. The source's ids can repeat from user to user, so items of different owners can
  * share a key: one of them keeps it, and the others get one made from the key and their owner. Which one keeps it
  * is read from the log, so a later run finds each user's own record. Records from before owners were kept do not say
- * whose they are: their Space and then their content tell, and a record that nothing ties to one user is left alone,
- * so no user's item is ever written over another's.
+ * whose they are: their Space tells, then their content, then the owner written on their Entry (`writtenFor`: `null`
+ * when the Entry cannot be read, undefined when it names none). A record that is another user's, or that several could
+ * claim, is left alone; one that names nobody goes to the only item that could be its own.
  */
-function separateOwners(items: readonly PlanItem[], ledger: Ledger, options: Placement, spaceOf: (owner: string | undefined) => string): PlanItem[] {
+async function separateOwners(
+  items: readonly PlanItem[],
+  ledger: Ledger,
+  options: Placement,
+  spaceOf: (owner: string | undefined) => string,
+  writtenFor: (record: StateRecord, item: PlanItem) => Promise<string | null | undefined>,
+): Promise<PlanItem[]> {
   // The batches of one conversation go together: they are added to one session.
   const groups = new Map<string, Map<string, PlanItem>>();
   const groupOf = (item: PlanItem) => (item.type === "conversation" ? `session\u0000${item.sessionId}` : item.key);
@@ -498,7 +505,15 @@ function separateOwners(items: readonly PlanItem[], ledger: Ledger, options: Pla
     else if (record.o !== undefined) holders.set(name, open.find((item) => item.owner === record.o) ?? open.find((item) => item.owner === undefined && wrote(record, item)));
     else {
       const there = open.filter((item) => record.sp === undefined || record.sp === spaceOf(item.owner));
-      holders.set(name, record.d === undefined ? latest : there.length === 1 ? there[0] : there.find((item) => wrote(record, item)));
+      let holder = record.d === undefined ? latest : there.find((item) => wrote(record, item));
+      if (holder === undefined && there[0] !== undefined) {
+        // A Space of its own is one user's already. A Space that several share is not.
+        const shared = options.spacePerOwner !== true && there.some((item) => item.owner !== undefined);
+        const owner = shared ? await writtenFor(record, there[0]) : undefined;
+        if (typeof owner === "string") holder = there.find((item) => item.owner === owner);
+        else if (owner === undefined && there.length === 1) holder = there[0];
+      }
+      holders.set(name, holder);
     }
   }
   return items.map((item) => {
@@ -615,7 +630,20 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     }
   };
 
-  const items = separateOwners(plan.items, ledger, options, (owner) => destinationOf(owner).id);
+  /** The owner an earlier run wrote on the Entry of `record`, which is in the Space of `item`. */
+  const writtenFor = async (record: StateRecord, item: PlanItem): Promise<string | null | undefined> => {
+    const { entries } = destinationOf(item.owner).target;
+    const { get } = entries;
+    if (record.e === undefined || get === undefined) return undefined;
+    try {
+      const entry = await run.attempt(() => get.call(entries, record.e as string));
+      return isObject(entry) ? field(entry.metadata, "source_owner") : undefined;
+    } catch {
+      return null;
+    }
+  };
+
+  const items = await separateOwners(plan.items, ledger, options, (owner) => destinationOf(owner).id, writtenFor);
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index] as PlanItem;
     if (options.signal?.aborted === true) {
