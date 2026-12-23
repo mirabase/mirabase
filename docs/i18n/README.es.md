@@ -945,7 +945,7 @@ La [Visión general de ingeniería](https://mirabase.io/roadmap/overview) relaci
 
 - **Solicitar una función:** abre una [solicitud de función](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml). Describe primero el problema que intentas resolver y después lo que te gustaría que hiciera Mirabase.
 - **¿Todavía es una pregunta abierta?** Inicia una discusión en [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).
-- Los cambios en la API pública o en el modelo de datos pasan por el proceso `rfc` de [GOVERNANCE.md](../../GOVERNANCE.md).
+- Los cambios en la API pública o en el modelo de datos pasan por el proceso `rfc` de [GOVERNANCE.md](../../.github/GOVERNANCE.md).
 
 </details>
 
@@ -967,7 +967,7 @@ Cada pull request aprobada llega a `main` en un commit que te acredita con una l
 - Errores y solicitudes de funciones: [Issues](https://github.com/mirabase/mirabase/issues)
 - Reportes de seguridad: [SECURITY.md](../../SECURITY.md), nunca en un issue público; lo que el contenido almacenado puede hacerle a un agente: [docs/security-model.md](../security-model.md)
 - Tokens de diseño, componentes y guía de estilo de mirabase.io y de la consola: [mirabase/design-system](https://github.com/mirabase/design-system)
-- Contribución: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [Código de conducta](../../CODE_OF_CONDUCT.md) · [Gobernanza](../../GOVERNANCE.md)
+- Contribución: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [Código de conducta](../../.github/CODE_OF_CONDUCT.md) · [Gobernanza](../../.github/GOVERNANCE.md)
 - Dale una estrella al repositorio para que más desarrolladores encuentren Mirabase
 
 <a href="https://star-history.com/#mirabase/mirabase&Date">
@@ -979,4 +979,4 @@ Cada pull request aprobada llega a `main` en un commit que te acredita con una l
 
 ## Licencia
 
-[Apache License 2.0](../../LICENSE). Consulta también [NOTICE](../../NOTICE). La licencia no cubre el nombre ni el logotipo de Mirabase: consulta [TRADEMARKS.md](../../TRADEMARKS.md).
+[Apache License 2.0](../../LICENSE). Consulta también [NOTICE](../../NOTICE). La licencia no cubre el nombre ni el logotipo de Mirabase: consulta [TRADEMARKS.md](../../.github/TRADEMARKS.md).

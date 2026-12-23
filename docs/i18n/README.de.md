@@ -945,7 +945,7 @@ Der [Engineering-Überblick](https://mirabase.io/roadmap/overview) ordnet jede K
 
 - **Funktion vorschlagen:** Eröffne einen [Feature Request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml). Beschreibe zuerst das Problem, das du lösen möchtest, und dann, was Mirabase tun sollte.
 - **Noch eine offene Frage?** Starte eine Diskussion unter [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).
-- Änderungen an der öffentlichen API oder am Datenmodell laufen über den `rfc`-Prozess in [GOVERNANCE.md](../../GOVERNANCE.md).
+- Änderungen an der öffentlichen API oder am Datenmodell laufen über den `rfc`-Prozess in [GOVERNANCE.md](../../.github/GOVERNANCE.md).
 
 </details>
 
@@ -967,7 +967,7 @@ Jeder genehmigte Pull Request landet auf `main`, in einem Commit, der dich mit e
 - Fehlerberichte und Funktionswünsche: [Issues](https://github.com/mirabase/mirabase/issues)
 - Sicherheitsmeldungen: [SECURITY.md](../../SECURITY.md), niemals als öffentliches Issue; was gespeicherte Inhalte bei einem Agenten bewirken können: [docs/security-model.md](../security-model.md)
 - Design-Tokens, Komponenten und Styleguide von mirabase.io und der Konsole: [mirabase/design-system](https://github.com/mirabase/design-system)
-- Mitwirken: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [Verhaltenskodex](../../CODE_OF_CONDUCT.md) · [Governance](../../GOVERNANCE.md)
+- Mitwirken: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [Verhaltenskodex](../../.github/CODE_OF_CONDUCT.md) · [Governance](../../.github/GOVERNANCE.md)
 - Gib dem Repository einen Stern, damit mehr Entwickler Mirabase finden
 
 <a href="https://star-history.com/#mirabase/mirabase&Date">
@@ -979,4 +979,4 @@ Jeder genehmigte Pull Request landet auf `main`, in einem Commit, der dich mit e
 
 ## Lizenz
 
-[Apache License 2.0](../../LICENSE). Siehe auch [NOTICE](../../NOTICE). Name und Logo von Mirabase sind von der Lizenz nicht abgedeckt: siehe [TRADEMARKS.md](../../TRADEMARKS.md).
+[Apache License 2.0](../../LICENSE). Siehe auch [NOTICE](../../NOTICE). Name und Logo von Mirabase sind von der Lizenz nicht abgedeckt: siehe [TRADEMARKS.md](../../.github/TRADEMARKS.md).

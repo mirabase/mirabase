@@ -940,7 +940,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 - **提交功能请求：** 新建一个[功能请求](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml)，先写你想解决的问题，再写希望 Mirabase 怎么做。
 - **仍是开放性问题？** 在 [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) 发起讨论。
-- 公开 API 或数据模型的变更走 [GOVERNANCE.md](../../GOVERNANCE.md) 中的 `rfc` 流程。
+- 公开 API 或数据模型的变更走 [GOVERNANCE.md](../../.github/GOVERNANCE.md) 中的 `rfc` 流程。
 
 </details>
 
@@ -962,7 +962,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 - 缺陷报告与功能请求：[Issues](https://github.com/mirabase/mirabase/issues)
 - 安全漏洞报告：请见 [SECURITY.md](../../SECURITY.md)，切勿提交公开 Issue。存储内容可能对 Agent 造成哪些影响，见 [docs/security-model.md](../security-model.md)
 - mirabase.io 与控制台的设计变量、组件和设计指南：[mirabase/design-system](https://github.com/mirabase/design-system)
-- 参与贡献：[CONTRIBUTING.md](../../CONTRIBUTING.md) · [行为准则](../../CODE_OF_CONDUCT.md) · [治理说明](../../GOVERNANCE.md)
+- 参与贡献：[CONTRIBUTING.md](../../CONTRIBUTING.md) · [行为准则](../../.github/CODE_OF_CONDUCT.md) · [治理说明](../../.github/GOVERNANCE.md)
 - 为 Mirabase 仓库加星（star），帮助更多开发者发现这套开源 Agent 上下文系统
 
 <a href="https://star-history.com/#mirabase/mirabase&Date">
@@ -974,4 +974,4 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 ## 许可证
 
-本项目采用 [Apache License 2.0](../../LICENSE) 许可协议，另请查阅 [NOTICE](../../NOTICE)。该许可证不涵盖 Mirabase 名称与标识，详情见 [TRADEMARKS.md](../../TRADEMARKS.md)。
+本项目采用 [Apache License 2.0](../../LICENSE) 许可协议，另请查阅 [NOTICE](../../NOTICE)。该许可证不涵盖 Mirabase 名称与标识，详情见 [TRADEMARKS.md](../../.github/TRADEMARKS.md)。

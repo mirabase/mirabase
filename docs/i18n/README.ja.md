@@ -945,7 +945,7 @@ Mirabase は次の方法で拡張できます。HTTP API（`/v2`。`GET /v2/open
 
 - **機能をリクエストする:** [Feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml) を作成してください。まず解決したい課題を、次に Mirabase にしてほしいことを書いてください。
 - **まだアイデアの段階なら:** [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) でディスカッションを始めてください。
-- 公開 API やデータモデルの変更は [GOVERNANCE.md](../../GOVERNANCE.md) の `rfc` プロセスに従います。
+- 公開 API やデータモデルの変更は [GOVERNANCE.md](../../.github/GOVERNANCE.md) の `rfc` プロセスに従います。
 
 </details>
 
@@ -967,7 +967,7 @@ Issue は事前の確認なしに誰でも作成できます: [バグを報告�
 - バグ報告と機能リクエスト: [Issues](https://github.com/mirabase/mirabase/issues)
 - セキュリティ報告: [SECURITY.md](../../SECURITY.md)（公開 Issue には投稿しないでください）。保存されたコンテンツがエージェントに及ぼしうる影響: [docs/security-model.md](../security-model.md)
 - mirabase.io とコンソールのデザイントークン、コンポーネント、スタイルガイド: [mirabase/design-system](https://github.com/mirabase/design-system)
-- コントリビュート関連: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [行動規範](../../CODE_OF_CONDUCT.md) · [ガバナンス](../../GOVERNANCE.md)
+- コントリビュート関連: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [行動規範](../../.github/CODE_OF_CONDUCT.md) · [ガバナンス](../../.github/GOVERNANCE.md)
 - より多くの開発者が Mirabase を見つけられるよう、リポジトリにスターを付けてください
 
 <a href="https://star-history.com/#mirabase/mirabase&Date">
@@ -979,4 +979,4 @@ Issue は事前の確認なしに誰でも作成できます: [バグを報告�
 
 ## ライセンス
 
-[Apache License 2.0](../../LICENSE)。[NOTICE](../../NOTICE) もあわせて参照してください。このライセンスには Mirabase の名称とロゴは含まれません。詳細は [TRADEMARKS.md](../../TRADEMARKS.md) を確認してください。
+[Apache License 2.0](../../LICENSE)。[NOTICE](../../NOTICE) もあわせて参照してください。このライセンスには Mirabase の名称とロゴは含まれません。詳細は [TRADEMARKS.md](../../.github/TRADEMARKS.md) を確認してください。

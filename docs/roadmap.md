@@ -11,7 +11,7 @@ voting opens there soon, and until then ideas are upvoted in
 [feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml) that starts with the
 problem you want solved; for an open question, start a discussion in
 [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).
-Changes to the public API or the data model go through the `rfc` process in [GOVERNANCE.md](../GOVERNANCE.md). If you
+Changes to the public API or the data model go through the `rfc` process in [GOVERNANCE.md](../.github/GOVERNANCE.md). If you
 want to help with an item, say so in its issue or discussion; most of them have smaller pieces that make good first
 contributions.
 

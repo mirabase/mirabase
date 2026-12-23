@@ -293,7 +293,7 @@ When one of these fails, the surface changed: update the description on purpose,
 
 Authentication, permissions, tenancy, migrations, `paths/normalize.ts` (its results are stored: changing it changes
 which stored paths match), the public API and the data model. These need a maintainer from the start, and changes to
-the public API or the data model follow the `rfc` process in [GOVERNANCE.md](GOVERNANCE.md).
+the public API or the data model follow the `rfc` process in [GOVERNANCE.md](.github/GOVERNANCE.md).
 
 ## Recipes
 

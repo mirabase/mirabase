@@ -943,7 +943,7 @@ Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET
 
 - **기능 요청하기:** [Feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml)를 열어 주세요. 해결하려는 문제를 먼저 적고, 그다음 Mirabase가 무엇을 해 주기를 바라는지 적어 주세요.
 - **아직 결론이 나지 않은 질문이라면:** [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas)에서 토론을 시작해 주세요.
-- 공개 API나 데이터 모델 변경은 [GOVERNANCE.md](../../GOVERNANCE.md)의 `rfc` 절차를 따릅니다.
+- 공개 API나 데이터 모델 변경은 [GOVERNANCE.md](../../.github/GOVERNANCE.md)의 `rfc` 절차를 따릅니다.
 
 </details>
 
@@ -965,7 +965,7 @@ Pull Request를 환영합니다. [CONTRIBUTING.md](../../CONTRIBUTING.md)부터 
 - 버그 제보 및 기능 요청: [Issues](https://github.com/mirabase/mirabase/issues)
 - 보안 취약점 신고: 공개 이슈로 올리지 말고 [SECURITY.md](../../SECURITY.md)를 따르세요. 저장된 콘텐츠가 에이전트에 미칠 수 있는 영향: [docs/security-model.md](../security-model.md)
 - mirabase.io와 콘솔의 디자인 토큰, 컴포넌트, 스타일 가이드: [mirabase/design-system](https://github.com/mirabase/design-system)
-- 기여 안내: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [행동 강령](../../CODE_OF_CONDUCT.md) · [거버넌스](../../GOVERNANCE.md)
+- 기여 안내: [CONTRIBUTING.md](../../CONTRIBUTING.md) · [행동 강령](../../.github/CODE_OF_CONDUCT.md) · [거버넌스](../../.github/GOVERNANCE.md)
 - 더 많은 개발자가 Mirabase를 찾을 수 있도록 저장소에 스타를 눌러 주세요
 
 <a href="https://star-history.com/#mirabase/mirabase&Date">
@@ -977,4 +977,4 @@ Pull Request를 환영합니다. [CONTRIBUTING.md](../../CONTRIBUTING.md)부터 
 
 ## 라이선스
 
-[Apache License 2.0](../../LICENSE)을 따릅니다. [NOTICE](../../NOTICE)도 함께 확인하세요. 이 라이선스는 Mirabase 이름과 로고에는 적용되지 않습니다. 자세한 내용은 [TRADEMARKS.md](../../TRADEMARKS.md)를 참고하세요.
+[Apache License 2.0](../../LICENSE)을 따릅니다. [NOTICE](../../NOTICE)도 함께 확인하세요. 이 라이선스는 Mirabase 이름과 로고에는 적용되지 않습니다. 자세한 내용은 [TRADEMARKS.md](../../.github/TRADEMARKS.md)를 참고하세요.
