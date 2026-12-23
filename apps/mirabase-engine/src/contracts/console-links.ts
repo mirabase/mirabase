@@ -7,7 +7,7 @@
 
 /** The pages of the console (`apps/developer-console/src/routes.ts`). Which of them an edition has is its own choice. */
 export const CONSOLE_ROUTE_PATHS = [
-  "/", "/quickstart", "/files", "/knowledge", "/memory", "/context", "/tasks", "/keys", "/spaces", "/team", "/reviews",
+  "/", "/quickstart", "/files", "/knowledge", "/memory", "/context", "/keys", "/spaces", "/team", "/reviews",
   "/usage", "/billing", "/connections", "/logs", "/processing",
 ] as const
 export type ConsoleRoutePath = (typeof CONSOLE_ROUTE_PATHS)[number]
