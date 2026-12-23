@@ -277,6 +277,14 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- CLI: `mirabase sync` no longer overwrites or deletes local files that are not on the server. After a refused upload (a
+  quota, a size limit, a missing permission), the next sync put the server's old text over the edited file and deleted
+  a new one; now the file stays and is sent again. Of two names the server treats as one (`Plan.md` and `plan.md`), one
+  content was lost; now both stay and the second is named. The first sync into a folder with an older copy replaced the
+  server's newer text; now the server's version keeps the name and yours becomes a conflict copy. One unreadable folder
+  stopped the whole sync, and an unreadable file was skipped without a word; now the rest is synced. `sync --once` and
+  `drain` print `not synced <path>: <reason>` for what was left out and exit with 1. Starting `sync` for a folder that
+  is gone, as with a disk that is not mounted, deleted every file on the branch; now it downloads them again.
 - All-in-one image: PostgreSQL is told to stop in time when the engine or the model server is slow or stuck. The stop
   waited for both without a limit, so on an overloaded machine `docker stop` could reach its 10 seconds first (exit
   code 137, and PostgreSQL crash recovery at the next start). The engine now gets its drain time plus 3 seconds, 5 in
@@ -330,6 +338,12 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
+- `scripts/install.sh`: an upgrade no longer reports the new version while the old engine goes on running. With a
+  `MIRABASE_IMAGE` line in `.env`, such as the README's Docker Hub line, it replaced the files and named the new image,
+  and Compose started the old one. It now stops before the backup when `MIRABASE_IMAGE` names another version, changes
+  nothing and prints the line to change; with the line changed, it pulls and starts that image. Starting an install
+  whose files and engine image differ says so. `MIRABASE_PORT` given to the installer also replaces another port in
+  `.env`; before, the next start went back to the old one. The READMEs and the upgrade guide mention the line.
 - Starter: step 5 of the demo waits for the context pack to have the edited file, as step 4 does for search. It asked
   once, so on a slow machine it could end with "The edited version is not in the pack yet".
 - Console: Connected agents lists a person's own API key once an agent has used it (the request log holds a request made
@@ -428,6 +442,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   no longer also counted as kept. `undoPlan()` now returns each memory and Entry once and counts `preexisting` per
   memory, not per record; a caller that carries out the plan itself should mark as undone every record that names the
   same id, as `undoImport()` does.
+- `@mirabase/migrate`: rows of two users with the same id are each imported. Before, only one of them was, and the other
+  was counted as a differing copy; if the exports were imported one after the other with one log, the second user's row
+  replaced the first user's memory. The same holds for conversations with one session id in two users' files. Run an
+  earlier import again with the same log to write what was missing: rows already imported are passed over. The log now
+  also keeps the user each item was filed under.
 - `@mirabase/migrate`: changed items include the previous recorded content digest in their Idempotency-Key, so an
   import, edit and revert within the server's 24-hour window no longer replays the original import response.
 - TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
@@ -531,6 +550,26 @@ Template for each release. Keep the headings in this order and leave out the emp
   includes a backup that keeps the engine stopped for more than five minutes. The rules that report a single event (a
   dead letter, storage drift, a failed cleanup) also fire for the first one after a start, when the counter did not
   exist before.
+- Framework integrations: an agent can read a file longer than 20,000 characters to its end. `mirabase_read_file`
+  stopped there with no way to go on, and an agent that wrote the text back replaced the whole file with its beginning
+  (the earlier version stayed in the history). The tool now takes `offset` and returns `next_offset`, and
+  `mirabase_write_file` replaces such a file only when the agent has read all of it or wrote it itself. For a file read
+  in parts, `etag` also says how much was shown; pass it to these tools as it is. In code that calls the SDK, use
+  `version_id`.
+- Framework integrations: `mirabase_write_file` saves `.json`, `.html` and `.csv` files with their own content type
+  instead of `text/plain`.
+- A renamed file is found by its new name. Search kept the name a file had when its text was written: after
+  `zebra.md` became `giraffe.md`, "giraffe" found nothing, "zebra" still found the file and showed the old name, and two
+  files that swapped names were each found by the other's. A rename now updates the title and the words in search at
+  once. With a vector index, the file's text is embedded once more in the background; a renamed or moved folder needs
+  none of this. A PDF or an e-book that carries a title of its own is still searched by that title and not by its name.
+  `GET /v2/entries?q=` no longer matches a name the file had before, and a file in the trash is listed under the name it
+  was deleted with. A file renamed before this release is corrected by its next rename, its next write or a reprocess.
+- Engine: a file or folder that was deleted, restored and deleted again before the restored files were processed lost
+  its memories for good: the next restore brought back the files without them. They now come back with the files. A
+  file that already lost its memories this way gets them again the next time it is processed (restore it from the
+  trash, or call `POST /v2/entries/{entry_id}/reprocess`); that makes a model call. It is left as it is when one of
+  those memories was forgotten, erased or corrected in another file since.
 - Console, on a phone: a memory cited by its own text wraps instead of making the page wider than the screen,
   and the next step of an empty page is under its text, which had half a line beside it.
 - Console: the Memory page counts and opens memories that are no longer in effect. "Rejected" always showed 0 and could
