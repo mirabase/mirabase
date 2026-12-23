@@ -522,6 +522,9 @@ export type ContextItem = {
   readonly detail: "full" | "pointer" | "card"
   readonly selected_by: string
   readonly newer_source?: string
+  /** Found by its words only, because its meaning is not indexed yet; `index_failed`: indexing it failed. */
+  readonly freshness?: string
+  readonly index_failed?: boolean
 }
 
 export type ContextPack = {

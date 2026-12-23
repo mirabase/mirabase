@@ -205,6 +205,25 @@ test("without the right to answer the button is absent and the reason is text; w
   assert.equal(has("Run"), false)
 })
 
+test("a passage that is not indexed yet, or whose indexing failed, says so in both modes", async () => {
+  const pack = packOf()
+  const items = pack.items.map((item, index) => (index === 1 ? { ...item, freshness: "pending_index" } : index === 2 ? { ...item, freshness: "pending_index", index_failed: true } : item))
+  const hit = (id: string, change: Record<string, unknown>) => ({ entry_id: id, version_id: "v", citation_id: id, title: id, path: `/${id}.md`, text: "words", source: "files", score: 0.5, ...change })
+  const { open } = setup({ routes: {
+    [CONTEXT]: () => json({ ...pack, items }),
+    "POST /v2/retrieval/search": () => json({ data: [hit("a", {}), hit("b", { freshness: "pending_index" }), hit("c", { freshness: "pending_index", index_failed: true })], partial: false }),
+  } })
+  await open()
+  await ask("price?")
+  await until("the rows", () => rows().length === 4)
+  const marks = (found: readonly Element[]) => found.map((row) => [...row.querySelectorAll(".x-ctx-form")].map((mark) => mark.textContent).join())
+  assert.deepEqual(marks(rows()), ["", "", "Not yet indexed", "Indexing failed"])
+  await open("/context?space=col_1&mode=search")
+  await ask("price?")
+  await until("the hits", () => document.querySelectorAll("a.x-ctx-hit").length === 3)
+  assert.deepEqual(marks([...document.querySelectorAll("a.x-ctx-hit")]), ["", "Not yet indexed", "Indexing failed"])
+})
+
 test("Search shows hits and offers a folder; the budget is not a search's", async () => {
   const { open, sent } = setup({ routes: { "POST /v2/retrieval/search": () => json({ trace_id: "trc_s", data: [{ citation_id: "c1", entry_id: "ent_faq", version_id: "ver_1", title: "faq.md", path: "/help/faq.md", text: "Refunds take five days.", score: 0.73, space_id: "col_1" }] }) } })
   await open()

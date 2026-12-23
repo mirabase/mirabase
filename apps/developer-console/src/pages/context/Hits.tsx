@@ -22,7 +22,7 @@ export function Hits({ hits, spaceId }: { /** `undefined` while the search runs.
           <li key={`${hit.citation_id}:${String(index)}`}>
             <a className="x-ctx-hit" href={recordHref(memory ? { kind: "memory", id: hit.memory?.id ?? hit.entry_id } : { kind: "file", id: hit.entry_id }, hit.space_id ?? spaceId)} onClick={onLinkClick}>
               <span className="x-num x-mono">{hit.score === undefined ? "–" : scoreText(hit.score, language)}</span>
-              <span className="x-ctx-text"><span className="x-ctx-snippet">{oneLine(hit.text ?? hit.memory?.text ?? hit.title)}</span><span className="x-ctx-place"><span>{place}</span></span></span>
+              <span className="x-ctx-text"><span className="x-ctx-snippet">{oneLine(hit.text ?? hit.memory?.text ?? hit.title)}</span><span className="x-ctx-place"><span>{place}</span>{hit.freshness !== undefined && <span className="x-ctx-form">{s(hit.index_failed === true ? "index.failed" : "index.pending")}</span>}</span></span>
             </a>
           </li>
         )

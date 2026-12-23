@@ -125,6 +125,7 @@ export function ItemList({ runs, spaceId, marked, onMark, onFocusRow, onOpen, op
           <span className="x-ctx-place">
             {place !== undefined && (href === undefined ? <span>{place}</span> : <a href={href} tabIndex={-1} title={place} onClick={onLinkClick}>{place}</a>)}
             {row.detail !== "full" && <span className="x-ctx-form">{l(row.detail === "card" ? "cx.detail.card" : "cx.detail.pointer")}</span>}
+            {row.item?.freshness !== undefined && <span className="x-ctx-form">{s(row.item.index_failed === true ? "index.failed" : "index.pending")}</span>}
           </span>
         </td>
         <td className="x-ctx-tokens">≈{num(row.tokens, language)}</td>

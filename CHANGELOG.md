@@ -67,6 +67,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Search hits and context items have an optional `index_failed` (only `true`, next to `freshness: "pending_index"`):
+  indexing that version failed, and it is found by its words only. `fields` on a search accepts the name, and the
+  TypeScript, Python and Go SDKs have it.
 - Integrations: `mirabase-hermes`, a memory provider for Hermes Agent, in development and held back from releases. It
   recalls memories with their source before a turn, and saves each turn to an outbox on disk before sending it, so
   closing Hermes or losing the connection does not lose it (#424).
@@ -79,7 +82,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   `POST /search` or `/get-memory`, the episode list from `GET /episodes/{group_id}`), not only a Cypher dump of the
   graph. A facts file saved as `<group_id>.json` files its facts under that group (they name none), or `--owner
   <group_id>` does; message episodes become one conversation per group.
-- Dify plugin scaffold with credential validation, file search and cited answers. Search and Answer prompt for a Space ID when the key has no default Space ([guide](docs/integrations/dify.md)).
+- Dify plugin, on the [Dify Marketplace](https://marketplace.dify.ai/plugin/mirabase/mirabase) as version 0.1.0, with credential validation, file search and cited answers. Search and Answer prompt for a Space ID when the key has no default Space ([guide](docs/integrations/dify.md)).
 - Docs: a guide for Strands Agents: connect over MCP with Strands' own client, cite file versions, and have a reviewer approve the agent's changes to files it did not create ([guide](docs/integrations/strands.md)).
 - TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `FileWriteParams.Message` and `BaseVersionID` are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` (only when set), as in TypeScript and Python, and `FileWrite` has the reply's `BaseVersionID` and `StaleBase`. A file over `MaxPutBytes` with either one is refused with `upload_unsupported_option` before anything is sent, by `Files.Write` and `Files.Upload`, because the multipart completion cannot carry them.
@@ -200,6 +203,24 @@ Template for each release. Keep the headings in this order and leave out the emp
   not show, are no longer part of the text. Existing files keep their old text until their content changes or they are
   reprocessed with `POST /v2/entries/{entry_id}/reprocess`, which can make model calls (see
   [Upgrading](docs/self-hosting.md#upgrading)).
+- Parser version 5 → 6 (`PARSER_VERSION` in `@mirabase/document-parsing`), for PDF and e-mail files. PDFs are read with
+  unpdf 3 (PDF.js 6.5): a glyph that carries its own combining mark, as in Thai, Hindi and Latin text with decomposed
+  accents, no longer puts a space or a line break inside the word. A PDF in which the data of a page is damaged was
+  refused; it is now stored with the text up to the damage, and the downgrade list names the page only when almost no
+  text of it is left. In a malformed PDF whose Chinese, Japanese or Korean font has a predefined encoding and no font
+  descriptor, the text in that font is left out, its Latin letters and digits included, as it already was when the font
+  has a descriptor; before, the Chinese, Japanese and Korean characters came out as wrong letters. E-mail is read with
+  postal-mime 4: recipients keep their order, the first of two `Subject` lines counts, an HTML body that names its
+  charset in a `<meta>` tag is read with it, a header line wrapped without indentation is kept as part of its field, a
+  multipart message without a boundary is read, and so is a message saved as UTF-16. Of a text in the charsets
+  iso-2022-kr, iso-2022-cn and hz-gb-2312, which postal-mime 4 does not decode, only the ASCII characters are readable,
+  and the downgrade list says so. A forwarded message encoded as base64 or quoted-printable is listed as an attachment
+  instead of being quoted in the text, so search no longer finds the text inside it. So is a message forwarded more
+  than 100 times over, or more than 10 times in an e-mail of about 30 MB. For e-mail text that names no charset and is
+  not UTF-8: a base64 or quoted-printable part is read as windows-1252, and when no known encoding fits an unencoded
+  message, it is still read as UTF-8 and the Entry's downgrade list now says so. Existing files keep their old text
+  until their content changes or they are reprocessed with `POST /v2/entries/{entry_id}/reprocess`, which can make
+  model calls (see [Upgrading](docs/self-hosting.md#upgrading)).
 - `mirabase-openai-agents` accepts `openai-agents` up to 0.28 (it was below 0.26).
 - `@mirabase/migrate`: the error for two files that would be written to one path now names both source files.
 - The starter demo without a chat model now prints a compact context pack for the edited launch plan, its citation and
@@ -214,6 +235,23 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
   version on Docker Hub.
+  the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.8 too, which
+  Docker Hub serves at the same digests as ghcr.io.
+- `scripts/self-host.sh doctor --starter`: when several starters run and none is named, it lists them and asks for
+  `-p NAME`, as `agent` and `console` do. Before, it checked the default project, whose key another starter on the port
+  refuses with 401.
+- Documentation: a member with `write_mode: proposal` creates new files directly, over REST and on both MCP addresses;
+  only changes to existing files of others wait for a reviewer. The README and SDK pages say where to see which
+  functions on `main` are not released yet, and that memories update once a language model is connected.
+- Console: every page of an empty Space (Knowledge, Memory, Context, Tasks, Request logs) names the same next step, "Add
+  content", which opens the block on the Overview. Files has its upload bar.
+- Console: the connect flow with every client is no longer on the Overview of an empty Space, which offers the one-prompt
+  setup instead. It stays on Connected agents and Quickstart, and `/?start=<client>` still opens it on the Overview.
+- Console: Recent activity lists what agents and other API clients did, from the request log, named by the agent. It
+  listed audit events, most of them the console's own page views. Requests that came through the CLI are left out: the
+  console `mirabase web` serves sends its own that way.
+- Console, on a phone: a page's button (Refresh, New key, New Space) is on the title's row when it fits there. It took a
+  row of its own under the description.
 - API document: `packs` on the billing price sheet is no longer deprecated. It lists the one-time top-ups on sale, and
   is empty on a deployment that sells none.
 - Console: the connect flow with every client is on Agents, and `/?start=<client>` opens it there for that client. It was
@@ -244,6 +282,24 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- All-in-one image: PostgreSQL is told to stop in time when the engine or the model server is slow or stuck. The stop
+  waited for both without a limit, so on an overloaded machine `docker stop` could reach its 10 seconds first (exit
+  code 137, and PostgreSQL crash recovery at the next start). The engine now gets its drain time plus 3 seconds, 5 in
+  this image, and the model server no longer comes before PostgreSQL. A stop while the embedding model is being loaded
+  for the first time no longer waits for that to finish. The smoke test stops a container whose engine is frozen.
+- Documentation: memory dreaming proposes merges and corrections only with its model-judged stage, which is off by
+  default, and never compares memories written with `POST /v2/memories`. The API and configuration pages, the
+  glossary and the AWS template said that dreaming itself proposes them.
+- A text file that was found right after the write no longer disappears from search when indexing it then fails for a
+  reason outside the text: the embedding service did not answer, was over its limit or refused the deployment's request,
+  the worker stopped (out of memory, for one), or the search index or file store did not answer. The latest version stays
+  found by its words until it is reprocessed, replaced or deleted. Its status says `state: "failed"` with
+  `searchable: true`, and its hits carry `index_failed: true`. This covers what was found before the failure: text of up
+  to 64 KiB. Longer files and other formats still need a reprocess, and so do versions that failed before the upgrade.
+  At most three such files go ahead of indexed content in a search or a context pack; the others come after it.
+- Such a failure now has a code of its own, `embedding_unavailable` or `indexing_interrupted`, instead of `job_failed`,
+  with a message that says what to do. The console shows the reason next to its Reprocess button.
+- The documentation said a file over 64 KiB is found by its first 64 KiB before it is indexed. It is not found until then.
 - On `fast`, a context or answer request with several questions can now find answers that passages about another
   question crowded out, and answers to questions that the first search does not reach in a long task: it reads about
   33 Chinese characters, or 64 different English words. A question without a match gets a short lookup, at most three
@@ -267,6 +323,15 @@ Template for each release. Keep the headings in this order and leave out the emp
 - API document, `/llms.txt`, and the README files and comments of the SDKs: they said that reads go on for an account
   with no tokens left or blocked by a debt (Mirabase Cloud only). Searches and context requests get 402
   `balance_insufficient` as well; what goes on is listing, reading, downloading, exporting and deleting stored data.
+- API document: search, context, answer, context feedback, the list of knowledge items (with `query`) and the table
+  aggregate list the 402 they answer on a deployment that sells prepaid tokens. Operations that never answer 402 no
+  longer list it: those that only delete or export stored data, cancel a job or an upload, or manage keys, principals,
+  members, webhooks or billing alerts. The description of every 402 names the possible codes and says when a retry
+  helps; before, it read "Client error". In TypeScript, the exported types `operations` and `paths` gain and lose
+  `responses[402]` in the same places.
+- API document and `/llms.txt`: context feedback and table aggregates are named among the calls that are refused when no
+  tokens are left. `/llms.txt` also says which background work waits for tokens (processing of stored content) and which
+  ends as `failed` (imports, background copies and merges, memory dreams).
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
