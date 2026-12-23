@@ -222,7 +222,7 @@ Run `pnpm check` (the linter, the type check and the engine's unit tests; no Doc
 | `packages/*` | `pnpm test:packages` | |
 | Engine code (`apps/mirabase-engine/`) | `pnpm test:unit`, then the related files with the test stack (`pnpm test:stack:up`, then `pnpm --filter @mirabase/engine test src/<dir>/<file>.test.ts`) | Docker |
 | Engine routes, migrations, retrieval | `pnpm test:integration` | Docker, a while |
-| The object store adapter (`apps/mirabase-engine/src/object-store/`) | With the test stack up (`pnpm test:stack:up`): `./scripts/dev-certs.sh`, `docker compose -f docker-compose.object-store-test.yml up -d --wait objects` and `docker compose -f docker-compose.object-store-test.yml run --rm bucket`, then `MIRABASE_TEST_S3_LENIENT_STORE=1 pnpm --filter @mirabase/engine test src/object-store/s3-live.test.ts` | Docker |
+| The object store adapter (`apps/mirabase-engine/src/object-store/`) | With the test stack up (`pnpm test:stack:up`): `./scripts/dev-certs.sh`, `docker compose -f scripts/dev/docker-compose.object-store-test.yml up -d --wait objects` and `docker compose -f scripts/dev/docker-compose.object-store-test.yml run --rm bucket`, then `MIRABASE_TEST_S3_LENIENT_STORE=1 pnpm --filter @mirabase/engine test src/object-store/s3-live.test.ts` | Docker |
 | TypeScript SDK (`sdk/`) | `pnpm test:sdk` | |
 | Python SDK (`sdk-python/`) | `pnpm test:python` | Python 3.11+ |
 | CLI (`clients/mirabase-cli/`) | `pnpm test:go`, and `gofmt -l .` prints nothing | Go |

@@ -189,7 +189,7 @@ Notes:
 - `pnpm test:unit` runs the engine test files that never open a database. Which files those are is decided
   mechanically (`src/testing/unit-tier.ts`); the unit tier installs a database driver that throws, so a misclassified
   test fails loudly instead of connecting to whatever is running.
-- The test stack is `docker-compose.test.yml` (PostgreSQL on port 54329; `MIRABASE_TEST_PG_URL` and
+- The test stack is `scripts/dev/docker-compose.test.yml` (PostgreSQL on port 54329; `MIRABASE_TEST_PG_URL` and
   `MIRABASE_TEST_QDRANT_URL` point elsewhere). One test database serves one run at a time.
 - Some integration tests need `ffmpeg`, `ffprobe`, LibreOffice or an S3-compatible store; without them those cases
   are skipped with a reason (outside CI).
