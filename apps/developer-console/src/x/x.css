@@ -355,7 +355,7 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
   .x-pagebar-actions .x-button { height: 36px; padding: 0 12px; }
   .x-pagebar-actions .button { min-height: 36px; height: 36px; padding: 0 12px; }
   .x-pagebar-actions .button-icon { width: 36px; min-width: 36px; padding: 0; }
-  .x-pagebar-actions .x-button:not([data-primary="true"]) { display: none; }
+  .x-pagebar-actions .x-button:not([data-primary="true"], [data-phone="true"]) { display: none; }
   .x-filterbar, .x-selectionbar { height: 44px; }
   .x-filterbar { padding-right: 0; }
   .x-filterbar-right { gap: 6px; padding-right: 16px; }

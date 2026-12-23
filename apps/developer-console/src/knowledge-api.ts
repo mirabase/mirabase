@@ -546,25 +546,6 @@ export type ContextPack = {
   readonly as_of?: { readonly time: string }
 }
 
-export type InspectRequest = {
-  readonly question: string
-  readonly spaceId: string
-  readonly tier: "fast" | "standard" | "deep"
-  readonly budgetTokens?: number
-}
-
-/** The body the Inspect box sends. `render: "json"` and `detail: "full"`: the page lays out `items` itself. */
-export function inspectBody(request: InspectRequest): Readonly<Record<string, unknown>> {
-  return {
-    task: request.question,
-    space_ids: [request.spaceId],
-    tier: request.tier,
-    render: "json",
-    detail: "full",
-    ...(request.budgetTokens === undefined ? {} : { budget_tokens: request.budgetTokens }),
-  }
-}
-
 // ---- the client ----
 
 /** The query string of a list read: 50 per page, with the largest token budget so a page is not cut short. */
@@ -660,7 +641,6 @@ export function knowledgeApi(api: Pick<Api, "baseUrl" | "fetch">) {
     processing: (spaceId: string) => call<SpaceProcessing>(`${space(spaceId)}/processing`),
     failed: (spaceId: string, cursor?: string) => call<{ readonly data: readonly FailedSource[]; readonly next_cursor?: string }>(
       `/v2/entries?space_id=${encodeURIComponent(spaceId)}&state=failed&limit=${String(PAGE_LIMIT)}${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}`),
-    inspect: (request: InspectRequest) => call<ContextPack>("/v2/retrieval/context", { method: "POST", body: inspectBody(request) }),
     /** The memories distilled from one source (`GET /v2/memories?entry_id=`, session-readable). */
     memoriesOf: (entryId: string, cursor?: string) => call<{ readonly data: readonly Memory[]; readonly next_cursor?: string }>(
       `/v2/memories?entry_id=${encodeURIComponent(entryId)}&limit=${String(PAGE_LIMIT)}${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}`),

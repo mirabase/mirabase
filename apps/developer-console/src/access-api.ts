@@ -1,5 +1,5 @@
 /**
- * The access routes of the open engine, as the Connected agents page uses them: principals, Space memberships and the
+ * The access routes of the open engine, as the Agents page uses them: principals, Space memberships and the
  * key list with the fields that tie a key to its principal. Every route here is served by a self-hosted engine; none is
  * part of the account system.
  *
@@ -7,7 +7,7 @@
  *   (403 `api_key_required`); the page then lists keys without their principals (`readAgents` in `agents-model.ts`).
  * - `GET /v2/spaces/{id}/members`, `PUT` and `DELETE /v2/spaces/{id}/members/{principal}`: `knowledge:manage` and the
  *   Space's owner for the writes.
- * - `GET /v2/api-keys`: the same list the Keys page reads, typed with `principal_id` and `created_by`.
+ * - `GET /v2/api-keys`: the list the Agents page reads, typed with `principal_id` and `created_by`.
  * - `GET /v2/request-logs?key_id=…&limit=1`: the last request of a key, for the client it named. With `client=mcp`, the
  *   last request an agent made with it (`lastAgentRequest`).
  * - `POST /v2/principals`: a tenant admin key adds a person or an agent. The body says `grant_capabilities`, never

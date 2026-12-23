@@ -123,6 +123,7 @@ export type Verb<T> = {
   /**
    * `true`: a button in the inspector's foot. Only for a verb that changes the record, and for at most three of a
    * record's verbs (`FOOT_MAX`): the foot is the same in every language. Every other verb is in the foot's menu.
+   * A link that opens the related record (the run of a request, its agent) may stand there too.
    */
   readonly foot?: boolean
 }
