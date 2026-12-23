@@ -324,6 +324,12 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
+- `scripts/install.sh`: an upgrade no longer reports the new version while the old engine goes on running. With a
+  `MIRABASE_IMAGE` line in `.env`, such as the README's Docker Hub line, it replaced the files and named the new image,
+  and Compose started the old one. It now stops before the backup when `MIRABASE_IMAGE` names another version, changes
+  nothing and prints the line to change; with the line changed, it pulls and starts that image. Starting an install
+  whose files and engine image differ says so. `MIRABASE_PORT` given to the installer also replaces another port in
+  `.env`; before, the next start went back to the old one. The READMEs and the upgrade guide mention the line.
 - Starter: step 5 of the demo waits for the context pack to have the edited file, as step 4 does for search. It asked
   once, so on a slow machine it could end with "The edited version is not in the pack yet".
 - Console: Connected agents lists a person's own API key once an agent has used it (the request log holds a request made
@@ -422,6 +428,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   no longer also counted as kept. `undoPlan()` now returns each memory and Entry once and counts `preexisting` per
   memory, not per record; a caller that carries out the plan itself should mark as undone every record that names the
   same id, as `undoImport()` does.
+- `@mirabase/migrate`: rows of two users with the same id are each imported. Before, only one of them was, and the other
+  was counted as a differing copy; if the exports were imported one after the other with one log, the second user's row
+  replaced the first user's memory. The same holds for conversations with one session id in two users' files. Run an
+  earlier import again with the same log to write what was missing: rows already imported are passed over. The log now
+  also keeps the user each item was filed under.
 - `@mirabase/migrate`: changed items include the previous recorded content digest in their Idempotency-Key, so an
   import, edit and revert within the server's 24-hour window no longer replays the original import response.
 - TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
