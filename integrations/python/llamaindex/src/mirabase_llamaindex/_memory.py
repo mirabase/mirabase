@@ -8,8 +8,9 @@ import uuid
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from llama_index.core.base.llms.types import ChatMessage, MessageRole
-from llama_index.core.memory.memory import BaseMemoryBlock
+from llama_index.core.base.llms.types import ChatMessage, MessageRole, TextBlock
+from llama_index.core.memory.memory import BaseMemoryBlock, Memory
+from llama_index.core.storage.chat_store.base_db import MessageStatus
 from mirabase import Mirabase, RequestOptions
 from pydantic import Field, PrivateAttr
 
@@ -55,7 +56,9 @@ class MirabaseMemoryBlock(BaseMemoryBlock[str]):
     ``Memory``'s own. A failed or slow read returns no context and a failed write is logged: memory never breaks the
     agent. Three failed reads in a row pause reading for 30 seconds.
 
-    Pin the client to a Space (``mb.space(id)`` or ``mb.space_for(user_id)``) to keep users apart.
+    Pin the client to a Space (``mb.space(id)`` or ``mb.space_for(user_id)``) to keep users apart. Give the block to a
+    :class:`MirabaseMemory` rather than to a plain ``Memory``, which puts what it returns in the system message: that
+    changes with every question, and the model provider's prompt cache then misses the whole conversation.
     """
 
     name: str = Field(default="mirabase_memory", description="The name of the memory block.")
@@ -132,3 +135,85 @@ class MirabaseMemoryBlock(BaseMemoryBlock[str]):
             )
         except Exception as error:  # noqa: BLE001 - a failed write is reported, never raised into the agent
             _log.warning("Mirabase could not store %d messages: %s", len(batch), error)
+
+
+class MirabaseMemory(Memory):
+    """LlamaIndex's ``Memory``, with Mirabase's context placed so that the model provider's prompt cache keeps working.
+
+    A provider caches a request as a prefix. ``Memory`` puts what its blocks return in the system message, or in front
+    of the latest user message, and forgets it: the start of the request changes with every question. The context of a
+    :class:`MirabaseMemoryBlock` goes at the end of the user message it was read for, is read once for that message, and
+    is put back there in every later call, so each request starts with all of the one before. Other blocks go where
+    ``insert_method`` says.
+
+    Together the kept texts get the share of ``token_limit`` that is not reserved for the chat history
+    (``1 - chat_history_token_ratio``). When they pass it, all but the newest are dropped at once: that misses the cache
+    once, and then there is room again. They live in this object: after a restart, earlier messages go out without them.
+    """
+
+    # What each user message was sent with, "" for nothing (also when the read failed: adding it halfway through a tool
+    # loop would change the start of the request). By session, place in the whole conversation, and text.
+    _sent: dict[tuple[str, int, str], str] = PrivateAttr(default_factory=dict)
+
+    @classmethod
+    def class_name(cls) -> str:
+        return "MirabaseMemory"
+
+    async def aget(self, input: str | ChatMessage | None = None, **block_kwargs: Any) -> list[ChatMessage]:  # noqa: A002
+        ours = [block for block in self.memory_blocks if isinstance(block, MirabaseMemoryBlock)]
+        others = [block for block in self.memory_blocks if not isinstance(block, MirabaseMemoryBlock)]
+        messages = await Memory.aget(self.model_copy(update={"memory_blocks": others}), input=input, **block_kwargs)
+        if not ours:
+            return messages
+        history = await self.aget_all(status=MessageStatus.ACTIVE)
+        # The messages flushed so far. Counting them in gives a message the same place after the next flush.
+        flushed = await self.sql_store.count_messages(self.session_id, status=MessageStatus.ARCHIVED)
+        turns = {
+            at: (self.session_id, flushed + at, message.content or "")
+            for at, message in enumerate(history)
+            if message.role == MessageRole.USER
+        }
+        question = history
+        newest = max(turns, default=None)
+        if isinstance(input, str) and (newest is None or turns[newest][2] != input):
+            # Agents store the question before they ask for the messages, and most chat engines after.
+            newest = len(history)
+            turns[newest] = (self.session_id, flushed + newest, input)
+            question = [*history, ChatMessage(role=MessageRole.USER, content=input)]
+        # Only what this request can use: the messages that were flushed took theirs with them.
+        sent = {key: self._sent[key] for key in turns.values() if key in self._sent}
+        if newest is not None and turns[newest] not in sent:
+            texts = [
+                await block.aget(question[: newest + 1], session_id=self.session_id, **block_kwargs) for block in ours
+            ]
+            sent[turns[newest]] = "\n\n".join(text for text in texts if text)
+            room = self.token_limit * (1 - self.chat_history_token_ratio)
+            if sum(len(self.tokenizer_fn(text)) for text in sent.values() if text) > room:
+                sent = {key: text if key == turns[newest] else "" for key, text in sent.items()}
+        self._sent = sent
+        before = len(messages) - len(history)
+        placed = list(messages)
+        for at, key in turns.items():
+            text = sent.get(key)
+            if not text:
+                continue
+            if at == len(history):
+                # The question is not among the messages yet: the caller adds it after these.
+                placed.append(ChatMessage(role=MessageRole.USER, content=text))
+            else:
+                message = messages[before + at]
+                # A copy: a chat store may hand out the very objects it keeps. The empty line is for models whose
+                # adapter joins the text blocks of a message into one string.
+                blocks = [*message.blocks, TextBlock(text=f"\n\n{text}")]
+                placed[before + at] = message.model_copy(update={"blocks": blocks})
+        return placed
+
+    async def aset(self, messages: list[ChatMessage]) -> None:
+        await super().aset(messages)
+        # What comes after these messages is new, also when it says the same as before.
+        end = len(messages) + await self.sql_store.count_messages(self.session_id, status=MessageStatus.ARCHIVED)
+        self._sent = {key: text for key, text in self._sent.items() if key[1] < end}
+
+    async def areset(self, status: MessageStatus | None = None) -> None:
+        await super().areset(status=status)
+        self._sent = {}
