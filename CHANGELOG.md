@@ -439,6 +439,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   first"). It was the agent's own line, "I'll look it up first".
 - Console, on a phone: a memory cited by its own text and a long suggested question wrap instead of making the page wider
   than the screen, and the next step of an empty page is under its text, which had half a line beside it.
+- Engine: a file or folder that was deleted, restored and deleted again before the restored files were processed lost
+  its memories for good: the next restore brought back the files without them. They now come back with the files. A
+  file that already lost its memories this way gets them again the next time it is processed (restore it from the
+  trash, or call `POST /v2/entries/{entry_id}/reprocess`); that makes a model call. It is left as it is when one of
+  those memories was forgotten, erased or corrected in another file since.
 
 ### Security
 
