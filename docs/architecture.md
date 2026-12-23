@@ -117,7 +117,7 @@ sequenceDiagram
   end
 ```
 
-The agent's changes stay on the branch and main does not change. When the agent's key may only propose changes (a member with `write_mode: proposal`), its merge request becomes a proposal; a reviewer reads the diff and approves or rejects it. A reviewer with write access can also merge the branch directly. A merge of up to 1,000 paths applies all of its changes or none; a larger one runs as a job in chunks (see [Concepts](concepts.md)). Files on a branch are not searchable until they are merged; merged files then go through the core loop.
+The agent's changes stay on the branch and main does not change. When the agent's key may only propose changes (a member with `write_mode: proposal`), its merged changes to files of others become proposals; a reviewer reads each diff and approves or rejects it. Over REST that takes the header `Prefer: handling=proposal`, which the MCP tool sends itself. Without the header, or when the merge deletes a file of others, the merge is refused with `403 proposal_required` and writes nothing. New files, and files the agent created, merge directly. A reviewer with write access can also merge the branch directly. A merge of up to 1,000 paths applies all of its changes or none; a larger one runs as a job in chunks (see [Concepts](concepts.md)). Files on a branch are not searchable until they are merged; merged files then go through the core loop.
 
 ### The context compiler
 
@@ -249,7 +249,9 @@ A write, from the HTTP request to an answer that cites it:
    `cloud-api/file-write.ts`, which takes the Space lock (`cloud-api/space-write-transaction.ts`), resolves the path
    (`paths/`), and commits the Entry, its new version (`entries/`) and the first processing job together. The
    change is recorded in the change feed (`change-feed/feed.ts`); small text is copied to the fresh-text buffer
-   (`fresh-text/buffer.ts`) so it is searchable at once. When a current-state question finds identical excerpts
+   (`fresh-text/buffer.ts`) so it is searchable at once. It leaves the buffer when the version is indexed, replaced
+   or deleted, or fails; it stays when only indexing failed for a reason outside the text
+   (`processing-contracts/index-failure.ts`), so the words are still found until a reprocess. When a current-state question finds identical excerpts
    in this buffer, the context compiler keeps the highest-ranked copy with its own date. It marks the value as
    outdated only if the conflicting source is newer than every dated copy it considered in the same Space.
 3. **Jobs.** Jobs are rows in PostgreSQL. `jobs/worker-pool.ts` claims them with leases; `ingest/worker.ts` dispatches
