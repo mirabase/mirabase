@@ -382,7 +382,7 @@ chat-completions or messages response; pass `reply_text=lambda reply: ...` for a
   lower `budget_tokens` or drop old messages.
 - **Changes that miss the cache:** other messages before the last question, another system prompt or other tools, and
   another `space`, `recall_spaces` or `budget_tokens` for one call, which counts as another conversation. When you drop
-  or edit earlier messages and it is not certain which one a message is, it goes out without context.
+  or edit messages, or regenerate a reply, and it is not certain which one a message is, it goes out without context.
 - **One `session_id` per conversation.** The context of earlier messages is kept in memory by `session_id`, Space and
   budget, for the 1,000 conversations used last and up to 16 million characters. Without a `session_id` of its own, a
   conversation shares one with all others of that wrapper.

@@ -122,8 +122,8 @@ own messages do not get the context: the middleware remembers what it sent. So u
 conversation, and keep it for as long as the conversation runs. What else to know:
 
 - Each request is a complete prefix of the next one as long as you add to the end of the conversation and change nothing
-  before it. When you drop or edit earlier messages and it is not certain which one a message is, it goes out without
-  context.
+  before it. When you drop or edit messages, or regenerate a reply, and it is not certain which one a message is, it
+  goes out without context.
 - Anthropic caches only up to the `cache_control` breakpoints you set yourself.
 - Earlier context stays in the request, up to `budgetTokens` (4,000 by default) for each question, so a long conversation
   grows faster. The provider's cache makes the repeated part cheap. Without it, or after a pause longer than the cache

@@ -358,7 +358,7 @@ object; pass `{ replyText: (reply) => ... }` for another shape.
   `budgetTokens` or drop old messages.
 - **Changes that miss the cache:** other messages before the last question, another system prompt or other tools, and
   another `space`, `recallSpaces` or `budgetTokens` for one call, which counts as another conversation. When you drop or
-  edit earlier messages and it is not certain which one a message is, it goes out without context.
+  edit messages, or regenerate a reply, and it is not certain which one a message is, it goes out without context.
 - **What was sent is kept in the memory of the process**, by conversation: `sessionId`, Space, Spaces read and budget. The
   1,000 conversations used last are kept, up to 16 million characters in all. See below for a restart, a second server
   or a wrapper made for each request.
