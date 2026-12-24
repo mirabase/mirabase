@@ -63,15 +63,23 @@ response = await agent.run("What should I cook tonight?", memory=memory)
 
 **`MirabaseMemory` is LlamaIndex's `Memory` that keeps the provider's prompt cache working.** A provider caches a
 request as a prefix. A plain `Memory` puts the context in the system message, where it changes with every question, so
-the whole conversation is sent uncached each time. `MirabaseMemory` puts it at the end of the user message it was read
+with every question the provider reads the whole conversation anew. `MirabaseMemory` puts it at the end of the user message it was read
 for, and puts the same text back there in every later request. What to know:
 
 - Earlier context stays in the request. All of it together gets `token_limit * (1 - chat_history_token_ratio)` tokens
-  (9,000 with LlamaIndex's defaults); when it passes that, all but the newest is dropped, which misses the cache once.
-  Raise `token_limit` or lower `budget_tokens` to keep more.
-- When `Memory` flushes old messages, the request starts at another message, and the cache is missed once.
-- The context is kept in the `MirabaseMemory` object. After a restart, earlier messages go out without it: the cache is
-  missed once, and Anthropic's documentation says a request that replays `thinking` blocks can then be refused (400).
+  (9,000 with LlamaIndex's defaults); when it passes that, all but the newest is dropped, and the cache is missed. A
+  context may take 4,000 tokens unless you set `budget_tokens`, so with full ones the defaults have room for two, and
+  this happens at every second question. Raise `token_limit` to what your model can take, or lower `budget_tokens`.
+- When `Memory` flushes old messages, the request starts at another message, and the cache is missed.
+- The context is kept in the `MirabaseMemory` object, and there is no way to save it yet. Use one object per
+  conversation and keep it. After a restart, or with a new object for every request, earlier messages go out without it,
+  and the cache is missed.
+- In all three cases a model call can fail if you replay Anthropic `thinking` blocks: Anthropic documents that its newer
+  models refuse a request with a 400 when anything before a thinking block has changed, and all later ones too, until you
+  remove those blocks or set `thinking.block_binding.prefix_mismatch_behavior` to `"drop_block"` (a beta).
+- Anthropic caches only up to the `cache_control` breakpoints you set yourself.
+- Deleting a memory changes what later questions find. The text that was sent before stays in the object until it is
+  dropped or you call `memory.reset()`.
 - Chat engines that store the question only after the answer (`ContextChatEngine`, `CondensePlusContextChatEngine`) get
   the context as a separate user message before the question. It moves into the question's message in the next request,
   so what is cached then ends just before that question.

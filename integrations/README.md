@@ -77,9 +77,11 @@ so where it matters. See [examples/README.md](../examples/README.md) to run them
   recall timeout, a 30 s pause after three failures, `<` escaped inside `<mirabase_context>`, citation marks removed
   from stored replies, secrets redaction on, `flush()` for short-lived processes. Context is read for every new
   message; the steps of one tool loop share it.
-- **Context stays with its message (Vercel AI and Mastra).** It goes at the end of the user message it was read for,
-  and later requests send it there again, so each request is a complete prefix of the next one and the provider's prompt
-  cache stays usable. `saveContext()` and `restoreContext()` carry it to another process.
+- **Context stays with its message (Vercel AI, Mastra and LlamaIndex's `MirabaseMemory`).** It goes at the end of the
+  user message it was read for, and later requests send it there again. As long as a conversation only grows at its end,
+  each request is a complete prefix of the next one and the provider's prompt cache stays usable. The memory object
+  remembers what it sent, so keep one per conversation. For Vercel AI and Mastra, `saveContext()` and `restoreContext()`
+  carry it to another process, or to the next request when each makes a new object.
 - **One Space per end user.** Pass `await mb.spaceFor(userId)`; histories and sessions read only that Space, so two
   users with the same session id never share a history. The pinned client selects the Space; who may read it is still
   decided by the key's scope and its principal's role in the Space.

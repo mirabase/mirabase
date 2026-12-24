@@ -13,9 +13,10 @@ What a wrapped ``create`` does:
 - **In every later call** of the conversation the earlier user messages get the same text again, so each request
   starts with all of the one before and the provider's prompt cache keeps working. You go on passing your own
   messages, without that text. It is kept in this process, by ``session_id``, Space and budget: give every
-  conversation its own ``session_id``. After a restart, or on another server, the earlier messages go out without
-  it: that misses the cache once, and Anthropic may refuse a request that replays ``thinking`` blocks (400).
-  ``client.mirabase.save_context()`` and ``restore_context()`` carry it over.
+  conversation its own ``session_id``. After a restart, on another server or with a new wrapper, the earlier messages
+  go out without it, unless ``client.mirabase.save_context()`` and ``restore_context()`` carry it over: the model no
+  longer sees it and the cache is missed. If you replay Anthropic ``thinking`` blocks, that request and all later
+  ones can be refused with a 400, until you remove those blocks or set ``prefix_mismatch_behavior: "drop_block"``.
 - **Where it reads and writes.** One Space: ``space`` when you give it, otherwise the Mirabase client's Space
   (the one it is pinned to, else your default Space). Turns are stored there and context is read from there,
   so what one end user said is never put in front of another as long as each has a Space. ``recall_spaces``
@@ -467,8 +468,9 @@ class MemoryHandle:
 
         Raises :class:`MirabaseConfigError`, and then changes nothing: ``invalid_saved_context`` (not such a dict, or
         edited), ``unsupported_saved_context`` (another version, or written by the TypeScript SDK) or
-        ``saved_context_mismatch`` (another session, Space or budget). Going on without it costs one miss of the
-        provider's prompt cache."""
+        ``saved_context_mismatch`` (another session, Space or budget). If you go on without it, the model does not see
+        the earlier context and the provider's prompt cache is missed; see the module documentation for thinking
+        blocks."""
         settings = self._named(session_id, space, recall_spaces, budget_tokens)
         turns = check(saved)
         check_same(saved, settings.session_id, self._space(settings), self._spaces_read(settings), settings.budget_tokens)

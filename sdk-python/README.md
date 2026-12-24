@@ -346,7 +346,7 @@ reply = openai.chat.completions.create(model=model, messages=messages)  # stream
 openai.chat.completions.create(model=model, messages=messages, mirabase={"space": user_space, "session_id": "chat-43"})
 ```
 
-`wrap_anthropic(Anthropic(), Mirabase())` does the same for `messages.create`, and both accept the async
+`wrap_anthropic(Anthropic(), Mirabase(), session_id=...)` does the same for `messages.create`, and both accept the async
 clients.
 
 For any other way of calling a model (`requests`, a local model, another SDK), `auto_memory` does the same around
@@ -372,28 +372,43 @@ chat-completions or messages response; pass `reply_text=lambda reply: ...` for a
   one call, that call runs without memory and the error is reported.
 - **Prompt caching keeps working.** A provider caches a request as a prefix, so the wrapper puts the context at the end
   of the question it belongs to and sends the same text with that message in every later request. The system prompt is
-  not touched, and neither are your objects: go on passing your own `messages`. Earlier context therefore stays in the
-  request, up to `budget_tokens` (2,500 by default) for each question. If you shorten the history, messages the
-  wrapper no longer recognizes go out without context.
+  not touched, and neither are your objects: go on passing your own `messages`. This holds as long
+  as you add to the end of the conversation and change nothing before it. Anthropic caches only up to the
+  `cache_control` breakpoints you set yourself.
+- **Earlier context stays in the request**, up to `budget_tokens` (2,500 by default) for each question. A long
+  conversation therefore grows faster. The provider's cache makes the repeated part cheap; without it (no
+  `cache_control`, or a pause longer than the cache lives) those tokens cost more than context for one question alone.
+  For conversations with long pauses, look at a cache with a longer life, such as Anthropic's one hour. To send less,
+  lower `budget_tokens` or drop old messages.
+- **Changes that miss the cache:** other messages before the last question, another system prompt or other tools, and
+  another `space`, `recall_spaces` or `budget_tokens` for one call, which counts as another conversation. When you drop
+  or edit earlier messages and it is not certain which one a message is, it goes out without context.
 - **One `session_id` per conversation.** The context of earlier messages is kept in memory by `session_id`, Space and
   budget, for the 1,000 conversations used last and up to 16 million characters. Without a `session_id` of its own, a
   conversation shares one with all others of that wrapper.
-- **After a restart, or on another server**, that context is gone unless you carry it over:
+- **After a restart, on another server, or with a new wrapper for each request**, that context is gone unless you carry
+  it over. Restore it before every call and save it after; restoring what is already known changes nothing:
 
   ```python
-  saved = openai.mirabase.save_context(session_id="chat-42")      # a plain dict: store it as JSON with the messages
-  openai.mirabase.restore_context(saved, session_id="chat-42")    # before the next call, in the other process
+  if saved:                                                     # what you stored after the last call
+      openai.mirabase.restore_context(saved, session_id="chat-42")
+  # ... the model call ...
+  saved = openai.mirabase.save_context(session_id="chat-42")    # a plain dict: store it as JSON with the messages
   ```
 
   Name the conversation with the options its model calls get (`session_id`, `space`, `recall_spaces`,
-  `budget_tokens`). Restoring adds to what is known, so you can restore before and save after every call. In `asyncio`
-  code use `asave_context` and `arestore_context`; `auto_memory` has all four. **The saved dict holds memory text in
-  clear:** keep it as safe as the conversation, and note that deleting a memory in Mirabase does not delete it there.
-  A dict that is damaged, or of another conversation, raises `MirabaseConfigError`.
+  `budget_tokens`). In `asyncio` code use `asave_context` and `arestore_context`; `auto_memory` has all four. **The
+  saved dict holds memory text in clear:** keep it as safe as the conversation. A dict that is damaged, or of another
+  conversation, raises `MirabaseConfigError`.
 
-  Without it, calls still work: the earlier messages go out without their context, which misses the provider's cache
-  once. Anthropic's documentation says that a request that replays `thinking` blocks can then be refused with a 400,
-  because the text before them changed.
+  Without it, the earlier messages go out without their context: the model no longer sees it, and the provider's cache
+  is missed, at every question if every request makes a new wrapper. If you replay Anthropic `thinking` blocks, the call
+  can fail: Anthropic documents that its newer models refuse a request with a 400 when anything before a thinking block
+  has changed, and all later ones too, until you remove those blocks or set
+  `thinking.block_binding.prefix_mismatch_behavior` to `"drop_block"` (a beta).
+- **Deleting a memory** changes what later questions find. The text that was sent before stays in the conversation: it
+  is sent again with its message, and it is in every dict you saved. To stop that, go on under a new `session_id` and
+  delete the saved dict.
 - **It never fails your model call.** Recall waits at most `recall_timeout` (3 seconds) before the model call goes ahead without context, and
   after three failed reads in a row, recall is skipped for 30 seconds. Turns are stored on worker threads; the interpreter
   waits for them at exit, and `openai.mirabase.flush()` waits earlier (`background=False` stores before

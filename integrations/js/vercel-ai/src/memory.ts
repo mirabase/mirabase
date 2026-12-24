@@ -18,9 +18,10 @@ export type MirabaseMemoryMiddleware = LanguageModelMiddleware & {
   flush(timeoutMs?: number): Promise<boolean>;
   /**
    * The context sent so far in this conversation, as plain JSON to keep next to its messages. **It holds memory text.**
-   * Without it, after a restart or on another server, the earlier user messages go out without their context: calls
-   * work, but the provider's prompt cache is missed once, and Anthropic documents that a request which replays thinking
-   * can be refused with a 400 when the text before it changed.
+   * Without it, after a restart, on another server or with a new instance, the earlier user messages go out without
+   * their context: the model no longer sees it and the provider's prompt cache is missed. If you replay Anthropic
+   * thinking blocks, that request and all later ones can be refused with a 400, until you remove those blocks or set
+   * `prefix_mismatch_behavior: "drop_block"`.
    */
   saveContext(): Promise<SavedContext>;
   /**

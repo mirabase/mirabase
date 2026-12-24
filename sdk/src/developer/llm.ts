@@ -16,7 +16,8 @@
  *   sent with each user message and puts the same text back in every later request of the conversation. Each request
  *   is then a complete prefix of the next one, and the system prompt never changes. A turn whose read fails, or that
  *   has `recall: false`, gets nothing new and still carries the context of the turns before it. This is kept in the
- *   memory of the process: see {@link MemoryHandle.saveContext} for a restart or a second server.
+ *   memory of the process, by `sessionId`, Space and budget: give each conversation its own `sessionId`, and see
+ *   {@link MemoryHandle.saveContext} for a restart, a second server or a wrapper made for each request.
  * - **Where it reads and writes.** One Space: `space` when you give it, otherwise the Mirabase client's Space
  *   (the one it is pinned to, else your default Space). Turns are stored there and context is read from there,
  *   so what one end user said is never put in front of another as long as each has a Space. `recallSpaces`
@@ -154,9 +155,10 @@ export interface MemoryHandle {
    * model call; pass it to `restoreContext` in the process that makes the next one. **It holds memory text**: store it
    * as carefully as the conversation. Deleting a memory in Mirabase does not remove it from a saved state.
    *
-   * Without it, after a restart or on another server, the earlier user messages go out without their context. Calls
-   * still work, but the provider's prompt cache is missed once, and Anthropic documents that a request which replays
-   * thinking blocks can be refused with a 400 when the text before them changed.
+   * Without it, after a restart, on another server or with a new wrapper, the earlier user messages go out without their
+   * context: the model no longer sees it and the provider's prompt cache is missed. If you replay Anthropic thinking
+   * blocks, that request and all later ones can be refused with a 400, until you remove those blocks or set
+   * `prefix_mismatch_behavior: "drop_block"`.
    *
    * @example
    * await redis.set("ctx:chat-42", JSON.stringify(await openai.mirabase.saveContext({ sessionId: "chat-42" })));
@@ -166,8 +168,8 @@ export interface MemoryHandle {
    * Takes back what `saveContext` returned. Name the conversation the same way as in its model calls. What this process
    * knows already stays, so calling it before every request is safe. Throws a `MirabaseConfigError` and changes nothing
    * when the state is not one (`invalid_saved_context`), is of another version or SDK (`unsupported_saved_context`) or
-   * belongs to another conversation, Space or budget (`saved_context_mismatch`). You can catch it and go on: only the
-   * prompt cache is lost.
+   * belongs to another conversation, Space or budget (`saved_context_mismatch`). If you catch it and go on, the call
+   * runs without the earlier context, as described at `saveContext`.
    *
    * @example
    * await openai.mirabase.restoreContext(JSON.parse(saved), { sessionId: "chat-42" });

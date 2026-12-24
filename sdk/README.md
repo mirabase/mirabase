@@ -317,7 +317,8 @@ await openai.chat.completions.create(withMirabase({ model, messages }, { space: 
 await openai.mirabase.flush(); // turns are stored in the background; wait for them before exiting
 ```
 
-`wrapAnthropic(new Anthropic(), { mirabase })` does the same for `messages.create`.
+`wrapAnthropic(new Anthropic(), { mirabase, sessionId })` does the same for `messages.create`. Give each conversation
+its own `sessionId`, in the options or per call: calls without one all count as the same conversation.
 
 For any other way of calling a model (`fetch`, a local model, another SDK), `autoMemory` does the same around a
 function you write. It takes the options of `wrapOpenAI` and imports no model SDK:
@@ -348,10 +349,19 @@ object; pass `{ replyText: (reply) => ... }` for another shape.
 - **The prompt cache of your model provider stays usable.** Context stays with the user message it was read for. Later
   calls of the conversation send it there again, with the same text, so each request is a complete prefix of the next
   one. A turn whose read fails gets no context and keeps that of the turns before it. The steps of a tool loop get what
-  the first step got. If you use explicit cache breakpoints (Anthropic's `cache_control`), you still set them yourself.
-- **What was sent is kept in the memory of the process**, by conversation: `sessionId`, Space, Spaces read and budget. Give
-  each conversation its own `sessionId`. The 1,000 conversations used last are kept, up to 16 million characters in all.
-  See below for a restart or a second server.
+  the first step got. This holds as long as you add to the end of the conversation and change nothing before it.
+  Anthropic caches only up to the `cache_control` breakpoints you set yourself.
+- **Earlier context stays in the request**, up to `budgetTokens` (2,500 by default) for each question. A long
+  conversation therefore grows faster. The provider's cache makes the repeated part cheap; without it (no `cache_control`,
+  or a pause longer than the cache lives) those tokens cost more than context for one question alone. For
+  conversations with long pauses, look at a cache with a longer life, such as Anthropic's one hour. To send less, lower
+  `budgetTokens` or drop old messages.
+- **Changes that miss the cache:** other messages before the last question, another system prompt or other tools, and
+  another `space`, `recallSpaces` or `budgetTokens` for one call, which counts as another conversation. When you drop or
+  edit earlier messages and it is not certain which one a message is, it goes out without context.
+- **What was sent is kept in the memory of the process**, by conversation: `sessionId`, Space, Spaces read and budget. The
+  1,000 conversations used last are kept, up to 16 million characters in all. See below for a restart, a second server
+  or a wrapper made for each request.
 - **Citation marks.** The context asks the model to cite sources as `[c1]`. The reply you get keeps them; the
   stored copy does not.
 - **What has memory.** `chat.completions.create` and `messages.create`, streaming included, also on the
@@ -361,15 +371,15 @@ object; pass `{ replyText: (reply) => ... }` for another shape.
 
 ### A conversation that goes on in another process
 
-Your messages do not contain the context, so another process does not know what was sent with the earlier ones. Save it
-next to your messages, and restore it before the next call:
+Your messages do not contain the context, so another process, or a new wrapper, does not know what was sent with the
+earlier ones. Restore it before every call and save it after, next to your messages. Restoring what is already known
+changes nothing:
 
 ```ts
-await db.save(chatId, { messages, context: await openai.mirabase.saveContext({ sessionId: chatId }) });
-
-// after a restart, or on another server:
 const { messages, context } = await db.load(chatId);
-await openai.mirabase.restoreContext(context, { sessionId: chatId });
+if (context) await openai.mirabase.restoreContext(context, { sessionId: chatId });
+// ... the model call, with { sessionId: chatId } ...
+await db.save(chatId, { messages, context: await openai.mirabase.saveContext({ sessionId: chatId }) });
 ```
 
 `saveContext()` returns plain JSON. **It holds memory text**: store it as carefully as the conversation. Pass both methods
@@ -377,14 +387,20 @@ the options you pass to the calls (`sessionId`, `space`, `recallSpaces`, `budget
 conversation, Space or budget is refused with `saved_context_mismatch`. On `autoMemory` the methods are on the object
 itself: `memory.saveContext()`.
 
-Without it, calls still work. The earlier user messages then go out without their context, which means:
+Without it, the earlier user messages go out without their context, which means:
 
 - the model no longer sees what was found for earlier questions;
-- the provider's prompt cache is missed once, from the first earlier message that had context;
-- Anthropic documents that a request which replays thinking blocks can be refused with a 400 when the text before them
-  has changed.
+- the provider's prompt cache is missed, from the first earlier message that had context. With a new wrapper for every
+  request, that is at every question;
+- if you replay Anthropic thinking blocks, the call can fail. Anthropic documents that its newer models refuse a request
+  with a 400 when anything before a thinking block has changed, and all later ones too, until you remove those
+  blocks or set `thinking.block_binding.prefix_mismatch_behavior` to `"drop_block"` (a beta).
 
-The same happens to a conversation that was dropped because more than 1,000 others were used since.
+The same happens to a conversation that was dropped because more than 1,000 others were used since, unless you restore it.
+
+**Deleting a memory** changes what later questions find. The text that was sent before stays in the conversation: it is
+sent again with its message, and it is in every state you saved. To stop that, go on under a new `sessionId` and
+delete the saved state.
 
 ## Errors
 

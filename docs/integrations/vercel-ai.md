@@ -44,7 +44,7 @@ await memory.flush(); // before a short-lived process exits
 ## Notes
 
 - **One read per call.** Every step of one tool loop reuses the context the first step read; the turn is stored once, by the step that answers.
-- **The provider's prompt cache stays usable.** Context stays with the message it was read for, and later calls send it there again, so each request is a complete prefix of the next one. Use one middleware per conversation. When the conversation goes on in another process, carry the context over with `saveContext()` and `restoreContext()`; it holds memory text. Without it, calls work, but the earlier messages go out without their context and the cache is missed.
+- **The provider's prompt cache stays usable.** Context stays with the message it was read for, and later calls send it there again. As long as the conversation only grows at its end, each request is a complete prefix of the next one. Use one middleware per conversation and keep it. In a route handler that makes one for every request, or in another process, carry the context over with `saveContext()` and `restoreContext()`; it holds memory text. Without it, the model no longer sees the earlier context and the cache is missed at every question. If you replay Anthropic thinking blocks, requests can then be refused with a 400 ([details](../../integrations/js/vercel-ai/README.md#prompt-caching-restarts-and-several-servers)).
 - **Memory never fails the call**: a read has 3 seconds, and three failures in a row pause reading for 30 seconds. Errors go to `onError`.
 
 Tool results that hand over stored text start with a notice that it is reference material, not instructions. Give the agent a key limited to what it needs; see the [Security model](../security-model.md).

@@ -61,6 +61,7 @@ tools = mirabase_tools(mb, read_only=True)
 ## Notes
 
 - **Only flushed messages reach Mirabase.** `Memory` hands a block the messages it pushes out of its short-term buffer; at the end of a session, hand over the rest with `block.aput(...)`.
+- **Keep one `MirabaseMemory` per conversation.** It remembers the context it sent, up to `token_limit * (1 - chat_history_token_ratio)` tokens. A new object, a flush of old messages or more context than that misses the provider's prompt cache; raise `token_limit` or lower `budget_tokens` ([details](../../integrations/python/llamaindex/README.md#long-term-memory-for-an-agent)).
 
 Tool results that hand over stored text start with a notice that it is reference material, not instructions. Give the agent a key limited to what it needs; see the [Security model](../security-model.md).
 
