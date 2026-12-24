@@ -145,12 +145,11 @@ export class MemoryCore {
     const turn = openings[openings.length - 1];
     if (turn === undefined) return { messages: [...messages], user: "", citationIds: [], sent: undefined };
     const user = turn.userText ?? "";
-    let sent = this.#sent.current(CONVERSATION, openings);
-    if (sent === undefined) {
-      const read = await this.recall(user, signal);
-      sent = this.#sent.record(CONVERSATION, turn, read.block === "" ? undefined : read.block, read.citationIds);
-    }
-    const { blocks, citations } = this.#sent.blocks(CONVERSATION, openings);
+    const read = this.#sent.current(CONVERSATION, openings) === undefined ? await this.recall(user, signal) : NOTHING;
+    const { sent, blocks, citations } = this.#sent.place(CONVERSATION, openings, {
+      block: read.block === "" ? undefined : read.block,
+      citations: read.citationIds,
+    });
     return { messages: withBlocks(messages, blocks) as M[], user, citationIds: citations, sent };
   }
 

@@ -1,7 +1,7 @@
 // The differences between the two model APIs: placing the context in the request, and extracting text from replies and
 // stream events. The memory layer in `llm.ts` knows no vendor field; which message gets which context is decided in
 // `context-turns.ts`.
-import { withBlocks } from "./context-turns.js";
+import { type PlacedBlock, withBlocks } from "./context-turns.js";
 
 export type Fields = Record<PropertyKey, unknown>;
 
@@ -9,9 +9,17 @@ export function isObject(value: unknown): value is Fields {
   return typeof value === "object" && value !== null;
 }
 
+/** Both APIs keep the messages under the same name. */
+function inject(params: Fields, blocks: ReadonlyMap<number, PlacedBlock>): Fields {
+  if (!Array.isArray(params.messages) || blocks.size === 0) return params;
+  return { ...params, messages: withBlocks(params.messages, blocks) };
+}
+
 export interface Provider {
   /** A copy of the request with each block at the end of its message, by the index of that message. */
-  inject(params: Fields, blocks: ReadonlyMap<number, string>): Fields;
+  inject(params: Fields, blocks: ReadonlyMap<number, PlacedBlock>): Fields;
+  /** Whether context goes into a part of its own also when a message is a text. */
+  readonly asParts: boolean;
   replyText(response: unknown): string;
   /** The assistant message in a reply, as the caller will put it into the next request. */
   replyMessage(response: unknown): unknown;
@@ -35,10 +43,8 @@ export function lastCodePoints(text: string, limit: number): string {
 }
 
 export const openai: Provider = {
-  inject(params, blocks) {
-    if (!Array.isArray(params.messages) || blocks.size === 0) return params;
-    return { ...params, messages: withBlocks(params.messages, blocks) };
-  },
+  inject,
+  asParts: false,
   replyText(response) {
     if (!isObject(response) || !Array.isArray(response.choices)) return "";
     const first: unknown = response.choices[0];
@@ -63,12 +69,9 @@ export const openai: Provider = {
 };
 
 export const anthropic: Provider = {
-  inject(params, blocks) {
-    if (!Array.isArray(params.messages) || blocks.size === 0) return params;
-    // Text always becomes a block of its own next to the context: the API reads a text and a list with that one text
-    // block as the same prefix, and callers switch between the two when they move a cache breakpoint.
-    return { ...params, messages: withBlocks(params.messages, blocks, true) };
-  },
+  inject,
+  // The API's own form of a message with two texts.
+  asParts: true,
   replyText(response) {
     if (!isObject(response) || !Array.isArray(response.content)) return "";
     let text = "";

@@ -54,6 +54,7 @@ import {
   ContextTurns,
   type Opening,
   openingsOf,
+  type PlacedBlock,
   type SavedContext,
   type SentTurn,
   withBlocks,
@@ -233,7 +234,7 @@ const NOTHING: Kept = { block: undefined, citations: [] };
 /** What goes into one request. */
 interface Placed {
   /** The context of this turn and of the turns before it, by the index of the user message each belongs to. */
-  readonly blocks: ReadonlyMap<number, string>;
+  readonly blocks: ReadonlyMap<number, PlacedBlock>;
   /** The citation ids in all of them. */
   readonly citations: readonly string[];
   /** This turn; undefined when the request has no user message. */
@@ -391,11 +392,8 @@ class MemoryLayer {
 
   /** The context for a request without reading any: what was sent before, and `read` for a turn that is new. */
   replay(openings: readonly Opening[], settings: Settings, read: Kept = NOTHING): Placed {
-    const turn = openings[openings.length - 1];
-    if (turn === undefined) return NOTHING_PLACED;
-    const key = conversationKey(settings);
-    const sent = this.sentContext.current(key, openings) ?? this.sentContext.record(key, turn, read.block, read.citations);
-    return { ...this.sentContext.blocks(key, openings), sent };
+    if (openings.length === 0) return NOTHING_PLACED;
+    return this.sentContext.place(conversationKey(settings), openings, read);
   }
 
   /** The reply is known: from here on this turn is recognised by it too. */
@@ -610,7 +608,7 @@ function wrapCreate(layer: MemoryLayer, provider: Provider, owner: object, origi
     delete base[CALL_OPTIONS];
     try {
       settings = layer.settings(isObject(call) ? (call as MemoryCallOptions) : undefined);
-      openings = openingsOf(Array.isArray(base.messages) ? base.messages : []);
+      openings = openingsOf(Array.isArray(base.messages) ? base.messages : [], provider.asParts);
       if (!settings.recall && !settings.retain) {
         // Nothing to read and nothing to store, but the earlier turns keep their context.
         const request = provider.inject(base, layer.replay(openings, settings).blocks);
@@ -642,18 +640,22 @@ function wrapCreate(layer: MemoryLayer, provider: Provider, owner: object, origi
       if (finished !== undefined) return finished.value;
       let value = response;
       try {
-        if (base.stream !== true) layer.answered(placed, provider.replyMessage(response));
-        if (!settings.retain) {
-        } else if (base.stream === true) {
-          if (isAsyncIterable(response)) {
+        if (base.stream === true) {
+          // With nothing to store, the stream is handed on as it is.
+          if (settings.retain && isAsyncIterable(response)) {
             value = observeStream(
               response,
               provider.deltas,
-              (text) => layer.retain(turn, settings, text, askedAt, placed.citations),
+              (text) => {
+                // The text alone: a reply with tool calls is then not recognised by it, which does no harm.
+                if (text !== "") layer.answered(placed, { role: "assistant", content: text });
+                layer.retain(turn, settings, text, askedAt, placed.citations);
+              },
               (error) => layer.report(error, "retain"),
             );
           }
         } else {
+          layer.answered(placed, provider.replyMessage(response));
           layer.retain(turn, settings, provider.replyText(response), askedAt, placed.citations);
         }
       } catch (error) {

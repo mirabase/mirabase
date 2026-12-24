@@ -140,3 +140,25 @@ test("a memory that does not recall leaves the prompt as it is, and an image sta
   await generateText({ model: wrapLanguageModel({ model, middleware: mirabaseMemory({ client }) }), messages });
   expect((prompts[3]?.[0]?.content as { type: string }[]).map((part) => part.type)).toEqual(["text", "file", "text"]);
 });
+
+test("a reply with sources, which the caller's messages do not keep, is still recognised", async () => {
+  reads();
+  const prompts: Prompt[] = [];
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      const id = String(prompts.push(structuredClone(prompt) as Prompt));
+      return {
+        content: [{ type: "text", text: `Answer ${id}.` }, { type: "source", sourceType: "url", id: `source_${id}`, url: "https://example.com/" }],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage,
+        warnings: [],
+      };
+    },
+  });
+  const memory = mirabaseMemory({ client });
+  // The first "yes" is asked twice, and the caller goes on with the first answer.
+  const first = await ask(memory, model, [], "yes", false);
+  await ask(memory, model, [], "yes", false);
+  await ask(memory, model, first, "yes", false);
+  expect(prompts.map(facts)).toEqual([[1], [2], [1, 3]]);
+});

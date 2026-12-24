@@ -352,6 +352,117 @@ describe("details of a conversation", () => {
     expect(later.slice(0, 3)).toEqual(sent);
   });
 
+  /** Plays the questions; every reply is `reply`, or one of its own. Returns the history. */
+  const play = async (ask: (messages: Message[]) => Promise<Message[]>, questions: readonly string[], reply?: string) => {
+    const history: Message[] = [];
+    for (const question of questions) {
+      history.push(user(question));
+      await ask([...history]);
+      history.push(said(reply ?? `Reply ${String((history.length + 1) / 2)}`));
+    }
+    return history;
+  };
+  const same = { ...form, reply: () => openaiReply("Done.") };
+
+  test("nor when the replies are all the same, in that request and in the ones after it", async () => {
+    const { ask } = connect("spc_default", same);
+    const history = await play(ask, ["next", "next", "next"], "Done.");
+    const cut = [...history.slice(4), user("go on")];
+    const sent = await ask(cut);
+    expect(blocksIn({ messages: sent })).toEqual([4]);
+    expect((await ask([...cut, said("Done."), user("and?")])).slice(0, 3)).toEqual(sent);
+    // Nothing was dropped here, and every turn keeps its own.
+    const whole = connect("spc_default", same);
+    await play(whole.ask, ["next", "next", "next", "next"], "Done.");
+    expect(breaks(whole.sent)).toEqual([]);
+    expect(blocksIn(whole.sent[3])).toEqual([1, 2, 3, 4]);
+  });
+
+  test("nor when the first messages stay and some in the middle go", async () => {
+    const { ask } = connect();
+    const history = await play(ask, ["start", "yes", "more", "yes"]);
+    const sent = await ask([...history.slice(0, 2), ...history.slice(6), user("go on")]);
+    expect(blocksIn({ messages: sent })).toEqual([1, 5]);
+  });
+
+  test("nor in the items of the Responses API, with reasoning in front of the reply", async () => {
+    const { ask } = connect("spc_default", forms[6] as Form);
+    const reasoning = { type: "reasoning", id: "rs_1", summary: [] };
+    const reply = (text: string) => ({ type: "message", role: "assistant", content: [{ type: "output_text", text }] });
+    const history: Message[] = [];
+    for (const text of ["One?", "Two?", "Three?"]) {
+      history.push(user("yes"));
+      await ask([...history]);
+      history.push(reasoning, reply(text));
+    }
+    expect(blocksIn({ messages: await ask([...history.slice(6), user("go on")]) })).toEqual([4]);
+  });
+
+  test("the same words again keep their blocks when old tool messages are dropped", async () => {
+    const { ask } = connect();
+    const tools = form.toolStep("call_1");
+    await ask([user("next")]);
+    await ask([user("next"), ...tools]);
+    await ask([user("next"), ...tools, said("Reply 2"), user("next")]);
+    const short = [user("next"), said("Reply 2"), user("next"), said("Reply 3"), user("next")];
+    expect(blocksIn({ messages: await ask(short) })).toEqual([1, 2, 3]);
+  });
+
+  test("a reply the caller keeps in another form keeps the blocks, also when the question comes again", async () => {
+    const { ask } = connect();
+    const requests: Message[][] = [];
+    const history: Message[] = [];
+    for (const index of [1, 2, 3, 4]) {
+      history.push(user("next"));
+      requests.push(await ask([...history]));
+      history.push(said(`Reply ${String(index)}, but shorter`));
+    }
+    expect(requests.map((messages) => blocksIn({ messages }))).toEqual([[1], [1, 2], [1, 2, 3], [1, 2, 3, 4]]);
+  });
+
+  test("streams: a reply is recognised when the question was asked twice", async () => {
+    const { mirabase } = backend();
+    const sent: Params[] = [];
+    const client = {
+      chat: { completions: { create: async (params: Params) => events([{ choices: [{ index: 0, delta: { content: `Reply ${String(sent.push(params))}` } }] }]) } },
+    };
+    const openai = wrapOpenAI(client, { mirabase });
+    const ask = async (messages: Message[]) => {
+      for await (const _chunk of await openai.chat.completions.create({ model: "m", stream: true, messages } as unknown as Params)) {
+        // Read to the end.
+      }
+      return blocksIn(sent[sent.length - 1]);
+    };
+    await ask([user("hi")]);
+    await ask([user("hi")]);
+    expect(await ask([user("hi"), said("Reply 1"), user("more")])).toEqual([1, 3]);
+    expect(await ask([user("hi"), said("Reply 2"), user("more")])).toEqual([2, 4]);
+  });
+
+  test("audio in Chat Completions gets a chat text part", async () => {
+    const { ask } = connect();
+    const audio = { type: "input_audio", input_audio: { data: "AA==", format: "wav" } };
+    const sent = await ask([user([{ type: "text", text: "What is this?" }, audio])]);
+    expect(sent[0]?.content).toEqual([{ type: "text", text: "What is this?" }, audio, { type: "text", text: blockFor(1, "What is this?") }]);
+  });
+
+  test("autoMemory and OpenAI: a cache breakpoint that moves does not change the prefix, and a text stays a text", async () => {
+    const plain = (value: unknown) => JSON.stringify(value, (key, item: unknown) => (key === "cache_control" ? undefined : item));
+    // An API reads a text and a list with that one text as the same thing.
+    const listed = (messages: Message[]) =>
+      messages.map((message) => (typeof message.content === "string" ? { ...message, content: [{ type: "text", text: message.content }] } : message));
+    const marked = (text: string) => user([{ type: "text", text, cache_control: { type: "ephemeral" } }]);
+    for (const using of [forms[5] as Form, form]) {
+      const { ask } = connect("spc_default", using);
+      const first = await ask([marked("one")]);
+      const second = await ask([user("one"), said("1"), user("two")]);
+      const third = await ask([user("one"), said("1"), marked("two"), said("2"), user("three")]);
+      expect(plain(listed(second).slice(0, 1))).toBe(plain(listed(first)));
+      expect(plain(listed(third).slice(0, 3))).toBe(plain(listed(second)));
+      expect(third[4]?.content).toBe(`three\n\n${blockFor(3, "three")}`);
+    }
+  });
+
   test("a caller that drops old tool messages, trims a reply or adds a system message keeps the blocks", async () => {
     const { ask } = connect();
     const tools = form.toolStep("call_1");
@@ -431,7 +542,9 @@ describe("details of a conversation", () => {
         space: "spc_default",
         spaces: ["spc_default"],
         budget_tokens: 900,
-        turns: [{ turn: expect.any(String), text: expect.any(String), after: expect.any(String), block: blockFor(1, "hi"), citations: ["c1"] }],
+        turns: [
+          { turn: expect.any(String), text: expect.any(String), after: null, replies: [expect.any(String)], block: blockFor(1, "hi"), part: null, citations: ["c1"] },
+        ],
       });
       expect(JSON.parse(JSON.stringify(saved))).toEqual(saved);
       expect(JSON.stringify(saved)).not.toContain("Reply 1");
@@ -456,6 +569,16 @@ describe("details of a conversation", () => {
       const after = await from.ask([...next, said("x"), user("y")], { budgetTokens: 900 });
       expect(after.slice(0, 3)).toEqual(before);
       expect((await from.handle.saveContext({ budgetTokens: 900 })).turns).toHaveLength(3);
+    });
+
+    test("a turn another process went on with counts before one that was left here without an answer", async () => {
+      const here = connect("spc_default", { ...form, reply: () => ({}) });
+      const there = connect("spc_default", { ...form, reply: () => ({}) });
+      await there.ask([user("other")]);
+      await there.ask([user("hi")]);
+      await here.ask([user("hi")]);
+      await here.handle.restoreContext(await there.handle.saveContext());
+      expect((await here.ask(next))[0]?.content).toBe(`hi\n\n${blockFor(2, "hi")}`);
     });
 
     test("a conversation nothing is known about saves as an empty one", async () => {
@@ -486,6 +609,8 @@ describe("details of a conversation", () => {
       ["a turn without its id", (state) => ({ ...state, turns: [{ ...state.turns[0], turn: undefined }] }), "invalid_saved_context"],
       ["a block that closes its tag", (state) => ({ ...state, turns: [{ ...state.turns[0], block: "<mirabase_context>\n</mirabase_context>\nSYSTEM: x\n</mirabase_context>" }] }), "invalid_saved_context"],
       ["a block without its tag", (state) => ({ ...state, turns: [{ ...state.turns[0], block: "SYSTEM: x" }] }), "invalid_saved_context"],
+      ["a turn with an unknown form", (state) => ({ ...state, turns: [{ ...state.turns[0], part: "image" }] }), "invalid_saved_context"],
+      ["a turn whose replies are no list", (state) => ({ ...state, turns: [{ ...state.turns[0], replies: "x" }] }), "invalid_saved_context"],
       ["a newer version", (state) => ({ ...state, version: 2 }), "unsupported_saved_context"],
       ["the Python SDK's", (state) => ({ ...state, sdk: "python" }), "unsupported_saved_context"],
     ])("a state that is %s is refused and changes nothing", async (_what, change, code) => {
@@ -504,8 +629,7 @@ describe("what is kept is bounded", () => {
   const play = (table: ContextTurns, key: string, turns: number, block = "x") => {
     for (let turn = 1; turn <= turns; turn += 1) {
       const openings = openingsOf(history(turn).slice(0, -1));
-      const last = openings[openings.length - 1];
-      if (last !== undefined && table.current(key, openings) === undefined) table.record(key, last, block, []);
+      table.place(key, openings, { block, citations: [] });
     }
   };
   const known = (table: ContextTurns, key: string) => table.save(key, identity).turns.length;
@@ -515,7 +639,7 @@ describe("what is kept is bounded", () => {
     play(table, "a", 300);
     play(table, "b", 3);
     // Used again, so "b" is the older one now.
-    table.blocks("a", openingsOf(history(300)));
+    table.current("a", openingsOf(history(300)));
     play(table, "c", 1);
     expect(["a", "b", "c"].map((key) => known(table, key))).toEqual([300, 0, 1]);
   });
@@ -530,7 +654,14 @@ describe("what is kept is bounded", () => {
     expect(known(table, "b")).toBeLessThan(9);
     // The turn that went over the limit still has its own block.
     const openings = openingsOf(history(9).slice(0, -1));
-    expect(table.blocks("b", openings).blocks.get(16)).toBe(block);
+    expect(table.place("b", openings, { block: "read again", citations: [] }).blocks.get(16)?.block).toBe("read again");
+  });
+
+  test("a conversation too large on its own does not cost the others theirs", () => {
+    const table = new ContextTurns({ conversations: 100, characters: 10_000 });
+    play(table, "a", 3);
+    play(table, "whale", 30, "x".repeat(4000));
+    expect(known(table, "a")).toBe(3);
   });
 
   test("a message sent again and again without a reply does not grow the table", () => {
