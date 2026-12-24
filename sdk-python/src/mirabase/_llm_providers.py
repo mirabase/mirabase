@@ -1,9 +1,10 @@
-"""Everything that differs between the two model APIs: finding the opening message of a turn in a request, placing
-context in a request, and reading text from replies and stream events. The memory layer in `_llm.py` knows no provider's
-fields."""
+"""Everything that knows the fields of the model APIs: finding the opening message of each turn in a request, placing
+context in a request, and reading text from replies and stream events. The memory layer in `_llm.py` knows none of
+them."""
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import re
 from dataclasses import dataclass
@@ -26,7 +27,9 @@ def _text_of(content: Any) -> str:
     if isinstance(content, str):
         return content
     return "\n".join(
-        text for part in sequence(content) if get(part, "type") == "text" and isinstance(text := get(part, "text"), str)
+        text
+        for part in sequence(content)
+        if get(part, "type") in ("text", "input_text") and isinstance(text := get(part, "text"), str)
     )
 
 
@@ -38,33 +41,97 @@ def _fingerprint(text: str) -> str:
 
 @dataclass(frozen=True)
 class Turn:
-    """The opening message of the user's turn, and whether other messages (tool results, intermediate assistant replies)
-    already follow it."""
+    """The opening message of one turn of the user's, and whether other messages (tool results, intermediate assistant
+    replies) already follow it."""
 
     # None when the opening message has no text (an image only) or there is no user message.
     user_text: str | None
-    # True when this call continues a turn: messages follow the opening user message.
+    # True when messages follow the opening one: a call whose last turn is continued is a step of a tool loop.
     continued: bool
-    # Tells this turn from the others of its conversation: where the opening message sits and what it says.
-    # Text alone cannot tell apart two consecutive turns that both say "ok": the second turn's tool loop would be taken
-    # for a continuation of the first.
+    # Tells this turn from the others of its conversation: what its opening message says, and what the opening messages
+    # before it say. Its own text alone cannot tell apart two consecutive turns that both say "ok": the second turn's
+    # tool loop would be taken for a continuation of the first.
     id: str
+    # Where the opening message sits in the request.
+    index: int = -1
+    # A fingerprint of what the opening message says, on its own.
+    text: str = ""
+    # A fingerprint of the message right after it, None while nothing follows. After a caller dropped the start of the
+    # history, a "yes" can stand where another "yes" stood: what was answered to it tells them apart.
+    after: str | None = None
 
 
 NO_TURN = Turn(None, False, "")
 
 
-def _turn_at(messages: list[Any], index: int) -> Turn:
-    text = _text_of(get(messages[index], "content")).strip()
-    return Turn(text or None, index < len(messages) - 1, f"{index}:{_fingerprint(text)}")
+def _opens_a_turn(message: Any) -> bool:
+    if get(message, "role") != "user":
+        return False
+    # Anthropic sends tool results as `user` messages too: one made only of `tool_result` blocks opens no turn.
+    blocks = sequence(get(message, "content"))
+    return not (blocks and all(get(block, "type") == "tool_result" for block in blocks))
+
+
+def _after(messages: Sequence[Any], index: int) -> str | None:
+    if index + 1 >= len(messages):
+        return None
+    message = messages[index + 1]
+    calls = [get(call, "id") for call in sequence(get(message, "tool_calls"))]
+    calls += [get(block, "id") for block in sequence(get(message, "content")) if get(block, "type") == "tool_use"]
+    return _fingerprint("\x00".join(map(str, [get(message, "role"), _text_of(get(message, "content")), *calls])))
+
+
+# Content parts only the Responses form of a message has, where a text part is called `input_text`. `input_audio` is not
+# one of them: Chat Completions has it too, next to `text` parts.
+_RESPONSES_PARTS = ("input_text", "input_image", "input_file")
 
 
 class Provider:
-    def turn(self, request: dict[str, Any]) -> Turn:
-        raise NotImplementedError
+    # Whether a message given as a string is sent as a list of text blocks once a block of context is added to it.
+    splits_strings = False
 
-    def inject(self, request: dict[str, Any], context: str) -> dict[str, Any]:
-        raise NotImplementedError
+    def turns(self, request: dict[str, Any]) -> list[Turn]:
+        """Every turn of the conversation in this request, oldest first. The last one is the turn being answered."""
+        messages = sequence(request.get("messages"))
+        found: list[Turn] = []
+        so_far = ""
+        for index, message in enumerate(messages):
+            if _opens_a_turn(message):
+                text = _text_of(get(message, "content")).strip()
+                own = _fingerprint(text)
+                so_far = _fingerprint(f"{so_far}\x00{own}")
+                found.append(Turn(text or None, index < len(messages) - 1, so_far, index, own, _after(messages, index)))
+        return found
+
+    def _with_block(self, message: Any, block: str) -> Any:
+        """A copy of a user message with `block` at its end. The caller's message, and the list in it, stay as they
+        are."""
+        content = get(message, "content")
+        longer: Any
+        if isinstance(content, str):
+            parts = [{"type": "text", "text": content}, {"type": "text", "text": block}]
+            longer = parts if self.splits_strings else f"{content}\n\n{block}"
+        elif isinstance(content, (list, tuple)):
+            responses = any(get(part, "type") in _RESPONSES_PARTS for part in content)
+            longer = [*content, {"type": "input_text" if responses else "text", "text": block}]
+        else:
+            return message
+        if isinstance(message, Mapping):
+            return {**message, "content": longer}
+        changed = copy.copy(message)
+        changed.content = longer
+        return changed
+
+    def inject(self, request: dict[str, Any], blocks: Mapping[int, str]) -> dict[str, Any]:
+        """A request in which the user message at each index ends with its block of context.
+
+        The end of the user's own message, and not the system prompt, because providers cache a request as a prefix:
+        text that changes with every question must come after everything that stays the same."""
+        messages = request.get("messages")
+        if not blocks or not isinstance(messages, (list, tuple)):
+            return request
+        placed = [self._with_block(message, blocks[at]) if at in blocks else message for at, message in enumerate(messages)]
+        return {**request, "messages": placed}
 
     def reply_text(self, response: Any) -> str:
         raise NotImplementedError
@@ -75,26 +142,6 @@ class Provider:
 
 
 class OpenAIChat(Provider):
-    def turn(self, request: dict[str, Any]) -> Turn:
-        messages = sequence(request.get("messages"))
-        for index in range(len(messages) - 1, -1, -1):
-            if get(messages[index], "role") == "user":
-                return _turn_at(messages, index)
-        return NO_TURN
-
-    def inject(self, request: dict[str, Any], context: str) -> dict[str, Any]:
-        if not isinstance(request.get("messages"), (list, tuple)):
-            return request
-        messages = list(request["messages"])
-        at = 0
-        while at < len(messages) and get(messages[at], "role") in ("system", "developer"):
-            at += 1
-        # Reasoning models use `developer` in place of `system`; follow whichever the request already uses and never mix
-        # the two.
-        role = "developer" if at > 0 and get(messages[at - 1], "role") == "developer" else "system"
-        messages.insert(at, {"role": role, "content": context})
-        return {**request, "messages": messages}
-
     def reply_text(self, response: Any) -> str:
         choices = sequence(get(response, "choices"))
         content = get(get(choices[0], "message"), "content") if choices else None
@@ -114,29 +161,9 @@ class OpenAIChat(Provider):
 
 
 class AnthropicMessages(Provider):
-    def turn(self, request: dict[str, Any]) -> Turn:
-        messages = sequence(request.get("messages"))
-        for index in range(len(messages) - 1, -1, -1):
-            if get(messages[index], "role") != "user":
-                continue
-            # Tool results are `user` messages too: one made only of `tool_result` blocks is not the opening message, so
-            # keep looking back.
-            blocks = sequence(get(messages[index], "content"))
-            if blocks and all(get(block, "type") == "tool_result" for block in blocks):
-                continue
-            return _turn_at(messages, index)
-        return NO_TURN
-
-    def inject(self, request: dict[str, Any], context: str) -> dict[str, Any]:
-        system = request.get("system")
-        if isinstance(system, str) and system:
-            return {**request, "system": f"{system}\n\n{context}"}
-        # Append after the last block so the caller's cache breakpoints on its own blocks are unaffected.
-        if isinstance(system, (list, tuple)):
-            return {**request, "system": [*system, {"type": "text", "text": context}]}
-        # None, an empty string, or the SDK's "not given" sentinel (all falsy). Anything else unrecognised is left
-        # alone.
-        return {**request, "system": context} if not system else request
+    # Callers turn a string into a block to put `cache_control` on it, and take it off again in the next request. With
+    # the context always in a block of its own, both requests read as the same prefix.
+    splits_strings = True
 
     def reply_text(self, response: Any) -> str:
         text = ""

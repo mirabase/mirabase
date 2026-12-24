@@ -334,7 +334,7 @@ mb.processing.wait_all([result["write"] for result in results if "write" in resu
 ## Memory for your LLM client
 
 Wrap the OpenAI or Anthropic client you already have. Each chat call then gets the relevant context from
-Mirabase added to its prompt, and the turn (the user message and the reply text) is stored afterwards.
+Mirabase added at the end of your user message, and the turn (the user message and the reply text) is stored afterwards.
 
 ```python
 from openai import OpenAI
@@ -356,7 +356,8 @@ a function you write. It takes the arguments of `wrap_openai` and imports no mod
 from mirabase import Mirabase, auto_memory
 
 memory = auto_memory(Mirabase(), session_id="chat-42")
-# `messages` has the context in a system message; `context` is the same text for APIs with a separate system prompt.
+# `messages` is a copy with the context at the end of the user message; `context` is that text alone, for a model that
+# does not get `messages`. Keep your own `messages` as the history, not the copy.
 reply = memory.run(messages, lambda messages, context: call_my_model(messages))
 memory.flush()
 ```
@@ -369,6 +370,30 @@ chat-completions or messages response; pass `reply_text=lambda reply: ...` for a
   you select; give each end user a Space, and use scoped keys or memberships to enforce that one cannot read another's. `recall_spaces` reads from other Spaces instead, or from `"all"` the key can read.
   An empty or whitespace-only `space` is refused with `invalid_space_id`: given to the wrapper, it raises; given to
   one call, that call runs without memory and the error is reported.
+- **Prompt caching keeps working.** A provider caches a request as a prefix, so the wrapper puts the context at the end
+  of the question it belongs to and sends the same text with that message in every later request. The system prompt is
+  not touched, and neither are your objects: go on passing your own `messages`. Earlier context therefore stays in the
+  request, up to `budget_tokens` (2,500 by default) for each question. If you shorten the history, messages the
+  wrapper no longer recognizes go out without context.
+- **One `session_id` per conversation.** The context of earlier messages is kept in memory by `session_id`, Space and
+  budget, for the 1,000 conversations used last and up to 16 million characters. Without a `session_id` of its own, a
+  conversation shares one with all others of that wrapper.
+- **After a restart, or on another server**, that context is gone unless you carry it over:
+
+  ```python
+  saved = openai.mirabase.save_context(session_id="chat-42")      # a plain dict: store it as JSON with the messages
+  openai.mirabase.restore_context(saved, session_id="chat-42")    # before the next call, in the other process
+  ```
+
+  Name the conversation with the options its model calls get (`session_id`, `space`, `recall_spaces`,
+  `budget_tokens`). Restoring adds to what is known, so you can restore before and save after every call. In `asyncio`
+  code use `asave_context` and `arestore_context`; `auto_memory` has all four. **The saved dict holds memory text in
+  clear:** keep it as safe as the conversation, and note that deleting a memory in Mirabase does not delete it there.
+  A dict that is damaged, or of another conversation, raises `MirabaseConfigError`.
+
+  Without it, calls still work: the earlier messages go out without their context, which misses the provider's cache
+  once. Anthropic's documentation says that a request that replays `thinking` blocks can then be refused with a 400,
+  because the text before them changed.
 - **It never fails your model call.** Recall waits at most `recall_timeout` (3 seconds) before the model call goes ahead without context, and
   after three failed reads in a row, recall is skipped for 30 seconds. Turns are stored on worker threads; the interpreter
   waits for them at exit, and `openai.mirabase.flush()` waits earlier (`background=False` stores before
