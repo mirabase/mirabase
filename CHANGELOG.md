@@ -67,6 +67,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- TypeScript SDK, `@mirabase/vercel-ai` and `@mirabase/mastra`: `saveContext()` and `restoreContext()` carry the context sent
+  so far in a conversation over a restart or to another server, as plain JSON that holds memory text. Without them, the
+  earlier messages of the conversation go out without their context after a restart.
 - Search hits and context items have an optional `index_failed` (only `true`, next to `freshness: "pending_index"`):
   indexing that version failed, and it is found by its words only. `fields` on a search accepts the name, and the
   TypeScript, Python and Go SDKs have it.
@@ -156,6 +159,15 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Changed
 
+- TypeScript SDK (`wrapOpenAI`, `wrapAnthropic`, `autoMemory`), `@mirabase/vercel-ai` and `@mirabase/mastra`: context goes at
+  the end of the user message it was read for, not into the system prompt, and later requests of the conversation send it
+  there again. Each request is then a complete prefix of the next one, so the model provider's prompt cache stays usable;
+  before, every new question changed the start of the prompt. There is no option to set.
+  - Code or tests that look for `<mirabase_context>` in the system prompt find it in the user messages.
+  - `autoMemory`: the second argument of your function is this question's context. It is already in the messages; do not
+    put it into the system prompt too.
+  - `@mirabase/vercel-ai`: when the read of a tool loop's first step fails, the later steps no longer read again.
+  - `@mirabase/mastra`: the context is added in `processLLMRequest`; `processInput` is gone.
 - Queue: a worker claims only jobs of the stages it knows. During a rolling upgrade, and after a rollback, the jobs of a
   stage that a newer release added wait for a newer worker. If a worker dies with such a job and no newer one takes it
   back within five minutes, it returns to the queue. Before, an older worker claimed such a job, could not read it, and

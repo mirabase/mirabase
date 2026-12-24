@@ -303,7 +303,8 @@ await mb.processing.waitAll(results.map((result) => result.write).filter((write)
 ## Memory for your LLM client
 
 Wrap the OpenAI or Anthropic client you already have. Each chat call then gets the relevant context from
-Mirabase added to its prompt, and the turn (the user message and the reply text) is stored afterwards.
+Mirabase added at the end of its last user message, and the turn (the user message and the reply text) is stored
+afterwards.
 
 ```ts
 import OpenAI from "openai";
@@ -325,10 +326,13 @@ function you write. It takes the options of `wrapOpenAI` and imports no model SD
 import { autoMemory, Mirabase } from "@mirabase/sdk";
 
 const memory = autoMemory({ mirabase: new Mirabase(), sessionId: "chat-42" });
-// `messages` has the context in a system message; `context` is the same text for APIs with a separate system prompt.
-const reply = await memory.run(messages, (messages, context) => callMyModel(messages));
+// The function gets a copy of your messages with the context in it. Send that copy, and keep your own messages.
+const reply = await memory.run(messages, (withContext) => callMyModel(withContext));
 await memory.flush();
 ```
+
+The function's second argument is the context found for this question, for your own use. It is already in the
+messages: do not put it into the system prompt too, because that would change the start of every request.
 
 The reply text that is stored is the returned string, or the text of a chat-completions or messages response
 object; pass `{ replyText: (reply) => ... }` for another shape.
@@ -341,12 +345,46 @@ object; pass `{ replyText: (reply) => ... }` for another shape.
 - **It never fails your model call.** Recall waits at most `recallTimeoutMs` (3 seconds) before the model call goes ahead without context, and after three
   failed reads in a row for 30 seconds. Errors go to `onError(error, stage)`; without it, the first of each
   kind is written with `console.warn`.
+- **The prompt cache of your model provider stays usable.** Context stays with the user message it was read for. Later
+  calls of the conversation send it there again, with the same text, so each request is a complete prefix of the next
+  one. A turn whose read fails gets no context and keeps that of the turns before it. The steps of a tool loop get what
+  the first step got. If you use explicit cache breakpoints (Anthropic's `cache_control`), you still set them yourself.
+- **What was sent is kept in the memory of the process**, by conversation: `sessionId`, Space, Spaces read and budget. Give
+  each conversation its own `sessionId`. The 1,000 conversations used last are kept, up to 16 million characters in all.
+  See below for a restart or a second server.
 - **Citation marks.** The context asks the model to cite sources as `[c1]`. The reply you get keeps them; the
   stored copy does not.
 - **What has memory.** `chat.completions.create` and `messages.create`, streaming included, also on the
   clients `withOptions()` returns. These run **without memory**, and say so once through `onError` (stage
   `"unsupported"`): OpenAI's `responses.*`, `chat.completions.parse()`, `.stream()`, `.runTools()`;
   Anthropic's `messages.stream()`, `messages.parse()`, `beta.messages.*`.
+
+### A conversation that goes on in another process
+
+Your messages do not contain the context, so another process does not know what was sent with the earlier ones. Save it
+next to your messages, and restore it before the next call:
+
+```ts
+await db.save(chatId, { messages, context: await openai.mirabase.saveContext({ sessionId: chatId }) });
+
+// after a restart, or on another server:
+const { messages, context } = await db.load(chatId);
+await openai.mirabase.restoreContext(context, { sessionId: chatId });
+```
+
+`saveContext()` returns plain JSON. **It holds memory text**: store it as carefully as the conversation. Pass both methods
+the options you pass to the calls (`sessionId`, `space`, `recallSpaces`, `budgetTokens`). A saved context of another
+conversation, Space or budget is refused with `saved_context_mismatch`. On `autoMemory` the methods are on the object
+itself: `memory.saveContext()`.
+
+Without it, calls still work. The earlier user messages then go out without their context, which means:
+
+- the model no longer sees what was found for earlier questions;
+- the provider's prompt cache is missed once, from the first earlier message that had context;
+- Anthropic documents that a request which replays thinking blocks can be refused with a 400 when the text before them
+  has changed.
+
+The same happens to a conversation that was dropped because more than 1,000 others were used since.
 
 ## Errors
 
