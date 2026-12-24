@@ -80,6 +80,7 @@ Template for each release. Keep the headings in this order and leave out the emp
     Anthropic can refuse a request that replays thinking blocks (400).
   - `@mirabase/vercel-ai`: when the read of a tool loop's first step fails, the later steps no longer read again.
   - `@mirabase/mastra`: the context is added in `processLLMRequest`; `processInput` is gone.
+  - Update the SDK and the integration packages together: the integrations of 0.11 accept only an SDK of 0.11.
 
 ### Added
 
