@@ -337,6 +337,108 @@ class HistoryTheCallerChanged(PrefixCase):
         self.talk(self.openai(fake, mirabase=numbered(), retain=False), [*requests, first])
         self.assertEqual([blocks_in(call["messages"]) for call in fake.completions.calls], [[1], [1, 2], [3], [3, 4], [1, 5]])
 
+    def play(self, questions: tuple[str, ...], reply: str | None = None) -> tuple[Any, Any, list[dict[str, Any]]]:
+        """Asks the questions; every reply is `reply`, or one of its own. The endpoint, the client and the history."""
+        numbers = iter(range(1, 100))
+        fake = FakeOpenAI(lambda _request: chat_reply(reply or f"Reply {next(numbers)}"))
+        openai = self.openai(fake, mirabase=numbered(), retain=False)
+        history: list[dict[str, Any]] = []
+        for at, question in enumerate(questions, 1):
+            history.append(ask(question))
+            self.talk(openai, [list(history)])
+            history.append({"role": "assistant", "content": reply or f"Reply {at}"})
+        return fake, openai, history
+
+    def test_nor_when_the_replies_are_all_the_same(self) -> None:
+        fake, openai, history = self.play(("next", "next", "next"), "Done.")
+        cut = [*history[4:], ask("go on")]
+        self.talk(openai, [cut, [*cut, {"role": "assistant", "content": "Done."}, ask("and?")]])
+        calls = fake.completions.calls
+        self.assertEqual(blocks_in(calls[-2]["messages"]), [4])
+        self.assertEachStartsWithTheOneBefore(calls[-2:])
+        # Nothing was dropped here, and every turn keeps its own.
+        fake, _openai, _history = self.play(("next",) * 4, "Done.")
+        self.assertEachStartsWithTheOneBefore(fake.completions.calls)
+        self.assertEqual(blocks_in(fake.completions.calls[-1]["messages"]), [1, 2, 3, 4])
+
+    def test_nor_when_the_first_messages_stay_and_some_in_the_middle_go(self) -> None:
+        fake, openai, history = self.play(("start", "yes", "more", "yes"))
+        self.talk(openai, [[*history[:2], *history[6:], ask("go on")]])
+        self.assertEqual(blocks_in(fake.completions.calls[-1]["messages"]), [1, 5])
+
+    def test_nor_in_the_items_of_the_responses_api(self) -> None:
+        memory = auto_memory(numbered(), **self.options(retain=False))  # type: ignore[arg-type]
+        history: list[dict[str, Any]] = []
+
+        def send(messages: list[Any]) -> Any:
+            return memory.run(messages, lambda sent, _context: sent, reply_text=lambda _reply: "")
+
+        for text in ("One?", "Two?", "Three?"):
+            history.append(ask("yes"))
+            send(history)
+            history.append({"type": "reasoning", "id": "rs_1", "summary": []})
+            content = [{"type": "output_text", "text": text}]
+            history.append({"type": "message", "role": "assistant", "content": content})
+        self.assertEqual(blocks_in(send([*history[6:], ask("go on")])), [4])
+
+    def test_the_same_words_again_keep_their_blocks_when_old_tool_messages_are_dropped(self) -> None:
+        requests = openai_requests(("next", "next", "next"))
+        short = [message for message in requests[6] if message["role"] != "tool" and not message.get("tool_calls")]
+        self.assertEqual(blocks_in(self.sent_after([*requests[:6], short])), [1, 2, 3])
+
+    def test_a_reply_kept_in_another_form_keeps_the_blocks(self) -> None:
+        numbers = iter(range(1, 100))
+        fake = FakeOpenAI(lambda _request: chat_reply(f"Reply {next(numbers)}"))
+        openai = self.openai(fake, mirabase=numbered(), retain=False)
+        history: list[dict[str, Any]] = []
+        for at in range(4):
+            history.append(ask("next"))
+            self.talk(openai, [list(history)])
+            history.append({"role": "assistant", "content": f"Reply {at + 1}, but shorter"})
+        self.assertEqual([blocks_in(call["messages"]) for call in fake.completions.calls], [[1], [1, 2], [1, 2, 3], [1, 2, 3, 4]])
+
+    def test_the_caller_goes_on_with_the_first_of_two_answers(self) -> None:
+        for stream in (False, True):
+            with self.subTest(stream=stream):
+                numbers = iter(range(1, 100))
+
+                def reply(_request: Any, stream: bool = stream, numbers: Any = numbers) -> Any:
+                    text = f"Reply {next(numbers)}"
+                    return FakeStream([chunk(text), chunk()]) if stream else chat_reply(text)
+
+                fake = FakeOpenAI(reply)
+                openai = self.openai(fake, mirabase=numbered())
+                talks = ([ask("hi")], [ask("hi")], self.answers("hi", "Reply 1", "more"), self.answers("hi", "Reply 2", "more"))
+                for messages in talks:
+                    response = openai.chat.completions.create(model="m", messages=messages, stream=stream)
+                    if stream:
+                        list(response)
+                self.assertEqual([blocks_in(call["messages"]) for call in fake.completions.calls], [[1], [2], [1, 3], [2, 4]])
+
+    def test_a_cache_breakpoint_that_moves_does_not_change_the_prefix(self) -> None:
+        def marked(text: str) -> dict[str, Any]:
+            return {"role": "user", "content": [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]}
+
+        def plain(messages: list[Any]) -> list[Any]:
+            # An API reads a text and a list with that one text as the same thing.
+            every = json.loads(json.dumps(messages).replace(', "cache_control": {"type": "ephemeral"}', ""))
+            as_list = [{"type": "text", "text": one["content"]} if isinstance(one["content"], str) else None for one in every]
+            return [{**one, "content": [text]} if text else one for one, text in zip(every, as_list)]
+
+        requests = [
+            [marked("one")],
+            self.answers("one", "1", "two"),
+            [*self.answers("one", "1"), marked("two"), {"role": "assistant", "content": "2"}, ask("three")],
+        ]
+        memory = auto_memory(numbered(), **self.options(retain=False))  # type: ignore[arg-type]
+        through_auto = [memory.run(messages, lambda sent, _context: sent, reply_text=lambda _reply: "") for messages in requests]
+        fake = FakeOpenAI()
+        self.talk(self.openai(fake, mirabase=numbered(), retain=False), requests)
+        for sent in (through_auto, [call["messages"] for call in fake.completions.calls]):
+            self.assertEqual(plain(sent[1])[:1], plain(sent[0]))
+            self.assertEqual(plain(sent[2])[:3], plain(sent[1]))
+            self.assertEqual(sent[2][4]["content"], f"three\n\n{block(3)}")
+
     def test_odd_requests_reach_the_provider_as_they_are(self) -> None:
         for messages in ([], [None], ["x"], [{"role": "assistant", "content": "Hi."}], [{"role": "user"}], [{"role": "user", "content": 5}]):
             with self.subTest(messages=messages):
@@ -378,6 +480,22 @@ class WhatIsKeptIsBounded(PrefixCase):
         self.talk(openai, openai_requests())
         self.assertLessEqual(openai.mirabase._conversations._size, 700)
         self.assertLess(len(openai.mirabase.save_context()["turns"]), 3)
+
+    def test_a_conversation_too_large_on_its_own_does_not_cost_the_others_theirs(self) -> None:
+        self.limit("MAX_CHARACTERS", 8000)
+
+        def context(task: str, **_kwargs: Any) -> Any:
+            return pack(items=[{"citation_id": "c1"}], rendered={"text": "x" * (3000 if task.startswith("q") else 10), "tokens": 3})
+
+        openai = self.openai(FakeOpenAI(), mirabase=StubBackend(context=context), retain=False)
+        self.talk(openai, openai_requests()[:4], mirabase={"session_id": "small"})
+        self.talk(openai, openai_requests(tuple(f"q{n}" for n in range(12))), mirabase={"session_id": "large"})
+        self.assertEqual(len(openai.mirabase.save_context(session_id="small")["turns"]), 2)
+
+    def test_a_message_sent_again_and_again_does_not_grow_the_table(self) -> None:
+        openai = self.openai(FakeOpenAI(), mirabase=numbered(), retain=False)
+        self.talk(openai, [[ask()]] * 50)
+        self.assertLessEqual(len(openai.mirabase.save_context()["turns"]), 4)
 
 
 class SaveAndRestore(PrefixCase):
@@ -433,7 +551,7 @@ class SaveAndRestore(PrefixCase):
         )
         self.assertEqual([turn["block"] for turn in turns], [block(1), block(2)])
         self.assertEqual([turn["citations"] for turn in turns], [["c1"], ["c2"]])
-        self.assertEqual({key for turn in turns for key in turn}, {"turn", "text", "after", "block", "citations"})
+        self.assertEqual({key for turn in turns for key in turn}, {"turn", "text", "after", "replies", "block", "part", "citations"})
         self.assertNotIn("When do we ship?", json.dumps(turns))
 
     def test_a_turn_without_a_block_is_saved_as_one(self) -> None:
@@ -478,6 +596,15 @@ class SaveAndRestore(PrefixCase):
         saved["turns"].clear()
         self.assertEqual(other.mirabase.save_context()["turns"][0]["citations"], ["c1"])
 
+    def test_a_turn_another_server_went_on_with_counts_before_one_left_here_without_an_answer(self) -> None:
+        here_fake, there_fake = FakeOpenAI(lambda _request: None), FakeOpenAI(lambda _request: None)
+        here, there = (self.fresh(fake, mirabase=numbered()) for fake in (here_fake, there_fake))
+        self.talk(there, [[ask("other")], [ask("hi")]])
+        self.talk(here, [[ask("hi")]])
+        here.mirabase.restore_context(there.mirabase.save_context())
+        self.talk(here, [[ask("hi"), {"role": "assistant", "content": "Hello."}, ask("more")]])
+        self.assertEqual(here_fake.completions.calls[-1]["messages"][0]["content"], f"hi\n\n{block(2)}")
+
     def test_a_context_of_another_conversation_is_refused(self) -> None:
         _openai, saved = self.halfway()
         for field, call in (
@@ -519,6 +646,8 @@ class SaveAndRestore(PrefixCase):
             ("turn", 1),
             ("text", None),
             ("after", 3),
+            ("replies", "x"),
+            ("part", "image"),
             ("citations", "c1"),
             ("citations", [1]),
             ("block", 5),

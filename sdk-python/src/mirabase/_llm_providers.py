@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
@@ -23,14 +24,17 @@ def sequence(value: Any) -> list[Any]:
     return list(value) if isinstance(value, (list, tuple)) else []
 
 
-def _text_of(content: Any) -> str:
+_TEXT_PARTS = ("text", "input_text", "output_text")
+
+
+def _texts_of(content: Any) -> list[str]:
     if isinstance(content, str):
-        return content
-    return "\n".join(
+        return [content]
+    return [
         text
         for part in sequence(content)
-        if get(part, "type") in ("text", "input_text") and isinstance(text := get(part, "text"), str)
-    )
+        if get(part, "type") in _TEXT_PARTS and isinstance(text := get(part, "text"), str)
+    ]
 
 
 def _fingerprint(text: str) -> str:
@@ -59,6 +63,8 @@ class Turn:
     # A fingerprint of the message right after it, None while nothing follows. After a caller dropped the start of the
     # history, a "yes" can stand where another "yes" stood: what was answered to it tells them apart.
     after: str | None = None
+    # How its context is added: as a part of this type, or, when None, to the end of its text.
+    part: str | None = None
 
 
 NO_TURN = Turn(None, False, "")
@@ -72,13 +78,40 @@ def _opens_a_turn(message: Any) -> bool:
     return not (blocks and all(get(block, "type") == "tool_result" for block in blocks))
 
 
+# Starts the fingerprint of a message with tool calls: the turn went on after it.
+CALLS = "calls."
+
+
+def message_fingerprint(message: Any) -> str:
+    """What a message says: its role, its text and the ids of its tool calls. Not the whole object: between two requests
+    callers move ``cache_control``, join the text blocks of a reply, drop thinking blocks and empty fields, and the
+    message is still the same one. White space does not count, because joining adds or removes it."""
+    content = get(message, "content")
+    ids = [get(message, "call_id"), get(message, "tool_call_id")]
+    ids += [get(call, "id") for call in sequence(get(message, "tool_calls"))]
+    for part in sequence(content):
+        ids += [get(part, "id") if get(part, "type") == "tool_use" else None, get(part, "tool_use_id")]
+    known = [one for one in ids if isinstance(one, str)]
+    kind = get(message, "role") or get(message, "type")
+    said = _fingerprint(json.dumps([str(kind), "".join("".join(_texts_of(content)).split()), known]))
+    return f"{CALLS}{said}" if known else said
+
+
 def _after(messages: Sequence[Any], index: int) -> str | None:
-    if index + 1 >= len(messages):
-        return None
-    message = messages[index + 1]
-    calls = [get(call, "id") for call in sequence(get(message, "tool_calls"))]
-    calls += [get(block, "id") for block in sequence(get(message, "content")) if get(block, "type") == "tool_use"]
-    return _fingerprint("\x00".join(map(str, [get(message, "role"), _text_of(get(message, "content")), *calls])))
+    # Reasoning items of the Responses API are passed over: they say nothing that can be compared, and callers leave
+    # them out later.
+    following = (message for message in messages[index + 1 :] if get(message, "type") != "reasoning")
+    message = next(following, None)
+    return None if message is None else message_fingerprint(message)
+
+
+def _changed(value: Any, field: str, to: Any) -> Any:
+    """A copy of a dict or of a provider SDK object with one field changed."""
+    if isinstance(value, Mapping):
+        return {**value, field: to}
+    changed = copy.copy(value)
+    setattr(changed, field, to)
+    return changed
 
 
 # Content parts only the Responses form of a message has, where a text part is called `input_text`. `input_audio` is not
@@ -86,9 +119,23 @@ def _after(messages: Sequence[Any], index: int) -> str | None:
 _RESPONSES_PARTS = ("input_text", "input_image", "input_file")
 
 
+def _part_for(content: Any, as_parts: bool) -> str | None:
+    if not isinstance(content, (list, tuple)):
+        return "text" if as_parts else None
+    return "input_text" if any(get(part, "type") in _RESPONSES_PARTS for part in content) else "text"
+
+
+@dataclass(frozen=True)
+class PlacedBlock:
+    """Context as it stands in a request: the text, and the form it was first sent in (see ``Turn.part``)."""
+
+    block: str
+    part: str | None
+
+
 class Provider:
-    # Whether a message given as a string is sent as a list of text blocks once a block of context is added to it.
-    splits_strings = False
+    # Whether context goes into a part of its own also when a message is a string.
+    as_parts = False
 
     def turns(self, request: dict[str, Any]) -> list[Turn]:
         """Every turn of the conversation in this request, oldest first. The last one is the turn being answered."""
@@ -97,32 +144,34 @@ class Provider:
         so_far = ""
         for index, message in enumerate(messages):
             if _opens_a_turn(message):
-                text = _text_of(get(message, "content")).strip()
+                content = get(message, "content")
+                text = "\n".join(_texts_of(content)).strip()
                 own = _fingerprint(text)
                 so_far = _fingerprint(f"{so_far}\x00{own}")
-                found.append(Turn(text or None, index < len(messages) - 1, so_far, index, own, _after(messages, index)))
+                after, part = _after(messages, index), _part_for(content, self.as_parts)
+                found.append(Turn(text or None, index < len(messages) - 1, so_far, index, own, after, part))
         return found
 
-    def _with_block(self, message: Any, block: str) -> Any:
-        """A copy of a user message with `block` at its end. The caller's message, and the list in it, stay as they
-        are."""
-        content = get(message, "content")
-        longer: Any
-        if isinstance(content, str):
-            parts = [{"type": "text", "text": content}, {"type": "text", "text": block}]
-            longer = parts if self.splits_strings else f"{content}\n\n{block}"
-        elif isinstance(content, (list, tuple)):
-            responses = any(get(part, "type") in _RESPONSES_PARTS for part in content)
-            longer = [*content, {"type": "input_text" if responses else "text", "text": block}]
-        else:
-            return message
-        if isinstance(message, Mapping):
-            return {**message, "content": longer}
-        changed = copy.copy(message)
-        changed.content = longer
-        return changed
+    @staticmethod
+    def _with_block(message: Any, placed: PlacedBlock) -> Any:
+        """A copy of a user message with a block at its end. The caller's message, and the list in it, stay as they are.
 
-    def inject(self, request: dict[str, Any], blocks: Mapping[int, str]) -> dict[str, Any]:
+        A block keeps the form it was first sent in, also when the caller has turned the text of a message into a list
+        with that one text, or back, to move a cache breakpoint: an API reads the two as the same thing, but not a text
+        with the block in it and a text with the block next to it."""
+        content, block, kind = get(message, "content"), placed.block, placed.part
+        if isinstance(content, str):
+            if kind is None:
+                return _changed(message, "content", f"{content}\n\n{block}")
+            return _changed(message, "content", [{"type": kind, "text": content}, {"type": kind, "text": block}])
+        if not isinstance(content, (list, tuple)):
+            return message
+        only = content[0] if len(content) == 1 else None
+        if kind is None and get(only, "type") in _TEXT_PARTS and isinstance(text := get(only, "text"), str):
+            return _changed(message, "content", [_changed(only, "text", f"{text}\n\n{block}")])
+        return _changed(message, "content", [*content, {"type": kind or _part_for(content, True), "text": block}])
+
+    def inject(self, request: dict[str, Any], blocks: Mapping[int, PlacedBlock]) -> dict[str, Any]:
         """A request in which the user message at each index ends with its block of context.
 
         The end of the user's own message, and not the system prompt, because providers cache a request as a prefix:
@@ -136,6 +185,10 @@ class Provider:
     def reply_text(self, response: Any) -> str:
         raise NotImplementedError
 
+    def reply_message(self, response: Any) -> Any:
+        """The assistant message in a reply, as the caller will put it into the next request, or None."""
+        raise NotImplementedError
+
     def deltas(self) -> Callable[[Any], str]:
         """A reader for one pass over a stream: the text an event adds, or ""."""
         raise NotImplementedError
@@ -146,6 +199,10 @@ class OpenAIChat(Provider):
         choices = sequence(get(response, "choices"))
         content = get(get(choices[0], "message"), "content") if choices else None
         return content if isinstance(content, str) else ""
+
+    def reply_message(self, response: Any) -> Any:
+        choices = sequence(get(response, "choices"))
+        return get(choices[0], "message") if choices else None
 
     def deltas(self) -> Callable[[Any], str]:
         def read(chunk: Any) -> str:
@@ -161,9 +218,8 @@ class OpenAIChat(Provider):
 
 
 class AnthropicMessages(Provider):
-    # Callers turn a string into a block to put `cache_control` on it, and take it off again in the next request. With
-    # the context always in a block of its own, both requests read as the same prefix.
-    splits_strings = True
+    # The API's own form of a message with two texts.
+    as_parts = True
 
     def reply_text(self, response: Any) -> str:
         text = ""
@@ -179,6 +235,10 @@ class AnthropicMessages(Provider):
             elif kind not in ("thinking", "redacted_thinking"):
                 apart = True
         return text
+
+    def reply_message(self, response: Any) -> Any:
+        content = get(response, "content")
+        return {"role": "assistant", "content": content} if isinstance(content, (list, tuple)) else None
 
     def deltas(self) -> Callable[[Any], str]:
         last: list[Any] = []

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Mapping, Sequence, TypedDict, Union
 
 from ._errors import MirabaseConfigError
-from ._llm_providers import Turn
+from ._llm_providers import CALLS, PlacedBlock, Turn, message_fingerprint
 
 #: Session, Space turns are stored in, Spaces context is read from, budget.
 ConversationKey = tuple[str, Union[str, None], Union[tuple[str, ...], Literal["all"], None], Union[int, None]]
@@ -21,6 +21,8 @@ MAX_CONVERSATIONS = 1_000
 MAX_CHARACTERS = 16_000_000
 # What a turn counts besides its block.
 _TURN_CHARACTERS = 200
+# Entries of one turn that nothing has followed yet: a message sent again and again without an answer.
+_MAX_UNANSWERED = 4
 
 _FORMAT = "mirabase.context"
 _VERSION = 1
@@ -33,13 +35,17 @@ _ANGLE = re.compile("[<\uff1c\ufe64]")
 
 
 class SavedTurn(TypedDict):
-    """One turn of a :class:`SavedContext`. ``turn``, ``text`` and ``after`` are fingerprints only this SDK reads."""
+    """One turn of a :class:`SavedContext`. ``turn``, ``text``, ``after`` and ``replies`` are fingerprints only this SDK
+    reads."""
 
     turn: str
     text: str
     after: str | None
+    replies: list[str]
     #: The exact text that was sent, None for a turn that was sent without any.
     block: str | None
+    #: The type of the content part it was sent as, None when it was added to the message's own text.
+    part: str | None
     citations: list[str]
 
 
@@ -55,6 +61,7 @@ class SavedContext(TypedDict):
     #: The Spaces context is read from.
     spaces: list[str] | Literal["all"]
     budget_tokens: int | None
+    #: In the order they were asked.
     turns: list[SavedTurn]
 
 
@@ -102,53 +109,122 @@ class Sent:
 
     turn: str
     text: str
+    # The message that followed it in a request; None until one does.
     after: str | None
     kept: Kept
+    part: str | None = None
+    # What the model replied: first, and last when it called tools in between. Only a hint: a caller may keep a reply in
+    # another form, and `after` then differs.
+    replies: tuple[str, ...] = ()
+    # When it was asked, as a number that only grows within a conversation.
+    order: int = 0
 
     @property
     def size(self) -> int:
         return _TURN_CHARACTERS + len(self.kept.block or "")
 
+    def ends_with(self, after: str | None) -> bool:
+        """Whether this is what followed the turn: right after it, or once its tool messages were dropped."""
+        return after is not None and (self.after == after or after in self.replies)
+
+    def may_end_with(self, after: str | None) -> bool:
+        """The same, or the turn went on with a tool call and how it ended is not known."""
+        last = self.replies[-1] if self.replies else self.after
+        return self.ends_with(after) or (last is not None and last.startswith(CALLS))
+
 
 class Conversation:
-    """The turns of one conversation, oldest first. One turn can be there more than once, with different answers after
-    it: the caller asked the same again, or had the reply made anew."""
+    """The turns of one conversation. One turn can be there more than once, with different answers after it: the caller
+    asked the same again, or had the reply made anew."""
 
     def __init__(self) -> None:
-        self.sent: list[Sent] = []
         self.size = 0
+        self._asked = 0
         self._of_turn: dict[str, list[Sent]] = {}
-        # The turns whose opening message says the same.
-        self._saying: dict[str, set[str]] = {}
+        # The same entries by the fingerprint of their text: the turns that say the same.
+        self._saying: dict[str, list[Sent]] = {}
 
-    def add(self, new: Sent) -> None:
-        """Add a turn as the newest. It takes the place of the same turn with the same answer."""
-        same_turn = self._of_turn.setdefault(new.turn, [])
-        for old in [old for old in same_turn if old.after == new.after]:
-            same_turn.remove(old)
-            self.sent.remove(old)
-            self.size -= old.size
-        same_turn.append(new)
-        self.sent.append(new)
-        self._saying.setdefault(new.text, set()).add(new.turn)
+    @property
+    def sent(self) -> list[Sent]:
+        """Every entry, in the order asked."""
+        return sorted((sent for entries in self._of_turn.values() for sent in entries), key=lambda sent: sent.order)
+
+    def add(self, new: Sent, order: int | None = None) -> None:
+        """Add an entry as the newest of its turn. `order` is given for one that stands for a message already known."""
+        entries = self._of_turn.setdefault(new.turn, [])
+        unanswered = [sent for sent in entries if sent.after is None] if new.after is None else []
+        if len(unanswered) >= _MAX_UNANSWERED:
+            entries.remove(unanswered[0])
+            self._saying[new.text].remove(unanswered[0])
+            self.size -= unanswered[0].size
+        if order is None:
+            self._asked += 1
+        new.order = self._asked if order is None else order
+        entries.append(new)
+        self._saying.setdefault(new.text, []).append(new)
         self.size += new.size
 
-    def find(self, turn: Turn) -> Kept | None:
-        """What the opening message of `turn` was sent with, or None when that is not certain."""
-        same_turn = self._of_turn.get(turn.id, [])
-        for sent in same_turn:
-            if sent.after == turn.after:
-                return sent.kept
-        # The newest one nothing had followed yet. Or else one with another answer: callers often drop a turn's tool
-        # messages once it is over. Not when the same words opened another turn too: if the caller dropped the start of
-        # the history this may be that one, and no context is better than another message's.
-        candidates = [sent for sent in same_turn if sent.after is None]
-        if not candidates and self._saying.get(turn.text) == {turn.id}:
-            candidates = same_turn
-        if not candidates:
+    def match(self, turns: Sequence[Turn]) -> list[Sent | None]:
+        """What each turn of a request was sent with; the last one is None when it is a new turn."""
+        limits = self._limits(turns)
+        return [self._match(turn, limits[at], at == len(turns) - 1) for at, turn in enumerate(turns)]
+
+    def _match(self, turn: Turn, limit: float, last: bool) -> Sent | None:
+        if not turn.continued:
             return None
-        candidates[-1].after = turn.after
-        return candidates[-1].kept
+        entry, exact = self._find(turn)
+        if entry is None:
+            return None
+        # The history may have lost messages, and this one may be a later one that says the same. A block on the wrong
+        # message is worse than none.
+        unclear = entry.kept.block is not None and any(
+            entry.order < other.order < limit and (not exact or other.may_end_with(turn.after))
+            for other in self._saying.get(turn.text, [])
+        )
+        if not unclear:
+            entry.after = turn.after or entry.after
+            return entry
+        if last:
+            return None
+        # Noted, so that it stays without one in the requests that follow.
+        without = Sent(entry.turn, entry.text, turn.after, Kept(None, ()))
+        self.add(without, entry.order)
+        return without
+
+    def _find(self, turn: Turn) -> tuple[Sent | None, bool]:
+        """The entry for a turn, and whether its answer is this one. Else the newest whose answer is not known, else the
+        newest: callers drop the tool messages of old turns or edit a reply, and the turn is still this one."""
+        entries = self._of_turn.get(turn.id, [])
+        same = [sent for sent in entries if sent.ends_with(turn.after)]
+        if same:
+            return same[-1], True
+        found = [sent for sent in entries if sent.after is None and not sent.replies] or entries
+        return (found[-1] if found else None), False
+
+    def _limits(self, turns: Sequence[Turn]) -> list[float]:
+        """For each turn of a request, what it must have been asked before for the turns after it to have been asked
+        behind it. In a history nothing was dropped from, that leaves each turn only its own place; a caller that
+        dropped the oldest messages, or some in the middle, leaves room for a later turn that says the same."""
+        limits: list[float] = []
+        limit = float("inf")
+        for turn in reversed(turns):
+            limits.append(limit)
+            if turn.continued:
+                fitting = (sent.order for sent in self._saying.get(turn.text, []) if sent.order < limit)
+                limit = max(fitting, default=limit)
+        return limits[::-1]
+
+
+@dataclass(frozen=True)
+class Placed:
+    """What goes into one request."""
+
+    # The context of this turn and of the turns before it, by the place of the user message each belongs to.
+    blocks: Mapping[int, PlacedBlock]
+    # The citation ids of all those blocks: a reply may cite an earlier one.
+    citations: tuple[str, ...]
+    # This turn, None when the request has no user message.
+    sent: Sent | None
 
 
 class Conversations:
@@ -165,23 +241,64 @@ class Conversations:
             self._kept.move_to_end(key)
         return found
 
-    def record(self, key: ConversationKey, turn: Turn, kept: Kept) -> None:
-        sent = Sent(turn.id, turn.text, turn.after, kept)
+    def is_known(self, key: ConversationKey, turns: Sequence[Turn]) -> bool:
+        """Whether the turn a request is about was already sent. Not when it is a new turn, or one not known here."""
         conversation = self._take(key)
-        conversation.add(sent)
-        if conversation.size > MAX_CHARACTERS:
-            # Start over from this turn, so that its tool loop still finds what it was sent with.
-            conversation = Conversation()
-            conversation.add(sent)
+        found = conversation.match(turns)[-1]
         self._put(key, conversation)
+        return found is not None
+
+    def place(self, key: ConversationKey, turns: Sequence[Turn], read: Kept) -> Placed:
+        """The context of a request: what its turns were sent with before. A turn that is new is noted with `read`, also
+        when that is nothing. `turns` has at least one."""
+        conversation = self._take(key)
+        # Matched before the new turn is noted: a new "yes" must not make the earlier ones ambiguous.
+        found = conversation.match(turns)
+        sent = found[-1]
+        if sent is None:
+            turn = turns[-1]
+            sent = Sent(turn.id, turn.text, turn.after, read, None if read.block is None else turn.part)
+            conversation.add(sent)
+            if conversation.size > MAX_CHARACTERS:
+                # Start over from this turn, so that its tool loop still finds what it was sent with.
+                conversation = Conversation()
+                conversation.add(sent)
+        self._put(key, conversation)
+        blocks: dict[int, PlacedBlock] = {}
+        marks: list[str] = []
+        for turn, entry in zip(turns, [*found[:-1], sent]):
+            if entry is not None and entry.kept.block is not None:
+                blocks[turn.index] = PlacedBlock(entry.kept.block, entry.part)
+                marks += entry.kept.citations
+        return Placed(blocks, tuple(dict.fromkeys(marks)), sent)
+
+    @staticmethod
+    def answered(sent: Sent, reply: Any) -> None:
+        """The reply to a turn is known: two conversations that open with the same words are told apart by it."""
+        sent.replies = (*sent.replies[:1], message_fingerprint(reply))
 
     def restore(self, key: ConversationKey, turns: Sequence[Sent]) -> None:
-        """Add saved turns in front of the ones already known, which win."""
-        known = self._take(key)
-        merged = Conversation()
-        for sent in [*turns, *known.sent]:
-            merged.add(sent)
-        self._put(key, merged)
+        """Add saved turns. One with an answer this process knows stays as it is. For a turn without one, the saved turn
+        counts first: this process sent it and did not go on, and another one may have."""
+        live = self._take(key)
+        known = live.sent
+        added = [
+            new
+            for new in turns
+            if not any(
+                old.turn == new.turn
+                and (old.kept.block == new.kept.block if new.after is None else old.after == new.after)
+                for old in known
+            )
+        ]
+        if added:
+            restored = {new.turn for new in added}
+            left = [old for old in known if old.after is None and old.turn in restored]
+            live = Conversation()
+            # The newest of a turn is the one that counts. The entries themselves stay: a call under way holds one.
+            for sent in [*left, *added, *(old for old in known if old not in left)]:
+                live.add(sent)
+        self._put(key, live)
 
     def _take(self, key: ConversationKey) -> Conversation:
         found = self._kept.pop(key, None) or Conversation()
@@ -189,7 +306,8 @@ class Conversations:
         return found
 
     def _put(self, key: ConversationKey, conversation: Conversation) -> None:
-        if conversation.size > MAX_CHARACTERS:
+        """Keep it as the one used last. What is too large on its own is not kept, and costs the others nothing."""
+        if conversation.size == 0 or conversation.size > MAX_CHARACTERS:
             return
         self._kept[key] = conversation
         self._size += conversation.size
@@ -218,7 +336,9 @@ def save(
                 "turn": sent.turn,
                 "text": sent.text,
                 "after": sent.after,
+                "replies": list(sent.replies),
                 "block": sent.kept.block,
+                "part": sent.part,
                 "citations": list(sent.kept.citations),
             }
             for sent in (known.sent if known else [])
@@ -282,12 +402,16 @@ def _turn(value: Any, where: str) -> Sent:
     for field in ("after", "block"):
         if field not in value or not (value[field] is None or isinstance(value[field], str)):
             raise _invalid(f"{where}.{field}")
-    if not _strings(value.get("citations")):
-        raise _invalid(f"{where}.citations")
+    for field in ("replies", "citations"):
+        if not _strings(value.get(field)):
+            raise _invalid(f"{where}.{field}")
+    if "part" not in value or value["part"] not in (None, "text", "input_text"):
+        raise _invalid(f"{where}.part")
     if value["block"] is not None and not _is_fenced(value["block"]):
         # An edited block could close the wrapper early and have the rest read as the user's own words.
         raise _invalid(f"{where}.block")
-    return Sent(value["turn"], value["text"], value["after"], Kept(value["block"], tuple(value["citations"])))
+    context = Kept(value["block"], tuple(value["citations"]))
+    return Sent(value["turn"], value["text"], value["after"], context, value["part"], tuple(value["replies"]))
 
 
 def check_same(

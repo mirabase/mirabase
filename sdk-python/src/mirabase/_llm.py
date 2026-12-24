@@ -77,7 +77,7 @@ from ._client import Mirabase
 from ._errors import MirabaseConfigError, MirabaseError
 from ._generated import types
 from ._http import RequestOptions
-from ._llm_context import ConversationKey, Conversations, Kept, SavedContext, check, check_same, context_of, save
+from ._llm_context import ConversationKey, Conversations, Kept, Placed, SavedContext, check, check_same, context_of, save
 from ._llm_providers import NO_TURN, AnthropicMessages, OpenAIChat, Provider, Turn, without_citation_marks
 from ._llm_proxy import Facade, is_async_callable, observe_async_stream, observe_stream
 from ._llm_threads import on_thread, within
@@ -119,20 +119,8 @@ class MemoryCall(TypedDict, total=False):
 _CALL_KEYS = frozenset(MemoryCall.__annotations__)
 
 
-@dataclass(frozen=True)
-class _Context:
-    """What the memory layer adds to one request."""
-
-    # The block of each turn by the place of its opening message, this turn's included.
-    blocks: Mapping[int, str]
-    # The citation ids of all those blocks: a reply may cite an earlier one.
-    citations: tuple[str, ...]
-    # This turn's own block, None when it has none.
-    block: str | None
-
-
 _NOTHING = Kept(None, ())
-_NO_CONTEXT = _Context({}, (), None)
+_NO_CONTEXT = Placed({}, (), None)
 
 # The budget sent with ``render="compact"`` when none is set: the service's default for that layout.
 _COMPACT_BUDGET_TOKENS = 2500
@@ -321,23 +309,18 @@ class MemoryHandle:
         client's own, and finding its id may take a request."""
         return settings.session_id, settings.space, settings.recall_spaces, settings.budget_tokens
 
-    def _begin_recall(self, turns: Sequence[Turn], settings: _Settings) -> tuple[dict[int, Kept], Kept | None]:
-        """What the earlier turns were sent with, and what this turn has: None when it is still to be read."""
-        turn = turns[-1]
+    def _begin_recall(self, turns: Sequence[Turn], settings: _Settings) -> Placed | None:
+        """What this request is sent with, or None when the context of its turn is still to be read."""
         with self._lock:
-            known = self._conversations.get(self._conversation(settings))
-            # Looked up before this turn is recorded: a repeated "yes" must not make the earlier one ambiguous.
-            earlier = {past.index: kept for past in turns[:-1] if known and (kept := known.find(past)) is not None}
-            kept = known.find(turn) if known and turn.continued else None
-            if kept is not None:
-                return earlier, kept
             # While recall is paused no request is sent and no error is reported per call: one was reported when the
-            # pause began. A turn that goes out without context is recorded like any other, so that its later calls do
-            # too.
-            if not settings.recall or turn.user_text is None or time.monotonic() < self._recall_paused_until:
-                self._conversations.record(self._conversation(settings), turn, _NOTHING)
-                return earlier, _NOTHING
-        return earlier, None
+            # pause began. A turn that goes out without context is noted like any other, so that its later calls do too.
+            nothing_to_read = (
+                not settings.recall or turns[-1].user_text is None or time.monotonic() < self._recall_paused_until
+            )
+            key = self._conversation(settings)
+            if nothing_to_read or self._conversations.is_known(key, turns):
+                return self._conversations.place(key, turns, _NOTHING)
+        return None
 
     def _read_context(self, turn: Turn, settings: _Settings) -> Kept:
         body: dict[str, Any] = {"render": self._render}
@@ -359,10 +342,12 @@ class MemoryHandle:
         )
         return context_of(cast(Mapping[str, Any], pack))
 
-    def _end_recall(self, turn: Turn, settings: _Settings, kept: Kept, error: BaseException | None) -> Kept:
+    def _end_recall(
+        self, turns: Sequence[Turn], settings: _Settings, read: Kept, error: BaseException | None = None
+    ) -> Placed:
         paused = False
         with self._lock:
-            self._conversations.record(self._conversation(settings), turn, kept)
+            placed = self._conversations.place(self._conversation(settings), turns, read)
             if error is None:
                 self._recall_failures = 0
             else:
@@ -383,50 +368,43 @@ class MemoryHandle:
                 ),
                 "recall",
             )
-        return kept
+        return placed
 
-    @staticmethod
-    def _all_of(earlier: dict[int, Kept], turn: Turn, kept: Kept) -> _Context:
-        every = {**earlier, turn.index: kept}
-        return _Context(
-            {at: one.block for at, one in every.items() if one.block is not None},
-            tuple(dict.fromkeys(mark for one in every.values() for mark in one.citations)),
-            kept.block,
-        )
+    def _answered(self, context: Placed, reply: Any) -> None:
+        """The reply is known: from here on this turn is recognised by it too."""
+        if context.sent is not None and reply is not None:
+            with self._lock:
+                self._conversations.answered(context.sent, reply)
 
-    def recall(self, turns: Sequence[Turn], settings: _Settings) -> _Context:
+    def recall(self, turns: Sequence[Turn], settings: _Settings) -> Placed:
         """Never raises: a failure is reported and the call goes out without this turn's context."""
         if not turns:
             return _NO_CONTEXT
-        turn = turns[-1]
         try:
-            earlier, kept = self._begin_recall(turns, settings)
-            if kept is None:
-                try:
-                    kept = within(self._recall_timeout, lambda: self._read_context(turn, settings))
-                except Exception as error:  # noqa: BLE001
-                    kept = self._end_recall(turn, settings, _NOTHING, error)
-                else:
-                    self._end_recall(turn, settings, kept, None)
-            return self._all_of(earlier, turn, kept)
+            placed = self._begin_recall(turns, settings)
+            if placed is not None:
+                return placed
+            try:
+                read = within(self._recall_timeout, lambda: self._read_context(turns[-1], settings))
+            except Exception as error:  # noqa: BLE001
+                return self._end_recall(turns, settings, _NOTHING, error)
+            return self._end_recall(turns, settings, read)
         except Exception as error:  # noqa: BLE001
             self._report(error, "recall")
             return _NO_CONTEXT
 
-    async def arecall(self, turns: Sequence[Turn], settings: _Settings) -> _Context:
+    async def arecall(self, turns: Sequence[Turn], settings: _Settings) -> Placed:
         if not turns:
             return _NO_CONTEXT
-        turn = turns[-1]
         try:
-            earlier, kept = self._begin_recall(turns, settings)
-            if kept is None:
-                try:
-                    kept = await on_thread(lambda: self._read_context(turn, settings), self._recall_timeout)
-                except Exception as error:  # noqa: BLE001
-                    kept = self._end_recall(turn, settings, _NOTHING, error)
-                else:
-                    self._end_recall(turn, settings, kept, None)
-            return self._all_of(earlier, turn, kept)
+            placed = self._begin_recall(turns, settings)
+            if placed is not None:
+                return placed
+            try:
+                read = await on_thread(lambda: self._read_context(turns[-1], settings), self._recall_timeout)
+            except Exception as error:  # noqa: BLE001
+                return self._end_recall(turns, settings, _NOTHING, error)
+            return self._end_recall(turns, settings, read)
         except Exception as error:  # noqa: BLE001
             self._report(error, "recall")
             return _NO_CONTEXT
@@ -659,7 +637,7 @@ def _wrap_create(layer: MemoryHandle, provider: Provider, original: Callable[...
             layer._report(error, "recall")
             return None
 
-    def with_context(request: dict[str, Any], context: _Context) -> dict[str, Any]:
+    def with_context(request: dict[str, Any], context: Placed) -> dict[str, Any]:
         try:
             return provider.inject(request, context.blocks)
         except Exception as error:  # noqa: BLE001
@@ -669,29 +647,39 @@ def _wrap_create(layer: MemoryHandle, provider: Provider, original: Callable[...
     def failed(error: BaseException) -> None:
         layer._report(error, "retain")
 
-    def finish(response: Any, settings: _Settings, turn: Turn, streaming: bool, asked_at: str, citations: tuple[str, ...]) -> Any:
-        if not settings.retain:
-            return response
+    def spoken(context: Placed, text: str) -> None:
+        # The text alone: a reply with tool calls is then not recognised by it, which does no harm.
+        if text:
+            layer._answered(context, {"role": "assistant", "content": text})
+
+    def finish(response: Any, settings: _Settings, turn: Turn, streaming: bool, asked_at: str, context: Placed) -> Any:
+        def done(text: str) -> None:
+            spoken(context, text)
+            layer.retain(turn, settings, text, asked_at, context.citations)
+
         try:
             if streaming:
-                return observe_stream(
-                    response, provider.deltas(), lambda text: layer.retain(turn, settings, text, asked_at, citations), failed
-                )
-            layer.retain(turn, settings, provider.reply_text(response), asked_at, citations)
+                # With nothing to store, the stream is handed on as it is.
+                return observe_stream(response, provider.deltas(), done, failed) if settings.retain else response
+            layer._answered(context, provider.reply_message(response))
+            if settings.retain:
+                layer.retain(turn, settings, provider.reply_text(response), asked_at, context.citations)
         except Exception as error:  # noqa: BLE001
             failed(error)
         return response
 
-    async def afinish(pending: Any, settings: _Settings, turn: Turn, streaming: bool, asked_at: str, citations: tuple[str, ...]) -> Any:
+    async def afinish(pending: Any, settings: _Settings, turn: Turn, streaming: bool, asked_at: str, context: Placed) -> Any:
+        async def done(text: str) -> None:
+            spoken(context, text)
+            await layer.aretain(turn, settings, text, asked_at, context.citations)
+
         response = await pending
-        if not settings.retain:
-            return response
         try:
             if streaming:
-                return observe_async_stream(
-                    response, provider.deltas(), lambda text: layer.aretain(turn, settings, text, asked_at, citations), failed
-                )
-            await layer.aretain(turn, settings, provider.reply_text(response), asked_at, citations)
+                return observe_async_stream(response, provider.deltas(), done, failed) if settings.retain else response
+            layer._answered(context, provider.reply_message(response))
+            if settings.retain:
+                await layer.aretain(turn, settings, provider.reply_text(response), asked_at, context.citations)
         except Exception as error:  # noqa: BLE001
             failed(error)
         return response
@@ -710,13 +698,12 @@ def _wrap_create(layer: MemoryHandle, provider: Provider, original: Callable[...
         streaming = request.get("stream") is True
         asked_at = _now()
         context = layer.recall(turns, settings)
-        sending, citations = with_context(request, context), context.citations
-        response = original(**sending)
+        response = original(**with_context(request, context))
         if inspect.isawaitable(response):
             # An async client that was not recognised: the context was already fetched (synchronously), and the reply is
             # still stored after the caller awaits it.
-            return afinish(response, settings, turn, streaming, asked_at, citations)
-        return finish(response, settings, turn, streaming, asked_at, citations)
+            return afinish(response, settings, turn, streaming, asked_at, context)
+        return finish(response, settings, turn, streaming, asked_at, context)
 
     async def acreate(*args: Any, **request: Any) -> Any:
         if args:
@@ -730,8 +717,7 @@ def _wrap_create(layer: MemoryHandle, provider: Provider, original: Callable[...
         streaming = request.get("stream") is True
         asked_at = _now()
         context = await layer.arecall(turns, settings)
-        sending, citations = with_context(request, context), context.citations
-        return await afinish(original(**sending), settings, turn, streaming, asked_at, citations)
+        return await afinish(original(**with_context(request, context)), settings, turn, streaming, asked_at, context)
 
     return acreate if is_async_callable(original) else create
 
@@ -1024,7 +1010,7 @@ class AutoMemory:
             self._layer._report(error, "recall")
             return None
 
-    def _sent(self, messages: Sequence[Any], context: _Context) -> list[Any]:
+    def _sent(self, messages: Sequence[Any], context: Placed) -> list[Any]:
         try:
             return list(self._provider.inject({"messages": list(messages)}, context.blocks)["messages"])
         except Exception as error:  # noqa: BLE001
@@ -1038,6 +1024,11 @@ class AutoMemory:
         if isinstance(reply, str):
             return reply
         return self._provider.reply_text(reply) or self._other.reply_text(reply)
+
+    def _message(self, reply: Any) -> Any:
+        if isinstance(reply, str):
+            return {"role": "assistant", "content": reply}
+        return self._provider.reply_message(reply) or self._other.reply_message(reply)
 
     def run(
         self,
@@ -1062,10 +1053,11 @@ class AutoMemory:
         prepared = self._before(messages, mirabase)
         context = _NO_CONTEXT if prepared is None else self._layer.recall(prepared[1], prepared[0])
         asked_at = _now()
-        reply = model(self._sent(messages, context), context.block)
+        reply = model(self._sent(messages, context), context.sent.kept.block if context.sent else None)
         if prepared is not None:
             turn = prepared[1][-1] if prepared[1] else NO_TURN
             try:
+                self._layer._answered(context, self._message(reply))
                 self._layer.retain(turn, prepared[0], self._text(reply, reply_text), asked_at, context.citations)
             except Exception as error:  # noqa: BLE001
                 self._layer._report(error, "retain")
@@ -1083,12 +1075,13 @@ class AutoMemory:
         prepared = self._before(messages, mirabase)
         context = _NO_CONTEXT if prepared is None else await self._layer.arecall(prepared[1], prepared[0])
         asked_at = _now()
-        reply = model(self._sent(messages, context), context.block)
+        reply = model(self._sent(messages, context), context.sent.kept.block if context.sent else None)
         if inspect.isawaitable(reply):
             reply = await reply
         if prepared is not None:
             turn = prepared[1][-1] if prepared[1] else NO_TURN
             try:
+                self._layer._answered(context, self._message(reply))
                 await self._layer.aretain(turn, prepared[0], self._text(reply, reply_text), asked_at, context.citations)
             except Exception as error:  # noqa: BLE001
                 self._layer._report(error, "retain")
