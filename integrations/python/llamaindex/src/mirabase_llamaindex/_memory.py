@@ -47,6 +47,20 @@ def context_block(pack: dict[str, Any]) -> str:
     return f"<mirabase_context>\n{_ANGLE.sub('&lt;', text)}\n</mirabase_context>"
 
 
+def _still_the_same(before: Sequence[ChatMessage], after: Sequence[ChatMessage]) -> list[int]:
+    """The places at which a history that was set anew certainly has the message it had."""
+    old, new = ([(message.role, message.content or "") for message in history] for history in (before, after))
+    if new[: len(old)] == old:
+        return list(range(len(old)))
+    same = 0
+    while same < min(len(old), len(new)) and old[same] == new[same]:
+        same += 1
+    # Messages were dropped or changed. A "yes" may now stand where another "yes" stood: what follows it tells them
+    # apart, unless a later one was followed by the same.
+    pairs = list(zip(old, old[1:], strict=False))
+    return [at for at in range(same - 1) if pairs[at] not in pairs[at + 1 :]]
+
+
 class MirabaseMemoryBlock(BaseMemoryBlock[str]):
     """Long-term memory for LlamaIndex's ``Memory`` on Mirabase.
 
@@ -147,8 +161,11 @@ class MirabaseMemory(Memory):
     ``insert_method`` says.
 
     Together the kept texts get the share of ``token_limit`` that is not reserved for the chat history
-    (``1 - chat_history_token_ratio``). When they pass it, all but the newest are dropped at once: that misses the cache
-    once, and then there is room again. They live in this object: after a restart, earlier messages go out without them.
+    (``1 - chat_history_token_ratio``). When they pass it, all but the newest are dropped at once. Each time the
+    cache is missed, as it is when old messages are flushed. With large packs and the default ``token_limit`` that is
+    every few questions: raise ``token_limit`` to what the model can take, or lower ``budget_tokens``. They live in this
+    object: after a restart, earlier messages go out without them. Anthropic can refuse a request that replays thinking
+    after any of these changes.
     """
 
     # What each user message was sent with, "" for nothing (also when the read failed: adding it halfway through a tool
@@ -209,10 +226,11 @@ class MirabaseMemory(Memory):
         return placed
 
     async def aset(self, messages: list[ChatMessage]) -> None:
+        before = await self.aget_all(status=MessageStatus.ACTIVE)
         await super().aset(messages)
-        # What comes after these messages is new, also when it says the same as before.
-        end = len(messages) + await self.sql_store.count_messages(self.session_id, status=MessageStatus.ARCHIVED)
-        self._sent = {key: text for key, text in self._sent.items() if key[1] < end}
+        flushed = await self.sql_store.count_messages(self.session_id, status=MessageStatus.ARCHIVED)
+        kept = {flushed + at for at in _still_the_same(before, messages)}
+        self._sent = {key: text for key, text in self._sent.items() if key[1] in kept}
 
     async def areset(self, status: MessageStatus | None = None) -> None:
         await super().areset(status=status)

@@ -211,6 +211,36 @@ def test_set_and_reset_start_anew(server):
     assert found(memory.get()) == [3]
 
 
+def test_messages_set_anew_never_get_the_context_of_another_one(server):
+    reads(server, 5)
+    memory = memory_for(server)
+    for n in range(3):
+        memory.put(user("yes"))
+        memory.get()
+        memory.put(ChatMessage(role="assistant", content=f"Reply {n}"))
+    history = memory.get_all()
+    # The same messages again keep theirs.
+    memory.set(history)
+    memory.put(user("go on"))
+    assert found(memory.get()) == [1, 2, 3, 4]
+    # The first "yes" is the third one now.
+    memory.set(history[4:])
+    memory.put(user("go on"))
+    assert found(memory.get()) == [5]
+
+
+def test_nor_when_the_replies_are_all_the_same(server):
+    reads(server, 4)
+    memory = memory_for(server)
+    for _ in range(3):
+        memory.put(user("yes"))
+        memory.get()
+        memory.put(ChatMessage(role="assistant", content="Done."))
+    memory.set(memory.get_all()[2:])
+    memory.put(user("go on"))
+    assert found(memory.get()) == [4]
+
+
 def test_a_question_that_is_not_stored_yet_gets_its_context_at_the_end(server):
     reads(server, 2)
     memory = memory_for(server)
