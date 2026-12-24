@@ -88,7 +88,7 @@ stack trace.
 | Export | What it does |
 | --- | --- |
 | `mirabaseTools(options)` | `mirabase_search`, `mirabase_answer`, `mirabase_read_file`, `mirabase_write_file`, `mirabase_list_files` as AI SDK tools with strict JSON schemas. `mirabase_read_file` gives the model the file's text view (the extracted text of a PDF or a document), or `error: "no_text_view"` / `"processing"` when there is none yet. `branch` sends file reads and writes to a branch for review; `readOnly` drops the writing tool; `include` picks tools; `spaces` widens search. |
-| `mirabaseMemory(options)` | `LanguageModelMiddleware`. Before a call: the last user message is the task for `mb.context`, and the pack goes in as a system message inside `<mirabase_context>` (after your own system messages). After it: the user message and the reply are stored as a conversation turn (`mb.conversations.add`), from which Mirabase distills memories. `await memory.flush()` before a short-lived process exits. |
+| `mirabaseMemory(options)` | `LanguageModelMiddleware`. Before a call: the last user message is the task for `mb.context`, and the pack goes at the end of that message inside `<mirabase_context>`, where later calls send it again. After it: the user message and the reply are stored as a conversation turn (`mb.conversations.add`), from which Mirabase distills memories. `await memory.flush()` before a short-lived process exits; `saveContext()` and `restoreContext()` when a conversation goes on in another one. |
 | `mirabaseAnswerModel(options)` | A `LanguageModelV4` backed by `POST /v2/retrieval/answer`. Earlier turns go as `history`, as much as the endpoint takes: the ten most recent, each up to 4,000 characters (a longer one is cut to its beginning and marked with `…`). A question over 4,000 characters is cut to its end, and the call carries a warning that says so. Citations become `source` parts with `providerMetadata.mirabase` (`entry_id`, `version_id`, `path`); `providerMetadata.mirabase.status` is `abstained` when the files do not say. Tools are not supported. |
 | `mirabaseToolSpecs`, `contextBlock`, `withoutCitationMarks` | The framework-neutral pieces, for building your own wrappers. |
 
@@ -105,9 +105,33 @@ cut to its end for the read, and stored whole.
 
 With tools, every step of one `generateText` or `streamText` call (the step that asks for a tool, the step that
 answers with its result) gets the context the first step read, and the turn is stored once, by the step that answers.
-A step that ends in tool calls, and a stream that is cut off, store nothing. Nothing is reused beyond that call: every
-new call reads again, also when it repeats a message or retries one, and when a step's read fails the next step reads
-again. A middleware can therefore live as long as you like (a bot, a CLI) or be made per request.
+When that read failed, the later steps go without context too: context that appears in the middle of a tool loop would
+change the start of the prompt. A step that ends in tool calls, and a stream that is cut off, store nothing. Every new
+call reads again, also when it repeats a message or retries one.
+
+### Prompt caching, restarts and several servers
+
+The context stays with the user message it was read for. Later calls of the conversation send it there again, with the
+same text, so each request is a complete prefix of the next one and the model provider's prompt cache stays usable. Your
+own messages do not get the context: the middleware remembers what it sent. So use one middleware per
+conversation, and keep it for as long as the conversation runs.
+
+When the next message may reach another process, save the context next to the messages and restore it before the call:
+
+```ts
+await db.save(chatId, { messages, context: await memory.saveContext() });
+
+const memory = mirabaseMemory({ client, sessionId: chatId }); // in the other process
+await memory.restoreContext((await db.load(chatId)).context);
+```
+
+`saveContext()` returns plain JSON. **It holds memory text**: store it as carefully as the conversation. A saved context
+of another session, Space or budget is refused with a `MirabaseConfigError` (`saved_context_mismatch`).
+
+Without it, or with a new middleware for every request, calls still work. The earlier user messages then go out without
+their context: the model no longer sees what was found for them, the provider's prompt cache is missed from the first of
+them on, and Anthropic documents that a request which replays thinking blocks can be refused with a 400 when the text
+before them has changed.
 
 ### Streaming an answer
 
