@@ -48,6 +48,7 @@ integrations they use are in [integrations/](../integrations/README.md).
 | [chat-with-your-files](chat-with-your-files/) | Next.js, Vercel AI SDK | Streamed answers with citations (path and version), uploads | `pnpm start` |
 | [branch-review](branch-review/) | Node, Vercel AI SDK | An agent works on a branch; review the diff; merge | `pnpm start` |
 | [propose-and-approve](propose-and-approve/) | TypeScript SDK | Review one agent edit, reject another and handle a stale proposal | `pnpm start` |
+| [react-to-changes](react-to-changes/) | TypeScript SDK | A reviewer answers each new draft version from the change feed, resumes from a saved cursor and resyncs when it expires | `pnpm setup` |
 | [per-user-memory](per-user-memory/) | Node, Vercel AI SDK | A Space per end user (`ext:` ids), memory middleware | `pnpm start` |
 | [research-assistant](research-assistant/) | Python, LlamaIndex | Cited answers, a versioned report file | `uv run --env-file .env research.py` |
 | [mcp-setup](mcp-setup/) | MCP | Claude Code, Cursor, VS Code, Claude Desktop configs; prompt pack | `pnpm start` |
