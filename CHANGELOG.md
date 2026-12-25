@@ -485,6 +485,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   also keeps the user each item was filed under.
 - `@mirabase/migrate`: changed items include the previous recorded content digest in their Idempotency-Key, so an
   import, edit and revert within the server's 24-hour window no longer replays the original import response.
+- `@mirabase/migrate`: write keys now include the item's state-log history (aliases and undone records included), so
+  repeated file edits and re-imports after undo within 24 hours write the file instead of replaying an old response.
 - TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
   send the refreshed `required_headers` when re-signing an expired part URL after HTTP 403.
 - TypeScript SDK: `verifyWebhookSignature` now rejects more than one `t=`, trailing data after a timestamp or
