@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { Mirabase } from "@mirabase/sdk";
 
 import { evaluateQuestions, type Row } from "./promptfooconfig.ts";
+import type { Question } from "./provider.ts";
 import questions from "./questions.json" with { type: "json" };
 
 // Write both calendars before rescheduling only the Lantern workshop.
@@ -15,7 +16,25 @@ const files = [
   ["harbor-lab.md", "/harbor/lab.md"],
 ];
 
-export async function runQuestions(mb: Mirabase, space: string, devOnly: boolean) {
+export function selectQuestions(dataset: Question[], args: string[] = []): Question[] {
+  if (args.some((arg) => arg !== "--dev" && arg !== "--")) throw new Error("Usage: pnpm start [--dev]");
+  const ids = new Set<string>();
+  for (const q of dataset) {
+    if (!/^(dev|held-out)-\S+$/u.test(q.id) || ids.has(q.id)) throw new Error(`Invalid or duplicate question ID: ${q.id}`);
+    ids.add(q.id);
+    const facts = q.expect === null ? q.invented_facts : [q.expect.path, q.expect.text];
+    if (!q.task.trim() || !facts?.length || facts.some((fact) => !fact.trim())) {
+      throw new Error(`Missing task or expectation for ${q.id}`);
+    }
+  }
+  const dev = dataset.filter(({ id }) => id.startsWith("dev-"));
+  if (!dev.length) throw new Error("No questions in the dev split");
+  if (args.includes("--dev")) return dev;
+  if (dev.length === dataset.length) throw new Error("No questions in the held-out split");
+  return dataset;
+}
+
+export async function runQuestions(mb: Mirabase, space: string, cases: Question[]) {
   const versions = new Map<string, string>();
   for (const [file, path] of files) {
     const text = await readFile(new URL(`./files/${file}`, import.meta.url), "utf8");
@@ -30,7 +49,6 @@ export async function runQuestions(mb: Mirabase, space: string, devOnly: boolean
   // A fresh write can be searchable before the Space finishes indexing it.
   const { counts } = await mb.spaces.waitUntil({ space, until: "ready" });
   if (counts.failed) throw new Error(`${counts.failed} files failed to process in ${space}`);
-  const cases = devOnly ? questions.filter(({ id }) => id.startsWith("dev-")) : questions;
   return evaluateQuestions(mb, space, versions, cases);
 }
 
@@ -60,9 +78,10 @@ if (import.meta.main) {
   if (!baseUrl || !apiKey || !["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseUrl).hostname)) {
     throw new Error("Load MIRABASE_API_URL and MIRABASE_API_KEY from the local starter first.");
   }
+  const cases = selectQuestions(questions, process.argv.slice(2));
   const mb = new Mirabase({ baseUrl, apiKey });
   const space = await mb.spaces.create({ name: `Context tests ${randomUUID()}` });
   console.log("Test Space", space.id);
-  const rows = await runQuestions(mb, space.id, process.argv.includes("--dev"));
+  const rows = await runQuestions(mb, space.id, cases);
   if (!report(rows)) process.exitCode = 1;
 }

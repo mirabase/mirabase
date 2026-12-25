@@ -10,7 +10,7 @@ model answers. It needs a local Mirabase key and no model key.
 
 ## Run on the starter
 
-Use Node 24, pnpm and Docker Compose. From the repository root, install the examples once
+Use Node 24.15 or later in the 24.x line, pnpm and Docker Compose. From the repository root, install the examples once
 and start the [starter](../../docs/self-hosting.md#starter).
 
 ```sh
@@ -35,11 +35,13 @@ runs only once the Space has finished processing all five files successfully.
 with the cache off. Only the task and retrieval options go to Mirabase. The
 [provider](provider.ts) uses the `fast` tier (word matches), JSON rendering and a 2,000-token budget.
 
-- For eight questions a single current item must contain the expected text and cite the
-  expected path and version. An explicitly historical item cannot answer a question.
+- For eight questions a single current item must contain the expected phrase and cite
+  the expected path and version. Historical, stale, superseded or conflicting items
+  cannot establish the answer. The check matches whole words, so `124 students`
+  cannot pass for `24 students`.
   The old date and room are errors in the current Lantern calendar, but valid in Harbor's.
 - The files give neither a registration fee nor a Wi-Fi name. These two questions allow
-  unrelated passages and check for specific invented answers. They cannot tell whether
+  unrelated passages and check all passages for specific invented answers. They cannot tell whether
   a model would abstain.
 - Every pack must fit both the requested and returned token budgets. A failed request,
   partial pack or pending index fails the check, even for an unanswered question.
@@ -50,6 +52,16 @@ SDK context request and exclude setup and grading. A dash means a measurement wa
 Run `pnpm -C examples/context-tests start --dev` while making changes. It sends only the six
 `dev-` questions, leaving the four `held-out-` questions for the full run. These ten questions check one setup. They cannot rank systems.
 See [Measuring quality](../../docs/measuring.md).
+
+## Remove a test Space
+
+After inspecting the results, replace `TEST_SPACE_ID` with the ID printed after
+`Test Space` for that run. This permanently deletes that Space and its files.
+
+```sh
+curl -fsS -X DELETE "$MIRABASE_API_URL/v2/spaces/TEST_SPACE_ID" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY"
+```
 
 ## Try a failure offline
 
@@ -66,8 +78,10 @@ run `start` again, then restore the path.
 
 1. Put short Markdown files in [files/](files/). Update the local filenames and destination
    paths in [run.ts](run.ts). Repeat a path to write a new version.
-2. Edit [questions.json](questions.json). Give each case a unique `dev-` or `held-out-` ID,
-   a `task` and an `expect` with a path and exact text. For an unanswered question use
-   `"expect": null` and list the false claims to reject in `invented_facts`.
+2. Edit [questions.json](questions.json). Give each case a unique `dev-` or `held-out-` ID
+   and a `task`. A full run needs at least one of each. In `expect`, give a path and a
+   case-sensitive phrase. For an unanswered question use `"expect": null` and list at
+   least one false claim in `invented_facts`. Retired and invented phrases ignore case.
+   All phrase checks treat consecutive whitespace as one space.
 3. Update the path-specific `retired` facts and the token budget in [provider.ts](provider.ts).
    Keep the held-out questions separate when tuning your setup.

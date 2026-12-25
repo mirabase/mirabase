@@ -5,10 +5,10 @@ import { Mirabase } from "@mirabase/sdk";
 import { evaluateQuestions } from "./promptfooconfig.ts";
 import { checkPack, contextProvider } from "./provider.ts";
 import questions from "./questions.json" with { type: "json" };
-import { report, runQuestions } from "./run.ts";
+import { report, runQuestions, selectQuestions } from "./run.ts";
 
-const date = questions[0];
-const fee = questions[5];
+const date = questions.find(({ id }) => id === "dev-01")!;
+const fee = questions.find(({ id }) => id === "dev-06")!;
 const lantern = { path: "/lantern/calendar.md", version_id: "v2", text: "Meet on 15 March in Room Willow." };
 const harbor = { path: "/harbor/calendar.md", version_id: "h1", text: "Meet on 8 March in Room Indigo." };
 const versions = new Map([[lantern.path, "v2"], [harbor.path, "h1"]]);
@@ -20,6 +20,36 @@ test("only current evidence from the expected file can answer a question", () =>
   assert.match(checkPack({ ...pack, items: swapped }, date, versions) ?? "", /15 March/);
   const historical = { ...lantern, is_current_version: false as const };
   assert.ok(checkPack({ ...pack, items: [historical] }, date, versions));
+  const wrongVersion = { ...lantern, version_id: "v1" };
+  assert.match(checkPack({ ...pack, items: [wrongVersion] }, date, versions) ?? "", /Unexpected source/);
+});
+
+test("flagged evidence alone cannot establish the expected fact", () => {
+  for (const type of ["stale", "superseded", "conflict"] as const) {
+    const flagged = { ...lantern, flags: [{ type }] };
+    assert.ok(checkPack({ ...pack, items: [flagged, harbor] }, date, versions), type);
+  }
+});
+
+test("a longer number, name or kit ID cannot satisfy a shorter fact", () => {
+  for (const [id, text] of [
+    ["held-out-02", "The lab accepts up to 124 students."],
+    ["held-out-03", "The loan kit identifier is LT-420."],
+    ["dev-04", "The coordinator is Ivory."],
+  ]) {
+    const question = questions.find((q) => q.id === id);
+    assert.ok(question?.expect);
+    const item = { ...lantern, path: question.expect.path, text };
+    const current = new Map([[item.path, item.version_id]]);
+    assert.ok(checkPack({ ...pack, items: [item] }, question, current), text);
+  }
+});
+
+test("retired facts match whole phrases even when their case or spacing changes", () => {
+  const withNote = (note: string) => ({ ...pack, items: [{ ...lantern, text: lantern.text + " " + note }] });
+  assert.equal(checkPack(withNote("Lab on 18 March."), date, versions), undefined);
+  assert.ok(checkPack(withNote("Meet on 8 MARCH."), date, versions));
+  assert.ok(checkPack(withNote("Meet in Room\nIndigo."), date, versions));
 });
 
 test("rejects a stale item anywhere in the pack, except when explicitly historical", () => {
@@ -38,11 +68,30 @@ test("an unanswered question tolerates irrelevant hits but never invented eviden
   assert.ok(checkPack({ ...pack, items: [{ ...lantern, freshness: "pending_index" }] }, fee, versions));
 });
 
+test("an invented fee is still unsupported in a historical passage", () => {
+  const historical = { ...lantern, is_current_version: false as const, text: "FREE\nadmission." };
+  assert.match(checkPack({ ...pack, items: [lantern, historical] }, fee, versions) ?? "", /Unsupported evidence/);
+});
+
+test("an unanswerable question needs an explicit complete response", async () => {
+  const mb = new Mirabase({
+    baseUrl: "http://127.0.0.1:4010",
+    apiKey: "test",
+    fetch: async () => Response.json({ ...pack, items: [], partial: undefined }),
+  });
+  const [row] = await evaluateQuestions(mb, "spc_test", versions, [fee]);
+  assert.equal(row.success, false);
+  assert.match(row.reason, /Incomplete retrieval/);
+});
+
 test("enforces both the requested and returned token budgets, even without an answer", () => {
   assert.equal(checkPack({ ...pack, tokens_used: 2000 }, date, versions), undefined);
   assert.ok(checkPack({ ...pack, tokens_used: 2001, budget_tokens: 4000 }, date, versions));
-  assert.ok(checkPack({ ...pack, budget_tokens: 119 }, fee, versions));
+  assert.ok(checkPack({ ...pack, tokens_used: 501, budget_tokens: 500 }, fee, versions));
   assert.ok(checkPack({ ...pack, tokens_used: -1 }, fee, versions));
+  for (const budget_tokens of [0, 499, 16_001]) {
+    assert.ok(checkPack({ ...pack, tokens_used: 0, budget_tokens }, fee, versions), String(budget_tokens));
+  }
 });
 
 test("the provider sends only the question to the context endpoint in its test Space", async () => {
@@ -63,6 +112,19 @@ test("the provider sends only the question to the context endpoint in its test S
   });
   assert.ok(result.output);
   assert.deepEqual(JSON.parse(result.output), pack);
+});
+
+test("promptfoo cancellation reaches the SDK request", async () => {
+  const mb = new Mirabase({
+    baseUrl: "http://127.0.0.1:4010",
+    apiKey: "test",
+    fetch: async (_, init) => {
+      init?.signal?.throwIfAborted();
+      return Response.json(pack);
+    },
+  });
+  const abortSignal = AbortSignal.abort(new Error("Evaluation cancelled"));
+  await assert.rejects(contextProvider(mb, "spc_test").callApi(date.task, undefined, { abortSignal }), /Evaluation cancelled/);
 });
 
 test("promptfoo fails the run when the same fact is expected in the wrong calendar", async () => {
@@ -88,6 +150,22 @@ test("a failed request cannot pass an unanswerable question", async () => {
   const [row] = await evaluateQuestions(mb, "spc_test", versions, [fee]);
   assert.equal(row.success, false);
   assert.equal(row.tokens, undefined);
+});
+
+test("a typo cannot hide a question from the summary or turn off its checks", () => {
+  const typo = { ...date, id: "heldout-01" };
+  assert.throws(() => selectQuestions([date, typo]), /heldout-01/);
+  assert.throws(() => selectQuestions([date, date], ["--dev"]), /dev-01/);
+  assert.throws(() => selectQuestions([{ id: "dev-01", task: "Fee?", expect: null, invented_facts: [] }]), /dev-01/);
+  assert.throws(() => selectQuestions([]), /no questions/i);
+});
+
+test("a full run needs both splits and a misspelled --dev must not run held-out questions", () => {
+  const heldOut = { ...date, id: "held-out-01" };
+  assert.throws(() => selectQuestions([date, heldOut], ["--dve"]), /--dev/);
+  assert.throws(() => selectQuestions([date]), /held-out/);
+  assert.throws(() => selectQuestions([heldOut]), /dev/);
+  assert.deepEqual(selectQuestions([date], ["--dev"]), [date]);
 });
 
 test("the report keeps the two splits separate and fails the run on a single bad expectation", () => {
@@ -131,14 +209,14 @@ test("the development run leaves held-out questions alone and the full run check
       });
     },
   });
-  const dev = await runQuestions(mb, "spc_test", true);
+  const dev = await runQuestions(mb, "spc_test", selectQuestions(questions, ["--dev"]));
   assert.equal(calls, 6);
   assert.ok(dev.every((row) => row.id.startsWith("dev-") && row.success));
-  const all = await runQuestions(mb, "spc_test", false);
+  const all = await runQuestions(mb, "spc_test", selectQuestions(questions));
   assert.equal(new Set(all.map(({ id }) => id)).size, 10);
   assert.ok(all.every((row) => row.success));
   assert.equal(questions.filter((question) => question.expect === null).length, 2);
   failures = 1;
-  await assert.rejects(runQuestions(mb, "spc_test", true), /failed to process/);
+  await assert.rejects(runQuestions(mb, "spc_test", questions), /failed to process/);
   assert.equal(calls, 16);
 });
