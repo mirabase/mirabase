@@ -22,16 +22,17 @@ const HANDED_BACK = "Delivered: SubagentHandback";
 const tool = process.argv[2] ?? "unknown";
 
 // The value after a name such as DB_PASSWORD=, "apiKey": or --token. These stay: a type or a word that says there is none,
-// a reference such as process.env.DB_PASSWORD, and a value of fewer than four characters.
+// a reference such as process.env.DB_PASSWORD, and a value of fewer than four characters. Markdown can put backticks,
+// asterisks or underscores around either of the two.
 const { raw } = String;
 const KEY = "(?:api|access|account|auth|encryption|private|secret|signing)[ _-]?key(?:[_-]?base)?";
-const NAME = raw`(?:password|passwd|passphrase|[_;]pwd|secret|token|${KEY})[_-]?\d*(?:\\?["'])?`;
-const EQUALS = raw`[ \t]*(?::=|=>(?=[ \t]*["'])|[:=](?![=>]))[ \t]*`;
+const NAME = raw`(?:password|passwd|passphrase|[_;]pwd|secret|token|${KEY})[_-]?\d*(?:\\?["']|[\x60*_]{1,3})?`;
+const EQUALS = raw`[ \t]*(?::=|=>(?=[ \t]*["'])|[:=](?![=>]))[ \t]*(?:\*{1,2}[ \t]*)?`;
 const OPTION = raw`--[\w-]{0,30}(?:password|secret|token|api-key)[ \t]+`;
 const NO_VALUE = raw`(?:any|bool|boolean|bytes|false|nil|none|null|number|optional|required|str|string|true|undefined|unknown)\W*(?:\s|$)`;
 const REFERENCE = raw`(?:<|\$\{|\$\(|process\.env|import\.meta\.env|os\.(?:environ|getenv))`;
-const VALUE = raw`(?:"(?:\\.|[^"\\\n])+"|'(?:\\.|[^'\\\n])+'|[^\s\x60]{4,})`;
-const NAMED_SECRET = new RegExp(`(${NAME}${EQUALS}|${OPTION})(?!["']?(?:${NO_VALUE}|${REFERENCE}))${VALUE}`, "gi");
+const VALUE = raw`(?:\x60{1,3}[^\x60\n]{4,}\x60{0,3}|"(?:\\.|[^"\\\n])+"|'(?:\\.|[^'\\\n])+'|[^\s\x60]{4,})`;
+const NAMED_SECRET = new RegExp(`(${NAME}${EQUALS}|${OPTION})(?!(?:["']|\\x60{1,3})?(?:${NO_VALUE}|${REFERENCE}))${VALUE}`, "gi");
 
 function readConfig() {
   const config = JSON.parse(readFileSync(new URL("subagent-handoff.json", import.meta.url), "utf8"));
@@ -272,7 +273,7 @@ function checkout(cwd) {
 /** Common credential shapes. A safety net, not a guarantee. */
 function mask(text) {
   return text
-    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[masked]")
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[masked]")
     .replace(/\b(mb_live_|sk-|[rs]k_(?:live|test)_|whsec_|gh[pousr]_|github_pat_|glpat-|xox[abprs]-|A[KS]IA|AIza)[\w-]{12,}/g, "$1[masked]")
     .replace(/\b(npm_|hf_)[A-Za-z0-9]{30,}/g, "$1[masked]")
     .replace(/\beyJ[\w-]{5,}\.eyJ[\w-]{5,}\.[\w-]*/g, "[masked]")

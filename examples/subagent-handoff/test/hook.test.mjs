@@ -109,9 +109,11 @@ test("credentials are masked, and helpers without a type or a text save nothing"
   const token = ["ghp", "abcdefghijklmnopqrstuvwx123456"].join("_");
   const secrets = [
     "DB_PASSWORD=hunter22", "password: hunter22", '"clientSecret": "hunter22 and more"', "deploy --token hunter22", "redis://:hunter22@cache:6379",
+    "API_KEY: `hunter22`", "password=`hunter22`", "`API_KEY`: `hunter22`", "`API_KEY`: hunter22", "**API_KEY**: hunter22", "- **password:** hunter22", "**Password:** `hunter22 and more`", "__password__: ``hunter22``",
+    "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nhunter22\n-----END PGP PRIVATE KEY BLOCK-----",
     "Authorization: Basic aHVudGVyMjI=", ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJodW50ZXIyMiJ9", "aHVudGVyMjI"].join("."),
   ];
-  const kept = ["token: string;", "password = process.env.DB_PASSWORD", "users.map(token => verify(token))", "max_tokens: 4096"];
+  const kept = ["token: string;", "password = process.env.DB_PASSWORD", "users.map(token => verify(token))", "max_tokens: 4096", "- **token:** `string`", "`password`: `process.env.DB_PASSWORD`"];
   const report = [`Found ${token} and postgres://app:hunter22@db/x in .env`, ...secrets, ...kept].join("\n");
   await fire(one, "Claude Code", stopped("k1", report));
   await fire(one, "Claude Code", stopped("k2", "A suggestion", ""));
