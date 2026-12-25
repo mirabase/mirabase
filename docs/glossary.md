@@ -1,4 +1,4 @@
-# Glossary
+# Mirabase glossary
 
 The terms used in the API, the SDKs, MCP and these docs. API names are in `code`.
 
@@ -30,7 +30,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | ETag | The id of the version you read, in quotes. Send it back as `If-Match` to make a write conditional. |
 | External id (`ext:`) | A caller-supplied identifier for a Space, written as `ext:<external_id>` and accepted wherever a Space id is used; it lets one call find or create the same Space for an end user without a mapping table. See [Concepts](concepts.md#space-per-user). |
 | File card | `GET /v2/spaces/{space_id}/files/card`. What a file holds without reading it: summary, outline with read offsets, memories distilled from it, table columns and the files it was copied or derived from. |
-| Forget | Hiding a memory from every read (`DELETE /v2/memories/{memory_id}`). It can be restored for 30 days by default, then it is erased. |
+| Forget | Hiding a memory from every read (`DELETE /v2/memories/{memory_id}`). It can be restored for 30 days by default, then it is erased. A forgotten account memory is erased at once. |
 | Idempotency key | The `Idempotency-Key` header. On operations that accept it, a retry within 24 hours with the same key, credentials and input replays the first result instead of writing twice. See [REST API](api.md#concurrency-and-retries). |
 | Ingest | `POST /v2/spaces/{space_id}/ingest`. Stores a text, a URL or a conversation as an entry. |
 | Job | Background work on an entry, such as parsing, indexing or distillation. `GET /v2/jobs/{job_id}` reports its state. |

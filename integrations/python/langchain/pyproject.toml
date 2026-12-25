@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mirabase-langchain"
 version = "0.11.8"
-description = "Versioned files, cited search and long-term memory for LangChain, from Mirabase: retriever, chat history, document loader and tools"
+description = "Versioned files, cited search and long-term memory for LangChain, from Mirabase, an open-source context system for AI agents: retriever, chat history, document loader and tools"
 keywords = ["mirabase", "ai-agents", "agent-memory", "memory", "long-term-memory", "rag", "retriever", "langchain", "llm"]
 readme = "README.md"
 license = "Apache-2.0"

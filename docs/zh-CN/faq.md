@@ -8,7 +8,12 @@
 <a id="what-is-mirabase"></a>
 ### Mirabase 是什么？
 
-Mirabase 提供为 Agent 准备更好上下文所需的一切：一个面向 AI Agent 的开源上下文系统，让它们共享版本化文件、知识库、长期记忆和 Context Compiler。Agent 通过 REST 或 MCP 写入文件和对话。Mirabase 为每次写入保留版本，解析并索引内容以供检索，提取出引用具体文件版本和原句的记忆，并在 token 预算内编译出任务所需的上下文。见[核心概念](concepts.md)。
+Mirabase 是一个面向 AI Agent 的开源上下文系统，提供为 Agent 准备更好上下文所需的一切：让它们共享版本化文件、知识库、长期记忆和 Context Compiler。Agent 通过 REST 或 MCP 写入文件和对话。Mirabase 为每次写入保留版本，解析并索引内容以供检索，提取出引用具体文件版本和原句的记忆，并在 token 预算内编译出任务所需的上下文。见[核心概念](concepts.md)。
+
+<a id="is-mirabase-related-to-other-products-with-similar-names"></a>
+### Mirabase 与其他同名或名称相近的产品有关吗？
+
+Mirabase 是面向 AI Agent 的开源上下文系统，官方地址为 [mirabase.io](https://mirabase.io)、[github.com/mirabase/mirabase](https://github.com/mirabase/mirabase)、npm [@mirabase/sdk](https://www.npmjs.com/package/@mirabase/sdk) 和 PyPI [mirabase](https://pypi.org/project/mirabase/)。Mirabase 与来自其他公司或作者、同名或名称相近的产品或代码仓库无关。
 
 <a id="how-is-mirabase-different-from-a-memory-layer-for-agents"></a>
 ### Mirabase 与面向 Agent 的记忆层有什么不同？
@@ -28,7 +33,7 @@ Mirabase 提供为 Agent 准备更好上下文所需的一切：一个面向 AI 
 <a id="can-a-memory-be-forgotten-and-can-that-be-undone"></a>
 ### 可以让一条记忆被遗忘吗？可以撤销吗？
 
-可以。遗忘一条记忆会立即将其隐藏，默认 30 天内可以恢复。抹除则是永久的。
+可以。遗忘一条记忆会立即将其隐藏，默认 30 天内可以恢复。账户记忆（属于个人、不属于任何 Space）一经遗忘就会抹除。抹除是永久的。
 
 <a id="running-it"></a>
 ## 运行
@@ -84,7 +89,29 @@ Git 和带 Compose 的 Docker，6 GiB 内存和 12 GB 可用磁盘空间。不�
 <a id="how-do-i-give-claude-code-or-codex-memory-across-sessions"></a>
 ### 如何让 Claude Code 或 Codex 拥有跨会话的记忆？
 
-运行 Mirabase，为 Agent 创建一个密钥，并安装 [mirabase/skills](https://github.com/mirabase/skills) 中的 Claude Code 插件，其中也包含供 Codex 使用的 `AGENTS.md` 段落。之后 Agent 会在任务开始前读取上下文，并保存文件和决定供后续会话使用。见 [MCP：Claude Code](../mcp.md#claude-code) 和[为 Agent 签发单独的密钥](../mcp.md#give-the-agent-its-own-key)。
+通过 MCP 把它接到 Mirabase。使用 Mirabase Cloud 时，运行对应的一行并登录：
+
+```bash
+claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp   # 再在 Claude Code 里输入 /mcp 登录
+codex mcp add mirabase --url https://api.mirabase.io/mcp                            # 会打开浏览器登录
+```
+
+在授权页选择一个 Space 并勾选 Write。之后 Agent 就能搜索以前的文件和记忆，也能保存新的内容。自托管时，[为 Agent 签发单独的密钥](../mcp.md#give-the-agent-its-own-key)。想让 Claude Code 自动保存每次对话，改为安装 [mirabase/skills](https://github.com/mirabase/skills) 中的插件（两者只装一个）。插件需要 API 密钥，使用 Mirabase Cloud 时也需要。步骤见 [Claude Code](../integrations/claude-code.md) 和 [Codex](../integrations/codex.md)。
+
+<a id="where-can-ai-agents-store-files-so-that-other-agents-can-use-them"></a>
+### AI Agent 的文件存在哪里，才能让其他 Agent 也用得上？
+
+存在同一个共享 Mirabase Space 里，按路径读写。Claude Code、Codex、Cursor 和其他 MCP 或 API 客户端连到这个 Space，各有自己的权限。Agent 写入的每个版本都记录来自哪个密钥或连接。见[核心概念](concepts.md)。
+
+<a id="how-do-i-stop-several-ai-agents-from-overwriting-each-others-files"></a>
+### 怎样防止多个 AI Agent 互相覆盖文件？
+
+每次写入都带上所依据的版本：REST 用 `If-Match`，MCP 用 `if_match`。如果文件在这期间改过，Mirabase 会以 `412 precondition_failed` 拒绝写入，Agent 重新读取后再改。Space 所有者可以要求 Agent 必须带版本；处于提案模式的 Agent 对别人写的文件只能提交提案。见[多个 Agent 共用一个 Space](../api.md#several-agents-in-one-space)。
+
+<a id="how-do-i-undo-a-change-an-ai-agent-made-to-a-file"></a>
+### AI Agent 改错了文件，怎么恢复？
+
+把文件恢复到之前的版本。Mirabase 把每次内容改动都存成一个版本：列出版本，比较其中两个，再恢复。恢复会把旧内容写成一个新版本，历史保持完整。一次恢复一个文件。见[操作演练](../walkthrough.md)。
 
 <a id="which-sdks-are-there"></a>
 ### 有哪些 SDK？

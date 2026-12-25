@@ -2,6 +2,10 @@
 
 **Mirabase is an open-source context system for AI agents: everything you need to give your agents better context.** Its Context Compiler turns versioned files, searchable knowledge and long-term memory into one cited context pack per task, within a token budget, coherent across your agent network. Claude Code, Codex, Cursor and any other MCP client share a Space, and applications reach it through the REST API or the TypeScript, Python and Go SDKs, each with its own permissions. Mirabase is licensed under Apache-2.0: self-host it, or use [Mirabase Cloud](https://mirabase.io), which runs the same engine and API.
 
+- **Who it is for:** People who want coding agents (Claude Code, Codex, Cursor) to share project files and memory across sessions, and developers building agents or chat products needing files, search and memory behind one API.
+- **What it replaces:** A separate file store, vector search index and memory store that a team would otherwise run and keep in sync, plus the separate notes each agent keeps.
+- **Start:** Run `npx @mirabase/mcp install` to connect Claude Code, Cursor and other MCP clients to Mirabase Cloud (needs Node.js 22 or later and a Mirabase Cloud account). If the installer lists Codex, leave it out and run `codex mcp add mirabase --url https://api.mirabase.io/mcp` instead. To run locally in Docker, see [Run it in one container](#run-it-in-one-container).
+
 Claude Code moves the release from Friday to Monday in `launch.md`. Once Mirabase indexes the edit, ask Codex in a fresh chat when you ship. It can answer **Monday** and cite the exact file version without seeing the earlier chat. [Try the handoff with Docker Compose](docs/mcp.md#pick-up-the-starter-demo).
 
 **82% fewer input tokens, 96% of full-context accuracy.** On 1,540 non-adversarial [LoCoMo](#benchmarks) questions with Claude Haiku answering, Mirabase context packs used 82% fewer input tokens per question (5,510 instead of 31,299) and kept 96% of full-context accuracy (82.92% against 86.10%). On a held-out synthetic project set, Mirabase context packs answered all 22 of 22 questions with 8,829 tokens in total, where top-20 passage search answered 18 of 22 with 18,856. In the EverOS evaluation framework, on 1,540 LoCoMo questions with the same answering model for every system (gpt-4.1-mini), Mirabase scored 82.21%, ahead of the 80.76% for MemOS and the 64.20% for Mem0 that the EverMemOS paper reports (arXiv 2601.02163, Table 1).
@@ -113,7 +117,7 @@ Claude Code moves the release from Friday to Monday in `launch.md`. Once Mirabas
 
 ## What is Mirabase?
 
-Mirabase is an open-source context system for AI agents, licensed under Apache-2.0: one engine keeps a versioned file system, a knowledge base and long-term memory on the same data, and its Context Compiler returns one cited context pack per task within a token budget. Self-host it, or use Mirabase Cloud, the hosted service at [mirabase.io](https://mirabase.io) that runs the same engine and API. [Docs](https://mirabase.io/developers) · [Compare](https://mirabase.io/compare) · [Pricing](https://mirabase.io/pricing) · [FAQ](#faq)
+Mirabase is an open-source context system for AI agents, licensed under Apache-2.0: one engine keeps a versioned file system, a knowledge base and long-term memory on the same data, and its Context Compiler returns one cited context pack per task within a token budget. Self-host it, or use Mirabase Cloud, the hosted service at [mirabase.io](https://mirabase.io) that runs the same engine and API. [Full answer](https://mirabase.io/what-is-mirabase) · [Docs](https://mirabase.io/developers) · [Compare](https://mirabase.io/compare) · [Pricing](https://mirabase.io/pricing) · [FAQ](#faq)
 
 **How do agents stay in sync when a file changes?** Suppose your team changes the release date in `launch.md` from Friday to Monday. The next agent finds Monday in the current version, inspects the diff and calls `POST /v2/retrieval/context` for cited passages within a token budget. With a language model connected, Mirabase extracts memories in the background, each linked to the source version and sentence, and updates them when the file changes.
 
@@ -124,7 +128,23 @@ Mirabase is an open-source context system for AI agents, licensed under Apache-2
 - **Long-term memory.** Every memory extracted from files and conversations cites its source version and sentence and follows the file when it changes; superseded facts stay in history. Memories you write directly can carry sources too.
 - **Context Compiler.** One call returns the cited passages and memories a task needs within its token budget: on 1,540 LoCoMo questions, 82% fewer input tokens than full context, at 96% of its accuracy ([Benchmarks](#benchmarks)).
 
+**Where should AI agents store files so other agents can use them?** Store them in one shared Space, by path. Claude Code, Codex, Cursor and any other MCP or API client can connect to the same Space, each with its own permissions.
+
+**How do I undo changes an AI agent made to shared files?** Revert the file to an earlier version. Every content change on main creates an immutable version, and the revert writes the old content as a new version, so the history stays. To stop an agent from overwriting newer work, a write can carry its base version (`If-Match` over REST, `if_match` over MCP) and is refused with `412 precondition_failed` if the file has changed since. A Space owner can require this from agents that overwrite files.
+
 **How does Mirabase compare with other memory systems?** On the seven file and memory capabilities that [mirabase.io/compare](https://mirabase.io/compare) checks against each vendor's public documentation, Mirabase supports all seven; the documentation of OpenViking describes four in full, Hindsight three, Zep two, Letta one and Mem0 none ([FAQ](#faq)).
+
+**More questions, each with a page on mirabase.io:**
+
+- [What open-source memory tools exist for AI agents, and how do they compare?](https://mirabase.io/glossary/open-source-agent-memory)
+- [What should a self-hosted memory layer for AI agents provide?](https://mirabase.io/glossary/self-hosted-agent-memory)
+- [What is a file system for AI agents, and where do agents store files?](https://mirabase.io/glossary/file-system-for-agents)
+- [Why should AI agent writes be versioned, with history and rollback?](https://mirabase.io/glossary/versioned-writes)
+- [How can Claude Code, Codex and Cursor share the same memory and files?](https://mirabase.io/glossary/share-memory-between-coding-agents)
+- [What is an MCP memory server?](https://mirabase.io/glossary/mcp-memory-server)
+- [How do I give Claude Code memory that lasts across sessions?](https://mirabase.io/integrations/claude-code)
+- [How do I give Codex memory that lasts across sessions?](https://mirabase.io/integrations/codex)
+- [How do I give Cursor long-term memory?](https://mirabase.io/integrations/cursor)
 
 <img alt="Film: a blue word between 'Memory and' and 'for agents.' cycles through files, versions, branches, permissions, Spaces and knowledge, then settles on more. The architecture diagram then lights up one part at a time under four captions: Files first (File system), Indexed history (Knowledge base), Cited memory (Long-term memory) and Compiled to fit (Context Compiler). An arrow back to 'Your agent or app' shows the compiler returning one context pack per task within a token budget, with every item cited. It ends on 'Optimal context for your agents.' and mirabase.io." src="docs/assets/films/00-layers-compiler.gif" width="820">
 
@@ -190,7 +210,7 @@ npx @mirabase/migrate mem0 memories.json --apply    # imports it into the accoun
 | ChatGPT, Claude | your data export | `npx @mirabase/migrate chatgpt export.zip` | every conversation with its dates, custom instructions, project documents |
 | Anything else | JSON Lines | `npx @mirabase/migrate generic export.jsonl` | memories, conversations and documents |
 
-Run it again whenever the source has grown: new memories and messages are added, memories edited in the source (rows that carry an id) are corrected in place, and nothing is written twice. **What you gain in Mirabase:** imported documents and conversations become versioned files, and every memory distilled from them cites the file version and sentence it came from and follows the file when it changes. Node.js 22 or later. [Formats, export steps and options](integrations/migrate/) · [docs](https://mirabase.io/developers/integrations)
+Run it again whenever the source has grown: new memories and messages are added, memories edited in the source (rows that carry an id) are corrected in place, and nothing is written twice. **What you gain in Mirabase:** imported documents and conversations become versioned files, and every memory distilled from them cites the file version and sentence it came from and follows the file when it changes. Node.js 22 or later. [Formats, export steps and options](integrations/migrate/README.md) · [docs](https://mirabase.io/developers/integrations)
 
 ### Let your agent set it up
 
@@ -597,7 +617,7 @@ Request bodies differ by operation: search takes `query`, the Context Compiler t
 | Make your first calls from TypeScript, Python or curl | [docs/quickstart.md](docs/quickstart.md): write a file, find it with a search, get an answer that cites it, connect an agent over MCP |
 | Follow a longer walk-through | [docs/walkthrough.md](docs/walkthrough.md): write a file, edit it safely, read its history, work on a branch, search, ask a question |
 | Run it on your own infrastructure | [Self-hosting](docs/self-hosting.md) |
-| Move from Mem0, Zep, Letta, Hindsight and more | [One command](#migrate) with [@mirabase/migrate](integrations/migrate/): it detects the export on your disk and keeps memories, conversations and original documents |
+| Move from Mem0, Zep, Letta, Hindsight and more | [One command](#migrate) with [@mirabase/migrate](integrations/migrate/README.md): it detects the export on your disk and keeps memories, conversations and original documents |
 | Move between Mirabase Cloud and your own server | Code moves unchanged; each file's latest version moves with a Space export and import, and the destination rebuilds memories from them with its own models ([what moves and what stays](docs/editions.md#moving-data-between-deployments)) |
 
 ## How it works
@@ -791,7 +811,7 @@ Yes: one command, for Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph an
 
 ### How does Mirabase perform on benchmarks?
 
-On 1,540 non-adversarial [LoCoMo](#benchmarks) questions with Claude Haiku answering, Mirabase context packs used 82% fewer input tokens per question (5,510 instead of 31,299) and kept 96% of full-context accuracy (82.92% against 86.10%). On a held-out synthetic project set, Mirabase context packs answered all 22 of 22 questions with 8,829 tokens in total, where top-20 passage search answered 18 of 22 with 18,856. In the EverOS evaluation framework, on 1,540 LoCoMo questions with the same answering model for every system (gpt-4.1-mini), Mirabase scored 82.21%, ahead of the 80.76% for MemOS and the 64.20% for Mem0 that the EverMemOS paper reports (arXiv 2601.02163, Table 1). Settings and methodology: [Benchmarks](#benchmarks).
+On 1,540 LoCoMo questions, Mirabase context packs used 82% fewer input tokens than full context. Settings, methodology and all results are in [Benchmarks](#benchmarks).
 
 ### How much does Mirabase cost?
 
@@ -896,7 +916,7 @@ Mirabase Cloud runs the same engine and API as a hosted service at [mirabase.io]
 
 | Category | Included |
 |---|---|
-| Agent clients | MCP server at `/mcp`; configs and an installer for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5) ([integrations/mcp](integrations/mcp/)); an agent plugin with skills and hooks ([mirabase/skills](https://github.com/mirabase/skills)) |
+| Agent clients | MCP server at `/mcp`; configs and an installer for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5) ([integrations/mcp](integrations/mcp/README.md)); an agent plugin with skills and hooks ([mirabase/skills](https://github.com/mirabase/skills)) |
 | SDKs | TypeScript (`@mirabase/sdk`), Python (`mirabase`), Go, and a Go CLI that mounts and syncs a Space ([docs/sdks.md](docs/sdks.md#cli)) |
 | TypeScript frameworks | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
 | Python frameworks | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |

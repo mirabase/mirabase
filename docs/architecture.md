@@ -1,6 +1,6 @@
-# Architecture
+# How Mirabase works: files, knowledge, memory and the Context Compiler
 
-How the engine, the workers and storage fit together. For operators and contributors.
+Mirabase is an open-source context system for AI agents (Apache-2.0). It keeps what agents write as versioned files, builds searchable knowledge and long-term memories from them, and its Context Compiler returns the context a task needs, with its sources, within a token budget. This page shows how the engine, the workers and storage fit together, for operators and contributors.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/overview-dark.svg">

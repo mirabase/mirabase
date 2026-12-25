@@ -1,4 +1,4 @@
-# Operations
+# Operate a self-hosted Mirabase: health, backup and restore
 
 Day-two commands for a self-hosted deployment: check it, back it up, restore it and rebuild the vector index. There
 is one script per deployment path, all run from the repository root:

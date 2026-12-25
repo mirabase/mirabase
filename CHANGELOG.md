@@ -314,6 +314,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   clients that were refused together do not all come back in the same moment. Waiting for processing (`wait`, `waitAll`,
   `wait_all`) still polls after exactly `Retry-After`. In the CLI, the change feed and `git save` now wait out
   `Retry-After` as well. `git save` returns the error if the service asks for more than 60 s.
+- Documentation: show who Mirabase is for, what it replaces, and how to start on the README first screen; add a
+  docs/comparison.md section on when to choose Mem0, Graphiti, Letta, Cognee, OpenViking, or Basic Memory; title MCP,
+  self-hosting, walk-through, and local model pages by subject; name the category in package descriptions. The FAQ
+  answers where agents store shared files, how to stop agents from overwriting each other and how to undo a change;
+  the comparison has a Chinese version, docs/zh-CN/comparison.md.
 
 ### Fixed
 

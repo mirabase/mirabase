@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mirabase-hermes"
 version = "0.11.8"
-description = "Long-term memory for Hermes Agent, from Mirabase: a memory provider that recalls before a turn and saves after it"
+description = "Long-term memory for Hermes Agent, from Mirabase, an open-source context system for AI agents: a memory provider that recalls before a turn and saves after it"
 keywords = ["mirabase", "ai-agents", "agent-memory", "memory", "long-term-memory", "hermes", "hermes-agent", "llm"]
 readme = "README.md"
 license = "Apache-2.0"

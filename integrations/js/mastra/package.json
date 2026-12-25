@@ -1,7 +1,7 @@
 {
   "name": "@mirabase/mastra",
   "version": "0.11.8",
-  "description": "Versioned files, cited search and long-term memory for Mastra agents, from Mirabase: tools and a memory processor",
+  "description": "Versioned files, cited search and long-term memory for Mastra agents, from Mirabase, an open-source context system for AI agents: tools and a memory processor",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

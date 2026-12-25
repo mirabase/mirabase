@@ -63,7 +63,7 @@ flowchart TB
 <!-- switch:self-hosted -->
 **Self-hosted**
 
-1. Start the engine with the install script or the container image. See [Run Mirabase yourself](self-hosting-overview.md#start).
+1. Start the engine with the install script or the container image. See [Self-host agent memory with Mirabase](self-hosting-overview.md#start).
 2. Set `MIRABASE_API_URL`, and give each agent its own key, never the root key. See [Point clients at your server](self-hosting-overview.md#clients).
 3. The SDKs, the CLI, and MCP work the same way. In the curl examples on this page, replace `https://api.mirabase.io` with your address; the SDKs read `MIRABASE_API_URL`.
 

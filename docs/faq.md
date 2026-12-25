@@ -6,7 +6,11 @@ Short answers to what people ask first, each with the page that has the detail. 
 
 ### What is Mirabase?
 
-Mirabase is everything you need to give your agents better context: an open-source context system for AI agents, where they share versioned files, a knowledge base, long-term memory, and the Context Compiler. Agents write files and conversations over REST or MCP. Mirabase versions every write, parses and indexes the content for search, extracts memories that cite the file version and sentence they came from, and compiles the context a task needs within a token budget. See [Concepts](concepts.md).
+Mirabase is an open-source context system for AI agents: everything you need to give your agents better context. Agents share versioned files, a knowledge base, long-term memory, and the Context Compiler. They write files and conversations over REST or MCP. Mirabase versions every write, parses and indexes the content for search, extracts memories that cite the file version and sentence they came from, and compiles the context a task needs within a token budget. See [Concepts](concepts.md).
+
+### Is Mirabase related to other products with similar names?
+
+Mirabase is an open-source context system for AI agents; official addresses are [mirabase.io](https://mirabase.io), [github.com/mirabase/mirabase](https://github.com/mirabase/mirabase), npm [@mirabase/sdk](https://www.npmjs.com/package/@mirabase/sdk), and PyPI [mirabase](https://pypi.org/project/mirabase/). It is not related to products or repositories with the same or a similar name from other companies or authors.
 
 ### How is Mirabase different from a memory layer for agents?
 
@@ -22,7 +26,7 @@ Memories tied to sentences that did not change move to the new version immediate
 
 ### Can a memory be forgotten, and can that be undone?
 
-Yes. Forgetting a memory hides it immediately, and by default you can restore it within 30 days. Erasing one is permanent.
+Yes. Forgetting a memory hides it immediately, and by default you can restore it within 30 days. A forgotten account memory, one that belongs to a person and to no Space, is erased at once. Erasing a memory is permanent.
 
 ## Running it
 
@@ -66,7 +70,26 @@ Yes. The engine serves an MCP server at `/mcp`, with toolsets to list fewer tool
 
 ### How do I give Claude Code or Codex memory across sessions?
 
-Run Mirabase, create a key for the agent, and install the Claude Code plugin from [mirabase/skills](https://github.com/mirabase/skills), which also has an `AGENTS.md` section for Codex. The agent then reads context before a task and saves files and decisions for later sessions. See [MCP: Claude Code](mcp.md#claude-code) and [Give the agent its own key](mcp.md#give-the-agent-its-own-key).
+Connect it to Mirabase over MCP. For Mirabase Cloud, run the line for your agent and sign in:
+
+```bash
+claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp   # then /mcp in Claude Code to sign in
+codex mcp add mirabase --url https://api.mirabase.io/mcp                            # opens the browser to sign in
+```
+
+On the approval page, choose a Space and tick Write. The agent can then search earlier files and memories and save new ones. For a self-hosted engine, [give the agent its own key](mcp.md#give-the-agent-its-own-key). To have Claude Code save every conversation on its own, install the plugin from [mirabase/skills](https://github.com/mirabase/skills) instead of adding the MCP server above (use only one of the two). The plugin needs an API key, even on Mirabase Cloud. Steps: [Claude Code](integrations/claude-code.md), [Codex](integrations/codex.md).
+
+### Where can AI agents store files so that other agents can use them?
+
+In one shared Mirabase Space, read and written by path. Claude Code, Codex, Cursor and other MCP or API clients connect to that Space, each with its own permissions. Each version an agent writes records the key or connection it came through. See [Concepts](concepts.md).
+
+### How do I stop several AI agents from overwriting each other's files?
+
+Have each write carry the version it was based on: `If-Match` over REST, `if_match` over MCP. If the file has changed since, Mirabase refuses the write with `412 precondition_failed`, and the agent reads the file again. A Space owner can require this from agents, and an agent in proposal mode can only propose changes to files that others wrote. See [Several agents in one Space](api.md#several-agents-in-one-space).
+
+### How do I undo a change an AI agent made to a file?
+
+Revert the file to an earlier version. Mirabase keeps every content change as a version: list the versions, compare two of them, and revert. The revert writes the old content as a new version, so the history stays. A revert covers one file. See [the walkthrough](walkthrough.md).
 
 ### Which SDKs are there?
 
@@ -78,7 +101,7 @@ In TypeScript: the Vercel AI SDK, LangChain.js, LangGraph.js, the OpenAI Agents 
 
 ### Can I move from Mem0, Zep, Letta, Hindsight or another memory system?
 
-Yes: one command, for Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph stores, Supermemory, Cognee and ChatGPT or Claude exports, and for anything else in a documented JSON Lines format. [`@mirabase/migrate`](../integrations/migrate/) reads the export on your disk, never contacts the other service, detects its format, prints what it will write, and imports it when you pass `--apply`. Running it again adds only what is new and corrects memories edited in the source (rows that carry an id).
+Yes: one command, for Mem0, Zep, Graphiti, Letta, Hindsight, MemOS, LangGraph stores, Supermemory, Cognee and ChatGPT or Claude exports, and for anything else in a documented JSON Lines format. [`@mirabase/migrate`](../integrations/migrate/README.md) reads the export on your disk, never contacts the other service, detects its format, prints what it will write, and imports it when you pass `--apply`. Running it again adds only what is new and corrects memories edited in the source (rows that carry an id).
 
 ### Which file types can agents store?
 

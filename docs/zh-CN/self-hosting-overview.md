@@ -3,9 +3,9 @@ site: self-hosting
 description: "在自己的机器或服务器上运行开源引擎（Apache-2.0）：启动、选择部署方式、连接模型，并让 SDK、CLI 和 Agent 连接到它。"
 ---
 
-# 自部署
+# 用 Mirabase 自部署 Agent 记忆
 
-Mirabase 引擎以 Apache-2.0 许可开源，代码在 [github.com/mirabase/mirabase](https://github.com/mirabase/mirabase)。Mirabase Cloud 运行的是同一个引擎和 API，本文档其他页面的示例使用它的地址 `https://api.mirabase.io`。本页说明在自己的服务器上有哪些不同，详细内容见仓库中的文档。
+自行运行 Mirabase，即可在自己的基础设施上获得版本化文件、可搜索的知识库、Agent 长期记忆和上下文包。Mirabase 引擎以 Apache-2.0 许可开源，代码在 [github.com/mirabase/mirabase](https://github.com/mirabase/mirabase)。Mirabase Cloud 运行的是同一个引擎和 API，本文档其他页面的示例使用它的地址 `https://api.mirabase.io`。本页说明在自己的服务器上有哪些不同，详细内容见仓库中的文档。
 
 <a id="before"></a>
 ## 准备工作

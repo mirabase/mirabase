@@ -1,4 +1,4 @@
-# Monitoring
+# Monitor a self-hosted Mirabase
 
 The engine exports Prometheus metrics at `GET /metrics`. This repository ships what to do with them:
 

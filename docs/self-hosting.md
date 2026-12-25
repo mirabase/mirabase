@@ -1,6 +1,6 @@
-# Self-hosting
+# Self-hosting Mirabase for agent memory
 
-Run Mirabase on your own machine or servers. One container image serves every deployment; what differs is where originals and vectors are stored and how many replicas run.
+Run the Mirabase server for files, search and memory in Docker on one machine, on Kubernetes with a Helm chart, or with an AWS template. One container image serves every deployment; what differs is where originals and vectors are stored and how many replicas run.
 
 | Deployment | Runs | For |
 |---|---|---|

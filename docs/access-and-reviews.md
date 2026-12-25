@@ -1,6 +1,6 @@
-# Members, Space access and reviews
+# Access control and change reviews for AI agents in Mirabase
 
-Who may use an engine, what each member may do in a Space, and how a change an agent proposes gets approved. The console has a page for each: **Members**, **Manage access** on the Spaces page, and **Reviews**. Everything on them is an API call you can make yourself; the calls are listed with each page.
+In Mirabase, each person and each agent has a role in every Space it can use, and can be limited to one folder to read and one folder to write. An agent in proposal mode cannot directly change a file that another member wrote. It can send the edit as a proposal, and the proposal waits until a reviewer approves it. This page covers who may use an engine, what each member may do in a Space, and how proposals are approved. The console has a page for each: **Members**, **Manage access** on the Spaces page, and **Reviews**. Everything on them is an API call you can make yourself; the calls are listed with each page.
 
 On a self-hosted engine, open the console with `mirabase web` ([the console](sdks.md#the-console)). Members is a page of the self-hosted console; Mirabase Cloud has Team in its place, where people are invited to an account. Space access is in both. Reviews is a page of the self-hosted console; on Mirabase Cloud, proposals are reviewed with an API key ([below](#reviews)).
 
