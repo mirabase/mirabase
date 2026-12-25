@@ -35,6 +35,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
+  with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
+  `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each
+  batch before uploading any of its parts (rejecting out-of-range, unrequested, empty, conflicting or overlapping
+  entries with non-retryable `invalid_response`, and failing with `upload_incomplete` when a requested part is missing),
+  rejects empty or white-space-only `ETag` headers on part `PUT`s with `upload_part_no_etag`, and completes in ascending
+  part-number order.
 - **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
   not running. Before, it failed with exit code 1 and no message.
 

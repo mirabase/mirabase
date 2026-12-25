@@ -587,6 +587,219 @@ func TestUploadRefreshAfter403UsesRefreshedHeaders(t *testing.T) {
 	}
 }
 
+func TestUploadCombinesReceivedReceiptsAndMissingTargets(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_mixed","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.queue("POST", "/v2/uploads/upl_mixed/parts", jsonReply(200, `{"data":[{"part_number":3,"url":"`+f.URL+`/store/p3"},{"part_number":1,"url":"`+f.URL+`/store/p1"}],"received":[{"part_number":2,"etag":"\"e2\""}],"expires_at":"2026-11-22T00:00:00Z","required_headers":{"content-type":"application/octet-stream"}}`))
+	f.route("PUT", "/store/p1", func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e1"`) })
+	f.route("PUT", "/store/p2", func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e2-bad"`) })
+	f.route("PUT", "/store/p3", func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e3"`) })
+	f.route("POST", "/v2/uploads/upl_mixed/complete", jsonReply(200, writeJSON))
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	res, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abcdefghij")), 10, nil)
+	if err != nil || res.VersionID != "ver_2" {
+		t.Fatalf("mixed upload failed: %v %+v", err, res)
+	}
+	if got := string(f.to("PUT", "/store/p1")[0].Body); got != "abcd" {
+		t.Fatalf("part 1 body = %q, want abcd", got)
+	}
+	if got := len(f.to("PUT", "/store/p2")); got != 0 {
+		t.Fatalf("received part 2 was uploaded %d times", got)
+	}
+	if got := string(f.to("PUT", "/store/p3")[0].Body); got != "ij" {
+		t.Fatalf("part 3 body = %q, want ij", got)
+	}
+	complete := f.to("POST", "/v2/uploads/upl_mixed/complete")[0]
+	want := `{"parts":[{"part_number":1,"etag":"\"e1\""},{"part_number":2,"etag":"\"e2\""},{"part_number":3,"etag":"\"e3\""}]}`
+	if string(complete.Body) != want {
+		t.Fatalf("complete body = %s, want %s", complete.Body, want)
+	}
+}
+
+func TestUploadCompletesFullyReceivedWithoutPUTs(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_done","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.queue("POST", "/v2/uploads/upl_done/parts", jsonReply(200, `{"data":[],"received":[{"part_number":3,"etag":"\"e3\""},{"part_number":1,"etag":"\"e1\""},{"part_number":2,"etag":"\"e2\""}],"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.route("POST", "/v2/uploads/upl_done/complete", jsonReply(200, writeJSON))
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	res, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abcdefghij")), 10, nil)
+	if err != nil || res.VersionID != "ver_2" {
+		t.Fatalf("fully received upload failed: %v %+v", err, res)
+	}
+	for _, r := range f.requests {
+		if r.Method == http.MethodPut {
+			t.Fatalf("unexpected PUT to %s", r.Path)
+		}
+	}
+	complete := f.to("POST", "/v2/uploads/upl_done/complete")[0]
+	want := `{"parts":[{"part_number":1,"etag":"\"e1\""},{"part_number":2,"etag":"\"e2\""},{"part_number":3,"etag":"\"e3\""}]}`
+	if string(complete.Body) != want {
+		t.Fatalf("complete body = %s, want %s", complete.Body, want)
+	}
+}
+
+func TestUploadFailsIncompleteBeforePuttingOtherParts(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_missing","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.queue("POST", "/v2/uploads/upl_missing/parts", jsonReply(200, `{"data":[{"part_number":2,"url":"`+f.URL+`/store/p2"}],"received":[{"part_number":1,"etag":"\"e1\""}],"expires_at":"2026-11-22T00:00:00Z","required_headers":{}}`))
+	f.route("PUT", "/store/p2", func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e2"`) })
+	f.route("POST", "/v2/uploads/upl_missing/complete", jsonReply(200, writeJSON))
+	f.route("POST", "/v2/uploads/upl_missing/abort", func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	_, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abcdefghij")), 10, nil)
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != "upload_incomplete" {
+		t.Fatalf("err = %v, want upload_incomplete", err)
+	}
+	if len(f.to("PUT", "/store/p2")) != 0 || len(f.to("POST", "/v2/uploads/upl_missing/complete")) != 0 || len(f.to("POST", "/v2/uploads/upl_missing/abort")) != 1 {
+		t.Fatalf("unexpected requests after incomplete plan: %+v", f.requests)
+	}
+}
+
+func TestUploadRejectsConflictingUnrequestedOutOfRangeAndEmptyEntries(t *testing.T) {
+	cases := []struct {
+		name string
+		size int64
+		body func(base string) string
+	}{
+		{"overlap", 6, func(b string) string {
+			return `{"data":[{"part_number":1,"url":"` + b + `/store/p1"},{"part_number":2,"url":"` + b + `/store/p2"}],"received":[{"part_number":1,"etag":"\"e1\""}]}`
+		}},
+		{"conflicting_received", 6, func(b string) string {
+			return `{"data":[{"part_number":2,"url":"` + b + `/store/p2"}],"received":[{"part_number":1,"etag":"\"e1\""},{"part_number":1,"etag":"\"e2\""}]}`
+		}},
+		{"conflicting_urls", 6, func(b string) string {
+			return `{"data":[{"part_number":1,"url":"` + b + `/store/a"},{"part_number":1,"url":"` + b + `/store/b"},{"part_number":2,"url":"` + b + `/store/p2"}],"received":[]}`
+		}},
+		{"out_of_range_received", 6, func(b string) string {
+			return `{"data":[{"part_number":1,"url":"` + b + `/store/p1"}],"received":[{"part_number":3,"etag":"\"e3\""}]}`
+		}},
+		{"unrequested_batch_boundary", 132, func(_ string) string {
+			return `{"data":[],"received":[{"part_number":33,"etag":"\"e33\""}]}`
+		}},
+		{"empty_etag", 6, func(b string) string {
+			return `{"data":[{"part_number":2,"url":"` + b + `/store/p2"}],"received":[{"part_number":1,"etag":"   "}]}`
+		}},
+		{"empty_url", 6, func(_ string) string {
+			return `{"data":[{"part_number":1,"url":" "}],"received":[{"part_number":2,"etag":"\"e2\""}]}`
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeServer(t)
+			f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_bad","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+			f.queue("POST", "/v2/uploads/upl_bad/parts", jsonReply(200, tc.body(f.URL)))
+			f.route("PUT", "/store/p1", func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e1"`) })
+			f.route("PUT", "/store/p2", func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e2"`) })
+			f.route("POST", "/v2/uploads/upl_bad/complete", jsonReply(200, writeJSON))
+			f.route("POST", "/v2/uploads/upl_bad/abort", func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+			c, _ := newTestClient(t, f, WithSpace("spc_1"))
+			_, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader(make([]byte, tc.size)), tc.size, nil)
+			var apiErr *Error
+			if !errors.As(err, &apiErr) || apiErr.Code != "invalid_response" || apiErr.Retryable == nil || *apiErr.Retryable || IsRetryable(err) {
+				t.Fatalf("err = %v, want explicit non-retryable invalid_response", err)
+			}
+			for _, r := range f.requests {
+				if r.Method == http.MethodPut {
+					t.Fatalf("unexpected PUT to %s", r.Path)
+				}
+			}
+			if len(f.to("POST", "/v2/uploads/upl_bad/complete")) != 0 || len(f.to("POST", "/v2/uploads/upl_bad/abort")) != 1 {
+				t.Fatalf("expected abort without complete, got %+v", f.requests)
+			}
+		})
+	}
+}
+
+func TestUploadDeduplicatesIdenticalReceivedAndTargets(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_dup","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.queue("POST", "/v2/uploads/upl_dup/parts", jsonReply(200, `{"data":[{"part_number":2,"url":"`+f.URL+`/store/p2"},{"part_number":2,"url":"`+f.URL+`/store/p2"}],"received":[{"part_number":1,"etag":"\"e1\""},{"part_number":1,"etag":"\"e1\""}],"required_headers":{}}`))
+	f.route("PUT", "/store/p2", func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", `"e2"`) })
+	f.route("POST", "/v2/uploads/upl_dup/complete", jsonReply(200, writeJSON))
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	if _, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abcdefgh")), 8, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.to("PUT", "/store/p2")) != 1 {
+		t.Fatalf("expected single PUT for part 2")
+	}
+	complete := f.to("POST", "/v2/uploads/upl_dup/complete")[0]
+	if string(complete.Body) != `{"parts":[{"part_number":1,"etag":"\"e1\""},{"part_number":2,"etag":"\"e2\""}]}` {
+		t.Fatalf("complete body = %s", complete.Body)
+	}
+}
+
+func TestUploadRefreshAfter403AcceptsReceivedReceipt(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_403_rcpt","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.queue("POST", "/v2/uploads/upl_403_rcpt/parts", jsonReply(200, `{"data":[{"part_number":1,"url":"`+f.URL+`/store/p1-old"}],"received":[{"part_number":2,"etag":"\"e2\""}],"required_headers":{}}`))
+	f.queue("POST", "/v2/uploads/upl_403_rcpt/parts", jsonReply(200, `{"data":[],"received":[{"part_number":1,"etag":"\"e1-received\""}],"required_headers":{}}`))
+	f.route("PUT", "/store/p1-old", apiError(403, "expired", ""))
+	f.route("POST", "/v2/uploads/upl_403_rcpt/complete", jsonReply(200, writeJSON))
+	f.route("POST", "/v2/uploads/upl_403_rcpt/abort", func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	res, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abcdef")), 6, nil)
+	if err != nil || res.VersionID != "ver_2" {
+		t.Fatalf("upload failed: %v %+v", err, res)
+	}
+	if len(f.to("PUT", "/store/p1-old")) != 1 || len(f.to("POST", "/v2/uploads/upl_403_rcpt/abort")) != 0 {
+		t.Fatalf("unexpected requests: %+v", f.requests)
+	}
+	complete := f.to("POST", "/v2/uploads/upl_403_rcpt/complete")[0]
+	want := `{"parts":[{"part_number":1,"etag":"\"e1-received\""},{"part_number":2,"etag":"\"e2\""}]}`
+	if string(complete.Body) != want {
+		t.Fatalf("complete body = %s, want %s", complete.Body, want)
+	}
+}
+
+func TestUploadRefreshAfter403RejectsConflictingPlan(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_403_bad","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.queue("POST", "/v2/uploads/upl_403_bad/parts", jsonReply(200, `{"data":[{"part_number":1,"url":"`+f.URL+`/store/p1-old"}],"received":[],"required_headers":{}}`))
+	f.queue("POST", "/v2/uploads/upl_403_bad/parts", jsonReply(200, `{"data":[{"part_number":1,"url":"`+f.URL+`/store/p1-new"}],"received":[{"part_number":1,"etag":"\"e1\""}],"required_headers":{}}`))
+	f.route("PUT", "/store/p1-old", apiError(403, "expired", ""))
+	f.route("POST", "/v2/uploads/upl_403_bad/complete", jsonReply(200, writeJSON))
+	f.route("POST", "/v2/uploads/upl_403_bad/abort", func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	_, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abcd")), 4, nil)
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != "invalid_response" || apiErr.Retryable == nil || *apiErr.Retryable || IsRetryable(err) {
+		t.Fatalf("err = %v, want explicit non-retryable invalid_response", err)
+	}
+	if len(f.to("POST", "/v2/uploads/upl_403_bad/complete")) != 0 || len(f.to("POST", "/v2/uploads/upl_403_bad/abort")) != 1 {
+		t.Fatalf("expected abort without complete, got %+v", f.requests)
+	}
+}
+
+func TestUploadRejectsEmptyOrWhitespaceETagFromPartPut(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		etag string
+	}{
+		{"empty", ""},
+		{"whitespace", "   "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeServer(t)
+			f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_no_etag","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+			f.queue("POST", "/v2/uploads/upl_no_etag/parts", jsonReply(200, `{"data":[{"part_number":1,"url":"`+f.URL+`/store/p1"}],"received":[],"required_headers":{}}`))
+			f.route("PUT", "/store/p1", func(w http.ResponseWriter, _ *recorded) { w.Header().Set("ETag", tc.etag) })
+			f.route("POST", "/v2/uploads/upl_no_etag/complete", jsonReply(200, writeJSON))
+			f.route("POST", "/v2/uploads/upl_no_etag/abort", func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+			c, _ := newTestClient(t, f, WithSpace("spc_1"))
+			_, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abcd")), 4, nil)
+			var apiErr *Error
+			if !errors.As(err, &apiErr) || apiErr.Code != "upload_part_no_etag" || apiErr.Retryable == nil || *apiErr.Retryable || IsRetryable(err) {
+				t.Fatalf("err = %v, want explicit non-retryable upload_part_no_etag", err)
+			}
+			if len(f.to("POST", "/v2/uploads/upl_no_etag/complete")) != 0 || len(f.to("POST", "/v2/uploads/upl_no_etag/abort")) != 1 {
+				t.Fatalf("expected abort without complete, got %+v", f.requests)
+			}
+		})
+	}
+}
+
 func TestFilesReadTextWindowFollowsTheWindows(t *testing.T) {
 	f := newFakeServer(t)
 	// Offsets count characters: "é" and "—" are one each, though more than one byte.
