@@ -109,7 +109,7 @@ Claude Code moves the release from Friday to Monday in `launch.md`. Once Mirabas
 </details>
 <!-- badges:end -->
 
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="docs/i18n/README.zh-CN.md">简体中文</a> · <a href="docs/i18n/README.es.md">Español</a> · <a href="docs/i18n/README.ja.md">日本語</a> · <a href="docs/i18n/README.ko.md">한국어</a> · <a href="docs/i18n/README.de.md">Deutsch</a> · <a href="docs/i18n/README.fr.md">Français</a></p>
 
 <p align="center"><a href="https://mirabase.io">Website</a> · <a href="https://mirabase.io/developers">Docs</a> · <a href="https://mirabase.io/compare">Compare</a> · <a href="https://mirabase.io/pricing">Pricing</a> · <a href="https://mirabase.io/roadmap">Roadmap</a> · <a href="https://mirabase.io/roadmap/overview">Engineering Overview</a></p>
 
@@ -246,6 +246,8 @@ The engine image is also published on Docker Hub as [`mirabase/mirabase-engine`]
 echo 'MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:0.11.8' >> .env
 docker compose -f compose.quickstart.yml up -d --wait
 ```
+
+The line in `.env` keeps the engine on that version. When you [upgrade](docs/self-hosting.md#upgrading), change it to the new version, or remove it to use the release's own image.
 
 Then connect an agent and open the console, from the `mirabase` directory:
 
@@ -484,7 +486,7 @@ Stop the starter with `docker compose -f compose.quickstart.yml down` (add `-v` 
   - [License](#license)
 - **More**
   - [Docs](docs/README.md)
-  - [Roadmap](ROADMAP.md)
+  - [Roadmap](docs/roadmap.md)
   - [Engineering Overview](https://mirabase.io/roadmap/overview)
 
 > [!NOTE]
@@ -835,7 +837,7 @@ mirabase web --open
 1. `./scripts/self-host.sh up` generates the secrets, starts the stack and saves the root key. The first start downloads the engine image and a 610 MiB embedding model. For a domain with automatic HTTPS, put `MIRABASE_DOMAIN` in `.env` before this first `up` (see Production below).
 2. `./scripts/self-host.sh models` sets up a model for memories and answers: export a provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) or start Ollama first. It asks before it changes anything; search by meaning works without it.
 3. `eval "$(./scripts/self-host.sh client-env)"` loads the API address and the root key into this shell, for the CLI and the SDKs. The root key can do everything: use this shell to manage Mirabase, and give each agent its own key (see Production below).
-4. `mirabase web --open` serves the console at `http://127.0.0.1:4011` on the machine where you run it and opens it in your browser: files and their versions, memories and their sources, what an agent receives for a question, the connected agents with their Spaces, keys, members and the processing queue. Install the CLI first: `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli`. With the engine on a server, run it on your own computer with the server's API URL and a key.
+4. `mirabase web --open` serves the console at `http://127.0.0.1:4011` on the machine where you run it and opens it in your browser: files and their versions, memories and their sources, what an agent receives for a question, the agents with their Spaces and keys, members, recent requests and the processing queue. Install the CLI first: `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli`. With the engine on a server, run it on your own computer with the server's API URL and a key.
 
 Evaluating locally first? The starter in the [Quickstart](#quickstart) takes one command. `./scripts/self-host.sh doctor` checks the prerequisites, containers and models at any time ([Self-hosting](docs/self-hosting.md#docker-compose-one-machine)).
 
@@ -843,7 +845,7 @@ Evaluating locally first? The starter in the [Quickstart](#quickstart) takes one
 
 - **A domain with automatic certificates:** point the name at this machine, open ports 80 and 443, and put `MIRABASE_DOMAIN` in `.env` before the first `up`; a bundled proxy obtains the certificates ([how](docs/self-hosting.md#docker-compose-one-machine)).
 - **A key per agent:** never give the root key to an agent; issue each one a key limited to its Spaces ([docs/mcp.md](docs/mcp.md#give-the-agent-its-own-key), [Keys](docs/self-hosting.md#keys)).
-- **Backups and upgrades:** `./scripts/self-host.sh backup` and `restore` (on the starter and the one-machine stack; on Kubernetes and in your cloud account, use your provider's snapshots); to upgrade, back up, update the checkout and run `docker compose up -d --wait` ([Backups](docs/self-hosting.md#backups), [Upgrading](docs/self-hosting.md#upgrading)).
+- **Backups and upgrades:** `./scripts/self-host.sh backup` and `restore` (on the starter and the one-machine stack; on Kubernetes `./scripts/self-host-k8s.sh`, on AWS `./scripts/self-host-aws.sh`); to upgrade, back up, update the checkout and run `docker compose up -d --wait` ([Backups](docs/self-hosting.md#backups), [Upgrading](docs/self-hosting.md#upgrading)).
 - **Sizing and scaling:** [Sizing](docs/self-hosting.md#sizing), [Scaling](docs/self-hosting.md#scaling).
 
 </details>
@@ -937,7 +939,7 @@ The [Engineering Overview](https://mirabase.io/roadmap/overview) maps each compo
 
 - **Request a feature:** open a [feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml). Describe the problem you are trying to solve first, then what you would like Mirabase to do.
 - **Still an open question?** Start a discussion in [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas).
-- Changes to the public API or the data model go through the `rfc` process in [GOVERNANCE.md](GOVERNANCE.md).
+- Changes to the public API or the data model go through the `rfc` process in [GOVERNANCE.md](.github/GOVERNANCE.md).
 
 </details>
 
@@ -959,7 +961,7 @@ Every approved pull request lands on `main` in a commit that credits you with a 
 - Bugs and feature requests: [Issues](https://github.com/mirabase/mirabase/issues)
 - Security reports: [SECURITY.md](SECURITY.md), never a public issue; what stored content can do to an agent: [docs/security-model.md](docs/security-model.md)
 - Design tokens, components and the style guide of mirabase.io and the console: [mirabase/design-system](https://github.com/mirabase/design-system)
-- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Governance](GOVERNANCE.md)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) · [Code of Conduct](.github/CODE_OF_CONDUCT.md) · [Governance](.github/GOVERNANCE.md)
 - Star the repository to help more developers find Mirabase
 
 <a href="https://star-history.com/#mirabase/mirabase&Date">
@@ -971,4 +973,4 @@ Every approved pull request lands on `main` in a commit that credits you with a 
 
 ## License
 
-[Apache License 2.0](LICENSE). See also [NOTICE](NOTICE). The license does not cover the Mirabase name and logo: see [TRADEMARKS.md](TRADEMARKS.md).
+[Apache License 2.0](LICENSE). See also [NOTICE](NOTICE). The license does not cover the Mirabase name and logo: see [TRADEMARKS.md](.github/TRADEMARKS.md).

@@ -9,12 +9,12 @@ on:
 permissions:
   contents: read
 
-# A pull request cancels its superseded run. A push to main never does, and gets a group of its own: a release needs a
-# successful run on the exact tagged commit (release.yml, `verify`), and one group per branch would cancel or drop the
-# run of a commit merged just before another.
+# A pull request cancels its superseded run. On main a run always ends; of the commits that arrive meanwhile only the
+# newest gets one, and GitHub leaves no mark on the others. A release needs a successful run on the exact tagged commit
+# (release.yml, `verify`), so a release commit on main, `chore(release): ...`, has a group of its own.
 concurrency:
-  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: ci-${{ startsWith(github.event.head_commit.message, 'chore(release)') && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
@@ -35,6 +35,11 @@ jobs:
         run: pnpm lint
       - name: Quality check tests
         run: node --test scripts/quality/*.test.mjs
+      - name: Alert rules parse, fire for what they stand for and stay quiet otherwise
+        run: |
+          docker run --rm --network none -v "$PWD/deploy/monitoring/prometheus:/rules:ro" -w /rules/tests --entrypoint promtool \
+            prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c \
+            test rules mirabase-alerts.test.yaml
       - name: Repository agent types and event tests
         run: |
           pnpm exec tsc -p scripts/review-bot/tsconfig.json
@@ -308,12 +313,16 @@ jobs:
         working-directory: sdk-go
         run: go test -run='^$' -fuzz='^FuzzEncodeComponent$' -fuzztime=2000x -parallel=1 .
 
-  # Whether the change can affect the macOS job below: macOS runners are few, so a pull request asks for one only when it
-  # changes a file that job reads (the script lists them). A push to main and any doubt run it.
+  # Whether the macOS job below has something new to test: macOS runners are few, so a run asks for one only when a file
+  # that job reads (the script lists them) has changed: in a pull request since its base, on main since the last commit
+  # whose run passed. A run started by hand and any doubt run it.
   cli-release-changed:
     name: Does the change need the macOS build of the CLI?
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the last run on main that passed
     outputs:
       run: ${{ steps.changed.outputs.run }}
     steps:
@@ -325,6 +334,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }} # a pull request needs only git
         run: node scripts/quality/cli-release-needed.mjs >>"$GITHUB_OUTPUT"
 
   # GoReleaser with the release's configuration, without uploading anything, on macOS: the before hooks run the CLI's
@@ -434,17 +444,17 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      # The test database and vector index of docker-compose.test.yml, the file a contributor starts locally, and not
-      # `services:` of this job: a service container cannot be given a command, so PostgreSQL ran with its defaults
+      # The test database and vector index of scripts/dev/docker-compose.test.yml, the file a contributor starts locally,
+      # and not `services:` of this job: a service container cannot be given a command, so PostgreSQL ran with its defaults
       # (100 connections, hence a lock table a quarter of the local one: "out of shared memory" when suites drop
       # their schemas together; fsync on; 128 MB of shared buffers).
-      - name: Test database and vector index (docker-compose.test.yml)
-        run: docker compose -f docker-compose.test.yml up -d --wait
+      - name: Test database and vector index (scripts/dev/docker-compose.test.yml)
+        run: docker compose -f scripts/dev/docker-compose.test.yml up -d --wait
       - name: Object store for the S3 adapter tests (SeaweedFS with a self-signed certificate)
         run: |
           ./scripts/dev-certs.sh
-          docker compose -f docker-compose.object-store-test.yml up -d --wait objects
-          docker compose -f docker-compose.object-store-test.yml run --rm bucket
+          docker compose -f scripts/dev/docker-compose.object-store-test.yml up -d --wait objects
+          docker compose -f scripts/dev/docker-compose.object-store-test.yml run --rm bucket
       - name: Media tools used by some engine tests
         timeout-minutes: 15
         run: *install-media
@@ -453,7 +463,8 @@ jobs:
         run: pnpm --filter @mirabase/engine test --retry=2 --shard=${{ matrix.shard }}/4
         env:
           CI: "1"
-          # SeaweedFS does not check a signed checksum or region on presigned PUTs (docker-compose.object-store-test.yml).
+          # SeaweedFS does not check a signed checksum or region on presigned PUTs
+          # (scripts/dev/docker-compose.object-store-test.yml).
           MIRABASE_TEST_S3_LENIENT_STORE: "1"
 
   # The required check "Engine integration (PostgreSQL and vector index)": passes only when every shard passed.
@@ -817,7 +828,7 @@ jobs:
             scripts/setup-hooks.sh scripts/hooks/lint.sh .githooks/pre-commit scripts/lib/fetch-ports.sh \
             scripts/self-host-k8s.test.sh \
             deploy/all-in-one/start.sh deploy/all-in-one/notice.sh deploy/all-in-one/embeddings.sh \
-            deploy/all-in-one/smoke.sh deploy/quickstart/initdb/01-roles.sh
+            deploy/all-in-one/smoke.sh deploy/quickstart/initdb/01-roles.sh deploy/helm/mirabase/ci/restore-drill.sh
       - name: self-host.sh against a stand-in docker
         run: bash scripts/self-host.test.sh
       - name: self-host-k8s.sh against stand-in kubectl and helm

@@ -6,6 +6,11 @@ provide tools offer the same five under the same names (`mirabase_search`, `mira
 file path and version, and an integration keeps one Space per end user when you give it a client pinned with
 `mb.spaceFor(userId)` (`mb.space_for(user_id)` in Python). MCP clients use the engine's own `mira.*` tools.
 
+`mirabase_read_file` gives a long file in parts (20,000 characters each, `maxReadChars` or `max_read_chars` to change
+it), with `next_offset` to read on. `mirabase_write_file` replaces a file that is longer than one part only when the
+agent has read it to its end, or wrote it; otherwise it answers `not_read_to_the_end` and writes nothing. An agent that
+is given the writing tool without the reading tool is not checked.
+
 **Status.** Everything here is `0.11.8`, Apache-2.0, and released with the SDKs under the same version, by the
 same release tag: each package is on npm or PyPI and takes the SDK of its own minor version. To change one,
 build it from this checkout (see "Develop").
@@ -71,7 +76,12 @@ so where it matters. See [examples/README.md](../examples/README.md) to run them
   memory follow the SDK's `wrapOpenAI` rules where they apply: 3 s
   recall timeout, a 30 s pause after three failures, `<` escaped inside `<mirabase_context>`, citation marks removed
   from stored replies, secrets redaction on, `flush()` for short-lived processes. Context is read for every new
-  message; the Vercel AI middleware reuses it only for the steps of one tool loop.
+  message; the steps of one tool loop share it.
+- **Context stays with its message (Vercel AI, Mastra and LlamaIndex's `MirabaseMemory`).** It goes at the end of the
+  user message it was read for, and later requests send it there again. As long as a conversation only grows at its end,
+  each request is a complete prefix of the next one and the provider's prompt cache stays usable. The memory object
+  remembers what it sent, so keep one per conversation. For Vercel AI and Mastra, `saveContext()` and `restoreContext()`
+  carry it to another process, or to the next request when each makes a new object.
 - **One Space per end user.** Pass `await mb.spaceFor(userId)`; histories and sessions read only that Space, so two
   users with the same session id never share a history. The pinned client selects the Space; who may read it is still
   decided by the key's scope and its principal's role in the Space.
@@ -123,8 +133,8 @@ and framework telemetry and tracing off.
    (TypeScript and Python), as it already did `search`, `context` and `answer`. The conversation store still names
    the Space on its own list call, so it reads one Space whatever client it is given.
 2. **Export the memory layer** (`<mirabase_context>` block with escaping, `withoutCitationMarks`, recall timeout and
-   pause, background retain) from `@mirabase/sdk/developer` and `mirabase`. It is copied into the Vercel AI and Mastra
-   packages now; security-relevant code should live in one place.
+   pause, background retain, which context was sent with which message) from `@mirabase/sdk/developer` and `mirabase`.
+   It is copied into the Vercel AI and Mastra packages now; security-relevant code should live in one place.
 3. **Ship the tool specs** (names, descriptions, strict schemas, handlers) in the SDKs, so the integrations and any
    new framework wrap the same definitions.
 4. **Done: both SDKs read `MIRABASE_API_URL` from the environment**, as the CLI, the agent plugin

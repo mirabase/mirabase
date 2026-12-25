@@ -328,7 +328,7 @@ The steps below are for the default shape.
    ```
 
 2. Create the database roles ([Database roles](#database-roles)), the bucket, and the vector index with an API key. The object store and the vector index must be reachable over `https` (see above).
-3. Create two Secrets. The API and worker pods read the first. Only the migration Job reads the second, and you use it once more to open the first tenant (step 5), so the long-running pods never hold the owner role.
+3. Create two Secrets. The API and worker pods read the first. The migration Job reads the second, and so do the commands that open the first tenant (step 5) and back up, so the long-running pods never hold the owner role.
 
    ```bash
    kubectl create secret generic mirabase-env \
@@ -342,10 +342,11 @@ The steps below are for the default shape.
    kubectl create secret generic mirabase-migration \
      --from-literal=MIRABASE_MIGRATION_DATABASE_URL='postgres://mirabase_owner:…@db:5432/mirabase?sslmode=verify-full' \
      --from-literal=MIRABASE_DATABASE_URL='postgres://mirabase_runtime:…@db:5432/mirabase?sslmode=verify-full' \
-     --from-literal=MIRABASE_DEVELOPER_BOOTSTRAP_DATABASE_URL='postgres://mirabase_owner:…@db:5432/mirabase?sslmode=verify-full'
+     --from-literal=MIRABASE_DEVELOPER_BOOTSTRAP_DATABASE_URL='postgres://mirabase_owner:…@db:5432/mirabase?sslmode=verify-full' \
+     --from-literal=MIRABASE_BACKUP_DATABASE_URL='postgres://mirabase_backup:…@db:5432/mirabase?sslmode=verify-full'
    ```
 
-   `MIRABASE_API_KEY` here is the operator secret for `/metrics`, not a tenant API key. The bootstrap URL is the owner connection again; the migration Job ignores it.
+   `MIRABASE_API_KEY` here is the operator secret for `/metrics`, not a tenant API key. The bootstrap URL is the owner connection again. The backup URL is for [`self-host-k8s.sh backup`](operations.md#back-up): leave it out if you back up the database another way. The migration Job ignores both.
 
 4. Install the chart. Clients reach the API at `https://kb.example.com` through your ingress controller, which terminates TLS with the certificate in the Secret named under `ingress.tls`. Create that Secret yourself (`kubectl create secret tls mirabase-tls --cert=… --key=…`), or let a certificate controller fill it through `ingress.annotations`. `className` is the IngressClass of your controller.
 
@@ -387,7 +388,7 @@ The steps below are for the default shape.
      && jq -er .key.token root-key.json > /dev/null && kubectl delete pod mirabase-bootstrap
    ```
 
-   The pod is deleted only once `root-key.json` holds a key: its log is the only other copy. If the wait times out, `kubectl logs mirabase-bootstrap` says why. Move `root-key.json` into your secret manager. The install notes (`helm get notes mirabase`) print the same command with your release's Secret and image filled in, as a one-off pod (`--rm -i`) that prints the key in your terminal and leaves nothing behind. Either way the pod reads the owner connection string from the migration Secret, never from the command line, so that Secret must hold `MIRABASE_DEVELOPER_BOOTSTRAP_DATABASE_URL`.
+   The pod is deleted only once `root-key.json` holds a key: its log is the only other copy. If the wait times out, `kubectl logs mirabase-bootstrap` says why. Move `root-key.json` into your secret manager. The install notes (`helm get notes mirabase`) print the same command with your release's Secret and image filled in, as a one-off pod (`--rm -i`) that prints the key in your terminal and leaves nothing behind. If the database's certificate comes from a private certificate authority, use that command: it also mounts your `extraVolumes`. Either way the pod reads the owner connection string from the migration Secret, never from the command line, so that Secret must hold `MIRABASE_DEVELOPER_BOOTSTRAP_DATABASE_URL`.
 
 6. Check the API through the public hostname, with the tenant's root key:
 
@@ -424,7 +425,7 @@ The steps below are for the default shape.
 - **Network.** The chart refuses an Ingress without `ingress.tls` (set `ingress.allowHttp=true` only when TLS ends in front of your ingress controller). `networkPolicy.enabled=true` lets only the peers under `networkPolicy.from` (your ingress controller's namespace, for example) connect to the API pods, and nothing to the workers; your network plugin must enforce NetworkPolicy.
 - **Removal.** `helm uninstall mirabase` removes the Deployments, the Service, the Ingress, the runtime Secret if the chart created it, and, with `values-minimal.yaml`, the volume claim with the originals (back it up first). The database, the vector index, the object store and the Secrets you created stay; delete them yourself when you no longer need the data. A migration Secret the chart created from `migrationSecret.values` also stays, because the first-tenant command reads it after the install: remove it with `kubectl delete secret mirabase-migration`.
 
-The chart is rendered and validated in CI (`helm lint`, and `kubeconform` against Kubernetes 1.28, the oldest version `Chart.yaml` accepts, and against the latest schemas), and a second CI job installs it on a kind cluster with `values-minimal.yaml` only, opens a tenant, writes a file, finds it by search and runs an upgrade, then turns on the in-chart embedding model and checks it with a live call (`.github/workflows/helm-kind.yml`). Other values, such as the default with an object store and a vector index, have not been run on a cluster.
+The chart is rendered and validated in CI (`helm lint`, and `kubeconform` against Kubernetes 1.28, the oldest version `Chart.yaml` accepts, and against the latest schemas), and a second CI job installs it on a kind cluster with `values-minimal.yaml` only, opens a tenant, writes a file, finds it by search and runs an upgrade, then turns on the in-chart embedding model and checks it with a live call. Finally it takes a backup, deletes the files and restores them (`.github/workflows/helm-kind.yml`). Other values, such as the default with an object store and a vector index, have not been run on a cluster.
 
 ### Try it on kind
 
@@ -673,6 +674,25 @@ Migrations refuse a schema that holds objects of another owner, and say which wi
 - **`foreign_schema_owner`.** The schema must belong to the owner role. On PostgreSQL 15 and newer a new database's `public` schema belongs to `pg_database_owner`, hence the `ALTER SCHEMA`.
 - **`foreign_object_owner`.** When a role that is not a superuser creates the trusted extension `pg_trgm`, its functions still belong to the superuser. Create it as the administrator, in a schema of its own, as above. `./scripts/self-host.sh init` and `pnpm dev:stack` prepare the database the same way.
 
+[Backups on Kubernetes](operations.md#back-up), and a `pg_dump` of your own, need a third role. Row-level security applies to the owner too, and `pg_dump` refuses a table whose rows it may not all read. Run this as the administrator too. It prompts for the password:
+
+```sql
+CREATE ROLE mirabase_backup LOGIN NOSUPERUSER BYPASSRLS;
+GRANT pg_read_all_data TO mirabase_backup;
+\password mirabase_backup
+```
+
+This role reads the data of every tenant and cannot change it: use it for backups only. If your database service refuses either of the first two lines, use the service's own snapshots.
+
+On Kubernetes, `scripts/self-host-k8s.sh` reads the role's connection string from the migration Secret. A deployment from before this role existed adds it once:
+
+```bash
+kubectl patch secret mirabase-migration -p \
+  '{"stringData": {"MIRABASE_BACKUP_DATABASE_URL": "postgres://mirabase_backup:…@db:5432/mirabase?sslmode=verify-full"}}'
+```
+
+If the chart writes that Secret (`migrationSecret.values`), add the key to those values instead: every `helm upgrade` writes the Secret again from them.
+
 ### Migrations
 
 Migrations are a separate step, never run at startup: start the new version only after migrating. The engine checks the migration ledger at startup and refuses to serve when it is behind.
@@ -893,7 +913,9 @@ Version the bucket (the AWS template does) and keep its history at least as long
 4. Run the new version's migrations with the new image (`node dist/migrate.js`).
 5. Start the engine processes on the new image and check `/ready` before sending traffic.
 
-On the starter and the one-machine Compose stack those steps are a few commands. On the one-machine stack, read "The vector index and the object store" below before you run them: a release that moves Qdrant to a newer minor version needs a step first. From the second release on, a release's Compose files name its published image, so an upgrade does not build anything:
+On the starter and the one-machine Compose stack those steps are a few commands. On the one-machine stack, read "The vector index and the object store" below before you run them: a release that moves Qdrant to a newer minor version needs a step first. From the second release on, a release's Compose files name its published image, so an upgrade does not build anything.
+
+**Look at `.env` first.** `docker compose` starts the image that `MIRABASE_IMAGE` names, whatever release you check out. If `.env` has that line (the Docker Hub line of the [README](../README.md) is one), `pull` and `up` keep the old engine: after the backup below, change the line to the new version, for example `MIRABASE_IMAGE=docker.io/mirabase/mirabase-engine:X.Y.Z`, or remove it to use the image the release names.
 
 ```bash
 ./scripts/self-host.sh backup                 # step 3 (add --starter for the starter)
@@ -917,7 +939,7 @@ done
 
 If one of them does not start, stop there: `docker compose logs qdrant` says why, and the backup holds the data from before. The same change moved SeaweedFS from 3.80 to 4.57, a new major version, and gave it a signing key (`.self-host/objects.env`, written by `init`); its volume is in the backup too. To go back to the previous versions, check out the previous release and restore the backup with its `./scripts/self-host.sh restore`.
 
-A starter installed with `scripts/install.sh` is not a Git clone. Run the installer again in its parent directory with the new release, for example `MIRABASE_VERSION=0.12.0 sh mirabase/scripts/install.sh`: it runs `self-host.sh backup --starter` with the installed release first and stops if that fails, downloads the new release, keeps `.env`, moves the previous files (with the backup under their `backup/`) to `mirabase.previous-<old version>`, and starts the new release on the same volumes. To go back, restore that backup with the previous release's `scripts/self-host.sh restore --starter`.
+A starter installed with `scripts/install.sh` is not a Git clone. Run the installer again in its parent directory with the new release, for example `MIRABASE_VERSION=0.12.0 sh mirabase/scripts/install.sh`: it runs `self-host.sh backup --starter` with the installed release first and stops if that fails, downloads the new release, keeps `.env`, moves the previous files (with the backup under their `backup/`) to `mirabase.previous-<old version>`, and starts the new release on the same volumes. If `MIRABASE_IMAGE`, in `.env` or in your shell, names the engine image of another version, the installer stops before the backup, changes nothing and prints the line to change. The installer of 0.11.8 and earlier does not: it keeps the line and reports the upgrade, while the old engine goes on running, so when `.env` has the line, download the current installer and run that one: `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh -o install.sh`, then `MIRABASE_VERSION=0.12.0 sh install.sh`. To go back, restore that backup with the previous release's `scripts/self-host.sh restore --starter`.
 
 **From a release to a build of `main` or of your own changes.** `main` names the published image of the latest release, not the code in your checkout, so `docker compose pull engine` and `up` after a `git pull` keep running that release. To run your build, point `MIRABASE_IMAGE` at the image you built: put `MIRABASE_IMAGE=mirabase-engine:local` in `.env`, replacing any `MIRABASE_IMAGE` line already there (the Docker Hub line of the [README](../README.md) is one), and start with `docker compose up -d --build --wait` (the starter: `docker compose -f compose.quickstart.yml up -d --build --wait`). The build takes 6 to 15 minutes; `pull` has nothing to fetch for a local image. Take the backup first, and read the migrations in the `[Unreleased]` entry of `CHANGELOG.md`: migrations run on start and are not undone by going back to the release, only by restoring the backup. The all-in-one image from a checkout is built on your engine image, not on the release's: `docker build -f apps/mirabase-engine/Dockerfile -t mirabase-engine:local .`, then `docker build -f deploy/all-in-one/Dockerfile --build-arg ENGINE_IMAGE=mirabase-engine:local -t mirabase-all-in-one:local .`, and run `mirabase-all-in-one:local` in place of `mirabase/mirabase:<version>`. A volume that your build has migrated does not go back to a release's image: restore a backup for that.
 

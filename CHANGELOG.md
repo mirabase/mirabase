@@ -64,9 +64,32 @@ Template for each release. Keep the headings in this order and leave out the emp
   `GET /v2/billing/balance`, Mirabase Cloud only) are now `pro`, `growth` and `business` instead of `starter`, `builder`
   and `scale`. Code that compares these ids needs the new values; the field is still a string. Paid plans had not opened
   when the ids changed, so no account was on an old one.
+- Memory around model calls: context goes at the end of the user message it was read for, not into the system prompt, and
+  later requests of the conversation send it there again. This is `wrapOpenAI`, `wrapAnthropic` and `autoMemory`
+  (TypeScript), `wrap_openai`, `wrap_anthropic` and `auto_memory` (Python), `@mirabase/vercel-ai` and `@mirabase/mastra`.
+  As long as a conversation only grows at its end, each request is now a complete prefix of the next one, so the model
+  provider's prompt cache stays usable; before, every question changed the start of the prompt. There is no option to
+  set. Earlier context stays in the request, so a long conversation has more input tokens than before; without the
+  provider's cache it costs more. To migrate:
+  - Code or tests that look for `<mirabase_context>` in the system prompt find it in the user messages.
+  - `autoMemory` and `auto_memory`: the second argument of your function is this question's context. It is already in the
+    messages; do not put it into the system prompt too.
+  - Give each conversation its own `sessionId` (`session_id`), and keep the wrapper, middleware or processor. If every
+    request makes a new one, or the conversation can move to another server, use `saveContext()` and `restoreContext()`
+    (`save_context()` and `restore_context()`). Without that, earlier messages go out without their context, and
+    Anthropic can refuse a request that replays thinking blocks (400).
+  - `@mirabase/vercel-ai`: when the read of a tool loop's first step fails, the later steps no longer read again.
+  - `@mirabase/mastra`: the context is added in `processLLMRequest`; `processInput` is gone.
+  - Update the SDK and the integration packages together: the integrations of 0.11 accept only an SDK of 0.11.
 
 ### Added
 
+- TypeScript SDK, `@mirabase/vercel-ai` and `@mirabase/mastra`: `saveContext()` and `restoreContext()` carry the context sent
+  so far in a conversation over a restart or to another server, as plain JSON that holds memory text. The Python SDK has
+  the same as `save_context()` and `restore_context()`, and `asave_context()` and `arestore_context()` for `asyncio`. A
+  state can be restored only by the SDK that wrote it.
+- `mirabase-llamaindex`: `MirabaseMemory`, LlamaIndex's `Memory` that puts the context of a `MirabaseMemoryBlock` at the
+  end of the user message it was read for and keeps it there in later requests.
 - Search hits and context items have an optional `index_failed` (only `true`, next to `freshness: "pending_index"`):
   indexing that version failed, and it is found by its words only. `fields` on a search accepts the name, and the
   TypeScript, Python and Go SDKs have it.
@@ -86,6 +109,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Docs: a guide for Strands Agents: connect over MCP with Strands' own client, cite file versions, and have a reviewer approve the agent's changes to files it did not create ([guide](docs/integrations/strands.md)).
 - TypeScript and Python SDKs: `files.write` takes `message` and `baseVersionId` (`base_version_id` in Python), and `files.edit` takes `message`. They are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` and `PATCH` (only when given). A file over 16 MiB with `message` or `baseVersionId` is refused with `MirabaseConfigError` before anything is sent, because the multipart completion cannot carry them.
 - Go SDK: `FileWriteParams.Message` and `BaseVersionID` are sent as the `message` and `base_version_id` query parameters of `PUT /v2/spaces/{space_id}/files` (only when set), as in TypeScript and Python, and `FileWrite` has the reply's `BaseVersionID` and `StaleBase`. A file over `MaxPutBytes` with either one is refused with `upload_unsupported_option` before anything is sent, by `Files.Write` and `Files.Upload`, because the multipart completion cannot carry them.
+- Go SDK: `Files.ReadTextWindow` reads one window of a file's extracted text (`offset` and `max_chars` on `view=text`), as `files.read` with `offset` and `maxChars` does in TypeScript and `files.view` in Python. The `TextWindow` it returns has the window's place in the whole text from `content_window` (`Offset`, `TotalChars`, `Truncated`, `NextOffset`, `Outline`) and the `VersionID` to keep reading the same version. `offset` is always sent, a negative `Offset` or `MaxChars` is refused with `invalid_text_window` before anything is sent, and a reply without `content_window` is an `invalid_response` error. `ReadText` is unchanged.
+- Go SDK: the change feed. `Changes.List` reads one page of `GET /v2/spaces/{space_id}/changes` from a cursor, and `Changes.Watch` follows it with long polls, reconnecting from its cursor after a dropped connection, a 5xx or a 429, and skipping a change whose `seq` it already yielded. Both filter by `ActorID`, `ExcludeActor`, `SessionID` and `ConnectionID`, as `changes.list` and `changes.watch` do in TypeScript and Python, so an agent that follows a Space can skip its own writes with `ExcludeActor: "me"`. The activity summary and a branch's feed are not ported yet.
 - Go SDK: `Jobs.Cancel` stops a queued or running job (`POST /v2/jobs/{job_id}/cancel`), like `jobs.cancel` in TypeScript and Python.
 - MCP: a Gemini CLI host guide and copy-paste `settings.json` under `integrations/mcp/hosts/gemini-cli/`.
 - Docs: a page for each agent on your computer (Claude Code, Codex, Cursor, VS Code, Windsurf, Claude Desktop, Gemini CLI and DeepSeek Harness, under `docs/integrations/`), and a [comparison](docs/comparison.md) of open-source memory and context systems.
@@ -122,11 +147,46 @@ Template for each release. Keep the headings in this order and leave out the emp
 - `@mirabase/vercel-ai`: `examples/answer-with-citations.ts` answers with `generateText` and `streamText` through `mirabaseAnswerModel`, with no model key, and prints each cited path; without an answer model it says `answer_not_configured` and how to connect one.
 - Example and guide for Open Multi-Agent: `MirabaseStore`, a `MemoryStore` in one file that you copy. Agents in several processes share memory, checkpoints and approvals, and a reviewer decides from another process while the agents' process stays up ([guide](docs/integrations/open-multi-agent.md), [example](examples/open-multi-agent/)).
 - From this version on, every release carries the installer: `https://github.com/mirabase/mirabase/releases/latest/download/install.sh` is the one of the newest final release, listed in its checksum file and covered by its signed build provenance. For a copy you downloaded, `gh attestation verify install.sh --repo mirabase/mirabase` checks that a workflow of this repository signed it, and `gh release verify-asset install.sh --repo mirabase/mirabase` that it is the one of the latest release. Like the script on `main`, it installs the latest release unless `MIRABASE_VERSION` is set.
-- Console: in an empty Space the Overview opens with one block to start from. Write a memory or upload files there, ask
-  about them, and get an answer with its source; or copy one prompt that connects an agent and carries an API key made
-  for that agent alone, limited to the Space. It shows how far processing is and says when the agent has connected.
-- Console: the Overview lists what happened since your last visit: the agents that worked, with their requests and
-  writes, and the files and memories that were added. The time of the last visit is kept in the browser.
+- Console: a new frame around every page. The sidebar holds the Space switcher (filter by name, New Space; key `S`),
+  Search, the five pages of a Space (Home, Files, Knowledge, Memory, Context) and the account pages, with a count
+  beside Files (failed), Memory (to review) and Agents (keys that expire within 7 days). It is a rail of icons on a narrower
+  window and a bottom bar on a phone. Help (key `?`) links the docs of the page in view and lists the keyboard
+  shortcuts; the account menu holds the theme (Light, Dark, System), the language and Sign out.
+- Console: Search (`Ctrl K` or `⌘K`) finds files by name and path, and memories and facts by their text, in the Space
+  in view or in all Spaces, opens a page or a pasted record or request id, and lists what can be done with the record
+  that is open. A question that matches nothing is passed to Home, which answers it.
+- Console: Home takes the place of the Overview. Ask a question of the Space and get the answer in place, with its
+  sources. "Needs you" lists memories to review, failed files, API keys about to expire and agents whose requests fail,
+  each with its action in the row. Activity lists what changed, with a line at your last visit (kept in the browser).
+  In an empty Space, Home shows three steps: add content, ask a question, connect an agent.
+- Console: Files has Folders, Flat and Trash views, a filter by name, type and state, and a file opens beside the list
+  with four tabs: Content (the file as it reads, an older version, or the changes between two), Learned (the memories
+  taken from it), Used by (who retrieved it) and History (every version, with Restore). Uploads go through a dock that
+  says which folder the files go to before they are sent and keeps sending while you change page.
+- Console: a version that an agent wrote as a proposal is marked Proposed, Approved, Rejected or Withdrawn in a file's
+  History and version picker. It is never shown as the current version and cannot be restored.
+- Console: a fact is confirmed, rejected, corrected or forgotten on Knowledge itself, by button or key, with Undo.
+- Console: Sign out first sends a decision that is still held, and asks when uploads are running.
+- Console: Knowledge shows the facts of a Space as cards grouped by topic or by source file, with its tables, and as a
+  table or a map of topics. A fact opens beside the wall with the passages it was taken from and a link to the place in
+  the file; a table opens with its columns and a form that builds an aggregate request.
+- Console: Memory lists memories beside their graph, as a full list, or on a timeline, with one filter for text, status
+  and kind. Confirm, Reject and Correct (keys `Y`, `N`, `E`) are held for 8 seconds with Undo before they are sent,
+  and several ticked memories are decided in one step. When Forget or Restore of several fails part-way, the notice says
+  how many were done; after a Forget, Undo brings back those that can be restored. Add memory writes one by hand.
+- Console: the record that is open is part of the address (`?open=file:<id>`, `?open=memory:<id>`), so a link to it can
+  be copied and Back closes it.
+- Console: Agents lists every agent and every API key in one list, with what each may do, when it was last seen and when
+  it expires. It takes the place of Connected agents, API keys and Quickstart. An agent or a key opens beside the list
+  with its access, its requests and writes, and its credential, where a key is shown again, rotated or replaced.
+  Connect agent sets up a client in one panel and says when its first request arrives; New API key issues a key and
+  shows a first call with it.
+- Console: Activity lists recent requests, with filters by agent, status, operation and client, a live mode and an
+  export of the loaded rows. A request opens with its stages, what the agent received and what to do about its error.
+  Changes lists what was changed in the account, and Queue what is being processed, where the engine has one. It takes
+  the place of Request logs and Processing.
+- Console: Context shows the items an agent receives beside the exact text, compares up to three token budgets, copies
+  the request as code and opens a stored run.
 - Console: an upload that meets the request rate limit (429 `rate_limited`) waits as long as the engine asks and goes on,
   up to five times per file, instead of failing.
 
@@ -198,6 +258,8 @@ Template for each release. Keep the headings in this order and leave out the emp
   PostgreSQL 17 image. The Compose files and the Helm chart download the embedding model with curl 8.24.0, and the chart
   uses the same llama.cpp image as `compose.quickstart.yml` again.
 - The Compose files and the all-in-one image's default engine name the published 0.11.8 engine image by digest, and
+  the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.6, the newest
+  version on Docker Hub.
   the clone lines of the README files and `docs/` name `v0.11.8`. The Docker Hub lines name 0.11.8 too, which
   Docker Hub serves at the same digests as ghcr.io.
 - `scripts/self-host.sh doctor --starter`: when several starters run and none is named, it lists them and asks for
@@ -217,6 +279,28 @@ Template for each release. Keep the headings in this order and leave out the emp
   row of its own under the description.
 - API document: `packs` on the billing price sheet is no longer deprecated. It lists the one-time top-ups on sale, and
   is empty on a deployment that sells none.
+- Console: the connect flow with every client is on Agents, and `/?start=<client>` opens it there for that client. It was
+  on the Overview.
+- MCP: hints that send a person to the console name the Agents page and what to set there.
+- Self-hosting on Kubernetes: the helper pod of `scripts/self-host-k8s.sh` uses `postgres:17-alpine` when
+  `MIRABASE_OPS_PG_IMAGE` names no image; it used `postgres:17`. An image you name yourself has to be Alpine-based for
+  `sslmode=verify-full`, because the Debian one contains no public certificate authorities.
+- Self-hosting on Kubernetes: `self-host-k8s.sh restore --secrets` keeps the current database connection strings (every
+  `*_DATABASE_URL`) and puts back everything else. It used to put back the backup's connection strings too, so restoring
+  a backup into a second release wrote to the database of the first.
+- Console: the empty Context and Request logs pages name the same next step, "Add content", which opens the first
+  step on Home.
+- Console: the connect flow with every client is on Quickstart and API keys, and `/?start=<client>` opens it on
+  Quickstart for that client. It was on the Overview.
+- Console: Activity on Home lists what agents and other API clients did, from the request log, named by the agent.
+  The Overview listed audit events, most of them the console's own page views. Requests that came through the CLI are
+  left out: the console `mirabase web` serves sends its own that way.
+- Console: task records are a folder of Files. `/tasks` opens Files on `/.mirabase/tasks/`; there is no Tasks page.
+- Console: a page's title and its button stand in one bar at the top of the page, on every width. Its docs link
+  moved to Help, and the line that said what the page is for is gone.
+- Console: old addresses keep working: `?select=`, `?preview=`, `?tab=trash`, `?tab=lifecycle` and `/?node=` open the
+  same file, memory or view at its new address, and `/connections`, `/keys`, `/quickstart`, `/logs`, `/processing` and
+  `/playground` open Agents, Activity or Context.
 - SDKs (TypeScript, Python, Go): the timeout and the number of retries given to one `files.write` (`Files.Write` and
   `Files.Upload` in Go) now apply to every request of the upload of a file over 16 MiB: the parts, the completion and
   the cancellation after a failure. Before, only the request that opens the upload used them. The SDKs send four parts of
@@ -233,6 +317,14 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- CLI: `mirabase sync` no longer overwrites or deletes local files that are not on the server. After a refused upload (a
+  quota, a size limit, a missing permission), the next sync put the server's old text over the edited file and deleted
+  a new one; now the file stays and is sent again. Of two names the server treats as one (`Plan.md` and `plan.md`), one
+  content was lost; now both stay and the second is named. The first sync into a folder with an older copy replaced the
+  server's newer text; now the server's version keeps the name and yours becomes a conflict copy. One unreadable folder
+  stopped the whole sync, and an unreadable file was skipped without a word; now the rest is synced. `sync --once` and
+  `drain` print `not synced <path>: <reason>` for what was left out and exit with 1. Starting `sync` for a folder that
+  is gone, as with a disk that is not mounted, deleted every file on the branch; now it downloads them again.
 - All-in-one image: PostgreSQL is told to stop in time when the engine or the model server is slow or stuck. The stop
   waited for both without a limit, so on an overloaded machine `docker stop` could reach its 10 seconds first (exit
   code 137, and PostgreSQL crash recovery at the next start). The engine now gets its drain time plus 3 seconds, 5 in
@@ -286,25 +378,27 @@ Template for each release. Keep the headings in this order and leave out the emp
 - The link to the API page in the README of `@mirabase/sdk` and of `mirabase` on PyPI was relative to this repository and
   led nowhere from the registry pages.
 - The README of `@mirabase/cli` describes the console that `mirabase web` opens, and says that `sync` pushes to a branch.
+- `scripts/install.sh`: an upgrade no longer reports the new version while the old engine goes on running. With a
+  `MIRABASE_IMAGE` line in `.env`, such as the README's Docker Hub line, it replaced the files and named the new image,
+  and Compose started the old one. It now stops before the backup when `MIRABASE_IMAGE` names another version, changes
+  nothing and prints the line to change; with the line changed, it pulls and starts that image. Starting an install
+  whose files and engine image differ says so. `MIRABASE_PORT` given to the installer also replaces another port in
+  `.env`; before, the next start went back to the old one. The READMEs and the upgrade guide mention the line.
 - Starter: step 5 of the demo waits for the context pack to have the edited file, as step 4 does for search. It asked
   once, so on a slow machine it could end with "The edited version is not in the pack yet".
-- Console: Connected agents lists a person's own API key once an agent has used it (the request log holds a request made
+- Console: Agents lists a person's own API key as an agent once an agent has used it (the request log holds a request made
   with it over MCP), whatever the key is called; before, such a key was hidden unless its name started with "Agent · ".
-  The person's other working keys are behind "Show other API keys", each with its last client, because requests from an
-  SDK, the CLI or another HTTP client do not show whether an agent sent them.
-- Console: Connected agents names Codex, Cursor and the other clients it knows by product, not by the name they send over
+  The person's other keys are in the group API keys, because requests from an SDK, the CLI or another HTTP client do not
+  show whether an agent sent them.
+- Console: Agents names Codex, Cursor and the other clients it knows by product, not by the name they send over
   MCP (`codex-mcp-client`); shows an agent whose writes all wait for review as "Writes need review" when it can also
-  propose memories, and on Mirabase Cloud too; lists your own key without a Space limit once, under "All Spaces"; no
-  longer counts an agent whose key expired as active; and gives one count of agents per Space in the diagram and the
-  table, also above the 20 agents the diagram draws.
-- Console: Connected agents no longer shows a team member's key as "Writes need review": a person's key writes directly,
+  propose memories, and on Mirabase Cloud too; and no longer counts an agent whose key expired as active.
+- Console: Agents no longer shows a team member's key as "Writes need review": a person's key writes directly,
   whatever the write mode of that person's membership. If the team list cannot be read, no key is shown as reviewed; on
-  Mirabase Cloud, neither is a key issued with another API key, whose details say that review could not be confirmed. An
-  agent with a Space that could not be read is no longer called read-only or under review, and an agent in a Space you
-  are not a member of is listed under "Spaces not read" instead of "No Spaces". "No agent is
-  connected" is shown only when every read succeeded; otherwise the page names the part that failed and the reason. A
-  Member without connections is told that agents with API keys are visible to Owners and Admins only. An agent under
-  review says in its details that the files it creates are written directly. `claude-code-router` keeps its own name.
+  Mirabase Cloud, neither is a key issued with another API key. An agent with a Space that could not be read is no
+  longer called read-only or under review, and says "some Spaces not read". The page says that there are no agents only
+  when every read succeeded; otherwise it names the part that failed and the reason. An agent under review says in its
+  details that the files it creates are written directly. `claude-code-router` keeps its own name.
 - Docs: verifying a release image on ghcr.io with cosign 3 needs `--new-bundle-format=false`; the self-hosting guide and the release notes now say so.
 - TypeScript SDK: `tree.snapshot()` and `usage()` now stop with `pagination_cursor_repeated` if the server repeats a page cursor.
 - Webhooks: added shared test vectors under `sdk/test-vectors/webhooks/` across the TypeScript, Python and Go SDKs and the engine. TypeScript now rejects `U+FEFF` padding, headers over 1024 characters, leading-zero timestamps, and unpadded or whitespace-containing Standard Webhooks secrets; Python and Go now reject bare `t` tokens, `U+0085` padding, headers over 1024 characters, and leading-zero timestamps; the engine now rejects `U+FEFF` padding and whitespace around `=`.
@@ -384,6 +478,11 @@ Template for each release. Keep the headings in this order and leave out the emp
   no longer also counted as kept. `undoPlan()` now returns each memory and Entry once and counts `preexisting` per
   memory, not per record; a caller that carries out the plan itself should mark as undone every record that names the
   same id, as `undoImport()` does.
+- `@mirabase/migrate`: rows of two users with the same id are each imported. Before, only one of them was, and the other
+  was counted as a differing copy; if the exports were imported one after the other with one log, the second user's row
+  replaced the first user's memory. The same holds for conversations with one session id in two users' files. Run an
+  earlier import again with the same log to write what was missing: rows already imported are passed over. The log now
+  also keeps the user each item was filed under.
 - `@mirabase/migrate`: changed items include the previous recorded content digest in their Idempotency-Key, so an
   import, edit and revert within the server's 24-hour window no longer replays the original import response.
 - TypeScript SDK: multipart uploads now validate `part_size` and `part_number` bounds before slicing or looping and
@@ -456,15 +555,72 @@ Template for each release. Keep the headings in this order and leave out the emp
 - Helm chart CI: the guard script (`deploy/helm/mirabase/ci/guards.sh`) now checks that the chart refuses
   `MIRABASE_DEVELOPER_BOOTSTRAP_DATABASE_URL` in `secret.values`, not only `MIRABASE_MIGRATION_DATABASE_URL`, so
   dropping either refusal fails CI. The chart itself is unchanged.
-- Console: a memory written as one is no longer counted as a file on the Overview and Files pages, once the file list is
-  loaded in full.
-- Console: a memory cited by an answer on the Overview opens on the Memory page; its link led to Files.
-- Console: the Overview of an empty Space no longer explains "From files to context", a section that appears with the first
-  content. The explanation appears with it.
+- Console: a memory written as one is no longer counted as a file on Home and Files, once the file list is loaded in full.
+- Console: Home, Files, Knowledge and Spaces show one number of files for a Space: the files its list shows, without
+  system files (`.mirabase/` and other dot folders at the top). Some pages took the processing summary, which counts
+  those too. A list that is not read to its end is shown as "300+".
+- Console: a memory cited by an answer opens on the Memory page; its link led to Files.
 - Console: the sentence under "Try saying" in an empty Space is about the agent ("The agent looks it up in Mirabase
   first"). It was the agent's own line, "I'll look it up first".
-- Console, on a phone: a memory cited by its own text and a long suggested question wrap instead of making the page wider
-  than the screen, and the next step of an empty page is under its text, which had half a line beside it.
+- Self-hosting on Kubernetes: `scripts/self-host-k8s.sh` could not back up a database set up as the guide says, because
+  `pg_dump` refuses tables with row-level security to their owner. It now dumps with a role of its own, which you create
+  once and name as `MIRABASE_BACKUP_DATABASE_URL` in the migration Secret (docs/self-hosting.md, "Database roles"), and
+  checks that role before it stops the engine.
+- Self-hosting on Kubernetes: `self-host-k8s.sh backup` could mark a backup `COMPLETE` although the database dump or the
+  storage archive was cut off (when the connection to the pod broke on a cluster or proxy without WebSockets), or
+  although a key of a Secret could not be read. It now fails in these cases. Backups made earlier are worth a check:
+  `pg_restore --file=/dev/null database.dump` and `tar -tzf storage.tgz` read them to the end.
+- Self-hosting on Kubernetes: `self-host-k8s.sh restore` never finished, with the engine stopped, when the dump held more
+  than about 200 KB, which about ten files are enough for. It could also report success although the connection had
+  broken and the database was unchanged. A default privilege or publication of the database administrator, or an owner
+  role whose name has a capital letter, no longer makes it fail.
+- Self-hosting on Kubernetes: `self-host-k8s.sh restore` could leave out tables without saying so, because the end of its
+  list of objects was lost on the way into the pod; gave the engine more privileges on the restored tables than the
+  migrations do, after which it refused to start; and failed on a storage volume whose root directory belongs to another
+  user. A restore made with an earlier version may be incomplete: restore the same backup with this version into an empty
+  database and compare the number of rows per table. CI now takes a backup and restores it on a cluster.
+- `self-host-k8s.sh backup` and `restore`: for `sslmode=verify-full` the helper pod trusts the certificate authorities
+  the engine trusts, the one in `NODE_EXTRA_CA_CERTS` included. The first-tenant command in the chart's install notes
+  mounts `extraVolumes`, for the same reason.
+- Alert rules: `MirabaseNoWorkers` also fires when the last process that reports the number of workers is gone, which
+  includes a backup that keeps the engine stopped for more than five minutes. The rules that report a single event (a
+  dead letter, storage drift, a failed cleanup) also fire for the first one after a start, when the counter did not
+  exist before.
+- Framework integrations: an agent can read a file longer than 20,000 characters to its end. `mirabase_read_file`
+  stopped there with no way to go on, and an agent that wrote the text back replaced the whole file with its beginning
+  (the earlier version stayed in the history). The tool now takes `offset` and returns `next_offset`, and
+  `mirabase_write_file` replaces such a file only when the agent has read all of it or wrote it itself. For a file read
+  in parts, `etag` also says how much was shown; pass it to these tools as it is. In code that calls the SDK, use
+  `version_id`.
+- Framework integrations: `mirabase_write_file` saves `.json`, `.html` and `.csv` files with their own content type
+  instead of `text/plain`.
+- A renamed file is found by its new name. Search kept the name a file had when its text was written: after
+  `zebra.md` became `giraffe.md`, "giraffe" found nothing, "zebra" still found the file and showed the old name, and two
+  files that swapped names were each found by the other's. A rename now updates the title and the words in search at
+  once. With a vector index, the file's text is embedded once more in the background; a renamed or moved folder needs
+  none of this. A PDF or an e-book that carries a title of its own is still searched by that title and not by its name.
+  `GET /v2/entries?q=` no longer matches a name the file had before, and a file in the trash is listed under the name it
+  was deleted with. A file renamed before this release is corrected by its next rename, its next write or a reprocess.
+- Engine: a file or folder that was deleted, restored and deleted again before the restored files were processed lost
+  its memories for good: the next restore brought back the files without them. They now come back with the files. A
+  file that already lost its memories this way gets them again the next time it is processed (restore it from the
+  trash, or call `POST /v2/entries/{entry_id}/reprocess`); that makes a model call. It is left as it is when one of
+  those memories was forgotten, erased or corrected in another file since.
+- Console, on a phone: a memory cited by its own text wraps instead of making the page wider than the screen,
+  and the next step of an empty page is under its text, which had half a line beside it.
+- Console: the Memory page counts and opens memories that are no longer in effect. "Rejected" always showed 0 and could
+  not be selected, and "Replaced" left out the memories an edit of the source or a correction closed, because the page
+  read only the list `GET /v2/memories` gives without a `status`. It now reads the superseded and rejected lists too. A
+  count is exact once the lists it depends on are read to their end; before that it is a lower bound ("100+"). A list
+  that cannot be read is an error with Retry in its place, not an empty list. A corrected memory names the one that
+  replaced it where the API links the two.
+- Console: a key acts only on what the person chose. Delete and Backspace on Files, and `Y`, `N`, `E` and Delete on
+  Memory, Knowledge and Home, do nothing until a row is chosen, ticked or open.
+- Console: a record opened by its link is changed in its own Space, also when another Space was in view.
+- TypeScript and Python SDKs: `changes.watch` without a cursor no longer skips changes when the reply to its first long
+  poll is lost. The retry sent no cursor either, which the service reads as "from now". The stream now takes its
+  position with a first read that does not wait (one more request), and every long poll continues from that cursor. It
+  still starts from now: earlier changes are not delivered.
 
 ### Security
 

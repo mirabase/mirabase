@@ -150,7 +150,8 @@ The client is safe for concurrent use. Printing it (`%v`, `%+v`, `%#v`) or encod
 
 | Area | Methods |
 | --- | --- |
-| Files | `Files.Write`, `WriteString`, `Upload` (streamed from an `io.ReaderAt`, up to the server's per-file limit, 100 MiB by default), `Read`, `ReadIfChanged`, `ReadText`, `Stat`, `Delete`, `Versions`; `Tree.List` |
+| Files | `Files.Write`, `WriteString`, `Upload` (streamed from an `io.ReaderAt`, up to the server's per-file limit, 100 MiB by default), `Read`, `ReadIfChanged`, `ReadText`, `ReadTextWindow`, `Stat`, `Delete`, `Versions`; `Tree.List` |
+| Changes | `Changes.List` (one page of a Space's change feed from a cursor, filtered by `ActorID`, `ExcludeActor`, `SessionID` and `ConnectionID`), `Watch` (follows the feed with long polls and reconnects; `ExcludeActor: "me"` skips your own writes) |
 | Spaces | `Spaces.List`, `Get`, `Default`, `Create`, `Update`, `Ensure`, `FindByExternalID`, `Delete`; `Client.Space`, `SpaceFor`, `SpaceID` |
 | Entries | `Entries.List`, `Get`, `Delete`, `Restore` (out of the trash); `ListVersions`, `Revert` (an older version becomes the latest, as a new version) |
 | Retrieval | `Search`, `Context`, `ContextFeedback`, `Answer`, `AnswerStream` |
@@ -163,10 +164,15 @@ object storage on short-lived signed URLs that never carry your API key. Such a 
 `FileWriteParams.Message` or `BaseVersionID`, so a file over `MaxPutBytes` with either one is refused before anything
 is sent.
 
-Not in the Go SDK yet (the TypeScript and Python SDKs have them): branches and proposals, diffs and reading one version,
-edits and batch writes, snapshots, webhooks (managing them: create, list, rotate, deliveries), the change feed, key creation and
-rotation, billing alerts and controls, memory review, correction and undo, and the LLM client wrappers. Except for
-the wrappers, which are SDK code, each of these is an operation of the HTTP API: call it with `net/http` meanwhile.
+`ReadTextWindow` reads one window of a long extracted text, with `Offset` and `MaxChars` counted in characters. While
+the window is `Truncated`, read on from its `NextOffset`, with `Version` set to the first window's `VersionID` so a
+file changed halfway through can't mix two versions.
+
+Not in the Go SDK yet (the TypeScript and Python SDKs have them): branches and proposals, diffs and reading one
+version, edits and batch writes, snapshots, webhooks (managing them: create, list, rotate, deliveries), the change
+activity summary and the change feed of a branch, key creation and rotation, billing alerts and controls, memory
+review, correction and undo, and the LLM client wrappers. Except for the wrappers, which are SDK code, each of these
+is an operation of the HTTP API: call it with `net/http` meanwhile.
 
 ## Streaming answers
 

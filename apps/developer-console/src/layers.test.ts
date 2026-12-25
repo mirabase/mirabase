@@ -1,15 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { estimateTokens, KIND_MARK, kindOf, kindOfSource, LAYER_OF_KIND, layerTotals, packShares, ruleParts, type Pack } from "./layers/context-layers.ts"
+import { estimateTokens, kindOf, kindOfSource, ruleParts } from "./layers/context-layers.ts"
 import { historyOfDossier, historyOfListedVersions, historySteps, recentChanges, recordsWriteKind, withWriters, writerOf } from "./layers/file-history.ts"
 import { RELATION_ROW, relationCounts, relationGraph, relationRow } from "./layers/knowledge-relations.ts"
 import {
   axisTicks, DECAY_STYLE, decayOf, endedAt, extentOf, hasServing, laneOrder, LIFE_GLYPH, LIFE_STATES, LIFE_SWATCH, lifeColor, lifeCounts, lifeEvents,
-  laneEnd, lifeStateOf, maskSecrets, positionOf, ticksOf, valueChains,
+  laneEnd, lifeStateOf, listsRead, maskSecrets, positionOf, STATE_LISTS, stateTally, ticksOf, valueChains,
 } from "./layers/memory-life.ts"
 import { LAYER_STRINGS } from "./layers/strings.ts"
-import type { Entry, Memory } from "./space-data.ts"
+import { EMPTY_SNAPSHOT, linkReplacements, withHistory, type Entry, type Memory } from "./space-data.ts"
 
 const NOW = Date.parse("2026-12-04T00:00:00Z")
 const daysAgo = (days: number): string => new Date(NOW - days * 86_400_000).toISOString()
@@ -27,6 +27,8 @@ test("a memory's state follows what the service recorded, forgotten and closed f
   // A replacement that takes effect later is not yet a replacement.
   assert.equal(lifeStateOf(memory("a", { valid_to: new Date(NOW + 86_400_000).toISOString() }), NOW), "in_effect")
   assert.equal(lifeStateOf(memory("a", { status: "superseded" }), NOW), "superseded")
+  // Closed by an edit of its source: the service names the memory that took over, so it is a replaced value.
+  assert.equal(lifeStateOf(memory("a", { status: "superseded", valid_to: daysAgo(2), replaced_by: { id: "b", text: "b" } }), NOW), "replaced")
   assert.equal(lifeStateOf(memory("a", { status: "rejected" }), NOW), "rejected")
   assert.equal(lifeStateOf(memory("a", { forgotten_at: daysAgo(1) }), NOW), "forgotten")
   assert.equal(lifeStateOf(memory("a", { status: "forgotten" as Memory["status"] }), NOW), "forgotten")
@@ -67,6 +69,9 @@ test("an ended memory has an end date and no serving band; an active one has a b
   assert.equal(endedAt(memory("a", { valid_to: daysAgo(3) }), "replaced"), daysAgo(3))
   assert.equal(endedAt(memory("a", { forgotten_at: daysAgo(1) }), "forgotten"), daysAgo(1))
   assert.equal(endedAt(memory("a", { updated_at: daysAgo(4) }), "superseded"), daysAgo(4))
+  // Closing a memory sets `valid_to`; a distilled memory's `updated_at` stays the time it was written.
+  assert.equal(endedAt(memory("a", { valid_to: daysAgo(3), updated_at: daysAgo(30) }), "superseded"), daysAgo(3))
+  assert.equal(endedAt(memory("a", { valid_to: daysAgo(3), updated_at: daysAgo(30) }), "rejected"), daysAgo(3))
   assert.equal(endedAt(memory("a"), "in_effect"), undefined)
   assert.equal(endedAt(memory("a"), "dormant"), undefined)
 })
@@ -111,6 +116,34 @@ test("value chains run oldest to newest from replaced_by and supersedes, without
   assert.equal(valueChains([after, closed], NOW)[0]?.steps[0]?.to, daysAgo(7))
 })
 
+test("a closed memory is linked to the value that holds now when only its successor names it", () => {
+  const closed = (id: string, extra: Partial<Memory> = {}) => memory(id, { status: "superseded", ...extra })
+  const first = closed("first")
+  const second = closed("second", { supersedes: "first" })
+  const now = memory("now", { supersedes: "second" })
+  const linked = linkReplacements([first, second, now])
+  assert.deepEqual(linked.map((item) => item.replaced_by?.id), ["now", "now", undefined])
+  assert.deepEqual(linked.map((item) => lifeStateOf(item, NOW)), ["replaced", "replaced", "in_effect"])
+  // The engine's own answer is kept, here and further along the chain.
+  assert.equal(linkReplacements([closed("a", { replaced_by: { id: "x", text: "x" } }), memory("b", { supersedes: "a" })])[0]?.replaced_by?.id, "x")
+  assert.equal(linkReplacements([first, closed("second", { supersedes: "first", replaced_by: { id: "y", text: "y" } })])[0]?.replaced_by?.id, "y")
+  // No successor, one no longer in effect, and a loop name nothing.
+  assert.equal(linkReplacements([first])[0]?.replaced_by, undefined)
+  assert.equal(linkReplacements([first, memory("no", { status: "rejected", supersedes: "first" })])[0]?.replaced_by, undefined)
+  assert.equal(linkReplacements([closed("p", { supersedes: "q" }), closed("q", { supersedes: "p" })])[0]?.replaced_by, undefined)
+})
+
+test("history joins the memories once each, and a memory in two lists is in the one it moved to", () => {
+  const base = { ...EMPTY_SNAPSHOT, memories: [memory("a"), memory("b", { status: "candidate" })] }
+  assert.equal(withHistory(base), base.memories, "nothing read, nothing changed")
+  const full = withHistory({ ...base, superseded: [memory("c", { status: "superseded" })], rejected: [memory("b", { status: "rejected" })] })
+  assert.deepEqual(full.map((item) => [item.id, item.status]), [["a", "confirmed"], ["c", "superseded"], ["b", "rejected"]])
+  // A history list whose last read failed may hold a memory that is in effect again: the default list, read since, says so.
+  const older = { ...base, superseded: [memory("a", { status: "superseded" }), memory("c", { status: "superseded" })] }
+  assert.deepEqual(withHistory({ ...older, unread: ["superseded"] }).map((item) => [item.id, item.status]), [["a", "confirmed"], ["b", "candidate"], ["c", "superseded"]])
+  assert.deepEqual(withHistory({ ...older, unread: ["memories", "superseded"] }).map((item) => [item.id, item.status]), [["b", "candidate"], ["a", "superseded"], ["c", "superseded"]])
+})
+
 test("a lane ends where its memory ended, and runs to now only while the memory is in effect", () => {
   assert.equal(laneEnd(memory("live"), NOW), NOW)
   assert.equal(laneEnd(memory("closed", { status: "superseded", updated_at: daysAgo(7) }), NOW), Date.parse(daysAgo(7)))
@@ -139,11 +172,7 @@ test("lanes put memories with a life event first and share one clamped time axis
 
 // ---- context compiler ----
 
-const pack = (items: Pack["items"], route: Partial<Pack["route"]> = {}, used = 1000, budget = 4000): Pack =>
-  ({ items, tokens_used: used, budget_tokens: budget, route: { rules_fired: [], ...route } })
-const item = (citation_id: string, source: string, selected_by: string, text: string, detail = "full") => ({ citation_id, source, selected_by, text, detail })
-
-test("each item is attributed to one layer by selected_by first, then source", () => {
+test("each item is of one kind, by selected_by first, then source", () => {
   assert.equal(kindOf({ source: "knowledge", selected_by: "task" }), "file")
   assert.equal(kindOf({ source: "knowledge", selected_by: "knowledge" }), "fact")
   assert.equal(kindOf({ source: "knowledge", selected_by: "computed_table" }), "table")
@@ -152,39 +181,13 @@ test("each item is attributed to one layer by selected_by first, then source", (
   assert.equal(kindOf({ source: "agent_profile", selected_by: "agent_profile" }), "profile")
   assert.equal(kindOf({ source: "changes", selected_by: "recent_change" }), "change")
   assert.equal(kindOf({ source: "skills", selected_by: "skill_index" }), "skill")
-  assert.equal(LAYER_OF_KIND.fact, "knowledge")
-  assert.equal(LAYER_OF_KIND.profile, "memory")
-  assert.equal(LAYER_OF_KIND.table, "files")
 })
 
 test("a trace's knowledge source is drawn as knowledge facts, not files", () => {
   assert.equal(kindOfSource("knowledge"), "fact")
-  assert.equal(KIND_MARK[kindOfSource("knowledge")], KIND_MARK.fact)
   assert.equal(kindOfSource("files"), "file")
   assert.equal(kindOfSource("memory"), "memory")
   assert.equal(kindOfSource("agent_profile"), "profile")
-})
-
-test("token shares split each source's exact total by length and never exceed what the pack used", () => {
-  const shares = packShares(pack([
-    item("c1", "knowledge", "task", "a".repeat(400)),
-    item("c2", "knowledge", "knowledge", "a".repeat(100)),
-    item("c3", "memory", "standing", "short"),
-  ], { sources: [
-    { source: "knowledge", budget: 3000, used: 500, picked: 2, omitted: 0, why: "filled" },
-    { source: "memory", budget: 500, used: 40, picked: 1, omitted: 0, why: "filled" },
-  ], unused_tokens: 3000 }, 600))
-  assert.deepEqual(shares.items.map((share) => share.tokens), [400, 100, 40])
-  assert.equal(shares.other, 60)
-  assert.equal(shares.unused, 3000)
-  assert.equal(shares.items[0]?.share, 0.1)
-  assert.deepEqual(layerTotals(shares), { files: 400, knowledge: 100, memory: 40 })
-  // Without route sources: own estimates, scaled down to tokens_used when they would exceed it.
-  const bare = packShares(pack([item("c1", "knowledge", "task", "a".repeat(4000))], {}, 100, 4000))
-  assert.equal(bare.items[0]?.tokens, 100)
-  assert.equal(bare.other, 0)
-  assert.equal(bare.unused, 3900)
-  assert.equal(packShares(pack([], {}, 0, 0)).budget, 1)
 })
 
 test("token estimates count CJK characters one each and the rest by four", () => {
@@ -353,4 +356,34 @@ test("the relation graph's rows: as drawn for a mouse; under a finger each fact'
   }
   // At 1.4 the mouse's 30-unit band would be 42 px: two more units make 44.
   assert.equal(relationRow(true, 1.4), 36)
+})
+
+test("memory-life: a state's count is exact, a lower bound or unknown, by how far its lists are read", () => {
+  const all = { more: {}, pending: [], failed: [], stale: [] }
+  assert.deepEqual(STATE_LISTS.superseded, ["superseded", "memories"], "a closed memory's successor can be in either list")
+  assert.deepEqual(stateTally("replaced", 3, all), { n: 3, exact: true })
+  assert.deepEqual(stateTally(undefined, 9, all), { n: 9, exact: true })
+  // More to read: a lower bound, except for Closed, whose memories become replaced ones when a successor is read.
+  const open = { ...all, more: { memories: "c" } }
+  assert.deepEqual(stateTally("in_effect", 100, open), { n: 100, exact: false })
+  assert.deepEqual(stateTally("replaced", 0, open), { n: 0, exact: false })
+  assert.equal(stateTally("superseded", 2, open), undefined)
+  assert.deepEqual(stateTally("rejected", 1, open), { n: 1, exact: true }, "its own list is read")
+  assert.deepEqual(stateTally(undefined, 103, open), { n: 103, exact: false })
+  // A list on its way: nothing is said of the states that need it, nor of every state together.
+  const pending = { ...all, pending: ["rejected" as const] }
+  assert.deepEqual([stateTally("rejected", 0, pending), stateTally(undefined, 4, pending), stateTally("in_effect", 4, pending)], [undefined, undefined, { n: 4, exact: true }])
+  // A list that failed and was never read: its states are unknown, and every state together is a lower bound.
+  const failed = { ...all, failed: ["superseded" as const] }
+  assert.deepEqual([stateTally("replaced", 0, failed), stateTally("superseded", 0, failed), stateTally(undefined, 5, failed)], [undefined, undefined, { n: 5, exact: false }])
+  // One that failed after it was read holds older rows, of which some may be gone: not even a lower bound.
+  assert.equal(stateTally(undefined, 5, { ...failed, stale: ["superseded"] }), undefined)
+
+  // An absent history list is on its way only where the board asks for it, and not once its read failed.
+  const held = { ...EMPTY_SNAPSHOT, rejected: [] }
+  assert.deepEqual(listsRead(held, true).pending, ["superseded"])
+  assert.deepEqual(listsRead(held, false).pending, [])
+  assert.deepEqual(listsRead({ ...held, unread: ["superseded"] }, true), { more: {}, pending: [], failed: ["superseded"], stale: [] })
+  const older = { ...held, memories: [memory("m1")], unread: ["memories" as const, "rejected" as const] }
+  assert.deepEqual(listsRead(older, true).stale, ["memories"], "a failed list that holds nothing has no row that could be gone")
 })

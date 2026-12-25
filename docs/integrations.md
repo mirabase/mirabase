@@ -7,6 +7,8 @@ description: "Use Mirabase as the memory and file store of the Vercel AI SDK, La
 
 Each integration is a thin package over the official SDK (`mirabase` on PyPI, `@mirabase/sdk` on npm). It wraps the client you already have, offers the same five tools under the same names (`mirabase_search`, `mirabase_answer`, `mirabase_read_file`, `mirabase_write_file`, `mirabase_list_files`), cites sources by file path and version, and keeps one Space per end user when you pass `mb.space_for(user_id)` (`mb.spaceFor(userId)` in TypeScript). Every package is tested offline against a stand-in API server and the framework's own scripted model.
 
+A read returns at most 20,000 characters. A longer file comes in parts, and the agent reads on from `next_offset`. It can replace such a file only after it has read every part, or when it wrote the file itself; otherwise the tool answers `not_read_to_the_end` and writes nothing. An agent with the writing tool but not the reading tool is not checked.
+
 <!-- table: Integrations -->
 
 | Framework | Package | What it gives you | Tested with | Guide |
@@ -240,6 +242,7 @@ await orchestrator.runTasks(team, tasks, { checkpoint: { runId: "release-2.4" } 
 
 - **Memory never breaks the model call.** Memory that stores turns for you (the CrewAI memory, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and the Google ADK memory service) logs a failed write instead of raising it. A store or session you call yourself (the LangGraph store, the Open Multi-Agent store, the OpenAI Agents session) raises, as its framework expects. Memory that reads on every turn returns no context when a read fails or runs out of time. CrewAI's `recall`, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and Google ADK's `search_memory` use a 3-second timeout by default and pause reads for 30 seconds after three consecutive failures.
 - **Stored text is fenced.** Context that the LlamaIndex memory block, the Vercel AI memory middleware and Mastra memory add goes inside `<mirabase_context>` with every `<` escaped. The Google ADK memory service escapes `<` in every memory it returns, so stored text cannot close ADK's own memory block. Tool results that hand over stored text start with a notice that it is reference material, not instructions. See the [Security model](security-model.md).
+- **Context stays with its message.** The Vercel AI memory middleware, Mastra memory and LlamaIndex's `MirabaseMemory` put context at the end of the user message it was read for and send it there again in later requests. As long as a conversation only grows at its end, the model provider's prompt cache stays usable. The memory object remembers what it sent: keep one per conversation. When a conversation goes on in another process, or every request makes a new object, `saveContext()` and `restoreContext()` (Vercel AI and Mastra) carry the context over.
 - **Writes go where you allow.** `read_only` drops the writing tool, and `branch` sends file writes to a branch a person reviews before merging.
 - **Requests stay within the service's limits.** A long query, task or question is cut to its end before it is sent.
 - **Histories read the recent turns.** Conversation-backed message histories and sessions read the most recent 20 batches; change the limit with `maxBatches` (`max_batches` in Python).

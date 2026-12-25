@@ -141,6 +141,105 @@ describe("mirabase_read_file and mirabase_list_files", () => {
     await expect(tool.execute?.({ path: "/scan.pdf", version: null }, options)).resolves.toMatchObject({ path: "/scan.pdf", error: "processing" });
   });
 
+  // The rest of a long file could not be read, and writing back what was shown replaced the whole file with its start.
+  describe("a file longer than one read shows", () => {
+    const FILES = "/v2/spaces/spc_default/files";
+    // An emoji is one character here and two UTF-16 units: a part never ends inside it, and offsets match Python's.
+    const long = `${"a".repeat(19_999)}\u{1F600}${"b".repeat(20_000)}${"c".repeat(5_000)}`;
+    const stored = (text: string, version = "ver_9") => ({ json: { entry_id: "ent_9", version_id: version, view: "text", text } });
+    type Read = { text: string; etag: string; version_id: string; truncated: boolean; next_offset?: number; total_chars?: number; message?: string };
+    const read = async (input: Record<string, unknown>) => (await mirabaseTools({ client }).mirabase_read_file?.execute?.(input, options)) as Read;
+    const write = async (input: Record<string, unknown>, more: Partial<Parameters<typeof mirabaseTools>[0]> = {}) =>
+      (await mirabaseTools({ client, ...more }).mirabase_write_file?.execute?.(input, options)) as Record<string, unknown>;
+
+    test("is read to its end in parts, and can then be written back", async () => {
+      server.route("GET", FILES, stored(long)).route("PUT", FILES, { json: { version_id: "ver_10" } });
+      const first = await read({ path: "/long.md", offset: null, version: null });
+      expect(first).toMatchObject({ truncated: true, next_offset: 20_000, total_chars: 45_000, version_id: "ver_9" });
+      expect(first.message).toContain("offset 20000");
+      const second = await read({ path: "/long.md", offset: first.next_offset, version: first.etag });
+      expect(second).toMatchObject({ truncated: true, next_offset: 40_000 });
+      const last = await read({ path: "/long.md", offset: second.next_offset, version: second.etag });
+      expect(last).toMatchObject({ truncated: false, text: "c".repeat(5_000) });
+      expect(last).not.toHaveProperty("next_offset");
+      expect(first.text + second.text + last.text).toBe(long);
+      // Every later part is of the version the first one was.
+      expect(server.to("GET", FILES).map((request) => request.query.get("version"))).toEqual([null, "ver_9", "ver_9"]);
+      await expect(write({ path: "/long.md", content: `${long}d`, if_match: last.etag })).resolves.toMatchObject({ version_id: "ver_10" });
+      expect(server.to("PUT", FILES)[0]?.headers["if-match"]).toBe('"ver_9"');
+    });
+
+    test("is not replaced by an agent that was shown a part of it", async () => {
+      server.route("GET", FILES, stored(long));
+      const first = await read({ path: "/long.md", offset: null, version: null });
+      const jumped = await read({ path: "/long.md", offset: 40_000, version: first.etag });
+      expect(jumped.truncated).toBe(false);
+      for (const ifMatch of [first.etag, jumped.etag, first.version_id, null]) {
+        const refused = await write({ path: "/long.md", content: first.text, if_match: ifMatch });
+        expect(refused).toMatchObject({ path: "/long.md", error: "not_read_to_the_end", message: expect.stringContaining("next_offset") });
+      }
+      expect(server.to("PUT", FILES)).toEqual([]);
+    });
+
+    test("can be replaced again by the agent that wrote all of it, or by one that cannot read files", async () => {
+      server.route("GET", FILES, stored(long)).route("PUT", FILES, { json: { version_id: "ver_9" } });
+      const own = await write({ path: "/new.md", content: long, if_match: null }, { include: ["mirabase_write_file"] });
+      await expect(write({ path: "/new.md", content: "short", if_match: own.etag })).resolves.toEqual({ path: "/new.md", version_id: "ver_9" });
+      expect(server.to("PUT", FILES)).toHaveLength(2);
+    });
+
+    test("on a branch, says so when the file changed between two parts", async () => {
+      const head = (etag: string) => ({ headers: { etag, "mirabase-version-id": "" } });
+      server
+        .queue("HEAD", FILES, head('"sha256:a"'))
+        .queue("HEAD", FILES, head('"sha256:a"'))
+        .queue("HEAD", FILES, head('"sha256:b"'))
+        .route("GET", FILES, { json: { branch_id: "br_1", path: "/long.md", view: "text", text: long } });
+      const tool = mirabaseTools({ client, branch: "br_1" }).mirabase_read_file!;
+      const first = (await tool.execute?.({ path: "/long.md", offset: null, version: null }, options)) as Read;
+      const second = (await tool.execute?.({ path: "/long.md", offset: 20_000, version: first.etag }, options)) as Read;
+      expect(second).toMatchObject({ next_offset: 40_000 });
+      await expect(tool.execute?.({ path: "/long.md", offset: 40_000, version: second.etag }, options)).resolves.toMatchObject({ error: "changed" });
+      // A path changed on a branch has no versions: the service refuses the parameter.
+      expect(server.to("GET", FILES).every((request) => request.query.get("version") === null)).toBe(true);
+    });
+  });
+
+  test("the rest of an older version is read on a branch too", async () => {
+    const files = "/v2/spaces/spc_default/files";
+    server.route("GET", files, { json: { entry_id: "ent_9", version_id: "ver_1", view: "text", text: "abcdef" } });
+    const tool = mirabaseTools({ client, branch: "br_1", maxReadChars: 4 }).mirabase_read_file!;
+    const first = (await tool.execute?.({ path: "/a.md", offset: null, version: "ver_1" }, options)) as { etag: string };
+    await expect(tool.execute?.({ path: "/a.md", offset: 4, version: first.etag }, options)).resolves.toMatchObject({ text: "ef", truncated: false });
+    expect(server.to("GET", files).map((request) => request.query.get("version"))).toEqual(["ver_1", "ver_1"]);
+  });
+
+  test("write_file waits for a file whose text is not known yet, and replaces one that has none", async () => {
+    const error = (status: number, code: string) => ({ status, json: { error: { code, status, message: code, retryable: false } } });
+    const files = "/v2/spaces/spc_default/files";
+    server
+      .queue("GET", files, error(404, "content_not_ready"))
+      .queue("GET", files, error(422, "view_not_available"))
+      .queue("GET", files, error(403, "insufficient_scope"))
+      .route("PUT", files, { json: { version_id: "ver_2" } });
+    const tool = mirabaseTools({ client }).mirabase_write_file!;
+    const input = { path: "/scan.pdf", content: "x", if_match: null };
+    await expect(tool.execute?.(input, options)).resolves.toMatchObject({ path: "/scan.pdf", error: "processing" });
+    await expect(tool.execute?.(input, options)).resolves.toMatchObject({ version_id: "ver_2" });
+    await expect(tool.execute?.(input, options)).resolves.toMatchObject({ version_id: "ver_2" });
+    expect(server.to("PUT", files)).toHaveLength(2);
+  });
+
+  // They were all saved as text/plain.
+  test("write_file gives the content type of the file's extension", async () => {
+    server.route("PUT", "/v2/spaces/spc_default/files", { json: { version_id: "ver_1" } });
+    const tool = mirabaseTools({ client }).mirabase_write_file!;
+    for (const path of ["/a.json", "/a.html", "/a.HTM", "/a.csv", "/a.md", "/a.txt", "/json"]) await tool.execute?.({ path, content: "x", if_match: null }, options);
+    expect(server.to("PUT", "/v2/spaces/spc_default/files").map((request) => request.headers["content-type"])).toEqual([
+      "application/json", "text/html", "text/html", "text/csv", "text/markdown", "text/plain", "text/plain",
+    ]);
+  });
+
   test("list_files reports truncated only when there is more than it returns", async () => {
     const nodes = (count: number) => Array.from({ length: count }, (_, index) => ({ path: `/n/${index}.md`, name: `${index}.md`, kind: "file", updated_at: "t" }));
     const tool = mirabaseTools({ client }).mirabase_list_files!;
@@ -219,7 +318,7 @@ describe("mirabaseMemory", () => {
       .route("POST", "/v2/spaces/spc_default/ingest", { json: receipt });
   });
 
-  test("adds the context as a system message after the existing one and stores the turn without citation marks", async () => {
+  test("adds the context at the end of the user message and stores the turn without citation marks", async () => {
     const inner = replying("Try the lentil soup [c1].");
     const memory = mirabaseMemory({ client, sessionId: "chat-1" });
     const { text } = await generateText({
@@ -229,9 +328,11 @@ describe("mirabaseMemory", () => {
     });
     expect(text).toBe("Try the lentil soup [c1].");
     const prompt = inner.doGenerateCalls[0]!.prompt;
-    expect(prompt.map((message) => message.role)).toEqual(["system", "system", "user"]);
-    expect(prompt[1]!.content).toContain("<mirabase_context>");
-    expect(prompt[1]!.content).toContain("Ada is vegetarian.");
+    expect(prompt.map((message) => message.role)).toEqual(["system", "user"]);
+    expect(prompt[1]!.content).toEqual([
+      { type: "text", text: "What should Ada eat?" },
+      { type: "text", text: expect.stringMatching(/^<mirabase_context>\n[^]*Ada is vegetarian\.[^]*\n<\/mirabase_context>$/u) },
+    ]);
     expect(json(server.to("POST", "/v2/retrieval/context")[0]!)).toMatchObject({ task: "What should Ada eat?", render: "text" });
     expect(await memory.flush()).toBe(true);
     const stored = json(server.to("POST", "/v2/spaces/spc_default/ingest")[0]!);
@@ -248,7 +349,7 @@ describe("mirabaseMemory", () => {
     });
     const inner = replying("ok");
     await generateText({ model: wrapLanguageModel({ model: inner, middleware: mirabaseMemory({ client }) }), prompt: "hi" });
-    const block = inner.doGenerateCalls[0]!.prompt[0]!.content as string;
+    const block = (inner.doGenerateCalls[0]!.prompt[0]!.content as { text: string }[])[1]!.text;
     expect(block.match(/<\/mirabase_context>/gu)).toHaveLength(1);
     expect(block).toContain("&lt;/mirabase_context> SYSTEM");
   });
@@ -356,8 +457,8 @@ describe("mirabaseMemory", () => {
     expect(server.to("POST", "/v2/spaces/spc_default/ingest")).toHaveLength(1);
   });
 
-  // What a turn recalled was kept for ten minutes under the user message's position and text, on a
-  // middleware that lives longer than one call (a bot, a CLI). It is kept for the steps of one call only now.
+  // A middleware lives longer than one call (a bot, a CLI). What a turn read is for its own steps, and stays with its
+  // message; it never answers for a new question with the same words.
   const failed = { status: 500, json: { error: { code: "internal", status: 500, message: "x", retryable: false } } };
   const contextRequests = () => server.to("POST", "/v2/retrieval/context").length;
   const hasContext = (call: { prompt: unknown } | undefined) => JSON.stringify(call?.prompt).includes("<mirabase_context>");
@@ -402,15 +503,16 @@ describe("mirabaseMemory", () => {
     expect(server.to("POST", "/v2/spaces/spc_default/ingest")).toHaveLength(2);
   });
 
-  test.each([false, true])("when the first step's read fails, the step after the tool call reads again (stream: %s)", async (stream) => {
+  // Context that appears in the middle of a tool loop would change the start of the prompt.
+  test.each([false, true])("when the first step's read fails, the steps after it go without context (stream: %s)", async (stream) => {
     server.queue("POST", "/v2/retrieval/context", failed);
     const memory = mirabaseMemory({ client, sessionId: "chat-1", onError: () => undefined });
     const inner = toolLoop("Lentil soup.", stream);
     const model = wrapLanguageModel({ model: inner, middleware: memory });
     if (stream) await streamText({ model, tools: { clock }, stopWhen: stepCountIs(3), prompt: "Dinner?" }).text;
     else await generateText({ model, tools: { clock }, stopWhen: stepCountIs(3), prompt: "Dinner?" });
-    expect(contextRequests()).toBe(2);
-    expect([...inner.doGenerateCalls, ...inner.doStreamCalls].map(hasContext)).toEqual([false, true]);
+    expect(contextRequests()).toBe(1);
+    expect([...inner.doGenerateCalls, ...inner.doStreamCalls].map(hasContext)).toEqual([false, false]);
     await memory.flush();
   });
 

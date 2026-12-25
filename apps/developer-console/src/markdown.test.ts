@@ -205,9 +205,23 @@ test("安全：图片不加载，画成链接或替代文字", () => {
 })
 
 test("渲染器和测试台不拼 HTML 字符串", () => {
-  for (const file of ["src/observe/Markdown.tsx", "src/observe/markdown-model.ts", "src/pages/Playground.tsx"]) {
+  for (const file of ["src/observe/Markdown.tsx", "src/observe/markdown-model.ts", "src/pages/Context.tsx", "src/pages/context/PromptPane.tsx"]) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8")
     assert.ok(!source.includes("dangerouslySetInnerHTML"), file)
     assert.ok(!/\binnerHTML\b/u.test(source), file)
   }
+})
+
+test("a task item is its box and its text: the marker is not written out", () => {
+  const [tight] = parseMarkdown("- [x] Read timeout of 8 seconds\n- [ ] Next **step**")
+  assert.deepEqual(tight, {
+    kind: "list", ordered: false, start: 1,
+    items: [
+      { checked: true, children: [{ kind: "plain", children: [{ kind: "text", text: "Read timeout of 8 seconds" }] }] },
+      { checked: false, children: [{ kind: "plain", children: [{ kind: "text", text: "Next " }, { kind: "strong", children: [{ kind: "text", text: "step" }] }] }] },
+    ],
+  })
+  const html = renderToStaticMarkup(createElement(Markdown, { text: "- [x] Done\n\n  More\n- [ ] Open" }))
+  assert.ok(!html.includes("[x]") && !html.includes("[ ]"), html)
+  assert.equal((html.match(/type="checkbox"/gu) ?? []).length, 2)
 })

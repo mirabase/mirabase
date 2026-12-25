@@ -29,8 +29,8 @@ export function rememberOnboarded(principalId: string, done: boolean): void {
 
 /**
  * "Show the get-started checklist" from the command palette. "Hide checklist" is kept per person in the guide store
- * (`guide-store.ts`), which the sidebar badge reads too. Once an Overview has published the guide, it is shown again for
- * that person; before that (no Overview drawn in this tab yet) every person who hid it on this device gets it back.
+ * (`guide-store.ts`), which the sidebar badge reads too. Once Home has published the guide, it is shown again for
+ * that person; before that (Home not drawn in this tab yet) every person who hid it on this device gets it back.
  */
 export function showSetupChecklist(): void {
   const storage = browserStorage()
@@ -67,7 +67,7 @@ export function useAgentConnected(api: Api, enabled: boolean, tick: number): boo
 
 /** The named link into the console that follows a finished step (and every step of a Member's), where this edition has the page. */
 const STEP_LINK: Readonly<Record<GuideStep, { readonly href: string; readonly label: MessageKey }>> = {
-  connect: { href: "/connections", label: "onboard.link.agent" },
+  connect: { href: "/agents", label: "onboard.link.agent" },
   add: { href: "/files", label: "onboard.link.write" },
   ask: { href: "/context", label: "onboard.link.context" },
 }
@@ -180,7 +180,7 @@ export function ChecklistModule({ guide, upNext, doneCount, empty, addStatus, co
 
 /**
  * The processing summary as one line: "104 files: 99 ready · 2 searchable · 1 failed", only the Failed
- * segment in the error tone. Used under "Write a file" in the checklist, the setup dialog and Quickstart.
+ * segment in the error tone. Used under "Write a file" in the checklist and the setup dialog.
  */
 export function ProcessingSummaryLine({ counts }: { readonly counts: Counts }) {
   const { language } = useI18n()
