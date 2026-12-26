@@ -17,6 +17,8 @@ from pathlib import Path
 
 from mirabase import Mirabase, MirabaseError
 
+import handoff
+
 HERE = Path(__file__).parent
 STUB_MODEL = Path(os.environ.get("STUB_MODEL", HERE / "../stub-model/server.mjs"))
 QUESTION = "Which payment provider supports idempotency keys?"
@@ -87,22 +89,26 @@ def agent(env, name, *args):
     return done.stdout
 
 
+def write_source(mb, path, text):
+    """Names the version it replaces: Spaces made with 0.12.0 ask agents to."""
+    there = handoff.read(mb, path)
+    mb.files.write(path, text, if_match=there.version if there else None, wait_seconds=10)
+
+
 def main(env):
     mb = Mirabase(base_url=env["MIRABASE_API_URL"], api_key=env["MIRABASE_API_KEY"], space=env["MIRABASE_SPACE"])
     print(f"Mirabase: {env['MIRABASE_API_URL']}, Space {env['MIRABASE_SPACE']}")
-    mb.files.write(
-        "/sources/lumen.md", "Lumen is a payment provider. Lumen supports idempotency keys.\n", wait_seconds=10
-    )
-    mb.files.write(
+    write_source(mb, "/sources/lumen.md", "Lumen is a payment provider. Lumen supports idempotency keys.\n")
+    write_source(
+        mb,
         "/sources/orbit.md",
         "Orbit is a provider with lower fees. Orbit has no way to repeat a request safely.\n",
-        wait_seconds=10,
     )
     steps = [agent(env, "researcher", QUESTION), agent(env, "engineer", TASK), agent(env, "reviewer")]
-    mb.files.write(
+    write_source(
+        mb,
         "/sources/lumen.md",
         "Lumen is a payment provider. Lumen supports idempotency keys for 24 hours only.\n",
-        wait_seconds=10,
     )
     print("\n/sources/lumen.md changes")
     steps += [agent(env, "researcher", QUESTION), agent(env, "reviewer")]

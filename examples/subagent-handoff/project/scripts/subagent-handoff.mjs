@@ -128,8 +128,9 @@ async function stop(event, config) {
   const name = `${slug(event.agent_type)}-${slug(event.agent_id)}.md`;
   const path = `${config.folder}/${now.slice(0, 10)}/${name}`;
   const earlier = await space.find(name);
+  const last = earlier && (await space.read(earlier));
   // After a hand-back, SubagentStop carries only a closing remark: keep the report.
-  if (!handedBack && earlier && (await space.read(earlier))?.text.includes(`\n${HANDED_BACK}\n`)) return;
+  if (!handedBack && last?.text.includes(`\n${HANDED_BACK}\n`)) return;
 
   const header = [
     `# ${oneLine(event.agent_type)} (${tool})`,
@@ -139,7 +140,7 @@ async function stop(event, config) {
     ...(handedBack ? [HANDED_BACK] : []),
   ].join("\n");
   if (earlier && earlier !== path) await space.move(earlier, path); // resumed on a later day: its versions come along
-  await space.write(path, `${header}\n\n${head(mask(report), REPORT_CHARACTERS)}\n`);
+  await space.write(path, `${header}\n\n${head(mask(report), REPORT_CHARACTERS)}\n`, last?.version);
 }
 
 /** The newest reports: day folders from the last one back, each sorted by the time of the last write. */
@@ -207,9 +208,13 @@ function connect(config, timeout = 10_000) {
         body: JSON.stringify({ operations: [{ op: "move", from, to }] }),
       }),
     // Each subagent has a file of its own, so subagents that finish together never overwrite each other. A resumed
-    // subagent writes a new version of its file.
-    write: (path, body) =>
-      call(`files?${new URLSearchParams({ path })}`, { method: "PUT", headers: { "Content-Type": "text/markdown" }, body }),
+    // subagent writes a new version of its file and names the one it replaces: Spaces made with 0.12.0 ask agents to.
+    write: (path, body, replaces) =>
+      call(`files?${new URLSearchParams({ path })}`, {
+        method: "PUT",
+        headers: { "Content-Type": "text/markdown", ...(replaces && { "If-Match": `"${replaces}"` }) },
+        body,
+      }),
   };
 }
 

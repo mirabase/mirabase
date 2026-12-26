@@ -1,8 +1,8 @@
 // Stands in for Mirabase in `subagent-handoff` and `langgraph-to-openai-agents`: read, write, move, find and list files,
 // search, and what a key may do.
-// Status codes, error fields and headers are copied from an engine 0.11.8. The same tests run against a real engine when
-// MIRABASE_API_URL and MIRABASE_API_KEY are set (see space.mjs), so a difference would show there. Search here only
-// counts shared words.
+// Status codes, error fields and headers are copied from an engine. Like a Space made with 0.12.0 does for an agent's key,
+// it refuses to replace a file without If-Match. The same tests run against a real engine when MIRABASE_API_URL and
+// MIRABASE_API_KEY are set (see space.mjs), so a difference would show there. Search here only counts shared words.
 import { createServer } from "node:http";
 
 export async function startStub({ key = "mb_live_stub", space = "ext:stub" } = {}) {
@@ -117,6 +117,7 @@ export async function startStub({ key = "mb_live_stub", space = "ext:stub" } = {
       const { "if-match": match, "if-none-match": noneMatch } = request.headers;
       if (match && match.replaceAll(`"`, "") !== current?.id) return refuse(412, "precondition_failed", "If-Match", "changed");
       if (noneMatch === "*" && current) return refuse(412, "precondition_failed", "If-None-Match", "exists");
+      if (current && !match) return refuse(428, "precondition_required", "If-Match", "this Space requires agents to send If-Match when overwriting a file");
       const id = `ver_${String(++count).padStart(16, "0")}`;
       files.set(path, [...(files.get(path) ?? []), { id, text: body, at: new Date(Date.now() + count).toISOString() }]);
       return send(current ? 200 : 201, { version_id: id }, { ETag: `"${id}"` });
