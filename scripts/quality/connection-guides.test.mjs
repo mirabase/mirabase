@@ -143,6 +143,16 @@ test('every address in a command is one the engine serves, and every API call is
     }
   }
   assert.ok(calls >= 12, `${calls} API calls found`)
+  // The calls a page names in running text, such as `GET /v2/spaces/{space_id}/activity`.
+  let named = 0
+  for (const page of pages) {
+    for (const [call, method, path] of read(page).matchAll(/`(GET|PUT|POST|PATCH|DELETE) (\/v2\/[^`?\s]*)/gu)) {
+      named += 1
+      const route = matches(path.replaceAll(/<[^>]+>|\{[^}]+\}/gu, 'x'))
+      assert.ok(route && routes.get(route).has(method), `${page}: ${call.slice(1)} is not in the specification`)
+    }
+  }
+  assert.ok(named >= 10, `${named} API calls found in running text`)
 })
 
 test('every tool a page names exists, and docs/mcp.md lists every tool', () => {

@@ -129,6 +129,17 @@ test("overlapping saves are counted, and stay open until they are released", asy
   await other.stop();
 });
 
+test("a save the client gave up is not counted as waiting: trying it again is one save at a time", async () => {
+  const release = service.hold();
+  await expect(save(service, "s", say("a"), "k", AbortSignal.timeout(50))).rejects.toThrow();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const again = save(service, "s", say("a"), "k");
+  await expect.poll(() => service.saves.length).toBe(2);
+  release();
+  expect((await again).status).toBe(202);
+  expect([service.savesAtOnce, service.saved.length]).toEqual([1, 1]);
+});
+
 test("a refused key: every request is recorded and refused until the service accepts it again", async () => {
   service.refuse(403);
   const refused = await save(service, "s", say("a"));

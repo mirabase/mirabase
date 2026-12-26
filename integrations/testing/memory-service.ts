@@ -28,7 +28,7 @@ export class MemoryService {
   readonly apiKey = "mb_test_key";
   /** One Entry for each batch the service kept as new, in the order they arrived. */
   readonly saved: SavedConversation[] = [];
-  /** The most saves that were waiting for an answer at the same time. */
+  /** The most saves that were waiting for an answer at the same time. One that the client gave up no longer waits. */
   savesAtOnce = 0;
   private waiting = 0;
   private refusal: 401 | 403 | undefined;
@@ -48,7 +48,7 @@ export class MemoryService {
     const server = new Server().withDefaultSpace(SPACE);
     const service = new MemoryService(server, space);
     server.route("POST", "/v2/retrieval/context", (request) => service.recall(request));
-    for (const ref of [space, encodeURIComponent(space), SPACE, "default"]) server.route("POST", `/v2/spaces/${ref}/ingest`, (request) => service.save(request));
+    for (const ref of [space, encodeURIComponent(space), SPACE, "default"]) server.route("POST", `/v2/spaces/${ref}/ingest`, (request, closed) => service.save(request, closed));
     await server.start();
     return service;
   }
@@ -127,20 +127,17 @@ export class MemoryService {
     return { json: contextPack([...this.remembered, ...this.saved.map((item) => item.text)].map((text, index) => hit(index + 1, text))) };
   }
 
-  private async save(request: RecordedRequest): Promise<Scripted> {
+  private async save(request: RecordedRequest, closed: Promise<void>): Promise<Scripted> {
     this.waiting += 1;
     this.savesAtOnce = Math.max(this.savesAtOnce, this.waiting);
-    try {
-      const reply = this.keep(request);
-      await this.gate();
-      if (reply.status === 202 && this.answersToLose > 0) {
-        this.answersToLose -= 1;
-        return { drop: true };
-      }
-      return reply;
-    } finally {
-      this.waiting -= 1;
+    void closed.then(() => (this.waiting -= 1));
+    const reply = this.keep(request);
+    await this.gate();
+    if (reply.status === 202 && this.answersToLose > 0) {
+      this.answersToLose -= 1;
+      return { drop: true };
     }
+    return reply;
   }
 
   private keep(request: RecordedRequest): Scripted {
