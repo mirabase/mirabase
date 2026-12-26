@@ -92,10 +92,11 @@ namespace MirabaseDev {
 
   /**
    * A committed, readable write. `knowledge.state` reports indexing progress: text up to 64 KiB is
-   * `searchable` at once, everything else is `readable` until it is `indexed`. If processing a replaced
-   * file's new version fails for good, the path falls back to the last version that worked and
-   * `changes` reports it. The failed version stays listed in `versions`, with status `discarded`:
-   * its bytes are readable with `version=` and `revert` brings it back.
+   * `searchable` at once, everything else is `readable` until it is `indexed`. The path keeps the new
+   * bytes whatever becomes of their processing. If it fails, `knowledge.state` is `failed` and search
+   * returns neither the replaced text nor, except for its words in a small text file, the new one until
+   * the version is processed: by an automatic retry when the service was the cause, or by
+   * `POST /v2/entries/{entry_id}/reprocess`.
    */
   model DevFileWrite {
     /** The Entry as it is after the write. */
@@ -123,10 +124,30 @@ namespace MirabaseDev {
     stale_base?: true;
 
     /**
+     * Whose version an Agent replaced without `If-Match`, in a Space that does not require it. Absent when the version
+     * was the Agent's own, and for people. The content is kept: read or revert to `version_id`.
+     */
+    replaced?: DevReplacedVersion;
+
+    /**
      * The processing status of `version_id`, read when this response was built. Poll its `status_url`, or send
      * `Prefer: wait`, to follow it.
      */
     status?: DevWriteStatus;
+  }
+
+  /** The version a write replaced, and who wrote it. */
+  model DevReplacedVersion {
+    version_id: DevId;
+
+    /** Who wrote it. Absent on a version from before the writer was recorded. */
+    principal_id?: DevId;
+
+    /** That principal's display name, or null when it has none. */
+    display_name: string | null;
+
+    /** When it was written. */
+    written_at: utcDateTime;
   }
 
   model DevFileEdit {
@@ -618,13 +639,15 @@ namespace MirabaseDev {
    * keeps the same `version_id`: do not drop an `update` because you already have that `version_id`. `move`: a new path; `path` is the new one. `delete`: moved to the trash or erased. `restore`:
    * brought back from the trash.
    *
-   * Processing events, only where the deployment enables them and only when asked for (`ops` on `changes`, or a
-   * webhook's `ops`): `searchable`: `version_id` is now what search serves. `processed`: every step after indexing has
+   * Processing events, unless the deployment turns them off (`MIRABASE_DEVELOPER_PROCESSING_EVENTS=off`), and only when
+   * asked for (`ops` on `changes`, or a webhook's `ops`): `searchable`: `version_id` is now what search serves. `processed`: every step after indexing has
    * ended for `version_id` (`degraded`, `memory_count`), or `state` is `no_content`. `processing_failed`: processing
-   * gave up (`state` `failed` or `discarded`, `error_code`). A version can be `processed` more than once, for example
+   * gave up (`state` `failed`, `error_code`; `discarded` only in events of earlier releases). When a service or the
+   * worker failed, processing starts again by itself: retries that end with the same `error_code` add no event, and
+   * `searchable` follows for the same `version_id` once one works. A version can be `processed` more than once, for example
    * when parked distillation runs later; apply them by `version_id`.
    *
-   * Memory events, only where the deployment enables them (`MIRABASE_DEVELOPER_MEMORY_EVENTS`) and only when asked for:
+   * Memory events, unless the deployment turns them off (`MIRABASE_DEVELOPER_MEMORY_EVENTS=off`), and only when asked for:
    * a memory of the Space, named by `memory_id`, changed. `memory_created`: a new memory, in effect or a candidate.
    * `memory_confirmed`: a candidate confirmed by review. `memory_updated`: reworded, closed by a correction, a
    * rejection or `valid_to`, retired when its source was distilled again without it or moved to another Space,
@@ -683,7 +706,7 @@ namespace MirabaseDev {
     /** Processing and memory events only: `<space_id>:<seq>`, the same across webhook retries. */
     event_id?: string;
 
-    /** Processing events only: `searchable`, `processed`, `no_content`, `failed` or `discarded`. */
+    /** Processing events only: `searchable`, `processed`, `no_content` or `failed`. `discarded` only in events of earlier releases. */
     state?: "searchable" | "processed" | "no_content" | "failed" | "discarded";
 
     /** `processed` only: a step after indexing failed or was parked. */
@@ -885,8 +908,10 @@ namespace MirabaseDev {
       generated memory files are views of the present and do not take it.
 
       `/.mirabase/memory/MEMORY.md` is a generated, read-only view of this Space's memory for an Agent starting work.
-      The same memories give the same bytes, so it is safe as a prompt-cache prefix. It only has `view=raw`, has no
-      versions, is not listed in `tree`, and answers `If-None-Match` with 304. Writing to it returns 405 `virtual_file`.
+      The same memories give the same bytes, so it is safe as a prompt-cache prefix. It is at most 2,000 tokens of text;
+      when some memories do not fit, a line says how many were left out and where to list them. It only has `view=raw`,
+      has no versions, is not listed in `tree`, and answers `If-None-Match` with 304. Writing to it returns 405
+      `virtual_file`.
 
       On deployments with memory dreaming enabled, `MEMORY.md` has sections (rules and preferences, decisions and
       progress, facts), one memory per line ending in a reference such as `[m1]`, and a `References` table mapping each

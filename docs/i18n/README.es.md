@@ -813,6 +813,10 @@ Mirabase es el motor de código abierto; Mirabase Cloud es el servicio alojado e
 
 Cualquier cliente MCP y cualquier cliente HTTP. `npx @mirabase/mcp install` escribe la configuración para Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop y DeepSeek Harness; hay SDK para TypeScript, Python y Go, e integraciones para LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, el OpenAI Agents SDK y el Vercel AI SDK ([Integraciones](#integraciones)). · [Úsalo con tus herramientas](#which-tools-does-mirabase-work-with)
 
+### ¿Qué debo saber antes de elegir Mirabase?
+
+Tu propio motor no tiene cuota de almacenamiento ni de escrituras mensuales salvo que la definas, pero las copias de seguridad, las actualizaciones y el modelo de lenguaje corren de tu cuenta; Mirabase Cloud se encarga de ello, y su plan gratuito tiene cuotas que detienen el trabajo que las supera en lugar de cobrarlo. Los archivos entran y salen con una exportación y una importación, o con la CLI si superan los 16 MiB; las memorias y el historial de versiones todavía no se trasladan. Antes de la 1.0, una versión menor puede incluir cambios incompatibles, e incluso una versión de parche puede exigir detener el motor para una migración; ambos casos se indican en el [registro de cambios](../../CHANGELOG.md). Los detalles sobre límites, costes y destino de tu contenido están en [Before you choose](../faq.md#before-you-choose) (en inglés).
+
 Más respuestas: [docs/faq.md](../faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
 
 <a id="deploy"></a>

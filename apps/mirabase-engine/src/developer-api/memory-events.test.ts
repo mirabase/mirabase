@@ -116,7 +116,20 @@ function only(list: readonly Change[], op: string, memoryId: string): readonly C
   return list.filter((change) => change.op === op && change.memory_id === memoryId)
 }
 
-describe("off by default", () => {
+describe("on without a setting", () => {
+  test("a memory event is recorded and can be asked for; the default feed still carries content operations only", async () => {
+    const { MIRABASE_DEVELOPER_MEMORY_EVENTS: _unset, ...unset } = EVENTS_ON
+    const w = await open(unset)
+    const writer = await w.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] })
+    await ingestNote(w, writer.token)
+    expect((await changes(w, "memory_created")).length).toBeGreaterThan(0)
+    const usual = await changes(w)
+    expect(usual.length).toBeGreaterThan(0)
+    expect(usual.filter((change) => change.op.startsWith("memory"))).toEqual([])
+  })
+})
+
+describe("off", () => {
   test("no memory event is written, and ops naming one is refused", async () => {
     const w = await open({ ...EVENTS_ON, MIRABASE_DEVELOPER_MEMORY_EVENTS: "off" })
     const writer = await w.fixture.seedKey({ principalId: "principal-alice", capabilities: ["knowledge:read", "knowledge:write"] })

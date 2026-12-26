@@ -36,6 +36,8 @@ The console offers only the capabilities its own key holds: you cannot grant wha
 
 Removing access revokes the member's keys and removes their memberships in the Spaces the console's key owns: the engine lets only a Space's owner remove a member. Memberships in Spaces the key can see but does not own are named before and after the removal and stay until that Space's owner removes them; memberships in Spaces the key cannot see are not listed and are not removed. Every key and membership is tried even when one is refused; the message afterwards names what remains. Issuing the member a new key later gives back the memberships that remain. The principal stays in the list, without keys: principals cannot be deleted, so the files and memories the member wrote keep their author. Spaces the member owns are not changed.
 
+To take out an agent in one step, send `DELETE /v2/principals/{principal_id}`: it revokes the agent's keys and removes it from every Space. The agent stays in the list with `"removed": true`. `GET /v2/principals/{principal_id}` then names the Spaces it still owns (`owned_spaces`), and `POST /v2/spaces/{space_id}/transfer` gives one to a person who has a Space of their own already.
+
 The same with `curl`:
 
 ```bash
@@ -62,7 +64,7 @@ On the **Spaces** page, choose **Manage access** for a Space. The panel lists th
 | Column | Meaning |
 |---|---|
 | Role | Owner, editor (reads and writes) or viewer (reads). A Space has one owner; the owner's row cannot be changed. |
-| Agent writes | `Write directly` or `Propose changes`. Applies to agents that edit files of other members; a new file is written directly either way. |
+| Others' files | `Write directly` or `Propose changes`. Applies to agents that edit files of other members; a new file is written directly either way. |
 | Read folder | The folder the member reads inside. Empty means the whole Space. |
 | Write folder | The folder the member writes inside. Empty means no limit beyond the read folder. |
 
@@ -73,7 +75,7 @@ Changing the list takes the `knowledge:manage` capability and being the owner of
 | Add member, Edit access | `PUT /v2/spaces/{space_id}/members/{principal_id}` with `role`, `write_mode`, `read_root`, `write_root` |
 | Remove member | `DELETE /v2/spaces/{space_id}/members/{principal_id}` |
 
-A folder is a path such as `/docs/drafts`. Sending `null` clears it. The write folder must be inside the read folder: the console refuses anything else before sending, and the engine answers `422 write_root_outside_read_root`. A folder that a membership refers to cannot be deleted until the membership changes.
+A folder is a path such as `/docs/drafts`. It must exist, except for a management key, which makes it. Sending `null` clears it. The write folder must be inside the read folder: the console refuses anything else before sending, and the engine answers `422 write_root_outside_read_root`. A folder that a membership refers to cannot be deleted until the membership changes. A member with a read or write folder cannot change the Space's name, description or `external_id`; the engine answers `403 outside_write_root`.
 
 ```bash
 # An agent that may read /docs, write in /docs/drafts, and must propose changes to files of others.
@@ -81,6 +83,17 @@ curl -sS -X PUT "$MIRABASE_API_URL/v2/spaces/$SPACE_ID/members/prn_..." \
   -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
   -d '{"role": "editor", "write_mode": "proposal", "read_root": "/docs", "write_root": "/docs/drafts"}'
 ```
+
+## Management keys
+
+A management key (`mb_manage_…`) creates, renames and deletes Spaces, sets who can use them, creates and removes agents, and issues, narrows and revokes their keys. Only the engine's or the account's Owner creates one, in the console on the **Agents** page or with `POST /v2/management-keys`. Use it for a setup script, so that the script does not need a key that reads everything.
+
+The key itself reads and writes no content: files, memories, search and answers return `403 management_key_route_unavailable`. **Whoever holds it can still get to content in two steps, so keep it like the Owner's password:**
+
+- It can add an agent to any shared Space, and to the Owner's own default Space, and issue that agent a key. The default Spaces of other people stay closed to it.
+- It can issue another key for an agent the Owner created. That key reads what the agent reads, **the agent's own default Space included**. When you give each colleague an agent and a key, their private notes are in that Space, and the holder of a management key can reach them, as you can. Agents that another Admin created are closed to it.
+
+Every step is in the audit log (`GET /v2/audit/events`), with the management key that took it. Give the key an expiry date, revoke it when the setup is done, and do not give it to an agent that can run commands: `agent_use` keeps key issuing out of the MCP tools, not out of the REST API.
 
 ## Reviews
 

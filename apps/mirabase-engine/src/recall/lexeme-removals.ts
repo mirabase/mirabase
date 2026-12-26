@@ -29,8 +29,8 @@ import { runAcrossAllTenants, type Db } from "@mirabase/database"
  * 4. Clear: delete the marks that had a floor before the vacuum started, whose floor is not above the removable cutoff,
  *    and that were not marked dirty again. Transactions below the floor ended before the vacuum started, so the rows
  *    they deleted were removable; the table has `vacuum_index_cleanup = on`, so the index was cleaned too. Nothing is
- *    cleared when the report says dead rows were skipped for lack of a page cleanup lock, the index was bypassed
- *    (including the wraparound failsafe), or the report cannot be parsed.
+ *    cleared when the report says dead rows were skipped for lack of a page cleanup lock, the index of this table was
+ *    bypassed (including the wraparound failsafe), or the report cannot be parsed.
  *
  * The floor is stored instead of being checked against an immediate vacuum because the removable cutoff is held back by
  * the snapshot of any running statement. By the next round (at least `minGap` later) the statements that were running
@@ -51,11 +51,23 @@ export type VacuumReport = {
   readonly cutoff: bigint | undefined
   /** Dead rows were left because a page cleanup lock could not be taken. */
   readonly missed: boolean
+  /** Why there is no cutoff; present exactly when `cutoff` is undefined. */
+  readonly problem?: VacuumReportProblem
 }
+
+/**
+ * `index_bypassed`: the vacuum left the dead rows of `chunk_lexemes` in its indexes. `no_table_section`: the report has
+ * no section for the table (the server skipped it, or writes its messages in another language, see `lc_messages`).
+ * `no_removable_cutoff`, `no_index_scan_line`: the section lacks a line that the PostgreSQL 17 format has.
+ */
+export type VacuumReportProblem = "index_bypassed" | "no_table_section" | "no_removable_cutoff" | "no_index_scan_line"
 
 const EPOCH = 1n << 32n
 /** Start of a table's section in the report: `finished vacuuming "db.schema.table": index scans: N`. */
 const FINISHED = /^finished vacuuming "([^"]*)": index scans: \d+/u
+/** The warning of the wraparound failsafe, which names the table whose indexes it stops cleaning. */
+const FAILSAFE = /^bypassing nonessential maintenance of table "([^"]*)"/u
+const TOAST_TABLE = /\.pg_toast\.pg_toast_\d+$/u
 
 /**
  * Parses the report of `VACUUM (VERBOSE) chunk_lexemes` (PostgreSQL 17 format). `ceiling` is the 64-bit next
@@ -63,35 +75,40 @@ const FINISHED = /^finished vacuuming "([^"]*)": index scans: \d+/u
  * high bits (the cutoff never exceeds it).
  *
  * A report is accepted only when it has the section for `chunk_lexemes` itself (`finished vacuuming "….chunk_lexemes"`)
- * with a removable cutoff and an "index scan needed / not needed" line, and no message contains `bypass` (`index scan
- * bypassed`, or the wraparound failsafe's `bypassing nonessential maintenance`): a bypassed vacuum leaves dead rows in
- * the index. A report with only the TOAST section (the table itself was skipped, for example for lack of privilege) is
- * unreadable. The cutoff is the smaller of the table's and the TOAST table's.
+ * with a removable cutoff and an "index scan needed / not needed" line. `index scan bypassed` in that section, or the
+ * wraparound failsafe's warning about that table, means dead rows are still in the index. The same words about the TOAST
+ * table do not: `vacuum_index_cleanup = on` applies to the table only, so VACUUM skips the index scan of a TOAST table
+ * with few dead rows as a matter of course, round after round, and the TOAST table's index is not the one searched. A
+ * report with only the TOAST section (the table itself was skipped, for example for lack of privilege) is unreadable.
+ * The cutoff is the smaller of the table's and the TOAST table's.
  */
 export function parseVacuumReport(messages: readonly string[], ceiling: bigint): VacuumReport {
   let cutoff: bigint | undefined
   let missed = false
   let tableSeen = false
+  const unusable = (problem: VacuumReportProblem): VacuumReport => ({ cutoff: undefined, missed, problem })
   for (const message of messages) {
-    if (/bypass/iu.test(message)) return { cutoff: undefined, missed }
     if (/tuples missed: [1-9]/u.test(message)) missed = true
+    const failsafe = FAILSAFE.exec(message)
+    if (failsafe !== null && !TOAST_TABLE.test(failsafe[1] ?? "")) return unusable("index_bypassed")
     const block = FINISHED.exec(message)
     if (block === null) continue
     const name = block[1] ?? ""
     const isTable = name.endsWith(".chunk_lexemes")
-    if (!isTable && !/\.pg_toast\.pg_toast_\d+$/u.test(name)) continue
+    if (!isTable && !TOAST_TABLE.test(name)) continue
+    if (isTable && /^index scan bypassed/mu.test(message)) return unusable("index_bypassed")
     const removable = /^removable cutoff: (\d+)/mu.exec(message)
-    if (removable === null) return { cutoff: undefined, missed }
+    if (removable === null) return unusable("no_removable_cutoff")
     if (isTable) {
-      if (!/^index scan (not )?needed: /mu.test(message)) return { cutoff: undefined, missed }
+      if (!/^index scan (not )?needed: /mu.test(message)) return unusable("no_index_scan_line")
       tableSeen = true
     }
     let full = (ceiling / EPOCH) * EPOCH + BigInt(removable[1] ?? "0")
     if (full > ceiling) full -= EPOCH
-    if (full < 0n) return { cutoff: undefined, missed }
+    if (full < 0n) return unusable("no_removable_cutoff")
     cutoff = cutoff === undefined || full < cutoff ? full : cutoff
   }
-  return { cutoff: tableSeen ? cutoff : undefined, missed }
+  return tableSeen ? { cutoff, missed } : unusable("no_table_section")
 }
 
 export type RemovalSettleRound = {
@@ -103,11 +120,13 @@ export type RemovalSettleRound = {
   readonly vacuumMs?: number
   /**
    * Why marks were kept: `older_snapshot` (the removable cutoff has not passed their floor yet; it usually does next
-   * round), `missed_tuples`, `unreadable_report` (including a report with a bypassed index), `rewritten` (rows were
-   * deleted after the floor was recorded and the mark is dirty again), `busy` (another process is running a round, so
-   * this one did not run).
+   * round), `missed_tuples`, `unreadable_report` (`reportProblem` says why; the next round tries again), `rewritten`
+   * (rows were deleted after the floor was recorded and the mark is dirty again), `busy` (another process is running a
+   * round, so this one did not run).
    */
   readonly kept?: "older_snapshot" | "missed_tuples" | "unreadable_report" | "rewritten" | "busy"
+  /** With `unreadable_report`: what was wrong with the vacuum's report. */
+  readonly reportProblem?: VacuumReportProblem
 }
 
 type FlooredMark = { readonly tenant: string; readonly scope: string; readonly floor: string }
@@ -178,7 +197,10 @@ async function lockedRound(db: Pick<Db, "query" | "transaction">, maintenance: L
   const vacuumMs = Date.now() - started
   const ceiling = BigInt((await db.query<{ readonly next: string }>("SELECT pg_snapshot_xmax(pg_current_snapshot())::text AS next")).rows[0]?.next ?? "0")
   const report = parseVacuumReport(messages, ceiling)
-  if (report.cutoff === undefined) return { marks: total, cleared: 0, vacuumMs, kept: "unreadable_report" }
+  if (report.cutoff === undefined) {
+    return { marks: total, cleared: 0, vacuumMs, kept: "unreadable_report",
+      ...(report.problem === undefined ? {} : { reportProblem: report.problem }) }
+  }
   if (report.missed) return { marks: total, cleared: 0, vacuumMs, kept: "missed_tuples" }
   // 4. Clear: marks read before the vacuum whose floor is unchanged, that are not dirty again, and whose floor is not
   //    above the removable cutoff. This statement competes with the dirty-marking of deletes for the same row: if the

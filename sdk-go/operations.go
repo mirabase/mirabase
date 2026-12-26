@@ -48,8 +48,16 @@ var (
 	opJobsRead   = &operation{id: "Jobs_read", method: "GET", path: "/v2/jobs/{job_id}"}
 	opJobsCancel = &operation{id: "Jobs_cancel", method: "POST", path: "/v2/jobs/{job_id}/cancel"}
 
-	opKeysList = &operation{id: "ApiKeys_list", method: "GET", path: "/v2/api-keys"}
-	opKeysRead = &operation{id: "ApiKeys_read", method: "GET", path: "/v2/api-keys/{key_id}"}
+	opKeysList   = &operation{id: "ApiKeys_list", method: "GET", path: "/v2/api-keys"}
+	opKeysRead   = &operation{id: "ApiKeys_read", method: "GET", path: "/v2/api-keys/{key_id}"}
+	opKeysNarrow = &operation{id: "ApiKeys_narrow", method: "PATCH", path: "/v2/api-keys/{key_id}", idempotencyKey: true}
+
+	opManagementKeysList   = &operation{id: "ManagementKeys_list", method: "GET", path: "/v2/management-keys"}
+	opManagementKeysCreate = &operation{id: "ManagementKeys_create", method: "POST", path: "/v2/management-keys", idempotencyKey: true}
+	opManagementKeysRevoke = &operation{id: "ManagementKeys_revoke", method: "DELETE", path: "/v2/management-keys/{key_id}"}
+
+	opPrincipalsRemove = &operation{id: "Principals_remove", method: "DELETE", path: "/v2/principals/{principal_id}", idempotencyKey: true}
+	opSpacesTransfer   = &operation{id: "Spaces_transfer", method: "POST", path: "/v2/spaces/{space_id}/transfer", idempotencyKey: true}
 
 	opBillingBalance = &operation{id: "Billing_balance", method: "GET", path: "/v2/billing/balance"}
 	opBillingLedger  = &operation{id: "Billing_ledger", method: "GET", path: "/v2/billing/ledger"}
@@ -66,6 +74,7 @@ var allOperations = []*operation{
 	opEntriesList, opEntriesRead, opEntriesDelete, opEntriesRestore, opEntriesRevert, opEntriesListVersions, opIngest,
 	opSearch, opContext, opContextFeedback, opAnswer,
 	opMemoriesList, opMemoriesCreate, opMemoriesRead, opMemoriesForget, opMemoriesRestore,
-	opKeysList, opKeysRead, opBillingBalance, opBillingLedger, opUsage, opLimits,
+	opKeysList, opKeysRead, opKeysNarrow, opManagementKeysList, opManagementKeysCreate, opManagementKeysRevoke,
+	opPrincipalsRemove, opSpacesTransfer, opBillingBalance, opBillingLedger, opUsage, opLimits,
 	opJobsRead, opJobsCancel,
 }

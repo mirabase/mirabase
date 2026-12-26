@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
 import { processUntilIdle } from "../ingest.js"
+import { flushRequestLogs } from "../request-logs/sink.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { ENTRY_DUPLICATES_MARK } from "../recall/entry-duplicates.js"
-import { pooledRoundTrips, recordRoundTrips, statementsOf, type RoundTrip, type RoundTripRecorder } from "../testing/round-trips.js"
+import { pooledRoundTrips, recordRoundTrips, requestStatementsOf, statementsOf, type RoundTrip, type RoundTripRecorder } from "../testing/round-trips.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { FILE_ENV } from "./file-test-support.js"
 import { TREE_SPACE } from "./tree-test-support.js"
@@ -59,17 +60,37 @@ type Measured = { readonly status: number; readonly body: unknown; readonly trip
  */
 const KEY_USAGE_WRITE = /UPDATE api_keys SET last_used_at = clock_timestamp\(\)/u
 
-/** Sends the request once to warm per-process state, then again with the recorder on. */
-async function measure(path: string, init: RequestInit = {}): Promise<Measured> {
+/**
+ * Sends the request once to warm per-process state, then again and counts what the second one sends itself.
+ *
+ * Neither the machine's speed nor what else the process does changes the count:
+ * - `Date.now` stands still from the first request to the end of the second. A cache the first one filled is still
+ *   fresh in the second, however long that takes; a statement that is not cached is counted as before.
+ * - `during` counts only the request's own async context, so the request log's batch write, one second after an earlier
+ *   request, is left out.
+ *
+ * `between` runs between the two requests.
+ */
+async function measure(path: string, init: RequestInit = {}, between: () => void = () => {}): Promise<Measured> {
   const send = (): Promise<Response> => Promise.resolve(app.request(path, { headers: keyHeaders(admin.token), ...init }))
-  await (await send()).text()
-  recorder ??= recordRoundTrips()
-  recorder.take()
-  const response = await send()
-  const text = await response.text()
-  const body: unknown = response.headers.get("content-type")?.includes("json") === true ? JSON.parse(text) : text
-  const trips = recorder.take().filter(({ sql }) => !KEY_USAGE_WRITE.test(sql))
-  return { status: response.status, body, trips, roundTrips: pooledRoundTrips(trips) }
+  const clock = Date.now
+  const start = clock()
+  try {
+    Date.now = () => start
+    await (await send()).text()
+    recorder ??= recordRoundTrips()
+    between()
+    const { result, trips: sent } = await recorder.during(async () => {
+      const response = await send()
+      return { response, text: await response.text() }
+    })
+    const { response, text } = result
+    const body: unknown = response.headers.get("content-type")?.includes("json") === true ? JSON.parse(text) : text
+    const trips = sent.filter(({ sql }) => !KEY_USAGE_WRITE.test(sql))
+    return { status: response.status, body, trips, roundTrips: pooledRoundTrips(trips) }
+  } finally {
+    Date.now = clock
+  }
 }
 
 function post(body: unknown): RequestInit {
@@ -149,6 +170,27 @@ describe("round trips per request", () => {
     expect(statements).toHaveLength(SEARCH_STATEMENTS)
     // The three closing reads already share a transaction (5 round trips instead of 9).
     expect(measured.roundTrips).toBe(SEARCH_STATEMENTS * 3 - 4)
+  })
+
+  test("the counts do not depend on how fast the machine is", async () => {
+    // What a loaded machine does between the two requests: more than a minute passes, so the cached plan is read again
+    // (`createTenantPlanCache`), and the request log writes its batch, a count of the day's rows and an INSERT
+    // (`request-logs/sink.ts`), while the second request runs. Two of the three made `context` count 26 instead of 24.
+    const clock = Date.now
+    let late = 0
+    const loaded = (): void => {
+      late += 120_000
+      void flushRequestLogs()
+    }
+    Date.now = () => clock() + late
+    try {
+      const context = await measure("/v2/retrieval/context", post({ task: "When does the alpha release ship?" }), loaded)
+      expect(requestStatementsOf(context.trips)).toHaveLength(CONTEXT_STATEMENTS)
+      const search = await measure("/v2/retrieval/search", post({ query: "alpha release Friday" }), loaded)
+      expect(requestStatementsOf(search.trips)).toHaveLength(SEARCH_STATEMENTS)
+    } finally {
+      Date.now = clock
+    }
   })
 
   test("GET tree and GET file stay at their counts", async () => {

@@ -1,6 +1,5 @@
 /*
-  Styles of the module system and the modules, one file per module next to its code. Loaded right after `styles.css`
-  (`main.tsx`), so a module's rules come after the shared ones they refine. A new module adds its file here.
+  Styles of the shared modules, one file each next to its code. Loaded right after `styles.css` (`main.tsx`), so their
+  rules come after the shared ones they refine.
 */
 @import "./kit/frame.css";
-@import "./checklist/checklist.css";

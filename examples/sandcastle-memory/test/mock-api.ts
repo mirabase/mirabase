@@ -31,7 +31,7 @@ const overlap = (a: Set<string>, b: Set<string>) => [...a].filter((word) => b.ha
 export class MockApi {
   readonly seen: SeenRequest[] = [];
   readonly files = new Map<string, Map<string, StoredFile>>();
-  readonly memories: { id: string; space: string; text: string; pinned: boolean }[] = [];
+  readonly memories: { id: string; space: string; text: string; pinned: boolean; hiddenFor: number }[] = [];
   readonly sessions: StoredSession[] = [];
   /** Paths whose first `If-None-Match: *` write collides with a concurrent agent write. */
   readonly raceOnce = new Set<string>();
@@ -41,6 +41,8 @@ export class MockApi {
   contextDelayMs = 0;
   /** When true, `/v2/retrieval/context` returns 503. */
   failContext = false;
+  /** How many `/v2/retrieval/context` requests a new pinned memory stays out of, as in an engine that is still projecting it. */
+  pinnedAfterContexts = 0;
 
   private readonly spaces = new Map<string, string>();
   private counter = 0;
@@ -161,7 +163,7 @@ export class MockApi {
 
     if (request.method === "POST" && path === "/v2/memories") {
       const input = JSON.parse(body) as { space_id: string; text: string; kind: string; scope: string; pinned?: boolean };
-      const memory = { id: this.id("mem"), space: input.space_id, text: input.text, pinned: input.pinned === true };
+      const memory = { id: this.id("mem"), space: input.space_id, text: input.text, pinned: input.pinned === true, hiddenFor: this.pinnedAfterContexts };
       this.memories.push(memory);
       return send(201, {
         id: memory.id,
@@ -217,7 +219,9 @@ export class MockApi {
         source: "files",
         path: hit.filePath,
       }));
-      const pinned = this.memories.filter((memory) => memory.space === space && memory.pinned).map((memory) => `- ${memory.text}`);
+      const pinned = this.memories
+        .filter((memory) => memory.space === space && memory.pinned && memory.hiddenFor-- <= 0)
+        .map((memory) => `- ${memory.text}`);
       const sections: string[] = [];
       if (pinned.length > 0) sections.push(`Preferences:\n${pinned.join("\n")}`);
       for (const item of items) sections.push(`[${item.citation_id}] (${item.path}) ${item.text}`);

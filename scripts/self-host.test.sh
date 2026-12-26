@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run with bash scripts/self-host.test.sh. Runs a copy of scripts/self-host.sh against a stand-in `docker` and `curl`
 # in a temporary directory: no container, no network, and nothing outside it is touched. Checks what `agent` says about
-# the stack it chose, the message for a refused key, which stack and key `doctor` checks, and who owns a backup.
+# the stack it chose, the message for a refused key, which stack and key `doctor` checks, who owns a backup, and that a restore without
+# room stops before it changes anything.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -16,6 +17,8 @@ pwd_real=$(pwd -P)
 # The stand-in Docker. The state is in files next to it:
 #   running  one line per running project: <project> <host port> <working directory> <compose file>
 #   accepts  one line per key the server on a port accepts: <port> <key>
+#   volumes  when it exists: the volumes there are, one per line (otherwise every volume exists)
+#   used     what `du` reports for every volume, in KiB; free: what `df` reports
 # The starter of project P reports the key "key-P".
 cat >"$tmp/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
@@ -56,8 +59,15 @@ case "$1" in
     p=${2#id-}
     awk -v p="$p" '$1 == p { print "0.0.0.0:" $2 }' "$state/running"
     ;;
-  volume) exit 0 ;;
-  run) echo "run $*" >> "$state/trace" ;;
+  volume)
+    [ "$2" != create ] || echo "volume create $3" >> "$state/trace"
+    [ "$2" != inspect ] || [ ! -e "$state/volumes" ] || grep -qx "$3" "$state/volumes"
+    ;;
+  run)
+    if has du; then cat "$state/used" 2>/dev/null; exit 0; fi
+    if has df; then printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nx 1 1 %s 1%% /\n' "$(cat "$state/free")"; exit 0; fi
+    echo "run $*" >> "$state/trace"
+    ;;
   *) exit 0 ;;
 esac
 MOCK
@@ -201,6 +211,77 @@ printf 'MIRABASE_DEVELOPER_API=on\n' >"$checkout/.self-host/engine.env"
 MIRABASE_KEY_REVEAL=off run upgrade-env
 grep -Eq '^# MIRABASE_API_KEY_SEAL_KEYS=$' "$checkout/.self-host/engine.env" || fail "9: MIRABASE_KEY_REVEAL=off did not write the line commented out"
 grep -Eq '^MIRABASE_API_KEY_SEAL_KEYS=' "$checkout/.self-host/engine.env" && fail "9: MIRABASE_KEY_REVEAL=off still wrote a key ring"
+
+# 10. `upgrade-env` adds the key webhooks need once, keeps the file private and never prints the key. A line that names
+# it is the operator's: set, empty or commented out, it stays as it is.
+envfile="$checkout/.self-host/engine.env"
+printf 'MIRABASE_DEVELOPER_API=on' >"$envfile"
+chmod 644 "$envfile"
+run upgrade-env
+[ "$RC" = 0 ] || fail "10: upgrade-env exited $RC: $OUT"
+key=$(sed -n 's/^MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY=//p' "$envfile")
+[ "$(printf %s "$key" | openssl base64 -d -A | wc -c | tr -d ' ')" = 32 ] || fail "10: the webhook key is not 32 bytes in base64"
+grep -Fq "k1:$key" "$envfile" && fail "10: the webhook key is also the key ring's"
+case "$OUT" in *"$key"*) fail "10: upgrade-env printed the webhook key" ;; esac
+[ -z "$(find "$envfile" -perm +077 2>/dev/null || find "$envfile" -perm /077)" ] || fail "10: engine.env is readable by others"
+before=$(cksum <"$envfile")
+run upgrade-env
+[ "$before" = "$(cksum <"$envfile")" ] || fail "10: a second upgrade-env changed engine.env"
+expect 10 "nothing to add"
+for line in 'MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY=mine' 'MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY=' '# MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY='; do
+  printf '%s\n' "$line" >"$envfile"
+  run upgrade-env
+  [ "$(grep 'MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY=' "$envfile")" = "$line" ] || fail "10: upgrade-env changed the line '$line'"
+done
+
+# 11. A restore needs room for the copies of the current data and for the unpacked backup. Without it nothing is changed;
+# the zeros of the vector index's files do not count.
+stop_room() { # stop_room <label>: the restore stopped before it touched anything
+  [ "$RC" != 0 ] || fail "$1: a restore without room went on"
+  expect "$1" "not enough room for this restore, so nothing was changed"
+  grep -Eq '^(volume create|docker .*(down|create|up)|run )' "$state/trace" && { fail "$1: something was changed:"; cat "$state/trace" >&2; }
+  return 0
+}
+reset
+rm -rf "$checkout/.self-host"
+mkdir -p "$checkout/.self-host" "$tmp/data" "$checkout/backup/one/self-host"
+echo same | tee "$checkout/.self-host/secrets.env" "$checkout/backup/one/self-host/secrets.env" >/dev/null
+echo same | tee "$checkout/.self-host/objects.env" >/dev/null
+dd if=/dev/zero of="$tmp/data/file" bs=1048576 count=3 2>/dev/null
+for v in pgdata objects qdrant storage; do tar czf "$checkout/backup/one/$v.tgz" -C "$tmp/data" .; done
+touch "$checkout/backup/one/COMPLETE"
+printf 'mirabase_%s\n' pgdata objects qdrant storage >"$state/volumes"
+echo "1024 /data" >"$state/used"
+# 4 MiB of copies, then three volumes grow by 2 MiB each and the vector index shrinks: 4 + 2 + 2 - 1 + 2.
+echo 8000 >"$state/free"
+run restore backup/one
+stop_room 11
+expect 11 "It needs at least 9 MiB of free disk (4 MiB of it to keep a copy of the current data); 8 MiB is free"
+MIRABASE_RESTORE_WITHOUT_ROOM=yes run restore backup/one
+[ "$RC" = 0 ] || fail "11: MIRABASE_RESTORE_WITHOUT_ROOM=yes exited $RC: $OUT"
+expect 11 "not enough room, going on"
+
+# 11b. With room the vector index is unpacked without its zeros, and every copy keeps its holes.
+: >"$state/trace"
+echo 10000 >"$state/free"
+run restore backup/one
+[ "$RC" = 0 ] || fail "11b: restore exited $RC: $OUT"
+[ "$(grep -c 'sh copy /from /data$' "$state/trace")" = 4 ] || fail "11b: not every volume was copied aside with its holes"
+grep -q 'sh unpack /backup/qdrant.tgz /data$' "$state/trace" || fail "11b: the vector index was unpacked with its zeros"
+grep -q 'tar xzf /backup/pgdata.tgz' "$state/trace" || fail "11b: the database was not unpacked"
+
+# 11c. A new machine: there is nothing to copy aside, and nothing is created before the check.
+: >"$state/trace"; : >"$state/volumes"
+echo 8000 >"$state/free"
+run restore backup/one
+stop_room 11c
+expect 11c "It needs at least 9 MiB of free disk; 8 MiB is free"
+
+# 11d. A figure that cannot be read stops nothing.
+echo unknown >"$state/free"
+run restore backup/one
+[ "$RC" = 0 ] || fail "11d: restore exited $RC: $OUT"
+rm -f "$state/volumes" "$state/used" "$state/free"
 
 if [ "$failures" -ne 0 ]; then echo "$failures check(s) failed" >&2; exit 1; fi
 echo "self-host.test.sh: all checks passed"

@@ -134,6 +134,7 @@ packages/                  pure building blocks, each its own package: chunking,
                            evidence, lexical, plugin-api (the published plugin interface), retrieval-policy,
                            text-boundaries
 templates/                 create-mirabase-plugin: scaffolds a plugin project (not in the pnpm workspace)
+                           spaces: Space templates, their installer (install.sh) and their check (check.mjs)
 schema/                    TypeSpec source of the API (developer.tsp, developer/); output in tsp-output/developer/
 sdk/                       TypeScript SDK (@mirabase/sdk; source in src/developer/)
 sdk-python/                Python SDK (mirabase)

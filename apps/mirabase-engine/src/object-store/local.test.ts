@@ -130,7 +130,7 @@ test("a signed upload rejects bytes, type or checksum other than the signed ones
   expect(await readdir(join(root, "staging"))).toEqual([])
 })
 
-test("a forged, altered or expired signed URL answers 404 or 422 and says nothing about the object", async () => {
+test("a forged, altered or expired signed URL answers 404 or 403 and says nothing about the object", async () => {
   const objectRef = await store.putObject({ tenantId: TENANT, objectId: "cap_1", body: BYTES, mediaType: "text/plain" })
   const download = await store.presignDownload({ tenantId: TENANT, objectRef, expiresInSeconds: 60, mediaType: "text/plain" })
   const good = path(download.url)
@@ -147,8 +147,19 @@ test("a forged, altered or expired signed URL answers 404 or 422 and says nothin
   // A download token is not an upload token.
   expect((await app.request(`/local-objects/u/${payload}.${signature}`, { method: "PUT", headers: { "content-type": "text/plain" }, body: BYTES })).status).toBe(404)
 
+  const { parts, requiredHeaders } = await store.initiateMultipartUpload({
+    tenantId: TENANT, principalId: PRINCIPAL, uploadId: "upl_1", fileName: "big.bin", mediaType: "application/pdf",
+    contentLength: MULTIPART_THRESHOLD_BYTES + 5, expiresInSeconds: 60,
+  })
   clock = new Date(clock.getTime() + 61_000)
-  expect((await app.request(good)).status).toBe(422)
+  // The status S3 answers with. The SDKs sign a part again on it.
+  for (const expired of [
+    await app.request(good),
+    await app.request(path(parts[1]?.uploadUrl ?? ""), { method: "PUT", headers: requiredHeaders, body: Buffer.from("tail!") }),
+  ]) {
+    expect(expired.status).toBe(403)
+    expect(await expired.json()).toMatchObject({ error: { code: "upload_expired", status: 403 } })
+  }
 })
 
 test("a signed download serves the signed media type as an attachment and honors a byte range", async () => {

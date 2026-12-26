@@ -138,6 +138,44 @@ Agent 按路径写入文件，每次写入都保留一个版本。Mirabase 解�
 
 它可能会尝试：文件、保存的网页或对话中的文字可能包含指令，而模型可能照着读到的文字去做。Mirabase 把返回的所有内容标注为参考资料而非指令，记录每条记忆的写入者，并在服务端强制执行每个密钥的权限，无论 Agent 被诱导去做什么。对于读取你无法控制的内容的 Agent，请给它只读密钥，或不带 `memory:confirm` 的密钥，让它写入的内容等待审核。[安全模型](../security-model.md)有详细说明和推荐配置。
 
+<a id="before-you-choose"></a>
+## 选用之前
+
+<a id="how-much-work-is-it-to-run-mirabase-yourself"></a>
+### 自托管 Mirabase 要花多少精力？
+
+试用只需一条命令；存放正式数据后，需要持续维护。单机 Compose 部署运行一个引擎进程、PostgreSQL、向量索引和对象存储，备份、升级、监控和模型端点由你负责。`./scripts/self-host.sh` 提供 `doctor`、`backup` 和 `restore`，[Kubernetes 和 AWS 的脚本](../operations.md)提供同样的三个命令，但对象存储需要你自行复制；仓库中还有[告警规则和仪表盘](../monitoring.md)。单机没有故障切换；Helm chart 默认运行两个 API 副本（[在生产环境使用 Kubernetes](../guides/kubernetes-production.md)）。升级步骤见[升级](../self-hosting.md#upgrading)；如果不想自己运行，见[开源版与 Mirabase Cloud](../editions.md)。
+
+<a id="what-does-mirabase-cost-to-run"></a>
+### 运行 Mirabase 要花多少钱？
+
+引擎没有许可费，你只需承担机器和所接入模型的费用。本地模型没有按次费用（[使用本地模型](../local-models.md)）。Mirabase Cloud 的免费版无需绑卡，配额用完时停止需要该配额的操作，不会转为收费；付费套餐尚未开放。当前配额和价格见 [mirabase.io/pricing](https://mirabase.io/zh/pricing)。
+
+<a id="will-i-run-into-usage-limits"></a>
+### 会遇到用量限制吗？
+
+自托管引擎没有存储和每月写入配额，除非你自己设置。默认开启的限制用于保护引擎，例如每个 API Key 每分钟 1,200 次读取和 120 次写入，都可以修改（[限制](../configuration.md#limits)）。Mirabase Cloud 的免费版有存储配额、每月的写入和模型配额，以及整个账户的请求速率上限。达到配额时不会删除任何数据：API 返回 `429 quota_exceeded` 并指明是哪一项，读取和导出照常。每月配额在月初（UTC）重置；存储空间要彻底删除内容后才会释放。模型配额用完后写入的文件会照常保存，但未完成的处理不会自动继续，需在配额重置后调用 `POST /v2/entries/{entry_id}/reprocess`。两种部署都可以用 `GET /v2/limits` 查询账户的限制。
+
+<a id="does-my-content-leave-my-servers"></a>
+### 我的内容会离开我的服务器吗？
+
+不会发送给我们：自托管引擎不向我们发送内容，也不发送使用数据。文本会发送到你接入的每个模型端点，因此使用托管模型时，它处理的片段会离开你的网络。使用自带的嵌入模型和本地语言模型时，内容留在你的机器上（示例见[在个人 Mac 上使用本地模型](../guides/mac-local-models.md)）。Mirabase Cloud 如何处理内容，见其[隐私政策](https://mirabase.io/zh/developers/privacy)。
+
+<a id="can-i-get-my-data-out-again"></a>
+### 之后还能把数据取出来吗？
+
+可以，以文件形式取出：导出包含一个 Space 中每个文件的路径和最新版本。导入的归档默认最大 1 GiB，超过 16 MiB 的文件不会写入；这些文件可以[用 CLI 迁移](../self-hosting.md#from-the-starter-to-the-one-machine-stack)，命令为 `mirabase pull` 和 `mirabase sync`。记忆可以通过 API 列出，但没有接口能将其原样导入，目标部署会从导入的文件中重新提取。较早的版本、通过 `ingest` 添加的文本和对话、成员、Key 和审计事件也不在归档中。完整列表见[开源版与 Mirabase Cloud](../editions.md#moving-data-between-deployments)。自托管时，数据库、原始文件和密钥的[备份](../self-hosting.md#backups)会保留以上全部内容。
+
+<a id="will-an-upgrade-break-my-integration"></a>
+### 升级会破坏我的集成吗？
+
+1.0 之前有可能：次版本可以包含不兼容的变更，每一项都列在[更新日志](../../CHANGELOG.md)的 "Breaking changes" 下。修订版本也曾需要停止引擎来迁移数据库（0.11.4 和 0.11.5）。弃用的接口或字段至少再保留一个次版本；从 1.0 起至少保留 6 个月。请固定版本，每次升级前阅读更新日志中的对应条目并先做备份，因为数据库迁移只能向前。见[版本与兼容性](../versioning.md)。
+
+<a id="can-a-search-a-memory-or-an-answer-be-wrong"></a>
+### 检索、记忆或回答会出错吗？
+
+会。检索可能漏掉某个段落，记忆和回答由你接入的语言模型生成。每一项都可以核对：提取的记忆注明来源版本和原句，检索结果标明文件和版本，回答会引用来源，没有依据时返回 `abstained`。你可以更正或遗忘一条记忆。正式依赖之前，请用自己数据中的问题测试；我们自己的测试方法见[衡量质量](../measuring.md)。
+
 <a id="status"></a>
 ## 现状
 

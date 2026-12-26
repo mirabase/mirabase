@@ -10,12 +10,12 @@ import { formatLimit, limitLabel } from "../limits.ts"
 import { loadSpaces, useSpaces } from "../space-store.ts"
 import { ErrorNote, ErrorState, formatUtcDay, ListFooter, PageHeader, PagePending, Skeleton, StateBlock, useErrorText, useOverflowMark, usePagedList } from "../ui.tsx"
 import { NextLink } from "../modules/kit/AppLink.tsx"
-import { Disclosure } from "../layers/Disclosure.tsx"
 import { limitOf, Meter } from "../modules/usage/Meter.tsx"
+import { plainKeyName } from "../principal-name.ts"
 
 const HISTORY_GROUPS: readonly UsageHistoryGroup[] = ["day", "key", "operation"]
 
-/** 一行有没有任何用量。按 Key、按操作分组时全零的行不显示；按天的每天都显示（全零的那天淡显），日期不跳。 */
+/** 一行有没有任何用量。全零的行不显示。 */
 export function hasUsage(row: UsageHistoryRow): boolean {
   return (row.requests ?? 0) > 0 || row.model_calls > 0 || row.total_tokens > 0 || row.audio_seconds > 0 || row.images > 0 || row.pages > 0
 }
@@ -39,6 +39,9 @@ export function historyTotal(rows: readonly UsageHistoryRow[]): Required<Pick<Us
   return total
 }
 
+/** What an earlier visit of this tab read, by grouping. */
+const historyKey = (group: UsageHistoryGroup) => `usage-history:${group}`
+
 /**
  * 近 30 天的用量：按天、按 API Key、按操作。只给团队的 Owner 和 Admin（接口对普通成员是 403，页面就不放这一块）。
  * 数字是数量，没有金额。图片和文档页合成一列（都是识别的量），分开的数在导出的 CSV 里。音频、图片与页数两列
@@ -49,9 +52,9 @@ function History({ api, onReady }: { readonly api: Api; readonly onReady: () => 
   const scroll = useOverflowMark()
   const errorText = useErrorText()
   const [group, setGroup] = useState<UsageHistoryGroup>("day")
-  const [rows, setRows] = useState<readonly UsageHistoryRow[] | undefined>(undefined)
+  const [rows, setRows] = useState<readonly UsageHistoryRow[] | undefined>(() => keptRead(historyKey("day")))
   const [loading, setLoading] = useState(true)
-  const [keyNames, setKeyNames] = useState<ReadonlyMap<string, string>>(new Map())
+  const [keyNames, setKeyNames] = useState<ReadonlyMap<string, string>>(() => keptRead("usage-keys") ?? new Map())
   const [error, setError] = useState("")
   const [exporting, setExporting] = useState(false)
 
@@ -70,14 +73,18 @@ function History({ api, onReady }: { readonly api: Api; readonly onReady: () => 
       } while (cursor !== undefined)
       return all
     }
-    read().then((all) => { if (current) setRows(all) }, (caught: unknown) => { if (current) { setRows([]); setError(errorText(caught)) } })
+    read().then((all) => { keptWrite(historyKey(group), all); if (current) setRows(all) }, (caught: unknown) => { if (current) { setRows((now) => now ?? []); setError(errorText(caught)) } })
       .finally(() => { if (current) setLoading(false); onReady() })
     return () => { current = false }
   }, [api, group, errorText, onReady])
 
   // Key 的名称只用来把 id 换成认得出的字：读不到就显示 id。
   useEffect(() => {
-    api.listKeys().then((page) => { setKeyNames(new Map(page.data.map((key) => [key.id, key.name]))) }, () => undefined)
+    api.listKeys().then((page) => {
+      const names = new Map(page.data.map((key) => [key.id, key.name]))
+      keptWrite("usage-keys", names)
+      setKeyNames(names)
+    }, () => undefined)
   }, [api])
 
   const exportCsv = () => {
@@ -89,8 +96,9 @@ function History({ api, onReady }: { readonly api: Api; readonly onReady: () => 
   }
 
   const byDay = rows !== undefined && rows.some((row) => row.day !== undefined)
-  // By day: every day of the window, the most recent first; days without usage stay in, muted.
-  const shown = byDay ? [...(rows ?? [])].reverse() : (rows ?? []).filter(hasUsage)
+  const used = (rows ?? []).filter(hasUsage)
+  // By day: the most recent first.
+  const shown = byDay ? used.reverse() : used
   const audio = shown.some((row) => row.audio_seconds > 0)
   const recognised = shown.some((row) => row.images + row.pages > 0)
   const withRequests = shown.some((row) => row.requests !== undefined)
@@ -98,7 +106,7 @@ function History({ api, onReady }: { readonly api: Api; readonly onReady: () => 
     if (row.day !== undefined) return formatUtcDay(row.day, language)
     if (row.operation !== undefined) return lookup(language, `usage.operation.${row.operation}`, row.operation)
     if (row.api_key_id === null || row.api_key_id === undefined) return t("usage.history.noKey")
-    return keyNames.get(row.api_key_id) ?? row.api_key_id
+    return plainKeyName(keyNames.get(row.api_key_id)) ?? row.api_key_id
   }
   const number = (value: number | undefined): string => (value ?? 0).toLocaleString(localeOf(language))
   const total = historyTotal(shown)
@@ -117,14 +125,9 @@ function History({ api, onReady }: { readonly api: Api; readonly onReady: () => 
 
   return (
     <section className="panel stack" aria-labelledby="usage-history">
-      {/* The section's own header: title, "?" and Export; the grouping segments stay alone in the toolbar below. */}
+      {/* The section's own header: title and Export; the grouping segments stay alone in the toolbar below. */}
       <div className="section-head">
         <h2 id="usage-history" className="section-title">{t("usage.history.title")}</h2>
-        <Disclosure help label={t("usage.history.help")} className="help-pop">
-          <p>{t("usage.history.help.requests")}</p>
-          <p>{t("usage.history.help.model")}</p>
-          <p>{t("usage.history.help.days")}</p>
-        </Disclosure>
         <button type="button" className="button button-quiet button-small section-head-end" disabled={exporting} aria-busy={exporting || undefined} onClick={exportCsv}>{t("usage.history.export")}</button>
       </div>
       <div className="row usage-toolbar">
@@ -154,7 +157,7 @@ function History({ api, onReady }: { readonly api: Api; readonly onReady: () => 
             </thead>
             <tbody>
               {shown.map((row) => (
-                <tr key={row.day ?? row.operation ?? row.api_key_id ?? ""} className={hasUsage(row) ? undefined : "row-faded"}>
+                <tr key={row.day ?? row.operation ?? row.api_key_id ?? ""}>
                   <td className="cell-title nowrap" title={row.day}>{label(row)}</td>
                   {cells(row)}
                 </tr>
@@ -205,14 +208,17 @@ export function Usage({ api, manages }: {
 }) {
   const { t, language } = useI18n()
   const errorText = useErrorText()
-  const [totals, setTotals] = useState<readonly UsageFigure[] | undefined>(undefined)
+  const [totals, setTotals] = useState<readonly UsageFigure[] | undefined>(() => keptRead("usage-totals"))
   const load = useCallback(async (cursor?: string) => {
     const page = await api.usage(cursor)
-    if (page.tenant_totals !== undefined) setTotals(page.tenant_totals)
+    if (page.tenant_totals !== undefined) {
+      keptWrite("usage-totals", page.tenant_totals)
+      setTotals(page.tenant_totals)
+    }
     return page
   }, [api])
-  const list = usePagedList(load)
-  const [limits, setLimits] = useState<readonly Limit[] | undefined>(undefined)
+  const list = usePagedList(load, "usage-list")
+  const [limits, setLimits] = useState<readonly Limit[] | undefined>(() => keptRead("usage-limits"))
   // Space names from the shared store (every page). A failed read is shown inside the By Space section with Retry,
   // not at the top of the page.
   const { spaces, error: spacesError } = useSpaces(api)
@@ -223,7 +229,7 @@ export function Usage({ api, manages }: {
   const local = edition.name === "local"
   const Billing = edition.UsageBilling
   const [head, setHead] = useState<UsageHead | undefined>(() => (local ? undefined : keptRead<UsageHead>(HEAD_KEY)))
-  const [headKnown, setHeadKnown] = useState(local)
+  const [headKnown, setHeadKnown] = useState(local || head !== undefined)
   useEffect(() => {
     // A self-hosted engine has neither milestones nor a balance: nothing to ask, and no plan to write.
     if (local) return
@@ -243,13 +249,13 @@ export function Usage({ api, manages }: {
   }, [api, local])
 
   useEffect(() => {
-    api.limits().then((page) => { setLimits(page.data) }, (caught: unknown) => { setLimits([]); setError(errorText(caught)) })
+    api.limits().then((page) => { keptWrite("usage-limits", page.data); setLimits(page.data) }, (caught: unknown) => { setLimits((now) => now ?? []); setError(errorText(caught)) })
   }, [api, errorText])
 
   // 一次画出整页：各段的第一次读取都落定之前只有一块占位，之后一起出现。
   // 计费段在没开计费的部署上读到 404 就不画；它和历史段先在隐藏的容器里读，所以不会先出现再消失。
   const [tokensReady, setTokensReady] = useState(false)
-  const [historyReady, setHistoryReady] = useState(false)
+  const [historyReady, setHistoryReady] = useState(() => keptRead(historyKey("day")) !== undefined)
   const onTokensReady = useCallback(() => { setTokensReady(true) }, [])
   const onHistoryReady = useCallback(() => { setHistoryReady(true) }, [])
   const ready = !list.loading && limits !== undefined && spacesSettled && headKnown && (!manages || ((tokensReady || Billing === undefined) && historyReady))
@@ -291,7 +297,7 @@ export function Usage({ api, manages }: {
             {totals === undefined
               ? !list.loading && <p className="muted">{t("usage.totalsHidden")}</p>
               : totals.length === 0
-                ? <StateBlock title={t("empty.usage.title")}>{t("empty.usage.body")}</StateBlock>
+                ? <StateBlock title={t("empty.usage.title")} />
                 : totals.map((figure) => <Meter key={figure.metric} figure={figure} />)}
           </section>
         )}

@@ -7,8 +7,8 @@
  *   node dist/ops/reconcile-projection-cli.js --tenant <id>…   these tenants, no lease
  *   node dist/ops/reconcile-projection-cli.js --all            every ledgered tenant (recovery and full rebuild)
  *
- * Configuration comes from the process environment, exactly as the engine reads it (database, vector index,
- * `MIRABASE_SEARCH_PROJECTION_STORE=qdrant`); nothing is defaulted. It only schedules repair jobs: workers must run for
+ * Configuration comes from the process environment, exactly as the engine reads it, and only the part it uses: the
+ * database, the vector index and `MIRABASE_SEARCH_PROJECTION_STORE=qdrant`; nothing is defaulted. It only schedules repair jobs: workers must run for
  * the index to fill. Output is tenant ids and counts, never content. Exit 1 when any tenant failed.
  *
  * This file is the open build's command and works on a database of the open edition (the default). The hosted service
@@ -16,19 +16,16 @@
  * `runReconcileProjectionCli`; run on the wrong edition, opening the database fails (`MIGRATION_LEDGER_MISMATCH`).
  */
 
-import { mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
 import { assertSafeTenant } from "@mirabase/database"
 
-import { resolveStorageLayout } from "../bootstrap/runtime-boundary.js"
-import { createEngine, withEngineTenant } from "../engine.js"
+import { createProjectionScope, withProjectionTenant } from "../engine.js"
 import { safeErrorText } from "../observability/redaction.js"
 import { reconcileAllTenants } from "../search-projection/reconcile-all.js"
 import { resolveProjectionReconcileConfig, runProjectionReconcileSweep } from "../search-projection/reconcile-schedule.js"
 import { reconcileSearchProjection } from "../search-projection/service.js"
+import { openOperatorDb, operatorTenant } from "./operator-context.js"
 
 export type ReconcileCommand =
   | { readonly mode: "sweep" }
@@ -59,46 +56,40 @@ export function parseReconcileArgs(argv: readonly string[]): ReconcileCommand {
 /** Runs the command with `argv` (the arguments after the script). Resolves to the exit code. */
 export async function runReconcileProjectionCli(argv: readonly string[]): Promise<number> {
   const command = parseReconcileArgs(argv)
-  // The engine wants an L0 directory at construction; reconcile reads none of it.
-  const scratch = mkdtempSync(join(tmpdir(), "mirabase-reconcile-"))
+  const db = await openOperatorDb(process.env)
   try {
-    const storage = resolveStorageLayout(process.env, scratch)
-    const engine = await createEngine({ l0Dir: storage.l0, env: process.env })
-    try {
-      if (engine.searchIndex === undefined) {
-        throw new Error("no external search index is configured (MIRABASE_SEARCH_PROJECTION_STORE is not qdrant)")
-      }
-      if (command.mode === "sweep") {
-        const intervalMs = resolveProjectionReconcileConfig(process.env)?.intervalMs ?? 60 * 60 * 1000
-        console.log(JSON.stringify(await runProjectionReconcileSweep(engine, { intervalMs })))
-        return 0
-      }
-      if (command.mode === "tenants") {
-        let failures = 0
-        for (const tenant of command.tenants) {
-          try {
-            console.log(JSON.stringify({ tenant, ...await reconcileSearchProjection(withEngineTenant(engine, tenant)) }))
-          } catch (error) {
-            failures += 1
-            console.log(JSON.stringify({ tenant, error: safeErrorText(error) }))
-          }
-        }
-        return failures === 0 ? 0 : 1
-      }
-      const summary = await reconcileAllTenants(engine, {
-        onTenant: (outcome) => {
-          console.log(JSON.stringify("error" in outcome
-            ? { tenant: outcome.tenant, error: safeErrorText(outcome.error) }
-            : { tenant: outcome.tenant, ...outcome.report }))
-        },
-      })
-      console.log(JSON.stringify({ summary: { ...summary, failed: summary.failed.length, failed_tenants: summary.failed } }))
-      return summary.failed.length === 0 ? 0 : 1
-    } finally {
-      await engine.db.close()
+    const scope = createProjectionScope(process.env, db, operatorTenant(process.env))
+    if (scope.searchIndex === undefined) {
+      throw new Error("no external search index is configured (MIRABASE_SEARCH_PROJECTION_STORE is not qdrant)")
     }
+    if (command.mode === "sweep") {
+      const intervalMs = resolveProjectionReconcileConfig(process.env)?.intervalMs ?? 60 * 60 * 1000
+      console.log(JSON.stringify(await runProjectionReconcileSweep(scope, { intervalMs })))
+      return 0
+    }
+    if (command.mode === "tenants") {
+      let failures = 0
+      for (const tenant of command.tenants) {
+        try {
+          console.log(JSON.stringify({ tenant, ...await reconcileSearchProjection(withProjectionTenant(scope, tenant)) }))
+        } catch (error) {
+          failures += 1
+          console.log(JSON.stringify({ tenant, error: safeErrorText(error) }))
+        }
+      }
+      return failures === 0 ? 0 : 1
+    }
+    const summary = await reconcileAllTenants(scope, {
+      onTenant: (outcome) => {
+        console.log(JSON.stringify("error" in outcome
+          ? { tenant: outcome.tenant, error: safeErrorText(outcome.error) }
+          : { tenant: outcome.tenant, ...outcome.report }))
+      },
+    })
+    console.log(JSON.stringify({ summary: { ...summary, failed: summary.failed.length, failed_tenants: summary.failed } }))
+    return summary.failed.length === 0 ? 0 : 1
   } finally {
-    rmSync(scratch, { recursive: true, force: true })
+    await db.close()
   }
 }
 

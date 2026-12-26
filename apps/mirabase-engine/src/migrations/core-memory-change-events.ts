@@ -1,6 +1,6 @@
 /**
  * Core migration `memory-change-events` (`MEMORY_CHANGE_EVENTS_VERSION`): the change feed and webhooks learn the four
- * memory events (`change-feed/feed.ts`, `MEMORY_OPS`), written only with `MIRABASE_DEVELOPER_MEMORY_EVENTS=on`.
+ * memory events (`change-feed/feed.ts`, `MEMORY_OPS`), written unless `MIRABASE_DEVELOPER_MEMORY_EVENTS` is off.
  *
  * - `space_change_events_op_ck` accepts `memory_created`, `memory_updated`, `memory_confirmed` and `memory_forgotten`.
  *   Their facts (the memory's id and kind, never its text) go in the existing `detail` column, as for processing events.

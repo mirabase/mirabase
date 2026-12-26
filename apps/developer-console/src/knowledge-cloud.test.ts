@@ -189,7 +189,7 @@ test("label: what does not fit is cut with an ellipsis, and a very small blob ha
 
 test("label: neutral names and Chinese names are fitted like any other; wide characters break anywhere", () => {
   const neutral = fitLabel("Topic · interviews", "4 files", 62)
-  assert.equal(neutral.lines.join(" "), "TOPIC · INTERVIEWS")
+  assert.equal(neutral.lines.join(" "), "TOPIC INTERVIEWS")
   const chinese = fitLabel("上线计划与值班安排、回滚预案和灰度发布节奏", "64 个文件", 90)
   assert.equal(chinese.mode, "full")
   assert.equal(chinese.lines.join(""), "上线计划与值班安排、回滚预案和灰度发布节奏")
@@ -205,6 +205,8 @@ test("label: every row stays inside the blob, whatever the name and the size", (
     "Internationalization-and-localization-pipeline-migration", "上线计划与值班安排、回滚预案和灰度发布节奏", "定价 and refunds 2026",
   ]
   for (const name of names) {
+    // An older engine names a topic "Topic · x": the dot is not drawn.
+    const drawn = name.replace("·", "").toLocaleUpperCase("en-US").replace(/\s/gu, "")
     for (let inner = 10; inner <= 180; inner += 3) {
       const label = fitLabel(name, "1,204 files", inner)
       if (label.mode === "none") {
@@ -213,7 +215,7 @@ test("label: every row stays inside the blob, whatever the name and the size", (
       }
       assertInside(label, "1,204 files", inner)
       assert.ok(label.fontSize >= LABEL_MIN_FONT && label.fontSize <= LABEL_MAX_FONT && label.lines.length <= 3)
-      if (label.mode === "full") assert.equal(label.lines.join("").replace(/\s/gu, ""), name.toLocaleUpperCase("en-US").replace(/\s/gu, ""))
+      if (label.mode === "full") assert.equal(label.lines.join("").replace(/\s/gu, ""), drawn)
       // The plate holds every row, and its corners stay within a cell of the cloud's inscribed circle.
       const box = labelBox(label, "1,204 files")!
       assert.ok(box.x0 === -box.x1 && box.y0 < 0 && box.y1 > 0)
@@ -318,7 +320,7 @@ test("beside: a small island's name goes under it, or over it, right or left of 
   const placed = placeBeside({ cx: 30, cy: 380, reach: 12 }, 50, 24, [], [], canvas)!
   assert.ok(placed.x0 >= 4 && placed.y1 <= 396)
   assert.equal(shortName("Hiring plan"), "HIRING PLAN")
-  assert.equal(shortName("  Topic ·   interviews "), "TOPIC · INTERVIEWS")
+  assert.equal(shortName("  Topic ·   interviews "), "TOPIC INTERVIEWS")
   assert.equal([...shortName("Quarterly business review preparation and follow-ups")].length, 22)
   assert.ok(shortName("Quarterly business review preparation and follow-ups").endsWith("…"))
 })

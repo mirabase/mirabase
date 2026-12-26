@@ -54,6 +54,97 @@ describe("factCoversPassage", () => {
     expect(factCoversPassage({ ...quickstart, passage: "Launch\nTina owns the checklist.\n" })).toBe(true)
   })
 
+  describe("a quote that only names the document", () => {
+    const contract = "- 合同编号：HY-2025-011\n- 甲方：华远机械有限公司\n- 合同总价：86 万欧元\n"
+    const number = { projected: false, label: "", passage: contract, quoted: "- 合同编号：HY-2025-011" }
+    test("does not replace the passage that has the amount under another word", () => {
+      expect(factCoversPassage({ ...number, task: "HY-2025-011合同金额是多少？" })).toBe(false)
+      expect(factCoversPassage({ ...number, task: "HY-2025-011合同金额是多少？", label: "/合同/华远采购合同.md" })).toBe(false)
+      expect(factCoversPassage({ ...number, task: "HY-2025-011合同金额是多少？", projected: true })).toBe(false)
+    })
+    test("nor in English, nor when the question asks for no value a pattern knows", () => {
+      expect(factCoversPassage({ projected: false, label: "", task: "What is the amount of contract HY-2025-011?",
+        passage: "Contract No.: HY-2025-011\nThe total is EUR 860,000.", quoted: "Contract No.: HY-2025-011" })).toBe(false)
+      expect(factCoversPassage({ projected: false, label: "", task: "Who is the supplier in contract HY-2025-011?",
+        passage: "Contract No.: HY-2025-011\nSeller: Acme Robotics GmbH", quoted: "Contract No.: HY-2025-011" })).toBe(false)
+    })
+    test.each([
+      ["a full stop after the number", "合同编号：HY-2025-011。"],
+      ["a semicolon after the number", "合同编号：HY-2025-011；"],
+      ["a bold name", "- **合同编号：** HY-2025-011"],
+      ["a bold name with the colon outside", "**合同编号**：HY-2025-011"],
+      ["a row of a two-column table", "| 合同编号 | HY-2025-011 |"],
+      ["a number in code marks", "合同编号：`HY-2025-011`"],
+    ])("nor with %s", (_name, quoted) => {
+      // "Supplier" has no pattern of its own, so only the rule about the field can keep the passage.
+      const passage = `${quoted}\n卖方是德玛机床。`
+      expect(factCoversPassage({ projected: false, label: "", task: "合同编号HY-2025-011的供应商是谁？", passage, quoted })).toBe(false)
+    })
+    test("still replaces the passage when the number is what the question asks for", () => {
+      expect(factCoversPassage({ ...number, task: "五轴加工中心采购合同的编号是多少？" })).toBe(true)
+    })
+  })
+
+  describe("a quote without the amount, date or term the question asks for", () => {
+    const covers = (task: string, passage: string, quoted: string) => factCoversPassage({ projected: false, label: "", task, passage, quoted })
+    test.each([
+      ["HY-2025-011 德玛机床合同金额是多少？", "合同 HY-2025-011 由华远与德玛机床签订。\n总价为 86 万欧元。", "合同 HY-2025-011 由华远与德玛机床签订。"],
+      ["德玛机床的合同金额是多少？", "卖方：德玛机床\n合同总价：860,000", "卖方：德玛机床"],
+      ["What is the contract amount for Acme Robotics?", "Seller: Acme Robotics GmbH\nThe price is EUR 860,000.", "Seller: Acme Robotics GmbH"],
+      ["When does the lease with Acme Robotics start?", "Tenant: Acme Robotics GmbH\nIn effect from 1 March 2026.", "Tenant: Acme Robotics GmbH"],
+      ["德玛机床是什么时候交货的？", "供应商是德玛机床。\n设备于2025年3月1日到厂。", "供应商是德玛机床。"],
+      ["合同HY-2025-011的质保期多长？", "合同 HY-2025-011，设备为五轴机床。\n保修24个月。", "合同 HY-2025-011，设备为五轴机床。"],
+      ["How long is the warranty for the Acme arm?", "The Acme arm ships assembled.\nDefects are repaired free for two years.", "The Acme arm ships assembled."],
+      ["德玛机床的付款期限是？", "德玛机床开具发票。\n收到发票后30个工作日内支付。", "德玛机床开具发票。"],
+    ])("keeps the passage: %s", (task, passage, quoted) => {
+      expect(covers(task, passage, quoted)).toBe(false)
+    })
+    test.each([
+      ["a number that looks like a date in the quote", "HY-2025-11 是什么时候签订的？", "HY-2025-11 由德玛机床供货。\n双方于 2025年3月1日 签字。", "HY-2025-11 由德玛机床供货。"],
+      ["a version that looks like a date", "When was release 2025.11.3-rc given to Acme?", "Acme got release 2025.11.3-rc.\nHanded over on 1 March 2026.", "Acme got release 2025.11.3-rc."],
+      ["a date with the month first", "When does the lease with Acme start?", "The tenant of the lease is Acme.\nIn effect from 03/14/2026.", "The tenant of the lease is Acme."],
+      ["a date with the day first", "When does the lease with Acme start?", "The tenant of the lease is Acme.\nIn effect from 14.03.2026.", "The tenant of the lease is Acme."],
+      ["a sum in words of size", "How much is the Acme order?", "The Acme order is for two robots.\nIt comes to 1.2 million dollars.", "The Acme order is for two robots."],
+      ["another currency before the sum", "How much is the Acme order?", "The Acme order is for two robots.\nIt comes to CHF 860,000.", "The Acme order is for two robots."],
+      ["another currency after the sum", "德玛机床的订单多少钱？", "德玛机床的订单含两台设备。\n合计 860,000 瑞士法郎。", "德玛机床的订单含两台设备。"],
+      ["a currency sign", "How much is the Acme order?", "The Acme order is for two robots.\nIt comes to ₩860,000.", "The Acme order is for two robots."],
+    ])("%s", (_name, task, passage, quoted) => {
+      expect(covers(task, passage, quoted)).toBe(false)
+    })
+    test.each(["2026-03-01T10:00:00Z", "2026/3/1-2027/3/1", "2026-03-01-2027-03-01", "03/14/2026", "14.03.2026.", "2026年3月1日", "1 March 2026"])("%s in the quote is the date asked for", (date) => {
+      expect(covers("When does the Acme lease start?", `The Acme lease runs from ${date}\nWritten on 2025-01-05.`, `The Acme lease runs from ${date}`)).toBe(true)
+    })
+    test("a calendar date is not a length of time", () => {
+      expect(covers("德玛机床的质保期多长？", "德玛机床于2025年3月1日验收。\n保修24个月。", "德玛机床于2025年3月1日验收。")).toBe(false)
+    })
+    test("a quote that states the asked value still replaces the passage", () => {
+      expect(covers("HY-2025-011合同金额是多少？", "合同编号：HY-2025-011\nHY-2025-011 合同金额为 86 万欧元。\n甲方：华远。", "HY-2025-011 合同金额为 86 万欧元。")).toBe(true)
+      expect(covers("When is the Orion launch?", "The Orion launch is on March 14.\nTina owns the checklist.", "The Orion launch is on March 14.")).toBe(true)
+      expect(covers("德玛机床保修多久？", "德玛机床保修24个月。\n运输由卖方负责。", "德玛机床保修24个月。")).toBe(true)
+    })
+    test("a passage without such a value is replaced as before", () => {
+      expect(covers("When does the Orion launch start?", "The Orion launch is not scheduled.\nTina owns the checklist.", "The Orion launch is not scheduled.")).toBe(true)
+    })
+    test("a row of a table with several columns is a record of its own: a date of the document is not its date", () => {
+      const table = "Effective date: 2026-03-01\n\n| Supplier | Agreement | Owner |\n|---|---|---|\n| Acme Robotics | Service agreement | Lin |\n| Orion | Lease | Tina |"
+      expect(covers("When does the Acme Robotics service agreement expire?", table, "| Acme Robotics | Service agreement | Lin |")).toBe(true)
+    })
+    test("a row that states no question term, and a row of a two-column list of fields, keep the passage", () => {
+      const table = "Effective date: 2026-03-01\n\n| Supplier | Agreement | Owner |\n|---|---|---|\n| Orion | Lease | Tina |"
+      expect(covers("When was it signed?", table, "| Orion | Lease | Tina |")).toBe(false)
+      expect(covers("When does the lease with Acme Robotics start?", "| Tenant | Acme Robotics |\n|---|---|\n| In effect from | 1 March 2026 |", "| Tenant | Acme Robotics |")).toBe(false)
+    })
+    test("\"when\" as a condition asks for no date", () => {
+      expect(covers("What should the relay do when the cache fails?", "The relay serves stale entries if the cache fails.\nWritten on 2026-03-01.", "The relay serves stale entries if the cache fails.")).toBe(true)
+    })
+    // Known limits: the kind of value is compared, not which value it is, and a person's name has no pattern. A change
+    // that fixes one of these should change its expectation on purpose.
+    test("known limits: a wrong value of the right kind, and who-questions, still replace the passage", () => {
+      expect(covers("德玛机床合同金额是多少？", "德玛机床合同定金为 8 万欧元。\n总价 86 万欧元。", "德玛机床合同定金为 8 万欧元。")).toBe(true)
+      expect(covers("Who approved the Orion purchase?", "The Orion purchase was urgent.\nSigned off: Lin.", "The Orion purchase was urgent.")).toBe(true)
+    })
+  })
+
   test("terms in headings and in the path are context, not content", () => {
     expect(factCoversPassage({ ...base, task: "orion launch date", label: "/orion/plan.md\nplan.md", passage: "# Orion launch\nThe launch date is 2026-12-01.", quoted: "The launch date is 2026-12-01." })).toBe(true)
   })

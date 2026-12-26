@@ -4,12 +4,14 @@
 // and files, and a page to try retrieval. Both run under the same rules.
 //
 // The server holds the user's API key in memory and forwards /api/mirabase/v2/* to the engine with it, so whoever can
-// make it answer owns the user's library. Three things keep that to the dashboard's own page:
+// make it answer owns the user's library. Four things keep that to the dashboard's own page:
 //
 //   - It only answers requests whose Host is a loopback name with the listening port. A page on another site whose
 //     name was pointed at 127.0.0.1 (DNS rebinding) still sends its own name as Host and is refused.
+//   - A page is served only to the browser that opened the link the process printed (open.go). The link works once and
+//     is exchanged for a cookie; another program or another user of this machine reaches the port, but has neither.
 //   - Every /api/ request carries a token made when the process starts. The token is written into the page the server
-//     serves at /; a page from another origin cannot read that page, so it cannot learn the token, and a cross-site form
+//     serves; a page from another origin cannot read that page, so it cannot learn the token, and a cross-site form
 //     cannot set the header at all. Origin and Sec-Fetch-Site are checked as well.
 //   - The page runs under a Content-Security-Policy without inline script, and builds everything it shows from the
 //     library (file names, Space names, search hits) as text nodes, so stored text cannot run as script here.
@@ -91,9 +93,12 @@ type Server struct {
 	version string
 	env     connect.Env
 	port    string
-	token   string
-	index   []byte
-	mux     *http.ServeMux
+	// listenAddr is the host:port of the link that is printed.
+	listenAddr string
+	token      string
+	opener     *opener
+	index      []byte
+	mux        *http.ServeMux
 	// console is the console bundle, nil when the classic dashboard is served; consolePage is its index.html as built.
 	console     fs.FS
 	consolePage []byte
@@ -181,6 +186,10 @@ func NewServer(opts Options) (*Server, error) {
 		return nil, fmt.Errorf("make the dashboard token: %w", err)
 	}
 	token := hex.EncodeToString(raw)
+	open, err := newOpener(port)
+	if err != nil {
+		return nil, err
+	}
 	page, err := embeddedAssets.ReadFile("assets/index.html")
 	if err != nil {
 		return nil, err
@@ -210,8 +219,10 @@ func NewServer(opts Options) (*Server, error) {
 		version:     ver,
 		env:         env,
 		port:        port,
+		listenAddr:  opts.ListenAddr,
 		token:       token,
 		index:       []byte(strings.Replace(string(page), tokenPlaceholder, token, 1)),
+		opener:      open,
 		mux:         http.NewServeMux(),
 	}
 	s.routes()
@@ -315,12 +326,16 @@ func plainPath(u *url.URL) bool {
 }
 
 func (s *Server) routes() {
+	s.mux.HandleFunc(openPrefix, s.handleOpen)
 	if s.console != nil {
 		s.mux.HandleFunc("/", s.handleConsole)
 	} else {
 		s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/" {
 				writeJSONError(w, http.StatusNotFound, "not found")
+				return
+			}
+			if !s.mayReadPage(w, r) {
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")

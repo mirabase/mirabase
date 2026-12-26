@@ -26,6 +26,9 @@ const (
 	backoffBase          = 500 * time.Millisecond
 	backoffCap           = 8 * time.Second
 	maxErrorBody         = 1 << 20
+	// slowLink is 0.5 Mbit/s in bytes per second: without a timeout of the caller's, a request that sends file bytes gets
+	// the time they take at this speed.
+	slowLink = 62_500
 )
 
 // operation describes one API operation, as the specification declares it.
@@ -116,6 +119,7 @@ type transport struct {
 	baseURL       string
 	http          *http.Client
 	timeout       time.Duration
+	timeoutSet    bool // by WithTimeout
 	maxRetries    int
 	maxRetryAfter time.Duration
 	userAgent     string
@@ -282,11 +286,13 @@ func shouldRetry(e *Error, repeatable bool) bool {
 	return e.Status == 0 || e.Status >= 500 || e.Retryable != nil && *e.Retryable
 }
 
-// limits is the per-attempt timeout and the number of retries of one call.
-func (t *transport) limits(cfg requestConfig) (timeout time.Duration, maxRetries int) {
+// limits is the per-attempt timeout and the number of retries of one call that sends fileBytes bytes of a file.
+func (t *transport) limits(cfg requestConfig, fileBytes int) (timeout time.Duration, maxRetries int) {
 	timeout, maxRetries = t.timeout, t.maxRetries
 	if cfg.timeout > 0 {
 		timeout = cfg.timeout
+	} else if !t.timeoutSet {
+		timeout = max(timeout, time.Duration(fileBytes)*time.Second/slowLink)
 	}
 	if cfg.maxRetries != nil {
 		maxRetries = *cfg.maxRetries
@@ -344,7 +350,11 @@ func (t *transport) do(ctx context.Context, r *request, opts []RequestOption, st
 		header.Set("Idempotency-Key", key)
 	}
 	repeatable := r.op.method == http.MethodGet || r.op.method == http.MethodHead || r.op.idempotencyKey || r.repeatable
-	timeout, maxRetries := t.limits(cfg)
+	fileBytes := 0
+	if r.op == opFilesWrite {
+		fileBytes = len(r.body)
+	}
+	timeout, maxRetries := t.limits(cfg, fileBytes)
 	for count := 0; ; count++ {
 		res, err := t.attempt(ctx, r, target, header, timeout, stream)
 		if err == nil {

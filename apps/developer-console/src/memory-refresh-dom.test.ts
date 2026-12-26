@@ -49,7 +49,7 @@ test("rejecting an old memory with 150 rejected ones loaded counts 151: the list
   await kit.until("the count", () => kit.count(host) === "151 rejected")
   // Two pages were held, so two are read: the start and the page after it.
   assert.deepEqual(reads(calls, "rejected").slice(before).map((query) => query.get("cursor")), [null, "100"])
-  assert.equal(foot(host).querySelector("button"), null, "read to its end")
+  assert.equal(foot(host), null, "read to its end")
 })
 
 test("a reading again drops a Load more that was on its way: no page is skipped, and the list can be read on", async () => {

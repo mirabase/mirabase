@@ -12,7 +12,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 
 import { ApiError, createApi, type Api, type Session } from "../api.ts"
-import { sentenceGap, useI18n } from "../i18n.ts"
+import { joinParts, sentenceGap, useI18n } from "../i18n.ts"
 import type { AgentSourcesInput, AgentSourcesRead, ConnectPanelProps } from "../pages/agents/contract.ts"
 import { AuthFrame, BootShell, errorText, Skeleton, StateBlock, usePageTitle } from "../ui.tsx"
 import { issueLocalAgentKey, localFetch, localPage, localRequest, localRole, type LocalAgentHost, type LocalStatus } from "./local-transport.ts"
@@ -122,7 +122,7 @@ function Page({ api, route, session, navigate }: EditionPageProps) {
  * `/api/status`. A read that fails leaves its half out; nothing is drawn when neither answers.
  */
 function LocalVersions() {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const [engine, setEngine] = useState<string | undefined>(undefined)
   const [cli, setCli] = useState<string | undefined>(undefined)
   useEffect(() => {
@@ -139,7 +139,7 @@ function LocalVersions() {
     ...(cli === undefined || cli === "" ? [] : [t("nav.version.cli", { v: cli })]),
   ]
   if (parts.length === 0) return null
-  const line = parts.join(" · ")
+  const line = joinParts(parts, language)
   return <p className="account-email" title={line}>{line}</p>
 }
 
@@ -153,7 +153,6 @@ export const edition: Edition = {
   Console,
   usePageFilter,
   navLabels: { "/team": "nav.members" },
-  purposes: { "/team": "page.members.purpose" },
   limited: { title: "route.limited.keyTitle", body: "route.limited.keyBody" },
   Page,
   issueAgentKey: issueLocalAgentKey,

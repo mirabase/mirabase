@@ -26,8 +26,8 @@ import (
 // Options configures the fake server.
 type Options struct {
 	Key string
-	// MinimalMain makes nodes read through to main carry only the base DevTreeNode fields, to exercise the client's
-	// HEAD fallback.
+	// MinimalMain makes nodes read through to main carry only the base DevTreeNode fields, and main's own listing no
+	// sha256 and mode, as the real server does, to exercise what the client does without them.
 	MinimalMain bool
 }
 
@@ -64,7 +64,7 @@ type checkpoint struct {
 type branch struct {
 	id, name, parent, state string
 	baseSeq, resetSeq       int64
-	expires, updated        time.Time
+	expires, updated, made  time.Time
 	nodes                   map[string]*bnode
 	cps                     []*checkpoint
 	objects                 map[string]bool
@@ -95,6 +95,7 @@ type upload struct {
 	done                                          bool
 	etag                                          string
 	resp                                          any
+	key                                           string
 }
 
 type idemRec struct {
@@ -287,7 +288,7 @@ func (s *Server) emitLocked(sp *space, branchID, op, entry, path, ver string) {
 
 func unq(e string) string { return strings.Trim(e, `"`) }
 
-// branchOf resolves the branch named by ?branch=. Writes require an active branch.
+// branchOf resolves the branch given by ?branch=, by id, or by name while it is active. Writes require an active branch.
 func (s *Server) branchOf(w http.ResponseWriter, sp *space, id string, write bool) (*branch, bool) {
 	if id == "" {
 		return nil, true
@@ -295,7 +296,7 @@ func (s *Server) branchOf(w http.ResponseWriter, sp *space, id string, write boo
 	b := sp.branches[id]
 	if b == nil {
 		for _, c := range sp.branches {
-			if c.name == id {
+			if c.name == id && c.state == "active" {
 				b = c
 			}
 		}
@@ -942,7 +943,8 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
 		if v.entry != "" {
 			m["entry_id"] = v.entry
 		}
-		if v.fromMain && s.opt.MinimalMain {
+		minimal := v.fromMain && s.opt.MinimalMain
+		if minimal && b != nil {
 			return m
 		}
 		m["size_bytes"] = v.size
@@ -952,9 +954,12 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
 			m["version_id"] = v.version
 			m["modified_at"] = v.updated.Format(time.RFC3339Nano)
 		}
+		m["media_type"] = v.media
+		if minimal {
+			return m
+		}
 		m["sha256"] = v.sha
 		m["mode"] = v.mode
-		m["media_type"] = v.media
 		if v.kind == "symlink" {
 			m["link_target"] = v.target
 		}

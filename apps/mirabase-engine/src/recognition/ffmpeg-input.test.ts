@@ -10,6 +10,7 @@ import { skipWithoutMediaTools } from "../testing/optional-test-tools.js"
 import { splitAudioChunks } from "./audio-chunks.js"
 import { normalizeImageForOcr, sourceImagePixels, tileGridLayout, type ToolRunner } from "./dashscope-media.js"
 import { IMAGE_INPUT_RESTRICTIONS, MEDIA_INPUT_RESTRICTIONS } from "./ffmpeg-input.js"
+import { asr as openAiAsr } from "./openai-cli.js"
 
 const directories: string[] = []
 afterEach(async () => {
@@ -86,6 +87,10 @@ test("a playlist is refused whatever it is called, and real recordings still mea
   await expect(probeMediaDurationMs(playlist)).resolves.toBeUndefined()
   await expect(measureMediaDurationMs(playlist)).resolves.toBeUndefined()
   await expect(splitAudioChunks(playlist, directory)).rejects.toThrow(/ffmpeg failed/)
+  const endpoint = { LLM_BASE_URL: "http://127.0.0.1:9/v1" }
+  await expect(openAiAsr(playlist, endpoint)).rejects.toMatchObject({
+    message: "ffprobe failed", cause: { stderr: expect.stringContaining("Format not on whitelist") as unknown },
+  })
 
   await expect(probeMediaDurationMs(recording)).resolves.toBe(1000)
   await expect(measureMediaDurationMs(recording)).resolves.toBe(1000)

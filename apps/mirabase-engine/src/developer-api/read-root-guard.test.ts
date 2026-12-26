@@ -261,6 +261,7 @@ const EXEMPT: Readonly<Record<string, string>> = {
   "GET /v2/retrieval/traces/:trace_id": "检索轨迹只给 tenant_admin（与审计同一个读者），收窄的 Key 一律 403",
   "GET /v2/api-keys": "凭据治理，不在 Space 里",
   "GET /v2/api-keys/:key_id": "凭据治理，不在 Space 里",
+  "GET /v2/management-keys": "credential governance, not in a Space; the account's Owner only",
   "GET /v2/principals": "身份治理，不在 Space 里",
   "GET /v2/principals/:principal_id": "身份治理，不在 Space 里",
   "GET /v2/openapi.yaml": "规格，不要凭据",

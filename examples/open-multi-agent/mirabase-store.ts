@@ -9,9 +9,9 @@ import type { Mirabase, MirabaseError } from "@mirabase/sdk/developer";
 import type { MemoryEntry, MemoryStore } from "@open-multi-agent/core";
 
 /**
- * Mirabase indexes text files for search, and when that fails for good, a replaced file falls back to the last version
- * that worked. An entry must not: a write that succeeded has to stay. The API has no switch for this, but a web archive
- * (`.mht`) with no page in it is stored and has nothing to index.
+ * Mirabase indexes text files for search. In releases up to 0.11.x a replaced file whose indexing failed for good went
+ * back to the last version that worked. An entry must not: a write that succeeded has to stay. A web archive (`.mht`)
+ * with no page in it is stored and has nothing to index, so its writes stay on those releases too.
  */
 const SUFFIX = ".mht";
 /**

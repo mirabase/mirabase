@@ -2,10 +2,12 @@
  * What the Activity page works out from the request log and the audit log. Pure: no component, no edition, no clock of
  * its own (`now` is passed in), so every rule here has a test without a DOM.
  */
+import type { Language } from "../../i18n.ts"
 import { COMMON_ROUTES, isErrorCode, statusTone } from "../../observe/logs-model.ts"
 import type { AuditEvent, RequestLog, RequestLogFilters, RetrievalTrace } from "../../observe/types.ts"
 import type { OpenKind } from "../../x/open.ts"
 import type { AgentSource } from "../agents/contract.ts"
+import { operationText } from "../agents/agents-view.ts"
 import { rowOfKey } from "../agents/sources.ts"
 import { logReads, type ActivityFilters, type AgentRef } from "./address.ts"
 
@@ -59,7 +61,7 @@ const isRetrieval = (route: string): boolean => (RETRIEVAL_ROUTES as readonly st
 /** Whether the list adds the searches, contexts and answers sent from the console: not when a source or an agent is asked for. */
 const addsConsole = (filters: ActivityFilters): boolean => filters.source === undefined && filters.agent === undefined
 
-/** The extra reads for `You · Console`: one per route, because the log takes one route at a time. */
+/** The extra reads for `You, Console`: one per route, because the log takes one route at a time. */
 export function consoleReads(filters: ActivityFilters, now: number = Date.now()): readonly RequestLogFilters[] {
   if (!addsConsole(filters)) return []
   const routes = filters.operation === undefined ? RETRIEVAL_ROUTES : RETRIEVAL_ROUTES.filter((route) => route === filters.operation)
@@ -74,9 +76,12 @@ const PAGE_ROUTES: ReadonlySet<string> = new Set([
   "GET /v2/request-logs", "GET /v2/request-logs/:log_id", "GET /v2/retrieval/traces/:trace_id", "GET /v2/audit/events", "GET /v2/queue",
 ])
 
+/** The console waiting for changes (`live.ts`): every half a minute while it is open. An agent may do the same, with its own client. */
+const isOwnWait = (log: RequestLog): boolean => log.route === "GET /v2/spaces/:space_id/changes" && (log.client === "cli" || log.client === "console")
+
 /** Left out of the list, and counted: a read of this page by the person's own key, unless the filters ask for it. */
 export function isOwnPageRead(log: RequestLog, self: string, filters: ActivityFilters): boolean {
-  return addsConsole(filters) && filters.operation === undefined && log.principal_id === self && PAGE_ROUTES.has(log.route)
+  return addsConsole(filters) && filters.operation === undefined && log.principal_id === self && (PAGE_ROUTES.has(log.route) || isOwnWait(log))
 }
 
 // ---- Live ----
@@ -122,19 +127,10 @@ export function inFilters(log: RequestLog, filters: ActivityFilters, keyIds: rea
 
 // ---- A row's words ----
 
-const OPERATIONS: ReadonlyMap<string, string> = new Map([
-  ["POST /v2/retrieval/search", "retrieval.search"], ["POST /v2/retrieval/context", "retrieval.context"], ["POST /v2/retrieval/answer", "retrieval.answer"],
-  ["GET /v2/spaces/:space_id/files", "files.read"], ["PUT /v2/spaces/:space_id/files", "files.write"], ["POST /v2/spaces/:space_id/ingest", "files.ingest"],
-  ["GET /v2/entries", "entries.list"], ["GET /v2/memories", "memories.list"], ["POST /mcp", "mcp"],
-])
-
-/** The short name of an operation; a route without one is written as the log has it, without the version. */
-export const operationName = (route: string): string => OPERATIONS.get(route) ?? route.replace(" /v2/", " /")
-
 /** The operations to choose from: the common ones, those of the loaded rows and the one in force, by name. */
-export function operationChoices(seen: readonly RequestLog[], current: string | undefined): readonly string[] {
+export function operationChoices(seen: readonly RequestLog[], current: string | undefined, language: Language): readonly string[] {
   const routes = new Set([...COMMON_ROUTES, ...seen.map((log) => log.route), ...(current === undefined ? [] : [current])])
-  return [...routes].sort((a, b) => operationName(a).localeCompare(operationName(b)))
+  return [...routes].sort((a, b) => operationText({ route: a }, language).localeCompare(operationText({ route: b }, language), language))
 }
 
 /** The error codes to choose from: those of the loaded rows and the one in force. A code the log cannot filter by is left out. */

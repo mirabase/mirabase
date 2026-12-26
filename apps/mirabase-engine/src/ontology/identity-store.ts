@@ -1,3 +1,4 @@
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 import type { Queryable } from "../db/db-contract.js"
 import { resolveIdentity, type IdentityCandidate, type IdentityName, type IdentityResult, type ManualDecision } from "./identity.js"
 import type { IdentityKeyKind } from "./model.js"
@@ -40,7 +41,7 @@ export function visibleEntitySql(params: unknown[], scope: EntryScope, alias: st
        WHERE vis_e.tenant = ${alias}.tenant AND vis_e.id = ${alias}.entry_id
          AND vis_e.deleted = FALSE AND vis_e.deletion_mode IS DISTINCT FROM 'purge'
          AND vis_e.memory_exclude = FALSE AND vis_e.superseded_by IS NULL
-         AND vis_v.status = 'published' AND vis_v.index_state = 'indexed'
+         AND vis_v.status = 'published' AND vis_v.index_state = 'indexed' AND NOT ${replacedTextSql("vis_e")}
          AND EXISTS (SELECT 1 FROM knowledge_entity_mentions vis_m
                       WHERE vis_m.tenant = ${alias}.tenant AND vis_m.entity_id = ${alias}.id AND vis_m.version_id = vis_e.current_version_id)
          AND ${scope.sql(params, "vis_e")})`

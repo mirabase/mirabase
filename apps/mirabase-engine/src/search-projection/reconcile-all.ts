@@ -16,8 +16,8 @@
 
 import { runAcrossAllTenants } from "@mirabase/database"
 
-import type { Engine } from "../engine.js"
-import { withEngineTenant } from "../engine.js"
+import type { ProjectionScope } from "../engine.js"
+import { withProjectionTenant } from "../engine.js"
 import type { ProjectionReconciliationReport } from "./service.js"
 import { reconcileSearchProjection } from "./service.js"
 
@@ -31,7 +31,7 @@ export type ReconcileAllOptions = {
   /** Called after each tenant, for progress output. */
   readonly onTenant?: (outcome: TenantReconcileOutcome) => void
   /** Overrides the per-tenant pass (tests). */
-  readonly reconcile?: (engine: Engine) => Promise<ProjectionReconciliationReport>
+  readonly reconcile?: (engine: ProjectionScope) => Promise<ProjectionReconciliationReport>
 }
 
 export type ReconcileAllSummary = {
@@ -44,7 +44,7 @@ export type ReconcileAllSummary = {
 const DEFAULT_PAGE = 200
 
 /** Lists ledgered tenants after `after` in tenant order. */
-async function tenantsAfter(engine: Engine, after: string, limit: number): Promise<readonly string[]> {
+async function tenantsAfter(engine: ProjectionScope, after: string, limit: number): Promise<readonly string[]> {
   const result = await runAcrossAllTenants("due-work-scan", () => engine.db.query<{ readonly tenant: string }>(
     `SELECT DISTINCT tenant FROM search_projection_outbox WHERE tenant > $1 ORDER BY tenant LIMIT $2`,
     [after, limit],
@@ -52,9 +52,9 @@ async function tenantsAfter(engine: Engine, after: string, limit: number): Promi
   return result.rows.map((row) => row.tenant)
 }
 
-export async function reconcileAllTenants(engine: Engine, options: ReconcileAllOptions = {}): Promise<ReconcileAllSummary> {
+export async function reconcileAllTenants(engine: ProjectionScope, options: ReconcileAllOptions = {}): Promise<ReconcileAllSummary> {
   const pageSize = options.pageSize ?? DEFAULT_PAGE
-  const reconcile = options.reconcile ?? ((scoped: Engine) => reconcileSearchProjection(scoped, options.signal === undefined ? {} : { signal: options.signal }))
+  const reconcile = options.reconcile ?? ((scoped: ProjectionScope) => reconcileSearchProjection(scoped, options.signal === undefined ? {} : { signal: options.signal }))
   const failed: string[] = []
   let tenants = 0
   let scheduled = 0
@@ -69,7 +69,7 @@ export async function reconcileAllTenants(engine: Engine, options: ReconcileAllO
       if (aborted()) return { tenants, failed, scheduled, aborted: true }
       tenants += 1
       try {
-        const report = await reconcile(withEngineTenant(engine, tenant))
+        const report = await reconcile(withProjectionTenant(engine, tenant))
         scheduled += report.scheduled
         options.onTenant?.({ tenant, report })
       } catch (error) {

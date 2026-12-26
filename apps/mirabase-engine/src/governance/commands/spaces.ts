@@ -57,7 +57,7 @@ export async function transferSpaceOwnership(
       await g.tx.query(handOver, [g.tenant, space.id, owners.to, becomesDefault])
     }
     if (becomesDefault) heirHasDefault = true
-    await auditGovernance(g, "space.transfer_owner", "space", space.id, space.id)
+    await auditGovernance(g, "space.transfer_owner", "space", space.id, space.id, { before: { owner_id: owners.from }, after: { owner_id: owners.to } })
     await auditGovernance(g, "acl.remove", "principal", owners.from, space.id)
     await auditGovernance(g, "acl.set", "principal", owners.to, space.id)
   }

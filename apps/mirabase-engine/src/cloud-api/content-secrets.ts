@@ -25,7 +25,7 @@ const CONTENT_SECRET_RULES: ReadonlyArray<readonly [RegExp, string, RegExp?]> = 
   [/\bxox[abprs]-[A-Za-z0-9-]{10,}/gu, "[redacted-key]"],
   [/\bAKIA[0-9A-Z]{16}\b/gu, "[redacted-key]"],
   [/\bAIza[0-9A-Za-z_-]{35}\b/gu, "[redacted-key]"],
-  [/\b(?:mb_live|mb_test|whsec|cfut|jina|ntn)_[A-Za-z0-9_-]{12,}/gu, "[redacted-key]"],
+  [/\b(?:mb_live|mb_manage|mb_test|mbat|mbrt|whsec|cfut|jina|ntn)_[A-Za-z0-9_-]{12,}/gu, "[redacted-key]"],
   [
     /\b(api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret[_-]?key|client[_-]?secret|password|passwd)(["']?\s*[:=]\s*["']?)(?!\[redacted)[^\s"'&,;]{6,}/giu,
     "$1$2[redacted]",

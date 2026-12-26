@@ -106,7 +106,7 @@ The mount logs the branch it works on. Stop it with Ctrl-C, or with `mirabase un
 
 ### The console
 
-`mirabase web` opens the Mirabase console at `http://127.0.0.1:4011`: the application Mirabase Cloud serves as its console, built without accounts, teams and billing. It reads `MIRABASE_API_URL` and `MIRABASE_API_KEY` (or the saved configuration) as every other command does, so it works with a self-hosted engine and with Mirabase Cloud.
+`mirabase web` serves the Mirabase console at `http://127.0.0.1:4011` and prints a link that opens it (`--open` opens it for you): the application Mirabase Cloud serves as its console, built without accounts, teams and billing. It reads `MIRABASE_API_URL` and `MIRABASE_API_KEY` (or the saved configuration) as every other command does, so it works with a self-hosted engine and with Mirabase Cloud.
 
 In the checkout of a one-machine stack no variable is needed. `./scripts/self-host.sh console` starts `mirabase web --open` with the deployment's address and root key. `mirabase web` itself does the same when `MIRABASE_API_KEY` is not set and the current directory, or one above it, holds `.self-host/root-key.json`: it uses that root key with the address in `.self-host/client.env`, and prints the path of the file it used, never the key. `MIRABASE_API_URL` is used for that key only when `client.env` has no address and it names this machine or a private network. The file must be private (mode `0600`, as `up` writes it) and belong to you; a file that other users of the machine can read is refused with the `chmod` that fixes it, and one another user owns is refused. A root key found this way is never sent to the default address or to another server named in the shell.
 
@@ -130,7 +130,7 @@ The local console writes files with the key it holds: on the Files page, upload 
 
 What the console offers follows the key `mirabase web` holds. With an administrator key that is not narrowed (the root key, or a key whose principal has `tenant_admin`, that has `knowledge:manage`, and that is not limited to Spaces or to a metadata scope), every page is listed. With any other key, such as an agent's key, a key limited to some Spaces or a key without `knowledge:manage`, the console does not list Agents, Activity and Members, and does not offer to issue keys or to connect an agent: the engine would refuse those requests with `403`. The engine decides what a key may do; the console only leaves out what would fail.
 
-The page never holds the API key. `mirabase web` listens on this machine only (`--addr` takes a loopback address and port; the default is `127.0.0.1:4011`), gives each page it serves a one-time token without which its `/api/` paths answer 403, checks the `Host` and `Origin` of every request, and adds the key to the requests it forwards to the engine; cookies are not forwarded. Stop it with Ctrl-C.
+The page never holds the API key. `mirabase web` listens on this machine only (`--addr` takes a loopback address and port; the default is `127.0.0.1:4011`), checks the `Host` and `Origin` of every request, and adds the key to the requests it forwards to the engine; cookies are not forwarded. Its `/api/` paths answer 403 without a token that is made at each start and written into the pages. The pages are served only to the browser that opened the link `mirabase web` printed; another program or another user of the machine that asks for them gets 403. The link works once. It gives the browser a cookie (`HttpOnly`, `SameSite=Strict`), so reloading a page and opening more tabs at `http://127.0.0.1:4011` work until `mirabase web` stops or the browser is closed. To open the console in another browser, or when the page says the link was used already, stop `mirabase web` with Ctrl-C, start it again and open the new link.
 
 The console is compiled into the CLI. From a checkout, build it first (Node.js 24 and npm):
 
@@ -147,12 +147,12 @@ A binary built without that step (a plain `go build` or `go install`) serves a s
 
 | Left out by default | Patterns |
 |---|---|
-| Version control, dependencies, caches | `.git/`, `node_modules/`, `.venv/`, `__pycache__/` |
+| Version control, dependencies, caches | `.git`, `node_modules/`, `.venv/`, `__pycache__/` |
 | App and operating-system state | `.obsidian/` and `.trash/` (an Obsidian vault's settings and trash), `.DS_Store`, `Thumbs.db`, `desktop.ini` |
 | Temporary, swap, lock and backup files | `*.tmp`, `*.temp`, `*.swp`, `*.swo`, `*~`, `.#*`, `~$*`, `.~lock.*#` |
 | Likely secrets | `.env` and `.env.*` (not `.env.example`), private keys (`*.pem`, `*.p12`, `id_rsa`, …), credential files (`.netrc`, `.npmrc`, `.aws/`, `credentials.json`, …) |
 
-To change the list, put a `.mirabaseignore` file at the top of the directory. It uses `.gitignore` syntax, is read after the defaults, and can bring one back with `!`:
+To change the list, put a `.mirabaseignore` file at the top of the directory, a regular file in UTF-8. It uses `.gitignore` syntax, is read after the defaults, and can bring one back with `!`. `?` and `[...]` also match letters outside ASCII:
 
 ```gitignore
 # .mirabaseignore: comments go on their own lines
@@ -163,19 +163,61 @@ attachments/raw/
 !.obsidian/
 ```
 
-The file itself is synced, so every machine that syncs the Space follows the same rules. If it cannot be read, `sync` stops with an error, because it would not know what to leave out. Two files with the same bytes at two paths are two files; `sync` does not merge them.
+Upper and lower case do not count in a rule that leaves something out: `secret.txt` also leaves out `Secret.txt`. They do count in a rule with `!`: `!Keep.log` does not bring back `keep.log`. A conflict copy of a file that is left out is left out too. A new rule does not remove from the Space what was uploaded before; `sync --once` names the files and folders your rules left out, and what the Space still has of them.
+
+No rule brings `.git` back. A folder, file or link of that name, in any spelling, is not uploaded, and one that is in the Space is not written to your machine; `mirabase pull` leaves it out as well. To store a repository, use `mirabase git save`.
+
+Two files with the same bytes at two paths are two files; `sync` does not merge them.
+
+### When the rules here and in the Space differ
+
+The file itself is synced, so the rules you add reach every machine that syncs the Space. `sync` reads the rules of the Space before anything else, and what either file leaves out is not uploaded:
+
+- **The file in the Space has all of your rules** and brings nothing else back with `!`: it replaces yours. If you had changed yours too, yours is kept next to it as a conflict copy.
+- **The file in the Space lacks one of your rules, or brings something back**: both files stay as they are. `sync` names `/.mirabaseignore` as `not synced` with the rules that differ, and `sync --once` ends with 1. Everything that neither file leaves out is synced. This lasts until you change the file in the directory. If you have no such file and the one in the Space has a line such as `!.env`, it has no effect until you save a file of your own. `sync` prints the command that copies the file.
+- **You change the file in the directory** after `sync` has read the one in the Space: yours replaces the one in the Space. **Any change counts, also a comment, and what only the rules in the Space left out is then uploaded.** To keep the rules of both, first add the ones that `sync` names.
+- **The file is missing in the directory**: `sync` puts it back with its last text. **The file is missing in the Space**: `sync` uploads yours again. To end all of your rules, save the file empty; you can delete the empty file after the next sync.
+
+Rules are compared as text. When somebody writes the same rules in other words, such as `/drafts/` for `drafts/`, `sync` also names the file until you change yours.
+
+It does not matter who changes the file in the directory. A `git checkout` that puts an older `.mirabaseignore` back is a change like any other, so the older rules then replace those in the Space.
+
+Rules that you save hold for every file that is not sent yet, also for uploads that wait since an earlier run. An upload that is already on its way is not called back. Rules that are changed on another machine hold here as soon as `sync` hears of the change.
+
+**On a disk that several computers share**, such as a network drive or a cloud folder, wait until the directory is complete before you start `sync` on another computer. If your `.mirabaseignore` has not arrived yet, `sync` writes the one from the Space in its place.
+
+**When you sync one directory with two Spaces**, sync both after you change `.mirabaseignore`, and do not delete the file before that. `sync` remembers the last rules for each Space. When it puts the file back for the Space that you have not synced since, it writes the older rules, and what only the newer ones leave out is then uploaded to both.
+
+`sync` uploads nothing and says why when it cannot read the rules, because it would not know what to leave out:
+
+- `.mirabaseignore` is a link. `sync` prints the command that puts a copy of the rules in its place. To share one rules file between directories, copy it.
+- It is a folder, is not UTF-8 text, or is only in iCloud. Finder shows it with Cmd+Shift+. so that you can download it.
+- The directory has it in two spellings, such as `.mirabaseignore` and `.MirabaseIgnore`, which the server treats as one file. Put the rules in one and delete the other.
+- The file in the Space is not UTF-8 text. Correct it there, or change yours, which then replaces it.
+- The server answers `503 original_unavailable` for the file in the Space, on every run. A server older than 0.12.0 that keeps originals in the object store does this when a file with the same text was uploaded to the branch as another type before. An upgrade of the server to 0.12.0 makes the file readable. Until then, delete the file in the Space through the API and save another text here, such as one more comment.
+
+**A mount** takes the rules that the branch has when it starts, and then follows the changes you save in it. It does not follow changes from other machines until you mount again. A change does not affect a file that already waits for its upload. To end your rules in the mount, save the file empty; when you delete it or move it away, they hold until you mount again. When it cannot read what you saved, it says so in its log and goes on with the last rules it could read. When it cannot read the rules of the branch at the start, it does not start; `--read-only` does.
+
+When you rename a folder in a mount, what the rules leave out in it moves along and stays on your machine. Under a name that the rules do not leave out, a file goes to the Space. With a rule for one folder only, such as `/docs/private/`, a folder can hold files that are left out under just one of the two names. A program that renames it then gets the error `EXDEV` (cross-device link); `mv` copies the files one by one instead, and those that the rules do not leave out under the new name are uploaded. When a folder that the rules leave out holds two names that are one name to the server, such as `A.md` and `a.md`, it cannot be renamed to a name that they do not leave out: the rename fails with `EEXIST`, nothing moves, and the log of the mount names both. Rename one of them first.
 
 ### What sync does when it cannot upload
 
 `sync` does not overwrite or delete a local file whose content is not on the server:
 
-- **The server refuses a file** (a quota, a size limit, a missing permission): the file stays as it is, and `sync` sends it again on the next run. While it watches, it also does so every 5 minutes, when you edit the file, and on `mirabase drain`; without a running `sync`, `drain` only names the file. A refused deletion brings the file back.
+- **The server refuses a file** (a quota, a size limit, a missing permission): the file stays as it is, and `sync` sends it again on the next run. While it watches, it also does so every 5 minutes, when you edit the file, and on `mirabase drain`; without a running `sync`, `drain` only names the file, unless other writes wait. A refused deletion brings the file back with the next run, which names it; delete it again if it should go.
 - **The file differs on both sides**, also on the first sync into a folder that already holds files: the server's version keeps the name, and yours is kept next to it as `name (conflict host time).ext`.
 - **Two names are one name to the server**, which ignores upper and lower case and the width of characters (`Plan.md` and `plan.md`): the first is synced, the other stays on your machine only until you rename it.
 - **A file or folder cannot be read**: it is left alone on both sides, and the rest is synced.
+- **A program keeps changing a file** just when `sync` is about to upload it: after a few tries `sync` leaves it alone, names it and syncs the rest. The same goes for a program that changes many files one after the other all the time. While it watches, `sync` tries again after a pause.
+- **A file is only in iCloud.** Older versions of macOS replace a file that iCloud Drive moved off the disk with a placeholder, `.Note.md.icloud`. `sync` does not take the file for deleted and does not upload the placeholder. Download the file in Finder, then sync again.
 - **The synced folder itself is gone**, as with a disk that is not mounted: nothing is deleted on the server. When you start `sync` for it again, it creates the folder and downloads the branch into it. A folder that is there but empty counts as deleted files.
+- **`sync` stopped before everything was uploaded**: start it again, or run `mirabase drain`. Without a running `sync`, `drain` syncs the directory once when writes wait: it uploads what the directory holds and its rules allow now, and also downloads what changed in the Space. When the directory is not there, it sends nothing and ends with 1; `mirabase drain <dir> --ack` forgets the writes that wait, if the directory or its branch is gone for good. `mirabase mount` does not start for a directory while writes of `sync` wait, and the other way round.
 
-`sync --once` and `drain` name each path that was refused, left out or kept twice, with the reason, and exit with 1, or with 3 for a conflict copy ([Troubleshooting](troubleshooting.md)). While it watches, `sync` writes them to its log.
+`sync --once` and `drain` name each path that was refused, could not be synced or was kept twice, with the reason, and exit with 1, or with 3 for a conflict copy ([Troubleshooting](troubleshooting.md)). While it watches, `sync` writes them to its log.
+
+### Links
+
+`sync` stores a symbolic link as a link: where it points, not what is there. It reads, writes and deletes nothing below a link inside the directory, also when the link leads to another folder in it. If you replace a folder by a link and the Space gets something new in that folder, `sync` keeps your link, names the path as `not synced` and `sync --once` ends with 1. Move the link away, and the next run downloads the folder. The directory you give on the command line can itself be a link. `mirabase pull` does not write below a link either; it names the files and ends with 1.
 
 ### Import an Obsidian vault
 
@@ -198,7 +240,7 @@ mirabase branch merge <branch> --message "Import Obsidian vault" --space ext:obs
 
 `mirabase sync --once` uploads the files that pass the sync filters to a branch, then prints a summary and the merge command for that branch. The merge publishes the notes to main, where agents find them in search and context packs once they are indexed. One merge command takes up to 1,000 files and folders. For a larger vault, merge folder by folder with `--paths "/Folder"` (repeat `--paths` for more files or folders), or [run the merge as a job](https://mirabase.io/developers/branches#async-merge), which takes up to 10,000. The CLI also keeps a read-only `.mirabase/memory/MEMORY.md` in the vault folder and never uploads it.
 
-A merged branch takes no more writes. To bring in later changes, open a new branch, with a new name each time, and sync to it:
+A merged branch takes no more writes. To bring in later changes, open a new branch, with a new name each time, and sync to it. Merge the earlier branch completely first: a new branch starts from main, and `sync` removes from the folder the notes that are only on the earlier one. They come back when you sync to that branch again, as long as it exists.
 
 ```bash
 mirabase branch create vault-update --space ext:obsidian-vault

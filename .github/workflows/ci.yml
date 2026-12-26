@@ -48,6 +48,12 @@ jobs:
         run: node scripts/quality/env-reference.mjs --check
       - name: Published docs parse, match in both languages and link to what exists
         run: node scripts/docs/check.mjs
+      - name: Links between the files of this repository lead to a file and a heading that exist
+        run: node scripts/docs/check-links.mjs
+      - name: Space templates (manifests, links, no keys, each sample answer in its file; the installer against a stand-in API)
+        run: |
+          node templates/spaces/check.mjs
+          node --test templates/spaces/*.test.mjs
       - name: Dockerfile pins (every base by digest, every runtime package at an exact revision)
         run: node scripts/quality/dockerfile-pins.mjs apps/mirabase-engine/Dockerfile deploy/all-in-one/Dockerfile
       # The online half (no Node security release missing) depends on the day, so it runs daily in
@@ -221,6 +227,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -785,6 +793,27 @@ jobs:
           python -m pip wheel --no-deps --no-index --no-build-isolation -q -w "$RUNNER_TEMP/sdk-wheel" ./sdk-python
           (cd "$RUNNER_TEMP/sdk-wheel" && python -m pip install --no-index mirabase-*.whl)
           python examples/quickstart.py
+      # Every template in templates/spaces, twice: the second run must find the first one's Space and keys. Each sample
+      # question must be answered from the file its manifest names. A template with several agents makes several keys.
+      - name: The Space templates install into this starter and answer their sample questions
+        env:
+          MIRABASE_IMAGE: mirabase-engine:ci
+        run: |
+          set -euo pipefail
+          for template in templates/spaces/*/; do
+            template=$(basename "$template")
+            templates/spaces/install.sh "$template" --starter --all-questions
+            templates/spaces/install.sh "$template" --starter | tee second.txt
+            grep -q '^Files      left as they are' second.txt
+          done
+          # The agent team: a hand-off with both agents' keys, a change that waits, and a person who approves it.
+          team=templates/spaces/agent-team/team.sh
+          "$team" play | tee play.txt
+          grep -q 'Refused: HTTP 403' play.txt
+          printf 'a\n' | "$team" review --starter | tee review.txt
+          grep -q 'Approved. /guide/battery-in-winter.md' review.txt
+          "$team" play | tee played.txt
+          grep -q 'already has the new text' played.txt
       # Only an engine can show that one of two processes wins: Open Multi-Agent's own contract tests for a store, a race
       # for 200 keys, two reviewers, lost answers, and the example. One key sends more requests in a minute than the
       # starter allows, hence the limits.
@@ -826,11 +855,15 @@ jobs:
             deploy/embeddings/fetch-model.sh \
             scripts/dev/setup.sh scripts/dev/stack.sh scripts/dev/start-api.sh scripts/dev-certs.sh \
             scripts/setup-hooks.sh scripts/hooks/lint.sh .githooks/pre-commit scripts/lib/fetch-ports.sh \
+            scripts/lib/sparse-copy.sh scripts/lib/sparse-copy.test.sh \
             scripts/self-host-k8s.test.sh \
             deploy/all-in-one/start.sh deploy/all-in-one/notice.sh deploy/all-in-one/embeddings.sh \
-            deploy/all-in-one/smoke.sh deploy/quickstart/initdb/01-roles.sh deploy/helm/mirabase/ci/restore-drill.sh
+            deploy/all-in-one/smoke.sh deploy/quickstart/initdb/01-roles.sh deploy/helm/mirabase/ci/restore-drill.sh \
+            templates/spaces/install.sh templates/spaces/agent-team/team.sh
       - name: self-host.sh against a stand-in docker
         run: bash scripts/self-host.test.sh
+      - name: sparse files stay sparse in a restore, in the helper image
+        run: bash scripts/lib/sparse-copy.test.sh
       - name: self-host-k8s.sh against stand-in kubectl and helm
         run: bash scripts/self-host-k8s.test.sh
       - name: install.sh against a stand-in docker

@@ -111,6 +111,36 @@ Agents write files by path, and every write keeps a version. Mirabase parses tex
 
 It can try: text in a file, a saved page or a conversation can contain instructions, and a model may follow text it reads. Mirabase labels everything it returns as reference material, not instructions, keeps who wrote each memory, and enforces what each key may do on the server, whatever the agent is talked into. Give agents that read content you do not control a read-only key, or one without `memory:confirm`, so that what they write waits for review. [Security model](security-model.md) has the details and the recommended setup.
 
+## Before you choose
+
+### How much work is it to run Mirabase yourself?
+
+One command to try it, and regular upkeep once it holds real data. On one machine the Compose stack runs one engine process, PostgreSQL, a vector index and an object store, and you look after backups, upgrades, monitoring and the model endpoint. `./scripts/self-host.sh` has `doctor`, `backup` and `restore`; [scripts for Kubernetes and AWS](operations.md) have the same three commands but leave copying the object store to you, and [alert rules and a dashboard](monitoring.md) are in the repository. One machine has no failover: the Helm chart runs two API replicas by default ([Kubernetes in production](guides/kubernetes-production.md)). See [Upgrading](self-hosting.md#upgrading), and [Open source and Mirabase Cloud](editions.md) if you would rather not run it.
+
+### What does Mirabase cost to run?
+
+The engine has no license fee: you pay for your machines and for the models you connect. A local model has no charge per call ([Use a local model](local-models.md)). Mirabase Cloud has a free plan that asks for no card, and a used-up quota stops the work that needs it instead of adding a charge; paid plans are not open yet. Current quotas and prices are on [mirabase.io/pricing](https://mirabase.io/pricing).
+
+### Will I run into usage limits?
+
+On your own engine there is no storage or monthly write quota unless you set one. The limits that are on protect the engine, such as 1,200 reads and 120 writes a minute for each API key, and you can change them ([Limits](configuration.md#limits)). Mirabase Cloud's free plan has a storage quota, monthly quotas for writes and model use, and an account-wide request rate. At a quota nothing is deleted: the API answers `429 quota_exceeded` and names the quota, and reads and exports continue. The monthly quotas reset at the start of the month (UTC); storage frees up only when you erase content. A file written without model quota left is stored, but the processing it missed does not resume by itself: call `POST /v2/entries/{entry_id}/reprocess` after the reset. `GET /v2/limits` returns the limits of your account on either.
+
+### Does my content leave my servers?
+
+Not to us: a self-hosted engine sends us no content and no usage data. Text does go to each model endpoint you connect, so with a hosted model the pieces it works on leave your network. With the bundled embedding model and a local language model they stay on your machines ([a personal Mac with local models](guides/mac-local-models.md) is a worked example). What Mirabase Cloud does with content is in its [Privacy Policy](https://mirabase.io/developers/privacy).
+
+### Can I get my data out again?
+
+Yes, as files: an export holds each file of a Space at its path in its latest version. An import takes an archive of up to 1 GiB by default and does not write files over 16 MiB; [the CLI moves those](self-hosting.md#from-the-starter-to-the-one-machine-stack) with `mirabase pull` and `mirabase sync`. Memories can be listed through the API, but no import puts them back as they were; the destination distills the imported files again. Earlier versions, `ingest` texts and conversations, members, keys and audit events are not in the archive either. [Open source and Mirabase Cloud](editions.md#moving-data-between-deployments) has the full list. On your own engine, a [backup](self-hosting.md#backups) of the database, the originals and the secrets keeps all of it.
+
+### Will an upgrade break my integration?
+
+It can, before 1.0: a minor release may contain breaking changes, and each one is listed under "Breaking changes" in the [changelog](../CHANGELOG.md). Patch releases have also needed the engine stopped for a database migration (0.11.4 and 0.11.5). A deprecated operation or field keeps working for at least one more minor release, and for at least 6 months from 1.0. Pin a version, read the changelog entries before every upgrade, and take a backup first, because database migrations only move forward. See [Versioning and compatibility](versioning.md).
+
+### Can a search, a memory or an answer be wrong?
+
+Yes. A search can miss a passage, and memories and answers are written by the language model you connect. Each one can be checked: a distilled memory cites the version and sentence it came from, a search result names its file and version, and an answer cites its sources or returns `abstained` when it has no evidence. You can correct or forget a memory. Test with questions from your own data before you rely on it; [Measuring quality](measuring.md) describes how we test ours.
+
 ## Status
 
 ### How does Mirabase score on benchmarks?

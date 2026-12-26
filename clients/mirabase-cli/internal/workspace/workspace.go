@@ -3,12 +3,14 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/ignore"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/journal"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/logx"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
 
 // MemoryPath is the read-only virtual memory file.
@@ -52,10 +55,12 @@ type Workspace struct {
 	space string
 	brch  string
 
-	lock    *lockFile
-	j       *journal.Journal
-	store   *cache.Store
-	ig      atomic.Pointer[ignore.Matcher]
+	lock  *lockFile
+	j     *journal.Journal
+	store *cache.Store
+	ig    atomic.Pointer[ignore.Matcher]
+	// rules is the last text of a mount's rules file that held a rule.
+	rules   atomic.Pointer[string]
 	stage   string
 	localFS string
 
@@ -75,6 +80,8 @@ type Workspace struct {
 	hurry    atomic.Int32
 	lastErr  error
 	authHeld bool
+	// folderHeld is why nothing may be sent now.
+	folderHeld error
 
 	// Change feed.
 	feedMu        sync.Mutex
@@ -97,6 +104,12 @@ type Workspace struct {
 	OnRemoteChange func(path string)
 	OnRefresh      func()
 	BeforeDrain    func(ctx context.Context)
+	// Stale reports whether what sync knows of its directory and of the Space's rules may no longer hold for ops, and
+	// Rescan brings it up to date. Nothing is sent before. RulesUnread is called when the Space's rules may have
+	// changed. A mount has none of them.
+	Stale       func(ops []*journal.Op) bool
+	Rescan      func(ctx context.Context, ops []*journal.Op) error
+	RulesUnread func()
 
 	headless bool
 	ctx      context.Context
@@ -131,7 +144,7 @@ func Open(cfg Config) (*Workspace, error) {
 		return nil, err
 	}
 	w := &Workspace{
-		cfg: cfg, api: cfg.API, space: cfg.Meta.Space, brch: cfg.Meta.Branch,
+		cfg: cfg, api: cfg.API, space: cfg.Meta.Space, brch: cmp.Or(cfg.Meta.BranchID, cfg.Meta.Branch),
 		lock: lock, j: j, store: store,
 		stage:    filepath.Join(cfg.StateDir, "staging"),
 		localFS:  filepath.Join(cfg.StateDir, "local"),
@@ -155,7 +168,7 @@ func Open(cfg Config) (*Workspace, error) {
 	}
 	w.queue = make([]*qop, 0, len(pending))
 	for _, op := range pending {
-		w.queue = append(w.queue, &qop{Op: op})
+		w.queue = append(w.queue, &qop{Op: op, reached: true})
 		if op.SHA256 != "" {
 			store.Pin(op.SHA256)
 		}
@@ -209,7 +222,7 @@ func (w *Workspace) PendingCount() int {
 
 // Start builds the tree, replays the journal and starts the uploader and the change feed loop.
 func (w *Workspace) Start(ctx context.Context) error {
-	nodes, cursor, err := w.api.ListTree(ctx, w.space, w.brch)
+	nodes, cursor, err := w.listTree(ctx)
 	if err != nil {
 		return fmt.Errorf("read tree: %w", err)
 	}
@@ -232,7 +245,9 @@ func (w *Workspace) Start(ctx context.Context) error {
 	if recovered > 0 {
 		logx.Printf("recovered %d writes not yet uploaded from the local journal", recovered)
 	}
-	w.loadIgnoreFromTree(ctx)
+	if err := w.firstRules(ctx); err != nil {
+		return err
+	}
 	w.lastSync.Store(0)
 	if err := w.catchUp(ctx); err != nil {
 		if api.CodeOf(err) == "cursor_expired" {
@@ -271,7 +286,7 @@ func (w *Workspace) mergeTreeLocked(nodes []api.TreeNode) {
 	seen := map[*Node]bool{w.root: true}
 	for i := range nodes {
 		tn := &nodes[i]
-		if isReserved(tn.Path) {
+		if !acceptPath(tn.Path) {
 			continue
 		}
 		if w.pendingLocked(tn.Path) {
@@ -317,7 +332,7 @@ func (w *Workspace) mergeTreeLocked(nodes []api.TreeNode) {
 // RefreshTree rereads the whole tree. It is used when the change feed cursor has expired or a page cannot be
 // interpreted.
 func (w *Workspace) RefreshTree(ctx context.Context) error {
-	nodes, cursor, err := w.api.ListTree(ctx, w.space, w.brch)
+	nodes, cursor, err := w.listTree(ctx)
 	if err != nil {
 		return err
 	}
@@ -348,24 +363,94 @@ func (w *Workspace) saveStateLocked() {
 	}
 }
 
-// LoadIgnore replaces the user's ignore rules.
-func (w *Workspace) LoadIgnore(text string) { w.ig.Store(ignore.New(text)) }
+// LoadIgnore replaces the user's ignore rules. What a text of kept leaves out stays out as well. With an error, the
+// rules stay as they were.
+func (w *Workspace) LoadIgnore(text string, kept ...string) error {
+	if err := ignore.Check(text); err != nil {
+		return err
+	}
+	w.ig.Store(ignore.New(text, kept...))
+	return nil
+}
 
+const rulesPath = "/" + ignore.FileName
+
+// loadIgnoreFromTree makes the rules of a mount those of the file in its tree. Without a file they stay as they were.
 func (w *Workspace) loadIgnoreFromTree(ctx context.Context) {
-	if !w.cfg.LocalIgnored {
-		return
-	}
 	w.mu.Lock()
-	n := w.lookupLocked("/" + ignore.FileName)
+	n := w.lookupLocked(rulesPath)
+	// A shell empties a file and lets go of it once before it writes the text.
+	writing := n != nil && (n.dirty || n.Kind == KindFile && n.Size == 0 && n.handles > 0)
 	w.mu.Unlock()
-	if n == nil {
+	if n == nil || writing {
 		return
 	}
-	if b, err := w.readNodeBytes(ctx, n); err == nil {
-		w.LoadIgnore(string(b))
-	} else {
-		logx.Printf("reading %s failed, using the default rules only: %v", ignore.FileName, err)
+	b, err := w.readNodeBytes(ctx, n)
+	if err == nil {
+		err = w.useRules(string(b))
 	}
+	if err == nil {
+		return
+	}
+	// A save can empty the file first, so the rules in force can be none by now.
+	if last := w.rules.Load(); last != nil {
+		_ = w.LoadIgnore(*last)
+		logx.Printf("reading %s failed, so the rules stay as they were: %v", ignore.FileName, err)
+		return
+	}
+	logx.Printf("reading %s failed, using the default rules only: %v", ignore.FileName, err)
+}
+
+func (w *Workspace) useRules(text string) error {
+	if err := w.LoadIgnore(text); err != nil {
+		return err
+	}
+	if text != "" {
+		w.rules.Store(&text)
+	}
+	return nil
+}
+
+// rulesMoved loads the rules of a mount again when a change of one of paths may have changed them. The caller does not
+// hold mu.
+func (w *Workspace) rulesMoved(ctx context.Context, paths ...string) {
+	if w.cfg.LocalIgnored && slices.ContainsFunc(paths, isRules) {
+		w.loadIgnoreFromTree(ctx)
+	}
+}
+
+func isRules(p string) bool { return pathkey.Key(p) == rulesPath }
+
+// listTree reads the whole tree. A branch lists a file that it has from main without ETag and size; main's own listing
+// has them, which saves a request for each of these files.
+func (w *Workspace) listTree(ctx context.Context) ([]api.TreeNode, string, error) {
+	nodes, cursor, err := w.api.ListTree(ctx, w.space, w.brch)
+	if err != nil {
+		return nil, "", err
+	}
+	bare := func(n api.TreeNode) bool { return n.Kind == "file" && n.ETag == "" && n.EntryID != "" }
+	if !slices.ContainsFunc(nodes, bare) {
+		return nodes, cursor, nil
+	}
+	main, err := w.api.ListDir(ctx, w.space, "", true)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, "", err
+		}
+		logx.Printf("listing main failed, so each file that it shares with the branch is read on its own: %v", err)
+		return nodes, cursor, nil
+	}
+	files := make(map[string]*api.TreeNode, len(main))
+	for i := range main {
+		files[main[i].EntryID] = &main[i]
+	}
+	for i := range nodes {
+		n := &nodes[i]
+		if m := files[n.EntryID]; bare(*n) && m != nil {
+			n.ETag, n.Size, n.SHA256 = m.ETag, m.Size, m.SHA256
+		}
+	}
+	return nodes, cursor, nil
 }
 
 // Ignored reports whether the path stays local only.
@@ -394,7 +479,7 @@ func (w *Workspace) Close() error {
 // Store returns the content cache.
 func (w *Workspace) Store() *cache.Store { return w.store }
 
-// BranchID returns the branch id.
+// BranchID returns the branch id, or the name when the state directory has no id.
 func (w *Workspace) BranchID() string { return w.brch }
 
 func isCanceled(err error) bool {

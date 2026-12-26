@@ -707,7 +707,7 @@ For the memory lifecycle (write to forgetting), request path, repository layout,
 
 - **The same data for every client.** Claude Code, Codex, Cursor and any other MCP client connect to the same Space at `/mcp`; the SDKs and the REST API reach the same data.
 - **Check before overwriting.** Read a file to get its `etag` (`mira.files.read` over MCP) and send it as `If-Match` (`if_match` in MCP) when you write. If another version was written in the meantime, the write fails with `412 precondition_failed` and nothing is overwritten.
-  A Space owner can turn on `require_if_match_for_agents`: an agent that overwrites an existing file without `If-Match` then gets `428 precondition_required` and is told to reread and retry.
+  New Spaces have `require_if_match_for_agents` on, apart from the Default Space of a new installation or account, and a Space owner can switch it. When it is on, an agent that overwrites an existing file without `If-Match` gets `428 precondition_required` and is told to reread and retry.
 - **See who changed what.** A new version records its writer: the connection it came through (an MCP connection, a delegation or a key) and the name of that connection's key at the time, such as "Claude" or "Cursor". The name is always a key's name, never what a client says about itself; when a person writes in a session or a delegation, the change feed and activity show that person's display name. An approved proposal keeps the name of the connection that proposed it. Anyone who can read the Space sees the name in the versions list and the receipt of a file write (`written_by`), and in `mira_history` and `mira_save` over `/mcp/lean`; key and client details are shown to tenant admins only.
   A file write (`PUT` or `PATCH files`, or `mira_save`) can carry a one-line `message` and the version it was based on (`If-Match`, which enforces it, or `base_version_id`, which records it); a write whose base was not the latest version is flagged `stale_base`. These writes also record the lines they added and removed for text files of up to 1 MiB ([details](docs/api.md#several-agents-in-one-space)).
   The change feed lists changes, and activity (`mira.activity` over MCP) groups recent changes by principal, not by connection: agents connected as the same person appear as that person. Both take `actor_id`, `exclude_actor` and `session_id` filters and show the principal's display name (`actor_display_name` in the change feed). Without `session_id`, activity also counts the writes refused with 412 or 428.
@@ -829,6 +829,10 @@ Mirabase is the open-source engine; Mirabase Cloud is the hosted service at [mir
 
 Any MCP client and any HTTP client. `npx @mirabase/mcp install` writes the configuration for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness; there are SDKs for TypeScript, Python and Go, and integrations for LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, the OpenAI Agents SDK and the Vercel AI SDK ([Integrations](#integrations)). · [Use it with your tools](#which-tools-does-mirabase-work-with)
 
+### What should I know before I choose Mirabase?
+
+Your own engine has no storage or monthly write quota unless you set one, but its backups, upgrades and language model are yours to run; Mirabase Cloud runs those for you, and its free plan has quotas that stop the work over them instead of charging for it. Files move in and out with an export and an import, or with the CLI when they are over 16 MiB; memories and version history do not move yet. Before 1.0 a minor release can contain breaking changes, and even a patch release can need the engine stopped for a migration; the [changelog](CHANGELOG.md) lists both. [Before you choose](docs/faq.md#before-you-choose) has the details, with limits, cost and where your content goes.
+
 More answers: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
 
 ## Deploy
@@ -921,6 +925,7 @@ Mirabase Cloud runs the same engine and API as a hosted service at [mirabase.io]
 | TypeScript frameworks | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
 | Python frameworks | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |
 | Examples | Chat with your files, branch review, per-user memory, a research assistant, memory for a coding agent ([examples](examples/README.md)) |
+| Space templates | A filled Space, an agent with its own key and a first answer, with one command: project memory for coding agents, a second brain from an Obsidian vault, an agent team with a reviewer ([templates/spaces](templates/spaces/README.md)) |
 
 See [docs/sdks.md](docs/sdks.md) to build the SDKs and CLI from this checkout, and [integrations/README.md](integrations/README.md) for framework adapters.
 

@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import { countsOf } from "./item-count.ts"
 import {
-  allFolders, crumbOf, flatRows, folderPath, folderText, foldersAbove, isLoose, leftList, listed, LOOSE_ID, OPEN_ALL_MAX, isFiltered, matches, nextSort, readAddress, rowOfEntry, summaryLine, summaryOf, toggledFolders, treeRows,
+  allFolders, crumbOf, flatRows, folderPath, folderText, foldersAbove, isLoose, leftList, listed, LOOSE_ID, OPEN_ALL_MAX, isFiltered, matches, nextSort, readAddress, rowOfEntry, summaryLine, progressOf, toggledFolders, treeRows,
 } from "./pages/files/files-model.ts"
 import { formatName, whoText } from "./pages/files/names.ts"
 import { FILES_STRINGS } from "./pages/files/strings.ts"
@@ -51,15 +51,15 @@ test("the sort a click on Modified moves to: one step, then back to the view's o
   assert.equal(nextSort("flat", "oldest"), undefined)
 })
 
-test("the Summary cell: the stage, then the failure, then the summary, then the parsed counts, nothing for a folder", () => {
+test("the State cell: the stage, then the failure; a file that is ready says nothing, and neither does a folder", () => {
   const row = (entry: Entry) => rowOfEntry(entry)
-  assert.deepEqual(summaryOf(row(file("a", "/a.md", { knowledge: { state: "readable" }, summary: "Words." }))), { kind: "stage", step: 1, label: "proc.parsing" })
-  assert.deepEqual(summaryOf(row(file("a", "/a.md", { knowledge: { state: "searchable" }, summary: "Words." }))), { kind: "stage", step: 2, label: "proc.searchable" })
-  assert.deepEqual(summaryOf(row(file("a", "/a.md", { knowledge: { state: "failed", error: { code: "parse_failed", message: "x" } }, summary: "Words." }))), { kind: "failed", code: "parse_failed" })
-  assert.deepEqual(summaryOf(row(file("a", "/a.md", { summary: "Words.\n\nMore." }))), { kind: "text", text: "Words." })
-  assert.deepEqual(summaryOf(row(file("a", "/a.csv", { knowledge: { state: "indexed", parsed: { rows: 3 } } } as never))), { kind: "parsed" })
-  assert.deepEqual(summaryOf(row(file("a", "/a.md"))), { kind: "none" })
-  assert.deepEqual(summaryOf({ ...row(file("a", "/a.md", { summary: "Words." })), known: false }), { kind: "none" })
+  assert.deepEqual(progressOf(row(file("a", "/a.md", { knowledge: { state: "readable" }, summary: "Words." }))), { kind: "stage", step: 1, label: "proc.parsing" })
+  assert.deepEqual(progressOf(row(file("a", "/a.md", { knowledge: { state: "searchable" }, summary: "Words." }))), { kind: "stage", step: 2, label: "proc.searchable" })
+  assert.deepEqual(progressOf(row(file("a", "/a.md", { knowledge: { state: "failed", error: { code: "parse_failed", message: "x" } }, summary: "Words." }))), { kind: "failed", code: "parse_failed" })
+  assert.deepEqual(progressOf(row(file("a", "/a.md", { summary: "Words.\n\nMore." }))), { kind: "none" })
+  assert.deepEqual(progressOf(row(file("a", "/a.csv", { knowledge: { state: "indexed", parsed: { rows: 3 } } } as never))), { kind: "none" })
+  assert.deepEqual(progressOf(row(file("a", "/a.md"))), { kind: "none" })
+  assert.deepEqual(progressOf({ ...row(file("a", "/a.md", { summary: "Words." })), known: false }), { kind: "none" })
 })
 
 test("a summary is cut to its first paragraph, before a heading, on one line", () => {
@@ -178,7 +178,8 @@ test("a read that was on its way when a file left the list does not bring it bac
 
 test("a writer is named once by its product, a format by its name", () => {
   assert.equal(whoText("Agent · claude-code · 2026-12-01", "claude-code", "en"), "Claude Code")
-  assert.equal(whoText("Release bot", "claude-code", "en"), "Release bot · Claude Code")
+  assert.equal(whoText("Agent: claude-code 2026-12-01", "claude-code", "en"), "Claude Code")
+  assert.equal(whoText("Release bot", "claude-code", "en"), "Release bot, Claude Code")
   assert.equal(whoText("Release bot", undefined, "en"), "Release bot")
   assert.equal(whoText(undefined, "my-own-client", "en"), "my-own-client")
   assert.equal(whoText(undefined, undefined, "en"), undefined)

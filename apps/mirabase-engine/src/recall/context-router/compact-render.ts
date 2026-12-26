@@ -1,4 +1,5 @@
 import type { MemoryContextSection } from "../../contracts/memory-context-contract.js"
+import { spaceLabel } from "../../contracts/space-label.js"
 import { foldRepeatedTurnStamps } from "../../conversations/turn-stamps.js"
 
 export { foldRepeatedTurnStamps }
@@ -16,6 +17,9 @@ export { foldRepeatedTurnStamps }
  *   cost about 9 tokens per item and said nothing the first message did not. The source category is omitted when it is
  *   `knowledge` (most items) and written otherwise. Warnings (old version, conflict, written but not yet indexed, ...)
  *   are written.
+ * - When the request read more than one Space, the source of a memory line names the one it is kept in (`spaceLabel`).
+ *   A passage does not: under a tight budget the names of its items pushed out the only passage that answered a part of
+ *   the task (`context-pool.test.ts`). The item has `space_name`, and `mira.context` lists the Spaces after the text.
  * - A timestamp in front of a conversation message (`[2023-05-08 (Mon) 13:56] `, written by
  *   `conversations/transcript.ts`) is omitted when it equals the previous message's in the same item. A changed one is
  *   written, so no information is lost.
@@ -43,6 +47,7 @@ export type CompactItem = {
   readonly url?: string | undefined
   readonly occurred_at?: string | undefined
   readonly modified_at?: string | undefined
+  readonly author?: string | undefined
   readonly stated_date?: string | undefined
   readonly is_current_version?: boolean | undefined
   readonly freshness?: string | undefined
@@ -98,6 +103,7 @@ function notes(item: CompactItem): readonly string[] {
   return [
     ...(item.source === "knowledge" ? [] : [item.source.replace("_", " ")]),
     ...when(item),
+    ...(item.author === undefined ? [] : [`by ${JSON.stringify(item.author)}`]),
     ...(item.change === undefined ? [] : [`${item.change.op} ${minute(item.change.at)}`]),
     ...(item.is_current_version === false ? ["older version"] : []),
     ...(item.newer_source === undefined ? [] : [newerNote(item)]),
@@ -201,7 +207,16 @@ export function compactItemBlock(item: CompactItem): string {
 
 /** The fields of a memory-view section that rendering uses. */
 export type MemoryViewLine = Pick<MemoryContextSection, "kind" | "text" | "valid_until"> & {
-  readonly source_ref?: Pick<MemoryContextSection["source_ref"], "memory_id" | "entry_id" | "version_id"> | undefined
+  readonly source_ref?: Pick<MemoryContextSection["source_ref"], "memory_id" | "space_id" | "entry_id" | "version_id"> & Partial<Pick<MemoryContextSection["source_ref"], "author" | "recorded_at">> | undefined
+}
+
+/** Names of the Spaces read, by id, when there is more than one (`PackMetering.spaceNames`). */
+export type SpaceNames = ReadonlyMap<string, string> | undefined
+
+/** ` in "Design"` for a memory line of a named Space; an account memory has no Space, and gets nothing. */
+export function memorySpaceOf(section: MemoryViewLine, names: SpaceNames): string {
+  const name = section.source_ref?.space_id === undefined ? undefined : names?.get(section.source_ref.space_id)
+  return name === undefined ? "" : ` in ${spaceLabel(name)}`
 }
 
 /**
@@ -234,32 +249,45 @@ export function taskMemoryCitationId(index: number): string {
 }
 
 /** One line of the memory view: `- [m1] (kind) text (until …) · from <source>`; `label` gives another namespace. */
-export function compactMemoryLine(section: MemoryViewLine, index: number, label: (index: number) => string = memoryCitationId): string {
+export function compactMemoryLine(
+  section: MemoryViewLine, index: number, label: (index: number) => string = memoryCitationId, names: SpaceNames = undefined,
+): string {
   const source = memorySourceOf(section)
-  return `- [${label(index)}] (${section.kind}) ${section.text.trim()}${section.valid_until === undefined ? "" : ` (until ${minute(section.valid_until)})`}${source === undefined ? "" : ` · from ${source}`}`
+  return `- [${label(index)}] (${section.kind}) ${section.text.trim()}${section.valid_until === undefined ? "" : ` (until ${minute(section.valid_until)})`}${memoryAuthorNote(section)}${source === undefined ? "" : ` · from ${source}${memorySpaceOf(section, names)}`}`
+}
+
+/**
+ * ` (by "Ana", 2026-12-22)` on a team memory: when two of them contradict each other, the reader needs to know whose is
+ * newer. The name is data its owner chose, so it is quoted. Empty on every other memory.
+ */
+export function memoryAuthorNote(section: MemoryViewLine): string {
+  const ref = section.source_ref
+  if (ref?.author === undefined) return ""
+  const recorded = ref.recorded_at === undefined ? Number.NaN : Date.parse(ref.recorded_at)
+  return ` (by ${JSON.stringify(ref.author)}${Number.isNaN(recorded) ? "" : `, ${new Date(recorded).toISOString().slice(0, 10)}`})`
 }
 
 /** The memory-view block of the compact text; packing meters this same string (`assemble.ts`). */
-export function compactMemoryBlock(sections: readonly MemoryViewLine[]): string {
-  return ["Memory:", ...sections.map((section, index) => compactMemoryLine(section, index))].join("\n")
+export function compactMemoryBlock(sections: readonly MemoryViewLine[], names?: SpaceNames): string {
+  return ["Memory:", ...sections.map((section, index) => compactMemoryLine(section, index, memoryCitationId, names))].join("\n")
 }
 
 /** The task-memory block of the compact text; packing meters this same string (`assemble.ts`). */
-export function compactTaskMemoryBlock(sections: readonly MemoryViewLine[]): string {
-  return ["Memory for this task:", ...sections.map((section, index) => compactMemoryLine(section, index, taskMemoryCitationId))].join("\n")
+export function compactTaskMemoryBlock(sections: readonly MemoryViewLine[], names?: SpaceNames): string {
+  return ["Memory for this task:", ...sections.map((section, index) => compactMemoryLine(section, index, taskMemoryCitationId, names))].join("\n")
 }
 
 export function renderCompactContext(pack: {
   readonly items: readonly CompactItem[]
   readonly memory_view?: { readonly sections: readonly MemoryViewLine[] } | undefined
   readonly memory_for_task?: { readonly sections: readonly MemoryViewLine[] } | undefined
-}): string {
+}, names?: SpaceNames): string {
   const memories = pack.memory_view?.sections ?? []
   const forTask = pack.memory_for_task?.sections ?? []
   const blocks = [
     COMPACT_HEADER,
-    ...(memories.length === 0 ? [] : [compactMemoryBlock(memories)]),
-    ...(forTask.length === 0 ? [] : [compactTaskMemoryBlock(forTask)]),
+    ...(memories.length === 0 ? [] : [compactMemoryBlock(memories, names)]),
+    ...(forTask.length === 0 ? [] : [compactTaskMemoryBlock(forTask, names)]),
     ...pack.items.map(compactItemBlock),
     ...(memories.length === 0 && forTask.length === 0 && pack.items.length === 0 ? ["Nothing relevant was found."] : []),
     ...(pack.items.some((item) => item.detail === "pointer") ? [POINTER_NOTE] : []),

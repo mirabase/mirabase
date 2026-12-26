@@ -23,7 +23,7 @@ ahead of the engine, the SDKs and Homebrew.
 | `chart` | the Helm chart `oci://ghcr.io/<owner>/charts/mirabase`, version `X.Y.Z`, signed | Runs after the image has its tags; the chart's default image is that tag. A chart version already in the registry is kept. The published chart must render for someone who is not logged in |
 | `install-script` | nothing | Runs after the image has its tags, for release candidates too: the tag's `scripts/install.sh` the way a user runs it, logged out of ghcr.io and with `MIRABASE_IMAGE` unset, then the quickstart smoke test on what it installed. It fails when the script does not print "Using the published engine image", meaning it built the engine from the download instead of pulling the tagged image (the package is still private: One-time setup, step 9). While it is red or skipped, `cli` does not start, because the release carries the script, and `install-notes` leaves out the installer line |
 | **Package line** | | |
-| `notes` | a draft GitHub release: the changelog entry and the notes generated from merged pull requests | an existing draft is reused |
+| `notes` | a draft GitHub release: the changelog entry and the notes generated from merged pull requests (notes over 100,000 bytes keep the entry only up to its first list of changes and link to the rest, because GitHub refuses more than 125,000 characters) | an existing draft is reused |
 | `sdk` | nothing | Both SDKs are tested and built reproducibly (`scripts/publish/build-sdk.sh`); `scripts/publish/guard.py published` compares every file with PyPI, npm and the website's `SHA256SUMS`: absent is published, identical is skipped, different stops the release; `scripts/publish/release-scan.sh` scans the tarball, wheel and sdist for secrets and internal data and stops the release on a finding |
 | `pypi`, `npm` | `mirabase` on PyPI, `@mirabase/sdk` on npm (with provenance) | Trusted publishing; each job waits for `image`, then for approval in its environment |
 | `go-sdk` | the tags sdk-go/vX.Y.Z and clients/mirabase-cli/vX.Y.Z (`go get` of the SDK, `go install` of the CLI) | Version, changelog and tests of `sdk-go/`; the CLI's `go.mod` has no `replace` (`go install` would refuse it); an existing tag must point at the same commit |
@@ -258,7 +258,8 @@ A release published while the repository has immutable releases on also carries 
    `apps/developer-console/src/agent-prompt.ts` to `X.Y.Z` in the same follow-up change (or one of its own, if the
    image is late). The console's agent prompts run that exact installer; CI fails while npm does not serve it or its
    installer does not take `--auth` (`node apps/developer-console/scripts/check-installer-pin.mjs`), so never set it
-   in step 1.
+   in step 1. In the same way, once npm serves `@mirabase/migrate@X.Y.Z`, set that version in
+   `examples/migrate-from-mem0/run.sh`.
 5. Copy the three SDK files from the GitHub release to the website (`public/sdk/`, byte for byte) and append the SDK
    lines shown in the run summary to its `SHA256SUMS`.
 6. **Final versions:** tag the plugin repository, `mirabase/skills`, with the same `vX.Y.Z` at the commit whose
@@ -361,9 +362,9 @@ lower. The image tags `X.Y` and `latest` go by the number instead.
 provider's own public pages below, which needs no key. `verified_at`, per preset, is the day a maintainer ran the preset
 with a live key and the deep check passed; it stays empty until then, and the setup says so.
 
-| Preset | Model | Checked on 2026-12-09 against |
+| Preset | Model | Checked on 2026-12-24 against |
 |---|---|---|
-| openai | `gpt-6-luna`; transcription `whisper-1` | OpenAI's [deprecations page](https://developers.openai.com/api/docs/deprecations): `gpt-6-luna` is the replacement it names for `gpt-5-nano`, which shuts down on 2026-12-11, and for `gpt-4o-mini` and `gpt-4.1-mini`, which shut down on 2027-01-14; `gpt-5-mini`, the earlier preset, shuts down on 2026-12-11 too, and `whisper-1` on 2027-02-26. The [model page](https://developers.openai.com/api/docs/models/gpt-6-luna): Chat Completions, image input, reasoning effort `none`, `low`, `medium`, `high`, `xhigh`, `max` |
+| openai | `gpt-6-luna`; transcription `whisper-1` | OpenAI's [deprecations page](https://developers.openai.com/api/docs/deprecations): `gpt-6-luna` is the replacement it names for `gpt-5-nano`, which shut down on 2026-12-11, and for `gpt-4o-mini` and `gpt-4.1-mini`, which shut down on 2027-01-14; `gpt-5-mini`, the earlier preset, shut down on 2026-12-11 too, and `whisper-1` shuts down on 2027-02-26. The [model page](https://developers.openai.com/api/docs/models/gpt-6-luna): Chat Completions, image input, reasoning effort `none`, `low`, `medium`, `high`, `xhigh`, `max` |
 | anthropic | `claude-haiku-4-5` | Anthropic's [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations): `claude-haiku-4-5-20251001` active |
 | gemini | `gemini-3.5-flash-lite` | Google's [Gemini models page](https://aistudio.google.com/docs/models): stable |
 | dashscope | `qwen3.7-flash` | Alibaba Cloud Model Studio's [pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing), International (Singapore): listed, the same as `qwen3.7-flash-2026-07-15` |

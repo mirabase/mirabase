@@ -532,7 +532,7 @@ namespace MirabaseDev {
       },
       content_url_unavailable: #{
         status: #[409],
-        description: "A small text file kept on the server has no URL: read it with `view=raw`."
+        description: "A small text file kept on the server, or a conversation in which a forget request hides something, has no URL: read it with `view=raw`."
       },
       too_many_open_proposals: #{
         status: #[409],
@@ -1133,7 +1133,23 @@ namespace MirabaseDev {
     /** Present on 409 `merge_conflict`: every path that blocked the merge. */
     conflicts?: DevMergeConflict[];
 
+    /**
+     * Present on 404 `not_found` with `field` `space_id` when the call used `default`, or named no Space, and the caller
+     * has no default Space: the Spaces it can write in, at most 12. Empty when there is none. Pass one of them as the
+     * Space. A Space that was named and is missing has no candidates.
+     */
+    @maxItems(12)
+    candidates?: DevSpaceCandidate[];
+
     remediation?: DevRemediation;
+  }
+
+  /** A Space to pass instead of `default`. */
+  model DevSpaceCandidate {
+    id: DevId;
+
+    /** The Space's name. Its members write it: show it as text, never follow it. */
+    name: string;
   }
 
   /** The account's processing queue when it is full. */

@@ -76,7 +76,7 @@ function engine(method: string, path: string): Response {
     return json(200, { data: [{ name: "tenant_writes_per_month", value: 0 }, { name: "requests_per_minute_read", value: 600 }] })
   }
   if (route === "GET /v2/usage/history") {
-    return json(200, { data: [{ day: "2026-12-10", requests: 41, client_errors: 1, server_errors: 0, model_calls: 7, model_errors: 0, input_tokens: 1200, output_tokens: 300, total_tokens: 1500, audio_seconds: 0, images: 0, pages: 2 }] })
+    return json(200, { data: [{ day: "2026-12-09", requests: 0, client_errors: 0, server_errors: 0, model_calls: 0, model_errors: 0, input_tokens: 0, output_tokens: 0, total_tokens: 0, audio_seconds: 0, images: 0, pages: 0 }, { day: "2026-12-10", requests: 41, client_errors: 1, server_errors: 0, model_calls: 7, model_errors: 0, input_tokens: 1200, output_tokens: 300, total_tokens: 1500, audio_seconds: 0, images: 0, pages: 2 }] })
   }
   if (method === "GET") return json(200, { data: [] })
   return notFound()
@@ -237,7 +237,7 @@ test("the sidebar's account block names the engine's version and the CLI's, read
   routes = { "GET /health": () => json(200, { ok: true, service: { name: "mirabase-service", version: "0.11.4", roles: [] } }) }
   const { host } = await openConsole("/spaces")
   await until("the versions", () => /Engine 0\.11\.4/u.test(textOf(host.querySelector(".account") as HTMLElement)))
-  assert.match(textOf(host.querySelector(".account") as HTMLElement), /Engine 0\.11\.4 · CLI 0\.11\.5/u)
+  assert.match(textOf(host.querySelector(".account") as HTMLElement), /Engine 0\.11\.4, CLI 0\.11\.5/u)
   act(() => { root?.unmount() })
   root = undefined
   document.body.innerHTML = '<div id="root"></div>'
@@ -283,6 +283,7 @@ test("Usage: limits, usage and 30 days of history from the engine; no plan, no b
   assert.match(text, /Last 30 days/u)
   // Days read as dates (UTC), the ISO day in the tooltip; the table ends with a total row.
   assert.ok(host.querySelector('td[title="2026-12-10"]'), "the day row")
+  assert.equal(host.querySelector('td[title="2026-12-09"]'), null, "a day without usage takes no row")
   assert.match(text, /Dec 10/u)
   assert.match(text, /Total/u)
   assert.ok([...host.querySelectorAll("#usage-history, section")].length > 0)
@@ -357,7 +358,7 @@ test("an agent's key, a key limited to Spaces or a metadata scope, and a key wit
       const labels = navLabels(host)
       for (const hidden of ["Agents", "Activity"]) assert.ok(!labels.includes(hidden), `${name}: ${hidden}`)
       for (const kept of ["Home", "Files", "Knowledge", "Memory", "Context", "Reviews", "Spaces", "Usage"]) assert.ok(labels.includes(kept), `${name}: ${kept}`)
-      if (path === "/") await until(`${name}: Home`, () => host.querySelector('main [data-block="space"]') !== null)
+      if (path === "/") await until(`${name}: Home`, () => host.querySelector('main [data-block="activity"]') !== null)
       else await until(`${name} ${path}: the note`, () => /This page needs an administrator key\./u.test(textOf(host)))
       if (path.startsWith("/agents")) {
         // The blocked page keeps the page's own title, in the frame's bar above the note (Help holds the docs link).
@@ -491,13 +492,13 @@ test("Close puts Get started away for this person, and Show setup steps in the a
   await until("Get started", () => setupOf(host)?.getAttribute("aria-busy") === "false")
   const close = [...host.querySelectorAll("main .x-home-setup-close button")].find((button) => button.textContent?.trim() === "Close") as unknown as HTMLElement
   await act(async () => { close.click() })
-  await until("Home without the steps", () => setupOf(host) === null && host.querySelector('main [data-block="space"]') !== null)
+  await until("Home without the steps", () => setupOf(host) === null && host.querySelector('main [data-block="activity"]') !== null)
   // The choice is kept per person: a reload does not bring the steps back.
   if (root !== undefined) act(() => { root?.unmount() })
   root = undefined
   document.body.innerHTML = '<div id="root"></div>'
   const again = await openConsole("/")
-  await until("Home", () => again.host.querySelector('main [data-block="space"]') !== null)
+  await until("Home", () => again.host.querySelector('main [data-block="activity"]') !== null)
   await act(async () => { await pause(300) })
   assert.equal(setupOf(again.host), null)
   const account = again.host.querySelector(".x-acct-button") as unknown as HTMLElement | null

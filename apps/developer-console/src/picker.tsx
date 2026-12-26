@@ -9,10 +9,8 @@
  * A click outside closes it. The list is a sibling of the button, so screen readers get `aria-expanded` and
  * `aria-activedescendant`, not a focus jump into a popup they did not ask for.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
 
-import type { Space } from "./api.ts"
-import { useI18n } from "./i18n.ts"
 import { typeAheadIndex } from "./picker-model.ts"
 
 export type PickerOption<T extends string> = { readonly value: T; readonly label: string; readonly hint?: string }
@@ -26,14 +24,12 @@ function Caret({ open }: { readonly open: boolean }) {
   )
 }
 
-export function Picker<T extends string>({ options, value, onChange, label, keyLabel, className, disabled = false, align = "start" }: {
+export function Picker<T extends string>({ options, value, onChange, label, className, disabled = false, align = "start" }: {
   readonly options: readonly PickerOption<T>[]
   readonly value: T | undefined
   readonly onChange: (value: T) => void
-  /** The accessible name (also the visible key when `keyLabel` is true). */
+  /** The accessible name. */
   readonly label: string
-  /** Show the label before the button as the console's `/ KEY` (the page meta line); otherwise it is only spoken. */
-  readonly keyLabel?: boolean
   readonly className?: string
   readonly disabled?: boolean
   /** Which edge of the button the list lines up with: `end` for a picker at the right of the page. */
@@ -94,20 +90,18 @@ export function Picker<T extends string>({ options, value, onChange, label, keyL
 
   const current = options[chosen]
   const listId = `${id}-list`
-  const keyId = `${id}-key`
   return (
     <div ref={root} className={["picker", className].filter(Boolean).join(" ")} data-open={open || undefined} data-align={align}>
-      {keyLabel === true && <span className="picker-key" id={keyId}>{label}</span>}
       <span className="picker-anchor">
       <button
         ref={button} type="button" role="combobox" className="picker-trigger" disabled={disabled}
         aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${id}-opt-${String(active)}` : undefined}
-        {...(keyLabel === true ? { "aria-labelledby": `${keyId} ${id}-value` } : { "aria-label": `${label}: ${current?.label ?? ""}` })}
+        aria-label={`${label}: ${current?.label ?? ""}`}
         onClick={() => { if (open) setOpen(false); else show(chosen) }}
         onKeyDown={onKey}
       >
-        <span className="picker-value" id={`${id}-value`} title={current?.label}>{current?.label ?? ""}</span>
+        <span className="picker-value" title={current?.label}>{current?.label ?? ""}</span>
         <Caret open={open} />
       </button>
       {open && (
@@ -129,59 +123,5 @@ export function Picker<T extends string>({ options, value, onChange, label, keyL
       )}
       </span>
     </div>
-  )
-}
-
-/** The Space picker every page uses: the shared current Space (`space-store.ts`), the default marked. */
-export function SpacePicker({ spaces, current, onChange, keyLabel = false, align = "end" }: {
-  readonly spaces: readonly Space[]
-  readonly current: Space | undefined
-  readonly onChange: (id: string) => void
-  readonly keyLabel?: boolean
-  readonly align?: "start" | "end"
-}): ReactNode {
-  const { t } = useI18n()
-  return (
-    <Picker
-      className="space-picker" label={t("overview.space")} keyLabel={keyLabel} align={align}
-      options={spaces.map((space) => ({ value: space.id, label: space.name, ...(space.is_default ? { hint: t("picker.default") } : {}) }))}
-      value={current?.id} onChange={onChange}
-    />
-  )
-}
-
-/**
- * The Space a page shows, as the mono meta row under its title: `/ SPACE <name>`, shown even with one Space. With
- * several Spaces the name is the Space picker, labelled. While the list loads, a skeleton of the same height holds the
- * place; once the read has failed, a dash takes it, never a lasting skeleton (the page shows the error). Every
- * Space-scoped page (Home, Files, Knowledge, Memory, Context) uses this one control.
- */
-export function SpaceMeta({ spaces, current, onChange, loading = false, failed = false }: {
-  readonly spaces: readonly Space[] | undefined
-  readonly current: Space | undefined
-  readonly onChange: (id: string) => void
-  /** The list is being read: draw the placeholder even when an old list is known. */
-  readonly loading?: boolean
-  /** The list's read failed and no list is known: draw a dash, not the loading placeholder. */
-  readonly failed?: boolean
-}): ReactNode {
-  const { t } = useI18n()
-  if (spaces !== undefined && spaces.length > 1) {
-    return <SpacePicker spaces={spaces} current={current} onChange={onChange} keyLabel align="start" />
-  }
-  if (current !== undefined) {
-    return (
-      <p className="page-meta">
-        <span className="page-meta-key">{t("overview.space")}</span>
-        <span className="page-meta-value" title={current.name}>{current.name}</span>
-      </p>
-    )
-  }
-  const pending = loading || (spaces === undefined && !failed)
-  return (
-    <p className="page-meta" aria-busy={pending || undefined}>
-      <span className="page-meta-key">{t("overview.space")}</span>
-      {pending ? <span className="skeleton" aria-hidden="true" style={{ width: 160, height: 16 }} /> : <span className="page-meta-value">–</span>}
-    </p>
   )
 }

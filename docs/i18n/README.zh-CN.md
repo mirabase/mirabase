@@ -828,6 +828,10 @@ Mirabase 是开源引擎；Mirabase Cloud 是 [mirabase.io](https://mirabase.io/
 
 任何 MCP 客户端和 HTTP 客户端都可以。`npx @mirabase/mcp install` 为 Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop 和 DeepSeek Harness 写入配置；另有 TypeScript、Python 和 Go SDK，以及 LangChain、LangGraph、LlamaIndex、CrewAI、Google ADK、Mastra、OpenAI Agents SDK 和 Vercel AI SDK 的集成（[集成](#集成)）。 · [配合你的工具使用](#which-tools-does-mirabase-work-with)
 
+### 选用 Mirabase 之前需要了解什么？
+
+自托管引擎没有存储和每月写入配额，除非你自己设置，但备份、升级和语言模型由你负责；Mirabase Cloud 代你完成这些工作，其免费版设有配额，用完时停止需要该配额的操作，不会转为收费。文件可以通过导出和导入迁移，超过 16 MiB 的文件使用 CLI；记忆和版本历史目前不能迁移。1.0 之前，次版本可能包含不兼容的变更，修订版本也可能需要停止引擎来迁移数据库，两者都列在[更新日志](../../CHANGELOG.md)中。限制、费用和内容去向等细节见[选用之前](../zh-CN/faq.md#before-you-choose)。
+
 更多解答：[docs/zh-CN/faq.md](../zh-CN/faq.md) · [mirabase.io/zh/faq](https://mirabase.io/zh/faq)。
 
 <a id="deploy"></a>
@@ -922,6 +926,7 @@ Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式�
 | TypeScript 框架 | Vercel AI SDK、LangChain.js、LangGraph.js、OpenAI Agents SDK、Mastra |
 | Python 框架 | LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、CrewAI、Google ADK |
 | 示例 | 与文件对话、分支审阅、按用户隔离的记忆、研究助手、编码 Agent 记忆（[examples](../../examples/README.md)） |
+| Space 模板 | 一条命令得到装好内容的 Space、有自己密钥的 Agent 和第一个回答：编程 Agent 的项目记忆、来自 Obsidian 库的第二大脑、由人审批的 Agent 小组（[templates/spaces](../../templates/spaces/README.zh-CN.md)） |
 
 从本地源码构建 SDK 和 CLI 的步骤见 [docs/sdks.md](../sdks.md)，框架适配器见 [integrations/README.md](../../integrations/README.md)。
 

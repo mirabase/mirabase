@@ -1,4 +1,5 @@
 import { EngineError } from "../engine-error.js"
+import { entryIsPublishedSql } from "../paths/published-files.js"
 import { AGENT_ROLE, type AuthContext } from "./auth/index.js"
 
 /** Public access roles of a cloud Space. Owner comes implicitly from collections; the other two come from the ACL. */
@@ -36,8 +37,11 @@ export type BoundSpaceAccess = {
  * `labelScopeKeyId`: the calling key has a metadata scope (migration 0115, `key-metadata-scope.ts`). Every per-entry
  * check then also requires the labels of the entry to fall within the scope of the key, without exception: an entry
  * without labels, including the private memory of the caller, is invisible to this key.
+ *
+ * `publishedFilesOnly`: the request comes from a public knowledge repository. Every per-entry check then also requires
+ * the entry to be a published file (`paths/published-files.ts`), again without exception.
  */
-export type ReadRootAccess = { readonly ownAgentMemory: boolean; readonly labelScopeKeyId?: string }
+export type ReadRootAccess = { readonly ownAgentMemory: boolean; readonly labelScopeKeyId?: string; readonly publishedFilesOnly?: true }
 
 export type SpaceAccessMode = "acl" | "owner" | BoundSpaceAccess
 
@@ -47,10 +51,46 @@ export function publicSpacePredicate(alias: string): string {
 }
 
 /**
+ * Whether a principal is a removed one. Both halves are needed: giving capabilities clears `removed_at`, but 0.11.8,
+ * beside this version during a rolling upgrade or after going back to it, gives them without clearing it, and that
+ * agent works again. Callers pass `alias` as an SQL constant.
+ */
+export function removedPrincipalExpression(alias: string): string {
+  return `(${alias}.removed_at IS NOT NULL AND cardinality(${alias}.capabilities) = 0)`
+}
+
+/** The Space bound of a management key: `id = ANY(ARRAY[]::text[])` matches no row. */
+const NO_SPACES: readonly string[] = Object.freeze([])
+
+/**
+ * The Spaces the account's Owner administers: every live Space except the hidden account memory and the default
+ * (personal) Spaces of other principals. Used to list, rename, share and delete Spaces, never to read what is in them:
+ * `spaceAccessPredicate` stays the only exit for content.
+ *
+ * The default Space of a removed AI agent is administered too: nobody works in it any more, and otherwise nobody could
+ * hand it to a person. With a management key (`managementKey`) that holds only for agents the Owner created or that
+ * belong to the tenant root, as in `assertManagementReach`: the key may remove any agent, and would otherwise reach the
+ * private notes of an Admin's agent by removing it and adding an agent of its own to the Space.
+ */
+export function administeredSpacePredicate(alias: string, principalPlaceholder: string, managementKey: boolean): string {
+  const extendable = managementKey ? ` AND (former.created_by IS NULL OR former.created_by = ${principalPlaceholder})` : ""
+  return `(${publicSpacePredicate(alias)} AND (
+    ${spaceOwnerExpression(alias)} = ${principalPlaceholder} OR ${alias}.is_default IS NOT TRUE
+    OR EXISTS (SELECT 1 FROM principals AS former
+                WHERE former.tenant = ${alias}.tenant AND former.id = ${spaceOwnerExpression(alias)}
+                  AND ${removedPrincipalExpression("former")} AND former.roles @> ARRAY['${AGENT_ROLE}']${extendable})
+  ))`
+}
+
+/**
  * The Space bound carried by the credential: delegation first, then key. `undefined` means the credential is not
  * narrowed by Space.
+ *
+ * A management key is bound to no Space at all: content reads and writes match nothing, even on a route that forgot to
+ * refuse it. What it administers is `administeredSpacePredicate`, which no content query uses.
  */
 export function authSpaceBound(auth: AuthContext): readonly string[] | undefined {
+  if (auth.api_key?.management !== undefined) return NO_SPACES
   return auth.delegation?.space_ids ?? auth.api_key?.allowed_space_ids
 }
 
@@ -65,7 +105,7 @@ export function authContentNarrowed(auth: AuthContext): boolean {
 }
 
 function withKeyBound(auth: AuthContext, base: "acl" | "owner"): SpaceAccessMode {
-  const allowedSpaceIds = auth.api_key?.allowed_space_ids
+  const allowedSpaceIds = auth.api_key?.management === undefined ? auth.api_key?.allowed_space_ids : NO_SPACES
   return allowedSpaceIds === undefined ? base : { base, allowedSpaceIds }
 }
 
@@ -75,12 +115,14 @@ export function spaceAccessMode(auth: AuthContext): SpaceAccessMode {
   // The metadata scope does not depend on `path_scoped`: keys exist only on the developer API, but the check must not
   // rely on a route happening to pass through that middleware.
   const labelScopeKeyId = auth.api_key?.metadata_scope === undefined ? undefined : auth.api_key.key_id
-  if (auth.path_scoped !== true && labelScopeKeyId === undefined) return mode
+  const publishedFilesOnly = auth.published_files_only
+  if (auth.path_scoped !== true && labelScopeKeyId === undefined && publishedFilesOnly === undefined) return mode
   // The key branch of the rule in `agentMemoryRef`: private memory under delegation is recorded per grant, and
   // delegation uses owner mode only, where the owner has no read root.
   const readRoots: ReadRootAccess = {
     ownAgentMemory: auth.delegation === undefined && auth.api_key !== undefined && auth.roles.includes(AGENT_ROLE),
     ...(labelScopeKeyId === undefined ? {} : { labelScopeKeyId }),
+    ...(publishedFilesOnly === undefined ? {} : { publishedFilesOnly }),
   }
   return typeof mode === "object" ? { ...mode, readRoots } : { base: mode, readRoots }
 }
@@ -141,8 +183,12 @@ export function spaceAccessPredicate(
  * Evaluated in the same statement as the text read: an ACL change takes effect at the next statement, without locks.
  */
 export function entryReadScopeSql(entryAlias: string, principalPlaceholder: string, access: ReadRootAccess): string {
-  const roots = entryReadRootSql(entryAlias, principalPlaceholder, access)
-  return access.labelScopeKeyId === undefined ? roots : `(${roots} AND ${entryLabelScopeSql(entryAlias, access.labelScopeKeyId)})`
+  const clauses = [
+    entryReadRootSql(entryAlias, principalPlaceholder, access),
+    ...(access.labelScopeKeyId === undefined ? [] : [entryLabelScopeSql(entryAlias, access.labelScopeKeyId)]),
+    ...(access.publishedFilesOnly === undefined ? [] : [entryIsPublishedSql(entryAlias)]),
+  ]
+  return clauses.length === 1 ? clauses.join("") : `(${clauses.join(" AND ")})`
 }
 
 // Key ids are issued by the server (`key_` plus hex). Like Space ids they enter the statement as literals after an

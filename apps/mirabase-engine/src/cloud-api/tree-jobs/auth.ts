@@ -11,7 +11,7 @@ type PrincipalRow = {
   readonly capabilities: readonly string[]
 }
 
-type KeyRow = { readonly capabilities: readonly string[]; readonly allowed_space_ids: readonly string[] | null; readonly metadata_scope: unknown }
+type KeyRow = { readonly capabilities: readonly string[]; readonly allowed_space_ids: readonly string[] | null; readonly metadata_scope: unknown; readonly management: boolean | null }
 
 function capabilitiesOf(values: readonly string[]): readonly Capability[] {
   return [...new Set(values.flatMap((value) => {
@@ -58,7 +58,7 @@ export async function jobAuth(
   )).rows[0]
   if (principal === undefined) throw new EngineError("not_found", 404, "the principal that started this job no longer exists")
   const key = job.key_id === null ? undefined : (await db.query<KeyRow>(
-    "SELECT capabilities, allowed_space_ids, metadata_scope FROM api_keys WHERE tenant = $1 AND id = $2 AND principal_id = $3",
+    "SELECT capabilities, allowed_space_ids, metadata_scope, management FROM api_keys WHERE tenant = $1 AND id = $2 AND principal_id = $3",
     [job.tenant, job.key_id, job.principal_id],
   )).rows[0]
   if (job.key_id !== null && key === undefined) throw new EngineError("unauthorized", 401, "the API key that started this job no longer exists")
@@ -66,6 +66,8 @@ export async function jobAuth(
   // Reaching this point means a path was missed. A job writes files in chunks with no per-label check, so stop rather
   // than run with the scope.
   if (key !== undefined && key.metadata_scope !== null) throw new EngineError("forbidden", 403, "a key with a metadata scope cannot run background jobs")
+  // Neither can a management key, for the same reason: it is bound to no Space, and a job would run without that bound.
+  if (key?.management === true) throw new EngineError("forbidden", 403, "a management key cannot run background jobs")
   const capabilities = capabilitiesOf(principal.capabilities)
   // Jobs are always started through the developer API, so the read root is narrowed by identity as for requests.
   return Object.freeze({

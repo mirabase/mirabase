@@ -241,14 +241,14 @@ test("typing reads only literal matches, after the pause; the sections stand in 
   await searched()
   assert.deepEqual(heads(host), ["Files2", "Memory3+", "Knowledge1", "Ask", "Go to"])
   assert.deepEqual(labels(host), [
-    "refund-policy.md support/ · When and how purchases are refunded.",
-    "refund-reasons.csv support/ · When and how purchases are refunded.",
+    "refund-policy.md support/, When and how purchases are refunded.",
+    "refund-reasons.csv support/, When and how purchases are refunded.",
     "Refunds are granted within 30 days of purchase.",
     "After 30 days a refund becomes credit.",
     "Enterprise contracts are not refundable.",
     // mem_1 is listed under Memory: its fact is not listed again.
     "Refund requests are answered within one business day.",
-    "Ask Product docs: “refund” answer with sources, one request",
+    "Ask Product docs: “refund”",
     "Compile context for “refund” open in Context",
     "Files filtered by “refund”",
   ])
@@ -394,7 +394,7 @@ test("the texts are written in Chinese and in Spanish", async () => {
   await type(zh.host, "refund")
   await searched()
   assert.deepEqual(heads(zh.host), ["文件1", "记忆1", "提问", "前往"])
-  assert.ok(labels(zh.host).includes("向 Product docs 提问：“refund” 回答并附出处，发出一次请求"))
+  assert.ok(labels(zh.host).includes("向 Product docs 提问：“refund”"))
   assert.equal(zh.host.querySelector(".x-state")?.textContent, "待审核")
   act(() => { root?.unmount() })
   root = undefined
@@ -452,7 +452,7 @@ test("a pasted request id or key offers the page it belongs on, by that page's n
   assert.deepEqual(recordReads(calls), [])
   await type(host, "ent_0a1b2c3d")
   await searched()
-  assert.deepEqual(labels(host), ["refund-policy.md support/ · When and how purchases are refunded."])
+  assert.deepEqual(labels(host), ["refund-policy.md support/, When and how purchases are refunded."])
   await type(host, "ent_ffffffff")
   await searched()
   assert.match(options(host)[0]?.textContent ?? "", /No record has the ID ent_ffffffff\./u)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"math"
 	"strconv"
 	"time"
 )
@@ -156,7 +157,7 @@ func (s *ChangesService) Watch(params *ChangesListParams, opts ...RequestOption)
 func (w *ChangeStream) Cursor() string { return w.cursor }
 
 // All yields every change, in commit order, until ctx is done or the loop breaks. A dropped connection, a 5xx or a
-// 429 only delays it: it reconnects from Cursor, after the service's Retry-After or a growing backoff. Anything a
+// 429 only delays it: it reconnects from Cursor, after a growing backoff on top of the service's Retry-After. Anything a
 // retry cannot fix, such as 410 cursor_expired or lost access (401, 403), is yielded once and ends it. A change
 // whose Seq was already yielded is skipped.
 func (w *ChangeStream) All(ctx context.Context) iter.Seq2[Change, error] {
@@ -193,10 +194,10 @@ func (w *ChangeStream) All(ctx context.Context) iter.Seq2[Change, error] {
 					yield(Change{}, err)
 					return
 				}
-				delay := w.s.c.t.backoff(min(failures, changesMaxReconnect))
-				if apiErr.hasRetryAfter {
-					delay = apiErr.RetryAfter
-				}
+				// The backoff comes on top of Retry-After, as for every other retry (transport.go). There is no cap here, and
+				// a Retry-After out of range is the longest Duration, so the sum must not overflow.
+				backoff := w.s.c.t.backoff(min(failures, changesMaxReconnect))
+				delay := min(apiErr.RetryAfter, math.MaxInt64-backoff) + backoff
 				failures++
 				if w.s.c.t.sleep(ctx, delay) != nil {
 					return

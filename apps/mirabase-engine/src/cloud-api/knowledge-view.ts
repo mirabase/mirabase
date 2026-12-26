@@ -5,6 +5,7 @@ import type { Queryable } from "@mirabase/database"
 import type { AuthContext } from "../access/auth/index.js"
 import { scopeEngine } from "../access/tenant-scope.js"
 import { knowledgeTopicsEnabled } from "../developer-api/knowledge-topics-config.js"
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { entryVisibility } from "../entries/entry-store.js"
@@ -381,7 +382,10 @@ export async function readKnowledgeTables(engine: Engine, auth: AuthContext, spa
   return entryIds.length === 0 ? [] : (await readSheets(engine, auth, spaceId, entryIds)).map(tableOf)
 }
 
-/** One statement: the sheets of the current versions of the caller's documents in the Space, with their paths. */
+/**
+ * One statement: the sheets of the current versions of the caller's documents in the Space, with their paths. As in
+ * `knowledge-aggregate.ts`, a version replaced by a write whose processing failed gives way to the latest one.
+ */
 async function readSheets(engine: Engine, auth: AuthContext, spaceId: string, entryIds?: readonly string[]): Promise<readonly SheetRow[]> {
   const params: unknown[] = []
   const scope = entryVisibility(params, auth)
@@ -392,7 +396,7 @@ async function readSheets(engine: Engine, auth: AuthContext, spaceId: string, en
     ...(entryIds === undefined ? [] : [`e.id = ANY($${params.push([...entryIds])}::text[])`]),
   ]
   return boundedQuery<SheetRow>(engine, auth,
-    `/* knowledge-sheets */ SELECT e.id AS entry_id, e.current_version_id AS version_id, node.path,
+    `/* knowledge-sheets */ SELECT e.id AS entry_id, shown.version_id, node.path,
             sheet.value ->> 'name' AS sheet_name, (sheet.value ->> 'index')::int AS sheet_index,
             (sheet.value ->> 'header_row')::int AS header_row, (sheet.value ->> 'row_count')::int AS row_count,
             (sheet.value ->> 'column_count')::int AS column_count,
@@ -400,10 +404,11 @@ async function readSheets(engine: Engine, auth: AuthContext, spaceId: string, en
                    WHERE c.position <= 8 ORDER BY c.position) AS columns,
             ${utcTimestampText("cur.created_at")} AS written_at
        ${scope.from}
-       JOIN versions AS cur ON cur.id = e.current_version_id
+       CROSS JOIN LATERAL (SELECT CASE WHEN ${replacedTextSql("e")} THEN e.latest_version_id ELSE e.current_version_id END AS version_id) AS shown
+       JOIN versions AS cur ON cur.id = shown.version_id
        JOIN LATERAL (
          SELECT d.meta -> 'table' -> 'sheets' AS sheets FROM documents AS d
-          WHERE d.version_id = e.current_version_id ORDER BY d.created_at DESC LIMIT 1
+          WHERE d.version_id = shown.version_id ORDER BY d.created_at DESC LIMIT 1
        ) AS doc ON jsonb_typeof(doc.sheets) = 'array'
        CROSS JOIN LATERAL jsonb_array_elements(doc.sheets) AS sheet(value)
        LEFT JOIN LATERAL (

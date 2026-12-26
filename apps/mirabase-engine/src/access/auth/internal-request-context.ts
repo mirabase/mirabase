@@ -21,3 +21,17 @@ export function runWithInternalCloudAuth<T>(
 export function currentInternalCloudAuth(): AuthContext | undefined {
   return internalCloudAuth.getStore()
 }
+
+/**
+ * Marks the requests a public knowledge repository makes to `/v2` in process: their identity gets
+ * `published_files_only`. Like the identity above, the mark cannot come from outside, and a caller cannot take it off.
+ */
+const publishedFilesOnly = new AsyncLocalStorage<true>()
+
+export function runWithPublishedFilesOnly<T>(callback: () => T): T {
+  return publishedFilesOnly.run(true, callback)
+}
+
+export function currentPublishedFilesOnly(): boolean {
+  return publishedFilesOnly.getStore() === true
+}

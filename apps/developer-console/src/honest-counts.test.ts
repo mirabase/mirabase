@@ -19,7 +19,7 @@ function summary(counts: Partial<Counts>, extra: Partial<ProcessingSummary> = {}
   return { counts: { queued: 0, processing: 0, searchable: 0, ready: 0, failed: 0, ...counts }, merged: false, source: "space", ...extra }
 }
 
-/** 把状态拼成界面上那句话，和 `ProcessPanel` 的拼法一样。 */
+/** 把状态拼成一句话。 */
 function sentence(t: typeof zh, value: ProcessingSummary, eta?: number): string {
   const status = processingStatus(value, eta, "en")
   const time = status.eta === undefined ? undefined : t("progress.eta.minutes", { n: Math.round(status.eta / 60) })

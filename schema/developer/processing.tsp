@@ -12,7 +12,8 @@ namespace MirabaseDev {
    * context and answer find it. `processed`: searchable, and every step after that (relations, a summary, memory
    * distillation) has ended; nothing more happens without an outside action. `no_content`: processed,
    * but nothing in it could be searched; not an error. `failed`: processing gave up; see `error` and `retryable`.
-   * `discarded`: an edit failed processing and the previous version keeps serving. `superseded`: a newer version
+   * An edit that failed stays the latest version, and search stops returning the text it replaced. `discarded`: an edit
+   * that an earlier release dropped after such a failure; new versions never get it. `superseded`: a newer version
    * became current before this one finished; see `successor_version_id`.
    */
   union DevWriteState {
@@ -80,7 +81,7 @@ namespace MirabaseDev {
 
     /**
      * True when search finds this version now: `state` is `searchable` or `processed`, or `state` is `failed` with
-     * `embedding_unavailable` or `indexing_interrupted` and the write buffer still serves the text by its words.
+     * `embedding_unavailable`, `indexing_interrupted` or `processing_interrupted` and the write buffer still serves the text by its words.
      */
     searchable: boolean;
 
@@ -90,7 +91,7 @@ namespace MirabaseDev {
     /** Only on a conversation batch, or a file, text or web page distilled as document memory: where memory distillation is. */
     memory?: DevMemoryProcessing;
 
-    /** Only when `state` is `failed` or `discarded`. */
+    /** Why processing failed, or, while `terminal` is false, why the last try failed and the step is being tried again. */
     error?: DevProcessingFailure;
 
     /** True when this version is the one search serves for the Entry now. */
@@ -105,7 +106,7 @@ namespace MirabaseDev {
     /** How many times this version has been processed: 1, plus one for each `POST /v2/entries/{entry_id}/reprocess` that retried it. */
     attempt: int32;
 
-    /** True for `processed`, `no_content`, `failed`, `discarded` and `superseded`: the state does not change without an outside action. */
+    /** True for `processed`, `no_content`, `failed`, `discarded` and `superseded`: the state does not change without an outside action. The one exception: a version that `failed` with `embedding_unavailable`, `indexing_interrupted` or `processing_interrupted` is started again automatically for some days. */
     terminal: boolean;
 
     /** Only when `state` is `failed`: `POST /v2/entries/{entry_id}/reprocess` can help. False when the input itself is the problem. */

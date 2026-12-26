@@ -13,7 +13,6 @@ import (
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/cache"
-	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/ignore"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/journal"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/logx"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
@@ -375,8 +374,30 @@ func (w *Workspace) fetchWhole(ctx context.Context, p, etag string) (string, err
 	return c.sha, c.err
 }
 
+// readTries is how often a read is sent to a server that answers with a time to come back at.
+const readTries = 10
+
+// getFile reads a file. When the server refuses the read for now and says for how long, it waits and tries again.
+func (w *Workspace) getFile(ctx context.Context, p string, o api.GetOptions) (*api.GetResult, error) {
+	for i := 1; ; i++ {
+		r, err := w.api.GetFile(ctx, w.space, p, o)
+		if err == nil || i == readTries || api.RetryAfterOf(err) == 0 {
+			return r, err
+		}
+		wait, ok := api.RetryWait(err, 0)
+		if !ok {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+}
+
 func (w *Workspace) download(ctx context.Context, p, etag string) (string, error) {
-	r, err := w.api.GetFile(ctx, w.space, p, api.GetOptions{Branch: w.brch})
+	r, err := w.getFile(ctx, p, api.GetOptions{Branch: w.brch})
 	if err != nil {
 		if api.StatusOf(err) == 404 {
 			return "", syscall.ENOENT
@@ -435,7 +456,7 @@ func (f *File) fetchChunk(ctx context.Context, i int64) error {
 	w := f.w
 	from := i * cache.ChunkSize
 	to := min(from+cache.ChunkSize, f.size) - 1
-	r, err := w.api.GetFile(ctx, w.space, f.path, api.GetOptions{Branch: w.brch, From: from, To: to, IfRange: f.etag})
+	r, err := w.getFile(ctx, f.path, api.GetOptions{Branch: w.brch, From: from, To: to, IfRange: f.etag})
 	if err != nil {
 		logx.Printf("read failed: %v", err)
 		return syscall.EIO
@@ -606,9 +627,10 @@ func (w *Workspace) commit(n *Node) error {
 	if n.gen == gen {
 		n.dirty = false
 	}
-	if p == "/"+ignore.FileName && w.cfg.LocalIgnored {
+	if size > 0 && isRules(p) && w.cfg.LocalIgnored {
+		// Close reads the file again and says what is wrong with it. An empty one can be about to be written.
 		if b, err := os.ReadFile(w.store.ObjectPath(sha)); err == nil {
-			w.ig.Store(ignore.New(string(b)))
+			_ = w.useRules(string(b))
 		}
 	}
 	return nil
@@ -660,6 +682,12 @@ func (f *File) Close() error {
 		err = f.w.commit(f.n)
 	}
 	f.w.release(f.n)
+	if f.writable {
+		f.w.mu.Lock()
+		p := f.n.path()
+		f.w.mu.Unlock()
+		f.w.rulesMoved(f.w.ctx, p)
+	}
 	return err
 }
 

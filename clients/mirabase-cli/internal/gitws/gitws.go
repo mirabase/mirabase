@@ -17,12 +17,15 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/confine"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/logx"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
 
 // ObjectChunk is the size limit of one object; a larger bundle is split across several objects.
@@ -153,12 +156,7 @@ func isSecretFile(rel string) bool {
 }
 
 func hasDotGitSegment(rel string) bool {
-	for _, seg := range strings.Split(path.Clean(rel), "/") {
-		if strings.EqualFold(seg, ".git") {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(strings.Split(path.Clean(rel), "/"), pathkey.IsDotGit)
 }
 
 // listFiles returns the working tree paths to save: tracked files and untracked files that are not ignored.
@@ -802,19 +800,8 @@ func overlayRel(rel string) (string, error) {
 // os.Root blocks escapes outside dir, but still follows symlinks whose targets remain inside dir (such as
 // .git or .git/hooks). Git never records paths beyond a symlink, so real overlays never traverse one.
 func rejectSymlinkParents(root *os.Root, rel, raw string) error {
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	for i := 1; i < len(parts); i++ {
-		parent := filepath.FromSlash(strings.Join(parts[:i], "/"))
-		info, err := root.Lstat(parent)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("overlay path %q traverses symlink %q", raw, parent)
-		}
+	if err := confine.Parents(root, filepath.ToSlash(rel)); err != nil {
+		return fmt.Errorf("overlay path %q %w", raw, err)
 	}
 	return nil
 }
