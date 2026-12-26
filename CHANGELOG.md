@@ -84,6 +84,9 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Example `examples/react-to-changes/`: a writer publishes `/drafts/plan.md` and a reviewer on its own key answers
+  each new version in `/reviews/plan.md` from `changes.watch({ excludeActor: "me" })`, resumes from a saved cursor
+  after a restart, and resyncs from the tree snapshot when the cursor expires. No model key; an offline test runs in CI.
 - TypeScript SDK, `@mirabase/vercel-ai` and `@mirabase/mastra`: `saveContext()` and `restoreContext()` carry the context sent
   so far in a conversation over a restart or to another server, as plain JSON that holds memory text. The Python SDK has
   the same as `save_context()` and `restore_context()`, and `asave_context()` and `arestore_context()` for `asyncio`. A

@@ -245,6 +245,7 @@ jobs:
           pnpm -C examples/battle-training-mcp test
           pnpm -C examples/mcp-setup test
           pnpm -C examples/propose-and-approve test
+          pnpm -C examples/react-to-changes test
           pnpm -C examples/open-multi-agent test
       - name: Python examples install from their lockfiles
         run: |
