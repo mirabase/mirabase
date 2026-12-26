@@ -538,8 +538,8 @@ key.
 
 ### Zed
 
-What you need: Zed (checked on 1.33.0), with the agent's key. Zed reads MCP servers from `context_servers` in its settings file (`zed:
-open settings file`); merge this entry into your own settings file, keeping your other settings and servers, and put the
+What you need: Zed (checked on 1.33.0), with the agent's key. Zed reads MCP servers from `context_servers` in its settings file
+(`zed: open settings file`); merge this entry into your own settings file, keeping your other settings and servers, and put the
 agent's key after `Bearer`:
 
 ```json
@@ -547,7 +547,7 @@ agent's key after `Bearer`:
   "context_servers": {
     "mirabase": {
       "url": "http://127.0.0.1:4010/mcp",
-      "headers": { "Authorization": "Bearer <your Mirabase API key>" }
+      "headers": { "Authorization": "Bearer <the agent's key>" }
     }
   }
 }

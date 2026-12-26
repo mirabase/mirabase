@@ -29,4 +29,4 @@ a self-hosted server has no OAuth sign-in, so issue the agent's key as in
 
 Format: `context_servers.<name>` with `url` and `headers` for a remote server. With no `Authorization` header, Zed
 starts the standard MCP OAuth sign-in instead (Zed, "Model Context Protocol", read 2026-12-22). Zed does not expand
-`$VAR` or `${VAR}` in `headers` (zed-industries/zed#60459, closed as not planned on 2026-11-27).
+`$VAR` or `${VAR}` in `headers` (zed-industries/zed#60459, reopened on 2026-12-03 and open as of 2026-12-26).

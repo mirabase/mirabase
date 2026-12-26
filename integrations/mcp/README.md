@@ -10,8 +10,8 @@ and extracted memories name the source they came from.
 This package connects your agent hosts to the Mirabase MCP server. `npx @mirabase/mcp install` finds the applications on
 your computer and lets each one sign in with OAuth or use an API key; there are also one-click install links and
 copy-paste configs for Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop, DeepSeek
-Harness (`dsh`), Gemini CLI, goose and Cline. Once connected, an agent can save notes, files and memories in your Spaces
-and find them again in a later session, or from another application, with their source.
+Harness (`dsh`), Gemini CLI, goose, Cline and Zed. Once connected, an agent can save notes, files and memories in your
+Spaces and find them again in a later session, or from another application, with their source.
 
 **What you need.** An account on the [console](https://console.mirabase.io) (sign in with GitHub or a code sent to your
 email; the free plan needs no card), or [your own engine](https://mirabase.io/developers/self-hosting) and a key it issued.
@@ -179,7 +179,7 @@ The installer itself needs Node.js 22 or newer; building it from this checkout n
 under `hosts/` point at Mirabase Cloud; each README says how to point them at a self-hosted server.
 
 Formats were read on 2026-11-17 (Cursor links), 2026-11-26 (Claude Code, Codex, Claude Desktop), 2026-12-14 (DeepSeek
-Harness), 2026-12-18 (Gemini CLI), 2026-12-22 (Cursor, Devin Desktop, VS Code, goose) and 2026-12-23 (Cline).
+Harness), 2026-12-18 (Gemini CLI), 2026-12-22 (Cursor, Devin Desktop, VS Code, goose, Zed) and 2026-12-23 (Cline).
 
 **Lean by default.** The configs use `https://api.mirabase.io/mcp/lean`: a short list of tools for memory and files,
 which costs an agent the fewest tokens per turn. Its six tools have their own names (`mira_search`, `mira_read`,
