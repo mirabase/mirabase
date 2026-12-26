@@ -125,6 +125,7 @@ updates:
       - /integrations/python/llamaindex
       - /integrations/python/openai-agents
       - /examples/core-loop
+      - /examples/langgraph-to-openai-agents
       - /examples/research-assistant
     schedule:
       interval: weekly

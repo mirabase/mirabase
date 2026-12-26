@@ -241,6 +241,7 @@ jobs:
       - name: Offline examples
         run: |
           node --test examples/timneh-preview/preview.test.mjs
+          node --test examples/subagent-handoff/test/hook.test.mjs
           python3 -m unittest discover -s examples/session-handoff
       - name: Pack the SDK, build the integrations, install the examples
         run: node examples/scripts/setup.mjs
@@ -258,6 +259,8 @@ jobs:
         run: |
           (cd examples/core-loop && uv sync --locked)
           (cd examples/research-assistant && uv sync --locked)
+      - name: LangGraph and OpenAI Agents SDK agents hand work over (offline)
+        run: cd examples/langgraph-to-openai-agents && uv run --locked tests/test_handoff.py
 
   go:
     name: CLI (Go)
