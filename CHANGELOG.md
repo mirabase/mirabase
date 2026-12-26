@@ -115,6 +115,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 - MCP: a Gemini CLI host guide and copy-paste `settings.json` under `integrations/mcp/hosts/gemini-cli/`.
 - Docs: a page for each agent on your computer (Claude Code, Codex, Cursor, VS Code, Windsurf, Claude Desktop, Gemini CLI and DeepSeek Harness, under `docs/integrations/`), and a [comparison](docs/comparison.md) of open-source memory and context systems.
 - MCP: a goose host guide and copy-paste `config.yaml` under `integrations/mcp/hosts/goose/`.
+- MCP: a Qwen Code host guide and copy-paste `settings.json` under `integrations/mcp/hosts/qwen-code/`.
 - `@mirabase/migrate`: `markdown` source (also accepted as `obsidian`) for Markdown folders and Obsidian vaults
   (`npx @mirabase/migrate markdown <folder>`), with automatic detection of `.obsidian/` vaults and Markdown folders with
   attachments. An `.obsidian/` folder inside another dot-folder, such as `.trash/`, does not mark a vault. An empty
