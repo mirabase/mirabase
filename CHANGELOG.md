@@ -25,6 +25,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- Integrations: `mirabase-pydantic-ai` (`integrations/python/pydantic-ai/`, held back from releases with `release = false`) adds `MirabaseToolset` (the five shared Mirabase tools with strict schemas), `MirabaseMemory` (context-pack instructions with timeout/pause/escaping, background turn storage with citation stripping and `flush()`, and per-Space conversation history), and a no-model-key two-agent example.
 - Examples: `examples/subagent-handoff` uses hooks and one script with no dependencies to save Claude Code and Codex subagent reports in one Space and pass them to the next subagent. `examples/langgraph-to-openai-agents` hands work from a LangGraph agent to an OpenAI Agents SDK agent and sends the plan back when the research it was based on changes. Neither needs an engine or a key to try.
 
 ### Changed
