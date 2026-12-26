@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+import { chunkSpans } from "@mirabase/chunking"
 import { describe, expect, test } from "vitest"
 
 import type { ChunkHit } from "../chunk-hit.js"
+import { contextPassages } from "../context-passages.js"
 import { compactItemBlock } from "./compact-render.js"
 import { contextKnowledgeEnabled, factCoversPassage, knowledgeHits } from "./knowledge-facts.js"
 
@@ -145,6 +150,23 @@ describe("factCoversPassage", () => {
     })
   })
 
+  describe("a question for a reason", () => {
+    const passage = "# Coffee corner\n\nA small machine by the door, two kinds of coffee.\n\nDropped on 9 April: the machine needs the north wall.\n"
+    const input = { projected: false, label: "/Ideas/Coffee corner.md\nCoffee corner.md", passage, quoted: "A small machine by the door, two kinds of coffee." }
+    test("keeps the passage when the quote leaves out a sentence, which may be the reason", () => {
+      expect(factCoversPassage({ ...input, task: "Why is there no coffee machine in the kiosk?" })).toBe(false)
+      expect(factCoversPassage({ ...input, task: "What was the reason for dropping the coffee machine?" })).toBe(false)
+      const zh = { projected: false, label: "/ideas/coffee.md", passage: "门边放一台小咖啡机。\n4 月 9 日取消：北墙要放书架。", quoted: "门边放一台小咖啡机。" }
+      expect(factCoversPassage({ ...zh, task: "为什么没有咖啡机？" })).toBe(false)
+      expect(factCoversPassage({ ...zh, task: "咖啡机放在哪？" })).toBe(true)
+    })
+    test("is replaced when nothing but the title is left out, and other questions as before", () => {
+      expect(factCoversPassage({ ...input, task: "Why is there no coffee machine?", passage: "Coffee corner\nNo coffee machine: the north wall is for books.", quoted: "No coffee machine: the north wall is for books." })).toBe(true)
+      expect(factCoversPassage({ ...input, task: "Which coffee machine did we look at?" })).toBe(true)
+      expect(factCoversPassage({ ...input, task: "What is the reason code of the coffee machine?" })).toBe(true)
+    })
+  })
+
   test("terms in headings and in the path are context, not content", () => {
     expect(factCoversPassage({ ...base, task: "orion launch date", label: "/orion/plan.md\nplan.md", passage: "# Orion launch\nThe launch date is 2026-12-01.", quoted: "The launch date is 2026-12-01." })).toBe(true)
   })
@@ -221,6 +243,94 @@ describe("knowledgeHits with a fact that rests on several quotes", () => {
   test("a single quote is narrowed as before", () => {
     const result = run(["虎爪山王马天豹"])
     expect(result.hits[0]?.text).toBe("虎爪山王马天豹")
+  })
+})
+
+describe("knowledgeHits in a text wrapped at a column", () => {
+  const shown = (content: string, quote: string, task = "cart cache", overrides: Partial<ChunkHit> = {}): string => {
+    const memory = { id: "distill:ent_1:one", kind: "summary", text: quote }
+    const result = knowledgeHits({
+      task, hits: [hit(content, overrides)], factMemories: new Map([["chk_1", memory]]),
+      facts: new Map([[memory.id, { quotes: [quote], files: 1, independent: 1 }]]), eligible: () => true, label: () => "",
+    })
+    expect(result.marks.size).toBe(1)
+    const item = result.hits[0]!
+    // The locator and the text name the same range, and packing shows exactly that range.
+    const text = contextPassages([item])[0]!.text
+    expect(Buffer.from(content).subarray(item.locator!.charStart!, item.locator!.charEnd!).toString("utf8")).toBe(item.text)
+    return text
+  }
+
+  test("a quote that ends at the line break gets the rest of its sentence, and nothing after it", () => {
+    const content = "购物车 notes\n\nThe cart cache is dropped because a change and its mail could not be saved in one\ntransaction. It took a week.\n\nLater text.\n"
+    const whole = "The cart cache is dropped because a change and its mail could not be saved in one\ntransaction."
+    expect(shown(content, "The cart cache is dropped because a change and its mail could not be saved in one")).toBe(whole)
+    expect(shown(content, "The cart cache is dropped")).toBe(whole)
+    expect(shown(content.replaceAll("\n", "\r\n"), "The cart cache is dropped")).toBe(whole.replace("\n", "\r\n"))
+  })
+
+  test("a quote from a later line gets the start of its sentence, over several lines", () => {
+    const content = "It was late. The reads of\nthe cart cache are slow when the\nworker restarts. Nobody saw it.\n"
+    expect(shown(content, "the cart cache are slow when the")).toBe("The reads of\nthe cart cache are slow when the\nworker restarts.")
+    expect(shown("- item one\n- The cart cache is slow when the\n  worker restarts\n- item three\n", "The cart cache is slow when the")).toBe("- The cart cache is slow when the\n  worker restarts")
+  })
+
+  test.each([
+    ["a blank line", "The cart cache is warm\n\nOther text"],
+    ["a list item", "- The cart cache is warm\n- Other text"],
+    ["a numbered item", "The cart cache is warm\n1. Other text"],
+    ["a heading before", "# Other text\nThe cart cache is warm"],
+    ["a heading after", "The cart cache is warm\n## Other text"],
+    ["a table row", "| The cart cache is warm | yes |\n| Other text | no |"],
+    ["a quotation", "The cart cache is warm\n> Other text"],
+    ["a rule", "Other text\n---\nThe cart cache is warm"],
+    ["a field", "State: The cart cache is warm\nOwner: Other text"],
+    ["a line break the writer set", "The cart cache is warm  \nOther text"],
+    ["a sentence that ended", "The cart cache is warm.\nOther text"],
+    ["a line of code", "```\nThe cart cache is warm\nOther text\n```"],
+  ])("does not reach over %s", (_name, content) => {
+    const text = shown(content, "The cart cache is warm")
+    expect(text).toContain("The cart cache is warm")
+    expect(text).not.toContain("Other text")
+  })
+
+  test("never reaches past the passage it replaces", () => {
+    const first = "The cart cache is slow when the\n"
+    const locator = { page: null, startMs: null, endMs: null, charStart: 0, charEnd: Buffer.byteLength(first), modality: null, dom: null } as NonNullable<ChunkHit["locator"]>
+    expect(shown(`${first}worker restarts.\n`, "The cart cache is slow", "cart cache", { locator })).toBe(first.trim())
+  })
+})
+
+describe("the sample questions of the Space templates", () => {
+  // The starter asks these with a stand-in model whose facts are single sentences and lines of the file. Whichever of
+  // them the passage carries, the sentence that answers the question has to be in the item, whole.
+  const root = join(import.meta.dirname, "../../../../../templates/spaces")
+  const flat = (text: string): string => text.replace(/\s+/gu, " ").trim()
+  const cases = ["agent-team", "project-memory", "second-brain"].flatMap((template) =>
+    (JSON.parse(readFileSync(join(root, template, "template.json"), "utf8")) as { questions: { ask: string; file: string; answer: string }[] })
+      .questions.map((question) => ({ template, ...question })))
+
+  test.each(cases)("$template: $ask", ({ template, ask, file, answer }) => {
+    const content = readFileSync(join(root, template, "files", file), "utf8")
+    const title = file.split("/").at(-1)!
+    let asked = 0
+    for (const span of chunkSpans(content)) {
+      const locator = { page: null, startMs: null, endMs: null, charStart: Buffer.byteLength(content.slice(0, span.start)), charEnd: Buffer.byteLength(content.slice(0, span.end)), modality: null, dom: null } as NonNullable<ChunkHit["locator"]>
+      const passage = hit(content, { text: span.text, title, locator })
+      if (!flat(contextPassages([passage])[0]!.text).includes(flat(answer))) continue
+      const quotes = content.slice(span.start, span.end).split(/(?<=[.!?。！？])\s+|\n+/u)
+        .map((line) => line.replace(/^[\s>*-]+/u, "").replace(/^\d+[.)]\s+/u, "").trim()).filter((line) => line.length > 15 && !line.startsWith("#"))
+      for (const quote of quotes) {
+        asked += 1
+        const memory = { id: "distill:ent_1:one", kind: "summary", text: quote }
+        const { hits } = knowledgeHits({
+          task: ask, hits: [passage], factMemories: new Map([["chk_1", memory]]),
+          facts: new Map([[memory.id, { quotes: [quote], files: 1, independent: 1 }]]), eligible: () => true, label: () => `${file}\n${title}`,
+        })
+        expect(flat(contextPassages(hits)[0]!.text), `with the fact "${quote}"`).toContain(flat(answer))
+      }
+    }
+    expect(asked).toBeGreaterThan(0)
   })
 })
 

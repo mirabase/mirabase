@@ -716,6 +716,8 @@ while both versions run is under "Before you upgrade". From 0.11.4 or older, the
   quote with a value of the right kind but not the one asked for (the deposit instead of the total). This concerns
   deployments with the knowledge layer and a chat model; `MIRABASE_CONTEXT_KNOWLEDGE=off` still turns the replacement
   off.
+- A quoted fact that replaces a passage in a context pack or an answer no longer stops at a line break in the middle of a
+  sentence, and when the question asks why, the passage stays if the quote leaves out any of its sentences.
 - A question that several rows of a table match equally well now gets up to three of them, where it got only the first: for
   "who is the current quality director?" that could be the person who had left. The row given before is always among them.
   When more rows match, rows in force at the time the question names come next, then rows in force today, then the

@@ -17,6 +17,7 @@ import { SOURCE_QUOTE_WHITESPACE } from "@mirabase/evidence"
 
 import type { ChunkHit } from "../chunk-hit.js"
 import { contextPassages } from "../context-passages.js"
+import { contextSourceIndex } from "../context-source-index.js"
 import { focusTerms } from "../passage-focus.js"
 import type { RoutedFactMemory } from "./assemble.js"
 
@@ -189,6 +190,19 @@ function dropsAskedValue(task: string, body: string, quote: string): boolean {
   return ASKED_VALUES.some(({ asks, states }) => asks.test(asked) && states(passage) && !states(said))
 }
 
+/** A question for a reason. Not "what is the reason code": only the noun with what it explains. */
+const ASKS_WHY = /\b(?:why|how come|reasons? (?:for|why|that|behind))\b|为什么|为何|为啥|原因/iu
+
+/**
+ * Whether the question asks for a reason and the quote leaves out a sentence that says more than the label. A reason
+ * mostly stands beside the sentence that names the thing, in other words: "A small machine by the door, two kinds of
+ * coffee." matches "Why is there no coffee machine?" best, and the answer is the next paragraph ("Dropped on 9 April:
+ * the machine needs the north wall"). No pattern tells a reason from another sentence, so the passage stays.
+ */
+function mayDropReason(task: string, sentences: readonly string[], inQuote: string, label: string): boolean {
+  return ASKS_WHY.test(task.normalize("NFKC")) && sentences.some((sentence) => !inQuote.includes(sentence) && !restatesLabel(sentence, label))
+}
+
 /**
  * Whether the quote is one or more rows of a table with several columns and states a question term the label does not. Such
  * a row is a record of its own: a date or an amount elsewhere in the passage belongs to another record or to the document
@@ -230,6 +244,7 @@ function restatesLabel(sentence: string, label: string): boolean {
  * - the quote says more than which document it is from (`namesOnly`);
  * - when the task asks for an amount, a date or a term and the body states one, the quote does too (`dropsAskedValue`),
  *   unless the quote is a row of a table with several columns that names what is asked about (`isOwnRecord`);
+ * - when the task asks why, the quote leaves out nothing but lines that restate the label (`mayDropReason`);
  * - the quote matches the task by at least one term, or the fact was itself found by the task (its projection was the
  *   hit).
  * Otherwise replacing the passage could drop the part of it that answers the task.
@@ -259,6 +274,7 @@ export function factCoversPassage(input: {
   const scores = sentences.map((sentence) => matched(terms, sentence).size)
   const best = Math.max(0, ...scores)
   const inQuote = input.quoted.replace(/\s+/gu, " ")
+  if (mayDropReason(input.task, sentences, inQuote, input.label)) return false
   // A sentence left out of the quote that states a task term the quote does not state answers part of the task ("The
   // launch is on March 14." beside a quote "Tina owns the checklist." for "When is the launch, and who owns the
   // checklist?"). The label does not excuse it: that the path names the launch says nothing about its date. Only a line
@@ -267,6 +283,53 @@ export function factCoversPassage(input: {
       && [...matched(terms, sentence)].some((term) => !quoted.has(term)))) return false
   if (best > 0 && sentences.some((sentence, index) => scores[index] === best && !inQuote.includes(sentence))) return false
   return quoted.size > 0 || input.projected
+}
+
+const SENTENCE_END = /[.!?。！？…][\p{Pe}\p{Pf}"'*_`]*$/u
+/** A line that is a block of its own: a heading, a table row, a fence or a rule. */
+const OWN_BLOCK = /^\s*(?:#{1,6}\s|\||```|~~~|(?:[-*_=]\s*){3,}$)/u
+/** A line that begins a list item or a quotation. */
+const ITEM_START = /^\s*(?:[-*+]\s|\d+[.)]\s|>)/u
+/** A line that is a labelled field (`Owner: Tina`). */
+const FIELD_START = /^\s*[^:：]{1,40}(?::\s|：)/u
+
+/** Whether the line break between two lines only wraps a sentence, as in a text wrapped at a column. */
+function wrapsSentence(line: string, next: string): boolean {
+  if (line.trim() === "" || next.trim() === "" || SENTENCE_END.test(line.trimEnd())) return false
+  // Two spaces or a backslash at the end are a line break the writer wants (Markdown).
+  if (/(?: {2}|\\)\r?$/u.test(line)) return false
+  return !OWN_BLOCK.test(line) && !OWN_BLOCK.test(next) && !ITEM_START.test(next) && !(FIELD_START.test(line) && FIELD_START.test(next))
+}
+
+/**
+ * The narrowed hit, extended over line breaks that only wrap a sentence, but never past the passage it replaces. The
+ * sentence index ends a sentence at every line break, so a quote that ends in one line of a wrapped text would
+ * otherwise show half a sentence ("… could not be saved in one" without "transaction.").
+ */
+function overWrappedLines(narrowed: ChunkHit, whole: ChunkHit): ChunkHit {
+  const content = narrowed.context?.content
+  const passage = contextPassages([narrowed])[0]
+  const limit = contextPassages([whole])[0]
+  if (content === undefined || narrowed.locator == null || passage?.start === undefined || passage.end === undefined) return narrowed
+  const from = limit?.start ?? passage.start, to = limit?.end ?? passage.end
+  // Lines of a code block are not sentences.
+  if ((content.slice(0, passage.start).match(/^[ \t]*(?:```|~~~)/gmu)?.length ?? 0) % 2 === 1) return narrowed
+  const sentences = contextSourceIndex(narrowed.context!).sentences.filter((part) => part.end > part.start && part.start >= from && part.end <= to)
+  const continues = (left: { readonly end: number } | undefined, right: { readonly start: number } | undefined): boolean => {
+    if (left === undefined || right === undefined || content.slice(left.end, right.start).split("\n").length !== 2) return false
+    const lineEnd = content.indexOf("\n", right.start)
+    return wrapsSentence(content.slice(content.lastIndexOf("\n", left.end - 1) + 1, content.indexOf("\n", left.end)),
+      content.slice(content.lastIndexOf("\n", right.start) + 1, lineEnd < 0 ? content.length : lineEnd))
+  }
+  let first = sentences.findIndex((part) => part.start === passage.start)
+  let last = sentences.findIndex((part) => part.end === passage.end)
+  if (first < 0 || last < 0) return narrowed
+  while (continues(sentences[first - 1], sentences[first])) first -= 1
+  while (continues(sentences[last], sentences[last + 1])) last += 1
+  const start = sentences[first]!.start, end = sentences[last]!.end
+  if (start === passage.start && end === passage.end) return narrowed
+  return { ...narrowed, text: content.slice(start, end),
+    locator: { ...narrowed.locator, charStart: Buffer.byteLength(content.slice(0, start)), charEnd: Buffer.byteLength(content.slice(0, end)) } }
 }
 
 /**
@@ -300,7 +363,7 @@ export function knowledgeHits(input: {
     const end = Math.max(...located.map((range) => range.end))
     const content = hit.context?.content
     if (content === undefined) return hit
-    const narrowed: ChunkHit = { ...hit, text: Buffer.from(content).subarray(start, end).toString("utf8"), locator: { ...hit.locator, charStart: start, charEnd: end } }
+    const narrowed = overWrappedLines({ ...hit, text: Buffer.from(content).subarray(start, end).toString("utf8"), locator: { ...hit.locator, charStart: start, charEnd: end } }, hit)
     const quoted = contextPassages([narrowed])[0]?.text ?? narrowed.text
     const projected = hit.projection?.kind === "fact" && hit.projection.fact_id === memory.id
     if (!factCoversPassage({ task: input.task, passage, quoted, label: input.label(hit), projected })) return hit
