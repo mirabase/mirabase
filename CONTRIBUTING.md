@@ -10,14 +10,14 @@ Anyone with a GitHub account can open an issue. You do not need to ask first, be
 - **Ask for a feature.** [Open a feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml). The problem is enough to start with; add the API you would like if you have one in mind.
 - **Ask us to connect a tool.** [Name the agent, app or framework](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml) and what it should do with Mirabase.
 - **Share a use case.** [Tell us what you use Mirabase for](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), or show something you built, and what got in the way.
-- **Pick up a first task.** [docs/community/good-first-issues.md](docs/community/good-first-issues.md) lists small, well-described tasks for new contributors; issues labeled [`help wanted`](https://github.com/mirabase/mirabase/labels/help%20wanted) are larger. See [Your first contribution](#your-first-contribution).
+- **Pick up a first task.** [Start here (#151)](https://github.com/mirabase/mirabase/issues/151) lists open tasks, from a few hours of work to bigger projects. See [Your first contribution](#your-first-contribution).
 - **Fix the docs.** Small fixes can go straight to a pull request. If something is unclear, [say so](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml).
 - **Ask a question.** Use [Discussions](https://github.com/mirabase/mirabase/discussions). [SUPPORT.md](.github/SUPPORT.md) lists where each kind of question goes.
 - **Report a vulnerability.** Follow [SECURITY.md](SECURITY.md). Do not open a public issue.
 
 ## Your first contribution
 
-1. Pick a task from [docs/community/good-first-issues.md](docs/community/good-first-issues.md). Each one says what is wrong, where to look, and how to tell it is done. If it has an issue on GitHub (labeled `good first issue`), claim it there; if not, say which one you take in [Q&A](https://github.com/mirabase/mirabase/discussions/categories/q-a).
+1. Pick a task from [Start here (#151)](https://github.com/mirabase/mirabase/issues/151). Each one explains why it matters, where to look, and how to tell when it is done.
 2. Claim it (next section), then set up your environment and run the tests for the area you change ([Which tests to run](#which-tests-to-run)).
 3. Open a pull request that says `Closes #<issue>` when the task has an issue. A draft pull request is a good way to ask early questions.
 
