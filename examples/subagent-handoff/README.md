@@ -79,4 +79,4 @@ regardless of `max_characters`.
 In this directory, `npm test` runs the hooks offline, as both programs call them. `npm run test:programs` starts the
 real Claude Code and Codex with the scripted model, including in a terminal (needs `python3`). With `MIRABASE_API_URL` and
 `MIRABASE_API_KEY` set, both use that engine and a new Space. Checked with Claude Code 2.1.317, Codex 0.166.0 and
-engine 0.11.8.
+engine 0.12.0.

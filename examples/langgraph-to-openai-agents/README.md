@@ -67,4 +67,4 @@ and `AGENTS_PYTHON`.
 ## Tests
 
 `uv run tests/test_handoff.py` runs all agents as separate processes, offline or against the engine at
-`MIRABASE_API_URL`. Tested with LangGraph 1.3.5, OpenAI Agents SDK 0.28.0, and engine 0.11.8.
+`MIRABASE_API_URL`. Tested with LangGraph 1.3.5, OpenAI Agents SDK 0.28.0, and engine 0.12.0.
