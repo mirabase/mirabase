@@ -412,7 +412,7 @@ OpenCode reads MCP servers under `mcp.servers` in `opencode.jsonc` (or `opencode
 
 No key is written to the file. `/mcp` with a key gives every tool (`mira.*`); `/mcp/lean` is the six-tool set (`mira_search`, `mira_read`, `mira_save`, `mira_forget`, `mira_list_spaces`, `mira_history`).
 
-**Mirabase Cloud (OAuth sign-in).** Leave out `oauth` and `headers`, then run `opencode mcp auth mirabase` and approve the connection in the Mirabase console. As described in [Tool names](#connect-a-client), a client that signs in at `/mcp` gets the lean tool set, so use `https://api.mirabase.io/mcp/full` when you want the `mira.*` tools:
+**Mirabase Cloud (OAuth sign-in).** Leave out `oauth` and `headers`, then run `opencode mcp auth mirabase` and approve the connection in the Mirabase console. As of 2026-12-26, Mirabase Cloud sign-in from OpenCode has not been tested end to end. As described in [Tool names](#connect-a-client), a client that signs in at `/mcp` gets the lean tool set, so use `https://api.mirabase.io/mcp/full` when you want the `mira.*` tools:
 
 ```jsonc
 {
