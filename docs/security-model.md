@@ -78,7 +78,7 @@ Use a Space of its own for each repository. What you never put in it cannot be p
 
 1. Find it: `GET /v2/memories?q=…`, or `mira.memory.list`.
 2. See where it came from: `GET /v2/memories/{memory_id}/provenance`, then `GET /v2/entries/{entry_id}/lineage` for who wrote that version.
-3. Remove it: `DELETE /v2/memories/{memory_id}` (restorable for 30 days), reject a candidate with `POST /v2/memories/{memory_id}/review`, and stop the source from producing more with `memory_exclude: true` or by deleting it.
+3. Remove it: `DELETE /v2/memories/{memory_id}` hides a memory at once and keeps it restorable for 30 days by default (account memories are erased at once). Reject a candidate with `POST /v2/memories/{memory_id}/review`. Stop a source from producing more memories by setting `memory_exclude: true` or by deleting the source.
 4. Revoke or narrow the key that wrote it (`GET /v2/audit/events` lists its other actions).
 
 A way around one of the server-side checks above (a forget request that takes effect from a message the user did not write, a memory that takes effect from a writer without `memory:confirm`, a read outside a key's scope) is a vulnerability: report it as [SECURITY.md](../SECURITY.md) says. A model that follows text inside a labelled block is the limit described here, unless it gets past one of those checks.
