@@ -11,7 +11,7 @@ This package connects Mirabase to the [OpenAI Agents SDK](https://openai.github.
 tools that search, answer from, read and write files, and a `Session` backed by Mirabase conversations. The Python
 package is [`mirabase-openai-agents`](https://pypi.org/project/mirabase-openai-agents/).
 
-Status: `0.11.8`, released with the SDKs under the same version. Tested with `@openai/agents` 0.22.0. Apache-2.0.
+Status: `0.12.0`, released with the SDKs under the same version. Tested with `@openai/agents` 0.22.0. Apache-2.0.
 
 ## Install
 

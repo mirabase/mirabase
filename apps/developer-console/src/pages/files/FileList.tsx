@@ -9,7 +9,6 @@ import type { Api } from "../../api.ts"
 import { previewKindOf } from "../../file-read.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
 import { officeFormatOf } from "../../office/office-format.ts"
-import { failureReasonText } from "../../processing.ts"
 import { queryText } from "../../routes.ts"
 import { useDropZone } from "../../shell/drop.ts"
 import { notify } from "../../shell/notice-store.ts"
@@ -21,19 +20,25 @@ import { isComposing } from "../../x/composing.ts"
 import { reasonOfError } from "../../x/errors.ts"
 import { List, type Column, type ListMore } from "../../x/List.tsx"
 import { hrefOf } from "../../x/open.ts"
-import { parsedSummary } from "../../x/parsed.ts"
 import { StageMeter } from "../../x/StageMeter.tsx"
 import type { BoardState, IconName } from "../../x/types.ts"
-import { crumbOf, folderPath, folderText, LOOSE_ID, nameOf, nextSort, summaryOf, type FileRow, type FilesAddress, type PageForm } from "./files-model.ts"
+import { crumbOf, folderPath, folderText, LOOSE_ID, nameOf, nextSort, progressOf, type FileRow, type FilesAddress, type PageForm } from "./files-model.ts"
 import { FILES_STRINGS, type FilesKey } from "./strings.ts"
 
 type Say = (key: FilesKey, values?: Readonly<Record<string, string | number>>) => string
 
 /**
- * The Summary cell of a row. A file: the stage, the failure, the summary, or the parsed counts, in that order. A
- * folder: how many files it holds, after how many of them failed.
+ * The State cell of a row. A file: the stage it is in, or why it failed; a file that is ready says nothing. A folder:
+ * how many files it holds, after how many of them failed.
  */
-export function SummaryCell({ row }: { readonly row: FileRow }) {
+/** The failures the list names in a word or two; the open file says what to do about them. */
+const SHORT_REASONS = [
+  "not_configured", "document_too_large", "extraction_timeout", "unsupported_input", "upload_type_mismatch", "no_chunks", "url_fetch_failed", "url_no_readable_content",
+  "embedding_unavailable", "indexing_interrupted",
+] as const
+const hasShortReason = (code: string | undefined): code is (typeof SHORT_REASONS)[number] => (SHORT_REASONS as readonly (string | undefined)[]).includes(code)
+
+export function StateCell({ row }: { readonly row: FileRow }) {
   const s = useStrings(FILES_STRINGS)
   const { t, language } = useI18n()
   if (row.kind === "dir") {
@@ -47,12 +52,10 @@ export function SummaryCell({ row }: { readonly row: FileRow }) {
       </>
     )
   }
-  const summary = summaryOf(row)
-  switch (summary.kind) {
-    case "stage": return <StageMeter step={summary.step} label={t(summary.label)} />
-    case "failed": return <span className="x-f-bad" title={failureReasonText(summary.code, language)}>{s("f.failedReason", { reason: failureReasonText(summary.code, language) })}</span>
-    case "text": return <span title={summary.text}>{summary.text}</span>
-    case "parsed": return <span>{parsedSummary(row.entry.knowledge.parsed, modalityOf(row.entry), t, language)}</span>
+  const progress = progressOf(row)
+  switch (progress.kind) {
+    case "stage": return <StageMeter step={progress.step} label={t(progress.label)} />
+    case "failed": return <span className="x-f-bad">{hasShortReason(progress.code) ? s("f.failedReason", { reason: s(`f.failed.${progress.code}`) }) : s("f.state.failed")}</span>
     case "none": return null
   }
 }
@@ -112,7 +115,7 @@ export function FileList(p: {
       if (folders > 0) notify({ tone: "bad", text: s("f.dock.folders", { n: folders }) })
       p.onDropFiles(files, folder)
     },
-    p.refusedReason === undefined ? undefined : () => { notify({ tone: "bad", text: s("f.dock.refused", { reason: p.refusedReason ?? "" }) }) },
+    p.refusedReason === undefined ? undefined : () => { notify({ tone: "bad", text: p.refusedReason ?? "" }) },
   )
   // While files are dragged the folder they would land in is outlined; the dock names it once they are dropped.
   const over = drop.over
@@ -126,7 +129,7 @@ export function FileList(p: {
 
   const sorted = p.address.sort
   const columns = useMemo((): Column<FileRow>[] => [
-    { id: "summary", head: s("f.col.summary"), width: "minmax(0, 3fr)", hideBelow: 560, phone: "line", cell: (row) => <SummaryCell row={row} /> },
+    { id: "state", head: s("f.col.state"), width: "minmax(0, 2fr)", hideBelow: 560, phone: "line", cell: (row) => <StateCell row={row} /> },
     {
       id: "modified", head: s("f.col.modified"), width: "76px", align: "end", phone: "side",
       cell: (row) => (row.modified === undefined || row.modified === "" ? null : <span className="x-num" title={new Date(row.modified).toLocaleString(language)}>{ageText(row.modified, language)}</span>),

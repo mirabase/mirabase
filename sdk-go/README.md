@@ -6,11 +6,11 @@ context compiler, cited answers and memories that cite their source. Standard li
 ## Install
 
 ```sh
-go get github.com/mirabase/mirabase/sdk-go@v0.11.8
+go get github.com/mirabase/mirabase/sdk-go@v0.12.0
 ```
 
 The module lives in a subdirectory of the repository, so Go resolves that version from a tag with the prefix `sdk-go/`
-(sdk-go/v0.11.8), not from the repository's `v*` tags.
+(sdk-go/v0.12.0), not from the repository's `v*` tags.
 
 On `main`, this README can describe functions that no release has yet: the [changelog](CHANGELOG.md) lists them under
 "Unreleased". [pkg.go.dev](https://pkg.go.dev/github.com/mirabase/mirabase/sdk-go) shows what each version has.
@@ -19,7 +19,7 @@ From a checkout, in the directory of your own module (the one with your `go.mod`
 one):
 
 ```sh
-go mod edit -require=github.com/mirabase/mirabase/sdk-go@v0.11.8 \
+go mod edit -require=github.com/mirabase/mirabase/sdk-go@v0.12.0 \
             -replace=github.com/mirabase/mirabase/sdk-go=/path/to/checkout/sdk-go
 ```
 
@@ -134,7 +134,7 @@ document says can close the `<mirabase_context>` block. On a pinned client (`mb.
 | `WithBaseURL(url)` | `MIRABASE_API_URL`, then `https://api.mirabase.io` | `https`, or `http` on hosts that stay private: loopback, private addresses, `.localhost`, `.local`, `.internal` and one-label service names (`http://mirabase:4379`). No credentials, query or fragment; never a link-local address such as a cloud metadata service. |
 | `WithInsecureHTTP()` | off | Allows plain `http` on a public host name, which sends the key unencrypted. |
 | `WithSpace(id)` | the default Space | Pins the client to a Space. `mb.Space(id)` and `mb.SpaceFor(ctx, externalID, nil)` do the same per end user. `WithSpace` and `mb.Space` refuse an empty or white-space-only id with `CodeInvalidSpaceID` before anything is sent. |
-| `WithTimeout(d)` | 60s | Per attempt. A streamed answer's clock stops at the headers; a 45 s idle timer takes over. |
+| `WithTimeout(d)` | 60s | Per attempt. When neither the client nor the call sets it, a request that sends over 3.75 MB of a file gets longer: its size at 0.5 Mbit/s, 268 s for a 16 MiB part. Four parts are sent at once, so a large upload needs about 2 Mbit/s in total. A file of up to 16 MiB goes to the service in one request, which the service stops reading after 180 s by default. A streamed answer's clock stops at the headers; a 45 s idle timer takes over. |
 | `WithMaxRetries(n)` | 3 | See [Retries](#retries). |
 | `WithMaxRetryAfter(d)` | 60s | A longer `Retry-After` is returned as the error instead of waited out. |
 | `WithHTTPClient(hc)` | a fresh `http.Client` | For proxies, custom TLS or instrumentation. The SDK uses a copy (yours is not changed). |

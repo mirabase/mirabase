@@ -126,6 +126,11 @@ export function isExists(error: unknown): boolean {
   return error instanceof ApiError && error.status === 412
 }
 
+/** The browser could not hand a part of a large file to the file store. */
+export function isStoreUnreachable(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "store_unreachable"
+}
+
 /**
  * The part URLs of an engine that keeps originals itself (`/local-objects/p/…`) point at the API's own address; the
  * console's transport reaches those. A URL anywhere else (an S3 bucket) is fetched as it is, without cookies; a browser

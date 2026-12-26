@@ -10,7 +10,7 @@ and extracted memories name the source they came from.
 
 Its Context Compiler turns those files, knowledge and memories into one cited context pack per task, within a token
 budget. On 1,540 non-adversarial LoCoMo questions with Claude Haiku answering, Mirabase context packs used 82% fewer
-input tokens per question (5,510 instead of 31,299) and kept 96% of full-context accuracy (82.92% against 86.10%):
+input tokens per question (5,510 instead of 31,299):
 [benchmarks](https://github.com/mirabase/mirabase/blob/main/docs/benchmarks.md).
 
 This image runs a complete Mirabase in one container: the engine with its REST API and MCP server, the database, and a

@@ -602,6 +602,11 @@ class Files(Resource):
                     )
                     fresh = refreshed["data"]
                     if not fresh:
+                        for part in refreshed.get("received", []):
+                            if part["part_number"] == number:
+                                # The part had arrived, and only the answer to it was lost.
+                                etags[number] = part["etag"]
+                                return
                         raise
                     refreshed_headers = refreshed.get("required_headers")
                     fresh_headers = dict(refreshed_headers) if refreshed_headers is not None else headers

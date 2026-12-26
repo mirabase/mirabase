@@ -35,6 +35,8 @@ IMPLICIT_DEFAULT_URL_HINT = (
     "for a self-hosted deployment, set MIRABASE_API_URL to its address."
 )
 DEFAULT_TIMEOUT = 60.0
+# 0.5 Mbit/s: without a timeout of the caller's, a request that sends file bytes gets the time they take at this speed.
+SLOW_LINK_BYTES_PER_SECOND = 62_500
 DEFAULT_MAX_RETRIES = 3
 # A longer Retry-After is handed back to the caller: ingest_backlog asks for 30, and hanging is worse than raising.
 DEFAULT_MAX_RETRY_AFTER = 60.0
@@ -171,7 +173,7 @@ def parse_retry_after(value: str | None) -> float | None:
 
 
 # A part goes to the object store, whose answers carry none of the service's headers.
-_UPLOAD_PART = {"id": "upload_part", "method": "PUT", "path": "<presigned>", "stage": "live"}
+_UPLOAD_PART = {"id": "upload_part", "method": "PUT", "path": "<presigned>", "stage": "live", "body_kind": "bytes"}
 
 
 def backoff(attempt: int) -> float:
@@ -435,7 +437,7 @@ class HttpClient:
         self._base_url = usable_base_url(base_url, allow_insecure_http)
         self._on_response = on_response
         self._hook_failed = False
-        self._timeout = DEFAULT_TIMEOUT if timeout is None else timeout
+        self._timeout = timeout
         self.max_retries = DEFAULT_MAX_RETRIES if max_retries is None else max_retries
         self._max_retry_after = DEFAULT_MAX_RETRY_AFTER if max_retry_after is None else max_retry_after
         self.sleep = time.sleep if sleep is None else sleep
@@ -491,7 +493,7 @@ class HttpClient:
                 try:
                     payload = response.read()
                 except (OSError, http.client.HTTPException) as error:
-                    raise _connection_error(url, operation, error, self._timeout_for(options), reading=True) from error
+                    raise _connection_error(url, operation, error, self._timeout_for(options, operation, data), reading=True) from error
             if operation["response_kind"] == "none":
                 return None
             if operation["response_kind"] == "text":
@@ -573,7 +575,7 @@ class HttpClient:
         *,
         repeatable: bool = False,
     ) -> Any:
-        timeout = self._timeout_for(options)
+        timeout = self._timeout_for(options, operation, data)
         parts = urllib.parse.urlsplit(url)
         scheme, host = parts.scheme, parts.hostname or ""
         if scheme not in ("http", "https") or not self._is_direct(scheme, host):
@@ -636,8 +638,16 @@ class HttpClient:
     def _observed(operation: Mapping[str, Any], response: Any) -> ResponseMeta:
         return meta_from_headers(operation, getattr(response, "status", 0), getattr(response, "headers", None))
 
-    def _timeout_for(self, options: RequestOptions | None) -> float:
-        return options.timeout if options is not None and options.timeout is not None else self._timeout
+    def _timeout_for(
+        self, options: RequestOptions | None, operation: Mapping[str, Any], data: bytes | None
+    ) -> float:
+        if options is not None and options.timeout is not None:
+            return options.timeout
+        if self._timeout is not None:
+            return self._timeout
+        if data is None or operation.get("body_kind") != "bytes":
+            return DEFAULT_TIMEOUT
+        return max(DEFAULT_TIMEOUT, len(data) / SLOW_LINK_BYTES_PER_SECOND)
 
     def _is_direct(self, scheme: str, host: str) -> bool:
         known = self._direct.get((scheme, host))

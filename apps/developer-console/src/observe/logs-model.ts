@@ -56,6 +56,15 @@ const ENDPOINT_NAMES: ReadonlyMap<string, string> = new Map([
   ["POST /v2/retrieval/search", "search"], ["POST /v2/retrieval/context", "context"], ["POST /v2/retrieval/answer", "answer"],
   ["GET /v2/spaces/:space_id/files", "listFiles"], ["PUT /v2/spaces/:space_id/files", "writeFile"], ["POST /v2/spaces/:space_id/ingest", "ingest"],
   ["GET /v2/entries", "entries"], ["GET /v2/memories", "memories"], ["POST /mcp", "mcp"],
+  ["PATCH /v2/spaces/:space_id/files", "editFile"], ["DELETE /v2/entries/:entry_id", "trashFile"],
+  ["POST /v2/entries/:entry_id/restore", "restoreFile"], ["POST /v2/entries/:entry_id/purge", "purgeFile"],
+  ["POST /v2/entries/:entry_id/revert", "revertFile"], ["PATCH /v2/entries/:entry_id", "updateEntry"],
+  ["POST /v2/spaces/:space_id/tree/operations", "treeOperations"], ["POST /v2/spaces/:space_id/trash/purge", "emptyTrash"],
+  ["POST /v2/memories", "addMemory"], ["PATCH /v2/memories/:memory_id", "editMemory"],
+  ["DELETE /v2/memories/:memory_id", "forgetMemory"], ["POST /v2/spaces", "createSpace"],
+  ["PATCH /v2/spaces/:space_id", "updateSpace"], ["DELETE /v2/spaces/:space_id", "deleteSpace"],
+  ["PUT /v2/spaces/:space_id/members/:principal_id", "setAccess"], ["DELETE /v2/spaces/:space_id/members/:principal_id", "removeAccess"],
+  ["POST /v2/api-keys", "createKey"], ["DELETE /v2/api-keys/:key_id", "revokeKey"],
 ])
 
 /** The message key naming an endpoint, or undefined for a route without a name. */

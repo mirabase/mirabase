@@ -1,6 +1,7 @@
 import type { Queryable } from "@mirabase/database"
 
 import { storedDocumentOutline } from "./document-outline.js"
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 
 export type StoredEntryCard = {
   readonly versionId: string
@@ -12,7 +13,7 @@ export type StoredEntryCard = {
 /**
  * The parts of a context-pack card (`detail: "card"`) for these Entries: `entries.summary` and the outline titles of
  * the current version (`documents.meta.outline`). Only Entries with a non-empty summary and a current version are
- * returned; the summary describes that version.
+ * returned; the summary describes that version, so an entry whose version a failed newer write replaced has none.
  *
  * The caller must pass only authorized ids, as for `readEntryUrls`: the summary and titles are user content.
  */
@@ -29,7 +30,7 @@ export async function readEntryCards(
          SELECT d.meta FROM documents AS d WHERE d.version_id = e.current_version_id ORDER BY d.created_at DESC LIMIT 1
        ) AS doc ON TRUE
       WHERE e.tenant = $1 AND e.id = ANY($2::text[]) AND e.current_version_id IS NOT NULL
-        AND e.summary IS NOT NULL AND btrim(e.summary) <> ''`,
+        AND e.summary IS NOT NULL AND btrim(e.summary) <> '' AND NOT ${replacedTextSql("e")}`,
     [tenantId, [...entryIds]],
   )
   return new Map(rows.rows.map((row) => {

@@ -14,10 +14,13 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
-import { managesTeam, readAllKeys, type Api, type Session, type Space } from "../api.ts"
+import { useCapabilities } from "../actions.tsx"
+import { CAPABILITIES, managesTeam, readAllKeys, type Api, type Session, type Space } from "../api.ts"
 import { chooseTheme, onColorSchemeChange, readThemeChoice, systemThemeNow } from "../color-scheme.ts"
 import { useI18n, useStrings } from "../i18n.ts"
 import { placeHref, placePath, WIDE, type Place, type ROUTES, type RoutePath } from "../routes.ts"
+import { actionable } from "../pages/home/needs-model.ts"
+import { useSpaces } from "../space-store.ts"
 import { exactly } from "../tally.ts"
 import { followLink } from "../x/open.ts"
 import { PageBarHost } from "../x/PageBar.tsx"
@@ -25,7 +28,7 @@ import { enterList, keepFocus } from "./focus.ts"
 import { heldNow, onSettled, undoHeld } from "./held.ts"
 import { GO_KEYS, GO_PLACES, KEY_ORDER, useKeys, type KeyMap } from "./keys.ts"
 import { useModalOpen } from "./modal-store.ts"
-import { needCount, refreshNeeds, useNeeds } from "./needs-store.ts"
+import { needCount, refreshNeeds, useNeeds, type Needs } from "./needs-store.ts"
 import { Notices, notify, undoNotice } from "./notices.tsx"
 import { PhoneBars } from "./PhoneBars.tsx"
 import { printLight } from "./print.ts"
@@ -130,8 +133,16 @@ export function Frame({ api, features, routes, route, pageKey, session, space, o
   useLayoutEffect(() => { viewUploads(spaceId) }, [spaceId])
 
   // What needs a person in the Space in view: one read for every Space (`needs-store.ts`), minus the failed files
-  // this person set aside on Home.
-  const needs = useNeeds(api)
+  // this person set aside on Home and those they can do nothing about, as Home's Needs you counts them.
+  const read = useNeeds(api)
+  const granted = useCapabilities(api)
+  const { spaces } = useSpaces(api)
+  const needs = useMemo<Needs | undefined>(() => {
+    if (read === undefined) return undefined
+    const readOnly = new Set([...(spaces ?? []), ...(space === undefined ? [] : [space])].filter((item) => item.access_role === "viewer").map((item) => item.id))
+    const { failed = [], review = [] } = actionable(read, new Set(granted ?? CAPABILITIES), readOnly)
+    return { failed, review, complete: read.complete }
+  }, [read, granted, spaces, space])
   const [ignored] = useStored<readonly string[]>(`ignored.${space?.id ?? ""}`, NO_IDS)
   const keysPath = placePath("agents.keys")
   const expiring = useExpiringKeys(api, session, routes.some((item) => item.path === keysPath), route === keysPath)
@@ -169,7 +180,7 @@ export function Frame({ api, features, routes, route, pageKey, session, space, o
   useKeys("page", keys, KEY_ORDER.frame)
 
   const manage = listed(placePath("settings.spaces")) ? placeHref("settings.spaces") : undefined
-  const switcher = <SpaceSwitcher api={api} session={session} space={space} route={route} mode={nav.mode} manage={manage} />
+  const switcher = <SpaceSwitcher api={api} needs={needs} session={session} space={space} route={route} mode={nav.mode} manage={manage} />
   return (
     <SidebarContext.Provider value={data}>
       <PageBarHost.Provider value={bar}>

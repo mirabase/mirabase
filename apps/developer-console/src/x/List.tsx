@@ -15,7 +15,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { localeOf, useI18n } from "../i18n.ts"
 import { useKeys } from "../shell/keys.ts"
-import { isApplePlatform } from "../shell/sidebar.ts"
 import { tallyText, type Tally } from "../tally.ts"
 import { Skeleton, StateBlock } from "../ui.tsx"
 import { followLink, onLinkClick } from "./open.ts"
@@ -25,6 +24,8 @@ import type { BoardState, IconName } from "./types.ts"
 export type Column<T> = {
   readonly id: string
   readonly head: string
+  /** The head is somebody's own name (a folder): it is written as it is, cut when long, and shown whole on hover. */
+  readonly ownHead?: true
   /** A CSS width: `76px`, `1fr`, `minmax(220px, 2fr)`. */
   readonly width: string
   /**
@@ -56,9 +57,6 @@ export type ListMore = {
   readonly busy?: boolean | undefined
   readonly error?: string | undefined
 }
-
-/** A key hint of the list's foot: the keys as their caps show them, then what they do (`move`). */
-export type ListHint = { readonly keys: readonly string[]; readonly label: string }
 
 export type ListProps<T> = {
   readonly rows: readonly T[]
@@ -103,11 +101,6 @@ export type ListProps<T> = {
   readonly lines?: "two" | undefined
   /** The sort of the name column: its head becomes a button, as a column's does. */
   readonly nameSort?: { readonly dir: "asc" | "desc" | undefined; readonly onSort: () => void } | undefined
-  /**
-   * The key hints at the right of the foot. Absent: move, select (with `onSelect`), open, actions. `false`: none. A
-   * page whose rows have other keys (Y N E) passes its own.
-   */
-  readonly hints?: readonly ListHint[] | false | undefined
 }
 
 /** The widths at which the style sheet lets columns go (`hideBelow`). */
@@ -475,13 +468,6 @@ export function List<T>(p: ListProps<T>) {
   }
   if (windowed && state.kind === "ready") cells.push(gap(next, count))
 
-  const apple = typeof navigator !== "undefined" && isApplePlatform(navigator.platform, navigator.userAgent)
-  const hints: readonly ListHint[] = p.hints === false ? [] : p.hints ?? [
-    { keys: ["↑", "↓"], label: t("x.hint.move") },
-    ...(selectable ? [{ keys: ["X"], label: t("x.hint.select") }] : []),
-    { keys: ["↵"], label: t("x.hint.open") },
-    { keys: [apple ? "⌘K" : "Ctrl K"], label: t("x.hint.actions") },
-  ]
   const number = (value: number): string => value.toLocaleString(localeOf(language))
   const busy = p.more?.busy === true
   return (
@@ -494,7 +480,7 @@ export function List<T>(p: ListProps<T>) {
           role={p.tree === undefined ? "grid" : "treegrid"} aria-label={p.label} aria-busy={state.kind === "loading" || p.more?.busy === true}
           aria-multiselectable={selectable ? true : undefined} aria-rowcount={windowed ? count + 1 : undefined}
         >
-          <thead role="rowgroup">
+          <thead role="rowgroup" hidden={state.kind === "empty"}>
             <tr role="row">
               {selectable && (
                 <th role="columnheader" scope="col" className="x-cell-check">
@@ -505,8 +491,8 @@ export function List<T>(p: ListProps<T>) {
               )}
               <th role="columnheader" scope="col" aria-sort={ariaSort(p.nameSort)}>{sortHead(p.nameHead ?? t("common.name"), p.nameSort)}</th>
               {p.columns.map((column) => (
-                <th key={column.id} role="columnheader" scope="col" data-align={column.align} data-hide-below={column.hideBelow === undefined ? undefined : columnBreak(column.hideBelow)} aria-sort={ariaSort(column.sort)}>
-                  {sortHead(column.head, column.sort)}
+                <th key={column.id} role="columnheader" scope="col" data-align={column.align} data-hide-below={column.hideBelow === undefined ? undefined : columnBreak(column.hideBelow)} aria-sort={ariaSort(column.sort)} title={column.ownHead === true ? column.head : undefined}>
+                  {column.ownHead === true ? <span className="x-head-own">{column.head}</span> : sortHead(column.head, column.sort)}
                 </th>
               ))}
               {p.menuOf !== undefined && <th role="columnheader" scope="col" className="x-cell-menu"><span className="visually-hidden">{t("common.actions")}</span></th>}
@@ -532,9 +518,8 @@ export function List<T>(p: ListProps<T>) {
           </div>
         )}
       </div>
-      {(p.foot !== undefined || p.more !== undefined || hints.length > 0) && (
-        // On a phone the key hints are not drawn: a foot that holds nothing else is not either.
-        <div className="x-list-foot" data-hints={p.foot === undefined && p.more === undefined ? "only" : undefined}>
+      {(p.foot !== undefined || p.more !== undefined) && (
+        <div className="x-list-foot">
           {p.more !== undefined && (
             <>
               <span data-testid="loaded">
@@ -547,11 +532,6 @@ export function List<T>(p: ListProps<T>) {
             </>
           )}
           {p.foot}
-          {hints.length > 0 && (
-            <span className="x-hints" aria-hidden="true">
-              {hints.map((hint) => <span key={hint.label} className="x-hint">{hint.keys.map((key) => <kbd key={key} className="x-kbd">{key}</kbd>)} {hint.label}</span>)}
-            </span>
-          )}
         </div>
       )}
       </InRow.Provider>

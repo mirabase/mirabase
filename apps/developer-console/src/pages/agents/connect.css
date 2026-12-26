@@ -12,10 +12,8 @@
 .x-con-error { color: var(--danger); font-size: 12.5px; overflow-wrap: anywhere; }
 .x-con-panel > * + * { margin-top: 14px; }
 
-/* The one text for any agent: the only box with a solid border. */
-.x-con-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px; border: 1px solid var(--line-strong); }
-.x-con-prompt > p { flex: 1 1 150px; }
 .x-con-panel > .x-con-lab { margin: 18px 0 8px; }
+.x-con-panel > .x-con-lab:first-child { margin-top: 0; }
 .x-con-panel > .x-con-lab + * { margin-top: 0; }
 .x-con-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .x-con-tile { min-width: 0; min-height: 34px; padding: 6px 8px; border: 1px solid var(--x-hair); border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; line-height: 1.3; overflow-wrap: anywhere; cursor: pointer; touch-action: manipulation; }
@@ -39,7 +37,7 @@
 .x-con-named-head > span { min-width: 0; overflow-wrap: anywhere; }
 .x-con-steps, .x-con-needs { margin: 0; padding: 0 0 0 18px; font-size: 12.5px; overflow-wrap: anywhere; }
 .x-con-steps { list-style: lower-alpha; }
-.x-con-needs { list-style: square; color: var(--muted); font-size: 12px; }
+.x-con-needs { padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
 .x-con-steps li + li, .x-con-needs li + li { margin-top: 4px; }
 
 /* One setting a line: its name at the left, its control at the right. */
@@ -54,7 +52,6 @@
 
 .x-con-wait { display: flex; align-self: stretch; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 28px; }
 .x-con-wait > [role="status"] { flex: 1 1 0; min-width: 150px; overflow-wrap: anywhere; }
-.x-con-every { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .x-con-foot { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* The form of a new key. */

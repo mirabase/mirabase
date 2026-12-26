@@ -26,7 +26,7 @@ Entry
 
 Space 是权限和路径的边界。每个账户有一个默认 Space，也可以用 `POST /v2/spaces` 创建更多 Space。成员、角色和文件树都按 Space 划分。
 
-凡是填 Space id 的地方都可以写 `default`：调用方看得到自己的默认 Space 时，它指那个 Space；否则调用方只能看到一个 Space 时（例如只限定一个 Space 的 Key，或只加入了一个 Space 的 Agent），`default` 就是那个 Space；其余情况返回 404 `not_found`，这时要传 Space id。
+凡是填 Space id 的地方都可以写 `default`：调用方看得到自己的默认 Space 时，它指那个 Space；否则调用方只能看到一个 Space 时（例如只限定一个 Space 的 Key，或只加入了一个 Space 的 Agent），`default` 就是那个 Space；其余情况返回 404 `not_found`，这时要传 Space id。错误里的 `candidates` 会列出调用方可以写入的 Space，最多 12 个。
 
 一个账户可以有多个 Space（上限为 `tenant_spaces`，见 [限流与限额](https://mirabase.io/zh/developers/conventions#rate-limits)），因此可以为每个最终用户或每个项目分别创建一个。使用 `DELETE /v2/spaces/{space_id}` 删除 Space 会移除其中的全部数据且不可撤销。删除默认 Space 会返回 409 `default_space_protected`。
 
@@ -82,7 +82,7 @@ user.files.write("/notes/plan.md", "We ship on Friday.\n", wait_seconds=10)  # u
 hits = user.search("when do we ship?")  # reads this Space only
 ```
 
-- `search`、`context` 和 `answer` 不传 `space_ids` 时读取这个 Key 能读取的全部 Space，不只是默认 Space。请求仅涉及单个用户时，指定该用户的 Space。SDK 中固定在一个 Space 上的客户端只读那个 Space。
+- `search`、`context` 和 `answer` 不传 `space_ids` 时读取这个 Key 能读取的全部 Space，不只是默认 Space。请求仅涉及单个用户时，指定该用户的 Space。SDK 中固定在一个 Space 上的客户端只读那个 Space。一次请求读取多个 Space 时，每条结果都带有所在 Space 的名称 `space_name`，上下文包的 `text` 版式也会把它写进标签，例如 `in "Design"`。`compact` 版式只给记忆写名称，免得名称占掉正文的预算；通过 MCP 使用时，`mira.context` 会在正文后面列出每条引用所在的 Space。
 - 带 `external_id` 查询参数的 `GET /v2/spaces` 按 `external_id` 查找 Space，最多返回一个且不会创建（SDK 中对应 `spaces.findByExternalId` 和 `spaces.find_by_external_id`）。
 - `external_id` 会出现在路径中，因此不能包含 `/`、`\`、`%` 或控制字符，也不能是 `.` 或 `..`。创建或修改 Space 时使用这样的值返回 422 `validation_error`。
 - 删除 Space 之后，它的 `external_id` 可以再次使用。
@@ -170,7 +170,9 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 <a id="files"></a>
 ## 文件
 
-有路径的 Entry 即文件。路径即身份：两个路径存放相同的字节即为两个文件。重命名和移动不会改变 Entry id。文件名和正文一起被检索，重命名后按新名字检索。自带标题的 PDF 和电子书按自带的标题检索，不按文件名。Entry 也可以没有路径，例如通过 `ingest` 导入的网址和文本，此时其 `file` 为 `null`。
+有路径的 Entry 即文件。路径即身份：两个路径存放相同的字节即为两个文件，永久删除其中一个，另一个仍会保留（[分支](#branch)中的除外）。重命名和移动不会改变 Entry id。文件名和正文一起被检索，重命名后按新名字检索。自带标题的 PDF 和电子书按自带的标题检索，不按文件名。Entry 也可以没有路径，例如通过 `ingest` 导入的网址和文本，此时其 `file` 为 `null`。
+
+同一份文件在旧文件旁边又存了一次时，搜索、上下文和回答只使用较新的那份。这适用于同一文件夹中的副本（`plan (1).md`）和修改后的版本（`plan-v2.md`），也适用于标题相同、没有路径的文本。引擎会同时比较名称和正文：只要数字、日期、名称或编号不同，或者无法确定，两份就都能被搜到。要替换某个内容，请把新的正文存到原来的路径，搜索就只会找到新的内容。因此，用同一模板写的两份报告无论多么相似，都是两份文件。较旧的文件不会被删除，仍然可以按路径和 id 读取。
 
 **有路径用 `files`，按 id 用 `entries`**，两者的读取参数相同。详见 [文件与版本](https://mirabase.io/zh/developers/files)。
 
@@ -185,7 +187,9 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 | `readable` | 已提交 | 按路径或 id 读取原件 |
 | `searchable` | 请求体中 64 KiB 以内的文本已进入新鲜缓冲 | 词法检索 |
 | `indexed` | 处理完成 | 全文检索、向量检索和重排检索 |
-| `failed` | 处理失败，字节仍可读 | 读取原件，或调用 `reprocess`。若仅索引失败（`embedding_unavailable`、`indexing_interrupted`），原本 `searchable` 的文本仍可按字词搜到 |
+| `failed` | 处理失败，字节仍可读 | 读取原件，或调用 `reprocess`。若因服务故障而失败（`embedding_unavailable`、`indexing_interrupted`、`processing_interrupted`），原本 `searchable` 的文本仍可按字词搜到，并会自动重新处理 |
+
+已确认的写入不会因为处理失败而被旧文本取代。从写入到处理完成之前，检索返回上一个版本。新版本的某个处理步骤一旦失败，检索就不再返回被它替换的文本，重试期间也是如此；新版本变为 `indexed` 后，检索返回新版本。
 
 写入在处理完成之前就已提交。需要等待处理完成时，在写入请求中传入 `Prefer: wait=N`（见 `PUT /v2/spaces/{space_id}/files`）。`N` 最多 10 秒；对话 `ingest` 带 `for=memories` 时最多 30 秒；超出返回 `422 validation_error`（见 [Waiting for processing](../api.md#waiting-for-processing)）。
 
@@ -241,7 +245,11 @@ curl -X PATCH "$MIRABASE_API_URL/v2/spaces/$SPACE_ID" \
 <a id="branch"></a>
 ## 分支
 
-分支是叠在 Space 主线上的写时复制层，用作 Agent 的工作区。分支中的内容不会创建版本，也不会被处理。只有在合并到主线时，每个路径才会成为一个新版本。详见 [分支与挂载](https://mirabase.io/zh/developers/branches)。
+分支是叠在 Space 主线上的写时复制层，用作 Agent 的工作区。分支中的内容不会创建版本，也不会被处理。只有在合并到主线时，每个路径才会成为一个新版本。
+
+在主线上永久删除一个文件，也会把它从该 Space 的分支和检查点中删除，在分支中改过、移动过或两者都有的也一样。分支中内容与它某个版本完全相同的其他文件会一并删除；同一分支中新建的文件，如果内容与它在该分支中的内容完全相同，也会一并删除。有三种内容会保留到分支被删除为止：分支修改的其他副本，例如放在另一个分支、覆盖了别的文件，或在最后一次修改之前复制的；引擎升级到 0.12 之前就在分支中移动过、同时也改过的文件；打包文件和压缩包里的内容。如果分支把主线上的另一个文件移到了被删文件的路径，那个文件会保留。如果分支还改过它，这份修改会被删除，因为无法判断改的是哪个文件。它在主线上的版本会保留：合并不会删除它；如果分支在它的路径上放了别的文件，合并会报告冲突。主线上的其他文件不受影响，内容相同也会保留。把文件移到废纸篓不影响分支。
+
+详见 [分支与挂载](https://mirabase.io/zh/developers/branches)。
 
 <a id="access"></a>
 ## 访问控制

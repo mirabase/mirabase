@@ -3,7 +3,7 @@
  * field, does. An option that needs typing (another budget, a time, labels, a path, a key) opens one line under the
  * options.
  */
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 
 import { useI18n, useStrings } from "../../i18n.ts"
 import { holdPlaygroundKey } from "../../observe/playground-api.ts"
@@ -41,8 +41,6 @@ export type QuestionProps = PageProps & {
   readonly onKey: () => void
   /** Runs as a key instead of the signed-in person. */
   readonly keyed: boolean
-  /** Before the options on a phone: the page bar has no room for its actions there. */
-  readonly more?: ReactNode
 }
 
 const BUDGETS = [500, 1000, 2000, 4000, 8000, 16_000]
@@ -100,7 +98,7 @@ function Edit({ label, type = "text", initial, mono = false, problem, onApply, o
   )
 }
 
-export function Question({ api, session, space, form, onForm, running, onRun, onStop, focus = false, placeholder, denied, problem, onKey, keyed, more }: QuestionProps) {
+export function Question({ api, session, space, form, onForm, running, onRun, onStop, focus = false, placeholder, denied, problem, onKey, keyed }: QuestionProps) {
   const { language } = useI18n()
   const s = useStrings(CONTEXT_STRINGS)
   const { spaces } = useSpaces(api)
@@ -171,7 +169,6 @@ export function Question({ api, session, space, form, onForm, running, onRun, on
       {denied !== undefined && <p className="x-ctx-note">{denied}</p>}
       <div className="x-filterbar x-ctx-options">
         <div className="x-filterbar-left">
-          {more}
           <RadioGroup<ContextMode> label={s("mode")} value={form.mode} onChange={(mode) => { change({ mode }) }} options={[{ id: "context", label: s("mode.context") }, { id: "search", label: s("mode.search") }]} />
           {!search && (
             <FilterPicker

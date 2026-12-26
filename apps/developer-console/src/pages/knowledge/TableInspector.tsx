@@ -9,7 +9,7 @@ import { useEffect, useId, useMemo, useState } from "react"
 
 import { ApiError } from "../../api.ts"
 import { readTable, type EngineTable } from "../../file-read.ts"
-import { localeOf, useI18n, useStrings } from "../../i18n.ts"
+import { joinParts, localeOf, useI18n, useStrings } from "../../i18n.ts"
 import { aggregateRequestText, AGGREGATE_OPS, isKeyOnly, knowledgeApi, type AggregateOp, type AggregateRequest, type TableDetail } from "../../knowledge-api.ts"
 import { notify } from "../../shell/notice-store.ts"
 import { Skeleton, StateBlock, useErrorText } from "../../ui.tsx"
@@ -23,6 +23,7 @@ import { useCaps } from "../../x/use-caps.ts"
 import { KNOWLEDGE_STRINGS, type KnowledgeKey } from "./strings.ts"
 import { opensFile, tableName } from "./wall-model.ts"
 import "./knowledge.css"
+import { Also } from "../../x/Also.tsx"
 
 type Read =
   | { readonly state: "loading" }
@@ -90,7 +91,6 @@ function RequestForm({ table, sheet, baseUrl, spaceId, onClose }: { readonly tab
         <input id={`${uid}-values`} type="text" value={values} disabled={where === ""} placeholder={s("kn.agg.values")} autoComplete="off" spellCheck={false} onChange={(event) => { setValues(event.target.value) }} />
       </div>
       <pre className="x-kn-code" tabIndex={0} aria-label={t("x.kind.request")}>{text}</pre>
-      <p className="x-kn-note">{s("kn.agg.note")}</p>
       <div className="x-kn-request-foot">
         <button type="submit" className="x-button" data-primary="true">{t("verb.copyRequest")}</button>
         <button type="button" className="x-button" onClick={onClose}>{t("common.close")}</button>
@@ -183,7 +183,7 @@ export function TableInspector({ api, session, space, id, parent, onStep, onChan
         <>
           <p className="x-kn-fact-state">
             {s("kn.shape", { rows: table.rows.toLocaleString(locale), columns: table.columns.toLocaleString(locale) })}
-            {table.sheet !== undefined && table.sheet !== "" && tableName(table) !== table.sheet && <> · {s("kn.sheet", { name: table.sheet })}</>}
+            {table.sheet !== undefined && table.sheet !== "" && tableName(table) !== table.sheet && <Also>{s("kn.sheet", { name: table.sheet })}</Also>}
           </p>
           <CameFrom fileId={table.entry_id} spaceId={space?.id} path={table.path ?? s("kn.noPath")} opens={opens} />
           {building && space !== undefined && <RequestForm table={table} sheet={sheet} baseUrl={api.baseUrl} spaceId={space.id} onClose={closeForm} />}
@@ -204,9 +204,7 @@ export function TableInspector({ api, session, space, id, parent, onStep, onChan
                   </tbody>
                 </table>
               </div>
-              {shown < rowsNow.table.rows.length
-                ? <p className="x-kn-note"><button type="button" className="x-link" onClick={() => { setShown(shown + ROWS_PAGE) }}>{t("common.more")}</button></p>
-                : loaded < total && <p className="x-kn-note">{s("kn.rowsCapped", { n: loaded.toLocaleString(locale) })}</p>}
+              {shown < rowsNow.table.rows.length && <p className="x-kn-note"><button type="button" className="x-link" onClick={() => { setShown(shown + ROWS_PAGE) }}>{t("common.more")}</button></p>}
             </>
           )}
           {(rowsNow.state === "failed" || (sheet !== 0 && opens)) && <p className="x-kn-note">{s("kn.rowsHidden")}</p>}
@@ -216,7 +214,7 @@ export function TableInspector({ api, session, space, id, parent, onStep, onChan
               ? types.map((column) => (
                 <li key={column.letter}>
                   <span>{column.name}</span>
-                  <span className="x-kn-count">{[TYPE_KEYS[column.type] === undefined ? column.type : s(TYPE_KEYS[column.type] ?? "kn.type.text"), column.unit, column.currency].filter((part) => part !== undefined && part !== "").join(" · ")}</span>
+                  <span className="x-kn-count">{joinParts([TYPE_KEYS[column.type] === undefined ? column.type : s(TYPE_KEYS[column.type] ?? "kn.type.text"), column.unit, column.currency], language)}</span>
                 </li>
               ))
               : table.column_names.map((name, index) => <li key={`${name}-${String(index)}`}><span>{name}</span></li>)}

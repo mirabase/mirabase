@@ -1,4 +1,4 @@
-# Models and what gets installed
+# Which models a self-hosted Mirabase needs, and what gets installed
 
 This page answers three questions for a self-hosted Mirabase: what runs on your machine, which models the engine uses
 and for what, and what you need to set up yourself. [Configuration](configuration.md#models) has the setup command and
@@ -139,7 +139,8 @@ container: `MIRABASE_OCR_CMD`. The image ships two.
 | `node /app/dist/recognition/dashscope-cli.js ocr {input}` | DashScope's `qwen-vl-ocr-2025-11-20` (Singapore region) | `DASHSCOPE_API_KEY` |
 
 A scanned PDF is rendered page by page with poppler, 8 pages per call and at most 200 pages per document
-(`MIRABASE_OCR_PAGES_PER_SLICE`, `MIRABASE_OCR_MAX_TOTAL_PAGES`). Without OCR such files are stored and readable, and
+(`MIRABASE_OCR_PAGES_PER_SLICE`, `MIRABASE_OCR_MAX_TOTAL_PAGES`), at 144 dpi or, for a page that would exceed 100
+million pixels, at a resolution that gives about that many. Without OCR such files are stored and readable, and
 their processing ends `failed` with `not_configured`; after you turn OCR on, `POST /v2/entries/{entry_id}/reprocess`
 processes them again ([Queue operations](queue-operations.md)). The models check reports OCR as `on` without calling it;
 `--check --deep` sends it one small generated image with known text and reports `ok` when the text comes back, `warn`

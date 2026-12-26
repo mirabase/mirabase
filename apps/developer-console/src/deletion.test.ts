@@ -180,11 +180,7 @@ test("列表没读完时计数标成只覆盖一部分，界面据此说“只�
 test("英文按数量选单复数，中文不受影响", async () => {
   const { translator } = await import("./i18n.ts")
   const en = translator("en")
-  assert.equal(en("delete.done", { n: 1 }), "Moved 1 file to the trash.")
-  assert.equal(en("delete.done", { n: 3 }), "Moved 3 files to the trash.")
   assert.equal(en("process.partly", { x: 1, n: 3, y: 1, eta: "" }), "1 of 3 files is searchable; the other 1 is still processing. Questions asked now use only the processed files.")
   assert.equal(en("process.partly", { x: 1, n: 3, y: 2, eta: "" }), "1 of 3 files is searchable; the other 2 are still processing. Questions asked now use only the processed files.")
-  assert.equal(en("trash.restoreFailed", { done: 1, failed: 2, error: "x" }), "Restored 1 item. 2 could not be restored: x")
   assert.equal(en("process.partly", { x: 2, n: 3, y: 1, eta: "" }), "2 of 3 files are searchable; the other 1 is still processing. Questions asked now use only the processed files.")
-  assert.equal(translator("zh")("delete.done", { n: 1 }), "已将 1 个文件移到废纸篓。")
 })

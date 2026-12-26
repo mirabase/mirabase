@@ -1,24 +1,46 @@
-const INTERNAL_LINK_TAIL = /\]\([ \t]*<?mirabase-citation:[^\s)>]+>?[ \t]*\)/iuy
+const INTERNAL_LINK_HEAD = /\]\([ \t]*<?mirabase-citation:/iuy
+const INTERNAL_LINK_URI_END = /[\s)>]/gu
+const INTERNAL_LINK_CLOSE = />?[ \t]*\)/uy
 const INTERNAL_URI = /<?mirabase-citation:[^\s<>)]*>?/giu
 const REFERENCE_HEADING = /^ {0,3}(?:#{1,6}[ \t]+)?(?:引用|来源)(?:[ \t]*[0-9一二三四五六七八九十]+)?[ \t]*[:：]?[ \t]*/gmu
 const REFERENCE_TITLE = /^(?:引用|来源)(?:[ \t]*[0-9一二三四五六七八九十]+)?(?:[ \t]*[:：]|[ \t]*$)/u
+
+/**
+ * Finds where the internal link whose text closes at `stop` ends, or -1. Links that never close share the end of their
+ * URI, so that end and what follows it are looked up once and kept: calls must come with a growing `stop`.
+ */
+function internalLinkEnds(text: string): (stop: number) => number {
+  let uriEnd = -1, linkEnd = -1
+  return (stop) => {
+    INTERNAL_LINK_HEAD.lastIndex = stop
+    if (!INTERNAL_LINK_HEAD.test(text)) return -1
+    const uri = INTERNAL_LINK_HEAD.lastIndex
+    if (uri > uriEnd) {
+      INTERNAL_LINK_URI_END.lastIndex = uri
+      uriEnd = INTERNAL_LINK_URI_END.exec(text)?.index ?? text.length
+      INTERNAL_LINK_CLOSE.lastIndex = uriEnd
+      linkEnd = INTERNAL_LINK_CLOSE.test(text) ? INTERNAL_LINK_CLOSE.lastIndex : -1
+    }
+    return uriEnd > uri ? linkEnd : -1
+  }
+}
 
 /**
  * Removes internal links shaped `[text](mirabase-citation:…)`. A single regex for the whole link is quadratic on a line
  * with unclosed `[`; this scan reads each character once.
  */
 function removeInternalLinks(text: string, onFound: () => void): string {
+  const linkEndFrom = internalLinkEnds(text)
   let output = "", cursor = 0
   for (let open = text.indexOf("["); open >= 0;) {
     let stop = open + 1
     while (stop < text.length && text[stop] !== "]" && text[stop] !== "\r" && text[stop] !== "\n") stop += 1
     if (stop >= text.length) break
     if (text[stop] === "]") {
-      INTERNAL_LINK_TAIL.lastIndex = stop
-      const tail = INTERNAL_LINK_TAIL.exec(text)
-      if (tail !== null) {
+      const end = linkEndFrom(stop)
+      if (end >= 0) {
         output += text.slice(cursor, open)
-        cursor = stop + tail[0].length
+        cursor = end
         onFound()
         open = text.indexOf("[", cursor)
         continue

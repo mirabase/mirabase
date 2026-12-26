@@ -1,3 +1,4 @@
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 import { z } from "zod"
 
 import type { AuthContext } from "../access/auth/index.js"
@@ -71,12 +72,15 @@ function resolveColumn(profile: TableProfile, name: string, field: string): Colu
   throw new EngineError("validation_error", 422, `${field}: no column named ${JSON.stringify(name)}`, field)
 }
 
-/** The current version of an entry the caller can read in this Space, or the requested version of it. */
+/**
+ * The current version of an entry the caller can read in this Space, or the requested version of it. Once a newer write
+ * whose processing failed replaced the current version, it is the latest one, so its numbers are never given as current.
+ */
 async function versionOf(engine: Engine, auth: AuthContext, spaceId: string, entryId: string, requested: string | undefined): Promise<string> {
   const params: unknown[] = []
   const scope = entryVisibility(params, auth)
   const row = (await scopeEngine(engine, auth).db.query<{ readonly version_id: string | null }>(
-    `/* knowledge-table-version */ SELECT e.current_version_id AS version_id ${scope.from}
+    `/* knowledge-table-version */ SELECT CASE WHEN ${replacedTextSql("e")} THEN e.latest_version_id ELSE e.current_version_id END AS version_id ${scope.from}
       WHERE ${[...scope.where, "e.deleted = FALSE", `e.id = $${params.push(entryId)}`, `e.collection_id = $${params.push(spaceId)}`,
         // A task record is a system file, not a table of the knowledge layer (`paths/task-records-sql.ts`).
         `NOT ${entryIsTaskRecordSql("e")}`].join(" AND ")}`,

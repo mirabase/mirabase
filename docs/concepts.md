@@ -25,7 +25,7 @@ Entry
 
 A Space is the boundary for permissions and paths. Every account has a default Space, and `POST /v2/spaces` creates more. Members, roles, and the file tree are all per Space.
 
-Wherever a Space id goes, `default` names the caller's own default Space when the caller can see it. Otherwise, when the caller can see exactly one Space, such as a key limited to one Space or an agent that is a member of one Space, `default` is that Space. Otherwise the request returns 404 `not_found`: pass a Space id.
+Wherever a Space id goes, `default` names the caller's own default Space when the caller can see it. Otherwise, when the caller can see exactly one Space, such as a key limited to one Space or an agent that is a member of one Space, `default` is that Space. Otherwise the request returns 404 `not_found`: pass a Space id. The error's `candidates` lists up to 12 Spaces the caller can write in.
 
 An account can hold many Spaces (up to `tenant_spaces`, see [Rate limits and quotas](https://mirabase.io/developers/conventions#rate-limits)), so you can give each end user or each project its own. Deleting a Space with `DELETE /v2/spaces/{space_id}` removes all data in it and cannot be undone. Deleting the default Space returns 409 `default_space_protected`.
 
@@ -81,7 +81,7 @@ user.files.write("/notes/plan.md", "We ship on Friday.\n", wait_seconds=10)  # u
 hits = user.search("when do we ship?")  # reads this Space only
 ```
 
-- `search`, `context`, and `answer` without `space_ids` read every Space the key can read, not only the default Space. When a request targets one user, specify that user's Space. In the SDKs, a client pinned to a Space reads that Space only.
+- `search`, `context`, and `answer` without `space_ids` read every Space the key can read, not only the default Space. When a request targets one user, specify that user's Space. In the SDKs, a client pinned to a Space reads that Space only. When a request reads more than one Space, each result carries the Space's name as `space_name`, and the `text` layout of a context pack writes it in the label, such as `in "Design"`. The `compact` layout names it only for memories, so that names do not take budget from the passages; over MCP, `mira.context` lists the Space of every citation after the text.
 - `GET /v2/spaces` with the `external_id` query parameter looks up a Space by `external_id`, returns at most one Space, and never creates one (`spaces.findByExternalId` and `spaces.find_by_external_id` in the SDKs).
 - An `external_id` appears in paths, so it cannot contain `/`, `\`, `%`, or control characters, and cannot be `.` or `..`. Creating or updating a Space with such a value returns 422 `validation_error`.
 - Deleting a Space frees its `external_id` for reuse.
@@ -168,7 +168,9 @@ The following `GET /v2/entries/{entry_id}` response shows an indexed Markdown fi
 
 ## Files
 
-An Entry with a path is a file. The path is the identity: the same bytes at two paths are two files. Renames and moves preserve the Entry id. A file's name is searched together with its text, and after a rename search finds the file by its new name. A PDF or an e-book that carries a title of its own is searched by that title instead of its name. An Entry can also have no path, such as a URL or text added through `ingest`, in which case `file` is `null`.
+An Entry with a path is a file. The path is the identity: the same bytes at two paths are two files, and purging one leaves the other (on a [branch](#branch) it does not). Renames and moves preserve the Entry id. A file's name is searched together with its text, and after a rename search finds the file by its new name. A PDF or an e-book that carries a title of its own is searched by that title instead of its name. An Entry can also have no path, such as a URL or text added through `ingest`, in which case `file` is `null`.
+
+When a file is stored again next to the older one, search, context and answers use only the newer file. This applies to a copy (`plan (1).md`) and to an edited version (`plan-v2.md`) in the same folder, and to a text without a path that has the same title. The engine compares both the names and the texts: if a number, a date, a name or an identifier differs, or if it is not sure, both stay searchable. To replace a value, store the new text at the same path: search then finds only the new one. So two reports made from one template are two documents, however alike they are. The older file is not deleted: it can still be read by path and by id.
 
 **Use `files` when you have a path and `entries` when you have an id**. Both take the same read parameters. See [Files and versions](https://mirabase.io/developers/files).
 
@@ -182,7 +184,9 @@ Knowledge is not a separate resource. It is the processing state of an Entry. Af
 | `readable` | Committed | Read the original by path or id |
 | `searchable` | Text up to 64 KiB from the request body is in the freshness buffer | Lexical search |
 | `indexed` | Processing finished | Full-text, vector, and reranked search |
-| `failed` | Processing failed; the bytes remain readable | Read the original, or call `reprocess`. Text that was `searchable` stays found by its words when only indexing failed (`embedding_unavailable`, `indexing_interrupted`) |
+| `failed` | Processing failed; the bytes remain readable | Read the original, or call `reprocess`. Text that was `searchable` stays found by its words when a service failed (`embedding_unavailable`, `indexing_interrupted`, `processing_interrupted`), and processing is started again automatically |
+
+A confirmed write is never replaced by older text because processing failed. Between a write and the end of its processing, search returns the previous version. Once a processing step of the new version has failed, search no longer returns the text it replaced, also while the step is tried again; it returns the new version when it is `indexed`.
 
 A write is committed before processing finishes. To wait for processing, send `Prefer: wait=N` on the write request (see `PUT /v2/spaces/{space_id}/files`). `N` is at most 10 seconds, or 30 with `for=memories` on a conversation `ingest`; a larger value is `422 validation_error` ([Waiting for processing](api.md#waiting-for-processing)).
 
@@ -237,7 +241,11 @@ What keeps the settings from changing the rules:
 <a id="branch"></a>
 ## Branches
 
-A branch is a copy-on-write layer over a Space's main line, used as an Agent's workspace. Content on a branch creates no versions and is not processed. Each path becomes a new version only when merged into main. See [Branches and mounts](https://mirabase.io/developers/branches).
+A branch is a copy-on-write layer over a Space's main line, used as an Agent's workspace. Content on a branch creates no versions and is not processed. Each path becomes a new version only when merged into main.
+
+Deleting a file permanently on main also removes it from the Space's branches and checkpoints, even where a branch had edited it, moved it or both. Any other branch file with the same bytes as one of its versions goes too, and so does a new file on the same branch with the bytes the deleted file has there. Three things stay until the branch is deleted: any other copy of an edit made on a branch, for example on another branch, in place of another file, or made before the last edit; a file that had been moved on the branch before the engine was upgraded to 0.12 and was edited too; and what is inside bundles and archives. If a branch had moved another main file to the deleted file's path, that file stays. If the branch had edited it as well, the edit goes, because it can be an edit of either file. Main's version stays on main: a merge does not delete it, and reports a conflict if the branch has another file at its path. Other files on main stay, even with the same bytes. Moving a file to the trash does not touch branches.
+
+See [Branches and mounts](https://mirabase.io/developers/branches).
 
 <a id="access"></a>
 ## Access control

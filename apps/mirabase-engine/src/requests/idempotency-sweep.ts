@@ -46,6 +46,9 @@ export function resolveIdempotencySweepConfig(
  * The delete is one transaction and selects candidates with `FOR UPDATE SKIP
  * LOCKED`, so replicas split work without a process-wide leader or durable
  * claims. There is no provider I/O to lease: rollback leaves every row intact.
+ *
+ * Tenants that are not `active` are skipped: the write fence refuses the delete
+ * of one such row and would take the whole batch with it.
  */
 export async function sweepExpiredIdempotencyForWorker(
   db: Db,
@@ -70,6 +73,9 @@ export async function sweepExpiredIdempotencyForWorker(
                SELECT tenant, principal_id, idempotency_key
                  FROM cloud_idempotency_ledger
                 WHERE expires_at <= clock_timestamp()
+                  AND NOT EXISTS (
+                    SELECT 1 FROM tenant_lifecycle_state AS state
+                     WHERE state.tenant = cloud_idempotency_ledger.tenant AND state.state <> 'active')
                 ORDER BY expires_at, tenant, principal_id, idempotency_key
                 LIMIT $1
                 FOR UPDATE SKIP LOCKED

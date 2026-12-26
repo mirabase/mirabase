@@ -21,7 +21,11 @@ func NewOptionalFromEnv() (*Client, error) {
 	if err := checkBaseURL(base); err != nil {
 		return nil, err
 	}
-	return New(base, strings.TrimSpace(os.Getenv("MIRABASE_API_KEY"))), nil
+	key := strings.TrimSpace(os.Getenv("MIRABASE_API_KEY"))
+	if err := RefuseManagementKey(key); err != nil {
+		return nil, err
+	}
+	return New(base, key), nil
 }
 
 // CheckBaseURL reports why raw cannot be used as the API URL: the rule FromEnv applies to MIRABASE_API_URL.
@@ -43,18 +47,8 @@ func normalBaseURL(raw string) (string, bool) {
 	if err != nil || u.Hostname() == "" {
 		return "", false
 	}
-	scheme := strings.ToLower(u.Scheme)
-	port := u.Port()
-	if port == "" {
-		switch scheme {
-		case "http":
-			port = "80"
-		case "https":
-			port = "443"
-		}
-	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	return scheme + "://" + host + ":" + port + strings.TrimRight(u.EscapedPath(), "/") + "?" + u.RawQuery, true
+	return strings.ToLower(u.Scheme) + "://" + host + ":" + portOf(u) + strings.TrimRight(u.EscapedPath(), "/") + "?" + u.RawQuery, true
 }
 
 // HasKey reports whether the client holds an API key.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import unittest
 from datetime import datetime, timedelta, tzinfo
 from email.message import Message
@@ -115,6 +116,26 @@ class FileEdgeGuardsTests(unittest.TestCase):
                     self.client.files.write("/big.bin", b"abcdef")
             self.assertEqual(ctx.exception.code, "invalid_response")
             self.assertEqual(len(self.server.to("POST", "/v2/uploads/upl_range/abort")), 1)
+
+    def test_a_part_that_had_arrived_when_its_url_expired_is_completed_with_the_stored_etag(self) -> None:
+        self.server.route(
+            "POST",
+            "/v2/spaces/spc_default/uploads",
+            {"status": 201, "json": {"id": "upl_6", "path": "/big.bin", "part_size": 4}},
+        )
+        offered = [{"part_number": 1, "url": f"{self.server.url}/store/1"}]
+        stored = [{"part_number": 1, "etag": "stored-1"}]
+        for data, received in ((offered, []), ([], stored)):
+            answer = {"json": {"data": data, "received": received, "required_headers": {}}}
+            self.server.queue("POST", "/v2/uploads/upl_6/parts", answer)
+        self.server.route("PUT", "/store/1", {"status": 403, "text": "expired"})
+        self.server.route("POST", "/v2/uploads/upl_6/complete", {"json": {"version_id": "ver_1"}})
+        self.server.route("POST", "/v2/uploads/upl_6/abort", {"status": 204})
+
+        with patch("mirabase._files.MAX_PUT_BYTES", 2):
+            self.client.files.write("/big.bin", b"abcd")
+        completed = json.loads(self.server.to("POST", "/v2/uploads/upl_6/complete")[0].body)
+        self.assertEqual(completed["parts"], stored)
 
     def test_upload_refresh_after_403_uses_refreshed_required_headers(self) -> None:
         self.server.route(

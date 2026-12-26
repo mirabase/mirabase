@@ -63,11 +63,22 @@ visits the dead heap rows. Any statement that deletes side-table rows marks the 
 The worker (`recall/lexeme-removals.ts`) claims dirty marks, writes their floor (the next transaction id, `xid8`) in a
 separate transaction, runs its own `VACUUM (VERBOSE) chunk_lexemes`, and clears a mark only when the removable horizon
 has passed the floor, the report covers the table and an index scan, no dead rows were skipped for lack of a cleanup
-lock, and index cleanup was not bypassed (including failsafe). Autovacuum and vacuums from other sessions are never
-trusted. Old snapshots (long transactions, logical dumps, replication slots) hold the horizon back and keep the marks.
+lock, and the table's index cleanup was not bypassed (including failsafe). Autovacuum and vacuums from other sessions
+are never trusted. "index scan bypassed" for the TOAST table (`pg_toast_…`) is normal and does not count: it says
+nothing about the index that is searched. Old snapshots (long transactions, logical dumps, replication slots) hold the horizon back and keep the marks.
 Vacuums run at least 10 s apart and at least 10 times the previous duration apart.
 
 Watch `mirabase_lexical_vacuum_last_duration_seconds` and `mirabase_lexical_removal_oldest_mark_age_seconds`.
+
+When the worker cannot use the report it logs `worker.lexeme_vacuum_report_unreadable` with a `reason`, keeps the marks
+and tries again in the next round. Those Spaces stay on the original statement meanwhile, which is correct but slower:
+
+- `index_bypassed`: the wraparound failsafe skipped the index. Vacuum the database, then the next round clears the marks.
+- `no_table_section`: the server skipped the table or does not write its messages in English. The report is read in
+  English, so set `lc_messages = 'C'` for the runtime role (`ALTER ROLE … SET lc_messages = 'C'`, as a superuser) and
+  restart the worker.
+- `no_removable_cutoff`, `no_index_scan_line`: the report has a form the worker does not know. Report it with the
+  PostgreSQL version.
 
 Table storage parameters (checked at startup) are a backstop: `autovacuum_vacuum_threshold = 2000`,
 `autovacuum_vacuum_scale_factor = 0`, `vacuum_index_cleanup = on`. The worker's clearing rule depends on the last one.

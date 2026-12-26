@@ -1,0 +1,7 @@
+{
+  "space": "ext:acme-web",
+  "folder": "/subagents",
+  "key_file": "~/.config/mirabase/agent-subagents.env",
+  "reports": 5,
+  "max_characters": 6000
+}

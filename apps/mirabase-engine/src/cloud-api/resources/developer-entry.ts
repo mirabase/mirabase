@@ -1,3 +1,4 @@
+import { replacedTextSql } from "../../db/replaced-text-sql.js"
 import { isMainChainStage } from "../../jobs/main-chain.js"
 import type { Queryable } from "@mirabase/database"
 import { z } from "zod"
@@ -242,7 +243,8 @@ const ENTRY_COLUMNS = (principal: number): string => `
                 WHERE fresh.entry_id = e.id AND fresh.version_id = e.latest_version_id) AS searchable,
        e.memory_kind, e.memory_scope, e.memory_pinned, e.memory_exclude,
        cap.kind AS capture_kind, ${captureMediaTypeSql("cap")} AS mime, ${captureSizeSql("cap")} AS size,
-       cap.meta ->> 'mirabase.mode' AS file_mode, e.labels, e.occurred_at, e.source_type, e.canonical_url, e.summary, v.created_at AS version_created_at, e.created_at, e.updated_at,
+       cap.meta ->> 'mirabase.mode' AS file_mode, e.labels, e.occurred_at, e.source_type, e.canonical_url,
+       CASE WHEN NOT ${replacedTextSql("e")} THEN e.summary END AS summary, v.created_at AS version_created_at, e.created_at, e.updated_at,
        node.name, located.path,
        ${spaceAccessRoleExpression("l", `$${String(principal)}`)} AS access_role`
 
@@ -270,6 +272,19 @@ export async function readDeveloperEntry(
   )
   const row = rows.rows[0]
   return row === undefined ? undefined : developerEntry(row, auth, options.summary === true)
+}
+
+/**
+ * The version a card or a dossier describes: the published one, or the latest one when nothing is published yet or a
+ * newer write whose processing failed replaced the published text (`db/replaced-text-sql.ts`).
+ */
+export async function describedVersionId(queryable: Queryable, entry: DeveloperEntry): Promise<string> {
+  const { current_version_id: current, latest_version_id: latest } = entry
+  if (current === undefined || current === latest) return latest
+  const rows = await queryable.query<{ readonly replaced: boolean }>(
+    `SELECT ${replacedTextSql("e")} AS replaced FROM entries AS e WHERE e.id = $1`, [entry.id],
+  )
+  return rows.rows[0]?.replaced === true ? latest : current
 }
 
 export type DeveloperEntryPage = { readonly data: readonly DeveloperEntry[]; readonly next_cursor?: string }

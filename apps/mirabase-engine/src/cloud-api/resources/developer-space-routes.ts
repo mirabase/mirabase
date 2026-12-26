@@ -5,26 +5,32 @@ import { z } from "zod"
 
 import { guardTenantLifecycleWrite } from "../../db/tenant-lifecycle-fence.js"
 import { developerAccountRolesSql } from "../../developer-api/account-state.js"
-import type { DeveloperApiLimits } from "../../developer-api/config.js"
+import { developerApiEnabled, type DeveloperApiLimits } from "../../developer-api/config.js"
 import type { Engine } from "../../engine.js"
 import { EngineError } from "../../engine-error.js"
 import { parsePath } from "../../paths/normalize.js"
 import { assertWriteRootInsideReadRoot, readCallerReadRoot } from "../../paths/read-root.js"
 import { readNodePaths, resolvePath } from "../../paths/resolve.js"
-import { recordGovernanceEvent } from "../../access/access-events.js"
-import { requireCapability, type AuthContext, type AuthServices } from "../../access/auth/index.js"
+import { makeMemberRoot } from "../../paths/store.js"
+import { auditGovernanceAttempt, recordAccessEvent, recordGovernanceEvent, type GovernanceEvent } from "../../access/access-events.js"
+import { isTenantRoot, managementKeyOf, requireCapability, type AuthContext, type AuthServices } from "../../access/auth/index.js"
+import { authContentNarrowed } from "../../access/space-access.js"
+import { scopeEngine } from "../../access/tenant-scope.js"
 import { parseCloudResourceId } from "../../requests/cloud-resource-input.js"
 import { developerSpaceId, externalIdOfSpaceRef, findVisibleSpaceByExternalId } from "../developer-default-space.js"
 import { assertDelegatedSpaces, assertNotDelegated } from "../delegation-bounds.js"
 import { withSpaceWriteSlot, type DeveloperLimiter } from "../developer-limits.js"
 import { authenticateCloudRequest, parseCloudInput, readCloudJson, type CloudHonoEnv } from "../http.js"
 import { beginOptionalIdempotentCommand, completeOptionalIdempotentCommand } from "../../requests/idempotency.js"
+import { personalCredentialOf } from "../api-key-reveal.js"
+import { requireCapabilityOrManagement } from "../management-key.js"
 import { deleteSpaceCommand } from "../space-delete.js"
+import { transferSpaceCommand, SpaceTransferRequestSchema } from "../space-transfer.js"
 import { spaceWriteTransaction } from "../space-write-transaction.js"
 import { targetPath } from "../tree-operations.js"
 import { assertTenantResourceRoom } from "../usage-counters.js"
 import { invalidateMemberExports } from "../../tree-jobs/export-store.js"
-import { assertOnlyQuery, parseDeveloperPage, type DeveloperPageQuery } from "./developer-page.js"
+import { assertOnlyQuery, parseDeveloperPage, singleQuery, type DeveloperPageQuery } from "./developer-page.js"
 import { SpaceDescriptionSchema, SpaceNameSchema } from "./space-contract.js"
 import { findSpaceByExternalId, readSpaceExtras, setRequireIfMatchForAgents, setSpaceExternalId, SpaceExternalIdSchema, WritableSpaceExternalIdSchema, type SpaceExtras } from "../space-external-id.js"
 import { SpaceExtractionUpdateSchema, SpaceExtractionViewSchema, spaceExtractionView, updateSpaceExtraction } from "../space-extraction.js"
@@ -34,6 +40,7 @@ import {
   listVisibleSpaces,
   lockSpaceForMembershipChange,
   readSpace,
+  spaceReachOf,
   updateVisibleSpace,
   upsertSpaceMembership,
   type SpaceRow,
@@ -46,7 +53,8 @@ const DeveloperSpaceSchema = z.object({
   /** The caller's own id for this Space (migration 0114); the key is absent when unset. */
   external_id: z.string().optional(),
   is_default: z.boolean(),
-  access_role: z.enum(["owner", "editor", "viewer"]),
+  /** `manager`: what a management key has in every Space, administration without content. No other caller gets it. */
+  access_role: z.enum(["owner", "editor", "viewer", "manager"]),
   /**
    * The caller's own read root and write root in this Space, as paths at read time. Omitted for owners and members
    * without roots.
@@ -188,22 +196,29 @@ async function resolveRoot(
   // Under `/.mirabase/` only the skills directory is allowed, the same rule as `tree/operations`.
   const path = targetPath(raw, field)
   const node = await resolvePath(tx, { tenantId: auth.tenant_id, spaceId }, path)
-  if (node === undefined) throw new EngineError("not_found", 404, `${field} is not an existing directory`, field)
+  if (node === undefined) {
+    // A management key cannot make a folder or look whether one exists, so in a new Space it would have no way to limit
+    // a member to one.
+    if (managementKeyOf(auth) !== undefined) return await makeMemberRoot(tx, { tenantId: auth.tenant_id, spaceId }, auth.principal_id, path, field)
+    throw new EngineError("not_found", 404, `${field} is not an existing directory`, field)
+  }
   if (node.kind !== "dir") throw new EngineError("not_a_directory", 409, `${field} must be a directory`, field)
   return node.id
 }
 
-function developerSpace(row: SpaceRow, roots?: CallerRoots, extras?: SpaceExtras): DeveloperSpace {
+function developerSpace(auth: AuthContext, row: SpaceRow, roots?: CallerRoots, extras?: SpaceExtras): DeveloperSpace {
   const externalId = extras?.externalId
+  const manager = managementKeyOf(auth) !== undefined
   // A stored value that no longer validates reads as no settings, as it does for distillation.
-  const extraction = spaceExtractionView(extras?.extraction, row.access_role === "owner" ? "owner" : "reader")
+  // A management key gets none: the settings describe what is kept from the content.
+  const extraction = manager ? undefined : spaceExtractionView(extras?.extraction, row.access_role === "owner" ? "owner" : "reader")
   return {
     id: row.id,
     name: row.name,
     ...(row.description === null ? {} : { description: row.description }),
     ...(externalId === undefined ? {} : { external_id: externalId }),
     is_default: row.is_default,
-    access_role: row.access_role,
+    access_role: manager ? "manager" : row.access_role,
     ...(roots?.read_root === undefined ? {} : { read_root: roots.read_root }),
     ...(roots?.write_root === undefined ? {} : { write_root: roots.write_root }),
     ...(extraction === undefined ? {} : { extraction }),
@@ -220,7 +235,7 @@ type CallerRoots = { readonly read_root?: string; readonly write_root?: string }
  * Owners have none. One statement per page; `/v1` Space reads do not call it.
  */
 async function readCallerRoots(db: Queryable, auth: AuthContext, spaceIds: readonly string[]): Promise<ReadonlyMap<string, CallerRoots>> {
-  if (spaceIds.length === 0) return new Map()
+  if (spaceIds.length === 0 || managementKeyOf(auth) !== undefined) return new Map()
   const rows = (await db.query<{ readonly space_id: string; readonly write_root_node_id: string | null; readonly read_root_node_id: string | null }>(
     `SELECT acl.space_id, acl.write_root_node_id, acl.read_root_node_id FROM space_acl AS acl
        JOIN collections AS space ON space.tenant = acl.tenant AND space.id = acl.space_id
@@ -246,8 +261,25 @@ async function spaceWithExternalId(engine: { readonly db: Queryable }, auth: Aut
   const parsed = SpaceExternalIdSchema.safeParse(raw[0])
   if (!parsed.success) throw new EngineError("validation_error", 422, "external_id must be 1 to 256 characters", "external_id")
   const id = await findSpaceByExternalId(engine.db, auth.tenant_id, parsed.data)
-  const row = id === undefined ? undefined : await readSpace(engine, auth, id)
+  const row = id === undefined ? undefined : await readSpace(engine, auth, id, spaceReachOf(auth))
   return row === undefined ? [] : [row]
+}
+
+/** `requireVisibleSpace` for the Space itself, not its content: a management key reads the Spaces it administers. */
+async function requireListedSpace(engine: { readonly db: Queryable }, auth: AuthContext, spaceId: string): Promise<SpaceRow> {
+  const row = await readSpace(engine, auth, spaceId, spaceReachOf(auth))
+  if (row === undefined) throw new EngineError("not_found", 404, "Space not found", "space_id")
+  return row
+}
+
+/**
+ * The account's Owner signed in as a person (`personalCredentialOf`), without a Space or metadata bound: administers
+ * memberships as a management key does. Otherwise the Owner could do less in the console than with a key they created
+ * there.
+ */
+export async function isOwnerInPerson(db: Transaction, engine: Engine, auth: AuthContext): Promise<boolean> {
+  if (auth.delegation !== undefined || authContentNarrowed(auth) || auth.api_key?.oauth !== undefined) return false
+  return await isTenantRoot(db, auth.tenant_id, auth.principal_id) && await personalCredentialOf(db, engine.env, auth) === "person"
 }
 
 export async function requireVisibleSpace(engine: { readonly db: Queryable }, auth: AuthContext, spaceId: string): Promise<SpaceRow> {
@@ -286,22 +318,32 @@ async function applyMemberSettings(tx: Transaction, auth: AuthContext, input: {
 }
 
 /**
- * The member's read root before the change; null when there is no member row or no root. Read after the Space lock, in
- * the same transaction as the change.
+ * The member before the change; undefined when there is no member row. Read after the Space lock, in the same
+ * transaction as the change.
  */
-async function readMemberReadRoot(tx: Transaction, auth: AuthContext, spaceId: string, principalId: string): Promise<string | null> {
-  const rows = await tx.query<{ readonly read_root_node_id: string | null }>(
-    "SELECT read_root_node_id FROM space_acl WHERE tenant = $1 AND space_id = $2 AND principal_id = $3",
+async function readMember(tx: Transaction, auth: AuthContext, spaceId: string, principalId: string): Promise<MemberRow | undefined> {
+  return (await tx.query<MemberRow>(
+    `SELECT principal_id, role, write_mode, write_root_node_id, read_root_node_id FROM space_acl
+      WHERE tenant = $1 AND space_id = $2 AND principal_id = $3`,
     [auth.tenant_id, spaceId, principalId],
-  )
-  return rows.rows[0]?.read_root_node_id ?? null
+  )).rows[0]
+}
+
+/** A member's settings as the audit log records them (`detail`): folders as paths, null when there are none. */
+async function memberFacts(tx: Transaction, auth: AuthContext, row: MemberRow | undefined): Promise<Readonly<Record<string, unknown>> | null> {
+  const [member] = row === undefined ? [] : await developerMembers(tx, auth, [row])
+  return member === undefined ? null : {
+    role: member.role, write_mode: member.write_mode, write_root: member.write_root ?? null, read_root: member.read_root ?? null,
+  }
 }
 
 /**
  * The owner comes implicitly from `collections` and is not in `space_acl`, so both together form the full member set.
  */
 async function listSpaceMembers(engine: Engine, auth: AuthContext, spaceId: string, query: DeveloperPageQuery) {
-  const filter = await rootFilterOf(engine.db, auth, spaceId)
+  // The Owner's own read root in a colleague's Space, when there is one, narrows what the Owner reads, not what the
+  // management key administers.
+  const filter = managementKeyOf(auth) === undefined ? await rootFilterOf(engine.db, auth, spaceId) : undefined
   const params: unknown[] = [auth.tenant_id, spaceId]
   const cursor = query.cursor === undefined ? "" : `WHERE member.principal_id > $${params.push(query.cursor)}`
   const rows = (await engine.db.query<MemberRow>(
@@ -329,7 +371,7 @@ async function listSpaceMembers(engine: Engine, auth: AuthContext, spaceId: stri
 function registerSpaceReads(app: Hono<CloudHonoEnv>, engine: Engine, authServices: AuthServices): void {
   app.get("/v2/spaces", async (context) => {
     const auth = await authenticateCloudRequest(context, authServices)
-    requireCapability(auth, "knowledge:read")
+    requireCapabilityOrManagement(auth, "knowledge:read")
     // `?external_id=`: finds the one Space with the caller's own id, at most one. The list SQL is shared with `/v1`;
     // this branch is separate. Checked before `external_id` is taken out, so a 422 names it among the accepted keys.
     const raw = context.req.queries()
@@ -341,27 +383,27 @@ function registerSpaceReads(app: Hono<CloudHonoEnv>, engine: Engine, authService
     // two held a connection each at the same time.
     const { page, roots, externalIds } = await engine.db.transaction(async (tx) => {
       const read = { db: tx }
-      const found = byExternalId === undefined ? await listVisibleSpaces(read, auth, query)
+      const found = byExternalId === undefined ? await listVisibleSpaces(read, auth, query, spaceReachOf(auth))
         : { rows: await spaceWithExternalId(read, auth, byExternalId) }
       const ids = found.rows.map((row) => row.id)
       return { page: found, roots: await readCallerRoots(tx, auth, ids), externalIds: await readSpaceExtras(tx, auth.tenant_id, ids) }
     })
     return context.json({
-      data: page.rows.map((row) => developerSpace(row, roots.get(row.id), externalIds.get(row.id))),
+      data: page.rows.map((row) => developerSpace(auth, row, roots.get(row.id), externalIds.get(row.id))),
       ...("nextCursor" in page && page.nextCursor !== undefined ? { next_cursor: page.nextCursor } : {}),
     })
   })
 
   app.get("/v2/spaces/:space_id", async (context) => {
     const auth = await authenticateCloudRequest(context, authServices)
-    requireCapability(auth, "knowledge:read")
+    requireCapabilityOrManagement(auth, "knowledge:read")
     const spaceId = developerSpaceId(context)
     // One transaction for the three reads (see the list route above): 5 round trips instead of 9.
     const { row, roots, externalIds } = await engine.db.transaction(async (tx) => {
-      const space = await requireVisibleSpace({ db: tx }, auth, spaceId)
+      const space = await requireListedSpace({ db: tx }, auth, spaceId)
       return { row: space, roots: await readCallerRoots(tx, auth, [space.id]), externalIds: await readSpaceExtras(tx, auth.tenant_id, [space.id]) }
     })
-    return context.json(developerSpace(row, roots.get(row.id), externalIds.get(row.id)))
+    return context.json(developerSpace(auth, row, roots.get(row.id), externalIds.get(row.id)))
   })
 
   // Processing progress of this Space (`processing-progress.ts`): counts of queued, processing, searchable, done and
@@ -376,19 +418,47 @@ function registerSpaceReads(app: Hono<CloudHonoEnv>, engine: Engine, authService
 
   app.get("/v2/spaces/:space_id/members", async (context) => {
     const auth = await authenticateCloudRequest(context, authServices)
-    requireCapability(auth, "knowledge:read")
+    requireCapabilityOrManagement(auth, "knowledge:read")
     const spaceId = developerSpaceId(context)
-    await requireVisibleSpace(engine, auth, spaceId)
+    if (await readSpace(engine, auth, spaceId, spaceReachOf(auth)) === undefined
+      && !(await engine.db.transaction(async (tx) => await isOwnerInPerson(tx, engine, auth) && await readSpace({ db: tx }, auth, spaceId, "administered") !== undefined))) {
+      throw new EngineError("not_found", 404, "Space not found", "space_id")
+    }
     return context.json(await listSpaceMembers(engine, auth, spaceId, parseDeveloperPage(context.req.queries())))
   })
 }
 
+/**
+ * A Space the caller may not change answers 404, as if it did not exist, and `auditGovernanceAttempt` leaves a 404 out.
+ * When the Space is there, the attempt was refused, and the account's audit says so. The answer stays 404.
+ */
+async function recordHiddenSpaceAttempt(scoped: Engine, auth: AuthContext, attempt: GovernanceEvent, error: unknown): Promise<void> {
+  if (!developerApiEnabled(scoped.env) || !(error instanceof EngineError) || attempt.spaceId === undefined) return
+  // A missing principal, membership or folder in a Space the caller may change has another message and is not an attempt.
+  if (error.code !== "not_found" || error.message !== "Space not found") return
+  const there = await scoped.db.query("SELECT 1 FROM collections WHERE tenant = $1 AND id = $2 AND state = 'active' AND deleted = FALSE", [auth.tenant_id, attempt.spaceId])
+  if (there.rows.length > 0) await recordAccessEvent(scoped.db, auth, { ...attempt, outcome: "denied" })
+}
+
 function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServices: AuthServices, limiter: DeveloperLimiter, limits: DeveloperApiLimits): void {
+  // A refused attempt is recorded too (`auditGovernanceAttempt`), so an audit shows what a key tried and could not do.
+  const audited = <T>(auth: AuthContext, attempt: GovernanceEvent, command: () => Promise<T>): Promise<T> => {
+    const scoped = scopeEngine(engine, auth)
+    return auditGovernanceAttempt(scoped, auth, attempt, async () => {
+      try {
+        return await command()
+      } catch (error) {
+        await recordHiddenSpaceAttempt(scoped, auth, attempt, error)
+        throw error
+      }
+    })
+  }
+
   app.post("/v2/spaces", async (context) => {
     const raw = await readCloudJson(context)
     const auth = await authenticateCloudRequest(context, authServices, raw)
-    requireCapability(auth, "knowledge:manage")
-    assertNotDelegated(auth, "create a Space")
+    requireCapabilityOrManagement(auth, "knowledge:manage")
+    if (managementKeyOf(auth) === undefined) assertNotDelegated(auth, "create a Space")
     const input = parseCloudInput(DeveloperCreateSpaceRequestSchema, raw)
     const { external_id: externalId, ...fields } = input
     const body = await engine.db.transaction(async (tx): Promise<DeveloperSpace> => {
@@ -404,7 +474,7 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
       await assertTenantResourceRoom(tx, limits, auth.tenant_id, "spaces")
       const row = await insertSpace(tx, auth, fields, { defaultWhenFirst: true })
       if (externalId !== undefined) await setSpaceExternalId(tx, auth.tenant_id, row.id, externalId)
-      const created = developerSpace(row, undefined, externalId === undefined ? undefined : { externalId })
+      const created = developerSpace(auth, row, undefined, { requireIfMatchForAgents: true, ...(externalId === undefined ? {} : { externalId }) })
       await recordGovernanceEvent(tx, engine, auth, {
         action: "space.create", resourceKind: "space", resourceId: created.id, spaceId: created.id,
       })
@@ -425,7 +495,7 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
   app.put("/v2/spaces/:space_id", async (context) => {
     const raw = await readCloudJson(context, { allowEmpty: true })
     const auth = await authenticateCloudRequest(context, authServices, raw)
-    requireCapability(auth, "knowledge:read")
+    requireCapabilityOrManagement(auth, "knowledge:read")
     const externalId = externalIdOfSpaceRef(context.req.param("space_id"))
     if (externalId === undefined) {
       throw new EngineError("validation_error", 422, "PUT creates or returns a Space by your own id: use /v2/spaces/ext:<external_id>. To change a Space, use PATCH", "space_id")
@@ -433,15 +503,15 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
     const input = parseCloudInput(DeveloperEnsureSpaceRequestSchema, raw)
     const existing = async (): Promise<DeveloperSpace | undefined> => {
       const id = await findVisibleSpaceByExternalId(engine.db, auth, externalId)
-      const row = id === undefined ? undefined : await readSpace(engine, auth, id)
+      const row = id === undefined ? undefined : await readSpace(engine, auth, id, spaceReachOf(auth))
       if (row === undefined) return undefined
       const roots = await readCallerRoots(engine.db, auth, [row.id])
-      return developerSpace(row, roots.get(row.id), (await readSpaceExtras(engine.db, auth.tenant_id, [row.id])).get(row.id) ?? { externalId })
+      return developerSpace(auth, row, roots.get(row.id), (await readSpaceExtras(engine.db, auth.tenant_id, [row.id])).get(row.id) ?? { externalId })
     }
     const found = await existing()
     if (found !== undefined) return context.json(found, 200)
-    requireCapability(auth, "knowledge:manage")
-    assertNotDelegated(auth, "create a Space")
+    requireCapabilityOrManagement(auth, "knowledge:manage")
+    if (managementKeyOf(auth) === undefined) assertNotDelegated(auth, "create a Space")
     // Creating through the path applies the same `external_id` validation as create and update: an id with `.`, `..`,
     // `%`, `/` or control characters (including ESC) could not be used in an `ext:` path afterwards. An existing Space
     // is still found above.
@@ -453,7 +523,7 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
         await assertTenantResourceRoom(tx, limits, auth.tenant_id, "spaces")
         const row = await insertSpace(tx, auth, { name: input.name ?? externalId, description: input.description }, { defaultWhenFirst: true })
         await setSpaceExternalId(tx, auth.tenant_id, row.id, externalId)
-        const space = developerSpace(row, undefined, { externalId })
+        const space = developerSpace(auth, row, undefined, { externalId, requireIfMatchForAgents: true })
         await recordGovernanceEvent(tx, engine, auth, {
           action: "space.create", resourceKind: "space", resourceId: space.id, spaceId: space.id,
         })
@@ -474,22 +544,42 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
   // background; see `space-delete.ts`.
   app.delete("/v2/spaces/:space_id", async (context) => {
     const auth = await authenticateCloudRequest(context, authServices)
-    requireCapability(auth, "knowledge:manage")
-    assertNotDelegated(auth, "delete a Space")
-    return context.json(await deleteSpaceCommand(engine, auth, { limiter, limits }, {
-      spaceId: developerSpaceId(context), idempotencyKey: context.req.header("idempotency-key"),
-    }))
+    requireCapabilityOrManagement(auth, "knowledge:manage")
+    if (managementKeyOf(auth) === undefined) assertNotDelegated(auth, "delete a Space")
+    assertOnlyQuery(context.req.queries(), ["confirm_name"])
+    const spaceId = developerSpaceId(context)
+    return context.json(await audited(auth, { action: "space.delete", resourceKind: "space", resourceId: spaceId, spaceId }, () =>
+      deleteSpaceCommand(engine, auth, { limiter, limits }, {
+        spaceId, idempotencyKey: context.req.header("idempotency-key"), confirmName: singleQuery(context.req.queries(), "confirm_name"),
+      })))
+  })
+
+  // Hand a Space to another person of the account; see `space-transfer.ts`.
+  app.post("/v2/spaces/:space_id/transfer", async (context) => {
+    const raw = await readCloudJson(context)
+    const auth = await authenticateCloudRequest(context, authServices, raw)
+    requireCapabilityOrManagement(auth, "knowledge:manage")
+    if (managementKeyOf(auth) === undefined) assertNotDelegated(auth, "transfer a Space")
+    const input = parseCloudInput(SpaceTransferRequestSchema, raw)
+    const spaceId = developerSpaceId(context)
+    return context.json(await audited(auth, { action: "space.transfer_owner", resourceKind: "space", resourceId: spaceId, spaceId }, () =>
+      transferSpaceCommand(engine, auth, limiter, {
+        spaceId, to: input.actor_id, idempotencyKey: context.req.header("idempotency-key"),
+        administers: (tx) => isOwnerInPerson(tx, engine, auth),
+      })))
   })
 
   app.patch("/v2/spaces/:space_id", async (context) => {
     const raw = await readCloudJson(context)
     const auth = await authenticateCloudRequest(context, authServices, raw)
-    requireCapability(auth, "knowledge:manage")
+    requireCapabilityOrManagement(auth, "knowledge:manage")
     const input = parseCloudInput(DeveloperUpdateSpaceRequestSchema, raw)
     const { external_id: externalId, extraction, require_if_match_for_agents: requireIfMatch, ...fields } = input
     const spaceId = developerSpaceId(context)
-    assertDelegatedSpaces(auth, [spaceId])
-    const body = await withSpaceWriteSlot(limiter, auth, spaceId, () => spaceWriteTransaction(engine, async (tx): Promise<DeveloperSpace> => {
+    const manager = managementKeyOf(auth) !== undefined
+    if (!manager) assertDelegatedSpaces(auth, [spaceId])
+    const attempt = { action: "space.update", resourceKind: "space", resourceId: spaceId, spaceId } as const
+    const body = await audited(auth, attempt, () => withSpaceWriteSlot(limiter, auth, spaceId, () => spaceWriteTransaction(engine, async (tx): Promise<DeveloperSpace> => {
       await guardTenantLifecycleWrite(tx, auth.tenant_id)
       const decision = await beginOptionalIdempotentCommand(tx, {
         auth,
@@ -501,42 +591,41 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
       if (decision?.kind === "replay") return decision.body
       // The shared checks run first (visible, not a viewer), then `external_id` is written: changing only it leaves
       // name and description as they are and still increments `revision`.
-      const row = await updateVisibleSpace(tx, auth, spaceId, fields)
+      const row = await updateVisibleSpace(tx, auth, spaceId, fields, spaceReachOf(auth))
       if (Object.hasOwn(input, "external_id")) await setSpaceExternalId(tx, auth.tenant_id, spaceId, externalId ?? null)
       // Extraction settings steer what the model remembers from everything written to the Space: the owner's alone,
       // judged on the row `updateVisibleSpace` just locked and read. Nothing above is kept when this throws.
       if (extraction !== undefined) {
-        if (row.access_role !== "owner") throw new EngineError("forbidden", 403, "only the Space owner changes its extraction settings", "extraction")
+        if (manager || row.access_role !== "owner") throw new EngineError("forbidden", 403, "only the Space owner changes its extraction settings", "extraction")
         await updateSpaceExtraction(tx, auth.tenant_id, spaceId, extraction)
       }
       // How agents must write in the Space binds every member's agents: the owner's to set, like the extraction settings.
       if (requireIfMatch !== undefined) {
-        if (row.access_role !== "owner") {
+        if (!manager && row.access_role !== "owner") {
           throw new EngineError("forbidden", 403, "only the Space owner changes require_if_match_for_agents", "require_if_match_for_agents")
         }
         await setRequireIfMatchForAgents(tx, auth.tenant_id, spaceId, requireIfMatch)
       }
-      const updated = developerSpace(row, undefined, (await readSpaceExtras(tx, auth.tenant_id, [spaceId])).get(spaceId))
-      await recordGovernanceEvent(tx, engine, auth, {
-        action: "space.update", resourceKind: "space", resourceId: spaceId, spaceId,
-      })
+      const updated = developerSpace(auth, row, undefined, (await readSpaceExtras(tx, auth.tenant_id, [spaceId])).get(spaceId))
+      await recordGovernanceEvent(tx, engine, auth, attempt)
       await completeOptionalIdempotentCommand({ tx, decision, status: 200, body: updated })
       return updated
-    }))
+    })))
     return context.json(body)
   })
 
   app.put("/v2/spaces/:space_id/members/:principal_id", async (context) => {
     const raw = await readCloudJson(context)
     const auth = await authenticateCloudRequest(context, authServices, raw)
-    requireCapability(auth, "knowledge:manage")
+    requireCapabilityOrManagement(auth, "knowledge:manage")
     const input = parseCloudInput(DeveloperSetMemberSchema, raw)
     const spaceId = developerSpaceId(context)
     const principalId = parseCloudResourceId(context.req.param("principal_id"), "principal_id")
-    const body = await withSpaceWriteSlot(limiter, auth, spaceId, () => spaceWriteTransaction(engine, async (tx): Promise<DeveloperMember> => {
+    const attempt = { action: "acl.set", resourceKind: "principal", resourceId: principalId, spaceId } as const
+    const body = await audited(auth, attempt, () => withSpaceWriteSlot(limiter, auth, spaceId, () => spaceWriteTransaction(engine, async (tx): Promise<DeveloperMember> => {
       await guardTenantLifecycleWrite(tx, auth.tenant_id)
       await lockMemberToAdd(tx, auth, principalId)
-      await lockSpaceForMembershipChange(tx, auth, spaceId, principalId, "changed")
+      await lockSpaceForMembershipChange(tx, auth, spaceId, principalId, "changed", () => isOwnerInPerson(tx, engine, auth))
       const decision = await beginOptionalIdempotentCommand(tx, {
         auth,
         key: context.req.header("idempotency-key"),
@@ -553,12 +642,13 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
       if (decision?.kind === "replay") return decision.body
       const writeRoot = await resolveRoot(tx, auth, spaceId, input.write_root, "write_root")
       const readRoot = await resolveRoot(tx, auth, spaceId, input.read_root, "read_root")
-      const before = await readMemberReadRoot(tx, auth, spaceId, principalId)
-      await upsertSpaceMembership(tx, engine, auth, { spaceId, principalId, role: input.role })
+      const before = await readMember(tx, auth, spaceId, principalId)
+      const factsBefore = await memberFacts(tx, auth, before)
+      await upsertSpaceMembership(tx, engine, auth, { spaceId, principalId, role: input.role }, "caller")
       const row = await applyMemberSettings(tx, auth, { spaceId, principalId, writeMode: input.write_mode, writeRoot, readRoot })
       // The read root was narrowed (set or changed): export archives built for this member under the old root can no
       // longer be downloaded. Widening (clearing the root) does not invalidate them.
-      if (row.read_root_node_id !== null && row.read_root_node_id !== before) {
+      if (row.read_root_node_id !== null && row.read_root_node_id !== (before?.read_root_node_id ?? null)) {
         await invalidateMemberExports(tx, { tenantId: auth.tenant_id, spaceId, principalId })
       }
       // Checks the two roots after the change: changing only the read root so that the existing write root falls
@@ -568,22 +658,24 @@ function registerSpaceWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServic
       })
       const [member] = await developerMembers(tx, auth, [row])
       if (member === undefined) throw new EngineError("internal_error", 500, "membership write returned no row")
+      await recordGovernanceEvent(tx, engine, auth, { ...attempt, detail: { before: factsBefore, after: await memberFacts(tx, auth, row) } })
       await completeOptionalIdempotentCommand({ tx, decision, status: 200, body: member })
       return member
-    }))
+    })))
     return context.json(body)
   })
 
   app.delete("/v2/spaces/:space_id/members/:principal_id", async (context) => {
     const auth = await authenticateCloudRequest(context, authServices)
-    requireCapability(auth, "knowledge:manage")
+    requireCapabilityOrManagement(auth, "knowledge:manage")
     const spaceId = developerSpaceId(context)
     const principalId = parseCloudResourceId(context.req.param("principal_id"), "principal_id")
-    await withSpaceWriteSlot(limiter, auth, spaceId, () => spaceWriteTransaction(engine, async (tx) => {
+    const attempt = { action: "acl.remove", resourceKind: "principal", resourceId: principalId, spaceId } as const
+    await audited(auth, attempt, () => withSpaceWriteSlot(limiter, auth, spaceId, () => spaceWriteTransaction(engine, async (tx) => {
       await guardTenantLifecycleWrite(tx, auth.tenant_id)
-      await lockSpaceForMembershipChange(tx, auth, spaceId, principalId, "removed")
-      await deleteSpaceMembership(tx, engine, auth, { spaceId, principalId })
-    }))
+      await lockSpaceForMembershipChange(tx, auth, spaceId, principalId, "removed", () => isOwnerInPerson(tx, engine, auth))
+      await deleteSpaceMembership(tx, engine, auth, { spaceId, principalId }, { before: await memberFacts(tx, auth, await readMember(tx, auth, spaceId, principalId)), after: null })
+    })))
     return context.body(null, 204)
   })
 }

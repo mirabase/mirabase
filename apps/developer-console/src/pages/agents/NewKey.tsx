@@ -11,7 +11,7 @@ import { filterSpaces, MAX_KEY_SPACES, SPACE_SEARCH_FROM } from "../../connect-a
 import { htmlLang, lookup, useI18n, useStrings } from "../../i18n.ts"
 import { draftIsValid } from "../../metadata-scope.ts"
 import { loadSpaces, useSpaces } from "../../space-store.ts"
-import { formatDate, formatTimestamp } from "../../time.ts"
+import { formatDate } from "../../time.ts"
 import { Skeleton } from "../../ui.tsx"
 import { isComposing } from "../../x/composing.ts"
 import { reasonOfError } from "../../x/errors.ts"
@@ -25,6 +25,7 @@ import { CONNECT_STRINGS } from "./connect.strings.ts"
 import type { NewKeyProps } from "./contract.ts"
 import { FirstCall } from "./FirstCall.tsx"
 import { capabilitiesOf, changed, dayOf, draftOf, toggled, type KeyAccess, type KeyDraft } from "./key-form.ts"
+import { plainKeyName } from "../../principal-name.ts"
 
 /** The key the form starts from, as far as it could be read. */
 type Base =
@@ -83,7 +84,7 @@ export function NewKey(props: NewKeyProps) {
         ? <div aria-busy="true"><Skeleton height={28} /><Skeleton height={120} /></div>
         : (
           <>
-            {key !== undefined && <p className="x-con-text">{s(replace !== undefined ? "form.replace" : "form.from", { name: key.name })}</p>}
+            {key !== undefined && replace !== undefined && <p className="x-con-text">{s("form.replace")}</p>}
             {base.state === "missing" && <p className="x-con-text" role="status">{s(base.cut ? "form.notListed" : "form.notFound")}</p>}
             {base.state === "failed" && (
               <p className="x-con-error" role="alert">
@@ -117,7 +118,7 @@ function Created({ api, session, spaceId, onClose, onOpenAgent, issued, box }: N
   return (
     <CopiedContext value={key.copied}>
       <Inspector
-        icon="key" title={s("newKey.title")} crumb={issued.name}
+        icon="key" title={s("newKey.title")} crumb={plainKeyName(issued.name)}
         meta={<CreatedMeta access={accessText(s, issued.capabilities, reached, spaces)} expires={issued.expires_at === undefined ? s("expires.never") : s("expires", { date: formatDate(issued.expires_at, language) })} />}
         foot={<div className="x-con-foot"><button type="button" className="x-button" onClick={() => { key.release(issued.token); onClose() }}>{t("common.done")}</button><OpenDocs path="/quickstart" /></div>}
       >
@@ -208,7 +209,6 @@ function Fields({ api, session, spaceId, formId, busy, onBusy, base, revealOffer
     scope: lockedScope ?? (scoped ? scopeOfRows(rows) : undefined),
     onceOnly: revealOffered && draft.onceOnly,
   })
-  const expiresAt = draft.expiry === "" || problems.expiry !== undefined ? undefined : input().expires_at
 
   const submit = async () => {
     if (busy) return
@@ -288,18 +288,16 @@ function Fields({ api, session, spaceId, formId, busy, onBusy, base, revealOffer
           labelledBy={`${id}-a`} value={draft.access} onChange={(access) => { put({ access, capabilities }) }}
           options={[{ id: "read", label: s("read") }, { id: "write", label: s("write") }, { id: "custom", label: s("form.custom") }]}
         />
-        {draft.access === "custom"
-          ? (
-            <div className="x-con-ticks" role="group" aria-labelledby={`${id}-a`}>
-              {CAPABILITIES.map((capability) => (
-                <label className="check" key={capability} title={capability}>
-                  <input type="checkbox" checked={draft.capabilities.includes(capability)} onChange={() => { put({ capabilities: toggled(draft.capabilities, capability) }) }} />
-                  <span>{lookup(language, `cap.${capability}`, capability)}<span className="x-con-hint">{lookup(language, `cap.${capability}.hint`, "")}</span></span>
-                </label>
-              ))}
-            </div>
-          )
-          : <p className="x-con-hint">{capabilities.map((capability) => lookup(language, `cap.${capability}.hint`, capability)).join(language === "zh" ? "" : " ")}</p>}
+        {draft.access === "custom" && (
+          <div className="x-con-ticks" role="group" aria-labelledby={`${id}-a`}>
+            {CAPABILITIES.map((capability) => (
+              <label className="check" key={capability} title={capability}>
+                <input type="checkbox" checked={draft.capabilities.includes(capability)} onChange={() => { put({ capabilities: toggled(draft.capabilities, capability) }) }} />
+                <span>{lookup(language, `cap.${capability}`, capability)}</span>
+              </label>
+            ))}
+          </div>
+        )}
         {message("access")}
       </div>
 
@@ -314,17 +312,17 @@ function Fields({ api, session, spaceId, formId, busy, onBusy, base, revealOffer
         <label htmlFor={`${id}-e`}>{s("form.expiry")}</label>
         <input
           id={`${id}-e`} className="x-con-date" type="date" lang={htmlLang(language)} min={today} value={draft.expiry}
-          aria-invalid={shown("expiry") !== undefined} aria-describedby={`${id}-eh${shown("expiry") === undefined ? "" : ` ${id}-expiry`}`}
+          aria-invalid={shown("expiry") !== undefined} aria-describedby={shown("expiry") !== undefined ? `${id}-expiry` : draft.expiry === "" ? `${id}-eh` : undefined}
           onChange={(event) => { put({ expiry: event.target.value }) }}
         />
-        <p className="x-con-hint" id={`${id}-eh`}>{expiresAt === undefined ? s("form.expiry.hint") : `${t("keys.expiresAt", { datetime: formatTimestamp(expiresAt, language) })}${language === "zh" ? "。" : ". "}${s("form.expiry.hint")}`}</p>
+        {draft.expiry === "" && <p className="x-con-hint" id={`${id}-eh`}>{s("expires.never")}</p>}
         {message("expiry")}
       </div>
 
       {revealOffered && (
         <label className="check x-con-field">
           <input type="checkbox" checked={draft.onceOnly} onChange={(event) => { put({ onceOnly: event.target.checked }) }} />
-          <span>{t("keys.onceOnly")}<span className="x-con-hint">{t("keys.onceOnlyHint")}</span></span>
+          <span>{t("keys.onceOnly")}</span>
         </label>
       )}
       {isAwaitingApproval(session) && <p className="x-con-note">{t("approval.pending")}</p>}

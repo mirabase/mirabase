@@ -8,7 +8,7 @@ import { KNOWLEDGE_STRINGS } from "./pages/knowledge/strings.ts"
 import { FACT_VERBS, factRequestText, sourcesOf, TABLE_VERBS } from "./pages/knowledge/verbs.ts"
 import {
   cardsOfEntity, cardsOfMemories, cardState, decisionOf, defaultGroup, figureParts, filterCards, groupSpecs, hasRest, kindsShown, moveCard, opensFile, restOf, queryPatch,
-  quoteShown, readKey, readQuery, sourcesShown, tableName, topicsOf, topicTitle,
+  quoteShown, readKey, readQuery, sourcesShown, tableName, topicsOf, topicTitle, AHEAD, revealed,
 } from "./pages/knowledge/wall-model.ts"
 import type { Memory } from "./space-data.ts"
 import { stringsProblems } from "./x/strings-check.ts"
@@ -43,11 +43,10 @@ test("the default group is Topic where the deployment has topics, else None; def
 test("a topic is read only where facts are grouped by topic; an entity is its own list", () => {
   assert.equal(query("topic=kt_1").topic, "kt_1")
   assert.equal(query("topic=kt_1&group=none").topic, undefined)
-  assert.equal(query("topic=kt_1&group=none&view=map").topic, "kt_1")
+  // An address of the map, which is gone, opens the facts of its topic.
+  assert.equal(query("topic=kt_1&view=map").topic, "kt_1")
   assert.equal(query("topic=kt_1&entity=ke_1").topic, undefined)
   assert.equal(query("topic=kt_1", false).topic, undefined)
-  // The map lists the facts of a topic, not of an entity.
-  assert.equal(query("view=map&entity=ke_1").entity, undefined)
   assert.equal(query("q=%20price%20").q, "price")
 })
 
@@ -70,8 +69,7 @@ test("the groups of the wall: every topic then the tables; one list then the tab
   // The Table view lists the same groups as rows.
   assert.deepEqual(ids("view=table"), ["topic:kt_a", "topic:kt_b", "tables"])
   assert.deepEqual(ids("view=table&topic=kt_a"), ["topic:kt_a"])
-  // The map lists nothing until a region is chosen.
-  assert.deepEqual(ids("view=map"), [])
+  assert.deepEqual(ids("view=map"), ["topic:kt_a", "topic:kt_b", "tables"])
   assert.deepEqual(ids("view=map&topic=kt_b"), ["topic:kt_b"])
 })
 
@@ -386,4 +384,20 @@ test("facts in no topic are a last group of facts, drawn only where the map coun
   assert.deepEqual(ids("view=map&topic=kt_a"), ["topic:kt_a"])
   assert.deepEqual(ids("group=none"), ["facts", "tables"])
   assert.deepEqual(restOf([fact("m1"), fact("m2"), fact("m3")], [fact("m2")]).map((card) => card.id), ["fact:m1", "fact:m3"])
+})
+
+test("the wall is drawn as far as it is read: an answer that came sooner waits behind the group above it", () => {
+  const group = (id: string, state: "idle" | "loading" | "ready" | "failed") => ({ id, data: { state } })
+  const shown = (...groups: ReturnType<typeof group>[]) => {
+    const { drawn, ahead } = revealed(groups)
+    return [drawn.map((one) => one.id).join(""), ahead.join("")]
+  }
+  assert.deepEqual(shown(group("a", "loading"), group("b", "ready"), group("c", "idle")), ["a", "abc"])
+  assert.deepEqual(shown(group("a", "ready"), group("b", "loading"), group("c", "ready")), ["ab", "bc"])
+  // One that failed says so in its place and holds up nothing.
+  assert.deepEqual(shown(group("a", "failed"), group("b", "ready"), group("c", "idle")), ["abc", "c"])
+  assert.deepEqual(shown(group("a", "ready"), group("b", "ready")), ["ab", ""])
+  const many = Array.from({ length: 20 }, (_, at) => group(String(at), at === 0 ? "ready" : "idle"))
+  assert.equal(revealed(many).ahead.length, AHEAD)
+  assert.equal(revealed(many).ahead[0], "1")
 })

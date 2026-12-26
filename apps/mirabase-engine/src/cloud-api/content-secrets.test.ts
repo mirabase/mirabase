@@ -9,6 +9,9 @@ describe("redacted", () => {
     ["GitHub 令牌", "用 ghp_abcdefghijklmnopqrstuvwxyz0123 推送", "用 [redacted-key] 推送"],
     ["AWS 访问键", "AKIAABCDEFGHIJKLMNOP 是测试号的", "[redacted-key] 是测试号的"],
     ["本服务的 Key", "MIRABASE_API_KEY 设成 mb_live_abcdefghijkl123456", "MIRABASE_API_KEY 设成 [redacted-key]"],
+    ["management key", "MIRABASE_MANAGEMENT_KEY is mb_manage_abcdefghijkl123456", "MIRABASE_MANAGEMENT_KEY is [redacted-key]"],
+    ["OAuth access token", "the connection sent mbat_abcdefghijkl123456", "the connection sent [redacted-key]"],
+    ["OAuth refresh token", "and kept mbrt_abcdefghijkl123456", "and kept [redacted-key]"],
     ["等号后面的口令", "password=hunter2hunter2 就能登", "password=[redacted] 就能登"],
     ["冒号后面的 api_key", `{"api_key": "abc123def456"}`, `{"api_key": "[redacted]"}`],
     ["JWT", "token 是 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop", "token 是 [redacted-jwt]"],
@@ -42,4 +45,14 @@ describe("left unchanged", () => {
   ])("%s", (text) => {
     expect(redactContentSecrets(text)).toEqual({ text, redacted: 0 })
   })
+})
+
+test("tokens are found among other text, each once, and long runs of token characters are read in linear time", () => {
+  const token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlMTIz"
+  expect(redactContentSecrets(`a ${token} b x-${token}, ${token}.end`)).toEqual({ text: "a [redacted-jwt] b x-[redacted-jwt], [redacted-jwt].end", redacted: 3 })
+  expect(redactContentSecrets(`x${token}`).redacted).toBe(0)
+  const text = "eyJaaaaaaaa-".repeat(160_000)
+  const started = performance.now()
+  expect(redactContentSecrets(text)).toEqual({ text, redacted: 0 })
+  expect(performance.now() - started).toBeLessThan(2_000)
 })

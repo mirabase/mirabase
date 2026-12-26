@@ -1,7 +1,7 @@
 /**
  * The Learned tab of a file: the Entry's summary, then one row per statement or table learned from it, newest first,
  * 50 per `Load more`. A row opens the fact, table or memory in the same inspector (crumb `‹ pricing.md`); its quote
- * is read there, never per row here. Where the file's text cannot be read, the line under the list says so.
+ * is read there, never per row here.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
@@ -16,6 +16,7 @@ import { StageMeter } from "../../x/StageMeter.tsx"
 import { StateMark } from "../../x/StateMark.tsx"
 import { summaryLine } from "./files-model.ts"
 import { FILES_STRINGS } from "./strings.ts"
+import { drawnText } from "../../drawn-text.ts"
 
 /** The statements a person opened from a file's Learned tab, newest last: the Content tab marks their quotes. */
 const opened = new Map<string, readonly string[]>()
@@ -34,16 +35,16 @@ export function learnedState(memory: Pick<Memory, "status" | "valid_to">): "revi
   return memory.status === "superseded" || memory.valid_to !== undefined ? "replaced" : undefined
 }
 
-export function LearnedTab({ api, entry, dossier, mapped, noRead, keep, onRows }: {
+export function LearnedTab({ api, entry, dossier, mapped, keep, noRead, onRows }: {
   readonly api: Api
   readonly entry: Entry
   /** `undefined` while it is read, `null` where there is none. */
   readonly dossier: Dossier | null | undefined
   /** The deployment has the knowledge map: a statement opens as a fact, and the file's tables are listed. */
   readonly mapped: boolean
-  /** The file's text cannot be read here: the line under the list says so. */
-  readonly noRead: boolean
   readonly keep: URLSearchParams
+  /** The file has no Content tab here: said once, or a person looks for its text. */
+  readonly noRead: boolean
   /** Told the rows in order, for Previous and Next in the record opened from one. */
   readonly onRows: (refs: readonly LearnedRef[]) => void
 }) {
@@ -87,7 +88,7 @@ export function LearnedTab({ api, entry, dossier, mapped, noRead, keep, onRows }
   told.current = onRows
   useEffect(() => { told.current(refs) }, [refs])
 
-  const summary = summaryLine(entry.summary)
+  const summary = drawnText(summaryLine(entry.summary))
   const from = `file:${entry.id}`
   const href = (ref: LearnedRef): string => hrefOf("/files", { kind: ref.kind, id: ref.id, from }, keep)
   const busy = entry.knowledge.state === "readable" || entry.knowledge.state === "searchable"
@@ -100,8 +101,8 @@ export function LearnedTab({ api, entry, dossier, mapped, noRead, keep, onRows }
       {list.state === "error" && (
         <p className="x-f-note" role="alert">{s("f.learned.failed")} {errorText(list.error)} <button type="button" className="x-link" onClick={() => { setRound((value) => value + 1) }}>{t("common.retry")}</button></p>
       )}
-      {none && (busy
-        ? <p className="x-f-note"><StageMeter step={entry.knowledge.state === "readable" ? 1 : 2} label={t(entry.knowledge.state === "readable" ? "proc.parsing" : "proc.searchable")} note={s("f.learned.busy")} /></p>
+      {none && entry.knowledge.state !== "failed" && (busy
+        ? <p className="x-f-note"><StageMeter step={entry.knowledge.state === "readable" ? 1 : 2} label={t(entry.knowledge.state === "readable" ? "proc.parsing" : "proc.searchable")} /></p>
         : <p className="x-f-note">{s("f.learned.none")}</p>)}
       {list.state === "ready" && !none && (
         <ul className="x-f-rows" aria-label={s("f.tab.learned")}>
@@ -122,7 +123,7 @@ export function LearnedTab({ api, entry, dossier, mapped, noRead, keep, onRows }
                   onClick={(event) => { rememberOpened(entry.id, memory.id); onLinkClick(event) }}
                 >
                   <span className="x-f-row-tag"><span className="x-tag">{lookup(language, `mkind.${memory.kind}`, memory.kind)}</span></span>
-                  <span className="x-f-row-text">{memory.text}</span>
+                  <span className="x-f-row-text">{drawnText(memory.text)}</span>
                   {state !== undefined && <span className="x-f-row-state"><StateMark state={state} /></span>}
                 </a>
               </li>

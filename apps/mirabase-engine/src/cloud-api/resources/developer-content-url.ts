@@ -4,19 +4,24 @@ import type { Engine } from "../../engine.js"
 import { EngineError } from "../../engine-error.js"
 import { recordRequiredAccessEvent } from "../../access/access-events.js"
 import type { AuthContext } from "../../access/auth/index.js"
+import { scopeEngine } from "../../access/tenant-scope.js"
 import { parseCloudResourceId } from "../../requests/cloud-resource-input.js"
+import { conversationDirectives, maskConversationText } from "../conversation-masking.js"
 import type { CloudHonoEnv } from "../http.js"
 import { ObjectStoreError, type ObjectStore } from "../../object-store/index.js"
 import type { DeveloperEntry } from "./developer-entry.js"
 import { queryError, singleQuery } from "./developer-page.js"
-import { readVisibleOriginalCapture } from "../../entries/entry-store.js"
+import { readVisibleOriginalCapture, type VisibleOriginalCapture } from "../../entries/entry-store.js"
+import { readOriginalText } from "./file-views.js"
 import { originalUnavailable, safeOriginalMediaType } from "./original-read.js"
 
 /**
  * `GET /v2/entries/{id}/content-url` and `GET /v2/spaces/{s}/files/content-url`: a short-lived signed URL for the
  * original bytes. Routes resolve the id or path to a visible entry; this handler does the rest. Same checks as `GET
  * files?view=raw`: the entry is visible (read root included), the version is visible (held versions only to the author
- * and owner, `readVisibleOriginalCapture`), and URL entries have no original bytes.
+ * and owner, `readVisibleOriginalCapture`), and URL entries have no original bytes. A conversation version
+ * with a sentence that a forget request covers has no URL: `view=raw` masks the sentence, and the object store can only
+ * hand out the stored bytes.
  *
  * The audit event is written before signing: once issued, the URL is fetched without passing through the API, so there
  * is no second record. If the write fails, the response is 500 and no URL is issued.
@@ -80,6 +85,30 @@ function contentUrlUnavailable(): EngineError {
   return new EngineError("content_url_unavailable", 409, "this original is not in object storage; read GET .../content?view=raw")
 }
 
+/** How long the check below may read a stored conversation. */
+const CONVERSATION_READ_MS = 30_000
+
+/**
+ * Refuses a conversation whose stored text differs from what `view=raw` returns. The text is read and masked only when
+ * a forget request reaches the conversation; when it cannot be read, no URL is given either.
+ */
+async function assertStoredTextReadable(engine: Engine, auth: AuthContext, entry: DeveloperEntry, capture: VisibleOriginalCapture): Promise<void> {
+  const directives = await conversationDirectives(scopeEngine(engine, auth), entry)
+  if (directives.length === 0) return
+  let text: string
+  try {
+    text = await readOriginalText(engine, auth, capture, AbortSignal.timeout(CONVERSATION_READ_MS))
+  } catch {
+    throw originalUnavailable()
+  }
+  if (maskConversationText(text, directives, entry) !== text) {
+    throw new EngineError(
+      "content_url_unavailable", 409,
+      "a request to forget covers part of this conversation, so its stored original has no URL; read GET .../content?view=raw",
+    )
+  }
+}
+
 async function originalSha256(engine: Engine, entryId: string, versionId: string): Promise<string | undefined> {
   const result = await engine.db.query<{ readonly original_sha256: string | null }>(
     "SELECT original_sha256 FROM versions WHERE id = $1 AND entry_id = $2",
@@ -104,6 +133,7 @@ export async function signContentUrl(
   // caller.
   if (capture.kind === "url") throw new EngineError("view_not_available", 422, "this Entry has no raw bytes; read view=text")
   if (capture.origin.location !== "object") throw contentUrlUnavailable()
+  await assertStoredTextReadable(engine, auth, entry, capture)
   // Every original in the object store records its length; a missing length means the row is incomplete, so no URL is
   // signed.
   if (capture.declaredLength === undefined) throw originalUnavailable()

@@ -14,6 +14,7 @@ import { browserStorage } from "../mcp-toolsets.ts"
 import { followLink } from "../x/open.ts"
 import { initialOf, movedIndex, NavIcon, usePopover, type NavMode } from "./sidebar.ts"
 import { FRAME_STRINGS } from "./strings.ts"
+import { Also } from "../x/Also.tsx"
 
 const THEMES: readonly ThemeChoice[] = ["light", "dark", "system"]
 
@@ -67,7 +68,7 @@ export function AccountChoices({ session, menu, onSignOut, onDone }: {
   return (
     <>
       <div className="x-acct-who">
-        {session.team_name !== undefined && <p>{session.team_name} · {t(`role.${session.role}`)}</p>}
+        {session.team_name !== undefined && <p>{session.team_name}<Also>{t(`role.${session.role}`)}</Also></p>}
         <p className="x-acct-mail">{accountName(session, s("account.local"))}</p>
       </div>
       <div className="x-pop-head" role="group" aria-labelledby={themeId}>

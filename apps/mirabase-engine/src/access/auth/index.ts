@@ -27,6 +27,7 @@ export {
   OPERATOR_READER_ROLE,
   PrincipalIdSchema,
   TenantIdSchema,
+  managementKeyOf,
   VerifiedExternalIdentitySchema,
   type AuthApiKey,
   type AuthOAuthGrant,
@@ -52,9 +53,12 @@ export {
   createCompositeTokenVerifier,
   generateApiKeyToken,
   hashApiKeyToken,
+  isApiKeyToken,
   lockLiveApiKey,
+  MANAGEMENT_KEY_TOKEN_PREFIX,
   type LiveApiKey,
 } from "./api-key.js"
+export { isTenantRoot } from "./tenant-root.js"
 export { createPgPrincipalDirectory } from "./pg-directory.js"
 export {
   createOidcJwtVerifier,

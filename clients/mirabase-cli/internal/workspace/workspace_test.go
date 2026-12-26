@@ -17,6 +17,7 @@ import (
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/cache"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/ignore"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/workspace"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/test/fakeserver"
 )
@@ -457,4 +458,118 @@ func TestReadOfOldHandleKeepsNodeMetadata(t *testing.T) {
 			t.Fatalf("a read of the old version rolled the node back: %+v, was %+v", after, now)
 		}
 	})
+}
+
+// On a mount, rules in another encoding than UTF-8 do not take the place of the ones that hold.
+func TestUnreadableIgnoreRulesKeepTheOldOnes(t *testing.T) {
+	r := newRig(t)
+	w := r.open(t)
+	defer w.Close()
+	save(t, w, "/"+ignore.FileName, "日记/\n")
+	if !w.Ignored("/日记/a.md", false, true) {
+		t.Fatal("the rule does not hold")
+	}
+	save(t, w, "/"+ignore.FileName, "\xff\xfex\x00")
+	if !w.Ignored("/日记/a.md", false, true) {
+		t.Fatal("the rule is gone")
+	}
+	if err := w.LoadIgnore("\xff\xfex\x00"); err == nil {
+		t.Fatal("no error")
+	}
+}
+
+// Many programs save a file by moving a new one over it, or the old one out of the way first. The rules of a mount
+// follow the file whichever way it changes.
+func TestIgnoreRulesFollowTheFileInAMount(t *testing.T) {
+	const rules, private = "/" + ignore.FileName, "/Private/a.md"
+	ctx := context.Background()
+	r := newRig(t)
+	w := r.open(t)
+	defer w.Close()
+	want := func(what string, out bool) {
+		t.Helper()
+		if w.Ignored(private, false, true) != out {
+			t.Fatalf("%s: left out = %v", what, !out)
+		}
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// redirect saves as a shell does: it empties the file and closes a copy of the handle before the text is written.
+	redirect := func(text string) {
+		t.Helper()
+		f, err := w.Open(ctx, rules, os.O_WRONLY|os.O_TRUNC)
+		must(err)
+		must(f.Flush())
+		if text != "" {
+			_, err = f.WriteAt(ctx, []byte(text), 0)
+			must(err)
+		}
+		must(f.Flush())
+		must(f.Close())
+	}
+
+	save(t, w, "/new", "Private/\n")
+	must(w.Rename(ctx, "/new", rules, false))
+	want("moved into place", true)
+	redirect("\xff\xfex\x00")
+	want("redirect of UTF-16", true)
+	redirect("other/\n")
+	want("redirect of other rules", false)
+	save(t, w, "/x.tmp", "Private/\n")
+	must(w.Rename(ctx, "/x.tmp", rules, false))
+	want("an ignored file moved into place", true)
+	must(w.Rename(ctx, rules, rules+"~", false))
+	want("moved away", true)
+	must(w.Mkdir(rules))
+	want("a folder in its place", true)
+	must(w.Rmdir(rules))
+	save(t, w, rules, "\xff\xfex\x00")
+	want("UTF-16 after the old file was moved away", true)
+	redirect("Private/\n")
+	redirect("")
+	want("emptied", false)
+	redirect("Private/\n")
+	must(w.Unlink(rules))
+	want("removed", true)
+}
+
+// What the rules leave out stays out when the folder around it gets a name that they do not leave out.
+func TestRenamedFolderKeepsWhatIsLeftOut(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	w := r.open(t)
+	defer w.Close()
+	save(t, w, "/"+ignore.FileName, "work*/\n*.secret\n")
+	for from, to := range map[string]string{"/work1": "/project", "/old.tmp": "/new"} {
+		for _, d := range []string{"", "/.git", "/sub"} {
+			if err := w.Mkdir(from + d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out := []string{"/.git/config", "/.env", "/sub/a.secret"}
+		for _, p := range append(out, "/sub/plan.md") {
+			save(t, w, from+p, "x")
+		}
+		if err := w.Rename(ctx, from, to, false); err != nil {
+			t.Fatal(err)
+		}
+		if res := drain(t, w); res.Pending > 0 || len(res.Failed) > 0 {
+			t.Fatalf("%+v", res)
+		}
+		for _, p := range out {
+			if _, err := r.c.StatTree(ctx, "s", r.branch, to+p); api.StatusOf(err) != http.StatusNotFound {
+				t.Errorf("%s in the Space: %v", to+p, err)
+			}
+			if got := readMounted(t, w, to+p); got != "x" {
+				t.Errorf("%s in the mount: %q", to+p, got)
+			}
+		}
+		if got := r.read(t, to+"/sub/plan.md"); got != "x" {
+			t.Errorf("plan.md: %q", got)
+		}
+	}
 }

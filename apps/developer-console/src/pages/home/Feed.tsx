@@ -1,25 +1,31 @@
 /**
- * Home's Activity: one feed of what changed in the Space (`feed-model.ts` folds it), and the read behind it. The read
- * is one page of files, one of memories in effect and one of replaced memories; the rail's counts and its changes
- * since the last visit come from the same pages. Owners and Admins also see what agents did, and the way to the
- * request log.
+ * Home's Just changed: eight places that never move, and in each a thing that changed (`feed-model.ts` folds the lists
+ * and says what stands where). One place changes at a time, at most one in three seconds, and only when something did
+ * change; then all is still. The row under the pointer or with the focus is left alone.
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import type { Api } from "../../api.ts"
-import { agentActionOf, isAgentWrite, requesterName, type AgentRequests } from "../../agent-activity.ts"
 import { formatNumber, useI18n, useStrings } from "../../i18n.ts"
 import { keptRead, keptWrite } from "../../kept.ts"
+import { useLivePaused } from "../../live.ts"
 import { placeHref } from "../../routes.ts"
 import type { Entry, Memory } from "../../space-data.ts"
 import { tallyOf, tallyText } from "../../tally.ts"
+import { ageText } from "../../time.ts"
 import { useErrorText } from "../../ui.tsx"
 import { onLinkClick, recordHref, spaceHref } from "../../x/open.ts"
-import { shownPath } from "../../x/paths.ts"
+import { fileName, shownPath } from "../../x/paths.ts"
 import type { IconName } from "../../x/types.ts"
-import { clockText, dateOfDay, dayOf, dayText, feedItems, foldedStates, momentText, type FeedRow } from "./feed-model.ts"
-import { useOpenLabel } from "./open-label.ts"
+import { caughtUp, changedPart, feedRows, firstPlaces, folderOfPath, foldedStates, follows, nextStep, PLACES, type FeedRow, type Place } from "./feed-model.ts"
+import { arrive, leave, strike } from "../../motion.ts"
 import { HOME_STRINGS } from "./strings.ts"
+import { drawnText } from "../../drawn-text.ts"
+
+/** The shortest time between two changes of the picture. */
+export const BEAT_MS = 3000
+/** How often the ages are written anew. */
+const AGE_MS = 30_000
 
 export type FeedLists = {
   readonly entries: readonly Entry[]
@@ -30,6 +36,8 @@ export type FeedLists = {
   readonly superseded: readonly Memory[]
   /** Local edition: who last changed a file, by entry id. */
   readonly actors: ReadonlyMap<string, string> | undefined
+  /** Read earlier in this tab and drawn at once, while the lists are read again. */
+  readonly kept?: boolean
   /** The last read failed: these are the lists of the read before it, and nothing counted from them is a total. */
   readonly stale?: boolean
 }
@@ -73,7 +81,10 @@ export async function readFeed(api: FeedApi, spaceId: string, withActors: boolea
 /** The feed's lists for a Space. What was read before in this tab is drawn at once; `tick` reads again. */
 export function useFeed(api: FeedApi, spaceId: string | undefined, withActors: boolean, tick: number): FeedData {
   const errorText = useErrorText()
-  const keptOf = (id: string | undefined): FeedData => (id === undefined ? undefined : keptRead<FeedData>(`home-feed:${id}`)) ?? { state: "loading" }
+  const keptOf = (id: string | undefined): FeedData => {
+    const lists = id === undefined ? undefined : keptRead<FeedLists>(`home-feed:${id}`)
+    return lists === undefined ? { state: "loading" } : { state: "ready", ...lists, kept: true }
+  }
   const [found, setFound] = useState<{ readonly for: string | undefined; readonly data: FeedData }>(() => ({ for: spaceId, data: keptOf(spaceId) }))
   if (found.for !== spaceId) setFound({ for: spaceId, data: keptOf(spaceId) })
   useEffect(() => {
@@ -81,7 +92,7 @@ export function useFeed(api: FeedApi, spaceId: string | undefined, withActors: b
     let stopped = false
     readFeed(api, spaceId, withActors).then((lists) => {
       const data: FeedData = { state: "ready", ...lists }
-      keptWrite(`home-feed:${spaceId}`, data)
+      keptWrite(`home-feed:${spaceId}`, lists)
       if (!stopped) setFound({ for: spaceId, data })
     }, (caught: unknown) => {
       if (!stopped) setFound((now) => (now.for === spaceId && now.data.state === "ready" ? { for: spaceId, data: { ...now.data, stale: true } } : { for: spaceId, data: { state: "failed", error: errorText(caught) } }))
@@ -91,112 +102,198 @@ export function useFeed(api: FeedApi, spaceId: string | undefined, withActors: b
   return found.for === spaceId ? found.data : { state: "loading" }
 }
 
-const ROW_ICON: Readonly<Record<FeedRow["type"], IconName>> = { file: "file", files: "folder", memory: "memory", agent: "agent", readers: "agent" }
+const ROW_ICON: Readonly<Record<FeedRow["type"], IconName>> = { file: "file", files: "folder", memory: "memory" }
 
-/** A sentence with one value set in mono (a path): the template is cut where the value goes. */
-function withMono(template: string, value: ReactNode): ReactNode {
-  const [before = "", after = ""] = template.split("\u0000")
-  return <>{before}{value}{after}</>
+/** The rows of the lists, and what stands in the eight places: the lists catch up one place at a time. */
+function usePlaces(data: FeedData, spaceId: string, held: (at: number) => boolean): { readonly rows: readonly FeedRow[]; readonly places: readonly Place[] } {
+  const paused = useLivePaused()
+  const rows = useMemo(() => (data.state !== "ready" ? [] : feedRows({ spaceId, entries: data.entries, memories: data.memories, superseded: data.superseded, actors: data.actors })), [data, spaceId])
+  const [places, setPlaces] = useState<readonly Place[]>(() => firstPlaces(rows))
+  // The first lists of a visit to the page are what there is, not a change: they are drawn at once, not step by step.
+  const settled = useRef(false)
+  // The rows drawn that way: kept lists stay unsettled until the read lands, and must not be drawn over and over.
+  const drawn = useRef(rows)
+  const last = useRef(0)
+  const look = useRef(held)
+  look.current = held
+  useLayoutEffect(() => {
+    if (data.state !== "ready") return undefined
+    if (!settled.current) {
+      if (drawn.current !== rows) setPlaces((now) => caughtUp(now, rows, look.current))
+      drawn.current = rows
+      settled.current = data.kept !== true
+      return undefined
+    }
+    if (paused || nextStep(places, rows, () => false) === undefined) return undefined
+    let timer: ReturnType<typeof setTimeout>
+    const beat = () => {
+      const step = document.hidden ? undefined : nextStep(places, rows, look.current)
+      // In the background, or the place is under the pointer: looked at again a moment later.
+      if (step === undefined) { timer = setTimeout(beat, 1000); return }
+      last.current = Date.now()
+      setPlaces(step.places)
+    }
+    timer = setTimeout(beat, Math.max(0, last.current + BEAT_MS - Date.now()))
+    return () => { clearTimeout(timer) }
+  }, [data, rows, places, paused])
+  return { rows, places }
 }
 
-export function Feed({ data, requests, reach, spaceId, manager, visit, canAdd, onUpload, memberNote, onRetry, onRetryRequests }: {
+type Words = { readonly icon: IconName; readonly href: string; readonly what: ReactNode; readonly who: string; readonly where: string; readonly bad?: boolean }
+
+/** One place. What stood in it leaves, what is there now arrives; a thing that changed again changes where it is. */
+function PlaceRow({ row, words, age, fresh, waits, begun, onHeld }: {
+  readonly row: FeedRow
+  readonly words: Words
+  readonly age: string
+  /** Changed since the last visit. */
+  readonly fresh: boolean
+  /** The question above is about it. */
+  readonly waits: boolean
+  /** The page has been drawn once: a row that joins it now arrives. */
+  readonly begun: boolean
+  readonly onHeld: (held: boolean) => void
+}) {
+  const line = useRef<HTMLLIElement>(null)
+  const [shown, setShown] = useState({ row, words, age, fresh, waits })
+  const next = useRef({ row, words, age, fresh, waits })
+  next.current = { row, words, age, fresh, waits }
+  const moved = useRef<"new" | "again" | undefined>(begun ? "new" : undefined)
+  const other = shown.row.key !== row.key || shown.row.at !== row.at
+  useEffect(() => {
+    if (!other) return undefined
+    if (follows(shown.row, row)) { moved.current = "again"; setShown(next.current); return undefined }
+    return leave(line.current, () => { moved.current = "new"; setShown(next.current) })
+  }, [other, row, shown.row])
+  useEffect(() => {
+    const how = moved.current
+    moved.current = undefined
+    if (how === undefined || line.current === null) return
+    arrive(how === "new" ? [...line.current.children] : [...line.current.querySelectorAll("b, .x-home-row-state")], how === "new" ? 8 : -8)
+    strike(line.current.querySelector("s"))
+  }, [shown.row])
+  // The same thing said a little otherwise (an age, a state) is drawn as it is now.
+  const now = other ? shown : next.current
+  return (
+    <li
+      ref={line} className="x-home-row" data-type={now.row.type} data-key={now.row.key} data-fresh={now.fresh ? "true" : undefined}
+      onPointerEnter={() => { onHeld(true) }} onPointerLeave={() => { onHeld(false) }}
+    >
+      <span className="x-home-row-mark">
+        {now.waits ? <i className="x-home-square" /> : <i className="x-icon" data-icon={now.words.icon} data-size="14" aria-hidden="true" />}
+      </span>
+      <span className="x-home-row-what">{now.words.what}</span>
+      <span className="x-home-row-who" title={now.words.who}>{now.words.who}</span>
+      <span className="x-home-row-where" title={now.words.where}>{now.words.where}</span>
+      <time className="x-home-row-age" dateTime={now.row.at}>{now.age}</time>
+    </li>
+  )
+}
+
+export function Feed({ data, spaceId, manager, visit, review, canAdd, onUpload, memberNote, onRetry }: {
   readonly data: FeedData
-  /** What agents did; `restricted` for a Member, who sees the feed without those rows. */
-  readonly requests: AgentRequests
-  /** The Spaces a key is limited to, by key id (`FeedInput.reach`). */
-  readonly reach?: ReadonlyMap<string, readonly string[]> | undefined
   readonly spaceId: string
   readonly manager: boolean
   /** When the visit before this one ended. */
   readonly visit: string | undefined
+  /** The memories this person is asked about. */
+  readonly review: ReadonlySet<string>
   /** The person may add files here: an empty feed offers `Upload files`. */
   readonly canAdd: boolean
   readonly onUpload: () => void
   /** What an empty Space says to someone who cannot add to it. */
-  readonly memberNote: string
+  /** An empty Space this person cannot fill: whom to ask. `undefined` for those who can connect an agent to it. */
+  readonly memberNote: string | undefined
   readonly onRetry: () => void
-  readonly onRetryRequests: () => void
 }) {
   const { t, language } = useI18n()
   const s = useStrings(HOME_STRINGS)
-  const openLabel = useOpenLabel()
+  const list = useRef<HTMLOListElement>(null)
+  const over = useRef<number | undefined>(undefined)
+  const held = (at: number): boolean => over.current === at || list.current?.children[at]?.contains(document.activeElement) === true
+  const begun = useRef(false)
+  const ready = data.state === "ready"
+  useEffect(() => { begun.current = ready }, [ready])
+  const { rows, places } = usePlaces(data, spaceId, held)
+  const [, setMinute] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => { if (!document.hidden) setMinute((n) => n + 1) }, AGE_MS)
+    return () => { clearInterval(timer) }
+  }, [])
   const now = new Date()
-  const items = useMemo(() => (data.state !== "ready" ? [] : feedItems({
-    spaceId, entries: data.entries, memories: data.memories, superseded: data.superseded, actors: data.actors, visit,
-    requests: requests.state === "ready" ? requests.rows : undefined, requestsFrom: requests.state === "ready" ? requests.from : undefined, reach,
-    agentName: (row) => requesterName(row, language),
-    isWrite: (row) => isAgentWrite(agentActionOf(row.route)),
-  })), [data, requests, reach, spaceId, visit, language])
   const number = (n: number): string => formatNumber(n, language)
-  const today = dayOf(now.toISOString())
-  const yesterday = dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toISOString())
+  const standing = places.flatMap((row) => (row === undefined ? [] : [row]))
+  // Only what this person has not seen yet: the rest is in the lists, and no news.
+  const more = visit === undefined || data.state !== "ready" ? 0 : rows.filter((row) => row.at > visit).length - standing.filter((row) => row.at > visit).length
+  const whole = data.state === "ready" && data.entriesComplete && data.memoriesComplete && data.stale !== true
+  // Who did it is known on the local console only: a column that is always empty is not drawn.
+  const named = data.state === "ready" && data.actors !== undefined && data.actors.size > 0
 
-  const effectOfEntry = (entry: Entry): { readonly effect: string; readonly bad?: boolean } => {
-    const { state, parsed } = entry.knowledge
-    if (state === "failed") return { effect: t("state.failed"), bad: true }
-    if (parsed !== undefined) return { effect: parsed.sheets !== undefined ? t("parsed.rows", { n: number(parsed.rows ?? 0) }) : t("parsed.passages", { n: number(parsed.passages) }) }
-    return { effect: t(state === "indexed" ? "state.indexed" : state === "searchable" ? "state.searchable" : "state.readable") }
+  const stateOf = (entry: Entry): ReactNode => {
+    const { state } = entry.knowledge
+    if (state === "indexed" || state === "searchable") return null
+    return <span className="x-home-row-state" data-tone={state === "failed" ? "bad" : undefined}>{t(state === "failed" ? "state.failed" : "state.readable")}</span>
   }
-
-  // Said only of a day that was read back to its start: an earlier request may have failed.
-  const noErrors = (whole: boolean): string => (whole ? s("home.feed.noErrors") : "")
-  const draw = (row: FeedRow): { readonly text: ReactNode; readonly effect: string; readonly bad?: boolean } => {
-    switch (row.type) {
-      case "file": {
-        // A path is set in mono; an entry without a file (a note, a conversation) is named by its title, in words.
-        const name = row.entry.file === null ? row.entry.title : shownPath(row.entry.file.path)
-        const link = <a className={row.entry.file === null ? "x-home-feed-link" : "x-home-feed-link x-mono"} href={recordHref({ kind: "file", id: row.entry.id }, spaceId)} onClick={onLinkClick}>{name}</a>
-        const key = row.actor === undefined ? (row.what === "added" ? "home.feed.added" : "home.feed.changed") : (row.what === "added" ? "home.feed.actorAdded" : "home.feed.actorChanged")
-        return { text: withMono(s(key, { path: "\u0000", actor: row.actor ?? "" }), link), ...effectOfEntry(row.entry) }
+  const wordsOf = (row: FeedRow): Words => {
+    if (row.type === "memory") {
+      const { memory } = row
+      const text = drawnText(memory.text)
+      const was = row.was === undefined ? undefined : drawnText(row.was)
+      const part = was === undefined ? undefined : changedPart(was, text)
+      const href = recordHref({ kind: "memory", id: memory.id }, spaceId)
+      return {
+        icon: ROW_ICON.memory, href, who: "",
+        where: row.from === "conversation" ? s("home.fromConversation") : row.from?.name ?? "",
+        what: (
+          <>
+            <a className="x-home-row-link" href={href} title={text} onClick={onLinkClick}>
+              {part === undefined ? <b>{text}</b> : <>{part.before}<b>{part.is}</b>{part.after}</>}
+            </a>
+            {was !== undefined && <s>{part?.was ?? was}</s>}
+          </>
+        ),
       }
-      case "files": {
-        const states = foldedStates(row.entries)
-        const folder = <a className="x-home-feed-link x-mono" href={`${spaceHref("/files", spaceId)}&path=${encodeURIComponent(row.folder === "/" ? "/" : `/${row.folder}`)}`} onClick={onLinkClick}>{row.folder}</a>
-        return {
-          text: withMono(s("home.feed.addedMany", { n: number(row.entries.length), folder: "\u0000" }), folder),
-          effect: states.failed > 0 ? s("home.feed.failedCount", { n: number(states.failed) }) : states.processing > 0 ? s("home.feed.processing", { n: number(states.processing) }) : s("home.feed.allReady"),
-          bad: states.failed > 0,
-        }
+    }
+    if (row.type === "files") {
+      const states = foldedStates(row.entries)
+      const href = `${spaceHref("/files", spaceId)}&path=${encodeURIComponent(row.folder === "/" ? "/" : `/${row.folder}`)}`
+      return {
+        icon: ROW_ICON.files, href, who: row.actor ?? "", where: row.folder,
+        what: (
+          <>
+            <a className="x-home-row-link" href={href} onClick={onLinkClick}><b>{s("home.added", { n: number(row.entries.length) })}</b></a>
+            {states.failed > 0 ? <span className="x-home-row-state" data-tone="bad">{s("home.failedCount", { n: number(states.failed) })}</span>
+              : states.processing > 0 && <span className="x-home-row-state">{s("home.processing", { n: number(states.processing) })}</span>}
+          </>
+        ),
       }
-      case "memory": {
-        const link = <a className="x-home-feed-link" href={recordHref({ kind: "memory", id: row.memory.id }, spaceId)} onClick={onLinkClick}>{row.memory.text}</a>
-        const replaced = row.memory.supersedes !== undefined
-        const effect = replaced
-          ? (row.was === undefined ? "" : s("home.feed.was", { old: row.was }))
-          : row.from === "conversation" ? s("home.feed.fromConversation") : row.from?.name === undefined ? "" : s("home.feed.from", { file: row.from.name })
-        return { text: withMono(s(replaced ? "home.feed.replaced" : "home.feed.newMemory", { text: "\u0000" }), link), effect }
-      }
-      case "agent": {
-        const count = (n: number): string => tallyText(tallyOf(n, row.whole), language)
-        const values = { agent: "\u0000", n: count(row.writes), m: count(row.requests - row.writes) }
-        const template = !row.counted ? s(row.writes === 0 ? "home.feed.madeSome" : "home.feed.wroteSome", { agent: "\u0000" })
-          : row.writes === 0 ? s("home.feed.made", { agent: "\u0000", n: count(row.requests) })
-          : row.writes === row.requests ? s("home.feed.wrote", values) : s("home.feed.wroteAndMade", values)
-        // The log can be filtered by a key; an agent a person signed in to has none, and its name is text.
-        const name = row.keyId === undefined ? <strong className="x-home-feed-agent">{row.agent}</strong>
-          : <a className="x-home-feed-link x-home-feed-agent" href={placeHref("activity", { agent: row.keyId, range: dayOf(row.at) === today ? undefined : now.getTime() - Date.parse(row.at) < 7 * 86_400_000 ? "7d" : "all" })} onClick={onLinkClick}>{row.agent}</a>
-        return {
-          text: withMono(template, name),
-          effect: row.failed > 0 ? (row.counted ? s("home.feed.failedCount", { n: count(row.failed) }) : s("home.feed.failedSome"))
-            : row.rateLimited > 0 ? (row.counted ? s("home.feed.rateLimited", { n: count(row.rateLimited) }) : s("home.feed.rateLimitedSome")) : noErrors(row.whole),
-          bad: row.failed > 0 || row.rateLimited > 0,
-        }
-      }
-      case "readers":
-        return { text: s("home.feed.readers", { a: number(row.agents), n: tallyText(tallyOf(row.requests, row.whole), language) }), effect: noErrors(row.whole) }
+    }
+    const { entry } = row
+    const href = recordHref({ kind: "file", id: entry.id }, spaceId)
+    const path = entry.file === null ? undefined : shownPath(entry.file.path)
+    return {
+      icon: ROW_ICON.file, href, who: row.actor ?? "", where: path === undefined ? "" : folderOfPath(path),
+      what: (
+        <>
+          <a className="x-home-row-link" href={href} title={path ?? entry.title} onClick={onLinkClick}><b className={path === undefined ? undefined : "x-mono"}>{path === undefined ? entry.title : fileName(path)}</b></a>
+          <span className="x-home-row-did">{s(row.what === "added" ? "home.wasAdded" : "home.wasChanged")}</span>
+          {stateOf(entry)}
+        </>
+      ),
     }
   }
 
   return (
-    <section className="x-home-block" data-block="activity" aria-labelledby="x-home-activity">
+    <section className="x-home-changed" data-block="activity" aria-labelledby="x-home-activity">
       <div className="x-home-head">
-        <h2 id="x-home-activity" className="x-lab">{s("home.activity")}</h2>
+        <h2 id="x-home-activity" className="x-lab">{s("home.changed")}</h2>
         <span className="x-spacer" />
-        {manager && <a className="x-link" href={placeHref("activity")} onClick={onLinkClick}>{openLabel("activity")}</a>}
+        {manager ? <a className="x-link" href={placeHref("activity")} onClick={onLinkClick}>{more > 0 ? s("home.moreIn", { n: tallyText(tallyOf(more, whole), language), page: t("nav.activity") }) : t("nav.activity")}</a>
+          : more > 0 && <span className="x-home-more">{s("home.more", { n: tallyText(tallyOf(more, whole), language) })}</span>}
       </div>
       {data.state === "loading" && (
-        <div className="x-home-feed" aria-busy="true" aria-label={t("common.loading")}>
-          {[0, 1, 2, 3, 4, 5].map((row) => <div key={row} className="x-home-feed-row" data-skeleton="true"><span className="skeleton" /></div>)}
+        <div className="x-home-rows" aria-busy="true" aria-label={t("common.loading")}>
+          {Array.from({ length: PLACES }, (_, row) => <div key={row} className="x-home-row" data-skeleton="true"><span className="skeleton" /></div>)}
         </div>
       )}
       {data.state === "failed" && (
@@ -205,41 +302,26 @@ export function Feed({ data, requests, reach, spaceId, manager, visit, canAdd, o
           <button type="button" className="x-button" data-size="small" onClick={onRetry}>{t("common.retry")}</button>
         </p>
       )}
-      {data.state === "ready" && items.length === 0 && (
+      {data.state === "ready" && standing.length === 0 && rows.length === 0 && (
         <p className="x-home-state">
-          <span>{canAdd ? s("home.feed.empty") : data.entries.length === 0 ? memberNote : s("home.feed.empty")}</span>
+          <span>{canAdd || data.entries.length > 0 ? s("home.feed.empty") : memberNote ?? s("home.empty")}</span>
+          {!canAdd && data.entries.length === 0 && memberNote === undefined && <a className="x-link" href={placeHref("agents.connect")} onClick={onLinkClick}>{s("home.setup.connect")}</a>}
           {canAdd && <button type="button" className="x-button" data-size="small" onClick={onUpload}><i className="x-icon" data-icon="upload" data-size="10" aria-hidden="true" />{t("x.uploadFiles")}</button>}
         </p>
       )}
-      {data.state === "ready" && items.length > 0 && (
-        <ol className="x-home-feed" data-testid="feed">
-          {items.map((item) => {
-            if (item.type === "day") {
-              const date = dateOfDay(item.day)
-              const text = item.day === today ? s("home.today", { date: dayText(date, now, language) })
-                : item.day === yesterday ? s("home.yesterday") : dayText(date, now, language)
-              return <li key={item.key} className="x-home-day"><h3>{text}</h3></li>
-            }
-            if (item.type === "visit") {
-              return <li key={item.key} className="x-home-visit" data-testid="visit-line"><span>{s("home.visit")} · {momentText(item.at, now, language)}</span></li>
-            }
-            const { text, effect, bad } = draw(item.row)
-            return (
-              <li key={item.key} className="x-home-feed-row" data-type={item.row.type}>
-                <time className="x-home-feed-time" dateTime={item.row.at}>{clockText(item.row.at, language)}</time>
-                <i className="x-icon" data-icon={ROW_ICON[item.row.type]} data-size="12" aria-hidden="true" />
-                <span className="x-home-feed-text">{text}</span>
-                <span className="x-home-feed-effect" data-tone={bad === true ? "bad" : undefined} title={effect}>{effect}</span>
-              </li>
-            )
-          })}
+      {data.state === "ready" && (standing.length > 0 || rows.length > 0) && (
+        <ol ref={list} className="x-home-rows" data-testid="feed" data-named={named ? "true" : undefined}>
+          {places.map((row, at) => (row === undefined
+            // Without rows for all the places the list ends early; a place that lost its row keeps its height.
+            ? places.slice(at).some((other) => other !== undefined) && <li key={at} className="x-home-row" aria-hidden="true" />
+            : (
+              <PlaceRow
+                key={at} row={row} words={wordsOf(row)} age={ageText(row.at, language, now)} fresh={visit === undefined || row.at > visit}
+                begun={begun.current} waits={row.type === "memory" && review.has(row.memory.id)}
+                onHeld={(is) => { if (is) over.current = at; else if (over.current === at) over.current = undefined }}
+              />
+            )))}
         </ol>
-      )}
-      {manager && requests.state === "failed" && data.state === "ready" && (
-        <p className="x-home-partial">
-          <span>{s("home.feed.partial")}</span>
-          <button type="button" className="x-button x-home-bare" data-size="small" onClick={onRetryRequests}>{t("common.retry")}</button>
-        </p>
       )}
     </section>
   )

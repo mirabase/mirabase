@@ -2,8 +2,9 @@
 
 All notable changes to the Mirabase Go SDK. The version follows the TypeScript and Python SDKs of the same release.
 
-## Unreleased
+## 0.12.0
 
+- `Memory.Author` says who wrote a project memory, and `Memory.Similar` on a memory that was just created lists close project memories that also count. `SearchHit`, `SearchMemory` and `ContextItem` have `Author` too.
 - Breaking: an answer-stream event over 16 MiB now fails with `CodeStreamEventTooLarge` (`stream_event_too_large`)
   instead of the retryable `stream_ended`. It still matches `ErrConnection`, but it is not retryable: `IsRetryable`
   returns false. The limit counts the line breaks between `data:` lines, holds for an event that arrives whole in one
@@ -37,6 +38,14 @@ All notable changes to the Mirabase Go SDK. The version follows the TypeScript a
   the whole file. A call with a short timeout or without retries can fail where it succeeded before.
 - After a `Retry-After` the SDK waits a random moment longer than the service asked (the backoff comes on top), so
   clients that were refused together do not come back together.
+- `ManagementKeys` (`List`, `Create`, `Revoke`), `Keys.Narrow`, `Spaces.Transfer` and `Principals.Remove`, as the
+  TypeScript and Python SDKs have them. A management key creates Spaces and sets who can use them, and reads and
+  writes no content.
+- Without `WithTimeout` or `WithRequestTimeout`, a request that sends over 3.75 MB of a file is given up after the time
+  its size takes at 0.5 Mbit/s, 268 s for a 16 MiB part, instead of after 60 s, so a dead connection is reported later.
+  Four parts are sent at once, so a large upload needs about 2 Mbit/s in total. The `Timeout` of your own `http.Client` still applies on top.
+- A part of a large upload that arrived, but whose answer was lost before its URL expired, is completed with the ETag the
+  service has. Before, the upload failed with the 403.
 
 ## 0.11.8
 

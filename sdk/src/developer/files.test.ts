@@ -415,12 +415,52 @@ describe("large files", () => {
       .rejects.toThrow(`${request} timed out after 0.2s.`);
   });
 
+  test("without a timeout, file bytes get the time they take at 0.5 Mbit/s, and at least the default", async () => {
+    stubUpload();
+    const waits = vi.spyOn(globalThis, "setTimeout");
+    // The time limits of the requests to `path`.
+    const limitsOf = async (path: string, bytes: Uint8Array, timeoutMs?: number) => {
+      const limits: unknown[] = [];
+      const send: typeof fetch = (input, init) => {
+        if (String(input).includes(path)) limits.push(waits.mock.lastCall?.[1]);
+        return fetch(input, init);
+      };
+      const client = new Mirabase({ apiKey: "mb_live_test", baseUrl: server.url, space: "spc_default", fetch: send, timeoutMs });
+      await client.files.write("/big.bin", bytes);
+      return new Set(limits);
+    };
+    server.route("PUT", FILES, { json: wrote });
+    try {
+      expect(await limitsOf("/store/1", content)).toEqual(new Set([Math.ceil(PART_SIZE / 62.5)]));
+      expect(await limitsOf("/complete", content)).toEqual(new Set([60_000]));
+      expect(await limitsOf("/files", new Uint8Array(16 * 1024 * 1024))).toEqual(new Set([268_436]));
+      expect(await limitsOf("/files", new Uint8Array(5))).toEqual(new Set([60_000]));
+      expect(await limitsOf("/store/1", content, 90_000)).toEqual(new Set([90_000]));
+      expect(await limitsOf("/files", new Uint8Array(16 * 1024 * 1024), 90_000)).toEqual(new Set([90_000]));
+    } finally {
+      waits.mockRestore();
+    }
+  });
+
   test("an expired URL is signed again", async () => {
     server.queue("PUT", "/store/1", { status: 403, text: "expired" });
     stubUpload();
     await mb.files.write("/big.bin", content);
     expect(server.to("PUT", "/store/1")).toHaveLength(2);
     expect(server.to("POST", "/v2/uploads/upl_1/parts")).toHaveLength(2);
+  });
+
+  test("a part that had arrived when its URL expired is completed with the ETag the service has", async () => {
+    server.queue("PUT", "/store/2", { status: 403, text: "expired" });
+    stubUpload();
+    const parts = "/v2/uploads/upl_1/parts";
+    const offered = [1, 2, 3].map((part_number) => ({ part_number, url: `${server.url}/store/${part_number}?sig=abc` }));
+    server.queue("POST", parts, { json: { data: offered, received: [], expires_at: "x", required_headers: {} } });
+    server.queue("POST", parts, { json: { data: [], received: [{ part_number: 2, etag: "stored-2" }], expires_at: "x", required_headers: {} } });
+    await expect(mb.files.write("/big.bin", content)).resolves.toEqual(wrote);
+    expect(server.to("PUT", "/store/2")).toHaveLength(1);
+    const completed = JSON.parse(String(server.to("POST", "/v2/uploads/upl_1/complete")[0]?.body));
+    expect(completed.parts[1]).toEqual({ part_number: 2, etag: "stored-2" });
   });
 
   test("a failure abandons the session and reports the cause", async () => {

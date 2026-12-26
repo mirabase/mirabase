@@ -20,7 +20,8 @@ import { CorrectMemoryRequestSchema, eraseMemory, memoryTargetOf } from "../memo
 import { forgetMemoryReversibly, restoreMemory } from "../memory-forgetting.js"
 import type { DeveloperMemory } from "../memory-governance.js"
 import { withPendingProposals } from "../memory-proposals.js"
-import { withCustomTypes, withDormancy, withGroup, withLastServed, withOrigins, withRevisions } from "../memory-view.js"
+import { withAuthors, withCustomTypes, withDormancy, withGroup, withLastServed, withOrigins, withRevisions } from "../memory-view.js"
+import { similarTeamMemories } from "../similar-memories.js"
 import { scopeEngine, selectVisibleSpaceIds } from "../../access/tenant-scope.js"
 import { EngineError } from "../../engine-error.js"
 import {
@@ -121,9 +122,10 @@ function registerMemoryReads(
   features: { readonly memoryDreaming: boolean; readonly memoryEvidence: boolean; readonly knowledgeMap?: boolean | undefined },
 ): void {
   // With the knowledge layer on, every memory read carries `origin`; off, no statement is issued and nothing changes.
-  // Every memory read also carries the custom type of the distilled facts that have one (`withCustomTypes`).
+  // Every memory read also carries the custom type of the distilled facts that have one (`withCustomTypes`), and who
+  // wrote each team memory (`withAuthors`).
   const originOf = async (auth: AuthContext, memories: readonly DeveloperMemory[]): Promise<readonly DeveloperMemory[]> =>
-    withCustomTypes(engine, auth, features.knowledgeMap === true ? await withOrigins(engine, auth, memories) : memories)
+    withAuthors(engine, auth, await withCustomTypes(engine, auth, features.knowledgeMap === true ? await withOrigins(engine, auth, memories) : memories))
   app.get("/v2/memories", async (context) => {
     const auth = await authenticateCloudRequest(context, authServices)
     requireCapability(auth, "knowledge:read")
@@ -215,8 +217,10 @@ function registerMemoryWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServi
     const request = parsed.space_id === undefined ? parsed : { ...parsed, space_id: await querySpaceId(engine, auth, parsed.space_id) }
     const { memory, created } = await createMemory(engine, auth, commands, { request, idempotencyKey: context.req.header("idempotency-key") })
     await forgetAnswerReplays(engine.db, auth.tenant_id)
+    // A new team memory names the close ones that also count, so the writer can ask which is right.
+    const similar = created ? await similarTeamMemories(engine, auth, memory) : []
     // The same statement already exists in this scope: return 200 with the existing memory.
-    return context.json(maskedMemoryJson(memory, answerMasksSecrets(engine.env)), created ? 201 : 200)
+    return context.json(maskedMemoryJson(similar.length === 0 ? memory : { ...memory, similar }, answerMasksSecrets(engine.env)), created ? 201 : 200)
   })
 
   app.patch("/v2/memories/:memory_id", async (context) => {

@@ -55,7 +55,7 @@ function invalid(message: string, field: string): EngineError {
 }
 
 function timestamp(raw: string, field: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/u.test(raw) || Number.isNaN(Date.parse(raw))) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/u.test(raw) || Number.isNaN(Date.parse(raw)) || raw.startsWith("0000")) {
     throw invalid(`${field} must be an RFC 3339 date-time such as 2026-11-17T08:00:00Z`, field)
   }
   return raw

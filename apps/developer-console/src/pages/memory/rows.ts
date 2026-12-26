@@ -12,6 +12,8 @@ export type MemoryStatusParam = (typeof MEMORY_STATUSES)[number]
 
 export const MEMORY_VIEWS = ["graph", "list", "timeline"] as const
 export type MemoryViewName = (typeof MEMORY_VIEWS)[number]
+/** The view of an address that names none. */
+export const DEFAULT_VIEW: MemoryViewName = "list"
 
 /** `source=` of the address and the `origin` it stands for. */
 export const MEMORY_SOURCES = ["files", "conversations", "direct"] as const
@@ -25,14 +27,13 @@ export function statusOf(params: URLSearchParams): MemoryStatusParam | undefined
 
 /**
  * The view of the address. To review is always the list (bulk decisions are made there), and so is Forgotten (its own
- * table); else `view=`. Without one it is the graph, and the list where the page is too `narrow` for a graph with
- * its names.
+ * table); else `view=`, and the list without one.
  */
-export function viewOf(params: URLSearchParams, narrow = false): MemoryViewName {
+export function viewOf(params: URLSearchParams): MemoryViewName {
   const status = statusOf(params)
   if (status === "candidate" || status === "forgotten") return "list"
   const value = params.get("view")
-  return MEMORY_VIEWS.find((view) => view === value) ?? (narrow ? "list" : "graph")
+  return MEMORY_VIEWS.find((view) => view === value) ?? DEFAULT_VIEW
 }
 
 export function sourceOf(params: URLSearchParams): MemorySource | undefined {

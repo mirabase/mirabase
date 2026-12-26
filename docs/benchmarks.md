@@ -1,4 +1,4 @@
-# Benchmarks
+# Mirabase benchmarks
 
 Each result lists its settings, its numbers and methodology notes. [docs/measuring.md](measuring.md) describes how we measure.
 

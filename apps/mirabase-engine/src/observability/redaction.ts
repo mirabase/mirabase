@@ -55,7 +55,7 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}/gu, "[redacted-jwt]"],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/giu, "$1 [redacted]"],
   [/\b(?:sk|pk|rk)[-_](?:live|test|proj)?[-_]?[A-Za-z0-9]{12,}/giu, "[redacted-key]"],
-  [/\b(?:jina|whsec|ntn|mb_live)_[A-Za-z0-9_-]{12,}/giu, "[redacted-key]"],
+  [/\b(?:jina|whsec|ntn|mb_live|mb_manage|mb_test|mbat|mbrt)_[A-Za-z0-9_-]{12,}/giu, "[redacted-key]"],
   [
     /\b(api[_-]?key|apikey|access[_-]?token|token|secret|password|authorization)(["']?\s*[:=]\s*["']?)(?!\[redacted)[^\s"'&,;]+/giu,
     "$1$2[redacted]",
