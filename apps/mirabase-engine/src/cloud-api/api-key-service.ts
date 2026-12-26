@@ -333,7 +333,7 @@ async function assertFutureExpiry(tx: Transaction, expiresAt: string | undefined
 }
 
 /** A key that expires cannot issue a key that outlives it. Compared in SQL; never parsed as a JS Date. */
-async function assertExpiresWithinIssuer(
+export async function assertExpiresWithinIssuer(
   tx: Transaction,
   issuingKey: LiveApiKey | undefined,
   expiresAt: string | undefined,

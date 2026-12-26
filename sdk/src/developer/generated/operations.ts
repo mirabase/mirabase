@@ -1,5 +1,5 @@
 // Generated: do not edit. Regenerate with pnpm -C sdk codegen
-// spec sha256 01831596e8697bc4bd268badf523887ab700f141d7b10c3a32411bc75112f9fc
+// spec sha256 f9246f87235f0fbf016a9e4d20de6ffb0b9d89c68e532a09bd4b5facc2e4e913
 // overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 import type { RawResponse, RequestOptions, SendOperation } from "../http.js";
 import type { components, operations as Ops } from "./schema.js";
@@ -1428,7 +1428,8 @@ export class DeveloperOperations {
 
   /**
    * Create a management key. Only the account Owner can, signed in as a person: a console session or an OIDC sign-in,
-   * or the root key on a deployment without either. Any other key returns 403 `forbidden`, a management key included.
+   * or the root key on a deployment without either. Any other key returns 403 `forbidden`, a management key and a
+   * root key with fewer capabilities than the Owner included. The key cannot outlive the root key that creates it.
    *
    * The token starts with `mb_manage_` and is returned once: it cannot be shown again or rotated. An account has at
    * most five live ones (409 `management_key_limit_reached`). The key stops working when its Owner is no longer the
@@ -1449,7 +1450,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Revoke a management key. The keys it issued belong to your Agents and keep working, unless `revoke_issued_keys=true`. The account Owner can revoke any of them; a management key can revoke itself. Repeating the request is safe. Needs no capability.
+   * Revoke a management key. The keys it issued belong to your Agents and keep working, unless `revoke_issued_keys=true`. The account Owner can revoke any of them, with a key that has all of the Owner's capabilities or signed in; a management key can revoke itself. Repeating the request is safe. Needs no capability.
    * `DELETE /v2/management-keys/{key_id}`
    */
   managementKeysRevoke(input: { pathParams: NonNullable<Ops["ManagementKeys_revoke"]["parameters"]["path"]>; query?: NonNullable<Ops["ManagementKeys_revoke"]["parameters"]["query"]>; headers?: NonNullable<Ops["ManagementKeys_revoke"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["ManagementKeys_revoke"]["responses"][200]["content"]["application/json"]> {
@@ -2455,8 +2456,9 @@ export class DeveloperOperations {
 
   /**
    * Change a webhook's URL, event kinds, description, or status, or skip what it has not delivered yet with
-   * `reset_cursor`. Send at least one field. `status: active` also needs `knowledge:read`. Returns 503
-   * `webhooks_unavailable` without an encryption key. Needs `knowledge:manage` and ownership of the webhook's Space.
+   * `reset_cursor`. Send at least one field. Needs `knowledge:manage` and ownership of the webhook's Space; `url`,
+   * `ops`, `reset_cursor` and `status: active` also need `knowledge:read`. Returns 503 `webhooks_unavailable` without
+   * an encryption key.
    * `PATCH /v2/webhooks/{webhook_id}`
    */
   webhooksUpdate(input: { pathParams: NonNullable<Ops["Webhooks_update"]["parameters"]["path"]>; headers?: NonNullable<Ops["Webhooks_update"]["parameters"]["header"]>; body: NonNullable<Ops["Webhooks_update"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["Webhooks_update"]["responses"][200]["content"]["application/json"]> {

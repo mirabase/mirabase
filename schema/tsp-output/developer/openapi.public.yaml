@@ -11401,7 +11401,8 @@ paths:
       summary: Create a management key
       description: |-
         Create a management key. Only the account Owner can, signed in as a person: a console session or an OIDC sign-in,
-        or the root key on a deployment without either. Any other key returns 403 `forbidden`, a management key included.
+        or the root key on a deployment without either. Any other key returns 403 `forbidden`, a management key and a
+        root key with fewer capabilities than the Owner included. The key cannot outlive the root key that creates it.
 
         The token starts with `mb_manage_` and is returned once: it cannot be shown again or rotated. An account has at
         most five live ones (409 `management_key_limit_reached`). The key stops working when its Owner is no longer the
@@ -11634,7 +11635,7 @@ paths:
     delete:
       operationId: ManagementKeys_revoke
       summary: Revoke a management key
-      description: Revoke a management key. The keys it issued belong to your Agents and keep working, unless `revoke_issued_keys=true`. The account Owner can revoke any of them; a management key can revoke itself. Repeating the request is safe. Needs no capability.
+      description: Revoke a management key. The keys it issued belong to your Agents and keep working, unless `revoke_issued_keys=true`. The account Owner can revoke any of them, with a key that has all of the Owner's capabilities or signed in; a management key can revoke itself. Repeating the request is safe. Needs no capability.
       parameters:
         - name: key_id
           in: path
@@ -37371,8 +37372,9 @@ paths:
       summary: Update a webhook
       description: |-
         Change a webhook's URL, event kinds, description, or status, or skip what it has not delivered yet with
-        `reset_cursor`. Send at least one field. `status: active` also needs `knowledge:read`. Returns 503
-        `webhooks_unavailable` without an encryption key. Needs `knowledge:manage` and ownership of the webhook's Space.
+        `reset_cursor`. Send at least one field. Needs `knowledge:manage` and ownership of the webhook's Space; `url`,
+        `ops`, `reset_cursor` and `status: active` also need `knowledge:read`. Returns 503 `webhooks_unavailable` without
+        an encryption key.
       parameters:
         - name: webhook_id
           in: path

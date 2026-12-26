@@ -969,7 +969,8 @@ namespace MirabaseDev {
     @extension("x-mirabase-capability", "none")
     @doc("""
       Create a management key. Only the account Owner can, signed in as a person: a console session or an OIDC sign-in,
-      or the root key on a deployment without either. Any other key returns 403 `forbidden`, a management key included.
+      or the root key on a deployment without either. Any other key returns 403 `forbidden`, a management key and a
+      root key with fewer capabilities than the Owner included. The key cannot outlive the root key that creates it.
 
       The token starts with `mb_manage_` and is returned once: it cannot be shown again or rotated. An account has at
       most five live ones (409 `management_key_limit_reached`). The key stops working when its Owner is no longer the
@@ -984,7 +985,7 @@ namespace MirabaseDev {
     @route("/{key_id}")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "none")
-    @doc("Revoke a management key. The keys it issued belong to your Agents and keep working, unless `revoke_issued_keys=true`. The account Owner can revoke any of them; a management key can revoke itself. Repeating the request is safe. Needs no capability.")
+    @doc("Revoke a management key. The keys it issued belong to your Agents and keep working, unless `revoke_issued_keys=true`. The account Owner can revoke any of them, with a key that has all of the Owner's capabilities or signed in; a management key can revoke itself. Repeating the request is safe. Needs no capability.")
     @summary("Revoke a management key")
     revoke(
       @path key_id: DevId,
