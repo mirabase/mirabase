@@ -124,6 +124,7 @@ updates:
       - /integrations/python/langgraph
       - /integrations/python/llamaindex
       - /integrations/python/openai-agents
+      - /integrations/python/pydantic-ai
       - /examples/core-loop
       - /examples/langgraph-to-openai-agents
       - /examples/research-assistant
