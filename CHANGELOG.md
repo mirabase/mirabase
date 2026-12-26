@@ -268,7 +268,9 @@ while both versions run is under "Before you upgrade". From 0.11.4 or older, the
   agents, and issues, narrows and revokes their keys. It cannot read or write files, memories, search or answers,
   whatever its Owner can do: those requests return 403 `management_key_route_unavailable`. Only the account Owner
   creates one, signed in as a person (or with the root key where nobody can sign in), with `POST /v2/management-keys`
-  or in the console, under the list on the Agents page. At most five are live; each is shown once.
+  or in the console, under the list on the Agents page. At most five are live; each is shown once. A key with fewer
+  capabilities than the Owner cannot create or revoke one, and a management key ends no later than the root key that
+  created it.
   Revoking one in the console asks whether the access keys it issued go too.
   Its holder can still reach content through a key it issues, an Owner-created agent's own Space included: keep it
   like the Owner's password (docs/access-and-reviews.md, "Management keys").
@@ -1140,6 +1142,12 @@ while both versions run is under "Before you upgrade". From 0.11.4 or older, the
   jobs go on. It fails with `document_too_large` and is not retried. The buffers of a parse may hold half of
   `MIRABASE_EXTRACTION_MEMORY_MB` (half is 512 MiB by default) plus three times the file's size: if you lowered that
   setting and a large document that parsed before now fails this way, raise it.
+- Engine: `redact_secrets`, saving a web page and reading the internal links of a document need less time on very long
+  text.
+- Engine: changing a webhook's `url` or `ops`, or sending `reset_cursor`, needs `knowledge:read` besides
+  `knowledge:manage`, as creating a webhook does. Other keys get 403.
+- Console: a request copied from a table keeps every character of a column name as text when you paste it into a
+  terminal.
 - Engine: rendering a PDF page for OCR has a limit. A page of more than 100 million pixels at 144 dpi (about 1.76 × 1.76
   m) is rendered at a lower resolution; other pages are rendered as before. Both built-in OCR commands do this. It needs
   `pdfinfo`, which comes with poppler-utils like `pdftoppm`.
