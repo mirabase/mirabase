@@ -518,7 +518,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 在 Debian、Ubuntu 或 Homebrew 的 Python 上，请在虚拟环境中安装 SDK（PEP 668）：`python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`。
 
-`main` 上的文档可能包含尚未发布的功能，[更新日志](../../CHANGELOG.md)的 “Unreleased” 部分列出了这些功能。要查看已安装版本的文档，请打开对应的标签，例如 [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8)。
+`main` 上的文档可能包含尚未发布的功能，[更新日志](../../CHANGELOG.md)的 “Unreleased” 部分列出了这些功能。要查看已安装版本的文档，请打开对应的标签，例如 [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0)。
 
 客户端从 `MIRABASE_API_URL` 和 `MIRABASE_API_KEY` 读取地址和密钥，[快速开始](#快速开始)中的 `eval` 命令会为入门环境加载这两个变量。未设置 `MIRABASE_API_URL` 时，客户端连接 Mirabase Cloud，此时需要 Mirabase Cloud 密钥。
 

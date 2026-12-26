@@ -503,7 +503,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 Debian、Ubuntu、Homebrew の Python では、SDK を仮想環境にインストールします（PEP 668）：`python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`。
 
-`main` のドキュメントには、まだどのリリースにも含まれていない機能が載っていることがあります。それらは[変更履歴](../../CHANGELOG.md)の「Unreleased」に一覧があります。インストールしたバージョンのドキュメントは、[`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8) のようなそのバージョンのタグで確認してください。
+`main` のドキュメントには、まだどのリリースにも含まれていない機能が載っていることがあります。それらは[変更履歴](../../CHANGELOG.md)の「Unreleased」に一覧があります。インストールしたバージョンのドキュメントは、[`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0) のようなそのバージョンのタグで確認してください。
 
 クライアントは `MIRABASE_API_URL` と `MIRABASE_API_KEY` からアドレスとキーを読み取ります。スターターの値は[クイックスタート](#クイックスタート)の `eval` の行で読み込みます。`MIRABASE_API_URL` がない場合は Mirabase Cloud に接続し、Mirabase Cloud のキーが必要です。
 

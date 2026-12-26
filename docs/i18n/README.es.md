@@ -504,7 +504,7 @@ Detén el entorno inicial con `docker compose -f compose.quickstart.yml down` (a
 
 En Debian, Ubuntu o con el Python de Homebrew, instala el SDK en un entorno virtual (PEP 668): `python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`.
 
-`main` puede describir funciones que aún no están en ninguna versión publicada: el [registro de cambios](../../CHANGELOG.md) las lista en «Unreleased». Para ver la documentación de la versión que instalaste, abre su etiqueta, por ejemplo [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8).
+`main` puede describir funciones que aún no están en ninguna versión publicada: el [registro de cambios](../../CHANGELOG.md) las lista en «Unreleased». Para ver la documentación de la versión que instalaste, abre su etiqueta, por ejemplo [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0).
 
 Los clientes leen la dirección y la clave de `MIRABASE_API_URL` y `MIRABASE_API_KEY`; la línea `eval` del [Inicio rápido](#inicio-rápido) las carga para el entorno inicial. Sin `MIRABASE_API_URL`, se conectan a Mirabase Cloud y necesitan una clave de Mirabase Cloud.
 

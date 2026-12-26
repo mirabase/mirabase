@@ -501,7 +501,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 Debian, Ubuntu 또는 Homebrew Python에서는 SDK를 가상 환경에 설치하세요(PEP 668): `python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`.
 
-`main`의 문서에는 아직 어떤 릴리스에도 없는 기능이 나올 수 있습니다. 그런 기능은 [변경 기록](../../CHANGELOG.md)의 "Unreleased"에 있습니다. 설치한 버전의 문서는 [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8)처럼 그 버전의 태그에서 확인하세요.
+`main`의 문서에는 아직 어떤 릴리스에도 없는 기능이 나올 수 있습니다. 그런 기능은 [변경 기록](../../CHANGELOG.md)의 "Unreleased"에 있습니다. 설치한 버전의 문서는 [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0)처럼 그 버전의 태그에서 확인하세요.
 
 클라이언트는 `MIRABASE_API_URL`과 `MIRABASE_API_KEY`에서 주소와 키를 읽습니다. 스타터의 값은 [빠른 시작](#빠른-시작)의 `eval` 줄로 불러옵니다. `MIRABASE_API_URL`이 없으면 Mirabase Cloud에 연결하며, 이때 Mirabase Cloud 키가 필요합니다.
 

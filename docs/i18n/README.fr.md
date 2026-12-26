@@ -504,7 +504,7 @@ Arrêtez le starter avec `docker compose -f compose.quickstart.yml down` (ajoute
 
 Sous Debian, Ubuntu ou avec le Python de Homebrew, installez le SDK dans un environnement virtuel (PEP 668) : `python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`.
 
-`main` peut décrire des fonctions qui ne sont encore dans aucune version publiée : le [journal des modifications](../../CHANGELOG.md) les liste sous « Unreleased ». Pour la documentation de la version installée, ouvrez son étiquette, par exemple [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8).
+`main` peut décrire des fonctions qui ne sont encore dans aucune version publiée : le [journal des modifications](../../CHANGELOG.md) les liste sous « Unreleased ». Pour la documentation de la version installée, ouvrez son étiquette, par exemple [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0).
 
 Les clients lisent l'adresse et la clé dans `MIRABASE_API_URL` et `MIRABASE_API_KEY` ; la ligne `eval` du [Démarrage rapide](#démarrage-rapide) les charge pour le starter. Sans `MIRABASE_API_URL`, ils se connectent à Mirabase Cloud et ont besoin d'une clé Mirabase Cloud.
 
