@@ -70,7 +70,7 @@ services:
       retries: 60
 
   qdrant:
-    image: ${MIRABASE_QDRANT_IMAGE:-qdrant/qdrant:v1.20.4@sha256:82ffd84c4e2fff9634e7d2ef1e48c17f397585e0f96e6d90362b95c89d8e6439}
+    image: ${MIRABASE_QDRANT_IMAGE:-qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23}
     restart: unless-stopped
     logging: *logging
     mem_limit: ${MIRABASE_QDRANT_MEMORY:-2g}
@@ -91,7 +91,7 @@ services:
       retries: 60
 
   objects:
-    image: ${MIRABASE_S3_IMAGE:-chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168}
+    image: ${MIRABASE_S3_IMAGE:-chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef}
     restart: unless-stopped
     logging: *logging
     mem_limit: ${MIRABASE_OBJECTS_MEMORY:-1g}
@@ -181,7 +181,7 @@ services:
   # The embedding model, served by llama.cpp on the CPU with an OpenAI-compatible API. Reachable only on this Compose
   # network. Idle (a few MiB) when the engine is configured for another embedder.
   embeddings:
-    image: ${MIRABASE_EMBED_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:9547102e04ebb17443c8251ee0dd7fddfe4ecfe5a770d8a8dfba6ad12abc84b0}
+    image: ${MIRABASE_EMBED_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:39d531ef01cf30b251ab62fcab590bd8476e8a47f03f371ac6b0830859759365}
     restart: unless-stopped
     logging: *logging
     mem_limit: ${MIRABASE_EMBED_MEMORY:-2g}
