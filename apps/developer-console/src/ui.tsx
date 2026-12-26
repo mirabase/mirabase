@@ -5,6 +5,7 @@ import { routeEntry, type RoutePath } from "./routes.ts"
 import { formatDate, formatDateTime, formatTimestamp } from "./time.ts"
 import { onColorSchemeChange, readTheme, toggleTheme, type ConsoleTheme } from "./color-scheme.ts"
 import { htmlLang, joinNames, LANGUAGE_NAMES, LANGUAGES, lookup, sentenceGap, translator, useI18n, type Language, type Translate } from "./i18n.ts"
+import { keptRead, keptWrite } from "./kept.ts"
 import FooterDither from "./FooterDither.tsx"
 import { ConsoleLockup } from "./product-lockup.tsx"
 import { PANEL_ICONS, pixelIconPath, sectionIconPath, type PanelIconName, type SectionIconName } from "./section-icons.ts"
@@ -214,8 +215,11 @@ export const CONFIRM_GUARD_MS = 350
  */
 export function ConfirmButton({ label, confirmLabel, onConfirm, danger = false, disabled = false, onArmedChange, consequence }: {
   readonly label: string
-  /** One muted line beside the armed buttons (under them on a phone): what confirming does ("This cannot be undone."). */
-  readonly consequence?: string | undefined
+  /**
+   * One muted line beside the armed buttons (under them on a phone): what confirming does ("This cannot be undone."),
+   * or a choice that changes it.
+   */
+  readonly consequence?: ReactNode
   /** 确认按钮上写明确认的是什么（“确认吊销”），不只是“确认”。 */
   readonly confirmLabel?: string | undefined
   readonly onConfirm: () => Promise<void>
@@ -322,23 +326,31 @@ export type PagedList<T> = {
   readonly reload: () => void
 }
 
-/** 列表都是 `{data, next_cursor}`。`load` 要稳定：用 `useCallback` 或模块级函数。 */
-export function usePagedList<T>(load: (cursor?: string) => Promise<Page<T>>): PagedList<T> {
+/**
+ * 列表都是 `{data, next_cursor}`。`load` 要稳定：用 `useCallback` 或模块级函数。
+ * `keep`: the first page is kept under this name for the tab, drawn at once on the next visit and read again behind it.
+ */
+export function usePagedList<T>(load: (cursor?: string) => Promise<Page<T>>, keep?: string): PagedList<T> {
   const errorText = useErrorText()
-  const [items, setItems] = useState<readonly T[]>([])
-  const [cursor, setCursor] = useState<string | undefined>(undefined)
-  const [loading, setLoading] = useState(true)
+  const [last] = useState(() => (keep === undefined ? undefined : keptRead<Page<T>>(keep)))
+  const [items, setItems] = useState<readonly T[]>(last?.data ?? [])
+  const [cursor, setCursor] = useState<string | undefined>(last?.next_cursor)
+  const [loading, setLoading] = useState(last === undefined)
+  /** Nothing says "Loading" while a kept page is read again. */
+  const quiet = useRef(last !== undefined)
   const [error, setError] = useState("")
   const generation = useRef(0)
 
   const fetchPage = useCallback(async (from: string | undefined) => {
     generation.current += 1
     const mine = generation.current
-    setLoading(true)
+    if (!quiet.current) setLoading(true)
+    quiet.current = false
     setError("")
     try {
       const page = await load(from)
       if (mine !== generation.current) return
+      if (from === undefined && keep !== undefined) keptWrite(keep, page)
       setItems((current) => (from === undefined ? page.data : [...current, ...page.data]))
       setCursor(page.next_cursor)
     } catch (caught) {
@@ -346,7 +358,7 @@ export function usePagedList<T>(load: (cursor?: string) => Promise<Page<T>>): Pa
     } finally {
       if (mine === generation.current) setLoading(false)
     }
-  }, [load, errorText])
+  }, [load, errorText, keep])
 
   useEffect(() => { void fetchPage(undefined) }, [fetchPage])
 
@@ -365,7 +377,7 @@ export function ListFooter({ list }: { readonly list: PagedList<unknown> }) {
   return (
     <>
       <ErrorNote>{list.error}</ErrorNote>
-      {list.error !== "" && <button type="button" className="button button-quiet" onClick={list.reload}>{t("common.retry")}</button>}
+      {list.error !== "" && <p><button type="button" className="button button-quiet" onClick={list.reload}>{t("common.retry")}</button></p>}
       {list.loading && <p className="muted" role="status">{t("common.loading")}</p>}
       {list.hasMore && !list.loading && (
         <button type="button" className="button button-quiet" onClick={list.loadMore}>{t("common.more")}</button>
@@ -385,43 +397,30 @@ export function DocsLink({ path, children, className = "text-link" }: { readonly
 }
 
 /**
- * The header of every signed-in page: the title, the Space it shows (Space-scoped pages), one line saying what the
- * page is for, ending in a link to its docs, and the page's actions on the right. Title, line and docs come from the
- * page's entry in `routes.ts`; `title` and `subtitle` override them only where an edition words the page differently
- * (the local edition's Members) or the line does not hold yet (Home of an empty Space). `intro` is one sentence
- * said before that line, in the same paragraph: Home puts the product sentence there, the one the sign-in page
- * says. The action slot is always drawn, so the content below does not move when an action appears.
+ * The header of every signed-in page: the title, the Space it shows (Space-scoped pages) and the page's actions on the
+ * right. The title comes from the page's entry in `routes.ts`; `title` overrides it where an edition words the page
+ * differently (the local edition's Members). No line says what the page is for; its docs are under Help. The action
+ * slot is always drawn, so the content below does not move when an action appears.
  */
-export function PageHeader({ route, title, subtitle, intro, space, action }: {
+export function PageHeader({ route, title, space, action }: {
   readonly route?: RoutePath | undefined
   readonly title?: string | undefined
-  readonly subtitle?: string | undefined
-  readonly intro?: string | undefined
-  /** The Space meta row (`SpaceMeta` in `picker.tsx`), under the title. */
+  /** The Space the page shows, under the title. */
   readonly space?: ReactNode
   readonly action?: ReactNode
 }) {
-  const { t, language } = useI18n()
+  const { t } = useI18n()
   const bar = useContext(PageBarHost)
   const entry = route === undefined ? undefined : routeEntry(route)
   const heading = title ?? (entry === undefined ? "" : t(entry.label))
-  // Inside the frame the page bar is the top row: the title and the action go there, and the Space line, the purpose
-  // sentence and the docs link are not drawn (the switcher and Help hold them).
+  // Inside the frame the page bar is the top row: the title and the action go there, and the Space line is not
+  // drawn (the switcher holds it).
   if (bar !== undefined) return <PageBar title={heading}>{action === false ? null : action}</PageBar>
-  const lead = subtitle ?? (entry === undefined ? undefined : t(entry.purpose))
-  const docs = entry?.docs
   return (
     <header className="page-header">
       <div className="page-heading">
         <h1>{heading}</h1>
         {space !== undefined && space !== null && space !== false && <div className="page-meta-row">{space}</div>}
-        {lead !== undefined && (
-          <p className="lead">
-            {intro !== undefined && <>{intro}{sentenceGap(language)}</>}
-            {lead}
-            {docs !== undefined && <>{sentenceGap(language)}<DocsLink path={docs}>{t("common.readDocs")}</DocsLink></>}
-          </p>
-        )}
       </div>
       <div className="page-actions">{action === false ? null : action}</div>
     </header>
@@ -429,7 +428,7 @@ export function PageHeader({ route, title, subtitle, intro, space, action }: {
 }
 
 /**
- * The browser tab's title for this screen: "{page} · Mirabase Console", or "Mirabase Console" with no page. `null`
+ * The browser tab's title for this screen: "{page}, Mirabase Console", or "Mirabase Console" with no page. `null`
  * leaves the title to a screen drawn inside this one (the edition's frame around the shell).
  */
 export function usePageTitle(page: string | null | undefined): void {

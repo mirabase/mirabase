@@ -104,9 +104,9 @@ test("Members: a person is added with grant_capabilities, given a key with actor
   expect((await call("PATCH", `/v2/principals/${id}`, world.owner.token, { capabilities: [] })).status).toBe(403)
   expect(await json(await call("PATCH", `/v2/principals/${id}`, world.owner.token, { grant_capabilities: ["knowledge:read", "knowledge:write"] })))
     .toMatchObject({ id, capabilities: ["knowledge:read", "knowledge:write"] })
-  // Removing access: the key is revoked, and the principal stays listed (there is no DELETE for principals).
+  // Removing access: the key is revoked, and the principal stays listed (DELETE removes agents only, not a person).
   expect(await json(await call("DELETE", `/v2/api-keys/${String(issued["id"])}`, world.owner.token))).toMatchObject({ revoked_at: expect.any(String) as unknown })
-  expect((await call("DELETE", `/v2/principals/${id}`, world.owner.token)).status).toBe(405)
+  expect((await call("DELETE", `/v2/principals/${id}`, world.owner.token)).status).toBe(403)
   // A key that does not administer the tenant cannot read the principals.
   expect((await call("GET", "/v2/principals?limit=100", world.viewer.token)).status).toBe(403)
 })

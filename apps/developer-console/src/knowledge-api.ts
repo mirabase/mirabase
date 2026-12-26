@@ -670,15 +670,23 @@ export type KnowledgeApi = ReturnType<typeof knowledgeApi>
 
 const AUTH = `-H "Authorization: Bearer $MIRABASE_API_KEY"`
 
+/**
+ * JSON for text that is copied into a terminal. Column names come from files, so the characters a shell reads inside
+ * quotes are written as JSON escapes: the value stays the same, and nothing in it is run. So are a quote and a
+ * backslash of the value, curly quotes and delete characters, which other shells or the terminal itself act on.
+ */
+const shellSafeJson = (value: unknown, indent?: number): string =>
+  JSON.stringify(value, null, indent).replace(/\\["\\]|['$`!\u007f-\u009f\u2018-\u201f]/gu, (found) => `\\u${found.charCodeAt(found.length - 1).toString(16).padStart(4, "0")}`)
+
 /** The REST request and MCP arguments of an aggregate, for “Copy request”. The MCP tool takes no `version_id`. */
 export function aggregateRequestText(baseUrl: string, spaceId: string, entryId: string, request: AggregateRequest): string {
   const { version_id: _version, ...mcp } = request
   return [
     `curl -X POST "${baseUrl}/v2/spaces/${spaceId}/knowledge/tables/${entryId}/aggregate" \\`,
     `  ${AUTH} -H "Content-Type: application/json" \\`,
-    `  -d '${JSON.stringify(request)}'`,
+    `  -d '${shellSafeJson(request)}'`,
     "",
     "# MCP: mira.knowledge.aggregate",
-    JSON.stringify({ space_id: spaceId, entry_id: entryId, ...mcp }, null, 2),
+    shellSafeJson({ space_id: spaceId, entry_id: entryId, ...mcp }, 2),
   ].join("\n")
 }

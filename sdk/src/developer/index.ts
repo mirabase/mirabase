@@ -113,6 +113,7 @@ export {
   type JobWaitOptions,
   KeysResource,
   type ListOptions,
+  ManagementKeysResource,
   PrincipalsResource,
   ProposalsResource,
   RequestLogsResource,

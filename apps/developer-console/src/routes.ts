@@ -14,16 +14,14 @@
 import type { MessageKey } from "./i18n.ts"
 
 /**
- * One page of the console. `purpose` is the page's one-line lead (`PageHeader`), the sidebar link's `title` and the
- * command palette row's meta. `docs` is the path of its page in the developer docs on mirabase.io (`docsUrl`); a page
- * whose docs are not published has none. `keywords` are extra words the command palette matches (synonyms in both
- * languages), never shown.
+ * One page of the console. `docs` is the path of its page in the developer docs on mirabase.io, linked from Help
+ * (`shell/HelpSheet.tsx`); a page whose docs are not published has none. `keywords` are extra words the command
+ * palette matches (synonyms in both languages), never shown.
  */
 export type RouteEntry = {
   readonly path: string
   readonly label: MessageKey
   readonly group: MessageKey
-  readonly purpose: MessageKey
   readonly docs?: string
   readonly keywords: string
   /** The page has sections in its path (`/settings/<section>`): `knownRoute` matches every address under it. */
@@ -31,24 +29,24 @@ export type RouteEntry = {
 }
 
 export const ROUTES = [
-  { path: "/", label: "nav.home", group: "nav.data", purpose: "page.overview.purpose", docs: "/concepts", keywords: "home overview dashboard status 首页 概览 状态 inicio" },
-  { path: "/files", label: "nav.files", group: "nav.data", purpose: "page.files.purpose", docs: "/files", keywords: "documents upload trash processing 文档 上传 废纸篓" },
-  { path: "/knowledge", label: "nav.knowledge", group: "nav.data", purpose: "page.knowledge.purpose", docs: "/concepts#knowledge", keywords: "facts tables topics entities 事实 表格 主题" },
-  { path: "/memory", label: "nav.memory", group: "nav.data", purpose: "page.memory.purpose", docs: "/memory", keywords: "memories profile forget 记忆 画像 遗忘" },
-  { path: "/context", label: "nav.context", group: "nav.data", purpose: "page.context.purpose", docs: "/retrieval", keywords: "retrieval search answer playground inspect 检索 搜索 回答" },
+  { path: "/", label: "nav.home", group: "nav.data", docs: "/concepts", keywords: "home overview dashboard status 首页 概览 状态 inicio" },
+  { path: "/files", label: "nav.files", group: "nav.data", docs: "/files", keywords: "documents upload trash processing 文档 上传 废纸篓" },
+  { path: "/knowledge", label: "nav.knowledge", group: "nav.data", docs: "/concepts#knowledge", keywords: "facts tables topics entities 事实 表格 主题" },
+  { path: "/memory", label: "nav.memory", group: "nav.data", docs: "/memory", keywords: "memories profile forget 记忆 画像 遗忘" },
+  { path: "/context", label: "nav.context", group: "nav.data", docs: "/retrieval", keywords: "retrieval search answer playground inspect 检索 搜索 回答" },
   // The agents and API keys of the account in one list, with the panels that connect an agent and create a key.
-  { path: "/agents", label: "nav.agents", group: "nav.manage", purpose: "page.agents.purpose", docs: "/agents", keywords: "agents mcp oauth api key secret credential connect connected client token quickstart setup getting started agente clave conectar 连接 密钥 凭据 客户端 上手 开始" },
+  { path: "/agents", label: "nav.agents", group: "nav.manage", docs: "/agents", keywords: "agents mcp oauth api key secret credential connect connected client token quickstart setup getting started agente clave conectar 连接 密钥 凭据 客户端 上手 开始" },
   // The requests of the account, what changed in it, and the processing queue where the edition has one.
-  { path: "/activity", label: "nav.activity", group: "nav.manage", purpose: "page.activity.purpose", docs: "/errors", keywords: "activity requests logs audit changes errors trace processing queue jobs actividad solicitudes cambios cola 活动 请求 日志 变更 队列 任务" },
+  { path: "/activity", label: "nav.activity", group: "nav.manage", docs: "/errors", keywords: "activity requests logs audit changes errors trace processing queue jobs actividad solicitudes cambios cola 活动 请求 日志 变更 队列 任务" },
   // File changes proposed by agents that write in proposal mode, waiting for a decision (`pages/Reviews.tsx`).
-  { path: "/reviews", label: "nav.reviews", group: "nav.manage", purpose: "page.reviews.purpose", docs: "/permissions", keywords: "review proposals approve reject 提案 批准 驳回" },
-  { path: "/spaces", label: "nav.spaces", group: "nav.manage", purpose: "page.spaces.purpose", docs: "/permissions", keywords: "space access members 空间 访问" },
+  { path: "/reviews", label: "nav.reviews", group: "nav.manage", docs: "/permissions", keywords: "review proposals approve reject 提案 批准 驳回" },
+  { path: "/spaces", label: "nav.spaces", group: "nav.manage", docs: "/permissions", keywords: "space access members 空间 访问" },
   // Only in the hosted edition (`edition.hasRoute`), like Billing below; the local edition words it Members.
-  { path: "/team", label: "nav.team", group: "nav.manage", purpose: "page.team.purpose", docs: "/permissions", keywords: "team members invite roles people 团队 成员 邀请 角色" },
-  { path: "/usage", label: "nav.usage", group: "nav.manage", purpose: "page.usage.purpose", docs: "/conventions", keywords: "quota limits tokens storage requests billing 配额 用量 计费" },
+  { path: "/team", label: "nav.team", group: "nav.manage", docs: "/permissions", keywords: "team members invite roles people 团队 成员 邀请 角色" },
+  { path: "/usage", label: "nav.usage", group: "nav.manage", docs: "/conventions", keywords: "quota limits tokens storage requests billing 配额 用量 计费" },
   // Only where the deployment sells tokens (`GET /v2/billing/balance` is not 404), see `Shell`. Its docs page is not
   // published yet: add `docs: "/billing"` when it is.
-  { path: "/billing", label: "nav.billing", group: "nav.manage", purpose: "page.billing.purpose", keywords: "billing payment tokens buy balance invoice 计费 充值 付款" },
+  { path: "/billing", label: "nav.billing", group: "nav.manage", keywords: "billing payment tokens buy balance invoice 计费 充值 付款" },
 ] as const satisfies readonly RouteEntry[]
 
 export type RoutePath = (typeof ROUTES)[number]["path"]

@@ -14,7 +14,7 @@ import { PageBar } from "../x/PageBar.tsx"
 import type { VerbScope } from "../x/registry.ts"
 import type { PageProps } from "../x/types.ts"
 import { useCaps } from "../x/use-caps.ts"
-import { clientText, csvOf, dayOf, matchesText, operationName } from "./activity/activity-model.ts"
+import { clientText, csvOf, dayOf, matchesText } from "./activity/activity-model.ts"
 import { readActivity, type ActivityFilters } from "./activity/address.ts"
 import { ChangesView } from "./activity/ChangesView.tsx"
 import { QueueView } from "./activity/QueueView.tsx"
@@ -24,6 +24,7 @@ import { hasQueue, isAtTop } from "./activity/shared.tsx"
 import { ACTIVITY_STRINGS } from "./activity/strings.ts"
 import { usePasted, useRequests } from "./activity/use-requests.ts"
 import { usePeople, useWho } from "./activity/use-who.ts"
+import { operationText } from "./agents/agents-view.ts"
 import { LOG_KEYS_MAX, logKeyIds, rowOfRef } from "./agents/sources.ts"
 import { useAgentSources } from "./agents/use-agent-sources.ts"
 import "./activity/activity.css"
@@ -67,16 +68,16 @@ function Board({ page, filters }: { readonly page: PageProps; readonly filters: 
   const paste = usePasted(api, filters.q, view === "requests")
   const pasted = paste.found
   const people = usePeople(api, session.principal_id, view === "changes" || [...rows, ...(pasted?.state === "found" ? pasted.rows : [])].some((log) => log.auth === "console" && log.principal_id !== session.principal_id))
-  const wordsOf = useWho(session, known, people)
+  const wordsOf = useWho(session, sources.state === "reading" ? undefined : known, people)
   const text = filters.q.trim()
   const shown = useMemo(() => {
     if (pasted !== undefined) return pasted.state === "found" ? pasted.rows : []
     if (text === "") return rows
     return rows.filter((log) => {
       const words = wordsOf(log)
-      return matchesText(text, [words.name, words.after, operationName(log.route), log.route, clientText(log, true), String(log.status), log.error_code, log.request_id, log.id, log.key_name])
+      return matchesText(text, [words.name, words.after, operationText(log, language), log.route, clientText(log, true), String(log.status), log.error_code, log.request_id, log.id, log.key_name])
     })
-  }, [pasted, rows, text, wordsOf])
+  }, [pasted, rows, text, wordsOf, language])
 
   // A pasted id opens its request, once: closing the inspector leaves it closed.
   const opened = useRef<string | undefined>(undefined)
@@ -108,9 +109,9 @@ function Board({ page, filters }: { readonly page: PageProps; readonly filters: 
   return (
     <div className="x-page x-act-page">
       {view === "requests" && (
-        <PageBar title={s("title")} count={listing ? s("count", { n: tallyText(tallyOf(rows.length, requests.complete), language), range: s(`range.${filters.range}`) }) : undefined}>
+        <PageBar title={s("title")} count={listing && !(requests.complete && rows.length === 0) ? s("count", { n: tallyText(tallyOf(rows.length, requests.complete), language) }) : undefined}>
           {live.paused
-            ? <span className="x-act-paused" role="status">{s("live.pause")} · <button type="button" className="x-link" onClick={live.start}>{s("live.resume")}</button></span>
+            ? <span className="x-act-paused" role="status">{s("live.pause")} <button type="button" className="x-link" onClick={live.start}>{s("live.resume")}</button></span>
             : (
               <button type="button" className="x-button x-act-live" data-phone="true" aria-pressed={live.on} aria-disabled={listing ? undefined : true} onClick={() => { if (live.on) live.stop(); else if (listing) live.start() }}>
                 <i className="x-dot" data-tone={live.on ? "ok" : undefined} aria-hidden="true" />{s("live")}
@@ -127,7 +128,7 @@ function Board({ page, filters }: { readonly page: PageProps; readonly filters: 
               retry={() => { if (pasted?.state === "failed") paste.again(); else void sources.reload() }} wordsOf={wordsOf} self={session.principal_id} scope={scope} box={box}
             />
           )}
-          {view === "changes" && <ChangesView {...page} q={filters.q} sources={known} people={people} />}
+          {view === "changes" && <ChangesView {...page} q={filters.q} sources={sources.state === "reading" ? undefined : known} people={people} />}
           {view === "queue" && (hasQueue() ? <QueueView {...page} /> : <QueueView {...page} absent />)}
         </div>
         {openId !== undefined && (

@@ -4,7 +4,10 @@
 // branch, so a pull request cannot try them; these tests run their `if` and their script against a stand-in for the
 // GitHub API. And how the runs on main wait for each other, which a pull request cannot try either.
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 
 const folder = new URL('../../.github/workflows/', import.meta.url)
@@ -51,6 +54,14 @@ async function run(file, job, workflowRun, api) {
 test('no workflow starts on pull_request_target: GitHub does not run it on a public repository', () => {
   for (const [file, text] of workflows) {
     assert.doesNotMatch(text.replace(/^\s*#.*$/gmu, ''), /\bpull_request_target\b/u, file)
+  }
+})
+
+test('no checkout leaves the token in the git configuration for the steps after it', () => {
+  for (const [file, text] of workflows) {
+    for (const step of text.split(/^ {6}- /mu).filter((part) => part.includes('uses: actions/checkout@'))) {
+      assert.match(step, /^ {10}persist-credentials: false\b/mu, `${file}: ${step.split('\n', 1)[0]}`)
+    }
   }
 })
 
@@ -207,4 +218,40 @@ test('retry-lost-jobs: a newer run, or someone who started this one again, goes 
   assert.deepEqual(await withNewer(ciRun(), { status: 'completed' }), [])
   assert.deepEqual(await withNewer(pushed('chore(release): 0.12.0 (#9)'), { status: 'pending' }), again(2))
   assert.deepEqual(await withNewer(ciRun({ head_commit: { message: 'chore(release): 0.12.0' } })), [])
+})
+
+/** The notes release-notes.yml drafts for `entry`, with stand-ins for gh and git. */
+function draftedNotes(entry) {
+  const dir = mkdtempSync(join(tmpdir(), 'mirabase-notes-'))
+  try {
+    writeFileSync(join(dir, 'CHANGELOG.md'), `# Changelog\n\n## [Unreleased]\n\n## [1.2.0] - 2026-01-02\n\n${entry}\n## [1.1.0] - 2026-01-01\n\nOld.\n`)
+    const program = (name, text) => {
+      writeFileSync(join(dir, name), `#!/bin/sh\n${text}\n`)
+      chmodSync(join(dir, name), 0o755)
+    }
+    program('gh', `case "$1 $2" in "release view") exit 1 ;; "release create") exit 0 ;; api*) echo "* a change by @someone" ;; *) exit 9 ;; esac`)
+    program('git', `case "$1" in describe) echo v1.1.0 ;; log) echo "Ana <1+ana@users.noreply.github.com>" ;; *) exit 9 ;; esac`)
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', textOf('release-notes.yml', 'draft', 'run: |')], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { PATH: `${dir}:${process.env.PATH}`, TAG: 'v1.2.0', GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'mirabase/mirabase' },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    return readFileSync(join(dir, 'notes.md'), 'utf8')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test('release-notes.yml: an entry GitHub would refuse for its length keeps its summary and links to the rest', () => {
+  const head = 'What is new.\n\n### Breaking changes\n\n- One.\n\n### Migrations\n\nNone.\n\n'
+  const whole = draftedNotes(`${head}### Added\n\n- A feature.\n`)
+  assert.match(whole, /- A feature\./u)
+  assert.doesNotMatch(whole, /Old\.|blob\/v1\.2\.0/u)
+
+  const long = draftedNotes(`${head}### Added\n\n${'- A feature.\n'.repeat(12_000)}`)
+  assert.ok(long.length < 2_000, `${long.length} characters`)
+  assert.ok(long.trimStart().startsWith(head.trim()))
+  assert.match(long, /\(https:\/\/github\.com\/mirabase\/mirabase\/blob\/v1\.2\.0\/CHANGELOG\.md\)/u)
+  for (const notes of [whole, long]) assert.match(notes, /\* a change by @someone[\s\S]*- @ana/u)
 })

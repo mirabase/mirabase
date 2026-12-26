@@ -437,13 +437,16 @@ function wrap(tokens: readonly Token[], widths: readonly number[], fontSize: num
   return at < tokens.length ? undefined : lines
 }
 
+/** A label without the sign the engine puts into neutral names (`Topic \u00b7 interviews`). */
+const plainLabel = (label: string): string => label.replaceAll("\u00b7", " ").trim().replace(/\s+/gu, " ")
+
 /**
  * What is written inside a blob whose inscribed circle has radius `inner` (pixels): the name in capitals, as large as
  * fits (16px down to 10px) on one to three lines, with the count line under it; in a small blob the name alone, then
  * the name cut with an ellipsis, then nothing (the name is then on hover, on focus and in the list).
  */
 export function fitLabel(label: string, countText: string, inner: number): LabelFit {
-  const tokens = tokensOf(label.toLocaleUpperCase("en-US"))
+  const tokens = tokensOf(plainLabel(label).toLocaleUpperCase("en-US"))
   if (tokens.length === 0 || inner < 16) return NO_LABEL
   const attempt = (fontSize: number, lineCount: number, count: boolean, cut: boolean): LabelFit | undefined => {
     const block = blockOf(lineCount, fontSize, count)
@@ -580,7 +583,7 @@ export function placeBeside(island: Disc, width: number, height: number, islands
 
 /** A name on one line of at most `max` characters, cut with an ellipsis. */
 export function shortName(label: string, max = 22): string {
-  const points = [...label.trim().replace(/\s+/gu, " ").toLocaleUpperCase("en-US")]
+  const points = [...plainLabel(label).toLocaleUpperCase("en-US")]
   return points.length <= max ? points.join("") : `${points.slice(0, max - 1).join("").trimEnd()}…`
 }
 

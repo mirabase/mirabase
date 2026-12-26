@@ -1,6 +1,6 @@
 import type { RuntimeEnvironment } from "./runtime-boundary.js"
 import type { EngineRole } from "./runtime-role.js"
-import { deploymentFeatures } from "../developer-api/deployment-features.js"
+import { deploymentFeatures, type SessionAdmits } from "../developer-api/deployment-features.js"
 import {
   MIRABASE_CONTRACT_VERSION,
   MIRABASE_DEVELOPER_MCP_PROTOCOL_VERSIONS,
@@ -59,6 +59,8 @@ export function serviceDiscovery(
    * document is unchanged.
    */
   servesDeveloperApi = false,
+  /** What the edition's session gate admits; adds the `console_*` names to `features`. Absent: no console sessions. */
+  sessionAdmits?: SessionAdmits,
 ): Readonly<Record<string, unknown>> {
   const digest = serviceDigest(environment)
   return {
@@ -75,7 +77,7 @@ export function serviceDiscovery(
     migration: { required: requiredMigration },
     authority: serviceAuthority(environment),
     ...(servesDeveloperApi
-      ? { developer_spec_sha256: MIRABASE_DEVELOPER_SPEC_SHA256, features: deploymentFeatures(environment) }
+      ? { developer_spec_sha256: MIRABASE_DEVELOPER_SPEC_SHA256, features: deploymentFeatures(environment, sessionAdmits) }
       : {}),
   }
 }

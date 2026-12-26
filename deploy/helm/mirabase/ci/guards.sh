@@ -78,4 +78,34 @@ expect_render "PodMonitor with one scrape peer" "kind: PodMonitor" \
   -f "$values" --set metrics.podMonitor.enabled=true \
   --set-json 'metrics.scrapeFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"monitoring"}}}]'
 
+# The webhook key: the same on every render, 43 characters, read before the runtime Secret, and left to an operator who
+# names the variable anywhere.
+webhook_key() {
+  helm template mirabase "$chart" "$@" | sed -n 's/^  MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY: "\(.*\)"$/\1/p'
+}
+variable=MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY
+key=$(webhook_key -f "$values")
+if ! [[ "$key" =~ ^[0-9a-f]{43}$ ]] || [ "$key" != "$(webhook_key -f "$values")" ] || [ "$key" != "$(webhook_key -f "$values" --is-upgrade)" ]; then
+  echo "webhook key: not one key of 43 characters that stays the same" >&2; exit 1
+fi
+if [ "$key" = "$(webhook_key -f "$values" --set secret.values.MIRABASE_OBJECT_STORE_KEY_SECRET=another)" ]; then
+  echo "webhook key: does not depend on the install's own secret" >&2; exit 1
+fi
+for template in api worker; do
+  refs=$(helm template mirabase "$chart" -f "$values" -s "templates/$template.yaml" | grep -A1 -E '^ +- (configMap|secret)Ref:' | sed -n 's/^ *name: //p' | paste -sd ' ' -)
+  if [ "$refs" != "mirabase-config mirabase-webhook-key mirabase-env" ]; then
+    echo "webhook key: $template reads '$refs'; the runtime Secret must come last" >&2; exit 1
+  fi
+done
+[ "$(webhook_key -f "$values" --set "secret.values.$variable=mine")" = mine ] || { echo "webhook key: the operator's key is not the only one" >&2; exit 1; }
+expect_no_webhook_key() {
+  local label=$1
+  shift
+  if helm template mirabase "$chart" "$@" | grep -F mirabase-webhook-key >/dev/null; then echo "webhook key: added although $label" >&2; exit 1; fi
+}
+expect_no_webhook_key "the runtime Secret has an empty one" -f "$values" --set "secret.values.$variable="
+expect_no_webhook_key "config has an empty one" -f "$values" --set "config.$variable="
+expect_no_webhook_key "extraEnv names it" -f "$values" --set "extraEnv[0].name=$variable,extraEnv[0].value=mine"
+expect_no_webhook_key "the existing Secret cannot be read" -f "$values" --set secret.values=null --set secret.existingSecret=mirabase-env
+
 echo "helm guard messages passed"

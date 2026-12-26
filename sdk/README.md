@@ -168,7 +168,10 @@ const recent = await mb.entries.list({ limit: 20 }).take(20);
   answer is retried only while it opens, and is charged when it completes. A call that is not safe to repeat (a
   `DELETE`) is retried on 429 only, which the service sends before doing anything. 402 is never retried.
 - **Timeouts.** `timeoutMs` (default 60 s) applies to each attempt, until the response headers arrive for a
-  download or a stream. Every method also takes `signal` to cancel.
+  download or a stream. When neither the client nor the call sets it, a request that sends over 3.75 MB of a file gets
+  longer: its size at 0.5 Mbit/s, 268 s for a 16 MiB part. Four parts are sent at once, so a large upload needs about
+  2 Mbit/s in total. A file of up to 16 MiB goes to the service in one request, which the service stops reading after
+  180 s by default. Every method also takes `signal` to cancel.
 
 ```ts
 const mb = new Mirabase({ maxRetries: 5, timeoutMs: 20_000 });

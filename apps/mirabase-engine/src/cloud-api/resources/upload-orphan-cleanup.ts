@@ -116,11 +116,16 @@ function parseBoundedInteger(raw: string | undefined, name: string, minimum: num
  * Claims exactly one expired ledger row.  The claim is durable, lease-bound and
  * uses SKIP LOCKED, so worker replicas never perform provider I/O for the same
  * live claim.  Provider I/O happens after this transaction commits.
+ * An aborted multipart upload is claimed like a cancelled single PUT below: its
+ * completion can still assemble the object after the abort. `aborted` selects the
+ * aborted rows or all others.
  * Single-PUT cancellation cannot revoke an issued URL. Keep its object reference
  * until expiry for one final deletion, including crashes after the abort CAS.
  * Successful cleanup clears that single-PUT reference so it cannot be claimed again.
+ * Tenants that are not `active` are skipped: the write fence refuses the claim, and
+ * the oldest row would end every run there. Their deletion removes these objects itself.
  */
-async function claimExpiredUpload(db: Db, ownerToken: string): Promise<OrphanUploadClaim | undefined> {
+async function claimExpiredUpload(db: Db, ownerToken: string, aborted: boolean): Promise<OrphanUploadClaim | undefined> {
   return db.transaction(async (tx) => {
     const claimed = await tx.query<{
       readonly id: string
@@ -133,11 +138,15 @@ async function claimExpiredUpload(db: Db, ownerToken: string): Promise<OrphanUpl
       `WITH candidate AS (
          SELECT id
            FROM upload_ledger
-          WHERE (((status = 'pending' OR (status = 'aborted' AND transfer_mode = 'single' AND object_ref IS NOT NULL)) AND expires_at <= clock_timestamp())
+          WHERE (((status = 'pending' OR (status = 'aborted' AND object_ref IS NOT NULL)) AND expires_at <= clock_timestamp())
               OR (status = 'completed' AND unused_origin AND NOT EXISTS (SELECT 1 FROM captures WHERE object_ref = upload_ledger.object_ref)))
+            AND (status = 'aborted') = $3::boolean
             AND cleanup_terminal_at IS NULL
             AND cleanup_next_attempt_at <= clock_timestamp()
             AND (cleanup_claim_token IS NULL OR cleanup_claim_expires_at <= clock_timestamp())
+            AND NOT EXISTS (
+              SELECT 1 FROM tenant_lifecycle_state AS state
+               WHERE state.tenant = upload_ledger.tenant AND state.state <> 'active')
           ORDER BY expires_at, id
           LIMIT 1
           FOR UPDATE SKIP LOCKED
@@ -148,12 +157,12 @@ async function claimExpiredUpload(db: Db, ownerToken: string): Promise<OrphanUpl
               updated_at = now()
          FROM candidate
         WHERE ledger.id = candidate.id
-          AND (((ledger.status = 'pending' OR (ledger.status = 'aborted' AND ledger.transfer_mode = 'single' AND ledger.object_ref IS NOT NULL)) AND ledger.expires_at <= clock_timestamp())
+          AND (((ledger.status = 'pending' OR (ledger.status = 'aborted' AND ledger.object_ref IS NOT NULL)) AND ledger.expires_at <= clock_timestamp())
             OR (ledger.status = 'completed' AND ledger.unused_origin AND NOT EXISTS (SELECT 1 FROM captures WHERE object_ref = ledger.object_ref)))
           AND (ledger.cleanup_claim_token IS NULL OR ledger.cleanup_claim_expires_at <= clock_timestamp())
        RETURNING ledger.id, ledger.tenant, ledger.principal_id, ledger.object_ref,
                  ledger.multipart_upload_id, ledger.cleanup_attempts`,
-      [ownerToken, CLAIM_LEASE_SECONDS],
+      [ownerToken, CLAIM_LEASE_SECONDS, aborted],
     )
     const row = claimed.rows[0]
     if (row === undefined) return undefined
@@ -181,7 +190,7 @@ async function finalizeClaim(
     failure === undefined
       ? `UPDATE upload_ledger
             SET status = CASE WHEN status = 'completed' THEN 'completed' ELSE 'aborted' END, unused_origin = FALSE,
-                object_ref = CASE WHEN status <> 'completed' AND transfer_mode = 'single' THEN NULL ELSE object_ref END,
+                object_ref = CASE WHEN status <> 'completed' THEN NULL ELSE object_ref END,
                 cleanup_claim_token = NULL,
                 cleanup_claim_expires_at = NULL,
                 cleanup_last_error = NULL,
@@ -190,7 +199,7 @@ async function finalizeClaim(
                 cleanup_terminal_reason = NULL,
                 updated_at = now()
           WHERE id = $1 AND tenant = $2 AND principal_id = $3
-            AND (status = 'pending' OR (status = 'aborted' AND transfer_mode = 'single' AND object_ref IS NOT NULL) OR (status = 'completed' AND unused_origin)) AND cleanup_claim_token = $4
+            AND (status = 'pending' OR (status = 'aborted' AND object_ref IS NOT NULL) OR (status = 'completed' AND unused_origin)) AND cleanup_claim_token = $4
           RETURNING id`
       : `UPDATE upload_ledger
             SET cleanup_attempts = cleanup_attempts + 1,
@@ -202,7 +211,7 @@ async function finalizeClaim(
                 cleanup_terminal_reason = CASE WHEN $7 THEN $5 ELSE NULL END,
                 updated_at = now()
           WHERE id = $1 AND tenant = $2 AND principal_id = $3
-            AND (status = 'pending' OR (status = 'aborted' AND transfer_mode = 'single' AND object_ref IS NOT NULL) OR (status = 'completed' AND unused_origin)) AND cleanup_claim_token = $4
+            AND (status = 'pending' OR (status = 'aborted' AND object_ref IS NOT NULL) OR (status = 'completed' AND unused_origin)) AND cleanup_claim_token = $4
           RETURNING id`,
     failure === undefined
       ? [claim.upload_id, claim.tenant, claim.principal_id, ownerToken]
@@ -255,7 +264,7 @@ export async function retryTerminalUploadCleanup(db: Db, scope: {
             cleanup_terminal_reason = NULL,
             updated_at = now()
       WHERE id = $1 AND tenant = $2 AND principal_id = $3
-        AND (status = 'pending' OR (status = 'aborted' AND transfer_mode = 'single' AND object_ref IS NOT NULL) OR (status = 'completed' AND unused_origin)) AND cleanup_terminal_at IS NOT NULL
+        AND (status = 'pending' OR (status = 'aborted' AND object_ref IS NOT NULL) OR (status = 'completed' AND unused_origin)) AND cleanup_terminal_at IS NOT NULL
         AND cleanup_claim_token IS NULL
       RETURNING id`,
     [scope.uploadId, scope.tenant, scope.principalId],
@@ -277,13 +286,20 @@ export async function processExpiredUploadsForWorker(
   let aborted = 0
   let deleted = 0
   let failed = 0
+  // Aborted uploads come last: their object is usually gone already, and a long backlog of them would keep the objects
+  // of newly expired uploads waiting.
+  let aborts = false
 
   try {
     await runAcrossAllTenants("work-queue", async () => {
       while (claimed < input.limit && !input.signal?.aborted) {
         const ownerToken = `${OWNER_PREFIX}${randomUUID()}`
-        const claim = await claimExpiredUpload(engine.db, ownerToken)
-        if (claim === undefined) break
+        const claim = await claimExpiredUpload(engine.db, ownerToken, aborts)
+        if (claim === undefined) {
+          if (aborts) break
+          aborts = true
+          continue
+        }
         claimed += 1
         let failure: CleanupFailure | undefined
         try {

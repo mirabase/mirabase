@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -28,6 +29,14 @@ type qop struct {
 	*journal.Op
 	at       time.Time
 	inflight bool
+	// reached means that this write or one before it may have put something at Path on the server, so that a delete that
+	// follows has to be sent.
+	reached bool
+}
+
+// makes reports whether q leaves something at p.
+func makes(q *journal.Op, p string) bool {
+	return q.Kind == journal.OpRename && pathkey.Within(p, q.To) || q.Kind != journal.OpRename && q.Kind != journal.OpDelete && q.Path == p
 }
 
 func opTouches(q *journal.Op, p string) bool {
@@ -64,6 +73,17 @@ func (w *Workspace) cancelQueuedLocked(q *qop) error {
 	return nil
 }
 
+// arrivedLocked notes that a rename took n, now at p, to the server, with what it holds. What was made under the old name
+// has not been noted yet, and what has writes that wait is noted when they are done.
+func (w *Workspace) arrivedLocked(n *Node, p string) {
+	n.Remote = true
+	for _, k := range n.kids {
+		if c := pathkey.Join(p, k.name); !k.virtual && !k.dirty && !w.pendingLocked(c) {
+			w.arrivedLocked(k, c)
+		}
+	}
+}
+
 // coalesceLocked merges op with writes that have not started uploading. An editor saves by writing a temporary file and
 // renaming it over the target; without merging, the temporary file would be uploaded too. It returns the operations to
 // enqueue, possibly none, and the queued writes they replace.
@@ -93,13 +113,18 @@ func (w *Workspace) coalesceLocked(op *journal.Op) (ops []*journal.Op, replaced 
 			if q.inflight {
 				break
 			}
+			if op.Recursive && q.Path != op.Path && pathkey.Within(q.Path, op.Path) && q.Kind != journal.OpRename {
+				// What waits in the folder goes with it. Left in the queue it would make the folder again.
+				replaced = append(replaced, q)
+				continue
+			}
 			if q.Path == op.Path && (q.Kind == journal.OpPut || q.Kind == journal.OpSymlink ||
 				q.Kind == journal.OpChmod || q.Kind == journal.OpMkdir) {
 				replaced = append(replaced, q)
 				if q.Kind == journal.OpChmod {
 					continue
 				}
-				created = q.Created
+				created = q.Created && !q.reached
 				break
 			}
 			if opTouches(q.Op, op.Path) {
@@ -134,7 +159,7 @@ func (w *Workspace) coalesceLocked(op *journal.Op) (ops []*journal.Op, replaced 
 				next := *q.Op
 				next.Path, next.To = op.To, ""
 				next.Created = !op.Replace
-				if q.Created {
+				if q.Created && !q.reached {
 					return []*journal.Op{&next}, []*qop{q}
 				}
 				return []*journal.Op{{Kind: journal.OpDelete, Path: op.Path}, &next}, []*qop{q}
@@ -165,7 +190,7 @@ func (w *Workspace) enqueueLocked(op *journal.Op) error {
 			}
 			return fmt.Errorf("write journal: %w", err)
 		}
-		q := &qop{Op: o, at: now}
+		q := &qop{Op: o, at: now, reached: slices.ContainsFunc(w.queue, func(b *qop) bool { return b.reached && makes(b.Op, o.Path) })}
 		w.queue = append(w.queue, q)
 		added = append(added, q)
 		if o.SHA256 != "" {
@@ -311,6 +336,12 @@ func (w *Workspace) uploadLoop() {
 				w.inflight[q.To]++
 			}
 		}
+		if len(batch) > 0 {
+			moves := slices.DeleteFunc(slices.Clone(batch), func(q *qop) bool { return q.Kind != journal.OpRename })
+			for _, o := range w.queue {
+				o.reached = o.reached || w.inflight[o.Path] > 0 || slices.ContainsFunc(moves, func(q *qop) bool { return makes(q.Op, o.Path) })
+			}
+		}
 		w.mu.Unlock()
 		if len(batch) == 0 {
 			wait := debounce / 2
@@ -323,6 +354,30 @@ func (w *Workspace) uploadLoop() {
 			case <-w.kick:
 			case <-time.After(wait):
 			}
+			continue
+		}
+		if err := w.folderHolds(w.ctx, batch); err != nil {
+			w.mu.Lock()
+			w.releaseLocked(batch)
+			if !errors.Is(err, errScanned) {
+				w.lastErr = err
+				// Without an answer from the server the writes wait for it, as after a failed upload.
+				if !errors.As(err, new(NoAnswer)) && !isCanceled(err) {
+					w.folderHeld = err
+				}
+			}
+			w.cond.Broadcast()
+			w.mu.Unlock()
+			if errors.Is(err, errScanned) {
+				continue
+			}
+			select {
+			case <-w.ctx.Done():
+				return
+			case <-w.kick:
+			case <-time.After(api.Spread(backoff)):
+			}
+			backoff = min(2*backoff, 30*time.Second)
 			continue
 		}
 		results := make([]error, len(batch))
@@ -355,19 +410,25 @@ func (w *Workspace) uploadLoop() {
 			case err == nil:
 				progressed = true
 				w.finishLocked(q, etags[i])
+			case errors.Is(err, errScanned):
+				// The folder is looked at before the next batch, which says whether this write goes on.
+				w.kickNow()
 			case isCanceled(err) || w.ctx.Err() != nil:
 				retried = true
-			case api.Retryable(err) || api.StatusOf(err) == http.StatusUnauthorized:
+			case api.Retryable(err) || api.StatusOf(err) == http.StatusUnauthorized || api.Redirected(err):
 				retried = true
 				w.lastErr = err
-				w.authHeld = api.StatusOf(err) == http.StatusUnauthorized
+				w.authHeld = api.StatusOf(err) == http.StatusUnauthorized || api.Redirected(err)
 				wait = queueWait(wait, err)
 			default:
 				w.failLocked(q, err)
 			}
 		}
+		if retried && w.RulesUnread != nil {
+			w.RulesUnread()
+		}
 		if !retried {
-			w.lastErr = nil
+			w.lastErr, w.folderHeld = nil, nil
 			w.authHeld = false
 			backoff = time.Second
 		}
@@ -407,11 +468,20 @@ func (w *Workspace) removeQueuedLocked(q *qop) {
 func (w *Workspace) finishLocked(q *qop, etag string) {
 	if err := w.j.Ack(q.Seq); err != nil {
 		logx.Printf("writing the journal failed: %v", err)
+	} else {
+		os.Remove(w.progressPath(q.Op))
 	}
 	w.removeQueuedLocked(q)
 	if q.SHA256 != "" {
 		w.store.Unpin(q.SHA256)
 	}
+	if isRules(q.Path) && w.RulesUnread != nil {
+		w.RulesUnread()
+	}
+	// What the tree has at the path was written after a deletion that still waits, so the server will not have it.
+	deleted := slices.ContainsFunc(w.queue, func(d *qop) bool {
+		return d.Kind == journal.OpDelete && pathkey.Within(q.Path, d.Path)
+	})
 	switch q.Kind {
 	case journal.OpPut:
 		w.store.MapETag(etag, q.SHA256)
@@ -423,7 +493,7 @@ func (w *Workspace) finishLocked(q *qop, etag string) {
 		rec.add(unquote(etag), q.SHA256)
 		rec.Seq = q.Seq
 		rec.Confirmed = false
-		if n := w.lookupLocked(q.Path); n != nil && n.Kind == KindFile {
+		if n := w.lookupLocked(q.Path); n != nil && n.Kind == KindFile && !deleted {
 			n.Remote = true
 			if n.SHA == q.SHA256 {
 				n.ETag = etag
@@ -436,13 +506,13 @@ func (w *Workspace) finishLocked(q *qop, etag string) {
 		w.clearOwnLocked(q.To)
 		w.ownMoves = append(w.ownMoves, ownMove{path: q.To, at: time.Now()})
 		if n := w.lookupLocked(q.To); n != nil {
-			n.Remote = true
+			w.arrivedLocked(n, q.To)
 		}
 	default:
 		if q.Kind == journal.OpMkdir || q.Kind == journal.OpSymlink {
 			w.state.Own[q.Path] = &ownRecord{Seq: q.Seq, At: time.Now().Unix()}
 		}
-		if n := w.lookupLocked(q.Path); n != nil {
+		if n := w.lookupLocked(q.Path); n != nil && !deleted {
 			n.Remote = true
 		}
 	}
@@ -566,12 +636,18 @@ func (w *Workspace) putFile(ctx context.Context, op *journal.Op) (string, error)
 	})
 }
 
+// partsPerSign is how many part URLs are requested at a time. They last five minutes and the parts are sent one by one.
+const partsPerSign = 4
+
 // uploadProgress is persisted so that parts the server already received are not sent again after a kill.
 type uploadProgress struct {
-	ID    string              `json:"id"`
-	Parts map[int]string      `json:"parts"`
-	Size  int64               `json:"part_size"`
-	Done  []api.CompletedPart `json:"-"`
+	ID    string         `json:"id"`
+	Parts map[int]string `json:"parts"`
+	Size  int64          `json:"part_size"`
+	// Completing is set before the first completion: from then on the file may be written.
+	Completing bool `json:"completing,omitempty"`
+	// Restarts counts the sessions given up. It is part of the idempotency key: the same key returns the same session.
+	Restarts int `json:"restarts,omitempty"`
 }
 
 func (w *Workspace) progressPath(op *journal.Op) string {
@@ -579,22 +655,68 @@ func (w *Workspace) progressPath(op *journal.Op) string {
 }
 
 func (w *Workspace) multipart(ctx context.Context, op *journal.Op, f *os.File, mt string) (string, error) {
-	sum, err := hex.DecodeString(op.SHA256)
-	if err != nil || len(sum) != sha256.Size {
-		return "", errors.New("bad sha256")
-	}
 	pp := w.progressPath(op)
 	var pr uploadProgress
 	if b, err := os.ReadFile(pp); err == nil {
 		_ = json.Unmarshal(b, &pr)
 	}
+	saved := pr.ID != ""
+	etag, err := w.sendUpload(ctx, op, f, mt, &pr)
+	if pr.ended(err) && (saved || pr.ID == "") {
+		// The session ended while the file waited here. One that ends during its first upload is not started again.
+		pr = uploadProgress{Restarts: pr.Restarts + 1}
+		if err := pr.save(pp); err != nil {
+			return "", err
+		}
+		etag, err = w.sendUpload(ctx, op, f, mt, &pr)
+	}
+	// finishLocked removes the progress. Until then the operation can be repeated, and has to find the same upload.
+	return etag, err
+}
+
+// ended reports whether err says that the upload session is over and wrote no file. A new session writes the file again,
+// over any later change to it, so an answer that leaves open whether the upload was completed is not enough.
+func (pr *uploadProgress) ended(err error) bool {
+	code := api.CodeOf(err)
+	switch {
+	case code == "upload_expired":
+		return true
+	case pr.ID == "":
+		// `conflict`: the key belongs to an upload that is completed or aborted, and the answer does not name it.
+		return false
+	case code == "upload_not_open":
+		// After Completing only an aborted upload answers this: a completed one answers a completion with its file.
+		return true
+	}
+	return !pr.Completing && (code == "upload_conflict" || api.StatusOf(err) == http.StatusNotFound)
+}
+
+func (pr *uploadProgress) save(path string) error {
+	b, _ := json.Marshal(pr)
+	return atomicWrite(path, b)
+}
+
+// sendUpload sends the parts that pr does not have yet and completes the upload. It creates the session if there is
+// none.
+func (w *Workspace) sendUpload(ctx context.Context, op *journal.Op, f *os.File, mt string, pr *uploadProgress) (string, error) {
+	sum, err := hex.DecodeString(op.SHA256)
+	if err != nil || len(sum) != sha256.Size {
+		return "", errors.New("bad sha256")
+	}
 	if pr.ID == "" {
+		suffix := ""
+		if pr.Restarts > 0 {
+			suffix = fmt.Sprintf("-u%d", pr.Restarts)
+		}
 		up, err := w.api.CreateUpload(ctx, w.space, w.brch, op.Path, op.Size, mt,
-			base64.StdEncoding.EncodeToString(sum), modeString(op.Mode), w.idem(op, ""))
+			base64.StdEncoding.EncodeToString(sum), modeString(op.Mode), w.idem(op, suffix))
 		if err != nil {
 			return "", err
 		}
-		pr = uploadProgress{ID: up.ID, Size: up.PartSize, Parts: map[int]string{}}
+		pr.ID, pr.Size = up.ID, up.PartSize
+		if err := pr.save(w.progressPath(op)); err != nil {
+			return "", err
+		}
 	}
 	if pr.Parts == nil {
 		pr.Parts = map[int]string{}
@@ -605,27 +727,27 @@ func (w *Workspace) multipart(ctx context.Context, op *journal.Op, f *os.File, m
 	total := int((op.Size + pr.Size - 1) / pr.Size)
 	var todo []int
 	for i := 1; i <= total; i++ {
-		if _, ok := pr.Parts[i]; !ok {
+		if pr.Parts[i] == "" {
 			todo = append(todo, i)
 		}
 	}
 	for len(todo) > 0 {
-		n := min(len(todo), 32)
-		tg, err := w.api.UploadParts(ctx, pr.ID, todo[:n])
+		if w.Stale != nil && w.Stale([]*journal.Op{op}) {
+			return "", errScanned
+		}
+		n := min(len(todo), partsPerSign)
+		tg, err := w.signParts(ctx, pr, todo[:n])
 		if err != nil {
 			return "", err
 		}
 		for _, t := range tg.Data {
-			off := int64(t.PartNumber-1) * pr.Size
-			size := min(pr.Size, op.Size-off)
-			etag, err := w.api.PutPart(ctx, t.URL, tg.RequiredHeaders, io.NewSectionReader(f, off, size), size)
-			if err != nil {
+			if err := w.sendPart(ctx, op, f, pr, t.PartNumber, t.URL, tg.RequiredHeaders); err != nil {
 				return "", err
 			}
-			pr.Parts[t.PartNumber] = etag
-			b, _ := json.Marshal(pr)
-			if err := atomicWrite(pp, b); err != nil {
-				return "", err
+		}
+		for _, i := range todo[:n] {
+			if pr.Parts[i] == "" {
+				return "", &api.Error{Code: "upload_incomplete", Message: fmt.Sprintf("the server gave no URL or no ETag for part %d", i)}
 			}
 		}
 		todo = todo[n:]
@@ -634,12 +756,50 @@ func (w *Workspace) multipart(ctx context.Context, op *journal.Op, f *os.File, m
 	for i := 1; i <= total; i++ {
 		parts = append(parts, api.CompletedPart{PartNumber: i, ETag: pr.Parts[i]})
 	}
-	etag, err := w.api.CompleteUpload(ctx, pr.ID, parts, op.OccurredAt)
-	if err != nil {
+	// Looked at before Completing is saved: an upload that is held back here has written nothing.
+	if w.Stale != nil && w.Stale([]*journal.Op{op}) {
+		return "", errScanned
+	}
+	// When the answer is lost, only the completion is repeated, and a completed upload answers it with the same file.
+	pr.Completing = true
+	if err := pr.save(w.progressPath(op)); err != nil {
 		return "", err
 	}
-	os.Remove(pp)
-	return etag, nil
+	return w.api.CompleteUpload(ctx, pr.ID, parts, op.OccurredAt)
+}
+
+// signParts requests URLs for parts. A part the server already has gets none, only its ETag: the answer to it was lost.
+func (w *Workspace) signParts(ctx context.Context, pr *uploadProgress, parts []int) (*api.UploadTargets, error) {
+	tg, err := w.api.UploadParts(ctx, pr.ID, parts)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range tg.Received {
+		pr.Parts[r.PartNumber] = r.ETag
+	}
+	return tg, nil
+}
+
+// sendPart uploads part n and saves the progress. When the URL has expired, the part is signed again, once.
+func (w *Workspace) sendPart(ctx context.Context, op *journal.Op, f *os.File, pr *uploadProgress, n int, url string, headers map[string]string) error {
+	off := int64(n-1) * pr.Size
+	size := min(pr.Size, op.Size-off)
+	etag, err := w.api.PutPart(ctx, url, headers, io.NewSectionReader(f, off, size), size)
+	if api.StatusOf(err) == http.StatusForbidden {
+		tg, serr := w.signParts(ctx, pr, []int{n})
+		if serr != nil {
+			return serr
+		}
+		if len(tg.Data) == 0 {
+			return nil
+		}
+		etag, err = w.api.PutPart(ctx, tg.Data[0].URL, tg.RequiredHeaders, io.NewSectionReader(f, off, size), size)
+	}
+	if err != nil {
+		return err
+	}
+	pr.Parts[n] = etag
+	return pr.save(w.progressPath(op))
 }
 
 // queueWait is the least time the upload queue and the change feed wait after err: the longer of wait and the server's

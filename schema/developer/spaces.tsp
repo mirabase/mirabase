@@ -101,6 +101,14 @@ namespace MirabaseDev {
     as_of: utcDateTime;
   }
 
+  /** A caller's own role in a Space. `manager` appears only for a management key. */
+  union DevSpaceAccessRole {
+    "owner",
+    "editor",
+    "viewer",
+    "manager",
+  }
+
   /**
    * A Space keeps one end user's or one project's files, Entries, and memories apart from the rest of the account.
    * The view also reports the caller's own role in it and the caller's read and write roots.
@@ -137,8 +145,11 @@ namespace MirabaseDev {
     /** True on the Space that `default` resolves to for you. */
     is_default: boolean;
 
-    /** Your role in this Space: `owner`, `editor`, or `viewer`. */
-    access_role: DevSpaceRole;
+    /**
+     * Your role in this Space: `owner`, `editor`, or `viewer`. `manager` is what a management key sees: it changes the
+     * Space's settings and members and cannot read what is in it.
+     */
+    access_role: DevSpaceAccessRole;
 
     /**
      * Your own read root in this Space, as its path at the moment of reading. Absent when you can read the whole
@@ -158,9 +169,13 @@ namespace MirabaseDev {
 
     /**
      * When true, an Agent that overwrites an existing file in this Space (`PUT` or `PATCH` files, a batch `put`, an
-     * upload's completion, a revert, a branch write) without `If-Match` gets 428 `precondition_required`. Creating a
-     * file is not affected, nor are people and account Owners and Admins. `If-Match: *` still overwrites whatever is
-     * there. False by default; set with `PATCH /v2/spaces/{space_id}` (owner only).
+     * upload's completion, a revert, a branch write) without `If-Match` gets 428 `precondition_required`, and so does
+     * one that deletes a file whose latest version somebody else wrote. Creating a file is not affected, nor are people,
+     * account Owners and Admins, and an Agent on a branch it created. `If-Match: *` still overwrites whatever is there.
+     *
+     * True on a Space created with 0.12.0 or later through the API or the console. False on a Space created earlier and
+     * on the Default Space that a new installation or account starts with, until its owner turns it on with
+     * `PATCH /v2/spaces/{space_id}`; there a write that replaces somebody else's version says so in `replaced`.
      */
     require_if_match_for_agents: boolean;
 
@@ -319,6 +334,23 @@ namespace MirabaseDev {
     entries: int32;
   }
 
+  @example(#{ actor_id: "prn_01JD2M7ZT6" })
+  model DevTransferSpaceRequest {
+    /** The person who becomes the owner. An Agent returns 422 `validation_error`: add it as a member instead. */
+    actor_id: DevId;
+  }
+
+  /** The receipt of a transfer. */
+  model DevSpaceTransfer {
+    space_id: DevId;
+
+    /** The owner now. */
+    owner_id: DevId;
+
+    /** The owner before: `owner_id` itself when nothing changed. Absent when the Space had none. */
+    previous_owner_id?: DevId;
+  }
+
   /** At least one field is required. `null` clears the description, the `external_id`, or the extraction settings. */
   model DevUpdateSpaceRequest {
     /** A new name, 1 to 512 characters. */
@@ -346,8 +378,9 @@ namespace MirabaseDev {
     extraction?: DevExtractionSettingsUpdate | null;
 
     /**
-     * Whether Agents must send `If-Match` to overwrite a file in this Space. Only the Space's owner can send this key:
-     * anyone else gets 403 `forbidden`.
+     * Whether Agents must send `If-Match` to overwrite a file in this Space, or to delete one that somebody else wrote
+     * last. The Space's `require_if_match_for_agents` says where it is on from the start. Only the Space's owner can
+     * send this key: anyone else gets 403 `forbidden`.
      */
     require_if_match_for_agents?: boolean;
   }
@@ -389,7 +422,7 @@ namespace MirabaseDev {
      * Limit this member's writes to the subtree under an existing directory. It only narrows: role, capabilities, and
      * API key bounds still apply, reads are unchanged, and the directory itself cannot be renamed, moved, or deleted by
      * the member. Absent keeps the current value; `null` or `/` removes the limit. A missing directory returns 404
-     * `not_found` and a file returns 409 `not_a_directory`, both with `field: write_root`. Writes outside it return 403
+     * `not_found` (a management key makes it instead) and a file returns 409 `not_a_directory`, both with `field: write_root`. Writes outside it return 403
      * `outside_write_root`, as do writes to Entries without a path, except the member's own Agent memory.
      */
     @minLength(1)
@@ -399,7 +432,7 @@ namespace MirabaseDev {
     /**
      * Limit what this member can read to an existing directory and everything under it. It only narrows: role,
      * capabilities, and API key bounds still apply. Absent keeps the current value; `null` or `/` removes the limit. A
-     * missing directory returns 404 `not_found` and a file returns 409 `not_a_directory`, both with `field: read_root`.
+     * missing directory returns 404 `not_found` (a management key makes it instead) and a file returns 409 `not_a_directory`, both with `field: read_root`.
      * Outside it, reads return 404 as if nothing were there, Entries without a path are outside it except the member's
      * own Agent memory, and branches in this Space return 403 `outside_read_root`. Without a `write_root` the member
      * writes under its `read_root`; a `write_root` must be the `read_root` or below it, or the request returns 422
@@ -450,7 +483,7 @@ namespace MirabaseDev {
     @route("/{space_id}")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "knowledge:manage")
-    @doc("Change a Space's name, description, `external_id`, extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise), or `require_if_match_for_agents` (owner only); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.")
+    @doc("Change a Space's name, description, `external_id`, extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise), or `require_if_match_for_agents` (owner only); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage` and, except with a management key, the owner or editor role; a member with a `write_root` or `read_root` cannot change any of these (403 `outside_write_root`). The change is written to the audit log.")
     @summary("Update a Space")
     update(@path space_id: DevSpaceRef, @body body: DevUpdateSpaceRequest, ...DevWriteHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevSpace; } | DevWriteErrors;
@@ -488,7 +521,8 @@ namespace MirabaseDev {
     @extension("x-mirabase-capability", "knowledge:manage")
     @doc("""
       Delete a Space and everything in it: files with all their versions, ingested Entries, memories, branches,
-      snapshots, webhooks, and memberships. It cannot be undone. Only the Space owner can, with `knowledge:manage`.
+      snapshots, webhooks, and memberships. It cannot be undone. Only the Space owner can, with `knowledge:manage`, or a
+      management key made without `agent_use`; the management key must repeat the Space's name in `confirm_name`.
 
       The Space is removed immediately: it disappears from every read, stops counting toward `tenant_spaces`, and its
       storage is deducted from the account's total. The content itself is erased in the background, each Entry in the
@@ -500,8 +534,37 @@ namespace MirabaseDev {
       delete returns 404 `not_found`.
       """)
     @summary("Delete a Space")
-    delete(@path space_id: DevSpaceRef, ...DevWriteHeaders):
+    delete(
+      @path space_id: DevSpaceRef,
+
+      /**
+       * The Space's current name, exactly. A management key must send it; for everyone else it is optional and checked
+       * when present. A different name returns 422 `validation_error` and deletes nothing.
+       */
+      @query @minLength(1) @maxLength(512) confirm_name?: string,
+
+      ...DevWriteHeaders,
+    ):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevSpaceDeletion; } | DevUnchargedWriteErrors;
+
+    @post
+    @route("/{space_id}/transfer")
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "knowledge:manage")
+    @doc("""
+      Give a Space to another person of the account. The new owner gets the owner's rights at once and the previous
+      owner leaves the Space: add them again with `PUT /v2/spaces/{space_id}/members/{principal_id}` if they still need
+      it. Content does not change.
+
+      The Space owner can transfer it, and so can the account Owner in person or a management key for a shared Space.
+      A default Space returns 409 `default_space_protected`, except that of a removed Agent: the account Owner in person
+      can transfer it, and a management key when the Owner created the Agent. A person who has no Space of their own yet returns 409
+      `personal_space_required`, because this one would become their default Space. Transferring to the current owner changes nothing. Needs
+      `knowledge:manage`, except with a management key.
+      """)
+    @summary("Transfer a Space")
+    transfer(@path space_id: DevSpaceRef, @body body: DevTransferSpaceRequest, ...DevWriteHeaders):
+      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevSpaceTransfer; } | DevUnchargedWriteErrors;
 
     @get
     @route("/{space_id}/processing")

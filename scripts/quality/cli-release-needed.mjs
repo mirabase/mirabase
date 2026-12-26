@@ -21,7 +21,6 @@ import { fileURLToPath } from 'node:url'
 export const PATHS = [
   'clients/mirabase-cli/', // the CLI, .goreleaser.yaml, its before hooks and their scripts
   'apps/developer-console/', // the console the first before hook builds, with its own package-lock.json
-  'docs/agent-guide.json', // imported by the console (src/components/try-saying.ts)
   'scripts/install.sh', // a file of the release (.goreleaser.yaml), in the snapshot's checksum file
   'integrations/mcp/hosts/', // compared with what the CLI writes, by its tests (internal/connect/connect_test.go)
   '.gitattributes', // how the files above are checked out

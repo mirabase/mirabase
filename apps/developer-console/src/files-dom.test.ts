@@ -26,20 +26,20 @@ const FILES = [
   fileOf("ent_e", "/README.md", { summary: "Entry point." }),
 ]
 
-const summaryOf = (name: string): string => text(rowOf(name).querySelector("td:not(.x-cell-name):not(.x-cell-check)") as unknown as HTMLElement)
+const stateOf = (name: string): string => text(rowOf(name).querySelector("td:not(.x-cell-name):not(.x-cell-check)") as unknown as HTMLElement)
 
-test("the Summary column shows the stage, then the failure, then the summary's first paragraph, then the parsed counts", async () => {
+test("the State column shows the stage, then the failure; a file that is ready says nothing", async () => {
   kit.reset("/files?view=flat")
   const { api } = kit.engine({ entries: FILES })
   await kit.mount("en", Files, { api, ...PAGE_PROPS })
   await until("the flat list", () => rowNames().length === 5)
-  assert.equal(summaryOf("b.md"), "Parsing")
-  assert.match(summaryOf("c.pdf"), /^Failed · /u)
-  assert.equal(summaryOf("a.md"), "Plans and prices.")
-  assert.match(summaryOf("d.csv"), /24 rows/u)
+  assert.equal(stateOf("b.md"), "Parsing")
+  assert.equal(stateOf("c.pdf"), "Failed")
+  assert.equal(stateOf("a.md"), "")
+  assert.equal(stateOf("d.csv"), "")
   // Flat names each file's folder beside it; the count in the bar is exact because the list was read to its end.
   assert.match(text(rowOf("a.md")), /a\.mdspecs\//u)
-  assert.match(text(), /5 items · 5\.9 KiB/u)
+  assert.match(text(), /5 items, 5\.9 KiB/u)
 })
 
 test("Folders: a small Space opens unfolded with a count on every folder; what the person folds is kept", async () => {
@@ -103,10 +103,10 @@ test("Flat on a list that is not read to its end says how much is loaded, and th
   assert.doesNotMatch(text(), /4,000/u, "the server's count holds system files too: it is not the number of these files")
   assert.match(text(), /in loaded files/u)
   assert.match(text(), /300\+ items/u, "the bar's count is a lower bound")
-  assert.doesNotMatch(text(), /300 items ·/u)
+  assert.doesNotMatch(text(), /300 items,/u)
   assert.equal(requests.filter((request) => request.startsWith("GET /v2/entries?") && !request.includes("trashed")).length, 3)
   await click(control("Load more"))
-  await until("the rest", () => /350 items · /u.test(text()))
+  await until("the rest", () => /350 items, /u.test(text()))
   assert.doesNotMatch(text(), /in loaded files/u)
 })
 
@@ -197,7 +197,7 @@ test("a person who may only read has no write verbs, and the reason is text", as
   const { api } = kit.engine({ entries: FILES, capabilities: ["knowledge:read"] })
   await kit.mount("en", Files, { api, ...PAGE_PROPS, session: { role: "member" }, space: { ...SPACE, access_role: "viewer" } })
   await until("the root", () => rowNames().includes("README.md"))
-  await until("the reason", () => /Read-only · ask the Space owner for access/u.test(text()))
+  await until("the reason", () => /Read-only: ask the Space owner for access/u.test(text()))
   const upload = document.querySelector('button[data-primary="true"]') as unknown as HTMLButtonElement
   assert.match(text(upload), /^Upload files/u)
   assert.equal(upload.disabled, true)
@@ -242,9 +242,9 @@ test("Empty trash says how many files of which Space before it deletes", async (
   await until("the trash", () => rowNames().length === 2)
   await click(control("Empty trash"))
   assert.ok(text().includes(`Empty the trash of ${SPACE.name}?`), text().slice(0, 600))
-  assert.match(text(), /Deletes 2 files and everything learned from them\. This cannot be undone\./u)
+  assert.match(text(), /This permanently deletes 2 files, their copies on branches, and everything learned from them\./u)
   await click(control("Cancel"))
-  assert.equal(/cannot be undone/u.test(text()), false)
+  assert.equal(/permanently deletes/u.test(text()), false)
   assert.equal(requests.some((request) => request.startsWith("POST") || request.startsWith("DELETE")), false, "asking deletes nothing")
 })
 

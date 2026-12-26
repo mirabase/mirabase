@@ -3,7 +3,7 @@
 An [n8n](https://n8n.io) community node for Mirabase: write and read files in a Space, search them, build a context
 pack and answer with citations, from any workflow.
 
-Status: in development (`0.11.8`). The package is `private` until #226 is complete, so a release does not publish it
+Status: in development (`0.12.0`). The package is `private` until #226 is complete, so a release does not publish it
 ([`scripts/publish/build-integrations.sh`](../../../scripts/publish/build-integrations.sh) skips private packages).
 Tested with `n8n-workflow` 2.50.14. Apache-2.0.
 

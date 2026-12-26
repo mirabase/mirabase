@@ -24,6 +24,7 @@ import { connectPgNotificationConnection } from "./db/db-pg.js"
 import { createEngine } from "./engine.js"
 import { backfillSemanticKernel } from "./consolidation/semantic-kernel.js"
 import { reembedStaleEmbeddings } from "./ingest.js"
+import { recheckSupersessions } from "./ingest/supersession-recheck.js"
 import { reclaimExpiredJobs, reconcileNotConfiguredVersions } from "./jobs/fencing.js"
 import { requeueStuckDeletions } from "./lifecycle/deletion-reconcile.js"
 import { installTimestampedLogging } from "./bootstrap/log-timestamps.js"
@@ -36,8 +37,7 @@ import { queueOperatorNotifier, startQueueMetrics } from "./bootstrap/queue-oper
 import { resolveRuntimeMetricsConfig, startRuntimeMetrics } from "./observability/runtime-metrics.js"
 import { resolveQueueMetricsConfig } from "./jobs/queue-metrics.js"
 import { resolveRequestMetricsConfig, startRequestMetrics } from "./observability/request-latency.js"
-import { sweepExpiredCostAlerts } from "./costs/alert-dispatch.js"
-import { createRequestMeter, sweepExpiredRequestUsage } from "./costs/request-meter.js"
+import { createRequestMeter } from "./costs/request-meter.js"
 import { checkReadiness, createReadinessDatabaseCache, type ReadinessReport } from "./bootstrap/readiness.js"
 import { resolveLaneWorkerCounts, resolveTenantRunningCap, resolveWorkerCount, resolveWorkerDrainMs, startWorkerPool } from "./jobs/worker-pool.js"
 import { extractionLimitsFromEnv, extractionPool } from "./adapters/extraction.js"
@@ -72,14 +72,10 @@ import {
 } from "./bootstrap/runtime-boundary.js"
 import { describeEngineRoles, resolveEngineRoles } from "./bootstrap/runtime-role.js"
 import { httpServerOptions } from "./bootstrap/server-timeouts.js"
-import {
-  createProviderCallEventRecorder,
-  PROVIDER_CALL_RETENTION_DAYS,
-  sweepExpiredProviderCallEvents,
-} from "./lifecycle/provider-call-events.js"
-import { sweepExpiredAnswerQuestions } from "./lifecycle/answer-question-log.js"
-import { sweepBillingStep, sweepDeveloperRetention } from "./lifecycle/change-event-retention.js"
+import { createProviderCallEventRecorder } from "./lifecycle/provider-call-events.js"
+import { sweepWorkerRetention } from "./lifecycle/change-event-retention.js"
 import { historyRetentionDays } from "./lifecycle/history-retention.js"
+import { processingRetentionDays } from "./lifecycle/processing-record-retention.js"
 import { storageReconcileMode } from "./lifecycle/storage-usage.js"
 import { planPolicy } from "./hosted-seam/plan-policy.js"
 import { assertHostedKeyRevealReady, assertHostedPortsInstalled, hostedPorts } from "./hosted-seam/ports.js"
@@ -282,6 +278,9 @@ export async function startEngineServer(
     await requeueStuckDeletions(engine)
     // Corrects versions left in 'processing' whose job is 'not_configured'.
     await reconcileNotConfiguredVersions(engine.db)
+    // Entries hidden as an earlier version by similarity alone become retrievable again. In the background: the first
+    // pass compares texts, and serving does not depend on it.
+    void recheckSupersessions(engine).catch((error: unknown) => { log.warn("supersession.recheck_failed", {}, error) })
   }
   // Warms the extraction threads so the first file does not wait for parsers to load. A failure does not block startup;
   // the first parse starts them again.
@@ -290,6 +289,8 @@ export async function startEngineServer(
   // `undefined` when disabled.
   // The retention window of job runs and traces is read on every sweep; a wrong value stops the worker here instead.
   if (processesJobs) historyRetentionDays(engine.env)
+  // Likewise the window of processing records.
+  if (processesJobs) processingRetentionDays(engine.env)
   // Likewise the storage reconciliation mode (`lifecycle/storage-usage.ts`).
   if (processesJobs) storageReconcileMode(engine.env)
   const billingSweep = processesJobs ? hostedPorts()?.retention.billingSweepRunner(runtimeEnvironment, queueOperatorNotifier(runtimeEnvironment)) : undefined
@@ -311,24 +312,7 @@ export async function startEngineServer(
         ...knowledgeWorkerOptions(engine),
         ...memoryLifecycleWorkerOptions(engine),
         providerCallRetentionIntervalMs: PROVIDER_CALL_RETENTION_INTERVAL_MS,
-        sweepProviderCallRetention: async (signal) => {
-          // Billing is its own step: it runs whether or not a retention step above threw, and the
-          // retention error still reaches the worker pool's log after it.
-          try {
-            const deleted = await sweepExpiredProviderCallEvents(engine.db, { signal })
-            if (deleted > 0) log.info("provider_calls.retention_swept", { deleted, retention_days: PROVIDER_CALL_RETENTION_DAYS })
-            // Deleting on write covers only tenants that still ask questions; this sweep removes expired questions for
-            // the rest.
-            const pruned = await sweepExpiredAnswerQuestions(engine.db, { signal })
-            if (pruned > 0) log.info("answer_question_log.retention_swept", { deleted: pruned })
-            await sweepDeveloperRetention(engine, signal)
-            const usage = await sweepExpiredRequestUsage(engine.db, { signal })
-            if (usage > 0) log.info("request_usage.retention_swept", { deleted: usage })
-            await sweepExpiredCostAlerts(engine.db)
-          } finally {
-            await sweepBillingStep(engine, signal, billingSweep)
-          }
-        },
+        sweepProviderCallRetention: (signal) => sweepWorkerRetention(engine, signal, billingSweep),
         ...(orphanUploadCleanupConfig === undefined
           ? {}
           : {

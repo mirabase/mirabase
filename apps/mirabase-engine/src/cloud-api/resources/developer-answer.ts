@@ -32,6 +32,7 @@ import { readContextKnowledgeFacts } from "../knowledge-view.js"
 import { contextKnowledgeEnabled, type KnowledgeFactReader } from "../../recall/context-router/knowledge-facts.js"
 import { retrievalMoment, retrievalReferenceTime, type ANSWER_ABSTAIN_REASONS, type DeveloperAnswerCitation, type DeveloperAnswerEvidence, type DeveloperAnswerRequest } from "./developer-retrieval-contract.js"
 import { MAX_QUERY_CHARS } from "../../contracts/recall-contract.js"
+import { readSpaceNames } from "../space-names.js"
 import type { CloudOperationLease } from "./retrieval-concurrency.js"
 import { RETRIEVAL_DEADLINE_EXCEEDED, retrievalDeadlineError, runBeforeRetrievalDeadline } from "../../recall/retrieval-deadline.js"
 import { discardCloudRetrievalTrace, persistCloudAnswerText, contextTraceCitations, persistContextTrace } from "./retrieval-trace.js"
@@ -125,6 +126,7 @@ function evidenceOf(item: RoutedItem): DeveloperAnswerEvidence {
   return {
     citation_id: item.citation_id, entry_id: item.entry_id, version_id: item.version_id,
     ...(item.space_id === undefined ? {} : { space_id: item.space_id }),
+    ...(item.space_name === undefined ? {} : { space_name: item.space_name }),
     ...(item.path === undefined ? {} : { path: item.path }),
     ...(item.url === undefined ? {} : { url: item.url }),
     ...(item.occurred_at === undefined ? {} : { occurred_at: item.occurred_at }),
@@ -185,6 +187,7 @@ async function routeEvidence(options: {
   // `as_of`: the evidence is selected as of that moment, and the model's "today" follows it (`retrievalReferenceTime`).
   const asOf = retrievalMoment(engine.env, "retrieval.answer", input)?.asOf
   const work = async (): Promise<Routed> => {
+    const spaceNames = await readSpaceNames(engine.db, auth.tenant_id, spaces)
     const routed = await routeContext(engine, auth, {
       knobs,
       task,
@@ -194,6 +197,7 @@ async function routeEvidence(options: {
       tableQuestion: input.question,
       clock: { now: retrievalReferenceTime(input), ...(input.timezone === undefined ? {} : { timeZone: input.timezone }) },
       memoryView: false,
+      ...(spaceNames.size === 0 ? {} : { spaceNames }),
       defaultOff: ANSWER_DEFAULT_OFF,
       ...(asOf === undefined ? {} : { asOf: asOf.text }),
       // Time hints come from this question only: in a query rewritten with history, an earlier turn's "last week" is

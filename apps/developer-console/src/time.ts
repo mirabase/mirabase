@@ -102,6 +102,11 @@ export function dayNumber(date: Date): number {
   return Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY)
 }
 
+/** Calendar days from now to a later date, whatever the clocks do on the way: 0 is today. */
+export function calendarDaysUntil(at: DateLike, now: Date = new Date()): number {
+  return dayNumber(toDate(at)) - dayNumber(now)
+}
+
 /**
  * How long ago, short enough for a list column, the same in every list, feed and palette row: `now`, `5 min`, `2 h`
  * (today, or under 12 hours), `Yesterday`, the weekday within a week (`Fri`), then the date (`Dec 3`), with its year

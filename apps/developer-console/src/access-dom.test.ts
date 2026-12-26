@@ -270,7 +270,7 @@ test("removing access revokes the person's live keys and removes their membershi
   await click(button(row(host, "prn_ana"), "Remove access"))
   const panel = host.querySelector(".confirm-panel") as unknown as HTMLElement
   assert.match(text(panel), /Remove access of key_a1/u)
-  assert.match(text(panel), /Revokes 2 API keys and removes 1 Space membership\. Files keep their author\./u)
+  assert.match(text(panel), /Revokes 2 API keys and removes 1 Space membership\./u)
   await act(async () => { await pause(CONFIRM_GUARD_MS + 20) })
   await click(button(panel, "Confirm removal"))
   assert.deepEqual(fake.writes().map((call) => `${call.method} ${call.path}`), [
@@ -459,6 +459,13 @@ test("the Spaces page offers Manage access to those who administer the tenant, n
   assert.equal(hasButton(member, "Manage access"), false)
 })
 
+test("the Spaces page offers Edit details to an editor, not to one limited to a folder", async () => {
+  const spaces = [TEAM_SPACE, { ...TEAM_SPACE, id: "spc_3", name: "Writes in one", write_root: "/drafts" }, { ...TEAM_SPACE, id: "spc_4", name: "Reads one", read_root: "/docs" }]
+  const host = await mount(Spaces, { api: { ...engine(() => undefined).api, listSpaces: async () => ({ data: spaces }) }, session: { role: "owner" } })
+  const rows = [...host.querySelectorAll("tbody tr")]
+  assert.deepEqual(rows.map((row) => [text(row.querySelector(".space-open")), hasButton(row, "Edit details")]).sort(), [["Reads one", false], ["Team notes", true], ["Writes in one", false]])
+})
+
 test("the Spaces page draws no New Space or Delete Space for a role without Manage Spaces, and says why in one line", async () => {
   const memberCapabilities = ["knowledge:read", "knowledge:answer", "knowledge:write", "memory:candidate"]
   const member = await mount(Spaces, { api: engine(() => undefined, memberCapabilities, [{ ...SPACE, access_role: "editor" }]).api, session: { role: "member" } })
@@ -512,8 +519,10 @@ test("Reviews lists open proposals, opens one with its diff, and approve calls t
   assert.equal(reviewCount.openReviews(), 1)
   await click(button(host, "View changes"))
   const panel = host.querySelector('[data-proposal="prp_1"]') as unknown as HTMLElement
+  assert.match(text(panel.querySelector("p.muted")), /^Handbook, Open, Docs agent, .*, 42 B$/u, "the facts are set apart as on the other pages")
   assert.equal(panel.querySelectorAll('.review-diff [data-line="added"]').length, 1)
   assert.equal(text(panel.querySelector('.review-diff [data-line="removed"]')).trim(), "-old line")
+  assert.doesNotMatch(text(panel), /@@|--- a|\+\+\+ b/u)
   const listsBefore = fake.calls.filter((call) => call.path.startsWith("/v2/spaces/spc_1/proposals")).length
   await click(button(panel, "Approve"))
   assert.deepEqual(fake.writes(), [{ method: "POST", path: "/v2/proposals/prp_1/approve", body: {} }])
@@ -531,7 +540,7 @@ test("reject calls …/reject; a decision that was already made (409) says so in
   await click(button(host, "View changes"))
   await click(button(host, "Reject"))
   assert.deepEqual(fake.writes().map((call) => `${call.method} ${call.path}`), ["POST /v2/proposals/prp_1/reject"])
-  assert.match(text(host.querySelector('[data-proposal="prp_1"] [role="alert"]')), /This proposal was already decided or the file changed\. The list is refreshed\./u)
+  assert.match(text(host.querySelector('[data-proposal="prp_1"] [role="alert"]')), /This proposal was already decided or the file changed\./u)
   assert.doesNotMatch(text(host), /this proposal is no longer open/u)
   assert.equal(host.querySelector('tr[data-proposal-row="prp_1"]'), null)
 })
@@ -539,12 +548,35 @@ test("reject calls …/reject; a decision that was already made (409) says so in
 test("a key without knowledge:write reads the same list and the diff, without the two decisions", async () => {
   const fake = reviewsEngine(() => refused(403, "forbidden", "no"), ["knowledge:read"])
   const host = await mount(Reviews, { api: fake.api, session: SESSION })
-  assert.match(text(host), /You can view proposals but not approve them\. Ask the owner for the .+ capability\./u)
+  assert.match(text(host), /To approve or reject proposals, ask the owner for the .+ permission\./u)
   assert.doesNotMatch(text(host), /knowledge:write/u)
   await click(button(host, "View changes"))
   assert.ok(host.querySelector(".review-diff"))
   assert.equal(hasButton(host, "Approve"), false)
   assert.equal(hasButton(host, "Reject"), false)
+})
+
+test("a proposal opens on the click and is decided on only once its diff is read; closed while reading, it stays closed", async () => {
+  const fake = reviewsEngine(() => ({ body: PROPOSAL }))
+  const held: (() => void)[] = []
+  const slow: typeof fake.api = { ...fake.api, fetch: async (input, init) => {
+    if (String(input).endsWith("/diff")) await new Promise<void>((resolve) => { held.push(resolve) })
+    return fake.api.fetch(input, init)
+  } }
+  const host = await mount(Reviews, { api: slow, session: SESSION })
+  const panel = () => host.querySelector('[data-proposal="prp_1"]') as unknown as HTMLElement
+  await click(button(host, "View changes"))
+  assert.match(text(panel()), /\/docs\/plan\.md/u)
+  assert.deepEqual([button(panel(), "Approve").disabled, button(panel(), "Reject").disabled], [true, true])
+  await act(async () => { held[0]?.() })
+  await settle()
+  assert.equal(button(panel(), "Approve").disabled, false)
+  await click(button(panel(), "Close"))
+  await click(button(host, "View changes"))
+  await click(button(panel(), "Close"))
+  await act(async () => { held[1]?.() })
+  await settle()
+  assert.equal(panel(), null)
 })
 
 test("the proposal's own author does not see the two decisions; the oldest 100 per Space are named when there are more", async () => {
@@ -555,7 +587,7 @@ test("the proposal's own author does not see the two decisions; the oldest 100 p
     return undefined
   })
   const host = await mount(Reviews, { api: fake.api, session: { ...SESSION, principal_id: "prn_bot" } })
-  assert.match(text(host), /the oldest 100 of each Space are listed/u)
+  assert.match(text(host), /The oldest 100 of each Space are listed/u)
   await click(button(host, "View changes"))
   assert.equal(hasButton(host, "Approve"), false)
   assert.equal(hasButton(host, "Reject"), false)

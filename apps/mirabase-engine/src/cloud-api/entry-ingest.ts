@@ -4,6 +4,7 @@ import { z } from "zod"
 import { MessageSchema } from "../conversations/transcript.js"
 import { KNOWLEDGE_APPEND_AUTHORIZATION } from "../authority/tier-policy.js"
 import { CONTENT_MAX_CHARS } from "../contract.js"
+import { inStorableYears, OUTSIDE_STORABLE_YEARS } from "../contracts/storable-instant.js"
 import type { DeveloperApiLimits } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
@@ -89,7 +90,7 @@ const ConversationMessageSchema = z.object({
       "timestamp is Unix milliseconds, or an RFC 3339 string; this value looks like seconds",
     ),
     z.iso.datetime({ offset: true }).transform((value) => new Date(value).getTime()),
-  ]).optional(),
+  ]).refine(inStorableYears, OUTSIDE_STORABLE_YEARS).optional(),
 }).strict()
 
 /**

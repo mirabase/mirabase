@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
 
 // The files `scripts/self-host.sh up` leaves in a self-hosted checkout: the tenant's root key as the bootstrap command
@@ -114,7 +115,7 @@ func readSelfHostKey(path string) (string, error) {
 	}
 	// Windows reports no group or other permission bits; access there is governed by the folder's access control list.
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("the root key file %s can be read by other users of this machine (mode %04o), so it is not used. Make it private with: chmod 600 %s", path, info.Mode().Perm(), shellQuote(path))
+		return "", fmt.Errorf("the root key file %s can be read by other users of this machine (mode %04o), so it is not used. Make it private with: chmod 600 %s", path, info.Mode().Perm(), pathkey.ShellQuote(path))
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {

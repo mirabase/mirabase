@@ -14,6 +14,7 @@
  */
 import type { Dossier, DossierVersion, ListedVersion } from "../knowledge-api.ts"
 import type { Entry } from "../space-data.ts"
+import { plainKeyName } from "../principal-name.ts"
 
 /**
  * A system folder's name at a depth (1 = top level): any top-level dot folder, and `.mirabase` at any depth (Tasks keeps
@@ -59,7 +60,7 @@ export function historySteps(versions: readonly HistoryVersion[]): readonly Hist
     const changed = edit?.bytes_changed !== undefined && edit.size_bytes !== undefined && edit.size_bytes > 0
       ? Math.min(1, edit.bytes_changed / edit.size_bytes) : undefined
     const written = version.written_by ?? undefined
-    const by = written?.writer_name ?? version.key_name ?? undefined
+    const by = plainKeyName(written?.writer_name ?? version.key_name ?? undefined)
     const own = written?.client_name ?? version.client_name ?? undefined
     const code = own === undefined ? written?.client ?? version.client ?? undefined : undefined
     const name = own ?? code
@@ -78,7 +79,7 @@ export function historySteps(versions: readonly HistoryVersion[]): readonly Hist
 }
 
 /**
- * The writer as one line (`Claude · claude-code 2.3.1`), or nothing when the reader may not see who wrote it.
+ * The writer as one line (`Claude, claude-code 2.3.1`), or nothing when the reader may not see who wrote it.
  * `named` says a client code in words (`sdk-python` as "Python SDK"); a client's own name stays as it is.
  */
 export function writerOf(
@@ -86,7 +87,7 @@ export function writerOf(
   named: (code: string) => string = (code) => code,
 ): string | undefined {
   const client = step.clientCode === undefined ? step.client : [named(step.clientCode), step.clientVersion].filter((part) => part !== undefined).join(" ")
-  const who = [step.by, client].filter((part) => part !== undefined).join(" · ")
+  const who = [step.by, client].filter((part) => part !== undefined).join(", ")
   return who === "" ? undefined : who
 }
 

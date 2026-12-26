@@ -2,12 +2,13 @@ import type { Queryable, Transaction } from "@mirabase/database"
 
 import { recordVersionSettled } from "../change-feed/feed.js"
 import { errorCodePrefix, errorCodeSql } from "../processing-contracts/error-code.js"
-import { INDEX_FAILURE_CODES } from "../processing-contracts/index-failure.js"
+import { INTERRUPTED_FAILURE_CODES } from "../processing-contracts/index-failure.js"
 
 /**
  * Fresh-text buffer: small text becomes searchable lexically in the same transaction as the write, and leaves the
- * buffer when processing finishes. It stays when indexing failed for a reason that is not the content's
- * (`processing-contracts/index-failure.ts`), until a reprocess publishes the version, a newer version replaces it, or it is deleted.
+ * buffer when processing finishes. It stays when processing failed for a reason that is not the content's
+ * (`processing-contracts/index-failure.ts`), until the version is published, a newer version replaces it, or it is
+ * deleted.
  *
  * One row per entry, for its latest version only. Rows have no chunks, so they cannot go through the authoritative
  * `chunk_id` rehydration; the read checks permissions in the same SQL statement (`recall/fresh-text.ts`).
@@ -25,9 +26,9 @@ export function isPendingVersionStatus(status: string | null): boolean {
   return (PENDING_VERSION_STATUSES as readonly (string | null)[]).includes(status)
 }
 
-/** Whether a failed version is still served from the buffer: its text was read, and only the indexing gave up. */
+/** Whether a failed version is still served from the buffer: a service or the worker gave up, not the content. */
 export function failedButServed(status: string | null, error: string | null): boolean {
-  return status === "failed" && (INDEX_FAILURE_CODES as readonly (string | undefined)[]).includes(errorCodePrefix(error))
+  return status === "failed" && (INTERRUPTED_FAILURE_CODES as readonly (string | undefined)[]).includes(errorCodePrefix(error))
 }
 
 /**
@@ -35,7 +36,7 @@ export function failedButServed(status: string | null, error: string | null): bo
  * writes `error` alone and can leave a stale code behind (`processing-contracts/error-code.ts`).
  */
 export function failedButServedSql(version: string): string {
-  const codes = INDEX_FAILURE_CODES.map((code) => `'${code}'`).join(", ")
+  const codes = INTERRUPTED_FAILURE_CODES.map((code) => `'${code}'`).join(", ")
   return `(${version}.status = 'failed' AND COALESCE(${errorCodeSql(`${version}.error`)} IN (${codes}), FALSE))`
 }
 

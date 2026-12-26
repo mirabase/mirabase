@@ -1,4 +1,4 @@
-# Configuration
+# Configure a self-hosted Mirabase
 
 The settings most deployments change. The engine is configured with environment variables. [environment-variables.md](environment-variables.md) lists every variable with its default, generated from the source; `.env.example` has the same settings in `.env` form: the model settings first, the variables the Compose files read for themselves (images, memory limits, ports) last, and neither the Mirabase Cloud settings nor the ones this build ignores. This page covers the ones most deployments set.
 
@@ -80,7 +80,7 @@ quote shows the model can return a citation. Check the facts, relation direction
 
 Each `llm` line names what the endpoint is used for and the output cap it is sent with (a `for planning` line appears only when `MIRABASE_CONTEXT_PLANNER` is on, [Models](models.md#the-context-planner)). `failed` shows the provider's reason (a wrong model name or key is a 404 or 401 on that line, a setting the model refuses is `unsupported_parameter` with its name); `warn` means the model reasons at length even for a one-line reply, which can leave summaries and memories empty (see [Reasoning models](#reasoning-models)). `./scripts/setup-models.sh --check` runs the short calls alone and `--check --deep` adds the sample; `./scripts/self-host.sh doctor` includes the check and `doctor --deep` the sample. The script does not leave settings that failed in place. With the engine running it first checks the new settings from inside the engine without writing them: a wrong key, model name or address stops there, and `.env` (or `.self-host/engine.env`) and the running engine are untouched. After the write and the restart it runs the full check; when a model fails that, it puts the previous settings file back, restarts the engine with it and exits with a status other than 0 (`--no-rollback` keeps the new settings anyway, for a model you want despite a failed check). The exit status is 0 only when every configured model passed; in a pipeline such as `./scripts/setup-models.sh --yes | tee log`, read it with `set -o pipefail` or `${PIPESTATUS[0]}`, because the shell reports the last command's. For scripts and agents: `--yes` asks nothing and takes the first provider found, `--provider` names one, and every choice has a flag (`--help` lists them).
 
-The presets are in `deploy/models/presets.json` (`./scripts/setup-models.sh --list-presets` prints them); their model names were checked on 2026-12-09 against each provider's public model, pricing and deprecation pages ([which ones](releasing.md#model-presets)). The maintainers have not yet run every preset with a live key, so the check after setup is what tells you yours works. Each preset also writes the settings its provider needs so that summaries and memories do not come back empty:
+The presets are in `deploy/models/presets.json` (`./scripts/setup-models.sh --list-presets` prints them); their model names were checked on 2026-12-24 against each provider's public model, pricing and deprecation pages ([which ones](releasing.md#model-presets)). The maintainers have not yet run every preset with a live key, so the check after setup is what tells you yours works. Each preset also writes the settings its provider needs so that summaries and memories do not come back empty:
 
 | What it finds | Answers, memories, summaries | Settings it adds | OCR | Transcription |
 |---|---|---|---|---|
@@ -114,7 +114,7 @@ Embeddings go through the OpenAI-compatible lines below (`MIRABASE_EMBEDDING=loc
 Without WSL, the starter's Compose commands and its demo run from PowerShell as written, and the model setup below runs in a container. The quickstart's clone line, its `eval` line and the `curl` examples are Bash, as are `scripts/install.sh` and the other scripts. In PowerShell, clone on two lines (Windows PowerShell 5.1 has no `&&`), start the starter, load its address and key into the session and run the demo:
 
 ```powershell
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env |
@@ -412,6 +412,55 @@ line that names a layer is never changed, whatever its value, and a line you com
 `knowledge_topics`, `memory_dreaming`, `memory_linking`, `memory_profile`); the console reads that list to decide which
 pages and panels to show. Task records have no page of their own: they are files in `/.mirabase/tasks/`. The Knowledge
 page is always listed and, with the layer off, names the setting to change.
+
+A deployment whose console signs people in (Mirabase Cloud) also lists which of the parts below a console session may
+use. A name is listed only when a session is let through to every route behind it. It says nothing about the person:
+their role, the Space and the state of the account still decide each request. A self-hosted engine has no console
+sessions and lists none of these names; its console sends an API key.
+
+| Name | What a console session may do | Routes |
+|---|---|---|
+| `console_activity` | Read who changed which files | `GET /v2/spaces/{space_id}/activity` |
+| `console_adds` | Add a file where none is, and a memory to a Space | `PUT /v2/spaces/{space_id}/files` with `If-None-Match: *`, `POST /v2/memories` |
+| `console_changes` | Read the change feed | `GET /v2/spaces/{space_id}/changes` |
+| `console_file_reads` | Read a file's content, its versions and the difference between two | `GET /v2/entries/{entry_id}/content`, `GET /v2/entries/{entry_id}/versions`, `GET /v2/entries/{entry_id}/diff` |
+| `console_memory_decisions` | Confirm, reject, correct, forget and restore a memory | `POST /v2/memories/{memory_id}/review`, `POST /v2/memories/{memory_id}/correct`, `DELETE /v2/memories/{memory_id}`, `POST /v2/memories/{memory_id}/restore` |
+| `console_principals` | Read the people and agents of the account | `GET /v2/principals`, `GET /v2/principals/{principal_id}` |
+| `console_reviews` | Read proposals and decide them | `GET /v2/spaces/{space_id}/proposals`, `GET /v2/proposals/{proposal_id}`, `GET /v2/proposals/{proposal_id}/diff`, `POST /v2/proposals/{proposal_id}/approve`, `POST /v2/proposals/{proposal_id}/reject` |
+
+## Webhooks and events
+
+Webhooks, memory events and processing events work in every self-hosted install without a setting. Nothing is sent and
+nothing in the default change feed changes until a client asks: it creates a webhook (`POST /v2/webhooks`), or names the
+events in `ops`.
+
+| Variable | What it does | Default | Turn it off |
+|---|---|---|---|
+| `MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY` | Encrypts the signing secrets of webhooks. Without it, creating a webhook answers `503 webhooks_unavailable` and none is delivered | Generated by the install | Set it to an empty value |
+| `MIRABASE_DEVELOPER_MEMORY_EVENTS` | `memory_created`, `memory_updated`, `memory_confirmed`, `memory_forgotten` ([API](api.md)) | `on` | `off` |
+| `MIRABASE_DEVELOPER_PROCESSING_EVENTS` | `searchable`, `processed`, `processing_failed`; `Prefer: wait` also accepts `for=processed`, and applies to upload completion, batch writes, revert and reprocess | `on` | `off` |
+
+A webhook address must be `https` on port 443 and resolve to a public address, so a receiver on a private network cannot
+be used. The console and the CLI have no commands for webhooks: use the API or an SDK.
+
+Where the key comes from:
+
+| Deployment | The key |
+|---|---|
+| Starter and all-in-one image | In `secrets.json` in the data volume, on the first start after the upgrade |
+| One-machine stack (`scripts/self-host.sh`) | Added to `.self-host/engine.env` by `up` or `upgrade-env`, when the file does not name the variable |
+| Kubernetes (Helm chart) | Derived from the runtime Secret's `MIRABASE_OBJECT_STORE_KEY_SECRET`, in the Secret `<release>-webhook-key`. When a tool renders the chart without the cluster (`helm template`, Argo CD) and you use `secret.existingSecret`, the chart cannot read it: put the variable in your own Secret |
+| AWS template | The secret `WebhookKeySecret` of the stack. `Webhooks=off` turns webhooks off and keeps the key; `WebhookKeySecretArn` names a key of your own |
+| Engine without these scripts | None: set it yourself, to the output of `openssl rand -base64 32` |
+
+The key is a secret, is never printed, and must stay the same while webhooks exist: signing secrets encrypted with
+another key cannot be read, and those webhooks have to be made again. Keep it with your other secrets and in your
+backups. Do not use a key of `MIRABASE_API_KEY_SEAL_KEYS` for it; the engine refuses to start with one.
+
+**An install from before these defaults** gets the key and the events with its next upgrade. A value you have set is
+never changed: your own key stays, `off` stays off, and a variable that is set but empty is off. A line that is
+commented out in `.self-host/engine.env` keeps the key from being added; for the two events a commented line is the same
+as no line, so write `off` to keep them off.
 
 ## Processes
 

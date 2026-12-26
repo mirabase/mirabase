@@ -14,7 +14,7 @@ from ._reader import MirabaseReader
 from ._retriever import MirabaseRetriever, node_of
 from ._tools import mirabase_tools
 
-__version__ = "0.11.8"
+__version__ = "0.12.0"
 
 __all__ = [
     "MirabaseMemory",

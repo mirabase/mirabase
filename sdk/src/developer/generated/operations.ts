@@ -1,5 +1,5 @@
 // Generated: do not edit. Regenerate with pnpm -C sdk codegen
-// spec sha256 6185307d1f5d8c88391ca5d793f99838a907ef6e2398fb5e340035243b920503
+// spec sha256 f9246f87235f0fbf016a9e4d20de6ffb0b9d89c68e532a09bd4b5facc2e4e913
 // overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 import type { RawResponse, RequestOptions, SendOperation } from "../http.js";
 import type { components, operations as Ops } from "./schema.js";
@@ -7,6 +7,7 @@ import type { components, operations as Ops } from "./schema.js";
 export const operationMeta = {
   ApiKeys_create: {"id":"ApiKeys_create","method":"POST","path":"/v2/api-keys","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
   ApiKeys_list: {"id":"ApiKeys_list","method":"GET","path":"/v2/api-keys","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
+  ApiKeys_narrow: {"id":"ApiKeys_narrow","method":"PATCH","path":"/v2/api-keys/{key_id}","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
   ApiKeys_read: {"id":"ApiKeys_read","method":"GET","path":"/v2/api-keys/{key_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   ApiKeys_reveal: {"id":"ApiKeys_reveal","method":"POST","path":"/v2/api-keys/{key_id}/reveal","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   ApiKeys_revoke: {"id":"ApiKeys_revoke","method":"DELETE","path":"/v2/api-keys/{key_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
@@ -77,6 +78,9 @@ export const operationMeta = {
   Knowledge_get: {"id":"Knowledge_get","method":"GET","path":"/v2/knowledge/items/{item_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Knowledge_items: {"id":"Knowledge_items","method":"GET","path":"/v2/spaces/{space_id}/knowledge/items","stage":"live","idempotencyKey":true,"bodyKind":"none","responseKind":"json"},
   Knowledge_map: {"id":"Knowledge_map","method":"GET","path":"/v2/spaces/{space_id}/knowledge","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
+  ManagementKeys_create: {"id":"ManagementKeys_create","method":"POST","path":"/v2/management-keys","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
+  ManagementKeys_list: {"id":"ManagementKeys_list","method":"GET","path":"/v2/management-keys","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
+  ManagementKeys_revoke: {"id":"ManagementKeys_revoke","method":"DELETE","path":"/v2/management-keys/{key_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Mcp_handshake: {"id":"Mcp_handshake","method":"GET","path":"/mcp","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Mcp_rpc: {"id":"Mcp_rpc","method":"POST","path":"/mcp","stage":"live","idempotencyKey":false,"bodyKind":"bytes","responseKind":"text"},
   McpToolsets_fullHandshake: {"id":"McpToolsets_fullHandshake","method":"GET","path":"/mcp/full","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
@@ -110,6 +114,7 @@ export const operationMeta = {
   Principals_create: {"id":"Principals_create","method":"POST","path":"/v2/principals","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
   Principals_list: {"id":"Principals_list","method":"GET","path":"/v2/principals","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Principals_read: {"id":"Principals_read","method":"GET","path":"/v2/principals/{principal_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
+  Principals_remove: {"id":"Principals_remove","method":"DELETE","path":"/v2/principals/{principal_id}","stage":"live","idempotencyKey":true,"bodyKind":"none","responseKind":"json"},
   Principals_update: {"id":"Principals_update","method":"PATCH","path":"/v2/principals/{principal_id}","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
   Profiles_read: {"id":"Profiles_read","method":"GET","path":"/v2/spaces/{space_id}/profile","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Proposals_approve: {"id":"Proposals_approve","method":"POST","path":"/v2/proposals/{proposal_id}/approve","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
@@ -138,6 +143,7 @@ export const operationMeta = {
   Spaces_read: {"id":"Spaces_read","method":"GET","path":"/v2/spaces/{space_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
   Spaces_removeMember: {"id":"Spaces_removeMember","method":"DELETE","path":"/v2/spaces/{space_id}/members/{principal_id}","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"none"},
   Spaces_setMember: {"id":"Spaces_setMember","method":"PUT","path":"/v2/spaces/{space_id}/members/{principal_id}","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
+  Spaces_transfer: {"id":"Spaces_transfer","method":"POST","path":"/v2/spaces/{space_id}/transfer","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
   Spaces_update: {"id":"Spaces_update","method":"PATCH","path":"/v2/spaces/{space_id}","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
   Tasks_recordTask: {"id":"Tasks_recordTask","method":"POST","path":"/v2/spaces/{space_id}/tasks","stage":"live","idempotencyKey":true,"bodyKind":"json","responseKind":"json"},
   Transfers_archiveUrl: {"id":"Transfers_archiveUrl","method":"GET","path":"/v2/jobs/{job_id}/content-url","stage":"live","idempotencyKey":false,"bodyKind":"none","responseKind":"json"},
@@ -264,6 +270,7 @@ export type CreateCheckpointRequest = components["schemas"]["DevCreateCheckpoint
 export type CreateExportRequest = components["schemas"]["DevCreateExportRequest"];
 export type CreateForkRequest = components["schemas"]["DevCreateForkRequest"];
 export type CreateImportRequest = components["schemas"]["DevCreateImportRequest"];
+export type CreateManagementKeyRequest = components["schemas"]["DevCreateManagementKeyRequest"];
 export type CreateMemoryRequest = components["schemas"]["DevCreateMemoryRequest"];
 export type CreatePrincipalRequest = components["schemas"]["DevCreatePrincipalRequest"];
 export type CreateSnapshotRequest = components["schemas"]["DevCreateSnapshotRequest"];
@@ -391,6 +398,7 @@ export type IngestSkippedAttachment = components["schemas"]["DevIngestSkippedAtt
 export type IngestText = components["schemas"]["DevIngestText"];
 export type IngestUrl = components["schemas"]["DevIngestUrl"];
 export type IssuedApiKey = components["schemas"]["DevIssuedApiKey"];
+export type IssuedManagementKey = components["schemas"]["DevIssuedManagementKey"];
 export type Job = components["schemas"]["DevJob"];
 export type JobAcceptedHeaders = components["schemas"]["DevJobAcceptedHeaders"];
 export type JobFailure = components["schemas"]["DevJobFailure"];
@@ -454,6 +462,9 @@ export type LineageOrigin = components["schemas"]["DevLineageOrigin"];
 export type LineageOriginKind = components["schemas"]["DevLineageOriginKind"];
 export type LineageRef = components["schemas"]["DevLineageRef"];
 export type LineageVersion = components["schemas"]["DevLineageVersion"];
+export type ManageMcpToolName = components["schemas"]["DevManageMcpToolName"];
+export type ManagementKey = components["schemas"]["DevManagementKey"];
+export type ManagementKeyList = components["schemas"]["DevManagementKeyList"];
 export type McpHandshake = components["schemas"]["DevMcpHandshake"];
 export type McpRequest = components["schemas"]["DevMcpRequest"];
 export type McpResponse = components["schemas"]["DevMcpResponse"];
@@ -511,6 +522,8 @@ export type MetadataAnyOf = components["schemas"]["DevMetadataAnyOf"];
 export type MetadataScope = components["schemas"]["DevMetadataScope"];
 export type MetadataValue = components["schemas"]["DevMetadataValue"];
 export type ModelRate = components["schemas"]["DevModelRate"];
+export type NarrowApiKeyRequest = components["schemas"]["DevNarrowApiKeyRequest"];
+export type OwnedSpace = components["schemas"]["DevOwnedSpace"];
 export type ParsedSummary = components["schemas"]["DevParsedSummary"];
 export type Path = components["schemas"]["DevPath"];
 export type PendingProcessing = components["schemas"]["DevPendingProcessing"];
@@ -518,6 +531,7 @@ export type Plan = components["schemas"]["DevPlan"];
 export type PreferenceAppliedHeader = components["schemas"]["DevPreferenceAppliedHeader"];
 export type PriceSheet = components["schemas"]["DevPriceSheet"];
 export type Principal = components["schemas"]["DevPrincipal"];
+export type PrincipalDetail = components["schemas"]["DevPrincipalDetail"];
 export type PrincipalKind = components["schemas"]["DevPrincipalKind"];
 export type ProcessingFailure = components["schemas"]["DevProcessingFailure"];
 export type ProcessingProgress = components["schemas"]["DevProcessingProgress"];
@@ -541,7 +555,9 @@ export type RateLimitHeaders = components["schemas"]["DevRateLimitHeaders"];
 export type RelatedMemories = components["schemas"]["DevRelatedMemories"];
 export type RelatedMemory = components["schemas"]["DevRelatedMemory"];
 export type Remediation = components["schemas"]["DevRemediation"];
+export type RemovedPrincipal = components["schemas"]["DevRemovedPrincipal"];
 export type ReplacedMemory = components["schemas"]["DevReplacedMemory"];
+export type ReplacedVersion = components["schemas"]["DevReplacedVersion"];
 export type ReplacingMemory = components["schemas"]["DevReplacingMemory"];
 export type RequestCharge = components["schemas"]["DevRequestCharge"];
 export type RequestClient = components["schemas"]["DevRequestClient"];
@@ -557,6 +573,7 @@ export type RetrievalTrace = components["schemas"]["DevRetrievalTrace"];
 export type RevealedApiKey = components["schemas"]["DevRevealedApiKey"];
 export type RevertRequest = components["schemas"]["DevRevertRequest"];
 export type ReviewMemoryRequest = components["schemas"]["DevReviewMemoryRequest"];
+export type RevokedManagementKey = components["schemas"]["DevRevokedManagementKey"];
 export type RollbackRequest = components["schemas"]["DevRollbackRequest"];
 export type RotatedWebhookSecret = components["schemas"]["DevRotatedWebhookSecret"];
 export type RoutedMemory = components["schemas"]["DevRoutedMemory"];
@@ -566,12 +583,15 @@ export type SearchMemory = components["schemas"]["DevSearchMemory"];
 export type SearchRequest = components["schemas"]["DevSearchRequest"];
 export type SearchResponse = components["schemas"]["DevSearchResponse"];
 export type SetSpaceMemberRequest = components["schemas"]["DevSetSpaceMemberRequest"];
+export type SimilarMemory = components["schemas"]["DevSimilarMemory"];
 export type Snapshot = components["schemas"]["DevSnapshot"];
 export type SnapshotRef = components["schemas"]["DevSnapshotRef"];
 export type SourceDossier = components["schemas"]["DevSourceDossier"];
 export type SourceType = components["schemas"]["DevSourceType"];
 export type Space = components["schemas"]["DevSpace"];
+export type SpaceAccessRole = components["schemas"]["DevSpaceAccessRole"];
 export type SpaceActivity = components["schemas"]["DevSpaceActivity"];
+export type SpaceCandidate = components["schemas"]["DevSpaceCandidate"];
 export type SpaceDeletion = components["schemas"]["DevSpaceDeletion"];
 export type SpaceMember = components["schemas"]["DevSpaceMember"];
 export type SpaceMemoryProgress = components["schemas"]["DevSpaceMemoryProgress"];
@@ -581,6 +601,7 @@ export type SpaceProcessingStages = components["schemas"]["DevSpaceProcessingSta
 export type SpaceReembedding = components["schemas"]["DevSpaceReembedding"];
 export type SpaceRef = components["schemas"]["DevSpaceRef"];
 export type SpaceRole = components["schemas"]["DevSpaceRole"];
+export type SpaceTransfer = components["schemas"]["DevSpaceTransfer"];
 export type SpaceUsageFigure = components["schemas"]["DevSpaceUsageFigure"];
 export type StartDreamRequest = components["schemas"]["DevStartDreamRequest"];
 export type SubscriptionPlan = components["schemas"]["DevSubscriptionPlan"];
@@ -603,6 +624,7 @@ export type TraceSource = components["schemas"]["DevTraceSource"];
 export type TraceStage = components["schemas"]["DevTraceStage"];
 export type TraceSummary = components["schemas"]["DevTraceSummary"];
 export type TraceVerify = components["schemas"]["DevTraceVerify"];
+export type TransferSpaceRequest = components["schemas"]["DevTransferSpaceRequest"];
 export type TreeAsOf = components["schemas"]["DevTreeAsOf"];
 export type TreeChmod = components["schemas"]["DevTreeChmod"];
 export type TreeCopied = components["schemas"]["DevTreeCopied"];
@@ -682,6 +704,20 @@ export class DeveloperOperations {
    */
   apiKeysList(input: { query?: NonNullable<Ops["ApiKeys_list"]["parameters"]["query"]>; headers?: NonNullable<Ops["ApiKeys_list"]["parameters"]["header"]> } = {}, options?: RequestOptions): Promise<Ops["ApiKeys_list"]["responses"][200]["content"]["application/json"]> {
     return this.send(operationMeta.ApiKeys_list, input, options) as Promise<Ops["ApiKeys_list"]["responses"][200]["content"]["application/json"]>;
+  }
+
+  /**
+   * Take access away from a live key without replacing it: fewer capabilities, fewer Spaces, an earlier expiry. It also
+   * takes a new name. Send at least one. The token stays the same and the next request made with it has the smaller access.
+   *
+   * A key is only ever narrowed. A capability the key does not have, a Space outside its list, or a later expiry
+   * returns 409 `api_key_only_narrows`: issue a new key instead. A revoked or expired key returns 409
+   * `api_key_not_live`. The callers are those who may revoke the key, a management key included. The change is written
+   * to the audit log with the values before and after. Needs no capability.
+   * `PATCH /v2/api-keys/{key_id}`
+   */
+  apiKeysNarrow(input: { pathParams: NonNullable<Ops["ApiKeys_narrow"]["parameters"]["path"]>; headers?: NonNullable<Ops["ApiKeys_narrow"]["parameters"]["header"]>; body: NonNullable<Ops["ApiKeys_narrow"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["ApiKeys_narrow"]["responses"][200]["content"]["application/json"]> {
+    return this.send(operationMeta.ApiKeys_narrow, input, options) as Promise<Ops["ApiKeys_narrow"]["responses"][200]["content"]["application/json"]>;
   }
 
   /**
@@ -971,7 +1007,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * A signed URL for the original bytes of `version` (default: the latest), valid for `expires_in` seconds (60 to 300, default 60). A signed URL cannot be revoked: one issued before the key is revoked or the member removed keeps working until it expires, so ask for no more time than you need. Same checks as `view=raw`; an Entry ingested from a URL returns 422 `view_not_available`. The access is audited before the URL is signed. An original kept on the server instead of in object storage returns 409 `content_url_unavailable`; read `view=raw` instead. 503 `original_unavailable` means the URL could not be signed right now: retry later. With `as_of`, the URL is for the version the Entry had at that moment. Needs `knowledge:read`.
+   * A signed URL for the original bytes of `version` (default: the latest), valid for `expires_in` seconds (60 to 300, default 60). A signed URL cannot be revoked: one issued before the key is revoked or the member removed keeps working until it expires, so ask for no more time than you need. Same checks as `view=raw`; an Entry ingested from a URL returns 422 `view_not_available`. The access is audited before the URL is signed. An original kept on the server instead of in object storage, and a conversation in which a forget request hides something, return 409 `content_url_unavailable`; read `view=raw` instead. 503 `original_unavailable` means the URL could not be signed right now: retry later. With `as_of`, the URL is for the version the Entry had at that moment. Needs `knowledge:read`.
    * `GET /v2/entries/{entry_id}/content-url`
    */
   entriesContentUrl(input: { pathParams: NonNullable<Ops["Entries_contentUrl"]["parameters"]["path"]>; query?: NonNullable<Ops["Entries_contentUrl"]["parameters"]["query"]>; headers?: NonNullable<Ops["Entries_contentUrl"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["Entries_contentUrl"]["responses"][200]["content"]["application/json"]> {
@@ -1037,7 +1073,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Erase an Entry, live or trashed, with every version and its path. Cannot be undone. Needs `knowledge:manage` and the Space owner role. Storage quota is freed immediately; the job finishes the erasure.
+   * Erase an Entry, live or trashed, with every version and its path. The Space's branches and checkpoints lose the file too, even where a branch had edited or moved it, any other branch file with the same bytes as one of its versions, and new files on the same branch with the bytes it has there. An edit of another file that a branch had moved to its path goes too. Other copies of a branch edit stay until their branch is deleted; other files on main stay. Cannot be undone. Needs `knowledge:manage` and the Space owner role. Storage quota is freed immediately; the job finishes the erasure.
    * `POST /v2/entries/{entry_id}/purge`
    */
   entriesPurge(input: { pathParams: NonNullable<Ops["Entries_purge"]["parameters"]["path"]>; headers?: NonNullable<Ops["Entries_purge"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["Entries_purge"]["responses"][202]["content"]["application/json"]> {
@@ -1190,8 +1226,10 @@ export class DeveloperOperations {
    * generated memory files are views of the present and do not take it.
    *
    * `/.mirabase/memory/MEMORY.md` is a generated, read-only view of this Space's memory for an Agent starting work.
-   * The same memories give the same bytes, so it is safe as a prompt-cache prefix. It only has `view=raw`, has no
-   * versions, is not listed in `tree`, and answers `If-None-Match` with 304. Writing to it returns 405 `virtual_file`.
+   * The same memories give the same bytes, so it is safe as a prompt-cache prefix. It is at most 2,000 tokens of text;
+   * when some memories do not fit, a line says how many were left out and where to list them. It only has `view=raw`,
+   * has no versions, is not listed in `tree`, and answers `If-None-Match` with 304. Writing to it returns 405
+   * `virtual_file`.
    *
    * On deployments with memory dreaming enabled, `MEMORY.md` has sections (rules and preferences, decisions and
    * progress, facts), one memory per line ending in a reference such as `[m1]`, and a `References` table mapping each
@@ -1285,7 +1323,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Read a job's status, progress, and result: a processing job from `ingest`, `reprocess`, or a purge, a tree job, or a dream. A tree job (`tjb_`) reports `progress` and `result` as it goes. A failed tree job keeps what it already did: a delete restores with `result.delete_batch_id`, a merge continues with another merge. On deployments with memory dreaming enabled, a dream (`drm_`) has `stage: memory.dream` and no `result`; its report is `GET /v2/memory/dreams/{dream_id}`. Needs `knowledge:read`.
+   * Read a job's status, progress, and result: a processing job from `ingest`, `reprocess`, or a purge, a tree job, or a dream. A tree job (`tjb_`) reports `progress` and `result` as it goes. A failed tree job keeps what it already did: a delete restores with `result.delete_batch_id`, a merge continues with another merge. On deployments with memory dreaming enabled, a dream (`drm_`) has `stage: memory.dream` and no `result`; its report is `GET /v2/memory/dreams/{dream_id}`. A finished processing job of a file version is deleted some time after the version was replaced, 30 days by default, and then returns 404 like an unknown id. Needs `knowledge:read`.
    * `GET /v2/jobs/{job_id}`
    */
   jobsRead(input: { pathParams: NonNullable<Ops["Jobs_read"]["parameters"]["path"]>; headers?: NonNullable<Ops["Jobs_read"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["Jobs_read"]["responses"][200]["content"]["application/json"]> {
@@ -1389,6 +1427,37 @@ export class DeveloperOperations {
   }
 
   /**
+   * Create a management key. Only the account Owner can, signed in as a person: a console session or an OIDC sign-in,
+   * or the root key on a deployment without either. Any other key returns 403 `forbidden`, a management key and a
+   * root key with fewer capabilities than the Owner included. The key cannot outlive the root key that creates it.
+   *
+   * The token starts with `mb_manage_` and is returned once: it cannot be shown again or rotated. An account has at
+   * most five live ones (409 `management_key_limit_reached`). The key stops working when its Owner is no longer the
+   * account's Owner. With `Idempotency-Key`, a repeated request returns the same key without `token`. Needs no
+   * capability.
+   * `POST /v2/management-keys`
+   */
+  managementKeysCreate(input: { headers?: NonNullable<Ops["ManagementKeys_create"]["parameters"]["header"]>; body: NonNullable<Ops["ManagementKeys_create"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["ManagementKeys_create"]["responses"][201]["content"]["application/json"]> {
+    return this.send(operationMeta.ManagementKeys_create, input, options) as Promise<Ops["ManagementKeys_create"]["responses"][201]["content"]["application/json"]>;
+  }
+
+  /**
+   * The account's management keys, live ones first, then the most recently created; at most 100. Never a token. The account Owner only; a management key sees itself. Needs no capability.
+   * `GET /v2/management-keys`
+   */
+  managementKeysList(input: { headers?: NonNullable<Ops["ManagementKeys_list"]["parameters"]["header"]> } = {}, options?: RequestOptions): Promise<Ops["ManagementKeys_list"]["responses"][200]["content"]["application/json"]> {
+    return this.send(operationMeta.ManagementKeys_list, input, options) as Promise<Ops["ManagementKeys_list"]["responses"][200]["content"]["application/json"]>;
+  }
+
+  /**
+   * Revoke a management key. The keys it issued belong to your Agents and keep working, unless `revoke_issued_keys=true`. The account Owner can revoke any of them, with a key that has all of the Owner's capabilities or signed in; a management key can revoke itself. Repeating the request is safe. Needs no capability.
+   * `DELETE /v2/management-keys/{key_id}`
+   */
+  managementKeysRevoke(input: { pathParams: NonNullable<Ops["ManagementKeys_revoke"]["parameters"]["path"]>; query?: NonNullable<Ops["ManagementKeys_revoke"]["parameters"]["query"]>; headers?: NonNullable<Ops["ManagementKeys_revoke"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["ManagementKeys_revoke"]["responses"][200]["content"]["application/json"]> {
+    return this.send(operationMeta.ManagementKeys_revoke, input, options) as Promise<Ops["ManagementKeys_revoke"]["responses"][200]["content"]["application/json"]>;
+  }
+
+  /**
    * MCP handshake over Streamable HTTP. `Accept: text/event-stream` alone returns 405: this service does not push. Needs no capability of its own: `tools` lists only the tools the key's capabilities allow.
    * `GET /mcp`
    */
@@ -1405,6 +1474,9 @@ export class DeveloperOperations {
    * `x-mirabase-mcp-tools` on this operation lists every tool as `tools/list` returns it: `name`, `title`,
    * `description`, `annotations`, `inputSchema`, and, for the read-only tools with a stable result, `outputSchema`.
    * A tool with `feature` exists only on deployments that enable that feature.
+   *
+   * A management key made with `agent_use` gets the seven tools of `x-mirabase-mcp-manage-tools` here instead, and
+   * none of the others. A management key without it gets 403 `management_key_route_unavailable`.
    *
    * Supported protocol versions are `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`. `initialize` uses the
    * version the client asks for when it is supported, otherwise `2025-11-25`. Later requests follow the
@@ -1464,7 +1536,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Write a memory that is already confirmed. `account` needs `memory:confirm`. `project` needs `memory:confirm` and `knowledge:write`, and a person must own the Space (an Agent in `proposal` mode cannot write `project`). `agent` needs `knowledge:write` and an Agent key, and writes that Agent's own memory. To propose candidate memories rather than write confirmed ones, ingest a conversation. A `project` or `agent` memory whose `text` matches a current memory of the same Space, scope, and `kind` is not written twice: the endpoint returns 200 with the existing memory (and pins it if you sent `pinned: true`). A statement worded differently is a new memory.
+   * Write a memory that is already confirmed. `account` needs `memory:confirm`. `project` needs `memory:confirm` and `knowledge:write`, and a person must own the Space (an Agent in `proposal` mode cannot write `project`). `agent` needs `knowledge:write` and an Agent key, and writes that Agent's own memory. To propose candidate memories rather than write confirmed ones, ingest a conversation. A `project` or `agent` memory whose `text` matches a current memory of the same Space, scope, and `kind` is not written twice: the endpoint returns 200 with the existing memory (and pins it if you sent `pinned: true`). A statement worded differently is a new memory; for `project`, the answer then lists the close memories that also count (`similar`).
    * `POST /v2/memories`
    */
   memoriesCreate(input: { headers?: NonNullable<Ops["Memories_create"]["parameters"]["header"]>; body: NonNullable<Ops["Memories_create"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["Memories_create"]["responses"][200]["content"]["application/json"] | Ops["Memories_create"]["responses"][201]["content"]["application/json"]> {
@@ -1725,7 +1797,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Principals of this tenant, ordered by id. Requires `tenant_admin` and a key without Space restrictions. Needs no capability.
+   * Principals of this tenant, ordered by id, removed ones included (`removed` is `true`). Requires `tenant_admin` and a key without Space restrictions. Needs no capability.
    * `GET /v2/principals`
    */
   principalsList(input: { query?: NonNullable<Ops["Principals_list"]["parameters"]["query"]>; headers?: NonNullable<Ops["Principals_list"]["parameters"]["header"]> } = {}, options?: RequestOptions): Promise<Ops["Principals_list"]["responses"][200]["content"]["application/json"]> {
@@ -1733,11 +1805,26 @@ export class DeveloperOperations {
   }
 
   /**
-   * Read one principal. Requires `tenant_admin` and a key without Space restrictions. An id this tenant does not have returns 404 `not_found`. Needs no capability.
+   * Read one principal. For a removed Agent it also names the Spaces the Agent still owns, to whoever can transfer them. Requires `tenant_admin` and a key without Space restrictions. An id this tenant does not have returns 404 `not_found`. Needs no capability.
    * `GET /v2/principals/{principal_id}`
    */
   principalsRead(input: { pathParams: NonNullable<Ops["Principals_read"]["parameters"]["path"]>; headers?: NonNullable<Ops["Principals_read"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["Principals_read"]["responses"][200]["content"]["application/json"]> {
     return this.send(operationMeta.Principals_read, input, options) as Promise<Ops["Principals_read"]["responses"][200]["content"]["application/json"]>;
+  }
+
+  /**
+   * Remove an Agent: revoke its keys, take it out of every Space, and take its capabilities away, in one transaction.
+   * What it wrote stays, and its record stays, marked `removed`, so that history still names it. Spaces it owns are
+   * not deleted; the response counts them, `GET /v2/principals/{principal_id}` names them, and
+   * `POST /v2/spaces/{space_id}/transfer` gives one to a person, its default Space included.
+   *
+   * Only an Agent or an end user can be removed here, by the same callers who may revoke its keys: a `tenant_admin`
+   * under the account's ownership rules, or a management key. A person returns 403 `forbidden`. Repeating the request
+   * is safe. Needs no capability.
+   * `DELETE /v2/principals/{principal_id}`
+   */
+  principalsRemove(input: { pathParams: NonNullable<Ops["Principals_remove"]["parameters"]["path"]>; headers?: NonNullable<Ops["Principals_remove"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["Principals_remove"]["responses"][200]["content"]["application/json"]> {
+    return this.send(operationMeta.Principals_remove, input, options) as Promise<Ops["Principals_remove"]["responses"][200]["content"]["application/json"]>;
   }
 
   /**
@@ -1919,7 +2006,8 @@ export class DeveloperOperations {
 
   /**
    * Delete a Space and everything in it: files with all their versions, ingested Entries, memories, branches,
-   * snapshots, webhooks, and memberships. It cannot be undone. Only the Space owner can, with `knowledge:manage`.
+   * snapshots, webhooks, and memberships. It cannot be undone. Only the Space owner can, with `knowledge:manage`, or a
+   * management key made without `agent_use`; the management key must repeat the Space's name in `confirm_name`.
    *
    * The Space is removed immediately: it disappears from every read, stops counting toward `tenant_spaces`, and its
    * storage is deducted from the account's total. The content itself is erased in the background, each Entry in the
@@ -1931,7 +2019,7 @@ export class DeveloperOperations {
    * delete returns 404 `not_found`.
    * `DELETE /v2/spaces/{space_id}`
    */
-  spacesDelete(input: { pathParams: NonNullable<Ops["Spaces_delete"]["parameters"]["path"]>; headers?: NonNullable<Ops["Spaces_delete"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["Spaces_delete"]["responses"][200]["content"]["application/json"]> {
+  spacesDelete(input: { pathParams: NonNullable<Ops["Spaces_delete"]["parameters"]["path"]>; query?: NonNullable<Ops["Spaces_delete"]["parameters"]["query"]>; headers?: NonNullable<Ops["Spaces_delete"]["parameters"]["header"]> }, options?: RequestOptions): Promise<Ops["Spaces_delete"]["responses"][200]["content"]["application/json"]> {
     return this.send(operationMeta.Spaces_delete, input, options) as Promise<Ops["Spaces_delete"]["responses"][200]["content"]["application/json"]>;
   }
 
@@ -2002,7 +2090,23 @@ export class DeveloperOperations {
   }
 
   /**
-   * Change a Space's name, description, `external_id`, extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise), or `require_if_match_for_agents` (owner only); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage`. The change is written to the audit log.
+   * Give a Space to another person of the account. The new owner gets the owner's rights at once and the previous
+   * owner leaves the Space: add them again with `PUT /v2/spaces/{space_id}/members/{principal_id}` if they still need
+   * it. Content does not change.
+   *
+   * The Space owner can transfer it, and so can the account Owner in person or a management key for a shared Space.
+   * A default Space returns 409 `default_space_protected`, except that of a removed Agent: the account Owner in person
+   * can transfer it, and a management key when the Owner created the Agent. A person who has no Space of their own yet returns 409
+   * `personal_space_required`, because this one would become their default Space. Transferring to the current owner changes nothing. Needs
+   * `knowledge:manage`, except with a management key.
+   * `POST /v2/spaces/{space_id}/transfer`
+   */
+  spacesTransfer(input: { pathParams: NonNullable<Ops["Spaces_transfer"]["parameters"]["path"]>; headers?: NonNullable<Ops["Spaces_transfer"]["parameters"]["header"]>; body: NonNullable<Ops["Spaces_transfer"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["Spaces_transfer"]["responses"][200]["content"]["application/json"]> {
+    return this.send(operationMeta.Spaces_transfer, input, options) as Promise<Ops["Spaces_transfer"]["responses"][200]["content"]["application/json"]>;
+  }
+
+  /**
+   * Change a Space's name, description, `external_id`, extraction settings (`extraction`: standing instructions for memory extraction and the Space's own fact types; owner only, 403 `forbidden` otherwise), or `require_if_match_for_agents` (owner only); send at least one, and pass `null` to clear `description`, `external_id` or `extraction`. An `external_id` already in use returns 409 `space_external_id_taken`. Needs `knowledge:manage` and, except with a management key, the owner or editor role; a member with a `write_root` or `read_root` cannot change any of these (403 `outside_write_root`). The change is written to the audit log.
    * `PATCH /v2/spaces/{space_id}`
    */
   spacesUpdate(input: { pathParams: NonNullable<Ops["Spaces_update"]["parameters"]["path"]>; headers?: NonNullable<Ops["Spaces_update"]["parameters"]["header"]>; body: NonNullable<Ops["Spaces_update"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["Spaces_update"]["responses"][200]["content"]["application/json"]> {
@@ -2094,7 +2198,7 @@ export class DeveloperOperations {
   }
 
   /**
-   * Erase what is in this Space's trash: the same as `POST /v2/entries/{id}/purge` for each trashed Entry you can see, so it needs `knowledge:manage` and the Space owner role, cannot be undone, and frees storage quota immediately. At most 100 Entries a call; `has_more` says to call again, and calling again is always safe. `delete_batch_id` erases only what one delete removed. List the trash first with `GET /v2/entries?trashed=true`.
+   * Erase what is in this Space's trash: the same as `POST /v2/entries/{id}/purge` for each trashed Entry you can see, so it needs `knowledge:manage` and the Space owner role, cannot be undone, covers the Space's branches too, and frees storage quota immediately. At most 100 Entries a call; `has_more` says to call again, and calling again is always safe. `delete_batch_id` erases only what one delete removed. List the trash first with `GET /v2/entries?trashed=true`.
    * `POST /v2/spaces/{space_id}/trash/purge`
    */
   trashPurge(input: { pathParams: NonNullable<Ops["Trash_purge"]["parameters"]["path"]>; headers?: NonNullable<Ops["Trash_purge"]["parameters"]["header"]>; body?: NonNullable<Ops["Trash_purge"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["Trash_purge"]["responses"][200]["content"]["application/json"]> {
@@ -2352,8 +2456,9 @@ export class DeveloperOperations {
 
   /**
    * Change a webhook's URL, event kinds, description, or status, or skip what it has not delivered yet with
-   * `reset_cursor`. Send at least one field. `status: active` also needs `knowledge:read`. Returns 503
-   * `webhooks_unavailable` without an encryption key. Needs `knowledge:manage` and ownership of the webhook's Space.
+   * `reset_cursor`. Send at least one field. Needs `knowledge:manage` and ownership of the webhook's Space; `url`,
+   * `ops`, `reset_cursor` and `status: active` also need `knowledge:read`. Returns 503 `webhooks_unavailable` without
+   * an encryption key.
    * `PATCH /v2/webhooks/{webhook_id}`
    */
   webhooksUpdate(input: { pathParams: NonNullable<Ops["Webhooks_update"]["parameters"]["path"]>; headers?: NonNullable<Ops["Webhooks_update"]["parameters"]["header"]>; body: NonNullable<Ops["Webhooks_update"]["requestBody"]> extends { content: { "application/json": infer B } } ? B : never }, options?: RequestOptions): Promise<Ops["Webhooks_update"]["responses"][200]["content"]["application/json"]> {

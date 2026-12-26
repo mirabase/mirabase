@@ -54,7 +54,8 @@ export type CloudMcpToolCaller = McpToolCaller<CloudMcpToolName>
 export type McpToolCatalog<Name extends string> = {
   /** `protocolVersion` has a value only when the catalog sets `negotiation`. */
   readonly list: (auth: AuthContext, lanes: CloudApiLanes, protocolVersion?: string) => readonly unknown[]
-  readonly definition: (name: string, lanes: CloudApiLanes) => { readonly name: Name; readonly requiredCapability: Capability } | undefined
+  /** Without `requiredCapability` the protocol checks none: the tools of a management key, which holds no capability. */
+  readonly definition: (name: string, lanes: CloudApiLanes) => { readonly name: Name; readonly requiredCapability?: Capability } | undefined
   readonly allows: (auth: AuthContext, name: Name) => boolean
   /**
    * Includes the internal tool list (`dev.mirabase/internal_tools`, an array of tool names) in `initialize` and
@@ -245,7 +246,7 @@ async function handleRpc<Name extends string>(
           message: "Delegation does not permit this action",
         })
       }
-      if (!hasCapability(auth, definition.requiredCapability)) {
+      if (definition.requiredCapability !== undefined && !hasCapability(auth, definition.requiredCapability)) {
         if (catalog.capabilityDenied !== undefined) return catalog.capabilityDenied(id, definition.requiredCapability, auth)
         return rpcError(id, {
           code: -32_003,

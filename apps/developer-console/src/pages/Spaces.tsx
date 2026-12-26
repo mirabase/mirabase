@@ -93,7 +93,7 @@ export function Spaces({ api, session }: {
   const { t, language } = useI18n()
   const errorText = useErrorText()
   const load = useCallback((cursor?: string) => api.listSpaces(cursor), [api])
-  const list = usePagedList(load)
+  const list = usePagedList(load, "spaces-list")
   /** The open form: a new Space, or the details of one. */
   const [form, setForm] = useState<{ readonly space: Space | undefined; readonly trigger: HTMLElement | null } | undefined>(undefined)
   const capabilities = useCapabilities(api)
@@ -116,7 +116,7 @@ export function Spaces({ api, session }: {
   const spaceIds = useMemo(() => spaces.map((space) => space.id), [spaces])
   const figures = useSpaceFigures(api, spaceIds)
   const figure = <T,>(value: T | undefined, format: (value: T) => string) => figures === undefined
-    ? <Skeleton width={48} height={14} />
+    ? <span className="space-figure-wait"><Skeleton width={48} height={14} /></span>
     : value === undefined ? <span className="muted" title={t("spaces.figureUnknown")}>—</span> : format(value)
 
   /** The other pages' Space picker (`space-store.ts`) keeps a copy: read it again after every change. */
@@ -209,7 +209,6 @@ export function Spaces({ api, session }: {
           onConfirm={() => remove(deleting.space)}
         >
           <p>{t("spaces.deleteBody")}</p>
-          <p><strong>{t("trash.irreversible")}</strong></p>
           <ErrorNote>{deleteError}</ErrorNote>
         </ConfirmPanel>
       )}
@@ -227,7 +226,7 @@ export function Spaces({ api, session }: {
       {list.items.length === 0 && !list.loading && list.error === "" && !list.hasMore && (
         member
           ? <StateBlock title={t("spaces.empty.memberTitle")}>{t("spaces.empty.memberBody")}</StateBlock>
-          : <StateBlock title={t("spaces.empty.title")}>{t("spaces.empty.body")}</StateBlock>
+          : <StateBlock title={t("spaces.empty.title")} />
       )}
       {spaces.length > 0 && (
         <div className="table-wrap table-cards space-table">
@@ -261,7 +260,8 @@ export function Spaces({ api, session }: {
                     </td>
                     <td className="actions">
                       <span className="actions-row">
-                        {edits && (
+                        {/* The name belongs to the whole Space: the engine refuses it from a member limited to a folder. */}
+                        {edits && space.write_root === undefined && space.read_root === undefined && (
                           <button
                             type="button" className="button button-small button-quiet"
                             onClick={(event) => { setAccess(undefined); setForm({ space, trigger: event.currentTarget }) }}

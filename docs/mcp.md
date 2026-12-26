@@ -1,6 +1,6 @@
-# MCP
+# Mirabase MCP memory server for AI agents
 
-Connect AI agents to Mirabase over the Model Context Protocol. The engine serves an MCP server at `/mcp` over Streamable HTTP. It answers each request with JSON, or with a single server-sent event when the client accepts `text/event-stream`; it does not push messages. It authenticates with the same API keys as the REST API, and `tools/list` only shows the tools the key's capabilities allow. On Mirabase Cloud a client can also sign in with OAuth instead of sending a key ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud)); a self-hosted engine accepts API keys only. Protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05` are accepted.
+Mirabase gives agents tools for versioned files, search, memory, and context packs. Connect AI agents to Mirabase over the Model Context Protocol. The engine serves an MCP server at `/mcp` over Streamable HTTP. It answers each request with JSON, or with a single server-sent event when the client accepts `text/event-stream`; it does not push messages. It authenticates with the same API keys as the REST API, and `tools/list` only shows the tools the key's capabilities allow. On Mirabase Cloud a client can also sign in with OAuth instead of sending a key ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud)); a self-hosted engine accepts API keys only. Protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05` are accepted.
 
 Give each agent its own key, limited to what it needs (see [Access control](concepts.md#access)).
 
@@ -21,6 +21,7 @@ npx @mirabase/mcp install
 | Claude Code | `claude mcp add --transport http --scope user mirabase https://api.mirabase.io/mcp`, then `/mcp` and Authenticate | The same command with `--header "Authorization: Bearer $AGENT_KEY"`, after exporting the agent key as `AGENT_KEY` (see [Give the agent its own key](#give-the-agent-its-own-key)) | `--scope user`, or it exists only in the current project |
 | Cursor (now Grok Build), VS Code | One-click: [Cursor](https://cursor.com/en/install-mcp?name=mirabase&config=eyJ1cmwiOiJodHRwczovL2FwaS5taXJhYmFzZS5pby9tY3AifQ==), [VS Code](https://insiders.vscode.dev/redirect/mcp/install?name=mirabase&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapi.mirabase.io%2Fmcp%22%7D) | An entry that names the key's variable: [Cursor](#cursor), [VS Code](#vs-code) | Keep your other servers when you edit the file by hand |
 | Codex | `codex mcp add mirabase --url https://api.mirabase.io/mcp`; Codex opens the sign-in page. With an agent key, add `--bearer-token-env-var AGENT_KEY` | `codex mcp add` with the agent key (not the root key) exported as `AGENT_KEY` | With a key, start Codex from a shell where `AGENT_KEY` is exported |
+| OpenCode | Add `https://api.mirabase.io/mcp` (or `/mcp/full` for `mira.*`) under `mcp.servers` in `opencode.jsonc`, then `opencode mcp auth mirabase` | An entry with `"oauth": false` and `Authorization: Bearer {env:AGENT_KEY}` ([OpenCode](#opencode)) | Start OpenCode from a shell where `AGENT_KEY` is exported |
 | Anything else | The address `https://api.mirabase.io/mcp` | The address and the header | A client that speaks MCP over HTTP |
 
 The menus of each tool change; the sections below have the details and the current wording. A shorter page for each client on your computer has the steps, a check and the common mistakes: [Claude Code](integrations/claude-code.md), [Codex](integrations/codex.md), [Cursor](integrations/cursor.md), [VS Code](integrations/vscode.md), [Devin Desktop, formerly Windsurf](integrations/windsurf.md), [Claude Desktop](integrations/claude-desktop.md), [Gemini CLI](integrations/gemini-cli.md) and [DeepSeek Harness](integrations/deepseek-harness.md).
@@ -34,7 +35,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js demo
 ```
 
-Save the version ID from step 2. In a source build without a chat model, step 5 prints the compact context, the edited version and the token count. The published 0.11.8 image skips the model steps. Both can serve context over MCP.
+Save the version ID from step 2. Without a chat model, step 5 prints the compact context, the edited version and the token count.
 
 The file lives in `ext:starter-demo`, outside the `default` Space. Run this once from the repository root to create a read-only key for the demo.
 
@@ -172,9 +173,11 @@ A later shell loads it with `. ~/.config/mirabase/agent.env`. A password manager
 If the key is lost or may have leaked, revoke it and issue a new one; there is nothing to recover. With the root key loaded (and `AUTH` set as above), list the keys, revoke the old one by its id, then run the commands above again from `AGENT_KEY=$(…)` for the same `AGENT_ID`:
 
 ```bash
-curl -fsS "$MIRABASE_API_URL/v2/api-keys" -H "$AUTH" | jq -r '.data[] | "\(.id)  \(.name)  \(.prefix)"'
+curl -fsS "$MIRABASE_API_URL/v2/api-keys?limit=100" -H "$AUTH" | jq -r '.data[] | select(.revoked_at | not) | "\(.id)  \(.name)  \(.prefix)"'
 curl -fsS -X DELETE "$MIRABASE_API_URL/v2/api-keys/<key id>" -H "$AUTH" > /dev/null
 ```
+
+One page holds up to 100 keys, revoked ones included. If the answer has a `next_cursor`, add `&cursor=<next_cursor>` to read on.
 
 A revoked key is refused with 401 from the next request on. `POST /v2/api-keys/{key_id}/rotate` does both steps in one call and returns the new token; send it with an `Idempotency-Key` header.
 
@@ -209,7 +212,7 @@ Select an agent to see:
 - **Requests** and **Writes**: what the request log holds of its requests, and those of them that ask for a change.
 - **Credential**: its keys, each with the Spaces it is limited to and whether it is revoked or expired, or the details of its sign-in. A key is shown again, rotated or replaced here.
 
-The page shows the name of the agent's newest key that still works. An admin can also give the agent a display name (`display_name` on `PATCH /v2/principals/{principal_id}`): other agents then see it in a Space's activity and on its changes ([Several agents in one Space](api.md#several-agents-in-one-space)). What an agent reaches is the Spaces where it is a member, cut down to the Spaces its keys allow. Where the two disagree, the Space is marked: a key that allows a Space where the agent is not a member cannot reach it, and neither can an agent that is a member of a Space none of its keys allows.
+The page shows the agent's display name, or the name of its newest key that still works if none is set. An admin sets the agent's display name with `display_name` on `PATCH /v2/principals/{principal_id}`, and other agents also see it in a Space's activity and on its changes ([Several agents in one Space](api.md#several-agents-in-one-space)). What an agent reaches is the Spaces where it is a member, cut down to the Spaces its keys allow. Where the two disagree, the Space is marked: a key that allows a Space where the agent is not a member cannot reach it, and neither can an agent that is a member of a Space none of its keys allows.
 
 Changing what an agent may do, removing a Space and revoking access ask first. If one of the requests of an action fails, the page names that request and still completes the others; setting an agent read-only stops at the first one that fails.
 
@@ -217,7 +220,7 @@ Changing what an agent may do, removing a Space and revoking access ask first. I
 |---|---|
 | This agent may: Read | Removes every capability that changes something (`knowledge:write`, `knowledge:manage`, `memory:candidate`, `memory:confirm`) from the agent, and makes it a `viewer` in each of its Spaces. A key can never do more than its agent, so every key of the agent stops writing at its next request. |
 | This agent may: Read and write | Makes the agent an `editor` in each Space (the write mode is kept) and adds `knowledge:write`, if the console's own key holds it. Managing Spaces and confirming memories are not given back. A key can never do more than it was issued with either, so keys issued read-only stay read-only: the page then offers a new key, whose form starts with the settings of the current one. |
-| Changes to files that others made | "Wait for review" sets the write mode of each membership to `proposal`: the agent's writes to files it did not create wait for a reviewer. "Apply at once" sets it back to `direct`. |
+| Edits to files that others made | "Wait for review" sets the write mode of each membership to `proposal`: the agent's writes to files it did not create wait for a reviewer. "Apply at once" sets it back to `direct`. |
 | Add or remove a Space | Adds or removes the membership. If the agent's keys list their Spaces, a Space you add is not reached until a key allows it: issue the agent a new key on the same page; its token is shown once. |
 | Revoke access | Revokes every key of the agent and removes it from its Spaces. Its next request is refused with `401`. |
 
@@ -247,7 +250,7 @@ curl -fsS -X DELETE "$MIRABASE_API_URL/v2/spaces/$SPACE_ID/members/$AGENT_ID" -H
 
 It creates the agent, makes it a member of the Space and issues one key limited to that Space. If a step fails, it removes what it created. For another Space, add it to the agent on the same page, then issue the agent a key that allows it.
 
-In the local console the page also lists, under **Found on this computer**, the agent applications `mirabase connect` knows, and whether each one's configuration points at this engine. **Connect** opens the setup of that application. An entry that an earlier version wrote reads **Not configured** when it names `MIRABASE_API_KEY`: the entry now names `MIRABASE_AUTH`. So does an entry that works under another name, such as `AGENT_AUTH`, or for another address or set of tools: the list compares with what `mirabase connect` writes without options.
+In the local console the page also lists, under **Found on this computer**, the agent applications `mirabase connect` knows, and whether each one's configuration points at this engine. One that is set up and already has a row of its own is not listed again. **Connect** opens the setup of that application. An entry that an earlier version wrote reads **Not configured** when it names `MIRABASE_API_KEY`: the entry now names `MIRABASE_AUTH`. So does an entry that works under another name, such as `AGENT_AUTH`, or for another address or set of tools: the list compares with what `mirabase connect` writes without options.
 
 **On Mirabase Cloud** the same list holds the connections made by sign-in, described under [Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud), and, for Owners and Admins, the API keys of the account, with the Spaces each key is limited to and the client that last used it. A key can be revoked there. Members do not see the keys: the key list needs an Owner or Admin. To set roles, write modes and capabilities for a key's agent on Mirabase Cloud, use the requests above with an API key of an Owner or Admin.
 
@@ -257,7 +260,7 @@ With an API key, each client needs two things: the server's address and the agen
 
 - **Keys, or sign-in on Mirabase Cloud.** A self-hosted engine accepts API keys only: a client that can send an `Authorization` header connects, and a connector that offers only OAuth sign-in (it takes a URL and no request header), such as ChatGPT's, cannot. Mirabase Cloud also supports OAuth sign-in: such a connector signs in, and you approve it in the Mirabase console ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud), [Hosted chat apps](#hosted-chat-apps)).
 - **Tool names.** The commands here use `/mcp` with an API key, whose tools are named `mira.*`: the names this page, the plugin's skills and its Codex section use. A client that [signs in](#sign-in-on-mirabase-cloud) at `/mcp` gets the lean set instead; it needs `/mcp/full` for the `mira.*` tools. `/mcp/lean` is a separate set of six tools with other names (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); use it only with instructions written for those names.
-- **More clients.** [integrations/mcp](../integrations/mcp/) has a config file for each of Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5), and an [installer](#all-clients-on-this-machine) that writes them; and copy-paste configs for Gemini CLI, goose, Cline and Zed. Orca and Multica take the address and a header in their own settings ([Orca](#orca), [Multica](#multica)).
+- **More clients.** [integrations/mcp](../integrations/mcp/README.md) has a config file for each of Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5), and an [installer](#all-clients-on-this-machine) that writes them; and copy-paste configs for Gemini CLI, goose, Cline and Zed. OpenCode reads `mcp.servers` in `opencode.jsonc` ([OpenCode](#opencode)). Orca and Multica take the address and a header in their own settings ([Orca](#orca), [Multica](#multica)).
 
 ### Claude Code
 
@@ -383,6 +386,52 @@ Put this in `~/.cursor/mcp.json` (every project) or `.cursor/mcp.json` (one repo
 
 To check the connection, open Customize in the sidebar and select MCPs. A server from a repository's `.cursor/mcp.json` is off until you select Enable.
 
+### OpenCode
+
+What you need: OpenCode (checked on `v2.5.1`), started from a shell where `AGENT_KEY` is exported when using an API key.
+
+OpenCode reads MCP servers under `mcp.servers` in `opencode.jsonc` (or `opencode.json`) in a repository for that project, or in `~/.config/opencode/opencode.jsonc` for every project (pass `--global` to `opencode mcp add`). Servers placed directly under `mcp` are deprecated in OpenCode's schema (`https://opencode.ai/config.json`, checked 2026-12-25).
+
+**Self-hosted engine (API key).** Add this entry under `mcp.servers`. OpenCode enables OAuth by default for remote servers, so `"oauth": false` turns it off when sending a key. OpenCode expands `{env:NAME}` in header values; a shell `$NAME` is not expanded.
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "mirabase": {
+        "type": "remote",
+        "url": "http://127.0.0.1:4010/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:AGENT_KEY}"
+        }
+      }
+    }
+  }
+}
+```
+
+No key is written to the file. `/mcp` with a key gives every tool (`mira.*`); `/mcp/lean` is the six-tool set (`mira_search`, `mira_read`, `mira_save`, `mira_forget`, `mira_list_spaces`, `mira_history`).
+
+**Mirabase Cloud (OAuth sign-in).** Leave out `oauth` and `headers`, then run `opencode mcp auth mirabase` and approve the connection in the Mirabase console. As of 2026-12-26, Mirabase Cloud sign-in from OpenCode has not been tested end to end. As described in [Tool names](#connect-a-client), a client that signs in at `/mcp` gets the lean tool set, so use `https://api.mirabase.io/mcp/full` when you want the `mira.*` tools:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "mirabase": {
+        "type": "remote",
+        "url": "https://api.mirabase.io/mcp/full"
+      }
+    }
+  }
+}
+```
+
+To check the connection, run `opencode mcp list`: it prints `✓ mirabase  connected` once OpenCode connects. On `v2.5.1`, checking immediately after starting the server (or with `--standalone`) can print `No MCP servers configured` before MCP initialization finishes; run `opencode mcp list` again after a couple of seconds or run `opencode reload`. Format checked against [OpenCode's MCP documentation](https://opencode.ai/docs/mcp-servers/) and `opencode.ai/config.json` on 2026-12-25 (`opencode v2.5.1`).
+
 ### VS Code
 
 What you need: VS Code 1.142 or newer, and `AGENT_KEY` in your shell profile (the line `. ~/.config/mirabase/agent.env`) or your Windows user variables. VS Code reads it once, when it starts.
@@ -451,7 +500,7 @@ project only); merge this entry into that file, keeping your other settings and 
 file names the variable and never holds the key. Restart Gemini CLI and run `/mcp` inside it to check the
 connection: it lists the Mirabase tools when the server is connected. Gemini CLI connects MCP servers, from either file, only in a trusted folder (it asks the first time you start it in a folder), and reads the project `.gemini/settings.json` only there. On Mirabase Cloud, Gemini CLI can also sign in with OAuth: use the address `https://api.mirabase.io/mcp` with `"oauth": { "enabled": true }` and no header, or run `/mcp auth mirabase` inside Gemini CLI and approve in the Mirabase console. A client that signs in at `/mcp` gets the lean tool set; the `mira.*` tools need `https://api.mirabase.io/mcp/full`. See
 [Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud) and the
-[Gemini CLI guide](../integrations/mcp/hosts/gemini-cli/).
+[Gemini CLI guide](../integrations/mcp/hosts/gemini-cli/README.md).
 
 Free, Google AI Pro and Google AI Ultra accounts moved from Gemini CLI to Antigravity CLI (`agy`) on 18 June 2026
 ([Google's note](https://github.com/google-gemini/gemini-cli#readme)). We tried both `agy mcp add` commands below with
@@ -496,7 +545,7 @@ extensions:
 goose expands `$AGENT_KEY` in the header because `env_keys` lists it, so the file names the variable and never holds
 the key. On `/mcp` goose shows a dotted tool name with underscores and a short hash: `mira.files.read` becomes
 `mira_files_read_<hash>`. goose runs tools without asking first by default, so give it a key limited to one Space. The
-[goose guide](../integrations/mcp/hosts/goose/) covers Mirabase Cloud, the short tool list and goose's approval modes.
+[goose guide](../integrations/mcp/hosts/goose/README.md) covers Mirabase Cloud, the short tool list and goose's approval modes.
 
 ### Cline
 
@@ -533,7 +582,7 @@ the header it is given and cannot expand it later. `cline "<prompt>"` runs tools
 `autoApprove`; `--auto-approve false` stops that. The entry uses `/mcp`, whose tools are named `mira.*`; `/mcp/lean` is
 the six-tool list for memory and files (`mira_search`, `mira_save`, …), which costs an agent fewer tokens. For Mirabase
 Cloud use `https://api.mirabase.io/mcp` (or `/mcp/lean`) instead; a self-hosted server takes the address above and the
-agent's key. The [Cline guide](../integrations/mcp/hosts/cline/) covers the settings file, the short tool list and the
+agent's key. The [Cline guide](../integrations/mcp/hosts/cline/README.md) covers the settings file, the short tool list and the
 key.
 
 ### Zed
@@ -556,7 +605,7 @@ agent's key after `Bearer`:
 Zed does not expand environment variables in a remote server's headers, so the key sits in the settings file: keep it
 in your own settings, never in a project's `.zed/settings.json`, which is in the repository. Settings, AI, MCP Servers
 shows a green dot next to `mirabase` when the server is connected. The
-[Zed guide](../integrations/mcp/hosts/zed/) covers Mirabase Cloud and the short tool list.
+[Zed guide](../integrations/mcp/hosts/zed/README.md) covers Mirabase Cloud and the short tool list.
 
 ### Claude Desktop
 
@@ -645,7 +694,7 @@ npx @mirabase/mcp install --auth oauth --hosts claude-code,codex,cursor --yes
 npx @mirabase/mcp install --auth key --api-url "$MIRABASE_API_URL" --key-env AGENT_KEY --tools full --dry-run
 ```
 
-For Claude Code it prints the `claude mcp add` command, also with `--yes`; run that command yourself. `--auth oauth` refuses a server that does not offer sign-in, and a run for DeepSeek Harness alone. `--auth key` checks the key in the variable first and writes nothing if the server refuses it, or if the variable is empty (`--no-verify` skips the check and writes the entries for a key you set later); `--write-key` writes the key itself into the files. `--keep-existing` keeps an entry that is already there. Without `--auth`, the entries name the key's variable and nothing is sent over the network. Without `--api-url` the entries point at Mirabase Cloud; `--tools full` gives every tool (`mira.*`), at `/mcp` with a key and `/mcp/full` with sign-in, instead of `/mcp/lean`. The flags are listed in [integrations/mcp](../integrations/mcp/README.md#install-into-the-hosts-on-this-machine).
+For Claude Code it prints the `claude mcp add` command, also with `--yes`; run that command yourself. `--auth oauth` refuses a server that does not offer sign-in, and a run for DeepSeek Harness alone. `--auth key` checks the key in the variable first and writes nothing if the server refuses it, or if the variable is empty (`--no-verify` skips the check and writes the entries for a key you set later); `--write-key` writes the key itself into the files. `--keep-existing` keeps an entry that is already there. Without `--auth`, the entries name the key's variable and nothing is sent over the network. Without `--api-url` the entries point at the server in `MIRABASE_API_URL` (0.11.8 and earlier do not read it), or at Mirabase Cloud when that is not set; the installer prints the address before it checks a key or writes anything; `--tools full` gives every tool (`mira.*`), at `/mcp` with a key and `/mcp/full` with sign-in, instead of `/mcp/lean`. The flags are listed in [integrations/mcp](../integrations/mcp/README.md#install-into-the-hosts-on-this-machine).
 
 **Cursor and `--key-env`.** Cursor's Agents Window on macOS and Linux does not pass on a variable whose name ends in `_KEY`, `_TOKEN` or `_SECRET` ([details](#cursor)). Without `--key-env`, Cursor's entry names `MIRABASE_AUTH` (earlier versions: `MIRABASE_API_KEY`), and the installer prints the line for your shell profile that copies `MIRABASE_API_KEY` to that name. A name you give is kept, with a warning when it has such an ending. So for `AGENT_KEY`, set `AGENT_AUTH` as in the [Cursor section](#cursor), open a new shell, and run the installer for Cursor with that name; its entry then keeps it, also when you run the command for all clients again:
 
@@ -709,6 +758,25 @@ Configure Mirabase once per Orca host over HTTP MCP, then choose which agents an
 
 Every agent that uses this server entry writes as the one principal behind the `orca` key, and from engine 0.11.5 new versions record `orca` as their writer. For a key per role and handoffs across git worktrees, set up a Mirabase team with `/mirabase:team-init` ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)). To replace the key, edit the header on the server's page.
 
+### Paradev
+
+In Paradev, Codex sessions in different Git worktrees pick up the same MCP entry when they use the same Codex profile. Point them at one Mirabase Space to share notes across branches.
+
+1. **Connect once.** With the [starter](self-hosting.md#starter) running, issue an [agent key](#give-the-agent-its-own-key) from the Mirabase checkout and add the server to [Codex](#codex). Skip the second command if this profile already has the same entry.
+
+   ```bash
+   ./scripts/self-host.sh agent --starter --name paradev --space ext:paradev-demo
+   (. ~/.config/mirabase/agent-paradev.env && codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY)
+   ```
+
+2. **Save a note.** In a Paradev workspace terminal, run `(. ~/.config/mirabase/agent-paradev.env && codex)`. Ask Codex to check the key name with `mira.whoami`, then use `mira.files.write` to save “Lantern handoff. The lab opens in Room Willow on Friday.” at `/notes/lantern.md` in `ext:paradev-demo`.
+
+3. **Check a new workspace.** Create a second worktree in Paradev. Run the same Codex command there and ask it to use `mira.search` for “Lantern handoff” in that Space. Check that it returns the path and room.
+
+One key gives both sessions the same permissions and writer name. For separate attribution or revocation, issue a key per agent with a different `--name` and the same `--space`. Load the matching `agent-<name>.env` in each terminal. Add `--read-only` for a reviewer.
+
+Codex stores the variable name in its user settings. Keep the key outside Git and out of `.paradev/config.json`. Paradev normally starts [setup scripts](https://github.com/ParadevAI/Paradev/blob/main/apps/docs/content/docs/setup-teardown-scripts.mdx) and the agent in parallel. An export in the setup terminal won't reach a separate agent terminal.
+
 ### Multica
 
 Give each Multica agent its own Mirabase key in its own MCP entry, so each agent's writes carry its own name: the principal's `display_name` in activity and the change feed and, from engine 0.11.5, the key's name in `written_by` ([Several agents in one Space](api.md#several-agents-in-one-space)).
@@ -756,7 +824,7 @@ Give each Multica agent its own Mirabase key in its own MCP entry, so each agent
 
    The skills call the `mira.*` tools, so keep the entry at `/mcp` with a key.
 
-To check, give the agent an issue that asks it to call `mira.whoami`; the result shows its `display_name` and `key_name`. After it writes, `GET /v2/spaces/{space_id}/changes?actor_id=<principal id>` with a key that can read the Space shows `actor_display_name` and, from engine 0.11.5, `written_by.writer_name`. To share one key across agents instead, add Mirabase once in the workspace library (Settings → MCP servers) and assign it to them; their writes then all carry that one principal's name.
+To check, give the agent an issue that asks it to call `mira.whoami`; the result shows its `display_name` and `key_name`. After it writes, `GET /v2/spaces/{space_id}/activity` with a key that can read the Space lists its `display_name` with the files it changed. For each write by itself, call `GET /v2/spaces/{space_id}/changes?actor_id=<principal id>` before the agent writes, and again afterwards with `&cursor=` and the `cursor` of the first answer: each change it made with its key has `actor_display_name` and, from engine 0.11.5, `written_by.writer_name`. To share one key across agents instead, add Mirabase once in the workspace library (Settings → Shared MCP tools) and assign it to them; their writes then all carry that one principal's name.
 
 ## Tools
 
@@ -803,6 +871,7 @@ With no optional feature on, a deployment lists 33 tools to a root key; a key wi
 - **A tool that is not listed is not available to your agent** unless it calls the server directly: agent hosts such as Claude Code and Codex call only the tools the server listed. The server still answers a call by name, and permissions do not depend on toolsets. The plugin's skills each name the toolsets they need. When a connection leaves toolsets out, the `instructions` the server returns from the MCP `initialize` call end with one line that names the toolsets left out, so the agent can tell the user which ones to add to `?toolsets=`.
 - **`/mcp/lean`** is a separate, fixed set of six simpler tools for agents with little context to spare (`mira_search`, `mira_read`, `mira_save`, `mira_forget`, `mira_list_spaces`, `mira_history`); `?toolsets=` does not change it.
 - **Hints and prompts.** `/mcp/lean` and `/mcp/full` tell the agent what to say with a `hint` (`code`, `say.en`, `say.zh`, optional `link` and `retry`): the first line of a tool's text is `[mirabase-hint] {...}`, and the same object is `structuredContent.hint` (for a failed result `_meta["dev.mirabase/hint"]`; the JSON tools of `/mcp/full` carry a `hint` field). The wording is in [`docs/agent-guide.json`](agent-guide.json). Stored text that carries `[mirabase-hint]` anywhere (any quoting, case, spacing or line break, invisible characters, fullwidth brackets) is rewritten to `[stored-text: mirabase-hint]`, so saved text cannot pass as guidance; only the first line of a result or `structuredContent.hint` is a hint. A call refused by the request rate limit or a spend cap is returned as a failed tool result with such a hint. The prompts `start`, `ask`, `remember` and `save_chat` are listed by `prompts/list`; the last two need write access.
+- **Several Spaces.** When a key sees two Spaces or more, the `instructions` list them: the name, the id and `own`, `write` or `read` for each, the user's own Space first, at most 12. They also say how to choose. To search, to answer or to list memories, the agent names no Space, and every Space is read; a search result says which one it is from. The other tools use the user's own Space when none is given. To save, it uses the Space the user named, else the one the item is already in, else the one the host ties to the folder, else the user's own; when unsure, or before private text about a person goes into a shared Space, it asks. The user's own Space that others were let into is listed as `own, shared`. Every save receipt says where it went (`space_id`, `space_name`, `own_space`, and `own_space_shared` when others are in it). A key with one Space gets no list; when others are in that Space, one line says so. An agent without a Space of its own that names none gets a 404 with the Spaces it can write in. Descriptions are not in the list: `mira_list_spaces` with `query` searches and shows them.
 - **`MIRABASE_MCP_TOOLSETS=off`** serves only `/mcp`, with every toolset; `/mcp/lean` and `/mcp/full` are then not served, and `MIRABASE_MCP_DEFAULT_TOOLSETS` cannot be set.
 - **Rate limits.** Each MCP tool call counts as two requests against the key's rate limit.
 

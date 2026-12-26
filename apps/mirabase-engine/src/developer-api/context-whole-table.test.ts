@@ -96,8 +96,15 @@ test("a question that looks up one value still gets only the rows that matched",
   expect(items.length).toBeGreaterThan(0)
   expect(computedOf(items)).toHaveLength(0)
   for (const item of items) expect(dataRows(item.text)).toBeLessThanOrEqual(3)
-  // Not an aggregate question: the narrowed rows keep the original form verbatim, with no note in front.
-  for (const item of items) expect(item.text.startsWith("| 行 |")).toBe(true)
+  // Not an aggregate question: the row with the asked date keeps the original form verbatim, with no note in front. A
+  // part of the table without that date matches by the region only, in every row, and says so.
+  const [dated, others] = [items.filter((item) => item.text.includes("2026-10-05")), items.filter((item) => !item.text.includes("2026-10-05"))]
+  expect(dated.length).toBeGreaterThan(0)
+  for (const item of dated) {
+    expect(item.text.startsWith("| 行 |")).toBe(true)
+    expect(dataRows(item.text)).toBe(1)
+  }
+  for (const item of others) expect(item.text).toMatch(/^Showing 3 of \d+ rows that match the question equally well in this part of the table\.\n\| 行 \|/u)
 })
 
 test("a table too large for the share is still narrowed, even for a total", async () => {

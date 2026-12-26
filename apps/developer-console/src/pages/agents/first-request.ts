@@ -44,11 +44,9 @@ const REAL: Timers = { set: (run, ms) => setTimeout(run, ms), clear: (handle) =>
  * refuses, `STOP_AFTER_MS` went by, or it is stopped. The time a tab is hidden does not count: nothing is asked then,
  * and the person comes back to a wait that still goes on.
  */
-export function watchFirstRequest({ look, onState, onPace, hidden = () => false, now = Date.now, intervalMs = POLL_INTERVAL_MS, timers = REAL }: {
+export function watchFirstRequest({ look, onState, hidden = () => false, now = Date.now, intervalMs = POLL_INTERVAL_MS, timers = REAL }: {
   readonly look: () => Promise<Seen>
   readonly onState: (state: WaitState) => void
-  /** The time to the next look, each time it changes. */
-  readonly onPace?: (ms: number) => void
   readonly hidden?: () => boolean
   readonly now?: () => number
   readonly intervalMs?: number
@@ -60,7 +58,6 @@ export function watchFirstRequest({ look, onState, onPace, hidden = () => false,
   let nothingAt = now()
   let waited = 0
   let pace = intervalMs
-  onPace?.(pace)
   const again = () => {
     if (stopped) return
     if (waited >= STOP_AFTER_MS) {
@@ -68,8 +65,7 @@ export function watchFirstRequest({ look, onState, onPace, hidden = () => false,
       onState({ state: "paused" })
       return
     }
-    const next = waited >= SLOW_AFTER_MS ? Math.max(intervalMs, SLOW_INTERVAL_MS) : intervalMs
-    if (next !== pace) { pace = next; onPace?.(pace) }
+    pace = waited >= SLOW_AFTER_MS ? Math.max(intervalMs, SLOW_INTERVAL_MS) : intervalMs
     handle = timers.set(tick, pace)
   }
   function tick(): void {

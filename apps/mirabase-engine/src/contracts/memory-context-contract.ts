@@ -21,6 +21,8 @@ export const MemoryContextSectionSchema = z.object({
     entry_id: Id.optional(), version_id: Id.optional(), space_id: Id.optional(),
     recorded_at: z.iso.datetime({ offset: true }),
     valid_from: z.iso.datetime({ offset: true }),
+    // On team (`project`) memory: the display name of who wrote it, or the principal id without one.
+    author: z.string().optional(),
   }).strict(),
 }).strict()
 export const MemoryContextResponseSchema = z.object({

@@ -1,5 +1,5 @@
 /** Why items are missing: one row per source with the server's own numbers and why it stopped, then the rules that fired. */
-import { useI18n, useStrings } from "../../i18n.ts"
+import { joinParts, useI18n, useStrings } from "../../i18n.ts"
 import { ruleLabel, sourceLabel, whyLabel } from "../../layers/context-words.ts"
 import { useLayerText } from "../../layers/strings.ts"
 import { num, scoreText } from "./format.ts"
@@ -7,9 +7,9 @@ import { CONTEXT_STRINGS } from "./strings.ts"
 
 export type SourceRow = { readonly source: string; readonly used?: number; readonly picked?: number; readonly omitted?: number; readonly why?: string }
 
-/** `3 did not fit · best score 0.61`; without a score, only the count. */
+/** `3 did not fit, best score 0.61`; without a score, only the count. */
 export function missingText(s: ReturnType<typeof useStrings<keyof (typeof CONTEXT_STRINGS)["en"]>>, count: number, best: number | null | undefined, language: Parameters<typeof num>[1]): string {
-  return [s("missing.count", { n: count }), ...(best === null || best === undefined ? [] : [s("missing.best", { s: scoreText(best, language) })])].join(" · ")
+  return joinParts([s("missing.count", { n: count }), best === null || best === undefined ? undefined : s("missing.best", { s: scoreText(best, language) })], language)
 }
 
 export function SourceTable({ sources, rules }: { readonly sources: readonly SourceRow[]; readonly rules: readonly string[] }) {

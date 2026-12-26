@@ -113,7 +113,7 @@ updates:
       prefix: ci
     labels: ["type/chore"]
 
-  # The Python integrations and the two Python examples use one uv project and lockfile each.
+  # The Python integrations and the Python examples use one uv project and lockfile each.
   - package-ecosystem: uv
     directories:
       - /integrations/dify
@@ -125,6 +125,7 @@ updates:
       - /integrations/python/llamaindex
       - /integrations/python/openai-agents
       - /examples/core-loop
+      - /examples/langgraph-to-openai-agents
       - /examples/research-assistant
     schedule:
       interval: weekly

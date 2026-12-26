@@ -26,20 +26,24 @@ project's `.env`, and pass the same `-p <name>` to every `docker compose` comman
 | `quickstart.mjs` | Write, conditional edit, revert and search with the TypeScript SDK (`npm install --prefix examples --no-save --no-package-lock @mirabase/sdk`, then `node examples/quickstart.mjs`; without that package it uses the SDK built from this checkout) |
 | `quickstart.py` | The same with the Python SDK (`python3 -m venv .venv && . .venv/bin/activate && pip install mirabase && python3 examples/quickstart.py`; Debian, Ubuntu and Homebrew Python refuse `pip install` outside a virtual environment, PEP 668) |
 | `context-pool.mjs` | One request over two Spaces returns three facts, each with the version it came from, in 500 tokens. It needs the SDK and an engine built from this checkout ([steps](../docs/context-pool.md)) |
+| [context-tests](context-tests/) | Check facts, file versions and token budgets on the starter with promptfoo, using ten questions and no model key ([setup](context-tests/README.md), then `pnpm -C examples/context-tests start`) |
 | `mcp.json` | An MCP client configuration for the starter (`http://127.0.0.1:4010`; use `4379` for the source stack). It reads the agent's own key from `AGENT_KEY`, never the root key: `./scripts/self-host.sh agent --starter` issues one ([MCP](../docs/mcp.md#give-the-agent-its-own-key)) |
 
 ## Offline examples
 
-These need no engine, key or network call:
+These need no engine or key. `langgraph-to-openai-agents` downloads its packages on the first run, and the
+`subagent-handoff` demo starts Claude Code and Codex on your machine with a script as the model.
 
 | Example | Stack | Shows | One command |
 | --- | --- | --- | --- |
 | [session-handoff](session-handoff/) | Python 3.11+ | Check an agent’s decision, citation and edit against recorded reads after a handoff | `python3 examples/session-handoff/scorer.py` |
 | [timneh-preview](timneh-preview/) | Node | One Timneh note sentence as a first `mira.files.write`: cancel builds no request, and a changed or inactive entry is skipped | `node examples/timneh-preview/preview.mjs` |
+| [subagent-handoff](subagent-handoff/) | Node, hooks of Claude Code and Codex | Claude Code and Codex subagents hand off reports through one Space: hooks save each report as a versioned file and pass the newest reports to the next subagent | `npm --prefix examples/subagent-handoff run demo` |
+| [langgraph-to-openai-agents](langgraph-to-openai-agents/) | Python, LangGraph, OpenAI Agents SDK | A LangGraph agent and an OpenAI Agents SDK agent hand off versioned files; a plan goes back when the research it was based on changes | `uv run --project examples/langgraph-to-openai-agents examples/langgraph-to-openai-agents/run.py` |
 
 ## Projects
 
-Small projects you can run in a few minutes, each with a README, a `.env.example` and one command. The framework
+Small projects you can run in a few minutes, each with a README and one command. The framework
 integrations they use are in [integrations/](../integrations/README.md).
 
 | Example | Stack | Shows | One command |
@@ -49,6 +53,7 @@ integrations they use are in [integrations/](../integrations/README.md).
 | [branch-review](branch-review/) | Node, Vercel AI SDK | An agent works on a branch; review the diff; merge | `pnpm start` |
 | [propose-and-approve](propose-and-approve/) | TypeScript SDK | Review one agent edit, reject another and handle a stale proposal | `pnpm start` |
 | [per-user-memory](per-user-memory/) | Node, Vercel AI SDK | A Space per end user (`ext:` ids), memory middleware | `pnpm start` |
+| [migrate-from-mem0](migrate-from-mem0/) | Bash, Node, curl, jq | Import a Mem0 export, recall per user and repeat the import | `bash examples/migrate-from-mem0/run.sh` |
 | [research-assistant](research-assistant/) | Python, LlamaIndex | Cited answers, a versioned report file | `uv run --env-file .env research.py` |
 | [mcp-setup](mcp-setup/) | MCP | Claude Code, Cursor, VS Code, Claude Desktop configs; prompt pack | `pnpm start` |
 | [coding-agent-memory](coding-agent-memory/) | Node, TypeScript SDK | Project memory for a coding agent: decision records as versioned files, pinned preferences, a cited "why did we choose X?" | `pnpm start` |
@@ -56,7 +61,8 @@ integrations they use are in [integrations/](../integrations/README.md).
 | [battle-training-mcp](battle-training-mcp/) | Node, MCP (Streamable HTTP) | An agent reads a remote MCP server and keeps what it learned as a versioned file in its Space | `pnpm test` |
 | [open-multi-agent](open-multi-agent/) | Node, `@open-multi-agent/core`, TypeScript SDK | A `MemoryStore` in one file to copy: agents in two processes share memory, and a reviewer in a third approves an action | `pnpm start` |
 
-From the repository root, once, in this order:
+For `migrate-from-mem0`, run its command from the repository root after [Before you start](#before-you-start).
+For the other projects, run these setup steps once from the repository root:
 
 ```sh
 pnpm install                                      # 1. the core workspace (needed to pack the SDK)

@@ -10,6 +10,7 @@ import type { Db } from "@mirabase/database"
 import { L0Store } from "../entries/l0.js"
 import { hashParts } from "./lineage-hash.js"
 import { backfillLegacyLineage } from "./lineage-backfill.js"
+import type { LineageDb } from "./lineage-types.js"
 
 let engine: Engine | undefined
 let root: string | undefined
@@ -123,4 +124,81 @@ test("the backfill covers all tenants and keeps a cursor per tenant", async () =
     { version_id: "ver_00000001", count: 6 },
     { version_id: "ver_ffff0001", count: 6 },
   ])
+}, 30000)
+
+test("a version costs the same number of rows and statements however many were done before", async () => {
+  root = mkdtempSync(join(tmpdir(), "mirabase-lineage-cost-"))
+  engine = await createEngine({ dataDir: join(root, "db"), l0Dir: join(root, "l0"), env: {} })
+  for (const suffix of ["a", "b", "c", "d", "e"]) await seedVersion(`version-${suffix}`, suffix)
+  const base = engine.db
+  let rows = 0
+  let statements = 0
+  const counted = (db: LineageDb): LineageDb["query"] => async (sql, params) => {
+    const result = await db.query<never>(sql, params)
+    statements += 1
+    // The page of versions still to check gets shorter with every call; it is not what this test measures.
+    if (!sql.includes("WITH page AS")) rows += result.rows.length
+    return result
+  }
+  const db: Db = { ...base, query: counted(base), transaction: (work) => base.transaction((tx) => work({ ...tx, query: counted(tx) })) }
+
+  const costs: { readonly rows: number; readonly statements: number }[] = []
+  for (let call = 0; call < 4; call += 1) {
+    rows = 0
+    statements = 0
+    expect(await backfillLegacyLineage({ ...engine, db }, { maxVersions: 1 })).toMatchObject({ processed: 1, completed: false })
+    costs.push({ rows, statements })
+  }
+
+  // The first call finds no checkpoint row, the later ones one row each time they load it.
+  expect(costs.slice(2)).toEqual([costs[1], costs[1]])
+}, 30000)
+
+test("a direct upload that parse has not verified yet is left alone", async () => {
+  // Its capture artifact is missing on purpose. Recording one here would store a placeholder where parse expects the
+  // hash of the original.
+  root = mkdtempSync(join(tmpdir(), "mirabase-lineage-upload-"))
+  engine = await createEngine({ dataDir: join(root, "db"), l0Dir: join(root, "l0"), env: {} })
+  await admin().query(
+    `INSERT INTO entries (id, tenant, source_type, input_hash, write_intent)
+     VALUES ('entry-upload', 'tenant_local', 'upload', $1, 'publish')`,
+    [hashParts(["entry-upload"])],
+  )
+  await admin().query("INSERT INTO versions (id, entry_id, status, capture_id) VALUES ('version-upload', 'entry-upload', 'accepted', 'capture-upload')")
+  await admin().query("INSERT INTO captures (id, version_id, kind, object_ref) VALUES ('capture-upload', 'version-upload', 'file', 'objects/upload')")
+
+  expect(await backfillLegacyLineage(engine)).toMatchObject({ processed: 0, completed: true })
+  expect((await admin().query("SELECT id FROM artifacts")).rows).toEqual([])
+}, 30000)
+
+test("continues a checkpoint saved before versions with complete lineage were passed over", async () => {
+  root = mkdtempSync(join(tmpdir(), "mirabase-lineage-continue-"))
+  engine = await createEngine({ dataDir: join(root, "db"), l0Dir: join(root, "l0"), env: {} })
+  await seedVersion("version-a", "a")
+  await seedVersion("version-b", "b")
+  await admin().query(
+    `INSERT INTO backfill_checkpoints (name, cursor_version_id, processed_count, state_hash, completed)
+     VALUES ('legacy-lineage-v1#tenant_local', 'version-a', 1, $1, FALSE)`,
+    [hashParts(["saved by 0.11"])],
+  )
+
+  expect(await backfillLegacyLineage(engine)).toMatchObject({ processed: 1, totalProcessed: 2, completed: true })
+  expect((await admin().query("SELECT DISTINCT version_id FROM artifacts")).rows).toEqual([{ version_id: "version-b" }])
+}, 30000)
+
+test("two workers that start together backfill each version once", async () => {
+  root = mkdtempSync(join(tmpdir(), "mirabase-lineage-workers-"))
+  const config = { dataDir: join(root, "db"), l0Dir: join(root, "l0"), env: {} }
+  engine = await createEngine(config)
+  const suffixes = ["a", "b", "c", "d", "e", "f"]
+  for (const suffix of suffixes) await seedVersion(`version-${suffix}`, suffix)
+  const other = await createEngine(config)
+  try {
+    const results = await Promise.all([backfillLegacyLineage(engine), backfillLegacyLineage(other)])
+    expect(results.reduce((sum, result) => sum + result.processed, 0)).toBe(suffixes.length)
+    expect(await backfillLegacyLineage(engine)).toMatchObject({ processed: 0, totalProcessed: suffixes.length, completed: true })
+    expect((await admin().query("SELECT version_id FROM processing_runs WHERE status = 'succeeded'")).rows).toHaveLength(suffixes.length)
+  } finally {
+    await other.db.close()
+  }
 }, 30000)

@@ -1,10 +1,12 @@
-<p align="center"><img src="../assets/brand/mirabase-banner-dark.webp" alt="Mirabase" width="600"></p>
+<p align="center"><a href="https://github.com/mirabase/mirabase/blob/main/docs/assets/films/mirabase.mp4"><img src="../assets/films/mirabase.gif" alt="Mirabase: Better context, smarter AI. Many agents. One memory." width="820"></a></p>
 
 **Mirabase 是面向 AI Agent 的开源上下文系统，提供让 Agent 获得更好 Context 所需的一切。** Context Compiler 从版本化文件、知识库和长期记忆中，为每个任务编译一份带引用、符合 token 预算的上下文包，并在整个 Agent 网络中保持一致。Claude Code、Codex、Cursor 和其他 MCP 客户端共享同一个 Space，应用通过 REST API 或 TypeScript、Python、Go SDK 接入，各自按自己的权限读写资料。Mirabase 采用 Apache-2.0 许可证：可以自托管，也可以使用运行同一套引擎和 API 的 [Mirabase Cloud](https://mirabase.io/zh)。
 
-Claude Code 在 `launch.md` 里把发布日从周五改到周一。等 Mirabase 完成索引后，在 Codex 的新会话里问“什么时候发布？”即使看不到之前的对话，Codex 也能回答“**周一**”，并引用修改后的文件版本。[用 Docker Compose 试一次交接](../mcp.md#pick-up-the-starter-demo)。
+- **适合谁：** 使用 Claude Code、Codex、Cursor 等编程 Agent 并希望跨会话共享项目文件和记忆的人，以及开发 Agent 或对话产品、需要通过一套 API 使用文件、搜索和记忆的开发者。
+- **它替代什么：** 团队原本需要分别搭建并保持同步的文件存储、向量检索索引和记忆存储，以及各 Agent 自己的笔记。
+- **开始使用：** 运行 `npx @mirabase/mcp install`，将 Claude Code、Cursor 等 MCP 客户端连接到 Mirabase Cloud（需要 Node.js 22+ 和 Mirabase Cloud 账号）。如果安装器里列出了 Codex，不要选它，改为运行 `codex mcp add mirabase --url https://api.mirabase.io/mcp`。本地用 Docker 运行，见[在单个容器中运行](#在单个容器中运行)。
 
-<p align="center"><a href="https://mirabase.io"><img src="https://mirabase.io/media/christmas-2026.gif" alt="Mirabase 祝你圣诞快乐" width="360"></a></p>
+Claude Code 在 `launch.md` 里把发布日从周五改到周一。等 Mirabase 完成索引后，在 Codex 的新会话里问“什么时候发布？”即使看不到之前的对话，Codex 也能回答“**周一**”，并引用修改后的文件版本。[用 Docker Compose 试一次交接](../mcp.md#pick-up-the-starter-demo)。
 
 **输入 token 减少 82%，准确率达到全量上下文的 96%。** 在 Claude Haiku 作答的 1,540 道非对抗 [LoCoMo](#基准评测) 题目上，Mirabase 上下文包每题平均输入 token 减少 82%（5,510 对 31,299），准确率达到全量上下文的 96%（82.92% 对 86.10%）。在留出的合成项目问题集上，Mirabase 上下文包共用 8,829 个 token 答对全部 22 题，前 20 段落检索用 18,856 个 token 答对 18 题。在 EverOS 评测框架的 1,540 道 LoCoMo 题目上，各系统使用同一回答模型（gpt-4.1-mini），Mirabase 得分 82.21%，领先 EverMemOS 论文（arXiv 2601.02163，表 1）报告的 MemOS（80.76%）和 Mem0（64.20%）。
 
@@ -115,7 +117,7 @@ Claude Code 在 `launch.md` 里把发布日从周五改到周一。等 Mirabase 
 
 ## Mirabase 是什么？
 
-Mirabase 是面向 AI Agent 的开源上下文系统，采用 Apache-2.0 许可证：一个引擎在同一份数据上提供版本化文件系统、知识库和长期记忆，Context Compiler 为每个任务编译一份带引用、符合 token 预算的上下文包。可以自托管，也可以使用 [mirabase.io](https://mirabase.io/zh) 上的托管服务 Mirabase Cloud，两者运行同一套引擎和 API。[文档](https://mirabase.io/zh/developers) · [产品对比](https://mirabase.io/zh/compare) · [定价](https://mirabase.io/zh/pricing) · [常见问题](#常见问题)
+Mirabase 是面向 AI Agent 的开源上下文系统，采用 Apache-2.0 许可证：一个引擎在同一份数据上提供版本化文件系统、知识库和长期记忆，Context Compiler 为每个任务编译一份带引用、符合 token 预算的上下文包。可以自托管，也可以使用 [mirabase.io](https://mirabase.io/zh) 上的托管服务 Mirabase Cloud，两者运行同一套引擎和 API。[详情](https://mirabase.io/zh/what-is-mirabase) · [文档](https://mirabase.io/zh/developers) · [产品对比](https://mirabase.io/zh/compare) · [定价](https://mirabase.io/zh/pricing) · [常见问题](#常见问题)
 
 **文件改动后，多个 Agent 如何同步上下文？** 例如，团队把 `launch.md` 中的发布日期从周五改到周一。接手的 Agent 可以在当前版本中核对“周一”、查看版本差异，再通过 `POST /v2/retrieval/context` 在指定的 token 预算内获取带引用的上下文。接入语言模型后，Mirabase 在后台提取记忆，记录每条记忆对应的文件版本和原句，并在文件改动后更新受影响的记忆。
 
@@ -126,7 +128,23 @@ Mirabase 是面向 AI Agent 的开源上下文系统，采用 Apache-2.0 许可�
 - **长期记忆。** 每条从文件和对话中提取的记忆都引用来源版本和原句，并随文件改动而更新；被替换的事实保留在历史记录中。直接写入的记忆也可以附带来源。
 - **Context Compiler。** 一次调用即可在任务的 token 预算内返回带引用的段落和记忆：在 1,540 道 LoCoMo 题目上，输入 token 比全量上下文减少 82%，准确率达到全量上下文的 96%（[基准评测](#基准评测)）。
 
+**AI Agent 应该把文件存在哪里，其他 Agent 才能共用？** 按路径存放在同一个共享 Space 中。Claude Code、Codex、Cursor 以及其他 MCP 或 API 客户端都可以连接到同一个 Space，各自拥有独立的权限。
+
+**怎么撤销 Agent 对共享文件的改动？** 把文件回退到更早的版本。main 上的每次内容改动都会生成一个不可变版本，回退会把旧内容写成一个新版本，历史记录因此保留。为防止 Agent 覆盖较新的内容，写入时可以带上所基于的版本（REST 用 `If-Match`，MCP 用 `if_match`）；如果文件此后已有改动，写入会被拒绝并返回 `412 precondition_failed`。Space 所有者可以要求覆盖文件的 Agent 必须带上。
+
 **Mirabase 与其他记忆系统相比如何？** [mirabase.io/zh/compare](https://mirabase.io/zh/compare) 依据各厂商的公开文档核对七项文件与记忆能力，Mirabase 七项全部支持；其他系统的公开文档中，OpenViking 完整记载了四项，Hindsight 三项，Zep 两项，Letta 一项，Mem0 没有一项完整记载（[常见问题](#常见问题)）。
+
+**更多问题，每条在 mirabase.io 上都有对应页面：**
+
+- [开源的 AI Agent 记忆工具有哪些，它们之间有什么区别？](https://mirabase.io/zh/glossary/open-source-agent-memory)
+- [自托管的 AI Agent 记忆层应该提供哪些能力？](https://mirabase.io/glossary/self-hosted-agent-memory)（英文）
+- [什么是面向 AI Agent 的文件系统，Agent 的文件应该存在哪里？](https://mirabase.io/glossary/file-system-for-agents)（英文）
+- [为什么 Agent 的写入需要版本历史和回退？](https://mirabase.io/glossary/versioned-writes)（英文）
+- [如何让 Claude Code、Codex 和 Cursor 共享同一套记忆和文件？](https://mirabase.io/zh/glossary/share-memory-between-coding-agents)
+- [什么是 MCP 记忆服务器？](https://mirabase.io/zh/glossary/mcp-memory-server)
+- [怎么让 Claude Code 跨会话保留记忆？](https://mirabase.io/zh/integrations/claude-code)
+- [怎么让 Codex 跨会话保留记忆？](https://mirabase.io/zh/integrations/codex)
+- [怎么给 Cursor 加上长期记忆？](https://mirabase.io/zh/integrations/cursor)
 
 <img alt="短片：在“Memory and”和“for agents.”之间，蓝色的词依次换成 files、versions、branches、permissions、Spaces 和 knowledge，随后定格在 more。随后架构图在四个标题下逐层点亮：Files first（文件系统）、Indexed history（知识库）、Cited memory（长期记忆）和 Compiled to fit（Context Compiler）。一个箭头从编译器指回“Your agent or app”，表示编译器在 token 预算内为每个任务返回一份上下文包，每一项都带引用。结尾是“Optimal context for your agents.”和 mirabase.io。" src="../assets/films/00-layers-compiler.gif" width="820">
 
@@ -200,7 +218,7 @@ npx @mirabase/migrate mem0 memories.json --apply    # 导入到 MIRABASE_API_KEY
 在空目录中打开你的编码 Agent，粘贴以下提示词。能运行 shell 命令的 Agent 都可以：Claude Code、Codex、Cursor、Gemini CLI 等。
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 进入 mirabase 目录，按照 AGENTS.md 中 “If you were asked to set Mirabase up for someone”
 一节的前两步检查前置条件，用 Docker Compose 启动入门环境并运行演示。记下编辑后的版本 ID。
 跳过导出根密钥的步骤。请问我使用哪个 MCP 客户端，以及想接手演示还是开始自己的项目。
@@ -366,7 +384,7 @@ codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGEN
 也可以不用安装脚本，从克隆的仓库启动：克隆正式版本，启动引擎和数据库，将 API URL 和密钥加载到当前 shell，并运行演示程序：
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -495,12 +513,12 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](../sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](../sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.8` | [Go SDK](../sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.12.0` | [Go SDK](../sdks.md#go) |
 | CLI（macOS、Linux） | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli` | [CLI](../sdks.md#cli) |
 
 在 Debian、Ubuntu 或 Homebrew 的 Python 上，请在虚拟环境中安装 SDK（PEP 668）：`python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`。
 
-`main` 上的文档可能包含尚未发布的功能，[更新日志](../../CHANGELOG.md)的 “Unreleased” 部分列出了这些功能。要查看已安装版本的文档，请打开对应的标签，例如 [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8)。
+`main` 上的文档可能包含尚未发布的功能，[更新日志](../../CHANGELOG.md)的 “Unreleased” 部分列出了这些功能。要查看已安装版本的文档，请打开对应的标签，例如 [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0)。
 
 客户端从 `MIRABASE_API_URL` 和 `MIRABASE_API_KEY` 读取地址和密钥，[快速开始](#快速开始)中的 `eval` 命令会为入门环境加载这两个变量。未设置 `MIRABASE_API_URL` 时，客户端连接 Mirabase Cloud，此时需要 Mirabase Cloud 密钥。
 
@@ -784,7 +802,7 @@ Mirabase 在保存记忆的同时保存来源：一个 Apache-2.0 引擎包含�
 | Letta | 1 / 7 | [Mirabase 与 Letta](https://mirabase.io/zh/compare/letta) |
 | Mem0 | 0 / 7 | [Mirabase 与 Mem0](https://mirabase.io/zh/compare/mem0) |
 
-各开源系统的许可证和存储内容见 [docs/comparison.md](../comparison.md)（英文）。
+各开源系统的许可证和存储内容见[开源 Agent 记忆和上下文系统对比](../zh-CN/comparison.md)。
 
 ### 能把 Mem0、Zep、Letta、Hindsight 或其他记忆系统中的数据迁移过来吗？
 
@@ -792,7 +810,7 @@ Mirabase 在保存记忆的同时保存来源：一个 Apache-2.0 引擎包含�
 
 ### Mirabase 的基准评测结果如何？
 
-在 Claude Haiku 作答的 1,540 道非对抗 [LoCoMo](#基准评测) 题目上，Mirabase 上下文包每题平均输入 token 减少 82%（5,510 对 31,299），准确率达到全量上下文的 96%（82.92% 对 86.10%）。在留出的合成项目问题集上，Mirabase 上下文包共用 8,829 个 token 答对全部 22 题，前 20 段落检索用 18,856 个 token 答对 18 题。在 EverOS 评测框架的 1,540 道 LoCoMo 题目上，各系统使用同一回答模型（gpt-4.1-mini），Mirabase 得分 82.21%，领先 EverMemOS 论文（arXiv 2601.02163，表 1）报告的 MemOS（80.76%）和 Mem0（64.20%）。设置与方法见[基准评测](#基准评测)。
+在 1,540 道 LoCoMo 问题上，Mirabase 上下文包比全量上下文少用 82% 的输入 token。配置、方法和全部结果见[基准评测](#基准评测)。
 
 ### Mirabase 如何收费？
 
@@ -809,6 +827,10 @@ Mirabase 是开源引擎；Mirabase Cloud 是 [mirabase.io](https://mirabase.io/
 ### 哪些 Agent 和框架可以使用 Mirabase？
 
 任何 MCP 客户端和 HTTP 客户端都可以。`npx @mirabase/mcp install` 为 Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop 和 DeepSeek Harness 写入配置；另有 TypeScript、Python 和 Go SDK，以及 LangChain、LangGraph、LlamaIndex、CrewAI、Google ADK、Mastra、OpenAI Agents SDK 和 Vercel AI SDK 的集成（[集成](#集成)）。 · [配合你的工具使用](#which-tools-does-mirabase-work-with)
+
+### 选用 Mirabase 之前需要了解什么？
+
+自托管引擎没有存储和每月写入配额，除非你自己设置，但备份、升级和语言模型由你负责；Mirabase Cloud 代你完成这些工作，其免费版设有配额，用完时停止需要该配额的操作，不会转为收费。文件可以通过导出和导入迁移，超过 16 MiB 的文件使用 CLI；记忆和版本历史目前不能迁移。1.0 之前，次版本可能包含不兼容的变更，修订版本也可能需要停止引擎来迁移数据库，两者都列在[更新日志](../../CHANGELOG.md)中。限制、费用和内容去向等细节见[选用之前](../zh-CN/faq.md#before-you-choose)。
 
 更多解答：[docs/zh-CN/faq.md](../zh-CN/faq.md) · [mirabase.io/zh/faq](https://mirabase.io/zh/faq)。
 
@@ -827,7 +849,7 @@ Mirabase 是开源引擎；Mirabase Cloud 是 [mirabase.io](https://mirabase.io/
 用于生产环境时，请使用单机服务栈：引擎及其数据库、向量索引和对象存储，由一个脚本完成配置。请先释放 4010 端口。单容器用 `docker stop -t 90 mirabase`，Compose 入门环境用 `docker compose -f compose.quickstart.yml down`。两种方式都会保留数据卷。从克隆的仓库开始；如果已经有 `mirabase` 目录，在该目录中从第二行开始执行：
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"
@@ -899,11 +921,12 @@ Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式�
 
 | 类别 | 包含内容 |
 |---|---|
-| Agent 客户端 | `/mcp` 处的 MCP 服务，面向 Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop 和 DeepSeek Harness（自 0.11.5 起） 的配置与安装器（[integrations/mcp](../../integrations/mcp/)），以及包含 skills 和 hooks 的 Agent 插件（[mirabase/skills](https://github.com/mirabase/skills)） |
+| Agent 客户端 | `/mcp` 处的 MCP 服务，面向 Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop 和 DeepSeek Harness（自 0.11.5 起） 的配置与安装器（[integrations/mcp](../../integrations/mcp/README.md)），以及包含 skills 和 hooks 的 Agent 插件（[mirabase/skills](https://github.com/mirabase/skills)） |
 | SDK | TypeScript（`@mirabase/sdk`）、Python（`mirabase`）、Go，以及用于挂载和同步 Space 的 Go CLI（[docs/sdks.md](../sdks.md#cli)） |
 | TypeScript 框架 | Vercel AI SDK、LangChain.js、LangGraph.js、OpenAI Agents SDK、Mastra |
 | Python 框架 | LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、CrewAI、Google ADK |
 | 示例 | 与文件对话、分支审阅、按用户隔离的记忆、研究助手、编码 Agent 记忆（[examples](../../examples/README.md)） |
+| Space 模板 | 一条命令得到装好内容的 Space、有自己密钥的 Agent 和第一个回答：编程 Agent 的项目记忆、来自 Obsidian 库的第二大脑、由人审批的 Agent 小组（[templates/spaces](../../templates/spaces/README.zh-CN.md)） |
 
 从本地源码构建 SDK 和 CLI 的步骤见 [docs/sdks.md](../sdks.md)，框架适配器见 [integrations/README.md](../../integrations/README.md)。
 

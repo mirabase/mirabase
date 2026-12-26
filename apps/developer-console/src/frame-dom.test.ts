@@ -246,6 +246,16 @@ test("counts: a list not read to its end is a lower bound; failed files set asid
   assert.equal(link(host, "/context")?.getAttribute("aria-label"), "Context")
 })
 
+test("counts: a member who may not write or confirm, or only reads the Space, gets none, as on Home", async () => {
+  store.bindStore("acc_2")
+  const plain = { ...api(), whoami: async () => ({ effective_capabilities: ["knowledge:read"] }) }
+  const host = await mount(1440, { api: plain, session: { ...SESSION, role: "member" } })
+  assert.equal(count(host, "/files"), null)
+  assert.equal(count(host, "/memory"), null)
+  await click(host.querySelector(".x-space-button"))
+  assert.equal(host.querySelector('[data-testid="space-switcher"] .x-need'), null)
+})
+
 test("the Space switcher: every Space with what needs a person there, a filter, and nothing where nothing does", async () => {
   const host = await mount(1440)
   const button = host.querySelector(".x-space-button") as unknown as HTMLButtonElement

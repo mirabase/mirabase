@@ -24,6 +24,8 @@ import { queryOf, recordName, rowCap, searchable, type RecordSection } from "./p
 import { createSearch, FACT_SPACES_MAX, searchBusy, sourceOf, unlistedFacts, type Found, type Section } from "./palette-search.ts"
 import { PALETTE_STRINGS } from "./palette.strings.ts"
 import { dropRecent, useStored, type RecentEntry } from "./store.ts"
+import { Also } from "../x/Also.tsx"
+import { drawnText } from "../drawn-text.ts"
 
 const NO_RECENT: readonly RecentEntry[] = []
 /** Continue lists this many records. */
@@ -142,7 +144,7 @@ export function PaletteResults({ api, space, features, query: text, all, listId,
   const fileRow = (entry: Entry, rowId = `file:${entry.id}`) => {
     const target = fileTarget(entry)
     const folder = entry.file === null ? "" : folderOf(entry.file.path)
-    const summary = entry.summary ?? ""
+    const summary = drawnText(entry.summary ?? "")
     const when = entry.file?.modified_at ?? entry.updated_at
     const icon: IconName = isTable(entry) ? "table" : "file"
     return (
@@ -151,7 +153,7 @@ export function PaletteResults({ api, space, features, query: text, all, listId,
         extra={<>{space_({ spaceId: entry.space_id })}<time dateTime={when} title={formatTimestamp(when, language)}>{ageText(when, language)}</time></>}
       >
         <Marked text={target.name} query={query} />
-        {(folder !== "" || summary !== "") && <span className="x-pal-meta"> <Marked text={folder} query={query} />{folder !== "" && summary !== "" ? ` · ${summary}` : summary}</span>}
+        {(folder !== "" || summary !== "") && <span className="x-pal-meta"> <Marked text={folder} query={query} />{folder !== "" && summary !== "" ? <Also>{summary}</Also> : summary}</span>}
       </PaletteRow>
     )
   }
@@ -163,7 +165,7 @@ export function PaletteResults({ api, space, features, query: text, all, listId,
         key={rowId} {...rowProps(rowId, open(memoryTarget(found)))} icon="memory"
         extra={<>{space_(found)}{found.item.status === "candidate" ? review : path !== undefined && <span title={shownPath(path)}>{fileName(path)}</span>}</>}
       >
-        <Marked text={found.item.text} query={query} />
+        <Marked text={drawnText(found.item.text)} query={query} />
       </PaletteRow>
     )
   }
@@ -232,13 +234,13 @@ export function PaletteResults({ api, space, features, query: text, all, listId,
           const rowId = `fact:${found.item.memory_id}`
           return (
             <PaletteRow key={rowId} {...rowProps(rowId, open(factTarget(found)))} icon="fact" extra={<>{space_(found)}{found.item.status === "candidate" && review}</>}>
-              <Marked text={found.item.text} query={query} />
+              <Marked text={drawnText(found.item.text)} query={query} />
             </PaletteRow>
           )
         })}
         {state.knowledge.status === "ask" && (
           <PaletteRow {...rowProps("facts:all", () => { search.askFacts() })} icon="search">
-            {s("pal.factsAll", { n: Math.min(spaceIds.length, FACT_SPACES_MAX) })}<span className="x-pal-meta"> {s("pal.factsAllMeta")}</span>
+            {s("pal.factsAll", { n: Math.min(spaceIds.length, FACT_SPACES_MAX) })}
           </PaletteRow>
         )}
       </>)}

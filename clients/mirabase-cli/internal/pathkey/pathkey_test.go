@@ -37,6 +37,20 @@ func TestKeyGolden(t *testing.T) {
 	}
 }
 
+func TestIsDotGit(t *testing.T) {
+	for _, n := range []string{".git", ".GIT", ".Git", "GIT~1", ".g\u200cit", ".\uff47it", ".git.", ".Git...", ".git ", ".git. .",
+		"git~1.", ".git::$INDEX_ALLOCATION", ".g\u202ait", ".git\u202e."} {
+		if !IsDotGit(n) {
+			t.Errorf("%q is a name of .git", n)
+		}
+	}
+	for _, n := range []string{"git", ".gitignore", ".github", ".git2", "git~2", "a.git", "git.", ".git.x", "a.git.", "a:.git", "...", ""} {
+		if IsDotGit(n) {
+			t.Errorf("%q is not a name of .git", n)
+		}
+	}
+}
+
 func TestValidate(t *testing.T) {
 	for _, bad := range []string{"", "a", "/a/", "//a", "/a/../b", "/./a", "/a\\b", "/a\nb", "/ a", "/a ", "/‮a", "/‍"} {
 		if Validate(bad) == nil {
@@ -74,6 +88,14 @@ func TestDisplay(t *testing.T) {
 	} {
 		if got := Display(in); got != want {
 			t.Errorf("Display(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	for in, want := range map[string]string{"": "''", "/a/b-1.md": "/a/b-1.md", "/my notes": "'/my notes'", "ext:o'neil": `'ext:o'\''neil'`, "$(x)": "'$(x)'"} {
+		if got := ShellQuote(in); got != want {
+			t.Errorf("%q: %s, want %s", in, got, want)
 		}
 	}
 }

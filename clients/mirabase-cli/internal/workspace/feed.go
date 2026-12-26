@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,8 +16,23 @@ import (
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
 
+// isReserved compares by key, as the server does: on a file system that ignores case, .MIRABASE is the same directory.
 func isReserved(p string) bool {
-	return p == "/.mirabase" || strings.HasPrefix(p, "/.mirabase/")
+	first, _, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
+	return pathkey.Key(first) == ".mirabase"
+}
+
+// acceptPath reports whether a path from the server may enter the tree, where it becomes a path on this machine: it has
+// to be absolute and clean, without "..", and .mirabase is the server's own.
+func acceptPath(p string) bool {
+	if isReserved(p) {
+		return false
+	}
+	if !strings.HasPrefix(p, "/") || p == "/" || path.Clean(p) != p {
+		logx.Printf("skipping an invalid path from the server: %s", pathkey.Display(p))
+		return false
+	}
+	return true
 }
 
 // feedLoop long-polls the branch's change feed and invalidates cached state.
@@ -90,7 +106,7 @@ func (w *Workspace) applyEvent(ev *api.Change) {
 		w.refreshWant.Store(true)
 		return
 	}
-	if isReserved(ev.Path) {
+	if !acceptPath(ev.Path) {
 		return
 	}
 	w.mu.Lock()
@@ -127,6 +143,9 @@ func (w *Workspace) applyEvent(ev *api.Change) {
 			w.noteForeignLocked(ev, pending)
 		}
 		w.mu.Unlock()
+	}
+	if isRules(ev.Path) && w.RulesUnread != nil {
+		w.RulesUnread() // Also when a save of the rules made here waits.
 	}
 	if !pending {
 		w.refreshPath(ev.Path)
@@ -197,6 +216,7 @@ func (w *Workspace) refreshPath(p string) {
 		return
 	}
 	switch {
+	case err == nil && !acceptPath(tn.Path):
 	case err == nil:
 		if n := w.lookupLocked(p); n == nil || !n.dirty {
 			if tn.Name == "" {
@@ -207,7 +227,7 @@ func (w *Workspace) refreshPath(p string) {
 			}
 			w.upsertLocked(tn)
 		}
-	case api.StatusOf(err) == http.StatusNotFound:
+	case api.StatusOf(err) == http.StatusNotFound && api.CodeOf(err) != "branch_not_found":
 		if n := w.lookupLocked(p); n != nil && !n.dirty && n != w.root {
 			w.removeLocked(n)
 		}

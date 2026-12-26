@@ -51,8 +51,18 @@ test("without options the result equals tableEvidenceProjections as used by /v1,
   expect(routed.aggregates.size).toBe(0)
   expect(routed.aggregateSkips).toEqual([])
   const snippet = plain.get("chk-a")?.snippet ?? ""
-  expect(snippet.startsWith("| 行 | date | region | sku | units |\n| --- |")).toBe(true)
+  // Every row is for 河内: three are shown, and the text says how many of the window's rows match as well.
+  expect(snippet).toMatch(/^Showing 3 of 39 rows that match the question equally well in this part of the table\.\n\| 行 \| date \| region \| sku \| units \|\n\| --- \|/u)
+  expect(snippet.split("\n")).toHaveLength(6)
   expect(snippet).not.toContain("Rows shown")
+})
+
+test("rows that match equally well are all shown, without a note when none is left out", async () => {
+  const { engine, hit } = world(2)
+  const projection = (await tableEvidenceProjections(engine, auth, QUESTION, [hit("a")])).get("chk-a")
+  expect(projection?.snippet).toMatch(/^\| 行 \|/u)
+  expect(projection?.snippet.split("\n")).toHaveLength(4)
+  expect(projection?.locator).toMatchObject({ row: 2, range: { start: "A2", end: "D3" } })
 })
 
 test("with aggregates requested, computes over the whole sheet, marks narrowed rows as a subset, and counts a sheet hit by several chunks once", async () => {

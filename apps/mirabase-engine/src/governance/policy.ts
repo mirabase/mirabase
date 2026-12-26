@@ -103,9 +103,15 @@ export async function assertPrincipalAuthority(
  *
  * Paths that check it (every path that writes a new version over an existing file on behalf of an agent): `PUT files`,
  * `PATCH files`, `files/batch` puts, `uploads/{id}/complete` (and its preflight), the MCP write and edit tools (they
- * forward to these routes), file and entry revert, and branch file writes. Not checked: delete (no content is lost: it
- * goes to the trash), an import with `on_conflict: overwrite` (the caller asked for overwrite explicitly, for the whole
- * archive) and a branch merge (the branch carries its own base and the merge its own conflict check).
+ * forward to these routes), file and entry revert, and branch file writes. Deleting a file is checked when its latest
+ * version is somebody else's: an agent may always delete what it wrote last. Not checked: an import with
+ * `on_conflict: overwrite` (the caller asked for overwrite explicitly, for the whole archive), a branch merge (the
+ * branch carries its own base and the merge its own conflict check) and a write to a branch by the principal that
+ * created it: nobody else's work is there unless they were told of the branch, and `mirabase sync` and `mirabase mount`
+ * write their own branch without a version.
+ *
+ * A Space created since 2026-12-24 has it on (`insertSpace`). On an older Space that never set it the write goes
+ * through, and the receipt names the version it replaced (`replaced`).
  */
 export function heldToIfMatch(auth: AuthContext): boolean {
   return auth.roles.includes(AGENT_ROLE) && !auth.roles.includes(TENANT_ADMIN_ROLE)
@@ -123,7 +129,7 @@ export async function spaceRequiresIfMatchForAgents(db: Queryable, tenant: strin
 export function preconditionRequired(): EngineError {
   return new EngineError(
     "precondition_required", 428,
-    "this Space requires agents to send If-Match when overwriting a file; read the file's etag (the version_id mira_read gives) and send it as If-Match (mira_save: if_match)",
+    "this Space requires agents to send If-Match when overwriting a file; read the file first and send the etag or version_id you get as If-Match (tools: if_match)",
     "If-Match",
   )
 }
@@ -139,4 +145,21 @@ export async function assertAgentIfMatch(db: Queryable, auth: AuthContext, input
 }): Promise<void> {
   if (!input.exists || input.ifMatch !== undefined || !heldToIfMatch(auth)) return
   if (await spaceRequiresIfMatchForAgents(db, auth.tenant_id, input.spaceId)) throw preconditionRequired()
+}
+
+/** The same rule for a delete, which an agent is held to only when somebody else wrote the latest version. */
+export async function assertAgentDeleteIfMatch(db: Queryable, auth: AuthContext, input: {
+  readonly spaceId: string
+  readonly latestVersionId: string | undefined
+  readonly ifMatch: string | undefined
+}): Promise<void> {
+  if (input.latestVersionId === undefined || input.ifMatch !== undefined || !heldToIfMatch(auth)) return
+  const own = await db.query("SELECT 1 FROM versions WHERE id = $1 AND principal_id = $2", [input.latestVersionId, auth.principal_id])
+  if (own.rows.length > 0) return
+  if (await spaceRequiresIfMatchForAgents(db, auth.tenant_id, input.spaceId)) {
+    throw new EngineError(
+      "precondition_required", 428,
+      "somebody else wrote the latest version of this file: read it, then send its etag as If-Match to delete it", "If-Match",
+    )
+  }
 }
