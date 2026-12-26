@@ -57,9 +57,11 @@ regardless of `max_characters`.
 
 ## What to expect
 
-- **The whole report is saved**, up to 100,000 characters, with the program, checkout, branch and commit. Values after
-  names such as `password=` or `API_KEY:`, passwords in URLs, private keys, JWTs and keys for common services are
-  masked. Other secrets are saved as they are. Anyone who can read the Space can read the reports.
+- **The whole report is saved**, up to 100,000 characters, with the program, checkout, branch and commit. The script
+  masks common patterns only: values of at least four characters directly after names like `password=` or `API_KEY:`
+  (without quotes, up to the first space), passwords in URLs, `Authorization` headers, private key blocks, JWTs, and keys with
+  known prefixes like `sk-`, `ghp_` or `AKIA`. Everything else is saved as written, for example
+  `the password is hunter22`, `pin=123456` or a password in a table. Anyone who can read the Space can read the reports.
 - **Subagents that finish at the same time** each write their own file. A resumed subagent writes a new version of its
   file. If it is resumed on a later day, the file moves to that day's folder.
 - **Reports are reference material.** They reach the next subagent in a marked block that says so. Give the key access

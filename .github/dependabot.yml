@@ -113,7 +113,7 @@ updates:
       prefix: ci
     labels: ["type/chore"]
 
-  # The Python integrations and the two Python examples use one uv project and lockfile each.
+  # The Python integrations and the Python examples use one uv project and lockfile each.
   - package-ecosystem: uv
     directories:
       - /integrations/dify

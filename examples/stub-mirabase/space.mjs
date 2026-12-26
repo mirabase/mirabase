@@ -9,7 +9,10 @@ export async function openSpace(name) {
   const api = async (method, route, body) => {
     const headers = { Authorization: `Bearer ${target.key}`, ...(body && { "Content-Type": "application/json" }) };
     const response = await fetch(`${target.url}${route}`, { method, body: body && JSON.stringify(body), headers });
-    if (!response.ok && response.status !== 404) throw new Error(`${method} ${route}: HTTP ${response.status} ${await response.text()}`);
+    if (!response.ok && response.status !== 404) {
+      const { error } = await response.json().catch(() => ({}));
+      throw new Error(`${method} ${route}: HTTP ${response.status} ${error?.message ?? ""}`.trim());
+    }
     return response;
   };
   const root = `/v2/spaces/${target.space}`;
@@ -31,5 +34,10 @@ export async function openSpace(name) {
     const { data } = await (await api("GET", `${root}/files/versions?${new URLSearchParams({ path })}`)).json();
     return data.length;
   };
-  return { ...target, stub, read, list, versions, engine: stub ? "stub" : target.url, close: async () => (stub ? stub.close() : api("DELETE", `/v2/spaces/${made.id}`)) };
+  /** Deletes the Space, or says why it stays: a principal's first Space is its default Space, which cannot be deleted. */
+  const close = async () => {
+    if (stub) return stub.close();
+    await api("DELETE", `/v2/spaces/${made.id}`).catch((error) => console.log(`\nThe Space "${external_id}" is still there: ${error.message}`));
+  };
+  return { ...target, stub, read, list, versions, engine: stub ? "stub" : target.url, close };
 }

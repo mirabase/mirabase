@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { openSpace } from "../../stub-mirabase/space.mjs";
 import { startStub } from "../../stub-mirabase/stub.mjs";
@@ -197,4 +198,21 @@ test("the check says whether the key can read and write the Space", async (t) =>
   checkouts.push(two);
   assert.match((await run(two)).err, /can read the Space "read-only" at .*, but not write to \/subagents, so no report is saved/);
   assert.match((await fire(two, "Claude Code", prompt("s1"))).warning, /but not write to \/subagents/);
+});
+
+test("a Space that cannot be deleted at the end is named, and the run still ends well", async (t) => {
+  const server = createServer((request, response) => {
+    const made = request.method === "POST";
+    const error = { code: "default_space_protected", message: "The default Space cannot be deleted" };
+    response.writeHead(made ? 201 : 409, { "Content-Type": "application/json" }).end(JSON.stringify(made ? { id: "col_first" } : { error }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const script = `import { openSpace } from ${JSON.stringify(new URL("../../stub-mirabase/space.mjs", import.meta.url).href)}; await (await openSpace("demo")).close();`;
+  const env = { ...process.env, MIRABASE_API_URL: `http://127.0.0.1:${server.address().port}`, MIRABASE_API_KEY: "k" };
+  const { code, out, err } = await new Promise((resolve) =>
+    execFile(process.execPath, ["--input-type=module", "-e", script], { env }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, out: stdout, err: stderr })),
+  );
+  assert.deepEqual([code, err], [0, ""]);
+  assert.match(out, /The Space "demo-[0-9a-f-]+" is still there: DELETE \/v2\/spaces\/col_first: HTTP 409 The default Space cannot be deleted/);
 });
