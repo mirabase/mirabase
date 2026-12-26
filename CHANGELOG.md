@@ -322,6 +322,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Fixed
 
+- Engine: `Memory evidence is busy` (PostgreSQL `55P03`) in `memory-store/deletion.ts` now sets `retryable: true` on its 409 `conflict` `EngineError`, matching its message telling callers to retry.
 - CLI: `mirabase sync` no longer overwrites or deletes local files that are not on the server. After a refused upload (a
   quota, a size limit, a missing permission), the next sync put the server's old text over the edited file and deleted
   a new one; now the file stays and is sent again. Of two names the server treats as one (`Plan.md` and `plan.md`), one

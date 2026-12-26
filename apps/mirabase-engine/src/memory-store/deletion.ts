@@ -68,6 +68,7 @@ export async function retireAccountMemoryForEntry(
         409,
         "Memory evidence is busy; retry after the current write completes",
         "memory_id",
+        true,
       )
     }
     throw error
