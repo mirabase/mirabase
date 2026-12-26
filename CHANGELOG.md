@@ -392,7 +392,8 @@ while both versions run is under "Before you upgrade". From 0.11.4 or older, the
 - `@mirabase/vercel-ai`: `examples/answer-with-citations.ts` answers with `generateText` and `streamText` through `mirabaseAnswerModel`, with no model key, and prints each cited path; without an answer model it says `answer_not_configured` and how to connect one.
 - Integrations: `mirabase-hermes`, a memory provider for Hermes Agent, in development and held back from releases. It
   recalls memories with their source before a turn, and saves each turn to an outbox on disk before sending it, so
-  closing Hermes or losing the connection does not lose it (#424).
+  closing Hermes or losing the connection does not lose it. In a cloned, copied or imported profile memory stays off,
+  and nothing is sent, until it is given a Space (#424).
 - `@mirabase/n8n-nodes-mirabase` (`integrations/js/n8n/`, private until #226 is complete): an n8n community node with the
   `Mirabase API` credential (tested on `GET /v2/whoami`) and the File (write, read, list, delete) and Retrieval
   (search, context pack, answer) resources. It has no run-time dependencies and builds to CommonJS for n8n. The rest of
