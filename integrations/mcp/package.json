@@ -1,7 +1,7 @@
 {
   "name": "@mirabase/mcp",
   "version": "0.11.8",
-  "description": "Connect Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop and DeepSeek Harness to the Mirabase MCP server: an installer, install links and config snippets",
+  "description": "Installer that connects Claude Code, Codex, Cursor, and other clients to the Mirabase MCP server. Mirabase is an open-source context system for AI agents with versioned files and long-term memory.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -33,6 +33,7 @@
     "mcp-server",
     "model-context-protocol",
     "agent-memory",
+    "long-term-memory",
     "ai-agents",
     "claude-code",
     "cursor",

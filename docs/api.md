@@ -1,6 +1,6 @@
-# REST API
+# Mirabase REST API
 
-How to authenticate `/v2` requests, handle errors and retry writes safely. The developer API lives under `/v2`. The OpenAPI 3.1 document is `schema/tsp-output/developer/openapi.public.yaml` (generated from the TypeSpec in `schema/developer/`); a running server also serves it at `GET /v2/openapi.yaml`, and a short guide for models at `GET /llms.txt`.
+The Mirabase REST API lets applications and AI agents store versioned files, search them, manage memories and get context for a task. This page covers how to authenticate `/v2` requests, handle errors, retry writes safely and stop agents from overwriting each other. The developer API lives under `/v2`. The OpenAPI 3.1 document is `schema/tsp-output/developer/openapi.public.yaml` (generated from the TypeSpec in `schema/developer/`); a running server also serves it at `GET /v2/openapi.yaml`, and a short guide for models at `GET /llms.txt`.
 
 ## Resources
 

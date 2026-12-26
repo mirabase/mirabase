@@ -1,4 +1,4 @@
-# Troubleshooting
+# Troubleshoot a self-hosted Mirabase
 
 Common errors and what to do about them.
 

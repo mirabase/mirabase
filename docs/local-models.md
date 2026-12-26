@@ -1,4 +1,4 @@
-# Use a local model
+# Use a local model for agent memory in Mirabase
 
 A local model is a language model served on your own hardware, by Ollama, LM Studio or any other OpenAI-compatible server (llama.cpp's `llama-server`, vLLM). A self-hosted engine uses it for answers, summaries and memories exactly as it uses a hosted provider: nothing else about the deployment changes, and no file leaves your machine for a model. This page covers connecting one, the settings that matter for it, and what goes wrong most often. [Models and what gets installed](models.md) lists every model role; [Configuration](configuration.md#models) has every setting.
 

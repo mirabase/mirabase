@@ -63,7 +63,7 @@ flowchart TB
 <!-- switch:self-hosted -->
 **自部署**
 
-1. 用安装脚本或容器镜像启动引擎，见 [自部署](self-hosting-overview.md#start)。
+1. 用安装脚本或容器镜像启动引擎，见 [用 Mirabase 自部署 Agent 记忆](self-hosting-overview.md#start)。
 2. 设置 `MIRABASE_API_URL`，并为每个 Agent 签发专用 Key，不使用根 Key。见 [让客户端连接你的服务器](self-hosting-overview.md#clients)。
 3. SDK、CLI 和 MCP 的用法不变。在本页的 curl 示例中，把 `https://api.mirabase.io` 换成你的地址；SDK 读取 `MIRABASE_API_URL`。
 

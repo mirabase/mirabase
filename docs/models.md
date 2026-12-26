@@ -1,4 +1,4 @@
-# Models and what gets installed
+# Which models a self-hosted Mirabase needs, and what gets installed
 
 This page answers three questions for a self-hosted Mirabase: what runs on your machine, which models the engine uses
 and for what, and what you need to set up yourself. [Configuration](configuration.md#models) has the setup command and

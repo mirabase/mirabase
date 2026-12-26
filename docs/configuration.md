@@ -1,4 +1,4 @@
-# Configuration
+# Configure a self-hosted Mirabase
 
 The settings most deployments change. The engine is configured with environment variables. [environment-variables.md](environment-variables.md) lists every variable with its default, generated from the source; `.env.example` has the same settings in `.env` form: the model settings first, the variables the Compose files read for themselves (images, memory limits, ports) last, and neither the Mirabase Cloud settings nor the ones this build ignores. This page covers the ones most deployments set.
 

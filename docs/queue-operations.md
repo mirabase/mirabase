@@ -1,4 +1,4 @@
-# Queue operations
+# The Mirabase job queue: inspect it and get stuck work moving
 
 Every write is processed by background jobs: parse, index, publish (the file is then searchable by meaning), then
 enrichment (summary, classification, relations, memory distillation). Jobs live in PostgreSQL and are claimed by

@@ -180,8 +180,8 @@ export function build(argv = process.argv.slice(2)) {
     name: "@mirabase/cli",
     ...common(args.version),
     description:
-      "The mirabase command line: sync or mount a versioned Mirabase Space as a folder, work on branches, save git repositories, open the console and connect coding agents",
-    keywords: ["mirabase", "cli", "ai-agents", "agent-memory", "agent", "memory", "knowledge", "files", "sync", "fuse"],
+      "Command line for Mirabase, an open-source context system for AI agents: sync or mount a Space of versioned files as a folder, work on branches, save git repositories, open the console and connect coding agents",
+    keywords: ["mirabase", "cli", "ai-agents", "agent-memory", "long-term-memory", "agent", "memory", "knowledge", "files", "sync", "fuse"],
     bin: { mirabase: "bin/mirabase.js" },
     files: ["bin/mirabase.js", "README.md", "LICENSE", "NOTICE"],
     engines: { node: ">=18" },

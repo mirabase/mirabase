@@ -5,8 +5,8 @@ build-backend = "hatchling.build"
 [project]
 name = "mirabase-llamaindex"
 version = "0.11.8"
-description = "Versioned files, cited search and long-term memory for LlamaIndex, from Mirabase: retriever, query engine with citations, reader and memory block"
-keywords = ["mirabase", "ai-agents", "agent-memory", "memory", "rag", "retriever", "llamaindex", "llama-index", "llm"]
+description = "Versioned files, cited search and long-term memory for LlamaIndex, from Mirabase, an open-source context system for AI agents: retriever, query engine with citations, reader and memory block"
+keywords = ["mirabase", "ai-agents", "agent-memory", "memory", "long-term-memory", "rag", "retriever", "llamaindex", "llama-index", "llm"]
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mirabase-crewai"
 version = "0.11.8"
-description = "Versioned files, cited search and long-term memory for CrewAI, from Mirabase: tools, knowledge and crew memory"
+description = "Versioned files, cited search and long-term memory for CrewAI, from Mirabase, an open-source context system for AI agents: tools, knowledge and crew memory"
 keywords = ["mirabase", "ai-agents", "agent-memory", "memory", "long-term-memory", "rag", "crewai", "llm"]
 readme = "README.md"
 license = "Apache-2.0"

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mirabase-langgraph"
 version = "0.11.8"
-description = "Long-term memory store for LangGraph, from Mirabase: items are versioned files, searchable by meaning with no embedder of your own"
+description = "Long-term memory store for LangGraph, from Mirabase, an open-source context system for AI agents: items are versioned files, searchable by meaning with no embedder of your own"
 keywords = ["mirabase", "ai-agents", "agent-memory", "memory", "long-term-memory", "langgraph", "store", "llm"]
 readme = "README.md"
 license = "Apache-2.0"

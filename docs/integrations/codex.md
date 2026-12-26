@@ -46,7 +46,7 @@ Start Codex and type `/mcp`: `mirabase` is among the active servers. (`codex mcp
 
 ## Share the Space with Claude Code
 
-Give [Claude Code](claude-code.md) its own key for the same Space (`./scripts/self-host.sh agent --starter --name claude`), or approve the same Space when it signs in. What one saves, the other finds. Each file version names the connection that wrote it, and `if_match` stops an edit based on an outdated version ([Several agents in one Space](../api.md#several-agents-in-one-space)).
+Give [Claude Code](claude-code.md) its own key for the same Space (`./scripts/self-host.sh agent --starter --name claude`), or approve the same Space when it signs in. What one saves, the other finds. Each version an agent writes records the key or connection it came through, and `if_match` stops an edit based on an outdated version ([Several agents in one Space](../api.md#several-agents-in-one-space)).
 
 ## Common mistakes
 

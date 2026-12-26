@@ -3,9 +3,9 @@ site: self-hosting
 description: "Run the open-source engine (Apache-2.0) on your own machine or servers: start it, choose a deployment, connect a model, and point the SDKs, the CLI, and agents at it."
 ---
 
-# Run Mirabase yourself
+# Self-host agent memory with Mirabase
 
-The Mirabase engine is open source under Apache-2.0, at [github.com/mirabase/mirabase](https://github.com/mirabase/mirabase). Mirabase Cloud runs the same engine and API, and the examples on the other pages of these docs use its address, `https://api.mirabase.io`. This page covers what differs on your own server; the repository's docs have the detail.
+Running Mirabase yourself gives you versioned files, a searchable knowledge base, long-term agent memory and context packs on your own infrastructure. The Mirabase engine is open source under Apache-2.0, at [github.com/mirabase/mirabase](https://github.com/mirabase/mirabase). Mirabase Cloud runs the same engine and API, and the examples on the other pages of these docs use its address, `https://api.mirabase.io`. This page covers what differs on your own server; the repository's docs have the detail.
 
 <a id="before"></a>
 ## What you need
