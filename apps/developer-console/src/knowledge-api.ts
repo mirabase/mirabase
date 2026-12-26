@@ -672,10 +672,11 @@ const AUTH = `-H "Authorization: Bearer $MIRABASE_API_KEY"`
 
 /**
  * JSON for text that is copied into a terminal. Column names come from files, so the characters a shell reads inside
- * quotes are written as JSON escapes: the value stays the same, and nothing in it is run.
+ * quotes are written as JSON escapes: the value stays the same, and nothing in it is run. So are a quote and a
+ * backslash of the value, curly quotes and delete characters, which other shells or the terminal itself act on.
  */
 const shellSafeJson = (value: unknown, indent?: number): string =>
-  JSON.stringify(value, null, indent).replace(/['$`!]/gu, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`)
+  JSON.stringify(value, null, indent).replace(/\\["\\]|['$`!\u007f-\u009f\u2018-\u201f]/gu, (found) => `\\u${found.charCodeAt(found.length - 1).toString(16).padStart(4, "0")}`)
 
 /** The REST request and MCP arguments of an aggregate, for “Copy request”. The MCP tool takes no `version_id`. */
 export function aggregateRequestText(baseUrl: string, spaceId: string, entryId: string, request: AggregateRequest): string {
