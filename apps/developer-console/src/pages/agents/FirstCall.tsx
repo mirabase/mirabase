@@ -1,5 +1,5 @@
 /**
- * The last step of both panels: the variable, the first call in three languages, and `Waiting for the first request …`.
+ * The last steps of both panels: the variable, the first call in three languages, then `Waiting for the first request …`.
  * The calls name the Space the key reaches; a key that cannot write is not given a call that writes.
  */
 import { useState } from "react"
@@ -34,9 +34,8 @@ export function FirstCall({ api, apiUrl, spaceId, keyId, token, onOpenAgent, can
         {here && canWrite && <NamedCode label={s("call.write", { path: LAUNCH_NOTE_PATH })} code={language === "curl" ? steps.write : snippets.write[language]} />}
         {here && canRead && <NamedCode label={s("call.context")} code={language === "curl" ? steps.context : snippets.context[language]} />}
         {!(here && (canRead || canWrite)) && <NamedCode label={s("call.whoami")} code={whoami} />}
-        {!here && <p className="x-con-text">{s("call.noSpace")}</p>}
       </Step>
-      <Step n={3} title={s("step.first")}><WaitForKey api={api} keyId={keyId} onOpenAgent={onOpenAgent} /></Step>
+      <WaitForKey api={api} keyId={keyId} onOpenAgent={onOpenAgent} />
     </>
   )
 }

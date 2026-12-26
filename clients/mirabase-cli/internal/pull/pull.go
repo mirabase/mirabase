@@ -29,12 +29,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/confine"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
 
@@ -212,8 +214,16 @@ func Run(ctx context.Context, c *api.Client, o Options) (Result, error) {
 			logf("failed %s: %v", shown, err)
 			continue
 		}
+		// Git runs commands that its directory names, so that one is never written.
+		if names := strings.Split(rel, "/"); slices.ContainsFunc(names, pathkey.IsDotGit) {
+			res.Skipped++
+			if pathkey.IsDotGit(names[len(names)-1]) {
+				logf("skipped %s: Git's own data is not downloaded", shown)
+			}
+			continue
+		}
 		if n.Kind == "dir" {
-			if err := root.MkdirAll(filepath.FromSlash(rel), 0o755); err != nil {
+			if err := confine.MkdirAll(root, rel); err != nil {
 				res.Failed++
 				logf("failed %s: %v", shown, localError(err, o.Dir))
 			}
@@ -366,7 +376,7 @@ func fetch(ctx context.Context, c *api.Client, root *os.Root, o Options, n api.T
 		// A failure on the local disk (a path that cannot be created, a rename) is not fixed by asking the server again.
 		var local *fs.PathError
 		var link *os.LinkError
-		if errors.As(err, &local) || errors.As(err, &link) || !api.Retryable(err) {
+		if errors.As(err, &local) || errors.As(err, &link) || errors.Is(err, confine.ErrSymlink) || !api.Retryable(err) {
 			break
 		}
 	}
@@ -400,7 +410,7 @@ func fetchOnce(ctx context.Context, c *api.Client, root *os.Root, o Options, n a
 	}
 	local := filepath.FromSlash(rel)
 	dir := filepath.Dir(local)
-	if err := root.MkdirAll(dir, 0o755); err != nil {
+	if err := confine.MkdirAll(root, path.Dir(rel)); err != nil {
 		return entry{}, err
 	}
 	tmp := filepath.Join(dir, tmpName())
@@ -437,8 +447,11 @@ func tmpName() string {
 	return tmpPrefix + hex.EncodeToString(b) + tmpSuffix
 }
 
-// localError explains the one local failure that needs explaining: os.Root refused a path that leaves the directory.
+// localError explains the local failures that need explaining: a link in the directory is not followed.
 func localError(err error, dir string) error {
+	if errors.Is(err, confine.ErrSymlink) {
+		return fmt.Errorf("the path %w in %s; remove the link and run pull again", err, dir)
+	}
 	if strings.Contains(err.Error(), "path escapes from parent") {
 		return fmt.Errorf("a symbolic link in %s leads out of it; remove the link and run pull again", dir)
 	}

@@ -35,23 +35,18 @@ function render(language: Language, node: ReactNode): string {
   return renderToStaticMarkup(createElement(context.Provider, { value: { language, t: i18n.translator(language), setLanguage: () => undefined } }, node))
 }
 
-test("the page header: title and purpose from routes.ts, a docs link at the end of the line, an action slot that is always drawn", () => {
+test("the page header: the title from routes.ts, no line that explains the page, an action slot that is always drawn", () => {
   const PageHeader = ui.PageHeader as ComponentType<Record<string, unknown>>
   const html = render("en", createElement(PageHeader, { route: "/agents" }))
   assert.match(html, /<h1>Agents<\/h1>/u)
-  assert.match(html, /<p class="lead">Review the agents and API keys that can use this account, and connect another agent\. <a class="text-link" href="https:\/\/mirabase\.io\/developers\/agents" target="_blank" rel="noopener noreferrer">Read the docs<span aria-hidden="true"> ↗<\/span>/u)
+  assert.doesNotMatch(html, /<p|<a/u)
   assert.match(html, /<div class="page-actions"><\/div><\/header>$/u)
   const zh = render("zh", createElement(PageHeader, { route: "/files", space: createElement("span", null, "S"), action: createElement("button", null, "Go") }))
-  assert.match(zh, /<h1>文件<\/h1><div class="page-meta-row"><span>S<\/span><\/div><p class="lead">/u)
-  assert.match(zh, /href="https:\/\/mirabase\.io\/zh\/developers\/files"/u)
-  // In Chinese the docs link follows the full stop with no ASCII space.
-  assert.match(zh, /。<a class="text-link"/u)
+  assert.match(zh, /<h1>文件<\/h1><div class="page-meta-row"><span>S<\/span><\/div><\/div>/u)
   assert.match(zh, /<div class="page-actions"><button>Go<\/button><\/div>/u)
-  // Billing's docs page is not published: the line has no link.
-  assert.doesNotMatch(render("en", createElement(PageHeader, { route: "/billing" })), /Read the docs/u)
 })
 
-test("on a phone the page's action stands beside the title, and the Space and the line take the whole width under both", async () => {
+test("on a phone the page's action stands beside the title, and the Space takes the whole width under both", async () => {
   const PageHeader = ui.PageHeader as ComponentType<Record<string, unknown>>
   const html = render("en", createElement(PageHeader, { route: "/files", space: createElement("span", null, "S"), action: createElement("button", null, "Go") }))
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8")
@@ -69,7 +64,7 @@ test("on a phone the page's action stands beside the title, and the Space and th
       assert.equal(style(".page-heading").display, phone ? "contents" : "flex", `${width} px`)
       assert.equal(style(".page-header").flexWrap, phone ? "wrap" : "", `${width} px`)
       for (const first of ["h1", ".page-actions"]) assert.equal(style(first).order, "", `${width} px: ${first}`)
-      for (const under of [".page-meta-row", ".lead"]) assert.deepEqual([style(under).order, style(under).width], phone ? ["1", "100%"] : ["", ""], `${width} px: ${under}`)
+      assert.deepEqual([style(".page-meta-row").order, style(".page-meta-row").width], phone ? ["1", "100%"] : ["", ""], `${width} px`)
     } finally {
       await window.happyDOM.close()
     }
@@ -86,7 +81,7 @@ test("error sentences: the code's own sentence, a capability by its name, else t
     // A list read the engine stopped at its time limit (504) says what to do about it, not "Something went wrong".
     assert.equal(ui.errorText(error(504, "deadline_exceeded"), "en"), "This took too long. Narrow the search or try again.")
     assert.equal(ui.errorText(error(504, "deadline_exceeded"), "zh"), "读取超时。请缩小搜索范围，或稍后重试。")
-    assert.equal(ui.errorText(error(403, "forbidden", "key lacks knowledge:write"), "en"), "This action requires the Write files capability. Ask an administrator to grant it.")
+    assert.equal(ui.errorText(error(403, "forbidden", "key lacks knowledge:write"), "en"), "This action requires the Write and delete files capability. Ask an administrator to grant it.")
     assert.equal(ui.errorText(error(403, "forbidden", "nope", "memory:confirm"), "en"), "This action requires the Confirm memories capability. Ask an administrator to grant it.")
     for (const [status, key] of [[400, "error.status.400"], [401, "error.status.401"], [404, "error.status.404"], [409, "error.status.409"], [413, "error.status.413"], [503, "error.status.5xx"]] as const) {
       const text = ui.errorText(error(status, "some_new_code"), "en")
@@ -121,26 +116,23 @@ test("an address the session cannot open says why, on its own address, with a wa
   const features = new Set<string>()
   assert.equal(blockedState("/agents", true, features, () => true), undefined)
   assert.deepEqual(blockedState(undefined, false, features, () => true), { kind: "notFound", title: "route.notFound.title" })
-  assert.deepEqual(blockedState("/agents", false, features, () => true), { kind: "limited", title: "route.limited.title" })
+  assert.deepEqual(blockedState("/agents", false, features, () => true), { kind: "limited", title: "route.limited.bodyTeam" })
   assert.deepEqual(blockedState("/billing", false, features, (path) => path !== "/billing"), { kind: "unavailable", title: "route.billing.title" })
   assert.deepEqual(blockedState("/reviews", false, features, (path) => path !== "/reviews"), { kind: "unavailable", title: "route.reviews.title" })
   assert.deepEqual(blockedState("/activity", false, features, (path) => path !== "/activity"), { kind: "unavailable", title: "route.unavailable.title" })
-  const limited = render("en", createElement(BlockedPage, { state: { kind: "limited", title: "route.limited.title" }, label: "Agents", route: "/agents", team: "Acme" }))
+  const limited = render("en", createElement(BlockedPage, { state: { kind: "limited", title: "route.limited.bodyTeam" }, label: "Agents", route: "/agents", team: "Acme" }))
   assert.match(limited, /<h1>Agents<\/h1>/u)
-  // The page's own header: the same purpose line and docs link as when the page opens.
-  assert.match(limited, /<p class="lead">Review the agents and API keys that can use this account, and connect another agent\. <a [^>]*>Read the docs/u)
   if (/administrator key/u.test(limited)) {
     // The local edition (the upstream run): the reason is the key `mirabase web` holds, not a team role.
     assert.match(limited, /This page needs an administrator key\./u)
     assert.doesNotMatch(limited, /Owner|Admins|Acme/u)
   } else {
-    assert.match(limited, /This page is available to team Owners and Admins\./u)
     assert.match(limited, /Ask an Owner or Admin of Acme for access\./u)
   }
   assert.match(limited, /href="\/"[^>]*>Go to Home<span aria-hidden="true"> →<\/span><\/a>/u)
   const missing = render("en", createElement(BlockedPage, { state: { kind: "notFound", title: "route.notFound.title" } }))
   assert.match(missing, /<h1>Page not found<\/h1>/u)
-  assert.match(missing, /This address does not match a console page\./u)
+  assert.match(missing, /href="\/"[^>]*>Go to Home/u)
 })
 
 test("a notice closes with a text button, Close: only Refresh may be an icon", async () => {

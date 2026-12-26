@@ -3,6 +3,7 @@ package mirabase
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -104,8 +105,9 @@ func TestChangesWatchFollowsReconnectsAndSkipsRepeats(t *testing.T) {
 			t.Fatalf("request %d query %v", i, q)
 		}
 	}
-	// A backoff that grows with each failure in a row and starts again after a page, then the 429's Retry-After.
-	want := []time.Duration{500 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second, 2 * time.Second}
+	// A backoff that grows with each failure in a row and starts again after a page; for the 429 it comes on top of the
+	// Retry-After of 2 s.
+	want := []time.Duration{500 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second, 6 * time.Second}
 	if len(*sleeps) != len(want) {
 		t.Fatalf("sleeps %v", *sleeps)
 	}
@@ -113,6 +115,21 @@ func TestChangesWatchFollowsReconnectsAndSkipsRepeats(t *testing.T) {
 		if (*sleeps)[i] != want[i] {
 			t.Fatalf("sleeps %v", *sleeps)
 		}
+	}
+}
+
+// A Retry-After too long for a Duration is read as the longest one; the backoff on top must not turn it into no wait.
+func TestChangesWatchNeverShortensALongRetryAfter(t *testing.T) {
+	f := newFakeServer(t)
+	path := "/v2/spaces/spc_1/changes"
+	f.queue("GET", path, apiError(429, CodeRateLimited, "", "Retry-After", "9999999999999"))
+	f.queue("GET", path, apiError(410, "cursor_expired", ""))
+	c, sleeps := newTestClient(t, f, WithSpace("spc_1"))
+	for range c.Changes.Watch(nil).All(context.Background()) {
+		break
+	}
+	if len(*sleeps) != 1 || (*sleeps)[0] != time.Duration(math.MaxInt64) {
+		t.Fatalf("sleeps %v", *sleeps)
 	}
 }
 

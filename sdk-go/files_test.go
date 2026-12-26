@@ -7,7 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -433,6 +436,64 @@ func TestUploadUsesTheTimeoutOfTheCall(t *testing.T) {
 	}
 }
 
+// A service that takes nothing of the request for a while, as a slow line does, on a client whose default is 200 ms.
+func TestFileBytesGetTimeForTheirSize(t *testing.T) {
+	const files, store = "/v2/spaces/spc_1/files", "/store/only"
+	size := 4 << 20
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case files, store:
+			time.Sleep(600 * time.Millisecond)
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("ETag", `"e1"`)
+			_, _ = io.WriteString(w, writeJSON)
+		case "/v2/spaces/spc_1/uploads":
+			w.WriteHeader(201)
+			fmt.Fprintf(w, `{"id":"upl_5","path":"/x","part_size":%d,"expires_at":"2026-11-22T00:00:00Z"}`, size)
+		case "/v2/uploads/upl_5/parts":
+			fmt.Fprintf(w, `{"data":[{"part_number":1,"url":"http://%s%s"}],"received":[],"expires_at":"2026-11-22T00:00:00Z","required_headers":{}}`, r.Host, store)
+		case "/v2/uploads/upl_5/complete":
+			_, _ = io.WriteString(w, writeJSON)
+		default:
+			w.WriteHeader(204)
+		}
+	}))
+	defer srv.Close()
+	content := make([]byte, size)
+	send := map[string]func(*Client) error{
+		"PUT " + files: func(c *Client) error {
+			_, err := c.Files.Write(context.Background(), "/x", content, nil, WithRequestMaxRetries(0))
+			return err
+		},
+		"PUT <presigned>": func(c *Client) error {
+			_, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader(content), int64(size), nil, WithRequestMaxRetries(0))
+			return err
+		},
+	}
+	for request, call := range send {
+		c, err := NewClient(WithAPIKey(testKey), WithBaseURL(srv.URL), WithSpace("spc_1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.t.timeout = 200 * time.Millisecond
+		if err := call(c); err != nil {
+			t.Errorf("%s with the default timeout: %v", request, err)
+		}
+		if c, err = NewClient(WithAPIKey(testKey), WithBaseURL(srv.URL), WithSpace("spc_1"), WithTimeout(200*time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		if err := call(c); err == nil || !strings.Contains(err.Error(), request+" timed out after 200ms.") {
+			t.Errorf("%s with the timeout of the client: %v", request, err)
+		}
+	}
+	c, _ := NewClient(WithAPIKey(testKey))
+	for fileBytes, want := range map[int]time.Duration{0: time.Minute, 1 << 20: time.Minute, 16 << 20: 268435456 * time.Microsecond} {
+		if got, _ := c.t.limits(requestConfig{}, fileBytes); got != want {
+			t.Errorf("%d bytes: %s, want %s", fileBytes, got, want)
+		}
+	}
+}
+
 func TestUploadFailureAbortsTheSession(t *testing.T) {
 	f := newFakeServer(t)
 	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_2","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
@@ -480,6 +541,23 @@ func TestUploadRejectsOutOfRangePartNumberAndAborts(t *testing.T) {
 				t.Fatalf("upload was not aborted on out-of-range part number %d", badPart)
 			}
 		})
+	}
+}
+
+func TestUploadUsesTheStoredETagOfAPartWhoseURLExpired(t *testing.T) {
+	f := newFakeServer(t)
+	f.route("POST", "/v2/spaces/spc_1/uploads", jsonReply(201, `{"id":"upl_6","path":"/x","part_size":4,"expires_at":"2026-11-22T00:00:00Z"}`))
+	f.queue("POST", "/v2/uploads/upl_6/parts", jsonReply(200, `{"data":[{"part_number":1,"url":"`+f.URL+`/store/p1"}],"received":[],"expires_at":"2026-11-22T00:00:00Z","required_headers":{}}`))
+	f.queue("POST", "/v2/uploads/upl_6/parts", jsonReply(200, `{"data":[],"received":[{"part_number":1,"etag":"stored-1"}],"expires_at":"2026-11-22T00:00:00Z","required_headers":{}}`))
+	f.route("PUT", "/store/p1", apiError(403, "expired", ""))
+	f.route("POST", "/v2/uploads/upl_6/complete", jsonReply(200, writeJSON))
+	f.route("POST", "/v2/uploads/upl_6/abort", func(w http.ResponseWriter, _ *recorded) { w.WriteHeader(204) })
+	c, _ := newTestClient(t, f, WithSpace("spc_1"))
+	if _, err := c.Files.Upload(context.Background(), "/x", bytes.NewReader([]byte("abcd")), 4, nil); err != nil {
+		t.Fatal(err)
+	}
+	if done := f.to("POST", "/v2/uploads/upl_6/complete"); len(done) != 1 || !strings.Contains(string(done[0].Body), `"etag":"stored-1"`) {
+		t.Fatalf("%+v", done)
 	}
 }
 

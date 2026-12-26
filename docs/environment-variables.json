@@ -1015,13 +1015,13 @@
       "tier": "advanced"
     },
     "MIRABASE_DEVELOPER_MEMORY_EVENTS": {
-      "description": "Developer API memory events (`on`/`off`, default off; read only while `MIRABASE_DEVELOPER_API=on`): the change feed and webhooks can carry `memory_created`, `memory_updated`, `memory_confirmed` and `memory_forgotten` when asked for (`ops`), with the memory's id and kind and never its text. Off keeps the feed and webhooks unchanged.",
-      "default": "off",
+      "description": "Developer API memory events (`on`/`off`, default on; empty means off; read only while `MIRABASE_DEVELOPER_API=on`): the change feed and webhooks can carry `memory_created`, `memory_updated`, `memory_confirmed` and `memory_forgotten` when asked for (`ops`), with the memory's id and kind and never its text. A reader or webhook that does not ask gets none. Off records none, and asking for them is refused.",
+      "default": "on",
       "tier": "advanced"
     },
     "MIRABASE_DEVELOPER_PROCESSING_EVENTS": {
-      "description": "Developer API processing events (`on`/`off`, default off; read only while `MIRABASE_DEVELOPER_API=on`): the change feed and webhooks can carry `searchable`, `processed` and `processing_failed` when asked for (`ops`), `Prefer: wait` accepts `for=processed` and also applies to upload completion, batch writes, revert and reprocess. Off keeps the feed, webhooks and `Prefer` unchanged.",
-      "default": "off",
+      "description": "Developer API processing events (`on`/`off`, default on; empty means off; read only while `MIRABASE_DEVELOPER_API=on`): the change feed and webhooks can carry `searchable`, `processed` and `processing_failed` when asked for (`ops`), `Prefer: wait` accepts `for=processed` and also applies to upload completion, batch writes, revert and reprocess. Off records none, refuses asking for them, and limits `Prefer: wait` to the other writes.",
+      "default": "on",
       "tier": "advanced"
     },
     "MIRABASE_DEVELOPER_READ_RPM": {
@@ -1138,7 +1138,7 @@
       "tier": "advanced"
     },
     "MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY": {
-      "description": "Base64-encoded 32-byte key that encrypts webhook signing secrets; unset disables webhooks, a malformed value fails startup when the Developer API is on.",
+      "description": "Base64-encoded 32-byte key that encrypts webhook signing secrets. Unset or empty disables webhooks; a malformed value fails startup when the Developer API is on. Self-hosted installs generate one; do not change it while webhooks exist (docs/configuration.md, \"Webhooks and events\").",
       "tier": "advanced"
     },
     "MIRABASE_DEVELOPER_WRITE_RPM": {
@@ -1233,7 +1233,7 @@
       "tier": "common"
     },
     "MIRABASE_EXTRACTION_MEMORY_MB": {
-      "description": "Heap limit of each parsing worker thread, in MiB (file bytes are outside it). A parse that runs out stops that thread only, and the entry fails permanently with document_too_large.",
+      "description": "Heap budget of each parsing worker thread, in MiB. V8's own limit is one eighth higher, at least 64 MiB. Buffers outside the heap may hold half of the budget on top, plus three times the file's size. A parse that needs more is stopped on its own in all but rare cases, and the entry fails permanently with document_too_large.",
       "default": "1024",
       "tier": "advanced"
     },
@@ -1248,7 +1248,7 @@
       "tier": "advanced"
     },
     "MIRABASE_HISTORY_RETENTION_DAYS": {
-      "description": "Days finished job runs and retrieval traces are kept before a worker process deletes them in batches; integer 7-3650. Jobs themselves and traces cited by a stored artifact stay. An invalid value stops a worker process at startup.",
+      "description": "Days finished job runs and retrieval traces are kept before a worker process deletes them in batches; integer 7-3650. Traces cited by a stored artifact stay; a job deleted under `MIRABASE_PROCESSING_RETENTION_DAYS` takes its runs with it. An invalid value stops a worker process at startup.",
       "default": "90",
       "tier": "advanced"
     },
@@ -1275,7 +1275,7 @@
       "tier": "advanced"
     },
     "MIRABASE_KNOWLEDGE_REPOS": {
-      "description": "`on` serves the curated public knowledge repos at `/mcp/@{owner}/{slug}`: read-only MCP without credentials, listed in `MIRABASE_KNOWLEDGE_REPOS_FILE`. Read only when the Developer API is on.",
+      "description": "`on` serves the curated public knowledge repos at `/mcp/@{owner}/{slug}`: read-only MCP without credentials, listed in `MIRABASE_KNOWLEDGE_REPOS_FILE`. Anyone can then read every ordinary file of a listed Space; `.mirabase` folders, memories and anything without a path are not served. Read only when the Developer API is on.",
       "default": "\"off\"",
       "tier": "advanced"
     },
@@ -1318,7 +1318,7 @@
       "tier": "advanced"
     },
     "MIRABASE_LEGACY_LINEAGE_BACKFILL": {
-      "description": "`off` skips the startup backfill of lineage for entries written before the processing layer recorded lineage (it runs in processes with the worker role). The current pipeline records lineage itself, so on a database written only by it (the developer line) the backfill only records it a second time, and its per-version state hash grows with the tenant's size. `on` runs it, as before.",
+      "description": "`off` skips the startup backfill of lineage for entries written before the processing layer recorded lineage (it runs in processes with the worker role). The current pipeline records lineage itself, and the backfill passes over those versions, so on a database written only by it the backfill reads each tenant's versions once and then marks the tenant done.",
       "default": "on",
       "tier": "advanced"
     },
@@ -1626,6 +1626,11 @@
     "MIRABASE_PORT": {
       "description": "TCP port the engine HTTP server listens on. In the Compose files it is the port published on the host (the engine inside the container stays on 4010). Avoid the ports `fetch` refuses (https://fetch.spec.whatwg.org/#port-blocking; 4190, 6000, 6665–6669 and 10080 among them): browsers and Node.js, and so the console and the TypeScript SDK, fail there with `bad port` while curl works.",
       "tier": "common"
+    },
+    "MIRABASE_PROCESSING_RETENTION_DAYS": {
+      "description": "Days the chunk, embedding, publication and finished job records of a file version, with the runs of those jobs, are kept after the version was replaced; a worker process then deletes them in batches; integer 7-3650, or 0 or off to keep everything. The current version of every file keeps all of its records. An invalid value stops a worker process at startup.",
+      "default": "30",
+      "tier": "advanced"
     },
     "MIRABASE_PROJECTION_PENDING_REQUEUE_SECONDS": {
       "description": "Seconds a search projection intent may stay pending without a live job before a worker gives it a new one (60–86400, default 300); a dead intent waits six times as long. `0` turns the sweep off. The sweep runs every 30 seconds and reads only the ledger; full reconciliation still handles drift in the index itself.",

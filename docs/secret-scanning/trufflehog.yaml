@@ -4,5 +4,6 @@ detectors:
   - name: MirabaseApiKey
     keywords:
       - mb_live_
+      - mb_manage_
     regex:
-      key: '\b(mb_live_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])(?:[^A-Za-z0-9_-]|$)'
+      key: '\b(mb_(?:live|manage)_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])(?:[^A-Za-z0-9_-]|$)'

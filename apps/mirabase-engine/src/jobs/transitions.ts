@@ -1,9 +1,8 @@
 import { isMainChainStage } from "./main-chain.js"
 import { isPostPublishRequestError } from "./failure-policy.js"
 import { failedButServed, settleFreshText } from "../fresh-text/buffer.js"
-import { noteProcessingStepFinished, recordProcessingEvent, recordVersionSettled } from "../change-feed/feed.js"
-import { indexFailureCode, interruptedReason } from "./index-failure.js"
-import { fallBackFromUnusableLatest } from "../processing/fallback-latest.js"
+import { noteProcessingStepFinished, recordProcessingFailed, recordVersionSettled } from "../change-feed/feed.js"
+import { interruptedFailureCode, interruptedReason } from "./index-failure.js"
 import { z } from "zod"
 
 import type { Db } from "../db/db.js"
@@ -15,6 +14,7 @@ import {
   DeferredRetryError,
   isPermanentProcessorError,
   dependencyOutageRetryDelaySeconds,
+  isTransientDatabaseFailure,
   isTransientDependencyFailure,
   isTransientProviderFailure,
   ProviderRateLimitError,
@@ -36,7 +36,7 @@ import type {
   FailureResult,
   ReclaimResult,
 } from "./fencing.js"
-import { MAX_EDIT_JOB_ATTEMPTS, MAX_JOB_ATTEMPTS, MAX_RATE_LIMITED_CLAIMS } from "./fencing.js"
+import { MAX_JOB_ATTEMPTS, MAX_RATE_LIMITED_CLAIMS } from "./fencing.js"
 import { JobStageSchema, KNOWN_STAGES_SQL, type JobLease, type JobStage } from "./types.js"
 import { errorCodeOf, errorColumnsSql } from "../processing-contracts/error-code.js"
 
@@ -47,7 +47,7 @@ function recordProcessingFailure(stage: JobStage): void {
   processingFailures.inc({ chain: isMainChainStage(stage) ? "main" : "side", stage })
 }
 
-type FailureJob = Pick<JobLease, "tenant" | "entryId" | "versionId" | "stage">
+type FailureJob = Pick<JobLease, "id" | "tenant" | "entryId" | "versionId" | "stage">
 
 /**
  * Returns the error code for processing events: the `code:` prefix of the stored failure reason when present, otherwise
@@ -58,55 +58,45 @@ export function processingErrorCode(message: string | null | undefined): string 
 }
 
 /**
- * Shares the entry row lock with publish and edit, so current and latest cannot change between the decision and the
- * rollback of latest.
+ * Takes the entry row lock that publish and edits take, so a failure and a newer write are recorded one after the other.
+ * With `skipLocked` (lease reclaim) a busy entry is reported as `skipped`.
  */
-async function lockFailureVersion(
+async function lockFailureEntry(
   db: Parameters<typeof assertActiveLease>[0], job: FailureJob, skipLocked = false,
-): Promise<"editing" | "initial" | "skipped"> {
-  const main = isMainChainStage(job.stage)
-  if (!main && job.stage !== "cleanup" && job.stage !== "purge") return "initial"
-  const result = await db.query<{
-    readonly current_version_id: string | null
-    readonly parent_version_ids: string[] | null
-    readonly current_status: string | null
-    readonly current_has_chunks: boolean
-    readonly skipped: boolean
-  }>(
+): Promise<"locked" | "skipped"> {
+  if (!isMainChainStage(job.stage) && job.stage !== "cleanup" && job.stage !== "purge") return "locked"
+  const result = await db.query<{ readonly skipped: boolean }>(
     `WITH locked AS (
-       SELECT e.current_version_id, v.parent_version_ids, cv.status AS current_status,
-              EXISTS (SELECT 1 FROM chunks c WHERE c.entry_id = e.id AND c.version_id = e.current_version_id) AS current_has_chunks
-         FROM entries e LEFT JOIN versions v ON v.entry_id = e.id AND v.id = $2
-         LEFT JOIN versions cv ON cv.entry_id = e.id AND cv.id = e.current_version_id
-        WHERE e.id = $1 FOR NO KEY UPDATE OF e${skipLocked ? " SKIP LOCKED" : ""}
+       SELECT id FROM entries WHERE id = $1 FOR NO KEY UPDATE${skipLocked ? " SKIP LOCKED" : ""}
      )
-     SELECT current_version_id, parent_version_ids, current_status, current_has_chunks, FALSE AS skipped FROM locked
-     UNION ALL
-     SELECT NULL, NULL, NULL, FALSE, EXISTS (SELECT 1 FROM entries WHERE id = $1) AS skipped
+     SELECT EXISTS (SELECT 1 FROM entries WHERE id = $1) AS skipped
       WHERE NOT EXISTS (SELECT 1 FROM locked)`,
-    [job.entryId, job.versionId],
+    [job.entryId],
   )
-  const row = result.rows[0]
   // An empty SKIP LOCKED result can also mean the entry no longer exists; the same statement snapshot tells the two
   // apart. A job without an entry still uses the ordinary reclaim attempts and must not stay running forever.
-  if (skipLocked && row?.skipped === true) return "skipped"
-  if (row === undefined) return "initial"
-  // Recovery after cleanup rebuilds only latest. When current has no chunks, falling back would silently restore a
-  // published version that retrieval cannot find, so latest is kept and the job follows the first-version attempts and
-  // the failed-retry path. A cleared `no_recallable_content` current needs no chunks.
-  return main && row.current_version_id !== null
-    && row.current_version_id !== job.versionId && (row.parent_version_ids?.length ?? 0) > 0
-    && (row.current_has_chunks || row.current_status === "no_recallable_content")
-    ? "editing" : "initial"
+  return skipLocked && result.rows[0]?.skipped === true ? "skipped" : "locked"
 }
 
 /**
- * Delay before the first and second retry when a main-chain upstream is temporarily unavailable (index = failures so
- * far).
+ * A main-chain step failed and will be tried again: the version keeps its state and carries the reason, so a reader sees
+ * why the new text is late, and search stops returning the text it replaces (`db/replaced-text-sql.ts`). Publishing
+ * clears it.
+ */
+async function noteInterruptedVersion(db: Parameters<typeof assertActiveLease>[0], job: FailureJob, reason: string): Promise<void> {
+  if (!isMainChainStage(job.stage)) return
+  await db.query(
+    `UPDATE versions SET error = $1${errorColumnsSql("$1::text", "versions")}, updated_at = now()
+      WHERE id = $2 AND status IN ('accepted', 'processing', 'indexed')`,
+    [reason, job.versionId],
+  )
+}
+
+/**
+ * Delay before the first and second retry when an upstream of the main chain or the database is temporarily unavailable
+ * (index = failures so far).
  */
 const MAIN_PATH_TRANSIENT_RETRY_DELAYS_SECONDS = [30, 300] as const
-// An edit has one retry left, so it leaves the provider time to recover. A lost lease uses the same delay.
-const EDIT_RETRY_DELAY_SECONDS = 300
 // `attempts` may be 0: rate-limit rounds do not increase it.
 const FailedJobSchema = z
   .object({ status: z.enum(["queued", "failed"]), attempts: z.number().int().min(0) })
@@ -127,6 +117,9 @@ const ExpiredJobSchema = z
 /**
  * Writes the terminal state of this stage.
  *
+ * A main-chain failure ends the version as `failed` and moves no pointer: the write was confirmed, so the entry keeps
+ * pointing at it, whatever became of its processing. Older text never takes its place.
+ *
  * Returns whether a projection dead letter was marked and does not record the metric itself: the function runs inside
  * `db.transaction`, which may roll back, and a counter incremented there could never be taken back. The caller records
  * it after commit.
@@ -135,7 +128,6 @@ async function applyTerminalFailure(
   db: Parameters<typeof assertActiveLease>[0],
   job: FailureJob,
   message: string,
-  editing: boolean,
 ): Promise<boolean> {
   // Processing events (a no-op when disabled): a side job that failed for good also counts as finished, so check before
   // commit whether this version is fully processed.
@@ -145,25 +137,18 @@ async function applyTerminalFailure(
     case "index":
     case "publish": {
       const changed = await db.query<{ readonly id: string }>(
-        `UPDATE versions SET status = $3, error = $1${errorColumnsSql("$1::text", "versions")}, updated_at = now()
+        `UPDATE versions SET status = 'failed', error = $1${errorColumnsSql("$1::text", "versions")}, updated_at = now()
           WHERE id = $2 AND status IN ('accepted', 'processing', 'indexed', 'failed') RETURNING id`,
-        [message, job.versionId, editing ? "discarded" : "failed"],
+        [message, job.versionId],
       )
       if (changed.rows.length > 0) {
-        recordProcessingEvent(db, {
-          entryId: job.entryId, versionId: job.versionId, op: "processing_failed",
-          detail: { state: editing ? "discarded" : "failed", error_code: processingErrorCode(message) },
+        await recordProcessingFailed(db, {
+          jobId: job.id, entryId: job.entryId, versionId: job.versionId, errorCode: processingErrorCode(message),
         })
       }
-      if (editing && changed.rows.length > 0) {
-        // A late job discards only its own version. It must never overwrite a newer latest left by another edit.
-        await fallBackFromUnusableLatest(db, job)
-      }
-      // Runs after the fallback, which takes the Space lock when it rewrites `entries`. A first version without
-      // fallback takes no other lock, so no cycle can form.
       if (changed.rows.length > 0) {
-        // The text was read and only the indexing gave up: search keeps finding it by words until a reprocess.
-        if (failedButServed(editing ? "discarded" : "failed", message)) recordVersionSettled(db, job.entryId)
+        // Nothing was decided against the content: search keeps finding it by words until it is published.
+        if (failedButServed("failed", message)) recordVersionSettled(db, job.entryId)
         else await settleFreshText(db, job)
       }
       return false
@@ -200,8 +185,8 @@ async function applyTerminalFailure(
 /**
  * The account's prepaid balance cannot pay for this step: the job goes back to the queue **parked**, without spending an
  * attempt, a day out (a safety net), and is woken by the next credit (
- * `wakeParkedJobs`, which looks for the `balance_insufficient:` reason). Nothing about the version changes: the content
- * is stored and stays readable; it just is not processed further until there is balance.
+ * `wakeParkedJobs`, which looks for the `balance_insufficient:` reason). The version keeps its state and carries the
+ * reason: the content is stored and stays readable; it just is not processed further until there is balance.
  */
 async function parkForBalance(db: Db, lease: JobLease, error: BalanceInsufficientError): Promise<FailureResult> {
   return db.transaction(async (tx): Promise<FailureResult> => {
@@ -221,6 +206,7 @@ async function parkForBalance(db: Db, lease: JobLease, error: BalanceInsufficien
       return { kind: "lost" }
     }
     await finishLeaseRun(tx, lease, { status: "failed", errorCode: "balance_insufficient" })
+    await noteInterruptedVersion(tx, lease, error.jobMessage)
     // A parked side job does not block `processed`: check whether everything else for this version is done.
     noteProcessingStepFinished(tx, lease)
     return { kind: "retried", attempts: row.attempts }
@@ -235,13 +221,12 @@ export async function failLeasedJob(db: Db, lease: JobLease, error: Error): Prom
   let deadLettered = false
   const outcome = await db.transaction(async (tx): Promise<FailureResult> => {
     await assertActiveLease(tx, lease)
-    const editing = await lockFailureVersion(tx, lease) === "editing"
+    await lockFailureEntry(tx, lease)
     const sanitized = sanitizeProcessorError(error)
-    const indexFailure = indexFailureCode(lease.stage, error)
-    const reason = indexFailure === undefined ? sanitized.message : `${indexFailure}: ${sanitized.message}`
+    const interrupted = interruptedFailureCode(lease.stage, error)
+    const reason = interrupted === undefined ? sanitized.message : `${interrupted}: ${sanitized.message}`
     // Backoff depends on the error type. Quotas are settled per minute, so second-scale backoff would hit the same
-    // window three times and fail the content. An edit has one retry left and always waits 300 seconds, even for
-    // unclassified errors; a first version keeps the ordinary backoff.
+    // window three times and fail the content.
     // Backoff must stay at the job level: sleeping inside the embedder would hold the lease while the heartbeat renews
     // it, and the content would hang in processing.
     const rateLimited = error instanceof ProviderRateLimitError
@@ -251,9 +236,9 @@ export async function failLeasedJob(db: Db, lease: JobLease, error: Error): Prom
     // The thrower may set the earliest retry time (`DeferredRetryError`, model failures of side stages): attempts are
     // spent as usual and only the 2^n seconds are replaced. A rate limit takes precedence because it has its own lower
     // bound.
-    // A transient upstream 5xx or timeout on the main chain gets minute-scale delays, so both retries do not fall into
-    // the same outage.
-    const transientDelaySeconds = isMainChainStage(lease.stage) && isTransientProviderFailure(error)
+    // A transient upstream 5xx or timeout on the main chain, or a database that did not carry out a statement, gets
+    // minute-scale delays, so both retries do not fall into the same outage.
+    const transientDelaySeconds = isMainChainStage(lease.stage) && (isTransientProviderFailure(error) || isTransientDatabaseFailure(error))
       ? MAIN_PATH_TRANSIENT_RETRY_DELAYS_SECONDS[Math.min(lease.attempts, MAIN_PATH_TRANSIENT_RETRY_DELAYS_SECONDS.length - 1)] ?? null
       : null
     // A lock wait that hit its limit (`ContendedRetryError`; purges of one tenant are serialized) is queueing, not a
@@ -267,7 +252,7 @@ export async function failLeasedJob(db: Db, lease: JobLease, error: Error): Prom
     const retryDelaySeconds = rateLimitSeconds
       ?? (contended ? error.delaySeconds
         : dependencyDown ? dependencyOutageRetryDelaySeconds(lease.claimSequence)
-        : editing ? EDIT_RETRY_DELAY_SECONDS : error instanceof DeferredRetryError ? error.delaySeconds : transientDelaySeconds)
+        : error instanceof DeferredRetryError ? error.delaySeconds : transientDelaySeconds)
     // A failure whose outcome cannot change on retry, such as an unsupported file type, is terminal at once. Retrying
     // would occupy a worker slot and delay the result.
     const permanent = isPermanentProcessorError(error) || isPostPublishRequestError(lease.stage, error)
@@ -307,7 +292,7 @@ export async function failLeasedJob(db: Db, lease: JobLease, error: Error): Prom
       [
         lease.id,
         lease.leaseToken,
-        editing ? MAX_EDIT_JOB_ATTEMPTS : MAX_JOB_ATTEMPTS,
+        MAX_JOB_ATTEMPTS,
         reason,
         retryDelaySeconds,
         permanent,
@@ -322,9 +307,10 @@ export async function failLeasedJob(db: Db, lease: JobLease, error: Error): Prom
     const job = FailedJobSchema.parse(value)
     await finishLeaseRun(tx, lease, { status: "failed", errorCode: sanitized.code })
     if (job.status === "failed") {
-      deadLettered = await applyTerminalFailure(tx, lease, reason, editing)
+      deadLettered = await applyTerminalFailure(tx, lease, reason)
       return { kind: "failed", attempts: job.attempts }
     }
+    await noteInterruptedVersion(tx, lease, reason)
     return { kind: "retried", attempts: job.attempts }
   })
   if (deadLettered) projectionOutboxDead.inc()
@@ -362,7 +348,7 @@ export async function blockLeasedJob(
   let deadLettered = false
   const blocked = await db.transaction(async (tx) => {
     await assertActiveLease(tx, lease)
-    const editing = await lockFailureVersion(tx, lease) === "editing"
+    await lockFailureEntry(tx, lease)
     const result = await tx.query<{ readonly id: string }>(
       `UPDATE jobs
           SET status = 'not_configured',
@@ -383,7 +369,7 @@ export async function blockLeasedJob(
     await finishLeaseRun(tx, lease, { status: "not_configured", errorCode: `NOT_CONFIGURED:${slot}` })
     // The version is ended in the same transaction, as in `failLeasedJob`. Otherwise it would stay in `processing`
     // forever and `retryEntry` would refuse it as not failed.
-    deadLettered = await applyTerminalFailure(tx, lease, notConfiguredVersionError(slot), editing)
+    deadLettered = await applyTerminalFailure(tx, lease, notConfiguredVersionError(slot))
     return true
   })
   if (deadLettered) projectionOutboxDead.inc()
@@ -639,16 +625,14 @@ async function releaseUnknownStageLeases(
 
 async function reclaimOne(tx: Parameters<typeof assertActiveLease>[0], value: Record<string, unknown>): Promise<ReclaimOutcome> {
   const job = ExpiredJobSchema.parse(value)
-  const failureJob = { tenant: job.tenant, entryId: job.entry_id, versionId: job.version_id, stage: job.stage }
+  const failureJob = { id: job.id, tenant: job.tenant, entryId: job.entry_id, versionId: job.version_id, stage: job.stage }
   if (!job.cancel_requested && job.stage === "projection" && !await tryLockProjectionWork(tx, job.version_id)) {
     return { kind: "skipped", resource: "projection" }
   }
   // A relate side stage may hold entry B and then update entry A. A reclaim batch must not hold A while waiting for B,
   // so busy entries are left to the next round.
-  const versionKind = job.cancel_requested ? "initial" : await lockFailureVersion(tx, failureJob, true)
-  if (versionKind === "skipped") return { kind: "skipped", resource: "entry" }
-  const editing = versionKind === "editing"
-  const terminal = job.attempts + 1 >= (editing ? MAX_EDIT_JOB_ATTEMPTS : MAX_JOB_ATTEMPTS)
+  if (!job.cancel_requested && await lockFailureEntry(tx, failureJob, true) === "skipped") return { kind: "skipped", resource: "entry" }
+  const terminal = job.attempts + 1 >= MAX_JOB_ATTEMPTS
   await tx.query(
     `UPDATE job_runs
         SET status = 'abandoned', error_code = 'LEASE_EXPIRED', finished_at = now()
@@ -666,7 +650,7 @@ async function reclaimOne(tx: Parameters<typeof assertActiveLease>[0], value: Re
         SET status = $2,
             attempts = attempts + $3,
             error = $4${errorColumnsSql("$4::text", "jobs")},
-            run_after = now() + $5::double precision * interval '1 second',
+            run_after = now(),
             worker_id = NULL,
             lease_token = NULL,
             heartbeat_at = NULL,
@@ -678,14 +662,14 @@ async function reclaimOne(tx: Parameters<typeof assertActiveLease>[0], value: Re
       job.cancel_requested ? "cancelled" : terminal ? "failed" : "queued",
       job.cancel_requested ? 0 : 1,
       job.cancel_requested ? "cancelled" : interruptedReason(job.stage, "lease expired"),
-      editing && !terminal && !job.cancel_requested ? EDIT_RETRY_DELAY_SECONDS : 0,
     ],
   )
   if (job.cancel_requested) return { kind: "cancelled" }
   if (terminal) {
-    const died = await applyTerminalFailure(tx, failureJob, interruptedReason(job.stage, "lease expired"), editing)
+    const died = await applyTerminalFailure(tx, failureJob, interruptedReason(job.stage, "lease expired"))
     return { kind: "failed", stage: job.stage, died }
   }
+  await noteInterruptedVersion(tx, failureJob, interruptedReason(job.stage, "lease expired"))
   return { kind: "requeued", stage: job.stage }
 }
 

@@ -59,18 +59,18 @@ const tables: readonly { readonly name: string; readonly values: ReadonlyMap<str
 
 test("the pluralizer picks the English word by count", () => {
   const t = translator("en")
-  assert.equal(t("files.total", { n: 1, size: "4 KiB" }), "1 file · 4 KiB")
-  assert.equal(t("files.total", { n: 2, size: "4 KiB" }), "2 files · 4 KiB")
+  assert.equal(t("files.total", { n: 1, size: "4 KiB" }), "1 file, 4 KiB")
+  assert.equal(t("files.total", { n: 2, size: "4 KiB" }), "2 files, 4 KiB")
   assert.equal(t("process.settled", { x: 1, n: 3 }), "1 of 3 files is searchable.")
   assert.equal(layerTranslator("en")("kr.count", { n: 1, total: 4 }), "The 1 fact with the most sources, of 4")
 })
 
 test("the plural check itself catches '1 <plural noun>'", () => {
-  assert.equal(pluralAfterOne("1 files · 4 KiB"), "1 files")
+  assert.equal(pluralAfterOne("1 files, 4 KiB"), "1 files")
   assert.equal(pluralAfterOne("Show all 1 agents in the table"), "1 agents")
   assert.equal(pluralAfterOne("1 API keys were revoked"), "1 API keys")
   assert.equal(pluralAfterOne("1 found in all files"), undefined)
-  assert.equal(pluralAfterOne("1 file · 4 KiB"), undefined)
+  assert.equal(pluralAfterOne("1 file, 4 KiB"), undefined)
 })
 
 for (const { name, values, render } of tables) {

@@ -30,12 +30,15 @@ project's `.env`, and pass the same `-p <name>` to every `docker compose` comman
 
 ## Offline examples
 
-These need no engine, key or network call:
+These need no engine or key. `langgraph-to-openai-agents` downloads its packages on the first run, and the
+`subagent-handoff` demo starts Claude Code and Codex on your machine with a script as the model.
 
 | Example | Stack | Shows | One command |
 | --- | --- | --- | --- |
 | [session-handoff](session-handoff/) | Python 3.11+ | Check an agent’s decision, citation and edit against recorded reads after a handoff | `python3 examples/session-handoff/scorer.py` |
 | [timneh-preview](timneh-preview/) | Node | One Timneh note sentence as a first `mira.files.write`: cancel builds no request, and a changed or inactive entry is skipped | `node examples/timneh-preview/preview.mjs` |
+| [subagent-handoff](subagent-handoff/) | Node, hooks of Claude Code and Codex | Claude Code and Codex subagents hand off reports through one Space: hooks save each report as a versioned file and pass the newest reports to the next subagent | `npm --prefix examples/subagent-handoff run demo` |
+| [langgraph-to-openai-agents](langgraph-to-openai-agents/) | Python, LangGraph, OpenAI Agents SDK | A LangGraph agent and an OpenAI Agents SDK agent hand off versioned files; a plan goes back when the research it was based on changes | `uv run --project examples/langgraph-to-openai-agents examples/langgraph-to-openai-agents/run.py` |
 
 ## Projects
 

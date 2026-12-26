@@ -131,7 +131,7 @@ export function multipartObjectRefFor(
  *
  * These live in a different namespace segment from uploads (`u/` vs `c/`) on purpose: uploads are owned by the upload
  * ledger and reclaimed by the expiry scan of `listExpiredPendingUploads`, while these are owned by capture rows and
- * reclaimed by `releaseEntryObjects` on purge. Under one prefix the two orphan scans would harm each other: the ledger
+ * reclaimed by `releasePurgedOriginals` on purge. Under one prefix the two orphan scans would harm each other: the ledger
  * scan cannot see capture rows and would delete a fresh original as an expired upload.
  *
  * Derivation is deterministic: the same captureId always yields the same key, so a retried write overwrites the same

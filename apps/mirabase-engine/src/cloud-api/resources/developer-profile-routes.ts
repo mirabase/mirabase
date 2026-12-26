@@ -68,9 +68,9 @@ export async function profileFileResponse(context: Context<CloudHonoEnv>, engine
   const raw = context.req.queries()
   assertOnlyQuery(raw, context.req.method === "HEAD" ? ["path"] : ["path", "view"])
   const view = singleQuery(raw, "view")
-  // 422 `validation_error`, not `view_not_available`: the MCP file tools retry `view_not_available` with `view=raw`,
-  // and the public knowledge-repository transport forwards file reads with `view=text` under a key of its own. With
-  // this code those tools do not reach the profile; `memory-profile.test.ts` pins it.
+  // 422 `validation_error`, not `view_not_available`: the MCP file tools retry `view_not_available` with `view=raw`.
+  // With this code those tools do not reach the profile; `memory-profile.test.ts` pins it. A public knowledge
+  // repository never gets here (`paths/published-files.ts`).
   if (view !== undefined && view !== "raw") throw queryError("this file only has view=raw", "view")
   assertDelegatedSpaces(auth, [spaceId])
   await requireVisibleSpace(engine, auth, spaceId)

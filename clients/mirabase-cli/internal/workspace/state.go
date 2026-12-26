@@ -11,6 +11,8 @@ import (
 	"sort"
 	"syscall"
 	"time"
+
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/journal"
 )
 
 // Meta describes a workspace. It never contains the API key.
@@ -22,10 +24,14 @@ type Meta struct {
 	Instance string `json:"instance"`
 	Dir      string `json:"dir"`
 	Space    string `json:"space"`
+	// Branch is the id or name the branch was given by, or its id. BranchID is its id, empty in a file written before
+	// the CLI kept it. A name can later belong to another branch.
 	Branch   string `json:"branch"`
+	BranchID string `json:"branch_id,omitempty"`
 	APIURL   string `json:"api_url"`
-	Mode     string `json:"mode"`
-	Created  string `json:"created_at"`
+	// Mode is sync or mount, whichever used the directory last.
+	Mode    string `json:"mode"`
+	Created string `json:"created_at"`
 }
 
 // StateRoot returns the root directory of all workspace state.
@@ -209,6 +215,26 @@ func loadPersisted(stateDir string) *persisted {
 		p.Own = map[string]*ownRecord{}
 	}
 	return p
+}
+
+// DropPending forgets the writes that wait for the branch of the state directory. The journal's numbers go on.
+func DropPending(stateDir string) error {
+	lock, err := acquireLock(stateDir)
+	if err != nil {
+		return err
+	}
+	defer lock.release()
+	j, pending, err := journal.Open(filepath.Join(stateDir, "journal"))
+	if err != nil {
+		return err
+	}
+	defer j.Close()
+	for _, op := range pending {
+		if err := j.Cancel(op.Seq); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ResetBranchState forgets what the state directory holds about the previous branch when the directory moves to

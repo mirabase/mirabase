@@ -4,28 +4,18 @@ import { ContendedRetryError, DeferredRetryError, ProviderRateLimitError, Provid
 import { renderPrometheus, resetMetrics } from "../observability/metrics.js"
 import { blockLeasedJob, failLeasedJob, NOT_CONFIGURED_VERSION_ERROR, reclaimExpiredJobs } from "./transitions.js"
 import { writeStatusOf } from "../cloud-api/write-status.js"
-import { fallBackFromUnusableLatest } from "../processing/fallback-latest.js"
 import { LeaseTokenSchema, WorkerIdSchema, type JobLease, type JobStage } from "./types.js"
 
-function fixture(stage: JobStage, status: "queued" | "failed", attempts: number, editing = false) {
+function fixture(stage: JobStage, status: "queued" | "failed", attempts: number) {
   const tx: Transaction = {
     async query<Row>(): Promise<QueryResult<Row>> { return { rows: [] } },
     async exec() { return [] },
   }
   const query = vi.spyOn(tx, "query")
   query.mockImplementation(async (sql) => {
-    if (sql.startsWith("WITH RECURSIVE")) return { rows: [] }
     if (sql.startsWith("UPDATE job_runs")) return { rows: [{ id: "run-a" }] }
     if (sql.startsWith("UPDATE versions")) return { rows: [{ id: "version-a" }] }
     if (sql.includes("owns_lease")) return { rows: [{ status: "running", owns_lease: true, lease_active: true, cancel_requested: false }] }
-    if (sql.includes("parent_version_ids")) return { rows: [{
-      current_version_id: editing ? "version-published" : null,
-      current_status: editing ? "published" : null, current_has_chunks: editing,
-      latest_version_id: "version-a", parent_version_ids: editing ? ["version-published"] : [],
-    }] }
-    if (sql.startsWith("SELECT latest_version_id")) return { rows: [{
-      latest_version_id: "version-a", current_version_id: "version-published",
-    }] }
     if (sql.startsWith("UPDATE jobs")) return { rows: [{ status, attempts: attempts + 1 }] }
     return { rows: [] }
   })
@@ -45,27 +35,8 @@ test.each(["parse", "index", "publish"] as const)("a transient failure of %s bac
       .toEqual({ kind: "retried", attempts: attempts + 1 })
     const update = query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))
     expect(update?.[1]?.[4]).toBe(delay)
-    expect(query.mock.calls.some(([sql]) => sql.startsWith("UPDATE versions"))).toBe(false)
+    expect(query.mock.calls.some(([sql]) => sql.startsWith("UPDATE versions SET status"))).toBe(false)
   }
-})
-
-test.each(["parse", "index", "publish"] as const)("an edit version of %s waits 300 seconds for its second attempt after a transient failure", async (stage) => {
-  const { db, lease, query } = fixture(stage, "queued", 0, true)
-  await failLeasedJob(db, lease, new ProviderUnavailableError("upstream unavailable"))
-  const params = query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]
-  expect(params?.[2]).toBe(2)
-  expect(params?.[4]).toBe(300)
-})
-
-test.each([
-  new Error("OCR command exited with code 1: DashScope OCR returned no text"),
-  new Error("OCR command exited with code 1: DashScope OCR returned an incomplete result"),
-  new Error("unclassified processor failure"),
-  new DeferredRetryError("parser requested a short retry", 2),
-])("an edit version waits 300 seconds after any retryable failure: %s", async (error) => {
-  const { db, lease, query } = fixture("parse", "queued", 0, true)
-  expect(await failLeasedJob(db, lease, error)).toEqual({ kind: "retried", attempts: 1 })
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]?.[4]).toBe(300)
 })
 
 test.each([
@@ -121,102 +92,30 @@ test.each(["summarize", "classify", "relate"] as const)("%s ends at once only on
   expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]?.[5]).toBe(true)
 })
 
-test.each(["parse", "index", "publish"] as const)("an edit version of %s gets two attempts, then keeps history and moves latest back", async (stage) => {
-  const { db, lease, query } = fixture(stage, "failed", 1, true)
-  expect(await failLeasedJob(db, lease, new Error("provider failed"))).toEqual({ kind: "failed", attempts: 2 })
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]?.[2]).toBe(2)
-  const versionWrite = query.mock.calls.find(([sql]) => sql.startsWith("UPDATE versions"))
-  expect(versionWrite?.[1]).toContain("discarded")
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE entries"))?.[1]).toEqual(["version-published", "entry-a"])
-  expect(query.mock.calls.some(([sql]) => sql.startsWith("DELETE"))).toBe(false)
+test.each(["parse", "index", "publish"] as const)("an edit whose %s fails for good ends failed like a first version, and the entry keeps pointing at it", async (stage) => {
+  const { db, lease, query } = fixture(stage, "failed", 2)
+  expect(await failLeasedJob(db, lease, new Error("provider failed"))).toEqual({ kind: "failed", attempts: 3 })
+  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]?.[2]).toBe(3)
+  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE versions"))?.[0]).toContain("status = 'failed'")
+  expect(query.mock.calls.some(([sql]) => /^(?:UPDATE entries|INSERT INTO jobs|DELETE)/u.test(sql))).toBe(false)
 })
 
-test.each(["indexed", "published"])("discarding latest restores the nearest usable ancestor (%s) and re-enqueues a published ancestor", async (ancestorStatus) => {
-  const { db, lease, query } = fixture("parse", "failed", 1, true)
-  const original = query.getMockImplementation()!
-  query.mockImplementation(async (sql, params) => {
-    if (sql.startsWith("WITH RECURSIVE")) return { rows: [{ id: "version-parent", status: ancestorStatus }] }
-    return original(sql, params)
-  })
-  await failLeasedJob(db, lease, new Error("provider failed"))
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE entries"))?.[1]).toEqual(["version-parent", "entry-a"])
-  const publish = query.mock.calls.find(([sql]) => sql.startsWith("INSERT INTO jobs"))
-  if (ancestorStatus === "published") expect(publish?.[1]?.slice(1, 5)).toEqual(["tenant-a", "entry-a", "version-parent", "publish"])
-  else expect(publish).toBeUndefined()
+test("a failure that will be tried again leaves the version's state and stores the reason on it", async () => {
+  const { db, lease, query } = fixture("index", "queued", 0)
+  await failLeasedJob(db, lease, Object.assign(new Error("canceling statement"), { code: "57014", severity: "ERROR" }))
+  const write = query.mock.calls.find(([sql]) => sql.startsWith("UPDATE versions"))
+  expect(write?.[0]).not.toContain("SET status")
+  expect(write?.[1]?.[0]).toMatch(/^indexing_interrupted: /u)
+  // Minutes, not seconds: both retries must not fall into the same incident.
+  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]?.[4]).toBe(30)
 })
 
-test("the fallback query receives the locked current, and a no-recallable-content current is not treated as an old published version", async () => {
-  const { db, lease, query } = fixture("parse", "failed", 1, true)
-  const original = query.getMockImplementation()!
-  query.mockImplementation(async (sql, params) => {
-    if (sql.startsWith("SELECT latest_version_id")) return { rows: [{
-      latest_version_id: "version-a", current_version_id: "version-empty",
-    }] }
-    if (sql.startsWith("WITH RECURSIVE")) return { rows: [{ id: "version-empty", status: "no_recallable_content" }] }
-    return original(sql, params)
-  })
-  await failLeasedJob(db, lease, new Error("parse failed"))
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("WITH RECURSIVE"))?.[1])
-    .toEqual(["entry-a", "version-a", "version-empty"])
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE entries"))?.[1])
-    .toEqual(["version-empty", "entry-a"])
-  expect(query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO jobs"))).toBe(false)
-})
-
-test("the main chain of a first version and published side stages keep three attempts", async () => {
-  for (const [stage, editing] of [["parse", false], ["summarize", true]] as const) {
-    const { db, lease, query } = fixture(stage, "queued", 1, editing)
+test("the main chain and the side stages have three attempts", async () => {
+  for (const stage of ["parse", "summarize"] as const) {
+    const { db, lease, query } = fixture(stage, "queued", 1)
     await failLeasedJob(db, lease, new Error("provider failed"))
     expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]?.[2]).toBe(3)
   }
-})
-
-test("a fallback that starts at current does not republish the parent version", async () => {
-  const { db, lease, query } = fixture("parse", "failed", 0)
-  const original = query.getMockImplementation()!
-  query.mockImplementation(async (sql, params) => {
-    if (sql.startsWith("SELECT latest_version_id")) return { rows: [{
-      latest_version_id: lease.versionId, current_version_id: lease.versionId,
-    }] }
-    if (sql.startsWith("WITH RECURSIVE")) return { rows: [{ id: "version-parent", status: "published" }] }
-    return original(sql, params)
-  })
-  await db.transaction((tx) => fallBackFromUnusableLatest(tx, lease))
-  expect(query.mock.calls.some(([sql]) => sql.startsWith("UPDATE entries"))).toBe(false)
-  expect(query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO jobs"))).toBe(false)
-  expect(query.mock.calls.some(([sql]) => sql.startsWith("WITH RECURSIVE"))).toBe(false)
-})
-
-test.each(["parse", "index", "publish"] as const)("a current version of %s without chunks fails like a first version and keeps the recovering latest", async (stage) => {
-  const { db, lease, query } = fixture(stage, "failed", 2, true)
-  const original = query.getMockImplementation()!
-  query.mockImplementation(async (sql, params) => {
-    if (sql.includes("parent_version_ids") && !sql.startsWith("WITH RECURSIVE")) return { rows: [{
-      current_version_id: "version-published", parent_version_ids: ["version-published"],
-      current_status: "published", current_has_chunks: false,
-    }] }
-    return original(sql, params)
-  })
-  await failLeasedJob(db, lease, new ProviderUnavailableError("restore failed"))
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]?.[2]).toBe(3)
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE versions"))?.[1]?.[2]).toBe("failed")
-  expect(query.mock.calls.some(([sql]) => sql.startsWith("UPDATE entries"))).toBe(false)
-  expect(query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO jobs"))).toBe(false)
-})
-
-test("an edit is still discarded when the cleared no-recallable-content current has no chunks", async () => {
-  const { db, lease, query } = fixture("parse", "failed", 1, true)
-  const original = query.getMockImplementation()!
-  query.mockImplementation(async (sql, params) => {
-    if (sql.includes("parent_version_ids") && !sql.startsWith("WITH RECURSIVE")) return { rows: [{
-      current_version_id: "version-published", parent_version_ids: ["version-published"],
-      current_status: "no_recallable_content", current_has_chunks: false,
-    }] }
-    return original(sql, params)
-  })
-  await failLeasedJob(db, lease, new Error("parse failed"))
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]?.[2]).toBe(2)
-  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE versions"))?.[1]?.[2]).toBe("discarded")
 })
 
 test("processing failure counts are separate for main chain and side stages and count only committed terminal states", async () => {
@@ -240,12 +139,12 @@ test("processing failure counts are separate for main chain and side stages and 
   ])
 })
 
-test("a missing-capability finalization whose lease expires while waiting for the entry lock does not discard the version", async () => {
-  const { db, lease, query } = fixture("parse", "failed", 0, true)
+test("a missing-capability finalization whose lease expires while waiting for the entry lock does not fail the version", async () => {
+  const { db, lease, query } = fixture("parse", "failed", 0)
   const original = query.getMockImplementation()!
   let expired = false
   query.mockImplementation(async (sql, params) => {
-    if (sql.includes("parent_version_ids")) expired = true
+    if (sql.startsWith("WITH locked")) expired = true
     if (sql.startsWith("UPDATE jobs")) return { rows: expired ? [] : [{ id: lease.id }] }
     return original(sql, params)
   })
@@ -285,7 +184,7 @@ test("a version stored with the old slotless not_configured error still reports 
 
 test.each(["parse", "cleanup", "purge", "projection"] as const)("the reclaimer skips a busy %s resource without spending an attempt", async (stage) => {
   resetMetrics()
-  const { db, lease, query } = fixture(stage, "failed", 1, true)
+  const { db, lease, query } = fixture(stage, "failed", 1)
   query.mockImplementation(async (sql) => {
     if (sql.includes("SELECT id, entry_id, version_id")) return { rows: [{
       id: lease.id, entry_id: lease.entryId, version_id: lease.versionId, tenant: lease.tenant, stage: lease.stage,
@@ -293,9 +192,7 @@ test.each(["parse", "cleanup", "purge", "projection"] as const)("the reclaimer s
       expired_at: "2026-11-05 00:00:00+00", skipped_resource: stage === "projection" ? "projection" : "entry", job_locked: false,
     }] }
     if (sql.includes("search_projection_outbox")) return { rows: [{ available: false }] }
-    if (sql.includes("parent_version_ids")) return { rows: [{
-      current_version_id: null, parent_version_ids: null, skipped: true,
-    }] }
+    if (sql.startsWith("WITH locked")) return { rows: [{ skipped: true }] }
     return { rows: [] }
   })
   expect(await reclaimExpiredJobs(db)).toEqual({ abandoned: 0, requeued: 0, failed: 0, cancelled: 0 })
@@ -303,8 +200,8 @@ test.each(["parse", "cleanup", "purge", "projection"] as const)("the reclaimer s
   expect(renderPrometheus()).toContain(`mirabase_job_lease_reclaim_skipped_total{resource="${stage === "projection" ? "projection" : "entry"}"} 1`)
 })
 
-function expiredFixture(editing: boolean, busy = false) {
-  const result = fixture("index", "queued", 0, editing)
+function expiredFixture(busy = false) {
+  const result = fixture("index", "queued", 0)
   const original = result.query.getMockImplementation()!
   result.query.mockImplementation(async (sql, params) => {
     if (sql.includes("SELECT id, entry_id, version_id")) return { rows: [{
@@ -312,24 +209,24 @@ function expiredFixture(editing: boolean, busy = false) {
       stage: "index", attempts: 0, lease_token: result.lease.leaseToken, cancel_requested: false,
       expired_at: "2026-11-05 00:00:00+00", skipped_resource: busy ? "entry" : null, job_locked: !busy,
     }] }
-    if (busy && sql.includes("parent_version_ids")) return { rows: [{ skipped: true }] }
+    if (busy && sql.startsWith("WITH locked")) return { rows: [{ skipped: true }] }
     return original(sql, params)
   })
   return result
 }
 
-test.each([true, false])("reclaiming a lease spends one attempt, with the right requeue backoff for edit version=%s", async (editing) => {
-  const { db, query } = expiredFixture(editing)
+test("reclaiming a lease spends one attempt, requeues at once and stores the reason on the version", async () => {
+  const { db, query } = expiredFixture()
   expect(await reclaimExpiredJobs(db)).toEqual({ abandoned: 1, requeued: 1, failed: 0, cancelled: 0 })
   const params = query.mock.calls.find(([sql]) => sql.startsWith("UPDATE jobs"))?.[1]
   expect(params?.[2]).toBe(1)
-  expect(params?.[4]).toBe(editing ? 300 : 0)
+  expect(query.mock.calls.find(([sql]) => sql.startsWith("UPDATE versions"))?.[1]?.[0]).toBe("indexing_interrupted: lease expired")
 })
 
 test("reclaim locks the entry with NO KEY UPDATE and at most 100 jobs per batch", async () => {
-  const { db, query } = expiredFixture(true)
+  const { db, query } = expiredFixture()
   await reclaimExpiredJobs(db)
-  expect(query.mock.calls.find(([sql]) => sql.includes("parent_version_ids"))?.[0]).toContain("FOR NO KEY UPDATE OF e SKIP LOCKED")
+  expect(query.mock.calls.find(([sql]) => sql.startsWith("WITH locked"))?.[0]).toContain("FOR NO KEY UPDATE SKIP LOCKED")
   const scan = query.mock.calls.find(([sql]) => sql.includes("SELECT id, entry_id, version_id"))
   expect(scan?.[0]).toContain("FOR NO KEY UPDATE SKIP LOCKED")
   expect(scan?.[0]).toContain("FOR UPDATE OF j SKIP LOCKED")
@@ -338,7 +235,7 @@ test("reclaim locks the entry with NO KEY UPDATE and at most 100 jobs per batch"
 
 test("a rolled-back reclaim transaction does not count reclaim_skipped", async () => {
   resetMetrics()
-  const { db } = expiredFixture(true, true)
+  const { db } = expiredFixture(true)
   const rollback: Db = { ...db, async transaction(callback) {
     await db.transaction(callback)
     throw new Error("commit failed")
@@ -364,7 +261,7 @@ test("busy resource locks on the first 100 jobs do not block reclaimable jobs be
         } : {}),
       })) }
     }
-    if (sql.includes("parent_version_ids") && params?.[0] === "busy-entry") return { rows: [{ skipped: true }] }
+    if (sql.startsWith("WITH locked") && params?.[0] === "busy-entry") return { rows: [{ skipped: true }] }
     return original(sql, params)
   })
   expect(await reclaimExpiredJobs(db)).toEqual({ abandoned: 1, requeued: 1, failed: 0, cancelled: 0 })
@@ -373,13 +270,13 @@ test("busy resource locks on the first 100 jobs do not block reclaimable jobs be
 
 test("when the transaction adapter reruns the reclaim closure, only the committed skip and failure counts are kept", async () => {
   resetMetrics()
-  const skipped = expiredFixture(true, true)
-  const failed = fixture("parse", "failed", 1, true)
+  const skipped = expiredFixture(true)
+  const failed = fixture("parse", "failed", 2)
   const original = failed.query.getMockImplementation()!
   failed.query.mockImplementation(async (sql, params) => {
     if (sql.includes("SELECT id, entry_id, version_id")) return { rows: [{
       id: failed.lease.id, tenant: failed.lease.tenant, entry_id: failed.lease.entryId, version_id: failed.lease.versionId,
-      stage: "parse", attempts: 1, lease_token: failed.lease.leaseToken, cancel_requested: false,
+      stage: "parse", attempts: 2, lease_token: failed.lease.leaseToken, cancel_requested: false,
       expired_at: "2026-11-05 00:00:00+00", skipped_resource: null, job_locked: true,
     }] }
     return original(sql, params)

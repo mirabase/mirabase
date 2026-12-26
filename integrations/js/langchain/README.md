@@ -11,7 +11,7 @@ This package connects Mirabase to [LangChain.js](https://js.langchain.com) (`@la
 message history backed by Mirabase conversations, a document loader, and tools. The Python package is
 [`mirabase-langchain`](https://pypi.org/project/mirabase-langchain/).
 
-Status: `0.11.8`, released with the SDKs under the same version. Tested with `@langchain/core` 1.4.1. Apache-2.0.
+Status: `0.12.0`, released with the SDKs under the same version. Tested with `@langchain/core` 1.4.1. Apache-2.0.
 
 ## Install
 

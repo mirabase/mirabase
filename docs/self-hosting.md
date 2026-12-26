@@ -1,6 +1,6 @@
-# Self-hosting
+# Self-hosting Mirabase for agent memory
 
-Run Mirabase on your own machine or servers. One container image serves every deployment; what differs is where originals and vectors are stored and how many replicas run.
+Run the Mirabase server for files, search and memory in Docker on one machine, on Kubernetes with a Helm chart, or with an AWS template. One container image serves every deployment; what differs is where originals and vectors are stored and how many replicas run.
 
 | Deployment | Runs | For |
 |---|---|---|
@@ -44,7 +44,7 @@ The starter (`compose.quickstart.yml`) runs the engine, PostgreSQL and a small e
 > **The starter is for trying Mirabase, not for real data.** Its database passwords are fixed and written in `compose.quickstart.yml`, and the API and its signed upload URLs are plain HTTP. It publishes only on `127.0.0.1`; keep it that way, and do not put it behind a public address. Only its files move to the one-machine stack, by export and import; memories, conversations and version history stay behind ([below](#from-the-starter-to-the-one-machine-stack)).
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # MIRABASE_API_URL, MIRABASE_API_KEY
 docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js demo             # the core loop, end to end
@@ -54,7 +54,7 @@ docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.j
 
 The first `up` pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one) and downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. To run the engine built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build`: the build downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network ([Sizing](#sizing)). Later starts take about 15 seconds. The demo writes a file, edits it, shows its history and searches for the edited text. What follows depends on the [language model](#a-model-for-answers-and-memories); the starter connects none by default:
 
-- **Without a model**, it prints the context pack for your agent, with the citation and the token count, then this line and the command that connects a model. The published 0.11.8 image does not print the pack; it says that the memory and answer steps were skipped.
+- **Without a model**, it prints the context pack for your agent, with the citation and the token count, then this line and the command that connects a model.
 
   ```text
   Done. The file and its versions stay in the Space "Starter demo" (…).
@@ -78,7 +78,7 @@ On its first start the engine (`dist/starter/main.js`) does what the [manual ste
 | `MIRABASE_EMBEDDING` | `local`, the `embeddings` service | Qwen3-Embedding-0.6B (Apache-2.0, 1024 dimensions) served by llama.cpp on the CPU. `MIRABASE_EMBEDDING=hash` in `.env` turns it off: no download, about 1.5 GiB less memory, and search ranks by shared words instead of by meaning. |
 | `LLM_*` | not set | No answer model is chosen for you: `./scripts/setup-models.sh` asks which one to use ([below](#a-model-for-answers-and-memories)). `--provider stand-in` connects `examples/stub-model`, which is **not a language model**: it quotes the best matching sentence as the answer and copies the first few sentences of prose in a file as its memories. Enough for the demo and the examples; not for your own files. |
 
-**Limits.** One engine process on one machine, and one disk with no replication. Exact dense search scores every chunk in the query's scope: in our test on an Apple M-series laptop with 1,024-dimension vectors, a warm query took tens of milliseconds at 50,000 chunks; the first query after a start reads and parses the vectors once and takes seconds, and the cache holds about 4 KB per chunk. A scope larger than `MIRABASE_PG_DENSE_MAX_POINTS` (50,000 by default) fails the dense branch and search reports a degraded, text-only result. Past that, move to [Docker Compose](#docker-compose-one-machine) with the vector index.
+**Limits.** One engine process on one machine, and one disk with no replication. Exact dense search scores every chunk in the query's scope: in our test on an Apple M-series laptop with 1,024-dimension vectors, a warm query took tens of milliseconds at 50,000 chunks; the first query after a start reads and parses the vectors once and takes seconds, and the cache holds about 4 KB per chunk. A scope larger than `MIRABASE_PG_DENSE_MAX_POINTS` (50,000 by default) fails the dense branch and search reports a degraded, text-only result. In a Space with more files than that, a new file no longer hides an older near-identical one (`relations: "skipped"` in the version status), and editing or reprocessing a file brings back the older copy it had hidden. Past that, move to [Docker Compose](#docker-compose-one-machine) with the vector index.
 
 ### The all-in-one image
 
@@ -93,7 +93,13 @@ eval "$(docker exec mirabase /opt/mirabase/all-in-one/start.sh env)"  # MIRABASE
 
 Use the version the [README](../README.md#run-it-in-one-container) names. A model is chosen with the container's environment, not with `setup-models.sh`: pass `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` with `-e` on `docker run` ([Configuration](configuration.md#models)). From 0.11.6, the first all-in-one image published with this change (it came with 0.11.5, whose images were not published), the image also starts as an ordinary user: add `--user 1000` to `docker run`, and it runs PostgreSQL, the embedding model and the engine as that user. A new named volume belongs to user 1000 (the image's `node` user); for another user id, or a folder on the host, make the folder writable by that user first. 0.11.3 and earlier start as root only (no all-in-one image was published for 0.11.4 or 0.11.5).
 
-Stop it with `docker stop -t 90 mirabase`. A clean shutdown (the engine, then PostgreSQL) can take about 30 seconds. Docker's default of 10 seconds kills the container with exit code 137, and PostgreSQL then recovers the database from its log at the next start. `--stop-timeout 90` on `docker run` gives every `docker stop` the same wait; 90 is safe whatever shutdown time an image has. The volume keeps the data either way.
+Engine commands (`node dist/ops/…`) need the settings created by the container's start script. Prefix the command with the start script:
+
+```bash
+docker exec mirabase /opt/mirabase/all-in-one/start.sh run node dist/ops/dropped-edits-cli.js
+```
+
+Stop the container with `docker stop -t 90 mirabase`. The engine stops first, then PostgreSQL, and the container exits with code 0. Shutdown usually takes a few seconds; `-t 90` leaves room on a busy machine. If the time runs out first, Docker kills the container (exit code 137) and PostgreSQL recovers the database from its log on the next start. Pass `--stop-timeout 90` to `docker run` to apply the same wait to every `docker stop`. The volume keeps the data either way.
 
 ### Importing a folder
 
@@ -164,7 +170,7 @@ Starter data does not carry over as it is. The two stacks keep originals in diff
 One command sets everything up, starts the stack and saves the first tenant's root key:
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 eval "$(./scripts/self-host.sh client-env)"   # MIRABASE_API_URL and the root key, from .self-host/client.env
 curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_KEY" | jq .
@@ -315,7 +321,7 @@ The steps below are for the default shape.
 
    ```bash
    REGISTRY=ghcr.io/mirabase
-   TAG=0.11.8
+   TAG=0.12.0
    ```
 
    To run an image you built instead, push it to a registry your cluster can pull from. Build for the architecture of your nodes (`linux/amd64` or `linux/arm64`). For a private registry, create an image pull Secret and add `--set imagePullSecrets[0].name=<secret>` to the install command in step 4.
@@ -459,7 +465,7 @@ curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_
 
 The load balancer serves HTTPS with the ACM certificate you pass as `CertificateArn`. Without a certificate it serves plain HTTP, which is for evaluation only: API keys and file contents cross the network unencrypted. The stack then refuses the default `AllowedCidr=0.0.0.0/0`; pass your own address range (`AllowedCidr=203.0.113.7/32`).
 
-The template's default `EngineImage` is the published image, `ghcr.io/mirabase/mirabase-engine:0.11.8` (amd64 and arm64); the tasks run on `ARM64` by default (`CpuArchitecture`). To use it, leave `EngineImage` out of the parameters below. To run an image you built instead, push it to an ECR repository in the same account and pass it as `EngineImage`: build for `linux/arm64`, or build for `linux/amd64` and add `CpuArchitecture=X86_64` to the parameters.
+The template's default `EngineImage` is the published image, `ghcr.io/mirabase/mirabase-engine:0.12.0` (amd64 and arm64); the tasks run on `ARM64` by default (`CpuArchitecture`). To use it, leave `EngineImage` out of the parameters below. To run an image you built instead, push it to an ECR repository in the same account and pass it as `EngineImage`: build for `linux/arm64`, or build for `linux/amd64` and add `CpuArchitecture=X86_64` to the parameters.
 
 ```bash
 REGION=${AWS_REGION:-$(aws configure get region)}
@@ -777,7 +783,7 @@ your parsing load sets the real numbers.
 | | Measured | Plan for |
 |---|---|---|
 | Memory at rest | engine 260 MiB, PostgreSQL 120 MiB, Qdrant 160 MiB, SeaweedFS 35 MiB: about 575 MiB; the embedding model adds about 1.5 GiB once it has embedded something (under 1 MiB when another embedder is configured) | 6 GiB for Docker with the bundled embedding model; 4 GiB with `MIRABASE_EMBEDDING=hash` or a hosted embedder |
-| Memory while parsing | each document parse runs in a worker thread with a 1 GiB limit, two at a time by default (`MIRABASE_EXTRACTION_THREADS`); LibreOffice converts older Office formats in its own process | 8 GiB when you upload Office files and PDFs in bulk |
+| Memory while parsing | each document parse runs in a worker thread with a 1 GiB heap budget (`MIRABASE_EXTRACTION_MEMORY_MB`; V8's own limit is one eighth higher, at least 64 MiB) and, for buffers outside the heap, half of the budget plus three times the file's size; two run at a time by default (`MIRABASE_EXTRACTION_THREADS`). A parse that needs more fails as `document_too_large`. Memory that a native Office converter allocates itself is not counted; LibreOffice converts older Office formats in its own process | 8 GiB when you upload Office files and PDFs in bulk |
 | API and worker apart | API process 170 MiB, worker process 290 MiB at rest | |
 | Disk for images | engine 2.05 GB, the other images 0.9 GB, the embedding server's image about 0.3 GB to download and its model 0.6 GB; building also keeps a few GB of build cache | 12 GB free before the first build |
 | Disk for data | Qdrant allocates about 700 MB of write-ahead log before it holds any data; PostgreSQL grows with chunks and versions, the object store with the originals | originals × 2, plus 1 GB |
@@ -824,6 +830,9 @@ Request logs of the API are also kept in the database for
 - **Client addresses.** The engine does not use `X-Forwarded-For` for keys, limits or audit; only the anonymous public
   knowledge repositories (`MIRABASE_KNOWLEDGE_REPOS`, off by default) take the client address from it, trusting
   `MIRABASE_CLIENT_IP_HOPS` proxies (1 by default). Set it to the number of proxies in front of the engine.
+- **Public knowledge repositories** (off by default) let anyone read every ordinary file of the Spaces you list, without
+  a key. Give each one a Space of its own. [Security model](security-model.md#public-knowledge-repositories) lists what
+  is served and what is not.
 - **Rate limits** are on by default, per key (`MIRABASE_DEVELOPER_READ_RPM`, `MIRABASE_DEVELOPER_WRITE_RPM`; responses
   carry `RateLimit-*` headers), and per process unless `MIRABASE_DEVELOPER_SHARED_LIMITS=on`.
 - **Fetching URLs.** `kind: "url"` ingests fetch pages from the engine. Private, loopback, link-local and metadata
@@ -841,10 +850,22 @@ Request logs of the API are also kept in the database for
   and then cleared.
 - **History retention.** Finished job runs (each attempt of a background job) and retrieval traces are deleted after
   `MIRABASE_HISTORY_RETENTION_DAYS` (default 90, 7 to 3650). A worker process deletes them in batches once an
-  hour, oldest first; the job itself, and a trace still cited by a stored artifact, stay. An invalid value stops
+  hour, oldest first; a trace still cited by a stored artifact stays, and a job deleted under the next item takes its runs with it, even
+  when they are younger than this setting. An invalid value stops
   the worker at startup. It comes with two migrations: core/6 (`history-retention`, indexes and a column) is backward
   compatible; core/7 (`job-run-retention`, which lets the sweep delete old job runs) is not, so the upgrade that
   carries it is done with the engine stopped: stop the engine processes, migrate, then start the new version.
+- **Processing records.** Processing a file writes a record for the original, the text, each chunk, each embedding and
+  each job. `MIRABASE_PROCESSING_RETENTION_DAYS` days after a version has been replaced (default 30, 7 to 3650; `0` or
+  `off` keeps everything), a worker process deletes the records of its chunks, embeddings and publication, and its
+  finished jobs with their runs. To keep the job runs of replaced versions for longer, raise this setting too. The current version of every file keeps all of its records, whatever their
+  age. So do versions in use by unfinished or failed work, a branch, a snapshot, an open proposal or a reprocess
+  request. A job that was skipped for its version (`skipped` in the version status) stays too, because the status is read
+  from it; above `MIRABASE_PG_DENSE_MAX_POINTS` that is one job per edit.
+  The versions themselves, their text and their originals are not affected. `GET /v2/jobs/{job_id}` returns 404
+  for a deleted job. The deletes run once an hour in short batches, so on a large database the first cleanup takes
+  several runs. PostgreSQL reuses the freed space but does not return it to the disk by itself. An invalid value stops
+  the worker at startup. The migration core/23 (`processing-retention`) only adds indexes and is backward compatible.
 - **Storage reconciliation.** The `storage_bytes` counter of each Space (what quotas read) is only ever added to and
   subtracted from. Once per retention sweep a worker process compares it with the bytes the Space's files and
   branches hold. Each Space is checked in its own short transaction, with a statement timeout and without blocking
@@ -860,6 +881,26 @@ Request logs of the API are also kept in the database for
   error codes and the episode table; they are backward compatible, and
   `node dist/ops/column-backfill-cli.js captures|facts|errors --apply` fills the columns for older rows (rows of
   tenants that are not active are counted as `inactive_pending` and left alone).
+- **Edits dropped by an earlier release.** Up to 0.11.x, an edit whose processing failed for good was set aside as
+  `discarded` and the file went back to the older text, although the write had been confirmed. After the upgrade,
+  `node dist/ops/dropped-edits-cli.js` (inside the engine container, `--tenant <id>` for one tenant) lists such edits:
+  ids, times and error codes, no content. It changes nothing until you add `--apply`, which makes each edit the
+  latest version of its file again and processes it; from then on the file reads as it was last written. It skips
+  a file if its content changed after the dropped edit or if the order of changes cannot be told, so a later change is
+  never undone. If several edits of one file were dropped, it takes only the newest. It can be run again. Look at the
+  list first: people may have worked with the older text since. In the all-in-one container, prefix the command with
+  the start script, as shown [above](#the-all-in-one-image).
+- **Originals left in the object store.** `node dist/ops/unreferenced-objects-cli.js` compares the object store with the
+  database and lists the objects that no row names any more, for example originals that a permanent deletion missed.
+  It only reads: it needs `MIRABASE_MIGRATION_DATABASE_URL`, the engine's object store settings and the right to list
+  the bucket. Each line gives the tenant, the key, the size and the date; the last line gives the totals. Objects
+  younger than 7 days (`--older-than-days N`) and objects of tenants the database does not know are only counted. When
+  every object belongs to a tenant the database does not know, the command fails and says so:
+  `MIRABASE_OBJECT_STORE_KEY_SECRET` is not the secret the objects were stored with, or the database belongs to another
+  deployment. Objects that are all recent, or an empty store, are fine.
+  Use the database the running engine uses: against a copy or a restored backup, the list also names everything stored
+  since. Look at the list and make a backup before you delete anything from it, and run the command again right before:
+  an object that is no longer listed is in use again. In a versioned bucket it lists current versions only. Originals on the engine's disk (`MIRABASE_CAPTURE_ORIGIN_STORE=l0`) are not covered.
 - **Stored content and agents.** Files, saved pages and conversations in a Space can carry instructions aimed at the
   agents that read them, and what they say can become memory. [Security model](security-model.md) lists what the
   engine labels and checks, what it leaves to you, and the key and Space settings to use.
@@ -885,7 +926,7 @@ Back up PostgreSQL and the object store from the same point in time: on a single
 | Starter (`--starter`) | `pgdata`, `storage` | The database; the originals, the deployment secrets and the root key. |
 
 - **Backup** stops the stack, archives each volume into its own directory `backup/<project>-<UTC time>` (Git ignores `backup/`: it holds a copy of your secrets), and starts the stack again, also when a copy fails. The directory is marked `COMPLETE` only after every archive is written, so an interrupted run is never mistaken for a backup. The embedding model's volume is not copied: it is downloaded again when missing.
-- **Restore** refuses a directory without `COMPLETE`, stops the stack and first copies the current data of every volume into volumes named `<volume>-before-restore`; only when all copies are complete does it replace anything, then it fills the volumes from the archives and starts the stack. `restore --undo` puts the kept data back, also after a restore that failed halfway (a full disk, for example); `restore --discard-previous` removes it once you have checked the result. A restore that stops while it is still copying has changed nothing.
+- **Restore** refuses a directory without `COMPLETE`, stops the stack and first copies the current data of every volume into volumes named `<volume>-before-restore`; only when all copies are complete does it replace anything, then it fills the volumes from the archives and starts the stack. `restore --undo` puts the kept data back, also after a restore that failed halfway (a full disk, for example); `restore --discard-previous` removes it once you have checked the result. A restore that stops while it is still copying has changed nothing. Keeping the current data takes as much free disk as it uses now, and the unpacked backup comes on top. When there is clearly not enough, the restore says how much it needs and stops before it changes anything.
 - **Restore only a backup you made.** A backup directory is trusted like the checkout itself: the scripts read its `self-host/` files as shell settings and start the stack with them, so a directory from someone else can run commands as you. On a new machine, a restore into an empty checkout also puts `.self-host/` back; it refuses when the checkout already has different secrets.
 - **Copy the backup directory off the machine** yourself (`rsync`, an object store, a snapshot of the disk). It contains every secret of the deployment: keep it as private as `.self-host/`.
 - The Compose project name is `mirabase` (`mirabase-quickstart` for the starter); if you started the stack with `-p` or `COMPOSE_PROJECT_NAME`, pass the same name with `-p NAME` (or set the same variable) when you run these commands.
@@ -939,13 +980,15 @@ done
 
 If one of them does not start, stop there: `docker compose logs qdrant` says why, and the backup holds the data from before. The same change moved SeaweedFS from 3.80 to 4.57, a new major version, and gave it a signing key (`.self-host/objects.env`, written by `init`); its volume is in the backup too. To go back to the previous versions, check out the previous release and restore the backup with its `./scripts/self-host.sh restore`.
 
-A starter installed with `scripts/install.sh` is not a Git clone. Run the installer again in its parent directory with the new release, for example `MIRABASE_VERSION=0.12.0 sh mirabase/scripts/install.sh`: it runs `self-host.sh backup --starter` with the installed release first and stops if that fails, downloads the new release, keeps `.env`, moves the previous files (with the backup under their `backup/`) to `mirabase.previous-<old version>`, and starts the new release on the same volumes. If `MIRABASE_IMAGE`, in `.env` or in your shell, names the engine image of another version, the installer stops before the backup, changes nothing and prints the line to change. The installer of 0.11.8 and earlier does not: it keeps the line and reports the upgrade, while the old engine goes on running, so when `.env` has the line, download the current installer and run that one: `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh -o install.sh`, then `MIRABASE_VERSION=0.12.0 sh install.sh`. To go back, restore that backup with the previous release's `scripts/self-host.sh restore --starter`.
+A starter installed with `scripts/install.sh` is not a Git clone. Download the current installer into its parent directory, `curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh -o install.sh`, and run it there with the new release, for example `MIRABASE_VERSION=0.12.0 sh install.sh`; the copy in `mirabase/scripts/` is as old as the installed release. It runs `self-host.sh backup --starter` with the installed release first and stops if the data could not be copied, downloads the new release, keeps `.env`, moves the previous files (with the backup under their `backup/`) to `mirabase.previous-<old version>`, and starts the new release on the same volumes. If `MIRABASE_IMAGE`, in `.env` or in your shell, names the engine image of another version, the installer stops before the backup, changes nothing and prints the line to change. The installer of 0.11.8 and earlier does not: it keeps the line and reports the upgrade, while the old engine goes on running. It also stops with `the backup failed; nothing was upgraded` when the backup is complete and the installed release does not become healthy after it; the current installer says so and goes on with the upgrade. When the directory also holds `.self-host/`, because the one-machine stack was set up in it too, the current installer stops before the backup and prints the commands that give that stack a directory of its own; an older one leaves `.self-host/` in `mirabase.previous-<old version>`, and moving it back restores that stack's secrets. To go back, restore that backup with the previous release's `scripts/self-host.sh restore --starter`: the installer refuses a release older than the installed one, because its engine may refuse data that the newer one has migrated. `MIRABASE_ALLOW_DOWNGRADE=yes` installs it all the same, on the present data.
 
 **From a release to a build of `main` or of your own changes.** `main` names the published image of the latest release, not the code in your checkout, so `docker compose pull engine` and `up` after a `git pull` keep running that release. To run your build, point `MIRABASE_IMAGE` at the image you built: put `MIRABASE_IMAGE=mirabase-engine:local` in `.env`, replacing any `MIRABASE_IMAGE` line already there (the Docker Hub line of the [README](../README.md) is one), and start with `docker compose up -d --build --wait` (the starter: `docker compose -f compose.quickstart.yml up -d --build --wait`). The build takes 6 to 15 minutes; `pull` has nothing to fetch for a local image. Take the backup first, and read the migrations in the `[Unreleased]` entry of `CHANGELOG.md`: migrations run on start and are not undone by going back to the release, only by restoring the backup. The all-in-one image from a checkout is built on your engine image, not on the release's: `docker build -f apps/mirabase-engine/Dockerfile -t mirabase-engine:local .`, then `docker build -f deploy/all-in-one/Dockerfile --build-arg ENGINE_IMAGE=mirabase-engine:local -t mirabase-all-in-one:local .`, and run `mirabase-all-in-one:local` in place of `mirabase/mirabase:<version>`. A volume that your build has migrated does not go back to a release's image: restore a backup for that.
 
 **Files processed before the upgrade.** An upgrade does not reprocess stored files. When a release changes how a file type is read, files already stored keep the text and chunks they had until their content changes or they are reprocessed; writing the same bytes with the same media type again creates no new version. 0.11.5 is one such release: the PDF parser (parser version 3 to 4) folds Kangxi radical and CJK radical supplement code points in a PDF's text layer to the unified ideographs (`⾦额` becomes `金额`) and takes the first line as the title when the metadata title is a file name. Search finds PDFs written before the upgrade by their old text. 0.12.0 is another (parser version 4 to 6): HTML mail, HTML files, saved web pages and e-books keep all their text when a page leaves out `<html>`, `<head>` or `<body>`; words in PDFs with Thai, Hindi or decomposed accents no longer get spaces inside them; a PDF with a damaged page, which was refused, is stored with the text up to the damage; and a forwarded message encoded as base64 or quoted-printable is listed as an attachment of the e-mail instead of being part of its text. An HTML page like this that was stored before the upgrade can be missing all or part of its text, so search may not find it. To redo a file, `POST /v2/entries/{entry_id}/reprocess` (no body, or `{"reason":"reprocess"}`) creates a new version from the stored original and runs normal processing again, with any model calls and their costs; poll `GET /v2/entries/{entry_id}/processing` or `GET /v2/versions/{version_id}/status` for the result. Each release's changelog says which parsers moved, under "Changed".
 
 A release whose migrations are all marked compatible can be migrated while the previous version runs. Its changelog says so under "Migrations". Still stop the engine for the backup in step 3; then start the previous version again and run `node dist/migrate-rolling.js` instead of `migrate.js` in step 4.
+
+When you upgrade from 0.11.8 or earlier this way, set `MIRABASE_DEVELOPER_MEMORY_EVENTS=off` and `MIRABASE_DEVELOPER_PROCESSING_EVENTS=off` on the new engine until the last old instance is gone. The new version records these events by default, and an old engine can stop on them in the change feed of a branch: a page that holds only such events returns the same cursor again, whatever the old engine's own switches say. An install that already had the events `on` has this fault today and can leave them. The main change feed of a Space is not affected. Do the same before you go back to the old version; events recorded before that stay in the feed, so let everything that reads a branch's feed catch up first.
 
 0.11.5 is not such a release: core migration 20 `memory-change-events` changes two CHECK constraints and is not backward compatible, so the upgrade to 0.11.5 is a stop-the-world upgrade. 0.11.5 published no engine image, so with the published images this is the upgrade from 0.11.4 or earlier to 0.11.6 or later, the first published image with this migration. Keep every engine process stopped from step 3 until step 5; `node dist/migrate-rolling.js` refuses the release and changes nothing. With the Helm chart, add `--set migrations.upgradeMode=stopped` to that upgrade (see [Kubernetes](#kubernetes)); on [AWS](#aws), use the first form of the upgrade, with the desired counts at zero. An engine from before 0.11.5 refuses to start on the migrated database. The migration also builds an index on `space_change_events`, which reads that table once: allow for that in the downtime on a large change feed.
 

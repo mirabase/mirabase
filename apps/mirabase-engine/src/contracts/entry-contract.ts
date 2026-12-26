@@ -365,8 +365,8 @@ export type RestoreEntryReceipt = Readonly<z.infer<typeof RestoreEntryReceiptSch
 /**
  * Maps `versions.status` to the externally observable status.
  *
- * `indexed` is internal (chunks and embeddings are stored but not published) and is reported as `processing`. A failed
- * edit version stays in history as `discarded`, and the entry's latest falls back to current. `deleted` is not on this
+ * `indexed` is internal (chunks and embeddings are stored but not published) and is reported as `processing`. `discarded`
+ * is an edit an earlier release dropped after a failure (`ops/dropped-edits.ts`); no version gets it now. `deleted` is not on this
  * axis; callers apply the entry tombstone first.
  */
 export function versionProcessingStatus(status: string | null): ProcessingStatus {

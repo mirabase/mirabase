@@ -61,7 +61,7 @@ export function AddMemory({ api, spaceId, onAdded }: {
       >
         <label className="x-mem-label" htmlFor="x-mem-new">{s("new.text")}</label>
         <textarea
-          ref={field} id="x-mem-new" rows={5} maxLength={4000} value={text} placeholder={s("new.hint")} aria-describedby={error === "" ? undefined : "x-mem-new-error"}
+          ref={field} id="x-mem-new" rows={5} maxLength={4000} value={text} aria-describedby={error === "" ? undefined : "x-mem-new-error"}
           onChange={(event) => { setText(event.target.value) }}
         />
         <span id="x-mem-new-kind" className="x-mem-label">{s("kind")}</span>

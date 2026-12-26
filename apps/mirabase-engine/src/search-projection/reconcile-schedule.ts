@@ -2,14 +2,16 @@ import { randomUUID } from "node:crypto"
 
 import { tryAcquireAdvisoryXactLock } from "../db/advisory-lock.js"
 import type { Db } from "@mirabase/database"
+import { projectionReconcileFailureKey, PROJECTION_RECONCILE_FAILED_PREFIX } from "../processing-contracts/derived-keys.js"
 import { runAcrossAllTenants } from "@mirabase/database"
-import type { Engine } from "../engine.js"
-import { withEngineTenant } from "../engine.js"
+import type { ProjectionScope } from "../engine.js"
+import { withProjectionTenant } from "../engine.js"
 import { log } from "../observability/logger.js"
 import {
   projectionOutboxPendingAge,
   projectionReconcileRuns,
 } from "../observability/metric-defs.js"
+import type { ProjectionReconciliationReport } from "./service.js"
 import { reconcileSearchProjection } from "./service.js"
 
 /**
@@ -177,6 +179,24 @@ async function releaseReconcileLease(db: Db, owner: string): Promise<void> {
     ))
 }
 
+/**
+ * Records that a tenant's reconciliation failed. A failed one leaves no drift snapshot, and without this mark the tenant
+ * would stay first in every sweep; with it the tenant waits its turn like one that was reconciled. Tenant deletion
+ * removes the mark, so a tenant closed in the meantime gets none.
+ */
+async function recordFailedReconcile(db: Db, tenant: string): Promise<void> {
+  // `tenant_lifecycle_state` shows no row without a scope.
+  await runAcrossAllTenants("due-work-scan", () =>
+    db.query(
+      `INSERT INTO meta (key, value)
+       SELECT $1, now()::text
+        WHERE NOT EXISTS (SELECT 1 FROM tenant_lifecycle_state WHERE tenant = $2 AND state <> 'active')
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [projectionReconcileFailureKey(tenant), tenant],
+    ))
+}
+
+/** Active tenants, the one whose last reconciliation or failed attempt is oldest first. */
 async function listReconcileTenants(db: Db, limit: number): Promise<readonly string[]> {
   const result = await runAcrossAllTenants("due-work-scan", () =>
     db.query<{ readonly tenant: string }>(
@@ -189,9 +209,13 @@ async function listReconcileTenants(db: Db, limit: number): Promise<readonly str
             ORDER BY observed_at DESC
             LIMIT 1
          ) AS last ON TRUE
-        ORDER BY last.observed_at ASC NULLS FIRST, ledger.tenant
+         LEFT JOIN meta AS failed ON failed.key = $2::text || ledger.tenant
+        WHERE NOT EXISTS (
+          SELECT 1 FROM tenant_lifecycle_state AS state
+           WHERE state.tenant = ledger.tenant AND state.state <> 'active')
+        ORDER BY GREATEST(last.observed_at, failed.value::timestamptz) ASC NULLS FIRST, ledger.tenant
         LIMIT $1`,
-      [limit],
+      [limit, PROJECTION_RECONCILE_FAILED_PREFIX],
     ))
   return result.rows.map((row) => row.tenant)
 }
@@ -231,9 +255,12 @@ type SweepTally = {
  *
  * Every sweep logs exactly one structured line with its `outcome`, whichever path it leaves by. Drift itself is
  * reported per tenant and collection by `reportProjectionDrift`; that warning is the alert signal.
+ *
+ * A tenant that fails is logged and the sweep goes on; it then ends as `failed` and throws the first error. When the
+ * index itself does not answer, the sweep ends at once: every other tenant would only wait for the same timeout.
  */
 export async function runProjectionReconcileSweep(
-  engine: Engine,
+  engine: ProjectionScope,
   input: { readonly intervalMs: number; readonly signal?: AbortSignal },
 ): Promise<ProjectionReconcileSweepReceipt> {
   // Read the signal each time: a second direct `signal?.aborted === true` check would be narrowed by TypeScript to
@@ -242,6 +269,7 @@ export async function runProjectionReconcileSweep(
   const startedAt = performance.now()
   const tally: SweepTally = { tenants: 0, missing: 0, stale: 0, orphan: 0, dead: 0, scheduled: 0 }
   let candidates = 0
+  const failures: unknown[] = []
 
   const finish = (outcome: ProjectionReconcileOutcome): ProjectionReconcileSweepReceipt => {
     projectionReconcileRuns.inc({ outcome })
@@ -254,6 +282,7 @@ export async function runProjectionReconcileSweep(
       orphan: tally.orphan,
       dead: tally.dead,
       scheduled: tally.scheduled,
+      failed: failures.length,
       duration_ms: Math.round(performance.now() - startedAt),
     }
     // A lost lease is the only sign that two replicas nearly swept the same tenants, so it is logged as a warning.
@@ -282,12 +311,22 @@ export async function runProjectionReconcileSweep(
       // Renew before each tenant: a sweep can far outlast the lease, and liveness is asserted only while it makes
       // progress. A failed renewal means the lease was taken over.
       if (!(await renewReconcileLease(engine.db, owner, leaseTtlMs))) return finish("lost")
-      // Must use `withEngineTenant` and must not run inside `runAcrossAllTenants`: the cross-tenant scope is the outer
+      // Must use `withProjectionTenant` and must not run inside `runAcrossAllTenants`: the cross-tenant scope is the outer
       // one and wins, so every tenant would see all tenants' rows.
-      const report = await reconcileSearchProjection(withEngineTenant(engine, tenant), {
-        deadRepairLimit: DEAD_REPAIR_BUDGET_PER_TENANT,
-        ...(input.signal === undefined ? {} : { signal: input.signal }),
-      })
+      let report: ProjectionReconciliationReport
+      try {
+        report = await reconcileSearchProjection(withProjectionTenant(engine, tenant), {
+          deadRepairLimit: DEAD_REPAIR_BUDGET_PER_TENANT,
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
+        })
+      } catch (error) {
+        failures.push(error)
+        log.error("projection.reconcile_tenant_failed", { tenant }, error)
+        await recordFailedReconcile(engine.db, tenant)
+        // A lookup of no entry: it throws when the index is down, and costs next to nothing when only this tenant fails.
+        await engine.searchIndex?.hasEntryPoints(tenant, "")
+        continue
+      }
       tally.tenants += 1
       tally.missing += report.missing
       tally.stale += report.stale
@@ -295,6 +334,7 @@ export async function runProjectionReconcileSweep(
       tally.dead += report.dead
       tally.scheduled += report.scheduled
     }
+    if (failures.length > 0) throw failures[0]
     return finish(aborted() ? "stopped" : "succeeded")
   } catch (error) {
     finish("failed")

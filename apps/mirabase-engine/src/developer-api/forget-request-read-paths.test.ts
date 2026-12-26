@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, test } from "vitest"
 
+import { TenantIdSchema } from "../access/auth/index.js"
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
 import { processUntilIdle } from "../ingest.js"
+import { createMemoryObjectStore, type ObjectStore } from "../object-store/index.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { MASKED_SENTENCE } from "../recall/directive-masking.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { FILE_ENV, type Json } from "./file-test-support.js"
-import { TREE_SPACE } from "./tree-test-support.js"
+import { addForgetRequests } from "./forget-request-test-support.js"
+import { TREE_SPACE, TREE_TENANT } from "./tree-test-support.js"
 
 // Once a forget request ("forget X" in a `/v2` conversation) is in effect,
 // no read path returns the forgotten sentence, neither the passages in the index nor the memories distilled from them:
@@ -75,8 +78,9 @@ afterEach(async () => {
   modelInputs = []
 })
 
-async function open(): Promise<Opened> {
+async function open(options: { readonly originals?: ObjectStore } = {}): Promise<Opened> {
   const fixture = await createApiKeyFixture({
+    ...(options.originals === undefined ? {} : { objectStore: options.originals, captureOriginStore: "object" as const }),
     engineEnv: ENV, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
     parsers: textParsers(), classifier: scriptedClassifier(),
     answerer: {
@@ -225,6 +229,23 @@ describe("a forget request in effect hides the sentence on every read path (A7)"
     expect(Object.keys(after).filter((name) => leaking(before).includes(name) && !leaking(after).includes(name))).toEqual([])
   }, 120_000)
 
+  test("every request is applied, however many are in effect in the Space", async () => {
+    const o = await open()
+    await talk(o, "s-1", 1, "I work at Corvid Systems. My salary there is 142k a year.")
+    const entryId = await conversationEntry(o, "Corvid Systems")
+    await talk(o, "s-2", 5, "Please forget what I told you about my salary.")
+    await addForgetRequests(o.fixture.admin, await forgetRequestId(o), 400)
+    modelInputs = []
+    const during = { ...await recordReads(o, entryId, ""), ...await retrievalReads(o) }
+    expect(leaking(during)).toEqual([])
+    expect(modelInputs.length).toBeGreaterThan(0)
+    expect(modelInputs.filter((input) => input.includes(CANARY))).toEqual([])
+    for (const name of ["context text", "entry text", "entry raw", "mcp entries.read"]) {
+      expect(during[name], name).toContain(MASKED_SENTENCE)
+      expect(during[name], name).toContain("I work at Corvid Systems.")
+    }
+  }, 120_000)
+
   test("a window of a masked conversation is cut from the masked text, so offsets count what the caller sees", async () => {
     const o = await open()
     // Longer than the mask, so a window measured before masking would show in `total_chars`.
@@ -304,6 +325,53 @@ describe("a forget request in effect hides the sentence on every read path (A7)"
     await body(o, "POST", `/v2/forget-requests/${encodeURIComponent(await forgetRequestId(o))}/undo`)
     const after = await reads()
     expect(Object.keys(after).filter((name) => !leaking(after).includes(name))).toEqual([])
+  }, 120_000)
+
+  test("a conversation in object storage has no download URL while the request hides something in it; the others and files keep theirs", async () => {
+    const originals = createMemoryObjectStore()
+    const o = await open({ originals })
+    await talk(o, "s-1", 1, "I work at Corvid Systems. My salary there is 142k a year.")
+    const entryId = await conversationEntry(o, "Corvid Systems")
+    await talk(o, "s-3", 2, "I have a cat called Miso.")
+    const versionId = (JSON.parse(await body(o, "GET", `/v2/entries/${entryId}`)) as { latest_version_id: string }).latest_version_id
+    const written = await o.app.request(`/v2/spaces/${TREE_SPACE}/files?path=${encodeURIComponent("/notes/pay.md")}`, {
+      method: "PUT", headers: keyHeaders(o.admin.token, { "content-type": "text/plain" }), body: "Payroll. My salary there is 142k a year.\n",
+    })
+    expect(written.status, await written.clone().text()).toBeLessThan(300)
+    const fileEntry = (((await written.json()) as Json)["entry"] as Json)["id"] as string
+    const signed = async (): Promise<number> => (await o.fixture.admin.query<{ readonly n: number }>(
+      "SELECT count(*)::int AS n FROM access_events WHERE action = 'version.content_url' AND resource_id = $1", [entryId],
+    )).rows[0]?.n ?? -1
+    const urls = [`/v2/entries/${entryId}/content-url`, `/v2/entries/${entryId}/content-url?version=${versionId}`]
+    for (const path of urls) await body(o, "GET", path)
+    expect(await signed()).toBe(2)
+
+    await talk(o, "s-2", 5, "Please forget what I told you about my salary.")
+    for (const path of urls) {
+      const response = await o.app.request(path, { headers: keyHeaders(o.admin.token) })
+      const refused = await response.text()
+      expect(response.status, refused).toBe(409)
+      expect(JSON.parse(refused)).toMatchObject({ error: { code: "content_url_unavailable", retryable: false, remediation: { action: "use_content_endpoint" } } })
+    }
+    // No URL was given, so none is audited.
+    expect(await signed()).toBe(2)
+    // Where the answer points to: the text, masked.
+    expect(await body(o, "GET", `/v2/entries/${entryId}/content?view=raw`)).toContain(MASKED_SENTENCE)
+    await body(o, "GET", `/v2/entries/${fileEntry}/content-url`)
+    // A conversation the request reaches without covering a sentence, and one that says the word again later.
+    const cat = await conversationEntry(o, "a cat called Miso")
+    await body(o, "GET", `/v2/entries/${cat}/content-url`)
+    await talk(o, "s-4", 9, "My salary went up, by the way.")
+    await body(o, "GET", `/v2/entries/${await conversationEntry(o, "salary went up")}/content-url`)
+    // One whose stored text cannot be read cannot be judged: no URL either.
+    const stored = (await o.fixture.admin.query<{ readonly object_ref: string }>(
+      "SELECT c.object_ref FROM captures c JOIN entries e ON e.latest_version_id = c.version_id WHERE e.id = $1", [cat],
+    )).rows[0]
+    await originals.deleteUpload({ tenantId: TenantIdSchema.parse(TREE_TENANT), objectRef: stored?.object_ref ?? "" })
+    expect(await rawStatus(o, `/v2/entries/${cat}/content-url`)).toMatch(/^503 .*original_unavailable/u)
+
+    await body(o, "POST", `/v2/forget-requests/${encodeURIComponent(await forgetRequestId(o))}/undo`)
+    for (const path of urls) await body(o, "GET", path)
   }, 120_000)
 
   test("a file's passages and memories are hidden from retrieval; the file itself is returned as written", async () => {

@@ -23,7 +23,11 @@ export interface Scripted {
   readonly keepOpen?: boolean;
 }
 
-type Reply = Scripted | ((request: RecordedRequest) => Scripted);
+/**
+ * A function may return a promise: the request is recorded at once, and answered when the promise resolves. `closed`
+ * resolves when the exchange is over: answered, or given up by the client.
+ */
+type Reply = Scripted | ((request: RecordedRequest, closed: Promise<void>) => Scripted | Promise<Scripted>);
 
 /** One stand-in for the API and the object store, on a real socket so the transport is exercised. */
 export class FakeDeveloperServer {
@@ -104,7 +108,8 @@ export class FakeDeveloperServer {
       );
       return;
     }
-    const reply = typeof entry.reply === "function" ? entry.reply(request) : entry.reply;
+    const closed = new Promise<void>((resolve) => response.once("close", resolve));
+    const reply = typeof entry.reply === "function" ? await entry.reply(request, closed) : entry.reply;
     if (reply.drop === true) {
       incoming.socket.destroy();
       return;

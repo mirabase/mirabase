@@ -1,6 +1,6 @@
 {
   "name": "@mirabase/engine",
-  "version": "0.11.8",
+  "version": "0.12.0",
   "private": true,
   "type": "module",
   "main": "dist/developer-server.js",
@@ -16,7 +16,8 @@
     "migrate": "node dist/migrate.js",
     "developer-bootstrap": "node dist/ops/developer-bootstrap-cli.js",
     "lexical-index": "node dist/ops/lexical-index-cli.js",
-    "qdrant-storage": "node dist/ops/qdrant-storage-cli.js"
+    "qdrant-storage": "node dist/ops/qdrant-storage-cli.js",
+    "unreferenced-objects": "node dist/ops/unreferenced-objects-cli.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1185.0",

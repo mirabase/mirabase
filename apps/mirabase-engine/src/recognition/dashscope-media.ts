@@ -293,6 +293,60 @@ export async function recognizeImageFile(
   }
 }
 
+const PDF_RENDER_DPI = 144
+/** Keeps a very narrow page, whose width rounds up to one pixel, inside the pixel limit too. */
+const MAX_RENDER_SIDE = 100_000
+
+/**
+ * The pages of a PDF slice with the resolution of each: 144 dpi, or the lower one at which the page has about `maxPixels`.
+ * pdftoppm renders the MediaBox, so that box is measured; the page size pdfinfo prints is the CropBox, which can be far
+ * smaller. pdfinfo prints the document's title first, as it is, and a title can look like a line of page boxes: the
+ * lowest resolution found for a page counts, so a title cannot raise one.
+ */
+async function pdfRenderResolutions(
+  filePath: string, from: number | undefined, to: number | undefined, run: ToolRunner, maxPixels: number,
+): Promise<readonly { readonly page: number; readonly dpi: number }[]> {
+  const raw = await run("pdfinfo", ["-box", "-f", String(from ?? 1), "-l", String(to ?? -1), filePath])
+  const resolutions = new Map<number, number>()
+  for (const line of raw.split("\n")) {
+    const [match, pageNumber, x1, y1, x2, y2] = /^Page +(\d+) MediaBox: +(\S+) +(\S+) +(\S+) +(\S+)$/u.exec(line) ?? []
+    const page = Number(pageNumber)
+    if (match === undefined || page < (from ?? 1) || page > (to ?? Infinity)) continue
+    const width = Math.abs(Number(x2) - Number(x1)) * PDF_RENDER_DPI / 72
+    const height = Math.abs(Number(y2) - Number(y1)) * PDF_RENDER_DPI / 72
+    const factor = Math.min(1, Math.sqrt(maxPixels / (width * height)), MAX_RENDER_SIDE / Math.max(width, height))
+    // Also refuses 0, which pdftoppm takes as "not set" and renders at 150 dpi.
+    if (!(factor > 0)) throw new Error("pdfinfo returned invalid page sizes")
+    resolutions.set(page, Math.min(resolutions.get(page) ?? PDF_RENDER_DPI, PDF_RENDER_DPI * factor))
+  }
+  if (resolutions.size === 0) throw new Error("pdfinfo returned no page sizes")
+  return [...resolutions].map(([page, dpi]) => ({ page, dpi })).toSorted((left, right) => left.page - right.page)
+}
+
+/**
+ * Renders the pages of a PDF slice to `<directory>/page-<n>.png` at 144 dpi. A page that would exceed the pixel limit of
+ * decoded images is rendered at a lower resolution; the other pages of the slice are not affected.
+ */
+export async function renderPdfPages(
+  filePath: string,
+  directory: string,
+  range: { readonly from?: number | undefined; readonly to?: number | undefined },
+  deps: { readonly run?: ToolRunner; readonly maxPixels?: number } = {},
+): Promise<void> {
+  const run = deps.run ?? runTool
+  const render = (from: number | undefined, to: number | undefined, dpi: number): Promise<string> => run("pdftoppm", [
+    ...(from === undefined ? [] : ["-f", String(from)]),
+    ...(to === undefined ? [] : ["-l", String(to)]),
+    "-r", String(dpi), "-png", filePath, join(directory, "page"),
+  ])
+  const pages = await pdfRenderResolutions(filePath, range.from, range.to, run, deps.maxPixels ?? MAX_DECODE_PIXELS)
+  if (pages.every(({ dpi }) => dpi === PDF_RENDER_DPI)) {
+    await render(range.from, range.to, PDF_RENDER_DPI)
+    return
+  }
+  for (const { page, dpi } of pages) await render(page, page, dpi)
+}
+
 /** Pages rendered by pdftoppm are already PNGs without metadata and need no ffmpeg pass. */
 export async function recognizeRenderedPage(
   pagePath: string,

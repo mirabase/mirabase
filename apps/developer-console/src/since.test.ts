@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { agentActionOf, agentRequests, isAgentWrite, readAgentRequests, readWeekRequests, requesterName } from "./agent-activity.ts"
+import { agentActionOf, agentRequests, isAgentWrite, readAgentRequests, requesterName } from "./agent-activity.ts"
 import type { RequestLog, RequestLogFilters } from "./observe/types.ts"
 import { sinceOf, touchVisit, VISIT_GAP_MS } from "./visit.ts"
 
@@ -99,22 +99,16 @@ test("the log is read back to the last visit and no further, and says how far it
   assert.equal(asked.filter(([auth]) => auth === "api_key").length, 4, "a busy account: a lower bound, not the whole log")
 })
 
-test("the requests of a week are those made with a key, over every page; none where the counters are not for this person", async () => {
-  const asked: string[] = []
-  const answer = (pages: readonly unknown[], status = 200) => ({
-    baseUrl: "http://engine.test",
-    fetch: ((url: string) => { asked.push(url); return Promise.resolve(new Response(JSON.stringify(pages[asked.length - 1] ?? {}), { status })) }) as typeof fetch,
-  })
-  const week = await readWeekRequests(answer([
-    { data: [{ api_key_id: "k1", requests: 700 }, { api_key_id: null, requests: 8393 }], next_cursor: "c1" }, { data: [{ api_key_id: "k2", requests: 29 }] },
-  ]))
-  assert.equal(week, 729, "the console's own requests carry no key")
-  assert.match(asked[0] ?? "", /group_by=key&days=7/u)
-  assert.match(asked[1] ?? "", /cursor=c1/u)
-  asked.length = 0
-  assert.equal(await readWeekRequests(answer([], 403)), undefined)
-  asked.length = 0
-  assert.equal(await readWeekRequests(answer([], 404)), undefined)
-  asked.length = 0
-  await assert.rejects(readWeekRequests(answer([], 500)))
+test("a console served by the CLI logs its own requests: MCP calls are read on their own too, and none is listed twice", async () => {
+  const mcp = row("m1", "POST /v2/retrieval/context", "2026-12-20T09:00:00Z", { client: "mcp" })
+  const waits = Array.from({ length: 50 }, (_, n) => row(`w${String(n)}`, "GET /v2/spaces/:space_id/changes", "2026-12-20T10:00:00Z", { client: "cli" }))
+  const asked: RequestLogFilters[] = []
+  const read = await readAgentRequests({
+    requestLogs: async (filters: RequestLogFilters) => {
+      asked.push(filters)
+      return { data: filters.client === "mcp" ? [mcp] : filters.auth === "api_key" ? [...waits, mcp] : [], retention_days: 30 }
+    },
+  }, undefined, true)
+  assert.deepEqual(read.rows.map((item) => item.id), ["m1"])
+  assert.deepEqual(asked, [{ auth: "api_key" }, { auth: "token" }, { auth: "api_key", client: "mcp" }])
 })

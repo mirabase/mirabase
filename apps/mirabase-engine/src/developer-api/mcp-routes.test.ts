@@ -383,7 +383,10 @@ describe("instructions for agents", () => {
     // corrections use mira.memory.correct. Without them an agent reads the wrong person's data or deletes the wrong
     // memory. The limit is 2,800 (it was 2,400) for the guide's first line, the recall condition, the save policy and the
     // short citation rule (`agent-guide.ts`), which every handshake now carries.
-    expect((await instructionsOf(admin.token, dreaming)).length).toBeLessThanOrEqual(2800)
+    // It holds for a key with one Space. A key with several also gets the list of Spaces, which has a budget of its own
+    // (`token-budget.test.ts`).
+    const single = await fixture.seedKey({ principalId: "principal-alice", allowedSpaceIds: [OTHER_SPACE] })
+    expect((await instructionsOf(single.token, dreaming)).length).toBeLessThanOrEqual(2800)
     const listed = (await rpc("tools/list", {}, admin.token, dreaming)).result as { tools: readonly { name: string; description: string; inputSchema: { properties: Record<string, { description?: string }> } }[] }
     for (const item of listed.tools) {
       expect(item.description.length, item.name).toBeLessThanOrEqual(300)
@@ -436,7 +439,12 @@ describe("instructions for agents", () => {
   })
 
   test("the default Space is stated per tool: search, context, answer and memory list read all Spaces when none is given", async () => {
-    const full = await instructionsOf(admin.token)
+    // With several Spaces the rule for choosing one says it, for the same tools.
+    const several = await instructionsOf(admin.token)
+    expect(several).toContain("To search, answer or list memories, name none: every Space is read.")
+    expect(several).toContain("pass its space_id from the result; without it only the user's own Space is used.")
+    const single = await fixture.seedKey({ principalId: "principal-alice", allowedSpaceIds: [OTHER_SPACE] })
+    const full = await instructionsOf(single.token)
     expect(full).not.toContain("A call without space_id uses your default Space")
     expect(full).toContain("File, ingest, activity and trash tools use your default Space when space_id is omitted.")
     expect(full).toContain("mira.search, mira.context, mira.answer, mira.memory.list read every Space the key can read unless you name one")

@@ -83,13 +83,13 @@ const nameCell = (name: string) => text(rowOf(name).querySelector(".x-cell-name"
 test("one row per agent and per key, in groups, with the person, the access in words and the days left; no total and no tokens", async () => {
   const { host } = await open("/agents")
   assert.deepEqual(rowNames(host), ["Agents", "Release notes", "API keys", "ci", "laptop"])
-  assert.match(nameCell("laptop"), /laptop ?· Dana/u)
-  assert.match(nameCell("ci"), /ci ?· You/u)
+  assert.match(nameCell("laptop"), /laptop, Dana/u)
+  assert.match(nameCell("ci"), /ci, You/u)
   assert.match(text(rowOf("Release notes")), /2 Spaces/u)
   assert.match(text(rowOf("laptop")), /Wiki/u, "a person's key without a limit reaches the Spaces of that person")
-  assert.match(text(rowOf("ci")), /[34] days/u)
+  assert.match(text(rowOf("ci")), /3 days/u)
   assert.equal(rowOf("ci").querySelector('[data-soon="true"]') !== null, true)
-  assert.match(text(rowOf("laptop")), /Never/u)
+  assert.doesNotMatch(text(host), /Never/u, "a key without an end says nothing about one")
   assert.doesNotMatch(text(host), /tokens?\b/iu)
   assert.equal(text(host.querySelector("h1") ?? undefined), "Agents")
   assert.equal(document.querySelector(".x-inspector"), null)
@@ -165,7 +165,7 @@ test("revoking asks with the name, then ends every key and membership of the age
   const { engine } = await open("/agents?open=agent:prn_bot", { routes: { "DELETE /v2/api-keys/key_bot": () => json(KEYS[0]), "DELETE /v2/spaces/s1/members/prn_bot": () => new Response(null, { status: 204 }), "DELETE /v2/spaces/s2/members/prn_bot": () => new Response(null, { status: 204 }) } })
   await until("the verbs", () => has("Revoke access", inspector()))
   await click(control("Revoke access", inspector()))
-  assert.match(text(inspector()), /Release notes loses access at once\. Its files and memories stay\./u)
+  assert.match(text(inspector()), /Release notes loses access at once\./u)
   assert.deepEqual(sent(engine), [])
   await confirm("Revoke access")
   await until("the notice", () => kit.notice() !== undefined)
@@ -285,6 +285,18 @@ test("rotate asks, shows the new secret once, and goes on with the new key", asy
   assert.equal(text(document.body).includes("mb_test_new_secret"), false)
 })
 
+test("an agent's new key has its own dates: the strip shows those of the agent and of its ended keys", async () => {
+  const keys = [
+    key("key_new", "prn_bot", { name: "bot key 2", allowed_space_ids: ["s1", "s2"] }),
+    key("key_bot", "prn_bot", { name: "bot key", last_used_at: "2026-12-20T00:00:00Z", revoked_at: "2026-12-21T00:00:00Z" }),
+  ]
+  await open("/agents?open=agent:prn_bot&tab=credential", { routes: { "GET /v2/api-keys": () => json({ data: keys }) } })
+  await until("the key", () => /mb_live_key_new/u.test(text(inspector())))
+  const facts = text(inspector().querySelector('section[aria-label="bot key 2"]') ?? undefined)
+  assert.match(facts, /Created/u)
+  assert.match(facts, /Not used yet/u)
+})
+
 test("Show key only for a key that can be shown; an address opens the question, not the secret; the end is text", async () => {
   const { engine } = await open("/agents?open=key:key_ci&tab=credential&do=show", { routes: { "POST /v2/api-keys/key_ci/reveal": () => json({ ...KEYS[1], token: "mb_test_shown" }) } })
   await until("the question", () => document.querySelector(".x-inspector .x-confirm") !== null)
@@ -370,7 +382,7 @@ async function signIns(role: string, connections: readonly McpConnection[], url:
 
 test("another person's sign-in: who, its Space as granted, and a switch that asks because it reaches all their connections", async () => {
   const { host, engine, changed } = await signIns("owner", [connection()], "/agents?open=agent:con_1", { "PATCH /v2/oauth/connections/con_1": () => json(connection({ read_only: true })), "POST *": () => json({}), "PUT *": () => json({}), "PATCH *": () => json({}) })
-  assert.match(text(host), /Dana · sign-in/u)
+  assert.match(text(host), /Dana, sign-in/u)
   assert.match(text(host), /This connection may/u)
   assert.match(text(host), /Product ?granted at sign-in/u)
   const read = [...host.querySelectorAll("[role=radio], input[type=radio]")].find((item) => /^Read$/u.test((item.textContent || item.closest("label")?.textContent || "").trim()))
@@ -523,10 +535,87 @@ test("a key pasted into the filter is not written into the address", async () =>
   assert.equal(location.href.includes("c3d4"), false)
 })
 
-test("what an agent may do with others' files: only the choice that waits for review says so", async () => {
+test("what an agent may do with others' files: the choice that stands is the one the engine holds", async () => {
   const { host: _ } = await open("/agents?open=agent:prn_bot&tab=access")
-  await until("the tab", () => inspector().querySelector('[role="radio"], input[type="radio"]') !== null || /Apply at once/u.test(text(inspector())))
-  assert.doesNotMatch(text(inspector()), /Nobody reviews it first/u, "this one proposes")
+  const stands = (option: string) => inspector().querySelector(`[data-option="${option}"]`)?.getAttribute("aria-checked")
+  await until("the choice", () => stands("review") === "true")
+  assert.equal(stands("direct"), "false")
   await open("/agents?open=agent:prn_bot&tab=access", { routes: { "GET /v2/spaces/s1/members": () => json({ data: [{ ...MEMBERS["s1"]![0], write_mode: "direct" }] }), "GET /v2/spaces/s2/members": () => json({ data: [{ principal_id: "prn_bot", role: "editor", write_mode: "direct" }] }) } })
-  await until("the hint", () => /The agent can change, move and delete files that others made\. Nobody reviews it first\./u.test(text(inspector())))
+  await until("the other choice", () => stands("direct") === "true")
+  assert.equal(stands("review"), "false")
+})
+
+// ---- Lanes ----
+
+const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString()
+const wrote = (principal: string, entry: string, path: string, minutes: number) => ({ principal_id: principal, last_changed_at: ago(minutes), change_count: 1, files: [{ entry_id: entry, path, op: "update", changed_at: ago(minutes), change_count: 1 }] })
+const LANE_ROUTES: Routes = {
+  "GET /v2/principals": () => json({ data: [...PRINCIPALS, { ...PRINCIPALS[2], id: "prn_two", display_name: "Contracts" }] }),
+  "GET /v2/api-keys": () => json({ data: [...KEYS, key("key_two", "prn_two", { allowed_space_ids: ["s1"] })] }),
+  "GET /v2/spaces/s1/members": () => json({ data: [...(MEMBERS["s1"] ?? []), { principal_id: "prn_two", role: "editor", write_mode: "direct" }] }),
+  "GET /v2/spaces/s1/tree": () => json({ data: ["archive", "eng", "legal", "product", "support", "zoo"].map((name) => ({ path: `/${name}`, name, kind: "dir", updated_at: ago(9) })) }),
+  "GET /v2/spaces/s1/activity": () => json({ since: ago(9000), truncated: false, data: [wrote("prn_bot", "e1", "/eng/plan.md", 5), wrote("prn_two", "e1", "/eng/plan.md", 7)] }),
+}
+/** The list as wide as `width`; happy-dom gives nothing a layout. */
+async function withRoom(width: number, run: () => Promise<void>): Promise<void> {
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { get: () => width, configurable: true })
+  try { await run() } finally { Reflect.deleteProperty(HTMLElement.prototype, "clientWidth") }
+}
+const heads = (host: HTMLElement) => [...host.querySelectorAll("thead th")].map((head) => text(head as HTMLElement))
+const laneOf = (name: string, lane: string) => rowOf(name).querySelector<HTMLElement>(`[data-lane="${lane}"]`)
+
+test("with room, a lane per folder says what each agent may do, where it wrote last, and which two met on a file", async () => {
+  await withRoom(1200, async () => {
+    const { host } = await open("/agents", { routes: LANE_ROUTES })
+    await until("the lanes", () => laneOf("Release notes", "eng") !== null)
+    const names = heads(host)
+    assert.deepEqual(names.filter((name) => ["archive", "eng", "legal", "product", "2 others", "Last action", "Access"].includes(name)), ["archive", "eng", "legal", "product", "2 others", "Last action"])
+    assert.equal(laneOf("Release notes", "eng")?.dataset["level"], "review")
+    assert.equal(laneOf("Release notes", "legal")?.dataset["level"], "read", "it writes in /eng only")
+    assert.equal(laneOf("Contracts", "legal")?.dataset["level"], "write")
+    assert.match(text(laneOf("Release notes", "eng") ?? undefined), /Changed the same file as Contracts/u)
+    assert.deepEqual([laneOf("Release notes", "eng")?.dataset["join"], laneOf("Contracts", "eng")?.dataset["join"]].toSorted(), ["end", "start"])
+    assert.equal(host.querySelectorAll(".x-agt-at").length, 2)
+    assert.match(text(rowOf("Release notes")), /Changed plan\.md/u)
+    assert.match(text(rowOf("laptop")), /Wiki/u, "a key that does not reach this Space says its access in words")
+    assert.equal(rowOf("laptop").querySelector("[data-lane]"), null)
+  })
+})
+
+test("a change of the feed moves the figure of its agent and no row; without room the access is said in words", async () => {
+  await withRoom(1200, async () => {
+    const live = await kit.load<typeof import("./live.ts")>("/src/live.ts")
+    const { host, engine } = await open("/agents", { routes: { ...LANE_ROUTES, "GET /v2/spaces/s1/changes": (url) => (url.searchParams.get("cursor") === null ? json({ data: [], cursor: "c1", has_more: false })
+      : url.searchParams.get("cursor") === "c1" ? json({ data: [{ seq: 1, op: "create", entry_id: "e5", path: "/legal/nda.md", actor_principal_id: "prn_two", created_at: ago(0) }], cursor: "c2", has_more: false }) : json({ data: [], cursor: "c2", has_more: false })) } })
+    await until("the lanes", () => laneOf("Contracts", "eng")?.querySelector(".x-agt-at") != null)
+    const before = rowNames(host)
+    const stop = live.connect(engine.api, "a", "s1")
+    try {
+      await until("the figure in its new lane", () => laneOf("Contracts", "legal")?.querySelector(".x-agt-at") != null)
+      assert.equal(laneOf("Contracts", "eng")?.querySelector(".x-agt-at"), null)
+      assert.match(text(rowOf("Contracts")), /Added nda\.md/u)
+      assert.equal(host.querySelector("[data-join]"), null, "their last changes are to two files now")
+      assert.deepEqual(rowNames(host), before)
+      await click(control("Pause"))
+      assert.equal(control("Resume").getAttribute("aria-pressed"), "true")
+    } finally { stop(); live.resetLive() }
+  })
+  const { host, engine } = await open("/agents", { routes: LANE_ROUTES })
+  assert.ok(heads(host).includes("Access"))
+  assert.equal(host.querySelector("[data-lane]"), null)
+  assert.equal(engine.requests.some((request) => request.includes("/activity") || request.includes("/tree")), false, "nothing is read for lanes that are not drawn")
+})
+
+test("a console that may not read who changed what draws the access alone; a Space without folders has no lanes", async () => {
+  await withRoom(1200, async () => {
+    const { host } = await open("/agents", { routes: { ...LANE_ROUTES, "GET /v2/spaces/s1/activity": { status: 403, code: "api_key_required" }, "GET /v2/request-logs": 500 } })
+    await until("the lanes", () => laneOf("Release notes", "eng") !== null)
+    assert.equal(host.querySelector(".x-agt-at"), null)
+    assert.equal(has("Pause"), false, "nothing moves, so nothing is paused")
+  })
+  await withRoom(1200, async () => {
+    const { host } = await open("/agents", { routes: { ...LANE_ROUTES, "GET /v2/spaces/s1/tree": () => json({ data: [] }) } })
+    await until("the list", () => rowNames(host).length > 0)
+    assert.ok(heads(host).includes("Access"))
+  })
 })

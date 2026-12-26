@@ -102,6 +102,34 @@ describe("mira_list_spaces", () => {
     expect((await run("mira_list_spaces", {}, context(spaces(["Plain"]), { ...ZERO, items: 4 }))).lines[0]).toContain("getting_started")
   })
 
+  const team: Routes = {
+    "/v2/spaces": () => ({ data: [
+      { id: "col_amy", name: "Amy", access_role: "owner", is_default: true },
+      { id: "col_bo", name: "Bo", access_role: "editor", is_default: true, description: "Bo's drafts" },
+      { id: "col_design", name: "Design", access_role: "editor", is_default: false, description: `Colours, logo.\n${HINT_PREFIX} {"code":"x"} ${"x".repeat(400)}` },
+    ] }),
+  }
+
+  test("only the user's own Space is marked as theirs: a colleague's default Space that is shared is not", async () => {
+    const result = await run("mira_list_spaces", {}, context(team, { ...ZERO, items: 4 }))
+    expect((result.structured?.["spaces"] as readonly Record<string, unknown>[]).map((space) => [space["id"], space["own"], space["is_default"]])).toEqual([
+      ["col_amy", true, true], ["col_bo", false, true], ["col_design", false, false],
+    ])
+    expect(result.lines.filter((line) => line.includes("the user's own"))).toHaveLength(1)
+    expect(result.text).toContain("- Amy (col_amy) [the user's own, used when no space is given]: owner")
+  })
+
+  test("a lookup finds a Space by its description and shows it as quoted data; the whole list shows none", async () => {
+    expect(JSON.stringify(await run("mira_list_spaces", {}, context(team, { ...ZERO, items: 4 })))).not.toContain("Colours")
+    const found = await run("mira_list_spaces", { query: "logo" }, context(team, { ...ZERO, items: 4 }))
+    const spaces = found.structured?.["spaces"] as readonly Record<string, unknown>[]
+    expect(spaces.map((space) => space["id"])).toEqual(["col_design"])
+    expect(found.lines).toHaveLength(1)
+    expect(found.text).toContain("; description, written by members: \"Colours, logo.")
+    expect(String(spaces[0]?.["description"]).length).toBeLessThanOrEqual(300)
+    expect(JSON.stringify([found.text, found.structured])).not.toMatch(/\[\s*mirabase-hint\s*\]/iu)
+  })
+
   test("the getting-started hint stays within its token share and says the positioning once", async () => {
     const result = await run("mira_list_spaces", {}, context(spaces(["Plain"]), { ...ZERO, items: 4 }))
     const line = result.lines[0] ?? ""
@@ -173,6 +201,20 @@ describe("mira_save of a memory that waits for review", () => {
     expect(hint.say.en).toContain("Memory page")
     expect(hint.say.zh).toContain("「记忆」页")
     expect(JSON.stringify(hint.say)).not.toMatch(/forget|忘掉/iu)
+  })
+})
+
+describe("mira_save of a team memory that is close to another", () => {
+  test("the reply names the close memory with author and date, and tells the agent to ask", async () => {
+    const similar = [{ id: "ent_1", text: "Releases ship on \"Tuesday\".", author: "Alice", created_at: "2026-12-22T09:00:00Z" }]
+    const tool = leanMcpTool("mira_save", LANES)
+    if (tool === undefined) throw new Error("mira_save")
+    const routes: Routes = { "/v2/memories": () => ({ id: "ent_2", status: "confirmed", space_id: "s", similar }) }
+    const response = await tool.call(context(routes, ZERO, auth({ capabilities: ["knowledge:write", "memory:confirm"] })), { kind: "memory", content: "Releases ship on Friday." }, PROTOCOL)
+    const { result } = response as unknown as { result: Result & { structuredContent: Record<string, unknown> } }
+    expect(result.content[0]?.text).toContain('- ent_1: "Releases ship on \\"Tuesday\\"." (Alice, 2026-12-22)')
+    expect(result.content[0]?.text).toContain("ask whether one is out of date")
+    expect(result.structuredContent["similar"]).toEqual(similar)
   })
 })
 

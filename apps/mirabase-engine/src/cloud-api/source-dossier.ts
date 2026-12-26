@@ -22,7 +22,7 @@ import { readDistillCoverage, type DistillCoverage } from "./distill-coverage.js
 import { readLineageOrigin } from "./lineage.js"
 import { distillAvailability, forAudience, readMemoryProcessing, type MemoryProcessing } from "./memory-processing.js"
 import { visibleFactRowsSql } from "./memory-view.js"
-import type { DeveloperEntry } from "./resources/developer-entry.js"
+import { describedVersionId, type DeveloperEntry } from "./resources/developer-entry.js"
 import { developerFailure, type DeveloperFailure } from "./resources/developer-failure.js"
 import { errorCodeOf } from "../processing-contracts/error-code.js"
 
@@ -823,7 +823,7 @@ export async function readSourceDossier(
   const own = ownOf(auth)
   const names = dossierProviderNamesEnabled(engine.env)
   const dimensions = embedderDimensions(engine.embedder)
-  const versionId = entry.current_version_id ?? entry.latest_version_id
+  const versionId = await describedVersionId(scopeEngine(engine, auth).db, entry)
   const withheld = (await conversationsWithForgetRequests(engine, auth, [entry])).has(entry.id)
   // Every statement on one connection with the knowledge layer's statement timeout: the trace scan and
   // the relation reads are bounded by row limits, but a bad plan must end in 504, not hold a connection.

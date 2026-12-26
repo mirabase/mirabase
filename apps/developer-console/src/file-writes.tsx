@@ -12,7 +12,7 @@ import { ApiError } from "./api.ts"
 import { useI18n, type MessageKey } from "./i18n.ts"
 import { formatBytes } from "./snippets.ts"
 import {
-  NotEditableError, TEXT_EDIT_MAX_BYTES, isConflict, newFileType, openText, saveText, type NotEditable, type OpenedText,
+  NotEditableError, isConflict, newFileType, openText, saveText, type NotEditable, type OpenedText,
 } from "./text-edit.ts"
 import { ConfirmButton, useErrorText } from "./ui.tsx"
 import { useUnsavedWork } from "./unsaved.ts"
@@ -62,7 +62,7 @@ export function TextEditor({ transport, spaceId, target, onSaved, onClose }: {
   readonly onSaved: (receipt: WriteReceipt, path: string) => void
   readonly onClose: () => void
 }) {
-  const { t, language } = useI18n()
+  const { t } = useI18n()
   const errorText = useWriteErrorText()
   const [opened, setOpened] = useState<OpenedText | undefined>(undefined)
   const [loading, setLoading] = useState(target.kind === "edit")
@@ -121,12 +121,13 @@ export function TextEditor({ transport, spaceId, target, onSaved, onClose }: {
         const mediaType = opened?.mediaType ?? newFileType(name)
         setOpened({ text, eol: opened?.eol ?? "\n", bom: opened?.bom ?? false, path, etag: receipt.etag, mediaType })
         setSaved(text)
-        setStatus({ text: receipt.created ? t("editor.saved", { path }) : t("editor.unchanged"), tone: "info" })
+        // What was written is said by the page (`onSaved`).
+        setStatus(receipt.created ? undefined : { text: t("editor.unchanged"), tone: "info" })
         onSaved(receipt, path)
       }
     } catch (caught) {
       if (isConflict(caught)) {
-        setStatus(opened === undefined ? { text: t("editor.exists"), tone: "error" } : { text: t("editor.conflict"), tone: "error", conflict: true })
+        setStatus(opened === undefined ? { text: t("folder.conflict"), tone: "error" } : { text: t("editor.conflict"), tone: "error", conflict: true })
       } else {
         setStatus({ text: errorText(caught), tone: "error" })
       }
@@ -143,8 +144,8 @@ export function TextEditor({ transport, spaceId, target, onSaved, onClose }: {
       <>
         {target.kind === "new" && opened === undefined && (
           <label className="field editor-name">
-            <span>{t("editor.name", { folder: target.folder })}</span>
-            <input ref={nameField} value={name} autoComplete="off" spellCheck={false} placeholder="notes.md" disabled={busy} onChange={(event) => { setName(event.target.value); setStatus(undefined) }} />
+            <span>{t("editor.name")}</span>
+            <input ref={nameField} value={name} autoComplete="off" spellCheck={false} placeholder="notes.md" disabled={busy} onChange={(event) => { const problem = nameProblem(event.target.value.trim()); setName(event.target.value); setStatus(problem === undefined || problem === "empty" ? undefined : { text: t(NAME_PROBLEM[problem]), tone: "error" }) }} />
           </label>
         )}
         <label className="field editor-field">
@@ -160,15 +161,14 @@ export function TextEditor({ transport, spaceId, target, onSaved, onClose }: {
       </>
     )
   }
-  const limit = formatBytes(TEXT_EDIT_MAX_BYTES, language)
   return (
     <section
       className="editor" aria-label={target.kind === "edit" ? t("editor.title", { path: target.path }) : t("editor.newTitle", { folder: target.folder })}
       onKeyDown={(event) => { if (event.key === "Escape" && !busy && !dirty) { event.stopPropagation(); onClose() } }}
     >
       <header className="editor-head">
-        <h2><span className="muted">{t(target.kind === "edit" || opened !== undefined ? "editor.editing" : "editor.creating")}</span> <code>{target.kind === "edit" || opened !== undefined ? path : joinPath(target.folder, name.trim() === "" ? "…" : name.trim())}</code></h2>
-        {dirty && !loading && blocked === "" && <span className="muted small">{t("editor.unsaved")}</span>}
+        <h2><span className="muted">{t(target.kind === "edit" || opened !== undefined ? "editor.editing" : "editor.creating")}</span> <code>{target.kind === "edit" || opened !== undefined ? path : joinPath(target.folder, nameProblem(name.trim()) === undefined ? name.trim() : "…")}</code></h2>
+        {text !== saved && !loading && blocked === "" && <span className="muted small">{t("editor.unsaved")}</span>}
       </header>
       {body}
       <div className="row editor-actions">
@@ -183,7 +183,6 @@ export function TextEditor({ transport, spaceId, target, onSaved, onClose }: {
         )}
         {status !== undefined && <span className={status.tone === "error" ? "small note-error-text" : "small muted"} role={status.tone === "error" ? "alert" : "status"}>{status.text}</span>}
       </div>
-      {target.kind === "new" && <p className="muted small">{t("editor.limit", { limit })}</p>}
     </section>
   )
 }

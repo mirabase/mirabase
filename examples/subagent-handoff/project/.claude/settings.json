@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/subagent-handoff.mjs\" 'Claude Code'", "timeout": 10 }] }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/subagent-handoff.mjs\" 'Claude Code'", "timeout": 15 }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "SubagentHandback", "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/subagent-handoff.mjs\" 'Claude Code'", "timeout": 15 }] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/subagent-handoff.mjs\" 'Claude Code'", "timeout": 15 }] }
+    ]
+  }
+}

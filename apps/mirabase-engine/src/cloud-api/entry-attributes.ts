@@ -1,6 +1,7 @@
 import type { Transaction } from "@mirabase/database"
 import { z } from "zod"
 
+import { StorableInstantSchema } from "../contracts/storable-instant.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { storeEntryAttributes, type AttributeWrite, type EntryAttributes } from "../entries/entry-attributes.js"
@@ -24,7 +25,7 @@ import { MetadataSchema, metadataLabels, type EntryMetadata } from "../entries/e
  */
 export { stampNewEntry, type EntryAttributes } from "../entries/entry-attributes.js"
 
-export const OccurredAtSchema = z.iso.datetime({ offset: true })
+export const OccurredAtSchema = StorableInstantSchema
 
 /**
  * Request body fields: the names and constraints are the same in all three places (each `files/batch` item, upload

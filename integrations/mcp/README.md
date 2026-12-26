@@ -16,7 +16,7 @@ and find them again in a later session, or from another application, with their 
 **What you need.** An account on the [console](https://console.mirabase.io) (sign in with GitHub or a code sent to your
 email; the free plan needs no card), or [your own engine](https://mirabase.io/developers/self-hosting) and a key it issued.
 
-Status: `0.11.8`, released with the SDKs under the same version. Apache-2.0.
+Status: `0.12.0`, released with the SDKs under the same version. Apache-2.0.
 
 ## Install into the hosts on this machine
 
@@ -131,7 +131,8 @@ node integrations/mcp/dist/cli.js install
   that block. A file it cannot extend safely (not a YAML list of patches, or a `mirabase` entry added by hand) is left
   alone and the item to add is printed.
 - `--tools full` points at every tool, named `mira.*` (`/mcp` with a key, `/mcp/full` with sign-in), instead of
-  `/mcp/lean`; `--api-url` names another server and `--key-env` the variable that holds the key.
+  `/mcp/lean`; `--api-url`, or `MIRABASE_API_URL` in the environment, names another server and `--key-env` the variable
+  that holds the key. The address is printed before a key is checked or anything is written.
 
 **For a self-hosted server**, pass its address, the variable that holds the agent's key, and the full tool list (the
 one the documentation and the plugin's skills name). The starter and every server run from the image listen on

@@ -23,4 +23,10 @@ test("the hint after the colon stays; credentials in a URL and key-shaped string
   expect(out[0]).toContain("postgres://mirabase_runtime:[redacted]@db:5432/mirabase")
   expect(out.join("")).not.toContain("s3cret-pass")
   expect(out.join("")).not.toContain("mb_live_abcdefghijklmnopqrstuv")
+  for (const prefix of ["mb_manage_", "mb_test_", "mbat_", "mbrt_"]) {
+    out.length = 0
+    reportStartupFailure(new Error(`unexpected value ${prefix}abcdefghijklmnopqrstuv`), (text) => out.push(text))
+    expect(out.join("")).toContain("[redacted")
+    expect(out.join("")).not.toContain("abcdefghijklmnopqrstuv")
+  }
 })

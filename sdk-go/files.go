@@ -387,6 +387,7 @@ type uploadParts struct {
 		PartNumber int    `json:"part_number"`
 		URL        string `json:"url"`
 	} `json:"data"`
+	Received        []completedPart   `json:"received"`
 	RequiredHeaders map[string]string `json:"required_headers"`
 }
 
@@ -520,6 +521,13 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 								headers = targets.RequiredHeaders
 							}
 							etag, err = s.putPart(partCtx, fresh.Data[0].URL, body, headers, step)
+						} else if ferr == nil {
+							for _, p := range fresh.Received {
+								if p.PartNumber == n {
+									// The part had arrived, and only the answer to it was lost.
+									etag, err = p.ETag, nil
+								}
+							}
 						}
 					}
 					if err != nil {
@@ -585,7 +593,7 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 // putPart sends one part to a presigned object-store URL: no API key, only the headers it was signed with.
 func (s *FilesService) putPart(ctx context.Context, target string, body []byte, headers map[string]string, step []RequestOption) (string, error) {
 	t := s.c.t
-	timeout, maxRetries := t.limits(newRequestConfig(step))
+	timeout, maxRetries := t.limits(newRequestConfig(step), len(body))
 	for count := 0; ; count++ {
 		etag, err := s.putPartOnce(ctx, target, body, headers, timeout)
 		if err == nil {
