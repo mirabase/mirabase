@@ -274,7 +274,7 @@ function checkout(cwd) {
 function mask(text) {
   return text
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[masked]")
-    .replace(/\b(mb_live_|sk-|[rs]k_(?:live|test)_|whsec_|gh[pousr]_|github_pat_|glpat-|xox[abprs]-|A[KS]IA|AIza)[\w-]{12,}/g, "$1[masked]")
+    .replace(/\b(mb_(?:live|manage|test)_|mb[ar]t_|sk-|[rs]k_(?:live|test)_|whsec_|gh[pousr]_|github_pat_|glpat-|xox[abprs]-|A[KS]IA|AIza)[\w-]{12,}/g, "$1[masked]")
     .replace(/\b(npm_|hf_)[A-Za-z0-9]{30,}/g, "$1[masked]")
     .replace(/\beyJ[\w-]{5,}\.eyJ[\w-]{5,}\.[\w-]*/g, "[masked]")
     .replace(/\b(Authorization["']?\s*[:=]\s*["']?(?:Basic|Bearer|Digest|Token|ApiKey)\s+)[^\s"'`]{8,}/gi, "$1[masked]")
