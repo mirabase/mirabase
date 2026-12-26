@@ -1,2 +1,2 @@
-dify-plugin==0.11.1
+dify-plugin==0.11.2
 mirabase==0.11.8
