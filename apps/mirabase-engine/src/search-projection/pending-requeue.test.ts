@@ -177,3 +177,26 @@ test("the threshold is configurable, 0 disables the sweep and anything else inva
       .toThrow(/MIRABASE_PROJECTION_PENDING_REQUEUE_SECONDS/u)
   }
 })
+
+test("a closed tenant is left out, and an intent that fails does not hold back the ones behind it", async () => {
+  const closed = await publish("tenant_closed", "a note of a closed tenant")
+  const failing = await publish(TENANT_A, "a note whose job cannot be written")
+  const good = await publish(TENANT_B, "a note behind both of them")
+  await strand("tenant_closed", closed, 900)
+  await strand(TENANT_A, failing, 800)
+  await strand(TENANT_B, good, 700)
+  await admin.query("INSERT INTO tenant_lifecycle_state (tenant, state) VALUES ('tenant_closed', 'deleting') ON CONFLICT (tenant) DO UPDATE SET state = 'deleting'")
+  await admin.exec(`
+    CREATE FUNCTION refuse_job() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected job failure'; END $$;
+    CREATE TRIGGER refuse_job BEFORE INSERT ON jobs FOR EACH ROW WHEN (NEW.tenant = '${TENANT_A}') EXECUTE FUNCTION refuse_job();
+  `)
+  // The caller still learns of the failure.
+  await expect(requeueStuckProjectionWork(engine, CONFIG)).rejects.toThrow("injected job failure")
+  expect(await liveProjectionJobs(good)).toBe(1)
+  expect(await liveProjectionJobs(failing)).toBe(0)
+
+  await admin.exec("DROP TRIGGER refuse_job ON jobs; DROP FUNCTION refuse_job()")
+  expect(await requeueStuckProjectionWork(engine, CONFIG)).toEqual({ pending: 1, dead: 0 })
+  expect(await liveProjectionJobs(failing)).toBe(1)
+  expect(await liveProjectionJobs(closed)).toBe(0)
+})

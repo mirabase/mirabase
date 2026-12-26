@@ -41,6 +41,24 @@ func Key(name string) string {
 	return k
 }
 
+// IsDotGit reports whether a file system can take name for .git. These are the names Git itself refuses with
+// core.protectHFS and core.protectNTFS: another case, characters that are not shown, dots and spaces at the end, a colon
+// and what follows it, and the short name git~1.
+func IsDotGit(name string) bool {
+	if strings.IndexFunc(name, func(r rune) bool { return r >= utf8.RuneSelf }) >= 0 {
+		// Key keeps the marks for the direction of writing: no path of a Space has them, one in a saved Git overlay can.
+		name = strings.Map(func(r rune) rune {
+			if unicode.Is(unicode.Cf, r) {
+				return -1
+			}
+			return r
+		}, Key(name))
+	}
+	name, _, _ = strings.Cut(name, ":")
+	name = strings.TrimRight(name, ". ")
+	return strings.EqualFold(name, ".git") || strings.EqualFold(name, "git~1")
+}
+
 func ignorable(r rune) bool {
 	return unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) ||
 		unicode.Is(unicode.Variation_Selector, r) ||
@@ -136,4 +154,14 @@ func Display(p string) string {
 		return strconv.QuoteToGraphic(p)
 	}
 	return p
+}
+
+// ShellQuote returns s as one POSIX shell word: unchanged when it has only safe characters, else in single quotes.
+func ShellQuote(s string) string {
+	if s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_.:/@%+=,", r))
+	}) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

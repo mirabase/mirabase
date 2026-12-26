@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mirabase"
-version = "0.11.8"
+version = "0.12.0"
 description = "Python SDK for Mirabase, an open-source context system for AI agents. Access versioned files, search, memory and context packs."
 readme = "README.md"
 license = "Apache-2.0"

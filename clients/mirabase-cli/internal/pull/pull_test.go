@@ -391,6 +391,73 @@ func TestPullDoesNotFollowSymlinksOut(t *testing.T) {
 	}
 }
 
+// Nor is a link followed whose target is inside the directory, where git would run what is written.
+func TestPullDoesNotWriteThroughLinks(t *testing.T) {
+	dir := t.TempDir()
+	hooks := filepath.Join(dir, ".git", "hooks")
+	os.MkdirAll(hooks, 0o755)
+	if err := os.Symlink(".git/hooks", filepath.Join(dir, "docs")); err != nil {
+		t.Skip(err)
+	}
+	one := int64(1)
+	c := treeServer(t, []api.TreeNode{
+		{Path: "/docs", Kind: "dir"},
+		{Path: "/docs/new", Kind: "dir"},
+		{Path: "/docs/post-commit", Kind: "file", ETag: `"v1"`, Size: &one},
+		{Path: "/good.md", Kind: "file", ETag: `"v1"`, Size: &one},
+	})
+	var logs []string
+	res, err := Run(context.Background(), c, Options{Space: "s", Dir: dir, Force: true,
+		Log: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Downloaded != 1 || res.Failed != 3 {
+		t.Errorf("%+v", res)
+	}
+	if ents, _ := os.ReadDir(hooks); len(ents) != 0 {
+		t.Errorf("written through the link: %v", ents)
+	}
+	if all := strings.Join(logs, "\n"); !strings.Contains(all, `failed /docs/post-commit: the path traverses symlink "docs"`) || !strings.Contains(all, "remove the link and run pull again") {
+		t.Errorf("logs:\n%s", all)
+	}
+}
+
+// Git runs commands that its directory names, so pull leaves it out, however the name is written.
+func TestPullLeavesGitDataOut(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
+	os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("mine"), 0o644)
+	one := int64(1)
+	var nodes []api.TreeNode
+	for _, p := range []string{"/.git/config", "/.git/objects/00/11", "/a/.GIT/hooks/post-commit", "/b/.git", "/GIT~1/config",
+		"/.git./config", "/.gitignore", "/.github/ci.yml", "/good.md"} {
+		nodes = append(nodes, api.TreeNode{Path: p, Kind: "file", ETag: `"v1"`, Size: &one})
+	}
+	nodes = append(nodes, api.TreeNode{Path: "/.git", Kind: "dir"})
+	var logs []string
+	res, err := Run(context.Background(), treeServer(t, nodes), Options{Space: "s", Dir: dir, Force: true,
+		Log: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Downloaded != 3 || res.Skipped != 7 || res.Failed != 0 {
+		t.Errorf("%+v", res)
+	}
+	if got := content(t, filepath.Join(dir, ".git", "config")); got != "mine" {
+		t.Errorf(".git/config = %q", got)
+	}
+	for _, p := range []string{".git/objects", "a", "b", "GIT~1", ".git."} {
+		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p))); err == nil {
+			t.Errorf("%s was written", p)
+		}
+	}
+	// One line for each .git, not for everything in it.
+	if got := strings.Join(logs, "\n"); got != "skipped /.git: Git's own data is not downloaded\nskipped /b/.git: Git's own data is not downloaded" {
+		t.Errorf("logs:\n%s", got)
+	}
+}
+
 // A pull that is killed has already recorded the files it finished: the manifest is saved every 20 downloads, not
 // only at the end. An ETag names a version and cannot be computed from a local file, so a file on disk without a
 // manifest entry cannot be told from a local edit; saving as it goes is what keeps that set small.

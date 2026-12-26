@@ -31,6 +31,7 @@ const result = { summary: 'Document the correct Compose file.', labels: ['type/d
 function fixture() {
   const timeline: Comment[] = [];
   const data: Record<string, unknown> = {
+    issues: [issue],
     'issues/5': issue,
     'issues/9': { ...pr },
     'pulls/9': { ...pr },
@@ -330,6 +331,27 @@ test('issue triage stops for the day at the cap; a maintainer replay still runs'
   assert.equal((await prepare(api, replay, capped))?.kind, 'issue');
   data['issues/comments'] = [...answered(2, '2026-12-11T01:00:00Z'), ...answered(5, '2026-12-10T11:00:00Z')];
   assert.equal((await prepare(api, opened, capped))?.kind, 'issue');
+});
+
+test('the cap holds when many issues are opened before the first one is answered', async () => {
+  const { api, data, calls } = fixture();
+  const now = new Date('2026-12-11T12:00:00Z');
+  const capped = { ...opts, issuesPerDay: 3, now };
+  const opened = (number: number, created_at: string, more = {}) => ({ ...issue, number, created_at, ...more });
+  const burst = Array.from({ length: 50 }, (_, i) => opened(300 + i, '2026-12-11T11:59:00Z'));
+  // None of these takes a place: an older issue with a new comment, and a pull request.
+  data.issues = [...burst, opened(250, '2026-12-11T11:00:00Z', { pull_request: {} }), opened(7, '2026-12-01T00:00:00Z')];
+  const started: number[] = [];
+  for (const one of burst) {
+    data[`issues/${one.number}`] = one;
+    data[`issues/${one.number}/comments`] = [];
+    const request = (await route(api, 'issues', { action: 'opened', issue: one }, opts.slug))!;
+    if (await prepare(api, request, capped)) started.push(one.number);
+  }
+  assert.deepEqual(started, [300, 301, 302]);
+  assert.ok(calls.some((c) => c.startsWith('GET issues?state=all&since=2026-12-10T12:00:00.000Z&per_page=100')));
+  const replay = (await route(api, 'workflow_dispatch', { inputs: { number: '349' } }, opts.slug))!;
+  assert.equal((await prepare(api, replay, capped))?.kind, 'issue');
 });
 
 test('model text cannot post links or HTML entities', () => {

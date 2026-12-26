@@ -250,8 +250,9 @@ namespace MirabaseDev {
     @extension("x-mirabase-capability", "knowledge:manage")
     @doc("""
       Change a webhook's URL, event kinds, description, or status, or skip what it has not delivered yet with
-      `reset_cursor`. Send at least one field. `status: active` also needs `knowledge:read`. Returns 503
-      `webhooks_unavailable` without an encryption key. Needs `knowledge:manage` and ownership of the webhook's Space.
+      `reset_cursor`. Send at least one field. Needs `knowledge:manage` and ownership of the webhook's Space; `url`,
+      `ops`, `reset_cursor` and `status: active` also need `knowledge:read`. Returns 503 `webhooks_unavailable` without
+      an encryption key.
       """)
     @summary("Update a webhook")
     update(@path webhook_id: DevId, @body body: DevUpdateWebhookRequest, ...DevWriteHeaders):

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
 
 // ListTree lists the whole tree recursively and returns the changes_cursor of the first page.
@@ -132,7 +134,7 @@ func (c *Client) StatTree(ctx context.Context, space, branch, path string) (*Tre
 		return nil, err
 	}
 	for i := range pg.Data {
-		if pg.Data[i].Path == path {
+		if pathkey.Key(pg.Data[i].Path) == pathkey.Key(path) {
 			return &pg.Data[i], nil
 		}
 	}
@@ -293,12 +295,13 @@ func (c *Client) CreateUpload(ctx context.Context, space, branch, path string, s
 	return &out, err
 }
 
-// UploadTargets is the API's DevUploadParts. Parts the server already has are not included.
+// UploadTargets is the API's DevUploadParts. Parts the server already has are in Received, not in Data.
 type UploadTargets struct {
 	Data []struct {
 		PartNumber int    `json:"part_number"`
 		URL        string `json:"url"`
 	} `json:"data"`
+	Received        []CompletedPart   `json:"received"`
 	RequiredHeaders map[string]string `json:"required_headers"`
 }
 
@@ -310,7 +313,8 @@ func (c *Client) UploadParts(ctx context.Context, uploadID string, parts []int) 
 	return &out, err
 }
 
-// PutPart uploads one part to a presigned URL and returns its ETag. The request carries no API key.
+// PutPart uploads one part to a presigned URL and returns its ETag. The request carries no API key. An expired URL is an
+// error with status 403.
 func (c *Client) PutPart(ctx context.Context, target string, headers map[string]string, body io.Reader, size int64) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, body)
 	if err != nil {
@@ -325,8 +329,12 @@ func (c *Client) PutPart(ctx context.Context, target string, headers map[string]
 		return "", scrub(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		return "", &Error{Status: resp.StatusCode, Code: "part_upload_failed", Message: "part upload failed"}
+	if status := resp.StatusCode; status >= 300 {
+		if CodeOf(parseError(resp)) == "upload_expired" {
+			// Engines up to 0.11 with the local object store answer 422, not 403 as S3 does.
+			status = http.StatusForbidden
+		}
+		return "", &Error{Status: status, Code: "part_upload_failed", Message: "part upload failed"}
 	}
 	return resp.Header.Get("ETag"), nil
 }

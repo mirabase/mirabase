@@ -107,7 +107,7 @@ export async function prepare(api: GitHub, req: Request, opts: Options): Promise
     plan = { kind: 'review', number: req.number, input: reviewInput(pr, files) };
   } else {
     if (req.kind === 'review') return;
-    if (req.capped && (await issueBudgetSpent(api, opts))) return;
+    if (req.capped && (await issueBudgetSpent(api, req.number, opts))) return;
     const labels = (await api.list<{ name: string }>('labels'))
       .map((l) => l.name)
       .filter((l) => /^(?:type|area)\/[a-z0-9-]+$/.test(l) || ['needs-info', 'needs-repro'].includes(l));
@@ -119,17 +119,21 @@ export async function prepare(api: GitHub, req: Request, opts: Options): Promise
 
 /**
  * Anyone can open an issue, and each one starts a Cloud task, so issue triage stops for the day once the App has
- * answered `issuesPerDay` issues in the last 24 hours. A maintainer can still replay an issue by number.
+ * answered `issuesPerDay` issues in the last 24 hours, or that many were opened before this one: a task takes minutes,
+ * and those of a burst are not answered yet. A maintainer can still replay an issue by number.
  */
-async function issueBudgetSpent(api: GitHub, opts: Options): Promise<boolean> {
+async function issueBudgetSpent(api: GitHub, number: number, opts: Options): Promise<boolean> {
   const limit = opts.issuesPerDay ?? ISSUES_PER_DAY;
   const since = new Date((opts.now ?? new Date()).getTime() - 24 * 3600 * 1000).toISOString();
   const recent = await api.list<Comment>(`issues/comments?since=${since}`, 3000);
   const answered = recent.filter(
     (c) => fromApp(c, opts.slug) && c.body?.startsWith('<!-- mirabase-repo-agent:issue:') && (c.created_at ?? since) >= since,
   ).length;
-  if (answered < limit) return false;
-  console.log(`Issue triage paused: ${answered} issues answered in the last 24 hours (limit ${limit})`);
+  // `since` goes by the last update, so the list also holds older issues; it holds pull requests too.
+  const updated = await api.list<Issue>(`issues?state=all&since=${since}`);
+  const before = updated.filter((i) => !i.pull_request && i.number < number && (i.created_at ?? since) >= since).length;
+  if (answered < limit && before < limit) return false;
+  console.log(`Issue triage paused: ${answered} issues answered and ${before} opened before this one in the last 24 hours (limit ${limit})`);
   return true;
 }
 

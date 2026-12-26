@@ -8,6 +8,7 @@ import { AGENT_COORDINATION_MIGRATION } from "./core-agent-coordination.js"
 import { API_KEY_REVEAL_MIGRATION } from "./core-api-key-reveal.js"
 import { CORE_BASELINE_MIGRATION } from "./core-baseline.js"
 import { BRANCH_NODE_OCCURRED_AT_MIGRATION } from "./core-branch-node-occurred-at.js"
+import { BRANCH_NODE_ORIGINS_MIGRATION } from "./core-branch-node-origins.js"
 import { CAPTURE_SIZE_COLUMNS_MIGRATION } from "./core-capture-size-columns.js"
 import { CHANGE_EVENT_WRITER_MIGRATION } from "./core-change-event-writer.js"
 import { CUE_JOB_STAGE_MIGRATION } from "./core-cue-job-stage.js"
@@ -18,10 +19,13 @@ import { HISTORY_RETENTION_MIGRATION } from "./core-history-retention.js"
 import { JOB_RUN_RETENTION_MIGRATION } from "./core-job-run-retention.js"
 import { KNOWLEDGE_ONTOLOGY_MIGRATION } from "./core-knowledge-ontology.js"
 import { VERSION_WRITER_MIGRATION } from "./core-version-writer.js"
+import { MANAGEMENT_KEYS_MIGRATION } from "./core-management-keys.js"
+import { PRINCIPAL_REMOVED_MIGRATION } from "./core-principal-removed.js"
 import { MEMORY_CHANGE_EVENTS_MIGRATION } from "./core-memory-change-events.js"
 import { MEMORY_TRANSITIONS_MIGRATION } from "./core-memory-transitions.js"
 import { MEMORY_CUE_EMBEDDINGS_MIGRATION } from "./core-memory-cue-embeddings.js"
 import { PATH_NODE_ENTRY_SPACE_MIGRATION } from "./core-path-node-entry-space.js"
+import { PROCESSING_RETENTION_MIGRATION } from "./core-processing-retention.js"
 import { STORAGE_USAGE_DRIFT_MIGRATION } from "./core-storage-usage-drift.js"
 import { X6_LINEAGE_MIGRATION } from "./core-x6-lineage.js"
 import type { SchemaBuild, SchemaEdition } from "./edition.js"
@@ -51,6 +55,10 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   API_KEY_REVEAL_MIGRATION,
   CHANGE_EVENT_WRITER_MIGRATION,
   MEMORY_CHANGE_EVENTS_MIGRATION,
+  MANAGEMENT_KEYS_MIGRATION,
+  PRINCIPAL_REMOVED_MIGRATION,
+  PROCESSING_RETENTION_MIGRATION,
+  BRANCH_NODE_ORIGINS_MIGRATION,
 ]
 
 /** The open-source build adds nothing to the general schema. */

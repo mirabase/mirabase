@@ -198,7 +198,7 @@ Führe es erneut aus, sobald die Quelle gewachsen ist: Neue Erinnerungen und Nac
 Öffne deinen Coding-Agenten in einem leeren Verzeichnis und füge diesen Prompt ein. Jeder Agent, der Shell-Befehle ausführen kann, eignet sich: Claude Code, Codex, Cursor, Gemini CLI und andere.
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 Wechsle in das Verzeichnis mirabase. Folge den ersten beiden Schritten im Abschnitt
 „If you were asked to set Mirabase up for someone“ in AGENTS.md. Prüfe die Voraussetzungen,
 starte den Starter-Stack mit Docker Compose und führe die Demo aus. Notiere die Versions-ID
@@ -371,7 +371,7 @@ Für ein Gedächtnis über Sitzungen hinweg in Claude Code speichert das Plugin 
 Oder starte aus einem Klon: das Release klonen, Engine und Datenbank starten, API-URL und Schlüssel in die Shell laden und die Demo ausführen:
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -499,12 +499,12 @@ Mit `docker compose -f compose.quickstart.yml down` stoppst du den Starter (mit 
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript-SDK](../sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python-SDK](../sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.8` | [Go-SDK](../sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.12.0` | [Go-SDK](../sdks.md#go) |
 | CLI (macOS, Linux) | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` oder `npm install -g @mirabase/cli` | [CLI](../sdks.md#cli) |
 
 Unter Debian, Ubuntu oder mit Homebrew-Python installierst du das SDK in einer virtuellen Umgebung (PEP 668): `python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`.
 
-`main` kann Funktionen beschreiben, die noch in keinem Release enthalten sind: Das [Changelog](../../CHANGELOG.md) führt sie unter „Unreleased“ auf. Die Dokumentation der installierten Version findest du unter ihrem Tag, zum Beispiel [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8).
+`main` kann Funktionen beschreiben, die noch in keinem Release enthalten sind: Das [Changelog](../../CHANGELOG.md) führt sie unter „Unreleased“ auf. Die Dokumentation der installierten Version findest du unter ihrem Tag, zum Beispiel [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0).
 
 Die Clients lesen Adresse und Schlüssel aus `MIRABASE_API_URL` und `MIRABASE_API_KEY`; die `eval`-Zeile im [Schnellstart](#schnellstart) lädt sie für den Starter. Ohne `MIRABASE_API_URL` verbinden sie sich mit Mirabase Cloud und brauchen dann einen Schlüssel für Mirabase Cloud.
 
@@ -830,7 +830,7 @@ Weitere Antworten: [docs/faq.md](../faq.md) · [mirabase.io/faq](https://mirabas
 Für den Produktivbetrieb nutze den Stack für einen Rechner: die Engine mit Datenbank, Vektorindex und Objektspeicher, eingerichtet von einem Skript. Läuft der Starter, beende ihn vorher (`docker compose -f compose.quickstart.yml down` in seinem Verzeichnis behält seine Daten): beide nutzen Port 4010. Aus einem Klon oder aus dem `mirabase`-Verzeichnis, das du schon hast (dann die erste Zeile überspringen):
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"
@@ -951,7 +951,7 @@ Der [Engineering-Überblick](https://mirabase.io/roadmap/overview) ordnet jede K
 
 Jeder kann ein Issue eröffnen, ohne vorher zu fragen: [einen Fehler melden](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml), [eine Funktion vorschlagen](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml), [um die Anbindung eines Tools bitten](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml), [einen Anwendungsfall teilen](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), [auf unklare Dokumentation hinweisen](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml) oder [ein Issue ohne Vorlage eröffnen](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE).
 
-Pull Requests sind willkommen: Beginne mit [CONTRIBUTING.md](../../CONTRIBUTING.md).
+Pull Requests sind willkommen: Such dir unter [Start here](https://github.com/mirabase/mirabase/issues/151) eine Aufgabe aus oder bring deinen eigenen Fix mit. Die Schritte stehen in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 <details><summary>Wie Beiträge geprüft werden und wo du anfangen kannst</summary>
 

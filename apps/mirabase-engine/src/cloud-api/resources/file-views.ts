@@ -88,6 +88,15 @@ function objectStream(engine: Engine, auth: AuthContext): OriginalObjectStream {
   }
 }
 
+/**
+ * The original of a text entry as text, decoded as the masked `view=raw` decodes it. For a check inside the server:
+ * nothing of it is returned to the caller, so no access is recorded.
+ */
+export async function readOriginalText(engine: Engine, auth: AuthContext, capture: VisibleOriginalCapture, signal: AbortSignal): Promise<string> {
+  const opened = await openOriginal(engine, capture, signal, objectStream(engine, auth))
+  return new TextDecoder().decode(await new Response(opened.body).arrayBuffer())
+}
+
 async function rawView(engine: Engine, auth: AuthContext, request: EntryViewRequest): Promise<EntryViewResult> {
   const capture = await readCapture(engine, auth, request)
   // The original of a URL entry is an envelope written by the engine with no caller bytes; the page content is in

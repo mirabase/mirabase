@@ -8,7 +8,12 @@ import type { Queryable } from "@mirabase/database"
  * Read per version, since a hit may not be the latest version. The caller must pass only authorized ids; no permission
  * check happens here.
  */
-export type PassageTimes = { readonly occurred_at?: string; readonly modified_at: string }
+export type PassageTimes = {
+  readonly occurred_at?: string
+  readonly modified_at: string
+  /** On a written team memory only: the display name of who wrote this version, or the principal id without one. */
+  readonly author?: string
+}
 
 export async function readPassageTimes(
   db: Queryable,
@@ -16,19 +21,22 @@ export async function readPassageTimes(
   versionIds: readonly string[],
 ): Promise<ReadonlyMap<string, PassageTimes>> {
   if (versionIds.length === 0) return new Map()
-  const rows = await db.query<{ readonly id: string; readonly occurred_at: Date | null; readonly created_at: Date }>(
-    `SELECT v.id, e.occurred_at, v.created_at
+  const rows = await db.query<{ readonly id: string; readonly occurred_at: Date | null; readonly created_at: Date; readonly author?: string | null }>(
+    `SELECT v.id, e.occurred_at, v.created_at,
+            CASE WHEN e.memory_scope = 'project' AND e.memory_kind IS NOT NULL THEN COALESCE(p.display_name, v.principal_id) END AS author
        FROM versions AS v JOIN entries AS e ON e.id = v.entry_id
+       LEFT JOIN principals AS p ON p.tenant = e.tenant AND p.id = v.principal_id
       WHERE e.tenant = $1 AND v.id = ANY($2::text[])`,
     [tenantId, [...new Set(versionIds)]],
   )
   return new Map(rows.rows.map((row) => [row.id, {
     ...(row.occurred_at === null ? {} : { occurred_at: row.occurred_at.toISOString() }),
     modified_at: row.created_at.toISOString(),
+    ...(row.author === null || row.author === undefined ? {} : { author: row.author }),
   }]))
 }
 
-export function passageTimeFields(times: PassageTimes | undefined): { readonly occurred_at?: string; readonly modified_at?: string } {
+export function passageTimeFields(times: PassageTimes | undefined): Partial<PassageTimes> {
   return times === undefined ? {} : times
 }
 

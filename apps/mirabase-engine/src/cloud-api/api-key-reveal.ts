@@ -37,20 +37,35 @@ export async function assertCredentialMayShowKeys(
   env: Readonly<Record<string, string | undefined>>,
   issuer: AuthContext,
 ): Promise<void> {
-  const keyId = issuer.api_key?.key_id
-  if (keyId === undefined) return
-  if (keyRevealSeam().hosted || declaresCloudOidc(env)) {
+  const credential = await personalCredentialOf(tx, env, issuer)
+  if (credential === "key_where_people_sign_in") {
     throw new EngineError("forbidden", 403, "A request made with an API key cannot show API keys: sign in to the console to show one")
   }
-  const row = (await tx.query<{ readonly issued_by_key_id: string | null }>(
-    "SELECT issued_by_key_id FROM api_keys WHERE tenant = $1 AND id = $2", [issuer.tenant_id, keyId],
-  )).rows[0]
-  if (row === undefined || row.issued_by_key_id !== null) {
+  if (credential === "issued_key") {
     throw new EngineError(
       "forbidden", 403,
       "Only the root key issued by the operator can show API keys: a key issued through the API, such as an agent's key, cannot",
     )
   }
+}
+
+/**
+ * Whether the request was made by a person: `person` for a console session or an OIDC sign-in, and for the operator's
+ * root key on a deployment where nobody can sign in (the rule explained above). Otherwise why not. Also decides who may
+ * create a management key (`management-key-service.ts`).
+ */
+export async function personalCredentialOf(
+  tx: Transaction,
+  env: Readonly<Record<string, string | undefined>>,
+  issuer: AuthContext,
+): Promise<"person" | "key_where_people_sign_in" | "issued_key"> {
+  const keyId = issuer.api_key?.key_id
+  if (keyId === undefined) return "person"
+  if (keyRevealSeam().hosted || declaresCloudOidc(env)) return "key_where_people_sign_in"
+  const row = (await tx.query<{ readonly issued_by_key_id: string | null }>(
+    "SELECT issued_by_key_id FROM api_keys WHERE tenant = $1 AND id = $2", [issuer.tenant_id, keyId],
+  )).rows[0]
+  return row === undefined || row.issued_by_key_id !== null ? "issued_key" : "person"
 }
 
 /** Successful reveals one principal may make in an hour, across its keys and sessions. */

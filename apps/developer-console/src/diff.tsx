@@ -7,6 +7,18 @@ export type DiffMessages = {
   readonly label: string
 }
 
+export type DiffLine = { readonly text: string; readonly kind: "added" | "removed" | "hunk" | undefined }
+
+/** A unified diff's lines for people: without the file header and the `@@` positions; "…" stands between two places. */
+export function diffLines(diff: string): readonly DiffLine[] {
+  const lines = diff.replace(/\n$/u, "").split("\n")
+  const first = lines.findIndex((line) => line.startsWith("@@"))
+  // Below the first `@@` a line starting with `---` is a removed line, not the header.
+  return lines.slice(first + 1).map((line) => (
+    line.startsWith("@@") ? { text: "…", kind: "hunk" } : { text: line, kind: line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : undefined }
+  ))
+}
+
 export function UnifiedDiff({ diff, messages }: { readonly diff: DiffContent; readonly messages: DiffMessages }) {
   return (
     <>
@@ -14,8 +26,8 @@ export function UnifiedDiff({ diff, messages }: { readonly diff: DiffContent; re
       {diff.diff_omitted !== undefined && <p className="muted">{messages.omitted(diff.diff_omitted)}</p>}
       {diff.unified_diff !== undefined && diff.unified_diff !== "" && (
         <pre className="review-diff" tabIndex={0} aria-label={messages.label}>
-          {diff.unified_diff.split("\n").map((line, index) => (
-            <span key={index} data-line={line.startsWith("+") && !line.startsWith("+++") ? "added" : line.startsWith("-") && !line.startsWith("---") ? "removed" : line.startsWith("@@") ? "hunk" : undefined}>{line}{"\n"}</span>
+          {diffLines(diff.unified_diff).map((line, index) => (
+            <span key={index} data-line={line.kind}>{line.text}{"\n"}</span>
           ))}
         </pre>
       )}

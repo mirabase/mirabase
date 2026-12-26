@@ -14,11 +14,12 @@ import type { ScopeFilter } from "./recall-scope.js"
  *   profiles);
  * - `agentMemoryVisibilitySql`: other agents' private memories are invisible;
  * - `entrySpaceAccessPredicate` (when `readScope` is true): the read root, including the exception that an agent's own
- *   private memories are not bound by it, so keys bound to an agent principal are pushed down too.
+ *   private memories are not bound by it, so keys bound to an agent principal are pushed down too; and, for a public
+ *   knowledge repository, that the entry is a published file.
  *
- * The caller sets `readScope` to whether it has a read root in the requested Spaces; without one the clause is omitted,
- * which saves two subqueries per hit row. A root set in the middle of a request is still caught by the authoritative
- * recheck, and `selectAuthorizedRecallHits` recomputes scores over readable chunks.
+ * The caller sets `readScope` to whether it has a read root in the requested Spaces or reads published files only;
+ * otherwise the clause is omitted, which saves two subqueries per hit row. A root set in the middle of a request is
+ * still caught by the authoritative recheck, and `selectAuthorizedRecallHits` recomputes scores over readable chunks.
  *
  * This is not a security boundary: the dense branch uses an external index that cannot take these predicates, and
  * authorization still rests only on the authoritative recheck. `/v1` callers do not pass it.
@@ -32,7 +33,7 @@ export type CandidateAuthority = {
    * recheck; by default text only.
    */
   readonly includeKinds?: readonly string[]
-  /** The caller has a read root in the requested Spaces: the read root clause is added. */
+  /** The caller has a read root in the requested Spaces or reads published files only: the clause for both is added. */
   readonly readScope: boolean
 }
 

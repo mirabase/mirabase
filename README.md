@@ -12,6 +12,8 @@ Claude Code moves the release from Friday to Monday in `launch.md`. Once Mirabas
 
 [Run it locally](#run-it-in-one-container) · [Connect an agent](#connect-your-agent-or-your-code) · [Self-host Mirabase](#deploy) · [See the benchmarks](docs/benchmarks.md)
 
+[Open an issue](https://github.com/mirabase/mirabase/issues/new/choose) when something is broken, missing or unclear. Anyone with a GitHub account is welcome, even without a fix.
+
 <p align="center"><img alt="The Mirabase console's memory graph: the whole map, then the pointer moves to the memory 'The Tern launch is on March 18.' and its three source files light up, the view zooms in around it, its card opens listing those sources, and the view zooms back out to the whole map." src="docs/assets/films/console-graph.gif" width="820"></p>
 <p align="center"><sub><strong>Trace an agent's memory back to its sources.</strong> Select a memory in the console's interactive graph (<code>mirabase web</code>) to see the files that support it; each extracted memory cites its source version and sentence.</sub></p>
 
@@ -217,7 +219,7 @@ Run it again whenever the source has grown: new memories and messages are added,
 Open your coding agent in an empty directory and paste this prompt. Any agent that can run shell commands works: Claude Code, Codex, Cursor, Gemini CLI and others.
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 Enter the mirabase directory. Follow steps 1 and 2 of "If you were asked to set Mirabase
 up for someone" in AGENTS.md. Check prerequisites, start the Docker Compose starter and
 run the demo. Keep the version ID from the edit. Skip the root key export.
@@ -388,7 +390,7 @@ For memory across sessions in Claude Code, the [mirabase/skills](https://github.
 Or start from a clone: clone the release, start the engine and database, load the API URL and key into your shell, and run the demo:
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -516,12 +518,12 @@ Stop the starter with `docker compose -f compose.quickstart.yml down` (add `-v` 
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](docs/sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](docs/sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.8` | [Go SDK](docs/sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.12.0` | [Go SDK](docs/sdks.md#go) |
 | CLI (macOS, Linux) | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` or `npm install -g @mirabase/cli` | [CLI](docs/sdks.md#cli) |
 
 On Debian, Ubuntu or Homebrew Python, install the SDK in a virtual environment (PEP 668): `python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`.
 
-`main` can describe functions that no release has yet: the [changelog](CHANGELOG.md) lists them under "Unreleased". For the documentation of the version you installed, open its tag, such as [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8).
+`main` can describe functions that no release has yet: the [changelog](CHANGELOG.md) lists them under "Unreleased". For the documentation of the version you installed, open its tag, such as [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0).
 
 The clients read the address and key from `MIRABASE_API_URL` and `MIRABASE_API_KEY`, which the `eval` line in the [Quickstart](#quickstart) loads for the starter. Without `MIRABASE_API_URL` they connect to Mirabase Cloud, which needs a Mirabase Cloud key.
 
@@ -707,7 +709,7 @@ For the memory lifecycle (write to forgetting), request path, repository layout,
 
 - **The same data for every client.** Claude Code, Codex, Cursor and any other MCP client connect to the same Space at `/mcp`; the SDKs and the REST API reach the same data.
 - **Check before overwriting.** Read a file to get its `etag` (`mira.files.read` over MCP) and send it as `If-Match` (`if_match` in MCP) when you write. If another version was written in the meantime, the write fails with `412 precondition_failed` and nothing is overwritten.
-  A Space owner can turn on `require_if_match_for_agents`: an agent that overwrites an existing file without `If-Match` then gets `428 precondition_required` and is told to reread and retry.
+  New Spaces have `require_if_match_for_agents` on, apart from the Default Space of a new installation or account, and a Space owner can switch it. When it is on, an agent that overwrites an existing file without `If-Match` gets `428 precondition_required` and is told to reread and retry.
 - **See who changed what.** A new version records its writer: the connection it came through (an MCP connection, a delegation or a key) and the name of that connection's key at the time, such as "Claude" or "Cursor". The name is always a key's name, never what a client says about itself; when a person writes in a session or a delegation, the change feed and activity show that person's display name. An approved proposal keeps the name of the connection that proposed it. Anyone who can read the Space sees the name in the versions list and the receipt of a file write (`written_by`), and in `mira_history` and `mira_save` over `/mcp/lean`; key and client details are shown to tenant admins only.
   A file write (`PUT` or `PATCH files`, or `mira_save`) can carry a one-line `message` and the version it was based on (`If-Match`, which enforces it, or `base_version_id`, which records it); a write whose base was not the latest version is flagged `stale_base`. These writes also record the lines they added and removed for text files of up to 1 MiB ([details](docs/api.md#several-agents-in-one-space)).
   The change feed lists changes, and activity (`mira.activity` over MCP) groups recent changes by principal, not by connection: agents connected as the same person appear as that person. Both take `actor_id`, `exclude_actor` and `session_id` filters and show the principal's display name (`actor_display_name` in the change feed). Without `session_id`, activity also counts the writes refused with 412 or 428.
@@ -829,6 +831,10 @@ Mirabase is the open-source engine; Mirabase Cloud is the hosted service at [mir
 
 Any MCP client and any HTTP client. `npx @mirabase/mcp install` writes the configuration for Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop and DeepSeek Harness; there are SDKs for TypeScript, Python and Go, and integrations for LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, the OpenAI Agents SDK and the Vercel AI SDK ([Integrations](#integrations)). · [Use it with your tools](#which-tools-does-mirabase-work-with)
 
+### What should I know before I choose Mirabase?
+
+Your own engine has no storage or monthly write quota unless you set one, but its backups, upgrades and language model are yours to run; Mirabase Cloud runs those for you, and its free plan has quotas that stop the work over them instead of charging for it. Files move in and out with an export and an import, or with the CLI when they are over 16 MiB; memories and version history do not move yet. Before 1.0 a minor release can contain breaking changes, and even a patch release can need the engine stopped for a migration; the [changelog](CHANGELOG.md) lists both. [Before you choose](docs/faq.md#before-you-choose) has the details, with limits, cost and where your content goes.
+
 More answers: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
 
 ## Deploy
@@ -845,7 +851,7 @@ More answers: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.i
 For production, run the one-machine stack: the engine with its database, vector index and object store, set up by one script. Free port 4010 first. Use `docker stop -t 90 mirabase` for the single container or `docker compose -f compose.quickstart.yml down` for the starter. Both keep the data volume. From a clone, or from the `mirabase` directory you already have (then skip the first line):
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"
@@ -921,6 +927,7 @@ Mirabase Cloud runs the same engine and API as a hosted service at [mirabase.io]
 | TypeScript frameworks | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
 | Python frameworks | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |
 | Examples | Chat with your files, branch review, per-user memory, a research assistant, memory for a coding agent ([examples](examples/README.md)) |
+| Space templates | A filled Space, an agent with its own key and a first answer, with one command: project memory for coding agents, a second brain from an Obsidian vault, an agent team with a reviewer ([templates/spaces](templates/spaces/README.md)) |
 
 See [docs/sdks.md](docs/sdks.md) to build the SDKs and CLI from this checkout, and [integrations/README.md](integrations/README.md) for framework adapters.
 
@@ -965,7 +972,7 @@ The [Engineering Overview](https://mirabase.io/roadmap/overview) maps each compo
 
 Anyone can open an issue, without asking first: [report a bug](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml), [request a feature](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml), [ask us to connect a tool](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml), [share a use case](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), [point out unclear docs](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml) or [open a blank one](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE).
 
-Pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md).
+Pull requests are welcome: pick a task from [Start here](https://github.com/mirabase/mirabase/issues/151) or bring your own fix, and see [CONTRIBUTING.md](CONTRIBUTING.md) for the steps.
 
 <details><summary>How contributions are reviewed, and where to start</summary>
 

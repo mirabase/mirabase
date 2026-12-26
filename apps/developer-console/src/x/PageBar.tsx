@@ -14,7 +14,7 @@ export const PageBarHost = createContext<HTMLElement | null | undefined>(undefin
 
 export function PageBar({ title, count, children }: {
   readonly title: string
-  /** The page's total: a tally (`300+` when the list was not read to its end) or a ready text (`34 files · 2.9 MB`). */
+  /** The page's total: a tally (`300+` when the list was not read to its end) or a ready text (`34 files, 2.9 MB`). */
   readonly count?: Tally | string | undefined
   /** The actions: outlined buttons, links, and at most one solid button. */
   readonly children?: ReactNode

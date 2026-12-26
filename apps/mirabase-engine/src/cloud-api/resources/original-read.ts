@@ -46,7 +46,6 @@ export type OriginalObjectStream = (input: {
 }) => Promise<{
   readonly body: ReadableStream<Uint8Array>
   readonly contentLength: number
-  readonly mediaType?: string | undefined
   readonly range?: OriginalByteRange | undefined
 }>
 
@@ -66,6 +65,11 @@ export type OpenedOriginal = {
  * recorded length, the range is computed before opening and fetched by range, so reading the tail of a multi-gigabyte
  * file does not pull the whole object. Otherwise (local L0, no recorded length, or a store that ignored the range) the
  * whole original is returned and `originalRangeBody` slices it.
+ *
+ * The media type of the stored object is not compared and never served. A branch keeps the same bytes once
+ * (`heldBlob`), so files of different types share an object that carries the type of the first write, and a merge hands
+ * that object to main. The bytes are identified by the reference, the recorded length and the hash checked when they
+ * were stored; callers send `safeOriginalMediaType` of the file's own type.
  */
 export async function openOriginal(
   engine: Engine,
@@ -85,7 +89,6 @@ export async function openOriginal(
     const opened: {
       readonly body: ReadableStream<Uint8Array>
       readonly contentLength: number
-      readonly mediaType?: string | undefined
       readonly range?: OriginalByteRange | undefined
     } = capture.origin.location === "l0"
       ? await engine.l0.streamBytes(capture.origin.l0Path, maxBytes, signal)
@@ -97,14 +100,6 @@ export async function openOriginal(
     if (capture.declaredLength !== undefined && opened.contentLength !== capture.declaredLength) {
       await opened.body.cancel("immutable original length mismatch")
       throw originalUnavailable()
-    }
-    if (capture.origin.location === "object" && opened.mediaType !== undefined) {
-      const expected = safeOriginalMediaType(capture.mediaType)
-      const actual = safeOriginalMediaType(opened.mediaType)
-      if (expected !== "application/octet-stream" && actual !== expected) {
-        await opened.body.cancel("immutable original media type mismatch")
-        throw originalUnavailable()
-      }
     }
     if (opened.range === undefined) return { body: opened.body, contentLength: opened.contentLength }
     // The length already matched the recorded value, so a returned range can only equal the requested one; anything

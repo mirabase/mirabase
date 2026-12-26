@@ -1,41 +1,28 @@
 /**
- * Home's Activity: one feed of what changed in the Space, newest first, under day headers, with a line where the
- * person's last visit falls. Pure: Home gives the lists it has read, this folds them into rows.
+ * Home's Just changed: what changed in the Space, folded into rows, and which row stands in which place. Pure: Home
+ * gives the lists it has read.
  *
  * - files: added or changed; files added to the same folder within an hour are one row;
- * - memories: a new one, or one that took the place of another (`supersedes`);
- * - agents (Owners and Admins): the request log folded per credential and day. An agent that changed something or
- *   whose requests failed has a row of its own; those that only read are one row a day, so that they do not push what
- *   changed out of a short list. The log carries no tokens.
+ * - memories: a new one, or one that took the place of another (`supersedes`).
+ * What agents did without changing anything is not here: Activity has it.
  * The Cloud API does not say who changed a file; the local edition does (`actors`).
  */
 import { localeOf, type Language } from "../../i18n.ts"
-import type { RequestLog } from "../../observe/types.ts"
 import type { Entry, Memory } from "../../space-data.ts"
 import { fileName, shownPath } from "../../x/paths.ts"
 
-export const FEED_ROWS = 12
+/** The places on Home. They never move; what stands in them does. */
+export const PLACES = 8
 /** Files added to one folder within this time of each other are one row. */
 export const FOLD_MS = 3_600_000
 /** A file whose current version was written this soon after it was created was added, not changed. */
 const ADDED_MS = 60_000
 
-/**
- * `whole` is false on a day the request log was not read back to the start of: the row's numbers are lower bounds.
- * `counted` is false on such a day before the newest one: what was read of it is chance, so it is told without numbers.
- */
+/** `key` stays the same while a row grows (one more file in the folder) or its file changes again. */
 export type FeedRow =
   | { readonly type: "file"; readonly key: string; readonly at: string; readonly entry: Entry; readonly what: "added" | "changed"; readonly actor: string | undefined }
-  | { readonly type: "files"; readonly key: string; readonly at: string; readonly folder: string; readonly entries: readonly Entry[] }
+  | { readonly type: "files"; readonly key: string; readonly at: string; readonly folder: string; readonly entries: readonly Entry[]; readonly actor: string | undefined }
   | { readonly type: "memory"; readonly key: string; readonly at: string; readonly memory: Memory; readonly was: string | undefined; readonly from: { readonly entryId: string; readonly name: string | undefined } | "conversation" | undefined }
-  | { readonly type: "agent"; readonly key: string; readonly at: string; readonly agent: string; readonly credential: string; readonly keyId: string | undefined; readonly whole: boolean; readonly counted: boolean; readonly requests: number; readonly writes: number; readonly failed: number; readonly rateLimited: number }
-  /** The agents that only read on a day, without an error: how many, and their requests together. */
-  | { readonly type: "readers"; readonly key: string; readonly at: string; readonly whole: boolean; readonly agents: number; readonly requests: number }
-
-export type FeedItem =
-  | { readonly type: "day"; readonly key: string; readonly day: string }
-  | { readonly type: "visit"; readonly key: string; readonly at: string }
-  | { readonly type: "row"; readonly key: string; readonly row: FeedRow }
 
 export type FeedInput = {
   readonly spaceId: string
@@ -44,23 +31,8 @@ export type FeedInput = {
   readonly memories: readonly Memory[]
   /** Replaced memories, for the old text of `was <old>`. */
   readonly superseded: readonly Memory[]
-  /** The agents' requests; `undefined` for a Member (who is not shown them) and when they could not be read. */
-  readonly requests: readonly RequestLog[] | undefined
-  /** Everything since this time was read; `undefined`: the whole log. */
-  readonly requestsFrom?: string | undefined
-  readonly agentName: (row: RequestLog) => string
-  readonly isWrite: (row: RequestLog) => boolean
-  /**
-   * The Spaces a key is limited to, by key id; a key that is not in it reaches every Space. The log names the Space of
-   * a request only when its address does, which a search or an answer does not: those are left out here when their key
-   * cannot reach this Space.
-   */
-  readonly reach?: ReadonlyMap<string, readonly string[]> | undefined
   /** Local edition: who last changed a file, by entry id. `undefined` in Cloud. */
   readonly actors: ReadonlyMap<string, string> | undefined
-  /** When the visit before this one ended. */
-  readonly visit: string | undefined
-  readonly limit?: number
 }
 
 /** The folder of a path, with its closing slash (`meetings/`); the root is `/`. */
@@ -68,13 +40,6 @@ export function folderOfPath(path: string): string {
   const shown = shownPath(path)
   const cut = shown.lastIndexOf("/")
   return cut < 0 ? "/" : shown.slice(0, cut + 1)
-}
-
-/** The local calendar day of a time, `2026-12-22`. */
-export function dayOf(at: string): string {
-  const date = new Date(at)
-  const two = (value: number): string => String(value).padStart(2, "0")
-  return `${String(date.getFullYear())}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }
 
 /** When a file's current version was written, and whether that made the file or changed it. */
@@ -97,12 +62,16 @@ function fileRows(input: FeedInput): FeedRow[] {
     const run = open.get(folder)
     open.delete(folder)
     if (run === undefined) return
-    const [first] = run.entries
-    if (run.entries.length === 1 && first !== undefined) {
-      rows.push({ type: "file", key: `file:${first.id}`, at: run.at, entry: first, what: "added", actor: input.actors?.get(first.id) })
-    } else {
-      rows.push({ type: "files", key: `files:${first?.id ?? folder}`, at: run.at, folder, entries: run.entries })
+    // Named by the oldest of the run: the newer ones that join it leave the row where it is.
+    const oldest = run.entries.at(-1)
+    if (oldest === undefined) return
+    const key = `file:${oldest.id}`
+    if (run.entries.length === 1) {
+      rows.push({ type: "file", key, at: run.at, entry: oldest, what: "added", actor: input.actors?.get(oldest.id) })
+      return
     }
+    const actors = new Set(run.entries.map((entry) => input.actors?.get(entry.id)))
+    rows.push({ type: "files", key, at: run.at, folder, entries: run.entries, actor: actors.size === 1 ? [...actors][0] : undefined })
   }
   for (const event of events) {
     const path = event.entry.file?.path
@@ -141,86 +110,89 @@ function memoryRows(input: FeedInput): FeedRow[] {
     }))
 }
 
-type AgentRow = Extract<FeedRow, { type: "agent" }>
-
-/** Whether a request can have been about this Space: it says so, or it says nothing and its key reaches the Space. */
-function concerns(row: RequestLog, input: Pick<FeedInput, "spaceId" | "reach">): boolean {
-  if (row.space_id !== undefined) return row.space_id === input.spaceId
-  const spaces = row.key_id === undefined ? undefined : input.reach?.get(row.key_id)
-  return spaces === undefined || spaces.includes(input.spaceId)
-}
-
-function agentRows(input: FeedInput): FeedRow[] {
-  const days = new Map<string, AgentRow>()
-  const read = (at: string): boolean => input.requestsFrom === undefined || Date.parse(input.requestsFrom) <= new Date(at).setHours(0, 0, 0, 0)
-  for (const row of input.requests ?? []) {
-    if (!concerns(row, input)) continue
-    const credential = row.key_id ?? `${row.principal_id}:${row.client_name ?? row.client}`
-    const key = `agent:${credential}:${dayOf(row.created_at)}`
-    const seen = days.get(key)
-    const failed = row.status >= 400 && row.status !== 429 ? 1 : 0
-    const rate = row.status === 429 ? 1 : 0
-    // A request that failed wrote nothing.
-    const wrote = row.status < 400 && input.isWrite(row) ? 1 : 0
-    if (seen === undefined) {
-      days.set(key, { type: "agent", key, at: row.created_at, agent: input.agentName(row), credential, keyId: row.key_id, whole: read(row.created_at), counted: true, requests: 1, writes: wrote, failed, rateLimited: rate })
-    } else {
-      days.set(key, { ...seen, at: seen.at > row.created_at ? seen.at : row.created_at, requests: seen.requests + 1, writes: seen.writes + wrote, failed: seen.failed + failed, rateLimited: seen.rateLimited + rate })
-    }
-  }
-  // The agents that only read, without an error, are one row a day; one alone keeps its name. Before the newest day a
-  // part of a day's reads is a number that says nothing, so it is left out; what changed or failed is not.
-  const rows: FeedRow[] = []
-  const newest = [...days.values()].reduce((day, row) => (dayOf(row.at) > day ? dayOf(row.at) : day), "")
-  const quiet = new Map<string, AgentRow[]>()
-  for (const row of days.values()) {
-    const counted = row.whole || dayOf(row.at) === newest
-    if (row.writes + row.failed + row.rateLimited > 0) rows.push(counted ? row : { ...row, counted })
-    else if (counted) quiet.set(dayOf(row.at), [...(quiet.get(dayOf(row.at)) ?? []), row])
-  }
-  for (const [day, readers] of quiet) {
-    const [first] = readers
-    if (first === undefined) continue
-    rows.push(readers.length === 1 ? first : {
-      type: "readers", key: `readers:${day}`, whole: first.whole, agents: readers.length,
-      at: readers.reduce((at, row) => (row.at > at ? row.at : at), first.at),
-      requests: readers.reduce((sum, row) => sum + row.requests, 0),
-    })
-  }
-  return rows
-}
-
-/** The rows of the feed, newest first, at most `limit`. */
+/** Every change the lists tell of, newest first. */
 export function feedRows(input: FeedInput): readonly FeedRow[] {
-  const order: Readonly<Record<FeedRow["type"], number>> = { file: 0, files: 0, memory: 1, agent: 2, readers: 3 }
-  return [...fileRows(input), ...memoryRows(input), ...agentRows(input)]
+  const order: Readonly<Record<FeedRow["type"], number>> = { file: 0, files: 0, memory: 1 }
+  return [...fileRows(input), ...memoryRows(input)]
     .sort((a, b) => b.at.localeCompare(a.at) || order[a.type] - order[b.type] || a.key.localeCompare(b.key))
-    .slice(0, input.limit ?? FEED_ROWS)
+}
+
+// ---- The places ----
+
+export type Place = FeedRow | undefined
+
+/** What a row says, so that the same row read again is not a change. */
+function saying(row: FeedRow): string {
+  if (row.type === "memory") return JSON.stringify([row.at, row.memory.text, row.memory.status, row.was, row.from])
+  if (row.type === "file") return JSON.stringify([row.at, row.what, row.entry.title, row.entry.file?.path, row.entry.knowledge.state, row.actor])
+  return JSON.stringify([row.at, row.entries.length, row.folder, foldedStates(row.entries), row.actor])
+}
+
+/** Whether `next` is the thing of `row` again: the same record, or the memory that took the place of that one. */
+export function follows(row: Place, next: Place): boolean {
+  if (row === undefined || next === undefined) return false
+  return row.key === next.key || (row.type === "memory" && next.type === "memory" && next.memory.supersedes === row.memory.id)
+}
+
+/** The first drawing: the newest rows, newest first. */
+export function firstPlaces(rows: readonly FeedRow[]): readonly Place[] {
+  return Array.from({ length: PLACES }, (_, at) => rows[at])
 }
 
 /**
- * The feed as it is drawn: a header where the day changes, and the visit line before the first row the person has
- * seen already. The line is left out when every row is newer than the visit (it would fall below the last one).
+ * The next single step from what stands to what `rows` (newest first) say, or `undefined` when nothing is left to do.
+ * A row that changed changes in its place; a new one takes the place of the oldest; one that is gone leaves its place
+ * empty. A place that is `held` (under the pointer or the focus) is left alone, so a step may have to wait.
  */
-export function feedItems(input: FeedInput): readonly FeedItem[] {
-  const rows = feedRows(input)
-  const items: FeedItem[] = []
-  let day: string | undefined
-  let marked = input.visit === undefined || Number.isNaN(Date.parse(input.visit))
-  const visit = input.visit === undefined ? 0 : Date.parse(input.visit)
-  for (const row of rows) {
-    if (!marked && Date.parse(row.at) <= visit) {
-      marked = true
-      items.push({ type: "visit", key: "visit", at: input.visit ?? "" })
-    }
-    const now = dayOf(row.at)
-    if (now !== day) {
-      day = now
-      items.push({ type: "day", key: `day:${now}`, day: now })
-    }
-    items.push({ type: "row", key: row.key, row })
+export function nextStep(places: readonly Place[], rows: readonly FeedRow[], held: (at: number) => boolean): { readonly at: number; readonly places: readonly Place[] } | undefined {
+  const wanted = new Map(rows.slice(0, places.length).map((row) => [row.key, row]))
+  const put = (at: number, row: Place) => ({ at, places: places.map((old, n) => (n === at ? row : old)) })
+  for (const [at, old] of places.entries()) {
+    const now = old === undefined ? undefined : wanted.get(old.key)
+    if (old !== undefined && now !== undefined && !held(at) && saying(old) !== saying(now)) return put(at, now)
   }
-  return items
+  const standing = new Set(places.map((row) => row?.key))
+  const next = [...wanted.values()].findLast((row) => !standing.has(row.key))
+  // A memory that took the place of another takes its place here too.
+  const old = next === undefined ? -1 : places.findIndex((row) => follows(row, next))
+  if (old >= 0) return held(old) ? undefined : put(old, next)
+  const [free] = places.flatMap((row, at) => (held(at) || (row !== undefined && wanted.has(row.key)) || (row === undefined && next === undefined) ? [] : [{ at, age: row?.at ?? "" }]))
+    .sort((a, b) => a.age.localeCompare(b.age))
+  return free === undefined ? undefined : put(free.at, next)
+}
+
+/**
+ * All steps at once, for a page opened again: what still stands keeps its place, and what came since takes the places
+ * of what is gone or oldest. Where nothing stood yet it is the first drawing.
+ */
+export function caughtUp(places: readonly Place[], rows: readonly FeedRow[], held: (at: number) => boolean): readonly Place[] {
+  if (places.every((row) => row === undefined)) return firstPlaces(rows)
+  let now = places
+  // A place changes twice at most: its row is brought up to date, or it leaves for another one.
+  for (let steps = 0; steps < places.length * 2; steps += 1) {
+    const step = nextStep(now, rows, held)
+    if (step === undefined) break
+    now = step.places
+  }
+  return now
+}
+
+/**
+ * The part of a text that a newer one changed: what both begin and end with, and the two middles, cut at whole words.
+ * `undefined` when hardly anything is the same: then the two are read whole.
+ */
+export function changedPart(old: string, now: string): { readonly before: string; readonly was: string; readonly is: string; readonly after: string } | undefined {
+  // A word, or one character of a script that does not space its words.
+  const split = (text: string): string[] => text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]|[\p{L}\p{N}](?:[^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\s]*[\p{L}\p{N}%])?|\s+|[^\s]/gu) ?? []
+  const a = split(old)
+  const b = split(now)
+  let head = 0
+  while (head < a.length && head < b.length && a[head] === b[head]) head += 1
+  let tail = 0
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1
+  const [was, is] = [a.slice(head, a.length - tail).join(""), b.slice(head, b.length - tail).join("")]
+  if (was.trim() === "" || is.trim() === "" || is.length > now.length * 0.6) return undefined
+  return { before: b.slice(0, head).join(""), was, is, after: b.slice(b.length - tail).join("") }
 }
 
 /** The states of the files of a folded row: how many are ready, still processing, failed. */
@@ -234,14 +206,6 @@ export function foldedStates(entries: readonly Entry[]): { readonly ready: numbe
   return { ready, failed, processing: entries.length - ready - failed }
 }
 
-// ---- The dates of the headers, the clock of a row. Ages are `ageText` of `time.ts`. ----
-
-/** A day with its weekday, `Tue, Dec 22`; the year only when it is not this one. */
-export function dayText(at: string | Date, now: Date, language: Language): string {
-  const date = typeof at === "string" ? new Date(at) : at
-  return date.toLocaleDateString(localeOf(language), { weekday: "short", month: "short", day: "numeric", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) })
-}
-
 /** A moment with its weekday, `Fri, Dec 18, 17:40`. */
 export function momentText(at: string, now: Date, language: Language): string {
   const date = new Date(at)
@@ -249,15 +213,4 @@ export function momentText(at: string, now: Date, language: Language): string {
     weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
   })
-}
-
-/** The time of day of a row, `10:42`. */
-export function clockText(at: string, language: Language): string {
-  return new Date(at).toLocaleTimeString(localeOf(language), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-}
-
-/** The local day `2026-12-22` as a date at noon, for a header. */
-export function dateOfDay(day: string): Date {
-  const [year = 1970, month = 1, date = 1] = day.split("-").map(Number)
-  return new Date(year, month - 1, date, 12)
 }

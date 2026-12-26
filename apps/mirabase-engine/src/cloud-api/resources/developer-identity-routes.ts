@@ -9,6 +9,7 @@ import { readTenantQueueState } from "../../jobs/queue-estimate.js"
 import {
   issueApiKeyCommand,
   listApiKeys,
+  narrowApiKey,
   readApiKey,
   readOwnApiKey,
   revealApiKey,
@@ -16,8 +17,10 @@ import {
   rotateApiKey,
   TENANT_ADMIN_ROLE,
 } from "../api-key-service.js"
-import { CapabilitySchema, requireCapability, type AuthContext, type AuthServices } from "../../access/auth/index.js"
+import { CapabilitySchema, managementKeyOf, requireCapability, type AuthContext, type AuthServices } from "../../access/auth/index.js"
 import { unauthorized } from "../../access/auth/errors.js"
+import { createManagementKey, listManagementKeys, revokeManagementKey } from "../management-key-service.js"
+import { OUTSIDE_STORABLE_YEARS, StorableInstantSchema } from "../../contracts/storable-instant.js"
 import { cloudInputString } from "../../requests/cloud-input-string.js"
 import { metadataScopeGroups, MetadataScopeSchema } from "../../entries/entry-metadata.js"
 import { parseCloudResourceId } from "../../requests/cloud-resource-input.js"
@@ -27,6 +30,7 @@ import {
   createPrincipal,
   listPrincipals,
   readOwnPrincipal,
+  removeAgent,
   PrincipalDisplayNameSchema,
   readPrincipal,
   updatePrincipal,
@@ -47,6 +51,7 @@ import {
 import { isPrepaidPlan, modelQuotas, planLimits, readTenantPlan } from "../../developer-api/plans.js"
 import { recordProductEvent, requireHostedPorts } from "../../hosted-seam/ports.js"
 import { assertOnlyQuery, parseDeveloperPage, queryError, singleQuery, type RawQuery } from "./developer-page.js"
+import { isOwnerInPerson } from "./developer-space-routes.js"
 
 /**
  * Request fields are `actor_id` and `grant_capabilities`, not `principal_id` and `capabilities`:
@@ -73,6 +78,23 @@ const UpdatePrincipalRequestSchema = z.object({
 
 const SpaceIdSchema = cloudInputString(256, "trim", "nonempty")
 
+// The value goes to PostgreSQL unchanged, never through a JS Date, and PostgreSQL rejects a written year 0 even where the
+// offset makes it year 1. In UTC, as the key's `expires_at` is returned, it must be a year RFC 3339 can write.
+const ExpiresAtSchema = StorableInstantSchema.refine((value) => !value.startsWith("0000"), OUTSIDE_STORABLE_YEARS)
+
+const CreateManagementKeyRequestSchema = z.object({
+  name: cloudInputString(256, "trim", "nonempty"),
+  expires_at: ExpiresAtSchema.optional(),
+  agent_use: z.boolean().optional(),
+}).strict()
+
+const NarrowApiKeyRequestSchema = z.object({
+  name: cloudInputString(256, "trim", "nonempty").optional(),
+  grant_capabilities: GrantCapabilitiesSchema.min(1).optional(),
+  allowed_space_ids: z.array(SpaceIdSchema).min(1).max(100).optional(),
+  expires_at: ExpiresAtSchema.optional(),
+}).strict().refine((input) => Object.keys(input).length > 0, { message: "name, grant_capabilities, allowed_space_ids or expires_at is required", path: ["name"] })
+
 const CreateApiKeyRequestSchema = z.object({
   actor_id: cloudInputString(256, "trim", "nonempty"),
   name: cloudInputString(256, "trim", "nonempty"),
@@ -80,9 +102,7 @@ const CreateApiKeyRequestSchema = z.object({
   allowed_space_ids: z.array(SpaceIdSchema).min(1).max(100).optional(),
   // Metadata scope (migration 0115): the key can read only entries with these labels; see `key-metadata-scope.ts`.
   metadata_scope: MetadataScopeSchema.optional(),
-  // Only the shape is validated; the value goes to PostgreSQL unchanged, without passing through JS Date. Year 0 has a
-  // valid shape but PostgreSQL rejects it.
-  expires_at: z.iso.datetime({ offset: true }).refine((value) => !value.startsWith("0000")).optional(),
+  expires_at: ExpiresAtSchema.optional(),
   // Whether the key can be shown again (`POST /v2/api-keys/{id}/reveal`); absent follows the deployment.
   revealable: z.boolean().optional(),
 }).strict()
@@ -107,7 +127,7 @@ function registerPrincipalRoutes(
     app.get("/v2/principals/:principal_id", async (context) => {
       const auth = await authenticateCloudRequest(context, authServices)
       const principalId = parseCloudResourceId(context.req.param("principal_id"), "principal_id")
-      return context.json(await readPrincipal(engine, auth, principalId))
+      return context.json(await readPrincipal(engine, auth, principalId, (tx) => isOwnerInPerson(tx, engine, auth)))
     })
   }
   if (lanes.servesWrites) {
@@ -133,6 +153,47 @@ function registerPrincipalRoutes(
         ...(input.display_name === undefined ? {} : { displayName: input.display_name }),
       }, idempotencyKeyOf(context))
       return context.json(view)
+    })
+
+    // AI agents only; a person leaves through the team page.
+    app.delete("/v2/principals/:principal_id", async (context) => {
+      const auth = await authenticateCloudRequest(context, authServices)
+      const principalId = parseCloudResourceId(context.req.param("principal_id"), "principal_id")
+      return context.json(await removeAgent(engine, auth, principalId, idempotencyKeyOf(context)))
+    })
+  }
+}
+
+/** `/v2/management-keys`; see `management-key-service.ts`. */
+function registerManagementKeyRoutes(
+  app: Hono<CloudHonoEnv>, engine: Engine, authServices: AuthServices, lanes: { readonly servesReads: boolean; readonly servesWrites: boolean },
+): void {
+  if (lanes.servesReads) {
+    app.get("/v2/management-keys", async (context) => {
+      const auth = await authenticateCloudRequest(context, authServices)
+      assertOnlyQuery(context.req.queries(), [])
+      return context.json(await listManagementKeys(engine, auth))
+    })
+  }
+  if (lanes.servesWrites) {
+    app.post("/v2/management-keys", async (context) => {
+      const raw = await readCloudJson(context)
+      const auth = await authenticateCloudRequest(context, authServices, raw)
+      const input = parseCloudInput(CreateManagementKeyRequestSchema, raw)
+      const receipt = await createManagementKey(engine, auth, {
+        name: input.name, agentUse: input.agent_use === true, ...(input.expires_at === undefined ? {} : { expiresAt: input.expires_at }),
+      }, idempotencyKeyOf(context))
+      return context.json(receipt, 201, { "cache-control": "private, no-store" })
+    })
+
+    app.delete("/v2/management-keys/:key_id", async (context) => {
+      const auth = await authenticateCloudRequest(context, authServices)
+      const raw = context.req.queries()
+      assertOnlyQuery(raw, ["revoke_issued_keys"])
+      const value = singleQuery(raw, "revoke_issued_keys") ?? "false"
+      if (value !== "true" && value !== "false") throw queryError("revoke_issued_keys must be true or false", "revoke_issued_keys")
+      const keyId = parseCloudResourceId(context.req.param("key_id"), "key_id")
+      return context.json(await revokeManagementKey(engine, auth, keyId, { revokeIssued: value === "true" }))
     })
   }
 }
@@ -220,6 +281,21 @@ function registerApiKeyRoutes(
         properties: { via: context.get("consoleSession") === undefined ? "api" : "console" },
       })
       return context.json(receipt, 201)
+    })
+
+    // Only takes access away; see `narrowApiKey`.
+    app.patch("/v2/api-keys/:key_id", async (context) => {
+      const raw = await readCloudJson(context)
+      const auth = await authenticateCloudRequest(context, authServices, raw)
+      const input = parseCloudInput(NarrowApiKeyRequestSchema, raw)
+      const keyId = parseCloudResourceId(context.req.param("key_id"), "key_id")
+      const allowedSpaceIds = await resolveAllowedSpaceRefs(engine, auth, input.allowed_space_ids)
+      return context.json(await narrowApiKey(engine, auth, keyId, {
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.grant_capabilities === undefined ? {} : { capabilities: input.grant_capabilities }),
+        ...(allowedSpaceIds === undefined ? {} : { allowedSpaceIds }),
+        ...(input.expires_at === undefined ? {} : { expiresAt: input.expires_at }),
+      }, idempotencyKeyOf(context)))
     })
 
     app.delete("/v2/api-keys/:key_id", async (context) => {
@@ -351,6 +427,7 @@ function registerAccountReadRoutes(
     const principal = await readOwnPrincipal(engine, auth)
     if (principal === undefined) throw unauthorized()
     const key = auth.api_key === undefined ? undefined : await readOwnApiKey(engine, auth, auth.api_key.key_id)
+    const management = managementKeyOf(auth)
     return context.json({
       tenant_id: auth.tenant_id,
       principal,
@@ -365,6 +442,8 @@ function registerAccountReadRoutes(
           ...(key.allowed_space_ids === undefined ? {} : { allowed_space_ids: key.allowed_space_ids }),
           ...(key.metadata_scope === undefined ? {} : { metadata_scope: key.metadata_scope }),
           ...(key.expires_at === undefined ? {} : { expires_at: key.expires_at }),
+          // Present only for a management key: it administers Spaces and has no access to content.
+          ...(management === undefined ? {} : { management: true, agent_use: management.agent_use }),
         },
       }),
       effective_capabilities: auth.capabilities,
@@ -462,4 +541,5 @@ export function registerDeveloperIdentityRoutes(
   if (lanes.servesReads) registerAccountReadRoutes(app, engine, authServices, limits)
   registerPrincipalRoutes(app, engine, authServices, lanes, limits)
   registerApiKeyRoutes(app, engine, authServices, lanes, limits)
+  registerManagementKeyRoutes(app, engine, authServices, lanes)
 }

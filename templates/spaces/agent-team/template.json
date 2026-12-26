@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "name": "agent-team",
+  "title": "Agent team with a reviewer",
+  "summary": "One agent researches, a second one writes from its findings, and you approve each change before the page changes.",
+  "language": "en",
+  "author": { "name": "Mirabase", "url": "https://github.com/mirabase" },
+  "translations": {
+    "zh-CN": {
+      "title": "Agent 小组，由人审批",
+      "summary": "一个 Agent 查资料，另一个接着写，改动先等你批准，页面才会变。"
+    }
+  },
+  "agents": [
+    {
+      "name": "researcher",
+      "clients": ["codex", "claude-code", "cursor"],
+      "access": "review",
+      "instructions": "agents/researcher.md",
+      "prompt": "Take the next task on the board that is waiting for the researcher, and leave your findings for the writer."
+    },
+    {
+      "name": "writer",
+      "clients": ["claude-code", "codex", "cursor"],
+      "access": "review",
+      "instructions": "agents/writer.md",
+      "prompt": "Take the next task that is waiting for the writer, and propose the change to its guide page."
+    }
+  ],
+  "questions": [
+    {
+      "ask": "Why was the first text about locking the bike sent back?",
+      "file": "/reviewer/T-01.md",
+      "answer": "The first text was sent back because it called the wheel lock enough for ten minutes, and the insurer does not pay then."
+    },
+    {
+      "ask": "What may an agent save at once, and which change waits until Ilse approves it?",
+      "file": "/rules/review.md",
+      "answer": "A new file is saved at once. A change to a file that someone else wrote waits until Ilse approves it."
+    },
+    {
+      "ask": "A bike was stolen: why does the police report come first?",
+      "file": "/researcher/T-03.md",
+      "answer": "The police report comes first, because the insurer opens no case without its number."
+    },
+    {
+      "ask": "只用轮锁，保险赔吗？",
+      "language": "zh-CN",
+      "file": "/guide/zh-CN/locking.md",
+      "answer": "只有车架用链条锁在固定物上，保险才赔。只用轮锁不算。"
+    }
+  ],
+  "recording": "demo.gif"
+}

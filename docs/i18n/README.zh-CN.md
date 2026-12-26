@@ -218,7 +218,7 @@ npx @mirabase/migrate mem0 memories.json --apply    # 导入到 MIRABASE_API_KEY
 在空目录中打开你的编码 Agent，粘贴以下提示词。能运行 shell 命令的 Agent 都可以：Claude Code、Codex、Cursor、Gemini CLI 等。
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 进入 mirabase 目录，按照 AGENTS.md 中 “If you were asked to set Mirabase up for someone”
 一节的前两步检查前置条件，用 Docker Compose 启动入门环境并运行演示。记下编辑后的版本 ID。
 跳过导出根密钥的步骤。请问我使用哪个 MCP 客户端，以及想接手演示还是开始自己的项目。
@@ -384,7 +384,7 @@ codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGEN
 也可以不用安装脚本，从克隆的仓库启动：克隆正式版本，启动引擎和数据库，将 API URL 和密钥加载到当前 shell，并运行演示程序：
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -513,12 +513,12 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](../sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](../sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.8` | [Go SDK](../sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.12.0` | [Go SDK](../sdks.md#go) |
 | CLI（macOS、Linux） | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` 或 `npm install -g @mirabase/cli` | [CLI](../sdks.md#cli) |
 
 在 Debian、Ubuntu 或 Homebrew 的 Python 上，请在虚拟环境中安装 SDK（PEP 668）：`python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`。
 
-`main` 上的文档可能包含尚未发布的功能，[更新日志](../../CHANGELOG.md)的 “Unreleased” 部分列出了这些功能。要查看已安装版本的文档，请打开对应的标签，例如 [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8)。
+`main` 上的文档可能包含尚未发布的功能，[更新日志](../../CHANGELOG.md)的 “Unreleased” 部分列出了这些功能。要查看已安装版本的文档，请打开对应的标签，例如 [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0)。
 
 客户端从 `MIRABASE_API_URL` 和 `MIRABASE_API_KEY` 读取地址和密钥，[快速开始](#快速开始)中的 `eval` 命令会为入门环境加载这两个变量。未设置 `MIRABASE_API_URL` 时，客户端连接 Mirabase Cloud，此时需要 Mirabase Cloud 密钥。
 
@@ -828,6 +828,10 @@ Mirabase 是开源引擎；Mirabase Cloud 是 [mirabase.io](https://mirabase.io/
 
 任何 MCP 客户端和 HTTP 客户端都可以。`npx @mirabase/mcp install` 为 Claude Code、Codex、Cursor、Windsurf、VS Code、Claude Desktop 和 DeepSeek Harness 写入配置；另有 TypeScript、Python 和 Go SDK，以及 LangChain、LangGraph、LlamaIndex、CrewAI、Google ADK、Mastra、OpenAI Agents SDK 和 Vercel AI SDK 的集成（[集成](#集成)）。 · [配合你的工具使用](#which-tools-does-mirabase-work-with)
 
+### 选用 Mirabase 之前需要了解什么？
+
+自托管引擎没有存储和每月写入配额，除非你自己设置，但备份、升级和语言模型由你负责；Mirabase Cloud 代你完成这些工作，其免费版设有配额，用完时停止需要该配额的操作，不会转为收费。文件可以通过导出和导入迁移，超过 16 MiB 的文件使用 CLI；记忆和版本历史目前不能迁移。1.0 之前，次版本可能包含不兼容的变更，修订版本也可能需要停止引擎来迁移数据库，两者都列在[更新日志](../../CHANGELOG.md)中。限制、费用和内容去向等细节见[选用之前](../zh-CN/faq.md#before-you-choose)。
+
 更多解答：[docs/zh-CN/faq.md](../zh-CN/faq.md) · [mirabase.io/zh/faq](https://mirabase.io/zh/faq)。
 
 <a id="deploy"></a>
@@ -845,7 +849,7 @@ Mirabase 是开源引擎；Mirabase Cloud 是 [mirabase.io](https://mirabase.io/
 用于生产环境时，请使用单机服务栈：引擎及其数据库、向量索引和对象存储，由一个脚本完成配置。请先释放 4010 端口。单容器用 `docker stop -t 90 mirabase`，Compose 入门环境用 `docker compose -f compose.quickstart.yml down`。两种方式都会保留数据卷。从克隆的仓库开始；如果已经有 `mirabase` 目录，在该目录中从第二行开始执行：
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"
@@ -922,6 +926,7 @@ Mirabase Cloud 在 [mirabase.io](https://mirabase.io) 以托管服务的形式�
 | TypeScript 框架 | Vercel AI SDK、LangChain.js、LangGraph.js、OpenAI Agents SDK、Mastra |
 | Python 框架 | LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、CrewAI、Google ADK |
 | 示例 | 与文件对话、分支审阅、按用户隔离的记忆、研究助手、编码 Agent 记忆（[examples](../../examples/README.md)） |
+| Space 模板 | 一条命令得到装好内容的 Space、有自己密钥的 Agent 和第一个回答：编程 Agent 的项目记忆、来自 Obsidian 库的第二大脑、由人审批的 Agent 小组（[templates/spaces](../../templates/spaces/README.zh-CN.md)） |
 
 从本地源码构建 SDK 和 CLI 的步骤见 [docs/sdks.md](../sdks.md)，框架适配器见 [integrations/README.md](../../integrations/README.md)。
 
@@ -966,7 +971,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 任何人都可以直接提 issue，不用事先询问：[报告缺陷](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml)、[请求功能](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml)、[请求接入某个工具](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml)、[分享用例](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml)、[指出文档不清楚的地方](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml)，或[提交空白 issue](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE)。
 
-欢迎提交 Pull Request：请先阅读 [CONTRIBUTING.md](../../CONTRIBUTING.md)。
+欢迎提交 Pull Request：你可以从 [Start here](https://github.com/mirabase/mirabase/issues/151) 挑一个任务，也可以直接提自己的修复。步骤见 [CONTRIBUTING.md](../../CONTRIBUTING.md)。
 
 <details><summary>贡献如何审核，以及从哪里开始</summary>
 

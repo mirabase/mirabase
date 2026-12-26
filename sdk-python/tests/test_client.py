@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import os
+import socket
 import tempfile
+import threading
 import time
 import unittest
 from dataclasses import replace
@@ -979,6 +982,43 @@ class LargeFiles(Base):
     def test_a_calls_own_timeout_replaces_the_clients_for_the_completion(self) -> None:
         # The service reads the whole file in it.
         self.assert_the_calls_timeout_replaces_the_clients("Uploads_complete", "POST /v2/uploads/upl_1/complete")
+
+    @mock.patch("mirabase._http.DEFAULT_TIMEOUT", 0.2)
+    def test_without_a_timeout_file_bytes_get_time_for_their_size(self) -> None:
+        # A peer that takes nothing of the request for a while, as a slow line does: the send itself has to wait.
+        content = bytes(4 * 1024 * 1024)
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+
+            def serve() -> None:
+                for _ in range(4):
+                    connection = listener.accept()[0]
+                    with connection, connection.makefile("rb") as stream:
+                        time.sleep(0.6)
+                        with contextlib.suppress(OSError):
+                            while stream.readline() not in (b"\r\n", b""):
+                                pass
+                            stream.read(len(content))
+                            body = json.dumps(WROTE).encode()
+                            head = f'HTTP/1.1 200 OK\r\nETag: "e"\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n'
+                            connection.sendall(head.encode() + body)
+
+            peer = threading.Thread(target=serve, daemon=True)
+            peer.start()
+            url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            for timeout in (None, 0.2):
+                mb = Mirabase(api_key="k", base_url=url, space="spc_default", timeout=timeout, max_retries=0)
+                calls = {
+                    "PUT <presigned>": lambda mb=mb: mb.http.put_part(f"{url}/store/1", content, {}),
+                    f"PUT {FILES}": lambda mb=mb: mb.files.write("/x", content),
+                }
+                for request, call in calls.items():
+                    if timeout is None:
+                        self.assertIn(call(), ('"e"', WROTE))
+                        continue
+                    with self.assertRaises(MirabaseConnectionError) as caught:
+                        call()
+                    self.assertIn(f"{request} timed out after 0.2s.", str(caught.exception))
+            peer.join(5)
 
     @mock.patch("mirabase._files.MAX_PUT_BYTES", 2)
     def test_the_request_that_abandons_the_session_keeps_the_calls_own_timeout_and_retries(self) -> None:

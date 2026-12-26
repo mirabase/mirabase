@@ -12,7 +12,7 @@ export type ObjectStoreErrorCode =
 
 export type ObjectStoreErrorDetails = {
   readonly code: ObjectStoreErrorCode
-  readonly status: 400 | 404 | 409 | 413 | 415 | 422 | 503
+  readonly status: 400 | 403 | 404 | 409 | 413 | 415 | 422 | 503
   readonly message: string
   readonly field?: string
   readonly cause?: unknown
@@ -71,6 +71,11 @@ export function uploadExpired(uploadId: string): ObjectStoreError {
     status: 422,
     message: `upload ${uploadId} has expired`,
   })
+}
+
+/** 403, as S3 answers for an expired signed URL: clients sign a part again on that status. */
+export function signedUrlExpired(): ObjectStoreError {
+  return new ObjectStoreError({ code: "upload_expired", status: 403, message: "signed url has expired" })
 }
 
 export function uploadSizeMismatch(expected: number, actual: number): ObjectStoreError {

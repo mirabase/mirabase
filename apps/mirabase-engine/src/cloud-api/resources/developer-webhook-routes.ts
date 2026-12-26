@@ -122,8 +122,10 @@ function registerWebhookWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServ
     requireCapability(auth, "knowledge:manage")
     const webhookId = webhookIdOf(context)
     const input = parseCloudInput(webhookRequestSchemas(engine.changeFeed).update, raw)
-    // Reactivating has the same requirement as creating.
-    if (input.status === "active") requireCapability(auth, "knowledge:read")
+    // Whoever starts deliveries or decides where they go and what they hold needs what creating needs.
+    if (input.status === "active" || input.url !== undefined || input.ops !== undefined || input.reset_cursor === true) {
+      requireCapability(auth, "knowledge:read")
+    }
     const row = await requireOwnedWebhook(engine, auth, webhookId)
     const body = await withSpaceWriteSlot(limiter, auth, row.space_id, () => updateWebhookCommand(engine, auth, {
       spaceId: row.space_id, webhookId, input, idempotencyKey: context.req.header("idempotency-key"),

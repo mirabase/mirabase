@@ -49,7 +49,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Principal | Who acts: a person, an agent or an end user. Every version and memory change records its principal. |
 | Proposal | A change that waits for a reviewer before it lands on main. |
 | Provenance | Where a memory or a version came from: the source text, the principal and the time. |
-| Purge | Permanent deletion of an entry from the trash. It cannot be undone. Memories that only this entry supported are deleted with it. |
+| Purge | Permanent deletion of an entry from the trash. It cannot be undone. Memories that only this entry supported are deleted with it, and so are the file and any identical copies on the Space's branches. |
 | Rerank | A second scoring pass on retrieved passages by a reranking model. Optional. |
 | Revert | Writing an earlier version's content as a new version. History is kept. |
 | Root key | One principal's key: the tenant's first `tenant_admin` (the Owner). It is created when the tenant is opened: by `bootstrap`, by the starter for tenant `local`, or kept in `.self-host/root-key.json` on the one-machine stack. It can do everything, including issuing keys, so never give it to an agent. |

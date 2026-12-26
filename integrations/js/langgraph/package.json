@@ -1,6 +1,6 @@
 {
   "name": "@mirabase/langgraph",
-  "version": "0.11.8",
+  "version": "0.12.0",
   "description": "Long-term memory store for LangGraph.js, from Mirabase, an open-source context system for AI agents: items are versioned files, searchable by meaning with no embedder of your own",
   "license": "Apache-2.0",
   "type": "module",
@@ -39,7 +39,7 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "@mirabase/sdk": ">=0.11.8 <0.13.0",
+    "@mirabase/sdk": ">=0.12.0 <0.13.0",
     "@langchain/langgraph-checkpoint": ">=1.2.3 <2.0.0"
   },
   "devDependencies": {

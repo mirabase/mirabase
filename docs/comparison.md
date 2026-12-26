@@ -46,7 +46,7 @@ Each extracted memory cites the file version and the sentence behind it, an answ
 
 ### My chat product should remember each user
 
-Give every end user a Space of their own, addressed by your own user id, and send the conversations to it. Name that Space in each request, or pin an SDK client to it, and search, context and memories stay inside it ([One Space per end user](concepts.md#one-space-per-end-user)). A forgotten memory in that Space can be restored for 30 days by default ([FAQ](faq.md#can-a-memory-be-forgotten-and-can-that-be-undone)).
+Give every end user a Space of their own, addressed by your own user id, and send the conversations to it. Name that Space in each request, or pin an SDK client to it, and search, context and memories stay inside it ([One Space per end user](concepts.md#one-space-per-end-user)). One exception: context and searches with `include: ["memory"]` can still return account memories, which belong to the API key owner and to no Space. A key limited to that Space with `allowed_space_ids` never receives them. A forgotten memory in that Space can be restored for 30 days by default ([FAQ](faq.md#can-a-memory-be-forgotten-and-can-that-be-undone)).
 
 ## Common questions
 
@@ -73,7 +73,7 @@ Below are situations where another open-source project is a better fit than Mira
 
 ## Moving from one of them
 
-`@mirabase/migrate` reads the export files of Mem0, Zep and Graphiti, Letta, Hindsight, MemOS, Cognee and others from your disk, and prints what it would write before it writes anything ([formats and steps](../integrations/migrate/README.md)).
+`@mirabase/migrate` reads the export files of Mem0, Zep and Graphiti, Letta, Hindsight, MemOS, Cognee and others from your disk, and prints what it would write before it writes anything ([formats and steps](../integrations/migrate/README.md)). `mirabase-migrate agents` reads what the coding agents on your computer remember in the same way.
 
 ## Corrections
 

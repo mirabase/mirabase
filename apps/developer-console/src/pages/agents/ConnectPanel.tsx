@@ -1,5 +1,5 @@
 /**
- * "Connect agent": the prompt to hand to an agent, the clients, the access, and the steps of the chosen one, ending in
+ * "Connect agent": Copy for the prompt an agent takes, the clients, the access, and the steps of the chosen one, ending in
  * the line that waits for the first request. Shared by both editions; each says what it offers (`ConnectPanelOptions`).
  *
  * With sign-in nothing is created here: the prompt and the steps carry the address alone, and the person chooses the
@@ -157,7 +157,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
     return (
       <CopiedContext value={kept.copied}>
         <Inspector
-          icon="agent" title={s("title")}
+          icon="agent" title={shown.name}
           meta={<CreatedMeta access={accessText(s, shown.capabilities, [shown.spaceId], spaces)} expires={shown.expiresAt === undefined ? undefined : s("expires", { date: formatDate(shown.expiresAt, language) })} />}
           foot={(
             <div className="x-con-foot">
@@ -170,7 +170,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
             <>
               <KeyWarning />
               <Secret token={shown.token} again={shown.revealable} />
-              <p className="x-con-text">{s("keyName", { name: shown.name })}{shown.personal && start !== "code" && ` ${t("connectAgent.personal")}`}</p>
+              {shown.personal && start !== "code" && <p className="x-con-text">{t("connectAgent.personal")}</p>}
               {awaiting && <p className="x-con-note">{t("approval.pending")}</p>}
               {shown.token !== undefined && start === "code" && (
                 <FirstCall
@@ -187,15 +187,13 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
                         ? <NamedCode label={s("address")} code={keyUrl(client)} />
                         : <Setup client={client} url={keyUrl(client)} setup={setup} />}
                       {client.id !== "claude" && <Tools value={tools} choices={mcpToolChoices(features)} onChange={setTools} />}
-                      <Requirements client={client} />
+                      <Requirements client={client} mode={mode} />
                     </Step>
                   )}
                   {prompt !== undefined && (
-                    <PromptBox lead={s(client === undefined ? "prompt.lead" : "prompt.withKey")}>
-                      <button type="button" className="x-button" onClick={() => { void copyText(prompt, "text", { notify, language }).then((done) => { if (done) kept.copied(prompt) }) }}>{s("prompt.copy")}</button>
-                    </PromptBox>
+                    <div><button type="button" className="x-button" onClick={() => { void copyText(prompt, "text", { notify, language }).then((done) => { if (done) kept.copied(prompt) }) }}>{s("prompt.copy")}</button></div>
                   )}
-                  <Step n={client === undefined ? 1 : 2} title={s("step.first")}><WaitForKey api={api} keyId={shown.keyId} onOpenAgent={openAgent} /></Step>
+                  <WaitForKey api={api} keyId={shown.keyId} onOpenAgent={openAgent} />
                 </>
               )}
             </>,
@@ -237,7 +235,6 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
                   </select>
                 </div>
               )}
-              {start !== "code" && <p className="x-con-hint">{t(`local.agent.${role}.hint`)}</p>}
               {more === true && <p className="x-con-hint">{s("spaces.more", { n: spaces.length })}</p>}
             </>
           )}
@@ -254,22 +251,16 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
     const prompt = agentPrompt("install", { apiUrl, language, ...(client === undefined ? {} : { client: client.id }), ...(settled ? { method: "oauth" as const } : {}) })
     void copyText(prompt, "text", { notify, language })
   }
+  /** Whether what is chosen can set itself up from one text. */
+  const prompts = (signIn || allowKey) && start !== "code" && (client === undefined || PROMPT_CLIENTS.has(client.id))
   const setMethodTo = (next: ConnectMethod) => { setMethod({ start, method: next }); setFailed(undefined) }
 
   return (
     <Inspector icon="agent" title={s("title")} foot={<div className="x-con-foot"><OpenDocs path={start === "code" ? "/quickstart" : "/agents"} /></div>}>
       {panel(
         <>
-          {!signIn && !allowKey
-            ? <p className="x-con-note">{s("agentsDenied")}</p>
-            : start === "code"
-              ? allowKey ? <PromptBox lead={s("prompt.code")} /> : <p className="x-con-note">{s("keysDenied")}</p>
-              : client !== undefined && !PROMPT_CLIENTS.has(client.id)
-                // Without a way to connect there are no steps either: the reason below is all there is to say.
-                ? chosen !== undefined && <PromptBox lead={s("prompt.cannot", { name: localText(client.name, language) })} />
-                : signIn
-                  ? <PromptBox lead={s("prompt.lead")}><button type="button" className="x-button" onClick={copyInstall}>{s("prompt.copy")}</button></PromptBox>
-                  : <PromptBox lead={s("prompt.leadKey")}>{createButton(s("prompt.create"), promptWith)}</PromptBox>}
+          {!allowKey && (!signIn || start === "code") && <p className="x-con-note">{s("keysDenied")}</p>}
+          {prompts && <div>{signIn ? <button type="button" className="x-button" onClick={copyInstall}>{s("prompt.copy")}</button> : createButton(s("prompt.create"), promptWith)}</div>}
           {start === "1" && failure}
 
           <h3 className="x-lab x-con-lab" id={`${id}-clients`}>{s("clients")}</h3>
@@ -285,7 +276,7 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
             <>
               {accessStep}
               <Step n={2} title={s("step.key")}>
-                <p className="x-con-text">{s("keyName", { name })} {s("keyDays", { n: QUICKSTART_KEY_DAYS })}</p>
+                <p className="x-con-text">{s("keyDays", { n: QUICKSTART_KEY_DAYS })}</p>
                 {createButton(s("createCopy"), (key) => key.token)}
                 {failure}
               </Step>
@@ -297,30 +288,22 @@ export function ConnectPanel(props: ConnectPanelProps & ConnectPanelOptions) {
           )}
 
           {client !== undefined && methods !== undefined && chosen === "oauth" && (
-            <>
-              <Step n={1} title={s("step.access")}><p className="x-con-text">{s("signIn.access")}</p></Step>
-              <SignInStep client={client} apiUrl={apiUrl} other={methods.key ? <button type="button" className="x-link" onClick={() => { setMethodTo("key") }}>{s("useKey")}</button> : undefined} />
-            </>
+            <SignInStep client={client} apiUrl={apiUrl} other={methods.key ? <button type="button" className="x-link" onClick={() => { setMethodTo("key") }}>{s("useKey")}</button> : undefined} />
           )}
 
           {client !== undefined && methods !== undefined && withKey && (
             <>
               {accessStep}
               <Step n={2} title={s("step.key")}>
-                <p className="x-con-text">{s("keyName", { name })}</p>
                 {createButton(s("createCopy"), copyOfClient(client))}
                 {failure}
-                <Requirements client={client} />
+                <Requirements client={client} mode={mode} />
                 {methods.oauth && <p><button type="button" className="x-link" onClick={() => { setMethodTo("oauth") }}>{s("useSignIn")}</button></p>}
               </Step>
             </>
           )}
 
-          {signIn && !withKey && start !== "code" && (
-            <Step n={client === undefined ? 1 : 3} title={s("step.first")}>
-              <WaitForSignIn key={start} api={api} principalId={session.principal_id} onConnected={onIssued} onOpenAgent={onOpenAgent} />
-            </Step>
-          )}
+          {signIn && !withKey && start !== "code" && <WaitForSignIn key={start} api={api} principalId={session.principal_id} onConnected={onIssued} onOpenAgent={onOpenAgent} />}
         </>,
       )}
     </Inspector>
@@ -334,11 +317,6 @@ function useTools(principalId: string, features: ReadonlySet<string> | undefined
   return [choice, put]
 }
 
-/** The first box: what to paste into an agent, or why this choice has no such text. */
-function PromptBox({ lead, children }: { readonly lead: string; readonly children?: ReactNode }) {
-  return <div className="x-con-prompt"><p>{lead}</p>{children}</div>
-}
-
 function SpaceSelect({ id, spaces, value, disabled, onChange }: { readonly id: string; readonly spaces: readonly Space[]; readonly value: string; readonly disabled: boolean; readonly onChange: (id: string) => void }) {
   return (
     <select id={id} className="x-con-select" value={value} disabled={disabled} onChange={(event) => { onChange(event.target.value) }}>
@@ -350,12 +328,18 @@ function SpaceSelect({ id, spaces, value, disabled, onChange }: { readonly id: s
 /** The client's own steps, as `connect-clients.ts` words them. */
 function Steps({ steps }: { readonly steps: readonly LocalText[] }) {
   const { language } = useI18n()
+  const [only] = steps
+  if (only === undefined) return null
+  if (steps.length === 1) return <p className="x-con-text">{localText(only, language)}</p>
   return <ol className="x-con-steps">{steps.map((step) => <li key={step.en}>{localText(step, language)}</li>)}</ol>
 }
 
-function Requirements({ client }: { readonly client: ConnectClient }) {
+/** What has to be there first, where the client asks for more than its steps say. */
+function Requirements({ client, mode }: { readonly client: ConnectClient; readonly mode: ConnectMode }) {
   const { language } = useI18n()
-  return <ul className="x-con-needs">{client.requirements.map((item) => <li key={item.en}>{localText(item, language)}</li>)}</ul>
+  const needs = [...client.requirements, ...(mode === "self-hosted" && client.selfHosted !== undefined ? [client.selfHosted] : [])]
+  if (needs.length === 0) return null
+  return <ul className="x-con-needs">{needs.map((item) => <li key={item.en}>{localText(item, language)}</li>)}</ul>
 }
 
 /** The command, or the entry with the file it goes into. The steps say to keep the other servers of the file. */
@@ -363,11 +347,7 @@ function Setup({ client, url, setup }: { readonly client: ConnectClient; readonl
   const s = useStrings(CONNECT_STRINGS)
   const { t } = useI18n()
   const file = setup.kind === "config" ? configFile(client, url) : undefined
-  return (
-    <>
-      <NamedCode label={setup.kind === "command" ? t("connectAgent.command") : file === undefined ? s("config") : s("addTo", { file })} code={setup.code} />
-    </>
-  )
+  return <NamedCode label={setup.kind === "command" ? t("connectAgent.command") : file === undefined ? s("config") : s("addTo", { file })} code={setup.code} />
 }
 
 /** Setting a client up with sign-in: its steps with the address alone, no key and no header. */
@@ -378,11 +358,11 @@ function SignInStep({ client, apiUrl, other }: { readonly client: ConnectClient;
   const setup = agentSetup(client.id, { url: guide.url })
   const steps = setup?.kind === "config" ? guide.steps.filter((step) => !step.en.includes(SPELLS_ENTRY)) : guide.steps
   return (
-    <Step n={2} title={setup?.kind === "command" ? s("step.run") : s("step.setup", { name: localText(client.name, language) })}>
+    <Step n={1} title={setup?.kind === "command" ? s("step.run") : s("step.setup", { name: localText(client.name, language) })}>
       <Steps steps={steps} />
       {guide.link !== undefined && <a className="x-button x-con-link" href={guide.link.href} target="_blank" rel="noreferrer noopener">{localText(guide.link.label, language)}</a>}
       {setup === undefined ? <NamedCode label={s("address")} code={guide.url} /> : <Setup client={client} url={guide.url} setup={setup} />}
-      <Requirements client={client} />
+      <Requirements client={client} mode="cloud" />
       {other !== undefined && <p>{other}</p>}
     </Step>
   )
@@ -392,14 +372,11 @@ function Tools({ value, choices, onChange }: { readonly value: McpToolChoice; re
   const s = useStrings(CONNECT_STRINGS)
   const id = useId()
   return (
-    <>
-      <div className="x-con-row">
-        <label htmlFor={id}>{s("tools")}</label>
-        <select id={id} className="x-con-select" value={value} aria-describedby={`${id}-hint`} onChange={(event) => { onChange(event.target.value as McpToolChoice) }}>
-          {choices.map((choice) => <option key={choice} value={choice}>{s(`tools.${choice}`, { n: MCP_TOOL_TOKENS_K[choice] })}</option>)}
-        </select>
-      </div>
-      <p className="x-con-hint" id={`${id}-hint`}>{s("tools.hint")}</p>
-    </>
+    <div className="x-con-row">
+      <label htmlFor={id}>{s("tools")}</label>
+      <select id={id} className="x-con-select" value={value} onChange={(event) => { onChange(event.target.value as McpToolChoice) }}>
+        {choices.map((choice) => <option key={choice} value={choice}>{s(`tools.${choice}`, { n: MCP_TOOL_TOKENS_K[choice] })}</option>)}
+      </select>
+    </div>
   )
 }

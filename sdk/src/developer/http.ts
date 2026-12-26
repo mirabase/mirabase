@@ -13,6 +13,8 @@ export const DEFAULT_BASE_URL = "https://api.mirabase.io";
 export const IMPLICIT_DEFAULT_URL_HINT =
   `This request went to ${DEFAULT_BASE_URL} (Mirabase Cloud) because neither baseUrl nor MIRABASE_API_URL is set; for a self-hosted deployment, set MIRABASE_API_URL to its address.`;
 const DEFAULT_TIMEOUT_MS = 60_000;
+/** 0.5 Mbit/s: without a timeout of the caller's, a request that sends file bytes gets the time they take at this speed. */
+const SLOW_LINK_BYTES_PER_SECOND = 62_500;
 const DEFAULT_MAX_RETRIES = 3;
 /** A longer `Retry-After` surfaces as the error: `ingest_backlog` says 30, a stuck caller is worse. */
 const DEFAULT_MAX_RETRY_AFTER_MS = 60_000;
@@ -625,7 +627,7 @@ export class HttpClient {
     operation: OperationDescriptor,
   ): Promise<{ response: Response; finish: () => void }> {
     const timeout = new AbortController();
-    const timeoutMs = options?.timeoutMs ?? this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = options?.timeoutMs ?? this.config.timeoutMs ?? defaultTimeoutMs(init.body);
     const timer = setTimeout(() => timeout.abort(new Error("timeout")), timeoutMs);
     const finish = () => clearTimeout(timer);
     try {
@@ -678,6 +680,11 @@ function shouldRetry(error: MirabaseError, repeatable: boolean): boolean {
   if (error.status === 429) return true;
   if (!repeatable) return false;
   return error.status === 0 || error.status >= 500 || error.retryable === true;
+}
+
+function defaultTimeoutMs(body: RequestInit["body"]): number {
+  if (!(body instanceof Uint8Array)) return DEFAULT_TIMEOUT_MS;
+  return Math.max(DEFAULT_TIMEOUT_MS, Math.ceil((body.byteLength / SLOW_LINK_BYTES_PER_SECOND) * 1000));
 }
 
 function toRawResponse(response: Response): RawResponse {

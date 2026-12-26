@@ -5,7 +5,7 @@ import { test } from "node:test"
 
 import { createAccessApi, isRefused, type AccessKey, type LastRequest, type Principal, type SpaceMember } from "./access-api.ts"
 import {
-  accessOf, addSpaceStep, agentKeyName, agentKeyParts, agentOfConnection, agentOfKeyAgent, allowWritesPlan, buildAgents, canAllowWrites,
+  accessOf, addSpaceStep, agentKeyName, agentKeyParts, isAgentKeyName, agentOfConnection, agentOfKeyAgent, allowWritesPlan, buildAgents, canAllowWrites,
   disconnectPlan, finishAgents, groupBySpace, keyAgentName, keysLimitSpaces, needsWriteKey, newKeyBase, olderConnections,
   otherKeys, readAgents, readOnlyPlan, reviewPlan, runSteps, sortConnections, type Agent, type AgentsInput,
   type ConnectedAgent,
@@ -394,7 +394,7 @@ test("a key issued for an agent by \"Copy prompt with key\" is listed although i
     people: new Set(["prn_owner"]),
   }
   assert.deepEqual(buildAgents(input).map((agent) => agent.id), ["key:key_agent"])
-  assert.equal(agentKeyName("2026-12-17"), "Agent · 2026-12-17", "the mark does not depend on the language")
+  assert.equal(agentKeyName("2026-12-17"), "Agent: 2026-12-17", "the mark does not depend on the language")
 })
 
 test("a Space whose members cannot be read is named, without the error's text", async () => {
@@ -540,12 +540,19 @@ test("groupBySpace: every-Space agents first, then each Space in the account's o
 })
 
 test("a key Connect an agent issued is shown by its client's name; any other key keeps its own", () => {
+  assert.deepEqual(agentKeyParts("Agent: cursor 2026-12-18"), { client: "cursor", day: "2026-12-18" })
+  assert.deepEqual(agentKeyParts("Agent: claude-code 2026-12-18 (2)"), { client: "claude-code", day: "2026-12-18", number: 2 })
+  // Keys issued before 2026-12-24 keep their names, and are read as before.
   assert.deepEqual(agentKeyParts("Agent · cursor · 2026-12-18"), { client: "cursor", day: "2026-12-18" })
   assert.deepEqual(agentKeyParts("Agent · claude-code · 2026-12-18 (2)"), { client: "claude-code", day: "2026-12-18", number: 2 })
   assert.equal(agentKeyParts("coder"), undefined)
+  assert.equal(keyAgentName("Agent: cursor 2026-12-18", "en"), "Cursor")
   assert.equal(keyAgentName("Agent · cursor · 2026-12-18", "en"), "Cursor")
+  assert.equal(isAgentKeyName("Agent: cursor 2026-12-18"), true)
+  assert.equal(isAgentKeyName("Agent · cursor · 2026-12-18"), true)
+  assert.equal(isAgentKeyName("Agent smith"), false)
   assert.equal(keyAgentName("Agent · claude-code · 2026-12-18 (2)", "en"), "Claude Code (2)")
-  assert.equal(keyAgentName("Agent · unknown-tool · 2026-12-18", "en"), "Agent · unknown-tool · 2026-12-18")
+  assert.equal(keyAgentName("Agent · unknown-tool · 2026-12-18", "en"), "Agent: unknown-tool 2026-12-18")
   assert.equal(keyAgentName("coder", "zh"), "coder")
 })
 

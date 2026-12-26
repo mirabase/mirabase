@@ -65,7 +65,7 @@ test("Delete permanently is the Space owner's, with the capability to manage; it
   const ctx = { language: "en", t: (key: string) => key } as unknown as VerbContext
   assert.match(purge?.confirm?.([item], ctx)?.title ?? "", /Delete 1 file permanently\?/u)
   assert.match(purge?.confirm?.([item, item, item], ctx)?.title ?? "", /Delete 3 files permanently\?/u)
-  assert.match(purge?.confirm?.([item, item, item], ctx)?.body ?? "", /Deletes 3 files and everything learned from them/u)
+  assert.match(purge?.confirm?.([item, item, item], ctx)?.body ?? "", /Their copies on branches and everything learned from them are also deleted/u)
 })
 
 test("a folder's Upload here needs a console that adds files", () => {

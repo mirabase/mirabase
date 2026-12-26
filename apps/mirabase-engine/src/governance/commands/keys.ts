@@ -2,7 +2,9 @@ import { randomBytes } from "node:crypto"
 
 import type { Transaction } from "@mirabase/database"
 
-import { API_KEY_ISSUER, API_KEY_TOKEN_PREFIX, generateApiKeyToken, hashApiKeyToken, type Capability } from "../../access/auth/index.js"
+import {
+  API_KEY_ISSUER, API_KEY_TOKEN_PREFIX, generateApiKeyToken, hashApiKeyToken, MANAGEMENT_KEY_TOKEN_PREFIX, type Capability,
+} from "../../access/auth/index.js"
 import { managedKeySql, mcpConnectionRevokeSql } from "../../developer-api/account-state.js"
 import { EngineError } from "../../engine-error.js"
 import type { MetadataScopeGroups } from "../../entries/entry-metadata.js"
@@ -19,8 +21,8 @@ import { auditGovernance, type GovernanceTx, type LockedKeys, type LockedPrincip
  * the directory resolves a key's principal through it, so the two are written together, only here.
  */
 
-/** Length of the key fragment shown in listings: `mb_live_` plus 8 base64url characters. */
-const API_KEY_PREFIX_LENGTH = API_KEY_TOKEN_PREFIX.length + 8
+/** Characters of the random part shown in listings, after `mb_live_` or `mb_manage_`. */
+const API_KEY_SHOWN_CHARACTERS = 8
 
 /**
  * The columns of a key's view, with timestamps as UTC text (`cloud-api/api-key-service.ts` `apiKeyView`). The sealed
@@ -86,6 +88,8 @@ export type NewKey = {
    */
   readonly credential?:
     | { readonly kind: "token" }
+    /** A management key: a `mb_manage_` token, no capability, never sealed (`cloud-api/management-key-service.ts`). */
+    | { readonly kind: "management"; readonly agentUse: boolean }
     | {
       readonly kind: "none"
       readonly prefix: string
@@ -108,11 +112,15 @@ const CLEAR_SEALED_TOKEN = "token_sealed = NULL, token_seal_kid = NULL"
 export async function insertKey(tx: Transaction, input: NewKey): Promise<{ readonly row: ApiKeyRow; readonly token?: string }> {
   const id = newId("key")
   const credential = input.credential ?? { kind: "token" }
+  if (credential.kind === "management" && (input.capabilities.length > 0 || input.seal !== undefined)) {
+    throw new Error("governance: a management key has no capability and no sealed copy")
+  }
   if (credential.kind === "none" && credential.prefix.startsWith(API_KEY_TOKEN_PREFIX)) {
     throw new Error("governance: a key without a token cannot carry the mb_live_ prefix")
   }
-  const token = credential.kind === "token" ? generateApiKeyToken() : undefined
-  const prefix = token === undefined ? credential.kind === "none" ? credential.prefix : "" : token.slice(0, API_KEY_PREFIX_LENGTH)
+  const tokenPrefix = credential.kind === "management" ? MANAGEMENT_KEY_TOKEN_PREFIX : API_KEY_TOKEN_PREFIX
+  const token = credential.kind === "none" ? undefined : generateApiKeyToken(tokenPrefix)
+  const prefix = credential.kind === "none" ? credential.prefix : token?.slice(0, tokenPrefix.length + API_KEY_SHOWN_CHARACTERS) ?? ""
   const secret = hashApiKeyToken(token ?? randomBytes(32).toString("base64url"))
   const sealed = token === undefined || input.seal === undefined || input.revealOptOut === true
     ? undefined
@@ -134,6 +142,9 @@ export async function insertKey(tx: Transaction, input: NewKey): Promise<{ reado
     "INSERT INTO principal_identities (issuer, subject, principal_id) VALUES ($1, $2, $3)",
     [API_KEY_ISSUER, id, input.principalId],
   )
+  if (credential.kind === "management") {
+    await tx.query("UPDATE api_keys SET management = TRUE, agent_use = $3 WHERE tenant = $1 AND id = $2", [input.tenantId, id, credential.agentUse])
+  }
   if (credential.kind === "none") {
     await credential.mark(tx, id)
     const managed = (await tx.query<{ readonly managed: boolean }>(
@@ -291,6 +302,33 @@ export async function setKeyScope(
       WHERE tenant = $1 AND id = $2 AND ${managedKeySql()} AND revoked_at IS NULL`,
     [g.tenant, keyId, scope.capabilities, scope.allowedSpaceIds],
   )
+}
+
+/**
+ * Takes authority away from a live static key in place: the caller has checked that every given value is narrower than
+ * the current one (`narrowApiKey` in `cloud-api/api-key-service.ts`). Widening a token that may have been copied is
+ * unsafe, narrowing it never is, so this is the only change a static key takes. The caller audits it
+ * (`api_key.narrow`, with before and after). An absent field keeps its value.
+ */
+export async function narrowKey(
+  g: GovernanceTx, keys: LockedKeys, keyId: string,
+  narrowed: {
+    readonly name?: string | undefined
+    readonly capabilities?: readonly Capability[] | undefined
+    readonly allowedSpaceIds?: readonly string[] | undefined
+    readonly expiresAt?: string | undefined
+  },
+): Promise<ApiKeyRow> {
+  if (!keys.includes(keyId)) throw new Error(`governance: key ${keyId} is not locked`)
+  const row = (await g.tx.query<ApiKeyRow>(
+    `UPDATE api_keys SET name = COALESCE($3, name), capabilities = COALESCE($4::text[], capabilities),
+            allowed_space_ids = COALESCE($5::text[], allowed_space_ids), expires_at = COALESCE($6::timestamptz, expires_at)
+      WHERE tenant = $1 AND id = $2 AND NOT ${managedKeySql()} AND management IS NOT TRUE AND revoked_at IS NULL
+      RETURNING ${API_KEY_VIEW_COLUMNS}`,
+    [g.tenant, keyId, narrowed.name ?? null, narrowed.capabilities ?? null, narrowed.allowedSpaceIds ?? null, narrowed.expiresAt ?? null],
+  )).rows[0]
+  if (row === undefined) throw new EngineError("internal_error", 500, "API key update returned no row")
+  return row
 }
 
 export { keyRotationRebindsWork } from "../../developer-api/key-rotation-config.js"

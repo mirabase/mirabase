@@ -80,6 +80,9 @@ export type ProjectionPendingRequeueReceipt = {
  *
  * Safe to run on every replica at once: the repair refreshes `updated_at`, which takes the row out of the next scan,
  * and a second enqueue for the same intent is dropped by the unique index on live jobs.
+ *
+ * Tenants that are not `active` are skipped: the write fence refuses their jobs. An intent that fails is logged and
+ * left for the next sweep, the others go on, and the first failure is thrown at the end, so the caller still sees it.
  */
 export async function requeueStuckProjectionWork(
   engine: Engine,
@@ -98,21 +101,32 @@ export async function requeueStuckProjectionWork(
                 SELECT 1 FROM jobs AS job
                  WHERE job.version_id = outbox.work_id AND job.stage = 'projection'
                    AND job.status IN ('queued', 'running', 'not_configured'))
+          AND NOT EXISTS (
+                SELECT 1 FROM tenant_lifecycle_state AS state
+                 WHERE state.tenant = outbox.tenant AND state.state <> 'active')
         ORDER BY outbox.updated_at, outbox.entry_id
         LIMIT $3`,
       [config.pendingAfterSeconds, config.deadAfterSeconds, options.limit ?? DEFAULT_BATCH_SIZE],
     ))
   let pending = 0
   let dead = 0
+  const failures: unknown[] = []
   for (const row of stuck.rows) {
     if (aborted()) break
-    // Watermark 0 replays the ledger version as it is; nothing here has looked at the index.
-    await scheduleRepairJob(withEngineTenant(engine, row.tenant), { entryId: row.entry_id, observedProjectionVersion: 0 })
+    try {
+      // Watermark 0 replays the ledger version as it is; nothing here has looked at the index.
+      await scheduleRepairJob(withEngineTenant(engine, row.tenant), { entryId: row.entry_id, observedProjectionVersion: 0 })
+    } catch (error) {
+      log.error("projection.pending_requeue_failed", { tenant: row.tenant, entry_id: row.entry_id }, error)
+      failures.push(error)
+      continue
+    }
     if (row.status === "dead") dead += 1
     else pending += 1
   }
   if (pending > 0) projectionOutboxRequeued.inc({ reason: "pending" }, pending)
   if (dead > 0) projectionOutboxRequeued.inc({ reason: "dead" }, dead)
   if (pending + dead > 0) log.warn("projection.pending_requeued", { pending, dead })
+  if (failures.length > 0) throw failures[0]
   return { pending, dead }
 }

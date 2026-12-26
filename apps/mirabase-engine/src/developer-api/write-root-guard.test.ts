@@ -54,6 +54,15 @@ async function outsideProposal(w: World): Promise<string> {
 }
 
 const CASES: Readonly<Record<string, Case>> = {
+  "PATCH /v2/spaces/:space_id": async (w) => {
+    // The Agent is confined by a read root alone here, and it has `knowledge:manage`, so only the root can refuse it.
+    await setMember(w, "principal-editor", { role: "editor", write_mode: "direct", read_root: "/team", write_root: null })
+    try {
+      return await send(w, "PATCH", SPACE, { external_id: null }, agent(w))
+    } finally {
+      await setMember(w, "principal-editor", { role: "editor", write_mode: "direct", read_root: null, write_root: "/team" })
+    }
+  },
   "PUT /v2/spaces/:space_id/files": (w) => w.scoped.put("/outside-new.md", "x"),
   "PATCH /v2/spaces/:space_id/files": (w) => w.scoped.patch("/outside.md", [{ old_text: "outside", new_text: "changed" }]),
   "DELETE /v2/spaces/:space_id/files": (w) => w.scoped.remove("/outside.md"),
@@ -124,8 +133,8 @@ const EXEMPT: Readonly<Record<string, string>> = {
   "POST /v2/spaces/:space_id/trash/purge": "逐条走上面那条按 id 的彻底删除，同样要 Space 主人",
   "POST /v2/spaces": "建 Space，不写任何 Space 的内容",
   "PUT /v2/spaces/:space_id": "按调用方自己的 id 找或建 Space（ext:<id>），和 POST /v2/spaces 一样不写任何 Space 的内容",
-  "PATCH /v2/spaces/:space_id": "Space 的名字和说明，要 knowledge:manage + 主人",
   "DELETE /v2/spaces/:space_id": "删除整个 Space，要 knowledge:manage + 主人；有写入范围的成员不是主人",
+  "POST /v2/spaces/:space_id/transfer": "changes the owner of a Space and writes no file; a member with a write root is not the owner; see management-key.test.ts",
   "PUT /v2/spaces/:space_id/members/:principal_id": "设范围的接口本身，只有主人",
   "DELETE /v2/spaces/:space_id/members/:principal_id": "成员治理，只有主人",
   "POST /v2/spaces/:space_id/branches": "分支不是主线，开分支不受范围约束",
@@ -155,7 +164,11 @@ const EXEMPT: Readonly<Record<string, string>> = {
   "POST /v2/principals": "身份治理，不在 Space 里",
   "PATCH /v2/principals/:principal_id": "身份治理，不在 Space 里",
   "POST /v2/api-keys": "凭据治理",
+  "PATCH /v2/api-keys/:key_id": "credential governance: narrows a key, writes no file",
   "POST /v2/api-keys/:key_id/rotate": "凭据治理",
+  "POST /v2/management-keys": "credential governance: the account's Owner only, writes no file; see management-key.test.ts",
+  "DELETE /v2/management-keys/:key_id": "credential governance: writes no file; see management-key.test.ts",
+  "DELETE /v2/principals/:principal_id": "principal governance: removes an agent's keys and memberships, writes no file; see management-key.test.ts",
   "POST /v2/api-keys/:key_id/reveal": "credential governance: shows a key again, writes no file",
   "DELETE /v2/api-keys/:key_id": "凭据治理",
   "POST /v2/auth/email/code": "控制台登录",
