@@ -23,6 +23,7 @@ A read returns at most 20,000 characters. A longer file comes in parts, and the 
 | Mastra | `@mirabase/mastra` | Tools, memory processor | `@mastra/core` 1.83.0 | [Mastra](#mastra) |
 | CrewAI | `mirabase-crewai` | Tools, `Knowledge` source, crew `Memory` | `crewai` 1.15.54 | [CrewAI](integrations/crewai.md) |
 | Google ADK | `mirabase-google-adk` (not on PyPI yet: build it from the repository) | Memory service, tools | `google-adk` 2.17.1 | [Google ADK](integrations/google-adk.md) |
+| Microsoft Agent Framework | `mirabase-agent-framework` (build from the repository) | Recall from a pinned Space before a model call | `agent-framework-core` 1.29.0 | [Python setup](../integrations/python/agent-framework/README.md) |
 | Strands Agents (Python) | None: Strands' own `MCPClient` | Six MCP tools: search, read, save, forget, list Spaces, version history | `strands-agents` 1.70.0 | [Strands Agents](integrations/strands.md) |
 | Open Multi-Agent (TypeScript) | None: one file to copy, [`mirabase-store.ts`](../examples/open-multi-agent/mirabase-store.ts) | Shared memory, checkpoints and approvals (`MemoryStore`) for agents in several processes | `@open-multi-agent/core` 1.28.1 | [Open Multi-Agent](integrations/open-multi-agent.md) |
 | Dify | [Mirabase plugin](https://marketplace.dify.ai/plugin/mirabase/mirabase) on the Dify Marketplace | Two read-only tools: file search and answers with citations | Plugin 0.1.0 | [Dify](integrations/dify.md) |

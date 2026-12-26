@@ -117,6 +117,7 @@ updates:
   - package-ecosystem: uv
     directories:
       - /integrations/dify
+      - /integrations/python/agent-framework
       - /integrations/python/crewai
       - /integrations/python/google-adk
       - /integrations/python/hermes
