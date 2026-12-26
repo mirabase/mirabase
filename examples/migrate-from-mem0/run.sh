@@ -13,7 +13,7 @@ node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)
 
 prefix=example-mem0-
 migrate() {
-  npx --yes @mirabase/migrate@0.11.8 mem0 memories.json --space-per-user --space-prefix "$prefix" \
+  npx --yes @mirabase/migrate@0.12.0 mem0 memories.json --space-per-user --space-prefix "$prefix" \
     --state memories.json.mirabase-import.state "$@"
 }
 

@@ -44,7 +44,7 @@ The starter (`compose.quickstart.yml`) runs the engine, PostgreSQL and a small e
 > **The starter is for trying Mirabase, not for real data.** Its database passwords are fixed and written in `compose.quickstart.yml`, and the API and its signed upload URLs are plain HTTP. It publishes only on `127.0.0.1`; keep it that way, and do not put it behind a public address. Only its files move to the one-machine stack, by export and import; memories, conversations and version history stay behind ([below](#from-the-starter-to-the-one-machine-stack)).
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # MIRABASE_API_URL, MIRABASE_API_KEY
 docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js demo             # the core loop, end to end
@@ -54,7 +54,7 @@ docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.j
 
 The first `up` pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one) and downloads the embedding model once (610 MiB; `docker compose -f compose.quickstart.yml logs -f embed-model` shows the progress). A coding agent should run `up` in the background and poll: a command that times out has not failed. To run the engine built from your checkout instead, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build`: the build downloads the parsing tools (ffmpeg, LibreOffice, fonts) and takes about 6 to 15 minutes, depending on the machine and the network ([Sizing](#sizing)). Later starts take about 15 seconds. The demo writes a file, edits it, shows its history and searches for the edited text. What follows depends on the [language model](#a-model-for-answers-and-memories); the starter connects none by default:
 
-- **Without a model**, it prints the context pack for your agent, with the citation and the token count, then this line and the command that connects a model. The published 0.11.8 image does not print the pack; it says that the memory and answer steps were skipped.
+- **Without a model**, it prints the context pack for your agent, with the citation and the token count, then this line and the command that connects a model.
 
   ```text
   Done. The file and its versions stay in the Space "Starter demo" (…).
@@ -170,7 +170,7 @@ Starter data does not carry over as it is. The two stacks keep originals in diff
 One command sets everything up, starts the stack and saves the first tenant's root key:
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 eval "$(./scripts/self-host.sh client-env)"   # MIRABASE_API_URL and the root key, from .self-host/client.env
 curl -fsS "$MIRABASE_API_URL/v2/whoami" -H "Authorization: Bearer $MIRABASE_API_KEY" | jq .

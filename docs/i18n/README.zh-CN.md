@@ -218,7 +218,7 @@ npx @mirabase/migrate mem0 memories.json --apply    # 导入到 MIRABASE_API_KEY
 在空目录中打开你的编码 Agent，粘贴以下提示词。能运行 shell 命令的 Agent 都可以：Claude Code、Codex、Cursor、Gemini CLI 等。
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 进入 mirabase 目录，按照 AGENTS.md 中 “If you were asked to set Mirabase up for someone”
 一节的前两步检查前置条件，用 Docker Compose 启动入门环境并运行演示。记下编辑后的版本 ID。
 跳过导出根密钥的步骤。请问我使用哪个 MCP 客户端，以及想接手演示还是开始自己的项目。
@@ -384,7 +384,7 @@ codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGEN
 也可以不用安装脚本，从克隆的仓库启动：克隆正式版本，启动引擎和数据库，将 API URL 和密钥加载到当前 shell，并运行演示程序：
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -849,7 +849,7 @@ Mirabase 是开源引擎；Mirabase Cloud 是 [mirabase.io](https://mirabase.io/
 用于生产环境时，请使用单机服务栈：引擎及其数据库、向量索引和对象存储，由一个脚本完成配置。请先释放 4010 端口。单容器用 `docker stop -t 90 mirabase`，Compose 入门环境用 `docker compose -f compose.quickstart.yml down`。两种方式都会保留数据卷。从克隆的仓库开始；如果已经有 `mirabase` 目录，在该目录中从第二行开始执行：
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"

@@ -34,7 +34,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js demo
 ```
 
-Save the version ID from step 2. In a source build without a chat model, step 5 prints the compact context, the edited version and the token count. The published 0.11.8 image skips the model steps. Both can serve context over MCP.
+Save the version ID from step 2. Without a chat model, step 5 prints the compact context, the edited version and the token count.
 
 The file lives in `ext:starter-demo`, outside the `default` Space. Run this once from the repository root to create a read-only key for the demo.
 

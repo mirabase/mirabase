@@ -217,7 +217,7 @@ Run it again whenever the source has grown: new memories and messages are added,
 Open your coding agent in an empty directory and paste this prompt. Any agent that can run shell commands works: Claude Code, Codex, Cursor, Gemini CLI and others.
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 Enter the mirabase directory. Follow steps 1 and 2 of "If you were asked to set Mirabase
 up for someone" in AGENTS.md. Check prerequisites, start the Docker Compose starter and
 run the demo. Keep the version ID from the edit. Skip the root key export.
@@ -388,7 +388,7 @@ For memory across sessions in Claude Code, the [mirabase/skills](https://github.
 Or start from a clone: clone the release, start the engine and database, load the API URL and key into your shell, and run the demo:
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -849,7 +849,7 @@ More answers: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.i
 For production, run the one-machine stack: the engine with its database, vector index and object store, set up by one script. Free port 4010 first. Use `docker stop -t 90 mirabase` for the single container or `docker compose -f compose.quickstart.yml down` for the starter. Both keep the data volume. From a clone, or from the `mirabase` directory you already have (then skip the first line):
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"

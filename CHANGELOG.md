@@ -26,6 +26,13 @@ Template for each release. Keep the headings in this order and leave out the emp
 ### Added
 
 - Examples: `examples/subagent-handoff` uses hooks and one script with no dependencies to save Claude Code and Codex subagent reports in one Space and pass them to the next subagent. `examples/langgraph-to-openai-agents` hands work from a LangGraph agent to an OpenAI Agents SDK agent and sends the plan back when the research it was based on changes. Neither needs an engine or a key to try.
+
+### Changed
+
+- Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
+- The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
+  the clone lines of the README files and `docs/` name `v0.12.0`.
+
 ### Fixed
 
 - **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
