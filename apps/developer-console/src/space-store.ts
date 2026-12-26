@@ -113,6 +113,11 @@ export function currentSpaceOf(spaces: readonly Space[] | undefined, currentId: 
   return spaces.find((space) => space.id === currentId) ?? spaces.find((space) => space.is_default) ?? spaces[0]
 }
 
+/** The list a reload of the tab carried over, drawn until the first read lands. Never in the place of a list that was read. */
+export function seedSpaces(spaces: readonly Space[]): void {
+  if (owner !== "" && state.spaces === undefined) set({ ...state, spaces })
+}
+
 /** Reads the list (one request at a time; callers during a read share it). `force` reads even a fresh copy again. */
 export function loadSpaces(api: Pick<Api, "listSpaces">, options: { readonly force?: boolean } = {}): Promise<readonly Space[]> {
   if (inFlight !== undefined) return inFlight

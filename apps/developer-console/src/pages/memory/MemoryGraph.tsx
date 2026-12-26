@@ -27,6 +27,7 @@ export default function MemoryGraph({ graph, selected, onPick, onClear, loading,
   const drawn = !loading && graph.nodes.length > 0
   const has = (test: (node: GraphNode) => boolean): boolean => graph.nodes.some(test)
   const toReview = (node: GraphNode): boolean => node.kind === "memory" && (node.life ?? node.status) === "candidate"
+  const kinds = [has((node) => node.kind === "memory" && !toReview(node)), has(toReview), has((node) => node.kind === "file")]
   return (
     <div className="x-mem-graph x-graph">
       <GraphView handle={handle} graph={graph} selected={selected} onSelect={onPick} onClear={onClear} loading={loading} empty={empty} layoutKey={`memory:${spaceId ?? ""}`} />
@@ -37,11 +38,12 @@ export default function MemoryGraph({ graph, selected, onPick, onClear, loading,
           <button type="button" className="x-button" onClick={() => { handle.current?.fit() }}>{s("graph.fit")}</button>
         </div>
       )}
-      {drawn && (
+      {/* Memories alone need no key. */}
+      {drawn && (kinds[1] || kinds[2]) && (
         <ul className="x-graph-legend">
-          {has((node) => node.kind === "memory" && !toReview(node)) && <li><i data-mark="memory" aria-hidden="true" />{s("graph.memory")}</li>}
-          {has(toReview) && <li><i data-mark="review" aria-hidden="true" />{t("x.status.toReview")}</li>}
-          {has((node) => node.kind === "file") && <li><i data-mark="file" aria-hidden="true" />{s("graph.file")}</li>}
+          {kinds[0] && <li><i data-mark="memory" aria-hidden="true" />{s("graph.memory")}</li>}
+          {kinds[1] && <li><i data-mark="review" aria-hidden="true" />{t("x.status.toReview")}</li>}
+          {kinds[2] && <li><i data-mark="file" aria-hidden="true" />{s("graph.file")}</li>}
         </ul>
       )}
     </div>

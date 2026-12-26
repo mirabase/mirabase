@@ -1,6 +1,6 @@
 # Mirabase documentation
 
-Mirabase is everything you need to give your agents better context: one open-source engine for versioned files, a knowledge base, long-term memory, and the Context Compiler, behind one API and MCP server. Agents put anything in and get it back in the shape a task needs: the original with every version, searchable knowledge, memories that cite their source, and context compiled within a token budget. [Architecture](architecture.md) shows how the three layers (files, knowledge, memory) and the context compiler form one chain.
+Mirabase is an open-source context system for AI agents: everything you need to give your agents better context. Agents put anything in and get it back in the shape a task needs: the original with every version, searchable knowledge, memories that cite their source, and one cited context pack per task, compiled within a token budget and coherent across your agent network. [Architecture](architecture.md) shows how the three layers (files, knowledge, memory) and the context compiler form one chain.
 
 Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.io" are published at [mirabase.io/developers](https://mirabase.io/developers) from these files, in English and Chinese; [Writing documentation](contributing-docs.md) has the format. Look up any term in the [Glossary](glossary.md).
 
@@ -9,9 +9,9 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 | Page | What it covers |
 |---|---|
 | [Quickstart](quickstart.md) | First calls in four steps, on Mirabase Cloud or your own engine: write a file, search, get a cited answer, connect MCP. Also on mirabase.io. |
-| [Walk-through with curl](walkthrough.md) | The longer tour on the starter: write, edit and revert a file, use a branch, search, connect MCP |
+| [Work with versioned files in Mirabase using curl](walkthrough.md) | The longer tour on the starter: write, edit and revert a file, use a branch, search, connect MCP |
 | [Concepts](concepts.md) | Spaces, Entries and versions, files, knowledge, memory, branches and access control. Also on mirabase.io. |
-| [MCP](mcp.md) | Connect Claude Code, Codex and other MCP clients. The tool list. |
+| [MCP memory server](mcp.md) | Connect Claude Code, Codex and other MCP clients. The tool list. |
 | One page per agent | [Claude Code](integrations/claude-code.md) · [Codex](integrations/codex.md) · [Cursor](integrations/cursor.md) · [VS Code](integrations/vscode.md) · [Windsurf](integrations/windsurf.md) · [Claude Desktop](integrations/claude-desktop.md) · [Gemini CLI](integrations/gemini-cli.md) · [DeepSeek Harness](integrations/deepseek-harness.md): the steps, a check and the common mistakes for each |
 | [Framework integrations](integrations.md) | LangGraph, CrewAI, the Vercel AI SDK, LlamaIndex, Google ADK, Strands Agents, Open Multi-Agent and the OpenAI Agents SDK: install, a short example and a guide for each. Also on mirabase.io. |
 | [SDKs and CLI](sdks.md) | The TypeScript, Python and Go SDKs, the Go CLI, and where the Claude Code plugin is |
@@ -19,18 +19,18 @@ Start with the [Quickstart](quickstart.md). The pages marked "also on mirabase.i
 | [Members, Space access and reviews](access-and-reviews.md) | Who may use an engine, each member's role and folders in a Space, and approving the changes agents propose: the console pages and the API calls behind them |
 | [One context from several Spaces](context-pool.md) | A shared context pool, as a worked example: one request returns three facts from two Spaces, each with its current source, in 500 tokens |
 | [Glossary](glossary.md) | The terms used across the API and these pages |
-| [Comparison](comparison.md) | Open-source memory and context systems for AI agents: licenses, what each stores, and where Mirabase fits |
+| [Comparison](comparison.md) ([中文](zh-CN/comparison.md)) | Open-source memory and context systems for AI agents: licenses, what each stores, and where Mirabase fits |
 | [FAQ](faq.md) ([中文](zh-CN/faq.md)) | Short answers: what Mirabase is, self-hosting, models, MCP, SDKs, moving from another memory system |
 
 ## Run Mirabase
 
 | Page | What it covers |
 |---|---|
-| [Run Mirabase yourself](self-hosting-overview.md) | The short version: start the starter, choose a deployment, connect a model, point clients at your server. Also on mirabase.io. |
+| [Self-host agent memory with Mirabase](self-hosting-overview.md) | The short version: start the starter, choose a deployment, connect a model, point clients at your server. Also on mirabase.io. |
 | [Self-hosting](self-hosting.md) | The starter, Docker Compose on one machine, Kubernetes (Helm), AWS, migrations, keys, sizing, logs, security, backups, upgrades |
 | [Configuration](configuration.md) | Required settings, models, processes and limits |
 | [Models and what gets installed](models.md) | Every model role, which are required, local and hosted options, and the containers each stack installs |
-| [Use a local model](local-models.md) | Connect Ollama, LM Studio or another local model server: the two presets, how many requests at once, context size, waits |
+| [Use a local model for agent memory in Mirabase](local-models.md) | Connect Ollama, LM Studio or another local model server: the two presets, how many requests at once, context size, waits |
 | [Operations](operations.md) | Check, back up and restore a Compose, Kubernetes or AWS deployment; rebuild the vector index |
 | [Monitoring](monitoring.md) | Scraping `/metrics`, the bundled alert rules and Grafana dashboard, what each alert means |
 | [Guide: a personal Mac with local models](guides/mac-local-models.md) | One person, the one-machine stack, Ollama or LM Studio, nothing sent to a hosted model |

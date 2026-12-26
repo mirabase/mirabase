@@ -140,3 +140,13 @@ test("email masking matches the unbounded pattern for local parts up to 64 chara
   safeErrorText(new Error(`x ${"a".repeat(200_000)}@b`))
   expect(performance.now() - started).toBeLessThan(1_000)
 })
+
+test.each(["mb_live_", "mb_manage_", "mb_test_", "mbat_", "mbrt_"])("a token starting with %s is masked in any log field", (prefix) => {
+  const captured = captureLogs()
+  try {
+    log.info("note", { note: `got ${prefix}abcdefghij1234567890` })
+    expect(captured.text()).not.toContain("abcdefghij1234567890")
+  } finally {
+    captured.restore()
+  }
+})

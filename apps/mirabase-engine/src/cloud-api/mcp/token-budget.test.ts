@@ -5,6 +5,7 @@ import { PrincipalIdSchema, TenantIdSchema, type AuthContext } from "../../acces
 import { developerMcpInstructions } from "./developer-register.js"
 import { availableDeveloperMcpTools, DEVELOPER_MCP_TOOLSETS, developerMcpToolsets, type DeveloperMcpToolset } from "./developer-tools.js"
 import { availableLeanMcpTools, leanMcpInstructions } from "./lean-tools.js"
+import { DIRECTORY_MAX_SPACES, spaceDirectoryLines } from "./space-directory.js"
 
 // The resident cost of the developer MCP: tool definitions are resent with every tool listing and the instructions on
 // every connection, so an agent pays them on every turn. These budgets fail when a change makes them grow; raise one
@@ -19,6 +20,10 @@ import { availableLeanMcpTools, leanMcpInstructions } from "./lean-tools.js"
 
 /** Handshake instruction budgets in tokens; see the note at the top. */
 const PRESENT_INSTRUCTIONS = { lean: 280, full: 790 }
+
+/** The list of Spaces for six Spaces, and for twelve with names of 40 Chinese characters. Measured: 237 and 826.
+ * They hold the rule on private text: a client without the skill gets it nowhere else. */
+const SPACE_LIST_BUDGET = { team: 242, longest: 832 }
 
 const AGENT: AuthContext = {
   principal_id: PrincipalIdSchema.parse("prn_budget"), tenant_id: TenantIdSchema.parse("ten_budget"), roles: ["agent"], entitlements: [],
@@ -61,6 +66,22 @@ describe("resident token budget of the developer MCP", () => {
     expect(text).toContain("/mcp/full")
     expect(tokens(text)).toBeLessThanOrEqual(PRESENT_INSTRUCTIONS.full)
     expect(await developerMcpInstructions(LANES, FEATURES, ["core", "memory"])(AGENT)).not.toContain("Not listed on this connection")
+  })
+
+  // Only a connection that sees two Spaces or more pays this, on top of the instructions above. Clients cut long
+  // instructions at the end, so it must not push the rules after it out.
+  test("the list of Spaces in the instructions stays small, for a team and at its longest", () => {
+    const names = ["Amy", "Mirabase 设计", "Mirabase 产品", "Mirabase 文案", "共用", "研发"]
+    const longest = Array.from({ length: DIRECTORY_MAX_SPACES }, () => "用于存放全公司设计规范与品牌素材的共享资料空间".repeat(4))
+    const measure = (list: readonly string[], total: number) => spaceDirectoryLines({
+      spaces: { spaces: list.map((name, index) => ({ id: "col_9f3a61c07be24d58", name, own: index === 0, access_role: "editor" as const })), total },
+      canWrite: true,
+    }, { argument: "space_id", lister: "mira_list_spaces" }).join("\n")
+    const team = measure(names, names.length)
+    const full = measure(longest, 40)
+    console.info(`Space list: team ${String(tokens(team))} tokens, ${String(team.length)} characters; longest ${String(tokens(full))} tokens, ${String(full.length)} characters`)
+    expect(tokens(team)).toBeLessThanOrEqual(SPACE_LIST_BUDGET.team)
+    expect(tokens(full)).toBeLessThanOrEqual(SPACE_LIST_BUDGET.longest)
   })
 
   test("toolsets cover every tool exactly once", () => {

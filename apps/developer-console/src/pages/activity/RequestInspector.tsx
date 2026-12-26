@@ -17,6 +17,7 @@ import { offerVerbs, useVerbs, type VerbScope } from "../../x/registry.ts"
 import type { RecordInspectorProps } from "../../x/types.ts"
 import { useCaps } from "../../x/use-caps.ts"
 import { agentHref } from "../agents/address.ts"
+import { operationText } from "../agents/agents-view.ts"
 import type { AgentSource } from "../agents/contract.ts"
 import { useAgentSources } from "../agents/use-agent-sources.ts"
 import { clientText, helpOf, isFailed, memoriesFirst, receivedOf, tokensOf } from "./activity-model.ts"
@@ -25,6 +26,7 @@ import { ACTIVITY_STRINGS } from "./strings.ts"
 import { useRead, type Read } from "./use-read.ts"
 import { usePeople, useWho } from "./use-who.ts"
 import "./activity.css"
+import { Also } from "../../x/Also.tsx"
 
 export type RequestInspectorProps = RecordInspectorProps & {
   /** The row of the list, when it is loaded: the log is not asked for it again. */
@@ -70,8 +72,8 @@ export function RequestInspector(p: RequestInspectorProps) {
       meta={log === undefined ? undefined : (
         <>
           <span className="x-act-status" data-bad={isFailed(log) ? "true" : undefined}><i className="x-dot" data-tone={isFailed(log) ? "bad" : "ok"} aria-hidden="true" />{log.status}</span>
-          <span aria-hidden="true">·</span><time dateTime={log.created_at}>{momentText(log.created_at, language)}</time>
-          <span aria-hidden="true">·</span><span>{formatLatency(log.duration_ms, language)}</span>
+          <time dateTime={log.created_at}>{momentText(log.created_at, language)}</time>
+          <span>{formatLatency(log.duration_ms, language)}</span>
         </>
       )}
     >
@@ -102,7 +104,7 @@ function Body({ api, session, log, sources, sourcesRead, trace, again }: Request
   const own = useAgentSources(api, session, sources === undefined && sourcesRead === undefined && log.key_id !== undefined)
   const rows = sources ?? (own.state === "ready" ? own.read.rows : NO_ROWS)
   const people = usePeople(api, session.principal_id, log.auth === "console" && log.principal_id !== session.principal_id)
-  const words = useWho(session, rows, people)(log)
+  const words = useWho(session, sourcesRead === false || (sources === undefined && own.state === "reading") ? undefined : rows, people)(log)
   const value = log.trace_id !== undefined && trace.state === "ready" ? trace.value : undefined
   const number = (n: number): string => n.toLocaleString(localeOf(language))
   const summary = value?.summary
@@ -124,12 +126,12 @@ function Body({ api, session, log, sources, sourcesRead, trace, again }: Request
       <Section title={s("r.request")}>
         <dl className="x-kv">
           <dt>{log.auth === "console" ? s("r.sentBy") : s("r.agent")}</dt>
-          <dd>
-            {agent === undefined ? words.name : <a className="x-link" href={agent} onClick={onLinkClick}>{words.name}</a>}
-            {!words.who.console && words.person !== undefined && ` · ${words.person}`} · {s(`r.signIn.${log.auth}`)}
+          <dd className="x-act-caller">
+            {words.pending ? <span className="x-act-wait"><Skeleton height={10} width={96} /></span> : agent === undefined ? words.name : <a className="x-link" href={agent} onClick={onLinkClick}>{words.name}</a>}
+            {!words.who.console && words.person !== undefined && <Also>{words.person}</Also>}<Also>{s(`r.signIn.${log.auth}`)}</Also>
           </dd>
-          <dt>{s("col.operation")}</dt><dd className="x-mono">{log.route}</dd>
-          {summary?.budget_tokens !== undefined && <><dt>{s("r.budget")}</dt><dd>{s("r.tokens", { n: number(summary.budget_tokens) })}{summary.tier !== undefined && ` · ${tier === undefined ? summary.tier : s(`r.tier.${tier}`)}`}</dd></>}
+          <dt>{s("col.operation")}</dt><dd title={log.route}>{operationText(log, language)}</dd>
+          {summary?.budget_tokens !== undefined && <><dt>{s("r.budget")}</dt><dd>{s("r.tokens", { n: number(summary.budget_tokens) })}{summary.tier !== undefined && <Also>{tier === undefined ? summary.tier : s(`r.tier.${tier}`)}</Also>}</dd></>}
           {client !== undefined && <><dt>{s("col.client")}</dt><dd className="x-mono">{client}</dd></>}
           {value !== undefined && <><dt>{s("r.question")}</dt><dd>{value.query !== undefined && value.query !== "" ? value.query : <span className="x-act-muted">{s("r.question.none")}</span>}</dd></>}
         </dl>

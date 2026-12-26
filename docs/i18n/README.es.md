@@ -198,7 +198,7 @@ Vuelve a ejecutarlo cuando el origen haya crecido: se añaden las memorias y los
 Abre tu agente de programación en un directorio vacío y pega este prompt. Sirve cualquier agente que pueda ejecutar comandos de shell: Claude Code, Codex, Cursor, Gemini CLI y otros.
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 Entra en el directorio mirabase. Sigue los dos primeros pasos de la sección
 «If you were asked to set Mirabase up for someone» de AGENTS.md. Comprueba los requisitos,
 inicia el entorno con Docker Compose y ejecuta la demo. Anota el ID de la versión editada.
@@ -371,7 +371,7 @@ Para tener memoria entre sesiones en Claude Code, el plugin [mirabase/skills](ht
 O empieza desde un clon: clona la versión publicada, inicia el motor y la base de datos, carga la URL y la clave de la API en tu shell y ejecuta la demo:
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -499,12 +499,12 @@ Detén el entorno inicial con `docker compose -f compose.quickstart.yml down` (a
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [SDK de TypeScript](../sdks.md#typescript) |
 | Python | `pip install mirabase` | [SDK de Python](../sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.8` | [SDK de Go](../sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.12.0` | [SDK de Go](../sdks.md#go) |
 | CLI (macOS, Linux) | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` o `npm install -g @mirabase/cli` | [CLI](../sdks.md#cli) |
 
 En Debian, Ubuntu o con el Python de Homebrew, instala el SDK en un entorno virtual (PEP 668): `python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`.
 
-`main` puede describir funciones que aún no están en ninguna versión publicada: el [registro de cambios](../../CHANGELOG.md) las lista en «Unreleased». Para ver la documentación de la versión que instalaste, abre su etiqueta, por ejemplo [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8).
+`main` puede describir funciones que aún no están en ninguna versión publicada: el [registro de cambios](../../CHANGELOG.md) las lista en «Unreleased». Para ver la documentación de la versión que instalaste, abre su etiqueta, por ejemplo [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0).
 
 Los clientes leen la dirección y la clave de `MIRABASE_API_URL` y `MIRABASE_API_KEY`; la línea `eval` del [Inicio rápido](#inicio-rápido) las carga para el entorno inicial. Sin `MIRABASE_API_URL`, se conectan a Mirabase Cloud y necesitan una clave de Mirabase Cloud.
 
@@ -813,6 +813,10 @@ Mirabase es el motor de código abierto; Mirabase Cloud es el servicio alojado e
 
 Cualquier cliente MCP y cualquier cliente HTTP. `npx @mirabase/mcp install` escribe la configuración para Claude Code, Codex, Cursor, Windsurf, VS Code, Claude Desktop y DeepSeek Harness; hay SDK para TypeScript, Python y Go, e integraciones para LangChain, LangGraph, LlamaIndex, CrewAI, Google ADK, Mastra, el OpenAI Agents SDK y el Vercel AI SDK ([Integraciones](#integraciones)). · [Úsalo con tus herramientas](#which-tools-does-mirabase-work-with)
 
+### ¿Qué debo saber antes de elegir Mirabase?
+
+Tu propio motor no tiene cuota de almacenamiento ni de escrituras mensuales salvo que la definas, pero las copias de seguridad, las actualizaciones y el modelo de lenguaje corren de tu cuenta; Mirabase Cloud se encarga de ello, y su plan gratuito tiene cuotas que detienen el trabajo que las supera en lugar de cobrarlo. Los archivos entran y salen con una exportación y una importación, o con la CLI si superan los 16 MiB; las memorias y el historial de versiones todavía no se trasladan. Antes de la 1.0, una versión menor puede incluir cambios incompatibles, e incluso una versión de parche puede exigir detener el motor para una migración; ambos casos se indican en el [registro de cambios](../../CHANGELOG.md). Los detalles sobre límites, costes y destino de tu contenido están en [Before you choose](../faq.md#before-you-choose) (en inglés).
+
 Más respuestas: [docs/faq.md](../faq.md) · [mirabase.io/faq](https://mirabase.io/faq).
 
 <a id="deploy"></a>
@@ -830,7 +834,7 @@ Más respuestas: [docs/faq.md](../faq.md) · [mirabase.io/faq](https://mirabase.
 Para producción, usa el stack de una máquina: el motor con su base de datos, su índice vectorial y su almacén de objetos, configurado por un script. Si el entorno inicial está en marcha, detenlo antes (`docker compose -f compose.quickstart.yml down` en su directorio conserva sus datos): ambos usan el puerto 4010. Desde un clon, o desde el directorio `mirabase` que ya tengas (entonces omite la primera línea):
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"

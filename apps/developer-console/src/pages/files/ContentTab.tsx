@@ -15,8 +15,9 @@ import {
   decodePreviewText, previewKindOf, PREVIEW_IMAGE_MAX_BYTES, PREVIEW_MEDIA_MAX_BYTES, PREVIEW_OFFICE_MAX_BYTES, PREVIEW_TEXT_MAX_BYTES,
   readDiff, readRaw, readRecognized, readTable, readTextWindow, TooLarge, blobTypeOf, type PreviewKind, type TextWindow,
 } from "../../file-read.ts"
+import { diffLines } from "../../diff.tsx"
 import { officeViewLoader } from "../../file-preview.ts"
-import { useI18n, useStrings, lookup } from "../../i18n.ts"
+import { joinParts, lookup, useI18n, useStrings } from "../../i18n.ts"
 import { isKeyOnly, knowledgeApi, type Evidence, type FactDetail, type VersionProposal } from "../../knowledge-api.ts"
 import { Markdown } from "../../observe/Markdown.tsx"
 import { officeFormatOf, type OfficeFormat } from "../../office/office-format.ts"
@@ -223,7 +224,7 @@ function MarkNote({ mark, line, found, fileId, keep }: { readonly mark: Mark; re
       <div className="x-f-marknote-head"><span className="x-tag">{lookup(language, `mkind.${mark.kind}`, mark.kind)}</span><span className="x-f-marknote-text">{mark.text}</span></div>
       <div className="x-f-marknote-foot">
         <span className="x-muted">
-          {[line === undefined ? undefined : s("f.mark.line", { n: line }), state, !found ? s("f.mark.stale") : undefined, mark.servedAt === undefined ? undefined : s("f.mark.served", { time: ageText(mark.servedAt, language) })].filter((part) => part !== undefined).join(" · ")}
+          {joinParts([line === undefined ? undefined : s("f.mark.line", { n: line }), state, !found ? s("f.mark.stale") : undefined, mark.servedAt === undefined ? undefined : s("f.mark.served", { time: ageText(mark.servedAt, language) })], language)}
         </span>
         <a className="x-link" href={hrefOf("/files", { kind: "memory", id: mark.memoryId, from: `file:${fileId}` }, keep)} onClick={onLinkClick}>{s("f.openMemory")}</a>
       </div>
@@ -369,7 +370,7 @@ function SheetText(p: Shared & { readonly tables?: readonly SheetCount[] | undef
 
 type OfficeViewer = ComponentType<{ readonly format: OfficeFormat; readonly bytes: Uint8Array<ArrayBuffer>; readonly name: string; readonly onFailed: (error: unknown) => void }>
 
-/** An Office file with the viewer; when the viewer cannot draw it, its extracted text with the reason said once. */
+/** An Office file with the viewer; when the viewer cannot draw it, its extracted text. */
 function Office(p: Shared & { readonly format: OfficeFormat; readonly tables?: readonly SheetCount[] | undefined }) {
   const s = useStrings(FILES_STRINGS)
   const [broken, setBroken] = useState(false)
@@ -384,7 +385,7 @@ function Office(p: Shared & { readonly format: OfficeFormat; readonly tables?: r
   if (read.now.state === "loading") return <Lines />
   if (read.now.state === "error" && (isKeyOnly(read.now.error) || (read.now.error instanceof ApiError && read.now.error.status === 404))) return <Failed error={read.now.error} retry={read.retry} onRefused={p.onRefused} />
   if (read.now.state === "error" && read.now.error instanceof TooLarge) return <><Failed error={read.now.error} retry={read.retry} onRefused={p.onRefused} download={p.download} size={p.entry.file?.size} limit={PREVIEW_OFFICE_MAX_BYTES} />{fallback}</>
-  if (read.now.state === "error" || broken) return <><p className="x-lab x-f-lab" role="status">{s("f.cannotDraw")}</p>{fallback}</>
+  if (read.now.state === "error" || broken) return fallback
   const { View, bytes } = read.now.value
   return <div className="x-f-office"><View format={p.format} bytes={bytes} name={nameOf(p.entry)} onFailed={() => { setBroken(true) }} /></div>
 }
@@ -458,8 +459,8 @@ function Changes({ transport, entry, from, to, onRefused }: { readonly transport
   if (diff.diff_omitted !== undefined) return <p className="x-f-note" role="status">{OMITTED.has(diff.diff_omitted) ? s(`f.diff.${diff.diff_omitted as "too_large" | "not_text" | "content_not_ready"}`) : s("f.diff.not_text")}</p>
   return (
     <pre className="x-f-diff" tabIndex={0} aria-label={s("f.diff.label", { a: from.n, b: to.n })}>
-      {(diff.unified_diff ?? "").split("\n").map((line, index) => (
-        <span key={index} data-line={line.startsWith("+") && !line.startsWith("+++") ? "added" : line.startsWith("-") && !line.startsWith("---") ? "removed" : line.startsWith("@@") ? "hunk" : undefined}>{line}{"\n"}</span>
+      {diffLines(diff.unified_diff ?? "").map((line, index) => (
+        <span key={index} data-line={line.kind}>{line.text}{"\n"}</span>
       ))}
     </pre>
   )
@@ -575,7 +576,7 @@ export function ContentTab({ api, entry, tables, versions, reserved = false, ver
             label={s("f.version")} align="end"
             items={versions.map((candidate) => ({
               id: candidate.id,
-              label: `${candidate.id === current?.id ? s("f.versionCurrent", { n: candidate.n }) : s("f.versionOld", { n: candidate.n, time: ageText(candidate.at, language) })}${candidate.proposal === undefined ? "" : ` · ${s(`f.proposal.${candidate.proposal}`)}`}`,
+              label: joinParts([`${candidate.id === current?.id ? s("f.versionCurrent", { n: candidate.n }) : s("f.versionOld", { n: candidate.n, time: ageText(candidate.at, language) })}`, candidate.proposal === undefined ? undefined : s(`f.proposal.${candidate.proposal}`)], language),
               onSelect: () => { onVersion(candidate.id === current?.id ? undefined : candidate.id) },
             }))}
           >

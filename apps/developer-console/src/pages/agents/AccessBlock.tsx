@@ -16,7 +16,7 @@ import {
   type Agent, type AgentSpace, type AgentStep,
 } from "../../agents-model.ts"
 import { clientOfName } from "../../connect-clients.ts"
-import { useI18n, useStrings } from "../../i18n.ts"
+import { joinParts, useI18n, useStrings } from "../../i18n.ts"
 import { notify } from "../../shell/notices.tsx"
 import { ConfirmFoot } from "../../x/ConfirmFoot.tsx"
 import { couldNot, reasonOfError } from "../../x/errors.ts"
@@ -35,6 +35,8 @@ import { failureText } from "./verbs.ts"
 export type AccessBlockProps = Pick<PageProps, "api" | "session" | "space"> & {
   readonly row: AgentItem
   readonly read: AgentSourcesRead
+  /** Names of the management keys, by id, for "Issued by". */
+  readonly issuers?: ReadonlyMap<string, string> | undefined
   /** Reads the list again; what it returns settles when that is done. */
   readonly onChanged: () => unknown
 }
@@ -125,11 +127,10 @@ function SignInAccess({ api, row, onChanged }: AccessBlockProps) {
           disabled={access.toggle === undefined || busy}
         />
       )}
-      {works && access.reason !== undefined && <p className="x-agt-note">{t(REASONS[access.reason])}</p>}
-      {works && access.reason === "not_granted" && <p className="x-agt-note">{t("agents.reconnectHint")} <Go href={reconnect}>{t("agents.reconnect")}</Go></p>}
+      {works && access.reason !== undefined && <p className="x-agt-note">{t(REASONS[access.reason])}{access.reason === "not_granted" && <> <Go href={reconnect}>{t("agents.reconnect")}</Go></>}</p>}
       {ask !== undefined && <div className="x-box x-agt-ask"><ConfirmFoot text={ask.text} danger={ask.danger} onConfirm={ask.go} onCancel={() => { setAsk(undefined) }} /></div>}
       <SpaceLines row={row} side={s("granted")} all={t("agents.allSpacesOfPerson")} />
-      {works && <p className="x-agt-note">{s("spaces.fixed")} <Go href={reconnect}>{s("spaces.again")}</Go></p>}
+      {works && <p className="x-agt-note"><Go href={reconnect}>{s("spaces.again")}</Go></p>}
     </>
   )
 }
@@ -141,12 +142,11 @@ function KeyAccess({ row }: AccessBlockProps) {
   const labels = labelsOf(row)
   return (
     <>
-      {works && <p className="x-agt-may"><span>{s("may.key")}</span><strong>{s(row.access.level === "review" ? "level.review" : row.access.level === "write" ? "may.write" : "may.read")}</strong></p>}
+      {works && <p className="x-agt-may"><strong>{s(row.access.level === "review" ? "level.review" : row.access.level === "write" ? "may.write" : "may.read")}</strong></p>}
       {row.agent?.personal === true && <p className="x-agt-note">{t("agentKeys.personalHint")}</p>}
       <SpaceLines row={row} all={t("agentKeys.keyAllSpaces")} />
       {labels !== undefined && <p className="x-agt-note">{t("agentKeys.keyScoped", { tags: labels })}</p>}
-      {works && <p className="x-agt-note">{s("spaces.key")} {row.may.reissue && <Go href={newKeyHref({ from: row.id })}>{s("spaces.other")}</Go>}</p>}
-      {works && !row.may.reissue && <p className="x-agt-note">{s("key.member")}</p>}
+      {works && <p className="x-agt-note">{row.may.reissue ? <Go href={newKeyHref({ from: row.id })}>{s("spaces.other")}</Go> : s("key.member")}</p>}
     </>
   )
 }
@@ -182,7 +182,7 @@ function AgentAccess({ api, session, space, row, read, agent, onChanged }: Acces
 
   const change = (to: "read" | "write") => {
     setAsk({
-      text: { title: t(to === "read" ? "agentKeys.readOnlyConfirm" : "agentKeys.allowWritesConfirm"), body: t("agentKeys.actionsHint"), confirm: t(to === "read" ? "connections.makeReadOnly" : "connections.allowWritesOne") },
+      text: { title: s(to === "read" ? "may.toRead" : "may.toWrite"), confirm: t(to === "read" ? "connections.makeReadOnly" : "connections.allowWritesOne") },
       danger: false, go: () => (to === "read" ? run(readOnlyPlan(agent), true) : run(allowWritesPlan(agent, grantable))),
     })
   }
@@ -203,14 +203,12 @@ function AgentAccess({ api, session, space, row, read, agent, onChanged }: Acces
       {works && !may && <p className="x-agt-note">{s("notManaged")}</p>}
       {may && needsWriteKey(agent) && live !== undefined && <p className="x-agt-note">{t("agentKeys.needsWriteKey")} <Go href={newKeyHref({ replace: live.id })}>{t("agentKeys.issueKey")}</Go></p>}
       {works && agent.writes && editors.length > 0 && edition.hasRoute("/reviews") && (
-        <>
-          <div className="x-agt-may">
-            <span id={reviewId}>{s("others.write")}</span>
-            <RadioGroup<string> labelledBy={reviewId} value={mode} disabled={!may || busy} onChange={(to) => { void run(reviewPlan(agent, to === "review")) }} options={[{ id: "direct", label: s("others.direct") }, { id: "review", label: s("others.review") }]} />
-          </div>
-          {mode !== "" && <p className="x-agt-note">{mode === "review" ? t("local.agent.editor_review.hint") : s("others.direct.hint")}</p>}
-        </>
+        <div className="x-agt-may">
+          <span id={reviewId}>{s("others.write")}</span>
+          <RadioGroup<string> labelledBy={reviewId} value={mode} disabled={!may || busy} onChange={(to) => { void run(reviewPlan(agent, to === "review")) }} options={[{ id: "direct", label: s("others.direct") }, { id: "review", label: s("others.review") }]} />
+        </div>
       )}
+      {works && agent.writes && mode === "review" && edition.hasRoute("/reviews") && <p className="x-agt-note">{s("others.refused")}</p>}
       {ask !== undefined && <div className="x-box x-agt-ask"><ConfirmFoot text={ask.text} danger={ask.danger} onConfirm={ask.go} onCancel={() => { setAsk(undefined) }} /></div>}
       <div className="x-sec"><h3 className="x-lab">{s("sec.spaces")}</h3></div>
       {agent.spaces === "all" ? <SpaceLines row={row} all={t("connections.allSpacesNew")} /> : (
@@ -234,7 +232,7 @@ function AgentAccess({ api, session, space, row, read, agent, onChanged }: Acces
                   {own && may && <button type="button" className="x-link" aria-label={`${t("agentKeys.removeSpace")}: ${name}`} onClick={() => { remove(item) }}>{t("agentKeys.removeSpace")}</button>}
                 </div>
                 {(rooted.length > 0 || item.issue !== undefined) && (
-                  <p className="x-agt-note">{[...rooted, ...(item.issue === undefined ? [] : [t(`agentKeys.issue.${item.issue}`)])].join(" · ")}</p>
+                  <p className="x-agt-note">{joinParts([...rooted, ...(item.issue === undefined ? [] : [t(`agentKeys.issue.${item.issue}`)])], language)}</p>
                 )}
                 {folders === item.id && own && item.write_mode !== undefined && (
                   <FolderForm

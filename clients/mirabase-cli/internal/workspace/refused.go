@@ -84,7 +84,7 @@ func (w *Workspace) ForgetRefused(ctx context.Context) (bool, error) {
 	// listing has no ETag for a file unchanged since main: merging it would download each of those again.
 	for i := range nodes {
 		tn := &nodes[i]
-		if n := w.lookupLocked(tn.Path); !isReserved(tn.Path) && (n == nil || !n.Remote) {
+		if n := w.lookupLocked(tn.Path); acceptPath(tn.Path) && (n == nil || !n.Remote) {
 			w.upsertLocked(tn)
 		}
 	}

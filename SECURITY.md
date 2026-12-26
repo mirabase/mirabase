@@ -16,7 +16,7 @@ Include the affected version or commit, the component (engine, MCP server, SDK, 
 ### A leaked or found API key
 
 - **Your own key** (committed, pasted into a chat or an issue, left in a shared config): revoke it first, then follow [Troubleshooting, "A key leaked"](docs/troubleshooting.md#a-key-leaked). Deleting the commit or the message does not take it back.
-- **Someone else's Mirabase key** (`mb_live_…`) that you found in public: email **security@mirabase.io** with the address where it is exposed, not the key itself, and do not use it.
+- **Someone else's Mirabase key** (`mb_live_…` or `mb_manage_…`) that you found in public: email **security@mirabase.io** with the address where it is exposed, not the key itself, and do not use it.
 
 [docs/secret-scanning](docs/secret-scanning/) has gitleaks and TruffleHog rules that find Mirabase keys in a repository or before a commit.
 

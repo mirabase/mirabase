@@ -32,11 +32,12 @@ export type ChangeOp = "create" | "update" | "move" | "delete" | "restore" | Pro
 export const CONTENT_CHANGE_OPS = ["create", "update", "move", "delete", "restore"] as const
 
 /**
- * Processing events (`MIRABASE_DEVELOPER_PROCESSING_EVENTS`, off by default) report milestones of a version's
+ * Processing events (`MIRABASE_DEVELOPER_PROCESSING_EVENTS`, on by default) report milestones of a version's
  * processing, not content changes. `searchable` is written in the publish transaction. `processed` is written in the
  * transaction that ends the version's last follow-up job, or in the publish transaction after `searchable` when there
  * is none. `processing_failed` is written in the transaction where the main chain gives up and the version becomes
- * failed or discarded. A version without searchable content gets only `processed` with `detail.state = "no_content"`.
+ * failed (`discarded` only in events of earlier releases), once for all automatic retries that end the same way; a
+ * retry that works is followed by `searchable`. A version without searchable content gets only `processed` with `detail.state = "no_content"`.
  */
 export const PROCESSING_OPS = ["searchable", "processed", "processing_failed"] as const
 export type ProcessingOp = (typeof PROCESSING_OPS)[number]
@@ -53,7 +54,7 @@ export type ProcessingDetail = {
 }
 
 /**
- * Memory events (`MIRABASE_DEVELOPER_MEMORY_EVENTS`, off by default, core migration `memory-change-events`): a memory
+ * Memory events (`MIRABASE_DEVELOPER_MEMORY_EVENTS`, on by default, core migration `memory-change-events`): a memory
  * in the Space was created, updated, confirmed or forgotten. The memory is a distilled fact (`distill:<entry>:…`, its
  * event on the entry it was distilled from) or a memory written into the Space (`POST /v2/memories`, its event on that
  * memory's own entry). Account memories belong to no Space and have none.
@@ -116,12 +117,12 @@ const MEMORY_OP_OF_CONTENT: Readonly<Partial<Record<ChangeOp, MemoryOp>>> = {
 }
 
 /**
- * SQL that leaves the memory events of `space_change_events` aliased as `alias` out: readers that look at what changed
- * in files (recall's recent changes, a branch's drift from main) are not told about memories, which change without
- * their file changing.
+ * SQL that keeps only the content changes of `space_change_events` aliased as `alias`: readers that look at what changed
+ * in files (recall's recent changes, a branch's drift from main, the activity summary) are not told about processing,
+ * which ends some time after the write, or about memories, which change without their file changing.
  */
-export function notMemoryChangeOpSql(alias: string): string {
-  return `${alias}.op NOT IN (${MEMORY_OPS.map((op) => `'${op}'`).join(", ")})`
+export function contentChangeOpSql(alias: string): string {
+  return `${alias}.op IN (${CONTENT_CHANGE_OPS.map((op) => `'${op}'`).join(", ")})`
 }
 
 function memoryChangeOpSql(alias: string): string {
@@ -187,7 +188,7 @@ type OpenTransaction = {
    */
   readonly settled: Set<string>
   /**
-   * Whether processing events are on (`MIRABASE_DEVELOPER_PROCESSING_EVENTS=on`). When off, the map below stays empty.
+   * Whether processing events are on (`MIRABASE_DEVELOPER_PROCESSING_EVENTS`). When off, the map below stays empty.
    */
   readonly processing: boolean
   /**
@@ -195,7 +196,7 @@ type OpenTransaction = {
    * decide whether to write `processed`.
    */
   readonly finishedSteps: Map<string, string>
-  /** Whether memory events are on (`MIRABASE_DEVELOPER_MEMORY_EVENTS=on`). When off, none is recorded. */
+  /** Whether memory events are on (`MIRABASE_DEVELOPER_MEMORY_EVENTS`). When off, none is recorded. */
   readonly memory: boolean
   /** `memory_ref` of a memory event (`MemoryDetail`). */
   readonly memoryRef: MemoryRef
@@ -235,8 +236,8 @@ export function recordVersionSettled(tx: Transaction, entryId: string): boolean 
 }
 
 /**
- * Records a processing event (`searchable`, `processing_failed`, or `processed` for a version without searchable
- * content). Does nothing when the switch is off or the handle is not registered.
+ * Records a processing event (`searchable`, `processed` for a version without searchable content, or
+ * `processing_failed`, which goes through `recordProcessingFailed`). Does nothing when the switch is off or the handle is not registered.
  */
 export function recordProcessingEvent(
   tx: Transaction,
@@ -245,6 +246,38 @@ export function recordProcessingEvent(
   const open = openTransactions.get(tx)
   if (open?.processing !== true) return
   open.drafts.push({ entryId: input.entryId, op: input.op, versionId: input.versionId, detail: input.detail })
+}
+
+/**
+ * Whether this job is an automatic retry (`jobs/processing-retry.ts`) that gave up for the reason the last
+ * `processing_failed` of its version already carries. The time bound only narrows the scan: events of an entry without
+ * a path have no index by entry.
+ */
+const ALREADY_REPORTED_SQL = `
+SELECT 1
+  FROM jobs AS j
+  JOIN versions AS v ON v.id = j.version_id
+ CROSS JOIN LATERAL (
+   SELECT event.detail->>'error_code' AS error_code FROM space_change_events AS event
+    WHERE event.tenant = j.tenant AND event.entry_id = j.entry_id AND event.version_id = j.version_id
+      AND event.op = 'processing_failed' AND event.created_at >= v.created_at
+    ORDER BY event.created_at DESC, event.seq DESC LIMIT 1
+ ) AS reported
+ WHERE j.id = $1 AND j.retry_rounds > 0 AND reported.error_code = $2`
+
+/**
+ * Records that the main chain gave up on a version. An automatic retry that ends the same way is not reported again: a
+ * receiver would get one failure per round, up to eleven for one outage.
+ */
+export async function recordProcessingFailed(
+  tx: Transaction,
+  input: { readonly jobId: string; readonly entryId: string; readonly versionId: string; readonly errorCode: string },
+): Promise<void> {
+  if (openTransactions.get(tx)?.processing !== true) return
+  if ((await tx.query(ALREADY_REPORTED_SQL, [input.jobId, input.errorCode])).rows.length > 0) return
+  recordProcessingEvent(tx, {
+    entryId: input.entryId, versionId: input.versionId, op: "processing_failed", detail: { state: "failed", error_code: input.errorCode },
+  })
 }
 
 /** Stages whose end triggers the check for `processed`. Snapshot, projection and deletion do not count. */
@@ -272,6 +305,7 @@ type ProcessedFacts = {
 // `jobs_active_stage_uq` predicate). Parked and failed jobs do not block `processed`; they make it `degraded`. A memory's
 // cue job (`stage-cue.ts`) is waited for but never degrades: the memory works without generated cues, and the version
 // status (`cloud-api/write-status.ts`) treats it the same way.
+// A job that left its own version ended without doing its work (`ingest/stage-relate.ts`), which degrades too.
 const PROCESSED_FACTS_SQL = `
 SELECT v.status,
        EXISTS (SELECT 1 FROM jobs AS j WHERE j.version_id = v.id AND j.status IN ('queued', 'running') AND NOT j.parked
@@ -280,7 +314,8 @@ SELECT v.status,
                  AND j.stage IN ('relate', 'classify', 'summarize', 'distill')) AS parked,
        EXISTS (SELECT 1 FROM jobs AS j WHERE j.version_id = v.id AND j.status IN ('failed', 'dead')
                  AND (j.status = 'failed' OR j.dead_reason IS NOT NULL)
-                 AND j.stage IN ('relate', 'classify', 'summarize', 'distill')) AS failed,
+                 AND j.stage IN ('relate', 'classify', 'summarize', 'distill'))
+         OR EXISTS (SELECT 1 FROM jobs AS j WHERE j.moved_from_version_id = v.id AND j.version_id = v.id) AS failed,
        (SELECT cardinality(d.fact_ids) FROM entry_distillations AS d WHERE d.tenant = e.tenant AND d.entry_id = e.id) AS memory_count
   FROM versions AS v JOIN entries AS e ON e.id = v.entry_id
  WHERE v.id = $1`
@@ -455,7 +490,7 @@ export const SPACE_CHANGE_CHANNEL = "mirabase_space_change"
 export type ChangeFeed = {
   readonly enabled: boolean
   readonly processingEvents: boolean
-  /** `MIRABASE_DEVELOPER_MEMORY_EVENTS=on`: memory events are written and can be read with `ops`. */
+  /** `MIRABASE_DEVELOPER_MEMORY_EVENTS` not `off`: memory events are written and can be read with `ops`. */
   readonly memoryEvents: boolean
   readonly instrument: (db: Db) => Db
   readonly topic: (tenant: string, spaceId: string) => string

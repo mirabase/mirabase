@@ -5,9 +5,12 @@ import { commitFencedJob } from "../jobs/fencing.js"
 import { retryOnDeadlock } from "../jobs/deadlock-retry.js"
 import { log } from "../observability/logger.js"
 import type { Transaction } from "@mirabase/database"
+import { PgDenseScopeTooLargeError } from "../search-projection/pg-candidate-index.js"
+import type { EntryCentroidCandidate } from "../search-projection/qdrant/centroid-candidate-index.js"
 import { scheduleProjectionRemoval, scheduleProjectionRestore } from "../search-projection/refresh.js"
 import { DOCUMENT_ATTACHMENT_SOURCE_TYPE } from "../recall/recall-scope.js"
 import { labelLaneSql, labelScopeDimensions } from "../entries/label-lanes.js"
+import { earlierVersionsOf } from "../entries/revision-evidence.js"
 import type { JobRow } from "./job-row.js"
 import { refreshEntryKnowledge } from "./ontology-worker.js"
 import { MIN_SUMMARY_CHARS } from "./side-stage-policy.js"
@@ -24,10 +27,11 @@ const SUPERSEDE_CANDIDATE_LIMIT = 50
 // and the similarity only confirms continuity.
 export const SUPERSEDE_SIM = 0.9
 
-// Near-duplicate threshold without an identity link. Topically similar but distinct documents can reach about 0.94,
-// while true updates sit near 0.98. Hiding is asymmetric: an extra visible copy is harmless, a wrongly hidden entry
-// disappears from retrieval, so the threshold errs high. The value is not calibrated against the current embedding
-// model; cosine distributions are not comparable across models.
+// Near-duplicate threshold without an identity link. It only selects the pairs whose names and texts are compared
+// (`entries/revision-evidence.ts`) and decides nothing: two reports from one template reach 0.99 and more, above many
+// true updates. Hiding is asymmetric: an extra visible copy is harmless, a wrongly hidden entry disappears from
+// retrieval. The value is not calibrated against the current embedding model; cosine distributions are not comparable
+// across models.
 export const SUPERSEDE_SIM_NO_IDENTITY = 0.985
 
 // Two more gates without an identity link: the same source type, and both texts at least this long. Short notes and
@@ -35,9 +39,11 @@ export const SUPERSEDE_SIM_NO_IDENTITY = 0.985
 // side-stage-policy.ts).
 export const SUPERSEDE_NO_IDENTITY_MIN_CHARS = MIN_SUMMARY_CHARS
 
-// Update detection: an older entry whose current-version centroid is nearly
-// identical to the freshly published one is treated as superseded — recall
-// stops returning it, but nothing is deleted (L0 stays intact).
+// Update detection: an older entry that is an earlier version of the freshly
+// published one is treated as superseded — recall stops returning it, but
+// nothing is deleted (L0 stays intact). Nearly identical centroids propose the
+// pair; a shared identity or the texts themselves have to confirm it.
+// An agent's entry supersedes only what that agent may change directly.
 export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
   // Extraction is independent of centroid availability, candidate count and duplicate resolution.
   const refresh = (tx: Transaction) => refreshEntryKnowledge(tx, engine, job)
@@ -48,10 +54,11 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
     content_length: number
     tier: string
     source_type: string
+    collection_id: string
     keep_both: boolean
   }>(
     `SELECT array_to_json(de.vec_f32)::text AS vec,
-            length(d.content) AS content_length, en.tier, en.source_type,
+            length(d.content) AS content_length, en.tier, en.source_type, en.collection_id,
             EXISTS (SELECT 1 FROM versions v JOIN captures c ON c.id = v.capture_id
               WHERE v.id = de.version_id AND c.provenance -> 'duplicateResolution' ->> 'action' = 'keep_both') AS keep_both
      FROM doc_embeddings de
@@ -90,12 +97,26 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
     await commitFencedJob(engine.db, job, refresh)
     return
   }
-  const candidates = await centroidIndex.searchCentroids({
-    modelId: engine.embedder.model,
-    vector: VectorSchema.parse(JSON.parse(row.vec)),
-    filter: { tenant: job.tenant, tiers: [row.tier] },
-    limit: SUPERSEDE_CANDIDATE_LIMIT,
-  })
+  let candidates: readonly EntryCentroidCandidate[]
+  try {
+    candidates = await centroidIndex.searchCentroids({
+      modelId: engine.embedder.model,
+      vector: VectorSchema.parse(JSON.parse(row.vec)),
+      // Only an entry in the same Space can be superseded, so others would only take candidate slots.
+      filter: { tenant: job.tenant, tiers: [row.tier], libraries: { ids: [row.collection_id], includeUncollected: false } },
+      limit: SUPERSEDE_CANDIDATE_LIMIT,
+    })
+  } catch (error) {
+    if (!(error instanceof PgDenseScopeTooLargeError)) throw error
+    // A retry would meet the same limit, and the knowledge refresh does not depend on the candidates.
+    log.warn("stage_relate.supersede_skipped", { reason: "dense_scope_too_large", entry_id: job.entry_id })
+    await commitFencedJob(engine.db, job, async (tx) => {
+      await refresh(tx)
+      // A job marked as having left its own version reads as `skipped` in the version status (`cloud-api/write-status.ts`).
+      await tx.query("UPDATE jobs SET moved_from_version_id = version_id WHERE id = $1", [job.id])
+    })
+    return
+  }
   const candidateEntries = candidates.filter((candidate) => candidate.entryId !== job.entry_id)
   if (candidateEntries.length === 0) {
     await commitFencedJob(engine.db, job, refresh)
@@ -106,17 +127,26 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
   // must carry at least half the substance of the older one, so a one-line summary cannot hide a document.
   //
   // Two similarity tiers: entries with the same document identity use $4; without an identity link the near-duplicate
-  // tier $6 applies, plus the same source type and both texts at least $9 long.
+  // tier $6 applies, plus the same source type, both texts at least $9 long, and names and texts that show an earlier
+  // version ($12, decided below for exactly the version the row carries).
   //
   // The vector index only proposes candidates. The WHERE clause checks every condition authoritatively: tenant, not
-  // deleted, not superseded, same tier, same `memory_confirmed`, same collection, created earlier, content length
-  // limit.
+  // deleted, not superseded, a writer that may change the older entry, same tier, same `memory_confirmed`, same
+  // collection, created earlier, content length limit.
   //
   // Label lanes (`entries/label-lanes.ts`): when the tenant has keys with a metadata scope, supersession stays within
   // one lane. Without such keys the dimension list is empty and the statement is unchanged.
   const laneDimensions = await labelScopeDimensions(engine.db, job.tenant)
   const sameLane = laneDimensions.length === 0 ? "" : `
-           AND ${labelLaneSql("en", "$12")} = (SELECT ${labelLaneSql("lane_source", "$12")} FROM entries lane_source WHERE lane_source.id = $3)`
+           AND ${labelLaneSql("en", "$13")} = (SELECT ${labelLaneSql("lane_source", "$13")} FROM entries lane_source WHERE lane_source.id = $3)`
+  // Read before the locks are taken: the texts can be long, and a version's text never changes.
+  const earlier = new Set((await earlierVersionsOf(engine.db, {
+    tenant: job.tenant,
+    newer: { entryId: job.entry_id, versionId: job.version_id },
+    candidates: row.content_length < SUPERSEDE_NO_IDENTITY_MIN_CHARS ? [] : candidateEntries
+      .filter((candidate) => candidate.score >= SUPERSEDE_SIM_NO_IDENTITY)
+      .map((candidate) => ({ entryId: candidate.entryId, versionId: candidate.sourceVersionId })),
+  })).map((candidate) => candidate.versionId))
   const lockOrder = [...new Set([job.entry_id, ...candidateEntries.map((candidate) => candidate.entryId)])].sort()
   await retryOnDeadlock(() => commitFencedJob(engine.db, job, async (tx) => {
     // Lock this entry and all candidates in ascending id order (the same lock the UPDATE takes) before the deletion
@@ -131,7 +161,7 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
     await refresh(tx)
     const superseded = await tx.query<{ readonly id: string }>(
       `WITH qdrant_candidates AS (
-         SELECT * FROM unnest($7::text[], $8::float8[], $10::text[]) AS t(entry_id, similarity, version_id)
+         SELECT * FROM unnest($7::text[], $8::float8[], $10::text[], $12::boolean[]) AS t(entry_id, similarity, version_id, earlier_version)
        )
        -- The candidate conditions constrain the updated row itself, not a subquery under another alias: while the candidate is
        -- locked by a transaction that moves its Space, publishes a new version or deletes it, this statement waits and re-checks against the committed values (READ
@@ -150,6 +180,19 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
            AND en.memory_scope IS NOT DISTINCT FROM (SELECT memory_scope FROM entries WHERE id = $3)
            AND NOT EXISTS (SELECT 1 FROM versions v JOIN captures c ON c.id = v.capture_id
              WHERE v.id = en.current_version_id AND c.provenance -> 'duplicateResolution' ->> 'action' = 'keep_both')
+           -- Superseding takes an entry out of retrieval, so an agent does it only to what it may change directly: its own
+           -- entries, and those of others where it owns the Space or its write_mode is direct (proposalBoundary). Direct mode
+           -- is not enough for a memory of someone else: replacing one is a correction (correctMemory), which is recorded and
+           -- keeps the pin. People are not limited, and neither are delegated clients, which act for a person: the grant id in
+           -- their owner_actor names no principal.
+           AND NOT EXISTS (
+             SELECT 1 FROM entries s
+               JOIN principals agent ON agent.tenant = s.tenant AND agent.id = substr(s.owner_actor, length('agent:') + 1)
+               JOIN collections space ON space.tenant = s.tenant AND space.id = s.collection_id
+               LEFT JOIN space_acl acl ON acl.tenant = s.tenant AND acl.space_id = space.id AND acl.principal_id = agent.id
+              WHERE s.id = $3 AND s.tenant = $2 AND s.owner_actor <> en.owner_actor
+                AND space.owner_principal_id IS DISTINCT FROM agent.id
+                AND (s.memory_kind IS NOT NULL OR acl.write_mode IS DISTINCT FROM 'direct'))
            -- The superseding entry must itself be live and not superseded: the deletion gate admits the "soft deleted,
            -- cleanup not yet run" window, and a superseded entry must not hide others behind itself.
            -- And **this version** must still be the current version of the superseding entry: when a new version is published after the old relate took its candidates
@@ -183,7 +226,7 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
                AND qc.similarity >= $4
              )
              OR (
-               qc.similarity >= $6
+               qc.similarity >= $6 AND qc.earlier_version
                AND en.source_type = (SELECT source_type FROM entries WHERE id = $3)
                AND length(d.content) >= $9
                AND $5 >= $9
@@ -202,6 +245,7 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
         SUPERSEDE_NO_IDENTITY_MIN_CHARS,
         candidateEntries.map((candidate) => candidate.sourceVersionId),
         job.version_id,
+        candidateEntries.map((candidate) => earlier.has(candidate.sourceVersionId)),
         ...(laneDimensions.length === 0 ? [] : [laneDimensions]),
       ],
     )

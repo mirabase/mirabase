@@ -21,7 +21,8 @@ import { onLinkClick, useOpen } from "./open.ts"
 import type { VerbSet } from "./registry.ts"
 import { Tabs, tabIds, type TabItem } from "./Tabs.tsx"
 import type { IconName } from "./types.ts"
-import { VerbButtons } from "./VerbButtons.tsx"
+import { ConfirmFoot } from "./ConfirmFoot.tsx"
+import { VerbButtons, type VerbAsk } from "./VerbButtons.tsx"
 
 export { useMayLeave } from "../unsaved.ts"
 
@@ -51,6 +52,12 @@ function rowOf(id: string | undefined): HTMLElement | null {
   return byId ?? document.querySelector<HTMLElement>('[data-keys~="list"] [data-row][tabindex="0"]')
 }
 
+/** The room of an inspector that is about to open beside its list, so that the list has its width from the first paint. */
+export function InspectorPlace() {
+  const [width] = useStored<number>("inspector.w", INSPECTOR_WIDTHS[0])
+  return <div className="x-inspector" data-place="true" data-width={width >= INSPECTOR_WIDTHS[1] ? "wide" : "narrow"} aria-hidden="true" />
+}
+
 export function Inspector<T>(p: {
   readonly icon: IconName
   readonly title: string
@@ -76,6 +83,9 @@ export function Inspector<T>(p: {
   const [width, setWidth] = useStored<number>("inspector.w", INSPECTOR_WIDTHS[0])
   const [copied, setCopied] = useState(false)
   const leave = useLeaveQuestion()
+  // A record whose verbs are all in the menu has no foot: the menu stands in the head, its question in the foot.
+  const menuOnly = p.foot === undefined && p.verbs !== undefined && p.verbs.ready && p.verbs.foot.length === 0 && p.verbs.menu.length > 0
+  const [ask, setAsk] = useState<VerbAsk | undefined>(undefined)
   // As a sheet the frame makes its sidebar and bar inert; the list beside it and the focus trap are this part's.
   const sheet = useSyncExternalStore(watchSheet, sheetNow, () => false)
   useModalLayer(sheet)
@@ -197,6 +207,7 @@ export function Inspector<T>(p: {
             <button type="button" className="x-icon-button" aria-label={copied ? t("common.copied") : t("verb.copyLink")} title={copied ? t("common.copied") : t("verb.copyLink")} onClick={copy}>
               <i className="x-icon" data-icon={copied ? "check" : "link"} data-size="12" aria-hidden="true" />
             </button>
+            {menuOnly && p.verbs !== undefined && <VerbButtons set={p.verbs} list="menu" onAsk={setAsk} />}
             {p.full !== true && (
               <button type="button" className="x-icon-button x-inspector-width" aria-label={t("x.switchWidth")} title={t("x.switchWidth")} aria-pressed={wide} onClick={() => { setWidth(wide ? INSPECTOR_WIDTHS[0] : INSPECTOR_WIDTHS[1]) }}>
                 <i className="x-icon" data-icon={wide ? "wide" : "narrow"} data-size="12" aria-hidden="true" />
@@ -213,7 +224,9 @@ export function Inspector<T>(p: {
           {p.children}
         </div>
         <footer className="x-inspector-foot">
-          {leave.asked ? <LeaveQuestion /> : p.foot !== undefined ? p.foot : p.verbs !== undefined && <VerbButtons set={p.verbs} list="foot" />}
+          {leave.asked ? <LeaveQuestion /> : p.foot !== undefined ? p.foot
+            : menuOnly ? ask !== undefined && <ConfirmFoot text={ask.text} danger={ask.danger} onConfirm={ask.confirm} onCancel={ask.cancel} {...(ask.returnTo === undefined ? {} : { returnTo: ask.returnTo })} />
+            : p.verbs !== undefined && <VerbButtons set={p.verbs} list="foot" />}
         </footer>
       </aside>
     </>

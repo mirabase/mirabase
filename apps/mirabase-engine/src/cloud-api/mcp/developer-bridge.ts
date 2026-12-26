@@ -6,6 +6,7 @@ import { currentContext } from "../../observability/context.js"
 import { newId } from "../../ids.js"
 import { MCP_TRANSPORT_HEADER } from "./client-identity.js"
 import { escapeHintLines, renderHintLine, type Hint } from "./agent-guide.js"
+import { spaceLabel } from "../../contracts/space-label.js"
 import { errorHint, hostOfRequest, missingCapabilityHint, readOnlyHint, type HintEnv } from "./error-hints.js"
 import { developerErrorType, remediationFor } from "../developer-remediation.js"
 import { MCP_WRITE_CAPABILITIES, oauthGrantOf, scopeForCapability, stepUpScopes } from "./oauth-scopes.js"
@@ -35,6 +36,7 @@ const DeveloperErrorSchema = z.object({
     retryable: z.boolean(),
     field: z.string().min(1).optional(),
     remediation: z.object({ action: z.string() }).loose().optional(),
+    candidates: z.array(z.object({ id: z.string(), name: z.string() }).loose()).optional(),
   }).loose(),
 }).strict()
 
@@ -56,7 +58,15 @@ function errorText(error: DeveloperError): string {
     ...(error.field === undefined ? [] : [`field: ${error.field}`]),
     ...(error.remediation === undefined ? [] : [`next: ${error.remediation.action}`]),
   ]
-  return `${error.message} (${details.join("; ")})`
+  return `${error.message} (${details.join("; ")})${candidatesText(error.candidates)}`
+}
+
+/** The Spaces to choose from when there is no default one. The names are data: each is one short quoted token. */
+function candidatesText(candidates: DeveloperError["candidates"]): string {
+  if (candidates === undefined) return ""
+  if (candidates.length === 0) return " There is no Space this caller can write in: if this was a save, tell the user; to read, pass a Space id."
+  const listed = candidates.map((space) => `${escapeHintLines(spaceLabel(space.name))} ${space.id}`).join(", ")
+  return ` Spaces it can write in: ${listed}. Pass the one the user means; if it is not clear, ask.`
 }
 
 /**

@@ -73,7 +73,7 @@ export function RunAsKey({ api, session, onKey, onCancel }: {
       <button type="submit" className="x-button" disabled={value.trim() === "" || busy}>{s("key.use")}</button>
       {manages && <button type="button" className="x-button" disabled={busy} onClick={() => { void create() }}>{s("key.create")}</button>}
       <button type="button" className="x-link" onClick={onCancel}>{t("common.cancel")}</button>
-      <p id={`${id}-note`} className="x-ctx-note">{s("key.note")} {manages ? s("key.create.note") : s("key.create.admin")}</p>
+      <p id={`${id}-note`} className="x-ctx-note">{s("key.note")}{!manages && ` ${s("key.create.admin")}`}</p>
       {error !== undefined && <p className="x-ctx-note" role="alert" data-tone="bad">{reasonOfError(error, t, language)}</p>}
     </form>
   )

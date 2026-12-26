@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest"
 
+import { countContextTokens } from "../adapters/context-tokenizer.js"
 import { MEMORY_FILE_NOTICE } from "../dreaming/memory-index.js"
 import { processUntilIdle } from "../ingest.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
@@ -10,6 +11,7 @@ import { TREE_SPACE, TREE_TENANT } from "./tree-test-support.js"
 
 const MEMORY_FILE = "/.mirabase/memory/MEMORY.md"
 const OTHER_SPACE = "col-memory-file-other"
+const LONG_DECISION = "the release notes name every change a reader has to act on, with the setting it touches and the date it starts, and nobody ships before two people have read them, one of whom did not write the change and says so in the review"
 
 let fixture: ApiKeyFixture
 let app: ApiKeyFixture["app"]
@@ -69,6 +71,27 @@ test("the same input gives the same bytes and the ETag is the content hash; byte
   const changed = await files.get(MEMORY_FILE)
   expect(changed.headers.get("etag")).not.toBe(etag)
   expect(await changed.text()).toContain("还要回滚手册")
+})
+
+test("the 2,000 tokens count the text shown, not ids and provenance, and the file says near its top how many memories are left out", async () => {
+  const total = 40
+  for (let index = 0; index < total; index += 1) {
+    const response = await app.request("/v2/memories", {
+      method: "POST", headers: keyHeaders(admin.token),
+      body: JSON.stringify({ scope: "project", space_id: TREE_SPACE, kind: "decision", text: `Decision ${String(index)}: ${LONG_DECISION}` }),
+    })
+    expect(response.status, await response.clone().text()).toBe(201)
+  }
+  await processUntilIdle(fixture.engine)
+  const body = await (await files.get(MEMORY_FILE)).text()
+  const listed = body.split("\n").filter((line) => line.startsWith("- ")).length
+  // The JSON around one of these (six ids and dates) is several times its text: counted with it, about 12 would fit.
+  expect(listed).toBeGreaterThan(24)
+  expect(listed).toBeLessThan(total)
+  expect(countContextTokens(body)).toBeLessThanOrEqual(2_000)
+  expect(countContextTokens(body)).toBeGreaterThan(1_800)
+  // Readers cut long files at the end, so the count stands before the first memory.
+  expect(body.split("\n")[2]).toBe(`… ${String(total - listed)} more: GET /v2/memories?space_id=${TREE_SPACE}`)
 })
 
 test("If-None-Match returns 304 without content and HEAD returns only headers", async () => {

@@ -22,6 +22,11 @@ imagePullSecrets: []
 #   MIRABASE_ACCOUNT_MEMORY_KEY_SECRET
 #   MIRABASE_QDRANT_API_KEY             required with MIRABASE_SEARCH_PROJECTION_STORE=qdrant (the default)
 #   LLM_API_KEY, MIRABASE_EMBED_API_KEY when models are configured
+#   MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY  optional: your own key for webhooks (`openssl rand -base64 32`), or empty to
+#                                       turn them off. When it is absent, the chart makes one from
+#                                       MIRABASE_OBJECT_STORE_KEY_SECRET, in a Secret of its own. A render without a
+#                                       cluster (`helm template`, Argo CD) cannot read `existingSecret` to do so: set
+#                                       the key there yourself, or webhooks stay off
 # The chart refuses owner connection strings here.
 #
 # `migrationSecret`: for the migration Job, the first-tenant command and scripts/self-host-k8s.sh; the API and worker

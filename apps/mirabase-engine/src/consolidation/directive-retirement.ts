@@ -99,15 +99,8 @@ function ownerOf(fact: { readonly id: string; readonly supports?: readonly { rea
 }
 
 /** For each directive, which of these entries it may act on (`entriesInDirectiveReach`). */
-async function reachOf(
-  engine: Engine,
-  directives: readonly SpaceDirective[],
-  entryIds: readonly string[],
-): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
-  const reach = new Map<string, ReadonlySet<string>>()
-  const owners = [...new Set(entryIds)]
-  for (const directive of directives) reach.set(directive.id, await entriesInDirectiveReach(engine.db, engine.tenant, { factId: directive.id, entryId: directive.entryId }, owners))
-  return reach
+function reachOf(engine: Engine, directives: readonly SpaceDirective[], entryIds: readonly string[]): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  return entriesInDirectiveReach(engine.db, engine.tenant, directives.map(({ id, entryId }) => ({ factId: id, entryId })), entryIds)
 }
 
 function reaches(reach: ReadonlyMap<string, ReadonlySet<string>>, directive: SpaceDirective, fact: { readonly id: string; readonly supports?: readonly { readonly entry_id: string }[] }): boolean {

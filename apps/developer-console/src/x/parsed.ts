@@ -1,4 +1,4 @@
-import { localeOf, type Language, type Translate } from "../i18n.ts"
+import { joinParts, localeOf, type Language, type Translate } from "../i18n.ts"
 import type { Modality, Parsed } from "../space-data.ts"
 
 /**
@@ -16,5 +16,5 @@ export function parsedSummary(parsed: Parsed | undefined, modality: Modality, t:
   }
   if (parts.length === 0 || modality === "audio" || modality === "video") parts.push(t("parsed.passages", { n: n(parsed.passages) }))
   if (parts.length === 1) parts.push(t("parsed.characters", { n: n(parsed.characters) }))
-  return parts.slice(0, 3).join(" · ")
+  return joinParts(parts.slice(0, 3), language)
 }

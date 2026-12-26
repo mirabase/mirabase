@@ -6,7 +6,7 @@
  * The parts are laid out by the Source chain drawer (`SourceChain.tsx`), in chain order; `DossierView` is all of them
  * in the dossier's own order.
  */
-import { htmlLang, localeOf, lookup, useI18n, type Language } from "../i18n.ts"
+import { htmlLang, joinParts, localeOf, lookup, useI18n, type Language } from "../i18n.ts"
 import type { Dossier as DossierData, DossierJob, DossierUsageGroup, DossierVersion } from "../knowledge-api.ts"
 import { formatDuration, formatPlainDate, labelPairs, orderedJobs, orderedRelations, processorParts } from "../knowledge-model.ts"
 import { useLayerText } from "../layers/strings.ts"
@@ -14,6 +14,8 @@ import { failureReasonText } from "../processing.ts"
 import { formatBytes } from "../snippets.ts"
 import { modalityOf } from "../space-data.ts"
 import { formatDateTime } from "../ui.tsx"
+import { plainKeyName } from "../principal-name.ts"
+import { Also } from "../x/Also.tsx"
 
 /** A client as the dossier writes it: `claude-code 2.3.1`, `Console`. */
 function clientText(group: Pick<DossierVersion, "client" | "client_name" | "client_version">, language: Language): string | undefined {
@@ -48,7 +50,7 @@ export function Versions({ storedBy }: { readonly storedBy: DossierData["stored_
           return (
             <li key={version.version_id}>
               <p className="kn-d-line">
-                <strong>{version.key_name ?? client ?? t("kn.d.unattributed")}</strong>
+                <strong>{plainKeyName(version.key_name) ?? client ?? t("kn.d.unattributed")}</strong>
                 {index === 0 && <span className="kn-tag">{t("kn.d.currentVersion")}</span>}
                 <span className="kn-tag kn-tag-quiet">{lookupL(`fh.op.${version.operation}`, lookup(language, `kn.op.${version.operation}`, version.operation))}</span>
               </p>
@@ -124,7 +126,7 @@ function Job({ job, errors = true }: { readonly job: DossierJob; readonly errors
           {job.attempts > 1 && <span className="small muted">{t("kn.d.attempts", { n: job.attempts })}</span>}
         </p>
         {processors.length > 0 && (
-          <p className="small muted">{processors.map((processor) => `${processorLabel(processor.processor, language)} · ${t("kn.d.errors", { n: processor.errors })}`).join(" · ")}</p>
+          <p className="small muted">{joinParts(processors.map((processor) => `${processorLabel(processor.processor, language)}: ${t("kn.d.errors", { n: processor.errors })}`), language)}</p>
         )}
         {errors && <JobError job={job} />}
       </div>
@@ -148,7 +150,7 @@ export function IndexSteps({ processing, errors = true }: { readonly processing:
   return (
     <section className="kn-d-section" aria-labelledby="kn-d-index">
       <h4 id="kn-d-index">{t("chain.index")}</h4>
-      <p className="small">{built.join(" · ")}</p>
+      <p className="small">{joinParts(built, language)}</p>
       {processing.jobs.length > 0 && <ol className="kn-d-steps" aria-label={t("chain.steps")}>{orderedJobs(processing.jobs).map((job) => <Job key={job.job_id} job={job} errors={errors} />)}</ol>}
       {processing.jobs_truncated === true && <p className="small muted">{t("kn.d.moreJobs")}</p>}
     </section>
@@ -176,7 +178,7 @@ export function Processing({ processing, steps = true }: { readonly processing: 
       <h4 id="kn-d-proc">{t("kn.d.processing")}</h4>
       <dl className="kn-d-dl">
         <dt>{t("kn.d.state")}</dt><dd>{t(`kn.state.${processing.knowledge_state}`)}</dd>
-        {produced.length > 0 && <><dt>{t("kn.d.produced")}</dt><dd>{produced.join(" · ")}</dd></>}
+        {produced.length > 0 && <><dt>{t("kn.d.produced")}</dt><dd>{joinParts(produced, language)}</dd></>}
         <dt>{t("kn.d.summary")}</dt><dd>{t(`kn.summary.${outputs.summary}`)}</dd>
         <dt>{t("kn.d.facts")}</dt>
         <dd>{t("kn.d.factCounts", { n: n(outputs.facts.count), confirmed: n(outputs.facts.confirmed), candidate: n(outputs.facts.candidate), superseded: n(outputs.facts.superseded) })}</dd>
@@ -186,8 +188,8 @@ export function Processing({ processing, steps = true }: { readonly processing: 
         {outputs.tables !== undefined && outputs.tables.length > 0 && (
           <><dt>{t("kn.d.tables")}</dt><dd>{outputs.tables.map((table, index) => (
             <span key={`${table.sheet ?? ""}-${String(index)}`} className="kn-d-chip">
-              {table.sheet === undefined ? "" : `${table.sheet} · `}{t("kn.tables.size", { rows: n(table.rows), columns: n(table.columns) })}
-              {!table.header_detected && <span className="muted"> · {t("kn.tables.noHeader")}</span>}
+              {table.sheet === undefined ? "" : `${table.sheet}: `}{t("kn.tables.size", { rows: n(table.rows), columns: n(table.columns) })}
+              {!table.header_detected && <Also className="muted">{t("kn.tables.noHeader")}</Also>}
             </span>
           ))}</dd></>
         )}
@@ -260,7 +262,7 @@ function UsageGroups({ groups }: { readonly groups: readonly DossierUsageGroup[]
         const client = clientText(group, language)
         return (
           <li key={`${group.key_name ?? ""}-${client ?? ""}-${String(index)}`}>
-            <p className="kn-d-line"><strong>{group.key_name ?? client ?? t("kn.d.unattributed")}</strong><span className="small muted">{t("kn.d.uses", { n: group.count.toLocaleString(localeOf(language)) })}</span></p>
+            <p className="kn-d-line"><strong>{plainKeyName(group.key_name) ?? client ?? t("kn.d.unattributed")}</strong><span className="small muted">{t("kn.d.uses", { n: group.count.toLocaleString(localeOf(language)) })}</span></p>
             <p className="small muted kn-d-meta">
               <time dateTime={group.last_at}>{t("kn.d.lastAt", { time: formatDateTime(group.last_at, language) })}</time>
               {group.key_name !== undefined && client !== undefined && <span>{client}</span>}
@@ -281,9 +283,9 @@ export function Usage({ usage }: { readonly usage: DossierData["usage"] }) {
       <p className="small muted">{t(usage.scope === "all" ? "kn.d.usageAll" : "kn.d.usageOwn", { days: n(usage.window_days) })}</p>
       <dl className="kn-d-dl">
         <dt>{t("kn.d.reads")}</dt><dd>{n(usage.reads.total)}</dd>
-        <dt>{t("kn.d.retrievals")}</dt><dd>{n(usage.retrievals.total)}{usage.retrievals.scan_capped === true && <span className="muted"> · {t("kn.d.scanned", { n: n(usage.retrievals.scanned) })}</span>}</dd>
+        <dt>{t("kn.d.retrievals")}</dt><dd>{n(usage.retrievals.total)}{usage.retrievals.scan_capped === true && <Also className="muted">{t("kn.d.scanned", { n: n(usage.retrievals.scanned) })}</Also>}</dd>
         {usage.memory_served !== undefined && (
-          <><dt>{t("kn.d.served")}</dt><dd>{n(usage.memory_served.count)}{usage.memory_served.last_served_at !== undefined && <span className="muted"> · {t("kn.d.lastAt", { time: formatDateTime(usage.memory_served.last_served_at, language) })}</span>}</dd></>
+          <><dt>{t("kn.d.served")}</dt><dd>{n(usage.memory_served.count)}{usage.memory_served.last_served_at !== undefined && <Also className="muted">{t("kn.d.lastAt", { time: formatDateTime(usage.memory_served.last_served_at, language) })}</Also>}</dd></>
         )}
       </dl>
       <UsageGroups groups={[...usage.reads.by, ...usage.retrievals.by]} />

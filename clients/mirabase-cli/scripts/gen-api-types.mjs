@@ -34,6 +34,16 @@ const TYPES = {
   ChangeFeed: "DevBranchChangeFeed",
   ContentHeading: "DevContentWindowHeading",
   ContentWindow: "DevContentWindow",
+  Space: "DevSpace",
+  CreateSpaceRequest: "DevCreateSpaceRequest",
+  SpaceDeletion: "DevSpaceDeletion",
+  SpaceMember: "DevSpaceMember",
+  SetSpaceMemberRequest: "DevSetSpaceMemberRequest",
+  Principal: "DevPrincipal",
+  CreatePrincipalRequest: "DevCreatePrincipalRequest",
+  APIKey: "DevApiKey",
+  CreateAPIKeyRequest: "DevCreateApiKeyRequest",
+  NarrowAPIKeyRequest: "DevNarrowApiKeyRequest",
 };
 const GO_NAME = Object.fromEntries(Object.entries(TYPES).map(([go, spec]) => [spec, go]));
 /** Optional fields where 0 is meaningful are pointers. */
@@ -60,7 +70,7 @@ function goType(schema) {
     const name = schema.$ref.split("/").pop();
     return GO_NAME[name] ?? goType(schemas[name]);
   }
-  if (schema.enum !== undefined || schema.const !== undefined) return "string";
+  if (schema.type !== "boolean" && (schema.enum !== undefined || schema.const !== undefined)) return "string";
   switch (schema.type) {
     case "string":
       return "string";

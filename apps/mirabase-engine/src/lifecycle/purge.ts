@@ -1,9 +1,9 @@
 import type { Engine } from "../engine.js"
 import { eraseEntryFromBranches } from "../branches/erase.js"
 import { completeRelationalPurge, type PurgeLockOptions } from "./purge-relational.js"
-import { preparePurge, releasePurgeBlobs } from "./purge-candidates.js"
+import { preparePurge, purgeReleaseIdPrefix, releasePurgeBlobs } from "./purge-candidates.js"
 import { purgeEntryProjections } from "./projection-cleanup.js"
-import { releaseEntryObjects } from "./release-objects.js"
+import { releaseEntryObjects, releasePurgedOriginals } from "./release-objects.js"
 import { completeAccountMemoryEntryPurge } from "../memory-store/deletion.js"
 
 // The tenant is passed explicitly: the production caller is the worker's purge stage, where the tenant can only come
@@ -38,15 +38,18 @@ export async function purgeEntryClosure(
     // zero-residue proof must finish while that authoritative projection version still exists.
     await purgeEntryProjections(engine, tenant, entryId)
   }
-  // External originals must be released before the relational closure is deleted: afterwards the capture rows are gone
-  // and nothing points at the objects. Local L0 uses `purge_blob_candidates`, which snapshots the candidates first.
+  // Snapshot objects must be released before the relational closure is deleted: afterwards nothing points at them.
   if (phase === "prepared") {
     // Skipped during tenant deletion: branch rows and bytes are removed in bulk by `stageTenantExternalCleanup` and the
     // catalog sweep.
-    if (!options.tenantLifecycleFenceHeld) await eraseEntryFromBranches(engine, tenant, entryId)
+    if (!options.tenantLifecycleFenceHeld) await eraseEntryFromBranches(engine, tenant, entryId, purgeReleaseIdPrefix(purge))
     await releaseEntryObjects(engine, tenant, entryId)
     await completeRelationalPurge(engine, purge, options)
   }
+  // Originals are released only now. A file and its copy share the object, and purges of both can run at the same time:
+  // while the capture rows exist, each would see the other's reference and both would keep the object forever. The
+  // relational closure recorded what to release, so a retry after a crash resumes here, before the purge is completed.
+  await releasePurgedOriginals(engine, purge)
   await releasePurgeBlobs(engine, purge)
   await engine.db.transaction((tx) => completeAccountMemoryEntryPurge(tx, tenant, entryId))
 }

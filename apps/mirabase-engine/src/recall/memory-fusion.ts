@@ -27,11 +27,20 @@ function rank(values: readonly string[], value: string): number {
   return index < 0 ? values.length : index
 }
 
+/** What the budget measures: the tokens of what a reader is given for these sections. */
+export type MemoryContextMeter = (sections: readonly MemoryContextSection[]) => number
+
+/** For readers that get the sections as JSON. */
+const jsonTokens: MemoryContextMeter = (sections) => countContextTokens(JSON.stringify(sections))
+
 /**
  * Keeps whole high-priority statements first. A statement over budget is skipped entirely so that a negation, condition
- * or validity period is never cut off.
+ * or validity period is never cut off. A caller that renders the sections passes `measure`, so that the budget counts
+ * the text it shows and not the ids and dates in the JSON.
  */
-export function fuseMemoryContext(input: MemoryContextRequest, items: readonly MemoryFusionItem[], now = Date.now()): MemoryContextResponse {
+export function fuseMemoryContext(
+  input: MemoryContextRequest, items: readonly MemoryFusionItem[], now = Date.now(), measure: MemoryContextMeter = jsonTokens,
+): MemoryContextResponse {
   const sections: MemoryContextSection[] = []
   const omitted: MemoryContextResponse["omitted"] = []
   const limit = input.budget_tokens ?? 800
@@ -66,9 +75,9 @@ export function fuseMemoryContext(input: MemoryContextRequest, items: readonly M
       const summary = line.slice(0, 160).join("") + (line.length > 160 ? "…" : "")
       section.text = `${input.locale?.toLowerCase().startsWith("zh") ? "待确认的最近信号：" : "Unconfirmed recent signal: "}${summary}`
     }
-    if (countContextTokens(JSON.stringify([...sections, section])) > limit) {
+    if (measure([...sections, section]) > limit) {
       omit("budget")
     } else sections.push(section)
   }
-  return { sections, omitted, budget: { used: countContextTokens(JSON.stringify(sections)), limit } }
+  return { sections, omitted, budget: { used: measure(sections), limit } }
 }

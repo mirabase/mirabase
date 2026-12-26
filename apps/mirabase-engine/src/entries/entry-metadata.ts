@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { EngineError } from "../engine-error.js"
 import { LABEL_EXPRESSION_LIMITS, type CandidateFilter, type LabelExpression } from "../contracts/candidate-filter.js"
+import { StorableInstantSchema } from "../contracts/storable-instant.js"
 
 /**
  * Caller metadata. The API shape is `metadata: {key: value | [values]}`, stored as `key=value` strings in
@@ -166,8 +167,6 @@ export function sameLabels(left: readonly string[], right: readonly string[]): b
   return left.length === right.length && left.every((label, index) => label === right[index])
 }
 
-const Instant = z.iso.datetime({ offset: true })
-
 /**
  * One condition of `filter.where` (the three retrieval requests of the developer API). A condition is exactly one of
  * the following; anything else is a 422:
@@ -202,16 +201,17 @@ const FULL_DATE = /^\d{4}-\d{2}-\d{2}$/u
 export function normalizeDateBound(raw: string): string | undefined {
   if (FULL_DATE.test(raw)) {
     const date = new Date(`${raw}T00:00:00.000Z`)
-    return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== raw ? undefined : date.toISOString()
+    // PostgreSQL has no year 0.
+    return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== raw || raw.startsWith("0000") ? undefined : date.toISOString()
   }
-  if (!Instant.safeParse(raw).success) return undefined
+  if (!StorableInstantSchema.safeParse(raw).success) return undefined
   const date = new Date(raw)
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
 }
 
 const RangeBound = z.union([
   z.number().finite().refine((value) => Math.abs(value) < 1e30, "range bounds are numbers below 1e30 in magnitude"),
-  z.string().max(40).refine((value) => normalizeDateBound(value) !== undefined, "a date bound is YYYY-MM-DD or an ISO 8601 instant with an offset"),
+  z.string().max(40).refine((value) => normalizeDateBound(value) !== undefined, "a date bound is YYYY-MM-DD or an ISO 8601 instant with an offset, in the years 1 to 9999"),
 ])
 
 export const FilterConditionSchema: z.ZodType<FilterConditionInput> = z.lazy(() => z.object({
@@ -295,8 +295,8 @@ const RetrievalFilterShape = {
     .refine((metadata) => Object.keys(metadata).length >= 1 && Object.keys(metadata).length <= METADATA_MAX_VALUES, `filter.metadata takes 1 to ${String(METADATA_MAX_VALUES)} keys`)
     .optional(),
   source_types: z.array(z.string().min(1).max(128)).min(1).max(8).optional(),
-  occurred_from: Instant.optional(),
-  occurred_to: Instant.optional(),
+  occurred_from: StorableInstantSchema.optional(),
+  occurred_to: StorableInstantSchema.optional(),
 }
 
 /**

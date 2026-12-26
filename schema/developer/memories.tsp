@@ -165,6 +165,30 @@ namespace MirabaseDev {
      * masked like the statement.
      */
     attributes?: Record<string | float64 | boolean>;
+
+    /**
+     * On a `project` memory from `GET /v2/memories` and `GET /v2/memories/{memory_id}`: who wrote it, or who saved the
+     * source it was distilled from. The display name of that principal, or its id when it has no name.
+     */
+    author?: string;
+
+    /**
+     * Only on the 201 of `POST /v2/memories` for a `project` memory: up to three confirmed memories of the same Space
+     * that share many of their words with the new one, closest first. Nothing was replaced and all of them count: show
+     * them to the user and ask whether to correct or forget one. The newest 200 memories you can read are compared, by
+     * words, so the same decision in different words is not found. Absent when there are none, or without
+     * `knowledge:read`.
+     */
+    similar?: DevSimilarMemory[];
+  }
+
+  /** A team memory close to one that was just written. */
+  model DevSimilarMemory {
+    id: DevId;
+    text: string;
+    /** As `author` of a memory. */
+    author?: string;
+    created_at: utcDateTime;
   }
 
   /** One member of a group of distilled memories. */
@@ -412,7 +436,7 @@ namespace MirabaseDev {
     @post
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "varies")
-    @doc("Write a memory that is already confirmed. `account` needs `memory:confirm`. `project` needs `memory:confirm` and `knowledge:write`, and a person must own the Space (an Agent in `proposal` mode cannot write `project`). `agent` needs `knowledge:write` and an Agent key, and writes that Agent's own memory. To propose candidate memories rather than write confirmed ones, ingest a conversation. A `project` or `agent` memory whose `text` matches a current memory of the same Space, scope, and `kind` is not written twice: the endpoint returns 200 with the existing memory (and pins it if you sent `pinned: true`). A statement worded differently is a new memory.")
+    @doc("Write a memory that is already confirmed. `account` needs `memory:confirm`. `project` needs `memory:confirm` and `knowledge:write`, and a person must own the Space (an Agent in `proposal` mode cannot write `project`). `agent` needs `knowledge:write` and an Agent key, and writes that Agent's own memory. To propose candidate memories rather than write confirmed ones, ingest a conversation. A `project` or `agent` memory whose `text` matches a current memory of the same Space, scope, and `kind` is not written twice: the endpoint returns 200 with the existing memory (and pins it if you sent `pinned: true`). A statement worded differently is a new memory; for `project`, the answer then lists the close memories that also count (`similar`).")
     @summary("Create a memory")
     @opExample(
       #{ parameters: #{ body: #{ scope: "project", space_id: "default", kind: "decision", text: "Releases ship on Fridays." } } },

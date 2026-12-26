@@ -26,7 +26,11 @@ import { principalName } from "../principal-name.ts"
 import { REVIEW_SPACES, setOpenReviews } from "../review-count.ts"
 import { formatBytes } from "../snippets.ts"
 import { loadSpaces, useSpaces } from "../space-store.ts"
-import { ActionsHeader, ErrorNote, ErrorState, PageHeader, PagePending, StateBlock, Time, useErrorText } from "../ui.tsx"
+import { ActionsHeader, ErrorNote, ErrorState, PageHeader, PagePending, Skeleton, StateBlock, Time, useErrorText } from "../ui.tsx"
+import { Also } from "../x/Also.tsx"
+
+/** The height held for a diff being read: that of a change of a few lines. */
+const DIFF_WAIT = 103
 
 type Row = { readonly proposal: Proposal; readonly space: Space }
 type Detail = {
@@ -104,7 +108,7 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
     if (principalId === undefined) return t("reviews.unknownAuthor")
     if (principalId === session.principal_id) return t("reviews.you")
     const principal = people?.principals.find((item) => item.id === principalId)
-    const named = principalName(principalId, people?.keys ?? [])
+    const named = principalName(principalId, people?.keys ?? [], principal?.display_name)
     if (named !== undefined) return named
     if (principal === undefined) return t("reviews.unknownAuthor")
     return t(principal.kind === "agent" ? "members.unnamed.agent" : "members.unnamed.human")
@@ -122,6 +126,8 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
     const access = createAccessApi(api)
     setOpening(row.proposal.id)
     setDecisionError("")
+    // Open at once, with what the list knows: the page moves on the click, not when the diff arrives.
+    setDetail({ row, proposal: row.proposal, diff: undefined, diffError: "" })
     try {
       const proposal = await access.proposal(row.proposal.id)
       let diff: ProposalDiff | undefined
@@ -131,8 +137,10 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
       } catch (caught) {
         diffError = errorText(caught)
       }
-      setDetail({ row, proposal, diff, diffError })
+      // Closed in the meantime: it stays closed.
+      setDetail((now) => (now?.row === row ? { row, proposal, diff, diffError } : now))
     } catch (caught) {
+      setDetail((now) => (now?.row === row ? undefined : now))
       setFailure({ keyOnly: keyOnly(caught), error: caught })
     } finally {
       setOpening("")
@@ -159,13 +167,16 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
 
   const header = <PageHeader route="/reviews" />
   if (failure?.keyOnly === true) {
-    return <>{header}<StateBlock tone="limited" title={t("reviews.keyRequired.title")}>{t("reviews.keyRequired.body")}</StateBlock></>
+    return <>{header}<StateBlock tone="limited" title={t("reviews.keyRequired.title")} /></>
   }
   const mayDecide = capabilities === undefined || capabilities.includes("knowledge:write")
   const pathOf = (proposal: Proposal) => proposal.path ?? t("reviews.noPath")
+  // The heading is in capitals; the path in it keeps its own case.
+  const [beforePath = "", afterPath = ""] = t("reviews.detailTitle", { path: "\n" }).split("\n")
   const decided = status !== "open"
   // The Space list itself could not be read: without it there are no proposals to ask for.
   const spacesFailed = spaces === undefined && spacesError !== undefined
+  const reading = detail !== undefined && opening === detail.proposal.id
   const own = detail !== undefined && detail.proposal.author_principal_id === session.principal_id
   const choose = (next: ProposalStatus) => {
     if (next === status) return
@@ -186,12 +197,13 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
       {!mayDecide && <p className="note" role="status">{t("reviews.needWrite", { capability: lookup(language, "cap.knowledge:write", t("common.unknown")) })}</p>}
       {detail !== undefined && (
         <section className="panel stack" data-proposal={detail.proposal.id} aria-labelledby="review-detail">
-          <h2 id="review-detail" ref={detailHeading} tabIndex={-1}>{t("reviews.detailTitle", { path: pathOf(detail.proposal) })}</h2>
+          <h2 id="review-detail" ref={detailHeading} tabIndex={-1}>{beforePath}<span className="as-typed">{pathOf(detail.proposal)}</span>{afterPath}</h2>
           <p className="muted">
-            {detail.row.space.name} · {t(`reviews.status.${detail.proposal.status}`)} · {personName(detail.proposal.author_principal_id)} · <Time value={detail.proposal.created_at} />
-            {detail.proposal.size_bytes !== undefined && <> · {formatBytes(detail.proposal.size_bytes, language)}</>}
+            {detail.row.space.name}<Also>{t(`reviews.status.${detail.proposal.status}`)}</Also><Also>{personName(detail.proposal.author_principal_id)}</Also><Also><Time value={detail.proposal.created_at} /></Also>
+            {detail.proposal.size_bytes !== undefined && <Also>{formatBytes(detail.proposal.size_bytes, language)}</Also>}
           </p>
           <ErrorNote>{detail.diffError}</ErrorNote>
+          {reading && <Skeleton height={DIFF_WAIT} />}
           {detail.diff !== undefined && (
             <UnifiedDiff
               diff={detail.diff}
@@ -203,8 +215,8 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
           <div className="row">
             {detail.proposal.status === "open" && mayDecide && !own && (
               <>
-                <button type="button" className="button button-primary" disabled={deciding} aria-busy={deciding || undefined} onClick={() => { void decide("approve") }}>{t("reviews.approve")}</button>
-                <button type="button" className="button button-danger-quiet" disabled={deciding} onClick={() => { void decide("reject") }}>{t("reviews.reject")}</button>
+                <button type="button" className="button button-primary" disabled={deciding || reading} aria-busy={deciding || undefined} onClick={() => { void decide("approve") }}>{t("reviews.approve")}</button>
+                <button type="button" className="button button-danger-quiet" disabled={deciding || reading} onClick={() => { void decide("reject") }}>{t("reviews.reject")}</button>
               </>
             )}
             <button type="button" className="button button-quiet" disabled={deciding} onClick={() => { setDetail(undefined); setDecisionError("") }}>{t("common.close")}</button>
@@ -214,11 +226,7 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
       {rows === undefined && failure === undefined && !spacesFailed && <PagePending />}
       {rows !== undefined && rows.length === 0 && failure === undefined && (
         status === "open"
-          ? (
-            <StateBlock title={t("reviews.emptyOpen")}>
-              {t("reviews.emptyOpenBody")} <NextLink href="/spaces">{t("reviews.openSpaces")}</NextLink>
-            </StateBlock>
-          )
+          ? <StateBlock title={t("reviews.emptyOpen")} action={<NextLink href="/spaces">{t("reviews.openSpaces")}</NextLink>} />
           : <StateBlock title={t("reviews.empty")} />
       )}
       {rows !== undefined && rows.length > 0 && (

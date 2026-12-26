@@ -1,4 +1,5 @@
-import { memoryCitationId, memorySourceOf, taskMemoryCitationId } from "../../recall/context-router/compact-render.js"
+import { spaceLabel } from "../../contracts/space-label.js"
+import { memoryAuthorNote, memoryCitationId, memorySourceOf, memorySpaceOf, taskMemoryCitationId, type SpaceNames } from "../../recall/context-router/compact-render.js"
 import type { PackMetering } from "../../recall/context-router/assemble.js"
 import { annotateRelativeDates } from "../../recall/relative-dates.js"
 import { answerMasksSecrets, timeAnchorsEnabled } from "../../memory/capability-switches.js"
@@ -55,6 +56,7 @@ function notes(item: Item): string[] {
   const flags = (item.flags ?? []).map((flag) => (flag.type === "conflict" ? `conflicts with [${flag.citation_id}]` : flag.type.replace("_", " ")))
   return [
     item.source,
+    ...(item.space_name === undefined ? [] : [`in ${spaceLabel(item.space_name)}`]),
     ...(item.occurred_at === undefined ? [] : [`from ${moment(item.occurred_at)}`]),
     ...(item.modified_at === undefined ? [] : [`written ${moment(item.modified_at)}`]),
     // Omitted when the source has its own time: with both, the model cannot tell which to trust.
@@ -92,23 +94,23 @@ function source(item: Item): string {
   ].join("\n")
 }
 
-function memoryLines(heading: string, sections: readonly MemorySection[], label: (index: number) => string): string {
+function memoryLines(heading: string, sections: readonly MemorySection[], label: (index: number) => string, names: SpaceNames): string {
   return [
     heading,
     ...sections.map((section, index) => {
       const source = memorySourceOf(section)
-      return `- [${label(index)}] (${section.kind}) ${section.text.trim()}${section.valid_until === undefined ? "" : ` (until ${moment(section.valid_until)})`}${source === undefined ? "" : ` (from ${source})`}`
+      return `- [${label(index)}] (${section.kind}) ${section.text.trim()}${section.valid_until === undefined ? "" : ` (until ${moment(section.valid_until)})`}${memoryAuthorNote(section)}${source === undefined ? "" : ` (from ${source}${memorySpaceOf(section, names)})`}`
     }),
   ].join("\n")
 }
 
-export function renderContextText(pack: Pack): string {
+export function renderContextText(pack: Pack, names?: SpaceNames): string {
   const memories = pack.memory_view?.sections ?? []
   const forTask = pack.memory_for_task?.sections ?? []
   const blocks = [
     HEADER,
-    ...(memories.length === 0 ? [] : [memoryLines("## Memory", memories, memoryCitationId)]),
-    ...(forTask.length === 0 ? [] : [memoryLines("## Memory for this task", forTask, taskMemoryCitationId)]),
+    ...(memories.length === 0 ? [] : [memoryLines("## Memory", memories, memoryCitationId, names)]),
+    ...(forTask.length === 0 ? [] : [memoryLines("## Memory for this task", forTask, taskMemoryCitationId, names)]),
     ...(pack.items.length === 0 ? [] : [["## Sources", ...pack.items.map(source)].join("\n\n")]),
     ...(memories.length === 0 && forTask.length === 0 && pack.items.length === 0 ? ["Nothing relevant was found."] : []),
   ]

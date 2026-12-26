@@ -382,6 +382,7 @@ function secretsEnv(stored) {
     MIRABASE_OBJECT_STORE_KEY_SECRET: stored.objectKeySecret,
     MIRABASE_ACCOUNT_MEMORY_KEY_SECRET: stored.memoryKeySecret,
     ...(stored.apiKeySealKeys === undefined ? {} : { MIRABASE_API_KEY_SEAL_KEYS: stored.apiKeySealKeys }),
+    ...(stored.webhookSecretKey === undefined ? {} : { MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY: stored.webhookSecretKey }),
   }
 }
 

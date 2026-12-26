@@ -8,7 +8,7 @@ from typing import Any
 
 from ._provider import MirabaseMemoryProvider
 
-__version__ = "0.11.8"
+__version__ = "0.12.0"
 
 __all__ = ["MirabaseMemoryProvider", "__version__", "register"]
 

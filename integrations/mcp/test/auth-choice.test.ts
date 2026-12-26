@@ -478,6 +478,21 @@ describe("the conversation", () => {
     expect(terminal.text()).not.toContain(KEY);
   });
 
+  test("the address of the entries is shown before the key is asked for, with where it comes from", async () => {
+    // Enter: from the variable. Enter: write.
+    const terminal = scripted(["", ""], [KEY]);
+    const env = { MIRABASE_API_URL: "http://127.0.0.1:4010" };
+    const options = { apiUrl: env.MIRABASE_API_URL, auth: "key" as const, hosts: ["cursor" as const], tools: "full" as const };
+    const asked: string[] = [];
+    const prompter = { ...terminal.prompter, secret: (question: string) => {
+      asked.push(terminal.text());
+      return terminal.prompter.secret(question);
+    } };
+    expect(await interactiveInstall({ environment: { ...environment, env }, options, prompter, runner: fakeRunner().runner, fetcher: accepts })).toBe(0);
+    expect(asked[0]).toContain("Address: http://127.0.0.1:4010/mcp (from MIRABASE_API_URL)");
+    expect(json(file(".cursor", "mcp.json")).mcpServers.mirabase.url).toBe("http://127.0.0.1:4010/mcp");
+  });
+
   test("an entry that is there: the person chooses replace or keep, per application", async () => {
     const cursorBefore = JSON.stringify({ mcpServers: { mirabase: { url: "https://old.example/mcp" } } });
     seed(file(".cursor", "mcp.json"), cursorBefore);
@@ -709,6 +724,60 @@ describe("the command without a terminal", () => {
     expect(accepted.out).toContain("The server accepted the key (ci-agent");
     expect(accepted.out).not.toContain(KEY);
     expect(json(file(".cursor", "mcp.json")).mcpServers.mirabase.headers.Authorization).toBe(`Bearer ${KEY}`);
+  });
+
+  test("MIRABASE_API_URL names the server when --api-url does not, and the address is shown before the key is sent", async () => {
+    const env = { MIRABASE_API_KEY: KEY, MIRABASE_API_URL: `${apiUrl}/` };
+    const { code, out } = await run(["install", "--auth", "key", "--hosts", "cursor", "--yes"], env);
+    expect(code).toBe(0);
+    expect(json(file(".cursor", "mcp.json")).mcpServers.mirabase.url).toBe(`${apiUrl}/mcp/lean`);
+    expect(out).toContain(`Address: ${apiUrl}/mcp/lean (from MIRABASE_API_URL)`);
+    expect(out.indexOf("Address: ")).toBeLessThan(out.indexOf("The server accepted the key (ci-agent"));
+    const links = await run(["links"], env);
+    expect(links.out).toContain(`${apiUrl}/mcp/lean`);
+    expect(links.out).not.toContain("api.mirabase.io");
+  });
+
+  test("white space around MIRABASE_API_URL is not part of the address", async () => {
+    const padded = await run(["install", "--hosts", "cursor", "--yes"], { MIRABASE_API_URL: ` ${apiUrl}\n` });
+    expect(padded.out).toContain(`Address: ${apiUrl}/mcp/lean (from MIRABASE_API_URL)`);
+    expect(json(file(".cursor", "mcp.json")).mcpServers.mirabase.url).toBe(`${apiUrl}/mcp/lean`);
+    const blank = await run(["install", "--hosts", "cursor", "--dry-run"], { MIRABASE_API_URL: " \n" });
+    expect(blank.out).toContain("Address: https://api.mirabase.io/mcp/lean\n");
+  });
+
+  test("a MIRABASE_API_URL that cannot be used is named, nothing is written, and --api-url goes past it", async () => {
+    for (const value of ["http://192.0.2.10:4010", "not an address"]) {
+      const env = { MIRABASE_API_URL: value, MIRABASE_API_KEY: KEY };
+      const refused = await run(["install", "--auth", "key", "--hosts", "cursor", "--yes"], env);
+      expect(refused.code).toBe(2);
+      expect(refused.out).toContain("MIRABASE_API_URL cannot be used.");
+      expect(refused.out).toContain("--api-url");
+      expect(existsSync(file(".cursor", "mcp.json"))).toBe(false);
+      expect((await run(["install", "--hosts", "cursor", "--api-url", apiUrl, "--dry-run"], env)).code).toBe(0);
+    }
+  });
+
+  test("an address with a user name and password is refused without repeating the password", async () => {
+    const address = "http://someone:do-not-print@192.0.2.10:4010";
+    for (const [args, env] of [[["--api-url", address], {}], [[], { MIRABASE_API_URL: address }]] as const) {
+      const { code, out } = await run(["install", "--hosts", "cursor", "--yes", ...args], env);
+      expect(code).toBe(2);
+      expect(out).toContain("Put no user name or password in the MCP URL: 192.0.2.10:4010");
+      expect(out).not.toContain("do-not-print");
+    }
+  });
+
+  test("a flag, or an empty MIRABASE_API_URL, leaves the variable out", async () => {
+    const other = "http://127.0.0.1:9";
+    const flag = await run(["install", "--hosts", "cursor", "--api-url", apiUrl, "--yes"], { MIRABASE_API_URL: other });
+    expect(flag.out).toContain(`Address: ${apiUrl}/mcp/lean\n`);
+    // The key is checked at the server whose address is written.
+    const url = await run(["install", "--auth", "key", "--hosts", "cursor", "--url", `${apiUrl}/mcp`, "--yes"], { MIRABASE_API_URL: other, MIRABASE_API_KEY: KEY });
+    expect(url.out).toContain("The server accepted the key (ci-agent");
+    expect(json(file(".cursor", "mcp.json")).mcpServers.mirabase.url).toBe(`${apiUrl}/mcp`);
+    const cloud = await run(["install", "--hosts", "cursor", "--dry-run"], { MIRABASE_API_URL: "" });
+    expect(cloud.out).toContain("Address: https://api.mirabase.io/mcp/lean\n");
   });
 
   test("--auth key with the key's variable empty stops with status 1 and writes nothing; --no-verify writes for a key set later", async () => {

@@ -22,10 +22,10 @@ export const clockText = (at: string, language: Language): string =>
   new Date(at).toLocaleTimeString(localeOf(language), { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
 
 /** The date and the time to the second, for the inspector. */
-export function momentText(at: string, language: Language): string {
+export function momentText(at: string, language: Language, seconds = true): string {
   const date = new Date(at)
   const year = date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" } as const
-  return date.toLocaleString(localeOf(language), { ...year, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+  return date.toLocaleString(localeOf(language), { ...year, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } as const : {}), hourCycle: "h23" })
 }
 
 /** `Today, Tue, Dec 22`, `Yesterday, …`, or the date alone. */

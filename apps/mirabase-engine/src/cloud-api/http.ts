@@ -14,9 +14,10 @@ import {
   type AuthServices,
 } from "../access/auth/index.js"
 import { delegatedMcpOnly, forbidden, unauthorized } from "../access/auth/errors.js"
-import { currentInternalCloudAuth } from "../access/auth/internal-request-context.js"
+import { currentInternalCloudAuth, currentPublishedFilesOnly } from "../access/auth/internal-request-context.js"
 import type { ConsoleSession } from "../access/auth/console-principal.js"
 import { assertMetadataScopeRoute } from "./key-metadata-scope.js"
+import { assertManagementKeyRoute } from "./management-key.js"
 import { assertOperatorReaderRoute } from "./operator-reader.js"
 import type { RequestLogState } from "./request-logs/middleware.js"
 import type { RequestBilling, RequestOperation } from "./request-charge.js"
@@ -517,6 +518,8 @@ export async function authenticateCloudRequest(
   // route resolves it here, the check runs here; otherwise a scoped key could reach routes outside the allowlist.
   // Checking twice gives the same result.
   if (context.get("pathScoped") === true) assertMetadataScopeRoute(auth, context.req.method, context.req.path)
+  // A management key reaches only its own allowlist, on every surface (`management-key.ts`).
+  assertManagementKeyRoute(auth, context.req.method, context.req.path)
   // An operator read key reads the operator reports and nothing else, on every surface (`operator-reader.ts`).
   assertOperatorReaderRoute(auth, context.req.method, context.req.path)
   // Identities resolved by the route itself are attributed for cost too. A repeated note records the same values.
@@ -564,10 +567,13 @@ export function noteCloudAttribution(
 }
 
 /**
- * Returns a copy of the identity with `path_scoped` set, for the developer API. App routes do not pass through the
- * middleware that sets `pathScoped` and never get here.
+ * Returns a copy of the identity with `path_scoped` set, for the developer API, and `published_files_only` when the
+ * request comes from a public knowledge repository. App routes do not pass through the middleware that sets
+ * `pathScoped` and never get here.
  */
 export function pathScopedAuth(auth: AuthContext): AuthContext {
-  return auth.path_scoped === true ? auth : Object.freeze({ ...auth, path_scoped: true as const })
+  const published = currentPublishedFilesOnly()
+  if (auth.path_scoped === true && (!published || auth.published_files_only === true)) return auth
+  return Object.freeze({ ...auth, path_scoped: true as const, ...(published ? { published_files_only: true as const } : {}) })
 }
 

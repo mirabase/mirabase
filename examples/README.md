@@ -26,16 +26,20 @@ project's `.env`, and pass the same `-p <name>` to every `docker compose` comman
 | `quickstart.mjs` | Write, conditional edit, revert and search with the TypeScript SDK (`npm install --prefix examples --no-save --no-package-lock @mirabase/sdk`, then `node examples/quickstart.mjs`; without that package it uses the SDK built from this checkout) |
 | `quickstart.py` | The same with the Python SDK (`python3 -m venv .venv && . .venv/bin/activate && pip install mirabase && python3 examples/quickstart.py`; Debian, Ubuntu and Homebrew Python refuse `pip install` outside a virtual environment, PEP 668) |
 | `context-pool.mjs` | One request over two Spaces returns three facts, each with the version it came from, in 500 tokens. It needs the SDK and an engine built from this checkout ([steps](../docs/context-pool.md)) |
+| [context-tests](context-tests/) | Check facts, file versions and token budgets on the starter with promptfoo, using ten questions and no model key ([setup](context-tests/README.md), then `pnpm -C examples/context-tests start`) |
 | `mcp.json` | An MCP client configuration for the starter (`http://127.0.0.1:4010`; use `4379` for the source stack). It reads the agent's own key from `AGENT_KEY`, never the root key: `./scripts/self-host.sh agent --starter` issues one ([MCP](../docs/mcp.md#give-the-agent-its-own-key)) |
 
 ## Offline examples
 
-These need no engine, key or network call:
+These need no engine or key. `langgraph-to-openai-agents` downloads its packages on the first run, and the
+`subagent-handoff` demo starts Claude Code and Codex on your machine with a script as the model.
 
 | Example | Stack | Shows | One command |
 | --- | --- | --- | --- |
 | [session-handoff](session-handoff/) | Python 3.11+ | Check an agent’s decision, citation and edit against recorded reads after a handoff | `python3 examples/session-handoff/scorer.py` |
 | [timneh-preview](timneh-preview/) | Node | One Timneh note sentence as a first `mira.files.write`: cancel builds no request, and a changed or inactive entry is skipped | `node examples/timneh-preview/preview.mjs` |
+| [subagent-handoff](subagent-handoff/) | Node, hooks of Claude Code and Codex | Claude Code and Codex subagents hand off reports through one Space: hooks save each report as a versioned file and pass the newest reports to the next subagent | `npm --prefix examples/subagent-handoff run demo` |
+| [langgraph-to-openai-agents](langgraph-to-openai-agents/) | Python, LangGraph, OpenAI Agents SDK | A LangGraph agent and an OpenAI Agents SDK agent hand off versioned files; a plan goes back when the research it was based on changes | `uv run --project examples/langgraph-to-openai-agents examples/langgraph-to-openai-agents/run.py` |
 
 ## Projects
 

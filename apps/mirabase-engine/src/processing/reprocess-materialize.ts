@@ -64,7 +64,8 @@ export type ReprocessSource = {
  *
  * Without an explicit source version, `current_version_id ?? latest_version_id` is used. The current version is set
  * only on publish, so an entry whose only version is no_recallable_content has a NULL `current_version_id` and must
- * still be reprocessable.
+ * still be reprocessable. When the latest version holds another original and was never published, the entry has no such
+ * source: rerunning the published version would put the text the user replaced back as the latest one.
  */
 export async function loadReprocessSource(
   engine: Engine,
@@ -77,6 +78,8 @@ export async function loadReprocessSource(
             artifact.content_hash AS artifact_hash, artifact.media_type
        FROM entries e
        JOIN versions v ON v.id = COALESCE($3, e.current_version_id, e.latest_version_id)
+       LEFT JOIN versions latest ON latest.id = e.latest_version_id
+       LEFT JOIN captures written ON written.id = latest.capture_id
        JOIN captures c ON c.id = v.capture_id
        JOIN artifacts artifact
          ON artifact.version_id = v.id
@@ -84,6 +87,8 @@ export async function loadReprocessSource(
         AND artifact.kind = 'capture'
       WHERE e.id = $1 AND e.tenant = $2 AND e.deleted = FALSE
         AND v.entry_id = e.id AND v.status IN ('published', 'no_recallable_content')
+        AND ($3::text IS NOT NULL OR latest.id = v.id OR latest.status IN ('published', 'no_recallable_content')
+             OR (written.l0_path, written.object_ref) IS NOT DISTINCT FROM (c.l0_path, c.object_ref))
       ORDER BY artifact.created_at DESC
       LIMIT 1`,
     [entryId, engine.tenant, requestedVersionId ?? null],
