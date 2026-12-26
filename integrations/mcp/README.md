@@ -65,6 +65,8 @@ npx @mirabase/mcp install --hosts claude-code --auth key --key-env CLAUDE_MIRABA
 npx @mirabase/mcp install --hosts cursor --auth key --key-env CURSOR_MIRABASE_AUTH
 ```
 
+For Codex sessions in separate Git worktrees, see [Share a Space across Paradev workspaces](../../docs/mcp.md#paradev).
+
 **Without a terminal**, or with `--yes`, it asks nothing and takes the flags:
 
 | Flag | Meaning |

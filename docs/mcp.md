@@ -689,6 +689,25 @@ Configure Mirabase once per Orca host over HTTP MCP, then choose which agents an
 
 Every agent that uses this server entry writes as the one principal behind the `orca` key, and from engine 0.11.5 new versions record `orca` as their writer. For a key per role and handoffs across git worktrees, set up a Mirabase team with `/mirabase:team-init` ([mirabase/skills](https://github.com/mirabase/skills#several-agents-on-one-project)). To replace the key, edit the header on the server's page.
 
+### Paradev
+
+In Paradev, Codex sessions in different Git worktrees pick up the same MCP entry when they use the same Codex profile. Point them at one Mirabase Space to share notes across branches.
+
+1. **Connect once.** With the [starter](self-hosting.md#starter) running, issue an [agent key](#give-the-agent-its-own-key) from the Mirabase checkout and add the server to [Codex](#codex). Skip the second command if this profile already has the same entry.
+
+   ```bash
+   ./scripts/self-host.sh agent --starter --name paradev --space ext:paradev-demo
+   (. ~/.config/mirabase/agent-paradev.env && codex mcp add mirabase --url "$MIRABASE_API_URL/mcp" --bearer-token-env-var AGENT_KEY)
+   ```
+
+2. **Save a note.** In a Paradev workspace terminal, run `(. ~/.config/mirabase/agent-paradev.env && codex)`. Ask Codex to check the key name with `mira.whoami`, then use `mira.files.write` to save “Lantern handoff. The lab opens in Room Willow on Friday.” at `/notes/lantern.md` in `ext:paradev-demo`.
+
+3. **Check a new workspace.** Create a second worktree in Paradev. Run the same Codex command there and ask it to use `mira.search` for “Lantern handoff” in that Space. Check that it returns the path and room.
+
+One key gives both sessions the same permissions and writer name. For separate attribution or revocation, issue a key per agent with a different `--name` and the same `--space`. Load the matching `agent-<name>.env` in each terminal. Add `--read-only` for a reviewer.
+
+Codex stores the variable name in its user settings. Keep the key outside Git and out of `.paradev/config.json`. Paradev normally starts [setup scripts](https://github.com/ParadevAI/Paradev/blob/main/apps/docs/content/docs/setup-teardown-scripts.mdx) and the agent in parallel. An export in the setup terminal won't reach a separate agent terminal.
+
 ### Multica
 
 Give each Multica agent its own Mirabase key in its own MCP entry, so each agent's writes carry its own name: the principal's `display_name` in activity and the change feed and, from engine 0.11.5, the key's name in `written_by` ([Several agents in one Space](api.md#several-agents-in-one-space)).
