@@ -1,4 +1,4 @@
-# Operations
+# Operate a self-hosted Mirabase: health, backup and restore
 
 Day-two commands for a self-hosted deployment: check it, back it up, restore it and rebuild the vector index. There
 is one script per deployment path, all run from the repository root:
@@ -83,7 +83,8 @@ Takes a manual database snapshot (`<db>-backup-<UTC time>`) and waits until it i
 like a restart. The template already keeps 7 days of automated backups with point-in-time recovery, and a versioned
 bucket that keeps deleted objects for `DeletedObjectRetentionDays` (30 by default); a manual snapshot is kept until
 you delete it. `--export-keys` also writes the object-store key and the account-memory key into the backup directory
-(mode 600): object names and memory fingerprints derive from them, so a restore into a new stack needs them.
+(mode 600): object names and memory fingerprints derive from them, so a restore into a new stack needs them. It writes
+the webhook key as well; give a new stack that value as `WebhookKeySecretArn`, or its webhooks have to be made again.
 
 ## Restore
 

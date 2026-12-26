@@ -24,6 +24,7 @@ func (s *Server) branchView(sp *space, b *branch) map[string]any {
 	m := map[string]any{
 		"id": b.id, "space_id": sp.id, "name": b.name, "base_change_seq": b.baseSeq, "state": b.state,
 		"expires_at": b.expires.Format(time.RFC3339Nano), "updated_at": b.updated.Format(time.RFC3339Nano),
+		"created_at":         b.made.Format(time.RFC3339Nano),
 		"main_changed_paths": len(changed),
 	}
 	if b.parent != "" {
@@ -80,7 +81,7 @@ func (s *Server) createBranch(w http.ResponseWriter, r *http.Request) {
 		ttl = 30
 	}
 	now := time.Now().UTC()
-	b := &branch{id: s.nextID("br"), name: in.Name, state: "active", baseSeq: s.seq, updated: now,
+	b := &branch{id: s.nextID("br"), name: in.Name, state: "active", baseSeq: s.seq, updated: now, made: now,
 		expires: now.AddDate(0, 0, ttl), nodes: map[string]*bnode{}, objects: map[string]bool{}}
 	if in.From != "" {
 		src, ok := s.branchOf(w, sp, in.From, false)
@@ -562,12 +563,18 @@ func (s *Server) createUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input := r.URL.String() + sum(raw)
+	for _, u := range s.uploads {
+		if u.done && u.key != "" && u.key == r.Header.Get("Idempotency-Key") {
+			fail(w, 409, "conflict", "upload is already completed", map[string]any{"field": "idempotency_key"})
+			return
+		}
+	}
 	ik, done := s.idemBegin(w, r, input)
 	if done {
 		return
 	}
 	u := &upload{id: s.nextID("up"), spaceID: r.PathValue("s"), path: in.Path, media: in.Media, sum: in.Sum,
-		mode: q.Get("mode"), size: in.Size, partSize: partSize, parts: map[int][]byte{}}
+		mode: q.Get("mode"), size: in.Size, partSize: partSize, parts: map[int][]byte{}, key: ik}
 	if b != nil {
 		u.branchID = b.id
 	}
@@ -593,15 +600,20 @@ func (s *Server) uploadParts(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "not_found", "no such upload", nil)
 		return
 	}
-	data := []map[string]any{}
+	if u.done {
+		fail(w, 409, "upload_not_open", "upload is already completed", map[string]any{"field": "upload_id"})
+		return
+	}
+	data, received := []map[string]any{}, []map[string]any{}
 	for _, n := range in.Parts {
-		if _, have := u.parts[n]; have {
+		if p, have := u.parts[n]; have {
+			received = append(received, map[string]any{"part_number": n, "etag": sum(p)})
 			continue
 		}
 		data = append(data, map[string]any{"part_number": n,
 			"url": fmt.Sprintf("http://%s/__fake/part/%s/%d", r.Host, u.id, n)})
 	}
-	writeJSON(w, 200, map[string]any{"data": data,
+	writeJSON(w, 200, map[string]any{"data": data, "received": received,
 		"expires_at":       time.Now().UTC().Add(5 * time.Minute).Format(time.RFC3339),
 		"required_headers": map[string]string{"content-type": "application/octet-stream"}})
 }
@@ -647,6 +659,10 @@ func (s *Server) completeUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
+		Parts []struct {
+			PartNumber int    `json:"part_number"`
+			ETag       string `json:"etag"`
+		} `json:"parts"`
 		OccurredAt string `json:"occurred_at"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
@@ -654,10 +670,15 @@ func (s *Server) completeUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var all bytes.Buffer
-	for n := 1; ; n++ {
-		p, ok := u.parts[n]
-		if !ok {
-			break
+	for _, part := range in.Parts {
+		p, ok := u.parts[part.PartNumber]
+		if part.ETag == "" {
+			fail(w, 422, "validation_error", "a part has no etag", map[string]any{"field": "parts"})
+			return
+		}
+		if !ok || unq(part.ETag) != sum(p) {
+			fail(w, 422, "upload_integrity_mismatch", "a part is unknown or has another etag", nil)
+			return
 		}
 		all.Write(p)
 	}

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import type { Db } from "@mirabase/database"
 import { createMemoryObjectStore, type MemoryObjectStore } from "../object-store/index.js"
 import { MULTIPART_THRESHOLD_BYTES } from "../object-store/validation.js"
+import { processExpiredUploadsForWorker } from "../cloud-api/resources/upload-orphan-cleanup.js"
 import { spaceWriteTransaction } from "../cloud-api/space-write-transaction.js"
 import { withEngineTenant } from "../engine.js"
 import { preparePurge } from "../lifecycle/purge-candidates.js"
@@ -68,11 +69,11 @@ type ReceivedUpload = {
 }
 
 /** An upload whose parts have all arrived. `path` is its address. */
-async function receivedUpload(filePath: string, query = ""): Promise<ReceivedUpload> {
+async function receivedUpload(filePath: string, query = "", declared?: Uint8Array): Promise<ReceivedUpload> {
   const size = MULTIPART_THRESHOLD_BYTES + 10
   const bytes = Buffer.alloc(size, 3)
   const created = await post(first, `/v2/spaces/${TREE_SPACE}/uploads${query}`, {
-    path: filePath, size, media_type: "application/pdf", checksum_sha256: createHash("sha256").update(bytes).digest("base64"),
+    path: filePath, size, media_type: "application/pdf", checksum_sha256: createHash("sha256").update(declared ?? bytes).digest("base64"),
   })
   expect(created.status, await created.clone().text()).toBe(201)
   const upload = await created.json() as { readonly id: string; readonly part_size: number }
@@ -113,6 +114,16 @@ function beforeAssembly(work: () => Promise<unknown>): void {
   vi.spyOn(objectStore, "completeMultipartUpload").mockImplementationOnce(async (input) => {
     await work()
     return assemble(input)
+  })
+}
+
+/** Runs `work` when the next completion has assembled its parts and is about to verify the bytes. */
+function afterAssembly(work: () => Promise<unknown>): void {
+  const assemble = objectStore.completeMultipartUpload.bind(objectStore)
+  vi.spyOn(objectStore, "completeMultipartUpload").mockImplementationOnce(async (input) => {
+    const assembled = await assemble(input)
+    await work()
+    return assembled
   })
 }
 
@@ -341,6 +352,56 @@ test("an upload aborted just before its parts are assembled: the completion says
   const response = await complete(first, upload)
   expect(response.status, await response.clone().text()).toBe(409)
   expect((await errorOf(response)).code).toBe("upload_not_open")
+})
+
+test("an upload aborted after its completion failed the checksum: the assembled object is deleted, on main and on a branch", async () => {
+  const branch = await (await post(first, `/v2/spaces/${TREE_SPACE}/branches`, { name: "upload" })).json() as { readonly id: string }
+  for (const query of ["", `?branch=${branch.id}`]) {
+    const upload = await receivedUpload("/big.bin", query, Buffer.from("other bytes"))
+    expect((await complete(first, upload)).status).toBe(422)
+    // A failed completion can be repeated, so its object stays until the upload is given up.
+    expect(objectStore.objectCount()).toBe(1)
+    expect((await post(first, `${upload.path}/abort`)).status).toBe(204)
+    expect(objectStore.objectCount()).toBe(0)
+  }
+})
+
+test("an upload aborted while its completion verifies the bytes: the object is deleted and the file is not in the tree", async () => {
+  const upload = await receivedUpload("/big.bin")
+  afterAssembly(async () => {
+    expect(objectStore.objectCount()).toBe(1)
+    expect((await post(second, `${upload.path}/abort`)).status).toBe(204)
+  })
+  const refused = await complete(first, upload)
+  expect([refused.status, (await errorOf(refused)).code]).toEqual([409, "upload_not_open"])
+  expect(objectStore.objectCount()).toBe(0)
+  expect((await left.get("/big.bin")).status).toBe(404)
+})
+
+test("the object store fails while an aborted upload's object is deleted: the abort still succeeds and the cleanup deletes the object once the upload has expired", async () => {
+  const upload = await receivedUpload("/big.bin", "", Buffer.from("other bytes"))
+  expect((await complete(first, upload)).status).toBe(422)
+  vi.spyOn(objectStore, "deleteUpload").mockRejectedValueOnce(new Error("object store unreachable"))
+  expect((await post(first, `${upload.path}/abort`)).status).toBe(204)
+  expect(objectStore.objectCount()).toBe(1)
+  const cleanUp = () => processExpiredUploadsForWorker(first.engine, objectStore, { limit: 10 })
+  expect(await cleanUp()).toMatchObject({ claimed: 0 })
+  await poller.query("UPDATE upload_ledger SET expires_at = clock_timestamp() - interval '1 second'")
+  expect(await cleanUp()).toEqual({ claimed: 1, aborted: 1, deleted: 1, failed: 0 })
+  expect(objectStore.objectCount()).toBe(0)
+  expect(await cleanUp()).toMatchObject({ claimed: 0 })
+})
+
+test("an abort that loses against a completion leaves the stored file alone", async () => {
+  const upload = await receivedUpload("/big.bin")
+  const abort = objectStore.abortMultipartUpload.bind(objectStore)
+  vi.spyOn(objectStore, "abortMultipartUpload").mockImplementationOnce(async (input) => {
+    await receiptOf(await complete(first, upload))
+    await abort(input)
+  })
+  expect((await post(second, `${upload.path}/abort`)).status).toBe(409)
+  expect((await left.get("/big.bin")).status).toBe(200)
+  expect(objectStore.objectCount()).toBe(1)
 })
 
 test("purge does not hold the path node while waiting for the Space: /v2 writes lock the Space before the node, so no cycle forms", async () => {

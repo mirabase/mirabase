@@ -43,10 +43,21 @@ test("the plural forms leave no marks of the table behind", () => {
   }
 })
 
-test("days left: at least one while it works, red within a week, none for what ended or never ends", () => {
-  assert.equal(daysLeft(row("a", { expiresAt: "2026-12-23T13:00:00Z" }), NOW), 1)
-  assert.equal(daysLeft(row("a", { expiresAt: "2026-12-30T12:00:00Z" }), NOW), 7)
-  assert.deepEqual(["2026-12-30T12:00:00Z", "2026-12-30T13:00:00Z"].map((expiresAt) => expiresSoon(row("a", { expiresAt }), NOW)), [true, false])
+test("days left: calendar days as on Home, red within a week, none for what ended or never ends", () => {
+  const zone = process.env["TZ"]
+  process.env["TZ"] = "America/New_York"
+  try {
+    const left = (expiresAt: string, now: number = NOW) => daysLeft(row("a", { expiresAt }), now)
+    assert.equal(left("2026-12-23T13:00:00Z"), 0, "today")
+    assert.equal(left("2026-12-24T05:30:00Z"), 1, "after midnight, though under 24 hours away")
+    assert.equal(left("2026-12-30T12:00:00Z"), 7)
+    // 14 March 2027 has 23 hours in New York.
+    assert.equal(left("2027-03-15T16:00:00Z", Date.parse("2027-03-12T17:00:00Z")), 3)
+    assert.deepEqual(["2026-12-30T23:00:00Z", "2026-12-31T12:00:00Z"].map((expiresAt) => expiresSoon(row("a", { expiresAt }), NOW)), [true, false])
+  } finally {
+    if (zone === undefined) delete process.env["TZ"]
+    else process.env["TZ"] = zone
+  }
   assert.equal(daysLeft(row("a"), NOW), undefined)
   assert.equal(expiresSoon(row("a", { status: "expired", expiresAt: "2026-12-01T00:00:00Z" }), NOW), false)
 })
@@ -86,7 +97,9 @@ test("a write is a request that asks for a change, not a search sent with POST a
   assert.deepEqual([write("GET", "/v2/entries"), write("POST", "/mcp"), write("POST", "/v2/retrieval/search"), write("POST", "/v2/retrieval/context")], [false, false, false, false])
   assert.deepEqual([write("POST", "/v2/entries"), write("DELETE", "/v2/entries/:entry_id"), write("PATCH", "/v2/entries/:entry_id")], [true, true, true])
   assert.equal(operationText({ route: "POST /v2/retrieval/search" }, "en"), "Search")
-  assert.equal(operationText({ route: "GET /v2/not-a-route" }, "en"), "GET /v2/not-a-route")
+  assert.deepEqual(["DELETE /v2/entries/:entry_id", "POST /v2/memories", "PUT /v2/spaces/:space_id/members/:principal_id", "DELETE /v2/api-keys/:key_id"].map((route) => operationText({ route }, "en")),
+    ["Move a file to trash", "Save a memory", "Set Space access", "Revoke an API key"])
+  assert.equal(operationText({ route: "GET /v2/not-a-route" }, "en"), "GET /not-a-route")
 })
 
 test("the logs of several keys are one list without a hole: it stops where a key's unread part begins", () => {

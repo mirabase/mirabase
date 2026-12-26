@@ -25,6 +25,7 @@ import type { AccessBlockProps } from "./AccessBlock.tsx"
 import { newKeyHref } from "./address.ts"
 import { KeyWarning } from "./connect-parts.tsx"
 import { AGENTS_STRINGS } from "./strings.ts"
+import { plainKeyName } from "../../principal-name.ts"
 
 type Doing = { readonly what: "show" | "rotate"; readonly keyId: string }
 type Secret = { readonly kind: "show" | "rotate"; readonly issued: IssuedKey }
@@ -64,7 +65,6 @@ function SignIn({ api, session, row, read, onChanged }: AccessBlockProps) {
         [t("connections.granted"), <span className="x-mono" key="scopes">{connection.scopes.join(", ")}</span>],
       ]} />
       {client.resembles !== undefined && <p className="x-agt-bad">{client.resembles === "Mirabase" ? t("connections.notMirabase") : t("connections.resembles", { name: client.resembles })}</p>}
-      <p className="x-agt-note">{s("signin.noExpiry")}</p>
       {managesTeam(session) && writes !== undefined && (
         <>
           <div className="x-sec"><h3 className="x-lab">{s("sec.account")}</h3></div>
@@ -72,7 +72,6 @@ function SignIn({ api, session, row, read, onChanged }: AccessBlockProps) {
             <span>{t("connections.writes.label")}</span>
             <RadioGroup<"on" | "off"> label={t("connections.writes.label")} value={writes ? "on" : "off"} onChange={(to) => { setAsk(to === "on") }} options={[{ id: "off", label: t("connections.writes.off") }, { id: "on", label: t("connections.writes.on") }]} />
           </div>
-          <p className="x-agt-note">{t("connections.writes.hint")}</p>
           {ask !== undefined && (
             <div className="x-box x-agt-ask">
               <ConfirmFoot
@@ -168,13 +167,13 @@ function Keys(p: AccessBlockProps) {
       {row.kind === "principal" && row.status === "active" && row.may.reissue && <NameForm {...p} />}
       {live.length === 0 && ended.length === 0 && <p className="x-agt-note">{s("key.none")}</p>}
       {live.map((key) => (
-        <section key={key.id} aria-label={key.name}>
-          <div className="x-sec"><h3 className="x-lab x-agt-plain">{key.name}</h3></div>
-          <KeyFacts apiKey={key} read={p.read} />
+        <section key={key.id} aria-label={plainKeyName(key.name)}>
+          {live.length > 1 && <div className="x-sec"><h3 className="x-lab x-agt-plain">{plainKeyName(key.name)}</h3></div>}
+          <KeyFacts apiKey={key} read={p.read} issuers={p.issuers} only={row.kind === "key"} />
           {doing?.keyId === key.id && (doing.what === "rotate" || key.revealable === true) ? (
             <div className="x-box x-agt-ask">
               <ConfirmFoot
-                text={doing.what === "show" ? { title: s("show.title", { name: key.name }), body: s("show.body"), confirm: t("verb.showKey") } : { title: s("rotate.title"), body: s("rotate.body", { name: key.name }), confirm: t("verb.rotateKey") }}
+                text={doing.what === "show" ? { title: s("show.title", { name: plainKeyName(key.name) }), confirm: t("verb.showKey") } : { title: s("rotate.title"), confirm: t("verb.rotateKey") }}
                 danger={doing.what === "rotate"} onConfirm={() => go(doing)} onCancel={answered}
               />
             </div>
@@ -196,7 +195,7 @@ function Keys(p: AccessBlockProps) {
           <ul className="x-agt-lines">
             {ended.map((key) => (
               <li className="x-line" key={key.id}>
-                <span className="x-line-main">{key.name} <span className="x-mono x-muted">{key.prefix}</span></span>
+                <span className="x-line-main">{plainKeyName(key.name)} <span className="x-mono x-muted">{key.prefix}</span></span>
                 <span className="x-line-side">{t(key.revoked_at === undefined ? "keys.expired" : "keys.revoked")} {formatDate(key.revoked_at ?? key.expires_at ?? key.created_at, language)}</span>
               </li>
             ))}
@@ -207,15 +206,18 @@ function Keys(p: AccessBlockProps) {
   )
 }
 
-function KeyFacts({ apiKey: key, read }: { readonly apiKey: AccessKey; readonly read: AccessBlockProps["read"] }) {
+/** `only`: the row is this one key, so its dates stand in the strip of the panel. An agent's strip has the agent's dates. */
+function KeyFacts({ apiKey: key, read, issuers, only }: { readonly apiKey: AccessKey; readonly only: boolean } & Pick<AccessBlockProps, "read" | "issuers">) {
   const { t, language } = useI18n()
   const s = useStrings(AGENTS_STRINGS)
+  const issuer = key.issued_by_key_id === undefined ? undefined : plainKeyName(issuers?.get(key.issued_by_key_id) ?? read.read?.keys.find((item) => item.id === key.issued_by_key_id)?.name)
   const names = new Map(read.spaces.map((space) => [space.id, space.name]))
   return (
     <Facts rows={[
       [s("key.prefix"), <span className="x-mono" key="prefix">{key.prefix}</span>],
-      [s("key.created"), formatDate(key.created_at, language)],
-      [s("key.seen"), key.last_used_at === undefined ? t("agentKeys.notUsed") : ageText(key.last_used_at, language)],
+      only ? undefined : [s("key.created"), formatDate(key.created_at, language)],
+      issuer === undefined ? undefined : [t("keys.issuedBy"), issuer],
+      only ? undefined : [s("key.seen"), key.last_used_at === undefined ? t("agentKeys.notUsed") : ageText(key.last_used_at, language)],
       // Text: the API has no call that changes the end of a key.
       [t("keys.expiresOn"), key.expires_at === undefined ? s("never") : formatDate(key.expires_at, language)],
       [t("keys.capabilities"), capabilityNames(key.capabilities, language, t)],
@@ -251,10 +253,9 @@ function NameForm({ api, row, read, onChanged }: AccessBlockProps) {
     <form className="x-agt-form" onSubmit={(event) => { void submit(event) }}>
       <label htmlFor={id}>{s("sec.name")}</label>
       <div className="x-agt-inline">
-        <input id={id} value={name} autoComplete="off" aria-describedby={`${id}-h`} onChange={(event) => { setName(event.target.value) }} />
+        <input id={id} value={name} autoComplete="off" onChange={(event) => { setName(event.target.value) }} />
         <button type="submit" className="x-button" data-size="small" disabled={busy || wanted === given}>{s("name.save")}</button>
       </div>
-      <p id={`${id}-h`} className="x-agt-note">{s("name.hint")}</p>
       {error !== "" && <p className="x-agt-bad" role="alert">{error}</p>}
     </form>
   )

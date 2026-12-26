@@ -245,7 +245,7 @@ export const CORE_TABLES = {
   }),
   artifacts: t("derived", TENANT, ["contentFingerprint", "objectRef"], derived("entries"), {
     versionSwitch: keep("artifacts are per version and stay for lineage"),
-    versionPrune: keep("lineage keeps them"),
+    versionPrune: keep("retention removes those of a replaced version later"),
     trash: keep("lineage keeps them until purge"),
     restore: keep("kept"),
     purge: scrub(["content_hash", "object_key"], "entry.purgeRelational"),
@@ -253,12 +253,12 @@ export const CORE_TABLES = {
     spaceMove: KEYED_BY_ENTRY,
     spaceDelete: VIA_SPACE_PURGE,
     tenantDelete: ORDERED,
-    retention: NO_AGE,
+    retention: del("retention.processingRecords"),
   }),
   artifact_derivations: t("derived", parent("processing_runs", "run_id"), ["contentFingerprint"], unscoped("挂在 artifacts 下面"), {
     ...entryFree("append-only lineage keyed by processing runs"),
     purge: keep("append-only lineage (trigger); a purge records invalidations instead"),
-    forget: NO_FACT, spaceDelete: keep("append-only lineage"), tenantDelete: JOINED, retention: NO_AGE,
+    forget: NO_FACT, spaceDelete: keep("append-only lineage"), tenantDelete: JOINED, retention: del("retention.processingRecords"),
   }),
   artifact_invalidations: t("derived", parent("artifacts", "artifact_id"), ["identity"], unscoped("挂在 artifacts 下面"), {
     ...entryFree("written by a purge, keyed by artifacts"),
@@ -274,7 +274,7 @@ export const CORE_TABLES = {
     ...entryFree("a run ledger; it names an entry but holds only ids and stage names"),
     trash: scrub(["status", "error_code"], "entry.cleanup"),
     purge: keep("ids and stage names only; lineage keeps the run"),
-    forget: NO_FACT, spaceDelete: keep("ids only"), tenantDelete: ORDERED, retention: NO_AGE,
+    forget: NO_FACT, spaceDelete: keep("ids only"), tenantDelete: ORDERED, retention: del("retention.processingRecords"),
   }),
   processing_cache: t("derived", TENANT, ["modelText", "contentFingerprint"], baseline("加工缓存"), {
     ...entryFree("keyed by content fingerprints"),
@@ -306,7 +306,7 @@ export const CORE_TABLES = {
     forget: NO_FACT, spaceDelete: VIA_SPACE_PURGE, tenantDelete: JOINED, retention: NO_AGE,
   }),
   jobs: t("queue", TENANT, ["identity"], content(IN_FLIGHT), {
-    versionSwitch: keep("the next stages are enqueued; finished jobs stay"),
+    versionSwitch: keep("the next stages are enqueued; finished jobs stay until retention"),
     versionPrune: keep("job rows are not search data"),
     trash: suspend("entry.trash"),
     restore: keep("restore enqueues new jobs"),
@@ -315,11 +315,11 @@ export const CORE_TABLES = {
     spaceMove: keep("the move enqueues new jobs"),
     spaceDelete: VIA_SPACE_PURGE,
     tenantDelete: ORDERED,
-    retention: keep("rows stay: foreign keys and dozens of readers; only job_runs age out"),
+    retention: del("retention.jobs"),
   }),
   job_runs: t("ledger", parent("jobs", "job_id"), ["identity"], unscoped("任务的运行流水"), {
     ...entryFree("keyed by jobs"),
-    forget: NO_FACT, spaceDelete: keep("run history"), tenantDelete: JOINED, retention: del("retention.jobRuns"),
+    forget: NO_FACT, spaceDelete: keep("run history"), tenantDelete: JOINED, retention: del("retention.jobRuns", "retention.jobs"),
   }),
   meta: t("derived", global("keys carry an entry id or a tenant marker; see `derivatives.ts`"), ["modelText", "contentFingerprint"], unscoped("全库一份"), {
     versionSwitch: keep("each derivative under `meta` declares its own events (`derivatives.ts`)"),
@@ -451,8 +451,10 @@ export const CORE_TABLES = {
     purge: del("entry.purgeBranches"),
     forget: NO_FACT, spaceDelete: cascade("branch_objects_branch_fkey"), tenantDelete: SWEEP, retention: cascade("branch_objects_branch_fkey"),
   }),
-  branch_released_blobs: t("queue", TENANT, ["objectRef"], baseline("等着回收的对象"),
-    accountEvents(SWEEP, del("retention.branches"), keep("released bytes are reclaimed by retention"))),
+  branch_released_blobs: t("queue", TENANT, ["objectRef"], baseline("等着回收的对象"), {
+    ...accountEvents(SWEEP, del("retention.branches"), keep("released bytes are reclaimed by retention")),
+    purge: del("entry.releaseObjects"),
+  }),
   space_snapshots: t("content", TENANT, ["identity"], content(), accountEvents(SWEEP, NO_AGE, del("space.deleteV2"))),
   space_snapshot_files: t("derived", TENANT, ["identity"], derived("space_snapshots"), {
     ...entryFree("a snapshot's file list"),

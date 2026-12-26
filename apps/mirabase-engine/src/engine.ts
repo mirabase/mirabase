@@ -382,6 +382,36 @@ export function withEngineTenant(engine: Engine, tenant: string): Engine {
   }
 }
 
+/**
+ * The part of the engine that reconciling the search projection uses: the database and the two write ports. The engine
+ * is one; `createProjectionScope` makes one for an operator command, without models, files or their settings.
+ */
+export type ProjectionScope = Pick<Engine, "db" | "tenant" | "searchIndex" | "entryCentroidIndex">
+
+export function createProjectionScope(env: EnvMap, db: Db, tenant: string): ProjectionScope {
+  const store = resolveSearchProjectionStore(env)
+  const qdrant = store === "qdrant" ? createQdrantRuntime(env) : undefined
+  const searchIndex = createProjectionStore(store, db, qdrant)
+  const entryCentroidIndex = createEntryCentroidIndex(store, db, qdrant)
+  return {
+    db, tenant,
+    ...(searchIndex === undefined ? {} : { searchIndex }),
+    ...(entryCentroidIndex === undefined ? {} : { entryCentroidIndex }),
+  }
+}
+
+/** `withEngineTenant` for a projection scope: the same tenant binding for `db` and both ports. */
+export function withProjectionTenant(scope: ProjectionScope, tenant: string): ProjectionScope {
+  const db = bindDbToScope(scope.db, { kind: "tenant", tenant: assertSafeTenant(tenant) }, { narrowsAllTenants: true })
+  const searchIndex = scope.searchIndex?.withDb?.(db) ?? scope.searchIndex
+  const entryCentroidIndex = scope.entryCentroidIndex?.withDb?.(db) ?? scope.entryCentroidIndex
+  return {
+    db, tenant,
+    ...(searchIndex === undefined ? {} : { searchIndex }),
+    ...(entryCentroidIndex === undefined ? {} : { entryCentroidIndex }),
+  }
+}
+
 type EnvMap = Record<string, string | undefined>
 
 // The Engine is passed to the worker pool, every job and every route, so its env is readable everywhere. It holds no
@@ -455,6 +485,8 @@ const CONFIG_KEYS = [
   "MIRABASE_DEVELOPER_TRACE_QUERY_RETENTION_DAYS",
   // Job run history and retrieval traces (`lifecycle/history-retention.ts`, 90 days by default).
   "MIRABASE_HISTORY_RETENTION_DAYS",
+  // Processing records of replaced versions (`lifecycle/processing-record-retention.ts`): 30 days by default, 0 or off keeps them.
+  "MIRABASE_PROCESSING_RETENTION_DAYS",
   // Storage usage reconciliation (`lifecycle/storage-usage.ts`): off, report (default) or repair.
   "MIRABASE_STORAGE_RECONCILE",
   "MIRABASE_DEVELOPER_FORGOTTEN_RETENTION_DAYS",

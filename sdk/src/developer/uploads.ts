@@ -145,7 +145,12 @@ export async function uploadLargeFile(
                 step,
               );
               const url = fresh.data[0]?.url;
-              if (url === undefined) throw error;
+              if (url === undefined) {
+                // The part had arrived, and only the answer to it was lost.
+                const stored = fresh.received?.find((part) => part.part_number === target.part_number);
+                if (stored === undefined) throw error;
+                return stored.etag;
+              }
               const freshHeaders = fresh.required_headers !== undefined ? { ...fresh.required_headers } : headers;
               return context.http.putPart(url, body, freshHeaders, step);
             }),

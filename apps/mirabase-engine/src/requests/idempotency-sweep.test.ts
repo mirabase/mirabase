@@ -155,3 +155,19 @@ test("configuration is required and bounded for a cloud worker", () => {
   expect(resolveIdempotencySweepConfig({ [IDEMPOTENCY_SWEEP_BATCH_SIZE_ENV]: "500" }))
     .toEqual({ batchSize: 500 })
 })
+
+test("a closed tenant's expired rows do not hold back the rest of the batch", async () => {
+  const db = await openDb()
+  try {
+    // Oldest first, so the closed tenant's row is in every batch.
+    await insertReceipt(db, "closed-a")
+    await db.query("UPDATE cloud_idempotency_ledger SET tenant = 'tenant-closed', expires_at = expires_at - interval '30 minutes'")
+    await insertReceipt(db, "open-a")
+    await db.query("INSERT INTO tenant_lifecycle_state (tenant, state) VALUES ('tenant-closed', 'deleting') ON CONFLICT (tenant) DO UPDATE SET state = 'deleting'")
+    expect(await sweepExpiredIdempotencyForWorker(db, { limit: 10 })).toEqual({ deleted: 1, stopped: false })
+    const left = await db.query<{ readonly idempotency_key: string }>("SELECT idempotency_key FROM cloud_idempotency_ledger")
+    expect(left.rows).toEqual([{ idempotency_key: "closed-a" }])
+  } finally {
+    await db.close()
+  }
+})

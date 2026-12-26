@@ -81,8 +81,6 @@ export type Edition = {
    * where Mirabase Cloud has Team (accounts).
    */
   readonly navLabels?: Partial<Record<RoutePath, MessageKey>>
-  /** Purpose lines this edition words differently (the local Members), see `routes.ts`. */
-  readonly purposes?: Partial<Record<RoutePath, MessageKey>>
   /**
    * What a page this session may not open says, when the reason is not a team role: the local edition's pages need an
    * administrator key. Unset: "available to team Owners and Admins".

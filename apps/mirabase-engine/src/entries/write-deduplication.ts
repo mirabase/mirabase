@@ -12,6 +12,7 @@ import type { WriteActor } from "../authority/write-authority.js"
 import type { PreparedVersion, CaptureInput } from "./entry-version.js"
 import type { VersionWriteMetadata } from "./entry-create.js"
 import { agentMemoryVisibilitySql } from "./agent-memory-policy.js"
+import { isEarlierVersion } from "./revision-evidence.js"
 import { SUPERSEDE_SIM_NO_IDENTITY, SUPERSEDE_NO_IDENTITY_MIN_CHARS } from "../ingest/stage-relate.js"
 import { classifyFilePayload, parseOfficeFileIsolated } from "../adapters/parsers.js"
 import { isolatedEbookFile, isolatedEmailFile, isolatedTextFile } from "../adapters/extraction.js"
@@ -117,6 +118,12 @@ export async function findWriteDuplicate(tx: Transaction, engine: Engine, input:
       const same = await tx.query<{ same: boolean }>("SELECT mirabase_canonical_source($1) = mirabase_canonical_source($2) AS same", [row.canonical_url, source.canonical_url])
       if (same.rows[0]?.same !== true) continue
     }
+    // Similar vectors only propose the pair: replacing the September report with the October one would bury it.
+    const known = (await tx.query<{ title: string | null; content: string }>(
+      "SELECT title, content FROM documents WHERE version_id = $1 LIMIT 1", [row.version_id])).rows[0]
+    const title = known?.title ?? ""
+    // A write without a title has no name that could speak against it; the texts decide.
+    if (known === undefined || !isEarlierVersion({ title, content: known.content }, { title: meta?.title ?? title, content: text })) continue
     return { row, reason: "near_duplicate", identical: false }
   }
   return undefined

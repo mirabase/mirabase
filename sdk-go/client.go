@@ -60,7 +60,8 @@ func WithBaseURL(u string) Option { return func(c *clientConfig) { c.baseURL = &
 // URL's origin; the client's own Timeout still applies on top of the per-attempt timeout.
 func WithHTTPClient(hc *http.Client) Option { return func(c *clientConfig) { c.httpClient = hc } }
 
-// WithTimeout sets the per-attempt timeout. Default 60 seconds. A streamed answer's clock stops at the headers.
+// WithTimeout sets the per-attempt timeout. Default 60 seconds, and longer for a request that sends over 3.75 MB of a
+// file: its size at 0.5 Mbit/s. A streamed answer's clock stops at the headers.
 func WithTimeout(d time.Duration) Option { return func(c *clientConfig) { c.timeout = d } }
 
 // WithMaxRetries sets how many times a failed call is retried. Default 3; 0 turns retries off. Only calls that
@@ -106,8 +107,12 @@ type Client struct {
 	Conversations *ConversationsService
 	// Memories reads and governs memories.
 	Memories *MemoriesService
-	// Keys reads API keys.
+	// Keys reads and narrows API keys.
 	Keys *KeysService
+	// ManagementKeys creates, lists and revokes management keys.
+	ManagementKeys *ManagementKeysService
+	// Principals removes Agents.
+	Principals *PrincipalsService
 	// Jobs reads processing and tree jobs and waits for them.
 	Jobs *JobsService
 	// Billing reads the prepaid-token balance and ledger.
@@ -172,7 +177,7 @@ func NewClient(opts ...Option) (*Client, error) {
 		implicitDefault: implicitDefault,
 	}
 	if cfg.timeout > 0 {
-		t.timeout = cfg.timeout
+		t.timeout, t.timeoutSet = cfg.timeout, true
 	}
 	if cfg.maxRetries != nil && *cfg.maxRetries >= 0 {
 		t.maxRetries = *cfg.maxRetries
@@ -206,6 +211,8 @@ func newClient(t *transport, pinned string, def *defaultSpace) *Client {
 	c.Conversations = &ConversationsService{c: c}
 	c.Memories = &MemoriesService{c: c}
 	c.Keys = &KeysService{c: c}
+	c.ManagementKeys = &ManagementKeysService{c: c}
+	c.Principals = &PrincipalsService{c: c}
 	c.Jobs = &JobsService{c: c}
 	c.Billing = &BillingService{c: c}
 	c.Usage = &UsageService{c: c}

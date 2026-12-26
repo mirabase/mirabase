@@ -7,7 +7,7 @@
  *
  * Commands run in the caller's transaction and check no permission. Most write their own audit rows; the few that
  * leave it to the caller (`insertKey`, `insertPrincipal`, `swapPrincipalRole`, `setPrincipalCapabilities`,
- * `setKeyScope`, `revokeKeysQuietly`, `revokeKeyRow`, `ensureDefaultSpace`, `markOwnedSpaces`) are listed in
+ * `setKeyScope`, `narrowKey`, `revokeKeysQuietly`, `revokeKeyRow`, `ensureDefaultSpace`, `markOwnedSpaces`) are listed in
  * `README.md`. Lock order: tenant lifecycle row → (caller's own locks) → principal rows → key rows → Space rows → the
  * rest.
  */
@@ -31,6 +31,7 @@ export {
   API_KEY_VIEW_COLUMNS,
   insertKey,
   keyRotationRebindsWork,
+  narrowKey,
   rebindWorkToKey,
   reissueKey,
   revokeKey,

@@ -59,18 +59,18 @@ test("an earlier version is read by its id, and the picker names it", async () =
   await until("the old text", () => /Old words\./u.test(text(host)))
   assert.ok(requests.some((request) => request.includes("version=ver_2")))
   const picker = host.querySelector(".x-f-versions button") as unknown as HTMLElement
-  assert.match(text(picker), /^v2 · /u)
+  assert.match(text(picker), /^v2, /u)
   // Choosing the current version clears the parameter instead of naming it.
   await click(picker)
   await until("the menu", () => document.querySelector('[role="menu"]') !== null)
-  assert.deepEqual([...document.querySelectorAll('[role="menuitem"]')].map((item) => text(item as unknown as HTMLElement).replace(/ · .*$/u, "")), ["v3", "v2", "v1"])
+  assert.deepEqual([...document.querySelectorAll('[role="menuitem"]')].map((item) => text(item as unknown as HTMLElement).replace(/, .*$/u, "")), ["v3", "v2", "v1"])
   await click(document.querySelector('[role="menuitem"]') as unknown as Element)
   assert.deepEqual(picked, [undefined])
 })
 
 test("Changes shows what the version before became, line by line; the first version has nothing to compare", async () => {
   const { api, requests } = kit.engine({ routes: {
-    "GET /v2/entries/ent_a/diff": () => json({ identical: false, unified_diff: "--- a\n+++ b\n@@ -1,2 +1,2 @@\n Pricing\n-Pro costs 24 USD.\n+Pro costs 29 USD.\n" }),
+    "GET /v2/entries/ent_a/diff": () => json({ identical: false, unified_diff: "--- a\n+++ b\n@@ -1,2 +1,2 @@\n Pricing\n-Pro costs 24 USD.\n+Pro costs 29 USD.\n@@ -9,1 +9,0 @@\n--- draft\n" }),
     "GET /v2/entries/ent_a/content": raw("x\n", "text/markdown"),
   } })
   const asked: boolean[] = []
@@ -79,6 +79,9 @@ test("Changes shows what the version before became, line by line; the first vers
   assert.ok(requests.some((request) => request.includes("/diff?from=ver_2&to=ver_3")), requests.join("\n"))
   assert.equal(text(host.querySelector('[data-line="removed"]') as unknown as HTMLElement), "-Pro costs 24 USD.")
   assert.equal(text(host.querySelector('[data-line="added"]') as unknown as HTMLElement), "+Pro costs 29 USD.")
+  // What a patch needs is left out: the file header and the line numbers. A removed line that looks like a header stays.
+  assert.deepEqual([...host.querySelectorAll(".x-f-diff > span")].map((line) => `${line.getAttribute("data-line") ?? ""}:${(line.textContent ?? "").trim()}`),
+    [":Pricing", "removed:-Pro costs 24 USD.", "added:+Pro costs 29 USD.", "hunk:…", "removed:--- draft"])
   assert.equal(control("Changes v2 → v3", host).getAttribute("aria-pressed"), "true")
   await click(control("Text", host))
   assert.deepEqual(asked, [false])

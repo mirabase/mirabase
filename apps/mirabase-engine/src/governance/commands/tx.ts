@@ -57,8 +57,10 @@ export type AuditedResource = "developer_account" | "api_key" | "principal" | "s
 /** One governance audit row in the command's transaction (it rolls back with it). */
 export async function auditGovernance(
   g: GovernanceTx, action: GovernanceAction, resourceKind: AuditedResource, resourceId: string, spaceId?: string,
+  /** Before and after of the change (`AccessEvent.detail`); never a token or content. */
+  detail?: Readonly<Record<string, unknown>>,
 ): Promise<void> {
-  await recordGovernanceEvent(g.tx, g.engine, g.actor, { action, resourceKind, resourceId, ...(spaceId === undefined ? {} : { spaceId }) })
+  await recordGovernanceEvent(g.tx, g.engine, g.actor, { action, resourceKind, resourceId, ...(spaceId === undefined ? {} : { spaceId }), ...(detail === undefined ? {} : { detail }) })
 }
 
 declare const lockedPrincipals: unique symbol

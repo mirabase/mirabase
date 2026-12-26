@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { managesTeam, type Api, type Session } from "../../api.ts"
-import { localeOf, useI18n, useStrings } from "../../i18n.ts"
+import { joinParts, localeOf, useI18n, useStrings } from "../../i18n.ts"
 import { formatLatency, statusTone } from "../../observe/logs-model.ts"
 import type { RequestLog } from "../../observe/types.ts"
 import { formatLogTime, formatTimestamp } from "../../time.ts"
@@ -89,7 +89,7 @@ function RequestLine({ log }: { readonly log: RequestLog }) {
         <time className="x-mono x-agt-time" dateTime={log.created_at} title={formatTimestamp(log.created_at, language)}>{formatLogTime(log.created_at, language)}</time>
         <span className="x-line-main">{operationText(log, language)}</span>
         <span className="x-line-side" data-bad={refused ? "true" : undefined}>
-          {refused ? `${tone === "client" ? `${s("req.refused")} · ` : ""}${log.error_code ?? String(log.status)}` : formatLatency(log.duration_ms, language)}
+          {refused ? joinParts([tone === "client" ? s("req.refused") : undefined, log.error_code ?? String(log.status)], language) : formatLatency(log.duration_ms, language)}
         </span>
       </a>
     </li>
@@ -133,7 +133,7 @@ export function LastRequests({ api, session, row }: { readonly api: Api; readonl
       {logs.state === "denied" ? <p className="x-agt-note">{s("req.member")}</p>
         : logs.state === "reading" ? <Pending lines={5} />
           : logs.state === "failed" ? <Failed logs={logs} />
-            : logs.rows.length === 0 ? <p className="x-agt-note">{s("req.none")}{logs.days !== undefined && <> {s("req.kept", { n: logs.days })}</>}</p>
+            : logs.rows.length === 0 ? <p className="x-agt-note">{s("req.none")}</p>
               : <ul className="x-agt-lines">{logs.rows.slice(0, 5).map((log) => <RequestLine key={log.id} log={log} />)}</ul>}
     </section>
   )
@@ -149,7 +149,6 @@ export function RequestsTab({ api, session, row, writes }: { readonly api: Api; 
   if (logs.state === "denied") return <p className="x-agt-note">{s("req.member")}</p>
   return (
     <>
-      {writes && <p className="x-agt-note x-agt-lead">{s("writes.note")}</p>}
       {logs.keysCut && <p className="x-agt-note x-agt-lead">{s("req.keys", { n: LOG_KEYS_MAX })}</p>}
       {logs.state === "reading" ? <Pending lines={8} />
         : logs.state === "failed" ? <Failed logs={logs} />

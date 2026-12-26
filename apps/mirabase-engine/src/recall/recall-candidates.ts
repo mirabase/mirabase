@@ -1,5 +1,6 @@
 import type { FactProjectionMatch } from "../contract.js"
 import type { Engine } from "../engine.js"
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 import { chunkPreviewSql, type PreviewLimit } from "./preview-limits.js"
 import { resolveCandidatesPerBranch } from "@mirabase/retrieval-policy"
 import type { CandidateFilter } from "./recall-scope.js"
@@ -377,7 +378,11 @@ export async function ftsCandidates(
   const lexicalOptions = contentTermsOnly ? { dropStopwords: true } : undefined
   const lexical = lexicalQuery(query, context, lexicalOptions)
   if (lexical.match === "") return []
-  const scope = withCandidateAuthority(compileCandidateFilter(filter, historicalContext(contextSelection)), authority)
+  const readable = withCandidateAuthority(compileCandidateFilter(filter, historicalContext(contextSelection)), authority)
+  // Text a failed edit replaced is dropped by the recheck. Left out here too, or a long file would take every candidate
+  // slot for as long as its edit is not processed. A read of the past or of a pinned version may still return it.
+  const scope = authority === undefined || historicalContext(contextSelection) || contextSelection?.strictAsOf !== undefined ? readable
+    : { ...readable, clauses: [...readable.clauses, `NOT ${replacedTextSql("en")}`] }
   const params = [...scope.params, lexical.match]
   const queryParam = `$${params.length}`
   params.push(lexical.terms)

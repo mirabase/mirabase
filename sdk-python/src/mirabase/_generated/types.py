@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen
-# spec sha256 6185307d1f5d8c88391ca5d793f99838a907ef6e2398fb5e340035243b920503
+# spec sha256 f9246f87235f0fbf016a9e4d20de6ffb0b9d89c68e532a09bd4b5facc2e4e913
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -98,6 +98,7 @@ class AnswerCitation(TypedDict):
     entry_id: Required[Id]
     version_id: Required[Id]
     space_id: NotRequired[Id]
+    space_name: NotRequired[str]
     path: NotRequired[Path]
     url: NotRequired[str]
     occurred_at: NotRequired[str]
@@ -117,6 +118,7 @@ class AnswerEvidence(TypedDict):
     entry_id: Required[Id]
     version_id: Required[Id]
     space_id: NotRequired[Id]
+    space_name: NotRequired[str]
     path: NotRequired[Path]
     url: NotRequired[str]
     occurred_at: NotRequired[str]
@@ -264,6 +266,7 @@ class AuditEvent(TypedDict):
     client: NotRequired[str]
     client_name: NotRequired[str]
     client_version: NotRequired[str]
+    detail: NotRequired[dict[str, Any]]
     created_at: Required[str]
 
 
@@ -624,6 +627,7 @@ class ContextItem(TypedDict):
     entry_id: Required[Id]
     version_id: Required[Id]
     space_id: NotRequired[Id]
+    space_name: NotRequired[str]
     title: Required[str]
     text: Required[str]
     citation_id: Required[str]
@@ -639,6 +643,7 @@ class ContextItem(TypedDict):
     freshness: NotRequired[Literal["pending_index"]]
     index_failed: NotRequired[Literal[True]]
     memory_kind: NotRequired[str]
+    author: NotRequired[str]
     change: NotRequired[ContextChange]
     memory: NotRequired[RoutedMemory]
     detail: Required[Literal["full", "pointer", "card"]]
@@ -832,6 +837,12 @@ class CreateImportRequest(TypedDict):
     source_entry_id: Required[Id]
     path: NotRequired[Path]
     on_conflict: NotRequired[ImportConflict]
+
+
+class CreateManagementKeyRequest(TypedDict):
+    name: Required[str]
+    expires_at: NotRequired[str]
+    agent_use: NotRequired[bool]
 
 
 class CreateMemoryRequest(TypedDict):
@@ -1371,6 +1382,7 @@ class ErrorBody(TypedDict):
     current_version_id: NotRequired[Id]
     job_id: NotRequired[Id]
     conflicts: NotRequired[list[MergeConflict]]
+    candidates: NotRequired[list[SpaceCandidate]]
     remediation: NotRequired[Remediation]
 
 
@@ -1698,10 +1710,11 @@ FileView: TypeAlias = Literal["raw", "meta", "text", "table", "recognized"]
 
 class FileWrite(TypedDict):
     """A committed, readable write. `knowledge.state` reports indexing progress: text up to 64 KiB is
-    `searchable` at once, everything else is `readable` until it is `indexed`. If processing a replaced
-    file's new version fails for good, the path falls back to the last version that worked and
-    `changes` reports it. The failed version stays listed in `versions`, with status `discarded`:
-    its bytes are readable with `version=` and `revert` brings it back.
+    `searchable` at once, everything else is `readable` until it is `indexed`. The path keeps the new
+    bytes whatever becomes of their processing. If it fails, `knowledge.state` is `failed` and search
+    returns neither the replaced text nor, except for its words in a small text file, the new one until
+    the version is processed: by an automatic retry when the service was the cause, or by
+    `POST /v2/entries/{entry_id}/reprocess`.
     """
     entry: Required[Entry]
     version_id: Required[Id]
@@ -1711,6 +1724,7 @@ class FileWrite(TypedDict):
     written_by: NotRequired[VersionWrittenBy | None]
     base_version_id: NotRequired[Id]
     stale_base: NotRequired[Literal[True]]
+    replaced: NotRequired[ReplacedVersion]
     status: NotRequired[WriteStatus]
 
 
@@ -1935,6 +1949,22 @@ class IssuedApiKey(TypedDict):
     token_usage: NotRequired[KeyTokenUsage]
     revealable: NotRequired[bool]
     reveal_unavailable: NotRequired[Literal["managed", "not_live", "not_configured", "opted_out", "not_sealed", "seal_key_retired"]]
+    token: NotRequired[str]
+
+
+class IssuedManagementKey(TypedDict):
+    """Returned on creation.
+    """
+    id: Required[Id]
+    name: Required[str]
+    prefix: Required[str]
+    agent_use: Required[bool]
+    expires_at: NotRequired[str]
+    revoked_at: NotRequired[str]
+    last_used_at: NotRequired[str]
+    created_by: Required[Id]
+    created_at: Required[str]
+    issued_keys: Required[int]
     token: NotRequired[str]
 
 
@@ -2505,6 +2535,28 @@ class LineageVersion(TypedDict):
     edit: NotRequired[VersionEdit]
 
 
+ManageMcpToolName: TypeAlias = Literal["mira.spaces.list", "mira.spaces.create", "mira.spaces.update", "mira.access.list", "mira.access.set", "mira.access.remove", "mira.people.list"]
+
+
+class ManagementKey(TypedDict):
+    """A key that administers Spaces and cannot read or write content.
+    """
+    id: Required[Id]
+    name: Required[str]
+    prefix: Required[str]
+    agent_use: Required[bool]
+    expires_at: NotRequired[str]
+    revoked_at: NotRequired[str]
+    last_used_at: NotRequired[str]
+    created_by: Required[Id]
+    created_at: Required[str]
+    issued_keys: Required[int]
+
+
+class ManagementKeyList(TypedDict):
+    data: Required[list[ManagementKey]]
+
+
 class McpHandshake(TypedDict):
     """`tools` lists what this key can call on this deployment.
     """
@@ -2522,7 +2574,7 @@ McpResponse: TypeAlias = Any
 
 
 class McpTool(TypedDict):
-    name: Required[McpToolName]
+    name: Required[McpToolName | ManageMcpToolName]
     description: Required[str]
     inputSchema: Required[dict[str, Any]]
 
@@ -2566,6 +2618,8 @@ class Memory(TypedDict):
     origin: NotRequired[Literal["document", "conversation", "direct"]]
     custom_type: NotRequired[str]
     attributes: NotRequired[dict[str, str | float | bool]]
+    author: NotRequired[str]
+    similar: NotRequired[list[SimilarMemory]]
 
 
 class MemoryChange(TypedDict):
@@ -2811,6 +2865,7 @@ class MemorySourceRef(TypedDict):
     space_id: NotRequired[Id]
     recorded_at: Required[str]
     valid_from: Required[str]
+    author: NotRequired[str]
 
 
 MemoryStatus: TypeAlias = Literal["candidate", "confirmed", "rejected", "superseded", "forgotten"]
@@ -2911,6 +2966,23 @@ class ModelRate(TypedDict):
     per_unit: NotRequired[dict[str, int]]
 
 
+class NarrowApiKeyRequest(TypedDict):
+    """At least one field. Capabilities, Spaces and expiry must be within what the key has now.
+    """
+    name: NotRequired[str]
+    grant_capabilities: NotRequired[list[Capability]]
+    allowed_space_ids: NotRequired[list[SpaceRef]]
+    expires_at: NotRequired[str]
+
+
+class OwnedSpace(TypedDict):
+    """A Space that a removed Agent still owns.
+    """
+    id: Required[Id]
+    name: Required[str]
+    is_default: Required[bool]
+
+
 class ParsedSummary(TypedDict):
     """A few counts that say what parsing produced. Which ones appear depends on the kind of content.
     """
@@ -2960,6 +3032,20 @@ class Principal(TypedDict):
     capabilities: Required[list[Capability]]
     display_name: Required[str | None]
     created_at: Required[str]
+    removed: Required[bool]
+
+
+class PrincipalDetail(TypedDict):
+    """One principal, with what a removed Agent left behind.
+    """
+    id: Required[Id]
+    kind: Required[PrincipalKind]
+    roles: Required[list[str]]
+    capabilities: Required[list[Capability]]
+    display_name: Required[str | None]
+    created_at: Required[str]
+    removed: Required[bool]
+    owned_spaces: NotRequired[list[OwnedSpace]]
 
 
 PrincipalKind: TypeAlias = Literal["human", "agent"]
@@ -2977,10 +3063,11 @@ class ProcessingFailure(TypedDict):
     and can be reprocessed once that step is enabled), `quota_exceeded` (the account's monthly model quota on the
     `free` plan cannot cover this step, for example transcribing a long recording, so it was not run: the file is stored;
     reprocess it next month or after the plan is upgraded), `embedding_unavailable` (the embedding service did not answer,
-    was over its limit or refused the deployment's request, so the content was read but not fully indexed: reprocess it
-    once the service works), `indexing_interrupted` (indexing stopped before it finished, because the worker stopped or
-    the search index or file store did not answer: reprocess it). After these two, text of up to 64 KiB that was already
-    `searchable` stays found by its words. A deployment that runs its own plugins can also return
+    was over its limit or refused the deployment's request, so the content was read but not fully indexed),
+    `indexing_interrupted` (indexing stopped before it finished, because the worker stopped or the database, the search
+    index or the file store did not answer), `processing_interrupted` (the same, before the content was read). These
+    three are tried again automatically, less and less often for some days; reprocess to start at once. After them, text
+    of up to 64 KiB that was already `searchable` stays found by its words. A deployment that runs its own plugins can also return
     `hook_failed` (a processing hook failed, so the content was not processed: the file is stored; reprocess it after
     the hook is fixed), `ingest_rejected` (the deployment's ingest policy rejected the content) and
     `parser_plugin_failed` (the parser plugin the deployment uses for this file type could not read the file). Other
@@ -3161,11 +3248,30 @@ class Remediation(TypedDict):
     doc_url: NotRequired[str]
 
 
+class RemovedPrincipal(TypedDict):
+    """What removing an Agent did.
+    """
+    id: Required[Id]
+    removed: Required[Literal[True]]
+    keys_revoked: Required[int]
+    memberships_removed: Required[int]
+    owned_spaces: Required[int]
+
+
 class ReplacedMemory(TypedDict):
     """The memory an `updated` memory took over from.
     """
     id: Required[str]
     text: Required[str]
+
+
+class ReplacedVersion(TypedDict):
+    """The version a write replaced, and who wrote it.
+    """
+    version_id: Required[Id]
+    principal_id: NotRequired[Id]
+    display_name: Required[str | None]
+    written_at: Required[str]
 
 
 class ReplacingMemory(TypedDict):
@@ -3324,6 +3430,20 @@ class ReviewMemoryRequest(TypedDict):
     decision: Required[Literal["confirm", "reject"]]
 
 
+class RevokedManagementKey(TypedDict):
+    id: Required[Id]
+    name: Required[str]
+    prefix: Required[str]
+    agent_use: Required[bool]
+    expires_at: NotRequired[str]
+    revoked_at: NotRequired[str]
+    last_used_at: NotRequired[str]
+    created_by: Required[Id]
+    created_at: Required[str]
+    issued_keys: Required[int]
+    revoked_issued_keys: Required[int]
+
+
 class RollbackRequest(TypedDict):
     checkpoint_id: Required[Id]
 
@@ -3360,6 +3480,7 @@ class SearchHit(TypedDict):
     entry_id: Required[Id]
     version_id: Required[Id]
     space_id: NotRequired[Id]
+    space_name: NotRequired[str]
     title: Required[str]
     text: Required[str]
     score: Required[float]
@@ -3369,6 +3490,7 @@ class SearchHit(TypedDict):
     url: NotRequired[str]
     occurred_at: NotRequired[str]
     modified_at: NotRequired[str]
+    author: NotRequired[str]
     stated_date: NotRequired[str]
     stated_date_from: NotRequired[Literal["text", "heading", "document"]]
     freshness: NotRequired[Literal["pending_index"]]
@@ -3377,7 +3499,7 @@ class SearchHit(TypedDict):
     explain: NotRequired[HitExplain]
 
 
-SearchHitField: TypeAlias = Literal["space_id", "path", "url", "occurred_at", "modified_at", "stated_date", "stated_date_from", "freshness", "index_failed", "memory"]
+SearchHitField: TypeAlias = Literal["space_id", "space_name", "path", "url", "occurred_at", "modified_at", "stated_date", "stated_date_from", "freshness", "index_failed", "memory"]
 
 
 class SearchMemory(TypedDict):
@@ -3392,6 +3514,7 @@ class SearchMemory(TypedDict):
     url: NotRequired[str]
     occurred_at: NotRequired[str]
     modified_at: NotRequired[str]
+    author: NotRequired[str]
     valid_from: NotRequired[str]
     valid_to: NotRequired[str]
     replaced_by: NotRequired[ReplacingMemory]
@@ -3435,6 +3558,15 @@ class SetSpaceMemberRequest(TypedDict):
     write_mode: NotRequired[WriteMode]
     write_root: NotRequired[str | None]
     read_root: NotRequired[str | None]
+
+
+class SimilarMemory(TypedDict):
+    """A team memory close to one that was just written.
+    """
+    id: Required[Id]
+    text: Required[str]
+    author: NotRequired[str]
+    created_at: Required[str]
 
 
 class Snapshot(TypedDict):
@@ -3484,13 +3616,16 @@ class Space(TypedDict):
     description: NotRequired[str]
     external_id: NotRequired[str]
     is_default: Required[bool]
-    access_role: Required[SpaceRole]
+    access_role: Required[SpaceAccessRole]
     read_root: NotRequired[Path]
     write_root: NotRequired[Path]
     extraction: NotRequired[ExtractionSettings]
     require_if_match_for_agents: Required[bool]
     created_at: Required[str]
     updated_at: Required[str]
+
+
+SpaceAccessRole: TypeAlias = Literal["owner", "editor", "viewer", "manager"]
 
 
 class SpaceActivity(TypedDict):
@@ -3500,6 +3635,13 @@ class SpaceActivity(TypedDict):
     truncated: Required[bool]
     conflicts: NotRequired[int]
     data: Required[list[ActivityActor]]
+
+
+class SpaceCandidate(TypedDict):
+    """A Space to pass instead of `default`.
+    """
+    id: Required[Id]
+    name: Required[str]
 
 
 class SpaceDeletion(TypedDict):
@@ -3573,6 +3715,14 @@ SpaceRef: TypeAlias = str
 
 
 SpaceRole: TypeAlias = Literal["owner", "editor", "viewer"]
+
+
+class SpaceTransfer(TypedDict):
+    """The receipt of a transfer.
+    """
+    space_id: Required[Id]
+    owner_id: Required[Id]
+    previous_owner_id: NotRequired[Id]
 
 
 class SpaceUsageFigure(TypedDict):
@@ -3754,6 +3904,10 @@ class TraceSummary(TypedDict):
 class TraceVerify(TypedDict):
     command: Required[str]
     exit_code: Required[int]
+
+
+class TransferSpaceRequest(TypedDict):
+    actor_id: Required[Id]
 
 
 class TreeAsOf(TypedDict):
@@ -4195,6 +4349,8 @@ class WhoamiKey(TypedDict):
     allowed_space_ids: NotRequired[list[Id]]
     metadata_scope: NotRequired[MetadataScope]
     expires_at: NotRequired[str]
+    management: NotRequired[Literal[True]]
+    agent_use: NotRequired[bool]
 
 
 class WriteEnrichments(TypedDict):

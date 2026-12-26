@@ -13,6 +13,7 @@ import type { RoutedItem } from "./assemble.js"
 import { ENTITY_CARD, type EntityCardLine } from "./entity-card-item.js"
 import { contextEntityMetrics } from "./metrics.js"
 import { questionKind, wantedPredicates, type QuestionKind } from "./question-kind.js"
+import { replacedTextSql } from "../../db/replaced-text-sql.js"
 
 /**
  * The entity route of the Context Compiler (ontology design P0b, section 11). When the planner names
@@ -393,7 +394,7 @@ export async function entityCardSourcesHeld(
     const rows = await tx.query<{ readonly id: string; readonly current_version_id: string | null }>(
       `SELECT e.id, e.current_version_id FROM entries e
         WHERE e.tenant = $1 AND e.id = ANY($2::text[]) AND e.deleted = FALSE AND e.deletion_mode IS DISTINCT FROM 'purge'
-          AND e.memory_exclude = FALSE AND e.superseded_by IS NULL AND ${readable}`,
+          AND e.memory_exclude = FALSE AND e.superseded_by IS NULL AND NOT ${replacedTextSql("e")} AND ${readable}`,
       params,
     )
     return new Map(rows.rows.map((row) => [row.id, row.current_version_id]))

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { bindDbToScope } from "@mirabase/database"
 import { afterEach, beforeEach, expect, test } from "vitest"
 
 import { createHashEmbedder } from "../adapters/embedding.js"
@@ -10,7 +11,7 @@ import type { ParserAdapters } from "@mirabase/document-parsing"
 import { createNoopReranker } from "../adapters/rerank.js"
 import type { Db } from "../db/db.js"
 import type { Engine } from "../engine.js"
-import { createEngine } from "../engine.js"
+import { createEngine, withEngineTenant } from "../engine.js"
 import { createEntry } from "../entries/entries.js"
 import { processUntilIdle, reembedStaleEmbeddings } from "../ingest.js"
 import { KNOWLEDGE_APPEND_AUTHORIZATION } from "../authority/tier-policy.js"
@@ -111,7 +112,7 @@ test("does not touch the centroid table when nothing is stale", async () => {
   // by deleted entries is a statement of its own, on `memory_cue_embeddings`.)
   expect(reembedded).toBe(0)
   expect(statements.filter((sql) => sql.includes("UPDATE doc_embeddings"))).toEqual([])
-  expect(statements.filter((sql) => sql.includes("EXISTS") && !sql.includes("memory_cue_embeddings"))).toHaveLength(1)
+  expect(statements.filter((sql) => sql.includes("SELECT EXISTS"))).toHaveLength(1)
   expect(await rowsMissingVecF32("embeddings")).toBe(0)
   expect(await rowsMissingVecF32("doc_embeddings")).toBe(0)
 })
@@ -173,4 +174,63 @@ test("centroids are recomputed only for affected versions", async () => {
   expect(centroidsAfter.rows.map((row) => row.model)).toEqual([engine.embedder.model, engine.embedder.model])
   expect(centroidsAfter.rows.map((row) => row.vec)).toEqual(centroidsBefore.rows.map((row) => row.vec))
   expect(await rowsMissingVecF32("doc_embeddings")).toBe(0)
+})
+
+/** One entry per tenant, all of them with chunks and centroids of the old model. */
+async function staleTenants(texts: Readonly<Record<string, string>>): Promise<void> {
+  for (const [tenant, content] of Object.entries(texts)) {
+    await createEntry(
+      withEngineTenant(engine, tenant),
+      { input: { kind: "content", content }, source: { source_type: "note" } },
+      KNOWLEDGE_APPEND_AUTHORIZATION,
+    )
+  }
+  await processUntilIdle(engine)
+  await admin().query("UPDATE embeddings SET model = $1", [STALE_MODEL])
+  await admin().query("UPDATE doc_embeddings SET model = $1", [STALE_MODEL])
+}
+
+const admin = (): Db => bindDbToScope(engine.db, { kind: "all", reason: "test-fixture" })
+
+/** The tenants that still have a chunk or a centroid of the old model. */
+async function tenantsLeft(): Promise<readonly string[]> {
+  const rows = await admin().query<{ readonly tenant: string }>(
+    `SELECT en.tenant FROM embeddings e JOIN chunks c ON c.id = e.chunk_id JOIN entries en ON en.id = c.entry_id WHERE e.model = $1
+      UNION SELECT en.tenant FROM doc_embeddings de JOIN entries en ON en.id = de.entry_id WHERE de.model = $1 ORDER BY 1`, [STALE_MODEL])
+  return rows.rows.map((row) => row.tenant)
+}
+
+test("a tenant the embedder refuses keeps its old vectors and centroid, and the others are finished", async () => {
+  await staleTenants({ tenant_a: "拒绝：这一条服务商不收", tenant_b: "正常的一条", tenant_c: "另一条正常的" })
+  const embed = engine.embedder.embed.bind(engine.embedder)
+  const refusing: Engine = {
+    ...engine,
+    embedder: { ...engine.embedder, embed: (texts, kind) => texts.some((text) => text.includes("拒绝")) ? Promise.reject(new Error("content refused")) : embed(texts, kind) },
+  }
+  expect(await reembedStaleEmbeddings(refusing, 1)).toBe(2)
+  // Both kinds of row are left: a centroid of the new model over old chunk vectors would never be found again.
+  expect(await tenantsLeft()).toEqual(["tenant_a"])
+
+  expect(await reembedStaleEmbeddings(engine, 1)).toBe(1)
+  expect(await tenantsLeft()).toEqual([])
+})
+
+test("an embedder that does not answer ends the run instead of being asked for every tenant", async () => {
+  await staleTenants({ tenant_a: "第一条", tenant_b: "第二条", tenant_c: "第三条" })
+  let calls = 0
+  const down: Engine = {
+    ...engine,
+    embedder: { ...engine.embedder, embed: () => { calls += 1; return Promise.reject(new Error("embedder is down")) } },
+  }
+  await expect(reembedStaleEmbeddings(down)).rejects.toThrow("embedder is down")
+  // The first tenant's texts and one probe.
+  expect(calls).toBe(2)
+  expect(await tenantsLeft()).toEqual(["tenant_a", "tenant_b", "tenant_c"])
+})
+
+test("a closed tenant is left out of re-embedding", async () => {
+  await staleTenants({ tenant_a: "已关闭团队的一条", tenant_b: "正常的一条" })
+  await admin().query("INSERT INTO tenant_lifecycle_state (tenant, state) VALUES ('tenant_a', 'deleting') ON CONFLICT (tenant) DO UPDATE SET state = 'deleting'")
+  expect(await reembedStaleEmbeddings(engine)).toBe(1)
+  expect(await tenantsLeft()).toEqual(["tenant_a"])
 })

@@ -60,6 +60,37 @@ test("no default Space and more than one visible: 404 pointing at space_id, with
   expect(await errorOf(response)).toMatchObject({ code: "not_found", field: "space_id", remediation: { action: "check_identifier" } })
 })
 
+test("that 404 lists the Spaces the caller can write in, and only those; a named Space that is missing lists none", async () => {
+  await fixture.admin.query("INSERT INTO collections (id, tenant, name, owner_principal_id) VALUES ('col-alias-third', 'tenant-acme', 'third', 'principal-alice'), ('col-alias-hidden', 'tenant-acme', 'hidden', 'principal-alice')")
+  await fixture.admin.query("INSERT INTO principals (id, tenant, roles, capabilities) VALUES ('principal-alias-team', 'tenant-acme', ARRAY['agent'], ARRAY['knowledge:read','knowledge:write'])")
+  await fixture.admin.query("INSERT INTO space_acl (tenant, space_id, principal_id, role) VALUES ('tenant-acme', $1, 'principal-alias-team', 'editor'), ('tenant-acme', 'col-alias-third', 'principal-alias-team', 'viewer')", [OTHER_SPACE])
+  const candidatesFor = async (capabilities: readonly ("knowledge:read" | "knowledge:write")[], path = `${DEFAULT_FILES}?path=/a.md`) => {
+    const key = await fixture.seedKey({ principalId: "principal-alias-team", capabilities: [...capabilities] })
+    const response = await get(path, key.token)
+    expect(response.status).toBe(404)
+    return await errorOf(response) as { readonly candidates?: unknown }
+  }
+  expect(await candidatesFor(["knowledge:read", "knowledge:write"])).toMatchObject({
+    code: "not_found", field: "space_id", message: "This caller has no default Space; pass a Space id", remediation: { action: "check_identifier" },
+    candidates: [{ id: OTHER_SPACE, name: "other" }],
+  })
+  // A key that cannot write is offered nothing, and neither is someone who can only read.
+  expect((await candidatesFor(["knowledge:read"])).candidates).toEqual([])
+  await fixture.admin.query("UPDATE space_acl SET role = 'viewer' WHERE principal_id = 'principal-alias-team'")
+  expect((await candidatesFor(["knowledge:read", "knowledge:write"])).candidates).toEqual([])
+  for (const named of ["ext:nobody", "col-alias-hidden"]) {
+    expect(await candidatesFor(["knowledge:read", "knowledge:write"], `/v2/spaces/${encodeURIComponent(named)}/files?path=/a.md`), named).not.toHaveProperty("candidates")
+  }
+})
+
+test("that 404 lists at most twelve Spaces", async () => {
+  await fixture.admin.query("INSERT INTO collections (id, tenant, name, owner_principal_id) SELECT 'col-many-' || n, 'tenant-acme', 'many ' || n, 'principal-alice' FROM generate_series(1, 20) AS n")
+  const many = Array.from({ length: 20 }, (_, index) => `col-many-${String(index + 1)}`)
+  const narrow = await fixture.seedKey({ principalId: "principal-alice", allowedSpaceIds: many })
+  const error = await errorOf(await get(`${DEFAULT_FILES}?path=/a.md`, narrow.token)) as { readonly candidates?: readonly unknown[] }
+  expect(error.candidates).toHaveLength(12)
+})
+
 test("an agent has no Space of its own: a single visible Space is used, and none is 404", async () => {
   await fixture.admin.query("INSERT INTO principals (id, tenant, roles, capabilities) VALUES ('principal-alias-agent', 'tenant-acme', ARRAY['agent'], ARRAY['knowledge:read'])")
   const agent = await fixture.seedKey({ principalId: "principal-alias-agent", capabilities: ["knowledge:read"] })

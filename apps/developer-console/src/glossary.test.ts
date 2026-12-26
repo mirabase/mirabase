@@ -33,12 +33,12 @@ function table(start: string, end: string): ReadonlyMap<string, string> {
 const en = table("const en = {", "} as const")
 // Chinese is `locales/zh.json` (`locales/README.md`).
 const zh: ReadonlyMap<string, string> = new Map(Object.entries(MESSAGES.zh))
-const t = { en: translator("en"), zh: translator("zh") }
+const t = { en: translator("en"), zh: translator("zh"), es: translator("es") }
 
 /** Keys whose value may contain a "never use" term because there it means something else. */
 const NEVER: readonly { readonly lang: "en" | "zh"; readonly term: RegExp; readonly allow?: readonly string[]; readonly why: string }[] = [
   { lang: "zh", term: /Spaces/u, why: "Space has no plural in Chinese" },
-  { lang: "zh", term: /密钥/u, allow: ["billing.webhook.help", "billing.webhook.secret", "billing.webhook.secretTitle", "billing.webhook.secretLabel", "billing.webhook.error.secret_unreadable"], why: "密钥 is the webhook signing secret only; an API key is API Key" },
+  { lang: "zh", term: /密钥/u, allow: ["billing.webhook.secret", "billing.webhook.secretTitle", "billing.webhook.secretLabel", "billing.webhook.error.secret_unreadable"], why: "密钥 is the webhook signing secret only; an API key is API Key" },
   { lang: "zh", term: /已撤销|撤销访问|已断开|断开连接/u, why: "revoke is 吊销; 撤销 means undo" },
   { lang: "zh", term: /审阅/u, why: "reviewing proposals is 审核; reading memories is 查看" },
   { lang: "zh", term: /[「」]/u, why: "names are quoted with “”" },
@@ -75,7 +75,7 @@ test("one name per processing state, in every place that names one", () => {
     const [, parsing, searchable, ready, failed] = names[language]
     const same: readonly (readonly [string, readonly MessageKey[]])[] = [
       [parsing ?? "", ["state.readable", "proc.parsing"]],
-      [searchable ?? "", ["state.searchable", "proc.searchable", "stat.searchable", "kn.stat.searchable", "kn.state.searchable", "processing.col.searchable"]],
+      [searchable ?? "", ["state.searchable", "proc.searchable", "kn.stat.searchable", "kn.state.searchable", "processing.col.searchable"]],
       [ready ?? "", ["state.indexed", "proc.ready", "kn.state.indexed", "processing.col.ready", "stat.indexed"]],
       [failed ?? "", ["state.failed", "proc.failed"]],
     ]
@@ -83,8 +83,8 @@ test("one name per processing state, in every place that names one", () => {
       for (const key of keys) assert.equal(t[language](key), name, `${language} ${key}`)
     }
   }
-  assert.equal(t.en("proc.sub.memories"), "Searchable · extracting memories")
-  assert.equal(t.zh("proc.sub.memories"), "可搜索 · 正在提炼记忆")
+  assert.equal(t.en("proc.sub.memories"), "Searchable, extracting memories")
+  assert.equal(t.zh("proc.sub.memories"), "可搜索，正在提炼记忆")
 })
 
 test("access, keys and agents: one word each", () => {
@@ -127,28 +127,9 @@ test("zh: the stylesheet keeps the glossary casing: no uppercasing of Key, Agent
   assert.match(css, /:lang\(zh\) \*[^{]*\{\s*text-transform:\s*none !important;\s*\}/u)
 })
 
-test("purpose lines say how to use each page, one short line each", () => {
-  const purposes = {
-    "page.overview.purpose": ["View the current Space from files to context; select a layer to open its page.", "查看当前 Space 从文件到上下文的状态，选择某一层可打开对应页面。"],
-    "page.files.purpose": ["Browse the files in this Space and their processing state; select a file for its details.", "浏览此 Space 中的文件及其处理状态，选择文件可查看详情。"],
-    "page.knowledge.purpose": ["Browse the facts, tables and topics extracted from files; select a topic to filter its facts.", "浏览从文件中提取的事实、表格和主题，选择主题可筛选其事实。"],
-    "page.memory.purpose": ["Review the memories extracted from files and conversations; select one to see its sources.", "查看从文件和对话中提炼的记忆，选择一条可查看其来源。"],
-    "page.context.purpose": ["Enter a question to preview the context an agent receives, or test API requests.", "输入问题，预览 Agent 收到的上下文，或测试 API 请求。"],
-    "page.agents.purpose": ["Review the agents and API keys that can use this account, and connect another agent.", "查看可使用本账号的 Agent 和 API Key，并连接新的 Agent。"],
-    "page.activity.purpose": ["Inspect recent API requests and changes to the account; bodies are not stored.", "查看最近的 API 请求和账号中的变更；不保存请求和响应内容。"],
-  } as const
-  for (const [key, [english, chinese]] of Object.entries(purposes) as [MessageKey, readonly [string, string]][]) {
-    assert.equal(t.en(key), english, key)
-    assert.equal(t.zh(key), chinese, key)
-    assert.ok(english.length <= 95, key)
-  }
-})
-
 test("agents are never apps, capabilities are never raw codes, and the two languages agree", () => {
   assert.equal(t.en("connections.notMirabase"), "Name mentions Mirabase; not an official Mirabase agent")
-  assert.equal(t.zh("connections.unverifiedHint"), "未验证：名称由 Agent 自行提供，Mirabase 无法确认发布方。")
   assert.doesNotMatch(t.en("route.limited.keyBody"), /knowledge:manage/u)
-  assert.match(t.zh("route.limited.keyBody"), /“管理 Space”能力/u)
   assert.equal(t.en("agentKeys.keyScoped", { tags: "a" }), "Metadata scope: a")
   assert.equal(t.zh("agentKeys.keyScoped", { tags: "a" }), "元数据范围：a")
   assert.equal(t.zh("consent.title", { name: "Claude" }), "将 Claude 连接到 Mirabase")
@@ -178,19 +159,18 @@ test("wording in the tables of the layers, of Context and of Activity", () => {
 test("context retrievals are never called context requests; the local limited note names the capability in one line", () => {
   assert.deepEqual([...en].filter(([, value]) => /\bcontext requests?\b/iu.test(value)).map(([key]) => key), [])
   assert.deepEqual([...zh].filter(([, value]) => /上下文请求/u.test(value)).map(([key]) => key), [])
-  assert.equal(t.en("onboard.context.wait"), "Waiting for the first context retrieval")
-  assert.equal(t.zh("onboard.context.wait"), "等待第一次上下文检索")
   for (const language of ["en", "zh"] as const) {
     const note = t[language]("local.limited.body")
     assert.doesNotMatch(note, /knowledge:manage|`/u)
     assert.ok(note.split(/[.。]\s*/u).filter((part) => part !== "").length <= 2, `${language}: ${note}`)
   }
-  assert.match(t.en("local.limited.body"), /Manage Spaces/u)
-  assert.match(t.zh("local.limited.body"), /“管理 Space”/u)
-  // The page that needs an administrator's key names the capability, not its code.
-  for (const language of ["en", "zh"] as const) assert.doesNotMatch(t[language]("route.limited.keyBody"), /knowledge:manage/u)
-  assert.match(t.en("route.limited.keyBody"), /the Manage Spaces capability/u)
-  assert.match(t.zh("route.limited.keyBody"), /“管理 Space”能力/u)
+  // Both name the capability as the form of a key does, not its code.
+  for (const [language, words] of [["en", t.en], ["zh", t.zh], ["es", t.es]] as const) {
+    for (const key of ["local.limited.body", "route.limited.keyBody"] as const) {
+      assert.ok(words(key).includes(words("cap.knowledge:manage")), `${language} ${key}: ${words(key)}`)
+      assert.doesNotMatch(words(key), /knowledge:manage/u)
+    }
+  }
 })
 
 // ---- The tables of the pages, the frame and the shared parts ----
@@ -207,8 +187,8 @@ const UNDONE: readonly string[] = ["frame.held.undone", "layers.ml.down.runUndon
 
 /** Memories are 提炼 (记忆提炼); facts and what a file holds are 提取. These texts of the big table are about memories. */
 const DISTILLED: readonly string[] = [
-  "page.memory.purpose", "billing.op.memory_extraction", "usage.operation.distill", "status.candidate.hint", "proc.sub.memories",
-  "process.enriching", "progress.enriching", "progress.memoryEta", "progress.memoryEtaSoon", "progress.help.searchable",
+  "billing.op.memory_extraction", "usage.operation.distill", "status.candidate.hint", "proc.sub.memories",
+  "progress.memoryEta",
 ].map((key) => `main.${key}`)
 
 /** One word where there were two. These hold in the big table and in the steps that connect a client as well. */

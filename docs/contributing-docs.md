@@ -79,3 +79,12 @@ node scripts/docs/check.mjs
 
 It reads every published page, compares the two languages, and follows every relative link and its heading. CI runs
 the same check. `--list` prints the pages and their addresses.
+
+```bash
+node scripts/docs/check-links.mjs
+```
+
+It covers every Markdown file, the READMEs included: each relative link, and each full address of a file on `main` of
+this repository, written as a link or as plain text, must lead to a file and a heading that exist. It skips code. Run it
+after moving or renaming a file. It does not read other kinds of files and cannot see links from other sites, and GitHub
+does not redirect a moved file, so search for the old address before a move.

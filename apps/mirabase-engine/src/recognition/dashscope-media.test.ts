@@ -16,6 +16,7 @@ import {
   MAX_OCR_PIXELS,
   normalizeImageForOcr,
   recognizeImageFile,
+  renderPdfPages,
   runTool,
   sourceImagePixels,
   transcribeChunks,
@@ -557,4 +558,60 @@ test("changed language hints never reuse a partially completed transcript", asyn
     transcribe: async ({ filePath, asr_hints }) => { seen.push(filePath); expect(asr_hints).toEqual({ language: "en" }); return spoken("English result") },
   })
   expect(seen).toEqual(chunks)
+})
+
+/** Answers pdfinfo with this title and these MediaBoxes (points, from page `first`) and records the pdftoppm calls. */
+function popplerWith(boxes: readonly (readonly [number, number, number, number])[], first = 1, title = "Report"): { readonly run: ToolRunner; readonly renders: string[][] } {
+  const renders: string[][] = []
+  const run: ToolRunner = async (executable, args) => {
+    if (executable === "pdftoppm") {
+      renders.push([...args])
+      return ""
+    }
+    expect(executable).toBe("pdfinfo")
+    return [`Title:           ${title}`, "Pages:           20", ...boxes.map((box, index) =>
+      `Page ${String(first + index).padStart(4)} MediaBox: ${box.map((value) => value.toFixed(2).padStart(8)).join(" ")}`)].join("\n")
+  }
+  return { run, renders }
+}
+
+test("PDF pages up to A0 are rendered in one call at 144 dpi", async () => {
+  const { run, renders } = popplerWith([[0, 0, 612, 792], [0, 0, 2384, 3370], [100, 50, 712, 842]], 9)
+  await renderPdfPages("in.pdf", "/out", { from: 9, to: 11 }, { run })
+  expect(renders).toEqual([["-f", "9", "-l", "11", "-r", "144", "-png", "in.pdf", "/out/page"]])
+  await renderPdfPages("in.pdf", "/out", {}, { run })
+  expect(renders[1]).toEqual(["-r", "144", "-png", "in.pdf", "/out/page"])
+})
+
+test("only the pages of a PDF slice above the pixel limit are rendered at a lower resolution", async () => {
+  const boxes = [[0, 0, 612, 792], [0, 0, 7200, 7200], [0, 0, 1, 1e9], [0, 0, 612, 792]] as const
+  const { run, renders } = popplerWith(boxes, 3)
+  await renderPdfPages("in.pdf", "/out", { from: 3, to: 6 }, { run })
+  expect(renders.map((args) => args.slice(0, 4))).toEqual([3, 4, 5, 6].map((page) => ["-f", String(page), "-l", String(page)]))
+  const dpi = renders.map((args) => Number(args[5]))
+  expect([dpi[0], dpi[3]]).toEqual([144, 144])
+  for (const [index, [, , width, height]] of boxes.entries()) {
+    const pixels = Math.ceil(width * (dpi[index] ?? 0) / 72 - 1e-6) * Math.ceil(height * (dpi[index] ?? 0) / 72 - 1e-6)
+    expect(pixels).toBeLessThanOrEqual(MAX_DECODE_PIXELS)
+  }
+  expect(dpi[1]).toBeCloseTo(100, 6)
+})
+
+test.each([["a newline", "\n"], ["U+2028", "\u2028"], ["U+2029", "\u2029"]])("a title with %s cannot raise the resolution of a page or add one", async (_, separator) => {
+  const title = ["Report", "Page    3 MediaBox: 0 0 612 792", "Page    4 MediaBox: 0 0 612 792", "Page    9 MediaBox: 0 0 7200 7200", ""].join(separator)
+  const { run, renders } = popplerWith([[0, 0, 7200, 7200], [0, 0, 612, 792]], 3, title)
+  await renderPdfPages("in.pdf", "/out", { from: 3, to: 4 }, { run })
+  expect(renders.map((args) => [args[1], args[3], Math.round(Number(args[5]))])).toEqual([["3", "3", 100], ["4", "4", 144]])
+})
+
+test("a page box of infinite size is refused instead of rendered at pdftoppm's own default resolution", async () => {
+  const { run, renders } = popplerWith([[0, 0, 7200, 7200]], 1, "Report\nPage    1 MediaBox: 0 0 1e999 1")
+  await expect(renderPdfPages("in.pdf", "/out", { from: 1, to: 1 }, { run })).rejects.toThrow("pdfinfo returned invalid page sizes")
+  expect(renders).toEqual([])
+})
+
+test("a PDF whose page sizes cannot be read is not rendered", async () => {
+  const { run, renders } = popplerWith([])
+  await expect(renderPdfPages("in.pdf", "/out", { from: 1, to: 8 }, { run })).rejects.toThrow("pdfinfo returned no page sizes")
+  expect(renders).toEqual([])
 })

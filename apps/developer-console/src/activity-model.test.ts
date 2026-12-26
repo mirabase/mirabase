@@ -6,7 +6,7 @@ import test from "node:test"
 import type { AuditEvent, RequestLog, RetrievalTrace } from "./observe/types.ts"
 import {
   changeOf, clientText, consoleReads, csvOf, dueReads, errorChoices, helpOf, horizonOf, inFilters, isOwnPageRead, isReadEvent, KNOWN_CHANGES, LIVE_LIMIT_MS, LIVE_OVERLAP_MS, liveRead, liveStep,
-  matchesText, memoriesFirst, mergeReads, nearDay, operationName, reasonOf, receivedOf, recordOf, tokensOf, whoOf, type LogRead,
+  matchesText, memoriesFirst, mergeReads, nearDay, reasonOf, receivedOf, recordOf, tokensOf, whoOf, type LogRead,
 } from "./pages/activity/activity-model.ts"
 import { readActivity, type ActivityFilters } from "./pages/activity/address.ts"
 import { ACTIVITY_STRINGS, type ActivityKey } from "./pages/activity/strings.ts"
@@ -60,6 +60,9 @@ test("this page's own reads are left out unless the filters ask for them", () =>
   assert.equal(isOwnPageRead(log("b", 1, { principal_id: "prn_me" }), "prn_me", filters()), false)
   assert.equal(isOwnPageRead(own, "prn_me", filters("source=all")), false)
   assert.equal(isOwnPageRead(own, "prn_me", filters("operation=GET+/v2/request-logs")), false)
+  const wait = { principal_id: "prn_me", route: "GET /v2/spaces/:space_id/changes" }
+  assert.equal(isOwnPageRead(log("c", 1, { ...wait, client: "cli" }), "prn_me", filters()), true, "the console waiting for changes")
+  assert.equal(isOwnPageRead(log("d", 1, wait), "prn_me", filters()), false, "a program that waits for changes")
 })
 
 test("Live: one read per tick, nothing while hidden, over after ten minutes", () => {
@@ -85,9 +88,7 @@ test("a new request is listed by the same filters as the list itself", () => {
   assert.equal(inFilters(log("a", 1), filters("client=curl"), undefined), false)
 })
 
-test("operations and clients are named as short tokens", () => {
-  assert.equal(operationName("POST /v2/retrieval/context"), "retrieval.context")
-  assert.equal(operationName("DELETE /v2/entries/:entry_id"), "DELETE /entries/:entry_id")
+test("clients are named as short tokens", () => {
   assert.equal(clientText(log("a", 1)), "sdk-ts/0.11")
   assert.equal(clientText(log("a", 1), true), "sdk-ts/0.11.4")
   assert.equal(clientText({ client: "mcp", client_version: "claude-code/2.1.14" }), "claude-code/2.1")

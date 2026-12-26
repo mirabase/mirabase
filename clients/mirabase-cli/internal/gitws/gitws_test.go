@@ -651,6 +651,10 @@ func TestRestoreRefusesDotGitRootAbsoluteAndSymlinkEscapes(t *testing.T) {
 		{"dotgit_config", ".git/config", "targets .git"},
 		{"upper_dotgit", ".GIT/hooks/post-checkout", "targets .git"},
 		{"nested_dotgit", "sub/.git/config", "targets .git"},
+		{"short_dotgit", "GIT~1/config", "targets .git"},
+		{"ignorable_dotgit", ".g\u200cit/config", "targets .git"},
+		{"direction_mark_dotgit", ".g\u202ait/config", "targets .git"},
+		{"dot_at_the_end_dotgit", ".git./config", "targets .git"},
 	} {
 		t.Run("path_"+tc.name, func(t *testing.T) {
 			r := newRig(t)

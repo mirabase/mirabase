@@ -8,6 +8,7 @@ import {
   readAgents, STATIC_KEY_PREFIX, TENANT_ADMIN_ROLE, type Agent, type AgentsRead, type ConnectedAgent,
 } from "../../agents-model.ts"
 import { ApiError, managesTeam, type Api, type McpConnection, type McpSettings, type Session, type Space } from "../../api.ts"
+import { clientOfName, parseConnectClient } from "../../connect-clients.ts"
 import type { Language } from "../../i18n.ts"
 import { isLive } from "../../key-owners.ts"
 import { peopleOf } from "../../people.ts"
@@ -78,7 +79,7 @@ export type RowsInput = {
   readonly found?: readonly FoundAgent[] | undefined
 }
 
-/** The rows in the order they are drawn: agents, API keys, what was found on this computer; what works first in each. */
+/** The rows in the order they are drawn: agents, API keys, what else was found on this computer; what works first in each. */
 export function rowsOf({ session, spaces, read, connections = [], settings, people, found = [] }: RowsInput): readonly AgentSource[] {
   const self = session.principal_id
   const input = read === undefined ? undefined
@@ -142,11 +143,18 @@ export function rowsOf({ session, spaces, read, connections = [], settings, peop
   const rows = finishAgents(drafts.map((draft) => draft.view)).flatMap((view) => make.get(view.id)?.(view) ?? [])
   return [
     ...rows.filter((row) => row.group === "agent"), ...rows.filter((row) => row.group === "key"),
-    ...found.map((agent): AgentSource => ({
+    ...found.filter((agent) => !isListed(agent, rows)).map((agent): AgentSource => ({
       id: agent.host, kind: "host", group: "host", name: agent.name, access: { level: "none", spaces: [] },
       status: "active", keys: [], found: agent,
     })),
   ]
+}
+
+/** An agent on this computer that is connected and has a row of its own: its second row would say nothing new. */
+function isListed(found: FoundAgent, rows: readonly AgentSource[]): boolean {
+  const client = parseConnectClient(found.host)
+  return found.status === "connected" && client !== undefined && rows.some((row) => row.status === "active" && row.group === "agent"
+    && (clientOfName(row.client?.label ?? "") ?? clientOfName(rowName(row, "en"))) === client)
 }
 
 async function readSpaces(api: Pick<Api, "listSpaces">): Promise<{ readonly spaces: readonly Space[]; readonly cut: boolean }> {
@@ -165,8 +173,8 @@ type SignInRead = Pick<AgentSourcesRead, "signIn" | "signInError" | "settings"> 
 /** 404 or 403: this deployment has no sign-in for agents, and nothing is said. */
 async function readSignIn(api: Pick<Api, "mcpSettings" | "mcpConnections">): Promise<SignInRead> {
   try {
-    const settings = await api.mcpSettings()
-    return { signIn: "read", settings, connections: (await api.mcpConnections()).data }
+    const [settings, connections] = await Promise.all([api.mcpSettings(), api.mcpConnections()])
+    return { signIn: "read", settings, connections: connections.data }
   } catch (error) {
     return error instanceof ApiError && (error.status === 404 || error.status === 403) ? { signIn: "none" } : { signIn: "failed", signInError: error }
   }
@@ -177,28 +185,33 @@ async function readSignIn(api: Pick<Api, "mcpSettings" | "mcpConnections">): Pro
  * connections of agents that signed in. `found`: what the edition knows of this computer; a failure leaves it out.
  */
 export async function readAgentSources(
-  { api, session }: AgentSourcesInput,
+  { api, session, spaces: held }: AgentSourcesInput,
   options: { readonly signIn: boolean; readonly found?: () => Promise<readonly FoundAgent[]> },
 ): Promise<AgentSourcesRead> {
-  const { spaces, cut } = await readSpaces(api)
+  const spacesRead = held === undefined ? readSpaces(api) : held()
   const manages = managesTeam(session)
   const keysRead = async (): Promise<Pick<AgentSourcesRead, "read" | "keysError">> => {
     if (!manages) return {}
     try {
-      return { read: await readAgents(createAccessApi(api), spaces, { isRefused }) }
+      return { read: await readAgents(createAccessApi(api), spacesRead.then((found) => found.spaces), { isRefused }) }
     } catch (error) {
       return { keysError: error }
     }
   }
-  const [keys, signIn, found] = await Promise.all([
+  // Names of people: for `person`, and to tell a person's key from an agent's where principals cannot be read. Where
+  // agents sign in both are likely, so the list is asked for beside the keys and not after them.
+  const readPeople = () => peopleOf(api, session.principal_id, "")
+  const early = manages && options.signIn ? readPeople() : undefined
+  // Without the Spaces nothing can be said of an agent: a failure of that list is the failure of the whole read.
+  const [{ spaces, cut }, keys, signIn, found] = await Promise.all([
+    spacesRead,
     keysRead(),
     options.signIn ? readSignIn(api) : Promise.resolve<SignInRead>({ signIn: "none" }),
     options.found === undefined ? undefined : options.found().catch(() => undefined),
   ])
   const { read } = keys
-  // Names of people: for `person`, and to tell a person's key from an agent's where principals cannot be read.
   const unnamed = read !== undefined && read.principals === undefined
-  const people = unnamed || (manages && signIn.signIn === "read") ? await peopleOf(api, session.principal_id, "") : undefined
+  const people = unnamed || (manages && signIn.signIn === "read") ? await (early ?? readPeople()) : undefined
   const { connections, ...sign } = signIn
   return {
     rows: rowsOf({ session, spaces, read, connections, settings: signIn.settings, people, found }), spaces, ...keys, ...sign,

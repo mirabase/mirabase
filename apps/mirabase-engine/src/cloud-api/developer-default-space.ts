@@ -3,11 +3,16 @@ import type { Context, MiddlewareHandler } from "hono"
 import type { Queryable } from "@mirabase/database"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
-import type { AuthContext } from "../access/auth/index.js"
+import { hasCapability, managementKeyOf, type AuthContext } from "../access/auth/index.js"
 import { parseCloudResourceId } from "../requests/cloud-resource-input.js"
 import type { CloudHonoEnv } from "./http.js"
 import { findSpaceByExternalId, SpaceExternalIdSchema } from "./space-external-id.js"
+import { readSpace, spaceReachOf } from "./space-statements.js"
 import { scopeEngine, selectVisibleSpaceIds } from "../access/tenant-scope.js"
+import { listWritableSpaces } from "./space-names.js"
+
+/** The most Spaces a missing default Space offers. */
+const MAX_SPACE_CANDIDATES = 12
 
 /**
  * `/v2/spaces/default/...` lets a caller write without a Space id. Space ids are server-issued `col_` ids, so the word
@@ -15,7 +20,8 @@ import { scopeEngine, selectVisibleSpaceIds } from "../access/tenant-scope.js"
  *
  * Resolution: the caller's own default Space if visible; otherwise the only Space the caller can see. A key narrowed to
  * one Space and an agent that joined one Space therefore need no change. Anything else is a 404: choosing among several
- * Spaces could silently write to the wrong one.
+ * Spaces could silently write to the wrong one. A management key sees no Space, so `default` is a 404 for it: an
+ * administrator names the Space it changes.
  */
 export async function resolveDefaultSpace(queryable: Queryable, auth: AuthContext): Promise<string> {
   const visible = await selectVisibleSpaceIds(queryable, auth)
@@ -26,7 +32,14 @@ export async function resolveDefaultSpace(queryable: Queryable, auth: AuthContex
     [auth.tenant_id, auth.principal_id, visible],
   )
   const chosen = own.rows[0]?.id ?? (visible.length === 1 ? visible[0] : undefined)
-  if (chosen === undefined) throw new EngineError("not_found", 404, "This caller has no default Space; pass a Space id", "space_id")
+  if (chosen === undefined) {
+    // Which Spaces there are to choose from, so the caller can ask or pass one. Only those they can write in: the call
+    // that ends here is mostly a save. A Space that was named and is missing gets none (`resolveExternalSpace`), and so
+    // does a key without `knowledge:read`: `GET /v2/spaces` refuses it, so an error does not list them either.
+    const offered = hasCapability(auth, "knowledge:read") ? await listWritableSpaces(queryable, auth, MAX_SPACE_CANDIDATES) : undefined
+    throw new EngineError("not_found", 404, "This caller has no default Space; pass a Space id", "space_id", undefined, undefined, undefined,
+      offered === undefined ? {} : { candidates: offered.spaces.map(({ id, name }) => ({ id, name })) })
+  }
   return chosen
 }
 
@@ -43,10 +56,14 @@ export function externalIdOfSpaceRef(value: string): string | undefined {
   return parsed.data
 }
 
-/** Returns the Space with this `external_id` if the caller can see it. An invisible Space is reported as missing. */
+/**
+ * Returns the Space with this `external_id` if the caller can see it (a management key: administer it). An invisible
+ * Space is reported as missing.
+ */
 export async function findVisibleSpaceByExternalId(queryable: Queryable, auth: AuthContext, externalId: string): Promise<string | undefined> {
   const id = await findSpaceByExternalId(queryable, auth.tenant_id, externalId)
   if (id === undefined) return undefined
+  if (managementKeyOf(auth) !== undefined) return (await readSpace({ db: queryable }, auth, id, spaceReachOf(auth)))?.id
   return (await selectVisibleSpaceIds(queryable, auth)).includes(id) ? id : undefined
 }
 

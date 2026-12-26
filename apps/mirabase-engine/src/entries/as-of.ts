@@ -4,9 +4,11 @@ import { trashedAtSql } from "../paths/as-of.js"
 
 /**
  * The version an entry had at a moment: the newest one written at or before it that is part of the entry's history. A
- * held proposal never is; a version whose processing was discarded or cancelled (the entry fell back to its
- * predecessor) is not either, unless the entry still points at it. Read from `versions`, which is complete and never
- * swept, and not from the change feed: the answer for an entry and a moment must not change with the feed's retention.
+ * held proposal never is. A version whose processing failed is: the entry pointed at it. Only `discarded` versions and
+ * cancelled ones are not, because earlier releases moved the entry back to the predecessor, unless the entry still
+ * points at them or the next version was written over them: then the entry kept them. Read from `versions`, which is
+ * complete and never swept, and not from the change feed: the answer for an entry and a moment must not change with the
+ * feed's retention.
  *
  * `entry` is the alias of the `entries` row and `asOf` a positional parameter.
  */
@@ -15,7 +17,11 @@ export function versionAtSql(entry: string, asOf: string): string {
             WHERE at_version.entry_id = ${entry}.id AND at_version.created_at <= ${asOf}::timestamptz
               AND at_version.index_state <> 'held'
               AND (at_version.status IN ('accepted', 'processing', 'indexed', 'published', 'no_recallable_content')
-                   OR at_version.id IN (${entry}.latest_version_id, ${entry}.current_version_id))
+                   OR (at_version.status = 'failed' AND split_part(COALESCE(at_version.error, ''), ':', 1) <> 'cancelled')
+                   OR at_version.id IN (${entry}.latest_version_id, ${entry}.current_version_id)
+                   OR EXISTS (SELECT 1 FROM versions AS next_version
+                               WHERE next_version.entry_id = ${entry}.id AND next_version.index_state <> 'held'
+                                 AND at_version.id = ANY(next_version.parent_version_ids)))
             ORDER BY at_version.created_at DESC, at_version.id DESC LIMIT 1)`
 }
 

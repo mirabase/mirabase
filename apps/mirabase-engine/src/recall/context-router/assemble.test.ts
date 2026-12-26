@@ -1047,3 +1047,25 @@ describe("full evidence for independent task needs", () => {
     expect(assemble({ ...crowded, coverageNeeds: [...coverageNeeds, { query: "partner deadline", hits: [] }] })).toEqual(baseline)
   })
 })
+
+describe("names of the Spaces read", () => {
+  const spaceNames = new Map([["col-a", "Mirabase 设计"], ["col-b", "Mirabase 文案"]])
+  const hits = [hit("a", "按钮用绿色。"), hit("b", "标题不超过十二个字。", { space_id: "col-b" })]
+  const memoryView = { sections: [SECTION], etag: "etag-1", unchanged: false }
+
+  test("every item carries its own Space's name, and no name without the map", () => {
+    const named = assemble({ hits, plan: { ...plan({ allowedSpaces: ["col-a", "col-b"] }), spaceNames } })
+    expect(named.items.map((item) => [item.space_id, item.space_name])).toEqual([["col-a", "Mirabase 设计"], ["col-b", "Mirabase 文案"]])
+    expect(() => bodyOf(named)).not.toThrow()
+    expect(named.tokens_used).toBe(wholeCount(named))
+    expect(assemble({ hits }).items.every((item) => !("space_name" in item))).toBe(true)
+  })
+
+  test("the compact text is metered with the name a memory line shows, and passages show none", () => {
+    const result = assemble({ hits, memoryView, plan: { ...plan({ metering: "compact", budgetTokens: 2_000 }), spaceNames } })
+    const text = renderCompactContext(result, spaceNames)
+    expect(text.match(/in "Mirabase/gu)).toHaveLength(1)
+    expect(result.tokens_used).toBe(countContextTokens(text))
+    expect(result.tokens_used).toBeLessThanOrEqual(2_000)
+  })
+})

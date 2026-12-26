@@ -8,6 +8,7 @@ import { developerAccountApprovalStatusSql, developerAccountBlockedSql, develope
 import { log } from "../../observability/logger.js"
 import { StoredMetadataScopeSchema } from "../../entries/entry-metadata.js"
 import { unauthorized } from "./errors.js"
+import { isTenantRoot } from "./tenant-root.js"
 import {
   CapabilitySchema,
   type Capability,
@@ -22,13 +23,24 @@ import {
  */
 export const API_KEY_ISSUER = "https://api-keys.mirabase.invalid"
 export const API_KEY_TOKEN_PREFIX = "mb_live_"
+/**
+ * Prefix of a management key (`cloud-api/management-key.ts`): it creates Spaces and changes who can use them, and
+ * reads and writes no content. A separate prefix, so a person, a secret scanner and an engine that does not know the
+ * kind all tell it apart; an engine from before answers it 401.
+ */
+export const MANAGEMENT_KEY_TOKEN_PREFIX = "mb_manage_"
 
 const API_KEY_ENTROPY_BYTES = 32
 // 32 bytes of base64url are always 43 characters. A malformed token is rejected without a database query.
-const API_KEY_TOKEN = /^mb_live_[A-Za-z0-9_-]{43}$/
+const API_KEY_TOKEN = /^(?:mb_live_|mb_manage_)[A-Za-z0-9_-]{43}$/
 
-export function generateApiKeyToken(): string {
-  return `${API_KEY_TOKEN_PREFIX}${randomBytes(API_KEY_ENTROPY_BYTES).toString("base64url")}`
+export function generateApiKeyToken(prefix: typeof API_KEY_TOKEN_PREFIX | typeof MANAGEMENT_KEY_TOKEN_PREFIX = API_KEY_TOKEN_PREFIX): string {
+  return `${prefix}${randomBytes(API_KEY_ENTROPY_BYTES).toString("base64url")}`
+}
+
+/** Whether a bearer token claims to be an API key of either kind; says nothing about its validity. */
+export function isApiKeyToken(token: string): boolean {
+  return token.startsWith(API_KEY_TOKEN_PREFIX) || token.startsWith(MANAGEMENT_KEY_TOKEN_PREFIX)
 }
 
 export function hashApiKeyToken(token: string): Buffer {
@@ -43,6 +55,10 @@ type ApiKeyRow = {
   readonly capabilities: readonly string[]
   readonly allowed_space_ids: readonly string[] | null
   readonly metadata_scope: unknown
+  /** True for a management key, NULL for an ordinary one (migration `management-keys`). */
+  readonly management: boolean | null
+  /** True when the Owner allowed an AI agent to use this management key. */
+  readonly agent_use: boolean | null
   /** Approval status of the team, stored on the owner's row. `NULL` means the tenant has no developer account. */
   readonly approval_status: "pending" | "approved" | "rejected" | null
   /** Not revoked, not expired and the account not suspended. A row that is not live is refused like a missing one. */
@@ -102,7 +118,7 @@ export async function touchApiKey(db: Queryable, touched: Map<string, number>, k
 // A revoked, expired or suspended key comes back as a row that is not `live`, instead of no row: "this hash was never
 // issued" is then a separate answer, and the only one the verifier remembers.
 export const FIND_API_KEY_SQL = `
-SELECT id, tenant, principal_id, secret_hash, capabilities, allowed_space_ids, metadata_scope,
+SELECT id, tenant, principal_id, secret_hash, capabilities, allowed_space_ids, metadata_scope, management, agent_use,
        ${developerAccountApprovalStatusSql("api_keys.tenant")} AS approval_status,
        (revoked_at IS NULL
         AND (expires_at IS NULL OR expires_at > clock_timestamp())
@@ -200,6 +216,9 @@ export function createApiKeyVerifier(db: Queryable, now: () => number = () => pe
         proven.delete(hashId)
         return { ok: false }
       }
+      // The prefix and the row must say the same: neither alone turns a key into a management key or back.
+      const management = token.startsWith(MANAGEMENT_KEY_TOKEN_PREFIX)
+      if ((row.management === true) !== management) return { ok: false }
       if (proven.size >= KEY_CACHE_HASHES) proven.clear()
       proven.add(hashId)
       if (row.approval_status === "rejected") return { ok: false, account_denied: "account_rejected" }
@@ -207,6 +226,10 @@ export function createApiKeyVerifier(db: Queryable, now: () => number = () => pe
       // A CHECK constraint guards the value domain. A parse failure means the data was corrupted past the constraint,
       // so it throws (500) instead of returning 401.
       const capabilities: readonly Capability[] = z.array(CapabilitySchema).parse(row.capabilities)
+      // A management key works only while its principal is the account's Owner. Read on every request, as revocation is.
+      if (management && !await runAcrossAllTenants("identity-lookup", () => isTenantRoot(db, row.tenant, row.principal_id))) {
+        return { ok: false }
+      }
       const apiKey: VerifiedApiKey = {
         key_id: row.id,
         tenant_id: row.tenant,
@@ -216,6 +239,7 @@ export function createApiKeyVerifier(db: Queryable, now: () => number = () => pe
         // A CHECK constraint and validation at issuance guard the shape. A parse failure means corrupted data, so it
         // throws (500) instead of passing as unscoped.
         ...(row.metadata_scope === null ? {} : { metadata_scope: StoredMetadataScopeSchema.parse(row.metadata_scope) }),
+        ...(management ? { management: { agent_use: row.agent_use === true } } : {}),
       }
       await touchApiKey(db, touched, row)
       return { ok: true, identity: { issuer: API_KEY_ISSUER, subject: row.id }, api_key: apiKey }
@@ -224,7 +248,7 @@ export function createApiKeyVerifier(db: Queryable, now: () => number = () => pe
 }
 
 /**
- * Routes `mb_live_` tokens to the key verifier and everything else to OIDC. The OIDC path returns the underlying
+ * Routes `mb_live_` and `mb_manage_` tokens to the key verifier and everything else to OIDC. The OIDC path returns the underlying
  * verifier's object unchanged, so identity, delegation and failure semantics stay the same.
  */
 export function createCompositeTokenVerifier(input: {
@@ -234,7 +258,7 @@ export function createCompositeTokenVerifier(input: {
   const { apiKeys, oidc } = input
   return Object.freeze({
     verifyAccessToken: (token: string): Promise<TokenVerificationResult> =>
-      token.startsWith(API_KEY_TOKEN_PREFIX) ? apiKeys.verifyAccessToken(token) : oidc.verifyAccessToken(token),
+      isApiKeyToken(token) ? apiKeys.verifyAccessToken(token) : oidc.verifyAccessToken(token),
   })
 }
 

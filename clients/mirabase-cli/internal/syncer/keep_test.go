@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -123,6 +125,68 @@ func TestRefusedUploadKeepsLocalFiles(t *testing.T) {
 				t.Fatalf("server added.md = %q", got)
 			}
 		})
+	}
+}
+
+// A deletion the server refuses is named by that run. The next one brings the file back and is not held up by it, and the
+// file can be deleted again.
+func TestRefusedDeletionIsNamedOnce(t *testing.T) {
+	r := newRig(t)
+	gone, other := filepath.Join(r.dir, "gone.md"), filepath.Join(r.dir, "other.md")
+	write(t, gone, "text\n")
+	write(t, other, "old\n")
+	r.once(t)
+
+	remove := func() {
+		t.Helper()
+		if err := os.Remove(gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove()
+	r.refuse(t, 409, "branch_not_active", writes, -1)
+	if res, _ := r.once(t); failedPaths(res) != "/gone.md" {
+		t.Fatalf("the run that was refused names %q", failedPaths(res))
+	}
+	r.refuse(t, 0, "", "", 0)
+	write(t, other, "edited\n")
+	if res, _ := r.once(t); len(res.Failed) != 0 || len(res.Conflicts) != 0 {
+		t.Fatalf("the next run: %+v", res)
+	}
+	if got := read(t, gone); got != "text\n" {
+		t.Fatalf("gone.md = %q", got)
+	}
+	if got, _ := r.remote(t, "/other.md"); got != "edited\n" {
+		t.Fatalf("server other.md = %q", got)
+	}
+
+	// Refused and then accepted in one process, as while sync watches.
+	w, s := r.start(t)
+	defer w.Close()
+	ctx := context.Background()
+	remove()
+	r.refuse(t, 403, "forbidden", writes, -1)
+	if err := s.Cycle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := failedPaths(w.Drain(ctx, false)); got != "/gone.md" {
+			t.Fatalf("while it is refused, drain names %q", got)
+		}
+	}
+	r.refuse(t, 0, "", "", 0)
+	if err := s.Cycle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	remove()
+	if err := s.Cycle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if res := w.Drain(ctx, false); len(res.Failed) != 0 {
+		t.Fatalf("after the deletion was accepted: %+v", res.Failed)
+	}
+	if got, ok := r.remote(t, "/gone.md"); ok {
+		t.Fatalf("server gone.md = %q", got)
 	}
 }
 
@@ -766,5 +830,107 @@ func TestFolderReplacedHereHoldsANewerVersion(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(x, "y", "z.md")); got != "newer\n" {
 		t.Fatalf("z.md = %q", got)
+	}
+}
+
+// What .mirabaseignore names stays here, also under a name outside ASCII and after a byte order mark, and the run says
+// what it left out and what the server has of it from before.
+func TestIgnoreFileKeepsPrivateFoldersHere(t *testing.T) {
+	r := newRig(t)
+	for _, p := range []string{"日记", "Tagebücher", "Journal", "Notes"} {
+		write(t, filepath.Join(r.dir, p, "a.md"), p+"\n")
+	}
+	r.putRemote(t, "/日记/a.md", "日记\n")
+	write(t, filepath.Join(r.dir, ".mirabaseignore"), "\ufeffjournal/\r\n日记/\r\nTagebücher/\r\n")
+	_, st := r.once(t)
+	for _, p := range []string{"/Journal/a.md", "/Tagebücher/a.md"} {
+		if _, there := r.remote(t, p); there {
+			t.Errorf("%s was uploaded", p)
+		}
+	}
+	if _, there := r.remote(t, "/Notes/a.md"); !there {
+		t.Error("/Notes/a.md was not uploaded")
+	}
+	if want := map[string]bool{"/Journal/": false, "/Tagebücher/": false, "/日记/": true}; !maps.Equal(st.LeftOut, want) {
+		t.Errorf("left out: %v", st.LeftOut)
+	}
+}
+
+// Rules that arrive with the first pull hold for the files that are already here.
+func TestIgnoreFileFromTheServerHoldsAtOnce(t *testing.T) {
+	r := newRig(t)
+	r.putRemote(t, "/.mirabaseignore", "Journal/\n")
+	write(t, filepath.Join(r.dir, "Journal", "a.md"), "private\n")
+	r.once(t)
+	if _, there := r.remote(t, "/Journal/a.md"); there {
+		t.Fatal("/Journal/a.md was uploaded")
+	}
+}
+
+// Rules in another encoding than UTF-8 stop the sync: they would match nothing.
+func TestIgnoreFileInAnotherEncodingStops(t *testing.T) {
+	r := newRig(t)
+	w, s := r.start(t)
+	defer w.Close()
+	write(t, filepath.Join(r.dir, "Journal", "a.md"), "private\n")
+	write(t, filepath.Join(r.dir, ".mirabaseignore"), "\xff\xfeJ\x00o\x00u\x00r\x00n\x00a\x00l\x00/\x00")
+	for range 2 {
+		if err := s.Cycle(context.Background()); err == nil || !strings.Contains(err.Error(), ".mirabaseignore: it is not UTF-8 text") {
+			t.Fatalf("cycle: %v", err)
+		}
+	}
+	if _, there := r.remote(t, "/Journal/a.md"); there {
+		t.Fatal("/Journal/a.md was uploaded")
+	}
+}
+
+// A file that iCloud Drive moved off the disk leaves the placeholder .NAME.icloud. It is not deleted, the placeholder is
+// not a file of the user, and nothing is written next to it.
+func TestFileOnlyInICloudIsNotDeleted(t *testing.T) {
+	r := newRig(t)
+	note, placeholder := filepath.Join(r.dir, "Note.md"), filepath.Join(r.dir, ".Note.md.icloud")
+	write(t, note, "text\n")
+	write(t, filepath.Join(r.dir, "b.md"), "b\n")
+	r.once(t)
+	if err := os.Rename(note, placeholder); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(r.dir, "sub", ".New.md.icloud"), "bplist")
+	for _, body := range []string{"text\n", "changed there\n"} {
+		if body != "text\n" {
+			r.putRemote(t, "/Note.md", body)
+		}
+		res, _ := r.once(t)
+		if got := notSynced(res); !strings.Contains(got, "/Note.md") || !strings.Contains(got, "/sub/New.md") || strings.Contains(got, "icloud") {
+			t.Fatalf("not synced: %s", got)
+		}
+		if got, _ := r.remote(t, "/Note.md"); got != body {
+			t.Fatalf("server Note.md = %q", got)
+		}
+		for _, p := range []string{"/.Note.md.icloud", "/sub/.New.md.icloud"} {
+			if _, there := r.remote(t, p); there {
+				t.Fatalf("%s was uploaded", p)
+			}
+		}
+		if _, err := os.Lstat(note); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Note.md is here again: %v", err)
+		}
+	}
+	// Downloaded again by iCloud: an edit there and the old text here sync as usual.
+	if err := os.Rename(placeholder, note); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(r.dir, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := r.once(t); len(res.NotSynced)+len(res.Conflicts) != 0 || read(t, note) != "changed there\n" {
+		t.Fatalf("after the download: %+v, %q", res, read(t, note))
+	}
+	if err := os.Remove(note); err != nil {
+		t.Fatal(err)
+	}
+	r.once(t)
+	if _, there := r.remote(t, "/Note.md"); there {
+		t.Fatal("a real deletion was not taken over")
 	}
 }

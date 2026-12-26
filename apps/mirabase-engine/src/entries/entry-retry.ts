@@ -1,5 +1,4 @@
 import type { Queryable, Transaction } from "@mirabase/database"
-import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
@@ -21,9 +20,9 @@ async function queueVersionRetry(
   job: { readonly tenant: string; readonly entryId: string; readonly versionId: string; readonly stage: MainChainStage },
   retire: "all" | "main_chain",
 ): Promise<void> {
-  await tx.query(`UPDATE versions SET status = $1, error = NULL${errorColumnsSql("NULL", "versions")}, updated_at = now() WHERE id = $2`, [
-    STAGE_ENTRY_STATUS[job.stage], job.versionId,
-  ])
+  // `error` stays until the version is published: it is why the new text is late, and it keeps search from returning the
+  // text it replaced (`db/replaced-text-sql.ts`).
+  await tx.query("UPDATE versions SET status = $1, updated_at = now() WHERE id = $2", [STAGE_ENTRY_STATUS[job.stage], job.versionId])
   // A not_configured job still occupies the unique index of active jobs. It must be retired first or the enqueue would
   // be dropped.
   const stages = retire === "main_chain" ? " AND stage = ANY($2::text[])" : ""
@@ -118,8 +117,11 @@ type FailedVersion = {
   readonly stage: MainChainStage
 }
 
+/** The caller has checked that no main-chain job is active, so a version in one of these is not advancing. */
+const UNFINISHED_STATUSES: readonly string[] = ["failed", ...Object.values(STAGE_ENTRY_STATUS)]
+
 /**
- * Finds the stage at which the latest version failed.
+ * Finds the stage at which the latest version stopped.
  *
  * The failed state lives in `versions.status`; the stage is known only from the most recent job row of that version, as
  * in `failedStage()`. `dead` jobs (retired by reclaim) and `not_configured` jobs (missing capability) both count.
@@ -152,7 +154,7 @@ async function findFailedStage(
     "SELECT status FROM versions WHERE id = $1 FOR UPDATE",
     [versionId],
   )
-  if (version.rows[0]?.status !== "failed") return undefined
+  if (!UNFINISHED_STATUSES.includes(version.rows[0]?.status ?? "")) return undefined
   const job = await queryable.query<{ readonly stage: string }>(
     `SELECT stage FROM jobs
       WHERE tenant = $1 AND version_id = $2

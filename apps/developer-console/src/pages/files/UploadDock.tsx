@@ -11,12 +11,12 @@ import { edition } from "#edition"
 import { useEffect, useId, useRef, useState } from "react"
 
 import type { Api } from "../../api.ts"
-import { useI18n, useStrings } from "../../i18n.ts"
+import { joinParts, useI18n, useStrings } from "../../i18n.ts"
 import { refreshNeeds } from "../../shell/needs-store.ts"
 import { askUpload, clearUploads, queueUpload, updateUpload, uploadCounts, useUploadQueue, type UploadItem } from "../../shell/upload-store.ts"
 import { formatBytes } from "../../snippets.ts"
 import { useSpaces } from "../../space-store.ts"
-import { isExists, joinPath, nameProblem, uploadFile } from "../../upload.ts"
+import { isExists, isStoreUnreachable, joinPath, nameProblem, PUT_MAX_BYTES, uploadFile } from "../../upload.ts"
 import { reasonOfError } from "../../x/errors.ts"
 import { onLinkClick, recordHref } from "../../x/open.ts"
 import { folderReason } from "./FileList.tsx"
@@ -82,7 +82,7 @@ export function UploadDock({ api }: { readonly api: Api }) {
   const finished = counts.done + counts.failed
   const title = counts.active > 0 ? t("x.uploading", { n: Math.min(total, finished + 1), m: total })
     : total === 0 ? s("f.dock.title")
-      : [counts.done > 0 ? s("f.dock.done", { n: counts.done }) : undefined, counts.failed > 0 ? s("f.dock.failed", { n: counts.failed }) : undefined].filter((part) => part !== undefined).join(" · ")
+      : joinParts([counts.done > 0 ? s("f.dock.done", { n: counts.done }) : undefined, counts.failed > 0 ? s("f.dock.failed", { n: counts.failed }) : undefined], language)
   const close = () => { askUpload(undefined); clearUploads() }
   return (
     <section className="x-f-dock" aria-label={s("f.dock.title")} data-open={open}>
@@ -118,7 +118,7 @@ export function UploadDock({ api }: { readonly api: Api }) {
                 <span className="x-f-dock-name" title={path}>{item.file.name}</span>
                 <span className="x-f-dock-state">
                   {item.state === "waiting" && s("f.dock.waiting")}
-                  {item.state === "sending" && `${s("f.dock.sending")}${sent === undefined ? "" : ` · ${String(sent)}%`}`}
+                  {item.state === "sending" && `${s("f.dock.sending")}${sent === undefined ? "" : ` ${String(sent)}%`}`}
                   {item.state === "done" && (item.entryId === undefined ? s("f.dock.uploaded") : <a className="x-link" href={recordHref({ kind: "file", id: item.entryId }, item.target.spaceId)} onClick={onLinkClick}>{t("x.open")}</a>)}
                   {item.state === "failed" && !exists && <button type="button" className="x-link" onClick={() => { retry(item, false) }}>{t("common.retry")}</button>}
                   {exists && edition.fileWrites && <button type="button" className="x-link" onClick={() => { retry(item, true) }}>{s("f.dock.replace")}</button>}
@@ -128,8 +128,8 @@ export function UploadDock({ api }: { readonly api: Api }) {
                     <i className="x-icon" data-icon="close" data-size="10" aria-hidden="true" />
                   </button>
                 )}
-                <span className="x-f-dock-path x-mono">{[spaceName(item.target.spaceId), folderText(item.target.folder), formatBytes(item.file.size, language)].filter((part) => part !== undefined).join(" · ")}</span>
-                {item.state === "failed" && <span className="x-f-problem" role="alert">{exists ? s("f.dock.exists") : item.error instanceof Error && !("status" in item.error) ? item.error.message : reasonOfError(item.error, t, language)}</span>}
+                <span className="x-f-dock-path x-mono">{joinParts([spaceName(item.target.spaceId), folderText(item.target.folder), formatBytes(item.file.size, language)], language)}</span>
+                {item.state === "failed" && <span className="x-f-problem" role="alert">{exists ? s("f.dock.exists") : item.error instanceof Error && !("status" in item.error) ? item.error.message : isStoreUnreachable(item.error) ? t("upload.storeUnreachable", { limit: formatBytes(PUT_MAX_BYTES, language) }) : reasonOfError(item.error, t, language)}</span>}
               </li>
             )
           })}

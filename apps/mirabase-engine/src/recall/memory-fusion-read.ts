@@ -10,7 +10,8 @@ import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { compileCandidateFilter } from "./recall-scope.js"
 import { mayRecallAccountMemory } from "./account-memory-scope.js"
-import { fuseMemoryContext, type MemoryFusionItem } from "./memory-fusion.js"
+import { fuseMemoryContext, type MemoryContextMeter, type MemoryFusionItem } from "./memory-fusion.js"
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 
 /**
  * Reads the text of all three source kinds and authorizes it within one SQL snapshot. After that only synchronous rules
@@ -22,9 +23,11 @@ export async function readMemoryContext(
   input: MemoryContextRequest,
   /** Resolved Space set; it can only narrow. `/v1` omits it and the scope is the credential's own limit. */
   spaceIds?: readonly string[],
+  /** What `budget_tokens` counts, for a caller that renders the sections; the JSON of the sections by default. */
+  measure?: MemoryContextMeter,
 ): Promise<MemoryContextResponse> {
   const { memories, observedAt } = await readVisibleMemories(engine, auth, spaceIds)
-  return fuseMemoryContext(input, memories.map((memory) => memory.item), observedAt)
+  return fuseMemoryContext(input, memories.map((memory) => memory.item), observedAt, measure)
 }
 
 /** A memory the reader may see, before any purpose or budget rule, with the version its vectors are stored under. */
@@ -140,13 +143,15 @@ export async function readVisibleMemories(
         'kind', en.memory_kind, 'text', doc.content, 'confidence', 1,
         'status', 'active', 'sensitive', FALSE, 'pinned', en.memory_pinned,
         'superseded', ${staleGeneratedSourcesSql("en.current_version_id")},
-        'source_ref', jsonb_build_object('entry_id', en.id, 'version_id', en.current_version_id,
-          'space_id', en.collection_id, 'recorded_at', v.created_at, 'valid_from', v.created_at)
+        'source_ref', jsonb_strip_nulls(jsonb_build_object('entry_id', en.id, 'version_id', en.current_version_id,
+          'space_id', en.collection_id, 'recorded_at', v.created_at, 'valid_from', v.created_at,
+          'author', CASE WHEN en.memory_scope='project' THEN COALESCE(writer.display_name, v.principal_id) END))
       ) AS item, en.current_version_id AS vector_version_id
       FROM entries en JOIN versions v ON v.id=en.current_version_id AND v.entry_id=en.id
       JOIN documents doc ON doc.version_id=v.id
+      LEFT JOIN principals writer ON writer.tenant=en.tenant AND writer.id=v.principal_id
       WHERE EXISTS (SELECT 1 FROM reader) AND ${scope.clauses.join(" AND ")}
-        AND en.memory_kind IS NOT NULL AND v.index_state='indexed' AND ${visibility} AND ${access}${entryOnly}
+        AND en.memory_kind IS NOT NULL AND v.index_state='indexed' AND NOT ${replacedTextSql("en")} AND ${visibility} AND ${access}${entryOnly}
     ) SELECT item, vector_version_id, now()::text AS observed_at FROM visible${cut}`, params)
   return {
     memories: rows.rows.map((row) => ({ item: row.item, vectorVersionId: row.vector_version_id })),

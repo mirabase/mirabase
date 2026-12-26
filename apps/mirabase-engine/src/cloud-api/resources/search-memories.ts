@@ -27,6 +27,8 @@ export const SearchMemorySchema = z.object({
   url: z.string().optional(),
   occurred_at: z.string().optional(),
   modified_at: z.string().optional(),
+  /** On a written team memory: who wrote it (`PassageTimes.author`). */
+  author: z.string().optional(),
   valid_from: z.string().optional(),
   valid_to: z.string().optional(),
   replaced_by: z.object({ id: z.string(), text: z.string() }).strict().optional(),
@@ -52,6 +54,7 @@ export type MemorySourceHit = {
   readonly url?: string | undefined
   readonly occurredAt?: string | undefined
   readonly modifiedAt?: string | undefined
+  readonly author?: string | undefined
 }
 
 /**
@@ -72,13 +75,14 @@ function statementKey(text: string): string {
   return text.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase()
 }
 
-function sourceFields(hit: MemorySourceHit): Pick<SearchMemory, "entry_id" | "path" | "url" | "occurred_at" | "modified_at"> {
+function sourceFields(hit: MemorySourceHit): Pick<SearchMemory, "entry_id" | "path" | "url" | "occurred_at" | "modified_at" | "author"> {
   return {
     entry_id: hit.entryId,
     ...(hit.path === undefined ? {} : { path: hit.path }),
     ...(hit.url === undefined ? {} : { url: hit.url }),
     ...(hit.occurredAt === undefined ? {} : { occurred_at: hit.occurredAt }),
     ...(hit.modifiedAt === undefined ? {} : { modified_at: hit.modifiedAt }),
+    ...(hit.author === undefined ? {} : { author: hit.author }),
   }
 }
 

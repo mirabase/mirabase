@@ -6,7 +6,7 @@ import {
   AGENT_CLIENT_IDS, clientOfName, CONNECT_CLIENT_IDS, CONNECT_CLIENTS, connectClient, connectGuide, connectModeOf, cursorInstallLink, localText, mcpAddress, parseConnectClient,
   vscodeInstallLink, type LocalText,
 } from "./connect-clients.ts"
-import { LANGUAGES, translator } from "./i18n.ts"
+import { LANGUAGES } from "./i18n.ts"
 
 const API = "https://api.mirabase.io"
 
@@ -42,7 +42,7 @@ test("every tile of the picker has a client, with its text in every console lang
       for (const step of guide.steps) assert.ok(inEveryLanguage(step), `${client.id} ${mode}`)
       if (guide.link !== undefined) assert.ok(inEveryLanguage(guide.link.label), `${client.id} ${mode}`)
     }
-    for (const requirement of client.requirements) assert.ok(inEveryLanguage(requirement), client.id)
+    for (const requirement of [...client.requirements, ...(client.selfHosted === undefined ? [] : [client.selfHosted])]) assert.ok(inEveryLanguage(requirement), client.id)
     for (const step of client.keySteps?.("https://api.mirabase.io/mcp") ?? []) assert.ok(inEveryLanguage(step), client.id)
   }
 })
@@ -127,18 +127,6 @@ test("ChatGPT adds a custom MCP server: no step or hint asks for developer mode 
   }
   assert.ok(texts.some((text) => text.en.includes("Add custom MCP server")))
   assert.ok(chatgpt.requirements.some((item) => /an admin decides who may add/u.test(item.en)))
-})
-
-test("every client that signs in names the box of the approval page that lets it save, as that page calls it, right after the approval", () => {
-  for (const client of CONNECT_CLIENTS.filter((item) => item.auth.cloud === "oauth")) {
-    const steps = connectGuide(client, { apiUrl: API, mode: "cloud" }).steps
-    const approval = steps.findIndex((step) => /approve (?:on the Mirabase page|in the browser) that opens/iu.test(step.en))
-    assert.ok(approval >= 0, client.id)
-    for (const language of LANGUAGES) {
-      const box = translator(language)("consent.scope.write.title")
-      assert.ok(steps[approval + 1]?.[language].includes(box), `${client.id} ${language}: ${box}`)
-    }
-  }
 })
 
 test("Cursor signs in, and shows its servers, under Customize and MCPs", () => {

@@ -1,20 +1,23 @@
+import { execFile } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
+import { constants, deflateRawSync, deflateSync } from "node:zlib"
 
 import { runInTenantScope } from "@mirabase/database"
 import { PermanentProcessingError } from "@mirabase/document-parsing"
 import { zipSync } from "fflate"
-import { afterAll, afterEach, describe, expect, test } from "vitest"
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest"
 
 import { runWithFields } from "../observability/context.js"
 import { captureLogs } from "../observability/logger.js"
 import { MARKUP_LIMITS, MarkupTooComplexError, markupShape, parseHtml } from "./dom.js"
 import { extractArticle } from "./extract-article.js"
-import { ExtractionBusyError, ExtractionMemoryError, ExtractionPool, ExtractionTimeoutError, SMALL_INPUT_BYTES, extractionBudgetMs, type WorkerFactory } from "./extraction-pool.js"
-import { configureExtraction, extractionLimitsFromEnv, extractionPool, isolatedArticle, isolatedTextFile, runExtraction } from "./extraction.js"
+import { ExtractionBusyError, ExtractionMemoryError, ExtractionPool, ExtractionTimeoutError, SMALL_INPUT_BYTES, extractionBudgetMs, extractionBufferBudgetBytes, heapCeilingMb, type WorkerFactory } from "./extraction-pool.js"
+import { configureExtraction, extractionLimitsFromEnv, extractionPool, isolatedArticle, isolatedPdfTextExtractor, isolatedTextFile, runExtraction } from "./extraction.js"
 import { classifyFile, parseHtmlFile, parseOfficeFile, parseOfficeFileIsolated } from "./parsers.js"
 import { fileParserRegistry } from "./registry/file-parsers.js"
 import { forgetLoadedPluginsForTest, loadProviderPlugins, registerProviderPlugin } from "./registry/plugins.js"
@@ -34,6 +37,36 @@ const workbook = (sheet: string): Uint8Array => zipSync({
   "xl/_rels/workbook.xml.rels": encoder.encode('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'),
   "xl/worksheets/sheet1.xml": encoder.encode(sheet),
 }, { level: 9 })
+
+type PdfStream = { readonly dictionary: string; readonly data: Uint8Array }
+/** A one-page PDF with this content stream and, optionally, one image. */
+function pdfFile(content: PdfStream, image?: PdfStream): Buffer {
+  const parts: Buffer[] = [Buffer.from("%PDF-1.7\n")]
+  const offsets: number[] = []
+  let length = 9
+  const add = (...chunks: (string | Uint8Array)[]): void => {
+    for (const chunk of chunks) {
+      parts.push(Buffer.from(chunk as string))
+      length += parts.at(-1)?.length ?? 0
+    }
+  }
+  const object = (...body: (string | Uint8Array)[]): void => {
+    offsets.push(length)
+    add(`${String(offsets.length)} 0 obj\n`, ...body, "\nendobj\n")
+  }
+  const stream = ({ dictionary, data }: PdfStream): void => { object(`<<${dictionary}/Length ${String(data.length)}>>stream\n`, data, "\nendstream") }
+  object("<</Type/Catalog/Pages 2 0 R>>")
+  object("<</Type/Pages/Kids[3 0 R]/Count 1>>")
+  object(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 5 0 R/Resources<</Font<</F 4 0 R>>${image === undefined ? "" : "/XObject<</I 6 0 R>>"}>>>>`)
+  object("<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>")
+  stream(content)
+  if (image !== undefined) stream(image)
+  const xref = length
+  add(`xref\n0 ${String(offsets.length + 1)}\n0000000000 65535 f \n`, ...offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`),
+    `trailer<</Size ${String(offsets.length + 1)}/Root 1 0 R>>\nstartxref\n${String(xref)}\n%%EOF`)
+  return Buffer.concat(parts)
+}
+const PDF_TEXT = "BT /F 12 Tf 40 700 Td (quarterly report) Tj ET"
 
 /** Runs `work` while sampling the main thread's event loop every 5 ms; returns the result and the worst gap seen. */
 async function withLoopLag<T>(work: () => Promise<T>): Promise<{ readonly value: T | undefined; readonly error: unknown; readonly lagMs: number; readonly elapsedMs: number }> {
@@ -195,6 +228,161 @@ describe("extraction-pool: a timeout, out-of-memory or cancel drops only that jo
     }
   })
 
+  test("the buffer budget is half the heap limit plus three copies of the input, and two threads fit the 4 GiB container", () => {
+    const limits = { ...extractionLimitsFromEnv({}), threads: 2 }
+    expect(extractionBufferBudgetBytes(limits, 0)).toBe(512 * 1024 * 1024)
+    expect(extractionBufferBudgetBytes(limits, 100 * 1024 * 1024)).toBe(812 * 1024 * 1024)
+    expect(limits.threads * (heapCeilingMb(limits) * 1024 * 1024 + extractionBufferBudgetBytes(limits, 0))).toBeLessThanOrEqual(3.5 * 1024 ** 3)
+  })
+
+  test("a small PDF that holds far more memory outside the heap than it may fails as document_too_large, and the next PDF parses on a new thread", async () => {
+    // 200 MiB of blanks, compressed twice. Each fully flushed block repeats as it is, so nothing large is built here.
+    const block = deflateRawSync(Buffer.alloc(1024 * 1024, " "), { finishFlush: constants.Z_FULL_FLUSH })
+    const once = Buffer.concat([Buffer.from([0x78, 0x9c]), ...Array.from({ length: 200 }, () => block), Buffer.from([0x03, 0x00])])
+    const bytes = pdfFile({ dictionary: "/Filter[/FlateDecode/FlateDecode]", data: deflateSync(once) })
+    expect(bytes.byteLength).toBeLessThan(8 * 1024)
+    await configureExtraction({ threads: 1, baseBudgetMs: 60_000, memoryMb: 128 })
+    const error = await isolatedPdfTextExtractor().extract({ filename: "a.pdf", mime: "application/pdf", bytes }).catch((thrown: unknown) => thrown)
+    expect(error).toBeInstanceOf(ExtractionMemoryError)
+    expect((error as Error).message).toMatch(/^document_too_large: .* 64 MiB memory budget/u)
+    const next = await isolatedPdfTextExtractor().extract({ filename: "b.pdf", mime: "application/pdf", bytes: pdfFile({ dictionary: "", data: encoder.encode(PDF_TEXT) }) })
+    expect(next.text).toEqual(["quarterly report"])
+    expect(extractionPool().threadCount).toBe(1)
+  })
+
+  test("what an earlier parse left on the thread is not held against the next one: it runs again on a new thread", async () => {
+    const stub = `
+      const { parentPort, threadId } = require("node:worker_threads");
+      const kept = [];
+      parentPort.on("message", ({ id, op, args: [mib] }) => {
+        if (op === "buffers") kept.push(Buffer.alloc(mib * 1024 * 1024, 1));
+        if (op === "heap") kept.push(new Array(mib * 1024 * 1024 / 8).fill(0.5));
+        setTimeout(() => { parentPort.postMessage({ type: "done", id, value: threadId }); }, op === "slow" ? 60_000 : 300);
+      });
+      parentPort.postMessage({ type: "ready" });`
+    const limits = { threads: 1, baseBudgetMs: 30_000, budgetPerMiBMs: 0, memoryMb: 64 }
+    const pool = new ExtractionPool(limits, () => new Worker(stub, { eval: true, resourceLimits: { maxOldGenerationSizeMb: 256 } }))
+    const MIB = 1024 * 1024
+    try {
+      // Within its own budget (32 + 3 * 20 MiB), but over that of a small task.
+      const first = await pool.run("buffers", [80], { inputBytes: 20 * MIB })
+      const second = await pool.run("small", [], { inputBytes: 0 })
+      expect(second).not.toBe(first)
+      // The new thread is kept, and a task that needs too much itself is refused after one more try, on a new thread too.
+      expect(await pool.run("small", [], { inputBytes: 0 })).toBe(second)
+      for (const op of ["buffers", "heap"]) {
+        const logs = captureLogs()
+        try {
+          await expect(pool.run(op, [100], { inputBytes: 0 })).rejects.toBeInstanceOf(ExtractionMemoryError)
+          expect(logs.lines().filter((line) => line["event"] === "extraction.memory_exceeded").map((line) => line["rerun"])).toEqual([true, false])
+        } finally {
+          logs.restore()
+        }
+        expect(await pool.run("small", [], { inputBytes: 0 })).not.toBe(second)
+        expect(pool.threadCount).toBe(1)
+      }
+      // The second run can be cancelled like the first.
+      await pool.run("buffers", [80], { inputBytes: 20 * MIB })
+      const controller = new AbortController()
+      const running = pool.run("slow", [], { inputBytes: 0, signal: controller.signal })
+      setTimeout(() => { controller.abort(new Error("job cancelled")) }, 1_000)
+      await expect(running).rejects.toThrow("job cancelled")
+      expect(await pool.run("small", [], { inputBytes: 0 })).toBeTypeOf("number")
+    } finally {
+      await pool.close()
+    }
+  })
+
+  test("a parse whose heap stays between the budget and the point where it is stopped finishes", async () => {
+    const stub = `
+      const { parentPort } = require("node:worker_threads");
+      parentPort.on("message", ({ id, args: [mib] }) => {
+        const held = new Array(mib * 1024 * 1024 / 8).fill(0.5);
+        setTimeout(() => { parentPort.postMessage({ type: "done", id, value: held.length }); }, 500);
+      });
+      parentPort.postMessage({ type: "ready" });`
+    // Budget 64 MiB, V8's limit 128, so a heap is stopped above 96. The stub itself holds about 4 MiB.
+    const spawn: WorkerFactory = (limits) => new Worker(stub, { eval: true, resourceLimits: { maxOldGenerationSizeMb: heapCeilingMb(limits) } })
+    const pool = new ExtractionPool({ threads: 1, baseBudgetMs: 30_000, budgetPerMiBMs: 0, memoryMb: 64 }, spawn)
+    try {
+      expect(await pool.run("hold", [76], { inputBytes: 0 })).toBe(76 * 1024 * 1024 / 8)
+      await expect(pool.run("hold", [104], { inputBytes: 0 })).rejects.toBeInstanceOf(ExtractionMemoryError)
+    } finally {
+      await pool.close()
+    }
+  })
+
+  test("a task queued while a new thread starts for a second run gets a thread of its own", async () => {
+    const stub = `
+      const { parentPort } = require("node:worker_threads");
+      let kept;
+      parentPort.on("message", ({ id, op }) => {
+        if (op === "buffers") kept = Buffer.alloc(80 * 1024 * 1024, 1);
+        setTimeout(() => { parentPort.postMessage({ type: "done", id, value: op }); }, op === "slow" ? 60_000 : 0);
+      });
+      parentPort.postMessage({ type: "ready" });`
+    let queued: Promise<unknown> | undefined
+    let spawned = 0
+    const pool: ExtractionPool = new ExtractionPool({ threads: 2, baseBudgetMs: 90_000, budgetPerMiBMs: 0, memoryMb: 64 }, () => {
+      spawned += 1
+      if (spawned === 2) queueMicrotask(() => { queued = pool.run("small", [], { inputBytes: 0 }) })
+      return new Worker(stub, { eval: true })
+    })
+    try {
+      await pool.run("buffers", [], { inputBytes: 20 * 1024 * 1024 })
+      const slow = pool.run("slow", [], { inputBytes: 0, signal: AbortSignal.timeout(10_000) }).catch(() => "slow ended")
+      await vi.waitFor(() => { expect(queued).toBeDefined() }, 5_000)
+      expect(await Promise.race([queued, slow])).toBe("small")
+      expect(pool.threadCount).toBe(2)
+    } finally {
+      await pool.close()
+    }
+  }, 20_000)
+
+  test("the copies of a large ordinary PDF do not count against the buffer budget", async () => {
+    await configureExtraction({ threads: 1, baseBudgetMs: 60_000, memoryMb: 128 })
+    const scan: PdfStream = { dictionary: "/Type/XObject/Subtype/Image/Width 2480/Height 3508/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/DCTDecode", data: Buffer.alloc(40 * 1024 * 1024, 7) }
+    const parsed = await isolatedPdfTextExtractor().extract({ filename: "scan.pdf", mime: "application/pdf", bytes: pdfFile({ dictionary: "", data: encoder.encode(`${PDF_TEXT} /I Do`) }, scan) })
+    expect(parsed.text).toEqual(["quarterly report"])
+  })
+
+  test("buffers are measured only while a task runs, and a worker that cannot answer because it exits fails its own task", async () => {
+    const stub = `
+      const { parentPort } = require("node:worker_threads");
+      parentPort.on("message", (request) => {
+        setTimeout(() => {
+          if (request.op === "exit") process.exit(3);
+          parentPort.postMessage({ type: "done", id: request.id, value: "ok" });
+        }, 200);
+      });
+      parentPort.postMessage({ type: "ready" });`
+    const measured: ReturnType<typeof vi.spyOn>[] = []
+    const pool = new ExtractionPool({ threads: 1, baseBudgetMs: 30_000, budgetPerMiBMs: 0, memoryMb: 64 }, () => {
+      const worker = new Worker(stub, { eval: true })
+      measured.push(vi.spyOn(worker, "getHeapStatistics"))
+      return worker
+    })
+    const calls = (): number => measured[0]?.mock.calls.length ?? 0
+    const idle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 200) })
+    try {
+      expect(await pool.run("sleep", [], { inputBytes: 0 })).toBe("ok")
+      const afterFirst = calls()
+      expect(afterFirst).toBeGreaterThan(0)
+      await idle()
+      expect(calls()).toBe(afterFirst)
+      measured[0]?.mockRejectedValue(Object.assign(new Error("Worker instance not running"), { code: "ERR_WORKER_NOT_RUNNING" }))
+      expect(await pool.run("sleep", [], { inputBytes: 0 })).toBe("ok")
+      await expect(pool.run("exit", [], { inputBytes: 0 })).rejects.toThrow("extraction worker failed: extraction worker exited with code 3")
+      const afterExit = calls()
+      await idle()
+      expect(calls()).toBe(afterExit)
+      expect(await pool.run("sleep", [], { inputBytes: 0 })).toBe("ok")
+      expect(measured).toHaveLength(2)
+    } finally {
+      await pool.close()
+    }
+  })
+
   test("logs recorded in the thread are handed back and written in the caller's context on the main thread", async () => {
     const logs = captureLogs()
     try {
@@ -290,7 +478,8 @@ describe("plugin file parsers run in the isolated thread", () => {
   const ICS = fileURLToPath(new URL("./fixtures/example-ics-parser-plugin.mjs", import.meta.url))
   const dir = mkdtempSync(join(tmpdir(), "mirabase-parser-plugin-"))
   const PROBE = join(dir, "probe-plugin.mjs")
-  // `.where` reports the thread it ran on; `.spin` never returns; `.throws` fails; `.grow` allocates without bound.
+  // `.where` reports the thread it ran on; `.spin` never returns; `.throws` fails; `.grow` allocates without bound; `.rows`
+  // works on 52 MiB more every 150 ms.
   writeFileSync(PROBE, `
     import { isMainThread, threadId } from "node:worker_threads"
     export default {
@@ -300,6 +489,7 @@ describe("plugin file parsers run in the isolated thread", () => {
         api.parser.register("spin", { extensions: [".spin"], parse: () => { for (;;) {} } })
         api.parser.register("throws", { extensions: [".throws"], parse: (file) => { throw new Error("cannot read " + file.filename + "\\nsecond line") } })
         api.parser.register("grow", { extensions: [".grow"], parse: () => { const held = []; for (;;) held.push(new Array(1_000_000).fill(held.length)) } })
+        api.parser.register("rows", { extensions: [".rows"], parse: () => { const held = []; for (;;) { held.push(new Array(6_815_744).fill({})); const next = Date.now() + 150; while (Date.now() < next) {} } } })
       },
     }
   `)
@@ -318,7 +508,7 @@ describe("plugin file parsers run in the isolated thread", () => {
     // Without the plugin the same bytes are plain text.
     expect((await isolatedTextFile(calendar)).content).toContain("BEGIN:VCALENDAR")
     await load(ICS, PROBE)
-    expect(fileParserRegistry.ids()).toEqual(["grow", "ics", "spin", "throws", "where"])
+    expect(fileParserRegistry.ids()).toEqual(["grow", "ics", "rows", "spin", "throws", "where"])
     expect(classifyFile("team.ics", "application/octet-stream")).toBe("text")
     const parsed = await isolatedTextFile(calendar)
     expect(parsed).toMatchObject({ format: "markdown", content: "## Design review\n- When: 2026-11-21 14:00 UTC", meta: { parser: "plugin:ics", parser_meta: { events: 1 } } })
@@ -347,6 +537,35 @@ describe("plugin file parsers run in the isolated thread", () => {
     await configureExtraction({ threads: 1, baseBudgetMs: 30_000, memoryMb: 64 })
     await expect(isolatedTextFile(file("a.grow"))).rejects.toBeInstanceOf(ExtractionMemoryError)
     expect((await isolatedTextFile(file("a.where"))).content).toBe("ran")
+  })
+
+  test("a parser whose next large allocation would not fit is stopped before V8 ends the whole process", async () => {
+    // In a process of its own: without the measured heap budget, V8 aborts it and nothing below is printed.
+    const hooks = `
+      import { existsSync } from "node:fs"
+      import { registerHooks } from "node:module"
+      registerHooks({ resolve(specifier, context, next) {
+        if (specifier.startsWith(".") && specifier.endsWith(".js") && context.parentURL?.startsWith("file:")) {
+          const source = new URL(specifier.slice(0, -3) + ".ts", context.parentURL)
+          if (existsSync(source)) return next(source.href, context)
+        }
+        return next(specifier, context)
+      } })`
+    const script = `
+      const { configureExtraction, isolatedTextFile } = await import(${JSON.stringify(new URL("./extraction.ts", import.meta.url).href)})
+      const { loadProviderPlugins } = await import(${JSON.stringify(new URL("./registry/plugins.ts", import.meta.url).href)})
+      await loadProviderPlugins({ MIRABASE_PROVIDER_PLUGINS: ${JSON.stringify(PROBE)} })
+      await configureExtraction({ threads: 1, baseBudgetMs: 30_000, memoryMb: 256 })
+      const parse = (filename) => isolatedTextFile({ filename, mime: "application/octet-stream", bytes: Buffer.from("x") })
+      const refused = await parse("a.rows").catch((error) => error.message)
+      console.log(JSON.stringify([refused, (await parse("a.where")).content]))
+      process.exit(0)`
+    const entry = join(dir, "engine.mjs")
+    writeFileSync(entry, script)
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "--no-warnings", "--experimental-transform-types", "--import", `data:text/javascript,${encodeURIComponent(hooks)}`, entry,
+    ], { timeout: 60_000 })
+    expect(JSON.parse(stdout.trim().split("\n").at(-1) ?? "")).toEqual([expect.stringMatching(/^document_too_large: .* 256 MiB memory budget/u), "ran"])
   })
 
   test("a throwing parser fails the file permanently with the first line of its message", async () => {

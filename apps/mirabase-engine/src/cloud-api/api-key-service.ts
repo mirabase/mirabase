@@ -12,6 +12,8 @@ import {
   API_KEY_TOKEN_PREFIX,
   CapabilitySchema,
   lockLiveApiKey,
+  MANAGEMENT_KEY_TOKEN_PREFIX,
+  managementKeyOf,
   type AuthContext,
   type Capability,
   type LiveApiKey,
@@ -19,6 +21,7 @@ import {
 import { unauthorized } from "../access/auth/errors.js"
 import { auditGovernanceAttempt, recordGovernanceEvent } from "../access/access-events.js"
 import { assertNotSpaceBoundKey } from "./delegation-bounds.js"
+import { assertManagementReach, MANAGEMENT_GRANTABLE_CAPABILITIES } from "./management-key.js"
 import {
   assertCredentialMayShowKeys,
   assertSealedCopyUsable,
@@ -41,6 +44,7 @@ import {
   heldLocks,
   insertKey,
   keyRotationRebindsWork,
+  narrowKey,
   reissueKey,
   revokeKey,
   revokeKeyRow,
@@ -182,7 +186,15 @@ async function lockAdminPrincipals(
   return { issuing, target: principals.rows.find((row) => row.id === targetPrincipalId) }
 }
 
-function adminFacts({ issuing, target }: LockedAdmin, issuingKey: LiveApiKey | undefined): TenantAdminFacts {
+function adminFacts({ issuing, target }: LockedAdmin, issuingKey: LiveApiKey | undefined, management: boolean): TenantAdminFacts {
+  // A management key holds no capability of its own; what it may hand out is a fixed list within the Owner's.
+  // `assertManagementReach` limits whom it acts on, so it is not a narrowed key acting for itself.
+  if (management) {
+    return {
+      grantable: issuing.capabilities.filter((capability) => MANAGEMENT_GRANTABLE_CAPABILITIES.some((granted) => granted === capability)),
+      issuingKey, keyNarrowed: false, target,
+    }
+  }
   const grantable = issuing.capabilities.filter((capability) =>
     issuingKey === undefined || issuingKey.capabilities.includes(capability))
   return {
@@ -204,7 +216,7 @@ export async function lockTenantAdmin(
   const locked = await lockAdminPrincipals(tx, issuer, action, targetPrincipalId, lock)
   const issuingKey = issuer.api_key === undefined ? undefined
     : await lockLiveApiKey(tx, issuer.tenant_id, issuer.principal_id, issuer.api_key.key_id)
-  return adminFacts(locked, issuingKey)
+  return adminFacts(locked, issuingKey, managementKeyOf(issuer) !== undefined)
 }
 
 type GovernedKey = ApiKeyRow & { readonly live: boolean }
@@ -247,7 +259,11 @@ async function lockKeyGovernance(
     metadata_scope: issuing.metadata_scope,
     expires_text: issuing.expires_text,
   }
-  return { ...adminFacts(locked, issuingKey), current: rows.find((row) => row.id === keyId) }
+  // A management key is not reachable through the key routes: it has its own (`management-key-service.ts`).
+  return {
+    ...adminFacts(locked, issuingKey, managementKeyOf(issuer) !== undefined),
+    current: rows.find((row) => row.id === keyId && !isManagementKeyRow(row)),
+  }
 }
 
 /** Capabilities the key can actually use: those its principal still has. */
@@ -317,7 +333,7 @@ async function assertFutureExpiry(tx: Transaction, expiresAt: string | undefined
 }
 
 /** A key that expires cannot issue a key that outlives it. Compared in SQL; never parsed as a JS Date. */
-async function assertExpiresWithinIssuer(
+export async function assertExpiresWithinIssuer(
   tx: Transaction,
   issuingKey: LiveApiKey | undefined,
   expiresAt: string | undefined,
@@ -343,6 +359,7 @@ async function issueInTransaction(
   assertNotManagedIssuer(issuer)
   await guardTenantLifecycleWrite(tx, issuer.tenant_id)
   const { grantable, issuingKey, keyNarrowed, target } = await lockTenantAdmin(tx, issuer, "issue API keys", input.principalId)
+  await assertManagementReach(tx, issuer, target, "extend")
   const capabilities = [...new Set(input.capabilities)]
   const allowedSpaceIds = input.allowedSpaceIds === undefined ? undefined : [...new Set(input.allowedSpaceIds)]
   const decision = await beginOptionalIdempotentCommand(tx, {
@@ -400,7 +417,9 @@ async function issueInTransaction(
     if (missing !== -1) throw new EngineError("not_found", 404, "Space not found", `allowed_space_ids[${String(missing)}]`)
   }
   await assertFutureExpiry(tx, input.expiresAt)
-  await assertExpiresWithinIssuer(tx, issuingKey, input.expiresAt)
+  // A key issued by a management key may outlive it: a management key that lasts 30 days has to be able to issue a
+  // normal team key. Revoking it offers to revoke those keys too (`revoke_issued_keys`).
+  if (managementKeyOf(issuer) === undefined) await assertExpiresWithinIssuer(tx, issuingKey, input.expiresAt)
 
   // Rotation (one for one) and `developer-bootstrap` (a new tenant) skip this check.
   if (limits !== undefined) await assertTenantResourceRoom(tx, limits, issuer.tenant_id, limits.mcpOAuth === true ? "static_api_keys" : "api_keys")
@@ -467,9 +486,11 @@ export async function revokeApiKey(engine: Engine, issuer: AuthContext, keyId: s
       await guardTenantLifecycleWrite(tx, issuer.tenant_id)
       const { current, grantable, target } = await lockKeyGovernance(tx, issuer, "revoke API keys", keyId)
       if (current === undefined || target === undefined) throw new EngineError("not_found", 404, "API key not found", "key_id")
+      await assertManagementReach(tx, issuer, target, "reduce")
       if (current.revoked_text !== null) return false
       if (keyId !== issuer.api_key?.key_id) {
-        assertKeyWithinReach(effectiveCapabilities(current, target), grantable)
+        // A management key may take away what it could not hand out, such as an agent's key with `knowledge:manage`.
+        if (managementKeyOf(issuer) === undefined) assertKeyWithinReach(effectiveCapabilities(current, target), grantable)
         // Revoking another principal's key follows ownership too: an Admin cannot revoke keys of the Owner, of other
         // Admins, or of agents created by others.
         await assertPrincipalAuthority(tx, issuer, target, "revoke")
@@ -491,7 +512,12 @@ export async function revokeApiKey(engine: Engine, issuer: AuthContext, keyId: s
  * prefix identifies them.
  */
 function isManagedKey(row: { readonly prefix: string }): boolean {
-  return !row.prefix.startsWith(API_KEY_TOKEN_PREFIX)
+  return !row.prefix.startsWith(API_KEY_TOKEN_PREFIX) && !isManagementKeyRow(row)
+}
+
+/** The prefix is written by the server from the token it generated, and only a management key gets `mb_manage_`. */
+function isManagementKeyRow(row: { readonly prefix: string }): boolean {
+  return row.prefix.startsWith(MANAGEMENT_KEY_TOKEN_PREFIX)
 }
 
 function assertNotManagedIssuer(issuer: AuthContext): void {
@@ -512,6 +538,7 @@ async function rotateInTransaction(
   // sees the key revoked.
   const { current, grantable, issuingKey, keyNarrowed, target } =
     await lockKeyGovernance(tx, issuer, "rotate API keys", keyId)
+  await assertManagementReach(tx, issuer, target, "extend")
   const decision = await beginOptionalIdempotentCommand(tx, {
     auth: issuer,
     key: idempotencyKey,
@@ -544,7 +571,7 @@ async function rotateInTransaction(
   // checked: the new key keeps the old expiry, or a short-lived key could be rotated into a long-lived one.
   const capabilities = effectiveCapabilities(current, target)
   assertKeyWithinReach(capabilities, grantable)
-  await assertExpiresWithinIssuer(tx, issuingKey, current.expires_text ?? undefined)
+  if (managementKeyOf(issuer) === undefined) await assertExpiresWithinIssuer(tx, issuingKey, current.expires_text ?? undefined)
   await revokeKeyRow(tx, issuer.tenant_id, keyId)
   // Prepaid tokens: the new key inherits the old key's limit and usage, so rotation does not reset them. Webhooks and
   // in-flight tree jobs of the old key move to the new one only with MIRABASE_ROTATION_REBINDS_WORK=on (the team
@@ -589,6 +616,102 @@ export async function rotateApiKey(
   return auditGovernanceAttempt(scoped, issuer, attempt, async () => {
     assertNotSpaceBoundKey(issuer, "rotate an API key")
     return scoped.db.transaction((tx) => rotateInTransaction(tx, scoped, issuer, keyId, idempotencyKey, limits))
+  })
+}
+
+export type NarrowApiKeyInput = {
+  readonly name?: string
+  readonly capabilities?: readonly Capability[]
+  readonly allowedSpaceIds?: readonly string[]
+  /** Passed to PostgreSQL as is; never parsed as a JS Date. */
+  readonly expiresAt?: string
+}
+
+function onlyNarrows(message: string, field: string): EngineError {
+  return new EngineError("api_key_only_narrows", 409, `${message}: an issued key can only lose access. Issue a new key instead`, field)
+}
+
+/** Every given value must be within the current one; the row is locked. */
+async function assertNarrower(tx: Transaction, issuer: AuthContext, current: GovernedKey, input: NarrowApiKeyInput): Promise<void> {
+  if (input.capabilities?.some((capability) => !current.capabilities.includes(capability)) === true) {
+    throw onlyNarrows("grant_capabilities adds a capability the key does not have", "grant_capabilities")
+  }
+  if (input.allowedSpaceIds !== undefined) {
+    const bound = current.allowed_space_ids
+    if (bound !== null && input.allowedSpaceIds.some((id) => !bound.includes(id))) {
+      throw onlyNarrows("allowed_space_ids adds a Space the key cannot use", "allowed_space_ids")
+    }
+    if (bound === null) {
+      const visible = [
+        ...await selectVisibleSpaceIds(tx, issuer, input.allowedSpaceIds),
+        ...await selectSpaceIdsVisibleToPrincipal(tx, issuer.tenant_id, current.principal_id, input.allowedSpaceIds),
+      ]
+      const missing = input.allowedSpaceIds.findIndex((id) => !visible.includes(id))
+      if (missing !== -1) throw new EngineError("not_found", 404, "Space not found", `allowed_space_ids[${String(missing)}]`)
+    }
+  }
+  if (input.expiresAt !== undefined) {
+    await assertFutureExpiry(tx, input.expiresAt)
+    if (current.expires_text !== null) {
+      const row = (await tx.query<{ readonly earlier: boolean }>(
+        "SELECT $1::timestamptz <= $2::timestamptz AS earlier", [input.expiresAt, current.expires_text],
+      )).rows[0]
+      if (row?.earlier !== true) throw onlyNarrows("expires_at is later than the key's expiry", "expires_at")
+    }
+  }
+}
+
+/**
+ * Takes access away from a live key without changing its token (`PATCH /v2/api-keys/{id}`): fewer capabilities, fewer
+ * Spaces, an earlier expiry, or a new name. Who may revoke a key may narrow it. A key with a token is never widened: a
+ * copy of the token may exist that its holder does not know about.
+ */
+export async function narrowApiKey(
+  engine: Engine, issuer: AuthContext, keyId: string, input: NarrowApiKeyInput, idempotencyKey: string | undefined,
+): Promise<ApiKeyView> {
+  const scoped = scopeEngine(engine, issuer)
+  const attempt = { action: "api_key.narrow", resourceKind: "api_key", resourceId: keyId } as const
+  return auditGovernanceAttempt(scoped, issuer, attempt, async () => {
+    assertNotManagedIssuer(issuer)
+    assertNotSpaceBoundKey(issuer, "narrow an API key")
+    return scoped.db.transaction(async (tx) => {
+      await guardTenantLifecycleWrite(tx, issuer.tenant_id)
+      const { current, grantable, target } = await lockKeyGovernance(tx, issuer, "narrow API keys", keyId)
+      const capabilities = input.capabilities === undefined ? undefined : [...new Set(input.capabilities)]
+      const allowedSpaceIds = input.allowedSpaceIds === undefined ? undefined : [...new Set(input.allowedSpaceIds)]
+      const decision = await beginOptionalIdempotentCommand(tx, {
+        auth: issuer, key: idempotencyKey, operation: "v2:api-key:narrow",
+        input: {
+          key_id: keyId, name: input.name ?? null, capabilities: capabilities?.toSorted() ?? null,
+          allowed_space_ids: allowedSpaceIds?.toSorted() ?? null, expires_at: input.expiresAt ?? null,
+        },
+        responseSchema: ApiKeyViewSchema,
+      })
+      if (decision?.kind === "replay") return decision.body
+      if (current === undefined || target === undefined) throw new EngineError("not_found", 404, "API key not found", "key_id")
+      await assertManagementReach(tx, issuer, target, "reduce")
+      if (managementKeyOf(issuer) === undefined) assertKeyWithinReach(effectiveCapabilities(current, target), grantable)
+      await assertPrincipalAuthority(tx, issuer, target, "revoke")
+      if (!current.live) throw new EngineError("api_key_not_live", 409, "A revoked or expired API key cannot be changed", "key_id")
+      if (isManagedKey(current)) {
+        throw new EngineError("managed_key", 409, "This key belongs to an MCP connection: change the connection in the console", "key_id")
+      }
+      const narrowed = {
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(capabilities === undefined ? {} : { capabilities }),
+        ...(allowedSpaceIds === undefined ? {} : { allowedSpaceIds }),
+        ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
+      }
+      await assertNarrower(tx, issuer, current, narrowed)
+      const row = await narrowKey(continueGovernance(tx, issuer.tenant_id, { engine: scoped, actor: issuer }), heldLocks.keys([keyId]), keyId, narrowed)
+      const facts = (key: ApiKeyRow) => ({
+        name: key.name, capabilities: key.capabilities, allowed_space_ids: key.allowed_space_ids, expires_at: key.expires_text,
+      })
+      await recordGovernanceEvent(tx, scoped, issuer, { ...attempt, detail: { before: facts(current), after: facts(row) } })
+      const view = apiKeyView(row, scoped.apiKeySeal)
+      await completeOptionalIdempotentCommand({ tx, decision, status: 200, body: view })
+      return view
+    })
   })
 }
 
@@ -692,9 +815,17 @@ export function assertTenantAdminReader(auth: AuthContext, action: string): void
   if (!auth.roles.includes(TENANT_ADMIN_ROLE)) throw forbiddenIssue(`Only an account Owner or Admin (on a self-hosted server, an admin key) can ${action}`)
 }
 
-async function selectApiKey(engine: Engine, auth: AuthContext, keyId: string): Promise<ApiKeyView | undefined> {
+/**
+ * What a management key sees of the keys: those of AI agents, since it acts on no other (`assertManagementReach`).
+ */
+function readableKeysSql(auth: AuthContext): string {
+  return managementKeyOf(auth) === undefined ? "" : ` AND principal_id IN (
+        SELECT agent.id FROM principals AS agent WHERE agent.tenant = $1 AND '${AGENT_ROLE}' = ANY(agent.roles))`
+}
+
+async function selectApiKey(engine: Engine, auth: AuthContext, keyId: string, filter = ""): Promise<ApiKeyView | undefined> {
   const row = (await scopeEngine(engine, auth).db.query<ApiKeyRow>(
-    `SELECT ${API_KEY_VIEW_COLUMNS} FROM api_keys WHERE tenant = $1 AND id = $2`,
+    `SELECT ${API_KEY_VIEW_COLUMNS} FROM api_keys WHERE tenant = $1 AND id = $2${filter}`,
     [auth.tenant_id, keyId],
   )).rows[0]
   return row === undefined ? undefined : apiKeyView(row, engine.apiKeySeal)
@@ -702,7 +833,8 @@ async function selectApiKey(engine: Engine, auth: AuthContext, keyId: string): P
 
 export async function readApiKey(engine: Engine, auth: AuthContext, keyId: string): Promise<ApiKeyView> {
   assertTenantAdminReader(auth, "read API keys")
-  const view = await selectApiKey(engine, auth, keyId)
+  // Management keys have their own routes, so no client of this one meets a key of a kind it does not know.
+  const view = await selectApiKey(engine, auth, keyId, ` AND management IS NOT TRUE${readableKeysSql(auth)}`)
   if (view === undefined) throw new EngineError("not_found", 404, "API key not found", "key_id")
   return view
 }
@@ -715,7 +847,7 @@ export async function listApiKeys(engine: Engine, auth: AuthContext, query: ApiK
   const cursor = query.cursor === undefined ? "" : ` AND id > $${params.push(query.cursor)}`
   const rows = (await scopeEngine(engine, auth).db.query<ApiKeyRow>(
     `SELECT ${API_KEY_VIEW_COLUMNS} FROM api_keys
-      WHERE tenant = $1${cursor} ORDER BY id LIMIT $${params.push(query.limit + 1)}`,
+      WHERE tenant = $1 AND management IS NOT TRUE${readableKeysSql(auth)}${cursor} ORDER BY id LIMIT $${params.push(query.limit + 1)}`,
     params,
   )).rows
   const page = rows.slice(0, query.limit)

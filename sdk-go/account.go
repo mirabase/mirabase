@@ -2,7 +2,7 @@ package mirabase
 
 import "context"
 
-// KeysService reads API keys. Reach it as Client.Keys. Issuing and revoking keys is left to the console.
+// KeysService reads and narrows API keys. Reach it as Client.Keys. Issuing and revoking keys is left to the console and the CLI.
 type KeysService struct{ c *Client }
 
 // List lists the account's API keys. params may be nil.

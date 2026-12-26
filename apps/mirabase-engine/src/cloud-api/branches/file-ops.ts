@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { discardBranchBlob, putBranchBlob } from "../../branches/blobs.js"
 import { overlayEtagValue, resolveEffective, type Effective, type ResolvedPath } from "../../branches/resolve.js"
-import { heldBlob, setNodeOccurredAt } from "../../branches/store.js"
+import { heldBlob, originsOf, setNodeOccurredAt } from "../../branches/store.js"
 import { effectiveSubtree, rebase, samePath, type SubtreeItem } from "../../branches/tree.js"
 import type { DeveloperApiLimits } from "../../developer-api/config.js"
 import type { Engine } from "../../engine.js"
@@ -107,6 +107,15 @@ type NodePlan = BranchFileTarget & {
   readonly onCommit?: BranchCommitHook
 }
 
+/**
+ * The Space's If-Match rule for agents on a branch. The principal that created the branch writes it freely: the merge
+ * checks for conflicts with main, and installed CLIs (`sync`, `mount`) send no version on the branch they made.
+ */
+async function assertBranchIfMatch(session: BranchSession, input: { readonly exists: boolean; readonly ifMatch: string | undefined }): Promise<void> {
+  if (session.branch.created_by === session.auth.principal_id) return
+  await assertAgentIfMatch(session.tx, session.auth, { spaceId: session.scope.spaceId, ...input })
+}
+
 /** Thrown by the first pass when bytes must be stored: roll back and store them outside the transaction. */
 const BLOB_REQUIRED = Symbol("branch-blob-required")
 
@@ -130,7 +139,7 @@ async function commitNode(
     const { target } = resolved
     const etag = await effectiveEtag(session, target, plan.field)
     assertPreconditions(etag, plan.preconditions)
-    await assertAgentIfMatch(tx, auth, { spaceId: plan.spaceId, exists: etag !== undefined, ifMatch: plan.preconditions.ifMatch })
+    await assertBranchIfMatch(session, { exists: etag !== undefined, ifMatch: plan.preconditions.ifMatch })
     if (plan.baselineEtag !== undefined && etag !== plan.baselineEtag) throw baselineMoved(etag)
     const previous = target.source === "overlay" ? target.node : undefined
     const mode = plan.mode ?? previous?.mode ?? "644"
@@ -249,7 +258,7 @@ export async function preflightBranchWrite(engine: Engine, auth: AuthContext, li
     effectiveFile(resolved, target.field)
     const etag = await effectiveEtag(opened.session, resolved.target, target.field)
     assertPreconditions(etag, target.preconditions)
-    await assertAgentIfMatch(tx, auth, { spaceId: target.spaceId, exists: etag !== undefined, ifMatch: target.preconditions.ifMatch })
+    await assertBranchIfMatch(opened.session, { exists: etag !== undefined, ifMatch: target.preconditions.ifMatch })
   })
 }
 
@@ -270,7 +279,7 @@ async function readPatchBaseline(scoped: Engine, auth: AuthContext, limits: Deve
     if (effective.source === "overlay" && effective.kind === "file") {
       const blob = nodeBlob(effective.node)
       assertPreconditions(overlayEtagValue(blob.sha256), target.preconditions)
-      await assertAgentIfMatch(tx, auth, { spaceId: target.spaceId, exists: true, ifMatch: target.preconditions.ifMatch })
+      await assertBranchIfMatch(opened.session, { exists: true, ifMatch: target.preconditions.ifMatch })
       return {
         kind: "ready", etag: overlayEtagValue(blob.sha256), mode: blob.mode,
         baseline: {
@@ -283,7 +292,7 @@ async function readPatchBaseline(scoped: Engine, auth: AuthContext, limits: Deve
     if (effective.source !== "main" || effective.node.entry_id === null) throw pathNotFound(target.field)
     const file = await readMainFile(tx, scope.tenantId, effective.node.entry_id, target.field)
     assertPreconditions(file.version_id, target.preconditions)
-    await assertAgentIfMatch(tx, auth, { spaceId: target.spaceId, exists: true, ifMatch: target.preconditions.ifMatch })
+    await assertBranchIfMatch(opened.session, { exists: true, ifMatch: target.preconditions.ifMatch })
     return {
       kind: "ready", etag: file.version_id, mode: undefined,
       baseline: {
@@ -394,16 +403,18 @@ async function moveItem(
   const overlay = "overlay" in source ? source.overlay : "source" in source && source.source === "overlay" ? source.node : undefined
   const mainEntry = "main" in source ? source.main?.entry_id ?? null
     : "source" in source && source.source === "main" ? source.node.entry_id : null
+  // The base belongs to the target path. Where the content came from goes along separately, so that a permanent deletion
+  // of that file still finds it here, whatever is written to it later.
   if (resolvedTo.target.source === "absent" && resolvedTo.target.whiteout === undefined) await assertRoom(session, 1)
   if (overlay !== undefined && overlay.kind === "symlink") {
     await writeNode(session, { path: to, display: to.display, op: "put", kind: "symlink", mode: overlay.mode, linkTarget: overlay.link_target, ...base })
   } else if (overlay !== undefined && overlay.kind === "file") {
-    await writeNode(session, fileNodeWrite({ path: to, blob: nodeBlob(overlay), base }))
+    await writeNode(session, { ...fileNodeWrite({ path: to, blob: nodeBlob(overlay), base }), ...await originsOf(session.tx, overlay) })
   } else if (mainEntry !== null) {
     const file = await readMainFile(session.tx, scope.tenantId, mainEntry, "from")
     const blob = await mainBlobFacts(session.scoped, scope.tenantId, file)
     await chargeBlob(session, limits, { sha256: blob.sha256, size: blob.size })
-    await writeNode(session, fileNodeWrite({ path: to, blob, base }))
+    await writeNode(session, { ...fileNodeWrite({ path: to, blob, base }), originEntryIds: [mainEntry], originsExact: true })
   } else {
     await writeNode(session, { path: to, display: to.display, op: "put", kind: "dir", mode: null, ...base })
   }

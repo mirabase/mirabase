@@ -99,6 +99,17 @@ export type AuthApiKey = {
    * server carry it, never a static key. Open code reads it and does not verify it.
    */
   readonly oauth?: AuthOAuthGrant
+  /**
+   * Present when the key is a management key (`cloud-api/management-key.ts`): `capabilities` is empty, every content
+   * read finds nothing and only allowlisted routes answer. `agent_use`: the Owner allowed an AI agent to use it, which
+   * opens `/mcp`.
+   */
+  readonly management?: { readonly agent_use: boolean }
+}
+
+/** The management key of the caller, or `undefined` for every other credential. */
+export function managementKeyOf(auth: { readonly api_key?: AuthApiKey }): AuthApiKey["management"] {
+  return auth.api_key?.management
 }
 
 /** Facts of an MCP OAuth connection, read on every request. */
@@ -138,6 +149,12 @@ export type AuthContext = {
    * unchanged.
    */
   readonly path_scoped?: true
+  /**
+   * The request comes from a public knowledge repository, so reads give published files only
+   * (`paths/published-files.ts`): nothing under a `.mirabase` folder, no memory, no entry without a path. It belongs to
+   * the public address, not to the key: the same key on `/v2` reads what it always did. Set only by `pathScopedAuth`.
+   */
+  readonly published_files_only?: true
 }
 
 /**
