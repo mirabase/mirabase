@@ -198,7 +198,7 @@ npx @mirabase/migrate mem0 memories.json --apply    # MIRABASE_API_KEY의 계정
 빈 디렉터리에서 코딩 에이전트를 열고 아래 프롬프트를 붙여 넣으세요. 셸 명령을 실행할 수 있는 에이전트라면 Claude Code, Codex, Cursor, Gemini CLI 등 무엇이든 됩니다.
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 mirabase 디렉터리로 이동하고 AGENTS.md의 "If you were asked to set Mirabase up for someone"
 섹션에서 1단계와 2단계를 따르세요. 사전 요구 사항을 확인하고 Docker Compose로 스타터 스택을 시작한 뒤
 데모를 실행하세요. 수정 후의 버전 ID를 기록하세요. 루트 키를 내보내는 단계는 건너뛰세요.
@@ -368,7 +368,7 @@ Claude Code에서 세션이 바뀌어도 기억하게 하려면 대화를 저장
 설치 스크립트 대신 클론에서 시작할 수도 있습니다. 릴리스를 클론하고, 엔진과 데이터베이스를 시작하고, API URL과 키를 셸에 불러온 뒤 데모를 실행합니다.
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -501,7 +501,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 Debian, Ubuntu 또는 Homebrew Python에서는 SDK를 가상 환경에 설치하세요(PEP 668): `python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`.
 
-`main`의 문서에는 아직 어떤 릴리스에도 없는 기능이 나올 수 있습니다. 그런 기능은 [변경 기록](../../CHANGELOG.md)의 "Unreleased"에 있습니다. 설치한 버전의 문서는 [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8)처럼 그 버전의 태그에서 확인하세요.
+`main`의 문서에는 아직 어떤 릴리스에도 없는 기능이 나올 수 있습니다. 그런 기능은 [변경 기록](../../CHANGELOG.md)의 "Unreleased"에 있습니다. 설치한 버전의 문서는 [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0)처럼 그 버전의 태그에서 확인하세요.
 
 클라이언트는 `MIRABASE_API_URL`과 `MIRABASE_API_KEY`에서 주소와 키를 읽습니다. 스타터의 값은 [빠른 시작](#빠른-시작)의 `eval` 줄로 불러옵니다. `MIRABASE_API_URL`이 없으면 Mirabase Cloud에 연결하며, 이때 Mirabase Cloud 키가 필요합니다.
 
@@ -828,7 +828,7 @@ MCP 클라이언트와 HTTP 클라이언트라면 무엇이든 쓸 수 있습니
 프로덕션에는 단일 머신 스택을 사용하세요. 엔진과 데이터베이스, 벡터 인덱스, 객체 저장소를 스크립트 하나로 설정합니다. 스타터가 실행 중이면 먼저 중지하세요(스타터 디렉터리에서 `docker compose -f compose.quickstart.yml down`을 실행하면 데이터는 유지됩니다). 둘 다 4010 포트를 사용합니다. 클론에서, 또는 이미 있는 `mirabase` 디렉터리에서 실행합니다(이 경우 첫 줄은 건너뜁니다):
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"

@@ -85,4 +85,4 @@ if [ "$failed" = 1 ]; then
   echo "Do not tag $TAG yet." >&2
   exit 1
 fi
-echo "Ready: git tag -s $TAG -m \"Mirabase ${TAG#v}\" && git push origin $TAG"
+echo "Ready: git tag -a $TAG -m \"Mirabase ${TAG#v}\" && git push origin $TAG"

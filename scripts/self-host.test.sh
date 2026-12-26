@@ -156,6 +156,16 @@ run agent --starter -p mine --port 4999
 [ "$RC" = 0 ] || fail "6: agent exited $RC: $OUT"
 expect 6 "(named with -p), at http://127.0.0.1:4999 (--port)"
 
+# 6b. Docker does not answer: `agent` says that there is no key to read instead of ending without a word.
+reset
+mkdir -p "$tmp/down"
+printf '#!/bin/sh\necho "Cannot connect to the Docker daemon" >&2\nexit 1\n' >"$tmp/down/docker"
+chmod +x "$tmp/down/docker"
+RC=0
+OUT=$(cd "$checkout" && env -u COMPOSE_PROJECT_NAME -u MIRABASE_PORT HOME="$tmp/home" PATH="$tmp/down:$tmp/bin:$PATH" bash scripts/self-host.sh agent --starter 2>&1) || RC=$?
+[ "$RC" != 0 ] || fail "6b: agent --starter succeeded without Docker"
+expect 6b "no root key to read: is the starter running?"
+
 # 7. A backup belongs to the user who ran it: the archives are handed over inside the helper container.
 reset
 mkdir -p "$checkout/.self-host"

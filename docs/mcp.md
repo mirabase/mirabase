@@ -34,7 +34,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js demo
 ```
 
-Save the version ID from step 2. In a source build without a chat model, step 5 prints the compact context, the edited version and the token count. The published 0.11.8 image skips the model steps. Both can serve context over MCP.
+Save the version ID from step 2. Without a chat model, step 5 prints the compact context, the edited version and the token count.
 
 The file lives in `ext:starter-demo`, outside the `default` Space. Run this once from the repository root to create a read-only key for the demo.
 
@@ -172,9 +172,11 @@ A later shell loads it with `. ~/.config/mirabase/agent.env`. A password manager
 If the key is lost or may have leaked, revoke it and issue a new one; there is nothing to recover. With the root key loaded (and `AUTH` set as above), list the keys, revoke the old one by its id, then run the commands above again from `AGENT_KEY=$(…)` for the same `AGENT_ID`:
 
 ```bash
-curl -fsS "$MIRABASE_API_URL/v2/api-keys" -H "$AUTH" | jq -r '.data[] | "\(.id)  \(.name)  \(.prefix)"'
+curl -fsS "$MIRABASE_API_URL/v2/api-keys?limit=100" -H "$AUTH" | jq -r '.data[] | select(.revoked_at | not) | "\(.id)  \(.name)  \(.prefix)"'
 curl -fsS -X DELETE "$MIRABASE_API_URL/v2/api-keys/<key id>" -H "$AUTH" > /dev/null
 ```
+
+One page holds up to 100 keys, revoked ones included. If the answer has a `next_cursor`, add `&cursor=<next_cursor>` to read on.
 
 A revoked key is refused with 401 from the next request on. `POST /v2/api-keys/{key_id}/rotate` does both steps in one call and returns the new token; send it with an `Idempotency-Key` header.
 
@@ -734,7 +736,7 @@ Give each Multica agent its own Mirabase key in its own MCP entry, so each agent
 
    The skills call the `mira.*` tools, so keep the entry at `/mcp` with a key.
 
-To check, give the agent an issue that asks it to call `mira.whoami`; the result shows its `display_name` and `key_name`. After it writes, `GET /v2/spaces/{space_id}/changes?actor_id=<principal id>` with a key that can read the Space shows `actor_display_name` and, from engine 0.11.5, `written_by.writer_name`. To share one key across agents instead, add Mirabase once in the workspace library (Settings → MCP servers) and assign it to them; their writes then all carry that one principal's name.
+To check, give the agent an issue that asks it to call `mira.whoami`; the result shows its `display_name` and `key_name`. After it writes, `GET /v2/spaces/{space_id}/activity` with a key that can read the Space lists its `display_name` with the files it changed. For each write by itself, call `GET /v2/spaces/{space_id}/changes?actor_id=<principal id>` before the agent writes, and again afterwards with `&cursor=` and the `cursor` of the first answer: each change it made with its key has `actor_display_name` and, from engine 0.11.5, `written_by.writer_name`. To share one key across agents instead, add Mirabase once in the workspace library (Settings → Shared MCP tools) and assign it to them; their writes then all carry that one principal's name.
 
 ## Tools
 

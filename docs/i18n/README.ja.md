@@ -198,7 +198,7 @@ npx @mirabase/migrate mem0 memories.json --apply    # MIRABASE_API_KEY のアカ
 空のディレクトリでコーディングエージェントを開き、次のプロンプトを貼り付けてください。シェルコマンドを実行できるエージェントならどれでも使えます（Claude Code、Codex、Cursor、Gemini CLI など）。
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 mirabase ディレクトリに移動し、AGENTS.md の「If you were asked to set Mirabase up for someone」
 の手順 1 と 2 に従ってください。前提条件を確認し、Docker Compose でスターターを起動してデモを実行し、
 編集後のバージョン ID を控えてください。ルートキーのエクスポートは省略してください。
@@ -370,7 +370,7 @@ Claude Code でセッションをまたぐメモリを使うには、会話を�
 インストーラーの代わりにクローンから始めることもできます。リリースをクローンし、エンジンとデータベースを起動して、API URL とキーをシェルに読み込み、デモを実行します。
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -503,7 +503,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 
 Debian、Ubuntu、Homebrew の Python では、SDK を仮想環境にインストールします（PEP 668）：`python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`。
 
-`main` のドキュメントには、まだどのリリースにも含まれていない機能が載っていることがあります。それらは[変更履歴](../../CHANGELOG.md)の「Unreleased」に一覧があります。インストールしたバージョンのドキュメントは、[`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8) のようなそのバージョンのタグで確認してください。
+`main` のドキュメントには、まだどのリリースにも含まれていない機能が載っていることがあります。それらは[変更履歴](../../CHANGELOG.md)の「Unreleased」に一覧があります。インストールしたバージョンのドキュメントは、[`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0) のようなそのバージョンのタグで確認してください。
 
 クライアントは `MIRABASE_API_URL` と `MIRABASE_API_KEY` からアドレスとキーを読み取ります。スターターの値は[クイックスタート](#クイックスタート)の `eval` の行で読み込みます。`MIRABASE_API_URL` がない場合は Mirabase Cloud に接続し、Mirabase Cloud のキーが必要です。
 
@@ -830,7 +830,7 @@ MCP クライアントと HTTP クライアントならどれでも使えます�
 本番環境には単一マシン構成のスタックを使います。エンジンとそのデータベース、ベクトルインデックス、オブジェクトストアを 1 つのスクリプトでセットアップします。スターターが動いている場合は先に停止してください（そのディレクトリで `docker compose -f compose.quickstart.yml down` を実行すると、データは残ります）。どちらもポート 4010 を使います。クローンから、またはすでにある `mirabase` ディレクトリから実行します（その場合は 1 行目を飛ばします）：
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"

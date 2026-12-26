@@ -217,7 +217,7 @@ Run it again whenever the source has grown: new memories and messages are added,
 Open your coding agent in an empty directory and paste this prompt. Any agent that can run shell commands works: Claude Code, Codex, Cursor, Gemini CLI and others.
 
 ```text
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git
 Enter the mirabase directory. Follow steps 1 and 2 of "If you were asked to set Mirabase
 up for someone" in AGENTS.md. Check prerequisites, start the Docker Compose starter and
 run the demo. Keep the version ID from the edit. Skip the root key export.
@@ -388,7 +388,7 @@ For memory across sessions in Claude Code, the [mirabase/skills](https://github.
 Or start from a clone: clone the release, start the engine and database, load the API URL and key into your shell, and run the demo:
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
@@ -521,7 +521,7 @@ Stop the starter with `docker compose -f compose.quickstart.yml down` (add `-v` 
 
 On Debian, Ubuntu or Homebrew Python, install the SDK in a virtual environment (PEP 668): `python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`.
 
-`main` can describe functions that no release has yet: the [changelog](CHANGELOG.md) lists them under "Unreleased". For the documentation of the version you installed, open its tag, such as [`v0.11.8`](https://github.com/mirabase/mirabase/tree/v0.11.8).
+`main` can describe functions that no release has yet: the [changelog](CHANGELOG.md) lists them under "Unreleased". For the documentation of the version you installed, open its tag, such as [`v0.12.0`](https://github.com/mirabase/mirabase/tree/v0.12.0).
 
 The clients read the address and key from `MIRABASE_API_URL` and `MIRABASE_API_KEY`, which the `eval` line in the [Quickstart](#quickstart) loads for the starter. Without `MIRABASE_API_URL` they connect to Mirabase Cloud, which needs a Mirabase Cloud key.
 
@@ -849,7 +849,7 @@ More answers: [docs/faq.md](docs/faq.md) · [mirabase.io/faq](https://mirabase.i
 For production, run the one-machine stack: the engine with its database, vector index and object store, set up by one script. Free port 4010 first. Use `docker stop -t 90 mirabase` for the single container or `docker compose -f compose.quickstart.yml down` for the starter. Both keep the data volume. From a clone, or from the `mirabase` directory you already have (then skip the first line):
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 ./scripts/self-host.sh up
 ./scripts/self-host.sh models
 eval "$(./scripts/self-host.sh client-env)"

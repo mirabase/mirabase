@@ -23,6 +23,17 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ## [Unreleased]
 
+### Changed
+
+- Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
+- The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
+  the clone lines of the README files and `docs/` name `v0.12.0`.
+
+### Fixed
+
+- **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
+  not running. Before, it failed with exit code 1 and no message.
+
 ## [0.12.0] - 2026-12-26
 
 This release rebuilds the console and adds what a team needs around it. Every Space has five pages (Home, Files,

@@ -69,7 +69,7 @@ Agent 写入时带上 `If-Match`，依据旧版本的修改会被 Mirabase 拒�
 
 ### 聊天产品要记住每个用户
 
-给每个最终用户一个单独的 Space，用你自己的用户 ID 定位，把对话写进去。每次请求指定这个 Space，或者把 SDK 客户端固定在它上面，搜索、上下文和记忆就都限定在其中（[一个最终用户一个 Space](concepts.md#space-per-user)）。这个 Space 里被遗忘的记忆默认 30 天内可以恢复（[常见问题](faq.md#can-a-memory-be-forgotten-and-can-that-be-undone)）。
+给每个最终用户一个单独的 Space，用你自己的用户 ID 定位，把对话写进去。每次请求指定这个 Space，或者把 SDK 客户端固定在它上面，搜索、上下文和记忆就都限定在其中（[一个最终用户一个 Space](concepts.md#space-per-user)）。有一个例外：上下文和带 `include: ["memory"]` 的搜索仍可能返回 Key 所有者的账户记忆（不属于任何 Space）；用 `allowed_space_ids` 限定在该 Space 的 Key 读不到它们。这个 Space 里被遗忘的记忆默认 30 天内可以恢复（[常见问题](faq.md#can-a-memory-be-forgotten-and-can-that-be-undone)）。
 
 ## 什么时候选别的项目
 
