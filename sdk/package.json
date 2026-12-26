@@ -1,6 +1,6 @@
 {
   "name": "@mirabase/sdk",
-  "version": "0.11.8",
+  "version": "0.12.0",
   "description": "TypeScript SDK for Mirabase, an open-source context system for AI agents. Access versioned files, search, memory and context packs.",
   "license": "Apache-2.0",
   "author": "Mirabase",

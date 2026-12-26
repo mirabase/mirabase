@@ -6,11 +6,11 @@ context compiler, cited answers and memories that cite their source. Standard li
 ## Install
 
 ```sh
-go get github.com/mirabase/mirabase/sdk-go@v0.11.8
+go get github.com/mirabase/mirabase/sdk-go@v0.12.0
 ```
 
 The module lives in a subdirectory of the repository, so Go resolves that version from a tag with the prefix `sdk-go/`
-(sdk-go/v0.11.8), not from the repository's `v*` tags.
+(sdk-go/v0.12.0), not from the repository's `v*` tags.
 
 On `main`, this README can describe functions that no release has yet: the [changelog](CHANGELOG.md) lists them under
 "Unreleased". [pkg.go.dev](https://pkg.go.dev/github.com/mirabase/mirabase/sdk-go) shows what each version has.
@@ -19,7 +19,7 @@ From a checkout, in the directory of your own module (the one with your `go.mod`
 one):
 
 ```sh
-go mod edit -require=github.com/mirabase/mirabase/sdk-go@v0.11.8 \
+go mod edit -require=github.com/mirabase/mirabase/sdk-go@v0.12.0 \
             -replace=github.com/mirabase/mirabase/sdk-go=/path/to/checkout/sdk-go
 ```
 

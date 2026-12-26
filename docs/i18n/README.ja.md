@@ -498,7 +498,7 @@ docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js d
 | --- | --- | --- |
 | TypeScript | `npm install @mirabase/sdk` | [TypeScript SDK](../sdks.md#typescript) |
 | Python | `pip install mirabase` | [Python SDK](../sdks.md#python) |
-| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.11.8` | [Go SDK](../sdks.md#go) |
+| Go | `go get github.com/mirabase/mirabase/sdk-go@v0.12.0` | [Go SDK](../sdks.md#go) |
 | CLI（macOS、Linux） | `brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase` または `npm install -g @mirabase/cli` | [CLI](../sdks.md#cli) |
 
 Debian、Ubuntu、Homebrew の Python では、SDK を仮想環境にインストールします（PEP 668）：`python3 -m venv .venv && . .venv/bin/activate && pip install mirabase`。

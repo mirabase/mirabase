@@ -10,7 +10,7 @@ and extracted memories name the source they came from.
 This package connects Mirabase to [LlamaIndex](https://docs.llamaindex.ai) (`llama-index-core` 0.14): a retriever, a
 query engine that answers with citations, a reader, a long-term memory block for `Memory` and five agent tools.
 
-Status: `0.11.8`, released with the SDKs under the same version. Tested with `llama-index-core` 0.14.26 on Python 3.13. Apache-2.0.
+Status: `0.12.0`, released with the SDKs under the same version. Tested with `llama-index-core` 0.14.26 on Python 3.13. Apache-2.0.
 
 ## Install
 

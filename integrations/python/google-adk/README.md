@@ -10,7 +10,7 @@ and extracted memories name the source they came from.
 This package connects Mirabase to Google's [Agent Development Kit](https://google.github.io/adk-docs/) (ADK, Python): a
 memory service (`BaseMemoryService`) and the five Mirabase tools.
 
-Status: `0.11.8`, held back from releases: CI builds and tests it with the other integrations, but the release does
+Status: `0.12.0`, held back from releases: CI builds and tests it with the other integrations, but the release does
 not upload it to PyPI until it is approved. Tested with `google-adk` 2.17.1 on Python 3.13. Apache-2.0.
 
 ## Install

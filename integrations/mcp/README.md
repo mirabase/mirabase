@@ -16,7 +16,7 @@ and find them again in a later session, or from another application, with their 
 **What you need.** An account on the [console](https://console.mirabase.io) (sign in with GitHub or a code sent to your
 email; the free plan needs no card), or [your own engine](https://mirabase.io/developers/self-hosting) and a key it issued.
 
-Status: `0.11.8`, released with the SDKs under the same version. Apache-2.0.
+Status: `0.12.0`, released with the SDKs under the same version. Apache-2.0.
 
 ## Install into the hosts on this machine
 

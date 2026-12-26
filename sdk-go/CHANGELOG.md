@@ -2,7 +2,7 @@
 
 All notable changes to the Mirabase Go SDK. The version follows the TypeScript and Python SDKs of the same release.
 
-## Unreleased
+## 0.12.0
 
 - `Memory.Author` says who wrote a project memory, and `Memory.Similar` on a memory that was just created lists close project memories that also count. `SearchHit`, `SearchMemory` and `ContextItem` have `Author` too.
 - Breaking: an answer-stream event over 16 MiB now fails with `CodeStreamEventTooLarge` (`stream_event_too_large`)

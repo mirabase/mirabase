@@ -1,6 +1,6 @@
 {
   "name": "@mirabase/mcp",
-  "version": "0.11.8",
+  "version": "0.12.0",
   "description": "Installer that connects Claude Code, Codex, Cursor, and other clients to the Mirabase MCP server. Mirabase is an open-source context system for AI agents with versioned files and long-term memory.",
   "license": "Apache-2.0",
   "type": "module",

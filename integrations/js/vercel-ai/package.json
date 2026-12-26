@@ -1,6 +1,6 @@
 {
   "name": "@mirabase/vercel-ai",
-  "version": "0.11.8",
+  "version": "0.12.0",
   "description": "Versioned files, cited search and long-term memory for the Vercel AI SDK, from Mirabase, an open-source context system for AI agents: tools, memory middleware and an answer model with sources",
   "license": "Apache-2.0",
   "type": "module",
@@ -41,7 +41,7 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "@mirabase/sdk": ">=0.11.8 <0.13.0",
+    "@mirabase/sdk": ">=0.12.0 <0.13.0",
     "ai": "^7.0.0"
   },
   "devDependencies": {
