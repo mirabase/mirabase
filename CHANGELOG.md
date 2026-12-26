@@ -37,6 +37,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
   not running. Before, it failed with exit code 1 and no message.
+- `@mirabase/migrate`: write keys now include the item's state-log history (aliases and undone records included), so
+  repeated file edits and re-imports after undo within 24 hours write the file instead of replaying an old response.
 
 ## [0.12.0] - 2026-12-26
 
