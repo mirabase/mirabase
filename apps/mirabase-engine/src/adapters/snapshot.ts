@@ -829,6 +829,24 @@ function stripTemplateElements(html: string): string {
   return out + html.slice(cursor, depth === 0 ? html.length : start)
 }
 
+/**
+ * Removes every `<name …> … </name>` with its content, up to the nearest closing tag. Each
+ * character is read a fixed number of times: the search ends at the first opening tag that nothing closes.
+ */
+function withoutPairs(html: string, name: string): string {
+  const opening = new RegExp(`<${name}\\b`, "gi")
+  const closing = new RegExp(`</${name}\\s*>`, "gi")
+  let out = "", cursor = 0
+  for (let open = opening.exec(html); open !== null; open = opening.exec(html)) {
+    closing.lastIndex = opening.lastIndex
+    if (closing.exec(html) === null) break
+    out += html.slice(cursor, open.index)
+    cursor = closing.lastIndex
+    opening.lastIndex = cursor
+  }
+  return out + html.slice(cursor)
+}
+
 const META_REFRESH = /http-equiv\s*=\s*(?:["']\s*)?refresh/i
 
 function stripUnsafeElements(html: string): string {
@@ -836,7 +854,7 @@ function stripUnsafeElements(html: string): string {
   for (const name of UNSAFE_ELEMENTS) {
     // Remove pairs (with content) first, then stray opening or closing tags: only the second pass catches an unclosed
     // `<script src=…>`.
-    out = out.replace(new RegExp(`<${name}\\b[\\s\\S]*?</${name}\\s*>`, "gi"), "")
+    out = withoutPairs(out, name)
     out = replaceClosed(out, ">", new RegExp(`</?${name}\\b[^>]*>`, "gi"), "")
   }
   // <base> redirects all later relative links to an attacker's origin, <link> can load external styles or prefetch, and

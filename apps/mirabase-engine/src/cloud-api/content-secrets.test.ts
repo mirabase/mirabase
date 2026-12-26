@@ -46,3 +46,13 @@ describe("left unchanged", () => {
     expect(redactContentSecrets(text)).toEqual({ text, redacted: 0 })
   })
 })
+
+test("tokens are found among other text, each once, and long runs of token characters are read in linear time", () => {
+  const token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlMTIz"
+  expect(redactContentSecrets(`a ${token} b x-${token}, ${token}.end`)).toEqual({ text: "a [redacted-jwt] b x-[redacted-jwt], [redacted-jwt].end", redacted: 3 })
+  expect(redactContentSecrets(`x${token}`).redacted).toBe(0)
+  const text = "eyJaaaaaaaa-".repeat(160_000)
+  const started = performance.now()
+  expect(redactContentSecrets(text)).toEqual({ text, redacted: 0 })
+  expect(performance.now() - started).toBeLessThan(2_000)
+})

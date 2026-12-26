@@ -129,9 +129,14 @@ describe("what the page shows is kept", () => {
   })
 })
 
+test("an element is removed with its content up to the nearest closing tag, and an unclosed one loses its tag", () => {
+  expect(hardenSnapshotMarkup("<p>a</p><SCRIPT src=x>1<script>2</script >b<iframe>c</iframe><p>d</p>")).toBe("<p>a</p>b<p>d</p>")
+  expect(hardenSnapshotMarkup("<p>a</p><script>1</script>b<script>c")).toBe("<p>a</p>bc")
+})
+
 test("cleaning is linear on tags, quotes and comments that never end", () => {
   const started = performance.now()
-  for (const part of ["<a ", "<a", "<a x=\"", "<a/b=", "<a x='\"", "<!--", "<!-- <a ", "<", "</", "<a =", "<a x=\"1\"", "<!x "]) {
+  for (const part of ["<a ", "<a", "<a x=\"", "<a/b=", "<a x='\"", "<!--", "<!-- <a ", "<", "</", "<a =", "<a x=\"1\"", "<!x ", "<script>", "<iframe ", "<style>"]) {
     hardenSnapshotMarkup(`${part.repeat(200_000)}x=">`)
     hardenSnapshotMarkup(`${part.repeat(200_000)}>`)
   }
