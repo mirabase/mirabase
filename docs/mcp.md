@@ -736,7 +736,7 @@ Give each Multica agent its own Mirabase key in its own MCP entry, so each agent
 
    The skills call the `mira.*` tools, so keep the entry at `/mcp` with a key.
 
-To check, give the agent an issue that asks it to call `mira.whoami`; the result shows its `display_name` and `key_name`. After it writes, `GET /v2/spaces/{space_id}/activity` with a key that can read the Space lists its `display_name` with the files it changed. For each write by itself, call `GET /v2/spaces/{space_id}/changes?actor_id=<principal id>` before the agent writes, and again afterwards with `&cursor=` and the `cursor` of the first answer: every change has `actor_display_name` and, from engine 0.11.5, `written_by.writer_name`. To share one key across agents instead, add Mirabase once in the workspace library (Settings → Shared MCP tools) and assign it to them; their writes then all carry that one principal's name.
+To check, give the agent an issue that asks it to call `mira.whoami`; the result shows its `display_name` and `key_name`. After it writes, `GET /v2/spaces/{space_id}/activity` with a key that can read the Space lists its `display_name` with the files it changed. For each write by itself, call `GET /v2/spaces/{space_id}/changes?actor_id=<principal id>` before the agent writes, and again afterwards with `&cursor=` and the `cursor` of the first answer: each change it made with its key has `actor_display_name` and, from engine 0.11.5, `written_by.writer_name`. To share one key across agents instead, add Mirabase once in the workspace library (Settings → Shared MCP tools) and assign it to them; their writes then all carry that one principal's name.
 
 ## Tools
 
