@@ -176,7 +176,7 @@ A release published while the repository has immutable releases on also carries 
    Tag the commit that carries the version and the dated changelog, and push the tag, after the preflight passes:
    ```sh
    scripts/publish/preflight.sh vX.Y.Z
-   git tag -s vX.Y.Z -m "Mirabase X.Y.Z" && git push origin vX.Y.Z
+   git tag -a vX.Y.Z -m "Mirabase X.Y.Z" && git push origin vX.Y.Z
    ```
    A tag can never move, so the preflight checks first what `verify` checks: `guard.py versions --tag`, that the
    commit is on `main` (or is the tip of `release/X.Y.Z`), and that the latest `ci.yml` run for it has completed and
