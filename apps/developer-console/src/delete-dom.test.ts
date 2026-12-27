@@ -102,7 +102,7 @@ test("Delete permanently asks first; Cancel sends nothing, the confirmation dele
   await until("the question", () => document.querySelector('[data-testid="confirm"]') !== null)
   const question = () => document.querySelector('[data-testid="confirm"]') as unknown as HTMLElement
   assert.match(text(question()), /Delete 1 file permanently\?/u)
-  assert.match(text(question()), /This cannot be undone\./u)
+  assert.match(text(question()), /Its copies on branches and everything learned from it are also deleted\./u)
   await click(control("Cancel", question()))
   await until("the question closes", () => document.querySelector('[data-testid="confirm"]') === null)
   assert.equal(requests.filter((request) => request.includes("/purge")).length, 0)

@@ -27,6 +27,7 @@ import { pathToFileURL } from "node:url"
 import { parseOpenAiUsage } from "../adapters/provider-usage.js"
 import { elapsedMs, unbilledMark, type ProviderCallUnit } from "../observability/provider-calls.js"
 import { splitAudioChunks } from "./audio-chunks.js"
+import { MEDIA_INPUT_RESTRICTIONS } from "./ffmpeg-input.js"
 import {
   DashScopeRateLimitError,
   DashScopeRequestError,
@@ -43,6 +44,7 @@ import {
   mergeRenderedPages,
   recognizeImageFile,
   recognizeRenderedPage,
+  renderPdfPages,
   runTool,
   transcribeChunks,
   type ChunkTranscriber,
@@ -306,11 +308,7 @@ async function recognizePdf(filePath: string, env: EnvMap, recognize: ImageRecog
   const to = positivePage(env, "OCR_PAGE_TO")
   const directory = await mkdtemp(join(tmpdir(), "mirabase-openai-pdf-"))
   try {
-    await runTool("pdftoppm", [
-      ...(from === undefined ? [] : ["-f", String(from)]),
-      ...(to === undefined ? [] : ["-l", String(to)]),
-      "-r", "144", "-png", filePath, join(directory, "page"),
-    ])
+    await renderPdfPages(filePath, directory, { from, to })
     const names = (await readdir(directory))
       .filter((name) => name.endsWith(".png"))
       .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
@@ -342,7 +340,7 @@ export async function asr(filePath: string, env: EnvMap, fetchImpl: FetchImpl = 
   const directory = await mkdtemp(join(tmpdir(), "mirabase-openai-asr-"))
   try {
     // A video without an audio track is a fact about the content: success with empty output.
-    const audio = await runTool("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "default=noprint_wrappers=1:nokey=1", filePath])
+    const audio = await runTool("ffprobe", ["-v", "error", ...MEDIA_INPUT_RESTRICTIONS, "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "default=noprint_wrappers=1:nokey=1", filePath])
     if (audio.trim() === "") return ""
     const chunks = await splitAudioChunks(filePath, directory)
     const durations = new Map(chunks.map((chunk) => [chunk.path, chunk.durationMs]))

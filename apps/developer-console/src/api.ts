@@ -3,7 +3,7 @@ import type { MetadataScope } from "./metadata-scope.ts"
 import type { OnboardingState, ServerStep } from "./onboarding.ts"
 import type { SpaceProcessingSummary } from "./processing.ts"
 import { HISTORY_LISTS, MEMORY_LISTS, type Entry, type HistoryList, type KnowledgeState, type ListKind, type Memory, type MemoryList, type Snapshot, type TreeItem } from "./space-data.ts"
-import type { RequestLog, RequestLogFilters, RequestLogPage, RetrievalTrace } from "./observe/types.ts"
+import type { AuditEvent, AuditFilters, RequestLog, RequestLogFilters, RequestLogPage, RetrievalTrace } from "./observe/types.ts"
 
 export type AuthConfig = {
   readonly github: boolean
@@ -75,6 +75,8 @@ export type ApiKey = {
   readonly principal_id?: string
   /** The principal that issued the key. */
   readonly created_by?: string
+  /** The key that issued it, when a key and not a person did. */
+  readonly issued_by_key_id?: string
   /** Whether an administrator can show the token again (`POST /v2/api-keys/{id}/reveal`); absent from older engines. */
   readonly revealable?: boolean
   /** Why it cannot be shown again, when `revealable` is false. */
@@ -106,6 +108,8 @@ export type Space = {
   readonly access_role: string
   /** Your own write root in this Space (`DevSpace.write_root`): writes outside it return 403 `outside_write_root`. */
   readonly write_root?: string
+  /** Your own read root in this Space (`DevSpace.read_root`): what is outside it does not exist for you. */
+  readonly read_root?: string
   readonly created_at: string
 }
 
@@ -571,11 +575,33 @@ export type SpaceActivity = {
     readonly display_name?: string | null
     readonly last_changed_at: string
     readonly change_count: number
+    /** Writes of this actor that were refused because the file had changed meanwhile (412, 428). An older engine leaves it out. */
+    readonly conflicts?: number
     /** The files changed, newest first, at most 50 (`files_truncated` beyond). */
     readonly files: readonly { readonly entry_id: string; readonly path?: string; readonly op: string; readonly changed_at: string; readonly change_count: number }[]
     readonly files_truncated?: true
   }[]
 }
+
+export type ChangeOp = "create" | "update" | "move" | "delete" | "restore" | "searchable" | "processed" | "processing_failed"
+  | "memory_created" | "memory_updated" | "memory_confirmed" | "memory_forgotten"
+
+/** One event of the change feed. It never carries text: a page reads what it shows by id. */
+export type SpaceChange = {
+  readonly seq?: number | string
+  readonly op: ChangeOp
+  readonly entry_id?: string
+  readonly path?: string
+  readonly actor_principal_id?: string
+  readonly actor_display_name?: string | null
+  /** The key or sign-in it came through, as far as the reader may see it. */
+  readonly written_by?: { readonly connection_id?: string; readonly key_id?: string }
+  readonly memory_id?: string
+  readonly created_at: string
+}
+
+/** `GET /v2/spaces/{id}/changes`: the changes after `cursor`, oldest first, and the cursor to go on from. */
+export type SpaceChanges = { readonly data: readonly SpaceChange[]; readonly cursor: string; readonly has_more?: boolean }
 
 /** 同步做完是 `delete_batch_id`；超过同步上限、带了 `Prefer: respond-async` 时是一个任务。 */
 export type TreeResult = { readonly delete_batch_id?: string } | { readonly job_id: string }
@@ -735,7 +761,7 @@ export function createApi(
   onSessionLost?: () => void,
   signupSource?: SignupSource,
 ) {
-  async function request(path: string, init: { method?: string; body?: unknown; prefer?: string; keepalive?: boolean } = {}): Promise<Response> {
+  async function request(path: string, init: { method?: string; body?: unknown; prefer?: string; keepalive?: boolean; signal?: AbortSignal } = {}): Promise<Response> {
     let response: Response
     const headers: Record<string, string> = {
       ...(init.body === undefined ? {} : { "content-type": "application/json" }),
@@ -746,6 +772,7 @@ export function createApi(
         method: init.method ?? "GET",
         credentials: "include",
         ...(init.keepalive === true ? { keepalive: true } : {}),
+        ...(init.signal === undefined ? {} : { signal: init.signal }),
         ...(Object.keys(headers).length === 0 ? {} : { headers }),
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       })
@@ -757,7 +784,7 @@ export function createApi(
     if (!path.startsWith("/v2/auth/") && (error.status === 401 || error.code === "terms_required")) onSessionLost?.()
     throw error
   }
-  const json = async <T>(path: string, init?: { method?: string; body?: unknown; prefer?: string; keepalive?: boolean }): Promise<T> =>
+  const json = async <T>(path: string, init?: { method?: string; body?: unknown; prefer?: string; keepalive?: boolean; signal?: AbortSignal }): Promise<T> =>
     await (await request(path, init)).json() as T
 
   /**
@@ -977,6 +1004,16 @@ export function createApi(
      * edition's Home feed; a Cloud session is refused, and the feed then names no actor.
      */
     spaceActivity: (spaceId: string, days = 7) => json<SpaceActivity>(`/v2/spaces/${encodeURIComponent(spaceId)}/activity?days=${String(days)}`),
+    /**
+     * The change feed of a Space (`live.ts` reads it). Without `cursor`: the cursor of now. `wait` holds the answer
+     * until something changes, for that many seconds at most.
+     */
+    changes: (spaceId: string, query: { readonly cursor?: string; readonly wait: number; readonly ops?: readonly ChangeOp[] }, signal?: AbortSignal) => {
+      const search = new URLSearchParams({ wait: String(query.wait), limit: "100" })
+      if (query.cursor !== undefined) search.set("cursor", query.cursor)
+      if (query.ops !== undefined) search.set("ops", query.ops.join(","))
+      return json<SpaceChanges>(`/v2/spaces/${encodeURIComponent(spaceId)}/changes?${search.toString()}`, signal === undefined ? {} : { signal })
+    },
     /** 一个目录下面的全部节点（看板的目录树还没读完时，删目录前用它数清楚）。 */
     subtree: async (spaceId: string, path: string): Promise<{ readonly items: readonly TreeItem[]; readonly truncated: boolean }> =>
       await readPages<TreeItem>((cursor) => json(pageQuery(
@@ -1084,14 +1121,25 @@ export function createApi(
     },
 
     /** 请求流水和检索轨迹：只给团队的 Owner 和 Admin，会话读得到（服务端白名单里有这三条）。 */
-    requestLogs: (filters: RequestLogFilters, cursor?: string) => {
-      const query = new URLSearchParams({ limit: "50" })
+    requestLogs: (filters: RequestLogFilters, cursor?: string, limit = 50) => {
+      const query = new URLSearchParams({ limit: String(limit) })
       for (const [name, value] of Object.entries(filters)) if (typeof value === "string" && value !== "") query.set(name, value)
       if (cursor !== undefined) query.set("cursor", cursor)
       return json<RequestLogPage>(`/v2/request-logs?${query.toString()}`)
     },
     requestLog: (id: string) => json<RequestLog>(`/v2/request-logs/${encodeURIComponent(id)}`),
     retrievalTrace: (id: string) => json<RetrievalTrace>(`/v2/retrieval/traces/${encodeURIComponent(id)}`),
+    /**
+     * What was done in the account, newest first, 100 a page (the server's maximum). Only for an administrator whose
+     * key names no Spaces: anyone else is answered 403, and an engine without the route 404. Reading a page adds an
+     * event of its own (`audit.read`), so it is not for polling.
+     */
+    auditEvents: (filters: AuditFilters, cursor?: string) => {
+      const query = new URLSearchParams({ limit: "100" })
+      for (const [name, value] of Object.entries(filters)) if (typeof value === "string" && value !== "") query.set(name, value)
+      if (cursor !== undefined) query.set("cursor", cursor)
+      return json<Page<AuditEvent>>(`/v2/audit/events?${query.toString()}`)
+    },
 
     /**
      * 一个 Space 的三样东西各读几页：目录树、Entry（带解析状态）、记忆（带出处）。

@@ -1,7 +1,8 @@
 /**
- * Home's first row: one question to the Space in view. Enter (or `Ask`) runs `POST /v2/retrieval/answer` as the
- * session and shows the answer under the field: the text, the files it rests on, and `Open in Context`, where the same
- * question shows what an agent would receive. Where the deployment has no answer model the closest passages stand in.
+ * The Ask field of Home, also a step of Get started: one question to the Space in view. Enter (or `Ask`) runs
+ * `POST /v2/retrieval/answer` as the session and shows the answer under the field: the text, the files it rests on, and
+ * `Open in Context`, where the same question shows what an agent would receive. Where the deployment has no answer
+ * model the closest passages stand in.
  *
  * The question is in the address (`q=`); `run=1` runs it once (the palette's `Ask <Space>: "…"`), then leaves.
  */

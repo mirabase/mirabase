@@ -102,7 +102,12 @@ describe("writeStatusOf", () => {
     expect(writeStatusOf(facts({ versionStatus: "failed", active: [], failures: [{ stage: "parse", status: "dead", deadReason: "stranded_queued" }] })).attempt).toBe(1)
   })
 
-  test("accepted → discarded: the edit failed and the previous version keeps serving", () => {
+  test("while a step is tried again the state stays open and carries the reason", () => {
+    expect(writeStatusOf(facts({ versionStatus: "processing", versionError: "indexing_interrupted: canceling statement" })))
+      .toMatchObject({ terminal: false, error: { code: "indexing_interrupted" } })
+  })
+
+  test("discarded: an edit that an earlier release dropped", () => {
     expect(writeStatusOf(facts({ versionStatus: "discarded", versionError: "boom", latestVersionId: "ver_0", currentVersionId: "ver_0", active: [] })))
       .toMatchObject({ state: "discarded", terminal: true, is_current: false })
   })

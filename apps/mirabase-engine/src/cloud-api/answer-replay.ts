@@ -4,6 +4,7 @@ import { log } from "../observability/logger.js"
 import type { AuthContext } from "../access/auth/index.js"
 import { ANSWER_REPLAY_PREFIX as REPLAY_PREFIX, CLOUD_IDEMPOTENCY_TTL_SECONDS } from "../requests/idempotency.js"
 import { entryVisibility, visibleVersionSql } from "../entries/entry-store.js"
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 
 /**
  * Replays answers retried with an `Idempotency-Key`. Within 24 hours the same retry key (`billableReadRetryKey` in
@@ -90,7 +91,7 @@ export async function answerReplayStillValid(
     const within = params.push([...spaces])
     const clauses = [
       ...scope.where, "e.deleted = FALSE", "e.superseded_by IS NULL", `ver.id = ANY($${String(versions)}::text[])`, `e.id = ANY($${String(entries)}::text[])`,
-      "e.current_version_id = ver.id", `e.collection_id = ANY($${String(within)}::text[])`, visibleVersionSql(params, auth),
+      "e.current_version_id = ver.id", `NOT ${replacedTextSql("e")}`, `e.collection_id = ANY($${String(within)}::text[])`, visibleVersionSql(params, auth),
     ]
     const found = (await db.query<{ readonly version_id: string; readonly entry_id: string }>(
       `SELECT ver.id AS version_id, e.id AS entry_id ${scope.from} JOIN versions AS ver ON ver.entry_id = e.id

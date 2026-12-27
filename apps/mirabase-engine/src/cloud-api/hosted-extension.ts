@@ -1,5 +1,6 @@
 import type { Hono, MiddlewareHandler } from "hono"
 
+import type { SessionAdmits } from "../developer-api/deployment-features.js"
 import type { DeveloperApiConfig, DeveloperApiLimits } from "../developer-api/config.js"
 import type { TenantPlanCache } from "../developer-api/plans.js"
 import type { Engine } from "../engine.js"
@@ -7,7 +8,7 @@ import type { AuthServices } from "../access/auth/index.js"
 import type { DeveloperFeatures } from "./developer-routes.js"
 import type { CloudHonoEnv } from "./http.js"
 import type { CloudApiOptions } from "./options.js"
-import type { ConsoleRoutePath } from "../contracts/console-links.js"
+import type { ConsoleLink } from "../contracts/console-links.js"
 import type { GuideRoute } from "./mcp/agent-guide.js"
 
 /**
@@ -44,6 +45,13 @@ export type HostedExtension = {
   readonly llmsTxtBilling?: string | undefined
   /** The console session gate on `/v2/*`, before tenant scoping (a request with `Authorization` passes through). */
   readonly sessionGate: () => MiddlewareHandler<CloudHonoEnv>
+  /**
+   * Whether `sessionGate` admits a console session to a route, given as its method and its template
+   * (`GET`, `/v2/entries/:entry_id/content`). `GET /.well-known/mirabase` reports the `console_*` names from it
+   * (`deployment-features.ts`), so it has to be the check the gate itself makes, not a second list. Absent: the
+   * deployment has no console sessions, and none of those names is reported.
+   */
+  readonly sessionAdmits?: SessionAdmits | undefined
   /** Product analytics on `/v2/*` and `/mcp`, outside the request limiter. */
   readonly productAnalytics: () => MiddlewareHandler<CloudHonoEnv>
   /** Prepaid tokens on `/v2/*` and `/mcp`, outside the request limiter; only when `billing`. */
@@ -69,7 +77,7 @@ export type HostedExtension = {
    * The console pages an agent's hints may point at, by name (`agent-guide.ts` `GuideRoute`): only those this edition's
    * console has. A page that is absent here is never linked, so no hint sends a person to a route that does not exist.
    */
-  readonly links?: Readonly<Partial<Record<GuideRoute, ConsoleRoutePath>>> | undefined
+  readonly links?: Readonly<Partial<Record<GuideRoute, ConsoleLink>>> | undefined
   /** MCP OAuth (design 02, `MIRABASE_MCP_OAUTH=on`, needs the console). Absent: `/mcp` takes API keys only, as before. */
   readonly mcpOAuth?: HostedMcpOAuth | undefined
 }

@@ -25,8 +25,9 @@ import { applyEntryAttributes, normalizedInstant, OccurredAtSchema } from "./ent
 import {
   MetadataPatchSchema, MetadataSchema, metadataLabels, patchedLabels, type EntryMetadata, type EntryMetadataPatch,
 } from "../entries/entry-metadata.js"
-import { assertAgentIfMatch } from "../governance/policy.js"
-import { assertPreconditions, type EntryPreconditions } from "./file-precondition.js"
+import { assertAgentDeleteIfMatch, assertAgentIfMatch } from "../governance/policy.js"
+import type { EntryPreconditions } from "./file-precondition.js"
+import { assertPreconditionsNamingAuthor } from "./version-author.js"
 import { withSpaceWriteSlot, type DeveloperLimiter } from "./developer-limits.js"
 import {
   beginIdempotentCommand, beginOptionalIdempotentCommand, completeIdempotentCommand, completeOptionalIdempotentCommand,
@@ -329,7 +330,7 @@ export async function revertEntry(
     const decision = await beginOptionalIdempotentCommand(tx, { ...ledger, auth })
     if (decision?.kind === "replay") return decision.body
     const locked = await lockOwnedEntry(write, entryId)
-    assertPreconditions(locked.latestVersionId, preconditions)
+    await assertPreconditionsNamingAuthor(tx, auth, locked.latestVersionId, preconditions)
     // A revert overwrites the latest version: held to the Space's `require_if_match_for_agents` like `PUT`.
     await assertAgentIfMatch(tx, auth, { spaceId: current.space_id, exists: true, ifMatch: preconditions.ifMatch })
     const target = await readVisibleVersion(tx, auth, entryId, versionId)
@@ -401,7 +402,10 @@ export async function reprocessEntryCommand(
     if (active !== undefined) throw jobInFlight(active.id)
     await chargeWrite(tx, context.limits, auth, visible.spaceId)
     const latest = await tx.query<{ readonly status: string }>("SELECT status FROM versions WHERE id = $1", [locked.latestVersionId])
-    const receipt = latest.rows[0]?.status === "failed"
+    // A finished version is processed again from its original. Any other has no job (checked above): it failed, or its
+    // job was lost, and it continues at the step it stopped at.
+    const finished = ["published", "no_recallable_content"].includes(latest.rows[0]?.status ?? "")
+    const receipt = !finished
       ? await retryFailedStage(tx, auth.tenant_id, entryId, locked.latestVersionId)
       : await reprocessFromCapture(engineInTransaction(scoped, tx), tx, auth, entryId, decision.key)
     const body: JobReceipt = { job_id: receipt.job_id }
@@ -492,7 +496,8 @@ export async function trashEntryCommand(
   return withSpaceWriteSlot(context.limiter, auth, spaceId, () => retryWhileRowBusy(() => spaceWriteTransaction(scoped, async (tx) => {
     const write = await openEntryWrite(tx, scoped, auth, { access: "trash", spaceId })
     const locked = await lockOwnedEntry(write, entryId)
-    assertPreconditions(locked.latestVersionId, preconditions)
+    await assertPreconditionsNamingAuthor(tx, auth, locked.latestVersionId, preconditions)
+    await assertAgentDeleteIfMatch(tx, auth, { spaceId, latestVersionId: locked.latestVersionId, ifMatch: preconditions.ifMatch })
     await chargeWrite(tx, context.limits, auth, spaceId)
     const { file } = await requireDeveloperEntry(tx, auth, entryId)
     if (file !== null) {

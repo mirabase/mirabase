@@ -4,12 +4,12 @@
  * both session-readable with the knowledge layer on. A deployment without the routes (404) or with no entity shows
  * nothing: today only conversation batches register entities.
  */
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { ApiError } from "../api.ts"
+import { keptRead, keptWrite } from "../kept.ts"
 import type { EntityDetail, EntityPage, KnowledgeApi } from "../knowledge-api.ts"
 import { ErrorNote, formatDate, useErrorText } from "../ui.tsx"
-import { Disclosure } from "./Disclosure.tsx"
 import { useLayerText } from "./strings.ts"
 import "./layers.css"
 
@@ -26,11 +26,12 @@ export type EntitiesRead = { readonly state: "loading" } | { readonly state: "re
 export function useEntities(client: KnowledgeApi, spaceId: string | undefined, enabled: boolean): EntitiesRead {
   const errorText = useErrorText()
   const [read, setRead] = useState<{ readonly for: string | undefined; readonly value: EntitiesRead }>({ for: undefined, value: { state: "loading" } })
+  // The list of an earlier visit is drawn while it is read again.
+  const last = useMemo(() => (spaceId === undefined ? undefined : keptRead<EntityPage>(`entities:${spaceId}`)), [spaceId])
   useEffect(() => {
     if (!enabled || spaceId === undefined) return
     let stopped = false
-    setRead({ for: spaceId, value: { state: "loading" } })
-    client.entities(spaceId, SHOWN).then((page) => { if (!stopped) setRead({ for: spaceId, value: { state: "ready", page } }) }, (caught: unknown) => {
+    client.entities(spaceId, SHOWN).then((page) => { keptWrite(`entities:${spaceId}`, page, { reload: true }); if (!stopped) setRead({ for: spaceId, value: { state: "ready", page } }) }, (caught: unknown) => {
       if (stopped) return
       if (caught instanceof ApiError && caught.status === 404) setRead({ for: spaceId, value: { state: "ready", page: { space_id: spaceId, data: [] } } })
       else setRead({ for: spaceId, value: { state: "failed", error: errorText(caught) } })
@@ -38,7 +39,8 @@ export function useEntities(client: KnowledgeApi, spaceId: string | undefined, e
     return () => { stopped = true }
   }, [client, spaceId, enabled, errorText])
   if (!enabled || spaceId === undefined) return { state: "ready", page: { space_id: spaceId ?? "", data: [] } }
-  return read.for === spaceId ? read.value : { state: "loading" }
+  if (read.for === spaceId && (read.value.state === "ready" || last === undefined)) return read.value
+  return last === undefined ? { state: "loading" } : { state: "ready", page: last }
 }
 
 /** The section, drawn once the list is read: nothing at all for a Space with no entity. */
@@ -62,10 +64,7 @@ export function KnowledgeEntities({ client, spaceId, read }: { readonly client: 
   if (page !== undefined && page.data.length === 0 && error === "") return null
   return (
     <section className="kn-section ke" aria-labelledby="ke-title">
-      <div className="lx-title-row">
-        <h2 id="ke-title" className="section-title">{l("ke.title")}{page !== undefined && <span className="kn-count">{page.data.length}</span>}</h2>
-        <Disclosure help label={l("ke.help")}><p>{l("ke.note")}</p></Disclosure>
-      </div>
+      <h2 id="ke-title" className="section-title">{l("ke.title")}{page !== undefined && <span className="kn-count">{page.data.length}</span>}</h2>
       <ErrorNote>{error}</ErrorNote>
       {page !== undefined && (
         <ul className="ke-list">
@@ -82,7 +81,7 @@ export function KnowledgeEntities({ client, spaceId, read }: { readonly client: 
                     <li key={fact.memory_id}>
                       <p>{fact.text}</p>
                       {fact.quote !== undefined && <blockquote className="small">{fact.quote}</blockquote>}
-                      <p className="small muted">{l("ke.source")} · <span className="kr-path">{fact.source.path ?? fact.source.entry_id}</span></p>
+                      <p className="small muted">{l("ke.source")} <span className="kr-path">{fact.source.path ?? fact.source.entry_id}</span></p>
                     </li>
                   ))}
                 </ul>

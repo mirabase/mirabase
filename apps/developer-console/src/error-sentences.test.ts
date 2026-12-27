@@ -24,6 +24,9 @@ const NOT_FROM_THE_CONSOLE: Readonly<Record<string, string>> = {
   space_external_id_taken: "the console creates Spaces without an external id",
   too_many_waiters: "the console never asks a request to wait for a change",
   cursor_expired: "the console does not read the change feed",
+  management_key_route_unavailable: "the console never calls the engine with a management key",
+  api_key_only_narrows: "the console issues a restricted key and never changes one",
+  personal_space_required: "the console does not transfer Spaces",
   spec_unavailable: "the console does not read the API description",
   branch_not_found: "branches are API only",
   checkpoint_not_found: "branches are API only",
@@ -96,6 +99,6 @@ test("a refusal names who can grant access, and the console's own limit names th
   for (const language of ["en", "zh"] as const) {
     assert.match(sentence(language, "forbidden"), language === "en" ? /Ask an administrator/u : /管理员/u)
     assert.match(sentence(language, "capability"), language === "en" ? /Ask an administrator/u : /管理员/u)
-    assert.match(sentence(language, "api_key_required"), language === "en" ? /API keys page/u : /API Key 页/u)
+    assert.match(sentence(language, "api_key_required"), language === "en" ? /create one in Agents/u : /在 Agent 页创建/u)
   }
 })

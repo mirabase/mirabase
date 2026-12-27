@@ -1,12 +1,14 @@
 /**
  * The reads of the Knowledge wall. Every group is read on its own, a page of 50 at a time, and only when asked for:
- * when it comes on screen (`see`), or by `Load more` (`next`). One page of facts is one list read. A change of the
- * filters starts over; answers for the query left behind are dropped. After a decision the groups that hold the fact
+ * when it comes near the screen (`see`), or by `Load more` (`next`). One page of facts is one list read. A change of the
+ * filters starts over; answers for the query left behind are dropped. A wall drawn before in this tab is drawn again
+ * at once (`kept.ts`), and its groups are read behind it as they come near the screen. After a decision the groups that hold the fact
  * are read again (`again`) under what is drawn, so the wall never blinks.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import type { Api } from "../../api.ts"
+import { keptRead, keptWrite } from "../../kept.ts"
 import type { KnowledgeApi, KnowledgeMap, KnowledgeTopic } from "../../knowledge-api.ts"
 import {
   cardsOfEntity, cardsOfMemories, filterCards, groupSpecs, hasRest, readKey,
@@ -35,7 +37,7 @@ export type WallGroup = { readonly spec: GroupSpec; readonly data: GroupData; re
 
 export type Wall = {
   readonly groups: readonly WallGroup[]
-  /** The group is on screen: its first page is read, once. */
+  /** The group is on screen or next to it: it is read, once. */
   readonly see: (id: string) => void
   readonly more: (id: string) => void
   readonly retry: (id: string) => void
@@ -49,6 +51,10 @@ export type Wall = {
   readonly nextError?: unknown
   readonly busy: boolean
 }
+
+/** The groups read for this key earlier in this tab. */
+const keptGroups = (key: string): ReadonlyMap<string, GroupData> => new Map(keptRead<readonly (readonly [string, GroupData])[]>(`wall:${key}`) ?? [])
+type KeptFiles = { readonly items: readonly SourceFile[]; readonly next?: string | undefined }
 
 type Page = { readonly cards: readonly Card[]; readonly next?: string | undefined; readonly title?: string | undefined }
 
@@ -64,34 +70,45 @@ export function useWall(p: {
 }): Wall {
   const { api, client, spaceId, query, topics, map, on } = p
   const key = `${spaceId ?? ""}|${readKey(query)}`
-  const [store, setStore] = useState<{ readonly key: string; readonly data: ReadonlyMap<string, GroupData> }>({ key, data: new Map() })
+  const [store, setStore] = useState<{ readonly key: string; readonly data: ReadonlyMap<string, GroupData> }>(() => ({ key, data: keptGroups(key) }))
   const live = useRef(key)
   live.current = key
-  const data = useMemo(() => (store.key === key ? store.data : new Map<string, GroupData>()), [store, key])
+  const data = useMemo(() => (store.key === key ? store.data : keptGroups(key)), [store, key])
+  const shownNow = useRef(data)
+  shownNow.current = data
   const put = useCallback((forKey: string, id: string, change: (now: GroupData) => GroupData) => {
     if (live.current !== forKey) return
     setStore((now) => {
-      const base = now.key === forKey ? now.data : new Map<string, GroupData>()
+      const base = now.key === forKey ? now.data : keptGroups(forKey)
       return { key: forKey, data: new Map(base).set(id, change(base.get(id) ?? IDLE)) }
     })
   }, [])
+  useEffect(() => {
+    // Not for a text in the filter: every letter typed would leave a wall behind.
+    if (spaceId === undefined || store.key !== key || query.q !== "" || store.data.size === 0) return
+    keptWrite(`wall:${store.key}`, [...store.data].flatMap(([id, group]) => (group.state === "ready" ? [[id, { ...group, busy: false, error: undefined }]] : [])), { reload: true })
+  }, [store, spaceId, key, query.q])
 
   // ---- the files to group by ----
-  const bySource = on && spaceId !== undefined && query.group === "source" && query.entity === undefined && query.view !== "map"
+  const bySource = on && spaceId !== undefined && query.group === "source" && query.entity === undefined
   const [files, setFiles] = useState<{ readonly for: string; readonly state: "loading" | "ready" | "failed"; readonly items: readonly SourceFile[]; readonly next?: string | undefined; readonly error?: unknown }>({ for: "", state: "loading", items: [] })
   const filesFor = bySource ? spaceId : ""
+  const last = useMemo(() => (filesFor === "" ? undefined : keptRead<KeptFiles>(`wall-files:${filesFor}`)), [filesFor])
   const readFiles = useCallback((cursor: string | undefined) => {
     if (spaceId === undefined) return
-    setFiles((now) => ({ for: spaceId, state: "loading", items: cursor !== undefined && now.for === spaceId ? now.items : [], next: cursor }))
+    const before = keptRead<KeptFiles>(`wall-files:${spaceId}`)
+    if (cursor === undefined && before !== undefined) setFiles({ for: spaceId, state: "ready", ...before })
+    else setFiles((now) => ({ for: spaceId, state: "loading", items: cursor !== undefined && now.for === spaceId ? now.items : [], next: cursor }))
     api.findEntries(spaceId, {}, cursor).then((page) => {
       const found = page.data.flatMap((entry) => (entry.file === null ? [] : [{ id: entry.id, path: entry.file.path }]))
+      if (cursor === undefined) keptWrite(`wall-files:${spaceId}`, { items: found, next: page.next_cursor }, { reload: true })
       setFiles((now) => (now.for !== spaceId ? now : { for: spaceId, state: "ready", items: cursor === undefined ? found : [...now.items, ...found], next: page.next_cursor }))
     }, (error: unknown) => {
-      setFiles((now) => (now.for !== spaceId ? now : { ...now, state: "failed", error, next: cursor }))
+      setFiles((now) => (now.for !== spaceId || (cursor === undefined && before !== undefined) ? now : { ...now, state: "failed", error, next: cursor }))
     })
   }, [api, spaceId])
   useEffect(() => { if (filesFor !== "") readFiles(undefined) }, [filesFor, readFiles])
-  const sourceFiles = bySource && files.for === spaceId ? files.items : NO_FILES
+  const sourceFiles = !bySource ? NO_FILES : files.for === spaceId ? files.items : last?.items ?? NO_FILES
 
   // ---- the groups ----
   const mapTables = map?.tables
@@ -168,8 +185,11 @@ export function useWall(p: {
     const spec = byId.get(id)
     if (spec === undefined || (spec.kind === "tables" && tablesInMap !== undefined) || started.current.ids.has(id)) return
     started.current.ids.add(id)
-    load(spec, undefined)
-  }, [byId, load, tablesInMap])
+    // What an earlier visit left is on the screen already: it is read again under what is drawn.
+    const now = shownNow.current.get(id)
+    if (now?.state === "ready") reload(spec, now.pages)
+    else load(spec, undefined)
+  }, [byId, load, reload, tablesInMap])
   const more = useCallback((id: string) => {
     const spec = byId.get(id)
     const now = data.get(id)
@@ -211,7 +231,7 @@ export function useWall(p: {
     groups, see, more, retry, again, next,
     nextError: waiting === undefined ? (filesFailed ? files.error : undefined) : waiting.data.error,
     files: {
-      state: !bySource ? "off" : files.for !== spaceId ? "loading" : files.state, error: files.error, more: moreFiles,
+      state: !bySource ? "off" : files.for !== spaceId ? (last === undefined ? "loading" : "ready") : files.state, error: files.error, more: moreFiles,
       retry: () => { readFiles(files.next) },
     },
     busy: groups.some((group) => group.data.state === "loading" || group.data.busy) || (bySource && files.state === "loading"),

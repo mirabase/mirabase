@@ -391,7 +391,7 @@ export const LIFE_HINT: Readonly<Record<LifeState, MessageKey>> = {
 /**
  * How far processing got, as three pixel cells (parsing, searchable, ready; failed is three red outlines) and the
  * state's one name (`FILE_STATE_LABEL`). With the processing record's `stage`, queued is told from parsing,
- * and a searchable file whose memories are still being extracted says so ("Searchable · extracting memories").
+ * and a searchable file whose memories are still being extracted says so ("Searchable, extracting memories").
  */
 export function StateMeter({ state, stage }: { readonly state: KnowledgeState; readonly stage?: Stage | undefined }) {
   const { t } = useI18n()

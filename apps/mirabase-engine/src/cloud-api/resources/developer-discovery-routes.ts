@@ -71,7 +71,7 @@ export type LlmsTxtUrls = { readonly baseUrl: string | undefined; readonly conso
 
 /**
  * A deployment without a console is self-hosted: its docs and SDKs are the repository it was built from, not the hosted
- * service's pages (the hosted line is kept byte for byte, `deployment-state.test.ts` pins it).
+ * service's pages (`llms-txt-header.test.ts` pins both headers).
  */
 export const SELF_HOSTED_DOCS_LINE =
   "Docs and SDKs (TypeScript, Python, Go): docs/ and the SDK directories of the repository this server was built from (https://github.com/mirabase/mirabase)\n"
@@ -90,8 +90,9 @@ export function llmsTxtHeader(urls: LlmsTxtUrls): string {
 > One data model for files, knowledge and memory, reached by path, by id or by meaning.
 
 ${base}OpenAPI: ${urls.baseUrl ?? ""}/v2/openapi.yaml (the operations an API key can call, with examples)
-${urls.consoleUrl === undefined ? SELF_HOSTED_DOCS_LINE : `Docs and SDKs (TypeScript, Python): https://mirabase.io/developers
-Console (sign up, create keys): ${urls.consoleUrl}\n`}`
+${urls.consoleUrl === undefined ? SELF_HOSTED_DOCS_LINE : `Docs and SDKs (TypeScript, Python, Go): https://mirabase.io/developers
+Console (sign up, create keys): ${urls.consoleUrl}
+Repository: https://github.com/mirabase/mirabase (open source, Apache-2.0). You can self-host it with the guide at https://github.com/mirabase/mirabase/blob/main/docs/self-hosting.md\n`}`
 }
 
 /**
@@ -611,6 +612,8 @@ Which call to use:
   full: \`GET /v2/entries/{entry_id}/content?view=text\` with the hit's \`entry_id\` (without \`view\`, the original
   bytes), or \`GET .../files?path=\` with its \`path\`.
 - To fix a memory: \`POST /v2/memories/{id}/correct\` replaces it and keeps the old one as history.
+  When the answer to a new project memory has \`similar\`, those memories still count: show them with their author and
+  date, and ask whether to correct one. Never correct one on your own.
   \`DELETE /v2/memories/{id}\` forgets it (\`POST /v2/memories/{id}/restore\` brings it back); use it only when asked to
   forget. \`?mode=erase\` erases it for good: only when the person explicitly asks.
 
@@ -630,7 +633,8 @@ reads an answer as it is written.
 
 Send \`Authorization: Bearer mb_live_...\`. A key belongs to one principal and can only narrow it:
 effective capabilities are the principal's intersected with the key's, and a key may be limited to
-specific Spaces. Check what a key can do with \`GET /v2/whoami\`.
+specific Spaces. A management key (\`mb_manage_...\`) creates Spaces and sets who can use them; it reads and
+writes no content. Check what a key can do with \`GET /v2/whoami\`.
 
 ## Conventions
 
@@ -743,7 +747,7 @@ until it is \`indexed\`. Send \`Prefer: wait=N\`, at most 10, on \`PUT\`, \`PATC
 response until processing finishes. The write is committed either way, so running out of time is not an error.
 
 Every write receipt carries \`status\` for the version it produced: \`state\` is \`accepted\`, \`searchable\`,
-\`processed\` (every later step, such as memory distillation, has ended), \`no_content\`, \`failed\`, \`discarded\`
+\`processed\` (every later step, such as memory distillation, has ended), \`no_content\`, \`failed\`
 or \`superseded\`, and \`terminal\` says it will not change on its own. Follow it with
 \`GET /v2/versions/{version_id}/status\`, or up to 100 at once with \`POST /v2/versions/batch-status\`; both are reads
 and never charged. A version you cannot see is \`not_found\`, the same as one that does not exist. \`searchable\` says
@@ -768,10 +772,9 @@ short or had an item with \`retryable: true\`: committed items replay, failed on
 makes it the delete to use when a retry must tell "done" from "never existed". An item whose Entry was
 purged since replays as 410 \`gone\`: the write happened and its receipt was erased.
 
-If processing a replaced file's new version fails for good, the path falls back to the last version
-that worked and \`changes\` reports it, so a \`200\` does not promise the path keeps those bytes. The
-failed version stays in \`versions\` as \`discarded\`: read it with \`version=\`, bring it back with
-\`revert\`. Check \`knowledge.state\` when you need to know the new version took.
+The path keeps the bytes of a confirmed write even if processing them fails. Then \`knowledge.state\` is
+\`failed\` and search no longer returns the text that the write replaced; it returns the new text once the
+version is processed. Check \`knowledge.state\` when you need to know that it was.
 
 An Agent changing a file it does not own gets 403 \`proposal_required\` unless the Space owner set its
 \`write_mode\` to \`direct\` with \`PUT .../members/{principal_id}\`. A Space that is busy for 2 seconds is
@@ -780,7 +783,8 @@ An Agent changing a file it does not own gets 403 \`proposal_required\` unless t
 The Space owner can limit a member to one subtree with \`write_root\` on \`PUT .../members/{principal_id}\`
 (\`null\` or \`/\` removes it). The member then writes only below that directory, not to the directory itself:
 anything else is 403 \`outside_write_root\`, and so is every Entry without a path (\`ingest\`, project memories,
-distilled facts), except the member's own Agent memories. Reads do not change. The limit follows the directory
+distilled facts), except the member's own Agent memories, and the Space's own settings (\`PATCH /v2/spaces/{space_id}\`).
+Reads do not change. The limit follows the directory
 through renames and moves, and deleting a directory that holds any member's \`write_root\` is 409
 \`directory_is_write_root\`, for the owner too. Branches are not limited; a merge writes main and is checked
 path by path, all or nothing.
@@ -910,7 +914,8 @@ whole (\`{}\` clears it) and makes no version. A file can carry metadata from th
 
 ${LLMS_TXT_ADDED_1125.fileCard}\`GET .../content-url\` (and \`GET .../files/content-url?path=\`) returns \`{url, expires_at, size_bytes, media_type}\`: a
 ${LLMS_TXT_CHANGED_1125.contentUrlDefault.now} The URL never contains the file name. A small text file kept on the
-server has no URL to sign: 409 \`content_url_unavailable\`, read \`GET .../content?view=raw\`. \`branch\` is 422.
+server, and a conversation in which a forget request hides something, have no URL to sign: 409
+\`content_url_unavailable\`, read \`GET .../content?view=raw\`. \`branch\` is 422.
 
 \`GET .../processing\` and \`GET /v2/jobs/{id}\` report the same progress: the job is \`succeeded\` only once the
 version is indexed, and \`failed\` when processing gave up. A failure carries \`error.code\`: \`url_fetch_failed\`
@@ -918,8 +923,9 @@ version is indexed, and \`failed\` when processing gave up. A failure carries \`
 \`unsupported_input\`, \`document_too_large\`, \`no_chunks\`, \`extraction_timeout\` (reading the file ran out of
 its time budget: convert it to PDF or plain text, or split it), \`quota_exceeded\` (your account's monthly model quota
 cannot cover the step: reprocess next month or after the limit is raised), \`embedding_unavailable\` (the embedding
-service failed or refused) and \`indexing_interrupted\` (the worker or the search index stopped): reprocess after
-either, and until then a small text file stays found by its words; or \`job_failed\`. \`POST .../reprocess\` retries a failed
+service failed or refused), \`indexing_interrupted\` and \`processing_interrupted\` (the worker, the database or the
+search index stopped): these three are tried again automatically, reprocess to start at once, and until then a small
+text file stays found by its words; or \`job_failed\`. \`POST .../reprocess\` retries a failed
 version or processes the latest one again; work already in flight is 409 \`job_in_flight\`.
 
 \`GET .../processing\` also says where the version is: \`stage\` is \`queued\`, \`extracting\`, \`indexing\`, \`enriching\`
@@ -1009,7 +1015,8 @@ fact or an account memory with \`valid_to\`.
 \`GET .../files?path=/.mirabase/memory/MEMORY.md\` is a generated view of a Space's memory for an Agent starting
 work: the same memories give the same bytes, so it works as a prompt-cache prefix, and \`If-None-Match\` gets a
 304. It holds what \`POST /v2/retrieval/context\` calls the memory view: account memories and memories written as
-Entries, not distilled facts. Writing to it is 405 \`virtual_file\`.
+Entries, not distilled facts, up to 2,000 tokens of text; when some do not fit, a line at the top says how many.
+Writing to it is 405 \`virtual_file\`.
 
 \`PATCH /v2/entries/{id}\` with \`{memory_exclude: true}\` retires what was distilled from an Entry and stops
 distilling it. Search and reading are not affected. \`false\` distills it again, without what you forgot.

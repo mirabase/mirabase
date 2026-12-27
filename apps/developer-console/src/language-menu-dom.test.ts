@@ -234,7 +234,7 @@ test("the account menu names the account and offers the theme and the three lang
   await act(async () => { button.click() })
   const menu = host.querySelector('[role="menu"]') as unknown as HTMLElement
   assert.equal(button.getAttribute("aria-controls"), menu.getAttribute("id"))
-  assert.match(menu.textContent ?? "", /Fernway · 所有者/u)
+  assert.match(menu.textContent ?? "", /Fernway, 所有者/u)
   assert.deepEqual(radios(host, "language").map((item) => [item.textContent, item.getAttribute("lang"), item.getAttribute("aria-checked")]), [
     ["English", "en", "false"], ["中文", "zh-CN", "true"], ["Español", "es", "false"],
   ])

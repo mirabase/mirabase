@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
 
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 import { ObjectStoreError } from "../object-store/errors.js"
 import type { Transaction } from "@mirabase/database"
 import { TENANT_TEARDOWN_GUC } from "@mirabase/database"
@@ -1170,7 +1171,8 @@ export function createMirabaseContentStoragePort(engine: Engine): MirabaseConten
         readonly current_version_id: string | null
         readonly latest_version_id: string | null
       }>(
-        `SELECT current_version_id, latest_version_id FROM entries
+        `SELECT CASE WHEN NOT ${replacedTextSql("entries")} THEN current_version_id END AS current_version_id, latest_version_id
+           FROM entries
           WHERE id = $1 AND tenant = $2 AND deleted = FALSE
             AND collection_id = $3::text
           FOR SHARE`,

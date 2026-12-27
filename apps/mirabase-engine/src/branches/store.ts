@@ -1,6 +1,6 @@
 import type { Queryable, Transaction } from "@mirabase/database"
 
-import { notMemoryChangeOpSql } from "../change-feed/feed.js"
+import { contentChangeOpSql } from "../change-feed/feed.js"
 import { EngineError } from "../engine-error.js"
 import type { CaptureOriginRow } from "../entries/capture-origin.js"
 import { newId } from "../ids.js"
@@ -56,6 +56,12 @@ export type BranchNode = CaptureOriginRow & {
   readonly base_entry_id: string | null
   readonly base_version_id: string | null
   /**
+   * The main-line Entries this file's content came from when a move brought it here; NULL when none did, and then the
+   * content is that of the base. Only a permanent deletion acts on it (`branches/erase.ts`); merge and conflicts look at
+   * the base alone. A whiteout keeps those of the file it replaced.
+   */
+  readonly origin_entry_ids: readonly string[] | null
+  /**
    * The time the file's content happened, as the last write that gave one said (`occurred_at` on the write). A merge
    * lands it on the Entry. NULL when no write gave one.
    */
@@ -72,10 +78,10 @@ const BRANCH_COLUMNS = `
   b.expires_at <= now() AS expired`
 
 const NODE_COPY_COLUMNS = `path_key, parent_key, path, path_norm, op, kind, l0_path, object_ref, sha256, size_bytes, mode,
-  media_type, link_target, base_entry_id, base_version_id, occurred_at, updated_by, updated_at`
+  media_type, link_target, base_entry_id, base_version_id, origin_entry_ids, occurred_at, updated_by, updated_at`
 
 const NODE_READ_COLUMNS = `path_key, parent_key, path, path_norm, op, kind, l0_path, object_ref, sha256, size_bytes, mode,
-  media_type, link_target, base_entry_id, base_version_id,
+  media_type, link_target, base_entry_id, base_version_id, origin_entry_ids,
   CASE WHEN occurred_at IS NULL THEN NULL ELSE ${utcTimestampText("occurred_at")} END AS occurred_at,
   ${utcTimestampText("updated_at")} AS updated_at`
 
@@ -144,7 +150,7 @@ export type BranchListRow = BranchRow & { readonly main_changed_paths: number }
 const MAIN_CHANGED_PATHS = `(
   SELECT count(DISTINCT COALESCE(event.path, event.entry_id))::int FROM space_change_events AS event
    WHERE event.tenant = b.tenant AND event.space_id = b.space_id AND event.seq > b.base_change_seq
-     AND ${notMemoryChangeOpSql("event")}
+     AND ${contentChangeOpSql("event")}
 ) AS main_changed_paths`
 
 export async function readBranchWithDrift(db: Queryable, scope: BranchScope, branchId: string): Promise<BranchListRow | undefined> {
@@ -349,6 +355,28 @@ export async function countNodes(tx: Queryable, tenantId: string, branchId: stri
   return rows.rows[0]?.count ?? 0
 }
 
+/** The Entries whose content a file may hold; none for a file that began on the branch. A move takes them along. */
+export function contentEntriesOf(node: Pick<BranchNode, "base_entry_id" | "origin_entry_ids">): readonly string[] {
+  return node.origin_entry_ids ?? (node.base_entry_id === null ? [] : [node.base_entry_id])
+}
+
+/**
+ * What a moved branch file brings along: the main files whose bytes it has, or else all it may be an edit of. Being empty
+ * says nothing about whose file it is.
+ */
+export async function originsOf(tx: Queryable, node: BranchNode): Promise<Pick<NodeWrite, "originEntryIds" | "originsExact">> {
+  const entryIds = contentEntriesOf(node)
+  if (entryIds.length === 0) return {}
+  if (Number(node.size_bytes) === 0) return { originEntryIds: entryIds, originsExact: false }
+  const same = await tx.query<{ readonly entry_id: string }>(
+    "SELECT DISTINCT entry_id FROM versions WHERE entry_id = ANY($1::text[]) AND original_sha256 = $2 ORDER BY entry_id",
+    [entryIds, node.sha256],
+  )
+  return same.rows.length === 0
+    ? { originEntryIds: entryIds, originsExact: false }
+    : { originEntryIds: same.rows.map((row) => row.entry_id), originsExact: true }
+}
+
 export type NodeWrite = {
   readonly path: ParsedPath
   readonly display: string
@@ -362,6 +390,10 @@ export type NodeWrite = {
   readonly linkTarget?: string | null
   readonly baseEntryId: string | null
   readonly baseVersionId: string | null
+  /** Only for a moved file (`contentEntriesOf`). Undefined or empty: see `upsertNode`. */
+  readonly originEntryIds?: readonly string[]
+  /** The bytes are a version of those Entries on main, so the file is theirs and nothing else's. */
+  readonly originsExact?: boolean
   /** Only for a file. Undefined or null keeps the time an earlier write of this path gave. */
   readonly occurredAt?: string | null
 }
@@ -371,6 +403,10 @@ export type NodeWrite = {
  * last write. A repeated write to the same path keeps the base: `base_version_id` is recorded only on the first write
  * and is what merge uses to detect conflicts. A file write without a time keeps the time an earlier write gave; anything
  * else (a directory, a symlink, a whiteout) has none.
+ *
+ * The origins follow the content. A moved file with the bytes of a main file is that file, and its origins replace those
+ * of the row. For any other write it cannot be told whose edit it saves: many editors write a new file, whose name may
+ * have been in use, and rename it over the old one. So all count: what the file brings, what the row has, and the base.
  */
 export async function upsertNode(
   tx: Transaction,
@@ -387,22 +423,36 @@ export async function upsertNode(
      )
      INSERT INTO branch_nodes (tenant, branch_id, path_key, parent_key, path, path_norm, op, kind, l0_path, object_ref,
                                sha256, size_bytes, mode, media_type, link_target, base_entry_id, base_version_id,
-                               updated_by, change_seq, occurred_at)
+                               updated_by, change_seq, occurred_at, origin_entry_ids)
      SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::bigint, $13, $14, $15, $16, $17, $18, seq.change_seq,
-            $19::timestamptz FROM seq
+            $19::timestamptz,
+            CASE WHEN $21::boolean OR $20::text[] IS NULL THEN $20::text[]
+                 ELSE ARRAY(SELECT DISTINCT id FROM unnest($20::text[] || $16::text) AS id WHERE id IS NOT NULL ORDER BY id) END
+       FROM seq
      ON CONFLICT (tenant, branch_id, path_key) DO UPDATE
        SET path = EXCLUDED.path, op = EXCLUDED.op, kind = EXCLUDED.kind, l0_path = EXCLUDED.l0_path,
            object_ref = EXCLUDED.object_ref, sha256 = EXCLUDED.sha256, size_bytes = EXCLUDED.size_bytes,
            mode = EXCLUDED.mode, media_type = EXCLUDED.media_type, link_target = EXCLUDED.link_target,
            updated_by = EXCLUDED.updated_by, updated_at = now(), change_seq = EXCLUDED.change_seq,
            occurred_at = CASE WHEN EXCLUDED.op = 'put' AND EXCLUDED.kind = 'file'
-                              THEN COALESCE(EXCLUDED.occurred_at, branch_nodes.occurred_at) END`,
+                              THEN COALESCE(EXCLUDED.occurred_at, branch_nodes.occurred_at) END,
+           origin_entry_ids = CASE
+             WHEN EXCLUDED.op = 'delete' OR EXCLUDED.kind <> 'file' THEN branch_nodes.origin_entry_ids
+             WHEN $21::boolean THEN EXCLUDED.origin_entry_ids
+             WHEN EXCLUDED.origin_entry_ids IS NULL
+                  AND (branch_nodes.origin_entry_ids IS NULL OR branch_nodes.sha256 = EXCLUDED.sha256)
+               THEN branch_nodes.origin_entry_ids
+             ELSE ARRAY(SELECT DISTINCT id
+                          FROM unnest(EXCLUDED.origin_entry_ids || branch_nodes.origin_entry_ids || branch_nodes.base_entry_id) AS id
+                         WHERE id IS NOT NULL ORDER BY id) END`,
     [
       input.tenantId, input.branchId, pathKeyOf(node.path), pathDigest(parentPath(node.path)), node.display, pathNormOf(node.path),
       node.op, node.kind, node.origin?.l0_path ?? null, node.origin?.object_ref ?? null,
       node.sha256 ?? null, node.sizeBytes ?? null, node.mode ?? null, node.mediaType ?? null, node.linkTarget ?? null,
       node.baseEntryId, node.baseVersionId, input.principalId,
       node.op === "put" && node.kind === "file" ? node.occurredAt ?? null : null,
+      node.originEntryIds === undefined || node.originEntryIds.length === 0 ? null : node.originEntryIds,
+      node.originsExact === true,
     ],
   )
 }
@@ -501,18 +551,26 @@ export async function heldBytes(tx: Queryable, tenantId: string, branchId: strin
   return Number(rows.rows[0]?.bytes ?? 0)
 }
 
+export type ReleasedBlob = CaptureOriginRow & { readonly id: string }
+
 /**
- * Records locations no longer used by the branch, in the same transaction, for the sweep to delete. Other tables may
- * still use them; the sweep checks again.
+ * Records locations whose rows this transaction deletes, so that the bytes can be deleted after the commit
+ * (`reclaimReleasedBlob`) and a crash in between leaves the record for the sweep. Other rows may still use them; whoever
+ * deletes the bytes checks again. Despite its name the table also holds the originals of purged entries, whose record
+ * ids start with `idPrefix` (`releasePurgedOriginals`).
  */
-export async function recordReleasedBlobs(tx: Queryable, tenantId: string, blobs: readonly CaptureOriginRow[]): Promise<void> {
-  if (blobs.length === 0) return
+export async function recordReleasedBlobs(
+  tx: Queryable, tenantId: string, blobs: readonly CaptureOriginRow[], idPrefix = "",
+): Promise<readonly ReleasedBlob[]> {
+  if (blobs.length === 0) return []
+  const released = blobs.map((blob) => ({ id: `${idPrefix}${newId("blb")}`, l0_path: blob.l0_path, object_ref: blob.object_ref }))
   await tx.query(
     `INSERT INTO branch_released_blobs (tenant, id, l0_path, object_ref)
      SELECT $1, id, l0_path, object_ref
        FROM unnest($2::text[], $3::text[], $4::text[]) AS blob(id, l0_path, object_ref)`,
-    [tenantId, blobs.map(() => newId("blb")), blobs.map((blob) => blob.l0_path), blobs.map((blob) => blob.object_ref)],
+    [tenantId, released.map((blob) => blob.id), released.map((blob) => blob.l0_path), released.map((blob) => blob.object_ref)],
   )
+  return released
 }
 
 export async function branchBlobs(db: Queryable, tenantId: string, branchId: string): Promise<readonly CaptureOriginRow[]> {

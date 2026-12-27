@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -301,5 +302,8 @@ func TestWebCommandInASelfHostCheckoutPrintsThePathAndNeverTheKey(t *testing.T) 
 	}
 	if !strings.Contains(out, "http://127.0.0.1:") {
 		t.Errorf("no address to open:\n%s", out)
+	}
+	if !regexp.MustCompile(`(?m)^Mirabase (console|dashboard): http://127\.0\.0\.1:[0-9]+/open/[0-9a-f]{32} `).MatchString(out) {
+		t.Errorf("the link that opens the page is not printed:\n%s", out)
 	}
 }

@@ -17,7 +17,9 @@ var (
 	opFilesHead     = &operation{id: "Files_head", method: "HEAD", path: "/v2/spaces/{space_id}/files"}
 	opFilesDelete   = &operation{id: "Files_delete", method: "DELETE", path: "/v2/spaces/{space_id}/files"}
 	opFilesVersions = &operation{id: "Files_versions", method: "GET", path: "/v2/spaces/{space_id}/files/versions"}
+	opFilesDiff     = &operation{id: "Files_diff", method: "GET", path: "/v2/spaces/{space_id}/files/diff"}
 	opTreeList      = &operation{id: "Tree_list", method: "GET", path: "/v2/spaces/{space_id}/tree"}
+	opChangesList   = &operation{id: "Changes_list", method: "GET", path: "/v2/spaces/{space_id}/changes"}
 
 	opUploadsCreate   = &operation{id: "Uploads_create", method: "POST", path: "/v2/spaces/{space_id}/uploads", idempotencyKey: true}
 	opUploadsParts    = &operation{id: "Uploads_parts", method: "POST", path: "/v2/uploads/{upload_id}/parts"}
@@ -31,6 +33,7 @@ var (
 	opEntriesRestore      = &operation{id: "Entries_restore", method: "POST", path: "/v2/entries/{entry_id}/restore", idempotencyKey: true}
 	opEntriesRevert       = &operation{id: "Entries_revert", method: "POST", path: "/v2/entries/{entry_id}/revert", idempotencyKey: true}
 	opEntriesListVersions = &operation{id: "Entries_listVersions", method: "GET", path: "/v2/entries/{entry_id}/versions"}
+	opEntriesDiff         = &operation{id: "Entries_diff", method: "GET", path: "/v2/entries/{entry_id}/diff"}
 	opIngest              = &operation{id: "Ingest_ingest", method: "POST", path: "/v2/spaces/{space_id}/ingest", idempotencyKey: true}
 
 	opSearch          = &operation{id: "Retrieval_search", method: "POST", path: "/v2/retrieval/search", idempotencyKey: true}
@@ -47,8 +50,16 @@ var (
 	opJobsRead   = &operation{id: "Jobs_read", method: "GET", path: "/v2/jobs/{job_id}"}
 	opJobsCancel = &operation{id: "Jobs_cancel", method: "POST", path: "/v2/jobs/{job_id}/cancel"}
 
-	opKeysList = &operation{id: "ApiKeys_list", method: "GET", path: "/v2/api-keys"}
-	opKeysRead = &operation{id: "ApiKeys_read", method: "GET", path: "/v2/api-keys/{key_id}"}
+	opKeysList   = &operation{id: "ApiKeys_list", method: "GET", path: "/v2/api-keys"}
+	opKeysRead   = &operation{id: "ApiKeys_read", method: "GET", path: "/v2/api-keys/{key_id}"}
+	opKeysNarrow = &operation{id: "ApiKeys_narrow", method: "PATCH", path: "/v2/api-keys/{key_id}", idempotencyKey: true}
+
+	opManagementKeysList   = &operation{id: "ManagementKeys_list", method: "GET", path: "/v2/management-keys"}
+	opManagementKeysCreate = &operation{id: "ManagementKeys_create", method: "POST", path: "/v2/management-keys", idempotencyKey: true}
+	opManagementKeysRevoke = &operation{id: "ManagementKeys_revoke", method: "DELETE", path: "/v2/management-keys/{key_id}"}
+
+	opPrincipalsRemove = &operation{id: "Principals_remove", method: "DELETE", path: "/v2/principals/{principal_id}", idempotencyKey: true}
+	opSpacesTransfer   = &operation{id: "Spaces_transfer", method: "POST", path: "/v2/spaces/{space_id}/transfer", idempotencyKey: true}
 
 	opBillingBalance = &operation{id: "Billing_balance", method: "GET", path: "/v2/billing/balance"}
 	opBillingLedger  = &operation{id: "Billing_ledger", method: "GET", path: "/v2/billing/ledger"}
@@ -60,11 +71,12 @@ var (
 // allOperations lists every operation above, for the specification check.
 var allOperations = []*operation{
 	opWhoami, opSpacesList, opSpacesRead, opSpacesCreate, opSpacesEnsure, opSpacesDelete, opSpacesUpdate,
-	opFilesWrite, opFilesRead, opFilesHead, opFilesDelete, opFilesVersions, opTreeList,
+	opFilesWrite, opFilesRead, opFilesHead, opFilesDelete, opFilesVersions, opFilesDiff, opTreeList, opChangesList,
 	opUploadsCreate, opUploadsParts, opUploadsComplete, opUploadsAbort,
-	opEntriesList, opEntriesRead, opEntriesDelete, opEntriesRestore, opEntriesRevert, opEntriesListVersions, opIngest,
+	opEntriesList, opEntriesRead, opEntriesDelete, opEntriesRestore, opEntriesRevert, opEntriesListVersions, opEntriesDiff, opIngest,
 	opSearch, opContext, opContextFeedback, opAnswer,
 	opMemoriesList, opMemoriesCreate, opMemoriesRead, opMemoriesForget, opMemoriesRestore,
-	opKeysList, opKeysRead, opBillingBalance, opBillingLedger, opUsage, opLimits,
+	opKeysList, opKeysRead, opKeysNarrow, opManagementKeysList, opManagementKeysCreate, opManagementKeysRevoke,
+	opPrincipalsRemove, opSpacesTransfer, opBillingBalance, opBillingLedger, opUsage, opLimits,
 	opJobsRead, opJobsCancel,
 }

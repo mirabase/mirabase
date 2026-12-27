@@ -40,8 +40,8 @@ func newTestServer(t *testing.T, c *api.Client) *Server {
 	return srv
 }
 
-// request is one request as the dashboard's own page sends it: the right Host and, on /api/, the token. edit changes
-// it before it is served.
+// request is one request as the dashboard's own page sends it: the right Host, the cookie of the browser that opened
+// the link and, on /api/, the token. edit changes it before it is served.
 func request(srv *Server, method, target, body string, edit func(*http.Request)) *httptest.ResponseRecorder {
 	var rdr io.Reader
 	if body != "" {
@@ -49,6 +49,7 @@ func request(srv *Server, method, target, body string, edit func(*http.Request))
 	}
 	req := httptest.NewRequest(method, target, rdr)
 	req.Host = testAddr
+	req.AddCookie(srv.opener.cookie())
 	if strings.HasPrefix(req.URL.Path, "/api/") {
 		req.Header.Set(TokenHeader, srv.token)
 	}

@@ -63,7 +63,7 @@ flowchart TB
 <!-- switch:self-hosted -->
 **Self-hosted**
 
-1. Start the engine with the install script or the container image. See [Run Mirabase yourself](self-hosting-overview.md#start).
+1. Start the engine with the install script or the container image. See [Self-host agent memory with Mirabase](self-hosting-overview.md#start).
 2. Set `MIRABASE_API_URL`, and give each agent its own key, never the root key. See [Point clients at your server](self-hosting-overview.md#clients).
 3. The SDKs, the CLI, and MCP work the same way. In the curl examples on this page, replace `https://api.mirabase.io` with your address; the SDKs read `MIRABASE_API_URL`.
 
@@ -79,7 +79,7 @@ Steps 1 to 4 below use the hosted address in their examples. Where a step differ
 <!-- switch:hosted -->
 **Hosted (Mirabase Cloud)**
 
-**Create an account and an API key.** Open the [console](https://console.mirabase.io), sign in, accept the terms, and create a key on the API keys page. The console displays the secret only once, so store it immediately. Your first sign-in creates your account and a default Space. The console reads files and memories and manages keys and access, but a console session cannot write files: write them with the API key, through the SDKs, the CLI, MCP or the REST API.
+**Create an account and an API key.** Open the [console](https://console.mirabase.io), sign in, accept the terms, and create a key in Agents (New API key). The console displays the secret only once, so store it immediately. Your first sign-in creates your account and a default Space. The console reads files and memories and manages keys and access, but a console session cannot write files: write them with the API key, through the SDKs, the CLI, MCP or the REST API.
 
 > [!NOTE]
 > Sign-up is self-serve: sign in with GitHub or with a one-time code sent to your email address, and your account is active immediately on the `free` plan (1 GiB of storage, 10,000 writes and 10,000,000 model tokens per month, and 300 read and 60 write requests per minute, account-wide). There is no approval step. Sign-ups are capacity-limited: if daily capacity is reached or sign-up is temporarily closed, new accounts cannot be created, and the console shows why.
@@ -91,7 +91,7 @@ Steps 1 to 4 below use the hosted address in their examples. Where a step differ
 
 <!-- code: Start the starter and load the address and key -->
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 ```
@@ -429,7 +429,7 @@ After connecting, ask the agent: “Read /notes/launch.md in Mirabase and tell m
 
 ## Troubleshooting
 
-Failed requests return an `error` object containing `code`, `status`, `message`, `request_id`, `retryable`, and, where a fixed next step exists, `remediation.action`. Branch on `code` and `remediation.action` rather than `message`. See [API conventions](https://mirabase.io/developers/conventions#errors) for the error envelope and retry rules, and [Error codes](https://mirabase.io/developers/errors#codes) for the full list.
+Failed requests return an `error` object containing `code`, `status`, `message`, `request_id`, `retryable`, and, where a fixed next step exists, `remediation.action`. Branch on `code` and `remediation.action` rather than `message`. See [API conventions](https://mirabase.io/developers/conventions#errors) for the error envelope and retry rules, and [Error codes](https://mirabase.io/developers/errors#codes) for the full list. If something still does not work, [open a bug report](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml) with the `request_id`, and remove API keys and personal data first.
 
 <!-- table: Common quickstart errors -->
 | Status and code | Cause | What to do |

@@ -136,10 +136,12 @@ function registerTreeReads(app: Hono<CloudHonoEnv>, engine: Engine, authServices
       })
     }
     // Take the cursor before reading the tree: writes in between then appear again in `changes`; in the other order
-    // they would be missed.
-    const changesCursor = await latestChangeCursor(engine.db, scope)
+    // they would be missed. A public knowledge repository has no `changes`, and the position would tell how much else
+    // happens in the Space: it gets the cursor of an empty feed.
+    const publishedOnly = auth.published_files_only === true
+    const changesCursor = publishedOnly ? changeCursor(scope, 0n) : await latestChangeCursor(engine.db, scope)
     const readRoot = await readCallerReadRoot(engine.db, auth, spaceId)
-    const page = await listTree(engine.db, scope, { ...query, ...(readRoot === undefined ? {} : { readRoot }) })
+    const page = await listTree(engine.db, scope, { ...query, publishedOnly, ...(readRoot === undefined ? {} : { readRoot }) })
     if (page === undefined) throw new EngineError("not_found", 404, "Path not found", "path")
     // Recorded after the visibility check, as in `GET /v1/entries/:id`: a 404 read nothing. Paths are not audited; the
     // audit stores only ids.

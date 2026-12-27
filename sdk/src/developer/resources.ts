@@ -21,6 +21,13 @@ import type {
   RequestLog,
   RetrievalTrace,
   CreateApiKeyRequest,
+  CreateManagementKeyRequest,
+  IssuedManagementKey,
+  ManagementKeyList,
+  NarrowApiKeyRequest,
+  RemovedPrincipal,
+  RevokedManagementKey,
+  SpaceTransfer,
   ConversationMessage,
   CreateSpaceRequest,
   Entry,
@@ -659,10 +666,23 @@ export class SpacesResource {
   /**
    * Deletes a Space and everything in it. It cannot be undone. The Space is gone at once and its
    * content is erased in the background; `entries` says how many Entries it held. Owner only, never
-   * the default Space, and not while a job runs in the Space (409 `job_in_flight`).
+   * the default Space, and not while a job runs in the Space (409 `job_in_flight`). A management key can too, and
+   * must repeat the Space's name in `confirmName`.
    */
-  delete(spaceId: string, options?: RequestOptions): Promise<SpaceDeletion> {
-    return this.context.ops.spacesDelete({ pathParams: { space_id: spaceId } }, options);
+  delete(spaceId: string, options?: RequestOptions & { readonly confirmName?: string | undefined }): Promise<SpaceDeletion> {
+    const { confirmName, ...rest } = options ?? {};
+    return this.context.ops.spacesDelete(
+      { pathParams: { space_id: spaceId }, ...(confirmName === undefined ? {} : { query: { confirm_name: confirmName } }) },
+      rest,
+    );
+  }
+
+  /**
+   * Gives a Space to another person of the account. The previous owner leaves it: add them again with `members.set` if
+   * they still need it. For the Space's owner, the account Owner, or a management key.
+   */
+  transfer(spaceId: string, toPrincipalId: string, options?: RequestOptions): Promise<SpaceTransfer> {
+    return this.context.ops.spacesTransfer({ pathParams: { space_id: spaceId }, body: { actor_id: toPrincipalId } }, options);
   }
 }
 
@@ -684,6 +704,14 @@ export class KeysResource {
     return this.context.ops.apiKeysRead({ pathParams: { key_id: keyId } }, options);
   }
 
+  /**
+   * Takes access away from a live key without replacing its token: fewer capabilities, fewer Spaces, an earlier expiry;
+   * or renames it. More access than it has is refused (403 `api_key_only_narrows`).
+   */
+  narrow(keyId: string, body: NarrowApiKeyRequest, options?: RequestOptions): Promise<ApiKey> {
+    return this.context.ops.apiKeysNarrow({ pathParams: { key_id: keyId }, body }, options);
+  }
+
   /** Repeating it returns the same revoked key. */
   revoke(keyId: string, options?: RequestOptions): Promise<ApiKey> {
     return this.context.ops.apiKeysRevoke({ pathParams: { key_id: keyId } }, { ...options, repeatable: true });
@@ -703,6 +731,36 @@ export class KeysResource {
   }
 }
 
+/**
+ * Management keys (`mb_manage_…`): they create Spaces and set who can use them, and cannot read or write content. Only
+ * the account Owner, signed in as a person, creates one.
+ */
+export class ManagementKeysResource {
+  constructor(private readonly context: ClientContext) {}
+
+  /** Live ones first. Never a token. */
+  list(options?: RequestOptions): Promise<ManagementKeyList> {
+    return this.context.ops.managementKeysList({}, options);
+  }
+
+  /** The `token` appears once and cannot be shown again. An idempotent replay leaves it out. */
+  create(body: CreateManagementKeyRequest, options?: RequestOptions): Promise<IssuedManagementKey> {
+    return this.context.ops.managementKeysCreate({ body }, options);
+  }
+
+  /** The keys it issued keep working, unless `revokeIssuedKeys` is true. Repeating it is safe. */
+  revoke(
+    keyId: string,
+    options?: RequestOptions & { readonly revokeIssuedKeys?: boolean | undefined },
+  ): Promise<RevokedManagementKey> {
+    const { revokeIssuedKeys, ...rest } = options ?? {};
+    return this.context.ops.managementKeysRevoke(
+      { pathParams: { key_id: keyId }, ...(revokeIssuedKeys === undefined ? {} : { query: { revoke_issued_keys: revokeIssuedKeys } }) },
+      { ...rest, repeatable: true },
+    );
+  }
+}
+
 export class PrincipalsResource {
   constructor(private readonly context: ClientContext) {}
 
@@ -718,6 +776,14 @@ export class PrincipalsResource {
 
   get(principalId: string, options?: RequestOptions): Promise<Principal> {
     return this.context.ops.principalsRead({ pathParams: { principal_id: principalId } }, options);
+  }
+
+  /**
+   * Removes an Agent or end user: revokes its keys and takes it out of every Space. What it wrote stays, and so do the
+   * Spaces it owns. A person is refused. Repeating it is safe.
+   */
+  remove(principalId: string, options?: RequestOptions): Promise<RemovedPrincipal> {
+    return this.context.ops.principalsRemove({ pathParams: { principal_id: principalId } }, options);
   }
 
   /** Replaces the principal's capabilities. */

@@ -163,7 +163,7 @@ export const SEARCH_OUTPUTS = ["passages", "memories"] as const
  * `title`, `text`, `score`, `citation_id`, `source_type`) are always present.
  */
 export const SEARCH_HIT_OPTIONAL_FIELDS = [
-  "space_id", "path", "url", "occurred_at", "modified_at", "stated_date", "stated_date_from", "freshness", "index_failed", "memory",
+  "space_id", "space_name", "path", "url", "occurred_at", "modified_at", "stated_date", "stated_date_from", "freshness", "index_failed", "memory",
 ] as const
 export type SearchHitOptionalField = (typeof SEARCH_HIT_OPTIONAL_FIELDS)[number]
 
@@ -251,6 +251,8 @@ const RoutedItemSchema = z.object({
   entry_id: Id,
   version_id: Id,
   space_id: Id.optional(),
+  /** The Space's name; only when the request read more than one Space. */
+  space_name: z.string().optional(),
   title: z.string(),
   text: z.string(),
   citation_id: CitationId,
@@ -259,6 +261,7 @@ const RoutedItemSchema = z.object({
   url: z.string().optional(),
   occurred_at: z.string().optional(),
   modified_at: z.string().optional(),
+  author: z.string().optional(),
   stated_date: StatedDate.optional(),
   stated_date_from: z.enum(STATED_DATE_SOURCES).optional(),
   is_current_version: z.literal(false).optional(),
@@ -374,6 +377,8 @@ export const DeveloperSearchHitSchema = z.object({
   entry_id: Id,
   version_id: Id,
   space_id: Id.optional(),
+  /** The Space's name; only when the request read more than one Space. */
+  space_name: z.string().optional(),
   title: z.string(),
   text: z.string(),
   score: z.number(),
@@ -383,6 +388,7 @@ export const DeveloperSearchHitSchema = z.object({
   url: z.string().optional(),
   occurred_at: z.string().optional(),
   modified_at: z.string().optional(),
+  author: z.string().optional(),
   stated_date: StatedDate.optional(),
   stated_date_from: z.enum(STATED_DATE_SOURCES).optional(),
   freshness: z.literal("pending_index").optional(),
@@ -451,6 +457,7 @@ const AnswerCitationSchema = z.object({
   entry_id: Id,
   version_id: Id,
   space_id: Id.optional(),
+  space_name: z.string().optional(),
   path: z.string().optional(),
   url: z.string().optional(),
   occurred_at: z.string().optional(),

@@ -11,8 +11,8 @@ import {
   ObjectStoreError,
   ObjectStoreUnavailableError,
   objectStoreRequestFailed,
+  signedUrlExpired,
   uploadConflict,
-  uploadExpired,
   uploadIntegrityMismatch,
   uploadMediaTypeMismatch,
   uploadNotFound,
@@ -557,7 +557,7 @@ export class LocalObjectStore implements ObjectStore {
     // Only this process family signs payloads, so a verified payload has the shape `signedUrl` wrote.
     const grant = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as SignedGrant
     if (!OBJECT_REF_PATTERN.test(grant.r)) throw uploadNotFound("signed url")
-    if (grant.e * 1000 <= this.now().getTime()) throw uploadExpired("signed url")
+    if (grant.e * 1000 <= this.now().getTime()) throw signedUrlExpired()
     return grant
   }
 

@@ -56,6 +56,22 @@ test("Upload files opens the dock on a target line for the folder in view, and a
   assert.equal(dock()?.querySelector(".x-f-dock-target") ?? null, null, "the target line closes once files are chosen")
 })
 
+test("a large file that cannot reach the file store says so in the interface's language", async () => {
+  const { queueUpload, updateUpload, uploadQueue, clearUploads } = await kit.load<typeof import("./shell/upload-store.ts")>("/src/shell/upload-store.ts")
+  const { ApiError } = await kit.load<typeof import("./api.ts")>("/src/api.ts")
+  const { api } = kit.engine({ entries: FILES, routes: { "PUT *": () => json({ error: { code: "bad_gateway", message: "x" } }, 502) } })
+  await kit.mount("zh", Page, { api, ...PAGE_PROPS })
+  await until("the list", () => rowNames().includes("README.md"))
+  await act(async () => { queueUpload([new File(["hello"], "large.pdf")], { spaceId: "spc_1", folder: "/" }) })
+  const id = uploadQueue().items[0]?.id ?? ""
+  await until("the refusal", () => uploadQueue().items[0]?.state === "failed")
+  await act(async () => { updateUpload(id, { error: new ApiError(0, "store_unreachable", "the console could not reach the file store for large uploads") }) })
+  const problem = text(dock()?.querySelector(".x-f-problem") as unknown as HTMLElement)
+  assert.match(problem, /控制台.*CLI/u)
+  assert.doesNotMatch(problem, /could not reach/u)
+  await act(async () => { clearUploads(id) })
+})
+
 test("closing the dock takes the finished files away; those still waiting stay in it and are sent, and then it closes empty", async () => {
   const { uploadQueue } = await kit.load<typeof import("./shell/upload-store.ts")>("/src/shell/upload-store.ts")
   const sent: string[] = []

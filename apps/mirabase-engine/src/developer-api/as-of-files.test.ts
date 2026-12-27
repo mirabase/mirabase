@@ -190,6 +190,14 @@ describe("a file at a moment", () => {
     const later = await moment()
     expect((await at("/team/in.md", later)).headers.get("mirabase-version-id")).toBe(first)
   })
+
+  test("an edit whose processing failed was the file's text at its moment, also after a later write", async () => {
+    const failed = await world.files.write("/team/in.md", "written, never indexed")
+    await world.fixture.admin.query("UPDATE versions SET status = 'failed', error = 'indexing_interrupted: x' WHERE id = $1", [failed.version_id])
+    const then = await moment()
+    await world.files.write("/team/in.md", "a third text")
+    expect(await textAt("/team/in.md", then)).toBe("written, never indexed")
+  })
 })
 
 describe("what the history can and cannot derive", () => {

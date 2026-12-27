@@ -34,11 +34,15 @@ async function hold(options: Parameters<typeof holdSingleReplicaLock>[1] = {}): 
   return lock
 }
 
-/** The backend holding the starter's lock, if any. */
+/**
+ * The backend holding the starter's lock in this database, if any. `pg_locks` lists the whole server: without the
+ * database, a starter on another database is found, and the tests below end its connection.
+ */
 async function holder(): Promise<number | undefined> {
   const result = await admin.query<{ readonly pid: number }>(
     `SELECT l.pid FROM pg_locks l
       WHERE l.locktype = 'advisory' AND l.granted
+        AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
         AND ((l.classid::bigint << 32) | l.objid::bigint) = $1::bigint`,
     [KEY],
   )

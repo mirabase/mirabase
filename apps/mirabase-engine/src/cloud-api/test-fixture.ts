@@ -7,6 +7,7 @@ import { createNoopAnswerProvider, type AnswerProvider, type EventClassifier } f
 import type { ParserAdapters } from "@mirabase/document-parsing"
 import { createNoopReranker } from "../adapters/rerank.js"
 import { createTestApp } from "../testing/test-app.js"
+import { createAppShell } from "../app-shell.js"
 import { createDeveloperApp } from "../developer-app.js"
 import { bindDbToScope } from "@mirabase/database"
 import type { CaptureOriginStore, Engine, EngineOverrides } from "../engine.js"
@@ -20,6 +21,7 @@ import {
   type Capability,
   type VerifiedExternalIdentity,
 } from "../access/auth/model.js"
+import type { HostedExtensionFactory } from "./hosted-extension.js"
 import type { CloudApiOptions } from "./options.js"
 import { asExternalObjectStore, createMemoryObjectStore, type ObjectStore } from "../object-store/index.js"
 
@@ -112,6 +114,8 @@ export type CloudTestFixture = {
    * extension), whatever `createTestApp` is. Builds a route table only, like `appWithEnv`.
    */
   openDeveloperAppWithEnv(env: Readonly<Record<string, string | undefined>>): ReturnType<typeof createDeveloperApp>
+  /** The same app with a hosted extension a test wrote (`hosted-extension.ts`), to test a hook of the seam from here. */
+  extendedDeveloperAppWithEnv(env: Readonly<Record<string, string | undefined>>, extension: HostedExtensionFactory): ReturnType<typeof createDeveloperApp>
   close(): Promise<void>
 }
 
@@ -246,6 +250,7 @@ export async function createCloudTestFixture(
     objectStore,
     appWithEnv: (env, options) => createTestApp(engine, env, { cloudAuth, objectStore, ...options }),
     openDeveloperAppWithEnv: (env) => createDeveloperApp(engine, env, { cloudAuth, objectStore }),
+    extendedDeveloperAppWithEnv: (env, extension) => createAppShell(engine, env, { cloudAuth, objectStore }, undefined, undefined, extension),
     close: async () => {
       await engine.db.close()
       rmSync(root, { recursive: true, force: true })

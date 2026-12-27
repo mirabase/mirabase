@@ -14,6 +14,7 @@ import { ApiError } from "../api.ts"
 import { useI18n, useStrings } from "../i18n.ts"
 import { countsOf } from "../item-count.ts"
 import { KNOWLEDGE_MAP_FEATURE } from "../knowledge-api.ts"
+import { inList, isFileChange, useLive } from "../live.ts"
 import { placeHref, queryText } from "../routes.ts"
 import { writeReason } from "../shell/drop.ts"
 import { useKeys } from "../shell/keys.ts"
@@ -136,6 +137,8 @@ export function Files(props: FilesProps) {
   }, [inTrash, space, found.rows, filtered, files.entries, files.folders, files.byId, files.complete, openFolders, address, s])
 
   // ---- Verbs ----
+  // An open file the list does not hold is read again by its inspector: the list has no newer state for it.
+  const [openChanges, setOpenChanges] = useState(0)
   const done = useCallback((change: VerbChange) => {
     const gone = change.removed ?? []
     if (gone.length > 0) {
@@ -145,8 +148,15 @@ export function Files(props: FilesProps) {
       setTicked((now) => (gone.some((id) => now.has(id)) ? new Set([...now].filter((id) => !gone.includes(id))) : now))
       if (ref?.kind === "file" && gone.includes(ref.id)) set({ open: undefined, tab: undefined, at: undefined, from: undefined, version: undefined, diff: undefined, do: undefined }, { replace: true })
     }
+    if (ref?.kind === "file" && change.changed?.includes(ref.id) === true) setOpenChanges((now) => now + 1)
     if (change.reload === true || (change.changed?.length ?? 0) > 0) { files.reload(); trash.reload() }
   }, [files.drop, files.reload, trash.drop, trash.reload, ref, set])
+  // What agents and other people change meanwhile. A move names only where the file went, so every open folder is read.
+  useLive(space?.id, ({ changes, reset }) => {
+    if (reset) files.reload()
+    else files.follow(changes.map((change) => (change.op === "move" ? undefined : change.path)))
+    if (reset || changes.some((change) => change.op === "delete" || change.op === "restore")) trash.reload()
+  }, { wants: isFileChange, hold: () => files.busy || ticked.size > 0 || form !== undefined || ask !== undefined || inList() })
   const scope = useMemo<VerbScope>(() => ({ api, spaceId: space?.id, caps, done }), [api, space?.id, caps, done])
   const trashRows = trash.items
   // The row `Not in a folder` is no record: a tick on it (Select all) counts for nothing.
@@ -287,6 +297,8 @@ export function Files(props: FilesProps) {
   }, [searching, found.busy, found.more])
   const reading = files.state === "loading" || found.state === "loading" || searching || (!filtered && address.view === "folders" && (rootData === undefined || (rootData.state === "loading" && rootData.items.length === 0)))
   const owner = t("x.spaceOwner")
+  // Why nothing can be added, once the person's role is known.
+  const barReason = adds === undefined || space === undefined || !caps.known ? undefined : mayWrite(caps) ? t(adds) : t("x.readOnly", { owner })
   const state: BoardState = spaces === "reading" ? { kind: "loading" }
     : space === undefined ? { kind: "empty", title: s("f.noSpace"), action: <button type="button" className="x-link" onClick={askNewSpace}>{s("f.noSpaceBody")}</button> }
       : failure !== undefined ? (denied(failure)
@@ -300,7 +312,7 @@ export function Files(props: FilesProps) {
                 ? { kind: "empty", title: address.q === "" ? s("f.noMatch") : s("f.noMatchQuery", { q: address.q }), action: clearAll }
                 // Where this console adds no files, the empty Space leads to connecting an agent, which does.
                 : !caps.fileAdds ? { kind: "empty", title: s("f.empty"), action: <a className="x-link" href={placeHref("agents.connect")} onClick={onLinkClick}>{s("f.emptyConnect")}</a> }
-                  : { kind: "empty", title: canAdd ? s("f.empty") : s("f.emptyReadOnly", { owner }), action: canAdd ? <span className="x-f-drophint">{t("x.dropFiles")}</span> : undefined }
+                  : { kind: "empty", title: s("f.empty"), action: canAdd ? <span className="x-f-drophint">{t("x.dropFiles")}</span> : barReason === undefined ? undefined : <span className="x-f-drophint x-f-narrowreason">{barReason}</span> }
 
   const why = (error: unknown): string | undefined => (error === undefined ? undefined : errorText(error))
   const folderWithMore = address.view === "folders" && !filtered ? [...files.folders].find(([path, data]) => data.next !== undefined && (path === address.path || openFolders.includes(path)))?.[0] : undefined
@@ -420,7 +432,7 @@ export function Files(props: FilesProps) {
       <PageBar title={inTrash ? s("f.trash") : s("f.title")} count={inTrash ? (trashCount === undefined ? undefined : trashCount) : pageCount}>
         {!inTrash && (
           <>
-            {adds !== undefined && space !== undefined && caps.known && <span className="x-reason x-f-barreason">{mayWrite(caps) ? t(adds) : t("x.readOnly", { owner })}</span>}
+            {barReason !== undefined && <span className="x-reason x-f-barreason">{barReason}</span>}
             {caps.fileWrites
               ? (
                 <Menu
@@ -460,7 +472,7 @@ export function Files(props: FilesProps) {
           : ref?.kind === "file" && ref.id !== "new" && space !== undefined
             ? (
               <FileInspector
-                {...props} id={ref.id} openRef={ref} entry={openEntry} onEntry={setReadEntry} caps={caps} verbs={openVerbs} mapped={mapped}
+                {...props} id={ref.id} openRef={ref} entry={openEntry} changes={openChanges} onEntry={setReadEntry} caps={caps} verbs={openVerbs} mapped={mapped}
                 onStep={stepFile} onLearned={setLearned} onChanged={() => { files.reload() }} keep={keep}
               />
             )

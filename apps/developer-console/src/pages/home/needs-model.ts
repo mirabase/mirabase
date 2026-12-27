@@ -7,14 +7,13 @@ import type { ApiKey, BillingAlert, Capability } from "../../api.ts"
 import type { RequestLog } from "../../observe/types.ts"
 import type { Entry, Memory } from "../../space-data.ts"
 import { tallyOf, type Tally } from "../../tally.ts"
+import { calendarDaysUntil } from "../../time.ts"
 
 export const NEEDS_CAP = 2
 /** A key that expires within this many days asks to be replaced. */
 export const KEY_DAYS = 7
 /** A usage meter at or above this share is a row, unless an alert already says it. */
 export const USAGE_SHARE = 0.8
-
-const DAY_MS = 86_400_000
 
 export type FailCause = "rate" | "auth" | "server"
 
@@ -25,7 +24,8 @@ export type NeedRow =
   | { readonly type: "moreFailed"; readonly key: string; readonly n: Tally; readonly entries: readonly Entry[] }
   | { readonly type: "key"; readonly key: string; readonly apiKey: ApiKey; readonly days: number }
   | { readonly type: "moreKeys"; readonly key: string; readonly n: number }
-  | { readonly type: "agent"; readonly key: string; readonly agent: string; readonly sample: RequestLog; readonly n: Tally; readonly cause: FailCause }
+  /** `oneKey`: all its failures came with the credential of `sample`, which the request log can be filtered by. */
+  | { readonly type: "agent"; readonly key: string; readonly agent: string; readonly sample: RequestLog; readonly oneKey: boolean; readonly n: Tally; readonly cause: FailCause }
   /** `cause`: what the rest failed of, when it is one kind of failure. */
   | { readonly type: "moreAgents"; readonly key: string; readonly n: number; readonly cause: FailCause | undefined }
   | { readonly type: "alert"; readonly key: string; readonly alert: BillingAlert }
@@ -93,7 +93,7 @@ export function daysLeft(expiresAt: string | undefined, now: Date): number | und
   if (expiresAt === undefined) return undefined
   const at = Date.parse(expiresAt)
   if (Number.isNaN(at) || at <= now.getTime()) return undefined
-  return Math.floor((dayStart(new Date(at)).getTime() - dayStart(now).getTime()) / DAY_MS)
+  return calendarDaysUntil(expiresAt, now)
 }
 
 /** Why a request failed, for the rows of an agent that fails: 5xx, 401 / 403, 429. Anything else is not a failure here. */
@@ -156,15 +156,16 @@ export function needRows(input: NeedsInput): readonly NeedRow[] {
   for (const { key, days } of expiring.slice(0, cap)) rows.push({ type: "key", key: `key:${key.id}`, apiKey: key, days })
   if (expiring.length > cap) rows.push({ type: "moreKeys", key: "moreKeys", n: expiring.length - cap })
 
-  // 4. Agents whose requests failed today, most failures first.
+  // 4. Agents whose requests failed today, most failures first: one row an agent, whatever keys it used.
   const today = dayStart(input.now).toISOString()
-  const failing = new Map<string, { sample: RequestLog; n: number; causes: Map<FailCause, number> }>()
+  const failing = new Map<string, { sample: RequestLog; oneKey: boolean; n: number; causes: Map<FailCause, number> }>()
   for (const row of input.requests ?? []) {
     const cause = failCauseOf(row.status)
     if (cause === undefined || row.created_at < today) continue
-    const id = credentialOf(row)
-    const seen = failing.get(id) ?? { sample: row, n: 0, causes: new Map<FailCause, number>() }
+    const id = input.agentName(row)
+    const seen = failing.get(id) ?? { sample: row, oneKey: true, n: 0, causes: new Map<FailCause, number>() }
     seen.n += 1
+    if (credentialOf(row) !== credentialOf(seen.sample)) seen.oneKey = false
     seen.causes.set(cause, (seen.causes.get(cause) ?? 0) + 1)
     failing.set(id, seen)
   }
@@ -173,7 +174,7 @@ export function needRows(input: NeedsInput): readonly NeedRow[] {
   const agents = [...failing].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]))
   const mainCause = (causes: ReadonlyMap<FailCause, number>): FailCause => [...causes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "server"
   for (const [id, seen] of agents.slice(0, cap)) {
-    rows.push({ type: "agent", key: `agent:${id}`, agent: id, sample: seen.sample, n: tallyOf(seen.n, wholeDay), cause: mainCause(seen.causes) })
+    rows.push({ type: "agent", key: `agent:${id}`, agent: id, sample: seen.sample, oneKey: seen.oneKey, n: tallyOf(seen.n, wholeDay), cause: mainCause(seen.causes) })
   }
   if (agents.length > cap) {
     const causes = new Set(agents.slice(cap).map(([, seen]) => (mainCause(seen.causes) === "server" ? "server" as const : "auth" as const)))

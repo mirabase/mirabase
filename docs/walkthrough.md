@@ -1,6 +1,6 @@
-# Walk-through with curl
+# Work with versioned files in Mirabase using curl
 
-The [Quickstart](quickstart.md) makes the first calls in four steps. This page is the longer tour on a self-hosted starter, with curl only: start the starter, then write a file, change it safely, look at its history, let an agent work on a branch, search, and connect an MCP client.
+In this walkthrough, you use curl to write a file, edit it, compare versions, revert a change and work on a branch. It runs on a self-hosted starter and ends with search and connecting an MCP client. The [Quickstart](quickstart.md) is shorter: it makes the first calls in four steps.
 
 ## 1. Start the starter
 
@@ -16,7 +16,7 @@ You need Git and Docker; `curl` and `jq` for the examples below. No Node.js, Pyt
 [Self-hosting](self-hosting.md#what-you-need) says why each is needed, and `./scripts/self-host.sh doctor --starter` checks them.
 
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # MIRABASE_API_URL, MIRABASE_API_KEY
 ```
@@ -142,7 +142,7 @@ The agent now has the tools listed in [MCP](mcp.md#tools), such as `mira.files.r
 
 ## Next
 
-- Write, edit, revert and search with the SDKs: `examples/quickstart.mjs`, `examples/quickstart.py`; this whole page as one script: `examples/quickstart.sh`.
+- This whole page as one script: `examples/quickstart.sh` with curl, or `examples/quickstart.mjs` with the TypeScript SDK. Write, edit, revert and search with the Python SDK: `examples/quickstart.py`.
 - [Concepts](concepts.md), [REST API](api.md), [Self-hosting](self-hosting.md).
 - Stop the starter and keep its data: `docker compose -f compose.quickstart.yml down`. Start it again with `docker compose -f compose.quickstart.yml up -d --wait`.
 

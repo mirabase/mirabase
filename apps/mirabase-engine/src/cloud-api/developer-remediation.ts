@@ -4,7 +4,7 @@ import { z } from "zod"
 import { EngineError, QUOTA_KINDS, type QuotaKind, type RateLimitKind } from "../engine-error.js"
 import { AuthBoundaryError } from "../access/auth/errors.js"
 import { BalanceInsufficientError } from "../processing-contracts/balance-insufficient.js"
-import { API_KEY_TOKEN_PREFIX } from "../access/auth/index.js"
+import { API_KEY_TOKEN_PREFIX, isApiKeyToken } from "../access/auth/index.js"
 import { authContentNarrowed } from "../access/space-access.js"
 import { IngestBacklogError } from "./usage-counters.js"
 import type { CloudHonoEnv } from "./http.js"
@@ -74,6 +74,13 @@ export const REMEDIATION_ACTIONS: Readonly<Record<string, string>> = {
   // the allowlist.
   outside_metadata_scope: "omit_scope_metadata_keys",
   scoped_key_route_unavailable: "use_unscoped_key",
+  // Management keys (`management-key.ts`, `management-key-service.ts`).
+  management_key_route_unavailable: "use_api_key",
+  management_key_limit_reached: "revoke_unused_management_key",
+  // `PATCH /v2/api-keys/{id}` only takes away: a wider key is a new key.
+  api_key_only_narrows: "issue_new_key",
+  // `POST /v2/spaces/{id}/transfer`: the Space would become the new owner's personal Space.
+  personal_space_required: "create_personal_space_first",
   // MCP OAuth: the connection lacks a scope (reauthorize); an `mbat_` token was sent to `/v2`; a governance action that
   // only static keys support was attempted on a connection key.
   insufficient_scope: "reauthorize_connection",
@@ -420,7 +427,7 @@ export function unauthorizedMessage(
   if (token.startsWith(MCP_OAUTH_ACCESS_TOKEN_PREFIX)) {
     return "the access token is not valid: it may be expired or revoked; reconnect the MCP client to sign in again"
   }
-  if (!token.startsWith(API_KEY_TOKEN_PREFIX) && !JWT_SHAPE.test(token)) {
+  if (!isApiKeyToken(token) && !JWT_SHAPE.test(token)) {
     if (options.hosted === true) {
       return `the bearer token is not a Mirabase API key (API keys start with ${API_KEY_TOKEN_PREFIX}); create a key in the `
         + "console and send it as Authorization: Bearer <API key>"
@@ -438,7 +445,7 @@ export function unauthorizedMessage(
  * token is invalid.
  */
 export function metricsUnauthorizedMessage(authorization: string | undefined): string {
-  return bearerToken(authorization).startsWith(API_KEY_TOKEN_PREFIX)
+  return isApiKeyToken(bearerToken(authorization))
     ? "/metrics takes the operator secret (MIRABASE_API_KEY in the server's environment), not an API key"
     : "invalid bearer token"
 }
@@ -523,7 +530,10 @@ export function developerErrorRemediation(
       // field of the first issue is used.
       ...(field === undefined && issues[0]?.field !== undefined ? { field: issues[0].field } : {}),
     }
-    context.res = new Response(JSON.stringify({ error: { ...parsed.data.error, ...type, ...renamed, ...reworded, ...unauthenticated, ...limit, ...spendCap, ...missing, ...(quota === undefined ? {} : { quota }), ...backlog, ...errors, ...fields } }), {
+    // The caller has no default Space: the Spaces it can name instead (`resolveDefaultSpace`).
+    const offered = context.error instanceof EngineError ? context.error.candidates : undefined
+    const candidates = offered === undefined ? {} : { candidates: offered }
+    context.res = new Response(JSON.stringify({ error: { ...parsed.data.error, ...type, ...renamed, ...reworded, ...unauthenticated, ...limit, ...spendCap, ...missing, ...(quota === undefined ? {} : { quota }), ...backlog, ...candidates, ...errors, ...fields } }), {
       status: response.status, headers,
     })
   }

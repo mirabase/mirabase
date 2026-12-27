@@ -50,6 +50,11 @@ export type AccessEvent = {
    */
   readonly spaceId?: string | undefined
   readonly outcome?: AccessOutcome | undefined
+  /**
+   * What changed, for governance actions: before and after of a role, write mode, folder, capability or expiry
+   * (migration `management-keys`). Never a token and never content.
+   */
+  readonly detail?: Readonly<Record<string, unknown>> | undefined
 }
 
 /**
@@ -60,6 +65,7 @@ export type GovernanceAction =
   | "acl.set"
   | "acl.remove"
   | "api_key.issue"
+  | "api_key.narrow"
   | "api_key.reveal"
   | "api_key.revoke"
   | "billing.adjust"
@@ -84,6 +90,8 @@ export type GovernanceAction =
   | "export.create"
   | "import.create"
   | "job.cancel"
+  | "management_key.create"
+  | "management_key.revoke"
   | "memory.correct"
   | "memory.dream.start"
   | "memory.dream.undo"
@@ -107,6 +115,7 @@ export type GovernanceAction =
   | "oauth.token_revoke"
   | "oauth.settings_update"
   | "principal.create"
+  | "principal.remove"
   | "principal.update"
   | "proposal.approve"
   | "proposal.create"
@@ -159,6 +168,13 @@ const INSERT_ACCESS_EVENT = `INSERT INTO access_events (
          action, resource_kind, resource_id, version_id, request_id, trace_id,
          key_id, space_id, outcome, client, client_name, client_version
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, ${SPACE_OF_KEY_READ}, $14, $15, $16, $17)`
+
+/** The same row with its `detail`. A statement of its own, so events without one keep the statement they had. */
+const INSERT_ACCESS_EVENT_WITH_DETAIL = `INSERT INTO access_events (
+         id, tenant, principal_id, client_id, grant_id,
+         action, resource_kind, resource_id, version_id, request_id, trace_id,
+         key_id, space_id, outcome, client, client_name, client_version, detail
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, ${SPACE_OF_KEY_READ}, $14, $15, $16, $17, $18::jsonb)`
 
 function accessEventParams(auth: AuthContext, event: AccessEvent): readonly unknown[] {
   const context = currentContext()
@@ -246,7 +262,8 @@ export async function recordGovernanceEvent(
   event: GovernanceEvent,
 ): Promise<void> {
   if (!developerApiEnabled(engine.env)) return
-  await tx.query(INSERT_ACCESS_EVENT, accessEventParams(auth, event))
+  if (event.detail === undefined) await tx.query(INSERT_ACCESS_EVENT, accessEventParams(auth, event))
+  else await tx.query(INSERT_ACCESS_EVENT_WITH_DETAIL, [...accessEventParams(auth, event), JSON.stringify(event.detail)])
 }
 
 function attemptOutcome(error: unknown): AccessOutcome | undefined {

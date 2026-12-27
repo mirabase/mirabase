@@ -23,7 +23,7 @@ ahead of the engine, the SDKs and Homebrew.
 | `chart` | the Helm chart `oci://ghcr.io/<owner>/charts/mirabase`, version `X.Y.Z`, signed | Runs after the image has its tags; the chart's default image is that tag. A chart version already in the registry is kept. The published chart must render for someone who is not logged in |
 | `install-script` | nothing | Runs after the image has its tags, for release candidates too: the tag's `scripts/install.sh` the way a user runs it, logged out of ghcr.io and with `MIRABASE_IMAGE` unset, then the quickstart smoke test on what it installed. It fails when the script does not print "Using the published engine image", meaning it built the engine from the download instead of pulling the tagged image (the package is still private: One-time setup, step 9). While it is red or skipped, `cli` does not start, because the release carries the script, and `install-notes` leaves out the installer line |
 | **Package line** | | |
-| `notes` | a draft GitHub release: the changelog entry and the notes generated from merged pull requests | an existing draft is reused |
+| `notes` | a draft GitHub release: the changelog entry and the notes generated from merged pull requests (notes over 100,000 bytes keep the entry only up to its first list of changes and link to the rest, because GitHub refuses more than 125,000 characters) | an existing draft is reused |
 | `sdk` | nothing | Both SDKs are tested and built reproducibly (`scripts/publish/build-sdk.sh`); `scripts/publish/guard.py published` compares every file with PyPI, npm and the website's `SHA256SUMS`: absent is published, identical is skipped, different stops the release; `scripts/publish/release-scan.sh` scans the tarball, wheel and sdist for secrets and internal data and stops the release on a finding |
 | `pypi`, `npm` | `mirabase` on PyPI, `@mirabase/sdk` on npm (with provenance) | Trusted publishing; each job waits for `image`, then for approval in its environment |
 | `go-sdk` | the tags sdk-go/vX.Y.Z and clients/mirabase-cli/vX.Y.Z (`go get` of the SDK, `go install` of the CLI) | Version, changelog and tests of `sdk-go/`; the CLI's `go.mod` has no `replace` (`go install` would refuse it); an existing tag must point at the same commit |
@@ -129,10 +129,10 @@ A release published while the repository has immutable releases on also carries 
 
 0. Before the version change, read the pins by hand: the action SHAs in `.github/workflows/` (here and in
    `mirabase/skills`), the scanner versions and checksums in `release-image.yml` and `scripts/publish/`, the base
-   image digest in the Dockerfile, and the third-party images of the Compose files at the root (`docker-compose.yml`,
-   `compose.quickstart.yml`, `docker-compose.object-store-test.yml`, `docker-compose.test.yml`,
-   `docker-compose.dev.yml`), with the copies of them in `.github/workflows/ci.yml` and in the chart's `embeddings`
-   values. Dependabot proposes the actions, the npm, uv and Go dependencies, the base images and the Compose images
+   image digest in the Dockerfile, and the third-party images of the Compose files (`docker-compose.yml`,
+   `compose.quickstart.yml`, `scripts/dev/docker-compose.object-store-test.yml`, `scripts/dev/docker-compose.test.yml`,
+   `scripts/dev/docker-compose.dev.yml`), with the copies of them in `.github/workflows/ci.yml` and in
+   the chart's `embeddings` values. Dependabot proposes the actions, the npm, uv and Go dependencies, the base images and the Compose images
    every week (`.github/dependabot.yml`), and `.github/workflows/apk-pins-refresh.yml` the Alpine package revisions
    every day: merge or close their open pull requests first. Nothing proposes the scanner versions and checksums, so
    read those by hand. If `.github/workflows/published-versions.yml` has an issue open, read it: it says which
@@ -145,7 +145,8 @@ A release published while the repository has immutable releases on also carries 
    extraction). Set `checked_at`, update the table in that section, and set `verified_at` for each preset whose check
    passed; a preset that fails gets a new model in the same change. Paste one real check into the sample output of
    [Configuration](configuration.md#one-command).
-1. In one change to `main` (for now made in the maintainers' repository and exported, like every change:
+1. In one change to `main`, with the title `chore(release): X.Y.Z` (for now made in the maintainers' repository and
+   exported, like every change:
    [CONTRIBUTING.md](../CONTRIBUTING.md#how-approved-pull-requests-reach-main-for-now)): set the version everywhere
    `verify` checks (`python3 -I scripts/publish/guard.py versions --tag vX.Y.Z` lists what does not match), regenerate the API document and the SDK types, and move "Unreleased" in
    `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD` (and add `## X.Y.Z` to `sdk-go/CHANGELOG.md`). Run `uv lock` in
@@ -165,15 +166,17 @@ A release published while the repository has immutable releases on also carries 
    sets 0.11.0 everywhere and gets its own dated `## [0.11.0]` entry (`guard.py versions --tag v0.11.0` lists every
    file still on the candidate). Leave the Compose files alone: they build the image locally until step 4.
 2. Tag only after CI is green on that commit of `main`. `verify` waits up to 45 minutes for a CI run that is still
-   going, but refuses a commit whose CI runs have all ended without passing. Every push
-   to `main` gets its own CI run, which a later push does not cancel; if that run was cancelled or failed for a reason
+   going, but refuses a commit whose CI runs have all ended without passing. A commit on `main` whose subject starts
+   with `chore(release)` (step 1) gets a CI run of its own, which no later push cancels or replaces; of other commits
+   that reach `main` while a run is going, only the newest gets one. A commit with another subject may have had its
+   waiting run replaced: re-run it when no other run on `main` is going. If the run was cancelled or failed for a reason
    outside the commit (a runner, the network), open it and use "Re-run all jobs" (a job that got no runner starts again
    by itself, at most twice: `retry-lost-jobs.yml`); if the tag is already pushed and `verify` failed on it, re-run the
    release's failed jobs once CI is green.
    Tag the commit that carries the version and the dated changelog, and push the tag, after the preflight passes:
    ```sh
    scripts/publish/preflight.sh vX.Y.Z
-   git tag -s vX.Y.Z -m "Mirabase X.Y.Z" && git push origin vX.Y.Z
+   git tag -a vX.Y.Z -m "Mirabase X.Y.Z" && git push origin vX.Y.Z
    ```
    A tag can never move, so the preflight checks first what `verify` checks: `guard.py versions --tag`, that the
    commit is on `main` (or is the tip of `release/X.Y.Z`), and that the latest `ci.yml` run for it has completed and
@@ -255,7 +258,8 @@ A release published while the repository has immutable releases on also carries 
    `apps/developer-console/src/agent-prompt.ts` to `X.Y.Z` in the same follow-up change (or one of its own, if the
    image is late). The console's agent prompts run that exact installer; CI fails while npm does not serve it or its
    installer does not take `--auth` (`node apps/developer-console/scripts/check-installer-pin.mjs`), so never set it
-   in step 1.
+   in step 1. In the same way, once npm serves `@mirabase/migrate@X.Y.Z`, set that version in
+   `examples/migrate-from-mem0/run.sh`.
 5. Copy the three SDK files from the GitHub release to the website (`public/sdk/`, byte for byte) and append the SDK
    lines shown in the run summary to its `SHA256SUMS`.
 6. **Final versions:** tag the plugin repository, `mirabase/skills`, with the same `vX.Y.Z` at the commit whose
@@ -358,9 +362,9 @@ lower. The image tags `X.Y` and `latest` go by the number instead.
 provider's own public pages below, which needs no key. `verified_at`, per preset, is the day a maintainer ran the preset
 with a live key and the deep check passed; it stays empty until then, and the setup says so.
 
-| Preset | Model | Checked on 2026-12-09 against |
+| Preset | Model | Checked on 2026-12-24 against |
 |---|---|---|
-| openai | `gpt-6-luna`; transcription `whisper-1` | OpenAI's [deprecations page](https://developers.openai.com/api/docs/deprecations): `gpt-6-luna` is the replacement it names for `gpt-5-nano`, which shuts down on 2026-12-11, and for `gpt-4o-mini` and `gpt-4.1-mini`, which shut down on 2027-01-14; `gpt-5-mini`, the earlier preset, shuts down on 2026-12-11 too, and `whisper-1` on 2027-02-26. The [model page](https://developers.openai.com/api/docs/models/gpt-6-luna): Chat Completions, image input, reasoning effort `none`, `low`, `medium`, `high`, `xhigh`, `max` |
+| openai | `gpt-6-luna`; transcription `whisper-1` | OpenAI's [deprecations page](https://developers.openai.com/api/docs/deprecations): `gpt-6-luna` is the replacement it names for `gpt-5-nano`, which shut down on 2026-12-11, and for `gpt-4o-mini` and `gpt-4.1-mini`, which shut down on 2027-01-14; `gpt-5-mini`, the earlier preset, shut down on 2026-12-11 too, and `whisper-1` shuts down on 2027-02-26. The [model page](https://developers.openai.com/api/docs/models/gpt-6-luna): Chat Completions, image input, reasoning effort `none`, `low`, `medium`, `high`, `xhigh`, `max` |
 | anthropic | `claude-haiku-4-5` | Anthropic's [model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations): `claude-haiku-4-5-20251001` active |
 | gemini | `gemini-3.5-flash-lite` | Google's [Gemini models page](https://aistudio.google.com/docs/models): stable |
 | dashscope | `qwen3.7-flash` | Alibaba Cloud Model Studio's [pricing page](https://www.alibabacloud.com/help/en/model-studio/model-pricing), International (Singapore): listed, the same as `qwen3.7-flash-2026-07-15` |

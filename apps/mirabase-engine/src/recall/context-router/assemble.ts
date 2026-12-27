@@ -13,7 +13,8 @@ import { freshHitPacked, splitFreshLead, type FreshTextHit } from "../fresh-text
 import type { ChunkHit } from "../chunk-hit.js"
 import { compactItemBlock, compactMemoryBlock, compactTaskMemoryBlock, renderCompactContext } from "./compact-render.js"
 import { needTerms, reserveNeedEvidence, uncoveredNeeds, type CoverageNeed } from "./coverage.js"
-import { asCardOrPointer, gradeDetail, markSuperseded, normalized, pointerCount, pointerSlots, WHOLE_TEXT, withoutRepeats, type EntryCard } from "./graded-detail.js"
+import { passageAround } from "./fresh-passage.js"
+import { asCardOrPointer, FRESH_SOURCE, gradeDetail, markSuperseded, normalized, POINTER_CHARS, pointerCount, pointerSentence, pointerSlots, WHOLE_TEXT, withoutRepeats, type EntryCard, type FreshSource } from "./graded-detail.js"
 import { chooseByOrigin, ITEM_ORIGIN, originOf, type ItemOrigin, type ItemOriginMode, type WithItemOrigin } from "./item-origin.js"
 import { CONTEXT_SOURCES, ITEM_ORDER, reflowBudgets, type ContextPlan, type ContextSource, type SourceDemand, type SourceTable } from "./plan.js"
 import type { ChangeFact } from "./sources.js"
@@ -54,6 +55,8 @@ export type RoutedItem = {
   readonly entry_id: string
   readonly version_id: string
   readonly space_id?: string
+  /** The name of that Space, when the request reads more than one (`PackMetering.spaceNames`). */
+  readonly space_name?: string
   readonly title: string
   readonly text: string
   readonly citation_id: string
@@ -96,6 +99,8 @@ export type RoutedItem = {
   readonly [ENTITY_CARD]?: EntityCardParts
   /** In-process only, never serialized: the passage a full item the budget bought was cut from (`graded-detail.ts`). */
   readonly [WHOLE_TEXT]?: string
+  /** In-process only, never serialized: on a fresh-buffer item, the whole text it was cut from (`graded-detail.ts`). */
+  readonly [FRESH_SOURCE]?: FreshSource
   /** In-process only, never serialized: the chunks and facts the item was packed from (`item-origin.ts`). */
   readonly [ITEM_ORIGIN]?: ItemOrigin
 }
@@ -193,6 +198,11 @@ export type PackMetering = Pick<ContextPlan, "metering"> & {
     readonly passage: (text: string) => string
     readonly memory: <T>(value: T) => T
   } | undefined
+  /**
+   * Names of the Spaces read, by id, when there is more than one: items carry theirs, and so
+   * do the memory lines of the compact text, where the name is part of the metered text.
+   */
+  readonly spaceNames?: ReadonlyMap<string, string> | undefined
 }
 
 export type AssembleInput = {
@@ -451,7 +461,7 @@ function factMemoryOf(input: AssembleInput, hit: ChunkHit): RoutedFactMemory | u
 function estimate(input: AssembleInput, source: ContextSource, hit: ChunkHit): number {
   const memory = factMemoryOf(input, hit)
   return itemTokens(input.plan, {
-    entry_id: hit.entry_id, version_id: hit.version_id, ...spaceOf(hit.space_id), title: hit.title ?? "", text: hit.text,
+    entry_id: hit.entry_id, version_id: hit.version_id, ...spaceOf(hit.space_id, input.plan.spaceNames), title: hit.title ?? "", text: hit.text,
     citation_id: "c1", source, ...pathOf(input.paths.get(hit.entry_id)), ...urlOf(input.urls?.get(hit.entry_id)),
     ...passageTimeFields(input.times?.get(hit.version_id)),
     ...statedDateFields(input.statedDates?.(hit.entry_id, hit.version_id, hit.text)),
@@ -465,15 +475,17 @@ function systemFile(path: EntryPath | undefined): boolean {
   return path?.underSystemRoot === true || path?.taskRecord === true
 }
 
-function skillItemOf(hit: ChunkHit, summary: SkillSummary, paths: AssembleInput["paths"]): RoutedItem {
+function skillItemOf(hit: ChunkHit, summary: SkillSummary, paths: AssembleInput["paths"], names: PackMetering["spaceNames"]): RoutedItem {
   return {
-    entry_id: hit.entry_id, version_id: hit.version_id, ...spaceOf(hit.space_id), title: summary.name, text: summary.description,
+    entry_id: hit.entry_id, version_id: hit.version_id, ...spaceOf(hit.space_id, names), title: summary.name, text: summary.description,
     citation_id: "c0", source: "skills", ...pathOf(paths.get(hit.entry_id)), detail: "full", selected_by: "skill_index",
   }
 }
 
-function spaceOf(spaceId: string | null): { readonly space_id?: string } {
-  return spaceId === null ? {} : { space_id: spaceId }
+function spaceOf(spaceId: string | null, names: PackMetering["spaceNames"]): Pick<RoutedItem, "space_id" | "space_name"> {
+  if (spaceId === null) return {}
+  const name = names?.get(spaceId)
+  return { space_id: spaceId, ...(name === undefined ? {} : { space_name: name }) }
 }
 
 function pathOf(entryPath: EntryPath | undefined): { readonly path?: string } {
@@ -484,13 +496,136 @@ function urlOf(url: string | undefined): { readonly url?: string } {
   return url === undefined ? {} : { url }
 }
 
-function freshItemOf(hit: FreshTextHit, paths: AssembleInput["paths"], times: AssembleInput["times"], statedDates: AssembleInput["statedDates"]): RoutedItem {
+const freshSources = new WeakMap<FreshTextHit, FreshSource>()
+
+/** The whole text behind a fresh hit; its comparison key is computed once per hit, as packing builds the item several times. */
+function freshSourceOf(hit: FreshTextHit): FreshSource | undefined {
+  if (hit.fullText === undefined) return undefined
+  const known = freshSources.get(hit)
+  if (known !== undefined) return known
+  const text = hit.fullText.trim()
+  const source = { text, key: normalized(text), covers: hit.ftsMatch }
+  freshSources.set(hit, source)
+  return source
+}
+
+/**
+ * A fresh hit in its short form, the search snippet. `withFreshPassages` puts in more of the text once it is known how
+ * much room there is; a snippet that is not the whole text is a pointer until then.
+ */
+function freshItemOf(
+  hit: FreshTextHit, paths: AssembleInput["paths"], times: AssembleInput["times"], statedDates: AssembleInput["statedDates"], names: PackMetering["spaceNames"],
+): RoutedItem {
+  const source = freshSourceOf(hit)
   return {
-    entry_id: hit.entryId, version_id: hit.versionId, space_id: hit.spaceId, title: hit.title, text: hit.text,
+    entry_id: hit.entryId, version_id: hit.versionId, ...spaceOf(hit.spaceId, names), title: hit.title, text: hit.text,
     citation_id: "c0", source: "knowledge", ...pathOf(paths.get(hit.entryId)), ...passageTimeFields(times?.get(hit.versionId)),
     ...statedDateFields(statedDates?.(hit.entryId, hit.versionId, hit.text)),
-    freshness: hit.freshness, ...(hit.indexFailed === undefined ? {} : { index_failed: true as const }), detail: "full", selected_by: "fresh_buffer",
+    freshness: hit.freshness, ...(hit.indexFailed === undefined ? {} : { index_failed: true as const }),
+    detail: source === undefined || normalized(hit.text) === source.key ? "full" : "pointer", selected_by: "fresh_buffer",
+    ...(source === undefined ? {} : { [FRESH_SOURCE]: source }),
   }
+}
+
+/** The same item with another text; the stated date is read again, because it is the date of the text shown. */
+function freshItemWith(input: Pick<AssembleInput, "statedDates">, item: RoutedItem, text: string, detail: "full" | "pointer"): RoutedItem {
+  const { stated_date: _date, stated_date_from: _from, ...rest } = item
+  return { ...rest, text, detail, ...statedDateFields(input.statedDates?.(item.entry_id, item.version_id, text.replace(/^…/u, ""))) }
+}
+
+/**
+ * The fresh items that get their text: the ones that can have a full place in the pack (`plan.fullItems`), or all of
+ * them when every item is asked for in full. A copy of an earlier one is dropped later (`withoutRepeats`).
+ */
+function freshInFull(plan: ContextPlan, items: readonly RoutedItem[]): readonly RoutedItem[] {
+  const seen = new Set<string>()
+  const distinct = items.filter((item) => {
+    const key = item[FRESH_SOURCE]?.key
+    if (key === undefined || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return plan.detail === "full" ? distinct : distinct.slice(0, plan.fullItems)
+}
+
+/** A text of more characters than this per token of budget is not measured: it does not fit. */
+const MAX_CHARS_PER_TOKEN = 8
+
+/** The item with its whole text, or `undefined` when that cannot fit the budget however it is split. */
+function wholeFresh(input: Pick<AssembleInput, "plan" | "statedDates">, item: RoutedItem): RoutedItem | undefined {
+  const source = item[FRESH_SOURCE]
+  if (source === undefined || source.text.length > input.plan.budgetTokens * MAX_CHARS_PER_TOKEN) return undefined
+  return freshItemWith(input, item, source.text, "full")
+}
+
+/**
+ * What the fresh items could use on top of their short forms: the whole text of each that gets it, at most the whole
+ * budget. `covering` counts only the texts that cover the query.
+ */
+function freshExtra(input: Pick<AssembleInput, "plan" | "statedDates">, items: readonly RoutedItem[]): { readonly all: number; readonly covering: number } {
+  let all = 0
+  let covering = 0
+  for (const item of freshInFull(input.plan, items)) {
+    const whole = wholeFresh(input, item)
+    const extra = Math.max(0, Math.min(input.plan.budgetTokens, whole === undefined ? Infinity : itemTokens(input.plan, whole)) - itemTokens(input.plan, item))
+    all += extra
+    if (item[FRESH_SOURCE]?.covers === true) covering += extra
+  }
+  return { all, covering }
+}
+
+/**
+ * The knowledge cap with what no source would use, for the text of the fresh items. The budget is split before, on the
+ * short forms, so a long just-written text takes nothing from memories, named files, recent changes or a whole table.
+ */
+function withFreshSpare(plan: ContextPlan, caps: SourceTable, demand: Readonly<Record<ContextSource, SourceDemand>>, extra: number): SourceTable {
+  const others = CONTEXT_SOURCES.reduce((sum, source) => source === "knowledge" ? sum : sum + Math.min(caps[source], demand[source].total), 0)
+  const free = Math.max(0, plan.budgetTokens - plan.envelopeTokens) - others
+  return { ...caps, knowledge: Math.max(caps.knowledge, Math.min(free, demand.knowledge.total + extra)) }
+}
+
+/**
+ * Puts the text into the fresh items, within `room` tokens on top of what their short forms take: the whole text when it
+ * fits, else the passage around the best match. Texts that cover the query come first. Among equals the room is shared
+ * evenly, and what a short text leaves goes to the longer ones. An item that gets no passage stays a pointer, with the
+ * sentence that matches the task when there is room for it.
+ */
+function withFreshPassages(input: Assembling, items: readonly RoutedItem[], room: number): readonly RoutedItem[] {
+  const { plan, task } = input
+  const size = (item: RoutedItem): number => itemTokens(plan, item)
+  const wanting = freshInFull(plan, items).map((item) => {
+    const whole = wholeFresh(input, item)
+    return { item, whole, wanted: whole === undefined ? Infinity : size(whole) }
+  }).toSorted((left, right) => left.wanted === right.wanted ? 0 : left.wanted - right.wanted)
+  let left = room
+  const given = new Map<RoutedItem, RoutedItem>()
+  const covering = (item: RoutedItem): boolean => item[FRESH_SOURCE]?.covers === true
+  for (const group of [wanting.filter(({ item }) => covering(item)), wanting.filter(({ item }) => !covering(item))]) {
+    group.forEach(({ item, whole, wanted }, index) => {
+      const short = size(item)
+      const limit = short + Math.floor(Math.max(0, left) / (group.length - index))
+      let text = wanted <= limit ? whole : undefined
+      if (text === undefined && limit > short) {
+        const passage = passageAround(item[FRESH_SOURCE]?.text ?? item.text, {
+          task, title: item.title, maxTokens: limit, fits: (part) => size(freshItemWith(input, item, part, "full")) <= limit,
+        })
+        // A part no longer than a pointer sentence is not a passage.
+        if (passage !== undefined && passage.length > Math.max(item.text.length, POINTER_CHARS)) text = freshItemWith(input, item, passage, "full")
+      }
+      if (text === undefined) return
+      given.set(item, text)
+      left -= size(text) - short
+    })
+  }
+  return items.map((item) => {
+    const full = given.get(item)
+    if (full !== undefined || item.detail !== "pointer") return full ?? item
+    const pointer = freshItemWith(input, item, pointerSentence(item[FRESH_SOURCE]?.text ?? item.text, task), "pointer")
+    const more = size(pointer) - size(item)
+    if (more > Math.max(0, left)) return item
+    left -= more
+    return pointer
+  })
 }
 
 /**
@@ -522,12 +657,12 @@ function itemTokens(plan: PackMetering, item: RoutedItem): number {
 
 function viewTokensOf(plan: PackMetering, sections: readonly MemoryContextSection[]): number {
   if (sections.length === 0) return 0
-  return plan.metering === "compact" ? countContextTokensMemoized(compactMemoryBlock(plan.compactView?.memory(sections) ?? sections)) : tokensOf(sections)
+  return plan.metering === "compact" ? countContextTokensMemoized(compactMemoryBlock(plan.compactView?.memory(sections) ?? sections, plan.spaceNames)) : tokensOf(sections)
 }
 
 function taskMemoryTokensOf(plan: PackMetering, sections: readonly MemoryContextSection[]): number {
   if (sections.length === 0) return 0
-  return plan.metering === "compact" ? countContextTokensMemoized(compactTaskMemoryBlock(plan.compactView?.memory(sections) ?? sections)) : tokensOf(sections)
+  return plan.metering === "compact" ? countContextTokensMemoized(compactTaskMemoryBlock(plan.compactView?.memory(sections) ?? sections, plan.spaceNames)) : tokensOf(sections)
 }
 
 /** The memory a section states: the account memory, or the memory entry. */
@@ -635,7 +770,7 @@ function routedItemOf(
     ...(duplicate === undefined || duplicate.versionId !== item.version_id ? [] : [{ type: "duplicate" as const, duplicate_of: [...duplicate.duplicateOf] }]),
   ]
   return {
-    entry_id: item.entry_id, version_id: item.version_id, ...spaceOf(hit?.space_id ?? null), title: item.title, text: item.text,
+    entry_id: item.entry_id, version_id: item.version_id, ...spaceOf(hit?.space_id ?? null, input.plan.spaceNames), title: item.title, text: item.text,
     citation_id: item.citation_id, source, ...pathOf(input.paths.get(item.entry_id)), ...urlOf(input.urls?.get(item.entry_id)),
     ...passageTimeFields(input.times?.get(item.version_id)),
     ...statedDateFields(input.statedDates?.(item.entry_id, item.version_id, item.text)),
@@ -778,7 +913,7 @@ function packSourceWith(input: Assembling, source: ContextSource, hits: readonly
   }
 }
 
-/** Index and fresh-buffer items go in or out whole: one that does not fit is skipped, never trimmed. */
+/** Index items and the short forms of fresh-buffer items go in or out whole: one that does not fit is skipped, never trimmed. */
 function fitWhole(plan: PackMetering, items: readonly RoutedItem[], cap: number): { readonly kept: readonly RoutedItem[]; readonly omitted: number } {
   const kept: RoutedItem[] = []
   let used = 0
@@ -900,7 +1035,7 @@ function measured(response: RoutedContext, packId: string, count: ContextTokenMe
       memory_view: view.memory(response.memory_view),
       memory_for_task: view.memory(response.memory_for_task),
     }
-    return { ...response, tokens_used: count(renderCompactContext(prompt)) }
+    return { ...response, tokens_used: count(renderCompactContext(prompt, plan.spaceNames)) }
   }
   let tokens = 0
   for (let iteration = 0; iteration < 8; iteration++) {
@@ -986,9 +1121,9 @@ function budgetsHolding(
   const viewTokens = viewTokensOf(plan, deliveredView)
   const skillItems = split.hits.skills.flatMap((hit) => {
     const summary = input.skills.get(hit.chunk_id)
-    return summary === undefined ? [] : [skillItemOf(hit, summary, input.paths)]
+    return summary === undefined ? [] : [skillItemOf(hit, summary, input.paths, plan.spaceNames)]
   })
-  const freshItems = plan.sources.has("knowledge") ? input.fresh.filter(freshHitPacked).map((hit) => freshItemOf(hit, input.paths, input.times, input.statedDates)) : []
+  const freshItems = plan.sources.has("knowledge") ? input.fresh.filter(freshHitPacked).map((hit) => freshItemOf(hit, input.paths, input.times, input.statedDates, plan.spaceNames)) : []
   const demand = demands(input, split, skillItems, freshItems, viewTokens, taskMemoryTokensOf(plan, held))
   // Computed aggregates take their budget first. They passed the relevance floor (the table's hit chunk is in this
   // source), so both numbers are increased.
@@ -1100,7 +1235,7 @@ function withWholeTableFloors(
 
 function computedItemOf(input: AssembleInput, source: ContextSource, hit: ChunkHit, text: string): RoutedItem {
   return {
-    entry_id: hit.entry_id, version_id: hit.version_id, ...spaceOf(hit.space_id), title: hit.title ?? "", text,
+    entry_id: hit.entry_id, version_id: hit.version_id, ...spaceOf(hit.space_id, input.plan.spaceNames), title: hit.title ?? "", text,
     citation_id: "c0", source, ...pathOf(input.paths.get(hit.entry_id)), ...urlOf(input.urls?.get(hit.entry_id)),
     ...passageTimeFields(input.times?.get(hit.version_id)),
     ...(hit.context?.currentVersionId === hit.version_id ? {} : { is_current_version: false }),
@@ -1164,7 +1299,7 @@ type EntityChoice = { readonly items: readonly RoutedItem[]; readonly tokens: nu
  * the source's demand, so the ones decided on always fit.
  */
 function chooseEntityCards(input: AssembleInput, reserved: Readonly<Record<ContextSource, number>>): EntityChoice {
-  const given = input.entityCards ?? []
+  const given = (input.entityCards ?? []).map((card) => ({ ...card, ...spaceOf(card.space_id ?? null, input.plan.spaceNames) }))
   if (given.length === 0 || !input.plan.sources.has("knowledge")) return { items: [], tokens: 0, dropped: 0 }
   const { caps } = budgetsOf(input, reserved, new Set<ContextSource>(["knowledge"]))
   const room = Math.min(ENTITY_CARDS_MAX_TOKENS, Math.floor(caps.knowledge * ENTITY_CARDS_SHARE) - reserved.knowledge)
@@ -1193,7 +1328,8 @@ function finishItems(
 ): RoutedItem[] {
   const unique = withoutRepeats(ordered).items
   const marked = input.plan.time === "current" ? markSuperseded(unique, input.task, needTerms(input.task), freshItems) : unique
-  if (input.plan.detail === "full") return renumbered(marked.map((item) => ({ ...item, detail: "full" as const })))
+  // A just-written text that had no room for more than a cut stays a pointer: calling it full would be untrue.
+  if (input.plan.detail === "full") return renumbered(marked.map((item) => ({ ...item, detail: item.detail === "pointer" ? "pointer" as const : "full" as const })))
   // Cards only when requested (`detail: "card"`); under `graded` the map is not read, so the pack is unchanged.
   const cards = input.plan.detail === "card" ? input.cards : undefined
   const tableVersions = new Set(input.hits.filter((hit) => hit.evidence?.locators.some((locator) => locator.type === "table-cell") === true).map((hit) => hit.version_id))
@@ -1226,7 +1362,7 @@ function finishItems(
 
 function cutItemOf(input: Assembling, source: ContextSource, hit: ChunkHit): RoutedItem {
   return {
-    entry_id: hit.entry_id, version_id: hit.version_id, ...spaceOf(hit.space_id), title: hit.title ?? "", text: hit.text,
+    entry_id: hit.entry_id, version_id: hit.version_id, ...spaceOf(hit.space_id, input.plan.spaceNames), title: hit.title ?? "", text: hit.text,
     citation_id: "c0", source, ...pathOf(input.paths.get(hit.entry_id)), ...urlOf(input.urls?.get(hit.entry_id)),
     ...passageTimeFields(input.times?.get(hit.version_id)),
     ...statedDateFields(input.statedDates?.(hit.entry_id, hit.version_id, hit.text)),
@@ -1339,21 +1475,28 @@ function assembleOnce(given: AssembleInput, reserveSlots?: number): RoutedContex
   const { plan, memoryView } = input
   const budgeting = budgetsOf(input, lead)
   const { split, deliveredView, deliveredTask, offeredTask, viewTokens, skillItems, freshItems } = budgeting
-  const caps = withWholeTableFloors(input, budgeting.caps, budgeting.demand, CONTEXT_SOURCES.reduce((held, source) => ({
+  const shared = withWholeTableFloors(input, budgeting.caps, budgeting.demand, CONTEXT_SOURCES.reduce((held, source) => ({
     ...held, [source]: lead[source] + (source === "memory" ? viewTokens : 0),
   }), emptySources<number>(() => 0)))
+  const caps = withFreshSpare(plan, shared, budgeting.demand, freshExtra(input, freshItems).all)
 
+  const tokensOf = (items: readonly RoutedItem[]): number => items.reduce((total, item) => total + itemTokens(plan, item), 0)
   const skills = fitWhole(plan, skillItems, caps.skills)
   const freshSplit = freshOrder(freshItems)
   const fresh = fitWhole(plan, freshSplit.lead, caps.knowledge - lead.knowledge)
+  // The indexed passages get what the split gave them, and leave at most half of what is free to the text of the fresh
+  // items that cover the query: nothing to the others, and nothing when a whole table was promised its place.
+  const freshRoom = input.wholeTableEntries.size > 0 ? 0
+    : Math.min(freshExtra(input, fresh.kept).covering, Math.floor((caps.knowledge - lead.knowledge - tokensOf(fresh.kept)) / 2))
+  const knowledgeCap = Math.min(shared.knowledge, caps.knowledge - freshRoom)
   const packs = emptySources<SourcePack>(() => ({ items: [], omitted: 0, maxOmittedScore: null }))
   for (const source of CONTEXT_SOURCES) {
     if (source === "skills") continue
-    const taken = lead[source] + (source === "memory" ? viewTokens : source === "knowledge" ? fresh.kept.reduce((total, item) => total + itemTokens(plan, item), 0) : 0)
+    const taken = lead[source] + (source === "memory" ? viewTokens : source === "knowledge" ? tokensOf(fresh.kept) : 0)
     const hits = source === "knowledge" ? withSpilledNamedHits(input, split, packs.files) : split.hits[source]
     const offered = source === "knowledge" && reserveSlots !== undefined
       ? reserveNeedEvidence(hits, input.coverageNeeds ?? [], reserveSlots, protectedForTrial(input, hits), plan.tier === "fast") : hits
-    const pack = packSource(input, source, offered, caps[source] - taken)
+    const pack = packSource(input, source, offered, (source === "knowledge" ? knowledgeCap : caps[source]) - taken)
     if (offered === hits) packs[source] = pack
     else {
       const kept = new Set(offered.map((hit) => hit.chunk_id))
@@ -1365,16 +1508,20 @@ function assembleOnce(given: AssembleInput, reserveSlots?: number): RoutedContex
     }
   }
 
-  const tokensOf = (items: readonly RoutedItem[]): number => items.reduce((total, item) => total + itemTokens(plan, item), 0)
   const freshAfter = fitWhole(plan, freshSplit.rest,
     caps.knowledge - lead.knowledge - tokensOf(fresh.kept) - tokensOf(packs.knowledge.items.map(({ item }) => item)))
+  // The fresh items now get their text, from everything the source has left.
+  const freshTexts = withFreshPassages(input, [...fresh.kept, ...freshAfter.kept], caps.knowledge - lead.knowledge
+    - tokensOf(fresh.kept) - tokensOf(packs.knowledge.items.map(({ item }) => item)) - tokensOf(freshAfter.kept) - ITEM_SLACK_TOKENS)
+  const freshLead = freshTexts.slice(0, fresh.kept.length)
+  const freshRest = freshTexts.slice(fresh.kept.length)
 
   const perSource = emptySources<SlicedItem[]>(() => [])
   for (const source of CONTEXT_SOURCES) {
     // Computed aggregates lead their source: items over budget are removed from the end, so they go last.
     const first = computed.items[source].map((item) => ({ item }))
     perSource[source] = source === "skills" ? skills.kept.map((item) => ({ item }))
-      : source === "knowledge" ? [...first, ...entities.items.map((item) => ({ item })), ...fresh.kept.map((item) => ({ item })), ...packs.knowledge.items, ...freshAfter.kept.map((item) => ({ item }))]
+      : source === "knowledge" ? [...first, ...entities.items.map((item) => ({ item })), ...freshLead.map((item) => ({ item })), ...packs.knowledge.items, ...freshRest.map((item) => ({ item }))]
         : [...first, ...packs[source].items]
   }
   // A source's usage is measured once for the over-budget test and once for the report, on the same text, and removing
@@ -1477,6 +1624,6 @@ export const packMeasures = {
   taskMemory: taskMemoryTokensOf,
   withoutCitation,
   /** `tokens_used` of a whole response, recounted from scratch. */
-  whole: (response: RoutedContext, packId: string, metering: ContextPlan["metering"], compactView?: PackMetering["compactView"]): RoutedContext =>
-    measured(response, packId, createContextTokenMeter(), { metering, compactView }),
+  whole: (response: RoutedContext, packId: string, metering: ContextPlan["metering"], compactView?: PackMetering["compactView"], spaceNames?: PackMetering["spaceNames"]): RoutedContext =>
+    measured(response, packId, createContextTokenMeter(), { metering, compactView, spaceNames }),
 } as const

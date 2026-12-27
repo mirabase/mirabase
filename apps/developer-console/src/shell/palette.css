@@ -98,7 +98,7 @@
 }
 .x-pal-extra > span, .x-pal-extra > time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .x-pal-extra > time { font: 400 12px/1 var(--font); }
-.x-pal-space::after { content: " ·"; }
+.x-pal-space { margin-right: 6px; }
 .x-pal-do { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .x-pal-tag {
   display: inline-flex; align-items: center; flex: none; height: 18px; padding: 0 5px;

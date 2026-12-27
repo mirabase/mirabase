@@ -32,6 +32,37 @@ namespace MirabaseDev {
 
     /** When the principal was created. */
     created_at: utcDateTime;
+
+    /**
+     * `true` for an Agent removed with `DELETE /v2/principals/{principal_id}` and for a person removed from the team.
+     * The record stays because what they wrote names them. An Agent that is given a capability again is no longer
+     * removed.
+     */
+    removed: boolean;
+  }
+
+  /** A Space that a removed Agent still owns. */
+  model DevOwnedSpace {
+    /** The Space. */
+    id: DevId;
+
+    /** Its name. */
+    name: string;
+
+    /** Whether it is the Agent's own default Space. After a transfer it is an ordinary Space of the new owner. */
+    is_default: boolean;
+  }
+
+  /** One principal, with what a removed Agent left behind. */
+  model DevPrincipalDetail {
+    ...DevPrincipal;
+
+    /**
+     * For a removed Agent: the Spaces it still owns, its default Space first, at most 100.
+     * `POST /v2/spaces/{space_id}/transfer` gives one to a person. Only for the account Owner in person and for a
+     * management key, which sees the default Space only when the Owner created the Agent. Absent otherwise.
+     */
+    owned_spaces?: DevOwnedSpace[];
   }
 
   model DevCreatePrincipalRequest {
@@ -243,6 +274,130 @@ namespace MirabaseDev {
     revealable?: boolean;
   }
 
+  /** At least one field. Capabilities, Spaces and expiry must be within what the key has now. */
+  @example(#{ grant_capabilities: #["knowledge:read"] })
+  model DevNarrowApiKeyRequest {
+    /** A new name for the key, 1 to 256 characters. */
+    @minLength(1)
+    @maxLength(256)
+    name?: string;
+
+    /** The capabilities the key keeps: a part of the ones it has. */
+    @minItems(1)
+    grant_capabilities?: DevCapability[];
+
+    /**
+     * The Spaces the key keeps: a part of its list, or any list when it has none. Each item is a Space id or
+     * `ext:<external_id>`.
+     */
+    @minItems(1)
+    @maxItems(100)
+    allowed_space_ids?: DevSpaceRef[];
+
+    /** An earlier expiry, in the future. */
+    expires_at?: utcDateTime;
+  }
+
+  /** What removing an Agent did. */
+  model DevRemovedPrincipal {
+    /** The Agent that was removed. */
+    id: DevId;
+
+    /** Always true. */
+    removed: true;
+
+    /** Live keys this request revoked. */
+    keys_revoked: int32;
+
+    /** Spaces it was taken out of by this request. */
+    memberships_removed: int32;
+
+    /** How many Spaces it still owns. Nothing in them changed. */
+    owned_spaces: int32;
+  }
+
+  /** A key that administers Spaces and cannot read or write content. */
+  @example(#{
+    id: "key_01JD2M9F1C",
+    name: "team setup",
+    prefix: "mb_manage_7Qx2",
+    agent_use: false,
+    expires_at: utcDateTime.fromISO("2027-02-15T08:00:00Z"),
+    created_by: "prn_01JD2M5H0A",
+    created_at: utcDateTime.fromISO("2026-11-17T08:00:00Z"),
+    issued_keys: 0,
+  })
+  model DevManagementKey {
+    id: DevId;
+
+    /** Your label for the key. */
+    name: string;
+
+    /** Non-secret token prefix, for recognizing a key in a list. */
+    prefix: string;
+
+    /**
+     * Whether the key is made for an AI agent. When true, `/mcp` accepts it and lists seven management tools, and it
+     * cannot delete a Space, over MCP or the REST API. When false, `/mcp` refuses it. Over the REST API it otherwise
+     * does what every management key does, issuing keys included: Mirabase cannot tell who sends a request.
+     */
+    agent_use: boolean;
+
+    /** After this time the key stops working. Absent when it does not expire. */
+    expires_at?: utcDateTime;
+
+    /** When the key was revoked. Absent while it is live. */
+    revoked_at?: utcDateTime;
+
+    /** When the key was last used, to within a minute. Absent until its first use. */
+    last_used_at?: utcDateTime;
+
+    /** The account Owner who created it. */
+    created_by: DevId;
+
+    /** When it was created. */
+    created_at: utcDateTime;
+
+    /** Live keys this key issued. */
+    issued_keys: int32;
+  }
+
+  model DevManagementKeyList {
+    data: DevManagementKey[];
+  }
+
+  /** Returned on creation. */
+  model DevIssuedManagementKey {
+    ...DevManagementKey;
+
+    /** The key itself, returned this once. Absent when an `Idempotency-Key` repeats an earlier creation. */
+    token?: string;
+  }
+
+  model DevRevokedManagementKey {
+    ...DevManagementKey;
+
+    /** How many keys it had issued were revoked with it. */
+    revoked_issued_keys: int32;
+  }
+
+  @example(#{ name: "team setup", expires_at: utcDateTime.fromISO("2027-02-15T08:00:00Z") })
+  model DevCreateManagementKeyRequest {
+    /** A name for the key, 1 to 256 characters. */
+    @minLength(1)
+    @maxLength(256)
+    name: string;
+
+    /** Must be in the future. Required with `agent_use: true`. */
+    expires_at?: utcDateTime;
+
+    /**
+     * Make the key for an AI agent: `/mcp` accepts it, it cannot delete a Space, over MCP or the REST API, and it needs
+     * `expires_at`. The REST API otherwise takes it like every management key. Default false.
+     */
+    agent_use?: boolean = false;
+  }
+
   model DevWhoamiKey {
     id: DevId;
     /** The first characters of the key: safe to show, enough to tell keys apart. */
@@ -258,6 +413,18 @@ namespace MirabaseDev {
 
     /** When the key stops working. Absent when it does not expire. */
     expires_at?: utcDateTime;
+
+    /**
+     * Present on a management key: it creates Spaces and changes who can use them, holds no capability, and cannot read
+     * or write content. See `POST /v2/management-keys`.
+     */
+    management?: true;
+
+    /**
+     * Only with `management`: whether the key is made for an AI agent. If so, `/mcp` accepts it, and it cannot delete a
+     * Space, over MCP or the REST API.
+     */
+    agent_use?: boolean;
   }
 
   model DevWhoami {
@@ -627,6 +794,15 @@ namespace MirabaseDev {
     /** For `mcp`: the name the client gave in `initialize`. */
     client_name?: string;
     client_version?: string;
+
+    /**
+     * What a change to access, a key or a Space's owner changed, usually as `before` and `after`: roles, write modes,
+     * path limits, capabilities, Space ids, expiry. Never content and never a key. A path limit is left out when you
+     * could not list the members of that Space, such as a colleague's personal one. Absent on other events and on
+     * events recorded before the deployment kept it.
+     */
+    detail?: Record<unknown>;
+
     /** When the event was recorded. */
     created_at: utcDateTime;
   }
@@ -649,7 +825,7 @@ namespace MirabaseDev {
     @get
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "none")
-    @doc("Principals of this tenant, ordered by id. Requires `tenant_admin` and a key without Space restrictions. Needs no capability.")
+    @doc("Principals of this tenant, ordered by id, removed ones included (`removed` is `true`). Requires `tenant_admin` and a key without Space restrictions. Needs no capability.")
     @summary("List principals")
     list(...DevPageQuery, ...DevRequestHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevPage<DevPrincipal>; } | DevReadErrors;
@@ -666,10 +842,10 @@ namespace MirabaseDev {
     @route("/{principal_id}")
     @extension("x-mirabase-stage", "live")
     @extension("x-mirabase-capability", "none")
-    @doc("Read one principal. Requires `tenant_admin` and a key without Space restrictions. An id this tenant does not have returns 404 `not_found`. Needs no capability.")
+    @doc("Read one principal. For a removed Agent it also names the Spaces the Agent still owns, to whoever can transfer them. Requires `tenant_admin` and a key without Space restrictions. An id this tenant does not have returns 404 `not_found`. Needs no capability.")
     @summary("Read a principal")
     read(@path principal_id: DevId, ...DevRequestHeaders):
-      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevPrincipal; } | DevReadErrors;
+      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevPrincipalDetail; } | DevReadErrors;
 
     @patch
     @route("/{principal_id}")
@@ -679,6 +855,24 @@ namespace MirabaseDev {
     @summary("Update a principal")
     update(@path principal_id: DevId, @body body: DevUpdatePrincipalRequest, ...DevWriteHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevPrincipal; } | DevUnchargedWriteErrors;
+
+    @delete
+    @route("/{principal_id}")
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "none")
+    @doc("""
+      Remove an Agent: revoke its keys, take it out of every Space, and take its capabilities away, in one transaction.
+      What it wrote stays, and its record stays, marked `removed`, so that history still names it. Spaces it owns are
+      not deleted; the response counts them, `GET /v2/principals/{principal_id}` names them, and
+      `POST /v2/spaces/{space_id}/transfer` gives one to a person, its default Space included.
+
+      Only an Agent or an end user can be removed here, by the same callers who may revoke its keys: a `tenant_admin`
+      under the account's ownership rules, or a management key. A person returns 403 `forbidden`. Repeating the request
+      is safe. Needs no capability.
+      """)
+    @summary("Remove an Agent")
+    remove(@path principal_id: DevId, ...DevWriteHeaders):
+      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevRemovedPrincipal; } | DevUnchargedWriteErrors;
   }
 
   @route("/v2/api-keys")
@@ -718,6 +912,23 @@ namespace MirabaseDev {
     revoke(@path key_id: DevId, ...DevRequestHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevApiKey; } | DevUnchargedWriteErrors;
 
+    @patch
+    @route("/{key_id}")
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "none")
+    @doc("""
+      Take access away from a live key without replacing it: fewer capabilities, fewer Spaces, an earlier expiry. It also
+      takes a new name. Send at least one. The token stays the same and the next request made with it has the smaller access.
+
+      A key is only ever narrowed. A capability the key does not have, a Space outside its list, or a later expiry
+      returns 409 `api_key_only_narrows`: issue a new key instead. A revoked or expired key returns 409
+      `api_key_not_live`. The callers are those who may revoke the key, a management key included. The change is written
+      to the audit log with the values before and after. Needs no capability.
+      """)
+    @summary("Narrow a key")
+    narrow(@path key_id: DevId, @body body: DevNarrowApiKeyRequest, ...DevWriteHeaders):
+      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevApiKey; } | DevUnchargedWriteErrors;
+
     @post
     @route("/{key_id}/rotate")
     @extension("x-mirabase-stage", "live")
@@ -735,6 +946,55 @@ namespace MirabaseDev {
     @summary("Show a key again")
     reveal(@path key_id: DevId, ...DevRequestHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevRevealedApiKey; } | DevUnchargedWriteErrors;
+  }
+
+  /**
+   * Keys that administer the account's Spaces and nothing else. A management key creates, renames and deletes Spaces,
+   * sets who can use them, creates Agents and issues or narrows their keys. It holds no capability: reading or writing
+   * files, memories, search and answers return 403 `management_key_route_unavailable`, whatever the Owner can do.
+   */
+  @route("/v2/management-keys")
+  @tag("Management keys")
+  interface ManagementKeys {
+    @get
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "none")
+    @doc("The account's management keys, live ones first, then the most recently created; at most 100. Never a token. The account Owner only; a management key sees itself. Needs no capability.")
+    @summary("List management keys")
+    list(...DevRequestHeaders):
+      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevManagementKeyList; } | DevReadErrors;
+
+    @post
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "none")
+    @doc("""
+      Create a management key. Only the account Owner can, signed in as a person: a console session or an OIDC sign-in,
+      or the root key on a deployment without either. Any other key returns 403 `forbidden`, a management key and a
+      root key with fewer capabilities than the Owner included. The key cannot outlive the root key that creates it.
+
+      The token starts with `mb_manage_` and is returned once: it cannot be shown again or rotated. An account has at
+      most five live ones (409 `management_key_limit_reached`). The key stops working when its Owner is no longer the
+      account's Owner. With `Idempotency-Key`, a repeated request returns the same key without `token`. Needs no
+      capability.
+      """)
+    @summary("Create a management key")
+    create(@body body: DevCreateManagementKeyRequest, ...DevWriteHeaders):
+      { @statusCode _: 201; ...DevRateLimitHeaders; @body body: DevIssuedManagementKey; } | DevUnchargedWriteErrors;
+
+    @delete
+    @route("/{key_id}")
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "none")
+    @doc("Revoke a management key. The keys it issued belong to your Agents and keep working, unless `revoke_issued_keys=true`. The account Owner can revoke any of them, with a key that has all of the Owner's capabilities or signed in; a management key can revoke itself. Repeating the request is safe. Needs no capability.")
+    @summary("Revoke a management key")
+    revoke(
+      @path key_id: DevId,
+
+      /** `true` also revokes every live key this one issued. Default `false`. */
+      @query revoke_issued_keys?: boolean,
+
+      ...DevRequestHeaders,
+    ): { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevRevokedManagementKey; } | DevUnchargedWriteErrors;
   }
 
   /**

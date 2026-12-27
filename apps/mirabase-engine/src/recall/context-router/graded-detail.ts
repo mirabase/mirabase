@@ -20,8 +20,22 @@ import { ITEM_ORIGIN, type ItemOrigin } from "./item-origin.js"
 /** Sources whose items are graded. Memories, the skill index and profiles are short and stay as they are. */
 const GRADED_SOURCES = new Set<RoutedItem["source"]>(["files", "knowledge", "changes"])
 
+/**
+ * On a fresh-buffer item: the whole text of the version, and its normalized form. Two such items are copies when their
+ * whole texts are equal, however much of each the budget let through. A symbol key, like `WHOLE_TEXT`: it follows the
+ * item through packing and never reaches a response.
+ */
+export const FRESH_SOURCE: unique symbol = Symbol("freshSource")
+
+export type FreshSource = {
+  readonly text: string
+  readonly key: string
+  /** The text covers the query. One that only shares a word with it (the fresh tail) takes no room from other evidence. */
+  readonly covers: boolean
+}
+
 /** Longest pointer sentence, in characters. Longer ones are cut at a word boundary with an ellipsis. */
-const POINTER_CHARS = 160
+export const POINTER_CHARS = 160
 
 /** Normalized text for the duplicate test: case, whitespace and the leading ellipsis of a trimmed passage ignored. */
 export function normalized(text: string): string {
@@ -39,7 +53,7 @@ export function withoutRepeats(items: readonly RoutedItem[]): { readonly items: 
   const attached = new Set(items.flatMap((item) => item.memory === undefined ? [] : [normalized(item.memory.text)]))
   let dropped = 0
   for (const item of items) {
-    const key = normalized(item.text)
+    const key = item[FRESH_SOURCE]?.key ?? normalized(item.text)
     if (key === "") { kept.push(item); continue }
     if (item.source === "memory" && attached.has(key)) { dropped += 1; continue }
     // Contained in an earlier item of the same version: the same passage reached through two chunks.
@@ -115,7 +129,7 @@ export function markSuperseded(
   const referenceDate = reference.date
   // The budget or deduplication may have removed a dated copy of a pending excerpt. It can rule out a stale
   // mark in the same Space, but cannot supply a citation or transfer its date to the retained file.
-  const copyKey = (item: RoutedItem) => JSON.stringify([item.space_id, normalized(item.text)])
+  const copyKey = (item: RoutedItem) => JSON.stringify([item.space_id, item[FRESH_SOURCE]?.key ?? normalized(item.text)])
   const copiesAtLeastAsRecent = new Set(fresh.filter((item) => (itemDate(item) ?? "") >= referenceDate).map(copyKey))
   return facts.map(({ item, graded, date, topic, values }) => {
     if (!graded || item === reference.item || values.size === 0 || topic.size < need) return item
@@ -457,7 +471,9 @@ export function gradeDetail(
       (GRADED_SOURCES.has(item.source) ? full : front).push({ ...item, detail: "full" })
       continue
     }
-    if (item.source === "changes" && plan.purpose !== "audit") changes.push(asPointer(item, task))
+    // Only a cut of a just-written text comes in as a pointer: it takes no full place.
+    if (item.detail === "pointer") pointers.push(item)
+    else if (item.source === "changes" && plan.purpose !== "audit") changes.push(asPointer(item, task))
     else if (plan.time === "current" && item.newer_source !== undefined) pointers.push(asPointer(item, task))
     else if (full.length >= plan.fullItems) pointers.push(asCardOrPointer(item, task, cards))
     else if (full.length >= (plan.wholeItems ?? plan.fullItems)) {

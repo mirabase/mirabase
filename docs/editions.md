@@ -1,6 +1,6 @@
-# Open source and Mirabase Cloud
+# Mirabase open source and Mirabase Cloud: what is the difference?
 
-This repository is the complete Mirabase engine. Mirabase Cloud is the hosted service: it runs the same engine and adds what we need to operate it for many customers.
+Both run the same engine. This repository is the complete Mirabase engine under Apache-2.0, and you run it on your own machines. Mirabase Cloud is the hosted service: it adds sign-in, teams, billing, managed models and what we need to operate the engine for many customers.
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"fontSize": "15px", "primaryColor": "#fafaf8", "primaryTextColor": "#141414", "primaryBorderColor": "#b9b9b5", "lineColor": "#5b7fa8", "clusterBkg": "#f4f4f1", "clusterBorder": "#8a8a8f", "edgeLabelBackground": "#f4f4f1", "tertiaryColor": "#f4f4f1", "actorBkg": "#fafaf8", "actorBorder": "#8a8a8f", "actorTextColor": "#141414", "signalColor": "#5b7fa8", "signalTextColor": "#5b7fa8", "labelBoxBkgColor": "#e3e7ee", "labelBoxBorderColor": "#27486f", "labelTextColor": "#141414", "loopTextColor": "#5b7fa8", "noteBkgColor": "#e3e7ee", "noteTextColor": "#141414", "noteBorderColor": "#27486f", "activationBkgColor": "#e3e7ee", "actorLineColor": "#8a8a8f"}}}%%
@@ -31,7 +31,7 @@ A self-hosted deployment has no storage or monthly-write quota unless you set on
 
 | Hosted-only | What you use instead when self-hosting |
 |---|---|
-| Sign-in and sign-up; the console's billing and sign-in connection pages | API keys. Create the first one with the bootstrap command, then use `POST /v2/api-keys`. `mirabase web` serves the same console on your machine with every page that needs no account: Connected agents (each agent with its Spaces and keys), API keys, Spaces and their access, Members, Reviews, Quickstart, Knowledge and Usage ([the console](sdks.md#the-console)). |
+| Sign-in and sign-up; the console's billing and sign-in connection pages | API keys. Create the first one with the bootstrap command, then use `POST /v2/api-keys`. `mirabase web` serves the same console on your machine with every page that needs no account: Agents (each agent with its Spaces and keys, and every API key), Spaces and their access, Members, Reviews, Activity, Knowledge and Usage ([the console](sdks.md#the-console)). |
 | Teams and invitations | Principals and scoped keys in one tenant, managed on the console's Members page ([Members, Space access and reviews](access-and-reviews.md)) |
 | Billing (monthly plans and the token balance) and usage controls | Not needed. Use the deployment limits and your model provider's own limits. |
 | Operator tools for many tenants | `/metrics`, logs and each tenant's `GET /v2/queue` ([Queue operations](queue-operations.md)) |

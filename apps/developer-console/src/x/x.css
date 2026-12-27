@@ -90,6 +90,11 @@
 .x-filterbar-left > * { flex: none; }
 .x-filterbar-right { display: flex; flex: none; align-items: center; gap: 12px; }
 .x-filterbar-right:empty { display: none; }
+/* Beside an open inspector the bar is narrow: what does not fit goes to a second line, never out of sight. */
+@media (min-width: 768px) {
+  .x-filterbar:has(> .x-filterbar-left) { height: auto; min-height: 40px; }
+  .x-filterbar-left { flex-wrap: wrap; height: auto; padding: 5px 0; overflow: visible; }
+}
 .x-field { position: relative; display: inline-flex; align-items: center; gap: 8px; }
 .x-field > .x-icon { position: absolute; left: 8px; color: var(--muted); pointer-events: none; }
 .x-field > .x-kbd { position: absolute; left: 176px; pointer-events: none; }
@@ -142,6 +147,7 @@
 .x-list tbody tr { scroll-margin-block: 28px 0; }
 .x-list th, .x-list td { display: flex; align-items: center; min-width: 0; padding: 0; border: 0; background: none; vertical-align: baseline; }
 .x-list th { color: var(--muted); font: 500 10.5px/1 var(--mono); letter-spacing: 0.04em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.x-list .x-head-own { min-width: 0; padding-block: 3px; overflow: hidden; letter-spacing: 0; text-overflow: ellipsis; text-transform: none; }
 .x-list td { gap: 6px; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .x-list td > span, .x-list td > a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .x-list [data-align="end"] { justify-content: flex-end; text-align: right; }
@@ -191,13 +197,13 @@
 .x-list[data-lines="two"] .x-cell-name > :not(.x-icon, .x-chevron) { grid-column: -2 / -1; }
 .x-list[data-lines="two"] .x-row-link { max-width: 100%; white-space: nowrap; }
 .x-list-state { padding: 24px var(--x-pad); }
-.x-list-state .state-block { border-block: 0; padding: 0; }
+.x-list thead[hidden] { display: none; }
+/* The action stands under its text, at every width. */
+:is(.x-list-state, .x-kn-state) .state-block { grid-template-columns: auto minmax(0, 1fr); padding: 0; border-block: 0; }
+:is(.x-list-state, .x-kn-state) .state-actions { grid-column: 2; }
 .x-list-foot { display: flex; flex: none; align-items: center; gap: 12px; min-width: 0; height: 32px; padding: 0 var(--x-pad); border-top: 1px dashed var(--x-hair); color: var(--muted); font-size: 12px; white-space: nowrap; }
 .x-list-foot > * { flex: none; }
 .x-list-foot > .x-list-error { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--danger); text-overflow: ellipsis; }
-.x-hints { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-.x-hint { display: inline-flex; align-items: center; gap: 4px; }
-@container (max-width: 639px) { .x-hints { display: none; } }
 /* Columns leave by the width of the list, widest break point first: each rule also covers the wider ones. */
 @container (max-width: 1039px) { .x-list table { grid-template-columns: var(--x-columns-1040, var(--x-columns)); } .x-list [data-hide-below="1040"] { display: none; } }
 @container (max-width: 899px) { .x-list table { grid-template-columns: var(--x-columns-900, var(--x-columns)); } .x-list [data-hide-below="900"], .x-list [data-hide-below="1040"] { display: none; } }
@@ -287,6 +293,7 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
   .x-scrim { position: fixed; z-index: 29; inset: 0; display: block; background: var(--wash); }
   .x-inspector, .x-inspector[data-width="wide"], .x-inspector[data-width="full"] { position: fixed; z-index: 30; top: 0; right: 0; bottom: 0; width: 420px; max-width: 100vw; border-left: 1px solid var(--ink); background: var(--bg); }
   .x-inspector[data-width="full"] { width: 100vw; border-left: 0; }
+  .x-inspector[data-place="true"] { display: none; }
   .x-inspector-width { display: none; }
   /* A sheet reaches the bottom of the screen: its buttons end above the system's gesture area. */
   .x-inspector-foot { padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -341,7 +348,9 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
 .x-stage-label { color: var(--ink); }
 .x-stage[data-state="ready"] .x-stage-label { color: inherit; }
 .x-stage[data-state="failed"] .x-stage-label { color: var(--danger); }
-.x-stage-note { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: pre; }
+.x-stage-note { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+/* What follows a name or a figure on its line: room sets it apart (`Also.tsx`). */
+.x-also-mark { color: transparent; }
 
 .x-notices { position: fixed; z-index: 50; bottom: 16px; left: 16px; pointer-events: none; }
 .x-notice { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 4px 0 12px; border: 1px solid var(--ink); background: var(--bg); font-size: 12.5px; pointer-events: auto; }
@@ -355,7 +364,7 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
   .x-pagebar-actions .x-button { height: 36px; padding: 0 12px; }
   .x-pagebar-actions .button { min-height: 36px; height: 36px; padding: 0 12px; }
   .x-pagebar-actions .button-icon { width: 36px; min-width: 36px; padding: 0; }
-  .x-pagebar-actions .x-button:not([data-primary="true"]) { display: none; }
+  .x-pagebar-actions .x-button:not([data-primary="true"], [data-phone="true"]) { display: none; }
   .x-filterbar, .x-selectionbar { height: 44px; }
   .x-filterbar { padding-right: 0; }
   .x-filterbar-right { gap: 6px; padding-right: 16px; }
@@ -384,10 +393,8 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
   .x-list tbody tr[aria-expanded] td.x-cell-name { flex: 0 1 auto; font: 500 12px/1 var(--mono); letter-spacing: 0; }
   .x-list tbody tr[aria-expanded] td[data-phone="line"] { flex: 0 1 auto; padding-left: 0; font-family: var(--mono); }
   .x-list tbody tr[aria-expanded] td[data-phone="line"]:empty, .x-list tbody tr[aria-expanded] td[data-phone="side"] { display: none; }
-  .x-list tbody tr[aria-expanded] td[data-phone="line"]::before { content: "·"; color: var(--muted); }
   .x-list tbody tr[aria-expanded] .x-chevron { position: absolute; top: 0; right: 0; width: 44px; height: 100%; margin: 0; color: var(--muted); }
   .x-list[data-lines="two"] { --x-row: 64px; }
-  .x-hints, .x-list-foot[data-hints="only"] { display: none; }
   .x-scrim { display: none; }
   .x-inspector, .x-inspector[data-width="wide"], .x-inspector[data-width="full"] { width: 100vw; border-left: 0; }
   .x-inspector-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; height: auto; padding: 0 0 10px; border-bottom: 0; }
@@ -445,7 +452,7 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
   .x-pick { min-height: 44px; }
   .x-button { min-width: 44px; }
   .x-icon-button { width: 44px; height: 44px; min-width: 44px; }
-  .x-link { display: inline-flex; align-items: center; min-height: 44px; }
+  .x-link { display: inline-flex; align-items: center; gap: 0.3em; min-height: 44px; }
   .x-seg > * { min-width: 44px; justify-content: center; }
   .x-filterbar, .x-selectionbar { height: 52px; }
   .x-pagebar { height: 56px; }
@@ -457,7 +464,6 @@ a.x-crumb, .x-back { flex: none; max-width: 40%; overflow: hidden; color: var(--
   .x-sort { min-height: 44px; }
   .x-list .x-cell-menu .x-icon-button { width: 44px; }
   .x-list-foot { height: 44px; }
-  .x-hints, .x-list-foot[data-hints="only"] { display: none; }
   .x-tabs, .x-inspector-meta { min-height: 44px; }
   .x-tabs { height: 44px; }
   .x-inspector-head { min-height: 56px; }

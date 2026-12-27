@@ -4,6 +4,7 @@ import { EngineError } from "../../engine-error.js"
 import type { Engine } from "../../engine.js"
 import type { AuthContext } from "../../access/auth/index.js"
 import { ObjectStoreError, type ObjectStore, type ObjectStoreMultipartPartUrls } from "../../object-store/index.js"
+import { log } from "../../observability/logger.js"
 import type { WriteTransaction } from "../space-write-transaction.js"
 import { scopeEngine } from "../../access/tenant-scope.js"
 import { authorizePendingUpload } from "./upload-ingest.js"
@@ -95,6 +96,10 @@ export async function resignOpenUpload(
 /**
  * Aborts a multipart upload. Shared by `/v1` and `/v2`. A completed upload (entry created) cannot be aborted. `status
  * === "aborted"`: a repeated abort returns the same terminal state without calling the provider again.
+ *
+ * The parts may already be assembled: a completion failed afterwards, or is still verifying the bytes. Aborting the
+ * session does not remove that object, so it is deleted once the row is aborted. Not before: a pending row can still be
+ * completed, and its entry would point at the deleted object.
  */
 export async function abortMultipartRecord(
   engine: Engine,
@@ -134,5 +139,13 @@ export async function abortMultipartRecord(
     if (current?.status !== "aborted") {
       throw idempotencyConflict("the upload was re-initiated with a new multipart session")
     }
+    return
+  }
+  if (objectRef === undefined) return
+  try {
+    await objectStore.deleteUpload({ tenantId: auth.tenant_id, principalId: auth.principal_id, objectRef })
+  } catch (error) {
+    // The upload is aborted either way. The row still names the object, and the cleanup of expired uploads deletes it.
+    log.warn("upload.aborted_object_kept", { upload_id: record.uploadId }, error)
   }
 }

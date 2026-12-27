@@ -11,7 +11,7 @@ This package connects Mirabase to the [OpenAI Agents SDK](https://openai.github.
 tools that search, answer from, read and write files, and a session backed by Mirabase conversations. The TypeScript
 package is [`@mirabase/openai-agents`](https://www.npmjs.com/package/@mirabase/openai-agents).
 
-Status: `0.11.8`, released with the SDKs under the same version. Tested with `openai-agents` 0.28.0 on Python 3.13. Apache-2.0.
+Status: `0.12.0`, released with the SDKs under the same version. Tested with `openai-agents` 0.28.0 on Python 3.13. Apache-2.0.
 
 ## Install
 
@@ -27,7 +27,7 @@ To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Get an API key
 
-- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key on the API keys page and run
+- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key in Agents and run
   `export MIRABASE_API_KEY=mb_live_...`. The free plan needs no card.
 - **Your own engine** (open source, Apache-2.0): [run Mirabase yourself](https://mirabase.io/developers/self-hosting),
   then set `MIRABASE_API_KEY` to a key it issued and `MIRABASE_API_URL` to its address, for example

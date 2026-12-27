@@ -126,7 +126,7 @@ using TypeSpec.OpenAPI;
  * and the error past it); `x-mirabase-mcp-tools` on `POST /mcp` (every MCP tool with its input schema).
  */
 @service(#{ title: "Mirabase Developer API" })
-@info(#{ version: "0.11.8" })
+@info(#{ version: "0.12.0" })
 @server("https://api.mirabase.io", "Developer API")
 @useAuth(ApiKeyAuth)
 // Decorators apply bottom-up, so the tags are listed in reverse of the order they appear in the document.
@@ -153,6 +153,7 @@ using TypeSpec.OpenAPI;
 @tagMetadata("Request logs", #{ description: "The account's recent API requests and the traces of retrieval calls." })
 @tagMetadata("Audit", #{ description: "The record of governance and access events." })
 @tagMetadata("Usage", #{ description: "Metered usage per Space and the limits this deployment enforces." })
+@tagMetadata("Management keys", #{ description: "Keys that create Spaces and change who can use them, and cannot read or write content." })
 @tagMetadata("API keys", #{ description: "Issue, list, revoke, and rotate the keys that authenticate requests." })
 @tagMetadata("Principals", #{ description: "The people and Agents of an account, and the capabilities each can hold." })
 @tagMetadata("Identity", #{ description: "Who the calling key is and what it can do." })
@@ -165,7 +166,7 @@ namespace MirabaseDev;
 // full artifacts, and a new model there would break the frozen legacy hash.
 
 /**
- * `Authorization: Bearer mb_live_…`. An opaque credential the service looks up on every request,
+ * `Authorization: Bearer mb_live_…` (`mb_manage_…` for a management key). An opaque credential the service looks up on every request,
  * not a JWT, so nothing can be read from it.
  */
 @extension("x-bearer-format", "opaque")

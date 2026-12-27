@@ -152,3 +152,108 @@ type ContentWindow struct {
 	NextOffset    int64            `json:"next_offset,omitempty"`
 	Outline       []ContentHeading `json:"outline,omitempty"`
 }
+
+// Space is the API's DevSpace.
+type Space struct {
+	ID                      string          `json:"id"`
+	Name                    string          `json:"name"`
+	Description             string          `json:"description,omitempty"`
+	ExternalID              string          `json:"external_id,omitempty"`
+	IsDefault               bool            `json:"is_default"`
+	AccessRole              string          `json:"access_role"`
+	ReadRoot                string          `json:"read_root,omitempty"`
+	WriteRoot               string          `json:"write_root,omitempty"`
+	Extraction              json.RawMessage `json:"extraction,omitempty"`
+	RequireIfMatchForAgents bool            `json:"require_if_match_for_agents"`
+	CreatedAt               string          `json:"created_at"`
+	UpdatedAt               string          `json:"updated_at"`
+}
+
+// CreateSpaceRequest is the API's DevCreateSpaceRequest.
+type CreateSpaceRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	ExternalID  string `json:"external_id,omitempty"`
+}
+
+// SpaceDeletion is the API's DevSpaceDeletion.
+type SpaceDeletion struct {
+	SpaceID string `json:"space_id"`
+	Deleted bool   `json:"deleted"`
+	Entries int64  `json:"entries"`
+}
+
+// SpaceMember is the API's DevSpaceMember.
+type SpaceMember struct {
+	PrincipalID string `json:"principal_id"`
+	Role        string `json:"role"`
+	WriteMode   string `json:"write_mode"`
+	WriteRoot   string `json:"write_root,omitempty"`
+	ReadRoot    string `json:"read_root,omitempty"`
+}
+
+// SetSpaceMemberRequest is the API's DevSetSpaceMemberRequest.
+type SetSpaceMemberRequest struct {
+	Role      string `json:"role"`
+	WriteMode string `json:"write_mode,omitempty"`
+	WriteRoot string `json:"write_root,omitempty"`
+	ReadRoot  string `json:"read_root,omitempty"`
+}
+
+// Principal is the API's DevPrincipal.
+type Principal struct {
+	ID           string   `json:"id"`
+	Kind         string   `json:"kind"`
+	Roles        []string `json:"roles"`
+	Capabilities []string `json:"capabilities"`
+	DisplayName  string   `json:"display_name"`
+	CreatedAt    string   `json:"created_at"`
+	Removed      bool     `json:"removed"`
+}
+
+// CreatePrincipalRequest is the API's DevCreatePrincipalRequest.
+type CreatePrincipalRequest struct {
+	Kind              string   `json:"kind"`
+	GrantCapabilities []string `json:"grant_capabilities,omitempty"`
+	DisplayName       string   `json:"display_name,omitempty"`
+}
+
+// APIKey is the API's DevApiKey.
+type APIKey struct {
+	ID                string          `json:"id"`
+	PrincipalID       string          `json:"principal_id"`
+	Name              string          `json:"name"`
+	Prefix            string          `json:"prefix"`
+	Capabilities      []string        `json:"capabilities"`
+	AllowedSpaceIds   []string        `json:"allowed_space_ids,omitempty"`
+	MetadataScope     json.RawMessage `json:"metadata_scope,omitempty"`
+	ExpiresAt         string          `json:"expires_at,omitempty"`
+	RevokedAt         string          `json:"revoked_at,omitempty"`
+	LastUsedAt        string          `json:"last_used_at,omitempty"`
+	CreatedBy         string          `json:"created_by"`
+	IssuedByKeyID     string          `json:"issued_by_key_id,omitempty"`
+	CreatedAt         string          `json:"created_at"`
+	TokenLimit        json.RawMessage `json:"token_limit,omitempty"`
+	TokenUsage        json.RawMessage `json:"token_usage,omitempty"`
+	Revealable        bool            `json:"revealable,omitempty"`
+	RevealUnavailable string          `json:"reveal_unavailable,omitempty"`
+}
+
+// CreateAPIKeyRequest is the API's DevCreateApiKeyRequest.
+type CreateAPIKeyRequest struct {
+	ActorID           string          `json:"actor_id"`
+	Name              string          `json:"name"`
+	GrantCapabilities []string        `json:"grant_capabilities"`
+	AllowedSpaceIds   []string        `json:"allowed_space_ids,omitempty"`
+	MetadataScope     json.RawMessage `json:"metadata_scope,omitempty"`
+	ExpiresAt         string          `json:"expires_at,omitempty"`
+	Revealable        bool            `json:"revealable,omitempty"`
+}
+
+// NarrowAPIKeyRequest is the API's DevNarrowApiKeyRequest.
+type NarrowAPIKeyRequest struct {
+	Name              string   `json:"name,omitempty"`
+	GrantCapabilities []string `json:"grant_capabilities,omitempty"`
+	AllowedSpaceIds   []string `json:"allowed_space_ids,omitempty"`
+	ExpiresAt         string   `json:"expires_at,omitempty"`
+}

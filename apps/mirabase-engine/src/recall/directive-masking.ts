@@ -1,5 +1,5 @@
 import type { Engine } from "../engine.js"
-import { directiveKeywords, directiveTime, keywordOccursIn, normalizedForDirectives } from "../memory/directive-keywords.js"
+import { coveredByRequests, directiveKeywords, directiveTime } from "../memory/directive-keywords.js"
 import { entriesInDirectiveReach } from "../memory/directive-reach.js"
 import { compileCandidateFilter, type CandidateFilter } from "./recall-scope.js"
 
@@ -35,8 +35,6 @@ export type Directive = {
   readonly outside?: ReadonlySet<string>
 }
 
-const MAX_DIRECTIVES = 200
-
 /** Stamp at the start of a conversation line (`conversations/transcript.ts`), UTC. */
 const TURN_STAMP = /^\[(\d{4})-(\d{2})-(\d{2}) \((?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\) (\d{2}):(\d{2})\] /u
 /** Sentence ends in English and Chinese text; the separator stays with the sentence before it. */
@@ -63,13 +61,12 @@ function sentencesOf(line: string): readonly { readonly body: string; readonly e
   return out
 }
 
-const normalized = normalizedForDirectives
-
 export { directiveKeywords }
 
 /**
  * Directives in effect in the scope: live `directive` facts with a current claim, one row per (fact, Space of a live
- * source). Scope clauses are the candidate filter's, so a directive said in a Space only applies to that Space.
+ * source), all of them: one left out would let through what the user asked to forget. Scope clauses are the candidate
+ * filter's, so a directive said in a Space only applies to that Space.
  */
 export async function readDirectives(engine: Engine, filter: CandidateFilter, entryIds: readonly string[] = []): Promise<readonly Directive[]> {
   const scope = compileCandidateFilter(filter)
@@ -91,8 +88,6 @@ async function readDirectivesWhere(
   scopeParams: readonly unknown[],
   entryIds: readonly string[],
 ): Promise<readonly Directive[]> {
-  const scope = { clauses, params: scopeParams }
-  const params = [...scope.params, MAX_DIRECTIVES]
   const rows = await engine.db.query<{ readonly space_id: string; readonly keywords: string | null; readonly said_at: string; readonly entry_id: string; readonly fact_id: string }>(
     `SELECT DISTINCT en.collection_id AS space_id, c.predicate ->> 'object' AS keywords, split_part(f.id, ':', 2) AS entry_id, f.id AS fact_id,
             COALESCE(f.valid_from, c.valid_from, f.created_at)::text AS said_at
@@ -100,28 +95,23 @@ async function readDirectivesWhere(
        JOIN claims c ON c.tenant = f.tenant AND c.source_fact_id = f.id AND c.recorded_to IS NULL
        JOIN memory_provenance p ON p.tenant = f.tenant AND p.memory_kind = 'fact' AND p.memory_id = f.id AND p.state = 'live'
        JOIN entries en ON en.tenant = p.tenant AND en.id = p.entry_id
-      WHERE ${scope.clauses.join(" AND ")}
-        AND f.tenant = en.tenant AND f.kind = 'directive' AND f.status = 'active'
-      LIMIT $${String(params.length)}`,
-    params,
+      WHERE ${clauses.join(" AND ")}
+        AND f.tenant = en.tenant AND f.kind = 'directive' AND f.status = 'active'`,
+    scopeParams,
   )
   const named = [...new Set(entryIds)]
-  const reach = new Map<string, ReadonlySet<string>>()
-  const directives: Directive[] = []
-  for (const row of rows.rows) {
+  const reach = await entriesInDirectiveReach(engine.db, engine.tenant, rows.rows.map((row) => ({ factId: row.fact_id, entryId: row.entry_id })), named)
+  // Directives with the same reach share one set (`entriesInDirectiveReach`), and so one complement.
+  const outsideOf = new Map<ReadonlySet<string> | undefined, ReadonlySet<string>>()
+  return rows.rows.flatMap((row) => {
     const keywords = directiveKeywords(row.keywords)
     const at = directiveTime(row.said_at)
-    if (keywords.length === 0 || Number.isNaN(at)) continue
-    let inReach = reach.get(row.fact_id)
-    if (inReach === undefined) {
-      inReach = await entriesInDirectiveReach(engine.db, engine.tenant, { factId: row.fact_id, entryId: row.entry_id }, named)
-      reach.set(row.fact_id, inReach)
-    }
-    const reached = inReach
-    const outside = new Set(named.filter((id) => !reached.has(id)))
-    directives.push({ spaceId: row.space_id, keywords, at, ...(outside.size === 0 ? {} : { outside }) })
-  }
-  return directives
+    if (keywords.length === 0 || Number.isNaN(at)) return []
+    const reached = reach.get(row.fact_id)
+    const outside = outsideOf.get(reached) ?? new Set(named.filter((id) => reached?.has(id) !== true))
+    outsideOf.set(reached, outside)
+    return [{ spaceId: row.space_id, keywords, at, ...(outside.size === 0 ? {} : { outside }) }]
+  })
 }
 
 function stampTime(line: string): number | undefined {
@@ -132,21 +122,16 @@ function stampTime(line: string): number | undefined {
 }
 
 /**
- * A sentence is covered when it contains the directive's first keyword as a word (`keywordOccursIn`), the one the
+ * A sentence is covered when it contains the directive's first keyword as a word (`coveredByRequests`), the one the
  * prompt asks to be the name or noun that identifies the target. Requiring every keyword missed real targets: the model adds loose companions ("她的") that
  * the forgotten sentence does not contain.
  */
-function covers(directive: Directive, normalizedSentence: string): boolean {
-  const primary = directive.keywords[0]
-  return primary !== undefined && keywordOccursIn(normalizedSentence, primary)
-}
-
-function maskLine(line: string, directives: readonly Directive[]): string {
+function maskLine(line: string, directives: readonly Directive[], lineTime: number): string {
   const stamp = TURN_STAMP.exec(line)?.[0] ?? ""
   const parts = sentencesOf(line.slice(stamp.length))
   let changed = false
   const masked = parts.map(({ body, end }) => {
-    if (body.trim() === "" || !directives.some((directive) => covers(directive, normalized(body)))) return body + end
+    if (!coveredByRequests(body, directives, lineTime)) return body + end
     changed = true
     const lead = body.length - body.trimStart().length
     return `${body.slice(0, lead)}${MASKED_SENTENCE}${end === "" ? "" : " "}`
@@ -164,9 +149,7 @@ export function maskByDirectives(text: string, directives: readonly Directive[],
   let changed = false
   const lines = text.split("\n").map((line) => {
     lineTime = stampTime(line) ?? lineTime
-    const applicable = directives.filter((directive) => lineTime < directive.at)
-    if (applicable.length === 0) return line
-    const masked = maskLine(line, applicable)
+    const masked = maskLine(line, directives, lineTime)
     if (masked !== line) changed = true
     return masked
   })
@@ -241,8 +224,7 @@ export function maskAroundQuote(
   itemTime: number | undefined,
 ): { readonly before: string; readonly after: string } {
   if (directives.length === 0) return { before: parts.before, after: parts.after }
-  const applicable = directives.filter((directive) => (itemTime ?? Number.NEGATIVE_INFINITY) < directive.at)
-  const covered = (sentence: string): boolean => sentence.trim() !== "" && applicable.some((directive) => covers(directive, normalized(sentence)))
+  const covered = (sentence: string): boolean => coveredByRequests(sentence, directives, itemTime)
   let before = maskByDirectives(parts.before, directives, itemTime)
   let after = maskByDirectives(parts.after, directives, itemTime)
   const tail = openSentenceTail(parts.before)

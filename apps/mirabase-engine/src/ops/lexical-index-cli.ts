@@ -12,6 +12,7 @@ import { connectPgClient, createClientDb } from "../db/db-pg.js"
 import { withMigrationLock } from "../migrations/deploy.js"
 import { safeErrorText } from "../observability/redaction.js"
 import { disableLexicalIndex, enableLexicalIndex, lexicalIndexStatus } from "./lexical-index.js"
+import { assertDeploymentSettings } from "./operator-env.js"
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2).filter((arg) => arg !== "--")
@@ -19,6 +20,7 @@ async function main(): Promise<void> {
   if (command !== "status" && command !== "enable" && command !== "disable") {
     throw new Error("lexical-index accepts only status / enable / disable")
   }
+  assertDeploymentSettings(process.env)
   const config = resolveMigrationPgConfig(process.env)
   const client = await connectPgClient({ ...config, applicationName: "mirabase-lexical-index" })
   const db = createClientDb(client, () => client.end())

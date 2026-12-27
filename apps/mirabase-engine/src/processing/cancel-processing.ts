@@ -4,7 +4,7 @@ import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
 
 import { recordProcessingEvent } from "../change-feed/feed.js"
 import { settleFreshText } from "../fresh-text/buffer.js"
-import { fallBackFromUnusableLatest } from "./fallback-latest.js"
+import { returnToReprocessSource } from "./reprocess-return.js"
 import type { JobStage } from "../jobs/types.js"
 import { isMainChainStage } from "../jobs/main-chain.js"
 
@@ -21,8 +21,9 @@ import { isMainChainStage } from "../jobs/main-chain.js"
  *
  * A version that has not reached a terminal state becomes failed with the `cancelled:` prefix; otherwise it would stay
  * in accepted or processing forever. The public `error_code` is then `cancelled`, and `reprocess` with `retry_failed`
- * can start over. A version already in a terminal state (published, no_recallable_content, failed) is left alone and
- * reported as `already_finished`.
+ * can start over. A cancelled edit stays the entry's latest version: the text the user wrote can be read, and the text
+ * before it is not served again (`db/replaced-text-sql.ts`). A version already in a terminal state (published,
+ * no_recallable_content, failed) is left alone and reported as `already_finished`.
  *
  * `sideStagesOfFinished` (only `POST /v2/jobs/{job_id}/cancel` sets it): for a version already in a terminal state, its
  * side stages that are queued or running are stopped too, and the outcome is `side_stages_cancelled`. These are the
@@ -89,7 +90,7 @@ export async function cancelVersionProcessing(
       WHERE tenant = $1 AND target_version_id = $2`,
     [input.tenant, input.versionId],
   )
-  await fallBackFromUnusableLatest(tx, input)
+  await returnToReprocessSource(tx, input)
   await settleFreshText(tx, input)
   recordProcessingEvent(tx, { entryId: input.entryId, versionId: input.versionId, op: "processing_failed", detail: { state: "failed", error_code: "cancelled" } })
   return { outcome: "cancelled", versionStatus: "failed" }

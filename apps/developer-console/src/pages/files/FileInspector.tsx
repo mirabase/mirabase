@@ -74,8 +74,7 @@ function FailedNote({ api, id, code, stamp }: { readonly api: Api; readonly id: 
   const lead = failureLead(code, searchable)
   return (
     <p className="x-f-failed" role="status">
-      <span className="x-tag" data-tone="bad">{t("proc.failed")}</span>
-      <span>{lead !== undefined && <>{t(lead)} </>}{failureReasonText(code ?? "", language)}</span>
+      {lead !== undefined && <>{t(lead)} </>}{failureReasonText(code ?? "", language)}
     </p>
   )
 }
@@ -118,6 +117,8 @@ type FileInspectorProps = PageProps & {
   readonly openRef: OpenRef
   /** The file as the list has it; `undefined` when the list does not hold it (a deep link). */
   readonly entry: Entry | undefined
+  /** Goes up when a verb of the page changed this file: one read by id is read again. */
+  readonly changes?: number
   /** Told the file this inspector read by id, so the page's verbs act on it. */
   readonly onEntry: (entry: Entry | undefined) => void
   readonly caps: Capabilities
@@ -149,7 +150,7 @@ export function FileInspector(p: FileInspectorProps) {
       (error: unknown) => { if (live) setRead({ state: "error", error }) },
     )
     return () => { live = false }
-  }, [api, id, listed === undefined, turn])
+  }, [api, id, listed === undefined, turn, p.changes])
   const entry = listed ?? read.entry
 
   // ---- The dossier: versions, counts, usage. One read. ----
@@ -297,8 +298,7 @@ export function FileInspector(p: FileInspectorProps) {
     <>
       <span className="x-f-metaline">
       <StageMeter step={STEP[state]} failed={state === "failed"} label={t(STATE_KEY[state])} />
-      {file !== null && <><i className="x-f-sep" aria-hidden="true" /><span>{formatBytes(file.size, language)}</span></>}
-      <i className="x-f-sep" aria-hidden="true" />
+      {file !== null && <span>{formatBytes(file.size, language)}</span>}
       <span className="x-f-metawho" title={last === undefined ? undefined : writerOf(last)}>
         {standing === undefined ? s("f.meta.changedOnly", { time: changed }) : s("f.meta.changed", { n: standing.n, time: changed })}
         {who !== undefined && <> {s("f.meta.by", { name: "" }).trim()} <span className="x-f-ink">{who}</span></>}
@@ -353,7 +353,7 @@ export function FileInspector(p: FileInspectorProps) {
       )}
       {tab === "learned" && (
         <LearnedTab
-          key={id} api={api} entry={entry} dossier={dossier.value} mapped={p.mapped} noRead={!reads} keep={keep}
+          key={id} api={api} entry={entry} dossier={dossier.value} mapped={p.mapped} keep={keep} noRead={!reads}
           onRows={(refs) => { p.onLearned({ fileId: entry.id, name, refs }) }}
         />
       )}

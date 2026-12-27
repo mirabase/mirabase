@@ -7,11 +7,12 @@ import { resolve } from "node:path"
  * Optional host tools and services for the test suite.
  *
  * Some tests need things that are not part of the default local stack
- * (`docker-compose.test.yml` only starts the main database and the vector index):
+ * (`scripts/dev/docker-compose.test.yml` only starts the main database and the vector index):
  *
  * - `ffmpeg` / `ffprobe` on PATH (media probing and native-note image validation);
+ * - `pdfinfo` / `pdftoppm` (poppler-utils) on PATH (rendering scanned PDF pages);
  * - the object-store test container plus its self-signed certificate
- *   (`docker-compose.object-store-test.yml`, `scripts/dev-certs.sh`).
+ *   (`scripts/dev/docker-compose.object-store-test.yml`, `scripts/dev-certs.sh`).
  *
  * Policy: **absent locally means skipped with a stated reason, absent in CI means red.**
  * A skip is only allowed when nothing asked for the dependency:
@@ -33,8 +34,8 @@ function flag(name: string): boolean {
   return value !== undefined && value !== "" && value !== "0" && value !== "false"
 }
 
-function onPath(executable: string): boolean {
-  const probe = spawnSync(executable, ["-version"], { stdio: "ignore", timeout: 15_000 })
+function onPath(executable: string, versionFlag = "-version"): boolean {
+  const probe = spawnSync(executable, [versionFlag], { stdio: "ignore", timeout: 15_000 })
   return probe.error === undefined && probe.status === 0
 }
 
@@ -68,6 +69,13 @@ export function skipWithoutMediaTools(ctx: SkippableTestContext): void {
   if (reason !== undefined) ctx.skip(reason)
 }
 
+/** The same for a test that renders PDF pages: poppler-utils, and ffprobe, which measures the rendered pages. */
+export function skipWithoutPdfRenderer(ctx: SkippableTestContext): void {
+  skipWithoutMediaTools(ctx)
+  if (MEDIA_TOOLS_REQUIRED || (onPath("pdfinfo", "-v") && onPath("pdftoppm", "-v"))) return
+  ctx.skip("pdfinfo or pdftoppm not on PATH; install poppler to run this test (set MIRABASE_TEST_REQUIRE_MEDIA_TOOLS=1 to fail instead of skipping)")
+}
+
 export const OBJECT_STORE_REQUIRED =
   flag("CI") || flag("MIRABASE_TEST_REQUIRE_OBJECT_STORE") || (process.env["MIRABASE_TEST_S3_ENDPOINT"]?.trim() ?? "") !== ""
 
@@ -93,7 +101,7 @@ function portOpen(host: string, port: number): Promise<boolean> {
 export async function objectStoreSkipReason(endpoint: string): Promise<string | undefined> {
   if (OBJECT_STORE_REQUIRED) return undefined
   const hint =
-    "run ./scripts/dev-certs.sh and `docker compose -f docker-compose.object-store-test.yml up -d --wait` "
+    "run ./scripts/dev-certs.sh and `docker compose -f scripts/dev/docker-compose.object-store-test.yml up -d --wait` "
     + "(set MIRABASE_TEST_REQUIRE_OBJECT_STORE=1 to fail instead of skipping)"
   if (!existsSync(DEV_CERT_PATH)) return `object-store test certificate .devcerts/public.crt is missing; ${hint}`
   const url = new URL(endpoint)

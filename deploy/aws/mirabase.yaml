@@ -33,6 +33,8 @@ Metadata:
         Parameters: [EmbeddingUrl, EmbeddingModel, EmbeddingApiKeySecretArn, LlmBaseUrl, LlmModel, LlmProtocol, LlmApiKeySecretArn]
       - Label: { default: Optional layers }
         Parameters: [KnowledgeMap, KnowledgeOntology, MemoryLinking, MemoryProfile, Experience, MemoryEvidence, MemoryDreaming]
+      - Label: { default: Webhooks }
+        Parameters: [Webhooks, WebhookKeySecretArn]
       - Label: { default: Database }
         Parameters: [DbInstanceClass, DbAllocatedStorage, DbMultiAz, DatabaseCaVersion]
       - Label: { default: Originals }
@@ -66,7 +68,7 @@ Parameters:
       bucket's policy must let Elastic Load Balancing of this region write to it.
   EngineImage:
     Type: String
-    Default: ghcr.io/mirabase/mirabase-engine:0.11.8
+    Default: ghcr.io/mirabase/mirabase-engine:0.12.0
     Description: >-
       Engine image of the API and worker services. Pin a digest in production (repository@sha256:…). To upgrade, set
       MigrateImage first and run Step2Migrate.
@@ -187,6 +189,19 @@ Parameters:
       Memory dreaming: background consolidation that checks the quotes of extracted memories and reports unused ones. On,
       as Mirabase Cloud runs it; no model call (its model-judged stage, MIRABASE_MEMORY_DREAM_D4, which proposes merges
       and corrections, stays off).
+  Webhooks:
+    Type: String
+    Default: "on"
+    AllowedValues: ["on", "off"]
+    Description: >-
+      Signed notifications of changes, sent to the https addresses that API clients register. Nothing is
+      sent until a client creates a webhook. "off" keeps the key, so that webhooks work again when turned back on.
+  WebhookKeySecretArn:
+    Type: String
+    Default: ""
+    Description: >-
+      Leave empty to use the key this stack generates to encrypt the signing secrets of webhooks. To use your own, the
+      ARN of a secret whose whole value is 32 bytes in base64; webhooks made with another key must be made again.
   DbInstanceClass:
     Type: String
     Default: db.t4g.medium
@@ -229,6 +244,8 @@ Conditions:
   HasEmbeddingKey: !Not [!Equals [!Ref EmbeddingApiKeySecretArn, ""]]
   HasLlm: !Not [!Equals [!Ref LlmBaseUrl, ""]]
   HasLlmKey: !Not [!Equals [!Ref LlmApiKeySecretArn, ""]]
+  HasWebhooks: !Equals [!Ref Webhooks, "on"]
+  HasWebhookKey: !Not [!Equals [!Ref WebhookKeySecretArn, ""]]
 
 Rules:
   VectorIndexNeedsKey:
@@ -384,6 +401,16 @@ Resources:
         SecretStringTemplate: '{"user":"mirabase"}'
         GenerateStringKey: KEY
         PasswordLength: 64
+        ExcludePunctuation: true
+
+  # Encrypts the signing secrets of webhooks: 43 characters, the length of 32 bytes in base64. Made whether or not
+  # webhooks are on, so that turning them off and on again keeps the key of the webhooks that exist.
+  WebhookKeySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Mirabase webhook key (encrypts the signing secrets of webhooks; do not change it while webhooks exist)
+      GenerateSecretString:
+        PasswordLength: 43
         ExcludePunctuation: true
 
   # The root API key of the first tenant. The Step3OpenTenant task writes it here; it never goes to a log.
@@ -629,6 +656,7 @@ Resources:
                   - !If [HasVectorIndexKey, !Ref VectorIndexApiKeySecretArn, !Ref AWS::NoValue]
                   - !If [HasEmbeddingKey, !Ref EmbeddingApiKeySecretArn, !Ref AWS::NoValue]
                   - !If [HasLlmKey, !Ref LlmApiKeySecretArn, !Ref AWS::NoValue]
+                  - !If [HasWebhookKey, !Ref WebhookKeySecretArn, !Ref WebhookKeySecret]
 
   EngineTaskRole:
     Type: AWS::IAM::Role
@@ -872,6 +900,10 @@ Resources:
               - !Ref AWS::NoValue
             - !If [HasEmbeddingKey, { Name: MIRABASE_EMBED_API_KEY, ValueFrom: !Ref EmbeddingApiKeySecretArn }, !Ref AWS::NoValue]
             - !If [HasLlmKey, { Name: LLM_API_KEY, ValueFrom: !Ref LlmApiKeySecretArn }, !Ref AWS::NoValue]
+            - !If
+              - HasWebhooks
+              - { Name: MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY, ValueFrom: !If [HasWebhookKey, !Ref WebhookKeySecretArn, !Ref WebhookKeySecret] }
+              - !Ref AWS::NoValue
           LogConfiguration:
             LogDriver: awslogs
             Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: api }
@@ -950,6 +982,10 @@ Resources:
               - !Ref AWS::NoValue
             - !If [HasEmbeddingKey, { Name: MIRABASE_EMBED_API_KEY, ValueFrom: !Ref EmbeddingApiKeySecretArn }, !Ref AWS::NoValue]
             - !If [HasLlmKey, { Name: LLM_API_KEY, ValueFrom: !Ref LlmApiKeySecretArn }, !Ref AWS::NoValue]
+            - !If
+              - HasWebhooks
+              - { Name: MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY, ValueFrom: !If [HasWebhookKey, !Ref WebhookKeySecretArn, !Ref WebhookKeySecret] }
+              - !Ref AWS::NoValue
           LogConfiguration:
             LogDriver: awslogs
             Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: worker }

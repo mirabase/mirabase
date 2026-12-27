@@ -16,8 +16,8 @@ This package is the Python client for the Mirabase Developer API (`https://api.m
 version files, search them, compile a context pack within a token budget, get answers with citations, keep memories,
 and give each end user a Space of their own.
 
-**Get an API key.** On Mirabase Cloud, sign in to the [console](https://console.mirabase.io), create a key on the API
-keys page and run `export MIRABASE_API_KEY=mb_live_...`; the free plan needs no card. The engine is open source
+**Get an API key.** On Mirabase Cloud, sign in to the [console](https://console.mirabase.io), create a key in Agents
+and run `export MIRABASE_API_KEY=mb_live_...`; the free plan needs no card. The engine is open source
 (Apache-2.0): to [run it yourself](https://mirabase.io/developers/self-hosting), use a key it issued and set
 `MIRABASE_API_URL` to its address.
 
@@ -131,6 +131,38 @@ The client keeps a few idle connections open; `with Mirabase() as mb:` (or `mb.c
 `AsyncMirabase` runs each request on a worker thread (`asyncio.to_thread`), so the package needs no HTTP library;
 cancelling a task stops waiting, not the request in flight.
 
+## Read a file only when it changed
+
+`mb.files.read_if_changed(path, etag)` downloads a file only when it is no longer the version you hold:
+
+```python
+from mirabase import Mirabase
+
+mb = Mirabase()  # reads MIRABASE_API_KEY and MIRABASE_API_URL
+path = "/notes/plan.md"
+mb.files.write(path, "We ship on Friday.\n")
+
+etag = mb.files.read(path).etag  # keep the etag of what you read
+
+
+def ask_again():
+    global etag
+    file = mb.files.read_if_changed(path, etag)
+    if file is None:
+        print("unchanged")  # nothing was downloaded
+        return
+    etag = file.etag  # the etag for next time
+    print("changed:", file.text().strip(), etag)
+
+
+ask_again()  # unchanged
+mb.files.write(path, "We ship on Monday.\n")
+ask_again()  # changed: We ship on Monday. "ver_..."
+```
+
+The `etag` can come from an earlier read (`file.etag`), from a write (`written["entry"]["file"]["etag"]`) or from a
+`tree` listing (`node["etag"]`, on files). Pass it back exactly as you received it, including the quotes.
+
 ## Read a retrieval trace
 
 You can read your own traces with a key that has `knowledge:read` and no Space or metadata restrictions.
@@ -173,7 +205,10 @@ recent = mb.entries.list(limit=20).take(20)
   processes. A streamed answer is retried only while it opens, and is charged when it completes. A call that is not
   safe to repeat (a `DELETE`) is retried on 429 only, which the service sends before doing anything. 402 is never
   retried.
-- **Timeouts.** `timeout` (seconds, default 60) applies to each attempt.
+- **Timeouts.** `timeout` (seconds, default 60) applies to each attempt. When neither the client nor the call sets it, a
+  request that sends over 3.75 MB of a file gets longer: its size at 0.5 Mbit/s, 268 s for a 16 MiB part. Four
+  parts are sent at once, so a large upload needs about 2 Mbit/s in total. A file of up to 16 MiB goes to the service in
+  one request, which the service stops reading after 180 s by default.
 
 ```python
 from mirabase import Mirabase, RequestOptions
@@ -334,7 +369,7 @@ mb.processing.wait_all([result["write"] for result in results if "write" in resu
 ## Memory for your LLM client
 
 Wrap the OpenAI or Anthropic client you already have. Each chat call then gets the relevant context from
-Mirabase added to its prompt, and the turn (the user message and the reply text) is stored afterwards.
+Mirabase added at the end of your user message, and the turn (the user message and the reply text) is stored afterwards.
 
 ```python
 from openai import OpenAI
@@ -346,7 +381,7 @@ reply = openai.chat.completions.create(model=model, messages=messages)  # stream
 openai.chat.completions.create(model=model, messages=messages, mirabase={"space": user_space, "session_id": "chat-43"})
 ```
 
-`wrap_anthropic(Anthropic(), Mirabase())` does the same for `messages.create`, and both accept the async
+`wrap_anthropic(Anthropic(), Mirabase(), session_id=...)` does the same for `messages.create`, and both accept the async
 clients.
 
 For any other way of calling a model (`requests`, a local model, another SDK), `auto_memory` does the same around
@@ -356,7 +391,8 @@ a function you write. It takes the arguments of `wrap_openai` and imports no mod
 from mirabase import Mirabase, auto_memory
 
 memory = auto_memory(Mirabase(), session_id="chat-42")
-# `messages` has the context in a system message; `context` is the same text for APIs with a separate system prompt.
+# `messages` is a copy with the context at the end of the user message; `context` is that text alone, for a model that
+# does not get `messages`. Keep your own `messages` as the history, not the copy.
 reply = memory.run(messages, lambda messages, context: call_my_model(messages))
 memory.flush()
 ```
@@ -369,6 +405,45 @@ chat-completions or messages response; pass `reply_text=lambda reply: ...` for a
   you select; give each end user a Space, and use scoped keys or memberships to enforce that one cannot read another's. `recall_spaces` reads from other Spaces instead, or from `"all"` the key can read.
   An empty or whitespace-only `space` is refused with `invalid_space_id`: given to the wrapper, it raises; given to
   one call, that call runs without memory and the error is reported.
+- **Prompt caching keeps working.** A provider caches a request as a prefix, so the wrapper puts the context at the end
+  of the question it belongs to and sends the same text with that message in every later request. The system prompt is
+  not touched, and neither are your objects: go on passing your own `messages`. This holds as long
+  as you add to the end of the conversation and change nothing before it. Anthropic caches only up to the
+  `cache_control` breakpoints you set yourself.
+- **Earlier context stays in the request**, up to `budget_tokens` (2,500 by default) for each question. A long
+  conversation therefore grows faster. The provider's cache makes the repeated part cheap; without it (no
+  `cache_control`, or a pause longer than the cache lives) those tokens cost more than context for one question alone.
+  For conversations with long pauses, look at a cache with a longer life, such as Anthropic's one hour. To send less,
+  lower `budget_tokens` or drop old messages.
+- **Changes that miss the cache:** other messages before the last question, another system prompt or other tools, and
+  another `space`, `recall_spaces` or `budget_tokens` for one call, which counts as another conversation. When you drop
+  or edit messages, or regenerate a reply, and it is not certain which one a message is, it goes out without context.
+- **One `session_id` per conversation.** The context of earlier messages is kept in memory by `session_id`, Space and
+  budget, for the 1,000 conversations used last and up to 16 million characters. Without a `session_id` of its own, a
+  conversation shares one with all others of that wrapper.
+- **After a restart, on another server, or with a new wrapper for each request**, that context is gone unless you carry
+  it over. Restore it before every call and save it after; restoring what is already known changes nothing:
+
+  ```python
+  if saved:                                                     # what you stored after the last call
+      openai.mirabase.restore_context(saved, session_id="chat-42")
+  # ... the model call ...
+  saved = openai.mirabase.save_context(session_id="chat-42")    # a plain dict: store it as JSON with the messages
+  ```
+
+  Name the conversation with the options its model calls get (`session_id`, `space`, `recall_spaces`,
+  `budget_tokens`). In `asyncio` code use `asave_context` and `arestore_context`; `auto_memory` has all four. **The
+  saved dict holds memory text in clear:** keep it as safe as the conversation. A dict that is damaged, or of another
+  conversation, raises `MirabaseConfigError`.
+
+  Without it, the earlier messages go out without their context: the model no longer sees it, and the provider's cache
+  is missed, at every question if every request makes a new wrapper. If you replay Anthropic `thinking` blocks, the call
+  can fail: Anthropic documents that its newer models refuse a request with a 400 when anything before a thinking block
+  has changed, and all later ones too, until you remove those blocks or set
+  `thinking.block_binding.prefix_mismatch_behavior` to `"drop_block"` (a beta).
+- **Deleting a memory** changes what later questions find. The text that was sent before stays in the conversation: it
+  is sent again with its message, and it is in every dict you saved. To stop that, go on under a new `session_id` and
+  delete the saved dict.
 - **It never fails your model call.** Recall waits at most `recall_timeout` (3 seconds) before the model call goes ahead without context, and
   after three failed reads in a row, recall is skipped for 30 seconds. Turns are stored on worker threads; the interpreter
   waits for them at exit, and `openai.mirabase.flush()` waits earlier (`background=False` stores before

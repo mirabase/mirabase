@@ -14,7 +14,7 @@
 import type { EntryProcessing } from "./api.ts"
 import type { Translate } from "./i18n.ts"
 import type { Entry, KnowledgeState } from "./space-data.ts"
-import { localeOf, lookup, translator, type Language, type MessageKey } from "./i18n.ts"
+import { joinParts, localeOf, lookup, translator, type Language, type MessageKey } from "./i18n.ts"
 import { tallyOf, tallyText, type Tally } from "./tally.ts"
 
 /** Space 进度条上的五格。 */
@@ -384,7 +384,7 @@ export function waitText(t: Translate, seconds: number | undefined): string {
 
 /**
  * The state of a file as the console names it, everywhere: the Files row, the filter chips, the file card, the
- * progress legend, Home, the setup dialog, Quickstart and Knowledge. `parsing` is also the merged cell when queued
+ * progress legend, Home, the setup dialog and Knowledge. `parsing` is also the merged cell when queued
  * and parsing cannot be told apart; `searchable` covers memories still being extracted (the file card adds that as a
  * sub-stage).
  */
@@ -411,8 +411,8 @@ export function fileStateOf(from: { readonly stage: Stage } | { readonly bucket:
 }
 
 /**
- * The summary line everywhere a total is stated: disjoint counts in a fixed order (Ready · Searchable · Parsing ·
- * Queued · Failed), zero segments left out. "104 files: 99 ready · 2 searchable · 2 parsing · 1 failed"; all done:
+ * The summary line everywhere a total is stated: disjoint counts in a fixed order (Ready, Searchable, Parsing,
+ * Queued, Failed), zero segments left out. "104 files: 99 ready, 2 searchable, 2 parsing, 1 failed"; all done:
  * "104 files ready". Each segment carries its state so the caller can draw Failed in the error tone. `noun: "sources"`
  * on the Knowledge page.
  */
@@ -438,15 +438,16 @@ export function processingSummaryText(counts: Counts, language: Language, option
   ]
   const segments = parts.filter(([, value]) => value > 0).map(([state, value]) => ({ state, text: t(`proc.seg.${state}` as MessageKey, { n: n(value) }) }))
   const lead = t(sources ? "proc.summary.leadSources" : "proc.summary.lead", { total: n(all) })
-  return { lead, segments, text: `${lead}${segments.map((segment) => segment.text).join(" · ")}` }
+  return { lead, segments, text: `${lead}${joinParts(segments.map((segment) => segment.text), language)}` }
 }
 
 /** Failures of the indexing step alone: the text was read, and small text files are still found by their words. */
 const INDEX_FAILURES: readonly string[] = ["embedding_unavailable", "indexing_interrupted"]
 /** Failure codes a second try can fix (a timeout, a page that did not load, a model that was not set up yet). */
-const RETRYABLE_FAILURES: ReadonlySet<string> = new Set(["extraction_timeout", "url_fetch_failed", "not_configured", ...INDEX_FAILURES])
+const RETRYABLE_FAILURES: ReadonlySet<string> = new Set(["extraction_timeout", "url_fetch_failed", "not_configured", "processing_interrupted", ...INDEX_FAILURES])
 /** Failure codes the same bytes will fail again on: the file itself has to change. */
-const FINAL_FAILURES: ReadonlySet<string> = new Set(["document_too_large", "upload_type_mismatch", "unsupported_input", "no_chunks", "url_no_readable_content"])
+const FINAL_FAILURES: ReadonlySet<string> = new Set(["document_too_large", "upload_type_mismatch", "upload_integrity_mismatch", "unsupported_input", "no_chunks", "url_no_readable_content",
+  "drm_protected", "unsupported_compression", "legacy_office_input_too_large", "legacy_office_output_too_large"])
 
 /**
  * What a file whose indexing failed can still do, said before the reason. `searchable` is the failed
@@ -467,9 +468,10 @@ export function canReprocessCode(code: string | undefined): boolean {
 
 /**
  * The sentence for a failure code, or "Processing failed." for one the console does not know. Never appends the code
- * (the Sources drawer may show it once as "Error code: …").
+ * (the Sources drawer may show it once as "Error code: …"). The conversion of older Office, OpenDocument and iWork files
+ * fails with several `legacy_office_` codes; the way out is the same, so they share a sentence.
  */
 export function failureReasonText(code: string | undefined, language: Language): string {
   const generic = lookup(language, "failure.generic", "Processing failed.")
-  return code === undefined ? generic : lookup(language, `failure.${code}`, generic)
+  return code === undefined ? generic : lookup(language, `failure.${code.startsWith("legacy_office_") ? "legacy_office" : code}`, generic)
 }

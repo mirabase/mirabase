@@ -244,3 +244,32 @@ test("F2：一轮用配置给的直连——锁和解锁在同一条会话上，
     await second.close()
   }
 })
+
+test("a TOAST table whose index scan was bypassed does not void the report: the marks are cleared and the Space uses the index again", async () => {
+  // Rows this long are stored out of line, so the side table gets a TOAST table of a few hundred pages. VACUUM skips the
+  // index scan of a TOAST table with few dead rows ("index scan bypassed"). That says nothing about the GIN index.
+  await seed("e7", "s7", 400, Array.from({ length: 1_500 }, (_, index) => `w${index}${"abcdefghij".repeat(3)}`).join(" "))
+  await seed("e7b", "s7", 5, "toastword filler")
+  await settleAll()
+  await runInTenantScope(T, () => scoped.query("DELETE FROM chunks WHERE id = 'e7_1' OR entry_id = 'e7b'"))
+  expect(await candidates("s7", "toastword")).toBeNull()
+  const reports: string[][] = []
+  const maintenance = maintenanceOn(admin)
+  const recorded: LexemeMaintenance = { ...maintenance, vacuum: async () => {
+    const messages = [...await maintenance.vacuum()]
+    reports.push(messages)
+    return messages
+  } }
+  const rounds: (string | undefined)[] = []
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const round = await settleLexemeRemovals(db, recorded)
+    rounds.push(round.kept)
+    if (round.marks === round.cleared) break
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  // The case is only tested when the TOAST section really says so.
+  expect(reports.at(-1)?.some((message) => /pg_toast_\d+": index scans: 0/u.test(message) && /^index scan bypassed: /mu.test(message))).toBe(true)
+  expect(rounds).not.toContain("unreadable_report")
+  expect(await marks()).toEqual([])
+  expect(await candidates("s7", "toastword")).toEqual([])
+}, 120_000)

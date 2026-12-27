@@ -1,12 +1,15 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
 import { afterEach, expect, test } from "vitest"
 
+import { blankPdf } from "../testing/blank-pdf.js"
+import { skipWithoutPdfRenderer } from "../testing/optional-test-tools.js"
 import { MIN_TRAILING_AUDIO_CHUNK_MS } from "./audio-chunks.js"
+import { MAX_DECODE_PIXELS } from "./dashscope-media.js"
 import { RECOGNITION_PERMANENT_FAILURE_EXIT_CODE, RECOGNITION_RATE_LIMITED_EXIT_CODE } from "./dashscope.js"
 
 const execFileAsync = promisify(execFile)
@@ -23,7 +26,8 @@ async function runCli(
   responses: readonly { status: number; body: unknown }[],
   durationMs = MIN_TRAILING_AUDIO_CHUNK_MS,
   mode: "asr" | "ocr" = "asr",
-): Promise<{ status: number; stdout: string; stderr: string }> {
+  pdf?: Buffer,
+): Promise<{ status: number; stdout: string; stderr: string; sentPng?: readonly [number, number] }> {
   const directory = await mkdtemp(join(tmpdir(), "mirabase-dashscope-cli-"))
   directories.push(directory)
   const hook = join(directory, "hooks.mjs")
@@ -33,17 +37,22 @@ async function runCli(
     await writeFile(path, silentWav(index + 1, durationMs))
     chunks.push({ path, durationMs })
   }
+  const sentPngHeader = join(directory, "sent-png-header")
+  const pdfPath = join(directory, "input.pdf")
+  if (pdf !== undefined) await writeFile(pdfPath, pdf)
   // `registerHooks` maps the `.js` relative imports in the source to `.ts` in an unbuilt worktree; parameter properties
   // are handled by Node's transform-types. The CLI's media probing and chunking use fixtures; recognition, caching and
   // error exits run the real implementation. ffprobe is not started in each subprocess: it is unrelated to these HTTP
   // and exit-code assertions and would compete for resources in parallel suites.
   await writeFile(hook, `
-import { existsSync } from "node:fs"
+import { existsSync, writeFileSync } from "node:fs"
 import { registerHooks } from "node:module"
 const chunks = ${JSON.stringify(chunks)}
 const responses = ${JSON.stringify(responses)}
 let call = 0
-globalThis.fetch = async () => {
+globalThis.fetch = async (url, init) => {
+  const png = /data:image\\/png;base64,([^"]{64})/.exec(String(init?.body))?.[1]
+  if (png !== undefined) writeFileSync(${JSON.stringify(sentPngHeader)}, Buffer.from(png, "base64"))
   const response = responses[Math.min(call++, responses.length - 1)]
   return new Response(JSON.stringify(response.body), { status: response.status })
 }
@@ -73,7 +82,7 @@ registerHooks({
   try {
     const result = await execFileAsync(process.execPath, [
       "--experimental-transform-types", "--import", hook,
-      join(import.meta.dirname, "dashscope-cli.ts"), mode, chunks[0]?.path ?? "",
+      join(import.meta.dirname, "dashscope-cli.ts"), mode, pdf === undefined ? chunks[0]?.path ?? "" : pdfPath,
     ], {
       encoding: "utf8",
       timeout: 10_000,
@@ -85,7 +94,11 @@ registerHooks({
         MIRABASE_RECOGNITION_CACHE_DIR: join(directory, "cache"),
       },
     })
-    return { status: 0, stdout: result.stdout, stderr: result.stderr }
+    const header = await readFile(sentPngHeader).catch(() => undefined)
+    return {
+      status: 0, stdout: result.stdout, stderr: result.stderr,
+      ...(header === undefined ? {} : { sentPng: [header.readUInt32BE(16), header.readUInt32BE(20)] as const }),
+    }
   } catch (error) {
     if (typeof error !== "object" || error === null || !("code" in error) || typeof error.code !== "number") throw error
     return { status: error.code, stdout: "stdout" in error ? String(error.stdout) : "", stderr: "stderr" in error ? String(error.stderr) : "" }
@@ -189,3 +202,15 @@ test("real CLI: one permanently failed chunk does not discard the other transcri
     failed_chunks: [{ start_ms: 200, end_ms: 400 }],
   })
 }, 15_000)
+
+test("real CLI: a PDF page too large to render at 144 dpi is recognized at a lower resolution", async (ctx) => {
+  skipWithoutPdfRenderer(ctx)
+  const result = await runCli([
+    { status: 200, body: { output: { choices: [{ message: { content: [{ ocr_result: { words_info: [{ text: "整页文字", location: [10, 10, 90, 10, 90, 30, 10, 30] }] } }] } }] } } },
+  ], MIN_TRAILING_AUDIO_CHUNK_MS, "ocr", blankPdf(["/MediaBox[0 0 14400 14400]"]))
+  expect(result).toMatchObject({ status: 0, stderr: "" })
+  expect(result.stdout).toContain("整页文字")
+  const [width, height] = result.sentPng ?? [0, 0]
+  expect(width).toBeGreaterThan(9_000)
+  expect(width * height).toBeLessThanOrEqual(MAX_DECODE_PIXELS)
+}, 30_000)

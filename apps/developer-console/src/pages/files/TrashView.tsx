@@ -86,14 +86,13 @@ export function TrashView({ api, trash, spaces, hasSpace, ticked, onTick, menuOf
   // A trashed file has no inspector: its link stays on the trash.
   const here = `/files${queryText(keep)}`
   return (
-    <div className="x-f-list" onClickCapture={(event) => { if (event.target instanceof Element && event.target.closest("a.x-row-link") !== null) { event.preventDefault(); event.stopPropagation() } }}>
+    <div className="x-f-list x-f-trash" onClickCapture={(event) => { if (event.target instanceof Element && event.target.closest("a.x-row-link") !== null) { event.preventDefault(); event.stopPropagation() } }}>
       <List
         rows={rows} idOf={idOf} nameOf={nameOf} hrefOf={() => here} columns={columns} label={s("f.trash")}
         selected={ticked} onSelect={onTick} state={state} iconOf={iconOfRow}
         afterName={(row) => (crumbOf(row.path) === "/" ? null : <span className="x-row-after x-f-where">{crumbOf(row.path)}</span>)}
         menuOf={(row) => menuOf(row.entry)} onFocusRow={onFocusRow} focusId={focusId}
         more={trash.complete || trash.state !== "ready" ? undefined : { loaded: rows.length, load: trash.more, busy: trash.busy, error: trash.moreError === undefined ? undefined : errorText(trash.moreError) }}
-        hints={[{ keys: ["↑", "↓"], label: t("x.hint.move") }, { keys: ["X"], label: t("x.hint.select") }]}
       />
     </div>
   )

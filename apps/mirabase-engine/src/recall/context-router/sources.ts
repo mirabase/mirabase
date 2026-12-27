@@ -1,4 +1,4 @@
-import { notMemoryChangeOpSql } from "../../change-feed/feed.js"
+import { contentChangeOpSql } from "../../change-feed/feed.js"
 import type { Engine } from "../../engine.js"
 import { chunkHoldsByteCondition } from "../../memory/provenance-chunks.js"
 import { SKILL_FILE_KEY, SKILLS_KEY, SYSTEM_ROOT_KEY } from "../../paths/normalize.js"
@@ -28,6 +28,11 @@ const CHANGE_WINDOW = "7 days"
  * limit.
  */
 const CHANGE_EVENTS_PER_SPACE = 64
+/**
+ * How far back in the feed a Space's changes are looked for. Processing and memory events lie between them, and a large
+ * import ends with a long run of nothing else; without a bound every request would read past all of it.
+ */
+const CHANGE_FEED_SCAN = 20_000
 
 function spacesOf(filter: CandidateFilter): readonly string[] {
   return filter.libraries?.ids ?? []
@@ -129,12 +134,13 @@ export async function recentChangeCandidates(engine: Engine, filter: CandidateFi
          SELECT event.entry_id, event.op, event.created_at, event.seq
            FROM space_change_events event
           WHERE event.tenant = $1 AND event.space_id = space.id
-            AND event.created_at > clock_timestamp() - interval '${CHANGE_WINDOW}' AND ${notMemoryChangeOpSql("event")}
+            AND event.seq > (SELECT head.seq FROM space_change_heads AS head WHERE head.tenant = $1 AND head.space_id = space.id) - $4::int
+            AND event.created_at > clock_timestamp() - interval '${CHANGE_WINDOW}' AND ${contentChangeOpSql("event")}
           ORDER BY event.seq DESC
           LIMIT $3
        ) AS recent
       ORDER BY recent.created_at DESC, recent.entry_id`,
-    [filter.tenant, [...spaces], CHANGE_EVENTS_PER_SPACE],
+    [filter.tenant, [...spaces], CHANGE_EVENTS_PER_SPACE, CHANGE_FEED_SCAN],
   )
   const facts = new Map<string, ChangeFact>()
   for (const row of rows.rows) {

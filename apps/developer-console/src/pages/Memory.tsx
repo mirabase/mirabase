@@ -1,14 +1,14 @@
 /**
- * Memory (`/memory`): what the Space has learned, as a list beside its graph, a full-width list, or a timeline.
+ * Memory (`/memory`): what the Space has learned, as a list, as a timeline, or as a list beside its graph.
  *
  * The address holds everything: `status=` (none is In effect: what holds now, without the memories to review),
- * `view=graph|list|timeline` (To review is always the list, where decisions are made in bulk; a phone opens the
- * list), `q`, `kind`, `source`, and the open record (`open=memory:<id>`, `open=memory:new` for the Add form,
- * `open=profile`). The memories come from the board (100 per `Load more`, the replaced, closed and rejected ones in
- * lists of their own); a filter by text or kind asks the server while the default list is not read to its end, and
- * every other filter narrows the loaded rows. The list, the graph and the count in the bar are of the same rows. No
- * read returns a total, so the count is a lower bound until its lists are read to their end, and a dash while one of
- * them is on its way or could not be read.
+ * `view=graph|list|timeline` (none is the list; To review is always the list, where decisions are made in bulk), `q`,
+ * `kind`, `source`, and the open record (`open=memory:<id>`, `open=memory:new` for the Add form, `open=profile`). The
+ * memories come from the board (100 per `Load more`, the replaced, closed and rejected ones in lists of their own); a
+ * filter by text or kind asks the server while the default list is not read to its end, and every other filter
+ * narrows the loaded rows. The list, the graph and the count in the bar are of the same rows. No read returns a
+ * total, so the count is a lower bound until its lists are read to their end, and a dash while one of them is on its
+ * way or could not be read.
  *
  * Confirm, Reject and Correct are held calls (`shell/held.ts`): the row stays, struck through, the focus moves to the
  * next row, and the row carries the Undo until the call is sent. Once nothing is held or on its way the lists are
@@ -20,12 +20,14 @@ import { kindLabel, useBoard } from "../board.tsx"
 import { useI18n, useStrings } from "../i18n.ts"
 import { MEMORY_PROFILE_FEATURE } from "../knowledge-api.ts"
 import { lifeStateOf, listsRead, stateTally } from "../layers/memory-life.ts"
+import { inList, isMemoryChange, useLive } from "../live.ts"
 import * as heldStore from "../shell/held.ts"
 import { useKeys } from "../shell/keys.ts"
 import { needCount, useNeeds } from "../shell/needs-store.ts"
 import { notify } from "../shell/notices.tsx"
 import { buildMemoryGraph, EMPTY_SNAPSHOT, linkReplacements, MEMORY_KINDS, MEMORY_LISTS, type GraphNode, type Memory as MemoryRecord, type MemoryList as MemoryListName } from "../space-data.ts"
 import { tallyText, type Tally } from "../tally.ts"
+import { placeHref } from "../routes.ts"
 import { Skeleton, useErrorText } from "../ui.tsx"
 import { ConfirmFoot } from "../x/ConfirmFoot.tsx"
 import { FilterBar } from "../x/FilterBar.tsx"
@@ -33,19 +35,19 @@ import { FilterPicker, type PickGroup } from "../x/FilterPicker.tsx"
 import { followLink, hrefOf, NEW_ID, onLinkClick, readRecord, useAddress, useOpen } from "../x/open.ts"
 import { PageBar } from "../x/PageBar.tsx"
 import { RadioGroup } from "../x/RadioGroup.tsx"
-import { mayDecide, offerVerbs, useVerbs, type Verb, type VerbScope, type VerbSet } from "../x/registry.ts"
+import { offerVerbs, useVerbs, type Verb, type VerbScope, type VerbSet } from "../x/registry.ts"
 import { SelectionBar } from "../x/SelectionBar.tsx"
 import { fileHref } from "../x/SourceStamp.tsx"
 import type { BoardState, PageProps, VerbChange } from "../x/types.ts"
 import { useCaps } from "../x/use-caps.ts"
 import { usePhone } from "../x/use-phone.ts"
-import { keyHint, useVerbRun } from "../x/VerbButtons.tsx"
+import { useVerbRun } from "../x/VerbButtons.tsx"
 import { AddMemory } from "./memory/AddMemory.tsx"
 import { ForgottenView } from "./memory/ForgottenView.tsx"
 import { MemoryInspector, ProfileInspector } from "./memory/MemoryInspector.tsx"
 import { MemoryList } from "./memory/MemoryList.tsx"
 import {
-  hasOrigin, listsOf, MEMORY_SOURCES, MEMORY_VIEWS, nextAfter, rowsOf, sourceOf, statusOf, statusTally, viewOf,
+  DEFAULT_VIEW, hasOrigin, listsOf, MEMORY_SOURCES, MEMORY_VIEWS, nextAfter, rowsOf, sourceOf, statusOf, statusTally, viewOf,
   type MemoryStatusParam, type MemoryViewName,
 } from "./memory/rows.ts"
 import { MEMORY_STRINGS, type MemoryKey } from "./memory/strings.ts"
@@ -125,7 +127,7 @@ export function Memory(props: MemoryProps) {
   const settled = heldStore.useSettled()
 
   const status = statusOf(params)
-  const view = viewOf(params, phone)
+  const view = viewOf(params)
   const source = hasOrigin(snapshot.memories) ? sourceOf(params) : undefined
   const q = (params.get("q") ?? "").slice(0, 200)
   const needle = q.trim()
@@ -195,6 +197,12 @@ export function Memory(props: MemoryProps) {
     if (change.changed !== undefined && change.changed.every((id) => now.has(id))) return
     readAgain()
   }, [board.reload, readAgain])
+  // What agents and other people change meanwhile. An engine that does not tell of memories tells when a file has been
+  // read or removed, which is when its memories come and go.
+  useLive(space?.id, readAgain, {
+    wants: (change) => isMemoryChange(change) || change.op === "processed" || change.op === "delete" || change.op === "restore",
+    hold: () => board.loading || ticked.size > 0 || inList() || [...heldStore.settledNow().values()].some((mark) => mark.state === "held"),
+  })
   const scope = useMemo<VerbScope>(() => ({ api, spaceId: space?.id, caps, done }), [api, space?.id, caps, done])
   // A row whose decision was made here offers no further one until it is read again.
   const free = useCallback((memory: MemoryRecord | undefined): readonly MemoryRecord[] => (memory === undefined || decided.has(memory.id) ? [] : [memory]), [decided])
@@ -266,8 +274,7 @@ export function Memory(props: MemoryProps) {
 
   // ---- the bars ----
   const review = needs === undefined || space === undefined ? undefined : needCount(needs, space.id).review
-  const fallbackView: MemoryViewName = phone ? "list" : "graph"
-  const setView = (next: MemoryViewName) => { set({ view: next === fallbackView ? undefined : next }) }
+  const setView = (next: MemoryViewName) => { set({ view: next === DEFAULT_VIEW ? undefined : next }) }
   const statusName = (item: MemoryStatusParam): string => (item === "confirmed" ? t("x.status.confirmed") : item === "candidate" ? t("x.status.toReview") : t(`status.${item}`))
   const forgotten = status === "forgotten"
   // Dormant and Forgotten are offered where they can hold something for this person, and while they are chosen.
@@ -343,7 +350,7 @@ export function Memory(props: MemoryProps) {
     : rows.length > 0 || partial ? { kind: "ready" }
     : filtered ? { kind: "empty", title: s("none"), action: clear }
     : status !== undefined ? { kind: "empty", title: s("none.status") }
-    : { kind: "empty", title: s("empty") }
+    : { kind: "empty", title: s("empty"), ...(caps.fileAdds ? {} : { action: <a className="x-link" href={placeHref("agents.connect")} onClick={onLinkClick}>{s("empty.connect")}</a> }) }
   const rowHref = (memory: MemoryRecord) => hrefOf("/memory", { kind: "memory", id: memory.id }, params)
   const list = (variant: "rail" | "table") => (
     <MemoryList
@@ -410,11 +417,10 @@ export function Memory(props: MemoryProps) {
       : everyState ? stateTally(undefined, snapshot.memories.length, lists)
         : statusTally(status, rowsOf(snapshot.memories, { status }), lists)
   const total = counted === undefined ? "–" : s(everyState ? "count.all" : COUNT_KEY[status ?? "in_effect"], { n: tallyText(counted, language) })
+  // The foot is there for what is not loaded yet, or for a further page that failed.
+  const more = !forgotten && listState.kind === "ready" && partial
+  const foundError = found !== undefined && found.items.length > 0 ? found.error : ""
 
-  // The foot names the keys that work on the view and the row in hand, for this person.
-  const rowsView = !forgotten && view !== "timeline" && listState.kind === "ready"
-  const decides = rowsView && focused !== undefined && !decided.has(focused.id) && lifeStateOf(focused) === "candidate" && mayDecide(caps)
-  const hint = (verb: "confirm" | "reject" | "correct", key: string) => <span className="x-hint"><kbd className="x-kbd">{keyHint(key)}</kbd> {s(`hint.${verb}`)}</span>
   return (
     <div className="x-page x-mem">
       <PageBar title={s("title")} count={total}>
@@ -434,20 +440,11 @@ export function Memory(props: MemoryProps) {
             </p>
           )}
           {body}
-          <div className="x-mem-foot">
-            {/* The place of the count is held from the first frame; once the list is read to its end it says nothing. */}
-            <span data-testid="loaded">{forgotten || listState.kind !== "ready" || !partial ? "" : t("x.loadedSome", { n: (found === undefined ? rows.length : found.items.length).toLocaleString(language === "es" ? "es-ES" : "en-US") })}</span>
-            {!forgotten && listState.kind === "ready" && partial && <button type="button" className="x-link" aria-disabled={loadingMore ? true : undefined} onClick={() => { if (!loadingMore) loadMore() }}>{t("common.more")}</button>}
-            {found !== undefined && found.error !== "" && found.items.length > 0 && <span role="alert">{found.error}</span>}
-            <span className="x-spacer" />
-            {rowsView && (
-              <span className="x-hints x-mem-hints" aria-hidden="true">
-                <span className="x-hint"><kbd className="x-kbd">J K</kbd> {t("x.hint.move")}</span>
-                <span className="x-hint"><kbd className="x-kbd">↵</kbd> {t("x.hint.open")}</span>
-                {decides && <>{hint("confirm", "y")}{hint("reject", "n")}{hint("correct", "e")}</>}
-              </span>
-            )}
-          </div>
+          {(more || foundError !== "") && <div className="x-mem-foot">
+            {more && <span data-testid="loaded">{t("x.loadedSome", { n: (found === undefined ? rows.length : found.items.length).toLocaleString(language === "es" ? "es-ES" : "en-US") })}</span>}
+            {more && <button type="button" className="x-link" aria-disabled={loadingMore ? true : undefined} onClick={() => { if (!loadingMore) loadMore() }}>{t("common.more")}</button>}
+            {foundError !== "" && <span role="alert">{foundError}</span>}
+          </div>}
         </div>
         {adding && canAdd && <AddMemory api={api} spaceId={space?.id} onAdded={() => { void board.refreshMemories() }} />}
         {ref?.kind === "memory" && ref.id !== NEW_ID && (

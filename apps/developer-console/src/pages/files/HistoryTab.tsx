@@ -6,7 +6,7 @@
 import { useState } from "react"
 
 import type { Api } from "../../api.ts"
-import { useI18n, useStrings } from "../../i18n.ts"
+import { joinParts, useI18n, useStrings } from "../../i18n.ts"
 import type { Dossier } from "../../knowledge-api.ts"
 import { historySteps, writerOf, type FileHistoryData } from "../../layers/file-history.ts"
 import { useLayerText } from "../../layers/strings.ts"
@@ -24,6 +24,7 @@ import type { Capabilities } from "../../x/types.ts"
 import type { VersionRef } from "./ContentTab.tsx"
 import { formatName, whoText } from "./names.ts"
 import { FILES_STRINGS } from "./strings.ts"
+import { Also } from "../../x/Also.tsx"
 
 const RELATION = { same_bytes: "f.d.same", superseded_by: "f.d.replacedBy", supersedes: "f.d.replaces" } as const
 
@@ -93,10 +94,10 @@ export function HistoryTab({ api, entry, history, versions, marked, failed, retr
                 <span className="x-f-version-what" title={writerOf(step)}>
                   <span>
                     <span className="x-num">{formatDateTime(step.version.written_at, language)}</span>
-                    {who !== undefined && <> · {who}</>}
+                    {who !== undefined && <Also>{who}</Also>}
                     {step.version.proposal !== undefined && <> <span className="x-tag" data-proposal={step.version.proposal.status}>{s(`f.proposal.${step.version.proposal.status}`)}</span></>}
                   </span>
-                  {(id === current || kinds.size > 1) && <span className="x-muted">{[id === current ? s("f.current") : undefined, kinds.size > 1 ? how : undefined].filter((part) => part !== undefined).join(" · ")}</span>}
+                  {(id === current || kinds.size > 1) && <span className="x-muted">{joinParts([id === current ? s("f.current") : undefined, kinds.size > 1 ? how : undefined], language)}</span>}
                 </span>
                 <span className="x-f-version-acts">
                   {reads && (

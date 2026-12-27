@@ -11,6 +11,7 @@ import { MIRABASE_ENGINE_VERSION } from "../version.js"
 import { runAlarmDigest } from "./alarm-digest.js"
 import { markJobDead, type DeadLetter, type DeadReason } from "./dead-letters.js"
 import { LEASE_DURATION_SECONDS, MAX_JOB_ATTEMPTS } from "./fencing.js"
+import { retryInterruptedProcessing } from "./processing-retry.js"
 import { recordDeadLetter } from "./queue-events.js"
 import { queueStats, type QueueStats } from "./queue-stats.js"
 import { signalJobReadyOnce } from "./wakeup.js"
@@ -31,6 +32,8 @@ import { errorCodeOf, errorColumnsSql } from "../processing-contracts/error-code
  *   with backoff (5 minutes, 30 minutes, 2 hours, 6 hours). If the fifth round fails it is marked dead
  *   (`purge_retries_exhausted`) and enters the hourly operator alarm digest (`alarm-digest.ts`). Without a notification
  *   channel only an error log is written; the dead letter still shows in the operator view.
+ * - Versions whose processing gave up although nothing is wrong with the content (a service, the database or the worker
+ *   was away): started again with a growing delay (`processing-retry.ts`).
  *
  * Every dead-letter mark is made in a transaction and logged and counted after commit (`queue-events.ts`). Replicas do
  * not repeat each other: each step is a conditional `UPDATE … WHERE status = …` that only one can win.
@@ -50,6 +53,7 @@ const SWEEP_LIMIT = 100
 export type WatchdogResult = {
   readonly requeuedUnleased: number
   readonly retriedPurges: number
+  readonly retriedProcessing: number
   readonly dead: readonly DeadLetter[]
 }
 
@@ -277,10 +281,12 @@ export async function runWatchdogSweep(db: Db, notifier?: OperatorNotifier): Pro
     const unleased = await sweepUnleased(db)
     const stranded = await sweepStranded(db)
     const purges = await retryFailedPurges(db)
+    const retriedProcessing = await retryInterruptedProcessing(db, SWEEP_LIMIT)
     await sweepStaleEmbeddingHandoff(db)
     return {
       requeuedUnleased: unleased.requeued,
       retriedPurges: purges.retried,
+      retriedProcessing,
       dead: [...unleased.dead, ...stranded, ...purges.dead],
       notices: purges.notices,
     }
@@ -290,7 +296,7 @@ export async function runWatchdogSweep(db: Db, notifier?: OperatorNotifier): Pro
   if (notifier !== undefined) {
     await runAlarmDigest(db, notifier).catch((error: unknown) => log.error("ops.alarm_digest_failed", undefined, error))
   }
-  return { requeuedUnleased: result.requeuedUnleased, retriedPurges: result.retriedPurges, dead: result.dead }
+  return { requeuedUnleased: result.requeuedUnleased, retriedPurges: result.retriedPurges, retriedProcessing: result.retriedProcessing, dead: result.dead }
 }
 
 /**
@@ -331,9 +337,10 @@ export function startQueueWatchdog(db: Db, options: QueueWatchdogOptions = {}): 
     if (!running || sweepInFlight !== undefined) return
     sweepInFlight = runWatchdogSweep(db, options.notifier)
       .then((result) => {
-        if (result.requeuedUnleased > 0 || result.retriedPurges > 0 || result.dead.length > 0) {
+        if (result.requeuedUnleased > 0 || result.retriedPurges > 0 || result.retriedProcessing > 0 || result.dead.length > 0) {
           log.warn("queue.watchdog_acted", {
-            requeued_unleased: result.requeuedUnleased, retried_purges: result.retriedPurges, dead: result.dead.length,
+            requeued_unleased: result.requeuedUnleased, retried_purges: result.retriedPurges,
+            retried_processing: result.retriedProcessing, dead: result.dead.length,
           })
         }
       })

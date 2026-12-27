@@ -1,4 +1,4 @@
-# Glossary
+# Mirabase glossary
 
 The terms used in the API, the SDKs, MCP and these docs. API names are in `code`.
 
@@ -30,7 +30,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | ETag | The id of the version you read, in quotes. Send it back as `If-Match` to make a write conditional. |
 | External id (`ext:`) | A caller-supplied identifier for a Space, written as `ext:<external_id>` and accepted wherever a Space id is used; it lets one call find or create the same Space for an end user without a mapping table. See [Concepts](concepts.md#space-per-user). |
 | File card | `GET /v2/spaces/{space_id}/files/card`. What a file holds without reading it: summary, outline with read offsets, memories distilled from it, table columns and the files it was copied or derived from. |
-| Forget | Hiding a memory from every read (`DELETE /v2/memories/{memory_id}`). It can be restored for 30 days by default, then it is erased. |
+| Forget | Hiding a memory from every read (`DELETE /v2/memories/{memory_id}`). It can be restored for 30 days by default, then it is erased. A forgotten account memory is erased at once. |
 | Idempotency key | The `Idempotency-Key` header. On operations that accept it, a retry within 24 hours with the same key, credentials and input replays the first result instead of writing twice. See [REST API](api.md#concurrency-and-retries). |
 | Ingest | `POST /v2/spaces/{space_id}/ingest`. Stores a text, a URL or a conversation as an entry. |
 | Job | Background work on an entry, such as parsing, indexing or distillation. `GET /v2/jobs/{job_id}` reports its state. |
@@ -49,7 +49,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Principal | Who acts: a person, an agent or an end user. Every version and memory change records its principal. |
 | Proposal | A change that waits for a reviewer before it lands on main. |
 | Provenance | Where a memory or a version came from: the source text, the principal and the time. |
-| Purge | Permanent deletion of an entry from the trash. It cannot be undone. Memories that only this entry supported are deleted with it. |
+| Purge | Permanent deletion of an entry from the trash. It cannot be undone. Memories that only this entry supported are deleted with it, and so are the file and any identical copies on the Space's branches. |
 | Rerank | A second scoring pass on retrieved passages by a reranking model. Optional. |
 | Revert | Writing an earlier version's content as a new version. History is kept. |
 | Root key | One principal's key: the tenant's first `tenant_admin` (the Owner). It is created when the tenant is opened: by `bootstrap`, by the starter for tenant `local`, or kept in `.self-host/root-key.json` on the one-machine stack. It can do everything, including issuing keys, so never give it to an agent. |
@@ -60,7 +60,7 @@ The terms used in the API, the SDKs, MCP and these docs. API names are in `code`
 | Stand-in model | `./scripts/setup-models.sh --provider stand-in`. It is the starter's idle stand-in for a chat model (`examples/stub-model`), for demos, examples and tests. It isn't a language model, so don't use it with your own files. See [Stub model](../examples/stub-model/README.md). |
 | Starter | The `compose.quickstart.yml` deployment: it runs the engine, PostgreSQL and a small local embedding model for trying Mirabase and development; it is not for real data. See [Self-hosting](self-hosting.md#starter). |
 | Tenant | One account's isolated data in an installation. The database enforces the isolation. |
-| Tier | How hard a context request searches: `fast` (lexical search only, no embedding or reranking model), `standard` (the default: lexical and dense search with reranking) or `deep` (as `standard`, over twice as many candidates). |
+| Tier | How hard a context request searches: `fast` (lexical search only, no embedding or reranking model), `standard` (the default: lexical and dense search with reranking) or `deep` (as `standard`, with twice as many candidates). |
 | Tokens | Units of model text. Context packs and memory files are sized in tokens. |
 | Toolset | A named group of MCP tools (`core`, `history`, `memory`, `ingest`, `answer`, `knowledge`). `/mcp?toolsets=` lists only the ones named. See [MCP](mcp.md#toolsets). |
 | Trash | Where deleted files go. They can be restored until they are purged: `GET /v2/entries?trashed=true` lists the trash, `POST /v2/entries/{entry_id}/restore` brings an item back at its path. |

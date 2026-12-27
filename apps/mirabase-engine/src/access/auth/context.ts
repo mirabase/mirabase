@@ -118,6 +118,7 @@ export async function resolveAuthContext(
       ...(apiKey.allowed_space_ids === undefined ? {} : { allowed_space_ids: apiKey.allowed_space_ids }),
       ...(apiKey.metadata_scope === undefined ? {} : { metadata_scope: apiKey.metadata_scope }),
       ...(apiKey.oauth === undefined ? {} : { oauth: apiKey.oauth }),
+      ...(apiKey.management === undefined ? {} : { management: Object.freeze({ agent_use: apiKey.management.agent_use }) }),
     }) }),
   })
 }

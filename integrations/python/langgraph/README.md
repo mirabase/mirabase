@@ -11,7 +11,7 @@ This package gives [LangGraph](https://docs.langchain.com/oss/python/langgraph/s
 (`BaseStore`) whose items are versioned JSON files in a Mirabase Space, searchable by meaning with no embedder of your
 own. The TypeScript package is [`@mirabase/langgraph`](https://www.npmjs.com/package/@mirabase/langgraph).
 
-Status: `0.11.8`, released with the SDKs under the same version. Tested with `langgraph` 1.3.5 and `langgraph-checkpoint` 4.4.1 on Python 3.13.
+Status: `0.12.0`, released with the SDKs under the same version. Tested with `langgraph` 1.3.5 and `langgraph-checkpoint` 4.4.1 on Python 3.13.
 Apache-2.0.
 
 ## Why a package of its own
@@ -34,7 +34,7 @@ To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Get an API key
 
-- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key on the API keys page and run
+- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key in Agents and run
   `export MIRABASE_API_KEY=mb_live_...`. The free plan needs no card.
 - **Your own engine** (open source, Apache-2.0): [run Mirabase yourself](https://mirabase.io/developers/self-hosting),
   then set `MIRABASE_API_KEY` to a key it issued and `MIRABASE_API_URL` to its address, for example

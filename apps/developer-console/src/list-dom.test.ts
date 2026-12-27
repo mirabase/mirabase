@@ -348,21 +348,10 @@ test("a list not read to its end says how much is loaded, as a lower bound when 
   assert.equal(one(unknown, '[data-testid="loaded"]').textContent, "100 loaded", "no total is not written as one")
 })
 
-test("the foot shows the keys of the list; select only where rows can be ticked; a page passes its own or none", async () => {
+test("a list names no keys, and has no foot when there is nothing to say in it", async () => {
   const host = await mount(createElement(List, base()))
-  assert.deepEqual(all(host, ".x-hint").map((hint) => hint.textContent), ["↑↓ move", "↵ open", "Ctrl K actions"])
-  act(() => { root?.unmount() })
-  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
-  const ticks = await mount(createElement(Kept, {}), "es")
-  assert.deepEqual(all(ticks, ".x-hint").map((hint) => hint.textContent), ["↑↓ mover", "X seleccionar", "↵ abrir", "Ctrl K acciones"])
-  act(() => { root?.unmount() })
-  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
-  const own = await mount(createElement(List, base({ hints: [{ keys: ["Y"], label: "confirm" }] })))
-  assert.deepEqual(all(own, ".x-hint").map((hint) => hint.textContent), ["Y confirm"])
-  act(() => { root?.unmount() })
-  document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
-  const none = await mount(createElement(List, base({ hints: false })))
-  assert.equal(none.querySelector(".x-hints"), null)
+  assert.equal(host.querySelector("kbd"), null)
+  assert.equal(host.querySelector(".x-list-foot"), null)
 })
 
 test("3,000 rows draw a screenful, the focused row among them wherever it is, and say how many there are", async () => {
@@ -444,6 +433,14 @@ test("touch: under pointer: coarse rows, buttons, tabs, checkboxes and chevrons 
   assert.match(rule(".x-chevron"), /width: 44px; height: 44px/u)
   assert.match(rule(".x-link"), /min-height: 44px/u)
   assert.match(rule(".x-list[data-menu]"), /--x-menu-track: 44px/u)
+})
+
+test("on a phone a trashed file keeps its menu, the only way to restore it, and New API key is not hidden", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
+  const phone = read("./pages/files/files.css").split("@media (max-width: 767px) {")[1] ?? ""
+  assert.match(phone, /\.x-f-trash \.x-list tbody td\.x-cell-menu \{ display: block;/u)
+  assert.match(read("./pages/files/TrashView.tsx"), /className="x-f-list x-f-trash"/u)
+  assert.match(read("./pages/Agents.tsx"), /data-phone="true"[^\n]*s\("newKey"\)/u)
 })
 
 test("the style sheet's promises: indent that stops, a box that can be seen, high contrast, print, the phone's safe area", () => {

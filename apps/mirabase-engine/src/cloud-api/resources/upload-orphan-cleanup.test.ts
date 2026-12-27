@@ -3,7 +3,8 @@ import { expect, test } from "vitest"
 import type { Db } from "@mirabase/database"
 import { openDb } from "../../db/db.js"
 import type { Engine } from "../../engine.js"
-import type { ObjectStore } from "../../object-store/index.js"
+import { createMemoryObjectStore, type ObjectStore } from "../../object-store/index.js"
+import { MULTIPART_THRESHOLD_BYTES } from "../../object-store/validation.js"
 import { PrincipalIdSchema, TenantIdSchema } from "../../access/auth/model.js"
 import { attachSignedObject, insertPendingUpload, markUploadAborted, type PendingUploadInput } from "./upload-ledger.js"
 import {
@@ -187,6 +188,81 @@ test("multipart cleanup aborts the billable session before removing a materializ
   }
 })
 
+test("aborted multipart uploads that still name an object are drained in bounded runs, each once, also when nothing was assembled", async () => {
+  const db = await openDb()
+  const objects = createMemoryObjectStore()
+  try {
+    for (const id of ["upl_old_a", "upl_old_b", "upl_old_c"]) {
+      const input = { ...pending(id, "multipart"), contentLength: MULTIPART_THRESHOLD_BYTES + 1 }
+      await insertPendingUpload(db, input)
+      const { objectRef, multipartUploadId, expiresAt } = await objects.initiateMultipartUpload({
+        tenantId: TENANT, principalId: PRINCIPAL, uploadId: id, fileName: input.fileName, mediaType: input.mediaType, contentLength: input.contentLength,
+      })
+      const signed = await attachSignedObject(db, { ...input, objectRef, multipartUploadId, expiresAt })
+      if (signed === undefined) throw new Error("missing signed fixture")
+      await objects.abortMultipartUpload({ tenantId: TENANT, objectRef, multipartUploadId })
+      await markUploadAborted(db, input, signed)
+    }
+    await db.query("UPDATE upload_ledger SET expires_at = clock_timestamp() - interval '30 days'")
+    const cleanUp = () => processExpiredUploadsForWorker(workerEngine(db), objects, { limit: 2 })
+    expect(await cleanUp()).toEqual({ claimed: 2, aborted: 2, deleted: 2, failed: 0 })
+    expect(await cleanUp()).toEqual({ claimed: 1, aborted: 1, deleted: 1, failed: 0 })
+    expect(await cleanUp()).toEqual({ claimed: 0, aborted: 0, deleted: 0, failed: 0 })
+  } finally {
+    await db.close()
+  }
+})
+
+test("an aborted multipart upload whose cleanup keeps failing ends as terminal and can be reset", async () => {
+  const db = await openDb()
+  const scope = { tenant: TENANT, principalId: PRINCIPAL, uploadId: "upl_aborted_terminal" }
+  try {
+    await expiredUpload(db, scope.uploadId, true, "multipart")
+    await db.query("UPDATE upload_ledger SET status = 'aborted', cleanup_attempts = 7")
+    expect(await processExpiredUploadsForWorker(workerEngine(db), store(async () => { throw new Error("provider unavailable") }), { limit: 1 }))
+      .toEqual({ claimed: 1, aborted: 0, deleted: 0, failed: 1 })
+    expect((await processExpiredUploadsForWorker(workerEngine(db), store(async () => undefined), { limit: 1 })).claimed).toBe(0)
+    expect(await retryTerminalUploadCleanup(db, scope)).toBe(true)
+    expect(await processExpiredUploadsForWorker(workerEngine(db), store(async () => undefined), { limit: 1 }))
+      .toEqual({ claimed: 1, aborted: 1, deleted: 1, failed: 0 })
+  } finally {
+    await db.close()
+  }
+})
+
+test("the backlog of a tenant being deleted does not stop the cleanup for the others", async () => {
+  const db = await openDb()
+  const deleted: string[] = []
+  try {
+    await expiredUpload(db, "upl_deleting", true, "multipart")
+    await db.query("UPDATE upload_ledger SET status = 'aborted', tenant = 'tenant-deleting', expires_at = expires_at - interval '30 days'")
+    await expiredUpload(db, "upl_other", true, "multipart")
+    await db.query("INSERT INTO tenant_lifecycle_state (tenant, state) VALUES ('tenant-deleting', 'deleting') ON CONFLICT (tenant) DO UPDATE SET state = 'deleting'")
+    const provider = store(async ({ objectRef }) => { deleted.push(objectRef) })
+    expect(await processExpiredUploadsForWorker(workerEngine(db), provider, { limit: 10 })).toEqual({ claimed: 1, aborted: 1, deleted: 1, failed: 0 })
+    expect(deleted).toEqual(["t/orphan-cleanup/u/upl_other"])
+  } finally {
+    await db.close()
+  }
+})
+
+test("a newly expired upload is cleaned up before an older backlog of aborted ones", async () => {
+  const db = await openDb()
+  const deleted: string[] = []
+  try {
+    for (const id of ["upl_backlog_a", "upl_backlog_b"]) await expiredUpload(db, id, true, "multipart")
+    await db.query("UPDATE upload_ledger SET status = 'aborted', expires_at = expires_at - interval '30 days'")
+    await expiredUpload(db, "upl_new")
+    const provider = store(async ({ objectRef }) => { deleted.push(objectRef.slice("t/orphan-cleanup/u/".length)) })
+    expect((await processExpiredUploadsForWorker(workerEngine(db), provider, { limit: 1 })).claimed).toBe(1)
+    expect(deleted).toEqual(["upl_new"])
+    expect((await processExpiredUploadsForWorker(workerEngine(db), provider, { limit: 10 })).claimed).toBe(2)
+    expect(deleted).toEqual(["upl_new", "upl_backlog_a", "upl_backlog_b"])
+  } finally {
+    await db.close()
+  }
+})
+
 test("retry backoff lets later rows progress and terminal failures require an explicit one-row reset", async () => {
   const db = await openDb()
   try {
@@ -238,4 +314,21 @@ test("cleanup configuration is mandatory and bounded for cloud workers", () => {
     [ORPHAN_UPLOAD_CLEANUP_INTERVAL_SECONDS_ENV]: "300",
     [ORPHAN_UPLOAD_CLEANUP_BATCH_SIZE_ENV]: "25",
   })).toEqual({ intervalMs: 300_000, batchSize: 25 })
+})
+
+test("a closed tenant's expired upload does not keep the others from being cleaned up", async () => {
+  const db = await openDb()
+  const deleted: string[] = []
+  try {
+    // Oldest first, so the closed tenant's row is the first candidate of every run.
+    await expiredUpload(db, "upl_closed")
+    await db.query("UPDATE upload_ledger SET tenant = 'tenant-closed', expires_at = expires_at - interval '1 hour' WHERE id = 'upl_closed'")
+    await expiredUpload(db, "upl_open")
+    await db.query("INSERT INTO tenant_lifecycle_state (tenant, state) VALUES ('tenant-closed', 'deleting') ON CONFLICT (tenant) DO UPDATE SET state = 'deleting'")
+    const provider = store(async ({ objectRef }) => { deleted.push(objectRef) })
+    expect(await processExpiredUploadsForWorker(workerEngine(db), provider, { limit: 10 })).toEqual({ claimed: 1, aborted: 1, deleted: 1, failed: 0 })
+    expect(deleted).toEqual(["t/orphan-cleanup/u/upl_open"])
+  } finally {
+    await db.close()
+  }
 })

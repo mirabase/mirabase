@@ -1,6 +1,6 @@
 import type { Transaction } from "@mirabase/database"
 import { runAcrossAllTenants } from "@mirabase/database"
-import { consolidationCacheTenantMarker, DISTILL_WINDOW_REPLIES_PREFIX, SUMMARY_META_PREFIX } from "../processing-contracts/derived-keys.js"
+import { consolidationCacheTenantMarker, DISTILL_WINDOW_REPLIES_PREFIX, projectionReconcileFailureKey, SUMMARY_META_PREFIX } from "../processing-contracts/derived-keys.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { requireExternalObjects } from "../entries/external-objects.js"
@@ -263,6 +263,7 @@ export async function purgeTenantRelationalRows(
         AND strpos(key, $1) > 0`,
     [`${consolidationCacheTenantMarker(tenantId)}:`],
   )
+  await tx.query("DELETE FROM meta WHERE key = $1", [projectionReconcileFailureKey(tenantId)])
 
   await tx.query(
     `DELETE FROM cutover_ledger

@@ -1,11 +1,12 @@
 import {
   isPermanentProcessorError,
+  isTransientDatabaseFailure,
   isTransientDependencyFailure,
   isTransientProviderFailure,
   ProviderAccessError,
   ProviderRateLimitError,
 } from "../processing-contracts.js"
-import type { IndexFailureCode } from "../processing-contracts/index-failure.js"
+import type { InterruptedFailureCode } from "../processing-contracts/index-failure.js"
 import { EmbeddingShapeError } from "../processing/lineage-types.js"
 import type { JobStage } from "./types.js"
 
@@ -15,19 +16,22 @@ function afterTextWasRead(stage: string): boolean {
 }
 
 /**
- * The code of a failure that says nothing against the content, or undefined. An allowlist: a permanent failure, a
- * request the embedding service refused because of its input (400, 413, 422; a content check answers that way), and
- * anything unrecognized are left out, and their text leaves the buffer.
+ * The code of a main-chain failure that says nothing against the content, or undefined. An allowlist: a permanent
+ * failure, a request the embedding service refused because of its input (400, 413, 422; a content check answers that
+ * way), and anything unrecognized are left out: they are not retried by themselves, and their text leaves the buffer.
  */
-export function indexFailureCode(stage: JobStage, error: Error): IndexFailureCode | undefined {
-  if (!afterTextWasRead(stage) || isPermanentProcessorError(error)) return undefined
-  if (isTransientDependencyFailure(error)) return "indexing_interrupted"
+export function interruptedFailureCode(stage: JobStage, error: Error): InterruptedFailureCode | undefined {
+  if ((stage !== "parse" && !afterTextWasRead(stage)) || isPermanentProcessorError(error)) return undefined
+  if (isTransientDependencyFailure(error) || isTransientDatabaseFailure(error)) {
+    return stage === "parse" ? "processing_interrupted" : "indexing_interrupted"
+  }
   if (error instanceof ProviderRateLimitError || error instanceof ProviderAccessError || error instanceof EmbeddingShapeError
-    || isTransientProviderFailure(error)) return "embedding_unavailable"
+    || isTransientProviderFailure(error)) return stage === "parse" ? "processing_interrupted" : "embedding_unavailable"
   return undefined
 }
 
-/** The stored reason when the worker was lost: with the code after the text was read, otherwise unchanged. */
+/** The stored reason when the worker was lost: on the main chain with the code, otherwise unchanged. */
 export function interruptedReason(stage: string, reason: string): string {
-  return afterTextWasRead(stage) ? `indexing_interrupted: ${reason}` : reason
+  if (afterTextWasRead(stage)) return `indexing_interrupted: ${reason}`
+  return stage === "parse" ? `processing_interrupted: ${reason}` : reason
 }

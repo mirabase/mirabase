@@ -8,6 +8,12 @@ MODEL_BYTES=639150592
 EMBED_ALIAS=qwen3-embedding-0.6b
 OLLAMA_ADDRESS=127.0.0.1:11434
 
+embedding_settings() {
+  export MIRABASE_EMBEDDING=local
+  export MIRABASE_EMBED_URL=http://$OLLAMA_ADDRESS/v1
+  export MIRABASE_EMBED_MODEL=$EMBED_ALIAS
+}
+
 start_bundled_embeddings() {
   mkdirs node 0750 "$DATA/models" "$DATA/ollama"
   # In the background, so that a TERM during the download stops it instead of waiting for it.
@@ -46,7 +52,5 @@ start_bundled_embeddings() {
     wait "$fetch_pid" || { fetch_pid=""; log "could not load the embedding model into Ollama (see $DATA/ollama.log)"; exit 1; }
     fetch_pid=""
   fi
-  export MIRABASE_EMBEDDING=local
-  export MIRABASE_EMBED_URL=http://$OLLAMA_ADDRESS/v1
-  export MIRABASE_EMBED_MODEL=$EMBED_ALIAS
+  embedding_settings
 }

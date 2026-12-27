@@ -73,7 +73,7 @@ test("a file opens on Content with its text, its state and who changed it, and t
   await until("the text", () => /Pro plan costs 29 USD/u.test(text(inspector())))
   assert.deepEqual(tabs(), ["Content", "Learned", "Used by", "History"])
   assert.equal(selected(), "Content")
-  await until("the writer", () => /v3 · changed .* by Claude Code/u.test(text(inspector())))
+  await until("the writer", () => /v3, changed .* by Claude Code/u.test(text(inspector())))
   assert.match(text(inspector()), /Ready/u)
   // A file that did not fail cannot be reprocessed: the engine would answer 409, so the verb is not drawn.
   await until("the foot", () => footVerbs().length > 0)
@@ -91,9 +91,9 @@ test("a content read refused to a console session shows Learned first, without a
   await until("the rows", () => /Price changes need two weeks of notice\./u.test(text(inspector())))
   assert.equal(inspector().querySelector('[role="alert"]'), null)
   assert.doesNotMatch(text(inspector()), /api_key_required|403|could not/iu)
-  // What the tab says in its place; no link leads to a page that would not know the file.
-  assert.match(text(inspector()), /The text of this file is not shown here\./u)
+  // No link leads to a page that would not know the file.
   assert.equal(inspector().querySelector('a[href^="/context"]'), null)
+  assert.match(text(inspector()), /The text of this file is not shown here\./u)
   // A memory waiting for review says so as text on its row.
   assert.match(text(inspector()), /To review/u)
 })
@@ -183,8 +183,8 @@ test("the meta line and Changes speak of the versions the file had, not of a pro
   kit.reset("/files?open=file:ent_a")
   const second = engine({ routes: proposed("open") })
   await kit.mount("en", Files, { api: second.api, ...PAGE_PROPS })
-  await until("the current version", () => /v2 · changed/u.test(text(inspector())))
-  assert.doesNotMatch(text(inspector()), /v3 · changed/u)
+  await until("the current version", () => /v2, changed/u.test(text(inspector())))
+  assert.doesNotMatch(text(inspector()), /v3, changed/u)
 })
 
 test("where the version list cannot be read, no version is offered for Restore", async () => {
@@ -230,7 +230,7 @@ test("a person who may only read gets no write verb on the file, and the reason 
   kit.reset("/files?open=file:ent_a")
   const { api } = engine({ capabilities: ["knowledge:read"] })
   await kit.mount("en", Files, { api, ...PAGE_PROPS, session: { role: "member" }, space: { ...SPACE, access_role: "viewer" } })
-  await until("the reason", () => /Read-only · ask the Space owner for access/u.test(text(inspector())))
+  await until("the reason", () => /Read-only: ask the Space owner for access/u.test(text(inspector())))
   // A reader's foot holds what a reader may do, and nothing that leads away from the file.
   await until("the foot", () => footVerbs().length > 0)
   assert.deepEqual(footVerbs(), ["Download"])
@@ -247,7 +247,8 @@ test("a failed file says why above its tabs and offers Reprocess first", async (
   const { api } = engine()
   await kit.mount("en", Files, { api, ...PAGE_PROPS })
   await until("the banner", () => inspector().querySelector(".x-f-failed") !== null)
-  assert.match(text(inspector().querySelector(".x-f-failed") as unknown as HTMLElement), /^Failed/u)
+  assert.match(text(inspector()), /Failed/u)
+  assert.notEqual(text(inspector().querySelector(".x-f-failed") as unknown as HTMLElement), "")
   assert.equal(footVerbs()[0], "Reprocess")
   // No frame for a document that could not be read: the browser would draw its own error in it.
   assert.equal(inspector().querySelector("iframe"), null)
@@ -280,6 +281,23 @@ test("a file whose indexing failed says whether search still finds it, and reads
   await kit.mount("en", Files, { api, ...PAGE_PROPS })
   await until("the banner", () => inspector().querySelector(".x-f-failed") !== null)
   assert.equal(requests.includes("GET /v2/entries/ent_x/processing"), false)
+})
+
+test("Reprocess on a failed file the list does not hold reads the file again: the note goes", async () => {
+  const lost = fileOf("ent_far", "/specs/far.md", { knowledge: { state: "failed", error: { code: "embedding_unavailable", message: "x" } } })
+  let queued = false
+  kit.reset("/files?open=file:ent_far")
+  const { api, requests } = engine({ routes: {
+    "GET /v2/entries/ent_far": () => json(queued ? { ...lost, knowledge: { state: "queued" } } : lost),
+    "GET /v2/entries/ent_far/dossier": () => json(dossierOf(lost)),
+    "POST /v2/entries/ent_far/reprocess": () => { queued = true; return json({ job_id: "job_1" }, 202) },
+  } })
+  await kit.mount("en", Files, { api, ...PAGE_PROPS })
+  await until("the note", () => inspector().querySelector(".x-f-failed") !== null)
+  await click(control("Reprocess", inspector()))
+  await until("the request", () => requests.includes("POST /v2/entries/ent_far/reprocess"))
+  await until("the note to go", () => inspector().querySelector(".x-f-failed") === null)
+  assert.equal(footVerbs().includes("Reprocess"), false)
 })
 
 const contentProps = (api: unknown, entry: unknown, embeds: boolean): Props => ({

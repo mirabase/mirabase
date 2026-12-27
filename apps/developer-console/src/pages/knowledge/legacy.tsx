@@ -9,7 +9,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, t
 import { edition } from "#edition"
 import { addsContent } from "../../edition/types.ts"
 import { kindLabel } from "../../board.tsx"
-import { localeOf, lookup, useI18n, type MessageKey, type Translate } from "../../i18n.ts"
+import { localeOf, lookup, partGap, useI18n, type MessageKey, type Translate } from "../../i18n.ts"
 import {
   AGGREGATE_OPS, ATTENTION_KINDS, SESSION_TABLE_AGGREGATE,
   aggregateRequestText,
@@ -24,6 +24,7 @@ import {
 } from "../../knowledge-model.ts"
 import { NextLink } from "../../modules/kit/AppLink.tsx"
 import { navigateTo } from "../../nav.ts"
+import { placeHref } from "../../routes.ts"
 import { GetStartedEmpty } from "../../modules/kit/GetStartedEmpty.tsx"
 import { canReprocess, failureReasonText, FILE_STATE_LABEL, processingSummaryText } from "../../processing.ts"
 import { CopyButton, formatDateTime, formatTimestamp, repoDocUrl, Rich, Skeleton, StateBlock, Time, useErrorText, useOverflowMark } from "../../ui.tsx"
@@ -163,11 +164,9 @@ export function KnowledgeStrip({ processing, map }: { readonly processing: Space
     <p className={counts.busy ? "kn-strip is-busy" : "kn-strip"} role="status" aria-live="polite">
       <span className="kn-strip-mark" aria-hidden="true" />
       <JumpLink href="#kn-pipeline" onActivate={() => { jump("kn-pipeline") }}>{t("kn.strip.processing", { n: exactText(counts.processing, language) })}</JumpLink>
-      <span aria-hidden="true">·</span>
       <JumpLink href="#kn-attention" className={failedCount > 0 ? "kn-alert" : undefined} onActivate={() => { jumpToAttention(map === undefined ? undefined : "failed") }}>{t("kn.strip.failed", { n: exactText(failedCount, language) })}</JumpLink>
       {counts.extracting !== undefined && (
         <>
-          <span aria-hidden="true">·</span>
           <JumpLink href="#kn-overview" onActivate={() => { jump("kn-overview") }}>{t("kn.strip.extracting", { n: exactText(counts.extracting, language) })}</JumpLink>
         </>
       )}
@@ -195,7 +194,7 @@ export function PipelineView({ processing }: { readonly processing: SpaceProcess
       <p className="small kn-pipeline-summary">
         {summary.lead}
         {summary.segments.map((segment, index) => (
-          <span key={segment.state}>{index > 0 && " · "}<span className={segment.state === "failed" ? "kn-alert" : undefined}>{segment.text}</span></span>
+          <span key={segment.state}>{index > 0 && partGap(language)}<span className={segment.state === "failed" ? "kn-alert" : undefined}>{segment.text}</span></span>
         ))}
       </p>
       <div ref={scroll} className="table-wrap table-scroll">
@@ -227,13 +226,12 @@ export function PipelineView({ processing }: { readonly processing: SpaceProcess
 }
 
 /** One figure of the summary: a link to its page, a jump within this page, or plain. */
-function Stat({ label, value, href, onActivate, extra, extraTitle, tone }: {
+function Stat({ label, value, href, onActivate, extra, tone }: {
   readonly label: MessageKey
   readonly value: string
   readonly href?: string
   readonly onActivate?: () => void
   readonly extra?: string | undefined
-  readonly extraTitle?: string | undefined
   readonly tone?: string | undefined
 }) {
   const { t } = useI18n()
@@ -244,7 +242,7 @@ function Stat({ label, value, href, onActivate, extra, extraTitle, tone }: {
         {href !== undefined
           ? <ConsoleLink href={href} className="kn-stat">{value}</ConsoleLink>
           : onActivate === undefined ? <span className="kn-stat">{value}</span> : <button type="button" className="kn-stat" onClick={onActivate}>{value}</button>}
-        {extra !== undefined && <span className="kn-stat-extra small muted" title={extraTitle}>{extra}</span>}
+        {extra !== undefined && <span className="kn-stat-extra small muted">{extra}</span>}
       </dd>
     </div>
   )
@@ -267,14 +265,13 @@ export function Overview({ map, stripTime }: { readonly map: KnowledgeMap; reado
       <dl className="stats kn-stats">
         <Stat
           label="kn.stat.sources" value={mapCount(map, "sources.files", map.sources.files, language)} href="/files"
-          extra={t("kn.stat.independent", { n: mapCount(map, "sources.independent", map.sources.independent, language) })} extraTitle={t("kn.stat.distinctTitle")}
+          extra={t("kn.stat.independent", { n: mapCount(map, "sources.independent", map.sources.independent, language) })}
         />
         <Stat label="kn.stat.facts" value={mapCount(map, "facts.count", map.facts.count, language)} onActivate={() => { jump("kn-facts") }} />
         <Stat label="kn.stat.tables" value={mapCount(map, "tables.count", map.tables.count, language)} onActivate={() => { jump("kn-tables") }} />
         <Stat label="kn.stat.attention" value={countText(attention, language)} onActivate={() => { jumpToAttention() }} tone={map.attention.failed > 0 ? "is-alert" : undefined} />
         {share !== undefined && <Stat label="kn.stat.extracted" value={countText(share.extracted, language)} onActivate={() => { jumpToAttention("not_extracted") }} extra={t("kn.stat.of", { n: countText(share.of, language) })} />}
       </dl>
-      {share !== undefined && <p className="small muted kn-stat-note">{t("kn.stat.note")}</p>}
       {kinds.length > 0 && (
         <p className="kn-kinds small">
           <span>{t("kn.kinds")}</span>
@@ -289,7 +286,7 @@ export function Overview({ map, stripTime }: { readonly map: KnowledgeMap; reado
             <span>
               {gaps.map(({ part, count }, index) => (
                 <span key={part} title={part === "pending" && coverage.oldest_pending_at !== undefined ? t("kn.gap.oldest", { time: formatTimestamp(coverage.oldest_pending_at, language) }) : undefined}>
-                  {index > 0 && " · "}{t(`kn.gap.${part}`, { n: countText(count, language) })}
+                  {index > 0 && partGap(language)}{t(`kn.gap.${part}`, { n: countText(count, language) })}
                 </span>
               ))}
             </span>
@@ -366,8 +363,8 @@ export function FactCard({ fact }: { readonly fact: FactItem }) {
       <div className="kn-fact-head">
         <span className="kn-tag">{kindLabel(fact.kind, language)}</span>
         {/* There is no page that confirms facts: the tag says what it means in its title, and links nowhere. */}
-        {fact.status === "candidate" && <span className="kn-tag kn-tag-quiet" title={t("kn.fact.candidateTitle")}>{t("kn.fact.candidate")}</span>}
-        <span className="kn-fact-sources small muted" title={t("kn.fact.sourcesTitle", { m: countText(fact.sources.independent, language) })}>{t("kn.fact.sources", { n: countText(fact.sources.files, language) })}</span>
+        {fact.status === "candidate" && <span className="kn-tag kn-tag-quiet">{t("kn.fact.candidate")}</span>}
+        <span className="kn-fact-sources small muted">{t("kn.fact.sources", { n: countText(fact.sources.files, language) })}</span>
       </div>
       {/* The clamp clips its box, so it sits inside: the button itself can reach past it for a fingertip (shell/touch.css). */}
       <button type="button" className="kn-fact-text" onClick={() => { chain.open({ kind: "fact", memoryId: fact.memory_id, text: fact.text }) }}><span className="kn-fact-clamp">{fact.text}</span></button>
@@ -545,8 +542,7 @@ export function AggregateBuilder({ client, table }: { readonly client: Knowledge
       </label>
       <div className="row kn-aggregate-actions">
         <CopyButton value={aggregateRequestText(baseUrl, spaceId, table.entry_id, request)} label={t("kn.copyRequest")} primary />
-        {!SESSION_TABLE_AGGREGATE && <span className="small muted">{t("kn.agg.keyOnly")}</span>}
-        {!SESSION_TABLE_AGGREGATE && <NextLink href="/keys">{t("empty.createKey")}</NextLink>}
+        {!SESSION_TABLE_AGGREGATE && <NextLink href={placeHref("agents.newKey")}>{t("empty.createKey")}</NextLink>}
       </div>
     </form>
   )
@@ -569,7 +565,7 @@ export function TableRow({ table, open, onToggle, children }: {
         </td>
         <td className="num small nowrap" data-label={t("kn.tables.shape")}>{t("kn.tables.size", { rows: table.rows.toLocaleString(localeOf(language)), columns: table.columns.toLocaleString(localeOf(language)) })}</td>
         <td data-label={t("kn.tables.columns")}><div className="kn-columns">
-          {!table.header_detected && <span className="kn-tag kn-tag-quiet" title={t("kn.tables.noHeaderTitle")}>{t("kn.tables.noHeader")}</span>}
+          {!table.header_detected && <span className="kn-tag kn-tag-quiet">{t("kn.tables.noHeader")}</span>}
           {shown.map((column, index) => <span key={`${column}-${String(index)}`} className="kn-column">{column}</span>)}
           {more > 0 && <span className="small muted">{t("kn.tables.more", { n: more })}</span>}
         </div></td>
@@ -594,10 +590,8 @@ function Tables({ client, map }: { readonly client: KnowledgeApi; readonly map: 
     return (
       <StateBlock
         title={t("kn.empty.tables")}
-        action={addsContent(edition) ? <NextLink href="/files">{t("files.upload")}</NextLink> : <NextLink href="/quickstart">{t("kn.empty.quickstart")}</NextLink>}
-      >
-        {t("kn.empty.tablesBody")}
-      </StateBlock>
+        action={addsContent(edition) ? <NextLink href="/files">{t("files.upload")}</NextLink> : <NextLink href={placeHref("agents.connect")}>{t("kn.empty.connect")}</NextLink>}
+      />
     )
   }
   return (
@@ -928,14 +922,13 @@ export function KnowledgeBody({ client, map, processing, topics = false, linking
   const mapTopics = map !== undefined && topics && map.topics !== undefined
     ? { count: map.topics.count, items: topicsForPage(map.topics.items, factsCounted).map((topic) => ({ ...topic, label: topicName(topic, t) })) }
     : undefined
-  const generated = mapTopics !== undefined && mapTopics.items.some((topic) => topic.label_source !== "owner") ? t("kn.topics.generated") : undefined
   return (
     <>
       <Section id="kn-overview" title={t("kn.overview")}>
         {map === undefined ? <SessionOverview processing={processing} /> : <Overview map={map} stripTime={processing?.as_of} />}
         {mapError ?? (access === "session" && (
           <p className="small muted kn-session-note">
-            {t("kn.sessionNote")} <NextLink href="/keys">{t("empty.createKey")}</NextLink>
+            {t("kn.sessionNote")} <NextLink href={placeHref("agents.newKey")}>{t("empty.createKey")}</NextLink>
           </p>
         ))}
         {mapError === undefined && offNote}
@@ -948,7 +941,6 @@ export function KnowledgeBody({ client, map, processing, topics = false, linking
             : (
               <Suspense fallback={<Skeleton height={288} width="100%" />}><TopicCloudSection
                 topics={mapTopics.items}
-                note={generated}
                 more={mapTopics.count > mapTopics.items.length ? t("kn.topics.more", { shown: countText(mapTopics.items.length, language), n: countText(mapTopics.count, language) }) : undefined}
                 list={({ only, swatch, selected, onSelect }) => (
                   <TopicsView topics={only === undefined ? mapTopics : { count: 1, items: [only] }} swatch={swatch} selected={selected} onSelect={onSelect} />

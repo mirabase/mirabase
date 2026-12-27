@@ -4,7 +4,7 @@ import type { Queryable } from "@mirabase/database"
 
 import { EngineError } from "../engine-error.js"
 import { versionWriterFacts, type VersionWrittenBy } from "../entries/version-writer.js"
-import { CONTENT_CHANGE_OPS, MEMORY_OPS, PROCESSING_OPS, type ChangeDetail, type ChangeOp, type MemoryDetail, type ProcessingDetail } from "./feed.js"
+import { CONTENT_CHANGE_OPS, contentChangeOpSql, MEMORY_OPS, PROCESSING_OPS, type ChangeDetail, type ChangeOp, type MemoryDetail, type ProcessingDetail } from "./feed.js"
 import { WAITER_RECHECK_MS, type ChangeWaiter } from "./waiters.js"
 
 export type ChangeScope = { readonly tenantId: string; readonly spaceId: string }
@@ -92,19 +92,28 @@ export async function latestChangeCursor(db: Queryable, scope: ChangeScope): Pro
 }
 
 /**
- * Returns the start point of the most recent `count` events: reading from it to the head yields them. Events removed by
- * retention do not count, so the start never falls on a missing sequence number. With no events the start is the head.
+ * Returns the start point of the most recent `count` content changes: reading from it to the head yields them, with the
+ * processing and memory events recorded between them. At most `scan` events are looked back over whatever they are, so
+ * the read stays bounded; `capped` says that older events exist before the start. Events removed by retention do not
+ * count, so the start never falls on a missing sequence number. With no events the start is the head.
  */
-export async function recentChangeStart(db: Queryable, scope: ChangeScope, count: number): Promise<{ readonly after: bigint; readonly capped: boolean }> {
-  const row = (await db.query<{ readonly head: string; readonly oldest: string | null }>(
-    `SELECT COALESCE((SELECT seq FROM space_change_heads WHERE tenant = $1 AND space_id = $2), 0)::text AS head,
-            (SELECT min(seq)::text FROM space_change_events WHERE tenant = $1 AND space_id = $2) AS oldest`,
-    [scope.tenantId, scope.spaceId],
+export async function recentChangeStart(
+  db: Queryable, scope: ChangeScope, count: number, scan: number,
+): Promise<{ readonly after: bigint; readonly capped: boolean }> {
+  const row = (await db.query<{ readonly head: string; readonly oldest: string | null; readonly beyond: string | null }>(
+    `SELECT head.seq::text AS head,
+            (SELECT min(seq)::text FROM space_change_events WHERE tenant = $1 AND space_id = $2) AS oldest,
+            (SELECT event.seq::text FROM space_change_events AS event
+              WHERE event.tenant = $1 AND event.space_id = $2 AND event.seq > head.seq - $4::bigint AND ${contentChangeOpSql("event")}
+              ORDER BY event.seq DESC OFFSET $3 LIMIT 1) AS beyond
+       FROM (SELECT COALESCE((SELECT seq FROM space_change_heads WHERE tenant = $1 AND space_id = $2), 0) AS seq) AS head`,
+    [scope.tenantId, scope.spaceId, count, scan],
   )).rows[0]
   const head = BigInt(row?.head ?? "0")
   if (row?.oldest === null || row?.oldest === undefined) return { after: head, capped: false }
+  if (row.beyond !== null) return { after: BigInt(row.beyond), capped: true }
   const floor = BigInt(row.oldest) - 1n
-  const start = head - BigInt(count)
+  const start = head - BigInt(scan)
   return start > floor ? { after: start, capped: true } : { after: floor, capped: false }
 }
 
@@ -218,8 +227,8 @@ export async function readChanges(
   db: Queryable,
   scope: ChangeScope,
   input: { readonly after: bigint; readonly limit: number; readonly ops?: ReadonlySet<ChangeOp> },
-): Promise<ChangePage> {
-  return (await readChangeWindow(db, scope, { ...input, principalId: undefined })).page
+): Promise<ScopedChangePage> {
+  return readChangeWindow(db, scope, { ...input, principalId: undefined })
 }
 
 /**

@@ -1,11 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { describe, expect, test } from "vitest"
 
+import { blankPdf } from "../testing/blank-pdf.js"
+import { skipWithoutPdfRenderer } from "../testing/optional-test-tools.js"
 import { DashScopeRateLimitError, DashScopeRequestError } from "./dashscope.js"
-import { createTranscriber, createVisionRecognizer, recognitionEndpoint, segmentsOf } from "./openai-cli.js"
+import { MAX_DECODE_PIXELS } from "./dashscope-media.js"
+import { createTranscriber, createVisionRecognizer, ocr, recognitionEndpoint, segmentsOf } from "./openai-cli.js"
 import { PROVIDER_USAGE_FILE_ENV, readRecognitionUsage } from "./usage-file.js"
 
 type Call = { readonly url: string; readonly headers: Record<string, string>; readonly body: unknown }
@@ -193,3 +196,26 @@ describe("segmentsOf", () => {
     ])
   })
 })
+
+test("OCR of a PDF slice renders an oversized page within the pixel limit and the other pages as before", async (ctx) => {
+  skipWithoutPdfRenderer(ctx)
+  const directory = await mkdtemp(join(tmpdir(), "mirabase-openai-cli-"))
+  try {
+    const file = join(directory, "in.pdf")
+    // The visible part of the large page is small: what is rendered is the MediaBox.
+    await writeFile(file, blankPdf(["/MediaBox[0 0 612 792]", "/MediaBox[0 0 14400 14400]/CropBox[0 0 100 100]", "/MediaBox[0 0 792 612]", "/MediaBox[0 0 612 792]"]))
+    const { fetch, calls } = fakeFetch(["one", "two", "three"].map((content) => json({ choices: [{ message: { content } }] })))
+    const env = { LLM_BASE_URL: "http://127.0.0.1:9/v1", LLM_MODEL: "vision-model", OCR_PAGE_FROM: "1", OCR_PAGE_TO: "3" }
+    expect((await ocr(file, env, fetch)).split("\n")).toEqual(["one", "two", "three"])
+    const sizes = calls.map((call) => {
+      const sent = JSON.parse(String(call.body)) as { messages: { content: { image_url?: { url: string } }[] }[] }
+      const png = Buffer.from(sent.messages[0]?.content[1]?.image_url?.url.split(",")[1] ?? "", "base64")
+      return [png.readUInt32BE(16), png.readUInt32BE(20)]
+    })
+    expect([sizes[0], sizes[2]]).toEqual([[1224, 1584], [1584, 1224]])
+    expect((sizes[1]?.[0] ?? 0) * (sizes[1]?.[1] ?? 0)).toBeLessThanOrEqual(MAX_DECODE_PIXELS)
+    expect(sizes[1]?.[0]).toBeGreaterThan(9_000)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}, 30_000)

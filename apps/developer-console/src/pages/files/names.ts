@@ -3,7 +3,8 @@
  * (`claude-code` as its product's name, said once) and the format of a file (`text/markdown` as Markdown).
  */
 import { clientOfName, connectClient, localText } from "../../connect-clients.ts"
-import { lookup, type Language } from "../../i18n.ts"
+import { joinParts, lookup, type Language } from "../../i18n.ts"
+import { plainKeyName } from "../../principal-name.ts"
 
 /**
  * The name of a client: the product behind a client name the console knows (`claude-code`, `cursor-vscode`), else the
@@ -21,15 +22,15 @@ const slug = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]+/
 
 /**
  * Who wrote or read: the client's product name, with the key's or connection's name in front only when that name
- * says something else. A generated name (`Agent · claude-code · 2026-12-01`) repeats the client, so it is left out.
+ * says something else. A generated name (`Agent: claude-code 2026-12-01`) repeats the client, so it is left out.
  */
 export function whoText(by: string | undefined, client: string | undefined, language: Language): string | undefined {
   const label = clientLabel(client, language) ?? client
-  if (label === undefined) return by
+  if (label === undefined) return plainKeyName(by)
   if (by === undefined || by === label) return label
   const said = slug(by)
   const repeats = said.includes(slug(label)) || (client !== undefined && said.includes(slug(client)))
-  return repeats ? label : `${by} · ${label}`
+  return repeats ? label : joinParts([plainKeyName(by), label], language)
 }
 
 const FORMATS: Readonly<Record<string, string>> = {

@@ -10,11 +10,13 @@ export const SOURCE_LABELS: Record<Source, string> = {
   chatgpt: "ChatGPT",
   claude: "Claude",
   "claude-code": "Claude Code",
+  openwebui: "Open WebUI",
   langgraph: "LangGraph",
   memos: "MemOS",
   supermemory: "Supermemory",
   cognee: "Cognee",
   markdown: "Markdown",
+  agents: "your agents",
   generic: "Generic",
 };
 
@@ -49,6 +51,9 @@ const LABELS: Record<string, string> = {
   message_system_message: "system messages",
   message_hidden: "messages hidden in the source",
   message_thinking: "reasoning steps",
+  message_code: "code runs",
+  other_branch: "other branches of a chat (the one being shown is imported)",
+  system_prompt: "system prompts",
   message_unknown: "messages without a speaker",
   no_text: "messages without text",
   event_login: "Letta runtime events",

@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { Notice } from "../actions.tsx"
 import type { Api, ForgetRequest, Page, Space } from "../api.ts"
 import { LIFE_LABEL } from "../board.tsx"
-import { localeOf, useI18n, type Language } from "../i18n.ts"
+import { joinParts, localeOf, useI18n, type Language } from "../i18n.ts"
 import type { Memory } from "../space-data.ts"
 import { tallyOf, tallyText, type Tally } from "../tally.ts"
 import { DocsLink, formatDate, formatDateTime, useErrorText } from "../ui.tsx"
@@ -24,6 +24,7 @@ import {
 } from "./memory-life.ts"
 import { useLayerText } from "./strings.ts"
 import "./layers.css"
+import { Also } from "../x/Also.tsx"
 
 const LANES = 40
 const CHAINS = 12
@@ -110,7 +111,7 @@ function Lane({ memory, extent, now, open, onToggle, onOpen }: {
       <Glyph state={state} band={band} />
       <span className={hidden ? "ml-lane-text muted is-hidden" : "ml-lane-text"}>{hidden ? l("ml.lane.hidden") : text}</span>
       {/* An ended lane's note names the state with its date ("Closed Nov 11"); an active one adds its serving band. */}
-      <span className="ml-lane-state">{ended !== undefined && note !== "" ? note : `${t(LIFE_LABEL[state])}${note === "" ? "" : ` · ${note}`}`}</span>
+      <span className="ml-lane-state">{ended !== undefined && note !== "" ? note : joinParts([t(LIFE_LABEL[state]), note], language)}</span>
     </>
   )
   return (
@@ -260,18 +261,17 @@ function DownWeighting({ memories, marked, dreaming, onUndoRun, undoingRun, byId
   const max = view === undefined ? 1 : Math.max(view.tokens_before, view.tokens_after, 1)
   return (
     <div className="ml-down">
-      <p className="small muted ml-lead">{l("ml.down.lead")}</p>
       <dl className="ml-down-counts">
         <div><dt>{l("ml.down.marked")}</dt><dd className="num">{marked(quote + unused)}</dd></div>
         <div><dt><Glyph state="dormant" />{l("ml.down.quote")}</dt><dd className="num">{marked(quote)}</dd></div>
         <div><dt><Glyph state="dormant" />{l("ml.down.unused")}</dt><dd className="num">{marked(unused)}</dd></div>
         {dreaming !== undefined && (
-          <div><dt>{l("ml.down.mode")}</dt><dd>{l(`ml.down.mode.${dreaming.settings.dormancy}`)}</dd></div>
+          <div><dt>{l("ml.down.mode")}</dt><dd>{l(`ml.down.mode.${dreaming.settings.memory_dreaming === "off" ? "report" : dreaming.settings.dormancy}`)}</dd></div>
         )}
       </dl>
       {run !== undefined && view !== undefined && (
         <figure className="ml-view">
-          <figcaption className="ml-subtitle">{l("ml.down.view")} · {formatDateTime(run.finished_at ?? run.created_at, language)}</figcaption>
+          <figcaption className="ml-subtitle">{l("ml.down.view")}<Also>{formatDateTime(run.finished_at ?? run.created_at, language)}</Also></figcaption>
           {([["before", view.live_before, view.tokens_before], ["after", view.live_after, view.tokens_after]] as const).map(([which, count, tokens]) => (
             <div key={which} className="ml-view-row">
               <span className="ml-view-label">{l(`ml.down.${which}`)}</span>

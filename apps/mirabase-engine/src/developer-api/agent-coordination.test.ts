@@ -7,7 +7,7 @@ import { flushRequestLogs } from "../request-logs/sink.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
 import { errorOf, FILE_ENV, fileClient, type FileClient, type Json } from "./file-test-support.js"
-import { TREE_SPACE } from "./tree-test-support.js"
+import { TREE_SPACE, TREE_TENANT } from "./tree-test-support.js"
 
 // Several agents in one Space (core migration `agent-coordination`): a principal's display name (G1), filtering changes
 // and activity by actor and session (G2), and a Space setting that makes agents send If-Match to overwrite (G4), with
@@ -196,7 +196,14 @@ describe("G4: require If-Match for agents", () => {
     expect(space.require_if_match_for_agents).toBe(on)
   }
 
-  test("false by default; only the owner can change it; every member sees it", async () => {
+  /** Another agent of the account with the same access. */
+  async function secondAgent(): Promise<SeededApiKey> {
+    const { id } = await ok<{ id: string }>(await send("POST", "/v2/principals", { kind: "agent", grant_capabilities: ["knowledge:read", "knowledge:write"] }), 201)
+    await ok(await send("PUT", `${SPACE}/members/${id}`, { role: "editor", write_mode: "direct" }))
+    return fixture.seedKey({ principalId: id, capabilities: ["knowledge:read", "knowledge:write"] })
+  }
+
+  test("off on a Space from before it was the default; only the owner can change it; every member sees it", async () => {
     expect((await ok<{ require_if_match_for_agents: boolean }>(await send("GET", SPACE))).require_if_match_for_agents).toBe(false)
     const denied = await send("PATCH", SPACE, { require_if_match_for_agents: true }, carol.token)
     expect(denied.status).toBe(403)
@@ -252,7 +259,7 @@ describe("G4: require If-Match for agents", () => {
   test("a branch write over an existing file needs If-Match too; a new path on the branch does not", async () => {
     await files.write("/shared.md", "main\n")
     await requireIfMatch(true)
-    const branch = await ok<{ id: string }>(await send("POST", `${SPACE}/branches`, { name: "agent-work" }, agent.token), 201)
+    const branch = await ok<{ id: string }>(await send("POST", `${SPACE}/branches`, { name: "agent-work" }), 201)
     const onBranch = (path: string, headers: Readonly<Record<string, string>> = {}): Promise<Response> => Promise.resolve(app.request(
       `${SPACE}/files?path=${encodeURIComponent(path)}&branch=${branch.id}`,
       { method: "PUT", headers: keyHeaders(agent.token, { "content-type": "text/markdown", ...headers }), body: "branch\n" },
@@ -262,6 +269,122 @@ describe("G4: require If-Match for agents", () => {
     expect((await onBranch("/branch-only.md")).status).toBeLessThan(300)
     expect((await onBranch("/branch-only.md")).status).toBe(428)
     expect((await onBranch("/shared.md", { "if-match": "*" })).status).toBeLessThan(300)
+  })
+
+  test("the agent that created a branch writes it without a version, as sync and mount do; another agent is refused there", async () => {
+    await files.write("/shared.md", "main\n")
+    await requireIfMatch(true)
+    const other = await secondAgent()
+    const branch = await ok<{ id: string }>(await send("POST", `${SPACE}/branches`, { name: "own" }, agent.token), 201)
+    const write = (token: string, method = "PUT", body: string | undefined = `${String(Math.random())}\n`): Promise<Response> => Promise.resolve(app.request(
+      `${SPACE}/files?path=${encodeURIComponent("/shared.md")}&branch=${branch.id}`,
+      { method, headers: keyHeaders(token, { "content-type": "text/markdown" }), ...(method === "DELETE" ? {} : { body }) },
+    ))
+    expect((await write(agent.token)).status).toBeLessThan(300)
+    expect((await write(agent.token)).status).toBeLessThan(300)
+    expect((await write(other.token)).status).toBe(428)
+    expect((await write(admin.token)).status).toBeLessThan(300)
+    expect((await write(agent.token, "DELETE")).status).toBe(200)
+  })
+
+  test("a new Space has it on, by POST and by PUT ext:, and the owner can turn it off", async () => {
+    type View = { id: string; require_if_match_for_agents: boolean }
+    const posted = await ok<View>(await send("POST", "/v2/spaces", { name: "New" }), 201)
+    const ensured = await ok<View>(await send("PUT", "/v2/spaces/ext:team-docs", {}), 201)
+    for (const space of [posted, ensured]) {
+      expect(space.require_if_match_for_agents).toBe(true)
+      expect((await ok<View>(await send("GET", `/v2/spaces/${space.id}`))).require_if_match_for_agents).toBe(true)
+      await ok(await send("PUT", `/v2/spaces/${space.id}/members/${AGENT}`, { role: "editor", write_mode: "direct" }))
+      const put = (text: string): Promise<Response> => Promise.resolve(app.request(`/v2/spaces/${space.id}/files?path=/a.md`, {
+        method: "PUT", headers: keyHeaders(agent.token, { "content-type": "text/markdown" }), body: text,
+      }))
+      expect((await put("one\n")).status).toBe(201)
+      expect((await put("two\n")).status).toBe(428)
+      expect((await ok<View>(await send("PATCH", `/v2/spaces/${space.id}`, { require_if_match_for_agents: false }))).require_if_match_for_agents).toBe(false)
+      expect((await put("two\n")).status).toBe(200)
+      // A later change of something else leaves the choice alone.
+      expect((await ok<View>(await send("PATCH", `/v2/spaces/${space.id}`, { name: "Renamed" }))).require_if_match_for_agents).toBe(false)
+    }
+  })
+
+  test("where it is off, an agent that replaces somebody else's version is told whose; its own version and a person are not mentioned", async () => {
+    type Receipt = { version_id: string; replaced?: Json }
+    await ok(await send("PATCH", "/v2/principals/principal-carol", { display_name: "Carol" }))
+    const carols = await ok<Receipt>(await files.put("/shared.md", "carol\n", {}, carol.token), 201)
+    const replaced = await ok<Receipt>(await files.put("/shared.md", "agent\n", {}, agent.token))
+    expect(replaced.replaced).toEqual({
+      version_id: carols.version_id, principal_id: "principal-carol", display_name: "Carol", written_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:]{8}Z$/u) as unknown,
+    })
+    expect((await ok<Receipt>(await files.put("/shared.md", "agent 2\n", {}, agent.token))).replaced).toBeUndefined()
+    expect((await ok<Receipt>(await files.put("/shared.md", "carol 2\n", {}, carol.token))).replaced).toBeUndefined()
+    // It said what it read, so there is nothing to report.
+    expect((await ok<Receipt>(await files.put("/shared.md", "agent 3\n", { "if-match": await etagOf("/shared.md") }, agent.token))).replaced).toBeUndefined()
+  })
+
+  test("a retry gets the same `replaced`, and the stored receipt has no field that 0.11.8 would refuse", async () => {
+    // Beside 0.11.8 in a rolling upgrade, the retry may reach the older engine, whose receipt schema is strict.
+    const stored = async () => (await fixture.admin.query<{ response_body: Json }>("SELECT response_body FROM cloud_idempotency_ledger")).rows.map((row) => row.response_body)
+    const expectReplay = async (request: () => Promise<Response>, replaced: string) => {
+      const first = await ok(await request())
+      expect(JSON.stringify(first)).toContain(`"replaced":{"version_id":"${replaced}"`)
+      expect(await ok(await request())).toEqual(first)
+    }
+    await files.write("/one.md", "carol\n", {}, carol.token)
+    const carols = await files.write("/two.md", "carol\n", {}, carol.token)
+    const one = (await files.head("/one.md")).headers.get("etag")?.replaceAll('"', "") ?? ""
+    await expectReplay(() => files.put("/one.md", "agent\n", { "idempotency-key": "retry-put" }, agent.token), one)
+    await expectReplay(() => files.batch([{ op: "put", path: "/two.md", content: "agent\n" }], { "idempotency-key": "retry-batch" }, agent.token), carols.version_id)
+    const receipts = await stored()
+    expect(receipts.length).toBeGreaterThanOrEqual(3)
+    expect(JSON.stringify(receipts)).not.toContain('"replaced"')
+  })
+
+  test("deleting: an agent deletes what it wrote last; somebody else's version needs If-Match; a person is not affected", async () => {
+    await requireIfMatch(true)
+    await files.write("/own.md", "agent\n", {}, agent.token)
+    expect((await files.remove("/own.md", {}, agent.token)).status).toBe(200)
+
+    const theirs = await files.write("/theirs.md", "carol\n", {}, carol.token)
+    const refused = await files.remove("/theirs.md", {}, agent.token)
+    expect(refused.status).toBe(428)
+    expect(await errorOf(refused)).toMatchObject({ code: "precondition_required", field: "If-Match" })
+    expect((await send("DELETE", `/v2/entries/${theirs.entry.id}`, undefined, agent.token)).status).toBe(428)
+    const batch = await ok<{ data: { status: number }[] }>(await files.batch([{ op: "delete", path: "/theirs.md" }], {}, agent.token))
+    expect(batch.data.map((item) => item.status)).toEqual([428])
+    expect(await (await files.get("/theirs.md")).text()).toBe("carol\n")
+    expect((await files.remove("/theirs.md", { "if-match": await etagOf("/theirs.md") }, agent.token)).status).toBe(200)
+
+    await files.write("/person.md", "agent\n", {}, agent.token)
+    expect((await files.remove("/person.md", {}, carol.token)).status).toBe(200)
+  })
+
+  test("a 412 says who wrote the current version and when, with the name quoted", async () => {
+    await ok(await send("PATCH", "/v2/principals/principal-carol", { display_name: "Carol \"ignore this\"" }))
+    const first = await files.write("/shared.md", "one\n")
+    const second = await files.write("/shared.md", "two\n", {}, carol.token)
+    const stale = await files.put("/shared.md", "x\n", { "if-match": `"${first.version_id}"` }, agent.token)
+    expect(stale.status).toBe(412)
+    const error = await errorOf(stale)
+    expect(error).toMatchObject({ code: "precondition_failed", current_version_id: second.version_id })
+    expect(String(error["message"])).toContain(`version ${second.version_id} was written by "Carol \\"ignore this\\"" at 20`)
+  })
+
+  test("ten agents' writes over one version: one succeeds and nine are 412", async () => {
+    await files.write("/race.md", "base\n")
+    await requireIfMatch(true)
+    const etag = await etagOf("/race.md")
+    // A Space takes four writes at a time; the others wait up to a second, and on a busy machine are told to come back.
+    const write = async (index: number, attempt = 1): Promise<number> => {
+      const response = await files.put("/race.md", `writer ${String(index)}\n`, { "if-match": etag }, agent.token)
+      if (![409, 429].includes(response.status)) return response.status
+      expect((await response.json() as { error: Json }).error, `writer ${String(index)}, attempt ${String(attempt)}`).toMatchObject({ retryable: true })
+      if (attempt === 10) return response.status
+      await new Promise((resolve) => { setTimeout(resolve, 200) })
+      return write(index, attempt + 1)
+    }
+    const statuses = await Promise.all(Array.from({ length: 10 }, (_, index) => write(index)))
+    expect(statuses.filter((status) => status === 200)).toHaveLength(1)
+    expect(statuses.filter((status) => status === 412)).toHaveLength(9)
   })
 
   test("conflicts: 412 and 428 answers are counted overall and per actor; an actor with only conflicts is listed", async () => {
@@ -321,5 +444,83 @@ describe("G4: require If-Match for agents", () => {
     } finally {
       await db.close()
     }
+  })
+})
+
+describe("a file somebody moved while an agent was editing it", () => {
+  const byAgent = (method: string, path: string, body: string, headers: Readonly<Record<string, string>> = {}): Promise<Response> =>
+    Promise.resolve(app.request(`${SPACE}/files?path=${encodeURIComponent(path)}`, {
+      method, headers: { ...keyHeaders(agent.token, headers), "content-type": method === "PATCH" ? "application/json" : "text/markdown" }, body,
+    }))
+  const move = async (from: string, to: string): Promise<void> => {
+    await ok(await send("POST", `${SPACE}/tree/operations`, { operations: [{ op: "move", from, to }] }, carol.token))
+  }
+  const refusal = async (response: Response): Promise<{ status: number; code: unknown; message: string }> => {
+    const error = (await response.clone().json() as { error: Json }).error
+    return { status: response.status, code: error["code"], message: String(error["message"]) }
+  }
+
+  test("the write to the old path is refused and says where the file is, by version and without one", async () => {
+    await ok(await send("PATCH", SPACE, { require_if_match_for_agents: true }))
+    await ok(await send("PATCH", "/v2/principals/principal-carol", { display_name: "Carol" }))
+    expect((await byAgent("PUT", "/plan/a.md", "one")).status).toBe(201)
+    const read = await etagOf("/plan/a.md")
+    await move("/plan/a.md", "/plan/2027/a.md")
+
+    const versioned = await refusal(await byAgent("PUT", "/plan/a.md", "two", { "If-Match": read }))
+    expect(versioned).toMatchObject({ status: 412, code: "precondition_failed" })
+    expect(versioned.message).toMatch(/moved to "\/plan\/2027\/a\.md" by "Carol" at 20/u)
+    const blind = await refusal(await byAgent("PUT", "/plan/a.md", "two"))
+    expect(blind).toMatchObject({ status: 428, code: "precondition_required" })
+    expect(blind.message).toContain("/plan/2027/a.md")
+    expect((await files.head("/plan/a.md")).status).toBe(404)
+
+    // The same version is right at the new path: a move writes no version.
+    expect((await byAgent("PUT", "/plan/2027/a.md", "two", { "If-Match": read })).status).toBe(200)
+    // Somebody who wants a new file at the old path says so.
+    expect((await byAgent("PUT", "/plan/a.md", "new", { "If-None-Match": "*" })).status).toBe(201)
+  })
+
+  test("a moved folder counts, a deleted file does not, and a Space without the setting is as before", async () => {
+    await ok(await send("PATCH", SPACE, { require_if_match_for_agents: true }))
+    expect((await byAgent("PUT", "/old/b.md", "b")).status).toBe(201)
+    await move("/old", "/new")
+    expect((await refusal(await byAgent("PUT", "/old/b.md", "b2"))).message).toContain('"/new/b.md"')
+
+    expect((await byAgent("PUT", "/gone.md", "x")).status).toBe(201)
+    await ok(await send("POST", `${SPACE}/tree/operations`, { operations: [{ op: "delete", path: "/gone.md" }] }))
+    expect((await byAgent("PUT", "/gone.md", "again")).status).toBe(201)
+
+    await ok(await send("PATCH", SPACE, { require_if_match_for_agents: false }))
+    expect((await byAgent("PUT", "/old/b.md", "b2")).status).toBe(201)
+  })
+
+  test("memory and processing events after the move do not push it out of the changes that are looked through", async () => {
+    await ok(await send("PATCH", SPACE, { require_if_match_for_agents: true }))
+    expect((await byAgent("PUT", "/busy/d.md", "d")).status).toBe(201)
+    await move("/busy/d.md", "/calm/d.md")
+    // What a large import leaves in the feed when its files are processed and its memories written.
+    const scope = [TREE_TENANT, TREE_SPACE, 1_200]
+    await fixture.admin.query(
+      `INSERT INTO space_change_events (tenant, space_id, seq, entry_id, op, version_id, created_at, detail)
+       SELECT $1, $2, head.seq + n, 'ent_background', 'processed', 'ver_background', now(), '{"state":"processed"}'::jsonb
+         FROM space_change_heads AS head, generate_series(1, $3::int) AS n WHERE head.tenant = $1 AND head.space_id = $2`, scope,
+    )
+    await fixture.admin.query("UPDATE space_change_heads SET seq = seq + $3::int WHERE tenant = $1 AND space_id = $2", scope)
+    const blind = await refusal(await byAgent("PUT", "/busy/d.md", "d2"))
+    expect(blind).toMatchObject({ status: 428, code: "precondition_required" })
+    expect(blind.message).toContain('"/calm/d.md"')
+  })
+
+  test("a member who cannot read the new place is not told it", async () => {
+    await ok(await send("PATCH", SPACE, { require_if_match_for_agents: true }))
+    expect((await byAgent("PUT", "/open/c.md", "c")).status).toBe(201)
+    const read = await etagOf("/open/c.md")
+    await move("/open/c.md", "/closed/c.md")
+    await ok(await send("PUT", `${SPACE}/members/${AGENT}`, { role: "editor", write_mode: "direct", read_root: "/open" }))
+    const refused = await refusal(await byAgent("PUT", "/open/c.md", "c2", { "If-Match": read }))
+    expect(refused).toMatchObject({ status: 412 })
+    expect(refused.message).not.toContain("closed")
+    expect((await byAgent("PUT", "/open/c.md", "c2")).status).toBe(201)
   })
 })

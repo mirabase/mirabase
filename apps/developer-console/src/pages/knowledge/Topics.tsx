@@ -21,6 +21,17 @@ export function useTopicName(): (topic: Pick<KnowledgeTopic, "label" | "label_so
   return useCallback((topic) => topicTitle(topic, (keyword) => (keyword === "" ? s("kn.topicUntitled") : s("kn.topicUntitledWord", { keyword }))), [s])
 }
 
+/** The column while the map is read: its label and four rows, where they will stand. */
+export function TopicsPending() {
+  const s = useStrings(KNOWLEDGE_STRINGS)
+  return (
+    <nav className="x-kn-side" aria-label={s("kn.topics")} aria-busy="true">
+      <p className="x-kn-label">{s("kn.topics")}</p>
+      {[70, 52, 64, 44].map((width) => <span key={width} className="x-kn-side-pending"><Skeleton height={10} width={`${String(width)}%`} /></span>)}
+    </nav>
+  )
+}
+
 export function Topics({ topics, topic, hrefOfTopic, tables, tableTotal, hrefOfTable, openId, pending }: {
   /** `undefined` on a deployment that computes no topics: the block is not drawn. */
   readonly topics: readonly KnowledgeTopic[] | undefined
@@ -40,14 +51,7 @@ export function Topics({ topics, topic, hrefOfTopic, tables, tableTotal, hrefOfT
   const nameOf = useTopicName()
   const shown = all ? tables : tables.slice(0, TABLES_SHOWN)
   const hidden = tables.length - TABLES_SHOWN
-  if (pending) {
-    return (
-      <nav className="x-kn-side" aria-label={s("kn.topics")} aria-busy="true">
-        <p className="x-kn-label">{s("kn.topics")}</p>
-        {[70, 52, 64, 44].map((width) => <span key={width} className="x-kn-side-pending"><Skeleton height={10} width={`${String(width)}%`} /></span>)}
-      </nav>
-    )
-  }
+  if (pending) return <TopicsPending />
   if (topics === undefined && tableTotal === 0) return null
   return (
     <div className="x-kn-side">

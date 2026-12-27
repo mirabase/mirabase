@@ -4,6 +4,6 @@ The path tree of a Space: nodes, tombstones, normalization and the read and writ
 
 - **Entry points:** `normalize.ts` (pure; its results are stored, so changing it changes which stored paths match),
   `store.ts` (the only writer of the path tables), `tree.ts` and `resolve.ts` (reads), `write-root.ts` and
-  `read-root.ts` (the directory limits of a member).
+  `read-root.ts` (the directory limits of a member), `published-files.ts` (what a public knowledge repository serves).
 - **Invariants:** writes need a `PathWriter`, which is only handed out under the Space write lock (`openPathWriter`);
   a test fails if another module writes the path tables.

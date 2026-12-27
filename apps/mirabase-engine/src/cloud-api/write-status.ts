@@ -103,8 +103,8 @@ export type WriteStatusFacts = {
   /** Failed or retired jobs of this version (`failed`, `dead`). */
   readonly failures: readonly WriteStatusJob[]
   /**
-   * Stages of side-stage jobs that were repointed to a newer version while queued (`jobs.moved_from_version_id`,
-   * recorded only when processing events are enabled).
+   * Stages of side-stage jobs that were repointed to a newer version while queued, or that ended without doing their
+   * work on this one (`jobs.moved_from_version_id`; relate above the vector-scan limit).
    */
   readonly movedAway?: readonly string[]
   /** Conversation batches only: the distillation state, already filtered for the caller. */
@@ -140,8 +140,8 @@ function enrichmentsOf(facts: WriteStatusFacts): WriteEnrichments {
     }
     // Ended: a final failure (`failed`, or a `dead` with a reason from the watchdog) is a failure. A failure that later
     // succeeded was retired as `dead` without a reason in the succeeding transaction (`side-stage-finish.ts`) and does
-    // not count. A job moved to a newer version while queued is `skipped`. Anything else (done, or never needed by this
-    // version) is success.
+    // not count. A job moved to a newer version while queued, or ended without doing its work, is `skipped`. Anything
+    // else (done, or never needed by this version) is success.
     const failed = facts.failures.some((job) => stages.includes(job.stage) && (job.status === "failed" || (job.deadReason ?? null) !== null))
     if (failed) return "failed"
     return facts.movedAway?.some((stage) => stages.includes(stage)) === true ? "skipped" : "succeeded"
@@ -195,14 +195,14 @@ export function writeStatusOf(facts: WriteStatusFacts): WriteStatus {
     }
     default: {
       // Still in flight (accepted / processing / indexed). With no active main-chain job and latest already a newer
-      // version, processing of this version was superseded by a newer write and will not advance. A discarded edit ends
-      // as discarded; this covers the other paths.
+      // version, processing of this version was superseded by a newer write and will not advance.
       const mainAlive = facts.active.some((job) => isMainChainStage(job.stage))
       if (!mainAlive && facts.latestVersionId !== facts.versionId) {
-        const successor = facts.currentVersionId ?? facts.latestVersionId
-        return done("superseded", { successor_version_id: successor })
+        return done("superseded", { successor_version_id: facts.latestVersionId })
       }
-      return facts.fresh ? done("searchable", { searchable: true }) : done("accepted")
+      // A step failed and is tried again: the state stays, and the reason says why it takes longer.
+      const error = facts.versionError === null ? {} : { error: developerFailure(errorCode(facts.versionError), facts.versionError) }
+      return facts.fresh ? done("searchable", { searchable: true, ...error }) : done("accepted", error)
     }
   }
 }
@@ -323,7 +323,11 @@ export async function readWriteStatuses(
   return statuses
 }
 
-/** The result used for waiting: whether the version is terminal and whether it is searchable. */
+/**
+ * The result used for waiting: whether the version is terminal, and whether it is published. A text in the fresh buffer
+ * is found by its words before that (`searchable` in the status), but a caller that sends `Prefer: wait` waits for the
+ * index: counting the buffer would end the wait at once for every short text.
+ */
 export type Settlement = { readonly terminal: boolean; readonly searchable: boolean }
 
 /**
@@ -334,11 +338,9 @@ export type Settlement = { readonly terminal: boolean; readonly searchable: bool
 export async function readSettlements(queryable: Queryable, tenant: string, versionIds: readonly string[]): Promise<ReadonlyMap<string, Settlement>> {
   const ids = [...new Set(versionIds)].slice(0, MAX_STATUS_BATCH)
   if (ids.length === 0) return new Map()
-  const versions = (await queryable.query<VersionRow>(
+  const versions = (await queryable.query<Omit<VersionRow, "fresh">>(
     `/* write-status */ SELECT ver.id AS version_id, e.id AS entry_id, ver.status, ver.error, ver.published_at, e.latest_version_id,
-            e.current_version_id, e.source_type,
-            EXISTS (SELECT 1 FROM entry_fresh_text AS fresh WHERE fresh.entry_id = e.id AND fresh.version_id = ver.id
-                      AND (ver.status <> 'failed' OR ${contextContentKindsSql("e")})) AS fresh
+            e.current_version_id, e.source_type
        FROM versions AS ver JOIN entries AS e ON e.id = ver.entry_id AND e.tenant = $1
       WHERE ver.id = ANY($2::text[])`,
     [tenant, ids],
@@ -351,7 +353,7 @@ export async function readSettlements(queryable: Queryable, tenant: string, vers
     const own = jobs.filter((job) => job.version_id === row.version_id)
     const status = writeStatusOf({
       entryId: row.entry_id, versionId: row.version_id, versionStatus: row.status, versionError: row.error, publishedAt: row.published_at,
-      latestVersionId: row.latest_version_id, currentVersionId: row.current_version_id, fresh: row.fresh,
+      latestVersionId: row.latest_version_id, currentVersionId: row.current_version_id, fresh: false,
       active: own.filter((job) => job.status === "queued" || job.status === "running" || job.status === "not_configured")
         .map((job) => ({ stage: job.stage, status: job.status, parked: job.parked })),
       failures: [],

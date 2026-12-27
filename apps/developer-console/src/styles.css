@@ -121,7 +121,7 @@
   color-scheme: light;
 }
 /* 标签：等宽大写的小字，前面一道斜杠（官网的 `/ LABEL`）。 */
-.section-title, .stats dt, .wizard-counts dt, th, .badge, .code-bar, .footer, .wizard-eyebrow, .billing-pack-name,
+.section-title, .stats dt, th, .badge, .code-bar, .footer, .wizard-eyebrow, .billing-pack-name,
 .graph-side-head {
   font-family: var(--mono); letter-spacing: 0.02em; text-transform: uppercase;
 }
@@ -194,7 +194,7 @@ a { color: inherit; }
    confirm button with an explicit label (`ConfirmButton`). */
 .button-danger-quiet { border-color: var(--danger); background: transparent; color: var(--danger); }
 .button-link {
-  min-height: 32px; padding: 0; border: 0;
+  min-height: 32px; padding: 0; border: 0; background: transparent;
   color: var(--muted); font: 400 0.875rem/1.4 var(--font); letter-spacing: -0.005em; text-transform: none;
   text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px;
 }
@@ -369,8 +369,6 @@ main, .panel { min-width: 0; }
    appears. It spans the page's content column, text and wide pages alike. */
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px 24px; padding-bottom: 8px; }
 .page-heading { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.page-header .lead { max-width: 90ch; color: var(--muted); font-size: 1rem; line-height: 1.5; }
-.page-header .lead .text-link { white-space: nowrap; }
 .page-meta-row { display: flex; align-items: center; min-width: 0; min-height: 24px; }
 .page-actions { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; min-height: 40px; }
 .page-actions:empty { min-width: 0; }
@@ -388,7 +386,7 @@ main, .panel { min-width: 0; }
 /* A sub-section inside a section: the same label without the rule. */
 .section-title.is-sub { margin-top: 12px; padding-bottom: 0; border-bottom: 0; }
 .table-wrap { position: relative; overflow-x: auto; border: 0; background: transparent; }
-/* A read-only data table wider than a phone (Usage by day, Tasks, Request logs, Knowledge tables): it scrolls sideways
+/* A read-only data table wider than a phone (Usage by day, Tasks, Knowledge tables): it scrolls sideways
    inside its frame, the first column stays put and the right edge fades to show there is more. */
 /* The fade marks a table that scrolls sideways: only while it overflows (`useOverflowMark` sets data-overflow). */
 .table-scroll[data-overflow] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
@@ -407,20 +405,6 @@ td .small.prose { white-space: normal; overflow-wrap: anywhere; }
 /* 邮箱：放得下就整个放在一行，这一列按它的宽度排；实在放不下（窄屏的卡片里）才从中间断。 */
 td .email { white-space: normal; overflow-wrap: break-word; }
 td strong { font-weight: 500; }
-/* Key 的名称点开详情：看着还是名称，下面一道线说明它能点。 */
-.key-open {
-  padding: 0; border: 0; background: transparent; color: inherit;
-  font: inherit; font-weight: 500; text-align: left; cursor: pointer;
-  text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px;
-}
-@media (hover: hover) and (pointer: fine) { .key-open:hover { text-decoration-color: currentcolor; } }
-/* 列表里的元数据范围最多三行，再多的截断。可以从任何地方折：不折的话这一格的最小宽度就是整句的宽度，
-   1024 宽的窗口里把操作按钮挤出表格（实测多出 77 像素）。 */
-td .small.scope-line {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
-  margin-top: 2px; overflow: hidden; white-space: normal; overflow-wrap: anywhere;
-}
-td .scope-line code { padding: 1px 5px; background: var(--code-wash); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* 确认轮换时跟在那一行下面的一句话。表格横向滚动时它贴着看得见的右边，不跟着按钮一起滚出去。 */
 tr.has-note td { border-bottom: 0; }
 tr.row-note td { padding-top: 0; }
@@ -433,11 +417,6 @@ tr.row-note .small { position: sticky; right: 12px; width: fit-content; margin-l
 .actions-row:has(.confirm) > :not(.confirm) { display: none; }
 /* Key 的详情：在那一行下面就地展开。 */
 tr.row-detail td { padding-top: 0; }
-.key-detail { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border: 1px dashed var(--line-strong); background: var(--bg); font-size: 0.8125rem; line-height: 1.6; }
-.key-detail dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 4px 16px; }
-.key-detail dt { color: var(--muted); }
-.key-detail dd { min-width: 0; overflow-wrap: anywhere; }
-.key-detail dd code { font-size: 0.75rem; }
 .id-cell { white-space: nowrap; }
 .id-cell code { margin-right: 8px; padding: 1px 5px; background: var(--code-wash); font-size: 0.8125rem; }
 
@@ -458,7 +437,11 @@ td strong + .badge { margin-left: 8px; }
 .billing-pack-tokens { font-size: 1rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .billing-pack-price { font: 500 28px/1.1 var(--font); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .billing-pack .button { align-self: flex-start; margin-top: 6px; }
-.billing-meta { margin-top: -8px; }
+.consent-facts { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 0.8125rem; }
+.consent-facts dt { color: var(--muted); }
+.consent-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.consent-aside { flex: none; margin-left: auto; }
+.billing-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: -8px; }
 .billing-stats dd { font-size: 30px; white-space: nowrap; }
 .billing-stats > div { min-width: 0; }
 .billing-credit { color: var(--ink); font-weight: 500; }
@@ -475,7 +458,11 @@ td strong + .badge { margin-left: 8px; }
   min-height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--ink); font: inherit;
 }
 .billing-form .billing-check { flex-direction: row; align-items: center; gap: 8px; align-self: center; }
-.billing-form .billing-check input { min-height: auto; }
+.billing-form .billing-check input { flex: none; min-height: auto; padding: 0; }
+/* The box and its sentence stay on one line; the sentence wraps beside the box. */
+.billing-agree { flex-wrap: nowrap; align-items: flex-start; }
+.billing-agree > input { flex: none; margin-top: 4px; }
+.billing-ledger .button-link { min-height: 0; cursor: pointer; }
 .billing-form > .row, .billing-form > .note { grid-column: 1 / -1; }
 .billing-limit-form input { width: 160px; }
 .billing-url { flex: 1 1 320px; min-width: 0; }
@@ -524,7 +511,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   .copy:hover:not([data-state="copied"]) { border-color: var(--ink); }
 }
 
-/* 快速开始：一步一行，编号和文档站的标签同一个字号。 */
+/* 编号的步骤：一步一行，编号和文档站的标签同一个字号。 */
 .steps { counter-reset: step; border-top: 1px dashed var(--line-strong); }
 .steps > li {
   display: grid; grid-template-columns: 48px minmax(0, 1fr);
@@ -545,7 +532,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .meter-track { height: 4px; background: var(--line); overflow: hidden; }
 .meter-fill { height: 100%; background: var(--ink); }
 .meter-high { background: var(--accent); }
-.meter-group { display: flex; flex-direction: column; gap: 4px; }
+.meter-group { display: flex; flex-direction: column; gap: 8px; }
 .limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 32px; margin-top: -8px; overflow: hidden; font-size: 0.875rem; }
 /* 行与行之间一道线；第一行上面的那道被容器裁掉（它紧挨着区块标签下面的线，画出来就是两道叠在一起）。 */
 .limits > div { display: flex; justify-content: space-between; gap: 12px; margin-top: -1px; padding: 9px 0; border-top: 1px dashed var(--line-strong); }
@@ -633,14 +620,13 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .auth-card .button-wide { min-height: 48px; margin: 0; padding-block: 0; font: 500 0.75rem/1 var(--mono); letter-spacing: 0.04em; }
 .auth-card .button-quiet { border-color: var(--line-strong); }
 .auth-card .divider { font: 500 0.6875rem/1 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
-.auth-card .auth-note { padding-top: 0; border-top: 0; font-size: 0.8125rem; text-wrap: pretty; }
 /* 登录页的同意条款：小一号字，复选框和第一行文字对齐。 */
 .agree { font-size: 0.8125rem; line-height: 1.6; }
 .agree .check input { margin-top: 3px; }
-.auth-note { padding-top: 16px; border-top: 1px dashed var(--line-strong); color: var(--muted); font-size: 0.8125rem; line-height: 1.6; }
 .divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 0.8125rem; }
 .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px dashed var(--line-strong); }
-.turnstile:empty { display: none; }
+/* Out of the flow until it asks for something, so the unseen check leaves no gap in the form. */
+.turnstile:not([data-asks]) { position: absolute; }
 .turnstile-error { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .footer { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 20px 24px; border-top: 1px dashed var(--line-strong); color: var(--muted); font-size: 0.71875rem; }
 .footer a { text-decoration: none; }
@@ -650,8 +636,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
    把栏间距和格子的左右留白收一点，1024 宽的窗口里表格就不用滚。 */
 @media (min-width: 861px) and (max-width: 1100px) {
   th, td { padding-inline: 8px; }
-  /* 创建时间和最近使用在详情里有：这一段把这一列让给权限和操作。 */
-  .key-table .col-created { display: none; }
 }
 
 @media (max-width: 860px) {
@@ -692,8 +676,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   .table-cards tr.row-note, .table-cards tr.row-detail { margin-top: -12px; border-top: 0; }
   .table-cards tr.row-note .small { position: static; width: auto; margin: 0; }
   .table-cards tr.has-note td.actions { padding-bottom: 14px; }
-  .key-detail dl { grid-template-columns: 6.5rem minmax(0, 1fr); }
-  .team-name { align-items: flex-start; }
+  .team-name:has(.confirm) { flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -738,7 +721,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 /* 0.7: at least 5.7:1 on the chip, hovered or selected, in both themes (0.6 was 4.4 on a light chip). */
 .segments-count { margin-left: 8px; opacity: 0.7; }
 @media (hover: hover) and (pointer: fine) { .segments button:not([aria-selected="true"], [aria-checked="true"]):hover { background: var(--chip-hover); } }
-
 
 /* 数字用像素字，字号取 12 的整数倍。 */
 /* 数字条：上下两道虚线，格与格之间虚线；数字是 Geist 大字、字距收紧（官网的大数字同一个写法）。 */
@@ -796,7 +778,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .space-pick { display: flex; flex-direction: column; gap: 4px; }
 .space-pick select { min-height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: inherit; font: inherit; }
 
-
 /* 引导弹窗：左边是四层像素图和步骤，右边是这一步要做的事。 */
 .wizard {
   width: min(960px, calc(100vw - 32px)); max-height: min(680px, calc(100dvh - 32px)); padding: 0;
@@ -811,7 +792,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .wizard-main > header { display: flex; align-items: center; justify-content: space-between; }
 .wizard-main h2 { font-size: 1.375rem; line-height: 1.35; letter-spacing: -0.01em; }
 .wizard-main > footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: auto; padding-top: 20px; border-top: 1px dashed var(--line-strong); }
-.wizard-action { align-self: flex-start; }
 .layers { display: flex; flex-direction: column; gap: 6px; }
 .layers li { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line-strong); color: var(--muted); font-size: 0.75rem; line-height: 1.3; }
 .layer-cells { display: grid; grid-template-columns: repeat(24, 8px); gap: 2px; }
@@ -854,16 +834,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .wizard-live { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 0.875rem; }
 .wizard-live i { width: 8px; height: 8px; border: 1px solid var(--line-strong); }
 .wizard-live i.is-on { border-color: var(--accent); background: var(--accent); }
-.wizard-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 0; border-block: 1px dashed var(--line-strong); background: transparent; }
-.wizard-counts > div { padding: 12px 14px; }
-.wizard-counts > div + div { border-left: 1px dashed var(--line-strong); }
-.wizard-counts dt { color: var(--muted); font-size: 0.75rem; }
-.wizard-counts dd { margin-top: 6px; font: 500 36px/1 var(--font); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
-/* 第 4 步的六个数：宽时一行，窄时三列、两列（规则在文件末尾）。 */
-.process-counts { grid-template-columns: none; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
-.process-counts .is-alert dd { color: var(--danger); }
-.process-counts dd { font-size: 24px; }
-.process-status { display: flex; flex-direction: column; gap: 4px; font-size: 0.9375rem; line-height: 1.6; }
 .pending-note .button-link { min-height: 0; font-size: inherit; }
 
 @media (max-width: 1100px) {
@@ -876,7 +846,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   .wizard-side { display: none; }
 }
 /* 选中时底是墨色：实心的墨色方块换成纸色，才看得出它是实心的。 */
-
 
 /*
   记忆脑图：左边按处理顺序的清单，右边一张 Canvas（画在 graph-scene.ts 里，颜色读这里的变量）。
@@ -979,7 +948,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 }
 .files-view .table-wrap { border: 0; }
 
-
 /* 知识库：解析流水线。一份资料一个像素，停在哪一步就在哪一栏。 */
 .wall { display: flex; flex-direction: column; min-width: 0; }
 .pipeline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px dashed var(--line-strong); }
@@ -1013,7 +981,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .view-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 12px; border-top: 1px dashed var(--line-strong); color: var(--muted); font-size: 0.75rem; }
 .view-foot > span:first-child { color: var(--ink); }
 .view-foot .button { margin-left: auto; }
-
 
 /* 知识库：相关的卡描一圈虚线。 */
 .kcard.is-related:not(.is-selected) { border-color: var(--accent); border-style: dashed; }
@@ -1087,24 +1054,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .notice-error { border-color: var(--danger); background: var(--danger); }
 .notice-close { padding: 0 4px; color: inherit; }
 
-/* Space 的处理进度：一条按份数分段的条，下面一行图例。 */
-/* 上下不画线：和页签、下面的列表之间靠间距分开。 */
-.progress { display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: transparent; }
-.progress-line { display: flex; flex-wrap: wrap; gap: 0; font-size: 0.875rem; }
-.progress-failed { color: var(--danger); }
-.progress-bar { display: flex; gap: 2px; height: 10px; }
-.progress-bar i { flex-basis: 0; min-width: 4px; }
-.progress-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.75rem; color: var(--muted); }
-.progress-legend li { display: inline-flex; align-items: center; gap: 6px; }
-.progress-count { color: var(--ink); font: 400 12px/1 var(--pixel); }
-.progress-swatch { width: 8px; height: 8px; }
-.progress-bar .progress-queued, .progress-queued .progress-swatch { border: 1px solid var(--line-strong); background: transparent; }
-.progress-bar .progress-processing, .progress-processing .progress-swatch { background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 4px); border: 1px solid var(--ink); }
-.progress-bar .progress-searchable, .progress-searchable .progress-swatch { background: var(--accent); }
-.progress-bar .progress-ready, .progress-ready .progress-swatch { background: var(--ink); }
-.progress-bar .progress-failed, .progress-failed .progress-swatch { background: var(--danger); }
-.progress-legend .progress-failed { color: var(--danger); }
-
 /* 详情里的处理阶段和操作。 */
 .stage { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 12px; border-top: 1px dashed var(--line-strong); }
 /* A list inside a value cell: no bullets or indent, so its lines start where the other values do (granted-list-indent). */
@@ -1113,28 +1062,16 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 
 @media (max-width: 760px) {
   .notice-region { bottom: 12px; }
-  .progress-legend { gap: 4px 12px; }
-}
-@media (forced-colors: active) {
-  .progress-bar i, .progress-swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
 }
 
-/* 窄屏：第 4 步的六个数三列一行；手机（375 宽）上概览的计数和这六个数都是两列一行。放在最后，压过上面 1100 宽那一档。 */
-@media (max-width: 760px) {
-  .process-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row; }
-  .process-counts > div:nth-child(3n + 1) { border-left: 0; }
-  .process-counts > div:nth-child(n + 4) { border-top: 1px dashed var(--line-strong); }
-}
+/* 手机（375 宽）上概览的计数两列一行。放在最后，压过上面 1100 宽那一档。 */
 @media (max-width: 480px) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stats > div:nth-child(2n + 1) { border-left: 0; }
+  .stats > div:nth-child(2n + 1) { padding-left: 0; border-left: 0; }
+  .billing-stats dd { font-size: 24px; }
   .stats > div:nth-child(n + 3) { border-top: 1px dashed var(--line-strong); }
-  .process-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .process-counts > div:nth-child(3n + 1) { border-left: 1px dashed var(--line-strong); }
-  .process-counts > div:nth-child(2n + 1) { border-left: 0; }
-  .process-counts > div:nth-child(n + 3) { border-top: 1px dashed var(--line-strong); }
   /* 个数是单数时最后一格占满一行，不留半行空白。 */
-  .stats > div:last-child:nth-child(odd), .process-counts > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .stats > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 .kn-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; scroll-margin-top: calc(var(--header) + 16px); }
 .kn-section > .section-title { display: flex; align-items: baseline; margin-top: 0; }
@@ -1166,36 +1103,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 /* Small tags: kind, status, why. */
 .kn-tag { display: inline-flex; align-items: center; min-height: 20px; padding: 0 6px; background: var(--chip); color: var(--ink); font: 500 0.65625rem/1 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
 .kn-tag-quiet { background: transparent; border: 1px solid var(--line-strong); color: var(--muted); }
-.kn-tag-warn { background: var(--danger-wash); color: var(--danger); }
 .kn-tag-current { background: var(--ink); color: var(--bg); }
-/* A tag that quotes a citation id (`[c1]`) keeps its case. */
-.kn-tag-case { text-transform: none; }
-
-/* Inspect */
-.kn-inspect-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; }
-.kn-inspect-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.kn-budget { display: inline-flex; align-items: center; gap: 8px; }
-.kn-budget input { width: 96px; min-height: 32px; font-size: 0.8125rem; }
-.kn-inspect-result { display: flex; flex-direction: column; gap: 12px; }
-.kn-inspect-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px dashed var(--line-strong); }
-/* Under the composition strip, whose own bottom rule closes it: one dashed rule between them, not two. */
-.cx + .kn-inspect-groups { border-top: 0; }
-.kn-inspect-group { min-width: 0; padding: 12px 14px 14px; }
-.kn-inspect-group:first-child { padding-left: 0; }
-.kn-inspect-group + .kn-inspect-group { border-left: 1px dashed var(--line-strong); }
-.kn-inspect-group h3 { display: flex; align-items: baseline; margin-bottom: 8px; color: var(--muted); font: 500 0.6875rem/1.4 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; }
-.kn-inspect-group h3::before { content: "/ "; white-space: pre; }
-.kn-inspect-group h3 span { margin-left: 8px; color: var(--ink); }
-.kn-inspect-group ol { display: flex; flex-direction: column; gap: 12px; }
-.kn-hit { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.kn-hit + .kn-hit { padding-top: 12px; border-top: 1px dashed var(--line-strong); }
-.kn-hit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.kn-hit-head .kn-source { flex: 1 1 120px; min-width: 0; }
-.kn-cite { color: var(--accent); font: 500 0.75rem/1.4 var(--mono); }
-.kn-statement { font-weight: 500; overflow-wrap: anywhere; }
-.kn-hit-text { font-size: 0.8125rem; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
-.kn-inspect-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); }
-.kn-inspect-foot a { margin-left: auto; color: var(--ink); }
 
 /* Quotes and dates */
 .kn-quote { margin: 0; padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: 0.8125rem; line-height: 1.55; overflow-wrap: anywhere; }
@@ -1315,13 +1223,9 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .kn-d-rel .kn-source { flex: 1 1 160px; min-width: 0; }
 
 @media (max-width: 1100px) {
-  .kn-inspect-groups { grid-template-columns: minmax(0, 1fr); }
-  .kn-inspect-group, .kn-inspect-group:first-child { padding-inline: 0; }
-  .kn-inspect-group + .kn-inspect-group { border-left: 0; border-top: 1px dashed var(--line-strong); }
   .kn-aggregate { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  .kn-inspect-form { grid-template-columns: minmax(0, 1fr); }
   .stats.kn-stats { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats.kn-stats > div:nth-child(2n + 1) { border-left: 0; padding-left: 0; }
   .stats.kn-stats > div:nth-child(n + 3) { border-top: 1px dashed var(--line-strong); }
@@ -1351,10 +1255,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 /* The pipeline has two columns on a phone (the bar is hidden there): it never needs the 680px of a wide table. */
 .table-wrap table.kn-pipeline { min-width: 0; }
 
-
-
 /* ---- The chain console (2026-12-01): files → knowledge → memory → context. ---- */
-
 
 /* The Source chain drawer: over the detail card. */
 .chain-drawer { z-index: 40; }
@@ -1394,7 +1295,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 @media (max-width: 860px) {
   .graph-tools .graph-toggle-profile { display: none; }
 }
-.ctx-panel { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 @media (max-width: 760px) {
   .chain-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .chain-steps li:nth-child(3) { padding-left: 0; border-left: 0; }
@@ -1414,7 +1314,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 /* The Profile toggle sits at the right end of the graph toolbar. */
 .graph-tools .graph-toggle-profile { margin-inline-start: auto; border-inline-start: 1px dashed var(--line); }
 
-
 /*
   ---- 概览（2026-12-03）：与设计指南「控制台概览」一章同一套类名和数值（指南 dashboard.css）。 ----
   间距只用 4px 阶梯（4 / 8 / 12 / 16 / 24 / 32）；分隔一律虚线；画在纸上的块内容统一缩进 16px。
@@ -1433,21 +1332,12 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .button[aria-busy="true"] svg { animation: busy-turn 800ms steps(8, end) infinite; }
 @keyframes busy-turn { to { transform: rotate(360deg); } }
 
-/* The Space meta row under a page title (`SpaceMeta`): mono, `/ SPACE <name or picker>`. */
-
-.page-meta { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; color: var(--muted); font: 500 0.75rem/1.4 var(--mono); letter-spacing: 0.02em; }
-.page-meta-key { flex: none; text-transform: uppercase; }
-.page-meta-key::before { content: "/ "; }
-.page-meta-value { min-width: 0; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
-
 /*
  * The dropdown (`picker.tsx`, owner 2026-12-07: the native select "太丑"): the site's grey mono chip with a pixel caret,
  * blue on hover, solid ink while open; the list is a flat panel with a hairline and no shadow, the chosen row marked by a
  * small square. Names are the user's own text, so the value uses the text face, not upper-case mono.
  */
 .picker { position: relative; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.picker-key { flex: none; color: var(--muted); font: 500 0.75rem/1.4 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; }
-.picker-key::before { content: "/ "; }
 .picker-trigger {
   display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: min(100%, 320px); min-height: 28px; padding: 0 10px;
   border: 0; border-radius: 0; background: var(--chip); color: var(--ink); font: 500 0.8125rem/1 var(--font); letter-spacing: 0;
@@ -1479,9 +1369,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   .picker-menu li[aria-selected="true"] .picker-mark { background: Highlight; }
 }
 @media (prefers-reduced-motion: reduce) { .picker-trigger { transition: none; } }
-.page-meta select { min-width: 0; max-width: min(100%, 360px); min-height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface); color: var(--ink); font: inherit; text-overflow: ellipsis; }
-@media (hover: hover) and (pointer: fine) { .page-meta select:hover { border-color: var(--ink); } }
-.page-meta select:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: -3px; border-color: var(--accent-fill); }
 
 /* 状态标签：8px 方块加等宽大写的字。方块的形状也分状态（实心、半格、空心、叉），不只靠颜色。 */
 .status-label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font: 500 0.6875rem/1.4 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
@@ -1542,63 +1429,10 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   .button:focus-visible { outline-color: Highlight; }
 }
 
-/* Connect an agent (Quickstart, Home): one copy, one prompt. */
-.agent-connect-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The prompt for an agent: one copy, one prompt. */
 .agent-prompt { margin: 0; padding: 16px 18px; overflow-x: auto; border: 1px solid var(--line); background: var(--surface); font-size: 0.8125rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-prompt:focus-visible { outline-offset: -2px; }
-/* 带 Key 的提示词是句子：按词折行，只有 Key 这种长串才在任意处断。 */
-.agent-connect .code-wrap pre { word-break: normal; overflow-wrap: anywhere; }
 
-/* Connected agents: the diagram (agents-graph.tsx). Account, its Spaces, the active agents; a solid line writes, a
-   dash-dot one writes under review, a dotted one only reads. The selected box is outlined, never filled; no gradients
-   or shadows. Revoked agents are not drawn (the page lists them behind a link). */
-.agents-graph { width: 100%; }
-.ag-svg { display: block; overflow: visible; font-family: var(--mono); }
-.ag-box { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
-.ag-name { fill: var(--ink); font-size: 12px; font-weight: 500; }
-.ag-meta { fill: var(--muted); font-size: 10.5px; letter-spacing: 0.02em; }
-.ag-center .ag-box { stroke: var(--ink); }
-.ag-center .ag-off { fill: var(--danger); }
-.ag-edge line { stroke: var(--line-strong); stroke-width: 1; }
-.ag-edge rect { fill: var(--line-strong); }
-.ag-bus line { stroke: var(--line-strong); stroke-width: 1; }
-.ag-edge.is-read line { stroke-dasharray: 1 3; stroke-linecap: round; }
-.ag-edge.is-review line { stroke-dasharray: 8 3 1 3; }
-.ag-edge.is-selected line { stroke: var(--accent); }
-.ag-edge.is-selected rect { fill: var(--accent); }
-.ag-edge path { fill: none; stroke: var(--line-strong); stroke-width: 1; }
-.ag-edge.is-read path { stroke-dasharray: 1 3; stroke-linecap: round; }
-.ag-edge.is-review path { stroke-dasharray: 8 3 1 3; }
-.ag-edge.is-selected path { stroke: var(--accent); }
-.ag-edge.is-dim { opacity: 0.25; }
-.ag-trunk path { stroke: var(--line); }
-.ag-space { cursor: pointer; outline: none; }
-.ag-space .ag-box { transition: stroke 140ms ease-out; }
-.ag-space.is-selected .ag-box { stroke: var(--ink); stroke-width: 2; }
-.ag-space.is-related .ag-box, .ag-node.is-related .ag-box { stroke: var(--ink); }
-.ag-space.is-empty .ag-name { fill: var(--muted); font-weight: 400; }
-.ag-space:focus-visible .ag-box { stroke: var(--accent-fill); stroke-width: 2; }
-.ag-space.is-dim, .ag-node.is-dim { opacity: 0.45; }
-@media (hover: hover) and (pointer: fine) { .ag-space:hover .ag-box { stroke: var(--ink); } }
-.ag-node { cursor: pointer; outline: none; }
-.ag-node .ag-box { transition: stroke 140ms ease-out; }
-.ag-node.is-selected .ag-box { stroke: var(--ink); stroke-width: 2; }
-.ag-node:focus-visible .ag-box { stroke: var(--accent-fill); stroke-width: 2; }
-@media (hover: hover) and (pointer: fine) { .ag-node:hover .ag-box { stroke: var(--ink); } }
-.ag-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--muted); font: 0.6875rem/1.5 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; }
-.ag-legend li { display: inline-flex; align-items: center; }
-.ag-swatch { width: 20px; height: 0; margin-right: 8px; border-top: 1px solid var(--muted); }
-.ag-swatch.is-read { border-top-style: dotted; }
-.ag-swatch.is-review { height: 1px; border-top: 0; background: repeating-linear-gradient(90deg, var(--muted) 0 8px, transparent 8px 11px, var(--muted) 11px 12px, transparent 12px 15px); }
-.ag-detail { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; padding: 14px 16px; border: 1px solid var(--ink); background: var(--surface); font-size: 0.8125rem; line-height: 1.6; }
-.ag-detail header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.ag-detail h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.9375rem; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
-.ag-detail dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 4px 16px; }
-.ag-detail dt { color: var(--muted); }
-.ag-detail dd { min-width: 0; overflow-wrap: anywhere; }
-.ag-detail dd code { font-size: 0.75rem; }
-.ag-detail .actions-row { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; min-width: 0; padding-top: 12px; border-top: 1px dashed var(--line-strong); }
-@media (max-width: 640px) { .ag-detail dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .ag-detail dd + dt { margin-top: 6px; } }
 .note-error-text { color: var(--danger); }
 .next-link { font: 500 0.75rem/1.4 var(--mono); letter-spacing: 0.03em; text-transform: uppercase; white-space: pre; color: var(--ink); text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .next-link:hover { color: var(--accent); } }
@@ -1634,26 +1468,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .office-view { position: relative; height: 75vh; min-height: 320px; overflow: hidden; border: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 4%, var(--surface)); }
 .office-view[data-format="xlsx"] { background: var(--surface); }
 
-/* Connected agents (pages/ConnectedAgents.tsx, pages/AgentKeys.tsx): the diagram beside what is configured on this computer,
-   and the lists of the detail panel. */
-.ak-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 260px); gap: 24px; align-items: start; }
-@media (max-width: 900px) { .ak-split { grid-template-columns: minmax(0, 1fr); } }
-.ak-hosts { padding-left: 16px; border-left: 1px dashed var(--line-strong); font-size: 0.8125rem; line-height: 1.6; }
-@media (max-width: 900px) { .ak-hosts { padding: 12px 0 0; border-left: 0; border-top: 1px dashed var(--line-strong); } }
-.ak-hosts ul { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-.ak-hosts li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
-.ak-hosts li[data-status="connected"] .ak-host-name { font-weight: 500; }
-.ak-hosts details { flex-basis: 100%; }
-.ak-hosts summary { cursor: pointer; color: var(--muted); font-size: 0.75rem; }
-.ak-hosts details p { margin: 8px 0; white-space: pre-line; overflow-wrap: anywhere; }
-.ak-spaces, .ak-keys, .ak-failures { display: flex; flex-direction: column; gap: 4px; }
-.ak-spaces li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
-.ak-spaces .badge { margin-left: 8px; }
-.ak-keys .badge { margin-left: 6px; }
-.ak-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
-.ak-add p { flex-basis: 100%; }
-.ak-failures { margin-top: 4px; list-style: disc; padding-left: 1.25rem; }
-
 /* Reviews: the count of open proposals beside the sidebar link, and a proposal's difference from its base version. */
 .sidebar-count { margin-left: auto; padding: 0 6px; border: 1px solid var(--line-strong); font: 500 0.6875rem/1.5 var(--mono); }
 /* The phone's strip has no free room for `auto` to give: the badge keeps its distance from the name. */
@@ -1672,7 +1486,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   .page-header { flex-wrap: wrap; align-items: center; gap: 12px 16px; }
   .page-heading { display: contents; }
   .page-header h1 { flex: 1 1 auto; width: min-content; min-width: 0; font-size: 2rem; overflow-wrap: break-word; word-break: keep-all; }
-  .page-meta-row, .page-header .lead { flex: none; order: 1; width: 100%; }
+  .page-meta-row { flex: none; order: 1; width: 100%; }
   .page-actions:empty { display: none; }
   .brand { flex: 0 1 auto; min-width: 0; overflow: hidden; }
   .brand-lockup { max-width: 100%; height: auto; max-height: 18px; }
@@ -1680,7 +1494,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 
 /* knowledge: summary links, pipeline total, folder names, row outcomes, facts view tabs */
 a.kn-stat { text-decoration: none; }
-.kn-stat-note { margin: -4px 0 0; }
 .kn-kinds > span:first-child { color: var(--muted); }
 .kn-pipeline-summary { margin: 0; }
 .kn-folder { color: var(--muted); }
@@ -1689,70 +1502,10 @@ a.kn-stat { text-decoration: none; }
 .kn-facts-tabs { align-self: flex-start; }
 .kn-fact-sources { cursor: help; }
 
-/* agents: Connected agents (pages/ConnectedAgents.tsx, pages/AgentKeys.tsx) */
-.ag-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.ag-section > .section-title { margin-top: 0; }
-.ag-writes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding-bottom: 12px; border-bottom: 1px dashed var(--line-strong); }
-.ag-writes-state { display: flex; align-items: center; gap: 8px; min-height: 32px; }
-.ag-writes-state strong { font-weight: 500; }
-.ag-writes-hint { flex-basis: 100%; }
-.ag-writes .actions-row { min-width: 0; justify-content: flex-start; }
-.ag-writes .note { flex-basis: 100%; }
+/* A button drawn as the text it stands in. */
 .link-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.ag-table td { vertical-align: top; }
-.ag-table .badge { margin-left: 8px; }
-.ag-name-cell { display: inline-block; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.ag-revoked { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.ag-revoked .table-wrap { align-self: stretch; }
-.ag-tech dl { margin-top: 6px; }
-.ag-tech dd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ak-problems { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-/* Connected agents by Space (pages/ConnectedAgents.tsx): the one-line how-to, the group row of each Space in the table,
-   the date that tells two agents of one name apart, and the placeholder that holds the diagram's place. */
-.ag-howto { margin: 0; }
-.ag-by-space tr.ag-group th {
-  padding: 16px 12px 6px; border-bottom: 1px dashed var(--line-strong); font: 500 0.6875rem/1.5 var(--mono);
-  letter-spacing: 0.02em; text-align: left; text-transform: uppercase; white-space: normal; overflow-wrap: anywhere;
-}
-.ag-by-space tbody:first-of-type tr.ag-group th { padding-top: 10px; }
-.ag-twin { white-space: nowrap; }
-.ag-note { fill: var(--muted); font-weight: 400; }
-.ag-pending { display: flex; flex-direction: column; gap: 12px; }
-@media (max-width: 720px) {
-  .table-cards .ag-by-space tr.ag-group { display: block; padding: 8px 0 0; border-bottom: 0; }
-  .table-cards .ag-by-space tr.ag-group th { display: block; padding: 0 0 6px; }
-  .table-cards .ag-by-space tbody { gap: 0; }
-}
-@media (max-width: 720px) { .ag-name-cell { max-width: 100%; } .table-cards .ag-table tr.is-selected { padding-inline: 12px; } }
 
-/* context: Context page tabs, Inspect context form and result, composition rows, Tasks table */
-.ctx-tabs-row { display: flex; align-items: center; gap: 12px; }
-.ctx-tabs-row .lx-disclosure-help { position: relative; }
-.ctx-tabs-row .lx-disclosure-help .lx-disclosure-body {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; width: min(36em, 80vw); margin: 0; padding: 12px 14px;
-  border: 1px solid var(--ink); background: var(--bg);
-}
-.ctx-panel[hidden] { display: none; }
-.ctx-panel { gap: 16px; }
-.ctx-lead { margin: 0; }
-.kn-inspect-form { align-items: end; }
-.kn-question { min-width: 0; }
-.kn-question input { width: 100%; }
-.kn-inspect-groups { grid-template-columns: minmax(0, 1fr); }
-.kn-inspect-group { padding: 12px 0 14px; }
-.kn-inspect-group + .kn-inspect-group { border-left: 0; border-top: 1px dashed var(--line-strong); }
-.kn-hit-text { white-space: normal; }
-.kn-hit-text > * { margin: 0; }
-.kn-inspect-stale { opacity: 0.5; }
-.kn-inspect-for { margin: 0; padding: 6px 10px; border-left: 2px solid var(--line-strong); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kn-inspect-for[data-stale] { border-left-color: var(--ink); color: var(--ink); }
-.kn-inspect-foot .next-link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
-.cx-items li { grid-template-columns: 34px 140px 104px 200px minmax(0, 1fr) 64px; }
-.cx-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cx-sources li > :last-child { grid-column: 3; }
-@media (max-width: 720px) {
-  .ctx-tabs-row .lx-disclosure-help .lx-disclosure-body { left: auto; right: 0; }
-}
+/* The graph: its swatches, list, loading and empty states. */
 .node-swatch {
   display: inline-grid; flex: none; place-items: center; width: 14px; height: 14px; margin-right: 6px;
   color: var(--surface); font: 600 9px/1 ui-monospace, monospace;
@@ -1764,11 +1517,9 @@ a.kn-stat { text-decoration: none; }
 .graph-empty .state-block { pointer-events: auto; }
 .graph-tools button:disabled { opacity: 0.45; cursor: default; }
 
-/* keys: API keys, Spaces and Space access */
+/* keys: Spaces and Space access */
 /* A name the user typed keeps its case inside an upper-case heading. */
 .as-typed { text-transform: none; }
-/* One line under a capability: what it allows. */
-.check-hint { display: block; margin-top: 2px; font-size: 0.75rem; line-height: 1.4; }
 /* The named next steps under a page header. */
 .page-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 20px; }
 /* A Space's name opens its files: it reads as the name, with a line that says it is a link. */
@@ -1780,20 +1531,26 @@ a.kn-stat { text-decoration: none; }
 /* The notice is drawn in the ink colour: its next step takes the page background's colour, as its buttons do. */
 .notice .next-link { margin-left: 4px; color: var(--bg); }
 @media (hover: hover) and (pointer: fine) { .notice .next-link:hover { color: var(--bg); text-decoration: underline; } }
-/* The created date is in the key's detail and tooltip: below 1440px its column gives way to Belongs to and the actions. */
-@media (min-width: 720.02px) and (max-width: 1439.98px) { .key-table .col-created { display: none; } }
 
 /* team: Team, Members, Reviews, Usage and Billing */
 /* Team and Members tables: row actions wrap at tablet widths too, so a long Chinese or English label never clips. */
+/* Members (local edition) has seven columns: it takes the width of the page, not that of a text. */
+.x-main[data-measure="text"] > .page > .members-table { max-width: none; }
+@media (min-width: 721px) { .members-table td:nth-child(5) { min-width: 240px; } }
 @media (min-width: 720.02px) and (max-width: 1100px) {
   .team-table .actions-row, :lang(zh) .team-table .actions-row { display: flex; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 }
 .team-table td.actions .note { margin-top: 6px; text-align: left; }
+.team-table td.actions > [role="status"]:not(:empty) { margin-top: 6px; }
 /* A faded row (an expired invitation, a member without access) mutes its badges too. */
 .row-faded .badge { color: var(--muted); border-color: var(--line-strong); }
 
 /* Usage: plan and reset date as one stat row; the toolbar and its Export button wrap onto their own line. */
 .usage-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 32px; margin: 0; }
+/* One distance from a heading of Usage to what it heads. */
+.panel[aria-labelledby^="usage-"] > h2 { margin-bottom: 16px; }
+.panel.stack[aria-labelledby^="usage-"] > :is(h2, .section-head) { margin-bottom: 0; }
+.usage-retry { margin: 12px 0 24px; }
 .usage-facts > div { display: flex; gap: 8px; align-items: baseline; }
 .usage-facts dt { color: var(--muted); font-size: 0.75rem; }
 .usage-facts dd { margin: 0; }
@@ -1805,69 +1562,36 @@ a.kn-stat { text-decoration: none; }
 /* Billing: the current plan's card is outlined (the current state is never a filled button). */
 .billing-pack.is-current { box-shadow: inset 0 0 0 1px var(--ink); }
 
-/* Reviews: the opened proposal's row is outlined. */
+/* Reviews: the opened proposal's row is outlined; as a card on a phone its text keeps clear of the line. */
+@media (max-width: 720px) { .reviews-table.table-cards tbody tr.is-selected { padding-inline: 12px; } }
 .reviews-table tbody tr.is-selected { box-shadow: inset 0 0 0 1px var(--ink), inset 2px 0 0 var(--ink); }
 #review-detail:focus { outline: none; }
 /* Below 1440px the actions of a key or a Space stack in their cell, so the table fits beside the sidebar without scrolling. */
 @media (min-width: 720.02px) and (max-width: 1439.98px) {
-  .key-table td.actions, .space-table td.actions { white-space: normal; }
-  .key-table .actions-row, .space-table .actions-row { flex-direction: column; align-items: stretch; min-width: 0; }
-  .key-table .actions-row .confirm { flex-direction: column; align-items: stretch; }
+  .space-table td.actions { white-space: normal; }
+  .space-table .actions-row { flex-direction: column; align-items: stretch; min-width: 0; }
 }
+/* The figures of a Space come after its row: their cells have the size of the figures from the start. */
+.space-figure-wait { display: inline-flex; align-items: center; height: 1lh; vertical-align: bottom; }
+.space-table .actions-row + .muted { margin-top: 6px; }
+@media (min-width: 720.02px) { .space-table .num { min-width: 5.5rem; } }
 /* The Default badge stays beside the Space's name. */
 .space-table td.cell-title { min-width: 12rem; }
 @media (max-width: 720px) { .space-table td.cell-title { min-width: 0; } }
 
-/* overview: setup dialog, Quickstart and the processing line. */
+/* overview: setup dialog and the processing line. */
 /* The setup dialog keeps one height and one place between steps (the tallest step is about 600px); a taller step
    scrolls inside its main column. */
 .wizard[open] { min-height: min(600px, calc(100dvh - 32px)); height: min(680px, calc(100dvh - 32px)); margin-top: max(16px, calc((100dvh - 680px) / 2)); margin-bottom: auto; }
 .wizard-main > footer { justify-content: space-between; }
 .wizard-main > header .button-link { min-height: 0; }
-/* The processing summary as one line: only the failed segment in the error tone. */
-.processing-summary { font-variant-numeric: tabular-nums; }
-.processing-summary .is-failed { color: var(--danger); }
-/* Quickstart: the Space the commands use, above step 1; each step's name with its Done mark; commands inside a step. */
-.quickstart-space { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-bottom: 16px; }
-.quickstart-step-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.quickstart-command { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.quickstart-command > p { font-size: 0.875rem; line-height: 1.65; }
+/* The next step of a numbered list, as a link. */
 .step > .next-link { align-self: flex-start; font-size: 0.875rem; white-space: normal; }
-/* The connect panel's button row keeps its room while the sign-in probe answers. */
-.agent-connect-actions { min-height: 32px; }
 
 /* files: the Files page, its table, the processing section, the Trash and the file card. */
 .files-write-note { margin: 0; }
 .files-toolbar { flex-wrap: wrap; }
-.files-table td.col-name { padding-left: calc(12px + min(var(--depth, 0), 6) * 18px); }
 .files-table .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files-table td.col-name { max-width: 0; width: 100%; }
-
-/* The processing section: title, "?" and Refresh in one row; the line and the bar always drawn. */
-.progress-head { display: flex; align-items: center; gap: 8px; border-bottom: 1px dashed var(--line-strong); }
-.progress-head .section-title { flex: none; margin: 0; padding-bottom: 0; border: 0; }
-.progress-head .lx-disclosure-help { position: relative; }
-.progress-head .lx-disclosure-help .lx-disclosure-body {
-  position: absolute; top: calc(100% + 4px); left: 0; z-index: 5; width: min(320px, 80vw); padding: 10px 12px;
-  border: 1px dashed var(--line-strong); background: var(--bg); font-size: 0.8125rem; line-height: 1.5;
-}
-.progress-head .lx-disclosure-help .lx-disclosure-body p { margin: 0; }
-.progress-head .lx-disclosure-help .lx-disclosure-body p + p { margin-top: 4px; }
-.progress-head .button-icon { min-height: 32px; height: 32px; border: 0; }
-.progress-line { min-height: 1.5em; align-items: center; }
-/* One line of text (not a flex row), so the spaces around " · " and after the lead stay. */
-.progress > .progress-line { display: block; }
-.progress-seg { white-space: nowrap; }
-.progress-sep { color: var(--muted); white-space: pre; }
-.progress-seg .progress-swatch { display: inline-block; margin: 0 6px 0 0; vertical-align: 0; }
-.progress-seg-queued .progress-swatch { border: 1px solid var(--line-strong); background: transparent; }
-.progress-seg-parsing .progress-swatch { background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 4px); border: 1px solid var(--ink); }
-.progress-seg-searchable .progress-swatch { background: var(--accent); }
-.progress-seg-ready .progress-swatch { background: var(--ink); }
-.progress-seg-failed .progress-swatch { background: var(--danger); }
-.progress-track { height: 10px; }
-.progress-track:empty { border-top: 1px dashed var(--line); height: 10px; }
-.progress-note { margin: 0; }
 
 /* The Sources drawer: a part this deployment does not have says so in one muted line. */
 .chain-unavailable { margin: 0; }
@@ -1878,27 +1602,14 @@ a.kn-stat { text-decoration: none; }
   .files-table.table-cards tbody { gap: 0; }
   .files-table.table-cards tr { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 10px 0; }
   .files-table.table-cards td[data-label]::before { content: none; }
-  .files-table.table-cards td.col-name { grid-column: 2; grid-row: 1; max-width: none; width: auto; padding-left: calc(min(var(--depth, 0), 2) * 12px); }
   .files-table.table-cards td.cell-badge { grid-column: 3; grid-row: 1; }
 
-  .progress-line { font-size: 0.8125rem; }
   /* The Files filters wrap onto more lines instead of scrolling off the right edge. */
   .files-toolbar .chips { flex-wrap: wrap; width: auto; margin-inline: 0; padding-inline: 0; overflow: visible; }
 }
 
-/* Help pop-ups, section heads, reserved rows and the Danger zone on phones */
-/* A "?" beside a control or a column header: its text opens over the content, not into the row. */
-.help-pop { position: relative; }
-.help-pop .lx-disclosure-body {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; width: min(32em, 80vw); margin: 0; padding: 12px 14px;
-  border: 1px solid var(--ink); background: var(--bg); text-align: left; text-transform: none; letter-spacing: normal; white-space: normal;
-  font: 400 0.8125rem/1.5 var(--font);
-}
-.help-pop-end .lx-disclosure-body { left: auto; right: 0; }
-.help-pop .lx-disclosure-body p { margin: 0; }
-.help-pop .lx-disclosure-body p + p { margin-top: 4px; }
-.th-help { display: inline-flex; align-items: center; gap: 6px; }
-/* A section's header row: its title, a "?" and its one action (Export) at the right end. */
+/* Section heads, reserved rows and the Danger zone on phones */
+/* A section's header row: its title and its one action (Export) at the right end. */
 /* The row is drawn as a section title: the dashed rule runs under the whole row, the h2 keeps the
    "/ LABEL" look of .section-title without its own rule. */
 .section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 7px; border-bottom: 1px dashed var(--line-strong); }
@@ -1906,31 +1617,8 @@ a.kn-stat { text-decoration: none; }
 .section-head > h2.section-title { margin: 0; padding: 0; border: 0; }
 .panel > .section-head { margin-bottom: 4px; }
 .section-head-end { margin-left: auto; }
-/* On wide screens the key table fits its column, so the Access "?" can open over the rows below. */
-@media (min-width: 720.02px) { .key-table.table-wrap { overflow: visible; } }
 /* The Files kind chips are always a row of their own, held while the list is read and when no kind is listed. */
 .files-toolbar > .chips { flex-basis: 100%; min-height: 32px; }
-
-/* keys: fixed columns. The key table's columns have set widths on wide screens, so showing revoked and expired keys
-   (or arming an action) adds rows without moving the columns. The content column is at most 880px wide, so the
-   Created column is kept at zero width at every desktop width (the date is in the key's detail); it is not removed,
-   so the full-width note and detail rows (colSpan 7) do not add a column of their own. Actions stack in one column. */
-@media (min-width: 720.02px) {
-  .key-table table { table-layout: fixed; }
-  .key-table .col-name { width: 19%; }
-  .key-table .col-owner { width: 11%; }
-  .key-table .col-status { width: 14%; }
-  .key-table .col-used { width: 12%; }
-  .key-table .col-actions { width: 12.5rem; }
-  .key-table .col-created {
-    display: table-cell; width: 0; padding-inline: 0; overflow: hidden; visibility: hidden; font-size: 0; line-height: 0; white-space: nowrap;
-  }
-  .key-table td { overflow-wrap: anywhere; }
-  .key-table td.col-used, .key-table td.cell-badge, .key-table td.actions { white-space: normal; }
-  .key-table .cell-title code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-  .key-table .actions-row { flex-direction: column; align-items: stretch; min-width: 0; }
-  .key-table .actions-row .confirm { flex-direction: column; align-items: stretch; }
-}
 
 /* zh: Chinese has no letter case; keep the glossary casing of Key, Agent, Space and token. The mono
    labels, buttons, table headers and section titles uppercase their text, which would draw "API Key" as "API KEY"

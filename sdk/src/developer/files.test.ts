@@ -415,12 +415,52 @@ describe("large files", () => {
       .rejects.toThrow(`${request} timed out after 0.2s.`);
   });
 
+  test("without a timeout, file bytes get the time they take at 0.5 Mbit/s, and at least the default", async () => {
+    stubUpload();
+    const waits = vi.spyOn(globalThis, "setTimeout");
+    // The time limits of the requests to `path`.
+    const limitsOf = async (path: string, bytes: Uint8Array, timeoutMs?: number) => {
+      const limits: unknown[] = [];
+      const send: typeof fetch = (input, init) => {
+        if (String(input).includes(path)) limits.push(waits.mock.lastCall?.[1]);
+        return fetch(input, init);
+      };
+      const client = new Mirabase({ apiKey: "mb_live_test", baseUrl: server.url, space: "spc_default", fetch: send, timeoutMs });
+      await client.files.write("/big.bin", bytes);
+      return new Set(limits);
+    };
+    server.route("PUT", FILES, { json: wrote });
+    try {
+      expect(await limitsOf("/store/1", content)).toEqual(new Set([Math.ceil(PART_SIZE / 62.5)]));
+      expect(await limitsOf("/complete", content)).toEqual(new Set([60_000]));
+      expect(await limitsOf("/files", new Uint8Array(16 * 1024 * 1024))).toEqual(new Set([268_436]));
+      expect(await limitsOf("/files", new Uint8Array(5))).toEqual(new Set([60_000]));
+      expect(await limitsOf("/store/1", content, 90_000)).toEqual(new Set([90_000]));
+      expect(await limitsOf("/files", new Uint8Array(16 * 1024 * 1024), 90_000)).toEqual(new Set([90_000]));
+    } finally {
+      waits.mockRestore();
+    }
+  });
+
   test("an expired URL is signed again", async () => {
     server.queue("PUT", "/store/1", { status: 403, text: "expired" });
     stubUpload();
     await mb.files.write("/big.bin", content);
     expect(server.to("PUT", "/store/1")).toHaveLength(2);
     expect(server.to("POST", "/v2/uploads/upl_1/parts")).toHaveLength(2);
+  });
+
+  test("a part that had arrived when its URL expired is completed with the ETag the service has", async () => {
+    server.queue("PUT", "/store/2", { status: 403, text: "expired" });
+    stubUpload();
+    const parts = "/v2/uploads/upl_1/parts";
+    const offered = [1, 2, 3].map((part_number) => ({ part_number, url: `${server.url}/store/${part_number}?sig=abc` }));
+    server.queue("POST", parts, { json: { data: offered, received: [], expires_at: "x", required_headers: {} } });
+    server.queue("POST", parts, { json: { data: [], received: [{ part_number: 2, etag: "stored-2" }], expires_at: "x", required_headers: {} } });
+    await expect(mb.files.write("/big.bin", content)).resolves.toEqual(wrote);
+    expect(server.to("PUT", "/store/2")).toHaveLength(1);
+    const completed = JSON.parse(String(server.to("POST", "/v2/uploads/upl_1/complete")[0]?.body));
+    expect(completed.parts[1]).toEqual({ part_number: 2, etag: "stored-2" });
   });
 
   test("a failure abandons the session and reports the cause", async () => {
@@ -478,9 +518,44 @@ describe("changes.watch", () => {
     await expect(take(stream, 3)).resolves.toEqual([1, 2, 3]);
     const requests = server.to("GET", CHANGES);
     expect(requests[0]?.query.get("cursor")).toBeNull();
-    expect(requests[0]?.query.get("wait")).toBe("30");
+    expect(requests.map((request) => request.query.get("wait"))).toEqual(["0", "30", "30"]);
     expect(requests[1]?.query.get("cursor")).toBe("c1");
     expect(requests[2]?.query.get("cursor")).toBe("c2");
+    await stream.return?.();
+  });
+
+  test("a change made while the first long poll is lost is still delivered, and no older one is", async () => {
+    // The feed as the service serves it: without a cursor a read starts at the newest change, so what came before is
+    // never returned. Each long poll sees one new change; the reply to the first is lost.
+    let newest = 5;
+    let polls = 0;
+    server.route("GET", CHANGES, (request) => {
+      const cursor = request.query.get("cursor");
+      const after = cursor === null ? newest : Number(cursor.slice(1));
+      if (request.query.get("wait") !== "0") {
+        polls += 1;
+        newest += 1;
+        if (polls === 1) return { drop: true };
+      }
+      return page(`c${newest}`, ...Array.from({ length: newest - after }, (_, index) => after + index + 1));
+    });
+    const stream = mb.changes.watch();
+    await expect(take(stream, 2)).resolves.toEqual([6, 7]);
+    const requests = server.to("GET", CHANGES).map((request) => [request.query.get("cursor"), request.query.get("wait")]);
+    expect(requests).toEqual([[null, "0"], ["c5", "30"], ["c5", "30"]]);
+    await stream.return?.();
+  });
+
+  test("the first read is retried as the long polls are, and what it holds is delivered", async () => {
+    server
+      .queue("GET", CHANGES, { drop: true })
+      .queue("GET", CHANGES, apiError(503, "unavailable"))
+      .queue("GET", CHANGES, page("c1", 1))
+      .queue("GET", CHANGES, page("c2", 2));
+    const stream = mb.changes.watch({ waitSeconds: 20 });
+    await expect(take(stream, 2)).resolves.toEqual([1, 2]);
+    const requests = server.to("GET", CHANGES).map((request) => [request.query.get("cursor"), request.query.get("wait")]);
+    expect(requests).toEqual([[null, "0"], [null, "0"], [null, "0"], ["c1", "20"]]);
     await stream.return?.();
   });
 
@@ -537,6 +612,7 @@ describe("changes.watch", () => {
     expect(stream.cursor).toBe("c7");
     await take(stream, 2);
     expect(server.to("GET", CHANGES)[0]?.query.get("cursor")).toBe("c7");
+    expect(server.to("GET", CHANGES)[0]?.query.get("wait")).toBe("30");
     expect(stream.cursor).toBe("c8");
     await stream.return?.();
   });

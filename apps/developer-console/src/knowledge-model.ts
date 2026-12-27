@@ -44,12 +44,12 @@ export function topicLegendKey(topics: readonly Pick<KnowledgeTopic, "facts">[])
 }
 
 /**
- * The keyword of a neutral topic name (`Topic · interviews` → `interviews`; a bare `Topic` → `""`), or `undefined` for
+ * The keyword of a neutral topic name (`Topic \u00b7 interviews` → `interviews`; a bare `Topic` → `""`), or `undefined` for
  * any other name. The engine builds neutral names in English; the page shows them as "Untitled topic: {keyword}".
  */
 export function neutralKeyword(topic: Pick<KnowledgeTopic, "label" | "label_source">): string | undefined {
   if (topic.label_source !== "neutral") return undefined
-  const match = /^Topic(?:\s*·\s*(.*))?$/u.exec(topic.label.trim())
+  const match = /^Topic(?:\s*\u00b7\s*(.*))?$/u.exec(topic.label.trim())
   return match === null ? topic.label : (match[1] ?? "").trim()
 }
 
@@ -143,11 +143,6 @@ export function selectionLabel(selectedBy: string, look: (key: string, fallback:
   const { reason, n } = selectionOf(selectedBy)
   const label = look(`kn.by.${reason}`, "") || look("kn.by.other", "Other")
   return label.replaceAll("{n}", n === undefined ? "" : String(n)).replace(/\s{2,}/gu, " ").trim()
-}
-
-/** Where an Inspect item came from: its path, its web address, or its title. */
-export function originOf(item: Pick<ContextItem, "path" | "url" | "title">): string {
-  return item.path ?? item.url ?? item.title
 }
 
 // ---- the map ----

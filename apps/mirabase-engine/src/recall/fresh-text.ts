@@ -21,7 +21,10 @@ export type FreshTextHit = {
   readonly spaceId: string
   readonly sourceType: string
   readonly title: string
+  /** A search snippet: about 60 characters on each side of the first query word found. */
   readonly text: string
+  /** The whole text of this version, for a context pack. Internal: search responses carry `text` only. */
+  readonly fullText?: string
   readonly score: number
   readonly ftsMatch: boolean
   readonly ftsStrong: boolean
@@ -42,8 +45,7 @@ export const FRESH_TAIL_MAX = 3
  * Fresh tail: content written seconds ago has no chunks or vectors yet, so only this lexical branch can see it, and its
  * coverage gate (most query terms present) drops a new statement that answers the question in other words ("工位搬到五楼" for
  * "我现在的工位在哪"). The newest content is exactly what a "current state" question needs, so up to `FRESH_TAIL_MAX` hits that
- * matched at least one term are admitted too, flagged `tail`. They still go in whole or not at all, under the knowledge
- * budget. A version whose indexing gave up is not new, however long it stays in the buffer: it has to cover the query.
+ * matched at least one term are admitted too, flagged `tail`. They still count against the knowledge budget. A version whose indexing gave up is not new, however long it stays in the buffer: it has to cover the query.
  */
 export function withFreshTail(hits: readonly FreshTextHit[]): readonly FreshTextHit[] {
   let admitted = 0
@@ -64,9 +66,9 @@ export const FAILED_LEAD_MAX = 3
 
 /**
  * Splits fresh hits, in order, into those that go ahead of the indexed content and those that follow it. Text still
- * being processed always leads: it leaves the buffer within seconds. A version whose indexing gave up stays until
- * somebody reprocesses it, and an outage can leave thousands; a few lead, because a semantic search fills the result
- * with indexed content and would hide them all, and the others must not push that content out.
+ * being processed always leads: it leaves the buffer within seconds. A version whose indexing gave up stays until a
+ * retry or a reprocess indexes it, and an outage can leave thousands; a few lead, because a semantic search fills the
+ * result with indexed content and would hide them all, and the others must not push that content out.
  */
 export function splitFreshLead<T>(hits: readonly T[], failed: (hit: T) => boolean, max = FAILED_LEAD_MAX): { readonly lead: readonly T[]; readonly rest: readonly T[] } {
   const lead: T[] = []
@@ -154,6 +156,7 @@ export async function freshTextBranch(
     sourceType: row.source_type,
     title: row.title ?? "",
     text: makeSnippet(row.text, query),
+    fullText: row.text,
     score: row.score,
     ftsMatch: row.lexical_coverage,
     ftsStrong: isStrongLexicalMatch({ phrase: lexical.phrased, terms: lexical.terms, matched: row.matched_terms }),

@@ -6,6 +6,7 @@ import type { Engine } from "../../engine.js"
 import { readTenantQueueState } from "../../jobs/queue-estimate.js"
 import { EngineError } from "../../engine-error.js"
 import { isMemoryFile, isRecentFile, parsePath, type ParsedPath } from "../../paths/normalize.js"
+import { isPublishedPath } from "../../paths/published-files.js"
 import { resolvePath } from "../../paths/resolve.js"
 import { pathNotFound } from "../../paths/store.js"
 import { recordAccessEvent } from "../../access/access-events.js"
@@ -494,6 +495,8 @@ async function readFile(context: Context<CloudHonoEnv>, engine: Engine, authServ
   requireCapability(auth, "knowledge:read")
   const spaceId = developerSpaceId(context)
   const raw = context.req.queries()
+  // For a public knowledge repository the generated files below do not exist, like everything else that is not published.
+  if (auth.published_files_only === true && isVirtualFileQuery(raw, (path) => !isPublishedPath(path))) throw pathNotFound("path")
   // MEMORY.md is a virtual view of account memory and is not on a branch: with `branch`, the query validation in
   // `memoryFileResponse` returns 422.
   if (isVirtualFileQuery(raw, isMemoryFile)) return memoryFileResponse(context, engine, auth, spaceId)

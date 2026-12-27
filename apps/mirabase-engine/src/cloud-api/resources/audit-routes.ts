@@ -5,12 +5,15 @@ import { EngineError } from "../../engine-error.js"
 import { CREATED_AT_TEXT, decodeUsageCursor, encodeUsageCursor } from "../../lifecycle/llm-usage-events.js"
 import { auditGovernanceAttempt, recordAccessEvent } from "../../access/access-events.js"
 import { TENANT_ADMIN_ROLE } from "../api-key-service.js"
-import type { AuthContext, AuthServices } from "../../access/auth/index.js"
+import { managementKeyOf, type AuthContext, type AuthServices } from "../../access/auth/index.js"
+import { readCallerReadRoot } from "../../paths/read-root.js"
 import { parseCloudResourceId } from "../../requests/cloud-resource-input.js"
 import { unknownQueryParameter } from "../../requests/unknown-query.js"
 import { assertNotSpaceBoundKey } from "../delegation-bounds.js"
 import { resolveDefaultSpace } from "../developer-default-space.js"
 import { authenticateCloudRequest, type CloudHonoEnv } from "../http.js"
+import { readSpace } from "../space-statements.js"
+import { isOwnerInPerson } from "./developer-space-routes.js"
 import { scopeEngine } from "../../access/tenant-scope.js"
 
 const DEFAULT_LIMIT = 20
@@ -39,6 +42,7 @@ type AuditRow = {
   readonly client: string | null
   readonly client_name: string | null
   readonly client_version: string | null
+  readonly detail: Readonly<Record<string, unknown>> | null
   readonly created_text: string
 }
 
@@ -108,8 +112,46 @@ function auditEvent(row: AuditRow) {
     ...(row.client === null ? {} : { client: row.client }),
     ...(row.client_name === null ? {} : { client_name: row.client_name }),
     ...(row.client_version === null ? {} : { client_version: row.client_version }),
+    // Before and after of the change (recorded since migration `management-keys`).
+    ...(row.detail === null ? {} : { detail: row.detail }),
     created_at: row.created_text,
   }
+}
+
+type FolderFacts = { readonly read_root?: unknown; readonly write_root?: unknown }
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value)
+
+function namesFolder(value: unknown): boolean {
+  return isRecord(value) && (typeof (value as FolderFacts).read_root === "string" || typeof (value as FolderFacts).write_root === "string")
+}
+
+function withoutFolders(value: unknown): unknown {
+  if (!isRecord(value)) return value
+  return Object.fromEntries(Object.entries(value).filter(([key, item]) => !((key === "read_root" || key === "write_root") && typeof item === "string")))
+}
+
+/**
+ * The log covers the whole account, and the folder a member is limited to is a name from inside a Space. A reader gets
+ * it only where they can also list the members with their folders: the Spaces a management key or the Owner in person
+ * administers, and those the caller sees without a read root of their own. Elsewhere, such as in a colleague's personal
+ * Space, the event stays and the folder is left out.
+ */
+async function hideForeignFolders(engine: Engine, auth: AuthContext, rows: readonly AuditRow[]): Promise<readonly AuditRow[]> {
+  const naming = rows.filter((row) => row.detail !== null && (namesFolder(row.detail["before"]) || namesFolder(row.detail["after"])))
+  if (naming.length === 0) return rows
+  const spaceIds = [...new Set(naming.flatMap((row) => row.space_id ?? []))]
+  const listable = await engine.db.transaction(async (tx) => {
+    const administers = managementKeyOf(auth) !== undefined || await isOwnerInPerson(tx, engine, auth)
+    const found = new Set<string>()
+    for (const spaceId of spaceIds) {
+      if (administers && await readSpace({ db: tx }, auth, spaceId, "administered") !== undefined) found.add(spaceId)
+      else if (await readSpace({ db: tx }, auth, spaceId) !== undefined && await readCallerReadRoot(tx, auth, spaceId) === undefined) found.add(spaceId)
+    }
+    return found
+  })
+  return rows.map((row) => row.detail === null || !naming.includes(row) || (row.space_id !== null && listable.has(row.space_id)) ? row
+    : { ...row, detail: Object.fromEntries(Object.entries(row.detail).map(([key, value]) => [key, withoutFolders(value)])) })
 }
 
 async function readAuditPage(engine: Engine, auth: AuthContext, query: AuditQuery) {
@@ -128,7 +170,7 @@ async function readAuditPage(engine: Engine, auth: AuthContext, query: AuditQuer
   // The alias is not `created_at`: ORDER BY prefers output columns, which would sort text and skip the index.
   const rows = (await engine.db.query<AuditRow>(
     `SELECT id, action, outcome, principal_id, key_id, space_id, resource_kind, resource_id, version_id,
-            request_id, client, client_name, client_version, ${CREATED_AT_TEXT} AS created_text
+            request_id, client, client_name, client_version, detail, ${CREATED_AT_TEXT} AS created_text
        FROM access_events
       WHERE ${clauses.join(" AND ")}
       ORDER BY created_at DESC, id DESC
@@ -138,7 +180,7 @@ async function readAuditPage(engine: Engine, auth: AuthContext, query: AuditQuer
   const page = rows.slice(0, query.limit)
   const last = page.at(-1)
   return {
-    data: page.map(auditEvent),
+    data: (await hideForeignFolders(engine, auth, page)).map(auditEvent),
     ...(rows.length > query.limit && last !== undefined
       ? { next_cursor: encodeUsageCursor(last.created_text, last.id) }
       : {}),

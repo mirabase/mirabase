@@ -10,7 +10,7 @@ and extracted memories name the source they came from.
 This package connects Mirabase to [CrewAI](https://docs.crewai.com) (1.15): tools, knowledge searched in Mirabase, and
 CrewAI's unified `Memory` on Mirabase.
 
-Status: `0.11.8`, released with the SDKs under the same version. Tested with `crewai` 1.15.54 on Python 3.13;
+Status: `0.12.0`, released with the SDKs under the same version. Tested with `crewai` 1.15.54 on Python 3.13;
 CrewAI needs Python < 3.14. Apache-2.0.
 
 ## Install
@@ -27,7 +27,7 @@ To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Get an API key
 
-- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key on the API keys page and run
+- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key in Agents and run
   `export MIRABASE_API_KEY=mb_live_...`. The free plan needs no card.
 - **Your own engine** (open source, Apache-2.0): [run Mirabase yourself](https://mirabase.io/developers/self-hosting),
   then set `MIRABASE_API_KEY` to a key it issued and `MIRABASE_API_URL` to its address, for example

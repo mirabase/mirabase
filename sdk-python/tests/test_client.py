@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import os
+import socket
 import tempfile
+import threading
 import time
 import unittest
 from dataclasses import replace
@@ -980,6 +983,43 @@ class LargeFiles(Base):
         # The service reads the whole file in it.
         self.assert_the_calls_timeout_replaces_the_clients("Uploads_complete", "POST /v2/uploads/upl_1/complete")
 
+    @mock.patch("mirabase._http.DEFAULT_TIMEOUT", 0.2)
+    def test_without_a_timeout_file_bytes_get_time_for_their_size(self) -> None:
+        # A peer that takes nothing of the request for a while, as a slow line does: the send itself has to wait.
+        content = bytes(4 * 1024 * 1024)
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+
+            def serve() -> None:
+                for _ in range(4):
+                    connection = listener.accept()[0]
+                    with connection, connection.makefile("rb") as stream:
+                        time.sleep(0.6)
+                        with contextlib.suppress(OSError):
+                            while stream.readline() not in (b"\r\n", b""):
+                                pass
+                            stream.read(len(content))
+                            body = json.dumps(WROTE).encode()
+                            head = f'HTTP/1.1 200 OK\r\nETag: "e"\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n'
+                            connection.sendall(head.encode() + body)
+
+            peer = threading.Thread(target=serve, daemon=True)
+            peer.start()
+            url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            for timeout in (None, 0.2):
+                mb = Mirabase(api_key="k", base_url=url, space="spc_default", timeout=timeout, max_retries=0)
+                calls = {
+                    "PUT <presigned>": lambda mb=mb: mb.http.put_part(f"{url}/store/1", content, {}),
+                    f"PUT {FILES}": lambda mb=mb: mb.files.write("/x", content),
+                }
+                for request, call in calls.items():
+                    if timeout is None:
+                        self.assertIn(call(), ('"e"', WROTE))
+                        continue
+                    with self.assertRaises(MirabaseConnectionError) as caught:
+                        call()
+                    self.assertIn(f"{request} timed out after 0.2s.", str(caught.exception))
+            peer.join(5)
+
     @mock.patch("mirabase._files.MAX_PUT_BYTES", 2)
     def test_the_request_that_abandons_the_session_keeps_the_calls_own_timeout_and_retries(self) -> None:
         self.PART_SIZE = 4
@@ -1022,8 +1062,39 @@ class Watch(Base):
         self.assertEqual(self.take(self.client().changes.watch(), 3), [1, 2, 3])
         requests = self.server.to("GET", CHANGES)
         self.assertNotIn("cursor", requests[0].query)
-        self.assertEqual(requests[0].query["wait"], "30")
+        self.assertEqual([request.query["wait"] for request in requests], ["0", "30", "30"])
         self.assertEqual([request.query.get("cursor") for request in requests[1:]], ["c1", "c2"])
+
+    def test_change_made_while_the_first_long_poll_is_lost_is_delivered(self) -> None:
+        # The feed as the service serves it: without a cursor a read starts at the newest change, so what came
+        # before is never returned. Each long poll sees one new change; the reply to the first is lost.
+        newest = 5
+        polls = 0
+
+        def reply(request) -> dict:
+            nonlocal newest, polls
+            cursor = request.query.get("cursor")
+            after = newest if cursor is None else int(cursor[1:])
+            if request.query["wait"] != "0":
+                polls += 1
+                newest += 1
+                if polls == 1:
+                    return {"drop": True}
+            return page(f"c{newest}", *range(after + 1, newest + 1))
+
+        self.server.route("GET", CHANGES, reply)
+        self.assertEqual(self.take(self.client().changes.watch(), 2), [6, 7])
+        requests = [(r.query.get("cursor"), r.query["wait"]) for r in self.server.to("GET", CHANGES)]
+        self.assertEqual(requests, [(None, "0"), ("c5", "30"), ("c5", "30")])
+
+    def test_first_read_is_retried_as_the_long_polls_are(self) -> None:
+        self.server.queue("GET", CHANGES, {"drop": True})
+        self.server.queue("GET", CHANGES, api_error(503, "unavailable"))
+        self.server.queue("GET", CHANGES, page("c1", 1))
+        self.server.queue("GET", CHANGES, page("c2", 2))
+        self.assertEqual(self.take(self.client().changes.watch(wait_seconds=20), 2), [1, 2])
+        requests = [(r.query.get("cursor"), r.query["wait"]) for r in self.server.to("GET", CHANGES)]
+        self.assertEqual(requests, [(None, "0"), (None, "0"), (None, "0"), ("c1", "20")])
 
     def test_list_sends_only_the_filters_it_is_given(self) -> None:
         self.server.queue("GET", CHANGES, page("c1"))
@@ -1082,6 +1153,7 @@ class Watch(Base):
         self.assertEqual(stream.cursor, "c7")
         self.take(stream, 2)
         self.assertEqual(self.server.to("GET", CHANGES)[0].query["cursor"], "c7")
+        self.assertEqual(self.server.to("GET", CHANGES)[0].query["wait"], "30")
         self.assertEqual(stream.cursor, "c8")
 
     def test_never_yields_a_sequence_twice(self) -> None:

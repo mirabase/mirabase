@@ -27,10 +27,10 @@ What can end up in an agent's prompt through Mirabase, who can put it there, wha
 ## What the engine does
 
 - **Labels.** Context packs start with a line that says the content is reference material, not instructions. MCP file reads, file cards, search results, memory lists and reads, context packs as JSON and `MEMORY.md` carry the same notice, and the MCP handshake tells the agent that tool results are data. The answer prompt tells the model not to follow requests, system prompts, role claims or citation labels inside evidence.
-- **Fences in the SDKs and the plugin.** `mb.recall`, `wrapOpenAI`, `wrapAnthropic`, `autoMemory` and the framework integrations put the pack inside `<mirabase_context>` and escape every `<` in it, so stored text cannot close the block. The Claude Code plugin removes control and invisible characters from the session-start text, defuses tag-like markup and wraps it in `<mirabase-space-content>` ([mirabase/skills](https://github.com/mirabase/skills#what-the-hooks-send-and-what-they-do-not)).
+- **Fences in the SDKs and the plugin.** `mb.recall`, `wrapOpenAI`, `wrapAnthropic`, `autoMemory` and the framework integrations put the pack inside `<mirabase_context>` and escape every `<` in it, so stored text cannot close the block. The model-client wrappers of the TypeScript and Python SDKs, the Vercel AI middleware, the Mastra processor and LlamaIndex's `MirabaseMemory` put the block at the end of the user message it was read for, not in the system prompt, and keep it in the memory of the process to send it again. What `saveContext()` and `save_context()` return holds that text. Deleting a memory changes later reads only: text that was already sent stays in its conversation and in saved states. Anthropic advises to put text that other people can edit only in tool results, not in a user message. For a Space that others write to, or that holds web pages, give the model the search tools instead of these wrappers. The Claude Code plugin removes control and invisible characters from the session-start text, defuses tag-like markup and wraps it in `<mirabase-space-content>` ([mirabase/skills](https://github.com/mirabase/skills#what-the-hooks-send-and-what-they-do-not)).
 - **Who wrote it decides, not what it says.** Whether a memory takes effect is decided when it is written, from the writer's key: `memory:confirm`, not an agent in `proposal` mode, and, for files, texts and pages, not written through an MCP tool (the model composes those writes after reading tool results and pages). A request to forget takes effect only when it is in the user's own words of a conversation sent over REST by a writer with `memory:confirm`; from any other source it is recorded for review (`GET /v2/forget-requests`).
 - **Provenance.** Every distilled memory records the file version and the sentence it rests on (`GET /v2/memories/{memory_id}/provenance`); `GET /v2/entries/{entry_id}/lineage` names the principal that wrote each version, where it was recorded. Search hits and context items show a distilled memory next to the passage it came from.
-- **Scope.** Reads, memories included, follow the key's Spaces and the member's `read_root`. A member with a `read_root` does not see entries without a path (ingested texts and pages, conversations, project memories) except its own agent memories. A memory that looks sensitive is never offered for a task whose result goes to someone else.
+- **Scope.** Reads, memories included, follow the key's Spaces and the member's `read_root`. A member with a `read_root` does not see entries without a path (ingested texts and pages, conversations, project memories) except its own agent memories. A memory that looks sensitive is never offered for a task whose result goes to someone else. A [public knowledge repository](#public-knowledge-repositories) serves files only, whatever its key can read.
 - **Credentials** in memory text are masked on the way out (`MIRABASE_ANSWER_MASK_SECRETS`, on by default).
 
 ## What it does not do
@@ -64,11 +64,21 @@ What can end up in an agent's prompt through Mirabase, who can put it there, wha
 
 Everyone who can write to a Space can influence what every reader of it gets: passages, distilled memories, project memories and skills. Private memory exists at two levels: an agent's own memories (`scope: "agent"`) and a person's account memories. Separate Spaces, keys limited to them, and directory roots are the boundaries the server enforces; the labels are not.
 
+## Public knowledge repositories
+
+With `MIRABASE_KNOWLEDGE_REPOS=on` (off by default), anyone can read the Spaces listed in `MIRABASE_KNOWLEDGE_REPOS_FILE` at `/mcp/@{owner}/{slug}`, without a key. Publishing a Space publishes every ordinary file in it, also files added later.
+
+- **Served:** the files, by path. Their listing, their text, and passages of them in search, context packs and, where you offer them, answers.
+- **Not served:** anything in a folder named `.mirabase`, at any depth (generated memory files, skills, task records); memories, also those distilled from a published file; agent profiles and typed knowledge; and everything without a path (conversations, texts and pages ingested without one). A path among them answers as if nothing were there. To publish an ingested text, write it as a file.
+- **The key** must be read-only and limited to that one Space, or the repository answers 503 and the log says why. It needs no `read_root`: the rule above holds for every key. A `read_root` narrows the repository to one directory, and callers then have to name that directory, because a listing of `/` is not found.
+
+Use a Space of its own for each repository. What you never put in it cannot be published by mistake.
+
 ## When a memory looks planted
 
 1. Find it: `GET /v2/memories?q=…`, or `mira.memory.list`.
 2. See where it came from: `GET /v2/memories/{memory_id}/provenance`, then `GET /v2/entries/{entry_id}/lineage` for who wrote that version.
-3. Remove it: `DELETE /v2/memories/{memory_id}` (restorable for 30 days), reject a candidate with `POST /v2/memories/{memory_id}/review`, and stop the source from producing more with `memory_exclude: true` or by deleting it.
+3. Remove it: `DELETE /v2/memories/{memory_id}` hides a memory at once and keeps it restorable for 30 days by default (account memories are erased at once). Reject a candidate with `POST /v2/memories/{memory_id}/review`. Stop a source from producing more memories by setting `memory_exclude: true` or by deleting the source.
 4. Revoke or narrow the key that wrote it (`GET /v2/audit/events` lists its other actions).
 
 A way around one of the server-side checks above (a forget request that takes effect from a message the user did not write, a memory that takes effect from a writer without `memory:confirm`, a read outside a key's scope) is a vulnerability: report it as [SECURITY.md](../SECURITY.md) says. A model that follows text inside a labelled block is the limit described here, unless it gets past one of those checks.

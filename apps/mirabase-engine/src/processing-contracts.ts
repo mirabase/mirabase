@@ -39,6 +39,7 @@ export {
   dependencyOutageRetryDelaySeconds,
   isTransientDependencyFailure,
 } from "./processing-contracts/dependency-unavailable.js"
+export { isTransientDatabaseFailure } from "./processing-contracts/database-unavailable.js"
 
 import { ProcessingArtifactIdSchema, ProcessingIdSchema } from "./processing-contracts/ids.js"
 import { ProcessorMetadataSchema } from "./processing-contracts/metadata.js"

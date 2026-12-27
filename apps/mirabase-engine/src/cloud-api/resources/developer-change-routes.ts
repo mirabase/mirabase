@@ -173,9 +173,16 @@ async function branchChanges(engine: Engine, auth: AuthContext, input: {
 }) {
   const { scope, spaceId, branchId, query, signal } = input
   const branch = await requireBranch(engine.db, scope, branchId)
-  const after = query.cursor === undefined ? await latestBranchPosition(engine.db, scope, branch) : parseBranchChangeCursor(scope, branchId, query.cursor)
+  let after = query.cursor === undefined ? await latestBranchPosition(engine.db, scope, branch) : parseBranchChangeCursor(scope, branchId, query.cursor)
   const page = await waitForChanges({
-    read: async () => readBranchFeed(engine.db, scope, await requireBranch(engine.db, scope, branchId), { after, limit: query.limit }),
+    // As on main: a waiting request passes over events that return nothing instead of waiting behind them.
+    read: async () => {
+      for (let pages = 1; ; pages += 1) {
+        const read = await readBranchFeed(engine.db, scope, await requireBranch(engine.db, scope, branchId), { after, limit: query.limit })
+        after = parseBranchChangeCursor(scope, branchId, read.cursor)
+        if (query.waitSeconds <= 0 || read.data.length > 0 || !read.has_more || pages >= MAX_FILTERED_PAGES) return read
+      }
+    },
     reauthorize: async () => {
       await recheckApiKey(engine.db, auth)
       await requireVisibleSpace(engine, auth, spaceId)
@@ -192,8 +199,13 @@ async function branchChanges(engine: Engine, auth: AuthContext, input: {
   return page
 }
 
-/** Maximum events an activity summary looks back over and maximum files listed per actor, so the read is bounded. */
+/** Maximum content changes an activity summary looks back over and maximum files listed per actor, so the read is bounded. */
 const ACTIVITY_MAX_EVENTS = 1000
+/**
+ * Maximum events it reads to find them, processing and memory events included. A written file leaves two or three of
+ * those, so this is several times the number of changes.
+ */
+const ACTIVITY_MAX_SCAN = 10_000
 const ACTIVITY_FILES_PER_ACTOR = 50
 const ACTIVITY_DEFAULT_DAYS = 7
 const ACTIVITY_MAX_DAYS = 30
@@ -324,9 +336,9 @@ export function registerDeveloperChangeRoutes(app: Hono<CloudHonoEnv>, engine: E
     await requireVisibleSpace(engine, auth, spaceId)
     const scope = { tenantId: auth.tenant_id, spaceId }
     const since = new Date(Date.now() - days * 86_400_000).toISOString()
-    const start = await recentChangeStart(engine.db, scope, ACTIVITY_MAX_EVENTS)
+    const start = await recentChangeStart(engine.db, scope, ACTIVITY_MAX_EVENTS, ACTIVITY_MAX_SCAN)
     const { page, rooted } = await readScopedChanges(engine.db, scope, {
-      after: start.after, limit: ACTIVITY_MAX_EVENTS, principalId: auth.principal_id, ...(filter === undefined ? {} : { filter }),
+      after: start.after, limit: ACTIVITY_MAX_SCAN, principalId: auth.principal_id, ...(filter === undefined ? {} : { filter }),
     })
     const recent = page.data.filter((event) => event.created_at >= since)
     // The request log has no session, so conflicts are not counted per session. A caller with a read root does not see
@@ -344,7 +356,9 @@ export function registerDeveloperChangeRoutes(app: Hono<CloudHonoEnv>, engine: E
     return context.json({
       since,
       // The look-back hit its cap and the event at the cap is still inside the window: earlier changes are not counted.
-      truncated: start.capped && page.data.length > 0 && (page.data[0]?.created_at ?? "") >= since,
+      // The same when it hit the cap without meeting any change, which a caller with a read root or a filter is not
+      // told: to them it would say that something they do not see happened.
+      truncated: start.capped && (page.data[0] === undefined ? !rooted && filter === undefined : page.data[0].created_at >= since),
       ...(conflicts === undefined ? {} : { conflicts: conflicts.reduce((sum, row) => sum + row.conflicts, 0) }),
       data: summarizeActivity(recent, { names, conflicts }),
     })

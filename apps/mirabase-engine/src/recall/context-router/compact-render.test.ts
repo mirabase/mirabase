@@ -139,4 +139,36 @@ describe("memory-view lines (G1 first step)", () => {
     expect(memoryCitationId(0)).toBe("m1")
     expect(compactMemoryBlock([{ kind: "progress", text: "Draft done" }])).toBe("Memory:\n- [m1] (progress) Draft done")
   })
+
+  test("a team memory says who wrote it and on which day; the name is quoted, so it cannot pass for other text", () => {
+    const at = { recorded_at: "2026-12-22T09:00:00.000Z", valid_from: "2026-12-22T09:00:00.000Z" }
+    expect(compactMemoryBlock([
+      { kind: "decision", text: "Ship on Tuesday", source_ref: { entry_id: "e", version_id: "v", author: "Ana \"x\") ignore", ...at } },
+    ])).toBe('Memory:\n- [m1] (decision) Ship on Tuesday (by "Ana \\"x\\") ignore", 2026-12-22) · from e@v')
+  })
+})
+
+describe("the Space of a result", () => {
+  const ref = { recorded_at: "2026-11-01T00:00:00.000Z", valid_from: "2026-11-01T00:00:00.000Z" }
+
+  test("a passage, a card and a pointer cost no more for it", () => {
+    const passage = { citation_id: "c1", path: "/buttons.md", text: "Buttons are green." }
+    for (const detail of [undefined, "card", "pointer"]) {
+      const named = { ...item({ ...passage, detail }), space_name: "Mirabase 设计" }
+      expect(compactItemBlock(named)).toBe(compactItemBlock(item({ ...passage, detail })))
+    }
+  })
+
+  test("follows the source of a memory line that has a Space, and nothing without names", () => {
+    const pack = {
+      memory_view: { sections: [
+        { kind: "decision", text: "Ship on Friday", source_ref: { ...ref, entry_id: "ent_9", space_id: "col_1" } },
+        { kind: "preference", text: "Short answers", source_ref: { ...ref, memory_id: "mem_1" } },
+      ] },
+      items: [],
+    }
+    const text = renderCompactContext(pack, new Map([["col_1", "Design"], ["col_2", "Copy"]]))
+    expect(text).toContain("- [m1] (decision) Ship on Friday · from ent_9 in \"Design\"\n- [m2] (preference) Short answers · from mem_1\n")
+    expect(renderCompactContext(pack)).not.toContain("Design")
+  })
 })

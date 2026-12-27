@@ -94,7 +94,26 @@ test("keys: within seven days, soonest first; revoked, later and unlimited keys 
   assert.equal(daysLeft(undefined, NOW), undefined)
 })
 
-test("agents: failures of today per credential, the main cause, most first", () => {
+test("agents: one agent whose requests failed with two keys is one row, and its link names no single key", () => {
+  const requests = [request("k1", 429), request("k1", 429), request("k2", 401), request("k3", 500)]
+  const rows = needRows(input({ requests, agentName: (row) => (row.key_id === "k3" ? "Cursor" : "Claude Code") }))
+  assert.deepEqual(rows.map((row) => (row.type === "agent" ? `${row.agent}:${String(row.n.n)}:${row.cause}:${String(row.oneKey)}` : row.type)), ["Claude Code:3:rate:false", "Cursor:1:server:true"])
+})
+
+test("keys: the days left are calendar days, also when the clocks change on the way", () => {
+  const zone = process.env["TZ"]
+  process.env["TZ"] = "America/New_York"
+  try {
+    // 14 March 2027 has 23 hours in New York, 7 November 2027 has 25.
+    assert.equal(daysLeft("2027-03-15T16:00:00Z", new Date("2027-03-12T17:00:00Z")), 3)
+    assert.equal(daysLeft("2027-11-08T17:00:00Z", new Date("2027-11-05T16:00:00Z")), 3)
+  } finally {
+    if (zone === undefined) delete process.env["TZ"]
+    else process.env["TZ"] = zone
+  }
+})
+
+test("agents: failures of today per agent, the main cause, most first", () => {
   const rows = needRows(input({
     requests: [request("k1", 429), request("k1", 429), request("k1", 500), request("k2", 401), request("k3", 200), request("k4", 404), request("k1", 429, at(23, 0, 21))],
   }))

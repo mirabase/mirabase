@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mirabase-hermes"
-version = "0.11.8"
-description = "Long-term memory for Hermes Agent, from Mirabase: a memory provider that recalls before a turn and saves after it"
+version = "0.12.0"
+description = "Long-term memory for Hermes Agent, from Mirabase, an open-source context system for AI agents: a memory provider that recalls before a turn and saves after it"
 keywords = ["mirabase", "ai-agents", "agent-memory", "memory", "long-term-memory", "hermes", "hermes-agent", "llm"]
 readme = "README.md"
 license = "Apache-2.0"
@@ -13,7 +13,7 @@ license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Mirabase" }]
 requires-python = ">=3.11"
 # Hermes itself is not a dependency: it loads this package into its own environment.
-dependencies = ["mirabase>=0.11.8,<0.12"]
+dependencies = ["mirabase>=0.12.0,<0.13"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",

@@ -10,7 +10,7 @@ import type { Capabilities } from "../../x/types.ts"
 
 export const GROUPS = ["topic", "source", "none"] as const
 export type GroupBy = (typeof GROUPS)[number]
-export const VIEWS = ["cards", "table", "map"] as const
+export const VIEWS = ["cards", "table"] as const
 export type WallView = (typeof VIEWS)[number]
 
 /** What the address asks the wall for. Defaults are not written to the address. */
@@ -30,21 +30,20 @@ export function defaultGroup(hasTopics: boolean): GroupBy {
 }
 
 /**
- * The query of an address. A group or a view the deployment cannot draw (topics off) falls back to the default; a
+ * The query of an address. A group the deployment cannot draw (topics off) and a view that is gone (the map) fall back to
+ * the default; a
  * topic is read only where facts are grouped by topic.
  */
 export function readQuery(params: URLSearchParams, hasTopics: boolean): WallQuery {
   const asked = GROUPS.find((group) => group === params.get("group"))
   const group = asked === undefined || (asked === "topic" && !hasTopics) ? defaultGroup(hasTopics) : asked
-  const wanted = VIEWS.find((view) => view === params.get("view")) ?? "cards"
-  const view = wanted === "map" && !hasTopics ? "cards" : wanted
-  // The map lists the facts of the topic chosen on it: an entity is not read there.
-  const entity = view === "map" ? "" : params.get("entity") ?? ""
+  const view = VIEWS.find((known) => known === params.get("view")) ?? "cards"
+  const entity = params.get("entity") ?? ""
   const topic = params.get("topic") ?? ""
   return {
     q: (params.get("q") ?? "").trim(), figures: params.get("figures") === "true", kind: params.get("kind") ?? undefined,
     entity: entity === "" ? undefined : entity,
-    topic: topic === "" || entity !== "" || !hasTopics || (group !== "topic" && view !== "map") ? undefined : topic,
+    topic: topic === "" || entity !== "" || !hasTopics || group !== "topic" ? undefined : topic,
     group, view,
   }
 }
@@ -220,10 +219,6 @@ export function restOf(all: readonly Card[], inTopics: readonly Card[]): readonl
 export function groupSpecs(query: WallQuery, topics: readonly KnowledgeTopic[], files: readonly SourceFile[], hasTables: boolean, rest = false): readonly GroupSpec[] {
   if (query.entity !== undefined) return [{ id: `entity:${query.entity}`, kind: "entity", entity: query.entity }]
   const tables: readonly GroupSpec[] = hasTables && !factFilterOn(query) ? [{ id: "tables", kind: "tables" }] : []
-  if (query.view === "map") {
-    const chosen = topics.find((topic) => topic.id === query.topic)
-    return chosen === undefined ? [] : [{ id: `topic:${chosen.id}`, kind: "topic", topic: chosen }]
-  }
   if (query.group === "source") return files.map((file) => ({ id: `source:${file.id}`, kind: "source" as const, entryId: file.id, path: file.path }))
   if (query.group === "topic") {
     const shown = query.topic === undefined ? topics : topics.filter((topic) => topic.id === query.topic)
@@ -231,6 +226,19 @@ export function groupSpecs(query: WallQuery, topics: readonly KnowledgeTopic[], 
     return [...shown.map((topic) => ({ id: `topic:${topic.id}`, kind: "topic" as const, topic })), ...others, ...(query.topic === undefined ? tables : [])]
   }
   return [{ id: "facts", kind: "flat" }, ...tables]
+}
+
+/** How many groups below the last one drawn are read ahead, all at once. */
+export const AHEAD = 6
+
+/**
+ * The groups as far as they may be drawn: in their order, up to and with the first one that is still read. What comes
+ * after it waits, also when it was answered sooner, so that no group is ever pushed down by one above it. `ahead`:
+ * the groups to ask for when the end of the wall comes near.
+ */
+export function revealed<T extends { readonly id: string; readonly data: { readonly state: "idle" | "loading" | "ready" | "failed" } }>(groups: readonly T[]): { readonly drawn: readonly T[]; readonly ahead: readonly string[] } {
+  const waits = groups.findIndex((group) => group.data.state === "idle" || group.data.state === "loading")
+  return waits < 0 ? { drawn: groups, ahead: [] } : { drawn: groups.slice(0, waits + 1), ahead: groups.slice(waits, waits + AHEAD).map((group) => group.id) }
 }
 
 /** What decides the reads of a group: a change of it starts the wall over. */

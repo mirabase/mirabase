@@ -3,6 +3,7 @@
  * lead (Ask, Go to, the create rows). The reads are in `shell/palette-search.ts`, which loads with the first search.
  */
 import { placeHref, placePath, queryText, type Place } from "../routes.ts"
+import { cutKeys } from "../x/key-text.ts"
 import { fileName } from "../x/paths.ts"
 import { hrefOf, NEW_ID } from "../x/open.ts"
 import type { IconName } from "../x/types.ts"
@@ -20,19 +21,25 @@ export type PaletteItem = {
   readonly run: () => void
 }
 
+/** The text as it is compared: in lower case and without accents, however the accents are encoded. */
+function folded(text: string): string {
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")
+}
+
 /**
- * The rows that match every word of the query: in the label first, then in the keywords, then in the group name.
+ * The rows that match every word of the query, whatever its case and accents: in the label first, then in the keywords,
+ * then in the group name.
  * Without a query every row, in the given order; with one, the best match first and equal matches in the given order.
  */
 export function filterPaletteItems<T extends Pick<PaletteItem, "label" | "keywords" | "group">>(items: readonly T[], query: string): readonly T[] {
-  const trimmed = query.trim().toLowerCase()
+  const trimmed = folded(query).trim()
   if (trimmed === "") return items
   const tokens = trimmed.split(/\s+/u).filter(Boolean)
   return items
     .map((item, at) => {
-      const label = item.label.toLowerCase()
-      const keywords = item.keywords.toLowerCase()
-      const group = item.group.toLowerCase()
+      const label = folded(item.label)
+      const keywords = folded(item.keywords)
+      const group = folded(item.group)
       let score = 0
       for (const token of tokens) {
         if (label.startsWith(token)) score += 6
@@ -119,8 +126,8 @@ export function pastedId(text: string): PastedId | undefined {
   if (!/^[A-Za-z]+_[A-Za-z0-9_-]{4,}$/u.test(word)) return undefined
   const found = ID_PREFIXES.find(([prefix]) => word.startsWith(prefix))
   if (found === undefined) return undefined
-  // The visible prefix of a key is its first twelve characters (`mb_live_a1b2`); the rest is the secret.
-  return { kind: found[1], id: found[1] === "key" ? word.slice(0, 12) : word }
+  // Of a key only its visible prefix.
+  return { kind: found[1], id: found[1] === "key" ? cutKeys(word) : word }
 }
 
 /** `Ask <Space>: "<q>"`: Home with the question filled in and run once. The one billed row, with the next. */
@@ -139,12 +146,12 @@ export function filteredFilesHref(spaceId: string, query: string): string {
 }
 
 /**
- * The page a pasted request id or key belongs on. The page of today does not look one up by address, so the palette
- * offers the page by its own name and promises no more; `undefined` for a record, which is read instead.
+ * The page a pasted request id or key belongs on, by its path and by the address that looks the id up there: Activity
+ * opens the request, Agents lists the keys that start with the prefix. `undefined` for a record, which is read instead.
  */
-export function pastedPage(pasted: PastedId): string | undefined {
-  if (pasted.kind === "log" || pasted.kind === "request") return placePath("activity")
-  return pasted.kind === "key" ? placePath("agents.keys") : undefined
+export function pastedPage(pasted: PastedId): { readonly path: string; readonly href: string } | undefined {
+  if (pasted.kind === "log" || pasted.kind === "request") return { path: placePath("activity"), href: placeHref("activity", { q: pasted.id }) }
+  return pasted.kind === "key" ? { path: placePath("agents.keys"), href: placeHref("agents.keys", { q: pasted.id }) } : undefined
 }
 
 /** More words a page is found by, in the three languages: what is made there. Never shown. */

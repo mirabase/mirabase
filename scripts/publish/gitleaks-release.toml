@@ -9,8 +9,8 @@ useDefault = true
 [[rules]]
 id = "mirabase-api-key"
 description = "Mirabase API key"
-regex = '''mb_live_[A-Za-z0-9_-]{43}'''
-keywords = ["mb_live_"]
+regex = '''mb_(?:live|manage)_[A-Za-z0-9_-]{43}'''
+keywords = ["mb_live_", "mb_manage_"]
 
 [[rules]]
 id = "mirabase-mcp-token"

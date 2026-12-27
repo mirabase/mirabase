@@ -4,9 +4,9 @@ import { CAPABILITIES, type Api, type ApiKey, type Capability, type IssuedKey, t
 import { htmlLang, lookup, useI18n } from "../i18n.ts"
 import { draftIsValid, type MetadataScope } from "../metadata-scope.ts"
 import { QUICKSTART_KEY_DAYS } from "../onboarding.ts"
-import { NextLink } from "../modules/kit/AppLink.tsx"
-import { CodeBlock, ErrorNote, formatTimestamp, RevealPanel, useErrorText } from "../ui.tsx"
+import { CodeBlock, ErrorNote, RevealPanel, useErrorText } from "../ui.tsx"
 import { emptyScopeRow, NAME_MARK, Named, scopeDraft, ScopeFields, scopeOfRows, ScopeSummary, type ScopeRow } from "./KeyScope.tsx"
+import { plainKeyName } from "../principal-name.ts"
 
 /**
  * What the New API key form ticks: everything except Manage Spaces, which deletes Spaces and changes their members. A
@@ -15,13 +15,13 @@ import { emptyScopeRow, NAME_MARK, Named, scopeDraft, ScopeFields, scopeOfRows, 
 export const FORM_CAPABILITIES: readonly Capability[] = CAPABILITIES.filter((capability) => capability !== "knowledge:manage")
 
 /**
- * The setup dialog's key (an edition that has one): what the New API key form ticks, never Manage Spaces. Quickstart's
- * key is narrower still (`quickstartKey` in `onboarding.ts`: read, answer and write).
+ * The setup dialog's key (an edition that has one): what the New API key form ticks, never Manage Spaces. The key that
+ * Connect agent makes for a person's own code is narrower still (`QUICKSTART_CAPABILITIES`: read, answer and write).
  */
 export const DEFAULT_CAPABILITIES: readonly Capability[] = FORM_CAPABILITIES
 
 /**
- * The key a setup dialog creates: `DEFAULT_CAPABILITIES`, and it expires after the Quickstart key's 90 days, so each
+ * The key a setup dialog creates: `DEFAULT_CAPABILITIES`, and it expires after `QUICKSTART_KEY_DAYS`, so each
  * pass through setup does not leave a key that works forever.
  */
 export function setupKey(actorId: string, name: string, now: Date = new Date()): NewKey {
@@ -47,15 +47,12 @@ export function endOfLocalDay(day: string): string {
 
 /**
  * The secret appears here once and is gone when the component unmounts: it is kept in no state store and no storage.
- * `nextStep`: after the key, the line that puts it to use (an environment variable and the named link to the first
- * call on Quickstart).
  */
-export function TokenReveal({ issued, awaitingApproval, title, nextStep = false, children }: {
+export function TokenReveal({ issued, awaitingApproval, title, children }: {
   readonly issued: IssuedKey
   readonly awaitingApproval: boolean
   /** The panel's title; "Copy this key now" unless the caller names the key (a rotation). */
   readonly title?: ReactNode
-  readonly nextStep?: boolean
   readonly children?: ReactNode
 }) {
   const { t } = useI18n()
@@ -66,13 +63,6 @@ export function TokenReveal({ issued, awaitingApproval, title, nextStep = false,
         : <>
           <p className="muted">{t(issued.revealable === true ? "keys.tokenBodyRevealable" : "keys.tokenBody")}</p>
           <CodeBlock code={issued.token} label={t("code.key")} wrap />
-          {nextStep && (
-            <>
-              <p className="muted">{t("keys.nextStep")}</p>
-              <CodeBlock code={`export MIRABASE_API_KEY=${issued.token}`} label={t("keys.envLabel")} wrap />
-              <p><NextLink href="/quickstart">{t("keys.firstCall")}</NextLink></p>
-            </>
-          )}
         </>}
       {awaitingApproval && <p className="note note-warning">{t("approval.pending")}</p>}
       {children}
@@ -158,14 +148,12 @@ export function narrowsKey(base: ApiKey, form: {
   return base.expires_at === undefined || new Date(form.expiresAt).getTime() < new Date(base.expires_at).getTime()
 }
 
-export function KeyForm({ api, principalId, spaces, base, heading, grantable, revealOffered = false, onCreated, onCancel }: {
+export function KeyForm({ api, principalId, spaces, base, grantable, revealOffered = false, onCreated, onCancel }: {
   readonly api: Api
   readonly principalId: string
   readonly spaces: readonly Space[]
   /** 收窄时的起点：能力和 Space 只能在这里面选。 */
   readonly base: ApiKey | undefined
-  /** 标题和说明换成调用方的（比如给 Agent 补一把能写的 Key，那不是收窄）。 */
-  readonly heading?: { readonly title: string; readonly hint: string }
   /** The capabilities of the principal the key is for, when it is not the caller: only these are offered. */
   readonly grantable?: readonly Capability[] | undefined
   /** The deployment keeps copies of keys to show them again: offer to issue this one without a copy. */
@@ -175,14 +163,12 @@ export function KeyForm({ api, principalId, spaces, base, heading, grantable, re
 }) {
   const { t, language } = useI18n()
   const errorText = useErrorText()
-  /** Issuing a restricted key from `base` (the Keys page), not a key whose heading the caller words (Connected agents). */
-  const restricting = base !== undefined && heading === undefined
   const offered = base?.capabilities ?? grantable ?? CAPABILITIES
   const offeredSpaces = useMemo(
     () => (base?.allowed_space_ids === undefined ? spaces : spaces.filter((space) => base.allowed_space_ids?.includes(space.id))),
     [base, spaces],
   )
-  const [name, setName] = useState(base === undefined ? "" : restricting ? t("keys.narrowName", { name: base.name }) : base.name)
+  const [name, setName] = useState(base === undefined ? "" : t("keys.narrowName", { name: plainKeyName(base.name) }))
   const [capabilities, setCapabilities] = useState<readonly Capability[]>(base?.capabilities ?? grantable ?? FORM_CAPABILITIES)
   const [limited, setLimited] = useState(base?.allowed_space_ids !== undefined)
   // 只预选列表里看得到的 Space：看不到的（已删除、控制台读不到）既不能显示也取消不了，发出去还会被引擎拒掉；去掉它只会更窄。
@@ -225,8 +211,7 @@ export function KeyForm({ api, principalId, spaces, base, heading, grantable, re
     scope: lockedScope ?? (scoped && !scopeInvalid ? scopeOfRows(scopeRows) : undefined),
     onceOnly: revealOffered && onceOnly,
   })
-  const expiresAt = expiry === "" ? undefined : input().expires_at
-  const unchanged = restricting && base !== undefined && !narrowsKey(base, {
+  const unchanged = base !== undefined && !narrowsKey(base, {
     capabilities, spaceIds: limited ? chosen : undefined, addsScope: editsScope, expiresAt: expiry === "" ? undefined : endOfLocalDay(expiry),
   })
 
@@ -253,9 +238,8 @@ export function KeyForm({ api, principalId, spaces, base, heading, grantable, re
   return (
     <form className="panel stack" ref={form} noValidate onSubmit={(event) => { void submit(event) }}>
       <h2 ref={title} tabIndex={-1}>
-        {heading?.title ?? (base === undefined ? t("keys.formTitle") : <Named text={t("keys.narrowTitle", { name: NAME_MARK })} name={base.name} />)}
+        {base === undefined ? t("keys.formTitle") : <Named text={t("keys.narrowTitle", { name: NAME_MARK })} name={plainKeyName(base.name)} />}
       </h2>
-      {(heading !== undefined || base !== undefined) && <p className="muted">{heading?.hint ?? t("keys.narrowHint")}</p>}
       <label className="field">
         <span>{t("common.name")}</span>
         <input
@@ -276,10 +260,7 @@ export function KeyForm({ api, principalId, spaces, base, heading, grantable, re
                 checked={capabilities.includes(capability)}
                 onChange={() => { setCapabilities(toggle(capabilities, capability)) }}
               />
-              <span>
-                {lookup(language, `cap.${capability}`, capability)}
-                <span className="muted small check-hint">{lookup(language, `cap.${capability}.hint`, "")}</span>
-              </span>
+              <span>{lookup(language, `cap.${capability}`, capability)}</span>
             </label>
           ))}
         </div>
@@ -342,12 +323,8 @@ export function KeyForm({ api, principalId, spaces, base, heading, grantable, re
           lang={htmlLang(language)}
           value={expiry}
           max={base?.expires_at === undefined ? undefined : localDay(base.expires_at)}
-          aria-describedby={expiresAt === undefined ? undefined : "key-expiry-moment"}
           onChange={(event) => { setExpiry(event.target.value) }}
         />
-        {expiresAt !== undefined && (
-          <span className="muted small" id="key-expiry-moment">{t("keys.expiresAt", { datetime: formatTimestamp(expiresAt, language) })}</span>
-        )}
       </label>
       {checked && unchanged && <p className="field-error" role="alert">{t("keys.narrowUnchanged")}</p>}
       {revealOffered && (
@@ -355,13 +332,9 @@ export function KeyForm({ api, principalId, spaces, base, heading, grantable, re
           <input
             type="checkbox"
             checked={onceOnly}
-            aria-describedby="key-once-only-hint"
             onChange={(event) => { setOnceOnly(event.target.checked) }}
           />
-          <span>
-            {t("keys.onceOnly")}
-            <span className="muted small" id="key-once-only-hint"> {t("keys.onceOnlyHint")}</span>
-          </span>
+          <span>{t("keys.onceOnly")}</span>
         </label>
       )}
       <ErrorNote>{error}</ErrorNote>

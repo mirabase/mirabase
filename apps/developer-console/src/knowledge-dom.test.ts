@@ -297,22 +297,31 @@ test("grouped by topic by default: heads in the map's order, cards in the order 
   assert.equal(location.search, "")
 })
 
-test("a group is read when it comes on screen, not before", async () => {
+test("groups are read as the end of the wall comes near, six at once and not before; the wall only grows at its end", async () => {
   lazy(true)
-  const { api, factReads } = backend({ topics: TOPICS, facts: [fact("m1", "kt_a"), fact("m2", "kt_b"), fact("m4", "kt_c")] })
+  const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i"]
+  const { api, factReads } = backend({ topics: ids.map((id) => ({ id: `kt_${id}`, label: `Topic ${id}` })), facts: ids.map((id) => fact(`m_${id}`, `kt_${id}`)) })
   const host = await mount(api)
+  const asked = () => factReads().map((request) => new URLSearchParams(request.split("?")[1]).get("topic"))
+  const heads = () => [...host.querySelectorAll(".x-kn-group-head h2")].map(text)
   await until("first group", () => cardIds(host).length === 1)
   await settle()
-  assert.deepEqual(factReads().map((request) => new URLSearchParams(request.split("?")[1]).get("topic")), ["kt_a"])
-  // The other heads hold their place.
-  assert.equal(host.querySelectorAll(".x-kn-group-head h2").length, 3)
-  await scrollTo("topic:kt_c")
-  await until("third group", () => cardIds(host).includes("fact:m4"))
-  assert.deepEqual(factReads().map((request) => new URLSearchParams(request.split("?")[1]).get("topic")), ["kt_a", "kt_c"])
-  // Seen twice is read once.
-  await scrollTo("topic:kt_c")
+  assert.deepEqual(asked(), ["kt_a"])
+  // Nothing is drawn below the group that is still to be read: it would be pushed down when that one arrives.
+  assert.deepEqual(heads(), ["Topic a", "Topic b"])
+  await scrollTo("topic:kt_b")
+  await until("the next six", () => cardIds(host).length === 7)
   await settle()
-  assert.equal(factReads().length, 2)
+  assert.deepEqual(asked(), ["kt_a", "kt_b", "kt_c", "kt_d", "kt_e", "kt_f", "kt_g"])
+  assert.deepEqual(cardIds(host), ids.slice(0, 7).map((id) => `fact:m_${id}`))
+  assert.equal(heads().length, 8)
+  // Seen twice is read once.
+  await scrollTo("topic:kt_b")
+  await settle()
+  assert.equal(factReads().length, 7)
+  await scrollTo("topic:kt_h")
+  await until("the rest", () => cardIds(host).length === 9)
+  assert.equal(factReads().length, 9)
 })
 
 test("without topics the wall is one list, newest first, and neither Topic nor Map is offered", async () => {
@@ -349,7 +358,7 @@ test("a page of 50 facts is one list read; the next page is read only by Load mo
   assert.deepEqual(cardIds(host).slice(0, 3), ["fact:m0", "fact:m1", "fact:m2"])
 })
 
-test("grouped by source file: the files are listed once and a file's memories are read when its group is on screen", async () => {
+test("grouped by source file: the files are listed once and a file's memories are read when the end of the wall comes near", async () => {
   lazy(true)
   history.replaceState(null, "", "/knowledge?group=source")
   const { api, reads, factReads } = backend({
@@ -362,14 +371,15 @@ test("grouped by source file: the files are listed once and a file's memories ar
   const memoryReads = () => reads("/v2/memories?entry_id=").map((request) => new URLSearchParams(request.split("?")[1]).get("entry_id"))
   assert.deepEqual(memoryReads(), ["ent_1"])
   assert.equal(factReads().length, 0)
-  // Once for the groups and once for the count of items above them, never once per file.
-  assert.equal(reads(`/v2/entries?space_id=${SPACE.id}`).length, 2)
+  // Once for the groups, never once per file; the page counts no items of its own.
+  assert.equal(reads(`/v2/entries?space_id=${SPACE.id}`).length, 1)
   // Heads are paths; the count is said only for a group read to its end.
-  assert.deepEqual([...host.querySelectorAll(".x-kn-group-head h2")].map(text), ["a.md", "b.md", "c.md"])
-  assert.deepEqual([...host.querySelectorAll(".x-kn-group-head")].map((head) => text(head.querySelector(".x-kn-count"))), ["1", "", ""])
-  await scrollTo("source:ent_3")
+  assert.deepEqual([...host.querySelectorAll(".x-kn-group-head h2")].map(text), ["a.md", "b.md"])
+  assert.deepEqual([...host.querySelectorAll(".x-kn-group-head")].map((head) => text(head.querySelector(".x-kn-count"))), ["1", ""])
+  await scrollTo("source:ent_2")
   await until("third file", () => cardIds(host).includes("fact:m3"))
-  assert.deepEqual(memoryReads(), ["ent_1", "ent_3"])
+  assert.deepEqual(memoryReads(), ["ent_1", "ent_2", "ent_3"])
+  assert.deepEqual([...host.querySelectorAll(".x-kn-group-head h2")].map(text), ["a.md", "b.md", "c.md"])
   // The card does not repeat the path of its head.
   absent(host.querySelector(".x-kn-card .x-stamp"))
 })
@@ -414,14 +424,17 @@ test("a card shows its kind, its sentence with the figure bold, a quote that dif
       fact("m1", "kt_a", { text: "The Pro plan costs 29 USD per seat.", kind: "decision", quote: "The Pro plan costs 29 USD per seat." }),
       fact("m2", "kt_a", { text: "Version 3 ships in February.", status: "candidate", quote: "General availability moves to February." }),
       fact("m3", "kt_a", { kind: "not_a_kind" }),
+      fact("m4", "kt_a", { kind: "fact" }),
     ],
   })
   const host = await mount(api)
-  await until("cards", () => cardIds(host).length === 3)
-  const [first, second, third] = [...host.querySelectorAll(".x-kn-card")]
+  await until("cards", () => cardIds(host).length === 4)
+  const [first, second, third, fourth] = [...host.querySelectorAll(".x-kn-card")]
   // The tag is the kind's label, never a made-up one: a kind the interface has no word for keeps the service's name.
   assert.equal(text(first?.querySelector(".x-kn-tag") ?? null), "Decision")
   assert.equal(text(third?.querySelector(".x-kn-tag") ?? null), "Not a kind")
+  // On a page of facts, "fact" says nothing.
+  absent(fourth?.querySelector(".x-kn-tag"))
   assert.equal(text(first?.querySelector(".x-kn-card-link b") ?? null), "29 USD")
   absent(first?.querySelector(".x-kn-card-quote"))
   assert.equal(text(second?.querySelector(".x-kn-card-quote") ?? null), "General availability moves to February.")
@@ -441,33 +454,6 @@ test("To review links to the Memory page's candidates with the count of this Spa
   assert.equal(url.pathname, "/memory")
   assert.equal(url.searchParams.get("status"), "candidate")
   assert.equal(url.searchParams.get("space"), SPACE.id)
-})
-
-test("the pipeline line counts items, parsed ones, facts and tables, and each thing Files has to say is a link to those files", async () => {
-  // The items are those the Files page lists: the system files are not among them, whatever the summary counts.
-  const files = [
-    { id: "ent_1", path: "/a.md" }, { id: "ent_2", path: "/b.md" }, { id: "ent_3", path: "/notes/c.md" }, { id: "ent_4", path: "/scan.pdf", state: "failed" },
-    { id: "ent_s1", path: "/.mirabase/tasks/2026-12/task_1.md" }, { id: "ent_s2", path: "/.mirabase/tasks/2026-12/task_2.md", state: "failed" },
-  ]
-  const { api } = backend({ topics: false, tables: [TABLE], facts: [fact("m1", "x"), fact("m2", "x")], files })
-  const host = await mount(api, { features: new Set(["knowledge_map"]) })
-  await until("line", () => /3\s*parsed/u.test(text(host.querySelector(".x-kn-pipe"))))
-  assert.deepEqual([...host.querySelectorAll(".x-kn-pipe-step b")].map(text), ["4", "3", "2", "1"])
-  assert.match(text(host.querySelector(".x-kn-pipe-step")), /items/u)
-  const links = [...host.querySelectorAll<HTMLElement>(".x-kn-pipe a")]
-  assert.deepEqual(links.map((link) => [text(link), link.getAttribute("href"), link.querySelector(".x-kn-dot")?.getAttribute("data-tone")]), [
-    ["1 failed file", `/files?space=${SPACE.id}&state=failed`, "bad"],
-    // Two copies of a file are no error.
-    ["2 duplicate files", `/files?space=${SPACE.id}&state=duplicate`, null],
-  ])
-})
-
-test("with duplicates alone the line speaks of no failure", async () => {
-  const { api } = backend({ topics: false, facts: [fact("m1", "x")], attention: { failed: 0, duplicates: 1 } })
-  const host = await mount(api, { features: new Set(["knowledge_map"]) })
-  await until("line", () => host.querySelector(".x-kn-pipe a") !== null)
-  assert.deepEqual([...host.querySelectorAll(".x-kn-pipe a")].map((link) => [text(link), new URL(link.getAttribute("href") ?? "", "https://console.test").searchParams.get("state")]), [["1 duplicate file", "duplicate"]])
-  absent(host.querySelector('.x-kn-pipe [data-tone="bad"]'))
 })
 
 test("the filter is written to the address in place and narrows the read", async () => {
@@ -530,7 +516,7 @@ test("a table shows the rows of its first sheet; a refused content read draws no
   assert.doesNotMatch(text(host.querySelector('[data-testid="inspector"]')), /of 3 rows/u)
   assert.equal(first.reads("/v2/entries/ent_t/content").length, 1)
   assert.match(first.reads("/v2/entries/ent_t/content")[0] ?? "", /view=table/u)
-  assert.deepEqual([...host.querySelectorAll(".x-kn-columns li")].map((item) => text(item)), ["Plantext", "Pricenumber · USD"])
+  assert.deepEqual([...host.querySelectorAll(".x-kn-columns li")].map((item) => text(item)), ["Plantext", "Pricenumber, USD"])
 
   act(() => { root?.unmount() })
   document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
@@ -678,7 +664,7 @@ test("a decided card says what was decided with an Undo; undone, it is to review
   assert.deepEqual(reviews, [])
 })
 
-test("once a decision was sent the wall and the map are read again, once, and the counts follow", async () => {
+test("once a decision was sent the wall and the map are read again, once", async () => {
   const { api, reads, factReads, reviews } = backend(REVIEW)
   const host = await mount(api, ONE_LIST)
   await until("cards", () => cardIds(host).length === 3)
@@ -695,7 +681,6 @@ test("once a decision was sent the wall and the map are read again, once, and th
   assert.deepEqual([...reviews].sort(), ["m1 reject", "m2 confirm"])
   assert.deepEqual([factReads().length, mapReads()], before.map((count) => count + 1))
   assert.equal(stateOf(cardOf(host, "fact:m2")), "")
-  assert.equal([...host.querySelectorAll(".x-kn-pipe-step b")].map(text)[2], "2")
 })
 
 test("an open fact offers no other decision once one is made, and its verbs come back when the call fails", async () => {
@@ -796,7 +781,7 @@ test("a viewer of the Space is offered no decision, by button or key", async () 
 
 // ---- places ----
 
-test("a topic of the address that is gone is dropped in place, also on the map, which stays reachable", async () => {
+test("a topic of the address that is gone is dropped in place, also from an address that asks for the map", async () => {
   for (const address of ["/knowledge?topic=kt_old", "/knowledge?view=map&topic=kt_old"]) {
     if (root !== undefined) act(() => { root?.unmount() })
     document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
@@ -806,10 +791,7 @@ test("a topic of the address that is gone is dropped in place, also on the map, 
     const host = await mount(api)
     await until("the address", () => !location.search.includes("topic="))
     assert.equal(history.length, before)
-    assert.equal(new URLSearchParams(location.search).get("view"), address.includes("map") ? "map" : null)
-    // The foot names keys only where there is a card to move to.
-    assert.equal(host.querySelector(".x-hints") === null, address.includes("map"))
-    if (!address.includes("map")) await until("cards", () => cardIds(host).length === 1)
+    await until("cards", () => cardIds(host).length === 1)
   }
 })
 
@@ -821,14 +803,14 @@ test("the source of a card is no tab stop of its own", async () => {
   assert.deepEqual([...host.querySelectorAll<HTMLElement>(".x-kn-card a")].filter((link) => link.getAttribute("tabindex") !== "-1").map(text), [])
 })
 
-test("the inspector stands beside the pipeline, the filters and the wall, right under the page's bar", async () => {
+test("the inspector stands beside the filters and the wall, right under the page's bar", async () => {
   history.replaceState(null, "", "/knowledge?open=fact:m1")
   const { api } = backend(REVIEW)
   const host = await mount(api, ONE_LIST)
   await until("inspector", () => host.querySelector('[data-testid="inspector"]') !== null)
   assert.equal(inspectorOf(host).parentElement?.className, "x-split")
   assert.equal(host.querySelector(".x-split")?.previousElementSibling?.classList.contains("x-pagebar"), true)
-  for (const part of [".x-kn-pipe", ".x-filterbar", ".x-kn-wall"]) assert.ok(host.querySelector(`.x-split-main ${part}`), part)
+  for (const part of [".x-filterbar", ".x-kn-wall"]) assert.ok(host.querySelector(`.x-split-main ${part}`), part)
 })
 
 test("a table whose contents are not found shows neither rows nor a note about them", async () => {
@@ -878,42 +860,6 @@ test("without topics the wall has the whole width: the rule for one column wins 
   assert.ok(css.indexOf(`${two}:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }`) > css.indexOf(`${two} {`))
 })
 
-test("a list that is not read to its end is a lower bound, and what failed or is parsed past the part that was read is still said", async () => {
-  const files = [{ id: "ent_1", path: "/a.md" }, { id: "ent_2", path: "/b.md" }]
-  const { api } = backend({ topics: false, facts: [fact("m1", "x")], files, endless: true, attention: { failed: 4, duplicates: 0 }, parsing: 7 })
-  const host = await mount(api, ONE_LIST)
-  await until("line", () => /parsing/u.test(text(host.querySelector(".x-kn-pipe"))))
-  assert.deepEqual([...host.querySelectorAll(".x-kn-pipe-step b")].map(text).slice(0, 2), ["6+", "6+"])
-  assert.match(text(host.querySelector(".x-kn-pipe-right")), /7 parsing/u)
-  assert.match(text(host.querySelector(".x-kn-pipe-right a")), /4 failed files/u)
-})
-
-test("while files are parsed the counts are read again, but not behind another tab; a failed read is tried again", async (t) => {
-  const { api, reads, failing } = backend({ topics: false, facts: [fact("m1", "x")], files: [{ id: "ent_1", path: "/a.md" }, { id: "ent_2", path: "/b.md", state: "readable" }], parsing: 1, failing: {} })
-  const route = `/v2/spaces/${SPACE.id}/processing`
-  const host = await mount(api, ONE_LIST)
-  await until("line", () => /1 parsing/u.test(text(host.querySelector(".x-kn-pipe"))))
-  t.mock.timers.enable({ apis: ["setTimeout"] })
-  const tick = async (ms: number) => { await act(async () => { t.mock.timers.tick(ms); for (let i = 0; i < 20; i += 1) await Promise.resolve() }) }
-  // The timer of the first read was real: the tab coming back starts one the test can move.
-  await act(async () => { view("hidden"); view("visible"); for (let i = 0; i < 20; i += 1) await Promise.resolve() })
-  const first = reads(route).length
-  await tick(5000)
-  assert.equal(reads(route).length, first + 1)
-  failing[`GET ${route}`] = [503, "unavailable"]
-  await tick(5000)
-  delete failing[`GET ${route}`]
-  await tick(5000)
-  assert.equal(reads(route).length, first + 3)
-  assert.match(text(host.querySelector(".x-kn-pipe")), /1 parsing/u)
-  assert.equal(reads(`/v2/entries?space_id=${SPACE.id}`).length, 1, "the list is read again only when the summary changed")
-  await act(async () => { view("hidden") })
-  await tick(60_000)
-  assert.equal(reads(route).length, first + 3)
-  await act(async () => { view("visible") })
-  assert.equal(reads(route).length, first + 4)
-})
-
 // ---- states ----
 
 test("while the Spaces are read the page holds its place; with no Space it says so", async () => {
@@ -935,8 +881,6 @@ test("an empty Space says that nothing is learned yet and links to Files", async
   const link = [...host.querySelectorAll("a")].find((item) => text(item) === "Open Files")
   assert.match(link?.getAttribute("href") ?? "", /^\/files\?space=/u)
   absent(host.querySelector('[role="alert"]'))
-  // Unknown is not zero, and zero is zero: the map said so.
-  assert.deepEqual([...host.querySelectorAll(".x-kn-pipe-step b")].map(text).slice(2), ["0", "0"])
 })
 
 test("a filter that matches nothing says so and offers to clear it", async () => {
@@ -989,7 +933,7 @@ test("a session that may not read facts is told so; a deployment without the fea
   const { api, failing, requests } = backend({ topics: false, failing: {} })
   failing[`GET /v2/spaces/${SPACE.id}/knowledge/items`] = [403, "api_key_required"]
   const host = await mount(api, { features: new Set(["knowledge_map"]) })
-  await until("session note", () => /This session cannot read facts here/u.test(text(host)))
+  await until("session note", () => /Use an API key to read facts/u.test(text(host)))
   absent(host.querySelector('[role="alert"]'))
   act(() => { root?.unmount() })
   document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'

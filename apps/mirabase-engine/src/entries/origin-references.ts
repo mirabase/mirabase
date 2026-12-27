@@ -18,8 +18,10 @@ import type { CaptureOriginRow } from "./capture-origin.js"
  * `captures` is not filtered by tenant, as none of the previous queries did: the location is unique across tenants
  * (keys carry the tenant or a fresh id) and a reference from anywhere must keep the bytes.
  *
- * The check and the delete are not in one transaction. Callers delete their own rows first (or exclude them below) and
- * rely on keys never being reused (`branches/blobs.ts`), so no new reference can appear for a released location.
+ * The check and the delete are not in one transaction. Callers delete their own rows first, commit, and rely on keys
+ * never being reused (`branches/blobs.ts`), so no new reference can appear for a released location. Excluding rows that
+ * still exist (below) is safe only when no other owner can let go of the same bytes at the same time: two owners that
+ * exclude only their own rows each see the other's, and both keep the bytes.
  */
 export const REFERENCING_TABLES = ["captures", "branch_nodes", "branch_checkpoint_nodes", "branch_objects"] as const
 
