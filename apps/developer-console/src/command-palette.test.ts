@@ -54,6 +54,9 @@ test("filterPaletteItems finds a row with or without accents in the label, the k
   for (const query of ["configuracion", "configuración"]) assert.deepEqual(filterPaletteItems(rows, query), [keywords], query)
   for (const query of ["paginas", "páginas"]) assert.deepEqual(filterPaletteItems(rows, query), [group], query)
   for (const query of ["resume", "résumé"]) assert.deepEqual(filterPaletteItems(rows, query), [plain], query)
+  // The query may carry accents that the keywords or the group name do not have.
+  assert.equal(filterPaletteItems([{ label: "Import", keywords: "resume", group: "" }], "résumé").length, 1)
+  assert.equal(filterPaletteItems([{ label: "Import", keywords: "", group: "Resume" }], "résumé").length, 1)
 })
 
 test("filterPaletteItems treats a letter with its accent as one character like a letter with a combining accent", () => {
