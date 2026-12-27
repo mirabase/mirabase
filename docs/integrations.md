@@ -64,6 +64,8 @@ the plan without sending any data; `--apply` imports it. The command keeps a log
 after the source has grown adds only new memories and messages and corrects memories edited in the source (rows that
 carry an id). Each end user can get a
 Space of their own (`--space-per-user`), and every item carries its source id, categories and original time.
+With the same log, repeated file edits and re-importing files after `undo --apply` use fresh write keys; retrying a
+failed write keeps its key.
 `npx @mirabase/migrate agents` finds what the coding agents on your computer remember, puts equal statements together,
 and opens a page on your computer where you import them into your own Space. See
 [the formats, export steps and options](../integrations/migrate/README.md).

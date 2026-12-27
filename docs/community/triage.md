@@ -96,9 +96,8 @@ Once a week, in this order:
 3. [Unanswered questions](https://github.com/mirabase/mirabase/discussions/categories/q-a?discussions_q=is%3Aunanswered):
    answer, or point to the page that answers it, and fix that page if it did not.
 4. Keep three to five [`good first issue`](https://github.com/mirabase/mirabase/labels/good%20first%20issue) issues
-   open and unclaimed, and remove `claimed` from those with no progress for 7 days. The first batch
-   ([good-first-issues.md](good-first-issues.md)) is opened at once with [open-issues.sh](open-issues.sh), so it
-   starts with more.
+   open and unclaimed, and remove `claimed` from those with no progress for 7 days. Bring the lists in
+   [Start here (#151)](https://github.com/mirabase/mirabase/issues/151) up to date.
 5. Pull requests applied since the last triage: label them `landed` and close them with the link to the export
    commit.
 

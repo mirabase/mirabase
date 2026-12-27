@@ -11,6 +11,8 @@ All notable changes to the Mirabase Go SDK. The version follows the TypeScript a
   entries with non-retryable `invalid_response` and `Retryable: false`, and failing with `upload_incomplete` when a
   requested part is missing), rejects empty or white-space-only `ETag` headers on part `PUT`s with
   `upload_part_no_etag`, and completes in ascending part-number order.
+- `Entries.Diff` and `Files.Diff` compare two versions of a file (`GET /v2/entries/{entry_id}/diff` and
+  `GET /v2/spaces/{space_id}/files/diff`), returning a `VersionDiff`.
 
 ## 0.12.0
 
