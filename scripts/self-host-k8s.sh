@@ -31,19 +31,41 @@ NAMESPACE=${MIRABASE_NAMESPACE:-}
 CONTEXT=""
 PG_IMAGE=${MIRABASE_OPS_PG_IMAGE:-postgres:17-alpine}
 ONLINE=no YES=no REINDEX=yes PUT_SECRETS=no FAILED=0
+usage() { sed -n '2,/^set /p' "$0" | sed -n 's/^# \{0,1\}//p'; }
 COMMAND=${1:-}
-[ $# -eq 0 ] || shift
+case "$COMMAND" in
+  -h|--help|"") usage; exit 0 ;;
+  doctor|backup|restore|reindex) ;;
+  *) die "usage: scripts/self-host-k8s.sh [doctor|backup|restore|reindex] [--release NAME] [--namespace NS]" ;;
+esac
+shift
 ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    -h|--help) usage; exit 0 ;;
     --release) RELEASE=${2:?--release needs a name}; shift 2 ;;
     --namespace|-n) NAMESPACE=${2:?--namespace needs a name}; shift 2 ;;
     --context) CONTEXT=${2:?--context needs a name}; shift 2 ;;
-    --online) ONLINE=yes; shift ;;
-    --yes) YES=yes; shift ;;
-    --no-reindex) REINDEX=no; shift ;;
-    --secrets) PUT_SECRETS=yes; shift ;;
-    *) ARGS+=("$1"); shift ;;
+    --online)
+      [ "$COMMAND" = backup ] || die "$COMMAND: unknown option $1"
+      ONLINE=yes; shift ;;
+    --yes|--no-reindex|--secrets)
+      [ "$COMMAND" = restore ] || die "$COMMAND: unknown option $1"
+      case "$1" in
+        --yes) YES=yes ;;
+        --no-reindex) REINDEX=no ;;
+        --secrets) PUT_SECRETS=yes ;;
+      esac
+      shift ;;
+    --*)
+      [ "$COMMAND" = reindex ] || die "$COMMAND: unknown option $1"
+      ARGS+=("$1"); shift ;;
+    *)
+      case "$COMMAND" in
+        doctor|backup) die "$COMMAND: unexpected argument $1" ;;
+        restore) [ ${#ARGS[@]} -eq 0 ] || die "$COMMAND: unexpected argument $1" ;;
+      esac
+      ARGS+=("$1"); shift ;;
   esac
 done
 [[ $RELEASE =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || die "--release: a Helm release name (lower-case letters, digits, hyphens)"
@@ -489,6 +511,6 @@ case "$COMMAND" in
   backup) backup ;;
   restore) restore ;;
   reindex) reindex ;;
-  -h|--help|"") sed -n '2,/^set /p' "$0" | sed -n 's/^# \{0,1\}//p' ;;
+  -h|--help|"") usage ;;
   *) die "usage: scripts/self-host-k8s.sh [doctor|backup|restore|reindex] [--release NAME] [--namespace NS]" ;;
 esac

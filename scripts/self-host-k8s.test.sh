@@ -240,3 +240,11 @@ pods private-backup '/tmp/ca.pem|cat /etc/ssl/cert.pem /etc/mirabase/ca/ca.crt >
 pods twice-backup '/tmp/ca.pem|cat /etc/ssl/cert.pem /etc/mirabase/ca/ca.crt > /tmp/ca.pem; |ca:/etc/mirabase/ca,ca:/etc/mirabase|ca' \
   '/tmp/ca.pem|cat /etc/ssl/cert.pem /etc/mirabase/ca/ca.crt > /tmp/ca.pem; |storage:/data,ca:/etc/mirabase/ca,ca:/etc/mirabase|storage,ca'
 check remote 0 "$stop dump cleanup list defaults database cleanup $start" restore sample --yes
+# Help and bad arguments are handled before any kubectl call.
+check help 0 '' backup --help
+check helprestore 0 '' restore -h
+check onlin 1 '' backup --onlin
+grep -q -- '--onlin' "$tmp/onlin-backup/output" || { cat "$tmp/onlin-backup/output" >&2; exit 1; }
+check restoreextra 1 '' restore sample --yes extra
+grep -q 'extra' "$tmp/restoreextra-restore/output" || { cat "$tmp/restoreextra-restore/output" >&2; exit 1; }
+check doctorextra 1 '' doctor extra
