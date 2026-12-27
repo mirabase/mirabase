@@ -183,6 +183,20 @@ func Run(ctx context.Context, c *api.Client, o Options) (Result, error) {
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return res, err
+	} else if o.DryRun {
+		// Stat also reports a dangling link as missing, but MkdirAll cannot create it.
+		for dir := filepath.Clean(o.Dir); ; dir = filepath.Dir(dir) {
+			_, err := os.Lstat(dir)
+			if err == nil {
+				if _, err := os.Stat(dir); err != nil {
+					return res, err
+				}
+				break
+			}
+			if !errors.Is(err, fs.ErrNotExist) || filepath.Dir(dir) == dir {
+				return res, err
+			}
+		}
 	}
 	nodes, err := c.ListDir(ctx, o.Space, base, true)
 	if err != nil {

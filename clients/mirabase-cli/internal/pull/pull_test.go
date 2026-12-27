@@ -824,6 +824,32 @@ func TestPullDryRunReportsNonDirectoryParentsAndForceOnDirectory(t *testing.T) {
 	})
 }
 
+func TestPullDryRunDestinationLinks(t *testing.T) {
+	r := setup(t)
+	r.put(t, "/a.md", "a", "text/markdown")
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link")
+	target := filepath.Join(dir, "target")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip(err)
+	}
+	for _, dest := range []string{link, filepath.Join(link, "new")} {
+		if _, err := Run(r.ctx, r.c, Options{Space: "s", Dir: dest, DryRun: true}); err == nil {
+			t.Fatalf("dry run accepted broken destination %s", dest)
+		}
+	}
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(r.ctx, r.c, Options{Space: "s", Dir: filepath.Join(link, "new"), DryRun: true})
+	if err != nil || res.Downloaded != 1 || r.fileReads() != 0 {
+		t.Fatalf("preview under valid link: %+v, %v, reads=%d", res, err, r.fileReads())
+	}
+	if _, err := os.Stat(filepath.Join(target, "new")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dry run created destination: %v", err)
+	}
+}
+
 // An os.Stat error other than nonexistence (such as a regular file used as a parent of Dir) must fail instead of
 // treating Dir as a pristine new directory.
 func TestPullDryRunPropagatesStatErrors(t *testing.T) {
