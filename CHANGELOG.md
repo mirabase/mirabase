@@ -27,6 +27,7 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 - Integrations: `mirabase-pydantic-ai` (`integrations/python/pydantic-ai/`, held back from releases with `release = false`) adds `MirabaseToolset` (the five shared Mirabase tools with strict schemas), `MirabaseMemory` (context packs sent as data, not instructions, with timeout/pause/escaping, background turn storage with citation stripping and `flush()`, and per-Space conversation history), and a no-model-key two-agent example.
 - Go SDK: `Entries.Diff` and `Files.Diff` compare two versions of a file (`VersionDiff`).
+- Python integrations: the unpublished `mirabase-agent-framework` package recalls context from a pinned Space before Microsoft Agent Framework calls the model.
 - Examples: `examples/subagent-handoff` uses hooks and one script with no dependencies to save Claude Code and Codex subagent reports in one Space and pass them to the next subagent. `examples/langgraph-to-openai-agents` hands work from a LangGraph agent to an OpenAI Agents SDK agent and sends the plan back when the research it was based on changes. Neither needs an engine or a key to try.
 - MCP: a Zed host guide and a `settings.json` fragment under `integrations/mcp/hosts/zed/`. Zed does not expand environment variables in headers, so the guide keeps the key in your own Zed settings, never in a project's `.zed/settings.json`.
 
@@ -49,6 +50,7 @@ Template for each release. Keep the headings in this order and leave out the emp
   not running. Before, it failed with exit code 1 and no message.
 - `@mirabase/migrate`: write keys now include the item's state-log history (aliases and undone records included), so
   repeated file edits and re-imports after undo within 24 hours write the file instead of replaying an old response.
+- Console: the command palette finds commands whether or not you type their accents, so `anadir` finds "Añadir memoria".
 - CLI: `mirabase space`, `key`, `team` and `git` now name an unknown subcommand before the usage, as `mirabase branch`
   already did, and `git` does so before it asks for `--space`.
 
