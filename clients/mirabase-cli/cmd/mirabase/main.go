@@ -117,9 +117,9 @@ func main() {
 	case "completion":
 		code, err = cmdCompletion(args, os.Stdout)
 	case "version", "--version":
-		fmt.Println("mirabase " + version)
+		err = cmdVersion(args)
 	case "help", "-h", "--help":
-		fmt.Println(usage)
+		err = cmdHelp(args)
 	default:
 		fmt.Fprintf(os.Stderr, "mirabase: unknown command %q\n\n%s\n", os.Args[1], usage)
 		os.Exit(2)
@@ -128,6 +128,32 @@ func main() {
 		logx.Printf("mirabase: %v", err)
 	}
 	os.Exit(exitCode(err, code))
+}
+
+const versionUsage = "Usage: mirabase version"
+
+// cmdVersion prints the version. --help and -h print its usage; any other argument is a command line that cannot be
+// run as written, so "version --bogus" exits with 2 instead of silently printing the version.
+func cmdVersion(args []string) error {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Println(versionUsage)
+		return nil
+	}
+	if len(args) > 0 {
+		return usageError{errors.New("usage: mirabase version")}
+	}
+	fmt.Println("mirabase " + version)
+	return nil
+}
+
+// cmdHelp prints the top-level usage. It takes no flags or operands; anything after "help" (or -h or --help) is a
+// command line that cannot be run as written.
+func cmdHelp(args []string) error {
+	if len(args) > 0 {
+		return usageError{errors.New("usage: mirabase help")}
+	}
+	fmt.Println(usage)
+	return nil
 }
 
 // exitCode is the process's exit code: the command's own, 2 for a command line that cannot be run as written, and 1
@@ -380,14 +406,21 @@ const unmountUsage = "Usage: mirabase unmount <dir>\n\nUnmount a directory mount
 
 func cmdUnmount(args []string) error {
 	// Only the flags ask for help: <dir> is a path, so "unmount help" unmounts ./help, as "mount help" mounts it.
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(unmountUsage)
 		return nil
 	}
-	if len(args) != 1 {
+	// Flag parsing rejects unknown flags with a usage error (exit 2) and "--" lets a directory name start with "-".
+	fs := flag.NewFlagSet("unmount", flag.ContinueOnError)
+	setUsage(fs, unmountUsage)
+	if err := fs.Parse(args); err != nil {
+		return usageError{err}
+	}
+	pos := fs.Args()
+	if len(pos) != 1 {
 		return usageError{errors.New("usage: mirabase unmount <dir>")}
 	}
-	return unmount(args[0])
+	return unmount(pos[0])
 }
 
 // workspaceDirHelp says how a local directory maps to a Space and when its changes reach main; sync and mount share it.

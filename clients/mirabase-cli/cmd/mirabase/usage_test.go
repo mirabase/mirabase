@@ -172,6 +172,71 @@ func TestUnmountHelp(t *testing.T) {
 	}
 }
 
+// version and help take only the flags that ask for their output: unknown flags and extra operands exit with 2
+// instead of printing and succeeding.
+func TestVersionAndHelpUsage(t *testing.T) {
+	var err error
+	out := captureStdout(t, func() { err = cmdVersion(nil) })
+	if err != nil || !strings.HasPrefix(out, "mirabase ") {
+		t.Fatalf("version printed %q, %v; want the version", out, err)
+	}
+	for _, arg := range []string{"--help", "-h"} {
+		out = captureStdout(t, func() { err = cmdVersion([]string{arg}) })
+		if err != nil || !strings.Contains(out, "Usage: mirabase version") {
+			t.Fatalf("version %s printed %q, %v; want its usage", arg, out, err)
+		}
+	}
+	out = captureStdout(t, func() { err = cmdHelp(nil) })
+	if err != nil || !strings.Contains(out, "Usage:") {
+		t.Fatalf("help printed %q, %v; want the usage", out, err)
+	}
+	for _, tc := range []struct {
+		name string
+		run  func() error
+	}{
+		{"version unknown flag", func() error { return cmdVersion([]string{"--bogus"}) }},
+		{"version extra operand", func() error { return cmdVersion([]string{"extra"}) }},
+		{"version help and extra operand", func() error { return cmdVersion([]string{"--help", "extra"}) }},
+		{"help unknown flag", func() error { return cmdHelp([]string{"--bogus"}) }},
+		{"help extra operand", func() error { return cmdHelp([]string{"extra"}) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := captureStdout(t, func() { err = tc.run() })
+			var usage usageError
+			if !errors.As(err, &usage) {
+				t.Fatalf("error is %v, not a usage error", err)
+			}
+			if code := exitCode(err, 0); code != 2 {
+				t.Fatalf("exit code %d, want 2", code)
+			}
+			if out != "" {
+				t.Fatalf("printed %q before refusing the command line", out)
+			}
+		})
+	}
+}
+
+// unmount refuses unknown flags with a usage error instead of treating them as a directory, and "--" lets a
+// directory name start with "-".
+func TestUnmountUnknownFlag(t *testing.T) {
+	for _, args := range [][]string{{"--bogus"}, {"dir", "--bogus"}} {
+		err := cmdUnmount(args)
+		var usage usageError
+		if !errors.As(err, &usage) {
+			t.Fatalf("unmount %v: error is %v, not a usage error", args, err)
+		}
+		if code := exitCode(err, 0); code != 2 {
+			t.Fatalf("unmount %v exits %d, want 2", args, code)
+		}
+	}
+	t.Chdir(t.TempDir())
+	err := cmdUnmount([]string{"--", "-dash"})
+	var usage usageError
+	if err == nil || errors.As(err, &usage) {
+		t.Fatalf("unmount -- -dash: error %v, want an unmount error for the directory", err)
+	}
+}
+
 // <dir> is a path, as in "mount help", so "unmount help" tries to unmount ./help rather than print the usage.
 func TestUnmountHelpWordIsADirectory(t *testing.T) {
 	t.Chdir(t.TempDir())
