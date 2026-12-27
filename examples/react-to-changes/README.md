@@ -32,7 +32,7 @@ parent shell.
 ```sh
 (
   eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
-  pnpm -C examples/react-to-changes setup
+  pnpm -C examples/react-to-changes run setup
 )
 ```
 
