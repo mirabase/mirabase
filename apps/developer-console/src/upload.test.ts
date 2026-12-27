@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import { test } from "node:test"
 
 import { ApiError } from "./api.ts"
+import { isEditable } from "./text-edit.ts"
 import {
   PARTS_PER_REQUEST, PUT_MAX_BYTES, folderOf, isExists, isWithin, joinPath, makeFolder, mediaTypeOf, nameProblem, needsUpload,
   partBatches, planParts, sha256Base64, uploadFile, type Transport,
@@ -58,6 +59,25 @@ test("mediaTypeOf: the browser's type first, then the extension, then bytes", ()
   assert.equal(mediaTypeOf({ name: "a.md", type: "" }), "text/markdown")
   assert.equal(mediaTypeOf({ name: "A.CSV", type: "" }), "text/csv")
   assert.equal(mediaTypeOf({ name: "noext", type: "" }), "application/octet-stream")
+})
+
+test("mediaTypeOf: source and settings files are text, AVIF/BMP are images, OGG/FLAC are audio", () => {
+  const text: ReadonlyArray<readonly [string, string]> = [
+    ["main.py", "text/x-python"], ["run.sh", "text/x-shellscript"], ["schema.sql", "text/x-sql"],
+    ["Cargo.toml", "text/x-toml"], ["settings.ini", "text/x-ini"],
+  ]
+  for (const [name, type] of text) {
+    assert.equal(mediaTypeOf({ name, type: "" }), type)
+    assert.equal(isEditable({ media_type: type, size: 10 }), true)
+  }
+  // Picture and sound types are still outside the editor.
+  for (const [name, type] of [["photo.avif", "image/avif"], ["scan.bmp", "image/bmp"], ["clip.ogg", "audio/ogg"], ["song.flac", "audio/flac"]] as const) {
+    assert.equal(mediaTypeOf({ name, type: "" }), type)
+    assert.equal(isEditable({ media_type: type, size: 10 }), false)
+  }
+  // The browser's type still wins, and unknown extensions still fall back to bytes.
+  assert.equal(mediaTypeOf({ name: "main.py", type: "text/plain" }), "text/plain")
+  assert.equal(mediaTypeOf({ name: "a.unknown", type: "" }), "application/octet-stream")
 })
 
 test("sha256Base64 matches node:crypto", async () => {

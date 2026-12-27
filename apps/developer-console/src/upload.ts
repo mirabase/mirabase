@@ -97,11 +97,13 @@ const TYPES: Readonly<Record<string, string>> = {
   md: "text/markdown", markdown: "text/markdown", txt: "text/plain", text: "text/plain", log: "text/plain",
   csv: "text/csv", tsv: "text/tab-separated-values", json: "application/json", jsonl: "application/x-ndjson",
   html: "text/html", htm: "text/html", xml: "application/xml", yaml: "application/yaml", yml: "application/yaml",
+  py: "text/x-python", sh: "text/x-shellscript", sql: "text/x-sql", toml: "text/x-toml", ini: "text/x-ini",
   pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
-  mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", mp4: "video/mp4", mov: "video/quicktime",
+  avif: "image/avif", bmp: "image/bmp",
+  mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", ogg: "audio/ogg", flac: "audio/flac", mp4: "video/mp4", mov: "video/quicktime",
 }
 
 /** The media type a file is written with: the browser's when it has one, else by extension, else bytes. */
