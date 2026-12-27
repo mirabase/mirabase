@@ -5,3 +5,4 @@ review.diff
 *.tsbuildinfo
 next-env.d.ts
 .venv/
+react-to-changes/.reviewer-cursor
