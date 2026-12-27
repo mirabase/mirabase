@@ -579,6 +579,61 @@ test("a proposal opens on the click and is decided on only once its diff is read
   assert.equal(panel(), null)
 })
 
+/** The Reviews engine with an answer for the comparison with the file's current version. */
+function comparedEngine(latest: Answer, decision: (call: Call) => Answer = () => ({ body: PROPOSAL })) {
+  const fake = reviewsEngine(decision)
+  const compared: typeof fake.api = { ...fake.api, fetch: async (input, init) => {
+    const answer = await fake.api.fetch(input, init)
+    return String(input).endsWith("/diff?against=latest") ? new Response(JSON.stringify(latest.body), { status: latest.status ?? 200, headers: { "content-type": "application/json" } }) : answer
+  } }
+  const comparisons = () => fake.calls.filter((call) => call.path.includes("/diff")).map((call) => call.path)
+  return { ...fake, api: compared, comparisons }
+}
+const ORIGINAL = ["/v2/proposals/prp_1/diff", "/v2/proposals/prp_1/diff?against=latest"]
+const CHANGED = /File changed since this proposal\. It cannot be approved: the agent has to propose again from the current version\./u
+
+test("a proposal whose file has not changed is approved as before; only the opened proposal is compared, once with each version", async () => {
+  const fake = comparedEngine({ body: { from_version_id: "ver_1", identical: false, unified_diff: "--- a\n+++ b\n@@ -1 +1 @@\n-old line\n+new line" } })
+  const host = await mount(Reviews, { api: fake.api, session: SESSION })
+  assert.deepEqual(fake.comparisons(), [], "the list compares nothing")
+  await click(button(host, "View changes"))
+  assert.deepEqual(fake.comparisons().toSorted(), ORIGINAL)
+  assert.doesNotMatch(text(host), CHANGED)
+  assert.equal(hasButton(host, "Compare with latest"), false)
+  assert.equal(button(host, "Approve").disabled, false)
+})
+
+test("a proposal whose file has changed says so, switches between the two comparisons, and can only be rejected", async () => {
+  const fake = comparedEngine({ body: { from_version_id: "ver_9", identical: false, unified_diff: "--- a\n+++ b\n@@ -1 +1 @@\n-newer line\n+new line" } })
+  const host = await mount(Reviews, { api: fake.api, session: SESSION })
+  await click(button(host, "View changes"))
+  const panel = host.querySelector('[data-proposal="prp_1"]') as unknown as HTMLElement
+  const removed = () => text(panel.querySelector('.review-diff [data-line="removed"]')).trim()
+  assert.match(text(panel), CHANGED)
+  assert.equal(button(panel, "Approve").disabled, true)
+  assert.match(text(host.querySelector(`#${button(panel, "Approve").getAttribute("aria-describedby") ?? "none"}`)), CHANGED)
+  assert.equal(removed(), "-old line", "it opens on the version the proposal was made against")
+  await click(button(panel, "Compare with latest"))
+  assert.equal(button(panel, "Compare with latest").getAttribute("aria-checked"), "true")
+  assert.equal(removed(), "-newer line")
+  await click(button(panel, "Original comparison"))
+  assert.equal(removed(), "-old line")
+  assert.equal(fake.comparisons().length, 2, "the switch reads nothing again")
+  await click(button(panel, "Reject"))
+  assert.deepEqual(fake.writes().map((call) => `${call.method} ${call.path}`), ["POST /v2/proposals/prp_1/reject"])
+})
+
+test("when the comparison with the latest version fails, the page works from the first; a file that changes meanwhile still ends in the 409 sentence", async () => {
+  const fake = comparedEngine(refused(500, "internal", "no"), () => refused(409, "proposal_conflict", "the file has changed"))
+  const host = await mount(Reviews, { api: fake.api, session: SESSION })
+  await click(button(host, "View changes"))
+  assert.equal(host.querySelector('[data-proposal="prp_1"] [role="alert"]'), null)
+  assert.doesNotMatch(text(host), CHANGED)
+  assert.equal(hasButton(host, "Compare with latest"), false)
+  await click(button(host, "Approve"))
+  assert.match(text(host.querySelector('[data-proposal="prp_1"] [role="alert"]')), /This proposal was already decided or the file changed\./u)
+})
+
 test("the proposal's own author does not see the two decisions; the oldest 100 per Space are named when there are more", async () => {
   const fake = engine((call) => {
     if (call.method === "GET" && call.path.startsWith("/v2/spaces/spc_1/proposals")) return { body: { data: [PROPOSAL], next_cursor: "cur_2" } }

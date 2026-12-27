@@ -128,7 +128,12 @@ export type Proposal = {
   readonly reviewed_at?: string
 }
 
+/** The version a proposal is compared with: the one it was made from, or the file's current one. */
+export type DiffAgainst = "base" | "latest"
+
 export type ProposalDiff = {
+  /** The version compared with. Under `against=latest`, another one than the proposal's base when the file has changed. */
+  readonly from_version_id?: string
   readonly identical: boolean
   readonly unified_diff?: string
   readonly diff_omitted?: string
@@ -232,7 +237,8 @@ export function createAccessApi(api: Pick<Api, "baseUrl" | "fetch">) {
       return { items: page.data, truncated: page.next_cursor !== undefined }
     },
     proposal: (id: string) => json<Proposal>(`/v2/proposals/${encodeURIComponent(id)}`),
-    proposalDiff: (id: string) => json<ProposalDiff>(`/v2/proposals/${encodeURIComponent(id)}/diff`),
+    proposalDiff: (id: string, against: DiffAgainst = "base") =>
+      json<ProposalDiff>(`/v2/proposals/${encodeURIComponent(id)}/diff${against === "latest" ? "?against=latest" : ""}`),
     decide: (id: string, decision: ReviewDecision) =>
       json<Proposal>(`/v2/proposals/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: {} }),
     /** The newest request made with the key, or `undefined` when it has made none (or logs are not readable here). */
