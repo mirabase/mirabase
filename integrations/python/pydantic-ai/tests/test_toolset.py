@@ -337,39 +337,36 @@ def test_shared_space_example_runs_two_agents_with_distinct_keys(server):
         f"/v2/spaces/{shared_space_id}/files",
         {"json": {"text": "# Launch Plan\n\nShip date: Friday.\nOwner: Ada.\n", "version_id": "ver_1"}},
     )
-    server.route(
-        "GET",
-        f"/v2/spaces/{shared_space_id}/changes",
+    recorded = [
         {
-            "json": {
-                "cursor": "cur_2",
-                "data": [
-                    {
-                        "seq": 1,
-                        "op": "create",
-                        "entry_id": "ent_plan",
-                        "path": "/launch/plan.md",
-                        "version_id": "ver_1",
-                        "actor_principal_id": "prn_owner",
-                        "actor_display_name": "Owner",
-                        "written_by": {"writer_name": "root"},
-                        "created_at": "2026-12-26T10:00:00Z",
-                    },
-                    {
-                        "seq": 2,
-                        "op": "update",
-                        "entry_id": "ent_plan",
-                        "path": "/launch/plan.md",
-                        "version_id": "ver_2",
-                        "actor_principal_id": "prn_reviewer",
-                        "actor_display_name": "Release reviewer",
-                        "written_by": {"writer_name": "pydantic-ai-reviewer"},
-                        "created_at": "2026-12-26T10:00:05Z",
-                    },
-                ],
-            }
+            "seq": 1,
+            "op": "create",
+            "entry_id": "ent_plan",
+            "path": "/launch/plan.md",
+            "version_id": "ver_1",
+            "actor_principal_id": "prn_owner",
+            "actor_display_name": "Owner",
+            "written_by": {"writer_name": "root"},
+            "created_at": "2026-12-26T10:00:00Z",
         },
-    )
+        {
+            "seq": 2,
+            "op": "update",
+            "entry_id": "ent_plan",
+            "path": "/launch/plan.md",
+            "version_id": "ver_2",
+            "actor_principal_id": "prn_reviewer",
+            "actor_display_name": "Release reviewer",
+            "written_by": {"writer_name": "pydantic-ai-reviewer"},
+            "created_at": "2026-12-26T10:00:05Z",
+        },
+    ]
+
+    # Like the engine: a read without a cursor starts at the newest change and lists nothing.
+    def handle_changes(req):
+        return {"json": {"cursor": "cur_2", "data": recorded if req.query.get("cursor") else [], "has_more": False}}
+
+    server.route("GET", f"/v2/spaces/{shared_space_id}/changes", handle_changes)
 
     owner = client_for(server)
     changes = module.run_demo(owner, base_url=server.url)
@@ -378,6 +375,9 @@ def test_shared_space_example_runs_two_agents_with_distinct_keys(server):
     assert changes[1]["actor_display_name"] == "Release reviewer"
     assert changes[1]["written_by"]["writer_name"] == "pydantic-ai-reviewer"
     assert len(server.to("DELETE", "/v2/api-keys/key_reviewer")) == 1
+    # The reviewer changes a file the planner wrote, which the engine refuses unless its membership says "direct".
+    member = body(server.to("PUT", f"/v2/spaces/{shared_space_id}/members/prn_reviewer")[0])
+    assert member == {"role": "editor", "write_mode": "direct"}
 
 
 def test_shared_module_is_in_sync():

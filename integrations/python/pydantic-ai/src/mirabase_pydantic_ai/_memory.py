@@ -149,9 +149,11 @@ class MirabaseMemory(AbstractCapability[Any]):
     """Pydantic AI capability for Mirabase context recall and turn storage.
 
     - **Context in** (``get_instructions``): asks Mirabase for a context pack for the newest user message and returns
-      it with the stored-content notice inside a fenced ``<mirabase_context>`` block. Steps of one tool loop share the
-      context recalled at the start of the run. Reads time out after ``recall_timeout`` seconds (default 3.0) with
-      retries disabled, and three consecutive failures pause reads for 30 seconds: memory never breaks the model call.
+      it with the stored-content notice inside a fenced ``<mirabase_context>`` block. ``authority`` is ``"none"``, so
+      Pydantic AI sends the block as framed data in the conversation and keeps it out of the agent's instructions.
+      Steps of one tool loop share the context recalled at the start of the run. Reads time out after
+      ``recall_timeout`` seconds (default 3.0) with retries disabled, and three consecutive failures pause reads for
+      30 seconds: memory never breaks the model call.
     - **Turns out** (``after_run``): after each completed run (``run``, ``run_sync`` or ``run_stream``), removes the
       recalled citation marks from the final assistant reply and stores the user/assistant turn as a Mirabase
       conversation on a background worker thread so Mirabase distills memories from it. Call ``flush()`` (or
@@ -160,8 +162,12 @@ class MirabaseMemory(AbstractCapability[Any]):
       Pydantic AI ``ModelMessage`` objects for ``message_history``.
 
     Pin ``client`` to one Space per end user (``mb.space_for(user_id)``) so two users with the same ``session_id``
-    never share context or conversation history.
+    never share context or conversation history. One instance belongs to one session: when several users share an
+    agent, create one for each and pass it to ``run(..., capabilities=[memory])``.
     """
+
+    # Recalled text can hold anything a user stored, so it must never reach the model as instructions.
+    authority = "none"
 
     def __init__(
         self,
@@ -343,30 +349,31 @@ class MirabaseMemory(AbstractCapability[Any]):
             return self._recalled.pop(run_id, _NOTHING)
 
     def _submit_save(self, user_text: str, reply_text: str) -> None:
+        dropped: MirabaseError | None = None
+        future: Future[None] | None = None
         with self._lock:
             if self._closed:
-                return
-            if len(self._pending) >= _MAX_PENDING_SAVES:
-                full = True
-                future: Future[None] | None = None
+                dropped = MirabaseError(
+                    status=0,
+                    code="retain_closed",
+                    message="The memory was closed before this turn finished; the turn was dropped.",
+                    retryable=False,
+                )
+            elif len(self._pending) >= _MAX_PENDING_SAVES:
+                dropped = MirabaseError(
+                    status=0,
+                    code="retain_backlog",
+                    message=f"{_MAX_PENDING_SAVES} turns are still being stored; this one was dropped.",
+                    retryable=True,
+                )
             else:
-                full = False
                 if self._executor is None:
                     # Single worker keeps turns of one session ordered while keeping the event loop free.
                     self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mirabase-pydantic-ai")
                 future = self._executor.submit(self._save_turn, user_text, reply_text)
                 self._pending.add(future)
-        if full:
-            self._report(
-                MirabaseError(
-                    status=0,
-                    code="retain_backlog",
-                    message=f"{_MAX_PENDING_SAVES} turns are still being stored; this one was dropped.",
-                    retryable=True,
-                ),
-                "retain",
-            )
-            return
+        if dropped is not None:
+            self._report(dropped, "retain")
         if future is not None:
             future.add_done_callback(self._settled)
 

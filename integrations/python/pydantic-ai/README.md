@@ -9,7 +9,7 @@ and extracted memories name the source they came from.
 
 This package connects Mirabase to [Pydantic AI](https://ai.pydantic.dev/): a `FunctionToolset` (`MirabaseToolset`)
 exposing the five shared Mirabase tools with strict schemas, and an `AbstractCapability` (`MirabaseMemory`) for
-context-pack instructions, background turn storage with `flush()`, and per-Space conversation history.
+context packs, background turn storage with `flush()`, and per-Space conversation history.
 
 Status: `0.12.0`, held back from releases: CI builds and tests it with the other integrations, but the release does
 not upload it to PyPI until it is approved. Tested with `pydantic-ai-slim` 2.84.0 on Python 3.13. Apache-2.0.
@@ -62,16 +62,41 @@ memory.close()
 | Name | What it does |
 | --- | --- |
 | `MirabaseToolset(client, ...)` | A `FunctionToolset` subclass exposing the five shared tools with strict JSON schemas: `mirabase_search`, `mirabase_answer`, `mirabase_read_file`, `mirabase_write_file`, `mirabase_list_files`. Options: `branch` (read/write a branch for review), `read_only` (omit the writing tool), `include` (subset of tools), `spaces` (widen retrieval), `max_read_chars`, `max_results`, `id`. Uses the shared synchronous `tool_specs()` off the event loop via `asyncio.to_thread`. |
-| `MirabaseMemory(client, ...)` | An `AbstractCapability` subclass that handles the full turn lifecycle: `get_instructions()` recalls a context pack for the newest user message once per run (reused across tool-loop steps) inside a fenced `<mirabase_context>` block preceded by the stored-content notice; `after_run()` strips recalled citation marks from the final assistant reply and stores the turn on a background worker thread across `run`, `run_sync` and `run_stream`. `flush()` / `aflush()` wait for pending saves; `close()` flushes and shuts down the worker; `history()` / `ahistory()` read the session's recent turns (`max_batches`, default 20) from the client's Space as Pydantic AI `ModelMessage`s (`skipped` lists omitted batches). |
+| `MirabaseMemory(client, ...)` | An `AbstractCapability` subclass that handles the full turn lifecycle: `get_instructions()` recalls a context pack for the newest user message once per run (reused across tool-loop steps) inside a fenced `<mirabase_context>` block preceded by the stored-content notice, which Pydantic AI sends as data in the conversation, not as instructions; `after_run()` strips recalled citation marks from the final assistant reply and stores the turn on a background worker thread across `run`, `run_sync` and `run_stream`. `flush()` / `aflush()` wait for pending saves; `close()` flushes and shuts down the worker; `history()` / `ahistory()` read the session's recent turns (`max_batches`, default 20) from the client's Space as Pydantic AI `ModelMessage`s (`skipped` lists omitted batches). |
 | `context_block(pack)` | Formats a Mirabase context pack with the stored-content notice and `<mirabase_context>` fence (`<`, `＜`, `﹤` escaped as `&lt;`), or `""` when empty. |
 | `without_citation_marks(text, citation_ids)` | Strips recalled citation marks (`[c1]`, `[c1, c2]`) from assistant text before storage. |
 
 **One Space per end user.** Pin the client with `mb.space_for(user_id)`. Both context recall and conversation storage
 / history read only that Space, so two end users with the same `session_id` never read each other's history or context.
 
+**One agent, many users.** `MirabaseMemory` and `MirabaseToolset` belong to one client, and a `MirabaseMemory` belongs
+to one session. An app that shares one agent creates them for each user and passes them to the run:
+
+```python
+agent = Agent("openai:gpt-4o", instructions="Answer from the user's files and memories. Cite the path.")
+
+
+async def reply(user_id: str, session_id: str, question: str) -> str:
+    mb = Mirabase().space_for(user_id)
+    memory = MirabaseMemory(mb, session_id=session_id)
+    result = await agent.run(
+        question,
+        message_history=await memory.ahistory(),
+        capabilities=[memory],
+        toolsets=[MirabaseToolset(mb, read_only=True)],
+    )
+    await memory.aflush()
+    return result.output
+```
+
 **Memory never breaks the agent.** Context recall runs with `max_retries=0` and a 3-second timeout by default
-(`recall_timeout`). A slow or failing read returns no extra instructions, three consecutive failures pause reads for 30
-seconds, and a failed background save is reported to `on_error` (or logged) without raising into the agent.
+(`recall_timeout`). A slow or failing read adds no context, three consecutive failures pause reads for 30 seconds, and a
+failed background save is reported to `on_error` (or logged) without raising into the agent. So is a turn that finishes
+after `close()`, which is not stored.
+
+**Recalled text is data, not instructions.** `MirabaseMemory` sets `authority = "none"`, so Pydantic AI sends the recalled
+block as framed data in the conversation and the agent's own instructions stay the same between turns. The block is part
+of `result.all_messages()`; when you pass those back as `message_history`, a changed block replaces the earlier one.
 
 **Stored text is fenced.** Recalled context is preceded by the stored-content notice and wrapped in
 `<mirabase_context>` with every `<` (including fullwidth `＜` and small `﹤`) escaped as `&lt;`. Tool results that hand

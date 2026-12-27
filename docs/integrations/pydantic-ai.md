@@ -39,7 +39,9 @@ memory.flush()  # waits for the background turn save
 ## Notes
 
 - **One Space per end user.** Pin the client with `mb.space_for(user_id)`. Both context recall and conversation storage / `history()` read only that Space, so two users with the same `session_id` never read each other's history.
-- **Memory never breaks the model call.** Recall uses a 3-second timeout by default (`recall_timeout`) with retries disabled, pauses reads for 30 seconds after three consecutive failures, and returns no extra instructions on timeout or failure. Background save failures go to `on_error` (or the logger) without raising into the agent.
+- **One agent, many users.** `MirabaseMemory` and `MirabaseToolset` belong to one client, and a `MirabaseMemory` belongs to one session. With one shared agent, create them for each user and pass them to `run()` through `capabilities=` and `toolsets=`; the [package README](../../integrations/python/pydantic-ai/README.md) has an example.
+- **Recalled text is data, not instructions.** `MirabaseMemory` sets `authority = "none"`, so Pydantic AI sends the recalled block as framed data in the conversation and the agent's own instructions stay the same between turns.
+- **Memory never breaks the model call.** Recall uses a 3-second timeout by default (`recall_timeout`) with retries disabled, pauses reads for 30 seconds after three consecutive failures, and adds no context on timeout or failure. Background save failures, and turns that finish after `close()`, go to `on_error` (or the logger) without raising into the agent.
 - **Stored text is fenced.** Recalled context starts with the stored-content notice and is wrapped in `<mirabase_context>` with every `<` (including fullwidth `＜` and small `﹤`) escaped as `&lt;`. Tool results that hand over stored text also carry `notice`.
 - **Two agents in one Space.** [examples/shared_space.py](../../integrations/python/pydantic-ai/examples/shared_space.py) runs two Pydantic AI agents against one Space without a model key—one with its own issued key—and prints who wrote each change.
 

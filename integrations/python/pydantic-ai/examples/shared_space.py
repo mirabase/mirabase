@@ -104,7 +104,8 @@ def run_demo(owner: Mirabase, *, base_url: str | None = None) -> list[dict[str, 
             "grant_capabilities": ["knowledge:read", "knowledge:write"],
         }
     )
-    owner.spaces.members.set(reviewer_principal["id"], {"role": "editor"}, space_id=space_id)
+    # "direct": an agent otherwise needs a review to change a file someone else wrote.
+    owner.spaces.members.set(reviewer_principal["id"], {"role": "editor", "write_mode": "direct"}, space_id=space_id)
     expires_at = (datetime.now(UTC) + timedelta(minutes=10)).isoformat().replace("+00:00", "Z")
     issued_key = owner.keys.create(
         {
@@ -121,6 +122,9 @@ def run_demo(owner: Mirabase, *, base_url: str | None = None) -> list[dict[str, 
         raise RuntimeError("No new reviewer API token was issued.")
 
     try:
+        # Without a cursor the feed starts at the newest change, so take one before the agents write.
+        before = owner.changes.list(space=space_id)["cursor"]
+
         planner_memory = MirabaseMemory(space_client, session_id="launch-plan")
         planner = Agent(
             FunctionModel(_planner_model),
@@ -142,7 +146,7 @@ def run_demo(owner: Mirabase, *, base_url: str | None = None) -> list[dict[str, 
         reviewer_memory.close()
         print(f"Reviewer: {review_result.output}")
 
-        feed = owner.changes.list(space=space_id)
+        feed = owner.changes.list(cursor=before, space=space_id)
         changes = list(feed.get("data") or [])
         print("\nChanges recorded in Space", space_id)
         for change in changes:
