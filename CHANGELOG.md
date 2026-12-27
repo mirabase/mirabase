@@ -28,6 +28,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - CLI: `mirabase pull --dry-run` lists the files that would be downloaded and prints the summary (or one JSON object
   with `--json`) without downloading content, creating directories, changing files or writing `.mirabase-pull.json`.
 - Go SDK: `Entries.Diff` and `Files.Diff` compare two versions of a file (`VersionDiff`).
+- Examples: `examples/concurrent-edits` replays two writers editing one task list with plain writes, then with
+  `If-Match`, and checks whether a task was lost. It uses no model.
 - Python integrations: the unpublished `mirabase-agent-framework` package recalls context from a pinned Space before Microsoft Agent Framework calls the model.
 - Examples: `examples/subagent-handoff` uses hooks and one script with no dependencies to save Claude Code and Codex subagent reports in one Space and pass them to the next subagent. `examples/langgraph-to-openai-agents` hands work from a LangGraph agent to an OpenAI Agents SDK agent and sends the plan back when the research it was based on changes. Neither needs an engine or a key to try.
 - MCP: a Zed host guide and a `settings.json` fragment under `integrations/mcp/hosts/zed/`. Zed does not expand environment variables in headers, so the guide keeps the key in your own Zed settings, never in a project's `.zed/settings.json`.

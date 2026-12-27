@@ -6,11 +6,14 @@ They use the [file API](../../docs/api.md#several-agents-in-one-space) directly,
 sharing one starter key.
 
 Start the [local starter and load its address and key](../README.md#before-you-start). From the repository
-root, with Node.js 24 and Git, run:
+root, with Node.js 24.2 or later and Git, run:
 
 ```sh
 node examples/concurrent-edits/run.mjs
 ```
+
+Use the starter's own key, set by the commands linked above. In a Space created with 0.12.0 or later, an agent key
+that overwrites a file without `If-Match` gets `428 precondition_required`, so scenario 1 reports an error.
 
 The script uses only a loopback address. It creates or reuses the Space `ext:example-concurrent-edits` and
 leaves two synthetic Markdown lists there for inspection. Each run has a fresh directory. The initial
