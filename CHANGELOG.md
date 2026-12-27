@@ -37,6 +37,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 ### Changed
 
 - Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
+- Console: Reviews says when a file has changed since a proposal was made, before you decide. It can then compare the
+  proposal with the latest version, and Approve is disabled, because the engine refuses it. Reject still works.
 - The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.12.0`.
 

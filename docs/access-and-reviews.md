@@ -101,18 +101,18 @@ When a membership says `proposal`, an agent that edits another member's file sen
 
 Only a change to an existing file of someone else waits for review. A new file, and a later change to a file the agent created, is written directly: over REST, on `/mcp` and with `mira_save` on `/mcp/lean`. The same holds when the agent merges a [branch](architecture.md#an-agent-on-a-branch): it can merge its new files itself. To review new files as well, give the agent a write folder such as `/docs/drafts` and move what you accept out of it, or create the file yourself first, so that the agent's text for it becomes a proposal.
 
-Open **Reviews** in the self-hosted console to see what is waiting. The sidebar shows the number of open proposals once it has been read. Each row is one proposed change: the file, the Space, the agent that proposed it and when. **View changes** opens the proposal with its difference from the version it was made against.
+Open **Reviews** in the self-hosted console to see what is waiting. The sidebar shows the number of open proposals once it has been read. Each row is one proposed change: the file, the Space, the agent that proposed it and when. **View changes** opens the proposal with its difference from the version it was made against. If the file has a new version since, the page says **File changed since this proposal**, a switch shows the difference from the latest version instead, and **Approve** is disabled.
 
 | Action | What the console sends | Result |
 |---|---|---|
 | List | `GET /v2/spaces/{space_id}/proposals?status=open&limit=100` | Oldest first. Other statuses: `approved`, `rejected`, `withdrawn`. The console reads the first 20 Spaces and the oldest 100 proposals of each, and says when either is cut. |
-| View changes | `GET /v2/proposals/{id}` and `GET /v2/proposals/{id}/diff` | The proposal and a unified diff |
+| View changes | `GET /v2/proposals/{id}` and `GET /v2/proposals/{id}/diff`; for an open proposal also `GET /v2/proposals/{id}/diff?against=latest` | The proposal and a unified diff. The file has changed when the second diff's `from_version_id` is not the proposal's `base_version_id`. |
 | Approve change | `POST /v2/proposals/{id}/approve` | The proposed content becomes a new version of the file |
 | Reject change | `POST /v2/proposals/{id}/reject` | The file stays as it is |
 
 Who may decide: the owner of the Space, or an editor whose own writes are not limited to proposals, with the `knowledge:write` capability. The console hides the two buttons from a key without `knowledge:write` and from the proposal's own author; anyone else who is not a reviewer sees them, and the engine refuses the decision with its own message. The agent that made a proposal can take it back with `POST /v2/proposals/{id}/withdraw`.
 
-If someone else decided first, the engine answers `409 proposal_closed` and the console shows that sentence and reads the list again. If the file has a new version since the proposal was made, the answer is `409 proposal_conflict`, even when the two edits touch different lines: a proposal is not rebased onto the new version. Reject it and let the agent propose again from the current version.
+If someone else decided first, the engine answers `409 proposal_closed` and the console shows that sentence and reads the list again. If the file has a new version since the proposal was made, the answer is `409 proposal_conflict`, even when the two edits touch different lines: a proposal is not rebased onto the new version. The console shows this when you open the proposal; if the file changes while it is open, or the second comparison cannot be read, you see it after the click. Reject it and let the agent propose again from the current version.
 
 Reading and deciding proposals takes an API key. The self-hosted console forwards every request with the key `mirabase web` holds, so Reviews works there as soon as the key can see the Space. A Mirabase Cloud console session cannot read proposals yet, so the Mirabase Cloud console does not list Reviews; review there with an API key through the API or the SDKs.
 

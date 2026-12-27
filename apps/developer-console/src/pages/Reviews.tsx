@@ -4,7 +4,10 @@
  * approves or rejects it. Approving creates a new version of the file; rejecting leaves the file as it is.
  *
  * Shared by both editions. The list is read per Space; a proposal opens with its difference from the version it was
- * made against. Deciding takes `knowledge:write` (and, on the engine, being the Space's owner or an editor who is not
+ * made against. An open proposal is also compared with the file's current version: when that is no longer the version
+ * the proposal was made against, the page says so before the click, offers that comparison too and leaves only Reject,
+ * because the engine refuses the approval. Without that second comparison the page works from the first alone.
+ * Deciding takes `knowledge:write` (and, on the engine, being the Space's owner or an editor who is not
  * limited to proposals): a caller without it sees the same list without the two buttons. A decision that arrives late
  * (someone else decided first, or the file changed: 409) says so and reads the list again. Where proposals cannot
  * be read with this sign-in at all (a console session the engine sends to an API key), the page says so. Mirabase Cloud
@@ -16,7 +19,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { createAccessApi, PROPOSAL_STATUSES, PROPOSALS_PER_SPACE, type AccessKey, type Principal, type Proposal, type ProposalDiff, type ProposalStatus, type ReviewDecision } from "../access-api.ts"
+import { createAccessApi, PROPOSAL_STATUSES, PROPOSALS_PER_SPACE, type AccessKey, type DiffAgainst, type Principal, type Proposal, type ProposalDiff, type ProposalStatus, type ReviewDecision } from "../access-api.ts"
 import { NoticeBar, useCapabilities, type Notice } from "../actions.tsx"
 import { ApiError, type Api, type Session, type Space } from "../api.ts"
 import { UnifiedDiff } from "../diff.tsx"
@@ -38,11 +41,17 @@ type Detail = {
   readonly proposal: Proposal
   readonly diff: ProposalDiff | undefined
   readonly diffError: string
+  /** The comparison with the file's current version, only when the file has changed since the proposal. */
+  readonly latest: ProposalDiff | undefined
 }
 type People = { readonly principals: readonly Principal[]; readonly keys: readonly AccessKey[] }
 
 /** The sign-in cannot use the proposal routes at all: a console session, which the engine sends to an API key. */
 const keyOnly = (error: unknown): boolean => error instanceof ApiError && error.status === 403 && error.code === "api_key_required"
+
+/** The comparison with the current version, if that is no longer the version the proposal was made against. */
+const whenChanged = (proposal: Proposal, latest: ProposalDiff | undefined): ProposalDiff | undefined =>
+  proposal.base_version_id !== undefined && latest?.from_version_id !== undefined && latest.from_version_id !== proposal.base_version_id ? latest : undefined
 
 /** Open proposals oldest first (the longest waiting at the top); decided ones newest decision first. */
 export function sortProposals(rows: readonly Row[], status: ProposalStatus): readonly Row[] {
@@ -62,6 +71,7 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
   const [failure, setFailure] = useState<{ readonly keyOnly: boolean; readonly error: unknown } | undefined>(undefined)
   const [people, setPeople] = useState<People | undefined>(undefined)
   const [detail, setDetail] = useState<Detail | undefined>(undefined)
+  const [against, setAgainst] = useState<DiffAgainst>("base")
   const [opening, setOpening] = useState("")
   const [decisionError, setDecisionError] = useState("")
   const [deciding, setDeciding] = useState(false)
@@ -126,19 +136,22 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
     const access = createAccessApi(api)
     setOpening(row.proposal.id)
     setDecisionError("")
+    setAgainst("base")
     // Open at once, with what the list knows: the page moves on the click, not when the diff arrives.
-    setDetail({ row, proposal: row.proposal, diff: undefined, diffError: "" })
+    setDetail({ row, proposal: row.proposal, diff: undefined, diffError: "", latest: undefined })
     try {
       const proposal = await access.proposal(row.proposal.id)
-      let diff: ProposalDiff | undefined
       let diffError = ""
-      try {
-        diff = await access.proposalDiff(row.proposal.id)
-      } catch (caught) {
-        diffError = errorText(caught)
-      }
+      const [diff, latest] = await Promise.all([
+        access.proposalDiff(row.proposal.id).catch((caught: unknown) => {
+          diffError = errorText(caught)
+          return undefined
+        }),
+        // Only a help: without it an approval that comes too late still ends in the engine's 409.
+        proposal.status === "open" ? access.proposalDiff(row.proposal.id, "latest").catch(() => undefined) : undefined,
+      ])
       // Closed in the meantime: it stays closed.
-      setDetail((now) => (now?.row === row ? { row, proposal, diff, diffError } : now))
+      setDetail((now) => (now?.row === row ? { row, proposal, diff, diffError, latest: whenChanged(proposal, latest) } : now))
     } catch (caught) {
       setDetail((now) => (now?.row === row ? undefined : now))
       setFailure({ keyOnly: keyOnly(caught), error: caught })
@@ -178,6 +191,8 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
   const spacesFailed = spaces === undefined && spacesError !== undefined
   const reading = detail !== undefined && opening === detail.proposal.id
   const own = detail !== undefined && detail.proposal.author_principal_id === session.principal_id
+  const changed = detail?.latest !== undefined
+  const shown = against === "latest" ? detail?.latest : detail?.diff
   const choose = (next: ProposalStatus) => {
     if (next === status) return
     setRows(undefined)
@@ -204,18 +219,26 @@ export function Reviews({ api, session }: { readonly api: Api; readonly session:
           </p>
           <ErrorNote>{detail.diffError}</ErrorNote>
           {reading && <Skeleton height={DIFF_WAIT} />}
-          {detail.diff !== undefined && (
+          {changed && (
+            <div className="segments" role="radiogroup" aria-label={t("reviews.against")}>
+              {(["base", "latest"] as const).map((item) => (
+                <button key={item} type="button" role="radio" aria-checked={against === item} onClick={() => { setAgainst(item) }}>{t(`reviews.against.${item}`)}</button>
+              ))}
+            </div>
+          )}
+          {shown !== undefined && (
             <UnifiedDiff
-              diff={detail.diff}
-              messages={{ identical: t("reviews.diff.identical"), omitted: (reason) => lookup(language, `reviews.diff.${reason}`, t("reviews.diff.unavailable")), label: t("reviews.diff.label") }}
+              diff={shown}
+              messages={{ identical: t(against === "latest" ? "reviews.diff.identicalLatest" : "reviews.diff.identical"), omitted: (reason) => lookup(language, `reviews.diff.${reason}`, t("reviews.diff.unavailable")), label: t("reviews.diff.label") }}
             />
           )}
           <ErrorNote>{decisionError}</ErrorNote>
+          {changed && <p id="review-changed" className="note" role="status"><strong>{t("reviews.changed")}</strong> {t("reviews.changed.why")}</p>}
           {detail.proposal.status === "open" && mayDecide && own && <p className="muted small">{t("reviews.ownProposal")}</p>}
           <div className="row">
             {detail.proposal.status === "open" && mayDecide && !own && (
               <>
-                <button type="button" className="button button-primary" disabled={deciding || reading} aria-busy={deciding || undefined} onClick={() => { void decide("approve") }}>{t("reviews.approve")}</button>
+                <button type="button" className="button button-primary" disabled={deciding || reading || changed} aria-describedby={changed ? "review-changed" : undefined} aria-busy={deciding || undefined} onClick={() => { void decide("approve") }}>{t("reviews.approve")}</button>
                 <button type="button" className="button button-danger-quiet" disabled={deciding || reading} onClick={() => { void decide("reject") }}>{t("reviews.reject")}</button>
               </>
             )}
