@@ -17,14 +17,16 @@ const cursorFile = new URL("./.reviewer-cursor", import.meta.url);
 const store: CursorStore = {
   async load() {
     try {
-      const cursor = (await readFile(cursorFile, "utf8")).trim();
-      return cursor === "" ? undefined : cursor;
+      // The file names its Space first: a cursor from an earlier setup run belongs to a
+      // different Space and is discarded instead of failing with 422.
+      const [savedSpace, cursor] = (await readFile(cursorFile, "utf8")).trim().split("\n");
+      return savedSpace === spaceId && cursor ? cursor : undefined;
     } catch {
       return undefined;
     }
   },
   async save(cursor) {
-    await writeFile(cursorFile, `${cursor}\n`);
+    await writeFile(cursorFile, `${spaceId}\n${cursor}\n`);
   },
 };
 
