@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -524,37 +527,150 @@ func TestServerReplacesKindOfChangedPath(t *testing.T) {
 					r := newRig(t)
 					r.putKind(t, from, "/x")
 					c := r.client(t, restart)
-					x := filepath.Join(r.dir, "x")
-					local, branch, conflicts, named := shown(to, "x"), shown(to, "x"), 1, ""
-					switch from {
-					case "file":
-						write(t, x, "my edit\n")
-						local = append(local, "x (conflict): my edit")
-						branch = append(branch, "x (conflict): my edit")
-					case "symlink":
-						remove(t, x)
-						link(t, "my-target", x)
-						local = append(local, "x (conflict) -> my-target")
-						branch = append(branch, "x (conflict) -> my-target")
-					case "dir":
-						write(t, filepath.Join(x, "draft.md"), "my draft\n")
-						write(t, filepath.Join(x, ".env"), "SECRET=1\n")
-						local = []string{"x/", "x/draft.md: my draft", "x/.env: SECRET=1"}
-						conflicts, named = 0, "/x"
-					}
+					kept := r.changeKind(t, from, to)
 					r.removeRemote(t, "/x")
 					r.putKind(t, to, "/x")
 					res := c.next(t)
 					c.next(t)
-					want(t, "local", listing(t, r.dir), local...)
-					want(t, "branch", r.branchListing(t), branch...)
-					if len(res.Conflicts) != conflicts || conflicts == 1 && res.Conflicts[0].Path != "/x" {
-						t.Errorf("conflicts = %+v", res.Conflicts)
-					}
-					if got := notSynced(res); got != named {
-						t.Errorf("not synced = %s, want %s", got, named)
-					}
+					kept(res)
 				})
+			})
+		}
+	}
+}
+
+// changeKind changes x here, which is of the kind from, before the server puts one of the kind to in its place. The
+// function it returns checks that both are kept.
+func (r *rig) changeKind(t *testing.T, from, to string) (kept func(workspace.DrainResult)) {
+	t.Helper()
+	x := filepath.Join(r.dir, "x")
+	local, branch, conflicts, named := shown(to, "x"), shown(to, "x"), 1, ""
+	switch from {
+	case "file":
+		write(t, x, "my edit\n")
+		local = append(local, "x (conflict): my edit")
+		branch = append(branch, "x (conflict): my edit")
+	case "symlink":
+		remove(t, x)
+		link(t, "my-target", x)
+		local = append(local, "x (conflict) -> my-target")
+		branch = append(branch, "x (conflict) -> my-target")
+	case "dir":
+		write(t, filepath.Join(x, "draft.md"), "my draft\n")
+		write(t, filepath.Join(x, ".env"), "SECRET=1\n")
+		local = []string{"x/", "x/draft.md: my draft", "x/.env: SECRET=1"}
+		conflicts, named = 0, "/x"
+	}
+	return func(res workspace.DrainResult) {
+		t.Helper()
+		want(t, "local", listing(t, r.dir), local...)
+		want(t, "branch", r.branchListing(t), branch...)
+		if len(res.Conflicts) != conflicts || conflicts == 1 && res.Conflicts[0].Path != "/x" {
+			t.Errorf("conflicts = %+v", res.Conflicts)
+		}
+		if got := notSynced(res); got != named {
+			t.Errorf("not synced = %s, want %s", got, named)
+		}
+	}
+}
+
+func arrives(t *testing.T, what string, c <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-c:
+	case <-time.After(15 * time.Second):
+		t.Fatal("did not come: " + what)
+	}
+}
+
+// The same when the server's answer that the path is gone arrives after a listing that has the new one. "file to file"
+// is an ordinary edit of a file that a program on the other side saves by deleting it and writing it again.
+func TestLateAnswerThatAChangedPathIsGone(t *testing.T) {
+	for _, from := range []string{"file", "symlink"} { // The feed names the files of a folder, not the folder.
+		for _, to := range kinds {
+			t.Run(from+" to "+to, func(t *testing.T) {
+				r, b := newBetween(t)
+				if from == to {
+					r.putRemote(t, "/x", "before\n")
+					if from == "symlink" {
+						r.removeRemote(t, "/x")
+						r.linkRemote(t, "/x", "before")
+					}
+				} else {
+					r.putKind(t, from, "/x")
+				}
+				w, s := r.open(t)
+				defer w.Close()
+				var held, refreshed atomic.Bool
+				var once sync.Once
+				applied, cycled := make(chan struct{}), make(chan struct{})
+				onChange := w.OnRemoteChange
+				w.OnRemoteChange = func(p string) {
+					onChange(p)
+					if !held.Load() {
+						return
+					}
+					late := refreshed.Load()
+					once.Do(func() { close(applied) })
+					if late {
+						<-cycled // Otherwise the feed could repair the tree before the cycle reads it.
+					}
+				}
+				ctx := context.Background()
+				if err := w.Start(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Cycle(ctx); err != nil {
+					t.Fatal(err)
+				}
+				r.drain(t, w)
+				kept := r.changeKind(t, from, to)
+
+				asked, answer := make(chan struct{}), make(chan struct{})
+				b.run(func(rw http.ResponseWriter, req *http.Request) bool {
+					if !strings.HasSuffix(req.URL.Path, "/tree") || req.URL.Query().Get("path") != "/x" || !held.CompareAndSwap(false, true) {
+						return false
+					}
+					rec := httptest.NewRecorder()
+					b.h.ServeHTTP(rec, req)
+					close(asked)
+					<-answer
+					maps.Copy(rw.Header(), rec.Header())
+					rw.WriteHeader(rec.Code)
+					rw.Write(rec.Body.Bytes())
+					return true
+				})
+				r.removeRemote(t, "/x")
+				arrives(t, "the question about the path", asked)
+				r.putKind(t, to, "/x")
+				listed := make(chan error, 1)
+				go func() {
+					err := w.RefreshTree(ctx)
+					refreshed.Store(true)
+					listed <- err
+				}()
+				// The listing waits for the answer. One that does not is in the tree long before the time is up, and the
+				// answer then comes last. The time cannot make this fail when the listing does wait.
+				var err error
+				select {
+				case err = <-listed:
+					close(answer)
+				case <-time.After(300 * time.Millisecond):
+					close(answer)
+					err = <-listed
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				arrives(t, "the late answer", applied)
+				err = s.Cycle(ctx)
+				close(cycled)
+				if err != nil {
+					t.Fatal(err)
+				}
+				res := r.drain(t, w)
+				(&client{r: r, w: w, s: s}).next(t)
+				kept(res)
 			})
 		}
 	}

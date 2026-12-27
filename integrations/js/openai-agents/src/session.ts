@@ -100,19 +100,28 @@ export class MirabaseSession implements Session {
 
   /**
    * Stores a turn as one batch. When the input and the reply arrive in separate calls, messages without an
-   * assistant reply wait for it (they are part of `getItems` meanwhile).
+   * assistant reply wait for it (they are part of `getItems` meanwhile). When storing fails, only the messages of
+   * this call are dropped: add them again.
    */
   async addItems(items: AgentInputItem[]): Promise<void> {
     const messages = messagesOf(items);
     const cache = await this.loaded();
-    this.pending.push(...messages);
     if (!messages.some((message) => message.role === "assistant")) {
+      this.pending.push(...messages);
       cache.push(...messages);
       return;
     }
-    const batch = this.pending;
+    const waiting = this.pending;
+    const batch = [...waiting, ...messages];
     this.pending = [];
-    const entryId = await this.store.add(batch);
+    let entryId: string | undefined;
+    try {
+      entryId = await this.store.add(batch);
+    } catch (error) {
+      // Nothing was stored: what waited keeps waiting, so adding the reply again stores the whole turn.
+      this.pending = [...waiting, ...this.pending];
+      throw error;
+    }
     this.cache = [
       ...cache.filter((message) => message.entryId !== undefined),
       ...batch.map((message) => ({ ...message, ...(entryId === undefined ? {} : { entryId }) })),

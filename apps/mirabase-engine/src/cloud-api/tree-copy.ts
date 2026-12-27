@@ -47,6 +47,7 @@ export type CopyRun = {
 
 type SourceFile = EntryRow & {
   readonly labels: readonly string[]
+  readonly occurred_at: Date | null
   readonly latest: string
   readonly original_sha256: string | null
   readonly content_sha256: string | null
@@ -124,7 +125,11 @@ async function copyFile(run: CopyRun, source: SourceFile, path: ParsedPath, fiel
   const receipt = await createEntryWithAuthority(engineInTransaction(scoped, tx), {
     request: {
       input: identityInput(source, name),
-      source: { source_type: FILE_SOURCE_TYPE, collection_id: writer.spaceId, tier: "knowledge" },
+      source: {
+        source_type: FILE_SOURCE_TYPE, collection_id: writer.spaceId, tier: "knowledge",
+        // The copy is about the same event as the source, so it keeps the event's time.
+        ...(source.occurred_at === null ? {} : { occurred_at: source.occurred_at.toISOString() }),
+      },
       options: { dedupe: false },
     },
     metadata: {

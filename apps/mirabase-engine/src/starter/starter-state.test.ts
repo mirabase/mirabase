@@ -6,7 +6,8 @@ import { inspect } from "node:util"
 import { afterEach, beforeEach, expect, test } from "vitest"
 
 import { resolveApiKeySealRing, resolveWebhookSecretKey } from "../developer-api/config.js"
-import { starterApiUrl, starterBanner, starterForm, usesStandInModel } from "./starter-serve.js"
+import { starterApiUrl, starterBanner, starterForm, standInRoles } from "./starter-serve.js"
+import { standInNotice } from "./stand-in-notice.js"
 import { applySecrets, loadOrCreateSecrets, readCredentials, readSecrets, shellQuote, writeCredentials } from "./starter-state.js"
 
 let dir: string
@@ -144,12 +145,60 @@ test("the banner never prints the whole key: a prefix on the start that created 
   expect(later).not.toContain("mb_live_secr")
   expect(later).toContain("NOT a language model")
   expect(later).toContain("./scripts/setup-models.sh")
-  expect(usesStandInModel({ LLM_BASE_URL: "http://stub:4414/v1", LLM_MODEL: "stub-answer" })).toBe(true)
-  expect(usesStandInModel({ LLM_BASE_URL: "https://api.example/v1", LLM_MODEL: "some-model" })).toBe(false)
-  expect(usesStandInModel({ LLM_MODEL: "stub-answer" })).toBe(false)
+  // The model of the answers is named, not `LLM_MODEL`: here they have an endpoint of their own.
+  const own = { LLM_ANSWER_BASE_URL: "https://answers.example/v1", LLM_ANSWER_MODEL: "answerer" }
+  const banner = (more: Record<string, string>): string => starterBanner({ credentials, openedTenant: false, lock }, { ...env, ...more })
+  expect(banner(own)).toContain("Answers:    answerer")
+  expect(banner({ LLM_BASE_URL: "https://api.example/v1" })).toContain("Answers:    incomplete LLM configuration: missing LLM_MODEL")
   const bundled = { MIRABASE_EMBEDDING: "local", MIRABASE_EMBED_URL: "http://embeddings:8080/v1", MIRABASE_EMBED_MODEL: "qwen3-embedding-0.6b" }
   expect(starterBanner({ credentials, openedTenant: false, lock }, { ...env, ...bundled })).toContain("qwen3-embedding-0.6b, running on this machine")
   expect(starterBanner({ credentials, openedTenant: false, lock }, { ...env, MIRABASE_EMBEDDING: "hash" })).toContain("offline (hash)")
+})
+
+const STUB = { LLM_BASE_URL: "http://stub:4414/v1", LLM_MODEL: "stub-answer" }
+const REAL = { LLM_BASE_URL: "https://api.example/v1", LLM_MODEL: "some-model" }
+const REAL_ANSWERS = { LLM_ANSWER_BASE_URL: "https://answers.example/v1", LLM_ANSWER_MODEL: "answerer" }
+const REAL_MEMORIES = { LLM_DISTILL_BASE_URL: "https://distill.example/v1", LLM_DISTILL_MODEL: "distiller" }
+
+test("the stand-in is looked for in both roles, and the notice names the one that uses it", () => {
+  expect(standInRoles(STUB)).toEqual({ answers: true, memories: true })
+  expect(standInRoles({ ...STUB, ...REAL_ANSWERS })).toEqual({ answers: false, memories: true })
+  expect(standInRoles({ ...STUB, ...REAL_MEMORIES })).toEqual({ answers: true, memories: false })
+  for (const env of [{}, REAL, { LLM_MODEL: "stub-answer" }, { ...STUB, ...REAL_ANSWERS, ...REAL_MEMORIES }]) {
+    expect(standInRoles(env)).toEqual({ answers: false, memories: false })
+    expect(standInNotice(standInRoles(env))).toEqual([])
+  }
+  const notice = (env: Record<string, string>): string => standInNotice(standInRoles(env)).join("\n")
+  for (const env of [STUB, { ...STUB, ...REAL_ANSWERS }, { ...STUB, ...REAL_MEMORIES }]) {
+    expect(notice(env)).toContain("NOT a language model")
+    expect(notice(env)).toContain("./scripts/setup-models.sh")
+  }
+  expect(notice(STUB)).toMatch(/an answer is .* and a memory is/u)
+  expect(notice({ ...STUB, ...REAL_ANSWERS })).toMatch(/for memories[^]*each memory is a sentence copied from the file/u)
+  expect(notice({ ...STUB, ...REAL_ANSWERS })).not.toContain("answer")
+  expect(notice({ ...STUB, ...REAL_MEMORIES })).toMatch(/for answers[^]*each answer is the best-matching sentence/u)
+  expect(notice({ ...STUB, ...REAL_MEMORIES })).not.toContain("memory")
+})
+
+test("the banner names what makes the memories when it is not what answers", () => {
+  const banner = (env: Record<string, string>): string => starterBanner({ credentials: undefined, openedTenant: false, lock: {} as never }, env)
+  for (const env of [{}, REAL, STUB]) expect(banner(env)).not.toContain("Memories:")
+
+  const copied = banner({ ...STUB, ...REAL_ANSWERS })
+  expect(copied).toContain("Answers:    answerer\n")
+  expect(copied).toMatch(/Memories: {3}the stand-in .*NOT a language model: each memory is a sentence copied from the file\.\n.*Choose a real model before you import your own files/u)
+
+  const quoted = banner({ ...STUB, ...REAL_MEMORIES })
+  expect(quoted).toMatch(/Answers: {4}the stand-in .*NOT a language model: each answer is a quoted sentence\.\n/u)
+  expect(quoted).toContain("Memories:   distiller\n")
+  expect(quoted).not.toContain("a memory is")
+
+  const memoriesOnly = banner(REAL_MEMORIES)
+  expect(memoriesOnly).toContain("answers return 503")
+  expect(memoriesOnly).not.toContain("memories are extracted")
+  expect(memoriesOnly).toContain("Memories:   distiller\n")
+
+  expect(banner(REAL_ANSWERS)).toContain("Memories:   no model yet; no memories extracted.\n")
 })
 
 test("the banner names the commands of the form the starter runs in", () => {

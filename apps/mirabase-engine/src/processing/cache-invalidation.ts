@@ -13,6 +13,16 @@ const CacheDependencyRowSchema = z.object({
   dependency_hash: z.string(),
 })
 
+/** Takes a publication out of the cache for good; the next finished run with the same key replaces it. */
+export async function invalidatePublication(tx: Transaction, artifactId: string, reason: string): Promise<void> {
+  await tx.query(
+    `INSERT INTO artifact_invalidations (id, artifact_id, reason_code)
+     VALUES ($1, $2, $3)
+     ON CONFLICT DO NOTHING`,
+    [`inv_${hashParts([artifactId, reason]).slice(0, 32)}`, artifactId, reason],
+  )
+}
+
 export async function invalidateChangedCaches(
   tx: Transaction,
   tenant: string,
@@ -39,12 +49,6 @@ export async function invalidateChangedCaches(
     const component = FINGERPRINT_COMPONENTS.find((candidate) => candidate === row.dependency_kind)
     if (component === undefined || current[component] === row.dependency_hash) continue
     const reason = `dependency_changed:${component}`
-    const invalidationId = `inv_${hashParts([row.artifact_id, reason]).slice(0, 32)}`
-    await tx.query(
-      `INSERT INTO artifact_invalidations (id, artifact_id, reason_code)
-       VALUES ($1, $2, $3)
-       ON CONFLICT DO NOTHING`,
-      [invalidationId, row.artifact_id, reason],
-    )
+    await invalidatePublication(tx, row.artifact_id, reason)
   }
 }

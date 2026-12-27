@@ -23,6 +23,7 @@ export const PATHS = [
   'apps/developer-console/', // the console the first before hook builds, with its own package-lock.json
   'scripts/install.sh', // a file of the release (.goreleaser.yaml), in the snapshot's checksum file
   'integrations/mcp/hosts/', // compared with what the CLI writes, by its tests (internal/connect/connect_test.go)
+  '.github/ISSUE_TEMPLATE/', // the form `mirabase feedback` links to, read by its tests (internal/feedback/feedback_test.go)
   '.gitattributes', // how the files above are checked out
   // npm, Go and Vite also look in the folders above the one they run in. Only the first of these exists today.
   'package.json',

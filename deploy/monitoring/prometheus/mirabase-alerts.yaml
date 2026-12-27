@@ -166,6 +166,27 @@ groups:
         annotations:
           summary: "The sweep of expired idempotency records failed in the last 6 hours"
           description: "The table grows until it succeeds. The engine log names the error."
+      # The 12 hours are for a run that itself takes hours because many steps use up their time: no step can end 3 times in 6.
+      - alert: MirabaseRetentionStepNotFinishing
+        expr: |
+          sum without (outcome) (
+            increase(mirabase_retention_step_runs_total{outcome=~"failed|timed_out|skipped"}[6h]) + (clamp_max(min_over_time(mirabase_retention_step_runs_total{outcome=~"failed|timed_out|skipped"}[6h]), 1) unless last_over_time(mirabase_retention_step_runs_total{outcome=~"failed|timed_out|skipped"}[10m] offset 6h))
+              or increase(mirabase_retention_step_runs_total{outcome=~"failed|timed_out|skipped"}[6h])
+          ) > 2.5
+          or
+          sum without (outcome) (
+            increase(mirabase_retention_step_runs_total{outcome=~"failed|timed_out|skipped"}[12h]) + (clamp_max(min_over_time(mirabase_retention_step_runs_total{outcome=~"failed|timed_out|skipped"}[12h]), 1) unless last_over_time(mirabase_retention_step_runs_total{outcome=~"failed|timed_out|skipped"}[10m] offset 12h))
+              or increase(mirabase_retention_step_runs_total{outcome=~"failed|timed_out|skipped"}[12h])
+          ) > 2.5
+            and sum without (outcome) (mirabase_retention_step_runs_total{outcome=~"failed|timed_out|skipped"})
+            unless ignoring (outcome) (
+              increase(mirabase_retention_step_runs_total{outcome="succeeded"}[12h]) > 0
+                or (mirabase_retention_step_runs_total{outcome="succeeded"} > 0 unless last_over_time(mirabase_retention_step_runs_total{outcome="succeeded"}[10m] offset 12h))
+            )
+        labels: { severity: warning }
+        annotations:
+          summary: "A step of the hourly cleanup keeps failing to finish"
+          description: "The step named by the step label did not finish at least 3 times in 6 hours, or 3 times in 12 hours without finishing once; expired rows remain until it finishes. If the outcome is skipped, the step is still running from an earlier run. Restart the worker only if this continues with no retention.step_ended_late line for the step in the worker log, because a restart stops a slow step that is still making progress, such as billing. For other outcomes, the worker log shows the error or time limit."
       - alert: MirabaseContextBudgetOverrun
         expr: |
           increase(mirabase_context_budget_overruns_total[1h]) > 0

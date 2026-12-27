@@ -88,6 +88,11 @@ test("issues one statement per Space in a fixed order when a transaction spans t
   })
   await appendChangeEvents(tx, [event("space-b"), event("space-a"), event("space-b")], () => "topic")
   expect(seen).toEqual(["space-a", "space-b"])
+  // A Space with something to keep quiet about is locked in the same order, once, and only told when it has events.
+  seen.length = 0
+  const quiet = ["space-c", "space-b", "space-a", "space-a"].map((spaceId) => ({ tenant: "t", spaceId }))
+  expect(await appendChangeEvents(tx, [event("space-b")], (_tenant, spaceId) => spaceId, quiet)).toEqual(["space-b"])
+  expect(seen).toEqual(["space-a", "space-b", "space-c"])
 })
 
 test("wakes in-process waiters only after commit and not after a rollback", async () => {

@@ -110,16 +110,19 @@ class MirabaseSession(SessionABC):
 
     async def add_items(self, items: list[TResponseInputItem]) -> None:
         """Stores a turn as one batch. The runner adds the input and the reply in separate calls, so messages
-        without an assistant reply wait for it (they are part of ``get_items`` meanwhile)."""
+        without an assistant reply wait for it (they are part of ``get_items`` meanwhile). When storing fails, only
+        the messages of this call are dropped: add them again."""
         messages = _messages_of(items)
         async with self._lock:
             await self._loaded()
-            self._pending.extend(messages)
             if not any(role == "assistant" for role, _ in messages):
+                self._pending.extend(messages)
                 self._cache.extend(StoredMessage(role, content) for role, content in messages)  # type: ignore[union-attr]
                 return
-            batch, self._pending = self._pending, []
+            batch = [*self._pending, *messages]
+            # When this fails, what waited keeps waiting, so adding the reply again stores the whole turn.
             entry_id = await asyncio.to_thread(self._store.add, batch)
+            self._pending = []
             cache = [m for m in self._cache or [] if m.entry_id is not None]
             cache.extend(StoredMessage(role, content, entry_id) for role, content in batch)
             self._cache = cache

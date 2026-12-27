@@ -6,6 +6,7 @@ Thank you for helping. This guide covers how to report problems, how to propose 
 
 Anyone with a GitHub account can open an issue. You do not need to ask first, be a contributor or have a fix. If no form fits, [open a blank issue](https://github.com/mirabase/mirabase/issues/new?template=BLANK_ISSUE).
 
+- **Say how your first try went.** [Tell us](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml) what you wanted and what happened, in English or Chinese.
 - **Report a bug.** [Open a bug report](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml): what happened, and how to see it again if you can.
 - **Ask for a feature.** [Open a feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml). The problem is enough to start with; add the API you would like if you have one in mind.
 - **Ask us to connect a tool.** [Name the agent, app or framework](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml) and what it should do with Mirabase.
@@ -237,7 +238,7 @@ Run `pnpm check` (the linter, the type check and the engine's unit tests; no Doc
 - `pnpm check:boundaries` enforces the module boundaries and the engine's layers in `scripts/architecture/modules.json`: a new engine directory must be placed in a layer, and an inner layer may not start importing an outer one ([docs/architecture.md](docs/architecture.md#layers-and-the-dependency-rule)).
 - The pre-commit hook runs `./scripts/hooks/lint.sh`. Run it and `pnpm check` before you push.
 - A new endpoint or MCP tool needs its TypeSpec definition in `schema/developer/`, tests, and a `CHANGELOG.md` entry.
-- A new environment variable needs a description in `docs/environment-variables.json`. Then run `pnpm env:reference` to regenerate the reference and `.env.example`.
+- A new environment variable is a typed setting: define it in `apps/mirabase-engine/src/settings/definitions.ts` and read it with `readSetting`. Then run `pnpm env:reference` to regenerate the reference and `.env.example`.
 - Write commit messages, comments and user-facing text in English.
 
 ## Release process

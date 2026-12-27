@@ -2,9 +2,9 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 
-import { plural } from "../labels.js";
+import { keptLines, plural } from "../labels.js";
 import { isObject } from "../plan.js";
-import type { Progress, Target } from "../run.js";
+import type { Progress, Report, Target } from "../run.js";
 import { lastImport, runImport, undoLast } from "./import.js";
 import { alone, RunningError } from "./lock.js";
 import { Past, stateFolder } from "./past.js";
@@ -86,6 +86,7 @@ export async function agentsCommand({ positional, values, switches }: CommandInp
     // Without a key it is not known which Space is meant: the one written to last is the likely one.
     const past = pastOf(computer, tools.api, values.get("--space"));
     const seen = review(found, past);
+    if (!asJson && past === undefined && isUnknown(computer, tools.api, values.get("--space"))) console.log(unknownSpace(values.get("--space") as string, "What was imported there before is shown as new."));
     if (asJson) console.log(JSON.stringify({ applied: false, review: seen }, null, 2));
     else {
       printReview(seen);
@@ -115,7 +116,7 @@ export async function agentsCommand({ positional, values, switches }: CommandInp
     if (!("use" in again) || again.use.id !== space.id || (values.get("--space") === undefined && again.use.readers !== space.readers)) throw tools.usage("Who can read the Space changed just now. Nothing was sent. Run the command again.");
 
     tools.beforeWriting();
-    const { report, run, open } = await runImport(target, past, settled, decisions, { ...calls, signal: tools.signal, onProgress: tools.progress(settled.memories.length + settled.texts.length) });
+    const { report, run, open } = await runImport(target, past, settled, decisions, { ...calls, spaceName: values.get("--space"), signal: tools.signal, onProgress: tools.progress(settled.memories.length + settled.texts.length) });
     const waiting = settled.questions.filter((question) => decisions.answers[question.id] === undefined);
     if (asJson) console.log(JSON.stringify({ applied: true, space, report, ...(run === undefined ? {} : { run }), open, questions: waiting }, null, 2));
     else {
@@ -123,13 +124,19 @@ export async function agentsCommand({ positional, values, switches }: CommandInp
       if (open > 0) console.log(`${plural(open, "question is", "questions are")} open. Their memories were not imported; answer with --decisions.`);
       if (report.withheld.length > 0) console.log(`${plural(report.withheld.length, "memory looks", "memories look")} like a password together with the project's name, and ${report.withheld.length === 1 ? "was" : "were"} not sent.`);
       for (const failure of report.failed.slice(0, 10)) console.log(`  Failed: ${failure.message}`);
-      if (report.stopped !== undefined) console.log(`Stopped early: ${report.stopped} Run the same command again to go on.`);
+      for (const line of keptLines(report)) console.log(line);
+      if (report.stopped !== undefined) console.log(stoppedLine(report));
       if (report.interrupted === true) console.log("Interrupted. Run the same command again to go on.");
       if (report.written + report.updated > 0) console.log("Take it back: mirabase-migrate agents undo --apply");
     }
     if (report.interrupted === true) return 130;
     return report.failed.length > 0 || report.stopped !== undefined ? 1 : 0;
   }).catch(asUsage(tools));
+}
+
+/** A key that may not do it will not be able to the next time either: then the refusal itself says what helps. */
+function stoppedLine({ stopped, stoppedBy }: Pick<Report, "stopped" | "stoppedBy">): string {
+  return `Stopped early: ${stopped ?? ""}${stoppedBy === "not_allowed" ? "" : " Run the same command again to go on."}`;
 }
 
 /** What the person can do something about is said without a stack. */
@@ -140,7 +147,15 @@ const asUsage = (tools: CommandTools) => (error: unknown): never => {
 async function undo(computer: ScanOptions, values: ReadonlyMap<string, string>, switches: ReadonlySet<string>, tools: CommandTools): Promise<number> {
   if (switches.has("--count") || values.has("--decisions")) throw tools.usage(`Usage: ${UNDO_AGENTS_USAGE}`);
   const asJson = switches.has("--json");
-  const past = pastOf(computer, tools.api, values.get("--space"));
+  const named = values.get("--space");
+  let past = pastOf(computer, tools.api, named);
+  if (named?.startsWith("ext:") === true) {
+    // Only Mirabase knows for sure which Space has this name now.
+    if (switches.has("--apply")) {
+      const answer = await findSpace(await tools.connect(), named, { apiOrigin: tools.origin }).catch(asUsage(tools));
+      past = "use" in answer ? Past.named(stateFolder(computer), tools.api, answer.use.id) : undefined;
+    } else if (past === undefined && isUnknown(computer, tools.api, named)) throw tools.usage(unknownSpace(named, "Use its id or add --apply."));
+  }
   const last = past === undefined ? undefined : lastImport(past);
   if (past === undefined || last === undefined) {
     console.log(asJson ? JSON.stringify({ applied: false }, null, 2) : "There is no import of agent memories to take back.");
@@ -166,7 +181,8 @@ async function undo(computer: ScanOptions, values: ReadonlyMap<string, string>, 
   if (asJson) console.log(JSON.stringify({ applied: true, space, report }, null, 2));
   else {
     console.log(`Taken back: ${plural(report.forgotten + report.deleted, "item", "items")} removed, ${plural(report.restored ?? 0, "item", "items")} with the earlier text, ${plural(report.keptPreexisting, "item", "items")} left as you have ${report.keptPreexisting === 1 ? "it" : "them"}, ${plural(report.failed.length, "failed", "failed")}.`);
-    if (report.stopped !== undefined) console.log(`Stopped early: ${report.stopped} Run the same command again to go on.`);
+    for (const failure of report.failed.slice(0, 10)) if (failure.message !== report.stopped) console.log(`  Failed: ${failure.message}`);
+    if (report.stopped !== undefined) console.log(stoppedLine(report));
   }
   if (tools.signal.aborted) return 130;
   return report.failed.length > 0 || report.stopped !== undefined ? 1 : 0;
@@ -175,10 +191,17 @@ async function undo(computer: ScanOptions, values: ReadonlyMap<string, string>, 
 /** The log of the Space that is named, or else of the one written to last. */
 function pastOf(computer: ScanOptions, api: string, space: string | undefined): Past | undefined {
   const folder = stateFolder(computer);
-  if (space !== undefined && space !== "default") return Past.open(folder, { api, placement: `space:${space}` });
+  if (space !== undefined && space !== "default") return Past.named(folder, api, space);
   const startOf = (past: Past) => past.lastRun()?.s ?? "";
   return Past.found(folder, api).sort((a, b) => startOf(b).localeCompare(startOf(a)))[0];
 }
+
+/** Whether there are logs here, and none says which of them is the Space with this `ext:` name. */
+function isUnknown(computer: ScanOptions, api: string, space: string | undefined): boolean {
+  return space?.startsWith("ext:") === true && Past.found(stateFolder(computer), api).length > 0;
+}
+
+const unknownSpace = (space: string, then: string): string => `This computer has not imported into ${space} under that name, and cannot identify the Space without a key. ${then}`;
 
 function readersOf({ readers }: SpaceChoice): string {
   if (readers === undefined) return "it could not be checked who reads it";

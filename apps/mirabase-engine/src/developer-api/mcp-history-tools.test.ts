@@ -81,6 +81,11 @@ describe("file history", () => {
     expect((history["data"] as readonly { id: string }[]).map((version) => version.id)).toEqual([v2, v1])
     const lineage = await done(app, owner.token, "mira.files.history", { path: "/notes/plan.md", lineage: true })
     expect(lineage["data"]).toEqual(expect.any(Array))
+    // What the tool's description says: a version names the key that wrote it, not a person; the origins do not.
+    expect(history["data"]).toEqual([v2, v1].map((id) => expect.objectContaining({
+      id, created_at: expect.any(String), written_by: expect.objectContaining({ writer_name: "test key" }),
+    })))
+    expect(JSON.stringify(lineage["data"])).not.toContain("writer_name")
 
     const diff = await done(app, owner.token, "mira.files.diff", { path: "/notes/plan.md", from: v1 })
     expect(diff).toMatchObject({ from_version_id: v1, to_version_id: v2, identical: false })

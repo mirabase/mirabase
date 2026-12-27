@@ -27,6 +27,7 @@ import { invalidateSpaceExportsOfEntry } from "../tree-jobs/export-store.js"
 import { developerApiEnabled } from "../developer-api/config.js"
 import { eraseProposalsOfEntry } from "../dreaming/proposals.js"
 import { eraseKnowledgeOfEntry } from "./knowledge-erase.js"
+import { dropConflictRows } from "../memory/conflict-relations.js"
 import { dropEntryProvenance, dropMemoryProvenance } from "../memory/provenance.js"
 import { dropEntryTransitions } from "../memory/transitions.js"
 import { deleteEntryCueEmbeddings } from "../memory/applicability-cue-embeddings.js"
@@ -125,7 +126,7 @@ async function forgetErasedMemories(tx: Transaction, tenant: string, factIds: re
       "SELECT id, kind FROM facts WHERE tenant = $1 AND id = ANY($2::text[])", [tenant, [...factIds]],
     )).rows
     recordMemoryEvents(tx, factIds, "memory_forgotten", new Map(kinds.map((row) => [row.id, row.kind])), { erased: true })
-  }
+  } else recordMemoryEvents(tx, factIds, "memory_forgotten")
   await eraseMemoryIdsOfChanges(tx, tenant, factIds)
 }
 
@@ -248,6 +249,8 @@ async function deleteEntryScopedRows(
   )
   await dropMemoryProvenance(tx, purge.tenant, facts.erased)
   await dropEntryProvenance(tx, purge.tenant, purge.entryId)
+  // A written memory is its entry: what was noted between it and other memories goes with it.
+  if (options.developerApi) await dropConflictRows(tx, purge.tenant, [purge.entryId])
   // Earlier wordings of the facts this entry distilled (`memory/transitions.ts`); only the developer API line writes them.
   if (options.developerApi) await dropEntryTransitions(tx, purge.tenant, purge.entryId)
   // Typed knowledge of the entry (core migration `knowledge-ontology`). Deleting the entry's local entities cascades to

@@ -205,6 +205,14 @@ namespace MirabaseDev {
 
     /** The Space's own fact types, at most 20, about 1,600 tokens together. Everyone who can read the Space reads them. */
     types?: DevExtractionType[];
+
+    /**
+     * What happens when a memory saved in this Space changes or repeats an earlier one, on deployments that compare
+     * saved memories. `propose`: it is noted on both memories. `replace`: a certain change by the same writer also
+     * replaces the earlier memory; everything else is noted. Absent, the default: nothing is compared. Everyone who can
+     * read the Space reads it.
+     */
+    conflicts?: "propose" | "replace";
   }
 
   /**
@@ -283,6 +291,9 @@ namespace MirabaseDev {
     /** The new list of types, or `null` (or an empty list) to clear it. */
     @maxItems(20)
     types?: DevExtractionType[] | null;
+
+    /** What to do with changes between memories from now on: `propose` or `replace`. `off` and `null` clear it. */
+    conflicts?: "off" | "propose" | "replace" | null;
   }
 
   /** Used only when the Space is created; an existing Space is returned as it is. */

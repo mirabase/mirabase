@@ -7,6 +7,7 @@ cat >&2 << NOTICE
 Mirabase is ready on port $port.
   Your API key:   docker exec <container> /opt/mirabase/all-in-one/start.sh env
   MCP endpoint:   http://127.0.0.1:$port/mcp
+  Your own file:  docker exec -i <container> node /app/dist/starter/main.js try --name FILE "QUESTION" < FILE
 
 This all-in-one image is for trying Mirabase out. Recommended next steps:
   - Embeddings: the bundled model runs on the CPU and is slow on large imports. Point MIRABASE_EMBEDDING and

@@ -1,3 +1,5 @@
+import { z } from "zod"
+
 import { runAcrossAllTenants, type Queryable, type Transaction } from "@mirabase/database"
 
 import { tryAcquireAdvisoryXactLock } from "../db/advisory-lock.js"
@@ -9,6 +11,7 @@ import {
   storageReleaseClamped, storageUsageDriftBytes, storageUsageDriftSpaces, storageUsageRepairs, storageUsageStableDrift,
 } from "../observability/metric-defs.js"
 import { log } from "../observability/logger.js"
+import { readSweepCursor, writeSweepCursor, type SweepCursor } from "./sweep-cursor.js"
 
 /**
  * Storage usage (`api_usage_counters`, metric `storage_bytes`) against what a Space actually holds.
@@ -408,6 +411,14 @@ const DEFAULT_MAX_MILLIS = 20_000
 
 type Candidate = { readonly tenant: string; readonly space_id: string }
 
+/** Tenant and Space id; the lists are in this order. */
+type SpaceCursor = readonly [string, string]
+const SpaceCursorSchema = z.tuple([z.string(), z.string()])
+
+function parseSpaceCursor(value: string | undefined): SpaceCursor | undefined {
+  return value === undefined ? undefined : SpaceCursorSchema.parse(JSON.parse(value))
+}
+
 /** Live Spaces, in (tenant, id) order after the cursor. */
 const LIVE_SPACES_SQL = `SELECT space.tenant, space.id AS space_id FROM collections AS space
   WHERE space.deleted = FALSE AND space.state = 'active'
@@ -432,21 +443,24 @@ const GONE_COUNTERS_SQL = `SELECT counter.tenant, counter.space_id FROM api_usag
   LIMIT $3`
 
 /**
- * The reconciler of one worker process. Only the two cursors live here (a full pass takes as many runs as it needs;
- * with the hourly timer and 200 Spaces a run, 4,800 Spaces a day); what earlier runs saw is in `storage_usage_drift`,
- * shared by every worker and kept across restarts.
+ * The reconciler keeps nothing in memory. A full pass takes as many runs as it needs (with the hourly timer and 200
+ * Spaces a run, 4,800 Spaces a day); where the last run stopped (`sweep-cursor.ts`) and what earlier runs saw
+ * (`storage_usage_drift`) is in the database, shared by every worker and kept across restarts.
  */
 export function createStorageReconciler(engine: Engine, options: StorageReconcilerOptions): StorageReconciler {
   const maxSpaces = options.maxSpaces ?? DEFAULT_MAX_SPACES
   const maxMillis = options.maxMillis ?? DEFAULT_MAX_MILLIS
-  let liveCursor: readonly [string, string] | undefined
-  let goneCursor: readonly [string, string] | undefined
   return {
     async run(signal?: AbortSignal): Promise<StorageReconcileSummary> {
       const empty = { checked: 0, skippedBusy: 0, failed: 0, drifted: 0, stable: 0, repaired: 0, gone: 0, wrapped: false }
       if (options.mode === "off" || !engine.changeFeed.enabled) return empty
       const started = Date.now()
-      const list = (sql: string, cursor: readonly [string, string] | undefined) => runAcrossAllTenants(
+      let goneCursor = parseSpaceCursor(await readSweepCursor(engine.db, "retention:storage_gone"))
+      let liveCursor = parseSpaceCursor(await readSweepCursor(engine.db, "retention:storage_live"))
+      const saveCursor = async (name: SweepCursor, before: SpaceCursor | undefined, after: SpaceCursor | undefined): Promise<void> => {
+        if (before !== after) await writeSweepCursor(engine.db, name, after === undefined ? undefined : JSON.stringify(after))
+      }
+      const list = (sql: string, cursor: SpaceCursor | undefined) => runAcrossAllTenants(
         "due-work-scan",
         () => engine.db.query<Candidate>(sql, [cursor?.[0] ?? null, cursor?.[1] ?? null, maxSpaces]),
       )
@@ -508,11 +522,15 @@ export function createStorageReconciler(engine: Engine, options: StorageReconcil
         }
         return walked
       }
+      const goneFrom = goneCursor
       const goneWalked = await walk(goneRows, (row) => { goneCursor = [row.tenant, row.space_id] })
       if (goneWalked === goneRows.length && goneRows.length < maxSpaces) goneCursor = undefined
+      await saveCursor("retention:storage_gone", goneFrom, goneCursor)
+      const liveFrom = liveCursor
       const liveWalked = await walk(liveRows, (row) => { liveCursor = [row.tenant, row.space_id] })
       const wrapped = liveWalked === liveRows.length && liveRows.length < maxSpaces
       if (wrapped) liveCursor = undefined
+      await saveCursor("retention:storage_live", liveFrom, liveCursor)
       if (unrepaired.length > 0 && options.onStableDrift !== undefined) {
         await options.onStableDrift(unrepaired).catch((error: unknown) => {
           log.warn("storage_usage.notify_failed", undefined, error)
@@ -522,8 +540,6 @@ export function createStorageReconciler(engine: Engine, options: StorageReconcil
     },
   }
 }
-
-const reconcilers = new WeakMap<Engine, StorageReconciler>()
 
 /** The operator notice of a run: one warn line with the stable differences the worker did not correct. */
 async function warnStableDrift(drifts: readonly SpaceStorageCheck[]): Promise<void> {
@@ -536,19 +552,12 @@ async function warnStableDrift(drifts: readonly SpaceStorageCheck[]): Promise<vo
 }
 
 /**
- * The reconciliation step of the worker's retention timer, before the billing step: one reconciler per engine, never
- * throws. `MIRABASE_STORAGE_RECONCILE` was validated at startup.
+ * The reconciliation step of the worker's retention run, before the billing step. Returns the number of counters it
+ * corrected. `MIRABASE_STORAGE_RECONCILE` was validated at startup.
  */
-export async function reconcileStorageStep(engine: Engine, signal: AbortSignal): Promise<void> {
-  try {
-    let reconciler = reconcilers.get(engine)
-    if (reconciler === undefined) {
-      reconciler = createStorageReconciler(engine, { mode: storageReconcileMode(engine.env), onStableDrift: warnStableDrift })
-      reconcilers.set(engine, reconciler)
-    }
-    const summary = await reconciler.run(signal)
-    if (summary.checked + summary.failed > 0) log.info("storage_usage.reconciled", summary)
-  } catch (error) {
-    log.error("storage_usage.reconcile_failed", undefined, error)
-  }
+export async function reconcileStorage(engine: Engine, signal: AbortSignal): Promise<number> {
+  const reconciler = createStorageReconciler(engine, { mode: storageReconcileMode(engine.env), onStableDrift: warnStableDrift })
+  const summary = await reconciler.run(signal)
+  if (summary.checked + summary.failed > 0) log.info("storage_usage.reconciled", summary)
+  return summary.repaired
 }

@@ -115,3 +115,21 @@ test("the fallback endpoint is configured independently and the primary is unaff
   expect("response_format" in bodyOf(fetchMock, 0)).toBe(false)
   expect(bodyOf(fetchMock, 1).response_format).toEqual({ type: "json_object" })
 })
+
+test("escapes in a JSON reply that no database can store are dropped, and everything else stays", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => sseResponse(String.raw`{"a":"x\u0000y","b":"\ud83d\ude00","c":"cut\ud83d","d":"\\u0000","e":"\udc00\n"}`)))
+
+  const result = await createFactExtractorFromEnv(ENV).extractFacts("prompt")
+
+  expect(result.kind === "generated" ? JSON.parse(result.json) as unknown : result).toEqual({
+    a: "xy", b: "\u{1f600}", c: "cut\ufffd", d: String.raw`\u0000`, e: "\ufffd\n",
+  })
+})
+
+test("NUL in a prose answer is dropped, and an answer that writes the escape keeps it", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => sseResponse(String.raw`NUL is \u0000` + "\u0000.")))
+
+  const result = await createAnswerProviderFromEnv(ENV).generateAnswer("q", [{ index: 1, title: "t", text: "e" }])
+
+  expect(result).toMatchObject({ answer: String.raw`NUL is \u0000.` })
+})

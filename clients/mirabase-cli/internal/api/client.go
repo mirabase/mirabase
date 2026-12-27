@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/logx"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/termsafe"
 )
 
 // DefaultBaseURL is the default API URL; MIRABASE_API_URL overrides it.
@@ -259,16 +260,19 @@ type Error struct {
 	RequestID        string `json:"request_id"`
 	Retryable        bool   `json:"retryable"`
 	CurrentVersionID string `json:"current_version_id"`
-	RetryAfter       time.Duration
-	Raw              json.RawMessage
+	// RequiredCapability is what the key lacks, on a 403 from one capability check.
+	RequiredCapability string `json:"required_capability"`
+	RetryAfter         time.Duration
+	Raw                json.RawMessage
 }
 
+// Error is one line without control characters: the message can repeat what someone else wrote, such as a file name.
 func (e *Error) Error() string {
 	// A response that did not come from the API (a proxy's plain-text error page) carries no request id.
 	if e.RequestID == "" {
-		return fmt.Sprintf("%d %s: %s", e.Status, e.Code, e.Message)
+		return termsafe.Line(fmt.Sprintf("%d %s: %s", e.Status, e.Code, e.Message))
 	}
-	return fmt.Sprintf("%d %s: %s (request %s)", e.Status, e.Code, e.Message, e.RequestID)
+	return termsafe.Line(fmt.Sprintf("%d %s: %s (request %s)", e.Status, e.Code, e.Message, e.RequestID))
 }
 
 // StatusOf returns the HTTP status of err, or 0 when it is not an API error.
@@ -489,33 +493,48 @@ func isDecimalSeconds(s string) bool {
 }
 
 func (c *Client) json(ctx context.Context, method, p string, q url.Values, idem string, in, out any) error {
-	o := reqOpts{query: q}
+	var headers map[string]string
+	if idem != "" {
+		headers = map[string]string{"Idempotency-Key": idem}
+	}
+	resp, err := c.send(ctx, method, p, q, headers, in, method == http.MethodGet)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if out == nil {
+		io.Copy(io.Discard, resp.Body)
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// send makes one call with an optional JSON body and returns the open response. Calls that only read are retried here a
+// few times. The others are tried once (the upload journal replays writes), except when the connection could not be
+// opened: then nothing was sent, and trying again is safe for any call.
+func (c *Client) send(ctx context.Context, method, p string, q url.Values, headers map[string]string, in any, reads bool) (*http.Response, error) {
+	o := reqOpts{query: q, headers: headers}
 	var payload []byte
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		payload = b
 		o.size = int64(len(b))
 		o.ctype = "application/json"
 	}
-	if idem != "" {
-		o.headers = map[string]string{"Idempotency-Key": idem}
-	}
 	var last error
-	// Read requests are retried here a few times. Writes are tried once (the upload journal replays them), except when
-	// the connection could not be opened: then nothing was sent, and trying again is safe for any method.
 	const tries = 3
 	for i := range tries {
 		if i > 0 {
 			wait, ok := RetryWait(last, time.Duration(i)*300*time.Millisecond)
 			if !ok {
-				return last
+				return nil, last
 			}
 			select {
 			case <-ctx.Done():
-				return ctx.Err()
+				return nil, ctx.Err()
 			case <-time.After(wait):
 			}
 		}
@@ -523,21 +542,15 @@ func (c *Client) json(ctx context.Context, method, p string, q url.Values, idem 
 			o.body = bytes.NewReader(payload)
 		}
 		resp, err := c.do(ctx, method, p, o)
-		if err != nil {
-			last = err
-			if !Retryable(err) || (method != http.MethodGet && !notSent(err)) {
-				return err
-			}
-			continue
+		if err == nil {
+			return resp, nil
 		}
-		defer resp.Body.Close()
-		if out == nil {
-			io.Copy(io.Discard, resp.Body)
-			return nil
+		last = err
+		if !Retryable(err) || (!reads && !notSent(err)) {
+			return nil, err
 		}
-		return json.NewDecoder(resp.Body).Decode(out)
 	}
-	return last
+	return nil, last
 }
 
 // notSent reports whether err happened while opening the connection, before any of the request was sent.

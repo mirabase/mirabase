@@ -1,3 +1,4 @@
+import { settingText } from "../settings/read.js"
 import { DEFAULT_ENRICH_WORKER_COUNT, DEFAULT_MEDIA_WORKER_COUNT, resolveLaneWorkerCounts } from "./worker-pool.js"
 
 /**
@@ -24,8 +25,8 @@ export type WorkerLanes = { readonly media: number; readonly enrich: number; rea
  */
 export function resolveWorkerLanes(env: Readonly<Record<string, string | undefined>>, poolSize: number, workerCount: number): WorkerLanes {
   const configured = resolveLaneWorkerCounts(env)
-  const isSet = (name: string): boolean => (env[name]?.trim() ?? "") !== ""
-  const unset = [MEDIA_ENV, ENRICH_ENV].filter((name) => !isSet(name))
+  const isSet = (name: typeof MEDIA_ENV | typeof ENRICH_ENV): boolean => settingText(env, name) !== undefined
+  const unset = ([MEDIA_ENV, ENRICH_ENV] as const).filter((name) => !isSet(name))
   const fixed = (isSet(MEDIA_ENV) ? configured.media : 0) + (isSet(ENRICH_ENV) ? configured.enrich : 0)
   const share = unset.length === 0 ? 0 : Math.max(1, Math.floor((poolSize - workerCount - fixed - WORKER_POOL_HEADROOM) / unset.length))
   const media = isSet(MEDIA_ENV) ? configured.media : Math.min(DEFAULT_MEDIA_WORKER_COUNT, share)

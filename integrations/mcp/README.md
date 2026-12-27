@@ -10,8 +10,8 @@ and extracted memories name the source they came from.
 This package connects your agent hosts to the Mirabase MCP server. `npx @mirabase/mcp install` finds the applications on
 your computer and lets each one sign in with OAuth or use an API key; there are also one-click install links and
 copy-paste configs for Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop, DeepSeek
-Harness (`dsh`), Gemini CLI, goose, Cline and Zed. Once connected, an agent can save notes, files and memories in your
-Spaces and find them again in a later session, or from another application, with their source.
+Harness (`dsh`), GitHub Copilot CLI, OpenCode, Gemini CLI, goose, Cline and Zed. Once connected, an agent can save notes,
+files and memories in your Spaces and find them again in a later session, or from another application, with their source.
 
 **What you need.** An account on the [console](https://console.mirabase.io) (sign in with GitHub or a code sent to your
 email; the free plan needs no card), or [your own engine](https://mirabase.io/developers/self-hosting) and a key it issued.
@@ -41,7 +41,7 @@ In a terminal the installer asks, in this order:
      accepts keys only, so the installer does not offer sign-in there.
 3. **What to do with an entry that is already there**: replace it or keep it, per application.
 
-It then shows the plan, asks once before writing, and for Claude Code offers to run `claude mcp add` (and
+It then shows the plan with the exact lines it will change in each file, asks once before writing, and for Claude Code offers to run `claude mcp add` (and
 `claude mcp remove` first when an older entry is in the way).
 
 | Application | Sign in with OAuth | API key |
@@ -51,6 +51,8 @@ It then shows the plan, asks once before writing, and for Claude Code offers to 
 | Cursor | `url` in `~/.cursor/mcp.json`; then Customize, MCPs, Sign In | `url` and an `Authorization` header with `${env:MIRABASE_AUTH}`, a copy of the variable (see below) |
 | Devin Desktop (formerly Windsurf) | `url` in `~/.config/devin/mcp_config.json`; then Customize, MCPs, This computer, Authenticate | `url` and an `Authorization` header with `${env:MIRABASE_API_KEY}` |
 | VS Code | `type` and `url` in `~/.copilot/mcp-config.json`; then Chat: Open Customizations, MCP Servers, Authenticate | `type`, `url` and an `Authorization` header with `${MIRABASE_API_KEY}` (VS Code 1.142 or newer) |
+| GitHub Copilot CLI (after 0.12.0) | `type`, `url` and `tools` in `~/.copilot/mcp-config.json`; then `/mcp auth mirabase` in the CLI | the same with an `Authorization` header with `${MIRABASE_API_KEY}` |
+| OpenCode (after 0.12.0) | `type` and `url` in `~/.config/opencode/opencode.json` or `opencode.jsonc`; then `opencode mcp auth mirabase` | the same with `"oauth": false` and an `Authorization` header with `{env:MIRABASE_API_KEY}` |
 | Claude Desktop, claude.ai | a custom connector with the address ([claude.ai/customize/connectors](https://claude.ai/customize/connectors)); the config file is not changed | `mcp-remote` in `claude_desktop_config.json`, with a placeholder to replace |
 | ChatGPT | a custom MCP server at [chatgpt.com/plugins](https://chatgpt.com/plugins), with the address and OAuth | not supported (it sends no key) |
 | DeepSeek Harness | not set up by the installer | the entry in `~/.dsh/cordis.patch.yml` |
@@ -75,7 +77,8 @@ For Codex sessions in separate Git worktrees, see [Share a Space across Paradev 
 | `--auth key` | Entries name the key's variable; the key in it is checked first. A refused key, or an empty variable, stops the installer with nothing written and exit status 1; `--no-verify` skips the check and writes the entries for a key set later. |
 | `--write-key` | With `--auth key`: write the key itself into the configuration files (plain text). Never into project files. |
 | `--hosts a,b` | The applications to connect (`--host <name>` repeats). Default: the ones found. `devin-desktop` is another name for `windsurf`. |
-| `--keep-existing` | Keep an entry of the same name that is already there instead of replacing it. |
+| `--replace-existing` | Replace an entry of the same name that is already there (after 0.12.0). Without it, `--yes` updates only an entry the installer wrote and nobody changed since, and keeps any other. |
+| `--keep-existing` | Keep every entry of the same name that is already there. |
 | `--yes` | Write without asking. Without a terminal, nothing is written unless it is given. |
 | `--dry-run` | Show the plan and write nothing. |
 
@@ -88,6 +91,23 @@ MIRABASE_API_KEY=... npx @mirabase/mcp install --auth key --hosts codex --yes
 
 For Claude Code this prints the `claude mcp add` command and does not run it: run it yourself.
 
+### Take it back
+
+(In releases after 0.12.0.)
+
+```sh
+npx @mirabase/mcp undo                        # everything it wrote
+npx @mirabase/mcp undo --hosts codex,cursor   # only these
+npx @mirabase/mcp undo --project              # the files in this repository
+```
+
+It shows what it will take back and asks for confirmation. A file that has not changed since is restored byte for byte, and a file the installer created is removed. If you edited the file since, only the `mirabase` entry goes back to what it was and your changes stay. If you edited the entry itself, undo asks first; with `--yes`, it leaves the entry as it is. For Claude Code, it offers to run `claude mcp remove`. A connection you approved in the browser stays listed in the console under Agents until you revoke it. Undo covers changes made by installer versions that have this command.
+
+The record that undo reads is `~/.config/mirabase/connections.json` (`$XDG_CONFIG_HOME`; `%APPDATA%\mirabase` on Windows),
+readable only by you. It names the files and entries that were written and holds no key.
+
+### Details
+
 From this checkout (Node.js 24 and pnpm; `integrations/` is a pnpm workspace of its own, and this installs only what
 this package needs):
 
@@ -99,14 +119,25 @@ cd ..
 node integrations/mcp/dist/cli.js install
 ```
 
-- It looks for each host's config folder under your home directory and adds a `mirabase` entry to the ones you
+- It looks for each host's config folder under your home directory, and for its command on your `PATH`, and adds a `mirabase` entry to the ones you
   choose. `--project` writes the repository files (`.mcp.json` for Claude Code and VS Code, `.cursor/mcp.json`,
-  `.codex/config.toml`, `.devin/mcp_config.json`) in the current directory instead; they never hold a key.
+  `.codex/config.toml`, `.devin/mcp_config.json`, `opencode.json`) in the current directory instead; they never hold a key.
 - The only network requests are the key check (`/v2/whoami`) and, for a server other than Mirabase Cloud, the
-  question whether it offers sign-in (its protected resource metadata). Only the `mirabase` entry is touched; when it is
-  replaced, settings you added to it are only in the backup. A file it changes is first copied to
-  `<file>.mirabase-backup`, readable by its owner only; a file it cannot read as plain JSON is left alone and the
+  question whether it offers sign-in (its protected resource metadata). Only the `mirabase` entry is touched, and comments
+  and formatting in the file stay. When the entry is updated for the same server, settings you added to it stay; when it
+  was for another server, they are only in the backup. A file it changes is first copied to
+  `<file>.mirabase-backup`, readable by its owner only; a later change is copied to `<file>.mirabase-backup-2` and so on,
+  so the first backup remains unchanged. A file with a syntax error is left alone and the
   snippet to add by hand is printed (with the variable, never the key). Running it again changes nothing.
+- For each file's changed lines, plan and undo show entry and field names, environment variable names, server
+  addresses, and settings that cannot hold a secret (such as `true`, `"http"`, `"npx"`, or a timeout). Every other
+  value, all comments, any name that looks like a key, and the user, query, and unknown path parts of an address appear
+  as `<hidden>`; the key is never shown.
+- Linked config files show their real path after `->` in the plan, and links in the home directory are followed so the
+  real file is changed. With `--project`, links inside the repository are followed, while a link to a file outside the
+  Git repository (or outside the current directory when there is no repository) is not written or changed and appears as
+  a manual step with its real path and the entry to add; `undo --project` follows the same rule.
+- The installer does not run as root, and it does not write a key into a file inside a Git repository.
 - Claude Code keeps its user-level servers in a state file it rewrites itself, so the installer reads that file
   only to see whether an entry is there, and runs or prints the `claude mcp` command (or use `--project`).
 - Cursor's Agents Window on macOS and Linux does not pass a variable to MCP servers when its name ends in `_KEY`,
@@ -114,8 +145,9 @@ node integrations/mcp/dist/cli.js install
   So Cursor's entry names `MIRABASE_AUTH`, and the installer prints the line to add to your shell profile:
   `export MIRABASE_AUTH="$MIRABASE_API_KEY"`. A name you give with `--key-env` is kept, with a warning when it has
   such an ending. When an earlier version wrote an entry for the same address, running the installer again changes only
-  the variable's name in it; your other settings stay. A `mirabase` entry that does not look like the installer's, such
-  as one that starts a command, is left alone, and the entry to add by hand is printed. Cursor
+  the variable's name in it; your other settings stay. If a `mirabase` entry does not look like the installer's (such as
+  one that starts a command), the installer leaves it alone and prints the entry to add by hand. Pass
+  `--replace-existing` to replace it (after 0.12.0). Cursor
   [announced a fix for 3.37](https://forum.cursor.com/t/env-name-in-mcp-json-is-not-resolved-when-name-ends-in-token-or-key/179948/9);
   we have not seen it yet.
 - VS Code's entry goes into `~/.copilot/mcp-config.json` (`$COPILOT_HOME`), a file its default agent reads itself;
@@ -170,6 +202,8 @@ code) to match. For Cursor, both name a copy of the variable instead: `AGENT_AUT
 | [Cursor](hosts/cursor/) | `install-link.txt`, `mcp.json` | Cursor, with the key variable and its copy in your shell profile | cursor.com/docs/mcp and /install-links |
 | [Devin Desktop (formerly Windsurf)](hosts/windsurf/) | `mcp_config.json` | Devin Desktop, started from a shell that has the key variable | Devin's MCP configuration documentation |
 | [VS Code](hosts/vscode/) | `.mcp.json` | VS Code 1.142 or newer, with the key variable in your shell profile | VS Code MCP configuration reference, and VS Code's source at 1.149.1 |
+| [GitHub Copilot CLI](hosts/copilot-cli/) | `mcp-config.json` | GitHub Copilot CLI, started from a shell that has the key variable | GitHub's documentation (read, not yet tried in the CLI) |
+| [OpenCode](hosts/opencode/) | `opencode.json` | OpenCode, started from a shell that has the key variable | OpenCode's documentation (read, not yet tried in OpenCode) |
 | [DeepSeek Harness](hosts/deepseek-harness/) (since 0.11.5) | `mirabase.cordis.yml` | DeepSeek Harness (`dsh`), started from a shell that has the key variable (or with it in `~/.dsh/.env`) | dsh's MCP client README and memory-server guide, plus `dsh --dump-config` and a headless session on the [tested dsh version](../../docs/mcp.md#deepseek-harness) |
 | [Gemini CLI](hosts/gemini-cli/) | `settings.json` | Gemini CLI, started from a shell that has the key variable | Gemini CLI MCP server and configuration documentation |
 | [goose](hosts/goose/) | `config.yaml` | goose, started from a shell that has the key variable | goose configuration documentation, and a session on goose 1.64.0 |
@@ -182,7 +216,8 @@ The installer itself needs Node.js 22 or newer; building it from this checkout n
 under `hosts/` point at Mirabase Cloud; each README says how to point them at a self-hosted server.
 
 Formats were read on 2026-11-17 (Cursor links), 2026-11-26 (Claude Code, Codex, Claude Desktop), 2026-12-14 (DeepSeek
-Harness), 2026-12-18 (Gemini CLI), 2026-12-22 (Cursor, Devin Desktop, VS Code, goose, Zed) and 2026-12-23 (Cline).
+Harness), 2026-12-18 (Gemini CLI), 2026-12-22 (Cursor, Devin Desktop, VS Code, goose, Zed), 2026-12-23 (Cline) and
+2026-12-27 (GitHub Copilot CLI, OpenCode; Codex and Cursor again).
 
 **Lean by default.** The configs use `https://api.mirabase.io/mcp/lean`: a short list of tools for memory and files,
 which costs an agent the fewest tokens per turn. Its six tools have their own names (`mira_search`, `mira_read`,

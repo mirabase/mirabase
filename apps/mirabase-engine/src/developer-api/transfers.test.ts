@@ -364,6 +364,43 @@ describe("import", () => {
     for (const name of ["secret-link", "escape", "huge.bin", "ok.md", "later"]) expect(stored).not.toContain(name)
   })
 
+  test("two members whose paths differ only in how an accented letter is stored: the second fails with path_conflict, also under overwrite", async () => {
+    const [composed, decomposed] = ["Caf\u00e9.md", "Cafe\u0301.md"]
+    const source = await uploadArchive(world, "/archives/unicode.tar", tarOf([{ path: composed, body: "first" }, { path: decomposed, body: "second" }]))
+    const jobId = await importJob(source, { path: "/unicode", on_conflict: "overwrite" })
+    expect(await run(world)).toBe(1)
+    expect(await job(world, jobId)).toMatchObject({
+      status: "succeeded", result: { created: 1, updated: 0, failed: 1, failures: [{ index: 1, code: "path_conflict" }] },
+    })
+    expect(await rawOf(`/unicode/${composed}`, world.filesB)).toBe("first")
+    expect(await rawOf(`/unicode/${decomposed}`, world.filesB)).toBe("first")
+  })
+
+  test("two members whose paths differ only in case: the first is imported, the second fails with path_conflict instead of vanishing or replacing it", async () => {
+    // A Linux archive can hold all of these; a Space cannot, because its paths ignore case.
+    const members = [
+      { path: "Makefile", body: "first" }, { path: "makefile", body: "second" },
+      { path: "Docs/a.md", body: "upper folder" }, { path: "docs/a.md", body: "lower folder" }, { path: "docs/b.md", body: "only here" },
+    ]
+    const source = await uploadArchive(world, "/archives/case.tar", tarOf(members))
+    for (const [path, on_conflict] of [["/skip", "skip"], ["/overwrite", "overwrite"]] as const) {
+      const jobId = await importJob(source, { path, on_conflict })
+      expect(await run(world)).toBe(1)
+      const done = await job(world, jobId)
+      expect(done).toMatchObject({ status: "succeeded", result: { created: 3, updated: 0, skipped: 0, failed: 2 } })
+      expect(done.result?.failures).toEqual([{ index: 1, code: "path_conflict" }, { index: 3, code: "path_conflict" }])
+      expect(await rawOf(`${path}/Makefile`, world.filesB)).toBe("first")
+      expect(await rawOf(`${path}/Docs/a.md`, world.filesB)).toBe("upper folder")
+      expect(await rawOf(`${path}/docs/b.md`, world.filesB)).toBe("only here")
+    }
+    // The same path twice is an archive that was appended to: the later member still wins.
+    const appended = await uploadArchive(world, "/archives/appended.tar", tarOf([{ path: "n.md", body: "old" }, { path: "n.md", body: "new" }]))
+    const jobId = await importJob(appended, { path: "/appended", on_conflict: "overwrite" })
+    expect(await run(world)).toBe(1)
+    expect(await job(world, jobId)).toMatchObject({ result: { created: 1, updated: 1, failed: 0 } })
+    expect(await rawOf("/appended/n.md", world.filesB)).toBe("new")
+  })
+
   test("job creation checks: not a tar 422, over the limit 413, invisible source 404, target outside the write root 403", async () => {
     const markdown = await entryIdOf(world, "/outside.md")
     expect(await refused(await send(world, "POST", B_IMPORTS, { source_entry_id: markdown }), 422)).toMatchObject({
@@ -443,6 +480,19 @@ describe("chunks, crashes and revocation", () => {
     expect(await count(`SELECT 1 FROM versions AS v JOIN entries AS e ON e.id = v.entry_id WHERE e.collection_id = $1`, [SPACE_B])).toBe(250)
   })
 
+  test("after a crash the resumed import still knows the paths of the members before its checkpoint", async () => {
+    const members = Array.from({ length: 205 }, (_, index) => ({ path: `f${String(index)}.md`, body: String(index) }))
+    const source = await uploadArchive(world, "/archives/case-bulk.tar", tarOf([...members, { path: "F0.md", body: "another file" }]))
+    const jobId = await importJob(source, { on_conflict: "overwrite" })
+    await expect(run(world, { afterChunk: ({ chunk }) => { if (chunk === 1) throw new SimulatedCrash("crash") } })).rejects.toBeInstanceOf(SimulatedCrash)
+    await makeClaimable(world, jobId)
+    expect(await run(world)).toBe(1)
+    expect(await job(world, jobId)).toMatchObject({
+      status: "succeeded", result: { created: 205, updated: 0, failed: 1, failures: [{ index: 205, code: "path_conflict" }] },
+    })
+    expect(await rawOf("/f0.md", world.filesB)).toBe("0")
+  })
+
   test("a key revoked during import: the next chunk gets 401 and imported files stay", async () => {
     const key = await world.fixture.seedKey({ principalId: "principal-alice" })
     const source = await uploadArchive(world, "/archives/bulk.tar", manyFiles(250))
@@ -503,6 +553,74 @@ describe("retention and invalidation", () => {
     expect((await job(world, jobId)).result?.archive).toBeUndefined()
     expect(await sweepFinishedTreeJobs(world.fixture.engine.db)).toBe(1)
     expect(await count("SELECT 1 FROM tree_jobs")).toBe(0)
+  })
+
+  test("artifacts that cannot be deleted are tried once per sweep and do not keep it from the others", async () => {
+    const jobId = await exportJob()
+    expect(await run(world)).toBe(1)
+    await world.fixture.admin.query("UPDATE tree_jobs SET artifact_expires_at = now() - interval '1 second' WHERE id = $1", [jobId])
+    // More of them than one batch holds, all older than the good one.
+    await world.fixture.admin.query(
+      `INSERT INTO tree_jobs SELECT (jsonb_populate_record(good, jsonb_build_object(
+          'id', 'job_stuck_' || n, 'artifact_object_ref', 'stuck/' || n, 'updated_at', good.updated_at - interval '1 hour'))).*
+         FROM tree_jobs AS good, generate_series(1, 120) AS n WHERE good.id = $1`, [jobId])
+    const objects = world.fixture.engine.objects
+    if (objects === undefined) throw new Error("the fixture has an object store")
+    const attempts: string[] = []
+    const flaky = new Proxy(objects, {
+      get(target, key) {
+        if (key !== "deleteObject") return Reflect.get(target, key) as unknown
+        return (input: Parameters<typeof objects.deleteObject>[0]) => {
+          attempts.push(input.objectRef)
+          return input.objectRef.startsWith("stuck/") ? Promise.reject(new Error("access denied")) : target.deleteObject(input)
+        }
+      },
+    })
+    expect(await sweepExportArtifacts(world.fixture.engine.db, flaky)).toBe(1)
+    expect(await count("SELECT 1 FROM tree_jobs WHERE id = $1 AND artifact_object_ref IS NULL", [jobId])).toBe(1)
+    expect(attempts).toHaveLength(121)
+    expect(new Set(attempts).size).toBe(121)
+    expect(await count("SELECT 1 FROM tree_jobs WHERE artifact_object_ref LIKE 'stuck/%'")).toBe(120)
+  })
+
+  test("artifacts whose deletes use up the time of a sweep go behind the others, so the next sweeps reach those", async () => {
+    const jobId = await exportJob()
+    expect(await run(world)).toBe(1)
+    await world.fixture.admin.query("UPDATE tree_jobs SET artifact_expires_at = now() - interval '1 second', next_run_at = now() - interval '7 days' WHERE id = $1", [jobId])
+    await world.fixture.admin.query(
+      `INSERT INTO tree_jobs SELECT (jsonb_populate_record(good, jsonb_build_object(
+          'id', 'job_stuck_' || n, 'artifact_object_ref', 'stuck/' || n, 'next_run_at', good.next_run_at - interval '1 hour', 'updated_at', good.updated_at - interval '1 hour'))).*
+         FROM tree_jobs AS good, generate_series(1, 10) AS n WHERE good.id = $1`, [jobId])
+    const objects = world.fixture.engine.objects
+    if (objects === undefined) throw new Error("the fixture has an object store")
+    // A stuck delete ends only when its signal does; the time limit of the sweep passes in the fifth.
+    const attempts: string[] = []
+    const sweep = (): Promise<number> => {
+      const limit = new AbortController()
+      let stuck = 0
+      return sweepExportArtifacts(world.fixture.engine.db, new Proxy(objects, {
+        get(target, key) {
+          if (key !== "deleteObject") return Reflect.get(target, key) as unknown
+          return (input: Parameters<typeof objects.deleteObject>[0]) => {
+            if (!input.objectRef.startsWith("stuck/")) return target.deleteObject(input)
+            attempts.push(input.objectRef)
+            stuck += 1
+            if (stuck === 5) limit.abort()
+            return Promise.reject(new Error("timed out"))
+          }
+        },
+      }), limit.signal)
+    }
+    expect(await sweep()).toBe(0)
+    expect(await sweep()).toBe(0)
+    expect(new Set(attempts).size).toBe(10)
+    expect(await sweep()).toBe(1)
+    expect(await count("SELECT 1 FROM tree_jobs WHERE id = $1 AND artifact_object_ref IS NULL", [jobId])).toBe(1)
+    // The stuck ones are kept and tried again.
+    expect(attempts).toHaveLength(15)
+    expect(await count("SELECT 1 FROM tree_jobs WHERE artifact_object_ref LIKE 'stuck/%'")).toBe(10)
+    // The API shows `updated_at`, and the claim reads it as the last time the tenant was served.
+    expect(await count("SELECT 1 FROM tree_jobs WHERE artifact_object_ref LIKE 'stuck/%' AND updated_at < now() - interval '50 minutes'")).toBe(10)
   })
 
   test("purging a file: a finished export returns 410, an in-flight export fails with export_invalidated and its object is deleted; exports of other Spaces are unaffected", async () => {

@@ -52,8 +52,10 @@ func (w *Workspace) ForgetRefused(ctx context.Context) (bool, error) {
 		return !refused, nil
 	}
 	// Change events wait until the listing is in the tree: one applied before it would be undone by it.
-	w.feedMu.Lock()
-	defer w.feedMu.Unlock()
+	if err := w.feedMu.lock(ctx); err != nil {
+		return false, err
+	}
+	defer w.feedMu.unlock()
 	nodes, _, err := w.api.ListTree(ctx, w.space, w.brch)
 	if err != nil {
 		return false, err

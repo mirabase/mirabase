@@ -1,7 +1,7 @@
 import type { Transaction } from "@mirabase/database"
 import { z } from "zod"
 
-import { StorableInstantSchema } from "../contracts/storable-instant.js"
+import { StorableInstantSchema } from "../contracts/storable-input.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import { storeEntryAttributes, type AttributeWrite, type EntryAttributes } from "../entries/entry-attributes.js"

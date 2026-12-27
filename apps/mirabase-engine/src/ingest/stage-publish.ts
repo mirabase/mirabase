@@ -1,6 +1,7 @@
 import type { Transaction } from "@mirabase/database"
 import { durableIndexEligible } from "../authority/tier-policy.js"
 import { reanchorHighlights } from "../entries/highlights.js"
+import { memoryConflictsEnabled } from "../developer-api/memory-conflicts-config.js"
 import type { Engine } from "../engine.js"
 import { recordProcessingEvent } from "../change-feed/feed.js"
 import { settleFreshText } from "../fresh-text/buffer.js"
@@ -191,7 +192,13 @@ export async function runPublish(engine: Engine, job: JobRow, runId: ProcessingR
     await scheduleCuesAfterPublish(tx, engine, cueJob)
     // Account evidence is already a governed claim. Generic consolidation or
     // content side stages must not turn it into a second tenant-wide memory.
-    if (before.rows[0]?.source_type === ACCOUNT_MEMORY_SOURCE_TYPE) return
+    // Relate only compares it with the account's other memories, when that is on (`memory-conflicts.ts`).
+    if (before.rows[0]?.source_type === ACCOUNT_MEMORY_SOURCE_TYPE) {
+      if (memoryConflictsEnabled(engine.env)) {
+        await insertJob(tx, { tenant: job.tenant, entryId: job.entry_id, versionId: job.version_id, stage: "relate" })
+      }
+      return
+    }
     await insertJob(tx, { tenant: job.tenant, entryId: job.entry_id, versionId: job.version_id, stage: "relate" })
     // Auto-classification is scheduled in the same transaction as the version switch, so a publish without a classify
     // job cannot exist. It does not block publishing: the model call runs when that job is claimed.

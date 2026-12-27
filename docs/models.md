@@ -191,6 +191,9 @@ These use the memory distillation model (`LLM_DISTILL_*`, otherwise `LLM_*`) and
 - **Cues for memories you write directly** (`POST /v2/memories` without `applies_when`): one short call per memory,
   15 seconds after it is published. On by default; `MIRABASE_AUTO_CUES=off` turns it off. Memories extracted from files
   do not use it.
+- **Changes between memories** (`MIRABASE_MEMORY_CONFLICTS=on`, off by default): one short call per directly written
+  memory, checking up to five of the nearest memories. Runs in Spaces where the owner set `extraction.conflicts` and
+  for account memories. Makes at most three attempts if a call fails.
 - **Knowledge topics** (`MIRABASE_KNOWLEDGE_TOPICS=on`; the model setup turns it on once a chat model has passed its check): one naming call per new or changed topic.
 - **Memory dreaming, model-judged stage** (`MIRABASE_MEMORY_DREAM_D4=on`, off by default; needs
   `MIRABASE_MEMORY_DREAMING=on`, which a self-hosted install turns on): a judge that proposes merges and corrections for

@@ -76,3 +76,21 @@ test("invalid values fail", () => {
   expect(() => answerStageLlmEnv({ ...DASHSCOPE, MIRABASE_DEVELOPER_ANSWER_THINKING_BUDGET: "0" }, { developer: true })).toThrow(/BUDGET/)
   expect(() => answerStageLlmEnv({ ...DASHSCOPE, MIRABASE_DEVELOPER_ANSWER_MAX_TOKENS: "9" }, { developer: true })).toThrow(/MAX_TOKENS/)
 })
+
+test("a mistake in the settings that answers share is reported under the name that is set", () => {
+  const message = (more: Readonly<Record<string, string>>): string => {
+    try {
+      endpointsFromEnv(answerStageLlmEnv({ ...OTHER, ...more }, { developer: true }), "answer")
+    } catch (error) {
+      return String(error)
+    }
+    return "accepted"
+  }
+  expect(message({ LLM_EXTRA_BODY: "[]" })).toContain(" LLM_EXTRA_BODY must be a JSON object")
+  expect(message({ LLM_PROTOCOL: "anthropic", LLM_JSON_RESPONSE_FORMAT: "json_object" })).toContain(" LLM_JSON_RESPONSE_FORMAT is only")
+  expect(message({ LLM_FALLBACK_BASE_URL: OTHER.LLM_BASE_URL, LLM_FALLBACK_MODEL: "fb", LLM_FALLBACK_EXTRA_BODY: "[]" }))
+    .toContain(" LLM_FALLBACK_EXTRA_BODY must be a JSON object")
+  // The group of the answers itself keeps its own name.
+  expect(message({ LLM_ANSWER_FALLBACK_BASE_URL: OTHER.LLM_BASE_URL, LLM_ANSWER_FALLBACK_MODEL: "fb", LLM_ANSWER_FALLBACK_EXTRA_BODY: "[]" }))
+    .toContain(" LLM_ANSWER_FALLBACK_EXTRA_BODY must be a JSON object")
+})

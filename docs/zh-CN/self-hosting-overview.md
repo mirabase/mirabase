@@ -32,6 +32,14 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
+接着挑一个自己的文件提问。文件存入 default Space 并建立索引后，返回最接近的原文，附带来源文件和版本；接入模型后，返回带引用的回答。（`try` 在 0.12.0 之后的版本中提供。）
+
+<!-- code: 就自己的文件提问 -->
+
+```bash
+./scripts/self-host.sh try FILE "QUESTION"
+```
+
 - 第一次启动会拉取已发布的引擎镜像（约 600 MB：网络快时约一分钟，网络慢时更久），并下载一次向量模型（610 MiB）；之后的启动只需几秒。要运行从仓库构建的引擎，设置 `MIRABASE_IMAGE=mirabase-engine:local` 并在 `up` 命令后加 `--build`，构建需要 6 到 15 分钟。仓库的安装脚本可以用一条命令代替克隆和启动，见 [README](../../README.md#quickstart)。
 - `eval` 那一行设置 `MIRABASE_API_URL`（`http://127.0.0.1:4010`）和 `MIRABASE_API_KEY`。这个 Key 是根 Key，可以做任何事，包括签发 Key，只在自己的 shell 中使用。
 - 入门环境用于试用，不适合存放正式数据：它使用固定的数据库密码和明文 HTTP，只监听 `127.0.0.1`。见 [Starter](../self-hosting.md#starter)。

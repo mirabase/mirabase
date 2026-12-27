@@ -201,6 +201,14 @@ describe("the Space's settings", () => {
     expect((await settled(await client.patch({ instructions: "Remember doses." }))).extraction).toEqual({ instructions: "Remember doses." })
     expect((await settled(await client.patch(null))).extraction).toBeUndefined()
     expect((await settled(await client.send("GET", SPACE))).extraction).toBeUndefined()
+    // What to do with changes between memories: kept by the other parts, cleared by `off`, `null` or clearing everything.
+    expect((await settled(await client.patch({ conflicts: "propose" }))).extraction).toEqual({ conflicts: "propose" })
+    expect((await settled(await client.patch({ instructions: "Remember doses." }))).extraction).toEqual({ instructions: "Remember doses.", conflicts: "propose" })
+    expect((await settled(await client.patch({ instructions: null, conflicts: "replace" }))).extraction).toEqual({ conflicts: "replace" })
+    expect((await settled(await client.patch({ conflicts: "off" }))).extraction).toBeUndefined()
+    expect((await client.patch({ conflicts: "always" })).status).toBe(422)
+    await settled(await client.patch({ conflicts: "replace" }))
+    expect((await settled(await client.patch(null))).extraction).toBeUndefined()
 
     // Changing the name alone leaves the settings as they are.
     await settled(await client.patch({ types: [MEDICATION] }))

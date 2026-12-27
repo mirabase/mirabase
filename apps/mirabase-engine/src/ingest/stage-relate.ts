@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import type { Engine } from "../engine.js"
+import type { CandidateFilter } from "../contracts/candidate-filter.js"
 import { commitFencedJob } from "../jobs/fencing.js"
 import { retryOnDeadlock } from "../jobs/deadlock-retry.js"
 import { log } from "../observability/logger.js"
@@ -12,6 +13,7 @@ import { DOCUMENT_ATTACHMENT_SOURCE_TYPE } from "../recall/recall-scope.js"
 import { labelLaneSql, labelScopeDimensions } from "../entries/label-lanes.js"
 import { earlierVersionsOf } from "../entries/revision-evidence.js"
 import type { JobRow } from "./job-row.js"
+import { applyMemoryConflicts, conflictEntryIds, judgeMemoryConflicts } from "./memory-conflicts.js"
 import { refreshEntryKnowledge } from "./ontology-worker.js"
 import { MIN_SUMMARY_CHARS } from "./side-stage-policy.js"
 import { entryRetiredForProcessing } from "./stage-deletion.js"
@@ -39,6 +41,23 @@ export const SUPERSEDE_SIM_NO_IDENTITY = 0.985
 // side-stage-policy.ts).
 export const SUPERSEDE_NO_IDENTITY_MIN_CHARS = MIN_SUMMARY_CHARS
 
+/** Only an entry in the same Space can be superseded, so others would only take candidate slots. */
+function supersedeScope(tenant: string, entry: { readonly tier: string; readonly collection_id: string }): CandidateFilter {
+  return { tenant, tiers: [entry.tier], libraries: { ids: [entry.collection_id], includeUncollected: false } }
+}
+
+/** Whether relations skipped above the vector-search limit would be worked out now: the Space is no longer above it. */
+export async function supersedeSearchWithinLimit(engine: Engine, entryId: string): Promise<boolean> {
+  const index = engine.entryCentroidCandidateIndex
+  if (index === undefined) return false
+  const entry = (await engine.db.query<{ tier: string; collection_id: string }>(
+    "SELECT tier, collection_id FROM entries WHERE tenant = $1 AND id = $2", [engine.tenant, entryId])).rows[0]
+  if (entry === undefined) return false
+  // Through the caller's `db`: that may be a transaction, and a second connection taken inside one can wait forever.
+  const bound = index.withDb?.(engine.db) ?? index
+  return await bound.scopeWithinLimit?.({ modelId: engine.embedder.model, filter: supersedeScope(engine.tenant, entry) }) ?? true
+}
+
 // Update detection: an older entry that is an earlier version of the freshly
 // published one is treated as superseded — recall stops returning it, but
 // nothing is deleted (L0 stays intact). Nearly identical centroids propose the
@@ -46,7 +65,12 @@ export const SUPERSEDE_NO_IDENTITY_MIN_CHARS = MIN_SUMMARY_CHARS
 // An agent's entry supersedes only what that agent may change directly.
 export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
   // Extraction is independent of centroid availability, candidate count and duplicate resolution.
-  const refresh = (tx: Transaction) => refreshEntryKnowledge(tx, engine, job)
+  // A memory just saved is first compared with the ones already there (`memory-conflicts.ts`; off by default).
+  const conflicts = await judgeMemoryConflicts(engine, job)
+  const refresh = async (tx: Transaction) => {
+    await applyMemoryConflicts(tx, engine, job, conflicts)
+    await refreshEntryKnowledge(tx, engine, job)
+  }
   // Compare only within one embedding model: vectors from different models do not share a space. The value comes from
   // `vec_f32` only; the legacy `vec` column was dropped in migration 0039.
   const own = await engine.db.query<{
@@ -69,7 +93,7 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
   )
   const row = own.rows[0]
   if (row === undefined) {
-    await commitFencedJob(engine.db, job, refresh)
+    await retryOnDeadlock(() => commitFencedJob(engine.db, job, refresh))
     return
   }
   // Memory episodes are append-only evidence. Two conversations can be nearly
@@ -78,13 +102,13 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
   // memory supersession belong to the memory write contract, never centroid
   // similarity. Knowledge documents retain heuristic update detection below.
   if (row.tier === "memory") {
-    await commitFencedJob(engine.db, job, refresh)
+    await retryOnDeadlock(() => commitFencedJob(engine.db, job, refresh))
     return
   }
   // Document attachments (`recall-scope.ts`) are not knowledge and never supersede each other: the same image pasted
   // into two drafts must stay in both.
   if (row.source_type === DOCUMENT_ATTACHMENT_SOURCE_TYPE || row.source_type === "agent_profile" || row.keep_both) {
-    await commitFencedJob(engine.db, job, refresh)
+    await retryOnDeadlock(() => commitFencedJob(engine.db, job, refresh))
     return
   }
 
@@ -94,7 +118,7 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
   const centroidIndex = engine.entryCentroidCandidateIndex
   if (centroidIndex === undefined) {
     log.warn("stage_relate.supersede_skipped", { reason: "dense_candidate_index_unavailable", entry_id: job.entry_id })
-    await commitFencedJob(engine.db, job, refresh)
+    await retryOnDeadlock(() => commitFencedJob(engine.db, job, refresh))
     return
   }
   let candidates: readonly EntryCentroidCandidate[]
@@ -102,24 +126,23 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
     candidates = await centroidIndex.searchCentroids({
       modelId: engine.embedder.model,
       vector: VectorSchema.parse(JSON.parse(row.vec)),
-      // Only an entry in the same Space can be superseded, so others would only take candidate slots.
-      filter: { tenant: job.tenant, tiers: [row.tier], libraries: { ids: [row.collection_id], includeUncollected: false } },
+      filter: supersedeScope(job.tenant, row),
       limit: SUPERSEDE_CANDIDATE_LIMIT,
     })
   } catch (error) {
     if (!(error instanceof PgDenseScopeTooLargeError)) throw error
     // A retry would meet the same limit, and the knowledge refresh does not depend on the candidates.
     log.warn("stage_relate.supersede_skipped", { reason: "dense_scope_too_large", entry_id: job.entry_id })
-    await commitFencedJob(engine.db, job, async (tx) => {
+    await retryOnDeadlock(() => commitFencedJob(engine.db, job, async (tx) => {
       await refresh(tx)
       // A job marked as having left its own version reads as `skipped` in the version status (`cloud-api/write-status.ts`).
       await tx.query("UPDATE jobs SET moved_from_version_id = version_id WHERE id = $1", [job.id])
-    })
+    }))
     return
   }
   const candidateEntries = candidates.filter((candidate) => candidate.entryId !== job.entry_id)
   if (candidateEntries.length === 0) {
-    await commitFencedJob(engine.db, job, refresh)
+    await retryOnDeadlock(() => commitFencedJob(engine.db, job, refresh))
     return
   }
 
@@ -147,7 +170,7 @@ export async function runRelate(engine: Engine, job: JobRow): Promise<void> {
       .filter((candidate) => candidate.score >= SUPERSEDE_SIM_NO_IDENTITY)
       .map((candidate) => ({ entryId: candidate.entryId, versionId: candidate.sourceVersionId })),
   })).map((candidate) => candidate.versionId))
-  const lockOrder = [...new Set([job.entry_id, ...candidateEntries.map((candidate) => candidate.entryId)])].sort()
+  const lockOrder = [...new Set([job.entry_id, ...candidateEntries.map((candidate) => candidate.entryId), ...conflictEntryIds(conflicts)])].sort()
   await retryOnDeadlock(() => commitFencedJob(engine.db, job, async (tx) => {
     // Lock this entry and all candidates in ascending id order (the same lock the UPDATE takes) before the deletion
     // gate. Two near-duplicates in one batch are each other's candidates; taking the locks in different orders would

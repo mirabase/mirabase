@@ -2,6 +2,7 @@ import type { Queryable } from "@mirabase/database"
 
 import type { AuthContext } from "../../access/auth/index.js"
 import type { Engine } from "../../engine.js"
+import { isStorableText } from "../../contracts/storable-input.js"
 import { EngineError } from "../../engine-error.js"
 import {
   asOfHistoryTooLarge, readChangeSeqAt, trashedAtSql, AS_OF_MAX_ENTRIES, filesAt, listTreeAt, placementInReadRoot, placementsAt, readLiveFileNodes,
@@ -194,7 +195,7 @@ function treeCursor(key: string): string {
 function readTreeCursor(cursor: string | undefined): string | undefined {
   if (cursor === undefined) return undefined
   const value = cursor.startsWith("a.") ? Buffer.from(cursor.slice(2), "base64url").toString("utf8") : ""
-  if (value === "" || value.includes("\0")) throw new EngineError("validation_error", 422, "cursor does not belong to this listing", "cursor")
+  if (value === "" || !isStorableText(value)) throw new EngineError("validation_error", 422, "cursor does not belong to this listing", "cursor")
   return value
 }
 

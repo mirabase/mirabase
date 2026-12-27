@@ -673,6 +673,71 @@ describe("the state file", () => {
     expect([...StateLog.read(file).records()].map((record) => record.sid)).toEqual(["x"]);
   });
 
+  test("a file that was at its path before the import is marked, stays marked when the source changes, and undo leaves it", async () => {
+    const file = join(tmp(), "state.json");
+    const state = ledger(file);
+    const files = (text: string): Plan => ({
+      source: "generic",
+      read: 3,
+      items: [0, 1, 2].map((n) => ({ type: "file" as const, key: `f${String(n)}`, digest: digestOf(`${text}${String(n)}`), path: `/n/${String(n)}.md`, text: `${text}${String(n)}` })),
+      skipped: [],
+      notes: [],
+    });
+    // f0 is new, f1 replaces what the person had there, f2 has the same bytes already.
+    const answers = [{ version_created: true }, { version_created: true, previous_version_id: "ver_0" }, { version_created: false }];
+    const world = recorder();
+    const write = world.target.files.write;
+    world.target.files.write = async (path, ...rest) => ({ ...((await write(path, ...rest)) as object), ...answers[Number(path.at(-4))] });
+    await applyPlan(world.target, files("a"), { state });
+    expect([...state.records()].map((record) => [record.k, record.pre])).toEqual([["f0", undefined], ["f1", 1], ["f2", 1]]);
+    // The next run replaces its own version of each: every write answers with an earlier one.
+    answers.fill({ version_created: true, previous_version_id: "ver_1" });
+    await applyPlan(world.target, files("b"), { state });
+    const read = StateLog.read(file);
+    expect(undoPlan(read.records())).toMatchObject({ entries: [{ k: "f0" }], preexisting: 2 });
+    const undo = recorder();
+    const report = await undoImport(undo.target, read.records(), { ...noSleep, onUndone: (key) => read.appendUndone(key) });
+    expect(report).toMatchObject({ deleted: 1, keptPreexisting: 2, failed: [] });
+    // The records name no version, so undo looks at the file first.
+    expect(undo.calls.map((call) => [call.method, call.args[0]])).toEqual([["entries.get", "ent_f:default:/n/0.md"], ["entries.delete", "ent_f:default:/n/0.md"]]);
+  });
+
+  test("a file the person put where the import's own had been is marked, and undo leaves it", async () => {
+    const file = join(tmp(), "state.json");
+    const state = ledger(file);
+    const plan = (text: string): Plan => ({
+      source: "generic",
+      read: 1,
+      items: [{ type: "file" as const, key: "f", digest: digestOf(text), path: "/n/a.md", text }],
+      skipped: [],
+      notes: [],
+    });
+    const world = recorder();
+    let answer: object = { entry_id: "ent_import", version_created: true };
+    world.target.files.write = async () => answer;
+    await applyPlan(world.target, plan("a"), { state });
+    // The person deleted the import's file and wrote one of their own at its path.
+    answer = { entry_id: "ent_person", version_created: true, previous_version_id: "ver_person" };
+    await applyPlan(world.target, plan("b"), { state });
+    expect(undoPlan(StateLog.read(file).records())).toMatchObject({ entries: [], preexisting: 1 });
+    // And it stays theirs on the runs after.
+    answer = { entry_id: "ent_person", version_created: true, previous_version_id: "ver_import" };
+    await applyPlan(world.target, plan("c"), { state });
+    expect(undoPlan(StateLog.read(file).records())).toMatchObject({ entries: [], preexisting: 1 });
+    // Theirs was deleted too: the next write made the file, so it is the import's again.
+    answer = { entry_id: "ent_new", version_created: true };
+    await applyPlan(world.target, plan("d"), { state });
+    expect(undoPlan(StateLog.read(file).records())).toMatchObject({ entries: [{ e: "ent_new" }], preexisting: 0 });
+  });
+
+  test("a file two sources wrote is this import's own when the first of them created it", () => {
+    const records = [
+      { k: "generic:file:a", t: "file" as const, e: "ent_a" },
+      { k: "markdown:file:a", t: "file" as const, e: "ent_a", pre: 1 as const },
+    ];
+    for (const order of [records, [...records].reverse()]) expect(undoPlan(order)).toMatchObject({ entries: [{ k: "generic:file:a" }], preexisting: 0 });
+  });
+
   test("undo forgets each memory and trashes each Entry once, however many records name it, and marks every one of them undone", async () => {
     const file = join(tmp(), "state.json");
     const state = ledger(file);
@@ -698,7 +763,10 @@ describe("the state file", () => {
     expect(report).toMatchObject({ forgotten: 1, deleted: 2, keptPreexisting: 1, failed: [] });
     expect(undo.calls.map((call) => [call.method, call.args[0]])).toEqual([
       ["memories.forget", "mem_1"],
+      // The records name no version, so undo looks at each file first.
+      ["entries.get", "ent_a"],
       ["entries.delete", "ent_a"],
+      ["entries.get", "ent_b"],
       ["entries.delete", "ent_b"],
     ]);
     // The record undo acted on is marked last, so an undo stopped in between still finds what it has to finish.

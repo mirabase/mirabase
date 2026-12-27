@@ -257,3 +257,151 @@ type NarrowAPIKeyRequest struct {
 	AllowedSpaceIds   []string `json:"allowed_space_ids,omitempty"`
 	ExpiresAt         string   `json:"expires_at,omitempty"`
 }
+
+// SearchHit is the API's DevSearchHit.
+type SearchHit struct {
+	EntryID        string          `json:"entry_id"`
+	VersionID      string          `json:"version_id"`
+	SpaceID        string          `json:"space_id,omitempty"`
+	SpaceName      string          `json:"space_name,omitempty"`
+	Title          string          `json:"title"`
+	Text           string          `json:"text"`
+	Score          float64         `json:"score"`
+	CitationID     string          `json:"citation_id"`
+	SourceType     string          `json:"source_type"`
+	Path           string          `json:"path,omitempty"`
+	URL            string          `json:"url,omitempty"`
+	OccurredAt     string          `json:"occurred_at,omitempty"`
+	ModifiedAt     string          `json:"modified_at,omitempty"`
+	Author         string          `json:"author,omitempty"`
+	StatedDate     string          `json:"stated_date,omitempty"`
+	StatedDateFrom string          `json:"stated_date_from,omitempty"`
+	Freshness      string          `json:"freshness,omitempty"`
+	IndexFailed    bool            `json:"index_failed,omitempty"`
+	Memory         json.RawMessage `json:"memory,omitempty"`
+	Explain        json.RawMessage `json:"explain,omitempty"`
+}
+
+// PendingProcessing is the API's DevPendingProcessing.
+type PendingProcessing struct {
+	Entries int64 `json:"entries"`
+}
+
+// Answer is the API's DevAnswer.
+type Answer struct {
+	Status            string            `json:"status"`
+	Answer            string            `json:"answer"`
+	Reason            string            `json:"reason,omitempty"`
+	Citations         []AnswerCitation  `json:"citations"`
+	Evidence          []json.RawMessage `json:"evidence,omitempty"`
+	EvidenceCount     int64             `json:"evidence_count"`
+	PackID            string            `json:"pack_id"`
+	Partial           bool              `json:"partial"`
+	PendingProcessing PendingProcessing `json:"pending_processing,omitempty"`
+	AsOf              json.RawMessage   `json:"as_of,omitempty"`
+	Route             json.RawMessage   `json:"route"`
+	Explain           json.RawMessage   `json:"explain,omitempty"`
+	Usage             json.RawMessage   `json:"usage,omitempty"`
+}
+
+// AnswerCitation is the API's DevAnswerCitation.
+type AnswerCitation struct {
+	CitationID     string          `json:"citation_id"`
+	EntryID        string          `json:"entry_id"`
+	VersionID      string          `json:"version_id"`
+	SpaceID        string          `json:"space_id,omitempty"`
+	SpaceName      string          `json:"space_name,omitempty"`
+	Path           string          `json:"path,omitempty"`
+	URL            string          `json:"url,omitempty"`
+	OccurredAt     string          `json:"occurred_at,omitempty"`
+	ModifiedAt     string          `json:"modified_at,omitempty"`
+	StatedDate     string          `json:"stated_date,omitempty"`
+	StatedDateFrom string          `json:"stated_date_from,omitempty"`
+	Title          string          `json:"title"`
+	Source         string          `json:"source"`
+	Text           string          `json:"text"`
+	Explain        json.RawMessage `json:"explain,omitempty"`
+}
+
+// Memory is the API's DevMemory.
+type Memory struct {
+	ID               string            `json:"id"`
+	EntryID          string            `json:"entry_id,omitempty"`
+	SpaceID          string            `json:"space_id,omitempty"`
+	Scope            string            `json:"scope"`
+	Kind             string            `json:"kind"`
+	Status           string            `json:"status"`
+	Text             string            `json:"text"`
+	Pinned           bool              `json:"pinned"`
+	Supersedes       string            `json:"supersedes,omitempty"`
+	ValidFrom        string            `json:"valid_from,omitempty"`
+	ValidTo          string            `json:"valid_to,omitempty"`
+	CreatedAt        string            `json:"created_at"`
+	UpdatedAt        string            `json:"updated_at"`
+	ForgottenAt      string            `json:"forgotten_at,omitempty"`
+	ForgottenBy      json.RawMessage   `json:"forgotten_by,omitempty"`
+	ReplacedBy       json.RawMessage   `json:"replaced_by,omitempty"`
+	Dormant          json.RawMessage   `json:"dormant,omitempty"`
+	LastServedAt     string            `json:"last_served_at,omitempty"`
+	GroupID          string            `json:"group_id,omitempty"`
+	Sources          []json.RawMessage `json:"sources,omitempty"`
+	PendingProposals []string          `json:"pending_proposals,omitempty"`
+	Origin           string            `json:"origin,omitempty"`
+	CustomType       string            `json:"custom_type,omitempty"`
+	Attributes       json.RawMessage   `json:"attributes,omitempty"`
+	Author           string            `json:"author,omitempty"`
+	Similar          []SimilarMemory   `json:"similar,omitempty"`
+	Conflicts        []json.RawMessage `json:"conflicts,omitempty"`
+}
+
+// SimilarMemory is the API's DevSimilarMemory.
+type SimilarMemory struct {
+	ID        string `json:"id"`
+	Text      string `json:"text"`
+	Author    string `json:"author,omitempty"`
+	CreatedAt string `json:"created_at"`
+}
+
+// CreateMemoryRequest is the API's DevCreateMemoryRequest.
+type CreateMemoryRequest struct {
+	Scope       string   `json:"scope"`
+	SpaceID     string   `json:"space_id,omitempty"`
+	Kind        string   `json:"kind"`
+	Text        string   `json:"text"`
+	Pinned      bool     `json:"pinned,omitempty"`
+	AppliesWhen []string `json:"applies_when,omitempty"`
+}
+
+// IngestReceipt is the API's DevIngestReceipt.
+type IngestReceipt struct {
+	EntryID            string            `json:"entry_id"`
+	VersionID          string            `json:"version_id"`
+	JobID              string            `json:"job_id"`
+	Knowledge          json.RawMessage   `json:"knowledge"`
+	MemoryStatus       string            `json:"memory_status,omitempty"`
+	Memory             MemoryProcessing  `json:"memory,omitempty"`
+	MemoryChanges      []MemoryChange    `json:"memory_changes,omitempty"`
+	SecretsRedacted    int64             `json:"secrets_redacted,omitempty"`
+	Attachments        []json.RawMessage `json:"attachments,omitempty"`
+	AttachmentsSkipped []json.RawMessage `json:"attachments_skipped,omitempty"`
+	Deduplicated       bool              `json:"deduplicated,omitempty"`
+	Status             json.RawMessage   `json:"status,omitempty"`
+}
+
+// MemoryProcessing is the API's DevMemoryProcessing.
+type MemoryProcessing struct {
+	State       string          `json:"state"`
+	Count       int64           `json:"count,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
+	Remediation json.RawMessage `json:"remediation,omitempty"`
+}
+
+// MemoryChange is the API's DevMemoryChange.
+type MemoryChange struct {
+	Event    string          `json:"event"`
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
+	Text     string          `json:"text"`
+	Status   string          `json:"status"`
+	Replaces json.RawMessage `json:"replaces,omitempty"`
+}

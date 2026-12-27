@@ -4,6 +4,7 @@ import type { Db, Queryable, Transaction } from "@mirabase/database"
 import { runAcrossAllTenants } from "@mirabase/database"
 
 import { acquireAdvisoryXactLock } from "../db/advisory-lock.js"
+import { isStorableText, isStorableTimestamp } from "../contracts/storable-input.js"
 import { EngineError } from "../engine-error.js"
 import { newId } from "../ids.js"
 import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
@@ -161,7 +162,7 @@ export function listCursor(row: { readonly created_at: string; readonly id: stri
 export function parseListCursor(cursor: string, prefix: "whk_" | "wha_"): ListCursor {
   const raw = Buffer.from(cursor, "base64url").toString("utf8")
   const [createdAt = "", id = "", ...rest] = raw.split("|")
-  if (rest.length > 0 || !CURSOR_TIMESTAMP.test(createdAt) || !id.startsWith(prefix)) {
+  if (rest.length > 0 || !CURSOR_TIMESTAMP.test(createdAt) || !isStorableTimestamp(createdAt) || !id.startsWith(prefix) || !isStorableText(id)) {
     throw new EngineError("validation_error", 422, "cursor does not belong to this listing", "cursor")
   }
   return { createdAt, id }

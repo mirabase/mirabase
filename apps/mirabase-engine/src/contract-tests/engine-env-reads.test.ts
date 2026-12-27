@@ -13,11 +13,11 @@ import { engineConfigEnv } from "../engine.js"
  * through `engine.env` that is not in the allowlist always reads as unset, so its documented option silently does
  * nothing.
  *
- * This test scans the source: every name read as `engine.env["X"]`, or read by name in the body of a function that is
- * called with `engine.env`, must be in the allowlist or in the table below with a reason. Only literal names are
- * recognized; reads through constant tables are not seen. Only one level is followed: names read by a function that
- * receives `engine.env` from another function are not seen. Add the name to the allowlist directly when introducing
- * such a read.
+ * This test scans the source: every name read as `engine.env["X"]` or `readSetting(engine.env, "X")`, or read by name in
+ * the body of a function that is called with `engine.env`, must be in the allowlist or in the table below with a
+ * reason. Only literal names are recognized; reads through constant tables are not seen. Only one level is followed:
+ * names read by a function that receives `engine.env` from another function are not seen. Add the name to the allowlist
+ * directly when introducing such a read.
  */
 
 const SRC = join(import.meta.dirname, "..")
@@ -56,6 +56,7 @@ const files = walk(SRC).map((path) => ({
 const ENGINE_ENV = String.raw`(?:engine|scoped|scopedEngine|this\.engine|context\.engine|options\.engine|deps\.engine|input\.engine|request\.engine)\.env`
 const CALL = new RegExp(String.raw`([A-Za-z_][A-Za-z0-9_]*)\((?:[^()]*?,\s*)?${ENGINE_ENV}\b`, "gu")
 const DIRECT = new RegExp(String.raw`${ENGINE_ENV}(?:\[\s*"([A-Z][A-Z0-9_]+)"\s*\]|\.([A-Z][A-Z0-9_]+)\b)`, "gu")
+const TYPED = new RegExp(String.raw`(?:readSetting|settingText)\(\s*${ENGINE_ENV},\s*"([A-Z][A-Z0-9_]+)"`, "gu")
 const NAME = /"((?:MIRABASE|LLM|DASHSCOPE|JINA|TINYFISH)_[A-Z0-9_]+)"/gu
 
 /** Returns the bodies that start at `function name(` or `const name =` and end at the next `}` in column 0. */
@@ -75,6 +76,7 @@ function namesReadThroughEngineEnv(): Map<string, string> {
   for (const { path, source } of files) {
     for (const match of source.matchAll(CALL)) if (match[1] !== undefined) helpers.add(match[1])
     for (const match of source.matchAll(DIRECT)) read.set((match[1] ?? match[2]) as string, `engine.env in ${path}`)
+    for (const match of source.matchAll(TYPED)) read.set(match[1] as string, `readSetting(engine.env) in ${path}`)
   }
   for (const helper of helpers) {
     for (const { path, body } of bodiesOf(helper)) {

@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen
-# spec sha256 f9246f87235f0fbf016a9e4d20de6ffb0b9d89c68e532a09bd4b5facc2e4e913
+# spec sha256 1eefc7d12f442b68f3f66cb7524b92bcb6265930205a1ed6aa717e81abd05586
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -1508,6 +1508,7 @@ class ExtractionSettings(TypedDict):
     """
     instructions: NotRequired[str]
     types: NotRequired[list[ExtractionType]]
+    conflicts: NotRequired[Literal["propose", "replace"]]
 
 
 class ExtractionSettingsUpdate(TypedDict):
@@ -1516,6 +1517,7 @@ class ExtractionSettingsUpdate(TypedDict):
     """
     instructions: NotRequired[str | None]
     types: NotRequired[list[ExtractionType] | None]
+    conflicts: NotRequired[Literal["off", "propose", "replace"] | None]
 
 
 class ExtractionType(TypedDict):
@@ -2620,6 +2622,7 @@ class Memory(TypedDict):
     attributes: NotRequired[dict[str, str | float | bool]]
     author: NotRequired[str]
     similar: NotRequired[list[SimilarMemory]]
+    conflicts: NotRequired[list[MemoryConflict]]
 
 
 class MemoryChange(TypedDict):
@@ -2632,6 +2635,26 @@ class MemoryChange(TypedDict):
     text: Required[str]
     status: Required[Literal["candidate", "confirmed"]]
     replaces: NotRequired[ReplacedMemory]
+
+
+class MemoryConflict(TypedDict):
+    """A pair of memories where the later one changes or repeats the earlier one.
+    """
+    memory_id: Required[Id]
+    relation: Required[Literal["changes", "repeats"]]
+    status: Required[Literal["replaced", "open"]]
+    newer_id: Required[Id]
+    reason: NotRequired[MemoryConflictReason]
+
+
+MemoryConflictReason: TypeAlias = Literal["uncertain", "limited_time", "tentative", "says_more", "other_writer", "pinned", "proposals_only"]
+
+
+class MemoryConflictReceipt(TypedDict):
+    """A decision on a pair of memories.
+    """
+    status: Required[Literal["kept_both", "replaced"]]
+    memories: Required[list[Memory]]
 
 
 MemoryD4Mode: TypeAlias = Literal["off", "shadow", "propose"]
@@ -3330,6 +3353,10 @@ class RequestUsage(TypedDict):
     tokens_charged: Required[int]
     tokens_reserved: Required[int]
     tokens_remaining: NotRequired[int]
+
+
+class ResolveMemoryConflictRequest(TypedDict):
+    action: Required[Literal["keep_both", "replace"]]
 
 
 class RetrievalAsOf(TypedDict):

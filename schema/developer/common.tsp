@@ -406,6 +406,26 @@ namespace MirabaseDev {
         status: #[409],
         description: "The key belongs to an MCP connection: it cannot be rotated or issue keys. Revoke or limit it, or the connection, in the console."
       },
+      api_key_only_narrows: #{
+        status: #[409],
+        description: "An issued API key can only have its access reduced; this change would add access. Issue a new key instead."
+      },
+      management_key_route_unavailable: #{
+        status: #[403],
+        description: "A management key cannot use this operation. Use an API key."
+      },
+      management_key_limit_reached: #{
+        status: #[409],
+        description: "The account already has five active management keys. Revoke one you no longer use."
+      },
+      personal_space_required: #{
+        status: #[409],
+        description: "The person does not have a Space of their own yet, so this Space would become their default Space. They must create a Space first."
+      },
+      operation_in_progress: #{
+        status: #[409],
+        description: "A permanent deletion is already in progress for the account. Try again shortly."
+      },
       balance_insufficient: #{
         status: #[402],
         description: "With prepaid tokens on: the account's token balance cannot pay for this write, search, context request, context feedback, table aggregate, answer, or model call. Add tokens in the console; listing, reading, exporting, and deleting stored data keep working."
@@ -417,6 +437,10 @@ namespace MirabaseDev {
       budget_exceeded: #{
         status: #[402],
         description: "With prepaid tokens on: the account reached its monthly token budget. The team's owner or an admin raises it in the console, or wait for the next month (UTC); reads keep working."
+      },
+      billing_not_applicable: #{
+        status: #[409],
+        description: "The account does not use prepaid tokens, so it has no billing controls."
       },
       key_token_limited: #{
         status: #[403],
@@ -877,6 +901,14 @@ namespace MirabaseDev {
         status: #[503],
         description: "This deployment does not have the feature enabled, and retrying does not help."
       },
+      embedding_not_configured: #{
+        status: #[503],
+        description: "This deployment has no embedding model, so it rejects writes that would be indexed. Existing data remains readable."
+      },
+      embedding_dimension_mismatch: #{
+        status: #[503],
+        description: "The embedding model returns vectors of a different size from the stored vectors, so the deployment rejects writes that would be indexed. Existing data remains readable."
+      },
       key_reveal_unavailable: #{
         status: #[503],
         description: "This deployment does not keep API keys for showing again, and retrying does not help."
@@ -1005,6 +1037,10 @@ namespace MirabaseDev {
         insufficient_scope: "reauthorize_connection",
         token_audience_mismatch: "use_api_key",
         managed_key: "manage_in_console",
+        management_key_route_unavailable: "use_api_key",
+        management_key_limit_reached: "revoke_unused_management_key",
+        api_key_only_narrows: "issue_new_key",
+        personal_space_required: "create_personal_space_first",
         self_rotation_not_allowed: "issue_new_key_then_revoke",
         signature_invalid: "check_webhook_secret",
         signup_capacity_reached: "wait_and_retry",

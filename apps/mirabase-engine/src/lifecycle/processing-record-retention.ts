@@ -3,6 +3,7 @@ import { TENANT_TEARDOWN_GUC, runAcrossAllTenants, runInTenantScope, type Querya
 import { guardTenantLifecycleWrite, isTenantLifecycleWriteRejected } from "../db/tenant-lifecycle-fence.js"
 import type { Engine } from "../engine.js"
 import { log } from "../observability/logger.js"
+import { readSweepCursor, writeSweepCursor, type SweepCursor } from "./sweep-cursor.js"
 
 /**
  * Retention of processing records: what processing a file version leaves in `artifacts`, `artifact_derivations`,
@@ -45,8 +46,8 @@ import { log } from "../observability/logger.js"
  * a deletion that starts meanwhile waits for the batch. Entries are locked `FOR KEY SHARE`, skipping locked ones, which
  * holds off trash and publish for one batch and nothing else.
  *
- * Finding old rows: entries are walked by id, a page at a time. A run is capped and the next one of the same process
- * continues where it stopped.
+ * Finding old rows: entries are walked by id, a page at a time. A run is capped and the next one continues where it
+ * stopped, also after a restart (`sweep-cursor.ts`).
  */
 export const PROCESSING_RETENTION_ENV = "MIRABASE_PROCESSING_RETENTION_DAYS"
 export const DEFAULT_PROCESSING_RETENTION_DAYS = 30
@@ -188,8 +189,8 @@ interface BatchResult {
 
 interface SweepKind {
   readonly failedEvent: string
-  /** Where the last run of this process stopped, per database handle. Lost on a restart, which only starts over. */
-  readonly cursors: WeakMap<object, string>
+  /** Where the last run stopped: the last entry of the last full page. */
+  readonly cursor: SweepCursor
   readonly dueSql: (scope: string) => string
   readonly removeBatch: (tx: Transaction, input: { readonly tenant: string; readonly ids: readonly string[]; readonly days: number; readonly limit: number }) => Promise<BatchResult>
 }
@@ -259,10 +260,10 @@ async function removeJobs(tx: Transaction, { tenant, ids, limit }: Parameters<Sw
 }
 
 const RECORDS: SweepKind = {
-  failedEvent: "processing_records.batch_failed", cursors: new WeakMap(), dueSql: dueVersionsSql, removeBatch: removeVersionRecords,
+  failedEvent: "processing_records.batch_failed", cursor: "retention:processing_records", dueSql: dueVersionsSql, removeBatch: removeVersionRecords,
 }
 const JOBS: SweepKind = {
-  failedEvent: "jobs.retention_batch_failed", cursors: new WeakMap(), dueSql: dueJobsSql, removeBatch: removeJobs,
+  failedEvent: "jobs.retention_batch_failed", cursor: "retention:jobs", dueSql: dueJobsSql, removeBatch: removeJobs,
 }
 
 /** One transaction of one tenant. Everything the page scan saw is checked again under the locks. */
@@ -309,9 +310,11 @@ async function sweep(engine: SweepEngine, kind: SweepKind, input: SweepInput): P
   const aborted = (): boolean => input.signal?.aborted === true
   let batches = 0
   let deleted = 0
+  if (aborted()) return deleted
+  let cursor = await readSweepCursor(db, kind.cursor)
   for (let page = 0; page < MAX_PAGES; page += 1) {
     if (aborted()) return deleted
-    const from = kind.cursors.get(db) ?? ""
+    const from = cursor ?? ""
     const { ids, due } = await runAcrossAllTenants("retention-sweep", async () => {
       const ids = (await db.query<{ readonly id: string }>("SELECT id FROM entries WHERE id > $1 ORDER BY id LIMIT $2", [from, pageSize])).rows
       const last = ids.at(-1)
@@ -334,10 +337,11 @@ async function sweep(engine: SweepEngine, kind: SweepKind, input: SweepInput): P
     }
     const last = ids.at(-1)
     if (last === undefined || ids.length < pageSize) {
-      kind.cursors.delete(db)
+      if (cursor !== undefined) await writeSweepCursor(db, kind.cursor, undefined)
       return deleted
     }
-    kind.cursors.set(db, last.id)
+    cursor = last.id
+    await writeSweepCursor(db, kind.cursor, cursor)
   }
   return deleted
 }

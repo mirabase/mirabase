@@ -388,6 +388,8 @@ chat model has passed its check.
 | `MIRABASE_MEMORY_DREAMING` | Memory dreaming: background consolidation that checks the quotes of extracted memories and reports unused ones | None. Its model-judged stage, the only one that proposes merges and corrections for review, is a separate switch, `MIRABASE_MEMORY_DREAM_D4`, which stays off ([Models](models.md)) | `on` |
 | `MIRABASE_KNOWLEDGE_TOPICS` | Topics in the knowledge map | Yes, one short call per new or changed topic | `on` after `models` has checked a chat model |
 
+One more switch stays off in a self-hosted install until you set it: `MIRABASE_MEMORY_CONFLICTS`. It compares each saved memory with the nearest existing ones and notes or replaces what it changes ([Changes between memories](concepts.md#changes-between-memories)). Off by default; a Space takes part once its owner sets `extraction.conflicts`.
+
 Where the defaults are set, and how to change one:
 
 | Deployment | The first six | Turn one off |

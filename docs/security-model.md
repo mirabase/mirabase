@@ -54,7 +54,7 @@ What can end up in an agent's prompt through Mirabase, who can put it there, wha
 
 `pack.rendered.text` (and the Python `pack["rendered"]["text"]`, the Go `Rendered` field) is stored content. If you put it in a prompt yourself:
 
-- Use `mb.recall` or the wrappers when you can; they do the next two steps for you. Note that the wrappers add the block as a `system` (or `developer`) message, after yours.
+- Use `mb.recall` or the wrappers when possible; they handle the next two steps for you. The wrappers of the TypeScript and Python SDKs place the block at the end of the user message it was read for, not in the system prompt.
 - Keep the first line, and wrap the text in a delimiter that you escape inside it, as the SDKs do with `<`.
 - Keep your own instructions outside the block, and say once that text inside it is data.
 - Do not let text from the pack choose a tool call that changes or sends anything without a check in your code or a confirmation from the user.

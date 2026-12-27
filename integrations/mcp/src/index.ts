@@ -51,6 +51,20 @@
  * - Cursor's Agents Window on macOS and Linux does not pass a variable whose name ends in `_TOKEN`, `_KEY` or `_SECRET`
  *   to MCP servers: `${env:MIRABASE_API_KEY}` is sent as it stands and the server answers 401. So Cursor's entry names
  *   `MIRABASE_AUTH`. A fix is announced for Cursor 3.37 (forum.cursor.com/t/179948/9).
+ *
+ * Added 2026-12-27, as documented that day:
+ * - GitHub Copilot CLI: `mcpServers.<name>` in `~/.copilot/mcp-config.json` (`$COPILOT_HOME` moves it) with `type`, `url`,
+ *   `tools` and `headers`, where `${NAME}` is filled in; `.mcp.json` in a repository. Sign-in: `/mcp auth <name>`
+ *   (docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers,
+ *   docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference). VS Code reads the same file
+ *   (code.visualstudio.com/docs/agents/reference/mcp-configuration).
+ * - OpenCode: `type: "remote"`, `url`, `headers` with `{env:NAME}`, and `oauth: false` for a server that takes a key; under
+ *   `mcp.servers` in OpenCode 2, directly under `mcp` before, which OpenCode 2 still reads. `opencode.json` or
+ *   `opencode.jsonc` in `~/.config/opencode/` or a repository. Sign-in: `opencode mcp auth <name>`
+ *   (opencode.ai/docs/mcp-servers, opencode.ai/docs/config, opencode.ai/docs/migrate-v1).
+ * Read again that day, unchanged: Codex (learn.chatgpt.com/docs/extend/mcp, learn.chatgpt.com/docs/config-file/config-reference;
+ * `~/.codex/config.toml` holds for every folder, for the CLI, the desktop app and the IDE extension) and Cursor
+ * (cursor.com/docs/mcp; `~/.cursor/mcp.json`).
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -291,6 +305,27 @@ export function windsurfServer(options?: McpLinkOptions): { serverUrl: string; h
   return oauth ? { serverUrl: url } : { serverUrl: url, headers: { Authorization: `Bearer \${env:${keyEnv}}` } };
 }
 
+/**
+ * GitHub Copilot CLI's `~/.copilot/mcp-config.json`, for every project. VS Code reads the same file. In a repository,
+ * the CLI reads the `.mcp.json` of Claude Code.
+ */
+export function copilotConfig(options?: McpLinkOptions): { mcpServers: Record<string, { type: "http"; url: string; headers?: { Authorization: string }; tools: string[] }> } {
+  const { name } = resolve(options);
+  const entry = claudeCodeProjectConfig(options).mcpServers[name] as { type: "http"; url: string; headers?: { Authorization: string } };
+  return { mcpServers: { [name]: { ...entry, tools: ["*"] } } };
+}
+
+/** OpenCode's entry. `oauth: false` keeps it from starting a sign-in when the server refuses the key. */
+export function opencodeServer(options?: McpLinkOptions): { type: "remote"; url: string; oauth?: false; headers?: { Authorization: string } } {
+  const { url, keyEnv, oauth } = resolve(options);
+  return oauth ? { type: "remote", url } : { type: "remote", url, oauth: false, headers: { Authorization: `Bearer {env:${keyEnv}}` } };
+}
+
+/** `opencode.json`, in the form that OpenCode 2 and earlier versions read. */
+export function opencodeConfig(options?: McpLinkOptions): { $schema: string; mcp: Record<string, ReturnType<typeof opencodeServer>> } {
+  return { $schema: "https://opencode.ai/config.json", mcp: { [resolve(options).name]: opencodeServer(options) } };
+}
+
 /** The patch layer a `dsh` home or profile reads (`$DSH_HOME/cordis.patch.yml`, `$DSH_HOME/profiles/<name>/…`). */
 export const DEEPSEEK_HARNESS_PATCH_FILE = "cordis.patch.yml";
 
@@ -382,6 +417,8 @@ export function oauthInstallAssets(options?: McpLinkOptions) {
     claudeCode: { command: claudeCodeCommand({ ...signIn, scope: "user" }), projectConfig: claudeCodeProjectConfig(signIn), next: "/mcp, then Authenticate" },
     codex: { configToml: codexConfigToml(signIn), login: codexLoginArgs(signIn).join(" ") },
     windsurf: { config: { mcpServers: { [resolve(signIn).name]: devinServer(signIn) } } },
+    copilotCli: { config: copilotConfig(signIn) },
+    opencode: { config: opencodeConfig(signIn) },
     connector: connectorSteps(signIn),
   };
 }
@@ -403,11 +440,13 @@ export function installAssets(options?: McpLinkOptions) {
     codex: { command: codexAddCommand(options), configToml: codexConfigToml(options) },
     windsurf: { config: { mcpServers: { [resolve(options).name]: devinServer(options) } } },
     deepseekHarness: { patch: deepseekHarnessPatch(options) },
+    copilotCli: { config: copilotConfig(options) },
+    opencode: { config: opencodeConfig(options) },
   };
 }
 
 /** The hosts there is a folder for under `hosts/`. */
-export const HOSTS = ["claude-code", "codex", "cursor", "windsurf", "vscode", "claude-desktop", "deepseek-harness"] as const;
+export const HOSTS = ["claude-code", "codex", "cursor", "windsurf", "vscode", "claude-desktop", "deepseek-harness", "copilot-cli", "opencode"] as const;
 export type Host = (typeof HOSTS)[number];
 
 /** The generated files of each host, by file name. The package ships them in `hosts/<host>/`, beside a README. */
@@ -423,6 +462,8 @@ export function hostFiles(options?: McpLinkOptions): Record<Host, Record<string,
     vscode: { ".mcp.json": json(assets.vscode.config) },
     "claude-desktop": { "claude_desktop_config.json": json(assets.claudeDesktop.config) },
     "deepseek-harness": { "mirabase.cordis.yml": assets.deepseekHarness.patch },
+    "copilot-cli": { "mcp-config.json": json(assets.copilotCli.config) },
+    opencode: { "opencode.json": json(assets.opencode.config) },
   };
 }
 

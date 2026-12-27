@@ -3,6 +3,7 @@
 #
 #   ./scripts/self-host.sh up            # all of it: init, start the stack, create the first tenant and save its root key
 #   ./scripts/self-host.sh models        # choose an answer model and the other models, write them, check them live
+#   ./scripts/self-host.sh try FILE "QUESTION"   # save one of your files in the starter and ask a question about it
 #   ./scripts/self-host.sh doctor        # what is installed, running, configured and reachable (--deep: also a
 #                                        # summary and a memory extraction by the configured model)
 #   ./scripts/self-host.sh backup        # database, originals, vector index and .self-host/ into backup/<name>
@@ -25,11 +26,11 @@
 #   -p, --project-name NAME   the Compose project, when the stack runs under another name than mirabase (the starter:
 #                             mirabase-quickstart); as `docker compose -p NAME`, and COMPOSE_PROJECT_NAME in the shell
 #                             or in .env works too. When no name is set and nothing runs under the default one,
-#                             `doctor`, `models`, `reindex` and the starter's `agent` and `console` use the one
+#                             `doctor`, `models`, `reindex` and the starter's `agent`, `console` and `try` use the one
 #                             Mirabase project that runs from this checkout (a starter from another directory: only
-#                             `doctor`, `agent` and `console`). The starter's `agent` and `console` say which project,
+#                             `doctor`, `agent`, `console` and `try`). The starter's `agent` and `console` say which project,
 #                             address and key they use. When several starters run and none is named, `doctor`, `agent`
-#                             and `console` with --starter list them and ask for -p
+#                             and `console` with --starter, and `try`, list them and ask for -p
 #   --port PORT               the API port published on this machine, as MIRABASE_PORT in the shell or in .env; `agent`
 #                             and `console` then use http://127.0.0.1:PORT
 #
@@ -735,6 +736,23 @@ OUT
   announce_target
   say "opening the console for $MIRABASE_API_URL (this machine only; stop it with Ctrl-C)"
   exec mirabase web --open "$@"
+}
+
+# ---- a first question to a file of one's own ---------------------------------------------------------------------------
+
+try_file() {
+  # try FILE "QUESTION": the starter's own command (`dist/starter/main.js try`) with the file on its standard input.
+  local file=${ARGS[0]:-} question name
+  [ "${#ARGS[@]}" -ge 2 ] || die "usage: scripts/self-host.sh try [-p NAME] FILE \"QUESTION\""
+  question="${ARGS[*]:1}"
+  [ ! -d "$file" ] || die "$file is a folder: name one file in it. A whole folder: docs/sdks.md (mirabase sync)"
+  [ -f "$file" ] && [ -r "$file" ] || die "cannot read the file '$file'"
+  [ -n "$(compose ps -q engine 2>/dev/null </dev/null)" ] \
+    || die "the starter is not running. Start it: docker compose -f compose.quickstart.yml up -d --wait"
+  compose exec -T engine node dist/starter/main.js help 2>/dev/null </dev/null | grep -q '^  try ' \
+    || die "the running engine does not support this command (added after 0.12.0). Update: docs/self-hosting.md#upgrading"
+  name=$(basename -- "$file")
+  compose exec -T engine node dist/starter/main.js try --name "$name" "$question" <"$file"
 }
 
 write_client_env() {
@@ -1545,6 +1563,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# The starter only: it holds its root key itself.
+[ "$COMMAND" != try ] || STACK=starter
+
 if [ -z "$PROJECT_FROM" ]; then
   if [ -n "$SHELL_PROJECT" ]; then PROJECT_FROM=shell
   elif [ -n "$DOTENV_PROJECT" ]; then PROJECT_FROM=dotenv
@@ -1554,7 +1575,7 @@ fi
 # With no project named anywhere (-p, COMPOSE_PROJECT_NAME in the shell or in .env) and nothing running under the
 # default name, the commands that act on a running stack use the one Mirabase project Docker reports as running, from
 # this checkout. A starter started from another directory is used only by the commands that read from it (`doctor`,
-# `agent`, `console`): `models` writes this checkout's settings and recreates the stack with this checkout's files, so
+# `agent`, `console`, `try`): `models` writes this checkout's settings and recreates the stack with this checkout's files, so
 # for it such a starter stops the command with a -p hint. With several, nothing is chosen and the command says to pass -p.
 PORT_FROM=""
 running_project() {
@@ -1571,9 +1592,9 @@ running_project() {
   all_count=$(printf '%s' "$all" | grep -c . || true)
   if [ "$all_count" -gt 1 ]; then
     case "$COMMAND/$STACK" in
-      agent/* | console/* | doctor/starter)
+      agent/* | console/* | doctor/starter | try/*)
         die "$all_count Mirabase Compose projects run ($(printf '%s' "$all" | tr '\n' ' ' | sed 's/ $//; s/ /, /g')) and none is named, so \
-the root key to use is not clear. Name one: scripts/self-host.sh $COMMAND$([ "$STACK" = starter ] && echo " --starter") -p NAME" ;;
+the root key to use is not clear. Name one: scripts/self-host.sh $COMMAND$([ "$STACK/$COMMAND" = starter/try ] || [ "$STACK" != starter ] || echo " --starter") -p NAME" ;;
     esac
   fi
   if [ "$default_up" = yes ]; then
@@ -1608,13 +1629,13 @@ or pass -p NAME"
       PORT_ARG=$port; export MIRABASE_PORT=$port; API_PORT=$port; PORT_FROM=running; OPTIONS_TEXT="$OPTIONS_TEXT --port $port"
     fi
   fi
-  case "$COMMAND" in doctor | agent | console) ;; *)
+  case "$COMMAND" in doctor | agent | console | try) ;; *)
     say "using Compose project '$found', the only Mirabase project running from this checkout$([ "$PORT_FROM" != running ] || echo " (API port $API_PORT)") (-p NAME for another)" ;;
   esac
 }
 # `agent` and `console` on the one-machine stack read .self-host/client.env and ask Compose nothing.
 if [ "$PROJECT_FROM" = default ]; then
-  case "$COMMAND/$STACK" in agent/starter|console/starter|doctor/*|models/*|reindex/self-host) running_project ;; esac
+  case "$COMMAND/$STACK" in agent/starter|console/starter|try/starter|doctor/*|models/*|reindex/self-host) running_project ;; esac
 fi
 
 case "$COMMAND" in
@@ -1628,9 +1649,10 @@ case "$COMMAND" in
   rotate-certs) rotate_certs ${ARGS[@]+"${ARGS[@]}"} ;;
   env) print_env ;;
   client-env) client_env ;;
+  try) try_file ;;
   console) console ${ARGS[@]+"${ARGS[@]}"} ;;
   agent) agent ;;
   upgrade-env) upgrade_env ;;
-  -h|--help|"") sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) die "usage: scripts/self-host.sh [up|console|agent|models|doctor|backup|restore|reindex|init|upgrade-env|rotate-certs|env|client-env]" ;;
+  -h|--help|"") sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "usage: scripts/self-host.sh [up|try|console|agent|models|doctor|backup|restore|reindex|init|upgrade-env|rotate-certs|env|client-env]" ;;
 esac

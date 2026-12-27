@@ -196,6 +196,14 @@ describe("naming decisions", () => {
     expect(keepsLabel(current, inputs, new Map([["b", "1"], ["c", "1"]]), 2, "m")).toBe(false)
     // The prompt changed.
     expect(keepsLabel(current, inputs, statements, 3, "m")).toBe(false)
+    // The model changed; a name made while another model was recorded for this one stays.
+    expect(keepsLabel(current, inputs, statements, 2, "n")).toBe(false)
+    expect(keepsLabel(current, inputs, statements, 2, "n", "m")).toBe(true)
+    // So does one made while no model was recorded at all.
+    const unrecorded = { ...current, labelKey: labelKeyOf(2, undefined, "en", inputs) }
+    expect(keepsLabel(unrecorded, inputs, statements, 2, "n", null)).toBe(true)
+    expect(keepsLabel(unrecorded, inputs, statements, 2, "n")).toBe(false)
+    expect(keepsLabel(current, inputs, statements, 2, "n", null)).toBe(false)
     // An owner's label is never replaced.
     expect(keepsLabel({ ...current, labelSource: "owner", labelLocked: true }, [], new Map(), 9, "x")).toBe(true)
     expect(keepsLabel({ ...current, labelSource: null, labelKey: null }, inputs, statements, 2, "m")).toBe(false)

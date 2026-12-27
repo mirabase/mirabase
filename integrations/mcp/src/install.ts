@@ -10,17 +10,23 @@
  *   the `MIRABASE_API_KEY` environment variable (Cursor's names `MIRABASE_AUTH`, and its step says what to export), and
  *   Claude Desktop gets a placeholder to replace by hand. Only with `key` set is the key itself written into the files
  *   (never into project files and never into a reported snippet).
- * - Only the `mirabase` entry is touched. Everything else in a file is kept; a file that is changed is first copied
- *   to `<file>.mirabase-backup`. A file this code cannot read as plain JSON (comments, a syntax error) is left alone
- *   and the snippet to add by hand is reported instead. An entry of that name that is already there is replaced, or
- *   kept with `existing: "keep"`; `existing` on a step says there was one. For VS Code the entry has moved to another
- *   file, so the one an earlier version wrote is taken out of the old file. In Cursor's, only the variable's name changes,
- *   and an entry there that does not look like one written here is left alone.
+ * - Only the `mirabase` entry is touched, as text: other settings, comments and formatting stay. A file that is changed is
+ *   first copied to `<file>.mirabase-backup` (a later change to `-2` and so on: no backup is written over), and the change
+ *   is recorded so that `undo` can take it back (journal.ts). A file that cannot be read is left alone and the snippet to
+ *   add by hand is reported instead. An entry of that name that is already there is replaced, or kept with
+ *   `existing: "keep"`; `existing` on a step says there was one, and `lines` which lines change. For VS Code the entry has
+ *   moved to another file, so the one an earlier version wrote is taken out of the old file. In Cursor's, only the
+ *   variable's name changes, and an entry there that does not look like one written here is left alone unless `existing`
+ *   is `"replace"`.
+ * - With `project`, a file that a link leads to outside the repository is not written. With `key`, a file inside a Git
+ *   repository is refused. Nothing is written as root.
  * - Running it again changes nothing.
  */
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { accessSync, constants, existsSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 
+import { cordisMarkers, editCordisPatch } from "./cordis.js";
+import { backupOf, leadsOutside, linkedTo, projectRoot, Refused, read, repositoryOf } from "./files.js";
 import {
   claudeCodeArgs,
   claudeCodeCommand,
@@ -40,18 +46,27 @@ import {
   type Host,
   type McpLinkOptions,
   mcpUrl,
+  opencodeServer,
   VSCODE_KEY_INPUT,
   vscodeConfig,
   windsurfServer,
 } from "./index.js";
+import { type Change, isOwn, loadJournal, makeChange, type Place, recordHost } from "./journal.js";
+import { memberAt, readJson, removeMember, sameJson, setMember } from "./jsonc.js";
+import { changedLines, looksLikeName } from "./lines.js";
+import { editToml } from "./toml.js";
+
+export { cordisMarkers, editCordisPatch, editToml };
 
 export interface InstallEnvironment {
   readonly home: string;
   readonly platform: NodeJS.Platform;
-  /** Only `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `CODEX_HOME`, `COPILOT_HOME` and `DSH_HOME` are read. */
+  /** Only `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `CODEX_HOME`, `COPILOT_HOME`, `DSH_HOME`, `PATH` and `PATHEXT` are read. */
   readonly env: Readonly<Record<string, string | undefined>>;
   /** Where project files go. */
   readonly cwd: string;
+  /** The user this runs as, where there is one: nothing is written as root (0). */
+  readonly uid?: number | undefined;
 }
 
 export interface InstallOptions extends McpLinkOptions {
@@ -66,8 +81,12 @@ export interface InstallOptions extends McpLinkOptions {
    * only on the person's explicit choice. Never in project files, never in a step's snippet.
    */
   readonly key?: string | undefined;
-  /** An entry of the same name that is already there and differs: `"replace"` it (the default) or `"keep"` it. */
-  readonly existing?: "replace" | "keep" | undefined;
+  /**
+   * An entry of the same name that is already there and differs: `"replace"` it (also the default, for a caller that asks
+   * first; only then an entry in Cursor's file that does not look like one written here stays), `"keep"` it, or with `"own"` replace it only when this installer wrote it and nobody changed it since, or when
+   * a single line of an earlier version is put right.
+   */
+  readonly existing?: "replace" | "keep" | "own" | undefined;
 }
 
 export type StepStatus = "written" | "unchanged" | "would-write" | "manual" | "skipped";
@@ -77,6 +96,8 @@ export interface InstallStep {
   readonly status: StepStatus;
   /** The file concerned, when there is one. */
   readonly file?: string;
+  /** Where that file really lies, when it is a link or lies in a linked folder. */
+  readonly real?: string;
   /** What is left for the person to do, or why nothing was written. */
   readonly note?: string;
   /** For `manual`: the command to run or the snippet to add. */
@@ -85,6 +106,12 @@ export interface InstallStep {
   readonly existing?: true;
   /** What this step does to that entry when it does not replace it, for the plan. */
   readonly change?: string;
+  /** The lines this step changes in the file, without keys: `line 3:`, then `- ` and `+ ` lines. */
+  readonly lines?: readonly string[];
+  /** Another host of this run that uses the same file and gets the same change. */
+  readonly sharedWith?: Host;
+  /** The person named this host, and it was not found on this computer. */
+  readonly absent?: true;
   /** The entry holds a key the person put in, so the host reads no variable. */
   readonly holdsKey?: true;
   /** With sign-in: where the person signs in once the entry is there. */
@@ -99,7 +126,7 @@ export interface InstallStep {
 }
 
 /** Hosts that can sign in with OAuth from the entry this installer writes (Claude Desktop uses a connector). */
-export const OAUTH_HOSTS: readonly Host[] = ["claude-code", "codex", "cursor", "windsurf", "vscode", "claude-desktop"];
+export const OAUTH_HOSTS: readonly Host[] = ["claude-code", "codex", "cursor", "windsurf", "vscode", "claude-desktop", "copilot-cli", "opencode"];
 
 const NAMES: Record<Host, string> = {
   "claude-code": "Claude Code",
@@ -109,6 +136,8 @@ const NAMES: Record<Host, string> = {
   vscode: "VS Code",
   "claude-desktop": "Claude Desktop",
   "deepseek-harness": "DeepSeek Harness",
+  "copilot-cli": "GitHub Copilot CLI",
+  opencode: "OpenCode",
 };
 
 export function hostName(host: Host): string {
@@ -128,11 +157,12 @@ export function keyOnlyNote(hosts: readonly Host[]): string {
 /** For a machine where nothing this installer sets up was found. */
 export const OTHER_HOSTS_NOTE = "For Gemini CLI and goose, copy the entry from https://github.com/mirabase/mirabase/tree/main/integrations/mcp/hosts.";
 
+/** The folder of the applications' settings. Here and below, a variable that is set and empty counts as not set. */
 function configHome(environment: InstallEnvironment): string {
   const { home, platform, env } = environment;
   if (platform === "darwin") return join(home, "Library", "Application Support");
-  if (platform === "win32") return env.APPDATA ?? join(home, "AppData", "Roaming");
-  return env.XDG_CONFIG_HOME ?? join(home, ".config");
+  if (platform === "win32") return env.APPDATA || join(home, "AppData", "Roaming");
+  return env.XDG_CONFIG_HOME || join(home, ".config");
 }
 
 /** The user-level files of each host: the first is the one written when none exists yet. */
@@ -140,23 +170,26 @@ export function userFiles(environment: InstallEnvironment): Record<Host, readonl
   const { home, platform, env } = environment;
   const config = configHome(environment);
   // Devin Desktop has its own file under the config home, and imports the one Windsurf kept under ~/.codeium.
-  const devin = platform === "win32" ? join(config, "devin") : join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "devin");
+  const devin = platform === "win32" ? join(config, "devin") : join(env.XDG_CONFIG_HOME || join(home, ".config"), "devin");
   return {
     "claude-code": [join(home, ".claude.json")],
-    codex: [join(env.CODEX_HOME ?? join(home, ".codex"), "config.toml")],
+    codex: [join(env.CODEX_HOME || join(home, ".codex"), "config.toml")],
     cursor: [join(home, ".cursor", "mcp.json")],
     windsurf: [join(devin, "mcp_config.json"), join(home, ".codeium", "windsurf", "mcp_config.json")],
     // The editor's own file, which says that VS Code is here. The entry goes into another one, see `copilotFile`.
     vscode: [join(config, "Code", "User", "mcp.json")],
     "claude-desktop": [join(config, "Claude", "claude_desktop_config.json")],
     // The home patch layer, read by every dsh profile.
-    "deepseek-harness": [join(env.DSH_HOME ?? join(home, ".dsh"), DEEPSEEK_HARNESS_PATCH_FILE)],
+    "deepseek-harness": [join(env.DSH_HOME || join(home, ".dsh"), DEEPSEEK_HARNESS_PATCH_FILE)],
+    "copilot-cli": [copilotFile(environment)],
+    // OpenCode reads both names, on every system in the same folder. New files get the one its documentation starts with.
+    opencode: ["opencode.json", "opencode.jsonc"].map((name) => join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode", name)),
   };
 }
 
 /** The file VS Code's default agent reads itself, for every project. GitHub Copilot CLI reads it too. */
 function copilotFile({ home, env }: InstallEnvironment): string {
-  return join(env.COPILOT_HOME ?? join(home, ".copilot"), "mcp-config.json");
+  return join(env.COPILOT_HOME || join(home, ".copilot"), "mcp-config.json");
 }
 
 /**
@@ -172,18 +205,50 @@ function devinData(environment: InstallEnvironment): string {
  * (November 2026). It no longer reads its file under `%APPDATA%` then, and the folder inside has no fixed name.
  */
 function claudeDataMoved({ home, platform, env }: InstallEnvironment): boolean {
-  return platform === "win32" && existsSync(join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Claude-Data"));
+  return platform === "win32" && existsSync(join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "Claude-Data"));
 }
 
-/** A host is taken as installed when its config file or its own config folder exists. */
+/** Whether a program is on the PATH of this environment. */
+export function onPath({ platform, env }: Pick<InstallEnvironment, "platform" | "env">, command: string): boolean {
+  const extensions = platform === "win32" ? (env.PATHEXT ?? ".EXE;.CMD").split(";") : [""];
+  for (const directory of (env.PATH ?? "").split(delimiter)) {
+    if (directory === "") continue;
+    for (const extension of extensions) {
+      try {
+        accessSync(join(directory, `${command}${extension}`), constants.X_OK);
+        return true;
+      } catch {
+        // Not here.
+      }
+    }
+  }
+  return false;
+}
+
+/** The programs that say a host is here before it has written a file. `code` is left out: other editors install it too. */
+const PROGRAMS: Partial<Record<Host, string>> = { "claude-code": "claude", codex: "codex", cursor: "cursor", "deepseek-harness": "dsh", "copilot-cli": "copilot", opencode: "opencode" };
+
+/**
+ * GitHub Copilot CLI has run here: its folder has the CLI's own state or settings. The folder alone says little, since
+ * VS Code reads the server file in it, this installer may have made it, and other tools keep skills there.
+ */
+function copilotUsed(environment: InstallEnvironment): boolean {
+  const folder = dirname(copilotFile(environment));
+  return ["config.json", "settings.json"].some((name) => existsSync(join(folder, name)));
+}
+
+/** A host is taken as installed when its config file, its own config folder or its program exists. */
 export function detectHosts(environment: InstallEnvironment): Host[] {
   const files = userFiles(environment);
   return HOSTS.filter((host) => {
     // Claude Code's file sits directly in the home directory, so its folder says nothing; ~/.claude is its own.
-    if (host === "claude-code") return existsSync(files[host][0] as string) || existsSync(join(environment.home, ".claude"));
+    if (host === "claude-code" && (existsSync(files[host][0] as string) || existsSync(join(environment.home, ".claude")))) return true;
     if (host === "claude-desktop" && claudeDataMoved(environment)) return true;
     if (host === "windsurf" && existsSync(devinData(environment))) return true;
-    return files[host].some((file) => existsSync(file) || existsSync(dirname(file)));
+    const program = PROGRAMS[host];
+    if (program !== undefined && onPath(environment, program)) return true;
+    if (host === "copilot-cli") return copilotUsed(environment);
+    return host !== "claude-code" && files[host].some((file) => existsSync(file) || existsSync(dirname(file)));
   });
 }
 
@@ -193,155 +258,14 @@ function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function sameJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function indentOf(text: string): string | number {
-  const match = /^\{\r?\n([ \t]+)"/u.exec(text);
-  return match?.[1] ?? 2;
-}
-
-/** The file with `change` applied, or undefined when it is not a JSON object this code may rewrite. */
-function editJson(text: string | undefined, change: (root: Json) => void): string | undefined {
-  let root: unknown = {};
-  if (text !== undefined && text.trim() !== "") {
-    try {
-      root = JSON.parse(text);
-    } catch {
-      return undefined;
-    }
-  }
-  if (!isObject(root)) return undefined;
-  change(root);
-  return `${JSON.stringify(root, null, text === undefined ? 2 : indentOf(text))}\n`;
-}
-
-function setEntry(root: Json, section: string, name: string, entry: unknown): void {
-  const existing = root[section];
-  const servers: Json = isObject(existing) ? existing : {};
-  if (!sameJson(servers[name], entry)) servers[name] = entry;
-  root[section] = servers;
-}
-
-/**
- * A table header without its spaces, its comment and the quotes around a plain name: `[mcp_servers."x"] # note` is
- * `[mcp_servers.x]`. `[mcp_servers."x.y"]` keeps its quotes: that is a server named `x.y`, not a sub-table of `x`.
- */
-function bareHeader(line: string): string {
-  if (!/^\s*\[[^\]]*\]\s*(?:#.*)?$/u.test(line)) return line.trim();
-  return line.slice(0, line.indexOf("]") + 1).replace(/(["'])([\w-]+)\1/gu, "$2").replace(/\s/gu, "");
-}
-
-/**
- * `config.toml` with the `[mcp_servers.<name>]` table set to `table`. Edited as text: the table's lines (and those
- * of its sub-tables) are replaced where they stand, or the table is added at the end; nothing else is re-written, so
- * comments and formatting stay.
- */
-export function editToml(text: string | undefined, name: string, table: string): string {
-  const header = `[mcp_servers.${name}]`;
-  const lines = (text ?? "").split("\n");
-  const isHeader = (line: string) => /^\s*\[/u.test(line);
-  const own = (line: string) => {
-    const bare = bareHeader(line);
-    return bare === header || bare.startsWith(`[mcp_servers.${name}.`);
-  };
-  const start = lines.findIndex((line) => bareHeader(line) === header);
-  if (start < 0) {
-    let body = text ?? "";
-    while (body.endsWith("\n")) body = body.slice(0, -1);
-    return body === "" ? table : `${body}\n\n${table}`;
-  }
-  let end = start + 1;
-  while (end < lines.length && (!isHeader(lines[end] ?? "") || own(lines[end] ?? ""))) end += 1;
-  // Blank lines and comments before the next table belong to that table, not to the one being replaced.
-  let kept = end;
-  while (kept > start + 1 && /^\s*(?:#.*)?$/u.test(lines[kept - 1] ?? "")) kept -= 1;
-  const after = lines.slice(kept);
-  const next = [...lines.slice(0, start), ...table.replace(/\n$/u, "").split("\n"), ...after];
-  const out = next.join("\n");
-  return out.endsWith("\n") ? out : `${out}\n`;
-}
-
-/**
- * `config.toml` without the `oauth_resource` line that versions 0.11.5 to 0.11.8 wrote for sign-in, or undefined when
- * the table needs more than that: another address, or a key to take out. The person's own settings in the table stay.
- */
-function withoutOauthResource(text: string, name: string, url: string): string | undefined {
-  const lines = text.split("\n");
-  const start = lines.findIndex((line) => bareHeader(line) === `[mcp_servers.${name}]`);
-  const after = lines.findIndex((line, index) => index > start && /^\s*\[/u.test(line));
-  const end = after < 0 ? lines.length : after;
-  const table = lines.slice(start + 1, end);
-  const sameUrl = table.some((line) => /^\s*url\s*=\s*"([^"\\]*)"\s*(?:#.*)?$/u.exec(line)?.[1] === url);
-  const keyed =
-    table.some((line) => /^\s*(?:bearer_token_env_var|http_headers|env_http_headers)\s*=/u.test(line)) ||
-    lines.some((line) => /^\[mcp_servers\.(.+)\.(?:env_)?http_headers\]$/u.exec(bareHeader(line))?.[1] === name);
-  if (start < 0 || !sameUrl || keyed) return undefined;
-  return [...lines.slice(0, start + 1), ...table.filter((line) => !/^\s*oauth_resource\s*=/u.test(line)), ...lines.slice(end)].join("\n");
-}
-
-/** The comment lines around the block the installer owns in a dsh patch file. */
-export function cordisMarkers(name: string): { begin: string; end: string } {
-  return { begin: `# >>> ${name}: Mirabase MCP server (written by the Mirabase installer, which replaces this block)`, end: `# <<< ${name}` };
-}
-
-/**
- * A dsh patch file (`cordis.patch.yml`: a YAML list of patches) with the installer's block set to `insert`, or
- * undefined when it cannot be done safely as text. Edited as text, like `config.toml`: the block between the two
- * marker comments is replaced where it stands, or added at the end; the rest of the file, comments included, is kept.
- * Left alone: a file that is not a block list starting at the first column, a block whose end marker is missing, and
- * an entry with this id outside the block (one added by hand: a second would be a duplicate).
- */
-export function editCordisPatch(text: string | undefined, name: string, insert: string): string | undefined {
-  const { begin, end } = cordisMarkers(name);
-  const block = `${begin}\n${insert.replace(/\n$/u, "")}\n${end}`;
-  const lines = (text ?? "").split("\n");
-  const start = lines.findIndex((line) => line.trimEnd() === begin);
-  const stop = start < 0 ? -1 : lines.findIndex((line, index) => index > start && line.trimEnd() === end);
-  if (start >= 0 && stop < 0) return undefined;
-  const outside = start < 0 ? lines : [...lines.slice(0, start), ...lines.slice(stop + 1)];
-  // The id is read with a fixed pattern and compared as a string, so no character of the name acts as a pattern.
-  if (outside.some((line) => /^\s*(?:-\s+)?id:\s*["']?([^"'\s#]+)["']?\s*(?:#.*)?$/u.exec(line)?.[1] === name)) return undefined;
-  const content = outside.filter((line) => line.trim() !== "" && !line.trimStart().startsWith("#"));
-  if (content.length > 0 && !/^-(\s|$)/u.test(content[0] as string)) return undefined;
-  if (start >= 0) {
-    const out = [...lines.slice(0, start), block, ...lines.slice(stop + 1)].join("\n");
-    return out.endsWith("\n") ? out : `${out}\n`;
-  }
-  let body = text ?? "";
-  while (body.endsWith("\n")) body = body.slice(0, -1);
-  return body.trim() === "" ? `${block}\n` : `${body}\n\n${block}\n`;
-}
-
-function read(file: string): string | undefined {
-  return existsSync(file) ? readFileSync(file, "utf8") : undefined;
-}
-
-/**
- * The backup is readable by its owner only, since the text it keeps may hold a key. `secret`: the new text holds one, so
- * the file becomes private too.
- */
-function write(file: string, text: string, before: string | undefined, secret = false): void {
-  mkdirSync(dirname(file), { recursive: true });
-  const backup = `${file}.mirabase-backup`;
-  if (before !== undefined) {
-    copyFileSync(file, backup);
-    chmodSync(backup, statSync(backup).mode & 0o600);
-  }
-  // Written beside the file and moved into place, so a host reading it never sees half a file.
-  const temporary = `${file}.mirabase-${String(process.pid)}.tmp`;
-  const mode = before === undefined ? 0o600 : statSync(file).mode & (secret ? 0o600 : 0o777);
-  writeFileSync(temporary, text, { mode });
-  renameSync(temporary, file);
-}
-
 /** What a step says beyond its status: a note, the sign-in hint, whether an entry was there and what happens to it. */
 interface Extra {
   readonly note?: string | undefined;
   readonly next?: string | undefined;
   readonly existing?: boolean | undefined;
   readonly change?: string | undefined;
+  /** The change puts one line of an earlier version right, and is made without asking. */
+  readonly repair?: boolean | undefined;
   readonly holdsKey?: boolean | undefined;
   readonly login?: readonly string[] | undefined;
 }
@@ -357,52 +281,109 @@ function extra({ note, next, existing, change, holdsKey, login }: Extra = {}): P
   };
 }
 
+/** The options of one run, with what the steps need to look at the machine. */
+interface Run extends InstallOptions {
+  readonly environment: InstallEnvironment;
+}
+
 const KEPT = "An entry with this name is already there; it was kept as it is.";
+const TO_REPLACE = "Run this again with --replace-existing to replace it, or in a terminal to choose.";
 const notOurs = (name: string) =>
   `This file already has a ${name} entry that does not look like one written here, so it was left as it is. Replace it with the entry below, or add the entry below under another name.`;
 
-function apply(host: Host, file: string, next: string | undefined, snippet: string, options: InstallOptions, more: Extra = {}): InstallStep {
+/** Whether an entry that is there and differs stays as it is. */
+function keeps(file: string, places: readonly Place[], options: Run, repair = false): boolean {
+  if (options.existing === "keep") return true;
+  if (options.existing !== "own" || repair) return false;
+  const journal = loadJournal(options.environment);
+  const text = read(file);
+  return !places.some((place) => isOwn(journal, file, text, place));
+}
+
+const about = (places: readonly Place[], added: string) => ({ format: places[0]?.format ?? "json", names: places.flatMap((place) => place.path), added });
+
+function apply(host: Host, file: string, next: string | undefined, places: readonly Place[], snippet: string, options: Run, more: Extra = {}): InstallStep {
   const before = read(file);
   if (next === undefined) {
-    return { host, status: "manual", file, snippet, ...extra({ ...more, note: "This file is not plain JSON (comments or a syntax error), so it was left as it is. Add the entry manually." }) };
+    return { host, status: "manual", file, snippet, ...extra({ ...more, note: UNREADABLE }) };
   }
-  if (before === next) return { host, status: "unchanged", file, ...extra({ ...more, existing: false, change: undefined }) };
-  if (more.existing === true && options.existing === "keep") return { host, status: "skipped", file, note: KEPT, existing: true };
-  if (options.dryRun === true) return { host, status: "would-write", file, ...extra(more) };
-  write(file, next, before, options.key !== undefined);
+  if (before === next) {
+    if (options.dryRun !== true) for (const place of places) recordHost(options.environment, file, place, host);
+    return { host, status: "unchanged", file, ...extra({ ...more, existing: false, change: undefined }) };
+  }
+  if (more.existing === true && keeps(file, places, options, more.repair)) {
+    return { host, status: "skipped", file, note: options.existing === "own" ? `${KEPT} ${TO_REPLACE}` : KEPT, existing: true };
+  }
+  const root = options.project === true ? projectRoot(options.environment.cwd) : undefined;
+  if (root !== undefined && leadsOutside(root, file)) {
+    const todo = snippet === "" ? `Remove any ${places[0]?.path.at(-1) ?? ""} entry by hand.` : "Add the entry below by hand if you want it there.";
+    return { host, status: "manual", file, ...(snippet === "" ? {} : { snippet }), ...extra({ next: more.next, login: more.login, note: `This path links to a file outside ${root}; nothing was written. ${todo}` }) };
+  }
+  const repository = options.key === undefined ? undefined : repositoryOf(file);
+  if (repository !== undefined) {
+    return { host, status: "manual", file, snippet, ...extra({ ...more, note: `This file is in a Git repository, ${repository}, so the key is not written into it. Add the entry below, which names the variable instead.` }) };
+  }
+  if (options.dryRun === true) return { host, status: "would-write", file, ...extra(more), lines: changedLines(before, next, about(places, snippet)) };
+  const change: Change = {
+    host,
+    file,
+    before,
+    after: next,
+    places,
+    ...(options.project === true ? { project: options.environment.cwd } : {}),
+    secret: options.key !== undefined,
+  };
+  makeChange(options.environment, change);
   return { host, status: "written", file, ...extra(more) };
 }
 
+const UNREADABLE = "This file has a syntax error or a form this installer does not edit, so it was left as it is. Add the entry manually.";
+
 /** The current entry `name` in `section` of a JSON file, or undefined. */
 function currentEntry(text: string | undefined, section: string, name: string): unknown {
-  if (text === undefined) return undefined;
+  return text === undefined ? undefined : memberAt(readJson(text), [section, name]);
+}
+
+function originOf(entry: unknown): string | undefined {
+  const url = isObject(entry) ? (entry.url ?? entry.serverUrl) : undefined;
   try {
-    const root: unknown = JSON.parse(text);
-    const servers = isObject(root) ? root[section] : undefined;
-    return isObject(servers) ? servers[name] : undefined;
+    return typeof url === "string" ? new URL(url).origin : undefined;
   } catch {
     return undefined;
   }
 }
 
+/**
+ * `entry` with the settings the person added to the one that is there for the same server, such as a time limit or a
+ * header of their own. The address and how to sign in are the installer's.
+ */
+function withOwnSettings(current: unknown, entry: Json): Json {
+  if (!isObject(current) || current.command !== undefined || originOf(current) === undefined || originOf(current) !== originOf(entry)) return entry;
+  const { url: _url, serverUrl: _serverUrl, type: _type, headers, ...rest } = current;
+  if (rest.oauth === false) delete rest.oauth;
+  const own = isObject(headers) ? Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== "authorization")) : {};
+  const all = { ...own, ...(isObject(entry.headers) ? entry.headers : {}) };
+  return { ...rest, ...entry, ...(Object.keys(all).length > 0 ? { headers: all } : {}) };
+}
+
 function jsonStep(
   host: Host,
   file: string,
-  section: string,
-  entry: unknown,
-  options: InstallOptions,
+  path: readonly string[],
+  entry: Json,
+  options: Run,
   more: Extra & { readonly shown?: unknown } = {},
 ): InstallStep {
-  const name = options.name ?? "mirabase";
   const text = read(file);
-  const current = currentEntry(text, section, name);
-  const next = editJson(text, (root) => setEntry(root, section, name, entry));
+  const current = text === undefined ? undefined : memberAt(readJson(text), path);
+  const wanted = withOwnSettings(current, entry);
+  const next = setMember(text, path, wanted);
   // The snippet is shown to the person: it never carries the key itself.
-  const snippet = JSON.stringify({ [section]: { [name]: more.shown ?? entry } }, null, 2);
-  return apply(host, file, next, snippet, options, { ...more, existing: current !== undefined && !sameJson(current, entry) });
+  const snippet = JSON.stringify(path.reduceRight<unknown>((inner, name) => ({ [name]: inner }), more.shown ?? entry), null, 2);
+  return apply(host, file, next, [{ format: "json", path }], snippet, options, { ...more, existing: current !== undefined && !sameJson(current, wanted) });
 }
 
-interface Keyed {
+interface Keyed extends Json {
   headers?: { Authorization: string };
 }
 
@@ -420,12 +401,13 @@ function writtenKey(entry: unknown): string | undefined {
 }
 
 /** Takes out the prompt for the key that earlier versions declared in VS Code's file, unless a server still uses it. */
-function dropKeyInput(root: Json): void {
-  if (!Array.isArray(root.inputs) || JSON.stringify(root.servers ?? {}).includes(`\${input:${VSCODE_KEY_INPUT.id}}`)) return;
-  const inputs = (root.inputs as unknown[]).filter((item) => !(isObject(item) && item.id === VSCODE_KEY_INPUT.id));
-  if (inputs.length === root.inputs.length) return;
-  if (inputs.length > 0) root.inputs = inputs;
-  else delete root.inputs;
+function dropKeyInput(text: string): string {
+  const root = readJson(text);
+  const inputs = memberAt(root, ["inputs"]);
+  if (!Array.isArray(inputs) || JSON.stringify(memberAt(root, ["servers"]) ?? {}).includes(`\${input:${VSCODE_KEY_INPUT.id}}`)) return text;
+  const index = inputs.findIndex((item: unknown) => isObject(item) && item.id === VSCODE_KEY_INPUT.id);
+  if (index < 0) return text;
+  return removeMember(text, inputs.length === 1 ? ["inputs"] : ["inputs", String(index)]) ?? text;
 }
 
 /**
@@ -435,18 +417,20 @@ function dropKeyInput(root: Json): void {
  * entry that an earlier version of this installer wrote into `editor` is taken out: the older agent reads both files and
  * would list the server twice.
  */
-function vscodeSteps(file: string, editor: string, options: InstallOptions, reads: string): InstallStep[] {
+function vscodeSteps(file: string, editor: string, options: Run, reads: string): InstallStep[] {
   const name = options.name ?? "mirabase";
   const oauth = options.auth === "oauth";
   const before = read(editor);
   const left = currentEntry(before, "servers", name);
-  if (left !== undefined && options.existing === "keep") {
+  const places: Place[] = [{ format: "json", path: ["servers", name] }, { format: "json", path: ["inputs"], id: VSCODE_KEY_INPUT.id }];
+  if (left !== undefined && keeps(editor, places.slice(0, 1), options)) {
     const text = JSON.stringify(left);
     const loaded = !text.includes("${input:") && (options.project === true || !text.includes("${"));
-    return [{ host: "vscode", status: "skipped", file: editor, note: loaded ? KEPT : `${KEPT} VS Code's default agent does not load it.`, existing: true }];
+    const replace = options.existing === "own" ? ` ${TO_REPLACE}` : "";
+    return [{ host: "vscode", status: "skipped", file: editor, note: `${loaded ? KEPT : `${KEPT} VS Code's default agent does not load it.`}${replace}`, existing: true }];
   }
   const entry = vscodeConfig(options).mcpServers[name] as Keyed;
-  const step = jsonStep("vscode", file, "mcpServers", withKey(entry, options), options, {
+  const step = jsonStep("vscode", file, ["mcpServers", name], withKey(options.project === true ? entry : withTools(entry, file, name), options), options, {
     shown: entry,
     note: oauth || options.key !== undefined ? reads : `${reads} ${vscodeVariable(options)}`,
     ...(oauth ? { next: SIGN_IN.vscode(name) } : {}),
@@ -454,24 +438,72 @@ function vscodeSteps(file: string, editor: string, options: InstallOptions, read
   // Without the new entry in place, the old one stays.
   if (before === undefined || step.status === "manual" || step.status === "skipped") return [step];
   if (left === undefined) {
-    // A file with comments cannot be edited here; if it names the server, the person takes that entry out.
-    if (editJson(before, () => {}) !== undefined || !before.includes(JSON.stringify(name))) return [step];
-    return [step, { host: "vscode", status: "manual", file: editor, note: `This file is not plain JSON (comments or a syntax error), so it was left as it is. If it has a ${name} entry, delete it: VS Code uses the one in ${file}.` }];
+    // A file with a syntax error cannot be edited here; if it names the server, the person takes that entry out.
+    if (readJson(before) !== undefined || !before.includes(JSON.stringify(name))) return [step];
+    return [step, { host: "vscode", status: "manual", file: editor, note: `This file has a syntax error, so it was left as it is. If it has a ${name} entry, delete it: VS Code uses the one in ${file}.` }];
   }
-  const next = editJson(before, (root) => {
-    delete (root.servers as Json)[name];
-    dropKeyInput(root);
-  });
-  const backup = writtenKey(left) === undefined ? "" : ` The backup, ${editor}.mirabase-backup, still has the key that was in it.`;
+  const without = removeMember(before, ["servers", name]);
+  const next = without === undefined ? undefined : dropKeyInput(without);
+  const backup = writtenKey(left) === undefined ? "" : ` The backup, ${backupOf(editor, before)}, still has the key that was in it.`;
   return [
     step,
-    apply("vscode", editor, next, "", { ...options, key: undefined }, {
+    apply("vscode", editor, next, places, "", { ...options, key: undefined }, {
       note: `The ${name} entry here is removed: VS Code uses the one in ${file}.${backup}`,
       change: `removes the ${name} entry`,
       // One question per host about replacing: the step above asks it when its own file has an entry.
       existing: step.existing !== true,
     }),
   ];
+}
+
+/**
+ * An entry in `~/.copilot/mcp-config.json` with `tools`, which GitHub Copilot CLI's reference requires and VS Code's
+ * examples have (read on 2026-12-27). One that is there without it works in both, and is not changed for this alone.
+ */
+function withTools(entry: Keyed, file: string, name: string): Keyed {
+  const current = currentEntry(read(file), "mcpServers", name);
+  if (!isObject(current)) return { ...entry, tools: ["*"] };
+  return current.tools === undefined ? entry : { ...entry, tools: current.tools };
+}
+
+const COPILOT_NOTE = "VS Code 1.142 or newer reads this file too.";
+
+function copilotStep(file: string, options: Run, about: string): InstallStep {
+  const name = options.name ?? "mirabase";
+  const oauth = options.auth === "oauth";
+  const entry = vscodeConfig(options).mcpServers[name] as Keyed;
+  const variable = `GitHub Copilot CLI takes ${options.keyEnv ?? DEFAULT_KEY_ENV} from the shell it is started in.`;
+  return jsonStep("copilot-cli", file, ["mcpServers", name], withKey(options.project === true ? entry : withTools(entry, file, name), options), options, {
+    shown: entry,
+    note: oauth || options.key !== undefined ? about : `${about} ${variable}`,
+    ...(oauth ? { next: SIGN_IN["copilot-cli"](name) } : {}),
+  });
+}
+
+/**
+ * OpenCode's entry goes where the file keeps its servers: under `mcp.servers`, as OpenCode 2 writes it, when that is
+ * there, and otherwise directly under `mcp`, the earlier form, which OpenCode 2 reads as well and an older one needs.
+ */
+function opencodeStep(files: readonly string[], options: Run): InstallStep {
+  const name = options.name ?? "mirabase";
+  const oauth = options.auth === "oauth";
+  const texts = files.map((file) => ({ file, root: readJson(read(file) ?? "{}"), there: existsSync(file) }));
+  const places = [
+    ["mcp", "servers", name],
+    ["mcp", name],
+  ];
+  // `servers` and `timeout` directly under `mcp` are settings of OpenCode 2, not servers.
+  const direct = name !== "servers" && name !== "timeout";
+  const found = texts.flatMap(({ file, root }) => places.filter((path, index) => (index === 0 || direct) && memberAt(root, path) !== undefined).map((path) => ({ file, path })))[0];
+  const target = texts.find(({ root }) => memberAt(root, ["mcp"]) !== undefined) ?? texts.findLast(({ there }) => there) ?? (texts[0] as (typeof texts)[0]);
+  const file = found?.file ?? target.file;
+  const path = found?.path ?? ((memberAt(target.root, ["mcp", "servers"]) !== undefined || !direct ? places[0] : places[1]) as string[]);
+  const shown = opencodeServer(options);
+  return jsonStep("opencode", file, path, withKey(shown, options), options, {
+    shown,
+    ...(oauth ? { next: SIGN_IN.opencode(name) } : {}),
+    note: oauth || options.key !== undefined ? undefined : `OpenCode takes ${options.keyEnv ?? DEFAULT_KEY_ENV} from the shell it is started in.`,
+  });
 }
 
 /** Where each host signs in once its entry is there. */
@@ -484,6 +516,8 @@ const SIGN_IN = {
     `In Devin Desktop, open Customize in the Agents window, select MCPs, then This computer, and select Authenticate next to ${name}. In an older Windsurf, do it in Cascade's list of MCP servers.`,
   vscode: (name: string) =>
     `In VS Code, run Chat: Open Customizations, select MCP Servers, open the menu next to ${name} and select Authenticate.`,
+  "copilot-cli": (name: string) => `Start GitHub Copilot CLI and run /mcp auth ${name}.`,
+  opencode: (name: string) => `Run opencode mcp auth ${name}, or run /mcps in OpenCode, select ${name} and sign in.`,
 } as const;
 
 /** What the browser shows once a host starts the sign-in. */
@@ -496,7 +530,7 @@ const DESKTOP_NOTE =
 const DESKTOP_MOVED_NOTE =
   "On Windows, Claude Desktop now keeps its file in a folder this installer cannot name. In Claude Desktop, choose Edit config in Settings, Developer (newer versions: Settings, Desktop app, Extensions) to find it. Quit Claude Desktop, add this entry, replace the placeholder in AUTH_HEADER with your key, and open it again.";
 
-function desktopStep(file: string, options: InstallOptions, moved: boolean): InstallStep {
+function desktopStep(file: string, options: Run, moved: boolean): InstallStep {
   const name = options.name ?? "mirabase";
   if (options.auth === "oauth") {
     // Its config file starts local programs only: sign-in goes through a custom connector, set up in the app and
@@ -522,14 +556,16 @@ function desktopStep(file: string, options: InstallOptions, moved: boolean): Ins
   const header = isObject(env) ? env.AUTH_HEADER : undefined;
   if (typeof header === "string" && header !== entry.env.AUTH_HEADER) kept = header;
   const value = options.key === undefined ? kept : `Bearer ${options.key}`;
-  const merged = value === undefined ? entry : { ...entry, env: { ...entry.env, AUTH_HEADER: value } };
-  return jsonStep("claude-desktop", file, "mcpServers", merged, options, {
+  // Of an entry for the same server, the person's own settings stay too.
+  const own = isObject(current) && current.command === entry.command && JSON.stringify(current.args ?? []).includes(`"${new URL(mcpUrl(options)).origin}/`);
+  const merged = { ...(own ? current : {}), ...entry, env: { ...(own && isObject(env) ? env : {}), ...entry.env, ...(value === undefined ? {} : { AUTH_HEADER: value }) } };
+  return jsonStep("claude-desktop", file, ["mcpServers", name], merged, options, {
     shown: entry,
     ...(value === undefined ? { note: DESKTOP_NOTE } : { note: "Restart Claude Desktop so it reads the new configuration." }),
   });
 }
 
-function codexStep(file: string, options: InstallOptions): InstallStep {
+function codexStep(file: string, options: Run): InstallStep {
   const name = options.name ?? "mirabase";
   const shown = codexConfigToml(options);
   const oauth = options.auth === "oauth";
@@ -543,17 +579,17 @@ function codexStep(file: string, options: InstallOptions): InstallStep {
       ? shown
       : `[mcp_servers.${name}]\nurl = ${JSON.stringify(mcpUrl(options))}\nhttp_headers = { Authorization = ${JSON.stringify(`Bearer ${options.key}`)} }\n`;
   const text = read(file);
-  const there = text !== undefined && text.split("\n").some((line) => bareHeader(line) === `[mcp_servers.${name}]`);
-  const repaired = oauth && there ? withoutOauthResource(text, name, mcpUrl(options)) : undefined;
-  const next = repaired ?? editToml(text, name, table);
-  const change = repaired === undefined ? undefined : "removes its oauth_resource line, which makes the sign-in fail";
-  const step = apply("codex", file, next, shown, options, { ...more, existing: there && next !== text, change });
-  return step.status === "skipped" && change !== undefined ? { ...step, note: `${KEPT} Its oauth_resource line makes the sign-in fail.` } : step;
+  const edit = editToml(text, name, table);
+  if (edit === undefined) return { host: "codex", status: "manual", file, snippet: shown, ...extra({ ...more, note: UNREADABLE }) };
+  const repair = oauth && edit.repair;
+  const change = repair ? "removes its oauth_resource line, which makes the sign-in fail" : undefined;
+  const step = apply("codex", file, edit.text, [{ format: "toml", path: [name] }], shown, options, { ...more, existing: edit.existing && edit.text !== text, change, repair });
+  return step.status === "skipped" && repair ? { ...step, note: `${KEPT} Its oauth_resource line makes the sign-in fail.` } : step;
 }
 
 const DSH_NOTE = "dsh reads the key from the environment it starts in (or $DSH_HOME/.env). Every profile picks the server up when it next starts.";
 
-function deepseekHarnessStep(file: string, options: InstallOptions): InstallStep {
+function deepseekHarnessStep(file: string, options: Run): InstallStep {
   if (options.auth === "oauth") {
     return { host: "deepseek-harness", status: "skipped", note: `${keyOnlyNote(["deepseek-harness"])} Run again with --auth key --host deepseek-harness.` };
   }
@@ -575,7 +611,7 @@ function deepseekHarnessStep(file: string, options: InstallOptions): InstallStep
     };
   }
   const there = text !== undefined && text.split("\n").some((line) => line.trimEnd() === cordisMarkers(name).begin);
-  return apply("deepseek-harness", file, next, shown, options, { note: options.key === undefined ? DSH_NOTE : undefined, existing: there && next !== text });
+  return apply("deepseek-harness", file, next, [{ format: "cordis", path: [name] }], shown, options, { note: options.key === undefined ? DSH_NOTE : undefined, existing: there && next !== text });
 }
 
 /**
@@ -658,9 +694,10 @@ function looksOurs(entry: unknown, address: string): boolean {
 /**
  * Cursor's entry. When the one that is there is for the same address and names a variable, only that name changes and
  * the person's settings in it stay: earlier versions named `MIRABASE_API_KEY`, which Cursor does not pass on. An entry
- * that does not look like one written here, such as one that starts a command, may be somebody else's and stays as it is.
+ * that does not look like one written here, such as one that starts a command, may be somebody else's and stays as it is,
+ * unless the person said to replace it.
  */
-function cursorStep(file: string, options: InstallOptions, about?: string): InstallStep {
+function cursorStep(file: string, options: Run, about?: string): InstallStep {
   const name = options.name ?? "mirabase";
   const oauth = options.auth === "oauth";
   const current = currentEntry(read(file), "mcpServers", name);
@@ -672,20 +709,20 @@ function cursorStep(file: string, options: InstallOptions, about?: string): Inst
   const shown = cursorServer({ ...options, keyEnv });
   const same = named !== undefined && !oauth && options.key === undefined && isObject(current) && current.url === shown.url;
   const entry = same ? { ...current, headers: { ...(current.headers as Json), ...shown.headers } } : withKey(shown, options);
-  const theirs = current !== undefined && options.existing !== "keep" && !looksOurs(current, shown.url);
+  const theirs = current !== undefined && options.existing !== "keep" && options.existing !== "replace" && !looksOurs(current, shown.url);
   const next = oauth ? { next: SIGN_IN.cursor(name) } : {};
   const step: InstallStep = theirs
     ? { host: "cursor", status: "manual", file, snippet: JSON.stringify({ mcpServers: { [name]: shown } }, null, 2), note: notOurs(name), ...next }
-    : jsonStep("cursor", file, "mcpServers", entry, options, {
+    : jsonStep("cursor", file, ["mcpServers", name], entry, options, {
         shown,
         note: about,
-        ...(same && named !== keyEnv ? { change: `names ${keyEnv} in place of ${named}` } : {}),
+        ...(same && named !== keyEnv ? { change: `names ${keyEnv} in place of ${looksLikeName(named) ? named : "another variable"}`, repair: true } : {}),
         ...next,
       });
   // The snippet for a file that is left alone names the variable, also when the key itself was to be written.
   const reads = !oauth && (options.key === undefined || step.status === "manual");
-  const hint = step.status === "skipped" ? named && cursorHides(named) : reads ? cursorKeyNote(options, keyEnv) : undefined;
-  return hint === undefined ? step : { ...step, note: step.note === undefined ? hint : `${step.note}\n${hint}` };
+  const hint = step.status === "skipped" ? named && looksLikeName(named) && cursorHides(named) : reads ? cursorKeyNote(options, keyEnv) : undefined;
+  return hint ? { ...step, note: step.note === undefined ? hint : `${step.note}\n${hint}` } : step;
 }
 
 /** When VS Code sees a variable: on macOS and Linux it asks the login shell once, when it starts. */
@@ -706,20 +743,21 @@ function devinHints(options: InstallOptions): Extra {
 }
 
 /** One of Devin Desktop's user files. A key for this server that the person put in, as `devinHints` says, is kept. */
-function devinStep(file: string, entry: Keyed, options: InstallOptions): InstallStep {
-  const current = currentEntry(read(file), "mcpServers", options.name ?? "mirabase");
+function devinStep(file: string, entry: Keyed, options: Run): InstallStep {
+  const name = options.name ?? "mirabase";
+  const current = currentEntry(read(file), "mcpServers", name);
   const server = new URL("/", mcpUrl(options)).href;
   const sameServer = isObject(current) && [current.url, current.serverUrl].some((url) => typeof url === "string" && url.startsWith(server));
   const kept = entry.headers === undefined || options.key !== undefined || !sameServer ? undefined : writtenKey(current);
-  if (kept === undefined) return jsonStep("windsurf", file, "mcpServers", withKey(entry, options), options, { shown: entry, ...devinHints(options) });
-  return jsonStep("windsurf", file, "mcpServers", { ...entry, headers: { Authorization: kept } }, options, {
+  if (kept === undefined) return jsonStep("windsurf", file, ["mcpServers", name], withKey(entry, options), options, { shown: entry, ...devinHints(options) });
+  return jsonStep("windsurf", file, ["mcpServers", name], { ...entry, headers: { Authorization: kept } }, options, {
     shown: entry,
     note: "The key in this file is kept. Restart Devin Desktop so it reads the new configuration.",
     holdsKey: true,
   });
 }
 
-function userSteps(host: Host, environment: InstallEnvironment, options: InstallOptions): InstallStep[] {
+function userSteps(host: Host, environment: InstallEnvironment, options: Run): InstallStep[] {
   const files = userFiles(environment)[host];
   const first = files[0] as string;
   const name = options.name ?? "mirabase";
@@ -744,40 +782,58 @@ function userSteps(host: Host, environment: InstallEnvironment, options: Install
       return [desktopStep(first, options, claudeDataMoved(environment))];
     case "deepseek-harness":
       return [deepseekHarnessStep(first, options)];
+    case "copilot-cli":
+      return [copilotStep(first, options, COPILOT_NOTE)];
+    case "opencode":
+      return [opencodeStep(files, options)];
     default:
       return [{ host, status: "skipped", note: `No user-level config is known for ${name}.` }];
   }
 }
 
-function projectSteps(host: Host, environment: InstallEnvironment, options: InstallOptions): InstallStep[] {
+function projectSteps(host: Host, environment: InstallEnvironment, options: Run): InstallStep[] {
   const { cwd } = environment;
   const name = options.name ?? "mirabase";
   const next = (sign: string) => (options.auth === "oauth" ? { next: sign } : {});
   switch (host) {
     case "claude-code":
       return [
-        jsonStep(host, join(cwd, ".mcp.json"), "mcpServers", claudeCodeProjectConfig(options).mcpServers[name], options, {
+        jsonStep(host, join(cwd, ".mcp.json"), ["mcpServers", name], claudeCodeProjectConfig(options).mcpServers[name] as Keyed, options, {
           ...next(SIGN_IN["claude-code"](name)),
           note: "Claude Code uses a repository's server only after you start claude in this folder, trust it and approve the server.",
         }),
       ];
     case "codex":
-      return [{ ...codexStep(join(cwd, ".codex", "config.toml"), options), note: "Codex reads a project's .codex/config.toml only in a project you have marked as trusted." }];
+      return [codexStep(join(cwd, ".codex", "config.toml"), options)].map((step) => ({
+        ...step,
+        note: [step.note, "Codex reads a project's .codex/config.toml only in a project you have marked as trusted."].filter((note) => note !== undefined).join("\n"),
+      }));
     case "cursor":
       return [cursorStep(join(cwd, ".cursor", "mcp.json"), options, "Cursor keeps a repository's server off until you select Enable.")];
     case "windsurf":
-      return [jsonStep(host, join(cwd, ".devin", "mcp_config.json"), "mcpServers", devinServer(options), options, devinHints(options))];
+      return [jsonStep(host, join(cwd, ".devin", "mcp_config.json"), ["mcpServers", name], devinServer(options), options, devinHints(options))];
     case "vscode":
       return vscodeSteps(join(cwd, ".mcp.json"), join(cwd, ".vscode", "mcp.json"), options, "VS Code 1.142 or newer reads this file, and so does Claude Code.");
+    case "copilot-cli":
+      return [copilotStep(join(cwd, ".mcp.json"), options, "GitHub Copilot CLI reads it only in a folder you trust. Claude Code and VS Code read this file too.")];
+    case "opencode":
+      return [opencodeStep([join(cwd, "opencode.json"), join(cwd, "opencode.jsonc")], options)];
     default:
       return [{ host, status: "skipped", note: `${NAMES[host]} has no project-level MCP file.` }];
   }
+}
+
+/** Nothing is written as root: the files would belong to root, and the applications of the person could not change them. */
+export function refuseRoot({ uid }: InstallEnvironment): void {
+  if (uid === 0) throw new Refused("This installer does not write as root. Run it again as the user who uses these applications, without sudo. Nothing was written.");
 }
 
 /** Plans (and, unless `dryRun`, makes) the changes. Throws only for options that make no sense, never half-way. */
 export function install(environment: InstallEnvironment, options: InstallOptions = {}): InstallStep[] {
   // Checked before anything is written.
   codexConfigToml(options);
+  if (options.dryRun !== true) refuseRoot(environment);
+  loadJournal(environment);
   if (options.key !== undefined) {
     if (options.auth === "oauth") throw new Error("A key is not used with sign-in (auth oauth).");
     if (options.project === true) throw new Error("The key is not written into project files, which are often shared. Use the variable instead.");
@@ -787,7 +843,27 @@ export function install(environment: InstallEnvironment, options: InstallOptions
   for (const host of options.hosts ?? []) {
     if (!HOSTS.includes(host)) throw new Error(`Unknown host: ${String(host)}. Known: ${HOSTS.join(", ")}.`);
   }
-  const hosts = options.hosts ?? detectHosts(environment);
-  const steps = options.project === true ? projectSteps : userSteps;
-  return hosts.flatMap((host) => steps(host, environment, options));
+  const found = detectHosts(environment);
+  const hosts = options.hosts ?? found;
+  const plan = options.project === true ? projectSteps : userSteps;
+  const run: Run = { ...options, environment };
+  const steps = hosts.flatMap((host): InstallStep[] => {
+    const absent = options.project !== true && !found.includes(host) ? { absent: true as const } : {};
+    try {
+      return plan(host, environment, run).map((step) => ({ ...step, ...absent }));
+    } catch (error) {
+      // One file that cannot be read or written (no permission, not UTF-8) does not stop the other applications.
+      const file = options.project === true ? undefined : userFiles(environment)[host][0];
+      return [{ host, status: "skipped", ...(file === undefined ? {} : { file }), note: `Nothing was changed: ${error instanceof Error ? error.message : String(error)}.`, ...absent }];
+    }
+  });
+  // Two applications that read one file get one change: it is shown once.
+  return steps.map((item, index) => {
+    const real = item.file === undefined ? undefined : linkedTo(item.file, options.project === true ? environment.cwd : environment.home);
+    const step = real === undefined ? item : { ...item, real };
+    const first = step.lines === undefined ? undefined : steps.slice(0, index).find((other) => other.file === step.file && sameJson(other.lines, step.lines));
+    if (first === undefined || first.host === step.host) return step;
+    const { lines: _lines, ...rest } = step;
+    return { ...rest, sharedWith: first.host };
+  });
 }

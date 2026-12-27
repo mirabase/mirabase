@@ -1914,7 +1914,7 @@ paths:
             additionalProperties: false
         - name: mira.files.history
           title: List file versions
-          description: "Lists a file's versions, newest first: version_id, time, author. lineage true shows origin: copy, merge, revert or session. Read older versions via mira.files.read; compare via mira.files.diff."
+          description: "Lists a file's versions, newest first: id, time, written_by.writer_name (key or connection name, or null). Read older versions via mira.files.read; compare via mira.files.diff."
           annotations:
             title: List file versions
             readOnlyHint: true
@@ -1931,7 +1931,7 @@ paths:
                 type: string
                 description: Absolute path, e.g. /notes/plan.md.
               lineage:
-                description: true lists each version's origin instead.
+                description: "true lists origins instead: copy, merge, revert or session."
                 type: boolean
               cursor:
                 description: next_cursor from previous page.
@@ -15313,6 +15313,253 @@ paths:
       tags:
         - Memories
       x-mirabase-capability: varies
+      x-mirabase-stage: live
+  /v2/memories/{memory_id}/conflicts/{other_id}:
+    post:
+      operationId: Memories_resolveConflict
+      summary: Decide on two memories
+      description: "Decide on a pair listed in `conflicts`. `keep_both` closes an open note, or undoes a replacement and returns the earlier memory to effect, with no time limit; the pair is not raised again while both texts stay the same. `replace` lets the later memory replace the earlier one, which becomes `superseded`. The order of the two ids does not matter, and repeating a decision returns the same result. Needs `memory:confirm` and permission to change both memories: the Space owner, or the Agent that wrote both and has direct write mode (403 `forbidden` otherwise). Account memories cannot be replaced this way: `replace` returns 422 `validation_error`; correct or forget one of the two. Returns 409 `memory_superseded` if one of the two was already replaced by another memory. Returns 404 `not_found` for a pair that was never noted or a memory you cannot see."
+      parameters:
+        - name: memory_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/DevId"
+        - name: other_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/DevId"
+        - $ref: "#/components/parameters/DevRequestHeaders.requestId"
+        - $ref: "#/components/parameters/DevRequestHeaders.contractVersion"
+      responses:
+        "200":
+          description: The request has succeeded.
+          headers:
+            X-Request-Id:
+              required: true
+              description: |-
+                Not a rate-limit header, but returned in the same places and on every other response too. The id of this
+                request: the `X-Request-Id` the request sent, or one the service issued when it sent none or an invalid one. An
+                error body carries the same value as `request_id`. Quote it when you report a problem.
+              schema:
+                type: string
+            RateLimit-Limit:
+              required: false
+              description: Requests per minute. Also the bucket capacity, so a short burst can use all of it at once.
+              schema:
+                type: integer
+                format: int32
+            RateLimit-Remaining:
+              required: false
+              description: Requests available right now.
+              schema:
+                type: integer
+                format: int32
+            RateLimit-Reset:
+              required: false
+              description: Seconds until the bucket is full again.
+              schema:
+                type: integer
+                format: int32
+            Mirabase-Tokens-Charged:
+              required: false
+              description: |-
+                Prepaid tokens only (deployments that sell them, accounts on them), on successful responses of operations that
+                charge: tokens this request was charged. Final.
+              schema:
+                type: integer
+                format: int64
+            Mirabase-Tokens-Reserved:
+              required: false
+              description: Tokens held for this request's model calls that settle after the response; the ledger has the final amount.
+              schema:
+                type: integer
+                format: int64
+            Mirabase-Tokens-Remaining:
+              required: false
+              description: The account's spendable tokens after this request's last charge or hold, when it had one.
+              schema:
+                type: integer
+                format: int64
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevMemoryConflictReceipt"
+        "400":
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "401":
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "402":
+          description: |-
+            Only on deployments that sell prepaid tokens. `code` is `balance_insufficient` (the balance cannot pay for this
+            call, or a debt blocks the account), `key_token_limit_reached` (the key's token limit) or `budget_exceeded` (the
+            account's monthly budget). A retry does not help until the account has enough tokens again, the limit or the budget
+            is raised, or its period ends.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "403":
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "404":
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "408":
+          description: "`code` is `request_timeout`: the request body did not arrive in time. Nothing was written; send it again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "409":
+          description: The request conflicts with the current state of the server.
+          headers:
+            Retry-After:
+              required: false
+              description: "On `space_busy` only: 1, the seconds to wait before retrying."
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "410":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "412":
+          description: Precondition failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "413":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "415":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "422":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "428":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "429":
+          description: Client error
+          headers:
+            X-Request-Id:
+              required: true
+              description: |-
+                Not a rate-limit header, but returned in the same places and on every other response too. The id of this
+                request: the `X-Request-Id` the request sent, or one the service issued when it sent none or an invalid one. An
+                error body carries the same value as `request_id`. Quote it when you report a problem.
+              schema:
+                type: string
+            RateLimit-Limit:
+              required: false
+              description: Requests per minute. Also the bucket capacity, so a short burst can use all of it at once.
+              schema:
+                type: integer
+                format: int32
+            RateLimit-Remaining:
+              required: false
+              description: Requests available right now.
+              schema:
+                type: integer
+                format: int32
+            RateLimit-Reset:
+              required: false
+              description: Seconds until the bucket is full again.
+              schema:
+                type: integer
+                format: int32
+            Mirabase-Tokens-Charged:
+              required: false
+              description: |-
+                Prepaid tokens only (deployments that sell them, accounts on them), on successful responses of operations that
+                charge: tokens this request was charged. Final.
+              schema:
+                type: integer
+                format: int64
+            Mirabase-Tokens-Reserved:
+              required: false
+              description: Tokens held for this request's model calls that settle after the response; the ledger has the final amount.
+              schema:
+                type: integer
+                format: int64
+            Mirabase-Tokens-Remaining:
+              required: false
+              description: The account's spendable tokens after this request's last charge or hold, when it had one.
+              schema:
+                type: integer
+                format: int64
+            Retry-After:
+              required: false
+              description: |-
+                Seconds to wait before retrying: until the request bucket has room for `rate_limited` with `limit: request_rate`,
+                until the next task record is allowed for `limit: task_records`,
+                1 for `rate_limited` with `limit: concurrency` and for `too_many_waiters`, 30 for `too_many_jobs`, and 30 to 600
+                for `ingest_backlog` (the estimated wait until the account's queue is below its limit). Absent on
+                `quota_exceeded`, which retrying does not fix.
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+        "503":
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevErrorResponse"
+      tags:
+        - Memories
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DevResolveMemoryConflictRequest"
+      x-mirabase-capability: memory:confirm
       x-mirabase-stage: live
   /v2/memories/{memory_id}/correct:
     post:
@@ -31497,10 +31744,12 @@ paths:
         roots, `write_mode`, quotas, and change events, and the same bytes make no new version. A member that cannot be
         written (bad or reserved path, a link or special file, over 16 MiB, a conflict, an Agent in `proposal` mode
         changing a file it does not own) counts in `result.failed` and the job goes on; `result.failures` gives the first
-        100 by member index and error code, never by path. The job is not atomic: it commits 200 members at a time, and a
-        quota running out stops it with what was already imported kept. A non-tar archive returns 422
-        `unsupported_archive`; an archive over the deployment's size limit or over 10,000 members returns 413
-        `archive_too_large`.
+        100 by member index and error code, never by path. Paths in a Space ignore case and Unicode form (for example,
+        an accented letter stored as one character or as a letter plus a combining accent). If two archive members have
+        paths that differ only in case or Unicode form, the first is imported and the second fails with `path_conflict`,
+        even when `on_conflict` is `overwrite`. The job is not atomic: it commits 200 members at a time, and a quota
+        running out stops it with what was already imported kept. A non-tar archive returns 422 `unsupported_archive`;
+        an archive over the deployment's size limit or over 10,000 members returns 413 `archive_too_large`.
       parameters:
         - name: space_id
           in: path
@@ -45817,6 +46066,10 @@ components:
             insufficient_scope: reauthorize_connection
             token_audience_mismatch: use_api_key
             managed_key: manage_in_console
+            management_key_route_unavailable: use_api_key
+            management_key_limit_reached: revoke_unused_management_key
+            api_key_only_narrows: issue_new_key
+            personal_space_required: create_personal_space_first
             self_rotation_not_allowed: issue_new_key_then_revoke
             signature_invalid: check_webhook_secret
             signup_capacity_reached: wait_and_retry
@@ -45951,6 +46204,26 @@ components:
               status:
                 - 409
               description: "The key belongs to an MCP connection: it cannot be rotated or issue keys. Revoke or limit it, or the connection, in the console."
+            api_key_only_narrows:
+              status:
+                - 409
+              description: An issued API key can only have its access reduced; this change would add access. Issue a new key instead.
+            management_key_route_unavailable:
+              status:
+                - 403
+              description: A management key cannot use this operation. Use an API key.
+            management_key_limit_reached:
+              status:
+                - 409
+              description: The account already has five active management keys. Revoke one you no longer use.
+            personal_space_required:
+              status:
+                - 409
+              description: The person does not have a Space of their own yet, so this Space would become their default Space. They must create a Space first.
+            operation_in_progress:
+              status:
+                - 409
+              description: A permanent deletion is already in progress for the account. Try again shortly.
             balance_insufficient:
               status:
                 - 402
@@ -45963,6 +46236,10 @@ components:
               status:
                 - 402
               description: "With prepaid tokens on: the account reached its monthly token budget. The team's owner or an admin raises it in the console, or wait for the next month (UTC); reads keep working."
+            billing_not_applicable:
+              status:
+                - 409
+              description: The account does not use prepaid tokens, so it has no billing controls.
             key_token_limited:
               status:
                 - 403
@@ -46423,6 +46700,14 @@ components:
               status:
                 - 503
               description: This deployment does not have the feature enabled, and retrying does not help.
+            embedding_not_configured:
+              status:
+                - 503
+              description: This deployment has no embedding model, so it rejects writes that would be indexed. Existing data remains readable.
+            embedding_dimension_mismatch:
+              status:
+                - 503
+              description: The embedding model returns vectors of a different size from the stored vectors, so the deployment rejects writes that would be indexed. Existing data remains readable.
             key_reveal_unavailable:
               status:
                 - 503
@@ -46870,6 +47155,16 @@ components:
           items:
             $ref: "#/components/schemas/DevExtractionType"
           description: The Space's own fact types, at most 20, about 1,600 tokens together. Everyone who can read the Space reads them.
+        conflicts:
+          type: string
+          enum:
+            - propose
+            - replace
+          description: |-
+            What happens when a memory saved in this Space changes or repeats an earlier one, on deployments that compare
+            saved memories. `propose`: it is noted on both memories. `replace`: a certain change by the same writer also
+            replaces the earlier memory; everything else is noted. Absent, the default: nothing is compared. Everyone who can
+            read the Space reads it.
       description: |-
         What a Space tells memory extraction, for everything written to it by anyone. Nothing is set by default, and a
         Space without settings is extracted exactly as before. The types are memory types: entities in the knowledge layer
@@ -46898,6 +47193,15 @@ components:
             - type: "null"
           maxItems: 20
           description: The new list of types, or `null` (or an empty list) to clear it.
+        conflicts:
+          anyOf:
+            - type: string
+              enum:
+                - off
+                - propose
+                - replace
+            - type: "null"
+          description: "What to do with changes between memories from now on: `propose` or `replace`. `off` and `null` clear it."
       description: |-
         `extraction` in `PATCH /v2/spaces/{space_id}`. A key left out keeps what is stored; `null` clears that part.
         `types` replaces the whole list.
@@ -50358,6 +50662,14 @@ components:
             them to the user and ask whether to correct or forget one. The newest 200 memories you can read are compared, by
             words, so the same decision in different words is not found. Absent when there are none, or without
             `knowledge:read`.
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/DevMemoryConflict"
+          description: |-
+            Returned only on `GET /v2/memories` and `GET /v2/memories/{memory_id}` on deployments that compare saved memories.
+            Lists the memories this one changes or repeats, or that change or repeat it, found when the later of the two was
+            saved. Includes only pairs whose other memory you can read. Absent when there are none.
       description: |-
         One shape for three sources: account memories, memories written as Entries, and facts distilled
         from Entries. `id` is not an Entry id unless the memory was written as an Entry. `pinned` only
@@ -50429,6 +50741,75 @@ components:
           replaces:
             id: distill:ent_01JCZX7Q40:lives_in_shanghai
             text: User lives in Shanghai.
+    DevMemoryConflict:
+      type: object
+      required:
+        - memory_id
+        - relation
+        - status
+        - newer_id
+      properties:
+        memory_id:
+          $ref: "#/components/schemas/DevId"
+          description: The other memory of the pair.
+        relation:
+          type: string
+          enum:
+            - changes
+            - repeats
+          description: Whether the later memory `changes` the earlier one or `repeats` it.
+        status:
+          type: string
+          enum:
+            - replaced
+            - open
+          description: "`replaced`: the later memory took the place of the earlier one. `open`: both are in effect until someone decides."
+        newer_id:
+          $ref: "#/components/schemas/DevId"
+          description: Which of the two was saved later.
+        reason:
+          $ref: "#/components/schemas/DevMemoryConflictReason"
+          description: "On an open change: why the earlier memory was not replaced."
+      description: A pair of memories where the later one changes or repeats the earlier one.
+    DevMemoryConflictReason:
+      type: string
+      enum:
+        - uncertain
+        - limited_time
+        - tentative
+        - says_more
+        - other_writer
+        - pinned
+        - proposals_only
+      description: |-
+        Why a change was noted and the earlier memory was not replaced.
+
+        - `uncertain`: the model was not certain that the later memory changes the earlier one, or the same check included a
+        memory by another writer.
+        - `limited_time`: the later memory holds for a limited time.
+        - `tentative`: the later memory is a plan or a proposal.
+        - `says_more`: the earlier memory says more than the later one changes.
+        - `other_writer`: the two memories have different writers.
+        - `pinned`: the earlier memory is pinned.
+        - `proposals_only`: changes are only noted here: by the setting of the Space, for account memories, or because the
+        writer may only propose changes.
+    DevMemoryConflictReceipt:
+      type: object
+      required:
+        - status
+        - memories
+      properties:
+        status:
+          type: string
+          enum:
+            - kept_both
+            - replaced
+        memories:
+          type: array
+          items:
+            $ref: "#/components/schemas/DevMemory"
+          description: Both memories as they are now, the later one first.
+      description: A decision on a pair of memories.
     DevMemoryD4Mode:
       type: string
       enum:
@@ -51302,7 +51683,7 @@ components:
           $ref: "#/components/schemas/DevPath"
         reason:
           $ref: "#/components/schemas/DevMergeSkipReason"
-          description: "`symlink`: symlinks are not merged. `unchanged`: main already has the same content. `kept_main`: main changed and `on_conflict` was `keep_main`."
+          description: "`symlink`: symlinks are not merged. `unchanged`: main already has the same content. `kept_main`: main changed and `on_conflict` was `keep_main`, or the branch deleted a folder that is not empty on main, so the folder is kept."
     DevMergedOp:
       type: string
       enum:
@@ -52486,6 +52867,19 @@ components:
         flight) after this request's last charge or hold; absent when the request charged and held nothing, and for a caller
         that may not read the balance (a Space-bound or metadata-scoped key, a key without `tenant_admin` and
         `knowledge:manage`).
+    DevResolveMemoryConflictRequest:
+      type: object
+      required:
+        - action
+      properties:
+        action:
+          type: string
+          enum:
+            - keep_both
+            - replace
+          description: "`keep_both`: both stay, or come back into effect. `replace`: the later memory replaces the earlier one."
+      examples:
+        - action: keep_both
     DevRetrievalAsOf:
       type: object
       required:

@@ -362,8 +362,9 @@ test("Help: the docs of this page, the key map, and a switch that turns the lett
   await key(document.body, "?")
   assert.equal(panel.hidden, false, "? opens Help")
   const outs = [...panel.querySelectorAll("a.x-pop-row")]
-  assert.deepEqual(outs.map((item) => text(item.querySelector(".x-pop-row-text"))), ["Docs: Files", "API reference", "Support"])
-  assert.ok(outs.every((item) => (item.getAttribute("href") ?? "").startsWith("https://mirabase.io/") && item.getAttribute("target") === "_blank"))
+  assert.deepEqual(outs.map((item) => text(item.querySelector(".x-pop-row-text"))), ["Docs: Files", "API reference", "Support", "Feedback"])
+  assert.ok(outs.slice(0, 3).every((item) => (item.getAttribute("href") ?? "").startsWith("https://mirabase.io/")))
+  assert.ok(outs.every((item) => item.getAttribute("target") === "_blank"))
   const rows = [...panel.querySelectorAll(".x-keymap-row")]
   assert.ok(rows.some((row) => /Switch Space/u.test(text(row)) && text(row.querySelector("kbd")) === "S"))
   assert.ok(rows.some((row) => /Go to Files/u.test(text(row))))

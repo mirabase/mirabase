@@ -35,6 +35,25 @@ func acceptPath(p string) bool {
 	return true
 }
 
+// feedLock is a mutex that a caller can stop waiting for: it is held while the whole tree is listed.
+type feedLock chan struct{}
+
+func (l feedLock) lock(ctx context.Context) error {
+	select {
+	case l <- struct{}{}: // Also when ctx has ended.
+		return nil
+	default:
+	}
+	select {
+	case l <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (l feedLock) unlock() { <-l }
+
 // feedLoop long-polls the branch's change feed and invalidates cached state.
 func (w *Workspace) feedLoop() {
 	defer w.wg.Done()
@@ -52,7 +71,7 @@ func (w *Workspace) feedLoop() {
 		start := time.Now()
 		page, err := w.api.Changes(w.ctx, w.space, w.brch, cursor, 25)
 		if err == nil {
-			err = w.applyPage(cursor, start, page)
+			err = w.applyPage(w.ctx, cursor, start, page)
 		}
 		switch {
 		case err == nil:
@@ -78,9 +97,11 @@ func (w *Workspace) feedLoop() {
 	}
 }
 
-func (w *Workspace) applyPage(cursor string, start time.Time, page *api.ChangeFeed) error {
-	w.feedMu.Lock()
-	defer w.feedMu.Unlock()
+func (w *Workspace) applyPage(ctx context.Context, cursor string, start time.Time, page *api.ChangeFeed) error {
+	if err := w.feedMu.lock(ctx); err != nil {
+		return err
+	}
+	defer w.feedMu.unlock()
 	w.mu.Lock()
 	stale := w.state.Cursor != cursor
 	w.mu.Unlock()
@@ -190,9 +211,12 @@ func (w *Workspace) isOwnMoveLocked(p string) bool {
 	return found
 }
 
-func (w *Workspace) flushDeferred() {
-	w.feedMu.Lock()
-	defer w.feedMu.Unlock()
+// flushDeferred applies the events that waited for a write from here. When ctx ends first, they wait for the next call.
+func (w *Workspace) flushDeferred(ctx context.Context) {
+	if w.feedMu.lock(ctx) != nil {
+		return
+	}
+	defer w.feedMu.unlock()
 	w.mu.Lock()
 	list := w.deferred
 	w.deferred = nil
@@ -254,7 +278,7 @@ func (w *Workspace) catchUp(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := w.applyPage(cursor, start, page); err != nil {
+		if err := w.applyPage(ctx, cursor, start, page); err != nil {
 			return err
 		}
 		if !page.HasMore {

@@ -20,6 +20,7 @@ import {
 import { DORMANT_REASONS } from "../dreaming/marks.js"
 import { eraseProposalsOfFacts } from "../dreaming/proposals.js"
 import { deleteUnreferencedObservations } from "../memory/observations.js"
+import { CONFLICT_DOUBTS } from "../memory/conflict-relations.js"
 import { dropForgotten, dropMemoryProvenance, forgottenOwnSql, readForgottenWith, retireProvenance } from "../memory/provenance.js"
 import { ingestFacts } from "../memory/facts.js"
 import { recordCandidateClosures, recordsMemoryTransitions } from "../memory/transitions.js"
@@ -139,6 +140,17 @@ export const DeveloperMemorySchema = z.object({
    * grouped, its group members. Present only on read routes; absent when there are none.
    */
   pending_proposals: z.array(z.string()).optional(),
+  /**
+   * With `MIRABASE_MEMORY_CONFLICTS` on, the other memories this one changes or repeats, as found when the later of the
+   * two was saved (`memory-conflicts.ts`): replaced already, or open for a person to decide. Present only on read routes.
+   */
+  conflicts: z.array(z.object({
+    memory_id: z.string(),
+    relation: z.enum(["changes", "repeats"]),
+    status: z.enum(["replaced", "open"]),
+    newer_id: z.string(),
+    reason: z.enum(CONFLICT_DOUBTS).optional(),
+  }).strict()).optional(),
   /**
    * With the knowledge layer on (`MIRABASE_KNOWLEDGE_MAP`), where the memory came from: `document` for a fact distilled
    * from a file, text or web page, `conversation` for a fact distilled from a conversation batch, `direct` for a memory
@@ -445,6 +457,7 @@ export async function dropFromLedger(tx: Transaction, tenant: string, copies: re
 }
 
 async function recordErased(tx: Transaction, tenant: string, factIds: readonly string[]): Promise<void> {
+  if (!recordsMemoryEvents(tx)) return recordMemoryEvents(tx, factIds, "memory_forgotten")
   const kinds = (await tx.query<{ readonly id: string; readonly kind: string }>(
     "SELECT id, kind FROM facts WHERE tenant = $1 AND id = ANY($2::text[])", [tenant, factIds],
   )).rows
@@ -467,7 +480,7 @@ export async function eraseFacts(
   // Memory events (`change-feed/feed.ts`): erased for good is forgotten, written without the id. The kinds are read
   // before the rows go. The lifecycle sweep passes `memoryEvents: false`: the tombstones it erases were out of effect
   // long before. Either way the ids leave the events already written, which can hold a slug of the statement.
-  if (options.memoryEvents !== false && recordsMemoryEvents(tx)) await recordErased(tx, tenant, factIds)
+  if (options.memoryEvents !== false) await recordErased(tx, tenant, factIds)
   await eraseMemoryIdsOfChanges(tx, tenant, factIds)
   await eraseProposalsOfFacts(tx, tenant, factIds)
   // Knowledge topics: members and generated topic text made from these facts (migration 0146).
@@ -501,6 +514,7 @@ export function supersededStates(entryId: string): { readonly live: string; read
 
 /** Memory events for the candidates `closeFacts` closes by a direct update (`ingestFacts` records the others). */
 async function recordClosedCandidates(tx: Transaction, tenant: string, factIds: readonly string[]): Promise<void> {
+  if (!recordsMemoryEvents(tx)) return recordMemoryEvents(tx, factIds, "memory_updated")
   const candidates = (await tx.query<{ readonly id: string; readonly kind: string }>(
     `SELECT id, kind FROM facts WHERE tenant = $1 AND id = ANY($2::text[]) AND review_state = '${CANDIDATE_REVIEW_STATE}'`,
     [tenant, factIds],
@@ -525,7 +539,7 @@ export async function closeFacts(
   const retired = await tombstones(engine, factIds)
   await ingestFacts(engine, retired.map((fact) => ({ ...fact, reviewState: states.live })))
   if (recordsMemoryTransitions(engine)) await recordCandidateClosures(tx, engine.tenant, factIds, CANDIDATE_REVIEW_STATE, states.candidate)
-  if (recordsMemoryEvents(tx)) await recordClosedCandidates(tx, engine.tenant, factIds)
+  await recordClosedCandidates(tx, engine.tenant, factIds)
   await tx.query(
     `UPDATE facts SET review_state = $3 WHERE tenant = $1 AND id = ANY($2::text[]) AND review_state = '${CANDIDATE_REVIEW_STATE}'`,
     [engine.tenant, factIds, states.candidate],

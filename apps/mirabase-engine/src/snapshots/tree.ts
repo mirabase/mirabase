@@ -1,5 +1,6 @@
 import type { Queryable } from "@mirabase/database"
 
+import { isStorableText } from "../contracts/storable-input.js"
 import { EngineError } from "../engine-error.js"
 import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
 import { pathDigest } from "../paths/normalize.js"
@@ -40,7 +41,7 @@ export function snapshotTreeCursor(key: string): string {
 function readCursor(cursor: string | undefined): string | undefined {
   if (cursor === undefined) return undefined
   const value = cursor.startsWith("s.") ? Buffer.from(cursor.slice(2), "base64url").toString("utf8") : ""
-  if (value === "" || value.includes("\0")) throw new EngineError("validation_error", 422, "cursor does not belong to this listing", "cursor")
+  if (value === "" || !isStorableText(value)) throw new EngineError("validation_error", 422, "cursor does not belong to this listing", "cursor")
   return value
 }
 

@@ -4,6 +4,7 @@ import { countContextTokens } from "./context-tokenizer.js"
 import {
   createJsonExtractorFromEnv, isFactExtractorConfigured, ProviderCallsAbortedError, type FactExtractor, type LlmTelemetryOptions,
   type ProviderCall,
+  roleModel,
 } from "./llm.js"
 
 const SYSTEM_PROMPT_TOKENS = countContextTokens(DREAM_JUDGE_SYSTEM_PROMPT)
@@ -81,6 +82,6 @@ export function createDreamJudgeFromEnv(
 ): DreamJudge {
   const extractor = createJsonExtractorFromEnv(DREAM_JUDGE_SYSTEM_PROMPT, { ...env }, { ...telemetry, stage: "consolidation" })
   if (!isFactExtractorConfigured(extractor)) return NOOP_DREAM_JUDGE
-  const model = env["LLM_MODEL"]?.trim()
-  return createDreamJudge(extractor, model === "" ? undefined : model)
+  const used = roleModel("distill", env)
+  return createDreamJudge(extractor, used.kind === "endpoint" ? used.model : undefined)
 }

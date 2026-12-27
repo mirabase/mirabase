@@ -2,6 +2,7 @@ import type { Queryable } from "@mirabase/database"
 import { versionEditOf, VersionEditSchema } from "../entries/version-edit.js"
 import { z } from "zod"
 
+import { TimeCursorSchema } from "../contracts/storable-input.js"
 import { EngineError } from "../engine-error.js"
 import { TENANT_ADMIN_ROLE } from "./api-key-service.js"
 import type { AuthContext } from "../access/auth/index.js"
@@ -232,13 +233,11 @@ function lineageVersion(row: VersionRow, writers: boolean): LineageVersion {
   }
 }
 
-const CursorSchema = z.tuple([z.string().regex(/^\d{4}-\d{2}-\d{2} /u), z.string().min(1).max(256)])
-
 /**
  * The time in the cursor is PostgreSQL text (microseconds) and is never parsed as a JS Date. Same format as
  * `listVisibleVersions`.
  */
-function decodeCursor(cursor: string): z.infer<typeof CursorSchema> {
+function decodeCursor(cursor: string): z.infer<typeof TimeCursorSchema> {
   let raw: unknown
   try {
     raw = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"))
@@ -246,7 +245,7 @@ function decodeCursor(cursor: string): z.infer<typeof CursorSchema> {
     if (!(error instanceof SyntaxError)) throw error
     raw = undefined
   }
-  const decoded = CursorSchema.safeParse(raw)
+  const decoded = TimeCursorSchema.safeParse(raw)
   if (!decoded.success) throw new EngineError("validation_error", 422, "Invalid lineage cursor", "cursor")
   return decoded.data
 }

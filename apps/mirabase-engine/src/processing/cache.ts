@@ -2,6 +2,8 @@ import { MAIN_CHAIN_STAGES } from "../jobs/main-chain.js"
 import { z } from "zod"
 
 import type { Engine } from "../engine.js"
+import { supersedeSearchWithinLimit } from "../ingest/stage-relate.js"
+import type { JobStage } from "../jobs/types.js"
 import {
   FINGERPRINT_COMPONENTS,
   type FingerprintComponentHashes,
@@ -12,7 +14,11 @@ import { hashParts } from "./lineage-hash.js"
 const CacheHitRowSchema = z.object({
   reprocess_id: z.string(),
   version_id: z.string(),
+  artifact_id: z.string(),
 })
+
+/** The steps after publish whose failure leaves a version `degraded` (`cloud-api/write-status.ts`). */
+const ENRICHMENT_STAGES = ["relate", "classify", "summarize", "distill"] as const satisfies readonly JobStage[]
 
 const CacheCandidateRowSchema = z.object({
   id: z.string(),
@@ -40,6 +46,30 @@ const CacheCommitRowSchema = z.object({
 export type CommittedCacheHit = {
   readonly reprocessId: string
   readonly versionId: string
+  /** The publication the cache row stands for. */
+  readonly artifactId: string
+}
+
+/**
+ * Whether reprocessing has a step after publish to make good on one of these versions. A run is cached once its text is
+ * published, so a version with such a step is in the cache too: it must not count as a hit.
+ *
+ * - A step that failed for good. One that a later attempt made good is `dead` without a reason
+ *   (`ingest/side-stage-finish.ts`); a job of a capability that is not configured waits for it and is not counted.
+ * - Relations skipped above the vector-search limit (`moved_from_version_id` = its own version), once the Space is no
+ *   longer above it. Until then another run would be skipped too, after parsing and embedding the file again.
+ */
+export async function hasUnfinishedEnrichment(engine: Engine, entryId: string, versionIds: readonly string[]): Promise<boolean> {
+  const result = await engine.db.query<{ readonly skipped: boolean }>(
+    `SELECT moved_from_version_id IS NOT DISTINCT FROM version_id AS skipped FROM jobs
+      WHERE tenant = $1 AND version_id = ANY($2::text[]) AND stage = ANY($3::text[])
+        AND (status = 'failed' OR (status = 'dead' AND dead_reason IS NOT NULL) OR moved_from_version_id = version_id)
+      ORDER BY skipped
+      LIMIT 1`,
+    [engine.tenant, [...new Set(versionIds)], [...ENRICHMENT_STAGES]],
+  )
+  const row = result.rows[0]
+  return row !== undefined && (!row.skipped || await supersedeSearchWithinLimit(engine, entryId))
 }
 
 export async function findCommittedCache(
@@ -48,7 +78,7 @@ export async function findCommittedCache(
   cacheKey: string,
 ): Promise<CommittedCacheHit | undefined> {
   const result = await engine.db.query<Record<string, unknown>>(
-    `SELECT rr.id AS reprocess_id, a.version_id
+    `SELECT rr.id AS reprocess_id, a.version_id, a.id AS artifact_id
        FROM processing_cache pc
        JOIN processing_runs pr
          ON pr.id = pc.run_id AND pr.status = 'succeeded'
@@ -74,7 +104,7 @@ export async function findCommittedCache(
   const value = result.rows[0]
   if (value === undefined) return undefined
   const row = CacheHitRowSchema.parse(value)
-  return { reprocessId: row.reprocess_id, versionId: row.version_id }
+  return { reprocessId: row.reprocess_id, versionId: row.version_id, artifactId: row.artifact_id }
 }
 
 export async function refreshCommittedCaches(engine: Engine, entryId: string): Promise<void> {

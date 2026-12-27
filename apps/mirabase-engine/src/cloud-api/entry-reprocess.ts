@@ -19,9 +19,11 @@ import type { ReprocessEntryReceipt } from "../contracts/entry-contract.js"
  *   that the latest version must still be failed: a repeat after recovery is 409, so repeated clicks cannot flood the
  *   queue.
  * - `reprocess` goes through `processing/reprocess.ts`: a new target version plus the fingerprint cache. An ordinary
- *   document with unchanged parameters hits the cache; an explicit audio or video reprocess reruns parse for each new
- *   request key, so recovery after a failed diarization really retries the provider. The same request key still replays
- *   the original receipt.
+ *   document with unchanged parameters hits the cache, unless a step after publish (relations, classification, summary,
+ *   memory) failed: then it runs again, as often as it is asked to. So do relations skipped above the vector-search
+ *   limit, once the Space is no longer above it. An explicit audio or video reprocess reruns parse for each new request
+ *   key, so recovery after a failed diarization really retries the provider. The same request key still replays the
+ *   original receipt.
  *
  * Both are also wrapped in the `Idempotency-Key` ledger (as move and delete are), so a network retry gets the same
  * receipt instead of a second action.

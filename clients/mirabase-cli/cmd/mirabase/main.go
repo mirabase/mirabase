@@ -40,7 +40,10 @@ const (
 const usage = `Usage:
   mirabase ls [path] --space s [-R] [--long] [--json]         list a directory of main
   mirabase cat <path> --space s [--text [--offset N]]         write a file of main, or a part of its text, to standard output
-  mirabase pull <dir> --space s [--path /sub] [--force]       download main, or one directory of it, into <dir>
+  mirabase pull <dir> --space s [--path /sub] [--force]       download main, or one directory of it, into <dir>; --dry-run only lists
+  mirabase search <query> [--space s] [--limit N] [--json]    find passages: the file, its version and the sentence
+  mirabase ask <question> [--space s] [--json]                answer a question from a Space, with numbered sources
+  mirabase remember <sentence>|- --space s [--json]           store one sentence as a memory
   mirabase connect <host> [--project] [--tools lean|full]     add this server's MCP endpoint to an agent host
   mirabase web [--addr 127.0.0.1:4011] [--open] [--classic]   start the console in the browser, on this machine only
   mirabase mount <dir> --space s [--branch b] [--read-only]   mount with FUSE; creates a branch when --branch is omitted
@@ -52,6 +55,7 @@ const usage = `Usage:
   mirabase space list|create|rename|delete|access             manage Spaces and who can use them
   mirabase key list|narrow|revoke                             manage access keys
   mirabase team add <name> --space s[,s2] --out <file>        an access key for a team member, in a file for them
+  mirabase feedback [--log <file>|-]                          print your version and problems to share; sends nothing
   mirabase completion bash|zsh|fish                           print a shell completion script
   mirabase version
 
@@ -59,11 +63,12 @@ Environment: MIRABASE_API_KEY (required), MIRABASE_API_URL (default ` + api.Defa
 MIRABASE_SPACE, MIRABASE_STATE_DIR. Mirabase Cloud keys come from https://console.mirabase.io; on a self-hosted
 server, set MIRABASE_API_URL and create a key with POST /v2/api-keys (docs/mcp.md).
 
-ls, cat and pull read main and create no branch: a key that can only read is enough. connect and completion need no key.
+ls, cat, pull and search read main and create no branch: a key that can only read is enough. ask also needs
+knowledge:answer, and a model on the server. connect, feedback and completion need no key.
 sync and mount work on a branch (they create one without --branch); main changes only after branch merge.
 space, key and team use a management key instead: MIRABASE_MANAGEMENT_KEY, or a file named with --key-file. It cannot
 read or write content.
-Run mirabase <command> --help for a command's flags.
+Run mirabase <command> --help for a command's flags, and for the exit codes of ask and remember.
 
 drain exit codes: 0 everything uploaded; 1 the server refused a write, sync could not sync a path, nothing could be
 sent, or authentication was refused; 2 timed out; 3 a write made here was overwritten by another machine, or a file changed on both sides and sync kept both
@@ -82,6 +87,7 @@ func main() {
 	api.Version = version
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	defer reportPanic()
 	var err error
 	code := 0
 	args := os.Args[2:]
@@ -92,6 +98,12 @@ func main() {
 		err = cmdCat(ctx, args)
 	case "pull":
 		code, err = cmdPull(ctx, args)
+	case "search":
+		err = cmdSearch(ctx, args)
+	case "ask":
+		code, err = cmdAsk(ctx, args)
+	case "remember":
+		code, err = cmdRemember(ctx, args)
 	case "connect":
 		code, err = cmdConnect(args)
 	case "web":
@@ -114,18 +126,23 @@ func main() {
 		err = cmdKey(ctx, args)
 	case "team":
 		err = cmdTeam(ctx, args)
+	case "feedback":
+		err = cmdFeedback(ctx, args, os.Stdin, os.Stdout, os.Stderr)
 	case "completion":
 		code, err = cmdCompletion(args, os.Stdout)
 	case "version", "--version":
 		fmt.Println("mirabase " + version)
 	case "help", "-h", "--help":
-		fmt.Println(usage)
+		fmt.Println(usage + "\n\n" + tellUs())
 	default:
 		fmt.Fprintf(os.Stderr, "mirabase: unknown command %q\n\n%s\n", os.Args[1], usage)
 		os.Exit(2)
 	}
 	if err != nil {
 		logx.Printf("mirabase: %v", err)
+		if code, ok := unexpected(err); ok {
+			logx.Printf("%s", tellUs("error "+code))
+		}
 	}
 	os.Exit(exitCode(err, code))
 }

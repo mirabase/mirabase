@@ -12,6 +12,7 @@ import { anchoredContent } from "./anchored-content.js"
 import type { ReadContentOptions } from "../contracts/read-anchor-contract.js"
 import { TableMetadataSchema, publicTableMetadata, type TableMetadata } from "../tables/model.js"
 import { NativeNoteMetadataSchema } from "./native-note.js"
+import { TimeCursorSchema } from "../contracts/storable-input.js"
 import { EngineError } from "../engine-error.js"
 import type { CaptureOrigin } from "./capture-origin.js"
 import type { AuthContext } from "../access/auth/index.js"
@@ -659,7 +660,7 @@ export async function listVisibleVersions(queryable: Queryable, auth: AuthContex
   const clauses = [...scope.where, "e.deleted = FALSE", `e.id = $${params.push(entryId)}`, visibleVersionSql(params, auth)]
   if (input.checkpoints_only) clauses.push("ver.checkpoint = TRUE")
   if (input.cursor !== undefined) {
-    const decoded = z.tuple([z.string().regex(/^\d{4}-\d{2}-\d{2} /), z.string().min(1)]).safeParse(
+    const decoded = TimeCursorSchema.safeParse(
       (() => { try { return JSON.parse(Buffer.from(input.cursor!, "base64url").toString()) } catch { return null } })())
     if (!decoded.success) throw new EngineError("validation_error", 422, "Invalid version cursor", "cursor")
     clauses.push(`(ver.created_at, ver.id) < ($${params.push(decoded.data[0])}::timestamptz, $${params.push(decoded.data[1])})`)

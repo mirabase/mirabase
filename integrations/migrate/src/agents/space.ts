@@ -55,7 +55,8 @@ export async function findSpace(source: SpaceSource, named?: string, options: Pi
   };
 
   if (named !== undefined) {
-    const space = spaces.find((one) => one.id === named) ?? (named === "default" ? spaces.find((one) => one.is_default === true) : undefined);
+    const externalId = named.startsWith("ext:") ? named.slice(4).trim() : undefined;
+    const space = spaces.find((one) => (externalId === undefined ? one.id === named : one.external_id === externalId)) ?? (named === "default" ? spaces.find((one) => one.is_default === true) : undefined);
     if (space === undefined) throw new CannotWriteError(`This key does not reach the Space ${named}.`);
     if (!writable.includes(space)) throw new CannotWriteError(`This key can read the Space ${named}, but not write memories there.`);
     return { use: await choiceOf(space) };

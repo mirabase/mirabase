@@ -109,6 +109,8 @@ const CASES: Readonly<Record<string, Case>> = {
   "POST /v2/memories/:memory_id/correct": async (w) => send(w, "POST", `${memoryPath(await projectMemory(w, "改正它"))}/correct`, { text: "新说法" }, carol(w)),
   "POST /v2/memories/:memory_id/review": async (w) => send(w, "POST", `${memoryPath(await candidateFact(w))}/review`, { decision: "confirm" }, carol(w)),
   "POST /v2/memories/:memory_id/undo": async (w) => send(w, "POST", `${memoryPath(await projectMemory(w, "撤销它"))}/undo`, undefined, agent(w)),
+  "POST /v2/memories/:memory_id/conflicts/:other_id": async (w) =>
+    send(w, "POST", `${memoryPath(await projectMemory(w, "甲说法"))}/conflicts/${await projectMemory(w, "乙说法")}`, { action: "keep_both" }, agent(w)),
   "POST /v2/memories/:memory_id/restore": async (w) => {
     // Forgotten by the owner; the Agent's write root does not cover a memory without a path.
     const id = await projectMemory(w, "恢复它")

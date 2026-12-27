@@ -204,8 +204,9 @@ services:
       MIRABASE_ORPHAN_UPLOAD_CLEANUP_INTERVAL_SECONDS: "3600"
       MIRABASE_ORPHAN_UPLOAD_CLEANUP_BATCH_SIZE: "100"
       MIRABASE_IDEMPOTENCY_SWEEP_BATCH_SIZE: "100"
-      MIRABASE_WORKERS: "2"
-      MIRABASE_DB_POOL_SIZE: "12"
+      # Raise both together: the pool must hold every worker loop plus 4 (docs/configuration.md).
+      MIRABASE_WORKERS: ${MIRABASE_WORKERS:-2}
+      MIRABASE_DB_POOL_SIZE: ${MIRABASE_DB_POOL_SIZE:-12}
       # Self-hosted: no storage or monthly-write quota unless you set one in `.env` (docs/configuration.md, "Limits").
       MIRABASE_DEVELOPER_TENANT_STORAGE_BYTES: ${MIRABASE_DEVELOPER_TENANT_STORAGE_BYTES:-0}
       MIRABASE_DEVELOPER_SPACE_STORAGE_BYTES: ${MIRABASE_DEVELOPER_SPACE_STORAGE_BYTES:-0}

@@ -87,6 +87,18 @@ func (w *Workspace) CancelQueued(drop func(*journal.Op) bool) (out []*journal.Op
 	return out, err
 }
 
+// Queued returns those of ops that still wait or are being sent.
+func (w *Workspace) Queued(ops []*journal.Op) (out []*journal.Op) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, op := range ops {
+		if slices.ContainsFunc(w.queue, func(q *qop) bool { return q.Seq == op.Seq }) {
+			out = append(out, op)
+		}
+	}
+	return out
+}
+
 // NoAnswer is an error of Rescan that goes when the server answers again.
 type NoAnswer struct{ Err error }
 

@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: >-
-        The problem is enough to start with. The [public roadmap](https://mirabase.io/roadmap) shows what is already
-        planned; if yours is there, say here how you would use it.
+        The problem is enough to start with. English or Chinese. This page is public: leave out keys and private data.
+        For a security issue, [report it privately](https://github.com/mirabase/mirabase/security/policy). Never post it here.
   - type: textarea
     id: problem
     attributes:
@@ -18,20 +18,4 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: What should Mirabase do? Include the API shape (endpoint, MCP tool, SDK method) if you have one in mind.
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Alternatives considered
-  - type: dropdown
-    id: area
-    attributes:
-      label: Area
-      options:
-        - Files, versions and branches
-        - Retrieval and answers
-        - Memory
-        - MCP and agent integrations
-        - SDKs and CLI
-        - Self-hosting and operations
-        - Other
+      description: What should Mirabase do? Leave blank if you only have the problem.

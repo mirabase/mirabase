@@ -50,10 +50,11 @@ const distiller: FactExtractor = {
   }),
 }
 
-export async function openWorld(): Promise<World> {
+/** `extra` is added to the environment of the engine and the app: feature switches and limits. */
+export async function openWorld(extra: Readonly<Record<string, string>> = {}): Promise<World> {
   const objectStore = createMemoryObjectStore()
   const fixture = await createApiKeyFixture({
-    objectStore, engineEnv: ENV, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
+    objectStore, engineEnv: { ...ENV, ...extra }, searchIndex: new FakeSearchIndex(), entryCentroidIndex: new FakeEntryCentroidIndex(),
     parsers: textParsers(), classifier: scriptedClassifier("personal"), engineOverrides: { distiller },
   })
   await fixture.admin.query("UPDATE principals SET roles = ARRAY['tenant_admin'] WHERE id = 'principal-alice'")
@@ -61,7 +62,7 @@ export async function openWorld(): Promise<World> {
   const admin = await fixture.seedKey({ principalId: "principal-alice" })
   const carol = await fixture.seedKey({ principalId: "principal-carol" })
   const agent = await fixture.seedKey({ principalId: "principal-editor" })
-  const app = fixture.appWithEnv(ENV)
+  const app = fixture.appWithEnv({ ...ENV, ...extra })
   const world: World = {
     fixture, app, objectStore, admin, carol, agent,
     files: fileClient(app, () => admin.token),

@@ -190,22 +190,37 @@ export class PgEntryCentroidCandidateIndex implements EntryCentroidCandidateInde
     return new PgEntryCentroidCandidateIndex({ db, maxPoints: this.#maxPoints, cache: this.#cache })
   }
 
-  async searchCentroids(query: EntryCentroidQuery): Promise<readonly EntryCentroidCandidate[]> {
-    if (query.limit < 1) return []
-    const target = unitVector(query.vector)
-    if (target === undefined) return []
+  async scopeWithinLimit(query: Pick<EntryCentroidQuery, "modelId" | "filter">): Promise<boolean> {
+    const scope = this.#scope(query)
+    const counted = await this.#db.query<{ readonly points: number }>(
+      `SELECT count(*)::int AS points FROM (SELECT 1 ${scope.sql}) AS points`, scope.params,
+    )
+    return (counted.rows[0]?.points ?? 0) <= this.#maxPoints
+  }
+
+  /** The points in scope, one more than the limit at most. */
+  #scope(query: Pick<EntryCentroidQuery, "modelId" | "filter">): { readonly sql: string; readonly params: readonly unknown[] } {
     const scope = compileCandidateFilter(query.filter)
     const params = [...scope.params, query.modelId, this.#maxPoints + 1]
     const model = params.length - 1
-    const rows = (await this.#db.query<{ readonly entry_id: string; readonly version_id: string }>(
-      `SELECT de.entry_id, de.version_id
-         FROM doc_embeddings de
+    return {
+      sql: `FROM doc_embeddings de
          JOIN entries en ON en.id = de.entry_id AND en.current_version_id = de.version_id
         WHERE de.model = $${model}
           AND de.vec_f32 IS NOT NULL
           AND ${scope.clauses.join("\n          AND ")}
         LIMIT $${model + 1}`,
       params,
+    }
+  }
+
+  async searchCentroids(query: EntryCentroidQuery): Promise<readonly EntryCentroidCandidate[]> {
+    if (query.limit < 1) return []
+    const target = unitVector(query.vector)
+    if (target === undefined) return []
+    const scope = this.#scope(query)
+    const rows = (await this.#db.query<{ readonly entry_id: string; readonly version_id: string }>(
+      `SELECT de.entry_id, de.version_id ${scope.sql}`, scope.params,
     )).rows
     if (rows.length > this.#maxPoints) throw new PgDenseScopeTooLargeError(this.#maxPoints)
 

@@ -11,6 +11,7 @@ import { settle } from "../agents/settle.js";
 import { CannotWriteError, findSpace, type SpaceChoice, type SpaceSource } from "../agents/space.js";
 import { decide } from "../agents/to-plan.js";
 import type { Decisions, Review, ScanOptions } from "../agents/types.js";
+import { keptMessage } from "../labels.js";
 import { type ApplyOptions, factsOf, type Report, Stop, type StopReason, type Target } from "../run.js";
 import { isSafeFor } from "./key.js";
 import { type ImportRequest, type LastImport, type Problem, type Result, type SpaceView, type Status, type UndoResult, type View, viewOf } from "./view.js";
@@ -149,7 +150,7 @@ export class Job {
   private pastWithoutKey(): Past | undefined {
     const folder = stateFolder(this.tools.computer);
     const { space, api } = this.tools;
-    if (space !== undefined && space !== "default") return Past.open(folder, { api, placement: `space:${space}` });
+    if (space !== undefined && space !== "default") return Past.named(folder, api, space);
     const startOf = (past: Past) => past.lastRun()?.s ?? "";
     return Past.found(folder, api).sort((a, b) => startOf(b).localeCompare(startOf(a)))[0];
   }
@@ -264,6 +265,7 @@ export class Job {
       ({ report } = await runImport(target, past, settled, decisions, {
         ...calls,
         signal,
+        spaceName: this.chosen,
         ...(this.tools.now === undefined ? {} : { now: this.tools.now }),
         onProgress: ({ written, failed }) => {
           this.state = { ...this.state, progress: pace(Math.min(total, written + failed)) };
@@ -275,7 +277,7 @@ export class Job {
     }
     // Answers that are still open, and what the person changed in Mirabase, are asked about again.
     if (report.stopped === undefined && !signal.aborted) this.show(await settle(this.seen, past, target, calls).catch(() => this.seen));
-    const failed = report.failed.filter(({ message }) => message !== INTERRUPTED);
+    const failed = [...report.failed.filter(({ message }) => message !== INTERRUPTED), ...(report.kept ?? []).map((file) => ({ message: keptMessage(file) }))];
     const result: Result = { written: report.written + report.updated, failed: failed.length, ...reasonOf(failed), withheld: report.withheld.length, space: spaceView(space) };
     const problem = report.stopped === undefined || signal.aborted ? undefined : { why: report.stoppedBy ?? ("other" as const), message: report.stopped };
     this.forgetKey(report.stoppedBy);

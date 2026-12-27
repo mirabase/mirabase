@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -15,11 +16,12 @@ import (
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/gitws"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/logx"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/termsafe"
 )
 
 func printJSON(v any) {
 	b, _ := json.MarshalIndent(v, "", "  ")
-	fmt.Println(string(b))
+	fmt.Println(string(termsafe.JSON(b)))
 }
 
 func randKey(prefix string) string {
@@ -119,12 +121,7 @@ func cmdBranch(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		for _, d := range l {
-			fmt.Printf("%s %s\n", d.Change, d.Path)
-			if d.UnifiedDiff != "" {
-				fmt.Println(d.UnifiedDiff)
-			}
-		}
+		writeDiff(os.Stdout, l, isTerminal(os.Stdout))
 	case "checkpoint":
 		n := *name
 		if n == "" {
@@ -157,7 +154,7 @@ func cmdBranch(ctx context.Context, args []string) error {
 		if err != nil {
 			var e *api.Error
 			if errors.As(err, &e) && len(e.Raw) > 0 {
-				fmt.Fprintln(os.Stderr, logx.Redact(string(e.Raw)))
+				fmt.Fprintln(os.Stderr, termsafe.Text(logx.Redact(string(e.Raw))))
 			}
 			return err
 		}
@@ -168,6 +165,21 @@ func cmdBranch(ctx context.Context, args []string) error {
 		return usageError{errors.New(branchUsage)}
 	}
 	return nil
+}
+
+// writeDiff prints each changed path and its diff. On a terminal, control characters in them become spaces; anywhere
+// else, such as a file the output is redirected to, every byte stays.
+func writeDiff(w io.Writer, entries []api.DiffEntry, terminal bool) {
+	for _, d := range entries {
+		change, path, diff := d.Change, d.Path, d.UnifiedDiff
+		if terminal {
+			change, path, diff = termsafe.Line(change), termsafe.Line(path), termsafe.Text(diff)
+		}
+		fmt.Fprintf(w, "%s %s\n", change, path)
+		if diff != "" {
+			fmt.Fprintln(w, diff)
+		}
+	}
 }
 
 // branchOperands is the number of operands each branch subcommand takes.

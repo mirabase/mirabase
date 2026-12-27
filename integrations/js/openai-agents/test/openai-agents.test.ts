@@ -129,4 +129,22 @@ describe("MirabaseSession", () => {
     expect(await session.getItems()).toEqual([]);
     expect(await session.getSessionId()).toBe("chat-2");
   });
+
+  test("a turn whose store fails is kept: adding only the reply again stores the user message with it", async () => {
+    server.route("GET", "/v2/entries", { json: { data: [] } });
+    server.queue("POST", "/v2/spaces/spc_default/ingest", { status: 422, json: { error: { code: "validation_error", message: "refused" } } });
+    server.route("POST", "/v2/spaces/spc_default/ingest", { json: receipt });
+    const session = new MirabaseSession({ client, sessionId: "chat-3" });
+    const reply = say("Try the lentil soup.") as AgentInputItem[];
+    await session.addItems([{ type: "message", role: "user", content: "What should I eat?" }]);
+    await expect(session.addItems(reply)).rejects.toThrow("refused");
+    expect(await session.getItems()).toEqual([{ type: "message", role: "user", content: "What should I eat?" }]);
+    await session.addItems(reply);
+    const sent = json(server.to("POST", "/v2/spaces/spc_default/ingest").at(-1)!);
+    expect((sent.messages as { role: string; content: string }[]).map((m) => [m.role, m.content])).toEqual([
+      ["user", "What should I eat?"],
+      ["assistant", "Try the lentil soup."],
+    ]);
+    expect(await session.getItems()).toHaveLength(2);
+  });
 });

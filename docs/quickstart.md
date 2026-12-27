@@ -112,6 +112,7 @@ npm install @mirabase/sdk
 
 ```python
 # Debian, Ubuntu and Homebrew Python refuse pip outside a virtual environment (PEP 668): create one first.
+# Python 3.11 or later (macOS ships 3.9). On older versions, pip says "No matching distribution found for mirabase".
 python3 -m venv .venv && . .venv/bin/activate
 pip install mirabase
 ```
@@ -379,7 +380,7 @@ else:
 **Self-hosted**
 
 > [!NOTE]
-> This step needs a language model, and the starter chooses none: until you connect one, the request returns 503 `answer_not_configured`. Export one provider key or start Ollama, then run `./scripts/setup-models.sh`. See [Connect a model](self-hosting-overview.md#models). Model calls go to your own provider and count against its limits, not against a Mirabase plan. To generate the answer with your own model, fetch the evidence with [context](https://mirabase.io/developers/retrieval#context) instead.
+> This step needs a language model, and the starter chooses none: until you connect one, the request returns 503 `answer_not_configured`. Without a model, skip this step: step 2 already returns the passages, and an agent connected in step 4 answers with its own model. To connect one, export one provider key or start Ollama, then run `./scripts/setup-models.sh`. See [Connect a model](self-hosting-overview.md#models). Model calls go to your own provider and count against its limits, not against a Mirabase plan. To generate the answer with your own model, fetch the evidence with [context](https://mirabase.io/developers/retrieval#context) instead.
 
 <!-- /switch -->
 
@@ -452,3 +453,4 @@ Failed requests return an `error` object containing `code`, `status`, `message`,
 5. Give each end user [their own Space](concepts.md#space-per-user), looked up by your user ID.
 6. Require an agent's writes to [go through proposals and review](https://mirabase.io/developers/files#proposals), or [restrict the directories it can write to](https://mirabase.io/developers/permissions#roots).
 7. Follow the [longer walk-through with curl](walkthrough.md): edit a file safely, read its history, and merge a branch.
+8. [Tell us how it went](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml). It takes a minute, in English or Chinese.

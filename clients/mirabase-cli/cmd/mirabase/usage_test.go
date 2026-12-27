@@ -43,6 +43,27 @@ func TestUsageErrorsExitWith2(t *testing.T) {
 	}{
 		{"ls two paths", func() error { return cmdLs(ctx, []string{"/a", "/b", "--space", "s"}) }},
 		{"ls without space", func() error { return cmdLs(ctx, nil) }},
+		{"search without query", func() error { return cmdSearch(ctx, nil) }},
+		{"search blank query", func() error { return cmdSearch(ctx, []string{" "}) }},
+		{"search unquoted query", func() error { return cmdSearch(ctx, []string{"launch", "date"}) }},
+		{"search limit", func() error { return cmdSearch(ctx, []string{"q", "--limit", "51"}) }},
+		{"search long query", func() error { return cmdSearch(ctx, []string{strings.Repeat("字", 1001)}) }},
+		// An unset variable in a script must not widen a search to every Space.
+		{"search empty space", func() error { return cmdSearch(ctx, []string{"q", "--space", ""}) }},
+		{"search blank spaces", func() error { return cmdSearch(ctx, []string{"q", "--space", " , "}) }},
+		{"ask empty space", func() error { _, err := cmdAsk(ctx, []string{"q", "--space="}); return err }},
+		{"ask without question", func() error { _, err := cmdAsk(ctx, []string{"--space", "s"}); return err }},
+		{"ask unquoted question", func() error { _, err := cmdAsk(ctx, []string{"when", "now"}); return err }},
+		{"remember without sentence", func() error { _, err := cmdRemember(ctx, []string{"--space", "s"}); return err }},
+		{"remember without space", func() error { _, err := cmdRemember(ctx, []string{"x"}); return err }},
+		{"remember unknown scope", func() error {
+			_, err := cmdRemember(ctx, []string{"x", "--space", "s", "--scope", "team"})
+			return err
+		}},
+		{"remember account in a space", func() error {
+			_, err := cmdRemember(ctx, []string{"x", "--space", "s", "--scope", "account"})
+			return err
+		}},
 		{"mount without dir", func() error { return cmdMount(ctx, []string{"--space", "s"}) }},
 		{"mount without space", func() error { return cmdMount(ctx, []string{"dir"}) }},
 		{"unmount without dir", func() error { return cmdUnmount(nil) }},
@@ -254,6 +275,9 @@ func TestValidCommandLinesReachTheAPIKey(t *testing.T) {
 		"git restore":    git("restore", "c", "dir"),
 		"git worktree":   git("worktree", "c", "dir", "--ref", "r"),
 		"ls one path":    func() error { return cmdLs(ctx, []string{"/a", "--space", "s"}) },
+		"search":         func() error { return cmdSearch(ctx, []string{"q"}) },
+		"ask":            func() error { _, err := cmdAsk(ctx, []string{"q", "--space", "s,ext:b"}); return err },
+		"remember":       func() error { _, err := cmdRemember(ctx, []string{"--space", "s", "--", "-x"}); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := run()

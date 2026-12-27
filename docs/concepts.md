@@ -194,7 +194,7 @@ A write is committed before processing finishes. To wait for processing, send `P
 
 A memory is a statement with a scope, a status, and a source: an account memory, a memory written as an Entry, or a fact distilled from an Entry. A distilled fact is not an Entry, and its id is not an Entry id. For scopes, statuses, and validity, see [The memory model](https://mirabase.io/developers/memory#model).
 
-Writing a memory does not compare it with the memories already there. Two memories that contradict each other (a short English reply, then a long Chinese one) are both in effect, and both can reach context. To replace a memory, correct it with `POST /v2/memories/{memory_id}/correct`: the old statement stops being in effect and the new one takes its place.
+Writing a memory does not compare it with existing ones unless the deployment and the Space turn this on (off by default, see [Changes between memories](#changes-between-memories)). Two contradicting memories (a short English reply, then a long Chinese one) both stay in effect, and both can reach context. To replace a memory, correct it with `POST /v2/memories/{memory_id}/correct`: the old statement stops being in effect and the new one takes its place.
 
 ### Extraction settings
 
@@ -225,7 +225,7 @@ curl -X PATCH "$MIRABASE_API_URL/v2/spaces/$SPACE_ID" \
 | `types[].attributes` | At most 10 per type. `type` is `string`, `number`, `integer`, `boolean` or `date`; a `string` may list up to 20 `enum` values; `required` is optional. Nested schemas are not accepted. |
 
 - A key left out keeps what is stored; `null` clears it; `types` replaces the whole list; `"extraction": null` clears everything.
-- The settings apply to everything written to the Space, by any member. The owner reads both parts on `GET /v2/spaces/{space_id}`. Every other member reads `types` only; `instructions` are never shown to them.
+- The settings apply to everything written to the Space, by any member. The owner reads all of them on `GET /v2/spaces/{space_id}`. Every other member reads `types` and [`conflicts`](#changes-between-memories) only; `instructions` are never shown to them.
 - A memory extracted with a type carries `custom_type` and `attributes` wherever the memory is returned: `GET /v2/memories`, `GET /v2/memories/{id}`, the `memory` of a search hit or a context item, the `memories` of a search with `output: "memories"`, and the MCP tools that return these. Knowledge items and the compact context text do not carry them; read the memory by its id.
 - A type the Space does not define, an undeclared attribute or a value of the wrong type is dropped; without a valid value for a required attribute the memory is kept without the type. Credential-shaped attribute values are masked like the statement.
 - The types are memory types. Entities in the knowledge layer are not classified by them.
@@ -237,6 +237,27 @@ What keeps the settings from changing the rules:
 - In the request: the settings are passed to the model as quoted data after the content, never in the system prompt.
 - After the reply, in code: the output format is parsed, every memory must quote its source, and custom fields are checked against the Space's definitions.
 - Not done: the wording of `instructions` is not filtered. The owner decides what the Space remembers, for example to keep or skip a topic; the checks above bound the result, not the intent.
+
+### Changes between memories
+
+This is off by default. With `MIRABASE_MEMORY_CONFLICTS=on`, each saved memory is compared with up to five of the nearest memories in the same Space and scope. Comparison runs in the background after the save responds, using one short model call per memory. If the model is slow, missing, or gives no usable answer, the memory is saved as usual and is not compared.
+
+The Space owner sets `extraction.conflicts` in `PATCH /v2/spaces/{space_id}` to control what happens. Without it, nothing is compared in the Space.
+
+```bash
+curl -X PATCH "$MIRABASE_API_URL/v2/spaces/$SPACE_ID" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"extraction": {"conflicts": "propose"}}'
+```
+
+- `propose`: a memory that changes or repeats an earlier one is noted on both memories. Both stay in effect.
+- `replace`: a certain change also replaces the earlier memory, which becomes `superseded`. Both keep their text and source.
+
+Only a plain change between two memories from the same writer is replaced without asking. It stays a note when the model is uncertain; when the new memory holds for a limited time or is only a plan; when the earlier memory says more than the new one, is pinned, or was written by someone else; or when an Agent may only propose changes in the Space. It also stays a note when any other memory in the same comparison was written by someone else. Account memories are never replaced; with the switch on, changes between them are noted for their owner.
+
+`GET /v2/memories` and `GET /v2/memories/{memory_id}` include a pair in `conflicts` only if you can read both memories. Decide on a pair with `POST /v2/memories/{memory_id}/conflicts/{other_id}`: `{"action": "keep_both"}` closes the note or undoes a replacement at any time, and `{"action": "replace"}` replaces the earlier memory with the later one. A kept pair is not raised again while both texts stay the same.
+
+Limits: comparison skips memories extracted from files or conversations and memories longer than 1,000 characters. Forgetting or erasing a memory also applies to the ones it replaced; to keep an earlier one, send `keep_both` first.
 
 <a id="branch"></a>
 ## Branches

@@ -799,6 +799,13 @@ describe("not live yet", () => {
     expect(JSON.parse(String(server.to("POST", "/v2/memory/dreams/drm_1/undo")[0]?.body))).toEqual({});
   });
 
+  test("a decision on two memories names both and the action", async () => {
+    server.route("POST", "/v2/memories/ent_2/conflicts/ent_1", { json: { status: "kept_both", memories: [] } });
+    const mb = client();
+    expect((await mb.memories.resolveConflict("ent_2", "ent_1", "keep_both")).status).toBe("kept_both");
+    expect(JSON.parse(String(server.to("POST", "/v2/memories/ent_2/conflicts/ent_1")[0]?.body))).toEqual({ action: "keep_both" });
+  });
+
   test("forget requests: list with the Space filter, undo", async () => {
     const request = { id: "req_1", space_id: "spc_x", entry_id: "ent_1", text: "User asked to forget their salary.", keywords: ["salary"], requested_at: "2026-11-25T00:00:00.000000Z", memories: [] };
     server

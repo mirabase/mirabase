@@ -129,7 +129,7 @@ describe("install with sign-in", () => {
     ]);
     expect(json(file(".cursor", "mcp.json")).mcpServers.mirabase).toEqual({ url: "https://api.mirabase.io/mcp/lean" });
     expect(json(file(".codeium", "windsurf", "mcp_config.json")).mcpServers.mirabase).toEqual({ serverUrl: "https://api.mirabase.io/mcp/lean" });
-    expect(json(file(".copilot", "mcp-config.json")).mcpServers.mirabase).toEqual({ type: "http", url: "https://api.mirabase.io/mcp/lean" });
+    expect(json(file(".copilot", "mcp-config.json")).mcpServers.mirabase).toEqual({ type: "http", url: "https://api.mirabase.io/mcp/lean", tools: ["*"] });
     const codex = steps[0];
     expect(codex?.login).toEqual(["codex", "mcp", "login", "mirabase"]);
     expect(codex?.next).toContain("codex mcp login mirabase");
@@ -247,7 +247,7 @@ describe("install with the key written into the files", () => {
     expect(json(file(...DESKTOP)).mcpServers.mirabase.env.AUTH_HEADER).toBe(`Bearer ${KEY}`);
     expect(readFileSync(file(".dsh", "cordis.patch.yml"), "utf8")).toContain(`Authorization: "Bearer ${KEY}"`);
     // VS Code: in the file its default agent reads, for the owner only.
-    expect(json(file(".copilot", "mcp-config.json")).mcpServers.mirabase).toEqual({ type: "http", url: "https://api.mirabase.io/mcp/lean", headers: { Authorization: `Bearer ${KEY}` } });
+    expect(json(file(".copilot", "mcp-config.json")).mcpServers.mirabase).toEqual({ type: "http", url: "https://api.mirabase.io/mcp/lean", headers: { Authorization: `Bearer ${KEY}` }, tools: ["*"] });
     if (process.platform !== "win32") expect(statSync(file(".copilot", "mcp-config.json")).mode & 0o777).toBe(0o600);
     expect(readFileSync(file(...VSCODE), "utf8")).toBe("{}");
     const parsed = tomlJson(file(".codex", "config.toml"));
@@ -273,7 +273,7 @@ describe("install with the key written into the files", () => {
   });
 
   test("a file it cannot edit gets the snippet with the variable, not the key", () => {
-    seed(file(".cursor", "mcp.json"), "{ // mine\n}");
+    seed(file(".cursor", "mcp.json"), "{ // mine\n");
     const [step] = install(environment, { key: KEY });
     expect(step?.status).toBe("manual");
     expect(step?.snippet).toContain("${env:MIRABASE_AUTH}");
@@ -614,9 +614,9 @@ describe("the conversation", () => {
   });
 
   test("host numbers are checked, and a dry run writes nothing", async () => {
-    const terminal = scripted(["9", "3,4", ""]);
+    const terminal = scripted(["12", "3,4", ""]);
     expect(await interactiveInstall({ environment, options: { dryRun: true }, prompter: terminal.prompter, runner: fakeRunner().runner })).toBe(0);
-    expect(terminal.text()).toContain("Enter numbers from 1 to 7");
+    expect(terminal.text()).toContain("Enter numbers from 1 to 9");
     expect(terminal.text()).toContain("Dry run: nothing was written.");
     expect(existsSync(file(".cursor"))).toBe(false);
   });
@@ -676,7 +676,7 @@ describe("the command without a terminal", () => {
   // Asynchronous, so the stand-in server above can answer while the command runs.
   const run = (args: string[], env: Record<string, string> = {}) =>
     new Promise<{ code: number; out: string }>((resolve) => {
-      execFile(process.execPath, [cli, ...args], { encoding: "utf8", cwd, env: { PATH: process.env.PATH ?? "", HOME: home, USERPROFILE: home, ...env } }, (error, stdout, stderr) => {
+      execFile(process.execPath, [cli, ...args], { encoding: "utf8", cwd, env: { PATH: "", HOME: home, USERPROFILE: home, ...env } }, (error, stdout, stderr) => {
         resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, out: `${stdout}${stderr}` });
       });
     });
@@ -703,7 +703,7 @@ describe("the command without a terminal", () => {
     const { code, out } = await run(["install", "--auth", "oauth", "--hosts", "cursor,vscode", "--yes"]);
     expect(code).toBe(0);
     expect(json(file(".cursor", "mcp.json")).mcpServers.mirabase).toEqual({ url: "https://api.mirabase.io/mcp/lean" });
-    expect(json(file(".copilot", "mcp-config.json")).mcpServers.mirabase).toEqual({ type: "http", url: "https://api.mirabase.io/mcp/lean" });
+    expect(json(file(".copilot", "mcp-config.json")).mcpServers.mirabase).toEqual({ type: "http", url: "https://api.mirabase.io/mcp/lean", tools: ["*"] });
     expect(out).toContain("Sign in:");
   });
 
@@ -848,7 +848,7 @@ describe("the command without a terminal", () => {
     expect(json(join(out, "cursor", "mcp.json")).mcpServers.mirabase.headers.Authorization).toBe("Bearer ${env:AGENT_AUTH}");
     expect((await run(["write-configs", out, "--hosts", "codex", "--key-env", "AGENT_KEY"])).out).toBe(`wrote ${out}\n`);
     expect((await run(["write-configs", out, "--key-env", "AGENT_KEY"])).out).toContain("does not pass AGENT_KEY to MCP servers");
-    expect(readdirSync(out)).toHaveLength(7);
+    expect(readdirSync(out)).toHaveLength(9);
   });
 
   test("links --auth oauth prints the sign-in snippets", async () => {

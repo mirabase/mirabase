@@ -10,6 +10,9 @@
  * parameters.
  */
 
+import { SETTINGS } from "../settings/definitions.js"
+import { readSetting, settingText } from "../settings/read.js"
+
 /** What one connection (pooled or direct) needs. `options` is the GUC string of the startup packet. */
 export type PgConnectionConfig = {
   readonly url: string
@@ -68,20 +71,19 @@ export const JOB_NOTIFY_URL_ENV = "MIRABASE_JOB_NOTIFY_DATABASE_URL"
  *
  * A pool smaller than the worker count starves workers, so lower it together with `MIRABASE_WORKERS`.
  */
-export const DEFAULT_POOL_SIZE = 10
-const MAX_POOL_SIZE = 100
+export const DEFAULT_POOL_SIZE = SETTINGS.MIRABASE_DB_POOL_SIZE.default
 
 /**
  * Connection acquisition timeout. Connecting across the public network with TLS can take seconds on a bad network; 10
  * seconds indicates a real problem.
  */
-export const DEFAULT_CONNECT_TIMEOUT_MS = 10_000
+export const DEFAULT_CONNECT_TIMEOUT_MS = SETTINGS.MIRABASE_DB_CONNECT_TIMEOUT_MS.default
 
 /**
  * Idle timeout. Shorter than most cloud idle-disconnect policies so that the pool does not hold a connection the server
  * already closed.
  */
-export const DEFAULT_IDLE_TIMEOUT_MS = 30_000
+export const DEFAULT_IDLE_TIMEOUT_MS = SETTINGS.MIRABASE_DB_IDLE_TIMEOUT_MS.default
 
 /**
  * Server-side statement timeout. A runaway query holds a pool connection, and a full pool stalls the whole engine.
@@ -90,7 +92,7 @@ export const DEFAULT_IDLE_TIMEOUT_MS = 30_000
  * the read path, and checkpointed backfills. Long operations such as index builds run in the migration command on its
  * own connection, which sets no statement_timeout.
  */
-export const DEFAULT_STATEMENT_TIMEOUT_MS = 60_000
+export const DEFAULT_STATEMENT_TIMEOUT_MS = SETTINGS.MIRABASE_DB_STATEMENT_TIMEOUT_MS.default
 
 /**
  * Server-side `idle_in_transaction_session_timeout` of the runtime and migration connections. A transaction left open
@@ -99,7 +101,7 @@ export const DEFAULT_STATEMENT_TIMEOUT_MS = 60_000
  * session after this long. No code path keeps a transaction idle for minutes on purpose: the longest wait inside one
  * is a vector index call (30 seconds per attempt, `search-projection/qdrant/transport.ts`).
  */
-export const DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT_MS = 300_000
+export const DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT_MS = SETTINGS.MIRABASE_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS.default
 
 /**
  * Grace of the client-side watchdog past the statement timeout in effect. The server cancels a statement at
@@ -107,7 +109,7 @@ export const DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT_MS = 300_000
  * silently dropped TCP flow) and only the kernel's retransmission timeout, about 15 minutes on Linux, would end the
  * wait. The watchdog destroys the connection instead so that the pool replaces it.
  */
-export const DEFAULT_CLIENT_TIMEOUT_GRACE_MS = 30_000
+export const DEFAULT_CLIENT_TIMEOUT_GRACE_MS = SETTINGS.MIRABASE_DB_CLIENT_TIMEOUT_GRACE_MS.default
 
 /**
  * `lock_timeout` of the migration connection. DDL needs an ACCESS EXCLUSIVE lock, and once it queues every read and
@@ -122,48 +124,9 @@ export const MIGRATION_LOCK_TIMEOUT_MS = 10_000
 /** Loopback addresses. Any other host must declare sslmode explicitly (see `assertSslDeclared`). */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"])
 
-function readPositiveInt(
-  env: Readonly<Record<string, string | undefined>>,
-  key: string,
-  fallback: number,
-  max: number,
-): number {
-  const raw = env[key]?.trim()
-  if (raw === undefined || raw === "") return fallback
-  const value = Number(raw)
-  if (!Number.isInteger(value) || value < 1 || value > max) {
-    throw new Error(`${key}=${raw} is invalid; expected an integer from 1 to ${max} (default ${fallback})`)
-  }
-  return value
-}
-
-/** Like `readPositiveInt`, but `0` is allowed and means "off". */
-function readNonNegativeInt(
-  env: Readonly<Record<string, string | undefined>>,
-  key: string,
-  fallback: number,
-  max: number,
-): number {
-  const raw = env[key]?.trim()
-  if (raw === undefined || raw === "") return fallback
-  const value = Number(raw)
-  if (!Number.isInteger(value) || value < 0 || value > max) {
-    throw new Error(`${key}=${raw} is invalid; expected an integer from 0 (off) to ${max} (default ${fallback})`)
-  }
-  return value
-}
-
-/**
- * `MIRABASE_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` (default `DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT_MS`); 0 sends nothing and
- * the server's setting applies.
- */
-function idleInTransactionTimeoutOf(env: Readonly<Record<string, string | undefined>>): number {
-  return readNonNegativeInt(env, "MIRABASE_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS", DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT_MS, 3_600_000)
-}
-
-function readUrl(env: Readonly<Record<string, string | undefined>>, key: string, hint: string): string {
-  const raw = env[key]?.trim()
-  if (raw === undefined || raw === "") throw new Error(`${key} is not set: ${hint}`)
+function readUrl(env: Readonly<Record<string, string | undefined>>, key: typeof RUNTIME_URL_ENV | typeof MIGRATION_URL_ENV, hint: string): string {
+  const raw = settingText(env, key)
+  if (raw === undefined) throw new Error(`${key} is not set: ${hint}`)
   return raw
 }
 
@@ -178,8 +141,9 @@ function assertSslDeclared(url: string, key: string): void {
   let parsed: URL
   try {
     parsed = new URL(url)
-  } catch (error) {
-    throw new Error(`${key} is not a valid connection string (expected postgres://…)`, { cause: error })
+  } catch {
+    // Node's own error quotes the whole string, password included, so it is not kept as the cause.
+    throw new Error(`${key} is not a valid connection string (expected postgres://…)`)
   }
   if (LOOPBACK_HOSTS.has(parsed.hostname)) return
   if (parsed.searchParams.get("sslmode") !== null) return
@@ -205,8 +169,8 @@ function startupOptions(settings: ReadonlyMap<string, string>): string {
  * setting exists for databases whose administrator placed extensions in another schema.
  */
 function resolveSearchPath(env: Readonly<Record<string, string | undefined>>): string | undefined {
-  const raw = env["MIRABASE_DB_SCHEMA"]?.trim()
-  if (raw === undefined || raw === "") return undefined
+  const raw = settingText(env, "MIRABASE_DB_SCHEMA")
+  if (raw === undefined) return undefined
   const names = raw.split(",").map((name) => name.trim()).filter((name) => name !== "")
   if (names.length === 0) throw new Error(`MIRABASE_DB_SCHEMA=${raw} is invalid: at least one schema name is required`)
   for (const name of names) {
@@ -222,7 +186,7 @@ function resolveSearchPath(env: Readonly<Record<string, string | undefined>>): s
  * separately for callers that need only this number without parsing the connection string.
  */
 export function resolveRuntimePoolSize(env: Readonly<Record<string, string | undefined>>): number {
-  return readPositiveInt(env, "MIRABASE_DB_POOL_SIZE", DEFAULT_POOL_SIZE, MAX_POOL_SIZE)
+  return readSetting(env, "MIRABASE_DB_POOL_SIZE")
 }
 
 export function resolveRuntimePgConfig(env: Readonly<Record<string, string | undefined>>): PgPoolConfig {
@@ -236,28 +200,33 @@ export function resolveRuntimePgConfig(env: Readonly<Record<string, string | und
   const settings = new Map<string, string>()
   const searchPath = resolveSearchPath(env)
   if (searchPath !== undefined) settings.set("search_path", searchPath)
-  const statementTimeoutMs = readPositiveInt(env, "MIRABASE_DB_STATEMENT_TIMEOUT_MS", DEFAULT_STATEMENT_TIMEOUT_MS, 3_600_000)
+  const statementTimeoutMs = readSetting(env, "MIRABASE_DB_STATEMENT_TIMEOUT_MS")
   settings.set("statement_timeout", String(statementTimeoutMs))
-  const idleInTransaction = idleInTransactionTimeoutOf(env)
+  const idleInTransaction = readSetting(env, "MIRABASE_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS")
   if (idleInTransaction > 0) settings.set("idle_in_transaction_session_timeout", String(idleInTransaction))
-  settings.set("jit", jitOf(env))
+  // `MIRABASE_DB_JIT`: `off` (the default when unset) or `on` sets PostgreSQL's `jit` for the runtime connections. `on`
+  // is an explicit opt-in to the server's JIT, which PostgreSQL turns on by default since version 12.
+  //
+  // JIT compiles a statement's expressions when its estimated cost passes `jit_above_cost`, on every execution, and pays
+  // off only for statements that run for seconds. The retrieval statements here are estimated high (row-level-security
+  // subplans multiply the estimate) and run in tens of milliseconds, so compilation is most of their time: measured on a
+  // local stack on 2026-11-25, the statement that finds passages through distilled facts took about 2,500 ms with JIT and
+  // 75 ms of that executing, and a `/v2` context request went from 2.8 s to 0.5 s with it off, with identical packs.
+  // Migrations use their own connection and are not affected. Unset used to send nothing, which left every self-hosted
+  // stack on the server's default of JIT on; off is now the default so it holds without a per-deployment setting.
+  settings.set("jit", readSetting(env, "MIRABASE_DB_JIT") ? "on" : "off")
 
   return {
     url,
     options: startupOptions(settings),
     applicationName: "mirabase-engine",
     poolSize: resolveRuntimePoolSize(env),
-    connectTimeoutMs: readPositiveInt(
-      env,
-      "MIRABASE_DB_CONNECT_TIMEOUT_MS",
-      DEFAULT_CONNECT_TIMEOUT_MS,
-      600_000,
-    ),
-    idleTimeoutMs: readPositiveInt(env, "MIRABASE_DB_IDLE_TIMEOUT_MS", DEFAULT_IDLE_TIMEOUT_MS, 3_600_000),
+    connectTimeoutMs: readSetting(env, "MIRABASE_DB_CONNECT_TIMEOUT_MS"),
+    idleTimeoutMs: readSetting(env, "MIRABASE_DB_IDLE_TIMEOUT_MS"),
     statementTimeoutMs,
-    clientTimeoutGraceMs: readNonNegativeInt(env, "MIRABASE_DB_CLIENT_TIMEOUT_GRACE_MS", DEFAULT_CLIENT_TIMEOUT_GRACE_MS, 600_000),
+    clientTimeoutGraceMs: readSetting(env, "MIRABASE_DB_CLIENT_TIMEOUT_GRACE_MS"),
     ...poolMinOf(env),
-    ...(pipelineOf(env) ? { pipeline: true } : {}),
+    ...(readSetting(env, "MIRABASE_DB_PIPELINE") ? { pipeline: true } : {}),
     ...(preparedOf(env, url) ? { prepared: true } : {}),
   }
 }
@@ -273,8 +242,8 @@ const POOLER_PORTS = new Set(["6432", "6543"])
  * host name: the session mode of the same pooler listens on 5432 and supports named statements.
  */
 function preparedOf(env: Readonly<Record<string, string | undefined>>, url: string): boolean {
-  if (!switchOf(env, "MIRABASE_DB_PREPARED")) return false
-  if (switchOf(env, "MIRABASE_DB_PREPARED_DIRECT")) return true
+  if (!readSetting(env, "MIRABASE_DB_PREPARED")) return false
+  if (readSetting(env, "MIRABASE_DB_PREPARED_DIRECT")) return true
   const port = portOf(url)
   if (port !== undefined && POOLER_PORTS.has(port)) {
     throw new Error(
@@ -294,43 +263,12 @@ function portOf(url: string): string | undefined {
   }
 }
 
-/**
- * `MIRABASE_DB_JIT`: `off` (the default when unset) or `on` sets PostgreSQL's `jit` for the runtime connections. `on`
- * is an explicit opt-in to the server's JIT, which PostgreSQL turns on by default since version 12.
- *
- * JIT compiles a statement's expressions when its estimated cost passes `jit_above_cost`, on every execution, and pays
- * off only for statements that run for seconds. The retrieval statements here are estimated high (row-level-security
- * subplans multiply the estimate) and run in tens of milliseconds, so compilation is most of their time: measured on a
- * local stack on 2026-11-25, the statement that finds passages through distilled facts took about 2,500 ms with JIT and
- * 75 ms of that executing, and a `/v2` context request went from 2.8 s to 0.5 s with it off, with identical packs.
- * Migrations use their own connection and are not affected. Unset used to send nothing, which left every self-hosted
- * stack on the server's default of JIT on; off is now the default so it holds without a per-deployment setting.
- */
-function jitOf(env: Readonly<Record<string, string | undefined>>): "on" | "off" {
-  const raw = env["MIRABASE_DB_JIT"]?.trim() ?? ""
-  if (raw === "") return "off"
-  if (raw === "on" || raw === "off") return raw
-  throw new Error(`MIRABASE_DB_JIT=${raw} is invalid; expected on or off`)
-}
-
-function pipelineOf(env: Readonly<Record<string, string | undefined>>): boolean {
-  return switchOf(env, "MIRABASE_DB_PIPELINE")
-}
-
-function switchOf(env: Readonly<Record<string, string | undefined>>, name: string): boolean {
-  const raw = env[name]?.trim() ?? ""
-  if (raw === "" || raw === "off") return false
-  if (raw === "on") return true
-  throw new Error(`${name}=${raw} is invalid; expected on or off`)
-}
-
 function poolMinOf(env: Readonly<Record<string, string | undefined>>): { readonly poolMin?: number } {
-  const raw = env["MIRABASE_DB_POOL_MIN"]?.trim()
-  if (raw === undefined || raw === "" || raw === "0") return {}
+  const min = readSetting(env, "MIRABASE_DB_POOL_MIN")
+  if (min === 0) return {}
   const poolSize = resolveRuntimePoolSize(env)
-  const min = Number(raw)
-  if (!Number.isInteger(min) || min < 0 || min > poolSize) {
-    throw new Error(`MIRABASE_DB_POOL_MIN=${raw} is invalid; expected an integer from 0 to MIRABASE_DB_POOL_SIZE (${String(poolSize)})`)
+  if (min > poolSize) {
+    throw new Error(`MIRABASE_DB_POOL_MIN=${String(min)} is invalid; expected an integer from 0 to MIRABASE_DB_POOL_SIZE (${String(poolSize)})`)
   }
   return { poolMin: min }
 }
@@ -370,7 +308,7 @@ export function resolveMigrationPgConfig(
   const settings = new Map<string, string>()
   const searchPath = resolveSearchPath(env)
   if (searchPath !== undefined) settings.set("search_path", searchPath)
-  const idleInTransaction = idleInTransactionTimeoutOf(env)
+  const idleInTransaction = readSetting(env, "MIRABASE_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS")
   if (idleInTransaction > 0) settings.set("idle_in_transaction_session_timeout", String(idleInTransaction))
 
   return {
@@ -379,7 +317,7 @@ export function resolveMigrationPgConfig(
     applicationName: "mirabase-migrate",
     // Bounded handshake: without it a peer that accepts TCP but never advances TLS or authentication blocks connect
     // forever. Same setting as the runtime pool.
-    connectTimeoutMs: readPositiveInt(env, "MIRABASE_DB_CONNECT_TIMEOUT_MS", DEFAULT_CONNECT_TIMEOUT_MS, 600_000),
+    connectTimeoutMs: readSetting(env, "MIRABASE_DB_CONNECT_TIMEOUT_MS"),
   }
 }
 
@@ -396,8 +334,8 @@ export function resolveMigrationPgConfig(
 export function resolveJobNotifyPgConfig(
   env: Readonly<Record<string, string | undefined>>,
 ): PgConnectionConfig | undefined {
-  const url = env[JOB_NOTIFY_URL_ENV]?.trim()
-  if (url === undefined || url === "") return undefined
+  const url = settingText(env, JOB_NOTIFY_URL_ENV)
+  if (url === undefined) return undefined
   assertSslDeclared(url, JOB_NOTIFY_URL_ENV)
   return { url, options: "", applicationName: "mirabase-job-notify" }
 }
@@ -427,7 +365,7 @@ export function resolveLexemeMaintenancePgConfig(
     url: config.url,
     options: startupOptions(settings),
     applicationName: "mirabase-lexeme-maintenance",
-    connectTimeoutMs: readPositiveInt(env, "MIRABASE_DB_CONNECT_TIMEOUT_MS", DEFAULT_CONNECT_TIMEOUT_MS, 600_000),
+    connectTimeoutMs: readSetting(env, "MIRABASE_DB_CONNECT_TIMEOUT_MS"),
   }
 }
 

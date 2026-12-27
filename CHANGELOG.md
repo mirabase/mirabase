@@ -25,23 +25,90 @@ Template for each release. Keep the headings in this order and leave out the emp
 
 ### Added
 
+- CLI: `mirabase search`, `mirabase ask` and `mirabase remember`. `search` shows the file, its version and the matching
+  sentence, and works without a server model. `ask` prints an answer with numbered sources. `remember` stores one
+  sentence, including from standard input, and reports when it waits for approval.
+- Self-hosting: `./scripts/self-host.sh try FILE "QUESTION"` saves a file in the starter and answers a question about it, with the source file and version. Without a model, it shows the closest passages. The all-in-one image has the same command.
+- Saved memories can be compared with existing ones to notice changes. Off by default: set
+  `MIRABASE_MEMORY_CONFLICTS=on` and, per Space, set `extraction.conflicts` to `propose` (note it) or `replace` (a
+  certain change by the same writer replaces the earlier memory; when the comparison includes a memory by another
+  writer, the change is noted instead). Both sentences and their sources are kept, and
+  `POST /v2/memories/{memory_id}/conflicts/{other_id}` with `keep_both` undoes a replacement. The SDKs expose this
+  as `memories.resolveConflict` (TypeScript) and `memories.resolve_conflict` (Python). Runs one model call per memory in
+  the background. No database migration.
 - CLI: `mirabase pull --dry-run` lists the files that would be downloaded and prints the summary (or one JSON object
   with `--json`) without downloading content, creating directories, changing files or writing `.mirabase-pull.json`.
 - Go SDK: `Entries.Diff` and `Files.Diff` compare two versions of a file (`VersionDiff`).
 - Python integrations: the unpublished `mirabase-agent-framework` package recalls context from a pinned Space before Microsoft Agent Framework calls the model.
 - Examples: `examples/subagent-handoff` uses hooks and one script with no dependencies to save Claude Code and Codex subagent reports in one Space and pass them to the next subagent. `examples/langgraph-to-openai-agents` hands work from a LangGraph agent to an OpenAI Agents SDK agent and sends the plan back when the research it was based on changes. Neither needs an engine or a key to try.
+- A slow or hanging hourly cleanup step no longer blocks the others. Each step has its own time limit and metrics
+  (`mirabase_retention_step_runs_total`, `mirabase_retention_step_rows_total`,
+  `mirabase_retention_step_duration_seconds`).
+- The new `MirabaseRetentionStepNotFinishing` alert fires when a cleanup step fails, times out, or is skipped at least 3
+  times in 6 hours, or 3 times in 12 hours without finishing once.
+- At its start the engine logs a warning `startup.unknown_setting` for each `MIRABASE_*` variable that neither it nor
+  another part of the deployment reads, with the closest name the engine reads. It still starts.
+- `docs/environment-variables.md` shows the type and the allowed range of the database, worker, upstream connection and
+  model settings.
+- A short form for telling us how a first try went, in English or Chinese
+  ([I tried Mirabase](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml)). The bug and feature forms ask for less.
+- CLI: `mirabase feedback` prints the version and system to paste into that form; `--log` adds the warnings and errors
+  of an engine log, without keys, addresses, file names or the text of files and memories. It sends nothing. After an
+  internal server error or a crash, the CLI prints a link to the form with its version, the system and the error code.
+- Console: Help has a Feedback link to the form, with the version and the page filled in.
+- `@mirabase/mcp`: `npx @mirabase/mcp undo` takes back what the installer wrote. A file that has not changed since is
+  restored byte for byte; in a file changed since, only the installer's entry goes back to what it was.
+- `@mirabase/mcp`: the installer sets up GitHub Copilot CLI and OpenCode (`--hosts copilot-cli,opencode`), and finds
+  applications by their command as well as by their files. Both entries were checked against the tools' documentation
+  and not yet tried in the tools.
+- `@mirabase/mcp`: the installer's plan and `undo` show each line they change: entry and field names, environment
+  variable names, server addresses and known settings. Other values and comments appear as `<hidden>`.
+- `@mirabase/mcp`: the plan shows the real path when a configuration file is a link. With `--project`, a file outside
+  the repository reached through a link is listed as a manual step and not written; `undo` lists it and does not change
+  it.
 - MCP: a Zed host guide and a `settings.json` fragment under `integrations/mcp/hosts/zed/`. Zed does not expand environment variables in headers, so the guide keeps the key in your own Zed settings, never in a project's `.zed/settings.json`.
 - `@mirabase/migrate` reads the chat export of Open WebUI (`openwebui`, or `open-webui`): each chat becomes a conversation under its user, on the branch being shown, and attachments whose text is in the export become text Entries. Other branches, reasoning, tool calls and system prompts are left out and counted in the plan.
 - `mirabase-migrate pull openwebui`: a separate, read-only command that saves the memories and the files of your own knowledge bases from an Open WebUI instance to a folder, with your API key from `OPENWEBUI_API_KEY`. `mirabase-migrate` does not import that folder yet.
 
 ### Changed
 
+- `@mirabase/mcp`: with `--yes`, the installer keeps a `mirabase` entry that it did not write or that was changed since.
+  Previously, it replaced the entry. Use `--replace-existing` to replace it. Entries written by 0.12.0 and earlier have
+  no record, so they count as not written by it. In Cursor's file, the flag also replaces an entry that does not look like
+  the installer's.
+- `@mirabase/mcp`: the installer edits files with comments and trailing commas and keeps them. Settings you added to the
+  `mirabase` entry stay when it is updated for the same server.
+- `@mirabase/mcp`: the installer does not run as root, and does not write a key into a file inside a Git repository.
+- The installer shows download progress, asks about models only when it finds a provider key or local model, and ends with a question about one of your files.
+- The starter and Helm chart download the embedding model from the faster of its two sources.
 - Console: the agent prompts run the installer of 0.12.0, `npx -y @mirabase/mcp@0.12.0 install` (it was 0.11.8).
 - The Compose files and the all-in-one image's default engine name the published 0.12.0 engine image by digest, and
   the clone lines of the README files and `docs/` name `v0.12.0`.
+- At its start the engine reports all invalid values of the settings it checks in one message; before, only the first.
+  It checks the database, worker, upstream connection and model settings so far. A value that was silently ignored, such
+  as a misspelled `LLM_PROTOCOL`, now logs a warning `startup.invalid_setting`.
+- Startup errors for an invalid URL setting name the setting and omit its value.
+- CLI: `mirabase branch diff` shows control characters as spaces on a terminal and leaves redirected output unchanged.
+  The JSON output of the other `mirabase branch` commands writes them as escapes.
+- An unpaired surrogate in a query parameter is a 422. Before, it was replaced without notice.
+- Repeated reads of a Space's processing status and knowledge map reuse the previous result for up to 3 seconds while
+  the Space has not changed.
 
 ### Fixed
 
+- CLI: error messages, including the details of a refused `mirabase branch merge`, no longer pass control characters
+  from server responses to the terminal.
+- `@mirabase/mcp`: set-but-empty variables, such as `CODEX_HOME` or `XDG_CONFIG_HOME`, now count as unset. Previously,
+  the installer wrote the file to the current directory.
+- Console: Home no longer counts questions asked without an answer model as failed requests, and links to model setup.
+- **`@mirabase/migrate`**: re-importing a changed file with an agent key failed with a 428 in Spaces created with
+  0.12.0 or later. The import now writes over the version it last wrote. Files changed or moved in Mirabase since then
+  are kept and listed in the report, also with a person's key, which previously overwrote them. `undo` keeps files
+  changed since the import as well.
+- `mirabase-migrate agents --space ext:<external id>` and `agents undo` did not accept a Space's external id. Both now
+  accept it, like the other sources.
+- With an agent key in write mode `proposal`, `mirabase-migrate` stopped at the first file it could not change. It now
+  reports the files it could not change and continues with the rest.
 - TypeScript, Python and Go SDKs: repeating a multipart upload with the same idempotency key after a crash now continues
   with the parts that arrived, where it used to fail with `upload_incomplete`. Each SDK reads `received` from initial
   `POST /v2/uploads/{upload_id}/parts` responses (0.12.0 only checked `received` after a `403` refresh), checks each
@@ -51,6 +118,74 @@ Template for each release. Keep the headings in this order and leave out the emp
   part-number order.
 - **Self-hosting**: `./scripts/self-host.sh agent --starter` now reports that there is no root key to read when Docker is
   not running. Before, it failed with exit code 1 and no message.
+- A NUL or an unpaired surrogate in a path or query parameter is a 422 that names the parameter. In `session_id` of a
+  file write, NUL was a 500.
+- A URL too long to be indexed, and a branch or checkpoint name over 255 bytes, are a 422 instead of a 500.
+- Characters the database cannot store in a parsed title, metadata, an ingest hook's output or a model's reply no longer
+  fail the job.
+- A Markdown heading with an emoji across its 200th character no longer fails the parse job.
+- The MCP address of a public knowledge repo answers a request with NUL or an unpaired surrogate with an invalid request
+  error.
+- A job no longer loses its failure record when the error message contains a character the database cannot store or is
+  truncated in the middle of an emoji.
+- `compose.quickstart.yml` reads `MIRABASE_WORKERS` and `MIRABASE_DB_POOL_SIZE` from `.env` (previously ignored);
+  defaults stay 2 and 12. Check `.env` before upgrading because existing values now apply. With `MIRABASE_MEDIA_WORKERS`
+  and `MIRABASE_ENRICH_WORKERS` unset, the pool must be at least the worker count plus 6 (at least 8 with the default 2
+  workers, and more than 12 with more than 6 workers), or the engine does not start.
+- Before migrating the database, the starter checks settings that would stop the server: typed settings, pool size for
+  the worker count, port, drain time, secret strength, developer API switches and limits, object store, history
+  retention, models, OCR and speech, and provider plugin paths. If one is invalid, the database stays on the old
+  version. Previously, these stopped the server only after the migration. Some advanced settings and plugin-registered
+  names are still checked after it.
+- The starter logs the full message for a refused setting.
+- The `demo` command now reports immediately when no model extracts memories: with an answer-only model, it explains how
+  to connect one that does; with `MIRABASE_LLM_DISTILL=none` or `MIRABASE_AUTO_DISTILL=off`, it names the setting.
+  Previously, it waited 60 seconds and said the worker might still be busy.
+- A mistake in an `LLM_*` setting shared by answers is reported under that setting's name. Previously, the message named
+  `LLM_ANSWER_*`, which was not set.
+- Dream runs and topic names record the model that did the work. With `LLM_DISTILL_MODEL` set, they recorded
+  `LLM_MODEL`.
+- The starter's banner shows the model that answers. With only `LLM_ANSWER_MODEL` set, it showed `(LLM_MODEL unset)`.
+- The starter shows when only the answers or only the memories come from the stand-in model, in its banner and in the
+  `env` and `demo` commands. The banner has a `Memories` line when memories and answers use different models.
+- Reprocessing a file again now works when a step after publishing (relations, classification, summary, memory) failed a
+  second time. Relations that were skipped because the Space is above `MIRABASE_PG_DENSE_MAX_POINTS` are run again once
+  it no longer is.
+- The cleanup of processing records and finished jobs, and the storage reconciliation, continue where they stopped after
+  a worker restart.
+- Export archives that the object store refuses to delete, or whose delete times out, no longer keep newer expired ones
+  from being deleted. Failed ones go behind the others.
+- An error in one part of the memory dreaming cleanup no longer skips the other parts.
+- An object store that does not answer no longer stops the deletion of expired idempotency responses.
+- `mirabase-migrate`: undo leaves files already present before the import and any file you put where an imported file
+  was. State files written by earlier versions do not mark these files, so undo still moves the files they name to the
+  trash.
+- `mirabase-migrate`: a full disk or power loss no longer breaks the state file.
+- `mirabase-migrate`: when two imports start at the same moment on a new state file or one from 0.11.7, the second stops
+  before sending anything; previously, both continued and records of finished items could be lost. An import also stops
+  if a state file from 0.11.7 changes during upgrade; run it again to upgrade the current file.
+- OpenAI Agents integration (TypeScript and Python): keeps the user message when storing a turn fails. Previously,
+  adding only the reply again stored it alone.
+- The MCP installer no longer overwrites its first backup of a configuration file. Later backups are numbered.
+- A file copied with the tree operation `copy` keeps its `occurred_at`. Previously, time filters did not find the copy.
+- Archive imports report members whose paths differ only in case or Unicode form as `path_conflict` in `result.failures`
+  and import the first one. Previously, one of them was lost without notice.
+- A branch merge reports a deleted folder it keeps because `main` added a file to it. The path appears in `skipped`, and
+  `skipped_items` gives the reason `kept_main`.
+- CLI: an upload leaves no progress file behind when cancelled because the file was deleted or when permanently rejected
+  by the server.
+- CLI: `mirabase sync --once` no longer requests another scan when a running scan takes back a queued upload.
+  Previously, that reset the scan count, letting runs beside a busy program exceed their limit before stopping and
+  naming the changing file.
+- CLI: when files change while `mirabase sync` lists the whole Space again, a file added in the Space no longer stays
+  missing locally, and one just saved locally no longer disappears or returns to its previous content. A file deleted
+  and recreated in the Space is also no longer overwritten by a local edit without a conflict copy.
+- The API document lists every error code an API key can receive, adding eight that were previously missing.
+- The description of the MCP tool `mira.files.history` now names the fields it returns: `id` and
+  `written_by.writer_name`, the name of the API key or connection that wrote a version. Previously, it promised
+  `version_id` and an author.
+- `/llms.txt` says that a forgotten account memory is erased at once. Previously, two of its passages said that every
+  forgotten memory can be restored.
 - `@mirabase/migrate`: write keys now include the item's state-log history (aliases and undone records included), so
   repeated file edits and re-imports after undo within 24 hours write the file instead of replaying an old response.
 - `@mirabase/migrate`: `agents` no longer takes a version, an address or an amount at the start of a line for a numbered

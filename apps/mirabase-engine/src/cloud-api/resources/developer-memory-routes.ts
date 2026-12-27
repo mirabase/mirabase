@@ -3,6 +3,7 @@ import { answerMasksSecrets } from "../../memory/capability-switches.js"
 import { maskedMemoryJson } from "../evidence-masking.js"
 import { forgetAnswerReplays } from "../../requests/idempotency.js"
 
+import { memoryConflictsEnabled } from "../../developer-api/memory-conflicts-config.js"
 import { recordServedBestEffort } from "../../dreaming/served.js"
 import type { Engine } from "../../engine.js"
 import { recordAccessEvent } from "../../access/access-events.js"
@@ -14,6 +15,7 @@ import { authenticateCloudRequest, parseCloudInput, readCloudJson, type CloudHon
 import {
   createMemory, CreateMemoryRequestSchema, reviewMemory, ReviewMemoryRequestSchema, undoMemory, updateMemory, UpdateMemoryRequestSchema,
 } from "../memory-commands.js"
+import { resolveMemoryConflict, ResolveConflictRequestSchema, withConflicts } from "../memory-conflicts.js"
 import { correctMemory } from "../memory-correction.js"
 import { listForgetRequests, undoForgetRequest } from "../forget-requests.js"
 import { CorrectMemoryRequestSchema, eraseMemory, memoryTargetOf } from "../memory-governance.js"
@@ -124,6 +126,9 @@ function registerMemoryReads(
   // With the knowledge layer on, every memory read carries `origin`; off, no statement is issued and nothing changes.
   // Every memory read also carries the custom type of the distilled facts that have one (`withCustomTypes`), and who
   // wrote each team memory (`withAuthors`).
+  // With `MIRABASE_MEMORY_CONFLICTS` on, a read of the present also carries what the memory changes or repeats.
+  const conflictsOf = async (auth: AuthContext, memories: readonly DeveloperMemory[], asOf: unknown): Promise<readonly DeveloperMemory[]> =>
+    asOf === undefined && memoryConflictsEnabled(engine.env) ? withConflicts(engine, auth, memories) : memories
   const originOf = async (auth: AuthContext, memories: readonly DeveloperMemory[]): Promise<readonly DeveloperMemory[]> =>
     withAuthors(engine, auth, await withCustomTypes(engine, auth, features.knowledgeMap === true ? await withOrigins(engine, auth, memories) : memories))
   app.get("/v2/memories", async (context) => {
@@ -146,7 +151,7 @@ function registerMemoryReads(
     // With evidence enabled, memories replaced by a newer value are marked (`replaced_by`); otherwise the response is
     // unchanged. At a moment, only replacements known by then.
     const page = {
-      ...listed, data: await originOf(auth, features.memoryEvidence ? await withRevisions(engine, auth, marked, query.asOf) : marked),
+      ...listed, data: await conflictsOf(auth, await originOf(auth, features.memoryEvidence ? await withRevisions(engine, auth, marked, query.asOf) : marked), query.asOf),
       ...(query.asOf === undefined ? {} : { as_of: query.asOf.iso }),
     }
     await recordAccessEvent(engine.db, auth, { action: "memory.list", resourceKind: "memory", spaceId: query.spaceId })
@@ -162,7 +167,7 @@ function registerMemoryReads(
     const read = await readDeveloperMemory(engine, auth, memoryIdOf(context), undefined, asOf)
     const viewed = features.memoryDreaming && asOf === undefined ? await dreamingView(engine, auth, read) : read
     const revised = features.memoryEvidence ? (await withRevisions(engine, auth, [viewed], asOf))[0] ?? viewed : viewed
-    const memory = (await originOf(auth, [revised]))[0] ?? revised
+    const memory = (await conflictsOf(auth, await originOf(auth, [revised]), asOf))[0] ?? revised
     await recordAccessEvent(engine.db, auth, {
       action: "memory.read", resourceKind: "memory", resourceId: memory.id, spaceId: memory.space_id,
     })
@@ -294,6 +299,19 @@ function registerMemoryWrites(app: Hono<CloudHonoEnv>, engine: Engine, authServi
     })
     await forgetAnswerReplays(engine.db, auth.tenant_id)
     return context.json(maskedMemoryJson(memory, answerMasksSecrets(engine.env)))
+  })
+
+  // Decides on a pair noted when one of the two was saved. Also with the switch off, so a replacement can be taken back.
+  app.post("/v2/memories/:memory_id/conflicts/:other_id", async (context) => {
+    const raw = await readCloudJson(context)
+    const auth = await authenticateCloudRequest(context, authServices, raw)
+    requireCapability(auth, "memory:confirm")
+    const { action } = parseCloudInput(ResolveConflictRequestSchema, raw)
+    const receipt = await resolveMemoryConflict(engine, auth, commands, {
+      memoryId: memoryIdOf(context), otherId: parseCloudResourceId(context.req.param("other_id") ?? "", "memory_id"), action,
+    })
+    await forgetAnswerReplays(engine.db, auth.tenant_id)
+    return context.json(maskedMemoryJson(receipt, answerMasksSecrets(engine.env)))
   })
 
   // Undoes a request to forget: the memories it retired come back and the request is withdrawn.

@@ -117,10 +117,12 @@ namespace MirabaseDev {
       roots, `write_mode`, quotas, and change events, and the same bytes make no new version. A member that cannot be
       written (bad or reserved path, a link or special file, over 16 MiB, a conflict, an Agent in `proposal` mode
       changing a file it does not own) counts in `result.failed` and the job goes on; `result.failures` gives the first
-      100 by member index and error code, never by path. The job is not atomic: it commits 200 members at a time, and a
-      quota running out stops it with what was already imported kept. A non-tar archive returns 422
-      `unsupported_archive`; an archive over the deployment's size limit or over 10,000 members returns 413
-      `archive_too_large`.
+      100 by member index and error code, never by path. Paths in a Space ignore case and Unicode form (for example,
+      an accented letter stored as one character or as a letter plus a combining accent). If two archive members have
+      paths that differ only in case or Unicode form, the first is imported and the second fails with `path_conflict`,
+      even when `on_conflict` is `overwrite`. The job is not atomic: it commits 200 members at a time, and a quota
+      running out stops it with what was already imported kept. A non-tar archive returns 422 `unsupported_archive`;
+      an archive over the deployment's size limit or over 10,000 members returns 413 `archive_too_large`.
       """)
     @summary("Import an archive")
     createImport(@path space_id: DevSpaceRef, @body body: DevCreateImportRequest, ...DevWriteHeaders):

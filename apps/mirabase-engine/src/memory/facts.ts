@@ -2,7 +2,7 @@ import { entrySpacePredicate, type EntrySpaceFilter } from "../entries/entry-spa
 
 import type { Queryable } from "@mirabase/database"
 
-import { recordMemoryEvent, recordsMemoryEvents, type MemoryOp } from "../change-feed/feed.js"
+import { recordMemoryEvent, recordMemoryEvents, recordsMemoryEvents, type MemoryOp } from "../change-feed/feed.js"
 import { CANDIDATE_REVIEW_STATE, DISTILLED_FACT_ID_PREFIX, entryIdOfDistilledFact } from "../memory-model/distilled-facts.js"
 import { syncFactLifecycle } from "../memory-model/fact-lifecycle.js"
 import type { Engine } from "../engine.js"
@@ -104,8 +104,8 @@ type StoredFact = { readonly id: string; readonly statement: string; readonly st
 
 /**
  * Before facts are written, when the transaction records memory events (`change-feed/feed.ts`): the distilled facts of
- * the batch as they are stored now. Sends no statement otherwise, so the statements of this writer stay as they were
- * with the switch off.
+ * the batch as they are stored now. Sends no statement otherwise: with the switch off, `recordFactEvents` only notes
+ * that the Space's facts were written.
  */
 async function storedFacts(tx: Queryable, tenant: string, facts: readonly MemoryFactInput[]): Promise<ReadonlyMap<string, StoredFact> | undefined> {
   if (!recordsMemoryEvents(tx)) return undefined
@@ -136,7 +136,10 @@ function memoryEventOf(before: StoredFact | undefined, fact: MemoryFactInput): M
 }
 
 function recordFactEvents(tx: Queryable, stored: ReadonlyMap<string, StoredFact> | undefined, written: readonly MemoryFactInput[]): void {
-  if (stored === undefined) return
+  if (stored === undefined) {
+    recordMemoryEvents(tx, written.map((fact) => fact.id).filter((id) => id.startsWith(DISTILLED_FACT_ID_PREFIX)), "memory_updated")
+    return
+  }
   // The write keeps the last of a duplicate id, and so does the event.
   for (const fact of new Map(written.map((item) => [item.id, item])).values()) {
     const entryId = entryIdOfDistilledFact(fact.id)

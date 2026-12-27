@@ -90,3 +90,74 @@ tests:
       - { eval_time: 420m, alertname: MirabaseStorageUsageDriftNeedsOperator, exp_alerts: [] }
       - { eval_time: 533m, alertname: MirabaseStorageUsageDriftNeedsOperator, exp_alerts: [] }
       - { eval_time: 892m, alertname: MirabaseStorageUsageDriftNeedsOperator, exp_alerts: [] }
+
+  # ---- the hourly cleanup: one step that hangs, one that failed twice, one that always finishes ----
+  - name: a cleanup step hangs until the worker restarts
+    interval: 1m
+    input_series:
+      - { series: 'mirabase_retention_step_runs_total{step="jobs",outcome="timed_out",job="mirabase",instance="w:4010"}', values: '_x60 1x700 stale' }
+      - { series: 'mirabase_retention_step_runs_total{step="jobs",outcome="skipped",job="mirabase",instance="w:4010"}', values: '_x120 1x59 2x59 3x59 4x59 5x59 6x59 7x59 8x59 9x59 10x101 stale' }
+      - { series: 'mirabase_retention_step_runs_total{step="job_runs",outcome="failed",job="mirabase",instance="w:4010"}', values: '0x60 1x59 2x700' }
+      - { series: 'mirabase_retention_step_runs_total{step="branches",outcome="succeeded",job="mirabase",instance="w:4010"}', values: '0x59 1x59 2x59 3x59 4x59 5x59 6x700' }
+    alert_rule_test:
+      - { eval_time: 170m, alertname: MirabaseRetentionStepNotFinishing, exp_alerts: [] }
+      - eval_time: 230m
+        alertname: MirabaseRetentionStepNotFinishing
+        exp_alerts:
+          - exp_labels: { severity: warning, step: jobs, job: mirabase, instance: "w:4010" }
+            exp_annotations: &stepNotFinishing
+              summary: A step of the hourly cleanup keeps failing to finish
+              description: "The step named by the step label did not finish at least 3 times in 6 hours, or 3 times in 12 hours without finishing once; expired rows remain until it finishes. If the outcome is skipped, the step is still running from an earlier run. Restart the worker only if this continues with no retention.step_ended_late line for the step in the worker log, because a restart stops a slow step that is still making progress, such as billing. For other outcomes, the worker log shows the error or time limit."
+      - eval_time: 750m
+        alertname: MirabaseRetentionStepNotFinishing
+        exp_alerts:
+          - exp_labels: { severity: warning, step: jobs, job: mirabase, instance: "w:4010" }
+            exp_annotations: *stepNotFinishing
+      - { eval_time: 1130m, alertname: MirabaseRetentionStepNotFinishing, exp_alerts: [] }
+  # The first failure of a new worker counts, although its series starts at 1.
+  - name: cleanup steps that fail on a new worker, three times in a row, twice, and once in each of three ways
+    interval: 1m
+    input_series:
+      - { series: 'mirabase_retention_step_runs_total{step="three",outcome="failed",job="mirabase",instance="w:4010"}', values: '_x60 1x59 2x59 3x59 3x700' }
+      - { series: 'mirabase_retention_step_runs_total{step="three",outcome="succeeded",job="mirabase",instance="w:4010"}', values: '_x240 1x59 2x59 3x59 4x59 5x500' }
+      - { series: 'mirabase_retention_step_runs_total{step="twice",outcome="failed",job="mirabase",instance="w:4010"}', values: '_x60 1x59 2x700' }
+      - { series: 'mirabase_retention_step_runs_total{step="twice",outcome="succeeded",job="mirabase",instance="w:4010"}', values: '_x180 1x59 2x59 3x59 4x59 5x59 6x500' }
+      - { series: 'mirabase_retention_step_runs_total{step="mixed",outcome="failed",job="mirabase",instance="w:4010"}', values: '_x60 1x700' }
+      - { series: 'mirabase_retention_step_runs_total{step="mixed",outcome="timed_out",job="mirabase",instance="w:4010"}', values: '_x120 1x700' }
+      - { series: 'mirabase_retention_step_runs_total{step="mixed",outcome="skipped",job="mirabase",instance="w:4010"}', values: '_x180 1x700' }
+      - { series: 'mirabase_retention_step_runs_total{step="mixed",outcome="succeeded",job="mirabase",instance="w:4010"}', values: '_x240 1x59 2x59 3x59 4x59 5x500' }
+    alert_rule_test:
+      - { eval_time: 170m, alertname: MirabaseRetentionStepNotFinishing, exp_alerts: [] }
+      - eval_time: 190m
+        alertname: MirabaseRetentionStepNotFinishing
+        exp_alerts:
+          - exp_labels: { severity: warning, step: mixed, job: mirabase, instance: "w:4010" }
+            exp_annotations: *stepNotFinishing
+          - exp_labels: { severity: warning, step: three, job: mirabase, instance: "w:4010" }
+            exp_annotations: *stepNotFinishing
+      - { eval_time: 560m, alertname: MirabaseRetentionStepNotFinishing, exp_alerts: [] }
+  # So many steps use up their time that a run takes three hours: at most two of them end in any 6 hours.
+  - name: a cleanup run that takes hours, with a step that never finishes and one that finished once
+    interval: 1m
+    input_series:
+      - { series: 'mirabase_retention_step_runs_total{step="never",outcome="timed_out",job="mirabase",instance="w:4010"}', values: '_x60 1x179 2x179 3x179 4x179 5x179 6x179 stale' }
+      - { series: 'mirabase_retention_step_runs_total{step="once",outcome="timed_out",job="mirabase",instance="w:4010"}', values: '_x60 1x179 2x359 3x179 4x179 5x179 stale' }
+      - { series: 'mirabase_retention_step_runs_total{step="once",outcome="succeeded",job="mirabase",instance="w:4010"}', values: '_x420 1x719 stale' }
+    alert_rule_test:
+      - { eval_time: 410m, alertname: MirabaseRetentionStepNotFinishing, exp_alerts: [] }
+      - eval_time: 430m
+        alertname: MirabaseRetentionStepNotFinishing
+        exp_alerts:
+          - exp_labels: { severity: warning, step: never, job: mirabase, instance: "w:4010" }
+            exp_annotations: *stepNotFinishing
+      - eval_time: 630m
+        alertname: MirabaseRetentionStepNotFinishing
+        exp_alerts:
+          - exp_labels: { severity: warning, step: never, job: mirabase, instance: "w:4010" }
+            exp_annotations: *stepNotFinishing
+      - eval_time: 1000m
+        alertname: MirabaseRetentionStepNotFinishing
+        exp_alerts:
+          - exp_labels: { severity: warning, step: never, job: mirabase, instance: "w:4010" }
+            exp_annotations: *stepNotFinishing
+      - { eval_time: 1200m, alertname: MirabaseRetentionStepNotFinishing, exp_alerts: [] }

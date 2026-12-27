@@ -1,5 +1,6 @@
 /** Words for the codes a plan and a report carry. */
 import type { Source } from "./plan.js";
+import type { KeptFile, Report } from "./run.js";
 
 export const SOURCE_LABELS: Record<Source, string> = {
   mem0: "Mem0",
@@ -39,6 +40,9 @@ const LABELS: Record<string, string> = {
   possible_credential: "look like a credential (not sent; pass --no-redact-secrets to import them)",
   changed_conversation: "conversations whose earlier messages changed since the last import",
   changed_text: "texts that changed in the source since the last import (a text is never written twice)",
+  changed_in_mirabase: "files changed in Mirabase since the last import (kept unchanged)",
+  moved_in_mirabase: "files moved in Mirabase since the last import (kept in place)",
+  file_exists: "files already in Mirabase with different content, not from this import (kept unchanged)",
   message_role_tool: "tool messages",
   message_role_system: "system messages",
   message_role_function: "function messages",
@@ -133,4 +137,19 @@ export function skipLabel(reason: string): string {
   if (reason.startsWith("event_")) return `runtime events (${words(reason.slice(6))})`;
   if (reason.startsWith("agent_file_")) return `agent file sections (${words(reason.slice(11))})`;
   return words(reason);
+}
+
+const KEPT: Record<KeptFile["reason"], string> = {
+  changed_in_mirabase: "changed in Mirabase since the last import",
+  moved_in_mirabase: "moved in Mirabase since the last import",
+  file_exists: "already in Mirabase, not from this import",
+};
+
+export function keptMessage({ path, reason, movedTo }: KeptFile): string {
+  return `${path}: ${KEPT[reason]}${movedTo === undefined ? "" : `, now ${movedTo}`}`;
+}
+
+/** Names the files that were kept as they are in Mirabase. */
+export function keptLines({ kept = [] }: Pick<Report, "kept">): string[] {
+  return [...kept.slice(0, 10).map((file) => `  Kept: ${keptMessage(file)}`), ...(kept.length > 10 ? [`  ... and ${(kept.length - 10).toLocaleString("en-US")} more (use --json for all).`] : [])];
 }

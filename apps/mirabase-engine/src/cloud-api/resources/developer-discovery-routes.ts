@@ -535,13 +535,15 @@ itself has to go. A second delete is 404.`,
   forgetCall: {
     was: `  \`DELETE /v2/memories/{id}\` erases it for good; use it only when asked to forget.
 `,
-    now: `  \`DELETE /v2/memories/{id}\` forgets it (\`POST /v2/memories/{id}/restore\` brings it back); use it only when asked to
-  forget. \`?mode=erase\` erases it for good: only when the person explicitly asks.
+    now: `  \`DELETE /v2/memories/{id}\` forgets it (\`POST /v2/memories/{id}/restore\` brings it back, except an account memory,
+  which is erased at once); use it only when asked to forget. \`?mode=erase\` erases it for good: only when the person
+  explicitly asks.
 `,
   },
   forgetTool: {
     was: `keeps the old statement as history; \`mira.memory.forget\` erases for good.`,
-    now: `keeps the old statement as history; \`mira.memory.forget\` forgets it, and it can be restored.`,
+    now: `keeps the old statement as history; \`mira.memory.forget\` forgets it, and it can be restored,
+except an account memory, which is erased at once.`,
   },
   restoreRoute: {
     was: `- DELETE /v2/memories/{memory_id}
@@ -614,8 +616,9 @@ Which call to use:
 - To fix a memory: \`POST /v2/memories/{id}/correct\` replaces it and keeps the old one as history.
   When the answer to a new project memory has \`similar\`, those memories still count: show them with their author and
   date, and ask whether to correct one. Never correct one on your own.
-  \`DELETE /v2/memories/{id}\` forgets it (\`POST /v2/memories/{id}/restore\` brings it back); use it only when asked to
-  forget. \`?mode=erase\` erases it for good: only when the person explicitly asks.
+  \`DELETE /v2/memories/{id}\` forgets it (\`POST /v2/memories/{id}/restore\` brings it back, except an account memory,
+  which is erased at once); use it only when asked to forget. \`?mode=erase\` erases it for good: only when the person
+  explicitly asks.
 
 \`default\` works anywhere a \`{space_id}\` does, in a path, as \`?space_id=default\` or in \`space_ids\`. It is your
 own default Space, or the only Space you can see; otherwise it is 404, so pass a Space id. To keep one end user's
@@ -1220,7 +1223,8 @@ The file tools take \`branch\`. \`mira.files.write\` and \`.edit\` send \`Prefer
 File, ingest, activity and trash tools use \`default\` when \`space_id\` is left out. \`mira.search\`,
 \`mira.context\`, \`mira.answer\` and \`mira.memory.list\` do not: without \`space_ids\` (\`space_id\` on
 \`mira.memory.list\`) they read every Space the key can read. To fix a memory use \`mira.memory.correct\`, which
-keeps the old statement as history; \`mira.memory.forget\` forgets it, and it can be restored. A tool call counts as two requests against your rate limit: the
+keeps the old statement as history; \`mira.memory.forget\` forgets it, and it can be restored,
+except an account memory, which is erased at once. A tool call counts as two requests against your rate limit: the
 \`/mcp\` call, and the \`/v2\` request it makes.
 
 \`/mcp/lean\` is the same transport with six tools for agents that only need memory and files: \`mira_search\`
@@ -1371,6 +1375,7 @@ ${LLMS_TXT_ADDED_1125.entryCardRoute}- PATCH /v2/entries/{entry_id}/versions/{ve
 - POST /v2/memories/{memory_id}/review
 - POST /v2/memories/{memory_id}/correct
 - POST /v2/memories/{memory_id}/undo
+- POST /v2/memories/{memory_id}/conflicts/{other_id}
 - GET /v2/memories/{memory_id}/provenance
 ${LLMS_TXT_ADDED_1125.forgetRequests}- GET /v2/openapi.yaml
 - GET /llms.txt

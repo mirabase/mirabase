@@ -10,7 +10,7 @@ import { DIRECTORY_MAX_SPACES, spaceDirectoryLines } from "./space-directory.js"
 // The resident cost of the developer MCP: tool definitions are resent with every tool listing and the instructions on
 // every connection, so an agent pays them on every turn. These budgets fail when a change makes them grow; raise one
 // only on purpose, with the new number in the commit message; the commit history of this file has the earlier figures.
-// Last measured (cl100k): every toolset 8,921 tokens, core 4,480, core+history 7,023, core+memory 5,241,
+// Last measured (cl100k): every toolset 8,945 tokens, core 4,484, core+history 7,047, core+memory 5,245,
 // lean 2,252 (2,195 before mira_save took `message` and `base_version_id` for a file's version).
 // Instructions (agent guide, `agent-guide.ts`): lean 259, full 743 with the knowledge layer on (777 at the largest
 // toolset subset). They grew from 220 and 600 on purpose: both now say what Mirabase is, that only `hint` fields are

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Environment-variable reference, generated from source.
 //
-//   node scripts/quality/env-reference.mjs            # rewrite the reference and .env.example
-//   node scripts/quality/env-reference.mjs --check    # exit 1 when either file is stale
+//   node scripts/quality/env-reference.mjs            # rewrite the reference, .env.example and the known names
+//   node scripts/quality/env-reference.mjs --check    # exit 1 when one of the files is stale
 //   node scripts/quality/env-reference.mjs --list     # print the variable names, one per line
 //
 // What counts as a variable: a string literal in runtime source that is shaped like an
@@ -11,19 +11,28 @@
 // `process.env.X` is deliberate: most configuration is parsed from tables such as
 // `["MIRABASE_DEVELOPER_READ_RPM", 600]`, where the name never sits next to `process.env`.
 //
-// Descriptions (and defaults the detector cannot see) are the only hand-written part.
-// They live in `docs/environment-variables.json`.
+// The typed settings (`apps/mirabase-engine/src/settings/definitions.ts`) bring their own description, tier, default
+// and allowed values. For every other variable the description (and a default the detector cannot see) is written by
+// hand in `docs/environment-variables.json`. A name stands in one of the two places, never in both.
 // `--check` (run by CI) fails when the reference or `.env.example` differs from what this script
 // generates, so a variable that appears in source fails CI until the reference is regenerated.
 
+import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { SETTINGS, allowedValues, defaultValue } from '../../apps/mirabase-engine/src/settings/definitions.ts'
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 export const REFERENCE_PATH = 'docs/environment-variables.md'
 export const EXAMPLE_PATH = '.env.example'
 export const DESCRIPTIONS_PATH = 'docs/environment-variables.json'
+/** Declares the typed settings. Not scanned: a name counts as a variable where it is read, and the reference says where. */
+export const DEFINITIONS_PATH = 'apps/mirabase-engine/src/settings/definitions.ts'
+
+/** The names the start of the server does not call unknown (`knownNames`). */
+export const KNOWN_NAMES_PATH = 'apps/mirabase-engine/src/settings/generated/known-names.ts'
 
 /** Runtime source trees. Test files and test infrastructure are scanned separately. */
 const RUNTIME_ROOTS = [
@@ -150,6 +159,7 @@ export function scan() {
   }
   for (const root of RUNTIME_ROOTS) {
     for (const path of walk(root)) {
+      if (path === DEFINITIONS_PATH) continue
       const source = stripComments(readFileSync(join(ROOT, path), 'utf8'))
       const test = isTestFile(path)
       if (test) {
@@ -186,10 +196,80 @@ export function scan() {
   return { runtime, testOnly, excluded: [...excluded].sort() }
 }
 
+/** A whole name. A stub that code or a page completes (`MIRABASE_KEY_${id}`, `MIRABASE_DEV_*`) is none. */
+const WHOLE_NAME = /\bMIRABASE_[A-Z0-9_]*[A-Z0-9](?![A-Z0-9_*$<{])/g
+
+/** The files that share the engine's `.env` or start the engine: Compose, Helm, the installers and the dev stack. */
+const DEPLOYMENT_FILE = /^(?:compose[^/]*\.yml$|docker-compose\.yml$|deploy\/|scripts\/(?!quality\/|architecture\/))/
+
+/**
+ * Names the CLI, the MCP server, the agent hooks and the examples read. People set them in their shell or in the `.env`
+ * that Compose hands to the engine. By hand: a search of the clients and pages also finds names that only an example uses.
+ */
+export const CLIENT_NAMES = [
+  'MIRABASE_API_URL', 'MIRABASE_AUTH', 'MIRABASE_BRANCH', 'MIRABASE_CAPTURE', 'MIRABASE_CLI_BINARY', 'MIRABASE_MANAGEMENT_KEY', 'MIRABASE_PROJECT',
+  'MIRABASE_RECALL', 'MIRABASE_REVALIDATE_TTL', 'MIRABASE_SPACE', 'MIRABASE_SPACE_ID', 'MIRABASE_STATE_DIR',
+]
+
+/**
+ * The `MIRABASE_*` names the start of the server does not call unknown, in two groups: `engine`, which its source reads
+ * and which alone are offered as the correction of a typo, and `deployment`, which other parts of a deployment, a client
+ * or the tests read. A setting that was removed from the engine is unknown again.
+ */
+export function knownNames(result) {
+  const ours = (entries) => entries.map((entry) => entry.name).filter((name) => name.startsWith('MIRABASE_'))
+  const engine = new Set(ours(result.runtime))
+  const others = new Set([...ours(result.testOnly), ...CLIENT_NAMES])
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0')
+  for (const file of files) {
+    if (!DEPLOYMENT_FILE.test(file) || isTestFile(file)) continue
+    let text
+    try {
+      text = readFileSync(join(ROOT, file), 'utf8')
+    } catch {
+      continue // deleted, not committed yet
+    }
+    for (const match of text.matchAll(WHOLE_NAME)) others.add(match[0])
+  }
+  return { engine: [...engine].sort(), deployment: [...others].filter((name) => !engine.has(name)).sort() }
+}
+
+export function renderKnownNames({ engine, deployment }) {
+  const list = (name, names) => [`export const ${name}: readonly string[] = [`, ...names.map((entry) => `  "${entry}",`), ']']
+  return [
+    '// GENERATED by scripts/quality/env-reference.mjs. Do not edit by hand; run `pnpm env:reference`.',
+    '/** `MIRABASE_*` names that the engine reads. */',
+    ...list('ENGINE_NAMES', engine),
+    '',
+    '/** Names it does not read, but another part of a deployment, a client or the tests: no warning, and never a correction. */',
+    ...list('DEPLOYMENT_NAMES', deployment),
+    '',
+  ].join('\n')
+}
+
+/** The typed settings in the form of the entries of `docs/environment-variables.json`, with their allowed values. */
+export function typedEntries(settings = SETTINGS) {
+  return Object.fromEntries(Object.entries(settings).map(([name, setting]) => [name, {
+    description: setting.description, tier: setting.tier, default: defaultValue(setting) ?? null, values: allowedValues(setting),
+  }]))
+}
+
+/** Typed settings that the source no longer reads, or that `docs/environment-variables.json` describes a second time. */
+export function typedProblems(result, handWritten, typed = typedEntries()) {
+  const runtime = new Set(result.runtime.map((entry) => entry.name))
+  const problems = []
+  for (const name of Object.keys(typed)) {
+    if (!runtime.has(name)) problems.push(`${name}: defined in ${DEFINITIONS_PATH}, but the runtime source does not read it`)
+    if (Object.hasOwn(handWritten, name)) problems.push(`${name}: defined in ${DEFINITIONS_PATH}, so remove it from ${DESCRIPTIONS_PATH}`)
+  }
+  return problems
+}
+
 export function loadCurated() {
   const parsed = JSON.parse(readFileSync(join(ROOT, DESCRIPTIONS_PATH), 'utf8'))
+  const handWritten = parsed.variables ?? {}
   return {
-    curated: parsed.variables ?? {}, undescribed: parsed.undescribed ?? [], hostedOnly: parsed.hostedOnly ?? [],
+    curated: { ...handWritten, ...typedEntries() }, handWritten, undescribed: parsed.undescribed ?? [], hostedOnly: parsed.hostedOnly ?? [],
     template: { quickstart: parsed.quickstart ?? [], composeOnly: parsed.composeOnly ?? [], notInOpenBuild: parsed.notInOpenBuild ?? [] },
   }
 }
@@ -297,12 +377,13 @@ function defaultOf(entry, curated) {
 
 function table(entries, curated, { tiers = true } = {}) {
   const lines = tiers
-    ? ['| Variable | Tier | Default | Secret | Description | Read in |', '|---|---|---|---|---|---|']
+    ? ['| Variable | Tier | Default | Allowed values | Secret | Description | Read in |', '|---|---|---|---|---|---|---|']
     : ['| Variable | Default | Secret | Description | Read in |', '|---|---|---|---|---|']
   for (const entry of entries) {
     const fallback = defaultOf(entry, curated).map((value) => `\`${value}\``).join(' / ')
     const tier = tiers ? ` ${tierOf(entry.name, curated)} |` : ''
-    lines.push(`| \`${entry.name}\` |${tier} ${cell(fallback)} | ${entry.secret ? 'yes' : ''} | ${cell(curated[entry.name]?.description ?? '')} | ${fileList(entry.files)} |`)
+    const values = tiers ? ` ${cell(curated[entry.name]?.values ?? '')} |` : ''
+    lines.push(`| \`${entry.name}\` |${tier} ${cell(fallback)} |${values} ${entry.secret ? 'yes' : ''} | ${cell(curated[entry.name]?.description ?? '')} | ${fileList(entry.files)} |`)
   }
   return lines
 }
@@ -331,7 +412,7 @@ export function renderReference(result, curated, hostedOnly = []) {
     '# Environment variables',
     '',
     '<!-- GENERATED by scripts/quality/env-reference.mjs. Do not edit by hand. -->',
-    '<!-- Descriptions come from docs/environment-variables.json; everything else is read from source. -->',
+    '<!-- Descriptions come from apps/mirabase-engine/src/settings/definitions.ts and docs/environment-variables.json; everything else is read from source. -->',
     '',
     `Every environment variable the runtime source reads: **${result.runtime.length}** variables`
       + ` (${described} with a description), plus ${result.testOnly.length} that only tests read.`,
@@ -339,6 +420,8 @@ export function renderReference(result, curated, hostedOnly = []) {
     '- **Default** is the literal fallback in code: pinned in `docs/environment-variables.json` where the detector cannot see it,',
     '  otherwise detected from the read site. Empty means the variable is required, optional with no fallback, or computed.',
     '  The code is the source of truth.',
+    '- **Allowed values** is filled in for the typed settings (`apps/mirabase-engine/src/settings/definitions.ts`), whose type and range the',
+    '  engine checks from the same definition. Where it is empty, the description says what the variable takes.',
     '- **Secret** is inferred from the name. Secret values must come from a secret store, never from a committed file.',
     '- **Read in** lists up to three source files; paths are relative to `apps/mirabase-engine/` unless they start with `apps/` or `packages/`.',
     '- Variables are grouped by the source directory that reads them first (alphabetically), which is roughly "which subsystem owns it".',
@@ -433,10 +516,11 @@ export function renderExample(result, curated, hostedOnly = [], template = { qui
 
 export function generate() {
   const result = scan()
-  const { curated, undescribed, hostedOnly, template } = loadCurated()
+  const { curated, handWritten, undescribed, hostedOnly, template } = loadCurated()
   return {
-    result, curated, undescribed, hostedOnly, template,
+    result, curated, handWritten, undescribed, hostedOnly, template,
     reference: renderReference(result, curated, hostedOnly), example: renderExample(result, curated, hostedOnly, template),
+    known: renderKnownNames(knownNames(result)),
   }
 }
 
@@ -445,7 +529,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (process.argv.includes('--list')) {
     for (const entry of output.result.runtime) console.log(entry.name)
   } else if (process.argv.includes('--check')) {
-    const stale = [[REFERENCE_PATH, output.reference], [EXAMPLE_PATH, output.example]]
+    const stale = [[REFERENCE_PATH, output.reference], [EXAMPLE_PATH, output.example], [KNOWN_NAMES_PATH, output.known]]
       .filter(([path, expected]) => {
         try {
           return readFileSync(join(ROOT, path), 'utf8') !== expected
@@ -459,17 +543,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       process.exit(1)
     }
     const problems = [
+      ...typedProblems(output.result, output.handWritten),
       ...tierProblems(output.result, output.curated, output.hostedOnly),
       ...descriptionProblems(output.result, output.curated, output.undescribed),
     ]
     if (problems.length > 0) {
-      console.error(`Variables without a valid tier or description:\n  ${problems.join('\n  ')}`)
+      console.error(`Problems with the descriptions of variables:\n  ${problems.join('\n  ')}`)
       process.exit(1)
     }
     console.log(`Environment reference is current (${output.result.runtime.length} runtime variables).`)
   } else {
     writeFileSync(join(ROOT, REFERENCE_PATH), output.reference)
     writeFileSync(join(ROOT, EXAMPLE_PATH), output.example)
-    console.log(`Wrote ${REFERENCE_PATH} and ${EXAMPLE_PATH}: ${output.result.runtime.length} runtime, ${output.result.testOnly.length} test-only.`)
+    writeFileSync(join(ROOT, KNOWN_NAMES_PATH), output.known)
+    console.log(`Wrote ${REFERENCE_PATH}, ${EXAMPLE_PATH} and ${KNOWN_NAMES_PATH}: ${output.result.runtime.length} runtime, ${output.result.testOnly.length} test-only.`)
   }
 }

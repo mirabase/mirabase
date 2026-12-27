@@ -8,12 +8,13 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react"
 
+import { edition } from "#edition"
 import { ApiError, type Api } from "../../api.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
 import { runRetrieval } from "../../observe/playground-api.ts"
 import type { ResultHit } from "../../observe/types.ts"
 import { keptRead, keptWrite } from "../../kept.ts"
-import { useErrorText } from "../../ui.tsx"
+import { repoDocUrl, useErrorText } from "../../ui.tsx"
 import { isComposing } from "../../x/composing.ts"
 import { onLinkClick, recordHref, spaceHref, useAddress } from "../../x/open.ts"
 import { shownPath } from "../../x/paths.ts"
@@ -87,7 +88,7 @@ export function Ask({ api, spaceId, spaceName, waiting, pending = false, step = 
   /** An answer with a source (or passages) came back: the setup step is done. */
   readonly onAsked?: () => void
 }) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const s = useStrings(HOME_STRINGS)
   const errorText = useErrorText()
   const { params, set } = useAddress()
@@ -189,7 +190,9 @@ export function Ask({ api, spaceId, spaceName, waiting, pending = false, step = 
             {result.kind === "abstained" && <p className="x-home-answer-note">{s("home.ask.abstain")}</p>}
             {result.kind === "passages" && (
               <>
-                <p className="x-home-answer-note">{s(result.hits.length === 0 ? "home.ask.noHits" : "home.ask.passages")}</p>
+                <p className="x-home-answer-note">
+                  {result.hits.length === 0 ? s("home.ask.noHits") : <>{s("home.ask.passages")}{edition.name === "local" && <> <a className="x-link" href={repoDocUrl(`${language === "zh" ? "zh-CN/" : ""}self-hosting-overview.md#models`)} target="_blank" rel="noreferrer">{s("home.ask.connectModel")}</a></>}</>}
+                </p>
                 {result.hits.length > 0 && (
                   <ul className="x-home-passages">
                     {result.hits.map((hit) => (

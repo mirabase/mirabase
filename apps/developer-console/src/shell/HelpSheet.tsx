@@ -1,11 +1,12 @@
 /**
- * Help: the docs page of the page in view, the API reference, Support, the key map with its switch, and the version
- * where the edition names one. `HelpSheet` is the sidebar's entry with its popover (key `?`); `HelpContent` is the
+ * Help: the docs page of the page in view, the API reference, Support, Feedback, the key map with its switch, and
+ * the version where the edition names one. `HelpSheet` is the sidebar's entry with its popover (key `?`); `HelpContent` is the
  * same content for the phone menu.
  */
 import { edition } from "#edition"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 
+import { feedbackUrl } from "../feedback.ts"
 import { useI18n, useStrings, type MessageKey } from "../i18n.ts"
 import { placePath, routeEntry, type ROUTES, type RoutePath } from "../routes.ts"
 import { docsUrl } from "../ui.tsx"
@@ -82,12 +83,14 @@ export function HelpContent({ route, routes }: { readonly route: RoutePath | und
   const entry = route === undefined ? undefined : routeEntry(route)
   // Read while Help is drawn: opening it draws it again, with the keys of the page in view.
   const rows = keyRows(s, t, routes, apple, keyHeard)
+  const versions = edition.useVersions?.()
   const title = useId()
   return (
     <>
       <OutRow href={docsUrl(language, entry?.docs ?? "")}>{entry?.docs === undefined || route === undefined ? s("help.docs") : s("help.docsOf", { page: pageLabel(route, t) })}</OutRow>
       <OutRow href={docsUrl(language, "/api")}>{s("help.api")}</OutRow>
       <OutRow href={docsUrl(language, "/contact")}>{s("help.support")}</OutRow>
+      <OutRow href={feedbackUrl(edition.name, versions, route)}>{s("help.feedback")}</OutRow>
       <section className="x-help-keys" aria-labelledby={title}>
         <div className="x-pop-head">
           <h3 className="x-pop-label" id={title}>{s("help.keys")}</h3>
@@ -105,7 +108,7 @@ export function HelpContent({ route, routes }: { readonly route: RoutePath | und
           ))}
         </dl>
       </section>
-      {edition.VersionNote !== undefined && <div className="x-help-version"><edition.VersionNote /></div>}
+      {edition.VersionNote !== undefined && <div className="x-help-version"><edition.VersionNote {...(versions === undefined ? {} : { versions })} /></div>}
     </>
   )
 }

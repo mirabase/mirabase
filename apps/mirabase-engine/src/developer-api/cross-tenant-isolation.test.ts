@@ -160,6 +160,7 @@ const PARAM_SOURCES: Readonly<Record<string, (world: TenantWorld) => string>> = 
   entry_id: (world) => world.params.get("entry_id") as string,
   version_id: (world) => world.params.get("version_id") as string,
   memory_id: (world) => world.params.get("memory_id") ?? "fct_missing",
+  other_id: (world) => world.params.get("memory_id") ?? "fct_missing",
   principal_id: (world) => world.principal,
   key_id: (world) => world.key.id,
   tenant_id: (world) => world.tenant,

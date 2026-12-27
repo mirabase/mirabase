@@ -248,13 +248,18 @@ The agent creates a dedicated key for your MCP client, with exactly the access y
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-The installer downloads the latest release into `./mirabase`, pulls the published engine image and starts the starter: the engine, the database and a small embedding model. It does not use `sudo`. At the end it asks which model answers questions and extracts memories (a provider key in your shell, Ollama, the stand-in for a demo, or none for now); you can connect one later. Files, versions, search by meaning and context packs work from the start. To read the script first, open [`scripts/install.sh`](scripts/install.sh).
+The installer downloads the latest release into `./mirabase`, pulls the published engine image and starts the starter: the engine, the database and a small embedding model. It does not use `sudo`. If it finds a provider key in your shell or a local model, it asks whether to use it for answers and memories; you can connect one later. Files, versions, search by meaning and context packs work from the start. To read the script first, open [`scripts/install.sh`](scripts/install.sh).
 
-It ends by printing the lines to run next. They load the API URL and key into your shell, then run the demo (a write, an edit, the diff and a search):
+Now ask a question about one of your files. The file is saved and indexed in the default Space, and you get the closest passages with their file and version. With a model connected, you get a cited answer. (`try` is in releases after 0.12.0.)
 
 ```bash
 cd mirabase
-eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+./scripts/self-host.sh try FILE "QUESTION"
+```
+
+To see an edit and its history, run the demo:
+
+```bash
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
@@ -274,6 +279,7 @@ Then connect an agent and open the console, from the `mirabase` directory:
 ```bash
 ./scripts/self-host.sh agent --starter     # the agent's own key for one Space, and the MCP lines for your client
 ./scripts/self-host.sh console --starter   # the console in your browser (needs the CLI, below)
+eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # API address and root key in your shell (for SDKs and CLI)
 ```
 
 `agent` keeps the key in `~/.config/mirabase/agent.env`, readable only by you, and never prints it. `--read-only` issues a key that only reads, `--space ext:<repository>` gives the agent a Space of its own, and `--name` connects another agent. The console lists each agent with its Space and its key.
@@ -982,6 +988,7 @@ A maintainer squash-merges every approved pull request into `main`, the commit k
 
 ## Community
 
+- Tried it? [Tell us how it went](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml). It takes a minute, in English or Chinese.
 - Questions, ideas and show-and-tell: [Discussions](https://github.com/mirabase/mirabase/discussions)
 - Bugs and feature requests: [Issues](https://github.com/mirabase/mirabase/issues)
 - Security reports: [SECURITY.md](SECURITY.md), never a public issue; what stored content can do to an agent: [docs/security-model.md](docs/security-model.md)

@@ -4,6 +4,7 @@ import { processOneCloudImportItem } from "../imports/cloud-worker.js"
 import { runAcrossAllTenants } from "@mirabase/database"
 import { log } from "../observability/logger.js"
 import { jobLeaseReclaimed } from "../observability/metric-defs.js"
+import { retentionStepsSettled } from "../lifecycle/retention-run.js"
 import { rekeyMovedEntries, type LexemeRekeyRound } from "../recall/lexeme-rekey.js"
 import { lexicalIndexHealth } from "../db/db-lexical-guard.js"
 import { JOB_NOTIFY_URL_ENV, resolveLexemeMaintenancePgConfig, type PgConnectionConfig } from "../db/db-config.js"
@@ -14,6 +15,8 @@ import {
   lexicalIndexDistrusted, lexicalRekeyQueueEntries, lexicalRemovalOldestMarkAgeSeconds, lexicalVacuumLastDurationSeconds,
 } from "../observability/metric-defs.js"
 import { processPendingBlobCleanupForWorker } from "../entries/content-storage.js"
+import { SETTINGS } from "../settings/definitions.js"
+import { readSetting } from "../settings/read.js"
 import { processPendingTenantDeletionCleanupForWorker } from "../tenancy/tenant-lifecycle.js"
 import { type JobClass, LEASE_DURATION_SECONDS, createWorkerId, reclaimExpiredJobs, releaseLeasedJob } from "./fencing.js"
 import { inFlightFor } from "./in-flight.js"
@@ -42,8 +45,6 @@ export type Worker = {
   drain(options: { readonly deadlineMs: number; readonly settleMs?: number; readonly signal?: AbortSignal }): Promise<DrainResult>
 }
 
-const MAX_DRAIN_SECONDS = 600
-
 /**
  * `MIRABASE_WORKER_DRAIN_SECONDS`: how long running jobs may continue after SIGTERM (0–600 seconds, default 25). Jobs
  * still running then are handed back to the queue without spending an attempt. Keep it shorter than the orchestrator's
@@ -51,13 +52,7 @@ const MAX_DRAIN_SECONDS = 600
  * for a 30-second one.
  */
 export function resolveWorkerDrainMs(env: Record<string, string | undefined>): number {
-  const raw = env["MIRABASE_WORKER_DRAIN_SECONDS"]?.trim()
-  if (raw === undefined || raw === "") return 25_000
-  const seconds = Number(raw)
-  if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_DRAIN_SECONDS) {
-    throw new Error(`MIRABASE_WORKER_DRAIN_SECONDS=${raw} is invalid; expected an integer from 0 to ${MAX_DRAIN_SECONDS}`)
-  }
-  return seconds * 1000
+  return readSetting(env, "MIRABASE_WORKER_DRAIN_SECONDS") * 1000
 }
 
 function delay(ms: number): Promise<void> {
@@ -67,8 +62,7 @@ function delay(ms: number): Promise<void> {
   })
 }
 
-export const DEFAULT_WORKER_COUNT = 4
-const MAX_WORKER_COUNT = 16
+export const DEFAULT_WORKER_COUNT = SETTINGS.MIRABASE_WORKERS.default
 
 // A job whose lease expired (its holder crashed) cannot be claimed; only reclaim puts it back in the queue. The period
 // is half the lease duration, so it is found within one period of expiry.
@@ -97,21 +91,18 @@ const LEXEME_VACUUM_GAP_FACTOR = 10
 /** Interval between error logs while the distrust flag of the side table is set. */
 const LEXICAL_DISTRUST_LOG_INTERVAL_MS = 60_000
 const LEXEME_REKEY_BATCH = 50
+/**
+ * How long `stop` waits for retention steps that an earlier run left behind. One that stops with the worker needs no more
+ * than its current batch; one that hangs must not use up the shutdown budget (3 s, `server-runtime.ts`).
+ */
+const RETENTION_LEFT_BEHIND_WAIT_MS = 1_000
 
 /**
  * Parses `MIRABASE_WORKERS`. An invalid value fails at startup and names the problem: running on the default despite a
  * wrong setting is harder to diagnose than not starting.
  */
 export function resolveWorkerCount(env: Record<string, string | undefined>): number {
-  const raw = env["MIRABASE_WORKERS"]?.trim()
-  if (raw === undefined || raw === "") return DEFAULT_WORKER_COUNT
-  const count = Number(raw)
-  if (!Number.isInteger(count) || count < 1 || count > MAX_WORKER_COUNT) {
-    throw new Error(
-      `MIRABASE_WORKERS=${raw} is invalid; expected an integer from 1 to ${MAX_WORKER_COUNT} (default ${DEFAULT_WORKER_COUNT})`,
-    )
-  }
-  return count
+  return readSetting(env, "MIRABASE_WORKERS")
 }
 
 /**
@@ -121,18 +112,11 @@ export function resolveWorkerCount(env: Record<string, string | undefined>): num
  * under contention. An invalid value fails at startup.
  */
 export function resolveTenantRunningCap(env: Record<string, string | undefined>, workerCount: number): number {
-  const raw = env["MIRABASE_TENANT_MAX_RUNNING"]?.trim()
-  if (raw === undefined || raw === "") return Math.max(1, Math.ceil((workerCount * 3) / 4))
-  const cap = Number(raw)
-  if (!Number.isInteger(cap) || cap < 1 || cap > 1024) {
-    throw new Error(`MIRABASE_TENANT_MAX_RUNNING=${raw} is invalid; expected an integer from 1 to 1024 (default is three quarters of this process's worker loops)`)
-  }
-  return cap
+  return readSetting(env, "MIRABASE_TENANT_MAX_RUNNING") ?? Math.max(1, Math.ceil((workerCount * 3) / 4))
 }
 
-export const DEFAULT_MEDIA_WORKER_COUNT = 2
-export const DEFAULT_ENRICH_WORKER_COUNT = 2
-const MAX_LANE_WORKER_COUNT = 32
+export const DEFAULT_MEDIA_WORKER_COUNT = SETTINGS.MIRABASE_MEDIA_WORKERS.default
+export const DEFAULT_ENRICH_WORKER_COUNT = SETTINGS.MIRABASE_ENRICH_WORKERS.default
 
 /**
  * Returns the lane counts of the two slow classes (`fair_class` 2 and 1, migration 0126): `MIRABASE_MEDIA_WORKERS`
@@ -144,19 +128,9 @@ const MAX_LANE_WORKER_COUNT = 32
  */
 export function resolveLaneWorkerCounts(env: Record<string, string | undefined>): { readonly media: number; readonly enrich: number } {
   return {
-    media: laneCount(env, "MIRABASE_MEDIA_WORKERS", DEFAULT_MEDIA_WORKER_COUNT),
-    enrich: laneCount(env, "MIRABASE_ENRICH_WORKERS", DEFAULT_ENRICH_WORKER_COUNT),
+    media: readSetting(env, "MIRABASE_MEDIA_WORKERS"),
+    enrich: readSetting(env, "MIRABASE_ENRICH_WORKERS"),
   }
-}
-
-function laneCount(env: Record<string, string | undefined>, name: string, fallback: number): number {
-  const raw = env[name]?.trim()
-  if (raw === undefined || raw === "") return fallback
-  const count = Number(raw)
-  if (!Number.isInteger(count) || count < 1 || count > MAX_LANE_WORKER_COUNT) {
-    throw new Error(`${name}=${raw} is invalid; expected an integer from 1 to ${MAX_LANE_WORKER_COUNT} (default ${fallback})`)
-  }
-  return count
 }
 
 export type WorkerPoolOptions = {
@@ -696,40 +670,32 @@ export function startWorkerPool(engine: Engine, options: WorkerPoolOptions = {})
     : setInterval(runPendingAgeRefresh, projectionPendingAgeIntervalMs)
   pendingAgeTimer?.unref?.()
 
-  // Cloud maintenance is one per pool, like job reclaim; it must never run once per work loop. `inFlight` prevents
-  // overlap in the process, and SKIP LOCKED in each of the two jobs covers replicas. On stop the AbortSignal goes to
-  // the round in flight.
-  let cloudMaintenanceController: AbortController | undefined
-  let cloudMaintenanceInFlight: Promise<void> | undefined
+  // Cloud maintenance is one per pool, like job reclaim; it must never run once per work loop. Its two tasks share a
+  // timer and nothing else: each has its own in-flight guard against overlap in the process (SKIP LOCKED covers
+  // replicas), so an object store that fails or hangs in the upload cleanup does not keep expired idempotency response
+  // bodies from being deleted. On stop the AbortSignal goes to the rounds in flight.
+  const cloudMaintenanceController = new AbortController()
+  const maintenanceTask = (event: string, task: ((signal: AbortSignal) => Promise<void>) | undefined) => {
+    let inFlight: Promise<void> | undefined
+    return {
+      run(): void {
+        if (!running || task === undefined || inFlight !== undefined) return
+        inFlight = (async () => task(cloudMaintenanceController.signal))()
+          .catch((error: unknown) => {
+            log.error(event, undefined, error)
+          })
+          .finally(() => {
+            inFlight = undefined
+          })
+      },
+      settled: (): Promise<void> => inFlight ?? Promise.resolve(),
+    }
+  }
+  const orphanUploadTask = maintenanceTask("worker.orphan_upload_cleanup_error", orphanUploadCleanup)
+  const idempotencyTask = maintenanceTask("worker.idempotency_sweep_error", idempotencySweep)
   const runCloudMaintenance = (): void => {
-    if (!running || cloudMaintenanceInFlight !== undefined) return
-    const controller = new AbortController()
-    cloudMaintenanceController = controller
-    let current: Promise<void>
-    current = (async () => {
-      if (orphanUploadCleanup !== undefined) {
-        try {
-          await orphanUploadCleanup(controller.signal)
-        } catch (error) {
-          log.error("worker.orphan_upload_cleanup_error", undefined, error)
-        }
-      }
-      // A database/provider failure in upload cleanup must not indefinitely retain
-      // expired idempotency response bodies. Stop is the only reason to skip the
-      // second task, and its signal remains observable to an already-started task.
-      if (idempotencySweep !== undefined && !controller.signal.aborted) {
-        try {
-          await idempotencySweep(controller.signal)
-        } catch (error) {
-          log.error("worker.idempotency_sweep_error", undefined, error)
-        }
-      }
-    })()
-      .finally(() => {
-        if (cloudMaintenanceInFlight === current) cloudMaintenanceInFlight = undefined
-        if (cloudMaintenanceController === controller) cloudMaintenanceController = undefined
-      })
-    cloudMaintenanceInFlight = current
+    orphanUploadTask.run()
+    idempotencyTask.run()
   }
   if ((orphanUploadCleanup !== undefined || idempotencySweep !== undefined)
     && orphanUploadCleanupIntervalMs !== undefined) {
@@ -770,20 +736,19 @@ export function startWorkerPool(engine: Engine, options: WorkerPoolOptions = {})
     : setInterval(runProjectionReconcile, projectionReconcileIntervalMs)
   projectionReconcileTimer?.unref?.()
 
-  let providerCallRetentionController: AbortController | undefined
+  // One signal for the life of the pool, not one per run: a run may leave a step behind that is still at work when the
+  // worker stops.
+  const providerCallRetentionController = new AbortController()
   let providerCallRetentionInFlight: Promise<void> | undefined
   const runProviderCallRetention = (): void => {
     if (!running || providerCallRetention === undefined || providerCallRetentionInFlight !== undefined) return
-    const controller = new AbortController()
-    providerCallRetentionController = controller
     let current: Promise<void>
-    current = providerCallRetention(controller.signal)
+    current = providerCallRetention(providerCallRetentionController.signal)
       .catch((error: unknown) => {
         log.error("worker.provider_call_retention_error", undefined, error)
       })
       .finally(() => {
         if (providerCallRetentionInFlight === current) providerCallRetentionInFlight = undefined
-        if (providerCallRetentionController === controller) providerCallRetentionController = undefined
       })
     providerCallRetentionInFlight = current
   }
@@ -1013,9 +978,9 @@ export function startWorkerPool(engine: Engine, options: WorkerPoolOptions = {})
         knowledgeController?.abort(new Error("worker pool stopped"))
         if (memoryLifecycleTimer !== undefined) clearInterval(memoryLifecycleTimer)
         memoryLifecycleController?.abort(new Error("worker pool stopped"))
-        cloudMaintenanceController?.abort(new Error("worker pool stopped"))
+        cloudMaintenanceController.abort(new Error("worker pool stopped"))
         projectionReconcileController?.abort(new Error("worker pool stopped"))
-        providerCallRetentionController?.abort(new Error("worker pool stopped"))
+        providerCallRetentionController.abort(new Error("worker pool stopped"))
         // Do not wait out the backoff: a sleeping loop may sleep up to `maxPollMs`, and shutdown must reach
         // `db.close()` quickly. Without the close the WAL can be corrupted and the database fail to open.
         wakeIdleWorkers()
@@ -1028,9 +993,11 @@ export function startWorkerPool(engine: Engine, options: WorkerPoolOptions = {})
           rekeyInFlight ?? Promise.resolve(),
           removalsInFlight ?? Promise.resolve(),
           pendingAgeInFlight ?? Promise.resolve(),
-          cloudMaintenanceInFlight ?? Promise.resolve(),
+          orphanUploadTask.settled(),
+          idempotencyTask.settled(),
           projectionReconcileInFlight ?? Promise.resolve(),
           providerCallRetentionInFlight ?? Promise.resolve(),
+          Promise.race([retentionStepsSettled(engine.db), delay(RETENTION_LEFT_BEHIND_WAIT_MS)]),
           treeJobsInFlight ?? Promise.resolve(),
           webhooksInFlight ?? Promise.resolve(),
           dreamsInFlight ?? Promise.resolve(),

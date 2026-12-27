@@ -1,5 +1,6 @@
 import type { Queryable, Transaction } from "@mirabase/database"
 import { readSpaceProcessing } from "../processing-progress.js"
+import { recentSpaceRead } from "../space-read-cache.js"
 import type { Hono } from "hono"
 import { z } from "zod"
 
@@ -413,7 +414,8 @@ function registerSpaceReads(app: Hono<CloudHonoEnv>, engine: Engine, authService
     requireCapability(auth, "knowledge:read")
     assertOnlyQuery(context.req.queries(), [])
     const row = await requireVisibleSpace(engine, auth, developerSpaceId(context))
-    return context.json(await readSpaceProcessing(engine.db, auth, row.id, engine.env, engine.embedder.model))
+    return context.json(await recentSpaceRead(engine, auth, row.id, "processing", () =>
+      readSpaceProcessing(engine.db, auth, row.id, engine.env, engine.embedder.model)))
   })
 
   app.get("/v2/spaces/:space_id/members", async (context) => {

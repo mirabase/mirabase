@@ -86,6 +86,8 @@ test("a non-openai primary endpoint does not get the switch and the engine still
   // An invalid value must not pass even when no endpoint takes the switch.
   expect(() => sideStageLlmEnv({ ...claude, MIRABASE_SIDE_LLM_ENABLE_THINKING: "maybe" })).toThrow(/MIRABASE_SIDE_LLM_ENABLE_THINKING=maybe/u)
   expect(() => sideStageLlmEnv({ ...BASE, MIRABASE_SIDE_LLM_ENABLE_THINKING: "Maybe" })).toThrow(/MIRABASE_SIDE_LLM_ENABLE_THINKING=maybe/u)
+  // The message names the variable that was set, not the `LLM_MAX_TOKENS` it is copied to.
+  expect(() => sideStageLlmEnv({ ...BASE, MIRABASE_SIDE_LLM_MAX_TOKENS: "100" })).toThrow(/^MIRABASE_SIDE_LLM_MAX_TOKENS=100 is invalid/u)
   // `ENABLE_THINKING` set directly on an endpoint is still accepted only by the openai protocol.
   expect(() => endpointsFromEnv({ ...claude, LLM_ENABLE_THINKING: "off" })).toThrow(/ENABLE_THINKING is only supported with the openai protocol/u)
 })

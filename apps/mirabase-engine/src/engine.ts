@@ -18,6 +18,7 @@ import {
 import { createDreamJudgeFromEnv } from "./adapters/dream-judge.js"
 import { createTopicNamerFromEnv, NOOP_TOPIC_NAMER, type TopicNamer } from "./adapters/topic-namer.js"
 import { KNOWLEDGE_TOPICS_ENV_KEYS, knowledgeTopicsEnabled } from "./developer-api/knowledge-topics-config.js"
+import { MEMORY_CONFLICTS_ENV } from "./developer-api/memory-conflicts-config.js"
 import { createContextPlannerFromEnv } from "./adapters/context-planner.js"
 import { NOOP_CONTEXT_PLANNER, type ContextPlanner } from "./recall/context-router/planner.js"
 import { CONTEXT_ENTRY_SHARE_LIFT_ENV, contextEntryShareLiftEnabled } from "./recall/context-router/entry-share-lift.js"
@@ -437,6 +438,8 @@ const CONFIG_KEYS = [
   // Read-only memory views (`developer-api/memory-graph-config.ts`): relations between memories, and the profile.
   "MIRABASE_MEMORY_LINKING",
   "MIRABASE_MEMORY_PROFILE",
+  // Comparing a saved memory with the ones already there (`developer-api/memory-conflicts-config.ts`); off by default.
+  MEMORY_CONFLICTS_ENV,
   // Knowledge layer, phase 1 (`developer-api/knowledge-map-config.ts`): map, items, evidence, aggregate, INDEX.md.
   "MIRABASE_KNOWLEDGE_MAP",
   // The ontology layer, P0b (`developer-api/knowledge-ontology-config.ts`): off, shadow or on.

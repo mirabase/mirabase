@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto"
+
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { createAppShell, type AppLine } from "../app-shell.js"
-import { unstorableInput } from "../db/unstorable-input.js"
+import { unstorableInput } from "../contracts/storable-input.js"
 import { createMemoryObjectStore } from "../object-store/index.js"
 import { log } from "../observability/logger.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
@@ -95,24 +97,41 @@ test("a files/batch request with such a date is refused like one with a malforme
   }
 })
 
-test("NUL in a path or query value is a 422 without database detail, and is logged", async () => {
+test("NUL or an unpaired surrogate in a path or query value is a 422 that names it, before the database", async () => {
   const warn = vi.spyOn(log, "warn")
-  const paths = [
-    ...["entries", "memories", "spaces", "jobs", "request-logs", "webhooks"].map((kind) => `/v2/${kind}/a%00`),
-    "/v2/spaces/ext:a%00", "/v2/entries?q=a%00", "/v2/entries?cursor=a%00", `/v2/entries?metadata=${encodeURIComponent('{"a":"b\\u0000"}')}`,
-  ]
-  for (const path of paths) {
-    warn.mockClear()
+  const cases = [
+    ["/v2/entries/a%00", "entry_id"], ["/v2/memories/a%00", "memory_id"], ["/v2/spaces/ext:a%00", "space_id"], ["/v2/webhooks/a%ED%A0%80", "webhook_id"],
+    ["/v2/entries?q=a%00", "q"], ["/v2/entries?limit=5&cursor=a%00", "cursor"], ["/v2/entries?q=a%ed%bf%bf", "q"],
+  ] as const
+  for (const [path, field] of cases) {
     const error = await failure(await send("GET", path))
-    expect(error, path).toMatchObject({ code: "validation_error", status: 422, retryable: false, remediation: { action: "fix_request" } })
-    expect(error.message, path).toBe("a value in the request contains a character that cannot be stored, such as NUL")
-    expect(warn, path).toHaveBeenCalledWith("http.unstorable_value", expect.objectContaining({ route: expect.stringContaining("GET /v2/") as unknown }), expect.any(Error))
+    expect(error, path).toMatchObject({ code: "validation_error", status: 422, field, retryable: false, remediation: { action: "fix_request" } })
+    expect(error.message, path).toContain("a value in the request contains a character that cannot be stored, such as NUL")
   }
+  const metadata = await failure(await send("GET", `/v2/entries?metadata=${encodeURIComponent('{"a":"b\\u0000"}')}`))
+  expect(metadata).toMatchObject({ code: "validation_error", status: 422, message: expect.stringContaining("cannot be stored, such as NUL") as unknown })
+  expect(warn).not.toHaveBeenCalled()
+  // Text that only looks like it is not refused, and without an identity the answer is still 401.
+  expect((await send("GET", `/v2/entries?q=${encodeURIComponent("100%00 \u{1f600}\ud7ff")}`)).status).toBe(200)
+  expect((await fixture.app.request("/v2/entries?q=a%00")).status).toBe(401)
 })
 
-test("an offset only PostgreSQL refuses is a 422 too", async () => {
-  const error = await failure(await send("GET", `/v2/request-logs?since=${encodeURIComponent("2026-01-01T00:00:00+20:00")}`))
-  expect(error).toMatchObject({ code: "validation_error", status: 422, retryable: false, message: "a date or time in the request is outside the supported range" })
+test("a URL too long for its index is a 422 that names the field, and is logged", async () => {
+  const warn = vi.spyOn(log, "warn")
+  let tail = ""
+  for (let index = 0; tail.length < 3_000; index += 1) tail += createHash("sha256").update(String(index)).digest("hex")
+  const error = await failure(await send("POST", `${SPACE}/ingest`, { kind: "url", url: `https://example.com/${tail}` }))
+  expect(error).toMatchObject({ code: "validation_error", status: 422, field: "url", retryable: false, message: "url: a value in the request is too long to be stored" })
+  expect(warn).toHaveBeenCalledWith("http.unstorable_value", expect.objectContaining({ route: "POST /v2/spaces/:space_id/ingest" }), expect.any(Error))
+  // The same length compresses well and has always been accepted.
+  expect((await send("POST", `${SPACE}/ingest`, { kind: "url", url: `https://example.com/${"a".repeat(3_000)}` })).status).toBe(202)
+})
+
+test("a time that only PostgreSQL refuses is a 422 that names it", async () => {
+  for (const at of ["2026-01-01T00:00:00+20:00", "2026-02-30T00:00:00Z"]) {
+    const error = await failure(await send("GET", `/v2/request-logs?since=${encodeURIComponent(at)}`))
+    expect(error, at).toMatchObject({ code: "validation_error", status: 422, field: "since", retryable: false, message: "since: a date or time in the request is outside the supported range" })
+  }
 })
 
 test("MCP answers the same: an argument error, not a retryable internal one", async () => {
@@ -161,5 +180,12 @@ test("the same database error about stored data is not blamed on the request", a
 
   const parameter = await refusal("SELECT $1::timestamptz", ["0000-01-01T00:00:00Z"])
   expect(parameter).toMatchObject({ code: "22008" })
-  expect(unstorableInput(parameter)).toMatchObject({ code: "validation_error", status: 422 })
+  for (const [sql, value] of [
+    ["SELECT $1::timestamptz", "0000-01-01T00:00:00Z"], ["SELECT $1::text", "\0"], ["SELECT $1::jsonb", '"\\u0000"'], ["SELECT $1::jsonb", '"\\ud800"'],
+    ["SELECT $1::int", "9999999999"],
+  ] as const) {
+    expect(unstorableInput(await refusal(sql, [value])), sql + value).toMatchObject({ code: "validation_error", status: 422 })
+  }
+  // A document or a number the engine built wrongly is not the caller's mistake.
+  for (const sql of ["SELECT $1::jsonb", "SELECT $1::int"]) expect(unstorableInput(await refusal(sql, ["{"])), sql).toBeUndefined()
 })

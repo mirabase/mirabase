@@ -1,5 +1,6 @@
 import type { Queryable } from "@mirabase/database"
 
+import { isStorableText } from "../contracts/storable-input.js"
 import { EngineError } from "../engine-error.js"
 import type { ParsedPath } from "./normalize.js"
 import { isPublishedPath, nodeIsPublishedSql } from "./published-files.js"
@@ -59,8 +60,7 @@ export function readTreeCursor(cursor: string | undefined, recursive: boolean): 
   const prefix = recursive ? "r." : "c."
   const raw = cursor.startsWith(prefix) ? cursor.slice(prefix.length) : ""
   const value = recursive ? raw : Buffer.from(raw, "base64url").toString("utf8")
-  // NUL cannot be stored in PostgreSQL text and would otherwise cause a 500.
-  if (value === "" || value.includes("\0")) {
+  if (value === "" || !isStorableText(value)) {
     throw new EngineError("validation_error", 422, "cursor does not belong to this listing", "cursor")
   }
   return value

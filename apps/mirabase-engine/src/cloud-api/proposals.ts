@@ -5,6 +5,7 @@ import { z } from "zod"
 import { authWriteIdentity } from "../authority/write-authority.js"
 import type { DeveloperApiLimits } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
+import { TimeCursorSchema } from "../contracts/storable-input.js"
 import { EngineError } from "../engine-error.js"
 import { agentMemoryRef } from "../entries/agent-memory-policy.js"
 import { createChangeProposal } from "../entries/change-proposals.js"
@@ -273,13 +274,11 @@ export type ProposalListQuery = {
   readonly cursor?: string
 }
 
-const ProposalCursorSchema = z.tuple([z.string().regex(/^\d{4}-\d{2}-\d{2} /u), z.string().min(1).max(256)])
-
 /**
  * The cursor is `[created_at text, id]` of the last row of the previous page, base64url. The time is PostgreSQL text
  * (microseconds) and never passes through a JS Date.
  */
-function decodeProposalCursor(cursor: string): z.infer<typeof ProposalCursorSchema> {
+function decodeProposalCursor(cursor: string): z.infer<typeof TimeCursorSchema> {
   let raw: unknown
   try {
     raw = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"))
@@ -287,7 +286,7 @@ function decodeProposalCursor(cursor: string): z.infer<typeof ProposalCursorSche
     if (!(error instanceof SyntaxError)) throw error
     raw = undefined
   }
-  const decoded = ProposalCursorSchema.safeParse(raw)
+  const decoded = TimeCursorSchema.safeParse(raw)
   if (!decoded.success) throw new EngineError("validation_error", 422, "Invalid proposal cursor", "cursor")
   return decoded.data
 }

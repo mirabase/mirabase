@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/api"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/termsafe"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/workspace"
 )
 
@@ -50,12 +51,7 @@ func table(out io.Writer, rows [][]string) error {
 
 // cell keeps a server's text on one line and out of the terminal's control sequences.
 func cell(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == '\u2028' || r == '\u2029' || (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069') {
-			return ' '
-		}
-		return r
-	}, s)
+	s = termsafe.Line(s)
 	if s == "" {
 		return "-"
 	}

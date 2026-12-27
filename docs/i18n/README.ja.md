@@ -228,13 +228,18 @@ tokens_used を表示してください。クライアントにルートキー�
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-インストーラーは最新リリースを `./mirabase` にダウンロードし、公開済みのエンジンイメージを取得してスターター（エンジン、データベース、小型の埋め込みモデル）を起動します。`sudo` は使いません。最後に、質問に回答しメモリを抽出するモデルを尋ねます（シェルにあるプロバイダーのキー、Ollama、デモ用の代替モデル、または今は選ばない）。モデルは後から接続できます。ファイル、バージョン、意味による検索、コンテキストパックは最初から使えます。先にスクリプトを読む場合は [`scripts/install.sh`](../../scripts/install.sh) を開いてください。
+インストーラーは最新リリースを `./mirabase` にダウンロードし、公開済みのエンジンイメージを取得してスターター（エンジン、データベース、小型の埋め込みモデル）を起動します。`sudo` は使いません。シェルにプロバイダーのキーがあるか、ローカルモデルが見つかると、回答とメモリに使うかどうかを尋ねます。モデルは後から接続できます。ファイル、バージョン、意味による検索、コンテキストパックは最初から使えます。先にスクリプトを読む場合は [`scripts/install.sh`](../../scripts/install.sh) を開いてください。
 
-最後に、次に実行するコマンドを表示します。これらのコマンドは API URL とキーをシェルに読み込み、続いてデモ（書き込み、編集、差分、検索）を実行します。
+次に、手元のファイルについて質問します。ファイルは default Space に保存されてインデックスされ、最も近い箇所がファイルとバージョンとともに返されます。モデルを接続すると、引用付きの回答が得られます。（`try` は 0.12.0 より後のリリースに含まれます。）
 
 ```bash
 cd mirabase
-eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+./scripts/self-host.sh try FILE "QUESTION"
+```
+
+編集とその履歴を確認するには、デモを実行します。
+
+```bash
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
@@ -254,6 +259,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 ```bash
 ./scripts/self-host.sh agent --starter     # エージェント専用の 1 つの Space 用キーと、クライアント用の MCP 設定行
 ./scripts/self-host.sh console --starter   # ブラウザでコンソールを開く（CLI が必要、下記参照）
+eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # API アドレスとルートキーを現在のシェルに読み込む（SDK と CLI 用）
 ```
 
 `agent` はキーを自分だけが読める `~/.config/mirabase/agent.env` に保存し、画面には表示しません。`--read-only` は読み取り専用のキーを発行し、`--space ext:<リポジトリ名>` はエージェント専用の Space を作り、`--name` で別のエージェントを接続します。コンソールには、各エージェントとその Space、キーが表示されます。
@@ -689,7 +695,7 @@ Mirabase はソースファイルを正として扱い、そこからバージ�
 
 - **すべてのクライアントで同じデータ。** Claude Code、Codex、Cursor、その他の MCP クライアントは `/mcp` で同じ Space に接続します。SDK と REST API も同じデータにアクセスします。
 - **上書き前に確認する。** ファイルを読み取って `etag` を取得し（MCP では `mira.files.read`）、書き込み時に `If-Match`（MCP では `if_match`）として送ります。その間に別のバージョンが書き込まれていた場合、書き込みは `412 precondition_failed` で失敗し、何も上書きされません。
-  Space のオーナーは `require_if_match_for_agents` を有効にできます。有効にすると、`If-Match` なしで既存ファイルを上書きしたエージェントには `428 precondition_required` が返り、読み直して再試行するよう案内されます。
+  新しい Space では、新規インストールまたは新規アカウントの Default Space を除き `require_if_match_for_agents` が有効になっており、Space のオーナーが切り替えられます。有効なとき、`If-Match` なしで既存ファイルを上書きしたエージェントには `428 precondition_required` が返り、読み直して再試行するよう案内されます。
 - **誰が何を変更したかを確認する。** 新しいバージョンには書き込んだ主体が記録されます。経由した接続（MCP 接続、委任、またはキー）と、その時点での接続のキーの名前（「Claude」や「Cursor」など）です。名前は常にキーの名前で、クライアントが自分について名乗る内容は使われません。人がセッションや委任で書き込んだ場合は、変更フィードとアクティビティに主体の表示名が示されます。承認された提案には、提案した接続の名前が残ります。Space を読める人はだれでも、バージョン一覧とファイル書き込みの受領情報（`written_by`）、そして `/mcp/lean` の `mira_history` と `mira_save` で名前を確認できます。キーとクライアントの詳細はテナント管理者にのみ表示されます。
   ファイル書き込み（`PUT` または `PATCH files`、あるいは `mira_save`）には、1 行の `message` と、もとにしたバージョン（強制する `If-Match`、または記録する `base_version_id`）を付けられます。もとにしたバージョンが最新でなかった書き込みには `stale_base` が付きます。これらの書き込みでは、1 MiB 以下のテキストファイルについて追加・削除した行数も記録されます（[詳細](../api.md#several-agents-in-one-space)）。
   変更フィードは変更を一覧表示し、アクティビティ（MCP では `mira.activity`）は最近の変更を接続ごとではなく主体ごとにまとめます。同じ人として接続したエージェントは、その人として表示されます。どちらも `actor_id`、`exclude_actor`、`session_id` で絞り込めて、主体の表示名を示します（変更フィードでは `actor_display_name`）。`session_id` を指定しない場合、アクティビティは 412 または 428 で拒否された書き込みも数えます。
@@ -907,6 +913,7 @@ Mirabase Cloud は、同じエンジンと API をホスト型サービスとし
 | TypeScript フレームワーク | Vercel AI SDK、LangChain.js、LangGraph.js、OpenAI Agents SDK、Mastra |
 | Python フレームワーク | LangChain、LangGraph、LlamaIndex、OpenAI Agents SDK、CrewAI、Google ADK |
 | サンプル | ファイルとのチャット、ブランチレビュー、ユーザーごとのメモリ、リサーチアシスタント、コーディングエージェント用メモリ（[examples](../../examples/README.md)） |
+| Space テンプレート | 1 つのコマンドで、コンテンツ入りの Space、専用のキーを持つエージェント、最初の回答が揃います: コーディングエージェント用のプロジェクトメモリ、Obsidian 保管庫から作るセカンドブレイン、レビュアー付きのエージェントチーム（[templates/spaces](../../templates/spaces/README.md)） |
 
 このチェックアウトから SDK と CLI をビルドする手順は [docs/sdks.md](../sdks.md) を、フレームワークアダプタについては [integrations/README.md](../../integrations/README.md) を参照してください。
 
@@ -961,6 +968,7 @@ Issue は事前の確認なしに誰でも作成できます: [バグを報告�
 
 ## コミュニティ
 
+- 試してみましたか？[どうだったか教えてください](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml)。1分で済みます。英語でも中国語でも構いません。
 - 質問、アイデア、事例共有: [Discussions](https://github.com/mirabase/mirabase/discussions)
 - バグ報告と機能リクエスト: [Issues](https://github.com/mirabase/mirabase/issues)
 - セキュリティ報告: [SECURITY.md](../../SECURITY.md)（公開 Issue には投稿しないでください）。保存されたコンテンツがエージェントに及ぼしうる影響: [docs/security-model.md](../security-model.md)

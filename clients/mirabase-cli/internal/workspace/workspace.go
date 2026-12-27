@@ -84,8 +84,9 @@ type Workspace struct {
 	folderHeld error
 
 	// Change feed.
-	feedMu        sync.Mutex
+	feedMu        feedLock
 	inflight      map[string]int
+	landed        uint64 // counts the writes that ended here
 	deferred      []api.Change
 	lastSync      atomic.Int64
 	lastRevalFail atomic.Int64
@@ -149,6 +150,7 @@ func Open(cfg Config) (*Workspace, error) {
 		stage:    filepath.Join(cfg.StateDir, "staging"),
 		localFS:  filepath.Join(cfg.StateDir, "local"),
 		kick:     make(chan struct{}, 1),
+		feedMu:   make(feedLock, 1),
 		inflight: map[string]int{},
 		dl:       map[string]*dlCall{},
 		nextIno:  1,
@@ -332,19 +334,43 @@ func (w *Workspace) mergeTreeLocked(nodes []api.TreeNode) {
 // RefreshTree rereads the whole tree. It is used when the change feed cursor has expired or a page cannot be
 // interpreted.
 func (w *Workspace) RefreshTree(ctx context.Context) error {
-	nodes, cursor, err := w.listTree(ctx)
-	if err != nil {
+	if err := w.relist(ctx); err != nil {
 		return err
 	}
-	w.mu.Lock()
-	w.mergeTreeLocked(nodes)
-	w.state.Cursor = cursor
-	w.saveStateLocked()
-	w.mu.Unlock()
 	if w.OnRefresh != nil {
 		w.OnRefresh()
 	}
 	return nil
+}
+
+func (w *Workspace) relist(ctx context.Context) error {
+	// The listing and the answers about single paths go into the tree in the order in which the server gave them. An
+	// older answer that a path is gone, applied after a listing that has it, would let sync upload over the new version.
+	if err := w.feedMu.lock(ctx); err != nil {
+		return err
+	}
+	defer w.feedMu.unlock()
+	for {
+		w.mu.Lock()
+		landed := w.landed
+		w.mu.Unlock()
+		nodes, cursor, err := w.listTree(ctx)
+		if err != nil {
+			return err
+		}
+		w.mu.Lock()
+		if w.landed != landed {
+			// The listing can be older than a write from here that ended meanwhile, and sync would undo that write in its
+			// directory. This happens once at most: after a batch the uploader waits for feedMu.
+			w.mu.Unlock()
+			continue
+		}
+		w.mergeTreeLocked(nodes)
+		w.state.Cursor = cursor
+		w.saveStateLocked()
+		w.mu.Unlock()
+		return nil
+	}
 }
 
 func (w *Workspace) saveStateLocked() {

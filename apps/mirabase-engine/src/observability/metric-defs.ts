@@ -278,6 +278,33 @@ export const storageUsageStableDrift = counter(
   "Stable differences between a storage counter and what its Space holds, by Space state and whether repair may correct them.",
   ["space_state", "repairable"],
 )
+
+// The steps of the hourly retention run (`lifecycle/change-event-retention.ts`).
+// Labels: step = 24 constants there, outcome = succeeded|failed|timed_out|stopped|skipped (5). Upper bound 120.
+// timed_out: stopped at its time limit, or left behind when it did not stop; the next run continues. The billing step goes
+// on past its limit and is counted when it ends. stopped: the worker stopped. skipped: still at work since an earlier run.
+// A batch that fails inside a step is only in the log.
+export const retentionStepRuns = counter(
+  "mirabase_retention_step_runs_total",
+  "Runs of a retention step by outcome.",
+  ["step", "outcome"],
+)
+
+// Labels: step as above. Rows deleted, or cleared where the row stays.
+export const retentionStepRows = counter(
+  "mirabase_retention_step_rows_total",
+  "Rows that a retention step deleted or cleared.",
+  ["step"],
+)
+
+// Labels: step as above. The buckets reach the longest time limit (30 minutes, billing).
+export const retentionStepDuration = histogram(
+  "mirabase_retention_step_duration_seconds",
+  "Duration of a retention step, up to the moment the run went on without it.",
+  ["step"],
+  [0.1, 1, 10, 60, 300, 900, 1800],
+)
+
 // Root-lock wait and hold histograms (`mirabase_lock_wait_seconds`, `mirabase_lock_hold_seconds`; labels lock,
 // operation, outcome, at most 48 series) are registered on first use in `lock-metrics.ts`, which also documents why the
 // tenant and Space dimension goes to the `lock.hold_top` log instead of a label.

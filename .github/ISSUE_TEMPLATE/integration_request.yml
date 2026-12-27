@@ -2,6 +2,11 @@ name: Connect a tool
 description: An agent, an app or a framework you want to use with Mirabase.
 labels: ["type/feature", "area/integrations", "triage"]
 body:
+  - type: markdown
+    attributes:
+      value: >-
+        This page is public: leave out keys and private data. For a security issue,
+        [report it privately](https://github.com/mirabase/mirabase/security/policy). Never post it here.
   - type: textarea
     id: tool
     attributes:

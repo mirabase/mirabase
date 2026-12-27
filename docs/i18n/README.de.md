@@ -229,13 +229,18 @@ Der Agent erstellt für deinen MCP-Client einen eigenen Schlüssel mit genau dem
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-Das Installationsskript lädt das neueste Release nach `./mirabase` herunter, holt das veröffentlichte Engine-Image und startet den Starter: Engine, Datenbank und ein kleines Embedding-Modell. Es verwendet kein `sudo`. Am Ende fragt es, welches Modell Fragen beantwortet und Erinnerungen extrahiert (ein Anbieterschlüssel in deiner Shell, Ollama, der Platzhalter für eine Demo oder vorerst keines); du kannst eines später anbinden. Dateien, Versionen, die Suche nach Bedeutung und Kontextpakete funktionieren von Anfang an. Wer das Skript vorher lesen möchte, findet es unter [`scripts/install.sh`](../../scripts/install.sh).
+Das Installationsskript lädt das neueste Release nach `./mirabase` herunter, holt das veröffentlichte Engine-Image und startet den Starter: Engine, Datenbank und ein kleines Embedding-Modell. Es verwendet kein `sudo`. Findet es einen Anbieterschlüssel in deiner Shell oder ein lokales Modell, fragt es, ob es dieses für Antworten und Erinnerungen nutzen soll; du kannst eines später anbinden. Dateien, Versionen, die Suche nach Bedeutung und Kontextpakete funktionieren von Anfang an. Wer das Skript vorher lesen möchte, findet es unter [`scripts/install.sh`](../../scripts/install.sh).
 
-Am Ende gibt es die Zeilen für die nächsten Schritte aus. Sie laden API-URL und Schlüssel in deine Shell und starten dann die Demo (ein Schreibvorgang, eine Bearbeitung, der Diff und eine Suche):
+Stelle nun eine Frage zu einer deiner Dateien. Die Datei wird im Space `default` gespeichert und indexiert, und du erhältst die passendsten Stellen mit Datei und Version. Mit einem angebundenen Modell erhältst du eine Antwort mit Quellenangaben. (`try` ist in Releases nach 0.12.0 enthalten.)
 
 ```bash
 cd mirabase
-eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+./scripts/self-host.sh try FILE "QUESTION"
+```
+
+Um eine Bearbeitung und ihren Verlauf zu sehen, starte die Demo:
+
+```bash
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
@@ -255,6 +260,7 @@ Verbinde dann einen Agenten und öffne die Konsole, im Verzeichnis `mirabase`:
 ```bash
 ./scripts/self-host.sh agent --starter     # der eigene Schlüssel des Agenten für einen Space und die MCP-Zeilen für deinen Client
 ./scripts/self-host.sh console --starter   # die Konsole im Browser (braucht die CLI, unten)
+eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # API-Adresse und Root-Schlüssel in der Shell (für SDKs und CLI)
 ```
 
 `agent` legt den Schlüssel in `~/.config/mirabase/agent.env` ab, nur für dich lesbar, und gibt ihn nie aus. `--read-only` stellt einen Schlüssel aus, der nur liest, `--space ext:<repository>` gibt dem Agenten einen eigenen Space, und `--name` verbindet einen weiteren Agenten. Die Konsole zeigt jeden Agenten mit seinem Space und seinem Schlüssel.
@@ -690,7 +696,7 @@ Informationen zum Lebenszyklus einer Erinnerung vom Schreiben bis zum Vergessen,
 
 - **Dieselben Daten für jeden Client.** Claude Code, Codex, Cursor und jeder andere MCP-Client verbinden sich unter `/mcp` mit demselben Space; die SDKs und die REST-API greifen auf dieselben Daten zu.
 - **Vor dem Überschreiben prüfen.** Lies eine Datei, um ihr `etag` zu erhalten (`mira.files.read` über MCP), und sende es beim Schreiben als `If-Match` (`if_match` in MCP). Wurde inzwischen eine andere Version geschrieben, schlägt der Schreibvorgang mit `412 precondition_failed` fehl, und nichts wird überschrieben.
-  Der Besitzer eines Space kann `require_if_match_for_agents` einschalten: Ein Agent, der eine vorhandene Datei ohne `If-Match` überschreibt, erhält dann `428 precondition_required` und wird aufgefordert, neu zu lesen und es erneut zu versuchen.
+  Bei neuen Spaces ist `require_if_match_for_agents` eingeschaltet, außer beim Default Space einer neuen Installation oder eines neuen Kontos, und der Besitzer eines Space kann es umschalten. Wenn es eingeschaltet ist, erhält ein Agent, der eine vorhandene Datei ohne `If-Match` überschreibt, `428 precondition_required` und wird aufgefordert, neu zu lesen und es erneut zu versuchen.
 - **Sehen, wer was geändert hat.** Eine neue Version hält fest, wer sie geschrieben hat: die Verbindung, über die sie kam (eine MCP-Verbindung, eine Delegation oder ein Schlüssel), und den Namen des Schlüssels dieser Verbindung zum Zeitpunkt des Schreibens, etwa „Claude“ oder „Cursor“. Der Name ist immer der Name eines Schlüssels, nie das, was ein Client über sich selbst angibt; schreibt ein Mensch in einer Sitzung oder über eine Delegation, zeigen Change Feed und Aktivität den Anzeigenamen des Principals. Ein angenommener Vorschlag behält den Namen der Verbindung, die ihn vorgeschlagen hat. Wer den Space lesen kann, sieht den Namen in der Versionsliste und in der Quittung eines Datei-Schreibvorgangs (`written_by`) sowie in `mira_history` und `mira_save` über `/mcp/lean`; Angaben zu Schlüssel und Client sehen nur Mandanten-Admins.
   Ein Datei-Schreibvorgang (`PUT` oder `PATCH files` oder `mira_save`) kann eine einzeilige `message` und die Version mitgeben, auf der er beruht (`If-Match` erzwingt sie, `base_version_id` hält sie fest); ein Schreibvorgang, dessen Basis nicht die neueste Version war, wird mit `stale_base` markiert. Diese Schreibvorgänge halten bei Textdateien bis 1 MiB außerdem die hinzugefügten und entfernten Zeilen fest ([Details](../api.md#several-agents-in-one-space)).
   Der Change Feed listet Änderungen auf, und die Aktivität (`mira.activity` über MCP) gruppiert neue Änderungen nach Principal, nicht nach Verbindung: Agenten, die als dieselbe Person verbunden sind, erscheinen als diese Person. Beide unterstützen die Filter `actor_id`, `exclude_actor` und `session_id` und zeigen den Anzeigenamen des Principals (`actor_display_name` im Change Feed). Ohne `session_id` zählt die Aktivität außerdem die mit 412 oder 428 abgelehnten Schreibvorgänge.
@@ -907,6 +913,7 @@ Mirabase Cloud betreibt dieselbe Engine und API als gehosteten Dienst unter [mir
 | TypeScript-Frameworks | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
 | Python-Frameworks | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |
 | Beispiele | Chat mit eigenen Dateien, Branch-Review, nutzerbezogene Erinnerungen, Recherche-Assistent, Erinnerungen für einen Coding-Agenten ([examples](../../examples/README.md)) |
+| Space-Vorlagen | Ein Befehl liefert einen befüllten Space, einen Agenten mit eigenem Schlüssel und eine erste Antwort: Projekt-Erinnerungen für Coding-Agenten, ein zweites Gehirn aus einem Obsidian-Vault, ein Agenten-Team mit Reviewer ([templates/spaces](../../templates/spaces/README.md)) |
 
 Wie du SDKs und CLI aus diesem Checkout baust, steht in [docs/sdks.md](../sdks.md). Framework-Adapter findest du in [integrations/README.md](../../integrations/README.md).
 
@@ -961,6 +968,7 @@ Jeder genehmigte Pull Request landet auf `main`, in einem Commit, der dich mit e
 
 ## Community
 
+- Ausprobiert? [Sag uns, wie es lief](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml). Dauert eine Minute, auf Englisch oder Chinesisch.
 - Fragen, Ideen und Projekte aus der Community: [Discussions](https://github.com/mirabase/mirabase/discussions)
 - Fehlerberichte und Funktionswünsche: [Issues](https://github.com/mirabase/mirabase/issues)
 - Sicherheitsmeldungen: [SECURITY.md](../../SECURITY.md), niemals als öffentliches Issue; was gespeicherte Inhalte bei einem Agenten bewirken können: [docs/security-model.md](../security-model.md)

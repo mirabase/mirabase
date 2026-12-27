@@ -260,7 +260,7 @@ With an API key, each client needs two things: the server's address and the agen
 
 - **Keys, or sign-in on Mirabase Cloud.** A self-hosted engine accepts API keys only: a client that can send an `Authorization` header connects, and a connector that offers only OAuth sign-in (it takes a URL and no request header), such as ChatGPT's, cannot. Mirabase Cloud also supports OAuth sign-in: such a connector signs in, and you approve it in the Mirabase console ([Sign in on Mirabase Cloud](#sign-in-on-mirabase-cloud), [Hosted chat apps](#hosted-chat-apps)).
 - **Tool names.** The commands here use `/mcp` with an API key, whose tools are named `mira.*`: the names this page, the plugin's skills and its Codex section use. A client that [signs in](#sign-in-on-mirabase-cloud) at `/mcp` gets the lean set instead; it needs `/mcp/full` for the `mira.*` tools. `/mcp/lean` is a separate set of six tools with other names (`mira_search`, `mira_save`, …; see [Toolsets](#toolsets)); use it only with instructions written for those names.
-- **More clients.** [integrations/mcp](../integrations/mcp/README.md) has a config file for each of Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop and DeepSeek Harness (since 0.11.5), and an [installer](#all-clients-on-this-machine) that writes them; and copy-paste configs for Gemini CLI, goose, Cline and Zed. OpenCode reads `mcp.servers` in `opencode.jsonc` ([OpenCode](#opencode)). Orca and Multica take the address and a header in their own settings ([Orca](#orca), [Multica](#multica)).
+- **More clients.** [integrations/mcp](../integrations/mcp/README.md) has a config file for each of Claude Code, Codex, Cursor, Devin Desktop (formerly Windsurf), VS Code, Claude Desktop, DeepSeek Harness (since 0.11.5), GitHub Copilot CLI and OpenCode (both after 0.12.0), and an [installer](#all-clients-on-this-machine) that writes them; and copy-paste configs for Gemini CLI, goose, Cline and Zed. OpenCode reads `mcp.servers` in `opencode.jsonc` ([OpenCode](#opencode)). Orca and Multica take the address and a header in their own settings ([Orca](#orca), [Multica](#multica)).
 
 ### Claude Code
 
@@ -390,7 +390,7 @@ To check the connection, open Customize in the sidebar and select MCPs. A server
 
 What you need: OpenCode (checked on `v2.5.1`), started from a shell where `AGENT_KEY` is exported when using an API key.
 
-OpenCode reads MCP servers under `mcp.servers` in `opencode.jsonc` (or `opencode.json`) in a repository for that project, or in `~/.config/opencode/opencode.jsonc` for every project (pass `--global` to `opencode mcp add`). Servers placed directly under `mcp` are deprecated in OpenCode's schema (`https://opencode.ai/config.json`, checked 2026-12-25).
+OpenCode reads MCP servers under `mcp.servers` in `opencode.jsonc` (or `opencode.json`) in a repository for that project, or in `~/.config/opencode/opencode.jsonc` for every project (pass `--global` to `opencode mcp add`). Servers placed directly under `mcp` are deprecated in OpenCode's schema (`https://opencode.ai/config.json`, checked 2026-12-25). OpenCode 2 still reads that form; in releases after 0.12.0, the installer uses it when your file has no `mcp.servers`. We checked this against OpenCode's documentation (2026-12-27) and have not yet tested it in OpenCode.
 
 **Self-hosted engine (API key).** Add this entry under `mcp.servers`. OpenCode enables OAuth by default for remote servers, so `"oauth": false` turns it off when sending a key. OpenCode expands `{env:NAME}` in header values; a shell `$NAME` is not expanded.
 
@@ -455,6 +455,27 @@ Claude Code reads the same `.mcp.json`, so one file serves both; GitHub Copilot 
 - **In a remote window** (SSH, WSL, a dev container) the agent runs on the remote machine: put `~/.copilot/mcp-config.json` and `AGENT_KEY` there.
 - **Do not ask for the key with `${input:…}`.** VS Code's default agent does not load a server that does. Earlier versions of the installer wrote such an entry; the current one moves it to the file above.
 - **VS Code 1.141 or older** does not fill in the variable in these files. Use `.vscode/mcp.json` in the repository, with `servers` in place of `mcpServers` and `${env:AGENT_KEY}` in place of `${AGENT_KEY}`.
+
+### GitHub Copilot CLI
+
+What you need: GitHub Copilot CLI, started from a shell where `AGENT_KEY` is exported.
+
+Put this in `~/.copilot/mcp-config.json` for all projects. VS Code reads the same file, so one entry covers both. In a repository, the CLI reads `.mcp.json`, in folders you trust.
+
+```json
+{
+  "mcpServers": {
+    "mirabase": {
+      "type": "http",
+      "url": "http://127.0.0.1:4010/mcp",
+      "headers": { "Authorization": "Bearer ${AGENT_KEY}" },
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+Run `copilot mcp list` to see the server. On Mirabase Cloud, you can sign in instead: leave out `headers` and enter `/mcp auth mirabase` in the CLI. We checked this entry against GitHub's documentation (27 December 2026) and have not yet tried it in the CLI.
 
 ### Devin Desktop
 
@@ -687,6 +708,14 @@ In a terminal it asks:
 
 It shows the plan and asks once before writing; for Claude Code it offers to run `claude mcp add`. It sets up DeepSeek Harness with a key only, and Claude Desktop signs in through a custom connector rather than its config file.
 
+The following three paragraphs apply to releases after 0.12.0:
+
+**Before it writes**, the installer shows each file and the exact lines it will add, change or remove. It shows entry and field names, environment variable names, server addresses, and settings that cannot hold a secret (such as `true`, `"http"`, `"npx"`, or a timeout). Every other value, all comments, any name that looks like a key, and the user, query, and unknown path parts of an address appear as `<hidden>`; the key is never shown. Your other settings, comments and formatting stay. The installer first copies any file it changes to `<file>.mirabase-backup`, readable only by you. If a config file is a link, the plan shows the real path after `->`, and links in the home directory are followed so the real file is changed. With `--project`, links inside the repository are followed, while a link to a file outside the Git repository (or outside the current directory when there is no repository) is not written or changed and is listed as a manual step with its real path and the entry to add. `undo --project` follows the same rule.
+
+With `--yes`, the installer updates an entry named `mirabase` only if it wrote that entry and the entry has not changed since. It keeps any other entry and says so; use `--replace-existing` to replace it. It makes two repairs without asking: removing an `oauth_resource` line for Codex and correcting the variable name for Cursor. The installer does not run as root, and it does not write a key into a file inside a Git repository.
+
+**Undo.** `npx @mirabase/mcp undo` shows what it will take back and asks for confirmation. A file that has not changed since is restored byte for byte, and a file the installer created is removed. If you edited the file since, only the `mirabase` entry goes back to what it was and your changes stay. If you edited the entry itself, undo asks first; with `--yes`, it leaves the entry as it is. For Claude Code, it offers to run `claude mcp remove`. A connection you approved in the browser stays listed in the console under Agents until you revoke it. Undo covers changes made by installer versions that have this command.
+
 **Without a terminal** (an agent running the command, a script) it asks nothing and takes flags; without `--yes` it only shows the plan:
 
 ```bash
@@ -694,7 +723,7 @@ npx @mirabase/mcp install --auth oauth --hosts claude-code,codex,cursor --yes
 npx @mirabase/mcp install --auth key --api-url "$MIRABASE_API_URL" --key-env AGENT_KEY --tools full --dry-run
 ```
 
-For Claude Code it prints the `claude mcp add` command, also with `--yes`; run that command yourself. `--auth oauth` refuses a server that does not offer sign-in, and a run for DeepSeek Harness alone. `--auth key` checks the key in the variable first and writes nothing if the server refuses it, or if the variable is empty (`--no-verify` skips the check and writes the entries for a key you set later); `--write-key` writes the key itself into the files. `--keep-existing` keeps an entry that is already there. Without `--auth`, the entries name the key's variable and nothing is sent over the network. Without `--api-url` the entries point at the server in `MIRABASE_API_URL` (0.11.8 and earlier do not read it), or at Mirabase Cloud when that is not set; the installer prints the address before it checks a key or writes anything; `--tools full` gives every tool (`mira.*`), at `/mcp` with a key and `/mcp/full` with sign-in, instead of `/mcp/lean`. The flags are listed in [integrations/mcp](../integrations/mcp/README.md#install-into-the-hosts-on-this-machine).
+For Claude Code it prints the `claude mcp add` command, also with `--yes`; run that command yourself. `--auth oauth` refuses a server that does not offer sign-in, and a run for DeepSeek Harness alone. `--auth key` checks the key in the variable first and writes nothing if the server refuses it, or if the variable is empty (`--no-verify` skips the check and writes the entries for a key you set later); `--write-key` writes the key itself into the files. `--keep-existing` keeps every entry that is already there. Without `--auth`, the entries name the key's variable and nothing is sent over the network. Without `--api-url` the entries point at the server in `MIRABASE_API_URL` (0.11.8 and earlier do not read it), or at Mirabase Cloud when that is not set; the installer prints the address before it checks a key or writes anything; `--tools full` gives every tool (`mira.*`), at `/mcp` with a key and `/mcp/full` with sign-in, instead of `/mcp/lean`. The flags are listed in [integrations/mcp](../integrations/mcp/README.md#install-into-the-hosts-on-this-machine).
 
 **Cursor and `--key-env`.** Cursor's Agents Window on macOS and Linux does not pass on a variable whose name ends in `_KEY`, `_TOKEN` or `_SECRET` ([details](#cursor)). Without `--key-env`, Cursor's entry names `MIRABASE_AUTH` (earlier versions: `MIRABASE_API_KEY`), and the installer prints the line for your shell profile that copies `MIRABASE_API_KEY` to that name. A name you give is kept, with a warning when it has such an ending. So for `AGENT_KEY`, set `AGENT_AUTH` as in the [Cursor section](#cursor), open a new shell, and run the installer for Cursor with that name; its entry then keeps it, also when you run the command for all clients again:
 
@@ -702,7 +731,7 @@ For Claude Code it prints the `claude mcp add` command, also with `--yes`; run t
 npx @mirabase/mcp install --hosts cursor --auth key --api-url "$MIRABASE_API_URL" --key-env AGENT_AUTH --tools full
 ```
 
-If an earlier version wrote your Cursor entry, run the installer again for the same address: it changes only the variable's name, and your other settings in the entry stay. A `mirabase` entry in Cursor's file that does not look like the installer's, such as one that starts a command, is left as it is, and the entry to add by hand is printed. The CLI below does the same.
+If an earlier version wrote your Cursor entry, run the installer again for the same address: it changes only the variable's name, and your other settings in the entry stay. If a `mirabase` entry in Cursor's file does not look like the installer's (such as one that starts a command), the installer leaves it alone and prints the entry to add by hand. Pass `--replace-existing` to replace it (after 0.12.0). The CLI below does the same.
 
 **Several agents.** Give each agent its own access, so you can see and revoke each one separately. With sign-in, each client signs in on its own and the console lists each connection under "Agents" with its Spaces and permissions. With keys, create one key per agent and run the installer once per client, each with its own variable:
 

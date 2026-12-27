@@ -229,13 +229,18 @@ El agente crea una clave propia para tu cliente MCP, con exactamente el acceso q
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-El instalador descarga la última versión en `./mirabase`, obtiene la imagen publicada del motor e inicia el entorno inicial: el motor, la base de datos y un pequeño modelo de embeddings. No usa `sudo`. Al final pregunta qué modelo responde a las preguntas y extrae las memorias (una clave de proveedor en tu shell, Ollama, el sustituto para una demostración o ninguno por ahora); puedes conectar uno más tarde. Los archivos, las versiones, la búsqueda por significado y los paquetes de contexto funcionan desde el principio. Para leer el script antes, abre [`scripts/install.sh`](../../scripts/install.sh).
+El instalador descarga la última versión en `./mirabase`, obtiene la imagen publicada del motor e inicia el entorno inicial: el motor, la base de datos y un pequeño modelo de embeddings. No usa `sudo`. Si encuentra una clave de proveedor en tu shell o un modelo local, pregunta si quieres usarlo para respuestas y memorias; puedes conectar uno más tarde. Los archivos, las versiones, la búsqueda por significado y los paquetes de contexto funcionan desde el principio. Para leer el script antes, abre [`scripts/install.sh`](../../scripts/install.sh).
 
-Al terminar imprime las líneas que hay que ejecutar después. Cargan la URL y la clave de la API en tu shell y, a continuación, ejecutan la demo (una escritura, una edición, el diff y una búsqueda):
+Ahora haz una pregunta sobre uno de tus archivos. El archivo se guarda e indexa en el Space `default`, y obtienes los pasajes más cercanos con su archivo y versión. Con un modelo conectado, obtienes una respuesta con citas. (`try` está en las versiones posteriores a 0.12.0.)
 
 ```bash
 cd mirabase
-eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+./scripts/self-host.sh try FILE "QUESTION"
+```
+
+Para ver una edición y su historial, ejecuta la demo:
+
+```bash
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
@@ -255,6 +260,7 @@ Después conecta un agente y abre la consola, desde el directorio `mirabase`:
 ```bash
 ./scripts/self-host.sh agent --starter     # la clave propia del agente para un Space y las líneas MCP para tu cliente
 ./scripts/self-host.sh console --starter   # la consola en el navegador (necesita la CLI, abajo)
+eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # dirección API y clave raíz en la shell (para SDKs y CLI)
 ```
 
 `agent` guarda la clave en `~/.config/mirabase/agent.env`, legible solo por ti, y nunca la muestra. `--read-only` emite una clave que solo lee, `--space ext:<repositorio>` da al agente un Space propio y `--name` conecta otro agente. La consola muestra cada agente con su Space y su clave.
@@ -690,7 +696,7 @@ Para ver el ciclo de vida de una memoria desde la escritura hasta el olvido, el 
 
 - **Los mismos datos para todos los clientes.** Claude Code, Codex, Cursor y cualquier otro cliente MCP se conectan al mismo Space en `/mcp`; los SDK y la API REST acceden a los mismos datos.
 - **Comprobar antes de sobrescribir.** Lee un archivo para obtener su `etag` (`mira.files.read` por MCP) y envíalo como `If-Match` (`if_match` en MCP) al escribir. Si entretanto se escribió otra versión, la escritura falla con `412 precondition_failed` y no se sobrescribe nada.
-  El propietario de un Space puede activar `require_if_match_for_agents`: entonces, un agente que sobrescribe un archivo existente sin `If-Match` recibe `428 precondition_required` y se le indica que vuelva a leerlo y lo reintente.
+  Los nuevos Spaces tienen `require_if_match_for_agents` activado, salvo el Default Space de una nueva instalación o cuenta, y el propietario de un Space puede activarlo o desactivarlo. Cuando está activado, un agente que sobrescribe un archivo existente sin `If-Match` recibe `428 precondition_required` y se le indica que vuelva a leerlo y lo reintente.
 - **Ver quién cambió qué.** Una versión nueva registra quién la escribió: la conexión por la que llegó (una conexión MCP, una delegación o una clave) y el nombre que tenía en ese momento la clave de esa conexión, como "Claude" o "Cursor". El nombre es siempre el de una clave, nunca lo que un cliente dice de sí mismo; cuando una persona escribe en una sesión o mediante una delegación, el flujo de cambios y la actividad muestran el nombre visible del principal. Una propuesta aprobada conserva el nombre de la conexión que la propuso. Quien puede leer el Space ve el nombre en la lista de versiones y en el recibo de una escritura de archivo (`written_by`), y en `mira_history` y `mira_save` por `/mcp/lean`; los datos de la clave y del cliente solo los ven los administradores del tenant.
   Una escritura de archivo (`PUT` o `PATCH files`, o `mira_save`) puede llevar un `message` de una línea y la versión en la que se basó (`If-Match`, que la exige, o `base_version_id`, que la registra); una escritura cuya base no era la última versión se marca con `stale_base`. Estas escrituras también registran las líneas añadidas y eliminadas en archivos de texto de hasta 1 MiB ([detalles](../api.md#several-agents-in-one-space)).
   El flujo de cambios lista los cambios, y la actividad (`mira.activity` por MCP) agrupa los cambios recientes por principal, no por conexión: los agentes conectados como la misma persona aparecen como esa persona. Ambos admiten los filtros `actor_id`, `exclude_actor` y `session_id` y muestran el nombre visible del principal (`actor_display_name` en el flujo de cambios). Sin `session_id`, la actividad también cuenta las escrituras rechazadas con 412 o 428.
@@ -911,6 +917,7 @@ Mirabase Cloud ejecuta el mismo motor y la misma API como servicio alojado en [m
 | Frameworks de TypeScript | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
 | Frameworks de Python | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |
 | Ejemplos | Chat con tus archivos, revisión de ramas, memoria por usuario, asistente de investigación, memoria para un agente de programación ([ejemplos](../../examples/README.md)) |
+| Plantillas de Space | Un Space con contenido, un agente con su propia clave y una primera respuesta con un solo comando: memoria de proyecto para agentes de programación, un segundo cerebro a partir de una bóveda de Obsidian, un equipo de agentes con un revisor ([templates/spaces](../../templates/spaces/README.md)) |
 
 Consulta [docs/sdks.md](../sdks.md) para compilar los SDK y la CLI desde esta copia local, e [integrations/README.md](../../integrations/README.md) para los adaptadores de frameworks.
 
@@ -965,6 +972,7 @@ Cada pull request aprobada llega a `main` en un commit que te acredita con una l
 
 ## Comunidad
 
+- ¿Lo probaste? [Cuéntanos cómo te fue](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml). Lleva un minuto, en inglés o chino.
 - Preguntas, ideas y proyectos para compartir: [Discussions](https://github.com/mirabase/mirabase/discussions)
 - Errores y solicitudes de funciones: [Issues](https://github.com/mirabase/mirabase/issues)
 - Reportes de seguridad: [SECURITY.md](../../SECURITY.md), nunca en un issue público; lo que el contenido almacenado puede hacerle a un agente: [docs/security-model.md](../security-model.md)

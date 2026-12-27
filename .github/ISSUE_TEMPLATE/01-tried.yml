@@ -1,0 +1,40 @@
+# The console, the CLI and the docs link this form by its file name and fill in `setup`: released versions keep the
+# address, so neither may be renamed (clients/mirabase-cli/internal/feedback, apps/developer-console/src/feedback.ts).
+name: I tried Mirabase / 我试用了 Mirabase
+description: Tell us how it went in a minute. Good, bad, or unfinished. 一分钟说说用得怎么样，好、坏、没试完都可以。
+title: "I tried Mirabase"
+labels: ["feedback", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in English or Chinese. A few words per box are enough. This page is public: leave out keys and private data. For a security issue, [report it privately](https://github.com/mirabase/mirabase/security/policy). Never post it here.
+
+        中英文都可以，每栏写几个字就行。这个页面是公开的，不要填密钥和隐私数据。安全问题请[私下报告](https://github.com/mirabase/mirabase/security/policy)，不要发在这里。
+  - type: textarea
+    id: wanted
+    attributes:
+      label: What I wanted to do / 我想做什么
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened / 结果怎么样
+    validations:
+      required: true
+  - type: input
+    id: stopped
+    attributes:
+      label: Where I stopped / 我停在哪一步
+      description: Leave blank if everything worked. 一切顺利就留空。
+  - type: input
+    id: setup
+    attributes:
+      label: Version and system / 版本和系统
+      description: Filled in when opened from the console or command line. 从控制台或命令行打开时会自动填入。
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else / 其他
+      description: A screenshot, an error, or the output of `mirabase feedback` (after 0.12.0). 截图、报错，或 `mirabase feedback` 的输出（0.12.0 之后的版本）。

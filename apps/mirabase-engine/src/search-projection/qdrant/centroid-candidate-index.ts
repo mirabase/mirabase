@@ -44,6 +44,8 @@ export interface EntryCentroidCandidateIndex {
   /** The port bound to another `db` (tenant views, `withEngineTenant`); test doubles without a `db` omit it. */
   withDb?(db: Queryable): EntryCentroidCandidateIndex
   searchCentroids(query: EntryCentroidQuery): Promise<readonly EntryCentroidCandidate[]>
+  /** Whether the scope is small enough for `searchCentroids`; an index without a limit omits it. */
+  scopeWithinLimit?(scope: Pick<EntryCentroidQuery, "modelId" | "filter">): Promise<boolean>
 }
 
 export class QdrantEntryCentroidIndex implements EntryCentroidCandidateIndex {

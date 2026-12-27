@@ -16,6 +16,7 @@ import type { ComponentType } from "react"
 
 import type { Api, Session } from "../api.ts"
 import type { AgentKeyRequest, IssuedForAgent } from "../connect-agent.ts"
+import type { Versions } from "../feedback.ts"
 import type { MessageKey } from "../i18n.ts"
 import type { AgentSources, ConnectPanelProps } from "../pages/agents/contract.ts"
 import type { RoutePath } from "../routes.ts"
@@ -165,7 +166,9 @@ export type Edition = {
   /** A line for the sidebar's account block when there is no account to name: the engine the console is connected to. */
   readonly accountLabel?: string
   /** A quiet line under the account block: the versions of what serves this console. */
-  readonly VersionNote?: ComponentType
+  readonly VersionNote?: ComponentType<{ readonly versions?: Versions }>
+  /** Reads those versions (a hook), for `VersionNote` and the Feedback link of Help. Unset: the link names none. */
+  readonly useVersions?: () => Versions
 }
 
 /** Whether the console can add content itself: a new file or a memory (`fileAdds`, which defaults to `fileWrites`). */

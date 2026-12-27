@@ -162,6 +162,8 @@ export function needRows(input: NeedsInput): readonly NeedRow[] {
   for (const row of input.requests ?? []) {
     const cause = failCauseOf(row.status)
     if (cause === undefined || row.created_at < today) continue
+    // A question to a deployment without an answer model: nothing failed, and the place that asked says it.
+    if (row.error_code === "answer_not_configured") continue
     const id = input.agentName(row)
     const seen = failing.get(id) ?? { sample: row, oneKey: true, n: 0, causes: new Map<FailCause, number>() }
     seen.n += 1

@@ -13,6 +13,8 @@ import {
 } from "../observability/provider-calls.js"
 import { log } from "../observability/logger.js"
 import { isSpendRefused } from "../processing-contracts/balance-insufficient.js"
+import { SETTINGS } from "../settings/definitions.js"
+import { readSetting, settingText } from "../settings/read.js"
 import { composeAbortSignal, raceWithAbort, throwIfAborted } from "./abort.js"
 import { parseJinaUsage, type TokenUsage } from "./provider-usage.js"
 import { providerOfUrl } from "../observability/provider-calls.js"
@@ -340,24 +342,12 @@ export type HttpRerankerOptions = {
 /** Default maximum number of items TEI's `/rerank` accepts per request (its `--max-client-batch-size`). */
 export const TEI_RERANK_BATCH_LIMIT = 32
 
-/**
- * `MIRABASE_RERANK_BATCH_LIMIT`, `MIRABASE_RERANK_FALLBACK_BATCH_LIMIT`: an integer from 1 to 1000; an invalid value
- * fails at startup.
- */
-function rerankBatchLimit(env: EnvMap, variable: string, fallback: number | undefined): number | undefined {
-  const raw = env[variable]?.trim()
-  if (raw === undefined || raw === "") return fallback
-  const parsed = Number(raw)
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) throw new Error(`${variable}=${raw} is invalid; use an integer from 1 to 1000`)
-  return parsed
-}
-
 export function assertRerankUrl(url: string, variable: string): string {
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
-    throw new Error(`${variable}=${url} is not a valid URL`)
+    throw new Error(`${variable} is not a valid URL`)
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error(`${variable} must be an http or https URL`)
   if (parsed.username !== "" || parsed.password !== "") throw new Error(`${variable} must not carry credentials; use the API key variable`)
@@ -498,7 +488,7 @@ export function createHttpReranker(options: HttpRerankerOptions): Reranker {
 }
 
 /** How long to wait for the primary reranker before switching to the fallback; well beyond its normal latency tail. */
-export const DEFAULT_RERANK_FAILOVER_AFTER_MS = 1_500
+export const DEFAULT_RERANK_FAILOVER_AFTER_MS = SETTINGS.MIRABASE_RERANK_FAILOVER_AFTER_MS.default
 
 /**
  * Asks the fallback when the primary reranker fails or has not answered within `afterMs`.
@@ -566,14 +556,7 @@ export const DEFAULT_CONTEXT_RERANK_BUDGET_MS = 800
  * timeout. Anything else throws, so a typo fails startup (`createRerankerFromEnv`) instead of being ignored.
  */
 export function contextRerankBudgetSetting(env: EnvMap): number | "off" | undefined {
-  const raw = env["MIRABASE_CONTEXT_RERANK_BUDGET_MS"]?.trim().toLowerCase()
-  if (raw === undefined || raw === "") return undefined
-  if (raw === "off") return "off"
-  const parsed = Number(raw)
-  if (!Number.isInteger(parsed) || parsed < 100 || parsed > RERANK_TIMEOUT_MS) {
-    throw new Error(`MIRABASE_CONTEXT_RERANK_BUDGET_MS=${raw} is invalid; expected off or an integer from 100 to ${String(RERANK_TIMEOUT_MS)} (milliseconds)`)
-  }
-  return parsed
+  return readSetting(env, "MIRABASE_CONTEXT_RERANK_BUDGET_MS")
 }
 
 /**
@@ -611,13 +594,7 @@ export function createRerankerFromEnv(env: EnvMap = process.env, telemetry: Rera
  * pass the relevance floor. Turn it on only after an A/B with the real reranker.
  */
 export function parallelRerankBatch(env: EnvMap): number | undefined {
-  const raw = env["MIRABASE_RERANK_PARALLEL_BATCH"]?.trim()
-  if (raw === undefined || raw === "") return undefined
-  const parsed = Number(raw)
-  if (!Number.isInteger(parsed) || parsed < 2 || parsed > 1000) {
-    throw new Error(`MIRABASE_RERANK_PARALLEL_BATCH=${raw} is invalid; use an integer from 2 to 1000`)
-  }
-  return parsed
+  return readSetting(env, "MIRABASE_RERANK_PARALLEL_BATCH")
 }
 
 /**
@@ -641,9 +618,10 @@ export function withParallelRerankBatches(inner: Reranker, size: number): Rerank
 }
 
 function createConfiguredReranker(env: EnvMap, telemetry: RerankerTelemetryOptions): Reranker {
-  const mode = env["MIRABASE_RERANK"]?.trim().toLowerCase() ?? "auto"
+  // Read as written: an empty name is not the same as an unset one here (it stops startup).
+  const mode = env["MIRABASE_RERANK"]?.trim().toLowerCase() ?? SETTINGS.MIRABASE_RERANK.default
   const jinaKey = env["JINA_API_KEY"]?.trim()
-  const model = env["MIRABASE_RERANK_MODEL"]?.trim()
+  const model = settingText(env, "MIRABASE_RERANK_MODEL")
   if (model !== undefined && COHERE_RERANK_MODEL_PINS.has(model.toLowerCase())) {
     throw new Error(
       `MIRABASE_RERANK_MODEL=${model} is a removed Cohere model. This variable now pins the reranker's own model; `
@@ -653,43 +631,39 @@ function createConfiguredReranker(env: EnvMap, telemetry: RerankerTelemetryOptio
   }
   // `MIRABASE_RERANK_URL`: full URL of the primary reranker. Unset uses each provider's default (`JINA_RERANK_URL` for
   // Jina).
-  const rawUrl = env["MIRABASE_RERANK_URL"]?.trim()
-  const url = rawUrl === undefined || rawUrl === "" ? undefined : assertRerankUrl(rawUrl, "MIRABASE_RERANK_URL")
+  const rawUrl = settingText(env, "MIRABASE_RERANK_URL")
+  const url = rawUrl === undefined ? undefined : assertRerankUrl(rawUrl, "MIRABASE_RERANK_URL")
   const jina = (apiKey: string, pinned: string | undefined, at: string | undefined): Reranker =>
-    createJinaReranker(apiKey, pinned === undefined || pinned === "" ? JINA_RERANK_MODEL : pinned, telemetry, at ?? JINA_RERANK_URL)
+    createJinaReranker(apiKey, pinned ?? JINA_RERANK_MODEL, telemetry, at ?? JINA_RERANK_URL)
   const dashscopeKey = env["DASHSCOPE_API_KEY"]?.trim()
   const dashscopeBase = env["DASHSCOPE_NATIVE_BASE_URL"]?.trim()
   const dashscope = (apiKey: string, pinned: string | undefined, at: string | undefined): Reranker => createDashscopeReranker(
-    apiKey, pinned === undefined || pinned === "" ? DASHSCOPE_RERANK_MODEL : pinned,
+    apiKey, pinned ?? DASHSCOPE_RERANK_MODEL,
     dashscopeBase === undefined || dashscopeBase === "" ? DASHSCOPE_RERANK_BASE_URL : dashscopeBase, telemetry, at,
   )
   // The two self-hosted protocols: the URL is required and the key optional (local services usually do not check it).
   // Candidates per request: `tei` defaults to 32 (its default limit) and `openai` sends everything at once;
   // `<PREFIX>_BATCH_LIMIT` overrides it.
   const http = (
-    protocol: "openai" | "tei", variablePrefix: string, at: string | undefined, pinned: string | undefined,
+    protocol: "openai" | "tei", variablePrefix: "MIRABASE_RERANK" | "MIRABASE_RERANK_FALLBACK", at: string | undefined, pinned: string | undefined,
   ): Reranker => {
     if (at === undefined) throw new Error(`${variablePrefix}=${protocol} but ${variablePrefix}_URL is missing`)
-    const apiKey = env[`${variablePrefix}_API_KEY`]?.trim()
-    const batchLimit = rerankBatchLimit(env, `${variablePrefix}_BATCH_LIMIT`, protocol === "tei" ? TEI_RERANK_BATCH_LIMIT : undefined)
+    const apiKey = settingText(env, `${variablePrefix}_API_KEY`)
+    const batchLimit = readSetting(env, `${variablePrefix}_BATCH_LIMIT`) ?? (protocol === "tei" ? TEI_RERANK_BATCH_LIMIT : undefined)
     return createHttpReranker({
-      url: at, protocol, model: pinned === undefined || pinned === "" ? protocol : pinned, telemetry,
-      ...(apiKey === undefined || apiKey === "" ? {} : { apiKey }),
+      url: at, protocol, model: pinned ?? protocol, telemetry,
+      ...(apiKey === undefined ? {} : { apiKey }),
       ...(batchLimit === undefined ? {} : { batchLimit }),
     })
   }
   // Fallback reranker (`MIRABASE_RERANK_FALLBACK`): unset means no fallback.
   const withFallback = (primary: Reranker): Reranker => {
-    const fallbackMode = env["MIRABASE_RERANK_FALLBACK"]?.trim().toLowerCase() ?? ""
-    if (fallbackMode === "" || fallbackMode === "none") return primary
-    const fallbackModel = env["MIRABASE_RERANK_FALLBACK_MODEL"]?.trim()
-    const rawFallbackUrl = env["MIRABASE_RERANK_FALLBACK_URL"]?.trim()
-    const fallbackUrl = rawFallbackUrl === undefined || rawFallbackUrl === "" ? undefined : assertRerankUrl(rawFallbackUrl, "MIRABASE_RERANK_FALLBACK_URL")
-    const rawAfter = env["MIRABASE_RERANK_FAILOVER_AFTER_MS"]?.trim()
-    const afterMs = rawAfter === undefined || rawAfter === "" ? DEFAULT_RERANK_FAILOVER_AFTER_MS : Number(rawAfter)
-    if (!Number.isInteger(afterMs) || afterMs < 100 || afterMs > RERANK_TIMEOUT_MS) {
-      throw new Error(`MIRABASE_RERANK_FAILOVER_AFTER_MS=${String(rawAfter)} is invalid; expected an integer from 100 to ${String(RERANK_TIMEOUT_MS)} (milliseconds)`)
-    }
+    const fallbackMode = settingText(env, "MIRABASE_RERANK_FALLBACK")?.toLowerCase()
+    if (fallbackMode === undefined || fallbackMode === "none") return primary
+    const fallbackModel = settingText(env, "MIRABASE_RERANK_FALLBACK_MODEL")
+    const rawFallbackUrl = settingText(env, "MIRABASE_RERANK_FALLBACK_URL")
+    const fallbackUrl = rawFallbackUrl === undefined ? undefined : assertRerankUrl(rawFallbackUrl, "MIRABASE_RERANK_FALLBACK_URL")
+    const afterMs = readSetting(env, "MIRABASE_RERANK_FAILOVER_AFTER_MS")
     let fallback: Reranker
     if (fallbackMode === "dashscope") {
       if (dashscopeKey === undefined || dashscopeKey === "") throw new Error("MIRABASE_RERANK_FALLBACK=dashscope but DASHSCOPE_API_KEY is missing")

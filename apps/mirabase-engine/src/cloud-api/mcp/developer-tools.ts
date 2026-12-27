@@ -1367,13 +1367,13 @@ export const DEVELOPER_MCP_TOOLS: readonly DeveloperMcpTool[] = [
   }),
   developerTool({
     name: "mira.files.history", title: "List file versions", behavior: READS, group: "history",
-    description: "Lists a file's versions, newest first: version_id, time, author. lineage true shows origin: copy, merge, revert or session. Read older versions via mira.files.read; compare via mira.files.diff.",
+    description: "Lists a file's versions, newest first: id, time, written_by.writer_name (key or connection name, or null). Read older versions via mira.files.read; compare via mira.files.diff.",
     output: PAGE_OUTPUT,
     requiredCapability: "knowledge:read", lane: "read",
     input: z.object({
       space_id: SpaceRef,
       path: FilePath,
-      lineage: z.boolean().optional().describe("true lists each version's origin instead."),
+      lineage: z.boolean().optional().describe("true lists origins instead: copy, merge, revert or session."),
       cursor: Cursor,
       limit: Limit,
     }).strict(),

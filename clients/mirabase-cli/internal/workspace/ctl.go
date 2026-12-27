@@ -156,7 +156,7 @@ func (w *Workspace) Drain(ctx context.Context, ack bool) DrainResult {
 		}
 	}
 	w.mu.Unlock()
-	w.flushDeferred()
+	w.flushDeferred(ctx)
 	if res.Pending == 0 {
 		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		if err := w.catchUp(cctx); err != nil {
@@ -165,8 +165,8 @@ func (w *Workspace) Drain(ctx context.Context, ack bool) DrainResult {
 				res.Blocked = res.FeedError
 			}
 		}
+		w.flushDeferred(cctx)
 		cancel()
-		w.flushDeferred()
 	}
 	res.Failed, _ = journal.Failures(w.journalDir())
 	res.Overwritten, _ = ReadOverwrites(w.cfg.StateDir)

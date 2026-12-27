@@ -8,9 +8,14 @@ import { EngineError } from "../engine-error.js"
 import { migrateToLatestForRuntime } from "../migrations/deploy.js"
 import { ensureDeveloperAuditIndexes } from "../ops/developer-audit-indexes.js"
 import { bootstrapDeveloperTenant } from "../ops/developer-bootstrap.js"
+import { roleImplementation, roleModel, type RoleModel } from "../adapters/llm.js"
+import { AUTO_DISTILL_ENV, autoDistillEnabled } from "../ingest/auto-distill-switch.js"
+import { safeErrorText } from "../observability/redaction.js"
 import { STAND_IN_MODEL } from "../ops/models-check.js"
 import { holdSingleReplicaLock, type SingleReplicaLock } from "./single-replica-lock.js"
+import type { StandInRoles } from "./stand-in-notice.js"
 import { engineLine, staleImageWarning, type CheckoutComparison, type EngineBuild } from "./starter-build.js"
+import { refuseServerSettings, StarterSettingsError } from "./starter-settings.js"
 import {
   applySecrets,
   loadOrCreateSecrets,
@@ -23,7 +28,7 @@ import { withoutTrailingSlashes } from "../requests/developer-public-url.js"
 
 /**
  * Starter mode: one engine container and one PostgreSQL, `docker compose -f compose.quickstart.yml up`. Before the
- * normal server starts, this
+ * normal server starts, this checks the settings, then
  *
  * 1. refuses a second replica: a session-level advisory lock on the database is held for the life of the process;
  * 2. creates, or reads back, the deployment secrets in the data volume (`starter-state.ts`);
@@ -92,6 +97,7 @@ async function openLocalTenant(env: NodeJS.ProcessEnv, stateDir: string): Promis
 }
 
 export async function prepareStarter(env: NodeJS.ProcessEnv = process.env): Promise<StarterPrepared> {
+  await refuseServerSettings(env)
   const roles = resolveEngineRoles(env)
   if (roles.size !== 3) {
     throw new Error("the starter runs every role in one process; unset MIRABASE_ROLE or set it to all")
@@ -117,6 +123,14 @@ export async function prepareStarter(env: NodeJS.ProcessEnv = process.env): Prom
   }
 }
 
+/**
+ * Why a command failed, for the log. Text after the first colon of an error can be user input or a secret, so it is cut
+ * (`safeErrorText`); of a refused setting it is the part that says what to correct.
+ */
+export function starterFailureText(error: unknown): string {
+  return error instanceof StarterSettingsError ? error.message : safeErrorText(error)
+}
+
 /** What turns text into vectors, in the words of docs/configuration.md. The live check is `dist/ops/models-check-cli.js`. */
 function embeddingLine(env: NodeJS.ProcessEnv): string {
   const mode = env["MIRABASE_EMBEDDING"]?.trim() ?? ""
@@ -129,12 +143,42 @@ function embeddingLine(env: NodeJS.ProcessEnv): string {
   return model === "" ? mode : `${model} (${mode})`
 }
 
-/** Whether answers and memories come from the stand-in (`examples/stub-model`), which is not a language model. */
-export function usesStandInModel(env: NodeJS.ProcessEnv): boolean {
-  return (env["LLM_BASE_URL"]?.trim() ?? "") !== "" && env["LLM_MODEL"]?.trim() === STAND_IN_MODEL
+type Served = RoleModel | { readonly kind: "mistake"; readonly message: string }
+
+/** What serves a role, or the mistake in its settings, which the engine's own start refuses. */
+function modelOrMistake(role: "answer" | "distill", env: NodeJS.ProcessEnv): Served {
+  try {
+    return roleModel(role, env)
+  } catch (error) {
+    return { kind: "mistake", message: error instanceof Error ? error.message : String(error) }
+  }
 }
 
-export { STAND_IN_NOTICE } from "./stand-in-notice.js"
+/** Which roles use the stand-in (`examples/stub-model`), which is not a language model. */
+export function standInRoles(env: NodeJS.ProcessEnv): StandInRoles {
+  const standIn = (role: "answer" | "distill"): boolean => {
+    const used = modelOrMistake(role, env)
+    return used.kind === "endpoint" && used.model === STAND_IN_MODEL
+  }
+  return { answers: standIn("answer"), memories: standIn("distill") }
+}
+
+/**
+ * Whether files get memories: the settings that turn that off, and whether a model extracts them once those settings are
+ * gone.
+ */
+export function memoryExtraction(env: NodeJS.ProcessEnv): { readonly memoriesConfigured: boolean; readonly memoriesOff: readonly string[] } {
+  const off = roleImplementation("distill", env) === "none"
+  const model = modelOrMistake("distill", off ? { ...env, MIRABASE_LLM_DISTILL: undefined } : env)
+  return {
+    memoriesConfigured: model.kind !== "none",
+    memoriesOff: [...(off ? ["MIRABASE_LLM_DISTILL"] : []), ...(autoDistillEnabled(env) ? [] : [AUTO_DISTILL_ENV])],
+  }
+}
+
+function servedBy(used: Exclude<Served, { readonly kind: "none" }>): string {
+  return used.kind === "endpoint" ? used.model : used.kind === "plugin" ? `the plugin ${used.id}` : used.message
+}
 
 /** What the image was built from and how it compares with the checkout (`starter-build.ts`). */
 export type StarterEngine = { readonly build: EngineBuild; readonly comparison: CheckoutComparison }
@@ -162,18 +206,41 @@ export function starterBanner(prepared: StarterPrepared, env: NodeJS.ProcessEnv,
   const chooseModel = allInOne
     ? "set LLM_BASE_URL, LLM_MODEL and LLM_API_KEY on docker run (docs/configuration.md)"
     : "./scripts/setup-models.sh"
-  const llm = env["LLM_BASE_URL"]?.trim()
-  const model = env["LLM_MODEL"]?.trim()
-  if (llm === undefined || llm === "") {
-    lines.push("  Answers:    no model yet. Files, versions, branches, search and context packs work; answers return 503 and no")
-    lines.push(`              memories are extracted. Choose a model${allInOne ? "" : " (a provider key, or Ollama on this machine)"}:`)
+  const answers = modelOrMistake("answer", env)
+  const memories = modelOrMistake("distill", env)
+  const standIn = standInRoles(env)
+  const chooseReal = `              Choose a real model before you import your own files: ${chooseModel}`
+  if (answers.kind === "none") {
+    const choose = `Choose a model${allInOne ? "" : " (a provider key, or Ollama on this machine)"}:`
+    if (memories.kind === "none") {
+      lines.push("  Answers:    no model yet. Files, versions, branches, search and context packs work; answers return 503 and no")
+      lines.push(`              memories are extracted. ${choose}`)
+    } else {
+      lines.push("  Answers:    no model yet. Files, versions, branches, search and context packs work; answers return 503.")
+      lines.push(`              ${choose}`)
+    }
     lines.push(`              ${chooseModel}`)
-  } else if (model === STAND_IN_MODEL) {
+  } else if (standIn.answers && standIn.memories) {
     lines.push("  Answers:    the stand-in (examples/stub-model). NOT a language model: an answer is a quoted sentence and")
     lines.push("              a memory is a sentence copied from the file. Citations, versions and provenance are real.")
-    lines.push(`              Choose a real model before you import your own files: ${chooseModel}`)
+    lines.push(chooseReal)
+  } else if (standIn.answers) {
+    lines.push("  Answers:    the stand-in (examples/stub-model). NOT a language model: each answer is a quoted sentence.")
+    lines.push("              Citations, versions and provenance are real.")
+    lines.push(chooseReal)
   } else {
-    lines.push(`  Answers:    ${model ?? "(LLM_MODEL unset)"}`)
+    lines.push(`  Answers:    ${servedBy(answers)}`)
+  }
+  // Said only when something else than the model of the answers makes the memories.
+  if (JSON.stringify(memories) !== JSON.stringify(answers)) {
+    if (memories.kind === "none") {
+      lines.push("  Memories:   no model yet; no memories extracted.")
+    } else if (standIn.memories) {
+      lines.push("  Memories:   the stand-in (examples/stub-model). NOT a language model: each memory is a sentence copied from the file.")
+      lines.push(chooseReal)
+    } else {
+      lines.push(`  Memories:   ${servedBy(memories)}`)
+    }
   }
   lines.push(`  Embeddings: ${embeddingLine(env)}`)
   if (!allInOne) {

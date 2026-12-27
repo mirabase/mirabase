@@ -567,6 +567,12 @@ func inPlace(dir, abs string) (fs.FileInfo, bool) {
 func (s *Syncer) Rescan(ctx context.Context, ops []*journal.Op) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(ops) > 0 {
+		// The scan that this one waited for can have taken them back. Another one would only forget what that one named.
+		if ops = s.w.Queued(ops); len(ops) == 0 {
+			return nil
+		}
+	}
 	if sc := s.scan.Load(); sc != nil {
 		if err := s.readSpace(ctx, s.here); err != nil {
 			return err

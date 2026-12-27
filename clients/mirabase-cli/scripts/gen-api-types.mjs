@@ -44,6 +44,16 @@ const TYPES = {
   APIKey: "DevApiKey",
   CreateAPIKeyRequest: "DevCreateApiKeyRequest",
   NarrowAPIKeyRequest: "DevNarrowApiKeyRequest",
+  SearchHit: "DevSearchHit",
+  PendingProcessing: "DevPendingProcessing",
+  Answer: "DevAnswer",
+  AnswerCitation: "DevAnswerCitation",
+  Memory: "DevMemory",
+  SimilarMemory: "DevSimilarMemory",
+  CreateMemoryRequest: "DevCreateMemoryRequest",
+  IngestReceipt: "DevIngestReceipt",
+  MemoryProcessing: "DevMemoryProcessing",
+  MemoryChange: "DevMemoryChange",
 };
 const GO_NAME = Object.fromEntries(Object.entries(TYPES).map(([go, spec]) => [spec, go]));
 /** Optional fields where 0 is meaningful are pointers. */
@@ -76,6 +86,8 @@ function goType(schema) {
       return "string";
     case "integer":
       return "int64";
+    case "number":
+      return "float64";
     case "boolean":
       return "bool";
     case "array":

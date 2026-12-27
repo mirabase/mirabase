@@ -8,6 +8,7 @@
  */
 import { checkKey, describeKey, type Fetch, isCloud, offersSignIn } from "./auth.js";
 import { apiBase, type Auth, connectorSteps, HOSTS, type Host, type McpLinkOptions, mcpUrl } from "./index.js";
+import { printable, read } from "./files.js";
 import {
   CONSENT_NOTE,
   cursorKeyNote,
@@ -22,7 +23,11 @@ import {
   namedVariable,
   OAUTH_HOSTS,
   OTHER_HOSTS_NOTE,
+  userFiles,
 } from "./install.js";
+import { loadJournal, recordCommand } from "./journal.js";
+import { memberAt, readJson, sameJson } from "./jsonc.js";
+import { describeUndo, forgetCommand, projectFolders, type UndoOptions, type UndoStep, undo, where } from "./undo.js";
 
 export interface Prompter {
   /** Asks a question and returns the answer as typed. */
@@ -48,15 +53,18 @@ const LABEL: Record<InstallStep["status"], string> = {
 };
 
 /**
- * One step for the plan or the report. Steps never carry the key, so neither does this. `brief` leaves out the
- * snippet and note of a manual step, for a report that follows the plan that showed them.
+ * One step for the plan or the report. Steps never carry the key, so neither does this. The plan shows the lines that
+ * change; `brief` leaves them out, and the snippet and note of a manual step, for a report that follows the plan.
  */
 export function describeStep(step: InstallStep, brief = false): string {
   const change = step.change ?? (step.existing === true ? "replaces the current entry" : undefined);
   const what = change !== undefined && (step.status === "would-write" || step.status === "manual") ? ` (${change})` : "";
-  const lines = [`  ${hostName(step.host)}: ${LABEL[step.status]}${what}${step.file === undefined ? "" : `  ${step.file}`}`];
+  const lines = [`  ${hostName(step.host)}: ${LABEL[step.status]}${what}${where(step)}`];
   if (brief && step.status === "manual") return `${lines[0] ?? ""} (shown in the plan)`;
-  if (step.note !== undefined) lines.push(...step.note.split("\n").map((line) => `    ${line}`));
+  if (step.absent === true && !brief) lines.push(`    ${hostName(step.host)} was not found on this computer.`);
+  if (step.note !== undefined) lines.push(...step.note.split("\n").map((line) => `    ${printable(line)}`));
+  if (step.sharedWith !== undefined) lines.push(`    The same change as for ${hostName(step.sharedWith)}: both read this file.`);
+  if (!brief) lines.push(...(step.lines ?? []).map((line) => (line.startsWith("line ") ? `    ${line}` : `      ${line}`)));
   if (step.snippet !== undefined) lines.push(...step.snippet.trimEnd().split("\n").map((line) => `      ${line}`));
   return lines.join("\n");
 }
@@ -76,9 +84,17 @@ export interface Closing {
   readonly signedIn?: ReadonlySet<Host> | undefined;
   /** Hosts whose own command already took the key here, so they read no variable. */
   readonly stored?: ReadonlySet<Host> | undefined;
+  /** A host's own command added an entry. */
+  readonly added?: boolean | undefined;
 }
 
 export function closingLines(steps: readonly InstallStep[], closing: Closing): string[] {
+  const written = steps.some((step) => step.status === "written") || closing.added === true;
+  const undoLine = `To take these changes back: npx @mirabase/mcp undo${closing.options.project === true ? " --project" : ""}`;
+  return [...nextLines(steps, closing), ...(written ? ["", undoLine] : [])];
+}
+
+function nextLines(steps: readonly InstallStep[], closing: Closing): string[] {
   const { options } = closing;
   const lines: string[] = [];
   if (options.auth === "oauth") {
@@ -215,7 +231,7 @@ export function secretKeys(state: SecretInput, chunk: string): "more" | "enter" 
 }
 
 /** Hosts that read the key from a file this installer writes, and so could get the key itself. */
-const FILE_KEY_HOSTS: readonly Host[] = ["codex", "cursor", "windsurf", "vscode", "claude-desktop", "deepseek-harness"];
+const FILE_KEY_HOSTS: readonly Host[] = ["codex", "cursor", "windsurf", "vscode", "claude-desktop", "deepseek-harness", "copilot-cli", "opencode"];
 
 interface KeyChoice {
   readonly value: string;
@@ -349,7 +365,7 @@ export async function interactiveInstall(session: Session): Promise<number> {
   for (const step of plan) {
     if (step.existing !== true || kept.has(step.host) || !(step.status === "would-write" || step.status === "manual")) continue;
     const verb = step.change === undefined ? "Replace" : "Update";
-    const replace = answered.get(step.file) ?? (await confirm(prompter, `${hostName(step.host)} already has an entry named ${given.name ?? "mirabase"}. ${verb} it?`, true));
+    const replace = answered.get(step.file) ?? (given.existing === "replace" || (await confirm(prompter, `${hostName(step.host)} already has an entry named ${given.name ?? "mirabase"}. ${verb} it?`, true)));
     answered.set(step.file, replace);
     if (!replace) kept.add(step.host);
   }
@@ -369,6 +385,7 @@ export async function interactiveInstall(session: Session): Promise<number> {
   // Commands a host's own CLI needs (Claude Code). With a key, `$VAR` in an argument stands for the key.
   const keyEnv = given.keyEnv ?? "MIRABASE_API_KEY";
   const stored = new Set<Host>();
+  let added = false;
   for (const step of steps) {
     if (step.commands === undefined) continue;
     const program = step.commands[0]?.[0] ?? "";
@@ -382,6 +399,11 @@ export async function interactiveInstall(session: Session): Promise<number> {
     const where = auth === "key" ? " The key is passed on its command line, and Claude Code keeps it in ~/.claude.json." : "";
     if (!(await confirm(prompter, `\nRun the ${hostName(step.host)} command now?${where}`, true))) continue;
     let failed = false;
+    const name = given.name ?? "mirabase";
+    const known = loadJournal(environment).commands.some((command) => command.host === step.host && command.name === name);
+    const earlier = currentClaudeEntry(environment, name);
+    const kept = recordCommand(environment, step.host, name, earlier);
+    if (kept !== undefined) prompter.print(`The current entry is kept in ${kept}, readable only by you.`);
     for (const argv of step.commands) {
       const filled = argv.map((arg) => (key === undefined ? arg : arg.replaceAll(`$${keyEnv}`, key.value)));
       const code = await runner.run(filled);
@@ -391,8 +413,13 @@ export async function interactiveInstall(session: Session): Promise<number> {
         break;
       }
     }
-    if (failed) continue;
+    if (failed) {
+      // The entry is as it was, so it is not this installer's to take back.
+      if (!known && sameJson(currentClaudeEntry(environment, name), earlier)) forgetCommand(environment, step.host, name);
+      continue;
+    }
     prompter.print(`${hostName(step.host)}: added.`);
+    added = true;
     if (auth === "key") stored.add(step.host);
   }
 
@@ -409,6 +436,85 @@ export async function interactiveInstall(session: Session): Promise<number> {
   }
 
   const keyInEnvironment = environment.env[keyEnv] !== undefined && environment.env[keyEnv] !== "";
-  for (const line of closingLines(steps, { options: base, keyInEnvironment, signedIn, stored })) prompter.print(line);
+  for (const line of closingLines(steps, { options: base, keyInEnvironment, signedIn, stored, added })) prompter.print(line);
   return 0;
 }
+
+/** Claude Code's own entry of this name, to keep before its command replaces it. */
+function currentClaudeEntry(environment: InstallEnvironment, name: string): unknown {
+  return memberAt(readJson(read(userFiles(environment)["claude-code"][0] as string) ?? "{}"), ["mcpServers", name]);
+}
+
+export interface UndoSession {
+  readonly environment: InstallEnvironment;
+  readonly options: UndoOptions;
+  /** Without one, nothing is asked: the plan is shown, and carried out when `yes` is set. */
+  readonly prompter?: Prompter | undefined;
+  readonly runner?: Runner | undefined;
+  readonly print: (text: string) => void;
+  readonly yes: boolean;
+}
+
+/** Shows what undo would do, asks, and does it. Resolves to the exit code. */
+export async function runUndo({ environment, options, prompter, runner, print, yes: agreed }: UndoSession): Promise<number> {
+  const plan = undo(environment, { ...options, dryRun: true });
+  const elsewhere = options.project === true ? [] : projectFolders(environment);
+  const others = elsewhere.length === 0 ? [] : ["", "Files written with --project are taken back with undo --project, run in:", ...elsewhere.map((folder) => `  ${folder}`)];
+  if (plan.length === 0) {
+    print(`Nothing to undo: this installer has no record of a change${options.project === true ? " in this folder" : ""}${options.hosts === undefined ? "" : ` for ${options.hosts.map(hostName).join(", ")}`}.`);
+    for (const line of others) print(line);
+    return 0;
+  }
+  print("Plan:");
+  for (const step of plan) print(describeUndo(step));
+  for (const line of others) print(line);
+  if (options.dryRun === true) {
+    print("\nDry run: nothing was changed.");
+    return 0;
+  }
+
+  const changed = new Set<string>();
+  if (prompter !== undefined) {
+    for (const step of plan) {
+      if (step.action !== "changed" || step.file === undefined) continue;
+      const file = step.file;
+      const without = undo(environment, { ...options, dryRun: true, changed: new Set([file]) }).find((item) => item.file === file);
+      if (without === undefined || without.action === "failed") continue;
+      print("");
+      print(describeUndo(without));
+      if (await confirm(prompter, "You changed this entry after it was written. Take it back all the same? A backup is made.", false)) changed.add(file);
+    }
+  }
+  const forFiles = plan.some((step) => ["restore", "remove", "edit"].includes(step.action)) || changed.size > 0;
+  if (forFiles) {
+    print("");
+    if (prompter === undefined ? !agreed : !(await confirm(prompter, "Make these changes?", true))) {
+      print(prompter === undefined ? "Nothing was changed. Run again with --yes to make these changes, or in a terminal to choose." : "Nothing was changed.");
+      return 0;
+    }
+  }
+  const steps: UndoStep[] = undo(environment, { ...options, changed });
+  if (prompter === undefined && steps.some((step) => step.action === "changed")) print("\nTo take back an entry you changed, run undo in a terminal without --yes.\n");
+  if (forFiles) {
+    print("Done:");
+    for (const step of steps) if (step.action !== "command") print(describeUndo(step, true));
+  }
+
+  for (const step of steps) {
+    const argv = step.commands?.[0];
+    // An entry this installer did not add is the person's: its command is shown, not run.
+    if (argv === undefined || step.name === undefined) continue;
+    if (prompter === undefined || runner?.has(argv[0] as string) !== true) {
+      print(`\n${hostNames(step)}: run this command to remove its entry: ${argv.join(" ")}`);
+      continue;
+    }
+    if (!(await confirm(prompter, `\nRun ${argv.join(" ")} now?`, true))) continue;
+    const code = await runner.run(argv);
+    if (code === 0) forgetCommand(environment, "claude-code", step.name);
+    else print(`The command ended with exit code ${String(code)}. Run it yourself: ${argv.join(" ")}`);
+  }
+  print("\nRestart each application so it reads the new configuration. A connection that was approved in the browser stays listed in the console under Agents until you revoke it there.");
+  return steps.some((step) => step.action === "failed") ? 1 : 0;
+}
+
+const hostNames = (step: UndoStep) => step.hosts.map(hostName).join(", ");

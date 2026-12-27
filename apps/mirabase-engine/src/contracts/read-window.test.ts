@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { READ_OUTLINE_MAX_ITEMS, windowContent } from "./read-window.js"
+import { outlineOf, READ_OUTLINE_MAX_ITEMS, windowContent } from "./read-window.js"
 
 test("a short text is returned whole without an outline", () => {
   // Given: content shorter than the window.
@@ -74,6 +74,14 @@ test("an outline with too many headings keeps the shallow levels", () => {
   // Then: it stays within the cap and keeps all ten parts.
   expect(window.outline?.length).toBeLessThanOrEqual(READ_OUTLINE_MAX_ITEMS)
   expect(window.outline?.filter((item) => item.level === 2)).toHaveLength(10)
+})
+
+test("a long heading is cut to 200 units without splitting an emoji", () => {
+  const title = (letters: number) => outlineOf(`# ${"a".repeat(letters)}\u{1f600} tail`)[0]?.title
+
+  expect(title(198)).toBe(`${"a".repeat(198)}\u{1f600}`)
+  expect(title(199)).toBe("a".repeat(199))
+  expect(title(200)).toBe("a".repeat(200))
 })
 
 test("an offset past the end returns an empty final window", () => {

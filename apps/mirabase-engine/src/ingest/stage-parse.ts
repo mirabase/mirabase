@@ -21,6 +21,7 @@ import {
   probeMediaDurationMs,
 } from "../adapters/parsers.js"
 import { CONTENT_MAX_CHARS } from "../contract.js"
+import { toStorableJson } from "../contracts/storable-input.js"
 import { developerApiEnabled } from "../developer-api/config.js"
 import { readCaptureBytes } from "../entries/capture-origin.js"
 import { recordProcessingEvent } from "../change-feed/feed.js"
@@ -401,6 +402,15 @@ function isBareFilename(declared: string, parsed: ParsedDocument): boolean {
   return declared === name || declared === name.replace(/\.[^.]+$/u, "")
 }
 
+/**
+ * Drops characters no database can store from the title, the metadata and the table cells. NUL in the text is left to
+ * `cleanContent`, because removing it moves the positions the metadata records.
+ */
+function storableDocument(document: ParsedDocument): ParsedDocument {
+  const { content, ...rest } = document
+  return { ...toStorableJson(rest), content: content.toWellFormed() }
+}
+
 function cleanContent(document: ParsedDocument): ParsedDocument {
   const content = normalizeDocumentText(document.content)
   if (content === document.content) return document
@@ -420,7 +430,7 @@ function cleanContent(document: ParsedDocument): ParsedDocument {
 
 export async function runParse(engine: Engine, job: JobRow, runId: ProcessingRunId): Promise<void> {
   await markVersionProcessing(engine, job)
-  let parsed = cleanContent(await parseCapture(engine, job))
+  let parsed = cleanContent(storableDocument(await parseCapture(engine, job)))
   // The chunker excludes citation pointers, so having no content is normal here. The text is kept for reading and not
   // reported as an index failure.
   if (parsed.noRecallableContent === undefined && isCitationReferenceText(parsed.content)) {
@@ -450,7 +460,7 @@ export async function runParse(engine: Engine, job: JobRow, runId: ProcessingRun
     tenant: job.tenant, entryId: job.entry_id, provenance: capture.provenance, meta: document.meta,
     title: resolveDocumentTitle(capture.provenance, document),
   })
-  parsed = await applyBeforeIngest(job, capture, parsed, await titleOf(engine.db, parsed))
+  parsed = storableDocument(await applyBeforeIngest(job, capture, parsed, await titleOf(engine.db, parsed)))
   const documentId = newId("doc")
   const entryResult = await engine.db.query<{
     readonly tier: "knowledge" | "memory" | "footprint"

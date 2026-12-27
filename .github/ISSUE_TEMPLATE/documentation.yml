@@ -2,6 +2,11 @@ name: Documentation
 description: Something in the docs is wrong, missing or unclear.
 labels: ["type/docs", "area/docs", "triage"]
 body:
+  - type: markdown
+    attributes:
+      value: >-
+        This page is public: leave out keys and private data. For a security issue,
+        [report it privately](https://github.com/mirabase/mirabase/security/policy). Never post it here.
   - type: input
     id: page
     attributes:

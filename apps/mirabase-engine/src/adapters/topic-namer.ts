@@ -2,8 +2,9 @@ import { TOPIC_NAMING_PROMPT_VERSION, TOPIC_NAMING_SYSTEM_PROMPT } from "./topic
 import { countContextTokens } from "./context-tokenizer.js"
 import {
   createJsonExtractorFromEnv, isFactExtractorConfigured, ProviderCallsAbortedError, type FactExtractor, type LlmTelemetryOptions,
-  type ProviderCall,
+  type ProviderCall, roleModel,
 } from "./llm.js"
+import { settingText } from "../settings/read.js"
 
 /**
  * Model port of the knowledge layer's topic naming. The runner (`knowledge/topics/`) knows only this narrow port: a
@@ -37,6 +38,11 @@ export type TopicNamer = {
   readonly promptVersion: number
   /** Model name of the primary endpoint, part of the naming cache key; a fallback endpoint may have served the call. */
   readonly model?: string
+  /**
+   * `LLM_MODEL`, where the names come from another model; `null` where it is unset. Earlier releases put it in the key
+   * of every name, or no model when it was unset; such a name is kept, so that an upgrade does not rename every topic.
+   */
+  readonly formerModel?: string | null
   name(prompt: string, signal: AbortSignal): Promise<TopicNamerResult>
 }
 
@@ -93,6 +99,8 @@ export function createTopicNamerFromEnv(
 ): TopicNamer {
   const extractor = createJsonExtractorFromEnv(TOPIC_NAMING_SYSTEM_PROMPT, { ...env }, { ...telemetry, stage: "consolidation" })
   if (!isFactExtractorConfigured(extractor)) return NOOP_TOPIC_NAMER
-  const model = env["LLM_MODEL"]?.trim()
-  return createTopicNamer(extractor, model === "" ? undefined : model)
+  const used = roleModel("distill", env)
+  const model = used.kind === "endpoint" ? used.model : undefined
+  const recorded = settingText(env, "LLM_MODEL")
+  return { ...createTopicNamer(extractor, model), ...(recorded === model ? {} : { formerModel: recorded ?? null }) }
 }

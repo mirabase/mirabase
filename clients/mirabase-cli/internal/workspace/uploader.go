@@ -69,6 +69,7 @@ func (w *Workspace) cancelQueuedLocked(q *qop) error {
 	if q.SHA256 != "" {
 		w.store.Unpin(q.SHA256)
 	}
+	os.Remove(w.progressPath(q.Op))
 	w.removeQueuedLocked(q)
 	return nil
 }
@@ -435,7 +436,7 @@ func (w *Workspace) uploadLoop() {
 		w.saveStateLocked()
 		w.cond.Broadcast()
 		w.mu.Unlock()
-		w.flushDeferred()
+		w.flushDeferred(w.ctx)
 		if retried {
 			if progressed {
 				// A success in the batch shows the server is up and only these operations were refused, so the batch is
@@ -466,6 +467,7 @@ func (w *Workspace) removeQueuedLocked(q *qop) {
 }
 
 func (w *Workspace) finishLocked(q *qop, etag string) {
+	w.landed++
 	if err := w.j.Ack(q.Seq); err != nil {
 		logx.Printf("writing the journal failed: %v", err)
 	} else {
@@ -530,6 +532,9 @@ func (w *Workspace) failLocked(q *qop, err error) {
 	logx.Printf("the server did not take %s %s: %v", q.Kind, q.Path, err)
 	if e := w.j.Fail(q.Op, logx.Redact(err.Error())); e != nil {
 		logx.Printf("writing the journal failed: %v", e)
+	} else {
+		// sync sends a refused file again as a new operation, with an upload of its own.
+		os.Remove(w.progressPath(q.Op))
 	}
 	w.removeQueuedLocked(q)
 	w.failed++

@@ -60,6 +60,16 @@ function missingSecrets(existing: Partial<StarterSecrets>): Partial<StarterSecre
     .filter(([field]) => !existing[field as keyof typeof ADDED_SECRETS]).map(([field, generate]) => [field, generate()]))
 }
 
+/** A new set of secrets, written nowhere. */
+export function newSecrets(): StarterSecrets {
+  return {
+    operatorKey: randomBytes(24).toString("hex"),
+    objectKeySecret: randomBytes(32).toString("hex"),
+    memoryKeySecret: randomBytes(32).toString("hex"),
+    ...missingSecrets({}),
+  }
+}
+
 export function starterStateDir(storageRoot: string): string {
   return join(storageRoot, "starter")
 }
@@ -123,12 +133,7 @@ export async function loadOrCreateSecrets(dir: string): Promise<{ readonly secre
     await writePrivateJson(path, upgraded)
     return { secrets: upgraded, created: false }
   }
-  const secrets: StarterSecrets = {
-    operatorKey: randomBytes(24).toString("hex"),
-    objectKeySecret: randomBytes(32).toString("hex"),
-    memoryKeySecret: randomBytes(32).toString("hex"),
-    ...missingSecrets({}),
-  }
+  const secrets = newSecrets()
   await writePrivateJson(path, secrets)
   return { secrets, created: true }
 }

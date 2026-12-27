@@ -10,7 +10,7 @@ import { EngineError } from "../entries/entries.js"
 import { currentTitle } from "../entries/file-title.js"
 import { signalJobReadyOnce } from "../jobs/wakeup.js"
 import { jobAttributionColumns } from "../observability/provider-calls.js"
-import { invalidateChangedCaches } from "./cache-invalidation.js"
+import { invalidateChangedCaches, invalidatePublication } from "./cache-invalidation.js"
 import type { ReprocessRootStage } from "./dependencies.js"
 import type { ProcessingFingerprint } from "./fingerprint.js"
 import { hashBytes, hashParts } from "./lineage-hash.js"
@@ -135,6 +135,8 @@ type MaterializeInput = {
   readonly source: ReprocessSource
   readonly fingerprint: ProcessingFingerprint
   readonly rootStage: ReprocessRootStage
+  /** The cached publication this run replaces, because a step after publish did not finish. */
+  readonly incompleteArtifactId?: string
 }
 
 async function copyNormalizedDocument(
@@ -278,6 +280,7 @@ export async function materializeReprocess(
       [input.reprocessId, input.jobId, input.rootStage],
     )
     await invalidateChangedCaches(tx, input.tenant, input.source.entryId, input.fingerprint.components)
+    if (input.incompleteArtifactId !== undefined) await invalidatePublication(tx, input.incompleteArtifactId, "enrichment_unfinished")
     // This INSERT bypasses `insertJob`, so the wakeup is sent here; otherwise the job could wait a full idle backoff (5
     // s) before it is claimed. It is sent on `tx` so the cross-process notification commits with the job row.
     await signalJobReadyOnce(tx)

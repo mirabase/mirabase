@@ -11,6 +11,7 @@ import { createEntry } from "../entries/entry-create.js"
 import type { Engine } from "../engine.js"
 import { createEngine } from "../engine.js"
 import { KNOWLEDGE_APPEND_AUTHORIZATION } from "../authority/tier-policy.js"
+import { sweepBillingStep } from "../lifecycle/change-event-retention.js"
 import { DEFAULT_WORKER_COUNT, resolveWorkerCount, startWorkerPool } from "./worker-pool.js"
 import { log } from "../observability/logger.js"
 import { renderPrometheus } from "../observability/metrics.js"
@@ -186,7 +187,8 @@ describe("startWorkerPool", () => {
       await pool.stop()
       expect(started).toBe(1)
       expect(aborted).toBe(true)
-      expect(idempotencySweeps).toBe(0)
+      // The sweep does not wait for the hanging cleanup; it ran once, at startup.
+      expect(idempotencySweeps).toBe(1)
     } finally {
       await engine.db.close()
     }
@@ -301,6 +303,67 @@ describe("startWorkerPool", () => {
     }
   })
 
+  /** A pool whose first retention run is over and has left its billing sweep behind, at the first of two chores. */
+  async function poolWithBillingLeftBehind(engine: Engine) {
+    let release = (): void => undefined
+    const released = new Promise<void>((resolve) => { release = resolve })
+    const chores: string[] = []
+    const signals: AbortSignal[] = []
+    let runs = 0
+    const billing = async (_engine: Engine, signal: AbortSignal): Promise<void> => {
+      signals.push(signal)
+      for (const chore of ["slow", "holds"]) {
+        if (signal.aborted) return
+        if (chore === "slow") await released
+        chores.push(chore)
+      }
+    }
+    const pool = startWorkerPool(engine, {
+      count: 1,
+      pollMs: 5,
+      reclaim: () => Promise.resolve({ requeued: 0, failed: 0 }),
+      providerCallRetentionIntervalMs: 3_600_000,
+      sweepProviderCallRetention: async (signal) => {
+        await sweepBillingStep(engine, signal, billing, { limitMs: 500, graceMs: 200 })
+        runs += 1
+      },
+    })
+    await expect.poll(() => runs, { timeout: 10_000 }).toBe(1)
+    // The pool has let go of the run as well.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return { pool, chores, signals, release }
+  }
+
+  test("stop reaches a billing sweep that its run left behind, and waits for the chore it is in", async () => {
+    const engine = await makeEngine()
+    try {
+      const { pool, chores, signals, release } = await poolWithBillingLeftBehind(engine)
+      expect(signals.map((signal) => signal.aborted)).toEqual([false])
+      let stopped = false
+      const stopping = pool.stop().then(() => { stopped = true })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(signals.map((signal) => signal.aborted)).toEqual([true])
+      expect(stopped).toBe(false)
+      release()
+      await stopping
+      expect(chores).toEqual(["slow"])
+    } finally {
+      await engine.db.close()
+    }
+  })
+
+  test("a retention step left behind that never ends does not use up the time to shut down", async () => {
+    const engine = await makeEngine()
+    try {
+      const { pool } = await poolWithBillingLeftBehind(engine)
+      const started = performance.now()
+      await pool.stop()
+      expect(performance.now() - started).toBeLessThan(2_000)
+    } finally {
+      await engine.db.close()
+    }
+  })
+
   test("a retention sweep that throws is only logged, and a half configuration fails at once", async () => {
     const engine = await makeEngine()
     let runs = 0
@@ -401,6 +464,41 @@ describe("startWorkerPool", () => {
       // One reclaim timer and one cleanup timer, plus one shared cloud-maintenance timer.
       expect(setIntervalSpy).toHaveBeenCalledTimes(3)
       await pool.stop()
+    } finally {
+      await engine.db.close()
+    }
+  })
+
+  test("a hanging upload cleanup does not keep the idempotency sweep from its interval, and stop aborts it", async () => {
+    const engine = await makeEngine()
+    let uploadRuns = 0
+    let uploadAborted = false
+    let idempotencySweeps = 0
+    try {
+      const pool = startWorkerPool(engine, {
+        count: 1,
+        pollMs: 5,
+        reclaim: () => Promise.resolve({ requeued: 0, failed: 0 }),
+        orphanUploadCleanupIntervalMs: 1_000,
+        cleanupOrphanUploads: (signal) => {
+          uploadRuns += 1
+          return new Promise((resolve) => {
+            signal.addEventListener("abort", () => { uploadAborted = true; resolve() }, { once: true })
+          })
+        },
+        sweepExpiredIdempotency: () => {
+          idempotencySweeps += 1
+          return Promise.resolve()
+        },
+      })
+      const deadline = Date.now() + 5_000
+      while (idempotencySweeps < 2 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      await pool.stop()
+      expect(idempotencySweeps).toBeGreaterThanOrEqual(2)
+      expect(uploadRuns).toBe(1)
+      expect(uploadAborted).toBe(true)
     } finally {
       await engine.db.close()
     }

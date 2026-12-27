@@ -1,5 +1,8 @@
 import { Agent } from "undici"
 
+import { SETTINGS } from "../settings/definitions.js"
+import { readSetting } from "../settings/read.js"
+
 /**
  * Keep-alive connections to the services this process calls (embedding, rerank, chat model, vector index).
  *
@@ -30,31 +33,13 @@ export type UpstreamConnectionConfig = {
   readonly maxConnectionsPerOrigin: number
 }
 
-export const DEFAULT_UPSTREAM_KEEPALIVE_MS = 30_000
-export const DEFAULT_UPSTREAM_MAX_CONNECTIONS = 64
-const MAX_UPSTREAM_KEEPALIVE_MS = 600_000
-const MAX_UPSTREAM_CONNECTIONS = 1_024
-
-function readInteger(
-  env: Readonly<Record<string, string | undefined>>,
-  key: string,
-  fallback: number,
-  min: number,
-  max: number,
-): number {
-  const raw = env[key]?.trim()
-  if (raw === undefined || raw === "") return fallback
-  const value = Number(raw)
-  if (!Number.isInteger(value) || value < min || value > max) {
-    throw new Error(`${key}=${raw} is invalid: expected an integer from ${min} to ${max} (default ${fallback})`)
-  }
-  return value
-}
+export const DEFAULT_UPSTREAM_KEEPALIVE_MS = SETTINGS.MIRABASE_UPSTREAM_KEEPALIVE_MS.default
+export const DEFAULT_UPSTREAM_MAX_CONNECTIONS = SETTINGS.MIRABASE_UPSTREAM_MAX_CONNECTIONS.default
 
 export function resolveUpstreamConnectionConfig(env: Readonly<Record<string, string | undefined>>): UpstreamConnectionConfig {
   return {
-    keepAliveMs: readInteger(env, "MIRABASE_UPSTREAM_KEEPALIVE_MS", DEFAULT_UPSTREAM_KEEPALIVE_MS, 0, MAX_UPSTREAM_KEEPALIVE_MS),
-    maxConnectionsPerOrigin: readInteger(env, "MIRABASE_UPSTREAM_MAX_CONNECTIONS", DEFAULT_UPSTREAM_MAX_CONNECTIONS, 1, MAX_UPSTREAM_CONNECTIONS),
+    keepAliveMs: readSetting(env, "MIRABASE_UPSTREAM_KEEPALIVE_MS"),
+    maxConnectionsPerOrigin: readSetting(env, "MIRABASE_UPSTREAM_MAX_CONNECTIONS"),
   }
 }
 

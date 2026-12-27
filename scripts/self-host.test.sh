@@ -42,6 +42,9 @@ case "$1" in
     if has exec; then
       port=$(awk -v p="$project" '$1 == p { print $2 }' "$state/running")
       [ -n "$port" ] || exit 1
+      # `old` stands for an engine image without `try`.
+      if has help; then [ -e "$state/old" ] || echo '  try        save a file'; exit 0; fi
+      if has try; then echo "try in $project: $* <$(cat)>"; exit 0; fi
       printf "export MIRABASE_API_URL='http://127.0.0.1:%s'\nexport MIRABASE_API_KEY='key-%s'\n" "$port" "$project"
       exit 0
     fi
@@ -165,6 +168,37 @@ RC=0
 OUT=$(cd "$checkout" && env -u COMPOSE_PROJECT_NAME -u MIRABASE_PORT HOME="$tmp/home" PATH="$tmp/down:$tmp/bin:$PATH" bash scripts/self-host.sh agent --starter 2>&1) || RC=$?
 [ "$RC" != 0 ] || fail "6b: agent --starter succeeded without Docker"
 expect 6b "no root key to read: is the starter running?"
+
+# 6c. `try` gives the starter the file under its own name, from any directory and with a space in the name.
+reset
+echo "mirabase-quickstart 4640 $pwd_real compose.quickstart.yml" >>"$state/running"
+mkdir -p "$tmp/mine"
+printf 'The train leaves at 07:42.' >"$tmp/mine/my trip.md"
+RC=0
+OUT=$(cd "$tmp/mine" && env -u COMPOSE_PROJECT_NAME -u MIRABASE_PORT HOME="$tmp/home" PATH="$tmp/bin:$PATH" bash "$checkout/scripts/self-host.sh" try "my trip.md" "When does it leave?" 2>&1) || RC=$?
+[ "$RC" = 0 ] || fail "6c: try exited $RC: $OUT"
+expect 6c "try in mirabase-quickstart:"
+expect 6c "--name my trip.md When does it leave? <The train leaves at 07:42.>"
+run try "$tmp/mine/my trip.md"
+[ "$RC" != 0 ] || fail "6c: try without a question succeeded"
+expect 6c 'try [-p NAME] FILE "QUESTION"'
+run try "$tmp/mine" "When?"
+expect 6c "is a folder"
+run try "$tmp/mine/none.md" "When?"
+expect 6c "cannot read the file"
+touch "$state/old"
+run try "$tmp/mine/my trip.md" "When?"
+[ "$RC" != 0 ] || fail "6c: try succeeded with an engine that lacks it"
+expect 6c "added after 0.12.0"
+rm "$state/old"
+echo "other 4650 /elsewhere compose.quickstart.yml" >>"$state/running"
+run try "$tmp/mine/my trip.md" "When?"
+[ "$RC" != 0 ] || fail "6c: try chose between two starters"
+expect 6c "self-host.sh try -p NAME"
+reset
+run try "$tmp/mine/my trip.md" "When?"
+[ "$RC" != 0 ] || fail "6c: try succeeded without a starter"
+expect 6c "the starter is not running"
 
 # 7. A backup belongs to the user who ran it: the archives are handed over inside the helper container.
 reset

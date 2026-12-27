@@ -32,6 +32,14 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
+Now ask a question about one of your files. The file is saved and indexed in the default Space, and you get the closest passages with their file and version. With a model connected, you get a cited answer. (`try` is in releases after 0.12.0.)
+
+<!-- code: Ask about your own file -->
+
+```bash
+./scripts/self-host.sh try FILE "QUESTION"
+```
+
 - The first start pulls the published engine image (about 600 MB to download: a minute on a fast connection, longer on a slow one) and downloads the embedding model once (610 MiB); later starts take seconds. To run the engine built from your checkout, set `MIRABASE_IMAGE=mirabase-engine:local` and add `--build` to the `up` line; the build takes 6 to 15 minutes. The repository's install script replaces the clone and the start with one command: see the [README](../README.md#quickstart).
 - The `eval` line sets `MIRABASE_API_URL` (`http://127.0.0.1:4010`) and `MIRABASE_API_KEY`. That key is the root key: it can do everything, including issuing keys, so keep it to your own shell.
 - The starter is for trying Mirabase, not for real data: it uses fixed database passwords and plain HTTP, and listens on `127.0.0.1` only. See [Starter](self-hosting.md#starter).

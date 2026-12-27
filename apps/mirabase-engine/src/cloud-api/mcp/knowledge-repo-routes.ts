@@ -5,6 +5,7 @@ import type { Context, Hono } from "hono"
 
 import type { KnowledgeRepo, KnowledgeReposConfig } from "../../developer-api/knowledge-repos-config.js"
 import type { Engine } from "../../engine.js"
+import { EngineError } from "../../engine-error.js"
 import { newId } from "../../ids.js"
 import { log } from "../../observability/logger.js"
 import { currentContext } from "../../observability/context.js"
@@ -12,7 +13,7 @@ import { MIRABASE_DEVELOPER_MCP_PROTOCOL_VERSIONS } from "../../version.js"
 import { hasCapability, resolveAuthContext, type AuthContext, type AuthServices, type Capability } from "../../access/auth/index.js"
 import { isWorkerKey, requestClientIp, UNKNOWN_CLIENT_IP } from "../client-ip.js"
 import type { TrustedProxy } from "../../developer-api/trusted-proxy.js"
-import { readBodyTextWithin, type CloudHonoEnv } from "../http.js"
+import { assertJsonShape, readBodyTextWithin, type CloudHonoEnv } from "../http.js"
 import { createKnowledgeRepoLimiter, type KnowledgeRepoDecision, type KnowledgeRepoLimiter } from "../knowledge-repo-limits.js"
 import type { CloudApiLanes } from "../lanes.js"
 import { recordProductEvent } from "../../hosted-seam/ports.js"
@@ -296,8 +297,10 @@ export function registerKnowledgeRepoRoutes(
     if (text === undefined) return context.json(rpcError(null, { code: -32_600, message: "Request body too large" }), 413)
     let payload: unknown
     try {
+      assertJsonShape(text)
       payload = JSON.parse(text) as unknown
-    } catch {
+    } catch (error) {
+      if (error instanceof EngineError) return reply(rpcError(null, { code: -32_600, message: `Invalid Request: ${error.message}` }))
       return reply(rpcError(null, { code: -32_700, message: "Parse error" }))
     }
     const version = requestVersion(KNOWLEDGE_REPO_NEGOTIATION, context.req.header("mcp-protocol-version"), payload)

@@ -311,8 +311,8 @@ function byDepthDescending(a: PlannedPath, b: PlannedPath): number {
 }
 
 async function applyDeletes(run: TreeRun, items: readonly PlannedPath[], result: WriteResult): Promise<void> {
-  // Deepest first, so a directory is deleted after it is empty. Files that main gained in the meantime are kept: the
-  // branch did not delete them.
+  // Deepest first, so a directory is deleted after it is empty. Files that main gained in the meantime are kept, as the
+  // branch did not delete them, and so are the directories above them; the result lists those directories as skipped.
   for (const item of [...items].sort(byDepthDescending)) {
     const node = await resolvePath(run.tx, run.writer, item.path)
     if (node === undefined) {
@@ -325,6 +325,7 @@ async function applyDeletes(run: TreeRun, items: readonly PlannedPath[], result:
         [run.writer.tenantId, run.writer.spaceId, node.id],
       )
       if (children.rows.length > 0) {
+        result.skipped.push({ path: item.node.path, reason: "kept_main" })
         result.done.push(item.node.path_key)
         continue
       }

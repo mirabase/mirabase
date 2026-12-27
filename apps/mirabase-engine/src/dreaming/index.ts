@@ -94,17 +94,33 @@ let lastDanglingSweepAt: number | undefined
 
 /**
  * Retention sweep: runs and closed proposals after 90 days; dangling marks, served rows and vetoes once a day. Issues
- * statements only when both switches are on.
+ * statements only when both switches are on. Returns the number of rows deleted. The three parts are independent: one
+ * that fails is thrown only after the others have run, and the daily one counts as done only when it got to its end.
  */
-export async function sweepDreamingRetention(engine: Engine, signal: AbortSignal): Promise<void> {
-  if (!memoryDreamingEnabled(engine.env)) return
-  const runs = await sweepFinishedDreamRuns(engine.db, { signal })
-  if (runs > 0) log.info("memory_dream.retention_swept", { deleted: runs })
-  const proposals = await sweepClosedDreamProposals(engine.db, { signal })
-  if (proposals > 0) log.info("memory_dream.proposals_swept", { deleted: proposals })
+export async function sweepDreamingRetention(engine: Engine, signal: AbortSignal): Promise<number> {
+  if (!memoryDreamingEnabled(engine.env)) return 0
+  const errors: unknown[] = []
+  const part = async (event: string, sweep: () => Promise<number>): Promise<number> => {
+    try {
+      const deleted = await sweep()
+      if (deleted > 0) log.info(event, { deleted })
+      return deleted
+    } catch (error) {
+      errors.push(error)
+      return 0
+    }
+  }
+  let deleted = await part("memory_dream.retention_swept", () => sweepFinishedDreamRuns(engine.db, { signal }))
+  deleted += await part("memory_dream.proposals_swept", () => sweepClosedDreamProposals(engine.db, { signal }))
   const now = performance.now()
-  if (lastDanglingSweepAt !== undefined && now - lastDanglingSweepAt < DANGLING_SWEEP_INTERVAL_MS) return
-  lastDanglingSweepAt = now
-  const dangling = await sweepDanglingDreamState(engine.db, { signal })
-  if (dangling > 0) log.info("memory_dream.dangling_swept", { deleted: dangling })
+  if (lastDanglingSweepAt === undefined || now - lastDanglingSweepAt >= DANGLING_SWEEP_INTERVAL_MS) {
+    deleted += await part("memory_dream.dangling_swept", async () => {
+      const dangling = await sweepDanglingDreamState(engine.db, { signal })
+      if (!signal.aborted) lastDanglingSweepAt = now
+      return dangling
+    })
+  }
+  if (errors.length > 1) throw new AggregateError(errors, errors.map((error) => error instanceof Error ? error.message : String(error)).join("; "))
+  if (errors.length === 1) throw errors[0]
+  return deleted
 }

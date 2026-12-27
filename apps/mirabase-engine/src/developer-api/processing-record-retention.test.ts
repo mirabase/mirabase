@@ -312,6 +312,35 @@ describe("how it deletes", () => {
     }
   })
 
+  test("a run that was stopped is continued by another process where it stopped, and a finished pass starts over", async () => {
+    const written = [await writeFile("/plan.md", 2), await writeFile("/other.md", 2)]
+    await age(60)
+    const entries = await ids("SELECT id FROM entries ORDER BY id")
+    /** One run in a process of its own (nothing in memory is shared); returns where each page started. */
+    const run = async (stopAtPage?: number): Promise<readonly unknown[]> => {
+      const stop = new AbortController()
+      const pages: unknown[] = []
+      const db = new Proxy(fixture.engine.db, {
+        get(target, key) {
+          const value: unknown = Reflect.get(target, key)
+          if (key !== "query" || typeof value !== "function") return value
+          return (sql: string, params?: readonly unknown[]): unknown => {
+            if (sql.startsWith("SELECT id FROM entries")) pages.push(params?.[0])
+            if (pages.length === stopAtPage) stop.abort()
+            return Reflect.apply(value, target, [sql, params])
+          }
+        },
+      })
+      await sweepExpiredJobs({ ...fixture.engine, db }, { pageSize: 1, signal: stop.signal })
+      return pages
+    }
+    // Stopped while on its second page: that page is taken up again.
+    expect(await run(2)).toEqual(["", entries[0]])
+    expect(await run()).toEqual([entries[0], entries[1]])
+    expect(await run()).toEqual(["", entries[0], entries[1]])
+    for (const file of written) expect((await recordsOf(file.versions[0] ?? ""))["jobs"]).toEqual([])
+  })
+
   test("a batch that fails is logged, the other tenants and the other step go on, and the next run finishes", async () => {
     await writeFile("/plan.md", 3)
     // A second tenant, copied from the first by its ids only: entry, two versions, one old artifact.

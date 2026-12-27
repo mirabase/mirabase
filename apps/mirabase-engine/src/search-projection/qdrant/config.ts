@@ -62,15 +62,16 @@ export function resolveQdrantConfig(env: EnvMap): QdrantConfig {
   let url: URL
   try {
     url = new URL(raw)
-  } catch (error) {
-    throw new Error(`MIRABASE_QDRANT_URL=${raw} is not a valid URL`, { cause: error })
+  } catch {
+    // The value can hold a key: no message shows it, and Node's own error, which quotes it, is not kept as the cause.
+    throw new Error("MIRABASE_QDRANT_URL is not a valid URL")
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error(`MIRABASE_QDRANT_URL=${raw}: the protocol must be http or https`)
+    throw new Error("MIRABASE_QDRANT_URL: the protocol must be http or https")
   }
   if (url.protocol === "http:" && !isLoopback(url)) {
     throw new Error(
-      `MIRABASE_QDRANT_URL=${raw} is a non-loopback address over http: projection points would leave the host in plaintext with vectors, term frequencies and every filter field. Use https`,
+      "MIRABASE_QDRANT_URL is a non-loopback address over http: projection points would leave the host in plaintext with vectors, term frequencies and every filter field. Use https",
     )
   }
 

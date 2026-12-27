@@ -8,6 +8,7 @@ How to contribute is in [CONTRIBUTING.md](../../CONTRIBUTING.md); who the mainta
 
 | You have | Go to |
 |---|---|
+| Tried Mirabase, and want to say how it went | [This form](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml), in English or Chinese |
 | Something that does not work as documented | A [bug report](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml) |
 | A problem you want solved, or a change you would like | A [feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml), problem first. Not sure yet? Start in [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) |
 | A tool you want connected to Mirabase | An [integration request](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml) |
@@ -37,7 +38,7 @@ The repository agent can post preliminary label suggestions. A maintainer gives 
 
 ## The life of an issue
 
-1. **New.** The issue form adds `triage` and a `type/*` label. A blank issue starts without labels; a maintainer adds them.
+1. **New.** The issue form adds `triage` and a `type/*` label, or `feedback` for a first try, which gets its type at triage. A blank issue starts without labels; a maintainer adds them.
 2. **Triage.** Once a week a maintainer reads every issue labeled
    [`triage`](https://github.com/mirabase/mirabase/issues?q=is%3Aopen+label%3Atriage) and every issue
    [without labels](https://github.com/mirabase/mirabase/issues?q=is%3Aissue+is%3Aopen+no%3Alabel), tries to reproduce bugs, adds
@@ -59,7 +60,9 @@ The repository agent can post preliminary label suggestions. A maintainer gives 
 3. **Work.** Whoever works on it says so in the issue; the maintainer adds `claimed`
    ([Claiming an issue](../../CONTRIBUTING.md#claiming-an-issue)).
 4. **Done.** The issue is closed when the fix reaches `main`, with a link to the commit, and the fix ships in the next
-   release ([CHANGELOG.md](../../CHANGELOG.md)).
+   release ([CHANGELOG.md](../../CHANGELOG.md)). Until that release the closed issue is labeled `next-release`. When the
+   version is out, the maintainer says so in the issue, with the version and how to get it, and removes the label. The
+   changelog entry of a fix someone reported ends with "Reported by @name (#123)".
 
 Only issues that wait on their author are ever closed for lack of activity. A bug or a feature request that waits on
 the maintainers stays open however old it is.
@@ -108,7 +111,7 @@ A maintainer may use an AI tool to find duplicates, try a reproduction or draft 
 | What | Where |
 |---|---|
 | The repository agent suggests issue labels, reviews PR updates when enabled and answers `/tally` commands from maintainers | [Setup, triggers and counting rules](../review-bot.md) |
-| The issue forms add `triage` and a `type/*` label; a blank issue gets no labels | [.github/ISSUE_TEMPLATE/](../../.github/ISSUE_TEMPLATE) |
+| The issue forms add `triage` and a `type/*` label, or `feedback`; a blank issue gets no labels | [.github/ISSUE_TEMPLATE/](../../.github/ISSUE_TEMPLATE) |
 | An issue that waits on its author goes back to `triage` when the author replies; a pull request loses `needs-info` when its author comments, pushes, reopens it or marks it ready for review ("Changes requested" above has the limits) | [back-to-triage.yml](../../.github/workflows/back-to-triage.yml) |
 | What waits on its author with no reply is marked `stale`, then closed (14 + 7 days for issues, 30 + 14 for pull requests; never `priority/p0` or `type/security` issues) | [stale.yml](../../.github/workflows/stale.yml) |
 | Every commit of a pull request is signed off | [dco.yml](../../.github/workflows/dco.yml) |

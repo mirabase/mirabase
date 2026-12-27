@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 
+import { toStorableText } from "../contracts/storable-input.js"
 import type { ConsolidationProgress } from "./consolidation-progress.js"
 import type { Engine } from "../engine.js"
 import { newId } from "../ids.js"
@@ -289,7 +290,7 @@ export class ConsolidationRun {
         counters.totalDays,
         counters.processedDays,
         counters.factCount,
-        counters.lastError ?? null,
+        counters.lastError === undefined ? null : toStorableText(counters.lastError),
         String(CONSOLIDATION_LEASE_SECONDS),
       ],
     )
@@ -342,7 +343,7 @@ export class ConsolidationRun {
         counters.totalDays,
         counters.processedDays,
         counters.factCount,
-        counters.lastError ?? null,
+        counters.lastError === undefined ? null : toStorableText(counters.lastError),
       ],
     )
   }

@@ -17,6 +17,42 @@ import {
 } from "./processing-contracts.js"
 
 describe("processing contracts", () => {
+  test("the message of a failure can always be stored", () => {
+    // A quoted model reply or parser message holds NUL, and the length limit cuts an emoji in half.
+    const sanitized = sanitizeProcessorError(new Error(`bad\u0000reply ${"x".repeat(502)}\u{1f600}`))
+
+    expect(sanitized.message).toBe(`badreply ${"x".repeat(502)}`)
+  })
+
+  test.each([
+    ["api_\u0000key: abcdef1234567890", "secret: [redacted]"],
+    ["Bearer\u0000 sk-abcdefabcdef", "bearer [redacted]"],
+    ["Bea\u0000rer abcdef", "bearer [redacted]"],
+    ["pass\u0000word=hunter22", "secret: [redacted]"],
+    ["Authorization\u0000: Bearer abcdef", "authorization: [redacted]"],
+    ["Bearer\u0000S3CR3TVALUE99", "bearer [redacted]"],
+    ["Bea\u0000rer\u0000\u0000S3CR3TVALUE99", "bearer [redacted]"],
+    ["Authorization: Bearer\u0000S3CR3TVALUE99", "authorization: [redacted]"],
+  ])("a NUL inside or after a keyword does not hide the secret: %j", (message, expected) => {
+    expect(sanitizeProcessorError(new Error(message)).message).toBe(expected)
+  })
+
+  test("the length limit may fall anywhere in a redaction", () => {
+    for (let length = 485; length <= 512; length += 1) {
+      const { message } = sanitizeProcessorError(new Error(`${"x".repeat(length)} token=hunter22`))
+      expect(message).not.toContain("hunter")
+      expect(message.startsWith("x".repeat(length))).toBe(true)
+    }
+  })
+
+  test.each([
+    `HTTP 401 [upstream${"x".repeat(600)}`,
+    `[${"a".repeat(600)}`,
+    `${"x".repeat(505)} [upstream] failed`,
+  ])("the length limit keeps a bracket that is not a redaction (case %#)", (message) => {
+    expect(sanitizeProcessorError(new Error(message)).message).toBe(message.slice(0, 512))
+  })
+
   test("accepts a stable processing id and rejects whitespace", () => {
     const parsed = parseProcessingId("run:01")
 

@@ -16,6 +16,9 @@ export interface HeldFile {
   path: string;
   versions: { id: string; text: string }[];
   trashed: boolean;
+  /** Who made it, and who wrote its latest version. */
+  owner: "importer" | "person";
+  by: "importer" | "person";
   options?: unknown;
 }
 
@@ -29,6 +32,8 @@ export function engine(clock: () => Date = () => new Date()) {
   let serial = 0;
   let before: ((method: string, args: unknown[]) => void) | undefined;
   let after: ((method: string) => Promise<void> | undefined) | undefined;
+  /** How the engine treats the importer's key: as a person's, or as an agent's in a Space of 0.12.0 with either write mode. */
+  let key: "person" | "agent" | "proposing agent" = "person";
   const next = (prefix: string) => `${prefix}${String((serial += 1))}`;
   const memory = (id: string) => {
     const found = memories.find((one) => one.id === id);
@@ -67,15 +72,29 @@ export function engine(clock: () => Date = () => new Date()) {
     if (file === undefined) throw apiError(404, "not_found");
     return file;
   };
+  const latestOf = (file: HeldFile) => file.versions[file.versions.length - 1] as HeldFile["versions"][number];
+  const at = (path: string) => files.find((one) => one.path === path && !one.trashed);
+  /** Memories belong to the project: this agent can only propose a change of one. */
+  const directly = <T>(idempotencyKey: string | undefined, change: () => T): T => {
+    if (key === "proposing agent") throw apiError(403, "proposal_required");
+    return once(idempotencyKey, change);
+  };
+  /** The checks before a change of a file, in the engine's order. */
+  const allow = (file: HeldFile | undefined, { ifMatch, createOnly }: { ifMatch?: string; createOnly?: boolean } = {}, deleting = false) => {
+    if (file !== undefined && key === "proposing agent" && file.owner !== "importer") throw apiError(403, "proposal_required");
+    const latest = file === undefined ? undefined : latestOf(file).id;
+    if ((createOnly === true && latest !== undefined) || (ifMatch !== undefined && ifMatch !== latest)) throw apiError(412, "precondition_failed");
+    if (file !== undefined && key !== "person" && ifMatch === undefined && (!deleting || file.by !== "importer")) throw apiError(428, "precondition_required");
+  };
   const entryOf = (file: HeldFile) => ({ id: file.id, file: file.trashed ? null : { path: file.path }, latest_version_id: file.versions[file.versions.length - 1]?.id, ...(file.trashed ? { trash: { deleted_at: "x" } } : {}) });
   const target: Target = {
     memories: {
       create: call("memories.create", (body, options) =>
-        once(options?.idempotencyKey, () => memories.find((one) => one.status === "confirmed" && one.text === body.text.trim() && one.kind === body.kind) ?? add(body.text, body.kind)),
+        directly(options?.idempotencyKey, () => memories.find((one) => one.status === "confirmed" && one.text === body.text.trim() && one.kind === body.kind) ?? add(body.text, body.kind)),
       ),
-      correct: call("memories.correct", (id, text, options) => once(options?.idempotencyKey, () => correct(id, text))),
+      correct: call("memories.correct", (id, text, options) => directly(options?.idempotencyKey, () => correct(id, text))),
       get: call("memories.get", (id) => ({ ...memory(id) })),
-      forget: call("memories.forget", forget),
+      forget: call("memories.forget", (id) => directly(undefined, () => forget(id))),
       list: async function* ({ status = "confirmed" } = {}) {
         calls.push("memories.list");
         for (const one of [...memories].reverse()) if (one.status === status) yield { ...one };
@@ -90,7 +109,8 @@ export function engine(clock: () => Date = () => new Date()) {
         if (found !== undefined) found.metadata = body.metadata_patch;
       }),
       get: call("entries.get", (id) => entryOf(fileOf(id))),
-      delete: call("entries.delete", (id) => {
+      delete: call("entries.delete", (id, options) => {
+        allow(fileOf(id), options, true);
         fileOf(id).trashed = true;
       }),
     },
@@ -102,23 +122,34 @@ export function engine(clock: () => Date = () => new Date()) {
     files: {
       write: call("files.write", (path, text, options) =>
         once(options?.idempotencyKey, () => {
-          let file = files.find((one) => one.path === path && !one.trashed);
+          let file = at(path);
+          allow(file, options);
           const previous = file?.versions[file.versions.length - 1];
           if (file === undefined) {
-            file = { id: next("ent_"), path, versions: [], trashed: false };
+            file = { id: next("ent_"), path, versions: [], trashed: false, owner: "importer", by: "importer" };
             files.push(file);
           }
           file.options = options;
           const same = previous?.text === text;
-          if (!same) file.versions.push({ id: next("ver_"), text });
+          if (!same) {
+            file.versions.push({ id: next("ver_"), text });
+            file.by = "importer";
+          }
           return { entry: entryOf(file), version_id: file.versions[file.versions.length - 1]?.id, version_created: !same, ...(previous === undefined || same ? {} : { previous_version_id: previous.id }) };
         }),
       ),
-      revert: call("files.revert", (path, version) => {
-        const file = files.find((one) => one.path === path && !one.trashed);
+      read: call("files.read", (path) => {
+        const file = at(path);
+        if (file === undefined) throw apiError(404, "not_found");
+        return { bytes: new TextEncoder().encode(latestOf(file).text), stat: { entryId: file.id, versionId: latestOf(file).id } };
+      }),
+      revert: call("files.revert", (path, version, options) => {
+        const file = at(path);
+        allow(file, options);
         const old = file?.versions.find((one) => one.id === version);
         if (file === undefined || old === undefined) throw apiError(404, "not_found");
         file.versions.push({ id: next("ver_"), text: old.text });
+        file.by = "importer";
         return entryOf(file);
       }),
     },
@@ -135,7 +166,30 @@ export function engine(clock: () => Date = () => new Date()) {
     currentFiles: () => files.filter((one) => !one.trashed).map((one) => one.versions[one.versions.length - 1]?.text ?? ""),
     byText: (text: string) => memories.find((one) => one.status === "confirmed" && one.text === text) as HeldMemory,
     /** What the person does in Mirabase themselves. */
-    person: { add: (text: string, kind = "preference") => add(text, kind), correct, forget },
+    person: {
+      add: (text: string, kind = "preference") => add(text, kind),
+      correct,
+      forget,
+      /** Writes a file, a new one when nothing is at the path. */
+      write: (path: string, text: string): HeldFile => {
+        let file = at(path);
+        if (file === undefined) {
+          file = { id: next("ent_"), path, versions: [], trashed: false, owner: "person", by: "person" };
+          files.push(file);
+        }
+        file.versions.push({ id: next("ver_"), text });
+        file.by = "person";
+        return file;
+      },
+    },
+    /** From here on the importer uses this kind of key. */
+    as: (kind: typeof key) => {
+      key = kind;
+    },
+    fileAt: (path: string) => {
+      const file = at(path);
+      return file === undefined ? undefined : latestOf(file).text;
+    },
     /** Called before each request: throw to refuse it. */
     refuse: (check: typeof before) => {
       before = check;

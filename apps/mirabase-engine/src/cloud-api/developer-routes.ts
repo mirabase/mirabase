@@ -49,6 +49,7 @@ import { registerDeveloperTransferRoutes } from "./resources/developer-transfer-
 import { registerDeveloperTreeRoutes } from "./resources/developer-tree-routes.js"
 import { registerDeveloperUploadRoutes } from "./resources/developer-upload-routes.js"
 import { pathScopedAuth, type CloudHonoEnv } from "./http.js"
+import { storableRequest } from "./storable-request.js"
 import { cloudTenantScope } from "./tenant-middleware.js"
 import type { CostMonitoringConfig } from "../costs/config.js"
 import type { KnowledgeReposConfig } from "../developer-api/knowledge-repos-config.js"
@@ -218,6 +219,8 @@ export function registerDeveloperRoutes(
     // Runs after tenant scoping: rate limiting needs the identity it resolves.
     app.use(surface, developerRequestLimit(limiter, { limits, cache: planCache, ...(prepaidLimits === undefined ? {} : { prepaidLimits }) }))
     app.use(surface, developerBodyReadTimeout(limits))
+    // After the rate limit, so a refused request counts like any other.
+    app.use(surface, storableRequest())
   }
   // Resolves `default` and `ext:<external_id>`; other Space ids pass through without a database query.
   app.use("/v2/spaces/*", developerDefaultSpace(engine))

@@ -64,7 +64,7 @@ usage() {
 Usage: sh install.sh [--help]
 
 Installs the Mirabase starter on this machine into ./mirabase, starts it with Docker Compose (compose.quickstart.yml)
-and prints the commands that load the API URL and key and run the demo.
+and prints the commands to run next.
 
 Run it in one line, or download it to read first:
   curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
@@ -235,6 +235,12 @@ latest_version() {
   esac
 }
 
+fetch_file() {
+  # fetch_file DESTINATION URL, with curl's progress bar when a person is watching.
+  if [ -t 2 ]; then bar="-#"; else bar="-sS"; fi
+  curl -fL "$bar" --retry 3 -o "$1" "$2"
+}
+
 fetch_source() {
   # fetch_source DESTINATION: the repository's files at the chosen release, unpacked into DESTINATION.
   destination=$1
@@ -243,11 +249,11 @@ fetch_source() {
     if [ -f "$MIRABASE_SOURCE" ]; then
       cp "$MIRABASE_SOURCE" "$archive"
     else
-      curl -fsSL --retry 3 -o "$archive" "$MIRABASE_SOURCE" || die "cannot download $MIRABASE_SOURCE"
+      fetch_file "$archive" "$MIRABASE_SOURCE" || die "cannot download $MIRABASE_SOURCE"
     fi
   else
     say "Downloading Mirabase $version from github.com/$REPO"
-    curl -fsSL --retry 3 -o "$archive" "https://github.com/$REPO/archive/refs/tags/v$version.tar.gz" \
+    fetch_file "$archive" "https://github.com/$REPO/archive/refs/tags/v$version.tar.gz" \
       || die "cannot download release $version from github.com/$REPO"
   fi
   mkdir "$destination"
@@ -551,6 +557,27 @@ upgrade() {
   say "The previous files, with the backup in their backup/ directory, are in $previous; the data stays in Docker's volumes"
 }
 
+wait_for_model() {
+  # Shows how far the embedding model started by `prefetch` is; `up` alone shows only that a container is waited for.
+  model_id=$(cd "$dir" && docker compose -f "$COMPOSE_FILE" ps -aq embed-model 2>/dev/null </dev/null) || return 0
+  [ -n "$model_id" ] && [ "$(docker inspect -f '{{.State.Running}}' "$model_id" 2>/dev/null </dev/null)" = true ] || return 0
+  say "Downloading the embedding model (610 MiB, once)"
+  started=$(date +%s)
+  next=60
+  while [ "$(docker inspect -f '{{.State.Running}}' "$model_id" 2>/dev/null </dev/null)" = true ]; do
+    amount=$(docker logs --tail 1 "$model_id" 2>/dev/null </dev/null | grep ' of .* MiB$' || true)
+    elapsed=$(($(date +%s) - started))
+    if [ -n "$amount" ] && [ -t 1 ]; then
+      printf '\r\033[K%s' "$amount"
+    elif [ -n "$amount" ] && [ "$elapsed" -ge "$next" ]; then
+      next=$((next + 60))
+      say "$amount"
+    fi
+    sleep 2
+  done
+  if [ -t 1 ]; then printf '\r\033[K'; fi
+}
+
 main() {
   for arg in "$@"; do
     case "$arg" in
@@ -615,10 +642,12 @@ main() {
 
   keep_port
   warn_blocked_port
-  if [ -n "$prefetch_pid" ]; then wait "$prefetch_pid" 2>/dev/null || true; fi
-  say "Starting the starter. The first start downloads the embedding model (610 MiB) once; to watch the download, run"
-  say "'docker compose -f $COMPOSE_FILE logs -f embed-model' in $dir from another terminal. When it has to build the"
-  say "engine image it takes about 6 to 15 minutes, depending on the machine and the network. Later starts take seconds."
+  if [ -n "$prefetch_pid" ]; then
+    wait "$prefetch_pid" 2>/dev/null || true
+    wait_for_model
+  fi
+  if [ -n "$build" ]; then say "Building the engine image: about 6 to 15 minutes"; fi
+  say "Starting Mirabase"
   if ! (cd "$dir" && docker compose -f "$COMPOSE_FILE" up -d --wait ${build:+"$build"} </dev/null); then
     say "" >&2
     say "The starter did not become healthy. Checking what is wrong (./scripts/self-host.sh doctor --starter):" >&2
@@ -638,46 +667,39 @@ main() {
   fi
 
   say ""
-  say "Mirabase is running on 127.0.0.1 (the starter: keep it on this machine; not for real data)."
+  say "Mirabase is running on this machine. This starter is for trying it out. For real data, see docs/self-hosting.md."
   choose_models
   offer_skills
-  say ""
-  say "Next, in this shell:"
-  say ""
-  say "  cd $dir"
-  say "  eval \"\$(docker compose -f $COMPOSE_FILE exec -T engine node dist/starter/main.js env)\""
-  say "  docker compose -f $COMPOSE_FILE exec engine node dist/starter/main.js demo"
-  say "  ./scripts/setup-models.sh   # connect a real model: export a provider key or run Ollama first"
-  say ""
-  say "The eval line loads MIRABASE_API_URL and the root key into your shell; the last line writes, edits and searches"
-  say "a file. README.md there shows how to use the SDKs."
   next_steps
-  if [ "$models" != chosen ]; then
-    say ""
-    say "No model answers or extracts memories yet: files, versions, search and context packs work without one. Choose"
-    say "one before you import your own files (a provider key in your shell, or Ollama on this machine):"
-    say ""
-    say "  ./scripts/setup-models.sh"
-  fi
   skills_summary
 }
 
 next_steps() {
-  # The console and an agent of its own: `scripts/self-host.sh console` and `agent`, in releases that have them.
-  grep -q '^  agent) agent ;;' "$dir/scripts/self-host.sh" 2>/dev/null || return 0
+  # `try`, `agent` and `console` are printed for the releases that have them.
+  has() { grep -q "^  $1) $2 " "$dir/scripts/self-host.sh" 2>/dev/null; }
   say ""
-  say "Connect an agent with its own key, limited to one Space (the key is kept in ~/.config/mirabase/, never printed),"
-  say "and add it to your MCP client with the lines this prints:"
-  say ""
-  say "  ./scripts/self-host.sh agent --starter              # --read-only, --space ext:<repository>, --name <agent>"
-  say ""
-  say "Open the console (files, memories, the context an agent receives, agents, Spaces and keys) in your browser:"
-  say ""
-  say "  ./scripts/self-host.sh console --starter"
-  if ! command -v mirabase >/dev/null 2>&1; then
+  if has try try_file; then
+    say "Ask a question about one of your files:"
     say ""
-    say "The console is served by the mirabase CLI: 'brew tap mirabase/tap && brew trust --tap mirabase/tap && brew install mirabase/tap/mirabase' or 'npm install -g @mirabase/cli'."
+    say "  cd $dir"
+    say "  ./scripts/self-host.sh try FILE \"QUESTION\""
+  else
+    say "See a write, an edit and a search:"
+    say ""
+    say "  cd $dir"
+    say "  docker compose -f $COMPOSE_FILE exec engine node dist/starter/main.js demo"
   fi
+  say ""
+  say "Then:"
+  say ""
+  if has agent agent; then
+    say "  ./scripts/self-host.sh agent --starter      # connect Claude Code, Codex or another MCP client"
+    say "  ./scripts/self-host.sh console --starter    # open the console in your browser"
+  fi
+  if [ "$models" != chosen ]; then
+    say "  ./scripts/setup-models.sh                   # add a model for written answers and memories"
+  fi
+  say "  eval \"\$(docker compose -f $COMPOSE_FILE exec -T engine node dist/starter/main.js env)\"   # address and root key for the SDKs"
 }
 
 warn_blocked_port() {
@@ -703,11 +725,11 @@ choose_models() {
   fi
   [ "${MIRABASE_SETUP_MODELS:-}" != no ] || return 0
   [ -t 1 ] && [ -r /dev/tty ] && command -v bash >/dev/null 2>&1 || return 0
-  say ""
-  say "Which model should answer and extract memories? (scripts/setup-models.sh; run it again any time to change it)"
-  say ""
+  # Nothing to choose from is no question: `next_steps` names the command. Earlier releases ask all the same.
+  if_found=
+  if grep -q '^    --if-found)' "$dir/scripts/setup-models.sh" 2>/dev/null; then if_found=--if-found; fi
   # A refusal or a failed check is not a failed install: the starter runs, and the command can be run again.
-  (cd "$dir" && bash scripts/setup-models.sh --stack starter </dev/tty) || true
+  (cd "$dir" && bash scripts/setup-models.sh --stack starter ${if_found:+"$if_found"} </dev/tty) || true
   if grep -Eq '^[[:space:]]*LLM_BASE_URL=.' "$dir/.env" 2>/dev/null; then models=chosen; fi
 }
 
@@ -809,6 +831,8 @@ skills_summary() {
   case "$skills" in
     silent) return 0 ;;
     commands)
+      # Without Claude Code there is no command to run; `agent` in `next_steps` connects other clients.
+      command -v claude >/dev/null 2>&1 || return 0
       say ""
       say "The skills for your coding agent (github.com/$SKILLS_REPO) are not installed. For Claude Code:"
       say ""

@@ -49,6 +49,7 @@
 #   --embedding bundled|hash|ollama|openai|dashscope   change the embedder; existing content is re-embedded in the background
 #   --embedding-model NAME      for `--embedding ollama`: which of its embedding models (default: the first one it has)
 #   --deep                      with --check: also a summary and a memory extraction (setup runs them after writing)
+#   --if-found                  end without a word when there is no provider key and no local model to offer
 #   --no-restart                write the settings, do not restart or check
 #   --no-rollback               keep the new settings even when a model fails its check (default: put the previous
 #                               settings back and restart with them)
@@ -77,7 +78,7 @@ die() { printf '\033[1;31m[models]\033[0m %s\n' "$*" >&2; exit 1; }
 [ -f "$PRESETS" ] || die "missing $PRESETS (this checkout is incomplete)"
 
 STACK="" PROVIDER="" LLM_MODEL_ARG="" LLM_BASE_ARG="" LLM_PROTOCOL_ARG="" KEY_ENV_ARG="" OCR=auto ASR=auto EMBEDDING="" EMBED_MODEL_ARG=""
-RESTART=yes ASSUME_YES=no CHECK_ONLY=no DEEP=no ROLLBACK=yes
+RESTART=yes ASSUME_YES=no CHECK_ONLY=no DEEP=no ROLLBACK=yes IF_FOUND=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --stack) STACK=${2:?}; shift 2 ;;
@@ -93,6 +94,7 @@ while [ $# -gt 0 ]; do
     --embedding-model) EMBED_MODEL_ARG=${2:?}; shift 2 ;;
     --no-restart) RESTART=no; shift ;;
     --no-rollback) ROLLBACK=no; shift ;;
+    --if-found) IF_FOUND=yes; shift ;;
     --yes|-y) ASSUME_YES=yes; shift ;;
     --check) CHECK_ONLY=yes; shift ;;
     --deep) DEEP=yes; shift ;;
@@ -406,6 +408,8 @@ done
 [ -z "$OLLAMA_MODELS" ] || FOUND+=("ollama")
 [ -z "$LMSTUDIO_MODELS" ] || FOUND+=("lmstudio")
 
+[ "$IF_FOUND" = no ] || [ -n "$PROVIDER" ] || [ ${#FOUND[@]} -gt 0 ] || exit 0
+
 if [ -z "$PROVIDER" ]; then
   echo "Models for the $STACK deployment (settings file: $FILE_NAME)"
   echo
@@ -461,6 +465,11 @@ if [ -z "$PROVIDER" ]; then
     case "${choice:-1}" in 1) ;; 2) EMBEDDING=ollama ;; *) die "no such choice: $choice" ;; esac
   fi
   echo
+  if [ "$PROVIDER" = none ] && [ -z "$EMBEDDING" ] && ! grep -Eq '^[[:space:]]*LLM_BASE_URL=.' "$FILE" 2>/dev/null; then
+    # No model is set and none is wanted: there is nothing to write, restart or check.
+    echo "No model for now. Run ./scripts/setup-models.sh to add one later."
+    exit 0
+  fi
 fi
 
 # ---- what to write ----------------------------------------------------------------------------------------------------
@@ -828,7 +837,7 @@ if [ "$STACK" = self-host ]; then
   # The one-shot that fetches the bundled model reads these two settings from a file of its own (no secret in it).
   grep -E '^(MIRABASE_EMBEDDING|MIRABASE_EMBED_URL)=' "$FILE" >"$ROOT/.self-host/embed.env" || true
 fi
-say "wrote $FILE_NAME (mode 0600; the key is in it, keep it out of version control)"
+say "wrote $FILE_NAME (mode 0600$(printf '%s\n' ${SETTINGS[@]+"${SETTINGS[@]}"} | grep -v '^LLM_API_KEY=\(local\|stub-not-a-secret\)$' | grep -q '_API_KEY=' && echo "; the key is in it, keep it out of version control"))"
 
 if [ "$RESTART" = no ]; then
   say "not restarted (--no-restart). Apply with: ${COMPOSE[*]} up -d --wait"

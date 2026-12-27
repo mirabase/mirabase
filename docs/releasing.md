@@ -282,6 +282,8 @@ A release published while the repository has immutable releases on also carries 
        npm dist-tag add "@mirabase/$p@$V" next
    done
    ```
+8. **Final versions:** go through the closed issues labeled `next-release`. Where the fix is in this version, tell the
+   reporter the version and how to get it, then remove the label. An issue whose fix is not in this version keeps it.
 
 A version that is out cannot be changed or re-used. If something is wrong, deprecate it on npm, yank it on PyPI and
 release the next patch version. For a vulnerability, follow [SECURITY.md](../SECURITY.md#how-a-fix-is-released):

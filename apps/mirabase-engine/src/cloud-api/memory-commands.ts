@@ -9,7 +9,7 @@ import {
 import { memoryRow } from "../memory-store/store.js"
 import { CANDIDATE_REVIEW_STATE, entryIdOfDistilledFact } from "../consolidation/entry-distillation.js"
 import { liftCorrectionSuppression, lockSuppressionScopeExclusive, suppressionScopes } from "../consolidation/fact-suppressions.js"
-import { StorableInstantSchema } from "../contracts/storable-instant.js"
+import { StorableInstantSchema } from "../contracts/storable-input.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import type { AgentMemoryKind } from "../entries/agent-memory-policy.js"

@@ -11,6 +11,8 @@
 
 import { atxHeading } from "@mirabase/evidence"
 
+import { headUnits } from "./storable-input.js"
+
 export const READ_DEFAULT_MAX_CHARS = 16_000
 export const READ_MAX_CHARS = 100_000
 /**
@@ -88,7 +90,7 @@ export function outlineOf(text: string, bounded = true): OutlineItem[] {
       // Heading detection is shared with citation locating (`atxHeading`) and is linear; a regex here would backtrack
       // cubically on long whitespace lines.
       const heading = atxHeading(line)
-      if (heading !== undefined) items.push({ level: heading.level, title: heading.title.slice(0, 200), offset: codePoints })
+      if (heading !== undefined) items.push({ level: heading.level, title: headUnits(heading.title, 200), offset: codePoints })
     }
     if (newline === -1) break
     codePoints += codePointLength(text, lineStart, newline + 1)

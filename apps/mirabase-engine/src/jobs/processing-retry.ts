@@ -1,5 +1,6 @@
 import { runInTenantScope } from "@mirabase/database"
 
+import { noteUnrecordedChange } from "../change-feed/feed.js"
 import type { Db } from "../db/db.js"
 import { isTenantLifecycleWriteRejected } from "../db/tenant-lifecycle-fence.js"
 import { log } from "../observability/logger.js"
@@ -59,8 +60,10 @@ export async function retryInterruptedProcessing(db: Db, limit: number): Promise
 
 async function requeue(db: Db, job: DueJob): Promise<boolean> {
   return db.transaction(async (tx) => {
-    // The entry lock is the one writes, deletes and the manual reprocess take. Nothing here waits for a lock, so the
-    // order cannot deadlock with a worker (job first); a busy row is left to the next sweep.
+    // The entry lock is the one writes, deletes and the manual reprocess take. These rows are not
+    // waited for, so the order cannot deadlock with a worker (job first); a busy row is left to the next sweep. Only the
+    // row of the Space's change number is waited for, last, after the callback: the order of every write to the feed
+    // (`change-feed/feed.ts`), which takes no lock after it.
     const entry = await tx.query(
       `SELECT 1 FROM entries WHERE id = $1 AND latest_version_id = $2 AND deleted = FALSE FOR NO KEY UPDATE SKIP LOCKED`,
       [job.entry_id, job.version_id],
@@ -88,6 +91,7 @@ async function requeue(db: Db, job: DueJob): Promise<boolean> {
       [job.id, MAX_JOB_ATTEMPTS - 1],
     )
     await signalJobReadyOnce(tx)
+    noteUnrecordedChange(tx, job.entry_id)
     return true
   })
 }

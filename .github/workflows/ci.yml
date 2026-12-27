@@ -792,9 +792,9 @@ jobs:
           grep -q '^5\. Memories extracted from the file (by the stand-in' demo-stand-in.txt
           grep -q '^6\. Answer (by the stand-in' demo-stand-in.txt
           grep -q 'We ship the Quokka release on Monday' demo-stand-in.txt
-      # The three quickstart scripts docs/walkthrough.md sends people to, against this starter, with the stand-in
-      # the step above connected (it answers the last step of quickstart.sh). After the timed start, so the setup below
-      # does not count.
+      # The quickstart scripts docs/walkthrough.md sends people to, and examples/async_files.py, against this starter,
+      # with the stand-in the step above connected (it answers the last step of quickstart.sh). After the timed start, so
+      # the setup below does not count.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -880,7 +880,7 @@ jobs:
             scripts/install.sh scripts/install.test.sh scripts/self-host.sh scripts/self-host-k8s.sh scripts/self-host-aws.sh \
             scripts/setup-models.sh scripts/lib/model-presets.sh scripts/lib/docker-check.sh \
             scripts/self-host-smoke.sh scripts/self-host.test.sh scripts/quickstart-smoke.sh \
-            deploy/embeddings/fetch-model.sh \
+            deploy/embeddings/fetch-model.sh deploy/embeddings/fetch-model.test.sh \
             scripts/dev/setup.sh scripts/dev/stack.sh scripts/dev/start-api.sh scripts/dev-certs.sh \
             scripts/setup-hooks.sh scripts/hooks/lint.sh .githooks/pre-commit scripts/lib/fetch-ports.sh \
             scripts/lib/sparse-copy.sh scripts/lib/sparse-copy.test.sh scripts/lib/retry-pull.sh \
@@ -901,6 +901,8 @@ jobs:
         run: bash scripts/self-host-k8s.test.sh
       - name: install.sh against a stand-in docker
         run: bash scripts/install.test.sh
+      - name: fetch-model.sh against a stand-in curl
+        run: bash deploy/embeddings/fetch-model.test.sh
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

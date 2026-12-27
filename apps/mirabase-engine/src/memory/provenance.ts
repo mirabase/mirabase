@@ -4,6 +4,7 @@ import type { Queryable } from "@mirabase/database"
 
 import { recordForgottenAtUserRequest } from "../change-feed/feed.js"
 
+import { dropConflictRows } from "./conflict-relations.js"
 import { deleteUnreferencedObservations, observationIdSql, PROVENANCE_OBSERVATIONS_MARK } from "./observations.js"
 
 /**
@@ -70,9 +71,10 @@ export type ProvenanceReason = (typeof PROVENANCE_REASONS)[number]
  * (`DELETE /v2/memories/{id}`, `cloud-api/memory-forgetting.ts`). The `memory_id` names the forget (`forgetHolderId` of
  * the memory the caller named; the table does not link a memory to itself), each memory it hid (the named one, copies
  * of the sentence, the wordings it replaced; for a memory written as an Entry, the entries and facts it superseded) is
- * a `related_memory_id`, and `created_at` is when it was forgotten.
+ * a `related_memory_id`, and `created_at` is when it was forgotten. `may_update`, `may_repeat` and `distinct` belong to
+ * `conflict-relations.ts`.
  */
-export const MEMORY_RELATIONS = ["updates", "extends", "derives", "forgets", "forgotten"] as const
+export const MEMORY_RELATIONS = ["updates", "extends", "derives", "forgets", "forgotten", "may_update", "may_repeat", "distinct"] as const
 export type MemoryRelation = (typeof MEMORY_RELATIONS)[number]
 
 export function quoteHash(quote: string): string {
@@ -526,6 +528,9 @@ export async function dropMemoryProvenance(
     [tenant, [...memoryIds], kind],
   )
   await deleteUnreferencedObservations(db, tenant, { by: "provenance", ids: quoted })
+  if (kind === "account") {
+    await dropConflictRows(db, tenant, memoryIds)
+  }
   if (kind === "fact") {
     await db.query(
       "DELETE FROM memory_relations WHERE tenant = $1 AND (memory_id = ANY($2::text[]) OR related_memory_id = ANY($2::text[]))",

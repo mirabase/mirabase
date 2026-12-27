@@ -184,7 +184,9 @@ async function compute(engine: Engine, run: LeasedKnowledgeRun, settings: Cluste
           return { factId: first.factId, textKey: first.textKey }
         })
         let label: LandingLabel = { kind: "keep" }
-        const keeps = old !== undefined && keepsLabel(old, representatives, textKeyOf, engine.topicNamer.promptVersion, engine.topicNamer.model)
+        const keeps = old !== undefined && keepsLabel(
+          old, representatives, textKeyOf, engine.topicNamer.promptVersion, engine.topicNamer.model, engine.topicNamer.formerModel,
+        )
         if (!keeps) {
           if (namingBudget > 0) {
             namingBudget -= 1

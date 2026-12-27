@@ -229,10 +229,16 @@ const OBJECT_CALL_TIMEOUT_MS = 10_000
  * uploads left in the cursor of failed exports (abort the session, then delete an object that may already be merged).
  * Tenants being deleted are skipped; tenant deletion collects theirs. Object deletion is idempotent, so replicas
  * sweeping at once delete at most twice. A deployment without an object store does nothing.
+ *
+ * A job whose delete fails is left out of the rest of the run and goes behind the others for the next ones. Deletes that
+ * time out can use up the time of a run: the next one starts with the jobs it did not reach. The order is kept in
+ * `next_run_at`, which nothing else reads once a job is finished; `updated_at` is shown by the API, and the claim takes
+ * the newest one of a tenant for the time it was last served.
  */
 export async function sweepExportArtifacts(db: Db, objects: ExternalObjectStore | undefined, signal?: AbortSignal): Promise<number> {
   if (objects === undefined) return 0
   let cleared = 0
+  const failed: string[] = []
   const stopped = (): boolean => signal?.aborted === true
   for (let batch = 0; batch < SWEEP_MAX_BATCHES; batch += 1) {
     if (stopped()) break
@@ -242,10 +248,11 @@ export async function sweepExportArtifacts(db: Db, objects: ExternalObjectStore 
         WHERE job.kind = 'export'
           AND ((job.artifact_object_ref IS NOT NULL AND job.artifact_expires_at <= now())
             OR (job.finished_at IS NOT NULL AND job.cursor IS NOT NULL))
+          AND job.id <> ALL($2::text[])
           AND NOT EXISTS (SELECT 1 FROM tenant_lifecycle_state AS state WHERE state.tenant = job.tenant AND state.state <> 'active')
-        ORDER BY job.updated_at, job.id
+        ORDER BY job.next_run_at, job.id
         LIMIT $1`,
-      [SWEEP_BATCH],
+      [SWEEP_BATCH, failed],
     ))).rows
     if (rows.length === 0) break
     for (const row of rows) {
@@ -262,6 +269,8 @@ export async function sweepExportArtifacts(db: Db, objects: ExternalObjectStore 
       } catch (error) {
         // If the delete fails, keep the row and retry next round, so the object never becomes an orphan.
         log.warn("tree_jobs.export_artifact_sweep_failed", { job_id: row.id }, error)
+        failed.push(row.id)
+        await runAcrossAllTenants("due-work-scan", () => db.query("UPDATE tree_jobs SET next_run_at = now() WHERE tenant = $1 AND id = $2", [row.tenant, row.id]))
         continue
       }
       await runAcrossAllTenants("due-work-scan", () => db.query(

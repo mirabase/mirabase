@@ -575,6 +575,22 @@ class Memories(Resource):
     def undo(self, memory_id: str, *, options: RequestOptions | None = None) -> types.MemoryUndoReceipt:
         return self._ops.memories_undo(memory_id=memory_id, options=options)
 
+    def resolve_conflict(
+        self,
+        memory_id: str,
+        other_id: str,
+        action: Literal["keep_both", "replace"],
+        *,
+        options: RequestOptions | None = None,
+    ) -> types.MemoryConflictReceipt:
+        """Decide on two memories listed in each other's ``conflicts``. Needs ``memory:confirm``.
+
+        ``keep_both`` closes the note or takes a replacement back; ``replace`` lets the later one replace the earlier.
+        """
+        return self._ops.memories_resolve_conflict(
+            memory_id=memory_id, other_id=other_id, body={"action": action}, options=options
+        )
+
     def provenance(self, memory_id: str, *, options: RequestOptions | None = None) -> types.MemoryProvenance:
         """Where a memory came from."""
         return self._ops.memories_provenance(memory_id=memory_id, options=options)

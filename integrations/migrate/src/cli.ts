@@ -14,7 +14,7 @@ import type { SpaceSource } from "./agents/space.js";
 import { pageCommand } from "./agents-app/command.js";
 import { detectAll, detectSource } from "./detect.js";
 import { expandInputs, type Input } from "./inputs.js";
-import { plural, SETTINGS_REASONS, SOURCE_LABELS, skipLabel } from "./labels.js";
+import { keptLines, plural, SETTINGS_REASONS, SOURCE_LABELS, skipLabel } from "./labels.js";
 import { planInputs } from "./load.js";
 import type { Plan, PlanItem, Source } from "./plan.js";
 import { pullMem0 } from "./pull/mem0.js";
@@ -250,6 +250,7 @@ function printReport(plan: Plan, report: Report, options: { api: string; stateFi
     console.log(`  Spaces: ${report.spaces.map((space) => `${space.externalId === undefined ? space.id : `ext:${space.externalId}`} (${number(space.written)})`).join(", ")}`);
   }
   for (const { reason, count } of report.leftOut) console.log(`  Left out now: ${skipLabel(reason)}: ${number(count)}`);
+  for (const line of keptLines(report)) console.log(`  ${line}`);
   if (report.provenancePending > 0) console.log(`  ${plural(report.provenancePending, "memory was", "memories were")} written with provenance still pending; running again adds it.`);
   if (report.waitedSeconds > 0) console.log(`  Waited ${number(report.waitedSeconds)} s on rate limits and lost connections.`);
   const verification = report.verification;
@@ -365,7 +366,7 @@ async function undoCommand(args: readonly string[]): Promise<number> {
     else {
       console.log(`Undo the import recorded in ${file} (${originOf(api)}, ${log.header.destination.placement}):`);
       console.log(`  ${plural(memories.length, "memory", "memories")} would be forgotten (restorable), ${plural(entries.length, "Entry", "Entries")} moved to the trash.`);
-      if (preexisting > 0) console.log(`  ${plural(preexisting, "memory", "memories")} existed before the import and stay.`);
+      if (preexisting > 0) console.log(`  ${plural(preexisting, "memory or file", "memories or files")} existed before the import and stay.`);
       console.log("  Spaces are left in place.\n\nNothing was changed. Add --apply to undo.");
     }
     return 0;
@@ -381,6 +382,14 @@ async function undoCommand(args: readonly string[]): Promise<number> {
   if (asJson) console.log(JSON.stringify({ applied: true, report }, null, 2));
   else {
     console.log(`Forgot ${plural(report.forgotten, "memory", "memories")} and moved ${plural(report.deleted, "Entry", "Entries")} to the trash. Failed: ${number(report.failed.length)}.`);
+    const { keptChanged = [] } = report;
+    if (keptChanged.length > 0) {
+      console.log(`Kept ${plural(keptChanged.length, "file", "files")} changed in Mirabase after the import:`);
+      for (const name of keptChanged.slice(0, 10)) console.log(`  ${name}`);
+      if (keptChanged.length > 10) console.log(`  ... and ${number(keptChanged.length - 10)} more (use --json for all).`);
+    }
+    for (const failure of report.failed.slice(0, 10)) if (failure.message !== report.stopped) console.log(`  Failed: ${failure.key}: ${failure.message}`);
+    if (report.failed.length > 10) console.log(`  ... and ${number(report.failed.length - 10)} more (use --json for all).`);
     if (report.stopped !== undefined) console.log(`Stopped early: ${report.stopped}`);
   }
   return report.failed.length > 0 || report.stopped !== undefined ? 1 : 0;

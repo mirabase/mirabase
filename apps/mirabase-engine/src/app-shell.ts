@@ -20,7 +20,7 @@ import {
   isTenantLifecycleWriteRejected,
   tenantLifecycleWriteRejected,
 } from "./db/tenant-lifecycle-fence.js"
-import { unstorableInput } from "./db/unstorable-input.js"
+import { unstorableInput } from "./contracts/storable-input.js"
 import { newId } from "./ids.js"
 import type { ObservabilityVariables } from "./observability/http.js"
 import { requestObservability } from "./observability/http.js"

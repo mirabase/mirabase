@@ -42,6 +42,8 @@ export function keepsLabel(
   textKeyOf: ReadonlyMap<string, string>,
   promptVersion: number,
   model: string | undefined,
+  /** `TopicNamer.formerModel`: a name with this model in its key is kept too, or with no model when it is `null`. */
+  formerModel?: string | null,
 ): boolean {
   if (current.labelLocked || current.labelSource === "owner") return true
   if (current.labelSource !== "model" || current.labelKey === null || current.derivedFrom.length === 0) return false
@@ -52,7 +54,9 @@ export function keepsLabel(
     inputs.push({ factId, textKey })
   }
   // Same inputs with the same statements, prompt and model as when it was named.
-  if (labelKeyOf(promptVersion, model, current.labelLanguage ?? undefined, inputs) !== current.labelKey) return false
+  const madeBy = (candidate: string | undefined): boolean =>
+    labelKeyOf(promptVersion, candidate, current.labelLanguage ?? undefined, inputs) === current.labelKey
+  if (!madeBy(model) && (formerModel === undefined || !madeBy(formerModel ?? undefined))) return false
   const named = new Set(current.derivedFrom)
   const overlap = representatives.filter((representative) => named.has(representative.factId)).length
   return overlap >= Math.min(KEEP_LABEL_OVERLAP, representatives.length, named.size)

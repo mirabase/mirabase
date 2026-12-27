@@ -1,8 +1,8 @@
 # mirabase CLI
 
-The `mirabase` command: read a Mirabase Space, sync a local directory with it, mount it as a folder, work on
-branches, save a Git repository into a Space and connect your coding agent, from any terminal or CI job. It is a Go
-program for macOS and Linux (arm64 and x64); there is no Windows build.
+The `mirabase` command: read and search a Mirabase Space, ask it questions, store memories, sync a local directory with
+it, mount it as a folder, work on branches, save a Git repository into a Space and connect your coding agent, from any
+terminal or CI job. It is a Go program for macOS and Linux (arm64 and x64); there is no Windows build.
 
 ## Install
 
@@ -32,7 +32,10 @@ exec -T engine node dist/starter/main.js env)"` in a checkout sets both) and cre
 | --- | --- |
 | `mirabase ls [path] --space <id>` | Lists a folder of main; `-R` for everything below it. A key that can only read is enough |
 | `mirabase cat <path> --space <id>` | Prints a file of main; `--text` prints the parsed text, `--offset` and `--max-chars` a part of it |
-| `mirabase pull <dir> --space <id>` | Downloads main, or one folder of it (`--path`), and on later runs only what changed. Keeps files you edited unless `--force`; deletes nothing and leaves out `.git` |
+| `mirabase pull <dir> --space <id>` | Downloads main, or one folder of it (`--path`), and on later runs only what changed. Keeps files you edited unless `--force`; deletes nothing and leaves out `.git`. With `--dry-run`, it lists the files it would download and writes nothing |
+| `mirabase search <query> [--space <id>[,<id>]]` | Finds passages in files, pages and conversations of a Space, showing the file, its version and the best-matching sentence. `--memory` includes memories, `--path` filters to one folder, `--limit` sets the result count (10), and `--full` prints whole passages. Requires no server model; a read-only key is enough |
+| `mirabase ask <question> [--space <id>[,<id>]]` | Answers a question with numbered sources, each with its file and version. Streams the answer in a terminal. Requires a server model that answers and a key with `knowledge:answer` |
+| `mirabase remember <sentence> --space <id>` | Stores one sentence as a memory and prints where it was stored, similar memories, and how to undo it. `-` reads the sentence from standard input. `--scope agent` keeps it for the key's agent; `--scope account` stores it about you for every Space. A key that can only propose memories sends it for approval |
 | `mirabase connect <host>` | Adds the MCP endpoint to Claude Code, Codex, Cursor, VS Code, Devin Desktop (formerly Windsurf), Claude Desktop or DeepSeek Harness (since 0.11.5). Needs and writes no key |
 | `mirabase web [--addr 127.0.0.1:4011] [--open] [--classic]` | Starts the Mirabase console in the browser, for the server at `MIRABASE_API_URL`. Listens on a loopback address only, and prints a link that works once: the browser that opens it can use the console until the command stops, and nothing else on the machine is served its pages. The API key stays in the CLI process and is never sent to the browser. `--open` opens it in the default browser, `--classic` the small dashboard of earlier versions |
 | `mirabase sync <dir> --space <id>` | Pulls, watches and pushes a directory, without FUSE; `--once` for one round |
@@ -43,10 +46,11 @@ exec -T engine node dist/starter/main.js env)"` in a checkout sets both) and cre
 | `mirabase space list\|create\|rename\|delete\|access` | Manages Spaces and who can use them |
 | `mirabase key list\|narrow\|revoke` | Manages access keys. `narrow` takes access away without replacing the key |
 | `mirabase team add <name> --space <id>[,<id>] --out <file>` | Makes an agent for a team member, lets it use the Spaces and writes its access key to a file only you can read |
+| `mirabase feedback [--log <file>\|-]` | Prints your version and system, and with `--log` the warnings and errors of an engine log, to paste when you [tell us what happened](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml). Leaves out keys, addresses, file names and the text of files and memories. Sends nothing; a self-hosted server is asked for its version |
 | `mirabase completion bash\|zsh\|fish` | Prints a shell completion script, for example `eval "$(mirabase completion bash)"` |
 | `mirabase version` | Prints the version |
 
-`ls`, `cat` and `pull` read main and create no branch. `sync` and `mount` work on the branch you pass with `--branch`.
+`ls`, `cat`, `pull`, `search` and `ask` read main and create no branch. `sync` and `mount` work on the branch you pass with `--branch`.
 Without it they go on with the one the directory was last used with, and open one the first time; when that branch is
 merged or gone, they stop and ask for another. What a directory was last used with is kept for each spelling of the
 Space: `ext:notes` and its id `col_...` count as two. Main changes only when you merge the branch
@@ -67,6 +71,33 @@ the file empty to end them. `sync` and `pull` do not transfer `.git`, and write 
 
 A command line that cannot be run as written (a missing argument or `--space`, an unknown `git` subcommand) exits
 with 2; other failures, such as a server refusal or a missing `MIRABASE_API_KEY`, exit with 1.
+
+## Search, ask and remember
+
+```sh
+mirabase search "refund policy" --space ext:support
+mirabase ask "Who approves refunds?" --space ext:support
+mirabase remember "We ship on Fridays." --space default
+git log -1 --format=%s | mirabase remember - --space ext:web --kind progress
+```
+
+Without `--space` or `MIRABASE_SPACE`, `search` and `ask` use every Space the key can read. Both accept multiple
+comma-separated Spaces. `remember` requires one, except with `--scope account`.
+
+With a key for an agent in proposal mode, or a key without `memory:confirm`, `remember` prints `waiting for approval`
+for project memories (`--scope project`, the default). If the memory is already in effect, it prints
+`already remembered` instead. The server saves the sentence as a note, extracts the memory, and chooses its kind. The
+memory takes effect once someone confirms it on the console's Memory page. If the server does not create memories from
+notes, it keeps only the note; `remember` reports this and exits with 3.
+
+`ask` exits with 3 when the sources do not answer the question. On a server without a model, it exits with 1 and
+explains how to connect one; `search` still works. When the model does not finish in time, `ask` also exits with 1.
+
+`--json` prints one JSON object: the server's response for `search` and `ask`, and for `remember` a `status` (`stored`,
+`already_stored`, `waiting_for_approval` or `note_only`) with the server's `memory` or `receipt`.
+
+Stored text can contain terminal escape sequences. These commands strip control characters from printed output; `--json`
+escapes them.
 
 ## Spaces, keys and team members
 

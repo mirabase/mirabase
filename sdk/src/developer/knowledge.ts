@@ -20,6 +20,7 @@ import type {
   ForgetRequest,
   ForgetRequestUndoReceipt,
   Memory,
+  MemoryConflictReceipt,
   MemoryForgetReceipt,
   MemoryProvenance,
   MemoryRestoreReceipt,
@@ -30,6 +31,7 @@ import type {
   MergeResult,
   JobReceipt,
   PendingProcessing,
+  ResolveMemoryConflictRequest,
   ReviewMemoryRequest,
   SearchHit,
   SearchMemory,
@@ -357,6 +359,14 @@ export class MemoriesResource {
 
   undo(memoryId: string, options?: RequestOptions): Promise<MemoryUndoReceipt> {
     return this.context.ops.memoriesUndo({ pathParams: { memory_id: memoryId } }, options);
+  }
+
+  /**
+   * Decides on two memories listed in each other's `conflicts`: `keep_both` closes the note or takes a replacement
+   * back, `replace` lets the later one replace the earlier one. Needs `memory:confirm`.
+   */
+  resolveConflict(memoryId: string, otherId: string, action: ResolveMemoryConflictRequest["action"], options?: RequestOptions): Promise<MemoryConflictReceipt> {
+    return this.context.ops.memoriesResolveConflict({ pathParams: { memory_id: memoryId, other_id: otherId }, body: { action } }, options);
   }
 
   /** Where a memory came from. */

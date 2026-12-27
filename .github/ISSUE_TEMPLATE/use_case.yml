@@ -2,11 +2,16 @@ name: Share a use case
 description: How you use Mirabase, or something you built with it. Rough is fine.
 labels: ["type/docs", "area/examples", "triage"]
 body:
+  - type: markdown
+    attributes:
+      value: >-
+        This page is public: leave out keys and private data. For a security issue,
+        [report it privately](https://github.com/mirabase/mirabase/security/policy). Never post it here.
   - type: textarea
     id: use
     attributes:
       label: What do you use Mirabase for?
-      description: What goes in, what comes out, and who or which agents use it. Leave out keys and private data.
+      description: What goes in, what comes out, and who or which agents use it.
     validations:
       required: true
   - type: textarea

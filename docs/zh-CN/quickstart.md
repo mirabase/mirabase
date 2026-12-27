@@ -112,6 +112,7 @@ npm install @mirabase/sdk
 
 ```python
 # Debian、Ubuntu 和 Homebrew 的 Python 不允许在虚拟环境之外用 pip 安装（PEP 668），先建一个虚拟环境。
+# 需要 Python 3.11 或更高版本（macOS 自带 3.9）。版本过低时，pip 会报 "No matching distribution found for mirabase"。
 python3 -m venv .venv && . .venv/bin/activate
 pip install mirabase
 ```
@@ -379,7 +380,7 @@ else:
 **自部署**
 
 > [!NOTE]
-> 这一步需要语言模型，入门环境不预设任何模型：连接模型之前，请求返回 503 `answer_not_configured`。导出一个模型服务商的 Key 或启动 Ollama，然后运行 `./scripts/setup-models.sh`，见 [连接模型](self-hosting-overview.md#models)。模型调用发往你自己的服务商，受它的限额约束，不计入 Mirabase 的套餐。如果由你自己的模型生成回答，改用 [上下文](https://mirabase.io/zh/developers/retrieval#context) 获取证据。
+> 这一步需要语言模型，入门环境不预设任何模型：连接模型之前，请求返回 503 `answer_not_configured`。没有模型可跳过这一步：第 2 步已返回原文，第 4 步连接的 Agent 会用自己的模型回答。要连接模型，请导出一个模型服务商的 Key 或启动 Ollama，然后运行 `./scripts/setup-models.sh`，见 [连接模型](self-hosting-overview.md#models)。模型调用发往你自己的服务商，受它的限额约束，不计入 Mirabase 的套餐。如果由你自己的模型生成回答，改用 [上下文](https://mirabase.io/zh/developers/retrieval#context) 获取证据。
 
 <!-- /switch -->
 
@@ -453,3 +454,4 @@ claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp?too
 5. 为每个最终用户 [单独建一个 Space](concepts.md#space-per-user)，用你自己的用户 id 找到它。
 6. 让 Agent 的写入 [经过提案和审核](https://mirabase.io/zh/developers/files#proposals)，或 [限制其可写入的目录](https://mirabase.io/zh/developers/permissions#roots)。
 7. 按 [更完整的 curl 演练](../walkthrough.md) 继续：安全地编辑文件、查看历史、合并分支。
+8. [说说用得怎么样](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml)，一分钟就行，中英文都可以。

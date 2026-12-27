@@ -356,6 +356,23 @@ describe("occurred_at on PATCH /v2/entries/{id}", () => {
   })
 })
 
+describe("occurred_at through a copy", () => {
+  test("a copied file and a copied folder keep the time of the source, and a source without one gives none", async () => {
+    const at = "2021-06-01T09:00:00.000Z"
+    await json<Write>(await put("/trip/day-1.md", "dated\n", { occurred_at: at }), 201)
+    await json<Write>(await put("/trip/notes.md", "undated\n"), 201)
+    const { copies } = await json<{ copies: readonly { path: string; entry_id: string }[] }>(
+      await send("POST", `${SPACE}/tree/operations`, { operations: [
+        { op: "copy", from: "/trip/day-1.md", to: "/one.md" },
+        { op: "copy", from: "/trip", to: "/trip-copy" },
+      ] }),
+    )
+    const times: Record<string, string | undefined> = {}
+    for (const copy of copies) times[copy.path] = (await entryOf(copy.entry_id)).occurred_at
+    expect(times).toEqual({ "/one.md": at, "/trip-copy/day-1.md": at, "/trip-copy/notes.md": undefined })
+  })
+})
+
 describe("occurred_at through a branch (what `mirabase sync` sends)", () => {
   type MergeBody = { readonly merged_items: readonly { readonly path: string; readonly entry_id?: string }[] }
   const nodeTime = async (path: string): Promise<string | null | undefined> => (await fixture.admin.query<{ occurred_at: string | null }>(

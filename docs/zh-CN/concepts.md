@@ -198,7 +198,7 @@ Entry 是一份来源的稳定身份：文件、网址或一段文本。每次�
 
 记忆是一条有范围、状态和来源的陈述：账户记忆、以 Entry 写入的记忆，或从 Entry 提炼出的事实。提炼出的事实不是 Entry，它的 id 也不是 Entry id；范围、状态和有效期见 [记忆模型](https://mirabase.io/zh/developers/memory#model)。
 
-写入记忆时不会与已有的记忆比对。两条互相矛盾的记忆（例如先要简短的英文回复、后要详细的中文回复）都会生效，也都可能进入上下文。要替换一条记忆，请用 `POST /v2/memories/{memory_id}/correct` 更正它：旧的陈述不再生效，由新的陈述取代。
+记忆比对默认关闭。只有部署和 Space 都开启时，写入的记忆才会与已有记忆比对（见[记忆之间的变更](#changes-between-memories)）。互相矛盾的两条记忆（例如先要简短的英文回复，后要详细的中文回复）都会生效，也都可能进入上下文。要替换一条记忆，请用 `POST /v2/memories/{memory_id}/correct` 更正：新陈述会取代旧陈述，旧陈述随之失效。
 
 ### 提炼设置
 
@@ -229,7 +229,7 @@ curl -X PATCH "$MIRABASE_API_URL/v2/spaces/$SPACE_ID" \
 | `types[].attributes` | 每个类型最多 10 个。`type` 取 `string`、`number`、`integer`、`boolean` 或 `date`；`string` 可列出最多 20 个 `enum` 值；`required` 可选。不支持嵌套结构。 |
 
 - 省略某个键：保留已存的值。传 `null`：清除该项。`types` 整体替换。`"extraction": null`：全部清除。
-- 适用范围：所有成员写入该 Space 的内容。所有者在 `GET /v2/spaces/{space_id}` 读取全部设置；其他成员只读取 `types`，不显示 `instructions`。
+- 适用范围：所有成员写入该 Space 的内容。所有者在 `GET /v2/spaces/{space_id}` 读取全部设置；其他成员只读取 `types` 和 `conflicts`，不显示 `instructions`。
 - 返回位置：带类型的记忆在 `GET /v2/memories`、`GET /v2/memories/{id}`、检索命中和上下文条目的 `memory`、`output: "memories"` 的 `memories`，以及返回这些内容的 MCP 工具中带 `custom_type` 与 `attributes`。知识条目和上下文的紧凑文本不带，按 id 读取记忆。
 - 校验规则：未定义的类型、未声明的属性、类型不符的值会被丢弃；必填属性缺少有效值时，记忆保留但不带类型。属性值中的凭据与记忆正文同样遮蔽。
 - 类型范围：仅限记忆类型。知识层的实体不按自定义类型分类。
@@ -241,6 +241,28 @@ curl -X PATCH "$MIRABASE_API_URL/v2/spaces/$SPACE_ID" \
 - 请求中：设置作为带引号的数据附在内容之后，不进入系统提示词。
 - 返回后（代码校验）：解析输出格式，要求每条记忆引用来源，按 Space 的定义校验自定义字段。
 - 未做：不过滤 `instructions` 的措辞。所有者决定 Space 记什么；上述校验约束结果，不约束意图。
+
+<a id="changes-between-memories"></a>
+### 记忆之间的变更
+
+默认关闭。设置 `MIRABASE_MEMORY_CONFLICTS=on` 后，每条新保存的记忆会与同一 Space、同一范围内最接近的至多五条记忆比对。比对在保存请求返回后于后台执行，每条记忆仅做一次简短的模型调用。模型过慢、未配置或未给出可用结果时，记忆照常保存，跳过比对。
+
+Space 所有者通过 `PATCH /v2/spaces/{space_id}` 的 `extraction.conflicts` 指定处理方式。未设置时，该 Space 关闭比对。
+
+```bash
+curl -X PATCH "$MIRABASE_API_URL/v2/spaces/$SPACE_ID" \
+  -H "Authorization: Bearer $MIRABASE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"extraction": {"conflicts": "propose"}}'
+```
+
+- `propose`：新记忆更改或重复较早的记忆时，在两条记忆上同时记录，两条均继续生效。
+- `replace`：确定的更改还会取代较早的记忆，后者变为 `superseded`。两条记忆均保留原文和来源。
+
+只有同一写入者的两条记忆之间出现明确更改时，才会直接取代。以下情况仅作记录：模型不确定；新记忆仅在一段时间内有效，或只是计划；较早的记忆信息比新记忆多、已置顶，或由他人写入；Agent 在该 Space 中只能提议更改。同一次比对中若有其他记忆由他人写入，也仅作记录。账户记忆从不自动取代；开启开关后，它们之间的更改会记录下来，供本人查看。
+
+`GET /v2/memories` 和 `GET /v2/memories/{memory_id}` 会在 `conflicts` 中列出这些记忆对，前提是你能读取另一条记忆。通过 `POST /v2/memories/{memory_id}/conflicts/{other_id}` 处理一对记忆：`{"action": "keep_both"}` 用于关闭记录，或随时撤销一次取代；`{"action": "replace"}` 用于让较晚的记忆取代较早的记忆。选择都保留后，只要两条原文不变，系统不会再次提出。
+
+限制：从文件和对话中提炼的记忆，以及超过 1,000 个字符的记忆，均不参与比对。忘记或抹除一条记忆时，被它取代的记忆会一并处理；如需保留较早的记忆，请先发送 `keep_both`。
 
 <a id="branch"></a>
 ## 分支

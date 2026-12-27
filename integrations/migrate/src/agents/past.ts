@@ -6,6 +6,7 @@
  * - `out:<id>`: a memory or text the person left out. It stays out while its words are the same.
  * - `same:<id>`: a memory that says the same as an item, word for word, once the project's name is in front of it.
  * - `name:<project>`: what the person calls a project.
+ * - `ext:<external id>`: a name the person gave for this Space, so that it is found again without a key.
  * - `run:<id>`: one import, and whether it ended.
  *
  * It holds ids, fingerprints, project names and times: never the text of a memory. It is only made when something is
@@ -15,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { digestOf } from "../plan.js";
-import { type Destination, digestMark, normaliseApi, StateLog, type StateRecord } from "../state.js";
+import { type Destination, digestMark, findLog, normaliseApi, StateLog, type StateRecord } from "../state.js";
 import { folderIn } from "./registry.js";
 import type { ScanOptions } from "./types.js";
 
@@ -41,7 +42,7 @@ interface RunRecord extends StateRecord {
   readonly end?: 1;
 }
 
-const PREFIXES = ["piece:", "out:", "same:", "name:", "run:"] as const;
+const PREFIXES = ["piece:", "out:", "same:", "name:", "ext:", "run:"] as const;
 const isItem = (record: StateRecord): record is ItemRecord => !PREFIXES.some((prefix) => record.k.startsWith(prefix));
 /** A run that was cut short goes on under its own name when it is this recent. */
 const RESUME_WITHIN_MS = 24 * 60 * 60 * 1000;
@@ -65,7 +66,7 @@ export class Past {
     readonly file: string,
     readonly destination: Destination,
   ) {
-    if (existsSync(file)) this.log = StateLog.read(file);
+    this.log = findLog(file);
     for (const record of this.items()) this.index(record);
   }
 
@@ -80,9 +81,21 @@ export class Past {
     if (!existsSync(folder)) return [];
     return readdirSync(folder)
       .filter((name) => FILE.test(name))
-      .map((name) => StateLog.read(join(folder, name)).header.destination)
+      .flatMap((name) => findLog(join(folder, name))?.header.destination ?? [])
       .filter((destination) => destination.api === normaliseApi(api))
       .map((destination) => Past.open(folder, destination));
+  }
+
+  /**
+   * The log of the Space that is named. Logs go by the Space's id: for `ext:<external id>` it is the one an import
+   * under that name wrote to last, or undefined when there was none on this computer.
+   */
+  static named(folder: string, api: string, space: string): Past | undefined {
+    if (!space.startsWith("ext:")) return Past.open(folder, { api, placement: `space:${space}` });
+    const since = (past: Past) => past.get<RunRecord>(space)?.s ?? "";
+    return Past.found(folder, api)
+      .filter((past) => past.get(space) !== undefined)
+      .sort((a, b) => since(b).localeCompare(since(a)))[0];
   }
 
   private index({ k, w, id }: ItemRecord, was?: ItemRecord): void {
@@ -183,6 +196,11 @@ export class Past {
   startRun(run: { readonly id: string; readonly started: Date }): void {
     const record: RunRecord = { k: `run:${run.id}`, r: run.id, s: run.started.toISOString() };
     if (this.get(record.k) === undefined) this.record(record);
+  }
+
+  /** Remembers the name `ext:<external id>` the person gave for this Space. */
+  recordSpaceName(name: string, at: Date): void {
+    this.record({ k: name, s: at.toISOString() } as RunRecord);
   }
 
   endRun(id: string): void {

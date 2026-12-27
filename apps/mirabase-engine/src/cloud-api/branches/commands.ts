@@ -27,6 +27,7 @@ import { branchTooLarge, branchWriteTransaction, notifyBranchChange, openBranchW
  */
 
 const NameSchema = z.string().min(1).max(255).regex(/^[^\p{Cc}]+$/u, "name cannot contain control characters")
+  .refine((name) => Buffer.byteLength(name, "utf8") <= 255, "name is limited to 255 bytes")
 
 export const MAX_BRANCH_TTL_DAYS = 365
 

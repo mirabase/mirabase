@@ -117,6 +117,7 @@ starting points; change them in your copy.
 |---|---|---|---|
 | `MirabaseOrphanUploadCleanupFailing` | info | Cleanup of abandoned uploads failed in the last 6 hours | The object store's credentials and reachability |
 | `MirabaseIdempotencySweepFailing` | info | The sweep of expired idempotency records failed | The workers' logs; the table only grows meanwhile |
+| `MirabaseRetentionStepNotFinishing` | warning | An hourly cleanup step failed, timed out, or was skipped at least 3 times in 6 hours, or 3 times in 12 hours without finishing once | The workers' logs; what each outcome means is in [Self-hosting](self-hosting.md#network-and-security), "The hourly cleanup" |
 | `MirabaseContextBudgetOverrun` | info | A context pack exceeded its token budget | Report it: the compiler should never do this |
 | `MirabaseStorageUsageDriftNeedsOperator` | warning | A Space's storage counter has differed from its stored bytes by more than the repair threshold on two runs | `column-backfill storage --tenant <t> --space <s>`, then `--apply` ([storage reconciliation](self-hosting.md#network-and-security)) |
 | `MirabaseStorageUsageOrphanCounter` | info | A deleted Space still holds a storage counter | `MIRABASE_STORAGE_RECONCILE=repair` drops it; or the same command with `--apply` |

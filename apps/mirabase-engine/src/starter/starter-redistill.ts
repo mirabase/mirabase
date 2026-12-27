@@ -14,11 +14,12 @@
 
 import { runAcrossAllTenants } from "@mirabase/database"
 
+import { roleModel } from "../adapters/llm.js"
 import { resolveStorageLayout } from "../bootstrap/runtime-boundary.js"
 import { runDistillBackfill } from "../consolidation/distill-backfill.js"
 import { createEngine } from "../engine.js"
 import { asExternalObjectStore, createObjectStoreFromEnv } from "../object-store/index.js"
-import { usesStandInModel } from "./starter-serve.js"
+import { standInRoles } from "./starter-serve.js"
 import { applySecrets, readSecrets, starterStateDir } from "./starter-state.js"
 
 const DEFAULT_RATE_PER_MINUTE = 30
@@ -47,7 +48,8 @@ export function parseRedistillArgs(args: readonly string[]): RedistillOptions {
 export async function runStarterRedistill(
   processEnv: NodeJS.ProcessEnv, options: RedistillOptions, write: (line: string) => void,
 ): Promise<number> {
-  if ((processEnv["LLM_BASE_URL"]?.trim() ?? "") === "" || usesStandInModel(processEnv)) {
+  const distiller = roleModel("distill", processEnv)
+  if (distiller.kind === "none" || standInRoles(processEnv).memories) {
     write("No language model is connected to this engine. Connect one first: ./scripts/setup-models.sh")
     return 1
   }
@@ -60,7 +62,7 @@ export async function runStarterRedistill(
     return 1
   }
   applySecrets(env, secrets)
-  const model = env["LLM_MODEL"]?.trim() ?? "the model"
+  const model = distiller.kind === "endpoint" ? distiller.model : "the model"
   const storage = resolveStorageLayout(env)
   const objects = asExternalObjectStore(createObjectStoreFromEnv(env))
   const engine = await createEngine({ l0Dir: storage.l0, env }, objects === undefined ? {} : { objects })

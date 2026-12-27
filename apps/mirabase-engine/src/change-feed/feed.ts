@@ -17,6 +17,11 @@ import { createChangeWaiterHub, type ChangeWaiterHub } from "./waiters.js"
  * actual write: the port wraps `Db.transaction` and runs it after the callback and before COMMIT, so the append is
  * always the last step of the transaction by construction. A rollback discards the buffer.
  *
+ * What readers of the feed are not told about (an entry `pathCanBeLinked` keeps out of it, a retry, a memory event
+ * with the switch off) still writes the row of the Space's change number again, without changing the number. By its
+ * version a remembered read of the Space (`cloud-api/space-read-cache.ts`) is known to be old, on every instance. No
+ * reader is given that version.
+ *
  * When the switch is off the port does not wrap, the handle is not in `openTransactions`, and `recordChange` does
  * nothing and adds no statement. Write sites do not fetch the port from `engine`, because some paths have only the
  * transaction handle; whether the handle is registered is the switch.
@@ -24,7 +29,9 @@ import { createChangeWaiterHub, type ChangeWaiterHub } from "./waiters.js"
  * Lock order: every transaction that gets here already holds `FOR UPDATE` on the Space row, taken by the
  * `space_transition_write_fence` trigger (migration 0053) for transactions that change `entries` and by
  * `openPathWriter` for path-only ones. The row lock on heads and the `FOR KEY SHARE` of the foreign key therefore come
- * after the Space lock, so purge, job rollback and `/v2` writes cannot form a cycle.
+ * after the Space lock, so purge, job rollback and `/v2` writes cannot form a cycle. Transactions that hold no Space
+ * lock (a retry, a follow-up job) wait for the heads row last, after their entry, version and job rows. So nothing may
+ * take a lock after the append, and several heads rows are taken in one fixed order (`inLockOrder`).
  */
 export type ChangeOp = "create" | "update" | "move" | "delete" | "restore" | ProcessingOp | MemoryOp
 
@@ -187,6 +194,8 @@ type OpenTransaction = {
    * them; no event is written.
    */
   readonly settled: Set<string>
+  /** Entries whose Space changed in this transaction in a way no event says (`noteUnrecordedChange`). */
+  readonly unrecorded: Set<string>
   /**
    * Whether processing events are on (`MIRABASE_DEVELOPER_PROCESSING_EVENTS`). When off, the map below stays empty.
    */
@@ -233,6 +242,15 @@ export function recordVersionSettled(tx: Transaction, entryId: string): boolean 
   const open = openTransactions.get(tx)
   open?.settled.add(entryId)
   return open !== undefined
+}
+
+/**
+ * Notes that something a remembered read of the Space counts changed for this entry without an event: its processing was
+ * started again or stopped on request, or one of its memories changed while memory events are off. The Space's change
+ * number stays; only the row version of its head moves.
+ */
+export function noteUnrecordedChange(tx: object, entryId: string): void {
+  openTransactions.get(tx)?.unrecorded.add(entryId)
 }
 
 /**
@@ -364,9 +382,9 @@ export function recordsMemoryEvents(tx: object): boolean {
 
 /**
  * Records a memory event (`MEMORY_OPS`). `entryId` is the entry the event is written on: the source entry of a
- * distilled fact, or a written memory's own entry. The kind is read at commit when not given. Does nothing when the
- * switch is off or the handle is not registered. Takes any handle, so a caller holding only a `Queryable` that is the
- * transaction can record.
+ * distilled fact, or a written memory's own entry. The kind is read at commit when not given. With the switch off only
+ * the Space's reads are told (`noteUnrecordedChange`); does nothing when the handle is not registered. Takes any
+ * handle, so a caller holding only a `Queryable` that is the transaction can record.
  */
 export function recordMemoryEvent(
   tx: object,
@@ -380,7 +398,8 @@ export function recordMemoryEvent(
   },
 ): void {
   const open = openTransactions.get(tx)
-  if (open?.memory !== true) return
+  if (open === undefined) return
+  if (!open.memory) return noteUnrecordedChange(tx, input.entryId)
   open.drafts.push({
     entryId: input.entryId, op: input.op,
     detail: {
@@ -402,7 +421,7 @@ export function recordMemoryEvents(
   kinds?: ReadonlyMap<string, string>,
   options: { readonly erased?: boolean } = {},
 ): void {
-  if (!recordsMemoryEvents(tx)) return
+  if (!openTransactions.has(tx)) return
   for (const memoryId of new Set(memoryIds)) {
     const kind = kinds?.get(memoryId)
     recordMemoryEvent(tx, {
@@ -610,18 +629,28 @@ function spacesLeft(drafts: readonly ChangeDraft[]): ReadonlyMap<string, string>
   return left
 }
 
-async function resolveEvents(tx: Transaction, open: OpenTransaction): Promise<readonly ChangeEvent[]> {
+type SpaceRef = { readonly tenant: string; readonly spaceId: string }
+
+/** The events to write, and the Spaces of drafts the feed does not tell its readers about. */
+async function resolveEvents(
+  tx: Transaction, open: OpenTransaction,
+): Promise<{ readonly events: readonly ChangeEvent[]; readonly silent: readonly SpaceRef[] }> {
   const ids = [...new Set(open.drafts.map((draft) => draft.entryId))]
   const facts = new Map((await tx.query<EntryFacts>(ENTRY_FACTS_SQL, [ids])).rows.map((row) => [row.id, row]))
   const drafts = withMemoryEvents(open, facts)
   const kinds = open.memory ? await factKinds(tx, drafts) : new Map<string, string>()
   const left = open.memory ? spacesLeft(drafts) : new Map<string, string>()
-  return drafts.flatMap((draft): readonly ChangeEvent[] => {
+  const silent: SpaceRef[] = []
+  const events = drafts.flatMap((draft): readonly ChangeEvent[] => {
     const entry = facts.get(draft.entryId)
-    if (entry === undefined || !pathCanBeLinked(entry)) return []
+    if (entry === undefined) return []
     const memoryDraft = isMemoryDraftDetail(draft.detail) ? draft.detail : undefined
     const spaceId = draft.spaceId ?? (memoryDraft === undefined ? undefined : left.get(draft.entryId)) ?? entry.collection_id
     if (spaceId === null) return []
+    if (!pathCanBeLinked(entry)) {
+      silent.push({ tenant: entry.tenant, spaceId })
+      return []
+    }
     const detail = isMemoryDraftDetail(draft.detail) ? memoryDetailOf(draft.detail, entry, draft, kinds, open.memoryRef) : draft.detail
     if (memoryDraft !== undefined && detail === undefined) return []
     const live = entry.node_space_id === spaceId
@@ -641,17 +670,25 @@ async function resolveEvents(tx: Transaction, open: OpenTransaction): Promise<re
       ...(open.actor === undefined || open.writer === undefined ? {} : { writer: open.writer }),
     }]
   })
+  return { events, silent }
 }
 
-function bySpace(events: readonly ChangeEvent[]): readonly (readonly ChangeEvent[])[] {
-  const groups = new Map<string, ChangeEvent[]>()
-  for (const event of events) {
-    const key = JSON.stringify([event.tenant, event.spaceId])
-    const group = groups.get(key)
-    if (group === undefined) groups.set(key, [event])
-    else group.push(event)
+type SpaceChanges = { readonly space: SpaceRef; readonly events: ChangeEvent[] }
+
+/**
+ * The events of each Space, none for a Space that is only in `silent`. A transaction that spans several Spaces locks
+ * the heads rows in this fixed order.
+ */
+function inLockOrder(events: readonly ChangeEvent[], silent: readonly SpaceRef[]): readonly SpaceChanges[] {
+  const groups = new Map<string, SpaceChanges>()
+  const groupOf = (space: SpaceRef): SpaceChanges => {
+    const key = JSON.stringify([space.tenant, space.spaceId])
+    const group = groups.get(key) ?? { space, events: [] }
+    groups.set(key, group)
+    return group
   }
-  // A transaction that spans several Spaces locks the heads rows in a fixed order.
+  for (const event of events) groupOf(event).events.push(event)
+  for (const space of silent) groupOf(space)
   return [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, group]) => group)
 }
 
@@ -668,16 +705,22 @@ const WRITER_NAME_SQL = (keyParam: string): string => `(SELECT name FROM api_key
  *
  * One statement does three things: heads, events and the notification. PostgreSQL delivers the notification only at
  * COMMIT.
+ *
+ * The head of a Space in `silent` without an event is written again as it is: no sequence number, no notification.
  */
 export async function appendChangeEvents(
   tx: Transaction,
   events: readonly ChangeEvent[],
   topic: ChangeFeed["topic"],
+  silent: readonly SpaceRef[] = [],
 ): Promise<readonly string[]> {
   const topics: string[] = []
-  for (const group of bySpace(events)) {
+  for (const { space, events: group } of inLockOrder(events, silent)) {
     const first = group[0]
-    if (first === undefined) continue
+    if (first === undefined) {
+      await tx.query("UPDATE space_change_heads SET seq = seq WHERE tenant = $1 AND space_id = $2", [space.tenant, space.spaceId])
+      continue
+    }
     const digest = topic(first.tenant, first.spaceId)
     topics.push(digest)
     if (group.some((event) => event.detail !== undefined)) {
@@ -777,11 +820,7 @@ function ancestorsJson(ids: readonly string[] | null | undefined): string | null
  * woken too and find nothing new.
  */
 async function notifySettled(tx: Transaction, entryIds: ReadonlySet<string>, topic: ChangeFeed["topic"]): Promise<readonly string[]> {
-  const spaces = await tx.query<{ readonly tenant: string; readonly collection_id: string }>(
-    "SELECT DISTINCT tenant, collection_id FROM entries WHERE id = ANY($1::text[]) AND collection_id IS NOT NULL",
-    [[...entryIds]],
-  )
-  const digests = spaces.rows.map((row) => topic(row.tenant, row.collection_id))
+  const digests = (await spacesOf(tx, entryIds)).map((space) => topic(space.tenant, space.spaceId))
   if (digests.length > 0) {
     await tx.query("SELECT pg_notify($1, item.digest) FROM unnest($2::text[]) AS item(digest)", [SPACE_CHANGE_CHANNEL, digests])
   }
@@ -804,6 +843,14 @@ export async function eraseChangePathsOfEntry(tx: Queryable, tenantId: string, e
   )
 }
 
+async function spacesOf(tx: Transaction, entryIds: ReadonlySet<string>): Promise<readonly SpaceRef[]> {
+  const spaces = await tx.query<{ readonly tenant: string; readonly collection_id: string }>(
+    "SELECT DISTINCT tenant, collection_id FROM entries WHERE id = ANY($1::text[]) AND collection_id IS NOT NULL",
+    [[...entryIds]],
+  )
+  return spaces.rows.map((row) => ({ tenant: row.tenant, spaceId: row.collection_id }))
+}
+
 function instrumentDb(
   db: Db, topic: ChangeFeed["topic"], waiters: ChangeWaiterHub,
   switches: { readonly processing: boolean; readonly memory: boolean; readonly memoryRef: MemoryRef },
@@ -817,7 +864,7 @@ function instrumentDb(
       let appendedEvents = false
       const result = await db.transaction(async (tx) => {
         const open: OpenTransaction = {
-          drafts: [], retiredPaths: new Map(), retiredAncestors: new Map(), priorAncestors: new Map(), settled: new Set(),
+          drafts: [], retiredPaths: new Map(), retiredAncestors: new Map(), priorAncestors: new Map(), settled: new Set(), unrecorded: new Set(),
           processing: switches.processing, memory: switches.memory, memoryRef: switches.memoryRef, finishedSteps: new Map(),
           actor: undefined, writer: undefined,
         }
@@ -826,7 +873,9 @@ function instrumentDb(
         if (open.finishedSteps.size > 0) await processedDrafts(tx, open)
         // Runs before the append: appending events must stay the last step of the transaction.
         const settled = open.settled.size > 0 ? await notifySettled(tx, open.settled, topic) : []
-        const appended = open.drafts.length > 0 ? await appendChangeEvents(tx, await resolveEvents(tx, open), topic) : []
+        const { events, silent } = open.drafts.length > 0 ? await resolveEvents(tx, open) : { events: [], silent: [] }
+        const unrecorded = open.unrecorded.size > 0 ? await spacesOf(tx, open.unrecorded) : []
+        const appended = await appendChangeEvents(tx, events, topic, [...silent, ...unrecorded])
         published = [...settled, ...appended]
         appendedEvents = appended.length > 0
         return outcome

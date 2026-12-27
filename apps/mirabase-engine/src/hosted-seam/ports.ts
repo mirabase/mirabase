@@ -108,7 +108,10 @@ export type KeyRevealRequester = {
   readonly consoleSessionId?: string | undefined
 }
 
-/** One run of the hosted billing chores on the worker's retention timer, with its operator channel bound. */
+/**
+ * One run of the hosted billing chores on the worker's retention timer, with its operator channel bound. The signal
+ * means that the worker stops, never that the run took too long (`sweepBillingStep`).
+ */
 export type BillingSweepRunner = (engine: Engine, signal: AbortSignal) => Promise<void>
 
 export type HostedPorts = {

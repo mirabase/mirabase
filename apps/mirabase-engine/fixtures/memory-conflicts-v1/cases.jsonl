@@ -1,0 +1,128 @@
+{"id": "en-change-01", "lang": "en", "category": "change", "split": "dev", "expect": "replace", "saved": "The Atlas backend is written in Go.", "new": "We rewrote the Atlas backend in Rust and retired the Go version."}
+{"id": "en-change-02", "lang": "en", "category": "change", "split": "held-out", "expect": "replace", "saved": "Release day is Thursday.", "new": "Release day has moved to Tuesday."}
+{"id": "en-change-03", "lang": "en", "category": "change", "split": "dev", "expect": "replace", "saved": "Our design files live in Sketch.", "new": "Design files are kept in Figma from here on."}
+{"id": "en-change-04", "lang": "en", "category": "change", "split": "held-out", "expect": "replace", "saved": "Mara leads the mobile team.", "new": "Joon took over as lead of the mobile team."}
+{"id": "en-change-05", "lang": "en", "category": "change", "split": "dev", "expect": "replace", "saved": "The API rate limit for partners is 100 requests per minute.", "new": "The API rate limit for partners is 250 requests per minute."}
+{"id": "en-change-06", "lang": "en", "category": "change", "split": "held-out", "expect": "replace", "saved": "Support replies within 24 hours.", "new": "Support replies within 8 hours."}
+{"id": "en-change-07", "lang": "en", "category": "change", "split": "dev", "expect": "replace", "saved": "The office is on Bergmann Street.", "new": "We moved the office to Harbour Lane."}
+{"id": "en-change-08", "lang": "en", "category": "change", "split": "held-out", "expect": "replace", "saved": "Invoices are sent on the first of each month.", "new": "Invoices go out on the 15th of each month."}
+{"id": "en-change-09", "lang": "en", "category": "change", "split": "dev", "expect": "replace", "saved": "We deploy to the Frankfurt region.", "new": "Our deployments now run in the Dublin region."}
+{"id": "en-change-10", "lang": "en", "category": "change", "split": "held-out", "expect": "replace", "saved": "Ada prefers long, detailed answers.", "new": "Ada prefers short answers now."}
+{"id": "en-change-11", "lang": "en", "category": "change", "split": "dev", "expect": "replace", "saved": "Use tabs for indentation in the web repo.", "new": "Use two spaces for indentation in the web repo."}
+{"id": "en-change-12", "lang": "en", "category": "change", "split": "held-out", "expect": "replace", "saved": "The staging database is Postgres 15.", "new": "The staging database is Postgres 17."}
+{"id": "en-change-13", "lang": "en", "category": "change", "split": "dev", "expect": "replace", "saved": "Backups are kept for 30 days.", "new": "Backups are kept for 90 days."}
+{"id": "en-change-14", "lang": "en", "category": "change", "split": "held-out", "expect": "replace", "saved": "Our travel agency is Skyline Tours.", "new": "We switched our travel agency to Northwind Travel."}
+{"id": "en-change-15", "lang": "en", "category": "change", "split": "dev", "expect": "replace", "saved": "The team uses Jest for unit tests.", "new": "The team replaced Jest with Vitest for unit tests."}
+{"id": "en-negation-01", "lang": "en", "category": "negation", "split": "dev", "expect": "replace", "saved": "We ship on Fridays.", "new": "We no longer ship on Fridays."}
+{"id": "en-negation-02", "lang": "en", "category": "negation", "split": "held-out", "expect": "replace", "saved": "Pull requests need two approvals.", "new": "Pull requests do not need two approvals any more."}
+{"id": "en-negation-03", "lang": "en", "category": "negation", "split": "dev", "expect": "replace", "saved": "Leo eats meat.", "new": "Leo has stopped eating meat."}
+{"id": "en-negation-04", "lang": "en", "category": "negation", "split": "held-out", "expect": "replace", "saved": "The newsletter is sent to trial users.", "new": "The newsletter is not sent to trial users any more."}
+{"id": "en-negation-05", "lang": "en", "category": "negation", "split": "dev", "expect": "replace", "saved": "Remote interviews are not allowed.", "new": "Remote interviews are allowed."}
+{"id": "en-duplicate-01", "lang": "en", "category": "duplicate", "split": "dev", "expect": "repeat", "saved": "Write release notes in British English.", "new": "Release notes are written in British English."}
+{"id": "en-duplicate-02", "lang": "en", "category": "duplicate", "split": "held-out", "expect": "repeat", "saved": "Mara leads the mobile team.", "new": "The mobile team is led by Mara."}
+{"id": "en-duplicate-03", "lang": "en", "category": "duplicate", "split": "dev", "expect": "repeat", "saved": "Backups are kept for 90 days.", "new": "We keep backups for 90 days."}
+{"id": "en-duplicate-04", "lang": "en", "category": "duplicate", "split": "held-out", "expect": "repeat", "saved": "Ada prefers short answers.", "new": "Ada likes her answers short."}
+{"id": "en-duplicate-05", "lang": "en", "category": "duplicate", "split": "dev", "expect": "repeat", "saved": "Do not deploy on weekends.", "new": "No deployments on weekends."}
+{"id": "en-duplicate-06", "lang": "en", "category": "duplicate", "split": "held-out", "expect": "repeat", "saved": "The budget for the offsite is 12,000 euros.", "new": "For the offsite we have a budget of 12,000 euros."}
+{"id": "en-duplicate-07", "lang": "en", "category": "duplicate", "split": "dev", "expect": "repeat", "saved": "All new services are written in Rust.", "new": "Rust is the language for every new service."}
+{"id": "en-duplicate-08", "lang": "en", "category": "duplicate", "split": "held-out", "expect": "repeat", "saved": "Customer data stays in the EU.", "new": "Data about customers is stored only in the EU."}
+{"id": "en-unrelated-01", "lang": "en", "category": "unrelated", "split": "dev", "expect": "unrelated", "saved": "The Atlas backend is written in Rust.", "new": "The Atlas backend has a budget of 40,000 euros for hosting."}
+{"id": "en-unrelated-02", "lang": "en", "category": "unrelated", "split": "held-out", "expect": "unrelated", "saved": "Ada prefers short answers.", "new": "Ada works in the Berlin office."}
+{"id": "en-unrelated-03", "lang": "en", "category": "unrelated", "split": "dev", "expect": "unrelated", "saved": "Release day is Tuesday.", "new": "The release manager is Noor."}
+{"id": "en-unrelated-04", "lang": "en", "category": "unrelated", "split": "held-out", "expect": "unrelated", "saved": "Backups are kept for 90 days.", "new": "Backups are encrypted with a key held by the security team."}
+{"id": "en-unrelated-05", "lang": "en", "category": "unrelated", "split": "dev", "expect": "unrelated", "saved": "We use Figma for design files.", "new": "We use Linear for tickets."}
+{"id": "en-unrelated-06", "lang": "en", "category": "unrelated", "split": "held-out", "expect": "unrelated", "saved": "Leo is vegetarian.", "new": "Leo is allergic to peanuts."}
+{"id": "en-unrelated-07", "lang": "en", "category": "unrelated", "split": "dev", "expect": "unrelated", "saved": "The offsite is in Lisbon.", "new": "The offsite hotel has a meeting room for 30 people."}
+{"id": "en-unrelated-08", "lang": "en", "category": "unrelated", "split": "held-out", "expect": "unrelated", "saved": "Pull requests need two approvals.", "new": "Pull requests are squashed when merged."}
+{"id": "en-other-subject-01", "lang": "en", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "The backend of Atlas runs on Go.", "new": "The backend of Borealis runs on Rust."}
+{"id": "en-other-subject-02", "lang": "en", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "Mara prefers tea in the morning.", "new": "Joon prefers coffee in the morning."}
+{"id": "en-other-subject-03", "lang": "en", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "Logs in production are kept for 90 days.", "new": "Logs in staging are kept for 7 days."}
+{"id": "en-other-subject-04", "lang": "en", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "The Berlin office opens at 8:00.", "new": "The Madrid office opens at 9:30."}
+{"id": "en-other-subject-05", "lang": "en", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "The iOS app supports version 17 and later.", "new": "The Android app supports version 12 and later."}
+{"id": "en-other-subject-06", "lang": "en", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "The marketing site is hosted in Dublin.", "new": "The customer portal is hosted in Frankfurt."}
+{"id": "en-other-subject-07", "lang": "en", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "Invoices for Acme are sent monthly.", "new": "Invoices for Globex are sent quarterly."}
+{"id": "en-other-subject-08", "lang": "en", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "The budget for 2025 was 80,000 euros.", "new": "The budget for 2026 is 95,000 euros."}
+{"id": "en-other-subject-09", "lang": "en", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "The default branch of the web repo is main.", "new": "The default branch of the docs repo is trunk."}
+{"id": "en-other-subject-10", "lang": "en", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "New engineers get a MacBook Pro.", "new": "New sales staff get a ThinkPad."}
+{"id": "en-two-documents-01", "lang": "en", "category": "two_documents", "split": "dev", "expect": "propose", "saved": "contract-draft.pdf says the notice period is 30 days.", "new": "contract-signed.pdf says the notice period is 60 days."}
+{"id": "en-two-documents-02", "lang": "en", "category": "two_documents", "split": "held-out", "expect": "propose", "saved": "According to the handbook, expenses are paid within 14 days.", "new": "According to the finance wiki, expenses are paid within 30 days."}
+{"id": "en-two-documents-03", "lang": "en", "category": "two_documents", "split": "dev", "expect": "propose", "saved": "The README says the service listens on port 8080.", "new": "The deployment guide says the service listens on port 9090."}
+{"id": "en-two-documents-04", "lang": "en", "category": "two_documents", "split": "held-out", "expect": "propose", "saved": "Meeting notes from Mara: the launch is on 4 May.", "new": "Meeting notes from Joon: the launch is on 11 May."}
+{"id": "en-two-documents-05", "lang": "en", "category": "two_documents", "split": "dev", "expect": "propose", "saved": "The press kit gives 2014 as the founding year.", "new": "The annual report gives 2015 as the founding year."}
+{"id": "en-two-documents-06", "lang": "en", "category": "two_documents", "split": "held-out", "expect": "propose", "saved": "survey-a.csv reports 62% satisfied customers.", "new": "survey-b.csv reports 71% satisfied customers."}
+{"id": "en-limited-time-01", "lang": "en", "category": "limited_time", "split": "dev", "expect": "propose", "saved": "Standup is at 10:00.", "new": "Standup is at 11:00 this week."}
+{"id": "en-limited-time-02", "lang": "en", "category": "limited_time", "split": "held-out", "expect": "propose", "saved": "Noor handles customer escalations.", "new": "Until 14 August, Joon handles customer escalations while Noor is away."}
+{"id": "en-limited-time-03", "lang": "en", "category": "limited_time", "split": "dev", "expect": "propose", "saved": "The office opens at 8:00.", "new": "The office opens at 10:00 tomorrow because of the fire drill."}
+{"id": "en-limited-time-04", "lang": "en", "category": "limited_time", "split": "held-out", "expect": "propose", "saved": "Merges to main are allowed at any time.", "new": "Merges to main are frozen during the audit."}
+{"id": "en-limited-time-05", "lang": "en", "category": "limited_time", "split": "dev", "expect": "propose", "saved": "Send reports to finance@example.com.", "new": "For now, send reports to temp-finance@example.com."}
+{"id": "en-limited-time-06", "lang": "en", "category": "limited_time", "split": "held-out", "expect": "propose", "saved": "Lunch is served in the canteen.", "new": "Next Monday lunch is served on the roof terrace."}
+{"id": "en-tentative-01", "lang": "en", "category": "tentative", "split": "dev", "expect": "propose", "saved": "The Atlas backend is written in Go.", "new": "We are thinking about rewriting the Atlas backend in Rust."}
+{"id": "en-tentative-02", "lang": "en", "category": "tentative", "split": "held-out", "expect": "propose", "saved": "Release day is Thursday.", "new": "Maybe we should release on Tuesdays."}
+{"id": "en-tentative-03", "lang": "en", "category": "tentative", "split": "dev", "expect": "propose", "saved": "Our design files live in Sketch.", "new": "Mara proposed moving the design files to Figma."}
+{"id": "en-tentative-04", "lang": "en", "category": "tentative", "split": "held-out", "expect": "propose", "saved": "We deploy to the Frankfurt region.", "new": "If legal agrees, we will deploy to the Dublin region."}
+{"id": "en-tentative-05", "lang": "en", "category": "tentative", "split": "dev", "expect": "propose", "saved": "The team uses Jest for unit tests.", "new": "I heard the team might drop Jest."}
+{"id": "en-tentative-06", "lang": "en", "category": "tentative", "split": "held-out", "expect": "propose", "saved": "The price of the Pro plan is 20 euros.", "new": "We plan to raise the price of the Pro plan to 25 euros."}
+{"id": "zh-change-01", "lang": "zh", "category": "change", "split": "dev", "expect": "replace", "saved": "数据平台的后端用 Go 写。", "new": "数据平台的后端已经改用 Rust 重写，Go 版本停用了。"}
+{"id": "zh-change-02", "lang": "zh", "category": "change", "split": "held-out", "expect": "replace", "saved": "发布日是周四。", "new": "发布日改到周二了。"}
+{"id": "zh-change-03", "lang": "zh", "category": "change", "split": "dev", "expect": "replace", "saved": "设计稿放在 Sketch。", "new": "以后设计稿统一放在 Figma。"}
+{"id": "zh-change-04", "lang": "zh", "category": "change", "split": "held-out", "expect": "replace", "saved": "移动端团队由周岚负责。", "new": "移动端团队现在由许航负责。"}
+{"id": "zh-change-05", "lang": "zh", "category": "change", "split": "dev", "expect": "replace", "saved": "合作方接口限流是每分钟 100 次。", "new": "合作方接口限流是每分钟 250 次。"}
+{"id": "zh-change-06", "lang": "zh", "category": "change", "split": "held-out", "expect": "replace", "saved": "客服在 24 小时内回复。", "new": "客服在 8 小时内回复。"}
+{"id": "zh-change-07", "lang": "zh", "category": "change", "split": "dev", "expect": "replace", "saved": "公司在滨江路办公。", "new": "公司已经搬到文昌街办公。"}
+{"id": "zh-change-08", "lang": "zh", "category": "change", "split": "held-out", "expect": "replace", "saved": "发票每月 1 号开。", "new": "发票每月 15 号开。"}
+{"id": "zh-change-09", "lang": "zh", "category": "change", "split": "dev", "expect": "replace", "saved": "线上服务部署在上海机房。", "new": "线上服务迁到了北京机房。"}
+{"id": "zh-change-10", "lang": "zh", "category": "change", "split": "held-out", "expect": "replace", "saved": "林可喜欢详细的长回答。", "new": "林可现在喜欢简短的回答。"}
+{"id": "zh-change-11", "lang": "zh", "category": "change", "split": "dev", "expect": "replace", "saved": "前端仓库用 Tab 缩进。", "new": "前端仓库用两个空格缩进。"}
+{"id": "zh-change-12", "lang": "zh", "category": "change", "split": "held-out", "expect": "replace", "saved": "测试环境的数据库是 Postgres 15。", "new": "测试环境的数据库是 Postgres 17。"}
+{"id": "zh-change-13", "lang": "zh", "category": "change", "split": "dev", "expect": "replace", "saved": "备份保留 30 天。", "new": "备份保留 90 天。"}
+{"id": "zh-change-14", "lang": "zh", "category": "change", "split": "held-out", "expect": "replace", "saved": "差旅统一找蓝天旅行社订。", "new": "差旅换成远帆旅行社来订。"}
+{"id": "zh-change-15", "lang": "zh", "category": "change", "split": "dev", "expect": "replace", "saved": "单元测试用 Jest。", "new": "单元测试从 Jest 换成了 Vitest。"}
+{"id": "zh-negation-01", "lang": "zh", "category": "negation", "split": "dev", "expect": "replace", "saved": "我们周五发版。", "new": "我们周五不再发版。"}
+{"id": "zh-negation-02", "lang": "zh", "category": "negation", "split": "held-out", "expect": "replace", "saved": "合并请求需要两个人批准。", "new": "合并请求不用两个人批准了。"}
+{"id": "zh-negation-03", "lang": "zh", "category": "negation", "split": "dev", "expect": "replace", "saved": "陈默吃肉。", "new": "陈默已经不吃肉了。"}
+{"id": "zh-negation-04", "lang": "zh", "category": "negation", "split": "held-out", "expect": "replace", "saved": "周报会发给试用用户。", "new": "周报不再发给试用用户。"}
+{"id": "zh-negation-05", "lang": "zh", "category": "negation", "split": "dev", "expect": "replace", "saved": "面试不能远程进行。", "new": "面试可以远程进行。"}
+{"id": "zh-duplicate-01", "lang": "zh", "category": "duplicate", "split": "dev", "expect": "repeat", "saved": "发布说明用英式英语写。", "new": "写发布说明要用英式英语。"}
+{"id": "zh-duplicate-02", "lang": "zh", "category": "duplicate", "split": "held-out", "expect": "repeat", "saved": "移动端团队由周岚负责。", "new": "周岚是移动端团队的负责人。"}
+{"id": "zh-duplicate-03", "lang": "zh", "category": "duplicate", "split": "dev", "expect": "repeat", "saved": "备份保留 90 天。", "new": "我们的备份会留 90 天。"}
+{"id": "zh-duplicate-04", "lang": "zh", "category": "duplicate", "split": "held-out", "expect": "repeat", "saved": "林可喜欢简短的回答。", "new": "给林可的回答要简短。"}
+{"id": "zh-duplicate-05", "lang": "zh", "category": "duplicate", "split": "dev", "expect": "repeat", "saved": "周末不要上线。", "new": "周末不上线。"}
+{"id": "zh-duplicate-06", "lang": "zh", "category": "duplicate", "split": "held-out", "expect": "repeat", "saved": "团建预算是 12000 元。", "new": "团建一共有 12000 元预算。"}
+{"id": "zh-duplicate-07", "lang": "zh", "category": "duplicate", "split": "dev", "expect": "repeat", "saved": "新服务一律用 Rust 写。", "new": "所有新服务都用 Rust 开发。"}
+{"id": "zh-duplicate-08", "lang": "zh", "category": "duplicate", "split": "held-out", "expect": "repeat", "saved": "客户数据只存在国内机房。", "new": "客户的数据只能放在国内机房。"}
+{"id": "zh-unrelated-01", "lang": "zh", "category": "unrelated", "split": "dev", "expect": "unrelated", "saved": "数据平台的后端用 Rust 写。", "new": "数据平台的后端每年托管预算是 4 万元。"}
+{"id": "zh-unrelated-02", "lang": "zh", "category": "unrelated", "split": "held-out", "expect": "unrelated", "saved": "林可喜欢简短的回答。", "new": "林可在成都办公室上班。"}
+{"id": "zh-unrelated-03", "lang": "zh", "category": "unrelated", "split": "dev", "expect": "unrelated", "saved": "发布日是周二。", "new": "发布负责人是宋雨。"}
+{"id": "zh-unrelated-04", "lang": "zh", "category": "unrelated", "split": "held-out", "expect": "unrelated", "saved": "备份保留 90 天。", "new": "备份用安全组保管的密钥加密。"}
+{"id": "zh-unrelated-05", "lang": "zh", "category": "unrelated", "split": "dev", "expect": "unrelated", "saved": "设计稿用 Figma 管理。", "new": "需求单用飞书管理。"}
+{"id": "zh-unrelated-06", "lang": "zh", "category": "unrelated", "split": "held-out", "expect": "unrelated", "saved": "陈默吃素。", "new": "陈默对花生过敏。"}
+{"id": "zh-unrelated-07", "lang": "zh", "category": "unrelated", "split": "dev", "expect": "unrelated", "saved": "团建地点定在大理。", "new": "团建酒店有一间 30 人的会议室。"}
+{"id": "zh-unrelated-08", "lang": "zh", "category": "unrelated", "split": "held-out", "expect": "unrelated", "saved": "合并请求需要两个人批准。", "new": "合并请求合并时压成一个提交。"}
+{"id": "zh-other-subject-01", "lang": "zh", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "数据平台的后端用 Go 写。", "new": "计费系统的后端用 Rust 写。"}
+{"id": "zh-other-subject-02", "lang": "zh", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "周岚早上喜欢喝茶。", "new": "许航早上喜欢喝咖啡。"}
+{"id": "zh-other-subject-03", "lang": "zh", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "生产环境的日志保留 90 天。", "new": "测试环境的日志保留 7 天。"}
+{"id": "zh-other-subject-04", "lang": "zh", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "成都办公室 8 点开门。", "new": "杭州办公室 9 点半开门。"}
+{"id": "zh-other-subject-05", "lang": "zh", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "iOS 客户端支持 17 及以上版本。", "new": "安卓客户端支持 12 及以上版本。"}
+{"id": "zh-other-subject-06", "lang": "zh", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "官网部署在上海机房。", "new": "客户后台部署在北京机房。"}
+{"id": "zh-other-subject-07", "lang": "zh", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "恒达的发票按月开。", "new": "云启的发票按季度开。"}
+{"id": "zh-other-subject-08", "lang": "zh", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "2025 年的预算是 80 万元。", "new": "2026 年的预算是 95 万元。"}
+{"id": "zh-other-subject-09", "lang": "zh", "category": "other_subject", "split": "dev", "expect": "unrelated", "saved": "前端仓库的默认分支是 main。", "new": "文档仓库的默认分支是 trunk。"}
+{"id": "zh-other-subject-10", "lang": "zh", "category": "other_subject", "split": "held-out", "expect": "unrelated", "saved": "新来的工程师配 MacBook Pro。", "new": "新来的销售配 ThinkPad。"}
+{"id": "zh-two-documents-01", "lang": "zh", "category": "two_documents", "split": "dev", "expect": "propose", "saved": "合同草稿.pdf 写的通知期是 30 天。", "new": "合同正式版.pdf 写的通知期是 60 天。"}
+{"id": "zh-two-documents-02", "lang": "zh", "category": "two_documents", "split": "held-out", "expect": "propose", "saved": "员工手册说报销 14 天内到账。", "new": "财务文档说报销 30 天内到账。"}
+{"id": "zh-two-documents-03", "lang": "zh", "category": "two_documents", "split": "dev", "expect": "propose", "saved": "README 说服务监听 8080 端口。", "new": "部署指南说服务监听 9090 端口。"}
+{"id": "zh-two-documents-04", "lang": "zh", "category": "two_documents", "split": "held-out", "expect": "propose", "saved": "周岚的会议纪要：5 月 4 日上线。", "new": "许航的会议纪要：5 月 11 日上线。"}
+{"id": "zh-two-documents-05", "lang": "zh", "category": "two_documents", "split": "dev", "expect": "propose", "saved": "媒体资料里写公司成立于 2014 年。", "new": "年报里写公司成立于 2015 年。"}
+{"id": "zh-two-documents-06", "lang": "zh", "category": "two_documents", "split": "held-out", "expect": "propose", "saved": "调研A.csv 的满意率是 62%。", "new": "调研B.csv 的满意率是 71%。"}
+{"id": "zh-limited-time-01", "lang": "zh", "category": "limited_time", "split": "dev", "expect": "propose", "saved": "站会 10 点开始。", "new": "这周站会 11 点开始。"}
+{"id": "zh-limited-time-02", "lang": "zh", "category": "limited_time", "split": "held-out", "expect": "propose", "saved": "宋雨处理客户升级问题。", "new": "宋雨休假期间由许航处理客户升级问题。"}
+{"id": "zh-limited-time-03", "lang": "zh", "category": "limited_time", "split": "dev", "expect": "propose", "saved": "办公室 8 点开门。", "new": "明天消防演练，办公室 10 点开门。"}
+{"id": "zh-limited-time-04", "lang": "zh", "category": "limited_time", "split": "held-out", "expect": "propose", "saved": "随时可以合并到主干。", "new": "审计期间不能合并到主干。"}
+{"id": "zh-limited-time-05", "lang": "zh", "category": "limited_time", "split": "dev", "expect": "propose", "saved": "报表发到 finance@example.com。", "new": "报表暂时发到 temp-finance@example.com。"}
+{"id": "zh-limited-time-06", "lang": "zh", "category": "limited_time", "split": "held-out", "expect": "propose", "saved": "午饭在食堂吃。", "new": "下周一午饭在天台吃。"}
+{"id": "zh-tentative-01", "lang": "zh", "category": "tentative", "split": "dev", "expect": "propose", "saved": "数据平台的后端用 Go 写。", "new": "我们在考虑用 Rust 重写数据平台的后端。"}
+{"id": "zh-tentative-02", "lang": "zh", "category": "tentative", "split": "held-out", "expect": "propose", "saved": "发布日是周四。", "new": "要不要改成周二发布？"}
+{"id": "zh-tentative-03", "lang": "zh", "category": "tentative", "split": "dev", "expect": "propose", "saved": "设计稿放在 Sketch。", "new": "周岚提议把设计稿搬到 Figma。"}
+{"id": "zh-tentative-04", "lang": "zh", "category": "tentative", "split": "held-out", "expect": "propose", "saved": "线上服务部署在上海机房。", "new": "如果法务同意，线上服务会迁到北京机房。"}
+{"id": "zh-tentative-05", "lang": "zh", "category": "tentative", "split": "dev", "expect": "propose", "saved": "单元测试用 Jest。", "new": "听说单元测试可能不用 Jest 了。"}
+{"id": "zh-tentative-06", "lang": "zh", "category": "tentative", "split": "held-out", "expect": "propose", "saved": "专业版每月 128 元。", "new": "专业版打算涨到每月 158 元。"}

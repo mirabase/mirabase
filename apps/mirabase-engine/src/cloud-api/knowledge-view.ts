@@ -23,6 +23,7 @@ import { distillAvailability, seesDeploymentState, type DistillAvailability } fr
 import { directiveMode } from "../memory/capability-switches.js"
 import { maskAroundQuote, readDirectivesInSpaces, wholeSentences, type Directive } from "../recall/directive-masking.js"
 import { visibleFactRowsSql, type VisibleFactRow } from "./memory-view.js"
+import { recentSpaceRead } from "./space-read-cache.js"
 import { statementKeySql } from "../memory-model/statement-key.js"
 import { captureMediaTypeSql } from "../entries/original-size.js"
 
@@ -563,12 +564,38 @@ const MAP_FOLDERS = { compact: 5, full: 20 } as const
 
 export type MapView = "compact" | "full"
 
-/** The map: what the Space holds, as counts over what the caller can read (§4.2). Three statements. */
+type MapCounts = {
+  readonly body: Pick<KnowledgeMap, "space_id" | "coverage" | "sources" | "facts" | "tables" | "attention">
+  readonly as_of?: string
+  readonly capped?: readonly string[]
+  readonly truncated: boolean
+}
+
+/**
+ * The map: what the Space holds, as counts over what the caller can read (§4.2). Three statements for the counts, which
+ * a caller who asks again within seconds gets without them (`space-read-cache.ts`). Topics are read every time: their
+ * names are document text, and a forget request must hide them at once.
+ */
 export async function readKnowledgeMap(engine: Engine, auth: AuthContext, spaceId: string, view: MapView): Promise<KnowledgeMap> {
-  const availability = distillAvailability(engine)
-  const [docRows, facts, sheets, topics] = await Promise.all([
-    readDocs(engine, auth, spaceId), readFactGroups(engine, auth, spaceId, {}), readSheets(engine, auth, spaceId),
+  const [counts, topics] = await Promise.all([
+    recentSpaceRead(engine, auth, spaceId, `knowledge-map:${view}`, () => readMapCounts(engine, auth, spaceId, view)),
     readMapTopics(engine, auth, spaceId, view),
+  ])
+  // Topics last, and absent with the switch off: the digest of a map without topics is what it was before topics.
+  const body = { ...counts.body, ...(topics === undefined ? {} : { topics }) }
+  return {
+    ...body,
+    map_id: mapIdOf(body),
+    ...(counts.as_of === undefined ? {} : { as_of: counts.as_of }),
+    ...(counts.capped === undefined ? {} : { capped: counts.capped }),
+    truncated: counts.truncated || (topics !== undefined && topics.count > topics.items.length),
+  }
+}
+
+async function readMapCounts(engine: Engine, auth: AuthContext, spaceId: string, view: MapView): Promise<MapCounts> {
+  const availability = distillAvailability(engine)
+  const [docRows, facts, sheets] = await Promise.all([
+    readDocs(engine, auth, spaceId), readFactGroups(engine, auth, spaceId, {}), readSheets(engine, auth, spaceId),
   ])
   const docs = docsOf(docRows, availability)
   const folded = foldingOf(docs)
@@ -607,15 +634,12 @@ export async function readKnowledgeMap(engine: Engine, auth: AuthContext, spaceI
       superseded: docs.filter((doc) => doc.superseded_by !== null).length,
       not_extracted: docs.filter((doc) => attentionKindsOf(doc).includes("not_extracted")).length,
     },
-    // Last, and absent with the switch off: the digest of a map without topics is what it was before topics.
-    ...(topics === undefined ? {} : { topics }),
   }
   return {
-    ...body,
-    map_id: mapIdOf(body),
+    body,
     ...(asOf === undefined ? {} : { as_of: asOf }),
     ...(capped.length === 0 ? {} : { capped }),
-    truncated: tables.length > MAP_TABLES[view] || folders.size > MAP_FOLDERS[view] || (topics !== undefined && topics.count > topics.items.length),
+    truncated: tables.length > MAP_TABLES[view] || folders.size > MAP_FOLDERS[view],
   }
 }
 

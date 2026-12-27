@@ -100,6 +100,12 @@ test("agents: one agent whose requests failed with two keys is one row, and its 
   assert.deepEqual(rows.map((row) => (row.type === "agent" ? `${row.agent}:${String(row.n.n)}:${row.cause}:${String(row.oneKey)}` : row.type)), ["Claude Code:3:rate:false", "Cursor:1:server:true"])
 })
 
+test("agents: a question without an answer model is not a failed request", () => {
+  const asked = { ...request("k1", 503), error_code: "answer_not_configured" }
+  assert.deepEqual(types({ requests: [asked] }), [])
+  assert.deepEqual(types({ requests: [asked, request("k1", 503)] }), ["agent"])
+})
+
 test("keys: the days left are calendar days, also when the clocks change on the way", () => {
   const zone = process.env["TZ"]
   process.env["TZ"] = "America/New_York"

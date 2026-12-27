@@ -180,6 +180,54 @@ namespace MirabaseDev {
      * `knowledge:read`.
      */
     similar?: DevSimilarMemory[];
+
+    /**
+     * Returned only on `GET /v2/memories` and `GET /v2/memories/{memory_id}` on deployments that compare saved memories.
+     * Lists the memories this one changes or repeats, or that change or repeat it, found when the later of the two was
+     * saved. Includes only pairs whose other memory you can read. Absent when there are none.
+     */
+    conflicts?: DevMemoryConflict[];
+  }
+
+  /**
+   * Why a change was noted and the earlier memory was not replaced.
+   *
+   * - `uncertain`: the model was not certain that the later memory changes the earlier one, or the same check included a
+   *   memory by another writer.
+   * - `limited_time`: the later memory holds for a limited time.
+   * - `tentative`: the later memory is a plan or a proposal.
+   * - `says_more`: the earlier memory says more than the later one changes.
+   * - `other_writer`: the two memories have different writers.
+   * - `pinned`: the earlier memory is pinned.
+   * - `proposals_only`: changes are only noted here: by the setting of the Space, for account memories, or because the
+   *   writer may only propose changes.
+   */
+  union DevMemoryConflictReason {
+    "uncertain",
+    "limited_time",
+    "tentative",
+    "says_more",
+    "other_writer",
+    "pinned",
+    "proposals_only",
+  }
+
+  /** A pair of memories where the later one changes or repeats the earlier one. */
+  model DevMemoryConflict {
+    /** The other memory of the pair. */
+    memory_id: DevId;
+
+    /** Whether the later memory `changes` the earlier one or `repeats` it. */
+    relation: "changes" | "repeats";
+
+    /** `replaced`: the later memory took the place of the earlier one. `open`: both are in effect until someone decides. */
+    status: "replaced" | "open";
+
+    /** Which of the two was saved later. */
+    newer_id: DevId;
+
+    /** On an open change: why the earlier memory was not replaced. */
+    reason?: DevMemoryConflictReason;
   }
 
   /** A team memory close to one that was just written. */
@@ -287,6 +335,20 @@ namespace MirabaseDev {
 
     /** The memories that came back: what the undone memory had replaced. Empty when it replaced nothing. */
     restored: DevMemory[];
+  }
+
+  @example(#{ action: "keep_both" })
+  model DevResolveMemoryConflictRequest {
+    /** `keep_both`: both stay, or come back into effect. `replace`: the later memory replaces the earlier one. */
+    action: "keep_both" | "replace";
+  }
+
+  /** A decision on a pair of memories. */
+  model DevMemoryConflictReceipt {
+    status: "kept_both" | "replaced";
+
+    /** Both memories as they are now, the later one first. */
+    memories: DevMemory[];
   }
 
   @example(#{ scope: "project", space_id: "default", kind: "preference", text: "Ada prefers release notes in British English." })
@@ -519,6 +581,15 @@ namespace MirabaseDev {
     @summary("Undo a memory write")
     undo(@path memory_id: DevId, ...DevRequestHeaders):
       { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevMemoryUndoReceipt; } | DevWriteErrors;
+
+    @post
+    @route("/{memory_id}/conflicts/{other_id}")
+    @extension("x-mirabase-stage", "live")
+    @extension("x-mirabase-capability", "memory:confirm")
+    @doc("Decide on a pair listed in `conflicts`. `keep_both` closes an open note, or undoes a replacement and returns the earlier memory to effect, with no time limit; the pair is not raised again while both texts stay the same. `replace` lets the later memory replace the earlier one, which becomes `superseded`. The order of the two ids does not matter, and repeating a decision returns the same result. Needs `memory:confirm` and permission to change both memories: the Space owner, or the Agent that wrote both and has direct write mode (403 `forbidden` otherwise). Account memories cannot be replaced this way: `replace` returns 422 `validation_error`; correct or forget one of the two. Returns 409 `memory_superseded` if one of the two was already replaced by another memory. Returns 404 `not_found` for a pair that was never noted or a memory you cannot see.")
+    @summary("Decide on two memories")
+    resolveConflict(@path memory_id: DevId, @path other_id: DevId, @body body: DevResolveMemoryConflictRequest, ...DevRequestHeaders):
+      { @statusCode _: 200; ...DevRateLimitHeaders; @body body: DevMemoryConflictReceipt; } | DevWriteErrors;
 
     @get
     @route("/{memory_id}/provenance")

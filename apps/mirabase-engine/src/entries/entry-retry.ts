@@ -1,6 +1,7 @@
 import type { Queryable, Transaction } from "@mirabase/database"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
+import { noteUnrecordedChange } from "../change-feed/feed.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
 import { assertEmbedderReadyForEntry } from "./embedding-gate.js"
 import { enqueueJob } from "../ingest/enqueue.js"
@@ -32,6 +33,7 @@ async function queueVersionRetry(
     retire === "main_chain" ? [job.versionId, [...MAIN_CHAIN_STAGES]] : [job.versionId],
   )
   await enqueueJob(tx, job)
+  noteUnrecordedChange(tx, job.entryId)
 }
 
 export async function retryEntry(engine: Engine, entryId: string): Promise<"queued" | "not_failed"> {

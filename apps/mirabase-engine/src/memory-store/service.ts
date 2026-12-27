@@ -1,11 +1,11 @@
 import type { Transaction } from "@mirabase/database"
 import { syncFactLifecycle } from "../memory-model/fact-lifecycle.js"
-import { z } from "zod"
 
 import { recordGovernanceEvent } from "../access/access-events.js"
 import type { AuthContext } from "../access/auth/model.js"
 import { scopeEngine } from "../access/tenant-scope.js"
 import type { Engine } from "../engine.js"
+import { isStorableText, isStorableTimestamp } from "../contracts/storable-input.js"
 import { EngineError } from "../engine-error.js"
 import { authorizeMemoryConfirmation } from "../authority/tier-policy.js"
 import { createEntryWithRelation } from "../entries/entry-create.js"
@@ -636,9 +636,8 @@ export async function listAccountMemory(
         typeof parsed.id !== "string" ||
         parsed.id.length === 0 ||
         parsed.id.length > 256 ||
-        !z.iso.datetime({ offset: true }).safeParse(parsed.at.replace(" ", "T").replace(/([+-]\d{2})$/u, "$1:00"))
-          .success ||
-        Number(parsed.at.slice(0, 4)) < 1
+        !isStorableText(parsed.id) ||
+        !isStorableTimestamp(parsed.at)
       )
         throw new Error("invalid")
       cursor = { at: parsed.at, id: parsed.id }

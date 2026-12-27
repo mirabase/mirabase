@@ -19,6 +19,8 @@ import {
   type ProviderName,
 } from "../observability/provider-calls.js"
 import { currentJobSignal } from "../processing-contracts/job-signal.js"
+import { SETTINGS } from "../settings/definitions.js"
+import { readSetting, settingText } from "../settings/read.js"
 import { composeAbortSignal, raceWithAbort, throwIfAborted } from "./abort.js"
 import { createInflightLimiter, type InflightCall, type InflightLimiter } from "./inflight-limiter.js"
 import { parseOpenAiUsage, type TokenUsage } from "./provider-usage.js"
@@ -74,8 +76,8 @@ function withVectorSpaceLabel(embedder: Embedder): Embedder {
 
 export const EMBED_DIM_ENV = "MIRABASE_EMBED_DIM"
 /** The range both the vector index and the main database can hold (same as the CHECK in migration 0125). */
-export const MIN_EMBED_DIM = 8
-export const MAX_EMBED_DIM = 4096
+export const MIN_EMBED_DIM = SETTINGS.MIRABASE_EMBED_DIM.min
+export const MAX_EMBED_DIM = SETTINGS.MIRABASE_EMBED_DIM.max
 
 /**
  * Resolves `MIRABASE_EMBED_DIM`, the embedding dimension (default 1024). Changing it changes the vector space: the
@@ -84,13 +86,7 @@ export const MAX_EMBED_DIM = 4096
  * startup instead of falling back, because a fallback to 1024 would fail only at the first ingestion.
  */
 export function resolveEmbeddingDimension(env: Readonly<Record<string, string | undefined>>): number {
-  const raw = env[EMBED_DIM_ENV]?.trim()
-  if (raw === undefined || raw === "") return EMBED_DIM
-  const parsed = Number(raw)
-  if (!Number.isInteger(parsed) || String(parsed) !== raw || parsed < MIN_EMBED_DIM || parsed > MAX_EMBED_DIM) {
-    throw new Error(`${EMBED_DIM_ENV}=${raw} is invalid; use an integer from ${String(MIN_EMBED_DIM)} to ${String(MAX_EMBED_DIM)}`)
-  }
-  return parsed
+  return readSetting(env, EMBED_DIM_ENV)
 }
 
 type EnvMap = Record<string, string | undefined>
@@ -136,13 +132,7 @@ export function interactiveEmbedCall(kind: EmbedKind): boolean {
 }
 
 export function resolveEmbedMaxInflight(env: Readonly<Record<string, string | undefined>>): number | undefined {
-  const raw = env["MIRABASE_EMBED_MAX_INFLIGHT"]?.trim()
-  if (raw === undefined || raw === "") return undefined
-  const value = Number(raw)
-  if (!Number.isInteger(value) || value < 1 || value > 256) {
-    throw new Error(`MIRABASE_EMBED_MAX_INFLIGHT=${raw} is invalid; expected an integer from 1 to 256 (unset means no limit)`)
-  }
-  return value
+  return readSetting(env, "MIRABASE_EMBED_MAX_INFLIGHT")
 }
 
 /**
@@ -209,7 +199,7 @@ export const DEFAULT_EMBED_BATCH_LIMIT = 64
 //     models still requires re-embedding everything.
 //   - Up to 8,192 tokens per input, which covers the engine's 600/900-character chunks.
 //   - The synchronous API accepts 10 inputs per request, not 64; sending 64 returns 400.
-export const DASHSCOPE_EMBED_MODEL = "text-embedding-v4"
+export const DASHSCOPE_EMBED_MODEL: string = SETTINGS.MIRABASE_DASHSCOPE_EMBED_MODEL.default
 export const DASHSCOPE_SINGAPORE_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
 const DASHSCOPE_BATCH_LIMIT = 10
 const DASHSCOPE_MAINLAND_HOST = "dashscope.aliyuncs.com"
@@ -560,7 +550,7 @@ function assertOverseasDashscopeEndpoint(baseUrl: string): void {
   try {
     hostname = new URL(baseUrl).hostname.toLowerCase()
   } catch {
-    throw new Error(`DashScope endpoint is not a valid URL: ${baseUrl}`)
+    throw new Error("DASHSCOPE_COMPAT_BASE_URL is not a valid URL")
   }
   if (hostname === DASHSCOPE_MAINLAND_HOST) {
     throw new Error(
@@ -602,29 +592,15 @@ const COHERE_RETIRED_EMBEDDING_MESSAGE =
 /** TEI accepts at most 32 inputs per batch by default (its `--max-client-batch-size`). */
 const TEI_BATCH_LIMIT = 32
 
-function readSwitch(env: EnvMap, name: string): boolean {
-  const raw = env[name]?.trim().toLowerCase()
-  if (raw === undefined || raw === "" || raw === "on" || raw === "true" || raw === "1") return true
-  if (raw === "off" || raw === "false" || raw === "0") return false
-  throw new Error(`${name}=${raw} is invalid; use on or off`)
-}
-
-function positiveInt(env: EnvMap, name: string, fallback: number, max: number): number {
-  const raw = env[name]?.trim()
-  if (raw === undefined || raw === "") return fallback
-  const parsed = Number(raw)
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > max) throw new Error(`${name}=${raw} is invalid; use an integer from 1 to ${String(max)}`)
-  return parsed
-}
-
 export function createEmbedderFromEnv(env: EnvMap = process.env, telemetry: EmbedderTelemetryOptions = {}): Embedder {
-  const mode = env["MIRABASE_EMBEDDING"]?.trim().toLowerCase() ?? "auto"
+  // Read as written: an empty provider or model name is not the same as an unset one here (an empty provider stops startup).
+  const mode = env["MIRABASE_EMBEDDING"]?.trim().toLowerCase() ?? SETTINGS.MIRABASE_EMBEDDING.default
+  const localEmbedModel = env["MIRABASE_EMBED_MODEL"]?.trim() ?? SETTINGS.MIRABASE_EMBED_MODEL.default
   const dashscopeKey = env["DASHSCOPE_API_KEY"]?.trim()
-  const dashscopeModel = env["MIRABASE_DASHSCOPE_EMBED_MODEL"]?.trim() ?? ""
+  const dashscopeModel = readSetting(env, "MIRABASE_DASHSCOPE_EMBED_MODEL")
   const dashscopeBaseUrl = env["DASHSCOPE_COMPAT_BASE_URL"]?.trim() ?? ""
-  const localEmbedURL = env["MIRABASE_EMBED_URL"]?.trim()
-  const localEmbedModel = env["MIRABASE_EMBED_MODEL"]?.trim() ?? "local-embed"
-  const localEmbedKey = env["MIRABASE_EMBED_API_KEY"]?.trim() ?? ""
+  const localEmbedURL = settingText(env, "MIRABASE_EMBED_URL")
+  const localEmbedKey = settingText(env, "MIRABASE_EMBED_API_KEY") ?? ""
   const dimensions = resolveEmbeddingDimension(env)
   const maxInflight = resolveEmbedMaxInflight(env)
   if (maxInflight !== undefined && telemetry.inflight === undefined) {
@@ -634,7 +610,7 @@ export function createEmbedderFromEnv(env: EnvMap = process.env, telemetry: Embe
   const dashscope = (apiKey: string): Embedder =>
     createDashscopeEmbedder(
       apiKey,
-      dashscopeModel === "" ? DASHSCOPE_EMBED_MODEL : dashscopeModel,
+      dashscopeModel,
       dashscopeBaseUrl === "" ? DASHSCOPE_SINGAPORE_BASE_URL : dashscopeBaseUrl,
       telemetry,
       dimensions,
@@ -646,11 +622,11 @@ export function createEmbedderFromEnv(env: EnvMap = process.env, telemetry: Embe
   // Without `MIRABASE_EMBED_SEND_DIMENSIONS` and `MIRABASE_EMBED_BATCH_LIMIT` the request body and batch size are the
   // defaults.
   const compatible = (provider: string, protocol: "openai" | "tei"): Embedder => {
-    if (localEmbedURL === undefined || localEmbedURL === "") throw new Error(`MIRABASE_EMBEDDING=${mode} but MIRABASE_EMBED_URL is missing`)
+    if (localEmbedURL === undefined) throw new Error(`MIRABASE_EMBEDDING=${mode} but MIRABASE_EMBED_URL is missing`)
     return createOpenAIEmbedder(localEmbedURL, protocol === "tei" && env["MIRABASE_EMBED_MODEL"] === undefined ? "tei" : localEmbedModel, localEmbedKey, {
       provider, protocol, dimensions,
-      batchLimit: positiveInt(env, "MIRABASE_EMBED_BATCH_LIMIT", protocol === "tei" ? TEI_BATCH_LIMIT : DEFAULT_EMBED_BATCH_LIMIT, 2048),
-      ...(protocol === "openai" && !readSwitch(env, "MIRABASE_EMBED_SEND_DIMENSIONS") ? { sendDimensions: false } : {}),
+      batchLimit: readSetting(env, "MIRABASE_EMBED_BATCH_LIMIT") ?? (protocol === "tei" ? TEI_BATCH_LIMIT : DEFAULT_EMBED_BATCH_LIMIT),
+      ...(protocol === "openai" && !readSetting(env, "MIRABASE_EMBED_SEND_DIMENSIONS") ? { sendDimensions: false } : {}),
       ...recorderOption,
     })
   }
@@ -681,7 +657,7 @@ export function createEmbedderFromEnv(env: EnvMap = process.env, telemetry: Embe
   // starts, but ingestion is rejected with what is missing. Offline mode requires an explicit
   // `MIRABASE_EMBEDDING=hash`.
   if (dashscopeKey !== undefined && dashscopeKey !== "") return dashscope(dashscopeKey)
-  if (localEmbedURL !== undefined && localEmbedURL !== "") return compatible("local", "openai")
+  if (localEmbedURL !== undefined) return compatible("local", "openai")
   return createUnconfiguredEmbedder()
 }
 

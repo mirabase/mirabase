@@ -4,9 +4,11 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 from agents import Agent, Model, ModelResponse, Runner, Usage, set_tracing_disabled
 from agents.items import ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText
 from fakes import answer, body, client_for, entry, hit, receipt, service_stores
+from mirabase import MirabaseError
 
 from mirabase_openai_agents import MirabaseSession, mirabase_tools
 from mirabase_openai_agents._shared import ConversationStore
@@ -125,6 +127,32 @@ def test_pop_and_clear(server):
     assert asyncio.run(session.get_items()) == [{"role": "user", "content": "Hi"}]
     asyncio.run(session.clear_session())
     assert asyncio.run(session.get_items()) == []
+
+
+def test_a_turn_whose_store_fails_is_kept_for_the_next_try(server):
+    """Adding only the reply again stores the user message with it."""
+    server.route("GET", "/v2/entries", {"json": {"data": []}})
+    server.queue(
+        "POST",
+        "/v2/spaces/spc_default/ingest",
+        {"status": 422, "json": {"error": {"code": "validation_error", "message": "refused"}}},
+    )
+    server.route("POST", "/v2/spaces/spc_default/ingest", {"json": receipt})
+    session = MirabaseSession(client_for(server), "chat-3")
+    user = {"role": "user", "content": "What should I eat?"}
+    reply = [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Lentil soup."}]}]
+
+    async def turn() -> None:
+        await session.add_items([user])
+        with pytest.raises(MirabaseError):
+            await session.add_items(reply)
+        assert await session.get_items() == [user]
+        await session.add_items(reply)
+
+    asyncio.run(turn())
+    sent = body(server.to("POST", "/v2/spaces/spc_default/ingest")[-1])["messages"]
+    assert [(m["role"], m["content"]) for m in sent] == [("user", "What should I eat?"), ("assistant", "Lentil soup.")]
+    assert len(asyncio.run(session.get_items())) == 2
 
 
 def test_shared_module_is_in_sync():

@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs"
 
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 
 import type { ExtractionResult, FactExtractor } from "../adapters/llm.js"
 import { countContextTokens } from "../adapters/context-tokenizer.js"
@@ -8,6 +8,7 @@ import { processUntilIdle } from "../ingest.js"
 import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-test-support.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { recordRoundTrips, requestStatementsOf } from "../testing/round-trips.js"
+import { skipSpaceReadTtl } from "../testing/space-read-clock.js"
 import { resolveDeveloperApiConfig } from "./config.js"
 import { mapRequestBudget } from "../cloud-api/mcp/developer-tools.js"
 import { LLMS_TXT_KNOWLEDGE } from "../cloud-api/resources/developer-llms-knowledge.js"
@@ -36,9 +37,10 @@ const INDEX = `${SPACE}/files?path=${encodeURIComponent("/.mirabase/knowledge/IN
  * covers a whole Space (documents, fact groups, sheets, the members of a fact) is a transaction of two statements: the
  * settings (timeout, no JIT) and the read. On the production pool that is one round trip more than a plain statement.
  * `get` with `view=evidence` and a window reads the Space's forget requests (one statement) to mask the windows; with
- * `window=0` it is 10.
+ * `window=0` it is 10. The map asked for again within seconds runs none of its Space-wide reads (`map_again`,
+ * `cloud-api/space-read-cache.ts`): only the probe that tells whether anything changed.
  */
-const STATEMENT_BUDGET = { map: 10, items: 9, get: 11, aggregate: 7, index: 10 }
+const STATEMENT_BUDGET = { map: 11, map_again: 5, items: 9, get: 11, aggregate: 7, index: 11 }
 
 type Scripted = { readonly id: string; readonly kind: string; readonly statement: string; readonly validFrom?: string }
 
@@ -414,8 +416,9 @@ describe("cost", () => {
     try {
       // On a mismatch the failure lists every statement each read ran, so a stray one can be named.
       const seen: Record<string, readonly string[]> = {}
-      const measure = async (method: string, route: string, body?: unknown): Promise<number> => {
+      const measure = async (method: string, route: string, body?: unknown, again = false): Promise<number> => {
         expect((await send(at, method, route, body)).status).toBe(200)
+        if (!again) skipSpaceReadTtl()
         // Only this request's own statements: the request log writes the previous request's row on a one-second timer.
         const { result: response, trips } = await recorder.during(async () => send(at, method, route, body))
         expect(response.status).toBe(200)
@@ -425,6 +428,7 @@ describe("cost", () => {
       }
       const budget = {
         map: await measure("GET", MAP),
+        map_again: await measure("GET", MAP, undefined, true),
         items: await measure("GET", `${ITEMS}?limit=5`),
         get: await measure("GET", `/v2/knowledge/items/${encodeURIComponent(page.data[0]?.id ?? "")}?view=evidence`),
         aggregate: await measure("POST", `${SPACE}/knowledge/tables/${ids["orders"] ?? ""}/aggregate`, { op: "count" }),
@@ -433,6 +437,7 @@ describe("cost", () => {
       report("statement_budget", budget)
       expect(budget, JSON.stringify(seen, null, 2)).toEqual(STATEMENT_BUDGET)
     } finally {
+      vi.restoreAllMocks()
       recorder.stop()
     }
     expect(modelCalls).toBe(calls)

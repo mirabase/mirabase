@@ -20,7 +20,7 @@ import {
 import { CapabilitySchema, managementKeyOf, requireCapability, type AuthContext, type AuthServices } from "../../access/auth/index.js"
 import { unauthorized } from "../../access/auth/errors.js"
 import { createManagementKey, listManagementKeys, revokeManagementKey } from "../management-key-service.js"
-import { OUTSIDE_STORABLE_YEARS, StorableInstantSchema } from "../../contracts/storable-instant.js"
+import { OUTSIDE_STORABLE_YEARS, StorableInstantSchema } from "../../contracts/storable-input.js"
 import { cloudInputString } from "../../requests/cloud-input-string.js"
 import { metadataScopeGroups, MetadataScopeSchema } from "../../entries/entry-metadata.js"
 import { parseCloudResourceId } from "../../requests/cloud-resource-input.js"

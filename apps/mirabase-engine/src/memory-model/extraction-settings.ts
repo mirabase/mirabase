@@ -182,6 +182,21 @@ export function storedExtractionSettings(raw: unknown): SpaceExtractionSettings 
   return presentExtractionSettings(parsed.data)
 }
 
+/**
+ * What happens in a Space when a memory saved there changes an earlier one (`ingest/memory-conflicts.ts`): `propose`
+ * notes it for a person, `replace` lets a plain change by the same writer take effect. Unset is off. Stored in the same
+ * column as the settings above but read apart from them: it steers no distillation, and distillation must go on
+ * treating a Space that set only this as one without settings.
+ */
+export const CONFLICT_MODES = ["propose", "replace"] as const
+export type ConflictMode = (typeof CONFLICT_MODES)[number]
+
+/** Anything but a known mode counts as off. */
+export function storedConflictMode(raw: unknown): ConflictMode | undefined {
+  if (!plainObject(raw)) return undefined
+  return CONFLICT_MODES.find((mode) => mode === raw["conflicts"])
+}
+
 /** Drops empty parts; undefined when nothing is left. */
 export function presentExtractionSettings(settings: {
   readonly instructions?: string | undefined

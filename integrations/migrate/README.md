@@ -143,8 +143,10 @@ log among the inputs is passed over. Run the same command again whenever the sou
   text, and the earlier memory is forgotten (restorable).
 - **A conversation with new messages** gets only the new messages. If its earlier messages changed, it is left out
   and counted, never sent twice.
-- **A text that changed** is left out and counted; **a file that changed** is written as a new version of the same
-  path.
+- **A text that changed** is left out and counted.
+- **A file that changed** is written as a new version at the same path, over the version this import last wrote. If
+  someone changed or moved the file in Mirabase since then, the import leaves it in place, lists it under `Kept:`, and
+  continues. A file deleted in Mirabase is written again when its source changes.
 - **Rows without an id** are recognised by their content, so a reordered export writes nothing new.
 - **Two copies of one item** with different content (an older and a newer export passed together) count once: the
   copy the source changed last is kept, whatever order the files are named in.
@@ -155,6 +157,10 @@ log among the inputs is passed over. Run the same command again whenever the sou
   the same user's, so another user's memory is not corrected with it. An entry without `source_owner`
   (`--no-provenance`) is taken to be the row's own, unless rows of several users could be meant: then they are written
   new and the earlier one stays.
+
+An agent key also works for repeated imports. In write mode `proposal`, it can only modify files it created; other
+files are kept and counted as failed. It cannot write memories, and an import that includes memories stops at the
+first one.
 
 The log is tied to the API and the placement it was written for. Importing the same export into another account,
 engine or Space with the same log is refused: use `--state <another file>`. A log written by version 0.11.7 is
@@ -200,8 +206,12 @@ Imported into Mirabase (https://api.mirabase.io)
 
 `Verified` reads up to five memories and five Entries written in the run back from Mirabase (`--no-verify` skips
 it). `mirabase-migrate undo --state <file>` lists what the import wrote; with `--apply` it forgets the memories it
-created (restorable) and moves the Entries it created to the trash. Memories that already existed before the
-import, and the Spaces, are left in place.
+created (restorable) and moves the Entries it created to the trash. Memories and files that already existed
+before the import, and the Spaces, are left in place. A file overwritten by the import keeps the imported text; its
+earlier versions remain in its history. If you delete an imported file and put your own file at the same path, undo
+leaves your file in place, even if a later import run wrote to it. Undo also keeps files changed in Mirabase after
+the import, and lists them. Texts imported by version 0.12.0 or earlier have no version in the log: with a person's
+key, undo moves them to the trash even if they changed in Mirabase.
 
 ## Exit codes
 
@@ -288,7 +298,8 @@ name the project ([Claude Code](#migrate-from-claude-code-to-mirabase)).
 - **What looks like a password or key is left out.** You see the file and line, never the text. No list of
   patterns finds every password: look through the list before you import.
 - **Your own Space only.** The memories go to your default Space when nobody else reads it. Otherwise you
-  choose one from a list that says how many people read each. In the terminal you name it with `--space <id>`.
+  choose one from a list that says how many people read each. In the terminal, name it with `--space <id>`
+  or `--space ext:<external id>`.
 
 Agents get the memories with `context`. A plain search ranks files, and finds memories too with `"include": ["memory"]`.
 

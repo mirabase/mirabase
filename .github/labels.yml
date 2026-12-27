@@ -142,6 +142,13 @@
   color: ffffff
   description: Will not be changed; the issue says why
 
+- name: feedback
+  color: c2e0c6
+  description: Someone tried Mirabase and told us how it went (the form 01-tried.yml)
+- name: next-release
+  color: bfe5bf
+  description: Fixed on main, not released yet; whoever reported it hears from us when the version is out
+
 # Discussions: set by the forms in .github/DISCUSSION_TEMPLATE/.
 - name: question
   color: d876e3

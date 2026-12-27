@@ -78,6 +78,8 @@ type ImportSession = {
   mediaTypes: ReadonlyMap<string, string> | undefined
   /** A member held over for the next chunk because its path already appeared in the previous one. */
   pending: TarMember | undefined
+  /** The path of every file member so far, as the archive spells it, by its case-folded key. At most `IMPORT_MAX_MEMBERS`. */
+  readonly spellings: Map<string, string>
   read: number
 }
 
@@ -147,6 +149,7 @@ async function open(engine: Engine, job: LeasedTreeJob, limits: DeveloperApiLimi
     },
     mediaTypes: undefined,
     pending: undefined,
+    spellings: new Map(),
     read: 0,
   }
 }
@@ -230,6 +233,23 @@ function planMember(member: TarMember, session: ImportSession, base: ParsedPath,
 }
 
 /**
+ * Paths in a Space ignore case and Unicode form (`paths/normalize.ts`), so an archive from a disk that tells them apart
+ * can hold two files that need the same path: `Makefile` and `makefile`, or `é` as one character and as two. The first
+ * member keeps it and the other fails with `path_conflict`; written in order, the second would replace the first, or be
+ * skipped as if it were there already. The same spelling twice is an archive that was appended to, where the later
+ * member is meant to win.
+ */
+function refuseCaseTwin(session: ImportSession, item: Item): Item {
+  if (item.kind !== "file") return item
+  const { path } = item.file
+  const key = path.keys.join("/")
+  const first = session.spellings.get(key)
+  if (first !== undefined && first !== path.display) return { kind: "failed", index: item.index, code: "path_conflict" }
+  session.spellings.set(key, path.display)
+  return item
+}
+
+/**
  * Collects one chunk: at most 200 members or 64 MiB of content. A path never appears twice in one chunk; the later
  * member waits for the next chunk and overwrites in order.
  */
@@ -241,7 +261,7 @@ async function collectChunk(session: ImportSession, base: ParsedPath, createOnly
     const member = await nextMember(session)
     if (member === undefined) break
     if (member.index === 0) session.mediaTypes = readManifest(member)
-    const item = planMember(member, session, base, createOnly, spaceId)
+    const item = refuseCaseTwin(session, planMember(member, session, base, createOnly, spaceId))
     if (item.kind === "file" || item.kind === "dir") {
       const key = (item.kind === "file" ? item.file.path : item.path).keys.join("/")
       if (keys.has(key)) {
@@ -435,13 +455,14 @@ async function step(engine: Engine, job: LeasedTreeJob, limits: DeveloperApiLimi
 
 /**
  * A new executor streams from the start and skips members before the cursor. The manifest member is still read because
- * it decides media types.
+ * it decides media types, and the paths of skipped members are noted for `refuseCaseTwin`.
  */
-async function skipCommitted(session: ImportSession, next: number): Promise<void> {
+async function skipCommitted(session: ImportSession, next: number, base: ParsedPath, spaceId: string): Promise<void> {
   while (session.read < next) {
     const member = await nextMember(session)
     if (member === undefined) return
     if (member.index === 0) session.mediaTypes = readManifest(member)
+    refuseCaseTwin(session, planMember(member, session, base, false, spaceId))
   }
 }
 
@@ -458,7 +479,9 @@ export const runImport: JobDriver = async (engine, job, limits, hooks) => {
       })
       const row = await withEngineTenant(engine, job.tenant).db.transaction((tx) => lockLeasedJob(tx, job))
       const next = cursorOf(row)["next"]
-      await withLeaseHeartbeat(withEngineTenant(engine, job.tenant).db, job, () => skipCommitted(opened, typeof next === "number" ? next : 0))
+      const base = parsePath(ImportRequestSchema.parse(row.request).path, "path")
+      await withLeaseHeartbeat(withEngineTenant(engine, job.tenant).db, job, () =>
+        skipCommitted(opened, typeof next === "number" ? next : 0, base, job.space_id))
     }
     return await step(engine, job, limits, hooks, session)
   } catch (error) {

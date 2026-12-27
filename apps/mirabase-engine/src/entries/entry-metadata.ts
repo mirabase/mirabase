@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import { EngineError } from "../engine-error.js"
 import { LABEL_EXPRESSION_LIMITS, type CandidateFilter, type LabelExpression } from "../contracts/candidate-filter.js"
-import { StorableInstantSchema } from "../contracts/storable-instant.js"
+import { StorableInstantSchema, StorableText } from "../contracts/storable-input.js"
 
 /**
  * Caller metadata. The API shape is `metadata: {key: value | [values]}`, stored as `key=value` strings in
@@ -21,7 +21,7 @@ const RESERVED_KEY_PREFIX = "mirabase."
 const MetadataKey = z.string().regex(/^[a-z0-9_.-]{1,64}$/u, "metadata keys are 1 to 64 of a-z, 0-9, '_', '.', '-'")
   .refine((key) => !key.startsWith(RESERVED_KEY_PREFIX), "metadata keys starting with 'mirabase.' are reserved")
 
-const MetadataValue = z.string().min(1, "metadata values must not be empty")
+const MetadataValue = StorableText.min(1, "metadata values must not be empty")
   .refine((value) => Buffer.byteLength(value, "utf8") <= METADATA_VALUE_MAX_BYTES, `metadata values are at most ${String(METADATA_VALUE_MAX_BYTES)} bytes`)
 
 const MetadataValues = z.array(MetadataValue).min(1).max(METADATA_MAX_VALUES)

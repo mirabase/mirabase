@@ -41,6 +41,7 @@ export {
 } from "./processing-contracts/dependency-unavailable.js"
 export { isTransientDatabaseFailure } from "./processing-contracts/database-unavailable.js"
 
+import { headUnits, toStorableText } from "./contracts/storable-input.js"
 import { ProcessingArtifactIdSchema, ProcessingIdSchema } from "./processing-contracts/ids.js"
 import { ProcessorMetadataSchema } from "./processing-contracts/metadata.js"
 import { PermanentProcessingError } from "./processing-contracts/permanent.js"
@@ -222,13 +223,18 @@ export const TierWriteIntentSchema = z.discriminatedUnion("tier", [
 export type TierWriteIntent = z.infer<typeof TierWriteIntentSchema>
 
 export function sanitizeProcessorError(error: unknown): SanitizedProcessorError {
-  const message = error instanceof Error ? error.message : "processor failed"
-  const sanitizedMessage = message
+  // The message is stored with the job: a character the database refuses would lose the failure itself. NUL goes first,
+  // because inside a keyword it would hide the secret from the patterns. A NUL after "bearer" becomes a space: without
+  // it the word and the token would run together.
+  const raw = error instanceof Error ? error.message : "processor failed"
+  const message = toStorableText(raw.replace(/b\0*e\0*a\0*r\0*e\0*r\0/gi, "$& "))
+  const redacted = message
     .replace(/authorization\s*[:=]\s*bearer\s+\S+/gi, "authorization: [redacted]")
     .replace(/bearer\s+\S+/gi, "bearer [redacted]")
     .replace(/(?:api[_-]?key|password|passwd|secret|token)\s*[:=]\s*\S+/gi, "secret: [redacted]")
-    .slice(0, 512)
-    .trim()
+  const head = headUnits(redacted, 512)
+  // Half of a `[redacted]` at the cut would look like a secret to the schema.
+  const sanitizedMessage = (head === redacted ? head : head.replace(/\[(?:r|re|red|reda|redac|redact|redacte|redacted)?$/u, "")).trim()
   // Rate limits get their own code so that job_runs.error_code tells them apart from other processor failures. The
   // names follow the classification in catalog-runtime.ts (provider / provider_rate_limited).
   const rateLimited = error instanceof ProviderRateLimitError

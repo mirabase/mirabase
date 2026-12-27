@@ -2,6 +2,7 @@ import { countContextTokens } from "./context-tokenizer.js"
 import { randomBytes } from "node:crypto"
 
 import { outputLanguageInstruction, type AnswerOutputLanguage } from "../prompts/answer-output-language.js"
+import { toStorableJsonText, toStorableText } from "../contracts/storable-input.js"
 import type { ContentRole, UserRelation } from "../memory-model/event-tags.js"
 import { log } from "../observability/logger.js"
 import {
@@ -18,6 +19,7 @@ import {
   type ProviderCallStage,
   type ProviderName,
 } from "../observability/provider-calls.js"
+import { settingText } from "../settings/read.js"
 import { abortReason, raceWithAbort, throwIfAborted } from "./abort.js"
 import { renderCompactEvidence, renderLabeledEvidence, renderEvidenceDates } from "./answer-evidence-render.js"
 import { FACT_EXTRACTION_SYSTEM_PROMPT } from "./fact-extraction-prompt.js"
@@ -237,8 +239,25 @@ type RoleProviders = { readonly answer: AnswerProvider; readonly distill: FactEx
  * the models check (`ops/models-check.ts`), so it reports the implementation the engine actually builds.
  */
 export function roleImplementation(role: keyof RoleProviders, env: EnvMap): string {
-  const raw = env[`MIRABASE_LLM_${role.toUpperCase()}`]?.trim().toLowerCase() ?? ""
-  return raw === "" ? "endpoint" : raw
+  return settingText(env, `MIRABASE_LLM_${role.toUpperCase() as Uppercase<typeof role>}`)?.toLowerCase() ?? "endpoint"
+}
+
+/** What serves a role: the model of its primary endpoint, a plugin, or nothing. */
+export type RoleModel =
+  | { readonly kind: "endpoint"; readonly model: string }
+  | { readonly kind: "plugin"; readonly id: string }
+  | { readonly kind: "none" }
+
+/**
+ * Which model a role uses. Every record, key and message that names a model asks here: a role with its own
+ * `LLM_<ROLE>_*` endpoint does not use `LLM_MODEL`. A half-configured role throws, as it does at startup.
+ */
+export function roleModel(role: keyof RoleProviders, env: EnvMap): RoleModel {
+  const implementation = roleImplementation(role, env)
+  if (implementation === "none") return { kind: "none" }
+  if (implementation !== "endpoint") return { kind: "plugin", id: implementation }
+  const primary = endpointsFromEnv(env, role)[0]
+  return primary === undefined ? { kind: "none" } : { kind: "endpoint", model: primary.model }
 }
 
 /**
@@ -584,7 +603,8 @@ async function sendChatOnce(
     }
     return {
       ok: true,
-      text: answer.trim(),
+      // NUL and unpaired surrogates never reach the database (`contracts/storable-input.ts`).
+      text: options?.jsonMode === true ? toStorableJsonText(answer.trim()) : toStorableText(answer.trim()),
       sawDone,
       reasoningChars,
       ...(finishReason === undefined ? {} : { finishReason }),
@@ -1287,8 +1307,8 @@ export function createOntologyModelsFromEnv(env: EnvMap = process.env, telemetry
   if (roleImplementation("distill", env) !== "endpoint") return undefined
   const base = endpointsFromEnv(env, "distill")[0]
   if (base === undefined) return undefined
-  const extractModel = env["MIRABASE_ONTOLOGY_EXTRACT_MODEL"]?.trim() || base.model
-  const repairModel = env["MIRABASE_ONTOLOGY_REPAIR_MODEL"]?.trim() || extractModel
+  const extractModel = settingText(env, "MIRABASE_ONTOLOGY_EXTRACT_MODEL") ?? base.model
+  const repairModel = settingText(env, "MIRABASE_ONTOLOGY_REPAIR_MODEL") ?? extractModel
   const thinkingSwitch = base.enableThinking !== undefined || providerOfUrl(base.baseUrl, "other") === "dashscope"
   const telemetry = telemetryOf(telemetryOptions, "consolidation")
   const call = (model: string): OntologyModelCall => {

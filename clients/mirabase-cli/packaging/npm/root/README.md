@@ -38,12 +38,16 @@ use a key it issued.
 | `mirabase sync <dir> --space <id>` | Pulls, watches and pushes a directory, without FUSE; `--once` for one round |
 | `mirabase ls [path] --space <id>` | Lists a folder of the Space on main; `-R` for everything below it. A read-only key is enough |
 | `mirabase cat <path> --space <id>` | Prints a file; `--text` prints the parsed text, `--offset` and `--max-chars` a part of it |
-| `mirabase pull <dir> --space <id>` | Downloads the Space into a folder and, on later runs, only what changed. Keeps files you edited unless `--force`; deletes nothing |
+| `mirabase pull <dir> --space <id>` | Downloads the Space into a folder and, on later runs, only what changed. Keeps files you edited unless `--force`; deletes nothing. With `--dry-run`, it lists the files it would download and writes nothing |
+| `mirabase search <query> [--space <id>[,<id>]]` | Finds passages in files, pages and conversations of a Space, showing the file, its version and the best-matching sentence. `--memory` includes memories, `--path` filters to one folder, `--limit` sets the result count (10), and `--full` prints whole passages. Requires no server model; a read-only key is enough |
+| `mirabase ask <question> [--space <id>[,<id>]]` | Answers a question with numbered sources, each with its file and version. Streams the answer in a terminal. Requires a server model that answers and a key with `knowledge:answer` |
+| `mirabase remember <sentence> --space <id>` | Stores one sentence as a memory and prints where it was stored, similar memories, and how to undo it. `-` reads the sentence from standard input. `--scope agent` keeps it for the key's agent; `--scope account` stores it about you for every Space. A key that can only propose memories sends it for approval |
 | `mirabase connect <host>` | Adds the Mirabase MCP server to Codex, Cursor, VS Code, Devin Desktop (formerly Windsurf), Claude Desktop or DeepSeek Harness (since 0.11.5); for Claude Code, prints the command to run, or writes `.mcp.json` with `--project`. Writes no key |
 | `mirabase web` | Starts the Mirabase console for the server at `MIRABASE_API_URL`, on this machine only: files and versions, memories, context, agents and keys, usage |
 | `mirabase drain [dir]` | Waits until every local write is uploaded (exit 0 all uploaded, 1 a write was refused, a path could not be synced or nothing could be sent, 2 timed out, 3 overwritten) |
 | `mirabase branch ...` | `create`, `list`, `get`, `rename`, `extend`, `diff`, `checkpoint`, `checkpoints`, `rollback`, `merge`, `abandon` |
 | `mirabase git save\|restore\|worktree` | Saves a git repository into a Space and restores it |
+| `mirabase feedback` | Prints your version and system, to paste when you [tell us what happened](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml); `--log <file>` adds the warnings and errors of an engine log. Leaves out keys, addresses, file names and the text of files and memories. Sends nothing |
 | `mirabase completion bash\|zsh\|fish` | Prints a shell completion script, for example `eval "$(mirabase completion bash)"` |
 | `mirabase version` | Prints the version |
 

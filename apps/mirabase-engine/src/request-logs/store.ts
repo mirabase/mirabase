@@ -1,5 +1,6 @@
 import { runAcrossAllTenants, type Db } from "@mirabase/database"
 
+import { isStorableTimestamp, UNSTORABLE_TIME } from "../contracts/storable-input.js"
 import type { Queryable } from "../db/db-contract.js"
 import { EngineError } from "../engine-error.js"
 import { unknownQueryParameter } from "../requests/unknown-query.js"
@@ -55,9 +56,10 @@ function invalid(message: string, field: string): EngineError {
 }
 
 function timestamp(raw: string, field: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/u.test(raw) || Number.isNaN(Date.parse(raw)) || raw.startsWith("0000")) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/u.test(raw) || Number.isNaN(Date.parse(raw))) {
     throw invalid(`${field} must be an RFC 3339 date-time such as 2026-11-17T08:00:00Z`, field)
   }
+  if (!isStorableTimestamp(raw)) throw invalid(UNSTORABLE_TIME, field)
   return raw
 }
 

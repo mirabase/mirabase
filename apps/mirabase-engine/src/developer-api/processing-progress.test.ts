@@ -1,9 +1,10 @@
 import { bindDbToScope } from "@mirabase/database"
-import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { processOneJob, processUntilIdle } from "../ingest.js"
 import { reembedStaleEmbeddings } from "../ingest/reembed.js"
 import { bootstrapDeveloperTenant } from "../ops/developer-bootstrap.js"
+import { skipSpaceReadTtl } from "../testing/space-read-clock.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture } from "./api-key-test-support.js"
 import { FILE_ENV } from "./file-test-support.js"
 
@@ -57,6 +58,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await fixture.close()
 })
 
@@ -130,6 +132,7 @@ describe("processing progress", () => {
     const admin = bindDbToScope(fixture.engine.db, { kind: "all", reason: "test-fixture" })
     await admin.query("UPDATE embeddings SET model = 'previous-model'")
     await admin.query("UPDATE doc_embeddings SET model = 'previous-model'")
+    skipSpaceReadTtl()
     const waiting = await json("/v2/spaces/default/processing")
     expect(waiting["reembedding"]).toMatchObject({ pending: 2 })
     // The model name is not part of the public API.
@@ -140,6 +143,7 @@ describe("processing progress", () => {
     expect((await json(`/v2/spaces/${other}/processing`))["reembedding"]).toMatchObject({ pending: 1 })
 
     expect(await reembedStaleEmbeddings(fixture.engine)).toBeGreaterThanOrEqual(3)
+    skipSpaceReadTtl()
     expect(await json("/v2/spaces/default/processing")).not.toHaveProperty("reembedding")
     expect(await json(`/v2/spaces/${other}/processing`)).not.toHaveProperty("reembedding")
   })

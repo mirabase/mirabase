@@ -68,6 +68,7 @@ const INVENTORY: AllTenantsInventory = {
   "lifecycle/retention.ts": { "retention-sweep": 2 },
   "lifecycle/sealed-token-retention.ts": { "retention-sweep": 1 },
   "lifecycle/storage-usage.ts": { "due-work-scan": 1 },
+  "lifecycle/sweep-cursor.ts": { "retention-sweep": 2 },
   "memory/forgetting.ts": { "due-work-scan": 3 },
   "memory/provenance-backfill.ts": { "due-work-scan": 1 },
   "migrations/legacy-runner.ts": { "schema-migration": 2 },
@@ -101,7 +102,7 @@ const INVENTORY: AllTenantsInventory = {
   "tenancy/provisioning.ts": { "tenant-lifecycle": 1 },
   "tenancy/tenant-deletion.ts": { "tenant-lifecycle": 1 },
   "tenancy/tenant-lifecycle.ts": { "tenant-lifecycle": 1 },
-  "tree-jobs/export-store.ts": { "due-work-scan": 2 },
+  "tree-jobs/export-store.ts": { "due-work-scan": 3 },
   "tree-jobs/store.ts": { "work-queue": 1, "retention-sweep": 1 },
   "webhooks/store.ts": { "work-queue": 1, "retention-sweep": 1 },
 }

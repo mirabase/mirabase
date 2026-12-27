@@ -711,6 +711,116 @@ func TestChangeElsewhereWhileTheTreeIsReadAgain(t *testing.T) {
 	}
 }
 
+// The same when the change feed asks for the listing: a file that arrives while the listing is on its way stays.
+func TestFileFromElsewhereWhileTheTreeIsListed(t *testing.T) {
+	r, b := newBetween(t)
+	w, s := r.open(t)
+	defer w.Close()
+	arrived, refreshed := make(chan struct{}), make(chan struct{})
+	onChange := w.OnRemoteChange
+	w.OnRemoteChange = func(p string) {
+		onChange(p)
+		if p == "/b.md" {
+			close(arrived)
+			<-refreshed // The feed has the file in the tree and has not moved its cursor yet.
+		}
+	}
+	ctx := context.Background()
+	if err := w.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var listed atomic.Bool
+	b.run(func(rw http.ResponseWriter, req *http.Request) bool {
+		if !strings.HasSuffix(req.URL.Path, "/tree") || !req.URL.Query().Has("recursive") || !listed.CompareAndSwap(false, true) {
+			return false
+		}
+		rec := httptest.NewRecorder()
+		b.h.ServeHTTP(rec, req)
+		r.putRemote(t, "/b.md", "new\n")
+		select {
+		case <-arrived:
+		case <-time.After(300 * time.Millisecond): // The feed waits for the listing.
+		}
+		rw.Write(rec.Body.Bytes())
+		return true
+	})
+	err := w.RefreshTree(ctx)
+	close(refreshed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "b.md", func() bool {
+		if err := s.Cycle(ctx); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(filepath.Join(r.dir, "b.md"))
+		return err == nil
+	})
+}
+
+// A file saved here whose upload ends while the tree is listed stays as it was saved: the listing can be older than it.
+func TestUploadEndsWhileTheTreeIsListed(t *testing.T) {
+	for name, before := range map[string]string{"new file": "", "edit": "old\n"} {
+		t.Run(name, func(t *testing.T) {
+			r, b := newBetween(t)
+			a := filepath.Join(r.dir, "a.md")
+			if before != "" {
+				write(t, a, before)
+			}
+			var armed, listed atomic.Bool
+			asked, uploaded, cycled := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			b.run(func(rw http.ResponseWriter, req *http.Request) bool {
+				feed := strings.HasSuffix(req.URL.Path, "/changes")
+				first := !feed && armed.Load() && strings.HasSuffix(req.URL.Path, "/tree") && req.URL.Query().Has("recursive") &&
+					listed.CompareAndSwap(false, true)
+				if !feed && !first {
+					return false
+				}
+				rec := httptest.NewRecorder()
+				b.h.ServeHTTP(rec, req)
+				switch {
+				case first:
+					close(asked)
+					<-uploaded
+				case armed.Load():
+					<-cycled // Otherwise the feed could repair the tree before the cycle reads it.
+				}
+				maps.Copy(rw.Header(), rec.Header())
+				rw.WriteHeader(rec.Code)
+				rw.Write(rec.Body.Bytes())
+				return true
+			})
+			w, s := r.start(t)
+			defer w.Close()
+			r.drain(t, w)
+			ctx := context.Background()
+			armed.Store(true)
+			refreshed := make(chan error, 1)
+			go func() { refreshed <- w.RefreshTree(ctx) }()
+			arrives(t, "the listing", asked)
+			write(t, a, "saved here\n")
+			err := s.Cycle(ctx)
+			for end := time.Now().Add(15 * time.Second); err == nil && w.PendingCount() > 0; time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(end) {
+					err = errors.New("the upload did not end")
+				}
+			}
+			close(uploaded)
+			err = errors.Join(err, <-refreshed)
+			if err == nil {
+				err = s.Cycle(ctx)
+			}
+			close(cycled)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(a); string(got) != "saved here\n" {
+				t.Fatalf("a.md = %q, %v", got, err)
+			}
+		})
+	}
+}
+
 // The listing of a branch has no ETag for a file unchanged since main. A refused write must not make sync download all
 // of those again.
 func TestRefusalDownloadsNothingAgain(t *testing.T) {

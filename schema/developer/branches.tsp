@@ -218,7 +218,7 @@ namespace MirabaseDev {
 
   model DevMergeSkipped {
     path: DevPath;
-    /** `symlink`: symlinks are not merged. `unchanged`: main already has the same content. `kept_main`: main changed and `on_conflict` was `keep_main`. */
+    /** `symlink`: symlinks are not merged. `unchanged`: main already has the same content. `kept_main`: main changed and `on_conflict` was `keep_main`, or the branch deleted a folder that is not empty on main, so the folder is kept. */
     reason: DevMergeSkipReason;
   }
 

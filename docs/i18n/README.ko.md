@@ -227,13 +227,18 @@ tokens_used를 표시하세요. 루트 키를 클라이언트에 설정하거나
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-설치 스크립트는 최신 릴리스를 `./mirabase`에 내려받고, 게시된 엔진 이미지를 가져와 스타터(엔진, 데이터베이스, 소형 임베딩 모델)를 시작합니다. `sudo`는 쓰지 않습니다. 마지막에 질문에 답하고 메모리를 추출할 모델을 묻습니다(셸에 있는 공급자 키, Ollama, 데모용 대체 모델, 또는 지금은 선택하지 않음). 모델은 나중에 연결할 수 있습니다. 파일, 버전, 의미 기반 검색, 컨텍스트 팩은 처음부터 작동합니다. 스크립트를 먼저 읽으려면 [`scripts/install.sh`](../../scripts/install.sh)를 여세요.
+설치 스크립트는 최신 릴리스를 `./mirabase`에 내려받고, 게시된 엔진 이미지를 가져와 스타터(엔진, 데이터베이스, 소형 임베딩 모델)를 시작합니다. `sudo`는 쓰지 않습니다. 셸에서 공급자 키나 로컬 모델을 찾으면 답변과 메모리에 사용할지 묻습니다. 모델은 나중에 연결할 수 있습니다. 파일, 버전, 의미 기반 검색, 컨텍스트 팩은 처음부터 작동합니다. 스크립트를 먼저 읽으려면 [`scripts/install.sh`](../../scripts/install.sh)를 여세요.
 
-마지막으로 다음에 실행할 명령을 출력합니다. 이 명령은 API URL과 키를 셸에 불러온 뒤 데모(작성, 수정, 변경 내역 비교, 검색)를 실행합니다.
+이제 내 파일 하나에 대해 질문해 보세요. 파일은 default Space에 저장되고 색인되며, 가장 가까운 구절을 파일 및 버전과 함께 받습니다. 모델을 연결하면 인용이 달린 답변을 받습니다. (`try`는 0.12.0 이후 릴리스에 포함됩니다.)
 
 ```bash
 cd mirabase
-eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+./scripts/self-host.sh try FILE "QUESTION"
+```
+
+수정 내용과 이력을 보려면 데모를 실행하세요.
+
+```bash
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
@@ -253,6 +258,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 ```bash
 ./scripts/self-host.sh agent --starter     # 하나의 Space 전용 에이전트 키와 클라이언트용 MCP 설정 줄
 ./scripts/self-host.sh console --starter   # 브라우저에서 콘솔 열기(CLI 필요, 아래 참고)
+eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # 현재 셸에 API 주소와 루트 키 불러오기(SDK와 CLI용)
 ```
 
 `agent`는 키를 본인만 읽을 수 있는 `~/.config/mirabase/agent.env`에 저장하며 화면에 출력하지 않습니다. `--read-only`는 읽기 전용 키를 발급하고, `--space ext:<저장소 이름>`은 에이전트 전용 Space를 만들며, `--name`으로 다른 에이전트를 연결합니다. 콘솔에는 각 에이전트와 그 Space, 키가 표시됩니다.
@@ -687,7 +693,7 @@ Mirabase는 원본 파일을 기준으로 삼고 그로부터 버전, 검색 구
 
 - **모든 클라이언트에 같은 데이터.** Claude Code, Codex, Cursor 및 기타 MCP 클라이언트는 `/mcp`에서 같은 Space에 연결하며, SDK와 REST API도 같은 데이터에 접근합니다.
 - **덮어쓰기 전에 확인하기.** 파일을 읽어 `etag`를 받고(MCP에서는 `mira.files.read`), 쓸 때 `If-Match`(MCP에서는 `if_match`)로 보냅니다. 그 사이에 다른 버전이 기록되었다면 쓰기는 `412 precondition_failed`로 실패하고 아무것도 덮어쓰지 않습니다.
-  Space 소유자는 `require_if_match_for_agents`를 켤 수 있습니다. 켜면 `If-Match` 없이 기존 파일을 덮어쓰는 에이전트는 `428 precondition_required`를 받고, 다시 읽은 뒤 재시도하라는 안내를 받습니다.
+  새 Space에는 새 설치나 새 계정의 Default Space를 제외하고 `require_if_match_for_agents`가 켜져 있으며, Space 소유자가 켜거나 끌 수 있습니다. 켜져 있으면 `If-Match` 없이 기존 파일을 덮어쓰는 에이전트는 `428 precondition_required`를 받고, 다시 읽은 뒤 재시도하라는 안내를 받습니다.
 - **누가 무엇을 바꿨는지 확인하기.** 새 버전에는 작성자가 기록됩니다. 버전이 들어온 연결(MCP 연결, 위임 또는 키)과 그 시점의 연결 키 이름(예: "Claude", "Cursor")입니다. 이름은 언제나 키의 이름이며, 클라이언트가 스스로 밝힌 내용은 쓰지 않습니다. 사람이 세션이나 위임으로 쓴 경우에는 변경 피드와 활동에 주체의 표시 이름이 나타납니다. 승인된 제안에는 제안한 연결의 이름이 남습니다. Space를 읽을 수 있는 사람은 누구나 버전 목록과 파일 쓰기 영수증(`written_by`), 그리고 `/mcp/lean`의 `mira_history`와 `mira_save`에서 이름을 볼 수 있으며, 키와 클라이언트의 세부 정보는 테넌트 관리자에게만 표시됩니다.
   파일 쓰기(`PUT` 또는 `PATCH files`, 또는 `mira_save`)에는 한 줄짜리 `message`와 기반으로 삼은 버전(강제하는 `If-Match`, 또는 기록하는 `base_version_id`)을 함께 보낼 수 있습니다. 기반 버전이 최신 버전이 아니었던 쓰기에는 `stale_base` 표시가 붙습니다. 이런 쓰기는 1 MiB 이하 텍스트 파일에 대해 추가하고 삭제한 줄 수도 기록합니다([자세히](../api.md#several-agents-in-one-space)).
   변경 피드는 변경 사항을 나열하고, 활동(MCP에서는 `mira.activity`)은 최근 변경을 연결이 아니라 주체(principal)별로 묶어 보여 줍니다. 같은 사람으로 연결된 에이전트는 그 사람으로 표시됩니다. 두 기능 모두 `actor_id`, `exclude_actor`, `session_id` 필터를 지원하고 주체의 표시 이름을 보여 줍니다(변경 피드에서는 `actor_display_name`). `session_id`를 지정하지 않으면 활동은 412 또는 428로 거부된 쓰기도 집계합니다.
@@ -905,6 +911,7 @@ Mirabase Cloud는 같은 엔진과 API를 [mirabase.io](https://mirabase.io)에�
 | TypeScript 프레임워크 | Vercel AI SDK, LangChain.js, LangGraph.js, OpenAI Agents SDK, Mastra |
 | Python 프레임워크 | LangChain, LangGraph, LlamaIndex, OpenAI Agents SDK, CrewAI, Google ADK |
 | 예제 | 파일 기반 채팅, 브랜치 리뷰, 사용자별 메모리, 리서치 어시스턴트, 코딩 에이전트용 메모리([예제](../../examples/README.md)) |
+| Space 템플릿 | 명령어 하나로, 내용이 채워진 Space, 자체 키를 가진 에이전트, 첫 답변을 얻습니다: 코딩 에이전트용 프로젝트 메모리, Obsidian 볼트로 만든 세컨드 브레인, 리뷰어가 포함된 에이전트 팀([templates/spaces](../../templates/spaces/README.md)) |
 
 현재 체크아웃에서 SDK와 CLI를 빌드하는 방법은 [docs/sdks.md](../sdks.md)를, 프레임워크 어댑터는 [integrations/README.md](../../integrations/README.md)를 참고하세요.
 
@@ -959,6 +966,7 @@ Mirabase는 다음 방법으로 확장할 수 있습니다. HTTP API(`/v2`, `GET
 
 ## 커뮤니티
 
+- 써 보셨나요? [어땠는지 알려 주세요](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml). 1분이면 충분합니다. 영어나 중국어로 작성할 수 있습니다.
 - 질문, 아이디어, 활용 사례 공유: [Discussions](https://github.com/mirabase/mirabase/discussions)
 - 버그 제보 및 기능 요청: [Issues](https://github.com/mirabase/mirabase/issues)
 - 보안 취약점 신고: 공개 이슈로 올리지 말고 [SECURITY.md](../../SECURITY.md)를 따르세요. 저장된 콘텐츠가 에이전트에 미칠 수 있는 영향: [docs/security-model.md](../security-model.md)

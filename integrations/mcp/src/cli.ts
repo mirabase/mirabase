@@ -4,32 +4,38 @@
  *
  *   mirabase-mcp install [--auth oauth|key] [--hosts a,b] [--yes] [--dry-run] [--project] [--tools lean|full]
  *                        [--api-url https://api.mirabase.io] [--name mirabase] [--key-env MIRABASE_API_KEY]
- *                        [--write-key] [--keep-existing] [--no-verify]
+ *                        [--write-key] [--keep-existing|--replace-existing] [--no-verify]
+ *   mirabase-mcp undo    [--hosts a,b] [--project] [--dry-run] [--yes]
  *   mirabase-mcp links   [--auth oauth|key] [--tools …] [--api-url …] [--url …] [--name …] [--key-env …]
  *   mirabase-mcp write-configs <dir> [same options] [--hosts a,b]
  *
  * In a terminal, `install` asks: which applications, sign in with OAuth or use an API key, the key (hidden, checked
  * with the server), and what to do with entries already there. With --yes, or without a terminal, it takes the flags;
- * without --auth it writes entries that name the key's variable and makes no network request.
+ * without --auth it writes entries that name the key's variable and makes no network request. It shows the lines it
+ * would change before it changes them. `undo` takes the changes back.
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { checkKey, describeKey, offersSignIn } from "./auth.js";
+import { Refused } from "./files.js";
 import { apiBase, type Auth, AUTHS, HOSTS, type Host, installAssets, type McpLinkOptions, mcpUrl, oauthInstallAssets, writeConfigs } from "./index.js";
-import { cursorKeyNote, detectHosts, findHost, hostName, type InstallEnvironment, type InstallOptions, install, keyOnlyNote, namedVariable, OAUTH_HOSTS, OTHER_HOSTS_NOTE } from "./install.js";
-import { addressLine, closingLines, describeStep, interactiveInstall, type Prompter, type Runner, type SecretInput, secretKeys } from "./interactive.js";
+import { cursorKeyNote, detectHosts, findHost, hostName, type InstallEnvironment, type InstallOptions, install, keyOnlyNote, namedVariable, OAUTH_HOSTS, onPath, OTHER_HOSTS_NOTE, refuseRoot } from "./install.js";
+import { addressLine, closingLines, describeStep, interactiveInstall, type Prompter, type Runner, runUndo, type SecretInput, secretKeys } from "./interactive.js";
 
 const USAGE = `Usage:
   mirabase-mcp install [--auth oauth|key] [--hosts <a,b>] [--yes] [--dry-run] [--project] [--tools lean|full]
-                       [--api-url <url>] [--name <name>] [--key-env <VAR>] [--write-key] [--keep-existing]
-                       [--no-verify]
+                       [--api-url <url>] [--name <name>] [--key-env <VAR>] [--write-key]
+                       [--keep-existing|--replace-existing] [--no-verify]
+  mirabase-mcp undo [--hosts <a,b>] [--project] [--dry-run] [--yes]
   mirabase-mcp links [--auth oauth|key] [--tools lean|full] [--api-url <url>] [--url <mcp url>] [--name <name>]
                      [--key-env <VAR>]
   mirabase-mcp write-configs <dir> [--hosts <a,b>] [same options as links, key only]
+
+install shows the lines it would change and asks before it writes. undo shows and takes back what install wrote, and
+keeps what you changed in those files since.
 
 In a terminal, install asks which applications to connect and how they sign in. With --yes, or without a terminal,
 it uses the flags:
@@ -39,10 +45,12 @@ it uses the flags:
                     --no-verify skips the check and writes the entries for a key set later.
   --write-key       With --auth key: write the key itself into the configuration files (plain text).
   --hosts a,b       Applications to connect (--host <name> repeats). Default: the ones found on this computer.
-  --keep-existing   Keep an entry of the same name that is already there instead of replacing it.
-  --yes, -y         With install: write without asking. Without a terminal, nothing is written unless it is given.
-  --dry-run         With install: show the plan and write nothing.
-  --project         With install: write the repository files in the current directory instead of user configs.
+  --replace-existing  Replace an entry of the same name that is already there. In a terminal, install asks; with --yes
+                    it updates only an entry it wrote itself and that nobody changed since, and keeps any other.
+  --keep-existing   Keep every entry of the same name that is already there.
+  --yes, -y         Write without asking. Without a terminal, nothing is written unless it is given.
+  --dry-run         Show the plan and write nothing.
+  --project         The repository files in the current directory instead of user configs.
   --tools lean|full Which tools to offer: lean (default, /mcp/lean) or full (/mcp with a key, /mcp/full with sign-in).
   --api-url <url>   The server's API base URL (default: MIRABASE_API_URL, else https://api.mirabase.io).
   --url <url>       The MCP URL to use instead of the one built from --api-url and --tools; MIRABASE_API_URL is not
@@ -68,7 +76,7 @@ function version(): string {
 }
 
 const VALUE_FLAGS = new Set(["--url", "--api-url", "--name", "--key-env", "--tools", "--host", "--hosts", "--auth", "--write-configs"]);
-const SWITCHES = new Set(["--yes", "-y", "--dry-run", "--project", "--write-key", "--keep-existing", "--no-verify", "--version", "--help", "-h"]);
+const SWITCHES = new Set(["--yes", "-y", "--dry-run", "--project", "--write-key", "--keep-existing", "--replace-existing", "--no-verify", "--version", "--help", "-h"]);
 
 interface Parsed {
   readonly positional: string[];
@@ -189,25 +197,9 @@ function secret(question: string): Promise<string> {
 
 const terminal: Prompter = { ask, secret, print: (text) => console.log(text) };
 
-function onPath(command: string): boolean {
-  const extensions = process.platform === "win32" ? (process.env.PATHEXT ?? ".EXE;.CMD").split(";") : [""];
-  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
-    if (directory === "") continue;
-    for (const extension of extensions) {
-      try {
-        accessSync(join(directory, `${command}${extension}`), constants.X_OK);
-        return true;
-      } catch {
-        // Not here.
-      }
-    }
-  }
-  return false;
-}
-
 const system: Runner = {
   // On Windows the hosts' CLIs are .cmd files, which only a shell starts; the commands are printed there instead.
-  has: (command) => process.platform !== "win32" && onPath(command),
+  has: (command) => process.platform !== "win32" && onPath({ platform: process.platform, env: process.env }, command),
   run: (argv) =>
     new Promise((resolve) => {
       const child = spawn(argv[0] as string, argv.slice(1), { stdio: "inherit" });
@@ -216,15 +208,36 @@ const system: Runner = {
     }),
 };
 
+function thisComputer(): InstallEnvironment {
+  return { home: homedir(), platform: process.platform, env: process.env, cwd: process.cwd(), uid: process.getuid?.() };
+}
+
+function undoCommand(parsed: Parsed): Promise<number> {
+  const dryRun = parsed.switches.has("--dry-run");
+  const yes = parsed.switches.has("--yes");
+  const asks = process.stdin.isTTY && process.stdout.isTTY && !yes && !dryRun;
+  return runUndo({
+    environment: thisComputer(),
+    options: { hosts: parseHosts(parsed), project: parsed.switches.has("--project"), dryRun },
+    ...(asks ? { prompter: terminal, runner: system } : {}),
+    print: terminal.print,
+    yes,
+  });
+}
+
 async function runInstall(parsed: Parsed): Promise<number> {
-  const environment: InstallEnvironment = { home: homedir(), platform: process.platform, env: process.env, cwd: process.cwd() };
+  const environment = thisComputer();
+  const dryRun = parsed.switches.has("--dry-run");
+  // Said before any question is asked.
+  if (!dryRun) refuseRoot(environment);
+  if (parsed.switches.has("--keep-existing") && parsed.switches.has("--replace-existing")) throw new Error("Use --keep-existing or --replace-existing, not both.");
   const link = linkOptions(parsed);
   const options: InstallOptions = {
     ...link,
     hosts: parseHosts(parsed),
     project: parsed.switches.has("--project"),
-    dryRun: parsed.switches.has("--dry-run"),
-    ...(parsed.switches.has("--keep-existing") ? { existing: "keep" as const } : {}),
+    dryRun,
+    ...(parsed.switches.has("--keep-existing") ? { existing: "keep" as const } : parsed.switches.has("--replace-existing") ? { existing: "replace" as const } : {}),
   };
   const interactive = process.stdin.isTTY && process.stdout.isTTY && !parsed.switches.has("--yes");
   if (interactive) {
@@ -265,17 +278,23 @@ async function runInstall(parsed: Parsed): Promise<number> {
     }
     console.log(check.ok ? describeKey(check) : `The key could not be checked: ${check.detail}`);
   }
-  const chosen: InstallOptions = { ...options, ...(parsed.switches.has("--write-key") && keyValue !== undefined ? { key: keyValue } : {}) };
+  const chosen: InstallOptions = { ...options, existing: options.existing ?? "own", ...(parsed.switches.has("--write-key") && keyValue !== undefined ? { key: keyValue } : {}) };
 
   if (found.length === 0) {
     console.log(`No supported agent host was found on this machine (${HOSTS.join(", ")}).\nName one with --hosts <name> to write its config anyway. ${OTHER_HOSTS_NOTE}`);
     return 0;
   }
+  if (options.hosts === undefined) {
+    console.log(`Found: ${found.map(hostName).join(", ")}`);
+    const missing = HOSTS.filter((host) => !found.includes(host));
+    if (missing.length > 0) console.log(`Not found: ${missing.map(hostName).join(", ")}`);
+    console.log("");
+  }
   const plan = install(environment, { ...chosen, dryRun: true });
   console.log("Plan:");
   for (const step of plan) console.log(describeStep(step));
   const pending = plan.some((step) => step.status === "would-write");
-  if (parsed.switches.has("--dry-run")) return 0;
+  if (dryRun) return 0;
   if (pending && !parsed.switches.has("--yes")) {
     console.log("\nNothing was written. Run again with --yes to make these changes, or in a terminal to choose.");
     return 0;
@@ -330,6 +349,7 @@ async function main(args: readonly string[]): Promise<number> {
     return 0;
   }
   if (command === "install") return runInstall(parsed);
+  if (command === "undo") return undoCommand(parsed);
   throw new Error(`Unknown command: ${command}`);
 }
 
@@ -344,6 +364,10 @@ main(process.argv.slice(2)).then(
       return;
     }
     console.error(error instanceof Error ? error.message : String(error));
+    if (error instanceof Refused) {
+      process.exitCode = 1;
+      return;
+    }
     console.error(`\n${USAGE}`);
     process.exitCode = 2;
   },

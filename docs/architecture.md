@@ -239,7 +239,7 @@ a persisted key must account for existing data and its cleanup path.
 | An HTTP route | `cloud-api/resources/developer-*-routes.ts` | See [Add a /v2 route](#add-a-v2-route) |
 | An MCP tool | `cloud-api/mcp/developer-tools.ts` | See [Add an MCP tool](#add-an-mcp-tool) |
 | A database change | `migrations/` | See `apps/mirabase-engine/src/migrations/README.md` |
-| A setting | the module that reads it, plus `docs/environment-variables.json` | Then `pnpm env:reference` |
+| A setting | `settings/definitions.ts`, read with `readSetting` | Then `pnpm env:reference` |
 
 ### The request lifecycle in code
 

@@ -219,6 +219,64 @@ func TestRollbackConvergesBeforeTheNextOpen(t *testing.T) {
 	}
 }
 
+// While the whole tree is listed, an open and a drain still end when their time is up.
+func TestSlowListingHoldsUpNoOpenAndNoDrain(t *testing.T) {
+	fake := fakeserver.New(fakeserver.Options{Key: "k"})
+	var armed atomic.Bool
+	asked, answer := make(chan struct{}, 1), make(chan struct{})
+	r := newRigWith(t, http.HandlerFunc(func(rw http.ResponseWriter, q *http.Request) {
+		list := strings.HasSuffix(q.URL.Path, "/tree") && q.URL.Query().Has("recursive")
+		if armed.Load() && (list || q.Method == http.MethodPut) {
+			if list {
+				select {
+				case asked <- struct{}{}:
+				default:
+				}
+			}
+			<-answer
+		}
+		fake.ServeHTTP(rw, q)
+	}))
+	w := r.open(t)
+	defer w.Close()
+	ctx := context.Background()
+	armed.Store(true)
+	refreshed := make(chan error, 1)
+	go func() { refreshed <- w.RefreshTree(ctx) }()
+	<-asked
+	opened := make(chan struct{})
+	go func() {
+		defer close(opened)
+		short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		w.Revalidate(short)
+	}()
+	select {
+	case <-opened:
+	case <-time.After(10 * time.Second):
+		t.Error("the open waited for the listing")
+	}
+	save(t, w, "/a.txt", "a")
+	drained := make(chan workspace.DrainResult, 1)
+	go func() {
+		short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		drained <- w.Drain(short, false)
+	}()
+	select {
+	case res := <-drained:
+		if !res.TimedOut || res.Pending != 1 {
+			t.Errorf("drain: %+v", res)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the drain waited for the listing")
+	}
+	close(answer)
+	if err := <-refreshed; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The server allows 4 concurrent writes per Space and answers 429 to the fifth.
 func TestUploadsStayWithinTheSpaceWriteLimit(t *testing.T) {
 	fake := fakeserver.New(fakeserver.Options{Key: "k"})

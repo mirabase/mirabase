@@ -6,6 +6,7 @@ import type { SchemaBuild } from "../migrations/open-registry.js"
 import { invalidKnowledgeTopicsSetting } from "./knowledge-topics-config.js"
 import { invalidExperienceSwitch, resolveExperience, EXPERIENCE_ENV } from "./experience-config.js"
 import { invalidKeyRotationRebindsWork } from "./key-rotation-config.js"
+import { invalidMemoryConflictsSwitch, MEMORY_CONFLICTS_ENV } from "./memory-conflicts-config.js"
 import { invalidMemoryGraphSwitch, resolveMemoryGraphConfig } from "./memory-graph-config.js"
 import { invalidKnowledgeMapSwitch, resolveKnowledgeMap } from "./knowledge-map-config.js"
 import { invalidDossierProviderNamesSwitch } from "./dossier-config.js"
@@ -349,6 +350,7 @@ export function resolveDeveloperApiConfig(env: Env): DeveloperApiConfig | undefi
   // Knowledge topics (`knowledge-topics-config.ts`): read per run, validated here at startup.
   const invalidTopics = invalidKnowledgeTopicsSetting(env)
   if (invalidTopics !== undefined) throw new DeveloperApiConfigurationError(`${invalidTopics} is invalid`)
+  if (invalidMemoryConflictsSwitch(env)) throw new DeveloperApiConfigurationError(`${MEMORY_CONFLICTS_ENV} must be on or off`)
   if (invalidExperienceSwitch(env)) throw new DeveloperApiConfigurationError(`${EXPERIENCE_ENV} must be on or off`)
   const invalidRotation = invalidKeyRotationRebindsWork(env)
   if (invalidRotation !== undefined) throw new DeveloperApiConfigurationError(`${invalidRotation} must be on or off`)

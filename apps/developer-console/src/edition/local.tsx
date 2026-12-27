@@ -12,6 +12,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 
 import { ApiError, createApi, type Api, type Session } from "../api.ts"
+import type { Versions } from "../feedback.ts"
 import { joinParts, sentenceGap, useI18n } from "../i18n.ts"
 import type { AgentSourcesInput, AgentSourcesRead, ConnectPanelProps } from "../pages/agents/contract.ts"
 import { AuthFrame, BootShell, errorText, Skeleton, StateBlock, usePageTitle } from "../ui.tsx"
@@ -119,10 +120,9 @@ function Page({ api, route, session, navigate }: EditionPageProps) {
 
 /**
  * The versions of what serves this console: the engine's, from its `/health` (`service.version`), and the CLI's, from
- * `/api/status`. A read that fails leaves its half out; nothing is drawn when neither answers.
+ * `/api/status`. A read that fails leaves its half out.
  */
-function LocalVersions() {
-  const { t, language } = useI18n()
+function useVersions(): Versions {
   const [engine, setEngine] = useState<string | undefined>(undefined)
   const [cli, setCli] = useState<string | undefined>(undefined)
   useEffect(() => {
@@ -134,6 +134,13 @@ function LocalVersions() {
     )
     return () => { live = false }
   }, [])
+  return { engine, cli }
+}
+
+/** The versions as a line of Help; nothing is drawn when neither was read. */
+function LocalVersions({ versions }: { readonly versions?: Versions }) {
+  const { t, language } = useI18n()
+  const { engine, cli } = versions ?? {}
   const parts = [
     ...(engine === undefined || engine === "" ? [] : [t("nav.version.engine", { v: engine })]),
     ...(cli === undefined || cli === "" ? [] : [t("nav.version.cli", { v: cli })]),
@@ -169,5 +176,6 @@ export const edition: Edition = {
   fileRestore: true,
   signOut: false,
   accountLabel: localPage.apiUrl.replace(/^https?:\/\//u, ""),
+  useVersions,
   VersionNote: LocalVersions,
 }

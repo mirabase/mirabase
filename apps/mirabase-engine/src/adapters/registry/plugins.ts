@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs"
 import { stat } from "node:fs/promises"
 import { isAbsolute } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -157,10 +158,15 @@ export function registerProviderPlugin(plugin: MirabaseProviderPlugin): void {
   }
 }
 
-async function loadOne(path: string, quiet = false): Promise<string> {
+async function pluginFile(path: string): Promise<Stats> {
   if (!isAbsolute(path)) throw new ProviderRegistrationError(`${PROVIDER_PLUGINS_ENV}: "${path}" must be an absolute path`)
   const info = await stat(path).catch(() => undefined)
   if (info === undefined || !info.isFile()) throw new ProviderRegistrationError(`${PROVIDER_PLUGINS_ENV}: "${path}" is not a file`)
+  return info
+}
+
+async function loadOne(path: string, quiet = false): Promise<string> {
+  const info = await pluginFile(path)
   // Anyone who can write the file can run code in the engine. Bind mounts often report loose modes, so this is a
   // warning and not a refusal.
   if ((info.mode & 0o022) !== 0) log.warn("providers.plugin_writable_by_others", { path, mode: (info.mode & 0o777).toString(8) })
@@ -204,17 +210,25 @@ export function forgetLoadedPluginsForTest(): void {
   forgetLoadedPluginFiles()
 }
 
+function pluginPaths(env: Readonly<Record<string, string | undefined>>): readonly string[] {
+  const raw = env[PROVIDER_PLUGINS_ENV]?.trim() ?? ""
+  if (raw === "") return []
+  assertPluginsAllowed(env)
+  return raw.split(",").map((path) => path.trim()).filter((path) => path !== "")
+}
+
+/** What `loadProviderPlugins` refuses before it runs a plugin: a path that is not absolute, or that names no file. */
+export async function checkProviderPluginPaths(env: Readonly<Record<string, string | undefined>>): Promise<void> {
+  for (const path of pluginPaths(env)) await pluginFile(path)
+}
+
 /**
  * Loads the plugins listed in `MIRABASE_PROVIDER_PLUGINS` and returns their names. Does nothing when unset. A
  * non-absolute path, a missing file, an invalid export or a conflicting name fails startup: a configured plugin that
  * silently does not load is much harder to debug.
  */
 export async function loadProviderPlugins(env: Readonly<Record<string, string | undefined>>): Promise<readonly string[]> {
-  const raw = env[PROVIDER_PLUGINS_ENV]?.trim() ?? ""
-  if (raw === "") return []
-  assertPluginsAllowed(env)
-  const paths = raw.split(",").map((path) => path.trim()).filter((path) => path !== "")
   const names: string[] = []
-  for (const path of paths) names.push(await loadOnce(path, false))
+  for (const path of pluginPaths(env)) names.push(await loadOnce(path, false))
   return names
 }

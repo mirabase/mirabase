@@ -24,7 +24,7 @@ export interface Target {
     ): Promise<unknown>;
     update?(entry: string, body: { metadata_patch?: Metadata; occurred_at?: string }): Promise<unknown>;
     get?(entry: string): Promise<unknown>;
-    delete?(entry: string): Promise<unknown>;
+    delete?(entry: string, options?: { ifMatch?: string }): Promise<unknown>;
   };
   readonly conversations: {
     add(
@@ -33,8 +33,14 @@ export interface Target {
     ): Promise<unknown>;
   };
   readonly files: {
-    write(path: string, body: string, options?: { idempotencyKey?: string; metadata?: Metadata; occurredAt?: string; memoryExclude?: boolean }): Promise<unknown>;
-    revert?(path: string, versionId: string): Promise<unknown>;
+    write(
+      path: string,
+      body: string,
+      options?: { idempotencyKey?: string; metadata?: Metadata; occurredAt?: string; memoryExclude?: boolean; ifMatch?: string; createOnly?: boolean },
+    ): Promise<unknown>;
+    /** The file at a path: its bytes, and the version they are. */
+    read?(path: string): Promise<unknown>;
+    revert?(path: string, versionId: string, options?: { ifMatch?: string }): Promise<unknown>;
   };
   readonly usage?: { limits?(): Promise<unknown> } | undefined;
   readonly spaces?: { get?(spaceId: string): Promise<unknown> } | undefined;
@@ -130,6 +136,17 @@ export interface Failure {
   readonly code?: string;
 }
 
+/** Why a file in Mirabase was kept as it is instead of being written over. The reasons are counted in `leftOut` as well. */
+export type KeptReason = "changed_in_mirabase" | "moved_in_mirabase" | "file_exists";
+
+export interface KeptFile {
+  readonly key: string;
+  readonly path: string;
+  readonly reason: KeptReason;
+  /** Where the file is now, when it was moved. */
+  readonly movedTo?: string;
+}
+
 export interface SpaceCount {
   readonly id: string;
   readonly externalId?: string;
@@ -148,6 +165,8 @@ export interface Report {
   readonly failed: readonly Failure[];
   /** Items passed over while applying (changed texts, changed conversations, credentials). */
   readonly leftOut: readonly Skipped[];
+  /** Files that were not written because the one in Mirabase is not the one this import wrote last. Absent when there are none. */
+  readonly kept?: readonly KeptFile[];
   /** Items not reached because the run stopped. */
   readonly notAttempted: number;
   /** Memories written whose provenance update is still owed; the next run retries only that. */
@@ -350,6 +369,8 @@ export class Stop extends Error {
   constructor(
     message: string,
     readonly reason: StopReason,
+    /** The API's code of the refusal. */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -400,7 +421,7 @@ export function runner(options: Pick<ApplyOptions, "sleep" | "onWait" | "apiOrig
         } catch (error) {
           const facts = factsOf(error);
           const { status, code } = facts;
-          if (status === 401 || status === 402 || status === 403) throw new Stop(messageOf(error), status === 401 ? "key" : status === 402 ? "plan" : "not_allowed");
+          if (status === 401 || status === 402 || status === 403) throw new Stop(messageOf(error), status === 401 ? "key" : status === 402 ? "plan" : "not_allowed", code);
           const quota = code === "quota_exceeded" || facts.limit === "quota_exceeded" || (facts.retryAfterSeconds === undefined && code?.includes("quota") === true);
           if (status === 429 && quota) throw new Stop("Your plan's monthly write quota is used up.", "quota");
           if (status === 429 || (status === 409 && code === "space_busy")) {
@@ -429,6 +450,147 @@ export function runner(options: Pick<ApplyOptions, "sleep" | "onWait" | "apiOrig
     },
   };
   return state;
+}
+
+/** True when Mirabase refused a write because the file is not at the version the caller named, or the caller named none. */
+export function isConflict(error: unknown): boolean {
+  const { status } = factsOf(error);
+  return status === 412 || status === 428;
+}
+
+/** An agent whose changes to other people's files are reviewed first may still write its own: only this item is refused. */
+export function needsProposal(error: unknown): error is Stop {
+  return error instanceof Stop && error.code === "proposal_required";
+}
+
+export const NEEDS_PROPOSAL = "This agent key can only modify files it created, so the file in Mirabase was kept. Import with the key that created the file or a person's key.";
+/** Memories belong to the project: no memory can be written with such a key, so the import stops. */
+const NO_MEMORIES = "This agent key can only propose changes to memories; imports write them directly. Import with a person's key or an agent key that can write directly.";
+
+/** What a refusal says to the person. */
+export function refusalOf(error: unknown): string {
+  return needsProposal(error) ? NO_MEMORIES : messageOf(error);
+}
+
+type FileItem = PlanItem & { type: "file" };
+
+type FileOutcome =
+  | { readonly is: "written"; readonly result: unknown }
+  /** The file there has the same contents already. */
+  | { readonly is: "same"; readonly entry?: string; readonly version?: string }
+  | { readonly is: "kept"; readonly reason: KeptReason; readonly movedTo?: string };
+
+interface StoredFile {
+  readonly entry?: string;
+  readonly version?: string;
+  readonly digest: string;
+}
+
+/** The file at a path, undefined when there is none, `unknown` when this client or key cannot read it. */
+async function storedFile(target: Target, run: Runner, path: string): Promise<StoredFile | "unknown" | undefined> {
+  const { files } = target;
+  const { read } = files;
+  if (read === undefined) return "unknown";
+  try {
+    const file = await run.attempt(() => read.call(files, path));
+    if (!isObject(file) || !(file.bytes instanceof Uint8Array)) return "unknown";
+    const entry = field(file.stat, "entryId");
+    const version = field(file.stat, "versionId");
+    return { digest: createHash("sha256").update(file.bytes).digest("hex"), ...(entry === undefined ? {} : { entry }), ...(version === undefined ? {} : { version }) };
+  } catch (error) {
+    if (factsOf(error).status === 404) return undefined;
+    if (error instanceof Stop && error.reason === "not_allowed") return "unknown";
+    throw error;
+  }
+}
+
+/**
+ * Writes a file, over the version this import wrote last and no other (`If-Match`): what somebody changed in Mirabase
+ * since then is kept. `record` is what the log says of the last write. A record of 0.12.0 or earlier names no version;
+ * the contents then tell whether the file is still the import's.
+ */
+async function putFile(target: Target, run: Runner, item: FileItem, record: StateRecord | undefined, options: NonNullable<Parameters<Target["files"]["write"]>[2]> & { idempotencyKey: string }): Promise<FileOutcome> {
+  const write = async (more: { ifMatch?: string; createOnly?: boolean; idempotencyKey?: string }): Promise<FileOutcome> => ({
+    is: "written",
+    result: await run.attempt(() => target.files.write(item.path, item.text, { ...options, ...more })),
+  });
+  const text = digestOf(item.text);
+  const same = ({ entry, version }: StoredFile): FileOutcome => ({ is: "same", ...(entry === undefined ? {} : { entry }), ...(version === undefined ? {} : { version }) });
+  const changed: FileOutcome = { is: "kept", reason: record === undefined ? "file_exists" : "changed_in_mirabase" };
+
+  /** Nothing is at the path: the file was moved, which stays so, or it was deleted, and then it is made again. */
+  const writeAgain = async (last: StateRecord): Promise<FileOutcome> => {
+    const movedTo = await pathNow(target, run, last);
+    if (movedTo !== undefined && pathKey(movedTo) !== pathKey(item.path)) return { is: "kept", reason: "moved_in_mirabase", movedTo };
+    try {
+      // Another request than the one with `If-Match`, so it has a key of its own.
+      return await write({ createOnly: true, idempotencyKey: `${options.idempotencyKey}-new` });
+    } catch (error) {
+      if (!isConflict(error)) throw error;
+      return changed;
+    }
+  };
+
+  let ifMatch = record?.v;
+  if (record !== undefined && ifMatch === undefined) {
+    const there = await storedFile(target, run, item.path);
+    if (there === undefined) return writeAgain(record);
+    if (there !== "unknown") {
+      if (there.digest === text) return same(there);
+      if (digestMark(there.digest) !== record.d) return changed;
+      ifMatch = there.version;
+    }
+  }
+  let refusal: unknown;
+  try {
+    return await write(ifMatch === undefined ? {} : { ifMatch });
+  } catch (error) {
+    if (!isConflict(error)) throw error;
+    refusal = error;
+  }
+  const there = await storedFile(target, run, item.path);
+  if (there === "unknown") {
+    // Without a version and without a look at the file, nobody can say that it was changed: the write failed.
+    if (record !== undefined && ifMatch === undefined) throw refusal;
+    return changed;
+  }
+  if (there === undefined) return record === undefined ? { is: "kept", reason: "moved_in_mirabase" } : writeAgain(record);
+  return there.digest === text ? same(there) : changed;
+}
+
+/** Where the file of a record is now, or undefined when it is in the trash or cannot be found. */
+async function pathNow(target: Target, run: Runner, record: StateRecord): Promise<string | undefined> {
+  const { entries } = target;
+  const { get } = entries;
+  if (record.e === undefined || get === undefined) return undefined;
+  try {
+    const entry = await run.attempt(() => get.call(entries, record.e as string));
+    return isObject(entry) && entry.trash === undefined ? field(entry.file, "path") : undefined;
+  } catch (error) {
+    if (factsOf(error).status === 404) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * The version a file record of 0.12.0 or earlier stands for, read from Mirabase: `changed` when the file has other
+ * contents than the import wrote, undefined when that cannot be told.
+ */
+async function versionLeft(target: Target, run: Runner, record: StateRecord): Promise<{ readonly version: string } | "changed" | undefined> {
+  if (record.t !== "file" || record.d === undefined) return undefined;
+  try {
+    const path = await pathNow(target, run, record);
+    // An Entry is found by its id alone, a path only in its Space.
+    const space = record.sp === undefined || record.sp === "" ? target : target.space(record.sp);
+    const there = path === undefined ? undefined : await storedFile(space, run, path);
+    if (there === undefined || there === "unknown" || there.entry !== record.e) return undefined;
+    if (digestMark(there.digest) !== record.d) return "changed";
+    return there.version === undefined ? undefined : { version: there.version };
+  } catch (error) {
+    // A key that may write but not read.
+    if (error instanceof Stop && error.reason === "not_allowed") return undefined;
+    throw error;
+  }
 }
 
 interface Destination {
@@ -596,6 +758,8 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
   let grewIntoText = 0;
   let grewKept = 0;
   let shrankIntoMemory = 0;
+  let shrankKept = 0;
+  const kept: KeptFile[] = [];
   const failed: Failure[] = [];
   const leftOut = new Map<string, number>();
   const withheld: string[] = [];
@@ -721,11 +885,13 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
         if (shrank) {
           shrankIntoMemory += 1;
           const remove = destination.target.entries.delete;
-          if (record?.e !== undefined && remove !== undefined) {
+          if (record?.e === undefined || remove === undefined) shrankKept += 1;
+          else {
             try {
-              await run.attempt(() => remove.call(destination.target.entries, record.e as string));
+              await run.attempt(() => remove.call(destination.target.entries, record.e as string, ...(record.v === undefined ? [] : [{ ifMatch: record.v }])));
             } catch (error) {
-              if (error instanceof Stop) throw error;
+              if (error instanceof Stop && !needsProposal(error)) throw error;
+              if (factsOf(error).status !== 404) shrankKept += 1;
             }
           }
         }
@@ -750,7 +916,8 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
             ),
           );
           const entry = entryIdOf(result);
-          ledger.record({ ...base(item, destination), ...(entry === undefined ? {} : { e: entry }) });
+          const version = field(result, "version_id");
+          ledger.record({ ...base(item, destination), ...(entry === undefined ? {} : { e: entry }), ...(version === undefined ? {} : { v: version }) });
           if (entry !== undefined) samples.push({ target: destination.target, kind: "entry", id: entry });
           if (grew) {
             counted = "updated";
@@ -798,24 +965,45 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
           if (entry !== undefined && start === undefined) samples.push({ target: destination.target, kind: "entry", id: entry });
         }
       } else {
-        const result = await run.attempt(() =>
-          destination.target.files.write(item.path, item.text, {
-            idempotencyKey: keyFor(),
-            metadata: provenance(item, plan.source),
-            ...(item.occurredAt === undefined ? {} : { occurredAt: item.occurredAt }),
-            ...(item.memoryExclude === true ? { memoryExclude: true } : {}),
-          }),
-        );
-        const entry = entryIdOf(result);
-        const version = field(result, "version_id");
-        // A file that was at this path before this import is not taken away with it.
-        const there = options.run !== undefined && record === undefined && isObject(result) && (result.previous_version_id !== undefined || result.version_created === false);
-        ledger.record({ ...base(item, destination, record), ...(entry === undefined ? {} : { e: entry }), ...(options.run === undefined || version === undefined ? {} : { v: version }), ...(there ? { pre: 1 as const } : {}) });
+        // A record of another Space (the item changed its owner) says nothing about the file in this one.
+        const last = record?.sp === undefined || record.sp === destination.id ? record : undefined;
+        const outcome = await putFile(destination.target, run, item, last, {
+          idempotencyKey: keyFor(),
+          metadata: provenance(item, plan.source),
+          ...(item.occurredAt === undefined ? {} : { occurredAt: item.occurredAt }),
+          ...(item.memoryExclude === true ? { memoryExclude: true } : {}),
+        });
+        if (outcome.is === "kept") {
+          counted = "left";
+          leave(outcome.reason);
+          kept.push({ key: item.key, path: item.path, reason: outcome.reason, ...(outcome.movedTo === undefined ? {} : { movedTo: outcome.movedTo }) });
+          continue;
+        }
+        const result = outcome.is === "written" ? outcome.result : undefined;
+        const entry = outcome.is === "written" ? entryIdOf(result) : outcome.entry;
+        const version = outcome.is === "written" ? field(result, "version_id") : outcome.version;
+        // A file that was at this path before this import is not taken away with it, however often the import wrote it
+        // since. An import that keeps its runs apart has the earlier record in `pv` for that. Another Entry than the
+        // one recorded means that one is gone from the path: what is there now is judged like a first write.
+        const first = last === undefined || (last.e !== undefined && entry !== undefined && last.e !== entry);
+        const before = options.run === undefined && last?.pre === 1 && last.e === entry;
+        let there: boolean;
+        if (outcome.is === "same") {
+          counted = "done";
+          // Somebody else wrote the same contents: from now on the file is theirs. Without a recorded version it can
+          // be this import's own write whose answer was lost.
+          there = first || last?.v !== undefined || before;
+        } else there = first ? isObject(result) && (result.previous_version_id !== undefined || result.version_created === false) : before;
+        ledger.record({ ...base(item, destination, record), ...(entry === undefined ? {} : { e: entry }), ...(version === undefined ? {} : { v: version }), ...(there ? { pre: 1 as const } : {}) });
         if (entry !== undefined) samples.push({ target: destination.target, kind: "entry", id: entry });
       }
     } catch (error) {
+      if (item.type === "file" && needsProposal(error)) {
+        failed.push({ key: item.key, type: item.type, message: NEEDS_PROPOSAL, status: 403, code: "proposal_required", ...(item.sourceId === undefined ? {} : { sourceId: item.sourceId }) });
+        continue;
+      }
       const facts = factsOf(error);
-      const message = messageOf(error);
+      const message = refusalOf(error);
       if (error instanceof Stop) {
         // A memory written before its provenance update hit a stop is counted in writeMemory.
         const wroteFirst = item.type === "memory" && ledger.has(item) === "done" && state !== "done";
@@ -871,7 +1059,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     );
   }
   if (shrankIntoMemory > 0) {
-    notes.push(`${shrankIntoMemory.toLocaleString("en-US")} ${shrankIntoMemory === 1 ? "text is" : "texts are"} now short enough to be ${shrankIntoMemory === 1 ? "a memory" : "memories"}; the earlier ${shrankIntoMemory === 1 ? "text was" : "texts were"} moved to the trash.`);
+    notes.push(`${shrankIntoMemory.toLocaleString("en-US")} ${shrankIntoMemory === 1 ? "text is" : "texts are"} now short enough to be ${shrankIntoMemory === 1 ? "a memory" : "memories"}; the earlier ${shrankIntoMemory === 1 ? "text was" : "texts were"} moved to the trash${shrankKept > 0 ? `, except ${shrankKept.toLocaleString("en-US")} that could not be and ${shrankKept === 1 ? "is" : "are"} still in Mirabase` : ""}.`);
   }
   const report: Report = {
     written,
@@ -879,6 +1067,7 @@ export async function applyPlan(target: Target, plan: Plan, options: ApplyOption
     alreadyDone,
     failed,
     leftOut: [...leftOut].map(([reason, n]) => ({ reason, count: n })),
+    ...(kept.length === 0 ? {} : { kept }),
     notAttempted,
     provenancePending,
     waitedSeconds: run.waited,
@@ -940,6 +1129,8 @@ export interface UndoReport {
   readonly forgotten: number;
   readonly deleted: number;
   readonly keptPreexisting: number;
+  /** Files that somebody changed in Mirabase after the import: they stay, and so do their records. Absent when there are none. */
+  readonly keptChanged?: readonly string[];
   /** Memories and files whose earlier contents were put back. Only for an import that keeps its runs apart. */
   readonly restored?: number;
   readonly failed: readonly { readonly key: string; readonly message: string }[];
@@ -971,30 +1162,29 @@ function byTarget(records: Iterable<StateRecord>): { groups: Map<string, StateRe
 
 /**
  * What undo would do with the records of a state file: each memory and Entry once, even when several records name it
- * (a file written under both `generic` and `markdown` keeps a record under each). A memory is left alone only when
- * every record of it says it existed before the import. A caller that carries out the plan itself must mark as undone
+ * (a file written under both `generic` and `markdown` keeps a record under each). A memory or a file is left alone only
+ * when every record of it says it existed before the import. A caller that carries out the plan itself must mark as undone
  * every record that names the same memory or Entry id, as {@link undoImport} does, or the next undo tries it again.
  */
 export function undoPlan(records: Iterable<StateRecord>): { memories: StateRecord[]; entries: StateRecord[]; preexisting: number } {
   const memories: StateRecord[] = [];
   const entries: StateRecord[] = [];
   const { groups, unnamed } = byTarget(records);
-  let preexisting = unnamed.filter((record) => record.t === "memory" && record.pre === 1).length;
+  let preexisting = unnamed.filter((record) => record.pre === 1).length;
   for (const group of groups.values()) {
-    const first = group[0] as StateRecord;
-    if (first.t !== "memory") entries.push(first);
-    else {
-      const ours = group.find((record) => record.pre !== 1);
-      if (ours === undefined) preexisting += 1;
-      else memories.push(ours);
-    }
+    const ours = group.find((record) => record.pre !== 1);
+    if (ours === undefined) preexisting += 1;
+    else (ours.t === "memory" ? memories : entries).push(ours);
   }
   return { memories, entries, preexisting };
 }
 
 /**
  * Takes an import back out: memories it created are forgotten (restorable), Entries it created are moved to the
- * trash. Memories that existed before the import are left alone, and so are the Spaces.
+ * trash. Memories and files that existed before the import are left alone, and so are the Spaces and the files that
+ * somebody changed in Mirabase since. The log knows the version it wrote; one of 0.12.0 or earlier does not, and then the
+ * contents of a file tell. A file that existed before keeps the version the import wrote; its earlier ones are in its
+ * history.
  */
 export async function undoImport(
   target: Target,
@@ -1008,8 +1198,12 @@ export async function undoImport(
   const run = runner(options);
   let forgotten = 0;
   let deleted = 0;
+  const changed: string[] = [];
+  const result = () => ({ forgotten, deleted, keptPreexisting: preexisting, ...(changed.length === 0 ? {} : { keptChanged: changed }) });
   const failed: { key: string; message: string }[] = [];
-  const steps: { record: StateRecord; call: () => Promise<unknown> }[] = [
+  // The last write of the import counts, whichever source it was made under.
+  const lastWrite = (record: StateRecord): StateRecord => groups.get(undoTarget(record) as string)?.at(-1) ?? record;
+  const steps: { record: StateRecord; call: (ifMatch: string | undefined) => Promise<unknown> }[] = [
     ...memories.map((record) => ({
       record,
       call: () => {
@@ -1020,19 +1214,37 @@ export async function undoImport(
     })),
     ...entries.map((record) => ({
       record,
-      call: () => {
+      call: (ifMatch: string | undefined) => {
         const remove = target.entries.delete;
         if (remove === undefined) throw new Error("This client cannot delete Entries.");
-        return remove.call(target.entries, record.e as string);
+        return remove.call(target.entries, record.e as string, ...(ifMatch === undefined ? [] : [{ ifMatch }]));
       },
     })),
   ];
   for (const { record, call } of steps) {
     if (options.signal?.aborted === true) break;
+    let ifMatch = record.t === "memory" ? undefined : lastWrite(record).v;
     try {
-      await run.attempt(call);
+      if (record.t !== "memory" && ifMatch === undefined) {
+        const left = await versionLeft(target, run, lastWrite(record));
+        if (left === "changed") {
+          changed.push(record.sid ?? record.k);
+          continue;
+        }
+        ifMatch = left?.version;
+      }
+      await run.attempt(() => call(ifMatch));
     } catch (error) {
-      if (error instanceof Stop) return { forgotten, deleted, keptPreexisting: preexisting, failed: [...failed, { key: record.k, message: error.message }], stopped: error.message };
+      // Refused without a version: who wrote the latest one is not known here, so that is a failure and says why.
+      if (record.t !== "memory" && ifMatch !== undefined && isConflict(error)) {
+        changed.push(record.sid ?? record.k);
+        continue;
+      }
+      if (record.t !== "memory" && needsProposal(error)) {
+        failed.push({ key: record.k, message: NEEDS_PROPOSAL });
+        continue;
+      }
+      if (error instanceof Stop) return { ...result(), failed: [...failed, { key: record.k, message: refusalOf(error) }], stopped: refusalOf(error), stoppedBy: error.reason };
       // Already gone counts as undone.
       if (factsOf(error).status !== 404) {
         failed.push({ key: record.k, message: messageOf(error) });
@@ -1045,5 +1257,5 @@ export async function undoImport(
     for (const named of groups.get(undoTarget(record) as string) ?? []) if (named !== record) options.onUndone(named.k);
     options.onUndone(record.k);
   }
-  return { forgotten, deleted, keptPreexisting: preexisting, failed };
+  return { ...result(), failed };
 }

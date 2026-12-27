@@ -23,7 +23,7 @@ import (
 // around puts files into folders that a scan reads before and after the others, so that these can change meanwhile.
 func around(t *testing.T, r *rig) {
 	t.Helper()
-	for i := range 60 {
+	for i := range 5 {
 		write(t, filepath.Join(r.dir, "0before", fmt.Sprintf("%d.md", i)), fmt.Sprint("before ", i))
 		write(t, filepath.Join(r.dir, "zafter", fmt.Sprintf("%d.md", i)), fmt.Sprint("after ", i))
 	}
@@ -32,6 +32,43 @@ func around(t *testing.T, r *rig) {
 // eventuallySoon waits for f without a pause. It gives up in the end, and the test then says what is wrong.
 func eventuallySoon(f func() bool) {
 	for end := time.Now().Add(15 * time.Second); !f() && time.Now().Before(end); time.Sleep(50 * time.Microsecond) {
+	}
+}
+
+// scanContext runs step whenever a cycle asks whether it has to stop. A scan does so before it looks at the next path,
+// and once more when it is done.
+type scanContext struct {
+	context.Context
+	step func()
+}
+
+func (c scanContext) Err() error {
+	c.step()
+	return c.Context.Err()
+}
+
+// duringScans makes the cycles of a drain of w call step between two paths of a scan. What step changes then changes at
+// that point of the scan, however the machine schedules the test. By then the uploader has nothing to send or waits for
+// the scan: a write that it holds just when the scan ends is not taken back until the next one.
+func duringScans(w *workspace.Workspace, step func()) {
+	var mu sync.Mutex
+	var uploaderWaits atomic.Bool
+	in := func(ctx context.Context) context.Context {
+		return scanContext{ctx, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			eventuallySoon(func() bool { return uploaderWaits.Load() || w.PendingCount() == 0 })
+			step()
+		}}
+	}
+	cycle, rescan := w.BeforeDrain, w.Rescan
+	w.BeforeDrain = func(ctx context.Context) { cycle(in(ctx)) }
+	w.Rescan = func(ctx context.Context, ops []*journal.Op) error {
+		if len(ops) > 0 { // It is the uploader that asks.
+			uploaderWaits.Store(true)
+			defer uploaderWaits.Store(false)
+		}
+		return rescan(in(ctx), ops)
 	}
 }
 
@@ -76,47 +113,58 @@ func TestFileThatIsSomethingElseForAMoment(t *testing.T) {
 
 			w, s := r.open(t)
 			defer w.Close()
-			isFile := func() bool { n, ok := w.Info("/f.md"); return ok && n.Kind == workspace.KindFile }
-			var wg sync.WaitGroup
+			around(t, r)
+			found := func(kind workspace.Kind) func() bool {
+				return func() bool { n, ok := w.Info("/f.md"); return ok && n.Kind == kind }
+			}
+			// The write of the file is taken back at the end of the scan. A scan writes a file in the place of a folder only
+			// after it has looked at every path, so there the change comes later, and the next scan finds the folder.
+			foundOther, tooLate := found(workspace.KindSymlink), func() bool { return !w.Pending("/f.md") }
+			if c.kind == "folder" {
+				foundOther = func() bool { _, ok := w.Info("/f.md/in.md"); return ok }
+				tooLate = foundOther
+			}
+			// What happens during the scans, each at the first point where the scan is that far.
+			type moment struct {
+				when func() bool
+				do   func()
+			}
+			var mu sync.Mutex
+			var moments []moment
 			if c.twice {
 				// The deletion is sent, and then the file is back, and is something else once more while the scan runs.
 				var once sync.Once
 				w.Stale = func(ops []*journal.Op) bool {
 					if slices.ContainsFunc(ops, func(op *journal.Op) bool { return op.Path == "/f.md" && op.Kind != journal.OpDelete }) {
 						once.Do(func() {
-							around(t, r)
-							// The scan reads this one after /f.md, which leaves time to see what it found there.
-							write(t, filepath.Join(r.dir, "g.bin"), strings.Repeat("0123456789abcdef", 2<<20))
 							back()
-							wg.Go(func() {
-								eventuallySoon(isFile)
-								toOther()
-								eventuallySoon(func() bool { return !w.Pending("/f.md") })
-								back()
-							})
+							mu.Lock()
+							defer mu.Unlock()
+							moments = []moment{{found(workspace.KindFile), toOther}, {tooLate, back}}
 						})
 					}
 					return s.Stale(ops)
 				}
 			} else {
-				around(t, r)
-				wg.Go(func() {
-					eventuallySoon(func() bool { _, ok := w.Info("/f.md"); return ok && !isFile() })
-					back()
-				})
+				moments = []moment{{foundOther, back}}
 			}
+			duringScans(w, func() {
+				mu.Lock()
+				defer mu.Unlock()
+				if len(moments) > 0 && moments[0].when() {
+					moments[0].do()
+					moments = moments[1:]
+				}
+			})
 			if err := w.Start(context.Background()); err != nil {
 				t.Fatal(err)
 			}
 			res, _ := timedDrain(t, w)
-			wg.Wait()
-			if res.Pending > 0 || notSynced(res) != "" {
-				t.Errorf("%+v", res)
-			}
 			w.Close()
-			// With c.twice the file can be back only after the run has uploaded the folder that it found.
-			in, _ := r.remote(t, "/f.md/in.md")
-			if got, _ := r.remote(t, "/f.md"); got != "my text" && !(c.twice && in == "in") {
+			if res.Pending > 0 || notSynced(res) != "" || len(moments) > 0 {
+				t.Errorf("%d moments did not come, %+v", len(moments), res)
+			}
+			if got, _ := r.remote(t, "/f.md"); got != "my text" {
 				t.Errorf("the run ended without the file in the Space: %q", got)
 			}
 			for range 2 {
@@ -145,28 +193,27 @@ func TestRunEndsBesideFilesThatAreHereForAMoment(t *testing.T) {
 	write(t, filepath.Join(r.dir, "build", "main.o"), "x")
 	w, _ := r.open(t)
 	defer w.Close()
+	made := 0
+	add := func() {
+		made++
+		write(t, filepath.Join(r.dir, "build", fmt.Sprintf("part-%d.o", made)), fmt.Sprint(made))
+	}
+	add()
+	duringScans(w, func() {
+		name := fmt.Sprintf("part-%d.o", made)
+		if _, ok := w.Info("/build/" + name); ok {
+			os.Remove(filepath.Join(r.dir, "build", name))
+			add()
+		}
+	})
 	if err := w.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	var done atomic.Bool
-	var made atomic.Int32
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		for !done.Load() {
-			name := fmt.Sprintf("part-%d.o", made.Add(1))
-			p := filepath.Join(r.dir, "build", name)
-			write(t, p, name)
-			eventuallySoon(func() bool { _, ok := w.Info("/build/" + name); return ok || done.Load() })
-			os.Remove(p)
-		}
-	})
 	res, took := timedDrain(t, w)
-	done.Store(true)
-	wg.Wait()
-	if res.TimedOut || res.Pending > 0 || notSynced(res) != "" {
-		t.Errorf("after %v and %d files: %+v", took, made.Load(), res)
+	if res.TimedOut || res.Pending > 0 || notSynced(res) != "" || made < 2 {
+		t.Errorf("after %v and %d files: %+v", took, made, res)
 	}
-	r.there(t, "/build/main.o", "/zafter/59.md")
+	r.there(t, "/build/main.o", "/zafter/4.md")
 }
 
 // A file that gets another name while the scan reads it is found under that one.
@@ -176,18 +223,19 @@ func TestFileThatIsRenamedDuringTheScan(t *testing.T) {
 	write(t, filepath.Join(r.dir, "f.md"), "text")
 	w, _ := r.open(t)
 	defer w.Close()
+	renamed := false
+	duringScans(w, func() {
+		if _, ok := w.Info("/f.md"); ok && !renamed {
+			renamed = true
+			if err := os.Rename(filepath.Join(r.dir, "f.md"), filepath.Join(r.dir, "0before", "f.md")); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 	if err := w.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		eventuallySoon(func() bool { _, ok := w.Info("/f.md"); return ok })
-		if err := os.Rename(filepath.Join(r.dir, "f.md"), filepath.Join(r.dir, "0before", "f.md")); err != nil {
-			t.Error(err)
-		}
-	})
 	res, _ := timedDrain(t, w)
-	wg.Wait()
 	if notSynced(res) != "" {
 		t.Errorf("%+v", res)
 	}
@@ -201,24 +249,55 @@ func TestRunEndsBesideAProgramThatChangesOneFileAfterTheOther(t *testing.T) {
 	around(t, r)
 	w, _ := r.open(t)
 	defer w.Close()
+	last := 0
+	log := func(i int) string { return fmt.Sprintf("log-%d", i) }
+	write(t, filepath.Join(r.dir, log(last)), "first")
+	duringScans(w, func() {
+		if _, ok := w.Info("/" + log(last)); ok {
+			replace(t, filepath.Join(r.dir, log(last)), "second")
+			last++
+			write(t, filepath.Join(r.dir, log(last)), "first") // The next scan finds this one.
+		}
+	})
 	if err := w.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	var done atomic.Bool
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		for i := 0; !done.Load(); i++ {
-			name := fmt.Sprintf("log-%d", i)
-			write(t, filepath.Join(r.dir, name), "first")
-			eventuallySoon(func() bool { _, ok := w.Info("/" + name); return ok || done.Load() })
-			replace(t, filepath.Join(r.dir, name), "second")
-		}
-	})
 	res, took := timedDrain(t, w)
-	done.Store(true)
-	wg.Wait()
-	if res.TimedOut || res.Pending > 0 || !strings.HasPrefix(notSynced(res), "/log-") {
-		t.Errorf("after %v: %+v", took, res)
+	if res.TimedOut || res.Pending > 0 || last == 0 || notSynced(res) != "/"+log(last-1) {
+		t.Fatalf("after %v and %d files: %+v", took, last, res)
+	}
+	r.gone(t, "/"+log(last-1))
+	for i := range last - 1 {
+		if got, _ := r.remote(t, "/"+log(i)); got != "second" {
+			t.Errorf("%s in the Space: %q", log(i), got)
+		}
+	}
+}
+
+// The uploader can ask for a scan because of a write that the scan it waited for has taken back. That needs no other scan,
+// which would also start the count of the rounds anew and forget what the last one named.
+func TestNoScanForAWriteThatWasTakenBack(t *testing.T) {
+	r := newRig(t)
+	p := filepath.Join(r.dir, "f.md")
+	write(t, p, "first")
+	write(t, filepath.Join(r.dir, "g.md"), "g")
+	w, s := r.open(t) // Not started, so that nothing is sent.
+	defer w.Close()
+	var op *journal.Op
+	err := s.Cycle(scanContext{context.Background(), func() {
+		if n, ok := w.Info("/f.md"); ok && op == nil {
+			op = &journal.Op{Seq: 1, Kind: journal.OpPut, Path: "/f.md", SHA256: n.SHA}
+			replace(t, p, "second")
+		}
+	}})
+	if err != nil || op == nil || w.Pending("/f.md") || !w.Pending("/g.md") {
+		t.Fatalf("the scan did not take back the write %+v, %v", op, err)
+	}
+	if err := s.Rescan(context.Background(), []*journal.Op{op}); err != nil || w.Pending("/f.md") {
+		t.Errorf("another scan has run, %v", err)
+	}
+	if err := s.Cycle(context.Background()); err != nil || !w.Pending("/f.md") {
+		t.Errorf("the next scan did not find the file, %v", err)
 	}
 }
 

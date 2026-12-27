@@ -1,5 +1,6 @@
 import type { Queryable, Transaction } from "@mirabase/database"
 
+import { isStorableText, isStorableTimestamp } from "../contracts/storable-input.js"
 import { EngineError } from "../engine-error.js"
 import { utcTimestampText } from "../lifecycle/llm-usage-events.js"
 import { pathDigest, type ParsedPath } from "../paths/normalize.js"
@@ -180,7 +181,7 @@ export function snapshotCursor(row: Pick<SnapshotRow, "created_at" | "id">): str
 export function parseSnapshotCursor(cursor: string): SnapshotCursor {
   const raw = Buffer.from(cursor, "base64url").toString("utf8")
   const [createdAt = "", id = "", ...rest] = raw.split("|")
-  if (rest.length > 0 || !CURSOR_TIMESTAMP.test(createdAt) || !isSnapshotId(id)) {
+  if (rest.length > 0 || !CURSOR_TIMESTAMP.test(createdAt) || !isStorableTimestamp(createdAt) || !isSnapshotId(id) || !isStorableText(id)) {
     throw new EngineError("validation_error", 422, "cursor does not belong to this listing", "cursor")
   }
   return { createdAt, id }

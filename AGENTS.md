@@ -266,8 +266,10 @@ starts at the baseline (migration 1) and the next migration takes the next numbe
 provisional. Rules: `migrations/README.md`.
 
 **Configuration.** The engine reads settings through `engine.env`, which only carries the names in `CONFIG_KEYS`
-(`engine.ts`); `contract-tests/engine-env-reads.test.ts` fails when a name read through it is not allowed. Describe a
-new variable in `docs/environment-variables.json`, then run `pnpm env:reference`.
+(`engine.ts`); `contract-tests/engine-env-reads.test.ts` fails when a name read through it is not allowed. A
+new variable is a typed setting: define it in `settings/definitions.ts` (type, default, range, description), read it with
+`readSetting`, then run `pnpm env:reference`. Older variables are described in `docs/environment-variables.json` until
+they move; `settings/README.md` has the order.
 
 **Errors.** An error code returned by `/v2` has a remediation entry in `cloud-api/developer-remediation.ts`.
 

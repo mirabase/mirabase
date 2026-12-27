@@ -101,6 +101,17 @@ const readers: Record<Host, (files: Record<string, string>) => Target> = {
     const authorization = new Function("process", `return ${entry.config.headers.Authorization.js}`)({ env: environment }) as string;
     return { url: entry.config.url, authorization };
   },
+  "copilot-cli": (files) => {
+    const entry = JSON.parse(files["mcp-config.json"] as string).mcpServers.mirabase;
+    expect(entry.type).toBe("http");
+    expect(entry.tools).toEqual(["*"]);
+    return { url: entry.url, authorization: expand(entry.headers.Authorization, /\$\{(\w+)\}/gu) };
+  },
+  opencode: (files) => {
+    const entry = JSON.parse(files["opencode.json"] as string).mcp.mirabase;
+    expect(entry).toMatchObject({ type: "remote", oauth: false });
+    return { url: entry.url, authorization: expand(entry.headers.Authorization, /\{env:(\w+)\}/gu) };
+  },
 };
 
 async function rpc(target: Target, id: number, method: string): Promise<{ result?: Record<string, unknown> }> {

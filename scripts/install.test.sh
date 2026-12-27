@@ -356,5 +356,20 @@ export AGENT_KEY='agent-key'" ] || fail "agent key: agent.env is $(cat "$tmp/hom
 if grep -q root-key "$tmp/calls.curl"; then fail "agent key: the root key is on curl's command line: $(cat "$tmp/calls.curl")"; fi
 grep -q '^-fsS .*--config - -X PUT http://127.0.0.1:4010/v2/spaces/col_1/members/agent_1 ' "$tmp/calls.curl" || fail "agent key: no membership: $(cat "$tmp/calls.curl")"
 
+# 9. The last lines name what the installed release has: a question to a file of one's own, or the demo before that.
+last_lines() { # last_lines <self-host.sh of the release> <models>: sets OUT
+  sed -n '/^COMPOSE_FILE=/p; /^say()/p; /^next_steps()/,/^}/p' "$here/install.sh" >"$tmp/next_steps.sh"
+  mkdir -p "$tmp/release/scripts"
+  printf '%s\n' "$1" >"$tmp/release/scripts/self-host.sh"
+  OUT=$(sh -euc '. "$1"; dir=$2; models=$3; next_steps' _ "$tmp/next_steps.sh" "$tmp/release" "$2") || fail "next_steps exited $?"
+}
+last_lines "$(grep -E '^  (try|agent)\) ' "$here/self-host.sh")" none
+expect "last lines" './scripts/self-host.sh try FILE "QUESTION"'
+expect "last lines" "./scripts/self-host.sh agent --starter"
+expect "last lines" "./scripts/setup-models.sh"
+last_lines "  agent) agent ;;" chosen
+expect "last lines, 0.12.0" "dist/starter/main.js demo"
+case "$OUT" in *"self-host.sh try"* | *setup-models.sh*) fail "last lines, 0.12.0: names what is not there or is done: $OUT" ;; esac
+
 if [ "$failures" -ne 0 ]; then echo "$failures check(s) failed" >&2; exit 1; fi
 echo "install.test.sh: all checks passed"

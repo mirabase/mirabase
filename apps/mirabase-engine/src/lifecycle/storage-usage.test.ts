@@ -146,6 +146,20 @@ describe("against a Space", () => {
     expect(await counter()).toBe(held)
   })
 
+  test("a pass over more Spaces than one run checks goes on in the next worker process", async () => {
+    await fixture.admin.query("INSERT INTO collections (id, tenant, name, owner_principal_id) VALUES ('zz-last', $1, 'last', 'principal-alice')", [TREE_TENANT])
+    const spaces = (await fixture.admin.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM collections WHERE deleted = FALSE AND state = 'active'")).rows[0]?.n ?? 0
+    // Only that Space has drifted. Every run is a new process that checks one Space, and all of them get their turn.
+    await fixture.admin.query(
+      `INSERT INTO api_usage_counters (tenant, space_id, metric, window_start, used) VALUES ($1, 'zz-last', 'storage_bytes', 'epoch'::timestamptz, 7)`, [TREE_TENANT])
+    const drifted: number[] = []
+    for (let run = 0; run < spaces; run += 1) {
+      drifted.push((await createStorageReconciler(fixture.engine, { mode: "report", maxSpaces: 1 }).run()).drifted)
+    }
+    expect(drifted.filter((count) => count > 0)).toEqual([1])
+  })
+
   test("off does nothing", async () => {
     await files.write("/a.md", "hello")
     await setCounter(1)

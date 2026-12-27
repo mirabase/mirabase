@@ -132,7 +132,7 @@ test("with the stand-in model the demo says so before the first step and on the 
     modelConfigured: true,
     memoryTimeoutMs: 1,
     searchTimeoutMs: 1,
-    standIn: true,
+    standIn: { answers: true, memories: true },
     write: (line) => lines.push(line),
     fetch: viaApp,
   })

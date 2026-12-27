@@ -2,14 +2,17 @@
 import { createHash } from "node:crypto";
 
 import { digestOf, isObject } from "../plan.js";
-import { type ApplyOptions, applyPlan, factsOf, type Ledger, type Report, runner, Stop, type Target, type UndoReport } from "../run.js";
+import { type ApplyOptions, applyPlan, factsOf, isConflict, type Ledger, NEEDS_PROPOSAL, needsProposal, refusalOf, type Report, runner, Stop, type Target, type UndoReport } from "../run.js";
 import { digestMark, type StateRecord } from "../state.js";
 import { type ItemRecord, markOf, type Past } from "./past.js";
 import { fileNow, reader } from "./settle.js";
 import { decide, type MemoryStep, planOf, type TextStep } from "./to-plan.js";
 import type { Decisions, Review } from "./types.js";
 
-export type ImportOptions = Pick<ApplyOptions, "signal" | "sleep" | "now" | "apiOrigin" | "onProgress" | "onWait" | "verify">;
+export type ImportOptions = Pick<ApplyOptions, "signal" | "sleep" | "now" | "apiOrigin" | "onProgress" | "onWait" | "verify"> & {
+  /** What the person called the Space. An `ext:` name is remembered, so that a later look without a key finds the log. */
+  readonly spaceName?: string | undefined;
+};
 
 export interface ImportResult {
   readonly report: Report;
@@ -36,6 +39,7 @@ export async function runImport(target: Target, past: Past, review: Review, deci
   if (run !== undefined) {
     // First of all, so an import that is cut short goes on under the same name.
     past.startRun(run);
+    if (options.spaceName?.startsWith("ext:") === true) past.recordSpaceName(options.spaceName, now());
     for (const [project, name] of names) past.recordName(project, name, run.id);
     for (const id of out) past.recordOut(id, run.id);
   }
@@ -131,7 +135,11 @@ export async function undoLast(past: Past, target: Target, options: Pick<ApplyOp
       } else if (record.t === "memory") await undoMemory(record);
       else await undoFile(record);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      if (record.t !== "memory" && needsProposal(error)) {
+        failed.push({ key: record.k, message: NEEDS_PROPOSAL });
+        continue;
+      }
+      const message = refusalOf(error);
       failed.push({ key: record.k, message });
       if (error instanceof Stop) return { ...done, failed, stopped: message, stoppedBy: error.reason };
       if (factsOf(error).status === undefined) throw error;
@@ -184,16 +192,31 @@ export async function undoLast(past: Past, target: Target, options: Pick<ApplyOp
       if (remove === undefined) throw new Error("This client cannot delete Entries.");
       const now = record.e === undefined ? "gone" : await fileNow(target, run, record);
       if (now === "changed") return keep(record);
-      if (now === "untouched") await gone(() => remove.call(entries, record.e as string));
+      if (now === "untouched" && !(await unchanged(() => gone(() => remove.call(entries, record.e as string, { ifMatch: record.v as string }))))) return keep(record);
       done.deleted += 1;
       past.takeBack(record);
       return;
     }
     const { revert } = files;
     if (record.pv.v === undefined || record.f === undefined || revert === undefined || (await fileNow(target, run, record)) !== "untouched") return keep(record);
-    const entry = await run.attempt(() => revert.call(files, record.f as string, record.pv?.v as string));
+    let entry: unknown;
+    const put = async () => {
+      entry = await run.attempt(() => revert.call(files, record.f as string, record.pv?.v as string, { ifMatch: record.v as string }));
+    };
+    if (!(await unchanged(put))) return keep(record);
     done.restored += 1;
     past.takeBack(record, { ...record.pv, ...(isObject(entry) && typeof entry.latest_version_id === "string" ? { v: entry.latest_version_id } : {}) });
+  }
+
+  /** False when somebody changed the file since it was looked at. */
+  async function unchanged(call: () => Promise<void>): Promise<boolean> {
+    try {
+      await call();
+      return true;
+    } catch (error) {
+      if (isConflict(error)) return false;
+      throw error;
+    }
   }
 
   /** Already gone counts as undone. */

@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import type { Engine } from "../engine.js"
 import { EngineError } from "../entries/entries.js"
-import { findCommittedCache, loadPreviousFingerprint, refreshCommittedCaches } from "./cache.js"
+import { findCommittedCache, hasUnfinishedEnrichment, loadPreviousFingerprint, refreshCommittedCaches } from "./cache.js"
 import { affectedRootStages, type ReprocessRootStage } from "./dependencies.js"
 import {
   type ProcessingFingerprint,
@@ -154,7 +154,9 @@ export async function reprocessEntry(
   const ids = stableReprocessIds(engine, entryId, request.idempotency_key)
   await refreshCommittedCaches(engine, entryId)
   const cached = await findCommittedCache(engine, entryId, fingerprint.cacheKey)
-  if (cached !== undefined) {
+  // Both versions count: the one being reprocessed may have failed after the cached one succeeded.
+  const incomplete = cached !== undefined && await hasUnfinishedEnrichment(engine, entryId, [cached.versionId, source.versionId])
+  if (cached !== undefined && !incomplete) {
     await recordCacheHit(engine, {
       reprocessId: ids.reprocessId,
       entryId,
@@ -183,6 +185,7 @@ export async function reprocessEntry(
     source,
     fingerprint,
     rootStage,
+    ...(cached === undefined ? {} : { incompleteArtifactId: cached.artifactId }),
   })
   const recorded = await loadExistingRequest(engine, entryId, request.idempotency_key, requestHash)
   if (recorded === undefined) throw new EngineError("internal_error", 500, "reprocess request vanished")

@@ -244,13 +244,18 @@ Agent 会为你的 MCP 客户端创建一个独立密钥，权限正是你选定
 curl -fsSL https://raw.githubusercontent.com/mirabase/mirabase/main/scripts/install.sh | sh
 ```
 
-安装脚本将当前发布版本下载到 `./mirabase`，拉取已发布的引擎镜像并启动入门环境：引擎、数据库和一个小型嵌入模型。它不使用 `sudo`。安装结束前会询问由哪个模型回答问题和提取记忆（shell 中的提供商密钥、Ollama、用于演示的替身，或暂不选择），也可以稍后接入；文件、版本、按语义检索和上下文包从一开始就可用。想先看脚本内容，可以打开 [`scripts/install.sh`](../../scripts/install.sh)。
+安装脚本将当前发布版本下载到 `./mirabase`，拉取已发布的引擎镜像并启动入门环境：引擎、数据库和一个小型嵌入模型。它不使用 `sudo`。如果在 shell 中检测到模型服务商密钥或本地模型，会询问是否用于回答问题和提取记忆；也可以稍后接入。文件、版本、按语义检索和上下文包从一开始就可用。想先看脚本内容，可以打开 [`scripts/install.sh`](../../scripts/install.sh)。
 
-安装结束后会输出接下来要运行的命令。这些命令把 API URL 和密钥加载到当前 shell，然后运行演示程序（写入、编辑、版本差异和检索）：
+接着挑一个自己的文件提问。文件存入 default Space 并建立索引后，返回最接近的原文，附带来源文件和版本；接入模型后，返回带引用的回答。（`try` 在 0.12.0 之后的版本中提供。）
 
 ```bash
 cd mirabase
-eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
+./scripts/self-host.sh try FILE "QUESTION"
+```
+
+查看一次编辑及其版本历史，运行演示：
+
+```bash
 docker compose -f compose.quickstart.yml exec engine node dist/starter/main.js demo
 ```
 
@@ -270,6 +275,7 @@ docker compose -f compose.quickstart.yml up -d --wait
 ```bash
 ./scripts/self-host.sh agent --starter     # 为 Agent 签发仅限一个 Space 的专用密钥，并输出 MCP 客户端的配置命令
 ./scripts/self-host.sh console --starter   # 在浏览器中打开控制台（需要安装 CLI，见下文）
+eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"   # 在当前 shell 中加载 API 地址和根密钥（供 SDK 和 CLI 使用）
 ```
 
 `agent` 将密钥保存在 `~/.config/mirabase/agent.env`（仅本人可读），不会打印出来。`--read-only` 签发只读密钥，`--space ext:<仓库名>` 为 Agent 创建独立的 Space，`--name` 用于连接更多 Agent。控制台会列出每个 Agent 及其 Space 和密钥。
@@ -704,7 +710,7 @@ Mirabase 以源文件为准，版本、检索段落和记忆都由它派生，�
 
 - **所有客户端访问同一份数据。** Claude Code、Codex、Cursor 和其他 MCP 客户端通过 `/mcp` 连接同一个 Space；SDK 和 REST API 访问的也是同一份数据。
 - **覆盖前先校验。** 读取文件以获得它的 `etag`（MCP 中为 `mira.files.read`），写入时将其作为 `If-Match` 发送（MCP 中为 `if_match`）。如果在此期间已写入其他版本，写入会以 `412 precondition_failed` 失败，不覆盖任何内容。
-  Space 所有者可以开启 `require_if_match_for_agents`：开启后，Agent 不带 `If-Match` 覆盖已有文件时会收到 `428 precondition_required`，并被提示重新读取后重试。
+  新建 Space 会开启 `require_if_match_for_agents`，新安装或新账号的默认 Space 除外；Space 所有者可以开启或关闭。开启时，Agent 不带 `If-Match` 覆盖已有文件会收到 `428 precondition_required`，并被提示重新读取后重试。
 - **查看谁改了什么。** 新版本会记录写入者：它经由的连接（MCP 连接、委托或密钥），以及该连接的密钥在写入时的名称，例如“Claude”或“Cursor”。名称始终是密钥的名称，从不采用客户端对自己的声称；人在会话或委托中的写入会在变更流和活动中显示其主体的显示名称。被批准的提案保留提出它的连接的名称。能读取该 Space 的人都能在版本列表和文件写入回执（`written_by`）中看到名称，也能在 `/mcp/lean` 的 `mira_history` 和 `mira_save` 中看到；密钥和客户端的详细信息只向租户管理员显示。
   文件写入（`PUT` 或 `PATCH files`，或 `mira_save`）可以附带一行 `message` 和它所基于的版本（`If-Match` 强制校验，`base_version_id` 负责记录）；所基于的版本与当前版本不一致的写入会标记为 `stale_base`。这些写入还会为不超过 1 MiB 的文本文件记录新增和删除的行数（[详情](../api.md#several-agents-in-one-space)）。
   变更流列出各项变更，活动（MCP 中为 `mira.activity`）按主体而不是按连接汇总近期变更：以同一个人身份连接的 Agent 显示为这个人。两者都支持 `actor_id`、`exclude_actor` 和 `session_id` 筛选，并显示主体的显示名称（变更流中为 `actor_display_name`）。未按 `session_id` 筛选时，活动还会统计因 412 或 428 被拒绝的写入。
@@ -981,6 +987,7 @@ Mirabase 可以通过以下方式扩展：HTTP API（`/v2`，接口描述见 `GE
 
 ## 社区
 
+- 试过了？[说说用得怎么样](https://github.com/mirabase/mirabase/issues/new?template=01-tried.yml)。一分钟就行，中英文都可以。
 - 提问、想法与作品展示：[Discussions](https://github.com/mirabase/mirabase/discussions)
 - 缺陷报告与功能请求：[Issues](https://github.com/mirabase/mirabase/issues)
 - 安全漏洞报告：请见 [SECURITY.md](../../SECURITY.md)，切勿提交公开 Issue。存储内容可能对 Agent 造成哪些影响，见 [docs/security-model.md](../security-model.md)

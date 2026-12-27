@@ -1,5 +1,5 @@
 # Generated: do not edit. Regenerate with pnpm -C sdk codegen
-# spec sha256 f9246f87235f0fbf016a9e4d20de6ffb0b9d89c68e532a09bd4b5facc2e4e913
+# spec sha256 1eefc7d12f442b68f3f66cb7524b92bcb6265930205a1ed6aa717e81abd05586
 # overlay sha256 1265573240827ce9d78cad378c154918faed569cd58de0d4a77d947afac95336
 from __future__ import annotations
 
@@ -98,6 +98,7 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "Memories_list": {"id": "Memories_list", "method": "GET", "path": "/v2/memories", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Memories_provenance": {"id": "Memories_provenance", "method": "GET", "path": "/v2/memories/{memory_id}/provenance", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Memories_read": {"id": "Memories_read", "method": "GET", "path": "/v2/memories/{memory_id}", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
+    "Memories_resolveConflict": {"id": "Memories_resolveConflict", "method": "POST", "path": "/v2/memories/{memory_id}/conflicts/{other_id}", "stage": "live", "idempotency_key": False, "body_kind": "json", "response_kind": "json"},
     "Memories_restore": {"id": "Memories_restore", "method": "POST", "path": "/v2/memories/{memory_id}/restore", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
     "Memories_review": {"id": "Memories_review", "method": "POST", "path": "/v2/memories/{memory_id}/review", "stage": "live", "idempotency_key": False, "body_kind": "json", "response_kind": "json"},
     "Memories_undo": {"id": "Memories_undo", "method": "POST", "path": "/v2/memories/{memory_id}/undo", "stage": "live", "idempotency_key": False, "body_kind": "none", "response_kind": "json"},
@@ -989,6 +990,13 @@ class DeveloperOperations:
         """
         return self._send(OPERATIONS["Memories_read"], path_params={"memory_id": memory_id}, query={"as_of": as_of}, headers={}, options=options)
 
+    def memories_resolve_conflict(self, *, memory_id: types.Id, other_id: types.Id, body: types.ResolveMemoryConflictRequest, options: RequestOptions | None = None) -> types.MemoryConflictReceipt:
+        """Decide on a pair listed in `conflicts`. `keep_both` closes an open note, or undoes a replacement and returns the earlier memory to effect, with no time limit; the pair is not raised again while both texts stay the same. `replace` lets the later memory replace the earlier one, which becomes `superseded`. The order of the two ids does not matter, and repeating a decision returns the same result. Needs `memory:confirm` and permission to change both memories: the Space owner, or the Agent that wrote both and has direct write mode (403 `forbidden` otherwise). Account memories cannot be replaced this way: `replace` returns 422 `validation_error`; correct or forget one of the two. Returns 409 `memory_superseded` if one of the two was already replaced by another memory. Returns 404 `not_found` for a pair that was never noted or a memory you cannot see.
+        
+        `POST /v2/memories/{memory_id}/conflicts/{other_id}`
+        """
+        return self._send(OPERATIONS["Memories_resolveConflict"], path_params={"memory_id": memory_id, "other_id": other_id}, query={}, headers={}, body=body, options=options)
+
     def memories_restore(self, *, memory_id: types.Id, options: RequestOptions | None = None) -> types.MemoryRestoreReceipt:
         """Bring back a memory forgotten with `DELETE /v2/memories/{memory_id}`, with what was forgotten with it: it is read, retrieved and used in context again, as it was. Needs what forgetting it needed (`knowledge:write`, the editor role in the Space with direct write mode for a distilled fact, the Space owner or the memory's author for a memory written as an Entry) and, for a project memory, `memory:confirm`; an Agent's own memory needs only `knowledge:write`. Only the memories within your read scope come back; any that a wider forget hid outside it stay forgotten for a caller who can read them. Who forgot does not matter: any caller with this access can restore a memory another principal or key forgot (account Owners and Admins see who forgot in `forgotten_by` of `GET /v2/memories?status=forgotten`). A memory that is not forgotten, or was erased, returns 404 `not_found`, as does a second restore. 409 `memory_held_by_forget_request`: a request to forget made in a conversation also covers it; undo that request first. 409 `memory_not_restorable`: its source was distilled again without it. A memory written as an Entry comes back only through this endpoint; `POST /v2/entries/{entry_id}/restore` on it returns 409 `memory_forgotten`.
         
@@ -1545,10 +1553,12 @@ class DeveloperOperations:
         roots, `write_mode`, quotas, and change events, and the same bytes make no new version. A member that cannot be
         written (bad or reserved path, a link or special file, over 16 MiB, a conflict, an Agent in `proposal` mode
         changing a file it does not own) counts in `result.failed` and the job goes on; `result.failures` gives the first
-        100 by member index and error code, never by path. The job is not atomic: it commits 200 members at a time, and a
-        quota running out stops it with what was already imported kept. A non-tar archive returns 422
-        `unsupported_archive`; an archive over the deployment's size limit or over 10,000 members returns 413
-        `archive_too_large`.
+        100 by member index and error code, never by path. Paths in a Space ignore case and Unicode form (for example,
+        an accented letter stored as one character or as a letter plus a combining accent). If two archive members have
+        paths that differ only in case or Unicode form, the first is imported and the second fails with `path_conflict`,
+        even when `on_conflict` is `overwrite`. The job is not atomic: it commits 200 members at a time, and a quota
+        running out stops it with what was already imported kept. A non-tar archive returns 422 `unsupported_archive`;
+        an archive over the deployment's size limit or over 10,000 members returns 413 `archive_too_large`.
         
         `POST /v2/spaces/{space_id}/imports`
         """

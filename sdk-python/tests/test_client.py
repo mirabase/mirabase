@@ -1616,6 +1616,12 @@ class MemorySettings(Base):
         self.assertIn("undone_at", mb.memory.dreams.undo("drm_1"))
         self.assertEqual(json.loads(self.server.to("POST", "/v2/memory/dreams/drm_1/undo")[0].body), {})
 
+    def test_a_decision_on_two_memories(self) -> None:
+        self.server.route("POST", "/v2/memories/ent_2/conflicts/ent_1", {"json": {"status": "kept_both", "memories": []}})
+        self.assertEqual(self.client().memories.resolve_conflict("ent_2", "ent_1", "keep_both")["status"], "kept_both")
+        sent = self.server.to("POST", "/v2/memories/ent_2/conflicts/ent_1")[0]
+        self.assertEqual(json.loads(sent.body), {"action": "keep_both"})
+
     def test_forget_requests_list_and_undo(self) -> None:
         request = {"id": "req_1", "space_id": "spc_x", "entry_id": "ent_1", "text": "User asked to forget their salary.", "keywords": ["salary"], "requested_at": "2026-11-25T00:00:00.000000Z", "memories": []}
         (

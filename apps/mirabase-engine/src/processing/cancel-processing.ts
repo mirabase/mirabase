@@ -2,7 +2,7 @@ import type { QueryResult, Transaction } from "@mirabase/database"
 import { errorColumnsSql } from "../processing-contracts/error-code.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
 
-import { recordProcessingEvent } from "../change-feed/feed.js"
+import { noteUnrecordedChange, recordProcessingEvent } from "../change-feed/feed.js"
 import { settleFreshText } from "../fresh-text/buffer.js"
 import { returnToReprocessSource } from "./reprocess-return.js"
 import type { JobStage } from "../jobs/types.js"
@@ -75,9 +75,11 @@ export async function cancelVersionProcessing(
     const side = jobs.rows.filter((job) => !isMainChainStage(job.stage) && job.status !== "not_configured")
     if (side.length === 0) return { outcome: "already_finished", versionStatus: status }
     for (const job of side) await stopJob(tx, job)
+    noteUnrecordedChange(tx, input.entryId)
     return { outcome: "side_stages_cancelled", versionStatus: status }
   }
   for (const job of jobs.rows) await stopJob(tx, job)
+  noteUnrecordedChange(tx, input.entryId)
   await tx.query(
     `UPDATE versions SET status = 'failed', error = $2${errorColumnsSql("$2::text", "versions")}, updated_at = now() WHERE id = $1`,
     [input.versionId, CANCELLED_VERSION_ERROR],

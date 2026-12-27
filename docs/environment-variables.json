@@ -1,5 +1,5 @@
 {
-  "$comment": "Hand-written half of the environment reference. `variables[NAME].description` is one English sentence; an optional `default` pins the literal default (null = no default) when scripts/quality/env-reference.mjs cannot detect it. `tier` is required for every variable the runtime source reads: `required` (an API deployment does not start, or a core feature fails, without it), `common` (what most deployments set: models, storage, the vector index, processes, limits) or `advanced` (tuning, optional features and special cases; leave unset); the reference shows it and `--check` fails without it. `undescribed` lists variables that still lack a description and may only shrink. Regenerate docs/environment-variables.md and .env.example with `pnpm env:reference`. `hostedOnly` lists variables the source reads only for features of the hosted service (console, sign-up, teams, free-plan quotas, prepaid tokens, MCP OAuth); the reference lists them in their own section.",
+  "$comment": "Hand-written half of the environment reference, for the variables that are not typed settings yet: those have their description, tier and default in apps/mirabase-engine/src/settings/definitions.ts. `variables[NAME].description` is one English sentence; an optional `default` pins the literal default (null = no default) when scripts/quality/env-reference.mjs cannot detect it. `tier` is required for every variable the runtime source reads: `required` (an API deployment does not start, or a core feature fails, without it), `common` (what most deployments set: models, storage, the vector index, processes, limits) or `advanced` (tuning, optional features and special cases; leave unset); the reference shows it and `--check` fails without it. `undescribed` lists variables that still lack a description and may only shrink. Regenerate docs/environment-variables.md and .env.example with `pnpm env:reference`. `hostedOnly` lists variables the source reads only for features of the hosted service (console, sign-up, teams, free-plan quotas, prepaid tokens, MCP OAuth); the reference lists them in their own section.",
   "variables": {
     "DASHSCOPE_API_KEY": {
       "description": "API key for the DashScope provider used for embeddings, OCR and speech recognition; required only when `MIRABASE_EMBEDDING=dashscope` or a recognition call is made.",
@@ -22,537 +22,8 @@
       "description": "API key for the Jina reranker; required when `MIRABASE_RERANK=jina`, and in the default auto mode its presence turns reranking on.",
       "tier": "advanced"
     },
-    "LLM_ANSWER_API_KEY": {
-      "description": "API key for the primary LLM endpoint for answers; optional for servers that need none.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_BASE_URL": {
-      "description": "Base URL of the LLM endpoint for answers; set with `LLM_ANSWER_MODEL`. Unset: answers uses `LLM_*` and `LLM_FALLBACK_*`. See `docs/providers.md`.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_ENABLE_THINKING": {
-      "description": "`on` or `off`: sends `enable_thinking` on the primary LLM endpoint for answers (`openai` protocol only); unset sends nothing.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_EXTRA_BODY": {
-      "description": "JSON object merged last into the requests to the primary LLM endpoint for answers (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_API_KEY": {
-      "description": "API key for the fallback LLM endpoint for answers; optional for servers that need none.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_BASE_URL": {
-      "description": "Base URL of the fallback LLM endpoint for answers, tried when `LLM_ANSWER_*` fails; set with `LLM_ANSWER_FALLBACK_MODEL`. Setting it without `LLM_ANSWER_BASE_URL` stops startup.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_ENABLE_THINKING": {
-      "description": "`on` or `off`: sends `enable_thinking` on the fallback LLM endpoint for answers (`openai` protocol only); unset sends nothing.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_EXTRA_BODY": {
-      "description": "JSON object merged last into the requests to the fallback LLM endpoint for answers (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_IDLE_TIMEOUT_SECONDS": {
-      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the fallback LLM endpoint for answers.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_JSON_RESPONSE_FORMAT": {
-      "description": "Structured-output mode for the fallback LLM endpoint for answers: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_MAX_INFLIGHT": {
-      "description": "Same as LLM_MAX_INFLIGHT for the fallback LLM endpoint for answers: calls beyond it wait in the engine.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_MAX_TOKENS": {
-      "description": "Output token cap for the fallback LLM endpoint for answers, integer from 256 to 32768; unset keeps 8192, other values stop startup.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_MAX_TOKENS_FIELD": {
-      "description": "Name of the output-cap field sent to the fallback LLM endpoint for answers: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_MODEL": {
-      "description": "Model id sent to the fallback LLM endpoint for answers; set with `LLM_ANSWER_FALLBACK_BASE_URL`.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_PROTOCOL": {
-      "description": "Wire protocol of the fallback LLM endpoint for answers: `openai`, `anthropic` or `gemini`; unrecognised values are treated as `openai`.",
-      "default": "\"openai\"",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_REASONING_EFFORT": {
-      "description": "Reasoning effort for the fallback LLM endpoint for answers: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_TEMPERATURE": {
-      "description": "Sampling temperature for the fallback LLM endpoint for answers; omitted from requests when unset or not a number.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_FALLBACK_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint for answers, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_IDLE_TIMEOUT_SECONDS": {
-      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the primary LLM endpoint for answers.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_JSON_RESPONSE_FORMAT": {
-      "description": "Structured-output mode for the primary LLM endpoint for answers: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_MAX_INFLIGHT": {
-      "description": "Same as LLM_MAX_INFLIGHT for the primary LLM endpoint for answers: calls beyond it wait in the engine.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_MAX_TOKENS": {
-      "description": "Output token cap for the primary LLM endpoint for answers, integer from 256 to 32768; unset keeps 8192, other values stop startup.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_MAX_TOKENS_FIELD": {
-      "description": "Name of the output-cap field sent to the primary LLM endpoint for answers: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_MODEL": {
-      "description": "Model id sent to the primary LLM endpoint for answers; set with `LLM_ANSWER_BASE_URL`.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_PROTOCOL": {
-      "description": "Wire protocol of the primary LLM endpoint for answers: `openai`, `anthropic` or `gemini`; unrecognised values are treated as `openai`.",
-      "default": "\"openai\"",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_REASONING_EFFORT": {
-      "description": "Reasoning effort for the primary LLM endpoint for answers: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_TEMPERATURE": {
-      "description": "Sampling temperature for the primary LLM endpoint for answers; omitted from requests when unset or not a number.",
-      "tier": "advanced"
-    },
-    "LLM_ANSWER_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the primary LLM endpoint for answers, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values.",
-      "tier": "advanced"
-    },
-    "LLM_API_KEY": {
-      "description": "API key for the primary LLM endpoint; optional because local OpenAI-compatible servers need none.",
-      "tier": "common"
-    },
-    "LLM_BASE_URL": {
-      "description": "Base URL of the primary LLM endpoint; the LLM is configured only when this and `LLM_MODEL` are both set, and a partial set stops startup. `LLM_ANSWER_*`, `LLM_DISTILL_*` and `LLM_CLASSIFY_*` (same suffixes) override it per role; see `docs/providers.md`.",
-      "default": null,
-      "tier": "common"
-    },
-    "LLM_CLASSIFY_API_KEY": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_BASE_URL": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_ENABLE_THINKING": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_EXTRA_BODY": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_API_KEY": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_BASE_URL": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_ENABLE_THINKING": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_EXTRA_BODY": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_IDLE_TIMEOUT_SECONDS": {
-      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the fallback LLM endpoint for content classification.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_JSON_RESPONSE_FORMAT": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_MAX_INFLIGHT": {
-      "description": "Same as LLM_MAX_INFLIGHT for the fallback LLM endpoint for content classification: calls beyond it wait in the engine.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_MAX_TOKENS": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_MAX_TOKENS_FIELD": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_MODEL": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_PROTOCOL": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "default": "\"openai\"",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_REASONING_EFFORT": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_TEMPERATURE": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_FALLBACK_THINKING_BUDGET": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_IDLE_TIMEOUT_SECONDS": {
-      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the primary LLM endpoint for content classification.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_JSON_RESPONSE_FORMAT": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_MAX_INFLIGHT": {
-      "description": "Same as LLM_MAX_INFLIGHT for the primary LLM endpoint for content classification: calls beyond it wait in the engine.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_MAX_TOKENS": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_MAX_TOKENS_FIELD": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_MODEL": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_PROTOCOL": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "default": "\"openai\"",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_REASONING_EFFORT": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_TEMPERATURE": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_CLASSIFY_THINKING_BUDGET": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_API_KEY": {
-      "description": "API key for the primary LLM endpoint for memory distillation and the dreaming judge; optional for servers that need none.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_BASE_URL": {
-      "description": "Base URL of the LLM endpoint for memory distillation and the dreaming judge; set with `LLM_DISTILL_MODEL`. Unset: memory distillation and the dreaming judge use `LLM_*` and `LLM_FALLBACK_*`. See `docs/providers.md`.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_ENABLE_THINKING": {
-      "description": "`on` or `off`: sends `enable_thinking` on the primary LLM endpoint for memory distillation and the dreaming judge (`openai` protocol only); unset sends nothing. The engine sets it from MIRABASE_SIDE_LLM_ENABLE_THINKING when this endpoint is configured.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_EXTRA_BODY": {
-      "description": "JSON object merged last into the requests to the primary LLM endpoint for memory distillation and the dreaming judge (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup. The engine merges MIRABASE_SIDE_LLM_EXTRA_BODY over it when this endpoint is configured.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_API_KEY": {
-      "description": "API key for the fallback LLM endpoint for memory distillation and the dreaming judge; optional for servers that need none.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_BASE_URL": {
-      "description": "Base URL of the fallback LLM endpoint for memory distillation and the dreaming judge, tried when `LLM_DISTILL_*` fails; set with `LLM_DISTILL_FALLBACK_MODEL`. Setting it without `LLM_DISTILL_BASE_URL` stops startup.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_ENABLE_THINKING": {
-      "description": "`on` or `off`: sends `enable_thinking` on the fallback LLM endpoint for memory distillation and the dreaming judge (`openai` protocol only); unset sends nothing. The engine sets it from MIRABASE_SIDE_LLM_ENABLE_THINKING when this endpoint is configured.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_EXTRA_BODY": {
-      "description": "JSON object merged last into the requests to the fallback LLM endpoint for memory distillation and the dreaming judge (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup. The engine merges MIRABASE_SIDE_LLM_EXTRA_BODY over it when this endpoint is configured.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_IDLE_TIMEOUT_SECONDS": {
-      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the fallback LLM endpoint for memory distillation and the dreaming judge.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_JSON_RESPONSE_FORMAT": {
-      "description": "Structured-output mode for the fallback LLM endpoint for memory distillation and the dreaming judge: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_MAX_INFLIGHT": {
-      "description": "Same as LLM_MAX_INFLIGHT for the fallback LLM endpoint for memory distillation and the dreaming judge: calls beyond it wait in the engine.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_MAX_TOKENS": {
-      "description": "Output token cap for the fallback LLM endpoint for memory distillation and the dreaming judge, integer from 256 to 32768; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_MAX_TOKENS_FIELD": {
-      "description": "Name of the output-cap field sent to the fallback LLM endpoint for memory distillation and the dreaming judge: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_MODEL": {
-      "description": "Model id sent to the fallback LLM endpoint for memory distillation and the dreaming judge; set with `LLM_DISTILL_FALLBACK_BASE_URL`.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_PROTOCOL": {
-      "description": "Wire protocol of the fallback LLM endpoint for memory distillation and the dreaming judge: `openai`, `anthropic` or `gemini`; unrecognised values are treated as `openai`.",
-      "default": "\"openai\"",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_REASONING_EFFORT": {
-      "description": "Reasoning effort for the fallback LLM endpoint for memory distillation and the dreaming judge: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_TEMPERATURE": {
-      "description": "Sampling temperature for the fallback LLM endpoint for memory distillation and the dreaming judge; omitted from requests when unset or not a number.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_FALLBACK_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint for memory distillation and the dreaming judge, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_IDLE_TIMEOUT_SECONDS": {
-      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the primary LLM endpoint for memory distillation and the dreaming judge.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_JSON_RESPONSE_FORMAT": {
-      "description": "Structured-output mode for the primary LLM endpoint for memory distillation and the dreaming judge: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_MAX_INFLIGHT": {
-      "description": "Same as LLM_MAX_INFLIGHT for the primary LLM endpoint for memory distillation and the dreaming judge, when that role has its own endpoint: this value decides how many extraction windows are sent at once and how many memory-distillation jobs run.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_MAX_TOKENS": {
-      "description": "Output token cap for the primary LLM endpoint for memory distillation and the dreaming judge, integer from 256 to 32768; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_MAX_TOKENS_FIELD": {
-      "description": "Name of the output-cap field sent to the primary LLM endpoint for memory distillation and the dreaming judge: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_MODEL": {
-      "description": "Model id sent to the primary LLM endpoint for memory distillation and the dreaming judge; set with `LLM_DISTILL_BASE_URL`.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_PROTOCOL": {
-      "description": "Wire protocol of the primary LLM endpoint for memory distillation and the dreaming judge: `openai`, `anthropic` or `gemini`; unrecognised values are treated as `openai`.",
-      "default": "\"openai\"",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_REASONING_EFFORT": {
-      "description": "Reasoning effort for the primary LLM endpoint for memory distillation and the dreaming judge: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_TEMPERATURE": {
-      "description": "Sampling temperature for the primary LLM endpoint for memory distillation and the dreaming judge; omitted from requests when unset or not a number.",
-      "tier": "advanced"
-    },
-    "LLM_DISTILL_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the primary LLM endpoint for memory distillation and the dreaming judge, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values.",
-      "tier": "advanced"
-    },
-    "LLM_ENABLE_THINKING": {
-      "description": "`on` or `off`: sends `enable_thinking` on the primary LLM endpoint (DashScope's OpenAI-compatible field, `openai` protocol only); unset sends nothing. The engine sets it for side stages from MIRABASE_SIDE_LLM_ENABLE_THINKING. Answers share this endpoint unless `LLM_ANSWER_*` is set: give answers their own group to turn thinking off for them alone.",
-      "tier": "common"
-    },
-    "LLM_EXTRA_BODY": {
-      "description": "JSON object merged last into the requests to the primary LLM endpoint (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_API_KEY": {
-      "description": "API key for the fallback LLM endpoint that is tried when the primary endpoint fails.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_BASE_URL": {
-      "description": "Base URL of the fallback LLM endpoint; must be set together with `LLM_FALLBACK_MODEL` to enable automatic failover.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_ENABLE_THINKING": {
-      "description": "Same as LLM_ENABLE_THINKING for the fallback LLM endpoint.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_EXTRA_BODY": {
-      "description": "JSON object merged last into the requests to the fallback LLM endpoint (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_IDLE_TIMEOUT_SECONDS": {
-      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the fallback LLM endpoint.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_JSON_RESPONSE_FORMAT": {
-      "description": "Structured-output mode for the fallback LLM endpoint: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_MAX_INFLIGHT": {
-      "description": "Same as LLM_MAX_INFLIGHT for the fallback LLM endpoint: calls beyond it wait in the engine.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_MAX_TOKENS": {
-      "description": "Same as LLM_MAX_TOKENS for the fallback LLM endpoint.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_MAX_TOKENS_FIELD": {
-      "description": "Name of the output-cap field sent to the fallback LLM endpoint: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_MODEL": {
-      "description": "Model id sent to the fallback LLM endpoint; must be set together with `LLM_FALLBACK_BASE_URL`.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_PROTOCOL": {
-      "description": "Wire protocol of the fallback LLM endpoint: `openai`, `anthropic` or `gemini`; unrecognised values are treated as `openai`.",
-      "default": "\"openai\"",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_REASONING_EFFORT": {
-      "description": "Reasoning effort sent to the fallback LLM endpoint: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_TEMPERATURE": {
-      "description": "Sampling temperature for the fallback LLM endpoint; the field is omitted from requests when unset or not a number.",
-      "tier": "advanced"
-    },
-    "LLM_FALLBACK_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the fallback LLM endpoint, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values.",
-      "tier": "advanced"
-    },
-    "LLM_IDLE_TIMEOUT_SECONDS": {
-      "description": "Seconds the primary LLM endpoint may send nothing before a call is given up and retried, integer from 10 to 1800; unset keeps 120, other values stop startup. Raise it for a model server on your own machine, which is silent while it loads the model and reads the prompt; see `docs/local-models.md`.",
-      "tier": "common"
-    },
-    "LLM_JSON_RESPONSE_FORMAT": {
-      "description": "Structured-output mode for the primary LLM endpoint: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only.",
-      "tier": "common"
-    },
-    "LLM_MAX_INFLIGHT": {
-      "description": "Requests the model server behind the primary LLM endpoint handles at once (1 to 256; invalid values stop startup). Calls beyond it wait in the engine; a file's extraction windows go that many at a time, and distillation concurrency follows it unless MIRABASE_DISTILL_CONCURRENCY is set. Unset: no limit. Groups naming the same server and model share the smallest limit (`docs/local-models.md`).",
-      "tier": "common"
-    },
-    "LLM_MAX_TOKENS": {
-      "description": "Output token cap for the primary LLM endpoint, integer from 256 to 32768; unset keeps 8192, other values stop startup.",
-      "tier": "advanced"
-    },
-    "LLM_MAX_TOKENS_FIELD": {
-      "description": "Name of the output-cap field sent to the primary LLM endpoint: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere.",
-      "tier": "advanced"
-    },
-    "LLM_MODEL": {
-      "description": "Model id sent to the primary LLM endpoint; must be set together with `LLM_BASE_URL`, and is also recorded in stage-cache keys.",
-      "default": null,
-      "tier": "common"
-    },
-    "LLM_PLAN_API_KEY": {
-      "description": "API key for the primary LLM endpoint for context planning; optional for servers that need none.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_BASE_URL": {
-      "description": "Base URL of the LLM endpoint for context planning; set with `LLM_PLAN_MODEL`. Unset: context planning uses the memory-distillation endpoint (`LLM_DISTILL_*`, else `LLM_*`), with thinking off, JSON mode and a 400-token output cap on DashScope; it never uses a fallback endpoint. See `docs/providers.md`.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_PLAN_ENABLE_THINKING": {
-      "description": "`on` or `off`: sends `enable_thinking` on the primary LLM endpoint for context planning (`openai` protocol only); unset sends nothing. The engine sets it from MIRABASE_SIDE_LLM_ENABLE_THINKING when this endpoint is configured.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_EXTRA_BODY": {
-      "description": "JSON object merged last into the requests to the LLM endpoint for context planning (openai protocol only), for provider switches such as DeepSeek's `{\"thinking\":{\"type\":\"disabled\"}}`; it may not set model, messages, stream or the output cap, and invalid JSON stops startup.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_IDLE_TIMEOUT_SECONDS": {
-      "description": "Same as LLM_IDLE_TIMEOUT_SECONDS for the primary LLM endpoint for context planning.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_JSON_RESPONSE_FORMAT": {
-      "description": "Structured-output mode for the primary LLM endpoint for context planning: `json_object`, or `off`/`none` to send no `response_format`; openai protocol only.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_MAX_INFLIGHT": {
-      "description": "Same as LLM_MAX_INFLIGHT for the primary LLM endpoint for context planning: calls beyond it wait in the engine.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_MAX_TOKENS": {
-      "description": "Output token cap for the primary LLM endpoint for context planning, integer from 256 to 32768; unset keeps 8192, other values stop startup. The engine sets it from MIRABASE_SIDE_LLM_MAX_TOKENS when this endpoint is configured.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_MAX_TOKENS_FIELD": {
-      "description": "Name of the output-cap field sent to the LLM endpoint for context planning: `max_tokens` or `max_completion_tokens` (openai protocol only). Unset picks `max_completion_tokens` for api.openai.com, Azure OpenAI and o-series and gpt-5 or later model names, `max_tokens` elsewhere.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_MODEL": {
-      "description": "Model id sent to the primary LLM endpoint for context planning; set with `LLM_PLAN_BASE_URL`.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "LLM_PLAN_PROTOCOL": {
-      "description": "Wire protocol of the primary LLM endpoint for context planning: `openai`, `anthropic` or `gemini`; unrecognised values are treated as `openai`.",
-      "default": "\"openai\"",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_REASONING_EFFORT": {
-      "description": "Reasoning effort for the primary LLM endpoint for context planning: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_TEMPERATURE": {
-      "description": "Sampling temperature for the primary LLM endpoint for context planning; omitted from requests when unset or not a number.",
-      "tier": "advanced"
-    },
-    "LLM_PLAN_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the LLM endpoint for context planning, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values.",
-      "tier": "advanced"
-    },
-    "LLM_PROTOCOL": {
-      "description": "Wire protocol of the primary LLM endpoint: `openai`, `anthropic` or `gemini`; unrecognised values are treated as `openai`.",
-      "default": "\"openai\"",
-      "tier": "common"
-    },
     "LLM_PROVIDER": {
       "description": "Provider label recorded in the processing stage-cache identity; falls back to `LLM_BASE_URL` and does not affect how requests are sent.",
-      "tier": "advanced"
-    },
-    "LLM_REASONING_EFFORT": {
-      "description": "Reasoning effort sent to the primary LLM endpoint: `none`, `minimal`, `low`, `medium` or `high`; openai protocol only, other values stop startup.",
-      "tier": "common"
-    },
-    "LLM_TEMPERATURE": {
-      "description": "Sampling temperature for the primary LLM endpoint; the field is omitted from requests when unset or not a number.",
-      "tier": "advanced"
-    },
-    "LLM_THINKING_BUDGET": {
-      "description": "Most tokens the model may spend reasoning before it answers on the primary LLM endpoint, integer from 1 to 32768, sent as `thinking_budget` (`openai` protocol only); unset sends nothing and the model decides. Setting it together with `ENABLE_THINKING=off` on the same endpoint stops startup, as do other values.",
       "tier": "advanced"
     },
     "MIRABASE_ACCOUNT_MEMORY_KEY_SECRET": {
@@ -772,11 +243,6 @@
       "default": "1500",
       "tier": "advanced"
     },
-    "MIRABASE_CONTEXT_RERANK_BUDGET_MS": {
-      "description": "One deadline, in milliseconds, for the rerank calls of a `POST /v2/retrieval/context` request at `standard` (the whole-task pass and each clause or planned-need pass); `deep` gets twice as long. It starts with the first call. Past it the whole-task pass keeps the fused order (`partial: true`), a clause or need pass without scores is dropped, and `route.rules_fired` has `rerank:budget_exceeded`. Unset: 800 with Jina or DashScope as the primary reranker, no limit with a self-hosted or plugin reranker. `off`, or an integer from 100 to 30000; other values fail startup. `answer` is not limited. With a fallback reranker, keep `MIRABASE_RERANK_FAILOVER_AFTER_MS` below it, or context requests give up before the fallback answers.",
-      "default": "800 (Jina, DashScope)",
-      "tier": "advanced"
-    },
     "MIRABASE_CONTEXT_TASK_MEMORY": {
       "description": "`on` (default): context packs add `memory_for_task`, up to five of the reader's confirmed memories that apply to the task although it does not ask about them (lexical and dense channels, `recall/applicable-memory.ts`); `off` leaves it out. Never under `as_of`.",
       "default": "\"on\"",
@@ -821,11 +287,6 @@
       "default": "\"qwen-audio-3.0-asr-flash\"",
       "tier": "advanced"
     },
-    "MIRABASE_DASHSCOPE_EMBED_MODEL": {
-      "description": "Embedding model id used when the DashScope embedder is selected.",
-      "default": "\"text-embedding-v4\"",
-      "tier": "advanced"
-    },
     "MIRABASE_DASHSCOPE_OCR_MODEL": {
       "description": "OCR model id; it is pinned, so any value other than the built-in default raises an error.",
       "default": "\"qwen-vl-ocr-2025-11-20\"",
@@ -834,69 +295,6 @@
     "MIRABASE_DASHSCOPE_RETRY_BASE_MS": {
       "description": "Base backoff delay in milliseconds between retries of recognition requests; negative or invalid values fall back to the default.",
       "default": "2000",
-      "tier": "advanced"
-    },
-    "MIRABASE_DATABASE_URL": {
-      "description": "Postgres connection string for the engine runtime pool; required, and non-loopback hosts must declare `sslmode` in the URL.",
-      "tier": "required"
-    },
-    "MIRABASE_DB_CLIENT_TIMEOUT_GRACE_MS": {
-      "description": "Milliseconds past the statement timeout in effect after which an unanswered pooled statement destroys its connection (a server that went silent, as in a failover); 0 turns the watchdog off.",
-      "default": "30000",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_CONNECT_TIMEOUT_MS": {
-      "description": "Milliseconds allowed to obtain or establish a database connection; integer from 1 to 600000.",
-      "default": "10000",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS": {
-      "description": "Milliseconds a runtime or migration session may sit idle inside an open transaction before PostgreSQL ends it (`idle_in_transaction_session_timeout`); 0 sends nothing and the server setting applies.",
-      "default": "300000",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_IDLE_TIMEOUT_MS": {
-      "description": "Milliseconds before an idle pooled database connection is closed; integer from 1 to 3600000.",
-      "default": "30000",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_JIT": {
-      "description": "`off` (the default) or `on` sets PostgreSQL's `jit` on the runtime connections (startup packet). JIT compiles a statement on every execution once its estimated cost passes `jit_above_cost`; the retrieval statements are estimated high but run in milliseconds, so JIT costs most of their time (a context request: 2.8 s with it, 0.5 s without). Other values stop startup. Migrations are not affected.",
-      "default": "off",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_PIPELINE": {
-      "description": "`on` sends a scoped top-level statement as one pipelined round trip (`BEGIN; SET LOCAL …`, the statement, `COMMIT` back to back) instead of three; statements inside a transaction still wait for each other. `off` keeps the three round trips.",
-      "default": "off",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_POOL_MIN": {
-      "description": "Connections the runtime pool opens at startup and keeps open when idle (`min` of the pool); integer from 0 to `MIRABASE_DB_POOL_SIZE`. 0 opens them lazily and lets idle ones close, as before.",
-      "default": "0",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_POOL_SIZE": {
-      "description": "Maximum connections in the runtime database pool; integer from 1 to 100. On a worker it must hold every worker loop (fast, recognition and enrichment lanes) plus 4 for leases, the watchdog, metrics and sweeps, or startup stops and says by how much.",
-      "default": "10",
-      "tier": "common"
-    },
-    "MIRABASE_DB_PREPARED": {
-      "description": "`on` sends parameterised statements as named prepared statements, planned once per connection; direct PostgreSQL connections only (transaction-mode poolers such as PgBouncer do not support them). A plan made stale by a schema change is retried once on a new connection (top-level statements) or fails its transaction and the connection is replaced. `off` sends unnamed statements.",
-      "default": "off",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_PREPARED_DIRECT": {
-      "description": "`on` confirms that the runtime database URL is a direct PostgreSQL connection (or a session-mode pooler) although its port is 6432 or 6543; without it `MIRABASE_DB_PREPARED=on` with such a port refuses to start, because transaction-mode poolers do not support named statements. `off` checks the port.",
-      "default": "off",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_SCHEMA": {
-      "description": "Comma-separated Postgres schema names applied as `search_path` on runtime and migration connections; unquoted identifiers only.",
-      "tier": "advanced"
-    },
-    "MIRABASE_DB_STATEMENT_TIMEOUT_MS": {
-      "description": "Server-side `statement_timeout` in milliseconds for runtime database connections; integer from 1 to 3600000.",
-      "default": "60000",
       "tier": "advanced"
     },
     "MIRABASE_DEVELOPER_ACCOUNT_APPROVAL": {
@@ -922,24 +320,9 @@
       "default": "20000",
       "tier": "common"
     },
-    "MIRABASE_DEVELOPER_ANSWER_MAX_TOKENS": {
-      "description": "Output cap (tokens) for such answers on openai-protocol endpoints; integer 256-8192. Invalid values fail startup.",
-      "default": "2048",
-      "tier": "advanced"
-    },
     "MIRABASE_DEVELOPER_ANSWER_PROMPT": {
       "description": "Developer API only: `POST /v2/retrieval/answer` always sends the short prompt and compact evidence written for this API. `developer` (the default) and `shared` are accepted; `shared` no longer brings back the personal app's prompt. Other values stop startup.",
       "default": "developer",
-      "tier": "advanced"
-    },
-    "MIRABASE_DEVELOPER_ANSWER_THINKING": {
-      "description": "Developer API answers that inherit `LLM_*` (no `LLM_ANSWER_*`): `on` sends thinking on with a bounded budget, `off` sends thinking off, `inherit` sends neither. Thinking fields go only to DashScope endpoints. Invalid values fail startup.",
-      "default": "on",
-      "tier": "advanced"
-    },
-    "MIRABASE_DEVELOPER_ANSWER_THINKING_BUDGET": {
-      "description": "Thinking budget (tokens) for such answers when thinking is on; integer 1-8192 or `unlimited`. Invalid values fail startup.",
-      "default": "256",
       "tier": "advanced"
     },
     "MIRABASE_DEVELOPER_API": {
@@ -1191,47 +574,6 @@
       "description": "Sender address of operator notification emails (`MIRABASE_OPERATOR_NOTIFY_EMAIL`); required with it.",
       "tier": "advanced"
     },
-    "MIRABASE_EMBEDDING": {
-      "description": "Selects the embedding provider: `dashscope`, `local` or `openai` (OpenAI-compatible, `MIRABASE_EMBED_URL`), `tei`, `hash`, a plugin id, or `auto`; the retired value `cohere` and unknown values fail startup.",
-      "default": "\"auto\"",
-      "tier": "common"
-    },
-    "MIRABASE_EMBED_API_KEY": {
-      "description": "Optional API key sent to the OpenAI-compatible embedding endpoint configured by MIRABASE_EMBED_URL.",
-      "default": null,
-      "tier": "common"
-    },
-    "MIRABASE_EMBED_BATCH_LIMIT": {
-      "description": "Texts per request for the `local`, `openai` and `tei` embedders (1 to 2048); defaults to 64, and 32 for `tei`.",
-      "tier": "advanced"
-    },
-    "MIRABASE_EMBED_DIM": {
-      "description": "Embedding vector dimensions, 8 to 4096. The vector collection is created with it and an existing collection of another size fails startup; a value other than 1024 is part of the model label, so changing it means a new collection, and the next startup re-embeds the existing content at the new size.",
-      "default": "1024",
-      "tier": "common"
-    },
-    "MIRABASE_EMBED_MAX_INFLIGHT": {
-      "description": "Embedding requests this process may have in flight across all jobs, integer from 1 to 256; invalid values stop startup. Unset means no process-wide limit (each embedding call still sends at most 12 batches at once).",
-      "tier": "advanced"
-    },
-    "MIRABASE_EMBED_MODEL": {
-      "description": "Model name sent to the OpenAI-compatible embedding endpoint configured by MIRABASE_EMBED_URL.",
-      "tier": "common"
-    },
-    "MIRABASE_EMBED_SEND_DIMENSIONS": {
-      "description": "`off` stops sending `dimensions` in OpenAI-compatible embedding requests, for servers that reject the field; every vector is still checked against `MIRABASE_EMBED_DIM`.",
-      "default": "\"on\"",
-      "tier": "advanced"
-    },
-    "MIRABASE_EMBED_URL": {
-      "description": "Base URL of an OpenAI-compatible embeddings endpoint; required when MIRABASE_EMBEDDING is `local`.",
-      "tier": "common"
-    },
-    "MIRABASE_ENRICH_WORKERS": {
-      "description": "Worker loops of the enrichment lane (relations, classification, summaries, memory distillation); integer from 1 to 32, invalid values stop startup. Unset: 2, or 1 when the database pool cannot hold 2 with the headroom. Idle loops help the fast lane; fast-lane loops never take enrichment jobs.",
-      "default": "2",
-      "tier": "common"
-    },
     "MIRABASE_EXTRACTION_MEMORY_MB": {
       "description": "Heap budget of each parsing worker thread, in MiB. V8's own limit is one eighth higher, at least 64 MiB. Buffers outside the heap may hold half of the budget on top, plus three times the file's size. A parse that needs more is stopped on its own in all but rare cases, and the entry fails permanently with document_too_large.",
       "default": "1024",
@@ -1264,10 +606,6 @@
     "MIRABASE_IDEMPOTENCY_SWEEP_BATCH_SIZE": {
       "description": "Rows deleted per batch when sweeping expired idempotency records; integer from 1 to 10000, required when a cloud worker is enabled.",
       "tier": "required"
-    },
-    "MIRABASE_JOB_NOTIFY_DATABASE_URL": {
-      "description": "Direct (session-mode) PostgreSQL URL for the runtime role. Used for the LISTEN connection that wakes workers and the change feed (when unset the engine falls back to polling) and, with `MIRABASE_LEXICAL_INDEX=on`, for the worker's side-index vacuum round (when unset that round does not run and Spaces with removed rows keep reading without the index).",
-      "tier": "common"
     },
     "MIRABASE_KNOWLEDGE_ONTOLOGY": {
       "description": "With the Developer API and `MIRABASE_KNOWLEDGE_MAP=on`, set the same mode on API and worker. `off` disables typed knowledge. `shadow` extracts explicit facts from project documents during processing. `on` also serves source-backed entity cards in context packs. Changing modes does not backfill earlier documents.",
@@ -1336,23 +674,8 @@
       "default": "\"off\"",
       "tier": "advanced"
     },
-    "MIRABASE_LLM_ANSWER": {
-      "description": "Selects the implementation for answers: `endpoint` or unset uses the `LLM_ANSWER_*` / `LLM_*` endpoints, `none` turns it off, any other value is a plugin id (an unknown id stops startup).",
-      "default": null,
-      "tier": "advanced"
-    },
     "MIRABASE_LLM_BACKGROUND_RPM": {
       "description": "Requests per minute this process sends to the LLM for classification, summaries and memory distillation together (a token bucket; answers are not counted); integer from 1 to 100000. Unset or invalid means no budget, as before. Set it to the provider's limit divided by the number of worker tasks.",
-      "tier": "advanced"
-    },
-    "MIRABASE_LLM_CLASSIFY": {
-      "description": "Not used by this build: the developer API never runs content classification, so this setting has no effect. Leave it unset.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "MIRABASE_LLM_DISTILL": {
-      "description": "Selects the implementation for memory distillation and the dreaming judge: `endpoint` or unset uses the `LLM_DISTILL_*` / `LLM_*` endpoints, `none` turns it off, any other value is a plugin id (an unknown id stops startup).",
-      "default": null,
       "tier": "advanced"
     },
     "MIRABASE_LOG_LEVEL": {
@@ -1388,11 +711,6 @@
       "description": "MCP toolsets on the developer API (`on`/`off`, default on; read only while `MIRABASE_DEVELOPER_API=on`): adds `/mcp/lean` (six tools: `mira_search`, `mira_read`, `mira_save`, `mira_forget`, `mira_list_spaces`, `mira_history`) and `/mcp/full` next to `/mcp`. `/mcp` itself answers an API key exactly as before.",
       "default": "on",
       "tier": "advanced"
-    },
-    "MIRABASE_MEDIA_WORKERS": {
-      "description": "Worker loops of the recognition lane (parsing of images, audio and video: OCR and transcription); integer from 1 to 32, invalid values stop startup. Unset: 2, or 1 when the database pool cannot hold 2 with the headroom. Idle loops help the fast lane.",
-      "default": "2",
-      "tier": "common"
     },
     "MIRABASE_MEMORY_DIRECTIVES": {
       "description": "Forget requests in /v2 conversations. `apply` (default) records them, masks and retires what they cover (undo: `POST /v2/forget-requests/{id}/undo`); `report` only records them; `off` ignores them. Only the user's own message with a forget verb counts, and a request reaches only what the batch's writer could read. MCP batches, proposal-mode agents and keys without `memory:confirm` only report.",
@@ -1444,17 +762,14 @@
       "default": "180",
       "tier": "advanced"
     },
-    "MIRABASE_MEMORY_LINKING": {
-      "description": "`on` enables the read-only relations between memories (`GET /v2/memories/{id}/related`, `POST /v2/spaces/{id}/memory/graph`, the MCP tool `mira.memory.related`); no model call; read only when the Developer API is on, and accepts only `on` or `off`.",
+    "MIRABASE_MEMORY_CONFLICTS": {
+      "description": "`on` compares each memory that was just saved with up to five of the nearest ones already there, with one short call of the distillation model per memory, after the save has answered. A Space does nothing with it until its owner sets `extraction.conflicts` to `propose` or `replace`; account memories are only noted. Read only when the Developer API is on, and accepts only `on` or `off`.",
       "default": "\"off\"",
       "tier": "advanced"
     },
-    "MIRABASE_ONTOLOGY_EXTRACT_MODEL": {
-      "description": "The model of the typed-knowledge extraction (contracts and responsibility documents) and its one-field classification, on the primary endpoint of the `distill` role. Unset: that endpoint's own model. Every call runs at temperature 0, with thinking off where the endpoint accepts the switch and at most 3,000 output tokens. Nothing calls it yet in this release.",
-      "tier": "advanced"
-    },
-    "MIRABASE_ONTOLOGY_REPAIR_MODEL": {
-      "description": "The model that repairs typed-knowledge relations that broke a rule of the ontology, called at most once per document. Unset: the extraction model. Set a larger model only when it measures better on the held-out evaluation.",
+    "MIRABASE_MEMORY_LINKING": {
+      "description": "`on` enables the read-only relations between memories (`GET /v2/memories/{id}/related`, `POST /v2/spaces/{id}/memory/graph`, the MCP tool `mira.memory.related`); no model call; read only when the Developer API is on, and accepts only `on` or `off`.",
+      "default": "\"off\"",
       "tier": "advanced"
     },
     "MIRABASE_ROTATION_REBINDS_WORK": {
@@ -1495,10 +810,6 @@
       "description": "`on` makes the source dossier (`GET /v2/entries/{id}/dossier`, with MIRABASE_KNOWLEDGE_MAP) name the provider and model of each processing call; `off` gives only a neutral label (`ocr`, `transcription`, `embedding:<dimensions>`, `distill`, …). Read only when the Developer API is on; only `on` or `off`.",
       "default": "\"off\"",
       "tier": "advanced"
-    },
-    "MIRABASE_MIGRATION_DATABASE_URL": {
-      "description": "Direct PostgreSQL connection URL used by migration and operations commands, which refuse to run without it.",
-      "tier": "required"
     },
     "MIRABASE_MIGRATION_PLAN_ONLY": {
       "description": "The literal `1` makes the rolling migration command only check and list pending migrations without executing them.",
@@ -1719,58 +1030,9 @@
       "default": "60",
       "tier": "advanced"
     },
-    "MIRABASE_RERANK": {
-      "description": "Selects the reranker: `jina`, `dashscope` (needs `DASHSCOPE_API_KEY`), `openai` or `tei` (need `MIRABASE_RERANK_URL`), `none`, a plugin id, or `auto` (rerank only when a Jina key is set); the retired value `cohere` fails startup.",
-      "default": "\"auto\"",
-      "tier": "common"
-    },
-    "MIRABASE_RERANK_API_KEY": {
-      "description": "API key for the self-hosted reranker (`MIRABASE_RERANK=openai` or `tei`), sent as a bearer token; optional for servers that need none.",
-      "tier": "common"
-    },
-    "MIRABASE_RERANK_BATCH_LIMIT": {
-      "description": "Most candidates sent in one request to the `openai` or `tei` reranker; more go in parallel requests whose scores are merged. Integer from 1 to 1000; default 32 for `tei` (its default batch limit) and the whole pool for `openai`.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "MIRABASE_RERANK_FAILOVER_AFTER_MS": {
-      "description": "Milliseconds to wait for the primary reranker before cancelling it and asking the fallback; integer from 100 up to the rerank timeout, other values fail startup. Context requests stop waiting at `MIRABASE_CONTEXT_RERANK_BUDGET_MS`: keep this below it, or they never reach the fallback (startup logs `rerank.failover_after_context_budget`).",
-      "default": "1500",
-      "tier": "advanced"
-    },
-    "MIRABASE_RERANK_FALLBACK": {
-      "description": "Optional second reranker used when the primary one errors or is slow: `dashscope` (needs `DASHSCOPE_API_KEY`) or `jina` (needs `JINA_API_KEY`); unset or `none` keeps a single reranker. Must differ from the primary model.",
-      "tier": "advanced"
-    },
-    "MIRABASE_RERANK_FALLBACK_API_KEY": {
-      "description": "API key for the fallback reranker when it is `openai` or `tei`, sent as a bearer token; optional.",
-      "tier": "advanced"
-    },
-    "MIRABASE_RERANK_FALLBACK_BATCH_LIMIT": {
-      "description": "Same as MIRABASE_RERANK_BATCH_LIMIT for the fallback reranker.",
-      "default": null,
-      "tier": "advanced"
-    },
-    "MIRABASE_RERANK_FALLBACK_MODEL": {
-      "description": "Model name for the fallback reranker; defaults to `qwen3-rerank` for DashScope and `jina-reranker-v3.5` for Jina.",
-      "tier": "advanced"
-    },
-    "MIRABASE_RERANK_FALLBACK_URL": {
-      "description": "Full URL of the fallback reranker's endpoint (`MIRABASE_RERANK_FALLBACK`); required when the fallback is `openai` or `tei`.",
-      "tier": "advanced"
-    },
     "MIRABASE_RERANK_MIN_SCORE": {
       "description": "Minimum reranker relevance score, from 0 to 1, for a hit to be kept; `off` or `none` removes the floor.",
       "default": "0.1",
-      "tier": "advanced"
-    },
-    "MIRABASE_RERANK_MODEL": {
-      "description": "Model name sent to the primary reranker (default `jina-reranker-v3.5` for Jina, `qwen3-rerank` for DashScope); retired Cohere model names fail startup.",
-      "default": "\"jina-reranker-v3.5\"",
-      "tier": "common"
-    },
-    "MIRABASE_RERANK_PARALLEL_BATCH": {
-      "description": "Splits a rerank pool into requests of at most this many candidates sent at once; integer 2-1000, unset sends the pool in one request. Unset by default: a listwise reranker can score a candidate differently next to other candidates, so turn it on only after an A/B with the real reranker. Invalid values fail startup.",
       "tier": "advanced"
     },
     "MIRABASE_RERANK_POOL": {
@@ -1781,10 +1043,6 @@
     "MIRABASE_RERANK_RETURN": {
       "description": "Number of results requested back from the reranker; `pool`, `all` or unset returns the whole pool, and a number is capped at the pool size.",
       "tier": "advanced"
-    },
-    "MIRABASE_RERANK_URL": {
-      "description": "Full URL of the rerank endpoint: required for `MIRABASE_RERANK=openai` and `tei`, overrides the default for `jina` and `dashscope`. Unset keeps the built-in URLs.",
-      "tier": "common"
     },
     "MIRABASE_RETRIEVAL_PROFILES": {
       "description": "Retrieval profiles for the developer API: inline JSON or an absolute path to a JSON file (`mirabase.retrieval-profiles/1`). Invalid configuration fails startup. See `docs/providers.md`.",
@@ -1820,18 +1078,6 @@
     },
     "MIRABASE_SES_REGION": {
       "description": "Region of the email service that sends operator notification emails (`MIRABASE_OPERATOR_NOTIFY_EMAIL`); required with it.",
-      "tier": "advanced"
-    },
-    "MIRABASE_SIDE_LLM_ENABLE_THINKING": {
-      "description": "`on` or `off`: sends `enable_thinking` (DashScope's OpenAI-compatible field) on classification, summary and memory-distillation calls only, to the endpoints that speak the `openai` protocol; an endpoint of another protocol is left as it is, and answers are unaffected. Unset sends nothing, as before; other values stop startup.",
-      "tier": "advanced"
-    },
-    "MIRABASE_SIDE_LLM_EXTRA_BODY": {
-      "description": "JSON object merged into classification, summary and memory-distillation requests only, over each openai-protocol endpoint's own `EXTRA_BODY` by top-level key (a key in both takes this value whole); answers are unaffected. Example for DeepSeek: `{\"thinking\":{\"type\":\"disabled\"}}`. Invalid JSON, a reserved key or a merged value over 4096 characters stops startup.",
-      "tier": "advanced"
-    },
-    "MIRABASE_SIDE_LLM_MAX_TOKENS": {
-      "description": "Output token cap for classification, summary and memory-distillation calls only, integer from 256 to 32768; other values stop startup. Unset keeps 8192.",
       "tier": "advanced"
     },
     "MIRABASE_SNAPSHOT_ALLOW_SPECIAL_USE_RANGES": {
@@ -1874,11 +1120,6 @@
       "default": "\"tenant_local\"",
       "tier": "advanced"
     },
-    "MIRABASE_TENANT_MAX_RUNNING": {
-      "description": "Jobs one tenant may run at once across all workers while another tenant has jobs waiting; integer from 1 to 1024, invalid values stop startup. A tenant alone uses every worker.",
-      "default": "three quarters of MIRABASE_WORKERS, at least 1",
-      "tier": "advanced"
-    },
     "MIRABASE_TIME_ANCHORS": {
       "description": "`on` writes the resolved date next to relative time words in stamped conversation evidence (answer and rendered context) and dates an answer item by its first message; `off` leaves the text as stored.",
       "default": "\"on\"",
@@ -1902,16 +1143,6 @@
       "description": "The literal `false` removes video media types from the upload allowlist; any other value leaves video uploads allowed.",
       "tier": "advanced"
     },
-    "MIRABASE_UPSTREAM_KEEPALIVE_MS": {
-      "description": "Milliseconds an idle connection to the embedding, rerank, model and vector-index hosts is kept for reuse; integer from 0 to 600000, where `0` turns connection reuse back to the runtime default (about 4 seconds). Keep it below the idle timeout of any load balancer on the way.",
-      "default": "30000",
-      "tier": "advanced"
-    },
-    "MIRABASE_UPSTREAM_MAX_CONNECTIONS": {
-      "description": "Maximum connections this process keeps open to one upstream origin (embedding, rerank, model, vector index); integer from 1 to 1024. Requests over the limit wait for a free connection.",
-      "default": "64",
-      "tier": "advanced"
-    },
     "MIRABASE_WEB_SEARCH": {
       "description": "Not used by this build: the developer API never searches the web. Leave it unset.",
       "default": "\"tinyfish\"",
@@ -1920,16 +1151,6 @@
     "MIRABASE_WHISPER_CMD": {
       "description": "Host command the engine runs to transcribe audio; when unset, audio files cannot be transcribed.",
       "tier": "advanced"
-    },
-    "MIRABASE_WORKERS": {
-      "description": "Worker loops of the fast lane, which makes content searchable (text parsing, embedding, publishing, vector projection, snapshots, deletions); integer from 1 to 16. The database pool must hold the loops of all three lanes plus 4.",
-      "default": "4",
-      "tier": "common"
-    },
-    "MIRABASE_WORKER_DRAIN_SECONDS": {
-      "description": "On SIGTERM a worker stops claiming and lets running jobs finish for up to this many seconds (0–600, default 25); jobs still running then go back on the queue without using up an attempt. Keep it below the orchestrator's stop timeout: 110 with an ECS `stopTimeout` of 120. The all-in-one image sets 2, so that `docker stop` (10 seconds) exits 0; override it with `docker run -e`.",
-      "default": "25",
-      "tier": "common"
     },
     "NODE_ENV": {
       "description": "`production` makes Qdrant settings and the account-memory key mandatory; `test` silences logging unless MIRABASE_LOG_LEVEL is set.",

@@ -84,6 +84,7 @@ import { treeJobWorkerOptions } from "./cloud-api/tree-jobs/index.js"
 import { prepareQdrantCollectionsAtStartup } from "./search-projection/qdrant/startup.js"
 import { assertCloudStartupConfig } from "./cloud-api/startup-config.js"
 import { checkSecretStrength } from "./bootstrap/secret-strength.js"
+import { reportSettings } from "./settings/check.js"
 import { webhookWorkerOptions } from "./cloud-api/webhooks/index.js"
 import { dreamingWorkerOptions } from "./dreaming/index.js"
 import { knowledgeWorkerOptions } from "./knowledge/index.js"
@@ -155,6 +156,8 @@ export async function startEngineServer(
     process.env,
     await readProcessorSecrets(process.stdin, process.env),
   )
+  // First, so that every invalid value and every unknown name is reported before one of them stops the start.
+  reportSettings(runtimeEnvironment, (event, fields) => { log.warn(event, fields) })
   const port = resolveListenPort(runtimeEnvironment)
   const hostname = runtimeEnvironment["MIRABASE_HOST"] ?? "127.0.0.1"
   const storage = resolveStorageLayout(

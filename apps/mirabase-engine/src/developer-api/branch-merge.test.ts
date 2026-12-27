@@ -229,6 +229,20 @@ test("moving a directory: a multi-level subtree merges into the main line and no
   expect((await mainBytes(files, "/dst/sub/deep/b.md")).toString()).toBe("b")
 })
 
+test("a directory the branch deleted stays when the main line added a file to it since, and the result says so", async () => {
+  await files.write("/old/a.md", "a")
+  await files.write("/old/sub/b.md", "b")
+  const branch = await branches.create("rmdir-late")
+  expect((await branches.ops(branch.id, [{ op: "delete", path: "/old", recursive: true }])).status).toBe(200)
+  await files.write("/old/sub/late.md", "main added this")
+  const body = await merged(await branches.merge(branch.id, { message: "clean up" }))
+  expect(body.state).toBe("merged")
+  expect([...body.merged].sort()).toEqual(["/old/a.md", "/old/sub/b.md"])
+  expect([...body.skipped].sort()).toEqual(["/old", "/old/sub"])
+  expect(body.skipped_items).toEqual([{ path: "/old/sub", reason: "kept_main" }, { path: "/old", reason: "kept_main" }])
+  expect(await mainTree()).toEqual(["/old", "/old/sub", "/old/sub/late.md"])
+})
+
 test("a file and a directory swapping places also merge; the whole merge is void if the main line added to the directory meanwhile", async () => {
   await files.write("/thing", "file")
   await files.write("/folder/inner.md", "inner")

@@ -1373,7 +1373,7 @@ namespace MirabaseDev {
     #{
       name: "mira.files.history",
       title: "List file versions",
-      description: "Lists a file's versions, newest first: version_id, time, author. lineage true shows origin: copy, merge, revert or session. Read older versions via mira.files.read; compare via mira.files.diff.",
+      description: "Lists a file's versions, newest first: id, time, written_by.writer_name (key or connection name, or null). Read older versions via mira.files.read; compare via mira.files.diff.",
       annotations: #{
         title: "List file versions",
         readOnlyHint: true,
@@ -1393,7 +1393,7 @@ namespace MirabaseDev {
             description: "Absolute path, e.g. /notes/plan.md.",
           },
           lineage: #{
-            description: "true lists each version's origin instead.",
+            description: "true lists origins instead: copy, merge, revert or session.",
             type: "boolean",
           },
           cursor: #{

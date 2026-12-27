@@ -102,7 +102,11 @@ principal's trace also requires the `tenant_admin` role and `knowledge:manage`. 
 
 ## Pagination
 
-Lists return `{data, next_cursor}`. Pass `cursor=<next_cursor>` until `next_cursor` is absent. `limit` is the page size: 20 by default, 100 at most. Search is not paginated: its `limit` is the number of results, 20 by default and 50 at most.
+List endpoints return `{data, next_cursor}`. Pass `cursor=<next_cursor>` until `next_cursor` is absent. `limit` sets the page size: almost every list defaults to 20 (100 at most), and knowledge items default to 5 (50 at most).
+
+The change feed (`GET /v2/spaces/{space_id}/changes`) returns `{data, cursor, has_more}` with a default `limit` of 100. Pass `cursor` back on each request, even when `has_more` is false, to get later changes.
+
+Two endpoints are not paginated, so `limit` sets the total number of results: search (20 by default, 50 at most) and the memories related to a memory (50 by default, 200 at most).
 
 ## Versions and compatibility
 
