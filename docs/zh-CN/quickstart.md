@@ -97,6 +97,9 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 ```
 
 > [!NOTE]
+> 首次启动会下载约 1.7 GB（容器镜像和一个嵌入模型），因此可能需要几分钟甚至更久，取决于你的网络连接。请预留 12 GB 可用磁盘空间。之后的启动会复用这些下载内容。完整要求见[自部署](../self-hosting.md)。
+
+> [!NOTE]
 > 自部署的引擎没有注册流程，也没有套餐：除非自行设置，否则不限制存储和每月写入次数。`eval` 一行载入的是根 Key，它可以执行任何操作，包括签发 Key，只应留在你自己的终端里。见 [Limits](../configuration.md#limits)。
 
 <!-- /switch -->

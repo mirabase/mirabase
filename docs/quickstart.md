@@ -97,6 +97,9 @@ eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starte
 ```
 
 > [!NOTE]
+> The first start downloads about 1.7 GB (container images and an embedding model), so it can take several minutes or more, depending on your connection. Have 12 GB of disk free. Later starts reuse the downloads. See [Self-hosting](self-hosting.md) for the full requirements.
+
+> [!NOTE]
 > A self-hosted engine has no sign-up and no plan: it has no storage or monthly-write quota unless you set one. The key that the `eval` line loads is the root key, which can do everything, including issuing keys: keep it in your own shell. See [Limits](configuration.md#limits).
 
 <!-- /switch -->
