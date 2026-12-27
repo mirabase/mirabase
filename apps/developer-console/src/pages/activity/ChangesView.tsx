@@ -22,30 +22,40 @@ import { CHANGE_PAGES, CHANGES_WANTED, changeOf, isReadEvent, matchesText, recor
 import { FeedTable, type FeedColumn } from "./FeedTable.tsx"
 import { clockText, useDayLabel, ViewSwitch } from "./shared.tsx"
 import { ACTIVITY_STRINGS } from "./strings.ts"
+import type { People } from "./use-who.ts"
+import { keptRead, keptWrite } from "../../kept.ts"
+import { Skeleton } from "../../ui.tsx"
+import { Also } from "../../x/Also.tsx"
 
 export type ChangesViewProps = PageProps & {
   /** The text of the filter field; it filters the loaded rows. */
   readonly q: string
-  readonly sources: readonly AgentSource[]
-  readonly people: ReadonlyMap<string, string>
+  /** The rows of Agents; `undefined` while they are read. */
+  readonly sources: readonly AgentSource[] | undefined
+  readonly people: People
 }
 
 type Loaded = { readonly events: readonly AuditEvent[]; readonly skipped: number; readonly next: string | undefined }
+const NO_SOURCES: readonly AgentSource[] = []
+const KEPT = "activity-changes"
 const NOTHING: Loaded = { events: [], skipped: 0, next: undefined }
 
 export function ChangesView({ api, session, q, sources, people }: ChangesViewProps) {
   const s = useStrings(ACTIVITY_STRINGS)
   const { t, language } = useI18n()
   const dayLabel = useDayLabel()
-  const [loaded, setLoaded] = useState<Loaded | undefined>(undefined)
-  const [busy, setBusy] = useState(true)
+  /** The changes of an earlier visit of this tab stand until the first read is complete. */
+  const [last] = useState(() => keptRead<Loaded>(KEPT))
+  const [loaded, setLoaded] = useState<Loaded | undefined>(last)
+  const [busy, setBusy] = useState(last === undefined)
   const [error, setError] = useState<unknown>(undefined)
   const turn = useRef(0)
 
   /** Reads on from a cursor until there is something to show: a page can be nothing but reads. */
   const read = useCallback(async (from: Loaded | undefined) => {
     const mine = ++turn.current
-    setBusy(true)
+    const behind = from === undefined && last !== undefined
+    if (!behind) setBusy(true)
     setError(undefined)
     let all = from ?? NOTHING
     let added = 0
@@ -56,23 +66,26 @@ export function ChangesView({ api, session, q, sources, people }: ChangesViewPro
         const changes = answer.data.filter((event) => !isReadEvent(event.action))
         added += changes.length
         all = { events: [...all.events, ...changes], skipped: all.skipped + answer.data.length - changes.length, next: answer.next_cursor }
-        setLoaded(all)
+        if (!behind) setLoaded(all)
         if (all.next === undefined || added >= CHANGES_WANTED) break
       }
+      if (behind) setLoaded(all)
+      if (from === undefined) keptWrite(KEPT, all)
     } catch (caught) {
       if (mine !== turn.current) return
       setError(caught)
     }
     setBusy(false)
-  }, [api])
+  }, [api, last])
   useEffect(() => {
     void read(undefined)
     return () => { turn.current += 1 }
   }, [read])
 
-  const actorOf = useCallback((event: AuditEvent): { readonly icon: IconName; readonly name: string | undefined; readonly after: string | undefined } => {
-    const row = rowOfKey(sources, event.key_id)
-    const person = people.get(event.principal_id)
+  const actorOf = useCallback((event: AuditEvent): { readonly icon: IconName; readonly name: string | undefined; readonly after: string | undefined; readonly pending?: boolean } => {
+    const row = rowOfKey(sources ?? NO_SOURCES, event.key_id)
+    const person = people.names.get(event.principal_id)
+    if (row === undefined && ((sources === undefined && event.key_id !== undefined) || (person === undefined && people.reading))) return { icon: event.key_id === undefined ? "person" : "key", name: undefined, after: undefined, pending: true }
     if (row === undefined) return { icon: person === undefined && event.key_id !== undefined ? "key" : "person", name: person, after: undefined }
     return { icon: row.group === "key" ? "key" : "agent", name: rowName(row, language), after: row.personId === session.principal_id ? s("you") : row.person }
   }, [sources, people, language, session.principal_id, s])
@@ -104,7 +117,7 @@ export function ChangesView({ api, session, q, sources, people }: ChangesViewPro
         return (
           <>
             <i className="x-icon" data-icon={actor.icon} aria-hidden="true" />
-            <span className={actor.name === undefined ? "x-mono" : undefined}>{actor.name ?? event.principal_id}{actor.after !== undefined && <span className="x-act-after"> · {actor.after}</span>}</span>
+            {actor.pending === true ? <Skeleton height={10} width={96} /> : <span className={actor.name === undefined ? "x-mono" : undefined}>{actor.name ?? event.principal_id}{actor.after !== undefined && <Also className="x-act-after">{actor.after}</Also>}</span>}
           </>
         )
       },
@@ -122,7 +135,7 @@ export function ChangesView({ api, session, q, sources, people }: ChangesViewPro
       id: "object", head: s("ch.object"),
       cell: (event) => {
         const href = hrefOf(event)
-        const row = event.resource_kind === "api_key" ? rowOfKey(sources, event.resource_id) : undefined
+        const row = event.resource_kind === "api_key" ? rowOfKey(sources ?? NO_SOURCES, event.resource_id) : undefined
         const name = row === undefined ? event.resource_id : rowName(row, language)
         if (name === undefined) return null
         const face = row === undefined ? "x-mono" : undefined
@@ -145,7 +158,7 @@ export function ChangesView({ api, session, q, sources, people }: ChangesViewPro
   })()
   return (
     <>
-      <PageBar title={s("title")} count={loaded === undefined ? undefined : s("countChanges", { n: tallyText(tallyOf(events.length, loaded.next === undefined), language) })} />
+      <PageBar title={s("title")} count={loaded === undefined || events.length === 0 ? undefined : s("countChanges", { n: tallyText(tallyOf(events.length, loaded.next === undefined), language) })} />
       <FilterBar
         field={{
           value: q, label: s("ch.field"), onChange: (next) => { setAddress({ q: next === "" ? undefined : cutKeys(next) }, { replace: true }) },

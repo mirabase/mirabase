@@ -10,15 +10,9 @@
 
 import type { Capability, NewKey } from "./api.ts"
 import { parseConnectClient } from "./connect-clients.ts"
-import type { MessageKey } from "./i18n.ts"
 
 export type OnboardingStep = "key" | "write" | "context" | "agent"
 export const STEPS: readonly OnboardingStep[] = ["key", "write", "context", "agent"]
-
-/** The step's name, the same in the checklist and the setup dialog's title. */
-export const STEP_LABEL: Readonly<Record<OnboardingStep, MessageKey>> = {
-  key: "onboard.key", write: "onboard.write", context: "onboard.context", agent: "onboard.agent",
-}
 
 /**
  * What the first-run block reports: it was on the page of a Space with nothing in it, and the way the person then took

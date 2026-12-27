@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 
-import { directiveKeywords, keywordNeedle, keywordOccursIn, normalizedForDirectives, transcriptTimeAt } from "./directive-keywords.js"
+import { coveredByRequests, directiveKeywords, keywordNeedle, keywordOccursIn, normalizedForDirectives, transcriptTimeAt } from "./directive-keywords.js"
 
 /** Whether a directive with these raw keywords covers the text (first keyword decides, as on both paths). */
 function covers(raw: string, text: string): boolean {
@@ -91,6 +91,31 @@ describe("directive keywords match whole words", () => {
     for (const [keyword, text] of [["salary", "salaries"], ["move", "moving"], ["shop", "shopping"]] as const) {
       expect(text.includes(keywordNeedle(keyword))).toBe(true)
     }
+  })
+})
+
+describe("coveredByRequests", () => {
+  const forget = (raw: string, at?: number) => ({ keywords: directiveKeywords(raw), ...(at === undefined ? {} : { at }) })
+
+  test("among thousands of requests it finds what a test of each one finds", () => {
+    const words = ["salary", "salaries", "move", "moving", "shop", "shopping", "tom", "tomorrow", "pay", "pays", "𠮷野家", "前女友", "小明", "王小明昨天去了北京", "我不小明白", "ＰＩＮ", "opinion", "it", "e-mail", "Zoë", "x"]
+    const requests = [...["salary", "move", "shop", "tom", "pay", "𠮷野家", "前女友", "小明", "PIN", "e-mail", "Zoë"].map((raw) => forget(raw)),
+      ...Array.from({ length: 3000 }, (_, n) => forget(`sal${String(n)}`))]
+    for (const left of words) {
+      for (const right of words) {
+        const text = `The ${left} and ${right}`
+        const one = requests.some(({ keywords }) => keywordOccursIn(normalizedForDirectives(text), keywords[0] ?? ""))
+        expect(coveredByRequests(text, requests), text).toBe(one)
+      }
+    }
+  })
+
+  test("only text written before the request is covered, by the latest request for a keyword", () => {
+    const requests = [forget("salary", 100), forget("salary", 300), forget("salary", 200)]
+    expect(coveredByRequests("my salary", requests, 299)).toBe(true)
+    expect(coveredByRequests("my salary", requests, 300)).toBe(false)
+    expect(coveredByRequests("my salary", requests)).toBe(true)
+    expect(coveredByRequests("my salary", [forget("a|x")])).toBe(false)
   })
 })
 

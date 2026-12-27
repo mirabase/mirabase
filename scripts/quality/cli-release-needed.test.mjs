@@ -51,7 +51,6 @@ const CASES = [
   ["the console's lockfile", ['apps/developer-console/package-lock.json'], true],
   ['a new file in a folder the before hook reads', ['apps/developer-console/public/new/图标.svg'], true],
   ["the host files the CLI's tests compare", ['integrations/mcp/hosts/cursor/mcp.json'], true],
-  ['the document the console imports', ['docs/agent-guide.json'], true],
   ['the workflow', ['.github/workflows/ci.yml'], true],
   ['how files are checked out', ['.gitattributes'], true],
   ['the package.json above the console', ['package.json'], true],
@@ -65,11 +64,11 @@ const CASES = [
   ['a new PostCSS configuration above the console', ['apps/postcss.config.js'], true],
   ['a new .postcssrc above the console', ['apps/.postcssrc.json'], true],
   ['documentation and one file of the CLI', ['docs/mcp.md', 'README.md', 'clients/mirabase-cli/go.mod'], true],
-  ['documentation only', ['docs/mcp.md', 'README.md', 'CHANGELOG.md'], false],
+  ['documentation only', ['docs/mcp.md', 'docs/agent-guide.json', 'README.md', 'CHANGELOG.md'], false],
   ['the Python SDK only', ['sdk-python/mirabase/client.py', 'sdk-python/pyproject.toml'], false],
   ['the engine and the TypeScript lockfile', ['apps/mirabase-engine/src/server.ts', 'pnpm-lock.yaml'], false],
   ['another workflow', ['.github/workflows/stale.yml'], false],
-  ['names that only start like a path of the job', ['clients/mirabase-cli-notes.md', 'docs/agent-guide.json.md', 'integrations/mcp/package.json', 'sdk/package.json', 'docs/postcss.config.md'], false],
+  ['names that only start like a path of the job', ['clients/mirabase-cli-notes.md', 'scripts/install.sh.md', 'integrations/mcp/package.json', 'sdk/package.json', 'docs/postcss.config.md'], false],
 ]
 for (const [name, files, expected] of CASES) {
   test(`${expected ? 'runs' : 'skips'}: ${name}`, (t) => {
@@ -156,6 +155,7 @@ test('a file name with a line break stays on the one line of the reason', () => 
 
 // Files outside PATHS that the CLI or the console names, and why a change to them cannot change the macOS job.
 const NOT_READ = {
+  'apps/mirabase-engine/src/': 'read by the tests of the console, which the job does not run',
   'apps/mirabase-engine/src/cloud-api/developer-remediation.ts': 'read by the tests of the console, which the job does not run',
   'apps/mirabase-engine/src/cloud-api/resources/developer-identity-routes.ts': 'read by the tests of the console, which the job does not run',
   'README.md': 'read by the tests of the console, which the job does not run',

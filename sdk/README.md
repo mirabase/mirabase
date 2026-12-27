@@ -125,6 +125,37 @@ fragment; never a link-local address such as a cloud metadata service. A redirec
 the key.
 
 
+## Read a file only when it changed
+
+`mb.files.readIfChanged(path, etag)` downloads a file only when it is no longer the version you hold:
+
+```ts
+import { Mirabase } from "@mirabase/sdk";
+
+const mb = new Mirabase(); // reads MIRABASE_API_KEY and MIRABASE_API_URL
+const path = "/notes/plan.md";
+await mb.files.write(path, "We ship on Friday.\n");
+
+let { etag } = await mb.files.read(path); // keep the etag of what you read
+
+async function askAgain() {
+  const file = await mb.files.readIfChanged(path, etag);
+  if (file === undefined) {
+    console.log("unchanged"); // nothing was downloaded
+    return;
+  }
+  etag = file.etag; // the etag for next time
+  console.log("changed:", file.text().trim(), etag);
+}
+
+await askAgain(); // unchanged
+await mb.files.write(path, "We ship on Monday.\n");
+await askAgain(); // changed: We ship on Monday. "ver_..."
+```
+
+The `etag` can come from an earlier read (`file.etag`), from a write (`written.entry.file?.etag`) or from a `tree`
+listing (`node.etag`, on files). Pass it back exactly as you received it, including the quotes.
+
 ## Read a retrieval trace
 
 You can read your own traces with a key that has `knowledge:read` and no Space or metadata restrictions.
@@ -168,7 +199,10 @@ const recent = await mb.entries.list({ limit: 20 }).take(20);
   answer is retried only while it opens, and is charged when it completes. A call that is not safe to repeat (a
   `DELETE`) is retried on 429 only, which the service sends before doing anything. 402 is never retried.
 - **Timeouts.** `timeoutMs` (default 60 s) applies to each attempt, until the response headers arrive for a
-  download or a stream. Every method also takes `signal` to cancel.
+  download or a stream. When neither the client nor the call sets it, a request that sends over 3.75 MB of a file gets
+  longer: its size at 0.5 Mbit/s, 268 s for a 16 MiB part. Four parts are sent at once, so a large upload needs about
+  2 Mbit/s in total. A file of up to 16 MiB goes to the service in one request, which the service stops reading after
+  180 s by default. Every method also takes `signal` to cancel.
 
 ```ts
 const mb = new Mirabase({ maxRetries: 5, timeoutMs: 20_000 });

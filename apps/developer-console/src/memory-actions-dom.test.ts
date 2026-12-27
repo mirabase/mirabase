@@ -22,7 +22,6 @@ const ROWS = [
 const reviews = (calls: readonly Call[]) => calls.filter((call) => call.method === "POST" && call.path.endsWith("/review"))
 /** The reads of the memory lists from their start, as a refresh after a decision makes them. */
 const listReads = (calls: readonly Call[]) => calls.filter((call) => call.method === "GET" && call.path === "/v2/memories" && call.search.includes("space_id") && !new URLSearchParams(call.search).has("cursor")).length
-const hints = (host: HTMLElement): string => (host.querySelector(".x-mem-hints")?.textContent ?? "").replace(/\s+/gu, " ").trim()
 
 async function listed(address: string, options?: Parameters<Kit["engine"]>[1]) {
   const backend = kit.engine(ROWS, options)
@@ -62,12 +61,7 @@ test("a letter acts only on a row the person moved to, on ticked rows, or on the
   await kit.press("n")
   await kit.pause(150)
   assert.equal(kit.rows(host).some((line) => line.dataset["mark"] !== undefined), false)
-  // The foot names the keys that work now: none decides while no row is in hand.
-  assert.match(hints(host), /move/u)
-  assert.match(hints(host), /open/u)
-  assert.doesNotMatch(hints(host), /confirm|reject|correct/u)
   const first = await focusRow(host, 0)
-  await kit.until("the hints of a row to review", () => /Y confirm.*N reject.*E correct/u.test(hints(host)))
   await kit.press("y", first)
   await kit.until("the settled row", () => first.dataset["mark"] === "settled")
   await kit.held.flushHeld()
@@ -105,7 +99,6 @@ test("a row whose decision was made offers no further one, by key or by tick, un
   await kit.press("n", kit.rows(host)[0] as unknown as Element)
   await kit.pause(150)
   assert.match(kit.rows(host)[0]?.textContent ?? "", /Confirmed/u)
-  assert.doesNotMatch(hints(host), /confirm|reject/u)
   const tick = kit.rows(host)[0]?.querySelector('input[type="checkbox"]') as unknown as Element
   await kit.click(tick)
   assert.equal(host.querySelector(".x-selectionbar"), null, "a decided row is not one the verbs act on")
@@ -402,7 +395,6 @@ test("a session that may not decide is offered no decision and cannot add", asyn
   await kit.held.flushHeld()
   assert.equal(reviews(calls).length, 0)
   assert.equal(kit.button(host, "Add memory").disabled, true)
-  assert.doesNotMatch(hints(host), /confirm|reject|correct/u, "no hint for a key that does nothing for this person")
   // Forgotten memories need both write and confirm: the status is not offered without them.
   const options = await kit.openPicker(host)
   assert.ok(options.some((item) => item.textContent?.trim() === "Rejected"))

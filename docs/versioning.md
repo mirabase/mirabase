@@ -1,4 +1,4 @@
-# Versioning and compatibility
+# Mirabase versioning and compatibility
 
 How Mirabase is versioned, and what we promise not to break.
 

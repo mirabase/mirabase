@@ -128,7 +128,7 @@ export function ItemList({ runs, spaceId, marked, onMark, onFocusRow, onOpen, op
             {row.item?.freshness !== undefined && <span className="x-ctx-form">{s(row.item.index_failed === true ? "index.failed" : "index.pending")}</span>}
           </span>
         </td>
-        <td className="x-ctx-tokens">≈{num(row.tokens, language)}</td>
+        <td className="x-ctx-tokens">{num(row.tokens, language)}</td>
         {comparing && marksOf(row, own)}
       </tr>
     )
@@ -152,7 +152,7 @@ export function ItemList({ runs, spaceId, marked, onMark, onFocusRow, onOpen, op
       <table aria-busy={loading ? true : undefined} aria-label={s("head.sent")}>
         <thead>
           <tr>
-            <th scope="col">#</th><th scope="col">{s("head.kind")}</th><th scope="col"><span>{s("head.sent")} · {s("head.source")}</span></th>
+            <th scope="col">#</th><th scope="col">{s("head.kind")}</th><th scope="col"><span>{s("head.content")}</span></th>
             <th scope="col" className="x-ctx-tokens" title={s("head.estimated")}>{s("head.tokens")}<span className="visually-hidden"> ({s("head.estimated")})</span></th>
             {comparing && columns.map((column) => <th key={column.budget} scope="col" className="x-ctx-mark" data-main={column === main ? "true" : undefined}>{num(column.budget, language)}</th>)}
           </tr>

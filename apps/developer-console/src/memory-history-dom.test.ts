@@ -115,8 +115,8 @@ test("above 100 replaced memories the list pages on its own", async () => {
   const foot = host.querySelector(".x-mem-foot") as unknown as HTMLElement
   assert.equal((foot.querySelector('[data-testid="loaded"]')?.textContent ?? "").length > 0, true)
   await kit.click(kit.button(foot, "Load more"))
-  // A long list draws only the rows near the window: the foot says that the end was read.
-  await kit.until("the rest", () => [...foot.querySelectorAll("button")].length === 0 && (foot.querySelector('[data-testid="loaded"]')?.textContent ?? "") === "")
+  // A long list draws only the rows near the window: the foot is gone once the end was read.
+  await kit.until("the rest", () => host.querySelector(".x-mem-foot") === null)
   assert.ok(kit.rows(host).length > 100)
 })
 
@@ -187,8 +187,6 @@ test("the forgotten memories are counted in the bar, hidden until shown, and nam
   assert.match(host.textContent ?? "", /Forgotten directly/u)
   assert.doesNotMatch(host.textContent ?? "", /in the console/u, "the API forgets too")
   assert.deepEqual([...host.querySelectorAll(".x-mem-fg-table th")].map((head) => head.textContent?.trim()).slice(0, 3), ["Memory", "How", "Forgotten"])
-  // The keys of the other views do nothing here, so the foot names none.
-  assert.equal(host.querySelector(".x-mem-hints"), null)
   // The field narrows the rows by their text; the count stays the count of what is forgotten.
   await kit.type(host.querySelector(".x-filterbar input") as unknown as Element, "train")
   await kit.until("the narrowed rows", () => host.querySelectorAll(".x-mem-fg-table tbody tr").length === 1)
@@ -241,15 +239,13 @@ test("the timeline has no filter and no count of its own: the page's status driv
   await kit.until("the lanes", () => host.querySelectorAll(".ml-lane").length === 6)
   const timeline = host.querySelector(".x-mem-timeline") as unknown as HTMLElement
   assert.equal(timeline.querySelector(".ml-state"), null, "no second set of state chips")
-  assert.equal(timeline.querySelector('[aria-pressed], [aria-expanded="false"].help, .lx-title-row'), null, "no legend switch")
+  assert.equal(timeline.querySelector('[aria-pressed], [aria-expanded="false"].help'), null, "no legend switch")
   // One name for the state: To review, as on the chip above.
   assert.match(timeline.querySelector('.ml-lane[data-state="candidate"]')?.textContent ?? "", /To review/u)
   assert.doesNotMatch(timeline.textContent ?? "", /Candidate/u)
   // The numbers of the view stand once, in the bar.
   assert.equal(kit.count(host), "6 memories")
   assert.doesNotMatch(timeline.textContent ?? "", /\b6\b/u)
-  // No key of the list acts on a lane, so the foot names none.
-  assert.equal(host.querySelector(".x-mem-hints"), null)
   await kit.pick(host, "Rejected")
   await kit.until("the rejected lane alone", () => host.querySelectorAll(".ml-lane").length === 1)
   assert.equal(host.querySelector(".ml-lane")?.getAttribute("data-state"), "rejected")
@@ -266,7 +262,7 @@ test("the timeline counts what is not read to its end as a lower bound, and Load
   await kit.click(kit.button(foot, "Load more"))
   await kit.until("the closed ones read on", () => kit.count(host) === "250 memories")
   assert.deepEqual(lists(), ["default", "superseded"])
-  assert.equal([...foot.querySelectorAll("button")].length, 0)
+  assert.equal(host.querySelector(".x-mem-foot"), null)
 })
 
 test("the inspector names the memory by its kind and dates it once", async () => {
@@ -300,10 +296,10 @@ test("Next keeps the inspector and the focus on the button, so it can be pressed
   assert.equal(document.activeElement, next as unknown as Element)
 })
 
-test("a lane of the timeline says when the memory was last served once, among its events", async () => {
+test("a lane of the timeline says when the memory was last used once, among its events", async () => {
   const { host } = await page([row("distill:ent_a:served", "confirmed", "The team has six people", 10, { served: { last_served_at: "2026-11-20T10:00:00Z" } })], "/memory?view=timeline")
   await kit.until("the lane", () => host.querySelectorAll(".ml-lane").length === 1)
-  const said = (host.querySelector(".ml-lane-detail")?.textContent ?? "").match(/Last served/giu) ?? []
+  const said = (host.querySelector(".ml-lane-detail")?.textContent ?? "").match(/Last used/giu) ?? []
   assert.equal(said.length, 1)
 })
 

@@ -131,6 +131,38 @@ The client keeps a few idle connections open; `with Mirabase() as mb:` (or `mb.c
 `AsyncMirabase` runs each request on a worker thread (`asyncio.to_thread`), so the package needs no HTTP library;
 cancelling a task stops waiting, not the request in flight.
 
+## Read a file only when it changed
+
+`mb.files.read_if_changed(path, etag)` downloads a file only when it is no longer the version you hold:
+
+```python
+from mirabase import Mirabase
+
+mb = Mirabase()  # reads MIRABASE_API_KEY and MIRABASE_API_URL
+path = "/notes/plan.md"
+mb.files.write(path, "We ship on Friday.\n")
+
+etag = mb.files.read(path).etag  # keep the etag of what you read
+
+
+def ask_again():
+    global etag
+    file = mb.files.read_if_changed(path, etag)
+    if file is None:
+        print("unchanged")  # nothing was downloaded
+        return
+    etag = file.etag  # the etag for next time
+    print("changed:", file.text().strip(), etag)
+
+
+ask_again()  # unchanged
+mb.files.write(path, "We ship on Monday.\n")
+ask_again()  # changed: We ship on Monday. "ver_..."
+```
+
+The `etag` can come from an earlier read (`file.etag`), from a write (`written["entry"]["file"]["etag"]`) or from a
+`tree` listing (`node["etag"]`, on files). Pass it back exactly as you received it, including the quotes.
+
 ## Read a retrieval trace
 
 You can read your own traces with a key that has `knowledge:read` and no Space or metadata restrictions.
@@ -173,7 +205,10 @@ recent = mb.entries.list(limit=20).take(20)
   processes. A streamed answer is retried only while it opens, and is charged when it completes. A call that is not
   safe to repeat (a `DELETE`) is retried on 429 only, which the service sends before doing anything. 402 is never
   retried.
-- **Timeouts.** `timeout` (seconds, default 60) applies to each attempt.
+- **Timeouts.** `timeout` (seconds, default 60) applies to each attempt. When neither the client nor the call sets it, a
+  request that sends over 3.75 MB of a file gets longer: its size at 0.5 Mbit/s, 268 s for a 16 MiB part. Four
+  parts are sent at once, so a large upload needs about 2 Mbit/s in total. A file of up to 16 MiB goes to the service in
+  one request, which the service stops reading after 180 s by default.
 
 ```python
 from mirabase import Mirabase, RequestOptions

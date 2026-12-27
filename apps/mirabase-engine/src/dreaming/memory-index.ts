@@ -69,7 +69,8 @@ export function oneLine(text: string): string {
   return text.trim().replace(/\s+/gu, " ")
 }
 
-function overflowLine(count: number, spaceId: string): string {
+/** Says how many memories a list left out, and where to read them all. */
+export function overflowLine(count: number, spaceId: string): string {
   return `… ${String(count)} more: GET /v2/memories?space_id=${spaceId}`
 }
 

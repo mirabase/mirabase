@@ -7,6 +7,7 @@
  */
 import type { Principal } from "./access-api.ts"
 import type { ApiKey, Session, TeamMember, TeamRole } from "./api.ts"
+import { plainKeyName } from "./principal-name.ts"
 
 export type Owner = {
   readonly id: string
@@ -17,6 +18,8 @@ export type Owner = {
   readonly self: boolean
   /** Team role of a person on Mirabase Cloud. */
   readonly role?: TeamRole
+  /** Taken out of the account: named where they wrote or own something, not offered for new access. */
+  readonly removed?: true
 }
 
 export type Directory = {
@@ -33,7 +36,7 @@ export function isLive(key: Pick<ApiKey, "revoked_at" | "expires_at">, now: numb
 /** The name of a principal from its keys: the newest live one, else the newest of any. */
 function keyName(keys: readonly ApiKey[], principal: string): string | undefined {
   const own = [...keys.filter((key) => key.principal_id === principal)].sort((a, b) => b.created_at.localeCompare(a.created_at))
-  return (own.find((key) => isLive(key)) ?? own[0])?.name
+  return plainKeyName((own.find((key) => isLive(key)) ?? own[0])?.name)
 }
 
 /**
@@ -58,6 +61,7 @@ export function buildDirectory(input: {
     const name = keyName(keys, principal.id)
     owners.set(principal.id, {
       id: principal.id, kind: principal.kind === "agent" ? "agent" : "person", ...(name === undefined ? {} : { name }), self: principal.id === input.self,
+      ...(principal.removed === true ? { removed: true as const } : {}),
     })
   }
   const known = input.members !== undefined || input.principals !== undefined

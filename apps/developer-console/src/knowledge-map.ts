@@ -12,6 +12,30 @@ import { KNOWLEDGE_MAP_FEATURE, knowledgeApi, type KnowledgeMap } from "./knowle
  */
 export type KnowledgeMapState = { readonly map: KnowledgeMap | undefined; readonly pending: boolean }
 
+/** A map asked for before its page is there (`prefetchMap`): the page takes this one answer instead of asking again. */
+let early: { readonly spaceId: string; readonly map: Promise<KnowledgeMap> } | undefined
+
+/** Asks for the map of a Space now. Nothing where the deployment has none. */
+export function prefetchMap(api: Pick<Api, "features">, spaceId: string): void {
+  void api.features().then((features) => {
+    if (!features.has(KNOWLEDGE_MAP_FEATURE)) return
+    const map = knowledgeApi(api as Api).map(spaceId)
+    map.catch(() => undefined)
+    early = { spaceId, map }
+  }, () => undefined)
+}
+
+function takeMap(client: ReturnType<typeof knowledgeApi>, spaceId: string): Promise<KnowledgeMap> {
+  const mine = early?.spaceId === spaceId ? early.map : undefined
+  early = undefined
+  // One that failed is asked for again: the Space may have been read under an old choice.
+  return mine === undefined ? client.map(spaceId) : mine.catch(() => client.map(spaceId))
+}
+
+export function keepMap(spaceId: string, map: KnowledgeMap): void {
+  keptWrite(`map:${spaceId}`, map, { reload: true })
+}
+
 export function useKnowledgeMap(api: Api, spaceId: string | undefined, features: ReadonlySet<string> | undefined): KnowledgeMapState {
   const client = useMemo(() => knowledgeApi(api), [api])
   const on = features?.has(KNOWLEDGE_MAP_FEATURE) === true
@@ -23,8 +47,8 @@ export function useKnowledgeMap(api: Api, spaceId: string | undefined, features:
   useEffect(() => {
     if (!on || spaceId === undefined) return
     let stopped = false
-    client.map(spaceId).then((found) => {
-      keptWrite(`map:${spaceId}`, found)
+    takeMap(client, spaceId).then((found) => {
+      keepMap(spaceId, found)
       if (!stopped) setState({ for: spaceId, map: found, done: true })
     }, () => {
       if (!stopped) setState((now) => ({ ...now, for: spaceId, done: true }))

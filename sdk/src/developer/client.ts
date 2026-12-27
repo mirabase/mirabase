@@ -47,6 +47,7 @@ import {
   EntriesResource,
   JobsResource,
   KeysResource,
+  ManagementKeysResource,
   PrincipalsResource,
   ProposalsResource,
   RequestLogsResource,
@@ -74,7 +75,7 @@ export interface MirabaseOptions {
   readonly space?: string | undefined;
   /** Another spelling of `space`, as the REST field `space_id` names it. */
   readonly spaceId?: string | undefined;
-  /** Per attempt, default 60 seconds. */
+  /** Per attempt. Default 60 seconds, and longer for a request that sends over 3.75 MB of a file: its size at 0.5 Mbit/s. */
   readonly timeoutMs?: number | undefined;
   /** Default 3. */
   readonly maxRetries?: number | undefined;
@@ -140,6 +141,7 @@ export class Mirabase {
   readonly knowledge: KnowledgeResource;
   readonly spaces: SpacesResource;
   readonly keys: KeysResource;
+  readonly managementKeys: ManagementKeysResource;
   readonly principals: PrincipalsResource;
   readonly usage: UsageResource;
   readonly audit: AuditResource;
@@ -217,6 +219,7 @@ export class Mirabase {
     this.knowledge = new KnowledgeResource(context);
     this.spaces = new SpacesResource(context);
     this.keys = new KeysResource(context);
+    this.managementKeys = new ManagementKeysResource(context);
     this.principals = new PrincipalsResource(context);
     this.usage = createUsage(context);
     this.audit = new AuditResource(context);

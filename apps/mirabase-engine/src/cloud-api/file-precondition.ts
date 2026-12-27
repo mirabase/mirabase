@@ -21,18 +21,21 @@ export function parseEtag(raw: string, field: string): string {
   return unquoted
 }
 
-function preconditionFailed(currentVersionId: string | undefined, field: string): EngineError {
+function preconditionFailed(currentVersionId: string | undefined, field: string, written?: string): EngineError {
   // Create-only (`If-None-Match: *`) failing means a file is already there: rereading does not help, writing elsewhere
   // or dropping the header does. `remediationFor` gives it its own action by field.
   const message = field === "If-None-Match"
     ? "a file already exists at this path; If-None-Match: * only creates new files. Choose another path, or send If-Match with its version to replace it"
-    : "the file is not at the version this request expected"
+    : `the file is not at the version this request expected${written === undefined ? "" : `: ${written}. Read it, then apply your change to it`}`
   return new EngineError("precondition_failed", 412, message, field, false, undefined, currentVersionId)
 }
 
-/** A moved baseline is a 412. An undefined `currentVersionId` means there is no file here. */
-export function baselineMoved(currentVersionId: string | undefined): EngineError {
-  return preconditionFailed(currentVersionId, "If-Match")
+/**
+ * A moved baseline is a 412. An undefined `currentVersionId` means there is no file here. `written` says who wrote the
+ * current version (`version-author.ts`).
+ */
+export function baselineMoved(currentVersionId: string | undefined, written?: string): EngineError {
+  return preconditionFailed(currentVersionId, "If-Match", written)
 }
 
 export function assertPreconditions(latest: string | undefined, preconditions: FilePreconditions): void {

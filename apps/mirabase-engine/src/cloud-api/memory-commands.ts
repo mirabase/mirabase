@@ -9,6 +9,7 @@ import {
 import { memoryRow } from "../memory-store/store.js"
 import { CANDIDATE_REVIEW_STATE, entryIdOfDistilledFact } from "../consolidation/entry-distillation.js"
 import { liftCorrectionSuppression, lockSuppressionScopeExclusive, suppressionScopes } from "../consolidation/fact-suppressions.js"
+import { StorableInstantSchema } from "../contracts/storable-instant.js"
 import type { Engine } from "../engine.js"
 import { EngineError } from "../engine-error.js"
 import type { AgentMemoryKind } from "../entries/agent-memory-policy.js"
@@ -36,11 +37,11 @@ import {
   readLiveFact, revivedFact, stillCorrected, suppress, supersededStates, type DeveloperMemory,
 } from "./memory-governance.js"
 import { readDeveloperMemory } from "./memory-view.js"
-import { lockOwnedEntry, openEntryWrite, type EntryCommandContext } from "./entry-commands.js"
+import { lockOwnedEntry, openEntryWrite, type EntryCommandContext, type EntryWrite } from "./entry-commands.js"
 import { textPlan } from "./entry-ingest.js"
 import { beginOptionalIdempotentCommand, completeOptionalIdempotentCommand } from "../requests/idempotency.js"
 import { readVisibleEntry } from "../entries/entry-store.js"
-import { spaceWriteTransaction } from "./space-write-transaction.js"
+import { retryWhileRowBusy, spaceWriteTransaction } from "./space-write-transaction.js"
 import { engineInTransaction, scopeEngine } from "../access/tenant-scope.js"
 import { MAX_APPLICABILITY_CUE_CHARS, MAX_APPLICABILITY_CUES } from "../memory-model/applicability-cues.js"
 
@@ -71,7 +72,7 @@ export type CreateMemoryRequest = z.infer<typeof CreateMemoryRequestSchema>
 
 export const UpdateMemoryRequestSchema = z.object({
   pinned: z.boolean().optional(),
-  valid_to: z.iso.datetime({ offset: true }).optional(),
+  valid_to: StorableInstantSchema.optional(),
 }).strict().refine((input) => input.pinned !== undefined || input.valid_to !== undefined, "nothing to update")
 
 export type UpdateMemoryRequest = z.infer<typeof UpdateMemoryRequestSchema>
@@ -149,9 +150,9 @@ export type CreatedMemory = { readonly memory: DeveloperMemory; readonly created
 async function existingEntryMemory(
   tx: Transaction,
   input: { readonly tenantId: string; readonly spaceId: string; readonly memoryScope: string; readonly kind: string; readonly text: string },
-): Promise<string | undefined> {
-  const found = await tx.query<{ readonly id: string }>(
-    `SELECT e.id
+): Promise<{ readonly id: string; readonly pinned: boolean } | undefined> {
+  const found = await tx.query<{ readonly id: string; readonly pinned: boolean }>(
+    `SELECT e.id, e.memory_pinned AS pinned
        FROM entries e
        LEFT JOIN LATERAL (
          SELECT d.content FROM documents d
@@ -165,7 +166,28 @@ async function existingEntryMemory(
       ORDER BY e.created_at, e.id LIMIT 1`,
     [input.tenantId, input.spaceId, input.kind, input.memoryScope, input.text],
   )
-  return found.rows[0]?.id
+  return found.rows[0]
+}
+
+/**
+ * Pins or unpins a memory: only for the owner of the Space and the agent that wrote it, and with an audit event. Both
+ * ways to pin go through here: `PATCH /v2/memories/{memory_id}`, and storing a statement again with `pinned: true`.
+ */
+async function pinEntryMemory(
+  scoped: Engine,
+  auth: AuthContext,
+  write: EntryWrite,
+  input: { readonly entryId: string; readonly spaceId: string; readonly pinned: boolean | undefined },
+): Promise<void> {
+  const { tx } = write.writer
+  const { entry } = await lockOwnedEntry(write, input.entryId)
+  assertMemoryEntry(entry)
+  await assertMemoryManager(write, entry)
+  await tx.query(
+    "UPDATE entries SET memory_pinned = $3, updated_at = now() WHERE tenant = $1 AND id = $2",
+    [auth.tenant_id, input.entryId, input.pinned],
+  )
+  await recordGovernanceEvent(tx, scoped, auth, { action: "memory.update", resourceKind: "memory", resourceId: input.entryId, spaceId: input.spaceId })
 }
 
 async function createEntryMemory(
@@ -185,8 +207,9 @@ async function createEntryMemory(
   const ledger = {
     key: idempotencyKey, operation: "v2:memories:create", input: request, responseSchema: DeveloperMemorySchema,
   }
+  // Pinning locks the row of the stored memory, which a worker may hold for a moment right after the first write.
   return withSpaceWriteSlot(context.limiter, auth, spaceId, () => withPreparedMemory(scoped, auth, context.limits, plan, (preparation) =>
-    spaceWriteTransaction(scoped, async (tx) => {
+    retryWhileRowBusy(() => spaceWriteTransaction(scoped, async (tx) => {
       const write = await openEntryWrite(tx, scoped, auth, { access: "write", spaceId })
       const decision = await beginOptionalIdempotentCommand(tx, { ...ledger, auth })
       // If the first call returned the existing memory (200), the replay is a 200 too, not a 201.
@@ -194,13 +217,11 @@ async function createEntryMemory(
       await assertMayWriteScope(write, memoryScope)
       assertPathlessWrite(write.writer, memoryScope)
       // The statement already exists in this cell: the existing memory is returned, nothing is written and no usage is
-      // charged. If the request asks to pin it and it is not pinned, it is only pinned.
-      const existingId = await existingEntryMemory(tx, { tenantId: auth.tenant_id, spaceId, memoryScope, kind, text })
-      if (existingId !== undefined) {
-        if (request.pinned === true) {
-          await tx.query("UPDATE entries SET memory_pinned = TRUE, updated_at = now() WHERE tenant = $1 AND id = $2 AND memory_pinned = FALSE", [auth.tenant_id, existingId])
-        }
-        const existing = await readDeveloperMemory(engine, auth, existingId, tx)
+      // charged. If the request asks to pin it and it is not pinned, it is only pinned, with the checks of `PATCH`.
+      const stored = await existingEntryMemory(tx, { tenantId: auth.tenant_id, spaceId, memoryScope, kind, text })
+      if (stored !== undefined) {
+        if (request.pinned === true && !stored.pinned) await pinEntryMemory(scoped, auth, write, { entryId: stored.id, spaceId, pinned: true })
+        const existing = await readDeveloperMemory(engine, auth, stored.id, tx)
         await completeOptionalIdempotentCommand({ tx, decision, status: 200, body: existing })
         return { memory: existing, created: false }
       }
@@ -213,7 +234,7 @@ async function createEntryMemory(
       await recordGovernanceEvent(tx, scoped, auth, { action: "memory.create", resourceKind: "memory", resourceId: body.id, spaceId })
       await completeOptionalIdempotentCommand({ tx, decision, status: 201, body })
       return { memory: body, created: true }
-    })))
+    }))))
 }
 
 export async function createMemory(
@@ -257,14 +278,7 @@ async function updateEntryMemory(
   const scoped = scopeEngine(engine, auth)
   return withSpaceWriteSlot(context.limiter, auth, spaceId, () => spaceWriteTransaction(scoped, async (tx) => {
     const write = await openEntryWrite(tx, scoped, auth, { access: "write", spaceId })
-    const { entry } = await lockOwnedEntry(write, entryId)
-    assertMemoryEntry(entry)
-    await assertMemoryManager(write, entry)
-    await tx.query(
-      "UPDATE entries SET memory_pinned = $3, updated_at = now() WHERE tenant = $1 AND id = $2",
-      [auth.tenant_id, entryId, request.pinned],
-    )
-    await recordGovernanceEvent(tx, scoped, auth, { action: "memory.update", resourceKind: "memory", resourceId: entryId, spaceId })
+    await pinEntryMemory(scoped, auth, write, { entryId, spaceId, pinned: request.pinned })
     return readDeveloperMemory(engine, auth, entryId, tx)
   }))
 }

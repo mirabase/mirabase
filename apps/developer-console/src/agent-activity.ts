@@ -6,12 +6,12 @@
 import { useEffect, useState } from "react"
 
 import { keyAgentName } from "./agents-model.ts"
-import type { Api, UsageHistoryRow } from "./api.ts"
+import type { Api } from "./api.ts"
 import { clientOfName, connectClient, localText } from "./connect-clients.ts"
 import type { Language } from "./i18n.ts"
 import { keptRead, keptWrite } from "./kept.ts"
 import { observeLookup } from "./observe/strings.ts"
-import type { RequestLog } from "./observe/types.ts"
+import type { RequestLog, RequestLogFilters } from "./observe/types.ts"
 
 /** What a request did, by its route: the names of `activity.action.*`. */
 const ACTIONS = [
@@ -70,11 +70,11 @@ export type AgentRequests =
   /** `from`: everything since this time was read; earlier rows may be missing. `undefined`: the whole log was read. */
   | { readonly state: "ready"; readonly rows: readonly RequestLog[]; readonly from: string | undefined }
 
-async function readKind(api: Pick<Api, "requestLogs">, auth: "api_key" | "token", since: string | undefined): Promise<{ readonly rows: readonly RequestLog[]; readonly from: string | undefined }> {
+async function readKind(api: Pick<Api, "requestLogs">, filters: Pick<RequestLogFilters, "auth" | "client">, since: string | undefined): Promise<{ readonly rows: readonly RequestLog[]; readonly from: string | undefined }> {
   const rows: RequestLog[] = []
   let cursor: string | undefined
   for (let page = 0; page < PAGES; page += 1) {
-    const read = await api.requestLogs({ auth }, cursor)
+    const read = await api.requestLogs(filters, cursor)
     rows.push(...read.data)
     cursor = read.next_cursor
     if (cursor === undefined) return { rows, from: undefined }
@@ -85,12 +85,19 @@ async function readKind(api: Pick<Api, "requestLogs">, auth: "api_key" | "token"
   return { rows, from: rows.at(-1)?.created_at }
 }
 
-/** The newest agent requests, read back at least to `since` when it is given (or `PAGES` pages). */
+/**
+ * The newest agent requests, read back at least to `since` when it is given (or `PAGES` pages). With `cli` the log also
+ * holds every request of this console, the ones that wait for changes (`live.ts`) among them, under a person's key.
+ * MCP calls are then read on their own as well, so that an open console does not push them off the pages.
+ */
 export async function readAgentRequests(api: Pick<Api, "requestLogs">, since: string | undefined, cli: boolean): Promise<Extract<AgentRequests, { state: "ready" }>> {
-  const kinds = await Promise.all([readKind(api, "api_key", since), readKind(api, "token", since)])
+  const kinds = await Promise.all([
+    readKind(api, { auth: "api_key" }, since), readKind(api, { auth: "token" }, since),
+    ...(cli ? [readKind(api, { auth: "api_key", client: "mcp" }, since)] : []),
+  ])
   const from = kinds.map((kind) => kind.from).filter((at): at is string => at !== undefined).sort().at(-1)
   const rows = agentRequests(kinds.flatMap((kind) => kind.rows), cli)
-  const newestFirst = [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at))
+  const newestFirst = [...new Map(rows.map((row) => [row.id, row])).values()].sort((a, b) => b.created_at.localeCompare(a.created_at))
   return { state: "ready", rows: newestFirst, from }
 }
 
@@ -112,44 +119,4 @@ export function useAgentRequests(api: Pick<Api, "requestLogs">, options: { reado
     return () => { stopped = true }
   }, [api, enabled, since, cli, tick, keptKey])
   return found
-}
-
-/** The days `useWeekRequests` counts, today included. */
-export const WEEK_DAYS = 7
-
-/**
- * The requests made with a key in the last seven days, in the whole account: exact, in one read (the request log would
- * have to be paged through). The console's own requests carry no key and are left out. `undefined`: this deployment
- * or this role has no usage history.
- */
-export async function readWeekRequests(api: Pick<Api, "baseUrl" | "fetch">): Promise<number | undefined> {
-  let sum = 0
-  let cursor: string | undefined
-  for (let page = 0; page < PAGES; page += 1) {
-    const response = await api.fetch(`${api.baseUrl}/v2/usage/history?group_by=key&days=${String(WEEK_DAYS)}&limit=100${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}`, { credentials: "include" })
-    if (response.status === 403 || response.status === 404) return undefined
-    if (!response.ok) throw new Error(`usage history ${String(response.status)}`)
-    const body = await response.json() as { readonly data?: readonly UsageHistoryRow[]; readonly next_cursor?: string }
-    for (const row of body.data ?? []) if (typeof row.api_key_id === "string") sum += row.requests ?? 0
-    cursor = body.next_cursor
-    if (cursor === undefined) return sum
-  }
-  return undefined
-}
-
-/** `readWeekRequests` for the person in view; `undefined` until read, and where there is no such number. */
-export function useWeekRequests(api: Pick<Api, "baseUrl" | "fetch">, enabled: boolean, tick: number): number | undefined {
-  const [found, setFound] = useState<number | undefined>(() => (enabled ? keptRead<number>("week-requests") : undefined))
-  useEffect(() => {
-    if (!enabled) { setFound(undefined); return undefined }
-    let stopped = false
-    const show = (n: number | undefined) => {
-      if (n !== undefined) keptWrite("week-requests", n)
-      if (!stopped) setFound(n)
-    }
-    // A failed read leaves what was read before it.
-    readWeekRequests(api).then(show, () => undefined)
-    return () => { stopped = true }
-  }, [api, enabled, tick])
-  return enabled ? found : undefined
 }

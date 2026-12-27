@@ -32,30 +32,55 @@ exec -T engine node dist/starter/main.js env)"` in a checkout sets both) and cre
 | --- | --- |
 | `mirabase ls [path] --space <id>` | Lists a folder of main; `-R` for everything below it. A key that can only read is enough |
 | `mirabase cat <path> --space <id>` | Prints a file of main; `--text` prints the parsed text, `--offset` and `--max-chars` a part of it |
-| `mirabase pull <dir> --space <id>` | Downloads main, or one folder of it (`--path`), and on later runs only what changed. Keeps files you edited unless `--force`; deletes nothing |
+| `mirabase pull <dir> --space <id>` | Downloads main, or one folder of it (`--path`), and on later runs only what changed. Keeps files you edited unless `--force`; deletes nothing and leaves out `.git` |
 | `mirabase connect <host>` | Adds the MCP endpoint to Claude Code, Codex, Cursor, VS Code, Devin Desktop (formerly Windsurf), Claude Desktop or DeepSeek Harness (since 0.11.5). Needs and writes no key |
-| `mirabase web [--addr 127.0.0.1:4011] [--open] [--classic]` | Starts the Mirabase console in the browser, for the server at `MIRABASE_API_URL`. Listens on a loopback address only, with no sign-in; the API key stays in the CLI process and is never sent to the browser. `--open` opens it in the default browser, `--classic` the small dashboard of earlier versions |
+| `mirabase web [--addr 127.0.0.1:4011] [--open] [--classic]` | Starts the Mirabase console in the browser, for the server at `MIRABASE_API_URL`. Listens on a loopback address only, and prints a link that works once: the browser that opens it can use the console until the command stops, and nothing else on the machine is served its pages. The API key stays in the CLI process and is never sent to the browser. `--open` opens it in the default browser, `--classic` the small dashboard of earlier versions |
 | `mirabase sync <dir> --space <id>` | Pulls, watches and pushes a directory, without FUSE; `--once` for one round |
 | `mirabase mount <dir> --space <id>` | Mounts the Space as a folder with FUSE; `--read-only`; `mirabase unmount <dir>` ends it |
-| `mirabase drain [dir]` | Waits until every local write is uploaded; `--timeout 5m` limits the wait, `--ack` clears the failure and overwrite reports once printed |
+| `mirabase drain [dir]` | Waits until every local write is uploaded; `--timeout 5m` limits the wait, `--ack` clears the failure and overwrite reports once printed. When writes of `sync` wait and it is not running, it syncs the directory once, which also downloads |
 | `mirabase branch ...` | `create`, `list`, `get`, `rename`, `extend`, `diff`, `checkpoint`, `checkpoints`, `rollback`, `merge`, `abandon` |
 | `mirabase git save\|restore\|worktree` | Saves a Git repository into a Space and restores it |
+| `mirabase space list\|create\|rename\|delete\|access` | Manages Spaces and who can use them |
+| `mirabase key list\|narrow\|revoke` | Manages access keys. `narrow` takes access away without replacing the key |
+| `mirabase team add <name> --space <id>[,<id>] --out <file>` | Makes an agent for a team member, lets it use the Spaces and writes its access key to a file only you can read |
 | `mirabase completion bash\|zsh\|fish` | Prints a shell completion script, for example `eval "$(mirabase completion bash)"` |
 | `mirabase version` | Prints the version |
 
-`ls`, `cat` and `pull` read main and create no branch. `sync` and `mount` work on a branch, which they open unless
-you pass `--branch`; main changes only when you merge it (`mirabase branch merge`). The local directory is the root
-(`/`) of the Space: `<dir>/a/b.md` is `/a/b.md`. `mirabase help` prints the usage
-and `mirabase <command> --help` a command's flags.
+`ls`, `cat` and `pull` read main and create no branch. `sync` and `mount` work on the branch you pass with `--branch`.
+Without it they go on with the one the directory was last used with, and open one the first time; when that branch is
+merged or gone, they stop and ask for another. What a directory was last used with is kept for each spelling of the
+Space: `ext:notes` and its id `col_...` count as two. Main changes only when you merge the branch
+(`mirabase branch merge`). The local directory is the root (`/`) of the Space: `<dir>/a/b.md` is `/a/b.md`.
+`mirabase help` prints the usage and `mirabase <command> --help` a command's flags.
 
 `drain` and `sync --once` exit with 0 when everything is uploaded, 1 when the server refused a write, sync could not
-sync a path or authentication was refused, 2 when `--timeout` ran out or the change feed could not be read to its end,
+sync a path, nothing could be sent or authentication was refused, 2 when `--timeout` ran out or the change feed could not be read to its end,
 and 3 when a write made here was overwritten by another machine, or a file differed on both sides and sync kept both
 (yours as "name (conflict host time).ext"). Each path is printed with the reason. `sync` never overwrites or deletes a
-local file whose content is not on the server: it keeps a refused file and sends it again.
+local file whose content is not on the server: it keeps a refused file and sends it again. `sync --once` also names
+what your `.mirabaseignore` left out ([its rules](../../docs/sdks.md#what-sync-leaves-out)).
+
+`.mirabaseignore` has to be a regular file, not a link. Its rules hold together with those of the file in the Space, and
+[only a change in the directory makes them weaker](../../docs/sdks.md#when-the-rules-here-and-in-the-space-differ): save
+the file empty to end them. `sync` and `pull` do not transfer `.git`, and write nothing below a
+[link](../../docs/sdks.md#links) in the directory.
 
 A command line that cannot be run as written (a missing argument or `--space`, an unknown `git` subcommand) exits
 with 2; other failures, such as a server refusal or a missing `MIRABASE_API_KEY`, exit with 1.
+
+## Spaces, keys and team members
+
+`space`, `key` and `team` take a management key, which only the account Owner can create (console, Agents). It creates
+Spaces and changes who can use them. It reads no content itself, but it can issue keys that do: keep it like a password.
+Put it in `MIRABASE_MANAGEMENT_KEY`, or in a file with mode 600 named with `--key-file`; it is never an argument.
+`MIRABASE_API_KEY` stays the access key of the other commands.
+
+```sh
+mirabase space create "Design" --id design                             # then ext:design names it everywhere
+mirabase team add "Lin" --space ext:design,ext:product --out lin.env   # the key goes to the file, not to the screen
+mirabase space access ext:design                                       # who can use it
+mirabase space access ext:design <member> editor --folder /copy        # they write only in /copy
+```
 
 ## Git checkpoints
 
@@ -106,7 +131,7 @@ Usage:
 | Variable | Meaning |
 | --- | --- |
 | `MIRABASE_API_KEY` | The API key (required, except for `connect` and `completion`) |
-| `MIRABASE_API_URL` | The server; Mirabase Cloud when unset |
+| `MIRABASE_API_URL` | The server; Mirabase Cloud when unset. Give its final address: after a redirect to another scheme, host or port, the key is not sent |
 | `MIRABASE_SPACE` | The Space when `--space` is not given |
 | `MIRABASE_BRANCH` | The branch `git save`, `git restore` and `git worktree` use when `--branch` is not given |
 | `MIRABASE_STATE_DIR` | Where the CLI keeps the state of each synced or mounted directory; default `$XDG_STATE_HOME/mirabase`, or `~/.local/state/mirabase` |
@@ -115,6 +140,10 @@ Usage:
 
 `mirabase sync` needs no FUSE. `mirabase mount` does: fuse3 (`fusermount3`) on Linux; macFUSE on macOS, installed
 separately. FUSE-T is not supported, and mounting has not been tested on macOS yet.
+
+A mount reads `.mirabaseignore` from the branch when it starts and follows the changes you save in it, but not those of
+other machines until you mount again. A change does not affect files that already wait for their upload. Save the file
+empty to end the rules; when you delete it, they hold until you mount again.
 
 On a mount, a successful `fsync` means both the content and the write journal are durable locally. If writing the
 journal fails, retry `fsync` on the same handle after resolving the error. Use `mirabase drain` to confirm upload.

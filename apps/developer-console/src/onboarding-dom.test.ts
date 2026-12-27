@@ -168,33 +168,13 @@ test("every empty page names the same one next step, in each language", async ()
   }
 })
 
-test("on Files the upload bar is right above the empty state, so it has no second action and says to upload here", async () => {
-  const files = await mount("en", Empty(), { adds: true, here: "files" })
-  assert.match(files.textContent ?? "", /Upload files here/u)
-  assert.deepEqual(actionsOf(files), [])
-})
-
 test("where the console cannot add content, the next step is the agent that will", async () => {
-  for (const here of ["files", "other"]) {
-    document.body.innerHTML = '<main id="main" tabindex="-1"><div id="root"></div></main>'
-    const host = await mount("en", Empty(), { adds: false, here })
-    assert.match(host.textContent ?? "", /by a connected agent or with an API key/u)
-    assert.deepEqual(actionsOf(host), [["Connect an agent →", "/?start=connect"]], here)
-    act(() => { root?.unmount() })
-    root = undefined
-  }
+  const host = await mount("en", Empty(), { adds: false })
+  assert.deepEqual(actionsOf(host), [["Connect an agent →", "/?start=connect"]])
 })
 
 test("a Member is told whom to ask and gets no button", async () => {
   const host = await mount("zh", empty.GetStartedEmpty as unknown as ComponentType<Props>, { manages: false, adds: true })
   assert.match(host.textContent ?? "", /所有者或管理员/u)
   assert.equal(host.querySelector("a, button"), null)
-})
-
-test("the sign-in page and the Overview say the same product sentence", () => {
-  for (const language of ["en", "zh"] as const) {
-    const t = i18n.translator(language)
-    assert.ok(t("login.subtitle").startsWith(t("product.sentence")), language)
-    assert.ok(t("login.subtitle").endsWith(t("login.firstSignIn")), language)
-  }
 })

@@ -58,7 +58,7 @@ On the Customize page, MCPs shows `mirabase` with its number of tools; "Needs Au
 
 ## Share the Space with another agent
 
-[Claude Code](claude-code.md), [Codex](codex.md) and [VS Code](vscode.md) connect to the same Space, each with its own key or sign-in, and read what Cursor saved. Each file version names the connection that wrote it. Ask agents to send `if_match` when they edit a shared file: an edit based on an older version is then refused instead of overwriting the newer one ([Several agents in one Space](../api.md#several-agents-in-one-space)).
+[Claude Code](claude-code.md), [Codex](codex.md) and [VS Code](vscode.md) connect to the same Space, each with its own key or sign-in, and read what Cursor saved. Each version an agent writes records the key or connection it came through. Ask agents to send `if_match` when they edit a shared file: an edit based on an older version is then refused instead of overwriting the newer one ([Several agents in one Space](../api.md#several-agents-in-one-space)).
 
 ## Common mistakes
 

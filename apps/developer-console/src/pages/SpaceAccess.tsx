@@ -79,7 +79,7 @@ function MemberForm({ member, directory, taken, onSave, onCancel }: {
   const principalMissing = draft.principalId.trim() === ""
   const outside = !writeRootInsideReadRoot(readRoot, writeRoot)
   const modes = offeredWriteModes(reviews, member?.write_mode)
-  const candidates = directory.all.filter((owner) => !taken.has(owner.id))
+  const candidates = directory.all.filter((owner) => !taken.has(owner.id) && owner.removed !== true)
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     // Editing starts at the form's title (the row's button is further down); adding starts at the picker.
@@ -141,7 +141,6 @@ function MemberForm({ member, directory, taken, onSave, onCancel }: {
             options={modes.map((mode) => ({ value: mode, label: t(`access.writeMode.${mode}`) }))}
             value={draft.writeMode} onChange={(value) => { setDraft({ ...draft, writeMode: value }) }}
           />
-          <span className="muted small wraps">{t("access.writeModeHint")}</span>
         </div>
       )}
       <label className="field">
@@ -238,7 +237,6 @@ export function SpaceAccess({ api, space, capabilities, self, onClose }: {
   return (
     <section className="panel stack" aria-label={t("access.title", { name: space.name })} data-space-access={space.id}>
       <h2 ref={heading} tabIndex={-1}><Named text={t("access.title", { name: NAME_MARK })} name={space.name} /></h2>
-      <p className="muted">{t("access.subtitle")}</p>
       {blocked !== undefined && <p className="note" role="status">{t(blocked)}</p>}
       <ErrorNote>{error}</ErrorNote>
       {failed && (

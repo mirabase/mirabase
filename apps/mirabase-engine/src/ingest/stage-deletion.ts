@@ -104,7 +104,7 @@ async function deleteDerived(db: LineageDb, entryId: string): Promise<readonly s
  *
  * Do not delete the original here: a restore from trash reruns parse → index → publish from the original
  * (`restoreEntryInTransaction`). Originals are reclaimed by purge (`runPurge` or the tenant lifecycle purge), both of
- * which call `releaseEntryObjects` through `purgeEntryClosure`.
+ * which call `releasePurgedOriginals` through `purgeEntryClosure`.
  */
 export async function runCleanup(engine: Engine, job: JobRow): Promise<void> {
   await commitFencedJob(engine.db, job, (tx) => cleanupInTransaction(tx, engine, job))

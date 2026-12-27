@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.mirabase/mirabase",
   "title": "Mirabase",
-  "description": "A file system, a knowledge base and long-term memory for AI agents, on Mirabase Cloud",
-  "version": "0.11.8",
+  "description": "An open-source context system giving AI agents shared Spaces with versioned files and memory.",
+  "version": "0.12.0",
   "websiteUrl": "https://mirabase.io",
   "icons": [
     {

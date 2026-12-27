@@ -12,6 +12,7 @@ export type Issue = {
   title: string;
   body: string | null;
   state: string;
+  created_at?: string;
   pull_request?: object;
 };
 export type Pull = Issue & { draft: boolean; head: { sha: string }; changed_files: number };

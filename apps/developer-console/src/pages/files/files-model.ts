@@ -336,29 +336,22 @@ export function flatRows(entries: readonly Entry[], root: string, sort: FileSort
   return rows.sort((a, b) => (sort === "name" ? collator.compare(key(a), key(b)) : byTime(a.modified, b.modified, sort === "newest") || collator.compare(key(a), key(b))))
 }
 
-// ---- The Summary cell ----
+// ---- The State cell ----
 
-export type Summary =
+export type Progress =
   /** In progress: the stage meter (`step` squares) and the state's name. */
   | { readonly kind: "stage"; readonly step: 1 | 2; readonly label: "proc.parsing" | "proc.searchable" }
   | { readonly kind: "failed"; readonly code: string | undefined }
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "parsed" }
   | { readonly kind: "none" }
 
-/**
- * What the Summary cell shows, in this order: the stage while the file is not ready, the failure, the Entry's one-line
- * summary, its parsed counts. Nothing for a row whose Entry is not loaded.
- */
-export function summaryOf(row: Pick<FileRow, "entry" | "known" | "kind">): Summary {
+/** What the State cell shows: the stage while the file is not ready, or the failure. A ready file says nothing. */
+export function progressOf(row: Pick<FileRow, "entry" | "known" | "kind">): Progress {
   if (row.kind === "dir" || !row.known) return { kind: "none" }
-  const { knowledge, summary } = row.entry
+  const { knowledge } = row.entry
   if (knowledge.state === "failed") return { kind: "failed", code: knowledge.error?.code }
   if (knowledge.state === "readable") return { kind: "stage", step: 1, label: "proc.parsing" }
   if (knowledge.state === "searchable") return { kind: "stage", step: 2, label: "proc.searchable" }
-  const line = summaryLine(summary)
-  if (line !== "") return { kind: "text", text: line }
-  return knowledge.parsed === undefined ? { kind: "none" } : { kind: "parsed" }
+  return { kind: "none" }
 }
 
 /** The first paragraph of an Entry's summary on one line: what follows a blank line or a heading is not the one-line summary. */
@@ -446,6 +439,8 @@ export type FilesData = {
   readonly moreOfFolder: (path: string, all?: boolean) => void
   /** Reads everything again, as far as it was read: the Entries and every folder that was read. */
   readonly reload: () => void
+  /** Reads again what a change of these paths can have changed; `undefined` is a change that can be anywhere. */
+  readonly follow: (paths: readonly (string | undefined)[]) => void
   /** Takes rows out at once (moved to the trash); the next read confirms it. */
   readonly drop: (ids: readonly string[], paths: readonly string[]) => void
 }
@@ -565,6 +560,15 @@ export function useFiles(api: FilesApi, spaceId: string | undefined): FilesData 
     for (const path of foldersNow.current.keys()) readFolder(path, true)
   }, [readFirst, readFolder])
 
+  // What someone else changed: the list, and of the folders read so far those the paths stand in or passed through.
+  const follow = useCallback((paths: readonly (string | undefined)[]) => {
+    void readFirst()
+    const unknown = paths.includes(undefined)
+    for (const folder of foldersNow.current.keys()) {
+      if (unknown || paths.some((path) => path?.startsWith(folder.endsWith("/") ? folder : `${folder}/`) === true)) readFolder(folder, true)
+    }
+  }, [readFirst, readFolder])
+
   useEffect(() => { void readFirst() }, [readFirst])
 
   // While a loaded file is in progress the list is read again, as many pages as are loaded (ten at most).
@@ -606,7 +610,7 @@ export function useFiles(api: FilesApi, spaceId: string | undefined): FilesData 
     moreError: list.moreError, folders,
     loadMore: useCallback(() => { void readMore(false) }, [readMore]),
     loadAll: useCallback(() => { void readMore(true) }, [readMore]),
-    readFolder, moreOfFolder, reload, drop,
+    readFolder, moreOfFolder, reload, follow, drop,
   }
 }
 

@@ -15,6 +15,7 @@ import { placesOf, type SentPack, type SentRow } from "./pack.ts"
 import { causeOf, codeOf, RequestFailure } from "./request.ts"
 import type { AnswerResult } from "./runs.ts"
 import { CONTEXT_STRINGS } from "./strings.ts"
+import { Also } from "../../x/Also.tsx"
 
 export type AnswerState =
   | { readonly state: "none" }
@@ -36,7 +37,6 @@ export type PromptPaneProps = {
   /** Absent when the person (or the key) may not ask for answers. */
   readonly onAnswer?: (() => void) | undefined
   readonly onStopAnswer: () => void
-  readonly budget: number
   /** Opens the details of the marked item. */
   readonly onOpen: (id: string) => void
   /** The details of an item, over the pane. */
@@ -90,12 +90,12 @@ function AnswerText({ text, citations, rows, spaceId, onMark }: { readonly text:
   )
 }
 
-function Answer({ rows, spaceId, answer, onAnswer, onStopAnswer, budget, onMark }: Pick<PromptPaneProps, "rows" | "spaceId" | "answer" | "onAnswer" | "onStopAnswer" | "budget" | "onMark">) {
+function Answer({ rows, spaceId, answer, onAnswer, onStopAnswer, onMark }: Pick<PromptPaneProps, "rows" | "spaceId" | "answer" | "onAnswer" | "onStopAnswer" | "onMark">) {
   const { t, language } = useI18n()
   const s = useStrings(CONTEXT_STRINGS)
   if (answer.state === "none") {
     if (onAnswer === undefined) return <p className="x-muted">{s("answer.denied")}</p>
-    return <><button type="button" className="x-button" onClick={onAnswer}>{s("answer.get")}</button><p className="x-muted">{s("answer.note", { n: num(budget, language) })}</p></>
+    return <button type="button" className="x-button" onClick={onAnswer}>{s("answer.get")}</button>
   }
   if (answer.state === "running") {
     return (
@@ -121,12 +121,12 @@ function Answer({ rows, spaceId, answer, onAnswer, onStopAnswer, budget, onMark 
   return (
     <>
       <AnswerText text={result.text} citations={result.citations} rows={rows} spaceId={spaceId} onMark={onMark} />
-      <p className="x-muted">{s("ms", { n: num(result.ms, language) })}{result.requestId !== undefined && <> · <span className="x-mono">{result.requestId}</span></>}</p>
+      <p className="x-muted">{s("ms", { n: num(result.ms, language) })}{result.requestId !== undefined && <Also className="x-mono">{result.requestId}</Also>}</p>
     </>
   )
 }
 
-export function PromptPane({ pack, rows, spaceId, marked, onMark, tab, onTab, answer, onAnswer, onStopAnswer, budget, onOpen, detail }: PromptPaneProps) {
+export function PromptPane({ pack, rows, spaceId, marked, onMark, tab, onTab, answer, onAnswer, onStopAnswer, onOpen, detail }: PromptPaneProps) {
   const { t, language } = useI18n()
   const s = useStrings(CONTEXT_STRINGS)
   const text = pack.rendered?.text
@@ -143,7 +143,7 @@ export function PromptPane({ pack, rows, spaceId, marked, onMark, tab, onTab, an
       <div className="x-ctx-pane-body" role="tabpanel" id={ids.panel} aria-labelledby={ids.tab}>
         {tab === "prompt"
           ? text === undefined ? <p className="x-ctx-answer x-muted">{s("prompt.none")}</p> : <Prompt text={text} rows={rows} marked={marked} />
-          : <div className="x-ctx-answer"><Answer rows={rows} spaceId={spaceId} answer={answer} onAnswer={onAnswer} onStopAnswer={onStopAnswer} budget={budget} onMark={onMark} /></div>}
+          : <div className="x-ctx-answer"><Answer rows={rows} spaceId={spaceId} answer={answer} onAnswer={onAnswer} onStopAnswer={onStopAnswer} onMark={onMark} /></div>}
       </div>
       {detail}
     </aside>

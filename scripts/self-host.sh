@@ -9,8 +9,9 @@
 #   ./scripts/self-host.sh restore DIR   # restore a backup without a confirmation prompt
 #   ./scripts/self-host.sh reindex       # rebuild the vector index from the main database (after a lost or restored index)
 #   ./scripts/self-host.sh init          # only write .self-host/: secrets, certificates, database roles (idempotent)
-#   ./scripts/self-host.sh upgrade-env   # add the optional layers Mirabase Cloud runs to an engine.env written before
-#                                        # they were defaults (`up` does this too); a line you set is never changed
+#   ./scripts/self-host.sh upgrade-env   # add the optional layers Mirabase Cloud runs, and the keys below, to an
+#                                        # engine.env written before they were defaults (`up` does this too); a line
+#                                        # you set is never changed
 #   ./scripts/self-host.sh rotate-certs  # a new certificate for the object store and the vector index
 #   ./scripts/self-host.sh env           # print the files and the variables they set (values hidden)
 #   eval "$(./scripts/self-host.sh client-env)"   # load MIRABASE_API_URL and the root key into this shell
@@ -35,8 +36,9 @@
 # `init` never overwrites an existing file: the secrets must stay the same for the life of the data. In particular
 # MIRABASE_OBJECT_STORE_KEY_SECRET derives object names, so a new one would orphan every stored file. Model settings
 # are at the end of `.self-host/engine.env`; `models` writes them, and docs/configuration.md explains each.
-# The additions to an existing engine.env, by `up` and `upgrade-env`: optional layers the file does not name, and a
-# key ring for showing API keys again (MIRABASE_API_KEY_SEAL_KEYS) when the file does not name it.
+# The additions to an existing engine.env, by `up` and `upgrade-env`: optional layers the file does not name, a key ring
+# for showing API keys again (MIRABASE_API_KEY_SEAL_KEYS) and the key webhooks need
+# (MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY), each when the file does not name it.
 # The one file rewritten on every run is `.self-host/embed.env`: a copy of engine.env's two embedding settings.
 #
 # Settings read from `.env` at the repository root (Compose reads that file on every command, and so does this script):
@@ -313,14 +315,35 @@ key_reveal_ring() {
   if [ -n "$ring" ]; then say "added to .self-host/engine.env: a key ring for showing API keys again (MIRABASE_API_KEY_SEAL_KEYS)"; fi
 }
 
+webhook_key() {
+  # Appends the key that encrypts the signing secrets of webhooks, without which webhooks are off, unless engine.env
+  # names MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY, set, empty or commented out: that line is the operator's. The key is
+  # never printed. A key in use must not be replaced: the secrets it encrypted cannot be read with another one.
+  local file="$DIR/engine.env" key
+  [ -f "$file" ] || return 0
+  grep -Eq "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY=" "$file" && return 0
+  key=$(openssl rand -base64 32) || die "openssl rand failed; no webhook key was written"
+  [ "${#key}" -eq 44 ] || die "openssl rand returned ${#key} characters instead of 44; no webhook key was written"
+  chmod 600 "$file"
+  {
+    [ -z "$(tail -c 1 "$file")" ] || echo
+    echo
+    echo "# Encrypts the signing secrets of webhooks (docs/configuration.md, \"Webhooks and events\"); added by"
+    echo "# scripts/self-host.sh. A secret, and not to be changed while webhooks exist. Leave it empty to turn webhooks off."
+    echo "MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY=$key"
+  } >>"$file"
+  say "added to .self-host/engine.env: a key for webhooks (MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY)"
+}
+
 upgrade_env() {
   [ -f "$DIR/engine.env" ] || die "no .self-host/engine.env yet; run './scripts/self-host.sh up' first"
   local before
   before=$(cksum <"$DIR/engine.env")
   cloud_layers
   key_reveal_ring
+  webhook_key
   if [ "$before" = "$(cksum <"$DIR/engine.env")" ]; then
-    say "nothing to add: .self-host/engine.env names every optional layer and the key ring already"
+    say "nothing to add: .self-host/engine.env names every optional layer, the key ring and the webhook key already"
   else
     say "apply it with: ./scripts/self-host.sh up"
   fi
@@ -610,6 +633,7 @@ up() {
   # An engine.env written before the optional layers were defaults gets the ones it does not name.
   cloud_layers
   key_reveal_ring
+  webhook_key
   local image
   image=$(engine_image)
   # An image built here records the commit it is built from, so that its banner and `doctor` tell it from a release
@@ -1317,6 +1341,70 @@ backup() {
   say "backup complete: ${dest#"$ROOT"/} (it holds your secrets$([ "$STACK" = starter ] || echo " and the root key"): keep it private)"
 }
 
+# sparse_copy <docker run options…> -- copy|unpack <from> /data: fills /data (emptied first) with the tools of the helper
+# image, and leaves holes in files where the original has them or, for the vector index, where an archive has only zeros
+# (scripts/lib/sparse-copy.sh says why).
+sparse_copy() {
+  local options=() script
+  script=$(cat "$ROOT/scripts/lib/sparse-copy.sh") && [ -n "$script" ] || return 1
+  while [ "$1" != -- ]; do options+=("$1"); shift; done
+  shift
+  docker run --rm "${options[@]}" "$HELPER_IMAGE" sh -c "$script" sh "$@"
+}
+
+# ---- room for a restore: it needs disk for the copies of the current data and for the unpacked backup. The figures are
+# a little low (they leave out file system overhead), so a restore that is stopped here could not have worked.
+
+# used_kb <volume>: the disk a volume takes, holes left out; nothing when it cannot be read.
+used_kb() { docker run --rm -v "$1":/data:ro "$HELPER_IMAGE" du -sk /data 2>/dev/null | awk 'NR == 1 { print $1 }' || true; }
+
+# unpacked_kb <archive> <volume>: the disk the archive needs; fails when it cannot be read to the end. The vector
+# index's files are mostly zeros, which are not written, so there only the other bytes count.
+unpacked_kb() {
+  local bytes
+  # The size is the third column after GNU's and BusyBox's `user/group`, the fifth in macOS's `links user group`.
+  bytes=$(tar -tvzf "$1" | awk '{ sum += ($2 ~ /\//) ? $3 : $5 } END { printf "%.0f", sum }') || return 1
+  if [ "$2" = qdrant ]; then bytes=$(gzip -dc "$1" | LC_ALL=C tr -d '\000' | wc -c | tr -d ' ') || return 1; fi
+  echo $((bytes / 1024))
+}
+
+# free_disk_kb [volume]: free space where Docker keeps volumes. Docker Desktop, OrbStack and Colima keep them in a
+# virtual disk that reports more room than this machine has, so there the smaller of the two counts.
+free_disk_kb() {
+  local mount=() inside root_dir host
+  [ -z "${1:-}" ] || mount=(-v "$1:/data:ro")
+  inside=$(docker run --rm ${mount[@]+"${mount[@]}"} "$HELPER_IMAGE" df -Pk "$([ -n "${1:-}" ] && echo /data || echo /)" 2>/dev/null | awk 'NR == 2 { print $4 }') || true
+  root_dir=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null </dev/null || true)
+  if [ -n "$root_dir" ] && [ ! -d "$root_dir" ]; then
+    host=$(df -Pk "$HOME" 2>/dev/null | awk 'NR == 2 { print $4 }') || true
+    if is_number "$host" && is_number "$inside" && [ "$host" -lt "$inside" ]; then inside=$host; fi
+  fi
+  echo "$inside"
+}
+is_number() { case "$1" in '' | *[!0-9]*) return 1 ;; esac; }
+size_text() { awk -v kb="$1" 'BEGIN { if (kb < 1048576) printf "%d MiB", (kb + 1023) / 1024; else printf "%.1f GiB", kb / 1048576 }'; }
+
+# room_or_stop <free> <kept> <old:new>…: stops when <free> is less than the restore takes at its fullest moment. <kept>
+# is what the copies of the current data take; then each volume is emptied (old) and filled (new), one after the other.
+# All in KiB. A figure that could not be read stops nothing.
+room_or_stop() {
+  local free=$1 kept=$2 pair now=0 most=0 what
+  shift 2
+  is_number "$free" && is_number "$kept" || return 0
+  for pair in "$@"; do
+    is_number "${pair%:*}" && is_number "${pair#*:}" || return 0
+    now=$((now + ${pair#*:} - ${pair%:*}))
+    [ "$now" -le "$most" ] || most=$now
+  done
+  [ "$free" -lt $((kept + most)) ] || return 0
+  what="It needs at least $(size_text $((kept + most))) of free disk"
+  [ "$kept" = 0 ] || what="$what ($(size_text "$kept") of it to keep a copy of the current data)"
+  [ "${MIRABASE_RESTORE_WITHOUT_ROOM:-}" != yes ] || { say "not enough room, going on as MIRABASE_RESTORE_WITHOUT_ROOM=yes asks. $what; $(size_text "$free") is free"; return 0; }
+  die "not enough room for this restore, so nothing was changed. $what; $(size_text "$free") is free. Free some disk \
+('docker system df' shows what Docker holds) and run this again. If the figure for the free disk is wrong, \
+MIRABASE_RESTORE_WITHOUT_ROOM=yes goes on"
+}
+
 # What a restore replaces is first copied, whole, into volumes named <volume>-before-restore. The empty volume
 # <project>_before-restore-complete is created after the last copy: only with it are the copies known to be whole, and
 # only then is anything in the live volumes deleted.
@@ -1331,7 +1419,7 @@ drop_restore_copies() {
 
 restore() {
   preflight
-  local src=${1:-} name v existing=no leftover=no
+  local src=${1:-} name v existing=no leftover=no old new kept=0 changes=() on_disk=""
   [ -n "$src" ] || die "usage: scripts/self-host.sh restore <backup directory> | --discard-previous | --undo"
   name=$(project)
   if [ "$src" = --discard-previous ]; then
@@ -1341,9 +1429,11 @@ restore() {
   if [ "$src" = --undo ]; then
     docker volume inspect "$(restore_marker)" >/dev/null 2>&1 || die "no complete copy from a restore to go back to \
 (a restore that stopped while it was still copying changed nothing: the data is as it was)"
+    for v in $(volumes); do changes+=("$(used_kb "${name}_$v"):$(used_kb "${name}_$v-before-restore")"); done
+    room_or_stop "$(free_disk_kb "${name}_pgdata")" 0 "${changes[@]}"
     compose down
     for v in $(volumes); do
-      docker run --rm -v "${name}_$v":/data -v "${name}_$v-before-restore":/from:ro "$HELPER_IMAGE" sh -c "find /data -mindepth 1 -delete && cp -a /from/. /data/" \
+      sparse_copy -v "${name}_$v":/data -v "${name}_$v-before-restore":/from:ro -- copy /from /data \
         || die "putting $v back failed (above); the copies are untouched: free some disk and run 'restore --undo' again"
     done
     compose up -d --wait
@@ -1352,8 +1442,11 @@ restore() {
   [ -f "$src/COMPLETE" ] || die "$src is not a complete backup (no COMPLETE file)"
   src=$(cd "$src" && pwd)
   for v in $(volumes); do
-    tar -tzf "$src/$v.tgz" >/dev/null || die "$src/$v.tgz cannot be read to the end"
-    if docker volume inspect "${name}_$v" >/dev/null 2>&1; then existing=yes; fi
+    new=$(unpacked_kb "$src/$v.tgz" "$v") || die "$src/$v.tgz cannot be read to the end"
+    old=0
+    if docker volume inspect "${name}_$v" >/dev/null 2>&1; then existing=yes on_disk="${name}_$v"; old=$(used_kb "$on_disk"); fi
+    if is_number "$old" && is_number "$kept"; then kept=$((kept + old)); else kept=""; fi
+    changes+=("$old:$new")
     if docker volume inspect "${name}_$v-before-restore" >/dev/null 2>&1; then leftover=yes; fi
   done
   if docker volume inspect "$(restore_marker)" >/dev/null 2>&1; then
@@ -1364,6 +1457,7 @@ from before it, 'restore --undo' puts that data back first"
     say "removing incomplete copies left by a restore that stopped before it changed anything"
     drop_restore_copies
   fi
+  room_or_stop "$(free_disk_kb "$on_disk")" "$kept" "${changes[@]}"
   if [ "$STACK" = self-host ]; then
     if [ ! -e "$DIR" ]; then
       cp -a "$src/self-host" "$DIR"
@@ -1382,7 +1476,7 @@ from before it, 'restore --undo' puts that data back first"
     # Every copy before the first deletion: a restore that fails halfway can then be undone as a whole.
     for v in $(volumes); do
       docker volume create "${name}_$v-before-restore" >/dev/null
-      if ! docker run --rm -v "${name}_$v":/from:ro -v "${name}_$v-before-restore":/to "$HELPER_IMAGE" cp -a /from/. /to/; then
+      if ! sparse_copy -v "${name}_$v":/from:ro -v "${name}_$v-before-restore":/data -- copy /from /data; then
         drop_restore_copies
         die "copying $v aside failed (above; is the disk full?). Nothing was changed: the data is as it was. Start it again with: $([ "$STACK" = starter ] && echo "docker compose -f compose.quickstart.yml up -d --wait" || echo "./scripts/self-host.sh up")"
       fi
@@ -1392,7 +1486,8 @@ from before it, 'restore --undo' puts that data back first"
     compose create >/dev/null   # creates the empty volumes without starting anything
   fi
   for v in $(volumes); do
-    docker run --rm -v "${name}_$v":/data -v "$src":/backup:ro "$HELPER_IMAGE" sh -c "find /data -mindepth 1 -delete && tar xzf /backup/$v.tgz -C /data" \
+    { if [ "$v" = qdrant ]; then sparse_copy -v "${name}_$v":/data -v "$src":/backup:ro -- unpack "/backup/$v.tgz" /data
+      else docker run --rm -v "${name}_$v":/data -v "$src":/backup:ro "$HELPER_IMAGE" sh -c "find /data -mindepth 1 -delete && tar xzf /backup/$v.tgz -C /data"; fi; } \
       || die "restoring $v failed (above), so the volumes now hold a mix of old and new data. $([ "$existing" = yes ] \
         && echo "The data from before is whole in the kept copies: 'restore --undo' puts it back; do not run 'restore --discard-previous' before that" \
         || echo "There was no data here before: free some disk and run the restore again")"

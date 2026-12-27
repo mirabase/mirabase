@@ -66,7 +66,8 @@ async function markVersionProcessing(engine: Engine, job: JobRow): Promise<void>
   await engine.db.transaction(async (tx) => {
     await assertActiveLease(tx, job)
     await tx.query(
-      `UPDATE versions SET status = 'processing', error = NULL${errorColumnsSql("NULL", "versions")}, updated_at = now() WHERE id = $1`,
+      // `error` stays: it is the reason of an earlier try, and only a finished version has none (`stage-publish.ts`).
+      "UPDATE versions SET status = 'processing', updated_at = now() WHERE id = $1",
       [job.version_id],
     )
   })

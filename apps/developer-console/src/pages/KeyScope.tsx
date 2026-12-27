@@ -86,8 +86,6 @@ export function ScopeFields({ rows, onChange, showAll = false }: {
 
   return (
     <div className="scope">
-      <p className="muted small">{t("keys.scopeHint")}</p>
-      <p className="muted small">{t("keys.scopeExample")}</p>
       <div className="scope-head" aria-hidden="true">
         <span>{t("keys.scopeKey")}</span>
         <span>{t("keys.scopeValues")}</span>

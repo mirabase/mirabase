@@ -12,10 +12,10 @@ import { log } from "../observability/logger.js"
 import { eraseSpacePaths } from "../paths/store.js"
 import { deleteSpaceSnapshots } from "../snapshots/store.js"
 import { recordGovernanceEvent } from "../access/access-events.js"
-import type { AuthContext } from "../access/auth/index.js"
+import { managementKeyOf, type AuthContext } from "../access/auth/index.js"
 import { withSpaceWriteSlot, type DeveloperLimiter } from "./developer-limits.js"
 import { beginOptionalIdempotentCommand, completeOptionalIdempotentCommand } from "../requests/idempotency.js"
-import { lockOwnedSpace } from "./space-statements.js"
+import { lockAdministeredSpace, lockOwnedSpace } from "./space-statements.js"
 import { spaceWriteTransaction } from "./space-write-transaction.js"
 import { scopeEngine } from "../access/tenant-scope.js"
 import { dropSpaceStorageUsage } from "./usage-counters.js"
@@ -63,7 +63,12 @@ export async function deleteSpaceCommand(
   engine: Engine,
   auth: AuthContext,
   context: { readonly limiter: DeveloperLimiter; readonly limits: DeveloperApiLimits },
-  command: { readonly spaceId: string; readonly idempotencyKey: string | undefined },
+  command: {
+    readonly spaceId: string
+    readonly idempotencyKey: string | undefined
+    /** The Space's exact name. Required for a management key, which may delete a Space it does not own. */
+    readonly confirmName?: string | undefined
+  },
 ): Promise<SpaceDeletion> {
   const { spaceId } = command
   const scoped = scopeEngine(engine, auth)
@@ -75,10 +80,15 @@ export async function deleteSpaceCommand(
       auth, key: command.idempotencyKey, operation: "v2:space:delete", input: { space_id: spaceId }, responseSchema: SpaceDeletionSchema,
     })
     if (decision?.kind === "replay") return decision.body
-    await lockOwnedSpace(tx, auth, spaceId)
-    const space = (await tx.query<{ readonly is_default: boolean }>(
-      "SELECT is_default FROM collections WHERE tenant = $1 AND id = $2", [auth.tenant_id, spaceId],
+    const management = managementKeyOf(auth) !== undefined
+    if (management) await lockAdministeredSpace(tx, auth, spaceId)
+    else await lockOwnedSpace(tx, auth, spaceId)
+    const space = (await tx.query<{ readonly is_default: boolean; readonly name: string }>(
+      "SELECT is_default, name FROM collections WHERE tenant = $1 AND id = $2", [auth.tenant_id, spaceId],
     )).rows[0]
+    if (command.confirmName === undefined ? management : command.confirmName !== space?.name) {
+      throw new EngineError("validation_error", 422, "confirm_name must be the exact name of the Space: deleting it purges its content and cannot be undone", "confirm_name")
+    }
     if (space?.is_default === true) {
       throw new EngineError("default_space_protected", 409, "The default Space cannot be deleted", "space_id")
     }

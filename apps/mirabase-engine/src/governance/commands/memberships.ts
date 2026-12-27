@@ -7,14 +7,16 @@ import { auditGovernance, type GovernanceTx, type LockedPrincipals } from "./tx.
  */
 
 /** One membership; returns whether a row was removed. */
-export async function removeMembership(g: GovernanceTx, spaceId: string, principalId: string): Promise<boolean> {
+export async function removeMembership(
+  g: GovernanceTx, spaceId: string, principalId: string, detail?: Readonly<Record<string, unknown>>,
+): Promise<boolean> {
   const row = (await g.tx.query<{ readonly principal_id: string }>(
     `DELETE FROM space_acl WHERE tenant = $1 AND space_id = $2 AND principal_id = $3 AND role <> 'owner'
      RETURNING principal_id`,
     [g.tenant, spaceId, principalId],
   )).rows[0]
   if (row === undefined) return false
-  await auditGovernance(g, "acl.remove", "principal", principalId, spaceId)
+  await auditGovernance(g, "acl.remove", "principal", principalId, spaceId, detail)
   return true
 }
 

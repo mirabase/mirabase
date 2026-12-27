@@ -28,6 +28,7 @@ import type { Language } from "./i18n.ts"
 import type { MetadataScope } from "./metadata-scope.ts"
 import { AGENT_CLIENT, type AccessApi, type AccessKey, type LastRequest, type MemberRole, type Principal, type SpaceMember, type WriteMode } from "./access-api.ts"
 import { isLive } from "./key-owners.ts"
+import { plainKeyName } from "./principal-name.ts"
 
 /**
  * The prefix of a static API key's token. Keys of MCP sign-in connections carry the prefix `mcp_oauth` instead; the
@@ -41,14 +42,16 @@ export const STATIC_KEY_PREFIX = "mb_live_"
  * ("Agent" is not translated), so the mark does not depend on the language the key was issued in. A server-side Agent
  * principal for these keys replaces it.
  */
-export const AGENT_KEY_NAME_PREFIX = "Agent · "
+export const AGENT_KEY_NAME_PREFIX = "Agent: "
+/** The mark of the keys issued before 2026-12-24. They stay in use under their names. */
+const OLD_MARK = /^Agent \u00b7 /u
 
 /**
  * The name of a key issued for an agent on `day` (`YYYY-MM-DD`), with the client it runs in when that is known
- * (`Agent · cursor · 2026-12-18`).
+ * (`Agent: cursor 2026-12-18`).
  */
 export function agentKeyName(day: string, client?: string): string {
-  return `${AGENT_KEY_NAME_PREFIX}${client === undefined ? "" : `${client} · `}${day}`
+  return `${AGENT_KEY_NAME_PREFIX}${client === undefined ? "" : `${client} `}${day}`
 }
 
 /** A name for a key issued for an agent: the name as given when it already carries the mark, else with it in front. */
@@ -57,31 +60,32 @@ export function markedAgentKeyName(name: string): string {
 }
 
 /**
- * The parts of a key name `agentKeyName` made ("Agent · cursor · 2026-12-18", or "… (2)" when the name was taken):
- * the client's id, the day and the number. `undefined` for any other name, which is shown as it was given.
+ * The parts of a key name `agentKeyName` made ("Agent: cursor 2026-12-18", or "… (2)" when the name was taken), or made
+ * before 2026-12-24 ("Agent \u00b7 cursor \u00b7 2026-12-18"; such keys stay in use): the client's id, the day and the
+ * number. `undefined` for any other name, which is shown as it was given.
  */
 export function agentKeyParts(name: string): { readonly client: string; readonly day: string; readonly number?: number } | undefined {
-  const found = /^Agent · ([a-z][a-z0-9-]*) · (\d{4}-\d{2}-\d{2})(?: \((\d+)\))?$/u.exec(name)
+  const found = /^Agent(?:: | \u00b7 )([a-z][a-z0-9-]*)(?: | \u00b7 )(\d{4}-\d{2}-\d{2})(?: \((\d+)\))?$/u.exec(name)
   if (found === null) return undefined
   return { client: found[1] ?? "", day: found[2] ?? "", ...(found[3] === undefined ? {} : { number: Number(found[3]) }) }
 }
 
 /**
- * The name an API key agent is shown under. A key "Connect an agent" issued ("Agent · cursor · 2026-12-18") is shown by
+ * The name an API key agent is shown under. A key "Connect an agent" issued ("Agent: cursor 2026-12-18") is shown by
  * its client's name ("Cursor"), as an MCP connection is; the day it was issued is its connected date, which tells two
  * agents of one client apart. Any other key keeps the name it was given.
  */
 export function keyAgentName(name: string, language: Language): string {
   const parts = agentKeyParts(name)
   const client = parseConnectClient(parts?.client)
-  if (parts === undefined || client === undefined) return name
+  if (parts === undefined || client === undefined) return plainKeyName(name)
   const label = localText(connectClient(client).name, language)
   return parts.number === undefined ? label : `${label} (${String(parts.number)})`
 }
 
 /** Whether a key was issued for an agent by "Copy prompt with key". */
 export function isAgentKeyName(name: string): boolean {
-  return name.startsWith(AGENT_KEY_NAME_PREFIX)
+  return name.startsWith(AGENT_KEY_NAME_PREFIX) || OLD_MARK.test(name)
 }
 /** The role tag of a principal that reaches every Space of the account without a membership. */
 export const TENANT_ADMIN_ROLE = "tenant_admin"
@@ -455,39 +459,44 @@ export type AgentsSource = Pick<AccessApi, "principals" | "keys" | "members" | "
  * here, so where principals cannot be read that is every key not issued for an agent.
  */
 export async function readAgents(
-  source: AgentsSource, spaces: readonly Space[],
+  source: AgentsSource, given: readonly Space[] | Promise<readonly Space[]>,
   options: { readonly issuedBy?: string; readonly people?: ReadonlySet<string>; readonly isRefused: (error: unknown) => boolean },
 ): Promise<AgentsRead> {
   const problems: AgentsProblem[] = []
   const report = (error: unknown) => { if (typeof console !== "undefined") console.error("[mirabase console] connected agents:", error) }
-  const { items: keys, truncated: keysCut } = await source.keys()
+  // Asked for together: only the members need the answer of another read, the Spaces.
+  const principalsRead = source.principals().then((page) => ({ page }), (error: unknown) => ({ error }))
+  const keysRead = source.keys().then((page) => ({ page }), (error: unknown) => ({ error }))
+  const spaces = await given
+  const scanned = spaces.slice(0, SPACE_SCAN_LIMIT)
+  const membersRead = scanned.map((space) => source.members(space.id).then((page) => ({ page }), (error: unknown) => ({ error })))
+  const keyed = await keysRead
+  if ("error" in keyed) throw keyed.error
+  const { items: keys, truncated: keysCut } = keyed.page
   let principals: readonly Principal[] | undefined
   let principalsCut = false
-  try {
-    const page = await source.principals()
-    principals = page.items
-    principalsCut = page.truncated
-  } catch (error) {
+  const found = await principalsRead
+  if ("page" in found) {
+    principals = found.page.items
+    principalsCut = found.page.truncated
+  } else if (!options.isRefused(found.error)) {
     // A refusal is the expected answer for a console session; anything else is worth saying.
-    if (!options.isRefused(error)) {
-      report(error)
-      problems.push({ part: "principals" })
-    }
+    report(found.error)
+    problems.push({ part: "principals" })
   }
-  const scanned = spaces.slice(0, SPACE_SCAN_LIMIT)
   const members = new Map<string, readonly SpaceMember[]>()
   const failed: string[] = []
-  await Promise.all(scanned.map(async (space) => {
-    try {
-      const page = await source.members(space.id)
-      // A list that was cut off does not show who is not a member, so it counts as not read.
-      if (page.truncated) throw new Error(`the members of Space ${space.id} were not read to the end`)
-      members.set(space.id, page.items)
-    } catch (error) {
-      report(error)
-      failed.push(space.name)
+  for (const [index, read] of (await Promise.all(membersRead)).entries()) {
+    const space = scanned[index]
+    if (space === undefined) continue
+    if ("page" in read && !read.page.truncated) {
+      members.set(space.id, read.page.items)
+      continue
     }
-  }))
+    // A list that was cut off does not show who is not a member, so it counts as not read.
+    report("error" in read ? read.error : new Error(`the members of Space ${space.id} were not read to the end`))
+    failed.push(space.name)
+  }
   if (failed.length > 0) problems.push({ part: "members", spaces: scanned.filter((space) => failed.includes(space.name)).map((space) => space.name) })
 
   // Keys that still work go first: past the limit it is revoked keys that lose their client.

@@ -18,6 +18,7 @@ import { planLanggraph } from "./sources/langgraph.js";
 import { planLetta, planLettaFolder } from "./sources/letta.js";
 import { planMem0 } from "./sources/mem0.js";
 import { planMemos, planMemosFolder } from "./sources/memos.js";
+import { planOpenwebui } from "./sources/openwebui.js";
 import { planSupermemory } from "./sources/supermemory.js";
 import { planGraphiti, planZep, planZepFiles, zepOwnerMap } from "./sources/zep.js";
 
@@ -58,11 +59,14 @@ export { type Bundle, expandInputs, fileBundle, type Input, looksLikeZip, openAr
 export { classify, type Detection, detectAll, detectSource } from "./detect.js";
 export { type LoadOptions, planInputs } from "./load.js";
 export { isMemoryFolder, planClaudeCodeInputs };
+/** What the agents of a computer remember: `scan`, `review`, `settle`, `runImport`, `undoLast`. */
+export * as agents from "./agents/index.js";
 export { looksLikeCredential } from "./secrets.js";
 export { plural, SOURCE_LABELS, skipLabel } from "./labels.js";
 export { HINDSIGHT_SCHEMA_VERSION, type HindsightArchive, type HindsightOptions, readHindsightArchive } from "./sources/hindsight.js";
 export { type PullMem0Options, type PullMem0Result, pullMem0 } from "./pull/mem0.js";
-export { fetchJson, PullError } from "./pull/http.js";
+export { type PullOpenwebuiOptions, type PullOpenwebuiResult, pullOpenwebui } from "./pull/openwebui.js";
+export { fetchBytes, fetchJson, PullError } from "./pull/http.js";
 export { ZIP_LIMITS, type ZipLimits } from "./zip.js";
 export {
   planChatgpt,
@@ -83,13 +87,14 @@ export {
   planMem0,
   planMemos,
   planMemosFolder,
+  planOpenwebui,
   planSupermemory,
   planZep,
   planZepFiles,
   zepOwnerMap,
 };
 
-export const SOURCES: readonly Source[] = ["mem0", "zep", "graphiti", "letta", "hindsight", "chatgpt", "claude", "claude-code", "langgraph", "memos", "supermemory", "cognee", "markdown", "generic"];
+export const SOURCES: readonly Source[] = ["mem0", "zep", "graphiti", "letta", "hindsight", "chatgpt", "claude", "claude-code", "openwebui", "langgraph", "memos", "supermemory", "cognee", "markdown", "generic"];
 
 /**
  * Reads one parsed export file. `name` (the file's name) stands in for a thread or agent id the file does not carry.
@@ -117,6 +122,8 @@ export function planExport(
       return planClaude(root);
     case "claude-code":
       throw new Error("claude-code reads folders, not a parsed file: use planInputs, or planClaudeCodeInputs.");
+    case "openwebui":
+      return planOpenwebui(root);
     case "langgraph":
       return planLanggraph(root, options);
     case "memos":
@@ -127,6 +134,8 @@ export function planExport(
       return planCognee(root, options);
     case "markdown":
       throw new Error('Markdown imports read folders, archives or Markdown files; use planInputs("markdown", ...) or planMarkdownFolder().');
+    case "agents":
+      throw new Error("agents reads the memories on this computer, not a parsed file: use scan and review.");
     case "generic":
       return planGeneric(root, options);
     default:

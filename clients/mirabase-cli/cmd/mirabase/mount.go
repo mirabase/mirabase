@@ -63,7 +63,7 @@ const mountUsage = "Usage: mirabase mount <dir> --space s [--branch b] [--read-o
 func cmdMount(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("mount", flag.ExitOnError)
 	space := fs.String("space", envDefault("MIRABASE_SPACE"), "Space id, ext:<id> or default (env MIRABASE_SPACE)")
-	branch := fs.String("branch", "", "branch id to mount; without it a new branch is created and remembered for <dir>")
+	branch := fs.String("branch", "", "branch to mount, by id or name; without it the one <dir> was last used with, or a new one")
 	ro := fs.Bool("read-only", false, "mount read-only")
 	setUsage(fs, mountUsage)
 	pos := parseFlags(fs, args)

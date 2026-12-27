@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "node \"$(git rev-parse --show-toplevel)/scripts/subagent-handoff.mjs\" Codex", "timeout": 10 }] }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "node \"$(git rev-parse --show-toplevel)/scripts/subagent-handoff.mjs\" Codex", "timeout": 15, "additionalContextLimit": 5000, "statusMessage": "Reading earlier reports" }] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{ "type": "command", "command": "node \"$(git rev-parse --show-toplevel)/scripts/subagent-handoff.mjs\" Codex", "timeout": 15, "statusMessage": "Saving the report" }] }
+    ]
+  }
+}

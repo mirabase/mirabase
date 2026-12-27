@@ -11,6 +11,7 @@ import { scopeText } from "../../metadata-scope.ts"
 import { endpointKey } from "../../observe/logs-model.ts"
 import { observeLookup } from "../../observe/strings.ts"
 import type { RequestLog } from "../../observe/types.ts"
+import { calendarDaysUntil } from "../../time.ts"
 import type { AgentFilters } from "./address.ts"
 import type { AccessPhrase, AccessSpace, AgentSource } from "./contract.ts"
 import { rowName } from "./sources.ts"
@@ -41,14 +42,13 @@ export function withRights(rows: readonly AgentSource[], session: Pick<Session, 
   })
 }
 
-const DAY = 86_400_000
 /** A key that runs out within this many days is shown in red and counted by "Expiring". */
 export const EXPIRING_DAYS = 7
 
-/** Whole days left, at least 1 while it works; `undefined` for a row without an end or one that no longer works. */
+/** Calendar days left, as Home counts them: 0 is today. `undefined` for a row without an end or one that no longer works. */
 export function daysLeft(row: Pick<AgentSource, "status" | "expiresAt">, now: number = Date.now()): number | undefined {
   if (row.status !== "active" || row.expiresAt === undefined) return undefined
-  return Math.max(1, Math.ceil((Date.parse(row.expiresAt) - now) / DAY))
+  return calendarDaysUntil(row.expiresAt, new Date(now))
 }
 
 export function expiresSoon(row: Pick<AgentSource, "status" | "expiresAt">, now: number = Date.now()): boolean {
@@ -118,10 +118,11 @@ export function isWrite(log: Pick<RequestLog, "method" | "route">): boolean {
   return !READING_POSTS.has(path) && !path.startsWith("/mcp") && !/\/(aggregate|graph|feedback|reveal)$/u.test(path)
 }
 
-/** What a request did, by the name the console has for its route; else the route itself. */
+/** What a request did, by the name the console has for its route; else the route as the log has it, without the version. */
 export function operationText(log: Pick<RequestLog, "route">, language: Language): string {
   const key = endpointKey(log.route)
-  return key === undefined ? log.route : observeLookup(language, key, log.route)
+  const route = log.route.replace(" /v2/", " /")
+  return key === undefined ? route : observeLookup(language, key, route)
 }
 
 export type LogStream = { readonly key: string; readonly rows: readonly RequestLog[]; readonly next?: string | undefined }

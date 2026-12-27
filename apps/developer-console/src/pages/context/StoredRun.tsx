@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { ApiError, managesTeam, type Api } from "../../api.ts"
-import { useI18n, useStrings } from "../../i18n.ts"
+import { joinParts, useI18n, useStrings } from "../../i18n.ts"
 import { kindOfSource } from "../../layers/context-layers.ts"
 import type { RequestLog, RetrievalTrace } from "../../observe/types.ts"
 import { useObserveText } from "../../observe/strings.ts"
@@ -145,7 +145,7 @@ function Run({ api, trace, log, spaceId }: { readonly api: Api; readonly trace: 
   return (
     <>
       <div className="x-ctx-result">
-        <p>{line.join(" · ")}</p><span className="x-spacer" />
+        <p>{joinParts(line, language)}</p><span className="x-spacer" />
         {log !== undefined && <><RequestId id={log.request_id} /><a className="x-link" href={requestHref(log.id)} onClick={onLinkClick}>{s("stored.openRequest")}</a></>}
       </div>
       <Composition parts={parts} budget={budget ?? 0} />

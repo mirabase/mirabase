@@ -52,7 +52,7 @@ const TREE: readonly Row[] = [
   file("changelog.md", "Changes by version since 2.0.", "4 d ago"),
   file("competitor-notes.md", "Notes on four competing products.", "3 w ago"),
   file("launch-plan.md", "Version 3.0 launch: dates, owners, security review.", "Yesterday"),
-  file("onboarding-flow.pdf", "12 pages · 18 passages", "1 mo ago"),
+  file("onboarding-flow.pdf", "12 pages, 18 passages", "1 mo ago"),
   file("positioning.md", "Who the product is for and how we describe it.", "2 w ago"),
   file("pricing.md", "Plans and prices from 2027-01-01, discounts, refunds.", "2 h ago"),
   file("release-checklist.md", "Steps before each release and who signs off.", "Yesterday"),
@@ -61,7 +61,7 @@ const TREE: readonly Row[] = [
   { id: "support/", name: "support/", level: 0, folder: true, open: true, count: 6, modified: "" },
   file("escalation-runbook.md", "", "4 min ago", "parsing"),
   file("faq.md", "Answers to the 40 most asked support questions.", "5 d ago"),
-  file("macros.csv", "2 sheets · 24 rows", "1 w ago"),
+  file("macros.csv", "2 sheets, 24 rows", "1 w ago"),
   file("refund-policy.md", "When and how purchases are refunded.", "2 w ago"),
   file("sla.md", "Response times by plan and severity.", "1 mo ago"),
   file("tone-guide.md", "How support writes: sentence case, no exclamation marks.", "1 mo ago"),
@@ -85,7 +85,7 @@ const DEMO_VERBS: readonly Verb<Row>[] = [
   { id: "trash", label: "verb.trash", key: "Delete", danger: true, foot: true, allowed: () => true, run: async () => undefined },
   {
     id: "purge", label: "verb.purge", danger: true, allowed: () => true, run: async () => undefined,
-    confirm: (items) => ({ title: `Deletes ${String(items.length)} files and everything learned from them. This cannot be undone.`, confirm: "Delete permanently" }),
+    confirm: (items) => ({ title: `Deletes ${String(items.length)} files, their copies on branches, and everything learned from them. This cannot be undone.`, confirm: "Delete permanently" }),
   },
 ]
 registerVerbs<Row>("file", () => Promise.resolve(DEMO_VERBS))
@@ -142,7 +142,7 @@ function FilesDemo({ rows, tree, long }: { readonly rows: readonly Row[]; readon
   }
   return (
     <div className="x-page">
-      <PageBar title="Files" count={long === true ? `${loaded.toLocaleString("en")} of 3,000 loaded` : "34 files · 2.9 MB"}>
+      <PageBar title="Files" count={long === true ? `${loaded.toLocaleString("en")} of 3,000 loaded` : "34 files, 2.9 MB"}>
         <button type="button" className="x-button">New file</button>
         <button type="button" className="x-button" data-primary="true"><i className="x-icon" data-icon="upload" data-size="12" aria-hidden="true" />Upload files</button>
       </PageBar>
@@ -180,14 +180,14 @@ function FilesDemo({ rows, tree, long }: { readonly rows: readonly Row[]; readon
         {open !== undefined && (
           <Inspector
             icon="file" title={open.name} crumb="/product/" tabs={TABS} tab={ref?.tab} verbs={openVerbs} onStep={stepTo}
-            meta={<><StageMeter step={3} label="Ready" /><span>4.1 kB</span><span>v3 · changed 2 h ago</span></>}
+            meta={<><StageMeter step={3} label="Ready" /><span>4.1 kB</span><span>v3, changed 2 h ago</span></>}
           >
             <p>{open.summary}</p>
             <div className="x-sec x-lab">Details</div>
             <dl className="x-kv"><dt>Path</dt><dd className="x-mono">/product/{open.name}</dd><dt>Type</dt><dd>Markdown</dd><dt>Source</dt><dd><SourceStamp path={`product/${open.name}`} fileId={open.id} /></dd></dl>
             <div className="x-sec x-lab">Used by</div>
-            <div className="x-line"><span className="x-line-main">support-widget <span className="x-muted">· Dana</span></span><span className="x-line-side x-num">22</span></div>
-            <div className="x-line"><span className="x-line-main">Claude Code <span className="x-muted">· Dana</span></span><span className="x-line-side x-num">12</span></div>
+            <div className="x-line"><span className="x-line-main">support-widget <span className="x-muted">Dana</span></span><span className="x-line-side x-num">22</span></div>
+            <div className="x-line"><span className="x-line-main">Claude Code <span className="x-muted">Dana</span></span><span className="x-line-side x-num">12</span></div>
             <blockquote className="x-quote">Pro plan costs 29 USD per seat per month.</blockquote>
           </Inspector>
         )}
@@ -224,11 +224,11 @@ function States() {
         <Cell title="Failed, with Retry">{small({ kind: "error", title: "The files could not be read.", message: "The server did not answer. Try again in a moment.", retry })}</Cell>
         <Cell title="No permission">{small({ kind: "denied", title: "You cannot see files in this Space.", body: "Ask the Space owner." })}</Cell>
         <Cell title="Partly loaded">{small(undefined, { more: { loaded: 300, total: exactly(4000), load: retry, loadAll: retry } })}</Cell>
-        <Cell title="Partly loaded, total unknown, busy">{small(undefined, { more: { loaded: 100, load: retry, busy: true }, hints: false })}</Cell>
-        <Cell title="Two lines, settled row, own hints">
-          {small(undefined, { lines: "two", columns: [COLUMNS[1] as Column<Row>], markOf: (row) => (row.id === "changelog.md" ? "settled" : undefined), afterName: (row) => <SourceStamp path={`product/${row.name}`} fileId={row.id} />, hints: [{ keys: ["J", "K"], label: "move" }, { keys: ["Y"], label: "confirm" }, { keys: ["N"], label: "reject" }] })}
+        <Cell title="Partly loaded, total unknown, busy">{small(undefined, { more: { loaded: 100, load: retry, busy: true } })}</Cell>
+        <Cell title="Two lines, settled row">
+          {small(undefined, { lines: "two", columns: [COLUMNS[1] as Column<Row>], markOf: (row) => (row.id === "changelog.md" ? "settled" : undefined), afterName: (row) => <SourceStamp path={`product/${row.name}`} fileId={row.id} /> })}
         </Cell>
-        <Cell title="Read-only: no checkboxes, no menu">{small(undefined, { foot: <span>Read-only · ask the Space owner for access</span> })}</Cell>
+        <Cell title="Read-only: no checkboxes, no menu">{small(undefined, { foot: <span>Read-only: ask the Space owner for access</span> })}</Cell>
       </div>
     </section>
   )
@@ -263,7 +263,7 @@ function Parts() {
         </Cell>
         <Cell title="Confirm" fixed={false}>
           {asked
-            ? <div className="x-selectionbar"><ConfirmFoot text={{ title: "Deletes 3 files and everything learned from them. This cannot be undone.", confirm: "Delete permanently" }} onConfirm={() => { setAsked(false) }} onCancel={() => { setAsked(false) }} /></div>
+            ? <div className="x-selectionbar"><ConfirmFoot text={{ title: "Deletes 3 files, their copies on branches, and everything learned from them. This cannot be undone.", confirm: "Delete permanently" }} onConfirm={() => { setAsked(false) }} onCancel={() => { setAsked(false) }} /></div>
             : <div className="g-row"><button type="button" className="x-button" onClick={() => { setAsked(true) }}>Ask again</button></div>}
         </Cell>
         <Cell title="Tabs" fixed={false}>

@@ -51,6 +51,12 @@ for _ in $(seq 1 30); do
 done
 [ -n "$found" ] || { echo "serve: search did not find /notes/plan.md" >&2; docker logs --tail 80 "$NAME" >&2 || true; exit 1; }
 echo "serve: a written file is found by search"
+# An operator command, as docs/self-hosting.md runs it.
+repairs=$(docker exec "$NAME" /opt/mirabase/all-in-one/start.sh run node dist/ops/dropped-edits-cli.js) || repairs="failed: $repairs"
+case "$repairs" in
+  *'"found":0'*) echo "serve: an operator command runs with the engine's settings" ;;
+  *) echo "serve: start.sh run node dist/ops/dropped-edits-cli.js printed: $repairs" >&2; exit 1 ;;
+esac
 # docker stop with Docker's documented default timeout of 10 s (given explicitly: some daemons use a shorter one), as the
 # README runs it: start.sh stops the engine and PostgreSQL in order and
 # exits 0 (137 here meant the shutdown was cut short and PostgreSQL ran crash recovery on the next start). Some files

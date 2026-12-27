@@ -55,8 +55,7 @@ and, once the starter runs, its containers and models.
    too little memory or disk); `docker compose -f compose.quickstart.yml logs engine` says why a later step fails.
 
 2. Run the demo inside the container. It writes and edits `/demo/launch.md` in `ext:starter-demo`. Keep the version
-   ID from its edit step for the handoff. Without a chat model, a source build shows a context pack and its token
-   count. The 0.11.8 image skips memory extraction and answers, but can still serve the pack over MCP.
+   ID from its edit step for the handoff. Without a chat model, step 5 shows a context pack and its token count.
 
    ```bash
    docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js demo
@@ -134,6 +133,7 @@ packages/                  pure building blocks, each its own package: chunking,
                            evidence, lexical, plugin-api (the published plugin interface), retrieval-policy,
                            text-boundaries
 templates/                 create-mirabase-plugin: scaffolds a plugin project (not in the pnpm workspace)
+                           spaces: Space templates, their installer (install.sh) and their check (check.mjs)
 schema/                    TypeSpec source of the API (developer.tsp, developer/); output in tsp-output/developer/
 sdk/                       TypeScript SDK (@mirabase/sdk; source in src/developer/)
 sdk-python/                Python SDK (mirabase)

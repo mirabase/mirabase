@@ -15,18 +15,20 @@
  *
  * A person is added with one form (a name, which is the first key's name, and the capabilities): the principal is
  * created only when that form is submitted, together with the key, so cancelling leaves nothing behind. Members are
- * named by their newest key (`principal-name.ts`); the id is in the row's tooltip and behind "Copy member ID".
+ * named by their own name, else by their newest key (`principal-name.ts`); the id is in the row's tooltip and behind "Copy member ID".
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { createAccessApi, grantable, isRefused, TENANT_ADMIN_ROLE, type AccessKey, type MemberRole, type Principal } from "../access-api.ts"
 import { ConfirmPanel, NoticeBar, useCapabilities, type Notice } from "../actions.tsx"
 import { CAPABILITIES, type Api, type Capability, type IssuedKey, type Session, type Space } from "../api.ts"
-import { lookup, useI18n } from "../i18n.ts"
+import { joinNames, lookup, useI18n } from "../i18n.ts"
+import { keptRead, keptWrite } from "../kept.ts"
 import { principalName } from "../principal-name.ts"
 import { useSpaces } from "../space-store.ts"
 import { ActionsHeader, capabilityNames, CopyButton, ErrorNote, formatDate, PageHeader, PagePending, StateBlock, useErrorText } from "../ui.tsx"
 import { KeyForm, newKeyInput, TokenReveal } from "./KeyPanels.tsx"
+import { Also } from "../x/Also.tsx"
 
 /** Memberships are read for at most this many Spaces (one request each). */
 const MEMBER_SPACES = 50
@@ -61,10 +63,7 @@ function CapabilityChoice({ offered, chosen, onChange }: {
             type="checkbox" checked={chosen.includes(capability)}
             onChange={() => { onChange(chosen.includes(capability) ? chosen.filter((item) => item !== capability) : offered.filter((item) => item === capability || chosen.includes(item))) }}
           />
-          <span>
-            {lookup(language, `cap.${capability}`, t("common.unknown"))}
-            <span className="muted small check-hint">{lookup(language, `cap.${capability}.hint`, "")}</span>
-          </span>
+          <span>{lookup(language, `cap.${capability}`, t("common.unknown"))}</span>
         </label>
       ))}
     </div>
@@ -75,9 +74,8 @@ function CapabilityChoice({ offered, chosen, onChange }: {
  * Adds a person (with `named`: a name, which becomes the first key's name, and the capabilities; the person and the key
  * are created on submit), or changes a member's capabilities: the same choice, a different request.
  */
-function CapabilityForm({ title, hint, named = false, blocked, offered, initial, submitLabel, onSubmit, onCancel }: {
+function CapabilityForm({ title, named = false, blocked, offered, initial, submitLabel, onSubmit, onCancel }: {
   readonly title: string
-  readonly hint: string
   readonly named?: boolean
   /** Why this form cannot be saved with the console's key; the choice is shown, the save is off. */
   readonly blocked?: string | undefined
@@ -111,19 +109,16 @@ function CapabilityForm({ title, hint, named = false, blocked, offered, initial,
   return (
     <form className="panel stack" noValidate onSubmit={(event) => { void submit(event) }}>
       <h2>{title}</h2>
-      <p className="muted">{hint}</p>
       {blocked !== undefined && <p className="note" role="status">{blocked}</p>}
       {named && (
         <label className="field">
           <span>{t("common.name")}</span>
           <input
             required autoFocus maxLength={256} value={name}
-            aria-invalid={checked && nameMissing} aria-describedby={checked && nameMissing ? "member-name-error" : "member-name-hint"}
+            aria-invalid={checked && nameMissing} aria-describedby={checked && nameMissing ? "member-name-error" : undefined}
             onChange={(event) => { setName(event.target.value) }}
           />
-          {checked && nameMissing
-            ? <span className="field-error" id="member-name-error" role="alert">{t("members.nameRequired")}</span>
-            : <small className="field-hint" id="member-name-hint">{t("members.nameHint")}</small>}
+          {checked && nameMissing && <span className="field-error" id="member-name-error" role="alert">{t("members.nameRequired")}</span>}
         </label>
       )}
       <fieldset className="field" data-invalid={checked && chosen.length === 0}>
@@ -151,7 +146,7 @@ export function Members({ api, session, connectionsPath, navigate }: {
   const errorText = useErrorText()
   const own = useCapabilities(api)
   const { spaces } = useSpaces(api)
-  const [data, setData] = useState<Loaded | undefined>(undefined)
+  const [data, setData] = useState<Loaded | undefined>(() => keptRead("members"))
   const [failure, setFailure] = useState<{ readonly refused: boolean; readonly text: string } | undefined>(undefined)
   const [open, setOpen] = useState<Open | undefined>(undefined)
   const [issued, setIssued] = useState<IssuedKey | undefined>(undefined)
@@ -179,8 +174,10 @@ export function Members({ api, session, connectionsPath, navigate }: {
       for (const { space, members: list } of members) {
         for (const member of list) memberships.set(member.principal_id, [...(memberships.get(member.principal_id) ?? []), { space, role: member.role }])
       }
+      const read: Loaded = { principals: principals.items, keys: keys.items, memberships }
+      keptWrite("members", read)
       setFailure(undefined)
-      setData({ principals: principals.items, keys: keys.items, memberships })
+      setData(read)
     } catch (caught) {
       if (round.current === mine) setFailure({ refused: isRefused(caught), text: errorText(caught) })
     }
@@ -194,14 +191,15 @@ export function Members({ api, session, connectionsPath, navigate }: {
   // The engine removes a member only for the Space's owner (`DELETE /v2/spaces/{id}/members/{p}`).
   const removable = (principal: Principal) => spacesOf(principal).filter((item) => item.role !== "owner" && item.space.access_role === "owner")
   const notRemovable = (principal: Principal) => spacesOf(principal).filter((item) => item.role !== "owner" && item.space.access_role !== "owner")
-  const names = (items: readonly Membership[]) => items.map((item) => item.space.name).join(", ")
+  const names = (items: readonly Membership[]) => joinNames(items.map((item) => item.space.name), language)
   const issuable = (principal: Principal) => grantable(principal.capabilities, own)
   const beyondOwn = (principal: Principal) => own === undefined ? [] : principal.capabilities.filter((capability) => !own.includes(capability))
   const close = () => { setOpen(undefined); setActionError("") }
   const nameOf = (principal: Principal): string =>
-    principalName(principal.id, data?.keys ?? []) ?? t(principal.kind === "agent" ? "members.unnamed.agent" : "members.unnamed.human")
-  /** A person whose access was removed: no live key and no Space membership. Issuing a key gives access back. */
-  const noAccess = (principal: Principal): boolean => !isOwner(principal) && keysOf(principal).length === 0 && spacesOf(principal).length === 0
+    principalName(principal.id, data?.keys ?? [], principal.display_name) ?? t(principal.kind === "agent" ? "members.unnamed.agent" : "members.unnamed.human")
+  /** Removed, or a person whose access was removed: no live key and no Space membership. Issuing a key gives access back. */
+  const noAccess = (principal: Principal): boolean =>
+    !isOwner(principal) && (principal.removed === true || (keysOf(principal).length === 0 && spacesOf(principal).length === 0))
 
   /**
    * One submit adds the person and issues the first key. Should the key fail after the person was added, the page
@@ -265,7 +263,7 @@ export function Members({ api, session, connectionsPath, navigate }: {
   // and hidden while a form or panel of this page is open.
   const header = (
     <PageHeader
-      route="/team" title={t("members.title")} subtitle={t("page.members.purpose")}
+      route="/team" title={t("members.title")}
       action={open === undefined && failure?.refused !== true && (own === undefined || offered.length > 0) && (
         <button
           type="button" className="button button-primary" disabled={data === undefined || own === undefined}
@@ -287,7 +285,7 @@ export function Members({ api, session, connectionsPath, navigate }: {
       )}
       {open?.kind === "add" && (
         <CapabilityForm
-          title={t("members.addTitle")} hint={t("members.addHint")} offered={offered} named
+          title={t("members.addTitle")} offered={offered} named
           initial={offered.includes("knowledge:read") ? ["knowledge:read"] : []} submitLabel={t("members.addSubmit")}
           onSubmit={add} onCancel={close}
         />
@@ -313,7 +311,7 @@ export function Members({ api, session, connectionsPath, navigate }: {
       {open?.kind === "capabilities" && (
         <CapabilityForm
           key={open.principal.id}
-          title={t("members.editTitle", { name: nameOf(open.principal) })} hint={t("members.editHint")} offered={offered}
+          title={t("members.editTitle", { name: nameOf(open.principal) })} offered={offered}
           blocked={beyondOwn(open.principal).length === 0 ? undefined : t("members.editBlocked", { names: capabilityNames(beyondOwn(open.principal), language, t) })}
           initial={offered.filter((capability) => open.principal.capabilities.includes(capability))} submitLabel={t("common.save")}
           onSubmit={(capabilities) => change(open.principal, capabilities)} onCancel={close}
@@ -331,7 +329,7 @@ export function Members({ api, session, connectionsPath, navigate }: {
       )}
       {data === undefined && failure === undefined && <PagePending />}
       {data !== undefined && (
-        <div className="table-wrap table-cards team-table">
+        <div className="table-wrap table-cards team-table members-table">
           <table>
             <thead>
               <tr>
@@ -355,12 +353,12 @@ export function Members({ api, session, connectionsPath, navigate }: {
                       <strong>{nameOf(principal)}</strong>
                       <div className="muted small">
                         {t(`members.kind.${principal.kind}`)}
-                        {principal.id === session.principal_id && <> · {t("members.thisConsole")}</>}
+                        {principal.id === session.principal_id && <Also>{t("members.thisConsole")}</Also>}
                       </div>
                     </td>
                     <td className="cell-badge">
                       {without
-                        ? <span className="badge">{t("members.noAccess")}</span>
+                        ? <span className="badge">{t(principal.removed === true ? "members.removedBadge" : "members.noAccess")}</span>
                         : <span className={owner ? "badge badge-active" : "badge"}>{t(owner ? "members.role.owner" : principal.kind === "agent" ? "members.role.agent" : "members.role.member")}</span>}
                     </td>
                     <td className="wraps" data-label={t("members.capabilities")}>{principal.capabilities.length === 0 ? t("members.none") : capabilityNames(principal.capabilities, language, t)}</td>
@@ -368,7 +366,7 @@ export function Members({ api, session, connectionsPath, navigate }: {
                     <td className="wraps" data-label={t("members.col.spaces")}>
                       {memberSpaces.length === 0
                         ? t("members.none")
-                        : memberSpaces.map((item) => t("members.spaceRole", { name: item.space.name, role: lookup(language, `spaces.role.${item.role}`, item.role) })).join(", ")}
+                        : memberSpaces.map((item) => <div key={item.space.id}>{t("members.spaceRole", { name: item.space.name, role: lookup(language, `spaces.role.${item.role}`, item.role) })}</div>)}
                     </td>
                     <td className="nowrap" data-label={t("common.created")}>{formatDate(principal.created_at, language)}</td>
                     <td className="actions">

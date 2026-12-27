@@ -106,8 +106,7 @@
 .rc .section-title { margin-top: 0; }
 
 /* ---- knowledge relations ---- */
-.lx-title-row.kr-head { justify-content: space-between; align-items: center; margin-top: 0; }
-.kr-head p { margin: 0; }
+.kr-count { margin: 0; }
 .kr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 10px 0; }
 .kr-key { display: inline-block; width: 18px; margin-right: 6px; vertical-align: middle; border-top: 1px dashed var(--line-strong); }
 .kr-key-rel { border-top: 1.5px solid var(--ink); }
@@ -178,15 +177,6 @@
 .lx-disclosure-help .lx-disclosure-button { justify-content: center; width: 22px; min-height: 22px; padding: 0; border: 1px solid var(--line-strong); border-radius: 0; }
 .lx-disclosure-help .lx-disclosure-body { max-width: 44em; color: var(--muted); font-size: 0.8125rem; line-height: 1.6; }
 .lx-disclosure-help .lx-disclosure-body p { margin: 0 0 6px; }
-/* A section title with a "?" at its right end; the explanation opens as a panel under the "?", over the content. */
-.lx-title-row { display: flex; align-items: flex-end; gap: 8px; margin-top: 16px; }
-.lx-title-row > .section-title { display: flex; flex: 1; align-items: baseline; margin-top: 0; }
-.kn-section > .lx-title-row { margin-top: 0; }
-.lx-title-row .lx-disclosure-help { position: relative; margin-bottom: 4px; }
-.lx-title-row .lx-disclosure-help .lx-disclosure-body {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: min(36em, 80vw); margin: 0; padding: 12px 14px;
-  border: 1px solid var(--ink); background: var(--bg);
-}
 
 /* Entities of the knowledge layer (KnowledgeEntities.tsx). */
 .ke-list, .ke-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -200,11 +190,10 @@
 .ke-facts p { margin: 0; overflow-wrap: anywhere; }
 .ke-facts blockquote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--line); overflow-wrap: anywhere; }
 
-/* Memory lifecycle: state definitions, lead lines, "Show more" under the lanes. */
+/* Memory lifecycle: state definitions, "Show more" under the lanes. */
 .ml-defs { display: grid; gap: 4px; margin: 0 0 8px; }
 .ml-defs div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px; }
 .ml-defs dt { display: inline-flex; align-items: center; }
 .ml-defs dd { margin: 0; }
-.ml-lead { margin: 0 0 10px; }
 .ml-lanes-more { align-items: center; gap: 12px; margin-top: 10px; }
 .ml button.next-link { margin-top: 6px; padding: 0; border: 0; background: none; cursor: pointer; }

@@ -1,12 +1,11 @@
 /**
- * Needs you: what asks the person for something, as rows with their actions at the right (`needs-model.ts` decides the
- * rows). Hidden when there is none. The rows are one list for the keyboard: J / K (or the arrows) move, Enter opens,
- * and on a memory to review Y confirms, N rejects, E corrects. The focus is not taken when the page loads: the letters
- * decide only after the person has moved to a row.
+ * Needs you: one question at a time, with what it rests on and its answers; beside it what waits behind it
+ * (`needs-model.ts` decides what and in which order). The question stays until it is answered or put off, whatever
+ * arrives meanwhile. The block is as high as what it shows: one line where nothing waits.
  *
  * Confirm, Reject and Reprocess are the verbs of the Memory and Files pages, read through the registry, so they do
- * here what they do there. A decided memory stays where it was, struck through, with Undo while the call is held
- * (`shell/held.ts`).
+ * here what they do there. A decision is held a few seconds (`shell/held.ts`); the page bar has its Undo. With the
+ * focus on the question Y confirms, N rejects and E corrects a memory. The focus is not taken when the page loads.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
@@ -14,66 +13,52 @@ import type { Api, Space } from "../../api.ts"
 import { formatNumber, localeOf, useI18n, useStrings } from "../../i18n.ts"
 import { failureReasonText } from "../../processing.ts"
 import { placeHref } from "../../routes.ts"
-import { undoHeld, useSettled } from "../../shell/held.ts"
+import { onDecision, useSettled } from "../../shell/held.ts"
 import { useKeys } from "../../shell/keys.ts"
 import { notify } from "../../shell/notice-store.ts"
 import { useStored } from "../../shell/store.ts"
 import type { Entry, Memory } from "../../space-data.ts"
-import { tallyText } from "../../tally.ts"
+import { addTallies, exactly, tallyText, type Tally } from "../../tally.ts"
 import { ageText } from "../../time.ts"
 import { ConfirmFoot } from "../../x/ConfirmFoot.tsx"
-import { Menu } from "../../x/Menu.tsx"
 import { onLinkClick, recordHref, spaceHref } from "../../x/open.ts"
 import { shownPath } from "../../x/paths.ts"
 import { useVerbContext, verbSetOf, VERBS, type Verb, type VerbScope, type VerbSet } from "../../x/registry.ts"
-import { StateMark } from "../../x/StateMark.tsx"
-import type { Capabilities, IconName } from "../../x/types.ts"
+import type { Capabilities } from "../../x/types.ts"
 import { usePhone } from "../../x/use-phone.ts"
 import { useVerbRun } from "../../x/VerbButtons.tsx"
+import { arrive, fly } from "../../motion.ts"
 import { needRows, NEEDS_CAP, type NeedRow, type NeedsInput } from "./needs-model.ts"
 import { useOpenLabel } from "./open-label.ts"
 import { HOME_STRINGS } from "./strings.ts"
 import { failedRequestsHref, withIgnored, withoutIgnored } from "./verbs.ts"
+import { plainKeyName } from "../../principal-name.ts"
 
 const NO_IGNORED: readonly string[] = []
-const MEMORY_BUTTONS: readonly string[] = ["confirm", "reject", "correct"]
+const NONE: readonly string[] = []
+const MEMORY_ANSWERS: readonly string[] = ["confirm", "reject", "correct"]
+/** What waits is listed up to here; the last line then counts the rest. */
+const WAITING = 4
+const WAITING_PHONE = 2
+/** A question longer than this is set smaller. */
+const LONG = 72
 
-const ICON: Readonly<Record<NeedRow["type"], IconName>> = {
-  memory: "memory", moreReview: "memory", failed: "file", moreFailed: "file", key: "key", moreKeys: "key", agent: "agent", moreAgents: "agent",
-  alert: "alert", moreAlerts: "alert", usage: "activity", space: "space", moreSpaces: "space", reviews: "check",
-}
-
-/** Whether a media query holds now; false where the browser has none (a test). */
-function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => typeof matchMedia === "function" && matchMedia(query).matches)
-  useEffect(() => {
-    if (typeof matchMedia !== "function") return undefined
-    const media = matchMedia(query)
-    const changed = () => { setMatches(media.matches) }
-    changed()
-    media.addEventListener("change", changed)
-    return () => { media.removeEventListener("change", changed) }
-  }, [query])
-  return matches
-}
-
-/** The buttons of a row that run registry verbs: drawn disabled from the static table until the verbs are read. */
-function VerbActions<T extends { readonly id: string }>({ kind, ids, set, quiet }: {
+/** The answers that run registry verbs, the first one solid: drawn disabled until the verbs are read. */
+function Answers<T extends { readonly id: string }>({ kind, ids, set, onAnswer }: {
   readonly kind: "memory" | "file"
   readonly ids: readonly string[]
   readonly set: VerbSet<T>
-  /** The verb ids drawn without an outline (`Correct`: it leads to a form). */
-  readonly quiet?: readonly string[]
+  readonly onAnswer?: () => void
 }) {
   const { t } = useI18n()
   const box = useRef<HTMLSpanElement>(null)
   const { asking, busy, start, confirm, cancel } = useVerbRun(set)
   if (asking !== undefined) {
-    return <ConfirmFoot text={asking.text} danger={asking.verb.danger === true} onConfirm={confirm} onCancel={cancel} returnTo={() => box.current?.closest<HTMLElement>("[data-row]")} />
+    return <ConfirmFoot text={asking.text} danger={asking.verb.danger === true} onConfirm={confirm} onCancel={cancel} returnTo={() => box.current?.closest<HTMLElement>("[data-question]")} />
   }
   const list: readonly Verb<T>[] = set.items.length === 1 ? set.menu : set.bulk
-  // A verb that cannot run on this record (reprocessing a file that will fail again) is not drawn here: a row has no
-  // room to say why, and the record it opens does.
+  // A verb that cannot run on this record (reprocessing a file that will fail again) is not drawn here: the
+  // record says why.
   const shown: readonly { readonly id: string; readonly label: string; readonly verb: Verb<T> | undefined }[] = set.ready
     ? ids.flatMap((id) => {
       const verb = list.find((item) => item.id === id)
@@ -85,11 +70,10 @@ function VerbActions<T extends { readonly id: string }>({ kind, ids, set, quiet 
     })
   return (
     <span ref={box} className="x-home-verbs" aria-busy={!set.ready || busy !== undefined}>
-      {shown.map(({ id, label, verb }) => (
+      {shown.map(({ id, label, verb }, at) => (
         <button
-          key={id} type="button" className={quiet?.includes(id) === true ? "x-button x-home-bare" : "x-button"} data-size="small" data-verb={id}
-          disabled={verb === undefined || busy !== undefined}
-          onClick={() => { if (verb !== undefined) start(verb) }}
+          key={id} type="button" className="x-button" data-primary={at === 0 ? "true" : undefined} data-verb={id} disabled={verb === undefined || busy !== undefined}
+          onClick={() => { if (verb !== undefined) { onAnswer?.(); start(verb) } }}
         >
           {label}
         </button>
@@ -98,12 +82,8 @@ function VerbActions<T extends { readonly id: string }>({ kind, ids, set, quiet 
   )
 }
 
-function RowLink({ href, children }: { readonly href: string; readonly children: ReactNode }) {
-  return (
-    <a className="x-button x-home-bare" data-size="small" data-go="true" href={href} onClick={onLinkClick}>
-      {children}<i className="x-icon x-home-chevron" data-icon="right" data-size="10" aria-hidden="true" />
-    </a>
-  )
+function GoTo({ href, main = false, children }: { readonly href: string; readonly main?: boolean; readonly children: ReactNode }) {
+  return <a className="x-button" data-primary={main ? "true" : undefined} href={href} onClick={onLinkClick}>{children}</a>
 }
 
 export type NeedsYouProps = {
@@ -120,244 +100,223 @@ export type NeedsYouProps = {
   readonly onChanged: () => void
 }
 
+/** What a row asks: its kind where the question does not say it, the question in one sentence, what it rests on, and the answers. */
+type Asked = { readonly kind?: string; readonly bad?: boolean; readonly text: string; readonly evidence?: ReactNode; readonly answers: ReactNode }
+
 export function NeedsYou({ api, space, caps, input, pathOf, partial, onRetry, onChanged }: NeedsYouProps) {
   const { t, language } = useI18n()
   const s = useStrings(HOME_STRINGS)
   const openLabel = useOpenLabel()
   const phone = usePhone()
-  const coarse = useMedia("(pointer: coarse)")
-  const [keysOn] = useStored<boolean>("keys", true)
   const [ignored, setIgnored] = useStored<readonly string[]>(`ignored.${space.id}`, NO_IGNORED)
   const settled = useSettled()
   const decided = useMemo(() => new Set([...settled].filter(([, state]) => state.state !== "failed").map(([id]) => id)), [settled])
-  // The memory rows drawn so far: a decided row keeps its place, and the next one to review joins below it.
-  const drawn = useRef<{ readonly space: string; readonly rows: readonly Memory[] }>({ space: space.id, rows: [] })
-  if (drawn.current.space !== space.id) drawn.current = { space: space.id, rows: [] }
+  // The question in view and the memories listed with it stay while newer ones arrive.
+  const drawn = useRef<readonly Memory[]>([])
   const now = new Date()
-  const rows = needRows({ ...input, spaceId: space.id, ignored, decided, drawn: drawn.current.rows, now, cap: phone ? 1 : NEEDS_CAP })
-  drawn.current = { space: space.id, rows: rows.flatMap((row) => (row.type === "memory" ? [row.memory] : [])) }
+  const rows = needRows({ ...input, spaceId: space.id, ignored, decided, drawn: drawn.current.filter((memory) => !decided.has(memory.id)), now, cap: NEEDS_CAP })
+  drawn.current = rows.flatMap((row) => (row.type === "memory" ? [row.memory] : []))
+  const answeredMemory = useRef<Memory | undefined>(undefined)
+  // Put off with Later: behind all others, in the order they were put off.
+  const [later, setLater] = useState<readonly string[]>(NONE)
+  const [chosen, setChosen] = useState<string | undefined>(undefined)
+  const order = [...rows.filter((row) => !later.includes(row.key)), ...later.flatMap((key) => rows.filter((row) => row.key === key))]
+  const current = order.find((row) => row.key === chosen) ?? order[0]
+  useEffect(() => { if (current?.key !== chosen) setChosen(current?.key) }, [current?.key, chosen])
+  // Undo asks the question again.
+  useEffect(() => onDecision((held, state) => {
+    const memory = answeredMemory.current
+    if (state !== "undone" || memory === undefined || !(held.ids ?? [held.id.slice(held.id.indexOf(":") + 1)]).includes(memory.id)) return
+    drawn.current = [memory, ...drawn.current.filter((item) => item.id !== memory.id)]
+    setChosen(`memory:${memory.id}`)
+  }), [])
+  const waiting = order.filter((row) => row !== current)
+  // A line that stands for several counts as that many.
+  const sizeOf = (row: NeedRow): Tally => {
+    if (row.type === "moreReview" || row.type === "moreFailed" || row.type === "moreAlerts") return row.n
+    return exactly(row.type === "moreKeys" || row.type === "moreAgents" || row.type === "moreSpaces" ? row.n : 1)
+  }
+  const total = (list: readonly NeedRow[]): string => tallyText(addTallies(...list.map(sizeOf)), language)
 
   const scope = useMemo<VerbScope>(() => ({ api, spaceId: space.id, caps, done: () => { onChanged() } }), [api, space.id, caps, onChanged])
   const memoryVerbs = useVerbContext<Memory>("memory", scope)
   const fileVerbs = useVerbContext<Entry>("file", scope)
-
-  // ---- One list for the keyboard: a roving tab stop, J / K and the arrows, Y / N / E on a memory row. ----
-  const list = useRef<HTMLUListElement>(null)
-  const [active, setActive] = useState<string | undefined>(undefined)
-  const [focused, setFocused] = useState<string | undefined>(undefined)
-  const keys = rows.map((row) => row.key)
-  const stop = active !== undefined && keys.includes(active) ? active : keys[0]
-  const focusRow = (key: string | undefined) => {
-    if (key === undefined) return
-    setActive(key)
-    list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`)?.focus()
-  }
-  const step = (by: number) => {
-    const at = stop === undefined ? -1 : keys.indexOf(stop)
-    focusRow(keys[Math.min(keys.length - 1, Math.max(0, at + by))])
-  }
-  const rowNow = (): NeedRow | undefined => rows.find((row) => row.key === focused)
   const setOf = (memory: Memory): VerbSet<Memory> => verbSetOf("memory", memoryVerbs.verbs, [memory], memoryVerbs.ctx)
+
+  const block = useRef<HTMLDivElement>(null)
+  const mark = useRef<HTMLElement>(null)
+  // The answered question leaves for the row it was about. Where the square starts is read before the question goes.
+  const answered = (row: NeedRow) => {
+    if (row.type !== "memory") return
+    answeredMemory.current = row.memory
+    fly(mark.current, document.querySelector(`[data-testid="feed"] [data-key="${CSS.escape(row.key)}"] .x-home-row-mark`))
+  }
+  const answering = useRef(false)
+  const before = useRef(current?.key)
+  useEffect(() => {
+    if (before.current === current?.key) return
+    before.current = current?.key
+    arrive(block.current === null ? [] : [...block.current.children], 12)
+    // The answer's button is gone with the question: who was on it is on the next one.
+    if (answering.current) block.current?.focus({ preventScroll: true })
+    answering.current = false
+  }, [current?.key])
+  const withFocus = () => { answering.current = block.current?.contains(document.activeElement) === true }
+
   const decide = (id: "confirm" | "reject" | "correct"): false | undefined => {
-    const row = rowNow()
-    if (row?.type !== "memory" || decided.has(row.memory.id)) return false
-    const set = setOf(row.memory)
+    if (current?.type !== "memory") return false
+    const set = setOf(current.memory)
     const verb = set.menu.find((item) => item.id === id)
     if (verb === undefined || set.reasonOf(verb) !== undefined) return false
+    withFocus()
+    if (id !== "correct") answered(current)
     void set.run(verb)
-    // The row stays, settled; the next row is the one to decide now.
-    if (id !== "correct") step(1)
     return undefined
   }
-  const open = (): false | undefined => {
-    const row = rowNow()
-    if (row === undefined) return false
-    const main = list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row.key)}"] [data-main]`)
-    if (main === null || main === undefined) return false
-    main.click()
-    return undefined
-  }
-  useKeys("list", {
-    j: () => { step(1) }, k: () => { step(-1) }, ArrowDown: () => { step(1) }, ArrowUp: () => { step(-1) },
-    Home: () => { focusRow(keys[0]) }, End: () => { focusRow(keys.at(-1)) },
-    Enter: open, y: () => decide("confirm"), n: () => decide("reject"), e: () => decide("correct"),
-  })
-
-  if (rows.length === 0 && !partial) return null
+  useKeys("list", { y: () => decide("confirm"), n: () => decide("reject"), e: () => decide("correct") })
 
   const number = (n: number): string => formatNumber(n, language)
   const ignore = (entry: Entry) => {
     const next = withIgnored(ignored, entry.id)
+    withFocus()
     setIgnored(next)
     notify({ text: s("home.ignored", { path: shownPath(entry.file?.path ?? entry.title) }), undo: () => { setIgnored(withoutIgnored(next, entry.id)) } })
   }
+  const putOff = (row: NeedRow) => {
+    withFocus()
+    setLater((keys) => [...keys.filter((key) => key !== row.key), row.key])
+    setChosen(waiting[0]?.key)
+  }
 
-  const draw = (row: NeedRow): { readonly text: ReactNode; readonly actions: ReactNode; readonly done?: boolean } => {
+  const ask = (row: NeedRow): Asked => {
     switch (row.type) {
       case "memory": {
         const { memory } = row
-        const state = settled.get(memory.id)
         const path = memory.entry_id === undefined ? undefined : pathOf(memory.entry_id)
-        const done = state !== undefined && state.state !== "failed"
+        const age = ageText(memory.created_at, language, now)
         return {
-          // Struck through, but for a correction: its row shows the new text, which stands.
-          done: done && state.newText === undefined,
-          text: (
-            <>
-              <a className="x-home-item-main" data-main="true" href={recordHref({ kind: "memory", id: memory.id }, space.id)} onClick={onLinkClick} tabIndex={-1}>{(done ? state.newText : undefined) ?? memory.text}</a>
-              {/* A decided row keeps its two lines: the row below must not move under the pointer. */}
-              <span className="x-home-item-note">
-                {done ? <span className="x-home-settled">{t(state.verb === "reject" ? "status.rejected" : "x.status.confirmed")}</span> : <StateMark state="review" />}
-                {path !== undefined && <span className="x-mono">{shownPath(path)}</span>}
-              </span>
-            </>
-          ),
-          actions: done
-            ? (
-              <span className="x-home-verbs">
-                {state.state === "held" && <button type="button" className="x-button" data-size="small" onClick={(event) => { const row = event.currentTarget.parentElement?.closest<HTMLElement>("[tabindex]"); undoHeld(memory.id); row?.focus() }}>{t("x.undo")}</button>}
-              </span>
-            )
-            : <VerbActions kind="memory" ids={MEMORY_BUTTONS} set={setOf(memory)} quiet={["correct"]} />,
+          kind: s("home.kind.memory"), text: memory.text,
+          evidence: <><a className="x-home-evidence" href={recordHref({ kind: "memory", id: memory.id }, space.id)} onClick={onLinkClick}>{path !== undefined ? <span className="x-mono">{shownPath(path)}</span> : memory.origin === "conversation" ? s("home.fromConversation") : t("x.open")}</a><span>{age}</span></>,
+          answers: <Answers key={row.key} kind="memory" ids={MEMORY_ANSWERS} set={setOf(memory)} onAnswer={() => { withFocus(); answered(row) }} />,
         }
       }
       case "moreReview":
-        return {
-          text: s("home.needs.moreReview", { n: tallyText(row.n, language) }),
-          actions: <RowLink href={`${spaceHref("/memory", space.id)}&status=candidate`}><span data-main="true">{s("home.review")}</span></RowLink>,
-        }
+        return { kind: s("home.kind.memory"), text: s("home.needs.moreReview", { n: tallyText(row.n, language) }), answers: <GoTo main href={`${spaceHref("/memory", space.id)}&status=candidate`}>{s("home.review")}</GoTo> }
       case "failed": {
         const { entry } = row
-        const path = shownPath(entry.file?.path ?? entry.title)
-        const [before, after] = s("home.needs.failed", { path: "\u0000" }).split("\u0000")
         return {
-          text: (
+          bad: true, text: s("home.needs.failed", { path: shownPath(entry.file?.path ?? entry.title) }), evidence: failureReasonText(entry.knowledge.error?.code, language),
+          answers: (
             <>
-              <span className="x-home-item-main">{before}<span className="x-mono">{path}</span>{after}</span>
-              <span className="x-home-item-note"> · {failureReasonText(entry.knowledge.error?.code, language)}</span>
-            </>
-          ),
-          actions: (
-            <>
-              <VerbActions kind="file" ids={["reprocess"]} set={verbSetOf("file", fileVerbs.verbs, [entry], fileVerbs.ctx)} />
-              <RowLink href={recordHref({ kind: "file", id: entry.id }, space.id)}><span data-main="true">{t("x.open")}</span></RowLink>
-              <Menu label={t("x.moreActions")} items={[{ id: "ignore", label: s("home.ignore"), onSelect: () => { ignore(entry) } }]} />
+              <Answers key={row.key} kind="file" ids={["reprocess"]} set={verbSetOf("file", fileVerbs.verbs, [entry], fileVerbs.ctx)} onAnswer={withFocus} />
+              <GoTo href={recordHref({ kind: "file", id: entry.id }, space.id)}>{t("x.open")}</GoTo>
+              <button type="button" className="x-button" onClick={() => { ignore(entry) }}>{s("home.ignore")}</button>
             </>
           ),
         }
       }
       case "moreFailed":
         return {
-          text: s("home.needs.moreFailed", { n: tallyText(row.n, language) }),
-          actions: (
+          bad: true, text: s("home.needs.moreFailed", { n: tallyText(row.n, language) }),
+          answers: (
             <>
-              <VerbActions kind="file" ids={["reprocess"]} set={verbSetOf("file", fileVerbs.verbs, row.entries, fileVerbs.ctx)} />
-              <RowLink href={`${spaceHref("/files", space.id)}&state=failed`}><span data-main="true">{t("x.open")}</span></RowLink>
+              <Answers key={row.key} kind="file" ids={["reprocess"]} set={verbSetOf("file", fileVerbs.verbs, row.entries, fileVerbs.ctx)} onAnswer={withFocus} />
+              <GoTo href={`${spaceHref("/files", space.id)}&state=failed`}>{t("x.open")}</GoTo>
             </>
           ),
         }
       case "key": {
-        const [before, after] = (row.days === 0 ? s("home.needs.keyToday", { name: "\u0000" }) : s("home.needs.key", { name: "\u0000", n: row.days })).split("\u0000")
         const used = row.apiKey.last_used_at
         return {
-          text: (
-            <>
-              <span className="x-home-item-main">{before}<span className="x-mono">{row.apiKey.name}</span>{after}</span>
-              <span className="x-home-item-note"> · {used === undefined ? s("home.needs.neverUsed") : s("home.needs.lastUsed", { time: ageText(used, language, now) })}</span>
-            </>
-          ),
-          actions: <RowLink href={placeHref("agents.keys")}><span data-main="true">{openLabel("agents.keys")}</span></RowLink>,
+          kind: s("home.kind.key"), text: row.days === 0 ? s("home.needs.keyToday", { name: plainKeyName(row.apiKey.name) }) : s("home.needs.key", { name: plainKeyName(row.apiKey.name), n: row.days }),
+          evidence: used === undefined ? s("home.needs.neverUsed") : s("home.needs.lastUsed", { time: ageText(used, language, now) }),
+          answers: <GoTo main href={placeHref("agents.keys")}>{openLabel("agents.keys")}</GoTo>,
         }
       }
       case "moreKeys":
-        return { text: s("home.needs.moreKeys", { n: number(row.n) }), actions: <RowLink href={placeHref("agents.keys")}><span data-main="true">{t("x.open")}</span></RowLink> }
+        return { kind: s("home.kind.key"), text: s("home.needs.moreKeys", { n: number(row.n) }), answers: <GoTo main href={placeHref("agents.keys")}>{openLabel("agents.keys")}</GoTo> }
       case "agent":
         return {
-          text: (
-            <>
-              <span className="x-home-item-main">{s("home.needs.agent", { agent: input.agentName(row.sample), n: tallyText(row.n, language) })}</span>
-              <span className="x-home-item-note"> · {s(`home.needs.agent.${row.cause}`)}</span>
-            </>
-          ),
-          actions: <RowLink href={failedRequestsHref(row.cause, row.sample)}><span data-main="true">{t("x.open")}</span></RowLink>,
+          kind: s("home.kind.agent"), bad: true, text: s("home.needs.agent", { agent: row.agent, n: tallyText(row.n, language) }), evidence: s(`home.needs.agent.${row.cause}`),
+          answers: <GoTo main href={failedRequestsHref(row.cause, row.oneKey ? row.sample : undefined)}>{openLabel("activity")}</GoTo>,
         }
       case "moreAgents":
-        return { text: s("home.needs.moreAgents", { n: number(row.n) }), actions: <RowLink href={failedRequestsHref(row.cause)}><span data-main="true">{t("x.open")}</span></RowLink> }
+        return { kind: s("home.kind.agent"), bad: true, text: s("home.needs.moreAgents", { n: number(row.n) }), answers: <GoTo main href={failedRequestsHref(row.cause)}>{openLabel("activity")}</GoTo> }
       case "alert": {
         const paused = row.alert.kind === "balance_depleted" || row.alert.kind === "debt"
         return {
-          text: (
-            <>
-              <span className="x-home-item-main">{s(`home.alert.${row.alert.kind}`)}</span>
-              <span className="x-home-item-note"> · {paused ? s("home.alert.paused") : ageText(row.alert.created_at, language, now)}</span>
-            </>
-          ),
-          actions: <RowLink href={placeHref("settings.usage")}><span data-main="true">{openLabel("settings.usage")}</span></RowLink>,
+          kind: s("home.kind.account"), bad: paused, text: s(`home.alert.${row.alert.kind}`), evidence: paused ? s("home.alert.paused") : ageText(row.alert.created_at, language, now),
+          answers: <GoTo main href={placeHref("settings.usage")}>{openLabel("settings.usage")}</GoTo>,
         }
       }
       case "moreAlerts":
-        return { text: s("home.needs.moreAlerts", { n: tallyText(row.n, language) }), actions: <RowLink href={placeHref("settings.usage")}><span data-main="true">{openLabel("settings.usage")}</span></RowLink> }
+        return { kind: s("home.kind.account"), text: s("home.needs.moreAlerts", { n: tallyText(row.n, language) }), answers: <GoTo main href={placeHref("settings.usage")}>{openLabel("settings.usage")}</GoTo> }
       case "usage":
         return {
-          text: (
-            <>
-              <span className="x-home-item-main">{s("home.needs.usage", { n: number(row.percent) })}</span>
-              <span className="x-home-item-note"> · {s("home.needs.resets", { date: new Date(row.resets).toLocaleDateString(localeOf(language), { month: "short", day: "numeric", timeZone: "UTC" }) })}</span>
-            </>
-          ),
-          actions: <RowLink href={placeHref("settings.usage")}><span data-main="true">{openLabel("settings.usage")}</span></RowLink>,
+          kind: s("home.kind.account"), text: s("home.needs.usage", { n: number(row.percent) }),
+          evidence: s("home.needs.resets", { date: new Date(row.resets).toLocaleDateString(localeOf(language), { month: "short", day: "numeric", timeZone: "UTC" }) }),
+          answers: <GoTo main href={placeHref("settings.usage")}>{openLabel("settings.usage")}</GoTo>,
         }
       case "space": {
         const values = { space: row.name, n: tallyText(row.failed, language), m: tallyText(row.review, language) }
         const key = row.failed.n > 0 && row.review.n > 0 ? "home.needs.space" : row.failed.n > 0 ? "home.needs.spaceFailed" : "home.needs.spaceReview"
-        return { text: s(key, values), actions: <RowLink href={spaceHref("/", row.spaceId)}><span data-main="true">{t("x.open")}</span></RowLink> }
+        return { kind: s("home.kind.space"), text: s(key, values), answers: <GoTo main href={spaceHref("/", row.spaceId)}>{t("x.open")}</GoTo> }
       }
       case "moreSpaces":
-        return { text: s("home.needs.moreSpaces", { n: number(row.n) }), actions: <RowLink href={placeHref("settings.spaces")}><span data-main="true">{t("x.open")}</span></RowLink> }
+        return { kind: s("home.kind.space"), text: s("home.needs.moreSpaces", { n: number(row.n) }), answers: <GoTo main href={placeHref("settings.spaces")}>{t("x.open")}</GoTo> }
       case "reviews":
-        return { text: s("home.needs.reviews", { n: number(row.n) }), actions: <RowLink href="/reviews"><span data-main="true">{openLabel("reviews")}</span></RowLink> }
+        return { kind: s("home.kind.reviews"), text: s("home.needs.reviews", { n: number(row.n) }), answers: <GoTo main href="/reviews">{openLabel("reviews")}</GoTo> }
     }
   }
 
-  const hint = keysOn && !coarse && rows.find((row) => row.key === focused)?.type === "memory" && !decided.has(focused?.slice("memory:".length) ?? "")
+  const asked = current === undefined ? undefined : ask(current)
+  const square = <i ref={mark} className="x-home-square" data-tone={asked?.bad === true ? "bad" : undefined} />
+  const max = phone ? WAITING_PHONE : WAITING
+  const listed = waiting.slice(0, waiting.length > max ? max - 1 : max)
+  const rest = waiting.slice(listed.length)
   return (
-    <section className="x-home-block" data-block="needs" aria-labelledby="x-home-needs">
-      <div className="x-home-head">
-        <h2 id="x-home-needs" className="x-lab">{s("home.needs")}</h2>
-        <span className="x-spacer" />
-        <span className="x-home-hint" aria-hidden={hint ? undefined : true} data-on={hint ? "true" : undefined}>
-          <kbd className="x-kbd">Y</kbd>{s("home.hint.confirm")}<kbd className="x-kbd">N</kbd>{s("home.hint.reject")}<kbd className="x-kbd">E</kbd>{s("home.hint.correct")}
-        </span>
+    <section className="x-home-needs" data-block="needs" aria-labelledby="x-home-needs">
+      <h2 id="x-home-needs" className="visually-hidden">{s("home.needs")}</h2>
+      <div ref={block} className="x-home-question" data-testid="question" data-question={current?.key ?? ""} data-type={current?.type} data-keys="list" tabIndex={current?.type === "memory" ? 0 : -1} aria-labelledby="x-home-question">
+        {asked === undefined ? (
+          <>
+            <p id="x-home-question" className="x-home-ask-text">{s(partial ? "home.needs.partial" : "home.nothing")}</p>
+            {partial && <p className="x-home-answers"><button type="button" className="x-button" onClick={onRetry}>{t("common.retry")}</button></p>}
+          </>
+        ) : (
+          <>
+            {asked.kind !== undefined && <p className="x-home-kind">{square}{asked.kind}</p>}
+            <p id="x-home-question" className="x-home-ask-text" data-long={asked.text.length > LONG ? "true" : undefined} title={asked.text}>{asked.kind === undefined && square}{asked.text}</p>
+            {asked.evidence !== undefined && <p className="x-home-evidence-line">{asked.evidence}</p>}
+            <div className="x-home-answers">
+              {asked.answers}
+              {current !== undefined && waiting.length > 0 && <button type="button" className="x-button x-home-bare" onClick={() => { putOff(current) }}>{s("home.later")}</button>}
+            </div>
+          </>
+        )}
       </div>
-      <ul
-        ref={list} className="x-home-needs" data-keys="list" data-testid="needs"
-        onFocus={(event) => {
-          const target = event.target as HTMLElement
-          const row = target.closest<HTMLElement>("[data-row]")
-          if (row === null) return
-          setActive(row.dataset["row"])
-          // The letters work on the row itself, not on a button inside it: the hint stands only then.
-          setFocused(target === row ? row.dataset["row"] : undefined)
-        }}
-        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined) }}
-      >
-        {rows.map((row) => {
-          const { text, actions, done } = draw(row)
-          return (
-            <li key={row.key} className="x-home-item" data-row={row.key} data-type={row.type} data-done={done === true ? "true" : undefined} tabIndex={row.key === stop ? 0 : -1}>
-              <i className="x-icon" data-icon={ICON[row.type]} aria-hidden="true" />
-              <span className="x-home-item-text">{text}</span>
-              <span className="x-home-item-actions">{actions}</span>
-            </li>
-          )
-        })}
-      </ul>
-      {partial && (
-        <p className="x-home-partial">
-          <span>{s("home.needs.partial")}</span>
-          <button type="button" className="x-button x-home-bare" data-size="small" onClick={onRetry}>{t("common.retry")}</button>
-        </p>
-      )}
+      <div className="x-home-waiting">
+        {waiting.length > 0 && <p className="x-lab">{s("home.more", { n: total(waiting) })}</p>}
+        <ul data-testid="waiting">
+          {listed.map((row) => {
+            const { text, bad } = ask(row)
+            return (
+              <li key={row.key} data-type={row.type}>
+                <button type="button" title={text} onClick={() => { setChosen(row.key); setLater((keys) => keys.filter((key) => key !== row.key)); block.current?.focus({ preventScroll: true }) }}>
+                  <i className="x-home-square" data-tone={bad === true ? "bad" : undefined} /><span>{text}</span>
+                </button>
+              </li>
+            )
+          })}
+          {rest.length > 0 && <li className="x-home-rest" data-type="rest">{s("home.others", { n: total(rest) })}</li>}
+        </ul>
+        {partial && asked !== undefined && (
+          <p className="x-home-partial">
+            <span>{s("home.needs.partial")}</span>
+            <button type="button" className="x-button x-home-bare" data-size="small" onClick={onRetry}>{t("common.retry")}</button>
+          </p>
+        )}
+      </div>
     </section>
   )
 }

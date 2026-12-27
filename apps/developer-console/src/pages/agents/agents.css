@@ -16,7 +16,35 @@
 .x-agt-unread { display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 6px var(--x-pad); border-bottom: 1px dashed var(--x-hair); color: var(--danger); font-size: 12.5px; }
 .x-agt-unread > span { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .x-agt-unread > .x-link { flex: none; }
+/* Under the last row, not at the foot of the page: the line belongs to the list. */
+.x-agt-list:has(+ .x-agt-scope) { flex: 0 1 auto !important; }
 .x-agt-scope { padding: 12px var(--x-pad); }
+
+/* ---- Management keys, under the list ---- */
+/* The list keeps room for a few rows; what does not fit then scrolls with the section. */
+.x-agt-list:has(~ .x-agt-manage) { min-height: 240px; }
+.x-agt-manage { padding: 16px var(--x-pad) 20px; border-top: 1px dashed var(--line-strong); }
+.x-agt-manage .x-lab { margin: 0; }
+.x-agt-manage [data-soon="true"] { color: var(--danger); }
+
+/* ---- Lanes ---- */
+/* The cell shows what passes its edge: a figure on its way to another lane, and the line that joins two rows. */
+.x-agt-list td:has(> .x-agt-lane) { align-self: stretch; overflow: visible; }
+.x-agt-list td > .x-agt-lane { position: relative; flex: 1 1 auto; align-self: stretch; overflow: visible; }
+.x-agt-lane[data-level]::before { content: ""; position: absolute; top: 50%; right: 0; left: 0; border-top: 1px solid var(--muted); }
+.x-agt-lane[data-level="review"]::before { border-top-style: dashed; }
+.x-agt-lane[data-level="read"]::before { border-top-style: dotted; }
+/* The figure stands on the line, with the ground of its row around it. */
+.x-agt-lane > .x-agt-at { position: absolute; z-index: 1; top: 50%; left: 6px; margin-top: -7px; color: var(--ink); }
+.x-agt-lane > .x-agt-at[data-when="before"] { color: var(--muted); }
+.x-agt-lane[data-join]::after { content: ""; position: absolute; top: 0; bottom: -1px; left: 0; border-left: 1.5px solid var(--accent); }
+.x-agt-lane[data-join="start"]::after { top: 50%; width: 4px; border-top: 1.5px solid var(--accent); }
+.x-agt-lane[data-join="end"]::after { bottom: 50%; width: 4px; border-bottom: 1.5px solid var(--accent); }
+.x-agt-key { display: flex; flex-wrap: wrap; gap: 4px 20px; min-width: 0; }
+.x-agt-key > span { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.x-agt-key i { width: 24px; border-top: 1px solid var(--muted); }
+.x-agt-key i[data-level="review"] { border-top-style: dashed; }
+.x-agt-key i[data-level="read"] { border-top-style: dotted; }
 
 /* ---- Inspector ---- */
 .x-agt-note { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -61,6 +89,9 @@
 @media (max-width: 767px) {
   .x-agt-list .x-cell-name { padding-left: 32px !important; }
   .x-agt-list tr[aria-expanded] .x-cell-name { padding-left: 0 !important; }
+  /* In the second line of a row the link is as high as its text; what a finger meets is 44px around it. */
+  .x-agt-list td .x-link { position: relative; min-height: 0; }
+  .x-agt-list td .x-link::before { content: ""; position: absolute; inset: calc((100% - 44px) / 2) 0; }
   .x-agt-select, .x-agt-form input { height: 44px; min-height: 44px; font-size: 16px; }
   .x-agt-form .x-button, .x-agt-add .x-button, .x-agt-buttons .x-button { min-height: 44px; }
   .x-agt-space { flex-wrap: wrap; }

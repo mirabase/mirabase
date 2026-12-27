@@ -11,6 +11,7 @@ import { num } from "./format.ts"
 import { rowHref, rowPlace } from "./ItemList.tsx"
 import type { SentRow } from "./pack.ts"
 import { CONTEXT_STRINGS } from "./strings.ts"
+import { Also } from "../../x/Also.tsx"
 
 export function ItemDetail({ row, spaceId, onClose }: { readonly row: SentRow; readonly spaceId: string | undefined; readonly onClose: () => void }) {
   const { language } = useI18n()
@@ -36,7 +37,7 @@ export function ItemDetail({ row, spaceId, onClose }: { readonly row: SentRow; r
           {place !== undefined && <><dt>{s("col.source")}</dt><dd>{href === undefined ? place : <a className="x-link x-mono" href={href} onClick={onLinkClick}>{place}</a>}</dd></>}
           {place === undefined && href !== undefined && <><dt>{s("col.source")}</dt><dd><a className="x-link" href={href} onClick={onLinkClick}>{s("detail.open")}</a></dd></>}
           {item !== undefined && <><dt>{s("detail.why")}</dt><dd>{selectionLabel(item.selected_by, (key, fallback) => lookup(language, key, fallback))}</dd></>}
-          <dt>{s("detail.form")}</dt><dd>{l(row.detail === "card" ? "cx.detail.card" : row.detail === "pointer" ? "cx.detail.pointer" : "cx.detail.full")} · {s("budget.tokens", { n: `≈${num(row.tokens, language)}` })}</dd>
+          <dt>{s("detail.form")}</dt><dd>{l(row.detail === "card" ? "cx.detail.card" : row.detail === "pointer" ? "cx.detail.pointer" : "cx.detail.full")}<Also>{s("budget.tokens", { n: `≈${num(row.tokens, language)}` })}</Also></dd>
           {(item?.stated_date ?? item?.occurred_at) !== undefined && <><dt>{s("detail.dated")}</dt><dd>{item?.stated_date ?? formatDateTime(item?.occurred_at ?? "", language)}</dd></>}
           {item?.modified_at !== undefined && <><dt>{s("detail.modified")}</dt><dd>{formatDateTime(item.modified_at, language)}</dd></>}
         </dl>

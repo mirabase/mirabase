@@ -7,7 +7,6 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { createAccessApi } from "../../access-api.ts"
 import type { Api, Capability, Space } from "../../api.ts"
 import { useI18n, useStrings } from "../../i18n.ts"
-import { POLL_INTERVAL_MS } from "../../onboarding.ts"
 import { notify } from "../../shell/notices.tsx"
 import { formatDateTime, formatTimestamp } from "../../time.ts"
 import { docsUrl } from "../../ui.tsx"
@@ -113,14 +112,14 @@ export function Secret({ token, again = false }: { readonly token: string | unde
   )
 }
 
-/** The meta line of a new key: `Created · Reads and writes Product docs · Expires 22 Mar 2027`. */
+/** The meta line of a new key: Created, what it may do, when it expires. */
 export function CreatedMeta({ access, expires }: { readonly access: string; readonly expires?: string | undefined }) {
   const s = useStrings(CONNECT_STRINGS)
   return (
     <>
       <span className="x-con-created"><i className="x-dot" data-tone="ok" aria-hidden="true" />{s("created")}</span>
-      <span aria-hidden="true">·</span><span>{access}</span>
-      {expires !== undefined && <><span aria-hidden="true">·</span><span>{expires}</span></>}
+      <span>{access}</span>
+      {expires !== undefined && <span>{expires}</span>}
     </>
   )
 }
@@ -160,7 +159,6 @@ function Waiting({ look, onConnected, onOpenAgent }: { readonly look: () => Prom
   const s = useStrings(CONNECT_STRINGS)
   const { t, language } = useI18n()
   const [now, setNow] = useState<WaitState>({ state: "waiting" })
-  const [every, setEvery] = useState(POLL_INTERVAL_MS)
   const [turn, setTurn] = useState(0)
   const connected = useRef(onConnected)
   connected.current = onConnected
@@ -171,7 +169,6 @@ function Waiting({ look, onConnected, onOpenAgent }: { readonly look: () => Prom
     return watchFirstRequest({
       look,
       hidden: () => document.visibilityState === "hidden",
-      onPace: setEvery,
       onState: (next) => {
         setNow(next)
         if (!told.current && (next.state === "idle" || next.state === "seen")) { told.current = true; connected.current?.() }
@@ -183,12 +180,10 @@ function Waiting({ look, onConnected, onOpenAgent }: { readonly look: () => Prom
     : now.state === "idle" ? s("connected.idle")
       : now.state === "retrying" ? s("check.retry", { why })
         : now.state === "paused" ? s("check.paused") : now.state === "never" ? s("check.never", { why }) : s("waiting")
-  const done = now.state === "seen" || now.state === "never" || now.state === "paused"
   return (
     <div className="x-con-wait" data-state={now.state} data-testid="first-request">
       <i className="x-dot" data-tone={now.state === "seen" || now.state === "idle" ? "ok" : now.state === "never" || now.state === "paused" ? undefined : now.state === "retrying" ? "bad" : "info"} aria-hidden="true" />
       <span role="status" title={now.state === "seen" ? formatTimestamp(now.at, language) : undefined}>{line}</span>
-      {!done && <span className="x-con-every">{s("every", { n: every / 1000 })}</span>}
       {now.state === "paused" && <button type="button" className="x-button" onClick={() => { setTurn((last) => last + 1) }}>{s("check.again")}</button>}
       {(now.state === "seen" || now.state === "idle") && <button type="button" className="x-button" onClick={() => { onOpenAgent(now.what) }}>{s("openAgent")}</button>}
     </div>

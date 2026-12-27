@@ -7,7 +7,7 @@
  * The key is never printed: not in a question, not in a plan, not in a command shown to the person.
  */
 import { checkKey, describeKey, type Fetch, isCloud, offersSignIn } from "./auth.js";
-import { apiBase, type Auth, connectorSteps, HOSTS, type Host, type McpLinkOptions } from "./index.js";
+import { apiBase, type Auth, connectorSteps, HOSTS, type Host, type McpLinkOptions, mcpUrl } from "./index.js";
 import {
   CONSENT_NOTE,
   cursorKeyNote,
@@ -59,6 +59,12 @@ export function describeStep(step: InstallStep, brief = false): string {
   if (step.note !== undefined) lines.push(...step.note.split("\n").map((line) => `    ${line}`));
   if (step.snippet !== undefined) lines.push(...step.snippet.trimEnd().split("\n").map((line) => `      ${line}`));
   return lines.join("\n");
+}
+
+/** The address the entries get, shown before a key is checked there or an entry is written. */
+export function addressLine(options: McpLinkOptions, environment: InstallEnvironment): string {
+  const named = options.apiUrl !== undefined && options.apiUrl === environment.env.MIRABASE_API_URL?.trim();
+  return `Address: ${mcpUrl(options)}${named ? " (from MIRABASE_API_URL)" : ""}`;
 }
 
 /** What a run ends with: where each application signs in, the connector steps, and what the key still needs. */
@@ -316,6 +322,7 @@ export async function interactiveInstall(session: Session): Promise<number> {
     prompter.print("");
   }
 
+  prompter.print(addressLine({ ...given, auth }, environment));
   let key: KeyChoice | undefined;
   if (auth === "key") {
     key = await obtainKey(session, given, hosts);

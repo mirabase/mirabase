@@ -1,4 +1,4 @@
-# Providers and plugins
+# Model providers and plugins in Mirabase
 
 Mirabase talks to every external model or tool through a typed **port**. Each port has a **registry**, and one
 environment variable picks the implementation. The built-in adapters cover a few hosted model services and anything

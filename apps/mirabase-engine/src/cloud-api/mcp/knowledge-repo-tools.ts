@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import type { KnowledgeRepo } from "../../developer-api/knowledge-repos-config.js"
 import type { Capability } from "../../access/auth/index.js"
+import { runWithPublishedFilesOnly } from "../../access/auth/internal-request-context.js"
 import type { CloudApiLanes } from "../lanes.js"
 import { developerMcpTool, DEVELOPER_MCP_TOOLS, type DeveloperMcpToolName, type DeveloperToolContext } from "./developer-tools.js"
 import { developerToolInvalidParams } from "./developer-bridge.js"
@@ -14,6 +15,10 @@ import { rpcError, rpcSuccess, type JsonRpcId, type JsonRpcResponse, type McpPro
  * narrowing, rate limits and audit of the repository key). This layer only narrows the arguments, pins the Space and
  * prepends the attribution to successful results.
  *
+ * Every forwarded call runs under `runWithPublishedFilesOnly`, so `/v2` answers it with published files only
+ * (`paths/published-files.ts`), whatever the key itself may read. `publicTool` does it for all tools: a tool does not
+ * filter its own results.
+ *
  * Read only: list files, read a file, search, get context. `mira.answer` spends model budget and is listed only when
  * the repository manifest has `answer: true`, the deployment sets a daily answer limit and the key has
  * `knowledge:answer`. There are no write, memory, conversation, trash or activity tools.
@@ -22,8 +27,8 @@ export const KNOWLEDGE_REPO_TOOL_NAMES = ["mira.search", "mira.context", "mira.f
 export type KnowledgeRepoToolName = (typeof KNOWLEDGE_REPO_TOOL_NAMES)[number]
 
 /**
- * Sources excluded from context: a repository is a set of files, so memory, agent profiles, recent changes and skills
- * must not leave through a public repository.
+ * Sources a pack is not built from, so they take no share of its budget. What may leave a repository does not rest on
+ * these weights but on `runWithPublishedFilesOnly`.
  */
 const FILES_ONLY_WEIGHTS = { memory: 0, agent_profile: 0, skills: 0, changes: 0 } as const
 
@@ -94,7 +99,8 @@ function publicTool<Schema extends z.ZodType>(spec: PublicToolSpec<Schema>): Kno
       if (!parsed.success) return invalidParams(context.id, spec.name, parsed.error, protocol)
       const delegate = developerMcpTool(spec.delegate, lanes)
       if (delegate === undefined) return rpcError(context.id, { code: -32_601, message: `Unknown tool: ${spec.name}` })
-      return withAttribution(await delegate.call(context, spec.args(parsed.data, repo), protocol), repo)
+      const response = await runWithPublishedFilesOnly(() => delegate.call(context, spec.args(parsed.data, repo), protocol))
+      return withAttribution(response, repo)
     },
   }
 }

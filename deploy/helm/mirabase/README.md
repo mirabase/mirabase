@@ -53,6 +53,11 @@ your own values file; the object store and vector index settings are then not ne
   small embedding model in the cluster (Qwen3-Embedding-0.6B on the CPU, downloaded once, 610 MiB), or name a hosted
   embeddings endpoint in `config`. Answers and memories need a chat model (`LLM_BASE_URL`, `LLM_MODEL`, and
   `LLM_API_KEY` in the Secret).
+- **Webhooks** work without a setting: the chart derives the key that encrypts their signing secrets from the runtime
+  Secret's `MIRABASE_OBJECT_STORE_KEY_SECRET` and keeps it in the Secret `<release>-webhook-key`. It cannot do so where a
+  tool renders the chart without a cluster (`helm template`, Argo CD) and you use `secret.existingSecret`: put
+  `MIRABASE_DEVELOPER_WEBHOOK_SECRET_KEY` (`openssl rand -base64 32`) in your Secret then. A key you set is always the
+  one used, and an empty one turns webhooks off.
 - **A private certificate authority** for the object store, the vector index or PostgreSQL: mount it with
   `extraVolumes` and `extraVolumeMounts`, and set `NODE_EXTRA_CA_CERTS` with `extraEnv` (`values.yaml` has the example).
 - **Image.** `image.repository` and `image.tag` default to `ghcr.io/mirabase/mirabase-engine` at the chart's

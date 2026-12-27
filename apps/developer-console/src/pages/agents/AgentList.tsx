@@ -4,11 +4,17 @@
  *
  * What no longer works is left out unless the address asks for it (`view=revoked`). Ticked rows can only be revoked;
  * the bar then holds that verb and its question. The list never says that there is nothing while a part was not read.
+ *
+ * Where there is room, the access is drawn: a lane per top folder of the Space in view, and the agent's last change on
+ * it (`lanes.ts`). A narrow list, a phone, and a row that does not reach this Space say the access in words.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
+import { edition } from "#edition"
+import { agentActionOf } from "../../agent-activity.ts"
 import { managesTeam } from "../../api.ts"
-import { joinNames, useI18n, useStrings } from "../../i18n.ts"
+import { joinNames, joinParts, useI18n, useStrings } from "../../i18n.ts"
+import { setLivePaused, useLivePaused, useLiveState } from "../../live.ts"
 import { useKeys } from "../../shell/keys.ts"
 import { exactly, tallyOf, tallyText } from "../../tally.ts"
 import { ageText, formatShortDate, formatTimestamp } from "../../time.ts"
@@ -20,6 +26,7 @@ import { cutKeys } from "../../x/key-text.ts"
 import { List, type Column } from "../../x/List.tsx"
 import { hrefOf, onLinkClick, useAddress, withFilters } from "../../x/open.ts"
 import { offerVerbs, useVerbContext, useVerbs, verbSetOf, type VerbScope } from "../../x/registry.ts"
+import { fileName, shownPath } from "../../x/paths.ts"
 import { SelectionBar } from "../../x/SelectionBar.tsx"
 import type { BoardState, IconName, PageProps, VerbChange } from "../../x/types.ts"
 import { useCaps } from "../../x/use-caps.ts"
@@ -27,8 +34,12 @@ import { VerbButtons, type VerbAsk } from "../../x/VerbButtons.tsx"
 import { AGENTS_PATH, connectHref, connectStartOf, type AgentFilters } from "./address.ts"
 import { accessText, daysLeft, expiresSoon, filterRows, labelsOf, type AgentItem } from "./agents-view.ts"
 import type { AgentSourcesRead } from "./contract.ts"
+import { Lane, LaneKey, LanePass, useLaneMotion, useWide, type Join } from "./Lane.tsx"
+import { laneLevel, laneOfPath, lastOf, meetingOf, reachIn, REST, type Last, type Reach } from "./lanes.ts"
 import { rowName } from "./sources.ts"
 import { AGENTS_STRINGS, type AgentsKey } from "./strings.ts"
+import { useLanes } from "./use-lanes.ts"
+import { Also } from "../../x/Also.tsx"
 
 export type AgentListProps = PageProps & {
   /** `undefined` while the first read runs, and when it failed (`error`). */
@@ -40,6 +51,8 @@ export type AgentListProps = PageProps & {
   readonly onChanged: () => void
   /** The rows on screen in their order, for Previous and Next of the inspector. */
   readonly onOrder: (ids: readonly string[]) => void
+  /** What stands under the list: the management keys. */
+  readonly below?: ReactNode
   readonly children: ReactNode
 }
 
@@ -50,6 +63,12 @@ const GROUPS: readonly { readonly id: Group; readonly label: AgentsKey }[] = [
   { id: "agent", label: "group.agents" }, { id: "key", label: "group.keys" }, { id: "host", label: "group.found" },
 ]
 const NO_IDS: ReadonlySet<string> = new Set()
+const DAY_MS = 86_400_000
+const DID: Readonly<Record<ReturnType<typeof agentActionOf>, AgentsKey>> = {
+  "retrieval.search": "did.search", "retrieval.context": "did.ask", "retrieval.answer": "did.ask", "tree.read": "did.list", "entry.read": "did.read",
+  "entry.write": "did.write", "entry.delete": "did.write", "memory.create": "did.memory", "memory.forget": "did.memory", "memory.update": "did.memory",
+  "memory.read": "did.memoryRead", "other": "did.other",
+}
 const idOf = (row: Row): string => row.id
 
 /** What could not be read, each part by its name. */
@@ -100,6 +119,37 @@ export function AgentList(p: AgentListProps) {
   const order = useMemo(() => shown.flatMap((row) => (row.item?.open === undefined ? [] : [row.id])), [shown])
   useEffect(() => { onOrder(order) }, [order, onOrder])
   const byId = useMemo(() => new Map(shown.map((row) => [row.id, row])), [shown])
+
+  // ---- The lanes ----
+  const box = useRef<HTMLDivElement>(null)
+  const wide = useWide(box) && !filters.revoked
+  // Once drawn they are followed on, also while an open record leaves no room for them.
+  const [asked, setAsked] = useState(false)
+  useEffect(() => { if (wide) setAsked(true) }, [wide])
+  const found = useLanes(api, space?.id, read === undefined ? undefined : rows, { enabled: asked, logs: manages, cli: edition.name === "local" })
+  const lanes = wide ? found ?? undefined : undefined
+  const drawn = useMemo(() => {
+    if (lanes === undefined) return undefined
+    const reach = new Map<string, Reach>()
+    const last = new Map<string, Last>()
+    for (const { item } of shown) {
+      const may = item === undefined ? undefined : reachIn(item, read?.read, lanes.spaceId)
+      if (item === undefined || may === undefined) continue
+      reach.set(item.id, may)
+      const did = lastOf(item, lanes.changes.get(item.id), lanes.logs, lanes.spaceId)
+      if (did !== undefined) last.set(item.id, did)
+    }
+    const meeting = meetingOf(lanes.changes, shown.flatMap((row) => (reach.has(row.id) ? [row.id] : [])), lanes.folders)
+    const joins = new Map<string, Join>()
+    if (meeting !== undefined) {
+      const [from, to] = meeting.rows.map((id) => shown.findIndex((row) => row.id === id))
+      for (let index = from ?? 0; index <= (to ?? -1); index += 1) joins.set(shown[index]?.id ?? "", index === from ? "start" : index === to ? "end" : "through")
+    }
+    return { reach, last, meeting, joins }
+  }, [lanes, shown, read])
+  useLaneMotion(box, lanes)
+  const paused = useLivePaused()
+  const feed = useLiveState()
 
   // ---- Ticks and verbs ----
   const tickable = useMemo(() => shown.flatMap((row) => (row.item?.status === "active" && row.item.may.revoke ? [row.item] : [])), [shown])
@@ -182,10 +232,17 @@ export function AgentList(p: AgentListProps) {
             id: "expiring", label: s("expiring"), tone: "bad", on: expiring, onToggle: () => { set({ expiring: expiring ? undefined : "1" }, { replace: true }) },
             ...(soon === 0 ? {} : { count: tallyOf(soon, complete) }),
           }] : []}
-          right={(filters.revoked || ended > 0) && (
-            <a className="x-link" href={viewHref} onClick={onLinkClick}>
-              {filters.revoked ? s("ended.back") : <>{s("ended")} <span className="x-num">{tallyText(tallyOf(ended, complete), language)}</span></>}
-            </a>
+          right={(
+            <>
+              {(filters.revoked || ended > 0) && (
+                <a className="x-link" href={viewHref} onClick={onLinkClick}>
+                  {filters.revoked ? s("ended.back") : <>{s("ended")} <span className="x-num">{tallyText(tallyOf(ended, complete), language)}</span></>}
+                </a>
+              )}
+              {lanes !== undefined && (paused || (feed !== undefined && feed !== "off")) && (
+                <button type="button" className="x-link" aria-pressed={paused} onClick={() => { setLivePaused(!paused) }}>{s(paused ? "resume" : "pause")}</button>
+              )}
+            </>
           )}
         />
       )
@@ -204,23 +261,57 @@ export function AgentList(p: AgentListProps) {
     if (item.status !== "active") return muted(s(`status.${item.status}`))
     const phrase = accessText(item.access, s)
     const labels = labelsOf(item)
-    const whole = labels === undefined ? phrase : `${phrase} · ${labels}`
+    const whole = joinParts([phrase, labels], language)
     return <span title={whole}>{whole}</span>
   }
   const expiryCell = (item: AgentItem): ReactNode => {
     const days = daysLeft(item)
     if (item.kind === "host") return null
-    // A sign-in has no end the console is told of: a dash, not "Never".
-    if (item.kind === "signin" || item.keys.length === 0) return muted("–")
-    if (days === undefined || item.expiresAt === undefined) return muted(s("never"))
-    return <span title={formatTimestamp(item.expiresAt, language)} data-soon={expiresSoon(item) ? "true" : undefined}>{s("days", { n: days })}</span>
+    // Only an end is worth a word: a key that never expires, and a sign-in whose end is not told, say nothing.
+    if (days === undefined || item.expiresAt === undefined) return null
+    return <span title={formatTimestamp(item.expiresAt, language)} data-soon={expiresSoon(item) ? "true" : undefined}>{days === 0 ? s("days.today") : s("days", { n: days })}</span>
   }
+  const didText = (last: Last): string => last.kind === "change" ? s(`did.${last.op}`, { file: fileName(last.path) })
+    : last.kind === "late" ? s("did.late") : last.failed ? s("did.failed") : s(DID[agentActionOf(last.route)])
+  const lastCell = (item: AgentItem): ReactNode => {
+    if (item.found !== undefined || drawn?.reach.has(item.id) !== true) return accessCell(item)
+    const last = drawn.last.get(item.id)
+    const labels = labelsOf(item)
+    const said = joinParts([labels, last === undefined ? undefined : didText(last)], language)
+    return <span className="x-agt-last" data-last={last === undefined ? undefined : `${last.kind} ${last.at}`} title={last?.kind === "change" ? shownPath(last.path) : said}>{said}</span>
+  }
+  const lane = (id: string, head: string): Column<Row> => ({
+    id: `lane:${id}`, head, ownHead: true, width: "minmax(56px, 1fr)", phone: "hide",
+    cell: ({ id: rowId, item }) => {
+      if (lanes === undefined || drawn === undefined) return null
+      const join = drawn.meeting?.lane === id ? drawn.joins.get(rowId) : undefined
+      if (item === undefined || !drawn.reach.has(rowId)) return join === undefined ? null : <LanePass />
+      const change = lanes.changes.get(rowId)
+      const other = join === undefined || join === "through" ? undefined : byId.get(drawn.meeting?.rows.find((one) => one !== rowId) ?? "")?.item
+      return (
+        <Lane
+          id={id} level={laneLevel(drawn.reach.get(rowId), lanes.folders, id)} join={join} met={other === undefined ? undefined : rowName(other, language)}
+          here={change === undefined || laneOfPath(lanes.folders, change.path) !== id ? undefined : Date.now() - Date.parse(change.at) < DAY_MS ? "now" : "before"}
+        />
+      )
+    },
+  })
+  const seenAt = (item: AgentItem): string | undefined => drawn?.last.get(item.id)?.at ?? item.lastSeenAt
+  const { others = [], more = false, loose = false } = lanes?.folders ?? {}
   const columns: readonly Column<Row>[] = [
-    { id: "access", head: s("col.access"), width: "minmax(180px, 2fr)", phone: "line", cell: (row) => (row.item === undefined ? null : accessCell(row.item)) },
+    ...(lanes === undefined ? [] : [
+      ...lanes.folders.shown.map((name) => lane(name, name)),
+      ...(others.length > 0 || more ? [lane(REST, s(more ? "lane.more" : "lane.others", { n: others.length }))] : loose ? [lane(REST, s("lane.top"))] : []),
+    ]),
+    lanes !== undefined ? { id: "last", head: s("col.last"), width: "minmax(180px, 2fr)", phone: "line", cell: (row) => (row.item === undefined ? null : lastCell(row.item)) }
+    : { id: "access", head: s("col.access"), width: "minmax(180px, 2fr)", phone: "line", cell: (row) => (row.item === undefined ? null : accessCell(row.item)) },
     {
       id: "seen", head: s("col.seen"), width: "88px", hideBelow: 700, phone: "hide",
-      cell: ({ item }) => (item === undefined || item.kind === "host" ? null
-        : item.lastSeenAt === undefined ? muted("–") : <span title={formatTimestamp(item.lastSeenAt, language)}>{ageText(item.lastSeenAt, language)}</span>),
+      cell: ({ item }) => {
+        if (item === undefined || item.kind === "host") return null
+        const at = seenAt(item)
+        return at === undefined ? muted("–") : <span title={formatTimestamp(at, language)}>{ageText(at, language)}</span>
+      },
     },
     filters.revoked
       ? { id: "ended", head: s("col.ended"), width: "76px", align: "end", phone: "side", cell: ({ item }) => (item?.endedAt === undefined ? null : <span title={formatTimestamp(item.endedAt, language)}>{formatShortDate(item.endedAt, language)}</span>) }
@@ -239,7 +330,7 @@ export function AgentList(p: AgentListProps) {
     const who = item.personId === undefined ? undefined : item.personId === self ? s("you") : item.person
     // Two agents of one name: the day each connected tells them apart.
     const extra = [who, item.twin === true && item.createdAt !== undefined ? formatShortDate(item.createdAt, language) : undefined, item.older === true ? s("older") : undefined].filter((part) => part !== undefined)
-    return extra.length === 0 ? null : <span className="x-agt-who">· {extra.join(" · ")}</span>
+    return extra.length === 0 ? null : <Also className="x-agt-who">{joinParts(extra, language)}</Also>
   }
   const toggle = (row: Row) => {
     setClosed((now) => {
@@ -252,7 +343,8 @@ export function AgentList(p: AgentListProps) {
   const missing = useMissing(read)
   const clear = <button type="button" className="x-button" onClick={clearFilters}>{t("common.clearFilters")}</button>
   const state: BoardState = p.error !== undefined ? { kind: "error", title: s("failed"), message: reasonOfError(p.error.error, t, language), retry: onChanged }
-    : read === undefined ? { kind: "loading" }
+    // With room for the lanes the list waits for them: nothing moves aside when they come.
+    : read === undefined || (wide && space !== undefined && found === undefined) || (wide && !asked) ? { kind: "loading" }
       : shown.length > 0 ? { kind: "ready" }
         : !manages && read.signIn === "none" ? { kind: "denied", title: s("denied") }
           : filtered && rows.length > 0 ? { kind: "empty", title: s("none"), action: clear }
@@ -273,7 +365,7 @@ export function AgentList(p: AgentListProps) {
             </div>
           )}
           <div
-            className="x-agt-list"
+            ref={box} className="x-agt-list"
             onClickCapture={(event) => {
               // A group's name opens and closes it, as the rest of its row does; with a modifier key the link is the browser's.
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return
@@ -291,11 +383,13 @@ export function AgentList(p: AgentListProps) {
               iconOf={(row): IconName => (row.group === "key" ? "key" : "agent")} afterName={afterName}
               markOf={(row) => (row.item === undefined ? undefined : tickable.includes(row.item) ? undefined : "fixed")}
               onFocusRow={(row) => { setFocused(row?.id) }}
+              {...(lanes !== undefined && state.kind === "ready" ? { foot: <LaneKey /> } : {})}
               {...(tickable.length > 0 ? { selected, onSelect: select } : {})}
               menuOf={(row) => (row.item?.open === undefined ? null : <VerbButtons set={setOf(row.item)} list="menu" max={0} onAsk={setAsk} />)}
             />
           </div>
           {!manages && state.kind !== "denied" && read !== undefined && <p className="x-agt-note x-agt-scope">{t("agents.memberScope")}</p>}
+          {p.below}
         </div>
         {p.children}
       </div>

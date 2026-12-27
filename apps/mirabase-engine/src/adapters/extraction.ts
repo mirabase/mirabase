@@ -3,7 +3,7 @@ import { Worker } from "node:worker_threads"
 import type { FilePayload, ParsedDocument, PdfTextExtractor } from "@mirabase/document-parsing"
 
 import { currentJobSignal } from "../processing-contracts/job-signal.js"
-import { DEFAULT_EXTRACTION_LIMITS, ExtractionPool, type ExtractionLimits } from "./extraction-pool.js"
+import { DEFAULT_EXTRACTION_LIMITS, ExtractionPool, heapCeilingMb, type ExtractionLimits } from "./extraction-pool.js"
 import type { ExtractionOp, ExtractionTasks } from "./extraction-tasks.js"
 // A cycle with `parsers.ts` (it imports the isolated calls below); both sides use the other only inside functions.
 import { pluginParserFor } from "./parsers.js"
@@ -17,7 +17,8 @@ import { loadedPluginFiles } from "./registry/file-parsers.js"
  * Configuration is read from the process environment once, on first use:
  * - `MIRABASE_EXTRACTION_THREADS` (default: 2, or 1 on a single-core machine): parses that run at once;
  * - `MIRABASE_EXTRACTION_TIMEOUT_MS` (default 20000): the base budget; each MiB of input adds 1 s;
- * - `MIRABASE_EXTRACTION_MEMORY_MB` (default 1024): the heap limit of each worker thread.
+ * - `MIRABASE_EXTRACTION_MEMORY_MB` (default 1024): the heap budget of each worker thread; its buffers get half of
+ *   it on top, plus three times the file's size (`extractionBufferBudgetBytes`).
  */
 
 const ENV = {
@@ -78,7 +79,7 @@ import(workerData.entry);
 `
 
 function spawnWorker(limits: ExtractionLimits): Worker {
-  const resourceLimits = { maxOldGenerationSizeMb: limits.memoryMb, maxYoungGenerationSizeMb: 64 }
+  const resourceLimits = { maxOldGenerationSizeMb: heapCeilingMb(limits), maxYoungGenerationSizeMb: 64 }
   if (import.meta.url.endsWith(".ts")) {
     const entry = new URL("./extraction-worker.ts", import.meta.url).href
     return new Worker(SOURCE_BOOTSTRAP, { eval: true, workerData: { entry }, resourceLimits })

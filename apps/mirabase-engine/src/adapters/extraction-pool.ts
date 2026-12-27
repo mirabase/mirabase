@@ -19,8 +19,12 @@ import { log, type LogFields } from "../observability/logger.js"
  *   so 120 s for the 100 MiB buffered-file limit). Linear parsers finish far inside it; a superlinear blow-up does not. When
  *   it runs out the thread is terminated, the task fails with `ExtractionTimeoutError` (`extraction_timeout`, permanent)
  *   and a fresh thread takes its place.
- * - **Memory.** Each thread's V8 heap is capped (`memoryMb`). Running out terminates that thread only; the task fails as
- *   `document_too_large` (permanent). Without the cap a DOM of a crafted 64 MiB part could exhaust the whole process.
+ * - **Memory.** This thread measures each busy worker (`#watchMemory`): its V8 heap has the budget `memoryMb`, its buffers
+ *   (file bytes, decompressed data), which are not part of the heap, `extractionBufferBudgetBytes`. Above either (the heap
+ *   with some room for garbage, `heapStopMb`), the worker is terminated and the task fails as `document_too_large`
+ *   (permanent). V8's own limit lies higher (`heapCeilingMb`) and is only the backstop: when an allocation does not fit
+ *   under it, V8 can end the whole process, not the thread. That still happens, rarely, when a heap grows from below the
+ *   one to above the other between a few measurements.
  * - **Isolation.** The main thread only posts the input and waits, so HTTP, lease heartbeats and the other jobs keep their
  *   event loop while a parse runs. Job cancellation (`signal`) terminates the thread at once.
  *
@@ -43,7 +47,7 @@ export type ExtractionLimits = {
   readonly threads: number
   readonly baseBudgetMs: number
   readonly budgetPerMiBMs: number
-  /** V8 old-generation limit of each thread. Buffers holding file bytes live outside it. */
+  /** Heap budget of each thread. Buffers live outside the heap and have their own (`extractionBufferBudgetBytes`). */
   readonly memoryMb: number
 }
 
@@ -73,6 +77,44 @@ export function extractionBudgetMs(limits: ExtractionLimits, inputBytes: number)
   return limits.baseBudgetMs + Math.ceil(Math.max(0, inputBytes) / MIB) * limits.budgetPerMiBMs
 }
 
+/**
+ * How often a busy worker's memory is measured. A decompressor fills roughly 0.5 GB/s, so a worker passes its budget by
+ * some tens of MiB at most before it is stopped.
+ */
+const MEMORY_POLL_MS = 20
+/**
+ * The heap counts as over budget after this many measurements in a row above `heapStopMb`. Just before a collection the
+ * heap is full of garbage, so a parse that fits passes it for a moment; one that does not fit stays above it.
+ */
+const HEAP_POLLS_OVER_BUDGET = 3
+/** The PDF library holds up to three copies of the file at once; every other parser holds fewer. */
+const INPUT_COPIES = 3
+
+/**
+ * The buffers a task may hold outside the V8 heap: half the heap limit, plus the copies of its own input. With the
+ * default limits that is 512 MiB beside a heap of at most 1,152 MiB (`heapCeilingMb`): 3.3 GiB for two threads at their limits, of
+ * the 4 GiB the shipped containers get, before the copies of their inputs.
+ * Measured on large ordinary documents: a 95 MiB scanned PDF holds 299 MiB (budget 797), one page of 46 MiB of compressed
+ * vector drawing 457 MiB (budget 652), a workbook at the inflated size limit 133 MiB.
+ */
+export function extractionBufferBudgetBytes(limits: ExtractionLimits, inputBytes: number): number {
+  return Math.ceil(limits.memoryMb * MIB / 2) + INPUT_COPIES * Math.max(0, inputBytes)
+}
+
+/**
+ * The old-generation limit to start a worker with: an eighth above the budget, at least 64 MiB, so that a growing heap is
+ * measured above `heapStopMb`, and its thread stopped, before V8 runs out and ends the process. Much more room would let
+ * V8 collect later, and a parse that fits would stay above that point for longer.
+ */
+export function heapCeilingMb(limits: ExtractionLimits): number {
+  return limits.memoryMb + Math.max(64, Math.ceil(limits.memoryMb / 8))
+}
+
+/** Where a heap counts as over budget: halfway to V8's limit, because V8 collects late and leaves garbage above the budget. */
+function heapStopMb(limits: ExtractionLimits): number {
+  return (limits.memoryMb + heapCeilingMb(limits)) / 2
+}
+
 function describeSize(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`
   if (bytes < MIB) return `${(bytes / 1024).toFixed(1)} KiB`
@@ -100,7 +142,7 @@ export class ExtractionBusyError extends Error {
   }
 }
 
-/** The parser needed more heap than its thread may use. */
+/** The parser needed more heap, or more buffer memory, than its thread may use. */
 export class ExtractionMemoryError extends PermanentProcessingError {
   constructor(memoryMb: number) {
     super(`document_too_large: parsing this input needed more than the ${String(memoryMb)} MiB memory budget of a parser and was stopped. Split the file and ingest the parts.`)
@@ -171,6 +213,10 @@ type Slot = {
   ready: boolean
   task?: Task | undefined
   timer?: NodeJS.Timeout | undefined
+  /** The next memory measurement of the running task (`#watchMemory`). */
+  memoryTimer?: NodeJS.Timeout | undefined
+  /** The thread has finished a task before, so what it holds may be that task's garbage. */
+  reused: boolean
   /** Set once this slot is being torn down: its late messages and exit are ignored. */
   retired: boolean
 }
@@ -297,7 +343,7 @@ export class ExtractionPool {
       const idle = [...this.#slots].find((slot) => slot.ready && slot.task === undefined && !slot.retired)
       if (idle === undefined) {
         // Start another thread only while some queued task has no thread starting up for it.
-        const starting = [...this.#slots].filter((slot) => !slot.ready && !slot.retired).length
+        const starting = [...this.#slots].filter((slot) => !slot.ready && !slot.retired && slot.task === undefined).length
         if (this.#slots.size < this.#limits.threads && starting < this.#queued) {
           this.#startSlot()
           continue
@@ -312,7 +358,7 @@ export class ExtractionPool {
 
   #startSlot(): Slot {
     const worker = this.#spawn(this.#limits)
-    const slot: Slot = { worker, ready: false, retired: false }
+    const slot: Slot = { worker, ready: false, reused: false, retired: false }
     this.#slots.add(slot)
     worker.on("message", (reply: WorkerReply) => { this.#onMessage(slot, reply) })
     worker.on("error", (error: Error) => { this.#onFailure(slot, error) })
@@ -323,9 +369,17 @@ export class ExtractionPool {
   }
 
   #dispatch(slot: Slot, task: Task): void {
+    this.#assign(slot, task)
+    this.#start(slot, task)
+  }
+
+  #assign(slot: Slot, task: Task): void {
     slot.task = task
     this.#running.set(task.lane, (this.#running.get(task.lane) ?? 0) + 1)
     this.#lastServed.set(task.lane, this.#dispatches++)
+  }
+
+  #start(slot: Slot, task: Task): void {
     slot.worker.ref()
     slot.timer = setTimeout(() => {
       this.#settle(task, () => { task.reject(new ExtractionTimeoutError(task.budgetMs, task.inputBytes)) })
@@ -340,14 +394,58 @@ export class ExtractionPool {
       // Not structured-cloneable: a programming error in the caller, reported as it is.
       this.#settle(task, () => { task.reject(error) })
       this.#release(slot)
+      return
     }
+    this.#watchMemory(slot, task)
+  }
+
+  /**
+   * Measures a busy worker until its task is over, and stops it above a budget. The next measurement is planned only after
+   * the last one answered, so a worker inside a long native call collects none.
+   */
+  #watchMemory(slot: Slot, task: Task, heapPollsOver = 0): void {
+    const bufferBudget = extractionBufferBudgetBytes(this.#limits, task.inputBytes)
+    slot.memoryTimer = setTimeout(() => {
+      // Rejects while the worker is exiting; its `exit` event then ends the task.
+      void slot.worker.getHeapStatistics().catch(() => undefined).then((statistics) => {
+        if (slot.retired || slot.task !== task) return
+        if ((statistics?.external_memory ?? 0) > bufferBudget) {
+          this.#overBudget(slot, task, Math.round(bufferBudget / MIB))
+          return
+        }
+        const heapOver = (statistics?.used_heap_size ?? 0) > heapStopMb(this.#limits) * MIB ? heapPollsOver + 1 : 0
+        if (heapOver < HEAP_POLLS_OVER_BUDGET) this.#watchMemory(slot, task, heapOver)
+        else this.#overBudget(slot, task, this.#limits.memoryMb)
+      })
+    }, MEMORY_POLL_MS)
+    slot.memoryTimer.unref()
+  }
+
+  /**
+   * The slot's thread holds more than it may. On a thread that ran other tasks before, that can be their garbage, so the
+   * task runs once more, with its full time budget, on a thread of its own; there, what is held is the task's.
+   */
+  #overBudget(slot: Slot, task: Task, budgetMb: number): void {
+    log.warn("extraction.memory_exceeded", { op: task.op, memory_mb: budgetMb, input_bytes: task.inputBytes, rerun: slot.reused })
+    if (!slot.reused) this.#settle(task, () => { task.reject(new ExtractionMemoryError(budgetMb)) })
+    void this.#retire(slot)
+    if (slot.reused) this.#assign(this.#startSlot(), task)
+    this.#pump()
+  }
+
+  #stopTimers(slot: Slot): void {
+    clearTimeout(slot.timer)
+    clearTimeout(slot.memoryTimer)
+    slot.timer = undefined
+    slot.memoryTimer = undefined
   }
 
   #onMessage(slot: Slot, reply: WorkerReply): void {
     if (slot.retired) return
     if (reply.type === "ready") {
       slot.ready = true
-      this.#pump()
+      if (slot.task === undefined) this.#pump()
+      else this.#start(slot, slot.task)
       if (slot.task === undefined) slot.worker.unref()
       return
     }
@@ -371,10 +469,12 @@ export class ExtractionPool {
   #onFailure(slot: Slot, error: Error): void {
     if (slot.retired) return
     const task = slot.task
-    const outOfMemory = (error as { readonly code?: unknown }).code === "ERR_WORKER_OUT_OF_MEMORY"
+    if (task !== undefined && (error as { readonly code?: unknown }).code === "ERR_WORKER_OUT_OF_MEMORY") {
+      this.#overBudget(slot, task, this.#limits.memoryMb)
+      return
+    }
     if (task !== undefined) {
-      this.#settle(task, () => { task.reject(outOfMemory ? new ExtractionMemoryError(this.#limits.memoryMb) : new Error(`extraction worker failed: ${error.message}`)) })
-      if (outOfMemory) log.warn("extraction.memory_exceeded", { op: task.op, memory_mb: this.#limits.memoryMb, input_bytes: task.inputBytes })
+      this.#settle(task, () => { task.reject(new Error(`extraction worker failed: ${error.message}`)) })
     } else if (!slot.ready) {
       // A thread that cannot even load the parsers would fail every queued task the same way: fail them now rather than
       // respawn forever. This is an environment problem, so the error stays retryable.
@@ -402,16 +502,16 @@ export class ExtractionPool {
   }
 
   #release(slot: Slot): void {
-    if (slot.timer !== undefined) clearTimeout(slot.timer)
-    slot.timer = undefined
+    this.#stopTimers(slot)
     this.#vacate(slot)
+    slot.reused = true
     slot.worker.unref()
   }
 
   async #retire(slot: Slot): Promise<void> {
     if (slot.retired) return
     slot.retired = true
-    if (slot.timer !== undefined) clearTimeout(slot.timer)
+    this.#stopTimers(slot)
     this.#vacate(slot)
     this.#slots.delete(slot)
     await slot.worker.terminate().catch(() => undefined)

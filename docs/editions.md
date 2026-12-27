@@ -1,6 +1,6 @@
-# Open source and Mirabase Cloud
+# Mirabase open source and Mirabase Cloud: what is the difference?
 
-This repository is the complete Mirabase engine. Mirabase Cloud is the hosted service: it runs the same engine and adds what we need to operate it for many customers.
+Both run the same engine. This repository is the complete Mirabase engine under Apache-2.0, and you run it on your own machines. Mirabase Cloud is the hosted service: it adds sign-in, teams, billing, managed models and what we need to operate the engine for many customers.
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"fontSize": "15px", "primaryColor": "#fafaf8", "primaryTextColor": "#141414", "primaryBorderColor": "#b9b9b5", "lineColor": "#5b7fa8", "clusterBkg": "#f4f4f1", "clusterBorder": "#8a8a8f", "edgeLabelBackground": "#f4f4f1", "tertiaryColor": "#f4f4f1", "actorBkg": "#fafaf8", "actorBorder": "#8a8a8f", "actorTextColor": "#141414", "signalColor": "#5b7fa8", "signalTextColor": "#5b7fa8", "labelBoxBkgColor": "#e3e7ee", "labelBoxBorderColor": "#27486f", "labelTextColor": "#141414", "loopTextColor": "#5b7fa8", "noteBkgColor": "#e3e7ee", "noteTextColor": "#141414", "noteBorderColor": "#27486f", "activationBkgColor": "#e3e7ee", "actorLineColor": "#8a8a8f"}}}%%

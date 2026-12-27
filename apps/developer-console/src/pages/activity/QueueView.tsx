@@ -71,24 +71,24 @@ function Queue({ api }: Pick<PageProps, "api">) {
   const number = (n: number): string => n.toLocaleString(localeOf(language))
   const value = queue?.value
   const reason = error === undefined ? undefined : reasonOfError(error, t, language)
-  const figures: readonly (readonly [string, string])[] = value === undefined ? [] : [
-    [t("processing.queued"), number(value.queued)], [t("processing.running"), number(value.running)], [t("processing.due"), number(value.due)], [t("processing.delayed"), number(value.delayed)],
-    [t("processing.oldest"), waitText(t, value.oldest_queued_seconds)], [t("processing.eta"), waitText(t, value.eta_seconds)], [t("processing.limit"), number(value.limit)],
+  const count = (n: number | undefined) => (n === undefined ? undefined : number(n))
+  // While the queue is read its figures stand empty in their places: nothing below them moves when they come.
+  const figures: readonly (readonly [string, string | undefined])[] = [
+    [t("processing.queued"), count(value?.queued)], [t("processing.running"), count(value?.running)], [t("processing.due"), count(value?.due)], [t("processing.delayed"), count(value?.delayed)],
+    [t("processing.oldest"), value === undefined ? undefined : waitText(t, value.oldest_queued_seconds)], [t("processing.eta"), value === undefined ? undefined : waitText(t, value.eta_seconds)], [t("processing.limit"), count(value?.limit)],
   ]
+  const standing = value === undefined ? undefined : value.paused ? t("processing.paused") : value.queued + value.running === 0 ? t("processing.idle") : undefined
   if (value === undefined && error instanceof ApiError && error.status === 404) return <div className="x-list-state"><StateBlock title={s("q.none")} /></div>
   return (
     <div className="x-act-queue">
       {value === undefined && reason !== undefined && (
         <StateBlock tone="error" title={s("q.failed")} action={<button type="button" className="x-button" onClick={() => { void read() }}>{t("common.retry")}</button>}>{reason}</StateBlock>
       )}
-      {value === undefined && reason === undefined && <Skeleton height={48} />}
-      {value !== undefined && (
-        <section aria-label={t("processing.queue")}>
-          {value.paused && <p className="x-act-bad">{t("processing.paused")}</p>}
-          {!value.paused && value.queued + value.running === 0 && <p>{t("processing.idle")}</p>}
+      {(value !== undefined || reason === undefined) && (
+        <section className="x-act-sec" aria-label={t("processing.queue")} aria-busy={value === undefined}>
+          <h3><span aria-hidden="true">/ </span>{t("processing.queue")}{standing !== undefined && <span className="x-act-sec-n" data-bad={value?.paused === true ? "true" : undefined}> {standing}</span>}</h3>
           {reason !== undefined && queue !== undefined && <p className="x-act-bad" role="alert">{s("q.stale", { time: clockText(queue.at, language), reason })}</p>}
-          <dl className="x-act-figures">{figures.map(([label, figure]) => <div key={label}><dt>{label}</dt><dd>{figure}</dd></div>)}</dl>
-          <p className="x-act-help">{t("processing.waitHelp")}</p>
+          <dl className="x-act-figures">{figures.map(([label, figure]) => <div key={label}><dt>{label}</dt><dd>{figure ?? <span className="x-act-wait"><Skeleton height={14} width={48} /></span>}</dd></div>)}</dl>
         </section>
       )}
       <section className="x-act-sec" aria-label={t("processing.files")}>

@@ -303,7 +303,7 @@ function PaletteDialog({ onClose, api, session, space, features, routes, current
 
     const asking = space !== undefined && searchable(query) && pastedId(query) === undefined
     const ask: readonly OwnRow[] = !asking ? [] : [
-      { id: "ask:answer", ask: true, icon: "ask", label: s("pal.askRow", { space: space.name, q: query }), meta: s("pal.askMeta"), keywords: "", group: s("pal.ask"), run: () => { go(askHref(space.id, query)) } },
+      { id: "ask:answer", ask: true, icon: "ask", label: s("pal.askRow", { space: space.name, q: query }), keywords: "", group: s("pal.ask"), run: () => { go(askHref(space.id, query)) } },
       { id: "ask:context", ask: true, icon: "context", label: s("pal.compileRow", { q: query }), meta: s("pal.openIn", { page: t(edition.navLabels?.["/context"] ?? "nav.context") }), keywords: "", group: s("pal.ask"), run: () => { go(compileHref(space.id, query)) } },
     ]
 

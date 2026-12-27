@@ -7,11 +7,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/journal"
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/logx"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
 
@@ -55,13 +57,32 @@ func (w *Workspace) isLocal(p string) bool {
 	return w.ig.Load().Match(p, false, false)
 }
 
-func (w *Workspace) isSystem(p string) bool {
-	first, _, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
-	return pathkey.Key(first) == ".mirabase"
+func (w *Workspace) isSystem(p string) bool { return isReserved(p) }
+
+// localPath returns where the local store keeps p. The store can hold a link under a name that was left out once and is a
+// directory of the branch now. What is below the link is not in this mount, so the path returned then does not exist.
+func (w *Workspace) localPath(p string) string {
+	if w.localLink(p) {
+		return filepath.Join(w.localFS+".none", filepath.FromSlash(p))
+	}
+	return filepath.Join(w.localFS, filepath.FromSlash(p))
 }
 
-func (w *Workspace) localPath(p string) string {
-	return filepath.Join(w.localFS, filepath.FromSlash(p))
+// localLink reports whether a parent of p is a link in the local store.
+func (w *Workspace) localLink(p string) bool {
+	for i := 1; i < len(p); i++ {
+		if p[i] != '/' {
+			continue
+		}
+		fi, err := os.Lstat(filepath.Join(w.localFS, filepath.FromSlash(p[:i])))
+		if err != nil {
+			return false
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (w *Workspace) writable(p string) error {
@@ -190,6 +211,9 @@ func (w *Workspace) localExists(p string) bool {
 }
 
 func (w *Workspace) localParent(p string) error {
+	if w.localLink(p) {
+		return syscall.ENOTDIR
+	}
 	return os.MkdirAll(filepath.Dir(w.localPath(p)), 0o700)
 }
 
@@ -269,6 +293,14 @@ func (w *Workspace) deleteNodeLocked(n *Node, p string) error {
 
 // Unlink removes a file or symlink.
 func (w *Workspace) Unlink(p string) error {
+	err := w.unlink(p)
+	if err == nil {
+		w.rulesMoved(w.ctx, p)
+	}
+	return err
+}
+
+func (w *Workspace) unlink(p string) error {
 	if err := w.writable(p); err != nil {
 		return err
 	}
@@ -391,6 +423,15 @@ func (w *Workspace) Truncate(ctx context.Context, p string, size int64) error {
 
 // Rename renames or moves a path. Replacement follows rename(2).
 func (w *Workspace) Rename(ctx context.Context, from, to string, noReplace bool) error {
+	err := w.move(ctx, from, to, noReplace)
+	if err == nil {
+		// Many programs save a file by moving a new one over it.
+		w.rulesMoved(ctx, from, to)
+	}
+	return err
+}
+
+func (w *Workspace) move(ctx context.Context, from, to string, noReplace bool) error {
 	if err := w.writable(from); err != nil {
 		return err
 	}
@@ -406,7 +447,8 @@ func (w *Workspace) Rename(ctx context.Context, from, to string, noReplace bool)
 		if err := w.localParent(to); err != nil {
 			return errnoOf(err)
 		}
-		return errnoOf2(os.Rename(w.localPath(from), w.localPath(to)))
+		// os.Rename refuses to replace an empty folder.
+		return errnoOf2(syscall.Rename(w.localPath(from), w.localPath(to)))
 	case fl:
 		return w.renameLocalToBranch(ctx, from, to, noReplace)
 	case tl:
@@ -441,9 +483,12 @@ func (w *Workspace) Rename(ctx context.Context, from, to string, noReplace bool)
 			return syscall.EISDIR
 		case t.Kind != KindDir && n.Kind == KindDir:
 			return syscall.ENOTDIR
-		case t.Kind == KindDir && len(t.kids) > 0:
+		case t.Kind == KindDir && (len(t.kids) > 0 || w.keeps(to)):
 			return syscall.ENOTEMPTY
 		}
+	}
+	if n.Kind == KindDir && w.crosses(n, from, to) {
+		return syscall.EXDEV
 	}
 	// A new file still open and not yet closed exists neither on the server nor in the queue: the rename changes memory
 	// only, and close writes to the new path.
@@ -463,123 +508,393 @@ func (w *Workspace) Rename(ctx context.Context, from, to string, noReplace bool)
 		attach(parent, n, name)
 		return nil
 	}
+	undo := func() {}
+	if n.Kind == KindDir && w.cfg.LocalIgnored {
+		var err error
+		if undo, err = w.moveKept(from, to); err != nil {
+			return err
+		}
+	}
 	op := &journal.Op{Kind: journal.OpRename, Path: from, To: to, Replace: t != nil}
 	if err := w.enqueueLocked(op); err != nil {
+		undo()
 		return err
-	}
-	// Locally stored ignored content under the directory moves with it.
-	if n.Kind == KindDir && w.cfg.LocalIgnored && w.localExists(from) {
-		if err := w.localParent(to); err == nil {
-			os.Rename(w.localPath(from), w.localPath(to))
-		}
 	}
 	return nil
 }
 
-// renameLocalToBranch moves an ignored path to a regular one: the content enters the branch.
-func (w *Workspace) renameLocalToBranch(ctx context.Context, from, to string, noReplace bool) error {
-	root := w.localPath(from)
-	if noReplace {
+// replaceable returns the error with which rename(2) refuses to put a path, a folder or not, in the place of to.
+func (w *Workspace) replaceable(to string, isDir, noReplace bool) error {
+	var kind Kind
+	kids := 0
+	if w.isLocal(to) {
+		fi, err := os.Lstat(w.localPath(to))
+		if err != nil {
+			return nil
+		}
+		kind = attrOfInfo(fi).Kind
+	} else {
 		w.mu.Lock()
-		exists := w.lookupLocked(to) != nil
+		n := w.lookupLocked(to)
+		if n != nil {
+			kind, kids = n.Kind, len(n.kids)
+		}
 		w.mu.Unlock()
-		if exists {
-			return syscall.EEXIST
+		if n == nil {
+			return nil
 		}
 	}
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	switch {
+	case noReplace:
+		return syscall.EEXIST
+	case kind == KindDir && !isDir:
+		return syscall.EISDIR
+	case kind != KindDir && isDir:
+		return syscall.ENOTDIR
+	case kind == KindDir && (kids > 0 || w.keeps(to)):
+		return syscall.ENOTEMPTY
+	}
+	return nil
+}
+
+// keeps reports whether the folder p holds something that is left out.
+func (w *Workspace) keeps(p string) bool {
+	if w.localLink(p + "/") {
+		return false
+	}
+	ents, err := os.ReadDir(w.localPath(p))
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
+	}
+	return slices.ContainsFunc(ents, func(e fs.DirEntry) bool { return w.isLocal(pathkey.Join(p, e.Name())) })
+}
+
+// crosses reports whether something in the folder n of the branch is left out under only one of the names from and to, as
+// with a rule for one folder. It would then have to leave the branch or to enter it. For EXDEV, mv copies each file and
+// deletes the old one, so that each goes to where its new name belongs.
+func (w *Workspace) crosses(n *Node, from, to string) bool {
+	if !w.cfg.LocalIgnored {
+		return false
+	}
+	var walk func(n *Node, from, to string) bool
+	walk = func(n *Node, from, to string) bool {
+		for _, k := range n.kids {
+			a, b := pathkey.Join(from, k.name), pathkey.Join(to, k.name)
+			if w.isLocal(a) {
+				continue // Left over on the server. What the mount has there is in the local store.
+			}
+			if w.isLocal(b) || walk(k, a, b) {
+				return true
+			}
+		}
+		return false
+	}
+	if walk(n, from, to) {
+		return true
+	}
+	var kept func(from, to string) bool
+	kept = func(from, to string) bool {
+		if w.localLink(from + "/") {
+			return false
+		}
+		ents, _ := os.ReadDir(w.localPath(from))
+		for _, e := range ents {
+			a, b := pathkey.Join(from, e.Name()), pathkey.Join(to, e.Name())
+			if w.isLocal(a) && !w.isLocal(b) || !w.isLocal(a) && e.IsDir() && kept(a, b) {
+				return true
+			}
+		}
+		return false
+	}
+	return kept(from, to)
+}
+
+// moveKept moves what the local store keeps below the folder from to the same place below to. It overwrites nothing: when
+// something left out is there under both names, it puts everything back and returns ENOTEMPTY. undo puts everything back.
+func (w *Workspace) moveKept(from, to string) (undo func(), err error) {
+	var moved [][2]string
+	undo = func() {
+		for _, m := range slices.Backward(moved) {
+			err := os.MkdirAll(filepath.Dir(m[0]), 0o700)
+			if err == nil {
+				err = syscall.Rename(m[1], m[0])
+			}
+			if err != nil {
+				logx.Printf("%s could not be moved back to %s: %v", m[1], m[0], err)
+			}
+		}
+	}
+	var walk func(from, to string) error
+	walk = func(from, to string) error {
+		src, dst := w.localPath(from), w.localPath(to)
+		a, err := os.Lstat(src)
 		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(root, p)
-		dst := to
-		if rel != "." {
-			dst = to + "/" + filepath.ToSlash(rel)
-		}
-		switch {
-		case d.IsDir():
-			err := w.Mkdir(dst)
-			if errors.Is(err, syscall.EEXIST) {
+			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
 			return err
-		case d.Type()&os.ModeSymlink != 0:
-			t, err := os.Readlink(p)
-			if err != nil {
+		}
+		b, err := os.Lstat(dst)
+		if errors.Is(err, fs.ErrNotExist) || err == nil && os.SameFile(a, b) {
+			if err := syscall.Rename(src, dst); err != nil {
 				return err
 			}
-			w.Unlink(dst)
-			return w.Symlink(t, dst)
+			moved = append(moved, [2]string{src, dst})
+			return nil
 		}
-		fi, err := d.Info()
 		if err != nil {
 			return err
 		}
-		_, err = w.PutFromFile(dst, p, uint32(fi.Mode().Perm()))
+		if w.isLocal(from) {
+			return syscall.ENOTEMPTY
+		}
+		if !a.IsDir() || !b.IsDir() {
+			return nil // The rules leave it out no longer, so the mount did not show it.
+		}
+		ents, err := os.ReadDir(src)
+		if err != nil {
+			return err
+		}
+		for _, e := range ents {
+			if err := walk(pathkey.Join(from, e.Name()), pathkey.Join(to, e.Name())); err != nil {
+				return err
+			}
+		}
+		os.Remove(src) // Only when it is empty.
+		return nil
+	}
+	if !w.localExists(from) {
+		return undo, nil
+	}
+	if err = w.localParent(to); err == nil {
+		err = walk(from, to)
+	}
+	if err != nil {
+		undo()
+		return func() {}, errnoOf(err)
+	}
+	return undo, nil
+}
+
+// renameLocalToBranch moves an ignored path to a regular one: the content enters the branch. The old path goes only when
+// everything is under the new one.
+func (w *Workspace) renameLocalToBranch(ctx context.Context, from, to string, noReplace bool) error {
+	root := w.localPath(from)
+	fi, err := os.Lstat(root)
+	if err != nil {
+		return errnoOf(err)
+	}
+	if err := w.replaceable(to, fi.IsDir(), noReplace); err != nil {
 		return err
+	}
+	type item struct {
+		src, dst string
+		d        fs.DirEntry
+	}
+	var enter, stay []item
+	taken := map[string]string{}
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		it := item{p, to, d}
+		if rel, _ := filepath.Rel(root, p); rel != "." {
+			it.dst = to + "/" + filepath.ToSlash(rel)
+		}
+		if !w.isLocal(it.dst) {
+			k := pathkey.Key(it.dst)
+			if other, ok := taken[k]; ok {
+				logx.Printf("%s cannot be moved to %s: the server treats %s and %s as the same name; rename one of them",
+					pathkey.Display(from), pathkey.Display(to), pathkey.Display(other), pathkey.Display(it.dst))
+				return syscall.EEXIST
+			}
+			taken[k] = it.dst
+			enter = append(enter, it)
+			return nil
+		}
+		// Left out under the new name as well.
+		if w.localExists(it.dst) {
+			return syscall.ENOTEMPTY
+		}
+		stay = append(stay, it)
+		if d.IsDir() {
+			return fs.SkipDir
+		}
+		return nil
 	})
 	if err != nil {
 		return errnoOf(err)
 	}
-	return errnoOf2(os.RemoveAll(root))
+	_, existed := w.Info(to)
+	moved := 0
+	err = func() error {
+		for _, it := range enter {
+			if err := w.enterBranch(it.src, it.dst, it.d); err != nil {
+				return err
+			}
+		}
+		for _, it := range stay {
+			if err := w.localParent(it.dst); err != nil {
+				return err
+			}
+			if err := syscall.Rename(it.src, w.localPath(it.dst)); err != nil {
+				return err
+			}
+			moved++
+		}
+		return nil
+	}()
+	if err == nil {
+		return errnoOf2(os.RemoveAll(root))
+	}
+	for _, it := range slices.Backward(stay[:moved]) {
+		if err := syscall.Rename(w.localPath(it.dst), it.src); err != nil {
+			logx.Printf("%s could not be moved back to %s: %v", it.dst, from, err)
+		}
+	}
+	// A folder that was there was empty, and stays.
+	for _, it := range enter {
+		if fi.IsDir() && (it.dst != to || !existed) {
+			if err := w.RemovePath(it.dst); err != nil {
+				logx.Printf("%s could not be removed again: %v", it.dst, err)
+			}
+		}
+	}
+	return errnoOf(err)
+}
+
+// enterBranch puts a copy of src, a path of the local store, at dst in the branch.
+func (w *Workspace) enterBranch(src, dst string, d fs.DirEntry) error {
+	switch {
+	case d.IsDir():
+		err := w.Mkdir(dst)
+		if errors.Is(err, syscall.EEXIST) {
+			return nil
+		}
+		return err
+	case d.Type()&os.ModeSymlink != 0:
+		t, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		w.Unlink(dst)
+		return w.Symlink(t, dst)
+	}
+	f, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	_, err = w.PutFromFile(dst, f, uint32(fi.Mode().Perm()))
+	return err
 }
 
 // renameBranchToLocal moves a regular path to an ignored one: the content leaves the branch.
 func (w *Workspace) renameBranchToLocal(ctx context.Context, from, to string, noReplace bool) error {
-	if noReplace && w.localExists(to) {
-		return syscall.EEXIST
+	w.mu.Lock()
+	root := w.lookupLocked(from)
+	w.mu.Unlock()
+	if root == nil {
+		return syscall.ENOENT
 	}
+	if pathkey.Within(to, from) {
+		return syscall.EINVAL
+	}
+	if err := w.replaceable(to, root.Kind == KindDir, noReplace); err != nil {
+		return err
+	}
+	// Built in a directory of its own and then renamed into place, so that a link at the new path is not written through.
+	tmp, err := os.MkdirTemp(w.cfg.StateDir, "move-*")
+	if err != nil {
+		return errnoOf(err)
+	}
+	defer os.RemoveAll(tmp)
+	moved := filepath.Join(tmp, "moved")
 	type item struct {
 		n   *Node
 		dst string
 	}
 	var items []item
-	w.mu.Lock()
-	root := w.lookupLocked(from)
-	if root == nil {
-		w.mu.Unlock()
-		return syscall.ENOENT
-	}
-	var walk func(n *Node, dst string)
-	walk = func(n *Node, dst string) {
+	var walk func(n *Node, p, dst string)
+	walk = func(n *Node, p, dst string) {
+		if n != root && w.isLocal(p) && w.localExists(p) {
+			return // The mount shows what the local store has there.
+		}
 		items = append(items, item{n, dst})
 		for _, k := range n.kids {
-			walk(k, dst+"/"+k.name)
+			walk(k, pathkey.Join(p, k.name), dst+"/"+k.name)
 		}
 	}
-	walk(root, w.localPath(to))
+	w.mu.Lock()
+	walk(root, from, moved)
 	w.mu.Unlock()
 	for _, it := range items {
-		if err := os.MkdirAll(filepath.Dir(it.dst), 0o700); err != nil {
-			return errnoOf(err)
-		}
 		switch it.n.Kind {
 		case KindDir:
-			if err := os.MkdirAll(it.dst, 0o755); err != nil {
+			if err := os.Mkdir(it.dst, 0o755); err != nil {
 				return errnoOf(err)
 			}
 		case KindSymlink:
-			os.Remove(it.dst)
 			if err := os.Symlink(it.n.Target, it.dst); err != nil {
 				return errnoOf(err)
 			}
 		default:
-			if _, _, err := w.exportNode(ctx, it.n, it.dst); err != nil {
+			if err := w.exportNode(ctx, it.n, it.dst); err != nil {
 				return err
 			}
 		}
 	}
+	if err := w.localParent(to); err != nil {
+		return errnoOf(err)
+	}
+	// What the new path replaces comes back when the rest fails.
+	dst, old := w.localPath(to), filepath.Join(tmp, "old")
+	replaced, err := os.Lstat(dst)
+	if err == nil && replaced.Mode().IsRegular() {
+		os.Link(dst, old)
+	}
+	if err := syscall.Rename(moved, dst); err != nil {
+		return err
+	}
+	undo := func() {
+		if syscall.Rename(old, dst) == nil {
+			return
+		}
+		if err := syscall.Rename(dst, moved); err != nil {
+			logx.Printf("%s could not be removed again: %v", to, err)
+		}
+		if replaced != nil && replaced.IsDir() {
+			os.Mkdir(dst, replaced.Mode().Perm())
+		}
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	putBack := func() {}
+	if root.Kind == KindDir {
+		// What is left out in the folder is in the local store already.
+		if putBack, err = w.moveKept(from, to); err != nil {
+			undo()
+			return err
+		}
+	}
 	if !root.Remote && !w.pendingLocked(from) {
 		w.removeLocked(root)
 		return nil
 	}
-	return w.enqueueLocked(&journal.Op{Kind: journal.OpDelete, Path: from, Recursive: root.Kind == KindDir})
+	if err := w.enqueueLocked(&journal.Op{Kind: journal.OpDelete, Path: from, Recursive: root.Kind == KindDir}); err != nil {
+		putBack()
+		undo()
+		return err
+	}
+	return nil
 }
 
-// exportNode writes the node's content to dst and returns the sha256 and ETag of what it wrote.
-func (w *Workspace) exportNode(ctx context.Context, n *Node, dst string) (sha, etag string, err error) {
+// copyNode writes the node's content to dst and returns the sha256 and ETag of what it wrote.
+func (w *Workspace) copyNode(ctx context.Context, n *Node, dst io.Writer) (sha, etag string, err error) {
 	f := &File{w: w, n: n}
 	f.snapshot()
 	src, err := f.wholeObject(ctx)
@@ -588,21 +903,29 @@ func (w *Workspace) exportNode(ctx context.Context, n *Node, dst string) (sha, e
 	}
 	defer src.Close()
 	w.mu.Lock()
-	mode := n.Mode
 	if f.etag == "" && n.SHA == f.objSHA {
 		// The listing had no ETag for this file; the download brought it.
 		f.etag = n.ETag
 	}
 	w.mu.Unlock()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(mode))
-	if err != nil {
+	if _, err := io.Copy(dst, src); err != nil {
 		return "", "", errnoOf(err)
 	}
-	defer out.Close()
-	if _, err := io.Copy(out, src); err != nil {
-		return "", "", syscall.EIO
-	}
 	return f.objSHA, f.etag, nil
+}
+
+// exportNode writes the node's content to the new file dst.
+func (w *Workspace) exportNode(ctx context.Context, n *Node, dst string) error {
+	w.mu.Lock()
+	mode := n.Mode
+	w.mu.Unlock()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(mode))
+	if err != nil {
+		return errnoOf(err)
+	}
+	defer out.Close()
+	_, _, err = w.copyNode(ctx, n, out)
+	return err
 }
 
 // serverPathLocked returns p with the names the tree holds. The server keeps the name a path was created with, so a
@@ -631,17 +954,12 @@ func (w *Workspace) queuedLocked(kind, p string) uint64 {
 	return 0
 }
 
-// PutFromFile stores a local file in the cache and queues its upload. It returns the journal number of that write, or
-// 0 when the server already has the content and mode. Used by sync.
-func (w *Workspace) PutFromFile(p, src string, mode uint32) (uint64, error) {
+// PutFromFile stores the content of f in the cache and queues its upload to p. It returns the journal number of that
+// write, or 0 when the server already has the content and mode. Used by sync.
+func (w *Workspace) PutFromFile(p string, f *os.File, mode uint32) (uint64, error) {
 	if err := w.writable(p); err != nil {
 		return 0, err
 	}
-	f, err := os.Open(src)
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
 	var occurred string
 	if fi, err := f.Stat(); err == nil {
 		occurred = occurredAt(fi.ModTime())
@@ -812,16 +1130,28 @@ func (w *Workspace) Pending(p string) bool {
 	return len(w.queue) > 0 && w.pendingLocked(w.serverPathLocked(p))
 }
 
-// ExportTo writes a file's content to a local path and returns the sha256 and ETag of what it wrote. Used by sync's
-// pull.
-func (w *Workspace) ExportTo(ctx context.Context, p, dst string) (sha, etag string, err error) {
+// Sending returns the sha256 of the content that is being sent to p, or "".
+func (w *Workspace) Sending(p string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	p = w.serverPathLocked(p)
+	for _, q := range w.queue {
+		if q.inflight && q.Kind == journal.OpPut && q.Path == p {
+			return q.SHA256
+		}
+	}
+	return ""
+}
+
+// ExportTo writes a file's content to dst and returns the sha256 and ETag of what it wrote. Used by sync's pull.
+func (w *Workspace) ExportTo(ctx context.Context, p string, dst io.Writer) (sha, etag string, err error) {
 	w.mu.Lock()
 	n := w.lookupLocked(p)
 	w.mu.Unlock()
-	if n == nil {
+	if n == nil || n.Kind != KindFile {
 		return "", "", syscall.ENOENT
 	}
-	return w.exportNode(ctx, n, dst)
+	return w.copyNode(ctx, n, dst)
 }
 
 // ContentSHA returns the sha256 of a file's current content. The listing of a file unchanged since main has none; the
@@ -830,7 +1160,7 @@ func (w *Workspace) ContentSHA(ctx context.Context, p string) (string, error) {
 	w.mu.Lock()
 	n := w.lookupLocked(p)
 	w.mu.Unlock()
-	if n == nil {
+	if n == nil || n.Kind != KindFile {
 		return "", syscall.ENOENT
 	}
 	f := &File{w: w, n: n}

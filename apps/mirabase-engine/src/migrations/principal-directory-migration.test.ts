@@ -31,6 +31,8 @@ test("principal directory migration creates the identity → principal → tenan
       "created_by:YES",
       // The agent's display name (migration agent-coordination), nullable.
       "display_name:YES",
+      // When it was removed (migration principal-removed), nullable.
+      "removed_at:YES",
     ])
     expect(identities.rows.map((row) => `${row.column_name}:${row.is_nullable}`)).toEqual([
       "issuer:NO",

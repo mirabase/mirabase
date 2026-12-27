@@ -1,7 +1,7 @@
 /** The requests of the range, newest first, with the filter bar above them. The rows are read by `Activity.tsx`. */
 import { useMemo, type ReactNode, type RefObject } from "react"
 
-import { localeOf, useI18n, useStrings } from "../../i18n.ts"
+import { joinParts, localeOf, useI18n, useStrings } from "../../i18n.ts"
 import { CLIENTS, formatLatency, RANGES } from "../../observe/logs-model.ts"
 import { useObserveText } from "../../observe/strings.ts"
 import type { RequestLog } from "../../observe/types.ts"
@@ -14,15 +14,18 @@ import { hrefOf, onLinkClick, setAddress, useAddress } from "../../x/open.ts"
 import { useVerbContext, verbSetOf, type VerbScope } from "../../x/registry.ts"
 import type { BoardState } from "../../x/types.ts"
 import { VerbButtons } from "../../x/VerbButtons.tsx"
+import { operationText } from "../agents/agents-view.ts"
 import type { AgentSource } from "../agents/contract.ts"
 import { LOG_KEYS_MAX, logKeyIds, rowName, rowOfRef } from "../agents/sources.ts"
-import { clientText, errorChoices, isFailed, operationChoices, operationName, reasonOf } from "./activity-model.ts"
+import { errorChoices, isFailed, operationChoices, reasonOf } from "./activity-model.ts"
 import { ACTIVITY_PATH, activityPatch, readActivity, SOURCES, STATUS_FILTERS, type ActivityFilters } from "./address.ts"
 import { FeedTable, type FeedColumn } from "./FeedTable.tsx"
 import { clockText, isAtTop, toTop, useDayLabel, ViewSwitch } from "./shared.tsx"
 import { ACTIVITY_STRINGS } from "./strings.ts"
 import type { Pasted, Requests } from "./use-requests.ts"
 import type { Words } from "./use-who.ts"
+import { Also } from "../../x/Also.tsx"
+import { Skeleton } from "../../ui.tsx"
 
 export type RequestListProps = {
   readonly filters: ActivityFilters
@@ -70,7 +73,7 @@ export function RequestList(p: RequestListProps) {
     return [{
       id: "agent",
       options: [
-        ...known.map((row) => ({ id: `${row.open ?? ""}:${row.id}`, label: [rowName(row, language), row.personId === p.self ? s("you") : row.person].filter((part) => part !== undefined).join(" · ") })),
+        ...known.map((row) => ({ id: `${row.open ?? ""}:${row.id}`, label: joinParts([rowName(row, language), row.personId === p.self ? s("you") : row.person], language) })),
         // An agent the list does not have is still the filter in force: it is shown by its id, and can be taken off.
         ...(filters.agent !== undefined && chosen === undefined ? [{ id: `${filters.agent.kind}:${filters.agent.id}`, label: filters.agent.id }] : []),
       ],
@@ -78,7 +81,7 @@ export function RequestList(p: RequestListProps) {
   }, [p.sources, p.self, filters.agent, chosen, language, s])
   const groups: PickGroup[] = [
     { id: "status", label: s("filter.status"), options: STATUS_FILTERS.map((id) => ({ id, label: s(`status.${id}`) })) },
-    { id: "operation", label: s("filter.operation"), options: operationChoices(rows, filters.operation).map((id) => ({ id, label: operationName(id) })) },
+    { id: "operation", label: s("filter.operation"), options: operationChoices(rows, filters.operation, language).map((id) => ({ id, label: operationText({ route: id }, language) })) },
     { id: "client", label: s("filter.client"), options: CLIENTS.map((id) => ({ id, label: lookupO(`logs.client.${id}`, id) })) },
     { id: "error", label: s("filter.error"), options: errorChoices(rows, filters.error).map((id) => ({ id, label: id })) },
     { id: "source", label: s("filter.source"), options: SOURCES.map((id) => ({ id, label: s(`source.${id}`) })) },
@@ -123,7 +126,7 @@ export function RequestList(p: RequestListProps) {
   // ---- The rows ----
   const columns: readonly FeedColumn<RequestLog>[] = [
     { id: "time", head: s("col.time"), cell: (log) => <time dateTime={log.created_at}>{clockText(log.created_at, language)}</time> },
-    { id: "status", head: s("col.status"), cell: (log) => <span data-bad={isFailed(log) ? "true" : undefined}>{log.status}</span> },
+    { id: "status", head: s("col.status"), cell: (log) => (isFailed(log) ? <span data-bad="true">{log.status}</span> : null) },
     {
       id: "agent", head: s("col.agent"),
       cell: (log) => {
@@ -133,15 +136,14 @@ export function RequestList(p: RequestListProps) {
           <>
             <i className="x-icon" data-icon={words.icon} aria-hidden="true" />
             <a className="x-row-link" href={hrefOf(ACTIVITY_PATH, { kind: "request", id: log.id }, params)} tabIndex={-1} onClick={onLinkClick}>
-              {words.name}{words.after !== undefined && <span className="x-act-after"> · {words.after}</span>}
+              {words.pending ? <Skeleton height={10} width={96} /> : words.name}{!words.pending && words.after !== undefined && <Also className="x-act-after">{words.after}</Also>}
             </a>
-            {why !== undefined && <span className="x-act-reason">{"word" in why ? s(`reason.${why.word}`) : why.code}</span>}
+            {!words.pending && why !== undefined && <span className="x-act-reason">{"word" in why ? s(`reason.${why.word}`) : why.code}</span>}
           </>
         )
       },
     },
-    { id: "operation", head: s("col.operation"), cell: (log) => <span title={log.route}>{operationName(log.route)}</span> },
-    { id: "client", head: s("col.client"), cell: (log) => <span title={clientText(log, true)}>{clientText(log) ?? "–"}</span> },
+    { id: "operation", head: s("col.operation"), cell: (log) => <span title={log.route}>{operationText(log, language)}</span> },
     { id: "latency", head: s("col.latency"), align: "end", cell: (log) => <span>{formatLatency(log.duration_ms, language)}</span> },
   ]
   const clearButton = <button type="button" className="x-button" onClick={clear}>{t("common.clearFilters")}</button>
@@ -186,7 +188,7 @@ export function RequestList(p: RequestListProps) {
             loaded: rows.length, busy: requests.busy, load: requests.complete ? undefined : requests.more,
             error: requests.moreError === undefined ? undefined : reason(requests.moreError),
           }}
-          foot={!listing ? undefined : (
+          foot={!listing || (!requests.consoleFailed && requests.ownReads === 0) ? undefined : (
             <>
               {requests.consoleFailed && <span className="x-list-error">{s("consoleFailed")}</span>}
               {requests.ownReads > 0 && <span className="x-act-own">{s("ownReads", { n: requests.ownReads.toLocaleString(localeOf(language)) })}</span>}

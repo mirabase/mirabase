@@ -1,5 +1,5 @@
 /* Activity: the feed of requests and changes, the inspector of a request, the queue. The frame of the list, its foot
-   and its keys' hints are the shared ones (x/x.css); the grid of a row is this page's: the time comes first. */
+   are the shared ones (x/x.css); the grid of a row is this page's: the time comes first. */
 .x-act-page { min-width: 0; }
 .x-act-main > .x-act-feed-box { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
 .x-act-feed-box > .x-list { flex: 1 1 auto; }
@@ -16,7 +16,7 @@
 
 /* ---- The feed ---- */
 .x-list.x-act-feed { --x-row: 32px; }
-.x-act-requests { --x-act-cols: 64px 34px minmax(0, 1fr) 150px 110px 56px 20px; }
+.x-act-requests { --x-act-cols: 64px 46px minmax(0, 1fr) 180px 56px 20px; }
 .x-act-changes { --x-act-cols: 64px minmax(0, 200px) minmax(0, 1fr) minmax(0, 220px); }
 .x-list.x-act-feed :is(table, thead, tbody) { display: block; }
 .x-list.x-act-feed tr { display: grid; grid-template-columns: var(--x-act-cols); column-gap: 12px; padding: 0 var(--x-pad); }
@@ -29,7 +29,6 @@
 .x-list.x-act-feed tr.x-row-pending > td { flex: 1 1 auto; }
 .x-list.x-act-feed :is(td.x-act-c-time, td.x-act-c-status) { font: 400 11px/1 var(--mono); letter-spacing: 0; }
 .x-list.x-act-feed td.x-act-c-latency { font-size: 12.5px; }
-.x-list.x-act-feed :is(td.x-act-c-operation, td.x-act-c-client) { font: 400 11.5px/1.4 var(--mono); letter-spacing: 0; }
 .x-list.x-act-feed td.x-act-c-status > [data-bad="true"] { color: var(--danger); font-weight: 500; }
 .x-list.x-act-feed :is(td.x-act-c-agent, td.x-act-c-actor, td.x-act-c-what) { gap: 8px; color: var(--ink); font-size: 13px; }
 .x-list.x-act-feed :is(td.x-act-c-agent, td.x-act-c-actor) > .x-icon { color: var(--muted); }
@@ -43,6 +42,9 @@
 .x-act-sec h3 { margin: 16px 0 6px; color: var(--muted); font: 400 10.5px/1.3 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
 .x-act-sec:first-child h3 { margin-top: 0; }
 .x-act-sec-n { letter-spacing: 0; text-transform: none; }
+.x-act-sec-n { margin-left: 8px; }
+.x-act-sec-n[data-bad="true"] { color: var(--danger); }
+.x-act-wait { display: flex; align-items: center; height: 1lh; }
 .x-act-help { margin: 6px 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .x-act-strip { display: flex; gap: 1px; height: 10px; background: var(--tone-4); }
 .x-act-strip > i { flex: none; min-width: 2px; }
@@ -82,11 +84,10 @@
 .x-act-spaces [data-bad="true"] { color: var(--danger); }
 
 @container (max-width: 699px) {
-  .x-act-requests { --x-act-cols: 64px 34px minmax(0, 1fr) 150px 56px 20px; }
-  .x-list.x-act-feed .x-act-c-client { display: none; }
+  .x-act-requests { --x-act-cols: 64px 46px minmax(0, 1fr) 150px 56px 20px; }
 }
 @container (max-width: 559px) {
-  .x-act-requests { --x-act-cols: 64px 34px minmax(0, 1fr) 56px 20px; }
+  .x-act-requests { --x-act-cols: 64px 46px minmax(0, 1fr) 56px 20px; }
   .x-act-changes { --x-act-cols: 64px minmax(0, 130px) minmax(0, 1fr); }
   .x-list.x-act-feed :is(.x-act-c-operation, .x-act-c-object) { display: none; }
 }
@@ -103,7 +104,10 @@
   .x-list.x-act-feed tbody tr[data-row] > td.x-act-c-status { display: flex; grid-area: 2 / 2; justify-content: flex-end; font-size: 12px; }
   .x-list.x-act-feed td.x-act-c-operation { padding-left: 22px; }
   .x-act-notes .x-link, .x-list-foot .x-link, .x-act-sec > .x-link { min-height: 44px; }
-  .x-list.x-act-feed .x-list-foot { flex-wrap: wrap; height: auto; min-height: 44px; }
+  /* The caller reads as one line of text; Open agent in the foot is the large target. */
+  .x-act-caller .x-link { display: inline; min-height: 0; }
+  .x-act-caller .x-also { white-space: nowrap; }
+  .x-list.x-act-feed .x-list-foot { flex-wrap: wrap; height: auto; min-height: 44px; padding-block: 8px; white-space: normal; }
   .x-act-files > li, .x-act-spaces tbody :is(th, td) { min-height: 44px; height: 44px; }
   .x-act-files .x-row-link, .x-act-spaces .x-row-link { display: block; min-width: 44px; line-height: 44px; }
   .x-act-spaces :is(th, td) { padding-right: 8px; }

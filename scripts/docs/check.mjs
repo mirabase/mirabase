@@ -14,8 +14,13 @@ import { githubSlug, inheritHeadingIds, LANGUAGE_FOLDERS, pageLinks, pageShape, 
 
 const SITE_DOCS = /^https:\/\/mirabase\.io(?:\/zh)?\/developers(?:\/|$)/u
 
+/** Decodes a path or heading id of a link: a browser copies `#安装` as `#%E5%AE%89%E8%A3%85`. Text that is not encoded stays as it is. */
+export function decodeLink(text) {
+  try { return decodeURIComponent(text) } catch { return text }
+}
+
 /** The ids GitHub gives the headings of any Markdown file, explicit `<a id>` anchors included. */
-function headingIds(text) {
+export function headingIds(text) {
   const ids = new Set()
   const seen = new Map()
   let fence = null
@@ -103,7 +108,7 @@ export function checkDocs(docsDir, { alsoIn = [] } = {}) {
         const here = file === '' ? path : resolve(dirname(path), file)
         const linked = [here, ...alsoIn.map((other) => join(other, relative(root, here)))].find((candidate) => existsSync(candidate)) ?? here
         if (!existsSync(linked)) { errors.push(`${name(path)}: links to ${target}, which does not exist`); continue }
-        if (fragment !== undefined && linked.endsWith('.md') && !idsOf(linked).has(fragment)) errors.push(`${name(path)}: links to ${target}, but ${name(linked)} has no heading with that id`)
+        if (fragment !== undefined && linked.endsWith('.md') && !idsOf(linked).has(decodeLink(fragment))) errors.push(`${name(path)}: links to ${target}, but ${name(linked)} has no heading with that id`)
       }
     }
   }

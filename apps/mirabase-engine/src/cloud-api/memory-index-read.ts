@@ -8,23 +8,25 @@ import {
 import { memoryEvidenceEnabled } from "../developer-api/config.js"
 import type { Engine } from "../engine.js"
 import { statementKeySql } from "../memory-model/statement-key.js"
+import type { MemoryContextMeter } from "../recall/memory-fusion.js"
 import { readMemoryContext } from "../recall/memory-fusion-read.js"
 import type { AuthContext } from "../access/auth/index.js"
 import { listRecentMemories, revisionsOf } from "./memory-view.js"
 import { entryVisibility } from "../entries/entry-store.js"
 import type { MemoryContextSection } from "../contracts/memory-context-contract.js"
 import { scopeEngine } from "../access/tenant-scope.js"
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 
 /**
  * Reads for `MEMORY.md` and `RECENT.md` when dreaming is enabled. Rendering is in `dreaming/memory-index.ts`; this file
  * gathers the inputs for the caller. Visibility always goes through `entryVisibility` (which applies the read root), so
  * group ids, line counts, citation numbers and the ETag depend only on what the caller can see.
  *
- * The human-written half calls `readMemoryContext(agent_start, 2000)` unchanged; it filters account memories and memory
- * entries by sensitivity, expiry, supersession and purpose. All reads are read-only statements and do not record
- * `served`.
+ * The human-written half calls `readMemoryContext(agent_start)`, which filters account memories and memory entries by
+ * sensitivity, expiry, supersession and purpose, and orders them. It applies no budget (`noBudget`): `renderMemoryIndex`
+ * does, on the text it writes. All reads are read-only statements and do not record `served`.
  */
-const MEMORY_CONTEXT_BUDGET_TOKENS = 2_000
+const noBudget: MemoryContextMeter = () => 0
 /** The 800-token fact budget cannot hold more rows than this; the rest are only counted. */
 const INDEX_FACT_FETCH_LIMIT = 200
 
@@ -62,7 +64,7 @@ async function readIndexFacts(engine: Engine, auth: AuthContext, spaceId: string
     ...scope.where,
     `e.collection_id = $${params.push(spaceId)}`,
     "e.deleted = FALSE", "e.source_type <> 'agent_profile'", "e.memory_kind IS NULL",
-    "e.superseded_by IS NULL", "e.memory_exclude = FALSE",
+    "e.superseded_by IS NULL", "e.memory_exclude = FALSE", `NOT ${replacedTextSql("e")}`,
     "f.status = 'active'",
     // A forget request restates what the user asked to forget; `/v2/forget-requests` lists it.
     "f.kind <> 'directive'",
@@ -114,16 +116,15 @@ async function currentValues(engine: Engine, auth: AuthContext, rows: readonly I
 /** Renders `MEMORY.md` in the dreaming format. The caller has already checked that the Space is visible. */
 export async function renderMemoryIndexFor(engine: Engine, auth: AuthContext, spaceId: string): Promise<string> {
   const [context, facts] = await Promise.all([
-    readMemoryContext(engine, auth, { purpose: "agent_start", budget_tokens: MEMORY_CONTEXT_BUDGET_TOKENS }, [spaceId]),
+    readMemoryContext(engine, auth, { purpose: "agent_start" }, [spaceId], noBudget),
     readIndexFacts(engine, auth, spaceId),
   ])
   const human = context.sections.flatMap((section) => humanItemOf(section) ?? [])
-  const budgetOmitted = context.omitted.find((omission) => omission.reason === "budget")?.count ?? 0
   // The merge layer omits sensitive human-written items (`sensitiveAccountMemoryCategory`); distilled facts follow the
   // same rule and likewise do not count toward the overflow line.
   const shown = facts.facts.filter((fact) => sensitiveAccountMemoryCategory(fact.text) === null)
   const input: MemoryIndexInput = {
-    spaceId, human, facts: shown, hiddenCount: budgetOmitted + Math.max(0, facts.total - facts.facts.length),
+    spaceId, human, facts: shown, hiddenCount: Math.max(0, facts.total - facts.facts.length),
   }
   return renderMemoryIndex(input)
 }

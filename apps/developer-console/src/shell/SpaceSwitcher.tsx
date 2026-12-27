@@ -20,7 +20,7 @@ import { followLink, spaceHref } from "../x/open.ts"
 import { focusedNow, giveBack } from "./focus.ts"
 import { KEY_ORDER, useKeys } from "./keys.ts"
 import { modalOpen } from "./modal-store.ts"
-import { useNeeds } from "./needs-store.ts"
+import type { Needs } from "./needs-store.ts"
 import { onNewSpace } from "./new-space.ts"
 import { notify } from "./notice-store.ts"
 import { filterSpaces, initialOf, movedIndex, NavIcon, spaceNeed, usePopover, type NavMode, type SpaceNeed } from "./sidebar.ts"
@@ -31,8 +31,10 @@ const NO_IDS: readonly string[] = []
 type Draft = { readonly name: string; readonly busy: boolean; readonly problem: string }
 const EMPTY_DRAFT: Draft = { name: "", busy: false, problem: "" }
 
-export function SpaceSwitcher({ api, session, space, route, mode, manage }: {
+export function SpaceSwitcher({ api, needs, session, space, route, mode, manage }: {
   readonly api: Api
+  /** What this person can do something about, in every Space (`Frame`); `undefined` until read. */
+  readonly needs: Needs | undefined
   readonly session: Session
   /** The Space in view; `undefined` while the Spaces are read or when there is none. */
   readonly space: Space | undefined
@@ -45,7 +47,6 @@ export function SpaceSwitcher({ api, session, space, route, mode, manage }: {
   const s = useStrings(FRAME_STRINGS)
   const errorText = useErrorText()
   const store = useSpaces(api)
-  const needs = useNeeds(api)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [active, setActive] = useState(0)

@@ -27,10 +27,11 @@ const STANDARD_MESSAGES: Readonly<Record<string, string>> = {
   hook_failed: "A processing hook of this deployment failed, so this content was not processed. The file is stored; reprocess it after the hook is fixed.",
   ingest_rejected: "This deployment's ingest policy rejected this content, so it was not processed.",
   parser_plugin_failed: "The parser plugin this deployment uses for this file type could not read the file.",
-  // The text was read, then a service or the worker gave up (`processing-contracts/index-failure.ts`). Whether words still find it
+  // A service or the worker gave up (`processing-contracts/index-failure.ts`). Whether words still find it
   // depends on its size, so the message does not say; `searchable` on the version's status does.
-  embedding_unavailable: "The embedding service did not answer or refused the request, so this content was not fully indexed. The content is stored; reprocess it once the embedding service works.",
-  indexing_interrupted: "Indexing was interrupted before it finished: the worker stopped, or the search index or file store did not answer. The content is stored; reprocess it.",
+  embedding_unavailable: "The embedding service did not answer or refused the request, so this content was not fully indexed. The content is stored and is tried again automatically; reprocess it to start at once.",
+  indexing_interrupted: "Indexing was interrupted before it finished: the worker stopped, or the database, search index or file store did not answer. The content is stored and is tried again automatically; reprocess it to start at once.",
+  processing_interrupted: "Processing was interrupted before the content was read: the worker stopped, or a service did not answer. The content is stored and is tried again automatically; reprocess it to start at once.",
   // Extraction exceeded its time budget and was stopped (`adapters/extraction-pool.ts`). A rerun gives the same result,
   // so the failure is permanent.
   extraction_timeout: "Reading this file took longer than its time budget, so it was stopped. The file is stored; convert it to PDF or plain text, or split it, and ingest it again.",
@@ -38,6 +39,16 @@ const STANDARD_MESSAGES: Readonly<Record<string, string>> = {
   // The account's monthly model quota cannot cover this step (`processing-contracts/quota-exceeded.ts`). The stored
   // message is already English; this one is a fallback.
   quota_exceeded: "This account's monthly model quota cannot cover this step, so it was not run. The file is stored; reprocess it next month or after the limit is raised.",
+  // The parsers' own codes (`adapters/ebook-common.ts`, `adapters/video.ts`). The console says the same in its own words
+  // (`failure.*` in `apps/developer-console/src/i18n.ts`); keep the two in line.
+  drm_protected: "This e-book is copy-protected or encrypted, so its text cannot be read.",
+  parse_failed: "This file could not be read. It may be damaged or use a layout that is not supported.",
+  unsupported_compression: "This e-book uses a compression that is not supported. Convert it to PDF or plain text and ingest it again.",
+  video_metadata_invalid: "This video could not be read. It may be damaged or in an unsupported format.",
+  // Every `legacy_office_*` code (`adapters/legacy-office-convert.ts`): the way out is the same, so they share a message.
+  legacy_office: "This document could not be converted for reading. Save it as DOCX, XLSX or PPTX and ingest it again.",
+  // Too many parses were waiting in the worker (`adapters/extraction-pool.ts`), also on the last retry.
+  extraction_busy: "Too many files were being read at once, so this one was not processed. The file is stored; reprocess it.",
   unsupported_input: "This file could not be read. It may be damaged, encrypted, or in a format that is not supported.",
   upload_integrity_mismatch: "The uploaded bytes do not match the declared checksum_sha256. Upload the file again.",
   upload_type_mismatch: "The uploaded bytes do not match the declared content type. Check the file and upload it again.",
@@ -105,11 +116,15 @@ function urlFailure(message: string): DeveloperFailure | undefined {
   }
 }
 
+function standardMessage(code: string): string {
+  return STANDARD_MESSAGES[code.startsWith("legacy_office_") ? "legacy_office" : code] ?? FALLBACK_MESSAGE
+}
+
 export function developerFailure(code: string, stored: string | undefined): DeveloperFailure {
   const message = stored?.trim() ?? ""
   const url = urlFailure(message)
   if (url !== undefined) return url
   if (code === "not_configured" || code.startsWith("not_configured:") || message.startsWith("not_configured:")) return notConfigured(`${code} ${message}`)
   const resolved = code === "job_failed" && UNSUPPORTED_FILE_TYPE.test(message) ? "unsupported_input" : code
-  return { code: resolved, message: detailOf(resolved, message) ?? STANDARD_MESSAGES[resolved] ?? FALLBACK_MESSAGE }
+  return { code: resolved, message: detailOf(resolved, message) ?? standardMessage(resolved) }
 }

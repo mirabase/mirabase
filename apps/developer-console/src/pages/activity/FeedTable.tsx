@@ -104,7 +104,9 @@ export function FeedTable<T extends { readonly id: string; readonly created_at: 
     Enter: when((_index, row) => { open(row) }),
   })
 
-  const { state, more } = p
+  const { state } = p
+  // Read to its end, the list says nothing about how much of it is loaded: the count stands at the top.
+  const more = p.more?.load === undefined && p.more?.error === undefined ? undefined : p.more
   const width = p.columns.length + (p.menuOf === undefined ? 0 : 1)
   const body: ReactNode[] = []
   let day = ""
@@ -139,7 +141,7 @@ export function FeedTable<T extends { readonly id: string; readonly created_at: 
     <div ref={root} className={`x-list x-act-feed ${p.className}`} data-keys="list" data-menu={p.menuOf === undefined ? undefined : "true"}>
       <InRow.Provider value={true}>
         <div className="x-list-scroll">
-          <table role="grid" aria-label={p.label} aria-busy={state.kind === "loading" || more?.busy === true}>
+          <table role="grid" aria-label={p.label} aria-busy={state.kind === "loading" || p.more?.busy === true}>
             <thead role="rowgroup">
               <tr role="row">
                 {p.columns.map((column) => <th key={column.id} role="columnheader" scope="col" className={`x-act-c-${column.id}`} data-align={column.align}>{column.head}</th>)}
@@ -163,8 +165,8 @@ export function FeedTable<T extends { readonly id: string; readonly created_at: 
             </div>
           )}
         </div>
-        {(more !== undefined || p.foot !== undefined || state.kind === "ready") && (
-          <div className="x-list-foot" data-hints={more === undefined && p.foot === undefined ? "only" : undefined}>
+        {(more !== undefined || p.foot !== undefined) && (
+          <div className="x-list-foot">
             {more !== undefined && (
               <>
                 <span data-testid="loaded">{t("x.loadedSome", { n: more.loaded.toLocaleString(localeOf(language)) })}</span>
@@ -174,12 +176,6 @@ export function FeedTable<T extends { readonly id: string; readonly created_at: 
               </>
             )}
             {p.foot}
-            {state.kind === "ready" && rows.length > 0 && (
-              <span className="x-hints" aria-hidden="true">
-                <span className="x-hint"><kbd className="x-kbd">↑</kbd> <kbd className="x-kbd">↓</kbd> {t("x.hint.move")}</span>
-                <span className="x-hint"><kbd className="x-kbd">↵</kbd> {t("x.hint.open")}</span>
-              </span>
-            )}
           </div>
         )}
       </InRow.Provider>

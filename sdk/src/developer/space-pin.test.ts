@@ -140,6 +140,7 @@ function concretePath(path: string): string {
 
 const EXEMPT: Record<string, string> = {
   ApiKeys_create: "allowed_space_ids grants Spaces to the new key; it is not a filter on what this call reads",
+  ApiKeys_narrow: "allowed_space_ids is the Spaces the key keeps; it is not a filter on what this call reads",
   UsageControl_usage: "space_id narrows the account's token report (billing, account-wide); a pinned Space must not hide the rest of the bill",
   UsageControl_exportUsage: "space_id narrows the account's token report (billing, account-wide); a pinned Space must not hide the rest of the bill",
 };

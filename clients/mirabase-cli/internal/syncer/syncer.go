@@ -7,7 +7,9 @@
 package syncer
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,23 +17,34 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/confine"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/ignore"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/journal"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/logx"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/workspace"
 )
+
+// defaultRules tell what the user's rules leave out from what is always left out.
+var defaultRules = ignore.New("")
+
+// maxNames limits the paths one message names.
+const maxNames = 20
 
 // ManifestFile is the name of the manifest in the state directory.
 const ManifestFile = "sync-manifest.json"
@@ -55,6 +68,14 @@ type entry struct {
 	// had before, with an empty Kind for a new path. Seq is its journal number, set only in Sent.
 	Sent *entry `json:"sent,omitempty"`
 	Seq  uint64 `json:"seq,omitempty"`
+
+	// Unsure means that the branch the entry was synced with is gone, and nothing says whether it was merged. The next
+	// pull compares the entry with the new branch and forgets it unless the server has that content.
+	Unsure bool `json:"unsure,omitempty"`
+
+	// Gone means that a deletion of what the fields above describe was queued, because something of another kind took its
+	// place here. When that is not sent, the entry no longer says what the server has.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // refusal is a local state the server refused.
@@ -69,9 +90,14 @@ type Syncer struct {
 	dir      string
 	stateDir string
 
-	mu       sync.Mutex // serialises scan and pull
+	mu   sync.Mutex // serialises scan and pull
+	root *os.Root   // dir, open for one cycle
+	// dirs are the directories, not links, that lstat has found.
+	dirs     map[string]bool
 	manifest map[string]*entry
 	refused  map[string]*refusal
+	// earlier holds the numbers of the refused writes that an earlier run has named.
+	earlier map[uint64]bool
 	// byKey maps the server's comparison key of a path to its name here, which can differ (README.md and readme.md);
 	// keys caches pathkey.Key.
 	byKey, keys map[string]string
@@ -84,8 +110,22 @@ type Syncer struct {
 	full     bool
 	wake     chan struct{}
 
-	ignoreText string
-	watcher    *fsnotify.Watcher
+	// here and space are the texts of .mirabaseignore here and in the Space, nil without one; spaceKind is what the Space
+	// has under that name. changes counts what may have changed the Space's rules, and spaceAt is its value when they were
+	// last read. ownRules are those of here alone; userRules reports whether rules besides the defaults hold.
+	here, space *string
+	spaceKind   workspace.Kind
+	changes     atomic.Uint64
+	spaceAt     uint64
+	ownRules    *ignore.Matcher
+	userRules   bool
+	rules       rulesState
+	scan        atomic.Pointer[scanned]
+	read        map[string]readFile // scanned.read of the scan that runs
+	before      map[string]readFile // and of the one before it
+	keepOpen    map[string]bool     // the keys of files that were replaced after a scan had read them
+	missed      map[string]misses   // by path
+	watcher     *fsnotify.Watcher
 
 	stats Stats
 }
@@ -103,6 +143,10 @@ type Stats struct {
 	Downloaded map[string]bool
 	// Rejected: local paths the server does not accept (a name it refuses), skipped and named in the drain report.
 	Rejected map[string]bool
+	// LeftOut: paths, a folder with a slash at its end, that only the user's rules keep out, nil without such rules.
+	// True means that the server has the path, or a file in the folder, as after a sync before the rule was written;
+	// the path need not be here then.
+	LeftOut map[string]bool
 }
 
 func addPath(set *map[string]bool, p string) {
@@ -131,21 +175,35 @@ func (s *Syncer) Stats() Stats {
 		}
 	}
 	return Stats{Uploaded: cp(s.stats.Uploaded), Unchanged: unchanged, Deleted: cp(s.stats.Deleted),
-		Downloaded: cp(s.stats.Downloaded), Rejected: cp(s.stats.Rejected)}
+		Downloaded: cp(s.stats.Downloaded), Rejected: cp(s.stats.Rejected), LeftOut: maps.Clone(s.stats.LeftOut)}
 }
 
 // New builds a Syncer and installs its callbacks on w. Call it before Workspace.Start.
 func New(w *workspace.Workspace, dir, stateDir string) *Syncer {
 	s := &Syncer{w: w, dir: dir, stateDir: stateDir, manifest: map[string]*entry{}, refused: map[string]*refusal{},
-		keys: map[string]string{}, retry: true, remote: map[string]bool{}, wake: make(chan struct{}, 1)}
+		keys: map[string]string{}, retry: true, remote: map[string]bool{}, wake: make(chan struct{}, 1),
+		keepOpen: map[string]bool{}, missed: map[string]misses{}}
 	s.loadManifest()
+	fails, _ := journal.Failures(filepath.Join(stateDir, "journal"))
+	s.earlier = make(map[uint64]bool, len(fails))
+	for _, f := range fails {
+		s.earlier[f.Op.Seq] = true
+	}
+	s.loadRules()
+	s.changes.Store(1) // The Space's rules are not read yet.
+	w.Stale, w.Rescan = s.Stale, s.Rescan
+	w.RulesUnread = func() { s.changes.Add(1) }
 	w.OnRemoteChange = func(p string) {
+		if pathkey.Key(p) == rulesPath {
+			s.changes.Add(1)
+		}
 		s.remoteMu.Lock()
 		s.remote[p] = true
 		s.remoteMu.Unlock()
 		s.poke()
 	}
 	w.OnRefresh = func() {
+		s.changes.Add(1)
 		s.remoteMu.Lock()
 		s.full = true
 		s.remoteMu.Unlock()
@@ -160,7 +218,6 @@ func New(w *workspace.Workspace, dir, stateDir string) *Syncer {
 			logx.Printf("scan before drain failed: %v", err)
 		}
 	}
-	_ = s.reloadIgnore() // Cycle reports the error.
 	return s
 }
 
@@ -171,6 +228,38 @@ func (s *Syncer) poke() {
 	}
 }
 
+// MarkUnsure marks everything the manifest in stateDir says as unsure, for a directory whose branch is gone.
+func MarkUnsure(stateDir string) error {
+	p := filepath.Join(stateDir, ManifestFile)
+	b, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var m map[string]*entry
+	if json.Unmarshal(b, &m) != nil {
+		// loadManifest reads nothing from it either.
+		return os.Remove(p)
+	}
+	for _, e := range m {
+		if e != nil {
+			e.Unsure = true
+			if e.Sent != nil {
+				e.Sent.Unsure = true
+			}
+		}
+	}
+	if b, err = json.Marshal(m); err != nil {
+		return err
+	}
+	if err := os.WriteFile(p+".tmp", b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(p+".tmp", p)
+}
+
 func (s *Syncer) manifestPath() string { return filepath.Join(s.stateDir, ManifestFile) }
 
 func (s *Syncer) loadManifest() {
@@ -179,6 +268,12 @@ func (s *Syncer) loadManifest() {
 		return
 	}
 	_ = json.Unmarshal(b, &s.manifest)
+	for p, e := range s.manifest {
+		if e == nil || !path.IsAbs(p) || path.Clean(p) != p || p == "/" || isSystem(p) {
+			delete(s.manifest, p)
+		}
+	}
+	s.dropBelowLinks()
 	// Older versions recorded a write as synced when it was queued: a file then has no ETag, and a refused link or
 	// directory is in the failure list.
 	refused := map[string]bool{}
@@ -187,11 +282,37 @@ func (s *Syncer) loadManifest() {
 		refused[f.Op.Path] = f.Op.Kind == journal.OpSymlink || f.Op.Kind == journal.OpMkdir
 	}
 	for p, e := range s.manifest {
-		switch {
-		case e == nil:
-			delete(s.manifest, p)
-		case e.Sent == nil && (e.Kind == "file" && e.ETag == "" || e.Kind != "file" && refused[p]):
+		if e.Sent == nil && (e.Kind == "file" && e.ETag == "" || e.Kind != "file" && refused[p]) {
 			s.manifest[p] = &entry{Sent: e}
+		}
+	}
+}
+
+// dropBelowLinks drops the paths below a link. Up to 0.11.8 sync could write files of the server through one, so it
+// names the link: the next cycle may replace it.
+func (s *Syncer) dropBelowLinks() {
+	links := map[string]string{}
+	for p, e := range s.manifest {
+		if e.Sent != nil {
+			e = e.Sent
+		}
+		if e.Kind == "symlink" {
+			links[p] = e.Target
+		}
+	}
+	named := map[string]bool{}
+	for p := range s.manifest {
+		for dir := path.Dir(p); dir != "/"; dir = path.Dir(dir) {
+			target, ok := links[dir]
+			if !ok {
+				continue
+			}
+			delete(s.manifest, p)
+			if !named[dir] {
+				named[dir] = true
+				logx.Printf("an older version of mirabase may have written files through the link %s to %s; look there for files that you do not know",
+					pathkey.Display(s.abs(dir)), pathkey.Display(target))
+			}
 		}
 	}
 }
@@ -207,26 +328,20 @@ func (s *Syncer) saveManifest() {
 	}
 }
 
-func (s *Syncer) reloadIgnore() error {
-	b, err := os.ReadFile(filepath.Join(s.dir, ignore.FileName))
-	if err != nil && !absent(err) {
-		// Without the rules, files that should stay here would be uploaded.
-		return fmt.Errorf("read %s: %w", ignore.FileName, cause(err))
-	}
-	if t := string(b); t != s.ignoreText || t == "" {
-		s.ignoreText = t
-		s.w.LoadIgnore(t)
-	}
-	return nil
-}
-
 func (s *Syncer) abs(p string) string { return filepath.Join(s.dir, filepath.FromSlash(p)) }
+
+// rel is the path below s.root.
+func rel(p string) string { return strings.TrimPrefix(p, "/") }
 
 // Cycle pulls, then scans. Pull comes first: otherwise a file just pulled would be taken for a local change. A path
 // that cannot be synced is left as it is, here and on the server, and named in the drain report; the others go on.
 func (s *Syncer) Cycle(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.runLocked(ctx)
+}
+
+func (s *Syncer) runLocked(ctx context.Context) error {
 	s.problems = map[string]string{}
 	err := s.cycleLocked(ctx)
 	s.saveManifest()
@@ -234,6 +349,7 @@ func (s *Syncer) Cycle(ctx context.Context) error {
 		return err
 	}
 	if err != nil {
+		s.scan.Store(nil) // The next Rescan runs a cycle, also when the last scan would still hold: it clears this.
 		s.problem("/", err)
 	}
 	s.retry = false
@@ -243,16 +359,29 @@ func (s *Syncer) Cycle(ctx context.Context) error {
 
 func (s *Syncer) cycleLocked(ctx context.Context) error {
 	// A missing directory is not a directory whose files were all deleted.
-	if _, err := os.Stat(s.dir); err != nil {
+	root, err := os.OpenRoot(s.dir)
+	if err != nil {
 		return fmt.Errorf("read the synced directory: %w", cause(err))
 	}
-	if err := s.reloadIgnore(); err != nil {
-		return err
-	}
+	defer root.Close()
+	s.root, s.dirs = root, map[string]bool{}
 	s.settle(ctx)
 	s.index()
-	if err := s.pullLocked(ctx); err != nil {
+	if err := s.pullRules(ctx); err != nil {
 		return err
+	}
+	for {
+		here, space := s.here, s.space
+		if err := s.pullLocked(ctx); err != nil {
+			return err
+		}
+		// The rules can have changed while the pull downloaded: a new one holds, and what an old one left out is pulled.
+		if err := s.pullRules(ctx); err != nil {
+			return err
+		}
+		if same(here, s.here) && same(space, s.space) {
+			break
+		}
 	}
 	s.index()
 	return s.scanLocked(ctx)
@@ -325,6 +454,7 @@ func (s *Syncer) settle(ctx context.Context) {
 			}
 			s.manifest[p] = q
 			delete(s.refused, p)
+			delete(s.missed, p)
 			continue
 		}
 		if !known {
@@ -332,9 +462,10 @@ func (s *Syncer) settle(ctx context.Context) {
 		}
 		s.refused[p] = &refusal{entry: q, at: time.Now()}
 		e.Sent = nil
-		if e.Kind == "" {
+		if e.Kind == "" || e.Gone && !ok {
 			delete(s.manifest, p)
 		}
+		e.Gone = false
 	}
 }
 
@@ -395,10 +526,64 @@ type local struct {
 	other bool // neither a file, a directory nor a link
 }
 
+// icloudSuffix ends the name of the placeholder .Note.md.icloud, which older versions of macOS put in the place of a file
+// that iCloud Drive moved off the disk. The file is neither deleted nor here to be read.
+const icloudSuffix = ".icloud"
+
+var errInICloud = errors.New("it is in iCloud and not on this disk; download it in Finder, then sync again")
+
+// inICloud returns the path of the file that the placeholder p stands for, or "".
+func inICloud(p string) string {
+	dir, name := pathkey.Split(p)
+	file, ok := strings.CutSuffix(name, icloudSuffix)
+	if file, dot := strings.CutPrefix(file, "."); ok && dot && file != "" {
+		return pathkey.Join(dir, file)
+	}
+	return ""
+}
+
+// lstat does not follow a link anywhere in the path: what is below a link is not in the synced directory and does not
+// exist.
+func (s *Syncer) lstat(p string) (fs.FileInfo, error) {
+	if dir := path.Dir(p); dir != "/" && !s.dirs[dir] {
+		fi, err := s.lstat(dir)
+		if err != nil {
+			return nil, err
+		}
+		if !fi.IsDir() {
+			return nil, fs.ErrNotExist
+		}
+		s.dirs[dir] = true
+	}
+	return os.Lstat(s.abs(p))
+}
+
+// remove deletes a file, a link or an empty directory.
+func (s *Syncer) remove(p string) error {
+	clear(s.dirs)
+	if err := confine.Parents(s.root, rel(p)); err != nil {
+		return err
+	}
+	return s.root.Remove(rel(p))
+}
+
+// rename moves a path within the synced directory, never through a link.
+func (s *Syncer) rename(from, to string) error {
+	clear(s.dirs)
+	if err := confine.Parents(s.root, to); err != nil {
+		return err
+	}
+	return s.root.Rename(from, to)
+}
+
 func (s *Syncer) look(p string) (local, error) {
-	fi, err := os.Lstat(s.abs(p))
+	fi, err := s.lstat(p)
 	if err != nil {
 		if absent(err) {
+			dir, name := path.Split(p)
+			if _, err := s.lstat(dir + "." + name + icloudSuffix); err == nil {
+				return local{}, errInICloud
+			}
 			return local{}, nil
 		}
 		return local{}, err
@@ -418,14 +603,18 @@ func (s *Syncer) look(p string) (local, error) {
 	return l, err
 }
 
-func hashFile(p string) (string, error) {
-	f, err := os.Open(p)
+func (s *Syncer) hashFile(p string) (string, error) {
+	f, err := s.root.Open(rel(p))
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
+	return hash(f)
+}
+
+func hash(r io.Reader) (string, error) {
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	if _, err := io.Copy(h, r); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -444,7 +633,7 @@ func (s *Syncer) localChanged(p string, have local, e *entry) bool {
 		if have.Size != e.Size {
 			return true
 		}
-		sum, err := hashFile(s.abs(p))
+		sum, err := s.hashFile(p)
 		return err != nil || sum != e.SHA
 	case "symlink":
 		return have.Target != e.Target
@@ -466,12 +655,10 @@ func (s *Syncer) pullLocked(ctx context.Context) error {
 		n := &nodes[i]
 		p := s.localName(n.Path)
 		seen[p] = true
-		e := s.manifest[p]
-		if s.w.Ignored(p, n.Kind == workspace.KindDir, true) || n.Local || s.w.Pending(n.Path) || e != nil && e.Sent != nil ||
-			s.blocked(p) {
-			continue
+		if s.isRules(p) {
+			continue // pullRules has done it.
 		}
-		overDir, err := s.pullOne(ctx, n, p, e)
+		overDir, err := s.pullNode(ctx, n, p)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -490,33 +677,26 @@ func (s *Syncer) pullLocked(ctx context.Context) error {
 		}
 	}
 	sort.Slice(gone, func(a, b int) bool { return len(gone[a]) > len(gone[b]) })
+	var kept []string
 	for _, p := range gone {
-		e := s.manifest[p]
-		if e.Sent != nil || s.w.Pending(p) || s.w.Ignored(p, e.Kind == "dir", true) {
+		if s.isRules(p) {
 			continue
 		}
-		have, err := s.look(p)
+		again, err := s.pullDeleted(p)
 		if err != nil {
-			continue
+			s.problem(p, err)
 		}
-		if have.Kind != "" {
-			if s.localChanged(p, have, e) {
-				continue
-			}
-			if err := os.Remove(s.abs(p)); err != nil && !absent(err) {
-				// A directory that still holds ignored or new content stays.
-				if e.Kind != "dir" {
-					s.problem(p, fmt.Errorf("deleted on the server, but cannot be deleted here: %w", cause(err)))
-				}
-				continue
-			}
+		if again {
+			kept = append(kept, p)
 		}
-		delete(s.manifest, p)
+	}
+	if len(kept) > 0 {
+		uploadedAgain(kept)
 	}
 	// By now a directory that became a file on the server is empty, unless something in it is only here.
 	for _, n := range overDirs {
 		p := s.localName(n.Path)
-		if err := os.Remove(s.abs(p)); err != nil && !absent(err) {
+		if err := s.remove(p); err != nil && !absent(err) {
 			s.problem(p, errors.New("the server has a file with this name, and the folder here holds files the server does not have; rename the folder or move them"))
 			continue
 		}
@@ -525,6 +705,75 @@ func (s *Syncer) pullLocked(ctx context.Context) error {
 		}
 	}
 	return ctx.Err()
+}
+
+// pullNode brings a path that the server has here, unless it stays as it is. For what it reports see pullOne.
+func (s *Syncer) pullNode(ctx context.Context, n *workspace.NodeInfo, p string) (overDir bool, err error) {
+	e := s.manifest[p]
+	if e != nil && e.Sent != nil || n.Local || s.w.Pending(n.Path) || s.blocked(p) {
+		return false, nil
+	}
+	if s.w.Ignored(p, n.Kind == workspace.KindDir, true) {
+		// What is here stays here, whatever happens to the path on the server from now on. Without the entry it is new
+		// when the rule goes.
+		delete(s.manifest, p)
+		return false, nil
+	}
+	if e != nil && e.Unsure {
+		changed, err := s.remoteChanged(ctx, n, e)
+		if err != nil {
+			return false, err
+		}
+		if e.Unsure = false; changed {
+			delete(s.manifest, p)
+			e = nil
+		}
+	}
+	return s.pullOne(ctx, n, p, e)
+}
+
+// pullDeleted removes a path here that the server no longer has, unless it was changed here. It reports true for a file
+// that stays and is uploaded, because the branch it was synced with is gone.
+func (s *Syncer) pullDeleted(p string) (again bool, err error) {
+	e := s.manifest[p]
+	if e.Sent != nil || s.w.Pending(p) {
+		return false, nil
+	}
+	if s.w.Ignored(p, e.Kind == "dir", true) {
+		delete(s.manifest, p) // as in pullNode
+		return false, nil
+	}
+	if e.Unsure {
+		// Perhaps it is only here: it stays, and the scan uploads it.
+		delete(s.manifest, p)
+		have, err := s.look(p)
+		return err == nil && have.Kind == "file", nil
+	}
+	have, err := s.look(p)
+	if err != nil {
+		return false, nil
+	}
+	if have.Kind != "" {
+		if s.localChanged(p, have, e) {
+			return false, nil
+		}
+		if err := s.remove(p); err != nil && !absent(err) {
+			// A directory that still holds ignored or new content stays.
+			if e.Kind != "dir" {
+				err = fmt.Errorf("deleted on the server, but cannot be deleted here: %w", cause(err))
+				return false, err
+			}
+			return false, nil
+		}
+	}
+	delete(s.manifest, p)
+	return false, nil
+}
+
+// uploadedAgain names the files for which pullDeleted reported true.
+func uploadedAgain(paths []string) {
+	// One of them may be a file that somebody deleted in the Space after the branch was merged.
+	logx.Printf("the previous branch is gone and this one does not have these files, so they are uploaded again: %s", names(paths))
 }
 
 // pullOne brings one path to the server's state where that loses nothing. It reports true for a local directory where
@@ -547,7 +796,7 @@ func (s *Syncer) pullOne(ctx context.Context, n *workspace.NodeInfo, p string, e
 	case !changed:
 		if e.Kind == "file" && e.Mode != n.Mode {
 			if have.Kind == "file" && have.Mode == e.Mode {
-				os.Chmod(s.abs(p), os.FileMode(n.Mode))
+				s.root.Chmod(rel(p), os.FileMode(n.Mode))
 			}
 			e.Mode = n.Mode
 		}
@@ -630,7 +879,7 @@ func (s *Syncer) sameContent(ctx context.Context, n *workspace.NodeInfo, p strin
 	if err != nil {
 		return nil, err
 	}
-	sum, err := hashFile(s.abs(p))
+	sum, err := s.hashFile(p)
 	if err != nil {
 		return nil, unreadable(err)
 	}
@@ -644,42 +893,54 @@ func (s *Syncer) sameContent(ctx context.Context, n *workspace.NodeInfo, p strin
 
 // place writes the server's version at p, where have was found. It is written next to p and renamed, so readers never
 // see a partial file. With keep, what is there moves to a conflict copy first, which the scan uploads as a new file.
+// Nothing is written through a link.
 func (s *Syncer) place(ctx context.Context, n *workspace.NodeInfo, p string, have local, keep bool) error {
-	dst := s.abs(p)
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	dst := rel(p)
+	if err := confine.MkdirAll(s.root, path.Dir(dst)); errors.Is(err, confine.ErrSymlink) {
+		return fmt.Errorf("the path %w, and sync writes nothing through a link; move the link away", err)
+	} else if err != nil {
 		return err
 	}
-	tmp := filepath.Join(filepath.Dir(dst), fmt.Sprintf("%s%d", tmpPrefix, time.Now().UnixNano()))
-	defer os.Remove(tmp)
+	tmp := path.Join(path.Dir(dst), tmpPrefix+rand.Text())
+	defer s.root.Remove(tmp)
 	e := &entry{Kind: "dir"}
 	switch n.Kind {
 	case workspace.KindDir:
 	case workspace.KindSymlink:
-		if err := os.Symlink(n.Target, tmp); err != nil {
+		if err := s.root.Symlink(n.Target, tmp); err != nil {
 			return err
 		}
 		e = &entry{Kind: "symlink", Target: n.Target}
 	default:
-		sum, etag, err := s.w.ExportTo(ctx, n.Path, tmp)
+		f, err := s.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		sum, etag, err := s.w.ExportTo(ctx, n.Path, f)
 		if err != nil {
 			return fmt.Errorf("the server's version could not be read: %w", err)
 		}
-		if err := os.Chmod(tmp, os.FileMode(n.Mode)); err != nil {
+		if err := f.Chmod(os.FileMode(n.Mode)); err != nil {
 			return err
 		}
-		fi, err := os.Lstat(tmp)
+		if err := f.Close(); err != nil {
+			return err
+		}
+		fi, err := s.root.Lstat(tmp)
 		if err != nil {
 			return err
 		}
 		e = &entry{Kind: "file", Size: fi.Size(), MTime: fi.ModTime().UnixNano(), SHA: sum, ETag: etag, Mode: n.Mode}
 	}
 	// The download takes time; an edit made meanwhile must not be replaced.
+	clear(s.dirs)
 	if now, err := s.look(p); err != nil || now != have {
 		return errors.New("changed here while the server's version was downloaded; the next sync takes it up")
 	}
 	if keep {
 		cp := s.conflictCopy(p, time.Now())
-		if err := os.Rename(dst, s.abs(cp)); err != nil {
+		if err := s.rename(rel(p), rel(cp)); err != nil {
 			return err
 		}
 		logx.Printf("conflict: %s differs here and on the server; kept the server's version at %s and yours at %s", p, p, cp)
@@ -687,17 +948,17 @@ func (s *Syncer) place(ctx context.Context, n *workspace.NodeInfo, p string, hav
 			logx.Printf("writing the conflict report failed: %v", err)
 		}
 	} else if have.Kind != "" && n.Kind == workspace.KindDir {
-		if err := os.Remove(dst); err != nil {
+		if err := s.remove(p); err != nil {
 			return err
 		}
 	}
 	// Until the server's version is written, the path must not look deleted to the scan.
 	delete(s.manifest, p)
 	if n.Kind == workspace.KindDir {
-		if err := os.MkdirAll(dst, 0o755); err != nil {
+		if err := confine.MkdirAll(s.root, dst); err != nil {
 			return err
 		}
-	} else if err := os.Rename(tmp, dst); err != nil {
+	} else if err := s.rename(tmp, dst); err != nil {
 		return err
 	}
 	s.manifest[p] = e
@@ -735,7 +996,8 @@ func (s *Syncer) conflictCopy(p string, at time.Time) string {
 			name = fmt.Sprintf("%s (%s %d)%s", stem, label, i, ext)
 		}
 		cp := dir + name
-		if _, err := os.Lstat(s.abs(cp)); errors.Is(err, os.ErrNotExist) {
+		// Any error will do: a name that is too long, for example, fails again when the copy is made.
+		if _, err := os.Lstat(s.abs(cp)); err != nil {
 			if _, taken := s.byKey[s.key(cp)]; !taken {
 				return cp
 			}
@@ -752,7 +1014,14 @@ func modeOf(fi os.FileInfo) uint32 {
 
 // scanLocked finds local changes and uploads them through the journal.
 func (s *Syncer) scanLocked(ctx context.Context) error {
-	seen, names, replaced := map[string]bool{}, map[string]string{}, map[string]bool{}
+	clear(s.dirs)
+	seen, names := map[string]bool{}, map[string]string{}
+	from := map[string]string{}
+	s.before, s.read = s.read, map[string]readFile{}
+	defer func() {
+		s.closeRead(s.before)
+		s.before = nil
+	}()
 	// Names whose version on the server could not be brought here.
 	held := map[string]string{}
 	for p := range s.problems {
@@ -762,6 +1031,11 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 		s.problem(p, fmt.Errorf("the server treats this name and %s as the same; rename one of them", pathkey.Display(other)))
 	}
 	var overDirs []func() error
+	var leftOut map[string]bool
+	if s.userRules {
+		leftOut = map[string]bool{}
+	}
+	s.stats.LeftOut = leftOut
 	err := filepath.WalkDir(s.dir, func(abs string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -778,8 +1052,8 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(s.dir, abs)
-		p := "/" + filepath.ToSlash(rel)
+		r, _ := filepath.Rel(s.dir, abs)
+		p := "/" + filepath.ToSlash(r)
 		if err != nil {
 			if !absent(err) {
 				s.problem(p, unreadable(err))
@@ -792,8 +1066,29 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 		if strings.HasPrefix(d.Name(), tmpPrefix) {
 			return nil
 		}
-		if s.w.Ignored(p, d.IsDir(), true) {
+		if s.leavesOut(p, d.IsDir()) {
+			if leftOut != nil && !defaultRules.Match(p, d.IsDir(), true) {
+				if d.IsDir() {
+					p += "/"
+				}
+				leftOut[p] = false
+			}
 			return skip()
+		}
+		if file := inICloud(p); file != "" && d.Type().IsRegular() {
+			// The pull may have named it as the server writes it, which can be another Unicode form.
+			_, named := held[s.key(file)]
+			if !s.w.Ignored(file, false, true) {
+				from[s.key(file)] = abs
+				if e := s.manifest[file]; e != nil && e.Sent != nil {
+					fi, _ := d.Info()
+					s.wasRead(file, readFile{FileInfo: fi, sha: e.Sent.SHA}) // A write of it that waits holds its content.
+				}
+			}
+			if _, err := s.look(file); !named && errors.Is(err, errInICloud) && !s.w.Ignored(file, false, true) {
+				s.problem(file, err)
+			}
+			return nil
 		}
 		if pathkey.Validate(p) != nil {
 			s.problem(p, errors.New("the server does not accept this name"))
@@ -810,16 +1105,16 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 			return skip()
 		}
 		if other := s.claim(p, abs, names); other != "" {
-			if fi, err := os.Lstat(s.abs(other)); err == nil && fi.IsDir() && d.IsDir() {
+			if fi, err := s.lstat(other); err == nil && fi.IsDir() && d.IsDir() {
 				// The server keeps the content of both in one folder; only files can collide.
 				return nil
 			}
 			sameName(p, other)
 			return skip()
 		}
-		if e := s.manifest[p]; e != nil && e.Kind == "dir" && !d.IsDir() {
+		from[s.key(p)] = abs
+		if e := s.manifest[p]; e != nil && (e.Kind == "dir" || e.Sent != nil && e.Sent.Kind == "dir") && !d.IsDir() {
 			// A folder became a file or link here. The server takes it when the folder's own paths are deleted there.
-			replaced[p] = true
 			overDirs = append(overDirs, func() error {
 				if n, ok := s.w.Info(p); ok && n.Kind == workspace.KindDir {
 					if err := s.w.Rmdir(n.Path); err != nil {
@@ -836,32 +1131,30 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.scanLeftOut(leftOut)
 	var gone []string
 	for p := range s.manifest {
-		if !seen[p] && !s.w.Ignored(p, s.manifest[p].Kind == "dir", true) && !s.blocked(p) {
+		if !seen[p] && !s.leavesOut(p, s.manifest[p].Kind == "dir") && !s.blocked(p) {
 			gone = append(gone, p)
 		}
 	}
 	// Delete deepest first, one request each: a request removes at most 200 nodes, and a recursive directory delete
 	// would fail with subtree_too_large.
 	sort.Slice(gone, func(a, b int) bool { return gone[a] > gone[b] })
-	// Deleting a directory on the server takes everything in it along, also a version that could not be brought here.
-	holds := map[string]bool{}
-	for p := range s.problems {
-		for p != "/" {
-			p, _ = pathkey.Split(p)
-			holds[p] = true
-		}
-	}
+	gone = notHere(gone, maps.Keys(s.problems), func(p string) bool {
+		// A path that cannot be looked at is not a deleted one.
+		have, err := s.look(p)
+		return err != nil || have.Kind != ""
+	})
+	// A deletion that is sent again takes the place of the one the server refused.
+	again := make(map[string]bool, len(gone))
 	for _, p := range gone {
-		if holds[p] {
-			continue
-		}
-		// A path that cannot be looked at is not a deleted one. Below a folder that became a link, the look would find
-		// what the link leads to.
-		if have, err := s.look(p); (err != nil || have.Kind != "") && !below(p, replaced) {
-			continue
-		}
+		again[p] = true
+	}
+	s.w.DropFailures(func(f journal.Failure) bool {
+		return f.Op.Kind == journal.OpDelete && again[s.localName(f.Op.Path)]
+	})
+	for _, p := range gone {
 		if err := s.w.RemovePath(p); err != nil {
 			s.problem(p, fmt.Errorf("deleting it on the server failed: %w", err))
 			continue
@@ -881,18 +1174,41 @@ func (s *Syncer) scanLocked(ctx context.Context) error {
 			delete(s.refused, p)
 		}
 	}
+	maps.DeleteFunc(s.missed, func(p string, _ misses) bool { return !seen[p] })
+	maps.DeleteFunc(s.keepOpen, func(k string, _ bool) bool { return from[k] == "" })
 	s.dropFailures()
+	sc := &scanned{here: s.here, space: s.space, at: s.spaceAt, kind: s.spaceKind, from: from, read: s.read}
+	if err := s.dropUnfound(sc); err != nil {
+		return err
+	}
+	s.scan.Store(sc)
 	return nil
 }
 
-// below reports whether p lies in one of dirs.
-func below(p string, dirs map[string]bool) bool {
-	for p != "/" {
-		if p, _ = pathkey.Split(p); dirs[p] {
-			return true
+// notHere drops from gone, which has what is in a directory before the directory, the paths that are here and every
+// directory around one of them or around one of keep. Deleting a directory on the server takes everything in it along:
+// also a version that could not be brought here, and a file that was here when the directory was away for a moment.
+func notHere(gone []string, keep iter.Seq[string], here func(string) bool) []string {
+	holds := map[string]bool{}
+	hold := func(p string) {
+		for p != "/" {
+			p, _ = pathkey.Split(p)
+			holds[p] = true
 		}
 	}
-	return false
+	for p := range keep {
+		hold(p)
+	}
+	return slices.DeleteFunc(gone, func(p string) bool {
+		if holds[p] {
+			return true
+		}
+		if !here(p) {
+			return false
+		}
+		hold(p)
+		return true
+	})
 }
 
 // claim gives the server's name for p to p and returns "". When another local path has that name it returns that path.
@@ -904,7 +1220,7 @@ func (s *Syncer) claim(p, abs string, names map[string]string) string {
 		return other
 	}
 	if other, ok := s.byKey[k]; ok && other != p {
-		if fi, err := os.Lstat(s.abs(other)); !absent(err) {
+		if fi, err := s.lstat(other); !absent(err) {
 			mine, merr := os.Lstat(abs)
 			if err != nil || merr != nil || !os.SameFile(fi, mine) {
 				return other
@@ -921,16 +1237,44 @@ func (s *Syncer) claim(p, abs string, names map[string]string) string {
 	return ""
 }
 
-// dropFailures takes out of drain's report the refused writes that were sent again since or are no longer wanted.
+// dropFailures takes out of drain's report the refused writes that were sent again since or are no longer wanted. A
+// refused deletion is one of these after the run that named it: by now the pull has brought the file back.
 func (s *Syncer) dropFailures() {
+	var back []string
 	s.w.DropFailures(func(f journal.Failure) bool {
 		p := s.localName(f.Op.Path)
 		if e := s.manifest[p]; e != nil && e.Sent != nil {
 			return f.Op.Seq < e.Sent.Seq
 		}
+		if f.Op.Kind == journal.OpDelete {
+			if !s.earlier[f.Op.Seq] || s.blocked(p) {
+				return false
+			}
+			if s.manifest[p] != nil {
+				back = append(back, p)
+			}
+			return true
+		}
 		_, refused := s.refused[p]
-		return !refused && f.Op.Kind != journal.OpDelete && f.Op.Kind != journal.OpRename
+		return !refused && f.Op.Kind != journal.OpRename
 	})
+	if len(back) > 0 {
+		logx.Printf("the server refused to delete these in an earlier run, so they are in this directory again: %s", names(back))
+	}
+}
+
+// names lists paths for a message, the first maxNames of them.
+func names(paths []string) string {
+	sort.Strings(paths)
+	more := ""
+	if n := len(paths) - maxNames; n > 0 {
+		paths, more = paths[:maxNames], fmt.Sprintf(" and %d more", n)
+	}
+	shown := make([]string, len(paths))
+	for i, p := range paths {
+		shown[i] = pathkey.Display(p)
+	}
+	return strings.Join(shown, ", ") + more
 }
 
 func isSystem(p string) bool {
@@ -971,6 +1315,9 @@ func (s *Syncer) queued(p string, next *entry, seq uint64) {
 	if e == nil {
 		e = &entry{}
 		s.manifest[p] = e
+	}
+	if e.Kind == "dir" || e.Kind != "" && next.Kind != "file" {
+		e.Gone = true // Only a file replaces a file or a link without a deletion.
 	}
 	e.Sent = next
 }
@@ -1023,17 +1370,49 @@ func (s *Syncer) scanOne(p, abs string, d fs.DirEntry) error {
 		untouched := func(e *entry) bool {
 			return e.Kind == "file" && e.Size == size && e.MTime == mtime && e.Mode == mode && time.Since(fi.ModTime()) > 2*time.Second
 		}
-		if e != nil && untouched(e) {
+		keep := s.keepOpen[s.key(p)]
+		if e != nil && untouched(e) && (!keep || e.Seq == 0) {
+			delete(s.keepOpen, s.key(p)) // Nothing of it waits.
+			s.wasRead(p, readFile{FileInfo: fi, sha: e.SHA})
 			addPath(&s.stats.Unchanged, p)
 			return nil
 		}
 		if s.refusedAlready(p, untouched) {
 			return nil
 		}
-		sum, err := hashFile(abs)
+		f, err := s.root.Open(rel(p))
 		if err != nil {
 			return unreadable(err)
 		}
+		defer func() {
+			if s.read[s.key(p)].open != f {
+				f.Close()
+			}
+		}()
+		// A folder above can have been a link for a moment, so what is open need not be the file that was listed.
+		if fi, err = f.Stat(); err != nil {
+			return unreadable(err)
+		}
+		mode, size, mtime = modeOf(fi), fi.Size(), fi.ModTime().UnixNano()
+		read := readFile{FileInfo: fi}
+		if keep {
+			if there, ok := inPlace(s.dir, abs); ok && os.SameFile(there, fi) {
+				read.open = f
+			}
+		}
+		sum, err := hash(f)
+		if err != nil {
+			return unreadable(err)
+		}
+		// Content that was written since then can be from a place that the rules leave out.
+		untouchedSince := func() bool {
+			now, err := f.Stat()
+			return err == nil && now.Size() == size && now.ModTime().UnixNano() == mtime
+		}
+		if read.sha = sum; !untouchedSince() {
+			read.open = nil
+		}
+		s.wasRead(p, read)
 		same := func(e *entry) bool { return e.Kind == "file" && e.SHA == sum && e.Mode == mode }
 		if e != nil && same(e) {
 			e.Size, e.MTime = size, mtime
@@ -1046,9 +1425,20 @@ func (s *Syncer) scanOne(p, abs string, d fs.DirEntry) error {
 			return nil
 		}
 		// The file is read again when it is journalled; the sha is that of the content written to the object.
-		seq, err := s.w.PutFromFile(p, abs, mode)
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return unreadable(err)
+		}
+		seq, err := s.w.PutFromFile(p, f, mode)
 		if err != nil {
 			return err
+		}
+		if n, ok := s.w.Info(p); ok && n.SHA != "" {
+			// The file can have been written to between the two reads.
+			read = s.read[s.key(p)]
+			if read.sha = n.SHA; n.SHA != sum || !untouchedSince() {
+				read.open = nil
+			}
+			s.read[s.key(p)] = read
 		}
 		// PutFromFile queues nothing when the branch already has this content and mode (a first sync of a directory
 		// that matches the branch): that counts as unchanged, not as an upload.
@@ -1066,21 +1456,37 @@ func unreadable(err error) error { return fmt.Errorf("cannot be read: %w", cause
 
 // WriteMemory writes the read-only memory to .mirabase/memory/MEMORY.md. A local edit is overwritten, with a notice.
 func (s *Syncer) WriteMemory(ctx context.Context) {
-	p := s.abs(workspace.MemoryPath)
-	want := s.w.MemoryBytes(ctx)
-	have, err := os.ReadFile(p)
-	if err == nil && string(have) == string(want) {
-		return
-	}
-	if err == nil {
-		logx.Printf("%s is a read-only view; local changes are not uploaded", workspace.MemoryPath)
-	}
-	os.MkdirAll(filepath.Dir(p), 0o755)
-	os.Chmod(p, 0o644)
-	os.Remove(p)
-	if err := os.WriteFile(p, want, 0o444); err != nil {
+	if err := s.writeMemory(s.w.MemoryBytes(ctx)); err != nil {
 		logx.Printf("writing MEMORY.md failed: %v", err)
 	}
+}
+
+func (s *Syncer) writeMemory(want []byte) error {
+	root, err := os.OpenRoot(s.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	p := rel(workspace.MemoryPath)
+	if err := confine.MkdirAll(root, path.Dir(p)); err != nil {
+		return err
+	}
+	if fi, err := root.Lstat(p); err == nil && fi.Mode().IsRegular() {
+		if have, err := root.ReadFile(p); err == nil && bytes.Equal(have, want) {
+			return nil
+		}
+		logx.Printf("%s is a read-only view; local changes are not uploaded", workspace.MemoryPath)
+	}
+	if err := root.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := root.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o444)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write(want)
+	return err
 }
 
 func (s *Syncer) watchDirs() {

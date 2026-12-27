@@ -7,6 +7,7 @@
 
 import { safeErrorText } from "../observability/redaction.js"
 import { checkModels, formatModelRows, parseModelsCheckArgs } from "./models-check.js"
+import { assertDeploymentSettings } from "./operator-env.js"
 
 const usage = `Usage:
   node dist/ops/models-check-cli.js           Print a table of model checks
@@ -19,6 +20,7 @@ try {
   if (help) {
     console.log(usage)
   } else {
+    assertDeploymentSettings(process.env)
     const rows = await checkModels(process.env, {}, { deep })
     console.log(json ? JSON.stringify(rows) : formatModelRows(rows))
     if (rows.some((row) => row.status === "failed")) process.exitCode = 1

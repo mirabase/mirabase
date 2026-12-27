@@ -1,5 +1,6 @@
 import type { Hono, MiddlewareHandler } from "hono"
 
+import type { SessionAdmits } from "../developer-api/deployment-features.js"
 import type { DeveloperApiConfig, DeveloperApiLimits } from "../developer-api/config.js"
 import type { TenantPlanCache } from "../developer-api/plans.js"
 import type { Engine } from "../engine.js"
@@ -44,6 +45,13 @@ export type HostedExtension = {
   readonly llmsTxtBilling?: string | undefined
   /** The console session gate on `/v2/*`, before tenant scoping (a request with `Authorization` passes through). */
   readonly sessionGate: () => MiddlewareHandler<CloudHonoEnv>
+  /**
+   * Whether `sessionGate` admits a console session to a route, given as its method and its template
+   * (`GET`, `/v2/entries/:entry_id/content`). `GET /.well-known/mirabase` reports the `console_*` names from it
+   * (`deployment-features.ts`), so it has to be the check the gate itself makes, not a second list. Absent: the
+   * deployment has no console sessions, and none of those names is reported.
+   */
+  readonly sessionAdmits?: SessionAdmits | undefined
   /** Product analytics on `/v2/*` and `/mcp`, outside the request limiter. */
   readonly productAnalytics: () => MiddlewareHandler<CloudHonoEnv>
   /** Prepaid tokens on `/v2/*` and `/mcp`, outside the request limiter; only when `billing`. */

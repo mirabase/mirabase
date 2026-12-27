@@ -1,3 +1,5 @@
+import { Also } from "./Also.tsx"
+
 /**
  * How far processing got, as three squares and the state's name: parsing, searchable, ready. A failed file has three
  * red squares. The name is always text, so the state is never colour alone.
@@ -17,7 +19,7 @@ export function StageMeter({ step, failed = false, label, note }: {
         {[1, 2, 3].map((cell) => <i key={cell} data-on={!failed && cell <= step ? "true" : undefined} />)}
       </span>
       <span className="x-stage-label">{label}</span>
-      {note !== undefined && <span className="x-stage-note" title={note}> · {note}</span>}
+      {note !== undefined && <Also className="x-stage-note" title={note}>{note}</Also>}
     </span>
   )
 }

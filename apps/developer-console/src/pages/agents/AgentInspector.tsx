@@ -21,6 +21,8 @@ export type AgentInspectorProps = PageProps & {
   readonly row: AgentItem
   readonly read: AgentSourcesRead
   readonly tab: AgentTab
+  /** Names of the management keys, by id, for "Issued by". */
+  readonly issuers?: ReadonlyMap<string, string> | undefined
   readonly onStep?: ((dir: -1 | 1) => void) | undefined
   readonly onChanged: () => unknown
 }
@@ -48,7 +50,7 @@ export function AgentInspector(p: AgentInspectorProps) {
     row.status !== "active" && row.endedAt !== undefined ? s("meta.ended", { date: formatDate(row.endedAt, language) }) : undefined,
     row.status === "active" && row.expiresAt !== undefined ? s("meta.expires", { date: formatDate(row.expiresAt, language) }) : undefined,
   ].filter((part) => part !== undefined)
-  const props = { api, session, space, row, read, onChanged }
+  const props = { api, session, space, row, read, issuers: p.issuers, onChanged }
   return (
     <Inspector<AgentItem>
       icon={row.group === "key" ? "key" : "agent"} title={rowName(row, language)} crumb={crumb} verbs={verbs} onStep={p.onStep} tab={tab}

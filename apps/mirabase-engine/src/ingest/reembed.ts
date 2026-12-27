@@ -1,6 +1,7 @@
 import { DEFAULT_EMBED_BATCH_LIMIT } from "../adapters/embedding.js"
 import { vectorLiteral } from "../db/db.js"
 import { embedderDimensions, type EmbedKind } from "../adapters/embedding.js"
+import { probeEmbedderDimension } from "../adapters/embedding-probe.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
 import { sweepDeletedEntryCueEmbeddings } from "../memory/applicability-cue-embeddings.js"
 import type { Engine } from "../engine.js"
@@ -183,6 +184,29 @@ async function embedWithRateLimitRetry(
   }
 }
 
+/** Leaves out of a scan the closed tenants, whose writes the fence refuses, and those that failed in this run. */
+const reembeddable = (tenant: string, failed: string): string =>
+  `NOT EXISTS (SELECT 1 FROM tenant_lifecycle_state AS state WHERE state.tenant = ${tenant} AND state.state <> 'active')
+       AND ${tenant} <> ALL (${failed}::text[])`
+
+/**
+ * Runs one tenant's part. A failure (a text the provider refuses, a spent budget) is logged and puts the tenant in
+ * `failed`: its rows keep the old model until the next start, and the scans must leave them out, or they would find the
+ * same rows for ever. When the embedder itself does not answer, the error is thrown and the run ends, instead of every
+ * tenant waiting for the same timeout.
+ */
+async function reembedTenant(engine: Engine, failed: Set<string>, tenant: string, run: () => Promise<void>): Promise<boolean> {
+  try {
+    await runInTenantScope(tenant, run)
+    return true
+  } catch (error) {
+    failed.add(tenant)
+    log.error("reembed.tenant_failed", { tenant, model: engine.embedder.model }, error)
+    if ((await probeEmbedderDimension(engine.embedder)).status !== "ok") throw error
+    return false
+  }
+}
+
 // After the embedder changes, old vectors and new queries are in different vector spaces. Old vectors do not leak into
 // results as noise: the vector index candidate query filters on `model_id` exactly
 // (`search-projection/qdrant/filter.ts`), so chunks not yet re-embedded are only invisible to dense retrieval and FTS
@@ -197,6 +221,7 @@ async function embedWithRateLimitRetry(
 export async function reembedStaleEmbeddings(engine: Engine, batchSize = REEMBED_BATCH_SIZE): Promise<number> {
   let total = 0
   const touched = new Map<string, TouchedVersions>()
+  const failed = new Set<string>()
   for (;;) {
     const stale = await runAcrossAllTenants("due-work-scan", () => engine.db.query<{
       chunk_id: string
@@ -212,17 +237,21 @@ export async function reembedStaleEmbeddings(engine: Engine, batchSize = REEMBED
        JOIN documents d ON d.id = c.document_id
        JOIN entries en ON en.id = c.entry_id
        WHERE e.model <> $1
+         AND ${reembeddable("en.tenant", "$3")}
        LIMIT $2`,
-      [engine.embedder.model, batchSize],
+      [engine.embedder.model, batchSize, [...failed]],
     ))
     if (stale.rows.length === 0) break
     for (const row of stale.rows) markTouched(touchedFor(touched, row.tenant), row.entry_id, row.version_id)
     // Embed per tenant: the scan crosses tenants, and a model call outside any tenant scope would be recorded in the
     // ledger with no tenant, so usage could not be attributed. Each group is embedded and written back in its own
     // tenant scope and never exceeds the scan batch size.
+    //
+    // Only `vec_f32` is written: the legacy `vec` column was removed by migration 0039, and the value is not derived
+    // through `::vector`, since the type may not exist in the database. The text from `vectorLiteral` is the only
+    // source of the value, rounded to 6 decimal places as in stage-index.ts.
     const rowsByTenant = new Map<string, (typeof stale.rows)[number][]>()
     for (const row of stale.rows) rowsByTenant.set(row.tenant, [...(rowsByTenant.get(row.tenant) ?? []), row])
-    const updatesByTenant = new Map<string, ReembeddedChunk[]>()
     for (const [tenant, rows] of rowsByTenant) {
       // The same contextual chunk text as runIndex: the title goes into every chunk's vector. After a rename that is
       // the old name, as the document still records (`entries/file-title.ts`); the projection queued below replaces it.
@@ -230,44 +259,41 @@ export async function reembedStaleEmbeddings(engine: Engine, batchSize = REEMBED
         const title = row.title?.trim() ?? ""
         return title === "" ? row.text : `${title}\n${row.text}`
       })
-      const vectors = await runInTenantScope(tenant, () => embedWithRateLimitRetry(engine, indexTexts))
-      // Batched UPDATE, matched exactly on chunk_id as a row-by-row update would be (see sql-batch.ts). Grouped by
-      // tenant: each group is written back in that tenant's scope.
-      updatesByTenant.set(tenant, rows.map((row, index) => {
-        const vector = vectors[index]
-        if (vector === undefined) throw new Error("embedder returned fewer vectors than chunks")
-        return { entryId: row.entry_id, versionId: row.version_id, chunkId: row.chunk_id, vector, vec: vectorLiteral(vector) }
-      }))
+      const done = await reembedTenant(engine, failed, tenant, async () => {
+        const vectors = await embedWithRateLimitRetry(engine, indexTexts)
+        const updates = rows.map((row, index): ReembeddedChunk => {
+          const vector = vectors[index]
+          if (vector === undefined) throw new Error("embedder returned fewer vectors than chunks")
+          return { entryId: row.entry_id, versionId: row.version_id, chunkId: row.chunk_id, vector, vec: vectorLiteral(vector) }
+        })
+        await engine.db.transaction(async (tx) => {
+          // Batched UPDATE, matched exactly on chunk_id as a row-by-row update would be (see sql-batch.ts).
+          for (const batch of inBatches(updates, rowsPerStatement(REEMBED_COLUMNS))) {
+            const params: unknown[] = [engine.embedder.model]
+            const tuples = batch.map((update) => {
+              const base = params.length
+              params.push(update.chunkId, update.vec)
+              return `($${base + 1}::text, $${base + 2}::text)`
+            })
+            await tx.query(
+              `UPDATE embeddings SET model = $1,
+                      vec_f32 = string_to_array(trim(both '[]' from fresh.vec), ',')::real[]
+                 FROM (VALUES ${tuples.join(", ")}) AS fresh(chunk_id, vec)
+                WHERE embeddings.chunk_id = fresh.chunk_id`,
+              params,
+            )
+          }
+          await recordReembedLineage(tx, tenant, engine.embedder.model, updates, embedderDimensions(engine.embedder))
+        })
+      })
+      if (done) total += rows.length
     }
-    // Only `vec_f32` is written: the legacy `vec` column was removed by migration 0039, and the value is not derived
-    // through `::vector`, since the type may not exist in the database. The text from `vectorLiteral` is the only
-    // source of the value, rounded to 6 decimal places as in stage-index.ts.
-    for (const [tenant, updates] of updatesByTenant) {
-      await runInTenantScope(tenant, () => engine.db.transaction(async (tx) => {
-        for (const batch of inBatches(updates, rowsPerStatement(REEMBED_COLUMNS))) {
-          const params: unknown[] = [engine.embedder.model]
-          const tuples = batch.map((update) => {
-            const base = params.length
-            params.push(update.chunkId, update.vec)
-            return `($${base + 1}::text, $${base + 2}::text)`
-          })
-          await tx.query(
-            `UPDATE embeddings SET model = $1,
-                    vec_f32 = string_to_array(trim(both '[]' from fresh.vec), ',')::real[]
-               FROM (VALUES ${tuples.join(", ")}) AS fresh(chunk_id, vec)
-              WHERE embeddings.chunk_id = fresh.chunk_id`,
-            params,
-          )
-        }
-        await recordReembedLineage(tx, tenant, engine.embedder.model, updates, embedderDimensions(engine.embedder))
-      }))
-    }
-    total += stale.rows.length
   }
   // Short-circuit the centroid recomputation: even with nothing stale, the subquery below aggregates every chunk vector
   // in the database. The test is the UPDATE's own WHERE: centroids of an old model must be recomputed regardless of how
   // many chunks this run re-embedded, which also heals a crash between updating vectors and updating centroids. The
-  // scan crosses tenants and writes are per tenant.
+  // scan crosses tenants and writes are per tenant. A tenant that failed above is left out: some of its chunks still have
+  // vectors of the old model, and a centroid averaged over both would be stored as one of the new model.
   const staleCentroids = await runAcrossAllTenants("due-work-scan", () =>
     engine.db.query<{ readonly stale: boolean }>(
       "SELECT EXISTS (SELECT 1 FROM doc_embeddings WHERE model <> $1) AS stale",
@@ -279,8 +305,9 @@ export async function reembedStaleEmbeddings(engine: Engine, batchSize = REEMBED
           `SELECT DISTINCT en.tenant
              FROM doc_embeddings de
              JOIN entries en ON en.id = de.entry_id
-            WHERE de.model <> $1`,
-          [engine.embedder.model],
+            WHERE de.model <> $1
+              AND ${reembeddable("en.tenant", "$2")}`,
+          [engine.embedder.model, [...failed]],
         ))).rows
     : []
   for (const { tenant } of staleCentroidTenants) {
@@ -291,29 +318,34 @@ export async function reembedStaleEmbeddings(engine: Engine, batchSize = REEMBED
     // The centroid cannot use pgvector's `avg(vector)`, which is gone once the extension is dropped. The arrays are
     // expanded with `unnest … WITH ORDINALITY` into (component index, value), averaged per component and reassembled
     // with `array_agg` in index order, which equals `avg(vector)` component by component.
-    const updated = await runInTenantScope(tenant, () => engine.db.query<{ readonly entry_id: string; readonly version_id: string }>(
-      `UPDATE doc_embeddings SET model = $1, vec_f32 = sub.centroid
-       FROM (
-         SELECT version_id, array_agg(component_mean ORDER BY ord)::real[] AS centroid
+    await reembedTenant(engine, failed, tenant, async () => {
+      const updated = await engine.db.query<{ readonly entry_id: string; readonly version_id: string }>(
+        `UPDATE doc_embeddings SET model = $1, vec_f32 = sub.centroid
          FROM (
-           SELECT c.version_id, component.ord, avg(component.value) AS component_mean
-           FROM chunks c
-           JOIN embeddings e ON e.chunk_id = c.id
-           CROSS JOIN LATERAL unnest(e.vec_f32) WITH ORDINALITY AS component(value, ord)
-           WHERE c.version_id IN (SELECT version_id FROM doc_embeddings WHERE model <> $1)
-           GROUP BY c.version_id, component.ord
-         ) per_component
-         GROUP BY version_id
-       ) sub
-       WHERE doc_embeddings.version_id = sub.version_id AND doc_embeddings.model <> $1
-       RETURNING doc_embeddings.entry_id, doc_embeddings.version_id`,
-      [engine.embedder.model],
-    ))
-    for (const row of updated.rows) markTouched(touchedFor(touched, tenant), row.entry_id, row.version_id)
+           SELECT version_id, array_agg(component_mean ORDER BY ord)::real[] AS centroid
+           FROM (
+             SELECT c.version_id, component.ord, avg(component.value) AS component_mean
+             FROM chunks c
+             JOIN embeddings e ON e.chunk_id = c.id
+             CROSS JOIN LATERAL unnest(e.vec_f32) WITH ORDINALITY AS component(value, ord)
+             WHERE c.version_id IN (SELECT version_id FROM doc_embeddings WHERE model <> $1)
+             GROUP BY c.version_id, component.ord
+           ) per_component
+           GROUP BY version_id
+         ) sub
+         WHERE doc_embeddings.version_id = sub.version_id AND doc_embeddings.model <> $1
+         RETURNING doc_embeddings.entry_id, doc_embeddings.version_id`,
+        [engine.embedder.model],
+      )
+      for (const row of updated.rows) markTouched(touchedFor(touched, tenant), row.entry_id, row.version_id)
+    })
   }
 
+  // A tenant that failed is projected by the run that finishes it: its centroids still have the old model, and that run
+  // marks every version whose centroid it recomputes.
   for (const [tenant, versions] of touched) {
-    await runInTenantScope(tenant, () => scheduleReembedProjectionRefresh(engine, tenant, versions))
+    if (failed.has(tenant)) continue
+    await reembedTenant(engine, failed, tenant, () => scheduleReembedProjectionRefresh(engine, tenant, versions))
   }
   const cues = await reembedStaleCueEmbeddings(engine, batchSize)
   if (cues > 0) log.info("reembed.cues_reembedded", { count: cues, model: engine.embedder.model })
@@ -334,6 +366,7 @@ async function reembedStaleCueEmbeddings(engine: Engine, batchSize: number): Pro
   const swept = await runAcrossAllTenants("due-work-scan", () => sweepDeletedEntryCueEmbeddings(engine.db))
   if (swept > 0) log.info("reembed.cues_swept", { count: swept })
   let total = 0
+  const failed = new Set<string>()
   for (;;) {
     const stale = await runAcrossAllTenants("due-work-scan", () => engine.db.query<{
       readonly version_id: string
@@ -343,37 +376,40 @@ async function reembedStaleCueEmbeddings(engine: Engine, batchSize: number): Pro
     }>(
       `SELECT version_id, ordinal, cue, tenant FROM memory_cue_embeddings
         WHERE model <> $1
+          AND ${reembeddable("memory_cue_embeddings.tenant", "$3")}
         ORDER BY tenant, version_id, ordinal
         LIMIT $2`,
-      [engine.embedder.model, batchSize],
+      [engine.embedder.model, batchSize, [...failed]],
     ))
     if (stale.rows.length === 0) break
     const rowsByTenant = new Map<string, (typeof stale.rows)[number][]>()
     for (const row of stale.rows) rowsByTenant.set(row.tenant, [...(rowsByTenant.get(row.tenant) ?? []), row])
     for (const [tenant, rows] of rowsByTenant) {
-      const vectors = await runInTenantScope(tenant, () => embedWithRateLimitRetry(engine, rows.map((row) => row.cue), "query"))
-      if (vectors.length !== rows.length) throw new Error("embedder returned fewer vectors than cues")
-      await runInTenantScope(tenant, () => engine.db.transaction(async (tx) => {
-        await guardTenantLifecycleWrite(tx, tenant)
-        const updates = rows.map((row, index) => ({ ...row, vec: vectorLiteral(vectors[index] ?? []) }))
-        for (const batch of inBatches(updates, rowsPerStatement(REEMBED_CUE_COLUMNS))) {
-          const params: unknown[] = [engine.embedder.model]
-          const tuples = batch.map((update) => {
-            const base = params.length
-            params.push(update.version_id, update.ordinal, update.vec)
-            return `($${base + 1}::text, $${base + 2}::int, $${base + 3}::text)`
-          })
-          await tx.query(
-            `UPDATE memory_cue_embeddings SET model = $1,
-                    vec_f32 = string_to_array(trim(both '[]' from fresh.vec), ',')::real[]
-               FROM (VALUES ${tuples.join(", ")}) AS fresh(version_id, ordinal, vec)
-              WHERE memory_cue_embeddings.version_id = fresh.version_id AND memory_cue_embeddings.ordinal = fresh.ordinal`,
-            params,
-          )
-        }
-      }))
+      const done = await reembedTenant(engine, failed, tenant, async () => {
+        const vectors = await embedWithRateLimitRetry(engine, rows.map((row) => row.cue), "query")
+        if (vectors.length !== rows.length) throw new Error("embedder returned fewer vectors than cues")
+        await engine.db.transaction(async (tx) => {
+          await guardTenantLifecycleWrite(tx, tenant)
+          const updates = rows.map((row, index) => ({ ...row, vec: vectorLiteral(vectors[index] ?? []) }))
+          for (const batch of inBatches(updates, rowsPerStatement(REEMBED_CUE_COLUMNS))) {
+            const params: unknown[] = [engine.embedder.model]
+            const tuples = batch.map((update) => {
+              const base = params.length
+              params.push(update.version_id, update.ordinal, update.vec)
+              return `($${base + 1}::text, $${base + 2}::int, $${base + 3}::text)`
+            })
+            await tx.query(
+              `UPDATE memory_cue_embeddings SET model = $1,
+                      vec_f32 = string_to_array(trim(both '[]' from fresh.vec), ',')::real[]
+                 FROM (VALUES ${tuples.join(", ")}) AS fresh(version_id, ordinal, vec)
+                WHERE memory_cue_embeddings.version_id = fresh.version_id AND memory_cue_embeddings.ordinal = fresh.ordinal`,
+              params,
+            )
+          }
+        })
+      })
+      if (done) total += rows.length
     }
-    total += stale.rows.length
   }
   return total
 }

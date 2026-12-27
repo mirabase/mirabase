@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react"
 
 import type { Api, UsagePage } from "./api.ts"
+import { keptRead, keptWrite } from "./kept.ts"
 import { readItemCounts } from "./item-count.ts"
 import type { Tally } from "./tally.ts"
 
@@ -74,13 +75,16 @@ async function readFiles(api: Pick<Api, "more">, spaceIds: readonly string[], si
   return found
 }
 
+type Figures = { readonly key: string; readonly map: ReadonlyMap<string, SpaceFigures> }
+
 /**
  * The figures of these Spaces, read again when the list of ids changes. `undefined` while they are read, so the cells
  * hold their place instead of showing a dash that turns into a number.
  */
 export function useSpaceFigures(api: Pick<Api, "usage" | "more">, spaceIds: readonly string[]): ReadonlyMap<string, SpaceFigures> | undefined {
   const key = spaceIds.join(",")
-  const [figures, setFigures] = useState<{ readonly key: string; readonly map: ReadonlyMap<string, SpaceFigures> } | undefined>(undefined)
+  // The figures of an earlier visit of this tab stand until the new ones are read.
+  const [figures, setFigures] = useState<Figures | undefined>(() => keptRead<Figures>("space-figures"))
   useEffect(() => {
     if (key === "") return undefined
     const signal = { stopped: false }
@@ -92,6 +96,7 @@ export function useSpaceFigures(api: Pick<Api, "usage" | "more">, spaceIds: read
         const count = files.get(id)
         return [id, { ...(count === undefined ? {} : { files: count }), ...(bytes === undefined ? {} : { storageBytes: bytes }) }]
       }))
+      keptWrite("space-figures", { key, map })
       setFigures({ key, map })
     })
     return () => { signal.stopped = true }

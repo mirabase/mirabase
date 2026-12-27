@@ -65,7 +65,7 @@ test("the form asks for a name, sends the Space in view and 90 days, then shows 
   assert.deepEqual([body?.["name"], body?.["actor_id"], body?.["allowed_space_ids"], body?.["revealable"]], ["docs-importer", "prn_me", ["col_1"], undefined])
   assert.equal(Math.round((Date.parse(String(body?.["expires_at"])) - Date.now()) / 86_400_000) >= 90, true)
   assert.equal(calls.issued, 1)
-  assert.match(text(host), /Created·Reads and writes Docs·Expires /u)
+  assert.match(text(host), /CreatedReads and writes DocsExpires /u)
   assert.match(text(host), /Copy the key now\. It is shown once\./u)
   assert.equal(calls.closed, 0, "the panel stays: it has the key")
 
@@ -102,10 +102,13 @@ test("replacing a key starts with its settings and leaves it alone", async () =>
   assert.equal(host.querySelectorAll('[data-step="2"] pre').length, 1, "a key that only reads gets no call that writes")
 })
 
-test("starting from a key says that key stays; a key that is not there is said", async () => {
+test("starting from a key takes its settings; replacing one says how long the old one works; a key that is not there is said", async () => {
   const from = await open({ from: "key_1" })
   await until("the form", () => from.nameField()?.value === "ci-docs-sync")
-  assert.match(text(from.host), /which stays as it is/u)
+  assert.doesNotMatch(text(from.host), /old key/u)
+  const replaced = await open({ replace: "key_1" })
+  await until("the form", () => replaced.nameField()?.value === "ci-docs-sync")
+  assert.match(text(replaced.host), /The old key works until you revoke it\./u)
   const gone = await open({ replace: "key_9" })
   await until("the note", () => text(gone.host).includes("This key was not found."))
   assert.equal(gone.host.querySelector("section")?.getAttribute("data-replace"), "key_9")

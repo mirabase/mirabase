@@ -12,7 +12,6 @@ import type { FactItem, KnowledgeApi, RelatedMemory } from "../knowledge-api.ts"
 import { useErrorText, ErrorNote } from "../ui.tsx"
 import { useCoarsePointer } from "../shell/pointer.ts"
 import { relationCounts, relationGraph, relationRow, type FactRecord, type RelationEdge, type RelationNode } from "./knowledge-relations.ts"
-import { Disclosure } from "./Disclosure.tsx"
 import { useLayerText } from "./strings.ts"
 import "./layers.css"
 
@@ -193,12 +192,6 @@ export function KnowledgeRelations({ client, spaceId, linking, facts, embedded =
   }, [client, spaceId, linking, facts, errorText])
   const graph = useMemo(() => relationGraph(records ?? []), [records])
   const counts = relationCounts(graph)
-  const help = (
-    <Disclosure help label={l("kr.help")}>
-      <p>{l("kr.note")}</p>
-      <p>{l("kr.select")}</p>
-    </Disclosure>
-  )
   // The count says how many of the Space's facts the view draws; related facts outside the list are drawn too.
   const shown = records !== undefined && records.length > 0 && total !== undefined ? l("kr.count", { n: records.length, total }) : undefined
   const body = (
@@ -224,20 +217,14 @@ export function KnowledgeRelations({ client, spaceId, linking, facts, embedded =
   if (embedded) {
     return (
       <div className="kr kr-embedded">
-        <div className="lx-title-row kr-head">
-          <p className="small muted">{shown ?? ""}</p>
-          {help}
-        </div>
+        {shown !== undefined && <p className="small muted kr-count">{shown}</p>}
         {body}
       </div>
     )
   }
   return (
     <section className="kn-section kr" aria-labelledby="kr-title">
-      <div className="lx-title-row">
-        <h2 id="kr-title" className="section-title">{l("kr.title")}{records !== undefined && records.length > 0 && <span className="kn-count">{total === undefined ? records.length : `${String(records.length)} / ${total}`}</span>}</h2>
-        {help}
-      </div>
+      <h2 id="kr-title" className="section-title">{l("kr.title")}{records !== undefined && records.length > 0 && <span className="kn-count">{total === undefined ? records.length : `${String(records.length)} / ${total}`}</span>}</h2>
       {body}
     </section>
   )

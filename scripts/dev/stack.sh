@@ -390,9 +390,20 @@ dev() {
     fi
     say "building the CLI for the console's backend"
     (cd "$ROOT/clients/mirabase-cli" && go build -o "$STATE/mirabase" ./cmd/mirabase) || die "go build failed in clients/mirabase-cli"
+    : >"$STATE/web.log" # no link of an earlier start
     MIRABASE_API_URL="http://127.0.0.1:$PORT" MIRABASE_API_KEY="$key" "$STATE/mirabase" web --addr "127.0.0.1:$WEB_PORT" >"$STATE/web.log" 2>&1 &
-      for _ in $(seq 50); do curl -sf "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1 && break; sleep 0.2; done
-    (cd "$console" && MIRABASE_WEB_URL="http://127.0.0.1:$WEB_PORT" MIRABASE_API_URL="http://127.0.0.1:$PORT" \
+    # Its pages open with the one-time link it prints; Vite reads them with the cookie the link is exchanged for.
+    local link="" cookie=""
+    for _ in $(seq 150); do
+      link=$(sed -n 's/^Mirabase [a-z]*: \(http[^ ]*\) .*/\1/p' "$STATE/web.log")
+      [ -n "$link" ] && break
+      sleep 0.2
+    done
+    if [ -n "$link" ]; then
+      cookie=$(curl -s --max-time 10 -o /dev/null -D - "$link" | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p') || true
+    fi
+    [ -n "$cookie" ] || { tail -20 "$STATE/web.log" >&2; die "mirabase web did not start (see $STATE/web.log)"; }
+    (cd "$console" && MIRABASE_WEB_URL="http://127.0.0.1:$WEB_PORT" MIRABASE_WEB_COOKIE="$cookie" MIRABASE_API_URL="http://127.0.0.1:$PORT" \
       exec npm run dev:local -- --host 127.0.0.1 --port "$CONSOLE_PORT" --strictPort) 2>&1 | sed -u 's/^/[console] /' &
       say "console: http://127.0.0.1:$CONSOLE_PORT (reloads when a file under apps/developer-console/src changes)"
   else

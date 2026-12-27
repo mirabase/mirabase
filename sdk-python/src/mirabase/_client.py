@@ -25,6 +25,7 @@ from ._resources import (
     Entries,
     Jobs,
     Keys,
+    ManagementKeys,
     Memory,
     Principals,
     Proposals,
@@ -147,6 +148,7 @@ class Mirabase:
         self.knowledge = Knowledge(self)
         self.spaces = Spaces(self)
         self.keys = Keys(self)
+        self.management_keys = ManagementKeys(self)
         self.principals = Principals(self)
         self.usage = Usage(self)
         self.audit = Audit(self)

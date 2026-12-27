@@ -1,10 +1,11 @@
 /**
- * Home: what the Space needs from the person, what changed in it, and one question to it.
+ * Home: the one thing that waits for the person, and under it what just changed.
  *
- * Returning layout: the Ask field, in its place from the first frame; then two columns. Main: Needs you (hidden when nothing does) and Activity, one
- * feed with a line where the last visit falls. Rail: the Space as its four layers with true counts, and Continue.
- * A new Space of someone who sets things up shows Get started in the main column instead (`pages/home/Setup.tsx`, or
- * the edition's own), until its three steps are done.
+ * Both have their places from the first frame and keep them: a new change takes the place of an old one, nothing is
+ * pushed down (`pages/home/NeedsYou.tsx`, `pages/home/Feed.tsx`). The page bar carries Pause, the Undo of the last
+ * decision, and Ask, which opens the question field; an address that asks (`q`, `run`, `start=ask`) opens it too.
+ * A new Space of someone who sets things up shows Get started instead (`pages/home/Setup.tsx`, or the edition's own),
+ * until its three steps are done.
  *
  * Home reads what only it draws (the feed's lists, keys, today's requests, alerts, usage). Failed files and memories
  * to review come from the needs store, which the sidebar and the Space switcher read too. The lists are read again
@@ -19,32 +20,30 @@ import { requesterName, useAgentRequests } from "../agent-activity.ts"
 import { parseConnectClient } from "../connect-clients.ts"
 import type { HomeSetupProps } from "../edition/types.ts"
 import { guideChoiceMade, publishGuide, readGuideHidden, rememberGuideHidden, useGuideStatus } from "../guide-store.ts"
-import { useI18n, useStrings } from "../i18n.ts"
+import { formatNumber, useI18n, useStrings } from "../i18n.ts"
 import { keptRead, keptWrite } from "../kept.ts"
 import { browserStorage } from "../mcp-toolsets.ts"
 import type { RequestLog } from "../observe/types.ts"
+import { fromSpaceSummary } from "../processing.ts"
 import { useOpenReviews } from "../review-count.ts"
 import { placeHref } from "../routes.ts"
 import { writeReason } from "../shell/drop.ts"
-import { onSettled } from "../shell/held.ts"
-import { needCount, refreshNeeds, useNeeds, useNeedsFailed } from "../shell/needs-store.ts"
+import { heldNow, onSettled, undoHeld, useHeldIds, useSettled } from "../shell/held.ts"
+import { inList, setLivePaused, useLive, useLivePaused } from "../live.ts"
+import { refreshNeeds, useNeeds, useNeedsFailed } from "../shell/needs-store.ts"
 import { askNewSpace } from "../shell/new-space.ts"
-import { useStored } from "../shell/store.ts"
 import { askUpload, queueUpload, useUploadQueue } from "../shell/upload-store.ts"
 import { useSpaces } from "../space-store.ts"
-import { atLeast } from "../tally.ts"
 import { useVisit } from "../visit.ts"
 import { followLink, spaceHref, useAddress } from "../x/open.ts"
 import { PageBar } from "../x/PageBar.tsx"
 import type { PageProps } from "../x/types.ts"
 import { useCaps } from "../x/use-caps.ts"
-import { usePhone } from "../x/use-phone.ts"
 import { Ask } from "./home/Ask.tsx"
 import { Feed, useFeed } from "./home/Feed.tsx"
-import { momentText } from "./home/feed-model.ts"
+import { momentText, PLACES } from "./home/feed-model.ts"
 import { actionable, dayStart, NEEDS_CAP, usageOf, type NeedsInput, type Usage } from "./home/needs-model.ts"
 import { NeedsYou } from "./home/NeedsYou.tsx"
-import { Continue, CONTINUE_ROWS, CONTINUE_ROWS_PHONE, SpaceRail } from "./home/Rail.tsx"
 import { Setup } from "./home/Setup.tsx"
 import { HOME_STRINGS } from "./home/strings.ts"
 import "./home/home.css"
@@ -56,6 +55,9 @@ const WAIT_MS = 2500
 /** A file that arrived in the last quarter of an hour and is not ready yet is looked at again this often. */
 const PROCESSING_MS = 10_000
 const PROCESSING_FOR_MS = 900_000
+
+/** From this many files being read their progress has a line of its own; fewer say it in their rows. */
+const MANY = 50
 
 /** A read of Home's own: `undefined` until it answers, `failed` when it could not be read, `off` where there is nothing to read. */
 type Read<T> = { readonly state: "loading" | "failed" | "off" } | { readonly state: "ready"; readonly value: T }
@@ -108,8 +110,6 @@ function usePaths(api: Pick<Api, "entry">, ids: readonly string[], known: Readon
   return useCallback((entryId: string) => known.get(entryId) ?? read.get(entryId) ?? keptRead<string>(`home-path:${entryId}`), [known, read])
 }
 
-const NO_IGNORED: readonly string[] = []
-
 /** The files sent to a Space in this tab, once none is waiting or on its way: a hundred files are one change. */
 function useSent(spaceId: string): number {
   const queue = useUploadQueue()
@@ -119,28 +119,69 @@ function useSent(spaceId: string): number {
   return last.current
 }
 
-function Skeleton({ rows }: { readonly rows: number }) {
+/** The shape of what comes: the question's place, then the eight. */
+function Skeleton() {
   const { t } = useI18n()
   return (
     <div className="x-home-skeleton" aria-busy="true" aria-label={t("common.loading")}>
-      {Array.from({ length: rows }, (_, row) => <div key={row}><span className="skeleton" /></div>)}
+      <div className="x-home-needs"><span className="skeleton" /></div>
+      <div className="x-home-changed">
+        <div className="x-home-head" />
+        {Array.from({ length: PLACES }, (_, row) => <div key={row} className="x-home-row" data-skeleton="true"><span className="skeleton" /></div>)}
+      </div>
     </div>
   )
 }
 
-export function Home({ api, session, space, spaces, features, demo }: HomeProps) {
+/** What the page bar says on Home: the decision that can still be taken back, else Paused, else the last visit. */
+function Note({ last }: { readonly last: string }) {
   const { t } = useI18n()
   const s = useStrings(HOME_STRINGS)
-  if (space !== undefined) return <SpaceHome key={space.id} api={api} session={session} space={space} features={features} demo={demo} />
+  const paused = useLivePaused()
+  const waiting = [...useHeldIds()][0]
+  const verb = useSettled().get(waiting ?? "")?.verb
+  const held = waiting === undefined ? undefined : heldNow()
+  if (held === undefined) return <span className="x-home-bar-note" data-testid="home-bar-note">{paused ? s("home.paused") : last}</span>
+  return (
+    <span className="x-home-bar-note" data-testid="home-bar-note" data-phone="true">
+      {verb === "confirm" ? t("x.status.confirmed") : verb === "reject" ? t("status.rejected") : verb === "correct" ? s("home.corrected") : held.label}
+      <button type="button" className="x-link" onClick={() => { undoHeld(held.id) }}>{t("x.undo")}</button>
+    </span>
+  )
+}
+
+/** How far the reading of many files has come: files that are done, of all. Nothing for a few. */
+function Reading({ api, spaceId, tick }: { readonly api: Api; readonly spaceId: string; readonly tick: number }) {
+  const { language } = useI18n()
+  const s = useStrings(HOME_STRINGS)
+  const read = useRead(true, () => orOff(api.spaceProcessing(spaceId)), tick)
+  const progress = read.state === "ready" ? fromSpaceSummary(read.value) : undefined
+  if (progress === undefined) return null
+  // What search finds already is read: only its follow-up runs on.
+  const { queued, processing, searchable, ready, failed } = progress.counts
+  const reading = queued + processing
+  const all = reading + searchable + ready + failed
+  if (reading < MANY) return null
+  const done = all - reading
+  const number = (n: number): string => formatNumber(n, language)
+  return (
+    <div className="x-home-reading" data-testid="reading">
+      <p><span>{s("home.reading", { n: number(reading) })}</span><span className="x-mono">{s("home.readOf", { n: number(done), m: number(all) })}</span></p>
+      <progress max={all} value={done} aria-label={s("home.reading", { n: number(reading) })} />
+    </div>
+  )
+}
+
+export function Home({ api, session, space, spaces, demo }: HomeProps) {
+  const { t } = useI18n()
+  const s = useStrings(HOME_STRINGS)
+  if (space !== undefined) return <SpaceHome key={space.id} api={api} session={session} space={space} demo={demo} />
   return (
     <div className="x-page x-home" data-mode={spaces === "reading" ? "pending" : undefined}>
       <PageBar title={t("nav.home")} />
       <div className="x-home-scroll">
         {spaces === "reading" ? (
-          <>
-            <Ask api={api} spaceId="" pending />
-            <div className="x-home-two"><div className="x-home-main"><Skeleton rows={8} /></div></div>
-          </>
+          <Skeleton />
         ) : (
           <div className="x-home-nospace" data-testid="no-space">
             <p>{s("home.noSpace")}</p>
@@ -152,11 +193,10 @@ export function Home({ api, session, space, spaces, features, demo }: HomeProps)
   )
 }
 
-function SpaceHome({ api, session, space, features, demo }: {
+function SpaceHome({ api, session, space, demo }: {
   readonly api: Api
   readonly session: Session
   readonly space: Space
-  readonly features: ReadonlySet<string> | undefined
   readonly demo: boolean
 }) {
   const { t, language } = useI18n()
@@ -164,7 +204,7 @@ function SpaceHome({ api, session, space, features, demo }: {
   const { params, set } = useAddress()
   const manager = managesTeam(session)
   const local = edition.name === "local"
-  const phone = usePhone()
+  const paused = useLivePaused()
   const caps = useCaps(api, session, space)
   const visit = useVisit(session.principal_id)
 
@@ -187,6 +227,7 @@ function SpaceHome({ api, session, space, features, demo }: {
     retry()
   }, [visit.start, retry])
   useEffect(() => onSettled(relist), [relist])
+  useLive(space.id, relist, { hold: inList })
   const sent = useSent(space.id)
   const sentBefore = useRef(sent)
   useEffect(() => {
@@ -203,16 +244,12 @@ function SpaceHome({ api, session, space, features, demo }: {
   const processing = feed.state === "ready" && feed.entries.some((item) => (item.knowledge.state === "readable" || item.knowledge.state === "searchable")
     && Date.now() - Date.parse(item.file?.modified_at ?? item.created_at) < PROCESSING_FOR_MS)
   useEffect(() => {
-    if (!processing) return undefined
+    if (!processing || paused) return undefined
     const timer = setInterval(() => { if (!document.hidden) relist() }, PROCESSING_MS)
     return () => { clearInterval(timer) }
-  }, [processing, relist])
-  // Whole days, back to the day of the last visit and at least to yesterday: a day read in part has no true numbers.
-  const since = useMemo(() => {
-    const yesterday = new Date(Date.now() - 86_400_000)
-    const last = visit.previous === undefined ? yesterday : new Date(visit.previous)
-    return dayStart(last < yesterday ? last : yesterday).toISOString()
-  }, [visit.start, visit.previous])
+  }, [processing, paused, relist])
+  // Today's requests: an agent whose requests fail is a question.
+  const since = useMemo(() => dayStart(new Date()).toISOString(), [visit.start])
   const requests = useAgentRequests(api, { enabled: manager, since, cli: local, tick })
   const keys = useRead<readonly ApiKey[]>(manager, () => readAllKeys(api), tick)
   const alerts = useRead<{ readonly rows: readonly BillingAlert[]; readonly more: boolean }>(
@@ -250,13 +287,8 @@ function SpaceHome({ api, session, space, features, demo }: {
   }), [mine, needs?.complete, needsFailed, keys, requests, agentName, alerts, usage, names, local, reviews])
   const partial = needsFailed || (needs === undefined && waited) || keys.state === "failed" || alerts.state === "failed" || usage.state === "failed"
     || (all.spaces === undefined && all.error !== undefined)
-  // The keys say which Spaces a request can have been about: the agents' rows wait for them, so that none is drawn and
-  // taken away again.
-  const reach = useMemo(() => (keys.state !== "ready" ? undefined
-    : new Map(keys.value.flatMap((key) => (key.allowed_space_ids === undefined ? [] : [[key.id, key.allowed_space_ids] as const])))), [keys])
-  const activity = requests.state === "ready" && keys.state === "loading" ? { state: "loading" as const } : requests
-  const [ignored] = useStored<readonly string[]>(`ignored.${space.id}`, NO_IGNORED)
-  const counts = needs === undefined ? undefined : needCount(needs, space.id, ignored)
+  // The memories this person is asked about: their rows below carry the question's square.
+  const review = useMemo(() => new Set((mine.review ?? []).map((memory) => memory.id)), [mine.review])
 
   // ---- Get started: shown to whoever sets things up, for a new Space or when they ask for it ----
   const me = session.principal_id
@@ -309,6 +341,14 @@ function SpaceHome({ api, session, space, features, demo }: {
   const asked = useRef<typeof step>(undefined)
   if (step !== undefined) asked.current = step
   const askField = useRef<HTMLInputElement>(null)
+  // Ask opens on demand and stays open for this visit to the page.
+  const named = step === "ask" || params.has("run") || (params.get("q") ?? "") !== ""
+  const [asking, setAsking] = useState(named)
+  const openAsk = useCallback(() => {
+    setAsking(true)
+    setTimeout(() => { askField.current?.focus() }, 0)
+  }, [])
+  useEffect(() => { if (named) setAsking(true) }, [named])
   useEffect(() => {
     if (tool === undefined) return
     set({ start: undefined }, { replace: true })
@@ -318,18 +358,20 @@ function SpaceHome({ api, session, space, features, demo }: {
   // Where a file added here lands: the top of the Space, or the folder this person's writes are limited to.
   const folder = space.write_root ?? "/"
   const canAdd = writeReason(caps.fileAdds, caps.known ? [...caps.granted] : undefined, space, folder) === undefined
+  // Whose empty Space this is to fill: its owner's and the team's managers', and, where the console adds nothing, every writer's.
+  const fills = manager || space.access_role === "owner" || (!caps.fileAdds && space.access_role !== "viewer")
   useEffect(() => {
     if (step === undefined || setupMode === "pending" || (setupMode === "home" && step === "add" && !capsRead)) return
     set({ start: undefined }, { replace: true })
     if (setupMode !== "home") return
-    if (step === "ask") askField.current?.focus()
+    if (step === "ask") openAsk()
     // Where the console adds nothing, content comes through an agent.
     else if (step === "connect" || !caps.fileAdds) followLink(placeHref("agents.connect"))
     else {
       followLink(spaceHref("/files", space.id))
       if (canAdd) askUpload({ spaceId: space.id, folder })
     }
-  }, [step, setupMode, set, space.id, capsRead, caps.fileAdds, canAdd, folder])
+  }, [step, setupMode, set, space.id, capsRead, caps.fileAdds, canAdd, folder, openAsk])
 
   const picker = useRef<HTMLInputElement>(null)
   const revealed = feed.state !== "loading" && (((needs !== undefined || needsFailed) && caps.known) || waited)
@@ -339,45 +381,38 @@ function SpaceHome({ api, session, space, features, demo }: {
   return (
     <div className="x-page x-home" data-mode={setupMode}>
       <PageBar title={t("nav.home")}>
-        <span className="x-home-bar-note" data-testid="home-bar-note">
-          {setup ? (progress === undefined ? "" : s("home.done", { n: progress })) : visit.previous === undefined ? "" : s("home.lastVisit", { date: momentText(visit.previous, now, language) })}
-        </span>
+        {setup ? <span className="x-home-bar-note" data-testid="home-bar-note">{progress === undefined ? "" : s("home.done", { n: progress })}</span> : (
+          <>
+            <Note last={visit.previous === undefined ? "" : s("home.lastVisit", { date: momentText(visit.previous, now, language) })} />
+            <button type="button" className="x-button x-home-bare" data-phone="true" aria-pressed={paused} onClick={() => { setLivePaused(!paused) }}>{s(paused ? "home.resume" : "home.pause")}</button>
+            {!asking && <button type="button" className="x-button" data-phone="true" onClick={openAsk}>{s("home.ask.submit")}</button>}
+          </>
+        )}
       </PageBar>
       <div className="x-home-scroll">
-        {!setup && <Ask api={api} spaceId={space.id} spaceName={space.name} pending={setupMode === "pending"} inputRef={askField} />}
-        <div className="x-home-two">
-          <div className="x-home-main">
-            {setup && (
-              <>
-                <Shown api={api} session={session} spaceId={space.id} start={step ?? asked.current} onProgress={onProgress} onDone={onDone} />
-                <p className="x-home-setup-close"><button type="button" className="x-button x-home-bare" data-size="small" onClick={hide}>{t("common.close")}</button></p>
-              </>
-            )}
-            {!setup && (setupMode === "pending" || !revealed) && <Skeleton rows={8} />}
-            {setupMode === "home" && revealed && (
-              <>
-                <NeedsYou api={api} space={space} caps={caps} input={input} pathOf={pathOf} partial={partial} onRetry={retry} onChanged={relist} />
-                <Feed
-                  data={feed} requests={activity} reach={reach} spaceId={space.id} manager={manager} visit={visit.previous}
-                  canAdd={canAdd} onUpload={() => { picker.current?.click() }} memberNote={s("home.empty.member", { owner: t("x.spaceOwner") })}
-                  onRetry={retry} onRetryRequests={retry}
-                />
-                <input
-                  ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true"
-                  onChange={(event) => { queueUpload(Array.from(event.target.files ?? []), { spaceId: space.id, folder }); event.target.value = "" }}
-                />
-              </>
-            )}
-          </div>
-          <aside className="x-home-rail">
-            {/* The local console's own requests come with the key it holds: the counters cannot tell them from an agent's. */}
-            <SpaceRail
-              api={api} space={space} spaces={all.spaces?.length} features={features} feed={feed} review={counts === undefined ? undefined : needsFailed ? atLeast(counts.review.n) : counts.review}
-              since={visit.previous} requests={manager && !local} agentsOnly={!caps.fileAdds} hints={setup} tick={lists}
+        {!setup && asking && <Ask api={api} spaceId={space.id} spaceName={space.name} pending={setupMode === "pending"} inputRef={askField} />}
+        {setup && (
+          <>
+            <Shown api={api} session={session} spaceId={space.id} start={step ?? asked.current} onProgress={onProgress} onDone={onDone} />
+            <p className="x-home-setup-close"><button type="button" className="x-button x-home-bare" data-size="small" onClick={hide}>{t("common.close")}</button></p>
+          </>
+        )}
+        {!setup && (setupMode === "pending" || !revealed) && <Skeleton />}
+        {setupMode === "home" && revealed && (
+          <>
+            <NeedsYou api={api} space={space} caps={caps} input={input} pathOf={pathOf} partial={partial} onRetry={retry} onChanged={relist} />
+            <Feed
+              data={feed} spaceId={space.id} manager={manager} visit={visit.previous} review={review}
+              canAdd={canAdd} onUpload={() => { picker.current?.click() }} memberNote={fills ? undefined : s("home.empty.member", { owner: t("x.spaceOwner") })}
+              onRetry={retry}
             />
-            {setupMode === "home" && <Continue api={api} spaceId={space.id} max={phone ? CONTINUE_ROWS_PHONE : CONTINUE_ROWS} />}
-          </aside>
-        </div>
+            {processing && <Reading api={api} spaceId={space.id} tick={lists} />}
+            <input
+              ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true"
+              onChange={(event) => { queueUpload(Array.from(event.target.files ?? []), { spaceId: space.id, folder }); event.target.value = "" }}
+            />
+          </>
+        )}
       </div>
     </div>
   )

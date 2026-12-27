@@ -18,6 +18,7 @@ import { contextChunkSource, contextScopeSql, contextVersionSql, historicalConte
 import type { ContextSource } from "./context-pack.js"
 import { chunkPreviewSql, type PreviewLimit } from "./preview-limits.js"
 import { CONTEXT_NOTE_PREDICATE, contextNoteParentSql } from "./context-parent.js"
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 
 type AuthoritativeChunk = Omit<ChunkHit, "score" | "projection" | "ftsMatch" | "ftsStrong" | "belowFloor" | "recent" | "sourceQuotes">
 
@@ -243,7 +244,8 @@ async function factsWithEverySourceAuthorized(
         ...scope.clauses,
         entrySpaceAccessPredicate("en", `$${params.push(boundary.spacePrincipalId)}`, boundary.spaceAccessMode ?? "acl"),
       ]
-  clauses.push(agentMemoryVisibilitySql("en", params, boundary.spacePrincipalId, boundary.agentGrantId), contextContentKindsSql("en"))
+  clauses.push(agentMemoryVisibilitySql("en", params, boundary.spacePrincipalId, boundary.agentGrantId), contextContentKindsSql("en"),
+    `NOT ${replacedTextSql("en")}`)
   const idsParam = `$${params.push(unique)}::text[]`
   const claimsParam = `$${params.push(JSON.stringify(claims.map((projection) => ({ id: projection.claim_id, fact_id: projection.fact_id, statement: projection.statement }))))}::jsonb`
   const result = await engine.db.query<{ readonly id: string }>(
@@ -320,6 +322,7 @@ async function queryDurableChunks(
     ...(agentGrantId === undefined ? {} : { agentGrantId }), context: contextSelection,
   })
   const versionPredicate = contextSelection === undefined ? "c.version_id = en.current_version_id" : contextVersionSql(contextSelection, params)
+  const notReplaced = notReplacedSql(contextSelection, params)
   const chunkSource = contextSelection === undefined ? "chunks" : contextChunkSource(chunkIds, chunkIdsParam, params, contextSelection.documentRefs)
   const preview = chunkPreviewSql(params, previewLimits)
   // Text and metadata are sent once per document; the window is computed after all access predicates of the same SQL.
@@ -339,7 +342,7 @@ async function queryDurableChunks(
     d.id AS context_document_id,
     CASE WHEN row_number() OVER (PARTITION BY d.id ORDER BY c.id) = 1 THEN d.content END AS context_content,
     CASE WHEN row_number() OVER (PARTITION BY d.id ORDER BY c.id) = 1 THEN d.meta END AS context_meta,
-    en.current_version_id AS context_current_version_id, en.superseded_by AS context_superseded_by,
+    CASE WHEN ${replacedTextSql("en")} THEN en.latest_version_id ELSE en.current_version_id END AS context_current_version_id, en.superseded_by AS context_superseded_by,
     en.canonical_url AS context_canonical_url,
     ARRAY(SELECT ef.folder_id FROM entry_folders ef JOIN folders f ON f.id = ef.folder_id
       WHERE ef.tenant = en.tenant AND ef.entry_id = en.id AND f.tenant = en.tenant
@@ -445,7 +448,7 @@ async function queryDurableChunks(
         AND ${privateMemory} AND ${contentKinds}
         AND ${contextPredicate}
         ${contextSelection === undefined ? "" : `AND (NOT COALESCE(${CONTEXT_NOTE_PREDICATE}, FALSE) OR note_parent.id IS NOT NULL)`}
-        AND ${versionPredicate}
+        AND ${versionPredicate} AND ${notReplaced}
         ${preview}
         AND v.status = 'published' AND v.index_state = 'indexed'`,
     params,
@@ -469,6 +472,17 @@ async function queryDurableChunks(
     previewLimits === undefined ? row : { ...row, relation_reason: null },
     row.context_document_id === undefined ? undefined : sources.get(row.context_document_id),
   ))
+}
+
+/**
+ * The published text of an entry whose newer write failed is not current any more (`db/replaced-text-sql.ts`). A read of
+ * the past, and an entry the caller pinned to a version, asked for that text by name and still get it.
+ */
+function notReplacedSql(selection: ContextReadSelection | undefined, params: unknown[]): string {
+  if (selection?.asOf !== undefined || selection?.strictAsOf !== undefined) return "TRUE"
+  const current = `NOT ${replacedTextSql("en")}`
+  if (selection?.pins === undefined) return current
+  return `(${current} OR en.id = ANY($${params.push(selection.pins.map((pin) => pin.entry_id))}::text[]))`
 }
 
 /**

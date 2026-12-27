@@ -41,6 +41,10 @@ test("directory: self-hosted principals say their kind; with neither list a key 
   assert.equal(local.get("prn_agent")?.kind, "agent")
   assert.equal(local.get("prn_agent")?.name, "Coding agent")
   assert.equal(local.get("prn_root")?.self, true)
+  // A removed agent keeps its name where it wrote something and says that it is gone; nobody else has the mark.
+  const gone = buildDirectory({ self: "prn_root", principals: [principal("prn_root", "human"), { ...principal("prn_old", "agent"), removed: true }] })
+  assert.equal(gone.get("prn_old")?.removed, true)
+  assert.equal(gone.get("prn_root")?.removed, undefined)
   const blind = buildDirectory({ self: "prn_me", keys: [key("a", "prn_x")] })
   assert.equal(blind.get("prn_x")?.kind, "unknown")
   // An empty principal (no session yet) adds no "You" row.

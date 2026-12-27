@@ -1,7 +1,7 @@
-import { expect, test } from "vitest"
+import { describe, expect, test } from "vitest"
 import { parseTextFile } from "../adapters/parsers.js"
 import { tableChunks } from "./chunks.js"
-import { narrowTableLocator, tableSnippet, wholeSheetSnippet } from "./locator.js"
+import { narrowTable, narrowTableLocator, tableSnippet, wholeSheetSnippet } from "./locator.js"
 import { readTableWindow } from "./read.js"
 import type { TableCell, TableRow } from "@mirabase/document-parsing"
 import { describeSheet, TableMetadataSchema } from "./model.js"
@@ -200,4 +200,99 @@ test("a whole-file hit keeps its own row when the wider range matches no more st
   const { sheet, grid } = ledgerSheet(120, 5)
   const window = { sheet: null, sheet_index: 0, row_start: 1, row_end: 30, col_start: 1, col_end: 6 }
   expect(narrowTableLocator("Failover Relay bin", sheet, grid, window, { ...window, row_end: 121 }).row).toBe(7)
+})
+
+function tableFrom(lines: readonly string[]) {
+  const parsed = parseTextFile({ filename: "records.csv", mime: "text/csv", bytes: Buffer.from(lines.join("\n")) })
+  const sheet = TableMetadataSchema.parse(parsed.meta?.["table"]).sheets[0]!
+  return { sheet, grid: parsed.tableGrids![0]!, window: { sheet: null, sheet_index: 0, row_start: 2, row_end: lines.length, col_start: 1, col_end: sheet.column_count } }
+}
+function narrowed(lines: readonly string[], query: string, today = "2026-12-24") {
+  const { sheet, grid, window } = tableFrom(lines)
+  const result = narrowTable(query, sheet, grid, window, undefined, today)
+  expect(EvidenceLocatorSchema.parse(result.locator)).toEqual(result.locator)
+  expect(result.locator).toEqual(narrowTableLocator(query, sheet, grid, window))
+  return { ...result, snippet: tableSnippet(sheet, grid, result.locator, 3, result.rows) }
+}
+
+const STAFF = "姓名,职位,入职日期,离职日期"
+
+test("rows that match the question equally well are all shown, in sheet order", () => {
+  const former = "周敏,质量总监,2019-03-01,2025-10-31", current = "吴倩,质量总监,2025-11-01,"
+  const one = narrowed([STAFF, former, "赵磊,采购经理,2020-01-01,", current], "集团现任质量总监是谁？")
+  expect(one).toMatchObject({ rows: [2, 4], tied: 2, locator: { row: 2, a1: "B2", range: { start: "A2", end: "D4" } } })
+  expect(one.snippet).toContain("周敏")
+  expect(one.snippet).toContain("吴倩")
+  // The row between them matches less well and is not shown, though the range spans it.
+  expect(one.snippet).not.toContain("赵磊")
+  const other = narrowed([STAFF, current, former], "集团现任质量总监是谁？")
+  expect(other.rows).toEqual([2, 3])
+  expect(other.snippet.indexOf("吴倩")).toBeLessThan(other.snippet.indexOf("周敏"))
+})
+
+test("the range holds the named column when the hit covers other columns only", () => {
+  const { sheet, grid, window } = tableFrom([STAFF, "周敏,质量总监,2019-03-01,2025-10-31", "吴倩,质量总监,2025-11-01,"])
+  const { locator } = narrowTable("质量总监的离职日期", sheet, grid, { ...window, col_end: 2 })
+  expect(locator).toMatchObject({ a1: "D2", range: { start: "A2", end: "D3" } })
+  expect(EvidenceLocatorSchema.parse(locator)).toEqual(locator)
+})
+
+describe("more equally matching rows than are shown", () => {
+  const directors = [STAFF, "甲,质量总监,2010-01-01,2012-12-31", "乙,质量总监,2013-01-01,2015-12-31", "丙,质量总监,2016-01-01,2018-12-31", "丁,质量总监,2019-01-01,2025-10-31", "戊,质量总监,2025-11-01,"]
+  test.each([
+    ["now", "现任质量总监是谁？", [2, 3, 6]],
+    ["a month", "2017年5月的质量总监是谁？", [2, 4, 6]],
+    ["a month near the end of the sheet", "2020年5月的质量总监是谁？", [2, 5, 6]],
+    ["a year in which the post changed hands", "2025年的质量总监是谁？", [2, 5, 6]],
+    ["no time", "质量总监是谁？", [2, 3, 6]],
+    ["the past", "以前的质量总监，现在在哪？", [2, 3, 4]],
+  ])("the first row stays, then the rows in force at the asked time, then those in force today: %s", (_name, query, rows) => {
+    expect(narrowed(directors, query)).toMatchObject({ rows, tied: 5 })
+  })
+  test("an English header with underscores, and a month without a day", () => {
+    const lines = ["name,role,start_date,end_date", "Ann,Plant Lead,2010-01,2012-12", "Ben,Plant Lead,2013-01,2015-12", "Cho,Plant Lead,2016-01,2018-12", "Dan,Plant Lead,2019-01,"]
+    expect(narrowed(lines, "Who is the current plant lead?").rows).toEqual([2, 3, 5])
+    expect(narrowed(lines, "Who was plant lead on 2018-12-20?").rows).toEqual([2, 4, 5])
+  })
+  test("dates written with an English month, in the cells and in the question", () => {
+    const lines = ["Name,Role,Start,End", "Ann,Plant Lead,1 Jan 2010,31 Dec 2012", "Ben,Plant Lead,Jan 1 2013,Dec 31 2015", "Cho,Plant Lead,1st January 2016,30 June 2018", "Dan,Plant Lead,1 Jul 2018,31 Oct 2025", "Eve,Plant Lead,1 Nov 2025,"]
+    expect(narrowed(lines, "Who is the current plant lead?").rows).toEqual([2, 3, 6])
+    expect(narrowed(lines, "Who was plant lead in May 2018?").rows).toEqual([2, 4, 6])
+    expect(narrowed(lines, "Who was plant lead on August 3, 2018?").rows).toEqual([2, 5, 6])
+  })
+  test("rows the workbook hides do not join the tie or its count", () => {
+    const { sheet, grid, window } = tableFrom(directors)
+    const seen = (hidden_rows: number[]) => narrowTable("现任质量总监是谁？", { ...sheet, hidden_rows }, grid, window, undefined, "2026-12-24")
+    expect(seen([3, 4])).toMatchObject({ rows: [2, 5, 6], tied: 3 })
+    expect(seen([3, 4, 5, 6])).toEqual({ locator: expect.objectContaining({ row: 2 }) as unknown })
+    // A hidden row that comes first was given before ties were, and still is.
+    expect(seen([2])).toMatchObject({ rows: [2, 3, 6], tied: 5 })
+  })
+  test("the row shown before ties were is never dropped, even when it is no longer in force", () => {
+    const contracts = ["合同,供应商,到期日期", "一号,德玛机床,2024-06-30", "二号,德玛机床,2027-01-01", "三号,德玛机床,2027-02-01", "四号,德玛机床,2027-03-01"]
+    for (const query of ["德玛机床已经到期的合同是哪份？", "德玛机床目前的合同有哪些？"]) {
+      const result = narrowed(contracts, query)
+      expect(result.rows?.[0]).toBe(2)
+      expect(result.snippet).toContain("一号")
+    }
+  })
+  test("digits inside a number are not a year", () => {
+    const lines = ["备注,供应商,开始日期,结束日期", "一,德玛机床,2023-01-01,2023-12-31", "二,德玛机床,2024-01-01,2024-12-31", "三,德玛机床,2026-01-01,2026-12-31", "四,德玛机床,2025-01-01,2025-12-31"]
+    expect(narrowed(lines, "HY-2025-011 和德玛机床的关系").rows).toEqual([2, 3, 4])
+    expect(narrowed(lines, "2025年德玛机床的记录").rows).toEqual([2, 4, 5])
+  })
+})
+
+test("one row is shown as before when it alone matches best, when the match is partial, and for an explicit reference", () => {
+  const { sheet, grid, window } = sales()
+  expect(narrowTable("北京的销售额是多少", sheet, grid, window)).toEqual({ locator: narrowTableLocator("北京的销售额是多少", sheet, grid, window) })
+  const partial = narrowed(["服务,负责人", "支付网关服务,林", "支付对账服务,敖"], "支付由谁负责？")
+  expect(partial.rows).toBeUndefined()
+  expect(partial.locator.row).toBe(2)
+  const lines = [STAFF, "周敏,质量总监,2019-03-01,2025-10-31", "吴倩,质量总监,2025-11-01,"]
+  for (const query of ["质量总监 A3", "第 3 行的质量总监"]) {
+    const result = narrowed(lines, query)
+    expect(result.rows).toBeUndefined()
+    expect(result.locator.row).toBe(3)
+  }
 })

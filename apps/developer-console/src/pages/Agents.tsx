@@ -2,6 +2,8 @@
  * Agents (`/agents`): the agents that can use the account and its API keys, one row each, and in the inspector's place
  * an open row, "Connect agent" or "New API key". The address holds all of it (`pages/agents/address.ts`).
  *
+ * Under the list the Owner has the management keys, which are no rows of it (`ManagementKeys.tsx`).
+ *
  * The panels stay mounted while the rows are read again: "New API key" shows a key that is shown once.
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react"
@@ -20,6 +22,7 @@ import { withRights } from "./agents/agents-view.ts"
 import { AgentInspector, AgentPlaceholder } from "./agents/AgentInspector.tsx"
 import { AgentList } from "./agents/AgentList.tsx"
 import type { ConnectPanelProps, NewKeyProps } from "./agents/contract.ts"
+import { ManagementKeysSection, useManagementKeys } from "./agents/ManagementKeys.tsx"
 import { rowOfKey, rowOfRef } from "./agents/sources.ts"
 import { AGENTS_STRINGS } from "./agents/strings.ts"
 import { useAgentSources } from "./agents/use-agent-sources.ts"
@@ -76,6 +79,9 @@ export function Agents(page: PageProps) {
   const sources = useAgentSources(api, session)
   const team = useTeamOf(api, session)
   const { reload } = sources
+  const management = useManagementKeys(api, session)
+  const { items: managementKeys, reload: reloadManagement } = management
+  const issuers = useMemo(() => new Map((managementKeys ?? []).map((key) => [key.id, key.name])), [managementKeys])
   const place = placeOf(params)
   const manages = managesTeam(session)
   const read = sources.state === "ready" && team !== undefined ? sources.read : undefined
@@ -87,7 +93,8 @@ export function Agents(page: PageProps) {
   const ordered = useCallback((ids: readonly string[]) => { setOrder((now) => (now.join("\n") === ids.join("\n") ? now : ids)) }, [])
 
   const close = useCallback(() => { set(closePlacePatch) }, [set])
-  const changed = useCallback(() => reload(), [reload])
+  // A revoked API key is one less that a management key issued.
+  const changed = useCallback(() => { reloadManagement(); return reload() }, [reload, reloadManagement])
   const openAgent = useCallback<NewKeyProps["onOpenAgent"]>((what) => {
     void reload().then((fresh) => {
       const found = fresh?.rows.find((item) => ("connectionId" in what ? item.connection?.id === what.connectionId : item === rowOfKey(fresh.rows, what.keyId)))
@@ -110,13 +117,14 @@ export function Agents(page: PageProps) {
   return (
     <div className="x-page x-agt-page">
       <PageBar title={s("title")}>
-        {manages && <button type="button" className="x-button" aria-pressed={issuing} onClick={() => { if (!issuing) set(newKeyPatch()) }}>{s("newKey")}</button>}
+        {manages && <button type="button" className="x-button" data-phone="true" aria-pressed={issuing} onClick={() => { if (!issuing) set(newKeyPatch()) }}>{s("newKey")}</button>}
         {/* While a panel is open its own step is the one primary action; the button stays in its place, outlined. */}
         <button type="button" className="x-button" data-primary={connecting || issuing ? undefined : "true"} aria-pressed={connecting} aria-keyshortcuts="C" onClick={connect}>{s("connect")}</button>
       </PageBar>
       <AgentList
         {...page} read={read} rows={rows} error={sources.state === "failed" ? { error: sources.error } : undefined} filters={filters}
         openRow={row} onChanged={changed} onOrder={ordered}
+        below={<ManagementKeysSection api={api} keys={management} onRevoked={() => { void reload() }} />}
       >
         <Suspense fallback={<Skeleton height={160} />}>
           {connecting && <ConnectPanel {...panel} start={place.start} />}
@@ -127,7 +135,7 @@ export function Agents(page: PageProps) {
           ? sources.state !== "failed" && <AgentPlaceholder kind={place.ref.kind === "key" ? "key" : "agent"} reading={read === undefined} />
           : (
             <AgentInspector
-              key={row.id} {...page} row={row} read={read} tab={AGENT_TABS.find((tab) => tab === params.get("tab")) ?? "overview"}
+              key={row.id} {...page} row={row} read={read} tab={AGENT_TABS.find((tab) => tab === params.get("tab")) ?? "overview"} issuers={issuers}
               onStep={at >= 0 && order.length > 1 ? stepRow : undefined} onChanged={changed}
             />
           ))}

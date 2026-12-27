@@ -125,7 +125,7 @@ export const FILE_VERBS: readonly Verb<Entry>[] = [
         ctx.notify({ text: say("f.downloaded", { name }) })
       } catch (error) {
         if (!(error instanceof TooLarge)) throw error
-        ctx.notify({ tone: "bad", text: say("f.downloadTooLarge", { name, size: formatBytes(entry.file.size, ctx.language), limit: formatBytes(PREVIEW_DOWNLOAD_MAX_BYTES, ctx.language) }) })
+        ctx.notify({ tone: "bad", text: say("f.downloadTooLarge", { limit: formatBytes(PREVIEW_DOWNLOAD_MAX_BYTES, ctx.language) }) })
       }
     },
   },

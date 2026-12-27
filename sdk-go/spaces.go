@@ -162,3 +162,16 @@ func (s *SpacesService) Delete(ctx context.Context, spaceID string, opts ...Requ
 	out.Meta = meta
 	return out, nil
 }
+
+// Transfer gives a Space to another person of the account. The previous owner leaves it; add them again as a member if
+// they still need it. For the Space's owner, the account Owner, or a management key.
+func (s *SpacesService) Transfer(ctx context.Context, spaceID, toPrincipalID string, opts ...RequestOption) (*SpaceTransfer, error) {
+	out := &SpaceTransfer{}
+	body := map[string]string{"actor_id": toPrincipalID}
+	meta, err := s.c.t.call(ctx, &request{op: opSpacesTransfer, pathParams: map[string]string{"space_id": spaceID}}, body, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	out.Meta = meta
+	return out, nil
+}

@@ -1,27 +1,26 @@
 /**
- * Knowledge (`/knowledge`): what the files of a Space say. A pipeline line (items, parsed, facts and tables), the
- * filter bar, the topics and tables at the left, and the wall of fact and table cards, grouped by topic, by source
- * file or not at all; the same facts as a table of rows, or (by address only, `view=map`) under the topic map. A card
+ * Knowledge (`/knowledge`): what the files of a Space say. The filter bar, the topics and tables at the left, and the
+ * facts and tables, grouped by topic, by source file or not at all; the same facts also as a table of rows. A fact
  * opens its inspector beside all of it (`open=fact:<memory id>`, `open=table:<entry id>:<sheet>`).
  *
  * Every filter is in the address (`q`, `figures`, `kind`, `entity`, `topic`, `group`, `view`); defaults are not
  * written. Reads: one page of 50 facts is one list read, a group is read when it comes on screen, an opened fact is
  * one evidence read; once a decision was sent the groups that hold the fact and the map are read again. `App.tsx` mounts `Knowledge` with `PageProps`.
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { edition } from "#edition"
 
 import { managesTeam, type Api } from "../api.ts"
 import { localeOf, useI18n, useStrings } from "../i18n.ts"
-import { readItemCounts, type ItemTallies } from "../item-count.ts"
-import { keptRead, keptWrite } from "../kept.ts"
+import { keptRead } from "../kept.ts"
 import {
-  COUNT_CAP, isKeyOnly, KNOWLEDGE_MAP_FEATURE, KNOWLEDGE_TOPICS_FEATURE, knowledgeApi,
+  isKeyOnly, KNOWLEDGE_MAP_FEATURE, KNOWLEDGE_TOPICS_FEATURE, knowledgeApi,
   type KnowledgeApi, type KnowledgeMap,
 } from "../knowledge-api.ts"
-import { useKnowledgeMap } from "../knowledge-map.ts"
+import { keepMap, useKnowledgeMap } from "../knowledge-map.ts"
 import { useEntities } from "../layers/KnowledgeEntities.tsx"
+import { inList, isMemoryChange, useLive } from "../live.ts"
 import { onSettled, useSettled } from "../shell/held.ts"
 import { useKeys } from "../shell/keys.ts"
 import { needCount, useNeeds } from "../shell/needs-store.ts"
@@ -41,19 +40,21 @@ import { SourceStamp } from "../x/SourceStamp.tsx"
 import type { CountChip, PageProps, VerbChange } from "../x/types.ts"
 import { useCaps } from "../x/use-caps.ts"
 import { useVerbRun } from "../x/VerbButtons.tsx"
+import { InspectorPlace } from "../x/Inspector.tsx"
 import { FactInspector } from "./knowledge/FactInspector.tsx"
 import { FactState } from "./knowledge/FactState.tsx"
 import { kindText } from "./knowledge/Sentence.tsx"
 import { KNOWLEDGE_STRINGS } from "./knowledge/strings.ts"
 import { TableInspector } from "./knowledge/TableInspector.tsx"
-import { Topics, useTopicName } from "./knowledge/Topics.tsx"
-import { Wall, type ShownGroup } from "./knowledge/Wall.tsx"
+import { Topics, TopicsPending, useTopicName } from "./knowledge/Topics.tsx"
+import { PendingCards, Wall, type ShownGroup } from "./knowledge/Wall.tsx"
 import { useWall, type WallGroup } from "./knowledge/wall-data.ts"
 import {
-  decisionOf, factFilterOn, GROUPS, kindsShown, queryPatch, readQuery, restOf, sourcesShown, tableName, topicsOf,
+  decisionOf, factFilterOn, GROUPS, kindsShown, queryPatch, readQuery, restOf, revealed, sourcesShown, tableName, topicsOf,
   type Card, type FactCard, type GroupBy, type WallQuery, type WallView,
 } from "./knowledge/wall-model.ts"
 import "./knowledge/knowledge.css"
+import { Also } from "../x/Also.tsx"
 
 // The parts of the page before this one: kept for tests outside this repository; remove with them.
 export {
@@ -62,55 +63,6 @@ export {
 } from "./knowledge/legacy.tsx"
 
 export type KnowledgeProps = PageProps
-
-const TopicMap = lazy(() => import("../knowledge-cloud.tsx").then((module) => ({ default: module.TopicMap })))
-
-const POLL_MS = 5000
-
-/** The items counted, with how many of the whole Space failed and are still being parsed. */
-type Counted = ItemTallies & { readonly lost: number; readonly parsing: number }
-
-/**
- * The Space's items, counted as the Files page counts them (`item-count.ts`), read again while files are still being
- * parsed and the tab is in view. The processing summary, one small read, says when the list is worth reading again.
- * Where the list is not read to its end the summary also says how many failed and are being parsed: a failure past the
- * part that was read must not go unsaid. A failed read keeps the counts in hand and is tried again.
- */
-function useItems(api: Api, client: KnowledgeApi, spaceId: string | undefined, on: boolean): Counted | undefined {
-  const [state, setState] = useState<{ readonly for: string; readonly value: Counted } | undefined>(undefined)
-  useEffect(() => {
-    if (!on || spaceId === undefined) return
-    let live = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    // Whether the counts can still change, or were not read yet.
-    let open = true
-    // The summary the list was last read for.
-    let countedAt: string | undefined
-    const hidden = () => document.visibilityState === "hidden"
-    const plan = () => { clearTimeout(timer); if (live && open && !hidden()) timer = setTimeout(() => { void read() }, POLL_MS) }
-    const read = async () => {
-      clearTimeout(timer)
-      try {
-        const counts = await client.processing(spaceId).then((value) => value.counts, () => undefined)
-        const at = counts === undefined ? countedAt ?? "" : JSON.stringify(counts)
-        if (at !== countedAt) {
-          const value = await readItemCounts(api, spaceId)
-          if (!live) return
-          countedAt = at
-          const whole = value.items.exact ? undefined : counts
-          setState({ for: spaceId, value: { ...value, lost: Math.max(value.failed.n, whole?.failed ?? 0), parsing: Math.max(value.processing.n, whole === undefined ? 0 : whole.queued + whole.processing) } })
-        }
-        if (counts !== undefined) open = counts.queued + counts.processing > 0
-      } catch { /* Tried again. */ }
-      plan()
-    }
-    const shown = () => { if (hidden()) clearTimeout(timer); else if (open) void read() }
-    void read()
-    document.addEventListener("visibilitychange", shown)
-    return () => { live = false; clearTimeout(timer); document.removeEventListener("visibilitychange", shown) }
-  }, [api, client, spaceId, on])
-  return state !== undefined && state.for === spaceId ? state.value : undefined
-}
 
 /**
  * The Space's map, and `reread` for when a decision changed what it counts. `fresh`: this page read it; until then it
@@ -122,74 +74,23 @@ function useSpaceMap(api: Api, client: KnowledgeApi, spaceId: string | undefined
   const kept = useMemo(() => (spaceId === undefined ? undefined : keptRead<KnowledgeMap>(`map:${spaceId}`)), [spaceId])
   const reread = useCallback(() => {
     if (spaceId === undefined) return
-    client.map(spaceId).then((map) => { keptWrite(`map:${spaceId}`, map); setLater({ for: spaceId, map }) }, () => undefined)
+    client.map(spaceId).then((map) => { keepMap(spaceId, map); setLater({ for: spaceId, map }) }, () => undefined)
   }, [client, spaceId])
   const map = first !== undefined && later !== undefined && later.for === spaceId ? later.map : first
   return { map, pending, fresh: map !== undefined && map !== kept, reread }
 }
 
-function Arrow() {
-  return (
-    <span className="x-kn-pipe-arrow" aria-hidden="true">
-      <i /><i /><i />
-      <svg viewBox="0 0 7 7" width="10" height="10" shapeRendering="crispEdges"><path fill="currentColor" d="M2 1h1v1h-1zM3 2h1v1h-1zM4 3h1v1h-1zM3 4h1v1h-1zM2 5h1v1h-1z" /></svg>
-    </span>
-  )
-}
-
-/** `41 items > 40 parsed > 212 facts · 6 tables`; at the right what is still being parsed, and a link to each thing Files has to say. */
-function Pipeline({ map, counted, spaceId }: { readonly map: KnowledgeMap | undefined; readonly counted: Counted | undefined; readonly spaceId: string | undefined }) {
-  const { language } = useI18n()
-  const s = useStrings(KNOWLEDGE_STRINGS)
-  const locale = localeOf(language)
-  // Unknown is a dash, never a zero.
-  const number = (value: number | undefined, capped = false): string => (value === undefined ? "–" : `${value.toLocaleString(locale)}${capped && value >= COUNT_CAP ? "+" : ""}`)
-  // One funnel: the items the Files page lists, and how many of them are parsed. Until they are counted, both are unknown.
-  const items = counted?.items
-  const parsed = counted === undefined ? undefined : { ...counted.items, n: counted.items.n - counted.failed.n - counted.processing.n }
-  const tally = (value: Tally | undefined): string => (value === undefined ? "–" : tallyText(value, language))
-  const facts = map?.facts.count
-  const tables = map?.tables.count
-  const parsing = counted?.parsing ?? 0
-  const failed = counted?.lost ?? map?.attention.failed ?? 0
-  const duplicates = map?.attention.duplicate_groups ?? 0
-  // Each count opens the files it counts. Only a failure is red: two copies of a file are no error.
-  const said = [
-    ...(failed > 0 ? [{ state: "failed", tone: "bad", text: s("kn.failed", { n: failed }) }] : []),
-    ...(duplicates > 0 ? [{ state: "duplicate", tone: undefined, text: s("kn.duplicates", { n: duplicates }) }] : []),
-  ]
-  return (
-    <div className="x-kn-pipe" role="group" aria-label={s("kn.pipeline")}>
-      <span className="x-kn-pipe-step"><b>{tally(items)}</b><span>{s("kn.items", { n: items?.n ?? 2 })}</span></span>
-      <Arrow />
-      <span className="x-kn-pipe-step"><b>{tally(parsed)}</b><span>{s("kn.parsed")}</span></span>
-      <Arrow />
-      <span className="x-kn-pipe-step">
-        <b>{number(facts, map?.capped?.includes("facts.count") === true)}</b><span>{s("kn.facts", { n: facts ?? 2 })}</span>
-        <span aria-hidden="true">·</span>
-        <b>{number(tables)}</b><span>{s("kn.tables", { n: tables ?? 2 })}</span>
-      </span>
-      <span className="x-spacer" />
-      <span className="x-kn-pipe-right" role="status">
-        {parsing > 0 && <span className="x-kn-pipe-note"><i className="x-kn-dot" data-tone="info" aria-hidden="true" />{s("kn.parsing", { n: parsing })}</span>}
-        {spaceId !== undefined && said.map((item) => (
-          <a key={item.state} className="x-kn-pipe-note x-link" href={`${spaceHref("/files", spaceId)}&state=${item.state}`} onClick={onLinkClick}>
-            <i className="x-kn-dot" data-tone={item.tone} aria-hidden="true" />{item.text}
-          </a>
-        ))}
-      </span>
-    </div>
-  )
-}
-
-/** The wall while nothing is known yet: the column and three cards hold the place. */
+/** The page while nothing is known yet: the column, and a group with its head, where they will stand. */
 function PendingBody() {
   return (
     <div className="x-kn" aria-busy="true" data-testid="knowledge-pending">
-      <div className="x-kn-side">{[70, 52, 64, 44].map((width) => <span key={width} className="x-kn-side-pending"><Skeleton height={10} width={`${String(width)}%`} /></span>)}</div>
-      <div className="x-kn-wall">
-        <div className="x-kn-grid">
-          {[62, 80, 48].map((width) => <div key={width} className="x-kn-card x-kn-card-pending"><Skeleton height={10} width={36} /><Skeleton height={12} width={`${String(width)}%`} /><Skeleton height={10} width="40%" /></div>)}
+      <TopicsPending />
+      <div className="x-kn-main">
+        <div className="x-kn-wall">
+          <div className="x-kn-group">
+            <div className="x-kn-group-head"><Skeleton height={10} width={120} /></div>
+            <PendingCards />
+          </div>
         </div>
       </div>
     </div>
@@ -208,7 +109,6 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
   const spaceId = space?.id
   const on = features?.has(KNOWLEDGE_MAP_FEATURE) === true
   const { map, pending, fresh, reread } = useSpaceMap(api, client, spaceId, features)
-  const counted = useItems(api, client, spaceId, on)
   // Topics are drawn where the deployment computes them and the map could be read.
   const hasTopics = features?.has(KNOWLEDGE_TOPICS_FEATURE) === true && (pending || map?.topics !== undefined)
   const query = useMemo(() => readQuery(params, hasTopics), [params, hasTopics])
@@ -233,14 +133,14 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
     const narrowed = query.q !== "" || query.figures || query.kind !== undefined
     const countOf = (group: WallGroup): Tally | undefined => (group.data.state === "ready" ? tallyOf(group.cards.length, group.complete) : undefined)
     const topicGroups = wall.groups.filter((group) => group.spec.kind === "topic")
-    const underTopics = topicGroups.length > 0 && query.view !== "map" && query.topic === undefined
+    const underTopics = topicGroups.length > 0 && query.topic === undefined
     const topicsRead = topicGroups.every((group) => group.complete)
     const inTopics = topicGroups.flatMap((group) => group.cards)
     return wall.groups
       // A group read to its end with nothing in it says nothing; the page says so once when every group is empty.
       .filter((group) => !(group.complete && group.cards.length === 0 && !(group.spec.kind === "source" && !narrowed && (map?.tables.items ?? []).some((table) => table.entry_id === group.spec.id.slice("source:".length)))))
       .map((group): ShownGroup => {
-        const base = { id: group.spec.id, cards: group.cards, data: group.data }
+        const base = { id: group.spec.id, cards: group.cards, data: group.data, tentative: narrowed }
         const { spec } = group
         if (spec.kind === "topic") return { ...base, title: topicName(spec.topic), count: !narrowed && spec.topic.facts !== undefined ? exactly(spec.topic.facts) : countOf(group) }
         if (spec.kind === "source") {
@@ -261,7 +161,9 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
       // Every fact of the list is in a topic after all: the group is not drawn.
       .filter((group) => !(group.id === "facts" && underTopics && topicsRead && group.data.state === "ready" && group.data.next === undefined && group.cards.length === 0))
   }, [wall.groups, query, topicName, s, map, entityList])
-  const cards = useMemo(() => shownGroups.flatMap((group) => group.cards), [shownGroups])
+  // What is drawn stays where it is: the groups in their order, up to the first one still read.
+  const { drawn, ahead } = useMemo(() => revealed(shownGroups), [shownGroups])
+  const cards = useMemo(() => drawn.flatMap((group) => (group.data.state === "ready" ? group.cards : [])), [drawn])
   const facts = useMemo(() => cards.filter(isFact), [cards])
   const hrefOfCard = useCallback((card: Card) => hrefOf("/knowledge", card.type === "fact" ? { kind: "fact", id: card.memory_id } : { kind: "table", id: card.id.slice("table:".length) }, params), [params])
   const openId = ref?.kind === "fact" ? `fact:${ref.id}` : ref?.kind === "table" ? `table:${ref.id}` : undefined
@@ -303,6 +205,11 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
     reading.current.again(change.reload === true ? undefined : change.removed)
     reading.current.reread()
   }, [])
+  // What agents and other people change meanwhile: a file that was read brings facts, a removed one takes them away.
+  useLive(on ? spaceId : undefined, () => { reading.current.again(); reading.current.reread() }, {
+    wants: (change) => isMemoryChange(change) || change.op === "processed" || change.op === "delete" || change.op === "restore",
+    hold: inList,
+  })
   const scope = useMemo<VerbScope>(() => ({ api, spaceId, caps, done }), [api, spaceId, caps, done])
   const [focusId, setFocusId] = useState<string | undefined>(undefined)
   const onFocus = useCallback((card: Card | undefined) => { setFocusId(card?.id) }, [])
@@ -346,7 +253,7 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
   const bar = <PageBar title={s("kn.title")} />
   const page = (body: ReactNode) => <div className="x-page x-kn-page">{bar}{body}</div>
   if (spaces === "reading" || (space !== undefined && features === undefined)) {
-    return page(<div className="x-split"><div className="x-split-main"><Pipeline map={undefined} counted={undefined} spaceId={undefined} /><div className="x-filterbar" /><PendingBody /></div></div>)
+    return page(<div className="x-split"><div className="x-split-main"><div className="x-filterbar" /><PendingBody /></div>{(ref?.kind === "fact" || ref?.kind === "table") && <InspectorPlace />}</div>)
   }
   if (space === undefined) {
     return page(<div className="x-kn-state"><StateBlock title={t("quickstart.noSpace")} action={managesTeam(session) ? <button type="button" className="x-button" onClick={askNewSpace}>{t("spaces.new")}</button> : undefined} /></div>)
@@ -379,7 +286,7 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
       <FilterBar
         field={{
           value: params.get("q") ?? "", onChange: (q) => { change({ q }, { replace: true }) }, label: s("kn.filter"),
-          note: query.group === "source" && query.view !== "map" && query.entity === undefined && narrowed ? t("x.inLoadedRows") : undefined,
+          note: query.group === "source" && query.entity === undefined && narrowed ? t("x.inLoadedRows") : undefined,
           found: wall.busy ? undefined : `${tallyText(tallyOf(facts.length, allRead), language)} ${s("kn.facts", { n: facts.length })}`,
         }}
         left={(
@@ -390,20 +297,21 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
               groups={[{ id: "kind", options: kindsShown(MEMORY_KINDS, facts, query.kind).map((kind) => ({ id: kind, label: kindText(kind, language) })) }]}
               onPick={(_group, kind) => { change({ kind }) }}
             />
-            {(entities.state === "loading" || entityOptions.length > 0) && (
-              <FilterPicker
-                label={s("kn.entity")} values={{ entity: query.entity }} disabled={entities.state === "loading"}
-                groups={[{ id: "entity", options: entityOptions }]} onPick={(_group, entity) => { change({ entity, topic: undefined }) }}
-              />
-            )}
           </>
         )}
         chips={chips}
         right={(
           <>
+            {/* First on this side, which grows to the left: when the entities are read, nothing beside it moves. */}
+            {entityOptions.length > 0 && (
+              <FilterPicker
+                label={s("kn.entity")} values={{ entity: query.entity }} align="end"
+                groups={[{ id: "entity", options: entityOptions }]} onPick={(_group, entity) => { change({ entity, topic: undefined }) }}
+              />
+            )}
             <FilterPicker
-              label={s("kn.group")} required named align="end" disabled={query.view === "map" || query.entity !== undefined}
-              values={{ group: query.view === "map" ? "topic" : query.entity !== undefined ? "none" : query.group }}
+              label={s("kn.group")} required named align="end" disabled={query.entity !== undefined}
+              values={{ group: query.entity !== undefined ? "none" : query.group }}
               groups={[{ id: "group", options: groups.map((group) => ({ id: group, label: s(`kn.group.${group}`) })) }]}
               onPick={(_group, picked) => {
                 const group = groups.find((item) => item === picked)
@@ -431,12 +339,10 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
     state = <StateBlock tone="limited" title={s("kn.session")} />
   } else if (wall.groups.length === 1 && first !== undefined && first.data.state === "failed") {
     state = <StateBlock tone="error" title={s("kn.failedRead")} action={<button type="button" className="x-button" onClick={() => { wall.retry(first.spec.id) }}>{t("common.retry")}</button>}>{errorText(first.data.error)}</StateBlock>
-  } else if (query.view === "map" && query.topic === undefined) {
-    state = null
   } else if (shownGroups.length === 0 && allRead) {
     state = filtered
       ? <StateBlock title={s("kn.noMatch")} action={<button type="button" className="x-button" onClick={clear}>{t("common.clearFilters")}</button>} />
-      : <StateBlock title={s("kn.empty")} action={<a className="x-button" href={spaceHref("/files", space.id)} onClick={onLinkClick}>{s("kn.openFiles")}</a>} />
+      : <StateBlock title={s("kn.empty")} action={<a className="x-link" href={spaceHref("/files", space.id)} onClick={onLinkClick}>{s("kn.openFiles")}</a>} />
   } else {
     state = null
   }
@@ -446,21 +352,22 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
   const side = (
     <Topics
       topics={hasTopics && query.entity === undefined ? topics : undefined} topic={query.topic} pending={pending}
-      hrefOfTopic={(id) => patchedHref(params, queryPatch(query.view === "map" ? { topic: id } : { topic: id, group: "topic" }, hasTopics))}
+      hrefOfTopic={(id) => patchedHref(params, queryPatch({ topic: id, group: "topic" }, hasTopics))}
       tables={map?.tables.items ?? []} tableTotal={map?.tables.count ?? 0} hrefOfTable={hrefOfCard} openId={openId}
     />
   )
-  // The list of all facts names no files (only a topic's and a file's lists do): the column is drawn where a row has one.
-  const withSource = cards.some((card) => (card.type === "table" ? card.path !== undefined : sourcesShown(card, 1) !== undefined))
+  // The list of all facts names no files; a topic's, a file's and the tables do. By the group, not by the rows read so
+  // far: the column is there from the first frame.
+  const withSource = wall.groups.some((group) => group.spec.kind !== "flat")
   const columns: Column<Card>[] = [
-    { id: "kind", head: s("kn.col.kind"), width: "110px", hideBelow: 560, phone: "hide", cell: (card) => (card.type === "table" ? t("x.kind.table") : kindText(card.kind, language)) },
+    { id: "kind", head: s("kn.col.kind"), width: "110px", hideBelow: 560, phone: "hide", cell: (card) => (card.type === "table" ? t("x.kind.table") : card.kind === "fact" ? "" : kindText(card.kind, language)) },
     ...(!withSource ? [] : [{
       id: "source", head: s("kn.col.source"), width: "minmax(140px, 1fr)", hideBelow: 700, phone: "line",
       cell: (card) => {
         if (card.type === "table") return card.path === undefined ? "" : <SourceStamp path={card.path} fileId={card.entry_id} />
         const shown = sourcesShown(card, 1)
         const file = shown?.files[0]
-        return file === undefined ? "" : <><SourceStamp path={file.path} fileId={file.entry_id} />{shown !== undefined && shown.more > 0 && <span className="x-kn-count"> · {s("kn.more", { n: shown.more })}</span>}</>
+        return file === undefined ? "" : <><SourceStamp path={file.path} fileId={file.entry_id} />{shown !== undefined && shown.more > 0 && <Also className="x-kn-count">{s("kn.more", { n: shown.more })}</Also>}</>
       },
     } satisfies Column<Card>]),
     {
@@ -492,30 +399,16 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
             <div className="x-kn">
               {side}
               <div className="x-kn-main">
-                {query.view === "map" && (
-                  <Suspense fallback={<div className="x-kn-map-pending" aria-busy="true" />}>
-                    <TopicMap topics={topics} selected={query.topic} onSelect={(id) => { change({ topic: id }) }} />
-                  </Suspense>
-                )}
-                {query.view === "map" && query.topic === undefined
-                  ? <p className="x-kn-group-note">{s("kn.mapPick")}</p>
-                  : <Wall groups={shownGroups} hrefOf={hrefOfCard} openId={openId} settled={settled} label={s("kn.title")} see={wall.see} retry={wall.retry} onFocusCard={onFocus} empty={s("kn.groupEmpty")} />}
+                <Wall groups={drawn} ahead={ahead} hrefOf={hrefOfCard} openId={openId} settled={settled} label={s("kn.title")} see={wall.see} retry={wall.retry} onFocusCard={onFocus} empty={s("kn.groupEmpty")} />
               </div>
             </div>
-            {/* The map without a topic has no card to move to. */}
-            {!(query.view === "map" && query.topic === undefined) && <div className="x-list-foot x-kn-foot">
-              {more !== undefined && (
-                <>
-                  <span data-testid="loaded">{t("x.loadedSome", { n: facts.length.toLocaleString(localeOf(language)) })}</span>
-                  <button type="button" className="x-link" aria-disabled={wall.busy ? true : undefined} onClick={() => { if (!wall.busy) more.load() }}>{t("common.more")}</button>
-                  {more.error !== undefined && <span className="x-list-error" role="alert">{more.error}</span>}
-                </>
-              )}
-              <span className="x-hints" aria-hidden="true">
-                <span className="x-hint">{["↑", "↓", "←", "→"].map((key) => <kbd key={key} className="x-kbd">{key}</kbd>)} {t("x.hint.move")}</span>
-                <span className="x-hint"><kbd className="x-kbd">↵</kbd> {t("x.hint.open")}</span>
-              </span>
-            </div>}
+            {more !== undefined && (
+              <div className="x-list-foot x-kn-foot">
+                <span data-testid="loaded">{t("x.loadedSome", { n: facts.length.toLocaleString(localeOf(language)) })}</span>
+                <button type="button" className="x-link" aria-disabled={wall.busy ? true : undefined} onClick={() => { if (!wall.busy) more.load() }}>{t("common.more")}</button>
+                {more.error !== undefined && <span className="x-list-error" role="alert">{more.error}</span>}
+              </div>
+            )}
           </>
         )
   const inspector = ref?.kind === "fact"
@@ -528,7 +421,6 @@ export function Knowledge({ api, session, space, spaces, features }: KnowledgePr
       {bar}
       <div className="x-split">
         <div className="x-split-main">
-          <Pipeline map={map} counted={counted} spaceId={spaceId} />
           {filters}
           {body}
         </div>

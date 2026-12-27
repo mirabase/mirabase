@@ -41,6 +41,7 @@ test("memory candidates migration creates tenant/principal-owned governance stat
         "memory_candidates_tenant_principal_idempotency_key_key",
         "memory_candidates_tenant_status_ix",
         "memory_candidates_principal_ix",
+        "memory_candidates_confirmed_job_ix",
       ]),
     )
   } finally {

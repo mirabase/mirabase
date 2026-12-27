@@ -44,6 +44,13 @@ const connection = {
 const read = await readAgents(source, SPACES, { isRefused: () => false })
 const rows = rowsOf({ session: SESSION, spaces: SPACES, read, connections: [connection], found: [{ host: "cursor", name: "Cursor", status: "manual" }] })
 
+test("an agent found on this computer is listed once: not again when it is connected and has its row", () => {
+  const found = (host: string, name: string, status: "connected" | "manual") => ({ host, name, status })
+  const hosts = (list: Parameters<typeof rowsOf>[0]["found"]) => rowsOf({ session: SESSION, spaces: SPACES, read, connections: [connection], found: list }).filter((row) => row.kind === "host").map((row) => row.id)
+  assert.deepEqual(hosts([found("claude-code", "Claude Code", "connected"), found("codex", "Codex", "connected")]), ["codex"])
+  assert.deepEqual(hosts([found("claude-code", "Claude Code", "manual")]), ["claude-code"], "what is left to do on this computer is still said")
+})
+
 test("an agent is one row with all its keys; a person's key is a row of its own; a sign-in's key is not listed twice", () => {
   assert.deepEqual(rows.map((row) => [row.group, row.kind, row.open, row.id]).toSorted(), [
     ["agent", "principal", "agent", "prn_bot"], ["agent", "principal", "agent", "prn_named"], ["agent", "signin", "agent", "con_1"],

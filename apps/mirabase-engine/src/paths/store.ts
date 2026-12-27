@@ -190,6 +190,18 @@ export async function makeDirectory(writer: PathWriter, path: ParsedPath, field:
   await ensureDirectories(writer, path, field)
 }
 
+/**
+ * The directory a member is limited to, made when it does not exist yet. For the holder of the account, who sets a
+ * member's folder in a Space without being able to write content in it: the caller holds the Space lock and has checked
+ * that right, so no roots apply. Returns the node id.
+ */
+export async function makeMemberRoot(tx: Transaction, scope: PathScope, principalId: string, path: ParsedPath, field: string): Promise<string> {
+  const writer: PathWriter = { [writerBrand]: true, tx, ...scope, principalId, writeRoot: undefined, readRoot: undefined, privateScope: undefined }
+  const made = await ensureDirectories(writer, path, field)
+  if (made.id === null) throw new Error("a member root is never the Space root")
+  return made.id
+}
+
 export type LinkableEntry = Pick<EntryRow, "id" | "collection_id" | "tier" | "memory_scope" | "source_type">
 
 /** Assigns a path to an entry. The caller's authorization does not cover `pathCanBeLinked`, so it is enforced here. */

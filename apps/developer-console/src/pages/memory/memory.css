@@ -80,8 +80,6 @@
 /* One foot for the page, under the list and the graph: the list's own is not drawn. */
 .x-mem .x-list-foot { display: none; }
 .x-mem-foot { display: flex; flex: none; align-items: center; gap: 12px; min-height: 32px; padding: 0 var(--x-pad, 20px); border-top: 1px dashed var(--line); font-size: 12px; color: var(--muted); }
-.x-mem-foot [data-testid="loaded"]:empty { display: none; }
-.x-mem-hints { white-space: nowrap; }
 
 /* ---- the graph: its own styles draw it; the page gives it its box ---- */
 .x-mem-graph { position: relative; min-width: 0; min-height: 0; height: 100%; --surface: var(--bg); }
@@ -91,7 +89,6 @@
 .x-mem-text[data-mark="settled"] { color: var(--muted); text-decoration: line-through; }
 .x-mem-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 4px; font-size: 12.5px; color: var(--muted); }
 .x-mem-state > span:first-child:not(.x-state) { color: var(--ink); }
-.x-mem-state > * + time::before, .x-mem-state > * + span::before { display: inline-block; width: 2px; height: 2px; margin-right: 8px; background: var(--muted); vertical-align: middle; content: ""; }
 .x-mem-sec h3 { margin: 16px 0 6px; font: 400 10.5px/1 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .x-mem-sec-n { letter-spacing: 0; }
 .x-mem-line { display: flex; align-items: center; gap: 8px; min-height: 30px; margin: 0; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; }
@@ -130,8 +127,6 @@ div.x-mem-fg-row { display: flex; align-items: center; height: 34px; padding: 0 
   .x-mem-rail .x-list[data-lines="two"] { --x-row: 72px; }
   .x-mem-rail .x-list[data-lines="two"] tbody td.x-cell-name:not(:has(> .x-icon)) { padding-right: 0; padding-left: 0; font-size: 14px; }
   .x-mem-body { height: calc(100dvh - 300px); }
-  /* A phone draws no key hints: a foot with nothing to say takes no line of the screen. */
-  .x-mem-foot:not(:has(.x-link, [role="alert"], [data-testid="loaded"]:not(:empty))) { display: none; }
   .x-mem-fg-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .x-mem-fg-table, .x-mem-fg-table tbody, .x-mem-fg-table tr, .x-mem-fg-table td { display: block; width: auto; height: auto; }
   .x-mem-fg-table td.x-mem-fg-text { width: auto; }

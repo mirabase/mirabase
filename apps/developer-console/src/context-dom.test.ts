@@ -70,17 +70,17 @@ test("a copied link fills the form and sends nothing", async () => {
 test("Enter runs once; the result says what was sent, and the prompt text is the response's own", async () => {
   const { sent, open, bodies } = setup()
   await open()
-  assert.ok(text().includes("Ask a question to see what an agent would receive."))
+  assert.ok(document.querySelector('[placeholder="Ask as an agent would"]') !== null)
   await ask("What does Enterprise cost?")
   await until("the rows", () => rows().length === 4)
   assert.deepEqual(sent(), [CONTEXT])
   assert.equal(bodies()[0]?.["render"], "compact")
-  assert.ok(text().includes("98 of 2,000 tokens · 4 items from 2 files"))
+  assert.ok(text().includes("98 of 2,000 tokens, 4 items from 2 files"))
   assert.ok(text().includes("req_1"))
   assert.equal(document.querySelector('[data-testid="prompt-text"]')?.textContent, packOf().rendered?.text)
-  assert.match(rows()[1]?.querySelector(".x-ctx-tokens")?.textContent ?? "", /^≈\d+$/u)
+  assert.match(rows()[1]?.querySelector(".x-ctx-tokens")?.textContent ?? "", /^\d+$/u)
   assert.equal(new URLSearchParams(location.search).get("q"), "What does Enterprise cost?")
-  assert.equal(has("Why items are missing1 did not fit · best score 0.61"), false)
+  assert.equal(has("Why items are missing1 did not fit, best score 0.61"), false)
 })
 
 test("the Enter that ends an input method's word runs nothing", async () => {
@@ -131,7 +131,7 @@ test("Compare sends three requests, the main one first and never more than two a
   await until("the largest budget", () => text().includes("In 4,000, not in 2,000"))
   assert.deepEqual(order, [2000, 1000, 4000])
   assert.ok(most <= 2)
-  assert.ok(text().includes("1 did not fit · best score 0.61"))
+  assert.ok(text().includes("1 did not fit, best score 0.61"))
   const out = [...document.querySelectorAll("tr[data-out]")]
   assert.equal(out.length, 1)
   assert.deepEqual([...(out[0] as Element).querySelectorAll("[data-mark]")].map((mark) => mark.getAttribute("data-mark")), ["out", "out", "full"])
@@ -257,7 +257,7 @@ test("a Member is told who creates a test key", async (t) => {
   await open(undefined, { session: { role: "member" } })
   await click(control("Filter"))
   await click(menuItem("Run as key"))
-  assert.equal(has("Create test key"), false)
+  assert.equal(has("Create test key (7 days)"), false)
   assert.ok(text().includes("Only Owners and Admins can create a test key."))
 })
 
@@ -395,7 +395,7 @@ test("Run as key: the key is sent, shown by its first characters, and is in no a
   await open()
   await click(control("Filter"))
   await click(menuItem("Run as key"))
-  assert.ok(has("Create test key"))
+  assert.ok(has("Create test key (7 days)"))
   await type(document.querySelector('.x-ctx-edit input[type="password"]') as Element, "mb_live_abcdefghijkl")
   await click(control("Use key"))
   assert.ok(text().includes("As key mb_live_abcd…"))
@@ -427,7 +427,7 @@ test("a test key is made for a week, with reading and answering only, and the on
   for (const round of [1, 2]) {
     await click(control("Filter"))
     await click(menuItem("Run as key"))
-    await click(control("Create test key"))
+    await click(control("Create test key (7 days)"))
     await until("the key", () => text().includes(`As key mb_live_test`) && made === round && document.querySelector(".x-ctx-edit") === null)
   }
   assert.deepEqual(bodies()[0]?.["grant_capabilities"], ["knowledge:read", "knowledge:answer"])

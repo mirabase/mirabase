@@ -270,8 +270,8 @@ test("the writer: the connection name first, then the key name; the client with 
   assert.deepEqual([byKey?.by, byKey?.client], ["Agent", "codex"])
   assert.deepEqual([unknown?.by, unknown?.client], [undefined, undefined])
   assert.deepEqual([session?.by, session?.client], [undefined, undefined])
-  assert.equal(writerOf(byName as never), "Claude · claude-code 2.3.1")
-  assert.equal(writerOf(byKey as never), "Agent · codex")
+  assert.equal(writerOf(byName as never), "Claude, claude-code 2.3.1")
+  assert.equal(writerOf(byKey as never), "Agent, codex")
   assert.equal(writerOf(unknown as never), undefined)
 })
 

@@ -41,7 +41,7 @@ use a key it issued.
 | `mirabase pull <dir> --space <id>` | Downloads the Space into a folder and, on later runs, only what changed. Keeps files you edited unless `--force`; deletes nothing |
 | `mirabase connect <host>` | Adds the Mirabase MCP server to Codex, Cursor, VS Code, Devin Desktop (formerly Windsurf), Claude Desktop or DeepSeek Harness (since 0.11.5); for Claude Code, prints the command to run, or writes `.mcp.json` with `--project`. Writes no key |
 | `mirabase web` | Starts the Mirabase console for the server at `MIRABASE_API_URL`, on this machine only: files and versions, memories, context, agents and keys, usage |
-| `mirabase drain [dir]` | Waits until every local write is uploaded (exit 0 all uploaded, 1 a write was refused or a path could not be synced, 2 timed out, 3 overwritten) |
+| `mirabase drain [dir]` | Waits until every local write is uploaded (exit 0 all uploaded, 1 a write was refused, a path could not be synced or nothing could be sent, 2 timed out, 3 overwritten) |
 | `mirabase branch ...` | `create`, `list`, `get`, `rename`, `extend`, `diff`, `checkpoint`, `checkpoints`, `rollback`, `merge`, `abandon` |
 | `mirabase git save\|restore\|worktree` | Saves a git repository into a Space and restores it |
 | `mirabase completion bash\|zsh\|fish` | Prints a shell completion script, for example `eval "$(mirabase completion bash)"` |
@@ -52,8 +52,9 @@ Space and `MIRABASE_STATE_DIR` where the CLI keeps its local state.
 
 ## The console on your machine
 
-`mirabase web` serves the Mirabase console at `http://127.0.0.1:4011` and prints the address; `--open` also opens it in
-the browser, and `--addr` picks another port. Browse files with their versions and differences, see each memory with the
+`mirabase web` serves the Mirabase console at `http://127.0.0.1:4011` and prints a link that opens it; `--open` also
+opens it in the browser, and `--addr` picks another port. The link works once: the browser that opened it keeps the
+console until the command stops, and another browser needs a new start. Browse files with their versions and differences, see each memory with the
 file it came from, try what an agent receives for a question, and connect agents with keys of their own. The pages it
 offers follow what the key may do.
 

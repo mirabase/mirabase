@@ -17,4 +17,9 @@ export function parseIntakeXml(text: string): IntakeXmlDocument {
 export const localName = (node: IntakeXmlElement): string => node.localName.split(":").at(-1) ?? node.localName
 export const childrenNamed = (node: IntakeXmlElement, name: string): IntakeXmlElement[] => [...node.children].filter((child) => localName(child) === name)
 export const childNamed = (node: IntakeXmlElement, name: string): IntakeXmlElement | undefined => childrenNamed(node, name)[0]
-export const elementsNamed = (node: IntakeXmlDocument, name: string): IntakeXmlElement[] => [...node.querySelectorAll("*")].filter((child) => localName(child) === name)
+/** Reads the list as it is: a large worksheet has millions of elements, and a second copy of the list costs that again. */
+export function elementsNamed(node: IntakeXmlDocument, name: string): IntakeXmlElement[] {
+  const found: IntakeXmlElement[] = []
+  for (const child of node.querySelectorAll("*")) if (localName(child) === name) found.push(child)
+  return found
+}

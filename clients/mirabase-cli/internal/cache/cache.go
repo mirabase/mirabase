@@ -46,9 +46,10 @@ func Open(dir string) (*Store, error) {
 // ObjectPath returns the path of an object, which may not exist.
 func (s *Store) ObjectPath(sha string) string { return filepath.Join(s.dir, "objects", sha) }
 
-// Has reports whether the whole object is present locally.
+// Has reports whether the whole object is present locally. The sha256 can come from the server, so anything else, such
+// as a path to a file outside the cache, is not an object.
 func (s *Store) Has(sha string) bool {
-	if sha == "" {
+	if b, err := hex.DecodeString(sha); err != nil || len(b) != sha256.Size {
 		return false
 	}
 	_, err := os.Stat(s.ObjectPath(sha))

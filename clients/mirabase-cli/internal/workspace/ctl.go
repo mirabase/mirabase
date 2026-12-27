@@ -31,6 +31,8 @@ type DrainResult struct {
 	Overwritten []Overwrite       `json:"overwritten,omitempty"`
 	Conflicts   []Conflict        `json:"conflicts,omitempty"`
 	NotSynced   []NotSynced       `json:"not_synced,omitempty"`
+	// Waiting are the pending writes, for the summary of the process that drained.
+	Waiting []journal.Op `json:"-"`
 }
 
 func socketPath(stateDir string) string { return filepath.Join(stateDir, "ctl.sock") }
@@ -102,7 +104,7 @@ func (w *Workspace) Drain(ctx context.Context, ack bool) DrainResult {
 	// An authentication failure from an earlier round does not count: drain reports the outcome of this retry,
 	// otherwise it could never finish after the key is replaced.
 	w.mu.Lock()
-	w.authHeld = false
+	w.authHeld, w.folderHeld = false, nil
 	w.mu.Unlock()
 	select {
 	case w.kick <- struct{}{}:
@@ -116,14 +118,37 @@ func (w *Workspace) Drain(ctx context.Context, ack bool) DrainResult {
 	})
 	defer stop()
 	w.mu.Lock()
-	for len(w.queue) > 0 && ctx.Err() == nil {
+	for {
+		if len(w.queue) == 0 && w.Rescan != nil {
+			// What the Space has taken can end a rule, and the files that it left out are then still to be sent.
+			w.mu.Unlock()
+			err := w.Rescan(ctx, nil)
+			w.mu.Lock()
+			if err != nil {
+				res.Blocked, res.TimedOut = err.Error(), ctx.Err() != nil
+				break
+			}
+		}
+		if len(w.queue) == 0 || ctx.Err() != nil {
+			break
+		}
+		if w.folderHeld != nil {
+			res.Blocked = "nothing is sent: " + w.folderHeld.Error()
+			break
+		}
 		if w.authHeld {
 			res.Blocked = "authentication failed; writes stay in the local journal, rerun with a valid key: " + w.lastErr.Error()
+			if api.Redirected(w.lastErr) {
+				res.Blocked = "the server redirects; writes stay in the local journal: " + w.lastErr.Error()
+			}
 			break
 		}
 		w.cond.Wait()
 	}
 	res.Pending = len(w.queue)
+	for _, q := range w.queue {
+		res.Waiting = append(res.Waiting, *q.Op)
+	}
 	if res.Pending > 0 && res.Blocked == "" {
 		res.TimedOut = true
 		if w.lastErr != nil {

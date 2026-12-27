@@ -19,12 +19,12 @@ import type { WebhookErrorCode } from "./transport.js"
 
 export const WEBHOOK_OPS = ["create", "update", "move", "delete", "restore"] as const
 /**
- * Processing events: available only with `MIRABASE_DEVELOPER_PROCESSING_EVENTS=on`, and only when requested explicitly.
+ * Processing events: available unless `MIRABASE_DEVELOPER_PROCESSING_EVENTS` is `off`, and only when requested explicitly.
  * A default subscription still has the five ops above.
  */
 export const WEBHOOK_PROCESSING_OPS = ["searchable", "processed", "processing_failed"] as const
 /**
- * Memory events: available only with `MIRABASE_DEVELOPER_MEMORY_EVENTS=on`, and only when requested explicitly, like
+ * Memory events: available unless `MIRABASE_DEVELOPER_MEMORY_EVENTS=off`, and only when requested explicitly, like
  * processing events (`change-feed/feed.ts`, `MEMORY_OPS`).
  */
 export const WEBHOOK_MEMORY_OPS = ["memory_created", "memory_updated", "memory_confirmed", "memory_forgotten"] as const

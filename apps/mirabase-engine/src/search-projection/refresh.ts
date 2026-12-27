@@ -94,7 +94,8 @@ export async function scheduleProjectionRemoval(
  * Without this, `scheduleProjectionRemoval` is one-way: the ledger keeps a delete intent, reconciliation only expects
  * rows with `action = 'upsert'`, and the missing content is never repaired.
  *
- * The `current_version_id` is projected. Entries without a current version (being cleaned up or purged) are skipped.
+ * The `current_version_id` is projected. Entries without a current version (being cleaned up or purged) are skipped, and
+ * so are entries in the trash: a restore clears `deleted` first and then schedules them itself.
  */
 export async function scheduleProjectionRestore(
   tx: Transaction,
@@ -106,7 +107,7 @@ export async function scheduleProjectionRestore(
     // `ORDER BY id` fixes the lock order (see `scheduleProjectionRemoval`).
     `SELECT id, current_version_id
        FROM entries
-      WHERE id = ANY($1::text[]) AND current_version_id IS NOT NULL
+      WHERE id = ANY($1::text[]) AND deleted = FALSE AND current_version_id IS NOT NULL
       ORDER BY id`,
     [[...input.entryIds]],
   )

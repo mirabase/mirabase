@@ -104,11 +104,12 @@ function resolve(options: McpLinkOptions = {}): Resolved {
   const full = oauth ? "/full" : "";
   const url = options.url ?? `${apiBase(options)}/mcp${options.tools === "full" ? full : "/lean"}`;
   const parsed = new URL(url);
+  // A user name or password in the URL would be copied into every config; the key goes in the header.
+  // Checked first, so that no message below repeats it.
+  if (parsed.username !== "" || parsed.password !== "") throw new Error(`Put no user name or password in the MCP URL: ${parsed.host}`);
   if (parsed.protocol !== "https:" && !["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)) {
     throw new Error(`The MCP URL must be https (or http on this machine): ${url}`);
   }
-  // A user name or password in the URL would be copied into every config; the key goes in the header.
-  if (parsed.username !== "" || parsed.password !== "") throw new Error(`Put no user name or password in the MCP URL: ${parsed.host}`);
   const keyEnv = options.keyEnv ?? DEFAULT_KEY_ENV;
   if (!/^[A-Z_][A-Z0-9_]*$/u.test(keyEnv)) throw new Error(`Not an environment variable name: ${keyEnv}`);
   const name = options.name ?? "mirabase";

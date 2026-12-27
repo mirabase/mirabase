@@ -10,7 +10,7 @@ and extracted memories name the source they came from.
 This package connects Mirabase to [Mastra](https://mastra.ai) (`@mastra/core` 1.x): tools that search, answer from, read
 and write files, and a memory processor that adds context before each model call and stores the turn after it.
 
-Status: `0.11.8`, released with the SDKs under the same version. Tested with `@mastra/core` 1.83.0. Apache-2.0.
+Status: `0.12.0`, released with the SDKs under the same version. Tested with `@mastra/core` 1.83.0. Apache-2.0.
 
 ## Install
 

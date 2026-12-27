@@ -37,9 +37,10 @@ jobs:
         run: node --test scripts/quality/*.test.mjs
       - name: Alert rules parse, fire for what they stand for and stay quiet otherwise
         run: |
+          image=prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+          scripts/lib/retry-pull.sh docker pull --quiet "$image"
           docker run --rm --network none -v "$PWD/deploy/monitoring/prometheus:/rules:ro" -w /rules/tests --entrypoint promtool \
-            prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c \
-            test rules mirabase-alerts.test.yaml
+            "$image" test rules mirabase-alerts.test.yaml
       - name: Repository agent types and event tests
         run: |
           pnpm exec tsc -p scripts/review-bot/tsconfig.json
@@ -48,6 +49,12 @@ jobs:
         run: node scripts/quality/env-reference.mjs --check
       - name: Published docs parse, match in both languages and link to what exists
         run: node scripts/docs/check.mjs
+      - name: Links between the files of this repository lead to a file and a heading that exist
+        run: node scripts/docs/check-links.mjs
+      - name: Space templates (manifests, links, no keys, each sample answer in its file; the installer against a stand-in API)
+        run: |
+          node templates/spaces/check.mjs
+          node --test templates/spaces/*.test.mjs
       - name: Dockerfile pins (every base by digest, every runtime package at an exact revision)
         run: node scripts/quality/dockerfile-pins.mjs apps/mirabase-engine/Dockerfile deploy/all-in-one/Dockerfile
       # The online half (no Node security release missing) depends on the day, so it runs daily in
@@ -104,12 +111,15 @@ jobs:
           [[ -s "$sources" ]] || { echo "::error::Missing Ubuntu package sources"; exit 1; }
           apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
           # This takes half a minute, but a mirror can stop answering without an error (it once held the step until the
-          # job's 30-minute limit). So the download has its own time limits, and three tries.
+          # job's 30-minute limit) or send 60 kB/s, at which 68 MB take 19 minutes. So the download has its own time
+          # limits, and three tries. apt keeps what it has, finished or partial, and goes on from there; after the first
+          # try it prefers the next mirror of the runner's list.
           download() {
             sudo timeout 90 apt-get "${apt_options[@]}" update --error-on=any &&
               sudo timeout 180 apt-get "${apt_options[@]}" install -y --no-install-recommends --download-only ffmpeg poppler-utils
           }
-          download || download || download
+          next_mirror() { sudo sed -i 's/priority:1$/priority:9/' /etc/apt/apt-mirrors.txt; }
+          download || { next_mirror; download; } || download
           sudo apt-get "${apt_options[@]}" install -y --no-install-recommends ffmpeg poppler-utils
       - run: pnpm install --frozen-lockfile
       - name: Domain packages
@@ -221,6 +231,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -233,6 +245,7 @@ jobs:
       - name: Offline examples
         run: |
           node --test examples/timneh-preview/preview.test.mjs
+          node --test examples/subagent-handoff/test/hook.test.mjs
           python3 -m unittest discover -s examples/session-handoff
       - name: Pack the SDK, build the integrations, install the examples
         run: node examples/scripts/setup.mjs
@@ -240,6 +253,7 @@ jobs:
         run: |
           pnpm -C examples -r typecheck
           pnpm -C examples/coding-agent-memory test
+          pnpm -C examples/context-tests test
           pnpm -C examples/per-user-memory test
           pnpm -C examples/sandcastle-memory test
           pnpm -C examples/battle-training-mcp test
@@ -251,6 +265,8 @@ jobs:
         run: |
           (cd examples/core-loop && uv sync --locked)
           (cd examples/research-assistant && uv sync --locked)
+      - name: LangGraph and OpenAI Agents SDK agents hand work over (offline)
+        run: cd examples/langgraph-to-openai-agents && uv run --locked tests/test_handoff.py
 
   go:
     name: CLI (Go)
@@ -450,10 +466,13 @@ jobs:
       # (100 connections, hence a lock table a quarter of the local one: "out of shared memory" when suites drop
       # their schemas together; fsync on; 128 MB of shared buffers).
       - name: Test database and vector index (scripts/dev/docker-compose.test.yml)
-        run: docker compose -f scripts/dev/docker-compose.test.yml up -d --wait
+        run: |
+          scripts/lib/retry-pull.sh docker compose -f scripts/dev/docker-compose.test.yml pull --quiet
+          docker compose -f scripts/dev/docker-compose.test.yml up -d --wait
       - name: Object store for the S3 adapter tests (SeaweedFS with a self-signed certificate)
         run: |
           ./scripts/dev-certs.sh
+          scripts/lib/retry-pull.sh docker compose -f scripts/dev/docker-compose.object-store-test.yml pull --quiet
           docker compose -f scripts/dev/docker-compose.object-store-test.yml up -d --wait objects
           docker compose -f scripts/dev/docker-compose.object-store-test.yml run --rm bucket
       - name: Media tools used by some engine tests
@@ -503,8 +522,21 @@ jobs:
           echo "95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73  kubeconform.tar.gz" | sha256sum --check --strict
           tar -xzf kubeconform.tar.gz kubeconform
           # Against the oldest Kubernetes Chart.yaml accepts (kubeVersion) and against the latest schemas.
-          ./kubeconform -strict -summary -kubernetes-version 1.28.0 rendered.yaml rendered-options.yaml
-          ./kubeconform -strict -summary rendered.yaml rendered-options.yaml
+          # It downloads the schemas from GitHub, which sometimes refuses. Only then try again, with those it has in `schemas`.
+          mkdir schemas
+          conform() {
+            for wait in 15 30 60 0; do
+              if ./kubeconform -strict -summary -cache schemas "$@" rendered.yaml rendered-options.yaml >conform.txt 2>&1; then
+                cat conform.txt; return 0
+              fi
+              cat conform.txt
+              grep -q 'failed downloading schema' conform.txt || return 1
+              sleep "$wait"
+            done
+            return 1
+          }
+          conform -kubernetes-version 1.28.0
+          conform
       - name: Every refused value names the setting to fix
         run: bash deploy/helm/mirabase/ci/guards.sh
       - name: Helm guards rolling upgrades and still supports stopped upgrades and first installs
@@ -687,12 +719,13 @@ jobs:
           tags: mirabase-engine:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      # Not part of the timed start: pulling the model server's image and downloading the embedding model (610 MiB,
-      # checked against its pinned SHA-256) depend on the network, not on Mirabase. The service must become healthy.
+      # Not part of the timed start: pulling the images and downloading the embedding model (610 MiB, checked against its
+      # pinned SHA-256) depend on the network, not on Mirabase. The service must become healthy.
       - name: The bundled embedding model downloads, passes its checksum and serves
         env:
           MIRABASE_IMAGE: mirabase-engine:ci
         run: |
+          scripts/lib/retry-pull.sh docker compose -f compose.quickstart.yml pull --quiet postgres embed-model embeddings
           timeout 900 docker compose -f compose.quickstart.yml up -d --wait embeddings \
             || { docker compose -f compose.quickstart.yml logs embed-model embeddings; exit 1; }
       - name: Quickstart, then the demo; the start must reach a successful search within 60 seconds
@@ -786,6 +819,30 @@ jobs:
           python -m pip wheel --no-deps --no-index --no-build-isolation -q -w "$RUNNER_TEMP/sdk-wheel" ./sdk-python
           (cd "$RUNNER_TEMP/sdk-wheel" && python -m pip install --no-index mirabase-*.whl)
           python examples/quickstart.py
+          # Twice: it must also work when its files are already there.
+          python examples/async_files.py
+          python examples/async_files.py
+      # Every template in templates/spaces, twice: the second run must find the first one's Space and keys. Each sample
+      # question must be answered from the file its manifest names. A template with several agents makes several keys.
+      - name: The Space templates install into this starter and answer their sample questions
+        env:
+          MIRABASE_IMAGE: mirabase-engine:ci
+        run: |
+          set -euo pipefail
+          for template in templates/spaces/*/; do
+            template=$(basename "$template")
+            templates/spaces/install.sh "$template" --starter --all-questions
+            templates/spaces/install.sh "$template" --starter | tee second.txt
+            grep -q '^Files      left as they are' second.txt
+          done
+          # The agent team: a hand-off with both agents' keys, a change that waits, and a person who approves it.
+          team=templates/spaces/agent-team/team.sh
+          "$team" play | tee play.txt
+          grep -q 'Refused: HTTP 403' play.txt
+          printf 'a\n' | "$team" review --starter | tee review.txt
+          grep -q 'Approved. /guide/battery-in-winter.md' review.txt
+          "$team" play | tee played.txt
+          grep -q 'already has the new text' played.txt
       # Only an engine can show that one of two processes wins: Open Multi-Agent's own contract tests for a store, a race
       # for 200 keys, two reviewers, lost answers, and the example. One key sends more requests in a minute than the
       # starter allows, hence the limits.
@@ -827,11 +884,20 @@ jobs:
             deploy/embeddings/fetch-model.sh \
             scripts/dev/setup.sh scripts/dev/stack.sh scripts/dev/start-api.sh scripts/dev-certs.sh \
             scripts/setup-hooks.sh scripts/hooks/lint.sh .githooks/pre-commit scripts/lib/fetch-ports.sh \
+            scripts/lib/sparse-copy.sh scripts/lib/sparse-copy.test.sh scripts/lib/retry-pull.sh \
             scripts/self-host-k8s.test.sh \
             deploy/all-in-one/start.sh deploy/all-in-one/notice.sh deploy/all-in-one/embeddings.sh \
-            deploy/all-in-one/smoke.sh deploy/quickstart/initdb/01-roles.sh deploy/helm/mirabase/ci/restore-drill.sh
+            deploy/all-in-one/smoke.sh deploy/quickstart/initdb/01-roles.sh deploy/helm/mirabase/ci/restore-drill.sh \
+            templates/spaces/install.sh templates/spaces/agent-team/team.sh
+      - name: Pull the images of the stack and of the scripts that check it
+        run: |
+          scripts/lib/retry-pull.sh docker compose pull --quiet --ignore-buildable
+          images=$(grep -ohE '[a-z][a-z0-9./-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' scripts/self-host.sh scripts/self-host-smoke.sh)
+          for image in $images; do scripts/lib/retry-pull.sh docker pull --quiet "$image"; done
       - name: self-host.sh against a stand-in docker
         run: bash scripts/self-host.test.sh
+      - name: sparse files stay sparse in a restore, in the helper image
+        run: bash scripts/lib/sparse-copy.test.sh
       - name: self-host-k8s.sh against stand-in kubectl and helm
         run: bash scripts/self-host-k8s.test.sh
       - name: install.sh against a stand-in docker

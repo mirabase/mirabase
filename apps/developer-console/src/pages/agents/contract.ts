@@ -52,7 +52,7 @@ export type AgentSource = {
   readonly open?: "agent" | "key"
   readonly kind: "signin" | "principal" | "key" | "host"
   readonly group: "agent" | "key" | "host"
-  /** As given. Draw it with `rowName`, which shows the key "Agent · cursor · 2026-12-18" as "Cursor". */
+  /** As given. Draw it with `rowName`, which shows the key "Agent: cursor 2026-12-18" as "Cursor". */
   readonly name: string
   /** Another working agent has the same name: the row adds the day it connected. */
   readonly twin?: true
@@ -80,7 +80,12 @@ export type AgentSource = {
   readonly found?: FoundAgent
 }
 
-export type AgentSourcesInput = { readonly api: Api; readonly session: Session }
+export type AgentSourcesInput = {
+  readonly api: Api
+  readonly session: Session
+  /** The Spaces as the console holds them (`space-store.ts`), `cut` when there are more. Unset: they are read here. */
+  readonly spaces?: () => Promise<{ readonly spaces: readonly Space[]; readonly cut: boolean }>
+}
 
 /** Everything the list needs, and what could not be read: the page never calls a list complete that is not. */
 export type AgentSourcesRead = {

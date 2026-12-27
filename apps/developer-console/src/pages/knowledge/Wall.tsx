@@ -1,7 +1,8 @@
 /**
  * The wall of the Knowledge page: groups of cards, each group a grid. Reading order is DOM order; the wall is one tab
- * stop and the arrow keys move by index and column count (`moveCard`). A group asks for its first page when it comes
- * on screen; further pages are asked for by the foot's `Load more`, never by scrolling.
+ * stop and the arrow keys move by index and column count (`moveCard`). Groups ask for their first page when the end of
+ * the wall comes within a screen's height, several at once; further pages are asked for by the foot's `Load more`,
+ * never by scrolling. What is drawn stays where it is: only the last group may still be read (`revealed`).
  */
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
@@ -19,6 +20,7 @@ import { kindText, Sentence } from "./Sentence.tsx"
 import { KNOWLEDGE_STRINGS } from "./strings.ts"
 import type { GroupData } from "./wall-data.ts"
 import { cardState, decisionOf, moveCard, quoteShown, sourcesShown, tableName, type Card, type FactCard } from "./wall-model.ts"
+import { Also } from "../../x/Also.tsx"
 
 /** A group as the wall draws it. */
 export type ShownGroup = {
@@ -32,6 +34,17 @@ export type ShownGroup = {
   readonly data: GroupData
   /** The cards' own source is the head's file: a card does not repeat it. */
   readonly hideSource?: boolean | undefined
+  /** A filter may leave the group empty: until it is read its head holds its place without a name. */
+  readonly tentative?: boolean | undefined
+}
+
+/** The nearest ancestor that scrolls: a margin around the window does not reach into it. */
+function scrollerOf(node: Element | null): Element | null {
+  for (let at = node?.parentElement ?? null; at !== null && at !== document.body; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at)
+    if (overflowY === "auto" || overflowY === "scroll") return at
+  }
+  return null
 }
 
 const COLUMN_NAMES_SHOWN = 6
@@ -43,7 +56,8 @@ function FactCardBody({ card, href, settled, hideSource }: { readonly card: Fact
   const sources = hideSource ? undefined : sourcesShown(card)
   return (
     <>
-      <div className="x-kn-card-top"><span className="x-kn-tag">{kindText(card.kind, language)}</span></div>
+      {/* On a page of facts a plain fact is not named one; a decision or a preference is. */}
+      {card.kind !== "fact" && <div className="x-kn-card-top"><span className="x-kn-tag">{kindText(card.kind, language)}</span></div>}
       <a className="x-kn-card-link" href={href} tabIndex={-1} onClick={onLinkClick}><Sentence text={card.text} /></a>
       {quote !== undefined && <blockquote className="x-kn-card-quote">{quote}</blockquote>}
       {(sources !== undefined || cardState(card) !== undefined) && (
@@ -51,9 +65,9 @@ function FactCardBody({ card, href, settled, hideSource }: { readonly card: Fact
           {sources !== undefined && (
             <span className="x-kn-card-paths">
               {sources.files.map((file, index) => (
-                <span key={file.entry_id}>{index > 0 && " · "}<SourceStamp path={file.path} fileId={file.entry_id} /></span>
+                index === 0 ? <SourceStamp key={file.entry_id} path={file.path} fileId={file.entry_id} /> : <Also key={file.entry_id}><SourceStamp path={file.path} fileId={file.entry_id} /></Also>
               ))}
-              {sources.more > 0 && <span> · {s("kn.more", { n: sources.more })}</span>}
+              {sources.more > 0 && <Also>{s("kn.more", { n: sources.more })}</Also>}
             </span>
           )}
           <FactState fact={card} settled={settled} />
@@ -64,7 +78,7 @@ function FactCardBody({ card, href, settled, hideSource }: { readonly card: Fact
 }
 
 function TableCardBody({ card, href }: { readonly card: TableItem; readonly href: string }) {
-  const { t, language } = useI18n()
+  const { language } = useI18n()
   const s = useStrings(KNOWLEDGE_STRINGS)
   const locale = localeOf(language)
   const shown = card.column_names.slice(0, COLUMN_NAMES_SHOWN)
@@ -72,7 +86,6 @@ function TableCardBody({ card, href }: { readonly card: TableItem; readonly href
   return (
     <>
       <div className="x-kn-card-top">
-        <span className="x-kn-tag">{t("x.kind.table")}</span>
         <span className="x-kn-card-shape">{s("kn.shape", { rows: card.rows.toLocaleString(locale), columns: card.columns.toLocaleString(locale) })}</span>
       </div>
       <a className="x-kn-card-link x-kn-card-name" href={href} tabIndex={-1} onClick={onLinkClick}>{tableName(card)}</a>
@@ -88,7 +101,7 @@ function TableCardBody({ card, href }: { readonly card: TableItem; readonly href
 }
 
 /** The cards a group holds while its first page is read: three boxes of a card's height. */
-function PendingCards() {
+export function PendingCards() {
   return (
     <div className="x-kn-grid" aria-hidden="true">
       {[62, 80, 48].map((width) => (
@@ -98,8 +111,10 @@ function PendingCards() {
   )
 }
 
-export function Wall({ groups, hrefOf, openId, settled, label, see, retry, onFocusCard, empty }: {
+export function Wall({ groups, ahead, hrefOf, openId, settled, label, see, retry, onFocusCard, empty }: {
+  /** The groups that may be drawn, and those to ask for when the wall's end comes near (`revealed`). */
   readonly groups: readonly ShownGroup[]
+  readonly ahead: readonly string[]
   readonly hrefOf: (card: Card) => string
   /** The id of the open card (`fact:<memory id>`, `table:<entry id>:<sheet>`). */
   readonly openId: string | undefined
@@ -145,22 +160,31 @@ export function Wall({ groups, hrefOf, openId, settled, label, see, retry, onFoc
     if (before !== undefined && Math.abs(index - before) <= 1) root.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(openId)}"]`)?.scrollIntoView({ block: "nearest" })
   }, [openId])
 
-  // A group asks for its first page when it comes on screen. Without the observer (no layout) every group counts.
+  // The last group is still read: when it comes near the screen, it and the next ones are asked for at once. The others
+  // are drawn from an earlier visit until they come near. Without the observer (no layout) every group counts.
   const seen = useRef(see)
   seen.current = see
+  const next = useRef(ahead)
+  next.current = ahead
+  const waits = ahead.length > 0
   const ids = groups.map((group) => group.id).join("\n")
   useEffect(() => {
     const sections = [...(root.current?.querySelectorAll<HTMLElement>("[data-group]") ?? [])]
+    const near = (section: HTMLElement) => {
+      const id = section.dataset["group"] ?? ""
+      if (id === next.current[0]) for (const one of next.current) seen.current(one)
+      else seen.current(id)
+    }
     if (typeof IntersectionObserver !== "function") {
-      for (const section of sections) seen.current(section.dataset["group"] ?? "")
+      for (const section of sections) near(section)
       return
     }
     const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) if (entry.isIntersecting && entry.target instanceof HTMLElement) seen.current(entry.target.dataset["group"] ?? "")
-    }, { rootMargin: "240px 0px" })
+      for (const entry of entries) if (entry.isIntersecting && entry.target instanceof HTMLElement) near(entry.target)
+    }, { root: scrollerOf(root.current), rootMargin: "100% 0px" })
     for (const section of sections) observer.observe(section)
     return () => { observer.disconnect() }
-  }, [ids])
+  }, [ids, waits])
 
   const inside = (event: KeyboardEvent): boolean => event.target instanceof Node && root.current?.contains(event.target) === true
   const columns = (): number => {
@@ -197,15 +221,17 @@ export function Wall({ groups, hrefOf, openId, settled, label, see, retry, onFoc
           ? <h2 className="x-kn-group-path"><SourceStamp path={group.file.path} fileId={group.file.id} /></h2>
           : group.title !== undefined && <h2>{group.title}</h2>
         const state = group.data.state
+        const pending = state === "idle" || state === "loading"
+        const nameless = pending && head !== false && (group.tentative === true || group.title === "")
         return (
-          <section key={group.id} className="x-kn-group" data-group={group.id} aria-busy={state === "loading" || state === "idle"}>
+          <section key={group.id} className="x-kn-group" data-group={group.id} aria-busy={pending}>
             {head !== false && (
-              <header className="x-kn-group-head">
-                {head}
-                {group.count !== undefined && <span className="x-kn-count">{tallyText(group.count, language)}</span>}
+              <header className="x-kn-group-head" aria-hidden={nameless ? true : undefined}>
+                {nameless ? <Skeleton height={10} width={120} /> : head}
+                {!nameless && group.count !== undefined && <span className="x-kn-count">{tallyText(group.count, language)}</span>}
               </header>
             )}
-            {(state === "idle" || state === "loading") && <PendingCards />}
+            {pending && <PendingCards />}
             {state === "failed" && (
               <p className="x-kn-group-note" role="alert">
                 {errorText(group.data.error)}

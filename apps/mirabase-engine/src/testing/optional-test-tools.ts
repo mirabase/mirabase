@@ -10,6 +10,7 @@ import { resolve } from "node:path"
  * (`scripts/dev/docker-compose.test.yml` only starts the main database and the vector index):
  *
  * - `ffmpeg` / `ffprobe` on PATH (media probing and native-note image validation);
+ * - `pdfinfo` / `pdftoppm` (poppler-utils) on PATH (rendering scanned PDF pages);
  * - the object-store test container plus its self-signed certificate
  *   (`scripts/dev/docker-compose.object-store-test.yml`, `scripts/dev-certs.sh`).
  *
@@ -33,8 +34,8 @@ function flag(name: string): boolean {
   return value !== undefined && value !== "" && value !== "0" && value !== "false"
 }
 
-function onPath(executable: string): boolean {
-  const probe = spawnSync(executable, ["-version"], { stdio: "ignore", timeout: 15_000 })
+function onPath(executable: string, versionFlag = "-version"): boolean {
+  const probe = spawnSync(executable, [versionFlag], { stdio: "ignore", timeout: 15_000 })
   return probe.error === undefined && probe.status === 0
 }
 
@@ -66,6 +67,13 @@ export function mediaToolsSkipReason(): string | undefined {
 export function skipWithoutMediaTools(ctx: SkippableTestContext): void {
   const reason = mediaToolsSkipReason()
   if (reason !== undefined) ctx.skip(reason)
+}
+
+/** The same for a test that renders PDF pages: poppler-utils, and ffprobe, which measures the rendered pages. */
+export function skipWithoutPdfRenderer(ctx: SkippableTestContext): void {
+  skipWithoutMediaTools(ctx)
+  if (MEDIA_TOOLS_REQUIRED || (onPath("pdfinfo", "-v") && onPath("pdftoppm", "-v"))) return
+  ctx.skip("pdfinfo or pdftoppm not on PATH; install poppler to run this test (set MIRABASE_TEST_REQUIRE_MEDIA_TOOLS=1 to fail instead of skipping)")
 }
 
 export const OBJECT_STORE_REQUIRED =

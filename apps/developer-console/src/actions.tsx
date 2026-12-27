@@ -5,15 +5,22 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 
 import type { Api, Capability } from "./api.ts"
 import { useI18n } from "./i18n.ts"
+import { keptRead, keptWrite } from "./kept.ts"
 import { CONFIRM_GUARD_MS, useErrorText } from "./ui.tsx"
 import { isComposing } from "./x/composing.ts"
 
-/** 会话的有效能力，进页面读一次。读不到（旧部署、网络）时是 `undefined`：界面不拦，交给服务端判。 */
+/**
+ * 会话的有效能力，进页面读一次。读不到（旧部署、网络）时是 `undefined`：界面不拦，交给服务端判。
+ * The last answer of this tab is used until the read lands, so that the actions of a page do not come after it.
+ */
 export function useCapabilities(api: Api): readonly Capability[] | undefined {
-  const [capabilities, setCapabilities] = useState<readonly Capability[] | undefined>(undefined)
+  const [capabilities, setCapabilities] = useState<readonly Capability[] | undefined>(() => keptRead("capabilities"))
   useEffect(() => {
     let live = true
-    api.whoami().then((whoami) => { if (live) setCapabilities(whoami.effective_capabilities) }, () => undefined)
+    api.whoami().then((whoami) => {
+      keptWrite("capabilities", whoami.effective_capabilities, { reload: true })
+      if (live) setCapabilities(whoami.effective_capabilities)
+    }, () => undefined)
     return () => { live = false }
   }, [api])
   return capabilities

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
+import { countContextTokens } from "../adapters/context-tokenizer.js"
 import { factDigestSql } from "../dreaming/marks.js"
 import { MEMORY_FILE_NOTICE } from "../dreaming/memory-index.js"
 import { processUntilIdle } from "../ingest.js"
@@ -103,6 +104,22 @@ describe("new MEMORY.md format", () => {
     const changed = await read(MEMORY_FILE)
     expect(changed.etag).not.toBe(first.etag)
     expect(changed.body).toContain("- 要做：核对恢复手册 [m4]")
+  })
+
+  test("the budget counts the text shown: far more than the 11 whose JSON would fit, and the overflow line counts every one left out", async () => {
+    const total = 32
+    for (let index = 0; index < total; index += 1) {
+      const text = `Decision ${String(index)}: the release notes name every change a reader has to act on, with the setting it touches and the date it starts, and nobody ships before two people have read them, one of whom did not write the change and says so in the review`
+      await ok(await send(world, "POST", "/v2/memories", { scope: "project", space_id: TREE_SPACE, kind: "decision", text }), 201)
+    }
+    await processUntilIdle(fixture.engine)
+    const { body } = await read(MEMORY_FILE)
+    const listed = body.split("\n").filter((line) => line.startsWith("- ")).length
+    expect(countContextTokens(body)).toBeLessThanOrEqual(2_000)
+    expect(countContextTokens(body)).toBeGreaterThan(1_800)
+    expect(listed).toBeGreaterThan(20)
+    expect(listed).toBeLessThan(total)
+    expect(body).toContain(`… ${String(total - listed)} more: GET /v2/memories?space_id=${TREE_SPACE}`)
   })
 
   test("includes conversation-confirmed facts; a marker cannot hide a confirmed fact and MEMORY.md bytes are unchanged", async () => {

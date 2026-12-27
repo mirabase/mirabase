@@ -90,8 +90,8 @@ test("the wait asks less after two minutes and stops after ten; hidden time does
   const states: WaitState[] = []
   const paces: number[] = []
   watchFirstRequest({
-    look: async () => { asked += 1; return undefined }, onState: (state) => { states.push(state) }, onPace: (ms) => { paces.push(ms) },
-    hidden: () => hidden, now: () => time, timers: { set: (run, ms) => { next = run; delay = ms; return 1 }, clear: () => undefined },
+    look: async () => { asked += 1; return undefined }, onState: (state) => { states.push(state) },
+    hidden: () => hidden, now: () => time, timers: { set: (run, ms) => { next = run; delay = ms; if (paces.at(-1) !== ms) paces.push(ms); return 1 }, clear: () => undefined },
   })
   const turn = async () => { const run = next; next = undefined; time += delay; run?.(); for (let i = 0; i < 5; i += 1) await Promise.resolve() }
   await turn()

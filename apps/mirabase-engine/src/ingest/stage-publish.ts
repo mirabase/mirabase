@@ -20,6 +20,7 @@ import { releaseSupersededBy } from "./stage-relate.js"
 import { clearSummaryIfContentChanged, scheduleSummarizeAfterPublish } from "./stage-summarize.js"
 import type { JobRow } from "./job-row.js"
 import { ACCOUNT_MEMORY_SOURCE_TYPE } from "../recall/recall-scope.js"
+import { errorColumnsSql } from "../processing-contracts/error-code.js"
 
 /**
  * Deletes the search data (chunks, chunk vectors, centroids) of versions that are neither current nor latest.
@@ -78,8 +79,8 @@ export async function runPublish(engine: Engine, job: JobRow, runId: ProcessingR
     // The entry is deleted and its derived data cleaned, or purged: do not publish, switch versions or schedule
     // follow-up jobs.
     if (await entryRetiredForProcessing(tx, job, runId)) return
-    // A stale queued publish cannot undo cancellation. A published ancestor can legitimately be published
-    // again when a newer write is cancelled (processing/fallback-latest.ts). Tiers that are not durably indexed
+    // A stale queued publish cannot undo cancellation. A published version can legitimately be published
+    // again. Tiers that are not durably indexed
     // (unconfirmed memories, footprints) go from parse straight to publish, so their version is still
     // processing here; a retry of their failed publish sets it to indexed (STAGE_ENTRY_STATUS in
     // jobs/main-chain.ts). Tier and memory_confirmed are immutable (trigger entries_tier_identity_immutable), and
@@ -93,7 +94,7 @@ export async function runPublish(engine: Engine, job: JobRow, runId: ProcessingR
       ? ["indexed", "published"]
       : ["processing", "indexed", "published"]
     const published = await tx.query(
-      `UPDATE versions SET status = 'published', published_at = now(), updated_at = now()
+      `UPDATE versions SET status = 'published', error = NULL${errorColumnsSql("NULL", "versions")}, published_at = now(), updated_at = now()
         WHERE id = $1 AND status = ANY($2::text[]) RETURNING id`,
       [job.version_id, publishable],
     )
@@ -131,9 +132,8 @@ export async function runPublish(engine: Engine, job: JobRow, runId: ProcessingR
     }
     if (switched.rows.length === 0) {
       // This version did not become current: a newer one was published first or is on its way. Schedule nothing, since
-      // a projection would replace the external index with stale text. Its chunks and vectors are kept: if the newer
-      // version is canceled, the latest version falls back to this one and republishes
-      // (`processing/fallback-latest.ts`).
+      // a projection would replace the external index with stale text. Its chunks and vectors go with the next publish
+      // (`pruneSupersededVersionSearchData`).
       //
       // One exception: the version that is current and was indexed again while a newer one is on its way. The index
       // commit replaced its cue rows with the writer's, so generated cues are scheduled again (`stage-cue.ts`).

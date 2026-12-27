@@ -3,7 +3,7 @@
 # no container, no network, and nothing outside a temporary directory is touched. Checks --help and -h (also piped into
 # `sh`), an unknown option, and that no file or directory is created; then, with a `docker` whose `up` fails, which
 # Compose project the installer has `doctor` check; then, with a `docker` that works, which engine image and port an
-# upgrade and a later start use.
+# upgrade and a later start use, which upgrades are refused, and how the root key reaches curl.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -43,6 +43,7 @@ expect() { # expect <label> <text that OUT contains>
 run "--help" 0 sh "$here/install.sh" --help
 expect "--help" "Usage: sh install.sh"
 expect "--help" "MIRABASE_DIR"
+expect "--help" "MIRABASE_ALLOW_DOWNGRADE=yes"
 expect "--help" "MIRABASE_SETUP_MODELS=no"
 expect "--help" "MIRABASE_INSTALL_SKILLS=yes"
 expect "--help" "curl -fsSL"
@@ -128,20 +129,34 @@ release() {
   mkdir -p "$1/scripts"
   # shellcheck disable=SC2016  # Compose's variable
   printf 'x-engine:\n  image: ${MIRABASE_IMAGE:-%s:%s@sha256:abc}\n' "$published" "$2" >"$1/compose.quickstart.yml"
-  # shellcheck disable=SC2016  # the stand-in's
-  echo 'echo "$* ${MIRABASE_IMAGE:-}" >backup.args' >"$1/scripts/self-host.sh"
+  # As the real one: COMPLETE comes after the copies, and the release is started again on exit, also when a copy failed.
+  # BACKUP=no-copy: a copy fails. BACKUP=no-restart: the copies are whole and the start after them fails.
+  # BACKUP=interrupted: Ctrl-C during that start.
+  cat >"$1/scripts/self-host.sh" <<'SCRIPT'
+set -eu
+echo "$* ${MIRABASE_IMAGE:-}" >backup.args
+restart() { case "${BACKUP:-}" in no-restart) return 1 ;; interrupted) return 130 ;; esac; }
+mkdir -p backup/mirabase-quickstart-20261224T120000Z
+trap restart EXIT
+[ "${BACKUP:-}" != no-copy ]
+touch backup/mirabase-quickstart-20261224T120000Z/COMPLETE
+SCRIPT
 }
 release "$tmp/new/mirabase-0.12.0" 0.12.0
 tar -czf "$tmp/new.tar.gz" -C "$tmp/new" mirabase-0.12.0
-# install <expected exit code> <lines of .env, or ""> [NAME=VALUE…]: runs the installer where 0.11.8 is installed.
+# install <expected exit code> <lines of .env, or ""> [NAME=VALUE…]: runs the installer where $INSTALLED is installed,
+# with an empty file at the path $THERE in it when that is set.
+INSTALLED=0.11.8
+THERE=
 install() {
   want=$1 lines=$2
   shift 2
   rm -rf "${tmp:?}/there" "$tmp/calls"
   mkdir -p "$tmp/there"
-  release "$tmp/there/mirabase" 0.11.8
-  echo 0.11.8 >"$tmp/there/mirabase/.mirabase-version"
+  release "$tmp/there/mirabase" "$INSTALLED"
+  echo "$INSTALLED" >"$tmp/there/mirabase/.mirabase-version"
   [ -z "$lines" ] || printf '%s\n' "$lines" >"$tmp/there/mirabase/.env"
+  if [ -n "$THERE" ]; then mkdir -p "$(dirname "$tmp/there/mirabase/$THERE")"; : >"$tmp/there/mirabase/$THERE"; fi
   RC=0
   env -u MIRABASE_PORT -u MIRABASE_VERSION -u MIRABASE_IMAGE -u COMPOSE_PROJECT_NAME HOME="$tmp/home" CALLS="$tmp/calls" \
     MIRABASE_DIR="$tmp/there/mirabase" MIRABASE_SOURCE="$tmp/new.tar.gz" MIRABASE_INSTALL_SKILLS=no PATH="$tmp/working:$PATH" "$@" \
@@ -156,7 +171,7 @@ started() { [ "$STARTED" = "$2" ] || fail "$1: started '$STARTED', expected '$2'
 refused() {
   started "$1" nothing
   [ "$(ls "$tmp/there")" = mirabase ] || fail "$1: left $(ls "$tmp/there")"
-  [ "$(cat "$tmp/there/mirabase/.mirabase-version")" = 0.11.8 ] || fail "$1: the files were replaced"
+  [ "$(cat "$tmp/there/mirabase/.mirabase-version")" = "$INSTALLED" ] || fail "$1: the files were replaced"
   [ ! -e "$tmp/there/mirabase/backup.args" ] || fail "$1: made a backup"
   expect "$1" "Nothing was changed"
 }
@@ -200,6 +215,82 @@ expect "start, other image" "  MIRABASE_IMAGE=$hub:0.11.8"
 install 0 "MIRABASE_IMAGE=$hub:0.11.8"
 case "$OUT" in *"  MIRABASE_IMAGE="*) fail "start, same version: $OUT" ;; esac
 
+# A release that does not start again after its backup is upgraded all the same: the backup is whole, and the new release
+# is what repairs it. Without a complete backup made by this run, nothing is upgraded.
+install 0 "" MIRABASE_VERSION=0.12.0 BACKUP=no-restart
+started "upgrade, no restart after the backup" "$published:0.12.0@sha256:abc 4010"
+expect "upgrade, no restart after the backup" "The backup is complete ($tmp/there/mirabase/backup/mirabase-quickstart-20261224T120000Z)"
+expect "upgrade, no restart after the backup" "0.11.8 did not start again"
+[ -f "$tmp/there/mirabase.previous-0.11.8/backup/mirabase-quickstart-20261224T120000Z/COMPLETE" ] || fail "upgrade, no restart after the backup: the backup is gone"
+# not_upgraded <label>: the backup ran, and the installed release is as it was.
+not_upgraded() {
+  started "$1" nothing
+  expect "$1" "the backup failed; nothing was upgraded"
+  [ "$(ls "$tmp/there")" = mirabase ] || fail "$1: left $(ls "$tmp/there")"
+  [ "$(cat "$tmp/there/mirabase/.mirabase-version")" = 0.11.8 ] || fail "$1: the files were replaced"
+}
+install 1 "" MIRABASE_VERSION=0.12.0 BACKUP=no-copy
+not_upgraded "upgrade, a copy failed"
+THERE=backup/mirabase-quickstart-20261201T120000Z/COMPLETE
+install 1 "" MIRABASE_VERSION=0.12.0 BACKUP=no-copy
+not_upgraded "upgrade, a copy failed, older backup there"
+THERE=
+install 1 "" MIRABASE_VERSION=0.12.0 BACKUP=interrupted
+not_upgraded "upgrade, interrupted"
+
+# The secrets of a one-machine stack in the same directory are not left behind: the upgrade is refused, with the way out.
+THERE=.self-host/secrets.env
+install 1 "LLM_MODEL=mine" MIRABASE_VERSION=0.12.0
+refused "upgrade, one-machine stack there"
+[ -f "$tmp/there/mirabase/.self-host/secrets.env" ] || fail "upgrade, one-machine stack there: .self-host/ is gone"
+expect "upgrade, one-machine stack there" "  git clone --branch v0.11.8 https://github.com/mirabase/mirabase.git $tmp/there/mirabase-self-host"
+expect "upgrade, one-machine stack there" "  mv $tmp/there/mirabase/.self-host $tmp/there/mirabase-self-host/"
+expect "upgrade, one-machine stack there" "  cp -p $tmp/there/mirabase/.env $tmp/there/mirabase-self-host/"
+expect "upgrade, one-machine stack there" "set another MIRABASE_PORT"
+case "$OUT" in *override*) fail "upgrade, one-machine stack there: names an override file that is not there: $OUT" ;; esac
+install 0 ""
+started "start, one-machine stack there" "$published:0.11.8@sha256:abc 4010"
+THERE=
+
+# An older release than the installed one is refused, with the way back, unless it is asked for once more. An installed
+# version that cannot be read holds nothing back.
+INSTALLED=0.13.0
+install 1 "" MIRABASE_VERSION=0.12.0
+refused "downgrade"
+expect "downgrade" "0.12.0 is older than the installed 0.13.0"
+expect "downgrade" "There is no backup made by 0.12.0 here"
+case "$OUT" in *restore*) fail "downgrade: names a directory that is not there: $OUT" ;; esac
+expect "downgrade" "MIRABASE_ALLOW_DOWNGRADE=yes"
+THERE=../mirabase.previous-0.12.0/backup/COMPLETE
+install 1 "" MIRABASE_VERSION=0.12.0
+expect "downgrade, earlier release there" "  cd $tmp/there/mirabase.previous-0.12.0 && ./scripts/self-host.sh restore --starter backup/<name>"
+THERE=
+install 0 "" MIRABASE_VERSION=0.12.0 MIRABASE_ALLOW_DOWNGRADE=yes
+started "downgrade, allowed" "$published:0.12.0@sha256:abc 4010"
+expect "downgrade, allowed" "Downgrading Mirabase in $tmp/there/mirabase from 0.13.0 to 0.12.0"
+INSTALLED=0.12.0
+install 1 "" MIRABASE_VERSION=0.12.0-rc.3
+refused "downgrade to a release candidate"
+INSTALLED=0.12.0-rc.3
+install 0 "" MIRABASE_VERSION=0.12.0
+expect "upgrade from a release candidate" "Upgrading Mirabase"
+for INSTALLED in "" main; do
+  install 0 "" MIRABASE_VERSION=0.12.0
+  started "upgrade from '$INSTALLED'" "$published:0.12.0@sha256:abc 4010"
+done
+INSTALLED=0.11.8
+# older alone: in each pair the first comes before the second, and not the other way round; a version is not older than
+# itself, and one that cannot be read is neither older nor newer.
+sed -n '/^older()/,/^}/p' "$here/install.sh" >"$tmp/older.sh"
+older() { sh -euc '. "$1"; if older "$2" "$3"; then echo yes; else echo no; fi' _ "$tmp/older.sh" "$1" "$2"; }
+for pair in "0.9.0 0.11.8" "0.11.8 0.12.0" "0.11.9 0.11.10" "0.99.9 1.0.0" "0.12.0-rc.2 0.12.0-rc.10" "0.12.0-rc.10 0.12.0" "0.11.8 0.12.0-rc.1"; do
+  first=${pair% *} second=${pair#* }
+  [ "$(older "$first" "$second")$(older "$second" "$first")$(older "$first" "$first")" = yesnono ] || fail "older: $pair"
+done
+for unknown in "" main v0.99.0 0.99; do
+  [ "$(older 0.12.0 "$unknown")$(older "$unknown" 0.12.0)" = nono ] || fail "older: '$unknown'"
+done
+
 # 7. The port given to the installer is the one later starts use, also when `.env` names another; the rest of the file
 # and its mode stay.
 install 0 "LLM_API_KEY=secret
@@ -230,6 +321,40 @@ keep_port "$tmp/linked"
 [ -L "$tmp/linked/.env" ] || fail "port, .env is a link: it was replaced by a file"
 [ "$(cat "$tmp/settings")" = MIRABASE_PORT=4020 ] || fail "port, .env is a link: the file it names is $(cat "$tmp/settings")"
 [ "$(ls -A "$tmp/linked")" = .env ] || fail "port, .env is a link: left $(ls -A "$tmp/linked")"
+
+# 8. The agent's key is issued with the root key, which other users of the machine could read on curl's command line: it
+# goes to curl on standard input. The stand-in curl refuses a request without it there, as the engine would.
+mkdir -p "$tmp/agent"
+cat >"$tmp/agent/docker" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+  *" exec -T engine node dist/starter/main.js env") printf 'export MIRABASE_API_URL=http://127.0.0.1:4010\nexport MIRABASE_API_KEY=root-key\n' ;;
+  *) exec "$(dirname "$0")/../working/docker" "$@" ;;
+esac
+MOCK
+cat >"$tmp/agent/curl" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in *:4010/v2/*) ;; *) exit 7 ;; esac
+echo "$*" >>"$CALLS.curl"
+[ "$(cat)" = 'header = "Authorization: Bearer root-key"' ] || exit 22
+case "$*" in
+  */v2/spaces/default*) echo '{"id":"col_1"}' ;;
+  */v2/principals*) echo '{"id":"agent_1"}' ;;
+  */v2/api-keys*) echo '{"token":"agent-key"}' ;;
+esac
+MOCK
+# shellcheck disable=SC2016  # the stand-in's: `jq -er .FIELD` on one flat object
+printf '#!/bin/sh\nsed -n "s/.*\\"${2#.}\\":\\"\\([^\\"]*\\)\\".*/\\1/p"\n' >"$tmp/agent/jq"
+printf '#!/bin/sh\n' >"$tmp/agent/claude"
+chmod +x "$tmp"/agent/*
+rm -rf "${tmp:?}/home" "$tmp/calls.curl"
+mkdir "$tmp/home"
+install 0 "" MIRABASE_INSTALL_SKILLS=yes PATH="$tmp/agent:$tmp/working:$PATH"
+[ "$(cat "$tmp/home/.config/mirabase/agent.env" 2>/dev/null)" = "export MIRABASE_API_URL='http://127.0.0.1:4010'
+export AGENT_KEY='agent-key'" ] || fail "agent key: agent.env is $(cat "$tmp/home/.config/mirabase/agent.env" 2>&1); $OUT"
+[ "$(grep -c . "$tmp/calls.curl")" = 4 ] || fail "agent key: the requests were $(cat "$tmp/calls.curl")"
+if grep -q root-key "$tmp/calls.curl"; then fail "agent key: the root key is on curl's command line: $(cat "$tmp/calls.curl")"; fi
+grep -q '^-fsS .*--config - -X PUT http://127.0.0.1:4010/v2/spaces/col_1/members/agent_1 ' "$tmp/calls.curl" || fail "agent key: no membership: $(cat "$tmp/calls.curl")"
 
 if [ "$failures" -ne 0 ]; then echo "$failures check(s) failed" >&2; exit 1; fi
 echo "install.test.sh: all checks passed"

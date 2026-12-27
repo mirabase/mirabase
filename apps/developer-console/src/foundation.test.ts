@@ -1,6 +1,7 @@
-// The shared helpers every page leans on: one purpose line and docs link per page, one way to
+// The shared helpers every page leans on: one docs page per page, one way to
 // write dates, one vocabulary for processing and binary storage units.
 import assert from "node:assert/strict"
+import { readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
 
 import { translator, type MessageKey } from "./i18n.ts"
@@ -15,15 +16,9 @@ const zh = translator("zh")
 /** The developer docs pages on mirabase.io a console page may link to. */
 const DOCS = new Set(["/concepts", "/concepts#knowledge", "/quickstart", "/files", "/memory", "/retrieval", "/agents", "/authentication", "/permissions", "/conventions", "/errors", "/processing"])
 
-test("every page has a one-line purpose in both languages and, where its docs are published, a docs page", () => {
+test("every page has, where its docs are published, a docs page (linked from Help), and keywords", () => {
   for (const route of ROUTES) {
     const entry = routeEntry(route.path)
-    for (const t of [en, zh]) {
-      const line = t(entry.purpose)
-      assert.notEqual(line, entry.purpose, `${route.path}: ${entry.purpose} has text`)
-      assert.ok(line.length > 8 && !line.includes("\n"), `${route.path}: one line`)
-      assert.match(line, /[.。]$/u, `${route.path}: a sentence`)
-    }
     if (entry.docs !== undefined) assert.ok(DOCS.has(entry.docs), `${route.path}: ${entry.docs}`)
     assert.ok(entry.keywords.length > 0, `${route.path}: keywords`)
   }
@@ -79,9 +74,9 @@ test("processing: one state per file, a summary line in a fixed order, failure s
   assert.equal(fileStateOf({ entry: "readable" }), "parsing")
   const counts = { queued: 0, processing: 2, searchable: 2, ready: 99, failed: 1 }
   const line = processingSummaryText(counts, "en")
-  assert.equal(line.text, "104 files: 99 ready · 2 searchable · 2 parsing · 1 failed")
+  assert.equal(line.text, "104 files: 99 ready, 2 searchable, 2 parsing, 1 failed")
   assert.deepEqual(line.segments.map((segment) => segment.state), ["ready", "searchable", "parsing", "failed"])
-  assert.equal(processingSummaryText(counts, "zh").text, "共 104 个文件：已就绪 99 · 可搜索 2 · 解析中 2 · 失败 1")
+  assert.equal(processingSummaryText(counts, "zh").text, "共 104 个文件：已就绪 99，可搜索 2，解析中 2，失败 1")
   assert.equal(processingSummaryText({ ...counts, processing: 0, searchable: 0, failed: 0, ready: 104 }, "en").text, "104 files ready")
   assert.equal(processingSummaryText({ ...counts, processing: 0, searchable: 0, failed: 0, ready: 104 }, "zh").text, "104 个文件已就绪")
   assert.match(processingSummaryText(counts, "en", { noun: "sources" }).text, /^104 sources: /u)
@@ -92,9 +87,35 @@ test("processing: one state per file, a summary line in a fixed order, failure s
 })
 
 test("reprocessing is offered where a second try can help", () => {
-  for (const code of ["extraction_timeout", "url_fetch_failed", "not_configured", "embedding_unavailable", "indexing_interrupted", "internal_error", "something_new"]) assert.equal(canReprocess(code), true, code)
-  for (const code of ["document_too_large", "upload_type_mismatch", "unsupported_input", "no_chunks", "url_no_readable_content"]) assert.equal(canReprocessCode(code), false, code)
+  for (const code of ["extraction_timeout", "url_fetch_failed", "not_configured", "embedding_unavailable", "indexing_interrupted", "processing_interrupted", "extraction_busy", "legacy_office_convert_unavailable", "internal_error", "something_new"]) assert.equal(canReprocess(code), true, code)
+  for (const code of ["document_too_large", "upload_type_mismatch", "upload_integrity_mismatch", "unsupported_input", "no_chunks", "url_no_readable_content", "drm_protected", "unsupported_compression", "legacy_office_input_too_large"]) assert.equal(canReprocessCode(code), false, code)
   assert.equal(canReprocess(undefined, "failed"), true, "the entry-based form is unchanged")
+})
+
+test("every failure code the engine names has a sentence of its own, in every language", () => {
+  const engine = new URL("../../mirabase-engine/src/", import.meta.url)
+  const read = (path: string): string => readFileSync(new URL(path, engine), "utf8")
+  const matches = (source: string, pattern: RegExp): string[] => [...source.matchAll(pattern)].map((match) => match[1] ?? "")
+  const failures = read("cloud-api/resources/developer-failure.ts")
+  const start = failures.indexOf("const STANDARD_MESSAGES")
+  const named = matches(failures.slice(start, failures.indexOf("\n}\n", start)), /^ {2}([a-z_]+): "/gmu)
+  assert.ok(named.length > 15 && named.includes("processing_interrupted"), `read ${String(named.length)} codes`)
+  // The stored `code:` prefix is passed on even without a message in that table, so read the codes where they are thrown.
+  const union = (path: string, type: string): string[] => matches(new RegExp(`type ${type} =([^\\n]*(?:\\n  \\|[^\\n]*)*)`, "u").exec(read(path))?.[1] ?? "", /"([a-z_]+)"/gu)
+  const ebook = union("adapters/ebook-common.ts", "EbookFailureCode")
+  const office = union("adapters/legacy-office-convert.ts", "LegacyOfficeConversionFailure")
+  assert.ok(ebook.includes("drm_protected") && ebook.includes("parse_failed"), ebook.join())
+  assert.ok(office.includes("legacy_office_convert_failed") && office.includes("legacy_office_output_too_large"), office.join())
+  const thrown = ["adapters/", "ingest/"].flatMap((folder) => readdirSync(new URL(folder, engine), { recursive: true, encoding: "utf8" })
+    .filter((path) => path.endsWith(".ts") && !path.endsWith(".test.ts"))
+    .flatMap((path) => matches(read(`${folder}${path}`), /(?:super|Error)\(\s*["`]([a-z]+(?:_[a-z]+)+): /gu)))
+  assert.ok(thrown.includes("extraction_busy") && thrown.includes("video_metadata_invalid"), thrown.join())
+  const codes = [...new Set([...named, ...ebook, ...office, ...thrown, "not_configured", "url_fetch_failed", "url_no_readable_content"])]
+  for (const language of ["en", "zh", "es"] as const) {
+    const generic = failureReasonText(undefined, language)
+    assert.deepEqual(codes.filter((code) => failureReasonText(code, language) === generic), [], `add failure.<code> to i18n.ts and the language files (${language})`)
+    if (language !== "en") assert.deepEqual(codes.filter((code) => failureReasonText(code, language) === failureReasonText(code, "en")), [], language)
+  }
 })
 
 test("a failed file says what still works: found by its words, unknown, or not at all", () => {

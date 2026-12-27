@@ -20,6 +20,11 @@ export type PurgeIdentity = {
   readonly entryId: string
 }
 
+/** Start of the ids of the `branch_released_blobs` records this purge writes, by which a retry finds them again. */
+export function purgeReleaseIdPrefix(purge: Pick<PurgeIdentity, "id">): string {
+  return `${purge.id}:`
+}
+
 async function contentHashFor(engine: Engine, candidate: CandidateRow): Promise<string> {
   if (candidate.content_hash !== null) return candidate.content_hash
   if (!engine.l0.has(candidate.l0_path)) {
@@ -50,7 +55,7 @@ export async function preparePurge(engine: Engine, tenant: string, entryId: stri
   if (existing.rows[0] !== undefined) return identity
 
   // `l0_path IS NOT NULL` excludes external originals: the candidate table is keyed by local L0 path and reclaimed with
-  // `engine.l0.delete`. External objects are reclaimed in `release-objects.ts`, before the closure is deleted.
+  // `engine.l0.delete`. External objects are reclaimed in `release-objects.ts`.
   const captures = await engine.db.query<CandidateRow>(
     `SELECT DISTINCT c.l0_path, a.content_hash, 'capture'::text AS kind
        FROM captures c

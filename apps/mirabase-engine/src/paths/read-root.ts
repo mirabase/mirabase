@@ -20,6 +20,7 @@ export type ReadRootCaller = {
   readonly tenant_id: string
   readonly principal_id: string
   readonly path_scoped?: true
+  readonly published_files_only?: true
 }
 
 export type MemberRoots = {
@@ -239,7 +240,8 @@ export async function readRootPushdown(
  * Reads two things at once: the pushdown for the descriptor (`pushdown`, rules above) and whether the caller has a read
  * root in these Spaces (`scoped`). An agent with private memory cannot use the pushdown, but `scoped` is still true:
  * the SQL candidate branches then add the read root predicate with that exception (`recall/candidate-authority.ts`)
- * instead of skipping it.
+ * instead of skipping it. For a public knowledge repository `scoped` is always true: the same predicate leaves out what
+ * is not a published file.
  */
 export async function readRootCandidateScope(
   db: Queryable,
@@ -249,7 +251,7 @@ export async function readRootCandidateScope(
 ): Promise<{ readonly pushdown: ReadRootPushdown | undefined; readonly scoped: boolean }> {
   if (spaceIds.length === 0) return { pushdown: undefined, scoped: false }
   const roots = await readCallerReadRoots(db, auth, spaceIds)
-  if (roots.size === 0) return { pushdown: undefined, scoped: false }
+  if (roots.size === 0) return { pushdown: undefined, scoped: auth.published_files_only === true }
   if (hasPrivateMemory) return { pushdown: undefined, scoped: true }
   const rootIds = [...new Set(roots.values())]
   const openSpaces = spaceIds.filter((id) => !roots.has(id))

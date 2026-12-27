@@ -139,7 +139,7 @@ function Step({ n, title, done, open = !done, waiting, side, children }: {
       <span className="x-home-step-n" aria-hidden="true">{done ? <i className="x-icon" data-icon="check" data-size="10" /> : n}</span>
       <div className="x-home-step-body">
         <div className="x-home-step-head">
-          <h3 id={id}>{title}{done && <span className="visually-hidden"> · {s("home.setup.stepDone")}</span>}</h3>
+          <h3 id={id}>{title}{done && <span className="visually-hidden">, {s("home.setup.stepDone")}</span>}</h3>
           {side}
         </div>
         {open && children}
@@ -249,7 +249,7 @@ export function Setup({ api, session, spaceId, start, onProgress, onDone, done: 
   const next = order.find((step) => !done[step])
   const place = (step: keyof typeof done) => ({ n: order.indexOf(step) + 1, done: done[step], waiting: !done[step] && step !== next })
   const connectLinkOf = (className: string) => (
-    <a ref={connectLink} className={className} data-primary={className === "x-button" ? "true" : undefined} href={connectHref} onClick={onLinkClick}>{s("home.setup.connectLink")}</a>
+    <a ref={connectLink} className={className} data-primary={className === "x-button" ? "true" : undefined} href={connectHref} onClick={onLinkClick}>{s("home.setup.connectGo")}</a>
   )
 
   const content = (
@@ -275,7 +275,6 @@ export function Setup({ api, session, spaceId, start, onProgress, onDone, done: 
           <button type="button" className="x-button" data-size="small" onClick={() => { setTick((n) => n + 1) }}>{t("common.retry")}</button>
         </p>
       )}
-      {!ticks[0] && agentsOnly && <p className="x-home-step-text">{s("home.setup.agentBody")}</p>}
       {!ticks[0] && !agentsOnly && way === "upload" && (
         <div className="x-home-drop" data-over={drop.over !== undefined ? "true" : undefined} {...drop.handlers}>
           <p className="x-home-drop-title">{t("x.dropFiles")}</p>
@@ -312,7 +311,6 @@ export function Setup({ api, session, spaceId, start, onProgress, onDone, done: 
       )}
       {!ticks[0] && !agentsOnly && way === "agent" && (
         <p className="x-home-step-text">
-          <span>{s("home.setup.agentBody")}</span>
           <a className="x-link" href={connectHref} onClick={onLinkClick}>{s("home.setup.connectLink")}</a>
         </p>
       )}
@@ -347,7 +345,6 @@ export function Setup({ api, session, spaceId, start, onProgress, onDone, done: 
   )
   const agent = (
     <Step key="connect" {...place("connect")} title={s("home.setup.connect")} side={ticks[2] || agentsOnly ? undefined : connectLinkOf("x-link")}>
-      <p className="x-home-step-text">{s("home.setup.connectBody")}</p>
       {agentsOnly && <p className="x-home-step-go">{connectLinkOf("x-button")}</p>}
     </Step>
   )
@@ -356,7 +353,6 @@ export function Setup({ api, session, spaceId, start, onProgress, onDone, done: 
   return (
     <section className="x-home-block x-home-setup" aria-labelledby="x-home-setup" aria-busy={!known} data-testid="setup">
       <div className="x-home-head"><h2 id="x-home-setup" className="x-lab">{s("home.setup")}</h2></div>
-      {count < 3 && <p className="x-home-lead">{s(agentsOnly ? "home.setup.leadAgents" : "home.setup.lead")}</p>}
       <ol className="x-home-steps">{order.map((step) => steps[step])}</ol>
     </section>
   )

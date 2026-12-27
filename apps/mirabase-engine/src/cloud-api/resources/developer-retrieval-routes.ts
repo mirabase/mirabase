@@ -7,6 +7,7 @@ import { EngineError } from "../../engine-error.js"
 import { agentMemoryRef } from "../../entries/agent-memory-policy.js"
 import { newId } from "../../ids.js"
 import { parsePath, type ParsedPath } from "../../paths/normalize.js"
+import { isPublishedPath } from "../../paths/published-files.js"
 import { intersectPathTargetsWithReadRoots, readCallerReadRoots, readRootCandidateScope } from "../../paths/read-root.js"
 import { passageTimeFields, readDocumentHeads, readPassageTimes, type PassageTimes } from "../../entries/entry-times.js"
 import { statedDateFields, statedDateOf } from "../../recall/passage-dates.js"
@@ -37,6 +38,7 @@ import { requireCapability, type AuthContext, type AuthServices } from "../../ac
 import { parseCloudResourceId } from "../../requests/cloud-resource-input.js"
 import { retrievalNarrowing } from "../../entries/entry-metadata.js"
 import { keyMetadataScope } from "../key-metadata-scope.js"
+import { readSpaceNames } from "../space-names.js"
 import { assertDelegatedSpaces } from "../delegation-bounds.js"
 import { authenticateCloudRequest, parseCloudInput, readCloudJson, type CloudHonoEnv } from "../http.js"
 import { readConfirmedFactMemories } from "../memory-view.js"
@@ -92,7 +94,8 @@ import { discardCloudRetrievalTrace, persistCloudRetrievalTrace, contextTraceCit
  * is the empty set, not unrestricted.
  *
  * For a member with a read root, nodes are intersected with it first (`intersectPathTargetsWithReadRoots`) and
- * candidates come only from inside. A path outside the read root gets the same response as an unreachable one.
+ * candidates come only from inside. A path outside the read root gets the same response as an unreachable one, and so
+ * does an unpublished path in a public knowledge repository.
  */
 async function subtreeScope(
   engine: Engine,
@@ -101,6 +104,7 @@ async function subtreeScope(
   path: ParsedPath | undefined,
 ): Promise<Pick<CandidateFilter, "pathAncestors" | "entryIds">> {
   if (path === undefined || path.keys.length === 0) return {}
+  if (auth.published_files_only === true && !isPublishedPath(path)) return { pathAncestors: [] }
   const resolved = await resolvePathInSpaces(engine.db, auth.tenant_id, spaces, path)
   const roots = await readCallerReadRoots(engine.db, auth, spaces)
   const targets = roots.size === 0 ? resolved : await intersectPathTargetsWithReadRoots(engine.db, auth.tenant_id, resolved, roots)
@@ -148,12 +152,18 @@ function statedOf(text: string, head: string | undefined, times: PassageTimes | 
   return statedDateFields(statedDateOf(text, { ...(head === undefined ? {} : { head }), ...(times === undefined ? {} : { notAfter: times.modified_at }) }))
 }
 
-function evidenceHit(evidence: RecallEvidence, path: string | undefined, url?: string, times?: PassageTimes, head?: string): DeveloperSearchHit {
+/** The Space of a hit, with its name when the request reads more than one (`readSpaceNames`). */
+function spaceFields(spaceId: string, names: ReadonlyMap<string, string>): Pick<DeveloperSearchHit, "space_id" | "space_name"> {
+  const name = names.get(spaceId)
+  return { space_id: spaceId, ...(name === undefined ? {} : { space_name: name }) }
+}
+
+function evidenceHit(evidence: RecallEvidence, spaceNames: ReadonlyMap<string, string>, path: string | undefined, url?: string, times?: PassageTimes, head?: string): DeveloperSearchHit {
   return {
     entry_id: evidence.entry_id,
     version_id: evidence.version_id,
     // Account memories live in a private evidence Space whose id is of no use to the caller.
-    ...(evidence.space_id === null || evidence.source_type === "account_memory" ? {} : { space_id: evidence.space_id }),
+    ...(evidence.space_id === null || evidence.source_type === "account_memory" ? {} : spaceFields(evidence.space_id, spaceNames)),
     title: evidence.title,
     text: evidence.snippet,
     score: evidence.score,
@@ -177,9 +187,9 @@ function freshExplain(hit: FreshTextHit, rank: number): HitExplain {
   return { found_by: [{ branch: "fresh_buffer", rank }], lexical: hit.ftsStrong ? "strong" : hit.ftsMatch ? "covered" : "partial" }
 }
 
-function freshHit(hit: FreshTextHit, path: string | undefined, url?: string, times?: PassageTimes): DeveloperSearchHit {
+function freshHit(hit: FreshTextHit, spaceNames: ReadonlyMap<string, string>, path: string | undefined, url?: string, times?: PassageTimes): DeveloperSearchHit {
   return {
-    entry_id: hit.entryId, version_id: hit.versionId, space_id: hit.spaceId, title: hit.title, text: hit.text,
+    entry_id: hit.entryId, version_id: hit.versionId, ...spaceFields(hit.spaceId, spaceNames), title: hit.title, text: hit.text,
     score: hit.score, citation_id: "c0", source_type: hit.sourceType, ...(path === undefined ? {} : { path }),
     ...(url === undefined ? {} : { url }),
     ...passageTimeFields(times),
@@ -399,12 +409,12 @@ async function searchBeforeDeadline(options: SearchOptions) {
     ...(explain === undefined ? {} : { explain }),
   })
   const hitEntryIds = [...new Set([...outcome.results.map((hit) => hit.entry_id), ...fresh.map((hit) => hit.entryId)])]
-  // The four closing reads share one transaction and one connection, saving round trips and connections. They load when
+  // The closing reads share one transaction and one connection, saving round trips and connections. They load when
   // each hit is from: the source's own time, the write time of the version, and the date stated in the document head
   // (used when `stated_date` is not in the hit text). Do not merge the trace write and the three rechecks into it:
   // their order is part of the security design.
-  const noHits = { paths: new Map<string, EntryPath>(), times: new Map<string, PassageTimes>(), heads: new Map<string, string>(), urls: new Map<string, string>() }
-  const { paths, times, heads, urls } = hitEntryIds.length === 0 ? noHits : await beforeDeadline(() => engine.db.transaction(async (tx) => {
+  const noHits = { paths: new Map<string, EntryPath>(), times: new Map<string, PassageTimes>(), heads: new Map<string, string>(), urls: new Map<string, string>(), spaceNames: new Map<string, string>() }
+  const { paths, times, heads, urls, spaceNames } = hitEntryIds.length === 0 ? noHits : await beforeDeadline(() => engine.db.transaction(async (tx) => {
     const entryPaths = await readEntryPaths(tx, auth.tenant_id, hitEntryIds)
     return {
       paths: entryPaths,
@@ -412,6 +422,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
       heads: await readDocumentHeads(tx, auth.tenant_id, outcome.results.map((hit) => hit.version_id)),
       // Entries written from a URL have no path; the URL is returned so the caller can link to the source.
       urls: await readEntryUrls(tx, auth.tenant_id, hitEntryIds.filter((id) => !entryPaths.has(id))),
+      spaceNames: await readSpaceNames(tx, auth.tenant_id, spaces),
     }
   }))
   await beforeDeadline(() => persistCloudRetrievalTrace(engine, auth, outcome, "retrieve"))
@@ -453,7 +464,7 @@ async function searchBeforeDeadline(options: SearchOptions) {
         return {
           chunkId: hit.chunk_id, entryId: hit.entry_id, text: maskedSnippet(hit, directives, passageTimes), memoryKind: kinds.get(hit.entry_id),
           factId: outcome.factIds.get(hit.chunk_id), path: paths.get(hit.entry_id)?.path, url: urls.get(hit.entry_id),
-          occurredAt: passageTimes?.occurred_at, modifiedAt: passageTimes?.modified_at,
+          occurredAt: passageTimes?.occurred_at, modifiedAt: passageTimes?.modified_at, author: passageTimes?.author,
         }
       }),
     }))
@@ -482,12 +493,12 @@ async function searchBeforeDeadline(options: SearchOptions) {
     outcome.results.map((hit) => {
       const memory = memories?.get(hit.chunk_id)
       return {
-        ...evidenceHit(hit, paths.get(hit.entry_id)?.path, urls.get(hit.entry_id), times.get(hit.version_id), heads.get(hit.version_id)), ...(memory === undefined ? {} : { memory }),
+        ...evidenceHit(hit, spaceNames, paths.get(hit.entry_id)?.path, urls.get(hit.entry_id), times.get(hit.version_id), heads.get(hit.version_id)), ...(memory === undefined ? {} : { memory }),
         ...(explain === undefined ? {} : { explain: explain.hit(hit.chunk_id) ?? { found_by: [] } }),
       }
     }),
     fresh.flatMap((hit, index) => liveEntries.has(hit.entryId) ? [{
-      ...freshHit(hit, paths.get(hit.entryId)?.path, urls.get(hit.entryId), times.get(hit.versionId)), strong: hit.ftsStrong,
+      ...freshHit(hit, spaceNames, paths.get(hit.entryId)?.path, urls.get(hit.entryId), times.get(hit.versionId)), strong: hit.ftsStrong,
       ...(explain === undefined ? {} : { explain: freshExplain(hit, index + 1) }),
     }] : []),
     limit,
@@ -563,8 +574,10 @@ async function runContext(
   const explain = input.explain === true ? createExplainRecorder() : undefined
   const moment = retrievalMoment(engine.env, "retrieval.context", input)
   const asOf = moment?.asOf
+  const spaceNames = await readSpaceNames(engine.db, auth.tenant_id, spaces)
   const routed = await routeContext(engine, auth, {
     task: input.task,
+    ...(spaceNames.size === 0 ? {} : { spaceNames }),
     // The rerank calls share a deadline (`MIRABASE_CONTEXT_RERANK_BUDGET_MS`); past it the pack keeps the fused order.
     rerankBudget: true,
     // A duplicate is another entry with the same bytes now; at a moment it is not reported.
@@ -622,6 +635,7 @@ async function runContext(
   return {
     response: { pack_id: routed.packId, ...explained, ...report, ...(pending === undefined ? {} : { pending_processing: pending }) },
     servedFactIds: routed.servedFactIds(context.items),
+    spaceNames,
   }
 }
 
@@ -760,7 +774,7 @@ export function registerDeveloperRetrievalRoutes(
       // Time anchors and secret masking of the passages change only the rendered text (`memory/capability-switches.ts`);
       // `items[].text` in the JSON stays the stored text of the file.
       const shown = renderedEvidence(pack, engine.env)
-      const text = render === "json" ? undefined : render === "compact" ? renderCompactContext(shown) : renderContextText(shown)
+      const text = render === "json" ? undefined : render === "compact" ? renderCompactContext(shown, result.spaceNames) : renderContextText(shown, result.spaceNames)
       const body = text === undefined ? pack : { ...pack, rendered: { text, tokens: countContextTokens(text) } }
       await recordServed(engine, auth, features, result.servedFactIds)
       const operation = `context.${knobs.tier ?? "standard"}` as const

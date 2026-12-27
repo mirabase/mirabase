@@ -29,10 +29,10 @@ test("a key for Claude's web connector goes to the lean address; everything else
 
 test("a suggested name is the agent mark, the client and the day, numbered when the name is in use", () => {
   const now = new Date("2026-12-18T09:00:00Z")
-  assert.equal(suggestKeyName("cursor", now), "Agent · cursor · 2026-12-18")
+  assert.equal(suggestKeyName("cursor", now), "Agent: cursor 2026-12-18")
   assert.ok(isAgentKeyName(suggestKeyName("cursor", now)), "the Agents page recognises the key by its name")
-  assert.equal(suggestKeyName("cursor", now, ["Agent · cursor · 2026-12-18"]), "Agent · cursor · 2026-12-18 (2)")
-  assert.equal(suggestKeyName("cursor", now, ["Agent · cursor · 2026-12-18", "Agent · cursor · 2026-12-18 (2)"]), "Agent · cursor · 2026-12-18 (3)")
+  assert.equal(suggestKeyName("cursor", now, ["Agent: cursor 2026-12-18"]), "Agent: cursor 2026-12-18 (2)")
+  assert.equal(suggestKeyName("cursor", now, ["Agent: cursor 2026-12-18", "Agent: cursor 2026-12-18 (2)"]), "Agent: cursor 2026-12-18 (3)")
 })
 
 test("the Space search matches name or id, case ignored", () => {
@@ -70,19 +70,19 @@ test("without the route (404): a key of the person, limited to the listed Spaces
   const now = new Date("2026-12-18T00:00:00Z")
   const issued = await issueAgentKey(api, { principalId: "prn_me", request: REQUEST, expiresInDays: 90, now })
   // A person's key is an agent's only by its name, so the name carries the agent mark.
-  assert.deepEqual(issued, { name: "Agent · cursor-2026-12-18", token: "mb_live_p", keyId: "key_p", personal: true })
+  assert.deepEqual(issued, { name: "Agent: cursor-2026-12-18", token: "mb_live_p", keyId: "key_p", personal: true })
   assert.deepEqual(keys[0], {
-    actor_id: "prn_me", name: "Agent · cursor-2026-12-18", grant_capabilities: ["knowledge:read", "knowledge:write", "memory:candidate"], allowed_space_ids: ["col_a"],
+    actor_id: "prn_me", name: "Agent: cursor-2026-12-18", grant_capabilities: ["knowledge:read", "knowledge:write", "memory:candidate"], allowed_space_ids: ["col_a"],
     expires_at: "2027-03-18T00:00:00.000Z",
   })
   // "All Spaces" sends every Space that exists now, and the key is limited to them like the agent-keys route's.
   await issueAgentKey(api, { principalId: "prn_me", request: { ...REQUEST, space_ids: ["col_a", "col_b"] } })
   assert.deepEqual(keys[1]?.allowed_space_ids, ["col_a", "col_b"])
   assert.equal(keys[1]?.expires_at, undefined)
-  assert.equal(keys[1]?.name, "Agent · cursor-2026-12-18")
+  assert.equal(keys[1]?.name, "Agent: cursor-2026-12-18")
   // A name that carries the mark already is kept as it is.
-  await issueAgentKey(api, { principalId: "prn_me", request: { ...REQUEST, name: "Agent · cursor · 2026-12-18" } })
-  assert.equal(keys[2]?.name, "Agent · cursor · 2026-12-18")
+  await issueAgentKey(api, { principalId: "prn_me", request: { ...REQUEST, name: "Agent: cursor 2026-12-18" } })
+  assert.equal(keys[2]?.name, "Agent: cursor 2026-12-18")
   await assert.rejects(issueAgentKey(api, { principalId: "prn_me", request: { ...REQUEST, role: "editor_review" } }), AgentKeysUnavailable)
   assert.equal(keys.length, 3, "nothing is made for a choice a person's key cannot keep")
 })

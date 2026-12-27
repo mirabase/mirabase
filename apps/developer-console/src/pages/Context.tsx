@@ -42,6 +42,7 @@ import { changeRun, keepRun, newRunId, runOfTrace, tabRuns, useTabRuns, type Ans
 import { StoredRun } from "./context/StoredRun.tsx"
 import { CONTEXT_STRINGS } from "./context/strings.ts"
 import "./context/context.css"
+import { Also } from "../x/Also.tsx"
 
 const TYPING_MS = 300
 const RECENT_SHOWN = 5
@@ -300,6 +301,8 @@ function Workspace({ space, ...props }: PageProps & { readonly space: Space }) {
   ]
   const bar = (
     <PageBar title={s("title")}>
+      {/* A phone has room for one button here: the same three in one menu. */}
+      {phone && <Menu label={s("more")} items={more} />}
       <span className="x-ctx-bare"><Menu label={s("recent")} items={recentItems}>{s("recent")}<i className="x-icon" data-icon="down" data-size="10" aria-hidden="true" /></Menu></span>
       <Menu label={s("copyCode")} items={codes}>{s("copyCode")}<i className="x-icon" data-icon="down" data-size="10" aria-hidden="true" /></Menu>
       <button type="button" className="x-button" onClick={link}>{t("verb.copyLink")}</button>
@@ -345,7 +348,7 @@ function Workspace({ space, ...props }: PageProps & { readonly space: Space }) {
               <ul>{recents.slice(0, RECENT_SHOWN).map((item) => <li key={item.id}><button type="button" onClick={item.onSelect}><span>{item.label}</span><span className="x-muted">{item.hint}</span></button></li>)}</ul>
             </section>
           )}
-          <p className="x-muted">{stopped ? s("stopped") : s("empty")}</p>
+          {stopped && <p className="x-muted">{s("stopped")}</p>}
         </div>
       )
     }
@@ -354,7 +357,7 @@ function Workspace({ space, ...props }: PageProps & { readonly space: Space }) {
       <>
         <div className="x-ctx-result">
           {facts.length > 0
-            ? <p><b>{facts[0]}</b>{facts.slice(1).map((fact) => ` · ${fact}`)}{run?.keyPrefix !== undefined && ` · ${s("asKey", { prefix: run.keyPrefix })}`}</p>
+            ? <p><b>{facts[0]}</b>{[...facts.slice(1), ...(run?.keyPrefix === undefined ? [] : [s("asKey", { prefix: run.keyPrefix })])].map((fact) => <Also key={fact}>{fact}</Also>)}</p>
             : <p role="status">{s("running")}… {since !== undefined && <Elapsed since={since} />}</p>}
           <span className="x-spacer" />
           {requestId !== undefined && <RequestId id={requestId} />}
@@ -372,7 +375,7 @@ function Workspace({ space, ...props }: PageProps & { readonly space: Space }) {
             {main !== undefined && (
               <PromptPane
                 pack={main.pack} rows={rows} spaceId={run.spaceId} marked={marked} onMark={(id) => { setMarked(id); setPane("prompt") }} tab={pane} onTab={setPane} answer={answerState}
-                onAnswer={mayAnswer && sameKey ? () => { void answer() } : undefined} onStopAnswer={() => { stopAnswer.current?.(); setAnswering(undefined) }} budget={main.budget}
+                onAnswer={mayAnswer && sameKey ? () => { void answer() } : undefined} onStopAnswer={() => { stopAnswer.current?.(); setAnswering(undefined) }}
                 onOpen={setOpened} detail={detail === undefined ? undefined : <ItemDetail key={detail.id} row={detail} spaceId={run.spaceId} onClose={closeDetail} />}
               />
             )}
@@ -388,7 +391,6 @@ function Workspace({ space, ...props }: PageProps & { readonly space: Space }) {
         <Question
           {...props} space={space} form={form} onForm={change} running={running} onRun={start} onStop={cancel} denied={denied} problem={problem} keyed={keyPrefix !== undefined}
           focus={stored} placeholder={stored ? s("stored.question") : undefined} onKey={() => { setKeyPrefix(currentPrefix()) }}
-          more={phone ? <Menu label={s("more")} items={more} align="start" /> : undefined}
         />
         {result()}
       </div></div>

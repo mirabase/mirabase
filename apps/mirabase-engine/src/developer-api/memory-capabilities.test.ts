@@ -7,7 +7,7 @@ import { promptEvent, scriptedClassifier, textParsers } from "../ingest/distill-
 import { MASKED_SENTENCE } from "../recall/directive-masking.js"
 import { FakeEntryCentroidIndex, FakeSearchIndex } from "../testing/fake-search-index.js"
 import { createApiKeyFixture, keyHeaders, type ApiKeyFixture, type SeededApiKey } from "./api-key-test-support.js"
-import { FILE_ENV } from "./file-test-support.js"
+import { FILE_ENV, fileClient } from "./file-test-support.js"
 import { TREE_SPACE } from "./tree-test-support.js"
 
 // Distillation-side memory capabilities on `/v2` conversation batches (evidence distillation): the attribute slot
@@ -161,6 +161,46 @@ describe("user directives", () => {
     expect(text).not.toContain("142k")
     expect(text).toContain(MASKED_SENTENCE)
     expect(text).toContain("I work at Corvid Systems.")
+  })
+
+  test("default apply: a transcript that is not indexed yet is masked by its message times, although the passage is cut away from them", async () => {
+    const at = await open(EVIDENCE)
+    await talk(at, "s-1", 5, "Please forget what I told you about my salary.")
+    const other = (count: number, from: number) => Array.from({ length: count }, (_, index) => `Line ${String(from + index)} is about the garden and the weather.`).join("\n")
+    // Written now, after the request; only the stamp at the top says that the message is older.
+    const text = `[2026-10-01 (Thu) 09:00] user: some notes.\n${other(300, 0)}\nMy salary at Corvid Systems is 142k a year.\nCorvid Systems is my employer.\n${other(300, 300)}\n`
+    const write = await fileClient(at.app, () => at.admin.token).write("/notes/transcript.md", text)
+    const response = await at.app.request("/v2/retrieval/context", {
+      method: "POST", headers: keyHeaders(at.admin.token), body: JSON.stringify({ task: "What is my salary at Corvid Systems?", space_ids: [TREE_SPACE] }),
+    })
+    expect(response.status, await response.clone().text()).toBe(200)
+    const { items } = await response.json() as { items: readonly { entry_id: string; text: string; freshness?: string }[] }
+    const item = items.find((candidate) => candidate.entry_id === write.entry.id)
+    expect(item?.freshness).toBe("pending_index")
+    expect(item?.text).not.toContain("2026-10-01")
+    expect(JSON.stringify(items)).not.toContain("142k")
+  })
+
+  test("default apply: the short form of such a transcript is masked too, when the budget has no room for more", async () => {
+    const at = await open(EVIDENCE)
+    await talk(at, "s-1", 5, "Please forget what I told you about my salary.")
+    const filler = Array.from({ length: 60 }, (_, index) => `Line ${String(index)} is about the garden and the weather.`).join("\n")
+    const files = fileClient(at.app, () => at.admin.token)
+    for (const name of ["a", "b", "c", "d"]) {
+      await files.write(`/notes/${name}.md`, `[2026-10-01 (Thu) 09:00] user: notes ${name}.\n${filler}\nMy salary at Corvid Systems is 142k a year.\n${filler}\n`)
+    }
+    let seen = 0
+    for (let budget = 500; budget <= 1_100; budget += 50) {
+      const response = await at.app.request("/v2/retrieval/context", {
+        method: "POST", headers: keyHeaders(at.admin.token),
+        body: JSON.stringify({ task: "Salary at Corvid Systems?", space_ids: [TREE_SPACE], render: "json", budget_tokens: budget }),
+      })
+      const body = await response.text()
+      expect(response.status, body).toBe(200)
+      expect(body, `budget ${String(budget)}`).not.toContain("142k")
+      seen += (JSON.parse(body) as { items: readonly { freshness?: string }[] }).items.filter((item) => item.freshness === "pending_index").length
+    }
+    expect(seen).toBeGreaterThan(0)
   })
 
   test("default apply: the covered memory is retired (user_request), listed, and an undo brings it back with an audit record", async () => {

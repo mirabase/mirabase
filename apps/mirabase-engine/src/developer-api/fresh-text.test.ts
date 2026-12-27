@@ -402,16 +402,16 @@ describe("indexing that fails for good", () => {
     expect(gone.entry.id).not.toBe(old.entry.id)
   })
 
-  test("an edit that cannot be indexed is discarded: the previous version is served, not the edit", async () => {
-    const first = await files.write("/notes/a.md", `第一版 ${WORD}\n`)
+  test("an edit that cannot be indexed stays the latest version and is found by its words; the text it replaced is not found", async () => {
+    await files.write("/notes/a.md", `第一版 ${WORD}\n`)
     await exhaust()
     const edit = await files.write("/notes/a.md", "改过的 樱桃\n")
     const outage = embeddingFails(DOWN)
     await exhaust()
     outage.mockRestore()
-    expect(await status(edit.version_id)).toMatchObject({ state: "discarded", searchable: false, error: { code: "embedding_unavailable" } })
-    expect(await search("樱桃")).toEqual([])
-    expect((await searchApi(WORD)).map((hit) => hit.version_id)).toEqual([first.version_id])
+    expect(await status(edit.version_id)).toMatchObject({ state: "failed", searchable: true, error: { code: "embedding_unavailable" } })
+    expect((await searchApi("樱桃")).map((hit) => hit.version_id)).toEqual([edit.version_id])
+    expect(await searchApi(WORD)).toEqual([])
   })
 
   test("a key that may not read the Space does not find the failed text", async () => {
@@ -585,6 +585,44 @@ describe("fresh hits whose processing completes during the request", () => {
     })
     expect(searched.status, await searched.clone().text()).toBe(200)
     expect(((await searched.json()) as { data: readonly { entry_id: string }[] }).data.map((hit) => hit.entry_id)).toContain(again.entry.id)
+  })
+})
+
+describe("the text of a just-saved file in a context pack", () => {
+  const TASK = "德润医疗有限公司 采购合同的付款截止时间是什么时候？"
+  const VALUE = "2027-06-16 09:53"
+  const TERM = `德润医疗有限公司 采购合同的付款截止时间为 ${VALUE}，以银行到账为准。`
+  const HEAD = "# 德润医疗有限公司 采购合同\n\n合同编号：HT-2026-0033\n\n甲方：澄海集团\n乙方：德润医疗有限公司\n\n"
+  const CONTRACT = `${HEAD}## 价款\n\n德润医疗有限公司 采购合同的合同金额为 4,120,077 元，含税。\n\n## 付款\n\n${TERM}\n`
+
+  type Item = { readonly path?: string; readonly text: string; readonly detail: string; readonly freshness?: string }
+
+  async function contextOf(task: string, body: Record<string, unknown> = {}): Promise<{ readonly items: readonly Item[]; readonly tokens_used: number }> {
+    const response = await app.request("/v2/retrieval/context", { method: "POST", headers: keyHeaders(admin.token), body: JSON.stringify({ task, ...body }) })
+    expect(response.status, await response.clone().text()).toBe(200)
+    return await response.json() as { items: readonly Item[]; tokens_used: number }
+  }
+
+  test("a short file is given whole, so the answer is there before indexing", async () => {
+    await files.write("/合同/德润医疗.md", CONTRACT)
+    const { items } = await contextOf(TASK)
+    expect(items).toMatchObject([{ path: "/合同/德润医疗.md", text: CONTRACT.trim(), detail: "full", freshness: "pending_index" }])
+    // A search hit stays a snippet and carries nothing else of the text.
+    const found = await app.request("/v2/retrieval/search", { method: "POST", headers: keyHeaders(admin.token), body: JSON.stringify({ query: TASK }) })
+    const hits = await found.text()
+    expect(hits).toContain("pending_index")
+    expect(hits).not.toContain(VALUE)
+  })
+
+  test("a long file is given as the passage around the match, within the budget", async () => {
+    const lines = (from: number): string => Array.from({ length: 400 }, (_, index) => `第 ${String(from + index)} 条说明仓库的日常安排，内容各不相同。`).join("\n")
+    await files.write("/合同/德润医疗.md", `${HEAD}${lines(0)}\n\n${TERM}\n\n${lines(400)}\n`)
+    const { items, tokens_used: used } = await contextOf(TASK, { budget_tokens: 2_000 })
+    expect(items).toMatchObject([{ detail: "full", freshness: "pending_index" }])
+    expect(items[0]?.text).toContain(TERM)
+    expect(items[0]?.text).toMatch(/^….*…$/su)
+    expect(used).toBeLessThanOrEqual(2_000)
+    expect(used).toBeGreaterThan(1_200)
   })
 })
 

@@ -108,7 +108,7 @@ test("the default list is the memories in effect: the ones to review are counted
   const { host } = await page([...FEW, row("mem_4", "candidate", "May move to Porto", 4), row("mem_5", "candidate", "Likes the night train", 5)])
   assert.equal(count(host), "3 in effect")
   assert.deepEqual(kit.texts(host), ["Prefers tabs over spaces", "Lives in Lisbon", "Dinner is at seven"])
-  await kit.go("/memory")
+  await kit.go("/memory?view=graph")
   // The graph draws the same rows: its list beside it holds no memory to review.
   await kit.until("the list beside the graph", () => host.querySelector(".x-mem-rail") !== null && kit.rows(host).length === 3)
   assert.equal(host.querySelector('.x-mem-rail [data-state="candidate"]'), null)
@@ -117,7 +117,7 @@ test("the default list is the memories in effect: the ones to review are counted
   assert.equal(count(host), "2 to review")
 })
 
-test("a phone opens the list, and the graph when it is asked for", async () => {
+test("Memory opens as the list, and a phone draws the graph alone when it is asked for", async () => {
   const narrow = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }
   const wide = globalThis.matchMedia
   Object.defineProperty(globalThis, "matchMedia", { value: (query: string) => (query.includes("767") ? narrow : wide(query)), configurable: true, writable: true })
