@@ -141,4 +141,3 @@ test("stopping before the first change still handles a change made while down, o
   assert.equal(await rerun, 0);
   assert.equal(space.reviewWrites.length, 1);
 });
-
