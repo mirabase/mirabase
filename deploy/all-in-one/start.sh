@@ -7,6 +7,8 @@
 #   start.sh mcp-stdio   the same engine, with the MCP server on standard input and output instead of a port, for MCP
 #                        clients and directories that start a local process. Every log goes to standard error.
 #   start.sh env         print `export MIRABASE_API_URL=… MIRABASE_API_KEY=…` for the running container
+#   start.sh run COMMAND…   runs a command in the running container with the engine's settings, which `docker exec` alone
+#                        does not have: docker exec mirabase /opt/mirabase/all-in-one/start.sh run node dist/ops/…
 #
 # Everything is kept under $MIRABASE_STORAGE_ROOT (/var/lib/mirabase, the image's volume): the database, the files,
 # the model and the database passwords, which are generated on the first start.
@@ -43,13 +45,66 @@ fi
 # `env`, which runs in its own `docker exec` and does not see what the serving process exported.
 export MIRABASE_STARTER_FORM=all-in-one
 
+# engine_settings: exports what the engine is configured with, for the engine itself and for `run`.
+engine_settings() {
+  # shellcheck disable=SC1091 # written below, on the first start
+  . "$STATE/db.env"
+  DB="127.0.0.1:5432/mirabase?sslmode=disable"
+  export MIRABASE_DEVELOPER_API=on
+  export MIRABASE_DATABASE_URL="postgres://mirabase_runtime:$RUNTIME_PASSWORD@$DB"
+  export MIRABASE_JOB_NOTIFY_DATABASE_URL="$MIRABASE_DATABASE_URL"
+  export MIRABASE_MIGRATION_DATABASE_URL="postgres://mirabase_owner:$OWNER_PASSWORD@$DB"
+
+  # The quickstart's settings (compose.quickstart.yml, service `engine`); any of them can be overridden with `docker run -e`.
+  set_default() { eval "[ -n \"\${$1:-}\" ] || $1=\$2"; export "${1?}"; }
+  set_default MIRABASE_PORT 4010
+  set_default MIRABASE_PUBLIC_BASE_URL "http://127.0.0.1:$MIRABASE_PORT"
+  set_default MIRABASE_OBJECT_STORE_DRIVER local
+  set_default MIRABASE_OBJECT_STORE_LOCAL_DIR "$DATA/objects"
+  set_default MIRABASE_CAPTURE_ORIGIN_STORE object
+  set_default MIRABASE_SEARCH_PROJECTION_STORE pg
+  set_default MIRABASE_PG_DENSE_SEARCH on
+  set_default MIRABASE_EMBED_BATCH_LIMIT 8
+  set_default MIRABASE_EMBED_MAX_INFLIGHT 2
+  set_default MIRABASE_QUERY_EMBED_WAIT_MS 2500
+  set_default MIRABASE_ORPHAN_UPLOAD_CLEANUP_INTERVAL_SECONDS 3600
+  set_default MIRABASE_ORPHAN_UPLOAD_CLEANUP_BATCH_SIZE 100
+  set_default MIRABASE_IDEMPOTENCY_SWEEP_BATCH_SIZE 100
+  set_default MIRABASE_WORKERS 2
+  set_default MIRABASE_DB_POOL_SIZE 12
+  set_default MIRABASE_MEMORY_EVIDENCE on
+  set_default MIRABASE_KNOWLEDGE_MAP on
+  set_default MIRABASE_MEMORY_LINKING on
+  set_default MIRABASE_MEMORY_PROFILE on
+  set_default MIRABASE_EXPERIENCE on
+  set_default MIRABASE_MEMORY_DREAMING on
+  # `docker stop` kills the container when it has not exited within its timeout (10 s by default, 5 s on some Docker
+  # versions): exit 137, and PostgreSQL left to crash recovery. The engine's own default of 25 s for running jobs to finish
+  # after the TERM is longer than that. The jobs it hands back go on the queue without using up an attempt and run again at
+  # the next start; 2 s leaves the rest for closing the engine, the model server and PostgreSQL.
+  set_default MIRABASE_WORKER_DRAIN_SECONDS 2
+}
+# Whether the image runs the embedding model itself: no other one is configured.
+bundled_embeddings() { [ "${MIRABASE_EMBEDDING:-local}" = local ] && [ -z "${MIRABASE_EMBED_URL:-}" ]; }
+
 case "$MODE" in
   serve | mcp-stdio) ;;
+  run)
+    shift
+    [ "$#" -gt 0 ] || { log "run needs a command, for example: run node dist/ops/models-check-cli.js"; exit 2; }
+    [ -r "$STATE/db.env" ] || { log "run works inside a container that has started (docker exec)"; exit 1; }
+    engine_settings
+    if bundled_embeddings; then
+      . "$HERE/embeddings.sh"
+      embedding_settings
+    fi
+    exec_as node "$@"
+    ;;
   env)
     [ "$(id -u)" = 0 ] && exec su-exec node node /app/dist/starter/main.js env
     exec node /app/dist/starter/main.js env
     ;;
-  *) log "unknown command \"$MODE\"; expected serve, mcp-stdio or env"; exit 2 ;;
+  *) log "unknown command \"$MODE\"; expected serve, mcp-stdio, env or run"; exit 2 ;;
 esac
 
 # 0711: the engine (node) owns the volume; PostgreSQL (postgres) may pass through it to its own folder only.
@@ -73,10 +128,36 @@ fi
 # shellcheck disable=SC1091 # written above, on the first start
 . "$STATE/db.env"
 
-# Stops what has started, in order: the engine (and waits for it), the model server, then PostgreSQL. Every step
-# tolerates failure: under `set -e` a nonzero `wait` (143 after TERM) or a `kill` of a process that already exited would
-# otherwise end the script here and skip the clean PostgreSQL shutdown. A nonzero engine status other than the TERM it
-# was just sent is kept in `status`.
+# wait_at_most SECONDS PID: waits for a child and returns its status; kills it when it has not exited by then. Without
+# the limit one slow or frozen child would use up the time `docker stop` gives, and PostgreSQL would be killed.
+wait_at_most() {
+  ( sleep "$1"; kill -KILL "$2" 2> /dev/null ) &
+  killer_pid=$!
+  wait_status=0
+  wait "$2" 2> /dev/null || wait_status=$?
+  kill -TERM "$killer_pid" 2> /dev/null || true
+  return "$wait_status"
+}
+# How long the engine may take after a TERM: its own drain time (the longer of the two settings) and 3 s to close. With
+# the image's 2 s that is 5 s, half of what `docker stop` gives; the rest is PostgreSQL's. Jobs of an engine that was
+# killed run again once their lease expires.
+engine_limit() {
+  limit=0
+  # Unquoted, so that spaces around a value are dropped, as the engine drops them; expr, because $(( )) reads 08 as octal.
+  # shellcheck disable=SC2086
+  for seconds in ${MIRABASE_WORKER_DRAIN_SECONDS:-} ${MIRABASE_HTTP_DRAIN_SECONDS:-}; do
+    case "$seconds" in *[!0-9]*) continue ;; esac
+    [ "$seconds" -le "$limit" ] || limit=$seconds
+  done
+  # shellcheck disable=SC2003
+  expr "$limit" + 3
+}
+
+# Stops what has started, in order: the engine (and waits for it, up to engine_limit), then PostgreSQL. The model server
+# is told to stop just before PostgreSQL and waited for only after it: it holds nothing that a kill could damage. Every
+# step tolerates failure: under `set -e` a nonzero `wait` (143 after TERM) or a `kill` of a process that already exited
+# would otherwise end the script here and skip the clean PostgreSQL shutdown. A nonzero engine status other than the TERM
+# it was just sent is kept in `status`.
 engine_pid=""
 ollama_pid=""
 fetch_pid=""
@@ -91,7 +172,7 @@ stop() {
   if [ -n "$engine_pid" ]; then
     kill -TERM "$engine_pid" 2> /dev/null || true
     engine_status=0
-    wait "$engine_pid" 2> /dev/null || engine_status=$?
+    wait_at_most "$(engine_limit)" "$engine_pid" || engine_status=$?
     engine_pid=""
     # During a TERM or INT the engine's own status says nothing about a failure (Ctrl-C under `docker run -it` also
     # reaches it directly and it may exit 130).
@@ -101,12 +182,14 @@ stop() {
   fi
   if [ -n "$ollama_pid" ]; then
     kill -TERM "$ollama_pid" 2> /dev/null || true
-    wait "$ollama_pid" 2> /dev/null || true
-    ollama_pid=""
   fi
   if [ "$pg_started" = 1 ]; then
     run_as postgres pg_ctl -D "$PGDATA" -m fast -w stop > /dev/null 2>&1 || true
     pg_started=0
+  fi
+  if [ -n "$ollama_pid" ]; then
+    wait_at_most 1 "$ollama_pid" || true
+    ollama_pid=""
   fi
 }
 # A TERM or INT (docker stop, Ctrl-C) stops everything and exits with the status recorded so far, 0 if none. Any other
@@ -161,44 +244,11 @@ if [ ! -e "$PGROOT/setup-done" ]; then
   run_as postgres touch "$PGROOT/setup-done"
 fi
 
-DB="127.0.0.1:5432/mirabase?sslmode=disable"
-export MIRABASE_DEVELOPER_API=on
-export MIRABASE_DATABASE_URL="postgres://mirabase_runtime:$RUNTIME_PASSWORD@$DB"
-export MIRABASE_JOB_NOTIFY_DATABASE_URL="$MIRABASE_DATABASE_URL"
-export MIRABASE_MIGRATION_DATABASE_URL="postgres://mirabase_owner:$OWNER_PASSWORD@$DB"
-
-# The quickstart's settings (compose.quickstart.yml, service `engine`); any of them can be overridden with `docker run -e`.
-set_default() { eval "[ -n \"\${$1:-}\" ] || $1=\$2"; export "${1?}"; }
-set_default MIRABASE_PORT 4010
-set_default MIRABASE_PUBLIC_BASE_URL "http://127.0.0.1:$MIRABASE_PORT"
-set_default MIRABASE_OBJECT_STORE_DRIVER local
-set_default MIRABASE_OBJECT_STORE_LOCAL_DIR "$DATA/objects"
-set_default MIRABASE_CAPTURE_ORIGIN_STORE object
-set_default MIRABASE_SEARCH_PROJECTION_STORE pg
-set_default MIRABASE_PG_DENSE_SEARCH on
-set_default MIRABASE_EMBED_BATCH_LIMIT 8
-set_default MIRABASE_EMBED_MAX_INFLIGHT 2
-set_default MIRABASE_QUERY_EMBED_WAIT_MS 2500
-set_default MIRABASE_ORPHAN_UPLOAD_CLEANUP_INTERVAL_SECONDS 3600
-set_default MIRABASE_ORPHAN_UPLOAD_CLEANUP_BATCH_SIZE 100
-set_default MIRABASE_IDEMPOTENCY_SWEEP_BATCH_SIZE 100
-set_default MIRABASE_WORKERS 2
-set_default MIRABASE_DB_POOL_SIZE 12
-set_default MIRABASE_MEMORY_EVIDENCE on
-set_default MIRABASE_KNOWLEDGE_MAP on
-set_default MIRABASE_MEMORY_LINKING on
-set_default MIRABASE_MEMORY_PROFILE on
-set_default MIRABASE_EXPERIENCE on
-set_default MIRABASE_MEMORY_DREAMING on
-# `docker stop` kills the container when it has not exited within its timeout (10 s by default, 5 s on some Docker
-# versions): exit 137, and PostgreSQL left to crash recovery. The engine's own default of 25 s for running jobs to finish
-# after the TERM is longer than that. The jobs it hands back go on the queue without using up an attempt and run again at
-# the next start; 2 s leaves the rest for closing the engine, the model server and PostgreSQL.
-set_default MIRABASE_WORKER_DRAIN_SECONDS 2
+engine_settings
 
 # The embedding model. By default the image runs one itself (Ollama, on 127.0.0.1); MIRABASE_EMBED_URL or another
 # MIRABASE_EMBEDDING uses yours instead, and `hash` uses none (word matches only, for checks and demos).
-if [ "${MIRABASE_EMBEDDING:-local}" = local ] && [ -z "${MIRABASE_EMBED_URL:-}" ]; then
+if bundled_embeddings; then
   . "$HERE/embeddings.sh"
   start_bundled_embeddings
 fi

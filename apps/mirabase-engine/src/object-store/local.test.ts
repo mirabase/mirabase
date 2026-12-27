@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { mkdtemp, readdir, rm } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -11,6 +11,13 @@ import { createObjectStoreFromEnv, isObjectStoreAvailable, objectStoreConfigProb
 import { createLocalObjectStore, LocalObjectStore } from "./local.js"
 import { registerLocalObjectRoutes } from "../cloud-api/object-store/local-routes.js"
 import { MULTIPART_PART_SIZE_BYTES, MULTIPART_THRESHOLD_BYTES } from "./validation.js"
+
+// Lets a test run one completion at an exact point between two file operations of another.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>()
+  return { ...actual, readFile: vi.fn(actual.readFile), rm: vi.fn(actual.rm) }
+})
+const disk = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
 
 const TENANT = TenantIdSchema.parse("tenant-acme")
 const OTHER_TENANT = TenantIdSchema.parse("tenant-other")
@@ -123,7 +130,7 @@ test("a signed upload rejects bytes, type or checksum other than the signed ones
   expect(await readdir(join(root, "staging"))).toEqual([])
 })
 
-test("a forged, altered or expired signed URL answers 404 or 422 and says nothing about the object", async () => {
+test("a forged, altered or expired signed URL answers 404 or 403 and says nothing about the object", async () => {
   const objectRef = await store.putObject({ tenantId: TENANT, objectId: "cap_1", body: BYTES, mediaType: "text/plain" })
   const download = await store.presignDownload({ tenantId: TENANT, objectRef, expiresInSeconds: 60, mediaType: "text/plain" })
   const good = path(download.url)
@@ -140,8 +147,19 @@ test("a forged, altered or expired signed URL answers 404 or 422 and says nothin
   // A download token is not an upload token.
   expect((await app.request(`/local-objects/u/${payload}.${signature}`, { method: "PUT", headers: { "content-type": "text/plain" }, body: BYTES })).status).toBe(404)
 
+  const { parts, requiredHeaders } = await store.initiateMultipartUpload({
+    tenantId: TENANT, principalId: PRINCIPAL, uploadId: "upl_1", fileName: "big.bin", mediaType: "application/pdf",
+    contentLength: MULTIPART_THRESHOLD_BYTES + 5, expiresInSeconds: 60,
+  })
   clock = new Date(clock.getTime() + 61_000)
-  expect((await app.request(good)).status).toBe(422)
+  // The status S3 answers with. The SDKs sign a part again on it.
+  for (const expired of [
+    await app.request(good),
+    await app.request(path(parts[1]?.uploadUrl ?? ""), { method: "PUT", headers: requiredHeaders, body: Buffer.from("tail!") }),
+  ]) {
+    expect(expired.status).toBe(403)
+    expect(await expired.json()).toMatchObject({ error: { code: "upload_expired", status: 403 } })
+  }
 })
 
 test("a signed download serves the signed media type as an attachment and honors a byte range", async () => {
@@ -215,6 +233,64 @@ test("multipart: parts arrive through signed URLs, resign reports received parts
   expect(await complete([{ partNumber: 1, eTag: firstETag }, { partNumber: 2, eTag: secondETag }])).toMatchObject({ contentLength })
   const tail = await store.streamObject({ tenantId: TENANT, objectRef: session.objectRef, range: { start: MULTIPART_PART_SIZE_BYTES, end: contentLength } })
   expect(await text(tail.body)).toBe("tail!")
+})
+
+/** A session whose parts have all arrived. */
+async function receivedSession() {
+  const contentLength = MULTIPART_THRESHOLD_BYTES + 5
+  const { objectRef, multipartUploadId, parts, requiredHeaders } = await store.initiateMultipartUpload({
+    tenantId: TENANT, principalId: PRINCIPAL, uploadId: "upl_big", fileName: "big.bin", mediaType: "application/pdf", contentLength,
+  })
+  const received: { readonly partNumber: number; readonly eTag: string }[] = []
+  for (const [index, body] of [Buffer.alloc(MULTIPART_PART_SIZE_BYTES, 0x61), Buffer.from("tail!")].entries()) {
+    const response = await app.request(path(parts[index]?.uploadUrl ?? ""), { method: "PUT", headers: requiredHeaders, body })
+    received.push({ partNumber: index + 1, eTag: response.headers.get("etag") ?? "" })
+  }
+  return {
+    merged: { objectRef, mediaType: "application/pdf", contentLength },
+    complete: () => store.completeMultipartUpload({
+      tenantId: TENANT, principalId: PRINCIPAL, objectRef, multipartUploadId, parts: received,
+      expectedMediaType: "application/pdf", expectedContentLength: contentLength,
+    }),
+    abort: () => store.abortMultipartUpload({ tenantId: TENANT, objectRef, multipartUploadId }),
+  }
+}
+
+/** Runs `work` once, when the next completion has read its session and has not looked at a part yet. */
+function afterSessionRead(work: () => Promise<unknown>): void {
+  vi.mocked(readFile).mockImplementationOnce(async (file) => {
+    const session = await disk.readFile(file as string)
+    await work()
+    return session
+  })
+}
+
+test("a completion that another one overtakes gets the merged object, and one whose session is aborted finds nothing", async () => {
+  const merged = await receivedSession()
+  afterSessionRead(merged.complete)
+  expect(await merged.complete()).toMatchObject(merged.merged)
+  const aborted = await receivedSession()
+  afterSessionRead(aborted.abort)
+  await expect(aborted.complete()).rejects.toMatchObject({ code: "upload_not_found" })
+})
+
+test("a completion that meets a session folder in the middle of its removal gets the merged object", async () => {
+  const { complete, merged } = await receivedSession()
+  const second = vi.fn(complete)
+  vi.mocked(rm).mockImplementation(async (target, options) => {
+    if (options?.recursive === true) {
+      vi.mocked(rm).mockReset()
+      // A recursive removal deletes the files in no fixed order: here the parts are gone first.
+      for (const name of await readdir(target as string)) {
+        if (name !== "session.json") await rm(join(target as string, name))
+      }
+      expect(await second()).toMatchObject(merged)
+    }
+    await disk.rm(target, options)
+  })
+  expect(await complete()).toMatchObject(merged)
+  expect(second).toHaveBeenCalledOnce()
+  expect(await store.openMultipartSessionCount()).toBe(0)
 })
 
 test("an aborted multipart session takes no more parts", async () => {

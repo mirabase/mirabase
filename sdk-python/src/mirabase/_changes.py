@@ -5,7 +5,7 @@ from typing import Iterator
 
 from ._errors import MirabaseError
 from ._generated import types
-from ._http import RequestOptions, backoff
+from ._http import RequestOptions, retry_delay
 from ._resource import Resource, lazy, one_space
 
 LONG_POLL_SECONDS = 30
@@ -69,24 +69,26 @@ class ChangeStream(Iterator[types.Change | types.BranchChange]):
         # Branch events number seq per source; a shared watermark would swallow the other source's events.
         last_seq: dict[str, int] = {}
         failures = 0
-        options = RequestOptions(max_retries=0, timeout=self._wait + LONG_POLL_MARGIN)
         space = self._changes._space(self._space)
         while not self._stop.is_set():
+            # Without a cursor the service starts at the newest change, again on every retry: a long poll whose reply
+            # is lost would skip what changed meanwhile. So the first read does not wait, and the polls continue from
+            # its cursor.
+            wait = 0 if self.cursor is None else self._wait
             try:
                 page = self._changes.list(
                     cursor=self.cursor,
-                    wait_seconds=self._wait,
+                    wait_seconds=wait,
                     branch=self._branch,
                     space=space,
-                    options=options,
+                    options=RequestOptions(max_retries=0, timeout=wait + LONG_POLL_MARGIN),
                     **self._filters,
                 )
                 failures = 0
             except MirabaseError as error:
                 if not _should_reconnect(error):
                     raise
-                retry_after = error.retry_after_seconds
-                delay = backoff(min(failures, MAX_RECONNECT_ATTEMPT)) if retry_after is None else retry_after
+                delay = retry_delay(min(failures, MAX_RECONNECT_ATTEMPT), error.retry_after_seconds)
                 failures += 1
                 self._changes._http.sleep(delay)
                 continue
@@ -184,6 +186,9 @@ class Changes(Resource):
         Omit ``cursor`` to start from now, or take one from ``mb.tree.snapshot`` for a full sync. Raises
         on an expired cursor (410) or lost access (401, 403). The filters of ``list`` ride on every poll;
         ``exclude_actor="me"`` is how an agent skips its own writes.
+
+        Without ``cursor``, a first read that does not wait takes the current position, and every long
+        poll continues from there. The stream starts when that read succeeds.
         """
         space = one_space(space, space_id)
         return ChangeStream(

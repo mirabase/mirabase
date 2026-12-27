@@ -117,6 +117,24 @@ type VersionProposal struct {
 	Status string `json:"status"`
 }
 
+// VersionDiff compares two versions of an Entry. Text files of at most 1 MiB compare their original bytes; anything
+// else compares the text processing extracted, once both versions are processed.
+type VersionDiff struct {
+	EntryID       string `json:"entry_id"`
+	FromVersionID string `json:"from_version_id"`
+	ToVersionID   string `json:"to_version_id"`
+	// Identical is true when both versions hold the same bytes; UnifiedDiff is then empty.
+	Identical bool `json:"identical"`
+	// Basis is what was compared: "original" (original bytes of two text files) or "text" (extracted text).
+	Basis string `json:"basis"`
+	// UnifiedDiff is the difference in unified diff format. Empty when Identical; absent when DiffOmitted is set.
+	UnifiedDiff string `json:"unified_diff,omitempty"`
+	// DiffOmitted says why UnifiedDiff is absent: "too_large", "not_text" or "content_not_ready".
+	DiffOmitted string `json:"diff_omitted,omitempty"`
+
+	Meta ResponseMeta `json:"-"`
+}
+
 // FileWrite is the result of writing a file on main.
 type FileWrite struct {
 	Entry             Entry  `json:"entry"`
@@ -204,22 +222,28 @@ type RoutedMemory struct {
 
 // SearchHit is one passage, best first.
 type SearchHit struct {
-	EntryID    string          `json:"entry_id"`
-	VersionID  string          `json:"version_id"`
-	SpaceID    string          `json:"space_id,omitempty"`
-	Title      string          `json:"title"`
-	Text       string          `json:"text"`
-	Score      float64         `json:"score"`
-	CitationID string          `json:"citation_id"`
-	SourceType string          `json:"source_type"`
-	Path       string          `json:"path,omitempty"`
-	URL        string          `json:"url,omitempty"`
-	OccurredAt *time.Time      `json:"occurred_at,omitempty"`
-	ModifiedAt *time.Time      `json:"modified_at,omitempty"`
-	StatedDate string          `json:"stated_date,omitempty"`
-	Freshness  string          `json:"freshness,omitempty"`
-	Memory     *RoutedMemory   `json:"memory,omitempty"`
-	Explain    json.RawMessage `json:"explain,omitempty"`
+	EntryID   string `json:"entry_id"`
+	VersionID string `json:"version_id"`
+	SpaceID   string `json:"space_id,omitempty"`
+	// SpaceName is the name of that Space, set when the request read more than one Space.
+	SpaceName  string     `json:"space_name,omitempty"`
+	Title      string     `json:"title"`
+	Text       string     `json:"text"`
+	Score      float64    `json:"score"`
+	CitationID string     `json:"citation_id"`
+	SourceType string     `json:"source_type"`
+	Path       string     `json:"path,omitempty"`
+	URL        string     `json:"url,omitempty"`
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
+	ModifiedAt *time.Time `json:"modified_at,omitempty"`
+	// Author is who wrote it, on a written project memory: a display name, or a principal id without one.
+	Author     string `json:"author,omitempty"`
+	StatedDate string `json:"stated_date,omitempty"`
+	Freshness  string `json:"freshness,omitempty"`
+	// IndexFailed is true when indexing this version failed: it is found by its words only until it is reprocessed.
+	IndexFailed bool            `json:"index_failed,omitempty"`
+	Memory      *RoutedMemory   `json:"memory,omitempty"`
+	Explain     json.RawMessage `json:"explain,omitempty"`
 }
 
 // SearchResult is what [Client.Search] returns.
@@ -251,8 +275,10 @@ type SearchMemory struct {
 	URL        string     `json:"url,omitempty"`
 	OccurredAt *time.Time `json:"occurred_at,omitempty"`
 	ModifiedAt *time.Time `json:"modified_at,omitempty"`
-	ValidFrom  *time.Time `json:"valid_from,omitempty"`
-	ValidTo    *time.Time `json:"valid_to,omitempty"`
+	// Author is who wrote it, on a written project memory: a display name, or a principal id without one.
+	Author    string     `json:"author,omitempty"`
+	ValidFrom *time.Time `json:"valid_from,omitempty"`
+	ValidTo   *time.Time `json:"valid_to,omitempty"`
 	// ReplacedBy is the current value of the same attribute, present when a newer value ended this one.
 	ReplacedBy json.RawMessage `json:"replaced_by,omitempty"`
 	// CustomType is the Space's fact type this memory fits, when its Space defines one.
@@ -262,23 +288,29 @@ type SearchMemory struct {
 
 // ContextItem is one piece of evidence in a context pack.
 type ContextItem struct {
-	EntryID    string          `json:"entry_id"`
-	VersionID  string          `json:"version_id"`
-	SpaceID    string          `json:"space_id,omitempty"`
-	Title      string          `json:"title"`
-	Text       string          `json:"text"`
-	CitationID string          `json:"citation_id"`
-	Source     string          `json:"source"`
-	Path       string          `json:"path,omitempty"`
-	URL        string          `json:"url,omitempty"`
-	OccurredAt *time.Time      `json:"occurred_at,omitempty"`
-	ModifiedAt *time.Time      `json:"modified_at,omitempty"`
-	StatedDate string          `json:"stated_date,omitempty"`
-	Flags      []ContextFlag   `json:"flags,omitempty"`
-	Freshness  string          `json:"freshness,omitempty"`
-	MemoryKind string          `json:"memory_kind,omitempty"`
-	Memory     *RoutedMemory   `json:"memory,omitempty"`
-	Change     json.RawMessage `json:"change,omitempty"`
+	EntryID   string `json:"entry_id"`
+	VersionID string `json:"version_id"`
+	SpaceID   string `json:"space_id,omitempty"`
+	// SpaceName is the name of that Space, set when the request read more than one Space.
+	SpaceName  string     `json:"space_name,omitempty"`
+	Title      string     `json:"title"`
+	Text       string     `json:"text"`
+	CitationID string     `json:"citation_id"`
+	Source     string     `json:"source"`
+	Path       string     `json:"path,omitempty"`
+	URL        string     `json:"url,omitempty"`
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
+	ModifiedAt *time.Time `json:"modified_at,omitempty"`
+	// Author is who wrote it, on a written project memory: a display name, or a principal id without one.
+	Author     string        `json:"author,omitempty"`
+	StatedDate string        `json:"stated_date,omitempty"`
+	Flags      []ContextFlag `json:"flags,omitempty"`
+	Freshness  string        `json:"freshness,omitempty"`
+	// IndexFailed is true when indexing this version failed: it is found by its words only until it is reprocessed.
+	IndexFailed bool            `json:"index_failed,omitempty"`
+	MemoryKind  string          `json:"memory_kind,omitempty"`
+	Memory      *RoutedMemory   `json:"memory,omitempty"`
+	Change      json.RawMessage `json:"change,omitempty"`
 	// Detail is "full" (Text is the passage) or "pointer" (Text is one sentence; read Path, URL or EntryID for the rest).
 	Detail string `json:"detail,omitempty"`
 	// SelectedBy says why the item is in the pack, from a fixed list such as task, need:2, named_file or recent_change.
@@ -325,10 +357,12 @@ type ContextPack struct {
 
 // AnswerCitation is one source an answer cites as [cN].
 type AnswerCitation struct {
-	CitationID string          `json:"citation_id"`
-	EntryID    string          `json:"entry_id"`
-	VersionID  string          `json:"version_id"`
-	SpaceID    string          `json:"space_id,omitempty"`
+	CitationID string `json:"citation_id"`
+	EntryID    string `json:"entry_id"`
+	VersionID  string `json:"version_id"`
+	SpaceID    string `json:"space_id,omitempty"`
+	// SpaceName is the name of that Space, set when the question was answered from more than one Space.
+	SpaceName  string          `json:"space_name,omitempty"`
 	Path       string          `json:"path,omitempty"`
 	URL        string          `json:"url,omitempty"`
 	OccurredAt *time.Time      `json:"occurred_at,omitempty"`
@@ -346,10 +380,12 @@ type AnswerEvidence struct {
 	EntryID    string `json:"entry_id"`
 	VersionID  string `json:"version_id"`
 	SpaceID    string `json:"space_id,omitempty"`
-	Path       string `json:"path,omitempty"`
-	URL        string `json:"url,omitempty"`
-	Title      string `json:"title"`
-	Source     string `json:"source"`
+	// SpaceName is the name of that Space, set when the question was answered from more than one Space.
+	SpaceName string `json:"space_name,omitempty"`
+	Path      string `json:"path,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Title     string `json:"title"`
+	Source    string `json:"source"`
 }
 
 // Answer is a cited answer, or an abstention.
@@ -410,8 +446,20 @@ type Memory struct {
 	GroupID          string          `json:"group_id,omitempty"`
 	Sources          json.RawMessage `json:"sources,omitempty"`
 	PendingProposals []string        `json:"pending_proposals,omitempty"`
+	// Author is who wrote a project memory: a display name, or a principal id without one.
+	Author string `json:"author,omitempty"`
+	// Similar lists close project memories that also count. Only on a memory that was just created.
+	Similar []SimilarMemory `json:"similar,omitempty"`
 
 	Meta ResponseMeta `json:"-"`
+}
+
+// SimilarMemory is a project memory close to one that was just written.
+type SimilarMemory struct {
+	ID        string    `json:"id"`
+	Text      string    `json:"text"`
+	Author    string    `json:"author,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // MemoryForgetReceipt is the receipt of a forgotten memory.
@@ -568,6 +616,9 @@ type Principal struct {
 	Roles        []string  `json:"roles"`
 	Capabilities []string  `json:"capabilities"`
 	CreatedAt    time.Time `json:"created_at"`
+	// Removed is true for an agent that was removed and for a person removed from the team. The record stays because
+	// what they wrote names them.
+	Removed bool `json:"removed"`
 }
 
 // Whoami describes the calling key.

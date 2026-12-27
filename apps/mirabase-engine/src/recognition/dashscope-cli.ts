@@ -16,6 +16,7 @@ import {
   mergeRenderedPages,
   recognizeImageFile,
   recognizeRenderedPage,
+  renderPdfPages,
   runTool,
   transcribeChunks,
   type RenderedPageResult,
@@ -39,12 +40,7 @@ async function recognizePdf(filePath: string): Promise<OcrRecognition> {
   if (from !== undefined && to !== undefined && to < from) throw new Error("OCR page range is invalid")
   const directory = await mkdtemp(join(tmpdir(), "mirabase-dashscope-pdf-"))
   try {
-    const prefix = join(directory, "page")
-    const rangeArgs = [
-      ...(from === undefined ? [] : ["-f", String(from)]),
-      ...(to === undefined ? [] : ["-l", String(to)]),
-    ]
-    await runTool("pdftoppm", [...rangeArgs, "-r", "144", "-png", filePath, prefix])
+    await renderPdfPages(filePath, directory, { from, to })
     const names = (await readdir(directory))
       .filter((name) => name.endsWith(".png"))
       .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))

@@ -1,19 +1,31 @@
-// Package ignore implements the default ignore rules and .mirabaseignore, which uses gitignore syntax.
+// Package ignore implements the default ignore rules and .mirabaseignore, which uses gitignore syntax. Rules and paths are
+// compared in one Unicode form: macOS can store the ü of a name as two characters.
+//
+// A rule is read as git reads it and as version 0.11.8 did, which differ for ** inside a name, a backslash and some
+// brackets. What either reading leaves out is left out, in upper or lower case. A rule with ! brings back only what both
+// readings name, in the case it is written in. So an upgrade uploads nothing that a rule in ASCII kept here, with one
+// exception: [!x] no longer matches a slash.
 package ignore
 
 import (
-	"bufio"
+	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/pathkey"
 )
 
 // Defaults are the paths ignored by default: version-control and dependency directories, the state that note-taking
 // apps, editors and operating systems keep next to the files (an Obsidian vault's .obsidian/ and .trash/, swap, lock
 // and backup files, Thumbs.db), and temporary files. None of it is content somebody wrote, and a synced vault would
 // otherwise turn plugin settings and half-written temp files into search results and memories. A user rule such as
-// !.obsidian/ in .mirabaseignore uploads one again. The last two are mirabase pull's record of what it downloaded
-// (pull.ManifestName) and the temporary files it downloads into: local bookkeeping that sync and mount must not upload.
+// !.obsidian/ in .mirabaseignore uploads one again, except .git (see Match). The last two are mirabase pull's record of
+// what it downloaded (pull.ManifestName) and the temporary files it downloads into: local bookkeeping that sync and mount
+// must not upload.
 var Defaults = []string{
 	".git/", "node_modules/", ".venv/", "__pycache__/", ".DS_Store",
 	".obsidian/", ".trash/",
@@ -45,7 +57,9 @@ const SecretsSummary = ".env and .env.* (not .env.example), private keys (*.pem,
 const FileName = ".mirabaseignore"
 
 type rule struct {
-	re      *regexp.Regexp
+	re *regexp.Regexp
+	// also is a rule with ! as 0.11.8 read it. Both have to match.
+	also    *regexp.Regexp
 	negate  bool
 	dirOnly bool
 }
@@ -53,78 +67,159 @@ type rule struct {
 // Matcher decides whether a path stays local only.
 type Matcher struct {
 	rules []rule
+	// kept leave out what they match whatever rules says.
+	kept []*Matcher
+}
+
+// Check reports rules that cannot be read because the file is not UTF-8, such as the UTF-16 that some Windows programs
+// write. Most of them would match nothing, and what they name would be uploaded.
+func Check(userRules string) error {
+	if !utf8.ValidString(userRules) || strings.Contains(userRules, "\x00") {
+		return errors.New("it is not UTF-8 text, so its rules cannot be read; save it as UTF-8")
+	}
+	return nil
+}
+
+// lines returns the rules of a file without comments and empty lines.
+func lines(userRules string) []string {
+	var out []string
+	// Some editors start a file with a byte order mark, which is not part of the first rule.
+	for line := range strings.SplitSeq(strings.TrimPrefix(userRules, "\ufeff"), "\n") {
+		if line = norm.NFC.String(trimEnd(line)); line != "" && !strings.HasPrefix(line, "#") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func negates(line string) bool { return strings.HasPrefix(line, "!") }
+
+// Covers reports whether next leaves out everything that old does. False can also mean that it does so in other words.
+func Covers(next, old string) bool {
+	have, want := lines(next), lines(old)
+	if !slices.ContainsFunc(have, negates) {
+		// Nothing is brought back, so the order does not count, and a rule of old that brings something back may go.
+		missing, _ := Diff(next, old)
+		return !slices.ContainsFunc(missing, func(line string) bool { return !negates(line) })
+	}
+	// It holds the rules of old in their order, and what it adds leaves out more.
+	for _, line := range have {
+		switch {
+		case len(want) > 0 && line == want[0]:
+			want = want[1:]
+		case negates(line):
+			return false
+		}
+	}
+	return len(want) == 0
+}
+
+// Diff returns the rules of old that next does not have, and those that only next has.
+func Diff(next, old string) (missing, added []string) {
+	have, want := lines(next), lines(old)
+	only := func(a, b []string) []string {
+		return slices.DeleteFunc(slices.Clone(a), func(line string) bool { return slices.Contains(b, line) })
+	}
+	return only(want, have), only(have, want)
 }
 
 // New builds a Matcher from the default rules and Secrets, followed by the user's rules, which can negate a default
-// with !.
-func New(userRules string) *Matcher {
+// with !. The Matcher also leaves out what a Matcher of one of kept does.
+func New(userRules string, kept ...string) *Matcher {
 	m := &Matcher{}
+	for _, k := range kept {
+		m.kept = append(m.kept, New(k))
+	}
 	for _, p := range Defaults {
 		m.add(p)
 	}
 	for _, p := range Secrets {
 		m.add(p)
 	}
-	sc := bufio.NewScanner(strings.NewReader(userRules))
-	for sc.Scan() {
-		m.add(sc.Text())
+	for _, line := range lines(userRules) {
+		m.add(line)
 	}
 	return m
 }
 
 func (m *Matcher) add(line string) {
-	line = strings.TrimRight(line, " \t\r")
-	if line == "" || strings.HasPrefix(line, "#") {
+	add := func(flags, expr string, dirOnly bool) {
+		if re := compile(flags, expr); re != nil {
+			m.rules = append(m.rules, rule{re: re, dirOnly: dirOnly})
+		}
+	}
+	if negates(line) {
+		now, dirOnly := pattern(line[1:], translate)
+		before, _ := pattern(line[1:], translate0118)
+		if also := compile("(?s)", before); also != nil {
+			if re := compile("(?s)", now); re != nil {
+				m.rules = append(m.rules, rule{re: re, also: also, negate: true, dirOnly: dirOnly})
+			}
+		}
 		return
 	}
-	r := rule{}
-	if strings.HasPrefix(line, "!") {
-		r.negate = true
-		line = line[1:]
-	} else if strings.HasPrefix(line, `\`) {
-		line = line[1:]
+	now, dirOnly := pattern(line, translate)
+	add("(?is)", now, dirOnly)
+	// 0.11.8 dropped a backslash at the start.
+	if before, dirOnly := pattern(strings.TrimPrefix(line, `\`), translate0118); before != now {
+		add("(?is)", before, dirOnly)
+		add("(?s)", before, dirOnly) // Without regard to case, [!a] does not match A.
 	}
-	if strings.HasSuffix(line, "/") {
-		r.dirOnly = true
-		line = strings.TrimRight(line, "/")
-	}
-	if line == "" {
-		return
-	}
-	anchored := strings.Contains(line, "/")
-	line = strings.TrimPrefix(line, "/")
-	expr := "^"
-	if !anchored {
-		expr += "(?:.*/)?"
-	}
-	body, ok := translate(line)
-	if !ok {
-		return
-	}
-	expr += body + "$"
-	re, err := regexp.Compile(expr)
-	if err != nil {
-		return
-	}
-	r.re = re
-	m.rules = append(m.rules, r)
 }
 
+// compile returns nil for an expression that matches nothing.
+func compile(flags, expr string) *regexp.Regexp {
+	re, err := regexp.Compile(flags + expr)
+	if expr == "" || err != nil {
+		return nil
+	}
+	return re
+}
+
+// pattern turns a rule without its ! into a regexp expression, "" when it matches nothing, and reports whether it names
+// only folders.
+func pattern(line string, translate func(string) (string, bool)) (expr string, dirOnly bool) {
+	if dirOnly = strings.HasSuffix(line, "/"); dirOnly {
+		line = strings.TrimRight(line, "/")
+	}
+	body, ok := translate(strings.TrimPrefix(line, "/"))
+	if line == "" || !ok {
+		return "", dirOnly
+	}
+	if !strings.Contains(line, "/") {
+		body = "(?:.*/)?" + body
+	}
+	return "^" + body + "$", dirOnly
+}
+
+// trimEnd removes white space at the end of a line, except a space or tab after a backslash.
+func trimEnd(line string) string {
+	line = strings.TrimSuffix(line, "\r")
+	s := strings.TrimRight(line, " \t\r")
+	if escapes := len(s) - len(strings.TrimRight(s, `\`)); escapes%2 == 1 && len(s) < len(line) {
+		return line[:len(s)+1]
+	}
+	return s
+}
+
+// translate turns a glob into a regexp expression. It returns ok=false for one that matches nothing in git.
 func translate(p string) (string, bool) {
 	var b strings.Builder
 	for i := 0; i < len(p); i++ {
-		c := p[i]
-		switch c {
+		switch p[i] {
 		case '*':
-			if i+1 < len(p) && p[i+1] == '*' {
-				if i+2 < len(p) && p[i+2] == '/' {
-					b.WriteString("(?:.*/)?")
-					i += 2
-				} else {
-					b.WriteString(".*")
-					i++
-				}
-			} else {
+			start := i
+			for i+1 < len(p) && p[i+1] == '*' {
+				i++
+			}
+			// Two stars cross folders only as a whole path segment.
+			switch segment := i > start && (start == 0 || p[start-1] == '/'); {
+			case segment && i+1 == len(p):
+				b.WriteString(".*")
+			case segment && p[i+1] == '/':
+				b.WriteString("(?:.*/)?")
+				i++
+			default:
 				b.WriteString("[^/]*")
 			}
 		case '?':
@@ -136,9 +231,58 @@ func translate(p string) (string, bool) {
 			}
 			b.WriteString(expr)
 			i = next
+		case '\\':
+			if i++; i == len(p) {
+				return "", false
+			}
+			fallthrough
 		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
+			_, size := utf8.DecodeRuneInString(p[i:])
+			b.WriteString(regexp.QuoteMeta(p[i : i+size]))
+			i += size - 1
 		}
+	}
+	return b.String(), true
+}
+
+// translate0118 is the translate of version 0.11.8, except that [!x] does not match a slash.
+func translate0118(p string) (string, bool) {
+	var b strings.Builder
+	for p != "" {
+		_, size := utf8.DecodeRuneInString(p)
+		switch p[0] {
+		case '*':
+			switch {
+			case strings.HasPrefix(p, "**/"):
+				b.WriteString("(?:.*/)?")
+				size = 3
+			case strings.HasPrefix(p, "**"):
+				b.WriteString(".*")
+				size = 2
+			default:
+				b.WriteString("[^/]*")
+			}
+		case '?':
+			b.WriteString("[^/]")
+		case '[':
+			end := strings.IndexByte(p, ']')
+			if end < 0 {
+				b.WriteString(`\[`)
+				break
+			}
+			set := p[1:end]
+			size = end + 1
+			if set != "" && (set[0] == '!' || set[0] == '^') {
+				if set = set[1:]; set != "" {
+					set = "/-/" + set // a range of its own, so that a - after it stays what it was
+				}
+				set = "^" + set
+			}
+			b.WriteString("[" + set + "]")
+		default:
+			b.WriteString(regexp.QuoteMeta(p[:size]))
+		}
+		p = p[size:]
 	}
 	return b.String(), true
 }
@@ -332,22 +476,43 @@ func (m *Matcher) one(rel string, isDir bool) (ignored, hit bool) {
 		if r.dirOnly && !isDir {
 			continue
 		}
-		if r.re.MatchString(rel) {
+		if r.re.MatchString(rel) && (r.also == nil || r.also.MatchString(rel)) {
 			ignored, hit = !r.negate, true
 		}
 	}
 	return ignored, hit
 }
 
+// copyLabel is what sync adds to the name of a file for its conflict copy.
+var copyLabel = regexp.MustCompile(` \(conflict (?:[^/]* )?\d{4}-\d\d-\d\d \d{6}(?: \d+)?\)`)
+
 // Match reports whether the absolute path p (starting with /) is ignored. As in git, everything under an ignored
-// directory is ignored. Pass known=false when it is unknown whether the last element is a directory: .git can be a
-// directory or a worktree pointer file, and both match.
+// directory is ignored. Pass known=false when it is unknown whether the last element is a directory.
+//
+// .git is always ignored, a directory or the file of a worktree, and so is every name that a file system can take for it:
+// the rules are synced, and git runs what .git holds. A conflict copy is ignored with the file that it was made from.
 func (m *Matcher) Match(p string, isDir, known bool) bool {
+	if slices.ContainsFunc(strings.Split(p, "/"), pathkey.IsDotGit) || m.match(p, isDir, known) {
+		return true
+	}
+	of := p
+	if strings.Contains(p, " (conflict ") {
+		of = copyLabel.ReplaceAllString(p, "")
+	}
+	return of != p && m.match(of, isDir, known)
+}
+
+func (m *Matcher) match(p string, isDir, known bool) bool {
+	for _, k := range m.kept {
+		if k.match(p, isDir, known) {
+			return true
+		}
+	}
 	if len(p) > 1 && strings.HasSuffix(p, "/") {
 		isDir = true
 		known = true
 	}
-	rel := strings.TrimRight(strings.TrimPrefix(p, "/"), "/")
+	rel := norm.NFC.String(strings.TrimRight(strings.TrimPrefix(p, "/"), "/"))
 	if rel == "" {
 		return false
 	}

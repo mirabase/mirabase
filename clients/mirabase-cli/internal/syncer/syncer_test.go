@@ -30,7 +30,12 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	srv := httptest.NewServer(fakeserver.New(fakeserver.Options{Key: "k"}))
+	return newRigOn(t, fakeserver.New(fakeserver.Options{Key: "k"}))
+}
+
+func newRigOn(t *testing.T, server http.Handler) *rig {
+	t.Helper()
+	srv := httptest.NewServer(server)
 	t.Cleanup(srv.Close)
 	c := api.New(srv.URL, "k")
 	b, err := c.CreateBranch(context.Background(), "s", api.CreateBranchRequest{Name: "w"}, "")
@@ -49,12 +54,7 @@ func newRig(t *testing.T) *rig {
 // start opens the workspace and a syncer over r.dir, as mirabase sync does.
 func (r *rig) start(t *testing.T) (*workspace.Workspace, *syncer.Syncer) {
 	t.Helper()
-	m := &workspace.Meta{ID: "id", Instance: "inst", Dir: r.dir, Space: "s", Branch: r.branch, APIURL: r.url, Mode: "sync"}
-	w, err := workspace.Open(workspace.Config{API: r.c, Meta: m, StateDir: r.state, RevalidateTTL: time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := syncer.New(w, r.dir, r.state)
+	w, s := r.open(t)
 	if err := w.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +62,16 @@ func (r *rig) start(t *testing.T) (*workspace.Workspace, *syncer.Syncer) {
 		t.Fatal(err)
 	}
 	return w, s
+}
+
+func (r *rig) open(t *testing.T) (*workspace.Workspace, *syncer.Syncer) {
+	t.Helper()
+	m := &workspace.Meta{ID: "id", Instance: "inst", Dir: r.dir, Space: "s", Branch: r.branch, APIURL: r.url, Mode: "sync"}
+	w, err := workspace.Open(workspace.Config{API: r.c, Meta: m, StateDir: r.state, RevalidateTTL: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w, syncer.New(w, r.dir, r.state)
 }
 
 func (r *rig) drain(t *testing.T, w *workspace.Workspace) workspace.DrainResult {

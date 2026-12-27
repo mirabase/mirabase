@@ -12,5 +12,12 @@
  * title that is the file name of another format (`q4-review.html`) gives way to the first line.
  *
  * "5": HTML pages (files, mail, saved pages, e-book chapters) that leave out <html>, <head> or <body> keep their text.
+ *
+ * "6": PDFs are read with unpdf 3 (PDF.js 6.5), where a glyph with its own combining mark no longer splits a word and
+ * a damaged page keeps the text above the damage, and e-mail with postal-mime 4, which reads recipients, repeated
+ * fields, encoded forwards and charsets differently.
+ *
+ * "7": windows-1252 text whose only non-ASCII bytes are marks or letters next to ASCII letters (`don’t`, `¡Hola`) is no
+ * longer decoded as Shift_JIS or Big5.
  */
-export const PARSER_VERSION = "5"
+export const PARSER_VERSION = "7"

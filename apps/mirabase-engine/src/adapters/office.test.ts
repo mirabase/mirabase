@@ -7,6 +7,7 @@ import {
   extractDocxText,
   extractPptxText,
   extractXlsxText,
+  officeCoreTitle,
 } from "./office.js"
 import { classifyFile, parseOfficeFile } from "./parsers.js"
 import { PermanentProcessingError } from "../processing-contracts/permanent.js"
@@ -32,6 +33,30 @@ function docx(bodyXml: string): Uint8Array {
     "word/document.xml": `<?xml version="1.0"?><w:document><w:body>${bodyXml}</w:body></w:document>`,
   })
 }
+
+/** Some writers save an emoji as the two halves of its UTF-16 pair; the halves still join. */
+test("a character reference that names no character stays as written and the rest of the file is read", async () => {
+  const bytes = ooxml({
+    "[Content_Types].xml": "<Types/>",
+    "word/document.xml": '<w:document><w:body><w:p ><w:t>plan &#x110000; &#99999999; &#0; &#x4E2D;&#25991; &#55357;&#56832;</w:t></w:p></w:body></w:document>',
+    "docProps/core.xml": "<cp:coreProperties><dc:title>Budget &#x110000;</dc:title></cp:coreProperties>",
+  })
+  expect(extractDocxText(bytes)).toBe("plan &#x110000; &#99999999; &#0; 中文 \u{1F600}")
+  expect(officeCoreTitle(bytes)).toBe("Budget &#x110000;")
+  const parsed = await parseOfficeFile({ filename: "plan.docx", mime: "", bytes })
+  expect(parsed.title).toBe("Budget &#x110000;")
+  expect(parsed.content).toContain("plan")
+})
+
+test("one half of a UTF-16 pair written as a reference becomes U+FFFD, which the database can store", () => {
+  const bytes = ooxml({
+    "[Content_Types].xml": "<Types/>",
+    "word/document.xml": '<w:document><w:body><w:p ><w:t>a &#xD83D; b &#56832;&#55357; c &#xD83D;&#xDE00;</w:t></w:p></w:body></w:document>',
+    "docProps/core.xml": "<cp:coreProperties><dc:title>Budget &#xD83D;</dc:title></cp:coreProperties>",
+  })
+  expect(extractDocxText(bytes)).toBe("a \ufffd b \ufffd\ufffd c \u{1F600}")
+  expect(officeCoreTitle(bytes)).toBe("Budget \ufffd")
+})
 
 // ------------------------------------------------------------------ DOCX
 

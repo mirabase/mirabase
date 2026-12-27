@@ -1,16 +1,16 @@
-import { createElement, Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { createElement, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 
 import { ApiError, CAPABILITIES, type Capability, type Page } from "./api.ts"
 import { routeEntry, type RoutePath } from "./routes.ts"
 import { formatDate, formatDateTime, formatTimestamp } from "./time.ts"
 import { onColorSchemeChange, readTheme, toggleTheme, type ConsoleTheme } from "./color-scheme.ts"
 import { htmlLang, joinNames, LANGUAGE_NAMES, LANGUAGES, lookup, sentenceGap, translator, useI18n, type Language, type Translate } from "./i18n.ts"
+import { keptRead, keptWrite } from "./kept.ts"
 import FooterDither from "./FooterDither.tsx"
 import { ConsoleLockup } from "./product-lockup.tsx"
 import { PANEL_ICONS, pixelIconPath, sectionIconPath, type PanelIconName, type SectionIconName } from "./section-icons.ts"
 import { privacyUrlFor } from "./signup-agreement.ts"
-import { announceNavigation, pushAddress } from "./nav.ts"
-import { leaveBlocked } from "./unsaved.ts"
+import { PageBar, PageBarHost } from "./x/PageBar.tsx"
 
 const PRIVACY_URL_CONFIGURED = import.meta.env.VITE_MIRABASE_PRIVACY_URL as string | undefined
 const DOCS_ORIGIN = (import.meta.env.VITE_MIRABASE_DOCS_ORIGIN as string | undefined ?? "https://mirabase.io").replace(/(?<!\/)\/+$/u, "")
@@ -215,8 +215,11 @@ export const CONFIRM_GUARD_MS = 350
  */
 export function ConfirmButton({ label, confirmLabel, onConfirm, danger = false, disabled = false, onArmedChange, consequence }: {
   readonly label: string
-  /** One muted line beside the armed buttons (under them on a phone): what confirming does ("This cannot be undone."). */
-  readonly consequence?: string | undefined
+  /**
+   * One muted line beside the armed buttons (under them on a phone): what confirming does ("This cannot be undone."),
+   * or a choice that changes it.
+   */
+  readonly consequence?: ReactNode
   /** 确认按钮上写明确认的是什么（“确认吊销”），不只是“确认”。 */
   readonly confirmLabel?: string | undefined
   readonly onConfirm: () => Promise<void>
@@ -323,23 +326,31 @@ export type PagedList<T> = {
   readonly reload: () => void
 }
 
-/** 列表都是 `{data, next_cursor}`。`load` 要稳定：用 `useCallback` 或模块级函数。 */
-export function usePagedList<T>(load: (cursor?: string) => Promise<Page<T>>): PagedList<T> {
+/**
+ * 列表都是 `{data, next_cursor}`。`load` 要稳定：用 `useCallback` 或模块级函数。
+ * `keep`: the first page is kept under this name for the tab, drawn at once on the next visit and read again behind it.
+ */
+export function usePagedList<T>(load: (cursor?: string) => Promise<Page<T>>, keep?: string): PagedList<T> {
   const errorText = useErrorText()
-  const [items, setItems] = useState<readonly T[]>([])
-  const [cursor, setCursor] = useState<string | undefined>(undefined)
-  const [loading, setLoading] = useState(true)
+  const [last] = useState(() => (keep === undefined ? undefined : keptRead<Page<T>>(keep)))
+  const [items, setItems] = useState<readonly T[]>(last?.data ?? [])
+  const [cursor, setCursor] = useState<string | undefined>(last?.next_cursor)
+  const [loading, setLoading] = useState(last === undefined)
+  /** Nothing says "Loading" while a kept page is read again. */
+  const quiet = useRef(last !== undefined)
   const [error, setError] = useState("")
   const generation = useRef(0)
 
   const fetchPage = useCallback(async (from: string | undefined) => {
     generation.current += 1
     const mine = generation.current
-    setLoading(true)
+    if (!quiet.current) setLoading(true)
+    quiet.current = false
     setError("")
     try {
       const page = await load(from)
       if (mine !== generation.current) return
+      if (from === undefined && keep !== undefined) keptWrite(keep, page)
       setItems((current) => (from === undefined ? page.data : [...current, ...page.data]))
       setCursor(page.next_cursor)
     } catch (caught) {
@@ -347,7 +358,7 @@ export function usePagedList<T>(load: (cursor?: string) => Promise<Page<T>>): Pa
     } finally {
       if (mine === generation.current) setLoading(false)
     }
-  }, [load, errorText])
+  }, [load, errorText, keep])
 
   useEffect(() => { void fetchPage(undefined) }, [fetchPage])
 
@@ -366,7 +377,7 @@ export function ListFooter({ list }: { readonly list: PagedList<unknown> }) {
   return (
     <>
       <ErrorNote>{list.error}</ErrorNote>
-      {list.error !== "" && <button type="button" className="button button-quiet" onClick={list.reload}>{t("common.retry")}</button>}
+      {list.error !== "" && <p><button type="button" className="button button-quiet" onClick={list.reload}>{t("common.retry")}</button></p>}
       {list.loading && <p className="muted" role="status">{t("common.loading")}</p>}
       {list.hasMore && !list.loading && (
         <button type="button" className="button button-quiet" onClick={list.loadMore}>{t("common.more")}</button>
@@ -386,39 +397,30 @@ export function DocsLink({ path, children, className = "text-link" }: { readonly
 }
 
 /**
- * The header of every signed-in page: the title, the Space it shows (Space-scoped pages), one line saying what the
- * page is for, ending in a link to its docs, and the page's actions on the right. Title, line and docs come from the
- * page's entry in `routes.ts`; `title` and `subtitle` override them only where an edition words the page differently
- * (the local edition's Members) or the line does not hold yet (the Overview of an empty Space). `intro` is one sentence
- * said before that line, in the same paragraph: the Overview puts the product sentence there, the one the sign-in page
- * says. The action slot is always drawn, so the content below does not move when an action appears.
+ * The header of every signed-in page: the title, the Space it shows (Space-scoped pages) and the page's actions on the
+ * right. The title comes from the page's entry in `routes.ts`; `title` overrides it where an edition words the page
+ * differently (the local edition's Members). No line says what the page is for; its docs are under Help. The action
+ * slot is always drawn, so the content below does not move when an action appears.
  */
-export function PageHeader({ route, title, subtitle, intro, space, action }: {
+export function PageHeader({ route, title, space, action }: {
   readonly route?: RoutePath | undefined
   readonly title?: string | undefined
-  readonly subtitle?: string | undefined
-  readonly intro?: string | undefined
-  /** The Space meta row (`SpaceMeta` in `picker.tsx`), under the title. */
+  /** The Space the page shows, under the title. */
   readonly space?: ReactNode
   readonly action?: ReactNode
 }) {
-  const { t, language } = useI18n()
+  const { t } = useI18n()
+  const bar = useContext(PageBarHost)
   const entry = route === undefined ? undefined : routeEntry(route)
   const heading = title ?? (entry === undefined ? "" : t(entry.label))
-  const lead = subtitle ?? (entry === undefined ? undefined : t(entry.purpose))
-  const docs = entry?.docs
+  // Inside the frame the page bar is the top row: the title and the action go there, and the Space line is not
+  // drawn (the switcher holds it).
+  if (bar !== undefined) return <PageBar title={heading}>{action === false ? null : action}</PageBar>
   return (
     <header className="page-header">
       <div className="page-heading">
         <h1>{heading}</h1>
         {space !== undefined && space !== null && space !== false && <div className="page-meta-row">{space}</div>}
-        {lead !== undefined && (
-          <p className="lead">
-            {intro !== undefined && <>{intro}{sentenceGap(language)}</>}
-            {lead}
-            {docs !== undefined && <>{sentenceGap(language)}<DocsLink path={docs}>{t("common.readDocs")}</DocsLink></>}
-          </p>
-        )}
       </div>
       <div className="page-actions">{action === false ? null : action}</div>
     </header>
@@ -426,7 +428,7 @@ export function PageHeader({ route, title, subtitle, intro, space, action }: {
 }
 
 /**
- * The browser tab's title for this screen: "{page} · Mirabase Console", or "Mirabase Console" with no page. `null`
+ * The browser tab's title for this screen: "{page}, Mirabase Console", or "Mirabase Console" with no page. `null`
  * leaves the title to a screen drawn inside this one (the edition's frame around the shell).
  */
 export function usePageTitle(page: string | null | undefined): void {
@@ -571,42 +573,6 @@ export function siteUrl(language: Language): string {
   return `${DOCS_ORIGIN}${language === "en" ? "/" : `/${language}`}`
 }
 
-/** A link out of the console: a new tab, marked with an arrow, announced as such. */
-function OutLink({ href, className, children }: { readonly href: string; readonly className?: string; readonly children: ReactNode }) {
-  const { t } = useI18n()
-  return (
-    <a href={href} className={className} target="_blank" rel="noopener noreferrer">
-      {children}<span className="topbar-out" aria-hidden="true">↗</span><span className="visually-hidden">{t("site.newTab")}</span>
-    </a>
-  )
-}
-
-/**
- * The console's own bar: the wordmark, a label saying where this is, and on the
- * right the two ways out, Docs and Website, each in a new tab. The site's page chips are gone: inside the app shell
- * they read as app navigation and "Overview" named two different pages. The look is still mirabase.io's (the same
- * wordmark, grey mono chips, the dashed rule once the page scrolls); the links are the console's.
- */
-/** The button that shows or hides the navigation (`shell/Sidebar.tsx`); the boot frame holds its place with a grey one. */
-export type TopbarNav =
-  | { readonly expanded: boolean; readonly controls: string; readonly id: string; readonly apple: boolean; readonly onToggle: () => void }
-  | "placeholder"
-
-function NavToggle({ nav }: { readonly nav: TopbarNav }) {
-  const { t } = useI18n()
-  if (nav === "placeholder") return <span className="nav-toggle is-placeholder" aria-hidden="true"><PanelIcon name="list" /></span>
-  const shortcut = nav.apple ? "⌘\\" : "Ctrl+\\"
-  return (
-    <button
-      type="button" id={nav.id} className="nav-toggle" aria-expanded={nav.expanded} aria-controls={nav.controls}
-      aria-label={t("nav.menu")} title={`${t("nav.menu")} (${shortcut})`} aria-keyshortcuts={nav.apple ? "Meta+\\" : "Control+\\"}
-      onClick={nav.onToggle}
-    >
-      <PanelIcon name="list" />
-    </button>
-  )
-}
-
 function ThemeMark({ theme }: { readonly theme: ConsoleTheme }) {
   if (theme === "dark") {
     return (
@@ -738,88 +704,20 @@ export function LanguageMenu() {
   )
 }
 
-export type TopbarCommand = {
-  readonly apple: boolean
-  readonly onOpen: () => void
-}
-
-export function Topbar({ nav, command }: { readonly nav?: TopbarNav | undefined; readonly command?: TopbarCommand | undefined } = {}) {
-  const { t, language } = useI18n()
-  const [scrolled, setScrolled] = useState(false)
-  useEffect(() => {
-    const update = () => { setScrolled(window.scrollY > 0) }
-    update()
-    window.addEventListener("scroll", update, { passive: true })
-    return () => { window.removeEventListener("scroll", update) }
-  }, [])
-  return (
-    <header className="topbar" data-scrolled={scrolled}>
-      {nav !== undefined && <NavToggle nav={nav} />}
-      {/* 字标回概览：在页面内换路由，不整页重载。带修饰键或非左键的点击照浏览器的来（新标签页打开）。 */}
-      <a
-        href="/" className="brand" aria-label={t("brand.home")}
-        onClick={(event) => {
-          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-          event.preventDefault()
-          if (leaveBlocked()) return
-          if (location.pathname !== "/" || location.search !== "") pushAddress("/")
-          announceNavigation()
-          scrollTo(0, 0)
-        }}
-      >
-        {/* 官网的产品字标写法：像素字标后接一块镂空 CONSOLE 的实心块。 */}
-        <ConsoleLockup className="brand-lockup" />
-      </a>
-      <nav className="topbar-pages" aria-label={t("site.label")}>
-        <OutLink href={docsUrl(language)} className="topbar-docs">{t("site.docs")}</OutLink>
-        {/* Below 420px the Website link leaves the bar; it stays in the account sheet and the palette. */}
-        <OutLink href={siteUrl(language)} className="topbar-website">{t("site.website")}</OutLink>
-      </nav>
-      <div className="topbar-actions">
-        {command !== undefined && (
-          <button
-            type="button"
-            className="topbar-cmd"
-            onClick={command.onOpen}
-            title={`${t("cmd.open")} (${command.apple ? "⌘K" : "Ctrl+K"})`}
-            aria-keyshortcuts={command.apple ? "Meta+K" : "Control+K"}
-          >
-            <span>{t("cmd.jump")}</span>
-            <kbd>{command.apple ? "⌘K" : "Ctrl K"}</kbd>
-          </button>
-        )}
-        <ThemeToggle />
-        <LanguageMenu />
-      </div>
-    </header>
-  )
-}
-
 /**
  * What the console draws while the session is being read and a session probably exists (`signed-in-marker.ts`): the
- * app's own frame with grey blocks where the sidebar and the page will be. Not the sign-in frame: that one made every
- * full-page entry look like being signed out for a moment.
+ * frame's own boxes with nothing in them (`shell/frame.css`), so the sidebar's column and the bar stand where they
+ * will and nothing moves when the frame arrives. Not the sign-in frame: that one made every full-page entry look
+ * like being signed out for a moment.
  */
 export function BootShell() {
   const { t } = useI18n()
   return (
-    <div className="app boot-shell">
-      <Topbar nav="placeholder" />
-      <div className="layout" aria-hidden="true">
-        <div className="sidebar">
-          {[2, 4, 6].map((rows, group) => (
-            <div key={group} className="sidebar-group boot-group">
-              <span className="skeleton boot-title" />
-              {Array.from({ length: rows }, (_, row) => <span key={row} className="skeleton boot-link" />)}
-            </div>
-          ))}
-        </div>
-        <div className="content boot-content">
-          <span className="skeleton boot-heading" />
-          <span className="skeleton boot-line" />
-          <span className="skeleton boot-block" />
-        </div>
-      </div>
+    <div className="x-app" data-ghost="true">
+      <div className="x-side" aria-hidden="true" />
+      <main className="x-main" id="main" tabIndex={-1}>
+        <div className="x-pagebar x-frame-bar" aria-hidden="true" />
+      </main>
       <p className="visually-hidden" role="status">{t("common.loading")}</p>
     </div>
   )

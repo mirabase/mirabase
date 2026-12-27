@@ -10,14 +10,14 @@ Anyone with a GitHub account can open an issue. You do not need to ask first, be
 - **Ask for a feature.** [Open a feature request](https://github.com/mirabase/mirabase/issues/new?template=feature_request.yml). The problem is enough to start with; add the API you would like if you have one in mind.
 - **Ask us to connect a tool.** [Name the agent, app or framework](https://github.com/mirabase/mirabase/issues/new?template=integration_request.yml) and what it should do with Mirabase.
 - **Share a use case.** [Tell us what you use Mirabase for](https://github.com/mirabase/mirabase/issues/new?template=use_case.yml), or show something you built, and what got in the way.
-- **Pick up a first task.** [docs/community/good-first-issues.md](docs/community/good-first-issues.md) lists small, well-described tasks for new contributors; issues labeled [`help wanted`](https://github.com/mirabase/mirabase/labels/help%20wanted) are larger. See [Your first contribution](#your-first-contribution).
+- **Pick up a first task.** [Start here (#151)](https://github.com/mirabase/mirabase/issues/151) lists open tasks, from a few hours of work to bigger projects. See [Your first contribution](#your-first-contribution).
 - **Fix the docs.** Small fixes can go straight to a pull request. If something is unclear, [say so](https://github.com/mirabase/mirabase/issues/new?template=documentation.yml).
-- **Ask a question.** Use [Discussions](https://github.com/mirabase/mirabase/discussions). [SUPPORT.md](SUPPORT.md) lists where each kind of question goes.
+- **Ask a question.** Use [Discussions](https://github.com/mirabase/mirabase/discussions). [SUPPORT.md](.github/SUPPORT.md) lists where each kind of question goes.
 - **Report a vulnerability.** Follow [SECURITY.md](SECURITY.md). Do not open a public issue.
 
 ## Your first contribution
 
-1. Pick a task from [docs/community/good-first-issues.md](docs/community/good-first-issues.md). Each one says what is wrong, where to look, and how to tell it is done. If it has an issue on GitHub (labeled `good first issue`), claim it there; if not, say which one you take in [Q&A](https://github.com/mirabase/mirabase/discussions/categories/q-a).
+1. Pick a task from [Start here (#151)](https://github.com/mirabase/mirabase/issues/151). Each one explains why it matters, where to look, and how to tell when it is done.
 2. Claim it (next section), then set up your environment and run the tests for the area you change ([Which tests to run](#which-tests-to-run)).
 3. Open a pull request that says `Closes #<issue>` when the task has an issue. A draft pull request is a good way to ask early questions.
 
@@ -36,7 +36,7 @@ In the order it helps most right now:
 3. **Integrations and examples.** Adapters for agent frameworks (`integrations/`), guides for MCP hosts (`integrations/mcp/hosts/`), and examples of a real workflow (`examples/`). Open an issue before a new integration: say which framework and who uses it, because every integration is published and kept working with each release.
 4. **Document parsing.** Files that parse badly, with a sample you may share, and fixes in `packages/document-parsing/`. A new file type is an engine change: issue first.
 5. **SDKs and the CLI.** Clearer errors and examples, and features one SDK has and another lacks (TypeScript, Python, Go).
-6. **Docs.** The scenario guides on the roadmap, corrections, and the translated README files (de, es, fr, ja, ko, zh-CN), where a native speaker's corrections are especially welcome.
+6. **Docs.** Corrections, and the translated README files in `docs/i18n/` (de, es, fr, ja, ko, zh-CN), where a native speaker's corrections are especially welcome.
 7. **Measurements.** Running the [benchmarks](docs/benchmarks.md) on your own hardware and models, and new measurements made as [docs/measuring.md](docs/measuring.md) describes.
 
 Changes to authentication, permissions, tenancy, migrations or retrieval ranking are welcome too. Start with an issue, and expect a slower and more careful review.
@@ -52,7 +52,7 @@ So that nobody spends a weekend on a pull request that will be closed:
 - **A new runtime dependency without a reason.** Every one is something each self-hoster runs and we patch; say in the issue why it is worth that.
 - **Bulk changes**: reformatting, renaming or "cleaning up" many files at once, or spelling-only changes spread across the tree. Fixing a typo in the page you were reading is welcome.
 - **Unreviewed generated code** (see [Using AI tools](#using-ai-tools)).
-- **A change to public API behaviour that skips the `rfc` process** in [GOVERNANCE.md](GOVERNANCE.md).
+- **A change to public API behaviour that skips the `rfc` process** in [GOVERNANCE.md](.github/GOVERNANCE.md).
 
 If you are not sure, ask in the issue or in [Ideas](https://github.com/mirabase/mirabase/discussions/categories/ideas) before you write code.
 
@@ -70,7 +70,7 @@ We welcome pull requests. To make sure your time is well spent:
 2. Keep one change per pull request, with tests ([What we check before merging](#what-we-check-before-merging)). Public behaviour changes need docs and a `CHANGELOG.md` entry.
 3. Sign off every commit (see [Commits](#commits)).
 4. CI must be green. The pull request template lists what to check before you ask for review.
-5. Changes to the public API or the data model follow the `rfc` process in [GOVERNANCE.md](GOVERNANCE.md).
+5. Changes to the public API or the data model follow the `rfc` process in [GOVERNANCE.md](.github/GOVERNANCE.md).
 
 By contributing, you agree that your contribution is licensed under the [Apache License 2.0](LICENSE).
 
@@ -86,24 +86,24 @@ We want your pull request merged. These are the points a review looks at, so you
 
 ### Who reviews
 
-Pull requests are reviewed by the **maintainers** listed in [MAINTAINERS.md](MAINTAINERS.md). One approving review from a maintainer is needed to merge; changes to the engine's data model, permissions or migrations need a second one once the project has a second maintainer (it has one for now). The project has one maintainer, who triages once a week and aims to answer a new issue within 7 days and to review a pull request within 14; security reports and `priority/p0` issues are looked at every working day. These are targets, not guarantees. [docs/community/triage.md](docs/community/triage.md) describes what happens to an issue or a pull request and what each status label means. Other users can often help sooner in [Discussions](https://github.com/mirabase/mirabase/discussions). If a pull request has had no response after that, a polite ping in it is welcome.
+Pull requests are reviewed by the **maintainers** listed in [MAINTAINERS.md](.github/MAINTAINERS.md). One approving review from a maintainer is needed to merge; changes to the engine's data model, permissions or migrations need a second one once the project has a second maintainer (it has one for now). The project has one maintainer, who triages once a week and aims to answer a new issue within 7 days and to review a pull request within 14; security reports and `priority/p0` issues are looked at every working day. These are targets, not guarantees. [docs/community/triage.md](docs/community/triage.md) describes what happens to an issue or a pull request and what each status label means. Other users can often help sooner in [Discussions](https://github.com/mirabase/mirabase/discussions). If a pull request has had no response after that, a polite ping in it is welcome.
 
 Maintainers label pull requests when they merge them: one `type/*` label (it decides the section of the release notes, see `.github/release.yml`), and `breaking` or `migration` when they apply. The full set of labels is in [.github/labels.yml](.github/labels.yml).
 
-### How approved pull requests reach main (for now)
+<a id="how-approved-pull-requests-reach-main-for-now"></a>
 
-For now, code here is exported from the maintainers' internal repository. Each export arrives on `main` as one ordinary commit.
+### How approved pull requests reach main
 
-Pull requests are reviewed here under the rules above. After approval, a maintainer does not merge the pull request on GitHub. They apply the change in the internal repository, and it reaches `main` in the next export commit. That commit includes a `Co-authored-by` line so GitHub credits you, and the release notes of the next version list you. The pull request is then labeled `landed` and closed with a link to that commit: closed with `landed` means accepted.
+A maintainer squash-merges the approved pull request on GitHub. It reaches `main` as one commit that keeps you as the author, and the release notes of the next version list you.
 
-If an export changes the same files, you may be asked to rebase. This is temporary. Once `main` is developed in this repository directly, pull requests will be merged here.
+For older pull requests, closed with the `landed` label means accepted.
 
 ### Commits
 
 - **Sign off every commit** with `git commit -s`. This adds a `Signed-off-by: Your Name <you@example.com>` line and certifies the [Developer Certificate of Origin](https://developercertificate.org/): you wrote the change, or have the right to submit it under the project's license. The name and email must match the commit author. Forgot? `git commit --amend -s` for the last commit, `git rebase --signoff main` for all of them. The `DCO` check on each pull request reports commits without a sign-off.
 - **Message format**: a short summary line in the imperative, prefixed with the kind of change and, optionally, the area: `fix(sdk-python): refuse an empty path parameter`. Kinds: `feat`, `fix`, `docs`, `test`, `perf`, `refactor`, `build`, `ci`, `chore`. Add `!` after the kind for a breaking change (`feat(api)!: …`) and explain the break in the body.
 - Write commit messages, comments and user-facing text in English.
-- The pull request title should follow the same format: the change reaches `main` as one commit (see [How approved pull requests reach main](#how-approved-pull-requests-reach-main-for-now)), and once pull requests are merged here directly they will be squashed.
+- The pull request title should follow the same format: a maintainer squash-merges it into `main` as one commit (see [How approved pull requests reach main](#how-approved-pull-requests-reach-main)).
 
 ### Using AI tools
 
@@ -222,7 +222,7 @@ Run `pnpm check` (the linter, the type check and the engine's unit tests; no Doc
 | `packages/*` | `pnpm test:packages` | |
 | Engine code (`apps/mirabase-engine/`) | `pnpm test:unit`, then the related files with the test stack (`pnpm test:stack:up`, then `pnpm --filter @mirabase/engine test src/<dir>/<file>.test.ts`) | Docker |
 | Engine routes, migrations, retrieval | `pnpm test:integration` | Docker, a while |
-| The object store adapter (`apps/mirabase-engine/src/object-store/`) | With the test stack up (`pnpm test:stack:up`): `./scripts/dev-certs.sh`, `docker compose -f docker-compose.object-store-test.yml up -d --wait objects` and `docker compose -f docker-compose.object-store-test.yml run --rm bucket`, then `MIRABASE_TEST_S3_LENIENT_STORE=1 pnpm --filter @mirabase/engine test src/object-store/s3-live.test.ts` | Docker |
+| The object store adapter (`apps/mirabase-engine/src/object-store/`) | With the test stack up (`pnpm test:stack:up`): `./scripts/dev-certs.sh`, `docker compose -f scripts/dev/docker-compose.object-store-test.yml up -d --wait objects` and `docker compose -f scripts/dev/docker-compose.object-store-test.yml run --rm bucket`, then `MIRABASE_TEST_S3_LENIENT_STORE=1 pnpm --filter @mirabase/engine test src/object-store/s3-live.test.ts` | Docker |
 | TypeScript SDK (`sdk/`) | `pnpm test:sdk` | |
 | Python SDK (`sdk-python/`) | `pnpm test:python` | Python 3.11+ |
 | CLI (`clients/mirabase-cli/`) | `pnpm test:go`, and `gofmt -l .` prints nothing | Go |
@@ -234,7 +234,7 @@ Run `pnpm check` (the linter, the type check and the engine's unit tests; no Doc
 ## Code style
 
 - TypeScript and JavaScript are checked by Biome and compiled with strict options. Go is formatted with `gofmt` and checked with `go vet`.
-- `pnpm check:boundaries` enforces the module boundaries and the engine's layers in `architecture.modules.json`: a new engine directory must be placed in a layer, and an inner layer may not start importing an outer one ([docs/architecture.md](docs/architecture.md#layers-and-the-dependency-rule)).
+- `pnpm check:boundaries` enforces the module boundaries and the engine's layers in `scripts/architecture/modules.json`: a new engine directory must be placed in a layer, and an inner layer may not start importing an outer one ([docs/architecture.md](docs/architecture.md#layers-and-the-dependency-rule)).
 - The pre-commit hook runs `./scripts/hooks/lint.sh`. Run it and `pnpm check` before you push.
 - A new endpoint or MCP tool needs its TypeSpec definition in `schema/developer/`, tests, and a `CHANGELOG.md` entry.
 - A new environment variable needs a description in `docs/environment-variables.json`. Then run `pnpm env:reference` to regenerate the reference and `.env.example`.

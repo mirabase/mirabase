@@ -8,6 +8,12 @@ MODEL_BYTES=639150592
 EMBED_ALIAS=qwen3-embedding-0.6b
 OLLAMA_ADDRESS=127.0.0.1:11434
 
+embedding_settings() {
+  export MIRABASE_EMBEDDING=local
+  export MIRABASE_EMBED_URL=http://$OLLAMA_ADDRESS/v1
+  export MIRABASE_EMBED_MODEL=$EMBED_ALIAS
+}
+
 start_bundled_embeddings() {
   mkdirs node 0750 "$DATA/models" "$DATA/ollama"
   # In the background, so that a TERM during the download stops it instead of waiting for it.
@@ -38,10 +44,13 @@ start_bundled_embeddings() {
   if ! run_as node env OLLAMA_HOST="$OLLAMA_ADDRESS" ollama show "$EMBED_ALIAS" > /dev/null 2>&1; then
     # shellcheck disable=SC2016 # expanded by the inner shell
     run_as node sh -c 'printf "FROM %s\n" "$1" > "$2"' sh "$DATA/models/$MODEL_FILE" "$DATA/ollama/Modelfile"
-    run_as node env OLLAMA_HOST="$OLLAMA_ADDRESS" HOME="$DATA/ollama" ollama create "$EMBED_ALIAS" -f "$DATA/ollama/Modelfile" > /dev/null 2>&1 \
-      || { log "could not load the embedding model into Ollama (see $DATA/ollama.log)"; exit 1; }
+    # Copies the model file, which can take longer than `docker stop` waits: in the background, like the download.
+    ( exec_as node env OLLAMA_HOST="$OLLAMA_ADDRESS" HOME="$DATA/ollama" ollama create "$EMBED_ALIAS" -f "$DATA/ollama/Modelfile" ) \
+      > /dev/null 2>&1 &
+    # shellcheck disable=SC2034 # read by start.sh, which sources this file
+    fetch_pid=$!
+    wait "$fetch_pid" || { fetch_pid=""; log "could not load the embedding model into Ollama (see $DATA/ollama.log)"; exit 1; }
+    fetch_pid=""
   fi
-  export MIRABASE_EMBEDDING=local
-  export MIRABASE_EMBED_URL=http://$OLLAMA_ADDRESS/v1
-  export MIRABASE_EMBED_MODEL=$EMBED_ALIAS
+  embedding_settings
 }

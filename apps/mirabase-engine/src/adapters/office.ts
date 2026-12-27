@@ -246,11 +246,17 @@ function collectElementBodies(xml: string, tag: string): readonly { readonly ope
   return out
 }
 
-/** Decodes the five predefined entities and numeric references, which is all OOXML uses. */
+/**
+ * Decodes the five predefined entities and numeric references, which is all OOXML uses. A number that is no character
+ * (0, or above U+10FFFF) stays as written: `String.fromCodePoint` would throw and the whole file would be unreadable.
+ * One half of a UTF-16 pair without the other becomes U+FFFD: PostgreSQL refuses it in JSON.
+ */
 export function decodeXmlEntities(text: string): string {
+  const character = (reference: string, code: number): string => code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : reference
   return text
-    .replaceAll(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replaceAll(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replaceAll(/&#x([0-9a-fA-F]+);/g, (reference, hex: string) => character(reference, Number.parseInt(hex, 16)))
+    .replaceAll(/&#(\d+);/g, (reference, dec: string) => character(reference, Number.parseInt(dec, 10)))
+    .toWellFormed()
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')

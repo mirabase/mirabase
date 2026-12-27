@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "name": "project-memory",
+  "title": "Project memory for coding agents",
+  "summary": "Decisions, conventions, traps and progress of a repository in one place that Claude Code, Codex and Cursor share.",
+  "language": "en",
+  "author": { "name": "Mirabase", "url": "https://github.com/mirabase" },
+  "translations": {
+    "zh-CN": {
+      "title": "编程 Agent 的项目记忆",
+      "summary": "把一个仓库的决定、约定、踩过的坑和进度放在一处，Claude Code、Codex 和 Cursor 共用。"
+    }
+  },
+  "agents": [
+    {
+      "name": "coder",
+      "clients": ["claude-code", "codex", "cursor"],
+      "access": "write",
+      "instructions": "instructions.md",
+      "prompt": "Read the project memory. Where did the last session stop, what should be done first, and what must I leave alone? Name the file behind each answer."
+    }
+  ],
+  "questions": [
+    {
+      "ask": "Why did we stop using Redis for background jobs?",
+      "file": "/decisions/0006-jobs-in-postgres.md",
+      "answer": "We stopped using Redis for background jobs because a change to a booking and the mail about it could not be saved in one transaction."
+    },
+    {
+      "ask": "Where did the last session stop, and what do I do first?",
+      "file": "/handoff.md",
+      "answer": "The last session stopped in the job that ends an offer on the waiting list."
+    },
+    {
+      "ask": "How is the firing fee calculated now?",
+      "file": "/decisions/0007-fee-by-shelf-space.md",
+      "answer": "The firing fee is the price of the firing divided by the kiln's half shelves, times the half shelves a member booked."
+    },
+    {
+      "ask": "What is blocked, and who are we waiting for?",
+      "file": "/progress.md",
+      "answer": "blocked until Old Dairy sends the price of a cone 10 firing."
+    },
+    {
+      "ask": "Why is an invoice total two numbers next to each other?",
+      "file": "/traps/sum-comes-back-as-text.md",
+      "answer": "The `pg` driver returns a `bigint` as a string, because it may not fit into a JavaScript number."
+    },
+    {
+      "ask": "How do I add an index in a migration without blocking bookings?",
+      "file": "/traps/index-in-a-migration.md",
+      "answer": "Put the index in a migration file of its own, and make its first line `-- no-transaction`."
+    },
+    {
+      "ask": "后台任务为什么不再用 Redis？",
+      "language": "zh-CN",
+      "file": "/decisions/0006-jobs-in-postgres.md",
+      "answer": "We stopped using Redis for background jobs because a change to a booking and the mail about it could not be saved in one transaction."
+    },
+    {
+      "ask": "Stripe 的 webhook 事件重复了怎么处理？",
+      "language": "zh-CN",
+      "file": "/traps/stripe-sends-events-twice.md",
+      "answer": "Save the event's id in `stripe_events` first."
+    }
+  ],
+  "recording": "demo.gif"
+}

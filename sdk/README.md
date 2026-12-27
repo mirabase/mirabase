@@ -16,8 +16,8 @@ This package is the TypeScript client for the Mirabase Developer API (`https://a
 version files, search them, compile a context pack within a token budget, get answers with citations, keep memories,
 and give each end user a Space of their own.
 
-**Get an API key.** On Mirabase Cloud, sign in to the [console](https://console.mirabase.io), create a key on the API
-keys page and run `export MIRABASE_API_KEY=mb_live_...`; the free plan needs no card. The engine is open source
+**Get an API key.** On Mirabase Cloud, sign in to the [console](https://console.mirabase.io), create a key in Agents
+and run `export MIRABASE_API_KEY=mb_live_...`; the free plan needs no card. The engine is open source
 (Apache-2.0): to [run it yourself](https://mirabase.io/developers/self-hosting), use a key it issued and set
 `MIRABASE_API_URL` to its address.
 
@@ -48,6 +48,10 @@ Node.js 20.3 or newer; ESM only, no runtime dependencies. The type declarations 
 ```sh
 npm install @mirabase/sdk
 ```
+
+On GitHub, this README on `main` can describe functions that no release has yet: the
+[changelog](https://github.com/mirabase/mirabase/blob/main/CHANGELOG.md) lists them under "Unreleased". The npm page describes the
+latest release.
 
 To build it from a checkout of this repository instead (Node.js 24 and pnpm):
 
@@ -96,7 +100,7 @@ request with `MirabaseConfigError` (`invalid_space_id`).
 
 Three results are easy to misread. A memory made with `mb.memories.create` is not in `mb.search(...)` unless you pass
 `{ include: ["memory"] }` (`mb.memories.list({ q: "..." })` matches memory text literally). A write can be `searchable`
-before it is indexed: its hits carry `freshness: "pending_index"` and a long file is found by its first 64 KiB only,
+before it is indexed: its hits carry `freshness: "pending_index"` and matched by words only, and a file over 64 KiB is not found yet,
 so wait with `mb.processing.wait(receipt)` (below) instead of trusting the write response. And `mb.answer` resolves
 normally with `status: "abstained"` when it has no answer, for example `reason: "deadline_exceeded"` after 20 seconds
 on a slow local model: read `status` every time. A server you run gets more time with
@@ -120,6 +124,37 @@ names such as `http://mirabase:4010`, unless you pass `allowInsecureHttp: true`;
 fragment; never a link-local address such as a cloud metadata service. A redirect to another origin does not carry
 the key.
 
+
+## Read a file only when it changed
+
+`mb.files.readIfChanged(path, etag)` downloads a file only when it is no longer the version you hold:
+
+```ts
+import { Mirabase } from "@mirabase/sdk";
+
+const mb = new Mirabase(); // reads MIRABASE_API_KEY and MIRABASE_API_URL
+const path = "/notes/plan.md";
+await mb.files.write(path, "We ship on Friday.\n");
+
+let { etag } = await mb.files.read(path); // keep the etag of what you read
+
+async function askAgain() {
+  const file = await mb.files.readIfChanged(path, etag);
+  if (file === undefined) {
+    console.log("unchanged"); // nothing was downloaded
+    return;
+  }
+  etag = file.etag; // the etag for next time
+  console.log("changed:", file.text().trim(), etag);
+}
+
+await askAgain(); // unchanged
+await mb.files.write(path, "We ship on Monday.\n");
+await askAgain(); // changed: We ship on Monday. "ver_..."
+```
+
+The `etag` can come from an earlier read (`file.etag`), from a write (`written.entry.file?.etag`) or from a `tree`
+listing (`node.etag`, on files). Pass it back exactly as you received it, including the quotes.
 
 ## Read a retrieval trace
 
@@ -150,8 +185,13 @@ const recent = await mb.entries.list({ limit: 20 }).take(20);
 ## Retries, timeouts and idempotency
 
 - **Retries.** Up to `maxRetries` (default 3) on connection failures, 5xx and 429, with full-jitter exponential
-  backoff (0.5 s base, 8 s cap). A `Retry-After` from the service is honoured; one longer than `maxRetryAfterMs`
-  (default 60 s) is returned as the error instead of waited out.
+  backoff (0.5 s base, 8 s cap). After a `Retry-After` from the service the SDK waits that long plus the backoff, so
+  clients that were refused together do not come back together; one longer than `maxRetryAfterMs` (default 60 s) is
+  returned as the error instead of waited out.
+- **Large uploads.** `timeoutMs` and `maxRetries` given to `files.write` apply to every request of the upload of a file
+  over 16 MiB. Four parts of 16 MiB share the connection, and in the completion the service reads the whole file, so
+  leave time for both. `signal` stops the upload; the SDK then still cancels it at the service. `onResponse` is called
+  with the service's responses, not with the object store's.
 - **Only what is safe to repeat.** Reads, and calls that carry an `Idempotency-Key`, are retried. The SDK creates
   the key once per call and sends the same one on every retry: a retried write replays the first result instead of
   writing twice, and a retried `search`, `context` or `answer` is not charged again on a deployment that charges per request (the service remembers a key, with
@@ -159,7 +199,10 @@ const recent = await mb.entries.list({ limit: 20 }).take(20);
   answer is retried only while it opens, and is charged when it completes. A call that is not safe to repeat (a
   `DELETE`) is retried on 429 only, which the service sends before doing anything. 402 is never retried.
 - **Timeouts.** `timeoutMs` (default 60 s) applies to each attempt, until the response headers arrive for a
-  download or a stream. Every method also takes `signal` to cancel.
+  download or a stream. When neither the client nor the call sets it, a request that sends over 3.75 MB of a file gets
+  longer: its size at 0.5 Mbit/s, 268 s for a 16 MiB part. Four parts are sent at once, so a large upload needs about
+  2 Mbit/s in total. A file of up to 16 MiB goes to the service in one request, which the service stops reading after
+  180 s by default. Every method also takes `signal` to cancel.
 
 ```ts
 const mb = new Mirabase({ maxRetries: 5, timeoutMs: 20_000 });
@@ -174,8 +217,8 @@ await mb.answer("When do we ship?", { idempotencyKey: `${jobId}:answer` }); // a
 ## Usage, cost and rate limits
 
 Each response says how much it cost and how much of your rate limit is left. `responseMeta(result)` reads it for a
-result the API returned as a JSON object (most calls), and `onResponse` sees every response, retried attempts and
-failures included. `tokens` is set on deployments that sell prepaid tokens, for operations that charge.
+result the API returned as a JSON object (most calls), and `onResponse` sees every response of the service, retried
+attempts and failures included. `tokens` is set on deployments that sell prepaid tokens, for operations that charge.
 
 ```ts
 import { Mirabase, responseMeta } from "@mirabase/sdk";
@@ -294,7 +337,8 @@ await mb.processing.waitAll(results.map((result) => result.write).filter((write)
 ## Memory for your LLM client
 
 Wrap the OpenAI or Anthropic client you already have. Each chat call then gets the relevant context from
-Mirabase added to its prompt, and the turn (the user message and the reply text) is stored afterwards.
+Mirabase added at the end of its last user message, and the turn (the user message and the reply text) is stored
+afterwards.
 
 ```ts
 import OpenAI from "openai";
@@ -307,7 +351,8 @@ await openai.chat.completions.create(withMirabase({ model, messages }, { space: 
 await openai.mirabase.flush(); // turns are stored in the background; wait for them before exiting
 ```
 
-`wrapAnthropic(new Anthropic(), { mirabase })` does the same for `messages.create`.
+`wrapAnthropic(new Anthropic(), { mirabase, sessionId })` does the same for `messages.create`. Give each conversation
+its own `sessionId`, in the options or per call: calls without one all count as the same conversation.
 
 For any other way of calling a model (`fetch`, a local model, another SDK), `autoMemory` does the same around a
 function you write. It takes the options of `wrapOpenAI` and imports no model SDK:
@@ -316,10 +361,13 @@ function you write. It takes the options of `wrapOpenAI` and imports no model SD
 import { autoMemory, Mirabase } from "@mirabase/sdk";
 
 const memory = autoMemory({ mirabase: new Mirabase(), sessionId: "chat-42" });
-// `messages` has the context in a system message; `context` is the same text for APIs with a separate system prompt.
-const reply = await memory.run(messages, (messages, context) => callMyModel(messages));
+// The function gets a copy of your messages with the context in it. Send that copy, and keep your own messages.
+const reply = await memory.run(messages, (withContext) => callMyModel(withContext));
 await memory.flush();
 ```
+
+The function's second argument is the context found for this question, for your own use. It is already in the
+messages: do not put it into the system prompt too, because that would change the start of every request.
 
 The reply text that is stored is the returned string, or the text of a chat-completions or messages response
 object; pass `{ replyText: (reply) => ... }` for another shape.
@@ -332,12 +380,61 @@ object; pass `{ replyText: (reply) => ... }` for another shape.
 - **It never fails your model call.** Recall waits at most `recallTimeoutMs` (3 seconds) before the model call goes ahead without context, and after three
   failed reads in a row for 30 seconds. Errors go to `onError(error, stage)`; without it, the first of each
   kind is written with `console.warn`.
+- **The prompt cache of your model provider stays usable.** Context stays with the user message it was read for. Later
+  calls of the conversation send it there again, with the same text, so each request is a complete prefix of the next
+  one. A turn whose read fails gets no context and keeps that of the turns before it. The steps of a tool loop get what
+  the first step got. This holds as long as you add to the end of the conversation and change nothing before it.
+  Anthropic caches only up to the `cache_control` breakpoints you set yourself.
+- **Earlier context stays in the request**, up to `budgetTokens` (2,500 by default) for each question. A long
+  conversation therefore grows faster. The provider's cache makes the repeated part cheap; without it (no `cache_control`,
+  or a pause longer than the cache lives) those tokens cost more than context for one question alone. For
+  conversations with long pauses, look at a cache with a longer life, such as Anthropic's one hour. To send less, lower
+  `budgetTokens` or drop old messages.
+- **Changes that miss the cache:** other messages before the last question, another system prompt or other tools, and
+  another `space`, `recallSpaces` or `budgetTokens` for one call, which counts as another conversation. When you drop or
+  edit messages, or regenerate a reply, and it is not certain which one a message is, it goes out without context.
+- **What was sent is kept in the memory of the process**, by conversation: `sessionId`, Space, Spaces read and budget. The
+  1,000 conversations used last are kept, up to 16 million characters in all. See below for a restart, a second server
+  or a wrapper made for each request.
 - **Citation marks.** The context asks the model to cite sources as `[c1]`. The reply you get keeps them; the
   stored copy does not.
 - **What has memory.** `chat.completions.create` and `messages.create`, streaming included, also on the
   clients `withOptions()` returns. These run **without memory**, and say so once through `onError` (stage
   `"unsupported"`): OpenAI's `responses.*`, `chat.completions.parse()`, `.stream()`, `.runTools()`;
   Anthropic's `messages.stream()`, `messages.parse()`, `beta.messages.*`.
+
+### A conversation that goes on in another process
+
+Your messages do not contain the context, so another process, or a new wrapper, does not know what was sent with the
+earlier ones. Restore it before every call and save it after, next to your messages. Restoring what is already known
+changes nothing:
+
+```ts
+const { messages, context } = await db.load(chatId);
+if (context) await openai.mirabase.restoreContext(context, { sessionId: chatId });
+// ... the model call, with { sessionId: chatId } ...
+await db.save(chatId, { messages, context: await openai.mirabase.saveContext({ sessionId: chatId }) });
+```
+
+`saveContext()` returns plain JSON. **It holds memory text**: store it as carefully as the conversation. Pass both methods
+the options you pass to the calls (`sessionId`, `space`, `recallSpaces`, `budgetTokens`). A saved context of another
+conversation, Space or budget is refused with `saved_context_mismatch`. On `autoMemory` the methods are on the object
+itself: `memory.saveContext()`.
+
+Without it, the earlier user messages go out without their context, which means:
+
+- the model no longer sees what was found for earlier questions;
+- the provider's prompt cache is missed, from the first earlier message that had context. With a new wrapper for every
+  request, that is at every question;
+- if you replay Anthropic thinking blocks, the call can fail. Anthropic documents that its newer models refuse a request
+  with a 400 when anything before a thinking block has changed, and all later ones too, until you remove those
+  blocks or set `thinking.block_binding.prefix_mismatch_behavior` to `"drop_block"` (a beta).
+
+The same happens to a conversation that was dropped because more than 1,000 others were used since, unless you restore it.
+
+**Deleting a memory** changes what later questions find. The text that was sent before stays in the conversation: it is
+sent again with its message, and it is in every state you saved. To stop that, go on under a new `sessionId` and
+delete the saved state.
 
 ## Errors
 

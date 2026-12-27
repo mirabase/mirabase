@@ -81,6 +81,7 @@ async function expectError(response: Response, status: number, code: string): Pr
 const SPACE_WRITES: readonly (readonly [string, string, string, unknown])[] = [
   ["PATCH", "/v2/spaces/:space_id", ROOT, { name: "改名" }],
   ["DELETE", "/v2/spaces/:space_id", ROOT, undefined],
+  ["POST", "/v2/spaces/:space_id/transfer", `${ROOT}/transfer`, { actor_id: "principal-stranger" }],
   ["PUT", "/v2/spaces/:space_id/members/:principal_id", `${ROOT}/members/principal-stranger`, { role: "viewer" }],
   ["DELETE", "/v2/spaces/:space_id/members/:principal_id", `${ROOT}/members/principal-stranger`, undefined],
   ["POST", "/v2/spaces/:space_id/tree/operations", `${ROOT}/tree/operations`, { operations: [{ op: "mkdir", path: "/d" }] }],

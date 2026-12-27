@@ -1,4 +1,4 @@
-import type { Engine } from "../engine.js"
+import type { ProjectionScope } from "../engine.js"
 import { enqueueJob } from "../ingest.js"
 import { reportProjectionDrift } from "./drift-report.js"
 import type { Transaction } from "@mirabase/database"
@@ -60,7 +60,7 @@ export type ProjectionReconciliationOptions = {
  * Also used by `backfill.ts`.
  */
 export async function scheduleRepairJob(
-  engine: Engine,
+  engine: ProjectionScope,
   input: { readonly entryId: string; readonly observedProjectionVersion: number },
 ): Promise<void> {
   await engine.db.transaction(async (tx) => {
@@ -124,7 +124,7 @@ async function realignLedgerWithCurrentVersion(tx: Transaction, tenant: string, 
  * Per-collection drift counts and alerts go through `reportProjectionDrift`.
  */
 export async function reconcileSearchProjection(
-  engine: Engine,
+  engine: ProjectionScope,
   options: ProjectionReconciliationOptions = {},
 ): Promise<ProjectionReconciliationReport> {
   const searchIndex = engine.searchIndex
@@ -189,7 +189,7 @@ export async function reconcileSearchProjection(
  *
  * Orphans are not handled: only reconciliation sees points the ledger never recorded.
  */
-export async function rebuildSearchProjection(engine: Engine): Promise<{ readonly scheduled: number }> {
+export async function rebuildSearchProjection(engine: ProjectionScope): Promise<{ readonly scheduled: number }> {
   const searchIndex = engine.searchIndex
   if (searchIndex === undefined) throw new SearchIndexUnavailableError()
 
@@ -219,7 +219,7 @@ export async function rebuildSearchProjection(engine: Engine): Promise<{ readonl
  *
  * The centroid collection is cleared too when it is configured, since the two collections drift independently.
  */
-export async function clearAndRebuildSearchProjection(engine: Engine): Promise<{ readonly scheduled: number }> {
+export async function clearAndRebuildSearchProjection(engine: ProjectionScope): Promise<{ readonly scheduled: number }> {
   const searchIndex = engine.searchIndex
   if (searchIndex === undefined) throw new SearchIndexUnavailableError()
 

@@ -12,10 +12,8 @@ import { captureMediaTypeSql } from "../entries/original-size.js"
  * Whether the startup backfill runs (`MIRABASE_LEGACY_LINEAGE_BACKFILL`, default on).
  *
  * It adds lineage to entries stored before the processing layer recorded it. The current pipeline records lineage
- * itself, so on a database written only by it the backfill merely records the existing lineage again as
- * `legacy_backfill`. The cost is significant: each processed version recomputes a state hash over all `legacy_backfill`
- * runs, artifacts and derivations of the tenant, which is quadratic in the tenant's versions, and every worker runs it
- * at startup. Such deployments can set it to off.
+ * itself, and versions whose lineage is complete are passed over, so on a database written only by it the backfill
+ * reads each tenant's versions once and writes nothing but the checkpoint. Off skips that read too.
  */
 export function resolveLegacyLineageBackfill(env: Readonly<Record<string, string | undefined>>): boolean {
   const raw = env["MIRABASE_LEGACY_LINEAGE_BACKFILL"]?.trim() ?? ""
@@ -40,7 +38,7 @@ const VERSION_PAGE = 500
 const TENANT_LIMIT = 256
 const PROCESSOR = { name: "mirabase-legacy-backfill", version: "1", configHash: hashParts(["legacy-lineage-v1"]) }
 
-type VersionRow = { readonly id: string; readonly entry_id: string; readonly tenant: string; readonly status: string; readonly capture_id: string | null; readonly published_at: string | Date | null }
+type VersionRow = { readonly id: string; readonly entry_id: string; readonly tenant: string; readonly status: string; readonly capture_id: string | null; readonly published_at: string | Date | null; readonly recorded: boolean }
 // `l0_path` is nullable (migration 0030: external originals). This backfill serves only entries written before lineage was recorded at write time,
 // which are all local L0, so an external original is treated as having no local bytes: the missing branch of `hashL0`
 // yields a stable placeholder hash and the object store is never contacted.
@@ -49,8 +47,9 @@ type DocumentRow = { readonly id: string; readonly title: string | null; readonl
 type ChunkRow = { readonly id: string; readonly document_id: string; readonly text: string }
 type EmbeddingRow = { readonly chunk_id: string; readonly model: string; readonly vector_text: string }
 type CheckpointRow = { readonly cursor_version_id: string | null; readonly processed_count: number; readonly state_hash: string | null; readonly completed: boolean }
+const UNSTARTED: CheckpointRow = { cursor_version_id: null, processed_count: 0, state_hash: null, completed: false }
 type BackfillOptions = { readonly checkpointName?: string; readonly maxVersions?: number }
-type VersionProcessInput = { readonly engine: Engine; readonly version: VersionRow; readonly checkpointName: string; readonly processedCount: number; readonly completed: boolean }
+type VersionProcessInput = { readonly engine: Engine; readonly version: VersionRow; readonly checkpointName: string; readonly from: CheckpointRow }
 export type BackfillResult = { readonly processed: number; readonly totalProcessed: number; readonly completed: boolean; readonly stateHash: string | null }
 
 export class LineageBackfillInputError extends Error {
@@ -107,6 +106,14 @@ async function loadCheckpoint(db: LineageDb, name: string): Promise<CheckpointRo
   return result.rows[0]
 }
 
+/**
+ * Lists versions after the cursor. `recorded` says that the pipeline recorded the version's lineage itself: its capture
+ * and its document, if it has one, have their artifacts. Chunks and the publication are not asked for: a version still
+ * being processed gets theirs later, and one without recallable content never does.
+ *
+ * An original in the object store (`l0_path` is null) does not count as missing: only a direct upload lacks its capture
+ * artifact, until parse has verified the bytes (`verifyObjectCapture`), and the backfill does not read that store.
+ */
 async function listVersions(
   db: LineageDb,
   tenant: string,
@@ -114,11 +121,23 @@ async function listVersions(
   limit: number,
 ): Promise<readonly VersionRow[]> {
   const result = await db.query<VersionRow>(
-    `SELECT v.id, v.entry_id, e.tenant, v.status, v.capture_id, v.published_at
-       FROM versions v JOIN entries e ON e.id = v.entry_id
-      WHERE e.tenant = $1 AND ($2::text IS NULL OR v.id > $2)
-      ORDER BY v.id ASC
-      LIMIT $3`,
+    `WITH page AS MATERIALIZED (
+       SELECT v.id, v.entry_id, e.tenant, v.status, v.capture_id, v.published_at
+         FROM versions v JOIN entries e ON e.id = v.entry_id
+        WHERE e.tenant = $1 AND ($2::text IS NULL OR v.id > $2)
+        ORDER BY v.id ASC
+        LIMIT $3
+     )
+     SELECT p.*, NOT (
+         EXISTS (SELECT 1 FROM captures c WHERE c.version_id = p.id AND c.l0_path IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM artifacts a
+             WHERE a.source_table = 'captures' AND a.source_id = c.id AND a.kind = 'capture'))
+         OR EXISTS (SELECT 1 FROM documents d WHERE d.version_id = p.id
+           AND NOT EXISTS (SELECT 1 FROM artifacts a
+             WHERE a.source_table = 'documents' AND a.source_id = d.id AND a.kind = 'document'))
+       ) AS recorded
+       FROM page p
+      ORDER BY p.id ASC`,
     [tenant, cursor, limit],
   )
   return result.rows
@@ -167,52 +186,35 @@ async function hashL0(engine: Engine, path: string | null): Promise<string> {
   return engine.l0.has(path) ? hashBytes(await engine.l0.getBytes(path)) : hashParts(["missing-l0", path])
 }
 
-async function stateHash(db: LineageDb): Promise<string> {
-  const runs = await db.query<{ readonly id: string; readonly version_id: string; readonly input_hash: string; readonly output_hash: string | null; readonly status: string }>(
-    `SELECT id, version_id, input_hash, output_hash, status
-       FROM processing_runs WHERE operation = 'legacy_backfill' ORDER BY id`,
-  )
-  const artifacts = await db.query<{ readonly id: string; readonly kind: string; readonly source_table: string; readonly source_id: string; readonly content_hash: string; readonly model_id: string | null; readonly created_by_run_id: string }>(
-    `SELECT a.id, a.kind, a.source_table, a.source_id, a.content_hash, a.model_id, a.created_by_run_id
-       FROM artifacts a JOIN processing_runs r ON r.id = a.created_by_run_id
-      WHERE r.operation = 'legacy_backfill' ORDER BY a.id`,
-  )
-  const derivations = await db.query<{ readonly id: string; readonly run_id: string; readonly input_artifact_id: string; readonly output_artifact_id: string; readonly relation: string }>(
-    `SELECT d.id, d.run_id, d.input_artifact_id, d.output_artifact_id, d.relation
-       FROM artifact_derivations d JOIN processing_runs r ON r.id = d.run_id
-      WHERE r.operation = 'legacy_backfill' ORDER BY d.id`,
-  )
-  const parts: (number | string)[] = ["runs", runs.rows.length]
-  for (const row of runs.rows) parts.push(row.id, row.version_id, row.input_hash, row.output_hash ?? "", row.status)
-  parts.push("artifacts", artifacts.rows.length)
-  for (const row of artifacts.rows) parts.push(row.id, row.kind, row.source_table, row.source_id, row.content_hash, row.model_id ?? "", row.created_by_run_id)
-  parts.push("derivations", derivations.rows.length)
-  for (const row of derivations.rows) parts.push(row.id, row.run_id, row.input_artifact_id, row.output_artifact_id, row.relation)
-  return hashParts(parts)
+/**
+ * Identifies the backfilled state by the versions in order and their input hashes. It extends the stored value instead
+ * of reading the recorded lineage back, so the cost of a version does not grow with the versions already done.
+ */
+function nextStateHash(previous: string | null, versionId: string, inputHash: string): string {
+  return hashParts(["legacy-lineage-v1", previous ?? "", versionId, inputHash])
 }
 
-async function checkpoint(
-  db: LineageDb,
-  name: string,
-  cursor: string | null,
-  processedCount: number,
-  completed: boolean,
-): Promise<string> {
-  const digest = await stateHash(db)
-  await db.query(
-    `INSERT INTO backfill_checkpoints (name, cursor_version_id, processed_count, state_hash, completed)
+/**
+ * Moves the checkpoint on from the cursor this process last saw. False means that another worker has moved it since:
+ * every worker starts the backfill, and the one that is behind leaves the tenant to the one ahead.
+ */
+async function advanceCheckpoint(db: LineageDb, name: string, from: string | null, to: CheckpointRow): Promise<boolean> {
+  const result = await db.query(
+    `INSERT INTO backfill_checkpoints AS c (name, cursor_version_id, processed_count, state_hash, completed)
      VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (name) DO UPDATE SET cursor_version_id = $2, processed_count = $3,
-       state_hash = $4, completed = $5, updated_at = now()`,
-    [name, cursor, processedCount, digest, completed],
+       state_hash = $4, completed = $5, updated_at = now()
+       WHERE NOT c.completed AND c.cursor_version_id IS NOT DISTINCT FROM $6
+     RETURNING c.name`,
+    [name, to.cursor_version_id, to.processed_count, to.state_hash, to.completed, from],
   )
-  return digest
+  return result.rows.length > 0
 }
 
-async function processVersion(input: VersionProcessInput): Promise<void> {
-  const { engine, version, checkpointName, processedCount, completed } = input
+async function processVersion(input: VersionProcessInput): Promise<CheckpointRow | undefined> {
+  const { engine, version, checkpointName, from } = input
   const tx = engine.db
-  await tx.transaction(async (db) => {
+  return tx.transaction(async (db) => {
     const captures = (await db.query<CaptureRow>(
       `SELECT id, kind, l0_path, ${captureMediaTypeSql("captures")} AS media_type FROM captures WHERE version_id = $1 ORDER BY id`,
       [version.id],
@@ -302,7 +304,12 @@ async function processVersion(input: VersionProcessInput): Promise<void> {
       const sourceId = captureId === undefined ? undefined : captureIds.get(captureId)
       if (sourceId !== undefined) await recordDerivation(db, { runId, inputArtifactId: sourceId, outputArtifactId: snapshotArtifactId, relation: "snapshotted" })
     }
-    if (version.status === "published" || version.published_at !== null) {
+    // Processing record retention deletes the publication of a replaced version whose chunks are gone
+    // (`lifecycle/processing-record-retention.ts`); it is not recorded again.
+    const replaced = chunks.length === 0 && (await db.query(
+      "SELECT 1 FROM entries WHERE id = $1 AND current_version_id <> $2 AND latest_version_id <> $2", [version.entry_id, version.id],
+    )).rows.length > 0
+    if ((version.status === "published" || version.published_at !== null) && !replaced) {
       const publicationArtifactId = await recordArtifact(db, {
         tenant: version.tenant, entryId: version.entry_id, versionId: version.id, kind: "publication", boundary: "l2_index",
         sourceTable: "versions", sourceId: version.id, contentHash: hashParts(["publication", version.id, ...outputIds].sort()), runId,
@@ -310,7 +317,11 @@ async function processVersion(input: VersionProcessInput): Promise<void> {
       for (const outputId of outputIds) await recordDerivation(db, { runId, inputArtifactId: outputId, outputArtifactId: publicationArtifactId, relation: "published" })
     }
     if (runState === "running") await succeedRun(db, runId, [inputHash, ...captureHashes, ...documents.map((row) => hashBytes(row.content)), ...chunks.map((row) => hashBytes(row.text)), ...embeddings.map((row) => hashBytes(row.vector_text)), ...(snapshotHash === undefined ? [] : [snapshotHash])])
-    await checkpoint(db, checkpointName, version.id, processedCount, completed)
+    const to = {
+      cursor_version_id: version.id, processed_count: from.processed_count + 1,
+      state_hash: nextStateHash(from.state_hash, version.id, inputHash), completed: false,
+    }
+    return await advanceCheckpoint(db, checkpointName, from.cursor_version_id, to) ? to : undefined
   })
 }
 
@@ -325,37 +336,38 @@ async function backfillTenant(input: {
   readonly engine: Engine
   readonly tenant: string
   readonly checkpointName: string
-  /** undefined pages to the end; a number is a hard limit on versions processed in this round. */
+  /** undefined pages to the end; a number is a hard limit on versions backfilled in this round. */
   readonly budget: number | undefined
 }): Promise<{ readonly processed: number; readonly completed: boolean }> {
   const { engine, tenant, checkpointName, budget } = input
   let processed = 0
   for (;;) {
-    const existing = await loadCheckpoint(engine.db, checkpointName)
-    if (existing?.completed === true) return { processed, completed: true }
-    const page = budget === undefined ? VERSION_PAGE : Math.min(VERSION_PAGE, budget - processed)
-    if (page <= 0) return { processed, completed: false }
-    const base = existing?.processed_count ?? 0
-    const versions = await listVersions(engine.db, tenant, existing?.cursor_version_id ?? null, page)
-    // Fewer rows than a page means the tenant is done; the last row writes the terminal checkpoint in the same
-    // transaction.
-    const drained = versions.length < page
-    for (const [index, version] of versions.entries()) {
-      await processVersion({
-        engine,
-        version,
-        checkpointName,
-        processedCount: base + index + 1,
-        completed: drained && index === versions.length - 1,
-      })
+    let saved = await loadCheckpoint(engine.db, checkpointName) ?? UNSTARTED
+    if (saved.completed) return { processed, completed: true }
+    if (budget !== undefined && processed >= budget) return { processed, completed: false }
+    const versions = await listVersions(engine.db, tenant, saved.cursor_version_id, VERSION_PAGE)
+    let cursor = saved.cursor_version_id
+    let passed = 0
+    for (const version of versions) {
+      if (!version.recorded) {
+        if (budget !== undefined && processed >= budget) break
+        const next = await processVersion({ engine, version, checkpointName, from: saved })
+        if (next === undefined) return { processed, completed: false }
+        saved = next
+        processed += 1
+      }
+      cursor = version.id
+      passed += 1
     }
-    processed += versions.length
-    if (!drained) continue
-    if (versions.length > 0) return { processed, completed: true }
-    // A tenant with no versions still gets a completed checkpoint, or every round would query it again.
-    await engine.db.transaction(async (db) =>
-      checkpoint(db, checkpointName, existing?.cursor_version_id ?? null, base, true))
-    return { processed, completed: true }
+    // Moves the cursor past the versions that needed nothing. Fewer rows than a page means the tenant is done; a tenant
+    // without versions also gets a completed checkpoint, or every round would query it again.
+    const completed = versions.length < VERSION_PAGE && passed === versions.length
+    const advanced = await advanceCheckpoint(engine.db, checkpointName, saved.cursor_version_id, {
+      ...saved, cursor_version_id: cursor, completed,
+      // A completed checkpoint must have a hash (`backfill_checkpoints_check`), also when nothing was backfilled.
+      state_hash: completed ? saved.state_hash ?? hashParts(["legacy-lineage-v1"]) : saved.state_hash,
+    })
+    if (completed || !advanced) return { processed, completed: completed && advanced }
   }
 }
 

@@ -1,8 +1,10 @@
-import type { Engine } from "../engine.js"
+import { reclaimReleasedBlob } from "../branches/blobs.js"
+import type { ReleasedBlob } from "../branches/store.js"
+import { withEngineTenant, type Engine } from "../engine.js"
 import { requireExternalObjects } from "../entries/external-objects.js"
-import { originStillReferenced } from "../entries/origin-references.js"
 import { snapshotKey, snapshotObjectId } from "../entries/snapshot-locators.js"
 import { TABLE_GRID_MEDIA_TYPE } from "../tables/storage.js"
+import { purgeReleaseIdPrefix, type PurgeIdentity } from "./purge-candidates.js"
 
 /**
  * `snapshotKey(version)` split around the version id, so SQL can rebuild the key per row from `version_id` and compare.
@@ -10,13 +12,14 @@ import { TABLE_GRID_MEDIA_TYPE } from "../tables/storage.js"
 const L0_SNAPSHOT_KEY_PARTS = snapshotKey("\0").split("\0") as [string, string]
 
 /**
- * Releases this entry's originals in the external object store (migration 0030).
+ * Deletes this entry's snapshot objects in the external object store. Its originals follow after the relational closure
+ * (`releasePurgedOriginals`); here a missing object store only fails the purge while its rows still exist.
  *
  * Only on purge, never on soft delete (cleanup). As with local L0, a trashed entry can be restored, and restore reruns
  * parse, index and publish from the original.
  *
- * Called from `purgeEntryClosure`, before the relational closure is deleted: afterwards the capture rows are gone and
- * the object references cannot be found.
+ * Called from `purgeEntryClosure`, before the relational closure is deleted: afterwards the object references cannot be
+ * found. Snapshot keys are unique to a version and a run, so no other entry can refer to one.
  *
  * Call only outside the request path (purge job or lifecycle port): deleting bytes must be replayable and retryable.
  *
@@ -27,13 +30,13 @@ export async function releaseEntryObjects(
   tenant: string,
   entryId: string,
 ): Promise<number> {
-  const refs = await engine.db.query<{ readonly object_ref: string }>(
-    `SELECT DISTINCT c.object_ref
+  const originals = await engine.db.query(
+    `SELECT 1
        FROM captures c
        JOIN versions v ON v.id = c.version_id
        JOIN entries e ON e.id = v.entry_id AND e.tenant = $2
       WHERE v.entry_id = $1 AND c.object_ref IS NOT NULL
-      ORDER BY c.object_ref`,
+      LIMIT 1`,
     [entryId, tenant],
   )
   // With the object store as original layer, snapshots live there too and
@@ -64,7 +67,7 @@ export async function releaseEntryObjects(
           [entryId, tenant],
         )
       : { rows: [] as { readonly id: string; readonly version_id: string }[] }
-  if (refs.rows.length === 0 && snapshotRefs.rows.length === 0 && snapshotRuns.rows.length === 0) return 0
+  if (originals.rows.length === 0 && snapshotRefs.rows.length === 0 && snapshotRuns.rows.length === 0) return 0
   // External originals without a configured object store are a deployment error and fail with 503. Skipping silently
   // would claim a deletion that did not happen.
   const objects = requireExternalObjects(engine)
@@ -79,14 +82,24 @@ export async function releaseEntryObjects(
     await objects.deleteObject({ tenantId: tenant, objectRef })
     deleted += 1
   }
-  for (const row of refs.rows) {
-    // An object still referenced by another entry must not be deleted; reruns and imports copy capture rows. Branch
-    // nodes, checkpoints and branch objects point at main's capture without copying it (`cloud-api/branches/nodes.ts`);
-    // `eraseEntryFromBranches` has already removed the rows based on this entry or with its bytes in its Space, so any
-    // branch row still naming the object belongs to something else and keeps it.
-    if (await originStillReferenced(engine.db, tenant, { object_ref: row.object_ref, l0_path: null }, { exceptEntryId: entryId })) continue
-    await objects.deleteObject({ tenantId: tenant, objectRef: row.object_ref })
-    deleted += 1
-  }
   return deleted
+}
+
+/**
+ * Deletes the originals that this purge recorded: the objects of the deleted captures (`completeRelationalPurge`,
+ * migration 0030) and the bytes of the deleted branch rows (`eraseEntryFromBranches`).
+ *
+ * An original still referenced by another entry stays; copies, reruns and imports copy capture rows. Branch nodes,
+ * checkpoints and branch objects point at main's capture without copying it (`cloud-api/branches/nodes.ts`); a branch
+ * row that `eraseEntryFromBranches` left belongs to something else and keeps the object too.
+ *
+ * Call after the relational closure is committed and before the purge is marked completed. Replayable: a record goes
+ * only after its bytes. The hourly sweep (`branch-retention.ts`) deletes what a purge that never finishes leaves.
+ */
+export async function releasePurgedOriginals(engine: Engine, purge: PurgeIdentity): Promise<void> {
+  const recorded = await withEngineTenant(engine, purge.tenant).db.query<ReleasedBlob>(
+    "SELECT id, l0_path, object_ref FROM branch_released_blobs WHERE tenant = $1 AND starts_with(id, $2) ORDER BY id",
+    [purge.tenant, purgeReleaseIdPrefix(purge)],
+  )
+  for (const blob of recorded.rows) await reclaimReleasedBlob(engine, purge.tenant, blob)
 }

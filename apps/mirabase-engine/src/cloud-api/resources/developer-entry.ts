@@ -1,3 +1,4 @@
+import { replacedTextSql } from "../../db/replaced-text-sql.js"
 import { isMainChainStage } from "../../jobs/main-chain.js"
 import type { Queryable } from "@mirabase/database"
 import { z } from "zod"
@@ -177,8 +178,9 @@ function developerEntry(row: DeveloperEntryRow, auth: AuthContext, withSummary =
   return {
     id: row.id,
     space_id: row.space_id,
-    // A file's name follows its path: a rename creates no version, and the version records the name at write time.
-    title: row.name ?? row.title ?? "",
+    // A file's name follows its path: a rename creates no version, and the version records the name at write time. In the
+    // trash the path is on the tombstone.
+    title: row.name ?? row.trashed_path?.split("/").at(-1) ?? row.title ?? "",
     latest_version_id: row.latest_version_id,
     ...(row.current_version_id === null ? {} : { current_version_id: row.current_version_id }),
     // Caller keys live in `entries.labels`. `mirabase.mode` is the executable bit for branch merges, stored on this
@@ -241,7 +243,8 @@ const ENTRY_COLUMNS = (principal: number): string => `
                 WHERE fresh.entry_id = e.id AND fresh.version_id = e.latest_version_id) AS searchable,
        e.memory_kind, e.memory_scope, e.memory_pinned, e.memory_exclude,
        cap.kind AS capture_kind, ${captureMediaTypeSql("cap")} AS mime, ${captureSizeSql("cap")} AS size,
-       cap.meta ->> 'mirabase.mode' AS file_mode, e.labels, e.occurred_at, e.source_type, e.canonical_url, e.summary, v.created_at AS version_created_at, e.created_at, e.updated_at,
+       cap.meta ->> 'mirabase.mode' AS file_mode, e.labels, e.occurred_at, e.source_type, e.canonical_url,
+       CASE WHEN NOT ${replacedTextSql("e")} THEN e.summary END AS summary, v.created_at AS version_created_at, e.created_at, e.updated_at,
        node.name, located.path,
        ${spaceAccessRoleExpression("l", `$${String(principal)}`)} AS access_role`
 
@@ -269,6 +272,19 @@ export async function readDeveloperEntry(
   )
   const row = rows.rows[0]
   return row === undefined ? undefined : developerEntry(row, auth, options.summary === true)
+}
+
+/**
+ * The version a card or a dossier describes: the published one, or the latest one when nothing is published yet or a
+ * newer write whose processing failed replaced the published text (`db/replaced-text-sql.ts`).
+ */
+export async function describedVersionId(queryable: Queryable, entry: DeveloperEntry): Promise<string> {
+  const { current_version_id: current, latest_version_id: latest } = entry
+  if (current === undefined || current === latest) return latest
+  const rows = await queryable.query<{ readonly replaced: boolean }>(
+    `SELECT ${replacedTextSql("e")} AS replaced FROM entries AS e WHERE e.id = $1`, [entry.id],
+  )
+  return rows.rows[0]?.replaced === true ? latest : current
 }
 
 export type DeveloperEntryPage = { readonly data: readonly DeveloperEntry[]; readonly next_cursor?: string }
@@ -310,7 +326,8 @@ export async function listDeveloperEntries(
     // characters (as in `/v2/memories?q=`).
     const needle = `lower($${String(params.push(filters.q))}::text)`
     const path = trashed ? "COALESCE(located.path, tomb.path)" : "located.path"
-    clauses.push(`(strpos(lower(COALESCE(cap.provenance ->> 'title', '')), ${needle}) > 0 OR strpos(lower(COALESCE(${path}, '')), ${needle}) > 0)`)
+    // The path of a file ends in its name. The title its version was written under may be a name it no longer has.
+    clauses.push(`strpos(lower(COALESCE(${path}, cap.provenance ->> 'title', '')), ${needle}) > 0`)
   }
   if (filters.state !== undefined) clauses.push(knowledgeStateSql(filters.state, () => `$${String(params.push([...PENDING_VERSION_STATUSES]))}::text[]`))
   if (filters.cursor !== undefined) clauses.push(`e.id < $${String(params.push(filters.cursor))}`)

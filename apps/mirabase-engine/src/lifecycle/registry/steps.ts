@@ -48,8 +48,8 @@ export const CORE_STEPS = {
     does: "A restore by id puts the path node back and consumes the tombstone that remembered it (`restoreEntryWithPath`).",
   },
   "entry.releaseObjects": {
-    modules: ["lifecycle/release-objects.ts"],
-    does: "After the relational purge, deletes original bytes no other row names (`releaseEntryObjects`; `entries/origin-references.ts`).",
+    modules: ["lifecycle/release-objects.ts", "branches/blobs.ts"],
+    does: "Deletes the entry's snapshot objects (`releaseEntryObjects`) and, after the relational purge, the recorded original bytes no other row names (`releasePurgedOriginals`; `entries/origin-references.ts`).",
   },
   "entry.purgeRelational": {
     modules: ["lifecycle/purge-relational.ts", "memory/transitions.ts"],
@@ -181,6 +181,8 @@ export const CORE_STEPS = {
   "retention.requestLogs": { modules: ["request-logs/store.ts"], does: "Request logs after their retention.", sweep: "sweepExpiredRequestLogs" },
   "retention.traceQueries": { modules: ["request-logs/trace-retention.ts"], does: "Clears the query text of search traces as long as the request log is kept.", sweep: "sweepExpiredTraceQueries" },
   "retention.jobRuns": { modules: ["lifecycle/history-retention.ts"], does: "Job run history after `MIRABASE_HISTORY_RETENTION_DAYS`.", sweep: "sweepExpiredJobRuns" },
+  "retention.processingRecords": { modules: ["lifecycle/processing-record-retention.ts"], does: "Chunk, embedding and publication artifacts of replaced versions, the derivations that lead to them and their index and publish runs, after `MIRABASE_PROCESSING_RETENTION_DAYS`.", sweep: "sweepExpiredProcessingRecords" },
+  "retention.jobs": { modules: ["lifecycle/processing-record-retention.ts"], does: "Finished jobs of replaced versions with their runs, after `MIRABASE_PROCESSING_RETENTION_DAYS`.", sweep: "sweepExpiredJobs" },
   "retention.recallTraces": { modules: ["lifecycle/history-retention.ts"], does: "Retrieval traces after `MIRABASE_HISTORY_RETENTION_DAYS` (developer API).", sweep: "sweepExpiredRecallTraces" },
   "retention.changeEvents": { modules: ["lifecycle/change-event-retention.ts"], does: "Change events after 90 days.", sweep: "sweepExpiredChangeEvents" },
   "retention.branches": { modules: ["lifecycle/branch-retention.ts"], does: "Abandoned and merged branches after their reclaim period, and released branch bytes.", sweep: "sweepExpiredBranches" },

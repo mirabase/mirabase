@@ -11,7 +11,7 @@ This package gives [LangGraph.js](https://docs.langchain.com/oss/javascript/lang
 (`BaseStore`) whose items are versioned JSON files in a Mirabase Space, searchable by meaning with no embedder of your
 own. The Python package is [`mirabase-langgraph`](https://pypi.org/project/mirabase-langgraph/).
 
-Status: `0.11.8`, released with the SDKs under the same version. Tested with `@langchain/langgraph` 1.7.5 and `@langchain/langgraph-checkpoint`
+Status: `0.12.0`, released with the SDKs under the same version. Tested with `@langchain/langgraph` 1.7.5 and `@langchain/langgraph-checkpoint`
 1.2.3 on Node 24. Apache-2.0.
 
 ## Why a package of its own
@@ -32,7 +32,7 @@ To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Get an API key
 
-- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key on the API keys page and run
+- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key in Agents and run
   `export MIRABASE_API_KEY=mb_live_...`. The free plan needs no card.
 - **Your own engine** (open source, Apache-2.0): [run Mirabase yourself](https://mirabase.io/developers/self-hosting),
   then set `MIRABASE_API_KEY` to a key it issued and `MIRABASE_API_URL` to its address, for example

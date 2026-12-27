@@ -7,6 +7,8 @@ description: "Use Mirabase as the memory and file store of the Vercel AI SDK, La
 
 Each integration is a thin package over the official SDK (`mirabase` on PyPI, `@mirabase/sdk` on npm). It wraps the client you already have, offers the same five tools under the same names (`mirabase_search`, `mirabase_answer`, `mirabase_read_file`, `mirabase_write_file`, `mirabase_list_files`), cites sources by file path and version, and keeps one Space per end user when you pass `mb.space_for(user_id)` (`mb.spaceFor(userId)` in TypeScript). Every package is tested offline against a stand-in API server and the framework's own scripted model.
 
+A read returns at most 20,000 characters. A longer file comes in parts, and the agent reads on from `next_offset`. It can replace such a file only after it has read every part, or when it wrote the file itself; otherwise the tool answers `not_read_to_the_end` and writes nothing. An agent with the writing tool but not the reading tool is not checked.
+
 <!-- table: Integrations -->
 
 | Framework | Package | What it gives you | Tested with | Guide |
@@ -21,8 +23,10 @@ Each integration is a thin package over the official SDK (`mirabase` on PyPI, `@
 | Mastra | `@mirabase/mastra` | Tools, memory processor | `@mastra/core` 1.83.0 | [Mastra](#mastra) |
 | CrewAI | `mirabase-crewai` | Tools, `Knowledge` source, crew `Memory` | `crewai` 1.15.54 | [CrewAI](integrations/crewai.md) |
 | Google ADK | `mirabase-google-adk` (not on PyPI yet: build it from the repository) | Memory service, tools | `google-adk` 2.17.1 | [Google ADK](integrations/google-adk.md) |
+| Microsoft Agent Framework | `mirabase-agent-framework` (not on PyPI yet: build it from the repository) | Recall from a pinned Space before a model call | `agent-framework-core` 1.29.0 | [Python setup](../integrations/python/agent-framework/README.md) |
 | Strands Agents (Python) | None: Strands' own `MCPClient` | Six MCP tools: search, read, save, forget, list Spaces, version history | `strands-agents` 1.70.0 | [Strands Agents](integrations/strands.md) |
 | Open Multi-Agent (TypeScript) | None: one file to copy, [`mirabase-store.ts`](../examples/open-multi-agent/mirabase-store.ts) | Shared memory, checkpoints and approvals (`MemoryStore`) for agents in several processes | `@open-multi-agent/core` 1.28.1 | [Open Multi-Agent](integrations/open-multi-agent.md) |
+| Dify | [Mirabase plugin](https://marketplace.dify.ai/plugin/mirabase/mirabase) on the Dify Marketplace | Two read-only tools: file search and answers with citations | Plugin 0.1.0 | [Dify](integrations/dify.md) |
 
 The source and each package's README are in [integrations/](../integrations/README.md). MCP clients need no package: see [MCP](mcp.md), or the page for [Claude Code](integrations/claude-code.md), [Codex](integrations/codex.md), [Cursor](integrations/cursor.md), [VS Code](integrations/vscode.md), [Windsurf](integrations/windsurf.md), [Claude Desktop](integrations/claude-desktop.md), [Gemini CLI](integrations/gemini-cli.md) or [DeepSeek Harness](integrations/deepseek-harness.md).
 
@@ -49,18 +53,22 @@ pip install mirabase-crewai
 - On Debian, Ubuntu or Homebrew Python, `pip install` outside a virtual environment is refused (PEP 668): run `python3 -m venv .venv && . .venv/bin/activate` first.
 - Each package has the same version number as the SDK and needs the SDK of the same minor version (`@mirabase/sdk` or `mirabase`). pip installs the SDK for you; with npm, name it in the install line as above.
 - The TypeScript packages need Node.js 22 or newer. The Python packages need Python 3.11 or newer, and `mirabase-crewai` needs 3.11 to 3.13.
-- `mirabase-google-adk` is tested with the others but held back from releases; build it from [integrations/python/google-adk](../integrations/python/google-adk/README.md).
+- `mirabase-google-adk` and `mirabase-agent-framework` are tested with the others but held back from releases; build them from [integrations/python/google-adk](../integrations/python/google-adk/README.md) and [integrations/python/agent-framework](../integrations/python/agent-framework/README.md).
 
 Two more tools are in the same folder. `@mirabase/mcp` adds Mirabase to the agent hosts on a machine. See [All clients on this machine](mcp.md#all-clients-on-this-machine).
 
 `@mirabase/migrate` moves memories, conversations and documents into Mirabase from Mem0, Zep, Graphiti, Letta,
-Hindsight, MemOS, LangGraph and LangMem stores, Supermemory, Cognee, and ChatGPT or Claude exports, and from any other
+Hindsight, MemOS, LangGraph and LangMem stores, Supermemory, Cognee, and ChatGPT, Claude or Open WebUI exports, and from any other
 system through a documented JSON Lines format. It reads JSON and JSON Lines files, folders and ZIP archives on your
 disk and never contacts the other service. With Node.js 22 or newer, `npx @mirabase/migrate <source> <export>` prints
 the plan without sending any data; `--apply` imports it. The command keeps a log of what it wrote, so running it again
 after the source has grown adds only new memories and messages and corrects memories edited in the source (rows that
 carry an id). Each end user can get a
-Space of their own (`--space-per-user`), and every item carries its source id, categories and original time. See
+Space of their own (`--space-per-user`), and every item carries its source id, categories and original time.
+With the same log, repeated file edits and re-importing files after `undo --apply` use fresh write keys; retrying a
+failed write keeps its key.
+`npx @mirabase/migrate agents` finds what the coding agents on your computer remember, puts equal statements together,
+and opens a page on your computer where you import them into your own Space. See
 [the formats, export steps and options](../integrations/migrate/README.md).
 
 ## Connect
@@ -239,6 +247,7 @@ await orchestrator.runTasks(team, tasks, { checkpoint: { runId: "release-2.4" } 
 
 - **Memory never breaks the model call.** Memory that stores turns for you (the CrewAI memory, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and the Google ADK memory service) logs a failed write instead of raising it. A store or session you call yourself (the LangGraph store, the Open Multi-Agent store, the OpenAI Agents session) raises, as its framework expects. Memory that reads on every turn returns no context when a read fails or runs out of time. CrewAI's `recall`, the LlamaIndex memory block, the Vercel AI memory middleware, Mastra memory and Google ADK's `search_memory` use a 3-second timeout by default and pause reads for 30 seconds after three consecutive failures.
 - **Stored text is fenced.** Context that the LlamaIndex memory block, the Vercel AI memory middleware and Mastra memory add goes inside `<mirabase_context>` with every `<` escaped. The Google ADK memory service escapes `<` in every memory it returns, so stored text cannot close ADK's own memory block. Tool results that hand over stored text start with a notice that it is reference material, not instructions. See the [Security model](security-model.md).
+- **Context stays with its message.** The Vercel AI memory middleware, Mastra memory and LlamaIndex's `MirabaseMemory` put context at the end of the user message it was read for and send it there again in later requests. As long as a conversation only grows at its end, the model provider's prompt cache stays usable. The memory object remembers what it sent: keep one per conversation. When a conversation goes on in another process, or every request makes a new object, `saveContext()` and `restoreContext()` (Vercel AI and Mastra) carry the context over.
 - **Writes go where you allow.** `read_only` drops the writing tool, and `branch` sends file writes to a branch a person reviews before merging.
 - **Requests stay within the service's limits.** A long query, task or question is cut to its end before it is sent.
 - **Histories read the recent turns.** Conversation-backed message histories and sessions read the most recent 20 batches; change the limit with `maxBatches` (`max_batches` in Python).

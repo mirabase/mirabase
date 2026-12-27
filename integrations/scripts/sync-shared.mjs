@@ -11,6 +11,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const COPIES = [
   ["js/_shared/tools.ts", ["js/vercel-ai", "js/langchain", "js/openai-agents", "js/mastra"].map((p) => `${p}/src/shared/tools.ts`)],
   ["js/_shared/memory-core.ts", ["js/vercel-ai", "js/mastra"].map((p) => `${p}/src/shared/memory-core.ts`)],
+  // The SDK's own file, until it exports the memory layer: which context was sent with which user message.
+  ["../sdk/src/developer/context-turns.ts", ["js/vercel-ai", "js/mastra"].map((p) => `${p}/src/shared/context-turns.ts`)],
   ["js/_shared/conversation.ts", ["js/langchain", "js/openai-agents"].map((p) => `${p}/src/shared/conversation.ts`)],
   [
     "js/_shared/limits.ts",
@@ -22,7 +24,7 @@ export const COPIES = [
   ],
   [
     "python/_shared/_shared.py",
-    ["langchain", "llamaindex", "openai-agents", "crewai", "langgraph", "google-adk", "hermes"].map(
+    ["langchain", "llamaindex", "openai-agents", "crewai", "langgraph", "google-adk", "hermes", "agent-framework"].map(
       (p) => `python/${p}/src/mirabase_${p.replace("-", "_")}/_shared.py`,
     ).concat("dify/_shared.py"),
   ],

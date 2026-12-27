@@ -1,6 +1,10 @@
 import { expect, test } from "vitest"
 
+import { EbookProcessingError } from "../../adapters/ebook-common.js"
+import { ExtractionBusyError } from "../../adapters/extraction-pool.js"
+import { LegacyOfficeConversionError } from "../../adapters/legacy-office-convert.js"
 import { createParserAdaptersFromEnv } from "../../adapters/parsers.js"
+import { errorCodeOf } from "../../processing-contracts/error-code.js"
 import { developerFailure } from "./developer-failure.js"
 
 // Failure codes and messages at the `/v2` boundary. The two web cases build the failure reason with the real parser, so
@@ -72,6 +76,31 @@ test("internal wording is replaced by the fixed English message of its code", ()
   // Chinese stored reasons from before the translation still map the same way.
   expect(developerFailure("no_chunks", "no_chunks: 正文切不出任何可检索的片段（chunker produced no chunks）").message)
     .toBe("No searchable text could be extracted from this content.")
+})
+
+test("the codes the parsers store have a message of their own, and the stored detail is not shown", () => {
+  const office = "This document could not be converted for reading. Save it as DOCX, XLSX or PPTX and ingest it again."
+  const cases: readonly (readonly [string, string])[] = [
+    [new EbookProcessingError("drm_protected", "this EPUB is DRM-encrypted; its text cannot be extracted").message,
+      "This e-book is copy-protected or encrypted, so its text cannot be read."],
+    [new EbookProcessingError("parse_failed", "unsupported_kf8_structure: fragment table").message,
+      "This file could not be read. It may be damaged or use a layout that is not supported."],
+    [new EbookProcessingError("unsupported_compression", "MOBI/AZW3 uses HUFF/CDIC compression, which is not supported").message,
+      "This e-book uses a compression that is not supported. Convert it to PDF or plain text and ingest it again."],
+    ["video_metadata_invalid: cannot determine video duration", "This video could not be read. It may be damaged or in an unsupported format."],
+    [new ExtractionBusyError(64).message, "Too many files were being read at once, so this one was not processed. The file is stored; reprocess it."],
+    [new LegacyOfficeConversionError("legacy_office_convert_failed").message, office],
+    [new LegacyOfficeConversionError("legacy_office_convert_timeout").message, office],
+    [new LegacyOfficeConversionError("legacy_office_convert_unavailable").message, office],
+    [new LegacyOfficeConversionError("legacy_office_input_too_large").message, office],
+    [new LegacyOfficeConversionError("legacy_office_output_too_large").message, office],
+    ["legacy_office_convert_busy: conversion queue wait exceeded", office],
+  ]
+  for (const [stored, message] of cases) {
+    const code = errorCodeOf({ message: stored }, "job_failed")
+    expect(code).not.toBe("job_failed")
+    expect(developerFailure(code, stored)).toEqual({ code, message })
+  }
 })
 
 test("an unsupported file type message without a code prefix maps to unsupported_input", () => {

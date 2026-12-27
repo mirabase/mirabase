@@ -6,6 +6,7 @@
 //   node --env-file-if-exists=.env demo.ts            (pnpm start)
 //   node --env-file-if-exists=.env demo.ts --check    (pnpm e2e)
 import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { claudeCode, codex } from "@ai-hero/sandcastle";
@@ -18,12 +19,38 @@ import {
   type SandcastleRunner,
 } from "./sandcastle-memory.ts";
 
+const RUN_2_TASK = "Add partial refund endpoint calling the payment gateway";
+const PREFERENCE = "Never spawn stdio MCP servers inside Sandcastle sandboxes; use HTTP /mcp/lean.";
+
 export interface DemoOptions {
   readonly root: Mirabase;
   readonly baseUrl?: string;
   readonly repository?: string;
   readonly check?: boolean;
   readonly log?: (line: string) => void;
+  /** How long to wait for run 1's pinned preference before run 2 starts. */
+  readonly waitMs?: number;
+}
+
+/**
+ * A new memory is stored when the call returns and reaches the brief a moment later. Real runs are minutes apart; the
+ * scripted ones here are not, so the demo waits.
+ */
+async function waitForPreference(memory: SandcastleMemory, waitMs: number): Promise<void> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const brief = await memory.brief(RUN_2_TASK);
+    if (brief.text.includes(PREFERENCE)) return;
+    if (Date.now() >= deadline) {
+      throw new Error(
+        brief.degraded
+          ? `Mirabase returned no brief within ${waitMs / 1000} seconds: ${brief.error}`
+          : `The preference pinned by run 1 is stored, but the brief did not return it within ${waitMs / 1000} seconds. ` +
+              "Check that the engine's worker is running, then start the demo again.",
+      );
+    }
+    await sleep(Math.min(100, Math.max(1, deadline - Date.now())));
+  }
 }
 
 function scriptedRunner(branch: string, sha: string, outcome: RunMemoryOutcome): SandcastleRunner {
@@ -36,7 +63,7 @@ function scriptedRunner(branch: string, sha: string, outcome: RunMemoryOutcome):
   });
 }
 
-export async function runDemo({ root, baseUrl, repository, check = false, log = console.log }: DemoOptions) {
+export async function runDemo({ root, baseUrl, repository, check = false, log = console.log, waitMs = 15_000 }: DemoOptions) {
   const fail = (message: string): never => {
     throw new Error(message);
   };
@@ -71,22 +98,25 @@ export async function runDemo({ root, baseUrl, repository, check = false, log = 
           consequences: "Keys must remain stored on the order record for 30 days.",
         },
       ],
-      preferences: ["Never spawn stdio MCP servers inside Sandcastle sandboxes; use HTTP /mcp/lean."],
+      preferences: [PREFERENCE],
       lessons: ["Freeze fake timers per test so backoff tests stay deterministic."],
     }),
   );
+  if (run1.recorded.degraded) fail(`run 1 could not save its memory: ${run1.recorded.error}`);
   log(`run 1 recorded ADR: ${run1.recorded.decisions[0]?.path} (${run1.recorded.decisions[0]?.versionId})`);
+
+  await waitForPreference(memory, waitMs);
 
   // Run 2: A brand-new isolated sandbox has no local session to resume, yet starts with Run 1's memory brief.
   const run2 = await memory.runWithMemory(
     {
       runId: "isolated-vercel-2",
-      task: "Add partial refund endpoint calling the payment gateway",
+      task: RUN_2_TASK,
       run: {
         agent: codex("gpt-5.4", { config: mcp.codex }),
         sandbox: dockerSandbox,
         promptFile: "./prompt.md",
-        promptArgs: { TASK: "Add partial refund endpoint calling the payment gateway" },
+        promptArgs: { TASK: RUN_2_TASK },
       },
     },
     scriptedRunner("agent/partial-refunds", "d4e5f6a", {

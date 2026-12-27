@@ -15,7 +15,7 @@
 #
 #   docker build -f apps/mirabase-engine/Dockerfile -t mirabase-engine:local .
 #   docker build -f deploy/all-in-one/Dockerfile --build-arg ENGINE_IMAGE=mirabase-engine:local -t mirabase-all-in-one .
-ARG ENGINE_IMAGE=ghcr.io/mirabase/mirabase-engine:0.11.8@sha256:affe2f5951164ff83bd38cbb562cda0aac000e1be06af7fe8f25422590aa3bb1
+ARG ENGINE_IMAGE=ghcr.io/mirabase/mirabase-engine:0.12.0@sha256:6c36ea639b56475e7696739135a6e0c8433c225e6f9d49cbbf0a6e7a9c1863fe
 FROM ${ENGINE_IMAGE}
 
 LABEL org.opencontainers.image.title="mirabase" \

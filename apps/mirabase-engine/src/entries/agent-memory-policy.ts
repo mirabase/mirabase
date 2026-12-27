@@ -69,7 +69,7 @@ export async function attachAgentMemory(tx: Transaction, input: {
   if (author.kind !== "agent" && input.actor !== undefined) {
     const owner = await tx.query("SELECT id FROM collections WHERE tenant = $1 AND id = $2 AND owner_principal_id = $3",
       [input.tenant, input.spaceId, input.actor.principalId])
-    if (owner.rows.length === 0) throw new EngineError("forbidden", 403, "Only the owner can manage Agent memory")
+    if (owner.rows.length === 0) throw new EngineError("forbidden", 403, "Only the owner of this Space and agents can keep memories in it. Others can read this Space: if the text is private about a person, ask first. Otherwise save the same text there as a note, not in another Space")
   }
   const root = await ensureAgentFolder(tx, input.tenant, input.spaceId, "agents", "Agent")
   const key = memoryScope === "project" ? "project-memory" : memoryScope!

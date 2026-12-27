@@ -84,13 +84,30 @@ describe("writeStatusOf", () => {
     expect(old).toMatchObject({ state: "failed", retryable: false, error: { code: "job_failed" } })
   })
 
+  test("failed while the write buffer still serves the text: searchable only for an indexing failure of the latest version", () => {
+    const failed = (error: string, more: Parameters<typeof facts>[0] = {}) =>
+      writeStatusOf(facts({ versionStatus: "failed", versionError: error, active: [], fresh: true, ...more }))
+    for (const code of ["embedding_unavailable", "indexing_interrupted"]) {
+      expect(failed(`${code}: x`), code).toMatchObject({ state: "failed", terminal: true, searchable: true, retryable: true, error: { code } })
+      expect(failed(`${code}: x`, { fresh: false }), code).toMatchObject({ searchable: false })
+      expect(failed(`${code}: x`, { latestVersionId: "ver_2" }), code).toMatchObject({ searchable: false })
+    }
+    expect(failed("boom")).toMatchObject({ searchable: false })
+    expect(failed("document_too_large: 9 MB")).toMatchObject({ searchable: false })
+  })
+
   test("one reprocess increments attempt (main-chain jobs retired as dead without a reason)", () => {
     expect(writeStatusOf(facts({ failures: [{ stage: "parse", status: "dead", deadReason: null }] })).attempt).toBe(2)
     // A job killed by the watchdog (with a reason) is not a reprocess.
     expect(writeStatusOf(facts({ versionStatus: "failed", active: [], failures: [{ stage: "parse", status: "dead", deadReason: "stranded_queued" }] })).attempt).toBe(1)
   })
 
-  test("accepted → discarded: the edit failed and the previous version keeps serving", () => {
+  test("while a step is tried again the state stays open and carries the reason", () => {
+    expect(writeStatusOf(facts({ versionStatus: "processing", versionError: "indexing_interrupted: canceling statement" })))
+      .toMatchObject({ terminal: false, error: { code: "indexing_interrupted" } })
+  })
+
+  test("discarded: an edit that an earlier release dropped", () => {
     expect(writeStatusOf(facts({ versionStatus: "discarded", versionError: "boom", latestVersionId: "ver_0", currentVersionId: "ver_0", active: [] })))
       .toMatchObject({ state: "discarded", terminal: true, is_current: false })
   })

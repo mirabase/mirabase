@@ -6,7 +6,7 @@ import { resolveRecallPolicy, type RecallPolicy } from "@mirabase/retrieval-poli
 import { AGENT_ROLE, type AuthContext } from "../../access/auth/model.js"
 import type { MemoryContextResponse, MemoryContextSection } from "../../contracts/memory-context-contract.js"
 import { embedQueryShared, QUERY_EMBED_SLOW, queryEmbeddingPartition, queryEmbedWaitMs, withinQueryEmbedWait } from "../query-embedding-cache.js"
-import { buildCloudRetrievalFilter, collectCloudCandidates } from "../retrieval-candidates.js"
+import { buildCloudRetrievalFilter, collectCloudCandidates, runBranch } from "../retrieval-candidates.js"
 import { tableEvidenceForContextRoute, tableEvidenceProjections, type TableEvidence } from "../table-evidence.js"
 import { spaceAccessMode } from "../../access/space-access.js"
 import { countContextTokens } from "../../adapters/context-tokenizer.js"
@@ -16,7 +16,7 @@ import { EngineError } from "../../engine-error.js"
 import { agentMemoryRef } from "../../entries/agent-memory-policy.js"
 import { readRootCandidateScope } from "../../paths/read-root.js"
 import type { CandidateAuthority } from "../candidate-authority.js"
-import { readPassageTimes, type PassageTimes } from "../../entries/entry-times.js"
+import { passageTimeFields, readPassageTimes, type PassageTimes } from "../../entries/entry-times.js"
 import { readEntryCards } from "../../entries/entry-cards.js"
 import { readEntryUrls } from "../../entries/entry-urls.js"
 import { readEntryPaths, type EntryPath } from "../../paths/resolve.js"
@@ -24,7 +24,9 @@ import { readEntryDuplicates } from "../entry-duplicates.js"
 import { aggregateIntent, aggregateText, COMPUTED_TABLE_MARKER } from "../../tables/aggregate.js"
 import { mergeHitExplains, type ExplainOrigin, type ExplainPlan, type ExplainRecorder, type HitExplain } from "../retrieval-explain.js"
 import { carriedFactMemories } from "../carried-facts.js"
-import { interleaveClauseHits, taskClauses } from "./task-clauses.js"
+import { asksForRecent, changesInOwnPlace } from "./recent-changes.js"
+import { interleaveClauseHits, lexicalClauses, taskClauses } from "./task-clauses.js"
+import { lexicalCandidates } from "./lexical-needs.js"
 import { taskLexicalCoverage } from "./task-coverage.js"
 import { contextPassages, firstSentence } from "../context-passages.js"
 import { WHOLE_TEXT, wholeTextOf, withoutWholeTextWhereMasked } from "./graded-detail.js"
@@ -36,15 +38,16 @@ import { resolveAnswerTimezone, zonedDate } from "../answer-dates.js"
 import { statedDateOf, type StatedDate } from "../passage-dates.js"
 import { readEntrySubjects, type EntrySubject } from "../../entries/entry-subjects.js"
 import { RECENCY_TOPIC_BAND, sameSubject } from "../recency.js"
+import { makeSnippet } from "../search.js"
 import { freshKey, freshTextBranch, settledFreshHits, withFreshTail, type FreshTextAuthority, type FreshTextHit } from "../fresh-text.js"
 import { directiveMode, freshTailEnabled, standingContextEnabled, taskMemoryEnabled } from "../../memory/capability-switches.js"
-import { maskItemsByDirectives, readDirectives } from "../directive-masking.js"
+import { maskItemsByDirectives, readDirectives, type Directive } from "../directive-masking.js"
 import {
   agentStartMemoryView, contextMemoryReadLimit, deliveredMemoryIds, deliveredViewStillHeld, readVisibleMemories, type VisibleMemories,
 } from "../memory-fusion-read.js"
 import { referenceCenterFor, taskMemoriesOf, taskMemoriesStillHeld, type TaskMemoryRead } from "../applicable-memory-read.js"
 import { rehydrateAuthorizedRecallCandidates, type RecallAuthorityBoundary } from "../recall-authority.js"
-import { ftsBranch, type CandidateRef } from "../recall-candidates.js"
+import { ftsBranch, type CandidateRef, type FtsEngine } from "../recall-candidates.js"
 import { selectAuthorizedRecallHits, toCandidateRef, type RecallSelection } from "../recall-selection.js"
 import { createRerankBudget, type RerankBudget } from "../rerank-budget.js"
 import { log } from "../../observability/logger.js"
@@ -52,8 +55,8 @@ import type { CandidateFilter } from "../recall-scope.js"
 import type { ContextReadSelection } from "../context-scope.js"
 import type { ChunkHit } from "../chunk-hit.js"
 import { assembleContextPack, type AssembleInput, type ComputedTableOption, type MemoryViewInput, type PackMetering, type RoutedContext, type RoutedFactMemory, type RoutedItem, type WholeSheetOption } from "./assemble.js"
-import { contextTierDeadlineMs, CONTEXT_SOURCES, planContext, type ContextPlan, type ContextPlanInput } from "./plan.js"
-import { showsHit, uncoveredNeeds, type CoverageNeed } from "./coverage.js"
+import { contextTierDeadlineMs, CONTEXT_SOURCES, planContext, type ContextPlan, type ContextPlanInput, type ContextTier } from "./plan.js"
+import { lexicalNeeds, showsHit, uncoveredNeeds, type CoverageNeed } from "./coverage.js"
 import { contextEntryShareLiftEnabled } from "./entry-share-lift.js"
 import { knowledgeHits, type KnowledgeFactReader, type KnowledgeMark } from "./knowledge-facts.js"
 import { cachedFeedbackMultipliers, contextFeedbackWeightsEnabled } from "./feedback-weights.js"
@@ -87,6 +90,8 @@ const AGGREGATE_TASK = /一共|总共|合计|总计|总和|总数|总量|多少�
 
 export type ContextRouteRequest = Pick<ContextPlanInput, "task" | "purpose" | "weights" | "tier" | "budgetTokens" | "candidateBudgetTokens" | "metering" | "defaultOff" | "detail"> & {
   readonly compactView?: PackMetering["compactView"]
+  /** Names of the Spaces read, when there is more than one (`PackMetering.spaceNames`). */
+  readonly spaceNames?: PackMetering["spaceNames"]
   readonly haveMemoryEtag?: string
   /**
    * Only `/v2/retrieval/answer` passes `false`: the memory source still yields items relevant to the question, but
@@ -428,6 +433,8 @@ async function taskCandidates(options: {
   readonly policy: RecallPolicy
   readonly traceId: string
   readonly task: string
+  readonly lexicalClauses?: readonly string[]
+  readonly startedAt: number
   readonly filter: CandidateFilter
   readonly selection: ContextReadSelection
   readonly evidence?: EvidenceRead
@@ -442,11 +449,35 @@ async function taskCandidates(options: {
   if (!plan.semantic) {
     // Without a model, lexical coverage is the only floor: a whole question and a sentence with two subjects are also
     // measured per clause (`task-coverage.ts`).
-    const refs = await ftsBranch(engine, task, filter, plan.candidateCount, undefined, selection, false, taskLexicalCoverage(task),
-      explain === undefined ? undefined : explain.lexical.bind(explain), options.authority)
+    let degraded = false
+    // A profile that keeps fewer candidates than the tier reads would cut off what a lookup adds.
+    const clauses = policy.candidatesPerBranch < plan.candidateCount ? [] : options.lexicalClauses ?? []
+    const refs = await lexicalCandidates(task, clauses, plan.candidateCount, async (query, limit, matched) => {
+      const search = (source: FtsEngine) => ftsBranch(source, query, filter, limit, undefined, selection, query !== task, taskLexicalCoverage(query), (id, words, strength) => {
+        matched(id, words)
+        explain?.lexical(id, words, strength)
+      }, options.authority)
+      if (query === task) return search(engine)
+      // A lookup for one clause is optional, like a branch of the other tiers: without it the response is partial. It
+      // scans the same Spaces again, which can take as long as the first read did, so it gets only what is left of the
+      // first half of the tier's time. PostgreSQL ends it: a query that outlives its request would keep a connection.
+      const spareMs = (): number => Math.floor((timeLeft("fast", options.startedAt) - MIN_TIME_LEFT) * contextTierDeadlineMs("fast"))
+      if (spareMs() <= 0) {
+        degraded = true
+        return []
+      }
+      const work = () => engine.db.transaction(async (tx) => {
+        // The connection can come late, and 0 would mean no limit.
+        await tx.query(`SET LOCAL statement_timeout = ${String(Math.max(1, spareMs()))}`)
+        return await search({ db: tx, env: engine.env })
+      })
+      const found = await runBranch({ branch: "fts", traceId, work, ...(signal === undefined ? {} : { signal }) })
+      degraded ||= found.failed
+      return found.hits
+    }, signal)
     explain?.branch("lexical", refs)
     explain?.fused(refs)
-    return { refs, degraded: false, selection: {} }
+    return { refs, degraded, selection: {} }
   }
   const cancellation = signal === undefined ? {} : { signal }
   const [collected, recent] = await Promise.all([
@@ -514,12 +545,26 @@ function entryKey(entryId: string, versionId: string): string {
   return `${entryId}\0${versionId}`
 }
 
+/**
+ * Fresh hits with the sentences a forget request covers masked in their whole text, and the snippet cut again from that.
+ * Packing cuts a passage out of the text, and a sentence can only be judged whole, under the message time above it;
+ * `maskItems` sees the cut alone.
+ */
+function maskedFresh(task: string, fresh: readonly FreshTextHit[], directives: readonly Directive[], times: ReadonlyMap<string, PassageTimes>): readonly FreshTextHit[] {
+  if (directives.length === 0) return fresh
+  return fresh.map((hit) => {
+    if (hit.fullText === undefined) return hit
+    const [masked] = maskItemsByDirectives([{ text: hit.fullText, space_id: hit.spaceId, entry_id: hit.entryId, ...passageTimeFields(times.get(hit.versionId)) }], directives)
+    return masked === undefined || masked.text === hit.fullText ? hit : { ...hit, text: makeSnippet(masked.text, task), fullText: masked.text }
+  })
+}
+
 type StatedDateReader = (entryId: string, versionId: string, text: string) => StatedDate | undefined
 
 /**
  * Reads the date stated in a returned text itself. The document text comes back with the hit (read in the final check),
- * so section headings and the document header are visible; a fresh-buffer item has only its own text and is treated as
- * a document. Each text is computed once: packing measures the item shape on every attempt.
+ * so section headings and the document header are visible; a fresh-buffer item comes with its whole text, which is the
+ * document. Each text is computed once: packing measures the item shape on every attempt.
  */
 function statedDateReader(hits: readonly ChunkHit[], fresh: readonly FreshTextHit[], times: ReadonlyMap<string, { readonly modified_at: string }>): StatedDateReader {
   const documents = new Map<string, string>()
@@ -527,7 +572,7 @@ function statedDateReader(hits: readonly ChunkHit[], fresh: readonly FreshTextHi
     const content = hit.context?.content
     if (content !== undefined && !documents.has(entryKey(hit.entry_id, hit.version_id))) documents.set(entryKey(hit.entry_id, hit.version_id), content)
   }
-  for (const hit of fresh) if (!documents.has(entryKey(hit.entryId, hit.versionId))) documents.set(entryKey(hit.entryId, hit.versionId), hit.text)
+  for (const hit of fresh) if (!documents.has(entryKey(hit.entryId, hit.versionId))) documents.set(entryKey(hit.entryId, hit.versionId), hit.fullText ?? hit.text)
   const cache = new Map<string, StatedDate | null>()
   return (entryId, versionId, text) => {
     const key = `${entryKey(entryId, versionId)}\0${text}`
@@ -616,10 +661,11 @@ type ExtraPass = { readonly query: string; readonly evidence?: EvidenceRead; rea
 const EXTRA_PASS_RERANK_POOL = 20
 
 /**
- * The `deep` coverage check runs only when more than this fraction of the time remains: a fill pass costs embedding,
- * candidates, reranking and another packing.
+ * Optional work runs only when more than this fraction of the tier's time remains: the coverage check of `deep` (a fill
+ * pass costs embedding, candidates, reranking and another packing) and the lookups of `fast`.
  */
-const COVERAGE_MIN_TIME_LEFT = 0.5
+const MIN_TIME_LEFT = 0.5
+const timeLeft = (tier: ContextTier, startedAt: number): number => 1 - (Date.now() - startedAt) / contextTierDeadlineMs(tier)
 /** Maximum hits merged from the fill pass of one unsupported need. */
 const COVERAGE_HITS_PER_GAP = 2
 
@@ -633,6 +679,9 @@ export async function routeContext(
 ): Promise<ContextRouteResult> {
   const startedAt = Date.now()
   const agentRef = agentMemoryRef(auth)
+  // A public knowledge repository: a memory or typed knowledge about a file neither finds the file, nor pins it, nor is
+  // given beside it.
+  const filesOnly = auth.published_files_only === true
   const capabilities = { agentCaller: auth.roles.includes(AGENT_ROLE) && agentRef !== undefined }
   const tier = request.tier ?? "standard"
   // Feedback is used only when the deployment enables it (`MIRABASE_CONTEXT_FEEDBACK_WEIGHTS`, default off), only for
@@ -674,13 +723,13 @@ export async function routeContext(
   const count = knobs?.candidatesPerBranch ?? rulePlan.candidateCount
   const pool = knobs?.rerankPool ?? count
   const rerankOn = knobsRerank(knobs)
-  const base = resolveRecallPolicy({ profile: "knowledge", sourceProfiles: true, topK: Math.min(count, 50) }, engine.env)
+  const base = resolveRecallPolicy({ profile: "knowledge", sourceProfiles: !filesOnly, topK: Math.min(count, 50) }, engine.env)
   const policy = { ...base, candidatesPerBranch: count, factCandidatesPerBranch: count, rerankPool: pool, rerankTopN: pool }
   const explain = request.explain
   const cancellation = signal === undefined ? {} : { signal }
   const embeddingPartition = queryEmbeddingPartition(auth)
   const gatherPass = (query: string, evidence?: EvidenceRead, wider?: RecallPolicy): Promise<TaskCandidates> => taskCandidates({
-    engine, plan: rulePlan, policy: wider ?? policy, traceId, task: query, filter, selection, authority: candidateAuthority, embeddingPartition, ...cancellation,
+    engine, plan: rulePlan, policy: wider ?? policy, traceId, startedAt, task: query, filter, selection, authority: candidateAuthority, embeddingPartition, ...cancellation,
     ...(evidence === undefined ? {} : { evidence }),
     ...(explain === undefined ? {} : { explain }),
   })
@@ -712,11 +761,12 @@ export async function routeContext(
   // A clause that only names a place in a document ("小说第二段") is not retrieved on its own: the place is resolved
   // against the target document after selection (`positionPass`).
   const positional = rulePlan.sources.has("knowledge") && request.asOf === undefined ? positionalReference(task) : undefined
-  const allClauses = rulePlan.semantic && rerankOn ? taskClauses(task) : []
+  const allClauses = !rulePlan.semantic ? lexicalClauses(task) : rerankOn ? taskClauses(task) : []
   const ruleClauses = positional === undefined ? allClauses : allClauses.filter((clause) => !namesOnlyAPlace(clause))
-  const earlyClauses = planning === undefined ? ruleClauses : []
+  // On fast the clauses only guide the lexical window and the local packing trial.
+  const earlyClauses = rulePlan.semantic && planning === undefined ? ruleClauses : []
   const present = request.asOf === undefined
-  const standingOn = present && rulePlan.sources.has("knowledge") && standingContextEnabled(engine.env)
+  const standingOn = present && !filesOnly && rulePlan.sources.has("knowledge") && standingContextEnabled(engine.env)
   // The memories the caller may see do not depend on retrieval, so they are read once, concurrently with the candidate
   // sources, and serve both the memory view and the memories that apply to the task. Without planning the
   // memory budget is final here and the view is cut now; with planning it is cut at packing, because the plan can move
@@ -750,6 +800,7 @@ export async function routeContext(
   const [gathered, named, changes, skills, profiles, fresh, standing, ...earlyGathered] = await Promise.all([
     taskCandidates({
       engine, plan: rulePlan, policy, traceId, task, filter, selection, authority: candidateAuthority, embeddingPartition,
+      lexicalClauses: ruleClauses, startedAt,
       ...(request.evidence === undefined ? {} : { evidence: request.evidence }),
       ...cancellation,
       ...(explain === undefined ? {} : { explain }),
@@ -772,7 +823,7 @@ export async function routeContext(
   const plannerRules = outcome !== undefined ? [plannerRule(outcome), ...(singleNeedRule(outcome, planned))]
     : plannerOn && !rerankOn ? ["planner:skipped:rerank_off"] : []
   // The entity route starts once the plan has named the entities and runs beside the late passes; packing waits for it.
-  const entityRead = entityRouteRead({ engine, auth, request, allowedSpaces, tier, planned, ...cancellation })
+  const entityRead = filesOnly ? undefined : entityRouteRead({ engine, auth, request, allowedSpaces, tier, planned, ...cancellation })
   // A planned time window applies only to the per-need passes (the whole-task pass is already running), and only when
   // the evidence read path is on: it follows the same flag as the reading of time words.
   const windowEvidence = planned?.window !== undefined && request.evidence !== undefined
@@ -875,7 +926,16 @@ export async function routeContext(
     // A failed whole-task rerank must not turn off min_score on the independently scored passes.
     return chosen.rerankApplied ? hits : taskHitsWithKnobs(hits, knobs, true, pinnedIds)
   })
-  const retrievedHits = taskHitsWithKnobs(interleaveClauseHits(chosen.hits, passHits), knobs, chosen.rerankApplied, pinnedIds)
+  // Without rerank scores nothing supports a recent change but its own rank, unless the task asks for what is recent.
+  const { now = new Date(), timeZone } = request.clock ?? {}
+  // A plan names the `changes` source for a need only when the task asks what changed, in whatever language.
+  const changesLead = chosen.rerankApplied || plan.purpose === "audit" || planned?.needs.some((need) => need.sources.includes("changes")) === true
+    || asksForRecent(task, now, resolveAnswerTimezone(timeZone, engine.env))
+  const keptFirst = new Set([...allNamed, ...standingRefs].map((ref) => ref.chunkId))
+  const plainChanges = new Set(changesLead ? [] : changes.refs.map((ref) => ref.chunkId).filter((id) => !keptFirst.has(id)))
+  const wholeHits = plainChanges.size === 0 ? chosen.hits
+    : changesInOwnPlace(chosen.hits, plainChanges, new Map(gathered.refs.map((ref, index) => [ref.chunkId, index])))
+  const retrievedHits = taskHitsWithKnobs(interleaveClauseHits(wholeHits, passHits), knobs, chosen.rerankApplied, pinnedIds)
   // A below-floor lexical hit, or a chunk admitted only because it was pinned, can support a need by
   // its visible terms. Neither is a positive reranker judgment. Keep the same bounded set per need.
   const support = (hits: readonly ChunkHit[]) => ranked(hits.filter((hit) => rerankMinScore === undefined || hit.score >= rerankMinScore))
@@ -883,6 +943,7 @@ export async function routeContext(
   let needs: readonly CoverageNeed[] = singleNeed
     ? [{ query: planned.needs[0]?.query ?? task, hits: chosen.rerankApplied ? support(chosen.hits.filter((hit) => wholeIds.has(hit.chunk_id))) : [] }]
     : passes.map((pass, index) => ({ query: pass.query, hits: support(passHits[index] ?? []) }))
+  if (!plan.semantic && ruleClauses.length > 1) needs = lexicalNeeds(ruleClauses, ranked(retrievedHits))
   // A place named in the task: the chunks there are nominated, authorized, and go in front of the hits similarity found.
   // What task retrieval found by itself. A chunk that is here only because it was pinned says nothing about the target.
   const retrievedIds = new Set(positional === undefined ? [] : [...gathered.refs, ...passGathered.flatMap((found) => found.refs)].map((ref) => ref.chunkId))
@@ -902,7 +963,10 @@ export async function routeContext(
   const wholeChosenIds = new Set(chosen.hits.map((hit) => hit.chunk_id))
   const rescuedOf = (hits: readonly ChunkHit[]): number => hits.filter((hit) => !wholeChosenIds.has(hit.chunk_id) && wholeCandidateIds.has(hit.chunk_id)).length
   const rerankApplied = chosen.rerankApplied
-  const taskChunkIds = new Set([...[...gathered.refs, ...suggestedRefs, ...passGathered.flatMap((found) => found.refs), ...standingRefs].map((ref) => ref.chunkId), ...placedIds])
+  // A change that only a pass without scores found is not a task hit: the other finds of that pass were dropped too.
+  const scoredIds = new Set(passHits.flat().map((hit) => hit.chunk_id))
+  const unsupported = (id: string): boolean => plainChanges.has(id) && !wholeIds.has(id) && !scoredIds.has(id)
+  const taskChunkIds = new Set([...[...gathered.refs, ...suggestedRefs, ...passGathered.flatMap((found) => found.refs), ...standingRefs].map((ref) => ref.chunkId).filter((id) => !unsupported(id)), ...placedIds])
   const plannedRouting: PlannedEffects = {
     aggregate: planned?.aggregate === true,
     current: planned?.current === true && request.evidence !== undefined,
@@ -944,9 +1008,8 @@ export async function routeContext(
   let skipped = false
   if (gaps !== undefined) {
     const gapRule = `coverage:gaps:${String(gaps.length)}`
-    const timeLeft = 1 - (Date.now() - startedAt) / contextTierDeadlineMs("deep")
     if (gaps.length === 0) finished = finished.repack([gapRule])
-    else if (timeLeft < COVERAGE_MIN_TIME_LEFT) {
+    else if (timeLeft("deep", startedAt) < MIN_TIME_LEFT) {
       skipped = true
       finished = finished.repack([gapRule, "coverage:skipped:deadline"])
     } else {
@@ -984,7 +1047,7 @@ export async function routeContext(
       const merged = taskHitsWithKnobs(interleaveClauseHits(taskHits, [eligible]), knobs, false, pinnedIds)
       if (eligible.length === 0) finished = finished.repack(rules)
       else {
-        const chunkIds = new Set([...taskChunkIds, ...gapFound.flatMap((found) => found.refs.map((ref) => ref.chunkId))])
+        const chunkIds = new Set([...taskChunkIds, ...gapFound.flatMap((found) => found.refs.map((ref) => ref.chunkId)).filter((id) => !unsupported(id)), ...eligible.map((hit) => hit.chunk_id)])
         const trial = await finish(merged, rules, chunkIds)
         // Refuse a trade of an existing answer for a new one. The fallback repeats the budget
         // check against the same rules, without another search or model call.
@@ -998,7 +1061,7 @@ export async function routeContext(
   // results or rewrite their text. `finalCheck` stays bound to the pack before the hooks (a superset of what is
   // returned), and the in-process matchers get the items as they were, since they match on the engine's text.
   const hooked = await applyAfterRetrieveHooks({
-    context: packed.context, packId: packed.packId, plan: { metering: packed.plan.metering, compactView: request.compactView },
+    context: packed.context, packId: packed.packId, plan: { metering: packed.plan.metering, compactView: request.compactView, spaceNames: request.spaceNames },
     tenant: auth.tenant_id, task: request.task, signal,
   })
   let result = { ...packed, context: hooked?.context ?? packed.context }
@@ -1308,7 +1371,7 @@ async function finishContextPack(input: {
     skills: skillSummaries(authorized, skills.names),
     profileChunkIds: new Set(profiles.map((ref) => ref.chunkId)),
     // Just-written text is packed without passing the partition above, so task records are dropped from it here.
-    fresh: fresh.filter((hit) => paths.get(hit.entryId)?.taskRecord !== true),
+    fresh: maskedFresh(task, fresh.filter((hit) => paths.get(hit.entryId)?.taskRecord !== true), directives, times),
     paths, urls, times, memoryView, rerankMinScore: input.rerankMinScore, rerankApplied, wholeSheets, computedTables,
     ...(taskMemory === undefined ? {} : { taskMemory }),
     computedTableRules: tables.aggregateSkips.map((reason) => `table_aggregate:not_computed:${reason}`),
@@ -1330,7 +1393,7 @@ async function finishContextPack(input: {
   // Packs the same input again with a few more fixed rules (the outcome of the `deep` coverage check). Packing is pure
   // and `tokens_used` must include the rule strings, so they cannot be appended to a finished pack.
   const packed = (packPlan: ContextPlan): FinishedPack => {
-    const context = assembleContextPack({ ...assembleInput, plan: { ...packPlan, compactView: request.compactView } })
+    const context = assembleContextPack({ ...assembleInput, plan: { ...packPlan, compactView: request.compactView, spaceNames: request.spaceNames } })
     return {
       plan: packPlan, packId: traceId, context,
       finalCheck: () => confirmStillAuthorized({

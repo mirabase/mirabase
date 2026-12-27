@@ -14,7 +14,7 @@ var (
 	secrets  []string
 	patterns = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)bearer\s+[^\s"']+`),
-		regexp.MustCompile(`mb_(live|test)_[A-Za-z0-9_\-]+`),
+		regexp.MustCompile(`(mb_(live|manage|test)|mbat|mbrt)_[A-Za-z0-9_\-]+`),
 	}
 	userinfo = regexp.MustCompile(`://[^/@\s]+@`)
 )

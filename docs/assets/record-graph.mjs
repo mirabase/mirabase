@@ -14,7 +14,8 @@
 //    and start it in the same shell: mirabase web --addr 127.0.0.1:4711
 // 4. Record (Playwright with Chromium; PLAYWRIGHT_MODULE names the module when it is not installed next to this file,
 //    PLAYWRIGHT_CHANNEL=chrome uses the installed Chrome):
-//      node docs/assets/record-graph.mjs record --url http://127.0.0.1:4711 --out /tmp/console-graph
+//      node docs/assets/record-graph.mjs record --url http://127.0.0.1:4711/open/... --out /tmp/console-graph
+//    --url is the one-time link `mirabase web` printed; start it again for another run.
 //    It writes <out>/console-graph-1600.mp4 (the source), <out>/console-graph.gif (960x540, about 17 s, loops; its
 //    first frame is the whole map) and <out>/console-graph.png (that first frame). --gif-fps and --colors trade
 //    smoothness for size (the README keeps a film under about 2 MB). That is the Spiral layout; --layout ribbon and
@@ -96,15 +97,25 @@ const W = 1280
 const SCALE = 2
 const FPS = 30
 
+/** The cookie `mirabase web` gives for its one-time link. The film needs several browser contexts, and each gets it. */
+let session
+async function openLink() {
+  const answer = await fetch(option("url"), { redirect: "manual" })
+  const [name, value] = (answer.headers.getSetCookie()[0] ?? "").split(";")[0].split("=")
+  if (!value) throw new Error(`--url did not open the console (HTTP ${answer.status}): ${await answer.text()}`)
+  session = { name, value, url: new URL(option("url")).origin, httpOnly: true, sameSite: "Strict" }
+}
+
 async function openGraph(browser, height) {
   // The Ribbon's particles drift on every frame, which makes its GIF about three times the size budget; with reduced
   // motion the band holds still and the film shows the same layout and the same steps.
   const reducedMotion = option("layout", "galaxy") === "ribbon" ? "reduce" : "no-preference"
   const context = await browser.newContext({ viewport: { width: W, height }, deviceScaleFactor: SCALE, colorScheme: "dark", reducedMotion })
+  await context.addCookies([session])
   const page = await context.newPage()
   const errors = []
   page.on("pageerror", (error) => errors.push(String(error)))
-  await page.goto(`${option("url")}/memory`, { waitUntil: "networkidle" })
+  await page.goto(`${session.url}/memory?view=graph`, { waitUntil: "networkidle" })
   await page.addStyleTag({ content: RECORDING_CSS })
   await page.locator(".memory-graph select").first().selectOption(option("layout", "galaxy"))
   // The graph scans its nodes in on load and after a change of layout; the film starts once it is still.
@@ -221,10 +232,11 @@ async function locateTarget(open) {
 const STEMS = { galaxy: "console-graph", ribbon: "console-graph-ribbon", ascii: "console-graph-grid" }
 
 async function record() {
-  if (!option("url")) throw new Error("--url is the address mirabase web printed")
+  if (!option("url")) throw new Error("--url is the link mirabase web printed")
   if (!STEMS[option("layout", "galaxy")]) throw new Error("--layout is galaxy (Spiral), ribbon (Ribbon) or ascii (Grid)")
   const out = option("out", "out")
   mkdirSync(out, { recursive: true })
+  await openLink()
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright")
   const browser = await chromium.launch({
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,

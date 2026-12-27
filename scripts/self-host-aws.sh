@@ -9,7 +9,8 @@
 #
 # Options: --region REGION (default: the CLI's). backup: --stop scales the services to 0 while the snapshot is taken
 # (without it the snapshot is crash-consistent, which the database recovers from like a restart); --export-keys also
-# writes the two data keys (object names and memory fingerprints derive from them) to the backup directory.
+# writes the two data keys (object names and memory fingerprints derive from them) and the webhook key to the backup
+# directory.
 # restore: --snapshot takes a snapshot id or a backup directory; --undelete-objects removes the bucket's delete markers
 # newer than the snapshot; --no-reindex skips the rebuild. reindex: --tenant ID (repeatable) instead of every tenant.
 #
@@ -176,6 +177,11 @@ backup() {
       secret=$(resource "$key")
       (umask 077; text secretsmanager get-secret-value --secret-id "$secret" --query SecretString > "$dest/keys/$key.json")
     done
+    # A stack last updated with an earlier template has none.
+    secret=$(resource WebhookKeySecret)
+    if [ -n "$secret" ]; then
+      (umask 077; text secretsmanager get-secret-value --secret-id "$secret" --query SecretString > "$dest/keys/WebhookKeySecret.txt")
+    fi
   fi
   {
     echo "stack=$STACK"
@@ -190,7 +196,7 @@ backup() {
   touch "$dest/COMPLETE"
   say "backup complete: ${dest#"$ROOT"/} (snapshot $snapshot)"
   say "the bucket is not copied: its versioning keeps deleted originals for the stack's DeletedObjectRetentionDays"
-  [ "$EXPORT_KEYS" = yes ] && say "the directory holds the two data keys: keep it private" || true
+  [ "$EXPORT_KEYS" = yes ] && say "the directory holds the data keys: keep it private" || true
 }
 
 # ---- restore ----------------------------------------------------------------------------------------------------------

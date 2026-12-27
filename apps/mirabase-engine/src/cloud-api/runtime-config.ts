@@ -116,8 +116,8 @@ export function resolveCloudRuntime(
     ? NO_OIDC_VERIFIER
     : buildVerifier(issuer, audience, jwksUri)
   // `server.ts` takes the verifier from here, so every assembly path shares this single
-  // place. When the switch is off the composite layer is not added: `mb_live_` tokens are rejected by OIDC and no extra
-  // SQL is issued.
+  // place. When the switch is off the composite layer is not added: `mb_live_` and `mb_manage_` tokens are rejected by
+  // OIDC and no extra SQL is issued.
   const verifier = developerApi === undefined ? oidc
     : createCompositeTokenVerifier({
       apiKeys: createApiKeyVerifier(db),

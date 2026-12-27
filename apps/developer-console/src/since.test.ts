@@ -1,11 +1,10 @@
-// "Since your last visit": when a visit starts and ends, what agents did meanwhile (from the request log), and the summary.
+// The last visit: when a visit starts and ends, and what agents did meanwhile (from the request log). What Home
+// draws from it is in `feed-model.test.ts`.
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { agentActionOf, agentRequests, isAgentWrite, readAgentRequests, requesterName, type AgentRequests } from "./agent-activity.ts"
-import { sinceSummary } from "./modules/since/since.ts"
+import { agentActionOf, agentRequests, isAgentWrite, readAgentRequests, requesterName } from "./agent-activity.ts"
 import type { RequestLog, RequestLogFilters } from "./observe/types.ts"
-import type { Entry, Memory } from "./space-data.ts"
 import { sinceOf, touchVisit, VISIT_GAP_MS } from "./visit.ts"
 
 function store() {
@@ -100,42 +99,16 @@ test("the log is read back to the last visit and no further, and says how far it
   assert.equal(asked.filter(([auth]) => auth === "api_key").length, 4, "a busy account: a lower bound, not the whole log")
 })
 
-const file = (id: string, created_at: string, updated_at = created_at): Entry =>
-  ({ id, space_id: "s", title: id, created_at, updated_at, file: { path: `/${id}.md`, size: 1, media_type: "text/markdown" }, knowledge: { state: "indexed" } })
-const memory = (id: string, created_at: string, status: Memory["status"] = "confirmed"): Memory =>
-  ({ id, kind: "decision", status, text: id, pinned: false, created_at, updated_at: created_at })
-const AFTER = "2026-12-18T00:00:00Z"
-const UNTIL = "2026-12-20T00:00:00Z"
-const ready = (rows: readonly RequestLog[], from?: string): AgentRequests => ({ state: "ready", rows, from })
-const base = { after: AFTER, until: UNTIL, requests: ready([]), entries: [], entriesComplete: true, memories: [], memoriesComplete: true, language: "en" } as const
-
-test("the summary holds what happened between the visits: per agent its requests and writes, the new files and memories", () => {
-  const summary = sinceSummary({
-    ...base,
-    requests: ready([
-      row("1", "PUT /v2/spaces/:space_id/files", "2026-12-19T10:00:00Z"), row("2", "POST /v2/retrieval/context", "2026-12-19T09:00:00Z"),
-      row("3", "POST /v2/retrieval/search", "2026-12-19T08:00:00Z", { key_id: "key_b", client_name: "cursor" }),
-      row("4", "PUT /v2/spaces/:space_id/files", "2026-12-19T07:00:00Z", { status: 403 }),
-      row("5", "POST /v2/retrieval/search", "2026-12-17T10:00:00Z"), row("6", "POST /v2/retrieval/search", "2026-12-20T10:00:00Z"),
-    ]),
-    entries: [file("now", "2026-12-20T09:00:00Z"), file("b", "2026-12-19T10:00:00Z"), file("a", "2026-12-18T10:00:00Z"), file("old", "2026-12-01T00:00:00Z", "2026-12-19T00:00:00Z")],
-    memories: [memory("m1", "2026-12-19T11:00:00Z"), memory("no", "2026-12-19T11:00:00Z", "rejected")],
-  })
-  assert.deepEqual(summary?.agents.map((agent) => [agent.name, agent.requests, agent.writes]), [["Claude Code", 2, 1], ["Cursor", 1, 0]])
-  assert.deepEqual(summary?.files.newest.map((entry) => entry.id), ["b", "a"], "not what the person does in this visit, not an old file that changed")
-  assert.deepEqual([summary?.files.tally, summary?.memories.tally], [{ n: 2, exact: true }, { n: 1, exact: true }])
-})
-
-test("nothing happened: no summary, so the block is not drawn", () => {
-  assert.equal(sinceSummary({ ...base, entries: [file("old", "2026-12-01T00:00:00Z")] }), undefined)
-  assert.equal(sinceSummary({ ...base, requests: { state: "failed" } }), undefined)
-})
-
-test("a count is a total only when everything since then was read", () => {
-  const files = [file("b", "2026-12-19T10:00:00Z"), file("a", "2026-12-18T10:00:00Z")]
-  assert.equal(sinceSummary({ ...base, entries: files, entriesComplete: false })?.files.tally.exact, false, "older ones may be new too")
-  assert.equal(sinceSummary({ ...base, entries: [...files, file("old", "2026-12-01T00:00:00Z")], entriesComplete: false })?.files.tally.exact, true)
-  const requests = [row("1", "GET /v2/entries", "2026-12-19T10:00:00Z")]
-  assert.equal(sinceSummary({ ...base, requests: ready(requests, "2026-12-19T10:00:00Z") })?.agentsPartial, true)
-  assert.equal(sinceSummary({ ...base, requests: ready(requests, "2026-12-17T10:00:00Z") })?.agentsPartial, false)
+test("a console served by the CLI logs its own requests: MCP calls are read on their own too, and none is listed twice", async () => {
+  const mcp = row("m1", "POST /v2/retrieval/context", "2026-12-20T09:00:00Z", { client: "mcp" })
+  const waits = Array.from({ length: 50 }, (_, n) => row(`w${String(n)}`, "GET /v2/spaces/:space_id/changes", "2026-12-20T10:00:00Z", { client: "cli" }))
+  const asked: RequestLogFilters[] = []
+  const read = await readAgentRequests({
+    requestLogs: async (filters: RequestLogFilters) => {
+      asked.push(filters)
+      return { data: filters.client === "mcp" ? [mcp] : filters.auth === "api_key" ? [...waits, mcp] : [], retention_days: 30 }
+    },
+  }, undefined, true)
+  assert.deepEqual(read.rows.map((item) => item.id), ["m1"])
+  assert.deepEqual(asked, [{ auth: "api_key" }, { auth: "token" }, { auth: "api_key", client: "mcp" }])
 })

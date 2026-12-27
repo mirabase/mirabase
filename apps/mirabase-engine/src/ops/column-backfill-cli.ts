@@ -17,6 +17,7 @@ import { resolveMigrationPgConfig } from "../db/db-config.js"
 import { connectPgClient, createClientDb } from "../db/db-pg.js"
 import { safeErrorText } from "../observability/redaction.js"
 import { reconcileSpaceStorage, runBackfill, type BackfillKind } from "./column-backfill.js"
+import { assertDeploymentSettings } from "./operator-env.js"
 
 const KINDS = ["captures", "facts", "errors", "storage"] as const
 type Command = (typeof KINDS)[number]
@@ -58,6 +59,7 @@ function parseArgs(argv: readonly string[]): Args {
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2))
+  assertDeploymentSettings(process.env)
   const config = resolveMigrationPgConfig(process.env)
   const client = await connectPgClient({ ...config, applicationName: "mirabase-column-backfill" })
   const db = createClientDb(client, () => client.end())

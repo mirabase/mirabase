@@ -251,6 +251,87 @@ describe("expiry reclaim", () => {
     expect(await usage("storage_bytes")).toBe(6)
   })
 
+  test("released bytes that cannot be deleted do not hold back the ones behind them, and the next run tries them again", async () => {
+    const branch = await branches.create("stuck")
+    await branches.write(branch.id, "/a.md", "first")
+    const stuck = await nodeBlob(branch.id, "/a.md")
+    await branches.write(branch.id, "/a.md", "second")
+    const next = await nodeBlob(branch.id, "/a.md")
+    await branches.write(branch.id, "/a.md", "third")
+    // Hundreds of refused rows fill whole batches ahead of the good one.
+    await fixture.admin.query(
+      `INSERT INTO branch_released_blobs (tenant, id, l0_path, created_at)
+       SELECT $1, 'stuck-' || n, $2, now() - interval '1 day' FROM generate_series(1, 450) AS n`, [TREE_TENANT, stuck.l0_path])
+    const { l0 } = fixture.engine
+    const remove = l0.delete.bind(l0)
+    const spy = vi.spyOn(l0, "delete").mockImplementation((path) => path === stuck.l0_path ? Promise.reject(new Error("refused")) : remove(path))
+
+    expect(await sweep()).toMatchObject({ released: 1 })
+    expect(await exists(next)).toBe(false)
+    expect(await exists(stuck)).toBe(true)
+    // Each refused row was tried once.
+    expect(spy.mock.calls.filter(([path]) => path === stuck.l0_path)).toHaveLength(451)
+
+    spy.mockRestore()
+    expect(await sweep()).toMatchObject({ released: 451 })
+    expect(await exists(stuck)).toBe(false)
+    expect(await count("SELECT 1 FROM branch_released_blobs")).toBe(0)
+  })
+
+  test("old released bytes that time out on every run do not starve newer ones", async () => {
+    const branch = await branches.create("slow")
+    await branches.write(branch.id, "/a.md", "first")
+    const slow = await nodeBlob(branch.id, "/a.md")
+    await branches.write(branch.id, "/a.md", "second")
+    const next = await nodeBlob(branch.id, "/a.md")
+    await branches.write(branch.id, "/a.md", "third")
+    // A run stops after five of these, and there are ten, all older than the good one.
+    await fixture.admin.query(
+      `INSERT INTO branch_released_blobs (tenant, id, l0_path, created_at)
+       SELECT $1, 'slow-' || n, $2, now() - interval '1 day' FROM generate_series(1, 9) AS n`, [TREE_TENANT, slow.l0_path])
+    let clock = 0
+    vi.spyOn(performance, "now").mockImplementation(() => clock)
+    const { l0 } = fixture.engine
+    const remove = l0.delete.bind(l0)
+    vi.spyOn(l0, "delete").mockImplementation((path) => {
+      if (path !== slow.l0_path) return remove(path)
+      clock += 60_000
+      return Promise.reject(new Error("timed out"))
+    })
+
+    // The order is random: a run reaches the good row with a chance of about one half.
+    for (let run = 0; run < 60 && await exists(next); run += 1) await sweep()
+    expect(await exists(next)).toBe(false)
+    expect(await exists(slow)).toBe(true)
+  })
+
+  test("a branch that cannot be reclaimed does not hold back the next one or the released bytes", async () => {
+    const stuck = await branches.create("stuck")
+    await branches.write(stuck.id, "/a.md", "stuck")
+    const good = await branches.create("good")
+    await branches.write(good.id, "/a.md", "good")
+    const live = await branches.create("live")
+    await branches.write(live.id, "/a.md", "first")
+    await branches.write(live.id, "/a.md", "second")
+    await abandon(stuck.id)
+    await abandon(good.id)
+    await ageClosed(stuck.id, 9)
+    await ageClosed(good.id, 8)
+    const blob = await nodeBlob(stuck.id, "/a.md")
+    const { l0 } = fixture.engine
+    const remove = l0.delete.bind(l0)
+    vi.spyOn(l0, "delete").mockImplementation((path) => path === blob.l0_path ? Promise.reject(new Error("refused")) : remove(path))
+
+    expect(await sweep()).toMatchObject({ reclaimed: 1, released: 1 })
+    expect(await count("SELECT 1 FROM branches WHERE id = $1", [good.id])).toBe(0)
+    // Its rows are gone and its bytes are recorded, so the next run needs only the record.
+    expect(await count("SELECT 1 FROM branches WHERE id = $1", [stuck.id])).toBe(0)
+    expect(await exists(blob)).toBe(true)
+    vi.restoreAllMocks()
+    expect(await sweep()).toMatchObject({ reclaimed: 0, released: 1 })
+    expect(await exists(blob)).toBe(false)
+  })
+
   test("a second pass with unchanged content leaves no orphans", async () => {
     const put = vi.spyOn(fixture.engine.l0, "put")
     const branch = await branches.create("same")

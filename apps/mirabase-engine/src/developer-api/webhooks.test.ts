@@ -193,7 +193,11 @@ test("create and re-enable need knowledge:read and knowledge:manage: a manage-on
   const hook = await createHook(world)
   await ok(await send(world, "PATCH", `/v2/webhooks/${hook.id}`, { status: "disabled" }))
   expect((await failureOf(await send(world, "PATCH", `/v2/webhooks/${hook.id}`, { status: "active" }, manageOnly))).status).toBe(403)
-  // Changes that do not re-enable still need only manage.
+  // So do the address, the kinds of events and the starting point.
+  for (const change of [{ url: "https://other.example.com/in" }, { ops: ["create"] }, { reset_cursor: true }]) {
+    expect((await failureOf(await send(world, "PATCH", `/v2/webhooks/${hook.id}`, change, manageOnly))).status).toBe(403)
+  }
+  // Other changes still need only manage.
   expect(await ok<Webhook>(await send(world, "PATCH", `/v2/webhooks/${hook.id}`, { description: "x" }, manageOnly)))
     .toMatchObject({ status: "disabled", description: "x" })
   expect(await ok<Webhook>(await send(world, "PATCH", `/v2/webhooks/${hook.id}`, { status: "active" }))).toMatchObject({ status: "active" })

@@ -190,6 +190,18 @@ export async function makeDirectory(writer: PathWriter, path: ParsedPath, field:
   await ensureDirectories(writer, path, field)
 }
 
+/**
+ * The directory a member is limited to, made when it does not exist yet. For the holder of the account, who sets a
+ * member's folder in a Space without being able to write content in it: the caller holds the Space lock and has checked
+ * that right, so no roots apply. Returns the node id.
+ */
+export async function makeMemberRoot(tx: Transaction, scope: PathScope, principalId: string, path: ParsedPath, field: string): Promise<string> {
+  const writer: PathWriter = { [writerBrand]: true, tx, ...scope, principalId, writeRoot: undefined, readRoot: undefined, privateScope: undefined }
+  const made = await ensureDirectories(writer, path, field)
+  if (made.id === null) throw new Error("a member root is never the Space root")
+  return made.id
+}
+
 export type LinkableEntry = Pick<EntryRow, "id" | "collection_id" | "tier" | "memory_scope" | "source_type">
 
 /** Assigns a path to an entry. The caller's authorization does not cover `pathCanBeLinked`, so it is enforced here. */
@@ -263,8 +275,8 @@ function assertSubtreeFits(input: {
  * Every file in the subtree gets a `move` event, so a rename also loads the subtree and is subject to the node limit;
  * over the limit gives 409. Event paths are computed from the new tree at commit.
  *
- * Returns the files whose ancestors changed, whose projection payload must be refreshed. A plain rename does not count:
- * the payload stores node ids.
+ * Returns the files whose ancestors changed, whose projection payload must be refreshed (it stores node ids, so renaming
+ * a directory changes none), and the file whose own name changed, which search indexes with its text.
  */
 export async function moveNode(writer: PathWriter, input: {
   readonly from: ParsedPath
@@ -272,7 +284,7 @@ export async function moveNode(writer: PathWriter, input: {
   readonly budget: SubtreeBudget
   readonly fromField: string
   readonly toField: string
-}): Promise<readonly string[]> {
+}): Promise<{ readonly moved: readonly string[]; readonly renamed?: { readonly entryId: string; readonly from: string; readonly to: string } }> {
   const { from, to, budget, fromField, toField } = input
   const chain = await walkPath(writer.tx, writer, from)
   assertChainReadable(writer, chain, from, fromField)
@@ -292,7 +304,7 @@ export async function moveNode(writer: PathWriter, input: {
   assertParentInWriteRoot(writer, parent, toField)
   const name = to.names.at(-1) ?? ""
   const moved = parent.id !== node.parent_id
-  if (!moved && name === node.name) return []
+  if (!moved && name === node.name) return { moved: [] }
 
   const ancestors = childAncestors(parent)
   const newDisplay = `${parent.display}/${name}`
@@ -323,7 +335,10 @@ export async function moveNode(writer: PathWriter, input: {
   }
   const entryIds = [node, ...rows].flatMap(({ entry_id: entryId }) => (entryId === null ? [] : [entryId]))
   for (const entryId of entryIds) recordChange(writer.tx, { entryId, op: "move" })
-  return moved ? entryIds : []
+  return {
+    moved: moved ? entryIds : [],
+    ...(node.entry_id === null || name === node.name ? {} : { renamed: { entryId: node.entry_id, from: node.name, to: name } }),
+  }
 }
 
 /**

@@ -647,7 +647,13 @@ export function startWorkerPool(engine: Engine, options: WorkerPoolOptions = {})
           marks: round.marks, cleared: round.cleared, vacuum_ms: round.vacuumMs, next_gap_ms: lexemeVacuumGapMs(),
           ...(round.kept === undefined ? {} : { kept: round.kept }),
         })
-        if (round.kept === "unreadable_report") log.error("worker.lexeme_vacuum_report_unreadable", { marks: round.marks })
+        // The marks stay and the round is tried again after the gap. If this repeats, the Spaces with marks stay on the
+        // slower statement, so every such round says so and why.
+        if (round.kept === "unreadable_report") {
+          log.error("worker.lexeme_vacuum_report_unreadable", {
+            marks: round.marks, reason: round.reportProblem ?? "unknown", next_gap_ms: lexemeVacuumGapMs(),
+          })
+        }
       } catch (error) {
         lastLexemeVacuumAt = Date.now()
         if (running && Date.now() - removalErrorLoggedAt >= LEXICAL_DISTRUST_LOG_INTERVAL_MS) {

@@ -1,7 +1,7 @@
 # mirabase-langchain
 
 [Website](https://mirabase.io) · [Documentation](https://mirabase.io/developers/integrations) · [Console](https://console.mirabase.io) · [GitHub](https://github.com/mirabase/mirabase) ·
-[Examples with the SDKs and other frameworks](../../../examples/) · [Use case: a support knowledge base](https://mirabase.io/use-cases/support-knowledge-base)
+[Example: retrieve with sources](examples/retrieve_with_sources.py) · [Examples with the SDKs and other frameworks](../../../examples/) · [Use case: a support knowledge base](https://mirabase.io/use-cases/support-knowledge-base)
 
 [Mirabase](https://mirabase.io) gives your agents precise context. It is the Agentic Dropbox: files in, context out.
 Agents and people share one Space of versioned files, searchable knowledge and long-term memory. Search results, answers
@@ -11,7 +11,7 @@ This package connects Mirabase to [LangChain](https://python.langchain.com) (`la
 message history backed by Mirabase conversations, a document loader, and tools. The TypeScript package is
 [`@mirabase/langchain`](https://www.npmjs.com/package/@mirabase/langchain).
 
-Status: `0.11.8`, released with the SDKs under the same version. Tested with `langchain-core` 1.9.5 on Python 3.13. Apache-2.0.
+Status: `0.12.0`, released with the SDKs under the same version. Tested with `langchain-core` 1.9.5 on Python 3.13. Apache-2.0.
 
 ## Install
 
@@ -27,7 +27,7 @@ To build it from this checkout instead, see [Develop](../../README.md#develop).
 
 ## Get an API key
 
-- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key on the API keys page and run
+- **Mirabase Cloud:** sign in to the [console](https://console.mirabase.io), create a key in Agents and run
   `export MIRABASE_API_KEY=mb_live_...`. The free plan needs no card.
 - **Your own engine** (open source, Apache-2.0): [run Mirabase yourself](https://mirabase.io/developers/self-hosting),
   then set `MIRABASE_API_KEY` to a key it issued and `MIRABASE_API_URL` to its address, for example
@@ -83,3 +83,16 @@ cd integrations/python/langchain && uv run --python 3.13 pytest
 ```
 
 Tests run against the SDK's local fake API server (`sdk-python/tests/fake_server.py`): no network, no model calls.
+
+## Example
+
+[`examples/retrieve_with_sources.py`](examples/retrieve_with_sources.py) writes two short notes into
+`/examples/retrieve-with-sources`, retrieves passages with `MirabaseRetriever` and fills a `ChatPromptTemplate` with
+them, each with its `citation_id`, `path` and `version_id`. It prints the finished prompt and calls no model, so no
+model key is needed. In a checkout of this repository:
+
+```sh
+cd integrations/python/langchain
+export MIRABASE_API_KEY=...   # and MIRABASE_API_URL for a local engine
+uv run --python 3.13 python examples/retrieve_with_sources.py "when do we ship?"
+```

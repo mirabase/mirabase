@@ -362,7 +362,7 @@ test("moved versions, captures, and snapshots are target-readable and source-hid
         provenance: { source_type: "note", accessToken: "must-not-leak" },
       }] }
     }
-    if (sql.includes("SELECT current_version_id, latest_version_id FROM entries")) {
+    if (/latest_version_id\s+FROM entries\s+WHERE/u.test(sql)) {
       return params[0] === "entry-a" && params[2] === collectionId
         ? { rows: [{ current_version_id: "version-a", latest_version_id: "version-a" }] }
         : { rows: [] }
@@ -406,7 +406,7 @@ test("snapshot provider outages propagate and never masquerade as a missing snap
     if (sql.includes("FROM collections AS space")) {
       return { rows: [{ id: (params[0] as readonly string[])[0], is_default: false, access_role: "owner" }] }
     }
-    if (sql.includes("SELECT current_version_id, latest_version_id FROM entries")) {
+    if (/latest_version_id\s+FROM entries\s+WHERE/u.test(sql)) {
       return { rows: [{ current_version_id: "version-a", latest_version_id: "version-a" }] }
     }
     if (sql.includes("FROM captures WHERE version_id")) {

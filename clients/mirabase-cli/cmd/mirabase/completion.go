@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/mirabase/mirabase/clients/mirabase-cli/internal/connect"
@@ -31,9 +32,23 @@ var commands = []command{
 	{name: "drain", about: "wait until every local write is uploaded", dirs: true},
 	{name: "branch", about: "create, inspect, merge or abandon branches", sub: []string{"create", "list", "get", "rename", "extend", "diff", "checkpoint", "checkpoints", "rollback", "merge", "abandon"}},
 	{name: "git", about: "save and restore a Git working tree", sub: []string{"save", "restore", "worktree"}},
+	{name: "space", about: "list, create, rename and delete Spaces, and set who can use them", sub: []string{"list", "create", "rename", "delete", "access"}},
+	{name: "key", about: "list, narrow and revoke access keys", sub: []string{"list", "narrow", "revoke"}},
+	{name: "team", about: "give a team member an access key for a set of Spaces", sub: []string{"add"}},
 	{name: "completion", about: "print a shell completion script", sub: []string{"bash", "zsh", "fish"}},
 	{name: "version", about: "print the version"},
 	{name: "help", about: "print the usage"},
+}
+
+// checkSubcommand reports a subcommand that the commands table does not list for the command name, followed by the
+// command's usage. It needs no Space, key or server, so a typo is named before anything else is asked for.
+func checkSubcommand(name, sub, usage string) error {
+	for _, c := range commands {
+		if c.name == name && slices.Contains(c.sub, sub) {
+			return nil
+		}
+	}
+	return usageError{fmt.Errorf("unknown %s subcommand %q\n\n%s", name, sub, usage)}
 }
 
 const completionUsage = "usage: mirabase completion bash|zsh|fish"

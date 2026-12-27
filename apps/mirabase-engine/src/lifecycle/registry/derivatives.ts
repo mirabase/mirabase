@@ -126,6 +126,19 @@ export const CORE_DERIVATIVES = {
       retention: NO_AGE,
     },
   },
+  "meta:projectionReconcileFailure": {
+    locator: { kind: "metaKey", prefix: "search-projection:reconcile-failed:", match: "tenantMarker" },
+    derivedFrom: ["tenant"],
+    holds: ["identity"],
+    writers: ["search-projection/reconcile-schedule.ts"],
+    markers: ["projectionReconcileFailureKey"],
+    events: {
+      versionSwitch: na("a time of the last failure"), versionPrune: na("a time of the last failure"), trash: na("a time of the last failure"), restore: na("a time of the last failure"),
+      purge: na("a time of the last failure"), forget: na("a time of the last failure"), spaceMove: na("a time of the last failure"), spaceDelete: na("a time of the last failure"),
+      tenantDelete: del("tenant.joinedDeletes"),
+      retention: NO_AGE,
+    },
+  },
   "external:searchIndex": {
     locator: { kind: "external", store: "searchIndex" },
     derivedFrom: ["entry"],
@@ -173,6 +186,7 @@ export const META_WRITERS_WITHOUT_TENANT_DATA: Readonly<Record<string, string>> 
   "search-projection/reconcile-schedule.ts": "the reconcile lease of the deployment",
   "db/db-lexical-guard.ts": "the lexical index switch of the deployment",
   "ops/lexical-index.ts": "the lexical index cursor of the deployment",
+  "ingest/supersession-recheck.ts": "when the last check of supersession marks began, one per deployment",
   "tenancy/provisioning.ts": "a hash of an account-ensure idempotency key; it holds no tenant id",
   "processing/meta-cache.ts": "the generic cache functions; their callers are the writers declared above",
 }

@@ -66,6 +66,106 @@ export interface UploadOptions extends RequestOptions {
   readonly memoryExclude?: boolean | undefined;
 }
 
+interface PlannedUploadParts {
+  readonly received: Map<number, string>;
+  readonly targets: Array<{ readonly part_number: number; readonly url: string }>;
+}
+
+function invalidUploadResponse(message: string): MirabaseError {
+  return new MirabaseError({
+    status: 0,
+    code: "invalid_response",
+    message,
+    retryable: false,
+    operation: "Uploads_parts",
+  });
+}
+
+function planUploadParts(
+  response: unknown,
+  requested: readonly number[],
+  total: number,
+  knownEtags: ReadonlyMap<number, string>,
+  requireAll: boolean,
+): PlannedUploadParts {
+  if (response === null || typeof response !== "object") {
+    throw invalidUploadResponse("The upload parts response must be an object.");
+  }
+  const raw = response as { readonly data?: unknown; readonly received?: unknown };
+  if (!Array.isArray(raw.data)) {
+    throw invalidUploadResponse("The upload parts response has no valid target list.");
+  }
+  if (raw.received !== undefined && !Array.isArray(raw.received)) {
+    throw invalidUploadResponse("The upload parts response has no valid received list.");
+  }
+  const allowed = new Set(requested);
+  const received = new Map<number, string>();
+  for (const item of raw.received ?? []) {
+    if (item === null || typeof item !== "object") {
+      throw invalidUploadResponse("The service returned an invalid received upload part.");
+    }
+    const part = (item as { readonly part_number?: unknown }).part_number;
+    const etag = (item as { readonly etag?: unknown }).etag;
+    if (typeof part !== "number" || !Number.isSafeInteger(part) || part < 1 || part > total) {
+      throw invalidUploadResponse(`The service returned an out-of-range upload part number: ${String(part)}.`);
+    }
+    if (!allowed.has(part)) {
+      throw invalidUploadResponse(`The service returned an unrequested upload part number: ${part}.`);
+    }
+    if (typeof etag !== "string" || etag.trim() === "") {
+      throw invalidUploadResponse(`The service returned no valid ETag for upload part ${part}.`);
+    }
+    const prior = received.get(part) ?? knownEtags.get(part);
+    if (prior !== undefined && prior !== etag) {
+      throw invalidUploadResponse(`The service returned conflicting ETags for upload part ${part}.`);
+    }
+    received.set(part, etag);
+  }
+  const urls = new Map<number, string>();
+  const targets: Array<{ readonly part_number: number; readonly url: string }> = [];
+  for (const item of raw.data) {
+    if (item === null || typeof item !== "object") {
+      throw invalidUploadResponse("The service returned an invalid upload part target.");
+    }
+    const part = (item as { readonly part_number?: unknown }).part_number;
+    const url = (item as { readonly url?: unknown }).url;
+    if (typeof part !== "number" || !Number.isSafeInteger(part) || part < 1 || part > total) {
+      throw invalidUploadResponse(`The service returned an out-of-range upload part number: ${String(part)}.`);
+    }
+    if (!allowed.has(part)) {
+      throw invalidUploadResponse(`The service returned an unrequested upload part number: ${part}.`);
+    }
+    if (typeof url !== "string" || url.trim() === "") {
+      throw invalidUploadResponse(`The service returned no upload URL for part ${part}.`);
+    }
+    if (received.has(part) || knownEtags.has(part)) {
+      throw invalidUploadResponse(`The service both received and requested upload for part ${part}.`);
+    }
+    const previousUrl = urls.get(part);
+    if (previousUrl !== undefined) {
+      if (previousUrl !== url) {
+        throw invalidUploadResponse(`The service returned conflicting upload URLs for part ${part}.`);
+      }
+      continue;
+    }
+    urls.set(part, url);
+    targets.push({ part_number: part, url });
+  }
+  if (requireAll) {
+    const missing = requested.filter((part) => !received.has(part) && !urls.has(part) && !knownEtags.has(part));
+    if (missing.length > 0) {
+      throw new MirabaseError({
+        status: 0,
+        code: "upload_incomplete",
+        message: `The service did not offer parts ${missing.join(", ")}.`,
+        action: "start_new_upload",
+        retryable: false,
+      });
+    }
+  }
+  return { received, targets };
+}
+
 export async function uploadLargeFile(
   context: ClientContext,
   spaceId: string,
@@ -87,7 +187,12 @@ export async function uploadLargeFile(
     },
     request,
   );
-  const signalOnly = request.signal === undefined ? {} : { signal: request.signal };
+  // The call's own limits and hook apply to every request of the upload. Its headers and its idempotency key belong to
+  // the first one alone. The hook sees only the service's answers, not the object store's.
+  const { signal, timeoutMs, maxRetries, onResponse } = request;
+  // Without the signal: a caller that gives up during the upload still wants the session cancelled.
+  const cancel = { ...defined({ timeoutMs, maxRetries, onResponse }), repeatable: true };
+  const step = { ...cancel, ...defined({ signal }) };
   const pathParams = { upload_id: upload.id };
   try {
     if (!Number.isSafeInteger(upload.part_size) || upload.part_size <= 0) {
@@ -107,23 +212,12 @@ export async function uploadLargeFile(
       );
       const targets = await context.ops.uploadsParts(
         { pathParams, body: { part_numbers: numbers } },
-        { ...signalOnly, repeatable: true },
+        step,
       );
-      const seen = new Set<number>();
-      const queue: typeof targets.data = [];
-      for (const target of targets.data) {
-        if (!Number.isSafeInteger(target.part_number) || target.part_number < 1 || target.part_number > total) {
-          throw new MirabaseError({
-            status: 0,
-            code: "invalid_response",
-            message: `The service returned an out-of-range upload part number: ${target.part_number}.`,
-            retryable: false,
-          });
-        }
-        if (seen.has(target.part_number)) continue;
-        seen.add(target.part_number);
-        queue.push(target);
-      }
+      const plan = planUploadParts(targets, numbers, total, etags, true);
+      for (const [part, etag] of plan.received) etags.set(part, etag);
+      const queue = [...plan.targets];
+      if (queue.length === 0) continue;
       const worker = async () => {
         for (let target = queue.shift(); target !== undefined; target = queue.shift()) {
           const start = (target.part_number - 1) * upload.part_size;
@@ -132,17 +226,20 @@ export async function uploadLargeFile(
           const headers = { ...targets.required_headers };
           etags.set(
             target.part_number,
-            await context.http.putPart(target.url, body, headers, request.signal).catch(async (error: unknown) => {
+            await context.http.putPart(target.url, body, headers, step).catch(async (error: unknown) => {
               // URLs last five minutes, and a slow link can outlive them while waiting its turn.
               if (!(error instanceof MirabaseError) || error.status !== 403) throw error;
               const fresh = await context.ops.uploadsParts(
                 { pathParams, body: { part_numbers: [target.part_number] } },
-                { ...signalOnly, repeatable: true },
+                step,
               );
-              const url = fresh.data[0]?.url;
-              if (url === undefined) throw error;
+              const freshPlan = planUploadParts(fresh, [target.part_number], total, etags, false);
+              const receivedEtag = freshPlan.received.get(target.part_number);
+              if (receivedEtag !== undefined) return receivedEtag;
+              const freshTarget = freshPlan.targets[0];
+              if (freshTarget === undefined) throw error;
               const freshHeaders = fresh.required_headers !== undefined ? { ...fresh.required_headers } : headers;
-              return context.http.putPart(url, body, freshHeaders, request.signal);
+              return context.http.putPart(freshTarget.url, body, freshHeaders, step);
             }),
           );
         }
@@ -160,7 +257,7 @@ export async function uploadLargeFile(
       });
     }
     // A completion is a `ProposalReceipt` only under `Prefer: handling=proposal`, and this call sends no
-    // `Prefer`: the caller's headers stop at `signalOnly`.
+    // `Prefer`: the caller's headers are not in `step`.
     return (await context.ops.uploadsComplete(
       {
         pathParams,
@@ -170,11 +267,11 @@ export async function uploadLargeFile(
           ...defined({ session_id: sessionId, occurred_at: occurredAt, metadata, memory_exclude: memoryExclude }),
         },
       },
-      { ...signalOnly, repeatable: true },
+      step,
     )) as FileWrite | BranchFileWrite;
   } catch (error) {
     // Leaving the session open only costs storage until it expires, so a failed abort is not the news.
-    await context.ops.uploadsAbort({ pathParams }, { repeatable: true }).catch(() => undefined);
+    await context.ops.uploadsAbort({ pathParams }, cancel).catch(() => undefined);
     throw error;
   }
 }

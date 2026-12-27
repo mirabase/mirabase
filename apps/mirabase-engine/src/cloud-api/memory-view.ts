@@ -30,6 +30,7 @@ import { forgetHolderIdSql, forgottenByOf, forgottenOwnSql, forgottenWithAnother
 import { trashedAtSql } from "../paths/as-of.js"
 import { versionAtSql } from "../entries/as-of.js"
 import { asOfNotSupported, assertWithinMemoryHistory, type AsOf } from "./as-of/index.js"
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 
 /**
  * Reads for `/v2/memories`: three sources in one shape, not a new table.
@@ -254,7 +255,7 @@ function entryBranch(params: unknown[], auth: AuthContext, input: {
   const superseded = at === undefined ? "e.superseded_by IS NOT NULL" : `closing.created_at <= ${at.moment}::timestamptz`
   const document = at === undefined
     ? `SELECT d.content FROM documents d
-       WHERE d.version_id IN (e.latest_version_id, e.current_version_id)
+       WHERE d.version_id = e.latest_version_id OR (d.version_id = e.current_version_id AND NOT ${replacedTextSql("e")})
        ORDER BY d.version_id = e.latest_version_id DESC, d.created_at DESC LIMIT 1`
     : `SELECT d.content, d.version_id FROM documents d
        WHERE d.version_id = ${versionAtSql("e", at.moment)}
@@ -352,6 +353,9 @@ function factBranch(params: unknown[], auth: AuthContext, input: FactBranchInput
     // read returns them, now or at any moment, until the request is undone. A fact in effect is never `deleted`.
     `NOT (f.status = 'deleted' AND ${withdrawnAtUserRequestSql("f")})`,
     ...(input.excludeDormant === true ? [`NOT ${dormantMarkSql("f", "ledger")}`] : []),
+    // Distilled from text a newer write replaced, whose own processing failed: in no list, search or profile until the
+    // new text is processed. The read by id, and with it every action on the memory, still finds it.
+    ...(at !== undefined || input.memoryId !== undefined ? [] : [`NOT ${replacedTextSql("e")}`]),
     ...(input.createdWithin === undefined ? [] : [`f.created_at > now() - ${input.createdWithin}`]),
     ...asOfEntryClauses(at, "f.created_at"),
     ...(at === undefined ? [] : [
@@ -529,9 +533,11 @@ export type RoutedMemory = {
  * For a fact whose attribute later got a new value (attribute revision edge), `valid_to` is when the new value took
  * effect and `replaced_by` is the current value of the attribute. The memory still exists and is confirmed; it is just
  * no longer current.
+ *
+ * A public knowledge repository gets none, also not those distilled from a file it publishes: it serves the file.
  */
 export async function readConfirmedFactMemories(engine: Engine, auth: AuthContext, factIds: readonly string[], asOf?: AsOf): Promise<ReadonlyMap<string, RoutedMemory>> {
-  const ids = [...new Set(factIds)]
+  const ids = auth.published_files_only === true ? [] : [...new Set(factIds)]
   if (ids.length === 0) return new Map()
   const db = scopeEngine(engine, auth).db
   const rows = await confirmedFactRows(db, auth, ids, asOf)
@@ -1306,5 +1312,26 @@ export async function withOrigins(engine: Engine, auth: AuthContext, memories: r
     const target = memoryTargetOf(memory.id)
     const origin = target.kind !== "fact" ? "direct" : types.get(target.entryId) === AGENT_CONVERSATION_SOURCE_TYPE ? "conversation" : "document"
     return { ...memory, origin }
+  })
+}
+
+/**
+ * Who wrote each team memory (`author`): on a distilled fact, who saved the current version of its source. The name is
+ * the one the change feed shows to every reader of the Space, so it discloses nothing new. The ids come from a list the
+ * caller was already allowed to read. A memory is listed before it is indexed, when it has only a latest version.
+ */
+export async function withAuthors(engine: Engine, auth: AuthContext, memories: readonly DeveloperMemory[]): Promise<readonly DeveloperMemory[]> {
+  const entries = [...new Set(memories.flatMap((memory) => memory.scope === "project" && memory.entry_id !== undefined ? [memory.entry_id] : []))]
+  if (entries.length === 0) return memories
+  const authors = new Map((await scopeEngine(engine, auth).db.query<{ readonly id: string; readonly author: string | null }>(
+    `/* memory-authors */ SELECT e.id, COALESCE(p.display_name, v.principal_id) AS author
+       FROM entries AS e JOIN versions AS v ON v.id = COALESCE(e.current_version_id, e.latest_version_id) AND v.entry_id = e.id
+       LEFT JOIN principals AS p ON p.tenant = e.tenant AND p.id = v.principal_id
+      WHERE e.tenant = $1 AND e.id = ANY($2::text[])`,
+    [auth.tenant_id, entries],
+  )).rows.map((row) => [row.id, row.author]))
+  return memories.map((memory) => {
+    const author = memory.scope !== "project" || memory.entry_id === undefined ? undefined : authors.get(memory.entry_id) ?? undefined
+    return author === undefined ? memory : { ...memory, author }
   })
 }

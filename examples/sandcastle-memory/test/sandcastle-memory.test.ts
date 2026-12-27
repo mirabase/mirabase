@@ -356,3 +356,19 @@ test("demo runs end to end across two simulated isolated sandboxes and cites run
   assert.match(run2.brief.text, /idempotency/iu);
   assert.equal(why.citations[0]?.path, run1.recorded.decisions[0]?.path);
 });
+
+test("demo waits until the brief returns run 1's pinned preference, and stops with a clear message when it never does", async () => {
+  try {
+    api.pinnedAfterContexts = 3;
+    const { run2 } = await runDemo({ root: client(), baseUrl: api.url, repository: "example/slow-pin", check: true, log: () => {} });
+    assert.match(run2.brief.text, /Never spawn stdio MCP servers/u);
+
+    api.pinnedAfterContexts = Number.POSITIVE_INFINITY;
+    await assert.rejects(
+      runDemo({ root: client(), baseUrl: api.url, repository: "example/lost-pin", log: () => {}, waitMs: 50 }),
+      /preference pinned by run 1 is stored, but the brief did not return it within 0\.05 seconds/u,
+    );
+  } finally {
+    api.pinnedAfterContexts = 0;
+  }
+});

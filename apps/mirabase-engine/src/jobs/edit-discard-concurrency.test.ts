@@ -31,8 +31,7 @@ async function editingLease(entryId: string, stage: "parse" | "cleanup" | "purge
   [`${entryId}-current`, `${entryId}-edit`, entryId])
   await seeder.query("UPDATE entries SET current_version_id = $2, latest_version_id = $3 WHERE id = $1",
     [entryId, `${entryId}-current`, `${entryId}-edit`])
-  // A published current version needs chunks to fall back to. A fixture with only the version pointer looks like an
-  // entry not yet rebuilt after cleanup.
+  // The published version has its chunks: a failed edit must not bring them back as the latest text.
   await seeder.query("INSERT INTO documents (id, version_id, content) VALUES ($1, $2, '已发布正文')",
     [`${entryId}-document`, `${entryId}-current`])
   await seeder.query(`INSERT INTO chunks (id, entry_id, version_id, document_id, seq, text)
@@ -53,8 +52,8 @@ test.each(["parse", "cleanup", "purge", "projection"] as const)("the reclaimer s
   resetMetrics()
   const first = await editingLease("entry-a")
   const busy = await editingLease("entry-b", busyStage)
-  const busyAttempts = busyStage === "parse" ? 1 : 2
-  await seeder.query(`UPDATE jobs SET attempts = CASE WHEN id = $1 THEN 1 ELSE $2 END,
+  const busyAttempts = 2
+  await seeder.query(`UPDATE jobs SET attempts = $2,
     lease_expires_at = now() - CASE WHEN id = $1 THEN interval '2 seconds' ELSE interval '1 second' END`, [first.id, busyAttempts])
   const pid = await backendPidOf(worker)
   await holder.exec("BEGIN; SET LOCAL mirabase.tenant = '*'")
@@ -76,14 +75,14 @@ test.each(["parse", "cleanup", "purge", "projection"] as const)("the reclaimer s
   }
   expect(await reclaimExpiredJobs(worker)).toEqual({ abandoned: 1, failed: 1, requeued: 0, cancelled: 0 })
   expect((await seeder.query("SELECT status FROM versions WHERE id = $1", [first.versionId])).rows)
-    .toEqual([{ status: "discarded" }])
+    .toEqual([{ status: "failed" }])
   expect((await seeder.query("SELECT status FROM jobs WHERE id = $1", [busy.id])).rows)
     .toEqual([{ status: "failed" }])
 })
 
 test("reclaim completes while a foreign key holds KEY SHARE on the entry", async () => {
   const lease = await editingLease("entry-key-share")
-  await seeder.query("UPDATE jobs SET attempts = 1, lease_expires_at = now() - interval '1 second' WHERE id = $1", [lease.id])
+  await seeder.query("UPDATE jobs SET attempts = 2, lease_expires_at = now() - interval '1 second' WHERE id = $1", [lease.id])
   const pid = await backendPidOf(worker)
   await holder.exec("BEGIN; SET LOCAL mirabase.tenant = '*'")
   await holder.query("SELECT id FROM entries WHERE id = $1 FOR KEY SHARE", [lease.entryId])
@@ -94,7 +93,7 @@ test("reclaim completes while a foreign key holds KEY SHARE on the entry", async
     expect(reclaiming.settled()).toBe(true)
     expect(await reclaiming.promise).toMatchObject({ failed: 1, abandoned: 1 })
     expect((await seeder.query("SELECT latest_version_id FROM entries WHERE id = $1", [lease.entryId])).rows)
-      .toEqual([{ latest_version_id: `${lease.entryId}-current` }])
+      .toEqual([{ latest_version_id: lease.versionId }])
   } finally {
     await holder.exec("ROLLBACK")
     await Promise.allSettled([reclaiming.promise])

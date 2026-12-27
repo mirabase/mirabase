@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "name": "second-brain",
+  "title": "Second brain",
+  "summary": "Bring an Obsidian vault or a folder of notes. Any agent can ask it, and every answer names the notes it came from.",
+  "language": "en",
+  "author": { "name": "Mirabase", "url": "https://github.com/mirabase" },
+  "translations": {
+    "zh-CN": {
+      "title": "第二大脑",
+      "summary": "放进你的 Obsidian 库或笔记文件夹，任何 Agent 都能提问，每个回答都写明出自哪几条笔记。"
+    }
+  },
+  "agents": [
+    {
+      "name": "librarian",
+      "clients": ["claude-code", "codex", "cursor"],
+      "access": "review",
+      "instructions": "instructions.md",
+      "prompt": "Marit starts cutting the shelves on Monday. Check her plan against the lease, and name the notes you used."
+    }
+  ],
+  "questions": [
+    {
+      "ask": "May the shelves be screwed to the north wall?",
+      "file": "/Meetings/2026-05-06 Lease draft with Joris.md",
+      "also": ["/Meetings/2026-05-21 Shelf plan with Marit.md"],
+      "answer": "Nothing may be screwed or glued to the north wall: the cable of the harbour's tide gauge runs behind it."
+    },
+    {
+      "ask": "Who lent me The Small Shelf, and when does she want it back?",
+      "file": "/People/Halima Dorn.md",
+      "also": ["/Books/The Small Shelf.md"],
+      "answer": "She moves to the island on 28 August and wants every book she lent out back before that day."
+    },
+    {
+      "ask": "Has the summer timetable started when the kiosk opens?",
+      "file": "/Projects/Ticket Window.md",
+      "also": ["/Meetings/2026-03-19 First look with Joris.md"],
+      "answer": "Opening day moved from 20 June to Saturday 4 July, because the window glass comes on 26 June."
+    },
+    {
+      "ask": "Does the lease let me close the kiosk in January and February?",
+      "file": "/Meetings/2026-05-06 Lease draft with Joris.md",
+      "also": ["/Ideas/Winter hours.md"],
+      "answer": "The kiosk must be open at least three days a week, in winter too."
+    },
+    {
+      "ask": "How many copies of Night Ferry issue 3 do we print?",
+      "file": "/Meetings/2026-04-28 Night Ferry with Teo.md",
+      "also": ["/Projects/Night Ferry.md"],
+      "answer": "We print 180 copies of issue 3, not 300: 74 copies of issue 2 are still under my bed."
+    },
+    {
+      "ask": "Why is there no coffee machine in the kiosk?",
+      "file": "/Ideas/Coffee corner.md",
+      "also": ["/Meetings/2026-04-09 Measuring with Marit.md"],
+      "answer": "Dropped on 9 April: the machine needs the north wall, and the north wall is for books."
+    }
+  ],
+  "recording": "demo.gif"
+}

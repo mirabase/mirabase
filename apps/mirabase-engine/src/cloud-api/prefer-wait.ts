@@ -226,11 +226,11 @@ export async function waitForVersionSettled(input: {
   const processing = engine.changeFeed.processingEvents
   // With processing events disabled (waiting for searchable only) the original check is used; when enabled, the shared
   // check.
-  const settled = (): Promise<boolean> => processing
-    ? settledShared(engine, auth.tenant_id, [versionId], input.target ?? "searchable")
+  const deadline = performance.now() + seconds * 1_000
+  const settled = (since?: number): Promise<boolean> => processing
+    ? settledShared({ engine, tenant: auth.tenant_id, versionIds: [versionId], target: input.target ?? "searchable", since, deadline, signal })
     : isSettled(engine, auth.tenant_id, versionId)
   if (seconds === 0 || await settled()) return true
-  const deadline = performance.now() + seconds * 1_000
   const room = processing ? takeWaiterRoom(auth.tenant_id) : () => undefined
   if (room === undefined) return false
   const waiter = enterWaiter(engine, auth, spaceId)
@@ -241,10 +241,12 @@ export async function waitForVersionSettled(input: {
   try {
     // Check again after registering: a notification that arrives between the read and the registration would be missed.
     let lastCheck = performance.now()
-    while (!await settled()) {
+    let since = lastCheck
+    while (!await settled(since)) {
       const remaining = deadline - performance.now()
       if (remaining <= 0 || signal?.aborted === true) return true
       await waiter.next(Math.min(remaining, WAITER_RECHECK_MS), signal)
+      since = performance.now()
       if (processing) await paceRecheck(lastCheck, deadline, signal)
       lastCheck = performance.now()
     }
@@ -258,7 +260,8 @@ export async function waitForVersionSettled(input: {
 /**
  * Recheck pacing. Every change notification of a Space wakes all requests waiting on it, so rechecks are bounded:
  * - a check for the same versions and target is read at most once per 250 ms and shared between requests
- *   (`settledShared`);
+ *   (`settledShared`). A "not yet" read before the request registered or was last woken may have missed the change, and
+ *   the next notification may be 5 seconds away, so the request waits for the next shared read instead;
  * - each request waits at least 250 ms between checks (`paceRecheck`).
  * The check only decides whether to keep waiting and ignores caller visibility (`readSettlements`); the receipt handed
  * back is still read as the caller.
@@ -266,17 +269,40 @@ export async function waitForVersionSettled(input: {
 export const MIN_RECHECK_MS = 250
 const sharedChecks = new Map<string, { readonly at: number; readonly result: Promise<boolean> }>()
 
-function settledShared(engine: Engine, tenant: string, versionIds: readonly string[], target: WaitTarget): Promise<boolean> {
+type SettledCheck = {
+  readonly engine: Engine
+  readonly tenant: string
+  readonly versionIds: readonly string[]
+  readonly target: WaitTarget
+}
+
+async function settledShared(input: SettledCheck & {
+  /** When the caller registered or was last woken. */
+  readonly since: number | undefined
+  readonly deadline: number
+  readonly signal: AbortSignal | undefined
+}): Promise<boolean> {
+  const { since = 0, deadline, signal } = input
+  for (;;) {
+    const check = sharedCheck(input)
+    const settled = await check.result
+    if (settled || check.at >= since || performance.now() >= deadline || signal?.aborted === true) return settled
+    await paceRecheck(check.at, deadline, signal)
+  }
+}
+
+function sharedCheck({ engine, tenant, versionIds, target }: SettledCheck): { readonly at: number; readonly result: Promise<boolean> } {
   const key = JSON.stringify([tenant, target, [...new Set(versionIds)].sort()])
   const now = performance.now()
   const hit = sharedChecks.get(key)
-  if (hit !== undefined && now - hit.at < MIN_RECHECK_MS) return hit.result
+  if (hit !== undefined && now - hit.at < MIN_RECHECK_MS) return hit
   const result = readSettlements(engine.db, tenant, versionIds).then((settled) => versionIds.every((id) => {
     // A version that cannot be read (deleted or no longer visible) counts as settled: waiting will not change it.
     const state = settled.get(id)
     return state === undefined || (target === "processed" ? state.terminal : state.searchable)
   }))
-  sharedChecks.set(key, { at: now, result })
+  const check = { at: now, result }
+  sharedChecks.set(key, check)
   const forget = (): void => {
     const timer = setTimeout(() => {
       if (sharedChecks.get(key)?.result === result) sharedChecks.delete(key)
@@ -284,7 +310,7 @@ function settledShared(engine: Engine, tenant: string, versionIds: readonly stri
     timer.unref?.()
   }
   result.then(forget, forget)
-  return result
+  return check
 }
 
 /** Waits until `MIN_RECHECK_MS` has passed since the last check, bounded by the deadline and ended by an abort. */
@@ -318,7 +344,9 @@ export async function waitForVersionsSettled(input: {
 }): Promise<boolean> {
   const { engine, auth, spaceId, versionIds, seconds, signal } = input
   if (versionIds.length === 0) return true
-  const settled = (): Promise<boolean> => settledShared(engine, auth.tenant_id, versionIds, input.target)
+  const deadline = performance.now() + seconds * 1_000
+  const settled = (since?: number): Promise<boolean> =>
+    settledShared({ engine, tenant: auth.tenant_id, versionIds, target: input.target, since, deadline, signal })
   if (seconds === 0 || await settled()) return true
   const room = takeWaiterRoom(auth.tenant_id)
   if (room === undefined) return false
@@ -327,13 +355,14 @@ export async function waitForVersionsSettled(input: {
     room()
     return false
   }
-  const deadline = performance.now() + seconds * 1_000
   try {
     let lastCheck = performance.now()
-    while (!await settled()) {
+    let since = lastCheck
+    while (!await settled(since)) {
       const remaining = deadline - performance.now()
       if (remaining <= 0 || signal?.aborted === true) return true
       await waiter.next(Math.min(remaining, WAITER_RECHECK_MS), signal)
+      since = performance.now()
       await paceRecheck(lastCheck, deadline, signal)
       lastCheck = performance.now()
     }

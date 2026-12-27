@@ -207,7 +207,7 @@ describe("the profile is a view of memories", () => {
     expect(await file.text()).toBe(text)
     expect((await send(at, "PUT", PROFILE_FILE, undefined)).status).toBeGreaterThanOrEqual(400)
     // `view=text` is 422 `validation_error`, on purpose not `view_not_available`: the MCP file tools retry the latter
-    // with `view=raw`, and that is the only thing between the public knowledge-repository transport and this file.
+    // with `view=raw` and would reach this file.
     const asText = await send(at, "GET", `${PROFILE_FILE}&view=text`)
     expect(asText.status).toBe(422)
     expect((await asText.json() as { error: { code: string } }).error.code).toBe("validation_error")

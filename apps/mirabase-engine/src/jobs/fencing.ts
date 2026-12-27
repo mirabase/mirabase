@@ -25,7 +25,6 @@ import {
 export const HEARTBEAT_INTERVAL_MS = 15_000
 export const LEASE_DURATION_SECONDS = 60
 export const MAX_JOB_ATTEMPTS = 3
-export const MAX_EDIT_JOB_ATTEMPTS = 2
 
 // Rate-limited failures do not spend attempts (see `transitions.ts`), so they are bounded by `claim_sequence`, which
 // increases on every claim. 30 rounds of 65 seconds is about half an hour. Past the limit the job follows the ordinary

@@ -38,82 +38,129 @@ import { WRITER_RECORDED_SINCE_KEY } from "../migrations/schema-names.js"
  */
 export const LEGACY_CUTOFF_KEY = WRITER_RECORDED_SINCE_KEY
 
-/** Whether the directive fact was on record before writers were recorded (`LEGACY_CUTOFF_KEY`). */
-async function recordedBeforeRc10(db: Queryable, tenant: string, factId: string): Promise<boolean> {
-  const rows = await db.query(
-    `SELECT 1 FROM facts f
-      WHERE f.tenant = $1 AND f.id = $2
+/** Among these directive facts, those on record before writers were recorded (`LEGACY_CUTOFF_KEY`). */
+async function recordedBeforeRc10(db: Queryable, tenant: string, factIds: readonly string[]): Promise<ReadonlySet<string>> {
+  if (factIds.length === 0) return new Set()
+  const rows = await db.query<{ readonly id: string }>(
+    `SELECT f.id FROM facts f
+      WHERE f.tenant = $1 AND f.id = ANY($2::text[])
         AND f.created_at < (SELECT m.value::timestamptz FROM meta m WHERE m.key = $3)`,
-    [tenant, factId, LEGACY_CUTOFF_KEY],
+    [tenant, factIds, LEGACY_CUTOFF_KEY],
   )
-  return rows.rows.length > 0
+  return new Set(rows.rows.map((row) => row.id))
 }
 
-type DirectiveSource = {
+type EntryRow = {
   readonly id: string
   readonly collection_id: string | null
-  readonly memory_scope: string | null
+  readonly scope: string
+  readonly lane: readonly string[]
   readonly writer: { readonly principal_id?: unknown; readonly key_id?: unknown } | null
   readonly roles: unknown
   readonly owner: string | null
 }
 
-type KeyRow = { readonly principal_id: string; readonly scoped: boolean }
+type KeyRow = { readonly id: string; readonly principal_id: string; readonly scoped: boolean }
 
 /** A directive: its fact and the conversation batch it was distilled from. */
 export type DirectiveRef = { readonly factId: string; readonly entryId: string }
 
-/** Among `entryIds` (entries of the directive's Space), the entries the directive may act on. */
+const NO_ENTRIES: ReadonlySet<string> = new Set()
+
+/** What the reach compares between the batch of a directive and an entry: Space, memory scope and label lane. */
+const placeOf = (entry: EntryRow): string => JSON.stringify([entry.collection_id, entry.scope, entry.lane])
+
+async function readKeys(db: Queryable, tenant: string, keyIds: readonly string[]): Promise<ReadonlyMap<string, KeyRow>> {
+  if (keyIds.length === 0) return new Map()
+  const rows = await db.query<KeyRow>(
+    "SELECT id, principal_id, metadata_scope IS NOT NULL AS scoped FROM api_keys WHERE tenant = $1 AND id = ANY($2::text[])",
+    [tenant, keyIds],
+  )
+  return new Map(rows.rows.map((row) => [row.id, row]))
+}
+
+/**
+ * For each directive (by fact id), which of `entryIds` (entries of the directive's Space) it may act on. A Space can
+ * have thousands of directives, so the statements read all of them together: their number does not grow with the
+ * directives, only with the writers' scoped keys that share a place (Space, memory scope, label lane) with an entry.
+ * Directives with the same reach share one set.
+ */
 export async function entriesInDirectiveReach(
   db: Queryable,
   tenant: string,
-  directive: DirectiveRef,
+  directives: readonly DirectiveRef[],
   entryIds: readonly string[],
-): Promise<ReadonlySet<string>> {
-  if (entryIds.length === 0) return new Set()
-  const directiveEntryId = directive.entryId
-  const source = (await db.query<DirectiveSource>(
-    `SELECT d.id, d.collection_id, d.memory_scope, space.owner_principal_id AS owner,
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const named = [...new Set(entryIds)]
+  const reach = new Map<string, ReadonlySet<string>>(directives.map((directive) => [directive.factId, NO_ENTRIES]))
+  if (named.length === 0 || directives.length === 0) return reach
+
+  const dimensions = await labelScopeDimensions(db, tenant)
+  // The batches of the directives and the named entries, in one read.
+  const rows = new Map((await db.query<EntryRow>(
+    `SELECT d.id, d.collection_id, COALESCE(d.memory_scope, 'project') AS scope,
+            ${dimensions.length === 0 ? "'{}'::text[]" : labelLaneSql("d", "$3")} AS lane, space.owner_principal_id AS owner,
             cap.provenance -> 'conversationWriter' AS writer, cap.provenance -> 'conversationRoles' AS roles
        FROM entries d
        LEFT JOIN collections space ON space.tenant = d.tenant AND space.id = d.collection_id
        LEFT JOIN captures cap ON cap.version_id = COALESCE(d.current_version_id, d.latest_version_id)
-      WHERE d.tenant = $1 AND d.id = $2`,
-    [tenant, directiveEntryId],
-  )).rows[0]
-  if (source === undefined || source.collection_id === null) return new Set()
-  if (source.writer === null || !Array.isArray(source.roles)) {
-    // Before a directive reached its whole Space; both callers pass entries of that Space only.
-    return await recordedBeforeRc10(db, tenant, directive.factId) ? new Set(entryIds) : new Set()
+      WHERE d.tenant = $1 AND d.id = ANY($2::text[])`,
+    [tenant, [...new Set([...directives.map((directive) => directive.entryId), ...named])], ...(dimensions.length === 0 ? [] : [[...dimensions]])],
+  )).rows.map((row) => [row.id, row]))
+
+  const entries = new Set(named)
+  const unrecorded: string[] = []
+  const recorded: { readonly factId: string; readonly source: EntryRow; readonly keyId: string | undefined }[] = []
+  for (const { factId, entryId } of directives) {
+    const source = rows.get(entryId)
+    if (source === undefined || source.collection_id === null) continue
+    if (source.writer === null || !Array.isArray(source.roles)) unrecorded.push(factId)
+    else recorded.push({ factId, source, keyId: typeof source.writer.key_id === "string" ? source.writer.key_id : undefined })
   }
-  const keyId = typeof source.writer.key_id === "string" ? source.writer.key_id : undefined
-  const key = keyId === undefined ? undefined : (await db.query<KeyRow>(
-    "SELECT principal_id, metadata_scope IS NOT NULL AS scoped FROM api_keys WHERE tenant = $1 AND id = $2",
-    [tenant, keyId],
-  )).rows[0]
-  if (keyId !== undefined && key === undefined) return new Set()
-  const principal = typeof source.writer.principal_id === "string" ? source.writer.principal_id : key?.principal_id ?? source.owner
-  if (principal === null) return new Set()
-  const params: unknown[] = [tenant, directiveEntryId, [...new Set(entryIds)], principal]
-  const dimensions = await labelScopeDimensions(db, tenant)
-  const lane = dimensions.length === 0 ? "" : (() => {
-    const placeholder = `$${String(params.push([...dimensions]))}::text[]`
-    return `AND ${labelLaneSql("t", placeholder)} = ${labelLaneSql("d", placeholder)}`
-  })()
-  const readScope = entryReadScopeSql("t", "$4", {
-    ownAgentMemory: source.memory_scope === `agent:${principal}`,
-    ...(key?.scoped === true && keyId !== undefined ? { labelScopeKeyId: keyId } : {}),
-  })
-  const rows = await db.query<{ readonly id: string }>(
-    `SELECT t.id FROM entries t
-       JOIN entries d ON d.tenant = t.tenant AND d.id = $2
-      WHERE t.tenant = $1 AND t.id = ANY($3::text[]) AND t.collection_id = d.collection_id
-        AND COALESCE(t.memory_scope, 'project') = COALESCE(d.memory_scope, 'project')
-        ${lane}
-        AND ${readScope}`,
-    params,
-  )
-  return new Set(rows.rows.map((row) => row.id))
+  // Before, a directive reached its whole Space; both callers pass entries of that Space only.
+  for (const factId of await recordedBeforeRc10(db, tenant, unrecorded)) reach.set(factId, entries)
+  if (recorded.length === 0) return reach
+
+  const byPlace = new Map<string, string[]>()
+  for (const id of named) {
+    const entry = rows.get(id)
+    if (entry !== undefined) byPlace.set(placeOf(entry), [...(byPlace.get(placeOf(entry)) ?? []), id])
+  }
+  const near = recorded.filter((directive) => byPlace.has(placeOf(directive.source)))
+
+  const keys = await readKeys(db, tenant, [...new Set(near.flatMap((directive) => directive.keyId ?? []))])
+  // By the metadata scope of the writing key (none for most writers): one read of what those writers can read now.
+  const byScopedKey = new Map<string | undefined, { readonly factId: string; readonly place: string; readonly principal: string }[]>()
+  for (const { factId, source, keyId } of near) {
+    const key = keyId === undefined ? undefined : keys.get(keyId)
+    if (keyId !== undefined && key === undefined) continue
+    const principal = typeof source.writer?.principal_id === "string" ? source.writer.principal_id : key?.principal_id ?? source.owner
+    if (principal === null) continue
+    const scopedKey = key?.scoped === true ? keyId : undefined
+    const written = byScopedKey.get(scopedKey) ?? []
+    written.push({ factId, place: placeOf(source), principal })
+    byScopedKey.set(scopedKey, written)
+  }
+  for (const [scopedKey, written] of byScopedKey) {
+    // An entry counts only for directives of its own memory scope (its place), so a private memory is compared with
+    // private directives of the same agent alone: `ownAgentMemory` holds for every row that counts.
+    const readScope = entryReadScopeSql("t", "writer.principal", { ownAgentMemory: true, ...(scopedKey === undefined ? {} : { labelScopeKeyId: scopedKey }) })
+    const read = await db.query<{ readonly principal: string; readonly ids: readonly string[] }>(
+      `SELECT writer.principal, array_agg(t.id) AS ids FROM unnest($3::text[]) AS writer(principal) CROSS JOIN entries t
+        WHERE t.tenant = $1 AND t.id = ANY($2::text[]) AND ${readScope}
+        GROUP BY writer.principal`,
+      [tenant, named, [...new Set(written.map((directive) => directive.principal))]],
+    )
+    const readable = new Map(read.rows.map((row) => [row.principal, new Set(row.ids)]))
+    const reached = new Map<string, ReadonlySet<string>>()
+    for (const { factId, place, principal } of written) {
+      const same = JSON.stringify([principal, place])
+      const ids = reached.get(same) ?? new Set((byPlace.get(place) ?? []).filter((id) => readable.get(principal)?.has(id) === true))
+      reached.set(same, ids)
+      reach.set(factId, ids)
+    }
+  }
+  return reach
 }
 
 /**
@@ -129,10 +176,7 @@ export async function entriesReadableBy(
   entryIds: readonly string[],
 ): Promise<ReadonlySet<string>> {
   if (entryIds.length === 0) return new Set()
-  const key = reader.keyId === undefined ? undefined : (await db.query<KeyRow>(
-    "SELECT principal_id, metadata_scope IS NOT NULL AS scoped FROM api_keys WHERE tenant = $1 AND id = $2",
-    [tenant, reader.keyId],
-  )).rows[0]
+  const key = reader.keyId === undefined ? undefined : (await readKeys(db, tenant, [reader.keyId])).get(reader.keyId)
   if (reader.keyId !== undefined && key === undefined) return new Set()
   const readScope = entryReadScopeSql("t", "$3", {
     ownAgentMemory: false,

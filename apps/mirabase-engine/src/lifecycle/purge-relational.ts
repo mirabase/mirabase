@@ -12,7 +12,8 @@ import { DISTILL_WINDOW_REPLIES_PREFIX, SUMMARY_META_PREFIX } from "../processin
 import { hashParts } from "../processing-contracts/hashing.js"
 import { scheduleProjectionRestore } from "../search-projection/refresh.js"
 import { guardTenantLifecycleWrite } from "../db/tenant-lifecycle-fence.js"
-import type { PurgeIdentity } from "./purge-candidates.js"
+import { purgeReleaseIdPrefix, type PurgeIdentity } from "./purge-candidates.js"
+import { recordReleasedBlobs } from "../branches/store.js"
 import { retireAccountMemoryForEntry } from "../memory-store/deletion.js"
 import { eraseEntrySuppressions } from "../memory/suppression-scopes.js"
 import { deleteEntryInTransaction } from "../entries/entries.js"
@@ -312,11 +313,18 @@ async function deleteEntryScopedRows(
          OR id = ANY($2::text[])`,
     [purge.entryId, documentIds],
   )
-  await tx.query(
+  const captures = await tx.query<{ readonly object_ref: string | null }>(
     `DELETE FROM captures
       WHERE version_id IN (SELECT id FROM versions WHERE entry_id = $1)
-         OR id = ANY($2::text[])`,
+         OR id = ANY($2::text[])
+      RETURNING object_ref`,
     [purge.entryId, captureIds],
+  )
+  // Nothing else names these objects once the captures are gone, so they are recorded in the same transaction. The
+  // purge deletes them after the commit (`releasePurgedOriginals`).
+  const objectRefs = new Set(captures.rows.flatMap((row) => row.object_ref === null ? [] : [row.object_ref]))
+  await recordReleasedBlobs(
+    tx, purge.tenant, [...objectRefs].map((objectRef) => ({ l0_path: null, object_ref: objectRef })), purgeReleaseIdPrefix(purge),
   )
   await deleteEntryScopedSideTables(tx, purge, options)
 }

@@ -183,6 +183,108 @@ func (s *FilesService) ReadText(ctx context.Context, path string, params *FileRe
 	return content.Text, nil
 }
 
+// TextWindowParams pick one window of a file's extracted text. FileReadParams picks the file's version as for
+// ReadText.
+type TextWindowParams struct {
+	FileReadParams
+	// Offset is where the window starts, in characters (Unicode code points): 0, a previous TextWindow.NextOffset,
+	// or a heading's Offset. It is always sent, so the reply always says where the window sits.
+	Offset int
+	// MaxChars is the most characters the window holds, 1 to 100,000; 0 leaves it to the service (16,000). A window
+	// that does not reach the end stops at a line break where it can, so it may hold fewer.
+	MaxChars int
+}
+
+// TextWindow is one window of a file's extracted text and where it sits in the whole text. Offsets and counts are
+// in characters (Unicode code points), not bytes.
+type TextWindow struct {
+	Text string
+	// VersionID is the version the window was cut from. Pass it as Version when reading on, so a file changed
+	// halfway through cannot mix two versions.
+	VersionID string
+	// Offset is where Text starts in the whole text; an Offset past the end is brought back to the end.
+	Offset        int
+	ReturnedChars int
+	TotalChars    int
+	// Truncated is true when more text follows this window, and NextOffset is then where the next one starts.
+	Truncated  bool
+	NextOffset int
+	// Outline lists the headings of the whole text (at most 60) when the window is not the whole text.
+	Outline []TextHeading
+
+	Meta ResponseMeta
+}
+
+// TextHeading is one heading of the text a window was cut from.
+type TextHeading struct {
+	// Level is the ATX heading level, 1 to 6.
+	Level int    `json:"level"`
+	Title string `json:"title"`
+	// Offset is where the heading line starts, usable as TextWindowParams.Offset.
+	Offset int `json:"offset"`
+}
+
+// ReadTextWindow returns one window of a file's extracted text, for a text too long to read in one piece. A
+// negative Offset or MaxChars is refused before anything is sent. To read the whole text, follow NextOffset while
+// Truncated is true, on the version of the first window:
+//
+//	p := &mirabase.TextWindowParams{MaxChars: 16000}
+//	for {
+//		w, err := mb.Files.ReadTextWindow(ctx, "/report.pdf", p)
+//		if err != nil {
+//			return err
+//		}
+//		use(w.Text)
+//		if !w.Truncated {
+//			break
+//		}
+//		p.Version, p.Offset = w.VersionID, w.NextOffset
+//	}
+func (s *FilesService) ReadTextWindow(ctx context.Context, path string, params *TextWindowParams, opts ...RequestOption) (*TextWindow, error) {
+	p := TextWindowParams{}
+	if params != nil {
+		p = *params
+	}
+	if p.Offset < 0 || p.MaxChars < 0 {
+		return nil, configError("invalid_text_window", "Offset and MaxChars must not be negative.", "fix_request")
+	}
+	q := p.FileReadParams.query(path)
+	q["view"] = "text"
+	// strconv, not itoa: itoa turns 0 into "", which would leave offset out, and the reply then has no window.
+	q["offset"] = strconv.Itoa(p.Offset)
+	if p.MaxChars > 0 {
+		q["max_chars"] = strconv.Itoa(p.MaxChars)
+	}
+	res, err := s.get(ctx, opFilesRead, p.Space, q, nil, false, opts)
+	if err != nil {
+		return nil, err
+	}
+	var content struct {
+		VersionID string `json:"version_id"`
+		Text      string `json:"text"`
+		Window    *struct {
+			Offset        int           `json:"offset"`
+			ReturnedChars int           `json:"returned_chars"`
+			TotalChars    int           `json:"total_chars"`
+			Truncated     bool          `json:"truncated"`
+			NextOffset    int           `json:"next_offset"`
+			Outline       []TextHeading `json:"outline"`
+		} `json:"content_window"`
+	}
+	if err := json.Unmarshal(res.body, &content); err != nil {
+		return nil, &Error{Status: res.status, Code: "invalid_response", Message: "The text window could not be decoded: " + err.Error(), Operation: opFilesRead.id}
+	}
+	if content.Window == nil {
+		// Without it Truncated would read false, and a loop would stop as if the text had ended.
+		return nil, &Error{Status: res.status, Code: "invalid_response", Message: "The text view has no content_window.", Operation: opFilesRead.id}
+	}
+	w := content.Window
+	return &TextWindow{
+		Text: content.Text, VersionID: content.VersionID, Offset: w.Offset, ReturnedChars: w.ReturnedChars,
+		TotalChars: w.TotalChars, Truncated: w.Truncated, NextOffset: w.NextOffset, Outline: w.Outline, Meta: res.meta,
+	}, nil
+}
+
 // Stat returns a file's version, Entry and indexing state without its body.
 func (s *FilesService) Stat(ctx context.Context, path string, params *FileReadParams, opts ...RequestOption) (*FileStat, error) {
 	q := params.query(path)
@@ -216,6 +318,38 @@ func (s *FilesService) Versions(path string, params *FileVersionsParams, opts ..
 		}
 		return getPage[EntryVersion](ctx, s.c.t, opFilesVersions, map[string]string{"space_id": spaceID}, query, cursor, opts)
 	})
+}
+
+// FileDiffParams adjust a version diff by path.
+type FileDiffParams struct {
+	Space string
+	// To is the version id to compare to; empty compares to the latest version.
+	To string
+}
+
+// Diff compares two versions of the file at path, from to params.To (or the latest version when params is nil or
+// To is empty): Entries.Diff by path instead of Entry id. Main only; a branch has no versions. params may be nil.
+func (s *FilesService) Diff(ctx context.Context, path, from string, params *FileDiffParams, opts ...RequestOption) (*VersionDiff, error) {
+	p := FileDiffParams{}
+	if params != nil {
+		p = *params
+	}
+	spaceID, err := s.c.spaceID(ctx, p.Space)
+	if err != nil {
+		return nil, err
+	}
+	out := &VersionDiff{}
+	r := &request{
+		op:         opFilesDiff,
+		pathParams: map[string]string{"space_id": spaceID},
+		query:      urlValues(map[string]string{"path": path, "from": from, "to": p.To}),
+	}
+	meta, err := s.c.t.call(ctx, r, nil, out, opts)
+	if err != nil {
+		return nil, err
+	}
+	out.Meta = meta
+	return out, nil
 }
 
 // FileDeleteParams adjust a delete.
@@ -280,17 +414,96 @@ type upload struct {
 	PartSize int64  `json:"part_size"`
 }
 
+type uploadPartTarget struct {
+	PartNumber int    `json:"part_number"`
+	URL        string `json:"url"`
+}
+
 type uploadParts struct {
-	Data []struct {
-		PartNumber int    `json:"part_number"`
-		URL        string `json:"url"`
-	} `json:"data"`
-	RequiredHeaders map[string]string `json:"required_headers"`
+	Data            []uploadPartTarget `json:"data"`
+	Received        []completedPart    `json:"received"`
+	RequiredHeaders map[string]string  `json:"required_headers"`
 }
 
 type completedPart struct {
 	PartNumber int    `json:"part_number"`
 	ETag       string `json:"etag"`
+}
+
+func invalidUploadPartsError(message string) *Error {
+	return &Error{
+		Code:      "invalid_response",
+		Message:   message,
+		Retryable: Bool(false),
+		Operation: opUploadsParts.id,
+	}
+}
+
+func planUploadParts(requested []int, total int, known map[int]string, plan *uploadParts, requireAll bool) (map[int]string, []uploadPartTarget, error) {
+	allowed := make(map[int]bool, len(requested))
+	for _, n := range requested {
+		allowed[n] = true
+	}
+	received := make(map[int]string, len(plan.Received))
+	for _, part := range plan.Received {
+		if part.PartNumber < 1 || part.PartNumber > total {
+			return nil, nil, invalidUploadPartsError("The service returned an out-of-range upload part number: " + strconv.Itoa(part.PartNumber) + ".")
+		}
+		if !allowed[part.PartNumber] {
+			return nil, nil, invalidUploadPartsError("The service returned an unrequested upload part number: " + strconv.Itoa(part.PartNumber) + ".")
+		}
+		if strings.TrimSpace(part.ETag) == "" {
+			return nil, nil, invalidUploadPartsError("The service returned no valid ETag for upload part " + strconv.Itoa(part.PartNumber) + ".")
+		}
+		if prior, ok := received[part.PartNumber]; ok && prior != part.ETag {
+			return nil, nil, invalidUploadPartsError("The service returned conflicting ETags for upload part " + strconv.Itoa(part.PartNumber) + ".")
+		}
+		if prior, ok := known[part.PartNumber]; ok && prior != part.ETag {
+			return nil, nil, invalidUploadPartsError("The service returned conflicting ETags for upload part " + strconv.Itoa(part.PartNumber) + ".")
+		}
+		received[part.PartNumber] = part.ETag
+	}
+	urls := make(map[int]string, len(plan.Data))
+	out := make([]uploadPartTarget, 0, len(plan.Data))
+	for _, target := range plan.Data {
+		if target.PartNumber < 1 || target.PartNumber > total {
+			return nil, nil, invalidUploadPartsError("The service returned an out-of-range upload part number: " + strconv.Itoa(target.PartNumber) + ".")
+		}
+		if !allowed[target.PartNumber] {
+			return nil, nil, invalidUploadPartsError("The service returned an unrequested upload part number: " + strconv.Itoa(target.PartNumber) + ".")
+		}
+		if strings.TrimSpace(target.URL) == "" {
+			return nil, nil, invalidUploadPartsError("The service returned no upload URL for part " + strconv.Itoa(target.PartNumber) + ".")
+		}
+		_, inReceived := received[target.PartNumber]
+		_, inKnown := known[target.PartNumber]
+		if inReceived || inKnown {
+			return nil, nil, invalidUploadPartsError("The service both received and requested upload for part " + strconv.Itoa(target.PartNumber) + ".")
+		}
+		if prevURL, dup := urls[target.PartNumber]; dup {
+			if prevURL != target.URL {
+				return nil, nil, invalidUploadPartsError("The service returned conflicting upload URLs for part " + strconv.Itoa(target.PartNumber) + ".")
+			}
+			continue
+		}
+		urls[target.PartNumber] = target.URL
+		out = append(out, target)
+	}
+	if requireAll {
+		missing := []string{}
+		for _, n := range requested {
+			_, inReceived := received[n]
+			_, inURLs := urls[n]
+			_, inKnown := known[n]
+			if !inReceived && !inURLs && !inKnown {
+				missing = append(missing, strconv.Itoa(n))
+			}
+		}
+		if len(missing) > 0 {
+			return nil, nil, configError("upload_incomplete", "The service did not offer parts "+strings.Join(missing, ", ")+".", "start_new_upload")
+		}
+	}
+	return received, out, nil
 }
 
 // Upload sends a file of any size through the multipart upload flow, reading it from r without holding it in
@@ -330,26 +543,30 @@ func (s *FilesService) Upload(ctx context.Context, path string, r io.ReaderAt, s
 		return nil, err
 	}
 	ids := map[string]string{"upload_id": created.ID}
-	result, err := s.sendParts(ctx, created, ids, r, size, p)
+	// The call's own limits apply to every request of the upload. Its headers and its Idempotency-Key belong to the
+	// first one alone.
+	call := newRequestConfig(opts)
+	step := []RequestOption{func(c *requestConfig) { c.timeout, c.maxRetries = call.timeout, call.maxRetries }}
+	result, err := s.sendParts(ctx, created, ids, r, size, p, step)
 	if err != nil {
 		// Leaving the session open only costs storage until it expires, so a failed abort is not the news.
 		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		_, _ = s.c.t.do(abortCtx, &request{op: opUploadsAbort, pathParams: ids, repeatable: true}, nil, false)
+		_, _ = s.c.t.do(abortCtx, &request{op: opUploadsAbort, pathParams: ids, repeatable: true}, step, false)
 		cancel()
 		return nil, err
 	}
 	return result, nil
 }
 
-func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string]string, r io.ReaderAt, size int64, p FileWriteParams) (*FileWrite, error) {
+func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string]string, r io.ReaderAt, size int64, p FileWriteParams, step []RequestOption) (*FileWrite, error) {
 	if up.PartSize <= 0 {
-		return nil, &Error{Code: "invalid_response", Message: "The upload session has no part size.", Operation: opUploadsCreate.id}
+		return nil, &Error{Code: "invalid_response", Message: "The upload session has no part size.", Retryable: Bool(false), Operation: opUploadsCreate.id}
 	}
 	var total int
 	if size > 0 {
 		total64 := (size-1)/up.PartSize + 1
 		if total64 > math.MaxInt {
-			return nil, &Error{Code: "invalid_response", Message: "The upload requires too many parts.", Operation: opUploadsCreate.id}
+			return nil, &Error{Code: "invalid_response", Message: "The upload requires too many parts.", Retryable: Bool(false), Operation: opUploadsCreate.id}
 		}
 		total = int(total64)
 	}
@@ -361,22 +578,22 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 			numbers = append(numbers, n)
 		}
 		targets := &uploadParts{}
-		if _, err := s.c.t.call(ctx, &request{op: opUploadsParts, pathParams: ids, repeatable: true}, map[string]any{"part_numbers": numbers}, targets, nil); err != nil {
+		if _, err := s.c.t.call(ctx, &request{op: opUploadsParts, pathParams: ids, repeatable: true}, map[string]any{"part_numbers": numbers}, targets, step); err != nil {
 			return nil, err
 		}
-		work := make(chan int, len(targets.Data))
-		urls := map[int]string{}
-		for _, target := range targets.Data {
-			if target.PartNumber < 1 || target.PartNumber > total {
-				return nil, &Error{
-					Code:      "invalid_response",
-					Message:   "The service returned an out-of-range upload part number: " + strconv.Itoa(target.PartNumber) + ".",
-					Operation: opUploadsParts.id,
-				}
-			}
-			if _, dup := urls[target.PartNumber]; dup {
-				continue
-			}
+		received, planTargets, err := planUploadParts(numbers, total, etags, targets, true)
+		if err != nil {
+			return nil, err
+		}
+		for n, etag := range received {
+			etags[n] = etag
+		}
+		if len(planTargets) == 0 {
+			continue
+		}
+		work := make(chan int, len(planTargets))
+		urls := make(map[int]string, len(planTargets))
+		for _, target := range planTargets {
 			urls[target.PartNumber] = target.URL
 			work <- target.PartNumber
 		}
@@ -403,17 +620,27 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 						cancel()
 						return
 					}
-					etag, err := s.putPart(partCtx, urls[n], body, targets.RequiredHeaders)
+					etag, err := s.putPart(partCtx, urls[n], body, targets.RequiredHeaders, step)
 					var apiErr *Error
 					if err != nil && errors.As(err, &apiErr) && apiErr.Status == 403 {
 						// URLs last five minutes, and a slow link can outlive them while waiting its turn.
 						fresh := &uploadParts{}
-						if _, ferr := s.c.t.call(partCtx, &request{op: opUploadsParts, pathParams: ids, repeatable: true}, map[string]any{"part_numbers": []int{n}}, fresh, nil); ferr == nil && len(fresh.Data) > 0 {
-							headers := fresh.RequiredHeaders
-							if headers == nil {
-								headers = targets.RequiredHeaders
+						if _, ferr := s.c.t.call(partCtx, &request{op: opUploadsParts, pathParams: ids, repeatable: true}, map[string]any{"part_numbers": []int{n}}, fresh, step); ferr == nil {
+							freshReceived, freshTargets, perr := planUploadParts([]int{n}, total, nil, fresh, false)
+							if perr != nil {
+								errs <- perr
+								cancel()
+								return
 							}
-							etag, err = s.putPart(partCtx, fresh.Data[0].URL, body, headers)
+							if got, ok := freshReceived[n]; ok {
+								etag, err = got, nil
+							} else if len(freshTargets) > 0 {
+								headers := fresh.RequiredHeaders
+								if headers == nil {
+									headers = targets.RequiredHeaders
+								}
+								etag, err = s.putPart(partCtx, freshTargets[0].URL, body, headers, step)
+							}
 						}
 					}
 					if err != nil {
@@ -468,7 +695,7 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 		cr.header.Set("If-None-Match", "*")
 	}
 	out := &FileWrite{}
-	meta, err := s.c.t.call(ctx, cr, complete, out, nil)
+	meta, err := s.c.t.call(ctx, cr, complete, out, step)
 	if err != nil {
 		return nil, err
 	}
@@ -477,15 +704,16 @@ func (s *FilesService) sendParts(ctx context.Context, up *upload, ids map[string
 }
 
 // putPart sends one part to a presigned object-store URL: no API key, only the headers it was signed with.
-func (s *FilesService) putPart(ctx context.Context, target string, body []byte, headers map[string]string) (string, error) {
+func (s *FilesService) putPart(ctx context.Context, target string, body []byte, headers map[string]string, step []RequestOption) (string, error) {
 	t := s.c.t
+	timeout, maxRetries := t.limits(newRequestConfig(step), len(body))
 	for count := 0; ; count++ {
-		etag, err := s.putPartOnce(ctx, target, body, headers)
+		etag, err := s.putPartOnce(ctx, target, body, headers, timeout)
 		if err == nil {
 			return etag, nil
 		}
 		var apiErr *Error
-		if !errors.As(err, &apiErr) || count >= t.maxRetries || !(apiErr.Status == 0 || apiErr.Status >= 500 || apiErr.Status == 429) {
+		if !errors.As(err, &apiErr) || count >= maxRetries || !(apiErr.Status == 0 || apiErr.Status >= 500 || apiErr.Status == 429) {
 			return "", err
 		}
 		if err := t.sleep(ctx, t.backoff(count)); err != nil {
@@ -494,9 +722,9 @@ func (s *FilesService) putPart(ctx context.Context, target string, body []byte, 
 	}
 }
 
-func (s *FilesService) putPartOnce(ctx context.Context, target string, body []byte, headers map[string]string) (string, error) {
+func (s *FilesService) putPartOnce(ctx context.Context, target string, body []byte, headers map[string]string, timeout time.Duration) (string, error) {
 	t := s.c.t
-	attemptCtx, cancel := context.WithTimeout(ctx, t.timeout)
+	attemptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(attemptCtx, http.MethodPut, target, bytes.NewReader(body))
 	if err != nil {
@@ -510,7 +738,7 @@ func (s *FilesService) putPartOnce(ctx context.Context, target string, body []by
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", connectionFailure(target, opUploadPart, attemptCtx.Err() != nil, t.timeout, err)
+		return "", connectionFailure(target, opUploadPart, attemptCtx.Err() != nil, timeout, err)
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
 	resp.Body.Close()
@@ -519,9 +747,8 @@ func (s *FilesService) putPartOnce(ctx context.Context, target string, body []by
 		return "", e
 	}
 	etag := resp.Header.Get("ETag")
-	if etag == "" {
-		f := false
-		return "", &Error{Status: resp.StatusCode, Code: "upload_part_no_etag", Message: "The object store returned no ETag for a part.", Retryable: &f, Operation: opUploadPart.id}
+	if strings.TrimSpace(etag) == "" {
+		return "", &Error{Status: resp.StatusCode, Code: "upload_part_no_etag", Message: "The object store returned no ETag for a part.", Retryable: Bool(false), Operation: opUploadPart.id}
 	}
 	return etag, nil
 }

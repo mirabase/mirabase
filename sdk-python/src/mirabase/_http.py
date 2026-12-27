@@ -35,6 +35,8 @@ IMPLICIT_DEFAULT_URL_HINT = (
     "for a self-hosted deployment, set MIRABASE_API_URL to its address."
 )
 DEFAULT_TIMEOUT = 60.0
+# 0.5 Mbit/s: without a timeout of the caller's, a request that sends file bytes gets the time they take at this speed.
+SLOW_LINK_BYTES_PER_SECOND = 62_500
 DEFAULT_MAX_RETRIES = 3
 # A longer Retry-After is handed back to the caller: ingest_backlog asks for 30, and hanging is worse than raising.
 DEFAULT_MAX_RETRY_AFTER = 60.0
@@ -87,7 +89,8 @@ class RequestOptions:
     idempotency_key: str | None = None
     # Marks an operation safe to repeat although it takes no Idempotency-Key.
     repeatable: bool = False
-    # Called with every HTTP response of this call, after the client's own ``on_response``.
+    # Called with every response of the service to this call, after the client's own ``on_response``. The object store's
+    # answers to the parts of a large file are not among them.
     on_response: Callable[[ResponseMeta], None] | None = None
 
 
@@ -169,9 +172,19 @@ def parse_retry_after(value: str | None) -> float | None:
     return max(0.0, (moment - datetime.now(timezone.utc)).total_seconds())
 
 
+# A part goes to the object store, whose answers carry none of the service's headers.
+_UPLOAD_PART = {"id": "upload_part", "method": "PUT", "path": "<presigned>", "stage": "live", "body_kind": "bytes"}
+
+
 def backoff(attempt: int) -> float:
     """Full jitter, so a burst of clients that failed together does not return together."""
     return random.random() * min(BACKOFF_CAP, BACKOFF_BASE * 2**attempt)
+
+
+def retry_delay(attempt: int, retry_after: float | None) -> float:
+    """How long to wait before a retry. The backoff comes on top of ``Retry-After``: a busy service names the same
+    second to everyone it refuses, and without a random part they would all return at once and be refused again."""
+    return (retry_after or 0.0) + backoff(attempt)
 
 
 def _should_retry(error: MirabaseError, repeatable: bool) -> bool:
@@ -424,7 +437,7 @@ class HttpClient:
         self._base_url = usable_base_url(base_url, allow_insecure_http)
         self._on_response = on_response
         self._hook_failed = False
-        self._timeout = DEFAULT_TIMEOUT if timeout is None else timeout
+        self._timeout = timeout
         self.max_retries = DEFAULT_MAX_RETRIES if max_retries is None else max_retries
         self._max_retry_after = DEFAULT_MAX_RETRY_AFTER if max_retry_after is None else max_retry_after
         self.sleep = time.sleep if sleep is None else sleep
@@ -480,7 +493,7 @@ class HttpClient:
                 try:
                     payload = response.read()
                 except (OSError, http.client.HTTPException) as error:
-                    raise _connection_error(url, operation, error, self._timeout_for(options), reading=True) from error
+                    raise _connection_error(url, operation, error, self._timeout_for(options, operation, data), reading=True) from error
             if operation["response_kind"] == "none":
                 return None
             if operation["response_kind"] == "text":
@@ -489,24 +502,28 @@ class HttpClient:
 
         return self._with_retries(repeatable, options, attempt)
 
-    def put_part(self, url: str, body: bytes, headers: Mapping[str, str]) -> str:
+    def put_part(
+        self, url: str, body: bytes, headers: Mapping[str, str], options: RequestOptions | None = None
+    ) -> str:
         """A presigned object-store URL: no API credential, only the headers it was signed with."""
-        operation = {"id": "upload_part", "method": "PUT", "path": "<presigned>", "stage": "live"}
 
         def attempt() -> str:
             try:
-                with self._open(url, operation, dict(headers), body, None, repeatable=True) as response:
+                with self._open(url, _UPLOAD_PART, dict(headers), body, options, repeatable=True) as response:
                     response.read()
                     etag = response.headers.get("ETag")
             except MirabaseError as error:
+                if error.status == 0:
+                    # No answer at all: this error already says whether it was a timeout or the connection.
+                    raise
                 raise MirabaseError(
                     status=error.status,
                     code=f"upload_part_{error.status}",
                     message=f"Uploading a part failed with {error.status}.",
-                    retryable=True if error.status >= 500 or error.status == 0 else None,
+                    retryable=True if error.status >= 500 else None,
                     operation="upload_part",
                 ) from error
-            if etag is None:
+            if etag is None or not etag.strip():
                 raise MirabaseError(
                     status=200,
                     code="upload_part_no_etag",
@@ -516,7 +533,7 @@ class HttpClient:
                 )
             return etag
 
-        return self._with_retries(True, None, attempt)
+        return self._with_retries(True, options, attempt)
 
     def _headers(
         self,
@@ -558,7 +575,7 @@ class HttpClient:
         *,
         repeatable: bool = False,
     ) -> Any:
-        timeout = self._timeout_for(options)
+        timeout = self._timeout_for(options, operation, data)
         parts = urllib.parse.urlsplit(url)
         scheme, host = parts.scheme, parts.hostname or ""
         if scheme not in ("http", "https") or not self._is_direct(scheme, host):
@@ -599,7 +616,10 @@ class HttpClient:
         return pooled
 
     def _observe(self, operation: Mapping[str, Any], status: int, headers: Any, options: RequestOptions | None) -> None:
-        """Hands each response's headers to the client's hook and the call's; a hook that raises does not fail the call."""
+        """Hands the headers of each of the service's responses to the client's hook and the call's; a hook that raises
+        does not fail the call."""
+        if operation is _UPLOAD_PART:
+            return
         hooks = [self._on_response, options.on_response if options is not None else None]
         if all(hook is None for hook in hooks):
             return
@@ -618,8 +638,16 @@ class HttpClient:
     def _observed(operation: Mapping[str, Any], response: Any) -> ResponseMeta:
         return meta_from_headers(operation, getattr(response, "status", 0), getattr(response, "headers", None))
 
-    def _timeout_for(self, options: RequestOptions | None) -> float:
-        return options.timeout if options is not None and options.timeout is not None else self._timeout
+    def _timeout_for(
+        self, options: RequestOptions | None, operation: Mapping[str, Any], data: bytes | None
+    ) -> float:
+        if options is not None and options.timeout is not None:
+            return options.timeout
+        if self._timeout is not None:
+            return self._timeout
+        if data is None or operation.get("body_kind") != "bytes":
+            return DEFAULT_TIMEOUT
+        return max(DEFAULT_TIMEOUT, len(data) / SLOW_LINK_BYTES_PER_SECOND)
 
     def _is_direct(self, scheme: str, host: str) -> bool:
         known = self._direct.get((scheme, host))
@@ -679,7 +707,7 @@ class HttpClient:
                 retry_after = error.retry_after_seconds
                 if retry_after is not None and retry_after > self._max_retry_after:
                     raise
-                self.sleep(backoff(count) if retry_after is None else retry_after)
+                self.sleep(retry_delay(count, retry_after))
                 count += 1
 
 

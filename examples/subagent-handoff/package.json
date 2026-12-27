@@ -1,0 +1,11 @@
+{
+  "name": "mirabase-example-subagent-handoff",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "demo": "node demo.mjs",
+    "test": "node --test test/hook.test.mjs",
+    "test:programs": "node --test test/programs.test.mjs"
+  }
+}

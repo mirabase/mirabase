@@ -1,7 +1,7 @@
 // node --test scripts/quality/*.test.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
 import { test } from 'node:test'
@@ -51,7 +51,6 @@ const CASES = [
   ["the console's lockfile", ['apps/developer-console/package-lock.json'], true],
   ['a new file in a folder the before hook reads', ['apps/developer-console/public/new/图标.svg'], true],
   ["the host files the CLI's tests compare", ['integrations/mcp/hosts/cursor/mcp.json'], true],
-  ['the document the console imports', ['docs/agent-guide.json'], true],
   ['the workflow', ['.github/workflows/ci.yml'], true],
   ['how files are checked out', ['.gitattributes'], true],
   ['the package.json above the console', ['package.json'], true],
@@ -65,11 +64,11 @@ const CASES = [
   ['a new PostCSS configuration above the console', ['apps/postcss.config.js'], true],
   ['a new .postcssrc above the console', ['apps/.postcssrc.json'], true],
   ['documentation and one file of the CLI', ['docs/mcp.md', 'README.md', 'clients/mirabase-cli/go.mod'], true],
-  ['documentation only', ['docs/mcp.md', 'README.md', 'CHANGELOG.md'], false],
+  ['documentation only', ['docs/mcp.md', 'docs/agent-guide.json', 'README.md', 'CHANGELOG.md'], false],
   ['the Python SDK only', ['sdk-python/mirabase/client.py', 'sdk-python/pyproject.toml'], false],
   ['the engine and the TypeScript lockfile', ['apps/mirabase-engine/src/server.ts', 'pnpm-lock.yaml'], false],
   ['another workflow', ['.github/workflows/stale.yml'], false],
-  ['names that only start like a path of the job', ['clients/mirabase-cli-notes.md', 'docs/agent-guide.json.md', 'integrations/mcp/package.json', 'sdk/package.json', 'docs/postcss.config.md'], false],
+  ['names that only start like a path of the job', ['clients/mirabase-cli-notes.md', 'scripts/install.sh.md', 'integrations/mcp/package.json', 'sdk/package.json', 'docs/postcss.config.md'], false],
 ]
 for (const [name, files, expected] of CASES) {
   test(`${expected ? 'runs' : 'skips'}: ${name}`, (t) => {
@@ -84,6 +83,50 @@ test('runs when a file leaves a folder of the job, by deletion or by a move', (t
   const file = 'clients/mirabase-cli/cmd/mirabase/main.go'
   assert.equal(pullRequest(t, ({ dir }) => rmSync(join(dir, file))).pull(), 'run=true\n')
   assert.equal(pullRequest(t, ({ dir }) => renameSync(join(dir, file), join(dir, 'main.go'))).pull(), 'run=true\n')
+})
+
+/** Three commits on main, checked out as a push does: a change of the CLI, then one of the README. */
+function pushToMain(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'cli-release-needed-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const main = join(dir, 'main')
+  const env = { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, GIT_CONFIG_NOSYSTEM: '1' }
+  const git = (cwd, ...args) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, env, encoding: 'utf8' }).trim()
+  mkdirSync(main)
+  git(main, 'init', '-q', '-b', 'main')
+  const commits = ['README.md', 'clients/mirabase-cli/go.mod', 'README.md'].map((file, at) => {
+    mkdirSync(dirname(join(main, file)), { recursive: true })
+    writeFileSync(join(main, file), `${at}\n`)
+    git(main, 'add', '-A')
+    git(main, 'commit', '-qm', `${at}`)
+    return git(main, 'rev-parse', 'HEAD')
+  })
+  git(dir, 'clone', '-q', '--depth=2', `file://${main}`, 'checkout')
+  // Stands in for the GitHub API: PASSED is the commit of the last run on main that passed.
+  mkdirSync(join(dir, 'bin'))
+  writeFileSync(
+    join(dir, 'bin/gh'),
+    `#!/bin/sh
+[ "$1 $2 $3" = "api repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1 --jq" ] || exit 2
+[ "$PASSED" != fails ] || exit 1
+echo "$PASSED"
+`,
+  )
+  chmodSync(join(dir, 'bin/gh'), 0o755)
+  const run = (PASSED) =>
+    execFileSync(process.execPath, [script], { cwd: join(dir, 'checkout'), env: { ...env, EVENT: 'push', GITHUB_REPOSITORY: 'o/r', PASSED }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  return { commits, run }
+}
+
+test('a push to main: runs unless no file of the job has changed since the last commit that passed', { skip: process.platform === 'win32' }, (t) => {
+  const { commits, run } = pushToMain(t)
+  assert.equal(run(commits[1]), 'run=false\n')
+  // The CLI's commit has not passed: its run failed or goes on, or it got none because the next commit was faster.
+  assert.equal(run(commits[0]), 'run=true\n')
+  // The run of a commit that passed, started again; no run that passed; a commit that is gone; no answer.
+  assert.equal(run(commits[2]), 'run=true\n')
+  for (const passed of ['', 'null', '0'.repeat(40), 'fails']) assert.equal(run(passed), 'run=true\n', passed)
 })
 
 test('runs on every other event and whenever the merge cannot be read', (t) => {
@@ -112,6 +155,7 @@ test('a file name with a line break stays on the one line of the reason', () => 
 
 // Files outside PATHS that the CLI or the console names, and why a change to them cannot change the macOS job.
 const NOT_READ = {
+  'apps/mirabase-engine/src/': 'read by the tests of the console, which the job does not run',
   'apps/mirabase-engine/src/cloud-api/developer-remediation.ts': 'read by the tests of the console, which the job does not run',
   'apps/mirabase-engine/src/cloud-api/resources/developer-identity-routes.ts': 'read by the tests of the console, which the job does not run',
   'README.md': 'read by the tests of the console, which the job does not run',

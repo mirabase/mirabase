@@ -63,7 +63,7 @@ flowchart TB
 <!-- switch:self-hosted -->
 **自部署**
 
-1. 用安装脚本或容器镜像启动引擎，见 [自部署](self-hosting-overview.md#start)。
+1. 用安装脚本或容器镜像启动引擎，见 [用 Mirabase 自部署 Agent 记忆](self-hosting-overview.md#start)。
 2. 设置 `MIRABASE_API_URL`，并为每个 Agent 签发专用 Key，不使用根 Key。见 [让客户端连接你的服务器](self-hosting-overview.md#clients)。
 3. SDK、CLI 和 MCP 的用法不变。在本页的 curl 示例中，把 `https://api.mirabase.io` 换成你的地址；SDK 读取 `MIRABASE_API_URL`。
 
@@ -79,7 +79,7 @@ flowchart TB
 <!-- switch:hosted -->
 **托管版（Mirabase Cloud）**
 
-**创建账户和 API Key。** 打开 [控制台](https://console.mirabase.io)，登录并接受条款，然后在 API Key 页面创建一个 Key。控制台仅显示一次密钥明文，需要立即保存。首次登录会自动创建你的账户和默认 Space。控制台可以查看文件和记忆、管理 Key 和访问权限，但控制台会话不能写入文件：写入文件请用 API Key，通过 SDK、CLI、MCP 或 REST API。
+**创建账户和 API Key。** 打开 [控制台](https://console.mirabase.io)，登录并接受条款，然后在 Agent 页用「新建 API Key」创建一个 Key。控制台仅显示一次密钥明文，需要立即保存。首次登录会自动创建你的账户和默认 Space。控制台可以查看文件和记忆、管理 Key 和访问权限，但控制台会话不能写入文件：写入文件请用 API Key，通过 SDK、CLI、MCP 或 REST API。
 
 > [!NOTE]
 > 注册为自助开通：使用 GitHub 或发到邮箱的一次性验证码登录后，账户当场开通，使用 `free` 套餐（1 GiB 存储，每月 1 万次写入和 1,000 万模型 token，读请求每分钟 300 次、写请求每分钟 60 次，均为整个账户合计）。无需审批。注册受容量限制：每日新账户配额用尽或注册暂时关闭时，无法创建新账户，控制台会显示原因。
@@ -91,7 +91,7 @@ flowchart TB
 
 <!-- code: 启动入门环境并载入地址和 Key -->
 ```bash
-git clone --branch v0.11.8 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
+git clone --branch v0.12.0 --depth 1 https://github.com/mirabase/mirabase.git && cd mirabase
 docker compose -f compose.quickstart.yml up -d --wait
 eval "$(docker compose -f compose.quickstart.yml exec -T engine node dist/starter/main.js env)"
 ```
@@ -430,7 +430,7 @@ claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp?too
 <a id="troubleshooting"></a>
 ## 排查错误
 
-失败的请求会返回 `error` 对象，包含 `code`、`status`、`message`、`request_id`、`retryable`，以及在存在固定后续步骤时的 `remediation.action`。处理错误时按 `code` 和 `remediation.action` 判断，不要依赖 `message`。错误响应结构和重试规则见 [API 约定](https://mirabase.io/zh/developers/conventions#errors)，完整错误码列表见 [错误码](https://mirabase.io/zh/developers/errors#codes)。
+失败的请求会返回 `error` 对象，包含 `code`、`status`、`message`、`request_id`、`retryable`，以及在存在固定后续步骤时的 `remediation.action`。处理错误时按 `code` 和 `remediation.action` 判断，不要依赖 `message`。错误响应结构和重试规则见 [API 约定](https://mirabase.io/zh/developers/conventions#errors)，完整错误码列表见 [错误码](https://mirabase.io/zh/developers/errors#codes)。如果仍有问题，欢迎[提交缺陷报告](https://github.com/mirabase/mirabase/issues/new?template=bug_report.yml)，附上 `request_id`，并先删去 API Key 和个人信息。
 
 <!-- table: 快速开始常见错误 -->
 | 状态码与错误码 | 原因 | 处理方式 |
@@ -440,7 +440,7 @@ claude mcp add --transport http --scope user mirabase "$MIRABASE_API_URL/mcp?too
 | 检索没有命中，或回答为 `abstained` | 文件仍在处理，或问题与文件内容无关。 | 查看写入响应的 `entry.knowledge.state`；响应中出现 `pending_processing` 时稍后重试，见 [处理进度](https://mirabase.io/zh/developers/processing)。 |
 | 428 `precondition_required` | 该 Space 开启了 `require_if_match_for_agents`，Agent 覆盖已有文件时必须带 `If-Match`。 | 先读取文件，取其 `ETag` 作为 `If-Match` 重新发送；要覆盖当前内容可发送 `If-Match: *`。 |
 | 422 `validation_error` | 查询参数、请求头或请求体中的字段无效或不被识别。 | 查看错误响应体中的 `field` 和 `errors`，修正请求后重新发送。 |
-| 429 `rate_limited` | 达到每分钟请求速率上限（`limit` 为 `request_rate`）或并发操作上限（`limit` 为 `concurrency`）。 | 等待 `Retry-After` 响应头指定的秒数后重试（`limit` 为 `concurrency` 时为 1 秒）。当 `limit` 为 `concurrency` 时，减少同时发出的请求数。 |
+| 429 `rate_limited` | 达到每分钟请求速率上限（`limit` 为 `request_rate`）或并发操作上限（`limit` 为 `concurrency`）。 | 先等待 `Retry-After` 响应头指定的秒数（`limit` 为 `concurrency` 时为 1 秒），再随机多等片刻后重试，以免多个客户端同时重试；SDK 会自动这样处理。当 `limit` 为 `concurrency` 时，减少同时发出的请求数。 |
 | 429 `quota_exceeded` | 套餐的某项额度已用尽，`quota` 字段指明是哪一项。 | 重试无效。用 `GET /v2/usage` 查看用量，按月重置的额度在下月初（UTC）恢复。 |
 
 <a id="next"></a>

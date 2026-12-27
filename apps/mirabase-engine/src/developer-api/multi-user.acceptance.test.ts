@@ -170,8 +170,12 @@ test("team Space: members read and write by role, the read root narrows reads, a
   const refused = await put(agent, team, "/public/handbook.md", "# 团队手册\n\n周会改到每周二上午十点。\n")
   expect(refused.status).toBe(403)
   expect(await refused.json()).toMatchObject({ error: { code: "proposal_required" } })
+  // The Space was created after agents had to say what they read: the proposal names the version it is based on.
+  const blind = await put(agent, team, "/public/handbook.md", "# 团队手册\n\n周会改到每周二上午十点。\n", { prefer: "handling=proposal" })
+  expect(blind.status).toBe(428)
+  const readBefore = (await send(agent.token, "GET", files(team, "/public/handbook.md"))).headers.get("etag") ?? ""
   const proposed = await ok<{ applied: boolean; proposal_id: string }>(
-    put(agent, team, "/public/handbook.md", "# 团队手册\n\n周会改到每周二上午十点。\n", { prefer: "handling=proposal" }), 202)
+    put(agent, team, "/public/handbook.md", "# 团队手册\n\n周会改到每周二上午十点。\n", { prefer: "handling=proposal", "if-match": readBefore }), 202)
   expect(proposed.applied).toBe(false)
   expect(await (await send(viewer.token, "GET", files(team, "/public/handbook.md"))).text()).toContain("周一")
   await ok(send(alice.token, "POST", `/v2/proposals/${proposed.proposal_id}/approve`, {}))

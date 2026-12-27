@@ -4,6 +4,7 @@ import { DOCUMENT_ATTACHMENT_SOURCE_TYPE } from "./recall-scope.js"
 import { snapEnd, snapStart } from "@mirabase/text-boundaries"
 import { escapeLikePattern, lexicalQuery, segmentForFts } from "@mirabase/lexical"
 import { compileLexicalCoverage } from "./lexical-coverage.js"
+import { replacedTextSql } from "../db/replaced-text-sql.js"
 
 // Instant search fast path: FTS plus title ILIKE only, no embedding, rerank or LLM; the target is under 50 ms. The
 // search box calls it on a 150 ms debounce to add entries whose text matches but whose title does not; semantic
@@ -90,6 +91,7 @@ export async function instantSearch(
     "en.tier = 'knowledge'",
     "en.memory_kind IS NULL AND en.source_type <> 'agent_profile'",
     "EXISTS (SELECT 1 FROM versions v WHERE v.id = en.current_version_id AND v.index_state = 'indexed')",
+    `NOT ${replacedTextSql("en")}`,
     // Document attachments never reach any retrieval surface (same invariant as `compileCandidateFilter`).
     `en.source_type <> '${DOCUMENT_ATTACHMENT_SOURCE_TYPE}'`,
   ]

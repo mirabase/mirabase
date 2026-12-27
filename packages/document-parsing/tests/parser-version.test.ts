@@ -14,6 +14,10 @@ const GOLDEN: Readonly<Record<string, string>> = {
   "4": "57e2d19073e8c6f42dd3d7d385a33cc3d86b3fabb2f1b9af9793e15bde4e0e56",
   // Version 5 changes how the engine reads HTML; the text rules here are those of version 4.
   "5": "57e2d19073e8c6f42dd3d7d385a33cc3d86b3fabb2f1b9af9793e15bde4e0e56",
+  // Version 6 changes the PDF and e-mail readers, not the text rules.
+  "6": "57e2d19073e8c6f42dd3d7d385a33cc3d86b3fabb2f1b9af9793e15bde4e0e56",
+  // Version 7 changes how the encoding of non-UTF-8 text is guessed; the samples here are UTF-8.
+  "7": "57e2d19073e8c6f42dd3d7d385a33cc3d86b3fabb2f1b9af9793e15bde4e0e56",
 }
 
 const SAMPLES = [

@@ -58,6 +58,15 @@ describe("long lines in user content", () => {
     expect(performance.now() - started).toBeLessThan(1_000)
   })
 
+  test("a long line of internal links that never close runs in linear time", () => {
+    const started = performance.now()
+    for (const line of ["[](mirabase-citation:a".repeat(40_000), `${"[](mirabase-citation:a".repeat(20_000)}${" ".repeat(400_000)}`]) {
+      isCitationReferenceText(line)
+      chunkSpans(`## 引用\n\n${line}`)
+    }
+    expect(performance.now() - started).toBeLessThan(3_000)
+  })
+
   test("internal links are recognized the same way as by the former regex", () => {
     // The former implementation, kept as the reference.
     const legacy = (text: string): boolean => {
@@ -68,7 +77,7 @@ describe("long lines in user content", () => {
         .replace(/^ {0,3}(?:#{1,6}[ \t]+)?(?:引用|来源)(?:[ \t]*[0-9一二三四五六七八九十]+)?[ \t]*[:：]?[ \t]*/gmu, "")
       return found && /^[\s\p{P}\p{S}\p{N}]*$/u.test(remainder)
     }
-    const pieces = ["[", "]", "(", ")", "a", "\n", " ", "mirabase-citation:1", "<", ">", "来源", "https://e.com"]
+    const pieces = ["[", "]", "(", ")", "a", "\n", " ", "mirabase-citation:1", "<", ">", "来源", "https://e.com", "[](mirabase-citation:"]
     let state = 5
     const next = (): number => { state = (state * 1_103_515_245 + 12_345) % 2_147_483_648; return state / 2_147_483_648 }
     for (let round = 0; round < 5_000; round += 1) {
