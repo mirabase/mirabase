@@ -43,6 +43,12 @@ function reviewText(draft: string, versionId: string): string {
 export async function runReviewer(client: Mirabase, options: ReviewerOptions): Promise<number> {
   const log = options.log ?? console.log;
   let cursor = await options.store.load();
+  if (cursor === undefined) {
+    // Seed and save the position before watching: stopping before the first change must not
+    // lose a change made while the reviewer is down.
+    cursor = (await client.changes.list({ excludeActor: "me" })).cursor;
+    await options.store.save(cursor);
+  }
   let reviewed = 0;
   let lastReviewedVersion: string | undefined;
 
@@ -72,7 +78,7 @@ export async function runReviewer(client: Mirabase, options: ReviewerOptions): P
     const stream = client.changes.watch({
       cursor,
       excludeActor: "me",
-      signal: options.signal,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     try {
       for await (const change of stream) {
